@@ -188,12 +188,12 @@ function PersonalData({ id, text }: { id: string; text: string }) {
     <p
       id={id}
       role="status"
-      className={cn(hint && 'flex items-start gap-1.5 text-sm text-warning')}
+      className={cn(hint && 'flex items-start gap-1.5 text-sm text-foreground')}
       data-testid="amend-personal-data"
     >
       {hint ? (
         <>
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
           <span>{hint}</span>
         </>
       ) : null}
@@ -301,8 +301,11 @@ function CallTargetField({
         {...(sectioned ? { sectionOf: (p: ChoiceProcess) => p.section ?? 'Alle Prozesse' } : {})}
       />
       {picked?.ambiguous ? (
-        <p className="flex items-start gap-1.5 text-sm text-warning" data-testid="amend-ambiguous">
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <p
+          className="flex items-start gap-1.5 text-sm text-foreground"
+          data-testid="amend-ambiguous"
+        >
+          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
           Die Prozess-ID „{picked.processId}“ gibt es in mehreren Modellen; der Aufruf bleibt
           mehrdeutig (Vorschläge zu jeder Kopie).
         </p>

@@ -493,10 +493,10 @@ function AnswerRow({
         ) : null}
         {row.warnings.length > 0 ? (
           <span
-            className="inline-flex items-center gap-1 text-warning"
+            className="inline-flex items-center gap-1 text-foreground"
             data-testid="answer-sheet-row-warning"
           >
-            <TriangleAlertIcon className="size-3.5" aria-hidden />
+            <TriangleAlertIcon className="size-3.5 text-warning" aria-hidden />
             vermutlich personenbezogene Daten
           </span>
         ) : null}

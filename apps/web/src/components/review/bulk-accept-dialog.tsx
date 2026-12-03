@@ -147,11 +147,11 @@ function FlaggedRow({
       <PairText relation={r} resolve={resolve} />
       <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
         <span
-          className="inline-flex items-center gap-1 text-warning"
+          className="inline-flex items-center gap-1 text-foreground"
           data-testid="generic-flag"
           data-flag={flags.map((f) => f.kind).join(' ')}
         >
-          <TriangleAlertIcon className="size-3.5 shrink-0" aria-hidden />
+          <TriangleAlertIcon className="size-3.5 shrink-0 text-warning" aria-hidden />
           {flagLine(flags)}
         </span>
         <Link

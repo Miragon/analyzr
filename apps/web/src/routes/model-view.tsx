@@ -314,7 +314,11 @@ function ImportLoss({ project, modelKey }: { project: string; modelKey: string }
   const loss = importLossOf(questions.data ?? [], modelKey);
   if (!loss) return null;
   return (
-    <p className="text-xs text-warning" data-testid="model-import-loss">
+    <p className="text-xs text-foreground" data-testid="model-import-loss">
+      <span
+        aria-hidden
+        className="mr-1.5 inline-block size-1.5 rounded-full bg-warning align-middle"
+      />
       {loss.text} –{' '}
       <button
         type="button"

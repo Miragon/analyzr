@@ -170,7 +170,7 @@ export function ChainHeader(props: ChainHeaderProps) {
         {props.dirty ? (
           <Badge
             variant="outline"
-            className="border-warning bg-warning-soft text-warning"
+            className="border-warning bg-warning-soft text-foreground"
             data-testid="unsaved"
           >
             Ungespeichert
@@ -186,7 +186,7 @@ export function ChainHeader(props: ChainHeaderProps) {
         key="unplaced"
         type="button"
         onClick={props.onUnplaced}
-        className="rounded-sm bg-warning-soft px-1.5 text-xs text-warning hover:underline"
+        className="rounded-sm bg-warning-soft px-1.5 text-xs text-foreground hover:underline"
         data-testid="unplaced-chip"
       >
         {props.unplacedCount === 1

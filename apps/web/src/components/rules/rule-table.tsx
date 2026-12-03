@@ -376,11 +376,11 @@ export function RuleTable({
                       ) : null}
                       {rule.authorIsOwner ? null : (
                         <span
-                          className="inline-flex items-center gap-1 text-xs text-warning"
+                          className="inline-flex items-center gap-1 text-xs text-foreground"
                           data-testid="author-not-owner"
                           title="Die Regel nimmt nichts an, darum steht „Aktiv“ auf aus. Aktivierst du sie oder speicherst du sie neu, übernimmst du sie."
                         >
-                          <TriangleAlertIcon className="size-3.5" aria-hidden />
+                          <TriangleAlertIcon className="size-3.5 text-warning" aria-hidden />
                           Urheber ist kein Inhaber mehr
                         </span>
                       )}

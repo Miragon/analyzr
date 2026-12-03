@@ -150,7 +150,10 @@ function TreeItems({
             </span>
           ) : null}
           {c.open > 0 ? (
-            <span className="text-xs tabular-nums text-warning">{c.open} offen</span>
+            <span className="inline-flex items-center gap-1 text-xs tabular-nums text-foreground">
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+              {c.open} offen
+            </span>
           ) : null}
         </div>
         {children.length > 0 && open ? (
@@ -617,7 +620,10 @@ export function ChainOverview(props: ChainOverviewProps) {
                     </span>
                   </span>
                   {isPlainProposal(p) ? null : (
-                    <span className="text-xs text-warning">erneut prüfen</span>
+                    <span className="inline-flex items-center gap-1 text-xs text-foreground">
+                      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+                      erneut prüfen
+                    </span>
                   )}
                 </button>
               </li>

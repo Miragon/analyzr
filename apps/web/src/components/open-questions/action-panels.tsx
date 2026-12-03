@@ -176,11 +176,11 @@ export function NoteField({
       <p
         id={`${id}-personal`}
         role="status"
-        className={cn(hint && 'flex items-start gap-1.5 text-sm text-warning')}
+        className={cn(hint && 'flex items-start gap-1.5 text-sm text-foreground')}
       >
         {hint ? (
           <>
-            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
             <span>{hint}</span>
           </>
         ) : null}

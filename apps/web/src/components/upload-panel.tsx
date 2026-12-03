@@ -276,7 +276,11 @@ function WarningsDisclosure({
   const groups = groupWarnings(shown.listed);
   return (
     <details data-testid="import-warnings" className="text-sm">
-      <summary className="cursor-pointer text-warning">
+      <summary className="cursor-pointer text-foreground">
+        <span
+          aria-hidden
+          className="mr-1.5 inline-block size-1.5 rounded-full bg-warning align-middle"
+        />
         {warningCountText(warningGroupCount(groups, shown.unlisted) + identity.length)}
       </summary>
       <ul className="mt-2 flex flex-col gap-2 text-xs">
@@ -579,7 +583,8 @@ function PreviewBox({
         )
       ) : null}
       {folder ? (
-        <p className="text-warning" data-testid="preview-folder">
+        <p className="flex items-start gap-1.5 text-foreground" data-testid="preview-folder">
+          <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" />
           Alle Kurznamen beginnen mit „{folder}/“ – leg den Unterordner ab, wenn das nicht Teil der
           Namen sein soll.
         </p>
@@ -1015,7 +1020,7 @@ export function UploadPanel({
                             <span
                               className={cn(
                                 'block',
-                                (o.amendments?.conflicts.count ?? 0) > 0 && 'text-warning',
+                                (o.amendments?.conflicts.count ?? 0) > 0 && 'text-foreground',
                               )}
                               data-testid="import-amendments"
                             >

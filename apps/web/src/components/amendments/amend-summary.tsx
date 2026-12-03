@@ -97,10 +97,10 @@ export function AmendEffect({
       {warnings.map(({ item, warning }) => (
         <p
           key={`${item.op}:${item.elementId}`}
-          className="flex items-start gap-1.5 text-sm text-warning"
+          className="flex items-start gap-1.5 text-sm text-foreground"
           data-testid="amend-warning"
         >
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
           <span>
             {pending.length > 1 ? `${labelOf(item, pending)} · ${fieldOf(item, pending)}: ` : ''}
             {warning}
