@@ -1,0 +1,19 @@
+# Rollen für die Interview-Transkripte (analyzr-roles/1).
+# Diese Datei enthält Namen, bleibt in diesem Ordner, wird nie hochgeladen und vom Agenten nie gelesen.
+# Trag zu jedem Sprecher die Rolle ein (z. B. „Lagerleitung“), keine Namen.
+# (Synthetic: invented people of an invented nordwind-handel, for the tests of M6 S6 step 3.)
+format: analyzr-roles/1
+speakers:
+  "Interview (Miragon)":
+    role: Moderation
+    parts: false
+  "Erika Mustermann (Nordwind Handel GmbH)":   # the label exactly as the transcript writes it
+    role: Lagerleitung
+    names: [Eri]
+  "Max Mustermann":
+    role: Disposition
+names:
+  - { name: Jana Beispiel, role: Inventurleitung }
+notSpeakers: [Wichtig]
+mask: [Projekt Falke]
+omit: {}

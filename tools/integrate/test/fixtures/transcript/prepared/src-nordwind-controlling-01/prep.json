@@ -1,0 +1,35 @@
+{
+  "format": "analyzr-transcript-prep/1",
+  "sourceId": "src-nordwind-controlling-01",
+  "prepVersion": "0.1.0",
+  "inputFormat": "notes",
+  "cues": 6,
+  "turns": 6,
+  "segments": 6,
+  "omitted": 0,
+  "speakers": {
+    "mapped": 0,
+    "unmapped": 0,
+    "notSpeakers": 0
+  },
+  "masked": {
+    "names": 4,
+    "titles": 0,
+    "email": 0,
+    "phone": 2,
+    "iban": 0,
+    "number": 0,
+    "address": 0,
+    "literal": 1
+  },
+  "warnings": [
+    {
+      "code": "part-shared",
+      "entry": "speakers[1]"
+    },
+    {
+      "code": "part-shared",
+      "entry": "speakers[2]"
+    }
+  ]
+}

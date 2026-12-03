@@ -1,0 +1,75 @@
+Interview (Miragon)   0:03
+Guten Morgen, danke, dass ihr euch Zeit nehmt. Heute geht es um den Wareneingang und die Inventur.
+
+Erika Mustermann (Nordwind Handel GmbH)   0:09
+Gern. Ich leite das Lager seit 2019, Max kümmert sich um die Disposition.
+Bei uns heißt das Lager & Versand.
+
+Interview (Miragon)   0:16
+Wie beginnt bei euch der Wareneingang?
+
+Erika Mustermann (Nordwind Handel GmbH)   0:19
+Die Spedition schickt uns vor jeder Lieferung ein Lieferavis, meistens am Vortag bis 16 Uhr.
+Ansprechpartner dort ist Herr Kowalski, erreichbar unter 030 23125 000.
+
+Max Mustermann   0:29
+Das Avis kommt per E-Mail an lager@nordwind-handel.example, damit plane ich die Rampe.
+
+Erika Mustermann (Nordwind Handel GmbH)   0:35
+Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.
+Im Handel ist das üblich, und max. 3 Tage darf eine Palette im Wareneingang stehen.
+Wichtig: Beschädigte Ware geht sofort zurück an die Spedition.
+
+Max Mustermann   0:50
+Genau.
+
+Erika Mustermann (Nordwind Handel GmbH)   0:52
+Für Schäden überweist die Buchhaltung an die Spedition, auf die IBAN DE89 3704 0044 0532 0130 00.
+Am Telefon hieß es neulich DE12 3704 0044 0532 0130 00, das war falsch verstanden.
+
+Interview (Miragon)   1:07
+Wo kommt die Ware an?
+
+Erika Mustermann (Nordwind Handel GmbH)   1:10
+An unserem Lager in der Speicherstraße 12, 26721 Nordhafen.
+Auf dem Lieferschein 8000123456 steht die Menge, die vergleichen wir mit dem Avis.
+
+Interview (Miragon)   1:22
+Und wie läuft die Inventur?
+
+Erika Mustermann (Nordwind Handel GmbH)   1:26
+Die Inventur machen wir zweimal: zum Stichtag 31.12. und unterm Jahr als permanente Inventur mit Zykluszählungen.
+Für die Stichtagsinventur erstellen wir am Vortag die Zähllisten aus dem ERP, pro Lagerbereich eine Liste.
+Gezählt wird in Zweierteams, einer zählt, der andere schreibt.
+Jeder Zähler trägt sich mit seiner Personalnummer ein, ich zum Beispiel mit der Personalnummer 4711.
+Die Zykluszählungen laufen das ganze Jahr: Jede Woche zählen wir einen Teil der Lagerplätze, die schnell drehenden Artikel öfter, die langsamen seltener.
+Der Klaus aus dem Versand hilft beim Zählen, wenn viel los ist.
+Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.
+Bleibt die Differenz, klären wir sie mit dem Wareneingang und der Kommissionierung, meistens war es eine falsch gebuchte Entnahme.
+Die geklärten Differenzen bucht das Lager im ERP als Bestandskorrektur.
+Bei Nordwind geht am Ende jeder Inventur eine Liste aller Differenzen an die Buchhaltung.
+Dort schaut sich Jana Beispiel die Werte an, Frau Beispiel prüft vor allem die großen Abweichungen und gibt die Korrekturen frei.
+Bei der Stichtagsinventur kommt ein Protokoll für die Wirtschaftsprüfer dazu, das unterschreibe ich.
+Die Zähllisten selbst heben wir zehn Jahre auf, zusammen mit dem Protokoll und den Belegen zu jeder Korrektur.
+Bisher gibt die Abschreibungen Jana frei, aber das steht nirgends.
+Was bei uns noch nicht geregelt ist: wer Abschreibungen über 2.500 Euro freigibt.
+Insgesamt haben wir rund 25.000 Artikel auf etwa 4.000 Lagerplätzen, die Zählung zum Stichtag dauert zwei Tage.
+
+Max Mustermann   3:33
+Eri hat die Zykluszählung eingeführt, das spart uns viel Zeit.
+
+Interview (Miragon)   3:39
+Wer zählt bei euch mit?
+
+Max Mustermann   3:42
+Im Moment fehlt uns jemand: Der Klaus ist seit drei Wochen krank.
+
+Interview (Miragon)   3:48
+Wohin schicke ich meine Fragen?
+
+Erika Mustermann (Nordwind Handel GmbH)   3:52
+Schick sie an erika punkt mustermann at nordwind minus handel punkt example, dann leite ich sie weiter.
+Das neue Lagersystem kommt mit dem Projekt Falke im nächsten Jahr.
+
+Interview (Miragon)   4:04
+Danke für das Interview, Erika und Max.

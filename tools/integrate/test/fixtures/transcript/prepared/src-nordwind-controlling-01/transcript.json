@@ -1,0 +1,56 @@
+{
+  "format": "analyzr-transcript/1",
+  "sourceId": "src-nordwind-controlling-01",
+  "inputSha256": "0f2122d86c13775b797208d3474cc9fdee0b95af55f4fefc9f76f1553cb71a35",
+  "prepVersion": "0.1.0",
+  "date": "2026-10-28",
+  "inputFormat": "notes",
+  "segmentation": "b4064974c0b7c633d7a8086ff337118bfa765a6c519a08466a645f4d9fa1a893",
+  "roles": [
+    "Gesprächsnotiz"
+  ],
+  "tokens": [
+    "[Inventurleitung]",
+    "[Lagerleitung]",
+    "[Telefon]",
+    "[geschwärzt]"
+  ],
+  "segments": [
+    {
+      "id": "T1",
+      "role": "Gesprächsnotiz",
+      "start": null,
+      "text": "Gespräch Controlling, 28.10.2026 (eigene Mitschrift)"
+    },
+    {
+      "id": "T2",
+      "role": "Gesprächsnotiz",
+      "start": null,
+      "text": "Teilnehmer: [Inventurleitung] (Buchhaltung), ich."
+    },
+    {
+      "id": "T3",
+      "role": "Gesprächsnotiz",
+      "start": null,
+      "text": "Monatsabschluss: Die Inventurdifferenzen aus dem Lager kommen als Liste per Mail. [Inventurleitung] bucht sie als Bestandskorrektur und meldet die Summe ans Controlling."
+    },
+    {
+      "id": "T4",
+      "role": "Gesprächsnotiz",
+      "start": null,
+      "text": "Offen: Wer gibt Abschreibungen über 2.500 Euro frei? Laut [Inventurleitung] bisher sie selbst, schriftlich geregelt ist es nicht."
+    },
+    {
+      "id": "T5",
+      "role": "Gesprächsnotiz",
+      "start": null,
+      "text": "Rückfragen an [Lagerleitung] (Lager): Telefon [Telefon], Durchwahl [Telefon]."
+    },
+    {
+      "id": "T6",
+      "role": "Gesprächsnotiz",
+      "start": null,
+      "text": "[geschwärzt] soll das Reporting ab 2027 ablösen."
+    }
+  ]
+}

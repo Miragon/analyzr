@@ -49,3 +49,11 @@ export const ANALYZR_CONVERT_VERSION = '0.1.0';
  * `test/interview-guide.test.ts` pins over the golden guides.
  */
 export const ANALYZR_INTERVIEW_VERSION = '0.1.0';
+
+/**
+ * The version of `transcript-prep` (M6 S6 §3), the transcript pre-processor: it moves whenever
+ * the files it writes for the same transcript and role file change, which `PREP_OUTPUTS` in
+ * `test/transcript-prep.test.ts` pins over the golden prepared transcripts; each new version gets
+ * the privacy review of the S6 plan §12 (a changed pattern masks other text).
+ */
+export const TRANSCRIPT_PREP_VERSION = '0.1.0';
