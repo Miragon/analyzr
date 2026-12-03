@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCheckIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { ErrorText } from '@/components/error-text';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,16 +15,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ApiError, errorMessage } from '@/lib/api';
-import { formatDecimal } from '@/lib/auto-accept';
-import { AUTO_ACCEPT_BLOCK_LABELS } from '@/lib/auto-accept-rules';
+import { ApiError } from '@/lib/api';
+import { proposerName } from '@/lib/auto-accept';
+import { useNameFlags } from '@/lib/auto-accept-flags';
+import { useSubjectNames } from '@/lib/auto-accept-names';
+import { AUTO_ACCEPT_BLOCK_LABELS, nameFlagsText } from '@/lib/auto-accept-rules';
 import { useApplyRule } from '@/lib/auto-accept-rule-actions';
 import { autoAcceptApplyDryRunQuery } from '@/lib/auto-accept-queries';
+import { formatConfidence } from '@/lib/labels';
 import { toast } from '@/lib/toast';
 
 import { SubjectText } from './subject';
-
-const LISTED = 20;
 
 /** The blocked-reason histogram as a list (preview, dry runs). */
 export function BlockedList({ blocked }: { blocked: ApplyAutoAcceptResult['blocked'] }) {
@@ -50,15 +52,28 @@ export interface ApplyDialogProps {
   rule: AutoAcceptRule;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * The control that opened the dialog (or stands for it): the focus goes back there when it
+   * closes (opened from a menu that closed as it opened, Radix has nothing to return to).
+   */
+  returnFocus?: () => HTMLElement | null | undefined;
 }
 
 const proposals = (n: number) => (n === 1 ? '1 Vorschlag' : `${n} Vorschläge`);
 
-function ApplyBody({ project, rule, onOpenChange }: Omit<ApplyDialogProps, 'open'>) {
+function ApplyBody({
+  project,
+  rule,
+  onOpenChange,
+}: Omit<ApplyDialogProps, 'open' | 'returnFocus'>) {
   const dry = useQuery(autoAcceptApplyDryRunQuery(project, rule.id, rule.revision));
   const real = useApplyRule(project);
   const [changed, setChanged] = useState(false);
-  const result = dry.data;
+  // Only a dry run of this opening: the row's hint may have cached an older one.
+  const result = dry.isFetchedAfterMount ? dry.data : undefined;
+  const names = useSubjectNames(project, result?.items ?? []);
+  const flags = useNameFlags(project);
+  const flagged = result && flags ? flags(result.items) : 0;
   // The dry run's view of the head wins over the (possibly older) table row.
   const enabled = result?.enabled ?? rule.enabled;
   const authorIsOwner = result?.authorIsOwner ?? rule.authorIsOwner;
@@ -77,7 +92,7 @@ function ApplyBody({ project, rule, onOpenChange }: Omit<ApplyDialogProps, 'open
           toast({
             tone: 'success',
             title: `${proposals(done.count)} automatisch angenommen`,
-            description: `Regel „${rule.name}“ (Revision ${done.revision}). Du kannst die Annahmen jederzeit widerrufen.`,
+            description: `Regel „${rule.name}“. Du kannst die Annahmen jederzeit widerrufen.`,
           });
           onOpenChange(false);
         },
@@ -97,8 +112,7 @@ function ApplyBody({ project, rule, onOpenChange }: Omit<ApplyDialogProps, 'open
       <DialogHeader>
         <DialogTitle>Regel „{rule.name}“ auf offene Vorschläge anwenden</DialogTitle>
         <DialogDescription>
-          Regeln wirken nur auf neue Vorschläge. Hier nimmst du die offenen an, die die Regel schon
-          jetzt erfüllt; jede Annahme wird als deine Entscheidung durch diese Regel vermerkt.
+          Jede Annahme wird als deine Entscheidung durch diese Regel vermerkt.
         </DialogDescription>
       </DialogHeader>
       {changed ? (
@@ -118,33 +132,46 @@ function ApplyBody({ project, rule, onOpenChange }: Omit<ApplyDialogProps, 'open
       {dry.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Vorschau fehlgeschlagen</AlertTitle>
-          <AlertDescription>{errorMessage(dry.error)}</AlertDescription>
+          <AlertDescription>
+            <ErrorText error={dry.error} />
+          </AlertDescription>
         </Alert>
       ) : !result ? (
         <Skeleton className="h-16 w-full" />
       ) : (
-        <div className="flex flex-col gap-3">
-          <p data-testid="apply-summary">
-            {result.count === 0
-              ? 'Kein offener Vorschlag erfüllt die Regel.'
-              : result.count === 1
-                ? '1 offener Vorschlag erfüllt die Regel.'
-                : `${result.count} offene Vorschläge erfüllen die Regel.`}
-          </p>
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <p data-testid="apply-summary">
+              {result.count === 0
+                ? 'Kein offener Vorschlag erfüllt die Regel.'
+                : result.count === 1
+                  ? '1 offener Vorschlag erfüllt die Regel.'
+                  : `${result.count} offene Vorschläge erfüllen die Regel.`}
+            </p>
+            {flagged > 0 ? (
+              <p className="text-xs text-muted-foreground" data-testid="apply-flags">
+                {nameFlagsText(flagged, result.truncated)}
+              </p>
+            ) : null}
+          </div>
           {result.items.length > 0 ? (
-            <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-lg border p-2">
-              {result.items.slice(0, LISTED).map((i) => (
-                <li key={i.triggerId} className="flex flex-col gap-0.5" data-testid="apply-item">
-                  <SubjectText subject={i} />
-                  <span className="text-xs text-muted-foreground">
-                    {i.agent.handle} mit {formatDecimal(i.confidence)}
-                    {i.llmModel ? ` · ${i.llmModel}` : ''}
-                  </span>
+            // the whole list, scrolling (UX-SIMPLIFICATION.md §3.11 item 7)
+            <ul
+              aria-label="Offene Vorschläge, die die Regel erfüllt"
+              className="flex max-h-72 flex-col gap-2 overflow-y-auto rounded-lg border p-2"
+            >
+              {result.items.map((i) => (
+                <li key={i.triggerId} className="flex min-w-0 flex-col" data-testid="apply-item">
+                  <SubjectText
+                    subject={i}
+                    names={names}
+                    details={[proposerName(i), formatConfidence(i.confidence)]}
+                  />
                 </li>
               ))}
-              {result.count > LISTED ? (
+              {result.truncated ? (
                 <li className="text-xs text-muted-foreground">
-                  … und {result.count - LISTED} weitere
+                  … und {result.count - result.items.length} weitere
                 </li>
               ) : null}
             </ul>
@@ -155,7 +182,9 @@ function ApplyBody({ project, rule, onOpenChange }: Omit<ApplyDialogProps, 'open
       {failed ? (
         <Alert variant="destructive">
           <AlertTitle>Anwenden fehlgeschlagen</AlertTitle>
-          <AlertDescription>{errorMessage(real.error)}</AlertDescription>
+          <AlertDescription>
+            <ErrorText error={real.error} />
+          </AlertDescription>
         </Alert>
       ) : null}
       <DialogFooter>
@@ -183,14 +212,27 @@ function ApplyBody({ project, rule, onOpenChange }: Omit<ApplyDialogProps, 'open
 
 /**
  * Applies a rule to the open proposals (rules are never retroactive
- * otherwise): the dry run when the dialog opens, then „N Vorschläge
- * annehmen“ with the head revision and the dry run's count; a 409 (the open
- * proposals or the rule changed) shows the fresh dry run.
+ * otherwise): the dry run when the dialog opens, listing every proposal by
+ * name with its agent and confidence (UX9) and how many carry a bulk accept
+ * name flag (Q8: shown, never blocking), then „N Vorschläge annehmen“ with
+ * the head revision and the dry run's count; a 409 (the open proposals or
+ * the rule changed) shows the fresh dry run. Opened without a Radix trigger,
+ * so `returnFocus` names where the focus goes when it closes.
  */
-export function ApplyDialog({ open, onOpenChange, ...props }: ApplyDialogProps) {
+export function ApplyDialog({ open, onOpenChange, returnFocus, ...props }: ApplyDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl" data-testid="apply-dialog">
+      <DialogContent
+        className="sm:max-w-xl"
+        data-testid="apply-dialog"
+        onCloseAutoFocus={(event) => {
+          // Radix returns the focus only to a DialogTrigger; this dialog has none.
+          const target = returnFocus?.();
+          if (!target) return;
+          event.preventDefault();
+          target.focus();
+        }}
+      >
         {open ? <ApplyBody onOpenChange={onOpenChange} {...props} /> : null}
       </DialogContent>
     </Dialog>

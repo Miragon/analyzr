@@ -19,6 +19,41 @@ const CHAIN_CHUNK_PACKAGES = [
 const CHAIN_CHUNK_MESSAGE =
   'Only the lazy chain chunk (src/components/value-chain/canvas/) may import the value chain renderer, schema-model, diagram-js or zod (M4 §5).';
 
+/**
+ * The web imports types from the contracts, never their zod schemas; the
+ * runtime imports are the zod-free `@analyzr/contracts/paths` (M6 S1),
+ * `@analyzr/contracts/open-question-labels` (M6 S4), for answers (M6
+ * S5a) `@analyzr/contracts/open-question-csv` and
+ * `@analyzr/contracts/personal-data`, for model amendments (M6 S5c-2)
+ * `@analyzr/contracts/amendment-labels`, for the „Vorschau“'s batches (M6
+ * S2b follow-up) `@analyzr/contracts/impact-merge`, and for a dropped
+ * bundle's manifest (UX8) `@analyzr/contracts/import-manifest`, the one with
+ * zod, loaded with a dynamic import (all but `paths` and `impact-merge` in
+ * lazy chunks only, which the bundle guard checks). `paths` entries match the bare specifier
+ * only, so a pattern restricts every other subpath.
+ */
+const CONTRACTS_MESSAGE =
+  'Import types from @analyzr/client; constants live in src/lib/limits.ts; the file rule comes from @analyzr/contracts/paths, the open-question labels from @analyzr/contracts/open-question-labels, the answer sheet reader from @analyzr/contracts/open-question-csv, the personal-data check from @analyzr/contracts/personal-data, the amendment labels from @analyzr/contracts/amendment-labels, the merge of the preview batches from @analyzr/contracts/impact-merge, the schema of a bundle manifest from @analyzr/contracts/import-manifest (a dynamic import).';
+const CONTRACTS_RESTRICTION = {
+  paths: [{ name: '@analyzr/contracts', message: CONTRACTS_MESSAGE, allowTypeImports: true }],
+  patterns: [
+    {
+      group: [
+        '@analyzr/contracts/*',
+        '!@analyzr/contracts/paths',
+        '!@analyzr/contracts/open-question-labels',
+        '!@analyzr/contracts/open-question-csv',
+        '!@analyzr/contracts/personal-data',
+        '!@analyzr/contracts/amendment-labels',
+        '!@analyzr/contracts/impact-merge',
+        '!@analyzr/contracts/import-manifest',
+      ],
+      message: CONTRACTS_MESSAGE,
+      allowTypeImports: true,
+    },
+  ],
+};
+
 export default defineConfig(
   globalIgnores([
     '**/node_modules/',
@@ -92,7 +127,10 @@ export default defineConfig(
   },
   {
     // The bundle gets types from the contracts, never their zod schemas: use
-    // the generated @analyzr/client types (constants are mirrored in src/lib/limits.ts).
+    // the generated @analyzr/client types (constants are mirrored in src/lib/limits.ts);
+    // the zod-free @analyzr/contracts/paths (M6 S1), …/open-question-labels (M6 S4),
+    // …/open-question-csv and …/personal-data (M6 S5a), …/amendment-labels (M6 S5c-2)
+    // and …/import-manifest (UX8, a dynamic import) are the runtime imports.
     // The value chain renderer, schema-model (with zod) and diagram-js belong to
     // the lazy chain chunk only (M4 §5): values from them are allowed in
     // src/components/value-chain/canvas/** alone (override below).
@@ -102,11 +140,7 @@ export default defineConfig(
         'error',
         {
           paths: [
-            {
-              name: '@analyzr/contracts',
-              message: 'Import types from @analyzr/client; constants live in src/lib/limits.ts.',
-              allowTypeImports: true,
-            },
+            ...CONTRACTS_RESTRICTION.paths,
             ...CHAIN_CHUNK_PACKAGES.map((name) => ({
               name,
               message: CHAIN_CHUNK_MESSAGE,
@@ -114,6 +148,7 @@ export default defineConfig(
             })),
           ],
           patterns: [
+            ...CONTRACTS_RESTRICTION.patterns,
             {
               group: ['diagram-js/*', '@miragon/value-chain-renderer/*'],
               message: CHAIN_CHUNK_MESSAGE,
@@ -128,18 +163,7 @@ export default defineConfig(
     // The lazy chain chunk: renderer, schema-model, diagram-js and zod are its own.
     files: ['apps/web/src/components/value-chain/canvas/**/*.{ts,tsx}'],
     rules: {
-      '@typescript-eslint/no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: '@analyzr/contracts',
-              message: 'Import types from @analyzr/client; constants live in src/lib/limits.ts.',
-              allowTypeImports: true,
-            },
-          ],
-        },
-      ],
+      '@typescript-eslint/no-restricted-imports': ['error', CONTRACTS_RESTRICTION],
     },
   },
   {

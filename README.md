@@ -14,8 +14,11 @@ published (every workspace package is `private: true`). What is decided and what
 
 - **BPMN in, facts out:** Camunda 7 and Camunda 8 models, one model per file with a stable key;
   revisions, hostile-XML protection, facts per call, message, signal, start and end event.
-- **A rule tier without an LLM:** unambiguous calls are accepted at once, identical message and
-  signal names become proposals, findings name unresolved, dynamic and duplicate calls.
+- **A rule tier without an LLM:** unambiguous calls in Camunda models uploaded with the owner key
+  or the web are accepted at once, those from derived models (no engine, an agent token's upload,
+  a declared conversion, reconstruction or interview) become proposals (the trust rule),
+  identical message and signal names become proposals, findings name unresolved, dynamic and
+  duplicate calls.
 - **An analysis pipeline for agents:** models wait for analysis; agents claim tasks over MCP, judge
   candidate pairs with a versioned procedure (each pair once, also with several agents) and submit
   proposals or no-links with confidence, rationale and evidence.
@@ -24,14 +27,20 @@ published (every workspace package is `private: true`). What is decided and what
   survive re-uploads.
 - **Value chains:** a value chain per project (`@miragon/value-chain-*`), viewed and edited in the
   web UI, with agents placing processes on its steps and humans reviewing the placements.
-- **Auto-accept rules** an owner sets per tier and confidence, with a preview of their precision
-  and a revoke.
+- **Auto-accept rules** an owner sets per tier and confidence (for the unique calls of derived
+  models per declared source, never for an agent token's upload), with a preview of their
+  precision and a revoke.
 - **Interfaces:** REST under `/api/v1` (OpenAPI 3.1), MCP under `/mcp` (Streamable HTTP, agent
   tokens), the `analyzr` CLI with a stdio bridge for Claude Desktop.
 - **An eval corpus as the spec:** two synthetic landscapes with ground truth, LLM-free gates in CI
-  (`eval:candidates`, `eval:replay`, `eval:placements`) and tooling for live runs (`eval:live`).
+  (`eval:candidates`, `eval:replay`, `eval:placements`, `eval:descriptive`) and tooling for live
+  runs (`eval:live`).
 - **Reference agents:** a Claude Code plugin (`analyzr`, skills `/analyzr:relations` and
   `/analyzr:placements`), Claude Desktop and Codex setups in [examples/agents](examples/agents/README.md).
+- **Integration toolkit (M6, in progress):** a second plugin `analyzr-integrate` with the skill
+  `/analyzr-integrate:integrate-landscape`, which turns a customer's BPMN export (Signavio, ARIS,
+  ADONIS, Bizagi, …) into an import bundle with stable model keys and a German report; the
+  consultant runs the import ([docs/M6-INTEGRATION-AND-GAPS.md](docs/M6-INTEGRATION-AND-GAPS.md)).
 
 ## Quick start (Docker)
 
@@ -44,7 +53,7 @@ docker compose -p analyzr -f docker/compose.yaml exec server analyzr seed   # th
 
 Open http://127.0.0.1:7400. Local mode has no login: the web UI on this machine is the owner.
 
-**Connect an agent.** Create an agent token in the web UI (project → „Agent verbinden“) or in the
+**Connect an agent.** Create an agent token in the web UI (project → „Einstellungen › Agent verbinden“) or in the
 container, then add the MCP server to Claude Code:
 
 ```sh
@@ -72,7 +81,7 @@ Node 24 and pnpm 11.1.3 (`packageManager` in `package.json`):
 ```sh
 pnpm install
 pnpm format:check && pnpm -r typecheck && pnpm -r lint && pnpm -r test   # server tests use Testcontainers (Docker)
-pnpm eval:candidates && pnpm eval:replay && pnpm eval:placements
+pnpm eval:candidates && pnpm eval:replay && pnpm eval:placements && pnpm eval:descriptive
 pnpm dev   # server on 127.0.0.1:7400, Vite on 127.0.0.1:7401 (PostgreSQL: pnpm db:up)
 ```
 

@@ -1,5 +1,7 @@
 import type { Fact, Relation } from '@analyzr/client';
 
+import { DERIVED_CALLER_MATCH } from './limits';
+
 /**
  * Flags for the bulk accept preview (M2 item 7): key-tier proposals match on
  * identical names, which is right for "RechnungVersendet" and risky for
@@ -156,6 +158,16 @@ export function nameWords(text: string): string[] {
     .filter((w) => w !== '');
 }
 
+/**
+ * „Modell suchen …“ (UX-SIMPLIFICATION.md §2.3): every word of the query
+ * occurs in `text` (a model's name and key), umlauts and case folded, so
+ * „gutschrift“ finds „Gutschrift erstellen“ and `finanzen/gutschrift`.
+ */
+export function matchesName(text: string, query: string): boolean {
+  const haystack = nameWords(text).join(' ');
+  return nameWords(query).every((w) => haystack.includes(w));
+}
+
 /** Name key like the key tier's: case, umlauts, punctuation and word separators ignored. */
 export function nameKey(text: string): string {
   return nameWords(text).join('');
@@ -165,6 +177,86 @@ export function nameKey(text: string): string {
 export function isGenericName(text: string): boolean {
   const words = nameWords(text).filter((w) => !STOP_WORDS.has(w));
   return words.length > 0 && words.every((w) => GENERIC_WORDS.has(w));
+}
+
+/**
+ * Words a name fit ignores besides the stop and generic words: the technical
+ * parts of ids („Process_Inkasso“, „Activity_1“) and the verbs a call's or a
+ * task's label carries („Gutschrift erstellen“, „Forderung an Inkasso
+ * übergeben“).
+ */
+const FIT_IGNORED: ReadonlySet<string> = new Set([
+  'process',
+  'prozess',
+  'subprocess',
+  'teilprozess',
+  'activity',
+  'task',
+  'call',
+  'sid',
+  'id',
+  'erstellen',
+  'anlegen',
+  'uebergeben',
+  'durchfuehren',
+  'ausfuehren',
+  'abwickeln',
+  'aufrufen',
+]);
+
+/** The words of hints a name fit looks for (UX4): no stop, generic or technical words, at least 3 letters. */
+export function fitWords(hints: readonly string[]): string[] {
+  return [
+    ...new Set(
+      nameWords(hints.join(' ')).filter(
+        (w) =>
+          w.length >= 3 &&
+          !/^\d+$/.test(w) &&
+          !STOP_WORDS.has(w) &&
+          !GENERIC_WORDS.has(w) &&
+          !FIT_IGNORED.has(w),
+      ),
+    ),
+  ];
+}
+
+/**
+ * How well a name fits the hint words: the letters of the hint words found
+ * in it, twice for a whole word (a word of the name holds the hint word, or
+ * a long hint word holds a word of the name: „Inkasso“ fits
+ * „Process_Inkasso“, „Rücklastschrift“ fits „RuecklastschriftEingegangen“;
+ * „Forderung an Inkasso übergeben“ fits „Inkasso“ better than
+ * „Forderungsmanagement“); 0 for none.
+ */
+export function nameFit(name: string, words: readonly string[]): number {
+  const own = nameWords(name);
+  return words.reduce((sum, w) => {
+    if (own.includes(w)) return sum + 2 * w.length;
+    return own.some((o) => o.includes(w) || (o.length >= 5 && w.includes(o)))
+      ? sum + w.length
+      : sum;
+  }, 0);
+}
+
+/**
+ * The items whose names fit the hints best (UX-SIMPLIFICATION.md §3.4 item
+ * 2, „Passt vermutlich“): at most `max`, each with a fit above 0, the best
+ * first, ties by name.
+ */
+export function bestFits<T>(
+  items: readonly T[],
+  nameOf: (item: T) => string,
+  hints: readonly string[],
+  max = 3,
+): T[] {
+  const words = fitWords(hints);
+  if (words.length === 0) return [];
+  return items
+    .map((item) => ({ item, fit: nameFit(nameOf(item), words) }))
+    .filter((x) => x.fit > 0)
+    .sort((a, b) => b.fit - a.fit || nameOf(a.item).localeCompare(nameOf(b.item), 'de'))
+    .slice(0, max)
+    .map((x) => x.item);
 }
 
 type Family = 'message' | 'signal';
@@ -219,6 +311,8 @@ export interface GenericFlag {
   text: string;
   /** One German sentence for the preview. */
   detail: string;
+  /** The few words a bulk dialog's flag line shows („Allgemeiner Name“, „in 4 Prozessen“; UX5). */
+  short: string;
 }
 
 /**
@@ -250,6 +344,7 @@ export function genericFlags(
         kind: 'generic-word',
         text,
         detail: `„${text}“ ist allgemein formuliert und passt auf viele Vorgänge.`,
+        short: 'Allgemeiner Name',
       });
     }
   }
@@ -263,6 +358,7 @@ export function genericFlags(
         kind: 'shared-name',
         text: name,
         detail: `„${name}“ kommt in ${use.processes.size} Prozessen vor (${senders}, ${receivers}); prüfe, ob genau dieses Paar zusammengehört.`,
+        short: `in ${use.processes.size} Prozessen`,
       });
     }
   }
@@ -290,19 +386,27 @@ function cut(text: string): string {
  *   proposal the status rests on says;
  * - `ambiguous-target`: a call whose process id several models define
  *   (`duplicate-process-id`), where accepting every target is rarely right.
+ *
+ * A unique call from a derived model (M6 S2c, `attrs.match`
+ * `derived-caller`) names its one target by id, not by a name: no name flag
+ * ({@link genericFlags}) applies to it; an agent's question or no-link does.
  */
 export function bulkFlags(
   relation: Pick<Relation, 'type' | 'from' | 'to' | 'attrs' | 'provenance' | 'noLinks'>,
   labelOf: (ref: string) => string | null,
   usage: NameUsage,
 ): GenericFlag[] {
-  const flags = genericFlags(relation, labelOf, usage);
+  const flags =
+    relation.type === 'call' && relation.attrs['match'] === DERIVED_CALLER_MATCH
+      ? []
+      : genericFlags(relation, labelOf, usage);
   const question = relation.provenance?.question?.trim();
   if (question) {
     flags.push({
       kind: 'agent-question',
       text: question,
       detail: `Der Agent fragt nach: „${cut(question)}“`,
+      short: 'Frage des Agenten',
     });
   }
   for (const noLink of relation.noLinks) {
@@ -313,6 +417,7 @@ export function bulkFlags(
       detail: reason
         ? `${noLink.handle} sieht keinen Zusammenhang: „${cut(reason)}“`
         : `${noLink.handle} sieht keinen Zusammenhang.`,
+      short: 'Einwand',
     });
   }
   if (relation.type === 'call' && relation.attrs['match'] === 'duplicate-process-id') {
@@ -322,7 +427,13 @@ export function bulkFlags(
       kind: 'ambiguous-target',
       text: id,
       detail: `Die Prozess-ID „${id}“ ist mehrfach definiert; meist ist nur eines der Ziele gemeint.`,
+      short: 'Ziel mehrdeutig',
     });
   }
   return flags;
+}
+
+/** A pair's flags in one line, each kind once: „Allgemeiner Name · in 4 Prozessen“ (UX5). */
+export function flagLine(flags: readonly Pick<GenericFlag, 'short'>[]): string {
+  return [...new Set(flags.map((f) => f.short))].join(' · ');
 }

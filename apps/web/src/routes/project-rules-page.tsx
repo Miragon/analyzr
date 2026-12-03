@@ -1,13 +1,15 @@
 import type { AutoAcceptRule } from '@analyzr/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { PlusIcon, WandSparklesIcon } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDownIcon, PlusIcon, Undo2Icon, WandSparklesIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
-import { AgentRevoke } from '@/components/rules/agent-revoke';
+import { ErrorText } from '@/components/error-text';
+import { LightPopover, MENU_ITEM_CLASS } from '@/components/light-popover';
+import { AgentRevokeDialog } from '@/components/rules/agent-revoke';
 import { ApplyDialog } from '@/components/rules/apply-dialog';
-import { PreviewDialog } from '@/components/rules/preview-dialog';
+import { PreTrustDialog } from '@/components/rules/pre-trust-dialog';
 import { RevokeDialog } from '@/components/rules/revoke-dialog';
-import { RuleDialog } from '@/components/rules/rule-dialog';
+import { RuleDialog, type RuleDraft } from '@/components/rules/rule-dialog';
 import { RuleHistoryDialog } from '@/components/rules/rule-history';
 import { ReadOnlyNotice } from '@/components/read-only-notice';
 import { RuleTable } from '@/components/rules/rule-table';
@@ -33,26 +35,115 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
-import { errorMessage } from '@/lib/api';
+
+import { inForceAgents } from '@/lib/auto-accept';
 import { useAutoAcceptIndex } from '@/lib/auto-accept-actions';
+import { OPEN_PROPOSALS_HINT } from '@/lib/auto-accept-rules';
 import { useProjectPermissions } from '@/lib/permissions';
 import { agentTokensQuery, autoAcceptRulesQuery, keys, projectQuery } from '@/lib/queries';
-import { autoAcceptApplyDryRunQuery } from '@/lib/auto-accept-queries';
+import { autoAcceptApplyDryRunQuery, meQuery } from '@/lib/auto-accept-queries';
 
-import { projectRulesRoute } from './project-rules';
+import { projectRulesRoute, type RulesSearch } from './project-rules';
 
 type Open =
-  | { kind: 'create' }
-  | { kind: 'edit' | 'preview' | 'apply' | 'revoke' | 'history'; rule: AutoAcceptRule }
+  | { kind: 'create'; draft?: RuleDraft }
+  | { kind: 'edit' | 'apply' | 'revoke' | 'history'; rule: AutoAcceptRule }
   | { kind: 'offer-apply'; rule: AutoAcceptRule; count: number }
+  | { kind: 'agent-revoke' }
+  | { kind: 'pre-trust' }
   | null;
 
+/** „Gleicher Name ab 100 %“ (its name follows the criteria): the rule a bulk accept of the key tier offers (UX5). */
+const KEY_RULE_DRAFT: RuleDraft = { tier: 'key', percent: '100' };
+
 /**
- * The tab „Regeln“ (owner decision 19): the built-in system rule of decision
- * 9, the project's auto-accept rules with their numbers and actions (edit
- * with the live preview, enable and disable, apply to the open proposals,
- * revoke, the revisions), and revoking one agent's acceptances across rules.
- * Owners only; agents never see rules.
+ * A rule for derived calls (M6 S2c-3), prefilled with the source the bulk
+ * accept of such calls offers (`?new=calls&derivedKind=…&converter=…`);
+ * without a source, „Export ohne Camunda-Engine“.
+ */
+function callsRuleDraft(search: RulesSearch): RuleDraft {
+  return {
+    derived: {
+      derivedKind: search.derivedKind ?? 'export',
+      converter: search.derivedKind === 'converted' ? (search.converter ?? null) : null,
+    },
+  };
+}
+
+/** A control of the page by its test id, or of a rule's row with `ruleId`. */
+function control(testId: string, ruleId?: string): HTMLElement | null {
+  const scope =
+    ruleId === undefined
+      ? document
+      : [...document.querySelectorAll<HTMLElement>('[data-testid="rule-row"]')].find(
+          (row) => row.dataset['ruleId'] === ruleId,
+        );
+  return scope?.querySelector<HTMLElement>(`[data-testid="${testId}"]`) ?? null;
+}
+
+/**
+ * Where the focus goes when a dialog of a rule closes: its row's „Mehr“, else
+ * its switch, else the page's „Neue Regel“ or „Mehr“. The dialogs open as a
+ * menu closes, or from a hint that may be gone by then (or from another
+ * dialog), so Radix has nothing to return to.
+ */
+const rowFocus = (ruleId: string) => () =>
+  control('rule-more', ruleId) ??
+  control('rule-toggle', ruleId) ??
+  control('new-rule') ??
+  control('rules-more');
+
+/** Where the focus goes when „Vor der Vertrauensregel angenommen“ closes: its line, else „Neue Regel“. */
+const preTrustFocus = () => control('system-rule-pre-trust') ?? control('new-rule');
+
+/** Where the focus goes when „Nach Agent widerrufen…“ closes: the page's „Mehr“ (gone once nothing is in force). */
+const pageFocus = () => control('rules-more') ?? control('new-rule');
+
+/** The page's „Mehr“ (UX9): actions across rules, here „Nach Agent widerrufen…“. */
+function PageMenu({ onAgentRevoke }: { onAgentRevoke: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <LightPopover
+      open={open}
+      onOpenChange={setOpen}
+      role="menu"
+      label="Weitere Aktionen"
+      trigger={(props) => (
+        <Button variant="outline" data-testid="rules-more" {...props}>
+          Mehr
+          <ChevronDownIcon data-icon="inline-end" />
+        </Button>
+      )}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        className={MENU_ITEM_CLASS}
+        onClick={() => {
+          setOpen(false);
+          onAgentRevoke();
+        }}
+        data-testid="agent-revoke-open"
+      >
+        <Undo2Icon aria-hidden />
+        Nach Agent widerrufen…
+      </button>
+    </LightPopover>
+  );
+}
+
+/**
+ * „Annahmeregeln“ (owner decision 19; UX-SIMPLIFICATION.md §3.11 items 3–7):
+ * the safeguard said once, the built-in system rule of decision 9 in one
+ * line, the project's auto-accept rules (a row: the „Aktiv“ switch,
+ * „Bearbeiten“ with the live preview, „Mehr“ with „Verlauf“ and
+ * „Widerrufen…“; an active rule's open matches as a hint that opens the
+ * apply dialog), and in the header's „Mehr“, while acceptances are in
+ * force, revoking one agent's acceptances across rules. The system rule's
+ * line opens „Vor der Vertrauensregel angenommen“ while acceptances from
+ * before the trust rule wait for review (M6 S2c-4; never in the demo). „Neue Regel“ only
+ * beside rules: the empty page has „Erste Regel anlegen“. Owners only;
+ * agents never see rules.
  */
 export function RulesPage() {
   const { project } = projectRulesRoute.useParams();
@@ -62,8 +153,23 @@ export function RulesPage() {
   const owner = can.isOwner;
   const rules = useQuery({ ...autoAcceptRulesQuery(project), enabled: owner });
   const tokens = useQuery({ ...agentTokensQuery(project), enabled: owner });
+  const me = useQuery({ ...meQuery, enabled: owner });
   const autoIndex = useAutoAcceptIndex(project);
-  const [open, setOpen] = useState<Open>(null);
+  const agents = inForceAgents(autoIndex);
+  const search = projectRulesRoute.useSearch();
+  const navigate = projectRulesRoute.useNavigate();
+  // `?new=key` (after a bulk accept of „Gleicher Name“) or `?new=calls` (after one of unique
+  // calls from derived models, M6 S2c-3): the new rule prefilled, the URL cleaned.
+  const [open, setOpen] = useState<Open>(() =>
+    search.new === 'key'
+      ? { kind: 'create', draft: KEY_RULE_DRAFT }
+      : search.new === 'calls'
+        ? { kind: 'create', draft: callsRuleDraft(search) }
+        : null,
+  );
+  useEffect(() => {
+    if (search.new) void navigate({ search: {}, replace: true });
+  }, [search.new, navigate]);
   /** Closes the dialog of `kinds` only: a dialog that closes as another opens leaves that one. */
   const closer =
     (...kinds: NonNullable<Open>['kind'][]) =>
@@ -73,7 +179,7 @@ export function RulesPage() {
   const reload = () =>
     void queryClient.invalidateQueries({ queryKey: keys.autoAcceptRules(project) });
 
-  /** After saving an enabled rule: offer to apply it when open proposals already match. */
+  /** After saving an enabled rule in its dialog: offer to apply it when open proposals already match. */
   async function offerApply(rule: AutoAcceptRule) {
     if (!rule.enabled || !rule.authorIsOwner) return;
     try {
@@ -82,7 +188,7 @@ export function RulesPage() {
       );
       if (dry.count > 0) setOpen({ kind: 'offer-apply', rule, count: dry.count });
     } catch {
-      // The offer is a convenience: „Auf offene Vorschläge anwenden…“ stays in the table.
+      // The offer is a convenience: the row's hint „… passen – ansehen …“ shows them too.
     }
   }
 
@@ -101,31 +207,45 @@ export function RulesPage() {
     return (
       <Alert variant="destructive">
         <AlertTitle>Regeln konnten nicht geladen werden</AlertTitle>
-        <AlertDescription>{errorMessage(rules.error)}</AlertDescription>
+        <AlertDescription>
+          <ErrorText error={rules.error} />
+        </AlertDescription>
       </Alert>
     );
   }
   if (!rules.data) return <Skeleton className="h-40 w-full" />;
   const list = rules.data.items;
+  const ruleOpen = open && 'rule' in open ? open.rule : null;
 
   return (
     <div className="flex flex-col gap-5" data-testid="rules-page">
-      <SystemRuleCard project={project} system={rules.data.system} />
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex max-w-3xl flex-col gap-1">
           <h2 className="text-lg font-semibold">Annahmeregeln</h2>
-          <p className="text-sm text-muted-foreground">
-            Bis zu einer Konfidenz, die du festlegst, nimmt analyzr neue Agentenvorschläge selbst an
-            – als deine Entscheidung, mit Regel und Revision vermerkt. Agenten sehen keine Regeln.
-            Nie angenommen wird bei einer Frage, einem Einwand, einer Vormerkung oder einer
-            Entscheidung eines Menschen.
+          <p className="text-sm text-muted-foreground" data-testid="rules-safeguard">
+            analyzr nimmt neue Vorschläge, die eine aktive Regel trifft, selbst an – nie bei einer
+            offenen Frage, einem Einwand oder wenn du schon entschieden hast.
           </p>
         </div>
-        <Button onClick={() => setOpen({ kind: 'create' })} data-testid="new-rule">
-          <PlusIcon data-icon="inline-start" />
-          Neue Regel
-        </Button>
+        {list.length > 0 || agents.length > 0 ? (
+          <div className="flex items-center gap-2">
+            {list.length > 0 ? (
+              <Button onClick={() => setOpen({ kind: 'create' })} data-testid="new-rule">
+                <PlusIcon data-icon="inline-start" />
+                Neue Regel
+              </Button>
+            ) : null}
+            {agents.length > 0 ? (
+              <PageMenu onAgentRevoke={() => setOpen({ kind: 'agent-revoke' })} />
+            ) : null}
+          </div>
+        ) : null}
       </div>
+      <SystemRuleCard
+        project={project}
+        system={rules.data.system}
+        {...(can.demo ? {} : { onPreTrust: () => setOpen({ kind: 'pre-trust' }) })}
+      />
       {list.length === 0 ? (
         <Empty className="border bg-card" data-testid="rules-empty">
           <EmptyHeader>
@@ -136,7 +256,7 @@ export function RulesPage() {
             <EmptyDescription>Ohne Regeln entscheidest du jeden Vorschlag selbst.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button variant="outline" onClick={() => setOpen({ kind: 'create' })}>
+            <Button onClick={() => setOpen({ kind: 'create' })} data-testid="new-rule">
               <PlusIcon data-icon="inline-start" />
               Erste Regel anlegen
             </Button>
@@ -146,53 +266,65 @@ export function RulesPage() {
         <RuleTable
           project={project}
           rules={list}
+          me={me.data?.principalId ?? null}
           onEdit={(rule) => setOpen({ kind: 'edit', rule })}
-          onPreview={(rule) => setOpen({ kind: 'preview', rule })}
           onApply={(rule) => setOpen({ kind: 'apply', rule })}
           onRevoke={(rule) => setOpen({ kind: 'revoke', rule })}
           onHistory={(rule) => setOpen({ kind: 'history', rule })}
-          onSaved={(rule) => void offerApply(rule)}
           onReload={reload}
         />
       )}
-      <AgentRevoke project={project} index={autoIndex} />
 
       <RuleDialog
         project={project}
         rule={open?.kind === 'edit' ? open.rule : null}
+        draft={open?.kind === 'create' ? open.draft : undefined}
+        ruleNames={list.map((r) => r.name)}
         tokens={tokens.data ?? []}
         open={open?.kind === 'create' || open?.kind === 'edit'}
         onOpenChange={closer('create', 'edit')}
         onSaved={(rule) => void offerApply(rule)}
       />
-      {open && open.kind !== 'create' ? (
+      {ruleOpen ? (
         <>
-          <PreviewDialog
-            project={project}
-            rule={open.rule}
-            open={open.kind === 'preview'}
-            onOpenChange={closer('preview')}
-          />
           <ApplyDialog
             project={project}
-            rule={open.rule}
-            open={open.kind === 'apply'}
+            rule={ruleOpen}
+            open={open?.kind === 'apply'}
             onOpenChange={closer('apply')}
+            returnFocus={rowFocus(ruleOpen.id)}
           />
           <RevokeDialog
             project={project}
-            selection={{ ruleId: open.rule.id }}
-            title={`Annahmen der Regel „${open.rule.name}“ widerrufen`}
-            open={open.kind === 'revoke'}
+            selection={{ ruleId: ruleOpen.id }}
+            title={`Annahmen der Regel „${ruleOpen.name}“ widerrufen`}
+            open={open?.kind === 'revoke'}
             onOpenChange={closer('revoke')}
+            returnFocus={rowFocus(ruleOpen.id)}
           />
           <RuleHistoryDialog
             project={project}
-            rule={open.rule}
-            open={open.kind === 'history'}
+            rule={ruleOpen}
+            open={open?.kind === 'history'}
             onOpenChange={closer('history')}
+            returnFocus={rowFocus(ruleOpen.id)}
           />
         </>
+      ) : null}
+      <PreTrustDialog
+        project={project}
+        open={open?.kind === 'pre-trust'}
+        onOpenChange={closer('pre-trust')}
+        returnFocus={preTrustFocus}
+      />
+      {agents.length > 0 ? (
+        <AgentRevokeDialog
+          project={project}
+          agents={agents}
+          open={open?.kind === 'agent-revoke'}
+          onOpenChange={closer('agent-revoke')}
+          returnFocus={pageFocus}
+        />
       ) : null}
       <AlertDialog open={open?.kind === 'offer-apply'} onOpenChange={closer('offer-apply')}>
         <AlertDialogContent data-testid="offer-apply">
@@ -204,10 +336,7 @@ export function RulesPage() {
                   : `${open.count} offene Vorschläge erfüllen die Regel bereits – jetzt anwenden?`
                 : ''}
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              Regeln wirken nur auf neue Vorschläge. Offene nimmst du nur an, wenn du sie
-              ausdrücklich anwendest; vorher siehst du die Liste.
-            </AlertDialogDescription>
+            <AlertDialogDescription>{OPEN_PROPOSALS_HINT}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Später</AlertDialogCancel>

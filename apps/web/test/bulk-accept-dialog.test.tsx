@@ -1,14 +1,17 @@
 import type { BulkDecisionBody, Relation } from '@analyzr/client';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { BulkAcceptDialog } from '../src/components/review/bulk-accept-dialog';
 import { nameUsage } from '../src/lib/generic-names';
+import { MAX_BULK_DECISIONS } from '../src/lib/limits';
+import { bulkRows, type BulkPreselect } from '../src/lib/review';
+import { getToasts } from '../src/lib/toast';
 import { buildRefIndex, resolverOf } from '../src/lib/refs';
-import { fact, noLink, provenance, relation } from './support/fixtures';
-import { findToast, json, renderWithQuery, stubApi, type Call } from './support/render';
+import { autoAcceptRule, fact, model, noLink, provenance, relation } from './support/fixtures';
+import { findToast, json, renderWithRouter, stubApi, type Call } from './support/render';
 
 const PATH = '/api/v1/projects/demo/decisions';
 
@@ -107,9 +110,13 @@ const pairs: Relation[] = [
 function Harness({
   initialOpen = true,
   relations = pairs,
+  canOwn = false,
+  preselect,
 }: {
   initialOpen?: boolean;
   relations?: Relation[];
+  canOwn?: boolean;
+  preselect?: BulkPreselect;
 }) {
   const [open, setOpen] = useState(initialOpen);
   return (
@@ -119,10 +126,10 @@ function Harness({
       </button>
       <BulkAcceptDialog
         project="demo"
-        tier="key"
-        relations={relations}
+        rows={bulkRows(relations, resolve, usage)}
         resolve={resolve}
-        usage={usage}
+        canOwn={canOwn}
+        {...(preselect ? { preselect } : {})}
         open={open}
         onOpenChange={setOpen}
       />
@@ -130,7 +137,12 @@ function Harness({
   );
 }
 
-function setup(answer?: (call: Call) => Response, relations: Relation[] = pairs) {
+async function setup(
+  answer?: (call: Call) => Response,
+  relations: Relation[] = pairs,
+  canOwn = false,
+  preselect?: BulkPreselect,
+) {
   const calls = stubApi({
     [`POST ${PATH}`]:
       answer ??
@@ -146,52 +158,56 @@ function setup(answer?: (call: Call) => Response, relations: Relation[] = pairs)
       }),
   });
   const user = userEvent.setup();
-  renderWithQuery(<Harness relations={relations} />);
-  return { calls, user };
+  const { router } = await renderWithRouter(
+    <Harness relations={relations} canOwn={canOwn} {...(preselect ? { preselect } : {})} />,
+  );
+  return { calls, user, router };
 }
 
 const rows = () => screen.getAllByTestId('bulk-row');
 const row = (id: string) => rows().find((r) => r.dataset['relationId'] === id)!;
 const bodies = (calls: Call[]) => calls.filter((c) => c.path === PATH).map((c) => c.body);
 
-describe('BulkAcceptDialog', () => {
-  it('lists every pair and flags generic or widely shared names', async () => {
-    setup();
+describe('BulkAcceptDialog („Gleicher Name“, UX5)', () => {
+  it('selects the unremarkable pairs and keeps the flagged ones under „Genauer ansehen“', async () => {
+    await setup();
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('3 Vorschläge der Stufe Schlüssel annehmen?')).toBeTruthy();
-    expect(rows().map((r) => r.dataset['relationId'])).toEqual([
-      'rel_01RECHNUNG',
-      'rel_01ANTWORT',
-      'rel_01WARE',
-    ]);
-    // both ends with labels and model keys
-    expect(within(row('rel_01RECHNUNG')).getByText('Rechnung versenden')).toBeTruthy();
-    expect(within(row('rel_01RECHNUNG')).getByText('finanzen/debitoren')).toBeTruthy();
-
+    expect(within(dialog).getByText('2 unauffällige Vorschläge annehmen?')).toBeTruthy();
+    expect(dialog.textContent).toContain(
+      'Gleicher Name. Markierte mögliche Relationen wählst du bewusst selbst aus.',
+    );
+    // no unique calls of derived models: no groups
+    expect(screen.queryByTestId('bulk-calls')).toBeNull();
+    expect(within(dialog).queryByRole('heading', { level: 3 })).toBeNull();
+    // the processes first, then the message once
+    expect(row('rel_01RECHNUNG').textContent).toContain('P_auftrag → P_deb');
+    expect(row('rel_01RECHNUNG').textContent).toContain('Rechnung versenden → Rechnung erhalten');
+    expect(
+      rows()
+        .filter((r) => r.dataset['flagged'] === 'false')
+        .map((r) => r.dataset['relationId']),
+    ).toEqual(['rel_01RECHNUNG', 'rel_01WARE']);
+    expect(screen.getByTestId('bulk-summary').textContent).toBe('2 von 2 ausgewählt');
+    // flagged: closed, one flag line and „Vorschlag öffnen“, no checkbox
+    const more = screen.getByTestId('bulk-flagged');
+    expect(more.hasAttribute('open')).toBe(false);
+    expect(more.querySelector('summary')?.textContent).toBe('Genauer ansehen (1)');
     const antwort = row('rel_01ANTWORT');
-    expect(antwort.dataset['flagged']).toBe('true');
-    const flags = within(antwort).getAllByTestId('generic-flag');
-    expect(flags.map((f) => f.dataset['flag'])).toEqual([
-      'generic-word',
-      'generic-word',
-      'generic-word',
-      'shared-name',
-    ]);
-    expect(flags[0]!.textContent).toContain('„Antwort“ ist allgemein formuliert');
-    expect(flags[3]!.textContent).toContain('in 3 Prozessen vor (1 sendet, 2 empfangen)');
-    expect(row('rel_01RECHNUNG').dataset['flagged']).toBe('false');
-    expect(row('rel_01WARE').dataset['flagged']).toBe('false');
+    expect(within(antwort).queryByRole('checkbox')).toBeNull();
+    expect(within(antwort).getByTestId('generic-flag').textContent).toBe(
+      'Allgemeiner Name · in 3 Prozessen',
+    );
+    expect(
+      within(antwort).getByRole('link', { name: 'Vorschlag öffnen' }).getAttribute('href'),
+    ).toBe('/projects/demo/review/rel_01ANTWORT');
   });
 
-  it('leaves flagged pairs unchecked and accepts the rest with ids, versions, tier and count', async () => {
-    const { calls, user } = setup();
+  it('accepts the selection with ids, versions, the tier and the count', async () => {
+    const { calls, user } = await setup();
     await screen.findByRole('dialog');
-    expect(screen.getByTestId('bulk-summary').textContent).toBe('2 von 3 ausgewählt · 1 markiert');
-    expect(within(row('rel_01ANTWORT')).getByRole('checkbox').getAttribute('aria-checked')).toBe(
-      'false',
-    );
-    await user.click(screen.getByRole('button', { name: '2 annehmen' }));
-    await findToast('2 Relationen angenommen');
+    await user.click(screen.getByTestId('bulk-confirm'));
+    const toast = await findToast('2 Relationen angenommen');
+    expect(toast.textContent).toContain('Grundlage „Gleicher Name“.');
     expect(bodies(calls)).toEqual([
       {
         verdict: 'accept',
@@ -206,40 +222,81 @@ describe('BulkAcceptDialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('includes a flagged pair only when checked on purpose', async () => {
-    const { calls, user } = setup();
+  it('leaves out a pair unchecked on purpose', async () => {
+    const { calls, user } = await setup();
     await screen.findByRole('dialog');
-    await user.click(within(row('rel_01ANTWORT')).getByRole('checkbox'));
     await user.click(within(row('rel_01WARE')).getByRole('checkbox'));
-    expect(screen.getByTestId('bulk-summary').textContent).toBe('2 von 3 ausgewählt · 1 markiert');
-    await user.click(screen.getByRole('button', { name: '2 annehmen' }));
-    await findToast('2 Relationen angenommen');
+    expect(screen.getByTestId('bulk-summary').textContent).toBe('1 von 2 ausgewählt');
+    await user.click(screen.getByRole('button', { name: '1 annehmen' }));
+    await findToast('1 Relation angenommen');
     expect((bodies(calls)[0] as BulkDecisionBody).items).toEqual([
       { id: 'rel_01RECHNUNG', version: 2 },
-      { id: 'rel_01ANTWORT', version: 1 },
     ]);
   });
 
-  it('selects all or nothing with the header checkbox', async () => {
-    const { user } = setup();
+  it('offers an owner the rule afterwards: „Gleicher Name ab 100 %“ prefilled', async () => {
+    const { user, router } = await setup(undefined, pairs, true);
     await screen.findByRole('dialog');
-    const all = screen.getByRole('checkbox', { name: 'Alle auswählen' });
-    expect(all.getAttribute('aria-checked')).toBe('mixed');
-    // some selected shows a dash, never the tick of "all selected"
-    expect(all.querySelector('svg.lucide-minus')).not.toBeNull();
-    expect(all.querySelector('svg.lucide-check')).toBeNull();
-    await user.click(all);
-    expect(screen.getByTestId('bulk-summary').textContent).toContain('3 von 3');
-    expect(all.querySelector('svg.lucide-check')).not.toBeNull();
-    await user.click(all);
-    expect(screen.getByTestId('bulk-summary').textContent).toContain('0 von 3');
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: '0 annehmen' }).disabled).toBe(
-      true,
-    );
+    await user.click(screen.getByTestId('bulk-confirm'));
+    // (earlier tests' toasts may still be on screen: the one with the offer)
+    let toast: HTMLElement | undefined;
+    await waitFor(() => {
+      toast = screen
+        .getAllByTestId('toast')
+        .find((t) =>
+          t.textContent.includes('Gleicher Name ab 100 % künftig automatisch annehmen?'),
+        );
+      expect(toast).toBeDefined();
+    });
+    await user.click(within(toast!).getByTestId('toast-action'));
+    await waitFor(() => expect(router.state.location.href).toBe('/projects/demo/rules?new=key'));
+  });
+
+  it('offers no rule when every accepted pair has an end in a reconstructed or as-told model (decision 30 (2))', async () => {
+    const declared = (key: string, derived: 'reconstructed' | 'as-told') =>
+      model({ key, source: { system: 'images', derived, exportedAt: null } });
+    const answer = (items: ReturnType<typeof model>[]) =>
+      stubApi({
+        [`POST ${PATH}`]: (c) =>
+          json({
+            items: (c.body as BulkDecisionBody).items.map((i) => ({
+              ...pairs.find((p) => p.id === i.id),
+              status: 'accepted',
+              version: i.version + 1,
+            })),
+          }),
+        'GET /api/v1/projects/demo/models': () => json({ items, nextCursor: null }),
+      });
+    // the toast this accept shows (earlier tests' toasts may still be in the store)
+    const acceptWith = async (items: ReturnType<typeof model>[]) => {
+      const sent = answer(items);
+      const user = userEvent.setup();
+      const view = await renderWithRouter(<Harness canOwn />);
+      await screen.findByRole('dialog');
+      await waitFor(() => expect(sent.some((c) => c.path.endsWith('/models'))).toBe(true));
+      const before = getToasts().at(-1)?.id ?? 0;
+      await user.click(screen.getByTestId('bulk-confirm'));
+      const shown = await waitFor(() => {
+        const latest = getToasts().at(-1);
+        if (!latest || latest.id <= before) throw new Error('no new toast');
+        return latest;
+      });
+      view.unmount();
+      return shown;
+    };
+    // both chosen pairs end in `finanzen/debitoren`
+    const none = await acceptWith([declared('finanzen/debitoren', 'reconstructed')]);
+    expect(none.title).toBe('2 Relationen angenommen');
+    expect(none.description).toBe('Grundlage „Gleicher Name“.');
+    expect(none.action).toBeUndefined();
+    // one of them outside such models: the rule is offered as before
+    const offered = await acceptWith([declared('lager/versand', 'as-told')]);
+    expect(offered.description).toBe('Gleicher Name ab 100 % künftig automatisch annehmen?');
+    expect(offered.action?.label).toBe('Annahmeregel anlegen');
   });
 
   it('keeps the dialog open with a clear message when the list changed (409)', async () => {
-    const { user } = setup(() =>
+    const { user } = await setup(() =>
       json(
         {
           type: 'urn:analyzr:problem:conflict',
@@ -253,97 +310,14 @@ describe('BulkAcceptDialog', () => {
       ),
     );
     await screen.findByRole('dialog');
-    await user.click(screen.getByRole('button', { name: '2 annehmen' }));
+    await user.click(screen.getByTestId('bulk-confirm'));
     const conflict = await screen.findByTestId('bulk-conflict');
     expect(conflict.textContent).toContain('Eine Relation hat sich seit dem Laden geändert');
     expect(conflict.textContent).toContain('Es wurde nichts entschieden');
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('after a 409 reload, unchecks pairs that are flagged now or changed since a deliberate check', async () => {
-    let answered = 0;
-    const calls = stubApi({
-      [`POST ${PATH}`]: (call) => {
-        answered++;
-        if (answered === 1) {
-          return json(
-            {
-              type: 'urn:analyzr:problem:conflict',
-              title: 'Conflict',
-              status: 409,
-              code: 'conflict',
-              detail: 'the relations changed; reload and decide again',
-              mismatches: [{ id: 'rel_01WARE', reason: 'version', version: 6 }],
-            },
-            409,
-          );
-        }
-        const body = call.body as BulkDecisionBody;
-        return json({ items: body.items.map((i) => ({ ...pairs[1]!, version: i.version + 1 })) });
-      },
-    });
-    // The list after the reload: the agent asked a question on WARE, ANTWORT moved on.
-    const reloaded = [
-      pairs[0]!,
-      relation({ ...pairs[1]!, version: 2 }),
-      relation({
-        ...pairs[2]!,
-        version: 6,
-        provenance: provenance({ tier: 'key', confidence: 1, question: 'Wirklich versandbereit?' }),
-      }),
-    ];
-    function Reloading() {
-      const [relations, setRelations] = useState(pairs);
-      return (
-        <>
-          <button type="button" onClick={() => setRelations(reloaded)}>
-            neu laden
-          </button>
-          <BulkAcceptDialog
-            project="demo"
-            tier="key"
-            relations={relations}
-            resolve={resolve}
-            usage={usage}
-            open
-            onOpenChange={() => undefined}
-          />
-        </>
-      );
-    }
-    const user = userEvent.setup();
-    renderWithQuery(<Reloading />);
-    await screen.findByRole('dialog');
-    // A deliberate check of the flagged ANTWORT (version 1), RECHNUNG unchecked on purpose.
-    await user.click(within(row('rel_01ANTWORT')).getByRole('checkbox'));
-    await user.click(within(row('rel_01RECHNUNG')).getByRole('checkbox'));
-    expect(screen.getByTestId('bulk-summary').textContent).toBe('2 von 3 ausgewählt · 1 markiert');
-    await user.click(screen.getByRole('button', { name: '2 annehmen' }));
-    await screen.findByTestId('bulk-conflict');
-
-    fireEvent.click(screen.getByRole('button', { name: 'neu laden', hidden: true }));
-    const checked = (id: string) =>
-      within(row(id)).getByRole('checkbox').getAttribute('aria-checked');
-    await waitFor(() => expect(row('rel_01WARE').dataset['flagged']).toBe('true'));
-    expect(checked('rel_01WARE')).toBe('false');
-    expect(checked('rel_01ANTWORT')).toBe('false');
-    expect(checked('rel_01RECHNUNG')).toBe('false');
-    expect(screen.getByTestId('bulk-summary').textContent).toBe('0 von 3 ausgewählt · 2 markiert');
-
-    // A new deliberate check holds for the version now shown.
-    await user.click(within(row('rel_01ANTWORT')).getByRole('checkbox'));
-    await user.click(screen.getByRole('button', { name: '1 annehmen' }));
-    await findToast('1 Relation angenommen');
-    expect(bodies(calls).map((b) => (b as BulkDecisionBody).items)).toEqual([
-      [
-        { id: 'rel_01ANTWORT', version: 1 },
-        { id: 'rel_01WARE', version: 5 },
-      ],
-      [{ id: 'rel_01ANTWORT', version: 2 }],
-    ]);
-  });
-
-  it('flags an open agent question and an ambiguous call target and leaves them unchecked', async () => {
+  it('flags an open agent question, an ambiguous call target and an agent’s no-link', async () => {
     const agentPairs = [
       pairs[0]!,
       relation({
@@ -353,35 +327,27 @@ describe('BulkAcceptDialog', () => {
           confidence: 1,
           question: 'Ist die Ware hier wirklich versandbereit oder nur kommissioniert?',
         }),
+        noLinks: [noLink({ id: 'nlk_01A', handle: 'agent:claude code', reason: 'nein' })],
       }),
       relation({
         id: 'rel_01CALLDUP',
         type: 'call',
+        tier: 'key',
         from: 'einkauf/anforderung#Call_Freigabe',
         to: 'einkauf/archiv/freigabe-2019#Process_Freigabe',
         confidence: 0.5,
         attrs: { match: 'duplicate-process-id', calledElement: 'Process_Freigabe' },
       }),
     ];
-    const { calls, user } = setup(undefined, agentPairs);
+    const { calls, user } = await setup(undefined, agentPairs);
     await screen.findByRole('dialog');
-    expect(screen.getByTestId('bulk-summary').textContent).toBe('1 von 3 ausgewählt · 2 markiert');
-
-    const question = row('rel_01WARE');
-    expect(question.dataset['flagged']).toBe('true');
-    const [asked] = within(question).getAllByTestId('generic-flag');
-    expect(asked!.dataset['flag']).toBe('agent-question');
-    expect(asked!.textContent).toContain(
-      'Der Agent fragt nach: „Ist die Ware hier wirklich versandbereit oder nur kommissioniert?“',
+    expect(screen.getByTestId('bulk-summary').textContent).toBe('1 von 1 ausgewählt');
+    expect(within(row('rel_01WARE')).getByTestId('generic-flag').textContent).toBe(
+      'Frage des Agenten · Einwand',
     );
-    expect(within(question).getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
-
-    const call = row('rel_01CALLDUP');
-    expect(call.dataset['flagged']).toBe('true');
-    const [ambiguous] = within(call).getAllByTestId('generic-flag');
-    expect(ambiguous!.dataset['flag']).toBe('ambiguous-target');
-    expect(ambiguous!.textContent).toContain('„Process_Freigabe“ ist mehrfach definiert');
-
+    expect(within(row('rel_01CALLDUP')).getByTestId('generic-flag').textContent).toBe(
+      'Ziel mehrdeutig',
+    );
     await user.click(screen.getByRole('button', { name: '1 annehmen' }));
     await findToast('1 Relation angenommen');
     expect((bodies(calls)[0] as BulkDecisionBody).items).toEqual([
@@ -389,41 +355,311 @@ describe('BulkAcceptDialog', () => {
     ]);
   });
 
-  it('flags every agent no-link on a pair and leaves it unchecked', async () => {
-    const long = `near-miss: ${'Die Ware ist kommissioniert, aber nicht versandbereit; '.repeat(5)}Ende.`;
-    const objected = [
+  it('lists only the key tier’s open proposals (owner decision 26 (6))', () => {
+    const mixed = [
       pairs[0]!,
-      relation({
-        ...pairs[2]!,
-        noLinks: [
-          noLink({ id: 'nlk_01A', handle: 'agent:claude code', reason: long }),
-          noLink({ id: 'nlk_02B', handle: 'agent:codex', reason: '<b>kein</b> HTML' }),
-        ],
-      }),
+      relation({ ...pairs[2]!, id: 'rel_01LEX', tier: 'lexical', confidence: 0.65 }),
+      relation({ ...pairs[1]!, id: 'rel_01DONE', status: 'accepted' }),
     ];
-    const { calls, user } = setup(undefined, objected);
-    await screen.findByRole('dialog');
-    expect(screen.getByRole('dialog').textContent).toContain(
-      'Paare ohne Zusammenhang laut einem Agenten',
-    );
-    expect(screen.getByTestId('bulk-summary').textContent).toBe('1 von 2 ausgewählt · 1 markiert');
+    expect(bulkRows(mixed, resolve, usage).map((r) => r.relation.id)).toEqual(['rel_01RECHNUNG']);
+  });
+});
 
-    const ware = row('rel_01WARE');
-    expect(ware.dataset['flagged']).toBe('true');
-    expect(within(ware).getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
-    const flags = within(ware).getAllByTestId('generic-flag');
-    expect(flags.map((f) => f.dataset['flag'])).toEqual(['agent-no-link', 'agent-no-link']);
-    expect(flags[0]!.textContent).toMatch(
-      /^agent:claude code sieht keinen Zusammenhang: „near-miss: Die Ware .*…“$/,
-    );
-    expect(flags[0]!.textContent.length).toBeLessThan(220);
-    expect(flags[1]!.textContent).toBe('agent:codex sieht keinen Zusammenhang: „<b>kein</b> HTML“');
-    expect(ware.querySelector('b')).toBeNull();
+describe('BulkAcceptDialog: unique calls from derived models (M6 S2c)', () => {
+  const call = (id: string, n: number, extra: Partial<Relation> = {}) =>
+    relation({
+      id,
+      type: 'call',
+      tier: 'key',
+      confidence: 0.9,
+      from: `vertrieb/auftrag#Call_${n}`,
+      to: `finanzen/ziel-${n}#Process_${n}`,
+      version: n,
+      attrs: { calledElement: `Process_${n}`, match: 'derived-caller' },
+      ...extra,
+    });
+  const calls = [call('rel_01CALL1', 1), call('rel_01CALL2', 2)];
+  const mixed = [...pairs, ...calls];
+  const groupIds = (testId: string) =>
+    within(screen.getByTestId(testId))
+      .getAllByTestId('bulk-row')
+      .map((r) => r.dataset['relationId']);
+  const checked = () =>
+    rows()
+      .filter((r) => within(r).queryByRole('checkbox')?.getAttribute('aria-checked') === 'true')
+      .map((r) => r.dataset['relationId']);
 
-    await user.click(screen.getByRole('button', { name: '1 annehmen' }));
-    await findToast('1 Relation angenommen');
-    expect((bodies(calls)[0] as BulkDecisionBody).items).toEqual([
-      { id: 'rel_01RECHNUNG', version: 2 },
+  it('lists them first under their own heading, unflagged and selected with the others', async () => {
+    await setup(undefined, mixed);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('4 unauffällige Vorschläge annehmen?')).toBeTruthy();
+    expect(dialog.textContent).toContain(
+      'Gleicher Name und eindeutige Aufrufe. Markierte mögliche Relationen wählst du bewusst selbst aus.',
+    );
+    expect(
+      within(dialog)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['Eindeutige Aufrufe aus abgeleiteten Modellen (2)', 'Gleicher Name (2)']);
+    expect(groupIds('bulk-calls')).toEqual(['rel_01CALL1', 'rel_01CALL2']);
+    expect(rows()[0]?.dataset['relationId']).toBe('rel_01CALL1');
+    expect(row('rel_01CALL1').dataset['flagged']).toBe('false');
+    expect(row('rel_01CALL1').textContent).toContain('90 %');
+    expect(screen.getByTestId('bulk-summary').textContent).toBe('4 von 4 ausgewählt');
+  });
+
+  it('opened from „Gesammelt annehmen“, selects exactly those calls and accepts them, no rule offered', async () => {
+    const { calls: sent, user } = await setup(undefined, mixed, true, 'calls');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('2 eindeutige Aufrufe annehmen?')).toBeTruthy();
+    expect(screen.getByTestId('bulk-summary').textContent).toBe('2 von 4 ausgewählt');
+    expect(checked()).toEqual(['rel_01CALL1', 'rel_01CALL2']);
+    // the others stay listed, unselected, and can be added
+    expect(within(row('rel_01RECHNUNG')).getByRole('checkbox').getAttribute('aria-checked')).toBe(
+      'false',
+    );
+    await user.click(within(row('rel_01RECHNUNG')).getByRole('checkbox'));
+    expect(screen.getByTestId('bulk-summary').textContent).toBe('3 von 4 ausgewählt');
+    await user.click(within(row('rel_01RECHNUNG')).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: '2 annehmen' }));
+    // (earlier tests' toasts may still be on screen: the one with this description)
+    const toast = await findToast('Eindeutige Aufrufe aus abgeleiteten Modellen.');
+    expect(toast.textContent).toContain('2 Relationen angenommen');
+    // no „Gleicher Name“ rule (an agent rule never accepts these), and without the callers'
+    // trust no rule for derived calls either (M6 S2c-3)
+    expect(toast.textContent).not.toContain('künftig automatisch');
+    expect(within(toast).queryByTestId('toast-action')).toBeNull();
+    expect(bodies(sent)).toEqual([
+      {
+        verdict: 'accept',
+        tier: 'key',
+        items: [
+          { id: 'rel_01CALL1', version: 1 },
+          { id: 'rel_01CALL2', version: 2 },
+        ],
+        expectedCount: 2,
+      },
     ]);
+  });
+
+  it('keeps a call with an agent’s question in its group, flagged and unselected', async () => {
+    const asked = call('rel_01CALL3', 3, {
+      provenance: provenance({
+        tier: 'key',
+        confidence: 0.9,
+        question: 'Ist das wirklich der Zielprozess?',
+      }),
+    });
+    await setup(undefined, [...pairs, ...calls, asked], false, 'calls');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('2 eindeutige Aufrufe annehmen?')).toBeTruthy();
+    expect(within(dialog).getAllByRole('heading', { level: 3 })[0]?.textContent).toBe(
+      'Eindeutige Aufrufe aus abgeleiteten Modellen (3)',
+    );
+    expect(groupIds('bulk-calls')).toEqual(['rel_01CALL1', 'rel_01CALL2', 'rel_01CALL3']);
+    expect(row('rel_01CALL3').dataset['flagged']).toBe('true');
+    expect(within(row('rel_01CALL3')).queryByRole('checkbox')).toBeNull();
+    expect(within(row('rel_01CALL3')).getByTestId('generic-flag').textContent).toBe(
+      'Frage des Agenten',
+    );
+    // „Genauer ansehen“ keeps the other flagged pairs only
+    expect(groupIds('bulk-flagged')).toEqual(['rel_01ANTWORT']);
+    expect(checked()).toEqual(['rel_01CALL1', 'rel_01CALL2']);
+  });
+
+  it(`selects at most ${MAX_BULK_DECISIONS} calls from „Gesammelt annehmen“ and says the rest follow`, async () => {
+    const many = Array.from({ length: MAX_BULK_DECISIONS + 2 }, (_, i) =>
+      call(`rel_01MANY${String(i).padStart(4, '0')}`, i + 1),
+    );
+    const { calls: sent, user } = await setup(undefined, [...pairs, ...many], false, 'calls');
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(`${MAX_BULK_DECISIONS} eindeutige Aufrufe annehmen?`),
+    ).toBeTruthy();
+    expect(within(dialog).getAllByRole('heading', { level: 3 })[0]?.textContent).toBe(
+      `Eindeutige Aufrufe aus abgeleiteten Modellen (${MAX_BULK_DECISIONS + 2})`,
+    );
+    expect(screen.getByTestId('bulk-summary').textContent).toBe(
+      `${MAX_BULK_DECISIONS} von ${MAX_BULK_DECISIONS + 4} ausgewählt`,
+    );
+    expect(screen.getByTestId('bulk-rest').textContent).toBe(
+      `Höchstens ${MAX_BULK_DECISIONS} auf einmal; die übrigen 2 danach.`,
+    );
+    await user.click(screen.getByRole('button', { name: `${MAX_BULK_DECISIONS} annehmen` }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const body = sent[0]?.body as BulkDecisionBody;
+    expect(body.expectedCount).toBe(MAX_BULK_DECISIONS);
+    expect(body.items.map((i) => i.id)).toEqual(many.slice(0, MAX_BULK_DECISIONS).map((r) => r.id));
+  });
+
+  it('offers an owner a rule for the calls’ source, prefilled with the most common one (M6 S2c-3)', async () => {
+    const trust = (
+      derivedKind: 'export' | 'converted' | null,
+      converter: string | null,
+      reasons: string[] = ['no-engine'],
+    ) => ({
+      class: 'derived' as const,
+      reasons: reasons as ('no-engine' | 'agent-upload' | 'converted')[],
+      derivedKind,
+      converter,
+    });
+    const three = [
+      ...calls,
+      call('rel_01CALL3', 3, { from: 'vertrieb/angebot#Call_3' }),
+      call('rel_01CALL4', 4, { from: 'lager/versand#Call_4' }),
+    ];
+    const sent = stubApi({
+      [`POST ${PATH}`]: (c) =>
+        json({
+          items: (c.body as BulkDecisionBody).items.map((i) => ({
+            ...three.find((p) => p.id === i.id),
+            status: 'accepted',
+            version: i.version + 1,
+          })),
+        }),
+      'GET /api/v1/projects/demo/models': () =>
+        json({
+          items: [
+            // the caller of two calls: converted
+            model({
+              key: 'vertrieb/auftrag',
+              trust: trust('converted', 'normalize-bpmn@0.1.0', ['converted']),
+            }),
+            model({ key: 'vertrieb/angebot', trust: trust('export', null) }),
+            // an agent token's upload: no rule accepts its calls, it counts for nothing
+            model({
+              key: 'lager/versand',
+              trust: trust('export', null, ['no-engine', 'agent-upload']),
+            }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    const user = userEvent.setup();
+    const { router } = await renderWithRouter(
+      <Harness relations={[...pairs, ...three]} canOwn preselect="calls" />,
+    );
+    await screen.findByRole('dialog');
+    await waitFor(() => expect(sent.some((c) => c.path.endsWith('/models'))).toBe(true));
+    await user.click(screen.getByRole('button', { name: '4 annehmen' }));
+    const toast = await findToast(
+      'Eindeutige Aufrufe aus abgeleiteten Modellen künftig automatisch annehmen?',
+    );
+    expect(toast.textContent).toContain('4 Relationen angenommen');
+    await user.click(within(toast).getByTestId('toast-action'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/demo/rules'));
+    expect(router.state.location.search).toEqual({
+      new: 'calls',
+      derivedKind: 'converted',
+      converter: 'normalize-bpmn@0.1.0',
+    });
+  });
+
+  it('offers no rule when every accepted call’s caller was uploaded with an agent token', async () => {
+    stubApi({
+      [`POST ${PATH}`]: (c) =>
+        json({
+          items: (c.body as BulkDecisionBody).items.map((i) => ({
+            ...calls.find((p) => p.id === i.id),
+            status: 'accepted',
+            version: i.version + 1,
+          })),
+        }),
+      'GET /api/v1/projects/demo/models': () =>
+        json({
+          items: [
+            model({
+              key: 'vertrieb/auftrag',
+              trust: {
+                class: 'derived',
+                reasons: ['agent-upload'],
+                derivedKind: null,
+                converter: null,
+              },
+            }),
+          ],
+          nextCursor: null,
+        }),
+    });
+    const user = userEvent.setup();
+    await renderWithRouter(<Harness relations={calls} canOwn preselect="calls" />);
+    await screen.findByRole('dialog');
+    await user.click(screen.getByRole('button', { name: '2 annehmen' }));
+    const toast = await findToast('Eindeutige Aufrufe aus abgeleiteten Modellen.');
+    expect(toast.textContent).not.toContain('künftig automatisch');
+    expect(within(toast).queryByTestId('toast-action')).toBeNull();
+  });
+
+  it('offers no rule when one already names the calls’ source (on or off)', async () => {
+    const sent = stubApi({
+      [`POST ${PATH}`]: (c) =>
+        json({
+          items: (c.body as BulkDecisionBody).items.map((i) => ({
+            ...calls.find((p) => p.id === i.id),
+            status: 'accepted',
+            version: i.version + 1,
+          })),
+        }),
+      'GET /api/v1/projects/demo/models': () =>
+        json({
+          items: [
+            model({
+              key: 'vertrieb/auftrag',
+              trust: {
+                class: 'derived',
+                reasons: ['converted'],
+                derivedKind: 'converted',
+                converter: 'normalize-bpmn@0.1.0',
+              },
+            }),
+          ],
+          nextCursor: null,
+        }),
+      'GET /api/v1/projects/demo/auto-accept-rules': () =>
+        json({
+          items: [
+            // another converter's rule names another source
+            autoAcceptRule({
+              id: 'aar_01J9Z3N4X5Q6R7S8T9V0W1X2Y1',
+              name: 'Aufrufe: konvertiert mit normalize-bpmn@0.2.0',
+              tier: 'key',
+              minConfidence: 0.9,
+              relationType: 'call',
+              proposedBy: 'rule',
+              derivedKind: 'converted',
+              converter: 'normalize-bpmn@0.2.0',
+              enabled: true,
+            }),
+            autoAcceptRule({
+              id: 'aar_01J9Z3N4X5Q6R7S8T9V0W1X2Y2',
+              name: 'Aufrufe: konvertiert mit normalize-bpmn@0.1.0',
+              tier: 'key',
+              minConfidence: 0.9,
+              relationType: 'call',
+              proposedBy: 'rule',
+              derivedKind: 'converted',
+              converter: 'normalize-bpmn@0.1.0',
+            }),
+          ],
+          system: { name: 'Eindeutige Aufrufe', label: 'analyzr-rules/1.0.0', accepted: 0 },
+        }),
+    });
+    const user = userEvent.setup();
+    await renderWithRouter(<Harness relations={calls} canOwn preselect="calls" />);
+    await screen.findByRole('dialog');
+    await waitFor(() => expect(sent.some((c) => c.path.endsWith('/auto-accept-rules'))).toBe(true));
+    await waitFor(() => expect(sent.some((c) => c.path.endsWith('/models'))).toBe(true));
+    await user.click(screen.getByRole('button', { name: '2 annehmen' }));
+    const toast = await findToast('Eindeutige Aufrufe aus abgeleiteten Modellen.');
+    expect(toast.textContent).not.toContain('künftig automatisch');
+    expect(within(toast).queryByTestId('toast-action')).toBeNull();
+  });
+
+  it('offers an owner the „Gleicher Name“ rule when other pairs were accepted with the calls', async () => {
+    const { user } = await setup(undefined, mixed, true);
+    await screen.findByRole('dialog');
+    await user.click(screen.getByTestId('bulk-confirm'));
+    const toast = await findToast('4 Relationen angenommen');
+    expect(toast.textContent).toContain('Gleicher Name ab 100 % künftig automatisch annehmen?');
   });
 });

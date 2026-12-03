@@ -3,13 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { ConnectAgent } from '../src/components/connect-agent';
-import { AgentRevoke } from '../src/components/rules/agent-revoke';
+import { AgentRevokeDialog } from '../src/components/rules/agent-revoke';
 import { RelationsView } from '../src/components/relation-table';
-import { QueueTable } from '../src/components/review/queue-table';
+import { QueueList } from '../src/components/review/queue-table';
 import { AssertionTimeline } from '../src/components/review/timeline';
 import { AutoAcceptProvenance } from '../src/components/rules/auto-accept-provenance';
 import { PlacementCard } from '../src/components/value-chain/placement-card';
-import { indexLedger } from '../src/lib/auto-accept';
+import { inForceAgents, indexLedger } from '../src/lib/auto-accept';
 import { useAutoAcceptIndex } from '../src/lib/auto-accept-actions';
 import type { RelationFilters } from '../src/lib/relation-filters';
 import {
@@ -49,18 +49,19 @@ const index = indexLedger([
 ]);
 
 describe('marks in the relation views', () => {
-  it('Relations tab: the mark, the preset and the rule filter (reviewers)', async () => {
+  it('Relations tab: the mark and the rule filter (reviewers; the view „Automatisch angenommen“ since UX5)', async () => {
     const relations = sampleRelations.map((r) =>
       r.id === MESSAGE.id ? { ...r, status: 'accepted' as const } : r,
     );
-    let filters: RelationFilters = {};
+    const filters: RelationFilters = {};
     const { rerender } = await renderWithRouter(
       <RelationsView
         relations={relations}
         resolve={sampleResolver}
         modelKeys={[]}
         filters={filters}
-        onFiltersChange={(next) => (filters = next)}
+        onFiltersChange={() => undefined}
+        onShownChange={() => undefined}
         autoIndex={index}
         autoRules={[{ id: RULE_ID, name: 'Schlüssel ab 95 %' }]}
       />,
@@ -68,12 +69,17 @@ describe('marks in the relation views', () => {
     const row = (await screen.findAllByTestId('relation-row')).find(
       (r) => r.dataset['relationId'] === MESSAGE.id,
     );
-    expect(within(row!).getByTestId('auto-accept-mark').textContent).toBe(
-      'Automatisch angenommen – Regel „Schlüssel ab 95 %“',
+    // one status badge instead of „Angenommen“ plus a box; the rule in its tooltip (Q6)
+    const mark = within(row!).getByTestId('auto-accept-mark');
+    expect(mark.textContent).toBe('Automatisch angenommen');
+    expect(mark.parentElement?.getAttribute('title')).toContain(
+      'Regel „Schlüssel ab 95 %“ (Revision 2)',
     );
-    const preset = screen.getByRole('button', { name: /Automatisch angenommen 1/ });
-    await userEvent.setup().click(preset);
-    expect(filters).toEqual({ auto: 'any' });
+    expect(within(row!).queryByText('Angenommen')).toBeNull();
+    // the rule decided it, not the owner it is recorded under (UX9)
+    expect(within(row!).getByTestId('decided-by').textContent).toBe('Regel „Schlüssel ab 95 %“');
+    // the rule filter sits behind „Weitere Filter“ (UX9)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Weitere Filter' }));
     const select = screen.getByLabelText('Annahmeregel');
     expect(
       within(select)
@@ -92,6 +98,7 @@ describe('marks in the relation views', () => {
         modelKeys={[]}
         filters={{ auto: RULE_ID }}
         onFiltersChange={() => undefined}
+        onShownChange={() => undefined}
         autoIndex={index}
         autoRules={[{ id: RULE_ID, name: 'Schlüssel ab 95 %' }]}
       />,
@@ -111,17 +118,20 @@ describe('marks in the relation views', () => {
         modelKeys={[]}
         filters={{}}
         onFiltersChange={() => undefined}
+        onShownChange={() => undefined}
       />,
     );
     await screen.findAllByTestId('relation-row');
     expect(screen.queryByRole('button', { name: /Automatisch angenommen/ })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Weitere Filter' }));
+    expect(screen.getByLabelText('Typ')).toBeTruthy();
     expect(screen.queryByLabelText('Annahmeregel')).toBeNull();
     expect(screen.queryByTestId('auto-accept-mark')).toBeNull();
   });
 
   it('queue rows of revoked acceptances say „widerrufen“', async () => {
     await renderWithRouter(
-      <QueueTable
+      <QueueList
         project="demo"
         items={[
           { relation: SIGNAL, finishes: 0 },
@@ -227,19 +237,40 @@ describe('provenance and single-item revoke', () => {
       />,
     );
     const box = screen.getByTestId('auto-accept-provenance');
-    expect(box.textContent).toContain('Automatisch angenommen – Regel „Schlüssel ab 95 %“');
+    // in force, the status badge says it; the box names the rule and the confidence in percent
+    expect(box.textContent).not.toContain('Automatisch angenommen – Regel');
     expect(box.textContent).toContain(
-      'Entschieden durch Regel „Schlüssel ab 95 %“ (Revision 2), aktiviert von owner; ausgelöst von agent:claude code mit 0,97 (Schlüssel)',
+      'Entschieden durch Regel „Schlüssel ab 95 %“ (Revision 2), aktiviert von owner; ausgelöst von agent:claude code mit 97 % (Gleicher Name)',
     );
     const user = userEvent.setup();
     await user.click(screen.getByTestId('revoke-one'));
     const dialog = await screen.findByTestId('revoke-dialog');
     await user.click(await within(dialog).findByRole('button', { name: '1 widerrufen' }));
     await findToast('Automatische Annahme widerrufen');
-    expect(calls.slice(0, 2).map((c) => c.body)).toEqual([
+    // (the dialog also reads the models for the names it lists)
+    const revocations = calls.filter((c) => c.path.endsWith('/auto-accept-revocations'));
+    expect(revocations.slice(0, 2).map((c) => c.body)).toEqual([
       { ids: [MESSAGE.id] },
       { ids: [MESSAGE.id], expectedCount: 1 },
     ]);
+  });
+
+  it('an acceptance a derived call’s proposal triggered names that proposal, no agent (M6 S2c-3)', () => {
+    const entry = ledgerEntry({
+      id: MESSAGE.id,
+      type: 'call',
+      proposedBy: 'rule',
+      agent: { principalId: 'prn_01RULES', handle: 'analyzr-rules' },
+      llmModel: null,
+      confidence: 0.9,
+      ruleName: 'Aufrufe: Export ohne Engine',
+    });
+    renderWithQuery(<AutoAcceptProvenance project="demo" entries={[entry]} canRevoke={false} />);
+    const box = screen.getByTestId('auto-accept-provenance');
+    expect(box.textContent).toContain(
+      'Entschieden durch Regel „Aufrufe: Export ohne Engine“ (Revision 2), aktiviert von owner; ausgelöst vom Aufrufvorschlag aus einem abgeleiteten Modell (90 %)',
+    );
+    expect(box.textContent).not.toContain('analyzr-rules');
   });
 
   it('a revoked acceptance shows what became of it, without a revoke', () => {
@@ -297,7 +328,7 @@ describe('provenance and single-item revoke', () => {
     );
     const box = screen.getByTestId('auto-accept-provenance');
     expect(box.textContent).toContain(
-      'kein Agentenvorschlag war mehr offen: die Relation ist veraltet, die Agenten beurteilen sie neu.',
+      'kein Vorschlag war mehr offen: die Relation ist veraltet, die Agenten beurteilen sie neu.',
     );
     expect(box.textContent).not.toContain('wieder zur Prüfung');
   });
@@ -329,9 +360,7 @@ describe('the chain page card', () => {
     );
     const card = await screen.findByTestId('placement-card');
     expect(card.dataset['auto']).toBe('true');
-    expect(within(card).getByTestId('auto-accept-mark').textContent).toBe(
-      'Automatisch angenommen – Regel „Schlüssel ab 95 %“',
-    );
+    expect(within(card).getByTestId('auto-accept-mark').textContent).toBe('Automatisch angenommen');
   });
 
   it.each([
@@ -363,8 +392,8 @@ describe('the chain page card', () => {
         />,
       );
       const card = await screen.findByTestId('placement-card');
-      await userEvent.setup().click(within(card).getByText('Herkunft'));
-      expect(within(card).getByTestId('auto-accept-provenance')).toBeTruthy();
+      await userEvent.setup().click(within(card).getByText('Details'));
+      expect(await within(card).findByTestId('auto-accept-provenance')).toBeTruthy();
       if (revoke) expect(await within(card).findByTestId('revoke-one')).toBeTruthy();
       else {
         await waitFor(() => expect(within(card).queryByTestId('revoke-one')).toBeNull());
@@ -373,46 +402,57 @@ describe('the chain page card', () => {
   );
 });
 
-describe('rules tab: revoke by agent', () => {
-  it('lists the agents with acceptances in force and revokes one agent’s after a dry run', async () => {
+describe('rules page: „Nach Agent widerrufen…“', () => {
+  it('asks which agent when several have acceptances in force, then revokes after a dry run', async () => {
     const calls = stubApi({
       'POST /api/v1/projects/demo/auto-accept-revocations': (c) =>
         json({
           dryRun: c.search === '?dryRun=true',
-          count: 2,
+          count: 1,
           toProposed: 0,
-          toObsolete: 2,
+          toObsolete: 1,
           humanDecidedSince: 0,
           alreadyRevoked: 0,
           items: [],
           truncated: false,
         }),
     });
-    renderWithQuery(<AgentRevoke project="demo" index={index} />);
-    const section = screen.getByTestId('agent-revoke');
+    const agents = inForceAgents(
+      indexLedger([
+        ...index.inForce.values(),
+        ledgerEntry({
+          id: 'rel_01SIM',
+          decisionId: 'ast_01SIM',
+          agent: { principalId: 'prn_01SIM', handle: 'agent:sim' },
+        }),
+      ]),
+    );
+    renderWithQuery(
+      <AgentRevokeDialog project="demo" agents={agents} open onOpenChange={() => undefined} />,
+    );
+    const dialog = await screen.findByTestId('revoke-dialog');
+    expect(within(dialog).getByRole('heading').textContent).toBe('Annahmen nach Agent widerrufen');
+    const picker = within(dialog).getByLabelText('Agent');
+    // without „agent:“ (P2)
     expect(
-      within(within(section).getByLabelText('Agent'))
+      within(picker)
         .getAllByRole('option')
         .map((o) => o.textContent),
-    ).toEqual(['agent:claude code (2 in Kraft)']);
+    ).toEqual(['claude code (2 in Kraft)', 'sim (1 in Kraft)']);
     const user = userEvent.setup();
-    await user.click(within(section).getByTestId('agent-revoke-open'));
-    const dialog = await screen.findByTestId('revoke-dialog');
-    expect(within(dialog).getByTestId('revoke-summary').textContent).toBe(
-      '2 automatische Annahmen: 2 werden veraltet und von den Agenten neu beurteilt (kein offener Vorschlag mehr).',
+    await user.selectOptions(picker, 'prn_01SIM');
+    const revocations = () => calls.filter((c) => c.path.endsWith('/auto-accept-revocations'));
+    await waitFor(() =>
+      expect(revocations().at(-1)?.body).toEqual({ agentPrincipalId: 'prn_01SIM' }),
     );
-    await user.click(within(dialog).getByRole('button', { name: '2 widerrufen' }));
-    await findToast('2 automatische Annahmen widerrufen');
-    // The dry run, then the revocation with its count (a refetched dry run may follow).
-    expect(calls.slice(0, 2).map((c) => [c.search, c.body])).toEqual([
-      ['?dryRun=true', { agentPrincipalId: 'prn_01AGENT' }],
-      ['', { agentPrincipalId: 'prn_01AGENT', expectedCount: 2 }],
-    ]);
-  });
-
-  it('shows nothing without acceptances in force', () => {
-    renderWithQuery(<AgentRevoke project="demo" index={indexLedger([])} />);
-    expect(screen.queryByTestId('agent-revoke')).toBeNull();
+    await user.click(await within(dialog).findByRole('button', { name: '1 widerrufen' }));
+    await findToast('Automatische Annahme widerrufen');
+    // The dry runs, then the revocation with its count (a refetched dry run may follow).
+    expect(
+      revocations()
+        .filter((c) => c.search === '')
+        .map((c) => c.body),
+    ).toEqual([{ agentPrincipalId: 'prn_01SIM', expectedCount: 1 }]);
   });
 });
 

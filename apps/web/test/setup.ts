@@ -1,7 +1,12 @@
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
 import { resetSessionState } from '../src/lib/api';
+
+// A file's first render loads its route's lazy chunks; under the gates' parallel load
+// (`pnpm -r test` runs every package at once) that can take longer than the default 1 s
+// of `findBy…` and `waitFor`. The test timeout (vite.config.ts) leaves room for it.
+configure({ asyncUtilTimeout: 4_000 });
 
 // jsdom lacks a few browser APIs that Radix primitives touch. (Node-environment
 // tests such as bundle.test.ts have no DOM at all.)
@@ -23,10 +28,12 @@ if (dom) {
     if (typeof elementProto[name] !== 'function') elementProto[name] = stub;
   }
 }
+// Desktop by default: the canvas pages' aside from 1024 px (UX3) matches, every other query
+// (the review's 1280 px, hover, reduced motion) does not; a test overrides it for a phone.
 if (dom && typeof window.matchMedia !== 'function')
   window.matchMedia = (query: string) =>
     ({
-      matches: false,
+      matches: query === '(min-width: 1024px)',
       media: query,
       onchange: null,
       addEventListener: () => undefined,

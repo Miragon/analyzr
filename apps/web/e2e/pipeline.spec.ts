@@ -235,6 +235,10 @@ async function review(page: Page, id: string | undefined, markers = 2): Promise<
     await expect(page.locator('.analyzr-overlay', { hasText: 'Nach' })).toBeVisible();
 }
 
+/**
+ * The phase chips of „Übersicht“ (UX1): one per stage with models, its count;
+ * a stage without models has no chip.
+ */
 async function expectStageCounts(page: Page, expected: Record<string, number>): Promise<void> {
   for (const stage of [
     'waiting_for_agent',
@@ -244,10 +248,10 @@ async function expectStageCounts(page: Page, expected: Record<string, number>): 
     'waiting_for_clarification',
     'incorporated',
   ]) {
-    await expect(
-      page.locator(`[data-testid=stage-filter][data-stage=${stage}]`),
-      `stage ${stage}`,
-    ).toHaveAttribute('data-count', String(expected[stage] ?? 0));
+    const chip = page.locator(`[data-testid=stage-filter][data-stage=${stage}]`);
+    if ((expected[stage] ?? 0) === 0) await expect(chip, `stage ${stage}`).toHaveCount(0);
+    else
+      await expect(chip, `stage ${stage}`).toHaveAttribute('data-count', String(expected[stage]));
   }
 }
 
@@ -357,7 +361,7 @@ test.afterAll(async () => {
   await owner?.dispose();
 });
 
-test('after the agent run: no model waits for the agent; the inbox counts the stages', async ({
+test('after the agent run: no model waits for the agent; „Übersicht“ counts the stages', async ({
   page,
 }) => {
   const counts = await stages();
@@ -367,17 +371,22 @@ test('after the agent run: no model waits for the agent; the inbox counts the st
   expect(counts['waiting_for_review']).toBeGreaterThan(0);
   expect(counts['incorporated']).toBeGreaterThan(0);
 
-  await page.goto(`/projects/${PROJECT}/review`);
+  await page.goto(`/projects/${PROJECT}`);
   await expectStageCounts(page, counts);
+  // „Als Nächstes“: the agent is done, the review is the one next step.
+  await expect(page.getByTestId('next-step-primary')).toHaveText(/^Vorschläge prüfen \(\d+\)$/);
+  await shot(page, 'm2-08-pipeline-stages');
+  await page.goto(`/projects/${PROJECT}/review`);
   await expect(page.getByTestId('queue-row').first()).toBeVisible();
   // the agent's borderline cases carry its question
   await expect(page.getByTestId('queue-row').filter({ hasText: 'Frage' }).first()).toBeVisible();
-  await shot(page, 'm2-08-pipeline-stages');
 
-  // the relations table shows the agent's provenance
+  // the results table names no agent, procedure or model (UX9, P2): the review screen has them
   await page.goto(`/projects/${PROJECT}/relations?status=proposed`);
-  await expect(page.getByText(`agent:${AGENT}`).first()).toBeVisible();
-  await expect(page.getByText('sim-policy-1').first()).toBeVisible();
+  const table = page.getByRole('table', { name: 'Relationen' });
+  await expect(page.getByTestId('relation-row').first()).toBeVisible();
+  await expect(table).not.toContainText(`agent:${AGENT}`);
+  await expect(table).not.toContainText('sim-policy-1');
 });
 
 test('review screen: the agent proposal with rationale, question and provenance; accept', async ({
@@ -422,6 +431,7 @@ test('reject with a reason (twice) and hold with a question; answer it in the he
   await page
     .getByLabel('Notiz')
     .fill('Zuordnung und Anordnung klingen ähnlich, sind es aber nicht.');
+  await page.getByRole('button', { name: 'Frage oder Label ergänzen' }).click();
   await page
     .getByLabel('Frage (optional)')
     .fill('Meldet der Zahlungslauf Anordnungen an das Forderungsmanagement?');
@@ -433,10 +443,11 @@ test('reject with a reason (twice) and hold with a question; answer it in the he
   await page.goto(`/projects/${PROJECT}/review?view=held`);
   const item = page.getByTestId('held-item').filter({ hasText: 'mit Finanzbuchhaltung klären' });
   await expect(item).toContainText('Meldet der Zahlungslauf Anordnungen');
-  await item
-    .getByRole('textbox', { name: 'Antwort' })
-    .fill('Nein, nur Zuordnungen aus dem Zahlungseingang.');
-  await item.getByRole('button', { name: /Antwort speichern/ }).click();
+  // UX2b: the note dialog of „Offene Fragen“, one place to answer a hold
+  await item.getByRole('button', { name: 'Antwort geben' }).click();
+  const dialog = page.getByTestId('note-dialog');
+  await dialog.getByLabel('Deine Antwort').fill('Nein, nur Zuordnungen aus dem Zahlungseingang.');
+  await dialog.getByRole('button', { name: 'Antwort speichern (nicht änderbar)' }).click();
   await expect(page.getByTestId('toast').filter({ hasText: 'Antwort gespeichert' })).toBeVisible();
   await expect(item.getByTestId('held-answer')).toContainText('nur Zuordnungen');
   // the answer is a note: the status stays held
@@ -462,11 +473,13 @@ test('correct: the dynamic call goes to the letter channel instead', async ({ pa
   expect(manual?.provenance).toMatchObject({ sourceKind: 'human', verdict: 'accept' });
 });
 
-test('bulk accept of the key tier: flagged pairs stay open', async ({ page }) => {
+test('bulk accept of „Gleicher Name“: flagged pairs stay open', async ({ page }) => {
   await page.goto(`/projects/${PROJECT}/review`);
-  await page.locator('[data-testid=bulk-open][data-tier=key]').click();
+  await page.getByTestId('bulk-open').click();
   const dialog = page.getByTestId('bulk-dialog');
   await expect(dialog).toBeVisible();
+  // the flagged ones behind „Genauer ansehen“, decided one by one (UX5)
+  await dialog.getByTestId('bulk-flagged').locator('summary').click();
   const rows = dialog.getByTestId('bulk-row');
   const total = await rows.count();
   const flagged = dialog.locator('[data-testid=bulk-row][data-flagged=true]');
@@ -485,9 +498,9 @@ test('bulk accept of the key tier: flagged pairs stay open', async ({ page }) =>
   const antwortRow = rowOf(antwort?.id);
   await expect(antwortRow).toHaveAttribute('data-flagged', 'true');
   await expect(
-    antwortRow.locator('[data-testid=generic-flag][data-flag=generic-word]').first(),
-  ).toContainText('„Antwort“');
-  await expect(antwortRow.getByRole('checkbox')).not.toBeChecked();
+    antwortRow.locator('[data-testid=generic-flag][data-flag~=generic-word]'),
+  ).toContainText('Allgemeiner Name');
+  await expect(antwortRow.getByRole('checkbox')).toHaveCount(0);
   // the process id defined twice: the agent asked which target is meant
   const ambiguous = before.filter(
     (r) => r.from === 'einkauf/bestellanforderung#Call_Bestellfreigabe' && r.tier === 'key',
@@ -496,11 +509,12 @@ test('bulk accept of the key tier: flagged pairs stay open', async ({ page }) =>
   for (const r of ambiguous) {
     const row = rowOf(r.id);
     await expect(row).toHaveAttribute('data-flagged', 'true');
-    await expect(row.locator('[data-flag=agent-question]')).toContainText('Der Agent fragt nach');
-    await expect(row.locator('[data-flag=ambiguous-target]')).toContainText(
-      '„Process_Bestellfreigabe“ ist mehrfach definiert',
-    );
-    await expect(row.getByRole('checkbox')).not.toBeChecked();
+    const flags = row.getByTestId('generic-flag');
+    await expect(flags).toHaveAttribute('data-flag', /agent-question/);
+    await expect(flags).toHaveAttribute('data-flag', /ambiguous-target/);
+    await expect(flags).toContainText('Frage des Agenten');
+    await expect(flags).toContainText('Ziel mehrdeutig');
+    await expect(row.getByRole('checkbox')).toHaveCount(0);
   }
   await rowOf(ambiguous[0]?.id).scrollIntoViewIfNeeded();
   await shot(page, 'm2-10-bulk-flags');
@@ -575,7 +589,10 @@ test('decision memory: a changed model reopens its rejection, an unchanged one s
   const reviewUrl = `${base}/projects/${PROJECT}/review/${ids.rejectReopened ?? ''}`;
   expect(problem).toMatchObject({ code: 'human-decision-required', status: 403, reviewUrl });
   await page.goto(reviewUrl);
-  await expect(page.getByTestId('review-details')).toContainText(PAIRS.rejectReopened[1]);
+  // the relation's screen: its „Nach“ end by its model (the raw ref is behind „Verlauf“ since UX5)
+  await expect(page.getByTestId('review-details')).toContainText(
+    PAIRS.rejectReopened[1].slice(0, PAIRS.rejectReopened[1].indexOf('#')),
+  );
 
   // the agent's second run: one task, the changed pair reopened
   const report = await runSimAgent();
@@ -595,13 +612,14 @@ test('decision memory: a changed model reopens its rejection, an unchanged one s
 
   // the timeline: proposal → rejection → the reopening proposal (the basis)
   await review(page, ids.rejectReopened);
+  await page.getByTestId('review-history').locator(':scope > summary').click();
   const entries = page.getByTestId('timeline-entry');
   await expect(entries.first()).toHaveAttribute('data-kind', 'proposal');
   await expect(page.locator('[data-testid=timeline-entry][data-verdict=reject]')).toContainText(
     'verschiedene Vorgänge',
   );
   await expect(entries.last()).toHaveAttribute('data-kind', 'proposal');
-  await expect(entries.last()).toContainText('maßgeblich');
+  await expect(entries.last()).toContainText('Vom Agenten vorgeschlagen');
   await expect(page.getByTestId('review-details')).toContainText('Vorgezogene Zahlung angefordert');
   await entries.last().scrollIntoViewIfNeeded();
   await shot(page, 'm2-12-reopened');

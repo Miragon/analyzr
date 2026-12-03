@@ -1,0 +1,460 @@
+/**
+ * `analyzr questions` (M6 S4, §4.4; actions since S5c-1, §4.8 a): the open
+ * questions of a project, the gaps that block links and placements, with any
+ * credential that has `read`.
+ *
+ * - **text** (default) and **json** page through `GET …/open-questions` in
+ *   list order (questions, then value chain findings, then informational
+ *   items, each by `unlocks` descending): text prints one line per question
+ *   (id, unlocks, kind, first model key, the primary action's German label
+ *   and type, subject and question, the kind key and the texts as the server
+ *   returns them, line breaks folded, `[answered: outside the landscape]`
+ *   after a marked one), under it a line per action with the targets a live
+ *   proposal already names (the process name, from `GET …/landscape`, and
+ *   the ref), and a count by kind; json prints every item.
+ *   `analyzr questions list` is the same command; notes are recorded by
+ *   `analyzr questions answer` (`questions-answer.ts`), the actions by
+ *   `analyzr questions outside|link|place` (`questions-act.ts`) and, since
+ *   S5c-2, `analyzr questions amend` (`amend.ts`; under an item the targets
+ *   of an `amend` action with several, or the value it sets again).
+ * - **md** and **csv** fetch `GET …/open-questions/export` and write its bytes
+ *   verbatim: the Markdown grouped by contact hint, the CSV with its byte
+ *   order mark and the column `Antwort` for the customer (empty, or the
+ *   item's latest note).
+ *
+ * `--model` (a model key or folder), `--kind`, `--source`, `--ask-who` (a
+ * lane, a step owner or a folder, exactly), `--state` and, since UX2a, the
+ * repeatable `--group` (`ask` „Zu klären“, `agent`, `proposal`, `info`; also
+ * comma-separated) are the server's filters, checked before any request; `-o`
+ * writes to a file instead of stdout. The list shows every group unless
+ * `--group` narrows it, and the summary counts them; the export (md, csv)
+ * holds only `ask` without `--group` (the customer's sheet, owner decision
+ * 26), unless `--kind` or `--source` names what to export.
+ */
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import {
+  exportOpenQuestions,
+  getLandscape,
+  listOpenQuestions,
+  type OpenQuestion,
+  type OpenQuestionAction,
+} from '@analyzr/client';
+import {
+  MAX_ASK_WHO_FILTER_CHARS,
+  MAX_PAGE_LIMIT,
+  OpenQuestionFilter,
+  OpenQuestionGroup,
+  OpenQuestionKind,
+  OpenQuestionSource,
+  OpenQuestionState,
+  isModelKey,
+} from '@analyzr/contracts';
+
+import { call, createApi, type Api } from '../api.ts';
+import { anyCredential, type CredentialOptions } from '../credentials.ts';
+import { CliError } from '../errors.ts';
+import type { CliIo } from '../io.ts';
+
+/** Output formats: a table (default), the list as JSON, or the server's export. */
+export const QUESTION_FORMATS = ['text', 'md', 'csv', 'json'] as const;
+export type QuestionFormat = (typeof QUESTION_FORMATS)[number];
+
+export interface QuestionsOptions extends CredentialOptions {
+  url: string;
+  project: string;
+  /** A model key or a folder (`finanzen` matches `finanzen/mahnwesen`). */
+  model?: string;
+  kind?: string;
+  source?: string;
+  /** A lane, a step owner or a folder, exactly (the contact hint). */
+  askWho?: string;
+  /** `open` or `answered` (a live outside mark). */
+  state?: string;
+  /** Groups (UX2a): `ask`, `agent`, `proposal`, `info`; each value may list several, comma-separated. */
+  group?: readonly string[];
+  /** `text` (default), `md` (also `markdown`), `csv` or `json`. */
+  format?: string;
+  /** Output file; default stdout. */
+  output?: string;
+}
+
+/** `--format` → a format; unknown values are refused before any request. */
+export function parseFormat(value: string | undefined): QuestionFormat {
+  if (value === undefined) return 'text';
+  const v = value.trim().toLowerCase();
+  const format = v === 'markdown' ? 'md' : v;
+  if ((QUESTION_FORMATS as readonly string[]).includes(format)) return format as QuestionFormat;
+  throw new CliError(
+    `unknown format ${JSON.stringify(value)}; one of text (a table, the default), md, csv, json`,
+  );
+}
+
+/** The flags as the server's filters; an invalid one is refused before any request. */
+export function parseFilter(
+  opts: Pick<QuestionsOptions, 'model' | 'kind' | 'source' | 'askWho' | 'state' | 'group'>,
+) {
+  const filter: OpenQuestionFilter = {};
+  if (opts.model !== undefined) {
+    if (!isModelKey(opts.model)) {
+      throw new CliError(
+        `not a model key or folder: ${JSON.stringify(opts.model)} (lowercase slug segments separated by /, e.g. finanzen or finanzen/mahnwesen)`,
+      );
+    }
+    filter.modelKey = opts.model;
+  }
+  if (opts.kind !== undefined) {
+    const kind = OpenQuestionKind.safeParse(opts.kind);
+    if (!kind.success) {
+      throw new CliError(
+        `unknown kind ${JSON.stringify(opts.kind)}; one of ${OpenQuestionKind.options.join(', ')}`,
+      );
+    }
+    filter.kind = kind.data;
+  }
+  if (opts.source !== undefined) {
+    const source = OpenQuestionSource.safeParse(opts.source);
+    if (!source.success) {
+      throw new CliError(
+        `unknown source ${JSON.stringify(opts.source)}; one of ${OpenQuestionSource.options.join(', ')}`,
+      );
+    }
+    filter.source = source.data;
+  }
+  if (opts.askWho !== undefined) {
+    const askWho = OpenQuestionFilter.shape.askWho.safeParse(opts.askWho);
+    if (!askWho.success || askWho.data === undefined) {
+      throw new CliError(
+        `not a contact hint: ${JSON.stringify(opts.askWho)} (a lane, step owner or folder name of 1 to ${MAX_ASK_WHO_FILTER_CHARS} characters, no control characters)`,
+      );
+    }
+    filter.askWho = askWho.data;
+  }
+  if (opts.state !== undefined) {
+    const state = OpenQuestionState.safeParse(opts.state);
+    if (!state.success) {
+      throw new CliError(
+        `unknown state ${JSON.stringify(opts.state)}; one of ${OpenQuestionState.options.join(', ')}`,
+      );
+    }
+    filter.state = state.data;
+  }
+  if (opts.group !== undefined) {
+    const groups: OpenQuestionGroup[] = [];
+    for (const value of opts.group.flatMap((g) => g.split(','))) {
+      const group = OpenQuestionGroup.safeParse(value.trim());
+      if (!group.success) {
+        throw new CliError(
+          `unknown group ${JSON.stringify(value)}; one of ${OpenQuestionGroup.options.join(', ')} (ask: to clarify, agent: the agents' questions on their proposals, proposal: decided on the value chain, info: for information)`,
+        );
+      }
+      if (!groups.includes(group.data)) groups.push(group.data);
+    }
+    if (groups.length > 0) filter.group = groups;
+  }
+  return filter;
+}
+
+/** Every open question matching the filters (all pages of `GET …/open-questions`), in list order. */
+export async function allQuestions(
+  api: Api,
+  project: string,
+  filter: OpenQuestionFilter,
+): Promise<OpenQuestion[]> {
+  const items: OpenQuestion[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await call(
+      api,
+      `list the open questions of ${project}`,
+      listOpenQuestions({
+        client: api.client,
+        path: { project },
+        query: { ...filter, limit: MAX_PAGE_LIMIT, ...(cursor === undefined ? {} : { cursor }) },
+      }),
+    );
+    items.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  return items;
+}
+
+/**
+ * The current open question with this id: the pages of `GET
+ * …/open-questions` until it turns up (there is no route for one item).
+ *
+ * @throws {CliError} when no current item has the id (its id changes when
+ *   what it asks about changes)
+ */
+export async function findQuestion(api: Api, project: string, id: string): Promise<OpenQuestion> {
+  let cursor: string | undefined;
+  do {
+    const page = await call(
+      api,
+      `list the open questions of ${project}`,
+      listOpenQuestions({
+        client: api.client,
+        path: { project },
+        query: { limit: MAX_PAGE_LIMIT, ...(cursor === undefined ? {} : { cursor }) },
+      }),
+    );
+    const found = page.items.find((q) => q.id === id);
+    if (found) return found;
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  throw new CliError(
+    `${id} is no current open question of ${project}: a wrong id, or what it asks about changed, which changes the id; list them again with analyzr questions -p ${project}`,
+  );
+}
+
+/** A process as the server names it: its name, else its pool's name, else its id. */
+export interface ProcessEntry {
+  ref: string;
+  name: string;
+  modelKey: string;
+}
+
+/** The processes of the live models and their model keys (`GET …/landscape`). */
+export interface LandscapeProcesses {
+  processes: ProcessEntry[];
+  /** Every live model key, also of models without a process. */
+  modelKeys: Set<string>;
+}
+
+/** The processes of the project's live models, named as the server names them. */
+export async function landscapeProcesses(api: Api, project: string): Promise<LandscapeProcesses> {
+  const landscape = await call(
+    api,
+    `read the landscape of ${project}`,
+    getLandscape({ client: api.client, path: { project } }),
+  );
+  return {
+    processes: landscape.models.flatMap((m) =>
+      m.processes.map((p) => ({
+        ref: p.ref,
+        name: p.name ?? p.participantName ?? p.processId,
+        modelKey: m.key,
+      })),
+    ),
+    modelKeys: new Set(landscape.models.map((m) => m.key)),
+  };
+}
+
+/** `„Name“ (ref)` for a known process, else the ref alone (an element, a process not in the head). */
+export function targetLabel(ref: string, names: ReadonlyMap<string, string>): string {
+  const name = names.get(ref);
+  return name === undefined ? ref : `„${oneLine(name)}“ (${ref})`;
+}
+
+/** Text on one line: line breaks, tabs and other control characters become one space. */
+export function oneLine(text: string): string {
+  return text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+}
+
+/** The model column: the first model key, `+N` for the others, `-` for steps and the chain. */
+function modelColumn(q: OpenQuestion): string {
+  const [first, ...rest] = q.modelKeys;
+  if (first === undefined) return '-';
+  return rest.length === 0 ? first : `${first} +${rest.length}`;
+}
+
+/** The primary action as the table shows it: its German label and its type; `-` for none. */
+export function primaryAction(q: Pick<OpenQuestion, 'actions'>): string {
+  const primary = q.actions.find((a) => a.primary);
+  return primary === undefined ? '-' : `${oneLine(primary.label)} (${primary.type})`;
+}
+
+/** The actions whose targets a live proposal already names (the pickers' „Vorgeschlagen“). */
+function withSuggestions(q: OpenQuestion): (OpenQuestionAction & { suggested: string[] })[] {
+  return q.actions.filter(
+    (a): a is OpenQuestionAction & { suggested: string[] } => (a.suggested?.length ?? 0) > 0,
+  );
+}
+
+/** Whether any item names suggested targets (then the table wants the process names). */
+export function hasSuggestions(items: readonly OpenQuestion[]): boolean {
+  return items.some((q) => withSuggestions(q).length > 0);
+}
+
+/** The longest prefilled value a line shows. */
+const PREFILL_SHOWN = 60;
+
+/**
+ * Under an item, what `analyzr questions amend` needs beyond the value
+ * (M6 S5c-2): the targets of an `amend` action with several (`--element`
+ * picks one), and the value an action records again without one („Meine
+ * Ergänzung behalten“).
+ */
+function amendLines(q: OpenQuestion): string[] {
+  return q.actions.flatMap((a) => {
+    if (a.type !== 'amend' || !a.amend) return [];
+    const { targets } = a.amend;
+    if (targets.length > 1) {
+      return [
+        `      amend targets: ${targets.map((t) => `${oneLine(t.label)} (--element ${t.elementId})`).join(', ')}`,
+      ];
+    }
+    return targets.flatMap((t) => {
+      if (t.prefill === undefined) return [];
+      const value = oneLine(t.prefill);
+      const shown = value.length > PREFILL_SHOWN ? `${value.slice(0, PREFILL_SHOWN - 1)}…` : value;
+      return [`      amend „${oneLine(a.label)}“ sets „${shown}“ again`];
+    });
+  });
+}
+
+/** The marker after a question with a live outside mark (state `answered`). */
+const ANSWERED = '  [answered: outside the landscape]';
+
+/**
+ * One line per question under a header: id, unlocks (the open decisions it
+ * touches), kind, model, the primary action, then subject and question
+ * (`[answered: outside the landscape]` after a marked one); columns aligned.
+ * Under a question, one line per action with suggested targets, each as
+ * `„Name“ (ref)` where `names` knows the process, else its ref, and below
+ * it the proposals a link to each target accepts; then the targets of an
+ * `amend` action with several, or the value it sets again.
+ */
+export function formatQuestions(
+  items: readonly OpenQuestion[],
+  names: ReadonlyMap<string, string> = new Map(),
+): string[] {
+  const rows = [
+    {
+      id: 'id',
+      unlocks: 'unlocks',
+      kind: 'kind',
+      model: 'model',
+      action: 'action',
+      question: 'subject: question',
+      suggestions: [] as string[],
+    },
+    ...items.map((q) => ({
+      id: q.id,
+      unlocks: String(q.unlocks),
+      kind: q.kind,
+      model: modelColumn(q),
+      action: primaryAction(q),
+      question: `${oneLine(q.subjectLabel)}: ${oneLine(q.text)}${q.state === 'answered' ? ANSWERED : ''}`,
+      suggestions: [
+        ...withSuggestions(q).flatMap((a) => [
+          `      suggested for ${a.type}: ${a.suggested.map((ref) => targetLabel(ref, names)).join(', ')}`,
+          // What linking a suggested target accepts instead of writing a manual relation.
+          ...(a.proposals ?? []).map(
+            (p) =>
+              `        ${p.target}: accepts the ${p.type} proposal ${p.from} → ${p.to} (${p.relation})`,
+          ),
+        ]),
+        ...amendLines(q),
+      ],
+    })),
+  ];
+  const width = (k: 'id' | 'unlocks' | 'kind' | 'model' | 'action') =>
+    Math.max(...rows.map((r) => r[k].length));
+  const [id, unlocks, kind, model, action] = [
+    width('id'),
+    width('unlocks'),
+    width('kind'),
+    width('model'),
+    width('action'),
+  ];
+  return rows.flatMap((r) => [
+    `  ${r.id.padEnd(id)}  ${r.unlocks.padStart(unlocks)}  ${r.kind.padEnd(kind)}  ${r.model.padEnd(model)}  ${r.action.padEnd(action)}  ${r.question}`,
+    ...r.suggestions,
+  ]);
+}
+
+/**
+ * `vc-seed: 3 open questions (black-box-partner 2, call-target-unknown 1)`:
+ * by count, then kind; `…, 1 answered (outside the landscape)` when a live
+ * outside mark answers one; then, since UX2a, the groups in their order
+ * (`; groups: ask 2, proposal 1`).
+ */
+export function summarizeQuestions(where: string, items: readonly OpenQuestion[]): string {
+  const byKind = new Map<string, number>();
+  for (const q of items) byKind.set(q.kind, (byKind.get(q.kind) ?? 0) + 1);
+  const kinds = [...byKind]
+    .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, n]) => `${k} ${n}`);
+  const count = `${items.length} open question${items.length === 1 ? '' : 's'}`;
+  const answered = items.filter((q) => q.state === 'answered').length;
+  const groups = OpenQuestionGroup.options
+    .map((g) => [g, items.filter((q) => q.group === g).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([g, n]) => `${g} ${n}`);
+  return `${where}: ${count}${kinds.length === 0 ? '' : ` (${kinds.join(', ')})`}${answered === 0 ? '' : `, ${answered} answered (outside the landscape)`}${groups.length === 0 ? '' : `; groups: ${groups.join(', ')}`}`;
+}
+
+/** The project and the filters for messages: `p (kind held, model finanzen)`. */
+function scope(project: string, filter: OpenQuestionFilter): string {
+  const parts = [
+    filter.kind === undefined ? null : `kind ${filter.kind}`,
+    filter.source === undefined ? null : `source ${filter.source}`,
+    filter.modelKey === undefined ? null : `model ${filter.modelKey}`,
+    filter.askWho === undefined ? null : `ask-who ${JSON.stringify(filter.askWho)}`,
+    filter.state === undefined ? null : `state ${filter.state}`,
+    filter.group === undefined ? null : `group ${filter.group.join(',')}`,
+  ].filter((p) => p !== null);
+  return parts.length === 0 ? project : `${project} (${parts.join(', ')})`;
+}
+
+/** The export's bytes verbatim (`arrayBuffer`: a text read would drop the CSV's byte order mark). */
+async function exportBytes(
+  api: Api,
+  project: string,
+  filter: OpenQuestionFilter,
+  format: 'md' | 'csv',
+): Promise<Uint8Array> {
+  const data = await call(
+    api,
+    `export the open questions of ${project}`,
+    exportOpenQuestions({
+      client: api.client,
+      path: { project },
+      query: { ...filter, format: format === 'md' ? 'markdown' : 'csv' },
+      parseAs: 'arrayBuffer',
+    }),
+  );
+  const bytes = data as unknown;
+  if (!(bytes instanceof ArrayBuffer)) throw new CliError('the server sent no export');
+  return new Uint8Array(bytes);
+}
+
+/**
+ * `analyzr questions -p <project> [--model] [--kind] [--source] [--ask-who]
+ * [--state] [--group …] [--format text|md|csv|json] [-o <file>]`.
+ */
+export async function questionsCommand(io: CliIo, opts: QuestionsOptions): Promise<void> {
+  const format = parseFormat(opts.format);
+  const filter = parseFilter(opts);
+  const api = createApi(io, opts.url, await anyCredential(io, opts));
+
+  let bytes: Uint8Array | null = null;
+  let text: string;
+  if (format === 'md' || format === 'csv') {
+    bytes = await exportBytes(api, opts.project, filter, format);
+    // `ignoreBOM`: keep the CSV's byte order mark on stdout too (Excel needs it).
+    text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  } else {
+    const items = await allQuestions(api, opts.project, filter);
+    const where = scope(opts.project, filter);
+    if (format === 'json') text = `${JSON.stringify(items, null, 2)}\n`;
+    else if (items.length === 0) text = `no open questions in ${where}\n`;
+    else {
+      const names = hasSuggestions(items)
+        ? new Map(
+            (await landscapeProcesses(api, opts.project)).processes.map((p) => [p.ref, p.name]),
+          )
+        : new Map<string, string>();
+      text = [...formatQuestions(items, names), summarizeQuestions(where, items), ''].join('\n');
+    }
+  }
+
+  if (opts.output === undefined) {
+    io.stdout(text);
+    return;
+  }
+  await writeFile(path.resolve(io.cwd, opts.output), bytes ?? text);
+  io.stdout(`wrote the open questions of ${scope(opts.project, filter)} to ${opts.output}\n`);
+}

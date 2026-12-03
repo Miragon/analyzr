@@ -13,10 +13,13 @@ import {
   type AutoAcceptRuleId,
   type Fact,
   type Finding,
+  type ModelAmendmentId,
   type ModelFacts,
   type ModelId,
+  type ModelIdentity,
   type ModelStage,
   type NoLinkId,
+  type OpenQuestionAnswerId,
   type PlacementAssertionId,
   type PlacementId,
   type PrincipalId,
@@ -24,7 +27,9 @@ import {
   type Ref,
   type RelationId,
   type RevisionId,
+  type RevisionSource,
   type SubmissionId,
+  type TrustClass,
   type ValueChainId,
   type ValueChainRevisionId,
 } from '@analyzr/contracts';
@@ -52,21 +57,27 @@ import type {
   AgentTokenRecord,
   AutoAcceptRuleHead,
   ChainTaskRecord,
+  DoneChainTask,
+  DoneModelTask,
   EventRecord,
   HeadFact,
   HeadFactFilter,
+  HeadTrustRow,
   ModelRecord,
   ModelTaskRecord,
   ModelView,
   PlacementInputRecord,
   PlacementRecord,
+  PrincipalKind,
   PrincipalRecord,
   ProjectRecord,
   RelationRecord,
   RevisionRecord,
   StoredAssertion,
   StoredAutoAcceptRuleRevision,
+  StoredModelAmendment,
   StoredNoLink,
+  StoredOpenQuestionAnswer,
   StoredPlacementAssertion,
   StoredPlacementInput,
   StoredSubmission,
@@ -79,6 +90,9 @@ import type {
   ValueChainRevisionRecord,
   ValueChainStepRecord,
 } from '../domain/ports.ts';
+import { compareStoredFacts } from '../domain/fact-order.ts';
+import { sourceSummary, withIdentity } from '../domain/provenance.ts';
+import { trustSummary } from '../domain/trust.ts';
 import type { Db } from './client.ts';
 import * as s from './schema.ts';
 
@@ -302,9 +316,6 @@ const toFact = (r: FactRow, modelKey: string): Fact => ({
   attrs: r.attrs,
 });
 
-const compareFacts = (a: Fact, b: Fact): number =>
-  byCodePoint(a.kind, b.kind) || byCodePoint(a.elementId, b.elementId);
-
 const revisionColumns = {
   id: s.modelRevision.id,
   projectId: s.modelRevision.projectId,
@@ -456,6 +467,9 @@ const toRuleRevision = (r: RuleRevisionRow, handle: string): StoredAutoAcceptRul
     agentPrincipalId: r.agentPrincipalId as PrincipalId | null,
     llmModel: r.llmModel,
     includeAdHoc: r.includeAdHoc,
+    proposedBy: r.proposedBy,
+    derivedKind: r.derivedKind,
+    converter: r.converter,
     principalId: r.principalId as PrincipalId,
     clientId: r.clientId,
     sourceKind: 'human',
@@ -465,6 +479,55 @@ const toRuleRevision = (r: RuleRevisionRow, handle: string): StoredAutoAcceptRul
   };
 };
 
+/** The four identity columns of a query that joins {@link newestIdentityOf}; all null without a row. */
+interface IdentityColumns {
+  identitySystem: string | null;
+  identityExternalId: string | null;
+  identityExternalPath: string | null;
+  identityUrl: string | null;
+}
+
+/** A model's newest identity row from the columns {@link newestIdentityOf} gives; `null` without one. */
+const toIdentity = (r: IdentityColumns): ModelIdentity | null =>
+  r.identitySystem === null
+    ? null
+    : {
+        system: r.identitySystem,
+        externalId: r.identityExternalId,
+        externalPath: r.identityExternalPath,
+        url: r.identityUrl,
+      };
+
+/**
+ * The newest identity row of the outer query's `model` row (M6 S2b
+ * follow-up step 5), for a `LEFT JOIN LATERAL … ON true`: one primary-key
+ * lookup per model (`model_identity_pk` ends in `seq`), so a single model's
+ * read never sorts the project's rows.
+ */
+function newestIdentityOf(db: Conn) {
+  return db
+    .select({
+      identitySystem: sql<string>`${s.modelIdentity.system}`.as('identity_system'),
+      identityExternalId: sql<string | null>`${s.modelIdentity.externalId}`.as(
+        'identity_external_id',
+      ),
+      identityExternalPath: sql<string | null>`${s.modelIdentity.externalPath}`.as(
+        'identity_external_path',
+      ),
+      identityUrl: sql<string | null>`${s.modelIdentity.url}`.as('identity_url'),
+    })
+    .from(s.modelIdentity)
+    .where(
+      and(
+        eq(s.modelIdentity.projectId, s.model.projectId),
+        eq(s.modelIdentity.modelId, s.model.id),
+      ),
+    )
+    .orderBy(desc(s.modelIdentity.seq))
+    .limit(1)
+    .as('newest_identity');
+}
+
 // ------------------------------------------------------------- repositories
 
 function repos(db: Conn): Tx {
@@ -472,31 +535,81 @@ function repos(db: Conn): Tx {
     eq(s.model.projectId, s.modelRevision.projectId),
     eq(s.model.headRevisionId, s.modelRevision.id),
   );
+  const newestIdentity = newestIdentityOf(db);
+
+  // An amended head declares no provenance of its own: its uploaded revision `upstream` does.
+  const upstreamRevision = alias(s.modelRevision, 'upstream_revision');
+  const viewUploader = alias(s.principal, 'view_uploader');
 
   function modelViews(projectId: ProjectId, ...where: (SQL | undefined)[]) {
-    return db
-      .select({
-        model: s.model,
-        rev: s.modelRevision.rev,
-        engine: s.modelRevision.engine,
-        processes: s.modelRevision.processes,
-        stage: s.modelPipeline.stage,
-        openItems: s.modelPipeline.openItems,
-      })
-      .from(s.model)
-      .innerJoin(s.modelRevision, liveHead)
-      .innerJoin(s.modelPipeline, eq(s.modelPipeline.modelId, s.model.id))
-      .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq), ...where));
+    return (
+      db
+        .select({
+          model: s.model,
+          rev: s.modelRevision.rev,
+          engine: s.modelRevision.engine,
+          processes: s.modelRevision.processes,
+          source: s.modelRevision.source,
+          upstreamSource: upstreamRevision.source,
+          upstreamEngine: upstreamRevision.engine,
+          uploaderKind: viewUploader.kind,
+          review: s.revisionTrustReview.class,
+          stage: s.modelPipeline.stage,
+          openItems: s.modelPipeline.openItems,
+          identitySystem: newestIdentity.identitySystem,
+          identityExternalId: newestIdentity.identityExternalId,
+          identityExternalPath: newestIdentity.identityExternalPath,
+          identityUrl: newestIdentity.identityUrl,
+        })
+        .from(s.model)
+        .innerJoin(s.modelRevision, liveHead)
+        .leftJoin(
+          upstreamRevision,
+          and(
+            eq(upstreamRevision.projectId, s.modelRevision.projectId),
+            eq(upstreamRevision.id, sql`${s.modelRevision.source}->'upstream'->>'revisionId'`),
+          ),
+        )
+        // `Model.trust` of a revision stored before S2c reads the owner's review (M6 S2c-4).
+        .innerJoin(
+          viewUploader,
+          eq(
+            viewUploader.id,
+            sql`coalesce(${upstreamRevision.principalId}, ${s.modelRevision.principalId})`,
+          ),
+        )
+        .leftJoin(
+          s.revisionTrustReview,
+          and(
+            eq(s.revisionTrustReview.projectId, s.modelRevision.projectId),
+            eq(
+              s.revisionTrustReview.revisionId,
+              sql`coalesce(${upstreamRevision.id}, ${s.modelRevision.id})`,
+            ),
+          ),
+        )
+        .innerJoin(s.modelPipeline, eq(s.modelPipeline.modelId, s.model.id))
+        // Where the model lives in its source tool (M6 S2b follow-up step 5).
+        .leftJoinLateral(newestIdentity, sql`true`)
+        .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq), ...where))
+    );
   }
 
-  const toView = (r: {
-    model: ModelRow;
-    rev: number;
-    engine: ModelView['engine'];
-    processes: ModelView['processes'];
-    stage: string;
-    openItems: number;
-  }): ModelView => ({
+  const toView = (
+    r: {
+      model: ModelRow;
+      rev: number;
+      engine: ModelView['engine'];
+      processes: ModelView['processes'];
+      source: RevisionSource;
+      upstreamSource: RevisionSource | null;
+      upstreamEngine: ModelView['engine'];
+      uploaderKind: PrincipalKind;
+      review: TrustClass | null;
+      stage: string;
+      openItems: number;
+    } & IdentityColumns,
+  ): ModelView => ({
     ...toModel(r.model),
     headRevisionId: r.model.headRevisionId as RevisionId,
     headRev: r.rev,
@@ -504,6 +617,15 @@ function repos(db: Conn): Tx {
     stage: r.stage as ModelStage,
     openItems: r.openItems,
     processes: r.processes,
+    source: sourceSummary(r.source, r.upstreamSource),
+    identity: toIdentity(r),
+    trust: trustSummary({
+      head: r.source,
+      upstream: r.upstreamSource,
+      engine: r.upstreamSource ? r.upstreamEngine : r.engine,
+      uploaderPrincipalKind: r.uploaderKind,
+      review: r.review,
+    }),
   });
 
   const processFact = alias(s.fact, 'process_fact');
@@ -543,7 +665,42 @@ function repos(db: Conn): Tx {
       );
     return rows
       .map((r) => ({ ...toFact(r.fact, r.modelKey), processName: r.processName || null }))
-      .sort((a, b) => byCodePoint(a.modelKey, b.modelKey) || compareFacts(a, b));
+      .sort(compareStoredFacts);
+  }
+
+  /** The stored submissions of these tasks, with the submitting principal's handle. */
+  async function storedSubmissions(
+    projectId: ProjectId,
+    taskIds: readonly AnalysisTaskId[],
+  ): Promise<StoredSubmission[]> {
+    if (taskIds.length === 0) return [];
+    const rows = await db
+      .select({ sub: s.analysisSubmission, handle: s.principal.handle })
+      .from(s.analysisSubmission)
+      .innerJoin(s.principal, eq(s.principal.id, s.analysisSubmission.principalId))
+      .where(
+        and(
+          eq(s.analysisSubmission.projectId, projectId),
+          inArray(s.analysisSubmission.taskId, [...new Set(taskIds)]),
+        ),
+      );
+    return rows.map(
+      (r) =>
+        ({
+          id: r.sub.id as SubmissionId,
+          projectId: r.sub.projectId as ProjectId,
+          taskId: r.sub.taskId as AnalysisTaskId,
+          clientSubmissionId: r.sub.clientSubmissionId,
+          principalId: r.sub.principalId as PrincipalId,
+          clientId: r.sub.clientId,
+          declared: r.sub.declared,
+          payload: r.sub.payload,
+          result: r.sub.result,
+          seq: r.sub.seq,
+          handle: r.handle,
+          createdAt: r.sub.createdAt,
+        }) satisfies StoredSubmission,
+    );
   }
 
   const claimer = alias(s.principal, 'claimer');
@@ -628,6 +785,8 @@ function repos(db: Conn): Tx {
       .sort((a, b) => byCodePoint(a.processRef, b.processRef));
   }
 
+  const uploadedRevision = alias(s.modelRevision, 'uploaded_revision');
+  const uploaderPrincipal = alias(s.principal, 'uploader_principal');
   const noLinkFrom = alias(s.model, 'no_link_from_model');
   const noLinkFromHead = alias(s.modelRevision, 'no_link_from_head');
   const noLinkTo = alias(s.model, 'no_link_to_model');
@@ -842,6 +1001,13 @@ function repos(db: Conn): Tx {
           .where(and(eq(s.model.projectId, projectId), eq(s.model.key, key)));
         return rows[0] ? toModel(rows[0]) : null;
       },
+      async findIncludingDeleted(projectId, id) {
+        const rows = await db
+          .select()
+          .from(s.model)
+          .where(and(eq(s.model.projectId, projectId), eq(s.model.id, id)));
+        return rows[0] ? toModel(rows[0]) : null;
+      },
       async insert(m) {
         await db.insert(s.model).values(m);
       },
@@ -945,7 +1111,10 @@ function repos(db: Conn): Tx {
           .select()
           .from(s.fact)
           .where(and(eq(s.fact.projectId, projectId), eq(s.fact.revisionId, id)));
-        return { ...head, facts: facts.map((f) => toFact(f, head.modelKey)).sort(compareFacts) };
+        return {
+          ...head,
+          facts: facts.map((f) => toFact(f, head.modelKey)).sort(compareStoredFacts),
+        };
       },
       async maxRev(projectId, modelId) {
         const rows = await db
@@ -956,6 +1125,157 @@ function repos(db: Conn): Tx {
           );
         return rows[0]?.rev ?? 0;
       },
+      async amendedContentHashes(projectId, modelId) {
+        const rows = await db
+          .selectDistinct({ contentHash: s.modelRevision.contentHash })
+          .from(s.modelRevision)
+          .where(
+            and(
+              eq(s.modelRevision.projectId, projectId),
+              eq(s.modelRevision.modelId, modelId),
+              sql`${s.modelRevision.source}->>'kind' = 'amendment'`,
+              // analyzr's own output only: a re-derivation that applied nothing (a withdrawal
+              // with nothing left) has the uploaded bytes, which a later upload may bring back.
+              sql`${s.modelRevision.contentHash} IS DISTINCT FROM ${s.modelRevision.source}->'upstream'->>'contentHash'`,
+            ),
+          );
+        return rows.map((r) => r.contentHash);
+      },
+      async uploadedSources(projectId) {
+        // An amended head's provenance lives on its uploaded revision (`source.upstream`); where
+        // the model lives in its source tool on its newest identity row (M6 S2b follow-up step
+        // 5), which an upload without a manifest leaves as it was.
+        const rows = await db
+          .select({
+            key: s.model.key,
+            head: s.modelRevision.source,
+            uploaded: uploadedRevision.source,
+            identitySystem: newestIdentity.identitySystem,
+            identityExternalId: newestIdentity.identityExternalId,
+            identityExternalPath: newestIdentity.identityExternalPath,
+            identityUrl: newestIdentity.identityUrl,
+          })
+          .from(s.model)
+          .innerJoin(s.modelRevision, liveHead)
+          .leftJoin(
+            uploadedRevision,
+            and(
+              eq(uploadedRevision.projectId, s.modelRevision.projectId),
+              eq(uploadedRevision.modelId, s.modelRevision.modelId),
+              sql`${uploadedRevision.id} = ${s.modelRevision.source}->'upstream'->>'revisionId'`,
+            ),
+          )
+          .leftJoinLateral(newestIdentity, sql`true`)
+          .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)));
+        return new Map(rows.map((r) => [r.key, withIdentity(r.uploaded ?? r.head, toIdentity(r))]));
+      },
+      async headTrustRows(projectId) {
+        // An amended head's uploaded revision (`source.upstream`) carries the class and signals,
+        // and a review of it where it carries no class (M6 S2c-4).
+        const rows = await db
+          .select({
+            key: s.model.key,
+            modelId: s.model.id,
+            name: s.model.name,
+            headId: s.modelRevision.id,
+            headRev: s.modelRevision.rev,
+            head: s.modelRevision.source,
+            headEngine: s.modelRevision.engine,
+            upstreamId: uploadedRevision.id,
+            upstreamRev: uploadedRevision.rev,
+            upstream: uploadedRevision.source,
+            upstreamEngine: uploadedRevision.engine,
+            principalKind: uploaderPrincipal.kind,
+            review: s.revisionTrustReview.class,
+          })
+          .from(s.model)
+          .innerJoin(s.modelRevision, liveHead)
+          .leftJoin(
+            uploadedRevision,
+            and(
+              eq(uploadedRevision.projectId, s.modelRevision.projectId),
+              eq(uploadedRevision.modelId, s.modelRevision.modelId),
+              sql`${uploadedRevision.id} = ${s.modelRevision.source}->'upstream'->>'revisionId'`,
+            ),
+          )
+          .innerJoin(
+            uploaderPrincipal,
+            eq(
+              uploaderPrincipal.id,
+              sql`coalesce(${uploadedRevision.principalId}, ${s.modelRevision.principalId})`,
+            ),
+          )
+          .leftJoin(
+            s.revisionTrustReview,
+            and(
+              eq(s.revisionTrustReview.projectId, s.modelRevision.projectId),
+              eq(
+                s.revisionTrustReview.revisionId,
+                sql`coalesce(${uploadedRevision.id}, ${s.modelRevision.id})`,
+              ),
+            ),
+          )
+          .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)))
+          .orderBy(s.model.key);
+        return rows.map((r): HeadTrustRow => ({
+          key: r.key,
+          modelId: r.modelId as ModelId,
+          name: r.name,
+          head: r.head,
+          upstream: r.upstream,
+          revisionId: (r.upstream ? r.upstreamId : r.headId) as RevisionId,
+          rev: (r.upstream ? r.upstreamRev : r.headRev) ?? r.headRev,
+          engine: r.upstream ? r.upstreamEngine : r.headEngine,
+          uploaderPrincipalKind: r.principalKind,
+          review: r.review,
+        }));
+      },
+      async trustStates(projectId, ids) {
+        if (ids.length === 0) return [];
+        const rows = await db
+          .select({
+            id: s.modelRevision.id,
+            modelId: s.modelRevision.modelId,
+            source: s.modelRevision.source,
+            engine: s.modelRevision.engine,
+            principalKind: s.principal.kind,
+            review: s.revisionTrustReview.class,
+          })
+          .from(s.modelRevision)
+          .innerJoin(s.principal, eq(s.principal.id, s.modelRevision.principalId))
+          .leftJoin(
+            s.revisionTrustReview,
+            and(
+              eq(s.revisionTrustReview.projectId, s.modelRevision.projectId),
+              eq(s.revisionTrustReview.revisionId, s.modelRevision.id),
+            ),
+          )
+          .where(
+            and(eq(s.modelRevision.projectId, projectId), inArray(s.modelRevision.id, [...ids])),
+          );
+        return rows.map((r) => ({
+          id: r.id as RevisionId,
+          modelId: r.modelId as ModelId,
+          source: r.source,
+          engine: r.engine,
+          uploaderPrincipalKind: r.principalKind,
+          review: r.review,
+        }));
+      },
+      async headWarnings(projectId) {
+        const rows = await db
+          .select({ key: s.model.key, warnings: s.modelRevision.extractWarnings })
+          .from(s.model)
+          .innerJoin(s.modelRevision, liveHead)
+          .where(
+            and(
+              eq(s.model.projectId, projectId),
+              isNull(s.model.deletedSeq),
+              sql`jsonb_array_length(coalesce(${s.modelRevision.extractWarnings}, '[]'::jsonb)) > 0`,
+            ),
+          );
+        return new Map(rows.map((r) => [r.key, r.warnings ?? []]));
+      },
       async headHashes(projectId) {
         const rows = await db
           .select({ key: s.model.key, factsHash: s.modelRevision.factsHash })
@@ -963,6 +1283,18 @@ function repos(db: Conn): Tx {
           .innerJoin(s.modelRevision, liveHead)
           .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)));
         return new Map(rows.map((r) => [r.key, r.factsHash]));
+      },
+      async heads(projectId) {
+        const rows = await db
+          .select({
+            key: s.model.key,
+            factsHash: s.modelRevision.factsHash,
+            seq: s.modelRevision.seq,
+          })
+          .from(s.model)
+          .innerJoin(s.modelRevision, liveHead)
+          .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)));
+        return new Map(rows.map((r) => [r.key, { factsHash: r.factsHash, seq: r.seq }]));
       },
       async hashesAt(projectId, modelKeys, seq) {
         if (modelKeys.length === 0) return new Map();
@@ -1225,6 +1557,72 @@ function repos(db: Conn): Tx {
           { order: 'seq-desc', limit: page.limit },
         );
       },
+      async latestDoneByModelHash(projectId) {
+        const t = s.analysisTask;
+        const rows = await db
+          .selectDistinctOn([t.modelId, t.factsHash], {
+            id: t.id,
+            modelKey: s.model.key,
+            factsHash: t.factsHash,
+            seq: t.seq,
+          })
+          .from(t)
+          .innerJoin(s.model, and(eq(s.model.projectId, t.projectId), eq(s.model.id, t.modelId)))
+          .where(
+            and(
+              eq(t.projectId, projectId),
+              eq(t.kind, 'relations'),
+              eq(t.state, 'done'),
+              isNull(s.model.deletedSeq),
+            ),
+          )
+          .orderBy(t.modelId, t.factsHash, desc(t.seq));
+        return rows
+          .flatMap((r): DoneModelTask[] =>
+            r.factsHash === null
+              ? []
+              : [
+                  {
+                    id: r.id as AnalysisTaskId,
+                    modelKey: r.modelKey,
+                    factsHash: r.factsHash,
+                    seq: r.seq,
+                  },
+                ],
+          )
+          .sort((a, b) => b.seq - a.seq);
+      },
+      async doneOnChainRevision(projectId, valueChainId, valueChainRevisionId) {
+        const t = s.analysisTask;
+        const rows = await db
+          .select({
+            id: t.id,
+            valueChainKey: s.valueChain.key,
+            seq: t.seq,
+            claim: t.placementClaim,
+          })
+          .from(t)
+          .innerJoin(
+            s.valueChain,
+            and(eq(s.valueChain.projectId, t.projectId), eq(s.valueChain.id, t.valueChainId)),
+          )
+          .where(
+            and(
+              eq(t.projectId, projectId),
+              eq(t.valueChainId, valueChainId),
+              eq(t.valueChainRevisionId, valueChainRevisionId),
+              eq(t.kind, 'placement'),
+              eq(t.state, 'done'),
+            ),
+          )
+          .orderBy(desc(t.seq));
+        return rows.map((r): DoneChainTask => ({
+          id: r.id as AnalysisTaskId,
+          valueChainKey: r.valueChainKey,
+          seq: r.seq,
+          processes: r.claim ? r.claim.processes.map((p) => p.process) : null,
+        }));
+      },
       async hasExpired(projectIds, now, maxAttempts) {
         if (projectIds.length === 0) return false;
         const rows = await db
@@ -1400,33 +1798,10 @@ function repos(db: Conn): Tx {
         await db.insert(s.analysisSubmission).values(r);
       },
       async findByTask(projectId, taskId) {
-        const rows = await db
-          .select({ sub: s.analysisSubmission, handle: s.principal.handle })
-          .from(s.analysisSubmission)
-          .innerJoin(s.principal, eq(s.principal.id, s.analysisSubmission.principalId))
-          .where(
-            and(
-              eq(s.analysisSubmission.projectId, projectId),
-              eq(s.analysisSubmission.taskId, taskId),
-            ),
-          );
-        const r = rows[0];
-        if (!r) return null;
-        return {
-          id: r.sub.id as SubmissionId,
-          projectId: r.sub.projectId as ProjectId,
-          taskId: r.sub.taskId as AnalysisTaskId,
-          clientSubmissionId: r.sub.clientSubmissionId,
-          principalId: r.sub.principalId as PrincipalId,
-          clientId: r.sub.clientId,
-          declared: r.sub.declared,
-          payload: r.sub.payload,
-          result: r.sub.result,
-          seq: r.sub.seq,
-          handle: r.handle,
-          createdAt: r.sub.createdAt,
-        } satisfies StoredSubmission;
+        const [found] = await storedSubmissions(projectId, [taskId]);
+        return found ?? null;
       },
+      findByTasks: storedSubmissions,
       async originModels(projectId) {
         const rows = await db
           .select({ id: s.analysisSubmission.id, key: s.model.key })
@@ -1522,6 +1897,14 @@ function repos(db: Conn): Tx {
                     eq(nl.fromModel, filter.touchingModelKey),
                     eq(nl.toModel, filter.touchingModelKey),
                   ),
+              filter.touchingModelKeys === undefined
+                ? undefined
+                : filter.touchingModelKeys.length === 0
+                  ? sql`false`
+                  : or(
+                      inArray(nl.fromModel, [...filter.touchingModelKeys]),
+                      inArray(nl.toModel, [...filter.touchingModelKeys]),
+                    ),
               filter.principalId === undefined ? undefined : eq(nl.principalId, filter.principalId),
               froms === undefined ? undefined : inArray(nl.fromRef, froms),
             ),
@@ -2080,6 +2463,205 @@ function repos(db: Conn): Tx {
           )
           .orderBy(asc(s.autoAcceptRuleRevision.ruleId), asc(s.autoAcceptRuleRevision.revision));
         return rows.map((r) => toRuleRevision(r.rev, r.handle));
+      },
+    },
+
+    openQuestionAnswers: {
+      async insert(row) {
+        await db.insert(s.openQuestionAnswer).values(row);
+      },
+      async withdraw(row) {
+        await db.insert(s.openQuestionAnswerWithdrawal).values(row);
+      },
+      async list(projectId) {
+        const withdrawer = alias(s.principal, 'withdrawer');
+        const rows = await db
+          .select({
+            answer: s.openQuestionAnswer,
+            handle: s.principal.handle,
+            relationNote: s.relationAssertion.rationale,
+            placementNote: s.placementAssertion.rationale,
+            withdrawal: s.openQuestionAnswerWithdrawal,
+            withdrawnBy: withdrawer.handle,
+          })
+          .from(s.openQuestionAnswer)
+          .innerJoin(s.principal, eq(s.principal.id, s.openQuestionAnswer.principalId))
+          .leftJoin(
+            s.openQuestionAnswerWithdrawal,
+            and(
+              eq(s.openQuestionAnswerWithdrawal.projectId, s.openQuestionAnswer.projectId),
+              eq(s.openQuestionAnswerWithdrawal.answerId, s.openQuestionAnswer.id),
+            ),
+          )
+          .leftJoin(withdrawer, eq(withdrawer.id, s.openQuestionAnswerWithdrawal.principalId))
+          .leftJoin(
+            s.relationAssertion,
+            and(
+              eq(s.relationAssertion.projectId, s.openQuestionAnswer.projectId),
+              eq(s.relationAssertion.relationId, s.openQuestionAnswer.relationId),
+              eq(s.relationAssertion.id, s.openQuestionAnswer.noteAssertionId),
+            ),
+          )
+          .leftJoin(
+            s.placementAssertion,
+            and(
+              eq(s.placementAssertion.projectId, s.openQuestionAnswer.projectId),
+              eq(s.placementAssertion.placementId, s.openQuestionAnswer.placementId),
+              eq(s.placementAssertion.id, s.openQuestionAnswer.noteAssertionId),
+            ),
+          )
+          .where(eq(s.openQuestionAnswer.projectId, projectId))
+          .orderBy(asc(s.openQuestionAnswer.seq), asc(s.openQuestionAnswer.id));
+        return rows.map(({ answer: r, handle, relationNote, placementNote, ...w }) => {
+          const stored: StoredOpenQuestionAnswer = {
+            id: r.id as OpenQuestionAnswerId,
+            projectId: r.projectId as ProjectId,
+            questionId: r.questionId,
+            subjectType: r.subjectType,
+            subjectId: r.subjectId,
+            kind: r.kind,
+            text: r.text,
+            noteAssertionId: r.noteAssertionId as StoredOpenQuestionAnswer['noteAssertionId'],
+            principalId: r.principalId as PrincipalId,
+            sourceKind: 'human',
+            seq: r.seq,
+            answerText: r.text ?? relationNote ?? placementNote ?? null,
+            handle,
+            createdAt: r.createdAt,
+            withdrawal:
+              w.withdrawal === null
+                ? null
+                : {
+                    seq: w.withdrawal.seq,
+                    principalId: w.withdrawal.principalId as PrincipalId,
+                    handle: w.withdrawnBy ?? '',
+                    createdAt: w.withdrawal.createdAt,
+                  },
+          };
+          return stored;
+        });
+      },
+    },
+
+    amendments: {
+      async insert(rows) {
+        if (rows.length > 0) await db.insert(s.modelAmendment).values([...rows]);
+      },
+      async withdraw(rows) {
+        if (rows.length > 0) await db.insert(s.modelAmendmentWithdrawal).values([...rows]);
+      },
+      async list(projectId, filter = {}) {
+        const withdrawer = alias(s.principal, 'withdrawer');
+        const rows = await db
+          .select({
+            amendment: s.modelAmendment,
+            modelKey: s.model.key,
+            modelDeletedSeq: s.model.deletedSeq,
+            handle: s.principal.handle,
+            withdrawal: s.modelAmendmentWithdrawal,
+            withdrawnBy: withdrawer.handle,
+          })
+          .from(s.modelAmendment)
+          .innerJoin(
+            s.model,
+            and(
+              eq(s.model.projectId, s.modelAmendment.projectId),
+              eq(s.model.id, s.modelAmendment.modelId),
+            ),
+          )
+          .innerJoin(s.principal, eq(s.principal.id, s.modelAmendment.principalId))
+          .leftJoin(
+            s.modelAmendmentWithdrawal,
+            and(
+              eq(s.modelAmendmentWithdrawal.projectId, s.modelAmendment.projectId),
+              eq(s.modelAmendmentWithdrawal.amendmentId, s.modelAmendment.id),
+            ),
+          )
+          .leftJoin(withdrawer, eq(withdrawer.id, s.modelAmendmentWithdrawal.principalId))
+          .where(
+            and(
+              eq(s.modelAmendment.projectId, projectId),
+              filter.modelId === undefined
+                ? undefined
+                : eq(s.modelAmendment.modelId, filter.modelId),
+            ),
+          )
+          .orderBy(asc(s.modelAmendment.seq), asc(s.modelAmendment.id));
+        return rows.map(({ amendment: r, modelKey, modelDeletedSeq, handle, ...w }) => {
+          const stored: StoredModelAmendment = {
+            id: r.id as ModelAmendmentId,
+            projectId: r.projectId as ProjectId,
+            modelId: r.modelId as ModelId,
+            elementId: r.elementId,
+            viaElementId: r.viaElementId,
+            op: r.op,
+            before: r.before,
+            after: r.after,
+            baseRevisionId: r.baseRevisionId as RevisionId,
+            supersedesId: r.supersedesId as ModelAmendmentId | null,
+            principalId: r.principalId as PrincipalId,
+            clientId: r.clientId,
+            sourceKind: 'human',
+            seq: r.seq,
+            modelKey,
+            modelDeletedSeq,
+            handle,
+            createdAt: r.createdAt,
+            withdrawal:
+              w.withdrawal === null
+                ? null
+                : {
+                    reason: w.withdrawal.reason,
+                    seq: w.withdrawal.seq,
+                    principalId: w.withdrawal.principalId as PrincipalId,
+                    handle: w.withdrawnBy ?? '',
+                    createdAt: w.withdrawal.createdAt,
+                  },
+          };
+          return stored;
+        });
+      },
+    },
+
+    trustReviews: {
+      async insert(rows) {
+        if (rows.length > 0) await db.insert(s.revisionTrustReview).values([...rows]);
+      },
+    },
+
+    identities: {
+      async insert(row) {
+        await db.insert(s.modelIdentity).values(row);
+      },
+      async newest(projectId, modelIds) {
+        if (modelIds.length === 0) return new Map();
+        const rows = await db
+          .selectDistinctOn([s.modelIdentity.modelId], {
+            modelId: s.modelIdentity.modelId,
+            system: s.modelIdentity.system,
+            externalId: s.modelIdentity.externalId,
+            externalPath: s.modelIdentity.externalPath,
+            url: s.modelIdentity.url,
+          })
+          .from(s.modelIdentity)
+          .where(
+            and(
+              eq(s.modelIdentity.projectId, projectId),
+              inArray(s.modelIdentity.modelId, [...new Set(modelIds)]),
+            ),
+          )
+          .orderBy(s.modelIdentity.modelId, desc(s.modelIdentity.seq));
+        return new Map(
+          rows.map((r): [ModelId, ModelIdentity] => [
+            r.modelId as ModelId,
+            {
+              system: r.system,
+              externalId: r.externalId,
+              externalPath: r.externalPath,
+              url: r.url,
+            },
+          ]),
+        );
       },
     },
 

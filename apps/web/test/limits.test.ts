@@ -7,6 +7,7 @@ describe('constants copied from @analyzr/contracts', () => {
   it('match the originals', () => {
     expect(limits.PROBLEM_TYPE_BASE).toBe(contracts.PROBLEM_TYPE_BASE);
     expect(limits.MAX_IMPORT_FILES).toBe(contracts.MAX_IMPORT_FILES);
+    expect(limits.IMPORT_MANIFEST_FILE).toBe(contracts.IMPORT_MANIFEST_FILE);
     expect(limits.MAX_MODEL_BYTES).toBe(contracts.MAX_MODEL_BYTES);
     expect(limits.MAX_IMPORT_BYTES).toBe(contracts.MAX_IMPORT_BYTES);
     expect(limits.MAX_PAGE_LIMIT).toBe(contracts.MAX_PAGE_LIMIT);
@@ -17,6 +18,23 @@ describe('constants copied from @analyzr/contracts', () => {
     expect(limits.MAX_LABEL_CHARS).toBe(contracts.MAX_LABEL_CHARS);
     expect(limits.MAX_QUESTION_CHARS).toBe(contracts.MAX_QUESTION_CHARS);
     expect(limits.MAX_BULK_DECISIONS).toBe(contracts.MAX_BULK_DECISIONS);
+    expect(limits.DERIVED_CALL_CONFIDENCE).toBe(contracts.DERIVED_CALL_CONFIDENCE);
+    expect(limits.DERIVED_CALLER_MATCH).toBe(contracts.DERIVED_CALLER_MATCH);
+  });
+
+  it('match the amendment limits (M6 S5c-2)', async () => {
+    const amendments = await import('../src/lib/amendments');
+    expect(amendments.MAX_AMENDMENT_ITEMS).toBe(contracts.MAX_AMENDMENT_ITEMS);
+    expect(Object.keys(amendments.AMENDMENT_VALUE_LIMITS).sort()).toEqual(
+      [...contracts.AmendmentOp.options].sort(),
+    );
+  });
+
+  it('match the answer limits (M6 S5a)', () => {
+    expect(limits.MAX_ANSWER_CHARS).toBe(contracts.MAX_ANSWER_CHARS);
+    expect(limits.MAX_LINK_TARGETS).toBe(contracts.MAX_LINK_TARGETS);
+    expect(limits.MAX_ANSWER_SHEET_ROWS).toBe(contracts.MAX_ANSWER_SHEET_ROWS);
+    expect(limits.MAX_ANSWER_SHEET_BODY_BYTES).toBe(contracts.MAX_ANSWER_SHEET_BODY_BYTES);
   });
 
   it('match the value chain constants (M4)', () => {
@@ -110,5 +128,57 @@ describe('constants copied from @analyzr/contracts', () => {
     expect(Object.keys(auto.LEDGER_STATES).sort()).toEqual(
       [...contracts.AutoAcceptLedgerState.options].sort(),
     );
+    // open questions (M6 S4; UX2b): every kind in the filter order once, every source (the
+    // chip of `?source=`), state and group with its German label
+    const oq = await import('../src/lib/open-questions');
+    const kinds = [...contracts.OpenQuestionKind.options].sort();
+    expect(Object.keys(oq.OPEN_QUESTION_KINDS).sort()).toEqual(kinds);
+    expect([...oq.OPEN_QUESTION_KIND_ORDER].sort()).toEqual(kinds);
+    expect(Object.keys(oq.OPEN_QUESTION_SOURCES).sort()).toEqual(
+      [...contracts.OpenQuestionSource.options].sort(),
+    );
+    expect(Object.keys(oq.OPEN_QUESTION_STATES).sort()).toEqual(
+      [...contracts.OpenQuestionState.options].sort(),
+    );
+    expect(Object.keys(oq.OPEN_QUESTION_GROUPS).sort()).toEqual(
+      [...contracts.OpenQuestionGroup.options].sort(),
+    );
+    // answers (M6 S5a, S5c-1): every stored kind (a sheet row's), role, target and sheet reason
+    // has its German text
+    const answers = await import('../src/lib/open-question-answers');
+    expect(Object.keys(answers.SHEET_KIND_LABELS).sort()).toEqual(
+      [...contracts.OpenQuestionAnswerKind.options].sort(),
+    );
+    expect(Object.keys(answers.ANSWER_ROLE_LABELS).sort()).toEqual(
+      [...contracts.OpenQuestionAnswerRole.options].sort(),
+    );
+    expect(Object.keys(answers.ANSWER_TARGET_LABELS).sort()).toEqual(
+      [...contracts.OpenQuestionAnswerTarget.options].sort(),
+    );
+    expect(Object.keys(answers.SHEET_REASON_TEXTS).sort()).toEqual(
+      [...contracts.AnswerSheetReason.options].sort(),
+    );
+    // actions (M6 S5c-1, S5c-2): every action type has an icon and a way to run in the row
+    // (`amend` the amend form, `withdraw-amendment` one click or, for a whole model, a panel)
+    const actionTypes = [...contracts.OpenQuestionActionType.options].sort();
+    expect(actionTypes).toEqual(
+      [
+        'choose-copy',
+        'decide',
+        'fix-link',
+        'link',
+        'note',
+        'outside',
+        'place',
+        'requeue',
+        'amend',
+        'withdraw-amendment',
+      ].sort(),
+    );
+    // the verbatim sources: human and agent texts, never from code
+    for (const source of ['hold', 'agent-question', 'unsure', 'no-link', 'summary'] as const)
+      expect(oq.isVerbatim({ source })).toBe(true);
+    for (const source of ['finding', 'value-chain-finding', 'signal', 'unjudged'] as const)
+      expect(oq.isVerbatim({ source })).toBe(false);
   });
 });

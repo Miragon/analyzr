@@ -7,7 +7,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -33,11 +33,21 @@ export interface DecisionPanelProps {
   resolve: RefResolver;
   /** Head facts of the project, for the correction candidates. */
   facts: readonly Fact[];
-  /** Single-key shortcuts A, R, H, C (off while another view owns the keyboard). */
+  /**
+   * Single-key shortcuts A, R, H, C, shown on the buttons (off while another
+   * view owns the keyboard, or where many items share the page).
+   */
   shortcuts?: boolean;
   onDecided?: (outcome: DecisionOutcome, result: DecisionResult) => void;
   /** Reloads the relation after a conflict. */
   onReload?: () => void;
+  /**
+   * A held relation's answer in the decision grid instead of „Vormerken“ (UX5,
+   * UX-SIMPLIFICATION.md §3.7 item 3): the note dialog of „Offene Fragen“.
+   */
+  holdAnswer?: ReactNode;
+  /** A form opened (reject, hold, correct): the phone's sheet expands to show it (UX5). */
+  onFormOpen?: () => void;
 }
 
 const TOAST_TITLES: Record<DecisionOutcome, string> = {
@@ -74,8 +84,14 @@ function Panel({
   shortcuts = true,
   onDecided,
   onReload,
+  holdAnswer,
+  onFormOpen,
 }: DecisionPanelProps) {
-  const [form, setForm] = useState<Form>(null);
+  const [form, setFormState] = useState<Form>(null);
+  const setForm = (next: Form) => {
+    setFormState(next);
+    if (next !== null) onFormOpen?.();
+  };
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const decide = useDecide(project);
 
@@ -85,35 +101,35 @@ function Panel({
   function run(outcome: DecisionOutcome, body: DecisionBody) {
     if (busy) return;
     setConflict(null);
-    decide.mutate(
-      { relationId: relation.id, body },
-      {
-        onSuccess: (result) => {
+    // `mutateAsync`, not `mutate`'s callbacks: those are dropped when the panel unmounts
+    // first (a decided item may leave its list with the refetch).
+    decide.mutateAsync({ relationId: relation.id, body }).then(
+      (result) => {
+        setForm(null);
+        const pair = result.corrected ?? result.relation;
+        toast({
+          tone: 'success',
+          title: TOAST_TITLES[outcome],
+          description:
+            outcome === 'correct'
+              ? `Manuelle Relation ${pairText(pair, labelText(resolve))} angelegt.`
+              : pairText(pair, labelText(resolve)),
+        });
+        onDecided?.(outcome, result);
+      },
+      (error: unknown) => {
+        const c = conflictOf(error, relation.version);
+        if (c) {
+          setConflict(c);
           setForm(null);
-          const pair = result.corrected ?? result.relation;
+        } else {
           toast({
-            tone: 'success',
-            title: TOAST_TITLES[outcome],
-            description:
-              outcome === 'correct'
-                ? `Manuelle Relation ${pairText(pair, labelText(resolve))} angelegt.`
-                : pairText(pair, labelText(resolve)),
+            tone: 'danger',
+            title: 'Entscheidung nicht gespeichert',
+            description: errorMessage(error),
+            error,
           });
-          onDecided?.(outcome, result);
-        },
-        onError: (error) => {
-          const c = conflictOf(error, relation.version);
-          if (c) {
-            setConflict(c);
-            setForm(null);
-          } else {
-            toast({
-              tone: 'danger',
-              title: 'Entscheidung nicht gespeichert',
-              description: errorMessage(error),
-            });
-          }
-        },
+        }
       },
     );
   }
@@ -199,7 +215,9 @@ function Panel({
               <CheckIcon />
               {reconfirm ? 'Erneut annehmen' : 'Annehmen'}
             </span>
-            <Kbd className="border-transparent bg-white/20 text-current">A</Kbd>
+            {shortcuts ? (
+              <Kbd className="border-transparent bg-white/20 text-current">A</Kbd>
+            ) : null}
           </Button>
           <Button
             variant="outline"
@@ -211,20 +229,24 @@ function Panel({
               <XIcon />
               Ablehnen
             </span>
-            <Kbd>R</Kbd>
+            {shortcuts ? <Kbd>R</Kbd> : null}
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => setForm('hold')}
-            disabled={!can.hold || busy}
-            className="justify-between"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <BookmarkIcon />
-              Vormerken
-            </span>
-            <Kbd>H</Kbd>
-          </Button>
+          {relation.status === 'held' && holdAnswer ? (
+            holdAnswer
+          ) : (
+            <Button
+              variant="outline"
+              onClick={() => setForm('hold')}
+              disabled={!can.hold || busy}
+              className="justify-between"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <BookmarkIcon />
+                Vormerken
+              </span>
+              {shortcuts ? <Kbd>H</Kbd> : null}
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => setForm('correct')}
@@ -235,7 +257,7 @@ function Panel({
               <PenLineIcon />
               Korrigieren
             </span>
-            <Kbd>C</Kbd>
+            {shortcuts ? <Kbd>C</Kbd> : null}
           </Button>
         </div>
       )}

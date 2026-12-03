@@ -2,31 +2,51 @@ import { describe, expect, it } from 'vitest';
 
 import {
   autoAcceptLabel,
-  formatDecimal,
+  inForceAgents,
   inForceByAgent,
   indexLedger,
   matchesAuto,
   parseAutoFilter,
+  proposerName,
   revocationSummary,
 } from '../src/lib/auto-accept';
+import { countNameFlags } from '../src/lib/auto-accept-flags';
+import { subjectLabel } from '../src/lib/auto-accept-names';
 import {
-  criteriaOf,
+  AUTO_ACCEPT_BLOCK_LABELS,
+  RULE_ARTS,
+  actsOnText,
+  artOf,
+  changingCurve,
+  criteriaLabel,
   draftOf,
+  fitRuleName,
   formatPercent,
   formatThreshold,
   historyText,
+  nameFlagsText,
   narrowingOf,
+  openMatchesText,
+  openOfSource,
   parsePercent,
   percentInput,
+  revisionChanges,
+  sourceLabel,
+  suggestedRuleName,
   tiersOf,
 } from '../src/lib/auto-accept-rules';
+import { nameUsage } from '../src/lib/generic-names';
+import { buildRefIndex, resolverOf } from '../src/lib/refs';
+import { filterRelations, parseRelationFilters, sameFilters } from '../src/lib/relation-filters';
+import { parseRulesSearch } from '../src/routes/project-rules';
 import {
-  RELATION_PRESETS,
-  filterRelations,
-  parseRelationFilters,
-  sameFilters,
-} from '../src/lib/relation-filters';
-import { autoAcceptPreview, autoAcceptRule, ledgerEntry, relation } from './support/fixtures';
+  autoAcceptPreview,
+  autoAcceptRule,
+  fact,
+  ledgerEntry,
+  relation,
+  sampleResolver,
+} from './support/fixtures';
 
 const RULE_A = 'aar_01J9Z3N4X5Q6R7S8T9V0W1X2Y3';
 const RULE_B = 'aar_01J9Z3N4X5Q6R7S8T9V0W1X2Y4';
@@ -97,18 +117,12 @@ describe('ledger join (owner decision 19)', () => {
     expect(filterRelations(relations, { auto: 'any' })).toEqual([]);
     expect(sameFilters({ auto: 'any' }, { auto: 'any' })).toBe(true);
     expect(sameFilters({ auto: 'any' }, {})).toBe(false);
-    expect(RELATION_PRESETS.find((p) => p.id === 'auto')).toMatchObject({
-      label: 'Automatisch angenommen',
-      filters: { auto: 'any' },
-      needsLedger: true,
-    });
   });
 });
 
 describe('texts and numbers in German', () => {
   it('marks, decimals and percentages', () => {
     expect(autoAcceptLabel('Schlüssel')).toBe('Automatisch angenommen – Regel „Schlüssel“');
-    expect(formatDecimal(0.93)).toBe('0,93');
     expect(formatPercent(0.9)).toBe('90 %');
     expect(formatPercent(0.925)).toBe('92,5 %');
     expect(formatPercent(14 / 15)).toBe('93,3 %');
@@ -137,7 +151,7 @@ describe('texts and numbers in German', () => {
     }
   });
 
-  it('the tiers per kind, narrowing, drafts and criteria', () => {
+  it('the tiers per kind, narrowing and drafts', () => {
     expect(tiersOf('relation')).toEqual(['key', 'lexical', 'semantic']);
     expect(tiersOf('placement')).toEqual(['lexical', 'semantic']);
     expect(
@@ -148,9 +162,12 @@ describe('texts and numbers in German', () => {
         agentHandle: 'agent:sim',
         agentRevoked: true,
       }),
-    ).toEqual(['Typ Nachricht', 'Agent agent:sim (widerrufen)', 'LLM-Modell m1', 'auch Ad-hoc']);
+    ).toEqual(['Typ Nachricht', 'Agent sim (widerrufen)', 'LLM-Modell m1', 'auch Ad-hoc']);
     const rule = autoAcceptRule({ id: RULE_A, relationType: 'call', enabled: true });
-    expect(criteriaOf(draftOf(rule))).toEqual({
+    expect(draftOf(rule)).toEqual({
+      name: 'Schlüssel ab 95 %',
+      enabled: true,
+      note: null,
       kind: 'relation',
       tier: 'key',
       minConfidence: 0.95,
@@ -158,6 +175,9 @@ describe('texts and numbers in German', () => {
       agentPrincipalId: null,
       llmModel: null,
       includeAdHoc: false,
+      proposedBy: 'agent',
+      derivedKind: null,
+      converter: null,
     });
   });
 
@@ -180,7 +200,259 @@ describe('texts and numbers in German', () => {
         truncated: false,
       }),
     ).toBe(
-      '3 automatische Annahmen: 2 gehen zurück in die Prüfung (ein Agentenvorschlag ist noch offen); 1 wird veraltet und von den Agenten neu beurteilt (kein offener Vorschlag mehr). 2 wurden inzwischen von einem Menschen entschieden und bleiben unverändert. 1 war schon widerrufen.',
+      '3 automatische Annahmen: 2 gehen zurück in die Prüfung (ein Vorschlag ist noch offen); 1 wird veraltet und von den Agenten neu beurteilt (kein offener Vorschlag mehr). 2 wurden inzwischen von einem Menschen entschieden und bleiben unverändert. 1 war schon widerrufen.',
     );
+  });
+});
+
+describe('the rules page’s helpers (UX9)', () => {
+  it('suggests a rule name from the criteria, „(2)“ … while another rule has it', () => {
+    const key = { kind: 'relation' as const, tier: 'key' as const, relationType: null };
+    expect(suggestedRuleName({ ...key, threshold: '95 %' }, [])).toBe('Gleicher Name ab 95 %');
+    expect(suggestedRuleName({ ...key, relationType: 'signal', threshold: '90 %' }, [])).toBe(
+      'Signal: Gleicher Name ab 90 %',
+    );
+    expect(
+      suggestedRuleName(
+        { kind: 'placement', tier: 'semantic', relationType: null, threshold: '80 %' },
+        [],
+      ),
+    ).toBe('Platzierung: Gleiche Bedeutung ab 80 %');
+    // names are unique ignoring case
+    expect(
+      suggestedRuleName({ ...key, threshold: '95 %' }, [
+        'GLEICHER NAME AB 95 %',
+        'Gleicher Name ab 95 % (2)',
+      ]),
+    ).toBe('Gleicher Name ab 95 % (3)');
+  });
+
+  it('keeps the curve rows whose numbers change, and the rule’s own', () => {
+    const curve = autoAcceptPreview().curve;
+    expect(changingCurve(curve, 0.95).map((c) => c.minConfidence)).toEqual([0.5, 0.95]);
+    expect(changingCurve(curve, 0.8).map((c) => c.minConfidence)).toEqual([0.5, 0.8, 0.95]);
+    expect(changingCurve(curve, null).map((c) => c.minConfidence)).toEqual([0.5, 0.95]);
+  });
+
+  it('the open matches and the flags count', () => {
+    expect(openMatchesText(1)).toBe('1 offener Vorschlag passt');
+    expect(openMatchesText(2)).toBe('2 offene Vorschläge passen');
+    expect(nameFlagsText(3, false)).toBe(
+      'davon 3 mit allgemeinem oder mehrfach genutztem Namen (in der Sammelannahme markiert)',
+    );
+    expect(nameFlagsText(3, true)).toContain('davon mindestens 3 mit');
+  });
+
+  it('names a subject by its processes, element and step, never by ref', () => {
+    const steps = (id: string) => (id === 'step-a' ? 'Auftrag abwickeln' : id);
+    expect(subjectLabel(ledgerEntry({ id: 'rel_01A' }), sampleResolver, steps)).toEqual({
+      title: 'Auftragsabwicklung → Rechnungsstellung',
+      meta: 'Nachricht · Ware versandbereit',
+    });
+    const placed = {
+      kind: 'placement' as const,
+      type: null,
+      from: null,
+      to: null,
+      process: 'vertrieb/auftragsabwicklung#Process_Auftragsabwicklung',
+      step: 'step-a',
+    };
+    expect(subjectLabel(placed, sampleResolver, steps)).toEqual({
+      title: 'Auftragsabwicklung → Auftrag abwickeln',
+      meta: 'Platzierung',
+    });
+    expect(subjectLabel({ ...placed, step: '@outside' }, sampleResolver, steps).title).toBe(
+      'Auftragsabwicklung → Außerhalb der Kette',
+    );
+  });
+
+  it('counts the items with a generic or shared name, as the bulk accept flags them', () => {
+    const facts = [
+      ['a/angebot', 'Send_Antwort', 'msg_throw', 'P_a'],
+      ['b/anfrage', 'Catch_Antwort', 'msg_catch', 'P_b'],
+      ['c/ticket', 'Catch_Antwort', 'msg_catch', 'P_c'],
+      ['d/auftrag', 'Send_Rechnung', 'msg_throw', 'P_d'],
+      ['e/debitoren', 'Catch_Rechnung', 'msg_catch', 'P_e'],
+    ].map(([modelKey, elementId, kind, processId]) =>
+      fact({
+        modelKey: modelKey!,
+        elementId: elementId!,
+        kind: kind as 'msg_throw' | 'msg_catch',
+        processId: processId!,
+        label: elementId!.endsWith('Antwort') ? 'Antwort' : 'Rechnung gestellt',
+        attrs: { messageName: elementId!.endsWith('Antwort') ? 'Antwort' : 'RechnungGestellt' },
+      }),
+    );
+    const resolve = resolverOf(buildRefIndex(facts, []));
+    const antwort = relation({
+      id: 'rel_01ANTWORT',
+      from: 'a/angebot#Send_Antwort',
+      to: 'b/anfrage#Catch_Antwort',
+      attrs: { messageName: 'Antwort' },
+    });
+    const item = (id: string, from: string, to: string) => ({
+      id,
+      kind: 'relation' as const,
+      type: 'message' as const,
+      from,
+      to,
+    });
+    const items = [
+      item(antwort.id, antwort.from, antwort.to),
+      item('rel_01RECHNUNG', 'd/auftrag#Send_Rechnung', 'e/debitoren#Catch_Rechnung'),
+      { ...item('plc_01X', '', ''), kind: 'placement' as const, type: null },
+    ];
+    expect(countNameFlags(items, new Map([[antwort.id, antwort]]), resolve, nameUsage(facts))).toBe(
+      1,
+    );
+  });
+});
+
+describe('rules for derived calls (M6 S2c-3)', () => {
+  const calls = autoAcceptRule({
+    id: RULE_A,
+    name: 'Aufrufe: konvertiert mit x@1',
+    relationType: 'call',
+    minConfidence: 0.9,
+    proposedBy: 'rule',
+    derivedKind: 'converted',
+    converter: 'x@1',
+  });
+
+  it('names them by their source: „Art“, criteria, „Herkunft“, the suggested name', () => {
+    expect(artOf(calls)).toBe('calls');
+    expect(artOf(autoAcceptRule({ id: RULE_B, kind: 'placement', tier: 'lexical' }))).toBe(
+      'placement',
+    );
+    expect(RULE_ARTS.calls).toBe('Eindeutige Aufrufe aus abgeleiteten Modellen');
+    expect(criteriaLabel(calls)).toBe(
+      'Eindeutige Aufrufe aus abgeleiteten Modellen · Konvertiert mit x@1',
+    );
+    expect(criteriaLabel(autoAcceptRule({ id: RULE_B }))).toBe(
+      'Relationen · Gleicher Name · ab 95 %',
+    );
+    expect(sourceLabel('export', null)).toBe('Export ohne Camunda-Engine');
+    expect(sourceLabel('none', null)).toBe('Ohne Angabe');
+    const name = (
+      derivedKind: 'export' | 'converted' | 'none',
+      converter: string | null,
+      taken: string[] = [],
+    ) =>
+      suggestedRuleName(
+        {
+          kind: 'relation',
+          tier: 'key',
+          relationType: 'call',
+          threshold: '90 %',
+          derived: { derivedKind, converter },
+        },
+        taken,
+      );
+    expect(name('converted', 'normalize-bpmn@0.1.0')).toBe(
+      'Aufrufe: konvertiert mit normalize-bpmn@0.1.0',
+    );
+    expect(name('export', null)).toBe('Aufrufe: Export ohne Engine');
+    expect(name('none', null, ['aufrufe: ohne angabe'])).toBe('Aufrufe: ohne Angabe (2)');
+    // A converter of up to 120 characters: the name still fits the 100 a rule may have.
+    const long = `${'k'.repeat(110)}@1.0.0`;
+    const fitted = name('converted', long);
+    expect(fitted).toHaveLength(100);
+    expect(fitted).toMatch(/^Aufrufe: konvertiert mit k+…$/);
+    const second = name('converted', long, [fitted]);
+    expect(second).toHaveLength(100);
+    expect(second.endsWith('… (2)')).toBe(true);
+    // never cut inside a surrogate pair
+    expect(fitRuleName(`${'x'.repeat(98)}😀😀`)).toBe(`${'x'.repeat(98)}…`);
+    expect(actsOnText(calls)).toBe(
+      'Sie wirkt auf neue Aufrufvorschläge aus abgeleiteten Modellen.',
+    );
+    expect(actsOnText(autoAcceptRule({ id: RULE_B }))).toBe(
+      'Sie wirkt auf neue Agentenvorschläge.',
+    );
+    expect(draftOf(calls)).toMatchObject({
+      proposedBy: 'rule',
+      derivedKind: 'converted',
+      converter: 'x@1',
+    });
+  });
+
+  it('counts the open calls of a source and tells the new safeguards', () => {
+    const groups = [
+      {
+        derivedKind: 'export' as const,
+        converter: null,
+        open: 4,
+        blocked: 0,
+        accepted: 0,
+        rejected: 0,
+      },
+      {
+        derivedKind: 'converted' as const,
+        converter: 'a@1',
+        open: 2,
+        blocked: 1,
+        accepted: 0,
+        rejected: 0,
+      },
+      {
+        derivedKind: 'converted' as const,
+        converter: 'b@1',
+        open: 3,
+        blocked: 0,
+        accepted: 0,
+        rejected: 0,
+      },
+    ];
+    expect(openOfSource(groups, 'export')).toBe(4);
+    expect(openOfSource(groups, 'converted')).toBe(5);
+    expect(openOfSource(groups, 'converted', 'b@1')).toBe(3);
+    expect(openOfSource(groups, 'none')).toBe(0);
+    expect(AUTO_ACCEPT_BLOCK_LABELS['agent-upload']).toBe('Über ein Agenten-Token hochgeladen');
+    // owner decision 30 (2), in the words of the model chips („KI-rekonstruiert“, „Aus Interview“)
+    expect(AUTO_ACCEPT_BLOCK_LABELS['reconstructed-endpoint']).toBe(
+      'Modell KI-rekonstruiert oder aus Interview',
+    );
+    expect(AUTO_ACCEPT_BLOCK_LABELS['amendment-conflict']).toBe('Ergänzung nicht mehr anwendbar');
+    expect(historyText(autoAcceptPreview().history, true)).toBe(
+      'Bisher: 15 von 40 entschiedenen Aufrufen aus abgeleiteten Modellen hätte die Regel angenommen – davon 14 angenommen, 1 abgelehnt, 0 korrigiert (Trefferquote 93,3 %)',
+    );
+    expect(revisionChanges(calls, { ...calls, converter: 'x@2', note: 'neu' })).toEqual([
+      'Herkunft: Konvertiert mit x@1 → Konvertiert mit x@2',
+      'Notiz: keine → „neu“',
+    ]);
+  });
+
+  it('marks: no agent of their own; „Aufrufvorschlag aus einem abgeleiteten Modell“', () => {
+    const index = indexLedger([
+      ledgerEntry({ id: 'rel_01A' }),
+      ledgerEntry({
+        id: 'rel_01B',
+        proposedBy: 'rule',
+        agent: { principalId: 'prn_01RULES', handle: 'analyzr-rules' },
+        decisionId: 'ast_01B',
+      }),
+    ]);
+    expect(inForceAgents(index).map((a) => [a.handle, a.count])).toEqual([
+      ['agent:claude code', 1],
+    ]);
+    expect(proposerName({ proposedBy: 'rule', agent: { handle: 'analyzr-rules' } })).toBe(
+      'Aufrufvorschlag aus einem abgeleiteten Modell',
+    );
+    expect(proposerName({ proposedBy: 'agent', agent: { handle: 'agent:sim' } })).toBe('sim');
+  });
+
+  it('reads `?new=calls` with its source, and drops what it does not know', () => {
+    expect(
+      parseRulesSearch({ new: 'calls', derivedKind: 'converted', converter: ' x@1 ' }),
+    ).toEqual({ new: 'calls', derivedKind: 'converted', converter: 'x@1' });
+    expect(parseRulesSearch({ new: 'calls', derivedKind: 'export', converter: 'x@1' })).toEqual({
+      new: 'calls',
+      derivedKind: 'export',
+    });
+    expect(parseRulesSearch({ new: 'calls', derivedKind: 'reconstructed' })).toEqual({
+      new: 'calls',
+    });
+    expect(parseRulesSearch({ new: 'key', derivedKind: 'export' })).toEqual({ new: 'key' });
+    expect(parseRulesSearch({ new: 'other' })).toEqual({});
   });
 });

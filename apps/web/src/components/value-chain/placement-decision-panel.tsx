@@ -7,7 +7,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { HoldForm, RejectForm } from '@/components/review/decision-forms';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -48,13 +48,21 @@ export interface PlacementDecisionPanelProps {
   onDecided?: (outcome: PlacementOutcome, result: PlacementDecisionResult) => void;
   /** Reloads after a conflict. */
   onReload?: () => void;
+  /**
+   * A held placement's answer in the grid instead of „Vormerken“ (UX6, as on
+   * the review screen): the note dialog of „Offene Fragen“.
+   */
+  holdAnswer?: ReactNode;
+  /** A form opened (reject, hold, correct): the phone's sheet expands to show it (UX6). */
+  onFormOpen?: () => void;
 }
 
 /**
  * The reviewer's actions on one placement (M4 §4): accept (re-confirm a
  * changed one), reject with a reason, hold with a note (question and label
- * optional), or correct to another step. Every decision carries the version
- * the reviewer saw; a 409 says what happened and pauses the shortcuts until
+ * optional), or correct to another step; a held one is answered in place of
+ * „Vormerken“ (`holdAnswer`). Every decision carries the version the reviewer
+ * saw; a 409 says what happened and pauses the shortcuts until
  * "Neuen Stand prüfen". A placement on a removed step, or whose process left
  * the models, can only be rejected or corrected. Another placement starts
  * with a clean panel.
@@ -72,8 +80,14 @@ function Panel({
   showKeys = false,
   onDecided,
   onReload,
+  holdAnswer,
+  onFormOpen,
 }: PlacementDecisionPanelProps) {
-  const [form, setForm] = useState<Form>(null);
+  const [form, setFormState] = useState<Form>(null);
+  const setForm = (next: Form) => {
+    setFormState(next);
+    if (next !== null) onFormOpen?.();
+  };
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const decide = useDecidePlacement(project);
   const can = placementActions(placement);
@@ -84,35 +98,35 @@ function Panel({
   function run(outcome: PlacementOutcome, body: PlacementDecisionBody) {
     if (busy) return;
     setConflict(null);
-    decide.mutate(
-      { placementId: placement.id, body },
-      {
-        onSuccess: (result) => {
+    // `mutateAsync`, not `mutate`'s callbacks: those are dropped when the panel unmounts
+    // first (in „Offene Fragen“ the decided item leaves the list with the refetch).
+    decide.mutateAsync({ placementId: placement.id, body }).then(
+      (result) => {
+        setForm(null);
+        const target = result.corrected ?? result.placement;
+        toast({
+          tone: 'success',
+          title: TITLES[outcome],
+          description:
+            outcome === 'correct'
+              ? `${processName} liegt jetzt auf „${placementStepLabel(target)}“.`
+              : `${processName} → ${placementStepLabel(result.placement)}`,
+        });
+        onDecided?.(outcome, result);
+      },
+      (error: unknown) => {
+        const c = conflictOf(error, version, 'placement');
+        if (c) {
+          setConflict(c);
           setForm(null);
-          const target = result.corrected ?? result.placement;
+        } else {
           toast({
-            tone: 'success',
-            title: TITLES[outcome],
-            description:
-              outcome === 'correct'
-                ? `${processName} liegt jetzt auf „${placementStepLabel(target)}“.`
-                : `${processName} → ${placementStepLabel(result.placement)}`,
+            tone: 'danger',
+            title: 'Entscheidung nicht gespeichert',
+            description: errorMessage(error),
+            error,
           });
-          onDecided?.(outcome, result);
-        },
-        onError: (error) => {
-          const c = conflictOf(error, version, 'placement');
-          if (c) {
-            setConflict(c);
-            setForm(null);
-          } else {
-            toast({
-              tone: 'danger',
-              title: 'Entscheidung nicht gespeichert',
-              description: errorMessage(error),
-            });
-          }
-        },
+        }
       },
     );
   }
@@ -185,7 +199,7 @@ function Panel({
       ) : form === 'hold' ? (
         <HoldForm
           pending={busy}
-          hint="Vorgemerkte Platzierungen bleiben auf dem Schritt sichtbar; deine Antwort steht an der Platzierung."
+          hint="Die Platzierung bleibt auf dem Schritt sichtbar; die Frage steht unter „Offene Fragen“."
           onCancel={() => setForm(null)}
           onSubmit={(hold) => run('hold', { verdict: 'hold', ...hold, version })}
         />
@@ -216,19 +230,23 @@ function Panel({
             </span>
             {key('R')}
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setForm('hold')}
-            disabled={!can.hold || busy}
-            className="justify-between"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <BookmarkIcon />
-              Vormerken
-            </span>
-            {key('H')}
-          </Button>
+          {placement.status === 'held' && holdAnswer ? (
+            holdAnswer
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setForm('hold')}
+              disabled={!can.hold || busy}
+              className="justify-between"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <BookmarkIcon />
+                Vormerken
+              </span>
+              {key('H')}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"

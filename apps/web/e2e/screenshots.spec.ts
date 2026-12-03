@@ -54,15 +54,24 @@ async function blankSecrets(page: Page): Promise<void> {
 
 test('projects', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('server-status')).toContainText('Server verbunden');
   await expect(page.getByRole('link', { name: /Nordwind Handel/ })).toBeVisible();
+  // UX9: „Offen für dich“ and „Zuletzt geändert“ load per row; on a fresh stack the summary
+  // computes the open questions first.
+  await expect(page.locator('[data-testid=project-row] [data-slot=skeleton]')).toHaveCount(0, {
+    timeout: 30_000,
+  });
   await shot(page, '01-projects');
 });
 
-test('models with stage and engine', async ({ page }) => {
+test('„Übersicht“: the next step, phase chips and the models table', async ({ page }) => {
   await page.goto(`/projects/${PROJECT}`);
   await expect(page.getByTestId('model-row').first()).toBeVisible();
-  await expect(page.getByTestId('model-row').filter({ hasText: 'C8' }).first()).toBeVisible();
+  await expect(page.getByTestId('next-step')).toContainText('Als Nächstes');
+  await expect(page.locator('[data-testid=stage-filter]').first()).toBeVisible();
+  // The counts load in parallel; on a fresh stack the open questions answer last.
+  await expect(
+    page.getByTestId('project-tabs').getByRole('link', { name: /Offene Fragen.*\d/ }),
+  ).toBeVisible({ timeout: 30_000 });
   await shot(page, '02-models');
 });
 
@@ -71,7 +80,9 @@ test('relations: rule acceptances and key-tier proposals', async ({ page }) => {
   await expect(
     page.locator('[data-testid=relation-row][data-status=accepted][data-tier=rule]').first(),
   ).toBeVisible();
-  await expect(page.getByTestId('relation-row').first()).toContainText('analyzr-rules/1.0.0');
+  await expect(page.getByTestId('relation-row').first().getByTestId('decided-by')).toHaveText(
+    'analyzr',
+  );
   await shot(page, '03-relations');
 });
 
@@ -80,9 +91,15 @@ test('model view with a highlighted relation', async ({ page }) => {
   const row = page.locator('[data-testid=relation-row][data-status=accepted]', {
     hasText: 'Mahnwesen',
   });
+  // UX9: „Öffnen“ is the row's one action; the review screen's „Von“ chip leads to the model
   await row
     .first()
-    .getByRole('link', { name: /Relation im Modell/ })
+    .getByRole('link', { name: /öffnen$/ })
+    .click();
+  await page
+    .getByTestId('pane-chip')
+    .filter({ hasText: /^Von/ })
+    .getByRole('link', { name: 'Im Modell' })
     .click();
   await expect(page).toHaveURL(/\/models\/finanzen\/forderungsmanagement\?relation=rel_/);
   await expect(page.getByTestId('bpmn-canvas')).toHaveAttribute('data-imported', 'true');

@@ -1,0 +1,309 @@
+/**
+ * Preparing one transcript (M6 S6 §3.2–§3.6), the pure part of `transcript-prep.mjs prep`: the
+ * decoded text and the role file in, the prepared transcript out — segments `T1…Tn` with roles
+ * instead of speakers and the names and patterns masked — or what stops it (unmapped speakers,
+ * a refusal). The renderers write `transcript.md` (for the consultant's look and the agent),
+ * `transcript.json` (for the checks of step 4) and `prep.json` (counts only). No I/O, no clock,
+ * no environment: the same input gives the same bytes.
+ */
+import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
+
+import { buildTerms } from './names.ts';
+import { Refusal } from './refusal.ts';
+import { Masker, MASK_KINDS, TOKENS, type MaskKind } from './mask.ts';
+import type { Roles } from './roles.ts';
+import { NO_ROLES } from './roles.ts';
+import { buildTurns, noCounts, segmentTurns, type Segment } from './segments.ts';
+import { classify } from './speakers.ts';
+import { parseNotes, parseText, type ReadUnits } from './text.ts';
+import { isVtt, parseVtt } from './vtt.ts';
+
+export const TRANSCRIPT_FORMAT = 'analyzr-transcript/1';
+export const PREP_FORMAT = 'analyzr-transcript-prep/1';
+
+export type InputFormat = 'vtt' | 'text' | 'notes';
+export type FormatOption = 'auto' | InputFormat;
+export const FORMAT_OPTIONS: readonly FormatOption[] = ['auto', 'vtt', 'text', 'notes'];
+
+export const PREP_LIMITS = {
+  /** Largest transcript read (bytes). */
+  inputBytes: 5 * 1024 * 1024,
+  /** Most cues (WebVTT), lines (text) or paragraphs (notes). */
+  units: 50_000,
+  segments: 5_000,
+  /** The `auto` format looks for a speaker among this many non-empty lines. */
+  autoLines: 50,
+  /** An entry replaced more often gives `mask-heavy`. */
+  heavy: 20,
+} as const;
+
+/** A warning of a prepared transcript: a code, and a segment id or the role file's entry. */
+export interface PrepWarning {
+  code: string;
+  segment?: string;
+  entry?: string;
+  count?: number;
+}
+
+export interface Prepared {
+  sourceId: string;
+  inputSha256: string;
+  inputFormat: InputFormat;
+  date: string | null;
+  segmentation: string;
+  segments: Segment[];
+  /** The roles of the segments, in order of first appearance. */
+  roles: string[];
+  /** The mask tokens the texts use, in order of first appearance. */
+  tokens: string[];
+  counts: {
+    cues: number;
+    turns: number;
+    omitted: number;
+    speakers: { mapped: number; unmapped: number; notSpeakers: number };
+    masked: Record<MaskKind, number>;
+  };
+  warnings: PrepWarning[];
+}
+
+export type PrepOutcome =
+  | { kind: 'prepared'; prepared: Prepared }
+  | {
+      kind: 'unmapped';
+      /** Candidate labels the role file does not list yet (to append, in order). */
+      labels: string[];
+      /** Listed speakers this transcript uses without a role (their entries). */
+      roleless: string[];
+    };
+
+export interface PrepInput {
+  /** The decoded text (`decode.ts`). */
+  text: string;
+  /** sha256 (hex) of the raw file. */
+  inputSha256: string;
+  format: FormatOption;
+  /** The role file, `null` without one. */
+  roles: Roles | null;
+  sourceId: string;
+  date: string | null;
+}
+
+/** The units of the text in its format (`auto`: WebVTT by its header, else text if it shows a speaker). */
+function unitsOf(
+  text: string,
+  format: FormatOption,
+  roles: Roles,
+): { format: InputFormat; read: ReadUnits } {
+  const vtt = isVtt(text);
+  if (format === 'vtt' || (format === 'auto' && vtt)) {
+    const read = parseVtt(text);
+    if (read === null) {
+      throw new Refusal(
+        'format-mismatch',
+        '--format vtt: the file does not start with WEBVTT; check the file, or leave out --format',
+      );
+    }
+    return { format: 'vtt', read };
+  }
+  if (vtt) {
+    throw new Refusal(
+      'format-mismatch',
+      `--format ${format}: the file is WebVTT (it starts with WEBVTT); leave out --format`,
+    );
+  }
+  if (format === 'notes') return { format: 'notes', read: parseNotes(text) };
+  const read = parseText(text);
+  if (format === 'auto') {
+    const { speakerAt } = classify(read.units, roles);
+    const shown = read.units.some(
+      (u, i) => speakerAt[i] === true && (u.line ?? Infinity) <= PREP_LIMITS.autoLines,
+    );
+    if (!shown) {
+      throw new Refusal(
+        'format-unknown',
+        `no WebVTT header and no speaker among the first ${PREP_LIMITS.autoLines} lines: check the file (a transcript of Teams, Zoom or Webex as .vtt or text); own minutes take --format notes`,
+      );
+    }
+  }
+  return { format: 'text', read };
+}
+
+/** Prepares one transcript (see the module comment); a refusal is thrown as a {@link Refusal}. */
+export function prepare(input: PrepInput): PrepOutcome {
+  const roles = input.roles ?? NO_ROLES;
+  if (input.text.trim() === '') throw new Refusal('empty', 'the file holds no text');
+  const { format, read } = unitsOf(input.text, input.format, roles);
+  if (read.count > PREP_LIMITS.units) {
+    throw new Refusal(
+      'too-large',
+      `${read.count} cues or lines; a transcript holds at most ${PREP_LIMITS.units}`,
+      { cues: read.count },
+    );
+  }
+  const classified = classify(read.units, roles);
+  const warnings: PrepWarning[] = [];
+  if (format !== 'notes' && (classified.unmapped.length > 0 || classified.roleless.length > 0)) {
+    return { kind: 'unmapped', labels: classified.unmapped, roleless: classified.roleless };
+  }
+  // notes have no speakers: the role file's names and literals still apply
+  const units =
+    format === 'notes' ? classified.units.map((u) => ({ ...u, speaker: null })) : classified.units;
+  const turns = buildTurns(units);
+  if (turns.length === 0) throw new Refusal('empty', 'the file holds no text');
+  const { terms, warnings: termWarnings } = buildTerms(roles, turns.map((t) => t.text).join('\n'));
+  const masker = new Masker(terms);
+  const omitEntries = roles.omit.get(input.sourceId) ?? [];
+  const { segments, segmentation } = segmentTurns(
+    turns,
+    (t) => masker.mask(t),
+    new Set(omitEntries.map((o) => o.id)),
+  );
+  if (segments.length > PREP_LIMITS.segments) {
+    throw new Refusal(
+      'too-large',
+      `${segments.length} segments; a transcript holds at most ${PREP_LIMITS.segments}`,
+      { segments: segments.length },
+    );
+  }
+
+  if (roles.speakers.length + roles.names.length === 0) warnings.push({ code: 'no-names-listed' });
+  warnings.push(...termWarnings);
+  const masked = noCounts();
+  const byEntry = new Map<string, number>();
+  for (const s of segments) {
+    for (const k of MASK_KINDS) masked[k] += s.masked[k];
+    for (const [e, n] of s.entries) byEntry.set(e, (byEntry.get(e) ?? 0) + n);
+  }
+  for (const [entry, n] of byEntry) {
+    if (n > PREP_LIMITS.heavy) warnings.push({ code: 'mask-heavy', entry, count: n });
+  }
+  const ids = new Set(segments.map((s) => s.id));
+  for (const o of omitEntries)
+    if (!ids.has(o.id)) warnings.push({ code: 'omit-unknown', entry: o.entry });
+  for (const s of segments) if (s.hard) warnings.push({ code: 'hard-split', segment: s.id });
+
+  const roleNames: string[] = [];
+  const tokens: string[] = [];
+  for (const s of segments) {
+    if (!roleNames.includes(s.role)) roleNames.push(s.role);
+    for (const t of s.tokens) if (!tokens.includes(t)) tokens.push(t);
+  }
+  return {
+    kind: 'prepared',
+    prepared: {
+      sourceId: input.sourceId,
+      inputSha256: input.inputSha256,
+      inputFormat: format,
+      date: input.date,
+      segmentation,
+      segments,
+      roles: roleNames,
+      tokens,
+      counts: {
+        cues: read.count,
+        turns: turns.length,
+        omitted: segments.filter((s) => s.omitted).length,
+        speakers: {
+          mapped: classified.mapped,
+          unmapped: 0,
+          notSpeakers: classified.notSpeakers,
+        },
+        masked,
+      },
+      warnings,
+    },
+  };
+}
+
+/** `27.10.2026` of `2026-10-27`. */
+const germanDate = (date: string): string => date.split('-').reverse().join('.');
+
+/** Text of a segment as Markdown: no line can open a block, no `<` a tag or comment. */
+export function markdownText(text: string): string {
+  return text
+    .replace(/[\\<]/gu, (c) => `\\${c}`)
+    .replace(/^(?:#|>|[-*+](?= |$)|\d+[.)](?= |$)|```|~~~|[=-]+$|\|)/u, (c) => `\\${c}`);
+}
+
+/** The prepared transcript for the consultant's look and the agent (German). */
+export function renderTranscriptMd(p: Prepared): string {
+  const n = p.segments.length;
+  const count = n === 1 ? '1 Abschnitt' : `${n} Abschnitte`;
+  const line = [
+    `Rollen: ${p.roles.map(markdownText).join(', ')}`,
+    ...(p.date === null ? [] : [`Gespräch vom ${germanDate(p.date)}`]),
+    ...(p.counts.omitted === 0
+      ? []
+      : [
+          p.counts.omitted === 1
+            ? '1 Abschnitt ausgelassen'
+            : `${p.counts.omitted} Abschnitte ausgelassen`,
+        ]),
+    'Ersetzt sind die Namen aus der Rollenzuordnung und erkannte E-Mail-Adressen, Telefonnummern, IBANs, Adressen und lange Nummern.',
+  ].join(' · ');
+  const out = [
+    `<!-- ${TRANSCRIPT_FORMAT} · ${p.sourceId} · ${count} -->`,
+    `# Vorbereitetes Transkript ${p.sourceId}`,
+    '',
+    line,
+  ];
+  for (const s of p.segments) {
+    out.push(
+      '',
+      `## ${[s.id, markdownText(s.role), ...(s.start === null ? [] : [s.start])].join(' · ')}`,
+      '',
+      markdownText(s.text),
+    );
+  }
+  return `${out.join('\n')}\n`;
+}
+
+/** The prepared transcript for the checks (`analyzr-transcript/1`). */
+export function renderTranscriptJson(p: Prepared): string {
+  return `${JSON.stringify(
+    {
+      format: TRANSCRIPT_FORMAT,
+      sourceId: p.sourceId,
+      inputSha256: p.inputSha256,
+      prepVersion: TRANSCRIPT_PREP_VERSION,
+      date: p.date,
+      inputFormat: p.inputFormat,
+      segmentation: p.segmentation,
+      roles: p.roles,
+      tokens: p.tokens,
+      segments: p.segments.map((s) => ({
+        id: s.id,
+        role: s.role,
+        start: s.start,
+        text: s.text,
+        ...(s.omitted ? { omitted: true } : {}),
+      })),
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/** The counts of a preparation (`analyzr-transcript-prep/1`): no text, no name. */
+export function renderPrepJson(p: Prepared): string {
+  return `${JSON.stringify(
+    {
+      format: PREP_FORMAT,
+      sourceId: p.sourceId,
+      prepVersion: TRANSCRIPT_PREP_VERSION,
+      inputFormat: p.inputFormat,
+      cues: p.counts.cues,
+      turns: p.counts.turns,
+      segments: p.segments.length,
+      omitted: p.counts.omitted,
+      speakers: p.counts.speakers,
+      masked: p.counts.masked,
+      warnings: p.warnings,
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/** `[Lagerleitung]`-like tokens of the masking (`[Person]`, `[E-Mail]`, … and the roles'). */
+export const FIXED_TOKENS: readonly string[] = Object.values(TOKENS);

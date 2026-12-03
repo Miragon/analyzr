@@ -2,6 +2,15 @@
  * Constants of `@analyzr/contracts` the UI needs at runtime. The web imports
  * only types from the contracts package (its zod schemas would end up in the
  * bundle); `test/limits.test.ts` keeps these copies equal to the originals.
+ * The exceptions are zod-free subpaths: `@analyzr/contracts/paths` (the
+ * BPMN file rule and the model key of a path, M6 S1), which `lib/upload.ts`
+ * imports at runtime, and, in the lazy open-questions chunks only,
+ * `@analyzr/contracts/open-question-labels` (the open questions' German
+ * labels, M6 S4), `@analyzr/contracts/open-question-csv` (the reader of a
+ * filled-in answer sheet) and `@analyzr/contracts/personal-data` (the
+ * personal-data check of answers, both M6 S5a); ESLint allows those subpaths
+ * and no other, and the bundle guard (`test/bundle.test.ts`) keeps zod out of
+ * the entry chunk and the open-questions modules out of it as well.
  */
 
 /** RFC 9457 `type` prefix of every analyzr problem. */
@@ -9,8 +18,15 @@ export const PROBLEM_TYPE_BASE = 'urn:analyzr:problem:';
 
 /** Limits of `POST …/imports` and `PUT …/models/by-key/{key}` (CONCEPT §3). */
 export const MAX_IMPORT_FILES = 50;
+/** The import bundle's manifest at the folder root (M6 S2a; read by the upload since UX8). */
+export const IMPORT_MANIFEST_FILE = 'analyzr-import.json';
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+
+/** Confidence of the rule tier's proposal of a unique call from a derived model (M6 S2c, the trust rule). */
+export const DERIVED_CALL_CONFIDENCE = 0.9;
+/** `attrs.match` of that proposal (M6 S2c): the marker `isDerivedCall` (`lib/review.ts`) reads. */
+export const DERIVED_CALLER_MATCH = 'derived-caller';
 
 /** Largest page the list endpoints serve. */
 export const MAX_PAGE_LIMIT = 200;
@@ -25,6 +41,17 @@ export const MAX_NOTE_CHARS = 2000;
 export const MAX_LABEL_CHARS = 100;
 export const MAX_QUESTION_CHARS = 500;
 export const MAX_BULK_DECISIONS = 500;
+
+/**
+ * Answers to open questions (M6 S5a; `packages/contracts/src/api/open-questions.ts`):
+ * the longest answer (as long as a note) and the limits of a filled-in sheet
+ * per call of `POST …/open-questions/answers`.
+ */
+export const MAX_ANSWER_CHARS = 2000;
+export const MAX_ANSWER_SHEET_ROWS = 5000;
+export const MAX_ANSWER_SHEET_BODY_BYTES = 4 * 1024 * 1024;
+/** Most targets of one `link` action on an open question (M6 S5c-1: a dynamic call's possible targets). */
+export const MAX_LINK_TARGETS = 10;
 
 /** Port of the analyzr server in local mode (docker/compose.yaml, `pnpm dev`). */
 export const ANALYZR_DEFAULT_PORT = 7400;

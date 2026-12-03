@@ -9,12 +9,22 @@
  * found, and the use case answers 404.
  */
 import type {
+  AmendableDocument,
+  Amendment as LibraryAmendment,
+  AmendmentOutcome as LibraryAmendmentOutcome,
+  NormalizedAmendmentValue,
+} from '@analyzr/bpmn-facts';
+import type {
   AgentScope,
   AgentTokenId,
+  AmendmentOp,
+  AmendmentWithdrawalReason,
   AnalysisTaskId,
   AssertionId,
   AssertionKind,
+  AutoAcceptDerivedKind,
   AutoAcceptKind,
+  AutoAcceptProposer,
   AutoAcceptRelationType,
   AutoAcceptRuleId,
   AutoAcceptTier,
@@ -23,13 +33,21 @@ import type {
   DerivedRelation,
   Engine,
   EndpointState,
+  ExtractWarning,
   Fact,
   FactKind,
   Finding,
   MessageFlowInfo,
+  ModelAmendmentId,
   ModelId,
+  ModelIdentity,
+  ModelSourceSummary,
+  ModelTrustSummary,
   ModelStage,
   NoLinkId,
+  OpenQuestionAnswerId,
+  OpenQuestionAnswerKind,
+  OpenQuestionSubjectType,
   PlacementAssertionId,
   PlacementId,
   PrincipalId,
@@ -48,12 +66,13 @@ import type {
   PlacementInputOutcome,
   SubmissionId,
   Tier,
+  TrustClass,
   TypedPair,
   ValueChainId,
   ValueChainRevisionId,
   Verdict,
 } from '@analyzr/contracts';
-import type { PairAssessment, PairQuery } from '@analyzr/relations';
+import type { PairAssessment, PairQuery, ProjectCandidates } from '@analyzr/relations';
 
 // ---------------------------------------------------------------- records
 
@@ -109,6 +128,82 @@ export interface ModelView extends ModelRecord {
   stage: ModelStage;
   openItems: number;
   processes: ProcessInfo[];
+  /** The head's declared provenance in short ({@link ModelSourceSummary}); for an amended head its upstream's. */
+  source: ModelSourceSummary | null;
+  /** The model's newest identity row (M6 S2b follow-up step 5); `null` without one. */
+  identity: ModelIdentity | null;
+  /** The trust class of the head's uploaded revision (M6 S2c); `null` stored before S2c. */
+  trust: ModelTrustSummary | null;
+}
+
+/** A live model as the trust rule reads it ({@link RevisionRepo.headTrustRows}). */
+export interface HeadTrustRow {
+  key: string;
+  modelId: ModelId;
+  /** The model's name (`bpmn:definitions` name or first process name). */
+  name: string | null;
+  /** The head revision's source. */
+  head: RevisionSource;
+  /** For an amended head, its uploaded revision's source (`source.upstream`); `null` otherwise. */
+  upstream: RevisionSource | null;
+  /** The uploaded revision: the head, or for an amended head `source.upstream`. */
+  revisionId: RevisionId;
+  /** Its revision number. */
+  rev: number;
+  /** Engine of the uploaded revision (the head's own, or `upstream`'s). */
+  engine: Engine | null;
+  /** Kind of the principal that stored the uploaded revision. */
+  uploaderPrincipalKind: PrincipalKind;
+  /**
+   * The owner's review of the uploaded revision (M6 S2c-4,
+   * `revision_trust_review`), read where it carries no `source.trust`;
+   * `null` when none is recorded.
+   */
+  review: TrustClass | null;
+}
+
+/** A revision of the project as a review of one stored before the trust rule checks it (M6 S2c-4). */
+export interface RevisionTrustState {
+  id: RevisionId;
+  modelId: ModelId;
+  source: RevisionSource;
+  engine: Engine | null;
+  /** Kind of the principal that stored it. */
+  uploaderPrincipalKind: PrincipalKind;
+  /** Its review (`revision_trust_review`), if any. */
+  review: TrustClass | null;
+}
+
+/**
+ * The owner's review of an uploaded revision stored before the trust rule
+ * (`revision_trust_review`, M6 S2c-4): humans only, once per revision;
+ * `seq` of the `revision.trust_reviewed` event.
+ */
+export interface RevisionTrustReviewRecord {
+  projectId: ProjectId;
+  revisionId: RevisionId;
+  modelId: ModelId;
+  class: TrustClass;
+  principalId: PrincipalId;
+  clientId: string | null;
+  sourceKind: 'human';
+  seq: number;
+}
+
+/**
+ * One identity row (`model_identity`, M6 S2b follow-up step 5): what one
+ * import declared of where a model lives in its source tool.
+ */
+export interface ModelIdentityRecord extends ModelIdentity {
+  projectId: ProjectId;
+  modelId: ModelId;
+  /** The revision's `model.revised` seq (`revision`) or the row's own `model.identity_declared` seq (`unchanged`). */
+  seq: number;
+  /** The uploaded revision stored with it, or the one unchanged bytes are kept as. */
+  revisionId: RevisionId;
+  kind: 'revision' | 'unchanged';
+  principalId: PrincipalId;
+  clientId: string | null;
 }
 
 export interface RevisionRecord {
@@ -130,6 +225,8 @@ export interface NewRevision extends Omit<RevisionRecord, 'createdAt'> {
   xml: Uint8Array;
   processes: ProcessInfo[];
   messageFlows: MessageFlowInfo[];
+  /** The extractor's warnings for these bytes, as stored (M6 S2a: messages cut, `[]` for none). */
+  extractWarnings: ExtractWarning[];
 }
 
 /** Facts of one revision, as stored. */
@@ -308,6 +405,23 @@ export interface ChainTaskDetail extends ChainTaskRecord, TaskLease {
 /** A task with its lease (CONCEPT §3 "Claim and lease"), by subject. */
 export type TaskDetail = ModelTaskDetail | ChainTaskDetail;
 
+/** A done `relations` task as open questions read it (M6 S4): no assignment, no lease. */
+export interface DoneModelTask {
+  id: AnalysisTaskId;
+  modelKey: string;
+  factsHash: string;
+  seq: number;
+}
+
+/** A done `placement` task as open questions read it (M6 S4): the processes its claim showed. */
+export interface DoneChainTask {
+  id: AnalysisTaskId;
+  valueChainKey: string;
+  seq: number;
+  /** The processes of its placement claim; `null` without one. */
+  processes: readonly string[] | null;
+}
+
 export interface TaskFilter {
   state?: TaskState | undefined;
   kind?: TaskKind | undefined;
@@ -398,6 +512,8 @@ export interface NoLinkHistoryRecord {
 export interface NoLinkFilter {
   /** No-links with an endpoint in this model. */
   touchingModelKey?: string;
+  /** No-links with an endpoint in one of these models (none for an empty list). */
+  touchingModelKeys?: readonly string[];
   principalId?: PrincipalId;
   /** No-links on these typed pairs. */
   pairs?: readonly TypedPair[];
@@ -636,6 +752,8 @@ export interface AgentTokenRepo {
 export interface ModelRepo {
   /** A live (not deleted) model. */
   findInProject(projectId: ProjectId, id: ModelId): Promise<ModelRecord | null>;
+  /** A model by id, deleted ones included (their amendments stay live, M6 S5c-2). */
+  findIncludingDeleted(projectId: ProjectId, id: ModelId): Promise<ModelRecord | null>;
   /** By key, deleted models included (an upload revives them). */
   findByKey(projectId: ProjectId, key: string): Promise<ModelRecord | null>;
   insert(m: { id: ModelId; projectId: ProjectId; key: string; name: string | null }): Promise<void>;
@@ -673,8 +791,50 @@ export interface RevisionRepo {
     id: RevisionId,
   ): Promise<RevisionFactsRecord | null>;
   maxRev(projectId: ProjectId, modelId: ModelId): Promise<number>;
+  /**
+   * The `content_hash` of every amended revision of the model (`source.kind`
+   * `amendment`, M6 S5c-2) whose bytes differ from its uploaded revision's:
+   * analyzr's own output, which an upload of the same bytes leaves
+   * `unchanged`. A re-derivation that applied nothing (a withdrawal with no
+   * amendment left to apply) holds the tool's export, which a later upload
+   * may bring back as a revert; it does not count.
+   */
+  amendedContentHashes(projectId: ProjectId, modelId: ModelId): Promise<string[]>;
+  /**
+   * The provenance source of each live model, by key, with the model's
+   * newest identity (M6 S2a §3.3, §3.4; M6 S2b follow-up step 5): `system`,
+   * `externalId`, `externalPath` and `url` from its newest identity row
+   * (absent without one, or where the row has none); every other field from
+   * its uploaded head (the head's own, or for an amended head, `source.kind`
+   * `amendment`, its uploaded revision's, `source.upstream`), never another
+   * revision's. An upload without a manifest writes no row, so it never
+   * erases a declared identity.
+   */
+  uploadedSources(projectId: ProjectId): Promise<Map<string, RevisionSource>>;
+  /**
+   * What the trust rule reads of every live model (M6 S2c, `modelTrust`):
+   * its head's source and, for an amended head, its uploaded revision's
+   * (`source.upstream`), with the uploaded revision's engine and the kind of
+   * the principal that stored it. Never the identity rows, which
+   * {@link uploadedSources} reads. Ordered by key.
+   */
+  headTrustRows(projectId: ProjectId): Promise<HeadTrustRow[]>;
+  /**
+   * The revisions of the project with these ids, with what the trust rule
+   * reads of each (M6 S2c-4): source, engine, the kind of the principal that
+   * stored it and its review; ids of other projects or none are missing.
+   */
+  trustStates(projectId: ProjectId, ids: readonly RevisionId[]): Promise<RevisionTrustState[]>;
+  /**
+   * The stored extractor warnings of every live model's head revision that
+   * has at least one (M6 S2a); heads stored before S2a (null) and without
+   * warnings are missing. By model key.
+   */
+  headWarnings(projectId: ProjectId): Promise<Map<string, ExtractWarning[]>>;
   /** `facts_hash` of the head revision of every live model, by model key. */
   headHashes(projectId: ProjectId): Promise<Map<string, string>>;
+  /** `facts_hash` and seq of the head revision of every live model, by model key. */
+  heads(projectId: ProjectId): Promise<Map<string, { factsHash: string; seq: number }>>;
   /**
    * `facts_hash` of the revision of each model that was its head at event
    * `seq` (the latest revision with a seq ≤ `seq`, unless the model was
@@ -771,6 +931,21 @@ export interface TaskRepo {
     filter: TaskFilter,
     page: { beforeSeq?: number | undefined; limit: number },
   ): Promise<TaskDetail[]>;
+  /**
+   * Per live model and facts hash the newest done `relations` task, newest
+   * first (open questions read the one on the head facts, M6 S4); one row per
+   * revision content, not per task, and without the assignment.
+   */
+  latestDoneByModelHash(projectId: ProjectId): Promise<DoneModelTask[]>;
+  /**
+   * The done `placement` tasks of a chain whose claim showed this revision,
+   * newest first (the batches of one placement run, M6 S4).
+   */
+  doneOnChainRevision(
+    projectId: ProjectId,
+    valueChainId: ValueChainId,
+    valueChainRevisionId: ValueChainRevisionId,
+  ): Promise<DoneChainTask[]>;
   /** Whether a claimed task of any kind has a lease that expired at the last attempt (see {@link failExpired}). */
   hasExpired(projectIds: readonly ProjectId[], now: Date, maxAttempts: number): Promise<boolean>;
   /**
@@ -828,6 +1003,11 @@ export interface TaskRepo {
 export interface SubmissionRepo {
   insert(s: SubmissionRecord): Promise<void>;
   findByTask(projectId: ProjectId, taskId: AnalysisTaskId): Promise<StoredSubmission | null>;
+  /** The stored submissions of these tasks (at most one each), in no particular order. */
+  findByTasks(
+    projectId: ProjectId,
+    taskIds: readonly AnalysisTaskId[],
+  ): Promise<StoredSubmission[]>;
   /**
    * The analysed model (key) of every stored submission of a `relations`
    * task: the origin of its proposals.
@@ -1059,6 +1239,12 @@ export interface AutoAcceptRuleRevisionRecord {
   agentPrincipalId: PrincipalId | null;
   llmModel: string | null;
   includeAdHoc: boolean;
+  /** Whose proposals (M6 S2c-3): agents', or the rule tier's of unique calls from derived models. */
+  proposedBy: AutoAcceptProposer;
+  /** A rule for derived calls: the caller's declared derivation (`none`: no kind declared). */
+  derivedKind: AutoAcceptDerivedKind | null;
+  /** A rule for converted calls: the converter, matched exactly. */
+  converter: string | null;
   /** The author: decisions of this revision are recorded under this principal. */
   principalId: PrincipalId;
   clientId: string | null;
@@ -1105,6 +1291,139 @@ export interface AutoAcceptRuleRepo {
   ): Promise<StoredAutoAcceptRuleRevision[]>;
 }
 
+/**
+ * An answer to an open question (`open_question_answer`, M6 S5a): the text
+ * in `text`, or, for a relation or placement subject, the human note it was
+ * recorded as (`noteAssertionId`); an outside mark (kind
+ * `outside-landscape`, S5c-1) may have neither.
+ */
+export interface OpenQuestionAnswerRecord {
+  id: OpenQuestionAnswerId;
+  projectId: ProjectId;
+  /** The answered item's id (`q-` + 16 hex). */
+  questionId: string;
+  subjectType: OpenQuestionSubjectType;
+  subjectId: string;
+  kind: OpenQuestionAnswerKind;
+  text: string | null;
+  /** A relation assertion (`asr_…`) or placement assertion (`pas_…`) of kind `note`. */
+  noteAssertionId: AssertionId | PlacementAssertionId | null;
+  principalId: PrincipalId;
+  sourceKind: 'human';
+  /** Seq of the `open_question.answered` event. */
+  seq: number;
+}
+
+/**
+ * The withdrawal of an outside mark (`open_question_answer_withdrawal`, M6
+ * S5c-1): humans only; `seq` of the `open_question.answer_withdrawn` event.
+ */
+export interface OpenQuestionAnswerWithdrawalRecord {
+  answerId: OpenQuestionAnswerId;
+  projectId: ProjectId;
+  principalId: PrincipalId;
+  sourceKind: 'human';
+  seq: number;
+}
+
+/**
+ * An answer as read back: with its text resolved (a note answer's note
+ * text; `null` for an outside mark without a note), the handle, the time
+ * and its withdrawal.
+ */
+export interface StoredOpenQuestionAnswer extends OpenQuestionAnswerRecord {
+  /** `text`, or the text of the note it was recorded as. */
+  answerText: string | null;
+  handle: string;
+  createdAt: Date;
+  /** The withdrawal of an outside mark, with the withdrawing principal's handle. */
+  withdrawal: { seq: number; principalId: PrincipalId; handle: string; createdAt: Date } | null;
+}
+
+export interface OpenQuestionAnswerRepo {
+  insert(row: OpenQuestionAnswerRecord): Promise<void>;
+  /** Records a withdrawal (an outside mark's „Rückgängig“). */
+  withdraw(row: OpenQuestionAnswerWithdrawalRecord): Promise<void>;
+  /** Every answer of the project, oldest first, with the note texts and withdrawals resolved. */
+  list(projectId: ProjectId): Promise<StoredOpenQuestionAnswer[]>;
+}
+
+/**
+ * A model amendment (`model_amendment`, M6 §4.8 c, S5c-2): humans only;
+ * `seq` of the `model.amended` event. Live while it has no withdrawal.
+ */
+export interface ModelAmendmentRecord {
+  id: ModelAmendmentId;
+  projectId: ProjectId;
+  modelId: ModelId;
+  /** The element whose field is written (for `message-name` the message or signal). */
+  elementId: string;
+  /** The endpoint the form was opened from, when the amendment is keyed by its message or signal. */
+  viaElementId: string | null;
+  op: AmendmentOp;
+  /** The value the base revision reads (`''` for no call target, `null` for no name or documentation). */
+  before: string | null;
+  after: string;
+  /** The uploaded revision `before` was read from. */
+  baseRevisionId: RevisionId;
+  supersedesId: ModelAmendmentId | null;
+  principalId: PrincipalId;
+  clientId: string | null;
+  sourceKind: 'human';
+  seq: number;
+}
+
+/** The end of an amendment (`model_amendment_withdrawal`): humans only. */
+export interface ModelAmendmentWithdrawalRecord {
+  amendmentId: ModelAmendmentId;
+  projectId: ProjectId;
+  reason: AmendmentWithdrawalReason;
+  principalId: PrincipalId;
+  sourceKind: 'human';
+  /** Seq of the `model.amendment_withdrawn` (withdrawn) or `model.amended` (superseded) event. */
+  seq: number;
+}
+
+/** An amendment as read back: with its model, the handle, the time and its end. */
+export interface StoredModelAmendment extends ModelAmendmentRecord {
+  modelKey: string;
+  /** The model's `deleted_seq`: set while it is deleted. */
+  modelDeletedSeq: number | null;
+  handle: string;
+  createdAt: Date;
+  withdrawal: {
+    reason: AmendmentWithdrawalReason;
+    seq: number;
+    principalId: PrincipalId;
+    handle: string;
+    createdAt: Date;
+  } | null;
+}
+
+export interface ModelAmendmentRepo {
+  insert(rows: readonly ModelAmendmentRecord[]): Promise<void>;
+  /** Ends live amendments (one row each). */
+  withdraw(rows: readonly ModelAmendmentWithdrawalRecord[]): Promise<void>;
+  /** Every amendment of the project, or of one model, oldest first (by seq, then id). */
+  list(projectId: ProjectId, filter?: { modelId?: ModelId }): Promise<StoredModelAmendment[]>;
+}
+
+export interface RevisionTrustReviewRepo {
+  /** Records reviews (one per revision; the database refuses a second and a classified revision). */
+  insert(rows: readonly RevisionTrustReviewRecord[]): Promise<void>;
+}
+
+export interface ModelIdentityRepo {
+  /**
+   * Appends a row (the database refuses a second row of one seq or one
+   * stored revision, and one that does not match its revision, its event or,
+   * for unchanged bytes, the revision the live model keeps them as).
+   */
+  insert(row: ModelIdentityRecord): Promise<void>;
+  /** The newest row of each of the models (live or deleted), by model id; models without one are missing. */
+  newest(projectId: ProjectId, modelIds: readonly ModelId[]): Promise<Map<ModelId, ModelIdentity>>;
+}
+
 export interface FindingRepo {
   replace(projectId: ProjectId, findings: readonly Finding[]): Promise<void>;
   list(projectId: ProjectId): Promise<Finding[]>;
@@ -1137,6 +1456,10 @@ export interface Tx {
   placementAssertions: PlacementAssertionRepo;
   placementInputs: PlacementInputRepo;
   autoAcceptRules: AutoAcceptRuleRepo;
+  openQuestionAnswers: OpenQuestionAnswerRepo;
+  amendments: ModelAmendmentRepo;
+  trustReviews: RevisionTrustReviewRepo;
+  identities: ModelIdentityRepo;
   findings: FindingRepo;
   events: EventRepo;
 }
@@ -1157,12 +1480,41 @@ export interface Extracted {
   processes: ProcessInfo[];
   facts: Fact[];
   messageFlows: MessageFlowInfo[];
+  /**
+   * The extractor's non-fatal observations, in its order (at most 100 plus
+   * `too-many-warnings`; messages up to 1,000 characters). The import and
+   * PUT results carry them cut and capped (M6 S1); each revision stores them
+   * cut (M6 S2a, `extract_warnings`).
+   */
+  warnings: ExtractWarning[];
 }
 
-/** Why a file was rejected (BpmnInputError codes of `@analyzr/bpmn-facts`). */
-export type ExtractFailure = { code: string; message: string };
+/**
+ * Why a file was rejected (BpmnInputError codes of `@analyzr/bpmn-facts`);
+ * `encoding` where a `not-xml` rejection's cause is the encoding (`utf-16`,
+ * `not-utf-8`).
+ */
+export type ExtractFailure = { code: string; message: string; encoding?: string };
 
 export type ExtractOutcome = { ok: true; value: Extracted } | { ok: false; error: ExtractFailure };
+
+/**
+ * The result of {@link AnalysisPort.amend}: the bytes with the applied
+ * amendments spliced in (the input bytes when none applies), one outcome
+ * per amendment in input order, and the facts of the result.
+ */
+export interface Amended {
+  xml: Uint8Array;
+  outcomes: LibraryAmendmentOutcome[];
+  extracted: Extracted;
+}
+
+export type AmendOutcome = { ok: true; value: Amended } | { ok: false; error: ExtractFailure };
+
+export type ReadAmendableOutcome =
+  { ok: true; value: AmendableDocument } | { ok: false; error: ExtractFailure };
+
+export type { AmendableDocument, LibraryAmendment, LibraryAmendmentOutcome };
 
 /** Output of the rule tier. */
 export interface RuleOutput {
@@ -1179,10 +1531,41 @@ export interface AnalysisPort {
   extract(xml: Uint8Array, modelKey: string): Promise<ExtractOutcome>;
   factsHash(facts: readonly Fact[]): string;
   runRules(projectFacts: ProjectFacts): RuleOutput;
-  /** Candidate pairs around one model, both directions (claim input, CONCEPT §3). */
-  candidates(projectFacts: ProjectFacts, focusModelKey: string): Candidate[];
+  /**
+   * Candidate pairs around one model, both directions (claim input, CONCEPT
+   * §3); without a focus model, every model's.
+   */
+  candidates(projectFacts: ProjectFacts, focusModelKey?: string): Candidate[];
+  /**
+   * {@link candidates} around one focus model after another over the same
+   * facts, the landscape indexed once (the dry runs' pairs to judge, M6 S2b
+   * follow-up): the same candidates, cheaper for many focus models.
+   */
+  candidateSource(projectFacts: ProjectFacts): (focusModelKey: string) => Candidate[];
+  /**
+   * {@link candidates} without a focus model and, from the same pass, per
+   * model what {@link candidates} around it gives of a basis other than
+   * `compatible` (the open questions' read model, and with it the summary's
+   * pairs to judge, M6 S2b follow-up step 3b): no call per model.
+   */
+  projectCandidates(projectFacts: ProjectFacts): ProjectCandidates;
   /** Validates proposed pairs against the head facts and computes their tier. */
   pairAssessor(projectFacts: ProjectFacts): (pair: PairQuery) => PairAssessment;
+  /**
+   * Model amendments (M6 §4.8 c): splices the amendments (in seq order) into
+   * `xml` byte-preserving and extracts the result; an amendment whose result
+   * would not read exactly the intended change is refused, the others are
+   * applied. Deterministic in its bytes.
+   */
+  amend(
+    xml: Uint8Array,
+    amendments: readonly LibraryAmendment[],
+    modelKey: string,
+  ): Promise<AmendOutcome>;
+  /** What an amendment of `xml` can key, beyond facts v1 (message ids, `caseRef`, expressions). */
+  readAmendable(xml: Uint8Array, modelKey: string): Promise<ReadAmendableOutcome>;
+  /** The value an amendment stores: sanitized like the field's fact, refused instead of cut. */
+  normalizeAmendmentValue(op: AmendmentOp, raw: string): NormalizedAmendmentValue;
 }
 
 export type { PairAssessment, PairQuery };

@@ -49,6 +49,9 @@ export function toModel(m: ModelView): Model {
     engine: m.engine,
     stage: m.stage,
     openItems: m.openItems,
+    source: m.source,
+    identity: m.identity,
+    trust: m.trust,
     updatedAt: iso(m.updatedAt),
   };
 }

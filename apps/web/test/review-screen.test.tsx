@@ -1,4 +1,4 @@
-import type { Fact, Landscape, Model, RelationAssertion } from '@analyzr/client';
+import type { Fact, Landscape, Model, Project, Relation, RelationAssertion } from '@analyzr/client';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -13,11 +13,12 @@ import {
   factsQuery,
   landscapeQuery,
   modelsQuery,
+  projectQuery,
   relationQuery,
 } from '../src/lib/queries';
 import { createAppRouter } from '../src/router';
 import { assertion, fact, model, relation } from './support/fixtures';
-import { stubApi } from './support/render';
+import { json, stubApi } from './support/render';
 
 // bpmn-js needs a real browser: the canvas shows what it was asked to highlight and focus.
 vi.mock('@/components/bpmn-canvas', () => ({
@@ -58,6 +59,13 @@ const M = relation({
   tier: 'manual',
   status: 'accepted',
 });
+const H = relation({
+  id: 'rel_01H',
+  from: 'a/one#S',
+  to: 'b/two#U',
+  status: 'held',
+  tier: 'key',
+});
 const D = relation({
   id: 'rel_01D',
   from: 'a/one#S',
@@ -75,10 +83,26 @@ const history: Record<string, RelationAssertion[]> = {
   ],
   rel_01M: [],
   rel_01D: [],
+  rel_01H: [],
 };
 
-function setup(path: string) {
-  stubApi({});
+function setup(
+  path: string,
+  {
+    role,
+    relations = [X, M, D, H],
+    routes = {},
+  }: {
+    role?: Project['role'];
+    relations?: Relation[];
+    routes?: Parameters<typeof stubApi>[0];
+  } = {},
+) {
+  stubApi({
+    'GET /api/v1/projects/demo/open-questions': () =>
+      json({ items: [], nextCursor: null, totals: {}, askByModel: {} }),
+    ...routes,
+  });
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
@@ -86,12 +110,21 @@ function setup(path: string) {
     projectId: 'prj_01DEMO',
     seq: 1,
     models: [],
-    relations: [X, M, D],
+    relations,
     findings: [],
   };
   queryClient.setQueryData(landscapeQuery('demo').queryKey, landscape);
+  if (role)
+    queryClient.setQueryData(projectQuery('demo').queryKey, {
+      id: 'prj_01DEMO',
+      key: 'demo',
+      name: 'Demo',
+      role,
+      lastSeq: 1,
+      createdAt: '2026-10-07T09:00:00.000Z',
+    });
   queryClient.setQueryData(modelsQuery('demo').queryKey, models);
-  for (const r of [X, M, D]) {
+  for (const r of relations) {
     queryClient.setQueryData(relationQuery('demo', r.id).queryKey, r);
     queryClient.setQueryData(assertionsQuery('demo', r.id).queryKey, history[r.id] ?? []);
   }
@@ -123,7 +156,8 @@ const canvases = () =>
 
 describe('review screen', () => {
   it('shows a cited element in its pane, switching panes if needed, and forgets it on another relation', async () => {
-    const { router, user } = setup('/projects/demo/review/rel_01X');
+    // one pane at a time (a phone, or chosen): from 1024 px both show, stacked or side by side
+    const { router, user } = setup('/projects/demo/review/rel_01X?pane=from');
     await waitFor(() => expect(canvases()).toEqual([{ highlights: 'Von:S', focus: 'S' }]));
     const refs = await screen.findAllByTestId('evidence-ref');
     expect(refs.map((r) => r.textContent)).toEqual([
@@ -148,6 +182,7 @@ describe('review screen', () => {
       router.navigate({
         to: '/projects/$project/review/$relation',
         params: { project: 'demo', relation: 'rel_01M' },
+        search: { pane: 'from' },
       }),
     );
     await waitFor(() => expect(canvases()).toEqual([{ highlights: 'Von:S', focus: 'S' }]));
@@ -166,5 +201,122 @@ describe('review screen', () => {
     const pane = screen.getByTestId('review-pane');
     expect(pane.getAttribute('aria-label')).toBe('Nach: gone/model');
     expect(within(pane).queryByRole('status')).toBeNull();
+  });
+});
+
+describe('the review screen since UX5', () => {
+  const phone = () =>
+    ((query: string) =>
+      ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }) as MediaQueryList) as typeof window.matchMedia;
+
+  it('shows both panes from 1024 px, stacked below 1280', async () => {
+    setup('/projects/demo/review/rel_01X');
+    await waitFor(() => expect(canvases()).toHaveLength(2));
+    expect(screen.getByTestId('review-canvas').className).toContain('flex-col');
+    expect(screen.getAllByTestId('pane-chip').map((c) => c.textContent)).toEqual([
+      expect.stringMatching(/^Von/),
+      expect.stringMatching(/^Nach/),
+    ]);
+  });
+
+  it('on a phone: a sheet with „Von → Nach“ and the confidence, the decisions one tap away', async () => {
+    const wide = Object.getOwnPropertyDescriptor(window, 'matchMedia')!;
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: phone() });
+    try {
+      const { user } = setup('/projects/demo/review/rel_01X', { role: 'owner' });
+      const panel = await screen.findByRole('complementary', { name: 'Prüfung' });
+      const handle = within(panel).getByTestId('panel-handle');
+      expect(handle.textContent).toBe('Process_1 → Process_1 · 80 %');
+      expect(handle.getAttribute('aria-expanded')).toBe('false');
+      // the header stays above it: back, position, ‹ ›, and one pane at a time
+      const header = screen.getByTestId('review-header');
+      expect(within(header).getByTestId('review-back').textContent).toBe('Zu prüfen');
+      expect(within(header).queryByRole('radio', { name: 'Nebeneinander' })).toBeNull();
+      expect(canvases()).toHaveLength(1);
+      // a decision's form opens the sheet (R while collapsed)
+      await user.keyboard('r');
+      await waitFor(() => expect(handle.getAttribute('aria-expanded')).toBe('true'));
+      expect(within(panel).getByLabelText('Grund der Ablehnung')).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', wide);
+    }
+  });
+
+  it('leads back to „Offene Fragen“ when opened from there', async () => {
+    setup('/projects/demo/review/rel_01H?view=held&from=open-questions', { role: 'owner' });
+    const back = await screen.findByTestId('review-back');
+    expect(back.textContent).toBe('Offene Fragen');
+    expect(back.getAttribute('href')).toBe('/projects/demo/open-questions');
+  });
+
+  it('answers a held relation from the decision bar instead of „Vormerken“', async () => {
+    setup('/projects/demo/review/rel_01H?view=held', { role: 'owner' });
+    const panel = await screen.findByTestId('decision-panel');
+    expect(await within(panel).findByTestId('hold-answer')).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: /Vormerken/ })).toBeNull();
+    expect(within(panel).getByRole('button', { name: /Annehmen/ })).toBeTruthy();
+  });
+});
+
+describe('the review screen from a result view of „Relationen“ (UX9)', () => {
+  // „Alle“ › „Vorgeschlagen“: three proposals in the result view's order (by „Nach“)
+  const proposals = ['b/two#C', 'b/two#U', 'c/three#Z'].map((to, i) =>
+    relation({ id: `rel_01P${i + 1}`, from: 'a/one#S', to }),
+  );
+
+  it('goes on from the place of a relation a decision moved out of the view', async () => {
+    let relations = proposals;
+    const landscape = (): Landscape => ({
+      projectId: 'prj_01DEMO',
+      seq: 2,
+      models: [],
+      relations,
+      findings: [],
+    });
+    const { router, user } = setup(
+      '/projects/demo/review/rel_01P2?status=proposed&from=relations',
+      {
+        role: 'owner',
+        relations,
+        routes: {
+          'POST /api/v1/projects/demo/relations/rel_01P2/decision': () => {
+            relations = relations.map((r) =>
+              r.id === 'rel_01P2' ? { ...r, status: 'accepted' as const, version: 2 } : r,
+            );
+            return json({ relation: relations[1], corrected: null });
+          },
+          'GET /api/v1/projects/demo/landscape': () => json(landscape()),
+          'GET /api/v1/projects/demo/relations/rel_01P2': () => json(relations[1]),
+          'GET /api/v1/projects/demo/relations/rel_01P2/assertions': () =>
+            json({ items: [], nextCursor: null }),
+          'GET /api/v1/projects/demo/models': () => json({ items: models, nextCursor: null }),
+        },
+      },
+    );
+    const position = () => screen.getByTestId('queue-position').textContent;
+    await waitFor(() => expect(position()).toBe('2 von 3'));
+    const panel = await screen.findByTestId('decision-panel');
+    await user.click(within(panel).getByRole('button', { name: /Annehmen/ }));
+    // accepted, it left „Vorgeschlagen“; the screen stays on it …
+    await waitFor(() => expect(position()).toBe('nicht in der Liste'));
+    expect(router.state.location.pathname).toBe('/projects/demo/review/rel_01P2');
+    // … and K and J go on from its place, not from the top
+    expect(screen.getByTestId('review-previous').hasAttribute('disabled')).toBe(false);
+    expect(screen.getByTestId('review-next').hasAttribute('disabled')).toBe(false);
+    await user.keyboard('j');
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/projects/demo/review/rel_01P3'),
+    );
+    expect(position()).toBe('2 von 2');
+    expect(router.state.location.search).toEqual({ status: 'proposed', from: 'relations' });
   });
 });

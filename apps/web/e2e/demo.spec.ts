@@ -20,7 +20,8 @@ import { probeServer } from './server-mode';
  * on a CSP violation and on any write action shown (by its text or its test
  * id). The review shows the simulation agent's proposals, questions,
  * no-links (tab „Kein Zusammenhang“) and placement proposals (owner decision
- * 20(4)). The banner links the operator's „Impressum“ and „Datenschutz“ (from
+ * 20(4)) and, for the dev landscape, the open questions with their export and
+ * the model view's section (M6 S4). The banner links the operator's „Impressum“ and „Datenschutz“ (from
  * `/health`) at every width, phone included, in one line of the height of
  * `--analyzr-banner-h`; that test runs last, so a demo without the optional links
  * fails it alone. Skips itself unless the server reports `demo: "readonly"`.
@@ -46,24 +47,79 @@ const WRITE_ACTIONS = [
   /^Ablehnen/,
   /^Vormerken/,
   /^Korrigieren/,
-  /Antwort speichern/,
+  /Notiz speichern/,
   /Token erstellen/,
   /^Prozess hinzufügen$/,
   /^Platzieren$/,
   /erneut bestätigen/,
   /^Speichern$/,
   /^Importieren$/,
+  /Antworten aus CSV übernehmen/,
+  // M6 S5c-1: the open questions' actions
+  /^Notiz hinzufügen$/,
+  /^Weitere Aktionen$/,
+  /^Entscheiden$/,
+  /Verknüpfen mit/,
+  // UX2a: the API's renamed action labels (the decide labels in WRITE_BUTTONS below)
+  /^Nur verknüpfen …$/,
+  /im Modell eintragen …$/,
+  /^Prozess platzieren …$/,
+  /^Liegt außerhalb der Landschaft$/,
+  /^Markierung zurücknehmen$/,
+  // UX1: the shell's write entries, „Als Nächstes“ and the renamed write labels of the plan
+  /^Einstellungen$/,
+  /^Annahmeregeln$/,
+  /Agent starten/,
+  /Nochmal versuchen/,
+  /unauffällige annehmen/,
+  /^Ziel wählen …$/,
+  /^Partner wählen …$/,
+  /^Antwort ergänzen$/,
+  /^Antwort geben$/,
+  /^Jetzt entscheiden$/,
+  /^\+ Notiz$/,
+  /^Notiz$/,
+  // UX2b: a hold's answer in the note dialog
+  /^Antwort speichern$/,
+  /^Anlegen oder importieren$/,
+  // M6 S5c-2: model amendments
+  /^Eintragen …$/,
+  /^Ändern …$/,
+  /^Sammeln$/,
+  /^Zurücknehmen$/,
+  /^Jetzt speichern$/,
+  /^Alle zurücknehmen$/,
+  // M6 S2c-2: the bulk accept of the unique calls from derived models
+  /^Gesammelt annehmen$/,
 ];
+
+/**
+ * Write actions whose label a read link shares: as a button (the `decide` action of an open
+ * question, UX2a) they write; „Auf der Kette prüfen“ is also the viewer's link to a placement
+ * on the chain (M6 S4), so only buttons and menu items are checked.
+ */
+const WRITE_BUTTONS = [/^Vorschlag prüfen$/, /^Auf der Kette prüfen$/];
 
 /** Test ids of the value chain's write actions (stable where texts may change). */
 const WRITE_TEST_IDS = [
   'add-process',
   'requeue-chain',
+  'chain-agent-start',
   'import-chain',
   'save-chain',
   'edit-chain',
   'bulk-open',
   'placement-decision',
+  'question-actions',
+  'question-withdraw-mark',
+  'hold-answer',
+  'subprocess-link',
+  'open-questions-import',
+  'amend-form',
+  'amend-section-edit',
+  'amend-withdraw',
+  'withdraw-confirm',
+  'collect-bar',
 ];
 
 const unexpected: string[] = [];
@@ -88,12 +144,34 @@ function watch(page: Page): void {
   });
 }
 
+/**
+ * No write action as a button, link or test id, and none in a menu: write
+ * entries in menus are `menuitem`s that exist only while the menu is open, so
+ * every visible menu trigger is opened (and closed again) and its items are
+ * checked too (UX-SIMPLIFICATION.md §7 "Demo write guard").
+ */
 async function noWriteActions(page: Page): Promise<void> {
   for (const name of WRITE_ACTIONS) {
     await expect(page.getByRole('button', { name }), String(name)).toHaveCount(0);
     await expect(page.getByRole('link', { name }), String(name)).toHaveCount(0);
   }
+  for (const name of WRITE_BUTTONS)
+    await expect(page.getByRole('button', { name }), String(name)).toHaveCount(0);
   for (const id of WRITE_TEST_IDS) await expect(page.getByTestId(id), id).toHaveCount(0);
+  const triggers = page.locator('[aria-haspopup=menu]').filter({ visible: true });
+  for (let i = 0; i < (await triggers.count()); i += 1) {
+    const trigger = triggers.nth(i);
+    if (await trigger.isDisabled()) continue;
+    await trigger.click();
+    const items = page.getByRole('menuitem');
+    await expect(items.first()).toBeVisible();
+    for (const name of await items.allInnerTexts()) {
+      for (const write of [...WRITE_ACTIONS, ...WRITE_BUTTONS])
+        expect(write.test(name.trim()), `menu item „${name.trim()}“`).toBe(false);
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+  }
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -130,19 +208,46 @@ test('projects: the banner, both landscapes as a reader, nothing to create', asy
   const rows = page.getByTestId('project-row');
   await expect(rows).toHaveCount(PROJECTS.length);
   for (const row of await rows.all()) await expect(row).toContainText('Leser');
+  // UX9: a reader cannot decide anything, so nothing is open for them; the latest change loads.
+  for (const cell of await page.getByTestId('open-for-you').all())
+    await expect(cell).toHaveText('–');
+  await expect(page.locator('[data-testid=project-row] [data-slot=skeleton]')).toHaveCount(0, {
+    timeout: 30_000,
+  });
   await noWriteActions(page);
   await expect(page.getByText(/Testlandschaften laden/)).toHaveCount(0);
   await shot(page, '01-projects');
 });
 
 for (const project of PROJECTS) {
-  test(`${project}: models, relations, findings and the model view read`, async ({ page }) => {
+  test(`${project}: „Übersicht“, relations, findings and the model view read`, async ({ page }) => {
     await page.goto(`/projects/${project}`);
     await expect(page.getByTestId('model-row').first()).toBeVisible();
+    // Owner decision 26: four object tabs, no „Hochladen“, no „Einstellungen“ for a reader.
+    const nav = page.getByRole('navigation', { name: 'Projektbereiche' });
+    expect(
+      (await nav.getByRole('link').allTextContents()).map((t) => t.replace(/\d+.*/, '').trim()),
+    ).toEqual(['Übersicht', 'Relationen', 'Wertschöpfungskette', 'Offene Fragen']);
+    // „Als Nächstes“ reads, with nothing to click that writes (only „Exportieren“, a read).
+    const next = page.getByTestId('next-step');
+    await expect(next).toContainText('Als Nächstes');
+    await expect(next.getByRole('link').first()).toBeVisible();
+    for (const name of await next.getByRole('button').allInnerTexts())
+      expect(name.trim()).toBe('Exportieren');
     await noWriteActions(page);
-    await page.getByRole('link', { name: /^Relationen/ }).click();
+    await nav.getByRole('link', { name: /^Relationen/ }).click();
+    await expect(page.getByTestId('queue-row').first()).toBeVisible();
+    await page
+      .getByRole('navigation', { name: 'Ansichten' })
+      .getByRole('link', { name: 'Alle' })
+      .click();
     await expect(page.getByTestId('relation-row').first()).toBeVisible();
-    await page.getByRole('link', { name: /^Befunde/ }).click();
+    // Q2: the list „Befunde“ behind its link at the foot of „Offene Fragen“ (the dev landscape;
+    // the holdout's questions stay unread, its findings page opens by its URL as before).
+    if (project === 'nordwind-handel') {
+      await page.goto(`/projects/${project}/open-questions`);
+      await page.getByTestId('findings-link').click();
+    } else await page.goto(`/projects/${project}/findings`);
     await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
     await page.goto(`/projects/${project}`);
     await page.getByTestId('model-row').first().getByRole('link').first().click();
@@ -158,11 +263,7 @@ for (const project of PROJECTS) {
     expect(await queue.count()).toBeGreaterThan(0);
     await noWriteActions(page);
     if (project === 'nordwind-handel') await shot(page, '03-inbox');
-    await queue
-      .first()
-      .getByRole('link', { name: /Prüfen/ })
-      .first()
-      .click();
+    await queue.first().getByTestId('queue-link').click();
     await expect(page.getByTestId('review-screen')).toBeVisible();
     await expect(page.getByTestId('read-only-review')).toHaveText(
       'Nur lesen – in der Demo entscheidest du nicht.',
@@ -183,8 +284,10 @@ for (const project of PROJECTS) {
 
   test(`${project}: the agent's no-links, read-only`, async ({ page }) => {
     await page.goto(`/projects/${project}/review`);
-    await page.getByRole('tab', { name: /^Kein Zusammenhang/ }).click();
+    // Q12: behind the foot link of „Zu prüfen“, grouped by model (UX5)
+    await page.getByTestId('no-links-link').click();
     await expect(page).toHaveURL(/view=no-links/);
+    await page.getByTestId('no-link-group').first().locator('summary').click();
     const items = page.getByTestId('no-link-item');
     await expect(items.first()).toBeVisible();
     expect(await items.count()).toBeGreaterThan(0);
@@ -200,7 +303,7 @@ for (const project of PROJECTS) {
     await expect(page.getByTestId('value-chain-page')).toBeVisible();
     await expect(page.getByTestId('vc-canvas')).toBeVisible();
     await expect(page.getByTestId('chain-overview')).toBeVisible();
-    await expect(page.getByTestId('chain-stage')).toBeVisible();
+    await expect(page.getByTestId('chain-summary')).toBeVisible();
     await expect(page.getByTestId('edit-chain')).toHaveCount(0);
     await expect(page.getByTestId('import-chain')).toHaveCount(0);
     await noWriteActions(page);
@@ -213,11 +316,12 @@ for (const project of PROJECTS) {
     if (project === 'nordwind-handel') await shot(page, '05-value-chain');
     // From the overview: a step, its panel, then the step view.
     await page.goto(`/projects/${project}/value-chain`);
+    await page.getByTestId('step-tree').locator('summary').click();
     const item = page.getByTestId('step-tree-item').first();
     await item.click();
     await expect(page.getByTestId('step-panel')).toBeVisible();
     await noWriteActions(page);
-    await page.getByTestId('open-step').click();
+    await page.getByTestId('open-step-list').click();
     await expect(page.getByTestId('step-view')).toBeVisible();
     await noWriteActions(page);
   });
@@ -233,6 +337,40 @@ for (const project of PROJECTS) {
     }
   });
 }
+
+// M6 S4: read permission, so the demo shows them; the walk checks the dev landscape only
+// (the holdout's questions stay unread, as its other details).
+test('nordwind-handel: the open questions read, exported and in the model view', async ({
+  page,
+}) => {
+  await page.goto('/projects/nordwind-handel/open-questions');
+  const items = page.getByTestId('open-question');
+  await expect(items.first()).toBeVisible();
+  // UX2b: „Zu klären“ as cards, without the promise of an action to a reader
+  await expect(page.getByTestId('open-questions-count')).toContainText('zu klären');
+  await expect(page.getByTestId('open-questions-intro')).toHaveText(
+    'Was in der Landschaft noch fehlt.',
+  );
+  await noWriteActions(page);
+  // the export for the customer: a dialog, the default file name unchanged
+  await page.getByRole('button', { name: 'Für den Kunden exportieren …' }).click();
+  const dialog = page.getByTestId('customer-export-dialog');
+  await dialog.getByRole('radio', { name: /Zum Ausfüllen \(CSV\)/ }).check();
+  await noWriteActions(page);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.getByRole('button', { name: 'Herunterladen' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('offene-fragen-nordwind-handel.csv');
+  await page.goto('/projects/nordwind-handel');
+  await page.getByTestId('model-row').first().getByRole('link').first().click();
+  // the model view's tab „Fragen“ (UX2b: „Zu klären“ only; UX3: a tab of the panel)
+  const tab = page.locator('[data-testid=panel-tab][data-tab=questions]');
+  await expect(tab).toHaveText(/^Fragen\d+$/);
+  await tab.click();
+  await expect(page.getByTestId('model-open-questions')).toBeVisible();
+  await noWriteActions(page);
+});
 
 test('the API refuses writes and MCP from the browser context too', async ({ request }) => {
   const write = await request.post('/api/v1/projects', { data: { key: 'x', name: 'x' } });

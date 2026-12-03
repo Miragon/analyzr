@@ -49,8 +49,10 @@ import {
   ModelKey,
   OWNER_KEY_PATTERN,
   PROBLEMS,
+  Project,
   ProjectId,
   ProjectRef,
+  ProjectSummary,
   Ref,
   RelationStatus,
   RelationType,
@@ -86,6 +88,19 @@ import {
   DEMO_WRITE_EXEMPT_OPERATIONS,
   Health,
   MAX_DEMO_LINK_LENGTH,
+  ExtractWarning,
+  ImportFileOutcome,
+  MAX_RESULT_WARNINGS,
+  MAX_RESULT_WARNING_COUNT,
+  DERIVED_CALLER_MATCH,
+  isBulkDerivedCall,
+  AUTO_ACCEPT_BLOCK_REASONS,
+  AutoAcceptBlockedCount,
+  AutoAcceptDerivedKind,
+  DerivedKind,
+  TrustReason,
+  UNSEEN_DERIVATIONS,
+  isUnseenDerivation,
 } from '../src/index.ts';
 
 describe('refs', () => {
@@ -254,6 +269,7 @@ describe('openapi', () => {
     const schemas = Object.keys(doc.components?.schemas ?? {});
     for (const name of [
       'Project',
+      'ProjectSummary',
       'Model',
       'ModelStage',
       'Relation',
@@ -306,6 +322,20 @@ describe('openapi problem responses', () => {
 
   it('declares 403 insufficient-scope on listProjects (a token without analyzr:read)', () => {
     expect(Object.keys(apiRoutes.listProjects.responses)).toEqual(['200', '401', '403', '422']);
+  });
+
+  it('declares the project summary as a read route (UX9: REST only, every member)', () => {
+    expect(apiRoutes.getProjectSummary).toMatchObject({
+      method: 'get',
+      path: '/api/v1/projects/{project}/summary',
+    });
+    expect(Object.keys(apiRoutes.getProjectSummary.responses)).toEqual([
+      '200',
+      '401',
+      '403',
+      '404',
+      '422',
+    ]);
   });
 });
 
@@ -376,6 +406,48 @@ describe('read-only demo (owner decision 20)', () => {
       expect(Health.safeParse({ ...demo, imprintUrl: bad }).success, bad).toBe(false);
       expect(Health.safeParse({ ...demo, privacyUrl: bad }).success, bad).toBe(false);
     }
+  });
+});
+
+describe('project summary (UX9)', () => {
+  it('carries the latest change and three counts, never negative', () => {
+    const summary = {
+      lastEventAt: '2026-10-19T08:00:00.000Z',
+      reviewItems: 48,
+      openPlacements: 29,
+      ask: 21,
+      pairsToJudge: 7300,
+    };
+    expect(ProjectSummary.parse(summary)).toEqual(summary);
+    expect(ProjectSummary.safeParse({ ...summary, ask: -1 }).success).toBe(false);
+    expect(ProjectSummary.safeParse({ ...summary, reviewItems: 1.5 }).success).toBe(false);
+    expect(ProjectSummary.safeParse({ ...summary, lastEventAt: 'gestern' }).success).toBe(false);
+  });
+
+  it('carries the pairs the waiting relations tasks will judge, required and never negative (S2b follow-up step 3b)', () => {
+    const summary = {
+      lastEventAt: '2026-10-19T08:00:00.000Z',
+      reviewItems: 0,
+      openPlacements: 0,
+      ask: 0,
+      pairsToJudge: 0,
+    };
+    expect(ProjectSummary.parse(summary)).toEqual(summary);
+    const { pairsToJudge: _pairs, ...without } = summary;
+    expect(ProjectSummary.safeParse(without).success).toBe(false);
+    expect(ProjectSummary.safeParse({ ...summary, pairsToJudge: -1 }).success).toBe(false);
+    expect(ProjectSummary.safeParse({ ...summary, pairsToJudge: 2.5 }).success).toBe(false);
+  });
+
+  it('leaves Project (MCP list_projects) as it was', () => {
+    expect(Object.keys(Project.shape).sort()).toEqual([
+      'createdAt',
+      'id',
+      'key',
+      'lastSeq',
+      'name',
+      'role',
+    ]);
   });
 });
 
@@ -1310,5 +1382,116 @@ describe('the placement pipeline kind (M4b)', () => {
       expect(schemas, name).toHaveProperty(name);
     }
     expect(JSON.stringify(schemas['UnplacedProcess'])).toContain('judged');
+  });
+});
+
+describe('extractor warnings in import and PUT results (M6 S1)', () => {
+  const file = { path: 'a.bpmn', modelKey: 'a', outcome: 'revised', problem: null };
+  const warning = { code: 'parse-warning', message: 'duplicate ID <Task_A>', elementId: 'Task_A' };
+
+  it('are optional, so warning-free results keep their shape', () => {
+    expect(ImportFileOutcome.parse(file)).toEqual(file);
+    expect(Object.keys(ImportFileOutcome.parse(file))).toEqual([
+      'path',
+      'modelKey',
+      'outcome',
+      'problem',
+    ]);
+  });
+
+  it(`carry at most ${MAX_RESULT_WARNINGS} entries of ≤ 300 characters and a count`, () => {
+    const many = Array.from({ length: MAX_RESULT_WARNINGS }, () => warning);
+    expect(
+      ImportFileOutcome.safeParse({ ...file, warnings: many, warningCount: 101 }).success,
+    ).toBe(true);
+    expect(
+      ImportFileOutcome.safeParse({ ...file, warnings: [...many, warning], warningCount: 101 })
+        .success,
+    ).toBe(false);
+    expect(ExtractWarning.safeParse({ code: 'x', message: 'm'.repeat(300) }).success).toBe(true);
+    expect(ExtractWarning.safeParse({ code: 'x', message: 'm'.repeat(301) }).success).toBe(false);
+    expect(ExtractWarning.safeParse({ code: 'c'.repeat(51), message: 'm' }).success).toBe(false);
+    expect(
+      ExtractWarning.safeParse({ code: 'x', message: 'm', elementId: 'e'.repeat(256) }).success,
+    ).toBe(false);
+    expect(ImportFileOutcome.safeParse({ ...file, warningCount: 0 }).success).toBe(false);
+    // The extractor returns at most 100 warnings and its own too-many-warnings entry.
+    expect(MAX_RESULT_WARNING_COUNT).toBe(101);
+    expect(ImportFileOutcome.safeParse({ ...file, warningCount: 102 }).success).toBe(false);
+  });
+
+  it('are described in the OpenAPI document', () => {
+    const schemas = buildOpenApiDocument().components?.schemas ?? {};
+    expect(schemas).toHaveProperty('ExtractWarning');
+    expect(JSON.stringify(schemas['ImportFileOutcome'])).toContain('warningCount');
+    expect(JSON.stringify(schemas['PutModelResult'])).toContain('warningCount');
+    expect(JSON.stringify(schemas['ImportFileOutcome'])).toContain(
+      '"warningCount":{"type":"integer","minimum":1,"maximum":101}',
+    );
+  });
+});
+
+describe('isBulkDerivedCall (M6 S2c-2: the numbers behind „Gesammelt annehmen“)', () => {
+  const open = {
+    type: 'call',
+    status: 'proposed',
+    tier: 'key',
+    attrs: { calledElement: 'Process_1', match: DERIVED_CALLER_MATCH },
+    provenance: null,
+    noLinks: [],
+  } satisfies Parameters<typeof isBulkDerivedCall>[0];
+  const noLink = {
+    id: 'nlk_01ARZ3NDEKTSV4RRFFQ69G5FAV',
+    handle: 'agent:sim',
+    origin: 'a/b',
+    reason: 'unrelated: x',
+    at: '2026-10-07T09:00:00.000Z',
+  } as Relation['noLinks'][number];
+
+  it('takes an open unique call from a derived model with nothing to read first', () => {
+    expect(isBulkDerivedCall(open)).toBe(true);
+    // an empty question (whitespace) asks nothing
+    const provenance = { question: '  ' } as NonNullable<Relation['provenance']>;
+    expect(isBulkDerivedCall({ ...open, provenance })).toBe(true);
+  });
+
+  it('leaves out a call an agent asks about or objects to, and every other relation', () => {
+    const provenance = { question: 'Wirklich?' } as NonNullable<Relation['provenance']>;
+    expect(isBulkDerivedCall({ ...open, provenance })).toBe(false);
+    expect(isBulkDerivedCall({ ...open, noLinks: [noLink] })).toBe(false);
+    expect(isBulkDerivedCall({ ...open, status: 'accepted' })).toBe(false);
+    expect(isBulkDerivedCall({ ...open, tier: 'semantic' })).toBe(false);
+    expect(isBulkDerivedCall({ ...open, type: 'message' })).toBe(false);
+    expect(isBulkDerivedCall({ ...open, attrs: { match: 'duplicate-process-id' } })).toBe(false);
+  });
+});
+
+describe('auto-accept block reasons (owner decision 30 (2))', () => {
+  it('checks reconstructed-endpoint right after agent-upload', () => {
+    expect(AUTO_ACCEPT_BLOCK_REASONS.slice(1, 5)).toEqual([
+      'no-matching-rule',
+      'agent-upload',
+      'reconstructed-endpoint',
+      'amendment-conflict',
+    ]);
+    expect(
+      AutoAcceptBlockedCount.safeParse({ reason: 'reconstructed-endpoint', count: 2 }).success,
+    ).toBe(true);
+  });
+
+  it('keeps every declared kind either nameable by a rule for derived calls or unseen', () => {
+    expect(UNSEEN_DERIVATIONS).toEqual(['reconstructed', 'as-told']);
+    // a new kind (S6 and later) has to be placed on one side on purpose
+    expect(
+      [...AutoAcceptDerivedKind.options.filter((k) => k !== 'none'), ...UNSEEN_DERIVATIONS].sort(),
+    ).toEqual([...DerivedKind.options].sort());
+    // the trust rule names these kinds alike as reasons
+    for (const kind of UNSEEN_DERIVATIONS) expect(TrustReason.options).toContain(kind);
+    expect(isUnseenDerivation('reconstructed')).toBe(true);
+    expect(isUnseenDerivation('as-told')).toBe(true);
+    for (const kind of ['export', 'converted', 'none', 'no-engine', 'agent-upload', '', null]) {
+      expect(isUnseenDerivation(kind), String(kind)).toBe(false);
+    }
+    expect(isUnseenDerivation(undefined)).toBe(false);
   });
 });

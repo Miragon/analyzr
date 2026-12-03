@@ -1,3 +1,4 @@
+import { UNSEEN_DERIVATIONS as CONTRACT_UNSEEN_DERIVATIONS } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '../src/lib/api';
@@ -9,21 +10,30 @@ import {
   nameKey,
   nameUsage,
   nameWords,
+  type GenericFlag,
 } from '../src/lib/generic-names';
 import { procedureText, provenanceOf } from '../src/lib/labels';
+import { MAX_BULK_DECISIONS } from '../src/lib/limits';
 import {
   answersSinceHold,
   conflictOf,
   currentProposal,
+  derivedCallSource,
   evidenceItems,
   finishesModels,
   heldList,
+  bulkPreselection,
+  isBulkCall,
+  isDerivedCall,
   neighbours,
   parseQueueFilters,
   isReviewItem,
   proposalsByTier,
   reviewQueue,
+  someOutsideUnseenModels,
   stageCounts,
+  UNSEEN_DERIVATIONS,
+  unseenModelKeys,
 } from '../src/lib/review';
 import { assertion, fact, model, noLink, provenance, relation } from './support/fixtures';
 
@@ -421,6 +431,168 @@ describe('bulk accept flags', () => {
         usage,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('unique calls from derived models (M6 S2c)', () => {
+  const call = relation({
+    id: 'rel_d',
+    type: 'call',
+    from: 'a#Call_Pruefen',
+    to: 'b#Process_Daten',
+    confidence: 0.9,
+    attrs: { calledElement: 'Process_Daten', match: 'derived-caller' },
+  });
+
+  it('isDerivedCall: an open key-tier call proposal with the trust rule’s marker', () => {
+    expect(isDerivedCall(call)).toBe(true);
+    expect(isDerivedCall({ ...call, status: 'accepted' })).toBe(false);
+    expect(isDerivedCall({ ...call, status: 'held' })).toBe(false);
+    expect(isDerivedCall({ ...call, tier: 'semantic' })).toBe(false);
+    expect(isDerivedCall({ ...call, type: 'message' })).toBe(false);
+    expect(isDerivedCall({ ...call, attrs: { calledElement: 'Process_Daten' } })).toBe(false);
+    expect(
+      isDerivedCall({ ...call, attrs: { calledElement: 'P', match: 'duplicate-process-id' } }),
+    ).toBe(false);
+  });
+
+  it('gets no name flag (its target is named by id), but an agent’s question or no-link', () => {
+    // „Daten prüfen“ → „Daten“: generic words only, which would flag a message pair
+    const label = (ref: string) => (ref.endsWith('Call_Pruefen') ? 'Daten prüfen' : 'Daten');
+    expect(bulkFlags(call, label, nameUsage([]))).toEqual([]);
+    expect(
+      bulkFlags({ ...call, type: 'call', attrs: { calledElement: 'P' } }, label, nameUsage([])).map(
+        (f) => f.kind,
+      ),
+    ).toEqual(['generic-word', 'generic-word']);
+    expect(
+      bulkFlags(
+        {
+          ...call,
+          provenance: provenance({ question: 'Ist das der richtige Prozess?' }),
+          noLinks: [noLink({ id: 'nlk_1' })],
+        },
+        label,
+        nameUsage([]),
+      ).map((f) => f.kind),
+    ).toEqual(['agent-question', 'agent-no-link']);
+  });
+
+  it('isBulkCall: such a call without a bulk flag, the numbers behind „Gesammelt annehmen“ (S2c-2)', () => {
+    const asked = {
+      ...call,
+      provenance: provenance({ question: 'Ist das der richtige Prozess?' }),
+    };
+    const blank = { ...call, provenance: provenance({ question: '  ' }) };
+    const objected = { ...call, noLinks: [noLink({ id: 'nlk_1' })] };
+    const cases = [call, asked, blank, objected, { ...call, status: 'accepted' as const }];
+    expect(cases.map(isBulkCall)).toEqual([true, false, true, false, false]);
+    // exactly the derived calls the bulk dialog leaves unflagged, whatever the names
+    const label = () => 'Daten';
+    for (const r of cases)
+      expect(isBulkCall(r), r.id).toBe(
+        isDerivedCall(r) && bulkFlags(r, label, nameUsage([])).length === 0,
+      );
+  });
+
+  it('bulkPreselection: every unflagged pair, or from `?bulk=calls` the unflagged calls, at most 500', () => {
+    const key = relation({ id: 'rel_k', from: 'a#S', to: 'b#C', tier: 'key', confidence: 1 });
+    const many = Array.from({ length: MAX_BULK_DECISIONS + 1 }, (_, i) => ({
+      relation: { ...call, id: `rel_d${i}` },
+      flags: [],
+    }));
+    const rows = [
+      { relation: key, flags: [] },
+      {
+        relation: { ...call, id: 'rel_asked' },
+        flags: [{ kind: 'agent-question' } as GenericFlag],
+      },
+      ...many,
+    ];
+    expect([...bulkPreselection(rows, 'unflagged')]).toEqual([
+      'rel_k',
+      ...many.map((r) => r.relation.id),
+    ]);
+    expect([...bulkPreselection(rows, 'calls')]).toEqual(
+      many.slice(0, MAX_BULK_DECISIONS).map((r) => r.relation.id),
+    );
+  });
+
+  it('names the source most callers declare that a rule can name (M6 S2c-3)', () => {
+    const trust = (
+      derivedKind: 'export' | 'converted' | 'reconstructed' | null,
+      converter: string | null = null,
+      reasons: ('no-engine' | 'agent-upload' | 'converted' | 'reconstructed')[] = ['no-engine'],
+    ) => ({ class: 'derived' as const, reasons, derivedKind, converter });
+    const models = [
+      model({ key: 'a', trust: trust('export') }),
+      model({ key: 'b', trust: trust('converted', 'x@1', ['converted']) }),
+      model({ key: 'c', trust: trust('export', null, ['no-engine', 'agent-upload']) }),
+      model({ key: 'd', trust: trust('reconstructed', null, ['reconstructed']) }),
+      model({ key: 'e', trust: trust('converted', null, ['converted']) }),
+      model({ key: 'f', trust: trust(null) }),
+      model({
+        key: 'g',
+        trust: { class: 'modelled', reasons: [], derivedKind: null, converter: null },
+      }),
+    ];
+    const from = (...keys: string[]) => keys.map((k) => ({ from: `${k}#Call`, to: 'g#P' }));
+    expect(derivedCallSource(from('a', 'b', 'b'), models)).toEqual({
+      derivedKind: 'converted',
+      converter: 'x@1',
+    });
+    expect(derivedCallSource(from('a', 'b'), models)).toEqual({
+      derivedKind: 'export',
+      converter: null,
+    });
+    expect(derivedCallSource(from('f'), models)).toEqual({ derivedKind: 'none', converter: null });
+    // agent uploads, reconstructed, a conversion without converter, modelled, unknown: nothing
+    expect(derivedCallSource(from('c', 'c', 'd', 'e', 'g', 'z'), models)).toBeNull();
+    expect(derivedCallSource(from('a', 'c', 'c'), models)).toEqual({
+      derivedKind: 'export',
+      converter: null,
+    });
+    // calls into a callee declared reconstructed or as told: no rule accepts them (decision 30 (2))
+    const callees = [
+      ...models,
+      model({ key: 'r', source: { system: 'images', derived: 'reconstructed', exportedAt: null } }),
+      model({ key: 't', source: { system: 'interview', derived: 'as-told', exportedAt: null } }),
+    ];
+    const into = (to: string, ...keys: string[]) => keys.map((k) => ({ from: `${k}#Call`, to }));
+    expect(derivedCallSource([...into('r#P', 'b', 'b'), ...into('g#P', 'a')], callees)).toEqual({
+      derivedKind: 'export',
+      converter: null,
+    });
+    expect(derivedCallSource([...into('r#P', 'a'), ...into('t#P', 'b')], callees)).toBeNull();
+  });
+
+  it('names the models no auto-accept rule accepts anything on, as the contracts do (decision 30 (2))', () => {
+    expect(UNSEEN_DERIVATIONS).toEqual([...CONTRACT_UNSEEN_DERIVATIONS]);
+    const source = (derived: 'export' | 'converted' | 'reconstructed' | 'as-told' | null) => ({
+      system: 'signavio',
+      derived,
+      exportedAt: null,
+    });
+    const models = [
+      model({ key: 'bild', source: source('reconstructed') }),
+      model({ key: 'interview', source: source('as-told') }),
+      model({ key: 'export', source: source('export') }),
+      model({ key: 'konvertiert', source: source('converted') }),
+      model({ key: 'ohne', source: source(null) }),
+      model({ key: 'hochgeladen', source: null }),
+    ];
+    expect([...unseenModelKeys(models)]).toEqual(['bild', 'interview']);
+    const pair = (from: string, to: string) => ({ from: `${from}#A`, to: `${to}#B` });
+    // either end counts
+    expect(
+      someOutsideUnseenModels([pair('bild', 'export'), pair('ohne', 'interview')], models),
+    ).toBe(false);
+    expect(
+      someOutsideUnseenModels([pair('bild', 'export'), pair('konvertiert', 'hochgeladen')], models),
+    ).toBe(true);
+    expect(someOutsideUnseenModels([], models)).toBe(false);
+    // models not loaded yet: offered as before
+    expect(someOutsideUnseenModels([pair('bild', 'export')], [])).toBe(true);
   });
 });
 

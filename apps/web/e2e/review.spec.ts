@@ -13,7 +13,7 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * proposals built from the claim input's lexical candidates, release one
  * task, keep one claimed), then reviews in the browser: inbox by stage, the
  * review screen with both models, A/R/H/C and J/K, the held list with an
- * answer, a correction and its timeline, a version conflict, an agent's
+ * answer (since UX2b in the note dialog of „Offene Fragen“), a correction and its timeline, a version conflict, an agent's
  * no-link on a key-tier pair (judge each pair once: flagged in the bulk
  * dialog, shown on the review screen) and the bulk accept of the key tier.
  * With ANALYZR_SCREENSHOTS_DIR set it writes m2-*.png there. Skips itself when
@@ -295,23 +295,29 @@ test.afterAll(async () => {
   await owner?.dispose();
 });
 
-test('inbox: models by stage and the review queue', async ({ page }) => {
-  await page.goto(`/projects/${PROJECT}/review`);
-  await expect(page.getByRole('link', { name: /Prüfen/ }).first()).toBeVisible();
+test('„Übersicht“: models by stage and who holds them; the inbox queue', async ({ page }) => {
+  // UX1: the stages are the phase chips of „Übersicht“; holder and reservation sit in the row.
+  await page.goto(`/projects/${PROJECT}`);
   const stage = (s: string) => page.locator(`[data-testid=stage-filter][data-stage=${s}]`);
   await expect(stage('agent_working')).toHaveAttribute('data-count', '1');
   await expect(stage('waiting_for_agent')).toHaveAttribute('data-count', '22');
+
+  // a stage is a filter: who works on what
+  await stage('agent_working').click();
+  await expect(page).toHaveURL(/stage=agent_working/);
+  await expect(page.getByTestId('model-row')).toHaveCount(1);
+  await expect(
+    page.getByTestId('model-row').getByTestId('stage-note').filter({ visible: true }),
+  ).toContainText(`${AGENT_NAME} · reserviert bis`);
+  await stage('agent_working').click();
+  await expect(page.getByTestId('model-row')).not.toHaveCount(1);
+
+  await page.goto(`/projects/${PROJECT}/review`);
+  await expect(page.getByRole('link', { name: /^Relationen/ }).first()).toBeVisible();
   await expect(page.getByTestId('queue-row').first()).toBeVisible();
   const rows = await page.getByTestId('queue-row').count();
   expect(rows).toBeGreaterThan(proposed.length);
   await shot(page, 'm2-01-inbox');
-
-  // a stage is a filter: who works on what
-  await stage('agent_working').click();
-  await expect(page.getByTestId('stage-model-row')).toHaveCount(1);
-  await expect(page.getByTestId('stage-model-row')).toContainText(`agent:${AGENT_NAME}`);
-  await stage('agent_working').click();
-  await expect(page.getByTestId('stage-models')).toHaveCount(0);
 });
 
 test('review screen: both models, highlights, rationale, evidence, provenance', async ({
@@ -319,7 +325,7 @@ test('review screen: both models, highlights, rationale, evidence, provenance', 
 }) => {
   await page.goto(`/projects/${PROJECT}/review?tier=${agentTier}`);
   const first = page.getByTestId('queue-row').first();
-  await first.getByRole('link', { name: /Prüfen/ }).click();
+  await first.getByTestId('queue-link').click();
   await onReviewScreen(page);
   await expect(page.getByTestId('review-pane')).toHaveCount(2);
   await expect(page.locator('.analyzr-overlay', { hasText: 'Von' })).toBeVisible();
@@ -353,11 +359,7 @@ test('review screen: both models, highlights, rationale, evidence, provenance', 
 
 test('decide with the keyboard: A accepts, R rejects with a reason, H holds', async ({ page }) => {
   await page.goto(`/projects/${PROJECT}/review?tier=${agentTier}`);
-  await page
-    .getByTestId('queue-row')
-    .first()
-    .getByRole('link', { name: /Prüfen/ })
-    .click();
+  await page.getByTestId('queue-row').first().getByTestId('queue-link').click();
   const accepted = await onReviewScreen(page);
 
   await page.keyboard.press('a');
@@ -378,6 +380,7 @@ test('decide with the keyboard: A accepts, R rejects with a reason, H holds', as
   await page
     .getByLabel('Notiz')
     .fill('Fachbereich muss bestätigen, ob die Nachricht hier ankommt.');
+  await page.getByRole('button', { name: 'Frage oder Label ergänzen' }).click();
   await page.getByLabel('Frage (optional)').fill('Kommt die Meldung auch bei Expresslieferungen?');
   await page.getByLabel('Label (optional)').fill('mit Fachbereich Logistik klären');
   await page.getByRole('button', { name: 'Vormerken' }).click();
@@ -385,15 +388,21 @@ test('decide with the keyboard: A accepts, R rejects with a reason, H holds', as
   expect((await relationOf(held)).status).toBe('held');
 });
 
-test('held list: answer a held question', async ({ page }) => {
+test('held list: answer a held question in the note dialog of „Offene Fragen“', async ({
+  page,
+}) => {
   await page.goto(`/projects/${PROJECT}/review?view=held`);
   const item = page.getByTestId('held-item').first();
   await expect(item).toContainText('mit Fachbereich Logistik klären');
   await expect(item).toContainText('Kommt die Meldung auch bei Expresslieferungen?');
-  await item
-    .getByRole('textbox', { name: 'Antwort' })
+  // UX2b: one place to answer a hold, the same dialog as its card in „Offene Fragen“
+  await item.getByRole('button', { name: 'Antwort geben' }).click();
+  const dialog = page.getByTestId('note-dialog');
+  await expect(dialog.getByRole('heading', { name: 'Antwort geben' })).toBeVisible();
+  await dialog
+    .getByLabel('Deine Antwort')
     .fill('Ja, Logistik bestätigt: auch bei Expresslieferungen.');
-  await item.getByRole('button', { name: /Antwort speichern/ }).click();
+  await dialog.getByRole('button', { name: 'Antwort speichern (nicht änderbar)' }).click();
   await expect(page.getByTestId('toast').filter({ hasText: 'Antwort gespeichert' })).toBeVisible();
   await expect(item.getByTestId('held-answer')).toContainText('auch bei Expresslieferungen');
   await shot(page, 'm2-04-held');
@@ -403,11 +412,7 @@ test('correct: another endpoint becomes a manual relation; the timeline links bo
   page,
 }) => {
   await page.goto(`/projects/${PROJECT}/review?tier=${agentTier}`);
-  await page
-    .getByTestId('queue-row')
-    .first()
-    .getByRole('link', { name: /Prüfen/ })
-    .click();
+  await page.getByTestId('queue-row').first().getByTestId('queue-link').click();
   const original = await onReviewScreen(page);
   await page.keyboard.press('c');
   const dialog = page.getByRole('dialog', { name: 'Relation korrigieren' });
@@ -422,6 +427,7 @@ test('correct: another endpoint becomes a manual relation; the timeline links bo
 
   await page.goto(`/projects/${PROJECT}/review/${original}`);
   await onReviewScreen(page, original);
+  await page.getByTestId('review-history').locator(':scope > summary').click();
   const reject = page.locator('[data-testid=timeline-entry][data-verdict=reject]');
   await expect(reject).toContainText('Der Vorgang endet beim anderen Empfänger.');
   await reject.getByRole('link', { name: /Korrigiert durch/ }).scrollIntoViewIfNeeded();
@@ -429,6 +435,7 @@ test('correct: another endpoint becomes a manual relation; the timeline links bo
   await reject.getByRole('link', { name: /Korrigiert durch/ }).click();
   await onReviewScreen(page);
   await expect(page.getByTestId('review-details')).toContainText('Manuell');
+  await page.getByTestId('review-history').locator(':scope > summary').click();
   await expect(
     page.locator('[data-testid=timeline-entry][data-verdict=accept]').getByRole('link'),
   ).toContainText(original);
@@ -465,15 +472,15 @@ test("an agent's no-link: an objection in the queue, flagged in the bulk dialog,
   await expect(queued.getByTestId('queue-no-link')).toHaveText('Einwand');
 
   await page.goto(`/projects/${PROJECT}/review`);
-  await page.locator('[data-testid=bulk-open][data-tier=key]').click();
+  await page.getByTestId('bulk-open').click();
   const dialog = page.getByTestId('bulk-dialog');
   await expect(dialog).toBeVisible();
+  // flagged: behind „Genauer ansehen“, no checkbox, decided one by one (UX5)
+  await dialog.getByTestId('bulk-flagged').locator('summary').click();
   const row = dialog.locator(`[data-testid=bulk-row][data-relation-id=${noLinkRelationId}]`);
   await expect(row).toHaveAttribute('data-flagged', 'true');
-  await expect(row.locator('[data-flag=agent-no-link]')).toHaveText(
-    `agent:${AGENT_NAME} sieht keinen Zusammenhang: „${NO_LINK_REASON}“`,
-  );
-  await expect(row.getByRole('checkbox')).toHaveAttribute('aria-checked', 'false');
+  await expect(row.getByTestId('generic-flag')).toContainText('Einwand');
+  await expect(row.getByRole('checkbox')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Abbrechen' }).click();
   await expect(dialog).toHaveCount(0);
 
@@ -488,18 +495,27 @@ test("an agent's no-link: an objection in the queue, flagged in the bulk dialog,
   expect((await relationOf(noLinkRelationId)).status).toBe('proposed');
 });
 
-test('bulk accept of the key tier with generic names flagged', async ({ page }) => {
+test('bulk accept of „Gleicher Name“: the unremarkable ones, the flagged ones left (UX5)', async ({
+  page,
+}) => {
   await page.goto(`/projects/${PROJECT}/review`);
-  await page.locator('[data-testid=bulk-open][data-tier=key]').click();
+  const open = page.getByTestId('bulk-open');
+  const offered = Number(/^(\d+) unauffällige annehmen …$/.exec(await open.innerText())?.[1]);
+  await open.click();
   const dialog = page.getByTestId('bulk-dialog');
   await expect(dialog).toBeVisible();
   const rows = dialog.getByTestId('bulk-row');
   const total = await rows.count();
   expect(total).toBeGreaterThan(10);
   const flagged = dialog.locator('[data-testid=bulk-row][data-flagged=true]');
-  await expect(flagged.first()).toBeVisible();
-  await expect(dialog.getByTestId('generic-flag').first()).toBeVisible();
   const nFlagged = await flagged.count();
+  // the button's count is the default selection: every unflagged pair
+  expect(offered).toBe(total - nFlagged);
+  await expect(dialog.getByTestId('bulk-summary')).toHaveText(
+    `${offered} von ${offered} ausgewählt`,
+  );
+  await dialog.getByTestId('bulk-flagged').locator('summary').click();
+  await expect(dialog.getByTestId('generic-flag').first()).toBeVisible();
   await shot(page, 'm2-03-bulk');
   await dialog.getByRole('button', { name: new RegExp(`^${total - nFlagged} annehmen$`) }).click();
   await expect(

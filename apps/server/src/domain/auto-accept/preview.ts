@@ -17,8 +17,18 @@
  * process fires. Pipeline proposals count as current when made, and endpoint
  * changes in between are not reconstructed; the placements' other-agent-unsure
  * safeguard cannot be rebuilt either (`placement_input` is mutable memory):
- * documented approximations. The outcome is the first human decision that no
- * rule recorded; without one, an item counts as corrected when a human
+ * documented approximations. A rule for derived calls (M6 S2c-3) fires at
+ * the rule tier's proposals of unique calls from derived models instead,
+ * and the replay reads the caller's declared kind, converter, agent upload
+ * (for every rule: no rule accepts a call of an agent token's upload) and
+ * amendment conflict from the caller's current head, not from the
+ * revision the proposal was made under (an approximation: a caller
+ * re-imported with another declaration since replays as it is now). In the
+ * same way, for every rule, a subject with an endpoint in a model whose
+ * current head declares `reconstructed` or `as-told` never fires (owner
+ * decision 30 (2), `reconstructed-endpoint`); it still counts among the
+ * decided items. The outcome is the first human decision that no rule
+ * recorded; without one, an item counts as corrected when a human
  * accepted a competitor of it (another target of its call element, another
  * step of its process); acceptances an auto-accept rule recorded and nobody
  * reviewed are no ground truth and are counted apart.
@@ -26,9 +36,12 @@
 import {
   AUTO_ACCEPT_BLOCK_REASONS,
   AUTO_ACCEPT_CURVE,
+  DERIVED_CALL_CONFIDENCE,
   type AutoAcceptBlockReason,
   type AutoAcceptBlockedCount,
   type AutoAcceptCurvePoint,
+  type AutoAcceptDerivedGroup,
+  type AutoAcceptDerivedKind,
   type AutoAcceptItem,
   type AutoAcceptPreviewHistory,
   type DeclaredProcedure,
@@ -48,21 +61,76 @@ import { currentStances, recomputeStatus, sameProcedure, type StanceView } from 
 import { recomputePlacementStatus } from '../value-chain/placement-state.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import {
+  CALL_TAKEN,
+  competesWithCall,
+  derivedCallView,
   evaluatePlacementAutoAccept,
   evaluateRelationAutoAccept,
+  hasReconstructedEndpoint,
+  isDerivedCallProposal,
   ruleMatches,
   triggerOf,
   type AutoAcceptRuleRev,
   type AutoAcceptVerdict,
+  type CallerTrust,
+  type DerivedCallView,
+  type EndpointTrust,
   type HistoryView,
+  type TriggerView,
 } from './evaluate.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const isAgentProposal = (a: StanceView) => a.sourceKind === 'agent' && a.kind === 'proposal';
+
+/**
+ * The proposals a rule may fire at (M6 S2c-3): for an agent rule the agents'
+ * proposals, for a rule for derived calls the rule tier's proposals of unique
+ * calls from derived models on a relation of `relationType`.
+ */
+function triggersOf(
+  rule: AutoAcceptRuleRev,
+  relationType: string,
+): (a: StanceView & { rationale?: string | null }) => boolean {
+  return rule.proposedBy === 'rule'
+    ? (a) => isDerivedCallProposal({ type: relationType }, a)
+    : isAgentProposal;
+}
+
+/**
+ * The trigger view of an assertion on `relation` for `rule`: with the
+ * caller's {@link DerivedCallView} for a rule for derived calls (read from
+ * the caller's current head), else without; for every rule, whether the
+ * call's caller was uploaded with an agent token (`agent-upload`, owner
+ * decision 28 (1)).
+ */
+function viewFor(
+  rule: AutoAcceptRuleRev,
+  relation: { type: string },
+  derived: DerivedCallView | null,
+): (a: Parameters<typeof triggerOf>[0], current: boolean) => TriggerView {
+  const agentUploaded = relation.type === 'call' && (derived?.agentUpload ?? false);
+  return (a, current) =>
+    triggerOf(a, current, rule.proposedBy === 'rule' ? derived : null, agentUploaded);
+}
 const marked = (a: StanceView) => (a.autoAcceptRuleId ?? null) !== null;
 const asks = (a: HistoryView) => a.question !== null && a.question.trim() !== '';
-const CALL_TAKEN: ReadonlySet<string> = new Set(['proposed', 'held', 'accepted']);
+
+/**
+ * The relations that can compete with a call relation for its call element,
+ * by the element: every `call` and `manual` relation leaving it (a manual
+ * one competes when it goes to another target, M6 S5c-1; `competesWithCall`).
+ */
+function byCallElement<R extends { type: string; fromRef: string }>(
+  relations: readonly R[],
+): Map<string, R[]> {
+  const out = new Map<string, R[]>();
+  for (const r of relations) {
+    if (r.type !== 'call' && r.type !== 'manual') continue;
+    out.set(r.fromRef, [...(out.get(r.fromRef) ?? []), r]);
+  }
+  return out;
+}
 
 /** The relation side of a project as the preview and "apply" read it. */
 export interface RelationSide {
@@ -77,6 +145,13 @@ export interface RelationSide {
   heads: ReadonlyMap<string, string>;
   /** The procedure relations claims name. */
   procedure: DeclaredProcedure;
+  /**
+   * Every live model's trust by key (M6 S2c-3, `trust.ts` `trustByModel`):
+   * what a rule for derived calls reads of a caller, and every rule of an
+   * endpoint's declared derivation (owner decision 30 (2)), from its current
+   * head.
+   */
+  trust: ReadonlyMap<string, CallerTrust>;
 }
 
 /** The placement side of a project's chain as the preview and "apply" read it. */
@@ -95,6 +170,12 @@ export interface PlacementSide {
   processDigests: ReadonlyMap<string, string>;
   /** The procedure placement claims name. */
   procedure: DeclaredProcedure;
+  /**
+   * Every live model's declared derivation by key (`trust.ts`
+   * `trustByModel`, from its current head): no owner's rule places a process
+   * of a `reconstructed` or `as-told` model (owner decision 30 (2)).
+   */
+  trust: ReadonlyMap<string, EndpointTrust>;
 }
 
 /** An open proposal a rule accepts now, with the proposal that meets it. */
@@ -123,8 +204,9 @@ function criteriaWithout(rule: AutoAcceptRuleRev): AutoAcceptRuleRev {
 }
 
 /**
- * The live agent proposal of a subject that would trigger the rule: among
- * those matching its criteria, the current ones first, then the highest
+ * The live proposal of a subject that would trigger the rule (an agent's, or
+ * for a rule for derived calls the rule tier's, M6 S2c-3): among those
+ * matching its criteria, the current ones first, then the highest
  * confidence, then the earliest.
  */
 function pickTrigger<A extends StoredAssertion | StoredPlacementAssertion>(
@@ -132,10 +214,12 @@ function pickTrigger<A extends StoredAssertion | StoredPlacementAssertion>(
   rule: AutoAcceptRuleRev,
   subject: { kind: 'relation' | 'placement'; relationType?: string },
   isCurrentProposal: (a: A) => boolean,
+  view: (a: A, current: boolean) => TriggerView = (a, current) => triggerOf(a, current),
 ): { trigger: A; current: boolean } | null {
+  const isTrigger = triggersOf(rule, subject.relationType ?? '');
   const matching = currentStances(history)
-    .filter(isAgentProposal)
-    .filter((a) => ruleMatches(rule, triggerOf(a, true), subject))
+    .filter(isTrigger)
+    .filter((a) => ruleMatches(rule, view(a, true), subject))
     .map((a) => ({ trigger: a, current: isCurrentProposal(a) }))
     .sort(
       (x, y) =>
@@ -171,11 +255,7 @@ export function openRelationCandidates(
   rule: AutoAcceptRuleRev,
 ): OpenOutcome<OpenRelation> {
   const noLinks = liveNoLinkCounts(side.noLinks);
-  const callsFrom = new Map<string, { id: string; status: string }[]>();
-  for (const r of side.relations) {
-    if (r.type !== 'call') continue;
-    callsFrom.set(r.fromRef, [...(callsFrom.get(r.fromRef) ?? []), r]);
-  }
+  const callsFrom = byCallElement(side.relations);
   const accept: OpenRelation[] = [];
   const blocked = new Map<AutoAcceptBlockReason, number>();
   const ordered = [...side.relations]
@@ -188,6 +268,7 @@ export function openRelationCandidates(
     );
   for (const relation of ordered) {
     const history = side.histories.get(relation.id) ?? [];
+    const view = viewFor(rule, relation, derivedCallView(relation.fromRef, side.trust));
     const picked = pickTrigger(
       history,
       rule,
@@ -200,15 +281,20 @@ export function openRelationCandidates(
           side.heads,
           side.procedure,
         ),
+      view,
     );
     if (!picked) continue;
     const verdict = evaluateRelationAutoAccept({
       relation,
       history,
-      trigger: triggerOf(picked.trigger, picked.current),
+      trigger: view(picked.trigger, picked.current),
       liveNoLinks: noLinks.get(naturalKey(relation.type, relation.fromRef, relation.toRef)) ?? 0,
-      competingCall: (callsFrom.get(relation.fromRef) ?? []).some(
-        (r) => r.id !== relation.id && CALL_TAKEN.has(r.status),
+      competingCall: (callsFrom.get(relation.fromRef) ?? []).some((r) =>
+        competesWithCall(relation, r),
+      ),
+      reconstructedEndpoint: hasReconstructedEndpoint(
+        [relation.fromRef, relation.toRef],
+        side.trust,
       ),
       rules: [rule],
     });
@@ -270,6 +356,7 @@ export function openPlacementCandidates(
             current: row.inputHash === side.hashOf(placement.processRef),
           }
         : null,
+      reconstructedEndpoint: hasReconstructedEndpoint([placement.processRef], side.trust),
       rules: [rule],
     });
     if (verdict.accept) accept.push({ placement, trigger: picked.trigger, rule: verdict.rule });
@@ -303,6 +390,7 @@ export function relationItem(o: OpenRelation): AutoAcceptItem {
     step: null,
     process: null,
     triggerId: trigger.id,
+    proposedBy: trigger.sourceKind === 'rule' ? 'rule' : 'agent',
     agent: { principalId: trigger.principalId, handle: trigger.handle },
     llmModel: trigger.declared?.llmModel ?? null,
     tier: trigger.tier ?? 'semantic',
@@ -325,6 +413,7 @@ export function placementItem(valueChainKey: string, o: OpenPlacement): AutoAcce
     step: placement.elementId,
     process: placement.processRef,
     triggerId: trigger.id,
+    proposedBy: 'agent',
     agent: { principalId: trigger.principalId, handle: trigger.handle },
     llmModel: trigger.declared?.llmModel ?? null,
     tier: trigger.tier ?? 'semantic',
@@ -361,9 +450,10 @@ const isHumanDecision = (a: StanceView) =>
 function outcomeOf(
   history: readonly HistoryEntry[],
   competitors: readonly (readonly StanceView[])[] = [],
+  isTrigger: (a: HistoryEntry) => boolean = isAgentProposal,
 ): Pick<Replayed, 'decided' | 'outcome'> {
   const decision = history.find(isHumanDecision);
-  const firstProposal = history.find(isAgentProposal)?.seq;
+  const firstProposal = history.find(isTrigger)?.seq;
   const decided =
     decision !== undefined && firstProposal !== undefined && firstProposal < decision.seq;
   if (!decision?.verdict) {
@@ -416,7 +506,9 @@ const firesAlone =
  * call is accepted from then on (until a human decides it), so a later call
  * from the same element is a competing call and the rule never fires on it.
  * Calls with competitors are therefore replayed together, per minimum
- * confidence, in seq order.
+ * confidence, in seq order. A manual relation from the call element to
+ * another target competes as it stood then (M6 S5c-1), and a human's manual
+ * link after the proposal counts as a correction.
  */
 function replayRelations(
   side: RelationSide,
@@ -426,9 +518,17 @@ function replayRelations(
   const criteria = criteriaWithout(rule);
   const histories = new Map<string, StoredAssertion[]>();
   for (const r of side.relations) histories.set(r.id, sortedBySeq(side.histories.get(r.id) ?? []));
-  const callsFrom = new Map<string, string[]>();
+  const callsFrom = byCallElement(side.relations);
+  // Per call relation, the relations competing for its element (whatever their status then).
+  const competitorsOf = new Map<string, string[]>();
   for (const r of side.relations) {
-    if (r.type === 'call') callsFrom.set(r.fromRef, [...(callsFrom.get(r.fromRef) ?? []), r.id]);
+    if (r.type !== 'call') continue;
+    competitorsOf.set(
+      r.id,
+      (callsFrom.get(r.fromRef) ?? [])
+        .filter((o) => competesWithCall(r, { ...o, status: 'accepted' }))
+        .map((o) => o.id),
+    );
   }
   const noLinksOf = new Map<string, NoLinkHistoryRecord[]>();
   for (const n of side.noLinks) {
@@ -447,21 +547,30 @@ function replayRelations(
     const history = histories.get(relation.id) ?? [];
     const firstHuman = history.find((a) => a.sourceKind === 'human')?.seq ?? Infinity;
     const key = naturalKey(relation.type, relation.fromRef, relation.toRef);
-    const others = (relation.type === 'call' ? (callsFrom.get(relation.fromRef) ?? []) : []).filter(
-      (id) => id !== relation.id,
-    );
+    const others = competitorsOf.get(relation.id) ?? [];
+    const isTrigger = triggersOf(rule, relation.type);
+    // The caller as its current head declares it (the documented approximation).
+    const derived = derivedCallView(relation.fromRef, side.trust);
+    const view = viewFor(rule, relation, derived);
+    // Likewise the ends' declared derivation (owner decision 30 (2)).
+    const unseen = hasReconstructedEndpoint([relation.fromRef, relation.toRef], side.trust);
     const candidates: Candidate[] = [];
     for (const p of history) {
       if (p.seq >= firstHuman) break;
-      if (!isAgentProposal(p)) continue;
+      if (!isTrigger(p)) continue;
       if (
-        !ruleMatches(criteria, triggerOf(p, true), {
+        !ruleMatches(criteria, view(p, true), {
           kind: 'relation',
           relationType: relation.type,
         })
       ) {
         continue;
       }
+      // No rule accepts a call an agent token's upload makes (decision 28 (1)).
+      if (relation.type === 'call' && derived?.agentUpload) continue;
+      // Nor anything on a reconstructed or as-told model (decision 30 (2)).
+      if (unseen) continue;
+      if (rule.proposedBy === 'rule' && derived?.amendmentConflict) continue;
       const prefix = upTo(history, p.seq);
       if (recomputeStatus(prefix).status !== 'proposed') continue;
       if (others.some((id) => takenInReality(id, p.seq))) continue;
@@ -482,8 +591,9 @@ function replayRelations(
   const firedAt = new Map<number, Set<string>>();
   for (const t of thresholds) {
     const fired = new Set<string>();
-    for (const ids of callsFrom.values()) {
-      if (ids.length < 2) continue;
+    for (const group of callsFrom.values()) {
+      const ids = group.filter((r) => r.type === 'call').map((r) => r.id);
+      if (!ids.some((id) => (competitorsOf.get(id) ?? []).length > 0)) continue;
       const firing = new Map<string, number>();
       const events = ids
         .flatMap((id) => (candidatesOf.get(id) ?? []).filter((c) => c.confidence >= t))
@@ -500,7 +610,7 @@ function replayRelations(
       };
       for (const c of events) {
         if (firing.has(c.id)) continue;
-        if (ids.some((id) => id !== c.id && takenAt(id, c.seq))) continue;
+        if ((competitorsOf.get(c.id) ?? []).some((id) => takenAt(id, c.seq))) continue;
         firing.set(c.id, c.seq);
       }
       for (const id of firing.keys()) fired.add(id);
@@ -510,12 +620,7 @@ function replayRelations(
 
   return replayed.map((relation) => {
     const history = histories.get(relation.id) ?? [];
-    const competitors =
-      relation.type === 'call'
-        ? (callsFrom.get(relation.fromRef) ?? [])
-            .filter((id) => id !== relation.id)
-            .map((id) => histories.get(id) ?? [])
-        : [];
+    const competitors = (competitorsOf.get(relation.id) ?? []).map((id) => histories.get(id) ?? []);
     const candidates = candidatesOf.get(relation.id) ?? [];
     return {
       fires:
@@ -525,6 +630,7 @@ function replayRelations(
       ...outcomeOf(
         history.map((a) => ({ ...a, linked: a.linkedRelationId })),
         competitors,
+        triggersOf(rule, relation.type),
       ),
     };
   });
@@ -550,6 +656,11 @@ function replayPlacements(side: PlacementSide, rule: AutoAcceptRuleRev): Replaye
   // 1. Per process, the proposals that pass the subject's and the process's own checks.
   const candidatesOf = new Map<string, Candidate[]>();
   for (const [processRef, process] of byProcess) {
+    // A process of a reconstructed or as-told model (its current head) never fires (30 (2)).
+    if (hasReconstructedEndpoint([processRef], side.trust)) {
+      candidatesOf.set(processRef, []);
+      continue;
+    }
     const firstHuman = Math.min(
       ...process.map(
         (q) => (histories.get(q.id) ?? []).find((a) => a.sourceKind === 'human')?.seq ?? Infinity,
@@ -610,6 +721,103 @@ function replayPlacements(side: PlacementSide, rule: AutoAcceptRuleRev): Replaye
       ),
     };
   });
+}
+
+/** A source of derived calls a rule can name: the declared kind and, for `converted`, the converter. */
+function groupOf(
+  derived: DerivedCallView | null,
+): { derivedKind: AutoAcceptDerivedKind; converter: string | null } | null {
+  if (!derived) return null;
+  const kind = derived.derivedKind ?? 'none';
+  if (kind === 'export' || kind === 'none') return { derivedKind: kind, converter: null };
+  if (kind === 'converted' && derived.converter !== null) {
+    return { derivedKind: kind, converter: derived.converter };
+  }
+  // Reconstructed, as told (decision 28 (1)) or a conversion without converter: no rule names it.
+  return null;
+}
+
+const KIND_ORDER: Readonly<Record<AutoAcceptDerivedKind, number>> = {
+  export: 0,
+  converted: 1,
+  none: 2,
+};
+
+/**
+ * The unique calls from derived models by declared source (M6 S2c-3,
+ * `AutoAcceptPreview.derivedGroups`), whatever the criteria: per source a
+ * rule can name (export, converted per converter, none; the caller as its
+ * current head declares it), the open proposals a rule naming it would
+ * accept now and those a safeguard blocks (a callee declared
+ * `reconstructed` or `as-told` among them), and such calls a human decided
+ * so far (the first unmarked human decision after the rule tier's first
+ * proposal: accepted, or rejected and corrected).
+ */
+export function derivedGroups(side: RelationSide): AutoAcceptDerivedGroup[] {
+  const noLinks = liveNoLinkCounts(side.noLinks);
+  const callsFrom = byCallElement(side.relations);
+  const groups = new Map<string, AutoAcceptDerivedGroup>();
+  for (const relation of side.relations) {
+    if (relation.type !== 'call') continue;
+    const history = side.histories.get(relation.id) ?? [];
+    const isTrigger = (a: StoredAssertion) => isDerivedCallProposal(relation, a);
+    const first = history.find(isTrigger);
+    if (!first) continue;
+    const derived = derivedCallView(relation.fromRef, side.trust);
+    const source = groupOf(derived);
+    if (!source) continue;
+    const id = `${source.derivedKind}\u0000${source.converter ?? ''}`;
+    const group = groups.get(id) ?? { ...source, open: 0, blocked: 0, accepted: 0, rejected: 0 };
+    groups.set(id, group);
+    const live = currentStances(history).find(isTrigger);
+    if (relation.status === 'proposed' && live) {
+      const rule: AutoAcceptRuleRev = {
+        ruleId: 'aar_00000000000000000000000000',
+        revision: 1,
+        kind: 'relation',
+        name: '',
+        enabled: true,
+        tier: 'key',
+        minConfidence: DERIVED_CALL_CONFIDENCE,
+        relationType: 'call',
+        agentPrincipalId: null,
+        llmModel: null,
+        includeAdHoc: false,
+        proposedBy: 'rule',
+        derivedKind: source.derivedKind,
+        converter: source.converter,
+        authorId: live.principalId,
+        authorClientId: null,
+        authorIsOwner: true,
+        order: 0,
+      };
+      const verdict = evaluateRelationAutoAccept({
+        relation,
+        history,
+        trigger: triggerOf(live, true, derived),
+        liveNoLinks: noLinks.get(naturalKey(relation.type, relation.fromRef, relation.toRef)) ?? 0,
+        competingCall: (callsFrom.get(relation.fromRef) ?? []).some((r) =>
+          competesWithCall(relation, r),
+        ),
+        reconstructedEndpoint: hasReconstructedEndpoint(
+          [relation.fromRef, relation.toRef],
+          side.trust,
+        ),
+        rules: [rule],
+      });
+      if (verdict.accept) group.open++;
+      else group.blocked++;
+      continue;
+    }
+    const decision = history.find((a) => isHumanDecision(a) && a.seq > first.seq);
+    if (decision?.verdict === 'accept') group.accepted++;
+    else if (decision?.verdict === 'reject') group.rejected++;
+  }
+  return [...groups.values()].sort(
+    (a, b) =>
+      KIND_ORDER[a.derivedKind] - KIND_ORDER[b.derivedKind] ||
+      byCodePoint(a.converter ?? '', b.converter ?? ''),
+  );
 }
 
 const precisionOf = (accepted: number, rejected: number, corrected: number): number | null =>

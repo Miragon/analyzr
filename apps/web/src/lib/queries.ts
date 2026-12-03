@@ -3,6 +3,7 @@ import {
   getLandscape,
   getPlacementAssertions,
   getProject,
+  getProjectSummary,
   getRelation,
   getRelationAssertions,
   getRevisionContent,
@@ -11,11 +12,13 @@ import {
   getValueChainContent,
   getValueChainStep,
   listAgentTokens,
+  listAmendments,
   listAnalyses,
   listAutoAcceptRules,
   listAutoAccepted,
   listModels,
   listNoLinks,
+  listOpenQuestions,
   listPlacements,
   listProjects,
   listUnplacedProcesses,
@@ -33,10 +36,14 @@ import type {
   AutoAcceptRuleList,
   Landscape,
   Model,
+  ModelAmendment,
   NoLink,
+  OpenQuestion,
+  OpenQuestionTotals,
   Placement,
   PlacementAssertion,
   Project,
+  ProjectSummary,
   Relation,
   RelationAssertion,
   RevisionFacts,
@@ -57,8 +64,11 @@ import { revisionOfEtag } from './value-chain';
  */
 export const keys = {
   health: ['health'] as const,
+  me: ['me'] as const,
   projects: ['projects'] as const,
   project: (project: string) => ['project', project] as const,
+  // The projects list's counts (UX9): under the project, so its writes refresh them.
+  projectSummary: (project: string) => ['project', project, 'summary'] as const,
   models: (project: string) => ['project', project, 'models'] as const,
   landscape: (project: string) => ['project', project, 'landscape'] as const,
   noLinks: (project: string) => ['project', project, 'no-links'] as const,
@@ -89,6 +99,15 @@ export const keys = {
     ['project', project, 'auto-accept', 'apply-dry-run', ruleId, revision] as const,
   autoAcceptRevokeDryRun: (project: string, selection: AutoAcceptRevocationBody) =>
     ['project', project, 'auto-accept', 'revoke-dry-run', selection] as const,
+  // Open questions (M6 S4): computed on read by the server, so under the project as well.
+  openQuestionSummary: (project: string) =>
+    ['project', project, 'open-questions', 'summary'] as const,
+  openQuestions: (project: string) => ['project', project, 'open-questions', 'all'] as const,
+  modelOpenQuestions: (project: string, modelKey: string) =>
+    ['project', project, 'open-questions', 'model', modelKey] as const,
+  heldOpenQuestions: (project: string) => ['project', project, 'open-questions', 'held'] as const,
+  // Model amendments (M6 S5c-2): the models table's mark.
+  amendments: (project: string) => ['project', project, 'amendments'] as const,
   // Revisions are immutable: keyed by revision id, cached for good.
   facts: (revisionId: string) => ['revision', revisionId, 'facts'] as const,
   content: (revisionId: string) => ['revision', revisionId, 'content'] as const,
@@ -107,7 +126,7 @@ export const healthQuery = queryOptions({
 });
 
 /** Follows `nextCursor` until the list is complete (M1 projects stay small). */
-async function allPages<T>(
+export async function allPages<T>(
   page: (cursor: string | undefined) => Promise<{ items: T[]; nextCursor: string | null }>,
 ): Promise<T[]> {
   const items: T[] = [];
@@ -132,6 +151,17 @@ export const projectQuery = (project: string) =>
   queryOptions({
     queryKey: keys.project(project),
     queryFn: (): Promise<Project> => unwrap(getProject({ client: api, path: { project } })),
+  });
+
+/**
+ * A project's open work and its latest change (`GET …/summary`, UX9): the
+ * projects list's „Offen für dich“ and „Zuletzt geändert“, one call per row.
+ */
+export const projectSummaryQuery = (project: string) =>
+  queryOptions({
+    queryKey: keys.projectSummary(project),
+    queryFn: (): Promise<ProjectSummary> =>
+      unwrap(getProjectSummary({ client: api, path: { project } })),
   });
 
 export const modelsQuery = (project: string) =>
@@ -379,4 +409,98 @@ export const autoAcceptRevokeDryRunQuery = (project: string, selection: AutoAcce
       ),
     staleTime: 0,
     gcTime: 0,
+  });
+
+// ------------------------------------------------------------ open questions (M6 S4)
+
+/** The open questions' counts the shell needs (UX2a): `totals` per group and `askByModel`. */
+export interface OpenQuestionSummary {
+  totals: OpenQuestionTotals;
+  /** „Zu klären“ per model whose subject is neither a relation nor a placement („Offene Punkte“). */
+  askByModel: Readonly<Record<string, number>>;
+}
+
+/**
+ * The counts of the open questions in one call (UX-SIMPLIFICATION.md §2.4,
+ * §2.5): the first item of `group=ask` with `state=open`, whose page carries
+ * `totals` (every group, under every filter but `group`) and `askByModel`;
+ * the badge „Offene Fragen“ is `totals.ask`.
+ */
+export const openQuestionSummaryQuery = (project: string) =>
+  queryOptions({
+    queryKey: keys.openQuestionSummary(project),
+    queryFn: async (): Promise<OpenQuestionSummary> => {
+      const page = await unwrap(
+        listOpenQuestions({
+          client: api,
+          path: { project },
+          query: { state: 'open', group: ['ask'], limit: 1 },
+        }),
+      );
+      return { totals: page.totals, askByModel: page.askByModel };
+    },
+  });
+
+/**
+ * Every open question with its answers (M6 S5a), in the server's order
+ * (questions, then the value chain findings, then informational items, each
+ * by `unlocks` descending); the tab filters them itself with the server's
+ * rules, so its filters are instant and its options can count.
+ */
+export const openQuestionsQuery = (project: string) =>
+  queryOptions({
+    queryKey: keys.openQuestions(project),
+    queryFn: (): Promise<OpenQuestion[]> =>
+      allPages((cursor) =>
+        unwrap(
+          listOpenQuestions({
+            client: api,
+            path: { project },
+            query: { limit: MAX_PAGE_LIMIT, cursor },
+          }),
+        ),
+      ),
+  });
+
+/**
+ * The open questions touching a model or a model below it as a folder (the
+ * server's `modelKey` filter, `state=open`): „Zu klären“ as the model view's
+ * cards (UX2b), the agents' questions for its one link to them (they sit on
+ * their proposals) and the informational items for its closed „Zur
+ * Information“ (decision 24.8: summaries read-only in the model view too);
+ * the model view keeps those of the model itself.
+ */
+export const modelOpenQuestionsQuery = (project: string, modelKey: string) =>
+  queryOptions({
+    queryKey: keys.modelOpenQuestions(project, modelKey),
+    queryFn: (): Promise<OpenQuestion[]> =>
+      allPages((cursor) =>
+        unwrap(
+          listOpenQuestions({
+            client: api,
+            path: { project },
+            query: {
+              modelKey,
+              state: 'open',
+              group: ['ask', 'agent', 'info'],
+              limit: MAX_PAGE_LIMIT,
+              cursor,
+            },
+          }),
+        ),
+      ),
+  });
+
+// ------------------------------------------------------------ model amendments (M6 S5c-2)
+
+/**
+ * Every model amendment of the project with its state (oldest first): the
+ * models table marks the models whose head an amendment wrote, and the tab
+ * offers the change list once there is one.
+ */
+export const amendmentsQuery = (project: string) =>
+  queryOptions({
+    queryKey: keys.amendments(project),
+    queryFn: async (): Promise<ModelAmendment[]> =>
+      (await unwrap(listAmendments({ client: api, path: { project } }))).items,
   });

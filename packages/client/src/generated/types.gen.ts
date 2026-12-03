@@ -389,6 +389,17 @@ export type CreateProjectBody = {
 };
 
 /**
+ * A project's open work and the time of its latest change.
+ */
+export type ProjectSummary = {
+  lastEventAt: Timestamp;
+  reviewItems: number;
+  openPlacements: number;
+  ask: number;
+  pairsToJudge: number;
+};
+
+/**
  * A page of Model items.
  */
 export type ModelPage = {
@@ -409,6 +420,9 @@ export type Model = {
   engine: Engine | null;
   stage: ModelStage;
   openItems: number;
+  source: ModelSourceSummary | null;
+  identity: ModelIdentity | null;
+  trust: ModelTrustSummary | null;
   updatedAt: Timestamp;
 };
 
@@ -439,12 +453,309 @@ export type ModelStage =
   | 'incorporated';
 
 /**
+ * A model's declared provenance in short.
+ */
+export type ModelSourceSummary = {
+  system: SourceSystem;
+  derived: DerivedKind | null;
+  exportedAt: ExportedAt | null;
+};
+
+/**
+ * Source system of a bundle: a lowercase slug such as `signavio` or `aris`.
+ */
+export type SourceSystem = string;
+
+/**
+ * How a file was derived (declared).
+ */
+export type DerivedKind = 'export' | 'converted' | 'reconstructed' | 'as-told';
+
+/**
+ * ISO 8601 date-time of the export (declared).
+ */
+export type ExportedAt = string;
+
+/**
+ * Where a model lives in its source tool, as the newest import declared it.
+ */
+export type ModelIdentity = {
+  system: SourceSystem;
+  externalId: string | null;
+  externalPath: string | null;
+  url: string | null;
+};
+
+/**
+ * A model's trust class in short.
+ */
+export type ModelTrustSummary = {
+  class: TrustClass;
+  reasons: Array<TrustReason>;
+  derivedKind: DerivedKind | null;
+  converter: string | null;
+};
+
+/**
+ * Trust class of an uploaded revision.
+ */
+export type TrustClass = 'modelled' | 'derived';
+
+/**
+ * Why an uploaded revision is derived.
+ */
+export type TrustReason = 'no-engine' | 'agent-upload' | 'converted' | 'reconstructed' | 'as-told';
+
+/**
+ * What an import or a deletion would change.
+ */
+export type ImportImpact = {
+  files: Array<ImpactFile>;
+  acceptedCalls: {
+    count: number;
+    items: Array<ImpactRelation>;
+  };
+  callsProposed: ImpactProposedCalls;
+  autoAcceptedCalls?: ImpactAutoAcceptedCalls;
+  proposalsAdded: {
+    count: number;
+    items: Array<ImpactRelation>;
+  };
+  proposalsWithdrawn: {
+    count: number;
+    items: Array<ImpactRelation>;
+  };
+  endpointsChanged: {
+    count: number;
+    items: Array<ImpactEndpoint>;
+  };
+  findingsAdded: {
+    count: number;
+    items: Array<Finding>;
+  };
+  findingsResolved: {
+    count: number;
+    items: Array<Finding>;
+  };
+  absentKeys: {
+    count: number;
+    items: Array<ModelKey>;
+  };
+  relationsTasks: ImpactRelationsTasks;
+  /**
+   * Only with a live value chain: accepted placements whose process would turn changed or missing, sorted by process, then step.
+   */
+  placementsChanged?: {
+    count: number;
+    items: Array<ImpactPlacement>;
+  };
+  placementTask?: ImpactPlacementTask;
+};
+
+/**
+ * How a file would change its model.
+ */
+export type ImpactFile = {
+  modelKey: ModelKey;
+  factsChanged: boolean;
+  processesAdded: Array<Ref>;
+  processesRemoved: Array<Ref>;
+  trust: RevisionTrust;
+};
+
+/**
+ * Trust class of an uploaded revision.
+ */
+export type RevisionTrust = {
+  class: TrustClass;
+  reasons: Array<TrustReason>;
+};
+
+/**
+ * A relation by its type and both ends.
+ */
+export type ImpactRelation = {
+  type: RelationType;
+  from: Ref;
+  to: Ref;
+};
+
+/**
+ * Type of a relation between two processes.
+ */
+export type RelationType = 'call' | 'message' | 'signal' | 'trigger' | 'manual';
+
+/**
+ * Unique calls from derived models, proposed, with their totals.
+ */
+export type ImpactProposedCalls = {
+  count: number;
+  items: Array<ImpactProposedCall>;
+  wasAccepted: number;
+  byReason: Array<{
+    reason: TrustReason;
+    count: number;
+  }>;
+};
+
+/**
+ * A unique call from a derived model, proposed.
+ */
+export type ImpactProposedCall = {
+  type: RelationType;
+  from: Ref;
+  to: Ref;
+  wasAccepted: boolean;
+};
+
+/**
+ * Unique calls from derived models auto-accept rules would accept, by rule.
+ */
+export type ImpactAutoAcceptedCalls = {
+  count: number;
+  items: Array<ImpactAutoAcceptedCall>;
+  ofProposed: number;
+  byRule: Array<{
+    ruleId: AutoAcceptRuleId;
+    ruleName: string;
+    count: number;
+  }>;
+};
+
+/**
+ * A unique call from a derived model an auto-accept rule would accept.
+ */
+export type ImpactAutoAcceptedCall = {
+  type: RelationType;
+  from: Ref;
+  to: Ref;
+  ruleId: AutoAcceptRuleId;
+  ruleName: string;
+};
+
+/**
+ * Auto-accept rule id (`aar_` + ULID).
+ */
+export type AutoAcceptRuleId = string;
+
+/**
+ * An accepted relation whose end changes.
+ */
+export type ImpactEndpoint = {
+  type: RelationType;
+  from: Ref;
+  to: Ref;
+  endpointState: 'changed' | 'missing';
+};
+
+/**
+ * A deterministic finding about the landscape.
+ */
+export type Finding = {
+  kind: FindingKind;
+  refs: Array<Ref>;
+  detail: string;
+};
+
+/**
+ * Kind of a deterministic finding.
+ */
+export type FindingKind =
+  | 'unresolved-call'
+  | 'dynamic-call'
+  | 'duplicate-process-id'
+  | 'dangling-throw'
+  | 'unmatched-catch';
+
+/**
+ * The relations tasks the write would queue and cancel, and the pairs agents judge around the queued models.
+ */
+export type ImpactRelationsTasks = {
+  /**
+   * Models whose relations task the write queues, sorted by key.
+   */
+  queued: {
+    count: number;
+    items: Array<ModelKey>;
+  };
+  /**
+   * Open relations tasks the write cancels, the claimed ones first, then by key.
+   */
+  cancelled: {
+    count: number;
+    items: Array<ImpactCancelledTask>;
+  };
+  /**
+   * How many of the cancelled tasks an agent holds (their work is lost), past the cap.
+   */
+  claimed: number;
+  /**
+   * Typed pairs around the queued models that agents judge after the write (assigned candidates and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway.
+   */
+  pairs: number;
+  /**
+   * Of those pairs, the ones whose current agent judgement the write makes non-current (judged again), sorted by type, from and to.
+   */
+  rejudged: {
+    count: number;
+    items: Array<ImpactRelation>;
+  };
+};
+
+/**
+ * An open relations task the write would cancel: claimed means an agent holds it and its work is lost; `claimedBy` (handle) and `assigned` (the pairs its claim was assigned) are null while queued.
+ */
+export type ImpactCancelledTask = {
+  modelKey: ModelKey;
+  state: 'queued' | 'claimed';
+  claimedBy: string | null;
+  assigned: number | null;
+};
+
+/**
+ * An accepted placement whose process would change or go missing: `step` is the element id (`@outside` included), `stepName` its name in the head (null for `@outside`).
+ */
+export type ImpactPlacement = {
+  step: string;
+  stepName: string | null;
+  process: Ref;
+  endpointState: 'changed' | 'missing';
+};
+
+/**
+ * Only with a live value chain: the chain’s placement task after the write (whether it is queued) and how many processes are due, newly due and placed again.
+ */
+export type ImpactPlacementTask = {
+  /**
+   * queued: the write queues the task; open: a queued task waits and its claim shows the new head; deferred: an agent holds the task, its submission queues the follow-up; nothing-due: no process is due; not-triggered: no file changes facts, or a deletion (deletions never queue).
+   */
+  outcome: 'queued' | 'open' | 'deferred' | 'nothing-due' | 'not-triggered';
+  /**
+   * Open processes that are due for placement after the write (while an agent holds the task: those its follow-up offers).
+   */
+  due: number;
+  /**
+   * Of the due processes, those that were not due before the write.
+   */
+  newlyDue: number;
+  /**
+   * Of the newly due processes, those whose input an agent had judged (or judges in the claim it holds): they are placed again.
+   */
+  again: number;
+};
+
+/**
  * Result of uploading one BPMN file.
  */
 export type PutModelResult = {
   outcome: 'created' | 'revised' | 'unchanged';
   model: Model;
   revision: Revision;
+  uploadedRevisionId?: RevisionId;
+  warnings?: Array<ExtractWarning>;
+  warningCount?: number;
+  amendments?: AmendmentCounts;
+  importWarnings?: Array<ImportWarning>;
 };
 
 /**
@@ -472,9 +783,168 @@ export type Sha256Hex = string;
  * Origin of a revision.
  */
 export type RevisionSource = {
-  kind: 'upload' | 'import' | 'seed';
+  kind: 'upload' | 'import' | 'seed' | 'amendment';
   path?: string;
+  uploader?: 'human' | 'agent';
+  manifestSha256?: Sha256Hex;
+  system?: SourceSystem;
+  systemVersion?: string | null;
+  exportedAt?: ExportedAt | null;
+  importer?: ManifestImporter | null;
+  scope?: Array<string>;
+  externalId?: string;
+  externalPath?: string;
+  url?: string;
+  derived?: ManifestDerived;
+  losses?: Array<ManifestLoss>;
+  upstream?: RevisionUpstream;
+  amendments?: Array<AmendmentPlanEntry>;
+  trust?: RevisionTrust;
   [key: string]: unknown;
+};
+
+/**
+ * The program that wrote a bundle (declared).
+ */
+export type ManifestImporter = {
+  name: string;
+  version: string;
+};
+
+/**
+ * How a file was derived (declared).
+ */
+export type ManifestDerived = {
+  kind: DerivedKind;
+  converter?: string | null;
+  llmModel?: string | null;
+  from?: Array<string>;
+};
+
+/**
+ * What a conversion dropped, counted (declared).
+ */
+export type ManifestLoss = {
+  code: LossCode;
+  count: number;
+};
+
+/**
+ * What a conversion dropped: element-dropped, attribute-dropped, link-unresolved, layout-generated, layout-missing, id-rewritten, text-truncated, or a newer converter's code (a lowercase slug, stored as declared).
+ */
+export type LossCode = string;
+
+/**
+ * The uploaded revision an amended revision is computed from.
+ */
+export type RevisionUpstream = {
+  revisionId: RevisionId;
+  rev: number;
+  contentHash: Sha256Hex;
+};
+
+/**
+ * A live amendment and its outcome on the head.
+ */
+export type AmendmentPlanEntry = {
+  id: ModelAmendmentId;
+  elementId: string;
+  op: AmendmentOp;
+  outcome: AmendmentOutcome;
+  reason?: AmendmentConflictReason;
+};
+
+/**
+ * Model amendment id (`mam_` + ULID).
+ */
+export type ModelAmendmentId = string;
+
+/**
+ * Operation of a model amendment.
+ */
+export type AmendmentOp = 'call-target' | 'message-name' | 'event-name' | 'process-documentation';
+
+/**
+ * Where a live amendment stands on the head.
+ */
+export type AmendmentOutcome = 'applied' | 'in-source' | 'conflict';
+
+/**
+ * Why a live amendment is in conflict.
+ */
+export type AmendmentConflictReason = 'element-missing' | 'value-changed' | 'expression';
+
+/**
+ * A non-fatal observation of the fact extractor.
+ */
+export type ExtractWarning = {
+  code: string;
+  message: string;
+  elementId?: string;
+};
+
+/**
+ * What became of a model's live amendments.
+ */
+export type AmendmentCounts = {
+  applied: {
+    count: number;
+    ids: Array<ModelAmendmentId>;
+  };
+  inSource: {
+    count: number;
+    ids: Array<ModelAmendmentId>;
+  };
+  conflicts: {
+    count: number;
+    ids: Array<ModelAmendmentId>;
+  };
+};
+
+/**
+ * A warning about a file against its manifest or the landscape; it was imported.
+ */
+export type ImportWarning = {
+  code: ImportWarningCode;
+  message: string;
+  system?: SourceSystem;
+  externalId?: string;
+  otherKeys?: Array<ModelKey>;
+  previous?: ExternalIdentity;
+  manifestSha256?: Sha256Hex;
+  fileSha256?: Sha256Hex;
+};
+
+/**
+ * Kind of an import warning.
+ */
+export type ImportWarningCode =
+  | 'manifest-sha-mismatch'
+  | 'external-id-moved'
+  | 'external-id-changed'
+  | 'provenance-kept'
+  | 'trust-kept';
+
+/**
+ * A model's identity in its source system.
+ */
+export type ExternalIdentity = {
+  system: SourceSystem;
+  externalId: string;
+};
+
+/**
+ * What uploading one BPMN file would change.
+ */
+export type PutModelDryRunResult = {
+  outcome: 'created' | 'revised' | 'unchanged';
+  modelKey: ModelKey;
+  dryRun: true;
+  warnings?: Array<ExtractWarning>;
+  warningCount?: number;
+  amendments?: AmendmentCounts;
+  importWarnings?: Array<ImportWarning>;
+  impact: ImportImpact;
 };
 
 /**
@@ -507,6 +977,7 @@ export type RevisionFacts = {
  */
 export type ImportResult = {
   files: Array<ImportFileOutcome>;
+  impact?: ImportImpact;
 };
 
 /**
@@ -517,6 +988,12 @@ export type ImportFileOutcome = {
   modelKey: ModelKey | null;
   outcome: 'created' | 'revised' | 'unchanged' | 'failed';
   problem: ApiProblem | null;
+  warnings?: Array<ExtractWarning>;
+  warningCount?: number;
+  amendments?: AmendmentCounts;
+  importWarnings?: Array<ImportWarning>;
+  trust?: RevisionTrust;
+  identityUpdated?: true;
 };
 
 export type ImportModelsBody = {
@@ -524,7 +1001,297 @@ export type ImportModelsBody = {
    * BPMN files; each part’s filename is its path below the import root.
    */
   files: Array<Blob | File>;
+  /**
+   * JSON of an `analyzr-import/1` manifest (`analyzr-import.json`) for these files.
+   */
+  manifest?: string;
 };
+
+/**
+ * The live models with a declared source system.
+ */
+export type ExternalIdList = {
+  items: Array<ExternalIdEntry>;
+};
+
+/**
+ * A live model's identity in its source system.
+ */
+export type ExternalIdEntry = {
+  key: ModelKey;
+  system: SourceSystem;
+  externalId: string | null;
+  externalPath: string | null;
+};
+
+/**
+ * The amendable fields of one element.
+ */
+export type AmendableElement = {
+  modelId: ModelId;
+  modelKey: ModelKey;
+  elementId: string;
+  headRevisionId: RevisionId;
+  headRev: number;
+  uploadedRevisionId: RevisionId;
+  fields: Array<AmendableField>;
+  history: Array<ModelAmendment>;
+};
+
+/**
+ * A field of an element a model amendment can set.
+ */
+export type AmendableField = {
+  op: AmendmentOp;
+  elementId: string;
+  viaElementId: string | null;
+  element: AmendableElementKind;
+  typeLabel: string;
+  fieldLabel: string;
+  value: string | null;
+  uploadedValue: string | null;
+  settable: boolean;
+  reason: AmendmentRefusal | null;
+  live: ModelAmendment | null;
+  readers: Array<Ref>;
+  suggestions: AmendSuggestions;
+};
+
+/**
+ * Kind of element an amendment writes.
+ */
+export type AmendableElementKind =
+  'call' | 'start-event' | 'end-event' | 'process' | 'message' | 'signal' | 'endpoint';
+
+/**
+ * Why a model amendment cannot be recorded.
+ */
+export type AmendmentRefusal =
+  | 'only-open-questions'
+  | 'invalid-value'
+  | 'expression'
+  | 'cmmn-call'
+  | 'has-documentation'
+  | 'wrong-element'
+  | 'element-missing'
+  | 'duplicate-id'
+  | 'redeclared-prefix'
+  | 'unsupported-structure'
+  | 'check-failed'
+  | 'duplicate-amendment'
+  | 'in-source'
+  | 'unknown-ref'
+  | 'not-a-process'
+  | 'same-process'
+  | 'partner-not-paired'
+  | 'not-a-call-target'
+  | 'not-a-message-name';
+
+/**
+ * A targeted amendment of a model field.
+ */
+export type ModelAmendment = {
+  id: ModelAmendmentId;
+  modelId: ModelId;
+  modelKey: ModelKey;
+  elementId: string;
+  viaElementId: string | null;
+  op: AmendmentOp;
+  before: string | null;
+  after: string;
+  baseRevisionId: RevisionId;
+  supersedesId: ModelAmendmentId | null;
+  by: string;
+  sourceKind: 'human';
+  seq: number;
+  at: Timestamp;
+  state: AmendmentState;
+  conflict: AmendmentConflictReason | null;
+  modelDeleted: boolean;
+  withdrawal: ModelAmendmentWithdrawal | null;
+};
+
+/**
+ * State of a model amendment.
+ */
+export type AmendmentState = 'applied' | 'in-source' | 'conflict' | 'withdrawn' | 'superseded';
+
+/**
+ * The end of a model amendment.
+ */
+export type ModelAmendmentWithdrawal = {
+  reason: AmendmentWithdrawalReason;
+  by: string;
+  seq: number;
+  at: Timestamp;
+};
+
+/**
+ * How an amendment ended.
+ */
+export type AmendmentWithdrawalReason = 'withdrawn' | 'superseded';
+
+/**
+ * What the form offers for a field.
+ */
+export type AmendSuggestions = {
+  processes?: Array<AmendProcessSuggestion>;
+  names?: Array<AmendNameSuggestion>;
+  labels?: Array<string>;
+};
+
+/**
+ * A process a call target can name.
+ */
+export type AmendProcessSuggestion = {
+  ref: Ref;
+  processId: string;
+  name: string;
+  modelKey: ModelKey;
+  modelName: string | null;
+  ambiguous: boolean;
+};
+
+/**
+ * A message or signal name of the landscape.
+ */
+export type AmendNameSuggestion = {
+  name: string;
+  endpoints: Array<AmendNameEndpoint>;
+};
+
+/**
+ * An endpoint that throws or catches a name.
+ */
+export type AmendNameEndpoint = {
+  ref: Ref;
+  kind: FactKind;
+  name: string;
+  processName: string | null;
+  modelKey: ModelKey;
+  partner: boolean;
+};
+
+/**
+ * The outcome of an amendment request.
+ */
+export type AmendModelResult = {
+  dryRun: boolean;
+  outcome: 'recorded' | 'unchanged';
+  items: Array<AmendModelItemResult>;
+  model: Model;
+  revision: Revision | null;
+  effect: AmendmentEffect;
+  cost: AmendmentCost;
+};
+
+/**
+ * What became of one amendment.
+ */
+export type AmendModelItemResult = {
+  elementId: string;
+  op: AmendmentOp;
+  outcome: 'recorded' | 'unchanged' | 'not-applicable';
+  reason?: AmendmentRefusal;
+  message?: string;
+  amendmentElementId?: string;
+  after?: string;
+  before?: string | null;
+  amendment?: ModelAmendment;
+  supersedes?: ModelAmendmentId;
+  warnings?: Array<PersonalDataWarning>;
+};
+
+/**
+ * Probable personal data in a text (e-mail, phone, IBAN); a warning, never a block.
+ */
+export type PersonalDataWarning = {
+  kind: 'email' | 'phone' | 'iban';
+  start: number;
+  end: number;
+};
+
+/**
+ * The would-be effect of amendments.
+ */
+export type AmendmentEffect = {
+  findingsResolved: Array<Finding>;
+  findingsAdded: Array<Finding>;
+  accepted: Array<AmendmentEffectRelation>;
+  proposed: Array<AmendmentEffectRelation>;
+  withdrawn: Array<AmendmentEffectRelation>;
+  partnerAccepted: Array<AmendmentEffectRelation>;
+  changed: Array<AmendmentEffectRelation>;
+  retired: Array<AmendmentEffectRelation>;
+};
+
+/**
+ * A relation an amendment affects.
+ */
+export type AmendmentEffectRelation = {
+  relation: RelationId | null;
+  type: RelationType;
+  from: Ref;
+  to: Ref;
+};
+
+/**
+ * Relation id (`rel_` + ULID).
+ */
+export type RelationId = string;
+
+/**
+ * The cost of a new head.
+ */
+export type AmendmentCost = {
+  factsChange: boolean;
+  pairsToRejudge: number;
+  taskClaimed: boolean;
+};
+
+/**
+ * The amendments of one model.
+ */
+export type AmendModelBody = {
+  items: Array<AmendModelItem>;
+};
+
+/**
+ * One amendment of a request.
+ */
+export type AmendModelItem = {
+  elementId: string;
+  op: AmendmentOp;
+  after?: string;
+  target?: Ref;
+  partner?: Ref;
+  replaces?: ModelAmendmentId;
+};
+
+/**
+ * The outcome of a withdrawal.
+ */
+export type WithdrawAmendmentsResult = {
+  result: 'withdrawn' | 'unchanged';
+  amendments: Array<ModelAmendment>;
+  model: Model | null;
+  revision: Revision | null;
+  dryRun?: boolean;
+  cost?: AmendmentCost;
+};
+
+/**
+ * Model amendments.
+ */
+export type ModelAmendmentList = {
+  items: Array<ModelAmendment>;
+  seq: number;
+};
+
+/**
+ * Format of the change list.
+ */
+export type AmendmentExportFormat = 'markdown' | 'csv';
 
 /**
  * The current process landscape of a project.
@@ -569,16 +1336,6 @@ export type Relation = {
   noLinks: Array<RelationNoLink>;
   updatedAt: Timestamp;
 };
-
-/**
- * Relation id (`rel_` + ULID).
- */
-export type RelationId = string;
-
-/**
- * Type of a relation between two processes.
- */
-export type RelationType = 'call' | 'message' | 'signal' | 'trigger' | 'manual';
 
 /**
  * Review status of a relation.
@@ -656,25 +1413,6 @@ export type RelationNoLink = {
 export type NoLinkId = string;
 
 /**
- * A deterministic finding about the landscape.
- */
-export type Finding = {
-  kind: FindingKind;
-  refs: Array<Ref>;
-  detail: string;
-};
-
-/**
- * Kind of a deterministic finding.
- */
-export type FindingKind =
-  | 'unresolved-call'
-  | 'dynamic-call'
-  | 'duplicate-process-id'
-  | 'dangling-throw'
-  | 'unmatched-catch';
-
-/**
  * A page of Relation items.
  */
 export type RelationPage = {
@@ -708,6 +1446,545 @@ export type NoLink = {
   origin: ModelKey;
   reason: string;
   at: Timestamp;
+};
+
+/**
+ * A page of open questions.
+ */
+export type OpenQuestionPage = {
+  items: Array<OpenQuestion>;
+  nextCursor: Cursor | null;
+  total: number;
+  totals: OpenQuestionTotals;
+  askByModel: {
+    [key: string]: number;
+  };
+};
+
+/**
+ * A gap in the landscape, as a question.
+ */
+export type OpenQuestion = {
+  id: OpenQuestionId;
+  kind: OpenQuestionKind;
+  source: OpenQuestionSource;
+  group: OpenQuestionGroup;
+  subject: OpenQuestionSubject;
+  subjectLabel: string;
+  modelKeys: Array<ModelKey>;
+  text: string;
+  detail: string | null;
+  context: string | null;
+  label: string | null;
+  askWho: OpenQuestionAskWho;
+  unlocks: number;
+  refs: Array<Ref>;
+  raisedBy: OpenQuestionRaisedBy;
+  state: OpenQuestionState;
+  answers: Array<OpenQuestionAnswer>;
+  actions: Array<OpenQuestionAction>;
+};
+
+/**
+ * Id of an open question: `q-` + 16 hex characters.
+ */
+export type OpenQuestionId = string;
+
+/**
+ * Kind of an open question.
+ */
+export type OpenQuestionKind =
+  | 'call-target-unknown'
+  | 'call-target-dynamic'
+  | 'duplicate-process-id'
+  | 'message-partner-missing'
+  | 'held'
+  | 'agent-question'
+  | 'placement-unsure'
+  | 'process-without-step'
+  | 'step-without-process'
+  | 'unresolved-link'
+  | 'external-partner'
+  | 'summary-note'
+  | 'unjudged'
+  | 'black-box-partner'
+  | 'unlabelled-boundary'
+  | 'message-without-name'
+  | 'undocumented-process'
+  | 'isolated-process'
+  | 'descriptive-model'
+  | 'amendment-conflict'
+  | 'extractor-loss';
+
+/**
+ * Source of an open question.
+ */
+export type OpenQuestionSource =
+  | 'finding'
+  | 'value-chain-finding'
+  | 'hold'
+  | 'agent-question'
+  | 'unsure'
+  | 'no-link'
+  | 'summary'
+  | 'unjudged'
+  | 'signal'
+  | 'amendment';
+
+/**
+ * Where an open question is worked.
+ */
+export type OpenQuestionGroup = 'ask' | 'agent' | 'proposal' | 'info';
+
+/**
+ * What an open question is about.
+ */
+export type OpenQuestionSubject = {
+  type: OpenQuestionSubjectType;
+  id: string;
+};
+
+/**
+ * Type of the subject of an open question.
+ */
+export type OpenQuestionSubjectType =
+  'ref' | 'process' | 'model' | 'relation' | 'placement' | 'step' | 'value-chain';
+
+/**
+ * Hints at whom to ask; never an assignee.
+ */
+export type OpenQuestionAskWho = {
+  lanes: Array<string>;
+  stepOwners: Array<string>;
+  folder: string | null;
+};
+
+/**
+ * Who raised an open question, and when.
+ */
+export type OpenQuestionRaisedBy = {
+  sourceKind: SourceKind;
+  handle: string | null;
+  seq: number;
+};
+
+/**
+ * State of an open question.
+ */
+export type OpenQuestionState = 'open' | 'answered';
+
+/**
+ * An answer to an open question.
+ */
+export type OpenQuestionAnswer = {
+  id: OpenQuestionAnswerId;
+  questionId: OpenQuestionId;
+  kind: OpenQuestionAnswerKind;
+  role: OpenQuestionAnswerRole;
+  target: OpenQuestionAnswerTarget;
+  text: string | null;
+  note: OpenQuestionAnswerNote | null;
+  by: string;
+  sourceKind: 'human';
+  seq: number;
+  at: Timestamp;
+  withdrawal: OpenQuestionAnswerWithdrawal | null;
+};
+
+/**
+ * Answer to an open question (`oqa_` + ULID).
+ */
+export type OpenQuestionAnswerId = string;
+
+/**
+ * Kind of an answer to an open question.
+ */
+export type OpenQuestionAnswerKind = 'answer' | 'outside-landscape' | 'will-be-modelled';
+
+/**
+ * How a stored answer counts.
+ */
+export type OpenQuestionAnswerRole = 'note' | 'outside-mark';
+
+/**
+ * Where an answer's text is stored.
+ */
+export type OpenQuestionAnswerTarget = 'relation-note' | 'placement-note' | 'answer';
+
+/**
+ * The note an answer was recorded as.
+ */
+export type OpenQuestionAnswerNote = {
+  type: 'relation' | 'placement';
+  subjectId: string;
+  assertionId: string;
+};
+
+/**
+ * The withdrawal of an outside mark.
+ */
+export type OpenQuestionAnswerWithdrawal = {
+  by: string;
+  seq: number;
+  at: Timestamp;
+};
+
+/**
+ * An action an open question offers.
+ */
+export type OpenQuestionAction = {
+  type: OpenQuestionActionType;
+  primary: boolean;
+  label: string;
+  pick?: OpenQuestionPick;
+  multiple?: boolean;
+  suggested?: Array<Ref>;
+  proposals?: Array<OpenQuestionLinkProposal>;
+  exclude?: Array<Ref>;
+  choices?: Array<Ref>;
+  pairs?: Array<TypedPair>;
+  step?: string;
+  decides?: Array<OpenQuestionDecisionItem>;
+  amend?: OpenQuestionAmend;
+  withdraw?: OpenQuestionWithdraw;
+  hint?: string;
+};
+
+/**
+ * Type of an action on an open question.
+ */
+export type OpenQuestionActionType =
+  | 'decide'
+  | 'link'
+  | 'place'
+  | 'choose-copy'
+  | 'outside'
+  | 'requeue'
+  | 'fix-link'
+  | 'amend'
+  | 'withdraw-amendment'
+  | 'note';
+
+/**
+ * The picker an action needs.
+ */
+export type OpenQuestionPick = 'process' | 'endpoint' | 'step' | 'pair';
+
+/**
+ * A live proposal a link to a suggested target accepts.
+ */
+export type OpenQuestionLinkProposal = {
+  target: Ref;
+  relation: RelationId;
+  type: RelationType;
+  from: Ref;
+  to: Ref;
+};
+
+/**
+ * A typed pair of endpoints.
+ */
+export type TypedPair = {
+  type: 'call' | 'message' | 'signal' | 'trigger';
+  from: Ref;
+  to: Ref;
+};
+
+/**
+ * A relation or placement an action decides.
+ */
+export type OpenQuestionDecisionItem = {
+  type: 'relation' | 'placement';
+  id: string;
+  version: number;
+};
+
+/**
+ * What an amend action sets.
+ */
+export type OpenQuestionAmend = {
+  modelId: ModelId;
+  modelKey: ModelKey;
+  targets: Array<OpenQuestionAmendTarget>;
+  replaces?: ModelAmendmentId;
+};
+
+/**
+ * One field an amend action sets.
+ */
+export type OpenQuestionAmendTarget = {
+  elementId: string;
+  op: AmendmentOp;
+  label: string;
+  prefill?: string;
+};
+
+/**
+ * What a withdraw-amendment action withdraws.
+ */
+export type OpenQuestionWithdraw = {
+  modelId: ModelId;
+  modelKey: ModelKey;
+  amendment?: ModelAmendmentId;
+  compare?: OpenQuestionWithdrawCompare;
+};
+
+/**
+ * The values a value-changed amendment conflict chooses between.
+ */
+export type OpenQuestionWithdrawCompare = {
+  field: string;
+  incoming: string | null;
+  after: string;
+  before: string | null;
+};
+
+/**
+ * Open questions per group.
+ */
+export type OpenQuestionTotals = {
+  ask: number;
+  agent: number;
+  proposal: number;
+  info: number;
+};
+
+/**
+ * Format of the open-questions export.
+ */
+export type OpenQuestionExportFormat = 'markdown' | 'csv';
+
+/**
+ * The answer and the answered question.
+ */
+export type AnswerOpenQuestionResult = {
+  result: 'recorded' | 'unchanged';
+  answer: OpenQuestionAnswer;
+  question: OpenQuestion;
+  warnings: Array<PersonalDataWarning>;
+};
+
+/**
+ * A note on an open question.
+ */
+export type AnswerOpenQuestionBody = {
+  text: string;
+};
+
+/**
+ * What a filled-in sheet stored or would store.
+ */
+export type AnswerSheetResult = {
+  dryRun: boolean;
+  counts: {
+    recorded: number;
+    unchanged: number;
+    unknown: number;
+    invalid: number;
+    ignored: number;
+  };
+  rows: Array<AnswerSheetRowResult>;
+};
+
+/**
+ * One sheet row's outcome.
+ */
+export type AnswerSheetRowResult = {
+  row: number;
+  id: string;
+  outcome: AnswerSheetOutcome;
+  reason?: AnswerSheetReason;
+  kind?: OpenQuestionAnswerKind;
+  target?: OpenQuestionAnswerTarget;
+  answer?: OpenQuestionAnswer;
+  warnings: Array<PersonalDataWarning>;
+};
+
+/**
+ * What became of a sheet row.
+ */
+export type AnswerSheetOutcome = 'recorded' | 'unchanged' | 'unknown' | 'invalid';
+
+/**
+ * Why a sheet row cannot be stored.
+ */
+export type AnswerSheetReason = 'too-long' | 'control-characters' | 'unknown-kind' | 'duplicate-id';
+
+/**
+ * The rows of a filled-in answer sheet.
+ */
+export type AnswerSheetBody = {
+  rows: Array<AnswerSheetRowInput>;
+};
+
+/**
+ * One row of a filled-in answer sheet.
+ */
+export type AnswerSheetRowInput = {
+  id: string;
+  text: string;
+  kind?: string;
+};
+
+/**
+ * What an action on an open question did.
+ */
+export type OpenQuestionActionResult = {
+  result: 'applied' | 'unchanged';
+  question: OpenQuestion | null;
+  relations: Array<{
+    effect: OpenQuestionActionEffect;
+    relation: Relation;
+  }>;
+  placements: Array<{
+    effect: OpenQuestionActionEffect;
+    placement: Placement;
+  }>;
+  answer: OpenQuestionAnswer | null;
+  warnings: Array<PersonalDataWarning>;
+};
+
+/**
+ * How an action touched a subject.
+ */
+export type OpenQuestionActionEffect = 'manual' | 'decision';
+
+/**
+ * A process placed on a value chain step.
+ */
+export type Placement = {
+  id: PlacementId;
+  valueChainId: ValueChainId;
+  elementId: string;
+  generation: number;
+  stepName: string | null;
+  stepLive: boolean;
+  process: Ref;
+  processName: string | null;
+  status: RelationStatus;
+  endpointState: EndpointState;
+  endpoints: {
+    step: EndpointState;
+    process: EndpointState;
+  };
+  tier: PlacementTier;
+  confidence: number | null;
+  version: number;
+  source: SourceKind | null;
+  provenance: PlacementProvenance | null;
+  updatedAt: Timestamp;
+};
+
+/**
+ * Placement id (`plc_` + ULID).
+ */
+export type PlacementId = string;
+
+/**
+ * Value chain id (`vch_` + ULID).
+ */
+export type ValueChainId = string;
+
+/**
+ * Evidence tier of a placement: `key` (rule tier: a step link or an equal name), `lexical`, `semantic`, `manual`.
+ */
+export type PlacementTier = 'key' | 'lexical' | 'semantic' | 'manual';
+
+/**
+ * The assertion a placement status rests on.
+ */
+export type PlacementProvenance = {
+  assertionId: PlacementAssertionId;
+  kind: AssertionKind;
+  verdict: Verdict | null;
+  sourceKind: SourceKind;
+  principalId: PrincipalId;
+  handle: string;
+  clientId: string | null;
+  procedure: DeclaredProcedure | null;
+  llmModel: string | null;
+  tier: PlacementTier | null;
+  confidence: number | null;
+  rationale: string | null;
+  question: string | null;
+  label: string | null;
+  at: Timestamp;
+};
+
+/**
+ * Placement assertion id (`pas_` + ULID).
+ */
+export type PlacementAssertionId = string;
+
+/**
+ * An action on an open question.
+ */
+export type OpenQuestionActionBody =
+  | ({
+      type: 'link';
+    } & LinkActionBody)
+  | ({
+      type: 'place';
+    } & PlaceActionBody)
+  | ({
+      type: 'choose-copy';
+    } & ChooseCopyActionBody)
+  | ({
+      type: 'outside';
+    } & OutsideActionBody);
+
+/**
+ * Link the item to the picked targets.
+ */
+export type LinkActionBody = {
+  type: 'link';
+  targets?: Array<Ref>;
+  pair?: {
+    from: Ref;
+    to: Ref;
+  };
+  note?: string;
+};
+
+/**
+ * Place the process on a step.
+ */
+export type PlaceActionBody = {
+  type: 'place';
+  step: string;
+  process?: Ref;
+  note?: string;
+};
+
+/**
+ * Choose the valid copy of a process id.
+ */
+export type ChooseCopyActionBody = {
+  type: 'choose-copy';
+  process: Ref;
+  items: Array<{
+    id: RelationId;
+    version: number;
+  }>;
+  placeOthersOutside: boolean;
+  note?: string;
+};
+
+/**
+ * Mark the item as outside the landscape.
+ */
+export type OutsideActionBody = {
+  type: 'outside';
+  note?: string;
+};
+
+/**
+ * The withdrawn outside mark and its question.
+ */
+export type WithdrawOpenQuestionAnswerResult = {
+  result: 'withdrawn' | 'unchanged';
+  answer: OpenQuestionAnswer;
+  question: OpenQuestion;
 };
 
 /**
@@ -882,11 +2159,6 @@ export type ValueChain = {
   schemaVersion: number;
   updatedAt: Timestamp;
 };
-
-/**
- * Value chain id (`vch_` + ULID).
- */
-export type ValueChainId = string;
 
 /**
  * Value chain key (M4: `main`).
@@ -1074,16 +2346,6 @@ export type PlacementSummary = {
 };
 
 /**
- * Placement id (`plc_` + ULID).
- */
-export type PlacementId = string;
-
-/**
- * Evidence tier of a placement: `key` (rule tier: a step link or an equal name), `lexical`, `semantic`, `manual`.
- */
-export type PlacementTier = 'key' | 'lexical' | 'semantic' | 'manual';
-
-/**
  * A deterministic finding about the value chain.
  */
 export type ValueChainFinding = {
@@ -1181,58 +2443,6 @@ export type ValueChainStepDetail = {
     }>;
   };
 };
-
-/**
- * A process placed on a value chain step.
- */
-export type Placement = {
-  id: PlacementId;
-  valueChainId: ValueChainId;
-  elementId: string;
-  generation: number;
-  stepName: string | null;
-  stepLive: boolean;
-  process: Ref;
-  processName: string | null;
-  status: RelationStatus;
-  endpointState: EndpointState;
-  endpoints: {
-    step: EndpointState;
-    process: EndpointState;
-  };
-  tier: PlacementTier;
-  confidence: number | null;
-  version: number;
-  source: SourceKind | null;
-  provenance: PlacementProvenance | null;
-  updatedAt: Timestamp;
-};
-
-/**
- * The assertion a placement status rests on.
- */
-export type PlacementProvenance = {
-  assertionId: PlacementAssertionId;
-  kind: AssertionKind;
-  verdict: Verdict | null;
-  sourceKind: SourceKind;
-  principalId: PrincipalId;
-  handle: string;
-  clientId: string | null;
-  procedure: DeclaredProcedure | null;
-  llmModel: string | null;
-  tier: PlacementTier | null;
-  confidence: number | null;
-  rationale: string | null;
-  question: string | null;
-  label: string | null;
-  at: Timestamp;
-};
-
-/**
- * Placement assertion id (`pas_` + ULID).
- */
-export type PlacementAssertionId = string;
 
 /**
  * Findings of the value chain head.
@@ -2033,15 +3243,6 @@ export type UncoveredPairs = {
 };
 
 /**
- * A typed pair of endpoints.
- */
-export type TypedPair = {
-  type: 'call' | 'message' | 'signal' | 'trigger';
-  from: Ref;
-  to: Ref;
-};
-
-/**
  * The result of an analysis task.
  */
 export type SubmitAnalysisBody = {
@@ -2268,6 +3469,9 @@ export type AutoAcceptRule = {
   agent: AutoAcceptAgent | null;
   llmModel: string | null;
   includeAdHoc: boolean;
+  proposedBy: AutoAcceptProposer;
+  derivedKind: AutoAcceptDerivedKind | null;
+  converter: string | null;
   author: AutoAcceptPrincipal;
   authorIsOwner: boolean;
   createdBy: AutoAcceptPrincipal;
@@ -2275,11 +3479,6 @@ export type AutoAcceptRule = {
   updatedAt: Timestamp;
   stats: AutoAcceptRuleStats;
 };
-
-/**
- * Auto-accept rule id (`aar_` + ULID).
- */
-export type AutoAcceptRuleId = string;
 
 /**
  * What an auto-accept rule accepts: agent relation or placement proposals.
@@ -2305,6 +3504,16 @@ export type AutoAcceptAgent = {
   tokenId: AgentTokenId | null;
   revoked: boolean;
 };
+
+/**
+ * Whose proposals a rule accepts: agent proposals, or the rule tier’s proposals of unique calls from derived models.
+ */
+export type AutoAcceptProposer = 'agent' | 'rule';
+
+/**
+ * The declared derivation a rule for derived calls names: export, converted or none (no kind declared).
+ */
+export type AutoAcceptDerivedKind = 'export' | 'converted' | 'none';
 
 /**
  * A principal and its handle.
@@ -2336,6 +3545,8 @@ export type AutoAcceptSystemRule = {
   relationType: 'call';
   readOnly: true;
   accepted: number;
+  proposed: number;
+  preTrust: number;
 };
 
 /**
@@ -2363,6 +3574,9 @@ export type AutoAcceptRuleDetail = {
   agent: AutoAcceptAgent | null;
   llmModel: string | null;
   includeAdHoc: boolean;
+  proposedBy: AutoAcceptProposer;
+  derivedKind: AutoAcceptDerivedKind | null;
+  converter: string | null;
   author: AutoAcceptPrincipal;
   authorIsOwner: boolean;
   createdBy: AutoAcceptPrincipal;
@@ -2387,6 +3601,9 @@ export type AutoAcceptRuleRevision = {
   agentPrincipalId: PrincipalId | null;
   llmModel: string | null;
   includeAdHoc: boolean;
+  proposedBy: AutoAcceptProposer;
+  derivedKind: AutoAcceptDerivedKind | null;
+  converter: string | null;
   author: AutoAcceptPrincipal;
   clientId: string | null;
   at: Timestamp;
@@ -2406,6 +3623,9 @@ export type AutoAcceptRuleDraft = {
   agentPrincipalId?: PrincipalId | null;
   llmModel?: string | null;
   includeAdHoc?: boolean;
+  proposedBy?: AutoAcceptProposer;
+  derivedKind?: AutoAcceptDerivedKind | null;
+  converter?: string | null;
 };
 
 /**
@@ -2422,6 +3642,7 @@ export type AutoAcceptPreview = {
   curve: Array<AutoAcceptCurvePoint>;
   agents: Array<AutoAcceptAgent>;
   llmModels: Array<string>;
+  derivedGroups: Array<AutoAcceptDerivedGroup>;
 };
 
 /**
@@ -2454,6 +3675,7 @@ export type AutoAcceptItem = {
   step: string | null;
   process: Ref | null;
   triggerId: AssertionId | PlacementAssertionId;
+  proposedBy: AutoAcceptProposer;
   agent: AutoAcceptPrincipal;
   llmModel: string | null;
   tier: Tier;
@@ -2474,6 +3696,9 @@ export type AutoAcceptBlockedCount = {
 export type AutoAcceptBlockReason =
   | 'not-agent'
   | 'no-matching-rule'
+  | 'agent-upload'
+  | 'reconstructed-endpoint'
+  | 'amendment-conflict'
   | 'stale-proposal'
   | 'not-open'
   | 'endpoint-not-ok'
@@ -2502,6 +3727,18 @@ export type AutoAcceptCurvePoint = {
 };
 
 /**
+ * The unique calls from derived models of one declared source.
+ */
+export type AutoAcceptDerivedGroup = {
+  derivedKind: AutoAcceptDerivedKind;
+  converter: string | null;
+  open: number;
+  blocked: number;
+  accepted: number;
+  rejected: number;
+};
+
+/**
  * What an auto-accept rule matches: kind, tier, minimum confidence, narrowing.
  */
 export type AutoAcceptCriteria = {
@@ -2512,6 +3749,9 @@ export type AutoAcceptCriteria = {
   agentPrincipalId?: PrincipalId | null;
   llmModel?: string | null;
   includeAdHoc?: boolean;
+  proposedBy?: AutoAcceptProposer;
+  derivedKind?: AutoAcceptDerivedKind | null;
+  converter?: string | null;
 };
 
 /**
@@ -2567,6 +3807,7 @@ export type AutoAcceptRevocationItem = {
   process: Ref | null;
   decisionId: AssertionId | PlacementAssertionId;
   triggerId: AssertionId | PlacementAssertionId;
+  proposedBy: AutoAcceptProposer;
   ruleId: AutoAcceptRuleId;
   revision: number;
   ruleName: string;
@@ -2625,6 +3866,7 @@ export type AutoAcceptLedgerEntry = {
   process: Ref | null;
   decisionId: AssertionId | PlacementAssertionId;
   triggerId: AssertionId | PlacementAssertionId;
+  proposedBy: AutoAcceptProposer;
   ruleId: AutoAcceptRuleId;
   revision: number;
   ruleName: string;
@@ -2639,6 +3881,60 @@ export type AutoAcceptLedgerEntry = {
   laterAt: Timestamp | null;
   revocationId: AssertionId | PlacementAssertionId | null;
   revokedAt: Timestamp | null;
+};
+
+/**
+ * Unique calls accepted before the trust rule whose caller would be derived today.
+ */
+export type PreTrustList = {
+  count: number;
+  models: Array<PreTrustModel>;
+};
+
+/**
+ * A model with unique calls accepted before the trust rule.
+ */
+export type PreTrustModel = {
+  modelId: ModelId;
+  modelKey: ModelKey;
+  modelName: string | null;
+  revisionId: RevisionId;
+  rev: number;
+  reasons: Array<TrustReason>;
+  derivedKind: DerivedKind | null;
+  converter: string | null;
+  count: number;
+  calls: Array<PreTrustCall>;
+};
+
+/**
+ * A unique call accepted by the rule tier before the trust rule.
+ */
+export type PreTrustCall = {
+  relationId: RelationId;
+  from: Ref;
+  to: Ref;
+};
+
+/**
+ * What a review of revisions stored before the trust rule did or would do.
+ */
+export type PreTrustReviewResult = {
+  dryRun: boolean;
+  verdict: TrustClass;
+  revisions: number;
+  count: number;
+  toProposed: number;
+  autoAcceptedCalls: ImpactAutoAcceptedCalls;
+};
+
+/**
+ * A review of revisions stored before the trust rule.
+ */
+export type PreTrustReviewBody = {
+  verdict: TrustClass;
+  revisionIds: Array<RevisionId>;
+  expectedCount?: number;
 };
 
 export type GetHealthData = {
@@ -2862,6 +4158,49 @@ export type GetProjectResponses = {
 
 export type GetProjectResponse = GetProjectResponses[keyof GetProjectResponses];
 
+export type GetProjectSummaryData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: never;
+  url: '/api/v1/projects/{project}/summary';
+};
+
+export type GetProjectSummaryErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type GetProjectSummaryError = GetProjectSummaryErrors[keyof GetProjectSummaryErrors];
+
+export type GetProjectSummaryResponses = {
+  /**
+   * The project summary
+   */
+  200: ProjectSummary;
+};
+
+export type GetProjectSummaryResponse =
+  GetProjectSummaryResponses[keyof GetProjectSummaryResponses];
+
 export type ListModelsData = {
   body?: never;
   path: {
@@ -3006,8 +4345,62 @@ export type GetModelResponses = {
 
 export type GetModelResponse = GetModelResponses[keyof GetModelResponses];
 
+export type GetModelDeletionImpactData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+    /**
+     * Model id (`mdl_` + ULID).
+     */
+    model: ModelId;
+  };
+  query?: never;
+  url: '/api/v1/projects/{project}/models/{model}/deletion-impact';
+};
+
+export type GetModelDeletionImpactErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type GetModelDeletionImpactError =
+  GetModelDeletionImpactErrors[keyof GetModelDeletionImpactErrors];
+
+export type GetModelDeletionImpactResponses = {
+  /**
+   * The impact of the deletion
+   */
+  200: ImportImpact;
+};
+
+export type GetModelDeletionImpactResponse =
+  GetModelDeletionImpactResponses[keyof GetModelDeletionImpactResponses];
+
 export type PutModelByKeyData = {
   body: BpmnXml;
+  headers?: {
+    /**
+     * base64url of the UTF-8 JSON of a one-file `analyzr-import/1` manifest
+     */
+    'analyzr-manifest'?: string;
+  };
   path: {
     /**
      * Project id (`prj_…`) or project key.
@@ -3018,7 +4411,9 @@ export type PutModelByKeyData = {
      */
     key: ModelKey;
   };
-  query?: never;
+  query?: {
+    dryRun?: 'true' | 'false';
+  };
   url: '/api/v1/projects/{project}/models/by-key/{key}';
 };
 
@@ -3053,9 +4448,9 @@ export type PutModelByKeyError = PutModelByKeyErrors[keyof PutModelByKeyErrors];
 
 export type PutModelByKeyResponses = {
   /**
-   * New revision, or `unchanged` for identical content
+   * New revision, `unchanged` for identical content, or a dry run
    */
-  200: PutModelResult;
+  200: PutModelResult | PutModelDryRunResult;
   /**
    * New model
    */
@@ -3225,7 +4620,9 @@ export type ImportModelsData = {
      */
     project: string;
   };
-  query?: never;
+  query?: {
+    dryRun?: 'true' | 'false';
+  };
   url: '/api/v1/projects/{project}/imports';
 };
 
@@ -3260,12 +4657,401 @@ export type ImportModelsError = ImportModelsErrors[keyof ImportModelsErrors];
 
 export type ImportModelsResponses = {
   /**
-   * Outcome per file
+   * Outcome per file (with `impact` on a dry run)
    */
   200: ImportResult;
 };
 
 export type ImportModelsResponse = ImportModelsResponses[keyof ImportModelsResponses];
+
+export type ListExternalIdsData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: {
+    /**
+     * Source system of a bundle: a lowercase slug such as `signavio` or `aris`.
+     */
+    system?: SourceSystem;
+  };
+  url: '/api/v1/projects/{project}/external-ids';
+};
+
+export type ListExternalIdsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type ListExternalIdsError = ListExternalIdsErrors[keyof ListExternalIdsErrors];
+
+export type ListExternalIdsResponses = {
+  /**
+   * The identities
+   */
+  200: ExternalIdList;
+};
+
+export type ListExternalIdsResponse = ListExternalIdsResponses[keyof ListExternalIdsResponses];
+
+export type GetAmendableData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+    /**
+     * Model id (`mdl_` + ULID).
+     */
+    model: ModelId;
+    elementId: string;
+  };
+  query?: never;
+  url: '/api/v1/projects/{project}/models/{model}/elements/{elementId}/amendable';
+};
+
+export type GetAmendableErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type GetAmendableError = GetAmendableErrors[keyof GetAmendableErrors];
+
+export type GetAmendableResponses = {
+  /**
+   * The amendable fields
+   */
+  200: AmendableElement;
+};
+
+export type GetAmendableResponse = GetAmendableResponses[keyof GetAmendableResponses];
+
+export type AmendModelData = {
+  body: AmendModelBody;
+  headers?: {
+    'if-match'?: string;
+  };
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+    /**
+     * Model id (`mdl_` + ULID).
+     */
+    model: ModelId;
+  };
+  query?: {
+    dryRun?: 'true' | 'false';
+  };
+  url: '/api/v1/projects/{project}/models/{model}/amendments';
+};
+
+export type AmendModelErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `human-decision-required`, `forbidden`, `demo-readonly`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `conflict`
+   */
+  409: ApiProblem;
+  /**
+   * Problem: `revision-conflict`
+   */
+  412: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+  /**
+   * Problem: `precondition-required`
+   */
+  428: ApiProblem;
+};
+
+export type AmendModelError = AmendModelErrors[keyof AmendModelErrors];
+
+export type AmendModelResponses = {
+  /**
+   * A dry run, or `unchanged`
+   */
+  200: AmendModelResult;
+  /**
+   * The amendments were recorded
+   */
+  201: AmendModelResult;
+};
+
+export type AmendModelResponse = AmendModelResponses[keyof AmendModelResponses];
+
+export type WithdrawModelAmendmentsData = {
+  body?: never;
+  headers?: {
+    'if-match'?: string;
+  };
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+    /**
+     * Model id (`mdl_` + ULID).
+     */
+    model: ModelId;
+  };
+  query?: {
+    dryRun?: 'true' | 'false';
+  };
+  url: '/api/v1/projects/{project}/models/{model}/amendments/withdrawal';
+};
+
+export type WithdrawModelAmendmentsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `human-decision-required`, `forbidden`, `demo-readonly`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `revision-conflict`
+   */
+  412: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type WithdrawModelAmendmentsError =
+  WithdrawModelAmendmentsErrors[keyof WithdrawModelAmendmentsErrors];
+
+export type WithdrawModelAmendmentsResponses = {
+  /**
+   * A dry run, or nothing was live (`unchanged`)
+   */
+  200: WithdrawAmendmentsResult;
+  /**
+   * The amendments were withdrawn
+   */
+  201: WithdrawAmendmentsResult;
+};
+
+export type WithdrawModelAmendmentsResponse =
+  WithdrawModelAmendmentsResponses[keyof WithdrawModelAmendmentsResponses];
+
+export type ListAmendmentsData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: {
+    /**
+     * Immutable model key: lowercase slug segments separated by `/`.
+     */
+    modelKey?: ModelKey;
+    /**
+     * State of a model amendment.
+     */
+    state?: AmendmentState;
+  };
+  url: '/api/v1/projects/{project}/amendments';
+};
+
+export type ListAmendmentsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type ListAmendmentsError = ListAmendmentsErrors[keyof ListAmendmentsErrors];
+
+export type ListAmendmentsResponses = {
+  /**
+   * The amendments
+   */
+  200: ModelAmendmentList;
+};
+
+export type ListAmendmentsResponse = ListAmendmentsResponses[keyof ListAmendmentsResponses];
+
+export type ExportAmendmentsData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: {
+    /**
+     * Immutable model key: lowercase slug segments separated by `/`.
+     */
+    modelKey?: ModelKey;
+    /**
+     * State of a model amendment.
+     */
+    state?: AmendmentState;
+    /**
+     * Format of the change list.
+     */
+    format?: AmendmentExportFormat;
+    since?: number | null;
+  };
+  url: '/api/v1/projects/{project}/amendments/export';
+};
+
+export type ExportAmendmentsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type ExportAmendmentsError = ExportAmendmentsErrors[keyof ExportAmendmentsErrors];
+
+export type ExportAmendmentsResponses = {
+  /**
+   * The change list
+   */
+  200: string;
+};
+
+export type ExportAmendmentsResponse = ExportAmendmentsResponses[keyof ExportAmendmentsResponses];
+
+export type WithdrawAmendmentData = {
+  body?: never;
+  headers?: {
+    'if-match'?: string;
+  };
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+    /**
+     * Model amendment id (`mam_` + ULID).
+     */
+    amendment: ModelAmendmentId;
+  };
+  query?: {
+    dryRun?: 'true' | 'false';
+  };
+  url: '/api/v1/projects/{project}/amendments/{amendment}/withdrawal';
+};
+
+export type WithdrawAmendmentErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `human-decision-required`, `forbidden`, `demo-readonly`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `revision-conflict`
+   */
+  412: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type WithdrawAmendmentError = WithdrawAmendmentErrors[keyof WithdrawAmendmentErrors];
+
+export type WithdrawAmendmentResponses = {
+  /**
+   * A dry run, or the amendment had ended before (`unchanged`)
+   */
+  200: WithdrawAmendmentsResult;
+  /**
+   * The amendment was withdrawn
+   */
+  201: WithdrawAmendmentsResult;
+};
+
+export type WithdrawAmendmentResponse =
+  WithdrawAmendmentResponses[keyof WithdrawAmendmentResponses];
 
 export type GetLandscapeData = {
   body?: never;
@@ -3549,6 +5335,350 @@ export type ListNoLinksResponses = {
 };
 
 export type ListNoLinksResponse = ListNoLinksResponses[keyof ListNoLinksResponses];
+
+export type ListOpenQuestionsData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: {
+    /**
+     * Immutable model key: lowercase slug segments separated by `/`.
+     */
+    modelKey?: ModelKey;
+    /**
+     * Kind of an open question.
+     */
+    kind?: OpenQuestionKind;
+    /**
+     * Source of an open question.
+     */
+    source?: OpenQuestionSource;
+    askWho?: string;
+    /**
+     * State of an open question.
+     */
+    state?: OpenQuestionState;
+    group?: Array<OpenQuestionGroup>;
+    /**
+     * Opaque pagination cursor.
+     */
+    cursor?: Cursor;
+    limit?: number;
+  };
+  url: '/api/v1/projects/{project}/open-questions';
+};
+
+export type ListOpenQuestionsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type ListOpenQuestionsError = ListOpenQuestionsErrors[keyof ListOpenQuestionsErrors];
+
+export type ListOpenQuestionsResponses = {
+  /**
+   * A page of open questions
+   */
+  200: OpenQuestionPage;
+};
+
+export type ListOpenQuestionsResponse =
+  ListOpenQuestionsResponses[keyof ListOpenQuestionsResponses];
+
+export type ExportOpenQuestionsData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: {
+    /**
+     * Immutable model key: lowercase slug segments separated by `/`.
+     */
+    modelKey?: ModelKey;
+    /**
+     * Kind of an open question.
+     */
+    kind?: OpenQuestionKind;
+    /**
+     * Source of an open question.
+     */
+    source?: OpenQuestionSource;
+    askWho?: string;
+    /**
+     * State of an open question.
+     */
+    state?: OpenQuestionState;
+    group?: Array<OpenQuestionGroup>;
+    /**
+     * Format of the open-questions export.
+     */
+    format?: OpenQuestionExportFormat;
+  };
+  url: '/api/v1/projects/{project}/open-questions/export';
+};
+
+export type ExportOpenQuestionsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type ExportOpenQuestionsError = ExportOpenQuestionsErrors[keyof ExportOpenQuestionsErrors];
+
+export type ExportOpenQuestionsResponses = {
+  /**
+   * The export
+   */
+  200: string;
+};
+
+export type ExportOpenQuestionsResponse =
+  ExportOpenQuestionsResponses[keyof ExportOpenQuestionsResponses];
+
+export type AnswerOpenQuestionData = {
+  body: AnswerOpenQuestionBody;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+    /**
+     * Id of an open question: `q-` + 16 hex characters.
+     */
+    question: OpenQuestionId;
+  };
+  query?: never;
+  url: '/api/v1/projects/{project}/open-questions/{question}/answers';
+};
+
+export type AnswerOpenQuestionErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `human-decision-required`, `forbidden`, `demo-readonly`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type AnswerOpenQuestionError = AnswerOpenQuestionErrors[keyof AnswerOpenQuestionErrors];
+
+export type AnswerOpenQuestionResponses = {
+  /**
+   * An identical note was recorded earlier
+   */
+  200: AnswerOpenQuestionResult;
+  /**
+   * The note was recorded
+   */
+  201: AnswerOpenQuestionResult;
+};
+
+export type AnswerOpenQuestionResponse =
+  AnswerOpenQuestionResponses[keyof AnswerOpenQuestionResponses];
+
+export type AnswerOpenQuestionsData = {
+  body: AnswerSheetBody;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: {
+    dryRun?: 'true' | 'false';
+  };
+  url: '/api/v1/projects/{project}/open-questions/answers';
+};
+
+export type AnswerOpenQuestionsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `human-decision-required`, `forbidden`, `demo-readonly`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `payload-too-large`
+   */
+  413: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type AnswerOpenQuestionsError = AnswerOpenQuestionsErrors[keyof AnswerOpenQuestionsErrors];
+
+export type AnswerOpenQuestionsResponses = {
+  /**
+   * What the sheet stored or would store
+   */
+  200: AnswerSheetResult;
+};
+
+export type AnswerOpenQuestionsResponse =
+  AnswerOpenQuestionsResponses[keyof AnswerOpenQuestionsResponses];
+
+export type ActOnOpenQuestionData = {
+  body: OpenQuestionActionBody;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+    /**
+     * Id of an open question: `q-` + 16 hex characters.
+     */
+    question: OpenQuestionId;
+  };
+  query?: never;
+  url: '/api/v1/projects/{project}/open-questions/{question}/actions';
+};
+
+export type ActOnOpenQuestionErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `human-decision-required`, `forbidden`, `demo-readonly`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `conflict`
+   */
+  409: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type ActOnOpenQuestionError = ActOnOpenQuestionErrors[keyof ActOnOpenQuestionErrors];
+
+export type ActOnOpenQuestionResponses = {
+  /**
+   * Nothing to write (`unchanged`)
+   */
+  200: OpenQuestionActionResult;
+  /**
+   * The action was applied
+   */
+  201: OpenQuestionActionResult;
+};
+
+export type ActOnOpenQuestionResponse =
+  ActOnOpenQuestionResponses[keyof ActOnOpenQuestionResponses];
+
+export type WithdrawOpenQuestionAnswerData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+    /**
+     * Id of an open question: `q-` + 16 hex characters.
+     */
+    question: OpenQuestionId;
+    /**
+     * Answer to an open question (`oqa_` + ULID).
+     */
+    answer: OpenQuestionAnswerId;
+  };
+  query?: never;
+  url: '/api/v1/projects/{project}/open-questions/{question}/answers/{answer}/withdrawal';
+};
+
+export type WithdrawOpenQuestionAnswerErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `human-decision-required`, `forbidden`, `demo-readonly`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type WithdrawOpenQuestionAnswerError =
+  WithdrawOpenQuestionAnswerErrors[keyof WithdrawOpenQuestionAnswerErrors];
+
+export type WithdrawOpenQuestionAnswerResponses = {
+  /**
+   * The mark was withdrawn before
+   */
+  200: WithdrawOpenQuestionAnswerResult;
+  /**
+   * The mark was withdrawn
+   */
+  201: WithdrawOpenQuestionAnswerResult;
+};
+
+export type WithdrawOpenQuestionAnswerResponse =
+  WithdrawOpenQuestionAnswerResponses[keyof WithdrawOpenQuestionAnswerResponses];
 
 export type GetRelationAssertionsData = {
   body?: never;
@@ -5660,3 +7790,95 @@ export type ListAutoAcceptedResponses = {
 };
 
 export type ListAutoAcceptedResponse = ListAutoAcceptedResponses[keyof ListAutoAcceptedResponses];
+
+export type ListPreTrustCallsData = {
+  body?: never;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: never;
+  url: '/api/v1/projects/{project}/pre-trust-calls';
+};
+
+export type ListPreTrustCallsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `forbidden`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type ListPreTrustCallsError = ListPreTrustCallsErrors[keyof ListPreTrustCallsErrors];
+
+export type ListPreTrustCallsResponses = {
+  /**
+   * The listed calls by model
+   */
+  200: PreTrustList;
+};
+
+export type ListPreTrustCallsResponse =
+  ListPreTrustCallsResponses[keyof ListPreTrustCallsResponses];
+
+export type ReviewPreTrustCallsData = {
+  body: PreTrustReviewBody;
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: {
+    dryRun?: 'true' | 'false';
+  };
+  url: '/api/v1/projects/{project}/pre-trust-calls/review';
+};
+
+export type ReviewPreTrustCallsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`, `forbidden`, `demo-readonly`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `conflict`
+   */
+  409: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type ReviewPreTrustCallsError = ReviewPreTrustCallsErrors[keyof ReviewPreTrustCallsErrors];
+
+export type ReviewPreTrustCallsResponses = {
+  /**
+   * What it did or would do
+   */
+  200: PreTrustReviewResult;
+};
+
+export type ReviewPreTrustCallsResponse =
+  ReviewPreTrustCallsResponses[keyof ReviewPreTrustCallsResponses];

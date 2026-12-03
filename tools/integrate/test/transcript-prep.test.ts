@@ -1,0 +1,557 @@
+// transcript-prep from source (src/cli/transcript-prep.ts; M6 S6 §3): the golden prepared
+// transcripts (rewrite them with ANALYZR_UPDATE_GOLDEN=1) and their pin PREP_OUTPUTS, the same
+// bytes on every run, one conversation in four shapes giving the same segments, `guard`, every
+// refusal with its exit code, and the privacy sweep: no name, e-mail address, phone number, IBAN,
+// address or number of the fixtures in any output, on stdout or stderr, also for each refusal.
+// Plus the sources' own guard: no network built-in, no environment, no clock. The bundle
+// (scripts/transcript-prep.mjs) comes with plugin 0.1.7, which pins its bytes (PREP_BUNDLES).
+import { createHash } from 'node:crypto';
+import {
+  chmod,
+  copyFile,
+  link,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import path from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { CANARY_TEXT, deniesTranscripts } from '../src/transcript/guard.ts';
+import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
+
+import { PACKAGE_ROOT, REPO_ROOT, tempDir } from './support.ts';
+import {
+  CONVERSATION,
+  GOLDEN_PREPS,
+  NOTES_FILE,
+  PREPARED_GOLDENS,
+  secretsIn,
+  transcriptPrep,
+  transcriptWorkspace,
+  type Ran,
+  type TranscriptWorkspace,
+} from './transcript-support.ts';
+
+/**
+ * Per TRANSCRIPT_PREP_VERSION, the sha256 of the golden prepared transcripts ({@link goldenDigest}):
+ * a change to what the script writes for the same transcript and role file needs a new version
+ * in src/version.ts (and the privacy review of the S6 plan §12).
+ */
+const PREP_OUTPUTS: Readonly<Record<string, string>> = {
+  '0.1.0': '754712c9b687d81c2937e838f5511559e42d1a6bdfe6760e3ce77cc0521bf816',
+};
+
+const UPDATE = process.env['ANALYZR_UPDATE_GOLDEN'] === '1';
+
+/** sha256 over the golden files' relative paths and bytes. */
+async function goldenDigest(): Promise<string> {
+  const hash = createHash('sha256');
+  const files = (await readdir(PREPARED_GOLDENS, { recursive: true, withFileTypes: true }))
+    .filter((e) => e.isFile())
+    .map((e) =>
+      path.relative(PREPARED_GOLDENS, path.join(e.parentPath, e.name)).split(path.sep).join('/'),
+    )
+    .sort();
+  for (const file of files) {
+    hash
+      .update(`${file}\0`)
+      .update(await readFile(path.join(PREPARED_GOLDENS, file)))
+      .update('\0');
+  }
+  return hash.digest('hex');
+}
+
+const OUTPUTS = ['transcript.md', 'transcript.json', 'prep.json'] as const;
+
+/** Runs prep on `input` (below transcripts/) in `w`. */
+const prep = (w: TranscriptWorkspace, input: string, ...args: string[]) =>
+  transcriptPrep(['prep', w.input(input), '--workspace', w.ws, ...args]);
+
+/** The files prep wrote for `sourceId`. */
+async function outputs(w: TranscriptWorkspace, sourceId: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const f of OUTPUTS) out[f] = await readFile(path.join(w.interviews, sourceId, f), 'utf8');
+  return out;
+}
+
+interface Segment {
+  id: string;
+  role: string;
+  start: string | null;
+  text: string;
+}
+const segmentsOf = (json: string) => (JSON.parse(json) as { segments: Segment[] }).segments;
+
+/** The privacy sweep of one run: nothing of the fixtures' people on stdout or stderr. */
+function swept(r: Ran): Ran {
+  expect(secretsIn(r.stdout + r.stderr), r.stdout + r.stderr).toEqual([]);
+  return r;
+}
+
+describe('the golden prepared transcripts', () => {
+  it.each(GOLDEN_PREPS.map((g) => [g.name, g] as const))('%s', async (name, golden) => {
+    const w = await transcriptWorkspace();
+    const r = swept(await prep(w, golden.input, ...golden.args));
+    expect(r, r.stderr).toMatchObject({ code: 0, stderr: '', json: { sourceId: name } });
+    const written = await outputs(w, name);
+    for (const f of OUTPUTS) {
+      const golden = path.join(PREPARED_GOLDENS, name, f);
+      if (UPDATE) {
+        await mkdir(path.dirname(golden), { recursive: true });
+        await writeFile(golden, written[f] ?? '');
+      }
+      expect(written[f], f).toBe(await readFile(golden, 'utf8'));
+      expect(secretsIn(written[f] ?? ''), f).toEqual([]);
+    }
+    // prep.json holds counts and codes only
+    const counts = JSON.parse(written['prep.json'] ?? '') as Record<string, unknown>;
+    expect(Object.keys(counts)).toEqual([
+      'format',
+      'sourceId',
+      'prepVersion',
+      'inputFormat',
+      'cues',
+      'turns',
+      'segments',
+      'omitted',
+      'speakers',
+      'masked',
+      'warnings',
+    ]);
+    expect(JSON.stringify(counts)).not.toMatch(/Lager|Inventur|Moderation|Disposition/u);
+  });
+
+  it('pins what the script writes per TRANSCRIPT_PREP_VERSION', async () => {
+    const digest = await goldenDigest();
+    expect(
+      digest,
+      `transcript-prep ${TRANSCRIPT_PREP_VERSION} wrote other files before: bump TRANSCRIPT_PREP_VERSION in src/version.ts (the privacy review of the S6 plan §12 follows) and add {'<new version>': '${digest}'} to PREP_OUTPUTS`,
+    ).toBe(PREP_OUTPUTS[TRANSCRIPT_PREP_VERSION]);
+  });
+
+  it('keeps the known limits unmasked, as the reference note says: a first name alone, a remark about a person', async () => {
+    const md = await readFile(
+      path.join(PREPARED_GOLDENS, 'src-nordwind-lager-01', 'transcript.md'),
+      'utf8',
+    );
+    expect(md).toContain('Der Klaus aus dem Versand hilft beim Zählen');
+    expect(md).toContain('Der Klaus ist seit drei Wochen krank.');
+    // and what stays because it is no name: „Lager“, „Handel“, „max.“, „zum Beispiel“, „Interview“
+    for (const kept of [
+      'das Lager',
+      'Im Handel',
+      'max. 3 Tage',
+      'zum Beispiel',
+      'das Interview',
+      'Nordwind',
+      '31.12.',
+      '2.500 Euro',
+      '25.000 Artikel',
+    ]) {
+      expect(md, kept).toContain(kept);
+    }
+  });
+});
+
+describe('prep', () => {
+  it('writes the same bytes on every run, from any folder, and rewrites its own files', async () => {
+    const [a, b] = [await transcriptWorkspace(), await transcriptWorkspace()];
+    const ra = await prep(a, '2026-10-27-lager.vtt');
+    const rb = await transcriptPrep(
+      ['prep', b.input('2026-10-27-lager.vtt'), '--workspace', b.ws],
+      {
+        cwd: await tempDir(),
+      },
+    );
+    const id = String(ra.json['sourceId']);
+    expect(id).toMatch(/^src-[0-9a-f]{12}$/u);
+    expect(rb.json['sourceId']).toBe(id);
+    expect(await outputs(a, id)).toEqual(await outputs(b, id));
+    const again = await prep(a, '2026-10-27-lager.vtt');
+    expect(again.json).toMatchObject({ rewritten: true });
+    expect(await outputs(a, id)).toEqual(await outputs(b, id));
+  });
+
+  it('gives one conversation the same segments in all four shapes, and in UTF-16 or with CRLF', async () => {
+    const w = await transcriptWorkspace();
+    const vtt = await readFile(w.input(CONVERSATION[0]), 'utf8');
+    const le = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from(vtt.replace(/\n/gu, '\r\n'), 'utf16le'),
+    ]);
+    await writeFile(w.input('2026-10-27-lager-utf16.vtt'), le);
+    const all: Segment[][] = [];
+    for (const input of [...CONVERSATION, '2026-10-27-lager-utf16.vtt']) {
+      const r = swept(await prep(w, input));
+      expect(r, input).toMatchObject({ code: 0, json: { segments: 19, roles: 3 } });
+      all.push(segmentsOf((await outputs(w, String(r.json['sourceId'])))['transcript.json'] ?? ''));
+    }
+    const [first, ...rest] = all;
+    const text = (s: Segment[] | undefined) => (s ?? []).map((x) => [x.id, x.role, x.text]);
+    for (const other of rest) expect(text(other)).toEqual(text(first));
+    // the start times as written: VTT, Zoom and [hh:mm:ss] agree; the speaker lines give m:ss
+    const starts = (s: Segment[] | undefined) => (s ?? []).map((x) => x.start);
+    expect(starts(all[1])).toEqual(starts(first));
+    expect(starts(all[2])).toEqual(starts(first));
+    expect(starts(all[3])?.slice(0, 3)).toEqual(['00:03', '00:09', '00:16']);
+  });
+
+  it('takes the date from the file name or --date, and prints counts and paths only', async () => {
+    const w = await transcriptWorkspace();
+    // (below transcripts/notes/, `auto` reads own notes)
+    const r = swept(await prep(w, NOTES_FILE, '--date', '2026-10-29'));
+    expect(r.json).toMatchObject({ inputFormat: 'notes', roles: 1, omitted: 0, rewritten: false });
+    const md = (await outputs(w, String(r.json['sourceId'])))['transcript.md'] ?? '';
+    expect(md).toContain('Gespräch vom 29.10.2026');
+    await writeFile(w.input('lager.txt'), await readFile(w.input('2026-10-27-lager.txt')));
+    const undated = await prep(w, 'lager.txt');
+    expect((await outputs(w, String(undated.json['sourceId'])))['transcript.json']).toContain(
+      '"date": null',
+    );
+    expect((await prep(w, NOTES_FILE, '--date', '2026-02-30')).code).toBe(2);
+  });
+
+  it('lists unmapped speakers in a new role file, then appends new ones, and writes nothing else', async () => {
+    const w = await transcriptWorkspace({ roles: false });
+    const r = swept(await prep(w, '2026-10-27-lager.vtt'));
+    expect(r).toMatchObject({
+      code: 1,
+      json: {
+        refused: 'unmapped-speakers',
+        unmapped: 4,
+        added: 4,
+        roles: 'transcripts/roles.yaml',
+      },
+    });
+    await expect(readdir(w.interviews)).rejects.toThrow();
+    const template = await readFile(path.join(w.transcripts, 'roles.yaml'), 'utf8');
+    expect(template).toContain('  "Erika Mustermann (Nordwind Handel GmbH)":\n    role:\n');
+    expect(template).toContain('  "Wichtig":\n    role:\n');
+    // roles filled in, a speaker of another transcript missing: appended, never changed
+    const filled = template
+      .replace(
+        '"Interview (Miragon)":\n    role:',
+        '"Interview (Miragon)":\n    role: Moderation\n    parts: false',
+      )
+      .replace(
+        '"Erika Mustermann (Nordwind Handel GmbH)":\n    role:',
+        '"Erika Mustermann (Nordwind Handel GmbH)":\n    role: Lagerleitung',
+      )
+      .replace('"Max Mustermann":\n    role:', '"Max Mustermann":\n    role: Disposition')
+      .replace('  "Wichtig":\n    role:\n', '')
+      .replace('notSpeakers: []', 'notSpeakers: [Wichtig]');
+    await writeFile(path.join(w.transcripts, 'roles.yaml'), filled);
+    expect(swept(await prep(w, '2026-10-27-lager.vtt')).code).toBe(0);
+    await writeFile(
+      w.input('2026-10-28-versand.vtt'),
+      'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Kowalski, Piotr>Hallo.\n',
+    );
+    const more = swept(await prep(w, '2026-10-28-versand.vtt'));
+    expect(more.json).toMatchObject({ refused: 'unmapped-speakers', unmapped: 1, added: 1 });
+    const after = await readFile(path.join(w.transcripts, 'roles.yaml'), 'utf8');
+    expect(after.startsWith(filled.replace(/\nnames: \[\]\n[\s\S]*$/u, ''))).toBe(true);
+    expect(after).toContain('  "Kowalski, Piotr":\n    role:\n');
+    // a role still empty: counted, nothing appended twice
+    const again = swept(await prep(w, '2026-10-28-versand.vtt'));
+    expect(again.json).toMatchObject({
+      refused: 'unmapped-speakers',
+      unmapped: 1,
+      added: 0,
+      roleless: ['speakers[3]'],
+    });
+    expect(await readFile(path.join(w.transcripts, 'roles.yaml'), 'utf8')).toBe(after);
+  });
+
+  it('warns `no-names-listed` for notes without a role file, and `synced-folder` in a Git repository', async () => {
+    const w = await transcriptWorkspace({ roles: false });
+    const r = swept(await prep(w, NOTES_FILE, '--format', 'notes'));
+    expect(r.json).toMatchObject({ warnings: { items: [{ code: 'no-names-listed' }] } });
+    await mkdir(path.join(path.dirname(w.ws), '.git'));
+    const s = await prep(w, NOTES_FILE, '--format', 'notes');
+    expect(s.json).toMatchObject({
+      warnings: { items: [{ code: 'no-names-listed' }, { code: 'synced-folder' }] },
+    });
+    // (the workspace's place is no part of prep.json: the goldens hold on any machine)
+    const json = (await outputs(w, String(s.json['sourceId'])))['prep.json'] ?? '';
+    expect(json).not.toContain('synced-folder');
+  });
+});
+
+describe('the refusals', () => {
+  const refused = async (r: Promise<Ran>, code: string): Promise<Ran> => {
+    const ran = swept(await r);
+    expect(ran, ran.stdout + ran.stderr).toMatchObject({ code: 1, json: { refused: code } });
+    return ran;
+  };
+
+  it('reads input only below transcripts/, never through a link', async () => {
+    const w = await transcriptWorkspace();
+    const vtt = w.input('2026-10-27-lager.vtt');
+    const run = (file: string) => transcriptPrep(['prep', file, '--workspace', w.ws]);
+    await copyFile(vtt, path.join(w.ws, 'lager.vtt'));
+    await refused(run(path.join(w.ws, 'lager.vtt')), 'outside-transcripts');
+    await refused(run(path.join(w.ws, 'analyzr-workspace.json')), 'outside-transcripts');
+    await refused(run(w.transcripts), 'outside-transcripts');
+    const outside = path.join(await tempDir(), 'owner-key.txt');
+    await writeFile(outside, 'Erika Mustermann: geheim\n');
+    await symlink(outside, w.input('key.txt'));
+    await refused(run(w.input('key.txt')), 'outside-transcripts');
+    await symlink(vtt, w.input('inside-link.vtt'));
+    await refused(run(w.input('inside-link.vtt')), 'link');
+    await link(outside, w.input('hard.txt'));
+    await refused(run(w.input('hard.txt')), 'link');
+    await refused(run(w.input('missing.vtt')), 'not-found');
+    // the role file, the canary and hidden files are no transcripts
+    await writeFile(w.input('.analyzr-guard'), CANARY_TEXT);
+    for (const file of ['roles.yaml', '.analyzr-guard']) {
+      await refused(run(w.input(file)), 'not-a-transcript');
+    }
+    // transcripts/ itself a link
+    const other = await transcriptWorkspace();
+    await rm(other.transcripts, { recursive: true });
+    await symlink(w.transcripts, other.transcripts);
+    await refused(
+      transcriptPrep(['prep', other.input('2026-10-27-lager.vtt'), '--workspace', other.ws]),
+      'link',
+    );
+    // the role file only at its place, never a link
+    const third = await transcriptWorkspace();
+    const roles = path.join(third.transcripts, 'roles.yaml');
+    await rm(roles);
+    await symlink(path.join(w.transcripts, 'roles.yaml'), roles);
+    await refused(prep(third, '2026-10-27-lager.vtt'), 'link');
+  });
+
+  it('writes only below interviews/, never through a link or over another transcript', async () => {
+    const w = await transcriptWorkspace();
+    await symlink(await tempDir(), w.interviews);
+    await refused(prep(w, '2026-10-27-lager.vtt'), 'link');
+    const x = await transcriptWorkspace();
+    await prep(x, '2026-10-27-lager.vtt', '--source-id', 'src-a');
+    await refused(prep(x, '2026-10-27-lager.txt', '--source-id', 'src-a'), 'source-id-taken');
+    await mkdir(path.join(x.interviews, 'src-b'));
+    await writeFile(path.join(x.interviews, 'src-b', 'notiz.md'), 'x');
+    await refused(prep(x, '2026-10-27-lager.txt', '--source-id', 'src-b'), 'source-id-taken');
+    const md = path.join(x.interviews, 'src-a', 'transcript.md');
+    await rm(md);
+    await symlink(path.join(x.ws, 'analyzr-workspace.json'), md);
+    await refused(prep(x, '2026-10-27-lager.vtt', '--source-id', 'src-a'), 'link');
+  });
+
+  it('refuses audio, video, Word, SubRip, binary and wrongly encoded files with a hint', async () => {
+    const w = await transcriptWorkspace();
+    const cases: [string, Buffer | string, string][] = [
+      ['2026-10-27.m4a', 'x', 'audio'],
+      ['2026-10-27.mp4', 'x', 'audio'],
+      ['2026-10-27.docx', 'x', 'docx'],
+      ['2026-10-27.srt', 'x', 'srt'],
+      ['aufnahme.bin', Buffer.from('ID3\u0004\u0000'), 'audio'],
+      ['export.txt', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]), 'docx'],
+      ['sub.txt', '1\n00:00:01,000 --> 00:00:02,000\nErika Mustermann: Hallo\n', 'srt'],
+      ['bin.txt', Buffer.from([0x41, 0x00, 0x42]), 'binary'],
+      ['latin1.txt', Buffer.from([0x45, 0x72, 0x69, 0x6b, 0x61, 0xe4]), 'encoding'],
+    ];
+    for (const [name, content, code] of cases) {
+      await writeFile(w.input(name), content);
+      const r = await refused(prep(w, name), code);
+      expect(String(r.json['message']).length, name).toBeGreaterThan(20);
+    }
+  });
+
+  it('refuses an unknown or mismatched format, an empty file and one too large', async () => {
+    const w = await transcriptWorkspace();
+    await writeFile(
+      w.input('protokoll.txt'),
+      'Wir haben über das Lager gesprochen.\nEs ging um die Inventur.\n',
+    );
+    await refused(prep(w, 'protokoll.txt'), 'format-unknown');
+    await refused(prep(w, 'protokoll.txt', '--format', 'vtt'), 'format-mismatch');
+    await refused(prep(w, '2026-10-27-lager.vtt', '--format', 'notes'), 'format-mismatch');
+    await refused(prep(w, '2026-10-27-lager.vtt', '--format', 'text'), 'format-mismatch');
+    expect((await prep(w, 'protokoll.txt', '--format', 'notes')).code).toBe(0);
+    expect((await prep(w, 'protokoll.txt', '--format', 'text')).code).toBe(0);
+    await writeFile(w.input('leer.txt'), ' \n\n');
+    await refused(prep(w, 'leer.txt'), 'empty');
+    await writeFile(w.input('gross.txt'), Buffer.alloc(5 * 1024 * 1024 + 1, 0x61));
+    await refused(prep(w, 'gross.txt'), 'too-large');
+    await writeFile(w.input('lang.txt'), 'Max Mustermann: ja\n'.repeat(50_001));
+    await refused(prep(w, 'lang.txt'), 'too-large');
+  });
+
+  it('refuses an invalid role file by entry, a name in the file name and in --source-id', async () => {
+    const w = await transcriptWorkspace();
+    const roles = path.join(w.transcripts, 'roles.yaml');
+    const good = await readFile(roles, 'utf8');
+    await writeFile(roles, good.replace('role: Disposition', 'role: Assistenz von Jana'));
+    const r = await refused(prep(w, '2026-10-27-lager.vtt'), 'roles-invalid');
+    expect(r.json['errors']).toEqual([
+      expect.objectContaining({ path: 'speakers[2].role', code: 'role-name' }),
+    ]);
+    await writeFile(roles, `${good}Erika Mustermann: [\n`);
+    await refused(prep(w, '2026-10-27-lager.vtt'), 'roles-invalid');
+    await writeFile(roles, Buffer.from([0xff, 0x41]));
+    await refused(prep(w, '2026-10-27-lager.vtt'), 'roles-invalid');
+    await writeFile(roles, good);
+    await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-erika_mustermann.vtt'));
+    await refused(prep(w, '2026-10-27-erika_mustermann.vtt'), 'name-in-file-name');
+    await mkdir(w.input('jana'));
+    await copyFile(w.input('2026-10-27-lager.vtt'), w.input('jana/2026-10-27.vtt'));
+    await refused(prep(w, 'jana/2026-10-27.vtt'), 'name-in-file-name');
+    await refused(
+      prep(w, '2026-10-27-lager.vtt', '--source-id', 'interview-mit-eri'),
+      'source-id-invalid',
+    );
+    await refused(
+      prep(w, '2026-10-27-lager.vtt', '--source-id', 'mit Leerzeichen'),
+      'source-id-invalid',
+    );
+    for (const id of ['..', '.', '.hidden']) {
+      await refused(prep(w, '2026-10-27-lager.vtt', '--source-id', id), 'source-id-invalid');
+    }
+    // „Interview (Miragon)“ has parts: false, so its word in a file name is fine
+    await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-interview.vtt'));
+    expect((await prep(w, '2026-10-27-interview.vtt')).code).toBe(0);
+  });
+
+  it('refuses a folder that is no workspace, or one inside an analyzr checkout', async () => {
+    const bare = await tempDir();
+    await mkdir(path.join(bare, 'transcripts'));
+    await writeFile(path.join(bare, 'transcripts', 'a.vtt'), 'WEBVTT\n');
+    await refused(
+      transcriptPrep(['prep', path.join(bare, 'transcripts', 'a.vtt'), '--workspace', bare]),
+      'no-workspace',
+    );
+    await refused(transcriptPrep(['guard', '--workspace', PACKAGE_ROOT]), 'workspace-in-checkout');
+    await refused(transcriptPrep(['guard', '--workspace', REPO_ROOT]), 'workspace-in-checkout');
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    'says `read-denied` when the transcript may not be read',
+    async () => {
+      const w = await transcriptWorkspace();
+      const file = w.input('2026-10-27-lager.vtt');
+      await chmod(file, 0o000);
+      try {
+        await refused(prep(w, '2026-10-27-lager.vtt'), 'read-denied');
+      } finally {
+        await chmod(file, 0o644);
+      }
+    },
+  );
+
+  it('exits 2 on a usage error, prints its help with the version', async () => {
+    expect((await transcriptPrep([])).code).toBe(2);
+    expect((await transcriptPrep(['nope'])).code).toBe(2);
+    expect((await transcriptPrep(['prep', '--workspace', '/x'])).code).toBe(2);
+    expect((await transcriptPrep(['prep', 'a', 'b', '--workspace', '/x'])).code).toBe(2);
+    expect((await transcriptPrep(['prep', 'a', '--format', 'pdf', '--workspace', '/x'])).code).toBe(
+      2,
+    );
+    expect((await transcriptPrep(['prep', 'a'])).code).toBe(2);
+    expect((await transcriptPrep(['guard', '--workspace', '/x', '--roles', 'r'])).code).toBe(2);
+    const help = await transcriptPrep(['--help']);
+    expect(help).toMatchObject({ code: 0 });
+    expect(help.stdout).toMatch(
+      /^Usage:[\s\S]*never pre-approve it\.[\s\S]*analyzr-integrate transcript-prep 0\.1\.0\n$/u,
+    );
+    expect((await transcriptPrep(['prep', '--help'])).stdout).toBe(help.stdout);
+  });
+});
+
+describe('guard', () => {
+  it('creates transcripts/ and the canary, and reports the deny rule in the workspace’s settings', async () => {
+    const w = await transcriptWorkspace();
+    await rm(w.transcripts, { recursive: true });
+    const r = swept(await transcriptPrep(['guard', '--workspace', w.ws]));
+    expect(r.json).toEqual({
+      guard: 'transcripts/.analyzr-guard',
+      written: true,
+      denyRule: { present: false, files: [], unreadable: [] },
+      warnings: [],
+    });
+    expect(await readFile(path.join(w.transcripts, '.analyzr-guard'), 'utf8')).toBe(CANARY_TEXT);
+    // the folder and the files the script creates are the owner's alone
+    expect((await stat(w.transcripts)).mode & 0o777).toBe(0o700);
+    expect((await stat(path.join(w.transcripts, '.analyzr-guard'))).mode & 0o777).toBe(0o600);
+    await mkdir(path.join(w.ws, '.claude'));
+    await writeFile(
+      path.join(w.ws, '.claude', 'settings.json'),
+      JSON.stringify({ permissions: { deny: ['Bash(curl *)', 'Read(./transcripts/**)'] } }),
+    );
+    await writeFile(path.join(w.ws, '.claude', 'settings.local.json'), '{ nicht json');
+    const again = await transcriptPrep(['guard', '--workspace', w.ws]);
+    expect(again.json).toEqual({
+      guard: 'transcripts/.analyzr-guard',
+      written: false,
+      denyRule: {
+        present: true,
+        files: ['.claude/settings.json'],
+        unreadable: ['.claude/settings.local.json'],
+      },
+      warnings: [],
+    });
+    await writeFile(path.join(w.transcripts, '.analyzr-guard'), 'verändert');
+    expect((await transcriptPrep(['guard', '--workspace', w.ws])).json).toMatchObject({
+      written: true,
+    });
+    expect(await readFile(path.join(w.transcripts, '.analyzr-guard'), 'utf8')).toBe(CANARY_TEXT);
+    await rm(path.join(w.transcripts, '.analyzr-guard'));
+    await symlink(
+      path.join(w.ws, 'analyzr-workspace.json'),
+      path.join(w.transcripts, '.analyzr-guard'),
+    );
+    expect((await transcriptPrep(['guard', '--workspace', w.ws])).json).toMatchObject({
+      refused: 'link',
+    });
+  });
+
+  it('knows the spellings of the deny rule', () => {
+    const ws = '/Users/berater/kunde';
+    for (const rule of [
+      'Read(./transcripts/**)',
+      'Read(transcripts/**)',
+      'Read(/transcripts/**)',
+      'Read(./transcripts/)',
+      'Read(./transcripts/*)',
+      'Read(//Users/berater/kunde/transcripts/**)',
+    ]) {
+      expect(deniesTranscripts(rule, ws), rule).toBe(true);
+    }
+    for (const rule of [
+      'Read(./interviews/**)',
+      'Edit(./transcripts/**)',
+      'Read(./transcripts/a.vtt)',
+      'Read(**)',
+    ]) {
+      expect(deniesTranscripts(rule, ws), rule).toBe(false);
+    }
+  });
+});
+
+describe('the sources (the bundle of plugin 0.1.7 is pinned by the drift test)', () => {
+  it('import no network built-in and read no environment and no clock', async () => {
+    const dir = path.join(PACKAGE_ROOT, 'src/transcript');
+    const files = [
+      ...(await readdir(dir)).map((f) => path.join(dir, f)),
+      path.join(PACKAGE_ROOT, 'src/cli/transcript-prep.ts'),
+    ];
+    for (const file of files) {
+      const code = await readFile(file, 'utf8');
+      const imports = [...code.matchAll(/^import\s[^'"]*["']([^"']+)["']/gmu)].map((m) => m[1]);
+      for (const i of imports) {
+        expect(i, file).toMatch(
+          /^(?:node:(?:crypto|fs|fs\/promises|path)|yaml|@analyzr\/contracts\/personal-data|\.{1,2}\/.+\.ts)$/u,
+        );
+      }
+      expect(code, file).not.toMatch(
+        /\bfetch\(|WebSocket|EventSource|XMLHttpRequest|process\.env|Date\.now|new Date\(|performance\.now|child_process/u,
+      );
+    }
+  });
+});

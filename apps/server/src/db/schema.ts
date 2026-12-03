@@ -12,7 +12,13 @@
  *   `no_link_withdrawal`, `value_chain_revision` and `placement_assertion`
  *   are append-only (triggers in migrations 0001_append_only.sql,
  *   0005_judge_once_triggers.sql and 0007_value_chain_triggers.sql), and so
- *   are `auto_accept_rule` and `auto_accept_rule_revision` (0010);
+ *   are `auto_accept_rule` and `auto_accept_rule_revision` (0010),
+ *   `open_question_answer` (0012), `open_question_answer_withdrawal`
+ *   (0014), `model_amendment` and `model_amendment_withdrawal` (0016),
+ *   `revision_trust_review` (0020, M6 S2c-4), `model_identity` (0022, M6 S2b
+ *   follow-up step 5);
+ *   0018 (M6 S2c-3) adds three columns to `auto_accept_rule_revision`
+ *   (`ADD COLUMN … DEFAULT` fires no row trigger, so 0010's stay);
  *   `value_chain_step` only ever takes its tombstone (0007); `placement_input`
  *   is mutable memory (M4b).
  *
@@ -21,6 +27,7 @@
  */
 import {
   AgentScope,
+  AmendmentOp,
   AssertionKind,
   Engine,
   EndpointState,
@@ -28,12 +35,16 @@ import {
   FactKind,
   FactScope,
   FindingKind,
+  OpenQuestionAnswerKind,
+  OpenQuestionSubjectType,
   RelationStatus,
   RelationType,
   Role,
   SourceKind,
   Tier,
+  TrustClass,
   type DeclaredProcedure,
+  type ExtractWarning,
   type FactAttrs,
   type MessageFlowInfo,
   type ProcessInfo,
@@ -65,7 +76,10 @@ import {
 
 import type { PlacementClaim } from '../domain/ports.ts';
 
-/** Raw bytes (`bytea`); revisions keep the uploaded BPMN verbatim. */
+/**
+ * Raw bytes (`bytea`); revisions keep the uploaded BPMN verbatim, or the bytes
+ * analyzr computed from an uploaded revision by amendments (M6 S5c-2).
+ */
 const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
   dataType: () => 'bytea',
   toDriver: (value) => Buffer.from(value.buffer, value.byteOffset, value.byteLength),
@@ -127,6 +141,28 @@ export const PLACEMENT_TIERS = ['key', 'lexical', 'semantic', 'manual'] as const
 export const AUTO_ACCEPT_KINDS = ['relation', 'placement'] as const;
 /** Tiers an auto-accept rule names: relations `key`, `lexical`, `semantic`; placements `lexical`, `semantic`. */
 export const AUTO_ACCEPT_TIERS = ['key', 'lexical', 'semantic'] as const;
+/** Whose proposals an auto-accept rule accepts (M6 S2c-3): agents', or the rule tier's derived calls. */
+export const AUTO_ACCEPT_PROPOSERS = ['agent', 'rule'] as const;
+/** The declared derivation a rule for derived calls names (owner decision 28 (1)). */
+export const AUTO_ACCEPT_DERIVED_KINDS = ['export', 'converted', 'none'] as const;
+/** What an open question is about (M6 §4.2). */
+export const OPEN_QUESTION_SUBJECT_TYPES = values(OpenQuestionSubjectType.options);
+/** Kinds of an answer to an open question (M6 §4.5). */
+export const OPEN_QUESTION_ANSWER_KINDS = values(OpenQuestionAnswerKind.options);
+/** Subjects whose answers are recorded as a human note on them (M6 §4.5 "Where the text lands"). */
+export const NOTE_SUBJECT_TYPES = ['relation', 'placement'] as const;
+/** Operations of a model amendment (M6 §4.8 c). */
+export const AMENDMENT_OPS = values(AmendmentOp.options);
+/** How a model amendment ends: withdrawn by a human, or superseded by a later one (M6 §4.8 c). */
+export const AMENDMENT_WITHDRAWAL_REASONS = ['withdrawn', 'superseded'] as const;
+/** The class an owner's review of a revision stored before the trust rule records (M6 S2c-4). */
+export const TRUST_CLASSES = values(TrustClass.options);
+/**
+ * How an identity row came (M6 S2b follow-up step 5): with a new uploaded
+ * revision (`revision`, also every backfilled row), or for unchanged bytes
+ * whose declaration differs (`unchanged`).
+ */
+export const IDENTITY_KINDS = ['revision', 'unchanged'] as const;
 
 export const project = pgTable('project', {
   id: text().primaryKey(),
@@ -272,7 +308,7 @@ export const modelRevision = pgTable(
     projectId: text().notNull(),
     modelId: text().notNull(),
     rev: integer().notNull(),
-    /** The uploaded bytes, verbatim. */
+    /** The uploaded bytes, or bytes computed from an uploaded revision by amendments (M6 S5c-2). */
     xml: bytea().notNull(),
     contentHash: text().notNull(),
     factsHash: text().notNull(),
@@ -283,6 +319,12 @@ export const modelRevision = pgTable(
     processes: jsonb().$type<ProcessInfo[]>().notNull(),
     messageFlows: jsonb().$type<MessageFlowInfo[]>().notNull(),
     source: jsonb().$type<RevisionSource>().notNull(),
+    /**
+     * The extractor's warnings for these bytes, written at insert (M6 S2a;
+     * messages cut to 300 characters); `[]` for none, null for revisions
+     * stored before (migration 0017).
+     */
+    extractWarnings: jsonb().$type<ExtractWarning[]>(),
     principalId: text()
       .notNull()
       .references(() => principal.id),
@@ -291,6 +333,8 @@ export const modelRevision = pgTable(
   },
   (t): PgTableExtraConfigValue[] => [
     unique('model_revision_project_id_unique').on(t.projectId, t.id),
+    // The target of `model_amendment`'s base revision key (M6 S5c-2): a revision of its model.
+    unique('model_revision_project_model_id_unique').on(t.projectId, t.modelId, t.id),
     unique('model_revision_model_rev_unique').on(t.modelId, t.rev),
     check(
       'model_revision_engine_check',
@@ -1154,6 +1198,15 @@ export const autoAcceptRuleRevision = pgTable(
     llmModel: text(),
     /** Also ad-hoc proposals (default: pipeline proposals only). */
     includeAdHoc: boolean().notNull().default(false),
+    /**
+     * Whose proposals (M6 S2c-3): `agent`, or `rule`, the rule tier's proposals
+     * of unique calls from derived models; rows from before read as `agent`.
+     */
+    proposedBy: text({ enum: AUTO_ACCEPT_PROPOSERS }).notNull().default('agent'),
+    /** A rule for derived calls: the caller's declared derivation (`none`: no kind declared). */
+    derivedKind: text({ enum: AUTO_ACCEPT_DERIVED_KINDS }),
+    /** A rule for converted calls: the converter, `name@version`, matched exactly. */
+    converter: text(),
     /** The author: decisions of this revision are recorded under this principal. */
     principalId: text()
       .notNull()
@@ -1197,6 +1250,320 @@ export const autoAcceptRuleRevision = pgTable(
       'auto_accept_rule_revision_name_check',
       sql`char_length(${t.name}) between 1 and 100 and (${t.llmModel} is null or char_length(${t.llmModel}) between 1 and 100)`,
     ),
+    // M6 S2c-3: an agent rule names no derivation; a rule for derived calls is a relation rule
+    // of tier key, type call at 0.9 without agent, model or ad hoc, names export, converted or
+    // none, and a converter exactly for converted (owner decision 28 (1)). NULL-safe: a CHECK
+    // whose expression is NULL passes.
+    check(
+      'auto_accept_rule_revision_proposer_check',
+      sql`(${t.proposedBy} = 'agent' and ${t.derivedKind} is null and ${t.converter} is null) or (${t.proposedBy} = 'rule' and ${t.kind} = 'relation' and ${t.tier} = 'key' and coalesce(${t.relationType}, '') = 'call' and ${t.minConfidence} = 0.9::double precision and ${t.agentPrincipalId} is null and ${t.llmModel} is null and ${t.includeAdHoc} = false and ${t.derivedKind} is not null and ${oneOf(t.derivedKind, AUTO_ACCEPT_DERIVED_KINDS)} and (${t.derivedKind} = 'converted') = (${t.converter} is not null) and (${t.converter} is null or char_length(${t.converter}) between 1 and 120))`,
+    ),
+  ],
+);
+
+/**
+ * Answers to open questions (M6 §4.5, S5a): one row per answer, humans only,
+ * append-only (trigger in 0012). The open-questions read model is computed
+ * on read; a row names the item's id when it was answered (`q-` + 16 hex,
+ * which changes with the item's source), its subject and the answer's kind.
+ * The text lands in exactly one place: an answer on a relation or placement
+ * is a human note on it (`note_assertion_id`, through the note use cases),
+ * every other answer keeps its `text`. The generated `relation_id` and
+ * `placement_id` let one foreign key per note table pin the note to the
+ * answered relation or placement.
+ */
+export const openQuestionAnswer = pgTable(
+  'open_question_answer',
+  {
+    id: text().primaryKey(),
+    projectId: text()
+      .notNull()
+      .references(() => project.id),
+    /** The answered item's id (`q-` + 16 hex). */
+    questionId: text().notNull(),
+    subjectType: text({ enum: OPEN_QUESTION_SUBJECT_TYPES }).notNull(),
+    /** A ref, process ref, model key, relation id, placement id, step element id or chain key. */
+    subjectId: text().notNull(),
+    kind: text({ enum: OPEN_QUESTION_ANSWER_KINDS }).notNull(),
+    /** The answer, for subjects other than a relation or a placement. */
+    text: text(),
+    /** The human note the answer was recorded as, for a relation or placement subject. */
+    noteAssertionId: text(),
+    /** The answered relation of a note answer; null otherwise. */
+    relationId: text().generatedAlwaysAs(
+      sql`case when subject_type = 'relation' then subject_id end`,
+    ),
+    /** The answered placement of a note answer; null otherwise. */
+    placementId: text().generatedAlwaysAs(
+      sql`case when subject_type = 'placement' then subject_id end`,
+    ),
+    principalId: text()
+      .notNull()
+      .references(() => principal.id),
+    /** Derived from the credential; humans only (check). */
+    sourceKind: text({ enum: values(SourceKind.options) }).notNull(),
+    /** Seq of the `open_question.answered` event. */
+    seq: seqColumn().notNull(),
+    createdAt: createdAt(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    // The target of the withdrawals' composite foreign key (M6 S5c-1, 0013).
+    unique('open_question_answer_project_id_unique').on(t.projectId, t.id),
+    // A relation answer's note is an assertion of that relation (MATCH SIMPLE: others skip it).
+    foreignKey({
+      name: 'open_question_answer_relation_note_fk',
+      columns: [t.projectId, t.relationId, t.noteAssertionId],
+      foreignColumns: [
+        relationAssertion.projectId,
+        relationAssertion.relationId,
+        relationAssertion.id,
+      ],
+    }),
+    // A placement answer's note is an assertion of that placement.
+    foreignKey({
+      name: 'open_question_answer_placement_note_fk',
+      columns: [t.projectId, t.placementId, t.noteAssertionId],
+      foreignColumns: [
+        placementAssertion.projectId,
+        placementAssertion.placementId,
+        placementAssertion.id,
+      ],
+    }),
+    index('open_question_answer_question_idx').on(t.projectId, t.questionId, t.seq),
+    // Only humans answer (decision 4: agents propose, humans decide and answer).
+    check('open_question_answer_humans_only', sql`${t.sourceKind} = 'human'`),
+    // The text lands in exactly one place: a note on a relation or placement, else the row;
+    // an outside mark (M6 S5c-1, 0013) may have neither, never on a relation or placement.
+    check(
+      'open_question_answer_text_or_note',
+      sql`((${t.text} is null) <> (${t.noteAssertionId} is null) and (${t.noteAssertionId} is not null) = (${oneOf(t.subjectType, NOTE_SUBJECT_TYPES)})) or (${t.kind} = 'outside-landscape' and ${t.text} is null and ${t.noteAssertionId} is null and not (${oneOf(t.subjectType, NOTE_SUBJECT_TYPES)}))`,
+    ),
+    check(
+      'open_question_answer_text_check',
+      sql`${t.text} is null or char_length(${t.text}) between 1 and 2000`,
+    ),
+    check('open_question_answer_question_id_check', sql`${t.questionId} ~ '^q-[0-9a-f]{16}$'`),
+    check('open_question_answer_kind_check', oneOf(t.kind, OPEN_QUESTION_ANSWER_KINDS)),
+    check(
+      'open_question_answer_subject_type_check',
+      oneOf(t.subjectType, OPEN_QUESTION_SUBJECT_TYPES),
+    ),
+    check('open_question_answer_source_kind_check', oneOf(t.sourceKind, SourceKind.options)),
+  ],
+);
+
+/**
+ * The withdrawal of an outside mark (M6 §4.8 b, S5c-1: „Rückgängig“): one row
+ * ends one `open_question_answer` of kind `outside-landscape` (the domain
+ * checks the kind), humans only, append-only (triggers in 0014). Its `seq`
+ * is that of the `open_question.answer_withdrawn` event. A withdrawn mark no
+ * longer counts; marking again records a new answer row.
+ */
+export const openQuestionAnswerWithdrawal = pgTable(
+  'open_question_answer_withdrawal',
+  {
+    answerId: text()
+      .primaryKey()
+      .references(() => openQuestionAnswer.id),
+    projectId: text().notNull(),
+    principalId: text()
+      .notNull()
+      .references(() => principal.id),
+    /** Derived from the credential; humans only (check). */
+    sourceKind: text({ enum: values(SourceKind.options) }).notNull(),
+    /** Seq of the `open_question.answer_withdrawn` event. */
+    seq: seqColumn().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'open_question_answer_withdrawal_answer_fk',
+      columns: [t.projectId, t.answerId],
+      foreignColumns: [openQuestionAnswer.projectId, openQuestionAnswer.id],
+    }),
+    check('open_question_answer_withdrawal_humans_only', sql`${t.sourceKind} = 'human'`),
+  ],
+);
+
+/**
+ * Model amendments (M6 §4.8 c, S5c-2): a human's targeted change of a field
+ * an open question names, append-only (triggers in 0016). `element_id` is the
+ * element whose field is written (for `message-name` the referenced message
+ * or signal, with the endpoint the form was opened from in
+ * `via_element_id`); `before` is the value the base revision (an uploaded
+ * revision of the model) reads, `after` the value set, both sanitized like
+ * facts. A row is live while it has no `model_amendment_withdrawal`; the
+ * domain keeps one live row per model, element and op under the project
+ * lock. Values are model content and never enter events.
+ */
+export const modelAmendment = pgTable(
+  'model_amendment',
+  {
+    id: text().primaryKey(),
+    projectId: text().notNull(),
+    modelId: text().notNull(),
+    elementId: text().notNull(),
+    viaElementId: text(),
+    op: text({ enum: AMENDMENT_OPS }).notNull(),
+    before: text(),
+    after: text().notNull(),
+    /** The uploaded revision `before` was read from. */
+    baseRevisionId: text().notNull(),
+    /** The live amendment of the same element and op this one superseded. */
+    supersedesId: text(),
+    principalId: text()
+      .notNull()
+      .references(() => principal.id),
+    clientId: text(),
+    /** Derived from the credential; humans only (check). */
+    sourceKind: text({ enum: values(SourceKind.options) }).notNull(),
+    /** Seq of the `model.amended` event. */
+    seq: seqColumn().notNull(),
+    createdAt: createdAt(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    unique('model_amendment_project_id_unique').on(t.projectId, t.id),
+    foreignKey({
+      name: 'model_amendment_model_fk',
+      columns: [t.projectId, t.modelId],
+      foreignColumns: [model.projectId, model.id],
+    }),
+    foreignKey({
+      name: 'model_amendment_base_revision_fk',
+      columns: [t.projectId, t.modelId, t.baseRevisionId],
+      foreignColumns: [modelRevision.projectId, modelRevision.modelId, modelRevision.id],
+    }),
+    foreignKey({
+      name: 'model_amendment_supersedes_fk',
+      columns: [t.projectId, t.supersedesId],
+      foreignColumns: [t.projectId, t.id],
+    }),
+    index('model_amendment_model_idx').on(t.projectId, t.modelId),
+    check('model_amendment_op_check', oneOf(t.op, AMENDMENT_OPS)),
+    check('model_amendment_humans_only', sql`${t.sourceKind} = 'human'`),
+  ],
+);
+
+/**
+ * The end of a model amendment (M6 §4.8 c): `withdrawn` by a human
+ * („Ergänzung zurücknehmen“) or `superseded` by a later amendment of the
+ * same element and op, humans only, append-only (triggers in 0016). Its `seq`
+ * is that of the `model.amendment_withdrawn` (or `model.amended`) event.
+ * Carrying a value over from the source tool is computed, never written.
+ */
+export const modelAmendmentWithdrawal = pgTable(
+  'model_amendment_withdrawal',
+  {
+    amendmentId: text()
+      .primaryKey()
+      .references(() => modelAmendment.id),
+    projectId: text().notNull(),
+    reason: text({ enum: AMENDMENT_WITHDRAWAL_REASONS }).notNull(),
+    principalId: text()
+      .notNull()
+      .references(() => principal.id),
+    /** Derived from the credential; humans only (check). */
+    sourceKind: text({ enum: values(SourceKind.options) }).notNull(),
+    seq: seqColumn().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'model_amendment_withdrawal_amendment_fk',
+      columns: [t.projectId, t.amendmentId],
+      foreignColumns: [modelAmendment.projectId, modelAmendment.id],
+    }),
+    check('model_amendment_withdrawal_reason_check', oneOf(t.reason, AMENDMENT_WITHDRAWAL_REASONS)),
+    check('model_amendment_withdrawal_humans_only', sql`${t.sourceKind} = 'human'`),
+  ],
+);
+
+/**
+ * The owner's review of an uploaded revision stored before the trust rule
+ * (M6 S2c-4, „Vor der Vertrauensregel angenommen“; decisions 24.2 (a) and
+ * 28 (3)): `derived` („Zurück in die Prüfung“; the revision counts as
+ * derived with the reasons it carries) or `modelled` („Behalten“). One per
+ * revision, humans only, append-only (triggers in 0020, which also refuse a
+ * review of a revision that carries `source.trust` or is amended). Its `seq`
+ * is that of the `revision.trust_reviewed` event. The trust rule reads it
+ * where the revision has no `source.trust` (`RevisionRepo.headTrustRows`).
+ */
+export const revisionTrustReview = pgTable(
+  'revision_trust_review',
+  {
+    projectId: text().notNull(),
+    /** The uploaded revision reviewed. */
+    revisionId: text().notNull(),
+    modelId: text().notNull(),
+    class: text({ enum: TRUST_CLASSES }).notNull(),
+    principalId: text()
+      .notNull()
+      .references(() => principal.id),
+    clientId: text(),
+    /** Derived from the credential; humans only (check). */
+    sourceKind: text({ enum: values(SourceKind.options) }).notNull(),
+    seq: seqColumn().notNull(),
+    createdAt: createdAt(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    primaryKey({ name: 'revision_trust_review_pk', columns: [t.projectId, t.revisionId] }),
+    foreignKey({
+      name: 'revision_trust_review_revision_fk',
+      columns: [t.projectId, t.modelId, t.revisionId],
+      foreignColumns: [modelRevision.projectId, modelRevision.modelId, modelRevision.id],
+    }),
+    check('revision_trust_review_class_check', oneOf(t.class, TRUST_CLASSES)),
+    check('revision_trust_review_humans_only', sql`${t.sourceKind} = 'human'`),
+  ],
+);
+
+/**
+ * The identity a manifest declared per import and model (M6 S2b follow-up
+ * step 5, owner decision 29 (1)): system, tool id, tool folder and link.
+ * Append-only (triggers in 0022, whose guard also checks each row against
+ * its revision, its event and, for unchanged bytes, the model's head); the
+ * newest row (highest `seq`) is the model's
+ * identity, which `external-ids`, the identity warnings, the absent keys,
+ * the change list and `Model.identity` read. A `revision` row is written
+ * with each uploaded revision a manifest declared, at its `model.revised`
+ * seq; an `unchanged` row for identical bytes whose declaration differs
+ * from the newest row, at its own `model.identity_declared` seq. The
+ * revision named is an uploaded one (for unchanged bytes the one they are
+ * kept as); the trust rule never reads this table.
+ */
+export const modelIdentity = pgTable(
+  'model_identity',
+  {
+    projectId: text().notNull(),
+    modelId: text().notNull(),
+    /** `model.revised` of the revision (kind `revision`) or `model.identity_declared` (`unchanged`). */
+    seq: seqColumn().notNull(),
+    revisionId: text().notNull(),
+    kind: text({ enum: IDENTITY_KINDS }).notNull(),
+    system: text().notNull(),
+    externalId: text(),
+    /** Stored tidied, as on the revision. */
+    externalPath: text(),
+    url: text(),
+    /** The credential that declared it: who declared, not who is trusted. */
+    principalId: text()
+      .notNull()
+      .references(() => principal.id),
+    clientId: text(),
+    createdAt: createdAt(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    primaryKey({ name: 'model_identity_pk', columns: [t.projectId, t.modelId, t.seq] }),
+    foreignKey({
+      name: 'model_identity_revision_fk',
+      columns: [t.projectId, t.modelId, t.revisionId],
+      foreignColumns: [modelRevision.projectId, modelRevision.modelId, modelRevision.id],
+    }),
+    // One row per stored revision.
+    uniqueIndex('model_identity_revision_unique')
+      .on(t.projectId, t.revisionId)
+      .where(sql`${t.kind} = 'revision'`),
+    check('model_identity_kind_check', oneOf(t.kind, IDENTITY_KINDS)),
   ],
 );
 

@@ -5,6 +5,7 @@ import {
   AgentTokenId,
   AnalysisTaskId,
   AutoAcceptRuleId,
+  ModelAmendmentId,
   ModelId,
   PlacementId,
   RelationId,
@@ -13,6 +14,18 @@ import {
 import { ApiProblem, PROBLEMS, PROBLEM_CONTENT_TYPE, type ProblemCode } from '../problem.ts';
 import { ModelKey } from '../refs.ts';
 import { AgentTokenList, CreateAgentTokenBody, CreatedAgentToken } from './agent-tokens.ts';
+import { MAX_AMENDMENT_ITEMS } from './amendment-core.ts';
+import {
+  AmendModelBody,
+  AmendModelQuery,
+  AmendModelResult,
+  AmendableElement,
+  AmendmentExportQuery,
+  AmendmentListQuery,
+  ModelAmendmentList,
+  WithdrawAmendmentsQuery,
+  WithdrawAmendmentsResult,
+} from './amendments.ts';
 import {
   ApplyAutoAcceptBody,
   ApplyAutoAcceptResult,
@@ -28,6 +41,7 @@ import {
   AutoAcceptRuleList,
   SaveAutoAcceptRuleResult,
 } from './auto-accept.ts';
+import { PreTrustList, PreTrustReviewBody, PreTrustReviewResult } from './trust-review.ts';
 import {
   AnalysisQuery,
   AnalysisSubmission,
@@ -47,12 +61,21 @@ import { Me } from './auth.ts';
 import { CreateSessionBody, MAX_SESSION_BODY_BYTES, SESSION_COOKIE } from './session.ts';
 import { API_PREFIX, PageQuery, ProjectParam } from './common.ts';
 import { Health } from './health.ts';
+import {
+  ExternalIdList,
+  ExternalIdQuery,
+  IMPORT_MANIFEST_FORMAT,
+  MAX_MANIFEST_HEADER_CHARS,
+} from './import-manifest.ts';
 import { Landscape } from './landscape.ts';
 import {
+  ImportDryRunQuery,
+  ImportImpact,
   ImportResult,
   Model,
   ModelPage,
   ModelStage,
+  PutModelDryRunResult,
   PutModelResult,
   RevisionFacts,
   RevisionPage,
@@ -74,7 +97,26 @@ import {
   ValueChainFindingList,
   ValueChainStepDetail,
 } from './placements.ts';
-import { CreateProjectBody, Project, ProjectPage } from './projects.ts';
+import {
+  AnswerOpenQuestionBody,
+  AnswerOpenQuestionResult,
+  AnswerSheetBody,
+  AnswerSheetQuery,
+  AnswerSheetResult,
+  MAX_ANSWER_CHARS,
+  MAX_ANSWER_SHEET_BODY_BYTES,
+  MAX_ANSWER_SHEET_ROWS,
+  OPEN_QUESTION_CSV_COLUMNS,
+  OpenQuestionActionBody,
+  OpenQuestionActionResult,
+  OpenQuestionAnswerParam,
+  OpenQuestionExportQuery,
+  OpenQuestionPage,
+  OpenQuestionParam,
+  OpenQuestionQuery,
+  WithdrawOpenQuestionAnswerResult,
+} from './open-questions.ts';
+import { CreateProjectBody, Project, ProjectPage, ProjectSummary } from './projects.ts';
 import {
   FindingList,
   NoLinkList,
@@ -142,6 +184,21 @@ const stepParams = chainParams.extend({ elementId: z.string().min(1).max(128) })
 const placementParams = chainParams.extend({ placement: PlacementId });
 const projectAnalysisParams = ProjectParam.extend({ analysis: AnalysisTaskId });
 const autoAcceptRuleParams = ProjectParam.extend({ rule: AutoAcceptRuleId });
+const openQuestionParams = ProjectParam.extend(OpenQuestionParam.shape);
+const openQuestionAnswerParams = ProjectParam.extend(OpenQuestionAnswerParam.shape);
+const elementParams = modelParams.extend({ elementId: z.string().min(1).max(255) });
+const amendmentParams = ProjectParam.extend({ amendment: ModelAmendmentId });
+
+/**
+ * Problems of the amendment writes (M6 §4.8 c): agents get
+ * `human-decision-required` (with `reviewUrl`), a scope without `analyzr:write`
+ * or `analyzr:review` `insufficient-scope`, a viewer `forbidden`.
+ */
+const AMENDMENT_WRITE_PROBLEMS = [
+  'human-decision-required',
+  'forbidden',
+  'insufficient-scope',
+] as const;
 
 function jsonBody<T extends z.ZodType>(schema: T) {
   return { required: true, content: { [JSON_TYPE]: { schema } } };
@@ -362,6 +419,28 @@ export const apiRoutes = withDemoReadOnly({
     request: { params: projectParams },
     responses: { 200: json(Project, 'The project'), ...problems(...READ_PROBLEMS) },
   },
+  getProjectSummary: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/summary`,
+    operationId: 'getProjectSummary',
+    tags: ['projects'],
+    summary: "A project's open work and the time of its latest change (the projects list)",
+    description:
+      'The counts of the project tabs’ badges in one call: `reviewItems` (relations proposed, ' +
+      'or accepted with an endpoint that changed or is missing), `openPlacements` (the same ' +
+      'rule on the value chain, 0 without one) and `ask` (the open questions’ `totals.ask` of ' +
+      '`state=open`), plus `lastEventAt` and `pairsToJudge` (about how many possible relations ' +
+      'the agents’ next run will judge: those of the relations tasks an agent may claim now, ' +
+      'each pair once, without judged and settled pairs; tasks an agent holds count not). ' +
+      'Readable by every member (permission `read`); the web UI shows the badge counts only to ' +
+      'roles that may decide (editor, owner), and `pairsToJudge` to every member beside the ' +
+      'models waiting for an agent.',
+    request: { params: projectParams },
+    responses: {
+      200: json(ProjectSummary, 'The project summary'),
+      ...problems(...READ_PROBLEMS),
+    },
+  },
 
   listModels: {
     method: 'get',
@@ -390,21 +469,67 @@ export const apiRoutes = withDemoReadOnly({
     request: { params: modelParams },
     responses: { 204: { description: 'Deleted' }, ...problems(...READ_PROBLEMS, 'forbidden') },
   },
+  getModelDeletionImpact: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/models/{model}/deletion-impact`,
+    operationId: 'getModelDeletionImpact',
+    tags: ['models'],
+    summary: 'What deleting a model would change (nothing is deleted)',
+    description:
+      'M6 §3.5: the impact of an import, computed with the model removed from the head facts: ' +
+      'accepted relations whose end would go missing, rule stances withdrawn, findings added and ' +
+      'resolved; `files` and `absentKeys` are empty. For an owner on an interactive client also ' +
+      'the unique calls from derived models their auto-accept rules would accept ' +
+      '(`autoAcceptedCalls`, M6 S2c-3). Permission `read`.',
+    request: { params: modelParams },
+    responses: {
+      200: json(ImportImpact, 'The impact of the deletion'),
+      ...problems(...READ_PROBLEMS),
+    },
+  },
   putModelByKey: {
     method: 'put',
     path: `${API_PREFIX}/projects/{project}/models/by-key/{key}`,
     operationId: 'putModelByKey',
     tags: ['models'],
     summary: 'Upload raw BPMN: 201 new model, 200 new revision or unchanged',
+    description:
+      "The optional header `Analyzr-Manifest` declares the file's provenance (M6 §3.2, §3.3): " +
+      `the base64url of the UTF-8 JSON of an \`${IMPORT_MANIFEST_FORMAT}\` manifest that lists ` +
+      'exactly this file (its `key`, if given, equal to `{key}`). The declared fields are stored ' +
+      'on the uploaded revision; a checksum mismatch or a known tool id are `importWarnings`, ' +
+      'the file is stored all the same. Identical bytes stay `unchanged` and keep the first ' +
+      "revision's provenance and its trust class; the identity a manifest declares (system, " +
+      "tool id, tool folder, link) is recorded for them too when it differs from the model's " +
+      '(M6 S2b follow-up step 5; `provenance-kept` when the manifest declares another ' +
+      'derivation, `trust-kept` when this request would classify the file differently, M6 ' +
+      'S2c). `dryRun=true` (M6 §3.5) answers the would-be outcome ' +
+      'with its warnings and the `impact` and writes nothing (permission `read`); it ' +
+      'classifies the file by its own credential, so `impact.callsProposed` names the unique ' +
+      'calls that would only be proposed, and for an owner on an interactive client ' +
+      '`impact.autoAcceptedCalls` those of them their auto-accept rules would accept (M6 S2c-3).',
     request: {
       params: projectParams.extend({ key: ModelKey }),
+      query: ImportDryRunQuery,
+      headers: z.object({
+        'analyzr-manifest': z
+          .string()
+          .max(MAX_MANIFEST_HEADER_CHARS)
+          .optional()
+          .meta({
+            description: `base64url of the UTF-8 JSON of a one-file \`${IMPORT_MANIFEST_FORMAT}\` manifest`,
+          }),
+      }),
       body: {
         required: true,
         content: { 'application/xml': { schema: BpmnXml }, 'text/xml': { schema: BpmnXml } },
       },
     },
     responses: {
-      200: json(PutModelResult, 'New revision, or `unchanged` for identical content'),
+      200: json(
+        z.union([PutModelResult, PutModelDryRunResult]),
+        'New revision, `unchanged` for identical content, or a dry run',
+      ),
       201: json(PutModelResult, 'New model'),
       ...problems(
         ...READ_PROBLEMS,
@@ -451,9 +576,32 @@ export const apiRoutes = withDemoReadOnly({
     path: `${API_PREFIX}/projects/{project}/imports`,
     operationId: 'importModels',
     tags: ['models'],
-    summary: 'Import up to 50 BPMN files; the model key is the slugified path',
+    summary: 'Import up to 50 BPMN files; the model key is the pinned or the slugified path',
+    description:
+      `An optional part \`manifest\` holds the JSON of an \`${IMPORT_MANIFEST_FORMAT}\` manifest ` +
+      "(M6 §3.2; the CLI sends each batch's subset): a listed file gets the key it pins " +
+      '(else its path decides) and the declared provenance on its uploaded revision. A ' +
+      'checksum mismatch, a tool id another live key already has (`external-id-moved`) and a ' +
+      "tool id that differs from the key's identity (its newest identity row, " +
+      'M6 S2b follow-up step 5; `external-id-changed`) are ' +
+      '`importWarnings`, and so is an unchanged file whose manifest entry declares another ' +
+      'derivation than its revision keeps (`provenance-kept`) or that this request would give ' +
+      'another trust class than the one analyzr keeps (`trust-kept`, M6 S2c); the file is ' +
+      'imported all the same. Identical bytes keep their first provenance, but the identity ' +
+      'their manifest entry declares (system, tool id, tool folder, link) is recorded as the ' +
+      "model's when it differs from it (M6 S2b follow-up step 5): `identityUpdated` marks such " +
+      'a file. An invalid manifest refuses the request (422 ' +
+      '`validation-failed`, reason `invalid-manifest`). `dryRun=true` (M6 §3.5) answers the ' +
+      'same outcomes and the `impact` and writes nothing: permission `read`, no project lock, ' +
+      'so a read-only token can preview a bundle. A dry run classifies the files by its own ' +
+      'credential (M6 S2c), so a read-only token previews them as agent uploads. For an owner ' +
+      'on an interactive client the impact also names the unique calls from derived models ' +
+      'their auto-accept rules would accept in the same write (`autoAcceptedCalls`, M6 S2c-3); ' +
+      'nobody else gets it. One dry run covers one request; a call into a later batch shows as ' +
+      'unresolved.',
     request: {
       params: projectParams,
+      query: ImportDryRunQuery,
       body: {
         required: true,
         content: {
@@ -467,6 +615,12 @@ export const apiRoutes = withDemoReadOnly({
                     description:
                       'BPMN files; each part’s filename is its path below the import root.',
                   }),
+                manifest: z
+                  .string()
+                  .optional()
+                  .meta({
+                    description: `JSON of an \`${IMPORT_MANIFEST_FORMAT}\` manifest (\`analyzr-import.json\`) for these files.`,
+                  }),
               })
               .meta({ id: 'ImportModelsBody' }),
           },
@@ -474,7 +628,7 @@ export const apiRoutes = withDemoReadOnly({
       },
     },
     responses: {
-      200: json(ImportResult, 'Outcome per file'),
+      200: json(ImportResult, 'Outcome per file (with `impact` on a dry run)'),
       ...problems(
         ...READ_PROBLEMS,
         'forbidden',
@@ -482,6 +636,206 @@ export const apiRoutes = withDemoReadOnly({
         'unsupported-media-type',
         'validation-failed',
       ),
+    },
+  },
+
+  listExternalIds: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/external-ids`,
+    operationId: 'listExternalIds',
+    tags: ['models'],
+    summary: 'The source-system identity of every live model (to rebuild a key map)',
+    description:
+      'M6 §3.4: per live model with a declared identity, its key, the system, the tool id ' +
+      '(`null` when the manifest named none) and the tool folder from its newest identity row ' +
+      '(M6 S2b follow-up step 5): what the newest import or PUT whose manifest listed it ' +
+      'declared, also for unchanged bytes; an upload without a manifest leaves it as it was. ' +
+      "Sorted by key; `system` keeps one system. The integrate skill rebuilds a lost workspace's " +
+      '`keymap.json` from it.',
+    request: { params: projectParams, query: ExternalIdQuery },
+    responses: {
+      200: json(ExternalIdList, 'The identities'),
+      ...problems(...READ_PROBLEMS),
+    },
+  },
+
+  getAmendable: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/models/{model}/elements/{elementId}/amendable`,
+    operationId: 'getAmendable',
+    tags: ['amendments'],
+    summary: 'The fields of an element a model amendment can set (ETag `"r<headRev>"`)',
+    description:
+      'M6 §4.8 c: per field the element allows (call target, message or signal name, start or ' +
+      'end name, process documentation), the value on the head and on the uploaded revision, ' +
+      'whether it can be set and why not (`only-open-questions`: no open question names it, it ' +
+      'is neither empty nor unresolved and no live amendment set it; `expression`, ' +
+      '`cmmn-call`, …), its live amendment, the elements reading a message name and the ' +
+      "suggestions (processes, names with their endpoints, labels), plus the element's " +
+      'amendment history. An endpoint that references a message or signal yields the field of ' +
+      'that message or signal (every endpoint referencing it changes with it); a pool resolves ' +
+      'to its process. `ETag: "r<headRev>"` is what the save sends as `If-Match`. A deleted ' +
+      'model, or an element the head has no fact and no amendable field for, is 404 `not-found`.',
+    request: { params: elementParams },
+    responses: {
+      200: {
+        ...json(AmendableElement, 'The amendable fields'),
+        headers: z.object({ ETag: z.string().meta({ description: '`"r<headRev>"`' }) }),
+      },
+      ...problems(...READ_PROBLEMS),
+    },
+  },
+  amendModel: {
+    method: 'post',
+    path: `${API_PREFIX}/projects/{project}/models/{model}/amendments`,
+    operationId: 'amendModel',
+    tags: ['amendments'],
+    summary:
+      'Amend fields of a model: a new amended head (`If-Match: "r<headRev>"`; `?dryRun=true` first)',
+    description:
+      `Records up to ${MAX_AMENDMENT_ITEMS} amendments of one model (M6 §4.8 c) in one transaction ` +
+      'under the project lock: the uploaded revision stays as it came, and analyzr writes an ' +
+      'amended revision computed from its bytes by byte-preserving splices (never a ' +
+      'bpmn-moddle round trip), checked by extracting it again; it becomes the head, with ' +
+      '`source.kind: amendment`, its `upstream` and the plan of every live amendment. A new ' +
+      'amendment of an element and op supersedes the live one. Events: `model.amended` (ids, ' +
+      "elements and ops, no values), then the amended revision's `model.revised`. The new head " +
+      'sets off what any change from the tool does (rules, endpoint states, the relations task, ' +
+      'the placement input); a manual link from the call to the target it now calls, and one to ' +
+      'a `partner` whose key-tier proposal the amendment accepts, is retired by a human ' +
+      'rejection. Each item is `recorded`, `unchanged` (identical to its live amendment) or ' +
+      '`not-applicable` with the reason; a request with a `not-applicable` item writes nothing ' +
+      "(422 `validation-failed`, `reason: 'amendment-not-applicable'`, the items in `items`). " +
+      'The answer carries the effect at the element and the cost (pairs to re-judge, a claimed ' +
+      'relations task); `dryRun=true` computes the same and writes nothing. `If-Match: ' +
+      '"r<headRev>"` is required (428 `precondition-required`) and checked under the lock (412 ' +
+      '`revision-conflict` with `headRev`). Humans only and both permissions `review` and ' +
+      '`write`: agent tokens get 403 `human-decision-required` with `reviewUrl`, a scope ' +
+      'without both 403 `insufficient-scope`. A deleted model is 404 `not-found`.',
+    request: {
+      params: modelParams,
+      query: AmendModelQuery,
+      headers: z.object({ 'if-match': z.string().max(200).optional() }),
+      body: jsonBody(AmendModelBody),
+    },
+    responses: {
+      200: json(AmendModelResult, 'A dry run, or `unchanged`'),
+      201: json(AmendModelResult, 'The amendments were recorded'),
+      ...problems(
+        ...READ_PROBLEMS,
+        ...AMENDMENT_WRITE_PROBLEMS,
+        'conflict',
+        'revision-conflict',
+        'precondition-required',
+      ),
+    },
+  },
+  withdrawModelAmendments: {
+    method: 'post',
+    path: `${API_PREFIX}/projects/{project}/models/{model}/amendments/withdrawal`,
+    operationId: 'withdrawModelAmendments',
+    tags: ['amendments'],
+    summary: 'Withdraw every live amendment of a model in one step (humans only)',
+    description:
+      '„Alle Ergänzungen dieses Modells zurücknehmen“ (M6 §4.8 c): one withdrawal row per live ' +
+      'amendment (reason `withdrawn`, a `model.amendment_withdrawn` event each) and one ' +
+      're-derivation from the uploaded revision, a new revision whose bytes equal the uploaded ' +
+      "revision's. A deleted model keeps its amendments live until withdrawn; a withdrawal " +
+      'there records its rows only and writes no revision. Nothing live answers 200 ' +
+      '`unchanged`. `If-Match: "r<headRev>"` (optional) names the head the human saw and is ' +
+      'checked under the project lock (412 `revision-conflict` with `headRev`), so an amendment ' +
+      'recorded meanwhile is not withdrawn unseen. `dryRun=true` answers what would be ' +
+      'withdrawn and the `cost` of the new head (pairs to re-judge, a claimed relations task) ' +
+      'and writes nothing. Permissions `review` and `write`, humans only.',
+    request: {
+      params: modelParams,
+      query: WithdrawAmendmentsQuery,
+      headers: z.object({ 'if-match': z.string().max(200).optional() }),
+    },
+    responses: {
+      200: json(WithdrawAmendmentsResult, 'A dry run, or nothing was live (`unchanged`)'),
+      201: json(WithdrawAmendmentsResult, 'The amendments were withdrawn'),
+      ...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, 'revision-conflict'),
+    },
+  },
+  listAmendments: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/amendments`,
+    operationId: 'listAmendments',
+    tags: ['amendments'],
+    summary: 'The model amendments of a project, oldest first, filtered by model and state',
+    description:
+      "Every amendment with its state: a live one's outcome on its model's head (`applied`, " +
+      '`in-source`, `conflict` with its reason) or how it ended (`withdrawn`, `superseded`); ' +
+      '`modelDeleted` marks those of a deleted model. `modelKey` matches a model or a folder.',
+    request: { params: projectParams, query: AmendmentListQuery },
+    responses: {
+      200: json(ModelAmendmentList, 'The amendments'),
+      ...problems(...READ_PROBLEMS),
+    },
+  },
+  exportAmendments: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/amendments/export`,
+    operationId: 'exportAmendments',
+    tags: ['amendments'],
+    summary: 'The change list for the source tool, as Markdown or CSV (`since=<seq>`)',
+    description:
+      'The amendments matching the filters, grouped per model (name and key), each with the ' +
+      "pool or process and lane, the element's German type and name, the field, before → " +
+      'after, who, when and the state; a call target names its process and model, marked ' +
+      '„Ziel nicht mehr in der Landschaft“ when no head process has that id; a shared message ' +
+      'lists every element referencing it. Every export names the seq it reflects („Stand: ' +
+      'Ereignis …“), and `since` lists only what was recorded or ended after it. analyzr writes ' +
+      'nothing back to the source tool (decision 7). CSV: UTF-8 with a byte order mark, ' +
+      '`;`-separated, CRLF, every field quoted, formula-like cells escaped.',
+    request: { params: projectParams, query: AmendmentExportQuery },
+    responses: {
+      200: {
+        description: 'The change list',
+        headers: z.object({
+          'Content-Disposition': z.string().meta({
+            description:
+              '`attachment; filename="ergaenzungen-<project key>.md"` (or `.csv`); with filters, ' +
+              'their values as an ASCII slug before the extension',
+          }),
+        }),
+        content: {
+          'text/markdown': { schema: z.string() },
+          'text/csv': { schema: z.string() },
+        },
+      },
+      ...problems(...READ_PROBLEMS),
+    },
+  },
+  withdrawAmendment: {
+    method: 'post',
+    path: `${API_PREFIX}/projects/{project}/amendments/{amendment}/withdrawal`,
+    operationId: 'withdrawAmendment',
+    tags: ['amendments'],
+    summary: 'Withdraw one amendment („Ergänzung zurücknehmen“; humans only)',
+    description:
+      'Records the withdrawal (reason `withdrawn`, a `model.amendment_withdrawn` event naming ' +
+      'the id and op) and re-derives the head from the uploaded revision with the remaining ' +
+      'live amendments: a new revision, with none left one whose bytes equal the uploaded ' +
+      "revision's. On a deleted model only the row is recorded, no revision. An amendment that " +
+      'ended before answers 200 `unchanged`. `If-Match: "r<headRev>"` (optional) names the ' +
+      "head of the amendment's model the human saw and is checked under the project lock (412 " +
+      '`revision-conflict` with `headRev`). `dryRun=true` answers the `cost` of the new head ' +
+      '(pairs to re-judge, a claimed relations task) and writes nothing. Permissions `review` ' +
+      'and `write`, humans only.',
+    request: {
+      params: amendmentParams,
+      query: WithdrawAmendmentsQuery,
+      headers: z.object({ 'if-match': z.string().max(200).optional() }),
+    },
+    responses: {
+      200: json(
+        WithdrawAmendmentsResult,
+        'A dry run, or the amendment had ended before (`unchanged`)',
+      ),
+      201: json(WithdrawAmendmentsResult, 'The amendment was withdrawn'),
+      ...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, 'revision-conflict'),
     },
   },
 
@@ -541,6 +895,215 @@ export const apiRoutes = withDemoReadOnly({
       'A no-link on a pair that also has a relation shows there too (`Relation.noLinks`).',
     request: { params: projectParams, query: NoLinkQuery },
     responses: { 200: json(NoLinkList, 'No-links'), ...problems(...READ_PROBLEMS) },
+  },
+
+  listOpenQuestions: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/open-questions`,
+    operationId: 'listOpenQuestions',
+    tags: ['open-questions'],
+    summary:
+      'Open questions: the gaps that block links and placements, from every source and the gap signals',
+    description:
+      'Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, ' +
+      "question, label), agents' questions on proposals waiting for review, current unsure " +
+      'placement verdicts, no-links coded `call-target` or `collaboration`, the summaries of ' +
+      'current submissions and the pairs they left unjudged, and the gap signals over the head ' +
+      'facts. Questions first, then the value chain findings (`process-without-step`, ' +
+      '`step-without-process`, `unresolved-link`), then informational items (`summary-note`, ' +
+      '`descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind ' +
+      'and id. `modelKey` matches a model ' +
+      'or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the ' +
+      'step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most ' +
+      'one primary, German labels from code) and its `answers` (notes and outside marks); it is ' +
+      '`answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. ' +
+      "An item whose call, coded end or pool flows a human, an owner's rule or the rule tier " +
+      'linked by an accepted relation to another process leaves the list (R1), and so does a ' +
+      'duplicated process id while no call towards its copies waits for a decision (R1b); ' +
+      '`listFindings` keeps listing their findings. Since UX2a each item carries its `group` ' +
+      '(`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, ' +
+      '`info` „Zur Information“; a label and a filter, never a sort key) and its question first ' +
+      '(`text`) with the reason apart (`detail`); `group` filters (repeat it for several), ' +
+      '`totals` counts the items per group under every filter but `group`, and `askByModel` ' +
+      'the distinct subjects of the `ask` items per model that are neither a relation nor a ' +
+      "placement. One question per process: a process with a held placement, an agent's " +
+      'question on one of its placements or an unsure verdict has no `process-without-step` ' +
+      'item.',
+    request: { params: projectParams, query: OpenQuestionQuery },
+    responses: {
+      200: json(OpenQuestionPage, 'A page of open questions'),
+      ...problems(...READ_PROBLEMS),
+    },
+  },
+  exportOpenQuestions: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/open-questions/export`,
+    operationId: 'exportOpenQuestions',
+    tags: ['open-questions'],
+    summary: 'The open questions as a Markdown or CSV download, with the filters of the list',
+    description:
+      'Every open question matching the filters, in list order, as an attachment. Without ' +
+      '`group`, only the `ask` items („Zu klären“, UX2a: the customer is asked what needs ' +
+      "clarifying, not the agents' questions on proposals), unless `kind` or `source` names " +
+      'what to export (then every group); the file name stays `offene-fragen-<project key>` for ' +
+      'that default. `markdown` (default): for the customer, in plain German: the date of the ' +
+      "project's latest event („Stand 17.10.2026“) with the count of open and settled items, " +
+      'grouped by the contact hint (step owners, else lanes, else „Ohne Ansprechpartner“; never ' +
+      "the folder), per item its question and reason (an agent's verbatim reason after „Laut " +
+      'Agent:“), „Betrifft“ with the element and the model by name, the contact hint (lanes and ' +
+      "step owners), notes (a hold's as „Antwort“) and outside marks with their dates; the id " +
+      'only as an HTML comment after the heading (`<!-- q-… -->`, invisible when rendered, the ' +
+      'way back to `analyzr questions answer`); no refs, seqs, sources or handles. `csv`: the ' +
+      'questions without the informational items (`summary-note`, ' +
+      '`descriptive-model`, which ask nothing), UTF-8 with a byte order mark, `;`-separated (what ' +
+      'German spreadsheet programs open directly), CRLF, every field quoted, the columns ' +
+      `${OPEN_QUESTION_CSV_COLUMNS.map((c) => `\`${c}\``).join(', ')}; \`Frage\` holds the ` +
+      'question, its reason as the second sentence and „Betrifft: …“; `Antwort` is empty for ' +
+      "the customer to fill in, or holds the item's latest note (M6 S5c-1; read back, it is " +
+      '`unchanged`); a sheet exported before UX2a names the contact column ' +
+      '`Ansprechpartner-Hinweis` and reads all the same. A cell starting with `=`, ' +
+      '`+`, `-`, `@`, a tab, a carriage return ' +
+      "or their full-width forms (also after a run of `'`) gets a leading `'`, so spreadsheets " +
+      'never run it as a formula. The file name carries the filters (`offene-fragen-<project ' +
+      'key>-<filters>.csv`; `state=open` adds nothing, the name says „offene“ already).',
+    request: { params: projectParams, query: OpenQuestionExportQuery },
+    responses: {
+      200: {
+        description: 'The export',
+        headers: z.object({
+          'Content-Disposition': z.string().meta({
+            description:
+              '`attachment; filename="offene-fragen-<project key>.md"` (or `.csv`); with filters, ' +
+              'their values as an ASCII slug before the extension, e.g. ' +
+              '`offene-fragen-p-finanzen-black-box-partner.csv`',
+          }),
+        }),
+        content: {
+          'text/markdown': { schema: z.string() },
+          'text/csv': { schema: z.string() },
+        },
+      },
+      ...problems(...READ_PROBLEMS),
+    },
+  },
+
+  answerOpenQuestion: {
+    method: 'post',
+    path: `${API_PREFIX}/projects/{project}/open-questions/{question}/answers`,
+    operationId: 'answerOpenQuestion',
+    tags: ['open-questions'],
+    summary: 'Add a note to an open question (humans only)',
+    description:
+      'Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only ' +
+      '`open_question_answer`; a note informs and leaves the item `open` (only an outside mark ' +
+      "makes it `answered`, `actOnOpenQuestion`). The body is `{text}` only: S5a's `kind` is " +
+      'gone and gets 422. Where the text lands: on a relation (held, ' +
+      "or proposed with an agent's question) a human note through the note use case, so the " +
+      'next claim of either model shows it (a hold stays until a human decides it); on a ' +
+      "placement a human note through the placement note use case (on an agent's question the " +
+      'process becomes due, nothing is queued; a held placement keeps homing its process, so ' +
+      'it is not due until a human decides the hold); anything else stays with the answer ' +
+      '(shown and exported, it reaches no agent before M6 S7). A note identical to the ' +
+      "id's latest note answers " +
+      '200 `unchanged` and writes nothing. The text is compared and stored with LF line breaks ' +
+      `and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a ` +
+      'deterministic check for e-mail ' +
+      'addresses, phone numbers and IBANs returns `warnings` and never blocks. Owner or editor ' +
+      'on an interactive client: agent tokens get 403 `human-decision-required` with ' +
+      '`reviewUrl`. An id that names no current open question (its source changed, which ' +
+      'changes the id) is 404 `not-found`.',
+    request: { params: openQuestionParams, body: jsonBody(AnswerOpenQuestionBody) },
+    responses: {
+      200: json(AnswerOpenQuestionResult, 'An identical note was recorded earlier'),
+      201: json(AnswerOpenQuestionResult, 'The note was recorded'),
+      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden'),
+    },
+  },
+  answerOpenQuestions: {
+    method: 'post',
+    path: `${API_PREFIX}/projects/{project}/open-questions/answers`,
+    operationId: 'answerOpenQuestions',
+    tags: ['open-questions'],
+    summary: 'Record the answers of a filled-in sheet (`?dryRun=true` first; humans only)',
+    description:
+      'The rows of the CSV the export wrote (`id`, `Antwort`; `readAnswerSheet` in ' +
+      '`@analyzr/contracts/open-question-csv` reads them), each filled `Antwort` recorded as a ' +
+      'note as by `answerOpenQuestion`, all in one transaction. A sheet exported before M6 ' +
+      'S5c-1 still reads: its `Antwortart` „Liegt außerhalb der Landschaft“ ' +
+      '(`outside-landscape`) records an outside mark with the text as its note, except on a ' +
+      'relation or placement item (a note); „Antwort“, „Wird im Modell ergänzt“ and an empty ' +
+      'cell record a note. Rows with an empty answer are ' +
+      'ignored (counted only); an id that names no current open question (also one whose ' +
+      'source changed since the export) is listed `unknown` and never stored; a row with a ' +
+      `text over ${MAX_ANSWER_CHARS} characters, control characters, an unknown ` +
+      '`Antwortart` or an id an earlier row answers is listed `invalid` and never stored; a ' +
+      "note identical to the item's latest note, or a mark on an item a live mark marks, is " +
+      '`unchanged`. `row` is the position in `rows`. ' +
+      '`dryRun=true` lists the same and ' +
+      `stores nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ` +
+      `${MAX_ANSWER_SHEET_BODY_BYTES} bytes per call (413 \`payload-too-large\` above).`,
+    request: {
+      params: projectParams,
+      query: AnswerSheetQuery,
+      body: jsonBody(AnswerSheetBody),
+    },
+    responses: {
+      200: json(AnswerSheetResult, 'What the sheet stored or would store'),
+      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden', 'payload-too-large'),
+    },
+  },
+  actOnOpenQuestion: {
+    method: 'post',
+    path: `${API_PREFIX}/projects/{project}/open-questions/{question}/actions`,
+    operationId: 'actOnOpenQuestion',
+    tags: ['open-questions'],
+    summary: 'Act on an open question: link, place, choose the valid copy, mark outside (humans)',
+    description:
+      "Runs one of the item's `actions` (M6 §4.8 a) in one transaction under the project " +
+      'lock, through the use cases that exist. `link`: per target a live typed relation ' +
+      'between the anchor and the target (proposed or held: a rule-tier or key-tier proposal, ' +
+      "an agent's) is accepted as the human's decision, else an accepted `manual` relation is " +
+      "written (a pool's flows: one per anchor, directed like its flow); the rationale is " +
+      'German and from code („Aus „Offene Fragen“: …“) plus the note. `place`: a manual ' +
+      'placement, accepted at once. `choose-copy`: the calls towards the copies are accepted ' +
+      'towards the valid copy and rejected towards the others, all or nothing with their ' +
+      'versions (409 `conflict` otherwise); with `placeOthersOutside` the other copies without ' +
+      'a home step go to `@outside`; the note is a note on the item. `outside`: an outside mark ' +
+      '(an `open_question_answer` of kind `outside-landscape`, its text the note or null); ' +
+      'while a live mark exists, 200 `unchanged`. The answer names the relations and ' +
+      'placements written (`manual`: „Rückgängig“ rejects them through the decision routes) or ' +
+      'decided, and the item as the list now shows it (`null` when the action took it off). ' +
+      'An id that names no current item is 404 `not-found`; an action the item does not offer ' +
+      "is 422 `validation-failed` with `reason: 'action-not-offered'`. Owner or editor on an " +
+      'interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`.',
+    request: { params: openQuestionParams, body: jsonBody(OpenQuestionActionBody) },
+    responses: {
+      200: json(OpenQuestionActionResult, 'Nothing to write (`unchanged`)'),
+      201: json(OpenQuestionActionResult, 'The action was applied'),
+      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden', 'conflict'),
+    },
+  },
+  withdrawOpenQuestionAnswer: {
+    method: 'post',
+    path: `${API_PREFIX}/projects/{project}/open-questions/{question}/answers/{answer}/withdrawal`,
+    operationId: 'withdrawOpenQuestionAnswer',
+    tags: ['open-questions'],
+    summary: 'Withdraw an outside mark („Rückgängig“; humans only)',
+    description:
+      'Ends an outside mark of the item (M6 §4.8 b) with a row in the append-only ' +
+      '`open_question_answer_withdrawal` and an `open_question.answer_withdrawn` event; the ' +
+      'mark no longer counts, so the item is `open` again unless another live mark names it, ' +
+      'and marking again records a new mark. A mark withdrawn before answers 200 `unchanged`. ' +
+      'Only outside marks are withdrawn (a note is 422 `validation-failed` with `reason: ' +
+      "'not-an-outside-mark'`); an id that names no current item, or an answer of another item, " +
+      'is 404 `not-found`. Owner or editor on an interactive client: agent tokens get 403 ' +
+      '`human-decision-required` with `reviewUrl`.',
+    request: { params: openQuestionAnswerParams },
+    responses: {
+      200: json(WithdrawOpenQuestionAnswerResult, 'The mark was withdrawn before'),
+      201: json(WithdrawOpenQuestionAnswerResult, 'The mark was withdrawn'),
+      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden'),
+    },
   },
 
   getRelationAssertions: {
@@ -1088,10 +1651,15 @@ export const apiRoutes = withDemoReadOnly({
     description:
       'Revision 1 of a new rule, authored by the caller: while it is enabled, agent proposals ' +
       'recorded afterwards that meet it are accepted as decisions of the author (never ' +
-      'retroactive: open proposals need `apply`). 422 `validation-failed` with `reason` ' +
-      '`unknown-agent` or `name-taken`; a draft the schema refuses (a tier of another kind, a ' +
-      'type on a placement rule, a confidence outside 0.5–1, control characters) is 422 ' +
-      '`validation-failed` with `errors` naming the fields instead.',
+      'retroactive: open proposals need `apply`). With `proposedBy: rule` (M6 S2c-3) it ' +
+      'accepts instead the rule tier’s proposals of unique calls from derived models whose ' +
+      'caller declares `derivedKind` (`export`, `converted` with exactly this `converter`, or ' +
+      '`none`); such a rule is a relation rule of tier `key`, type `call`, minimum 0.9, without ' +
+      'agent, model or ad hoc, and never accepts a call of a revision uploaded with an agent ' +
+      'token. 422 `validation-failed` with `reason` `unknown-agent` or `name-taken`; a draft ' +
+      'the schema refuses (a tier of another kind, a type on a placement rule, a confidence ' +
+      'outside 0.5–1, control characters, criteria a rule for derived calls may not name) is ' +
+      '422 `validation-failed` with `errors` naming the fields instead.',
     request: { params: projectParams, body: jsonBody(AutoAcceptRuleDraft) },
     responses: {
       201: { ...json(SaveAutoAcceptRuleResult, 'The new rule'), headers: RULE_ETAG },
@@ -1108,8 +1676,10 @@ export const apiRoutes = withDemoReadOnly({
       'Replays the project history: the agent proposals humans decided that the rule would ' +
       'have accepted, with the humans’ verdicts (an empirical precision; acceptances by ' +
       'auto-accept rules are no ground truth and counted apart), the open proposals it would ' +
-      'accept now (what `apply` would do) with the blocked ones per reason, and a curve over ' +
-      'minimum confidences. Nothing is written.',
+      'accept now (what `apply` would do) with the blocked ones per reason, a curve over ' +
+      'minimum confidences, and (relations) the unique calls from derived models per declared ' +
+      'source (`derivedGroups`, M6 S2c-3). A rule for derived calls replays from the callers’ ' +
+      'current declarations. Nothing is written.',
     request: { params: projectParams, body: jsonBody(AutoAcceptCriteria) },
     responses: {
       200: json(AutoAcceptPreview, 'The preview'),
@@ -1140,7 +1710,8 @@ export const apiRoutes = withDemoReadOnly({
       'it 428 `precondition-required`, a stale one 412 `revision-conflict` with `headRev`. A ' +
       'draft equal to the head answers `unchanged`, unless the head’s author is no longer an ' +
       'owner: then the caller takes the rule over (a new revision with the same fields). The ' +
-      'kind of a rule never changes (422 `validation-failed` with `reason` `kind-changed`); ' +
+      'kind of a rule never changes, nor whose proposals it accepts (`proposedBy`; 422 ' +
+      '`validation-failed` with `reason` `kind-changed`); ' +
       'otherwise the reasons and `errors` of the create route.',
     request: {
       params: autoAcceptRuleParams,
@@ -1213,7 +1784,8 @@ export const apiRoutes = withDemoReadOnly({
       'The auto-acceptances of the project and their state (every human reviewer: the review UI marks)',
     description:
       'One entry per acceptance an auto-accept rule recorded: the item, the rule’s name and ' +
-      'revision, the decider, the triggering agent proposal and the state (`in-force`, ' +
+      'revision, the decider, the triggering proposal (an agent’s, or for a rule for derived ' +
+      'calls the rule tier’s, `proposedBy`) and the state (`in-force`, ' +
       '`revoked`, `human-decided`). Readable by editors and owners on an interactive client ' +
       '(permission `review`), so every reviewer sees which acceptances were made by a rule; ' +
       'agent tokens get 403 `human-decision-required`. The rules themselves stay owner-only.',
@@ -1221,6 +1793,62 @@ export const apiRoutes = withDemoReadOnly({
     responses: {
       200: json(AutoAcceptLedger, 'The auto-acceptances, oldest first'),
       ...problems(...READ_PROBLEMS, ...AUTO_ACCEPT_PROBLEMS, 'human-decision-required'),
+    },
+  },
+
+  listPreTrustCalls: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/pre-trust-calls`,
+    operationId: 'listPreTrustCalls',
+    tags: ['auto-accept'],
+    summary:
+      'Unique calls accepted before the trust rule whose caller would be derived today (owner)',
+    description:
+      '„Vor der Vertrauensregel angenommen“ (M6 S2c-4, owner decisions 24.2 (a) and 28 (3)): ' +
+      'per model, the call relations accepted resting on the rule tier’s decision alone whose ' +
+      'caller’s uploaded revision was stored before the trust rule (no `source.trust`), is not ' +
+      'reviewed yet, and would be derived from what it carries: no engine; uploaded with an ' +
+      'agent token, or before S2a by a service principal; a declared kind other than `export`. ' +
+      'A call whose target was set in analyzr counts as modelled and is not listed. Camunda ' +
+      'models a human imported list nothing. Owners on an interactive client only (`forbidden` ' +
+      'for agent tokens and editors); no MCP counterpart.',
+    request: { params: projectParams },
+    responses: {
+      200: json(PreTrustList, 'The listed calls by model'),
+      ...problems(...READ_PROBLEMS, ...AUTO_ACCEPT_PROBLEMS),
+    },
+  },
+  reviewPreTrustCalls: {
+    method: 'post',
+    path: `${API_PREFIX}/projects/{project}/pre-trust-calls/review`,
+    operationId: 'reviewPreTrustCalls',
+    tags: ['auto-accept'],
+    summary:
+      'Send calls accepted before the trust rule back to review, or keep them (`?dryRun=true` first)',
+    description:
+      'Records the owner’s review of listed revisions, once per revision (append-only): ' +
+      '`derived` („Zurück in die Prüfung“) makes the revision count as derived with the reasons ' +
+      'it carries, so the recompute turns its listed calls into the rule tier’s proposals (tier ' +
+      '`key`, 0.9), and an enabled auto-accept rule for derived calls may accept them again in ' +
+      'the same write (`autoAcceptedCalls`); `modelled` („Behalten“) keeps them accepted, and ' +
+      'the revision is never listed again. `dryRun=true` says what it would do and writes ' +
+      'nothing. The real call needs `expectedCount` equal to the listed calls of the revisions ' +
+      '(422 `validation-failed` with `reason` `expected-count-required` without it; 409 ' +
+      '`conflict` with `count` and `reason` `count-changed`, or `not-listed` when a revision is ' +
+      'not listed now, which the dry run answers too: list again). A revision the trust rule ' +
+      'classified, or an amended one, is never ' +
+      'reviewed (422 `validation-failed` with `reason` `revision-classified`); an id that names ' +
+      'no revision of the project is 422 with `reason` `unknown-revision`. Event ' +
+      '`revision.trust_reviewed` (revision ids, class and count). Owners on an interactive ' +
+      'client only.',
+    request: {
+      params: projectParams,
+      query: AutoAcceptDryRunQuery,
+      body: jsonBody(PreTrustReviewBody),
+    },
+    responses: {
+      200: json(PreTrustReviewResult, 'What it did or would do'),
+      ...problems(...READ_PROBLEMS, ...AUTO_ACCEPT_PROBLEMS, 'conflict'),
     },
   },
 } as const satisfies Record<string, RouteConfig>);

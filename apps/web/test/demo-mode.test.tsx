@@ -239,6 +239,10 @@ describe('the projects page', () => {
     setup('/', { health: DEMO_HEALTH, role: 'viewer' });
     const row = await screen.findByTestId('project-row');
     expect(row.textContent).toContain('Leser');
+    // UX9: the visitor cannot decide anything, so nothing is open for them, also while the
+    // summary (not stubbed here) fails: „–“, never „nicht geladen“.
+    await within(within(row).getByTestId('last-changed')).findByText('–');
+    expect(within(row).getByTestId('open-for-you').textContent).toBe('–');
     expect(screen.queryByRole('button', { name: /Neues Projekt/ })).toBeNull();
     expect(screen.queryByText(/Testlandschaften laden/)).toBeNull();
   });
@@ -251,37 +255,60 @@ describe('the projects page', () => {
 });
 
 describe('project tabs and write pages', () => {
-  it('shows a viewer no upload, agent or rules tab', async () => {
+  const tabNames = (nav: HTMLElement) =>
+    within(nav)
+      .getAllByRole('link')
+      .map((l) => l.textContent.replace(/\d+.*/, '').trim());
+
+  it('shows a viewer the four object tabs and no upload or settings entry', async () => {
     setup('/projects/demo', { health: DEMO_HEALTH, role: 'viewer' });
     const nav = await screen.findByRole('navigation', { name: 'Projektbereiche' });
-    const tabs = within(nav)
-      .getAllByRole('link')
-      .map((l) => l.textContent.replace(/\d+.*/, '').trim());
-    expect(tabs).toEqual(['Modelle', 'Prüfen', 'Wertschöpfungskette', 'Relationen', 'Befunde']);
-  });
-
-  it('shows an owner every tab outside the demo', async () => {
-    setup('/projects/demo', { health: LOCAL_HEALTH, role: 'owner' });
-    const nav = await screen.findByRole('navigation', { name: 'Projektbereiche' });
-    for (const name of ['Hochladen', 'Agent verbinden', 'Regeln']) {
-      expect(within(nav).getByRole('link', { name })).toBeDefined();
-    }
-  });
-
-  it('shows an editor the upload tab, but neither agents nor rules', async () => {
-    setup('/projects/demo', { health: LOCAL_HEALTH, role: 'editor' });
-    const nav = await screen.findByRole('navigation', { name: 'Projektbereiche' });
-    const tabs = within(nav)
-      .getAllByRole('link')
-      .map((l) => l.textContent.replace(/\d+.*/, '').trim());
-    expect(tabs).toEqual([
-      'Modelle',
-      'Prüfen',
-      'Wertschöpfungskette',
+    // Owner decision 26: four object tabs, every role reads them.
+    expect(tabNames(nav)).toEqual([
+      'Übersicht',
       'Relationen',
-      'Befunde',
-      'Hochladen',
+      'Wertschöpfungskette',
+      'Offene Fragen',
     ]);
+    expect(screen.queryByRole('link', { name: 'Hochladen' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Einstellungen' })).toBeNull();
+  });
+
+  it('shows an owner „Hochladen“ and the menu „Einstellungen“ outside the demo', async () => {
+    const { user } = setup('/projects/demo', { health: LOCAL_HEALTH, role: 'owner' });
+    const nav = await screen.findByRole('navigation', { name: 'Projektbereiche' });
+    expect(tabNames(nav)).toEqual([
+      'Übersicht',
+      'Relationen',
+      'Wertschöpfungskette',
+      'Offene Fragen',
+    ]);
+    expect(screen.getByRole('link', { name: 'Hochladen' }).getAttribute('href')).toBe(
+      '/projects/demo/upload',
+    );
+    const gear = screen.getByRole('button', { name: 'Einstellungen' });
+    expect(gear.getAttribute('aria-expanded')).toBe('false');
+    await user.click(gear);
+    const menu = screen.getByRole('menu', { name: 'Einstellungen' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((i) => [i.textContent, i.getAttribute('href')]),
+    ).toEqual([
+      ['Agent verbinden', '/projects/demo/agents'],
+      ['Annahmeregeln', '/projects/demo/rules'],
+    ]);
+    // Escape closes it and gives the focus back.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(gear);
+  });
+
+  it('shows an editor „Hochladen“, but no menu „Einstellungen“', async () => {
+    setup('/projects/demo', { health: LOCAL_HEALTH, role: 'editor' });
+    await screen.findByRole('navigation', { name: 'Projektbereiche' });
+    expect(screen.getByRole('link', { name: 'Hochladen' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Einstellungen' })).toBeNull();
   });
 
   it.each([
@@ -301,7 +328,13 @@ describe('project tabs and write pages', () => {
     ['viewer', DEMO_HEALTH, [], 'Dieses Projekt hat noch keine Modelle.'],
     ['viewer', LOCAL_HEALTH, [], 'Dieses Projekt hat noch keine Modelle.'],
     ['editor', LOCAL_HEALTH, ['Modelle hochladen'], 'Lade BPMN-Dateien hoch.'],
-    ['owner', LOCAL_HEALTH, ['Modelle hochladen', 'Agent verbinden'], 'Lade BPMN-Dateien hoch.'],
+    // The trust rule (M6 S2c): only calls of Camunda models are linked at once.
+    [
+      'owner',
+      LOCAL_HEALTH,
+      ['Modelle hochladen', 'Agent verbinden'],
+      'verknüpft eindeutige Aufrufe aus Camunda-Modellen sofort und schlägt die übrigen',
+    ],
   ] as const)(
     'offers an empty project’s %s (%o) only the actions of the role',
     async (role, health, actions, text) => {
@@ -347,13 +380,19 @@ describe('the review inbox for a viewer', () => {
     expect(writes(calls)).toEqual([]);
   });
 
-  it('lists failed models without „Erneut einplanen“', async () => {
-    const { calls } = setup('/projects/demo/review?stage=agent_failed', {
-      health: DEMO_HEALTH,
-      role: 'viewer',
-    });
-    expect(await screen.findAllByTestId('stage-model-row')).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: /Erneut einplanen/ })).toBeNull();
+  it('lists failed models on „Übersicht“ without „Nochmal versuchen“', async () => {
+    const { calls } = setup('/projects/demo', { health: DEMO_HEALTH, role: 'viewer' });
+    const row = (await screen.findAllByTestId('model-row')).find(
+      (r) => r.dataset['modelKey'] === 'b/failed',
+    );
+    expect(row?.textContent).toContain('Agent gescheitert');
+    expect(screen.queryByRole('button', { name: /Nochmal versuchen/ })).toBeNull();
+    // „Als Nächstes“ names the failure as text, with nothing to click (once every count loaded).
+    await waitFor(() =>
+      expect(screen.getByTestId('next-step').textContent).toContain('1 Analyse gescheitert'),
+    );
+    const next = screen.getByTestId('next-step');
+    expect(within(next).queryByRole('button')).toBeNull();
     expect(writes(calls)).toEqual([]);
   });
 
@@ -376,15 +415,16 @@ describe('the review inbox for a viewer', () => {
       modelList: [model({ key: 'w/wait', stage: 'waiting_for_agent', openItems: 0 })],
       relationList: [],
     });
-    const empty = (await screen.findByText('Keine offenen Vorschläge')).closest(
-      '[data-slot="empty"]',
-    );
-    expect(empty?.textContent).toContain('1 Modell wartet auf einen Agenten.');
-    expect(empty?.textContent).not.toContain('Verbinde');
+    // no relation yet: what comes next instead of views and filters (UX9)
+    await screen.findByText('Noch keine Relationen');
+    expect(screen.queryByRole('navigation', { name: 'Ansichten' })).toBeNull();
+    // the status line says it (UX5); starting the agent is the owner's
+    expect(screen.getByTestId('review-status').textContent).toBe('1 Modell wartet auf den Agenten');
     expect(screen.queryByRole('link', { name: /Agent verbinden/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Agent starten/ })).toBeNull();
   });
 
-  it('points a viewer to the placements without asking for a decision', async () => {
+  it('leaves the placements to the chain: no callout in the inbox (UX5)', async () => {
     setup('/projects/demo/review', {
       health: DEMO_HEALTH,
       role: 'viewer',
@@ -392,10 +432,9 @@ describe('the review inbox for a viewer', () => {
         placements: [placement({ id: 'plc_01OPEN', elementId: 's-1', process: 'c/review#P' })],
       }),
     });
-    const callout = await screen.findByTestId('placements-callout');
-    expect(callout.textContent).toContain('1 Platzierung wartet auf Prüfung');
-    expect(callout.textContent).toContain('stehen auf der Wertschöpfungskette');
-    expect(callout.textContent).not.toMatch(/deine|prüfst du/);
+    await screen.findByRole('navigation', { name: 'Ansichten' });
+    expect(screen.queryByTestId('placements-callout')).toBeNull();
+    expect(screen.queryByTestId('review-start')).toBeNull();
   });
 });
 
@@ -410,7 +449,9 @@ describe('the agents’ no-links in the inbox', () => {
     expect(items[0]?.textContent).toContain('no-evidence: Die Namen ähneln sich nur zufällig.');
     expect(items[0]?.textContent).toContain('agent:analyzr-agent-sim');
     expect(items[0]?.textContent).toContain('Analyse von a/held');
-    expect(screen.getByRole('tab', { name: /Kein Zusammenhang/ }).textContent).toContain('2');
+    // behind the foot link of „Zu prüfen“ (Q12), grouped by model; the way back on top
+    expect(screen.getAllByTestId('no-link-group').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('no-links-back').textContent).toBe('Zu prüfen');
     for (const item of items) expect(within(item).queryByRole('button')).toBeNull();
     expect(screen.queryByTestId('bulk-open')).toBeNull();
     expect(writes(calls)).toEqual([]);
@@ -424,7 +465,7 @@ describe('the agents’ no-links in the inbox', () => {
     const items = await screen.findAllByTestId('no-link-item');
     expect(items.map((i) => i.dataset['noLinkId'])).toEqual(['nlk_01SECOND']);
     // A no-link has no tier: the tab offers no tier filter.
-    expect(screen.queryByLabelText('Stufe')).toBeNull();
+    expect(screen.queryByLabelText('Grundlage')).toBeNull();
     expect(screen.getByLabelText('Modell')).toBeDefined();
     // A no-link needs no decision: no bulk accept on this tab, also for an owner.
     expect(screen.queryByTestId('bulk-open')).toBeNull();

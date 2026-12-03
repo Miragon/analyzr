@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { runCli } from '../../src/program.ts';
+import { buildProgram, runCli } from '../../src/program.ts';
+import { helpTexts } from '../support/help.ts';
 import { json, testIo } from '../support/io.ts';
 
 function jsonFetch(body: unknown, status = 200, seen: string[] = []): typeof globalThis.fetch {
@@ -20,15 +21,65 @@ describe('analyzr', () => {
   it('lists the commands in --help', async () => {
     const t = testIo();
     expect(await runCli(['--help'], t.io)).toBe(0);
-    for (const cmd of ['health', 'status', 'import', 'token', 'mcp', 'seed', 'value-chain']) {
+    for (const cmd of [
+      'health',
+      'status',
+      'import',
+      'models',
+      'questions',
+      'token',
+      'mcp',
+      'seed',
+      'value-chain',
+      'amendments',
+    ]) {
       expect(t.out()).toContain(cmd);
     }
+    const models = testIo();
+    expect(await runCli(['models', '--help'], models.io)).toBe(0);
+    for (const cmd of ['list', 'requeue', 'delete', 'amend', 'pull']) {
+      expect(models.out()).toContain(cmd);
+    }
+    const amend = testIo();
+    expect(await runCli(['models', 'amend', '--help'], amend.io)).toBe(0);
+    for (const flag of [
+      '--element',
+      '--call-target',
+      '--message-name',
+      '--name',
+      '--documentation',
+      '--partner',
+      '--dry-run',
+      '--yes',
+    ]) {
+      expect(amend.out()).toContain(flag);
+    }
+    const amendments = testIo();
+    expect(await runCli(['amendments', '--help'], amendments.io)).toBe(0);
+    for (const cmd of ['list', 'export', 'withdraw']) expect(amendments.out()).toContain(cmd);
+    const questions = testIo();
+    expect(await runCli(['questions', '--help'], questions.io)).toBe(0);
+    for (const cmd of ['answer', 'outside', 'link', 'place', 'amend']) {
+      expect(questions.out()).toContain(cmd);
+    }
+    const imp = testIo();
+    expect(await runCli(['import', '--help'], imp.io)).toBe(0);
+    expect(imp.out().replace(/\s+/g, ' ')).toContain(
+      'directory with BPMN files (*.bpmn, *.bpmn2, *.bpmn20.xml, *.xml)',
+    );
+    expect(imp.out()).toContain('--verbose');
     const token = testIo();
     expect(await runCli(['token', '--help'], token.io)).toBe(0);
     for (const cmd of ['create', 'list', 'revoke']) expect(token.out()).toContain(cmd);
     const chain = testIo();
     expect(await runCli(['value-chain', '--help'], chain.io)).toBe(0);
     for (const cmd of ['push', 'pull', 'requeue']) expect(chain.out()).toContain(cmd);
+  });
+
+  it('keeps the help of every command (snapshot taken before the core program split, M6 S3c)', async () => {
+    await expect(helpTexts(buildProgram(testIo().io))).toMatchFileSnapshot(
+      '__snapshots__/help.txt',
+    );
   });
 
   it('health prints the server health from ANALYZR_URL', async () => {

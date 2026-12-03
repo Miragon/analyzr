@@ -2,6 +2,7 @@ import type { AutoAcceptRule } from '@analyzr/client';
 import { useQuery } from '@tanstack/react-query';
 
 import { ToneBadge } from '@/components/badges';
+import { ErrorText } from '@/components/error-text';
 import { PlainText } from '@/components/review/plain-text';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -20,9 +21,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { errorMessage } from '@/lib/api';
-import { formatThreshold, narrowingOf, tierLabel } from '@/lib/auto-accept-rules';
-import { formatDateTime } from '@/lib/labels';
+
+import { criteriaLabel, formatThreshold, narrowingOf, tierLabel } from '@/lib/auto-accept-rules';
+import { formatDateTime, handleName } from '@/lib/labels';
 import { autoAcceptRuleQuery } from '@/lib/auto-accept-queries';
 
 function History({ project, rule }: { project: string; rule: AutoAcceptRule }) {
@@ -32,7 +33,9 @@ function History({ project, rule }: { project: string; rule: AutoAcceptRule }) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Verlauf konnte nicht geladen werden</AlertTitle>
-        <AlertDescription>{errorMessage(detail.error)}</AlertDescription>
+        <AlertDescription>
+          <ErrorText error={detail.error} />
+        </AlertDescription>
       </Alert>
     );
   return (
@@ -53,10 +56,7 @@ function History({ project, rule }: { project: string; rule: AutoAcceptRule }) {
             <TableRow key={r.revision} data-testid="rule-revision">
               <TableCell className="font-mono">r{r.revision}</TableCell>
               <TableCell>{formatDateTime(r.at)}</TableCell>
-              <TableCell>
-                <span className="font-mono">{r.author.handle}</span>
-                {r.clientId ? <span className="text-muted-foreground"> · {r.clientId}</span> : null}
-              </TableCell>
+              <TableCell title={r.clientId ?? undefined}>{handleName(r.author.handle)}</TableCell>
               <TableCell>
                 <ToneBadge tone={r.enabled ? 'success' : 'neutral'}>
                   {r.enabled ? 'Aktiv' : 'Aus'}
@@ -67,16 +67,20 @@ function History({ project, rule }: { project: string; rule: AutoAcceptRule }) {
               </TableCell>
               <TableCell className="whitespace-normal">
                 {[
-                  `${tierLabel(r.tier)} ab ${formatThreshold(r.minConfidence)}`,
-                  ...narrowingOf({
-                    ...r,
-                    agentHandle:
-                      r.agentPrincipalId === null
-                        ? null
-                        : r.agentPrincipalId === rule.agentPrincipalId && rule.agent
-                          ? rule.agent.handle
-                          : r.agentPrincipalId,
-                  }),
+                  r.proposedBy === 'rule'
+                    ? criteriaLabel(r)
+                    : `${tierLabel(r.tier)} ab ${formatThreshold(r.minConfidence)}`,
+                  ...(r.proposedBy === 'rule'
+                    ? []
+                    : narrowingOf({
+                        ...r,
+                        agentHandle:
+                          r.agentPrincipalId === null
+                            ? null
+                            : r.agentPrincipalId === rule.agentPrincipalId && rule.agent
+                              ? rule.agent.handle
+                              : r.agentPrincipalId,
+                      })),
                 ].join(' · ')}
               </TableCell>
             </TableRow>
@@ -88,23 +92,42 @@ function History({ project, rule }: { project: string; rule: AutoAcceptRule }) {
 }
 
 /**
- * The immutable revisions of a rule, newest first: every create, edit,
- * enable and disable is one. Acceptances name the revision that made them.
+ * „Verlauf“ of a rule (its row's „Mehr“; UX9 moved the revision and its
+ * author out of the row into here): the immutable revisions, newest first,
+ * each with when, by whom (the client in its title), status, name and
+ * criteria. Every create, edit, enable and disable is one; acceptances name
+ * the revision that made them.
  */
 export function RuleHistoryDialog({
   project,
   rule,
   open,
   onOpenChange,
+  returnFocus,
 }: {
   project: string;
   rule: AutoAcceptRule;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * The control that opened the dialog (or stands for it): the focus goes back there when it
+   * closes (opened from a menu that closed as it opened, Radix has nothing to return to).
+   */
+  returnFocus?: () => HTMLElement | null | undefined;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl" data-testid="rule-history">
+      <DialogContent
+        className="sm:max-w-3xl"
+        data-testid="rule-history"
+        onCloseAutoFocus={(event) => {
+          // Radix returns the focus only to a DialogTrigger; this dialog has none.
+          const target = returnFocus?.();
+          if (!target) return;
+          event.preventDefault();
+          target.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Verlauf der Regel „{rule.name}“</DialogTitle>
           <DialogDescription>

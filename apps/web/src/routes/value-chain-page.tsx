@@ -1,29 +1,25 @@
 import type { SaveValueChainResult } from '@analyzr/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker } from '@tanstack/react-router';
+import { useBlocker } from '@tanstack/react-router';
+import { cn } from 'cn';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
   DownloadIcon,
-  FileUpIcon,
-  ImageDownIcon,
   MaximizeIcon,
-  PencilIcon,
-  Redo2Icon,
-  SaveIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
   TriangleAlertIcon,
-  Undo2Icon,
   XIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from 'lucide-react';
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
-import { MiragonMark } from '@/components/page-shell';
+import { CanvasPanel } from '@/components/canvas-panel';
+import { ErrorText } from '@/components/error-text';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Kbd } from '@/components/ui/kbd';
 import { Spinner } from '@/components/ui/spinner';
 import type {
   CanvasElementInfo,
@@ -31,6 +27,7 @@ import type {
   ChainCanvasDocument,
   ChainCanvasHandle,
 } from '@/components/value-chain/chain-canvas-types';
+import { ChainHeader } from '@/components/value-chain/chain-header';
 import { ChainOverview } from '@/components/value-chain/chain-overview';
 import { EmptyChain } from '@/components/value-chain/empty-chain';
 import type { PlacementOutcome } from '@/components/value-chain/placement-decision-panel';
@@ -49,8 +46,8 @@ import { ApiError, errorMessage } from '@/lib/api';
 import { useAutoAcceptIndex } from '@/lib/auto-accept-actions';
 import { downloadText } from '@/lib/download';
 import { clearDraft, draftOffer, listDrafts, writeDraft, type DraftRef } from '@/lib/drafts';
+import { useCanvasSheet } from '@/lib/canvas-sheet';
 import { useProjectPermissions } from '@/lib/permissions';
-import { formatDateTime } from '@/lib/labels';
 import { OUTSIDE_STEP } from '@/lib/limits';
 import {
   chainRevisionQuery,
@@ -71,9 +68,9 @@ import {
   placementQueue,
   processOptions,
   queueNeighbours,
+  pendingSteps,
   stepBadge,
   stepOptions as buildStepOptions,
-  stepsMissingFromCanvas,
   type DrillDownTarget,
 } from '@/lib/value-chain';
 import { IMPORT_ACCEPT, importErrorText, readImportFile } from '@/lib/value-chain-import';
@@ -91,7 +88,7 @@ interface EditBase {
   chainId: string;
 }
 
-/** Finding labels on the canvas; "nichts angenommen" also on a step with proposals or holds. */
+/** Finding labels on the canvas; „nichts angenommen“ only on a step whose subtree waits for nothing. */
 const FINDING_LABELS = {
   'step-without-process': 'nichts angenommen',
   'unresolved-link': 'Link ungelöst',
@@ -104,6 +101,9 @@ export function ValueChainPage() {
   const navigate = valueChainRoute.useNavigate();
   const queryClient = useQueryClient();
   const canvas = useRef<ChainCanvasHandle>(null);
+  /** Opened from „Offene Fragen“ (`?from=open-questions`): the way back and the end lead there. */
+  const fromQuestions = search.from === 'open-questions';
+  const keep = fromQuestions ? { from: 'open-questions' as const } : {};
 
   const info = useQuery(projectQuery(project));
   // Editors and owners; viewers and the read-only demo get the viewer only.
@@ -118,7 +118,10 @@ export function ValueChainPage() {
   const revisionQ = useQuery({ ...chainRevisionQuery(project), enabled: exists });
   const models = useQuery(modelsQuery(project));
   const autoIndex = useAutoAcceptIndex(project);
-  const { byModel } = useProjectFacts(project, models.data);
+  const { byModel, resolve } = useProjectFacts(project, models.data);
+  const sheet = useCanvasSheet();
+  /** From 1024 px the panel can be hidden for the whole chain (UX6, the zoom group's toggle). */
+  const [panelHidden, setPanelHidden] = useState(false);
   const processes = useMemo(() => processOptions(byModel.values()), [byModel]);
   const modelKeys = useMemo(() => new Set((models.data ?? []).map((m) => m.key)), [models.data]);
   const placements = useMemo(() => placementsQ.data ?? [], [placementsQ.data]);
@@ -154,10 +157,11 @@ export function ValueChainPage() {
   } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [canvasInfo, setCanvasInfo] = useState<CanvasElementInfo | null>(null);
-  const [canvasIds, setCanvasIds] = useState<ReadonlySet<string> | null>(null);
   const [chainName, setChainName] = useState('');
   const [history, setHistory] = useState({ undo: false, redo: false });
   const [warnings, setWarnings] = useState<number | null>(null);
+  /** The canvas has shown a document (the export hub's `?export=svg` waits for it). */
+  const [shown, setShown] = useState(false);
   const [canvasError, setCanvasError] = useState<string | null>(null);
   const [draftPrompt, setDraftPrompt] = useState<{
     kind: 'restore' | 'download';
@@ -204,7 +208,6 @@ export function ValueChainPage() {
     if (mode !== 'edit' || !handle) return;
     try {
       setCanvasInfo(selected ? handle.elementInfo(selected) : null);
-      setCanvasIds(new Set(handle.elementIds()));
       setChainName(handle.chainName());
       setHistory({ undo: handle.canUndo(), redo: handle.canRedo() });
     } catch {
@@ -327,20 +330,22 @@ export function ValueChainPage() {
 
   /** The tree item that takes the focus when the overview opens again ("Zur Übersicht"). */
   const [returnFocus, setReturnFocus] = useState<string | null>(null);
+  /** The header's chip „3 Prozesse ohne Schritt“ scrolls the panel to the list (once per click). */
+  const [revealUnplaced, setRevealUnplaced] = useState(false);
 
   const selectStep = (id: string | null) => {
     // The canvas echoes the page's own selection (also the active placement's step): no change.
     if (id === selectedId) return;
     if (id !== null) setReturnFocus(null);
-    void navigate({ search: id ? { step: id } : {}, replace: true });
+    void navigate({ search: id ? { ...keep, step: id } : keep, replace: true });
   };
   /** "Zur Übersicht" or Escape in the step panel: back to the overview, focus on that step. */
   const backToOverview = () => {
     setReturnFocus(selectedId);
-    void navigate({ search: {}, replace: true });
+    void navigate({ search: keep, replace: true });
   };
   const selectPlacement = (id: string) =>
-    void navigate({ search: { placement: id }, replace: true });
+    void navigate({ search: { ...keep, placement: id }, replace: true });
 
   useShortcuts(
     {
@@ -351,6 +356,11 @@ export function ValueChainPage() {
   );
 
   function onDecided(placementId: string, outcome: PlacementOutcome) {
+    // Opened from „Offene Fragen“ for this item: back to the tab after the decision (UX6, §3.3).
+    if (fromQuestions) {
+      void navigate({ to: '/projects/$project/open-questions', params: { project } });
+      return;
+    }
     const n = queueNeighbours(queue, placementId);
     if (n.index < 0) return;
     if (n.next) selectPlacement(n.next.id);
@@ -363,7 +373,7 @@ export function ValueChainPage() {
             ? 'Vorgemerkte Platzierungen bleiben auf ihren Schritten sichtbar.'
             : 'Keine Platzierung wartet mehr auf dich.',
       });
-      void navigate({ search: {}, replace: true });
+      void navigate({ search: keep, replace: true });
     }
   }
 
@@ -420,7 +430,6 @@ export function ValueChainPage() {
     updateBase(null);
     setDirty(false);
     setCanvasInfo(null);
-    setCanvasIds(null);
     save.reset();
   }
 
@@ -458,6 +467,7 @@ export function ValueChainPage() {
         tone: 'danger',
         title: 'Neuere Revision nicht geladen',
         description: errorMessage(error),
+        error,
       });
     }
     reload();
@@ -541,16 +551,32 @@ export function ValueChainPage() {
       const svg = canvas.current?.saveSVG();
       if (svg) downloadText(`${project}-wertschoepfungskette.svg`, svg, 'image/svg+xml');
     } catch (error) {
-      toast({ tone: 'danger', title: 'SVG nicht erzeugt', description: errorMessage(error) });
+      toast({
+        tone: 'danger',
+        title: 'SVG nicht erzeugt',
+        description: errorMessage(error),
+        error,
+      });
     }
   }
+  // „Bild (SVG)“ of the export hub on „Übersicht“ (UX1): once the drawing is shown, download it.
+  const exportSvg = search.export === 'svg' && shown && mode === 'view';
+  useEffect(() => {
+    if (!exportSvg) return;
+    downloadSvg();
+    void navigate({ search: ({ export: _, ...rest }) => rest, replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request
+  }, [exportSvg]);
 
   // ------------------------------------------------------------ overlays
   const overlays = useMemo<CanvasOverlay[]>(() => {
     if (!detail) return [];
     const findings = new Map<string, string[]>();
+    // „nichts angenommen“ only where nothing waits for a decision or an answer (UX6).
+    const pending = pendingSteps(detail.steps, detail.placements);
     for (const f of detail.findings) {
       if (f.kind === 'process-without-step' || f.elementId === null) continue;
+      if (f.kind === 'step-without-process' && pending.has(f.elementId)) continue;
       findings.set(f.elementId, [...(findings.get(f.elementId) ?? []), FINDING_LABELS[f.kind]]);
     }
     return detail.steps.map((s) => {
@@ -592,6 +618,15 @@ export function ValueChainPage() {
   const loadError =
     detailQ.error && !missing ? detailQ.error : (contentQ.error ?? placementsQ.error);
   const showCanvas = canvasDoc !== null && (exists || mode === 'edit');
+  /** The phone's collapsed sheet: what the panel holds (UX6, „29 offen“). */
+  const panelSummary =
+    mode === 'edit'
+      ? 'Bearbeiten'
+      : selectedStep
+        ? selectedStep.name || selectedStep.elementId
+        : queue.length > 0
+          ? `${queue.length} offen`
+          : 'Nichts offen';
   const empty = missing && mode === 'view';
 
   return (
@@ -601,8 +636,17 @@ export function ValueChainPage() {
       data-mode={mode}
     >
       {showCanvas ? (
-        // `isolate`: the modeler's context pad and popups (z-index 100) stay below dialogs.
-        <div className="absolute inset-y-0 right-0 left-0 isolate lg:right-[468px]">
+        // `isolate`: the modeler's context pad and popups (z-index 100) stay below dialogs. The
+        // container ends above the phone's sheet and beside the panel, so the bpmn.io watermark
+        // at its bottom right stays visible (UX-SIMPLIFICATION.md §3.13 item 1).
+        <div
+          className={cn(
+            'absolute inset-x-0 top-0 isolate',
+            sheet.wide && !panelHidden && 'right-[468px]',
+          )}
+          style={{ bottom: sheet.inset }}
+          data-testid="chain-canvas-area"
+        >
           <Suspense
             fallback={
               <div className="absolute inset-0 grid place-items-center">
@@ -623,12 +667,19 @@ export function ValueChainPage() {
                 selectStep(id);
               }}
               onOpen={(id) => {
+                // A linked step opens its model; any other is selected and zoomed in place (UX6).
                 const step = steps.find((s) => s.elementId === id);
-                openTarget(step ? drillDownTarget(step) : { kind: 'step', elementId: id });
+                const target = step ? drillDownTarget(step) : null;
+                if (target?.kind === 'model') openTarget(target);
+                else {
+                  selectStep(id);
+                  canvas.current?.focusElement(id);
+                }
               }}
               onChange={onCanvasChange}
               onImported={({ key, warnings: count }) => {
                 setWarnings(count);
+                setShown(true);
                 setCanvasError(null);
                 readCanvas(selectedId);
                 const imported = importing.current;
@@ -684,32 +735,33 @@ export function ValueChainPage() {
             >
               <MaximizeIcon />
             </Button>
+            {sheet.wide && !empty ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={panelHidden ? 'Details zeigen' : 'Details ausblenden'}
+                title={panelHidden ? 'Details zeigen' : 'Details ausblenden'}
+                aria-pressed={!panelHidden}
+                onClick={() => setPanelHidden((hidden) => !hidden)}
+                data-testid="panel-toggle"
+              >
+                {panelHidden ? <PanelRightOpenIcon /> : <PanelRightCloseIcon />}
+              </Button>
+            ) : null}
           </div>
-          {/* bottom left: legend */}
+          {/* bottom left: the legend in one line (UX6) */}
           <div
-            className="absolute bottom-4 left-4 z-30 flex max-w-[calc(100%-96px)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-card/90 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur-sm"
+            className="absolute bottom-4 left-4 z-30 flex max-w-[calc(100%-96px)] flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border bg-card/90 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur-sm"
             data-testid="chain-legend"
           >
-            <span className="inline-flex items-center gap-1.5">
-              <span className="analyzr-vc-badge" data-tone="neutral">
-                2 Prozesse
-              </span>
-              angenommen oder vorgemerkt
+            <span className="analyzr-vc-badge" data-tone="warning">
+              3 offen
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="analyzr-vc-badge" data-tone="warning">
-                1 offen
-              </span>
-              zu prüfen
+            <span>zu prüfen ·</span>
+            <span className="analyzr-vc-badge" data-tone="neutral">
+              2 Prozesse
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="analyzr-vc-badge" data-tone="finding">
-                nichts angenommen
-              </span>
-              Befund
-            </span>
-            <span>Lila = Management, Grün = Unterstützung, Vorgänger-Kette = Kern</span>
-            {mode === 'view' ? <span>Doppelklick öffnet den Schritt.</span> : null}
+            <span>platziert · lila Management · grün Unterstützung</span>
           </div>
         </div>
       ) : null}
@@ -727,333 +779,219 @@ export function ValueChainPage() {
         </div>
       ) : null}
 
-      {/* top left: where am I, revision, mode */}
-      <header className="absolute top-4 left-4 z-30 flex max-w-[calc(100vw-32px)] flex-col gap-2 rounded-xl border bg-card/90 p-2 text-sm shadow-md backdrop-blur-sm lg:max-w-[calc(100vw-516px)]">
-        <div className="flex flex-wrap items-center gap-1">
-          <Link to="/" aria-label="Zu den Projekten" className="px-1">
-            <MiragonMark className="size-5" />
-          </Link>
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/projects/$project" params={{ project }}>
-              <ChevronLeftIcon data-icon="inline-start" />
-              <span className="max-w-48 truncate">{info.data?.name ?? project}</span>
-            </Link>
-          </Button>
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/projects/$project" params={{ project }}>
-              Modelle
-            </Link>
-          </Button>
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/projects/$project/review" params={{ project }}>
-              Prüfen
-            </Link>
-          </Button>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 px-1">
-          <h1 className="truncate text-base font-semibold" data-testid="chain-name">
-            {mode === 'edit' && chainName
-              ? chainName
-              : (detail?.valueChain.name ?? 'Wertschöpfungskette')}
-          </h1>
-          {mode === 'edit' && base ? (
-            <Badge variant="outline" data-testid="chain-rev">
-              {base.rev > 0 ? `r${base.rev}` : 'neu'}
-            </Badge>
-          ) : detail ? (
-            <Badge variant="outline" data-testid="chain-rev">
-              r{detail.valueChain.headRev}
-            </Badge>
-          ) : null}
-          {mode === 'view' && newest ? (
-            <span className="text-xs text-muted-foreground">
-              gespeichert von <span className="font-mono">{newest.handle}</span> ·{' '}
-              {formatDateTime(newest.createdAt)}
-            </span>
-          ) : null}
-          {mode === 'edit' && dirty ? (
-            <Badge
-              variant="outline"
-              className="border-warning bg-warning-soft text-foreground"
-              data-testid="unsaved"
-            >
-              Ungespeichert
-            </Badge>
-          ) : null}
-          {mode === 'view' && unplacedCount !== null && unplacedCount > 0 ? (
-            <button
-              type="button"
-              onClick={() => void navigate({ search: {}, replace: true })}
-              className="rounded-sm bg-warning-soft px-1.5 text-xs text-foreground hover:underline"
-              data-testid="unplaced-chip"
-            >
-              {unplacedCount === 1
-                ? '1 Prozess ohne Schritt'
-                : `${unplacedCount} Prozesse ohne Schritt`}
-            </button>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          {mode === 'view' ? (
-            <>
-              {canReview && exists ? (
-                <Button
-                  size="sm"
-                  onClick={enterEdit}
-                  disabled={!contentQ.data}
-                  data-testid="edit-chain"
-                >
-                  <PencilIcon data-icon="inline-start" />
-                  Bearbeiten
-                </Button>
-              ) : null}
-              {exists ? (
-                <>
-                  <Button variant="ghost" size="sm" onClick={downloadDocument}>
-                    <DownloadIcon data-icon="inline-start" />
-                    .vc.json
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={downloadSvg}>
-                    <ImageDownIcon data-icon="inline-start" />
-                    SVG
-                  </Button>
-                </>
-              ) : null}
-              {exists ? (
-                <span
-                  className="ml-1 hidden items-center gap-1 text-xs text-muted-foreground xl:inline-flex"
-                  data-testid="key-hint"
-                >
-                  <Kbd>J</Kbd>
-                  <Kbd>K</Kbd> Platzierungen
-                  {canReview ? (
-                    <>
-                      {' '}
-                      · <Kbd>A</Kbd> <Kbd>R</Kbd> <Kbd>H</Kbd> <Kbd>C</Kbd> entscheiden
-                    </>
-                  ) : null}
-                </span>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <Button size="sm" onClick={save.save} disabled={save.busy} data-testid="save-chain">
-                {save.busy ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <SaveIcon data-icon="inline-start" />
-                )}
-                Speichern
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Rückgängig"
-                title="Rückgängig (Strg+Z)"
-                disabled={!history.undo}
-                onClick={() => canvas.current?.undo()}
-              >
-                <Undo2Icon />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Wiederholen"
-                title="Wiederholen (Strg+Y)"
-                disabled={!history.redo}
-                onClick={() => canvas.current?.redo()}
-              >
-                <Redo2Icon />
-              </Button>
-              <Button variant="ghost" size="sm" onClick={downloadDocument}>
-                <DownloadIcon data-icon="inline-start" />
-                .vc.json
-              </Button>
-              {canReview ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => fileInput.current?.click()}
-                  data-testid="import-chain"
-                >
-                  <FileUpIcon data-icon="inline-start" />
-                  Importieren
-                </Button>
-              ) : null}
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="finish-edit"
-                onClick={() => (dirtyNow() ? setLeaving(true) : finishEdit())}
-              >
-                Fertig
-              </Button>
-            </>
-          )}
-        </div>
-      </header>
+      <ChainHeader
+        wide={sheet.wide}
+        project={project}
+        projectName={info.data?.name ?? project}
+        fromQuestions={fromQuestions}
+        mode={mode}
+        name={
+          mode === 'edit' && chainName
+            ? chainName
+            : (detail?.valueChain.name ?? 'Wertschöpfungskette')
+        }
+        revision={newest ? { rev: newest.rev, handle: newest.handle, at: newest.createdAt } : null}
+        editRev={mode === 'edit' && base ? base.rev : null}
+        dirty={dirty}
+        unplacedCount={unplacedCount}
+        onUnplaced={() => {
+          void navigate({ search: keep, replace: true });
+          setRevealUnplaced(true);
+        }}
+        canReview={canReview}
+        exists={exists}
+        canEdit={contentQ.data !== undefined}
+        onEdit={enterEdit}
+        onFile={downloadDocument}
+        onSvg={downloadSvg}
+        saving={save.busy}
+        history={history}
+        onSave={save.save}
+        onUndo={() => canvas.current?.undo()}
+        onRedo={() => canvas.current?.redo()}
+        onImport={() => fileInput.current?.click()}
+        onFinish={() => (dirtyNow() ? setLeaving(true) : finishEdit())}
+      />
 
-      {/* right: the panel */}
-      {empty ? null : (
-        <aside
-          aria-label="Wertschöpfungskette: Details"
+      {/* right (on a phone: the sheet below): the panel; its focus takes the keys in edit mode */}
+      {empty || (sheet.wide && panelHidden) ? null : (
+        <div
+          className="contents"
           onFocus={() => setPanelFocus(true)}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget)) setPanelFocus(false);
           }}
-          className="absolute top-4 right-4 bottom-4 z-30 flex w-[440px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border bg-card/95 shadow-md backdrop-blur-sm"
         >
-          <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
-            {warnings !== null && warnings > 0 ? (
-              <Alert data-testid="import-warnings">
-                <TriangleAlertIcon />
-                <AlertTitle className="flex items-center gap-2">
-                  {warnings === 1 ? '1 Element übersprungen' : `${warnings} Elemente übersprungen`}
+          <CanvasPanel
+            sheet={sheet}
+            label="Wertschöpfungskette: Details"
+            summary={panelSummary}
+            size="wide"
+            testId="chain-panel"
+            footer={
+              activeId && queue.length > 0 ? (
+                <div className="flex items-center gap-2 border-t bg-card px-4 py-2 text-xs text-muted-foreground">
+                  <span className="tabular-nums" data-testid="queue-position">
+                    {nav.index >= 0
+                      ? `${nav.index + 1} von ${queue.length} offen`
+                      : `${queue.length} offen`}
+                  </span>
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="icon-xs"
                     className="ml-auto"
-                    aria-label="Hinweis schließen"
-                    onClick={() => setWarnings(null)}
+                    aria-label="Vorherige Platzierung (K)"
+                    disabled={!nav.previous}
+                    onClick={() => nav.previous && selectPlacement(nav.previous.id)}
                   >
-                    <XIcon />
+                    <ChevronLeftIcon />
                   </Button>
-                </AlertTitle>
-                <AlertDescription>Der Renderer konnte nicht alles anzeigen.</AlertDescription>
-              </Alert>
-            ) : null}
-            {headAhead !== null ? (
-              <Alert className="border-warning bg-warning-soft" data-testid="head-ahead">
-                <TriangleAlertIcon className="text-warning" />
-                <AlertTitle>Inzwischen gibt es r{headAhead}</AlertTitle>
-                <AlertDescription className="text-foreground">
-                  Du bearbeitest r{base?.rev}. Speichern führt zu einem Konflikt; analyzr führt
-                  nichts zusammen.
                   <Button
-                    size="sm"
                     variant="outline"
-                    className="mt-2"
-                    onClick={() => void loadNewer(dirtyNow() ? exportOrNull() : null)}
+                    size="icon-xs"
+                    aria-label="Nächste Platzierung (J)"
+                    disabled={!nav.next}
+                    onClick={() => nav.next && selectPlacement(nav.next.id)}
                   >
-                    Neuere Revision laden
+                    <ChevronRightIcon />
                   </Button>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            {saveState.phase === 'invalid' && invalidShown ? (
-              <ViolationsPanel
-                violations={saveState.violations}
-                truncated={saveState.truncated}
-                nameOf={(id) => {
-                  try {
-                    return canvas.current?.elementInfo(id)?.name ?? null;
-                  } catch {
-                    return null;
-                  }
-                }}
-                onSelect={(id) => {
-                  if (canvas.current?.elementInfo(id)) selectStep(id);
-                }}
-                onClose={() => setClosedInvalid(saveState)}
-              />
-            ) : null}
-            {canvasError ? (
-              <Alert variant="destructive">
-                <AlertTitle>Die Kette lässt sich nicht anzeigen</AlertTitle>
-                <AlertDescription>{canvasError}</AlertDescription>
-              </Alert>
-            ) : null}
+                </div>
+              ) : null
+            }
+          >
+            <div className="flex flex-col gap-4">
+              {warnings !== null && warnings > 0 ? (
+                <Alert data-testid="import-warnings">
+                  <TriangleAlertIcon />
+                  <AlertTitle className="flex items-center gap-2">
+                    {warnings === 1
+                      ? '1 Element übersprungen'
+                      : `${warnings} Elemente übersprungen`}
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="ml-auto"
+                      aria-label="Hinweis schließen"
+                      onClick={() => setWarnings(null)}
+                    >
+                      <XIcon />
+                    </Button>
+                  </AlertTitle>
+                  <AlertDescription>Der Renderer konnte nicht alles anzeigen.</AlertDescription>
+                </Alert>
+              ) : null}
+              {headAhead !== null ? (
+                <Alert className="border-warning bg-warning-soft" data-testid="head-ahead">
+                  <TriangleAlertIcon className="text-warning" />
+                  <AlertTitle>Inzwischen gibt es r{headAhead}</AlertTitle>
+                  <AlertDescription className="text-foreground">
+                    Du bearbeitest r{base?.rev}. Speichern führt zu einem Konflikt; analyzr führt
+                    nichts zusammen.
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-2"
+                      onClick={() => void loadNewer(dirtyNow() ? exportOrNull() : null)}
+                    >
+                      Neuere Revision laden
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {saveState.phase === 'invalid' && invalidShown ? (
+                <ViolationsPanel
+                  violations={saveState.violations}
+                  truncated={saveState.truncated}
+                  nameOf={(id) => {
+                    try {
+                      return canvas.current?.elementInfo(id)?.name ?? null;
+                    } catch {
+                      return null;
+                    }
+                  }}
+                  onSelect={(id) => {
+                    if (canvas.current?.elementInfo(id)) selectStep(id);
+                  }}
+                  onClose={() => setClosedInvalid(saveState)}
+                />
+              ) : null}
+              {canvasError ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Die Kette lässt sich nicht anzeigen</AlertTitle>
+                  <AlertDescription>{canvasError}</AlertDescription>
+                </Alert>
+              ) : null}
 
-            {loadError ? (
-              <Alert variant="destructive">
-                <AlertTitle>Die Kette konnte nicht geladen werden</AlertTitle>
-                <AlertDescription>{errorMessage(loadError)}</AlertDescription>
-              </Alert>
-            ) : panelForSelection && selectedId ? (
-              <StepPanel
-                key={selectedId}
-                project={project}
-                elementId={selectedId}
-                step={selectedStep}
-                orgUnit={selectedOrg}
-                detail={detail}
-                placements={placements}
-                mode={mode}
-                canReview={canReview}
-                canvasInfo={mode === 'edit' && canvasInfo?.id === selectedId ? canvasInfo : null}
-                processes={processes}
-                stepOptions={stepChoices}
-                modelKeys={modelKeys}
-                activePlacementId={activeId}
-                shortcuts={shortcuts}
-                onSelectStep={selectStep}
-                onBack={backToOverview}
-                onSelectPlacement={selectPlacement}
-                onDecided={onDecided}
-                onReload={reload}
-                onOpen={openTarget}
-                onSetName={(name) => canvas.current?.setName(selectedId, name)}
-                onSetColor={(color) => canvas.current?.setColor(selectedId, color)}
-                onSetLink={(link) => canvas.current?.setLink(selectedId, link)}
-                autoIndex={autoIndex}
-              />
-            ) : detail || mode === 'edit' ? (
-              <ChainOverview
-                project={project}
-                detail={detail}
-                placements={placements}
-                unplaced={unplacedQ.data}
-                modelKeys={modelKeys}
-                stepOptions={stepChoices}
-                canReview={canReview}
-                mode={mode}
-                activePlacementId={activeId}
-                shortcuts={shortcuts}
-                onSelectStep={selectStep}
-                onSelectPlacement={selectPlacement}
-                onDecided={onDecided}
-                onReload={reload}
-                chainName={chainName}
-                onChainName={(name) => canvas.current?.setChainName(name)}
-                missingSteps={detail && canvasIds ? stepsMissingFromCanvas(detail, canvasIds) : []}
-                focusStepId={returnFocus}
-                autoIndex={autoIndex}
-              />
-            ) : (
-              <div className="grid h-full place-items-center">
-                <Spinner className="size-6" />
-              </div>
-            )}
-          </div>
-          {activeId && queue.length > 0 ? (
-            <div className="flex items-center gap-2 border-t bg-card px-4 py-2 text-xs text-muted-foreground">
-              <span className="tabular-nums" data-testid="queue-position">
-                {nav.index >= 0
-                  ? `${nav.index + 1} von ${queue.length} offen`
-                  : `${queue.length} offen`}
-              </span>
-              <Button
-                variant="outline"
-                size="icon-xs"
-                className="ml-auto"
-                aria-label="Vorherige Platzierung (K)"
-                disabled={!nav.previous}
-                onClick={() => nav.previous && selectPlacement(nav.previous.id)}
-              >
-                <ChevronLeftIcon />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-xs"
-                aria-label="Nächste Platzierung (J)"
-                disabled={!nav.next}
-                onClick={() => nav.next && selectPlacement(nav.next.id)}
-              >
-                <ChevronRightIcon />
-              </Button>
+              {loadError ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Die Kette konnte nicht geladen werden</AlertTitle>
+                  <AlertDescription>
+                    <ErrorText error={loadError} />
+                  </AlertDescription>
+                </Alert>
+              ) : panelForSelection && selectedId ? (
+                <StepPanel
+                  key={selectedId}
+                  project={project}
+                  elementId={selectedId}
+                  step={selectedStep}
+                  orgUnit={selectedOrg}
+                  detail={detail}
+                  placements={placements}
+                  mode={mode}
+                  canReview={canReview}
+                  canvasInfo={mode === 'edit' && canvasInfo?.id === selectedId ? canvasInfo : null}
+                  processes={processes}
+                  stepOptions={stepChoices}
+                  modelKeys={modelKeys}
+                  activePlacementId={activeId}
+                  shortcuts={shortcuts}
+                  onSelectStep={selectStep}
+                  onBack={backToOverview}
+                  onSelectPlacement={selectPlacement}
+                  onDecided={onDecided}
+                  onReload={reload}
+                  onOpen={openTarget}
+                  onSetName={(name) => canvas.current?.setName(selectedId, name)}
+                  onSetColor={(color) => canvas.current?.setColor(selectedId, color)}
+                  onSetLink={(link) => canvas.current?.setLink(selectedId, link)}
+                  autoIndex={autoIndex}
+                  resolve={resolve}
+                  onFormOpen={() => sheet.setExpanded(true)}
+                />
+              ) : detail || mode === 'edit' ? (
+                <ChainOverview
+                  project={project}
+                  detail={detail}
+                  placements={placements}
+                  unplaced={unplacedQ.data}
+                  modelKeys={modelKeys}
+                  stepOptions={stepChoices}
+                  canReview={canReview}
+                  mode={mode}
+                  activePlacementId={activeId}
+                  shortcuts={shortcuts}
+                  onSelectStep={selectStep}
+                  onSelectPlacement={selectPlacement}
+                  onDecided={onDecided}
+                  onReload={reload}
+                  chainName={chainName}
+                  onChainName={(name) => canvas.current?.setChainName(name)}
+                  focusStepId={returnFocus}
+                  revealUnplaced={revealUnplaced}
+                  onRevealed={() => setRevealUnplaced(false)}
+                  autoIndex={autoIndex}
+                  resolve={resolve}
+                  onFormOpen={() => sheet.setExpanded(true)}
+                />
+              ) : (
+                <div className="grid h-full place-items-center">
+                  <Spinner className="size-6" />
+                </div>
+              )}
             </div>
-          ) : null}
-        </aside>
+          </CanvasPanel>
+        </div>
       )}
 
       {canReview ? (

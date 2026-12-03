@@ -193,6 +193,19 @@
   background: var(--cd-success);
   color: var(--cd-schwarz);
 }
+/*
+ * An element an amendment wrote (M6 S5c-2): a small outlined pen on the shape's lower
+ * right corner, so it never reads as a selection and never covers the labels above.
+ */
+.analyzr-overlay[data-tone='amended'] {
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--cd-weiss);
+  color: var(--cd-blau);
+  box-shadow:
+    inset 0 0 0 1px var(--cd-blau),
+    var(--cd-shadow-1);
+}
 .analyzr-canvas .djs-container {
   font-family: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
 }
@@ -239,12 +252,13 @@
 .analyzr-vc .djs-element.analyzr-vc-finding .djs-visual > path:first-child {
   stroke-dasharray: 7 4;
 }
+/* The renderer paints the stroke width inline (2px): the markers win only with !important (UX6). */
 .analyzr-vc .djs-element.analyzr-vc-selected .djs-visual > path:first-child {
-  stroke-width: 4px;
+  stroke-width: 4px !important;
 }
 .analyzr-vc .djs-element.analyzr-vc-invalid .djs-visual > path:first-child {
   stroke: var(--cd-danger) !important;
-  stroke-width: 4px;
+  stroke-width: 4px !important;
 }
 .analyzr-vc .djs-palette {
   top: 176px;

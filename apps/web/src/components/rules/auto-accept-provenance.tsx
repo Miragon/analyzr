@@ -3,8 +3,8 @@ import { Undo2Icon, WandSparklesIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { LATER_VERDICTS, autoAcceptLabel, formatDecimal } from '@/lib/auto-accept';
-import { TIERS, formatDateTime } from '@/lib/labels';
+import { DERIVED_CALL_PROPOSAL, LATER_VERDICTS } from '@/lib/auto-accept';
+import { TIERS, formatConfidence, formatDateTime } from '@/lib/labels';
 
 import { RevokeDialog } from './revoke-dialog';
 
@@ -34,21 +34,30 @@ export function AutoAcceptProvenance({
       data-testid="auto-accept-provenance"
       data-state={latest.state}
     >
-      <p className="flex items-center gap-1.5 font-medium">
-        <WandSparklesIcon className="size-4 shrink-0 text-info" aria-hidden />
-        {latest.state === 'in-force'
-          ? autoAcceptLabel(latest.ruleName)
-          : latest.state === 'revoked'
+      {/* in force, the status badge says it (UX5, owner decision 26 (5)) */}
+      {latest.state === 'in-force' ? null : (
+        <p className="flex items-center gap-1.5 font-medium">
+          <WandSparklesIcon className="size-4 shrink-0 text-info" aria-hidden />
+          {latest.state === 'revoked'
             ? `Automatische Annahme widerrufen – Regel „${latest.ruleName}“`
             : `Automatisch angenommen, dann ${latest.laterVerdict ? LATER_VERDICTS[latest.laterVerdict] : 'entschieden'}`}
-      </p>
+        </p>
+      )}
       <p className="text-xs">
         Entschieden durch Regel „{latest.ruleName}“ (Revision {latest.revision}), aktiviert von{' '}
-        <span className="font-mono">{latest.decidedBy.handle}</span>; ausgelöst von{' '}
-        <span className="font-mono">{latest.agent.handle}</span>
-        {latest.confidence === null ? '' : ` mit ${formatDecimal(latest.confidence)}`}
-        {latest.tier ? ` (${TIERS[latest.tier].label})` : ''}
-        {latest.llmModel ? `, Modell ${latest.llmModel}` : ''} · {formatDateTime(latest.at)}
+        <span className="font-mono">{latest.decidedBy.handle}</span>;{' '}
+        {latest.proposedBy === 'rule' ? (
+          // M6 S2c-3: the rule tier's proposal of a unique call from a derived model.
+          `ausgelöst vom ${DERIVED_CALL_PROPOSAL}${latest.confidence === null ? '' : ` (${formatConfidence(latest.confidence)})`}`
+        ) : (
+          <>
+            ausgelöst von <span className="font-mono">{latest.agent.handle}</span>
+            {latest.confidence === null ? '' : ` mit ${formatConfidence(latest.confidence)}`}
+            {latest.tier ? ` (${TIERS[latest.tier].label})` : ''}
+            {latest.llmModel ? `, Modell ${latest.llmModel}` : ''}
+          </>
+        )}{' '}
+        · {formatDateTime(latest.at)}
       </p>
       {latest.state === 'revoked' && latest.revokedAt ? (
         <p className="text-xs text-muted-foreground">
@@ -56,7 +65,7 @@ export function AutoAcceptProvenance({
           {latest.status === 'proposed'
             ? `die ${subject} steht wieder zur Prüfung.`
             : latest.status === 'obsolete'
-              ? `kein Agentenvorschlag war mehr offen: die ${subject} ist veraltet, die Agenten beurteilen sie neu.`
+              ? `kein Vorschlag war mehr offen: die ${subject} ist veraltet, die Agenten beurteilen sie neu.`
               : `die ${subject} wurde seither entschieden.`}
         </p>
       ) : null}

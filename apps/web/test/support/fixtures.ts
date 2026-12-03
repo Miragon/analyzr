@@ -5,6 +5,9 @@ import type {
   AutoAcceptRule,
   Fact,
   Model,
+  OpenQuestion,
+  OpenQuestionPage,
+  OpenQuestionAnswer,
   Placement,
   PlacementAssertion,
   PlacementSummary,
@@ -235,6 +238,9 @@ export function model(overrides: Partial<Model> & Pick<Model, 'key'>): Model {
     engine: 'c8',
     stage: 'waiting_for_review',
     openItems: 1,
+    source: null,
+    identity: null,
+    trust: null,
     updatedAt: NOW,
     ...overrides,
   };
@@ -412,6 +418,9 @@ export function autoAcceptRule(
     agent: null,
     llmModel: null,
     includeAdHoc: false,
+    proposedBy: 'agent',
+    derivedKind: null,
+    converter: null,
     author: OWNER,
     authorIsOwner: true,
     createdBy: OWNER,
@@ -438,6 +447,7 @@ export function ledgerEntry(
     process: null,
     decisionId: 'ast_01AUTODECISION',
     triggerId: 'ast_01TRIGGER',
+    proposedBy: 'agent',
     ruleId: 'aar_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
     revision: 2,
     ruleName: 'Schlüssel ab 95 %',
@@ -494,6 +504,96 @@ export function autoAcceptPreview(overrides: Partial<AutoAcceptPreview> = {}): A
       { principalId: 'prn_01AGENT', handle: 'agent:claude code', tokenId: null, revoked: false },
     ],
     llmModels: ['claude-sonnet-5-5'],
+    derivedGroups: [],
     ...overrides,
+  };
+}
+
+// ------------------------------------------------------------ open questions (M6 S4)
+
+/** A recorded answer (M6 S5a): the owner's text on the question itself unless overridden. */
+export function openQuestionAnswer(
+  overrides: Partial<OpenQuestionAnswer> & Pick<OpenQuestionAnswer, 'questionId'>,
+): OpenQuestionAnswer {
+  return {
+    id: 'oqa_01ANSWER',
+    kind: 'answer',
+    role: 'note',
+    target: 'answer',
+    text: 'Das Ziel ist der Zahlungsdienst des Partners.',
+    note: null,
+    by: 'owner',
+    sourceKind: 'human',
+    seq: 20,
+    at: '2026-10-16T10:00:00.000Z',
+    withdrawal: null,
+    ...overrides,
+  };
+}
+
+/** An open question; a rule finding on `a/order#Call_1` unless overridden. */
+export function openQuestion(
+  overrides: Partial<OpenQuestion> & Pick<OpenQuestion, 'id'>,
+): OpenQuestion {
+  return {
+    kind: 'call-target-unknown',
+    source: 'finding',
+    group: 'ask',
+    subject: { type: 'ref', id: 'a/order#Call_1' },
+    subjectLabel: '„Zahlung abwickeln“',
+    modelKeys: ['a/order'],
+    text: 'Welchen Prozess ruft „Zahlung abwickeln“ auf? Kein Prozess hat die ID „Pay“.',
+    detail: null,
+    context: null,
+    label: null,
+    askWho: { lanes: [], stepOwners: [], folder: 'a' },
+    unlocks: 1,
+    refs: ['a/order#Call_1'],
+    raisedBy: { sourceKind: 'rule', handle: null, seq: 3 },
+    state: 'open',
+    answers: [],
+    actions: [],
+    ...overrides,
+  };
+}
+
+/**
+ * The open questions' list route as the server answers it (UX2a): `modelKey`
+ * (the model or a folder above it), `state` and the repeatable `group` filter
+ * the items; `totals` and `askByModel` count under every filter but `group`
+ * (`askByModel` only items whose subject is neither a relation nor a
+ * placement, under each model they touch); `limit` cuts the page.
+ */
+export function openQuestionPage(
+  list: readonly OpenQuestion[],
+  search: string,
+  { folders = true }: { folders?: boolean } = {},
+): OpenQuestionPage {
+  const query = new URLSearchParams(search);
+  const modelKey = query.get('modelKey');
+  const state = query.get('state');
+  const groups = query.getAll('group');
+  const base = list.filter(
+    (q) =>
+      (modelKey === null ||
+        q.modelKeys.some((k) => k === modelKey || (folders && k.startsWith(`${modelKey}/`)))) &&
+      (state === null || q.state === state),
+  );
+  const totals: OpenQuestionPage['totals'] = { ask: 0, agent: 0, proposal: 0, info: 0 };
+  const askByModel: Record<string, number> = {};
+  for (const q of base) {
+    totals[q.group] += 1;
+    if (q.group !== 'ask' || q.subject.type === 'relation' || q.subject.type === 'placement')
+      continue;
+    for (const k of q.modelKeys) askByModel[k] = (askByModel[k] ?? 0) + 1;
+  }
+  const matching = groups.length === 0 ? base : base.filter((q) => groups.includes(q.group));
+  const limit = Number(query.get('limit') ?? '50');
+  return {
+    items: matching.slice(0, limit),
+    nextCursor: null,
+    total: matching.length,
+    totals,
+    askByModel,
   };
 }

@@ -1,23 +1,42 @@
 /**
  * Project-wide recomputation after an ingest or a delete (CONCEPT §2, §3):
- * run the rule tier over the head facts, record the rule's assertions,
- * recompute every relation's status and endpoint state, and replace the
- * findings. Runs inside the writing transaction.
+ * run the rule tier over the head facts, apply the trust rule (M6 S2c,
+ * `trust.ts`), record the rule's assertions, recompute every relation's
+ * status and endpoint state, and replace the findings. Since M6 S2b (§3.5)
+ * in two parts: the pure {@link planRecompute} over the head facts, the
+ * models' trust, the relations and their histories, and
+ * {@link writeRecompute}, which performs the plan inside the writing
+ * transaction in the order the recompute always wrote. The import's dry run
+ * plans over the would-be head facts and writes nothing.
  */
 import { isDeepStrictEqual } from 'node:util';
 
-import { newId, type PrincipalId, type ProjectId, type RelationType } from '@analyzr/contracts';
+import {
+  DERIVED_CALLER_MATCH,
+  newId,
+  type AssertionId,
+  type Finding,
+  type PrincipalId,
+  type ProjectFacts,
+  type ProjectId,
+  type RelationId,
+  type RelationType,
+} from '@analyzr/contracts';
 
 import { headFingerprints } from './fingerprints.ts';
-import type { AnalysisPort, AssertionRecord, RelationRecord, Tx } from './ports.ts';
+import type { AnalysisPort, AssertionRecord, RelationRecord, RuleOutput, Tx } from './ports.ts';
 import {
   byRelation,
   derivedState,
   naturalKey,
   prepareAssertion,
-  refreshRelation,
+  refreshPatch,
+  writeRefresh,
+  type AssertionInput,
+  type DerivedState,
 } from './relation-state.ts';
 import { currentStances, decisionsInForce, type AssertionView } from './status.ts';
+import { applyTrust, trustByModel, type ModelTrust } from './trust.ts';
 
 export interface RecomputeContext {
   tx: Tx;
@@ -42,68 +61,164 @@ interface DesiredAssertion {
   confidence: number | null;
   fromFp: string | null;
   toFp: string | null;
+  /** The trust rule's rationale of a derived caller's call (M6 S2c); `null` otherwise. */
+  rationale: string | null;
 }
 
-function matches(stance: AssertionView, desired: DesiredAssertion): boolean {
+/**
+ * An assertion of a recompute's history: what status reads, its rationale,
+ * and its question (the dry run's auto-accept safeguards read it, M6 S2c-3).
+ */
+export type HistoryAssertion = AssertionView & {
+  relationId: RelationId;
+  rationale: string | null;
+  question?: string | null;
+};
+
+function matches(stance: HistoryAssertion, desired: DesiredAssertion): boolean {
   return (
     stance.kind === desired.kind &&
     stance.verdict === desired.verdict &&
     stance.tier === desired.tier &&
     stance.confidence === desired.confidence &&
     stance.fromFp === desired.fromFp &&
-    stance.toFp === desired.toFp
+    stance.toFp === desired.toFp &&
+    (stance.rationale ?? null) === desired.rationale
   );
+}
+
+/** What a recompute reads: the head facts with the rule tier's result, the relations, their histories. */
+export interface RecomputeInput {
+  projectId: ProjectId;
+  rulesPrincipalId: PrincipalId;
+  projectFacts: ProjectFacts;
+  /** The rule tier over `projectFacts` (`AnalysisPort.runRules`), before the trust rule. */
+  rules: RuleOutput;
+  /**
+   * The trust of every live model of `projectFacts` by key (M6 S2c,
+   * `trust.ts`): required, so every planner applies the trust rule.
+   */
+  trust: ReadonlyMap<string, ModelTrust>;
+  relations: readonly RelationRecord[];
+  /** Every assertion of the project's relations, in seq order. */
+  history: readonly HistoryAssertion[];
+}
+
+type RelationTarget = Pick<RelationRecord, 'id' | 'type' | 'fromRef' | 'toRef'>;
+
+/** One write of a recompute, in the order {@link writeRecompute} performs them. */
+export type RecomputeStep =
+  /**
+   * A relation the rules derive: its rule assertion when the stance changes,
+   * the row of a new relation (its state with that assertion), or the
+   * relation's changed attributes.
+   */
+  | {
+      kind: 'derive';
+      target: RelationTarget;
+      assertion: AssertionInput | null;
+      insert: { state: DerivedState; attrs: RelationRecord['attrs'] } | null;
+      attrs: RelationRecord['attrs'] | null;
+      /** The relation before the run; `null` for a new one. */
+      before: RelationRecord | null;
+      /** A unique call from a derived model, proposed by the trust rule (M6 S2c). */
+      derivedCaller: boolean;
+    }
+  /**
+   * A rule stance the rules no longer derive, withdrawn; `attrs` without the
+   * trust rule's marker when it was a derived caller's proposal (M6 S2c).
+   */
+  | {
+      kind: 'withdraw';
+      relation: RelationRecord;
+      assertion: AssertionInput;
+      attrs: RelationRecord['attrs'] | null;
+    }
+  /** A relation's derived state, written because it changed or got a new assertion. */
+  | { kind: 'refresh'; relation: RelationRecord; patch: DerivedState; endpointChanged: boolean };
+
+export interface RecomputePlan {
+  steps: RecomputeStep[];
+  findings: Finding[];
+  summary: RecomputeSummary;
+  /** Natural keys of the unique calls from derived models the rules propose (M6 S2c). */
+  derivedCalls: ReadonlySet<string>;
+  /**
+   * Every relation's history after the plan, by relation id (a new relation
+   * by its placeholder id), the planned assertions with provisional ids and
+   * seqs: what the dry run's auto-accept evaluation reads (M6 S2c-3).
+   */
+  histories: ReadonlyMap<string, readonly HistoryAssertion[]>;
 }
 
 /**
  * Rule assertions follow the rules: on every run the rule tier re-derives its
  * relations. For each derived relation the rule principal holds exactly one
- * live stance, re-asserted when tier, confidence or endpoint fingerprints
- * change:
- * - an unambiguous `call` is a rule decision `accept` (the only decision the
- *   rule tier may make), unless a human has decided the relation; then the
- *   rule only proposes, so a human rejection stays until the endpoints change;
+ * live stance, re-asserted when tier, confidence, endpoint fingerprints or
+ * rationale change:
+ * - an unambiguous `call` from a modelled caller is a rule decision `accept`
+ *   (decision 9 as amended by 24.2 and 25.2: the only decision the rule tier
+ *   may make), unless a human has decided the relation; then the rule only
+ *   proposes, so a human rejection stays until the endpoints change;
+ * - an unambiguous `call` from a derived caller (the trust rule, applied
+ *   here first) is a rule proposal, tier `key`, 0.9, with its rationale; a
+ *   rule decision on it from before ends, since a later rule proposal ends
+ *   the rule's decision;
  * - everything else (key-tier messages and signals, ambiguous calls) is a
  *   rule proposal.
  * A rule stance the rules no longer derive is withdrawn, except an
  * acceptance whose endpoint is missing (deleted model or element): it stays
  * accepted with `endpoint_state = missing`, an open item.
+ *
+ * Pure: the new assertions get provisional seqs after every stored one, in
+ * the order they will be written, so the states computed here are the ones
+ * the writer stores (status reads only the order of a relation's history).
+ * A new relation has a placeholder id (`rel_planned…`) until the writer
+ * inserts it.
  */
-export async function recomputeProject(ctx: RecomputeContext): Promise<RecomputeSummary> {
-  const { tx, projectId, rulesPrincipalId } = ctx;
+export function planRecompute(input: RecomputeInput): RecomputePlan {
+  const { projectId, rulesPrincipalId, projectFacts } = input;
+  const rules = applyTrust(input.rules, input.trust);
+  const derivedCalls = new Set<string>();
   const summary: RecomputeSummary = { asserted: 0, withdrawn: 0, endpointChanges: 0, findings: 0 };
+  const steps: RecomputeStep[] = [];
 
-  const projectFacts = await tx.facts.headProjectFacts(projectId);
   const fps = headFingerprints(projectFacts);
   /** Head fingerprints of both endpoints, by the fact kinds of the relation type. */
   const endpointsOf = (r: { type: RelationType; fromRef: string; toRef: string }) => ({
     from: fps.get(r.type, 'from', r.fromRef),
     to: fps.get(r.type, 'to', r.toRef),
   });
-  const rules = ctx.analysis.runRules(projectFacts);
 
   const relations = new Map<string, RelationRecord>();
-  for (const r of await tx.relations.all(projectId)) {
-    relations.set(naturalKey(r.type, r.fromRef, r.toRef), r);
-  }
-  const history = byRelation<AssertionView & { relationId: RelationRecord['id'] }>(
-    await tx.assertions.listForProject(projectId),
-  );
-  /** Relations created by this run (their row already holds the final state). */
-  const fresh = new Set<string>();
+  for (const r of input.relations) relations.set(naturalKey(r.type, r.fromRef, r.toRef), r);
+  const history = byRelation<HistoryAssertion>(input.history);
+  let seq = input.history.reduce((m, a) => Math.max(m, a.seq), 0);
+  let planCount = 0;
+  /** The view of a planned assertion in its relation's history. */
+  const planned = (relationId: RelationId, a: AssertionInput) =>
+    ({
+      ...a,
+      id: newId('assertion'),
+      projectId,
+      relationId,
+      seq: ++seq,
+    }) satisfies AssertionRecord;
   /** Relations with a new assertion in this run (their version moves). */
   const touched = new Set<string>();
 
   const ruleInput = (
-    a: Pick<AssertionRecord, 'kind' | 'verdict' | 'tier' | 'confidence' | 'fromFp' | 'toFp'>,
-  ) => ({
+    a: Pick<
+      AssertionRecord,
+      'kind' | 'verdict' | 'tier' | 'confidence' | 'fromFp' | 'toFp' | 'rationale'
+    >,
+  ): AssertionInput => ({
     ...a,
     sourceKind: 'rule' as const,
     principalId: rulesPrincipalId,
     clientId: null,
     declared: null,
     submissionId: null,
-    rationale: null,
     evidence: null,
     question: null,
     label: null,
@@ -118,9 +233,12 @@ export async function recomputeProject(ctx: RecomputeContext): Promise<Recompute
     const key = naturalKey(d.type, d.from, d.to);
     if (derived.has(key)) continue;
     derived.add(key);
+    if (d.derivedCaller) derivedCalls.add(key);
 
     const existing = relations.get(key);
-    const id = existing?.id ?? newId('relation');
+    // A new relation's id comes from the writer, right before its event, as it always did:
+    // ids of one millisecond do not sort by creation, and some readers list by id.
+    const id = existing?.id ?? (`rel_planned${String(++planCount)}` as RelationId);
     const hist = history.get(id) ?? [];
     const stances = currentStances(hist);
     const ruleStance = stances.find((s) => s.principalId === rulesPrincipalId);
@@ -136,35 +254,38 @@ export async function recomputeProject(ctx: RecomputeContext): Promise<Recompute
       confidence: d.confidence,
       fromFp: current.from ?? null,
       toFp: current.to ?? null,
+      rationale: d.rationale,
     };
 
-    const assertion =
-      ruleStance && matches(ruleStance, desired)
-        ? null
-        : await prepareAssertion(tx, projectId, target, ruleInput(desired));
+    const assertion = ruleStance && matches(ruleStance, desired) ? null : ruleInput(desired);
     if (assertion) {
-      hist.push(assertion);
+      hist.push(planned(id, assertion));
       history.set(id, hist);
       touched.add(id);
       summary.asserted++;
     }
 
+    let insert: { state: DerivedState; attrs: RelationRecord['attrs'] } | null = null;
+    let attrs: RelationRecord['attrs'] | null = null;
     if (!existing) {
       const state = derivedState({ tier: d.tier }, hist, current);
-      const stored = await tx.relations.insert({
-        ...target,
-        projectId,
-        ...state,
-        version: 1,
-        attrs: d.attrs,
-      });
-      relations.set(key, stored);
-      fresh.add(id);
+      insert = { state, attrs: d.attrs };
+      // Not in `relations`: steps 2 and 3 skip a new relation (its row holds the final state).
     } else if (!isDeepStrictEqual(existing.attrs, d.attrs)) {
-      const stored = await tx.relations.update(projectId, existing.id, { attrs: d.attrs });
-      relations.set(key, stored);
+      attrs = d.attrs;
+      relations.set(key, { ...existing, attrs: d.attrs });
     }
-    if (assertion) await tx.assertions.insert(assertion);
+    if (assertion || insert || attrs) {
+      steps.push({
+        kind: 'derive',
+        target,
+        assertion,
+        insert,
+        attrs,
+        before: existing ?? null,
+        derivedCaller: d.derivedCaller,
+      });
+    }
   }
 
   // 2. Rule stances the rules no longer derive.
@@ -176,21 +297,21 @@ export async function recomputeProject(ctx: RecomputeContext): Promise<Recompute
     const current = endpointsOf(relation);
     const missing = current.from === undefined || current.to === undefined;
     if (ruleStance.kind === 'decision' && missing) continue;
-    const withdrawal = await prepareAssertion(
-      tx,
-      projectId,
-      relation,
-      ruleInput({
-        kind: 'withdrawal',
-        verdict: null,
-        tier: null,
-        confidence: null,
-        fromFp: current.from ?? null,
-        toFp: current.to ?? null,
-      }),
-    );
-    await tx.assertions.insert(withdrawal);
-    hist.push(withdrawal);
+    const withdrawal = ruleInput({
+      kind: 'withdrawal',
+      verdict: null,
+      tier: null,
+      confidence: null,
+      fromFp: current.from ?? null,
+      toFp: current.to ?? null,
+      rationale: null,
+    });
+    // The marker names the rule's proposal; it goes with it, so a relation that stays open
+    // (an agent proposes it too) no longer reads as a unique call from a derived model.
+    const attrs = withoutDerivedMarker(relation.attrs);
+    if (attrs) relations.set(key, { ...relation, attrs });
+    steps.push({ kind: 'withdraw', relation, assertion: withdrawal, attrs });
+    hist.push(planned(relation.id, withdrawal));
     history.set(relation.id, hist);
     touched.add(relation.id);
     summary.withdrawn++;
@@ -198,19 +319,114 @@ export async function recomputeProject(ctx: RecomputeContext): Promise<Recompute
 
   // 3. Status, tier and endpoint state of every relation.
   for (const relation of relations.values()) {
-    if (fresh.has(relation.id)) continue;
-    const { endpointChanged } = await refreshRelation(
-      tx,
-      projectId,
+    const { patch, changed, endpointChanged } = refreshPatch(
       relation,
       history.get(relation.id) ?? [],
       endpointsOf(relation),
-      { touched: touched.has(relation.id), principalId: rulesPrincipalId, clientId: null },
     );
+    if (!changed && !touched.has(relation.id)) continue;
+    steps.push({ kind: 'refresh', relation, patch, endpointChanged });
     if (endpointChanged) summary.endpointChanges++;
   }
 
-  await tx.findings.replace(projectId, rules.findings);
   summary.findings = rules.findings.length;
-  return summary;
+  return { steps, findings: rules.findings, summary, derivedCalls, histories: history };
+}
+
+/**
+ * The attributes without the trust rule's marker (`match` `derived-caller`
+ * and the `calledElement` it adds, `trust.ts`); `null` without a marker.
+ */
+function withoutDerivedMarker(attrs: RelationRecord['attrs']): RelationRecord['attrs'] | null {
+  if (attrs['match'] !== DERIVED_CALLER_MATCH) return null;
+  const { match: _match, calledElement: _calledElement, ...rest } = attrs;
+  return rest;
+}
+
+/** A rule proposal of a unique call from a derived model that a recompute recorded (M6 S2c). */
+export interface DerivedProposal {
+  relationId: RelationId;
+  assertionId: AssertionId;
+}
+
+/**
+ * Performs a plan inside the writing transaction, in the recompute's order:
+ * the derived relations (each assertion's event before its relation row,
+ * the assertion after it), the withdrawals, the refreshes (each with its
+ * `relation.endpoint_changed`), then the findings.
+ *
+ * @returns the rule proposals of unique calls from derived models it recorded
+ */
+export async function writeRecompute(
+  tx: Pick<Tx, 'events' | 'relations' | 'assertions' | 'findings'>,
+  projectId: ProjectId,
+  plan: RecomputePlan,
+  rulesPrincipalId: PrincipalId,
+): Promise<DerivedProposal[]> {
+  const derivedProposals: DerivedProposal[] = [];
+  for (const step of plan.steps) {
+    switch (step.kind) {
+      case 'derive': {
+        const target = step.before ? step.target : { ...step.target, id: newId('relation') };
+        const assertion = step.assertion
+          ? await prepareAssertion(tx, projectId, target, step.assertion)
+          : null;
+        if (step.insert) {
+          await tx.relations.insert({
+            ...target,
+            projectId,
+            ...step.insert.state,
+            version: 1,
+            attrs: step.insert.attrs,
+          });
+        } else if (step.attrs) {
+          await tx.relations.update(projectId, target.id, { attrs: step.attrs });
+        }
+        if (assertion) {
+          await tx.assertions.insert(assertion);
+          if (step.derivedCaller && assertion.kind === 'proposal') {
+            derivedProposals.push({ relationId: target.id, assertionId: assertion.id });
+          }
+        }
+        break;
+      }
+      case 'withdraw': {
+        const assertion = await prepareAssertion(tx, projectId, step.relation, step.assertion);
+        if (step.attrs)
+          await tx.relations.update(projectId, step.relation.id, { attrs: step.attrs });
+        await tx.assertions.insert(assertion);
+        break;
+      }
+      case 'refresh':
+        await writeRefresh(tx, projectId, step.relation, step.patch, step.endpointChanged, {
+          principalId: rulesPrincipalId,
+          clientId: null,
+        });
+        break;
+    }
+  }
+  await tx.findings.replace(projectId, plan.findings);
+  return derivedProposals;
+}
+
+/**
+ * {@link planRecompute} over the stored head and the models' trust, then
+ * {@link writeRecompute}.
+ */
+export async function recomputeProject(
+  ctx: RecomputeContext,
+): Promise<{ summary: RecomputeSummary; derivedProposals: DerivedProposal[] }> {
+  const { tx, projectId, rulesPrincipalId } = ctx;
+  const projectFacts = await tx.facts.headProjectFacts(projectId);
+  const plan = planRecompute({
+    projectId,
+    rulesPrincipalId,
+    projectFacts,
+    rules: ctx.analysis.runRules(projectFacts),
+    trust: trustByModel(await tx.revisions.headTrustRows(projectId)),
+    relations: await tx.relations.all(projectId),
+    history: await tx.assertions.listForProject(projectId),
+  });
+  const derivedProposals = await writeRecompute(tx, projectId, plan, rulesPrincipalId);
+  return { summary: plan.summary, derivedProposals };
 }

@@ -58,7 +58,7 @@ export const STAGES: Record<ModelStage, Presentation> = {
   incorporated: {
     label: 'Eingearbeitet',
     tone: 'success',
-    hint: 'Analyse fertig, nichts mehr offen.',
+    hint: 'Relationen fertig geprüft.',
   },
 };
 
@@ -133,25 +133,33 @@ export const STATUS_ORDER: readonly RelationStatus[] = [
   'obsolete',
 ];
 
+/**
+ * What a relation rests on (the API's tier), in the glossary's words
+ * (UX-SIMPLIFICATION.md §4, UX5): „Grundlage“ in filters, the rule dialog and
+ * the review.
+ */
 export const TIERS: Record<Tier, Presentation> = {
   rule: {
-    label: 'Regel',
+    label: 'Eindeutiger Aufruf',
     tone: 'primary',
-    hint: 'Eindeutiger Aufruf: calledElement trifft genau eine Prozess-ID, automatisch angenommen.',
+    hint: 'Eindeutiger Aufruf: calledElement trifft genau eine Prozess-ID, aus Camunda-Modellen automatisch angenommen.',
   },
   key: {
-    label: 'Schlüssel',
+    label: 'Gleicher Name',
     tone: 'info',
     hint: 'Gleicher Nachrichten-, Signal- oder Aufrufname; Vorschlag zum schnellen Bestätigen.',
   },
-  lexical: { label: 'Ähnlich', tone: 'neutral', hint: 'Ähnliche Bezeichnungen.' },
+  lexical: { label: 'Ähnlicher Name', tone: 'neutral', hint: 'Ähnliche Bezeichnungen.' },
   semantic: {
-    label: 'Bedeutung',
+    label: 'Gleiche Bedeutung',
     tone: 'neutral',
     hint: 'Gleiche Bedeutung mit anderen Worten, von einem Agenten erkannt.',
   },
-  manual: { label: 'Manuell', tone: 'neutral', hint: 'Von einem Menschen angelegt.' },
+  manual: { label: 'Von Hand', tone: 'neutral', hint: 'Von einem Menschen angelegt.' },
 };
+
+/** The filter and field label of the tier (UX5: „Stufe“ → „Grundlage“). */
+export const TIER_FIELD_LABEL = 'Grundlage';
 
 export const TIER_ORDER: readonly Tier[] = ['rule', 'key', 'lexical', 'semantic', 'manual'];
 
@@ -255,6 +263,8 @@ export function procedureText(procedure: DeclaredProcedure | null): string | nul
 function ruleDetail(relation: Pick<Relation, 'tier' | 'type' | 'attrs'>): string {
   const match = typeof relation.attrs['match'] === 'string' ? relation.attrs['match'] : null;
   if (relation.tier === 'rule') return 'eindeutiger Aufruf';
+  // The trust rule (M6 S2c): a unique call from a derived model, only proposed.
+  if (match === 'derived-caller') return 'eindeutiger Aufruf aus abgeleitetem Modell';
   if (match === 'duplicate-process-id') return 'Prozess-ID mehrdeutig';
   if (match === 'file-stem') return 'Treffer über Dateinamen';
   if (match === 'process-name') return 'Treffer über Prozessnamen';
@@ -349,12 +359,35 @@ export function formatConfidence(confidence: number | null): string {
 const dateFormat = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 const dayFormat = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
 
+/** The handle without the `agent:` prefix (as „Übersicht“ shows the holder). */
+export function handleName(handle: string | null): string {
+  return (handle ?? 'Agent').replace(/^agent:/, '');
+}
+
 export function formatDateTime(iso: string): string {
   return dateFormat.format(new Date(iso));
 }
 
 export function formatDate(iso: string): string {
   return dayFormat.format(new Date(iso));
+}
+
+const shortDay = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' });
+const timeFormat = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+/** `17.10., 22:32` in the current year, else `17.10.2025, 22:32` (the models table). */
+export function formatShortDateTime(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  if (at.getFullYear() !== now.getFullYear()) return dateFormat.format(at);
+  return `${shortDay.format(at)}, ${timeFormat.format(at)}`;
+}
+
+/** `22:45` today, else `17.10., 22:45` (a reservation's end). */
+export function formatTimeOrDay(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  return at.toDateString() === now.toDateString()
+    ? timeFormat.format(at)
+    : formatShortDateTime(iso, now);
 }
 
 export function formatBytes(bytes: number): string {
@@ -395,9 +428,9 @@ export const STEP_KIND_ORDER: readonly StepKind[] = ['core', 'management', 'supp
 export const LINK_KINDS: Record<LinkKind, Presentation> = {
   none: { label: 'Kein Link', tone: 'neutral', hint: 'Der Schritt verweist auf nichts.' },
   process: {
-    label: 'analyzr-Prozess',
+    label: 'Prozess',
     tone: 'info',
-    hint: 'Verweist auf einen Prozess des Projekts; ergibt einen Schlüssel-Vorschlag.',
+    hint: 'Verweist auf einen Prozess des Projekts; ergibt einen Vorschlag für den Schritt.',
   },
   url: { label: 'Webadresse', tone: 'neutral', hint: 'Eine http(s)-Adresse.' },
   opaque: {

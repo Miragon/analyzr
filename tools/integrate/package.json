@@ -1,0 +1,29 @@
+{
+  "name": "@analyzr/integrate",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Sources and tests of the scripts of the Claude Code plugin plugins/analyzr-integrate (M6 §3.7): inspect, normalize-bpmn, the read-only analyzr-read, analyzr-spec (renderer), analyzr-convert (converter runner) and analyzr-interview (interview guide, M6 S6), bundled with the CLI's plugin entry (apps/cli/src/plugin-main.ts, as analyzr.mjs) into self-contained plugins/analyzr-integrate/scripts/*.mjs, and of the plugin's skill texts and the Claude Desktop start prompts (sources in skills/), all written by `pnpm --filter @analyzr/integrate generate`; imported by nothing in apps/ or packages/",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.ts",
+    "typecheck": "tsc",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@analyzr/contracts": "workspace:0.0.0",
+    "bpmn-moddle": "10.3.1",
+    "camunda-bpmn-moddle": "8.0.2",
+    "yaml": "2.9.1",
+    "zeebe-bpmn-moddle": "2.0.0"
+  },
+  "devDependencies": {
+    "@analyzr/bpmn-facts": "workspace:0.0.0",
+    "bpmn-js": "18.31.0",
+    "rolldown": "1.2.12"
+  }
+}
