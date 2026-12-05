@@ -40,17 +40,50 @@ sick leave (the segment the `omit` test leaves out). All five shapes give the sa
 (ids, roles, texts); the start times of the speaker-line shape are its offsets as written.
 
 Beyond the conversation, `test/transcript-mask.test.ts` pins the rules' other **known limits**,
-which stay unmasked: an unlisted first name before a spoken address („jan [E-Mail]“), a name
-after „zu“ („Herr zu Guttenberg“) or after an article, a title and „von der“ („der Herr von der
-Heide“, read as „der Herr von der Spedition“), and a short extension before a capitalised word
-(„Tel. 315 Lager“, read as „am Telefon 300 Anrufe“). And the **over-masking** accepted for
-privacy: up to three capitalised words after a title go, so a noun right after a name goes with
-it („Frau Kowalski Rechnung und …“ → „[Person] und …“, „Frau Wolff Montag Bescheid“ → „[Person]
-Bescheid“; „Bescheid“, a polite pronoun and a time of day stay); a company after „die Frau von“
-(„die Frau von Kühne“) reads as a name; an enumeration after an id keyword („Mitarbeiter Nr.
-[Nummer]“); quantities in a row („120 240 360“) read as one long number; a street-like aisle
-(„Lagergasse 4“, „Schmalgasse 2“) is an address (only aisles no street is named after,
-„Regalgasse 12“, „In Gasse 4“, stay).
+which stay unmasked:
+
+- an unlisted first name before a spoken address („jan [E-Mail]“; a listed name's words before
+  one go with it, „erika m at …“ → „[E-Mail]“);
+- a name after „zu“ („Herr zu Guttenberg“), and a name after „von der“ read as a department:
+  after an article and a title („der Herr von der Heide“, read as „der Herr von der Spedition“),
+  after a first name („Herr Jan von der Heide“ → „[Person] von der Heide“, read as „Herr
+  Kowalski von der Spedition“), or a surname with a department's ending after a title („Frau
+  von der …ung/…ion/…ei/…schaft/…tät/…ik“, read as „Frau von der Buchhaltung“);
+- after „Fr.“ and a weekday or „am“, a time of day that is a surname too („Mo. bis Fr. Mittag“,
+  „am Fr. Abend“ are Friday);
+- the first word of a lower-case street split by speech („karl [Adresse]“).
+
+And the **over-masking** accepted for privacy:
+
+- up to four capitalised words after a title go, so a noun right after a name goes with it
+  („Frau Kowalski Rechnung und …“ → „[Person] und …“, „Frau Wolff Montag Bescheid“ → „[Person]
+  Bescheid“; „Bescheid“ and a time of day after a name, a function word, a polite pronoun,
+  „Plus“, „KW“ and „Vollzeit“ stay), also after an initial whose dot ends a sentence („Frau X.
+  Lieferungen kommen“ → „[Person] kommen“); two words after a title in capitals („HERR KOWALSKI
+  HAT GESAGT“ → „[Person] GESAGT“);
+- a company after a name and „von“ („Herr Kowalski von Nordwind“) or after „die Frau von“ („die
+  Frau von Kühne“), a company after „Herr von“ without an article („Herr von DHL“; „der Herr von
+  der DHL“ and „Herr Kowalski von der Spedition“ stay), a brand after a title („Dr. Oetker“),
+  and a noun after a spoken or dotless title that is a surname too („der Doktor Schein“, „an Hr
+  Lager“; „keinen Doktor Titel“, „ein Dr Labor“ stay);
+- „Fr.“ before „Mittag“, „Abend“, „Morgen“ without a weekday or „am“, „ab“, „jeden“ before it
+  („bis Fr. Mittag“) reads as „Frau Mittag“;
+- an enumeration after an id keyword („Mitarbeiter Nr. [Nummer]“), a count of three digits or
+  more after one; quantities in a row („120 240 360“, a year and a count „2023 1200“) read as
+  one long number, and so do the digits an IBAN or a house number leaves of a run („[IBAN]
+  [Nummer]“, also a count right after an IBAN);
+- a year before „geboren“ or in the five words after it, also of a firm („Die Firma wurde 1998
+  geboren“);
+- a short number after a channel with neither a preposition before it nor a count after it
+  („Telefon 300, Mail 200“; „am Telefon 300“, „per Fax 120, …“, „Mobil 150 Geräte“ stay);
+- a street-like aisle or line („Lagergasse 4“, „Schmalgasse 2“, „Prüfstraße 1“, „Rampenstraße
+  1“, „Tor-Straße Nr. 2“, „Lager Ost Gasse 7“ → „Lager [Adresse]“) is an address (only aisles
+  and lines no street is named after stay: „Regalgasse 12“, „Kühlgasse 3“, „Packstraße 2“,
+  „Montage-Straße 4“, „In Gasse 4“, „Dann Gasse 12“, „Kommissionierung Gasse 12“), and up to
+  three capitalised words before a separate street type go with it („Das Lager Kieler Straße 3“
+  → „Das [Adresse]“);
+- a capitalised word before „plus“ and a spoken address („Die Palette plus erika at …“ → „Die
+  [E-Mail]“), and an IBAN shape split by spaces whatever its country („GS12 3456 7890 1234“).
 
 Further **known limits** of the guards around the masking (`test/transcript-scan.test.ts`,
 `transcript-prep.test.ts` and `transcript-workspace.test.ts` pin what they do):
