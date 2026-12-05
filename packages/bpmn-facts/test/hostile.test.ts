@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BpmnInputError, DEFAULT_PARSE_LIMITS, assertSafeXml, extractFacts } from '../src/index.ts';
 import type { BpmnInputErrorCode, ExtractOptions, ExtractResult } from '../src/index.ts';
+import { scanXml } from '../src/xml-scan.ts';
 
 import {
   BPMN_NS,
@@ -162,6 +163,75 @@ describe('element limit (50,000 elements)', () => {
       extractFacts('<x/>', { modelKey: MODEL_KEY, limits: { maxElements: 0 } }),
     ).rejects.toThrow(TypeError);
     expect(() => assertSafeXml('<x/>', { maxBytes: Number.NaN })).toThrow(TypeError);
+  });
+});
+
+describe('root tag scan', () => {
+  it.each([
+    [
+      `<bpmn:definitions xmlns:bpmn="urn:b" id="D" targetNamespace='t'>`,
+      'bpmn:definitions',
+      [
+        ['xmlns:bpmn', 'urn:b'],
+        ['id', 'D'],
+        ['targetNamespace', 't'],
+      ],
+    ],
+    [
+      `<d a = "1" a="2" b=\t'x &amp; &#x41;&#66;' >`,
+      'd',
+      [
+        ['a', '1'],
+        ['b', 'x & AB'],
+      ],
+    ],
+    [
+      `<d a b="c" d=e f="g"/>`,
+      'd',
+      [
+        ['b', 'c'],
+        ['f', 'g'],
+      ],
+    ],
+    [`<d a/="b" c="d">`, 'd', [['c', 'd']]],
+    [
+      `<d\n\tx:y="1 > 2"\n\tz='"'/>`,
+      'd',
+      [
+        ['x:y', '1 > 2'],
+        ['z', '"'],
+      ],
+    ],
+    [
+      `<d a="1"b="2"c='3'>`,
+      'd',
+      [
+        ['a', '1'],
+        ['b', '2'],
+        ['c', '3'],
+      ],
+    ],
+    [`<d =="1" a=="2" b="3">`, 'd', [['b', '3']]],
+  ])('reads %j as before', (xml, name, attributes) => {
+    const { root } = scanXml(xml, 1);
+    expect(root.name).toBe(name);
+    expect([...root.attributes]).toEqual(attributes);
+  });
+
+  // A global, non-sticky scan for attributes retried every offset of a run
+  // without `=`: 100,000 characters took 8 s (CodeQL js/polynomial-redos).
+  it.each([
+    ['a run of name characters', 'a'.repeat(DEFAULT_PARSE_LIMITS.maxBytes)],
+    ['words without values', 'a b'.repeat(Math.floor(DEFAULT_PARSE_LIMITS.maxBytes / 3))],
+  ])('reads a 5 MiB root tag of %s in linear time', (_name, filler) => {
+    const xml = `<bpmn:definitions xmlns:bpmn="${BPMN_NS}" ${filler} id="D"></bpmn:definitions>`;
+    const started = performance.now();
+    const { root } = scanXml(xml, DEFAULT_PARSE_LIMITS.maxElements);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect([...root.attributes]).toEqual([
+      ['xmlns:bpmn', BPMN_NS],
+      ['id', 'D'],
+    ]);
   });
 });
 
