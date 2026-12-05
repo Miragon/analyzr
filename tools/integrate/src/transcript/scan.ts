@@ -56,7 +56,8 @@ const PLAIN_KEY = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u;
 /** Every string value and key of `value` with a term of `index`, by field path. */
 export function namesIn(value: unknown, index: TermIndex): string[] {
   const out: string[] = [];
-  const has = (s: string) => index.find(s.normalize('NFC')).length > 0;
+  // (without invisible characters, as `prep` reads a transcript: „Kowal\u00adski“ is „Kowalski“)
+  const has = (s: string) => index.find(s.normalize('NFC').replace(/\p{Cf}/gu, '')).length > 0;
   const walk = (v: unknown, at: string) => {
     if (typeof v === 'string') {
       if (has(v)) out.push(at);

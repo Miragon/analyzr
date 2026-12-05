@@ -48,8 +48,9 @@ export const GOLDEN_PREPS: readonly { name: string; input: string; args: readonl
 
 /**
  * Everything of the fixtures that must never leave the script: the people's names (whole words,
- * case-sensitive: „max. 3 Tage“ and „zum Beispiel“ stay) and their contact data. Not in the list:
- * the known limits the fixtures pin as unmasked (the first name „Klaus“, the sick-leave remark).
+ * capitalised or in capitals: „max. 3 Tage“ and „zum Beispiel“ stay) and their contact data.
+ * Not in the list: the known limits the fixtures pin as unmasked (the first name „Klaus“, the
+ * sick-leave remark).
  */
 export const SECRETS: readonly RegExp[] = [
   /\bErika\b/u,
@@ -59,6 +60,11 @@ export const SECRETS: readonly RegExp[] = [
   /\bBeispiel\b(?<!zum Beispiel)/u,
   /\bEri\b/u,
   /\bKowalski\b/u,
+  /\bERIKA/u,
+  /\bMUSTERMANN/u,
+  /\bMAX\b/u,
+  /\bJANA\b/u,
+  /\bBEISPIEL\b/u,
   /lager@nordwind-handel\.example/u,
   /erika punkt mustermann/iu,
   /030 23125 00\d/u,

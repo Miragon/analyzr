@@ -420,6 +420,75 @@ describe('prep', () => {
     expect(await readFile(path.join(w.transcripts, 'roles.yaml'), 'utf8')).toBe(after);
   });
 
+  it('appends new labels to a role file saved on Windows (CRLF, a comment after speakers:)', async () => {
+    // R59
+    const w = await transcriptWorkspace({ roles: false });
+    const file = path.join(w.transcripts, 'roles.yaml');
+    const before = 'format: analyzr-roles/1\r\nspeakers: # die Sprecher\r\nnames: []\r\n';
+    await writeFile(file, before);
+    const r = swept(await prep(w, '2026-10-27-lager.vtt'));
+    expect(r.json).toMatchObject({ refused: 'unmapped-speakers', unmapped: 4, added: 4 });
+    const after = await readFile(file, 'utf8');
+    expect(after.startsWith('format: analyzr-roles/1\r\nspeakers: # die Sprecher\r\n')).toBe(true);
+    expect(after).toContain('  "Max Mustermann":\r\n    role:\r\n');
+    expect(after.replace(/\r\n/gu, '')).not.toContain('\n');
+  });
+
+  it('masks the people of labels whose name is not first, and of short or transliterated names', async () => {
+    // R54, R55, R4: labels as meeting tools write them for guests and devices
+    const w = await transcriptWorkspace();
+    await writeFile(
+      path.join(w.transcripts, 'roles.yaml'),
+      [
+        'format: analyzr-roles/1',
+        'speakers:',
+        '  "Interview":',
+        '    role: Moderation',
+        '    parts: false',
+        '  "Gast (Erika Mustermann)":',
+        '    role: Lagerleitung',
+        '  "Max\'s iPhone":',
+        '    role: Disposition',
+        '  "Bo":',
+        '    role: Versand',
+        'names:',
+        '  - { name: Jana Beispiel, role: Inventurleitung }',
+        '',
+      ].join('\n'),
+    );
+    await writeFile(
+      w.input('2026-11-02-gespraech.vtt'),
+      [
+        'WEBVTT',
+        '',
+        '00:00:01.000 --> 00:00:04.000',
+        '<v Interview>Danke, Erika Mustermann. Und Max, wie lange? Frag am besten JANA, sagt Bo.</v>',
+        '',
+        '00:00:05.000 --> 00:00:08.000',
+        '<v Gast (Erika Mustermann)>Höchstens 3 Tage. Das weiß am ehesten Erika, zum Beispiel.</v>',
+        '',
+        '00:00:09.000 --> 00:00:11.000',
+        "<v Max's iPhone>Genau, Bo und Frau Beispiel zählen.</v>",
+        '',
+      ].join('\n'),
+    );
+    const r = swept(await prep(w, '2026-11-02-gespraech.vtt'));
+    expect(r.json, r.stdout).toMatchObject({ segments: 3 });
+    const out = await outputs(w, String(r.json['sourceId']));
+    expect(segmentsOf(out['transcript.json'] ?? '').map((s) => [s.role, s.text])).toEqual([
+      [
+        'Moderation',
+        'Danke, [Lagerleitung]. Und [Disposition], wie lange? Frag am besten [Inventurleitung], sagt [Versand].',
+      ],
+      ['Lagerleitung', 'Höchstens 3 Tage. Das weiß am ehesten [Lagerleitung], zum Beispiel.'],
+      ['Disposition', 'Genau, [Versand] und [Inventurleitung] zählen.'],
+    ]);
+    for (const f of OUTPUTS) {
+      expect(secretsIn(out[f] ?? ''), f).toEqual([]);
+      expect(out[f], f).not.toMatch(/\bBo\b|JANA|iPhone/u);
+    }
+  });
+
   it('warns `no-names-listed` for notes without a role file, and `synced-folder` in a Git repository', async () => {
     const w = await transcriptWorkspace({ roles: false });
     const r = swept(await prep(w, NOTES_FILE, '--format', 'notes'));
@@ -609,6 +678,15 @@ describe('the refusals', () => {
       prep(w, '2026-10-27-lager.vtt', '--source-id', 'interview-mit-eri'),
       'source-id-invalid',
     );
+    // R19: a genitive, joined capitals, a mask literal, in an id and in a file name
+    for (const id of ['src-erikas-notizen', 'src-ErikaMustermann', 'src-projekt-falke-01']) {
+      await refused(prep(w, '2026-10-27-lager.vtt', '--source-id', id), 'source-id-invalid');
+    }
+    for (const name of ['2026-10-27-erikas-notizen.vtt', '2026-10-27-projekt-falke.vtt']) {
+      await copyFile(w.input('2026-10-27-lager.vtt'), w.input(name));
+      await refused(prep(w, name), 'name-in-file-name');
+    }
+    await expect(readdir(w.interviews)).rejects.toThrow();
     await refused(
       prep(w, '2026-10-27-lager.vtt', '--source-id', 'mit Leerzeichen'),
       'source-id-invalid',
@@ -619,6 +697,26 @@ describe('the refusals', () => {
     // „Interview (Miragon)“ has parts: false, so its word in a file name is fine
     await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-interview.vtt'));
     expect((await prep(w, '2026-10-27-interview.vtt')).code).toBe(0);
+  });
+
+  it('refuses a role that is a name part, a mask literal or a titled name: it would head every segment', async () => {
+    // R16, R56
+    const w = await transcriptWorkspace();
+    const roles = path.join(w.transcripts, 'roles.yaml');
+    const good = await readFile(roles, 'utf8');
+    for (const [role, path] of [
+      ['Erika', 'speakers[2].role'],
+      ['Vertretung von Herrn Kowalski', 'speakers[2].role'],
+      ['Disposition Projekt Falke', 'speakers[2].role'],
+    ] as const) {
+      await writeFile(roles, good.replace('role: Disposition', `role: ${role}`));
+      const r = await refused(prep(w, '2026-10-27-lager.vtt'), 'roles-invalid');
+      expect(r.json['errors'], role).toEqual([
+        expect.objectContaining({ path, code: 'role-name' }),
+      ]);
+      expect(r.stdout).not.toMatch(/Kowalski|Falke|Vertretung/u);
+    }
+    await expect(readdir(w.interviews)).rejects.toThrow();
   });
 
   it('refuses a folder that is no workspace, or one inside an analyzr checkout', async () => {

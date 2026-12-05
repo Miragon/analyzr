@@ -145,7 +145,6 @@ const MESSAGES: Readonly<Record<string, string>> = {
   'role-personal-data':
     'a role with an e-mail address, phone number, IBAN or long number: a role names a function',
   'role-reserved': 'a role that reads as one of the masking’s own marks ([Person], [E-Mail] …)',
-  'role-name': 'a role that contains a name of this file: a role names a function, never a person',
   'omit-source': 'an omit entry that names no source id (src-… as interviews/ shows it)',
   'omit-id': 'an omit entry that is no segment id (T1, T2 …)',
 };
@@ -158,8 +157,8 @@ const problem = (path: string, code: string): RolesProblem => ({
 
 /**
  * Reads and checks a role file's text: the mapping, or the problems (then `roles` is `null`).
- * Whether a role contains a name of the file is checked with the masker's terms (`names.ts`,
- * `roleNameProblems`), which `prep` adds.
+ * Whether a role holds a name of the file is checked with the masker (`mask.ts`
+ * `roleNameProblems`), which `prep` and `scan` add.
  */
 export function readRoles(text: string): ReadRoles {
   const parsed = parseStrictYaml(text, {
@@ -196,14 +195,15 @@ export function readRoles(text: string): ReadRoles {
       add(path, 'roles-type');
       return null;
     }
-    const role = v.trim();
+    // checked as it is shown: without invisible characters („Per\u00adson“ is „Person“)
+    if (/[\n\r]/u.test(v.trim())) add(path, 'role-line');
+    const role = cleanLabel(v);
     if (role === '') return null;
-    if (/[\n\r]/u.test(role)) add(path, 'role-line');
     if ([...role].length > ROLE_LIMITS.roleChars) add(path, 'role-length');
     if (/[[\]]/u.test(role)) add(path, 'role-brackets');
     if (hasPattern(role)) add(path, 'role-personal-data');
     if (RESERVED_ROLES.includes(lower(role))) add(path, 'role-reserved');
-    return cleanLabel(role);
+    return role;
   };
   /** A text of a list (a spelling, a name, a literal): checked, `null` when wrong. */
   const textAt = (v: unknown, path: string, max: number, long: string): string | null => {
@@ -353,7 +353,7 @@ export function readRoles(text: string): ReadRoles {
 export const ROLES_HEADER = [
   '# Rollen für die Interview-Transkripte (analyzr-roles/1).',
   '# Diese Datei enthält Namen, bleibt in diesem Ordner, wird nie hochgeladen und vom Agenten nie gelesen.',
-  '# Trag zu jedem Sprecher die Rolle ein (z. B. „Lagerleitung“), keine Namen.',
+  '# Trag zu jedem Sprecher die Rolle ein (z. B. „Lagerleitung“): keine Namen, keine Wörter aus mask.',
   '#',
   '# speakers:    die Sprecher, genau wie das Transkript sie schreibt; role ist Pflicht.',
   '#              names: [weitere Schreibweisen]; parts: false, wenn die Wörter des Labels',
@@ -384,20 +384,22 @@ export function rolesTemplate(labels: readonly string[]): string {
 
 /**
  * `text` with `labels` appended to its `speakers` mapping (each without a role yet), leaving
- * every other byte as it is; `null` when the mapping is written in a way the script cannot
- * append to without rewriting it (a flow mapping `{…}`, a value on the key's line). The caller
- * reads the result again before writing it.
+ * every other byte as it is and writing the file's own line ends (`\r\n` in a file saved on
+ * Windows); `null` when the mapping is written in a way the script cannot append to without
+ * rewriting it (a flow mapping `{…}`, a value on the key's line). The caller reads the result
+ * again before writing it.
  */
 export function appendSpeakers(text: string, labels: readonly string[]): string | null {
   if (labels.length === 0) return text;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const doc = parseDocument(text, { version: '1.2', keepSourceTokens: false });
   if (!isMap(doc.contents)) return null;
   const pair = (doc.contents.items as Pair[]).find(
     (p) => isScalar(p.key) && p.key.value === 'speakers',
   );
-  const ending = text.endsWith('\n') || text === '' ? text : `${text}\n`;
+  const ending = text.endsWith('\n') || text === '' ? text : `${text}${eol}`;
   if (pair === undefined) {
-    return `${ending}speakers:\n${entries(labels, '  ')}`;
+    return `${ending}speakers:${eol}${entries(labels, '  ', eol)}`;
   }
   const key = pair.key as Node;
   const v = pair.value as Node | null;
@@ -406,10 +408,11 @@ export function appendSpeakers(text: string, labels: readonly string[]): string 
     const keyEnd = key.range?.[1] ?? 0;
     const lineEnd = text.indexOf('\n', keyEnd);
     const rest = text.slice(keyEnd, lineEnd < 0 ? text.length : lineEnd);
-    if (!/^\s*:\s*(?:#.*)?$/u.test(rest)) return null;
+    // (a comment runs to the line's end, its `\r` and U+2028 included)
+    if (!/^[^\S\r\n]*:[^\S\r\n]*(?:#[^\r\n]*)?\r?$/u.test(rest)) return null;
     const at = lineEnd < 0 ? text.length : lineEnd + 1;
-    const head = lineEnd < 0 ? `${text}\n` : text.slice(0, at);
-    return `${head}${entries(labels, '  ')}${text.slice(at)}`;
+    const head = lineEnd < 0 ? `${text}${eol}` : text.slice(0, at);
+    return `${head}${entries(labels, '  ', eol)}${text.slice(at)}`;
   }
   if (isMap(v) && v.flow === true && v.items.length === 0 && v.range) {
     // `speakers: {}`: the braces go, the entries follow on the next lines
@@ -429,9 +432,9 @@ export function appendSpeakers(text: string, labels: readonly string[]): string 
   // after the line the mapping's last value ends on (its comment included)
   const lineEnd = text.indexOf('\n', Math.max(valueEnd - 1, 0));
   const at = lineEnd < 0 ? text.length : lineEnd + 1;
-  const head = lineEnd < 0 ? `${text}\n` : text.slice(0, at);
-  return `${head}${entries(labels, ' '.repeat(indent))}${text.slice(at)}`;
+  const head = lineEnd < 0 ? `${text}${eol}` : text.slice(0, at);
+  return `${head}${entries(labels, ' '.repeat(indent), eol)}${text.slice(at)}`;
 }
 
-const entries = (labels: readonly string[], indent: string): string =>
-  labels.map((l) => `${indent}${quoted(l)}:\n${indent}  role:\n`).join('');
+const entries = (labels: readonly string[], indent: string, eol: string): string =>
+  labels.map((l) => `${indent}${quoted(l)}:${eol}${indent}  role:${eol}`).join('');

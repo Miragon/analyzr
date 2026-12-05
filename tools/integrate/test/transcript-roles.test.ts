@@ -1,10 +1,12 @@
 // The role mapping transcripts/roles.yaml (src/transcript/roles.ts; M6 S6 §3.3): the format, its
-// checks and limits, a role that holds a name, the template and the appending of new labels
-// (every byte the consultant wrote kept), and no label, name, role or parser message in any
-// problem, also for broken YAML around a name.
+// checks and limits, a role that holds a name, a literal or a titled name, invisible characters,
+// the template and the appending of new labels (every byte the consultant wrote kept, also its
+// Windows line ends), and no label, name, role or parser message in any problem, also for broken
+// YAML around a name.
 import { describe, expect, it } from 'vitest';
 
-import { buildTerms, roleNameProblems } from '../src/transcript/names.ts';
+import { roleNameProblems } from '../src/transcript/mask.ts';
+import { buildTerms } from '../src/transcript/names.ts';
 import {
   appendSpeakers,
   readRoles,
@@ -140,6 +142,116 @@ describe('the role file', () => {
     noNames(found);
   });
 
+  it('refuses a role that is a name part, also its own label’s, in any case (R16)', () => {
+    const named = (lines: string[]) => {
+      const r = roles(['format: analyzr-roles/1', ...lines].join('\n'));
+      const found = roleNameProblems(r, buildTerms(r).terms);
+      noNames(found);
+      return found.map((p) => `${p.path} ${p.code}`);
+    };
+    expect(
+      named([
+        'speakers:',
+        '  "Interview":',
+        '    role: Moderation',
+        '    parts: false',
+        '  "Erika Mustermann":',
+        '    role: Erika',
+      ]),
+    ).toEqual(['speakers[1].role role-name']);
+    expect(
+      named([
+        'speakers:',
+        '  "Erika Mustermann":',
+        '    role: Mustermann',
+        'names:',
+        '  - { name: Jana Beispiel, role: Beispiel }',
+      ]),
+    ).toEqual(['speakers[0].role role-name', 'names[0].role role-name']);
+    // another person's first name, a lower-case one
+    expect(
+      named([
+        'speakers:',
+        '  "Erika Mustermann":',
+        '    role: Jana',
+        '  "Max Mustermann":',
+        '    role: erika',
+        'names:',
+        '  - { name: Jana Beispiel, role: Inventurleitung }',
+      ]),
+    ).toEqual(['speakers[0].role role-name', 'speakers[1].role role-name']);
+    // a label that holds its own role: parts: false and the name as a spelling pass
+    expect(named(['speakers:', '  "Mustermann, Lagerleitung":', '    role: Lagerleitung'])).toEqual(
+      ['speakers[0].role role-name'],
+    );
+    expect(
+      named([
+        'speakers:',
+        '  "Mustermann, Lagerleitung":',
+        '    role: Lagerleitung',
+        '    parts: false',
+        '    names: [Mustermann]',
+        '  "Einkauf (Nordwind)":',
+        '    role: Einkauf',
+        '    parts: false',
+        '  "Max Mustermann | Disposition Nordwind":',
+        '    role: Disposition',
+        '  "Thomas Lager":',
+        '    role: Leitung im Lager',
+      ]),
+    ).toEqual([]);
+    expect(roleNameProblems(roles(FIXTURE_ROLES), buildTerms(roles(FIXTURE_ROLES)).terms)).toEqual(
+      [],
+    );
+  });
+
+  it('refuses a role that holds a mask literal or a title with a name (R56)', () => {
+    const r = roles(
+      [
+        'format: analyzr-roles/1',
+        'speakers:',
+        '  "Erika Mustermann":',
+        '    role: Lagerleitung Projekt Falke',
+        '  "Max Beispiel":',
+        '    role: Vertretung von Herrn Kowalski',
+        '  "Jana Muster":',
+        '    role: Assistenz der Geschäftsführung',
+        'names:',
+        '  - { name: Klaus Beispiel, role: Assistenz Dr. Weber }',
+        'mask: [Projekt Falke]',
+      ].join('\n'),
+    );
+    const found = roleNameProblems(r, buildTerms(r).terms);
+    expect(found.map((p) => `${p.path} ${p.code}`)).toEqual([
+      'speakers[0].role role-name',
+      'speakers[1].role role-name',
+      'names[0].role role-name',
+    ]);
+    noNames(found);
+    expect(JSON.stringify(found)).not.toMatch(/Falke|Weber|Projekt/u);
+  });
+
+  it('reads labels, names and roles without invisible characters (R13)', () => {
+    // a label pasted with a left-to-right mark is the transcript's label
+    const r = roles(
+      'format: analyzr-roles/1\nspeakers:\n  "Erika Mustermann\u200e":\n    role: Lager\u00adleitung\n',
+    );
+    expect(r.speakers[0]).toMatchObject({
+      label: 'Erika Mustermann',
+      key: 'erika mustermann',
+      role: 'Lagerleitung',
+    });
+    // a reserved role and a duplicate label are found through a soft hyphen
+    expect(
+      codes('format: analyzr-roles/1\nspeakers:\n  "A B":\n    role: "Per\u00adson"\n'),
+    ).toEqual(['speakers[0].role role-reserved']);
+    expect(
+      codes(
+        'format: analyzr-roles/1\nspeakers:\n  "Erika Mustermann":\n  "Erika Muster\u00admann":\n',
+      ),
+    ).toEqual(['speakers[1] label-duplicate', 'speakers[1] name-duplicate']);
+  });
+
   it('refuses the same label or name twice (case and spaces do not count)', () => {
     expect(
       codes(
@@ -257,6 +369,29 @@ describe('the template and new labels', () => {
       ],
     ] as const) {
       expect(appendSpeakers(text, ['A B']), text).toBe(expected);
+    }
+    // a file saved on Windows (CRLF), a comment after `speakers:` (R59): its own line ends
+    for (const [text, expected] of [
+      [
+        'format: analyzr-roles/1\r\nspeakers: # die Sprecher\r\nnames: []\r\n',
+        'format: analyzr-roles/1\r\nspeakers: # die Sprecher\r\n  "A B":\r\n    role:\r\nnames: []\r\n',
+      ],
+      [
+        'format: analyzr-roles/1\r\nspeakers:\r\n  "X Y":   # Lager\r\n    role: R\r\nnames: []\r\n',
+        'format: analyzr-roles/1\r\nspeakers:\r\n  "X Y":   # Lager\r\n    role: R\r\n  "A B":\r\n    role:\r\nnames: []\r\n',
+      ],
+      [
+        'format: analyzr-roles/1\r\nnames: []\r\n',
+        'format: analyzr-roles/1\r\nnames: []\r\nspeakers:\r\n  "A B":\r\n    role:\r\n',
+      ],
+      [
+        'format: analyzr-roles/1\nspeakers: # Sprecher \u2028 noch offen\nnames: []\n',
+        'format: analyzr-roles/1\nspeakers: # Sprecher \u2028 noch offen\n  "A B":\n    role:\nnames: []\n',
+      ],
+    ] as const) {
+      const after = appendSpeakers(text, ['A B']);
+      expect(after, text).toBe(expected);
+      expect(roles(after ?? '').speakers.map((s) => s.label)).toContain('A B');
     }
     // a flow mapping with entries is not rewritten
     expect(

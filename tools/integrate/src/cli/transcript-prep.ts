@@ -18,7 +18,8 @@ import { decodeUtf8 } from '../yaml.ts';
 import { decodeTranscript, refusalByName, type DecodeRefusal } from '../transcript/decode.ts';
 import { runGuard } from '../transcript/guard.ts';
 import { cleanLabel, labelKey } from '../transcript/labels.ts';
-import { buildTerms, namedIn, roleNameProblems, TermIndex } from '../transcript/names.ts';
+import { roleNameProblems } from '../transcript/mask.ts';
+import { buildTerms, namedIn, TermIndex } from '../transcript/names.ts';
 import {
   FORMAT_OPTIONS,
   prepare,
@@ -369,15 +370,21 @@ async function scanCommand(argv: readonly string[]): Promise<void> {
       `${ROLES_PATH} does not exist: there is no name list to scan against`,
     );
   }
-  const index = new TermIndex(buildTerms(roles.roles).terms);
+  const { terms, warnings: termWarnings } = buildTerms(roles.roles);
+  const index = new TermIndex(terms);
+  // the role file's names the scan cannot see alone (a part of two letters, an unclear label)
+  const blind = termWarnings.filter(
+    (w) => w.code === 'part-short' || w.code === 'label-name-unclear',
+  );
+  const warnings = blind.length === 0 ? {} : { warnings: capped(blind, 30) };
   const result = await runScan(ws, positionals, index);
   if (result.findings.length > 0) {
-    print({ clean: false, files: result.files.length, findings: result.findings });
+    print({ clean: false, files: result.files.length, findings: result.findings, ...warnings });
     process.exitCode = 1;
     return;
   }
   const record = await writeScanRecord(ws, result.files);
-  print({ clean: true, files: result.files.length, record });
+  print({ clean: true, files: result.files.length, record, ...warnings });
 }
 
 async function main(): Promise<void> {

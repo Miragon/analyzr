@@ -28,20 +28,57 @@ export function wordsOf(text: string): Word[] {
 /** `text` lower-cased as German (`de`). */
 export const lower = (text: string): string => text.toLocaleLowerCase('de');
 
-/** `word` with its first character upper-cased (`de`). */
-export function capitalized(word: string): string {
-  const [first = '', ...rest] = [...word];
-  return `${first.toLocaleUpperCase('de')}${rest.join('')}`;
-}
-
-/** The key two labels (or names) compare by: NFC, whitespace collapsed and trimmed, lower-cased. */
-export function labelKey(label: string): string {
-  return lower(label.normalize('NFC').replace(/\s+/gu, ' ').trim());
-}
-
-/** A label as it is shown and stored: NFC, whitespace collapsed and trimmed. */
+/**
+ * A label as it is shown and stored: NFC, invisible format characters (Unicode Cf: a soft hyphen,
+ * a zero-width space, bidi marks) removed as the decoder removes them from a transcript, whitespace
+ * collapsed and trimmed. So a name pasted into the role file with a soft hyphen („Kowal\u00adski“)
+ * is the name the transcript writes.
+ */
 export const cleanLabel = (label: string): string =>
-  label.normalize('NFC').replace(/\s+/gu, ' ').trim();
+  label
+    .normalize('NFC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+
+/** The key two labels (or names) compare by: {@link cleanLabel}, lower-cased. */
+export function labelKey(label: string): string {
+  return lower(cleanLabel(label));
+}
+
+/**
+ * The key a word of a name compares by (`names.ts`): lower-cased (`de`), apostrophes as `'`
+ * (’ ʼ ‘ ` ´), the umlauts and ß as their transliterations (ä → ae, ß → ss), other accents
+ * dropped. So a directory's „Mueller, Juergen“ names the „Jürgen Müller“ of the speech
+ * recognition, „Strauss“ is „Strauß“ and „O'Brien“ is „O’Brien“. One way only: „Michael“ stays
+ * „michael“.
+ */
+export function nameKey(word: string): string {
+  const plain = lower(word);
+  // (most words are plain letters: nothing to fold)
+  if (/^[a-z0-9_']*$/u.test(plain)) return plain;
+  return lower(word.normalize('NFC'))
+    .replace(/[’ʼ‘`´]/gu, "'")
+    .replace(/ä/gu, 'ae')
+    .replace(/ö/gu, 'oe')
+    .replace(/ü/gu, 'ue')
+    .replace(/ß/gu, 'ss')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .normalize('NFC');
+}
+
+/**
+ * Whether a word of the text is written as a name part is matched (case-sensitively): starting
+ * with a capital („Max“, „MAX“, „DiMarco“), never lower-case („max. 3 Tage“, „weiß“).
+ */
+export const nameCased = (word: string): boolean => /^\p{Lu}/u.test(word);
+
+/** Whether `word` is written in capitals only („MAX“, „EDI“), with two letters or more. */
+export const allCaps = (word: string): boolean =>
+  [...word.replace(/[^\p{L}]/gu, '')].length > 1 &&
+  word === word.toLocaleUpperCase('de') &&
+  word !== lower(word);
 
 /** Address titles: never a name part; masking step 4 replaces a title with the name after it. */
 export const TITLE_WORDS: readonly string[] = ['herr', 'herrn', 'frau', 'hr', 'fr', 'dr', 'prof'];
@@ -247,39 +284,210 @@ export function isNameShaped(label: string): boolean {
 }
 
 /**
- * The name parts of a label or a mentioned name (masking step 3): the words of its name portion
- * that are letters only (inner apostrophes allowed), at least three, and no title or particle,
- * in order, each once. „Erika Mustermann (Nordwind Handel GmbH)“ gives `Erika`, `Mustermann`;
- * „Mustermann, Erika“ the same; „Hans-Peter Müller“ `Hans`, `Peter`, `Müller`;
- * „erika.mustermann@nordwind-handel.example“ `erika`, `mustermann`; „iPhone von Max“ `Max`;
- * „Sprecher 1“ and „Besprechungsraum 2.OG“ none ({@link GENERIC_WORDS}).
+ * Words of an organisation in a label („GmbH“, „Team“): never a name part, and a side or bracket
+ * holding one names no person.
  */
-export function nameParts(label: string): string[] {
+export const ORG_WORDS: readonly string[] = [
+  'gmbh',
+  'mbh',
+  'ag',
+  'kg',
+  'kgaa',
+  'se',
+  'ug',
+  'ohg',
+  'gbr',
+  'co',
+  'ltd',
+  'inc',
+  'llc',
+  'plc',
+  'corp',
+  'holding',
+  'gruppe',
+  'group',
+  'team',
+  'abteilung',
+  'department',
+  'firma',
+  'company',
+];
+
+/** A name in a label: its text as written, and what it is. */
+export interface LabelName {
+  /** As written („Mustermann, Erika“, „Erika Mustermann“). */
+  text: string;
+  /** „Last, First“ as people say it („Erika Mustermann“), else {@link text}. */
+  spoken: string;
+  /**
+   * `primary`: the person the label names; `nickname`: a bracket inside the name („Johannes
+   * (Hannes) Beispiel“); `other`: a further side or bracket that may be a name, taken to be safe.
+   */
+  kind: 'primary' | 'nickname' | 'other';
+}
+
+/** The names a label (or a mentioned name) holds (masking steps 2 and 3, `names.ts`). */
+export interface LabelNames {
+  names: LabelName[];
+  /**
+   * The name parts, each once, in order: the words of three letters or more, no title, particle,
+   * meeting tool's or organisation's word; `given` for a given name (every word of the person's
+   * name but the surname, a nickname, a name of one word).
+   */
+  parts: { part: string; given: boolean }[];
+  /** Whether a name holds a word of two letters („Li“ of „Wei Li“), never masked alone. */
+  short: boolean;
+  /** Whether a further side or bracket was taken as a name besides the person's own. */
+  unclear: boolean;
+}
+
+const BRACKET = /\([^()]*\)|\[[^[\]]*\]/u;
+const SIDE_SEPARATOR = /\s*\|\s*|\s+[-–—/]\s+/u;
+const NAME_WORD = /^[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*$/u;
+const COMMA_NAME = /^([^,]+),\s*([^,]+)$/u;
+
+const letters = (word: string): number => [...word.replace(/['’]/gu, '')].length;
+const noNameWord = (key: string): boolean =>
+  TITLE_WORDS.includes(key) ||
+  PARTICLES.includes(key) ||
+  GENERIC_WORDS.includes(key) ||
+  ORG_WORDS.includes(key);
+
+/**
+ * The words of `text` that can be a name, in order: letters only (inner apostrophes allowed), no
+ * title, particle, meeting tool's or organisation's word; a genitive before a device dropped
+ * („Max's iPhone“, „Erikas iPad“ give „Max“, „Erika“).
+ */
+function nameWordsOf(text: string): string[] {
+  const words = wordsOf(text);
   const out: string[] = [];
-  for (const { value } of wordsOf(namePortion(label))) {
-    if (!/^[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*$/u.test(value)) continue;
-    if ([...value.replace(/['’]/gu, '')].length < 3) continue;
-    const key = lower(value);
-    if (TITLE_WORDS.includes(key) || PARTICLES.includes(key) || GENERIC_WORDS.includes(key)) {
-      continue;
+  words.forEach((w, j) => {
+    let value = w.value;
+    if (!NAME_WORD.test(value)) return;
+    if (/['’]s$/iu.test(value)) value = value.slice(0, -2);
+    else if (
+      /s$/u.test(value) &&
+      letters(value) >= 4 &&
+      GENERIC_WORDS.includes(lower(words[j + 1]?.value ?? ''))
+    ) {
+      value = value.slice(0, -1);
     }
-    if (!out.some((p) => lower(p) === key)) out.push(value);
-  }
+    if (!noNameWord(lower(value))) out.push(value);
+  });
   return out;
 }
 
+/** A guest shown by an e-mail address: its local part („erika.mustermann“ → „erika mustermann“). */
+function localPart(side: string): string {
+  const at = side.indexOf('@');
+  return at > 0 ? side.slice(0, at).replace(/[._+-]+/gu, ' ') : side;
+}
+
 /**
- * The spellings a name part is matched in, case-sensitively: capitalised as names are in
- * transcripts („max“ in a label gives `Max`, so „max. 3 Tage“ stays), as written when it is
- * capitalised already, and both forms of an all-caps word (`MAX`, `Max`).
+ * The names `label` holds. The person is the first side (before `|`, ` - `, ` – `, ` — `, ` / `)
+ * that holds a name word, without its brackets (an organisation, „Extern“, „Gast“), „Mustermann,
+ * Erika“ as it is; when no side holds one („Gast (Erika Mustermann)“), the bracket that looks
+ * like a name. To be safe, and with `unclear` set, further names are taken too: a bracket that
+ * looks like a name after a room or a device („Konferenzraum Nordhafen (Erika Mustermann)“), a
+ * further side that looks like a name of two words or more („Nordwind Handel | Max Beispiel“),
+ * or of one word when the person's is one word too („Lager - Erika“); never a side holding a
+ * word of `roleWords` (the role file's roles, by {@link nameKey}), a meeting tool's or an
+ * organisation's word („Max Mustermann | Disposition Nordwind“ with the role „Disposition“).
+ * To verify with the owner's samples: the label shapes of Teams, Zoom and Webex (M6 S6 §3.4,
+ * decision 31 (4)).
  */
-export function partSpellings(part: string): string[] {
-  const out = new Set<string>([capitalized(part)]);
-  if (/^\p{Lu}/u.test(part)) out.add(part);
-  if ([...part].length > 1 && part === part.toLocaleUpperCase('de')) {
-    out.add(capitalized(lower(part)));
+export function labelNames(label: string, roleWords: ReadonlySet<string> = new Set()): LabelNames {
+  let s = cleanLabel(label);
+  const brackets: { text: string; nickname: boolean }[] = [];
+  // innermost first; a bracket between two words of a side is a nickname
+  for (let m = BRACKET.exec(s); m !== null; m = BRACKET.exec(s)) {
+    const before = s.slice(0, m.index);
+    const after = s.slice(m.index + m[0].length);
+    brackets.push({
+      text: m[0].slice(1, -1).trim(),
+      nickname: /[\p{L}\p{M}]\s*$/u.test(before) && /^\s*\p{L}/u.test(after),
+    });
+    s = `${before} ${after}`;
   }
-  return [...out].sort();
+  const sides = s
+    .split(SIDE_SEPARATOR)
+    .map((x) => localPart(x).replace(/\s+/gu, ' ').trim())
+    .filter((x) => x !== '');
+  const named = (text: string) => nameWordsOf(text).some((w) => letters(w) >= 2);
+  const hasWordOf = (text: string, list: readonly string[]) =>
+    wordsOf(text).some((w) => list.includes(lower(w.value)));
+  /** A text that looks like a person's name only: no tool's, organisation's or role's word. */
+  const personal = (text: string) =>
+    named(text) &&
+    !hasWordOf(text, GENERIC_WORDS) &&
+    !hasWordOf(text, ORG_WORDS) &&
+    !wordsOf(text).some((w) => roleWords.has(nameKey(w.value))) &&
+    wordsOf(text).every((w) => /^\p{Lu}/u.test(w.value) || PARTICLES.includes(lower(w.value)));
+
+  const names: LabelName[] = [];
+  let unclear = false;
+  const add = (text: string, kind: LabelName['kind']) => {
+    const comma = COMMA_NAME.exec(text);
+    const spoken = comma === null ? text : `${comma[2] ?? ''} ${comma[1] ?? ''}`.trim();
+    names.push({ text, spoken, kind });
+    if (kind === 'other') unclear = true;
+  };
+  const first = sides.findIndex(named);
+  const inBrackets = brackets.filter((b) => !b.nickname && personal(b.text));
+  const side = sides[first];
+  if (side === undefined && inBrackets[0] !== undefined) {
+    // the person in brackets after a meeting tool's word („Gast (Erika Mustermann)“); one word
+    // there („Interview (Miragon)“) may as well be an organisation
+    add(inBrackets[0].text, 'primary');
+    if (wordsOf(inBrackets[0].text).length === 1) unclear = true;
+    for (const b of inBrackets.slice(1)) add(b.text, 'other');
+  } else if (side !== undefined) {
+    add(side, 'primary');
+    // a room or a device with a name in brackets: both may be the person's
+    if (hasWordOf(side, GENERIC_WORDS)) for (const b of inBrackets) add(b.text, 'other');
+  }
+  const own = names[0] === undefined ? 0 : nameWordsOf(names[0].text).length;
+  sides.forEach((x, i) => {
+    if (i === first || !personal(x)) return;
+    const n = nameWordsOf(x).length;
+    if (n >= 2 || (n === 1 && own <= 1)) add(x, 'other');
+  });
+  for (const b of brackets) if (b.nickname && personal(b.text)) add(b.text, 'nickname');
+
+  const parts: LabelNames['parts'] = [];
+  let short = false;
+  for (const n of names) {
+    const words = nameWordsOf(n.text);
+    // the surname: the last word, before the comma of „Last, First“
+    const comma = COMMA_NAME.exec(n.text);
+    const surname = nameWordsOf(comma === null ? n.text : (comma[1] ?? '')).at(-1);
+    for (const w of words) {
+      const length = letters(w);
+      if (length < 3) {
+        if (length === 2 && !hasWordOf(n.text, GENERIC_WORDS)) short = true;
+        continue;
+      }
+      const given =
+        n.kind === 'nickname' || (n.kind === 'primary' && (words.length === 1 || w !== surname));
+      const known = parts.find((p) => lower(p.part) === lower(w));
+      if (known === undefined) parts.push({ part: w, given });
+      else known.given ||= given;
+    }
+  }
+  return { names, parts, short, unclear };
+}
+
+/**
+ * The name parts of a label or a mentioned name (masking step 3, {@link labelNames}): the words of
+ * its names that are letters only (inner apostrophes allowed), at least three, and no title,
+ * particle or organisation's word, in order, each once. „Erika Mustermann (Nordwind Handel GmbH)“
+ * gives `Erika`, `Mustermann`; „Mustermann, Erika“ the same; „Hans-Peter Müller“ `Hans`, `Peter`,
+ * `Müller`; „erika.mustermann@nordwind-handel.example“ `erika`, `mustermann`; „iPhone von Max“
+ * and „Max's iPhone“ `Max`; „Gast (Erika Mustermann)“ `Erika`, `Mustermann`; „Sprecher 1“ and
+ * „Besprechungsraum 2.OG“ none ({@link GENERIC_WORDS}).
+ */
+export function nameParts(label: string, roleWords?: ReadonlySet<string>): string[] {
+  return labelNames(label, roleWords).parts.map((p) => p.part);
 }
 
 /** `hh:mm:ss` of a time written `h:m:s(.t)`, `m:s(.t)` (minutes and seconds) or seconds. */

@@ -21,13 +21,17 @@
  *
  * Two replaced names next to each other with the same token (only spaces or hyphens between, „Erika
  * Mustermann“ by its two parts) become one. Step 5, the omitted segments, runs on the segments
- * (`segments.ts`). What the rules miss stays: a first name nobody listed, a misspelled name, an
- * address without a street type, digits spoken as words, a statement about a person; the consultant
- * looks before the agent reads (confirmation 1) and adds a name or omits the segment. Pure, no I/O.
+ * (`segments.ts`). What the rules miss stays: a first name nobody listed, a misspelled name, a
+ * name part of two letters said alone („Li“ of „Wei Li“, `part-short`), a listed surname that is
+ * also a noun after an article („im Lager“), „Max.“ ending a sentence before one that starts with
+ * a digit, an address without a street type, digits spoken as words, a statement about a person;
+ * the consultant looks before the agent reads (confirmation 1) and adds a name or omits the
+ * segment. Pure, no I/O.
  */
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
 import { TermIndex, type Term } from './names.ts';
+import type { Roles, RolesProblem } from './roles.ts';
 
 /** What a replacement replaced (the counts of `prep.json`). */
 export type MaskKind =
@@ -253,9 +257,16 @@ export class Masker {
   private readonly literals: TermIndex;
   private readonly names: TermIndex;
 
-  constructor(terms: readonly Term[]) {
-    this.literals = new TermIndex(terms.filter((t) => t.kind === 'literal'));
-    this.names = new TermIndex(terms.filter((t) => t.kind === 'names'));
+  /** `anyCase`: name parts match in any case (the role check, {@link roleNameProblems}). */
+  constructor(terms: readonly Term[], options: { anyCase?: boolean } = {}) {
+    this.literals = new TermIndex(
+      terms.filter((t) => t.kind === 'literal'),
+      options,
+    );
+    this.names = new TermIndex(
+      terms.filter((t) => t.kind === 'names'),
+      options,
+    );
   }
 
   /** The replacements of `text` (a turn's raw text), ordered by position, non-overlapping. */
@@ -325,6 +336,31 @@ export class Masker {
     }
   }
 }
+
+/**
+ * The roles of a role file that hold what the masker replaces in a text (`role-name`: a role names
+ * a function, never a person), by the role's entry: a name of the file, also a part written in
+ * any case or equal to the role („Erika“ for „Erika Mustermann“), a `mask` literal („Lagerleitung
+ * Projekt Falke“), or a title with a name („Vertretung von Herrn Kowalski“). A role is printed
+ * unmasked in every heading, so it may hold none of them. (The patterns are `role-personal-data`.)
+ */
+export function roleNameProblems(roles: Roles, terms: readonly Term[]): RolesProblem[] {
+  const masker = new Masker(terms, { anyCase: true });
+  const out: RolesProblem[] = [];
+  const check = (role: string | null, entry: string) => {
+    if (role === null) return;
+    const named = masker
+      .mask(role)
+      .some((s) => s.kind === 'names' || s.kind === 'titles' || s.kind === 'literal');
+    if (named) out.push({ path: `${entry}.role`, code: 'role-name', message: ROLE_NAME_MESSAGE });
+  };
+  for (const s of roles.speakers) check(s.role, s.entry);
+  for (const n of roles.names) check(n.role, n.entry);
+  return out;
+}
+
+const ROLE_NAME_MESSAGE =
+  'a role that holds a name of this file, a word of mask or a title with a name (Frau …, Dr. …): a role names a function, never a person; when a label holds its own role, set parts: false for it and list its name under its names';
 
 /** Neighbouring names with the same token, only spaces or hyphens between, as one replacement. */
 function mergeNames(text: string, spans: readonly Span[]): Span[] {

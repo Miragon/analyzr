@@ -1,6 +1,8 @@
 // `transcript-prep.mjs scan` (src/transcript/scan.ts; M6 S6 §3.7): the names of the role file in
-// agent-written facts and spec files, by file and field path only (never the word), the record
-// interviews/scans/<12 hex>.scan.json of a clean scan, and its refusals.
+// agent-written facts and spec files, by file and field path only (never the word), with the
+// masker's matcher (so every form `prep` masks is found), the record
+// interviews/scans/<12 hex>.scan.json of a clean scan, the warnings about names it cannot see, and
+// its refusals.
 import { realpathSync } from 'node:fs';
 import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -47,6 +49,35 @@ describe('names in agent-written values', () => {
       'answers.plain',
     ]);
     expect(secretsIn(JSON.stringify(found))).toEqual([]);
+  });
+});
+
+describe('every form of a name the masker replaces', () => {
+  it('is found: after „am besten“, in capitals, transliterated, through a soft hyphen, in a device label', () => {
+    const found = (yaml: string, text: string) =>
+      namesIn({ steps: [{ text }] }, new TermIndex(buildTerms(roles(yaml)).terms));
+    // R0, R42, R41
+    expect(found(FIXTURE_ROLES, 'Die Zählung macht am besten Jana')).toEqual(['steps[0].text']);
+    expect(found(FIXTURE_ROLES, 'zum einen Jana, zum anderen Max')).toEqual(['steps[0].text']);
+    expect(found(FIXTURE_ROLES, 'ERIKA prüft die Liste')).toEqual(['steps[0].text']);
+    expect(found(FIXTURE_ROLES, 'Max. 3 Tage im Wareneingang, zum Beispiel')).toEqual([]);
+    expect(found(FIXTURE_ROLES, 'Gib Max 3 Tage Zeit')).toEqual(['steps[0].text']);
+    // R4
+    const variants =
+      'format: analyzr-roles/1\nspeakers:\n  "Mueller, Juergen (Nordwind)":\n    role: Versand\nnames:\n  - { name: Jana Strauß, role: Inventur }\n  - { name: "Sean O\'Brien", role: Einkauf }\n';
+    for (const text of ['Jürgen Müller prüft', 'O’Brien gibt frei', 'Strauss zählt']) {
+      expect(found(variants, text), text).toEqual(['steps[0].text']);
+    }
+    // R13: in the role file and in the scanned file
+    const pasted =
+      'format: analyzr-roles/1\nnames:\n  - { name: "Jan Kowal\u00adski", role: Versand }\n';
+    expect(found(pasted, 'Kowalski zählt die Paletten')).toEqual(['steps[0].text']);
+    expect(found(FIXTURE_ROLES, 'Frau Bei\u00adspiel fragen')).toEqual(['steps[0].text']);
+    // R54, R55
+    const labels =
+      'format: analyzr-roles/1\nspeakers:\n  "Gast (Erika Mustermann)":\n    role: Lagerleitung\n  "Bo":\n    role: Versand\n';
+    expect(found(labels, 'Erika Mustermann leitet das Lager')).toEqual(['steps[0].text']);
+    expect(found(labels, 'Bo übernimmt')).toEqual(['steps[0].text']);
   });
 });
 
@@ -114,6 +145,40 @@ describe('scan (the CLI)', () => {
     expect(secretsIn(r.stdout + r.stderr)).toEqual([]);
     await expect(readdir(path.join(w.interviews, 'scans'))).rejects.toThrow();
     expect((await transcriptPrep(['scan', '--workspace', w.ws, clean])).code).toBe(0);
+  });
+
+  it('names the role file’s entries it cannot see alone (`part-short`, `label-name-unclear`)', async () => {
+    // R55: „Li“ of „Wei Li“ is never matched alone; the warning says to list it
+    const { w, clean } = await setup();
+    const rolesFile = path.join(w.transcripts, 'roles.yaml');
+    await writeFile(
+      rolesFile,
+      `${await readFile(rolesFile, 'utf8')}`.replace(
+        'names:\n',
+        'names:\n  - { name: Wei Li, role: Einkauf }\n',
+      ),
+    );
+    const r = await transcriptPrep(['scan', '--workspace', w.ws, clean]);
+    expect(r.json).toMatchObject({
+      clean: true,
+      warnings: { count: 1, items: [{ code: 'part-short', entry: 'names[0]' }] },
+    });
+    expect(secretsIn(r.stdout)).toEqual([]);
+  });
+
+  it('refuses a role file whose role is a name (R16), so no scan passes it', async () => {
+    const { w, clean } = await setup();
+    const rolesFile = path.join(w.transcripts, 'roles.yaml');
+    await writeFile(
+      rolesFile,
+      (await readFile(rolesFile, 'utf8')).replace('role: Disposition', 'role: Jana'),
+    );
+    const r = await transcriptPrep(['scan', '--workspace', w.ws, clean]);
+    expect(r.json).toMatchObject({
+      refused: 'roles-invalid',
+      errors: [{ path: 'speakers[2].role', code: 'role-name' }],
+    });
+    expect(secretsIn(r.stdout)).toEqual([]);
   });
 
   it('refuses files outside interviews/facts/ and specs/, other names, links, and a missing role file', async () => {

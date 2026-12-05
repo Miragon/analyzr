@@ -8,13 +8,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  cleanLabel,
   isLabelShaped,
   isLooseLabel,
   isNameShaped,
   isPhoneLabel,
+  labelKey,
+  labelNames,
+  nameCased,
+  nameKey,
   nameParts,
   namePortion,
-  partSpellings,
   writtenTime,
 } from '../src/transcript/labels.ts';
 import { NO_ROLES } from '../src/transcript/roles.ts';
@@ -516,18 +520,78 @@ describe('labels', () => {
     expect(nameParts('Mustermann, Erika')).toEqual(['Mustermann', 'Erika']);
     expect(nameParts('Dr. Hans-Peter von Müller')).toEqual(['Hans', 'Peter', 'Müller']);
     expect(nameParts('Jo Li')).toEqual([]);
+    expect(labelNames('Jo Li').short).toBe(true);
     // meeting tools' own words are no names, a number or a phone number neither
     expect(nameParts('Besprechungsraum 2.OG')).toEqual([]);
+    expect(labelNames('Besprechungsraum 2.OG').short).toBe(false);
     expect(nameParts('Sprecher 1')).toEqual([]);
-    expect(nameParts('Interview (Miragon)')).toEqual([]);
     expect(nameParts('iPhone von Max')).toEqual(['Max']);
     expect(nameParts('Erika Mustermann 2')).toEqual(['Erika', 'Mustermann']);
     expect(nameParts('+49 30 23125000')).toEqual([]);
     expect(nameParts('erika.mustermann@nordwind-handel.example')).toEqual(['erika', 'mustermann']);
     expect(isNameShaped('Erika von Mustermann')).toBe(true);
     expect(isNameShaped('iPhone von Max')).toBe(false);
-    expect(partSpellings('max')).toEqual(['Max']);
-    expect(partSpellings('MAX')).toEqual(['MAX', 'Max']);
-    expect(partSpellings('Erika')).toEqual(['Erika']);
+  });
+
+  it('finds the person where the name is not first: in brackets, after a device, on a second side', () => {
+    // R54
+    const parts = (label: string, roleWords?: Set<string>) => {
+      const found = labelNames(label, roleWords);
+      return [found.parts.map((p) => `${p.part}${p.given ? '*' : ''}`), found.unclear];
+    };
+    // (* a given name)
+    expect(parts('Gast (Erika Mustermann)')).toEqual([['Erika*', 'Mustermann'], false]);
+    expect(parts("Max's iPhone")).toEqual([['Max*'], false]);
+    expect(parts('Erikas iPad')).toEqual([['Erika*'], false]);
+    expect(parts('Johannes (Hannes) Beispiel')).toEqual([
+      ['Johannes*', 'Beispiel', 'Hannes*'],
+      false,
+    ]);
+    expect(parts('Mustermann, Erika (NWH Lager)')).toEqual([['Mustermann', 'Erika*'], false]);
+    // unclear: both sides or a room and a bracket may be the person's, so both are taken
+    expect(parts('Nordwind Handel | Max Beispiel')).toEqual([
+      ['Nordwind*', 'Handel', 'Max', 'Beispiel'],
+      true,
+    ]);
+    expect(parts('Konferenzraum Nordhafen (Erika Mustermann)')).toEqual([
+      ['Nordhafen*', 'Erika', 'Mustermann'],
+      true,
+    ]);
+    expect(parts('Lager - Erika')).toEqual([['Lager*', 'Erika'], true]);
+    expect(parts('Interview (Miragon)')).toEqual([['Miragon*'], true]);
+    // the fixtures' label, a role's side, a department, an organisation stay as they were
+    expect(parts('Erika Mustermann (Nordwind Handel GmbH)')).toEqual([
+      ['Erika*', 'Mustermann'],
+      false,
+    ]);
+    expect(parts('Max Mustermann | Disposition Nordwind', new Set(['disposition']))).toEqual([
+      ['Max*', 'Mustermann'],
+      false,
+    ]);
+    expect(parts('Jana Beispiel - Buchhaltung')).toEqual([['Jana*', 'Beispiel'], false]);
+    expect(parts('Gast (Nordwind Handel GmbH)')).toEqual([[], false]);
+    expect(parts('[EXT] Erika Mustermann')).toEqual([['Erika*', 'Mustermann'], false]);
+    // the full names a label holds, as people say them
+    expect(labelNames('Gast (Mustermann, Erika)').names).toEqual([
+      { text: 'Mustermann, Erika', spoken: 'Erika Mustermann', kind: 'primary' },
+    ]);
+  });
+
+  it('compares names by a key without case, apostrophes, transliterations and invisible characters', () => {
+    // R4, R13, R41
+    expect(nameKey('Müller')).toBe(nameKey('Mueller'));
+    expect(nameKey('MÜLLER')).toBe('mueller');
+    expect(nameKey('Strauß')).toBe(nameKey('Strauss'));
+    expect(nameKey('O’Brien')).toBe(nameKey("O'Brien"));
+    expect(nameKey('José')).toBe('jose');
+    expect(nameKey('Michael')).toBe('michael');
+    expect(cleanLabel('Kowal\u00adski  \u200bMax\u200e')).toBe('Kowalski Max');
+    expect(labelKey('Erika Muster\u00admann')).toBe(labelKey('erika mustermann'));
+    expect([nameCased('Max'), nameCased('MAX'), nameCased('DiMarco'), nameCased('max')]).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
   });
 });
