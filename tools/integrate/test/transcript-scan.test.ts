@@ -1,8 +1,8 @@
 // `transcript-prep.mjs scan` (src/transcript/scan.ts; M6 S6 §3.7): the names of the role file in
 // agent-written facts and spec files — values, keys, comments, identifiers and the file's path —
-// reported per file with a count only (never the field or the word: no oracle for which of the
-// agent's words is a listed name), with the masker's matcher (so every form `prep` masks is
-// found), the record interviews/scans/<12 hex>.scan.json of a clean scan, the warnings about
+// reported per file by one code only (never a count, the field or the word: no oracle for which
+// of the agent's words is a listed name), with the masker's matcher (so every form `prep` masks
+// is found), the record interviews/scans/<12 hex>.scan.json of a clean scan, the warnings about
 // names it cannot see, and its refusals.
 import { link, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
@@ -35,7 +35,7 @@ const fixtureRoles = roles(FIXTURE_ROLES);
 const holds = nameCheck(new TermIndex(buildTerms(fixtureRoles).terms), fixtureRoles);
 
 describe('names in agent-written values', () => {
-  it('counts every string value and key with a name, never where or which', () => {
+  it('tells whether a string value or key holds a name, never how many, where or which', () => {
     const value = {
       format: 'analyzr-interview-facts/1',
       processes: [
@@ -52,7 +52,8 @@ describe('names in agent-written values', () => {
       ],
       answers: { 'Erika Mustermann': 'x', plain: 'Projekt Falke kommt' },
     };
-    expect(namesIn(value, holds)).toBe(4);
+    expect(namesIn(value, holds)).toBe(true);
+    expect(namesIn({ ...value, processes: [], answers: {} }, holds)).toBe(false);
   });
 
   it('finds names in identifiers (snake_case, camelCase, paths, addresses) and keeps prose as the masker does', () => {
@@ -84,10 +85,10 @@ describe('names in agent-written values', () => {
     ]) {
       expect(holds(kept), kept).toBe(false);
     }
-    expect(namesIn({ answers: { erika_mustermann: 'x' } }, holds)).toBe(1);
+    expect(namesIn({ answers: { erika_mustermann: 'x' } }, holds)).toBe(true);
   });
 
-  it('counts YAML comments, not a # inside a value or a block', () => {
+  it('reads YAML comments, not a # inside a value or a block', () => {
     const text = [
       '# Quelle: Gespräch mit Erika Mustermann',
       'format: analyzr-interview-facts/1',
@@ -99,7 +100,12 @@ describe('names in agent-written values', () => {
       '# zum Beispiel',
       '',
     ].join('\n');
-    expect(commentNamesIn(text, holds)).toBe(2);
+    expect(commentNamesIn(text, holds)).toBe(true);
+    const kept = text
+      .split('\n')
+      .filter((l) => !/Erika Mustermann|laut Jana/u.test(l))
+      .join('\n');
+    expect(commentNamesIn(kept, holds)).toBe(false);
   });
 });
 
@@ -110,27 +116,27 @@ describe('every form of a name the masker replaces', () => {
       return namesIn({ steps: [{ text }] }, nameCheck(new TermIndex(buildTerms(r).terms), r));
     };
     // R0, R42, R41
-    expect(found(FIXTURE_ROLES, 'Die Zählung macht am besten Jana')).toBe(1);
-    expect(found(FIXTURE_ROLES, 'zum einen Jana, zum anderen Max')).toBe(1);
-    expect(found(FIXTURE_ROLES, 'ERIKA prüft die Liste')).toBe(1);
-    expect(found(FIXTURE_ROLES, 'Max. 3 Tage im Wareneingang, zum Beispiel')).toBe(0);
-    expect(found(FIXTURE_ROLES, 'Gib Max 3 Tage Zeit')).toBe(1);
+    expect(found(FIXTURE_ROLES, 'Die Zählung macht am besten Jana')).toBe(true);
+    expect(found(FIXTURE_ROLES, 'zum einen Jana, zum anderen Max')).toBe(true);
+    expect(found(FIXTURE_ROLES, 'ERIKA prüft die Liste')).toBe(true);
+    expect(found(FIXTURE_ROLES, 'Max. 3 Tage im Wareneingang, zum Beispiel')).toBe(false);
+    expect(found(FIXTURE_ROLES, 'Gib Max 3 Tage Zeit')).toBe(true);
     // R4
     const variants =
       'format: analyzr-roles/1\nspeakers:\n  "Mueller, Juergen (Nordwind)":\n    role: Versand\nnames:\n  - { name: Jana Strauß, role: Inventur }\n  - { name: "Sean O\'Brien", role: Einkauf }\n';
     for (const text of ['Jürgen Müller prüft', 'O’Brien gibt frei', 'Strauss zählt']) {
-      expect(found(variants, text), text).toBe(1);
+      expect(found(variants, text), text).toBe(true);
     }
     // R13: in the role file and in the scanned file
     const pasted =
       'format: analyzr-roles/1\nnames:\n  - { name: "Jan Kowal\u00adski", role: Versand }\n';
-    expect(found(pasted, 'Kowalski zählt die Paletten')).toBe(1);
-    expect(found(FIXTURE_ROLES, 'Frau Bei\u00adspiel fragen')).toBe(1);
+    expect(found(pasted, 'Kowalski zählt die Paletten')).toBe(true);
+    expect(found(FIXTURE_ROLES, 'Frau Bei\u00adspiel fragen')).toBe(true);
     // R54, R55
     const labels =
       'format: analyzr-roles/1\nspeakers:\n  "Gast (Erika Mustermann)":\n    role: Lagerleitung\n  "Bo":\n    role: Versand\n';
-    expect(found(labels, 'Erika Mustermann leitet das Lager')).toBe(1);
-    expect(found(labels, 'Bo übernimmt')).toBe(1);
+    expect(found(labels, 'Erika Mustermann leitet das Lager')).toBe(true);
+    expect(found(labels, 'Bo übernimmt')).toBe(true);
   });
 });
 
@@ -179,7 +185,7 @@ describe('scan (the CLI)', () => {
     expect(await readdir(path.join(w.interviews, 'scans'))).toHaveLength(1);
   });
 
-  it('reports findings by file with a count only, also in .spec.json and .spec.yml, exits 1 and writes nothing', async () => {
+  it('reports findings by file with one code only, also in .spec.json and .spec.yml, exits 1 and writes nothing', async () => {
     const { w, facts, specs, clean } = await setup();
     await writeFile(
       path.join(facts, 'b.facts.yaml'),
@@ -201,11 +207,11 @@ describe('scan (the CLI)', () => {
       clean: false,
       files: 7,
       findings: [
-        { file: 'interviews/facts/b.facts.yaml', code: 'name', count: 2 },
+        { file: 'interviews/facts/b.facts.yaml', code: 'name' },
         { file: 'interviews/facts/c.facts.yaml', code: 'unreadable' },
-        { file: 'specs/2026-10-27-interview/x.spec.json', code: 'name', count: 1 },
+        { file: 'specs/2026-10-27-interview/x.spec.json', code: 'name' },
         { file: 'specs/2026-10-27-interview/y.spec.json', code: 'unreadable' },
-        { file: 'specs/2026-10-27-interview/z.spec.yml', code: 'name', count: 1 },
+        { file: 'specs/2026-10-27-interview/z.spec.yml', code: 'name' },
       ],
     });
     expect(secretsIn(r.stdout + r.stderr)).toEqual([]);
@@ -227,10 +233,10 @@ describe('scan (the CLI)', () => {
       await scan(w, path.join(facts, 'b', 'guess.facts.yaml')),
     ];
     expect(a.json['findings']).toEqual([
-      { file: 'interviews/facts/a/guess.facts.yaml', code: 'name', count: 1 },
+      { file: 'interviews/facts/a/guess.facts.yaml', code: 'name' },
     ]);
     expect(a.stdout.replace('/a/', '/b/')).toBe(b.stdout);
-    // one candidate per field: how many, never which
+    // one candidate per field: neither which nor how many
     await writeFile(
       path.join(facts, 'probe.facts.yaml'),
       'k01: Anna\nk02: Jana\nk03: Klaus\nk04: Beispiel\nk05: Erika\nk06: Sabine\nk07: Mustermann\nk08: Max\n',
@@ -239,7 +245,7 @@ describe('scan (the CLI)', () => {
     expect(probe.json).toEqual({
       clean: false,
       files: 1,
-      findings: [{ file: 'interviews/facts/probe.facts.yaml', code: 'name', count: 5 }],
+      findings: [{ file: 'interviews/facts/probe.facts.yaml', code: 'name' }],
     });
     expect(probe.stdout).not.toMatch(/k0\d|\[\d+\]|<key/u);
     expect(secretsIn(probe.stdout + probe.stderr)).toEqual([]);
@@ -273,7 +279,7 @@ describe('scan (the CLI)', () => {
     const v6 = path.join(facts, 'v6.facts.yaml');
     await writeFile(v6, cases[5]?.[1] ?? '');
     expect((await scan(w, v6)).json['findings']).toEqual([
-      { file: 'interviews/facts/v6.facts.yaml', code: 'name', count: 2 },
+      { file: 'interviews/facts/v6.facts.yaml', code: 'name' },
     ]);
     await rm(v6);
     for (const file of [

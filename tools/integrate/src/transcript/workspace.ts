@@ -144,7 +144,8 @@ function folderRefusal(segments: readonly string[], index: number): Refusal {
  * walk (see the module comment), with the working directory there; folders are created when
  * `create` (the owner's alone). Refused `link` when a folder on the way is a symbolic link or no
  * folder, or changed between its check and its entry. `null` when a folder does not exist and is
- * not created. The working directory is restored afterwards.
+ * not created. The working directory is restored afterwards; one that no longer exists (deleted
+ * after the script started: every path the script uses is absolute by then) becomes the root.
  */
 export async function inFolder<T>(
   workspace: string,
@@ -153,7 +154,12 @@ export async function inFolder<T>(
   fn: () => T | Promise<T>,
   hook?: WalkHook,
 ): Promise<T | null> {
-  const home = process.cwd();
+  let home: string;
+  try {
+    home = process.cwd();
+  } catch {
+    home = path.parse(workspace).root;
+  }
   try {
     process.chdir(workspace);
     for (const [i, s] of segments.entries()) {

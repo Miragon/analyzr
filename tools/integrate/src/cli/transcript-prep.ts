@@ -37,6 +37,7 @@ import {
   appendSpeakers,
   MAX_ROLES_BYTES,
   readRoles,
+  ROLE_LIMITS,
   rolesTemplate,
   SOURCE_ID,
   type Roles,
@@ -89,7 +90,8 @@ prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webe
 scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/
        and *.spec.yaml/.yml/.json below specs/ (files or folders; values, keys, comments,
        identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json;
-       findings name the file and how many of its strings hold a name, never which.
+       findings name each file that is not clean and why (name-in-file-name, unreadable or
+       name), never how many strings, which field or which word.
 
 Prints JSON. Exit 0 done, 1 refused (with "refused": <code>), unmapped speakers or scan
 findings, 2 on a usage error.
@@ -112,9 +114,27 @@ const print = (value: unknown): void => {
   process.stdout.write(formatCompactJson(value));
 };
 
+/**
+ * `p` (a path as given) made absolute: a relative path needs the working directory, which may
+ * have been deleted meanwhile (an absolute path never asks for it).
+ */
+function absolute(p: string): string {
+  if (path.isAbsolute(p)) return path.resolve(p);
+  let cwd: string;
+  try {
+    cwd = process.cwd();
+  } catch {
+    throw new Refusal(
+      'no-working-folder',
+      'a path is relative, and the folder the command runs in no longer exists: name the workspace and the files by their absolute paths',
+    );
+  }
+  return path.resolve(cwd, p);
+}
+
 const workspaceOf = (dir: string | undefined): string => {
   if (dir === undefined || dir === '') throw new UsageError('--workspace is required');
-  return openWorkspace(dir);
+  return openWorkspace(absolute(dir));
 };
 
 /** The decode refusals' messages (the skill words them in German). */
@@ -184,25 +204,55 @@ async function factsCiting(ws: string, sourceId: string): Promise<string[]> {
   return found ?? [];
 }
 
-/** The labels of a template or of new entries, and the role file written with them. */
+/**
+ * The refusal when the role file cannot list `labels` (its limits: speakers, a label's length,
+ * bytes), or `null`: nothing is written then, since a role file over its limits is refused on
+ * every later run until the consultant deletes it.
+ */
+function overLimits(
+  before: number,
+  labels: readonly string[],
+  text: string,
+  unmapped: number,
+): Refusal | null {
+  const tooMany = before + labels.length > ROLE_LIMITS.speakers;
+  const tooLong = labels.some((l) => [...l].length > ROLE_LIMITS.labelChars);
+  const tooLarge = Buffer.byteLength(text, 'utf8') > MAX_ROLES_BYTES;
+  if (!tooMany && !tooLong && !tooLarge) return null;
+  return new Refusal(
+    'too-large',
+    `${unmapped} speaker(s) without a role, more than ${ROLES_PATH} can list (at most ${ROLE_LIMITS.speakers} speakers, labels of ${ROLE_LIMITS.labelChars} characters, ${MAX_ROLES_BYTES} bytes); nothing was written: check that the file is the transcript of one conversation`,
+    { unmapped, added: 0, roles: ROLES_PATH },
+  );
+}
+
+/**
+ * The labels of a template or of new entries, and the role file written with them; refused
+ * (nothing written) when the role file could not list them all.
+ */
 async function addSpeakers(
   ws: string,
   text: string | null,
   labels: readonly string[],
+  unmapped: number,
 ): Promise<number> {
   if (text === null) {
-    await writeOwnFile(ws, [TRANSCRIPTS], ROLES_FILE, rolesTemplate(labels), 'new', ROLES_PATH);
+    const template = rolesTemplate(labels);
+    const refusal = overLimits(0, labels, template, unmapped);
+    if (refusal !== null) throw refusal;
+    await writeOwnFile(ws, [TRANSCRIPTS], ROLES_FILE, template, 'new', ROLES_PATH);
     return labels.length;
   }
   if (labels.length === 0) return 0;
+  const before = readRoles(text).roles;
   const next = appendSpeakers(text, labels);
-  if (next === null) return 0;
+  if (next === null || before === null) return 0;
+  const refusal = overLimits(before.speakers.length, labels, next, unmapped);
+  if (refusal !== null) throw refusal;
   // read back: every label a speaker now, and nothing else changed its meaning
   const back = readRoles(next).roles;
-  const before = readRoles(text).roles;
   if (
     back === null ||
-    before === null ||
     !labels.every((l) => back.speakers.some((s) => s.key === labelKey(l))) ||
     back.speakers.length !== before.speakers.length + labels.length ||
     back.names.length !== before.names.length ||
@@ -243,7 +293,7 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
     );
   }
   const ws = workspaceOf(values.workspace);
-  const input = transcriptPath(ws, positionals[0] ?? '');
+  const input = transcriptPath(ws, absolute(positionals[0] ?? ''));
   // (by name, also as a case-insensitive file system reads it; the identity check below decides)
   const parts = input.below.split('/');
   if (
@@ -299,8 +349,8 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
     date,
   });
   if (outcome.kind === 'unmapped') {
-    const added = await addSpeakers(ws, roles.text, outcome.labels.map(cleanLabel));
     const n = outcome.labels.length + outcome.roleless.length;
+    const added = await addSpeakers(ws, roles.text, outcome.labels.map(cleanLabel), n);
     throw new Refusal(
       'unmapped-speakers',
       added === outcome.labels.length
@@ -416,7 +466,7 @@ async function scanCommand(argv: readonly string[]): Promise<void> {
   const { values, positionals } = parse(argv, { workspace: { type: 'string' } });
   if (positionals.length === 0) throw new UsageError('scan expects at least one file or folder');
   // (made absolute before any folder is entered)
-  const targets = positionals.map((p) => path.resolve(p));
+  const targets = positionals.map(absolute);
   const ws = workspaceOf(values.workspace);
   const roles = await loadRoles(ws);
   if (roles.roles === null) {

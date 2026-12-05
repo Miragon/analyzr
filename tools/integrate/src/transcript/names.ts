@@ -15,18 +15,22 @@
  * - **Name parts**, matched when written with a capital („Max“, „MAX“, never „max. 3 Tage“): the
  *   words of three letters or more of a label's or a `names` entry's names (`labelNames`),
  *   unless the entry says `parts: false`, and a speaker label of one word whatever its length
- *   (Zoom's „Max“, „Bo“). A surname part is no name right after an indefinite article or a
- *   preposition with an article that never stands before a person's name, directly or with one
- *   lower-case adjective between („im Lager“, „im neuen Lager“, „zum Beispiel“, „ein Interview“):
- *   there the noun stays. A given name is always replaced (also „im Ernst“ for a listed „Ernst“),
- *   and so is any part after „am besten“, „zum einen“, „außer“, „namens“ and the like, „der
- *   Max“ and „Bisher macht das Jana“. „Max.“ or „Min.“ before a number at a sentence's start is
- *   the abbreviation („Max. 3 Tage“). A part several entries share with different roles becomes
- *   „[Person]“ (`part-shared`); a part also written in lower case or in capitals, found in such a
- *   noun position or as „Max.“, and a name of one word, give `part-common`; a name with a word of
- *   two letters, never masked alone, gives `part-short`; a label whose person is unclear, so a
- *   further side or bracket is masked too, gives `label-name-unclear` (all warnings name the
- *   entry by index, never the word).
+ *   (Zoom's „Max“, „Bo“, „O'Brien“), unless it names a place or a function („Lager“, „Einkauf“:
+ *   `labels.ts` `isPlace`; replaced as a label only, or when listed under its `names`). A
+ *   surname part is no name right after an indefinite article or a preposition with an article,
+ *   directly or with one lower-case adjective between („im Lager“, „im neuen Lager“, „zum
+ *   Beispiel“, „ein Interview“): there the noun stays. A given name stays only after „im“ and
+ *   „ins“, where no person's name stands („im Mai“, „im Jan.“, „im Ernst“); after „am“, „ein“,
+ *   „zum“ … it is replaced („das liegt am Max“, „eine Jana aus dem Einkauf“), and so is any part
+ *   after „am besten“, „zum einen“, „außer“, „namens“ and the like, „der Max“ and „Bisher macht
+ *   das Jana“. „Max.“ or „Min.“ at a sentence's start before a quantity its clause holds alone
+ *   is the abbreviation („Max. 3 Tage“, „Max. 3 Tage im Wareneingang“; not „Hm. Max. 3 Leute
+ *   helfen ihm.“). A part several entries share with different roles becomes „[Person]“
+ *   (`part-shared`); a part also written in lower case or in capitals, found in such a noun
+ *   position or as „Max.“, and a name of one word, give `part-common`; a name with a word of two
+ *   letters, never masked alone, gives `part-short`; a label whose person is unclear (a further
+ *   side or bracket is masked too, or it names a place only, so none of its words is) gives
+ *   `label-name-unclear` (all warnings name the entry by index, never the word).
  *
  * Pure, no I/O.
  */
@@ -34,10 +38,16 @@ import {
   allCaps,
   cleanLabel,
   GENERIC_WORDS,
+  isOneWordName,
+  isPlace,
   labelNames,
   lower,
   nameCased,
   nameKey,
+  ORG_WORDS,
+  PARTICLES,
+  PLACE_WORDS,
+  ROOM_WORDS,
   TITLE_WORDS,
   wordsOf,
   type Word,
@@ -185,17 +195,16 @@ export function buildTerms(roles: Roles, text = ''): { terms: Term[]; warnings: 
         warn('part-common', s.entry);
       }
     } else if (s.parts) {
-      // a label of one word is its own name part whatever its length (Zoom's „Max“, „Bo“), unless
-      // it is a meeting tool's word („Interviewer“); it may be a noun: worth a look
+      // a label of one word is its own name part whatever its length (Zoom's „Max“, „Bo“,
+      // „O'Brien“), unless it is a meeting tool's word („Interviewer“); it may be a noun: worth a
+      // look. A function or place („Lager“, „Einkauf“) names no person: replaced as a label only
+      // (or when listed under names), and worth a look too
       const word = words[0]?.value ?? '';
-      const key = lower(word);
-      if (
-        /^[\p{L}\p{M}]{2,}$/u.test(word) &&
-        !GENERIC_WORDS.includes(key) &&
-        !TITLE_WORDS.includes(key)
-      ) {
+      if (isOneWordName(word)) {
         parts.push({ part: word, given: true, token, entry: s.entry });
         warn('part-common', s.entry);
+      } else if (isPlace(word)) {
+        warn('label-name-unclear', s.entry);
       }
     }
     for (const n of s.names) {
@@ -309,20 +318,43 @@ const spaced = (text: string, a: Word, b: Word): boolean =>
   /^\s+$/u.test(text.slice(a.end, b.start));
 
 /**
- * Whether the word at `i` stands where only a noun does („im Lager“, „im neuen Lager“), not after
- * an adverb or pronoun such a marker starts („zum einen Mustermann“, „am besten Mustermann“).
+ * The markers of {@link NOUN_MARKERS} that never stand before a person's name, not even
+ * colloquially („im Mai“, „ins neue Lager“; but „eine Jana aus dem Einkauf“, „das liegt am Max“,
+ * „ich geh zum Max“): a given name stays only after these („im Ernst“, „im Jan.“).
  */
-export function inNounPosition(text: string, words: readonly Word[], i: number): boolean {
+export const PLACE_MARKERS: readonly string[] = ['im', 'ins'];
+
+/**
+ * The marker (lower case) when the word at `i` stands where only a noun does („im Lager“, „im
+ * neuen Lager“), not after an adverb or pronoun such a marker starts („zum einen Mustermann“, „am
+ * besten Mustermann“); else `null`.
+ */
+export function nounMarkerAt(text: string, words: readonly Word[], i: number): string | null {
   const prev = words[i - 1];
   const word = words[i] as Word;
-  if (prev === undefined || !spaced(text, prev, word)) return false;
+  if (prev === undefined || !spaced(text, prev, word)) return null;
   const p = lower(prev.value);
   const before = words[i - 2];
   const b = before !== undefined && spaced(text, before, prev) ? lower(before.value) : null;
-  if (NOUN_MARKERS.includes(p)) return !(b !== null && NO_NOUN_AFTER.get(b)?.includes(p) === true);
-  if (b === null || !NOUN_MARKERS.includes(b) || !isLowerWord(prev.value)) return false;
-  if (NO_NOUN_WORDS.includes(p) || NO_NOUN_AFTER.get(b)?.includes(p) === true) return false;
-  return !(b === 'am' && /^\p{Ll}+sten$/u.test(p) && !ORDINALS.includes(p));
+  if (NOUN_MARKERS.includes(p)) {
+    return b !== null && NO_NOUN_AFTER.get(b)?.includes(p) === true ? null : p;
+  }
+  if (b === null || !NOUN_MARKERS.includes(b) || !isLowerWord(prev.value)) return null;
+  if (NO_NOUN_WORDS.includes(p) || NO_NOUN_AFTER.get(b)?.includes(p) === true) return null;
+  return b === 'am' && /^\p{Ll}+sten$/u.test(p) && !ORDINALS.includes(p) ? null : b;
+}
+
+/** Whether the word at `i` stands where only a noun does ({@link nounMarkerAt}). */
+export const inNounPosition = (text: string, words: readonly Word[], i: number): boolean =>
+  nounMarkerAt(text, words, i) !== null;
+
+/**
+ * Whether the part `t` at word `i` is a noun, not a name: a surname part in any noun position, a
+ * given name only after „im“ or „ins“ ({@link PLACE_MARKERS}).
+ */
+function nounAt(t: Term, text: string, words: readonly Word[], i: number): boolean {
+  const marker = nounMarkerAt(text, words, i);
+  return marker !== null && (!t.given || PLACE_MARKERS.includes(marker));
 }
 
 /** Name parts that are also abbreviations before a quantity („Max. 3 Tage“, „Min. 50“). */
@@ -331,11 +363,105 @@ export const ABBREVIATIONS: readonly string[] = ['max', 'min'];
 const NUMBER_WORD =
   /^(?:anderthalb|einhalb|halb|hundert|tausend|zwölf|zwanzig|dreißig|sechzig|siebzig|sieben|sechs|sech|sieb|zwei|drei|vier|fünf|acht|neun|zehn|elf|eine|ein|zig|und)+$/u;
 
+/** After „Max“: its period and a number or a range („. 3“, „. 3,5“, „. 3–4“, „. 3 bis 4“). */
+const QUANTITY =
+  /\.[^\S\n]+\p{N}+(?:[.,]\p{N}+)*(?:[^\S\n]*(?:[–—-]|bis)[^\S\n]*\p{N}+(?:[.,]\p{N}+)*)?/uy;
+/** Where a quantity's sentence or clause ends. */
+const CLAUSE_END = '.,;:!?)…–—\n';
+/** A word or a unit after a quantity. */
+const FRAGMENT_WORD = /[\p{L}\p{N}%°€/]+/uy;
+/**
+ * Lower-case words a quantity's fragment may hold besides nouns: prepositions, articles, units
+ * („3 Tage im Wareneingang“, „50 kg pro Palette“), never a verb („3 Leute helfen“).
+ */
+const FRAGMENT_WORDS: ReadonlySet<string> = new Set([
+  'im',
+  'in',
+  'ins',
+  'am',
+  'an',
+  'auf',
+  'aus',
+  'bei',
+  'beim',
+  'bis',
+  'für',
+  'je',
+  'pro',
+  'zum',
+  'zur',
+  'vor',
+  'nach',
+  'ab',
+  'über',
+  'unter',
+  'mit',
+  'ohne',
+  'à',
+  'der',
+  'die',
+  'das',
+  'dem',
+  'den',
+  'des',
+  'ein',
+  'eine',
+  'einer',
+  'einem',
+  'einen',
+  'und',
+  'oder',
+  'kg',
+  'g',
+  't',
+  'l',
+  'm',
+  'cm',
+  'mm',
+  'km',
+  'h',
+  'min',
+  'std',
+  'stk',
+  'sek',
+  'mal',
+]);
+/** Most characters after the quantity read for its clause's end (linear: a bounded look). */
+const FRAGMENT_CHARS = 60;
+
+/**
+ * Whether a period and a quantity follow at `at` that are all their clause holds: the number, at
+ * most nouns, units, prepositions and articles, then a clause's end within
+ * {@link FRAGMENT_CHARS} („. 3 Tage.“, „. 3–4 Std., dann …“, „. 3 Tage im Wareneingang“), not a
+ * sentence of its own („. 3 Leute helfen ihm.“).
+ */
+function quantityOnly(text: string, at: number): boolean {
+  QUANTITY.lastIndex = at;
+  if (!QUANTITY.test(text)) return false;
+  let i = QUANTITY.lastIndex;
+  const limit = i + FRAGMENT_CHARS;
+  for (;;) {
+    while (i < text.length && /[^\S\n]/u.test(text.charAt(i))) i++;
+    if (i >= text.length || CLAUSE_END.includes(text.charAt(i))) return true;
+    if (i >= limit) return false;
+    FRAGMENT_WORD.lastIndex = i;
+    const word = FRAGMENT_WORD.exec(text)?.[0];
+    if (word === undefined) return false;
+    if (/^\p{Ll}/u.test(word) && !FRAGMENT_WORDS.has(word) && !NUMBER_WORD.test(word)) {
+      return false;
+    }
+    i += word.length;
+  }
+}
+
 /**
  * Whether the word at `i` is the abbreviation „Max.“ or „Min.“ before a quantity, not a name: with
- * its period and then a lower-case number word („Max. drei Tage“), or a digit at a sentence's
- * start („Wie lange? Max. 3 Tage“). „Max 3 Tage“ without the period, and „Frag Max. 3 Leute
- * fehlen“, stay names (a dative name before a number, a name ending a sentence).
+ * its period and then a lower-case number word („Max. drei Tage“), or at a sentence's start
+ * before a quantity its clause holds alone ({@link quantityOnly}: „Wie lange? Max. 3 Tage.“,
+ * „Max. 3 Tage im Wareneingang“). „Max 3 Tage“ without the period, „Frag Max. 3 Leute fehlen“
+ * and „Hm. Max. 3 Leute helfen ihm.“ stay names (a dative name before a number, a name ending a
+ * sentence before one that starts with a digit). Looks back over the spaces before the word and
+ * a bounded way ahead only, so a text of many „Max.“ costs linear time.
  */
 export function abbreviationAt(text: string, words: readonly Word[], i: number): boolean {
   const w = words[i] as Word;
@@ -344,8 +470,11 @@ export function abbreviationAt(text: string, words: readonly Word[], i: number):
   if (next === undefined) return false;
   if (/^\p{Ll}/u.test(next)) return NUMBER_WORD.test(next);
   if (!/^\p{N}/u.test(next)) return false;
-  const before = text.slice(0, w.start);
-  return /\n\s*$/u.test(before) || /(?:^|[.!?:;…(•*–—-])$/u.test(before.trimEnd());
+  if (!quantityOnly(text, w.end)) return false;
+  // a sentence's start: the text's or a line's, or after a sentence's end or a bullet
+  let j = w.start - 1;
+  for (; j >= 0 && /\s/u.test(text.charAt(j)); j--) if (text.charAt(j) === '\n') return true;
+  return j < 0 || '.!?:;…(•*–—-'.includes(text.charAt(j));
 }
 
 /**
@@ -388,6 +517,8 @@ function withoutGenitive(key: string): string | null {
 /** The terms indexed by their first word. */
 export class TermIndex {
   private readonly byFirst = new Map<string, Term[]>();
+  /** Each term's place in `terms` (ties of a length and a position keep the file's order). */
+  private readonly order = new Map<Term, number>();
   readonly terms: readonly Term[];
   /** Name parts match in any case (the role check: a role „erika“ holds a name too). */
   private readonly anyCase: boolean;
@@ -395,6 +526,7 @@ export class TermIndex {
   constructor(terms: readonly Term[], options: { anyCase?: boolean } = {}) {
     this.terms = terms;
     this.anyCase = options.anyCase === true;
+    terms.forEach((t, i) => this.order.set(t, i));
     for (const t of terms) {
       const key = t.words[0] ?? '';
       const list = this.byFirst.get(key) ?? [];
@@ -408,7 +540,7 @@ export class TermIndex {
    * `free(start, end)` says whether a span is still unmasked (earlier steps' spans are skipped).
    */
   find(text: string, free: (start: number, end: number) => boolean = () => true): Found[] {
-    if (this.terms.length === 0) return [];
+    if (this.terms.length === 0 || text === '') return [];
     const words = wordsOf(text);
     const candidates: Found[] = [];
     words.forEach((w, i) => {
@@ -420,18 +552,18 @@ export class TermIndex {
         for (const t of this.byFirst.get(k) ?? []) {
           const end = this.matchAt(t, text, words, i);
           if (end === null) continue;
-          if (t.part && !t.given && inNounPosition(text, words, i)) continue;
+          if (t.part && nounAt(t, text, words, i)) continue;
           if (t.part && abbreviationAt(text, words, i)) continue;
           candidates.push({ start: w.start, end, term: t });
         }
       }
     });
-    const order = new Map(this.terms.map((t, i) => [t, i]));
+    // (per call: the candidates only, never every term of the role file)
     candidates.sort(
       (a, b) =>
         b.term.length - a.term.length ||
         a.start - b.start ||
-        (order.get(a.term) ?? 0) - (order.get(b.term) ?? 0),
+        (this.order.get(a.term) ?? 0) - (this.order.get(b.term) ?? 0),
     );
     const taken = new Uint8Array(text.length);
     const out: Found[] = [];
@@ -472,34 +604,81 @@ export class TermIndex {
 const letterRuns = (text: string): string[] =>
   [...cleanLabel(text).matchAll(/[\p{L}\p{M}]+/gu)].map((m) => nameKey(m[0]));
 
+/** Words of a label that name no person alone (by `nameKey`): titles, particles, a meeting tool's, an organisation's word, a room or a place. */
+const NO_NAME_KEYS: ReadonlySet<string> = new Set(
+  [...TITLE_WORDS, ...PARTICLES, ...GENERIC_WORDS, ...ORG_WORDS, ...ROOM_WORDS, ...PLACE_WORDS].map(
+    (w) => nameKey(w),
+  ),
+);
+
 /**
- * Whether `text` (a file name, a path below `transcripts/`, a source id) holds a name or a
- * literal of the role file: a full name's or a literal's letter runs in a row, or a name part
- * (of an entry with parts), compared by `nameKey`, each run also with a genitive `s`
- * („erikas-notizen“), and also split where a lower-case letter meets a capital
- * („ErikaMustermann“) (`name-in-file-name`, `source-id-invalid`).
+ * The check whether a text (a file name, a path below `transcripts/` or `interviews/facts/`, a
+ * source id, an identifier) holds a name or a literal of `roles`, for many texts: the role file's
+ * names are read once. A name's letter runs in a row are what `prep` masks as a name: a speaker
+ * label of two words or more and the names it holds (`labels.ts` `labelNames`), its name parts
+ * (of an entry with parts) and its spellings, a label of one word that is its own name part
+ * (`labels.ts` `isOneWordName`: „Max“, not „Interview“ or „Lager“), every `names` entry, its
+ * names and parts, and every `mask` literal; a label's runs that name no person alone („Sprecher
+ * 1“) count for nothing. Runs compare by `nameKey`, each also with a genitive `s`
+ * („erikas-notizen“), in the text as written and split where the case changes
+ * („ErikaMustermann“, „ERIKAMustermann“) (`name-in-file-name`, `source-id-invalid`, `scan`).
+ * Linear in the text (the names are indexed by their first run).
  */
-export function namedIn(text: string, roles: Roles): boolean {
-  const lists = [letterRuns(text), letterRuns(text.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2'))];
+export function namedCheck(roles: Roles): (text: string) => boolean {
   const roleWords = roleWordsOf(roles);
-  const sequences: string[][] = [];
+  const byFirst = new Map<string, string[][]>();
+  /** A name's runs; a label's (not `explicit`) only when one of them may be a name. */
+  const push = (runs: string[], explicit: boolean) => {
+    const head = runs[0];
+    if (head === undefined) return;
+    if (!explicit && runs.every((r) => r.length < 2 || NO_NAME_KEYS.has(r))) return;
+    const list = byFirst.get(head) ?? [];
+    list.push(runs);
+    byFirst.set(head, list);
+  };
   const add = (name: string, parts: boolean) => {
-    sequences.push(letterRuns(name));
     const found = labelNames(name, roleWords);
     for (const n of found.names) {
-      for (const form of [n.text, n.spoken]) {
-        if (letterRuns(form).length >= 2) sequences.push(letterRuns(form));
+      for (const form of new Set([n.text, n.spoken])) {
+        const runs = letterRuns(form);
+        if (runs.length >= 2) push(runs, false);
       }
     }
-    if (parts) sequences.push(...found.parts.map((p) => letterRuns(p.part)));
+    if (parts) for (const p of found.parts) push(letterRuns(p.part), false);
   };
   for (const s of roles.speakers) {
-    add(s.label, s.parts);
-    sequences.push(...s.names.map(letterRuns));
+    if (wordsOf(s.label).length > 1) {
+      push(letterRuns(s.label), false);
+      add(s.label, s.parts);
+    } else if (s.parts && isOneWordName(s.label)) {
+      push(letterRuns(s.label), false);
+    }
+    for (const n of s.names) push(letterRuns(n), true);
   }
-  for (const n of roles.names) add(n.name, n.parts);
-  for (const m of roles.mask) sequences.push(letterRuns(m.text));
-  const holds = (runs: readonly string[], seq: readonly string[]) =>
-    runs.some((_, i) => seq.every((w, k) => runs[i + k] === w || runs[i + k] === `${w}s`));
-  return sequences.some((seq) => seq.length > 0 && lists.some((runs) => holds(runs, seq)));
+  for (const n of roles.names) {
+    push(letterRuns(n.name), true);
+    if (wordsOf(n.name).length > 1) add(n.name, n.parts);
+  }
+  for (const m of roles.mask) push(letterRuns(m.text), true);
+  const holds = (runs: readonly string[]): boolean =>
+    runs.some((r, i) =>
+      (r.length > 1 && r.endsWith('s') ? [r, r.slice(0, -1)] : [r]).some((key) =>
+        (byFirst.get(key) ?? []).some((seq) =>
+          seq.every((w, k) => runs[i + k] === w || runs[i + k] === `${w}s`),
+        ),
+      ),
+    );
+  return (text) =>
+    byFirst.size > 0 &&
+    (holds(letterRuns(text)) ||
+      holds(
+        letterRuns(
+          text.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2'),
+        ),
+      ));
+}
+
+/** Whether `text` holds a name or a literal of `roles` ({@link namedCheck}, for one text). */
+export function namedIn(text: string, roles: Roles): boolean {
+  return namedCheck(roles)(text);
 }

@@ -548,17 +548,18 @@ describe('labels', () => {
       false,
     ]);
     expect(parts('Mustermann, Erika (NWH Lager)')).toEqual([['Mustermann', 'Erika*'], false]);
-    // unclear: both sides or a room and a bracket may be the person's, so both are taken
+    // unclear: both sides may be the person's, so both are taken, each with its given name
     expect(parts('Nordwind Handel | Max Beispiel')).toEqual([
-      ['Nordwind*', 'Handel', 'Max', 'Beispiel'],
+      ['Nordwind*', 'Handel', 'Max*', 'Beispiel'],
       true,
     ]);
-    expect(parts('Konferenzraum Nordhafen (Erika Mustermann)')).toEqual([
-      ['Nordhafen*', 'Erika', 'Mustermann'],
-      true,
-    ]);
-    expect(parts('Lager - Erika')).toEqual([['Lager*', 'Erika'], true]);
     expect(parts('Interview (Miragon)')).toEqual([['Miragon*'], true]);
+    // a room, a function or a place names no person (review round 2, F3, F11)
+    expect(parts('Konferenzraum Nordhafen (Erika Mustermann)')).toEqual([
+      ['Erika*', 'Mustermann'],
+      false,
+    ]);
+    expect(parts('Lager - Erika')).toEqual([['Erika*'], false]);
     // the fixtures' label, a role's side, a department, an organisation stay as they were
     expect(parts('Erika Mustermann (Nordwind Handel GmbH)')).toEqual([
       ['Erika*', 'Mustermann'],

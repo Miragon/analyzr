@@ -449,22 +449,24 @@ describe('steps 2 and 3: literals and names', () => {
       code: 'part-common',
       entry: 'speakers[2]',
     });
-    // a shared account „Lager (Nordwind)“: its one word is masked, with a warning to look;
-    // parts: false keeps it
+    // a shared account „Lager (Nordwind)“: „Lager“ names a place, no person (review round 2);
+    // the one word in brackets may be the person's, masked with warnings to look; parts: false
+    // keeps it
     const account =
       'format: analyzr-roles/1\nspeakers:\n  "Lager (Nordwind)":\n    role: Versand\n';
     expect(buildTerms(roles(account)).warnings).toEqual([
+      { code: 'label-name-unclear', entry: 'speakers[0]' },
       { code: 'part-common', entry: 'speakers[0]' },
     ]);
-    expect(masked('Lager sagt: Das Lager ist voll.', account)).toBe(
-      '[Versand] sagt: Das [Versand] ist voll.',
+    expect(masked('Lager sagt: Das Lager ist voll, sagt Nordwind.', account)).toBe(
+      'Lager sagt: Das Lager ist voll, sagt [Versand].',
     );
     expect(
       masked(
-        'Lager sagt: Das Lager ist voll.',
+        'Lager sagt: Das Lager ist voll, sagt Nordwind.',
         account.replace('role: Versand', 'role: Versand\n    parts: false'),
       ),
-    ).toBe('Lager sagt: Das Lager ist voll.');
+    ).toBe('Lager sagt: Das Lager ist voll, sagt Nordwind.');
     // a meeting tool's own word is never a part: „Interview (Miragon)“ keeps „Interview“; the
     // word in brackets may be the person's, so it is masked with a warning; parts: false (as the
     // template says for such a label) keeps it

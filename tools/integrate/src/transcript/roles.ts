@@ -11,7 +11,8 @@
  * speakers:                     # the labels exactly as the transcript writes them
  *   "Erika Mustermann (Nordwind Handel GmbH)":
  *     role: Lagerleitung
- *     names: [Eri]              # optional: further spellings, replaced by the role
+ *     names: [Eri]              # optional: further spellings, replaced by the role (the label
+ *                               # itself, when its words alone name a place: „Lager“)
  *   "Interview (Miragon)":
  *     role: Moderation
  *     parts: false              # optional: the label's words are no name on their own
@@ -341,7 +342,10 @@ export function readRoles(text: string): ReadRoles {
   };
   for (const s of speakers) {
     claim(s.label, s.entry);
-    s.names.forEach((n, j) => claim(n, `${s.entry}.names[${j}]`));
+    // (its own label as a spelling says its words are a name: „Lager“, which alone names a place)
+    s.names.forEach((n, j) => {
+      if (labelKey(n) !== s.key) claim(n, `${s.entry}.names[${j}]`);
+    });
   }
   for (const n of names) claim(n.name, n.entry);
 

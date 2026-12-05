@@ -55,16 +55,20 @@ Bescheid“; „Bescheid“, a polite pronoun and a time of day stay); a company
 Further **known limits** of the guards around the masking (`test/transcript-scan.test.ts`,
 `transcript-prep.test.ts` and `transcript-workspace.test.ts` pin what they do):
 
-- **`scan` is a membership check per file.** It reports a file and how many of its strings
-  (values, keys, comments) hold a listed name, never the field or the word, so one run over a
-  guess list tells nothing about which guess is a name. One guess per file still learns which
-  files hold one, and every run says clean or not; what guards the role file is the read lock and
-  the consultant approving each run (approve `scan` only on the files the skill wrote).
+- **`scan` is a gate per file, no oracle.** It reports each file that is not clean by one code
+  (`name-in-file-name` for its path, else `unreadable`, else `name` for a value, key or
+  comment), never how many strings, the field or the word, so one run over a guess list tells
+  nothing about which guess is a name, however often each guess is written. One guess per file
+  still learns which files hold one, and every run says clean or not; what guards the role file
+  is the read lock and the consultant approving each run (approve `scan` only on the files the
+  skill wrote).
 - **`scan` reports more than `prep` masks in identifiers.** A string or word without spaces that
   joins words (`_`, `.`, `/`, `@`, `:`, a change of case) is split into its letter runs and
-  compared case-insensitively, as `prep` checks file names. With the fixtures' roles,
+  compared case-insensitively, as `prep` checks file names; a derived source id `src-<12 hex>`
+  and a segment `#T<n>` are the script's own and skipped. With the fixtures' roles,
   `max_wartezeit`, `MaxBestand`, `BeispielProzess`, a path `specs/beispiel/…`, and a lone
-  lower-case value `max` or `beispiel` are reported, too (the agent renames them).
+  lower-case value `max` or `beispiel` are reported, too (the agent renames them). A path counts
+  from below `interviews/facts/` or `specs/`.
 - **The key is the workspace's.** Lost or replaced, every transcript gets a new default source id
   and a re-run under the old `--source-id` is refused `source-id-taken`; facts citing the old id
   stop resolving.
@@ -124,26 +128,44 @@ other invented names. `scan` uses the same matcher, so it finds what `prep` repl
   masks „O’Brien“. A name part is replaced when it starts with a capital, also in capitals
   („ERIKA“, „ERIKAS Liste“), never lower-case („max. 3 Tage“, „weiß“). A role file's names lose
   invisible characters (a soft hyphen, a zero-width space) as the transcript does.
-- **Labels**: the person may be in brackets („Gast (Erika Mustermann)“), before a device („Max's
-  iPhone“, „Erikas iPad“) or have a nickname in brackets („Johannes (Hannes) Beispiel“). When a
-  further side or bracket may be the person's („Nordwind Handel | Max Beispiel“, „Konferenzraum
-  Nordhafen (Erika Mustermann)“, „Lager - Erika“), both are masked and `label-name-unclear`
-  names the entry; a side holding a role's word, a meeting tool's or an organisation's word
-  („Disposition Nordwind“ for the role „Disposition“, „Nordwind Handel GmbH“) is never taken.
+- **Labels**: the person may be in brackets („Gast (Erika Mustermann)“), also after an
+  organisation or a place („Nordwind Handel GmbH (Erika Mustermann)“, „Leitstand (Jana
+  Beispiel)“, „Halle 3 (Max Kowalski)“), before a device („Max's iPhone“, „Erikas iPad“) or have
+  a nickname in brackets („Johannes (Hannes) Beispiel“). A label, side or bracket starting with
+  a room's word („Konferenzraum Nordhafen“), or whose name words all name a company's function
+  or place (`labels.ts` `PLACE_WORDS`: „Lager“, „Einkauf“, „Leitstand“, „Halle 3“), names no
+  person: none of its words is masked, and a label naming nothing else („Lager“, „Teilnehmer
+  (Einkauf)“, „Besprechungsraum Wareneingang“) gets `label-name-unclear` (its own label under its
+  `names` masks the word after all). A side with another word may be a name („Lager Erika“), so
+  „Büro Hamburg (Erika Mustermann)“ masks both. When a further side or bracket may be the
+  person's („Nordwind Handel | Max Beispiel“, „Nordwind (Erika)“, „Nordwind Handel (Erika
+  Mustermann)“), both are masked and `label-name-unclear` names the entry; a side holding a
+  role's word, a meeting tool's or an organisation's word („Disposition Nordwind“, „Nordwind
+  Handel GmbH“) is taken only when nothing else may be the person (so the role check sees a role
+  „Erika“ for „Gast (Erika Mustermann)“).
 - **Noun positions**: a listed surname stays after an indefinite article or „im“, „ins“, „am“,
   „ans“, „zum“, directly or with one lower-case adjective between („im Lager“, „ins neue Lager“,
   „ein Lager“, „zum Beispiel“, „am nächsten Lager“), and `part-common` names the entry. A given
-  name is always replaced, and so is any part after „am besten“ (a superlative), „zum einen“,
-  „zum anderen“, „ein bisschen“, „außer“, „namens“, „ein gewisser“, „im übrigen“.
+  name (and a speaker label of one word) stays only after „im“ and „ins“, where no person's
+  name stands („im Mai“, „im Jan.“, „Im August“, „im Ernst“); any part is replaced after „am
+  besten“ (a superlative), „zum einen“, „zum anderen“, „ein bisschen“, „außer“, „namens“, „ein
+  gewisser“, „im übrigen“.
 - **Abbreviations**: „Max.“ and „Min.“ stay before a lower-case number word („Max. drei Tage“)
-  and before a digit at a sentence's start („Wie lange? Max. 3 Tage“); `part-common` names the
-  entry.
+  and at a sentence's start before a quantity its clause holds alone: a number or range, nouns,
+  units, prepositions, articles, then a clause's end within 60 characters („Wie lange? Max. 3
+  Tage.“, „Max. 3 Tage im Wareneingang“, „Max. 50 kg pro Palette.“); before a verb it is a name
+  („Hm. Max. 3 Leute helfen ihm.“). `part-common` names the entry.
 - **Roles**: a role that holds a name part of the file (in any case, also its own label's), a
   `mask` word or a title with a name („Vertretung von Herrn Kowalski“) is refused (`role-name`),
   since roles head every segment unmasked. A label that holds its own role („Mustermann,
   Lagerleitung“) takes `parts: false` and its name under its `names`.
 - **File names and source ids** holding a name, also as a genitive („erikas-notizen“), in joined
-  capitals („ErikaMustermann“) or as a `mask` word, are refused.
+  capitals („ErikaMustermann“, „ERIKAMustermann“) or as a `mask` word, are refused; a label's
+  words that name no person alone (a one-word „Interview“, „Lager“, „Sprecher 1“, a label with
+  `parts: false`) do not count.
+- **The role file's limits**: a transcript with more new speakers than a role file lists (200,
+  labels of 200 characters, 256 KB) is refused `too-large` before the role file is written or
+  extended, so no run is left refusing an over-long role file.
 
 Known limits that stay unmasked (the consultant looks before the agent reads and lists the name or
 omits the segment):
@@ -153,23 +175,35 @@ omits the segment):
   masked whatever its length);
 - a listed surname that is also a noun right after an article or „im“, „zum“ … used as a pronoun
   („Das hat einer Lager gesagt“) or colloquially („zum Lager“ for a person);
-- „Max.“ ending a sentence before one that starts with a digit („Wer zählt? Max. 3 Leute
-  helfen“).
+- „Max.“ ending a sentence before one that is only a quantity („Wer zählt? Max. 3 Leute.“);
+- a person whose display name is one word that names a place („Halle“ alone; „Lager - Erika“
+  takes „Erika“): `label-name-unclear` names the entry, and its own label under its `names`
+  masks the word.
 
 Replaced although no name (the safe side; the warning named says where to look):
 
-- a given name that is also a word, in a noun position („im Ernst“ for a listed „Ernst“, with
-  `part-common`), and a surname that is also a noun after „am besten“ or „zum einen“;
+- a given name or a one-word speaker label that is also a word, in a noun position other than
+  after „im“ and „ins“ („am Kai 3“ for a listed „Kai“, „Ende Mai“, „Ein Kühlhaus reicht“ for a
+  label „Kühlhaus“ not on the list of places), with `part-common`, since „das liegt am Max“ and
+  „eine Jana aus dem Einkauf“ name a person; and a surname that is also a noun after „am
+  besten“ or „zum einen“;
 - a name part in capitals that is also an acronym („EVA-Prinzip“ for a listed „Eva Lange“),
   with `part-common`, and a capitalised word whose transliteration is a listed name part („Weiß
   ich nicht“ at a sentence's start for a listed „Erika Weiss“);
 - „Max“ before a number without the period („Max 3 Tage“: a dative name reads the same, „Gib
-  Max 3 Tage“), and „Max.“ inside a sentence before a digit („fasst Max. 200 Paletten“, with
-  `part-common`);
+  Max 3 Tage“), „Max.“ inside a sentence before a digit („fasst Max. 200 Paletten“), and „Max.“
+  before a quantity its sentence goes on after with a verb („Max. 200 Paletten passen rein.“),
+  with `part-common`;
 - the further side of an unclear label (an organisation's words such as „Nordwind Handel“ of
-  „Nordwind Handel | Max Beispiel“, a room's name), and the one word in brackets after a meeting
-  tool's word („Miragon“ of „Interview (Miragon)“ without `parts: false`), with
-  `label-name-unclear`.
+  „Nordwind Handel | Max Beispiel“, of „Erika Mustermann (Nordwind Handel)“ without „GmbH“ or of
+  „Erika (Nordwind)“), the one word in brackets after a meeting tool's word or a place
+  („Miragon“ of „Interview (Miragon)“ without `parts: false`, „Nordwind“ of „Lager (Nordwind)“),
+  and a label that is only an organisation („Nordwind Handel GmbH“), with
+  `label-name-unclear`;
+- a place's word in a side that holds another word („Büro“ and „Hamburg“ of „Büro Hamburg (Erika
+  Mustermann)“, „Lager“ of „Lager Erika“: either may be the person's name), outside „im“ and
+  „ins“ („das Büro“, „das Lager ist voll“), with `label-name-unclear` where a bracket names a
+  person too.
 
 ## The owner's samples: what each should show
 

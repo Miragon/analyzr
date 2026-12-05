@@ -313,6 +313,111 @@ export const ORG_WORDS: readonly string[] = [
   'company',
 ];
 
+/**
+ * A meeting tool's words for a room (lower case, among {@link GENERIC_WORDS}): a side starting with
+ * one names the room („Konferenzraum Nordhafen“, „Raum Elbe“), not a person; a genitive before it
+ * names the owner („Erikas Raum“).
+ */
+export const ROOM_WORDS: readonly string[] = [
+  'raum',
+  'room',
+  'besprechungsraum',
+  'konferenzraum',
+  'meetingraum',
+];
+
+/**
+ * A company's functions and places (lower case; compared by {@link nameKey}): a label, side or
+ * bracket whose name words are all such words names a shared account, a team or a place
+ * („Lager“, „Teilnehmer (Einkauf)“, „Leitstand (Jana Beispiel)“, „Halle 3“), not a person, so its
+ * words are no name parts. Only words no person is called by alone; a name that holds another
+ * word stays a name („Thomas Lager“, „Lager Erika“, and so „Büro Hamburg“ too).
+ */
+export const PLACE_WORDS: readonly string[] = [
+  'einkauf',
+  'verkauf',
+  'vertrieb',
+  'versand',
+  'lager',
+  'lagerhalle',
+  'zentrallager',
+  'logistik',
+  'disposition',
+  'produktion',
+  'fertigung',
+  'montage',
+  'wareneingang',
+  'warenausgang',
+  'kommissionierung',
+  'inventur',
+  'buchhaltung',
+  'controlling',
+  'finanzen',
+  'rechnungswesen',
+  'verwaltung',
+  'personal',
+  'personalabteilung',
+  'geschäftsführung',
+  'geschäftsleitung',
+  'vorstand',
+  'sekretariat',
+  'empfang',
+  'zentrale',
+  'pforte',
+  'leitstand',
+  'leitstelle',
+  'werkstatt',
+  'instandhaltung',
+  'qualitätssicherung',
+  'entwicklung',
+  'technik',
+  'kundenservice',
+  'service',
+  'support',
+  'hotline',
+  'helpdesk',
+  'marketing',
+  'beschaffung',
+  'halle',
+  'büro',
+  'kantine',
+  'rampe',
+  'werk',
+  'standort',
+  'filiale',
+  'niederlassung',
+  'labor',
+  'poststelle',
+  'warehouse',
+  'shipping',
+  'purchasing',
+  'sales',
+  'finance',
+  'accounting',
+  'logistics',
+  'production',
+  'office',
+  'reception',
+  'operations',
+];
+
+const ROOM_KEYS: ReadonlySet<string> = new Set(ROOM_WORDS.map((w) => nameKey(w)));
+const PLACE_KEYS: ReadonlySet<string> = new Set(PLACE_WORDS.map((w) => nameKey(w)));
+
+/**
+ * Whether `text` (a label, a side or a bracket of one) names a room, a company's function or a
+ * place rather than a person: its first word is one of {@link ROOM_WORDS} (what follows names the
+ * room: „Konferenzraum Nordhafen“), or it holds name words and all are {@link PLACE_WORDS}
+ * („Lager“, „Halle 3“, „Besprechungsraum Wareneingang“).
+ */
+export function isPlace(text: string): boolean {
+  const first = wordsOf(text)[0];
+  if (first === undefined) return false;
+  if (ROOM_KEYS.has(nameKey(first.value))) return true;
+  const words = nameWordsOf(text);
+  return words.length > 0 && words.every((w) => PLACE_KEYS.has(nameKey(w)));
+}
+
 /** A name in a label: its text as written, and what it is. */
 export interface LabelName {
   /** As written („Mustermann, Erika“, „Erika Mustermann“). */
@@ -331,13 +436,18 @@ export interface LabelNames {
   names: LabelName[];
   /**
    * The name parts, each once, in order: the words of three letters or more, no title, particle,
-   * meeting tool's or organisation's word; `given` for a given name (every word of the person's
-   * name but the surname, a nickname, a name of one word).
+   * meeting tool's or organisation's word; `given` for a given name (every word of a name but its
+   * surname, a nickname, a name of one word).
    */
   parts: { part: string; given: boolean }[];
   /** Whether a name holds a word of two letters („Li“ of „Wei Li“), never masked alone. */
   short: boolean;
-  /** Whether a further side or bracket was taken as a name besides the person's own. */
+  /**
+   * Whether the person is unclear: a further side or bracket was taken as a name besides the
+   * person's own, the person is one word in brackets („Interview (Miragon)“), or the label names a
+   * room, a function or an organisation only („Lager“, „Teilnehmer (Einkauf)“), so no word of it
+   * is masked as a name.
+   */
   unclear: boolean;
 }
 
@@ -377,6 +487,15 @@ function nameWordsOf(text: string): string[] {
   return out;
 }
 
+/**
+ * Whether a label of one word is its own name part (Zoom's „Max“, „Bo“, „O'Brien“): letters only
+ * (inner apostrophes allowed), two or more, and no title, particle, meeting tool's or
+ * organisation's word, no room, function or place ({@link isPlace}: „Lager“, „Einkauf“).
+ */
+export function isOneWordName(word: string): boolean {
+  return NAME_WORD.test(word) && letters(word) >= 2 && !noNameWord(lower(word)) && !isPlace(word);
+}
+
 /** A guest shown by an e-mail address: its local part („erika.mustermann“ → „erika mustermann“). */
 function localPart(side: string): string {
   const at = side.indexOf('@');
@@ -386,15 +505,24 @@ function localPart(side: string): string {
 /**
  * The names `label` holds. The person is the first side (before `|`, ` - `, ` – `, ` — `, ` / `)
  * that holds a name word, without its brackets (an organisation, „Extern“, „Gast“), „Mustermann,
- * Erika“ as it is; when no side holds one („Gast (Erika Mustermann)“), the bracket that looks
- * like a name. To be safe, and with `unclear` set, further names are taken too: a bracket that
- * looks like a name after a room or a device („Konferenzraum Nordhafen (Erika Mustermann)“), a
- * further side that looks like a name of two words or more („Nordwind Handel | Max Beispiel“),
- * or of one word when the person's is one word too („Lager - Erika“); never a side holding a
- * word of `roleWords` (the role file's roles, by {@link nameKey}), a meeting tool's or an
- * organisation's word („Max Mustermann | Disposition Nordwind“ with the role „Disposition“).
- * To verify with the owner's samples: the label shapes of Teams, Zoom and Webex (M6 S6 §3.4,
- * decision 31 (4)).
+ * Erika“ as it is; never a side that names a room, a function or a place ({@link isPlace}:
+ * „Lager“, „Leitstand“, „Halle 3“, „Konferenzraum Nordhafen“) or holds an organisation's word
+ * („Nordwind Handel GmbH“) or a word of `roleWords` (the role file's roles, by {@link nameKey});
+ * when no side may be the person („Gast (Erika Mustermann)“, „Leitstand (Jana Beispiel)“), the
+ * bracket that looks like a name. To be safe, and with `unclear` set, further names are taken
+ * too: a bracket that looks like a name after a device or a name of one word („Max's iPhone
+ * (Erika Mustermann)“, „Nordwind (Erika)“), a further side that looks like a name of two words
+ * or more („Nordwind Handel | Max Beispiel“), or of one word when the person's is one word too
+ * („Nordwind - Erika“), and a bracket of two words or more after a side of two words or more
+ * („Nordwind Handel (Erika Mustermann)“ without „GmbH“; „Erika Mustermann (Nordwind Handel)“
+ * reads the same, so the organisation is masked too), unless the side is a directory's „Last,
+ * First“; never a side or bracket naming a place or holding a meeting tool's, an
+ * organisation's or a role's word („Max Mustermann | Disposition Nordwind“). When nothing else
+ * may be the person, a side holding an organisation's or a role's word is taken after all
+ * (`unclear`: „Mustermann GmbH“ may be the speaker's own firm, and the role check then sees a
+ * role „Erika“ for „Gast (Erika Mustermann)“); a label naming only a place („Lager“,
+ * „Teilnehmer (Einkauf)“) has no name and is `unclear`. To verify with the owner's samples: the
+ * label shapes of Teams, Zoom and Webex (M6 S6 §3.4, decision 31 (4)).
  */
 export function labelNames(label: string, roleWords: ReadonlySet<string> = new Set()): LabelNames {
   let s = cleanLabel(label);
@@ -416,13 +544,17 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
   const named = (text: string) => nameWordsOf(text).some((w) => letters(w) >= 2);
   const hasWordOf = (text: string, list: readonly string[]) =>
     wordsOf(text).some((w) => list.includes(lower(w.value)));
-  /** A text that looks like a person's name only: no tool's, organisation's or role's word. */
-  const personal = (text: string) =>
-    named(text) &&
-    !hasWordOf(text, GENERIC_WORDS) &&
-    !hasWordOf(text, ORG_WORDS) &&
-    !wordsOf(text).some((w) => roleWords.has(nameKey(w.value))) &&
+  const capitalised = (text: string) =>
     wordsOf(text).every((w) => /^\p{Lu}/u.test(w.value) || PARTICLES.includes(lower(w.value)));
+  /** A side that may be the person: a name word, no place, no organisation's or role's word. */
+  const candidate = (text: string) =>
+    named(text) &&
+    !isPlace(text) &&
+    !hasWordOf(text, ORG_WORDS) &&
+    !wordsOf(text).some((w) => roleWords.has(nameKey(w.value)));
+  /** A text that looks like a person's name only: no meeting tool's word either, capitalised. */
+  const personal = (text: string) =>
+    candidate(text) && !hasWordOf(text, GENERIC_WORDS) && capitalised(text);
 
   const names: LabelName[] = [];
   let unclear = false;
@@ -432,19 +564,46 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
     names.push({ text, spoken, kind });
     if (kind === 'other') unclear = true;
   };
-  const first = sides.findIndex(named);
-  const inBrackets = brackets.filter((b) => !b.nickname && personal(b.text));
+  const free = brackets.filter((b) => !b.nickname);
+  const inBrackets = free.filter((b) => personal(b.text));
+  let first = sides.findIndex(candidate);
   const side = sides[first];
-  if (side === undefined && inBrackets[0] !== undefined) {
-    // the person in brackets after a meeting tool's word („Gast (Erika Mustermann)“); one word
-    // there („Interview (Miragon)“) may as well be an organisation
+  if (side !== undefined) {
+    add(side, 'primary');
+    const own = nameWordsOf(side).length;
+    for (const b of inBrackets) {
+      // a device or a name of one word with a name in brackets, or two words with two more
+      // („Nordwind Handel (Erika Mustermann)“): both may be the person's; a directory's „Last,
+      // First“ is the person
+      const n = nameWordsOf(b.text).length;
+      if (hasWordOf(side, GENERIC_WORDS) || own <= 1 || (n >= 2 && !COMMA_NAME.test(side))) {
+        add(b.text, 'other');
+      }
+    }
+  } else if (inBrackets[0] !== undefined) {
+    // the person in brackets after a meeting tool's word or a place („Gast (Erika
+    // Mustermann)“, „Leitstand (Jana Beispiel)“); one word there („Interview (Miragon)“) may as
+    // well be an organisation
     add(inBrackets[0].text, 'primary');
     if (wordsOf(inBrackets[0].text).length === 1) unclear = true;
     for (const b of inBrackets.slice(1)) add(b.text, 'other');
-  } else if (side !== undefined) {
-    add(side, 'primary');
-    // a room or a device with a name in brackets: both may be the person's
-    if (hasWordOf(side, GENERIC_WORDS)) for (const b of inBrackets) add(b.text, 'other');
+  } else {
+    // nothing else may be the person: a side or bracket holding an organisation's or a role's
+    // word is taken after all; a place never
+    first = sides.findIndex((x) => named(x) && !isPlace(x));
+    const bracket = free.find(
+      (b) =>
+        named(b.text) &&
+        !isPlace(b.text) &&
+        !hasWordOf(b.text, ORG_WORDS) &&
+        !hasWordOf(b.text, GENERIC_WORDS) &&
+        capitalised(b.text),
+    );
+    const fallback = sides[first] ?? bracket?.text;
+    if (fallback !== undefined) add(fallback, 'primary');
+    if (fallback !== undefined || sides.some(isPlace) || free.some((b) => isPlace(b.text))) {
+      unclear = true;
+    }
   }
   const own = names[0] === undefined ? 0 : nameWordsOf(names[0].text).length;
   sides.forEach((x, i) => {
@@ -467,8 +626,8 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
         if (length === 2 && !hasWordOf(n.text, GENERIC_WORDS)) short = true;
         continue;
       }
-      const given =
-        n.kind === 'nickname' || (n.kind === 'primary' && (words.length === 1 || w !== surname));
+      // every name taken may be the person's: its given names are always replaced
+      const given = n.kind === 'nickname' || words.length === 1 || w !== surname;
       const known = parts.find((p) => lower(p.part) === lower(w));
       if (known === undefined) parts.push({ part: w, given });
       else known.given ||= given;
