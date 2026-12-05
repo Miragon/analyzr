@@ -23,6 +23,8 @@ import {
 } from '../src/transcript/labels.ts';
 import { NO_ROLES } from '../src/transcript/roles.ts';
 import { buildTurns, NO_SPEAKER, NOTES_ROLE } from '../src/transcript/segments.ts';
+import { textTimingStart } from '../src/transcript/cues.ts';
+import { prepare } from '../src/transcript/prep.ts';
 import { classify } from '../src/transcript/speakers.ts';
 import { parseNotes, parseText } from '../src/transcript/text.ts';
 
@@ -232,7 +234,10 @@ describe('the text line shapes', () => {
       'Sabine Musterfrau hat die Transkription beendet',
     ].join('\n');
     const read = parseText(text);
-    expect(read.dropped).toBe(5);
+    // the two system lines; the header's three lines go when no speaker is among them
+    expect(read.dropped).toBe(2);
+    expect(read.units.filter((u) => u.header === true)).toHaveLength(3);
+    expect(classify(read.units, roles(ROLES)).dropped).toBe(3);
     const t = turns(text, ROLES);
     expect(t).toEqual({
       turns: [
@@ -283,7 +288,8 @@ describe('the text line shapes', () => {
     expect(isLooseLabel('Ja, genau.')).toBe(false);
     expect(isLooseLabel('Uhr')).toBe(false);
     expect(isLooseLabel('1. Schritt')).toBe(false);
-    expect(isLooseLabel('a b c d e f g h i j k l m')).toBe(false);
+    // any number of words is read (whether it is a candidate decides speakers.ts)
+    expect(isLooseLabel('a b c d e f g h i j k l m')).toBe(true);
     expect(writtenTime('0:03')).toBe('00:03');
     expect(writtenTime('1:02:03.500')).toBe('01:02:03');
   });
@@ -594,5 +600,319 @@ describe('labels', () => {
       true,
       false,
     ]);
+  });
+});
+
+describe('labels in strong positions, cue numbers, headers and timing lines', () => {
+  /** Labels a reader used to pass into the text (R15, R30, F2): each must stop prep whole. */
+  const ODD_LABELS = [
+    'jana.beispiel@nordwind-handel.de',
+    'jana.beispiel@nordwind-handel.example',
+    'Erika Mustermann - nordwind-handel.de',
+    'Hans Beispiel M.A.',
+    'Dr. Erika Mustermann, LL.M.',
+    'Mustermann, Jana, Dipl.-Ing.',
+    '01 - Otto Normalverbraucher',
+    'Petra Probe (Nordwind Handel GmbH & Co. KG) - Leitung Lager und Versand, Standort Nordhafen-Süd, Halle 3',
+    'Klara Test!',
+    'Dr. Erika Mustermann?',
+    'Erika Mustermann (Lager: Versand)',
+  ];
+
+  it('reads a label in a strong position whatever it looks like, whole, and starts its turn once listed', () => {
+    // R15, R30, F2: a domain, a degree, a numbered name, 15 words, a final `!` or `?`, a colon
+    // in brackets (never cut at it)
+    for (const label of ODD_LABELS) {
+      for (const line of [
+        `[00:00:09] ${label}: Ich zähle.`,
+        `00:00:09 ${label}: Ich zähle.`,
+        `${label} (00:00:09): Ich zähle.`,
+        `[${label}] 10:02:15\nIch zähle.`,
+        `0:0:9.0 --> 0:0:12.0\n${label}: Ich zähle.`,
+      ]) {
+        const text = `Erika Mustermann: Ja.\n${line}\nErika Mustermann: Gut.`;
+        expect(classify(parseText(text).units, roles(ROLES)).unmapped, line).toEqual([label]);
+        const listed = roles(
+          ROLES.replace(
+            'notSpeakers:',
+            `  ${JSON.stringify(label)}:\n    role: Inventurleitung\nnotSpeakers:`,
+          ),
+        );
+        const c = classify(parseText(text).units, listed);
+        expect(
+          buildTurns(c.units).map((t) => [t.role, t.text]),
+          line,
+        ).toEqual([
+          ['Lagerleitung', 'Ja.'],
+          ['Inventurleitung', 'Ich zähle.'],
+          ['Lagerleitung', 'Gut.'],
+        ]);
+      }
+    }
+    // a colon outside brackets ends the label, as before: „Erika: um (10:30): …“ is Erika's
+    expect(shapes('Erika: Das war um (10:30): wichtig.')[0]?.slice(0, 3)).toEqual([
+      'prefix',
+      'Erika',
+      'Das war um (10:30): wichtig.',
+    ]);
+    // a line whose brackets never close keeps the colon it had (fails closed: a candidate)
+    expect(shapes('[00:00:09] Erika (Lager: Versand ohne Ende')[0]?.slice(0, 2)).toEqual([
+      'prefix',
+      'Erika (Lager',
+    ]);
+  });
+
+  it('takes every label of Teams’ Word export as a candidate, also beside a single listed speaker', () => {
+    // P2: `Name   0:03` whatever the label, in the file's speaker shape …
+    for (const label of ODD_LABELS) {
+      const teams = [
+        'Erika Mustermann   0:03',
+        'Guten Morgen.',
+        '',
+        'Max Mustermann   0:06',
+        'Hallo.',
+        '',
+        `${label}   0:09`,
+        'Ich zähle.',
+      ].join('\n');
+      expect(classify(parseText(teams).units, roles(ROLES)).unmapped, label).toEqual([label]);
+      // … and in a file too short for one, beside a listed speaker's line (time on the next line too)
+      const short = `Erika Mustermann   0:03\nGuten Morgen.\n\n${label}   0:09\nIch zähle.`;
+      expect(classify(parseText(short).units, roles(ROLES)).unmapped, label).toEqual([label]);
+      const broken = `Erika Mustermann\n0:03\nGuten Morgen.\n\n${label}\n0:09\nIch zähle.`;
+      expect(classify(parseText(broken).units, roles(ROLES)).unmapped, label).toEqual([label]);
+    }
+    // a sentence in it with a time at its end and nothing after it stays text
+    expect(
+      turns('Erika Mustermann   0:03\nDer LKW kommt um 10:30\n\nMax Mustermann   0:09\nGut.', ROLES)
+        .unmapped,
+    ).toEqual([]);
+  });
+
+  it('takes a name said once on a bare line as a candidate when a listed speaker stands on one (R15)', () => {
+    const yaml = ROLES.replace(
+      'speakers:\n',
+      'speakers:\n  "Interview":\n    role: Moderation\n    parts: false\n',
+    );
+    const text =
+      'Interview\nWer prüft den Wareneingang?\nErika Mustermann\nDas mache ich mit dem Lager.';
+    const only = roles(yaml.replace(/ {2}"Erika Mustermann":\n {4}role: Lagerleitung\n/u, ''));
+    expect(classify(parseText(text).units, only).unmapped).toEqual(['Erika Mustermann']);
+    expect(turns(text, yaml).turns).toEqual([
+      ['Moderation', 'Wer prüft den Wareneingang?'],
+      ['Lagerleitung', 'Das mache ich mit dem Lager.'],
+    ]);
+    // a sentence on a line of its own stays text there
+    expect(classify(parseText(`${text}\nGut so.\nDanke.`).units, only).unmapped).toEqual([
+      'Erika Mustermann',
+    ]);
+  });
+
+  it('keeps a cue’s last line that is a number: a cue number only after a blank line or the number before', () => {
+    // regression 2: Teams' older export, „12“ and „40“ are answers
+    const text = [
+      '0:0:0.0 --> 0:0:3.420',
+      'Interview (Miragon)',
+      'Wie viele Tore habt ihr an der Rampe?',
+      '',
+      '0:0:3.420 --> 0:0:5.100',
+      'Erika Mustermann',
+      '12',
+      '',
+      '0:0:5.100 --> 0:0:8.000',
+      'Interview (Miragon)',
+      'Und wie viele LKW pro Tag?',
+      '',
+      '0:0:8.000 --> 0:0:12.000',
+      'Erika Mustermann',
+      'Im Schnitt',
+      '40',
+      '0:0:12.000 --> 0:0:13.000',
+      'Interview (Miragon)',
+      'Danke.',
+    ].join('\n');
+    const yaml = ROLES.replace(
+      'speakers:\n',
+      'speakers:\n  "Interview (Miragon)":\n    role: Moderation\n    parts: false\n',
+    );
+    expect(turns(text, yaml)).toEqual({
+      turns: [
+        ['Moderation', 'Wie viele Tore habt ihr an der Rampe?'],
+        ['Lagerleitung', '12'],
+        ['Moderation', 'Und wie viele LKW pro Tag?'],
+        ['Lagerleitung', 'Im Schnitt 40'],
+        ['Moderation', 'Danke.'],
+      ],
+      unmapped: [],
+    });
+    // cue numbers after a blank line, or counting on without one, are no text
+    const numbered = [
+      '1',
+      '0:0:0.0 --> 0:0:3.420',
+      'Interview (Miragon)',
+      'Wie beginnt der Wareneingang?',
+      '2',
+      '0:0:3.420 --> 0:0:8.100',
+      'Erika Mustermann',
+      'Mit dem Avis.',
+      '',
+      '7',
+      '0:0:8.100 --> 0:0:9.000',
+      'Erika Mustermann',
+      'Danach zählen wir.',
+    ].join('\n');
+    expect(turns(numbered, yaml).turns).toEqual([
+      ['Moderation', 'Wie beginnt der Wareneingang?'],
+      ['Lagerleitung', 'Mit dem Avis. Danach zählen wir.'],
+    ]);
+  });
+
+  it('reads a schedule with an arrow as text, never as a cue timing (regression 3)', () => {
+    expect(textTimingStart('0:0:3.420 --> 0:0:8.100')).toBe('00:00:03');
+    expect(textTimingStart('00:00:01.000 --> 00:00:03.000 align:start')).toBe('00:00:01');
+    expect(textTimingStart('00:01.000 --> 00:03.000')).toBe('00:00:01');
+    for (const line of [
+      '8:00 --> 10:00 Wareneingang',
+      '08:00 --> 10:00',
+      '0:0:3.420 --> 0:0:8.100 Wareneingang, danach Inventur',
+      'Wareneingang --> Einlagerung',
+    ]) {
+      expect(textTimingStart(line), line).toBeNull();
+    }
+    const text = [
+      'Erika Mustermann   0:03',
+      'Wie ist der Zeitplan?',
+      '',
+      'Max Mustermann   0:09',
+      'So sieht es aus:',
+      '8:00 --> 10:00 Wareneingang',
+      'Danach machen wir die Inventur.',
+      '',
+      'Erika Mustermann   0:20',
+      'Danke.',
+    ].join('\n');
+    expect(parseText(text).timings).toBe(0);
+    expect(turns(text, ROLES).turns).toEqual([
+      ['Lagerleitung', 'Wie ist der Zeitplan?'],
+      [
+        'Disposition',
+        'So sieht es aus: 8:00 --> 10:00 Wareneingang Danach machen wir die Inventur.',
+      ],
+      ['Lagerleitung', 'Danke.'],
+    ]);
+  });
+
+  it('keeps the speech before a restarted transcription; drops a header only without a speaker in it (regression 1)', () => {
+    const yaml = ROLES.replace(
+      'speakers:\n',
+      'speakers:\n  "Interview":\n    role: Moderation\n    parts: false\n',
+    );
+    // bare lines, the start line after a first exchange (its stop line missing)
+    const bare = [
+      'Interview',
+      'Wie läuft der Wareneingang?',
+      'Erika Mustermann',
+      'Mit dem Avis vom Vortag.',
+      '',
+      'Erika Mustermann hat die Transkription gestartet',
+      '',
+      'Interview',
+      'Und dann?',
+      'Erika Mustermann',
+      'Dann prüfen wir an der Rampe.',
+    ].join('\n');
+    const c = classify(parseText(bare).units, roles(yaml));
+    expect(c.dropped).toBe(0);
+    expect(buildTurns(c.units).map((t) => [t.role, t.text])).toEqual([
+      ['Moderation', 'Wie läuft der Wareneingang?'],
+      ['Lagerleitung', 'Mit dem Avis vom Vortag.'],
+      ['Moderation', 'Und dann?'],
+      ['Lagerleitung', 'Dann prüfen wir an der Rampe.'],
+    ]);
+    // without a role file its speakers are candidates there, so the lines stay too
+    expect(classify(parseText(bare).units, NO_ROLES)).toMatchObject({
+      dropped: 0,
+      unmapped: ['Interview', 'Erika Mustermann'],
+    });
+    // the name and its time on lines of their own, paused and restarted: every turn stays, the
+    // header before the first start line goes
+    const teams = [
+      'Lager-Interview',
+      '27. Oktober 2026, 09:02',
+      '',
+      'Erika Mustermann hat die Transkription gestartet',
+      '',
+      'Erika Mustermann',
+      '0:03',
+      'Wie läuft der Wareneingang?',
+      '',
+      'Max Mustermann',
+      '0:09',
+      'Das Avis kommt am Vortag.',
+      '',
+      'Erika Mustermann hat die Transkription angehalten',
+      '',
+      'Erika Mustermann hat die Transkription gestartet',
+      '',
+      'Erika Mustermann',
+      '5:03',
+      'Danach zählen wir nach.',
+    ].join('\n');
+    const read = parseText(teams);
+    expect(read.dropped).toBe(3);
+    const t = classify(read.units, roles(ROLES));
+    expect(t).toMatchObject({ dropped: 2, unmapped: [] });
+    expect(buildTurns(t.units).map((x) => [x.role, x.text])).toEqual([
+      ['Lagerleitung', 'Wie läuft der Wareneingang?'],
+      ['Disposition', 'Das Avis kommt am Vortag.'],
+      ['Lagerleitung', 'Danach zählen wir nach.'],
+    ]);
+    // a header of more than five lines is no header: it stays text
+    const long = `a\nb\nc\nd\ne\nf\nErika Mustermann hat die Transkription gestartet\nErika Mustermann   0:03\nJa.`;
+    expect(parseText(long).units.some((u) => u.header === true)).toBe(false);
+  });
+
+  it('reads system lines, long label lines and many brackets in linear time (F15, P3)', () => {
+    const mb = 1024 * 1024;
+    const rep = (unit: string) => unit.repeat(Math.ceil(mb / unit.length));
+    for (const [name, text] of [
+      [
+        // (each start line looked at every unit before it)
+        'system lines after text',
+        `${'x\n'.repeat(mb / 8)}[00:00:01] Erika Mustermann: Hallo\n${'A hat die Transkription gestartet\n'.repeat(mb / 45)}`,
+      ],
+      ['an unclosed bracket and colons', `[00:00:01] ${rep('(a: ')}`],
+      ['brackets and a colon at the end', `[00:00:01] ${rep('(a) ')}: x`],
+      ['a label line of words', `${rep('Erika ')}  0:03\nJa.`],
+      ['a paren time without colon', `${rep('a (10:30) ')}`],
+      ['numbered lines before timings', rep('7\n0:0:1.0 --> 0:0:2.0\nx\n')],
+      ['a timing line with settings', `0:0:1.0 --> 0:0:2.0 ${rep('a:b ')}X`],
+      ['bare names before times', rep('Erika Mustermann\n0:03\nJa.\n\n')],
+    ] as const) {
+      const started = performance.now();
+      classify(parseText(text).units, roles(ROLES));
+      expect(performance.now() - started, name).toBeLessThan(3_000);
+    }
+    // own notes: the check for a transcript in them reads the text as one
+    for (const [name, text] of [
+      ['paragraphs', rep('Wir buchen den Wareneingang, Ziel: zwei Tage.\n\n')],
+      ['speaker lines', rep('Erika Mustermann   0:03\nJa.\n\n')],
+    ] as const) {
+      const started = performance.now();
+      try {
+        prepare({
+          text,
+          inputHmac: 'x',
+          key: new Uint8Array(32),
+          format: 'notes',
+          roles: roles(ROLES),
+          sourceId: 'src-x',
+          date: null,
+        });
+      } catch {
+        // (refused: too many paragraphs or speakers in notes, after reading them)
+      }
+      expect(performance.now() - started, name).toBeLessThan(3_000);
+    }
   });
 });

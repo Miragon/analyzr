@@ -123,32 +123,54 @@ The five shapes hold the same cues, so they agree; edit all five together.
 
 A label in a speaker's position that the role file does not list either stops `prep`
 (`unmapped-speakers`, appended to `roles.yaml`) or stays text. It always stops in a **strong**
-position, whatever it looks like (lower-case `jana.beispiel`, a long „Name (Firma GmbH & Co. KG) -
-Funktion“, `[Gast]`, „erika m.“, a phone number `+49 30 23125001` of a participant who dialled
-in): a Zoom cue's first line, `[hh:mm:ss] Name:`, `hh:mm:ss Name:` (with seconds), `Name
-(hh:mm:ss):`, Zoom's `[Name] 10:02:15`, the line after a `-->` timing line, a WebVTT voice or a
-Webex id. It also stops in the file's **speaker shape** (the shape most of its speakers use:
-`Name   0:03` of Teams' Word export, `Name: text` of Google Meet, a bare name line). A listed
-label of any length starts its speaker's turn. Text read as own notes (below `transcripts/notes/`
-or `--format notes`) that holds a transcript's speakers or timing lines is refused
-(`speakers-in-notes`): notes keep every label.
+position, whatever it looks like (lower-case `jana.beispiel`, an e-mail address or a domain at its
+end, a long „Name (Firma GmbH & Co. KG) - Funktion“ of any number of words, `[Gast]`, „erika m.“,
+a degree „Hans Beispiel M.A.“, „Mustermann, Jana, Dipl.-Ing.“, Zoom's numbered „01 - Otto
+Normalverbraucher“, a final `!` or `?`, a phone number `+49 30 23125001` of a participant who
+dialled in): a Zoom cue's first line (`Name: text`, or `Name:` alone), `[hh:mm:ss] Name:`,
+`hh:mm:ss Name:` (with seconds), `Name (hh:mm:ss):`, Zoom's `[Name] 10:02:15`, the line after a
+`-->` timing line, a WebVTT voice or a Webex id. There the label runs to the first `: ` outside
+brackets, so „Erika Mustermann (Lager: Versand)“ is appended whole; a label longer than the role
+file's 200 characters stops `prep` with `label-too-long` (shorten it in the transcript). It also
+stops in the file's **speaker shape** (the shape most of its speakers use: `Name   0:03` of
+Teams' Word export, also with the time on the next line, `Name: text` of Google Meet, a bare name
+line), and in a file too short for one beside a listed speaker: any `Name   0:03` label with
+text after it once a listed speaker stands on such a line, a bare name once a listed speaker
+stands on a bare line. A listed label of any length starts its speaker's turn. Text read as own
+notes (below `transcripts/notes/` or `--format notes`) that holds a transcript's speakers is
+refused (`speakers-in-notes`): a cue timing line, a strong position, two lines `Name   0:03`
+with text after them, or two labels that look like names (a first name alone counts) and each
+recur in a speaker's position; notes keep every label.
 
 What this costs and what it leaves, pinned by `test/transcript-text.test.ts`:
 
 - **Refused, though prose** (the consultant lists the words under `notSpeakers`): in a Google
   Meet `Name: text` file every `Word: text` line („Das Problem ist: …“, „die Ware: …“); in a
-  Teams Word export an unpunctuated sentence ending in a time with more text after it („Der LKW
-  kommt um 10:30“ inside a paragraph); in a strong position any `Word:` („[10:30] Treffen: …“);
-  own notes with a stamped line („[10:30] Treffen: …“) or two full names that each recur before
-  a colon.
+  Teams Word export a sentence ending in a time with more text after it („Der LKW kommt um 10:30“
+  inside a paragraph); in a strong position any `Word:` („[10:30] Treffen: …“); in Teams' older
+  export a cue without a speaker whose first line has no final punctuation and a line after it
+  („Wie beginnt der Wareneingang“ / „bei euch im Lager?“: the first line is appended as a label);
+  a Teams header line that looks like a speaker line („Lager-Interview 09:02“); own notes with a
+  stamped line („[10:30] Treffen: …“), two agenda lines `Wort   9:00` with text after them, or
+  two capitalised words that each recur before a colon („Ziel: …“, „Offen: …“, also two full
+  names with action items).
 - **Still text, unlisted**: outside strong positions and the file's speaker shape, a label that
   neither looks like a name nor recurs („iPhone von Max: …“ or „naja: …“ on an untimed line of a
   `[hh:mm:ss] Name:` transcript, on a Zoom cue's second line, or after a Webex id line). Such a
-  label is a speaker only in a shape the file's speakers do not use, which no tool documents.
+  label is a speaker only in a shape the file's speakers do not use, which no tool documents. On
+  the line after a `-->` timing line, a label of its own ending in `!`, `?`, `,`, `;` or `…` is
+  read as the cue's text (a sentence), and a label holding `: ` outside brackets („Team: Lager“)
+  ends at it everywhere.
 - A time without seconds at a line's start („9:15 Wareneingang: …“, „10:30 kommt der LKW: …“) is
   something said: when its label is no speaker, the line stays whole and its time is no
-  segment's start. Teams' system lines („… hat die Transkription gestartet“, „… beendet“) and
-  the header before the first of them are dropped and counted (`system-lines`).
+  segment's start. A text file's cue timing line needs seconds or a fraction in both stamps and
+  nothing after them but cue settings („0:0:3.42 --> 0:0:8.1“), so a schedule („8:00 --> 10:00
+  Wareneingang“) stays text. A number right before a timing line is a cue number only after a
+  blank line or counting on from the cue number before (also in WebVTT without blank lines), so
+  a cue's last line „12“ stays its text. Teams' system lines („… hat die Transkription
+  gestartet“, „… beendet“) are dropped and counted (`system-lines`), and so is the header before
+  the first „… gestartet“ (at most five lines: title, date, duration) when none of its lines is a
+  speaker; the speech before a restarted transcription stays.
 
 ## What the masking keeps and replaces beyond the fixtures (`src/transcript/names.ts`)
 

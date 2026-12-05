@@ -214,6 +214,19 @@ describe('the WebVTT reader', () => {
       'erika m.',
       '+49 30 23125001',
       '+49 *** ***5001',
+      // R15, R30, F2: a domain at the end, 15 words, a degree, a numbered name, a final `?` or
+      // `!`, a colon in brackets (the label whole, never cut at it)
+      'jana.beispiel@nordwind-handel.de',
+      'jana.beispiel@nordwind-handel.example',
+      'Erika Mustermann - nordwind-handel.de',
+      'Jana Beispiel (Nordwind Handel GmbH & Co. KG, Standort Nordhafen, Abteilung Lager und Versand)',
+      'Hans Beispiel M.A.',
+      'Mustermann, Jana, Dipl.-Ing.',
+      '01 - Otto Normalverbraucher',
+      'Dr. Erika Mustermann?',
+      'Klara Test!',
+      'Erika Mustermann (Lager: Versand)',
+      '- Jana Beispiel',
     ]) {
       const text = zoomVtt(
         'Interview (Miragon): Wer prüft den Wareneingang?',
@@ -243,6 +256,14 @@ describe('the WebVTT reader', () => {
       turns: [['Lagerleitung', '00:00:01', 'Ja. naja: das geht zurück.']],
       unmapped: [],
     });
+    // the first line `Name:` alone, its text on the next line
+    const alone = zoomVtt('Erika Mustermann: Ja.', 'jana b.:\nUnd ich zähle.');
+    expect(vttTurns(alone, ROLES).unmapped).toEqual(['jana b.']);
+    const listed = ROLES.replace('notSpeakers:', '  "jana b.":\n    role: Inventur\nnotSpeakers:');
+    expect(vttTurns(alone, listed).turns).toEqual([
+      ['Lagerleitung', '00:00:01', 'Ja.'],
+      ['Inventur', '00:00:04', 'Und ich zähle.'],
+    ]);
   });
 
   it('reads a file with blank lines or spaces before WEBVTT as WebVTT', () => {
@@ -319,6 +340,18 @@ describe('the WebVTT reader', () => {
       ['Max Mustermann', 'id', 'Mit dem Avis.', '00:00:03'],
     ]);
     expect(vttTurns(webex, ROLES).unmapped).toEqual(['Max Mustermann']);
+    // a number as a cue's last line stays its text (W3C) unless it counts on the cue's own
+    // number (regression 5)
+    const counted =
+      'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nInterview (Miragon): Wie viele Paletten kommen pro Tag?\n00:00:03.500 --> 00:00:06.000\nErika Mustermann: Im Schnitt sind es\n120\n00:00:06.500 --> 00:00:08.000\nInterview (Miragon): Danke.\n';
+    expect(units(counted).map((u) => u.text)).toEqual([
+      'Wie viele Paletten kommen pro Tag?',
+      'Im Schnitt sind es 120',
+      'Danke.',
+    ]);
+    const numbered =
+      'WEBVTT\n1\n00:00:01.000 --> 00:00:03.000\nErika Mustermann: Im Schnitt\n3\n2\n00:00:03.500 --> 00:00:06.000\nInterview (Miragon): Und dann?\n3\n00:00:06.500 --> 00:00:08.000\nErika Mustermann: Danke.\n';
+    expect(units(numbered).map((u) => u.text)).toEqual(['Im Schnitt 3', 'Und dann?', 'Danke.']);
     // an arrow in a cue's text is no timing line
     const arrow =
       'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v Erika Mustermann>Der Ablauf:\nWareneingang --> Einlagerung</v>\n';
@@ -408,6 +441,21 @@ describe('the WebVTT reader', () => {
         start: '00:00:01',
       },
     ]);
+    // a cue of many lines (F16: each line copied the text before it)
+    const lines = `Erika Mustermann (Nordwind Handel GmbH): Hallo\n${'y\n'.repeat(512 * 1024)}`;
+    const many = performance.now();
+    const read = parseVtt(cue(lines));
+    expect(performance.now() - many).toBeLessThan(3_000);
+    expect(read?.units[0]?.text.length).toBe(5 + 2 * 512 * 1024);
+    // a first line of brackets and colons, and of words before a colon
+    for (const [name, payload] of [
+      ['brackets', `${'(a: '.repeat(260_000)}x`],
+      ['words', `${'Erika '.repeat(180_000)}: Ja.`],
+    ] as const) {
+      const started = performance.now();
+      parseVtt(cue(payload));
+      expect(performance.now() - started, name).toBeLessThan(3_000);
+    }
     // the tags as before: one with a class and an annotation, a class with no `<` in it
     expect(cueText('<c.a.b x y>eins</c> <v.loud Max>zwei</v> <c.a<b>drei')).toBe(
       'eins zwei <c.adrei',
@@ -483,6 +531,11 @@ describe('decoding a transcript file', () => {
       expect(decodeTranscript(utf8(text)), text).toEqual({ text });
       // with or without a byte order mark alike
       expect(decodeTranscript(utf8(`\ufeff${text}`)), text).toEqual({ text });
+    }
+    // saved as Windows-1252, such a text is a wrong encoding, not audio (regression 6)
+    const cp1252 = (t: string) => new Uint8Array([...t].map((c) => c.charCodeAt(0)));
+    for (const text of ['FORMULARE für den Wareneingang\n', 'RIFFELBLECH für das Lager\n']) {
+      expect(decodeTranscript(cp1252(text)), text).toEqual({ refusal: 'encoding' });
     }
   });
 

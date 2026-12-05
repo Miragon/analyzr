@@ -434,6 +434,63 @@ describe('prep', () => {
     ]);
   });
 
+  it('stops at a label in a strong position whatever it looks like, appends it whole, and masks nothing of it after (F2, R15, R30)', async () => {
+    const w = await transcriptWorkspace();
+    const labels = [
+      'Hans Beispiel M.A.',
+      'Mustermann, Jana, Dipl.-Ing.',
+      '01 - Otto Normalverbraucher',
+      'jana.beispiel@nordwind-handel.de',
+      'Petra Probe (Nordwind Handel GmbH & Co. KG, Standort Nordhafen, Lager und Logistik Abteilung Süd)',
+      'Klara Test!',
+      'Erika Mustermann (Lager: Versand)',
+    ];
+    const roleOf = [
+      'Schulung',
+      'Rampenplanung',
+      'Gruppenraum',
+      'Inventur',
+      'Außenstelle',
+      'Prüfung',
+      'Versand',
+    ];
+    await writeFile(
+      w.input('2026-11-21-leak.txt'),
+      labels
+        .flatMap((l, i) => [
+          `[00:00:${String(i * 6 + 1).padStart(2, '0')}] Interview (Miragon): Und weiter?`,
+          `[00:00:${String(i * 6 + 3).padStart(2, '0')}] ${l}: Ich erkläre den Wareneingang.`,
+        ])
+        .join('\n'),
+    );
+    const r = swept(await prep(w, '2026-11-21-leak.txt', '--source-id', 'src-leak-01'));
+    expect(r.json).toMatchObject({ refused: 'unmapped-speakers', unmapped: 7, added: 7 });
+    expect(r.stdout).not.toMatch(/Hans|Otto|Petra|Klara|Dipl/u);
+    const file = path.join(w.transcripts, 'roles.yaml');
+    let listed = await readFile(file, 'utf8');
+    labels.forEach((l, i) => {
+      const entry = `  ${JSON.stringify(l)}:\n    role:\n`;
+      expect(listed, l).toContain(entry);
+      listed = listed.replace(entry, `  ${JSON.stringify(l)}:\n    role: ${roleOf[i] ?? ''}\n`);
+    });
+    // (no partial label: „Erika Mustermann (Lager“ is never appended)
+    expect(listed).not.toContain('"Erika Mustermann (Lager"');
+    await writeFile(file, listed);
+    const ok = swept(await prep(w, '2026-11-21-leak.txt', '--source-id', 'src-leak-01'));
+    expect(ok.json, ok.stdout).toMatchObject({ segments: 14 });
+    const out = await outputs(w, 'src-leak-01');
+    for (const f of OUTPUTS) {
+      expect(out[f], f).not.toMatch(
+        /Hans|Otto|Normalverbraucher|Petra|Probe|Klara|Dipl|M\.A\.|jana/iu,
+      );
+    }
+    expect(
+      segmentsOf(out['transcript.json'] ?? '')
+        .filter((_, i) => i % 2 === 1)
+        .map((x) => [x.role, x.text]),
+    ).toEqual(roleOf.map((role) => [role, 'Ich erkläre den Wareneingang.']));
+  });
+
   it('removes invisible characters in text and notes, so a name split by them is masked', async () => {
     const w = await transcriptWorkspace();
     await writeFile(
@@ -844,23 +901,69 @@ describe('the refusals', () => {
       w.input('notes/2026-11-02-alt.txt'),
       '0:0:0.0 --> 0:0:3.420\nMax Beispiel\nGuten Morgen.\n',
     );
+    // R53: Teams' Word export with first names, with one listed and one unlisted speaker, with the
+    // time on the next line; a `Name: text` transcript with first names
+    await writeFile(
+      w.input('notes/2026-11-02-vornamen.txt'),
+      'Erika   0:03\nGuten Morgen.\n\nMax   0:09\nIch mache die Disposition.\n\nErika   0:15\nWeiter.\n',
+    );
+    await writeFile(
+      w.input('notes/2026-11-02-gemischt.txt'),
+      'Erika Mustermann   0:03\nGuten Morgen.\n\nOtto Normalverbraucher   0:09\nIch mache die Disposition.\n',
+    );
+    await writeFile(
+      w.input('notes/2026-11-02-umbruch.txt'),
+      'Erika Mustermann\n0:03\nGuten Morgen.\n\nOtto Normalverbraucher\n0:09\nHallo.\n',
+    );
+    await writeFile(
+      w.input('notes/2026-11-02-namen.txt'),
+      'Erika: Guten Morgen.\nOtto: Ich mache die Disposition.\nErika: Das Avis kommt.\nOtto: Dann buchen wir.\n',
+    );
     for (const run of [
       prep(w, 'notes/2026-11-02-lager.txt'),
       prep(w, '2026-11-02-lager.txt', '--format', 'notes'),
       prep(w, '2026-11-02-gast.txt', '--format', 'notes'),
       prep(w, 'notes/2026-11-02-teams.txt'),
       prep(w, 'notes/2026-11-02-alt.txt'),
+      prep(w, 'notes/2026-11-02-vornamen.txt'),
+      prep(w, 'notes/2026-11-02-gemischt.txt'),
+      prep(w, 'notes/2026-11-02-umbruch.txt'),
+      prep(w, 'notes/2026-11-02-namen.txt'),
     ]) {
       const r = await refused(run, 'speakers-in-notes');
-      expect(r.stdout).not.toMatch(/Beispiel|Gast/u);
+      expect(r.stdout).not.toMatch(/Beispiel|Gast|Otto/u);
     }
     await expect(readdir(w.interviews)).rejects.toThrow();
+    // a schedule with an arrow in own notes is no cue timing (regression 3)
+    await writeFile(
+      w.input('notes/2026-11-02-plan.txt'),
+      'Begehung Lager\n\n08:00 --> 10:00 Wareneingang, danach Inventur\n\nDer Lieferschein wird geprüft.\n',
+    );
+    const plan = swept(await prep(w, 'notes/2026-11-02-plan.txt', '--source-id', 'src-plan'));
+    expect(plan.json).toMatchObject({ inputFormat: 'notes', segments: 3 });
+    expect((await outputs(w, 'src-plan'))['transcript.md']).toContain(
+      '08:00 --> 10:00 Wareneingang, danach Inventur',
+    );
     // read as a transcript, the same file stops at its speakers
     await refused(prep(w, '2026-11-02-gast.txt'), 'unmapped-speakers');
     // the format-unknown hint offers notes only for minutes without speakers
     await writeFile(w.input('protokoll.txt'), 'Wir haben über das Lager gesprochen.\n');
     const unknown = await refused(prep(w, 'protokoll.txt'), 'format-unknown');
     expect(String(unknown.json['message'])).toContain('without speakers or timestamps');
+  });
+
+  it('refuses a speaker label longer than the role file takes instead of passing it on', async () => {
+    const w = await transcriptWorkspace();
+    const long = `Jana Beispiel (${'Nordwind Handel Lager '.repeat(10).trim()})`;
+    await writeFile(
+      w.input('2026-11-22-lang.vtt'),
+      `WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\nInterview (Miragon): Wer zählt?\n\n2\n00:00:03.000 --> 00:00:04.000\n${long}: Ich.\n`,
+    );
+    const before = await readFile(path.join(w.transcripts, 'roles.yaml'), 'utf8');
+    const r = await refused(prep(w, '2026-11-22-lang.vtt'), 'label-too-long');
+    expect(r.json).toMatchObject({ long: 1 });
+    expect(r.stdout).not.toMatch(/Jana|Beispiel|Nordwind Handel Lager/u);
+    expect(await readFile(path.join(w.transcripts, 'roles.yaml'), 'utf8')).toBe(before);
   });
 
   it('refuses an unknown or mismatched format, an empty file and one too large', async () => {
@@ -877,6 +980,13 @@ describe('the refusals', () => {
     expect((await prep(w, 'protokoll.txt', '--format', 'text')).code).toBe(0);
     await writeFile(w.input('leer.txt'), ' \n\n');
     await refused(prep(w, 'leer.txt'), 'empty');
+    // a text whose first line starts with WEBVTT is read as WebVTT: no cue, and the hint says so
+    await writeFile(
+      w.input('notes/format.txt'),
+      '\nWEBVTT ist ein Format.\n\nDas Lager nutzt es.\n',
+    );
+    const vtt = await refused(prep(w, 'notes/format.txt'), 'empty');
+    expect(String(vtt.json['message'])).toContain('holds no cue');
     await writeFile(w.input('gross.txt'), Buffer.alloc(5 * 1024 * 1024 + 1, 0x61));
     await refused(prep(w, 'gross.txt'), 'too-large');
     await writeFile(w.input('lang.txt'), 'Max Mustermann: ja\n'.repeat(50_001));

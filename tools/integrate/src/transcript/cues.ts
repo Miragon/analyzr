@@ -28,6 +28,23 @@ export function timingStart(line: string): string | null {
   return start !== null && cueStart(m[2] ?? '') !== null ? start : null;
 }
 
+/**
+ * A cue timing line as a text export writes it (Teams' older Word export: `0:0:0.0 --> 0:0:3.420`):
+ * both stamps with hours, minutes and seconds or with a fraction, and nothing after them but cue
+ * settings (`align:start`). So a schedule someone wrote („8:00 --> 10:00 Wareneingang“) stays text.
+ */
+const TEXT_TIMING = /^\s*(\S+)\s+-->\s+(\S+)(?:\s+[A-Za-z]+:\S+)*\s*$/u;
+const TEXT_TIMESTAMP = /^(?:\d+:\d{1,2}:\d{1,2}(?:[.,]\d{1,7})?|\d{1,2}:\d{1,2}[.,]\d{1,7})$/u;
+
+/** The start (`hh:mm:ss`) of a text export's cue timing line ({@link TEXT_TIMING}), or `null`. */
+export function textTimingStart(line: string): string | null {
+  const m = TEXT_TIMING.exec(line);
+  if (m === null || !TEXT_TIMESTAMP.test(m[1] ?? '') || !TEXT_TIMESTAMP.test(m[2] ?? '')) {
+    return null;
+  }
+  return timingStart(`${m[1] ?? ''} --> ${m[2] ?? ''}`);
+}
+
 /** A Webex cue identifier: `1 "Erika Mustermann" (2398403)` (to verify); group 1 the label. */
 export const WEBEX_ID = /^\d+\s+"([^"]+)"(?:\s+\([^)]*\))?\s*$/u;
 /** A Teams cue identifier: `<guid>` or `<guid>/<n>-<m>`. */
@@ -37,4 +54,17 @@ const GUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?
 export function isCueId(line: string): boolean {
   const t = line.trim();
   return /^\d+$/u.test(t) || GUID_ID.test(t) || WEBEX_ID.test(t);
+}
+
+/**
+ * Whether `line`, right before a cue timing line without the blank line between them, is the
+ * next cue's identifier rather than the last line of the cue before: Teams' GUID and Webex' id
+ * line always (no one says them), a number only when it follows the cue before's number
+ * (`previous`, its identifier line) by one, so a cue whose text ends in a number („120“) keeps it.
+ */
+export function isNextCueId(line: string, previous: string | null): boolean {
+  const t = line.trim();
+  if (GUID_ID.test(t) || WEBEX_ID.test(t)) return true;
+  const before = previous?.trim() ?? '';
+  return /^\d{1,9}$/u.test(t) && /^\d{1,9}$/u.test(before) && Number(t) === Number(before) + 1;
 }

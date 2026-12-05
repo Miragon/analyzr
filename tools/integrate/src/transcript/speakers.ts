@@ -16,12 +16,17 @@
  *   in Teams' Word export or `Name: text` in Google Meet's (a label on a line of its own only
  *   with text after it); where the speakers stand in a strong position, `Word: text` lines
  *   beside them stay prose;
+ * - in a file too short for a speaker shape, every `Name   0:03` label with text after it once a
+ *   listed speaker stands on such a line (also with the time on the next line), and a bare line
+ *   that looks like a name and has text after it once a listed speaker stands on a bare line;
  * - otherwise a `Name: text` or speaker-line label that looks like a name or stands in a
  *   speaker's position twice or more, and a bare line only when it stands alone twice or more,
  *   looks like a name and has text after it.
  *
- * So the segment boundaries depend only on the raw text and on which labels the role file lists
- * under `speakers` (`segments.ts`). Pure.
+ * Teams' header before its first „… hat die Transkription gestartet“ (`text.ts`) is dropped when
+ * none of its lines is a listed speaker or a candidate, and kept as text otherwise (the speech of
+ * a transcription restarted). So the segment boundaries depend only on the raw text and on which
+ * labels the role file lists under `speakers` (`segments.ts`). Pure.
  */
 import { isNameShaped, isPhoneLabel, labelKey } from './labels.ts';
 import type { Roles, Speaker } from './roles.ts';
@@ -49,7 +54,12 @@ export interface Classified {
   notSpeakers: number;
   /** Per unit: a listed speaker or a candidate stands there (the `auto` format's check). */
   speakerAt: boolean[];
+  /** Lines of Teams' header dropped (no speaker among them). */
+  dropped: number;
 }
+
+/** Line shapes in which a label is a candidate once a listed speaker stands in them. */
+const LISTED_SHAPES: readonly string[] = ['timed-speaker-line', 'bare-time', 'bare'];
 
 /** How often each label (by key) stands in a speaker's position: bare lines, and the others. */
 export interface Occurrences {
@@ -66,21 +76,48 @@ export function isCandidate(
   unit: Unit,
   occurrences: ReadonlyMap<string, number>,
   shapes: ReadonlySet<string> = new Set(),
+  listed: ReadonlySet<string> = new Set(),
 ): boolean {
   if (unit.label === null || unit.via === null) return false;
   if (unit.via === 'voice' || unit.via === 'id' || unit.strong === true) return true;
   // a phone number on a speaker line of its own is a participant who dialled in
   if (unit.via === 'line' && isPhoneLabel(unit.label)) return true;
   // (a label on a line of its own counts in the speaker shape only with text after it)
-  const inShape =
-    unit.shape !== undefined &&
-    shapes.has(unit.shape) &&
-    (unit.via === 'prefix' || unit.followed === true);
+  const placed = unit.via === 'prefix' || unit.followed === true;
+  const inShape = unit.shape !== undefined && shapes.has(unit.shape) && placed;
+  // the shape a listed speaker stands in (`Name   0:03`, a bare line)
+  const besideListed = unit.shape !== undefined && listed.has(unit.shape) && placed;
   const twice = (occurrences.get(labelKey(unit.label)) ?? 0) >= 2;
   if (unit.via === 'bare') {
-    return unit.followed === true && (inShape || (twice && isNameShaped(unit.label)));
+    // (beside a listed `Name` with its time on the next line, any label: Teams' layout)
+    return (
+      unit.followed === true &&
+      (inShape ||
+        (besideListed && unit.shape === 'bare-time') ||
+        ((twice || besideListed) && isNameShaped(unit.label)))
+    );
   }
-  return inShape || twice || isNameShaped(unit.label);
+  return inShape || besideListed || twice || isNameShaped(unit.label);
+}
+
+/**
+ * The shapes of {@link LISTED_SHAPES} in which a listed speaker (`speakers`, by key) stands with
+ * text after it.
+ */
+export function listedShapes(units: readonly Unit[], speakers: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>();
+  for (const u of units) {
+    if (
+      u.label !== null &&
+      u.shape !== undefined &&
+      u.followed === true &&
+      LISTED_SHAPES.includes(u.shape) &&
+      speakers.has(labelKey(u.label))
+    ) {
+      out.add(u.shape);
+    }
+  }
+  return out;
 }
 
 /** How often each label (by key) stands in a speaker's position (see {@link Occurrences}). */
@@ -128,6 +165,19 @@ export function classify(units: readonly Unit[], roles: Roles): Classified {
   const notSpeakers = new Set(roles.notSpeakers.map((n) => n.key));
   const occurrences = occurrencesOf(units);
   const shapes = speakerShapes(units, roles, occurrences);
+  const listed = listedShapes(units, new Set(speakers.keys()));
+  const candidate = (u: Unit) =>
+    isCandidate(u, u.via === 'bare' ? occurrences.bare : occurrences.other, shapes, listed);
+  // Teams' header: dropped when none of its lines is a listed speaker or a candidate
+  const header = units.filter((u) => u.header === true);
+  const dropHeader =
+    header.length > 0 &&
+    header.every(
+      (u) =>
+        u.label === null ||
+        notSpeakers.has(labelKey(u.label)) ||
+        (!speakers.has(labelKey(u.label)) && !candidate(u)),
+    );
   const unmapped = new Map<string, string>();
   const roleless = new Set<string>();
   const mapped = new Set<string>();
@@ -136,6 +186,7 @@ export function classify(units: readonly Unit[], roles: Roles): Classified {
   const speakerAt: boolean[] = [];
   units.forEach((u, i) => {
     speakerAt.push(false);
+    if (dropHeader && u.header === true) return;
     const text = (speaker: Speaker | null, t: string, start = u.start) =>
       resolved.push({ speaker, text: t, start, own: u.own === true });
     // as text, a unit keeps its start only when it is a stamp (`asStart`)
@@ -167,8 +218,7 @@ export function classify(units: readonly Unit[], roles: Roles): Classified {
       text(null, u.asText, asStart);
       return;
     }
-    const counts = u.via === 'bare' ? occurrences.bare : occurrences.other;
-    if (isCandidate(u, counts, shapes)) {
+    if (candidate(u)) {
       speakerAt[speakerAt.length - 1] = true;
       if (!unmapped.has(key)) unmapped.set(key, u.label);
     }
@@ -181,5 +231,6 @@ export function classify(units: readonly Unit[], roles: Roles): Classified {
     mapped: mapped.size,
     notSpeakers: usedNot.size,
     speakerAt,
+    dropped: dropHeader ? header.length : 0,
   };
 }

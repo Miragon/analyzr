@@ -5,17 +5,21 @@
  * line's text and every `NOTE`, `STYLE` and `REGION` block are dropped (a meeting title or a note
  * can name people). A cue: an optional identifier line, the timing line `<start> --> <end>` with
  * optional settings, then its payload lines. As W3C's parser collects a block, a valid timing line
- * after a block's second line starts a new block (a cue id right before it goes with it), so a
- * cue written without the blank line before it is still a cue of its own, and a block whose
- * `NOTE` line stands right before a valid timing line is a cue.
+ * after a block's second line starts a new block, so a cue written without the blank line before
+ * it is still a cue of its own, and a block whose `NOTE` line stands right before a valid timing
+ * line is a cue. The line right before such a timing line goes with the new cue as its identifier
+ * only when it is one beyond doubt (`cues.ts`, {@link isNextCueId}: Teams' GUID, a Webex id, or
+ * the number after the cue's own); else it stays the cue's last line of text (W3C), so a cue
+ * ending in „120“ keeps it.
  *
  * Speakers, as the tools document them (all to verify with the owner's samples, decision 31 (4)):
  *
  * - Teams: a voice span `<v Name>` (or `<v.class Name>`) around the text, closed by `</v>` or not;
  *   several spans in one cue split it; cue identifiers `<guid>/<n>-<m>`; times `hh:mm:ss.ttt`,
  *   in older files `h:m:s.t`;
- * - Zoom: no voice span, the payload starts `Name: text` (a strong position: the label is a
- *   candidate whatever it looks like); numeric cue identifiers;
+ * - Zoom: no voice span, the payload starts `Name: text` (a strong position: the label before the
+ *   first colon outside brackets is read and is a candidate whatever it looks like, of any length,
+ *   `text.ts`); numeric cue identifiers;
  * - Webex: an identifier line `<n> "Name" (<id>)`, which names the cue's speaker; a `Name:` in
  *   its payload starts a turn of its own only when `transcripts/roles.yaml` lists it.
  *
@@ -23,9 +27,9 @@
  * the entities `&amp; &lt; &gt; &nbsp; &lrm; &rlm;` (and `&quot; &apos;`) and numeric references
  * are decoded. A `<` that opens no known tag stays text. Pure, no I/O.
  */
-import { cueStart, isCueId, TIMING, timingStart, WEBEX_ID } from './cues.ts';
+import { cueStart, isCueId, isNextCueId, TIMING, timingStart, WEBEX_ID } from './cues.ts';
 import { cleanLabel } from './labels.ts';
-import { lineUnitOf, PREFIX_SHAPES, type ReadUnits, type Unit } from './text.ts';
+import { CUE_FIRST_SHAPES, lineUnitOf, PREFIX_SHAPES, type ReadUnits, type Unit } from './text.ts';
 
 export { cueStart } from './cues.ts';
 
@@ -128,26 +132,44 @@ function cueUnits(payload: readonly string[], id: string | null, start: string |
   const lines = payload.map(cueText).filter((l) => l !== '');
   // Webex: the id line names the cue's speaker; its payload continues that speaker's turn
   const idLabel = cleanLabel(id === null ? '' : (WEBEX_ID.exec(id)?.[1] ?? ''));
+  // each unit with the payload lines that continue it, joined once at the end (linear)
+  const parts: { unit: Unit; more: string[] }[] = [];
   if (idLabel !== '') {
-    units.push({ label: idLabel, via: 'id', text: '', asText: '', start, shape: 'id' });
+    parts.push({
+      unit: { label: idLabel, via: 'id', text: '', asText: '', start, shape: 'id' },
+      more: [],
+    });
   }
   lines.forEach((line, i) => {
-    const unit = lineUnitOf(line, start, PREFIX_SHAPES);
-    if (unit.via === null && units.length > 0) {
+    // a cue's first line without a voice span or Webex id: only a speaker stands there (Zoom)
+    const first = i === 0 && idLabel === '';
+    const unit = first
+      ? lineUnitOf(line, start, CUE_FIRST_SHAPES, true)
+      : lineUnitOf(line, start, PREFIX_SHAPES);
+    const last = parts[parts.length - 1];
+    if (unit.via === null && last !== undefined) {
       // a payload line more: it continues the cue's last unit
-      const last = units[units.length - 1] as Unit;
-      units[units.length - 1] = {
-        ...last,
-        text: `${last.text} ${line}`.trim(),
-        asText: `${last.asText} ${line}`.trim(),
-      };
+      last.more.push(line);
       return;
     }
-    // a cue's first line without a voice span or Webex id: only a speaker stands there (Zoom)
-    const first = i === 0 && idLabel === '' && unit.via !== null;
-    units.push({ ...unit, start, ...(first ? { strong: true, shape: 'cue-prefix' } : {}) });
+    parts.push({
+      unit: {
+        ...unit,
+        start,
+        ...(first && unit.via !== null ? { strong: true, shape: 'cue-prefix' } : {}),
+      },
+      more: [],
+    });
   });
-  return units;
+  return parts.map(({ unit, more }) =>
+    more.length === 0
+      ? unit
+      : {
+          ...unit,
+          text: [unit.text, ...more].join(' ').trim(),
+          asText: [unit.asText, ...more].join(' ').trim(),
+        },
+  );
 }
 
 /**
@@ -168,21 +190,33 @@ export function parseVtt(text: string): ReadUnits | null {
   };
   // the header block (the WEBVTT line and what follows it up to the first blank line) is dropped
   let inHeader = true;
-  for (const line of lines) {
+  // the header's last line after the WEBVTT line (the first cue's id when no blank line follows)
+  let headerLast: string | null = null;
+  for (const [i, line] of lines.entries()) {
     if (line.trim() === '') {
       inHeader = false;
       close();
       continue;
     }
     // a timing line ends the header even without a blank line before it (as W3C's parser reads)
-    if (inHeader && line.includes('-->')) inHeader = false;
-    if (inHeader) continue;
+    if (inHeader && line.includes('-->')) {
+      inHeader = false;
+      if (headerLast !== null && isCueId(headerLast)) block.push(headerLast);
+    }
+    if (inHeader) {
+      if (i > 0) headerLast = line;
+      continue;
+    }
     const valid = timingStart(line) !== null;
     if (valid && (timed >= 0 || block.length >= 2)) {
-      // a new cue without the blank line before it; its id goes with it, unless it is the
-      // previous cue's only text
+      // a new cue without the blank line before it; the line before goes with it when it is
+      // its id beyond doubt, never the previous cue's only text
       const last = block[block.length - 1] ?? '';
-      const carry = isCueId(last) && (timed < 0 || block.length - 1 > timed + 1);
+      const carry =
+        timed < 0
+          ? isCueId(last)
+          : block.length - 1 > timed + 1 &&
+            isNextCueId(last, timed > 0 ? (block[timed - 1] ?? null) : null);
       if (carry) block.pop();
       close();
       if (carry) block.push(last);
