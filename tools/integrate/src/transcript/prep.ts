@@ -8,7 +8,7 @@
  */
 import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
 
-import { isNameShaped, labelKey } from './labels.ts';
+import { isNameShaped, labelKey, MAX_LABEL_CHARS } from './labels.ts';
 import { buildTerms } from './names.ts';
 import { Refusal } from './refusal.ts';
 import { Masker, MASK_KINDS, TOKENS, type MaskKind } from './mask.ts';
@@ -98,11 +98,13 @@ export interface PrepInput {
 const VOICE_TAG = /<v(?:\.[^\s>]*)?[ \t][^>\n]*>/u;
 
 /**
- * Whether text read as own notes holds a transcript: a cue timing line, a label in a strong
- * position (`[00:00:03] Name:`, `Name (00:00:03):`, `[Name] 10:02:15`, the line after a cue
- * timing; never a `notSpeakers` label), or two labels or more that each stand in a speaker's
- * position twice and are listed speakers or look like a full name (two words or more). Notes have
- * no speakers, so a transcript read as notes would keep every speaker's label.
+ * Whether text read as own notes holds a transcript: a cue timing line (`0:0:3.42 --> …`), a
+ * label in a strong position (`[00:00:03] Name:`, `Name (00:00:03):`, `[Name] 10:02:15`, the line
+ * after a cue timing), two speaker lines of Teams' Word export (`Name   0:03`, or the time on the
+ * next line, with text after it), or two labels or more that each stand in a speaker's position
+ * twice and are listed speakers or look like a name („Erika:“, „Max Beispiel:“); never by a
+ * `notSpeakers` label. Notes have no speakers, so a transcript read as notes would keep every
+ * speaker's label.
  */
 function transcriptInNotes(text: string, roles: Roles): boolean {
   const read = parseText(text);
@@ -111,14 +113,18 @@ function transcriptInNotes(text: string, roles: Roles): boolean {
   const notSpeakers = new Set(roles.notSpeakers.map((n) => n.key));
   const occurrences = occurrencesOf(read.units);
   const recurring = new Set<string>();
+  let speakerLines = 0;
   for (const u of read.units) {
     if (u.label === null) continue;
     const key = labelKey(u.label);
     if (notSpeakers.has(key)) continue;
     if (u.strong === true || u.via === 'id') return true;
+    const speakerLine = u.shape === 'timed-speaker-line' || u.shape === 'bare-time';
+    if (speakerLine && u.followed === true && ++speakerLines >= 2) return true;
     const counts = u.via === 'bare' ? occurrences.bare : occurrences.other;
-    const fullName = isNameShaped(u.label) && u.label.split(' ').length >= 2;
-    if ((counts.get(key) ?? 0) >= 2 && (speakers.has(key) || fullName)) recurring.add(key);
+    if ((counts.get(key) ?? 0) >= 2 && (speakers.has(key) || isNameShaped(u.label))) {
+      recurring.add(key);
+    }
   }
   return recurring.size >= 2;
 }
@@ -196,12 +202,27 @@ export function prepare(input: PrepInput): PrepOutcome {
   const classified = classify(read.units, roles);
   const warnings: PrepWarning[] = [];
   if (format !== 'notes' && (classified.unmapped.length > 0 || classified.roleless.length > 0)) {
+    // a label in a strong position is read at any length; the role file takes 200 characters
+    const long = classified.unmapped.filter((l) => [...l].length > MAX_LABEL_CHARS).length;
+    if (long > 0) {
+      throw new Refusal(
+        'label-too-long',
+        `${long} speaker label(s) longer than ${MAX_LABEL_CHARS} characters, more than transcripts/roles.yaml takes: shorten each in the transcript (every time it occurs, the same way), then run prep again`,
+        { long },
+      );
+    }
     return { kind: 'unmapped', labels: classified.unmapped, roleless: classified.roleless };
   }
   // notes have no speakers: the role file's names and literals still apply
   const units =
     format === 'notes' ? classified.units.map((u) => ({ ...u, speaker: null })) : classified.units;
   const turns = buildTurns(units);
+  if (turns.length === 0 && format === 'vtt' && read.count === 0) {
+    throw new Refusal(
+      'empty',
+      'the file starts with WEBVTT but holds no cue (no line `<start> --> <end>`): download the transcript as .vtt again; own minutes must not start with WEBVTT',
+    );
+  }
   if (turns.length === 0) throw new Refusal('empty', 'the file holds no text');
   const { terms, warnings: termWarnings } = buildTerms(roles, turns.map((t) => t.text).join('\n'));
   const masker = new Masker(terms);
@@ -222,7 +243,8 @@ export function prepare(input: PrepInput): PrepOutcome {
 
   if (roles.speakers.length + roles.names.length === 0) warnings.push({ code: 'no-names-listed' });
   // Teams' system lines („… hat die Transkription gestartet“) and the header before them
-  if ((read.dropped ?? 0) > 0) warnings.push({ code: 'system-lines', count: read.dropped });
+  const dropped = (read.dropped ?? 0) + classified.dropped;
+  if (dropped > 0) warnings.push({ code: 'system-lines', count: dropped });
   warnings.push(...termWarnings);
   const masked = noCounts();
   const byEntry = new Map<string, number>();

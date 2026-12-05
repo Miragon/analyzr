@@ -30,23 +30,16 @@ const startsWith = (bytes: Uint8Array, prefix: readonly number[], at = 0): boole
 const ascii = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
 
 /**
- * Whether the first 32 bytes are no text: a control character other than tab, line feed, form
- * feed and carriage return, or bytes that are no UTF-8. Every audio container whose signature is
- * printable (`ID3`, `RIFF`, `FORM`, `OggS`, `fLaC`, `ftyp`) has binary bytes right after it (a
- * version, a size), so a text that merely starts with those letters („FORMULARE …“) is read.
+ * Whether the first 32 bytes hold a control character other than tab, line feed, form feed and
+ * carriage return. Every audio container whose signature is printable (`ID3`, `RIFF`, `FORM`,
+ * `OggS`, `fLaC`, `ftyp`) has such bytes right after it (a version, a size), so a text that merely
+ * starts with those letters („FORMULARE …“) is read, and one in another encoding (Windows-1252
+ * „FORMULARE für …“) is refused as `encoding`, never as audio.
  */
 function binaryHead(bytes: Uint8Array): boolean {
-  const head = bytes.subarray(0, 32);
-  if (head.some((b) => b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0c && b !== 0x0d)) {
-    return true;
-  }
-  try {
-    // (a character cut at the head's end is no error)
-    new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true });
-    return false;
-  } catch {
-    return true;
-  }
+  return bytes
+    .subarray(0, 32)
+    .some((b) => b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0c && b !== 0x0d);
 }
 
 /** The refusal the first bytes give (audio, video, zip, RTF, PDF), or `null`. */

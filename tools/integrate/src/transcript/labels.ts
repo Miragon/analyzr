@@ -180,10 +180,11 @@ export function isLabelShaped(label: string): boolean {
   return true;
 }
 
-/** Most characters of any label read (the role file's limit for a listed label). */
+/**
+ * Most characters of a label read outside a strong position, and of a label the role file takes
+ * (a longer one in a strong position stops `prep`: `label-too-long`).
+ */
 export const MAX_LABEL_CHARS = 200;
-/** Most words of a label read at all. */
-const MAX_LABEL_WORDS = 12;
 /** Words a label may end in with a final `.`: academic titles and name suffixes. */
 const DOTTED_ENDS: readonly string[] = [
   'dr',
@@ -227,29 +228,64 @@ export function isPhoneLabel(label: string): boolean {
 }
 
 /**
- * Whether `label`, found in a speaker's position, is read as a label at all (looser than
- * {@link isLabelShaped}, which decides what may be a candidate in a weak position): 1–200
- * characters and at most twelve words, starting with a letter, `(` or `[` (an organisation, „[EXT]
- * Erika Mustermann“), or a phone number ({@link isPhoneLabel}); no `:`, no URL, not ending in
- * sentence punctuation (a final `.` only after a single letter or a title, „erika m.“,
- * „Mustermann, Erika, Dr.“), and not „Uhr“. A label read here is compared with the role file
- * whatever it looks like, so a listed long label always starts its speaker's turn.
+ * Where a `:` stands in `text` outside `(…)` and `[…]`, from `from` on, or -1. A colon inside
+ * brackets belongs to a label („Erika Mustermann (Lager: Versand)“); a closing bracket without
+ * its opening one is ignored. Linear.
  */
-export function isLooseLabel(label: string): boolean {
+export function colonOutsideBrackets(text: string, from = 0): number {
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (c === '(' || c === '[') depth++;
+    else if ((c === ')' || c === ']') && depth > 0) depth--;
+    else if (c === ':' && depth === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * Whether `label`, on a speaker line of its own before a time (`Name   0:03`, Teams' Word
+ * export), is read as a label: 1–200 characters, starting with a letter, `(` or `[` (an
+ * organisation, „[EXT] Erika Mustermann“) or a numbered name („01 - Otto Normalverbraucher“, as
+ * Zoom shows breakout rooms), holding a letter, or a phone number ({@link isPhoneLabel}); no `:`
+ * outside brackets, no URL, not „Uhr“. Any length in words, an e-mail address or a domain at its
+ * end, a degree („M.A.“, „LL.M.“) and final punctuation („Klara Test!“) are read.
+ */
+export function isLineLabel(label: string): boolean {
   const t = cleanLabel(label);
   if (t === '' || [...t].length > MAX_LABEL_CHARS) return false;
   if (isPhoneLabel(t)) return true;
-  if (!/^[\p{L}([]/u.test(t) || !/\p{L}/u.test(t)) return false;
-  if (t.includes(':')) return false;
-  if (/^www\.|\.(?:de|com|net|org|example)$/iu.test(t)) return false;
+  if (!/^(?:[\p{L}([]|\d{1,3}\s*[-–—]\s*\p{L})/u.test(t) || !/\p{L}/u.test(t)) return false;
+  if (colonOutsideBrackets(t) >= 0) return false;
+  if (/:\/\/|^www\./iu.test(t)) return false;
+  return lower(t) !== 'uhr';
+}
+
+/**
+ * Whether a label ending in `.` ends in an abbreviation: an initial („erika m.“), a title or a
+ * name suffix („Mustermann, Erika, Dr.“), or a word holding a further `.` („M.A.“, „LL.M.“,
+ * „Dipl.-Ing.“, „B.Sc.“), never a word of a sentence („… geht zurück.“).
+ */
+function abbreviationEnd(label: string): boolean {
+  const last = label.split(' ').pop() ?? '';
+  const letters = lower(last.replace(/\./gu, ''));
+  return [...letters].length <= 1 || DOTTED_ENDS.includes(letters) || /\..*\.$/u.test(last);
+}
+
+/**
+ * Whether `label`, found in a weak speaker's position (before a colon, on a line of its own), is
+ * read as a label at all (looser than {@link isLabelShaped}, which decides what may be a candidate
+ * on a bare line): {@link isLineLabel}, and not ending in sentence punctuation (a final `.` only
+ * after an abbreviation, „erika m.“, „Hans Beispiel M.A.“). A label read here is compared with the
+ * role file whatever it looks like, so a listed label always starts its speaker's turn; in a
+ * strong position (`text.ts`) every label is read.
+ */
+export function isLooseLabel(label: string): boolean {
+  if (!isLineLabel(label)) return false;
+  const t = cleanLabel(label);
+  if (isPhoneLabel(t)) return true;
   if (/[!?…,;]$/u.test(t)) return false;
-  if (t.endsWith('.')) {
-    const last = lower((t.split(' ').pop() ?? '').replace(/\./gu, ''));
-    if ([...last].length > 1 && !DOTTED_ENDS.includes(last)) return false;
-  }
-  if (t.split(' ').length > MAX_LABEL_WORDS) return false;
-  if (lower(t) === 'uhr') return false;
-  return true;
+  return !t.endsWith('.') || abbreviationEnd(t);
 }
 
 /**
