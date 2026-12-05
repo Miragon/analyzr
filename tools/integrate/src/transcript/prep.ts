@@ -47,7 +47,8 @@ export interface PrepWarning {
 
 export interface Prepared {
   sourceId: string;
-  inputSha256: string;
+  /** HMAC-SHA256 (hex) of the raw file under the workspace's key (`key.ts`). */
+  inputHmac: string;
   inputFormat: InputFormat;
   date: string | null;
   segmentation: string;
@@ -79,8 +80,10 @@ export type PrepOutcome =
 export interface PrepInput {
   /** The decoded text (`decode.ts`). */
   text: string;
-  /** sha256 (hex) of the raw file. */
-  inputSha256: string;
+  /** HMAC-SHA256 (hex) of the raw file under {@link key} (`key.ts`): never a plain hash. */
+  inputHmac: string;
+  /** The workspace's key (`transcripts/.analyzr-key`): `segmentation` is keyed with it. */
+  key: Uint8Array;
   format: FormatOption;
   /** The role file, `null` without one. */
   roles: Roles | null;
@@ -157,6 +160,7 @@ export function prepare(input: PrepInput): PrepOutcome {
     turns,
     (t) => masker.mask(t),
     new Set(omitEntries.map((o) => o.id)),
+    { key: input.key },
   );
   if (segments.length > PREP_LIMITS.segments) {
     throw new Refusal(
@@ -192,7 +196,7 @@ export function prepare(input: PrepInput): PrepOutcome {
     kind: 'prepared',
     prepared: {
       sourceId: input.sourceId,
-      inputSha256: input.inputSha256,
+      inputHmac: input.inputHmac,
       inputFormat: format,
       date: input.date,
       segmentation,
@@ -264,7 +268,7 @@ export function renderTranscriptJson(p: Prepared): string {
     {
       format: TRANSCRIPT_FORMAT,
       sourceId: p.sourceId,
-      inputSha256: p.inputSha256,
+      inputHmac: p.inputHmac,
       prepVersion: TRANSCRIPT_PREP_VERSION,
       date: p.date,
       inputFormat: p.inputFormat,

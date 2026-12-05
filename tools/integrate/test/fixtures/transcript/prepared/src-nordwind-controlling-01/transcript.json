@@ -1,11 +1,11 @@
 {
   "format": "analyzr-transcript/1",
   "sourceId": "src-nordwind-controlling-01",
-  "inputSha256": "0f2122d86c13775b797208d3474cc9fdee0b95af55f4fefc9f76f1553cb71a35",
+  "inputHmac": "df1d9142cb3468fa028f7094b6bc889186729d2f891e08b25602dad7be740726",
   "prepVersion": "0.1.0",
   "date": "2026-10-28",
   "inputFormat": "notes",
-  "segmentation": "b4064974c0b7c633d7a8086ff337118bfa765a6c519a08466a645f4d9fa1a893",
+  "segmentation": "db81a613ef5d4ea6b5a8a5f6ee71fe6a7fc186337d14c81a6c6a4cb2ce7d9f07",
   "roles": [
     "Gesprächsnotiz"
   ],
