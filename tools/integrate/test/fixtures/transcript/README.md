@@ -37,6 +37,19 @@ limits** stay unmasked and are pinned: the unlisted first name „Klaus“ and t
 sick leave (the segment the `omit` test leaves out). All four shapes give the same segments
 (ids, roles, texts); the start times of the speaker-line shape are its offsets as written.
 
+Beyond the conversation, `test/transcript-mask.test.ts` pins the rules' other **known limits**,
+which stay unmasked: an unlisted first name before a spoken address („jan [E-Mail]“), a name
+after „zu“ („Herr zu Guttenberg“) or after an article, a title and „von der“ („der Herr von der
+Heide“, read as „der Herr von der Spedition“), and a short extension before a capitalised word
+(„Tel. 315 Lager“, read as „am Telefon 300 Anrufe“). And the **over-masking** accepted for
+privacy: up to three capitalised words after a title go, so a noun right after a name goes with
+it („Frau Kowalski Rechnung und …“ → „[Person] und …“, „Frau Wolff Montag Bescheid“ → „[Person]
+Bescheid“; „Bescheid“, a polite pronoun and a time of day stay); a company after „die Frau von“
+(„die Frau von Kühne“) reads as a name; an enumeration after an id keyword („Mitarbeiter Nr.
+[Nummer]“); quantities in a row („120 240 360“) read as one long number; a street-like aisle
+(„Lagergasse 4“, „Schmalgasse 2“) is an address (only aisles no street is named after,
+„Regalgasse 12“, „In Gasse 4“, stay).
+
 `ANALYZR_UPDATE_GOLDEN=1 pnpm --filter @analyzr/integrate test transcript` rewrites `prepared/`;
 `PREP_OUTPUTS` in `test/transcript-prep.test.ts` pins those bytes per `TRANSCRIPT_PREP_VERSION`.
 The four shapes hold the same cues, so they agree; edit all four together.

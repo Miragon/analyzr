@@ -1,14 +1,16 @@
 // The masking (src/transcript/mask.ts, names.ts; M6 S6 §3.4): each kind in its order, what is
 // masked and what deliberately is not („Lager“, „Handel“, „max.“, „zum Beispiel“, dates, times,
-// amounts, quantities), overlaps, the genitive, case, the label shapes of real tools, name parts
-// case-sensitive, titles taken into a name, `part-common`, `part-shared`, and the limits that stay
-// (an unlisted first name, a misspelled name, a remark about a person).
+// amounts, quantities, a warehouse's aisles, counts after a channel), overlaps, the genitive,
+// case, the label shapes of real tools, name parts case-sensitive, titles taken into a name,
+// `part-common`, `part-shared`, the limits that stay (an unlisted first name, a misspelled name,
+// a remark about a person) and the over-masking accepted for privacy, and a cost linear in the
+// text for hostile input.
 import { describe, expect, it } from 'vitest';
 
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 
 import { buildTerms, TermIndex } from '../src/transcript/names.ts';
-import { hasPattern } from '../src/transcript/mask.ts';
+import { hasPattern, Masker } from '../src/transcript/mask.ts';
 
 import { FIXTURE_ROLES, masked, roles } from './transcript-support.ts';
 
@@ -31,6 +33,21 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     expect(pattern('Wir sind at the moment im Lager.')).toBe('Wir sind at the moment im Lager.');
   });
 
+  it('masks an e-mail address with bracketed dots or a „plus“ whole, and a listed name before one', () => {
+    expect(pattern('jan (dot) kowalski (at) nordwind-handel (dot) example')).toBe('[E-Mail]');
+    expect(pattern('jan [dot] kowalski [at] nordwind-handel [dot] example')).toBe('[E-Mail]');
+    expect(pattern('lager {at} nordwind {dot} example')).toBe('[E-Mail]');
+    expect(pattern('kowalski plus lager at nordwind punkt de')).toBe('[E-Mail]');
+    // a listed full name in lower case, whose last word the address took, goes with it
+    expect(masked('erika mustermann at nordwind punkt de')).toBe('[E-Mail]');
+    expect(masked('erika mustermann@nordwind-handel.example')).toBe('[E-Mail]');
+    expect(masked('Mail erika (dot) mustermann (at) nordwind-handel (dot) example.')).toBe(
+      'Mail [E-Mail].',
+    );
+    // (an unlisted first name before a spoken address stays: the limit of an unlisted name)
+    expect(pattern('jan kowalski at nordwind punkt de')).toBe('jan [E-Mail]');
+  });
+
   it('masks phone numbers, also after a keyword and as extensions', () => {
     expect(pattern('erreichbar unter 030 23125 000 oder +49 30 23125 000.')).toBe(
       'erreichbar unter [Telefon] oder [Telefon].',
@@ -43,6 +60,44 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     );
   });
 
+  it('masks phone numbers with dots between the groups, with or without a keyword', () => {
+    expect(pattern('ruf an unter 030.23125.000')).toBe('ruf an unter [Telefon]');
+    expect(pattern('Ruf an: 0171.2312500')).toBe('Ruf an: [Telefon]');
+    expect(pattern('+49.30.23125.000 oder 0049.30.23125.000')).toBe('[Telefon] oder [Telefon]');
+    expect(pattern('Tel. 030.23125.000')).toBe('Tel. [Telefon]');
+    expect(hasPattern('Lager 030.23125.000')).toBe(true);
+    // codes, an id's label, dates, times, versions, amounts
+    for (const text of [
+      'Artikel 0815.12.34, Kostenstelle 0301.2345.678, Material 0100.20.300',
+      'am 03.05.2026 10:30 Uhr, um 08.30.00 Uhr',
+      'Version 2.3.1.4567, 1.250.000 Stück, rund 0.5 Prozent',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+  });
+
+  it('keeps a count after a channel and a length after an id keyword, but masks an extension', () => {
+    for (const text of [
+      'Am Telefon 300 Anrufe pro Tag, per Fax 120 Bestellungen pro Woche.',
+      'Mobil 150 Geräte, über Handy 500 Scans am Tag, Telefon 24/7 erreichbar.',
+      'Für die Freigabe braucht es die Personalnummer und 2 Unterschriften.',
+      'Die Personalnummer ist 8-stellig, die Personalnummer mit 6 Stellen.',
+      'Personalnummer und 3 Scanner',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    expect(pattern('Tel. 315. Tel. 315 Frau Beispiel. Durchwahl 215 Montag bis Freitag.')).toBe(
+      'Tel. [Telefon]. Tel. [Telefon] [Person]. Durchwahl [Telefon] Montag bis Freitag.',
+    );
+    expect(pattern('Personalnummer 4711, PNr ab0815, Personalnummer AB 0815')).toBe(
+      'Personalnummer [Nummer], PNr [Nummer], Personalnummer [Nummer]',
+    );
+    // privacy first: a number of 6 digits or more after a channel stays masked, as a range
+    expect(pattern('Am Telefon 100 - 200 Anrufe')).toBe('Am Telefon [Telefon] Anrufe');
+    // the limit: a short extension before a capitalised word reads as a count
+    expect(pattern('Tel. 315 Lager')).toBe('Tel. 315 Lager');
+  });
+
   it('masks IBANs, also a misheard one whose checksum fails, which the shared check misses', () => {
     const misheard = 'DE12 3704 0044 0532 0130 00';
     expect(personalDataWarnings(misheard)).toEqual([]);
@@ -50,6 +105,15 @@ describe('step 1: patterns (a superset of the shared check)', () => {
       pattern(`IBAN DE89 3704 0044 0532 0130 00 und ${misheard} und DE89370400440532013000.`),
     ).toBe('IBAN [IBAN] und [IBAN] und [IBAN].');
     expect(pattern('DE12 Lager und AB12 3456')).toBe('DE12 Lager und AB12 3456');
+  });
+
+  it('masks an IBAN whose groups are split by dots or hyphens as an IBAN', () => {
+    expect(pattern('IBAN DE89.3704.0044.0532.0130.00 und IBAN DE89-3704-0044-0532-0130-00.')).toBe(
+      'IBAN [IBAN] und IBAN [IBAN].',
+    );
+    expect(pattern('DE12.3.4 und AB12-3456 und DE89 3704.0044')).toBe(
+      'DE12.3.4 und AB12-3456 und DE89 3704.0044',
+    );
   });
 
   it('masks addresses with a street type and a house number, the town only after a street', () => {
@@ -72,6 +136,41 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     }
   });
 
+  it('masks hyphenated streets, `Str` without its dot and `Nr.` before the house number', () => {
+    expect(pattern('Lieferung an die Karl-Marx-Straße 12, 26721 Nordhafen.')).toBe(
+      'Lieferung an die [Adresse].',
+    );
+    expect(
+      pattern(
+        'Friedrich-Ebert-Str. 4, Hans-Böckler-Allee 7, Speicher-Straße 12, Speicherstr 12, Speicherstraße Nr. 12',
+      ),
+    ).toBe('[Adresse], [Adresse], [Adresse], [Adresse], [Adresse]');
+    expect(pattern('am Konrad-Adenauer-Platz 1, 26721 Nordhafen')).toBe('am [Adresse]');
+    expect(pattern('Theodor-Heuss-Ring 4, 26721 Nordhafen')).toBe('[Adresse]');
+    // a hyphenated `…-Platz 5` without a town is a place in the warehouse as often
+    expect(pattern('Paletten-Platz 5')).toBe('Paletten-Platz 5');
+  });
+
+  it('keeps a warehouse’s aisles and the buyers and runners with a count, but masks a lane', () => {
+    for (const text of [
+      'Die Ware steht in Regalgasse 12, Kommissioniergasse 4 ist gesperrt, Regal-Gasse 3.',
+      'In Gasse 4 steht Tiefkühlware. Ab Gasse 7 beginnt die Kühlzone. In Gasse Nr. 3 liegen sie.',
+      'Wir haben zwei Verkäufer 5 Tage die Woche. Der Läufer 3 holt die Ware.',
+      'Jeder Einkäufer 2 Lieferanten. Anrufer 2 wartet.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    expect(
+      pattern(
+        'Kirchgasse 4, 26721 Nordhafen und Kirchgasse 4 und Neue Gasse 3 und Fraenkelufer 12',
+      ),
+    ).toBe('[Adresse] und [Adresse] und [Adresse] und [Adresse]');
+    // privacy first: an aisle a street could be named after is an address
+    expect(pattern('Regalgasse 12, 26721 Nordhafen und Lagergasse 4 und Schmalgasse 2')).toBe(
+      '[Adresse] und [Adresse] und [Adresse]',
+    );
+  });
+
   it('masks personal ids and birth dates after their keyword, and long digit runs', () => {
     expect(pattern('mit der Personalnummer 4711, PNr: AB-0815, Mitarbeiter-Nr. 12')).toBe(
       'mit der Personalnummer [Nummer], PNr: [Nummer], Mitarbeiter-Nr. [Nummer]',
@@ -81,6 +180,54 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     );
     expect(pattern('Lieferschein 8000123456 und Kunde 4711 0815 99')).toBe(
       'Lieferschein [Nummer] und Kunde [Nummer]',
+    );
+  });
+
+  it('masks ids after the keyword’s other spellings, letters and digits whole, and a date before „geboren“', () => {
+    expect(
+      pattern('Pers.-Nr. 4711, Personal-Nummer 4712, PersNr 4713, Pers.Nr. 4714, Pers. Nr. 4715'),
+    ).toBe(
+      'Pers.-Nr. [Nummer], Personal-Nummer [Nummer], PersNr [Nummer], Pers.Nr. [Nummer], Pers. Nr. [Nummer]',
+    );
+    expect(
+      pattern(
+        'Mitarbeiter-ID 4711, Mitarbeiter ID 4712, Mitarbeiter-Nummer 4713, Mitarbeiter-Kennung 4714, Personalkennziffer 123456',
+      ),
+    ).toBe(
+      'Mitarbeiter-ID [Nummer], Mitarbeiter ID [Nummer], Mitarbeiter-Nummer [Nummer], Mitarbeiter-Kennung [Nummer], Personalkennziffer [Nummer]',
+    );
+    expect(
+      pattern(
+        'Ausweisnummer L01X00T47, Sozialversicherungsnummer 12150380M123, SV-Nummer 12 150380 M 123, PNr: AB 0815',
+      ),
+    ).toBe(
+      'Ausweisnummer [Nummer], Sozialversicherungsnummer [Nummer], SV-Nummer [Nummer], PNr: [Nummer]',
+    );
+    expect(
+      pattern(
+        'geboren 03.05.1980, ich bin am 03.05.1980 geboren, am 3. Mai 1980 geboren, 1980 geboren',
+      ),
+    ).toBe('geboren [Nummer], ich bin am [Nummer] geboren, am [Nummer] geboren, [Nummer] geboren');
+    // privacy first: an enumeration after the keyword goes too
+    expect(pattern('der Mitarbeiter Nr. 3 im Team')).toBe('der Mitarbeiter Nr. [Nummer] im Team');
+  });
+
+  it('masks a digit run from 7 digits on, also split by spaces, and no shorter one', () => {
+    expect(pattern('Lieferschein 8000123 kam ohne Avis.')).toBe(
+      'Lieferschein [Nummer] kam ohne Avis.',
+    );
+    expect(pattern('Kundenkonto 12345678 und Vertrag 123456789')).toBe(
+      'Kundenkonto [Nummer] und Vertrag [Nummer]',
+    );
+    expect(pattern('Lieferschein 800 01 23 fehlt.')).toBe('Lieferschein [Nummer] fehlt.');
+    expect(pattern('Bestellung 800012 und 800 01 2')).toBe('Bestellung 800012 und 800 01 2');
+    // an amount with its currency stays, the same digits without it do not
+    expect(pattern('Kundenkonto 1250000 EUR und Kundenkonto 1250000')).toBe(
+      'Kundenkonto 1250000 EUR und Kundenkonto [Nummer]',
+    );
+    // privacy first: quantities in a row read as one number (as „800 01 23“ is spoken)
+    expect(pattern('Paletten pro Tag: 120 240 360 je Schicht.')).toBe(
+      'Paletten pro Tag: [Nummer] je Schicht.',
     );
   });
 
@@ -247,11 +394,89 @@ describe('step 4: address titles', () => {
       '[Inventurleitung] und [Person] und [Inventurleitung]',
     );
     expect(masked('Herr Kowalski von der Spedition, Herrn Prof. Dr. Kowalski Bescheid')).toBe(
-      '[Person] von der Spedition, [Person]',
+      '[Person] von der Spedition, [Person] Bescheid',
     );
     expect(masked('Die Frau am Tor, Herr der Lage, Fr. 27.10.')).toBe(
       'Die Frau am Tor, Herr der Lage, Fr. 27.10.',
     );
+  });
+
+  it('reads a title with its faculty or degree, without its dot or spelled out, never the title as the name', () => {
+    const text =
+      'Frau Dr. med. Kowalski, Herr Dr.-Ing. Nowak, Herr Dipl.-Ing. Lewandowski, Herr Dr.Kowalski, ' +
+      'Dr Kowalski, Prof Kowalski, Hr. Dr. rer. nat. Kowalski, Herrn Dr. med. dent. Kowalski, ' +
+      'Fr. Dipl.-Kffr. Nowak, Frau Doktor Erika Kowalski, Herr Dr. med Kowalski';
+    expect(pattern(text)).toBe(Array(11).fill('[Person]').join(', '));
+    // a degree alone is no title: a qualification in process text stays
+    expect(pattern('Wir brauchen einen Dipl.-Ing. Maschinenbau.')).toBe(
+      'Wir brauchen einen Dipl.-Ing. Maschinenbau.',
+    );
+    // a title before a listed name is taken into it
+    expect(masked('Herr Dr.-Ing. Beispiel und Frau Dr. med. Beispiel')).toBe(
+      '[Inventurleitung] und [Inventurleitung]',
+    );
+  });
+
+  it('takes a name particle and up to three words after a title, but no noun after an article', () => {
+    expect(
+      pattern(
+        'Herr von Bergen, Frau van Dijk, Herr de Vries, Frau von der Heide, Frau Hanna Maria Wolff',
+      ),
+    ).toBe('[Person], [Person], [Person], [Person], [Person]');
+    expect(pattern('Frau Dr. von Bergen prüft, die Frau von Bergen auch.')).toBe(
+      '[Person] prüft, die [Person] auch.',
+    );
+    expect(masked('Frau von Beispiel')).toBe('[Inventurleitung]');
+    // privacy first: a company after „die Frau von“ reads as a name
+    expect(pattern('Die Frau von Kühne holt ab.')).toBe('Die [Person] holt ab.');
+    for (const text of [
+      'Die Frau vom Wareneingang prüft, der Herr von der Spedition ruft an.',
+      'Die Frau zur Einarbeitung kommt, Frau zu Hause ist niemand, die Frau des Hauses.',
+      'Der Herr vom Einkauf bestellt nach. Der Herr von DHL holt ab.',
+      // the limits: a name after „zu“, or after an article, a title and „von der“
+      'Herr zu Guttenberg prüft, der Herr von der Heide auch.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+  });
+
+  it('reads „Fr.“ after a weekday or before a time of day as Friday, and keeps „Bescheid“ after a name', () => {
+    for (const text of [
+      'Abholung Mo. bis Fr. Vormittag.',
+      'Die Frühschicht läuft Mo.–Fr. Frühschicht.',
+      'Abholung von Mo. bis Fr. Die Spedition kommt um acht.',
+      'Mo. bis Fr. 8 bis 16 Uhr',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    expect(pattern('Wir warten, bis Fr. Kowalski aus dem Urlaub zurück ist. So, Fr. Nowak.')).toBe(
+      'Wir warten, bis [Person] aus dem Urlaub zurück ist. So, [Person].',
+    );
+    expect(pattern('Ich habe Herrn Kowalski Bescheid gegeben, Frau Kowalski Ihre Nummer.')).toBe(
+      'Ich habe [Person] Bescheid gegeben, [Person] Ihre Nummer.',
+    );
+    // privacy first, the limit the reference note states: a noun right after a name goes with it
+    expect(pattern('Dann schickt Frau Kowalski Rechnung und Lieferschein.')).toBe(
+      'Dann schickt [Person] und Lieferschein.',
+    );
+    expect(pattern('Ich gebe Frau Wolff Montag Bescheid.')).toBe('Ich gebe [Person] Bescheid.');
+  });
+});
+
+describe('the cost', () => {
+  // each took 2 s to minutes before (quadratic): every position scanned the rest of the text
+  const hostile: [string, string][] = [
+    ['a spoken local part', 'x punkt '],
+    ['bracketed dots', 'x (dot) '],
+    ['hyphens and capitals', 'A-'],
+    ['titles', 'Herr von '],
+    ['dotted digits', '0.1 '],
+  ];
+  it.each(hostile)('masks 200 KB of %s in linear time', (_, unit) => {
+    const text = unit.repeat(Math.ceil(200_000 / unit.length));
+    const started = performance.now();
+    new Masker([]).mask(text);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });
 

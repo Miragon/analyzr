@@ -160,6 +160,37 @@ describe('the WebVTT reader', () => {
     // a zero-width space or a bidi mark cannot split a name from the masking
     expect(cueText('Eri​ka Muster‎mann')).toBe('Erika Mustermann');
   });
+
+  it('reads tags and voice spans in linear time, a voice label of any length as the label', () => {
+    // each took seconds to minutes before (quadratic): every `<` scanned the rest of the cue
+    const cue = (payload: string) => `WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${payload}\n`;
+    const n = 66_000; // about 200 KB
+    for (const [name, run] of [
+      ['unclosed voices', () => parseVtt(cue('<v '.repeat(n)))],
+      ['unclosed voices with a class', () => parseVtt(cue(`${'<v.'.repeat(n)}\nx>`))],
+      ['voices closed at the end', () => parseVtt(cue(`${'<v '.repeat(n)}>`))],
+      ['unclosed tags', () => cueText('<i '.repeat(n))],
+      ['unclosed classes', () => cueText(`${'<c.'.repeat(n)}\n>`)],
+    ] as const) {
+      const started = performance.now();
+      run();
+      expect(performance.now() - started, name).toBeLessThan(5_000);
+    }
+    // no bound on a label: a long one stays the label (and stops prep as unmapped), never text
+    const label = `Erika Mustermann (Nordwind Handel GmbH, ${'Lager '.repeat(40)})`;
+    expect(units(cue(`<v ${label}>Wir buchen den Wareneingang.`))).toEqual([
+      {
+        label: label.replace(/\s+/gu, ' '),
+        via: 'voice',
+        text: 'Wir buchen den Wareneingang.',
+        start: '00:00:01',
+      },
+    ]);
+    // the tags as before: one with a class and an annotation, a class with no `<` in it
+    expect(cueText('<c.a.b x y>eins</c> <v.loud Max>zwei</v> <c.a<b>drei')).toBe(
+      'eins zwei <c.adrei',
+    );
+  });
 });
 
 describe('decoding a transcript file', () => {

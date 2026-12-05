@@ -281,6 +281,42 @@ describe('prep', () => {
     const json = (await outputs(w, String(s.json['sourceId'])))['prep.json'] ?? '';
     expect(json).not.toContain('synced-folder');
   });
+
+  it('masks the shapes the review found leaking, end to end, and keeps the process content', async () => {
+    const w = await transcriptWorkspace();
+    const erika = 'Erika Mustermann (Nordwind Handel GmbH)';
+    await writeFile(
+      w.input('2026-11-02-wareneingang.txt'),
+      [
+        `[00:00:01] ${erika}: Das prüft Frau Dr. med. Kowalski, die Waage Herr Dr.-Ing. Nowak, die Rampe Herr Dipl.-Ing. Lewandowski.`,
+        '[00:00:09] Interview (Miragon): Und die Freigabe?',
+        `[00:00:12] ${erika}: Den Wareneingang prüft Herr von Bergen, die Freigabe macht Frau Hanna Maria Wolff.`,
+        '[00:00:20] Interview (Miragon): Wohin geht die Ware?',
+        `[00:00:23] ${erika}: Lieferung an die Karl-Marx-Straße 12, 26721 Nordhafen, Rechnungen an die Friedrich-Ebert-Str. 4.`,
+        '[00:00:31] Interview (Miragon): Und die Avise?',
+        `[00:00:34] ${erika}: An erika (dot) mustermann (at) nordwind-handel (dot) example, Rückfragen an erika mustermann at nordwind punkt de.`,
+        '[00:00:42] Interview (Miragon): Was steht im Portal?',
+        `[00:00:45] ${erika}: Pers.-Nr. 4812, Mitarbeiter-ID 4813, Ausweisnummer L01X00T47, ich bin am 03.05.1980 geboren.`,
+        '[00:00:53] Interview (Miragon): Und bei Rückfragen?',
+        `[00:00:56] ${erika}: Ruf an unter 030.23125.000, die Überweisung geht an DE89.3704.0044.0532.0130.00.`,
+        '[00:01:04] Interview (Miragon): Wann wird abgeholt?',
+        `[00:01:07] ${erika}: Abholung Mo. bis Fr. Vormittag, die Ware steht in Regalgasse 12, am Telefon 300 Anrufe pro Tag.`,
+        '',
+      ].join('\n'),
+    );
+    const r = swept(await prep(w, '2026-11-02-wareneingang.txt', '--source-id', 'src-review-01'));
+    expect(r, r.stderr).toMatchObject({ code: 0, json: { segments: 13 } });
+    const leaks =
+      /kowalski|nowak|lewandowski|bergen|hanna|wolff|karl-marx|ebert|26721|erika|mustermann|4812|4813|L01X00T47|1980|030\.23125|DE89|3704/iu;
+    for (const [file, text] of Object.entries(await outputs(w, 'src-review-01'))) {
+      expect(leaks.exec(text), file).toBeNull();
+      expect(secretsIn(text), file).toEqual([]);
+    }
+    const md = (await outputs(w, 'src-review-01'))['transcript.md'] ?? '';
+    for (const kept of ['Mo. bis Fr. Vormittag', 'Regalgasse 12', 'am Telefon 300 Anrufe']) {
+      expect(md, kept).toContain(kept);
+    }
+  });
 });
 
 describe('the refusals', () => {
