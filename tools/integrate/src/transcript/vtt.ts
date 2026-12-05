@@ -1,45 +1,43 @@
 /**
  * WebVTT transcripts (W3C WebVTT; Microsoft Teams, Zoom, Webex; M6 S6 §3.2), read without a
  * library into units in file order (never sorted by time: Teams writes overlapping speakers as
- * cues that interleave). The header line's text and every `NOTE`, `STYLE` and `REGION` block are
- * dropped (a meeting title or a note can name people). A cue: an optional identifier line, the
- * timing line `<start> --> <end>` with optional settings, then its payload lines.
+ * cues that interleave). Leading blank lines or spaces before `WEBVTT` are skipped. The header
+ * line's text and every `NOTE`, `STYLE` and `REGION` block are dropped (a meeting title or a note
+ * can name people). A cue: an optional identifier line, the timing line `<start> --> <end>` with
+ * optional settings, then its payload lines. As W3C's parser collects a block, a valid timing line
+ * after a block's second line starts a new block (a cue id right before it goes with it), so a
+ * cue written without the blank line before it is still a cue of its own, and a block whose
+ * `NOTE` line stands right before a valid timing line is a cue.
  *
  * Speakers, as the tools document them (all to verify with the owner's samples, decision 31 (4)):
  *
  * - Teams: a voice span `<v Name>` (or `<v.class Name>`) around the text, closed by `</v>` or not;
  *   several spans in one cue split it; cue identifiers `<guid>/<n>-<m>`; times `hh:mm:ss.ttt`,
  *   in older files `h:m:s.t`;
- * - Zoom: no voice span, the payload starts `Name: text`; numeric cue identifiers;
- * - Webex: an identifier line `<n> "Name" (<id>)`, read as the label when the payload has neither
- *   a voice span nor `Name: text`.
+ * - Zoom: no voice span, the payload starts `Name: text` (a strong position: the label is a
+ *   candidate whatever it looks like); numeric cue identifiers;
+ * - Webex: an identifier line `<n> "Name" (<id>)`, which names the cue's speaker; a `Name:` in
+ *   its payload starts a turn of its own only when `transcripts/roles.yaml` lists it.
  *
  * Other tags (`<c…>`, `<i>`, `<b>`, `<u>`, `<lang …>`, `<ruby>`, `<rt>`, timestamps) are removed;
  * the entities `&amp; &lt; &gt; &nbsp; &lrm; &rlm;` (and `&quot; &apos;`) and numeric references
  * are decoded. A `<` that opens no known tag stays text. Pure, no I/O.
  */
-import { cleanLabel, clockOf } from './labels.ts';
+import { cueStart, isCueId, TIMING, timingStart, WEBEX_ID } from './cues.ts';
+import { cleanLabel } from './labels.ts';
 import { lineUnitOf, PREFIX_SHAPES, type ReadUnits, type Unit } from './text.ts';
+
+export { cueStart } from './cues.ts';
 
 /** The first line of a WebVTT file: `WEBVTT`, optionally a space or tab and a title. */
 export const VTT_HEADER = /^WEBVTT(?:[ \t].*)?$/u;
 
+/** The text from its first non-blank character (blank lines or spaces before `WEBVTT`). */
+const fromFirst = (text: string): string => text.replace(/^\s+/u, '');
+
 /** Whether `text` (decoded) is a WebVTT file. */
-export const isVtt = (text: string): boolean => VTT_HEADER.test(text.split('\n', 1)[0] ?? '');
-
-const TIMING = /^\s*(\S+)\s+-->\s+(\S+)(?:[ \t].*)?$/u;
-const TIMESTAMP = /^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?$/u;
-/** A Webex cue identifier: `1 "Erika Mustermann" (2398403)` (to verify). */
-const WEBEX_ID = /^\d+\s+"([^"]+)"(?:\s+\([^)]*\))?\s*$/u;
-
-/** `hh:mm:ss` of a cue timestamp (`hh:mm:ss.ttt`, `mm:ss.ttt`, `h:m:s.t`), or `null`. */
-export function cueStart(stamp: string): string | null {
-  const m = TIMESTAMP.exec(stamp);
-  if (m === null) return null;
-  return m[1] === undefined
-    ? clockOf(0, Number(m[2]), Number(m[3]))
-    : clockOf(Number(m[1]), Number(m[2]), Number(m[3]));
-}
+export const isVtt = (text: string): boolean =>
+  VTT_HEADER.test(fromFirst(text).split('\n', 1)[0] ?? '');
 
 /** The tags a cue may carry (W3C WebVTT cue text), and its timestamps. */
 const TAG =
@@ -90,7 +88,7 @@ function cueUnits(payload: readonly string[], id: string | null, start: string |
       units.push(
         label === ''
           ? { label: null, via: null, text, asText: text, start }
-          : { label, via: 'voice', text, asText: text, start },
+          : { label, via: 'voice', text, asText: text, start, shape: 'voice' },
       );
       // text after `</v>` and before the next span belongs to no voice: it continues the turn
       const after = close < 0 ? '' : cueText(body.slice(close + '</v>'.length));
@@ -99,16 +97,13 @@ function cueUnits(payload: readonly string[], id: string | null, start: string |
     return units;
   }
   const lines = payload.map(cueText).filter((l) => l !== '');
-  const webex = id === null ? null : WEBEX_ID.exec(id);
+  // Webex: the id line names the cue's speaker; its payload continues that speaker's turn
+  const idLabel = cleanLabel(id === null ? '' : (WEBEX_ID.exec(id)?.[1] ?? ''));
+  if (idLabel !== '') {
+    units.push({ label: idLabel, via: 'id', text: '', asText: '', start, shape: 'id' });
+  }
   lines.forEach((line, i) => {
     const unit = lineUnitOf(line, start, PREFIX_SHAPES);
-    if (unit.via === null && i === 0 && webex !== null) {
-      const label = cleanLabel(webex[1] ?? '');
-      if (label !== '') {
-        units.push({ label, via: 'id', text: line, asText: line, start });
-        return;
-      }
-    }
     if (unit.via === null && units.length > 0) {
       // a payload line more: it continues the cue's last unit
       const last = units[units.length - 1] as Unit;
@@ -119,41 +114,67 @@ function cueUnits(payload: readonly string[], id: string | null, start: string |
       };
       return;
     }
-    units.push({ ...unit, start });
+    // a cue's first line without a voice span or Webex id: only a speaker stands there (Zoom)
+    const first = i === 0 && idLabel === '' && unit.via !== null;
+    units.push({ ...unit, start, ...(first ? { strong: true, shape: 'cue-prefix' } : {}) });
   });
   return units;
 }
 
 /**
- * The units of a WebVTT file (see the module comment), or `null` when its first line is no
- * `WEBVTT` header.
+ * The units of a WebVTT file (see the module comment), or `null` when its first non-blank line is
+ * no `WEBVTT` header.
  */
 export function parseVtt(text: string): ReadUnits | null {
-  const lines = text.split('\n');
+  const lines = fromFirst(text).split('\n');
   if (!VTT_HEADER.test(lines[0] ?? '')) return null;
   const blocks: string[][] = [];
   let block: string[] = [];
+  // where the block's valid timing line stands, -1 before one
+  let timed = -1;
+  const close = () => {
+    if (block.length > 0) blocks.push(block);
+    block = [];
+    timed = -1;
+  };
   // the header block (the WEBVTT line and what follows it up to the first blank line) is dropped
   let inHeader = true;
   for (const line of lines) {
     if (line.trim() === '') {
       inHeader = false;
-      if (block.length > 0) blocks.push(block);
-      block = [];
+      close();
       continue;
     }
     // a timing line ends the header even without a blank line before it (as W3C's parser reads)
     if (inHeader && line.includes('-->')) inHeader = false;
-    if (!inHeader) block.push(line);
+    if (inHeader) continue;
+    const valid = timingStart(line) !== null;
+    if (valid && (timed >= 0 || block.length >= 2)) {
+      // a new cue without the blank line before it; its id goes with it, unless it is the
+      // previous cue's only text
+      const last = block[block.length - 1] ?? '';
+      const carry = isCueId(last) && (timed < 0 || block.length - 1 > timed + 1);
+      if (carry) block.pop();
+      close();
+      if (carry) block.push(last);
+    }
+    if (valid && timed < 0) timed = block.length;
+    block.push(line);
   }
-  if (block.length > 0) blocks.push(block);
+  close();
   const units: Unit[] = [];
   let count = 0;
   for (const b of blocks) {
     const first = (b[0] ?? '').trim();
-    if (/^(?:NOTE|STYLE|REGION)(?:[ \t]|$)/u.test(first)) continue;
-    const t = b.findIndex((l) => l.includes('-->'));
-    if (t < 0) continue;
+    let t: number;
+    if (/^(?:NOTE|STYLE|REGION)(?:[ \t]|$)/u.test(first)) {
+      // a note is a cue's identifier only right before a valid timing line (W3C)
+      if (timingStart(b[1] ?? '') === null) continue;
+      t = 1;
+    } else {
+      t = b.findIndex((l) => l.includes('-->'));
+      if (t < 0) continue;
+    }
     const timing = TIMING.exec(b[t] ?? '');
     const id = t >= 1 ? (b[t - 1] ?? '').trim() : null;
     count++;

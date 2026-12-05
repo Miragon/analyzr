@@ -108,7 +108,7 @@ const DECODE_MESSAGES: Readonly<Record<DecodeRefusal, string>> = {
   audio:
     'an audio or video file: the script reads transcripts only; have Teams or Zoom write the transcript and download it as .vtt (the recording stays there)',
   docx: 'a Word, RTF or other office file: download the transcript as .vtt, or save it as plain text',
-  srt: 'a SubRip (.srt) file: download the transcript as .vtt instead',
+  srt: 'a SubRip (.srt) file, or WebVTT cues without the WEBVTT first line: download the transcript as .vtt',
   binary: 'no text file (a PDF, an archive, a NUL byte): download the transcript as .vtt or text',
   encoding: 'neither UTF-8 nor UTF-16 with a byte order mark: save the transcript as UTF-8',
 };
@@ -222,9 +222,6 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
   }
   const ws = workspaceOf(values.workspace);
   const input = transcriptPath(ws, positionals[0] ?? '');
-  // own minutes live in transcripts/notes/: there `auto` means notes
-  const format: FormatOption =
-    given === 'auto' && input.below.startsWith('notes/') ? 'notes' : given;
   if (input.below === 'roles.yaml' || input.below.split('/').some((x) => x.startsWith('.'))) {
     throw new Refusal(
       'not-a-transcript',
@@ -255,7 +252,9 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
   const outcome = prepare({
     text: decoded.text,
     inputSha256: read.sha256,
-    format,
+    format: given,
+    // own minutes live in transcripts/notes/: there `auto` means notes, unless the file is WebVTT
+    notesFolder: input.below.startsWith('notes/'),
     roles: roles.roles,
     sourceId,
     date,

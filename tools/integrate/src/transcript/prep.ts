@@ -8,13 +8,14 @@
  */
 import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
 
+import { isNameShaped, labelKey } from './labels.ts';
 import { buildTerms } from './names.ts';
 import { Refusal } from './refusal.ts';
 import { Masker, MASK_KINDS, TOKENS, type MaskKind } from './mask.ts';
 import type { Roles } from './roles.ts';
 import { NO_ROLES } from './roles.ts';
 import { buildTurns, noCounts, segmentTurns, type Segment } from './segments.ts';
-import { classify } from './speakers.ts';
+import { classify, occurrencesOf } from './speakers.ts';
 import { parseNotes, parseText, type ReadUnits } from './text.ts';
 import { isVtt, parseVtt } from './vtt.ts';
 
@@ -84,15 +85,50 @@ export interface PrepInput {
   format: FormatOption;
   /** The role file, `null` without one. */
   roles: Roles | null;
+  /** The file lies below `transcripts/notes/`: there `auto` reads own notes unless it is WebVTT. */
+  notesFolder?: boolean;
   sourceId: string;
   date: string | null;
 }
 
-/** The units of the text in its format (`auto`: WebVTT by its header, else text if it shows a speaker). */
+/** A WebVTT voice span's start tag on one line (`<v Erika Mustermann>`). */
+const VOICE_TAG = /<v(?:\.[^\s>]*)?[ \t][^>\n]*>/u;
+
+/**
+ * Whether text read as own notes holds a transcript: a cue timing line, a label in a strong
+ * position (`[00:00:03] Name:`, `Name (00:00:03):`, `[Name] 10:02:15`, the line after a cue
+ * timing; never a `notSpeakers` label), or two labels or more that each stand in a speaker's
+ * position twice and are listed speakers or look like a full name (two words or more). Notes have
+ * no speakers, so a transcript read as notes would keep every speaker's label.
+ */
+function transcriptInNotes(text: string, roles: Roles): boolean {
+  const read = parseText(text);
+  if ((read.timings ?? 0) > 0) return true;
+  const speakers = new Set(roles.speakers.map((s) => s.key));
+  const notSpeakers = new Set(roles.notSpeakers.map((n) => n.key));
+  const occurrences = occurrencesOf(read.units);
+  const recurring = new Set<string>();
+  for (const u of read.units) {
+    if (u.label === null) continue;
+    const key = labelKey(u.label);
+    if (notSpeakers.has(key)) continue;
+    if (u.strong === true || u.via === 'id') return true;
+    const counts = u.via === 'bare' ? occurrences.bare : occurrences.other;
+    const fullName = isNameShaped(u.label) && u.label.split(' ').length >= 2;
+    if ((counts.get(key) ?? 0) >= 2 && (speakers.has(key) || fullName)) recurring.add(key);
+  }
+  return recurring.size >= 2;
+}
+
+/**
+ * The units of the text in its format (`auto`: WebVTT by its header, below `transcripts/notes/`
+ * else own notes, else text if it shows a speaker).
+ */
 function unitsOf(
   text: string,
   format: FormatOption,
   roles: Roles,
+  notesFolder: boolean,
 ): { format: InputFormat; read: ReadUnits } {
   const vtt = isVtt(text);
   if (format === 'vtt' || (format === 'auto' && vtt)) {
@@ -111,7 +147,21 @@ function unitsOf(
       `--format ${format}: the file is WebVTT (it starts with WEBVTT); leave out --format`,
     );
   }
-  if (format === 'notes') return { format: 'notes', read: parseNotes(text) };
+  if (VOICE_TAG.test(text)) {
+    throw new Refusal(
+      'format-mismatch',
+      'WebVTT voice tags (<v …>) without the WEBVTT first line: download the transcript as .vtt again, or check the file’s start',
+    );
+  }
+  if (format === 'notes' || (format === 'auto' && notesFolder)) {
+    if (transcriptInNotes(text, roles)) {
+      throw new Refusal(
+        'speakers-in-notes',
+        'read as own notes, the file holds a transcript’s speaker labels or cue timings: prepare it as a transcript (outside transcripts/notes/, without --format notes) so its speakers get roles; a word before a colon that is no speaker goes under notSpeakers in transcripts/roles.yaml',
+      );
+    }
+    return { format: 'notes', read: parseNotes(text) };
+  }
   const read = parseText(text);
   if (format === 'auto') {
     const { speakerAt } = classify(read.units, roles);
@@ -121,7 +171,7 @@ function unitsOf(
     if (!shown) {
       throw new Refusal(
         'format-unknown',
-        `no WebVTT header and no speaker among the first ${PREP_LIMITS.autoLines} lines: check the file (a transcript of Teams, Zoom or Webex as .vtt or text); own minutes take --format notes`,
+        `no WebVTT header and no speaker among the first ${PREP_LIMITS.autoLines} lines: check the file (a transcript of Teams, Zoom or Webex as .vtt or text); only own minutes without speakers or timestamps take --format notes`,
       );
     }
   }
@@ -132,7 +182,7 @@ function unitsOf(
 export function prepare(input: PrepInput): PrepOutcome {
   const roles = input.roles ?? NO_ROLES;
   if (input.text.trim() === '') throw new Refusal('empty', 'the file holds no text');
-  const { format, read } = unitsOf(input.text, input.format, roles);
+  const { format, read } = unitsOf(input.text, input.format, roles, input.notesFolder === true);
   if (read.count > PREP_LIMITS.units) {
     throw new Refusal(
       'too-large',
@@ -167,6 +217,8 @@ export function prepare(input: PrepInput): PrepOutcome {
   }
 
   if (roles.speakers.length + roles.names.length === 0) warnings.push({ code: 'no-names-listed' });
+  // Teams' system lines („… hat die Transkription gestartet“) and the header before them
+  if ((read.dropped ?? 0) > 0) warnings.push({ code: 'system-lines', count: read.dropped });
   warnings.push(...termWarnings);
   const masked = noCounts();
   const byEntry = new Map<string, number>();

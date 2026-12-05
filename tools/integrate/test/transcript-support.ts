@@ -19,12 +19,16 @@ export const PREPARED_GOLDENS = path.join(TRANSCRIPT_FIXTURES, 'prepared');
 
 export const PREP_ENTRY = path.join(PACKAGE_ROOT, 'src/cli/transcript-prep.ts');
 
-/** One conversation in four shapes (Teams VTT, Zoom VTT, `[hh:mm:ss] Name: text`, speaker lines). */
+/**
+ * One conversation in five shapes (Teams VTT, Zoom VTT, `[hh:mm:ss] Name: text`, speaker lines,
+ * Teams' older text export with `h:m:s.t --> …` lines).
+ */
 export const CONVERSATION = [
   '2026-10-27-lager.vtt',
   '2026-10-27-lager-zoom.vtt',
   '2026-10-27-lager.txt',
   '2026-10-27-lager-speakerlines.txt',
+  '2026-10-27-lager-teams-old.txt',
 ] as const;
 export const NOTES_FILE = 'notes/2026-10-28-controlling.txt';
 
@@ -68,9 +72,14 @@ export const SECRETS: readonly RegExp[] = [
   /Projekt Falke/u,
 ];
 
-/** The secrets `text` holds (none, for any output of the script). */
-export const secretsIn = (text: string): string[] =>
-  SECRETS.filter((re) => re.test(text)).map((re) => re.source);
+/**
+ * The secrets `text` holds (none, for any output of the script); invisible format characters are
+ * removed first, so „Ja\u200bna“ counts as „Jana“.
+ */
+export const secretsIn = (text: string): string[] => {
+  const visible = text.replace(/\p{Cf}/gu, '');
+  return SECRETS.filter((re) => re.test(visible)).map((re) => re.source);
+};
 
 export interface TranscriptWorkspace {
   ws: string;

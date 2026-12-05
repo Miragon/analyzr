@@ -22,6 +22,7 @@ assumption in `src/transcript/vtt.ts` and `text.ts` marked "to verify" is checke
 | `transcripts/2026-10-27-lager-zoom.vtt` | the same conversation as Zoom writes WebVTT (as documented): numeric cue ids, every cue `Name: text` |
 | `transcripts/2026-10-27-lager.txt` | the same as plain text, one cue per line `[hh:mm:ss] Name: text` |
 | `transcripts/2026-10-27-lager-speakerlines.txt` | the same in the speaker-line shape of Teams' Word export saved as text: `Name   m:ss`, the text lines, a blank line |
+| `transcripts/2026-10-27-lager-teams-old.txt` | the same in the shape of Teams' older Word export saved as text: `h:m:s.t --> h:m:s.t`, the speaker on the next line, the text lines, a blank line (every block names its speaker, so „Wichtig: …“ follows Erika's label) |
 | `transcripts/notes/2026-10-28-controlling.txt` | own minutes of a second conversation (paragraphs, no speakers; read as notes below `transcripts/notes/`) |
 | `transcripts/roles.yaml` | the role file (`analyzr-roles/1`) for both |
 | `prepared/src-nordwind-lager-01/` | the golden `transcript.md`, `transcript.json` and `prep.json` of the Teams file (`--source-id src-nordwind-lager-01`) |
@@ -34,12 +35,43 @@ number, both IBANs, the street address, a personnel number, a long delivery note
 literal „Projekt Falke“; kept on purpose are „das Lager“, „im Handel“, „max. 3 Tage“, „zum
 Beispiel“, „das Interview“, „Nordwind“, dates, times, amounts and quantities. The **known
 limits** stay unmasked and are pinned: the unlisted first name „Klaus“ and the remark about his
-sick leave (the segment the `omit` test leaves out). All four shapes give the same segments
+sick leave (the segment the `omit` test leaves out). All five shapes give the same segments
 (ids, roles, texts); the start times of the speaker-line shape are its offsets as written.
 
 `ANALYZR_UPDATE_GOLDEN=1 pnpm --filter @analyzr/integrate test transcript` rewrites `prepared/`;
 `PREP_OUTPUTS` in `test/transcript-prep.test.ts` pins those bytes per `TRANSCRIPT_PREP_VERSION`.
-The four shapes hold the same cues, so they agree; edit all four together.
+The five shapes hold the same cues, so they agree; edit all five together.
+
+## Which labels stop preparation (`src/transcript/speakers.ts`)
+
+A label in a speaker's position that the role file does not list either stops `prep`
+(`unmapped-speakers`, appended to `roles.yaml`) or stays text. It always stops in a **strong**
+position, whatever it looks like (lower-case `jana.beispiel`, a long „Name (Firma GmbH & Co. KG) -
+Funktion“, `[Gast]`, „erika m.“, a phone number `+49 30 23125001` of a participant who dialled
+in): a Zoom cue's first line, `[hh:mm:ss] Name:`, `hh:mm:ss Name:` (with seconds), `Name
+(hh:mm:ss):`, Zoom's `[Name] 10:02:15`, the line after a `-->` timing line, a WebVTT voice or a
+Webex id. It also stops in the file's **speaker shape** (the shape most of its speakers use:
+`Name   0:03` of Teams' Word export, `Name: text` of Google Meet, a bare name line). A listed
+label of any length starts its speaker's turn. Text read as own notes (below `transcripts/notes/`
+or `--format notes`) that holds a transcript's speakers or timing lines is refused
+(`speakers-in-notes`): notes keep every label.
+
+What this costs and what it leaves, pinned by `test/transcript-text.test.ts`:
+
+- **Refused, though prose** (the consultant lists the words under `notSpeakers`): in a Google
+  Meet `Name: text` file every `Word: text` line („Das Problem ist: …“, „die Ware: …“); in a
+  Teams Word export an unpunctuated sentence ending in a time with more text after it („Der LKW
+  kommt um 10:30“ inside a paragraph); in a strong position any `Word:` („[10:30] Treffen: …“);
+  own notes with a stamped line („[10:30] Treffen: …“) or two full names that each recur before
+  a colon.
+- **Still text, unlisted**: outside strong positions and the file's speaker shape, a label that
+  neither looks like a name nor recurs („iPhone von Max: …“ or „naja: …“ on an untimed line of a
+  `[hh:mm:ss] Name:` transcript, on a Zoom cue's second line, or after a Webex id line). Such a
+  label is a speaker only in a shape the file's speakers do not use, which no tool documents.
+- A time without seconds at a line's start („9:15 Wareneingang: …“, „10:30 kommt der LKW: …“) is
+  something said: when its label is no speaker, the line stays whole and its time is no
+  segment's start. Teams' system lines („… hat die Transkription gestartet“, „… beendet“) and
+  the header before the first of them are dropped and counted (`system-lines`).
 
 ## The owner's samples: what each should show
 
@@ -57,7 +89,9 @@ fixtures above (`PREP_OUTPUTS` stays). Per sample, please make sure it shows:
   the `<v Name>` span with or without `</v>`, the header line's text, NOTE blocks.
 - **Teams, text** (the Word transcript `.docx` saved as plain text): to verify the speaker line
   `Name   0:03` (spaces or a tab, `m:ss` or `h:mm:ss`), what the header lines hold (meeting
-  title, date, duration, „hat die Transkription gestartet“), and how a guest's label looks.
+  title, date, duration, „hat die Transkription gestartet“; the German stop line „beendet“ or
+  „angehalten“?), how a guest's label looks, and, if the tenant still has it, the older export
+  with `0:0:0.0 --> 0:0:3.420` lines (cue numbers before them?).
 - **Zoom, VTT** (cloud recording › Audio-Transkript › `.vtt`): to verify numeric cue ids, the
   `Name: text` prefix in every cue (also in a cue's second line?), a participant who joined by
   phone (a number as label) and one renamed in the meeting.

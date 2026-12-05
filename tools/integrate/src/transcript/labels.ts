@@ -143,6 +143,78 @@ export function isLabelShaped(label: string): boolean {
   return true;
 }
 
+/** Most characters of any label read (the role file's limit for a listed label). */
+export const MAX_LABEL_CHARS = 200;
+/** Most words of a label read at all. */
+const MAX_LABEL_WORDS = 12;
+/** Words a label may end in with a final `.`: academic titles and name suffixes. */
+const DOTTED_ENDS: readonly string[] = [
+  'dr',
+  'prof',
+  'med',
+  'ing',
+  'dipl',
+  'rer',
+  'nat',
+  'phil',
+  'habil',
+  'msc',
+  'bsc',
+  'mba',
+  'phd',
+  'jr',
+  'jun',
+  'sen',
+  'sr',
+];
+
+/**
+ * Whether `label` is a phone number as meeting tools show a participant who dialled in
+ * (`+49 30 23125001`, `030 23125 001`, Zoom's masked `+49 *** ***5001`): digits, stars, spaces and
+ * `( ) / . -` only, starting with `+`, `0` or `(` or holding seven digits or more; never a date
+ * (`2026-11-05`, `05.11.2026`), a year range (`2019 - 2021`) or an amount (`1.500.000`).
+ */
+export function isPhoneLabel(label: string): boolean {
+  const t = cleanLabel(label);
+  if (!/^[+(]?[\d*][\d *()/.-]*[\d*)]$/u.test(t)) return false;
+  const digits = (t.match(/[\d*]/gu) ?? []).length;
+  if (digits < 5) return false;
+  if (
+    /^\d{4}-\d{1,2}-\d{1,2}$|^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$|^\d{4}\s*[-–/]\s*\d{4}$|^\d{1,3}(?:\.\d{3})+$/u.test(
+      t,
+    )
+  ) {
+    return false;
+  }
+  return /^[+(0]/u.test(t) || digits >= 7;
+}
+
+/**
+ * Whether `label`, found in a speaker's position, is read as a label at all (looser than
+ * {@link isLabelShaped}, which decides what may be a candidate in a weak position): 1–200
+ * characters and at most twelve words, starting with a letter, `(` or `[` (an organisation, „[EXT]
+ * Erika Mustermann“), or a phone number ({@link isPhoneLabel}); no `:`, no URL, not ending in
+ * sentence punctuation (a final `.` only after a single letter or a title, „erika m.“,
+ * „Mustermann, Erika, Dr.“), and not „Uhr“. A label read here is compared with the role file
+ * whatever it looks like, so a listed long label always starts its speaker's turn.
+ */
+export function isLooseLabel(label: string): boolean {
+  const t = cleanLabel(label);
+  if (t === '' || [...t].length > MAX_LABEL_CHARS) return false;
+  if (isPhoneLabel(t)) return true;
+  if (!/^[\p{L}([]/u.test(t) || !/\p{L}/u.test(t)) return false;
+  if (t.includes(':')) return false;
+  if (/^www\.|\.(?:de|com|net|org|example)$/iu.test(t)) return false;
+  if (/[!?…,;]$/u.test(t)) return false;
+  if (t.endsWith('.')) {
+    const last = lower((t.split(' ').pop() ?? '').replace(/\./gu, ''));
+    if ([...last].length > 1 && !DOTTED_ENDS.includes(last)) return false;
+  }
+  if (t.split(' ').length > MAX_LABEL_WORDS) return false;
+  if (lower(t) === 'uhr') return false;
+  return true;
+}
+
 /**
  * The name portion of a label: without `(…)` and `[…]` (an organisation, „Extern“, „Gast“), and
  * without what follows `|`, ` - `, ` – `, ` — ` or ` / ` („Erika Mustermann | Lager“). „Mustermann,
