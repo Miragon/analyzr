@@ -19,7 +19,7 @@ import {
   serverOrigin,
 } from '../src/lib/agent-config';
 import { provenanceOf } from '../src/lib/labels';
-import { buildRefIndex, resolverOf, splitRef } from '../src/lib/refs';
+import { buildRefIndex, resolverOf, splitRef, stripTrailingSlashes } from '../src/lib/refs';
 import {
   compareRelations,
   filterRelations,
@@ -965,6 +965,35 @@ describe('project keys', () => {
 });
 
 describe('refs', () => {
+  it.each([
+    ['', ''],
+    ['/', ''],
+    ['///', ''],
+    ['vertrieb/auftrag', 'vertrieb/auftrag'],
+    ['vertrieb/auftrag/', 'vertrieb/auftrag'],
+    ['vertrieb/auftrag///', 'vertrieb/auftrag'],
+    ['a//b', 'a//b'],
+    ['/a', '/a'],
+    ['a/\n', 'a/\n'],
+    ['a\\', 'a\\'],
+  ])('strips the trailing slashes of %j', (value, stripped) => {
+    expect(stripTrailingSlashes(value)).toBe(stripped);
+    // as the regex it replaces
+    expect(stripTrailingSlashes(value)).toBe(value.replace(/\/+$/, ''));
+  });
+
+  // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character
+  it('strips a megabyte of slashes in linear time', () => {
+    const slashes = '/'.repeat(1024 * 1024);
+    const started = performance.now();
+    const kept = stripTrailingSlashes(`a${slashes}x`);
+    const stripped = stripTrailingSlashes(`a${slashes}`);
+    expect(performance.now() - started).toBeLessThan(50);
+    expect(kept).toBe(`a${slashes}x`);
+    expect(stripped).toBe('a');
+    expect(stripTrailingSlashes(slashes)).toBe('');
+  });
+
   it('splits refs at the first #', () => {
     expect(splitRef('vertrieb/auftrag#Task_1')).toEqual({
       modelKey: 'vertrieb/auftrag',
