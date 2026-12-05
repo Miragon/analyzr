@@ -54,6 +54,9 @@ export const ANALYZR_INTERVIEW_VERSION = '0.1.0';
  * The version of `transcript-prep` (M6 S6 §3), the transcript pre-processor: it moves whenever
  * the files it writes for the same transcript and role file change, which `PREP_OUTPUTS` in
  * `test/transcript-prep.test.ts` pins over the golden prepared transcripts; each new version gets
- * the privacy review of the S6 plan §12 (a changed pattern masks other text).
+ * the privacy review of the S6 plan §12 (a changed pattern masks other text). 0.2.0 (the review
+ * fixes of S6 step 3): `transcript.json` holds `inputHmac` instead of `inputSha256`, and it and
+ * `segmentation` and the default source id are HMAC-SHA256 under the workspace's key
+ * (`transcripts/.analyzr-key`); the masking, the speaker labels and the formats read moved too.
  */
-export const TRANSCRIPT_PREP_VERSION = '0.1.0';
+export const TRANSCRIPT_PREP_VERSION = '0.2.0';

@@ -301,6 +301,9 @@ describe('the role file', () => {
       'format: analyzr-roles/1\nErika Mustermann: 1\nErika Mustermann: 2\n',
       'format: analyzr-roles/1\n---\nnames: [Kowalski]\n',
       'format: analyzr-roles/1\nspeakers:\n  "Erika Mustermann":\n    role: "Lagerleitung\\nErika"\n',
+      // a parser text that would quote a name: the tag, a block scalar header, a stray token
+      'format: analyzr-roles/1\nnames: [!Erika Jana Beispiel]\n',
+      'format: analyzr-roles/1\nspeakers:\n  "Sprecherin A":\n    role: |Erika Mustermann\n      x\n',
     ]) {
       const found = problems(text);
       expect(found.length, text).toBeGreaterThan(0);

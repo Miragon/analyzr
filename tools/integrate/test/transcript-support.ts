@@ -32,6 +32,9 @@ export const CONVERSATION = [
 ] as const;
 export const NOTES_FILE = 'notes/2026-10-28-controlling.txt';
 
+/** The fixtures' fixed key (`transcripts/.analyzr-key`: the bytes 0…31), so the goldens hold. */
+export const FIXTURE_KEY = new Uint8Array(32).map((_, i) => i);
+
 /** The golden runs: the prepared folder's name, the input below transcripts/, the options. */
 export const GOLDEN_PREPS: readonly { name: string; input: string; args: readonly string[] }[] = [
   {
@@ -97,7 +100,7 @@ export interface TranscriptWorkspace {
 
 /**
  * A workspace (analyzr-workspace.json) with a copy of the fixtures' transcripts/ (the
- * conversation, the notes and roles.yaml; `roles: false` leaves the role file out).
+ * conversation, the notes, roles.yaml and the fixed key; `roles: false` leaves the role file out).
  */
 export async function transcriptWorkspace(
   options: { roles?: boolean } = {},
@@ -130,10 +133,14 @@ export interface Ran {
   json: Record<string, unknown>;
 }
 
-/** Runs transcript-prep (default: from source) with Node; the exit code instead of a throw. */
+/**
+ * Runs transcript-prep (default: from source) with Node; the exit code instead of a throw. The
+ * environment holds only PATH (and `env`); a run that hangs (a pipe opened blocking) is killed
+ * after 15 s, so a regression fails the test instead of leaving a process behind.
+ */
 export async function transcriptPrep(
   args: readonly string[],
-  options: { cwd?: string; script?: string } = {},
+  options: { cwd?: string; script?: string; env?: Record<string, string> } = {},
 ): Promise<Ran> {
   let out: Omit<Ran, 'json'>;
   try {
@@ -142,7 +149,9 @@ export async function transcriptPrep(
       [options.script ?? PREP_ENTRY, ...args],
       {
         cwd: options.cwd ?? PACKAGE_ROOT,
-        env: { PATH: process.env['PATH'] ?? '' },
+        env: { PATH: process.env['PATH'] ?? '', ...options.env },
+        timeout: 15_000,
+        killSignal: 'SIGKILL',
       },
     );
     out = { code: 0, stdout, stderr };

@@ -18,6 +18,7 @@ import {
 } from '../src/transcript/segments.ts';
 
 import {
+  FIXTURE_KEY,
   FIXTURE_ROLES,
   FIXTURE_TRANSCRIPTS,
   roles,
@@ -35,7 +36,8 @@ const fixture = async (name: string): Promise<string> => {
 async function prepared(yaml: string, sourceId = 'src-nordwind-lager-01'): Promise<Prepared> {
   const outcome = prepare({
     text: await fixture('2026-10-27-lager.vtt'),
-    inputSha256: '0'.repeat(64),
+    inputHmac: '0'.repeat(64),
+    key: FIXTURE_KEY,
     format: 'auto',
     roles: roles(yaml),
     sourceId,
@@ -79,10 +81,14 @@ describe('splitting a turn', () => {
     const cut = at + 6;
     const pieces = splitTurn(text, cut);
     expect(pieces[0]?.to).toBeLessThanOrEqual(cut);
-    const { segments } = segmentTurns([turn], () => [span], new Set());
+    // (the same limit through segmentTurns: the turn is really cut inside the name)
+    const options = { key: FIXTURE_KEY, max: cut };
+    const { segments } = segmentTurns([turn], () => [span], new Set(), options);
+    expect(segments.map((s) => s.text)).toEqual(['a a a a a a a a a a [X]', 'b']);
     expect(segments.map((s) => s.text).join(' | ')).not.toContain('Mustermann');
-    const small = segmentTurns([turn], () => [span], new Set(['T1']));
+    const small = segmentTurns([turn], () => [span], new Set(['T1']), options);
     expect(small.segments[0]?.text).toBe(TOKENS.omitted);
+    expect(small.segments[1]?.text).toBe('b');
   });
 
   it('gives a piece the start time of the unit it begins in', () => {
@@ -91,11 +97,50 @@ describe('splitting a turn', () => {
       { speaker: null, text: `${'b'.repeat(999)}.`, start: '00:01:00', own: false },
       { speaker: null, text: 'c', start: null, own: false },
     ]);
-    const { segments } = segmentTurns(turns, () => [], new Set());
+    const { segments } = segmentTurns(turns, () => [], new Set(), { key: FIXTURE_KEY });
     expect(segments.map((s) => [s.id, s.start])).toEqual([
       ['T1', '00:00:01'],
       ['T2', '00:01:00'],
     ]);
+  });
+});
+
+describe('a replaced span across the cut of a long turn (prepare)', () => {
+  /** One turn of Max over 1,500 characters ending in `tail`, prepared with `yaml`. */
+  const long = (tail: string, yaml = FIXTURE_ROLES): Prepared => {
+    const outcome = prepare({
+      text: `[00:00:01] Max Mustermann: ${'Wir zählen jede Woche einen Teil. '.repeat(43)}${tail}\n`,
+      inputHmac: '0'.repeat(64),
+      key: FIXTURE_KEY,
+      format: 'text',
+      roles: roles(yaml),
+      sourceId: 'src-lang-01',
+      date: null,
+    });
+    if (outcome.kind !== 'prepared') throw new Error(outcome.kind);
+    return outcome.prepared;
+  };
+
+  it('keeps an address cut after „str.“ whole in the segment it starts in', () => {
+    const p = long(
+      'Lieferung an die Speicherstr. 12, 26721 Nordhafen und dann weiter ohne Ende bis zum Tor',
+    );
+    expect(p.segments.map((s) => s.id)).toEqual(['T1', 'T2']);
+    expect(p.segments[0]?.text).toMatch(/Lieferung an die \[Adresse\]$/u);
+    expect(p.segments[1]?.text).toBe('und dann weiter ohne Ende bis zum Tor');
+    expect(JSON.stringify(p.segments)).not.toMatch(/26721|Nordhafen|Speicher/u);
+  });
+
+  it('keeps a name cut after „Dr.“ whole in the segment it starts in, and the ids with or without it listed', () => {
+    const tail =
+      'Das hat Frau Dr. Beispiel so entschieden und dabei bleibt es auch ohne Ende bis zum Tor';
+    const p = long(tail);
+    expect(p.segments[0]?.text).toMatch(/Das hat \[Inventurleitung\]$/u);
+    expect(p.segments[1]?.text).toMatch(/^so entschieden/u);
+    expect(JSON.stringify(p.segments)).not.toMatch(/\bBeispiel\b/u);
+    const unlisted = long(tail, FIXTURE_ROLES.replace(/names:\n {2}- .*\n/u, ''));
+    expect(ids(unlisted)).toEqual(ids(p));
+    expect(unlisted.segmentation).toBe(p.segmentation);
   });
 });
 

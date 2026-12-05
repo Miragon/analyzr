@@ -1,11 +1,11 @@
 {
   "format": "analyzr-transcript/1",
   "sourceId": "src-nordwind-lager-01",
-  "inputSha256": "a96dee928aa8f1b729aa5bfefa4ec2524156fb7c923e39cbd8f32464261001b1",
-  "prepVersion": "0.1.0",
+  "inputHmac": "f0f7e84c9550aa45c87829e7fb0743d5bb5f5c39807ee830ee019107f8f3c724",
+  "prepVersion": "0.2.0",
   "date": "2026-10-27",
   "inputFormat": "vtt",
-  "segmentation": "6f200f4355c35af69976753d3370ab2d550166db5a159309d23eabd8e5f6adf4",
+  "segmentation": "664c89a888cdc6ec2ecc435c8d99e16fac42472d9674363712ca361012607f9e",
   "roles": [
     "Moderation",
     "Lagerleitung",

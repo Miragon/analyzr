@@ -15,3 +15,19 @@ export class Refusal extends Error {
     this.details = details;
   }
 }
+
+/**
+ * What the entry prints for an error that is no {@link Refusal}: `failed`, with the error's kind
+ * and code only (`unexpected Error (EACCES)`), never its message, which may quote a path or a line
+ * of a transcript.
+ */
+export function unexpected(err: unknown): { refused: 'failed'; message: string } {
+  const code = (err as { code?: unknown } | null)?.code;
+  const kind = err instanceof Error ? err.name : 'error';
+  const shown =
+    typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/u.test(code) ? ` (${code})` : '';
+  return {
+    refused: 'failed',
+    message: `unexpected ${/^\w{1,40}$/u.test(kind) ? kind : 'error'}${shown}`,
+  };
+}

@@ -1,30 +1,41 @@
 // `transcript-prep.mjs scan` (src/transcript/scan.ts; M6 S6 §3.7): the names of the role file in
-// agent-written facts and spec files, by file and field path only (never the word), with the
-// masker's matcher (so every form `prep` masks is found), the record
-// interviews/scans/<12 hex>.scan.json of a clean scan, the warnings about names it cannot see, and
-// its refusals.
+// agent-written facts and spec files — values, keys, comments, identifiers and the file's path —
+// reported per file with a count only (never the field or the word: no oracle for which of the
+// agent's words is a listed name), with the masker's matcher (so every form `prep` masks is
+// found), the record interviews/scans/<12 hex>.scan.json of a clean scan, the warnings about
+// names it cannot see, and its refusals.
+import { link, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
-import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { buildTerms, TermIndex } from '../src/transcript/names.ts';
-import { namesIn, scanRecord, SCAN_FORMAT } from '../src/transcript/scan.ts';
+import {
+  commentNamesIn,
+  MAX_SCAN_FILES,
+  nameCheck,
+  namesIn,
+  scanRecord,
+  SCAN_FORMAT,
+} from '../src/transcript/scan.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 
+import { tempDir } from './support.ts';
 import {
   FIXTURE_ROLES,
   roles,
   secretsIn,
   transcriptPrep,
   transcriptWorkspace,
+  type TranscriptWorkspace,
 } from './transcript-support.ts';
 
-const index = new TermIndex(buildTerms(roles(FIXTURE_ROLES)).terms);
+const fixtureRoles = roles(FIXTURE_ROLES);
+const holds = nameCheck(new TermIndex(buildTerms(fixtureRoles).terms), fixtureRoles);
 
 describe('names in agent-written values', () => {
-  it('finds every string value and key with a name, by field path, never the word', () => {
+  it('counts every string value and key with a name, never where or which', () => {
     const value = {
       format: 'analyzr-interview-facts/1',
       processes: [
@@ -41,43 +52,85 @@ describe('names in agent-written values', () => {
       ],
       answers: { 'Erika Mustermann': 'x', plain: 'Projekt Falke kommt' },
     };
-    const found = namesIn(value, index);
-    expect(found).toEqual([
-      'processes[0].steps[1].text',
-      'processes[0].handovers[0].to',
-      'answers.<key 0>',
-      'answers.plain',
-    ]);
-    expect(secretsIn(JSON.stringify(found))).toEqual([]);
+    expect(namesIn(value, holds)).toBe(4);
+  });
+
+  it('finds names in identifiers (snake_case, camelCase, paths, addresses) and keeps prose as the masker does', () => {
+    for (const named of [
+      'task_erika_mustermann_prueft',
+      'Task_ErikaMustermann',
+      'ErikaMustermann',
+      'lane_erika',
+      'task_jana_prueft',
+      'JanaBeispiel',
+      'interview/erika_mustermann_wareneingang',
+      'Process_ErikaMustermann',
+      'erika',
+      'Siehe task_erika_prueft für die Freigabe',
+      'erika.mustermann@nordwind-handel.example',
+    ]) {
+      expect(holds(named), named).toBe(true);
+    }
+    for (const kept of [
+      'Process_Wareneingang',
+      'max. 3 Tage im Wareneingang',
+      'zum Beispiel',
+      'z.B. im Lager, um 10:30 Uhr',
+      'src-nordwind-lager-01',
+      'analyzr-interview-facts/1',
+      'lager@nordwind-handel.example',
+      'Lagerleitung',
+      'Das Interview führt Nordwind',
+    ]) {
+      expect(holds(kept), kept).toBe(false);
+    }
+    expect(namesIn({ answers: { erika_mustermann: 'x' } }, holds)).toBe(1);
+  });
+
+  it('counts YAML comments, not a # inside a value or a block', () => {
+    const text = [
+      '# Quelle: Gespräch mit Erika Mustermann',
+      'format: analyzr-interview-facts/1',
+      'notes:',
+      '  - Die Lagerleitung prüft die Ware. # laut Jana Beispiel',
+      '  - "Ware # Jana"',
+      '  - |',
+      '    # Erika im Block',
+      '# zum Beispiel',
+      '',
+    ].join('\n');
+    expect(commentNamesIn(text, holds)).toBe(2);
   });
 });
 
 describe('every form of a name the masker replaces', () => {
   it('is found: after „am besten“, in capitals, transliterated, through a soft hyphen, in a device label', () => {
-    const found = (yaml: string, text: string) =>
-      namesIn({ steps: [{ text }] }, new TermIndex(buildTerms(roles(yaml)).terms));
+    const found = (yaml: string, text: string) => {
+      const r = roles(yaml);
+      return namesIn({ steps: [{ text }] }, nameCheck(new TermIndex(buildTerms(r).terms), r));
+    };
     // R0, R42, R41
-    expect(found(FIXTURE_ROLES, 'Die Zählung macht am besten Jana')).toEqual(['steps[0].text']);
-    expect(found(FIXTURE_ROLES, 'zum einen Jana, zum anderen Max')).toEqual(['steps[0].text']);
-    expect(found(FIXTURE_ROLES, 'ERIKA prüft die Liste')).toEqual(['steps[0].text']);
-    expect(found(FIXTURE_ROLES, 'Max. 3 Tage im Wareneingang, zum Beispiel')).toEqual([]);
-    expect(found(FIXTURE_ROLES, 'Gib Max 3 Tage Zeit')).toEqual(['steps[0].text']);
+    expect(found(FIXTURE_ROLES, 'Die Zählung macht am besten Jana')).toBe(1);
+    expect(found(FIXTURE_ROLES, 'zum einen Jana, zum anderen Max')).toBe(1);
+    expect(found(FIXTURE_ROLES, 'ERIKA prüft die Liste')).toBe(1);
+    expect(found(FIXTURE_ROLES, 'Max. 3 Tage im Wareneingang, zum Beispiel')).toBe(0);
+    expect(found(FIXTURE_ROLES, 'Gib Max 3 Tage Zeit')).toBe(1);
     // R4
     const variants =
       'format: analyzr-roles/1\nspeakers:\n  "Mueller, Juergen (Nordwind)":\n    role: Versand\nnames:\n  - { name: Jana Strauß, role: Inventur }\n  - { name: "Sean O\'Brien", role: Einkauf }\n';
     for (const text of ['Jürgen Müller prüft', 'O’Brien gibt frei', 'Strauss zählt']) {
-      expect(found(variants, text), text).toEqual(['steps[0].text']);
+      expect(found(variants, text), text).toBe(1);
     }
     // R13: in the role file and in the scanned file
     const pasted =
       'format: analyzr-roles/1\nnames:\n  - { name: "Jan Kowal\u00adski", role: Versand }\n';
-    expect(found(pasted, 'Kowalski zählt die Paletten')).toEqual(['steps[0].text']);
-    expect(found(FIXTURE_ROLES, 'Frau Bei\u00adspiel fragen')).toEqual(['steps[0].text']);
+    expect(found(pasted, 'Kowalski zählt die Paletten')).toBe(1);
+    expect(found(FIXTURE_ROLES, 'Frau Bei\u00adspiel fragen')).toBe(1);
     // R54, R55
     const labels =
       'format: analyzr-roles/1\nspeakers:\n  "Gast (Erika Mustermann)":\n    role: Lagerleitung\n  "Bo":\n    role: Versand\n';
-    expect(found(labels, 'Erika Mustermann leitet das Lager')).toEqual(['steps[0].text']);
-    expect(found(labels, 'Bo übernimmt')).toEqual(['steps[0].text']);
+    expect(found(labels, 'Erika Mustermann leitet das Lager')).toBe(1);
+    expect(found(labels, 'Bo übernimmt')).toBe(1);
   });
 });
 
@@ -97,10 +150,14 @@ describe('scan (the CLI)', () => {
     await writeFile(spec, 'format: analyzr-spec/1\nname: Inventur\nprocesses: []\n');
     return { w, facts, specs, clean, spec };
   }
+  const scan = (w: TranscriptWorkspace, ...targets: string[]) =>
+    transcriptPrep(['scan', '--workspace', w.ws, ...targets]);
+  const noRecord = async (w: TranscriptWorkspace) =>
+    expect(readdir(path.join(w.interviews, 'scans'))).rejects.toThrow();
 
   it('writes a record of the files and their sha256 when nothing is found', async () => {
     const { w, clean, specs } = await setup();
-    const r = await transcriptPrep(['scan', '--workspace', w.ws, clean, specs]);
+    const r = await scan(w, clean, specs);
     expect(r, r.stderr).toMatchObject({ code: 0, json: { clean: true, files: 2 } });
     const record = String(r.json['record']);
     expect(path.dirname(record)).toBe(path.join(realpathSync(w.interviews), 'scans'));
@@ -117,34 +174,129 @@ describe('scan (the CLI)', () => {
     ]);
     expect(path.basename(record)).toBe(scanRecord(parsed.files).name);
     // the same files again: the same record
-    const again = await transcriptPrep(['scan', '--workspace', w.ws, specs, clean]);
+    const again = await scan(w, specs, clean);
     expect(again.json['record']).toBe(record);
     expect(await readdir(path.join(w.interviews, 'scans'))).toHaveLength(1);
   });
 
-  it('reports findings by file and field only, exits 1 and writes nothing', async () => {
-    const { w, facts, clean } = await setup();
-    const named = path.join(facts, 'b.facts.yaml');
+  it('reports findings by file with a count only, also in .spec.json and .spec.yml, exits 1 and writes nothing', async () => {
+    const { w, facts, specs, clean } = await setup();
     await writeFile(
-      named,
+      path.join(facts, 'b.facts.yaml'),
       'format: analyzr-interview-facts/1\nnotes:\n  - Frau Beispiel fragen\n  - Max Mustermann ruft an\n',
     );
-    const broken = path.join(facts, 'c.facts.yaml');
-    await writeFile(broken, 'notes: [Erika Mustermann\n');
-    const r = await transcriptPrep(['scan', '--workspace', w.ws, facts]);
+    await writeFile(path.join(facts, 'c.facts.yaml'), 'notes: [Erika Mustermann\n');
+    await writeFile(
+      path.join(specs, 'x.spec.json'),
+      '{"format":"analyzr-spec/1","processes":[{"name":"Freigabe durch Jana Beispiel"}]}\n',
+    );
+    await writeFile(path.join(specs, 'y.spec.json'), '{"processes":[');
+    await writeFile(
+      path.join(specs, 'z.spec.yml'),
+      'format: analyzr-spec/1\nprocesses:\n  - name: Freigabe durch Jana Beispiel\n',
+    );
+    const r = await scan(w, facts, path.join(w.ws, 'specs'));
     expect(r).toMatchObject({ code: 1 });
     expect(r.json).toEqual({
       clean: false,
-      files: 3,
+      files: 7,
       findings: [
-        { file: 'interviews/facts/b.facts.yaml', path: 'notes[0]', code: 'name' },
-        { file: 'interviews/facts/b.facts.yaml', path: 'notes[1]', code: 'name' },
-        { file: 'interviews/facts/c.facts.yaml', path: '', code: 'unreadable' },
+        { file: 'interviews/facts/b.facts.yaml', code: 'name', count: 2 },
+        { file: 'interviews/facts/c.facts.yaml', code: 'unreadable' },
+        { file: 'specs/2026-10-27-interview/x.spec.json', code: 'name', count: 1 },
+        { file: 'specs/2026-10-27-interview/y.spec.json', code: 'unreadable' },
+        { file: 'specs/2026-10-27-interview/z.spec.yml', code: 'name', count: 1 },
       ],
     });
     expect(secretsIn(r.stdout + r.stderr)).toEqual([]);
-    await expect(readdir(path.join(w.interviews, 'scans'))).rejects.toThrow();
-    expect((await transcriptPrep(['scan', '--workspace', w.ws, clean])).code).toBe(0);
+    await noRecord(w);
+    expect((await scan(w, clean)).code).toBe(0);
+  });
+
+  it('tells no agent-written guess list which of its words is a listed name', async () => {
+    const { w, facts } = await setup();
+    // 100 candidates, the listed surname at two different places: the same output
+    const list = (at: number) =>
+      `candidates:\n${Array.from({ length: 100 }, (_, i) => `  - ${i === at ? 'Mustermann' : `Nachname${String(i).padStart(3, '0')}`}`).join('\n')}\n`;
+    await mkdir(path.join(facts, 'a'));
+    await mkdir(path.join(facts, 'b'));
+    await writeFile(path.join(facts, 'a', 'guess.facts.yaml'), list(13));
+    await writeFile(path.join(facts, 'b', 'guess.facts.yaml'), list(77));
+    const [a, b] = [
+      await scan(w, path.join(facts, 'a', 'guess.facts.yaml')),
+      await scan(w, path.join(facts, 'b', 'guess.facts.yaml')),
+    ];
+    expect(a.json['findings']).toEqual([
+      { file: 'interviews/facts/a/guess.facts.yaml', code: 'name', count: 1 },
+    ]);
+    expect(a.stdout.replace('/a/', '/b/')).toBe(b.stdout);
+    // one candidate per field: how many, never which
+    await writeFile(
+      path.join(facts, 'probe.facts.yaml'),
+      'k01: Anna\nk02: Jana\nk03: Klaus\nk04: Beispiel\nk05: Erika\nk06: Sabine\nk07: Mustermann\nk08: Max\n',
+    );
+    const probe = await scan(w, path.join(facts, 'probe.facts.yaml'));
+    expect(probe.json).toEqual({
+      clean: false,
+      files: 1,
+      findings: [{ file: 'interviews/facts/probe.facts.yaml', code: 'name', count: 5 }],
+    });
+    expect(probe.stdout).not.toMatch(/k0\d|\[\d+\]|<key/u);
+    expect(secretsIn(probe.stdout + probe.stderr)).toEqual([]);
+    await noRecord(w);
+  });
+
+  it('finds names in identifiers, keys, comments and the file’s own path, and writes no record then', async () => {
+    const { w, facts, specs } = await setup();
+    const cases: [string, string][] = [
+      [path.join(facts, 'v1.facts.yaml'), 'steps:\n  - id: task_erika_mustermann_prueft\n'],
+      [path.join(facts, 'v2.facts.yaml'), 'steps:\n  - id: Task_ErikaMustermann\n'],
+      [path.join(facts, 'v3.facts.yaml'), 'lanes: [lane_erika]\n'],
+      [path.join(facts, 'v4.facts.yaml'), 'answers:\n  erika_mustermann: Lager\n'],
+      [
+        path.join(specs, 'v5.spec.yaml'),
+        'format: analyzr-spec/1\nsource:\n  externalPath: interview/erika_mustermann_wareneingang\n',
+      ],
+      [
+        path.join(facts, 'v6.facts.yaml'),
+        '# Quelle: Gespräch mit Erika Mustermann\nformat: analyzr-interview-facts/1\nstatements:\n  - text: Die Lagerleitung prüft die Ware. # laut Jana Beispiel\n',
+      ],
+      [path.join(specs, 'v7.spec.yaml'), '# Erika Mustermann, Tel. 030 23125 001\nprocesses: []\n'],
+    ];
+    for (const [file, content] of cases) {
+      await writeFile(file, content);
+      const r = await scan(w, file);
+      expect(r, file).toMatchObject({ code: 1, json: { clean: false } });
+      expect(secretsIn(r.stdout + r.stderr), file).toEqual([]);
+      await rm(file);
+    }
+    const v6 = path.join(facts, 'v6.facts.yaml');
+    await writeFile(v6, cases[5]?.[1] ?? '');
+    expect((await scan(w, v6)).json['findings']).toEqual([
+      { file: 'interviews/facts/v6.facts.yaml', code: 'name', count: 2 },
+    ]);
+    await rm(v6);
+    for (const file of [
+      path.join(facts, 'erika-mustermann.facts.yaml'),
+      path.join(specs, 'erika-mustermann-wareneingang.spec.yaml'),
+      path.join(specs, 'ErikaMustermann.spec.yaml'),
+    ]) {
+      await writeFile(file, 'format: analyzr-spec/1\nprocesses: []\n');
+      const r = await scan(w, file);
+      expect(r, file).toMatchObject({ code: 1 });
+      expect(r.json['findings'], file).toEqual([
+        { file: path.relative(w.ws, file).split(path.sep).join('/'), code: 'name-in-file-name' },
+      ]);
+      await rm(file);
+    }
+    await noRecord(w);
+    // what stays clean: a plain id, the kept words, a # in a value or a block
+    const kept = path.join(facts, 'kept.facts.yaml');
+    await writeFile(
+      kept,
+      'steps:\n  - id: Process_Wareneingang\n    text: max. 3 Tage im Wareneingang, zum Beispiel\n    note: "Ware # geprüft"\n    block: |\n      # Raute im Block\n# zum Beispiel\n',
+    );
+    expect((await scan(w, kept)).json).toMatchObject({ clean: true, files: 1 });
   });
 
   it('names the role file’s entries it cannot see alone (`part-short`, `label-name-unclear`)', async () => {
@@ -183,35 +335,79 @@ describe('scan (the CLI)', () => {
 
   it('refuses files outside interviews/facts/ and specs/, other names, links, and a missing role file', async () => {
     const { w, clean, facts } = await setup();
-    const scan = (...targets: string[]) =>
-      transcriptPrep(['scan', '--workspace', w.ws, ...targets]);
     for (const target of [
       path.join(w.transcripts, 'roles.yaml'),
       path.join(w.transcripts, '2026-10-27-lager.vtt'),
       path.join(w.ws, 'analyzr-workspace.json'),
       path.join(facts, '..'),
     ]) {
-      expect((await scan(target)).json, target).toMatchObject({ refused: 'scan-outside' });
+      expect((await scan(w, target)).json, target).toMatchObject({ refused: 'scan-outside' });
     }
     await writeFile(path.join(facts, 'x.yaml'), 'a: 1\n');
-    expect((await scan(path.join(facts, 'x.yaml'))).json).toMatchObject({
+    expect((await scan(w, path.join(facts, 'x.yaml'))).json).toMatchObject({
       refused: 'scan-outside',
     });
     await symlink(clean, path.join(facts, 'link.facts.yaml'));
-    expect((await scan(path.join(facts, 'link.facts.yaml'))).json).toMatchObject({
+    expect((await scan(w, path.join(facts, 'link.facts.yaml'))).json).toMatchObject({
+      refused: 'link',
+    });
+    // a folder link inside the scanned root, even one that stays inside
+    await symlink(facts, path.join(facts, 'alias'));
+    expect(
+      (await scan(w, path.join(facts, 'alias', '2026-10-27-lager.facts.yaml'))).json,
+    ).toMatchObject({
       refused: 'link',
     });
     // a link inside a scanned folder is left out
-    expect((await scan(facts)).json).toMatchObject({ clean: true, files: 1 });
-    expect((await scan()).code).toBe(2);
+    expect((await scan(w, facts)).json).toMatchObject({ clean: true, files: 1 });
+    expect((await scan(w)).code).toBe(2);
     const bare = await transcriptWorkspace({ roles: false });
     await mkdir(path.join(bare.interviews, 'facts'), { recursive: true });
-    const r = await transcriptPrep([
-      'scan',
-      '--workspace',
-      bare.ws,
-      path.join(bare.interviews, 'facts'),
-    ]);
+    const r = await scan(bare, path.join(bare.interviews, 'facts'));
     expect(r.json).toMatchObject({ refused: 'roles-missing' });
+  });
+
+  it('reads the role file only at its place: transcripts/ a link or a file is refused', async () => {
+    const { w, clean } = await setup();
+    const other = await transcriptWorkspace();
+    await rm(w.transcripts, { recursive: true });
+    await symlink(other.transcripts, w.transcripts);
+    expect((await scan(w, clean)).json).toMatchObject({ refused: 'link', folder: 'transcripts' });
+    await rm(w.transcripts);
+    await writeFile(w.transcripts, 'x');
+    expect((await scan(w, clean)).json).toMatchObject({ refused: 'link', folder: 'transcripts' });
+    await noRecord(w);
+  });
+
+  it('never writes a record through a hard link', async () => {
+    const { w, clean } = await setup();
+    const first = await scan(w, clean);
+    const record = String(first.json['record']);
+    const outside = path.join(await tempDir(), 'victim.rc');
+    await writeFile(outside, 'VICTIM\n');
+    await rm(record);
+    await link(outside, record);
+    expect((await scan(w, clean)).json).toMatchObject({ refused: 'link' });
+    expect(await readFile(outside, 'utf8')).toBe('VICTIM\n');
+    expect((await stat(outside)).nlink).toBe(2);
+  });
+
+  it(`reads at most ${MAX_SCAN_FILES} files at once, as a folder or as files`, async () => {
+    const { w, facts } = await setup();
+    const many = path.join(facts, 'viele');
+    await mkdir(many);
+    const files = Array.from({ length: MAX_SCAN_FILES + 1 }, (_, i) =>
+      path.join(many, `f${String(i).padStart(3, '0')}.facts.yaml`),
+    );
+    for (const f of files) await writeFile(f, 'notes: [Inventur]\n');
+    for (const targets of [[many], files]) {
+      const r = await scan(w, ...targets);
+      expect(r.json, String(targets.length)).toMatchObject({ refused: 'too-large' });
+    }
+    await noRecord(w);
+    expect((await scan(w, ...files.slice(1))).json).toMatchObject({
+      clean: true,
+      files: MAX_SCAN_FILES,
+    });
   });
 });

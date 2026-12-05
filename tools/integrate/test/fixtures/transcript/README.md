@@ -25,6 +25,7 @@ assumption in `src/transcript/vtt.ts` and `text.ts` marked "to verify" is checke
 | `transcripts/2026-10-27-lager-teams-old.txt` | the same in the shape of Teams' older Word export saved as text: `h:m:s.t --> h:m:s.t`, the speaker on the next line, the text lines, a blank line (every block names its speaker, so „Wichtig: …“ follows Erika's label) |
 | `transcripts/notes/2026-10-28-controlling.txt` | own minutes of a second conversation (paragraphs, no speakers; read as notes below `transcripts/notes/`) |
 | `transcripts/roles.yaml` | the role file (`analyzr-roles/1`) for both |
+| `transcripts/.analyzr-key` | the fixtures' fixed workspace key (`analyzr-key/1`, the bytes 0…31; a real workspace gets 32 random bytes from `guard` or the first `prep`): the goldens' `inputHmac` and `segmentation` and a default source id are HMAC-SHA256 under it, so they hold on any machine |
 | `prepared/src-nordwind-lager-01/` | the golden `transcript.md`, `transcript.json` and `prep.json` of the Teams file (`--source-id src-nordwind-lager-01`) |
 | `prepared/src-nordwind-controlling-01/` | the same of the notes (`--source-id src-nordwind-controlling-01`) |
 
@@ -50,6 +51,32 @@ Bescheid“; „Bescheid“, a polite pronoun and a time of day stay); a company
 [Nummer]“); quantities in a row („120 240 360“) read as one long number; a street-like aisle
 („Lagergasse 4“, „Schmalgasse 2“) is an address (only aisles no street is named after,
 „Regalgasse 12“, „In Gasse 4“, stay).
+
+Further **known limits** of the guards around the masking (`test/transcript-scan.test.ts`,
+`transcript-prep.test.ts` and `transcript-workspace.test.ts` pin what they do):
+
+- **`scan` is a membership check per file.** It reports a file and how many of its strings
+  (values, keys, comments) hold a listed name, never the field or the word, so one run over a
+  guess list tells nothing about which guess is a name. One guess per file still learns which
+  files hold one, and every run says clean or not; what guards the role file is the read lock and
+  the consultant approving each run (approve `scan` only on the files the skill wrote).
+- **`scan` reports more than `prep` masks in identifiers.** A string or word without spaces that
+  joins words (`_`, `.`, `/`, `@`, `:`, a change of case) is split into its letter runs and
+  compared case-insensitively, as `prep` checks file names. With the fixtures' roles,
+  `max_wartezeit`, `MaxBestand`, `BeispielProzess`, a path `specs/beispiel/…`, and a lone
+  lower-case value `max` or `beispiel` are reported, too (the agent renames them).
+- **The key is the workspace's.** Lost or replaced, every transcript gets a new default source id
+  and a re-run under the old `--source-id` is refused `source-id-taken`; facts citing the old id
+  stop resolving.
+- **Planted files.** An agent that may write below `transcripts/` can put a file there for `prep`
+  to prepare; `guard` reports whether an `Edit`/`Write` deny rule for `transcripts/` exists
+  (`editDenyRule`).
+- **An environment prefix on an approved command** (`NODE_OPTIONS=--import=…`) runs code in the
+  process before the entry; the script empties its environment only for what it loads itself (the
+  `yaml` switches `LOG_TOKENS`/`LOG_STREAM`). Approve `transcript-prep` runs without a prefix.
+- **`synced-folder`** knows sync roots by name, sync markers and macOS iCloud's Desktop and
+  Documents; a SharePoint or Teams library OneDrive syncs under the organisation's name is not
+  recognisable by its path.
 
 `ANALYZR_UPDATE_GOLDEN=1 pnpm --filter @analyzr/integrate test transcript` rewrites `prepared/`;
 `PREP_OUTPUTS` in `test/transcript-prep.test.ts` pins those bytes per `TRANSCRIPT_PREP_VERSION`.

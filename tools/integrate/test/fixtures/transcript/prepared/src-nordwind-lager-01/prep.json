@@ -1,7 +1,7 @@
 {
   "format": "analyzr-transcript-prep/1",
   "sourceId": "src-nordwind-lager-01",
-  "prepVersion": "0.1.0",
+  "prepVersion": "0.2.0",
   "inputFormat": "vtt",
   "cues": 40,
   "turns": 18,
