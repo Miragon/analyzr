@@ -39,9 +39,39 @@ const fromFirst = (text: string): string => text.replace(/^\s+/u, '');
 export const isVtt = (text: string): boolean =>
   VTT_HEADER.test(fromFirst(text).split('\n', 1)[0] ?? '');
 
-/** The tags a cue may carry (W3C WebVTT cue text), and its timestamps. */
+/** The tags a cue may carry (W3C WebVTT cue text), and its timestamps (sticky, see {@link tagsIn}). */
 const TAG =
-  /<\/?(?:c|i|b|u|v|lang|ruby|rt)(?:\.[^\s>]*)?(?:[ \t][^>]*)?>|<\d{1,2}:\d{2}(?::\d{2})?\.\d{3}>/gu;
+  /<\/?(?:c|i|b|u|v|lang|ruby|rt)(?:\.[^\s<>]*)?(?:[ \t][^>]*)?>|<\d{1,2}:\d{2}(?::\d{2})?\.\d{3}>/uy;
+
+/**
+ * The matches of the sticky tag pattern `re` in `text`, as `matchAll` would give them: each `<`
+ * tried once, none after the last `>` (a tag ends at the first `>` after its `<`, and its class
+ * holds no `<`), so a cue of many unclosed `<v ` or `<v.` stays linear.
+ */
+function tagsIn(text: string, re: RegExp): RegExpExecArray[] {
+  const out: RegExpExecArray[] = [];
+  let lt = text.indexOf('<');
+  let gt = lt < 0 ? -1 : text.indexOf('>', lt);
+  while (lt >= 0 && gt >= 0) {
+    re.lastIndex = lt;
+    const m = re.exec(text);
+    if (m !== null) out.push(m);
+    lt = text.indexOf('<', m === null ? lt + 1 : lt + m[0].length);
+    if (lt > gt) gt = text.indexOf('>', lt);
+  }
+  return out;
+}
+
+/** `text` without its tags. */
+function withoutTags(text: string): string {
+  let out = '';
+  let at = 0;
+  for (const m of tagsIn(text, TAG)) {
+    out += text.slice(at, m.index);
+    at = m.index + m[0].length;
+  }
+  return out + text.slice(at);
+}
 const ENTITIES: Readonly<Record<string, string>> = {
   amp: '&',
   lt: '<',
@@ -55,8 +85,7 @@ const ENTITIES: Readonly<Record<string, string>> = {
 
 /** A cue's text: tags removed, entities decoded, invisible format characters dropped. */
 export function cueText(raw: string): string {
-  return raw
-    .replace(TAG, '')
+  return withoutTags(raw)
     .replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-z]+));/gu, (all, dec, hex, name) => {
       if (typeof name === 'string') return ENTITIES[name] ?? all;
       const code = Number.parseInt(typeof dec === 'string' ? dec : String(hex), dec ? 10 : 16);
@@ -69,14 +98,14 @@ export function cueText(raw: string): string {
     .trim();
 }
 
-/** A voice span's start tag: `<v Name>`, `<v.loud Name>`; group 1 the label. */
-const VOICE = /<v(?:\.[^\s>]*)?(?:[ \t]+([^>]*))?>/gu;
+/** A voice span's start tag: `<v Name>`, `<v.loud Name>`; group 1 the label (sticky, {@link tagsIn}). */
+const VOICE = /<v(?:\.[^\s<>]*)?(?:[ \t]+([^>]*))?>/uy;
 
 /** The units of one cue's payload. */
 function cueUnits(payload: readonly string[], id: string | null, start: string | null): Unit[] {
   const raw = payload.join('\n');
   const units: Unit[] = [];
-  const voices = [...raw.matchAll(VOICE)];
+  const voices = tagsIn(raw, VOICE);
   if (voices.length > 0) {
     const before = cueText(raw.slice(0, voices[0]?.index));
     if (before !== '') units.push({ label: null, via: null, text: before, asText: before, start });
