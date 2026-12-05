@@ -4,32 +4,44 @@
  *
  * 1. **Patterns**, a superset of the shared check (`@analyzr/contracts/personal-data`, tuned
  *    for few false positives in process texts): first the shared e-mail, phone and IBAN
- *    matches, then this module's broader rules for speech and notes: a phone number with dots
- *    between its groups (`030.23125.000`, read by the shared check as if the dots were spaces) →
- *    `[Telefon]`; any IBAN shape without the checksum (a misheard IBAN), its groups split by
- *    spaces, dots or hyphens → `[IBAN]`; spoken and written-out e-mail addresses („erika punkt
- *    mustermann at nordwind punkt de“, `(at)`, `(dot)`), a listed full name right before one
- *    taken into it → `[E-Mail]`; a street with its house number (`…straße|str.|allee|gasse|damm|
- *    ufer|chaussee <n>`, also hyphenated „Karl-Marx-Straße 12“ and with `Nr.`, and
- *    `…weg|platz|ring|markt <n>` only with a following postal code and town), with
- *    `, <5 digits> <Ort>` → `[Adresse]`, but no aisle of a warehouse („Regalgasse 12“, „In Gasse
- *    4“) and no buyer or runner („Verkäufer 5“, „Läufer 3“); the number after `Tel.`, `Telefon`,
- *    `Handy`, `Mobil`, `Durchwahl`, `Fax` → `[Telefon]`, but not a count after the channel („am
- *    Telefon 300 Anrufe“, „Telefon 24/7“); the number or letter-and-digit code after
- *    `Personalnummer`, `PNr`, `Pers.-Nr.`, `Mitarbeiter-ID` (and other personal ids) and the date
- *    after `geboren (am)` or `Geburtsdatum` or right before `geboren` → `[Nummer]`, but not a
- *    length („8-stellig“); a digit run of 7 digits or more that is no date and no amount with a
- *    currency → `[Nummer]`. First, so `vorname.nachname@…` goes whole.
+ *    matches, then this module's broader rules for speech and notes: any IBAN shape without the
+ *    checksum (a misheard IBAN), its groups split by spaces, or by dots and hyphens at its
+ *    country's length → `[IBAN]`; a phone number with a dot between its groups, also among
+ *    spaces, slashes and brackets (`030.23125.000`, `(030) 23125.000`, `+49 (0) 30.23125.000`,
+ *    read by the shared check as if the dots were spaces) → `[Telefon]`; spoken and written-out
+ *    e-mail addresses („erika punkt mustermann at nordwind punkt de“, `(at)`, `(dot)`), the
+ *    words of listed names right before one taken into it → `[E-Mail]`; a street with its house
+ *    number (`…straße|str.|allee|gasse|damm|ufer|chaussee <n>`, also hyphenated „Karl-Marx-Straße
+ *    12“, split by speech „Karl Marx Straße 12“, lower-case and with `Nr.` or `Hausnummer`, and
+ *    `…weg|platz|ring|markt <n>` only with a following postal code and town), with `, <5 digits>
+ *    <Ort>` → `[Adresse]`, but no aisle or line of a warehouse („Regalgasse 12“, „In Gasse 4“,
+ *    „Kommissionierung Gasse 12“, „Packstraße 2“), no buyer or runner („Verkäufer 5“, „Läufer 3“)
+ *    and no count after a postal code's place („10000 Paletten“); the number after `Tel.`,
+ *    `Telefon`, `Handy`, `Mobil`, `Durchwahl`, `Fax` → `[Telefon]`, but not a count after a
+ *    channel („am Telefon 300 Anrufe“, „Mobil 150 Geräte“, „Telefon 24/7“); the number or
+ *    letter-and-digit code after `Personalnummer`, `PNr`, `Pers.-Nr.`, `Mitarbeiter-ID`, `SV-Nr.`,
+ *    `Personalausweisnummer`, `Führerscheinnummer` (and other personal ids) and the date in the
+ *    words after `geboren`, `Geburtsdatum`, `Geburtstag` or before `geboren` → `[Nummer]`, but
+ *    not a length („8-stellig“); a digit run of 7 digits or more that is no date, no amount with
+ *    a currency, no standard („ISO 9001 2015“) and no quantity („rund 3 000 000 Teile“) →
+ *    `[Nummer]`, also the part of one an earlier pattern left („[IBAN] [Nummer]“). First, so
+ *    `vorname.nachname@…` goes whole.
  * 2. **Literals** of `mask` → `[geschwärzt]` (case-insensitive, whole words).
  * 3. **Names** of the role file → `[<role>]` or `[Person]` (`names.ts`).
- * 4. **Address titles** `Herr`, `Herrn`, `Frau`, `Hr.`, `Fr.`, `Dr.`, `Prof.`, also with a
- *    faculty or a degree and chained („Frau Dr. med.“, „Herr Dr.-Ing.“, „Herr Dipl.-Ing.“,
- *    „Prof. Dr.“), without the dot („Dr Kowalski“) or spelled out („Frau Doktor“), before up to
- *    three capitalised words, after a name particle („Herr von Bergen“, „Frau van der Heide“) →
- *    `[Person]`; a title right before a name of step 3 is taken into it („Frau [Inventurleitung]“
- *    → „[Inventurleitung]“). Privacy first, so a noun right after the name goes with it („Frau
- *    Kowalski Rechnung“ → „[Person]“), except „Bescheid“, a polite pronoun („Ihnen“) and a time
- *    of day; „Fr.“ after a weekday („Mo. bis Fr.“) or before a time of day is Friday.
+ * 4. **Address titles** `Herr`, `Herrn`, `Frau`, `Hr.`, `Fr.`, `Frl.`, `Dr.`, `Prof.`, also with a
+ *    faculty or a degree and chained („Frau Dr. med. univ.“, „Herr Dr.-Ing.“, „Herr Dipl.-Ing.
+ *    (FH)“, „Frau M.Sc.“, „Prof. Dr.“), without the dot („Dr Kowalski“), in capitals („DR.“) or
+ *    spelled out („Frau Doktor“), before up to four capitalised words and initials, a name
+ *    particle after the title or a name („Herr von Bergen“, „Herr Jan von Bergen“, „Graf von
+ *    Bergen“) → `[Person]` (two words after a title in capitals); a title word is never taken as
+ *    the name, a title starting a chain of its own ends it; a title right before a name of step
+ *    3 is taken into it („Frau [Inventurleitung]“ → „[Inventurleitung]“). Privacy first, so a
+ *    noun right after the name goes with it („Frau Kowalski Rechnung“ → „[Person]“), except
+ *    „Bescheid“ and a time of day; never a function word („Mo. bis Fr. Die Spedition“), a polite
+ *    pronoun, „Plus“ or „Vollzeit“; „Fr.“ before a day's time or task („Fr. Vormittag“, „Fr. KW
+ *    47“, „Fr. Inventur“), or after a weekday or „am“ before „Mittag“, „Abend“, „Morgen“, is
+ *    Friday; a department after „von der“ („Herr von der Spedition“) and a spoken title before
+ *    the noun it forms („keinen Doktor Titel“) stay.
  *
  * Two replaced names next to each other with the same token (only spaces or hyphens between, „Erika
  * Mustermann“ by its two parts) become one. Step 5, the omitted segments, runs on the segments
@@ -37,16 +49,17 @@
  * address, „jan [E-Mail]“), a misspelled name, a name part of two letters said alone („Li“ of
  * „Wei Li“, `part-short`), a listed surname that is also a noun after an article („im Lager“),
  * „Max.“ ending a sentence before one that starts with a digit, an address without a street type,
- * digits spoken as words, a statement about a person, a name after „zu“ („Herr zu Guttenberg“)
- * or after an article, a title and „von der“ („der Herr von der Heide“, read as „der Herr von der
- * Spedition“), a short extension before a capitalised word („Tel. 315 Lager“, read as „Telefon
- * 300 Anrufe“); the consultant looks before the agent reads (confirmation 1) and adds a name or
- * omits the segment. Linear in the text (no regex scans the rest of the text from every position;
- * the shared check's own cost is quadratic in its matches, to fix with plugin 0.1.7). Pure, no
- * I/O.
+ * digits spoken as words, a statement about a person, a name after „zu“ („Herr zu Guttenberg“),
+ * after an article, a title and „von der“ („der Herr von der Heide“, read as „der Herr von der
+ * Spedition“) or after a first name and „von der“ („Herr Jan von der Heide“, read as „Herr
+ * Kowalski von der Spedition“); the consultant looks before the agent reads (confirmation 1) and
+ * adds a name or omits the segment. Linear in the text (no regex scans the rest of the text from
+ * every position, every look around a match is bounded; the shared check's own cost is quadratic
+ * in its matches, to fix with plugin 0.1.7). Pure, no I/O.
  */
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
+import { nameKey } from './labels.ts';
 import { TermIndex, type Term } from './names.ts';
 import type { Roles, RolesProblem } from './roles.ts';
 
@@ -106,35 +119,155 @@ function sharedPatterns(text: string): Proposal[] {
   }));
 }
 
-/**
- * Phone numbers with dots between the groups („030.23125.000“, „+49.30.23125.000“, „0171.2312500“),
- * which the shared check never reads: a run of digits and dots that starts with `0` or `+` is a
- * phone number when the shared check, given the 40 characters before it (an id's label) and the
- * run with spaces for the dots, finds exactly that run (so „0815.12.34“, an article code, and
- * „03.05.1980“, a date, stay).
- */
-const DOTTED_RUN = /(?<![\p{L}\p{N}_.,+\-/])(?:\+|0)\d*(?:\.\d+)+(?![\p{L}\p{N}_]|[.,]\d)/gu;
+/** The word right before `at` with only whitespace between (lower-cased), else `null`. */
+function wordBefore(text: string, at: number): string | null {
+  let end = at;
+  while (end > 0 && /\s/u.test(text.charAt(end - 1))) end--;
+  if (end === at) return null;
+  let begin = end;
+  while (begin > 0 && /\p{L}/u.test(text.charAt(begin - 1))) begin--;
+  return begin === end ? null : text.slice(begin, end).toLocaleLowerCase('de');
+}
 
-function dottedPhones(text: string): Proposal[] {
+/**
+ * A run of digit groups that starts with `+`, `0` or a bracket, its groups split by dots, spaces,
+ * slashes, hyphens or brackets: „030.23125.000“, „+49 (0) 30.23125.000“, „030 / 23125.000“.
+ */
+const PHONE_RUN =
+  /(?<![\p{L}\p{N}_.,+\-/()])(?:\+ ?\d+|\(\+ ?\d+|\(?0\d*)(?:(?:[.\-/]| ?\( ?| ?\) ?| [/–-] | )\d+)*/gu;
+/** A run that starts with a date or a time („03.05.2026 10:30“, „08.30.00 Uhr“). */
+const DATE_FIRST = /^\(?\d{1,2}\.\d{1,2}(?!\d)/u;
+
+/**
+ * Phone numbers with a dot between groups (`PHONE_RUN` with a dot), which the shared check never
+ * reads: such a run is a phone number when the shared check, given the 40 characters before it
+ * (an id's label, an IBAN) and the run's longest start with no more digits than a phone number
+ * has (or up to three shorter ones), the dots read as spaces, finds exactly that start. So
+ * „0815.12.34“, an article code, and „03.05.2026“, a date, stay; „0152.2312500 4711 Stück“ is a
+ * phone number and a count.
+ */
+function phoneRuns(text: string): Proposal[] {
   const out: Proposal[] = [];
-  for (const m of text.matchAll(DOTTED_RUN)) {
-    const from = Math.max(0, m.index - 40);
-    const probe = text.slice(from, m.index) + m[0].replaceAll('.', ' ');
-    const at = m.index - from;
-    if (
-      personalDataWarnings(probe).some(
-        (w) => w.kind === 'phone' && w.start === at && w.end === probe.length,
-      )
-    ) {
-      out.push({ start: m.index, end: m.index + m[0].length, token: TOKENS.phone, kind: 'phone' });
+  for (const m of text.matchAll(PHONE_RUN)) {
+    // (only the run's start: a phone number has at most 17 digits)
+    const head = m[0].slice(0, 80);
+    if (!head.includes('.') || DATE_FIRST.test(head)) continue;
+    const plain = head.replace(/[^\d+]/gu, '');
+    const max = plain.startsWith('+') ? 15 : plain.startsWith('00') ? 17 : 14;
+    const ends: number[] = [];
+    let digits = 0;
+    for (const g of head.matchAll(/\d+/gu)) {
+      digits += g[0].length;
+      if (digits > max) break;
+      ends.push(g.index + g[0].length);
+    }
+    const before = text.slice(Math.max(0, m.index - 40), m.index);
+    for (const end of ends.reverse().slice(0, 4)) {
+      const part = head.slice(0, end);
+      if (!part.includes('.')) break;
+      // a line break before it: the shared check starts the number there, never in the text before
+      const probe = `${before}\n${part.replaceAll('.', ' ')}`;
+      const at = before.length + 1;
+      if (
+        personalDataWarnings(probe).some(
+          (w) => w.kind === 'phone' && w.start === at && w.end === probe.length,
+        )
+      ) {
+        out.push({ start: m.index, end: m.index + end, token: TOKENS.phone, kind: 'phone' });
+        break;
+      }
     }
   }
   return out;
 }
 
+/** The length of an IBAN by its country (ISO 13616 registry). */
+const IBAN_LENGTHS: Readonly<Record<string, number>> = {
+  AD: 24,
+  AE: 23,
+  AL: 28,
+  AT: 20,
+  AZ: 28,
+  BA: 20,
+  BE: 16,
+  BG: 22,
+  BH: 22,
+  BR: 29,
+  BY: 28,
+  CH: 21,
+  CR: 22,
+  CY: 28,
+  CZ: 24,
+  DE: 22,
+  DK: 18,
+  DO: 28,
+  EE: 20,
+  EG: 29,
+  ES: 24,
+  FI: 18,
+  FO: 18,
+  FR: 27,
+  GB: 22,
+  GE: 22,
+  GI: 23,
+  GL: 18,
+  GR: 27,
+  GT: 28,
+  HR: 21,
+  HU: 28,
+  IE: 22,
+  IL: 23,
+  IQ: 23,
+  IS: 26,
+  IT: 27,
+  JO: 30,
+  KW: 30,
+  KZ: 20,
+  LB: 28,
+  LC: 32,
+  LI: 21,
+  LT: 20,
+  LU: 20,
+  LV: 21,
+  LY: 25,
+  MC: 27,
+  MD: 24,
+  ME: 22,
+  MK: 19,
+  MR: 27,
+  MT: 31,
+  MU: 30,
+  NL: 18,
+  NO: 15,
+  PK: 24,
+  PL: 28,
+  PS: 29,
+  PT: 25,
+  QA: 29,
+  RO: 24,
+  RS: 22,
+  SA: 24,
+  SC: 31,
+  SE: 24,
+  SI: 19,
+  SK: 24,
+  SM: 27,
+  ST: 25,
+  SV: 28,
+  TL: 23,
+  TN: 24,
+  TR: 26,
+  UA: 29,
+  VA: 22,
+  VG: 24,
+  XK: 20,
+};
+
 /**
  * IBAN shapes without the checksum: two letters, two digits, 11–30 more in groups, ≥ 10 digits;
- * the groups split by spaces, dots or hyphens, the same separator throughout.
+ * the groups split by spaces, or by dots and hyphens (also mixed with spaces) when the length is
+ * within two of the country's, so a misheard IBAN goes and a dotted code („Kostenstelle
+ * DE12.3456.7890.1234“) stays.
  */
 function broadIbans(text: string): Proposal[] {
   const out: Proposal[] = [];
@@ -144,27 +277,38 @@ function broadIbans(text: string): Proposal[] {
     let chars = 4;
     let digits = 2;
     let end = i;
-    let separator: string | null = null;
+    let spacesOnly = true;
+    /** The groups up to the first dot or hyphen: the old rule's IBAN („DE89 3704 … 00-12“). */
+    let spaced = { end, chars, digits };
     for (;;) {
       const c = text.charAt(i);
       const split = c === ' ' || c === '.' || c === '-';
-      if (split && separator !== null && c !== separator) break;
       const j = split ? i + 1 : i;
       let k = j;
-      while (k < text.length && /[A-Za-z0-9]/u.test(text.charAt(k))) k++;
+      let groupDigits = 0;
+      for (; k < text.length && k - j <= 34; k++) {
+        const code = text.charCodeAt(k);
+        if (code >= 48 && code <= 57) groupDigits++;
+        else if (!((code >= 65 && code <= 90) || (code >= 97 && code <= 122))) break;
+      }
       if (k === j || /[\p{L}\p{N}_]/u.test(text.charAt(k))) break;
       const group = text.slice(j, k);
-      const groupDigits = group.replace(/\D/gu, '').length;
       // a word is no group (a British bank code of four capitals may come first)
       if (groupDigits === 0 && !(chars === 4 && /^[A-Z]{4}$/u.test(group))) break;
       if (chars + group.length > 34) break;
-      if (split) separator = c;
+      if (split && c !== ' ') spacesOnly = false;
       chars += group.length;
       digits += groupDigits;
       i = k;
       end = k;
+      if (spacesOnly) spaced = { end, chars, digits };
     }
-    if (chars >= 15 && digits >= 10) out.push({ start, end, token: TOKENS.iban, kind: 'iban' });
+    const expected = IBAN_LENGTHS[m[0].slice(0, 2).toUpperCase()];
+    if (digits >= 10 && expected !== undefined && Math.abs(chars - expected) <= 2) {
+      out.push({ start, end, token: TOKENS.iban, kind: 'iban' });
+    } else if (spaced.chars >= 15 && spaced.digits >= 10) {
+      out.push({ start, end: spaced.end, token: TOKENS.iban, kind: 'iban' });
+    }
   }
   return out;
 }
@@ -195,46 +339,117 @@ function spokenEmails(text: string): Proposal[] {
   return out;
 }
 
-// `…ufer` is no street after ä or r: Käufer, Verkäufer, Läufer, Anrufer (Fraenkelufer is one)
-const STREET = String.raw`\p{Lu}[\p{L}\p{M}-]*?(?:straße|strasse|str\.?|allee|gasse|damm|(?<![är])ufer|chaussee)`;
-// the type as a word of its own, after a space or a hyphen: „Kieler Straße“, „Karl-Marx-Straße“
-const STREET_TWO_WORDS = String.raw`\p{Lu}[\p{L}\p{M}-]*[\s-](?:Straße|Strasse|Str\.?|Allee|Gasse|Damm|Ufer|Chaussee)`;
+/** Letters of a street's name, also a dot before a hyphen („St.-Georg-Straße“). */
+const NAME_CHARS = String.raw`(?:[\p{L}\p{M}-]|\.(?=-))`;
+// `…ufer` after ä or r may be a buyer, runner or caller (Käufer, Läufer, Anrufer): `addresses`
+const STREET = String.raw`[\p{Lu}\p{Ll}]${NAME_CHARS}*?(?:straße|strasse|str\.?|allee|gasse|damm|ufer|chaussee)`;
+// the type as a word of its own, after a space or a hyphen: „Kieler Straße“, „Karl-Marx-Straße“,
+// split by speech after up to three words („Karl Marx Straße“); „Gasse“ after one word only
+const STREET_TWO_WORDS = String.raw`(?:\p{Lu}\p{L}*\s){0,2}[\p{Lu}\p{Ll}]${NAME_CHARS}*[\s-](?:Straße|Strasse|Str\.?|Allee|Damm|Ufer|Chaussee|straße|strasse|str\.?|allee|damm|ufer|chaussee)|[\p{Lu}\p{Ll}]${NAME_CHARS}*[\s-](?:Gasse|gasse)`;
 const STREET_AMBIGUOUS = String.raw`\p{Lu}[\p{L}\p{M}-]*?(?:weg|platz|ring|markt)|\p{Lu}[\p{L}\p{M}-]*[\s-](?:Weg|Platz|Ring|Markt)`;
-const HOUSE = String.raw`(?:\s(?:Nr\.|Nummer))?\s?\d{1,4}(?:\s?[a-zA-Z](?![\p{L}\p{N}]))?(?:\s?[-–/]\s?\d{1,4}(?:[a-zA-Z](?![\p{L}\p{N}]))?)?(?!\p{N})`;
-const PLACE = String.raw`,?\s+(?:D-)?\d{5}\s+\p{Lu}[\p{L}\p{M}-]*(?:\s(?:am|an der|im|in der|ob der|bei)\s\p{Lu}[\p{L}\p{M}-]*)?`;
+const HOUSE = String.raw`(?:\s(?:Nr\.?|Nummer|Hausnummer|Hausnr\.?))?\s?\d{1,4}(?:\s?[a-zA-Z](?![\p{L}\p{N}]))?(?:\s?[-–/]\s?\d{1,4}(?:[a-zA-Z](?![\p{L}\p{N}]))?)?(?!\p{N})`;
+/** Words after five digits that make them a count, no postal code and place („10000 Paletten“). */
+const COUNT_WORDS = [
+  'Paletten',
+  'Stück',
+  'Teile',
+  'Kartons',
+  'Artikel',
+  'Pakete',
+  'Positionen',
+  'Einheiten',
+  'Stellplätze',
+  'Plätze',
+  'Sendungen',
+  'Lieferungen',
+  'Aufträge',
+  'Bestellungen',
+  'Kunden',
+  'Mitarbeiter',
+  'Euro',
+  'Tonnen',
+  'Kilo',
+  'Liter',
+  'Meter',
+  'Kisten',
+  'Behälter',
+  'Rollen',
+  'Scans',
+  'Anrufe',
+  'Seiten',
+  'Stunden',
+  'Minuten',
+  'Tage',
+  'Mal',
+  'Und',
+  'Oder',
+  'Bis',
+  'Pro',
+  'Je',
+  'Im',
+  'Am',
+  'In',
+  'Ist',
+  'Sind',
+];
+const NO_PLACE = String.raw`(?!(?:${COUNT_WORDS.map((w) => `[${w.charAt(0)}${w.charAt(0).toLocaleLowerCase('de')}]${w.slice(1)}`).join('|')})(?![\p{L}\p{M}]))`;
+const TOWN = String.raw`${NO_PLACE}[\p{Lu}\p{Ll}][\p{L}\p{M}-]*(?:\s(?:am|an der|im|in der|ob der|bei)\s\p{Lu}[\p{L}\p{M}-]*)?`;
+/** A postal code and place; after a street the code alone („Speicherstraße 12, 26721“). */
+const PLACE_AFTER_STREET = String.raw`,?\s+(?:D-)?\d{5}(?!\p{N})(?:\s+${TOWN})?`;
+const PLACE = String.raw`,?\s+(?:D-)?\d{5}\s+${TOWN}`;
 // (no start right after a hyphen: a word of hyphens and capitals is read from its first letter
 // only, so no position scans the rest of it again)
-const ADDRESS = new RegExp(
-  String.raw`(?<![\p{L}\p{M}-])(?:${STREET}|${STREET_TWO_WORDS})${HOUSE}(?:${PLACE})?`,
-  'gu',
-);
+const ADDRESS_SOURCE = String.raw`(?<![\p{L}\p{M}-])(?:${STREET}|${STREET_TWO_WORDS})${HOUSE}(?:${PLACE_AFTER_STREET})?`;
+const ADDRESS = new RegExp(ADDRESS_SOURCE, 'gu');
+const ADDRESS_AT = new RegExp(ADDRESS_SOURCE, 'uy');
 /** `…weg 3` or `…platz 5` is a place in a warehouse as often as an address: only with a town. */
-const ADDRESS_AMBIGUOUS = new RegExp(
-  String.raw`(?<![\p{L}\p{M}-])(?:${STREET_AMBIGUOUS})${HOUSE}${PLACE}`,
-  'gu',
-);
-/** An article or a preposition first: „Die Straße 5 mal gesperrt“, „In Gasse 4 steht …“ (not „Am“). */
-const ARTICLE_FIRST =
-  /^(?:Der|Die|Das|Den|Dem|Des|Ein|Eine|Einer|Einem|Einen|Jede|Diese|Unsere|Eure|Ihre|Seine|Meine|Deine|Keine|In|Im|Ins|Ab|Nach|Aus|Bis|Von|Vom|Vor|Hinter|Hinterm|Neben|Auf|An|Ans|Bei|Beim|Mit|Zu|Zum|Zur|Über|Unter|Durch|Für|Gegen|Ohne|Um|Zwischen|Seit)\s/u;
+const AMBIGUOUS_SOURCE = String.raw`(?<![\p{L}\p{M}-])(?:${STREET_AMBIGUOUS})${HOUSE}${PLACE}`;
+const ADDRESS_AMBIGUOUS = new RegExp(AMBIGUOUS_SOURCE, 'gu');
+const AMBIGUOUS_AT = new RegExp(AMBIGUOUS_SOURCE, 'uy');
 /**
- * A warehouse's aisle, not a street: „Regalgasse 12“, „Kommissionier-Gasse 4“ (with a town it is
- * one; only words no street is named after, so „Lagergasse 4“ stays an address).
+ * An article, a preposition, an adverb or a conjunction first is no part of a street: „Die
+ * Straße 5 mal gesperrt“, „In Gasse 4 steht …“, „Dann Gasse 12“ (not „Am“: „Am Hafenweg 3“).
+ */
+const NOT_STREET_FIRST =
+  /^(?:der|die|das|den|dem|des|ein|eine|einer|einem|einen|jede|jeden|diese|dieser|unsere|eure|ihre|seine|meine|deine|keine|in|im|ins|ab|nach|aus|bis|von|vom|vor|hinter|hinterm|neben|auf|an|ans|bei|beim|mit|zu|zum|zur|über|unter|durch|für|gegen|ohne|um|zwischen|seit|dann|danach|hier|dort|also|und|oder|aber|sonst|zuerst|erst|jetzt|nur|auch|noch|wie|wo|wenn|weil|da|dass)\s+/iu;
+/**
+ * A warehouse's aisle, not a street: „Regalgasse 12“, „Kommissionier-Gasse 4“, „Kühlgasse 3“
+ * (with a town it is one; only words no street is named after, so „Lagergasse 4“ stays an
+ * address).
  */
 const AISLE =
-  /^(?:Hochregal|Regal|Kommissionier|Pick|Fach|Paletten|Palette|Tiefkühl|Durchlauf)[\s-]?gasse/iu;
+  /^(?:Hochregal|Regal|Kommissionier|Pick|Fach|Paletten|Palette|Tiefkühl|Kühlhaus|Kühl|Durchlauf|Pack|Versand|Block|Wareneingangs|Warenausgangs|Gefahrgut|Leergut|Retouren)[\s-]?gasse/iu;
+/** A process word before „Gasse“ („Kommissionierung Gasse 12“, „Wareneingang Gasse 3“). */
+const PROCESS_AISLE = /^[\p{L}\p{M}-]*(?:ung|ang|ion)\s+[Gg]asse/u;
+/** A line of a warehouse or a plant, not a street: „Packstraße 2“, „Verpackungs-Straße 1“. */
+const LINE =
+  /^(?:Pack|Verpackungs|Kommissionier|Sortier|Fertigungs|Montage|Produktions|Abfüll|Lackier)[\s-]?(?:straße|strasse|str\.?)/iu;
+/** A buyer, runner or caller with a count, no bank of a river: „Verkäufer 5“, „Anrufer 2“. */
+const AGENT = /(?:äufer|^(?:an|aus|auf|ab|zu)?rufer)$/iu;
 
 function addresses(text: string): Proposal[] {
   const out: Proposal[] = [];
-  for (const re of [ADDRESS, ADDRESS_AMBIGUOUS]) {
+  for (const [re, at] of [
+    [ADDRESS, ADDRESS_AT],
+    [ADDRESS_AMBIGUOUS, AMBIGUOUS_AT],
+  ] as const) {
     for (const m of text.matchAll(re)) {
-      if (ARTICLE_FIRST.test(m[0])) continue;
-      if (AISLE.test(m[0]) && !/\d{5}/u.test(m[0])) continue;
-      out.push({
-        start: m.index,
-        end: m.index + m[0].length,
-        token: TOKENS.address,
-        kind: 'address',
-      });
+      let start = m.index;
+      let found = m[0];
+      // read again after a leading article or adverb („Die Kieler Straße 3“ → „Kieler Straße 3“)
+      for (let k = 0; k < 4 && found !== ''; k++) {
+        const lead = NOT_STREET_FIRST.exec(found);
+        if (lead === null) break;
+        at.lastIndex = start + lead[0].length;
+        const again = at.exec(text);
+        start = again?.index ?? start;
+        found = again?.[0] ?? '';
+      }
+      if (found === '') continue;
+      const town = /\d{5}/u.test(found);
+      if (!town && (AISLE.test(found) || LINE.test(found) || PROCESS_AISLE.test(found))) continue;
+      if (AGENT.test(/^[^\s\d]+/u.exec(found)?.[0] ?? '')) continue;
+      out.push({ start, end: start + found.length, token: TOKENS.address, kind: 'address' });
     }
   }
   return out;
@@ -244,26 +459,99 @@ const PHONE_KEY =
   /(?<![\p{L}\p{N}])(?:Telefonnummer|Telefon|Tel\.|Tel|Rufnummer|Handynummer|Handy|Mobilnummer|Mobiltelefon|Mobil|Durchwahl|Faxnummer|Fax|Festnetznummer|Festnetz)(?!\p{L})/giu;
 const PHONE_FILLER = /^(?:\s*(?::|-|–|ist|lautet|wäre|unter|die|der|nr\.?|nummer)(?!\p{L}))*\s*/iu;
 const PHONE_DIGITS = /^(?:\+\s?)?(?:\(\d{1,5}\)\s?)?\d+(?:(?:\s|\s?[/.\-–]\s?)\d+)*/u;
+/** Keys of a number to dial, never a channel that counts („Tel. 315 Lager“, „Durchwahl 215“). */
+const DIAL_KEY =
+  /^(?:Telefonnummer|Rufnummer|Handynummer|Mobilnummer|Faxnummer|Festnetznummer|Durchwahl)$/iu;
+/** Words before a channel that make it a medium: „am Telefon 300“, „per Fax 120“, „über Handy“. */
+const MEDIUM_BEFORE = new Set([
+  'am',
+  'per',
+  'über',
+  'übers',
+  'via',
+  'vom',
+  'beim',
+  'ans',
+  'aufs',
+  'mit',
+  'dem',
+]);
+/** What a channel counts: „Mobil 150 Geräte“, „Telefon 300 Anrufe“, „Fax 120 pro Woche“. */
+const COUNTED = [
+  'Anrufe',
+  'Anrufen',
+  'Anruf',
+  'Anfragen',
+  'Bestellungen',
+  'Aufträge',
+  'Aufträgen',
+  'Seiten',
+  'Geräte',
+  'Geräten',
+  'Scans',
+  'Stück',
+  'Nachrichten',
+  'Gespräche',
+  'Gesprächen',
+  'Faxe',
+  'Kunden',
+  'Minuten',
+  'Stunden',
+  'Tage',
+  'Tagen',
+  'Mails',
+  'E-Mails',
+  'SMS',
+  'Euro',
+  'Prozent',
+  'Leute',
+  'Mitarbeiter',
+  'Belege',
+  'Rechnungen',
+  'Lieferungen',
+  'Positionen',
+  'Meldungen',
+  'Rückfragen',
+  'Reklamationen',
+  'Tickets',
+  'Fälle',
+  'Fällen',
+  'Kontakte',
+  'Termine',
+  'Mal',
+];
+const COUNT_AFTER = new RegExp(
+  String.raw`^\s?(?:%|x\s|(?:mal|pro|je|${COUNTED.join('|')})(?![\p{L}\p{M}-]))`,
+  'u',
+);
 
 /**
- * A short number after a channel that counts, never dials: „am Telefon 300 Anrufe“, „Mobil 150
- * Geräte“, „per Fax 120 pro Woche“ (a capitalised word after it, unless a title: „Tel. 315 Frau
- * Beispiel“ is an extension and a person).
+ * Whether the number `value` after the phone keyword `key` (at `keyStart`) is one to dial: always
+ * after a number's key („Telefonnummer“, „Durchwahl“) and „Tel. 315 Lager“; never „24/7“; a short
+ * one (< 5 digits, no leading `0`, `+`, `(`) is a count after a channel that a preposition makes a
+ * medium („am Telefon 300“, „per Fax 120, …“) or before what it counts („Mobil 150 Geräte“).
  */
-const COUNT_AFTER =
-  /^\s?(?:(?!(?:Herrn?|Frau|Hr\.?|Fr\.|Dr\.?|Prof\.?)(?![\p{L}]))\p{Lu}\p{Ll}|%|x\s|(?:mal|pro|je|im|am)(?!\p{L}))/u;
-
-/** Whether the number `value` after the phone keyword `key` is one (not „Telefon 24/7“, a count). */
-function dialled(key: string, value: string, after: string): boolean {
+function dialled(
+  text: string,
+  keyStart: number,
+  key: string,
+  value: string,
+  after: string,
+): boolean {
   if (/^durchwahl$/iu.test(key)) return true;
   if (/^24\s?\/\s?7$/u.test(value)) return false;
+  if (DIAL_KEY.test(key)) return true;
   const short = !/^[+(0]/u.test(value) && value.replace(/\D/gu, '').length < 5;
-  return !(short && COUNT_AFTER.test(after));
+  if (!short) return true;
+  const medium = MEDIUM_BEFORE.has(wordBefore(text, keyStart) ?? '');
+  // „Tel.“ is a number's key, unless a medium's count: „am Tel. 300 Anrufe“
+  if (/^tel\.?$/iu.test(key)) return !(medium && COUNT_AFTER.test(after));
+  return !(medium || COUNT_AFTER.test(after));
 }
 
 const ID_KEY =
-  /(?<![\p{L}\p{N}])(?:Pers(?:onal)?\.?\s?-?\s?(?:nummer|nr\.?|kennziffer|kennung|id)|P-Nr\.?|PNr\.?|Mitarbeiter[-\s]?(?:nummer|nr\.?|id|kennung|kennziffer)|Ausweisnummer|Sozialversicherungsnummer|SV-Nummer|Rentenversicherungsnummer|Versichertennummer|Krankenversicherungsnummer|Steuer-ID|Steueridentifikationsnummer)(?!\p{L})/giu;
-const ID_FILLER = /^(?:\s*(?::|-|–|ist|lautet|wäre|nr\.?)(?!\p{L}))*\s*/iu;
+  /(?<![\p{L}\p{N}])(?:Pers(?:onal)?\.?\s?-?\s?(?:nummer|nr\.?|kennziffer|kennung|id)|P-Nr\.?|PNr\.?|Mitarbeiter[-\s]?(?:nummer|nr\.?|id|kennung|kennziffer)|MA-(?:Nummer|Nr\.?|ID)|(?:Personal)?ausweis[-\s]?(?:nummer|nr\.?)|(?:Reise)?pass[-\s]?(?:nummer|nr\.?)|Führerschein[-\s]?(?:nummer|nr\.?)|(?:Sozial|Renten|Kranken)versicherungs[-\s]?(?:nummer|nr\.?)|(?:SV|RV|KV)-?(?:Nummer|Nr\.?)|Versicherten[-\s]?(?:nummer|nr\.?)|Krankenkassen[-\s]?(?:nummer|nr\.?)|Steuer-ID|Steueridentifikationsnummer)(?!\p{L})/giu;
+const ID_FILLER = /^(?:\s*(?::|-|–|ist|lautet|wäre|auf|die|der|den|das|so|nr\.?)(?!\p{L}))*\s*/iu;
 /**
  * An id: an optional prefix of capitals („AB 0815“, „AB-0815“) or letters with a hyphen, then
  * groups of letters and digits, each with a digit („L01X00T47“, „12 150380 M 123“); never a
@@ -271,16 +559,46 @@ const ID_FILLER = /^(?:\s*(?::|-|–|ist|lautet|wäre|nr\.?)(?!\p{L}))*\s*/iu;
  */
 const ID_VALUE =
   /^(?:[A-Z]{1,3}[-\s]?|[A-Za-z]{1,3}-)?[A-Za-z0-9]*\d[A-Za-z0-9]*(?:[\s/.-](?:[A-Za-z0-9]*\d[A-Za-z0-9]*|[A-Z](?=\s\d)))*/u;
-const BIRTH_KEY =
-  /(?<![\p{L}\p{N}])(?:geboren am|geboren|geb\. am|geb\.|Geburtsdatum|Geburtstag ist am|Geburtstag am|Geburtstag)(?!\p{L})/giu;
-const BIRTH_FILLER = /^(?:\s*(?::|ist|der|am)(?!\p{L}))*\s*/iu;
-const DATE = String.raw`\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})?|\d{1,2}\.\s?(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)(?:\s\d{4})?|\d{4}-\d{2}-\d{2}|(?:19|20)\d{2}(?!\d)`;
-const DATE_VALUE = new RegExp(`^(?:${DATE})`, 'u');
-/** A date right before „geboren“: „ich bin am 03.05.1980 geboren“. */
+/** A count of one or two digits after an id's key, never the id: „Personalnummer 2 mal eingeben“. */
+const ID_COUNT_AFTER = /^\s(?:mal|Mal|x|Felder|Teile)(?![\p{L}\p{M}])/u;
+const notCounted = (_t: string, _k: number, _key: string, value: string, after: string) =>
+  !(/^\d{1,2}$/u.test(value) && ID_COUNT_AFTER.test(after));
+
+const MONTH = String.raw`(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)`;
+/** A day's date: „03.05.1980“, „3. Mai 1980“, „3. Mai“, „1980-05-03“, „03/05/1980“. */
+const DAY_DATE = String.raw`\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})?|\d{1,2}\.\s?${MONTH}(?:\s\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/(?:\d{4}|\d{2})(?!\d)`;
+/** A date of birth: a day's date, a month and year („Mai 1980“) or a year. */
+const DATE = String.raw`${DAY_DATE}|${MONTH}\s\d{4}|(?:19|20)\d{2}(?!\d)`;
+const BIRTH_KEY = /(?<![\p{L}\p{N}])(?:geboren|geb\.|Geburtsdatum|Geburtstag)(?!\p{L})/giu;
+/** Up to five words without digits or punctuation before the date: „geboren in Bremen am …“. */
+const BIRTH_WORDS = String.raw`(?:[^\S\n]*[:\-–])?(?:[^\S\n]+[^\s\d,;:!?.]+){0,5}?[^\S\n]*`;
+const AFTER_BIRTH = new RegExp(String.raw`^(${BIRTH_WORDS})(${DATE})`, 'u');
+/** After „Geburtstag“ only a day („Geburtstag ist am 3. Mai“; „Geburtstag 2019“ is a party). */
+const AFTER_BIRTHDAY = new RegExp(String.raw`^(${BIRTH_WORDS})(${DAY_DATE})`, 'u');
+/** A date before „geboren“, up to four words between: „ich bin am 03.05.1980 in Bremen geboren“. */
 const DATE_BEFORE_BIRTH = new RegExp(
-  String.raw`(?<![\p{L}\p{N}.])(?:${DATE})(?=\s+geboren(?!\p{L}))`,
+  String.raw`(?<![\p{L}\p{N}.])(?:${DATE})(?=(?:[^\S\n]+[^\s\d,;:!?.]+){0,4}?[^\S\n]+geboren(?!\p{L}))`,
   'gu',
 );
+
+/** Birth dates after their key, in the words after it. */
+function birthDates(text: string): Proposal[] {
+  const out: Proposal[] = [];
+  for (const m of text.matchAll(BIRTH_KEY)) {
+    const at = m.index + m[0].length;
+    const rest = text.slice(at, at + 200);
+    const v = (/^geburtstag$/iu.test(m[0]) ? AFTER_BIRTHDAY : AFTER_BIRTH).exec(rest);
+    if (v === null) continue;
+    const start = at + (v[1] ?? '').length;
+    out.push({
+      start,
+      end: start + (v[2] ?? '').trimEnd().length,
+      token: TOKENS.number,
+      kind: 'number',
+    });
+  }
+  return out;
+}
 
 function birthDatesBefore(text: string): Proposal[] {
   return [...text.matchAll(DATE_BEFORE_BIRTH)].map((m) => ({
@@ -294,9 +612,11 @@ function birthDatesBefore(text: string): Proposal[] {
 /** A number and a word after it that make it a length, never an id: „8-stellig“, „6 Stellen“. */
 const LENGTH_AFTER = /^(?:-?\s?stellig|\s(?:Stellen|Ziffern|Zeichen)(?!\p{L}))/u;
 
+type Keep = (text: string, keyStart: number, key: string, value: string, after: string) => boolean;
+
 /**
  * The value after a keyword: the filler skipped, then `value`; with at least `digits` digits,
- * no length after it, and what `keep(key, value, after)` accepts.
+ * no length after it, and what `keep(text, keyStart, key, value, after)` accepts.
  */
 function afterKeys(
   text: string,
@@ -306,7 +626,7 @@ function afterKeys(
   digits: number,
   kind: MaskKind,
   token: string,
-  keep: (key: string, value: string, after: string) => boolean = () => true,
+  keep: Keep = () => true,
 ): Proposal[] {
   const out: Proposal[] = [];
   for (const m of text.matchAll(key)) {
@@ -317,7 +637,7 @@ function afterKeys(
     if (v === null || v[0].replace(/\D/gu, '').length < digits) continue;
     const found = v[0].trimEnd();
     const after = rest.slice(skip + found.length);
-    if (LENGTH_AFTER.test(after) || !keep(m[0], found, after)) continue;
+    if (LENGTH_AFTER.test(after) || !keep(text, m.index, m[0], found, after)) continue;
     const start = at + skip;
     out.push({ start, end: start + found.length, token, kind });
   }
@@ -328,55 +648,83 @@ const RUN = /(?<![\p{L}\p{N}_.,])\d+(?:[ \-/]\d+)*(?![\p{L}\p{N}_]|[.,]\d)/gu;
 const CURRENCY_AFTER =
   /^\s?(?:€|EUR|Euro|USD|US-Dollar|Dollar|\$|CHF|Franken|GBP|Pfund|Cent)(?!\p{L})/u;
 const CURRENCY_BEFORE = /(?:€|EUR|USD|\$|CHF|GBP)\s?$/u;
+/** A standard before its number and year: „ISO 9001 2015“, „DIN EN 1090 2“. */
+const STANDARD_BEFORE = /(?:ISO|DIN|EN|IEC|VDE|VDA|VDI)\s?$/u;
+/** A word of quantity before a number written with thousands spaces: „rund 3 000 000 Teile“. */
+const QUANTITY_BEFORE =
+  /(?:^|[^\p{L}])(?:rund|etwa|ca\.|circa|zirka|ungefähr|über|unter|knapp|fast|insgesamt|bis zu|mehr als|weniger als|gut|nahezu)\s$/iu;
 
-/** Digit runs of 7 digits or more that are no date and no amount. */
+/**
+ * Digit runs of 7 digits or more that are no date, no amount, no standard's number and year, no
+ * year with a running number („2024-117“) and no quantity with thousands spaces after a word of
+ * quantity.
+ */
 function longNumbers(text: string): Proposal[] {
   const out: Proposal[] = [];
   for (const m of text.matchAll(RUN)) {
     const run = m[0];
     if (run.replace(/\D/gu, '').length < 7) continue;
     if (/^\d{4}-\d{2}-\d{2}$|^\d{1,2}\/\d{1,2}\/\d{2,4}$|^\d{4}[-/]\d{4}$/u.test(run)) continue;
+    if (/^(?:19|20)\d{2}[-/]\d{1,4}$/u.test(run)) continue;
     const end = m.index + run.length;
     if (CURRENCY_AFTER.test(text.slice(end, end + 12))) continue;
-    if (CURRENCY_BEFORE.test(text.slice(Math.max(0, m.index - 5), m.index))) continue;
+    const before = text.slice(Math.max(0, m.index - 20), m.index);
+    if (CURRENCY_BEFORE.test(before) || STANDARD_BEFORE.test(before)) continue;
+    if (/^[1-9]\d{0,2}(?: \d{3})+$/u.test(run) && QUANTITY_BEFORE.test(before)) continue;
     out.push({ start: m.index, end, token: TOKENS.number, kind: 'number' });
   }
   return out;
 }
 
-/** The patterns of step 1, in the order they claim their spans. */
-const PATTERNS: readonly ((text: string) => Proposal[])[] = [
-  sharedPatterns,
-  dottedPhones,
-  broadIbans,
-  spokenEmails,
-  addresses,
-  (t) => afterKeys(t, PHONE_KEY, PHONE_FILLER, PHONE_DIGITS, 3, 'phone', TOKENS.phone, dialled),
-  (t) => afterKeys(t, ID_KEY, ID_FILLER, ID_VALUE, 1, 'number', TOKENS.number),
-  (t) => afterKeys(t, BIRTH_KEY, BIRTH_FILLER, DATE_VALUE, 1, 'number', TOKENS.number),
-  birthDatesBefore,
-  longNumbers,
+/**
+ * The patterns of step 1, in the order they claim their spans; `split`: a match an earlier one
+ * overlaps still masks its free digits (a long number after an IBAN or a house number, „[IBAN]
+ * 030 23125 000“, whose digit run starts inside the earlier match).
+ */
+const PATTERNS: readonly { find: (text: string) => Proposal[]; split: boolean }[] = [
+  { find: sharedPatterns, split: false },
+  // (an IBAN shape first: a phone run may start in its groups, „DE12-3704 0044.0532-…“)
+  { find: broadIbans, split: false },
+  { find: phoneRuns, split: false },
+  { find: spokenEmails, split: false },
+  { find: addresses, split: false },
+  {
+    find: (t) =>
+      afterKeys(t, PHONE_KEY, PHONE_FILLER, PHONE_DIGITS, 3, 'phone', TOKENS.phone, dialled),
+    split: false,
+  },
+  {
+    find: (t) => afterKeys(t, ID_KEY, ID_FILLER, ID_VALUE, 1, 'number', TOKENS.number, notCounted),
+    split: false,
+  },
+  { find: birthDates, split: false },
+  { find: birthDatesBefore, split: false },
+  { find: longNumbers, split: true },
 ];
 
 /** Address words: only at a title chain's start („Frau Dr.“). */
-const ADDRESS_WORD = String.raw`(?:Herrn|Herr|Frau|Hr\.|Fr\.|Hr(?=\s+\p{Lu}))`;
-const FACULTY = String.raw`(?:med|dent|vet|rer|nat|pol|oec|soc|phil|jur|iur|h|c|habil|theol|paed|sc|agr|ing|techn|em)`;
+const ADDRESS_WORD = String.raw`(?:Herrn|Herr|Frau|HERRN|HERR|FRAU|Hrn\.|Hr\.|Fr\.|Frl\.|Hr(?=\s+\p{Lu}))`;
+const FACULTY = String.raw`(?:med|dent|vet|rer|nat|pol|oec|soc|phil|jur|iur|h|c|habil|theol|paed|sc|agr|ing|techn|em|univ|mult|pharm|hum|biol|math|publ|troph)`;
 /** Faculties after a doctor's title, with their dot or, before a capital, without („Dr. med Kowalski“). */
 const FACULTIES = String.raw`(?:\s*${FACULTY}(?:\.|(?=\s+\p{Lu})))*`;
 /**
  * A doctor's or professor's title, with its faculties or a degree after a hyphen („Dr. med.
- * dent.“, „Dr. rer. nat.“, „Dr.-Ing.“), without its dot before a capital („Dr Kowalski“), or
- * spelled out as a speech recogniser writes it („Doktor“, „Professorin“).
+ * dent.“, „Dr. rer. nat.“, „Dr.-Ing.“), in capitals („DR.“), without its dot before a capital
+ * („Dr Kowalski“), or spelled out as a speech recogniser writes it („Doktor“, „Professorin“).
  */
-const ACADEMIC = String.raw`(?:(?:(?:Dr|Prof)\.(?:-\p{L}+\.)?|Doktorin|Doktor|Professorin|Professor)${FACULTIES}|(?:Dr|Prof)(?=\s+\p{Lu}))`;
-/** A degree: only after another title („Herr Dipl.-Ing.“; „ein Dipl.-Ing. Maschinenbau“ stays). */
-const DEGREE = String.raw`(?:Dipl\.(?:-\p{L}+\.)?|Diplom-\p{L}+|Ing\.|Mag\.)`;
+const ACADEMIC = String.raw`(?:(?:(?:Dr|DR|Prof|PROF)\.(?:-\p{L}+\.)?|Doktorin|Doktor|Professorin|Professor)${FACULTIES}|(?:Dr|DR|Prof|PROF)(?=\s+\p{Lu}))`;
+/**
+ * A degree: only after another title („Herr Dipl.-Ing.“; „ein Dipl.-Ing. Maschinenbau“ stays):
+ * „Dipl.-Wirt.-Ing.“, „Dipl.-Kauffrau“, „Mag. rer. soc. oec.“, „M.Sc.“, „B.A.“, „LL.M.“, „MBA“,
+ * „Univ.“, „(FH)“.
+ */
+const DEGREE = String.raw`(?:Dipl\.(?:-\p{L}+\.?)*|Diplom-\p{L}+|Ing\.|Mag\.|(?:B|M)\.\s?(?:Sc|A|Eng|Ed|Arch|Mus|F\.A)\.|LL\.\s?[MB]\.|MBA|MSc|BSc|Univ\.|\((?:FH|TU|TH|Univ\.?|BA|DH|HS|Uni|PH)\))${FACULTIES}`;
 /**
  * A title, also chained („Frau Dr.“, „Prof.Dr.“), followed by whitespace or, after a dot, by a
  * capital („Dr.Kowalski“).
  */
 const TITLE_CHAIN = new RegExp(
-  String.raw`(?<![\p{L}\p{N}_])(?:${ADDRESS_WORD}|${ACADEMIC})(?:(?:\s+|(?<=\.))(?:${ACADEMIC}|${DEGREE}))*(?:(?<=\.)(?=\p{Lu})|(?=\s))`,
+  String.raw`(?<![\p{L}\p{N}_])(?:${ADDRESS_WORD}|${ACADEMIC})(?:(?:\s+|(?<=[.)]))(?:${ACADEMIC}|${DEGREE}))*(?:(?<=\.)(?=\p{Lu})|(?=\s))`,
   'gu',
 );
 const CAPITALISED = /\p{Lu}[\p{L}\p{M}'’-]*/uy;
@@ -389,6 +737,81 @@ const GAP = /\s*/uy;
  */
 const PARTICLE =
   /(?:(?:von|van)(?:\s+(?:der|den|dem|de))?|de(?:\s+(?:la|le))?|del|della|di|da|du|dos|ten|ter)\s+(?=\p{Lu})/uy;
+/**
+ * The particles after a name word („Herr Jan von Bergen“): never „von der“, „von dem“ („Herr
+ * Kowalski von der Spedition“); all of them after a title of nobility („Freiherr von dem …“).
+ */
+const NAME_PARTICLE =
+  /(?:von|van(?:\s+(?:der|den))?|de(?:\s+(?:la|le))?|del|della|di|da|du|dos|ten|ter)\s+(?=\p{Lu})/uy;
+const NOBILITY = new Set([
+  'Graf',
+  'Gräfin',
+  'Freiherr',
+  'Freifrau',
+  'Freiin',
+  'Baron',
+  'Baronin',
+  'Ritter',
+  'Edler',
+  'Edle',
+  'Prinz',
+  'Prinzessin',
+  'Fürst',
+  'Fürstin',
+  'Herzog',
+  'Herzogin',
+]);
+/** An acronym, never a name after a particle: „Herr Kowalski von DHL“. */
+const ACRONYM = /^\p{Lu}{2,}(?!\p{Ll})/u;
+/**
+ * A department after „von der“, no name: a noun with its ending („Spedition“, „Buchhaltung“,
+ * „Logistik“, „Kanzlei“, „Gesellschaft“, „Universität“).
+ */
+const DEPARTMENT = /^\p{Lu}\p{Ll}{2,}(?:ung|ion|ei|schaft|tät|ik)(?![\p{L}\p{M}])/u;
+/** A degree's qualifier in brackets after a title: „(FH)“. */
+const QUALIFIER = /\((?:FH|TU|TH|Univ\.?|BA|DH|HS|Uni|PH)\)/uy;
+/**
+ * Words that start a title chain of their own (`TITLE_CHAIN`): never the name, and the end of the
+ * name before them („Herr Herr Kowalski“: the second chain masks „Herr Kowalski“).
+ */
+const CHAIN_STARTS = new Set([
+  'herr',
+  'herrn',
+  'frau',
+  'hr',
+  'hrn',
+  'fr',
+  'frl',
+  'dr',
+  'prof',
+  'doktor',
+  'doktorin',
+  'professor',
+  'professorin',
+]);
+/** Abbreviations of a title with their dot inside a chain, never taken as the name („Univ.“). */
+const TITLE_ABBREVIATIONS = new Set([
+  'dipl',
+  'ing',
+  'mag',
+  'univ',
+  'mult',
+  'habil',
+  'med',
+  'dent',
+  'rer',
+  'nat',
+  'phil',
+  'jur',
+  'oec',
+  'techn',
+  'sc',
+  'msc',
+  'bsc',
+  'kfm',
+  'kffr',
+  'wirt',
+]);
 /** A determiner before a title makes it a noun („der Herr von der Spedition“, „die Frau am Tor“). */
 const DETERMINERS = new Set([
   'der',
@@ -427,30 +850,13 @@ const DETERMINERS = new Set([
   'deine',
 ]);
 
-/** The word right before `at` with only whitespace between (lower-cased), else `null`. */
-function wordBefore(text: string, at: number): string | null {
-  let end = at;
-  while (end > 0 && /\s/u.test(text.charAt(end - 1))) end--;
-  if (end === at) return null;
-  let begin = end;
-  while (begin > 0 && /\p{L}/u.test(text.charAt(begin - 1))) begin--;
-  return begin === end ? null : text.slice(begin, end).toLocaleLowerCase('de');
-}
-
 /**
- * Capitalised words after a name that are no name: „Bescheid“, a polite pronoun, a time of day
- * („Herrn Kowalski Bescheid geben“, „Frau Kowalski Ihre Nummer“).
+ * Capitalised words after a name that are no name: „Bescheid“, a time of day („Herrn Kowalski
+ * Bescheid geben“, „Frau Kowalski Vormittag“). Right after the title they are one („Herr
+ * Bescheid“).
  */
 const NO_NAME = new Set([
   'Bescheid',
-  'Sie',
-  'Ihnen',
-  'Ihr',
-  'Ihre',
-  'Ihren',
-  'Ihrem',
-  'Ihrer',
-  'Ihres',
   'Vormittag',
   'Nachmittag',
   'Vormittags',
@@ -460,24 +866,192 @@ const NO_NAME = new Set([
   'Nachtschicht',
 ]);
 /**
- * „Fr.“ as Friday: after a weekday and a range („Mo. bis Fr.“, „Mo–Fr.“), or a weekday with its
- * dot and a list („Di., Fr.“; not „So, Fr. Kowalski“).
+ * Words that are never a name, also right after a title, compared in lower case: function words
+ * a sentence starts with („Mo. bis Fr. Die Spedition“, „Frau E. Dann …“), a polite pronoun („Frau
+ * Kowalski Ihre Nummer“), „Plus“ („Office Prof. Plus“), „KW“, „Vollzeit“ („eine Frau Vollzeit“).
  */
+const STOP_WORDS = new Set(
+  [
+    'Der',
+    'Die',
+    'Das',
+    'Den',
+    'Dem',
+    'Des',
+    'Ein',
+    'Eine',
+    'Einen',
+    'Einem',
+    'Einer',
+    'Eines',
+    'Kein',
+    'Keine',
+    'Und',
+    'Oder',
+    'Aber',
+    'Dann',
+    'Danach',
+    'Dort',
+    'Hier',
+    'Wir',
+    'Ich',
+    'Wie',
+    'Was',
+    'Wer',
+    'Wann',
+    'Warum',
+    'Wenn',
+    'Weil',
+    'Als',
+    'Auch',
+    'Noch',
+    'Nur',
+    'Schon',
+    'Jetzt',
+    'Also',
+    'Bitte',
+    'Danke',
+    'Nein',
+    'Doch',
+    'Mit',
+    'Von',
+    'Vom',
+    'Zum',
+    'Zur',
+    'Für',
+    'Nach',
+    'Vor',
+    'Über',
+    'Unter',
+    'Seit',
+    'Bis',
+    'Ohne',
+    'Gegen',
+    'Durch',
+    'Heute',
+    'Gestern',
+    'Sie',
+    'Ihnen',
+    'Ihr',
+    'Ihre',
+    'Ihren',
+    'Ihrem',
+    'Ihrer',
+    'Ihres',
+    'Plus',
+    'KW',
+    'Vollzeit',
+    'Teilzeit',
+  ].map((w) => w.toLocaleLowerCase('de')),
+);
+/**
+ * „Fr.“ as Friday before these, never a surname: a time of day, a calendar week, a day's task
+ * („Fr. Vormittag“, „bis Fr. KW 47“, „Jeden Fr. Inventur“).
+ */
+const FRIDAY_NEXT = new Set([
+  'Vormittag',
+  'Vormittags',
+  'Nachmittag',
+  'Nachmittags',
+  'Frühschicht',
+  'Spätschicht',
+  'Nachtschicht',
+  'Frühdienst',
+  'Spätdienst',
+  'Nachtdienst',
+  'KW',
+  'Inventur',
+  'Lieferung',
+  'Lieferungen',
+  'Anlieferung',
+  'Auslieferung',
+  'Abholung',
+  'Zählung',
+  'Besprechung',
+  'Schulung',
+  'Wartung',
+  'Abrechnung',
+  'Tour',
+  'Touren',
+  'Feiertag',
+  'Ruhetag',
+  'Liefertag',
+  'Abholtag',
+]);
+/** Times of day that are surnames too: Friday only after a weekday or „am“ („am Fr. Abend“). */
+const FRIDAY_AMBIGUOUS = new Set([
+  'Mittag',
+  'Mittags',
+  'Abend',
+  'Abends',
+  'Morgen',
+  'Morgens',
+  'Früh',
+  'Nacht',
+]);
+/** Words before „Fr.“ that never stand before „Frau“: „am Fr.“, „jeden Fr.“, „ab Fr.“. */
+const FRIDAY_BEFORE = new Set([
+  'am',
+  'ab',
+  'jeden',
+  'jeder',
+  'jedem',
+  'diesen',
+  'diesem',
+  'nächsten',
+  'nächstem',
+  'letzten',
+  'letztem',
+  'kommenden',
+  'vom',
+  'zum',
+]);
+/** A weekday and a range or a list before „Fr.“: „Mo. bis Fr.“, „Mo–Fr.“, „Di., Fr.“, „Mi, Fr.“. */
 const WEEKDAY_BEFORE =
-  /(?:^|[^\p{L}])(?:(?:Mo|Di|Mi|Do|Sa|So)\.?\s*(?:bis|[–—-])|(?:Mo|Di|Mi|Do|Sa|So)\.\s*(?:,|und|u\.|&|\/))\s*$/u;
-/** „Fr.“ as Friday: before a time of day („Fr. Vormittag“, „Fr. Frühschicht“). */
-const TIME_OF_DAY =
-  /^(?:Vormittag|Nachmittag|Mittag|Abend|Frühschicht|Spätschicht|Nachtschicht|Frühdienst|Spätdienst)s?(?!\p{L})/u;
+  /(?:^|[^\p{L}])(?:(?:Mo|Di|Mi|Do|Sa|So)\.?\s*(?:bis|[–—-])|(?:Mo|Di|Mi|Do|Sa|So)\.\s*(?:,|und|u\.|&|\/)|(?:Mo|Di|Mi|Do|Sa)\s*(?:,|und|&|\/))\s*$/u;
+/** A spoken or dotless title before a noun it forms („keinen Doktor Titel“, „ein Dr Labor“). */
+const SPOKEN_TITLE = /^(?:Doktorin|Doktor|Professorin|Professor|Dr|DR|Prof|PROF|Hr)$/u;
+const TITLE_HEADS = new Set([
+  'Titel',
+  'Titels',
+  'Arbeit',
+  'Arbeiten',
+  'Grad',
+  'Prüfung',
+  'Vorlesung',
+  'Vorlesungen',
+  'Notdienst',
+  'Labor',
+  'Praxis',
+  'Stelle',
+  'Stellen',
+  'Kolloquium',
+  'Studium',
+  'Kandidat',
+  'Kandidatin',
+]);
+
+/** Whether „Fr.“ at `start` is Friday before the word `next`. */
+function friday(text: string, start: number, next: string): boolean {
+  if (FRIDAY_NEXT.has(next)) return true;
+  if (!FRIDAY_AMBIGUOUS.has(next)) return false;
+  return (
+    WEEKDAY_BEFORE.test(text.slice(Math.max(0, start - 12), start)) ||
+    FRIDAY_BEFORE.has(wordBefore(text, start) ?? '')
+  );
+}
 
 /** Whether the patterns of step 1 find personal data in `text` (`roles.ts`, `scan`). */
 export function hasPattern(text: string): boolean {
-  return PATTERNS.some((p) => p(text).length > 0);
+  return PATTERNS.some((p) => p.find(text).length > 0);
 }
 
 /** The masker of one role file: its terms, indexed once. */
 export class Masker {
   private readonly literals: TermIndex;
   private readonly names: TermIndex;
+  /** The words of every name (`nameKey`): taken into an e-mail address right after them. */
+  private readonly nameWords: ReadonlySet<string>;
 
   /** `anyCase`: name parts match in any case (the role check, {@link roleNameProblems}). */
   constructor(terms: readonly Term[], options: { anyCase?: boolean } = {}) {
@@ -485,10 +1059,9 @@ export class Masker {
       terms.filter((t) => t.kind === 'literal'),
       options,
     );
-    this.names = new TermIndex(
-      terms.filter((t) => t.kind === 'names'),
-      options,
-    );
+    const names = terms.filter((t) => t.kind === 'names');
+    this.names = new TermIndex(names, options);
+    this.nameWords = new Set(names.flatMap((t) => t.words));
   }
 
   /** The replacements of `text` (a turn's raw text), ordered by position, non-overlapping. */
@@ -502,8 +1075,14 @@ export class Masker {
       spans.push(s);
       return true;
     };
-    for (const pattern of PATTERNS) {
-      for (const p of pattern(text).sort((a, b) => a.start - b.start)) take({ ...p, entry: null });
+    for (const { find, split } of PATTERNS) {
+      for (const p of find(text).sort((a, b) => a.start - b.start)) {
+        if (take({ ...p, entry: null }) || !split) continue;
+        // the free digits of a long number an earlier match overlaps
+        for (const [start, end] of freeDigits(text, covered, p.start, p.end)) {
+          take({ ...p, start, end, entry: null });
+        }
+      }
     }
     this.emailNames(text, spans, covered);
     for (const f of this.literals.find(text, free)) {
@@ -532,25 +1111,33 @@ export class Masker {
   }
 
   /**
-   * After step 1: a listed full name („erika mustermann“) whose last words an e-mail address took
-   * („mustermann at nordwind punkt de“) is taken into the address, so no first name stays before
-   * `[E-Mail]`.
+   * After step 1: the words of listed names right before an e-mail address (only spaces between,
+   * up to four, in any case) are taken into it, so no name stays before `[E-Mail]` („erika
+   * mustermann at …“, „erika m at …“, „mustermann erika at …“). Each address looks only at the
+   * words before it, so this is linear in the text.
    */
   private emailNames(text: string, spans: readonly Span[], covered: Uint8Array): void {
-    const emails = spans.filter((s) => s.kind === 'email');
-    if (emails.length === 0) return;
-    for (const f of this.names.find(text)) {
-      if (f.term.mode !== 'ci') continue;
-      const email = emails.find((e) => f.start < e.start && e.start < f.end && f.end <= e.end);
-      if (email === undefined || covered.subarray(f.start, email.start).includes(1)) continue;
-      covered.fill(1, f.start, email.start);
-      email.start = f.start;
+    if (this.nameWords.size === 0) return;
+    for (const email of spans) {
+      if (email.kind !== 'email') continue;
+      for (let k = 0; k < 4; k++) {
+        let end = email.start;
+        while (end > 0 && email.start - end < 3 && /[ \t]/u.test(text.charAt(end - 1))) end--;
+        if (end === email.start) break;
+        let begin = end;
+        while (begin > 0 && /[\p{L}\p{M}'’]/u.test(text.charAt(begin - 1))) begin--;
+        if (begin === end || /[\p{N}_]/u.test(text.charAt(begin - 1))) break;
+        if (covered.subarray(begin, end).includes(1)) break;
+        if (!this.nameWords.has(nameKey(text.slice(begin, end)))) break;
+        covered.fill(1, begin, email.start);
+        email.start = begin;
+      }
     }
   }
 
   /**
    * Step 4: titles taken into the name after them (also after a name particle), or with up to
-   * three capitalised words (after a name particle) as `[Person]`.
+   * four capitalised words and initials (and a particle after one) as `[Person]`.
    */
   private titles(text: string, spans: Span[], covered: Uint8Array): void {
     const nameAt = new Map(spans.filter((s) => s.kind === 'names').map((s) => [s.start, s]));
@@ -560,46 +1147,117 @@ export class Masker {
       const chainEnd = start + m[0].length;
       if (!free(start, chainEnd)) continue;
       let at = chainEnd + sticky(GAP, text, chainEnd).length;
-      if (
-        m[0] === 'Fr.' &&
-        (WEEKDAY_BEFORE.test(text.slice(Math.max(0, start - 12), start)) ||
-          TIME_OF_DAY.test(text.slice(at, at + 20)))
-      ) {
-        continue;
-      }
+      const next = sticky(CAPITALISED, text, at);
+      if (m[0] === 'Fr.' && friday(text, start, next)) continue;
+      if (SPOKEN_TITLE.test(m[0]) && TITLE_HEADS.has(next)) continue;
       const particle = sticky(PARTICLE, text, at);
-      if (
-        particle !== '' &&
-        free(at, at + particle.length) &&
-        (!DETERMINERS.has(wordBefore(text, start) ?? '') ||
+      if (particle !== '' && free(at, at + particle.length)) {
+        const after = text.slice(at + particle.length, at + particle.length + 40);
+        // „Herr von der Spedition“, „Frau von der Buchhaltung“: a department, no name
+        if (/^(?:von|van)\s+(?:der|dem|den)\s+$/u.test(particle) && DEPARTMENT.test(after)) {
+          continue;
+        }
+        if (
+          !DETERMINERS.has(wordBefore(text, start) ?? '') ||
           // after a determiner only „von“, „van“, „de“ right before a name, never before an
           // acronym: „die Frau von Bergen“, but „der Herr von der Spedition“, „der Herr von DHL“
-          (/^(?:von|van|de)\s+$/u.test(particle) &&
-            !/^\p{Lu}{2,}(?!\p{Ll})/u.test(
-              text.slice(at + particle.length, at + particle.length + 40),
-            )))
-      ) {
-        at += particle.length;
+          (/^(?:von|van|de)\s+$/u.test(particle) && !ACRONYM.test(after))
+        ) {
+          at += particle.length;
+        }
       }
-      const name = nameAt.get(at);
-      if (name !== undefined) {
-        covered.fill(1, start, name.start);
-        name.start = start;
-        continue;
-      }
-      let end = at;
-      for (let n = 0; n < 3; n++) {
-        const from = n === 0 ? at : end + 1;
-        if (n > 0 && text.charAt(end) !== ' ') break;
-        const word = sticky(CAPITALISED, text, from);
-        if (word === '' || NO_NAME.has(word) || !free(from, from + word.length)) break;
-        end = from + word.length;
-      }
-      if (end === at) continue;
+      // a title in capitals („HERR KOWALSKI“) takes two words at most: the text may be all capitals
+      const most = m[0] === m[0].toLocaleUpperCase('de') ? 2 : 4;
+      const end = this.nameAfter(text, start, at, most, nameAt, free, covered);
+      if (end === null) continue;
       covered.fill(1, start, end);
       spans.push({ start, end, token: TOKENS.person, kind: 'titles', entry: null });
     }
   }
+
+  /**
+   * The end of the name after the title at `start` (its words from `at`): up to `most`
+   * capitalised words, initials („E.“) and title words between („Univ.“, „(FH)“, never the name),
+   * a particle after a word („Jan von Bergen“); `null` without a name, or when a listed name
+   * follows the title, which then takes the title in.
+   */
+  private nameAfter(
+    text: string,
+    start: number,
+    at: number,
+    most: number,
+    nameAt: ReadonlyMap<number, Span>,
+    free: Free,
+    covered: Uint8Array,
+  ): number | null {
+    let pos = at;
+    let end: number | null = null;
+    let names = 0;
+    let last = '';
+    for (let tokens = 0; tokens < 8; tokens++) {
+      let from = pos;
+      if (last !== '') {
+        const p = sticky(NOBILITY.has(last) ? PARTICLE : NAME_PARTICLE, text, from);
+        if (p !== '' && !ACRONYM.test(text.slice(from + p.length, from + p.length + 12))) {
+          from += p.length;
+        }
+      }
+      const listed = nameAt.get(from);
+      if (listed !== undefined) {
+        if (end !== null) break;
+        // „Frau Dr. [Inventurleitung]“ → „[Inventurleitung]“
+        covered.fill(1, start, listed.start);
+        listed.start = start;
+        return null;
+      }
+      const qualifier = sticky(QUALIFIER, text, from);
+      const word = qualifier !== '' ? qualifier : sticky(CAPITALISED, text, from);
+      if (word === '' || !free(from, from + word.length)) break;
+      const key = word.toLocaleLowerCase('de');
+      if (STOP_WORDS.has(key) || CHAIN_STARTS.has(key) || (names > 0 && NO_NAME.has(word))) break;
+      let wordEnd = from + word.length;
+      const dot = text.charAt(wordEnd) === '.';
+      const title = qualifier !== '' || (dot && TITLE_ABBREVIATIONS.has(key));
+      const initial = !title && /^\p{Lu}$/u.test(word);
+      const dotted = (title || initial) && dot;
+      if (dotted) wordEnd++;
+      if (!title) {
+        // (an initial's dot may end the sentence: „Das sagte Frau E.“ → „Das sagte [Person].“)
+        end = from + word.length;
+        last = word;
+        if (!initial) names++;
+      }
+      if (names >= most) break;
+      if (text.charAt(wordEnd) === ' ') pos = wordEnd + 1;
+      else if (dotted || qualifier !== '')
+        pos = text.charAt(wordEnd) === '-' ? wordEnd + 1 : wordEnd;
+      else break;
+    }
+    return end;
+  }
+}
+
+/** The free stretches of `[start, end)` that hold a digit, trimmed to their first and last digit. */
+function freeDigits(
+  text: string,
+  covered: Uint8Array,
+  start: number,
+  end: number,
+): [number, number][] {
+  const out: [number, number][] = [];
+  let i = start;
+  while (i < end) {
+    while (i < end && (covered[i] === 1 || !/\d/u.test(text.charAt(i)))) i++;
+    let j = i;
+    let last = i;
+    while (j < end && covered[j] !== 1) {
+      if (/\d/u.test(text.charAt(j))) last = j + 1;
+      j++;
+    }
+    if (last > i) out.push([i, last]);
+    i = j;
+  }
+  return out;
 }
 
 /**

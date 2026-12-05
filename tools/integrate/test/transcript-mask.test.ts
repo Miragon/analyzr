@@ -1,11 +1,14 @@
 // The masking (src/transcript/mask.ts, names.ts; M6 S6 §3.4): each kind in its order, what is
 // masked and what deliberately is not („Lager“, „Handel“, „max.“, „zum Beispiel“, dates, times,
-// amounts, quantities, a warehouse's aisles, counts after a channel), overlaps, the genitive,
-// case and capitals, transliterations, invisible characters in the role file, the label shapes of
-// real tools, name parts with a capital, given names and surnames in noun positions, „Max.“ as an
-// abbreviation, short parts, titles taken into a name, the warnings, the limits that stay (an
-// unlisted first name, a misspelled name, a remark about a person) and the over-masking accepted
-// for privacy, and a cost linear in the text for hostile input.
+// amounts, quantities, standards, a warehouse's aisles and lines, counts after a channel or an
+// id), overlaps, the genitive, case and capitals, transliterations, invisible characters in the
+// role file, the label shapes of real tools, name parts with a capital, given names and surnames
+// in noun positions, „Max.“ as an abbreviation, short parts, titles with degrees, faculties,
+// particles and initials taken into a name, „Fr.“ as Friday, dotted and bracketed phone numbers,
+// IBANs with any separators, spoken streets, ids of social security and identity documents, dates
+// of birth, the warnings, the limits that stay (an unlisted first name, a misspelled name, a
+// remark about a person) and the over-masking accepted for privacy, and a cost linear in the text
+// for hostile input.
 import { describe, expect, it } from 'vitest';
 
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
@@ -49,6 +52,24 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     expect(pattern('jan kowalski at nordwind punkt de')).toBe('jan [E-Mail]');
   });
 
+  it('takes every listed name word right before an address into it, in any order and case', () => {
+    // R5: the local part is a part of the name, or the name stands in the other order
+    for (const text of [
+      'erika m at nordwind punkt de',
+      'mustermann erika at nordwind punkt de',
+      'Erika Mustermann at nordwind punkt de',
+      'jana beispiel at nordwind punkt de',
+    ]) {
+      expect(masked(text), text).toBe('[E-Mail]');
+    }
+    // a word before the name stays; a name after a comma is a name of its own
+    expect(masked('Mail an erika m at nordwind punkt de, Erika, erika at nordwind punkt de')).toBe(
+      'Mail an [E-Mail], [Lagerleitung], [E-Mail]',
+    );
+    // privacy first: a capitalised word before „plus“ is read as the local part's first word
+    expect(pattern('Die Palette plus erika at nordwind punkt de')).toBe('Die [E-Mail]');
+  });
+
   it('masks phone numbers, also after a keyword and as extensions', () => {
     expect(pattern('erreichbar unter 030 23125 000 oder +49 30 23125 000.')).toBe(
       'erreichbar unter [Telefon] oder [Telefon].',
@@ -67,6 +88,19 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     expect(pattern('+49.30.23125.000 oder 0049.30.23125.000')).toBe('[Telefon] oder [Telefon]');
     expect(pattern('Tel. 030.23125.000')).toBe('Tel. [Telefon]');
     expect(hasPattern('Lager 030.23125.000')).toBe(true);
+    // R7: a dot among brackets, spaces and slashes; a count after the number stays
+    for (const text of [
+      '(030) 23125.000',
+      '+49 (0) 30.23125.000',
+      '+49(0)30.23125.000',
+      '030.231 25 000',
+      '030 / 23125.000',
+    ]) {
+      expect(pattern(`Ruf an: ${text}.`), text).toBe('Ruf an: [Telefon].');
+    }
+    expect(pattern('Ruf an unter 0152.2312500 4711 Stück')).toBe(
+      'Ruf an unter [Telefon] 4711 Stück',
+    );
     // codes, an id's label, dates, times, versions, amounts
     for (const text of [
       'Artikel 0815.12.34, Kostenstelle 0301.2345.678, Material 0100.20.300',
@@ -95,8 +129,40 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     );
     // privacy first: a number of 6 digits or more after a channel stays masked, as a range
     expect(pattern('Am Telefon 100 - 200 Anrufe')).toBe('Am Telefon [Telefon] Anrufe');
-    // the limit: a short extension before a capitalised word reads as a count
-    expect(pattern('Tel. 315 Lager')).toBe('Tel. 315 Lager');
+  });
+
+  it('masks a short extension after a number’s key whatever follows, and keeps a medium’s count', () => {
+    // round 2, regression 2: „Tel.“ and a channel without a preposition dial
+    for (const [text, expected] of [
+      ['Tel. 315 Lager', 'Tel. [Telefon] Lager'],
+      [
+        'Tel. 315 im Büro, Tel. 316 am Empfang',
+        'Tel. [Telefon] im Büro, Tel. [Telefon] am Empfang',
+      ],
+      ['Tel. 315 Montag bis Freitag', 'Tel. [Telefon] Montag bis Freitag'],
+      [
+        'Fax 315 Buchhaltung, Tel. 4711 Kowalski',
+        'Fax [Telefon] Buchhaltung, Tel. [Telefon] Kowalski',
+      ],
+      [
+        'Tel. 3150 Zentrale, Tel. 47 11 Zentrale',
+        'Tel. [Telefon] Zentrale, Tel. [Telefon] Zentrale',
+      ],
+      ['Telefon 315 im Büro', 'Telefon [Telefon] im Büro'],
+    ] as const) {
+      expect(pattern(text), text).toBe(expected);
+    }
+    // F8: a channel a preposition makes a medium counts, whatever follows
+    for (const text of [
+      'Am Telefon 200 bis 300 Anfragen im Monat.',
+      'Am Telefon 200 oder 300 Anrufe.',
+      'Per Fax 150, per Mail 400.',
+      'Per Fax 120 täglich, über Handy 40 am Tag, am Tel. 300 Anrufe.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    // privacy first: a bare channel and a number with no count after it dial
+    expect(pattern('Telefon 300, Mail 200')).toBe('Telefon [Telefon], Mail 200');
   });
 
   it('masks IBANs, also a misheard one whose checksum fails, which the shared check misses', () => {
@@ -114,6 +180,23 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     );
     expect(pattern('DE12.3.4 und AB12-3456 und DE89 3704.0044')).toBe(
       'DE12.3.4 und AB12-3456 und DE89 3704.0044',
+    );
+    // R7: separators mixed; a dotted code shorter than its country's IBAN is no IBAN
+    expect(pattern('IBAN DE89 3704.0044.0532.0130.00 und DE12-3704 0044.0532-0130-00.')).toBe(
+      'IBAN [IBAN] und [IBAN].',
+    );
+    expect(pattern('Kostenstelle DE12.3456.7890.1234, Palette PL01.2345.6789.0123')).toBe(
+      'Kostenstelle DE12.3456.7890.1234, Palette PL01.2345.6789.0123',
+    );
+  });
+
+  it('masks a phone number right after an IBAN or a house number, whose run starts inside them', () => {
+    // F5: the digits of a long run an earlier match overlaps are masked on their own
+    expect(pattern('Die IBAN ist DE89 3704 0044 0532 0130 00 030 23125 000 ist die Nummer.')).toBe(
+      'Die IBAN ist [IBAN] [Nummer] ist die Nummer.',
+    );
+    expect(pattern('Speicherstraße 12 030 23125 000 erreichbar.')).toBe(
+      '[Adresse] [Nummer] erreichbar.',
     );
   });
 
@@ -152,6 +235,27 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     expect(pattern('Paletten-Platz 5')).toBe('Paletten-Platz 5');
   });
 
+  it('masks a street with `Nr` or `Hausnummer`, a dot in its name, lower-case or split by speech', () => {
+    // R3
+    expect(
+      pattern(
+        'Hauptstraße Nr 12, Hauptstraße Hausnummer 12, St.-Georg-Straße 4, karl-marx-straße 12, 26721 nordhafen',
+      ),
+    ).toBe('[Adresse], [Adresse], [Adresse], [Adresse]');
+    expect(pattern('Lieferung an die Karl Marx Straße 12, 26721 Nordhafen.')).toBe(
+      'Lieferung an die [Adresse].',
+    );
+    expect(pattern('Die Kieler Straße 3 und die straße 5 mal gesperrt')).toBe(
+      'Die [Adresse] und die straße 5 mal gesperrt',
+    );
+    // a river's bank is a street, a caller or runner is none
+    expect(pattern('Neckarufer 5, Rufer 3, Anrufer 2, Verkäufer 4')).toBe(
+      '[Adresse], Rufer 3, Anrufer 2, Verkäufer 4',
+    );
+    // privacy first: up to three capitalised words before a separate street type go with it
+    expect(pattern('Das Lager Kieler Straße 3')).toBe('Das [Adresse]');
+  });
+
   it('keeps a warehouse’s aisles and the buyers and runners with a count, but masks a lane', () => {
     for (const text of [
       'Die Ware steht in Regalgasse 12, Kommissioniergasse 4 ist gesperrt, Regal-Gasse 3.',
@@ -169,6 +273,28 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     // privacy first: an aisle a street could be named after is an address
     expect(pattern('Regalgasse 12, 26721 Nordhafen und Lagergasse 4 und Schmalgasse 2')).toBe(
       '[Adresse] und [Adresse] und [Adresse]',
+    );
+  });
+
+  it('keeps aisles after a process word or an adverb, lines of a warehouse, and counts after five digits', () => {
+    // R8, F6: no street is named so
+    for (const text of [
+      'Dann Gasse 12 bis Gasse 14 sind für Schnelldreher reserviert.',
+      'Kommissionierung Gasse 12 läuft, Wareneingang Gasse 3 ist für Sperrware.',
+      'Kühlgasse 3, Packgasse 2, Versandgasse 2, Kühlhausgasse 2, Blockgasse 3.',
+      'Die Packstraße 2 und die Packstraße 3 sind besetzt, an der Verpackungsstraße 1 bis 4.',
+      'Kommissionierstraße 3, Sortierstraße 2, Montage-Straße 4, Fertigungsstraße 2, Pack Straße 2.',
+      'Lagerplatz 12, 10000 Paletten passen, Stellplatz 4 50000 Stück.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    // with a town it is an address; a postal code after a street goes with it
+    expect(pattern('Packstraße 2, 26721 Nordhafen und Speicherstraße 12, 26721.')).toBe(
+      '[Adresse] und [Adresse].',
+    );
+    // privacy first: a line or aisle a street could be named after stays an address
+    expect(pattern('Prüfstraße 1, Rampenstraße 1, Tor-Straße Nr. 2, Lager Ost Gasse 7')).toBe(
+      '[Adresse], [Adresse], [Adresse], Lager [Adresse]',
     );
   });
 
@@ -213,6 +339,62 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     expect(pattern('der Mitarbeiter Nr. 3 im Team')).toBe('der Mitarbeiter Nr. [Nummer] im Team');
   });
 
+  it('masks the ids of social security, identity cards, passports and licences, and an id after a filler', () => {
+    // R6
+    for (const key of [
+      'SV-Nr.',
+      'Sozialversicherungs-Nr.',
+      'Rentenversicherungs-Nr.',
+      'Personalausweisnummer',
+      'Ausweis-Nr.',
+      'Reisepassnummer',
+      'Führerscheinnummer',
+      'Krankenkassennummer',
+      'MA-Nr.',
+    ]) {
+      for (const id of ['12 150380 M 123', '12150380M123', 'L01X00T47', 'A123456780', '4711']) {
+        expect(pattern(`${key} ${id} liegt vor`), `${key} ${id}`).toBe(`${key} [Nummer] liegt vor`);
+      }
+    }
+    // round 2, regression 1: an article, „so“ or „auf“ before the id
+    for (const [text, expected] of [
+      ['Meine Personalnummer ist die 4711.', 'Meine Personalnummer ist die [Nummer].'],
+      ['Personalnummer: die 0815', 'Personalnummer: die [Nummer]'],
+      ['Meine PNr ist so 4711', 'Meine PNr ist so [Nummer]'],
+      ['Personalnummer lautet auf 471100', 'Personalnummer lautet auf [Nummer]'],
+    ] as const) {
+      expect(pattern(text), text).toBe(expected);
+    }
+    // a count of one or two digits after the key stays
+    expect(pattern('Die Personalnummer 2 mal eingeben, Personalnummer: 2 Felder.')).toBe(
+      'Die Personalnummer 2 mal eingeben, Personalnummer: 2 Felder.',
+    );
+  });
+
+  it('masks a date of birth a few words after or before „geboren“, never a year after „Geburtstag“', () => {
+    // R6
+    expect(
+      pattern(
+        'ich bin am 03.05.1980 in Bremen geboren, geboren den 03.05.1980, geboren in Nordhafen am 3. Mai 1980, geboren im Mai 1980',
+      ),
+    ).toBe(
+      'ich bin am [Nummer] in Bremen geboren, geboren den [Nummer], geboren in Nordhafen am [Nummer], geboren im [Nummer]',
+    );
+    expect(pattern('Mein Geburtstag ist der 3. Mai, Geburtsdatum:03/05/1980.')).toBe(
+      'Mein Geburtstag ist der [Nummer], Geburtsdatum:[Nummer].',
+    );
+    // F12: a year after „Geburtstag“ is a party's; a comma ends the words after „geboren“
+    for (const text of [
+      'Geburtstag 2019 hatte die Firma ihr Jubiläum.',
+      'Seit Geburtstag 2020 machen wir das so.',
+      'Die Idee ist geboren, 2019 starten wir.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    // privacy first: a year before „geboren“ is a birth year, also said of a firm
+    expect(pattern('Die Firma wurde 1998 geboren.')).toBe('Die Firma wurde [Nummer] geboren.');
+  });
+
   it('masks a digit run from 7 digits on, also split by spaces, and no shorter one', () => {
     expect(pattern('Lieferschein 8000123 kam ohne Avis.')).toBe(
       'Lieferschein [Nummer] kam ohne Avis.',
@@ -229,6 +411,25 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     // privacy first: quantities in a row read as one number (as „800 01 23“ is spoken)
     expect(pattern('Paletten pro Tag: 120 240 360 je Schicht.')).toBe(
       'Paletten pro Tag: [Nummer] je Schicht.',
+    );
+  });
+
+  it('keeps a standard’s number and year, a year with a running number and a quantity with thousands spaces', () => {
+    // F14
+    for (const text of [
+      'Wir sind nach ISO 9001 2015 zertifiziert, DIN EN 1090 2018 auch.',
+      'Bei Lebensmitteln zählt die Charge, zum Beispiel Charge 2024-117.',
+      'Pro Jahr schlagen wir rund 3 000 000 Teile um, insgesamt 1 250 000 Stück.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    // the same digits without the word of quantity, or with a gap of other sizes, go
+    expect(pattern('Kunde 3 000 000 und Konto 1 2500 000')).toBe(
+      'Kunde [Nummer] und Konto [Nummer]',
+    );
+    // privacy first: a year and a count in a row read as one number
+    expect(pattern('Wir hatten 2023 1200 Reklamationen.')).toBe(
+      'Wir hatten [Nummer] Reklamationen.',
     );
   });
 
@@ -651,6 +852,87 @@ describe('step 4: address titles', () => {
     );
   });
 
+  it('reads every degree, faculty and qualifier of a title, never a title word as the name, and initials', () => {
+    // R1: each was „[Person].-Wirt.-Ing. Nowak“ or left whole
+    for (const title of [
+      'Herr Dipl.-Ing. (FH)',
+      'Herr Dipl.-Ing.(FH)',
+      'Herr Dipl.-Wirt.-Ing.',
+      'Frau Dipl.-Kauffrau',
+      'Frau M.Sc.',
+      'Herr B.A.',
+      'Herr LL.M.',
+      'Herr DR.',
+      'Herr Dipl.-Ing. Univ.',
+      'Frau Dr. med. univ.',
+      'Herr Dr. Dr. h. c. mult.',
+      'Herr Mag. rer. soc. oec.',
+      'Frl.',
+      'Hrn.',
+      'Frau E.',
+      'Herr A. B.',
+      'Frau Erika M.',
+    ]) {
+      expect(pattern(`${title} Nowak prüft.`), title).toBe('[Person] prüft.');
+    }
+    expect(masked('Frau Dr. med. univ. Beispiel prüft.')).toBe('[Inventurleitung] prüft.');
+    // an initial's dot may end the sentence
+    expect(pattern('Das sagte Frau E. Dann ging sie.')).toBe('Das sagte [Person]. Dann ging sie.');
+    // a title in capitals takes two words at most
+    expect(pattern('HERR KOWALSKI HAT ANGERUFEN, FRAU UND MANN')).toBe(
+      '[Person] ANGERUFEN, FRAU UND MANN',
+    );
+    // a second title starts its own name
+    expect(pattern('Herr Herr Kowalski')).toBe('Herr [Person]');
+  });
+
+  it('takes a particle after a first name or a title of nobility, and four names', () => {
+    // R2
+    for (const name of [
+      'Herr Jan von Bergen',
+      'Herr Graf von Bergen',
+      'Herr Freiherr von Bergen',
+      'Herr Graf von der Schulenburg',
+      'Frau Hanna Maria von Wolff',
+      'Frau Anna Lena Maria Wolff',
+      'Herr Jan van der Berg',
+      'Frau Maria de la Cruz',
+    ]) {
+      expect(pattern(`Das prüft ${name} morgen.`), name).toBe('Das prüft [Person] morgen.');
+    }
+    // after a name, „von der“ and an acronym are a department or a company
+    expect(pattern('Herr Kowalski von der Spedition, Frau Nowak von DHL')).toBe(
+      '[Person] von der Spedition, [Person] von DHL',
+    );
+    // privacy first: a company after a name and „von“ reads as a name; the limit: a first name
+    // and „von der“ read as a department
+    expect(pattern('Herr Kowalski von Nordwind hat angerufen.')).toBe('[Person] hat angerufen.');
+    expect(pattern('Herr Jan von der Heide')).toBe('[Person] von der Heide');
+  });
+
+  it('keeps a department after „von der“, a spoken title before its noun, and no function word', () => {
+    // F9, F10, F14
+    for (const text of [
+      'Herr von der Spedition meinte, Frau von der Buchhaltung hat angerufen.',
+      'Herr von der Verwaltung kam, Frau von der Logistik auch.',
+      'Dafür braucht man keinen Doktor Titel, wie ein Professor Vorlesungen hält.',
+      'Ein Dr Labor, an Prof Labor Nord, die Doktor Arbeit.',
+      'Auf den Rechnern läuft Office Prof. Plus.',
+      'Bei uns macht das eine Frau Vollzeit und ein Kollege halbtags.',
+      'Das hat Frau Ihr gesagt, Herr Sie auch.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    // a name after „von der“, a noun that is a surname too, and „Herr Bescheid“ stay masked
+    expect(
+      pattern('Frau von der Heide, der Doktor Schein, Herr Bescheid hat angerufen, an Hr Lager'),
+    ).toBe('[Person], der [Person], [Person] hat angerufen, an [Person]');
+    // privacy first: an organisation in capitals after „Herr von“ without an article
+    expect(pattern('Dann kam Herr von DHL und hat abgeholt.')).toBe(
+      'Dann kam [Person] und hat abgeholt.',
+    );
+  });
+
   it('takes a name particle and up to three words after a title, but no noun after an article', () => {
     expect(
       pattern(
@@ -695,22 +977,82 @@ describe('step 4: address titles', () => {
     );
     expect(pattern('Ich gebe Frau Wolff Montag Bescheid.')).toBe('Ich gebe [Person] Bescheid.');
   });
+
+  it('reads „Fr.“ as Friday only before a day’s time or task, never before a surname', () => {
+    // F7, R10: the day's words
+    for (const text of [
+      'Die Charge muss bis Fr. KW 47 raus.',
+      'Jeden Fr. Inventur in Gasse 12. Fr. Inventur, Sa. frei.',
+      'Mo, Mi, Fr. Lieferung. Am Fr. Morgen, jeden Fr. Abend, Mo. bis Fr. Mittag.',
+      'Mo. bis Fr. Die Spedition kommt.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    // round 2, regression 3 and F4: a surname after a weekday list or range, and a time of day
+    // that is a surname without a weekday or „am“ before it
+    for (const [text, expected] of [
+      ['Mo. und Fr. Kowalski sind im Urlaub.', 'Mo. und [Person] sind im Urlaub.'],
+      ['Di., Fr. Kowalski', 'Di., [Person]'],
+      ['Mo. bis Fr. Lewandowski', 'Mo. bis [Person]'],
+      ['Termine Di. und Fr. Weber übernimmt.', 'Termine Di. und [Person] übernimmt.'],
+      ['Wir arbeiten Mo-Fr. Kowalski leitet.', 'Wir arbeiten Mo-[Person] leitet.'],
+      ['Die Rechnung hat Fr. Mittag freigegeben.', 'Die Rechnung hat [Person] freigegeben.'],
+      ['Ruf bitte Fr. Abend an.', 'Ruf bitte [Person] an.'],
+    ] as const) {
+      expect(pattern(text), text).toBe(expected);
+    }
+  });
 });
 
 describe('the cost', () => {
-  // each took 2 s to minutes before (quadratic): every position scanned the rest of the text
+  // the first five took seconds to minutes on 200 KB before (quadratic): every position scanned
+  // the rest of the text; the others pin each pass of step 1 and 4 (a linear pass takes well
+  // under a second for 1 MB, a quadratic one minutes)
   const hostile: [string, string][] = [
     ['a spoken local part', 'x punkt '],
     ['bracketed dots', 'x (dot) '],
     ['hyphens and capitals', 'A-'],
-    ['titles', 'Herr von '],
+    ['titles and particles', 'Herr von '],
     ['dotted digits', '0.1 '],
+    ['titles and faculties', 'Herr Dr. med. '],
+    ['degrees', 'Herr Dipl.-'],
+    ['initials', 'Frau E. '],
+    ['particles after a name', 'Herr Jan von '],
+    ['titles in a row', 'Herr Herr '],
+    ['weekdays', 'Mo. bis Fr. Mittag '],
+    ['departments', 'Herr von der Spedition '],
+    ['words before a street type', 'Karl Marx '],
+    ['articles before a street', 'Die Straße '],
+    ['dots in a street name', 'St.-'],
+    ['dotted phone groups', '030.231 '],
+    ['brackets in a phone number', '+49 (0) '],
+    ['dotted IBAN groups', 'DE12.'],
+    ['counts after a channel', 'am Telefon 300 '],
+    ['fillers after an id key', 'Personalnummer ist die '],
+    ['words after „geboren“', 'geboren am x '],
+    ['words before „geboren“', '1980 in x '],
+    ['thousands spaces', 'rund 3 000 '],
   ];
-  it.each(hostile)('masks 200 KB of %s in linear time', (_, unit) => {
-    const text = unit.repeat(Math.ceil(200_000 / unit.length));
+  it.each(hostile)('masks 1 MB of %s in linear time', (_, unit) => {
+    const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
     const started = performance.now();
     new Masker([]).mask(text);
-    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+
+  it('takes listed names into 1 MB of spoken addresses in linear time', () => {
+    // R25, F17: every address looked at every listed name's match before (names × addresses)
+    const masker = new Masker(buildTerms(roles(FIXTURE_ROLES)).terms);
+    for (const unit of ['erika m at x punkt de ', 'mustermann erika at x punkt de ']) {
+      const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
+      const started = performance.now();
+      const spans = masker.mask(text);
+      expect(performance.now() - started, unit).toBeLessThan(3_000);
+      expect(
+        spans.every((s) => s.token === '[E-Mail]'),
+        unit,
+      ).toBe(true);
+    }
   });
 });
 
