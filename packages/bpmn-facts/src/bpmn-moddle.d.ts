@@ -35,5 +35,7 @@ declare module 'bpmn-moddle' {
       typeName?: string,
       options?: Record<string, unknown>,
     ): Promise<ParseResult>;
+    /** The registered packages (moddle). */
+    getPackages(): ReadonlyArray<{ readonly prefix: string; readonly uri: string }>;
   }
 }

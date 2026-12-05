@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest';
 
 import { BpmnInputError, DEFAULT_PARSE_LIMITS, assertSafeXml, extractFacts } from '../src/index.ts';
 import type { BpmnInputErrorCode, ExtractOptions, ExtractResult } from '../src/index.ts';
+import { MAX_MARKUP_WARNINGS, countMarkupWarnings } from '../src/markup-warnings.ts';
+import { boundPrefixes } from '../src/moddle.ts';
 import { scanXml } from '../src/xml-scan.ts';
 
 import {
@@ -239,6 +241,108 @@ describe('root tag scan', () => {
     },
     30_000,
   );
+});
+
+describe('markup bpmn-moddle would warn on per character or attribute', () => {
+  // saxen, the reader inside bpmn-moddle, warns once per illegal character of
+  // an attribute name (and once per malformed attribute), and for every
+  // warning the document is rescanned from its start: 128k characters took
+  // 1.8 s, 5 MiB would take about 40 minutes on the server's event loop.
+  const MIB = 1024 * 1024;
+  const call = (attributes: string) =>
+    model('c7', `<bpmn:callActivity id="Call_1" calledElement="billing" ${attributes} />`);
+  const many = (n: number, attribute: (i: number) => string) =>
+    Array.from({ length: n }, (_, i) => attribute(i)).join(' ');
+
+  it.each([
+    [
+      'illegal characters in an attribute name',
+      call(`a${'!'.repeat(MIB)}="x"`),
+      'illegal character in an attribute name',
+    ],
+    [
+      'non-ASCII characters in an attribute name',
+      call(`a${'ä'.repeat(MIB / 2)}="x"`),
+      'illegal character in an attribute name',
+    ],
+    ['attributes without a value', call('a '.repeat(MIB / 2)), 'attribute without a value'],
+    ['white space around =', call(many(50_000, (i) => `a${i} = "x"`)), 'attribute without a value'],
+    ['duplicate attributes', call('a="x" '.repeat(MIB / 8)), 'attribute a defined twice'],
+    [
+      'attributes with an undeclared prefix',
+      call(many(50_000, (i) => `x:a${i}="1"`)),
+      'attribute x:a0 with an undeclared prefix',
+    ],
+    [
+      'text outside the root element',
+      `${model('c7', '')}${'x<!---->'.repeat(MIB / 8)}`,
+      'text outside the root element',
+    ],
+  ])('refuses %s before parsing', async (_name, xml, reason) => {
+    const started = performance.now();
+    const err = await expectRejected(xml, 'not-xml');
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(err.message).toMatch(
+      new RegExp(
+        `^BPMN markup has more than ${MAX_MARKUP_WARNINGS} malformed attributes or texts outside the root element; the first at offset \\d+: ${reason}$`,
+      ),
+    );
+  });
+
+  it(`parses a document with up to ${MAX_MARKUP_WARNINGS} such warnings as before`, async () => {
+    const clean = await extract(call('a="x"'));
+    const duplicates = (n: number) => call('a="x" '.repeat(n + 1));
+    const result = await extract(duplicates(MAX_MARKUP_WARNINGS));
+    expect(result.facts).toEqual(clean.facts);
+    expect(result.warnings.filter((w) => w.message.includes('already defined'))).toHaveLength(
+      MAX_MARKUP_WARNINGS,
+    );
+    await expectRejected(duplicates(MAX_MARKUP_WARNINGS + 1), 'not-xml');
+  });
+
+  // Each count is what saxen 11.2.0 emits for the same markup.
+  it.each([
+    [`<a b="1" c='2'/>`, 0],
+    [`<a b = "1"/>`, 6],
+    [`<a b="1"c="2"/>`, 1],
+    [`<a b/>`, 1],
+    [`<a b c="1"/>`, 1],
+    [`<a ä="1"/>`, 1],
+    [`<a b!!!="1"/>`, 3],
+    [`<a b="1" b="2" b="3"/>`, 2],
+    [`<a b="1'/>`, 1],
+    [`<a b="1/>`, 1],
+    [`<a xmlns:xmlns="u"/>`, 1],
+    [`<a x:b="1"/>`, 1],
+    [`<a xmlns:x="u" x:b="1"/>`, 0],
+    [`<r xmlns:x="u"><a x:b="1"/></r>`, 0],
+    [`<r><s xmlns:x="u"/><a x:b="1"/></r>`, 1],
+    [`<a bpmn:b="1" xsi:type="t" xml:lang="de" camunda:c="2"/>`, 0],
+    [`x<a/>y`, 2],
+    [` <!-- c --> <a/> <?pi?> `, 0],
+  ])('counts the warnings of %j as saxen gives them', (xml, warnings) => {
+    expect(countMarkupWarnings(xml, boundPrefixes('camunda'), 100).count).toBe(warnings);
+  });
+
+  it('counts no such warning in any corpus model', async () => {
+    const corpus = fileURLToPath(new URL('../../../eval/corpus/', import.meta.url));
+    let models = 0;
+    for (const landscape of ['_sample', 'nordwind-handel', 'stadtwerke-auental']) {
+      const dir = path.join(corpus, landscape, 'models');
+      for (const entry of await readdir(dir, { recursive: true })) {
+        if (!entry.endsWith('.bpmn')) continue;
+        const xml = await readFile(path.join(dir, entry), 'utf8');
+        for (const extension of ['camunda', 'zeebe'] as const) {
+          expect(countMarkupWarnings(xml, boundPrefixes(extension), 100), entry).toEqual({
+            count: 0,
+            first: undefined,
+          });
+        }
+        models++;
+      }
+    }
+    expect(models).toBeGreaterThan(50);
+  });
 });
 
 describe('malformed input', () => {

@@ -116,6 +116,16 @@ describe('real @analyzr/bpmn-facts and @analyzr/relations on eval/corpus/_sample
     expect(await res.json()).toMatchObject({ code: 'bpmn-invalid' });
   });
 
+  it('rejects an attribute name of a million illegal characters with 422 bpmn-invalid, quickly', async () => {
+    // bpmn-moddle would warn per character and rescan the document per warning (minutes)
+    const xml = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D"><bpmn:process id="P"><bpmn:callActivity id="C" a${'!'.repeat(1024 * 1024)}="x"/></bpmn:process></bpmn:definitions>`;
+    const started = performance.now();
+    const res = await t.putModel('sample', 'evil/attribute-name', xml);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'bpmn-invalid', reason: 'not-xml' });
+  });
+
   it('names the encoding when it is why a file is no XML (UX7: the web names the remedy)', async () => {
     const utf16 = Uint8Array.from([
       0xff,

@@ -21,14 +21,39 @@ export type ModdleExtension = 'camunda' | 'zeebe';
 
 const moddles = new Map<ModdleExtension, BpmnModdle>();
 
-/** Parses BPMN 2.0 XML (lax: unknown content becomes warnings, never an exception). */
-export function parseBpmn(xml: string, extension: ModdleExtension): Promise<ParseResult> {
+function moddleFor(extension: ModdleExtension): BpmnModdle {
   let moddle = moddles.get(extension);
   if (!moddle) {
     moddle = new BpmnModdle(extension === 'camunda' ? { camunda } : { zeebe });
     moddles.set(extension, moddle);
   }
-  return moddle.fromXML(xml);
+  return moddle;
+}
+
+/** Parses BPMN 2.0 XML (lax: unknown content becomes warnings, never an exception). */
+export function parseBpmn(xml: string, extension: ModdleExtension): Promise<ParseResult> {
+  return moddleFor(extension).fromXML(xml);
+}
+
+const bound = new Map<ModdleExtension, ReadonlySet<string>>();
+
+/**
+ * The prefixes the reader of {@link parseBpmn} binds without a declaration in
+ * the document. moddle-xml maps each namespace URI to one prefix: `xsi` and
+ * `xml`, then each package's, the last one per URI.
+ */
+export function boundPrefixes(extension: ModdleExtension): ReadonlySet<string> {
+  let prefixes = bound.get(extension);
+  if (!prefixes) {
+    const byUri = new Map([
+      ['http://www.w3.org/2001/XMLSchema-instance', 'xsi'],
+      ['http://www.w3.org/XML/1998/namespace', 'xml'],
+    ]);
+    for (const p of moddleFor(extension).getPackages()) byUri.set(p.uri, p.prefix);
+    prefixes = new Set(byUri.values());
+    bound.set(extension, prefixes);
+  }
+  return prefixes;
 }
 
 export function isElement(value: unknown): value is ModdleElement {

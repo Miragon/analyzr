@@ -14,7 +14,9 @@ import { BpmnInputError } from './errors.ts';
 import { factFingerprint } from './fingerprint.ts';
 import { assertSafeXml, resolveLimits } from './input.ts';
 import type { ParseLimits } from './input.ts';
+import { assertFewMarkupWarnings } from './markup-warnings.ts';
 import {
+  boundPrefixes,
   child,
   children,
   extensionValues,
@@ -687,8 +689,9 @@ function warningElementId(warning: ParseWarning): string | undefined {
  * compensation events that are neither starts nor ends of the listed kinds
  * produce no facts (out of v1).
  *
- * Runs `assertSafeXml` first, counts elements before parsing, and parses
- * with bpmn-moddle plus the camunda (C7) or zeebe (C8) extension.
+ * Runs `assertSafeXml` first, counts elements and the reader's markup
+ * warnings before parsing, and parses with bpmn-moddle plus the camunda (C7)
+ * or zeebe (C8) extension.
  *
  * @throws {BpmnInputError} for hostile, oversized or malformed input, or an invalid model key
  */
@@ -716,6 +719,7 @@ export async function extractFacts(
     );
   }
   const { engine, extension } = detectEngine(root);
+  assertFewMarkupWarnings(text, boundPrefixes(extension));
 
   let definitions: ModdleElement | undefined;
   let parseWarnings: ParseWarning[];
