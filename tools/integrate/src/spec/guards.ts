@@ -3,13 +3,22 @@
  * never into the spec folder it reads (a bundle there would be read as its
  * input next time), never below a workspace's `exports/` (the customer's
  * files stay untouched, and a render there would pass as the tool's own
- * export), and never into an analyzr checkout (customer data stays outside
- * it). A workspace is the folder holding `analyzr-workspace.json`.
+ * export), never below a workspace's `transcripts/` (only transcript-prep
+ * opens anything there, M6 S6 D7), and never into an analyzr checkout
+ * (customer data stays outside it). A workspace is the folder holding
+ * `analyzr-workspace.json`.
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-import { checkoutOf, isInside, PathGuardError, resolvedPath, WORKSPACE_FILE } from '../guards.ts';
+import {
+  assertOutsideTranscripts,
+  checkoutOf,
+  isInside,
+  PathGuardError,
+  resolvedPath,
+  WORKSPACE_FILE,
+} from '../guards.ts';
 
 /** The workspace `p` lies in (a folder at or above it holds `analyzr-workspace.json`), or `null`. */
 export function workspaceOf(p: string): string | null {
@@ -20,9 +29,10 @@ export function workspaceOf(p: string): string | null {
 }
 
 /**
- * Refuses a file or folder to write: inside `places.specs`, below the
- * `exports/` of `places.workspace` or of the workspace the target itself lies
- * in, or inside a checkout.
+ * Refuses a file or folder to write: below a workspace's `transcripts/`
+ * (unnamed), inside `places.specs`, below the `exports/` of
+ * `places.workspace` or of the workspace the target itself lies in, or
+ * inside a checkout.
  *
  * @throws {PathGuardError} naming the option and the reason
  */
@@ -31,6 +41,7 @@ export function assertSpecOutput(
   option: string,
   places: { specs?: string; workspace?: string },
 ): void {
+  assertOutsideTranscripts(target, option);
   if (places.specs !== undefined && isInside(target, places.specs)) {
     throw new PathGuardError(
       `${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`,

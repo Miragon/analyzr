@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseInventory, scanExport, writeBundle } from '../bundle.ts';
 import { compactBundle, compactPlan, formatCompactJson } from '../compact.ts';
 import { inventoryFromCsv, parseCsv } from '../csv.ts';
-import { assertWritable } from '../guards.ts';
+import { assertOutsideTranscripts, assertWritable } from '../guards.ts';
 import {
   applyPlan,
   formatKeymap,
@@ -64,7 +64,9 @@ inventory  turns a process catalog (CSV, UTF-8 or Windows-1252, ; , or tab)
 
 plan and bundle print a short summary on stdout and, with --json-out, the
 complete result into <file>; file and inventory print JSON on stdout.
-Nothing is ever written into <export> or into an analyzr checkout.
+Nothing is ever written into <export> or into an analyzr checkout. A
+workspace's transcripts/ (next to analyzr-workspace.json) is never opened:
+skipped in <export>, refused as any path.
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate normalize-bpmn ${NORMALIZE_BPMN_VERSION}
 `;
@@ -81,6 +83,8 @@ async function fileCommand(argv: readonly string[]): Promise<void> {
   const { positionals } = parse(argv, {});
   if (positionals.length !== 2) throw new UsageError('file expects <in.bpmn> <out.bpmn>');
   const [input = '', output = ''] = positionals;
+  assertOutsideTranscripts(input, '<in.bpmn>');
+  assertOutsideTranscripts(output, '<out.bpmn>');
   const result = await normalizeBpmn(new Uint8Array(await readFile(input)));
   await writeFile(output, result.bytes, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
     if (err.code === 'EEXIST') throw new Error(`${output} exists; normalize into a new file`);
@@ -236,6 +240,7 @@ async function inventoryCommand(argv: readonly string[]): Promise<void> {
   const csv = positionals[0] ?? '';
   const name = required(values.name, '--name');
   const out = required(values.out, '--out');
+  assertOutsideTranscripts(csv, '<catalog.csv>');
   assertWritable(out, '--out', csv);
   const result = inventoryFromCsv(parseCsv(new Uint8Array(await readFile(csv))), {
     name,

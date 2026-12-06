@@ -9,6 +9,7 @@ import { isModelKey } from '@analyzr/contracts/paths';
 
 import { parseInventory } from '../bundle.ts';
 import { formatCompactJson } from '../compact.ts';
+import { assertOutsideTranscripts } from '../guards.ts';
 import {
   applyPlan,
   formatKeymap,
@@ -113,6 +114,7 @@ async function renderCommand(argv: readonly string[]): Promise<void> {
     throw new UsageError('--origin is hand or converter');
   }
   if (!/\.bpmn$/i.test(output)) throw new UsageError('<out.bpmn> names a new .bpmn file');
+  assertOutsideTranscripts(input, '<spec file>');
   // a render below exports/ would pass as the tool's own export
   const workspace = workspaceOf(input);
   assertSpecOutput(output, '<out.bpmn>', {

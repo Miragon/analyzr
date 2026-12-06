@@ -4,7 +4,8 @@
  * binary), encoding, XML root and namespaces, a BPMN summary, a zip listing
  * and tool markers; totals and the tools the markers point at. It reads and
  * never writes; the same export gives the same JSON on every machine (no
- * absolute paths, no timestamps).
+ * absolute paths, no timestamps). A workspace's `transcripts/` is never
+ * opened, only counted (`listExport`).
  */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -80,6 +81,8 @@ export interface InspectReport {
     /** Hidden files and folders left out (`.DS_Store`, `__MACOSX`, …). */
     hidden: number;
     symlinks: number;
+    /** Workspaces' `transcripts/` left out unopened (only transcript-prep opens them). */
+    transcripts: number;
   };
   /** Tools the markers point at, most files first. */
   tools: { tool: Tool; files: number; markers: Record<string, number> }[];
@@ -240,6 +243,7 @@ export function summarize(
   files: readonly InspectedFile[],
   hidden: number,
   symlinks: number,
+  transcripts: number,
 ): Pick<InspectReport, 'totals' | 'tools'> {
   const byKind: Partial<Record<FileKind, number>> = {};
   for (const kind of FILE_KINDS) {
@@ -270,6 +274,7 @@ export function summarize(
       byKind,
       hidden,
       symlinks,
+      transcripts,
     },
     tools,
   };
@@ -296,7 +301,7 @@ export async function inspectExport(target: string): Promise<InspectReport> {
   return {
     format: 'analyzr-inspect/1',
     inspector: { name: 'analyzr-integrate/inspect', version: INSPECT_VERSION },
-    ...summarize(files, listing.hidden, listing.symlinks),
+    ...summarize(files, listing.hidden, listing.symlinks, listing.transcripts),
     files,
   };
 }
