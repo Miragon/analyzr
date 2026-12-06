@@ -238,10 +238,11 @@ omits the segment):
 Replaced although no name (the safe side; the warning named says where to look):
 
 - a given name or a one-word speaker label that is also a word, in a noun position other than
-  after „im“ and „ins“ („am Kai 3“ for a listed „Kai“, „Ende Mai“, „Ein Kühlhaus reicht“ for a
-  label „Kühlhaus“ not on the list of places), with `part-common`, since „das liegt am Max“ and
-  „eine Jana aus dem Einkauf“ name a person; and a surname that is also a noun after „am
-  besten“ or „zum einen“;
+  after „im“ and „ins“ („am Kai 3“ for a listed „Kai“, „Ende Mai“, „für Jan.“ for a listed „Jan“,
+  „Ein Kühlhaus reicht“ for a label „Kühlhaus“ not on the list of places), with `part-common`,
+  since „das liegt am Max“ and „eine Jana aus dem Einkauf“ name a person; and a surname that is
+  also a noun after a definite article („auf den Winter“, „Der Winter kommt“ for a listed „Erika
+  Winter“, since „frag den Winter“ names a person), after „am besten“ or „zum einen“;
 - a name part in capitals that is also an acronym („EVA-Prinzip“ for a listed „Eva Lange“),
   with `part-common`, and a capitalised word whose transliteration is a listed name part („Weiß
   ich nicht“ at a sentence's start for a listed „Erika Weiss“);

@@ -204,6 +204,17 @@ names:
       masked('am nächsten Lager, ein Lager, zum Lager', rolesOf(['Thomas Lager', 'Versand'])),
     ).toBe('am nächsten Lager, ein Lager, zum Lager');
   });
+
+  it('masks a given name after another preposition and a surname after a definite article (accepted over-masking: „für Jan.“, „den Winter“)', () => {
+    // „für Jan.“ may be the person's („das ist für Jan.“), „frag den Winter“ names a person
+    expect(masked('Das ist für Jan. geplant.', yaml)).toBe('Das ist für [Versand]. geplant.');
+    expect(
+      masked('Wir warten auf den Winter. Der Winter kommt.', rolesOf(['Erika Winter', 'Lager'])),
+    ).toBe('Wir warten auf den [Lager]. Der [Lager] kommt.');
+    expect(masked('Im Winter, ein Winter.', rolesOf(['Erika Winter', 'Lager']))).toBe(
+      'Im Winter, ein Winter.',
+    );
+  });
 });
 
 describe('„Max.“ before a quantity', () => {
