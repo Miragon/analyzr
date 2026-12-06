@@ -6,6 +6,7 @@ import { CLI_MAIN } from '../../src/cli-main.ts';
 import { NO_STDIO_BRIDGE, parseExpiry, parseScopes } from '../../src/commands/token.ts';
 import { buildPluginProgram } from '../../src/core-program.ts';
 import type { CliIo } from '../../src/io.ts';
+import { claudeCodeCommand } from '../../src/mcp-config.ts';
 import { runCli } from '../../src/program.ts';
 import { OWNER_KEY, fakeApi, json, ownerKeyFile, problem, tempDir, testIo } from '../support/io.ts';
 
@@ -57,6 +58,51 @@ describe('parseScopes / parseExpiry', () => {
     for (const bad of ['0d', '366d', '53w', '1y', 'soon', '']) {
       expect(() => parseExpiry(bad), bad).toThrow(/invalid expiry/);
     }
+  });
+
+  it('allows whitespace around the number and the unit, and names the value as given', () => {
+    expect(parseExpiry(' 90 d ')).toBe(90);
+    expect(parseExpiry('\t12\tW\n')).toBe(84);
+    expect(parseExpiry(' 7w')).toBe(49);
+    expect(parseExpiry('\u00a030\u3000')).toBe(30);
+    for (const bad of [' ', '9 0d', '90 d w', 'd', ' -1d ']) {
+      expect(() => parseExpiry(bad), JSON.stringify(bad)).toThrow(/invalid expiry/);
+    }
+    expect(() => parseExpiry(' soon\t')).toThrow('invalid expiry " soon\\t":');
+  });
+
+  // `/^\s*(\d{1,4})\s*([dw]?)\s*$/i` took about 8 s on a digit and 100,000 tabs followed by
+  // another character (CodeQL js/polynomial-redos)
+  it('refuses a long run of whitespace in linear time', () => {
+    const value = `0${'\t'.repeat(100_000)}x`;
+    const started = performance.now();
+    expect(() => parseExpiry(value)).toThrow(/invalid expiry/);
+    expect(() => parseExpiry(`1${' '.repeat(100_000)}`)).not.toThrow();
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe('claudeCodeCommand', () => {
+  it('adds /mcp to the URL without its trailing slashes', () => {
+    const target = { url: 'http://127.0.0.1:7400//', token: SECRET, node: '/usr/bin/node' };
+    expect(claudeCodeCommand(target)).toBe(
+      `claude mcp add --transport http analyzr http://127.0.0.1:7400/mcp --header "Authorization: Bearer ${SECRET}"`,
+    );
+    expect(claudeCodeCommand({ ...target, url: 'http://[::1]:7500' })).toBe(
+      `claude mcp add --transport http analyzr http://[::1]:7500/mcp --header "Authorization: Bearer ${SECRET}"`,
+    );
+  });
+
+  // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character
+  it('reads a long run of slashes in linear time', () => {
+    const run = '/'.repeat(100_000);
+    const target = { url: `http://127.0.0.1:7400${run}x`, token: SECRET, node: '/usr/bin/node' };
+    const started = performance.now();
+    const kept = claudeCodeCommand(target);
+    const stripped = claudeCodeCommand({ ...target, url: `http://127.0.0.1:7400${run}` });
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(kept).toContain(`analyzr http://127.0.0.1:7400${run}x/mcp --header`);
+    expect(stripped).toContain('analyzr http://127.0.0.1:7400/mcp --header');
   });
 });
 

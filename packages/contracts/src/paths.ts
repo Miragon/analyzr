@@ -1,8 +1,10 @@
 /**
  * The BPMN file rule and the model key of a path (CONCEPT §4, M6 §8 S1), shared
- * by the server, the CLI and the web upload. Zod-free on purpose: the web
- * imports it at runtime as `@analyzr/contracts/paths` without pulling the
- * schemas into its entry chunk.
+ * by the server, the CLI and the web upload, and {@link stripTrailingSlashes}
+ * for URLs and folders (the CLI, the client and the integrate plugin's
+ * scripts). Zod-free on purpose: the web imports it at runtime as
+ * `@analyzr/contracts/paths` without pulling the schemas into its entry chunk,
+ * and the plugin's `analyzr-read.mjs` bundles it without zod.
  */
 
 /**
@@ -139,4 +141,21 @@ export function keyTakenBy(
   const key = keyOf(path);
   const owner = key === null ? undefined : owners.get(key);
   return owner !== undefined && bpmnSuffixOf(owner) !== '.xml' ? owner : null;
+}
+
+/**
+ * `value` without its trailing `/` (with `backslashes`, also `\`), in one
+ * backward scan: `/\/+$/` and `/[\\/]+$/` backtrack quadratically on a long run
+ * of slashes that does not end the string (CodeQL js/polynomial-redos), and a
+ * URL or a home folder is the caller's to choose (`--url`, `ANALYZR_URL`,
+ * `HOME`, `XDG_STATE_HOME`).
+ */
+export function stripTrailingSlashes(value: string, backslashes = false): string {
+  let end = value.length;
+  while (end > 0) {
+    const c = value.charCodeAt(end - 1);
+    if (c !== 0x2f && !(backslashes && c === 0x5c)) break;
+    end--;
+  }
+  return value.slice(0, end);
 }

@@ -73,6 +73,7 @@ import {
   MAX_AUTO_ACCEPT_IDS,
   MIN_AUTO_ACCEPT_CONFIDENCE,
   reviewPath,
+  stripTrailingSlashes,
   type AutoAcceptRuleId,
   type PrincipalId,
 } from '@analyzr/contracts';
@@ -208,7 +209,9 @@ function derivedOf(
  * @throws {CliError} for other forms or values outside 0.5–1
  */
 export function parseConfidence(value: string): number {
-  const m = /^\s*(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%?)\s*$/.exec(value);
+  // trimmed first: a `\s*` at each end around `\s*(%?)` backtracks quadratically on a long run
+  // of whitespace (CodeQL js/polynomial-redos); `trim` drops exactly what `\s` matches
+  const m = /^(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%?)$/.exec(value.trim());
   const raw = m?.[1] ? Number(m[1].replace(',', '.')) : NaN;
   const percent = m?.[2] === '%';
   if (!Number.isFinite(raw) || (!percent && raw > 1)) {
@@ -579,7 +582,7 @@ export function formatPreTrustReview(
     ...(!r.dryRun && r.toProposed - auto.ofProposed > 0
       ? [
           'next: accept them in the web review („Gesammelt annehmen“):',
-          `  ${url.replace(/\/+$/, '')}${reviewPath(project)}?bulk=calls`,
+          `  ${stripTrailingSlashes(url)}${reviewPath(project)}?bulk=calls`,
         ]
       : []),
   ];

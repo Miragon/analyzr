@@ -22,6 +22,7 @@ import {
   isUnseenDerivation,
   modelKeyFromPath,
   reviewPath,
+  stripTrailingSlashes,
   tidyDeclared,
   TrustReason,
   type AutoAcceptDerivedKind,
@@ -1020,7 +1021,7 @@ export function trustSteps(
       : `${calls} unique calls${n === 0 ? ' from derived models' : ''} are proposals: accept them`;
   return [
     `next: ${models}${what} in the web review before the agent runs:`,
-    `  ${url.replace(/\/+$/, '')}${reviewPath(summary.project)}?bulk=calls`,
+    `  ${stripTrailingSlashes(url)}${reviewPath(summary.project)}?bulk=calls`,
     ...(rule ? [rule] : []),
   ];
 }

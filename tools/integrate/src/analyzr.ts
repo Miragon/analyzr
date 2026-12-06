@@ -17,6 +17,8 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { stripTrailingSlashes } from '@analyzr/contracts/paths';
+
 /** The REST API's prefix (`API_PREFIX` of the contracts). */
 export const API_PREFIX = '/api/v1';
 /** Most items of one page (`MAX_PAGE_LIMIT` of the contracts). */
@@ -170,8 +172,10 @@ export type Credential =
 export function defaultOwnerKeyFile(env: Record<string, string | undefined>, home: string): string {
   const xdg = env['XDG_STATE_HOME'];
   const base =
-    xdg !== undefined && xdg.startsWith('/') ? xdg : `${home.replace(/[\\/]+$/, '')}/.local/state`;
-  return `${base.replace(/[\\/]+$/, '')}/analyzr/owner-key`;
+    xdg !== undefined && xdg.startsWith('/')
+      ? xdg
+      : `${stripTrailingSlashes(home, true)}/.local/state`;
+  return `${stripTrailingSlashes(base, true)}/analyzr/owner-key`;
 }
 
 /**

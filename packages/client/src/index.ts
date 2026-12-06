@@ -7,6 +7,8 @@
  * const client = createAnalyzrClient({ baseUrl: 'http://127.0.0.1:7400', token });
  * const { data, error } = await listProjects({ client });
  */
+import { stripTrailingSlashes } from '@analyzr/contracts/paths';
+
 import { createClient, createConfig, type Client } from './generated/client/index.ts';
 
 export * from './generated/index.ts';
@@ -28,7 +30,7 @@ export interface AnalyzrClientOptions {
 export function createAnalyzrClient(options: AnalyzrClientOptions = {}): Client {
   return createClient(
     createConfig({
-      baseUrl: (options.baseUrl ?? DEFAULT_ANALYZR_URL).replace(/\/+$/, ''),
+      baseUrl: stripTrailingSlashes(options.baseUrl ?? DEFAULT_ANALYZR_URL),
       ...(options.token === undefined ? {} : { auth: options.token }),
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     }),
