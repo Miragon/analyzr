@@ -7,7 +7,12 @@
  * bundle; nothing here imports either, so the bundle carries neither.
  */
 import { DEFAULT_ANALYZR_URL } from '@analyzr/client';
-import { AGENT_TOKEN_DEFAULT_DAYS, MAX_ANSWER_CHARS, OWNER_KEY_FILE_ENV } from '@analyzr/contracts';
+import {
+  AGENT_TOKEN_DEFAULT_DAYS,
+  MAX_ANSWER_CHARS,
+  OWNER_KEY_FILE_ENV,
+  stripTrailingSlashes,
+} from '@analyzr/contracts';
 import { Command, CommanderError, Option } from 'commander';
 
 import { modelsAmendCommand, questionsAmendCommand, type AmendOptions } from './commands/amend.ts';
@@ -105,7 +110,7 @@ export interface CoreProgramOptions {
 export function globalOptions(program: Command, io: CliIo): CredentialOptions & { url: string } {
   const o = program.opts<GlobalOptions>();
   return {
-    url: (o.url ?? io.env['ANALYZR_URL'] ?? DEFAULT_ANALYZR_URL).replace(/\/+$/, ''),
+    url: stripTrailingSlashes(o.url ?? io.env['ANALYZR_URL'] ?? DEFAULT_ANALYZR_URL),
     token: o.token,
     ownerKeyFile: o.ownerKeyFile,
   };

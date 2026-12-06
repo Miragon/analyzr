@@ -1362,6 +1362,32 @@ describe('analyzr rules pre-trust (M6 S2c-4)', () => {
     ]);
   });
 
+  it('links the review without the URL’s trailing slashes', () => {
+    const result = {
+      dryRun: false,
+      verdict: 'derived',
+      revisions: 1,
+      count: 2,
+      toProposed: 2,
+      autoAcceptedCalls: NONE,
+    } as const;
+    const lines = [
+      '2 calls of 1 model in p went back to review: 2 became proposals of the rule tier',
+      'next: accept them in the web review („Gesammelt annehmen“):',
+      '  http://127.0.0.1:7400/projects/p/review?bulk=calls',
+    ];
+    expect(formatPreTrustReview(result, 'p', 'http://127.0.0.1:7400')).toEqual(lines);
+    expect(formatPreTrustReview(result, 'p', 'http://127.0.0.1:7400//')).toEqual(lines);
+    // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character
+    const run = '/'.repeat(100_000);
+    const started = performance.now();
+    const kept = formatPreTrustReview(result, 'p', `http://127.0.0.1:7400${run}x`);
+    const stripped = formatPreTrustReview(result, 'p', `http://127.0.0.1:7400${run}`);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(kept[2]).toBe(`  http://127.0.0.1:7400${run}x/projects/p/review?bulk=calls`);
+    expect(stripped).toEqual(lines);
+  });
+
   it('--json with nothing listed answers in the review’s shape', async () => {
     const api = fakeApi({
       [`GET ${BASE}/pre-trust-calls`]: () => json({ count: 0, models: [] }),

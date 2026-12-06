@@ -73,6 +73,7 @@ import {
   MAX_AUTO_ACCEPT_IDS,
   MIN_AUTO_ACCEPT_CONFIDENCE,
   reviewPath,
+  stripTrailingSlashes,
   type AutoAcceptRuleId,
   type PrincipalId,
 } from '@analyzr/contracts';
@@ -579,7 +580,7 @@ export function formatPreTrustReview(
     ...(!r.dryRun && r.toProposed - auto.ofProposed > 0
       ? [
           'next: accept them in the web review („Gesammelt annehmen“):',
-          `  ${url.replace(/\/+$/, '')}${reviewPath(project)}?bulk=calls`,
+          `  ${stripTrailingSlashes(url)}${reviewPath(project)}?bulk=calls`,
         ]
       : []),
   ];
