@@ -5,12 +5,13 @@
  * [--dry-run]` (five columns, or S5a's six with `Antwortart`; only the filled
  * rows are sent; outcomes under their spreadsheet rows; exit 1 when a filled
  * row is left out), the owner key only, and every flag and the sheet checked
- * before any request.
+ * before any request (a sheet file of at most 16 MiB, as the web reads it).
  */
-import { rm, writeFile } from 'node:fs/promises';
+import { chmod, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
+  MAX_ANSWER_SHEET_FILE_BYTES,
   OPEN_QUESTION_CSV_COLUMNS,
   type AnswerOpenQuestionResult,
   type AnswerSheetResult,
@@ -24,6 +25,7 @@ import {
   actionCommand,
   describePersonalData,
   parseNoteText,
+  readAtMost,
   resolvedBy,
   sheetResult,
 } from '../../src/commands/questions-answer.ts';
@@ -453,8 +455,13 @@ function csv(...rows: string[][]): string {
   return `\uFEFF${[HEADER, ...rows.map(line)].join('\r\n')}\r\n`;
 }
 
-async function sheetFile(name: string, content: string | Uint8Array): Promise<string> {
-  await writeFile(path.join(dir, name), content);
+/**
+ * A sheet file with `content`, or a sparse one of that many bytes (written at once): the byte
+ * 0xFF, which no UTF-8 text has (so a read is refused at once), then zero bytes.
+ */
+async function sheetFile(name: string, content: string | Uint8Array | number): Promise<string> {
+  await writeFile(path.join(dir, name), typeof content === 'number' ? Buffer.of(0xff) : content);
+  if (typeof content === 'number') await truncate(path.join(dir, name), content);
   return name;
 }
 
@@ -691,7 +698,7 @@ describe("analyzr questions answer --from (a filled-in sheet, S5a's six columns)
     expect(t.out()).toContain(`  row 5  ${Q3}  unknown`);
   });
 
-  it('refuses a sheet before any request: not UTF-8, no answer sheet, nothing filled, too many answers', async () => {
+  it('refuses a sheet before any request: not UTF-8, no answer sheet, nothing filled, too many answers, over 16 MiB', async () => {
     const none = fakeApi({});
     const latin1 = Buffer.concat([
       Buffer.from(`${HEADER}\r\n"${Q1}";"";"";"";"Gr`, 'utf8'),
@@ -708,7 +715,7 @@ describe("analyzr questions answer --from (a filled-in sheet, S5a's six columns)
         '',
       ]),
     );
-    const cases: [string, string | Uint8Array, string][] = [
+    const cases: [string, string | Uint8Array | number, string][] = [
       ['ansi.csv', latin1, 'ansi.csv is not UTF-8 text; save it as "CSV UTF-8"'],
       [
         'fragen.md',
@@ -731,6 +738,17 @@ describe("analyzr questions answer --from (a filled-in sheet, S5a's six columns)
         many,
         'viele.csv has 5001 filled answers; at most 5000 per call: split the sheet',
       ],
+      [
+        'gross.csv',
+        MAX_ANSWER_SHEET_FILE_BYTES + 1,
+        `gross.csv has ${MAX_ANSWER_SHEET_FILE_BYTES + 1} bytes; an answer sheet may have at most ${MAX_ANSWER_SHEET_FILE_BYTES} (16 MiB): export it with fewer questions or split it`,
+      ],
+      // exactly the cap is read (and is no UTF-8 text)
+      [
+        'genau.csv',
+        MAX_ANSWER_SHEET_FILE_BYTES,
+        'genau.csv is not UTF-8 text; save it as "CSV UTF-8"',
+      ],
     ];
     for (const [name, content, message] of cases) {
       const file = await sheetFile(name, content);
@@ -740,6 +758,39 @@ describe("analyzr questions answer --from (a filled-in sheet, S5a's six columns)
     }
     expect(none.seen).toHaveLength(0);
   });
+
+  it('reads a sheet file up to one byte past the cap, so a larger one is never read whole', async () => {
+    expect(await readAtMost(path.join(dir, await sheetFile('mehr.csv', 4096)), 4095)).toBeNull();
+    const exact = await readAtMost(path.join(dir, await sheetFile('genau-klein.csv', 4096)), 4096);
+    expect(exact).toHaveLength(4096);
+    const small = await sheetFile('klein.csv', 'id;Antwort\n');
+    const read = await readAtMost(path.join(dir, small), 1024);
+    expect(read && new TextDecoder().decode(read)).toBe('id;Antwort\n');
+  });
+
+  // A file of the proc file system says it has 0 bytes and has more, as a file that grew
+  // after its size was checked.
+  it.runIf(process.platform === 'linux')(
+    'reads past the size the file system gave, and refuses what is past the cap',
+    async () => {
+      expect((await stat('/proc/self/status')).size).toBe(0);
+      expect(await readAtMost('/proc/self/status', 64)).toBeNull();
+      expect((await readAtMost('/proc/self/status', 1024 * 1024))?.length).toBeGreaterThan(64);
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0)(
+    'says that a sheet it may not read cannot be read',
+    async () => {
+      const file = await sheetFile('gesperrt.csv', csv([Q2, '', '', '', 'Ja', '']));
+      await chmod(path.join(dir, file), 0o000);
+      const none = fakeApi({});
+      const t = owner(none.fetch);
+      expect(await runCli(['questions', 'answer', '-p', 'p', '--from', file], t.io)).toBe(1);
+      expect(t.err()).toBe('analyzr: gesperrt.csv cannot be read\n');
+      expect(none.seen).toHaveLength(0);
+    },
+  );
 
   it("reports the server's problem", async () => {
     const file = await sheetFile('problem.csv', csv([Q2, '', '', '', 'Ja', '']));
