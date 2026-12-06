@@ -36,12 +36,6 @@ export const KEY_FILE = '.analyzr-key';
 /** The files of `transcripts/` that are never a transcript, whatever a path calls them. */
 export const PROTECTED_FILES: readonly string[] = [ROLES_FILE, CANARY, KEY_FILE];
 
-/**
- * The folders of `interviews/` the scripts and skills use themselves (`scan`: facts, scans;
- * `analyzr-interview.mjs`: guides, questions): never a source id.
- */
-export const OWN_FOLDERS: readonly string[] = ['facts', 'scans', 'guides', 'questions'];
-
 /** `/`-separated. */
 export const posix = (p: string): string => p.split(path.sep).join('/');
 

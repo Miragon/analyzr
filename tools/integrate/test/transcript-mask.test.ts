@@ -1085,6 +1085,67 @@ describe('step 4 after review round 2', () => {
   });
 });
 
+describe('review round 2, near-variations', () => {
+  it('masks a capitalised particle with a capitalised article, „Vom“, „Zu“ and „von und zu“ after a title (N2)', () => {
+    for (const [text, expected] of [
+      ['Frau Von Der Leyen hat angerufen.', '[Person] hat angerufen.'],
+      ['Und Herr Van Der Meer?', 'Und [Person]?'],
+      ['Mit Herrn Von Der Heide spreche ich morgen.', 'Mit [Person] spreche ich morgen.'],
+      ['Herr Von Dem Busche kommt.', '[Person] kommt.'],
+      ['Frau De La Cruz kommt.', '[Person] kommt.'],
+      ['Herr Vom Stein kommt.', '[Person] kommt.'],
+      ['Herr Von Und Zu Guttenberg kommt.', '[Person] kommt.'],
+      ['Herr von und zu Guttenberg kommt.', '[Person] kommt.'],
+      ['Herr Zu Dohna kommt.', '[Person] kommt.'],
+      // after „Fr.“ a particle whose article is capitalised too
+      ['Fr. Von Der Heide kommt.', '[Person] kommt.'],
+    ] as const) {
+      expect(pattern(text), text).toBe(expected);
+    }
+    // a department after a capitalised „Von Der“, a determiner before the title, Friday before
+    // „Von“: as with the particle in lower case
+    for (const text of [
+      'Frau Von Der Buchhaltung kommt.',
+      'die Frau Vom Wareneingang kommt.',
+      'der Herr Von Der Heide kommt.',
+      'Mo. bis Fr. Von 8 bis 12 Uhr.',
+      'bis Fr. Von der Rampe aus.',
+      'Fr. Weil kommt.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+  });
+
+  it('masks an address after a postal code whatever follows it: a town with an article, no town (N4)', () => {
+    for (const [text, expected] of [
+      ['Ich wohne Lindenweg 3, 15838 In der Aue.', 'Ich wohne [Adresse].'],
+      ['Lindenweg 3, 15838 Oder so', '[Adresse] Oder so'],
+      ['Lindenweg 3 15838 Oder so', '[Adresse] Oder so'],
+      ['Hafenweg 3, 26721.', '[Adresse].'],
+      ['Hafenweg 3, 26721 und dann rechts.', '[Adresse] und dann rechts.'],
+      ['Lindenweg 3, 37359 Am Großen Bruch', '[Adresse]'],
+      ['Lindenweg 3, 15838 Auf der Höhe', '[Adresse]'],
+      ['Lindenweg 3, 15838 An der Schmücke', '[Adresse]'],
+      ['Hafenweg 3, D-26721 Am Mellensee', '[Adresse]'],
+      ['Speicherstraße 12, 26721 In der Aue', '[Adresse]'],
+    ] as const) {
+      expect(pattern(text), text).toBe(expected);
+    }
+    // a place in the warehouse before a count stays: a count noun, „pro“, „je“, „mal“
+    for (const text of [
+      'Stellplatz 4 12000 Paletten.',
+      'Stellplatz 4, 12000 pro Tag.',
+      'Lagerplatz 3 10000 Stück.',
+      'Ring 3 12000 Mal.',
+      'Wir liefern 10000 Paletten im Jahr.',
+      '12000 Am Tag.',
+      '15838 In Summe.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+  });
+});
+
 describe('the cost', () => {
   // the first five took seconds to minutes on 200 KB before (quadratic): every position scanned
   // the rest of the text; the others pin each pass of step 1 and 4 (a linear pass takes well
@@ -1120,6 +1181,11 @@ describe('the cost', () => {
     ['e-mail addresses', 'e@x.example '],
     ['phone numbers', '+49 30 23125000 '],
     ['IBANs', 'DE89 3704 0044 0532 0130 00 '],
+    // review round 2, near-variations: capitalised particles (N2), a code without a town (N4)
+    ['capitalised particles', 'Frau Von Der '],
+    ['capitalised particles with „und zu“', 'Herr Von Und Zu '],
+    ['towns with an article', 'Lindenweg 3, 15838 In der '],
+    ['codes without a town', 'Lindenweg 3 15838 '],
   ];
   it.each(hostile)('masks 1 MB of %s in linear time', (_, unit) => {
     const text = unit.repeat(Math.ceil(1_000_000 / unit.length));

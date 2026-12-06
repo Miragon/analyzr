@@ -55,6 +55,14 @@ export const ROLE_LIMITS = {
  * `interviews/` (never `.` or `..`).
  */
 export const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
+/**
+ * A source id named on the command line (`prep --source-id`): `src-` and groups of lower-case hex
+ * digits joined by hyphens, at most {@link OWN_SOURCE_ID_CHARS} characters („src-1a2b“,
+ * „src-2026-11-03“), as the derived `src-<12 hex>`. No letter run beyond `src` and a–f, so it
+ * holds no name and is tested against no name: a refusal tells nothing about the role file.
+ */
+export const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
+export const OWN_SOURCE_ID_CHARS = 40;
 /** A segment id. */
 export const SEGMENT_ID = /^T[1-9]\d{0,4}$/u;
 

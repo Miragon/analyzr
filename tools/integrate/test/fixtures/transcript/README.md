@@ -26,8 +26,8 @@ assumption in `src/transcript/vtt.ts` and `text.ts` marked "to verify" is checke
 | `transcripts/notes/2026-10-28-controlling.txt` | own minutes of a second conversation (paragraphs, no speakers; read as notes below `transcripts/notes/`) |
 | `transcripts/roles.yaml` | the role file (`analyzr-roles/1`) for both |
 | `transcripts/.analyzr-key` | the fixtures' fixed workspace key (`analyzr-key/1`, the bytes 0…31; a real workspace gets 32 random bytes from `guard` or the first `prep`): the goldens' `inputHmac` and `segmentation` and a default source id are HMAC-SHA256 under it, so they hold on any machine |
-| `prepared/src-nordwind-lager-01/` | the golden `transcript.md`, `transcript.json` and `prep.json` of the Teams file (`--source-id src-nordwind-lager-01`) |
-| `prepared/src-nordwind-controlling-01/` | the same of the notes (`--source-id src-nordwind-controlling-01`) |
+| `prepared/src-2026-10-27-01/` | the golden `transcript.md`, `transcript.json` and `prep.json` of the Teams file (`--source-id src-2026-10-27-01`) |
+| `prepared/src-2026-10-28-01/` | the same of the notes (`--source-id src-2026-10-28-01`) |
 
 What the conversation pins (`test/transcript-*.test.ts`): replaced are the speakers' and the
 mentioned names (also by first name alone, „Eri“, „Frau Beispiel“, the genitive), „Herr
@@ -44,7 +44,8 @@ which stay unmasked:
 
 - an unlisted first name before a spoken address („jan [E-Mail]“; a listed name's words before
   one go with it, „erika m at …“ → „[E-Mail]“);
-- a name after „zu“ („Herr zu Guttenberg“), and a name after „von der“ read as a department:
+- a name after „zu“ in lower case („Herr zu Guttenberg“; „Herr Zu Dohna“, „Herr von und zu
+  Guttenberg“ → „[Person]“), and a name after „von der“ read as a department:
   after an article and a title („der Herr von der Heide“, read as „der Herr von der Spedition“),
   after a first name („Herr Jan von der Heide“ → „[Person] von der Heide“, read as „Herr
   Kowalski von der Spedition“), or a surname with a department's ending after a title („Frau
@@ -52,7 +53,11 @@ which stay unmasked:
 - after „Fr.“ and a weekday or „am“, a time of day that is a surname too („Mo. bis Fr. Mittag“,
   „am Fr. Abend“ are Friday); after „Fr.“ or an initial, „Dann“ and „Weil“ start the next
   sentence („bis Fr. Dann kommt …“), while after any other title they are surnames („Herr Weil“,
-  „Herr Dann“ → „[Person]“), as is a capitalised particle („Frau Von der Leyen“);
+  „Herr Dann“ → „[Person]“), as is a capitalised particle, also with a capitalised article
+  („Frau Von der Leyen“, „Frau Von Der Leyen“, „Herr Van Der Meer“, „Herr Vom Stein“, „Herr Von
+  Und Zu Guttenberg“); after „Fr.“ a capitalised particle is a name only with a capitalised
+  article („Fr. Von Der Heide“ → „[Person]“; „Fr. Von der Leyen“, „Fr. Weil“ stay, read as
+  Friday: „bis Fr. Von der Rampe aus“);
 - the first word of a lower-case street split by speech („karl [Adresse]“).
 
 And the **over-masking** accepted for privacy:
@@ -83,8 +88,13 @@ And the **over-masking** accepted for privacy:
   („Telefon 300, Mail 200“; „am Telefon 300“, „per Fax 120, …“, „Mobil 150 Geräte“ stay), and
   one after a medium and a dial word or before a reach verb („am Telefon unter 315“, „am Telefon
   ist die 315“, „per Telefon: 315“, „über Telefon 315 erreichbar“);
-- a town that starts with „Am“, „Im“ or „In“ after a postal code („15838 Am Mellensee“, „26721
-  Im Tal“) is part of the address;
+- a town that starts with „Am“, „Im“, „In“, „An“ or „Auf“ after a postal code, also with an
+  article or an adjective („15838 Am Mellensee“, „26721 Im Tal“, „15838 In der Aue“, „37359 Am
+  Großen Bruch“), is part of the address; after a street on „…weg“, „…platz“, „…ring“ or
+  „…markt“ and its house number, a postal code is an address without a town as well („Hafenweg 3,
+  26721“, „Lindenweg 3, 15838 Oder so“ → „[Adresse] Oder so“, „Lagerplatz 3 10000 im Monat“ →
+  „[Adresse] im Monat“), unless a count noun, „pro“, „je“ or „mal“ follows („Stellplatz 4 12000
+  Paletten“, „Stellplatz 4, 12000 pro Tag“ stay);
 - a street-like aisle or line („Lagergasse 4“, „Schmalgasse 2“, „Prüfstraße 1“, „Rampenstraße
   1“, „Tor-Straße Nr. 2“, „Lager Ost Gasse 7“ → „Lager [Adresse]“) is an address (only aisles
   and lines no street is named after stay: „Regalgasse 12“, „Kühlgasse 3“, „Packstraße 2“,
@@ -111,12 +121,13 @@ Further **known limits** of the guards around the masking (`test/transcript-scan
   `max_wartezeit`, `MaxBestand`, `BeispielProzess`, a path `specs/beispiel/…`, and a lone
   lower-case value `max` or `beispiel` are reported, too (the agent renames them). A path counts
   from below `interviews/facts/` or `specs/`.
-- **`--source-id` is a one-bit test per run.** `prep` reads the transcript before it tests a
-  name, so a made-up path is `not-found` whatever it holds; but on a transcript that exists,
-  `--source-id` is refused `source-id-invalid` when one of its letter runs is a name of the role
-  file, so each run tells whether a guess list holds one. What guards the role file is again the
-  read lock and the consultant approving each run (a derived id needs no `--source-id`); an id
-  restricted to `src-<hex>` or set in `roles.yaml` is open (plugin 0.1.7, the owner decides).
+- **No name test before the transcript, none on `--source-id`.** `prep` reads the transcript
+  before it tests its path for a name, so a made-up path is `not-found` whatever it holds.
+  `--source-id` is checked by its shape alone: `src-` and lower-case hex digits in groups joined
+  by hyphens, at most 40 characters (`src-1a2b`, `src-2026-10-27-01`, the derived `src-<12
+  hex>`); any other is refused `source-id-invalid` with the same message, so a refusal tells
+  nothing about the role file. Hex letters can still spell a short name („src-ada“, „src-bea“):
+  `scan` finds it where a facts file cites the id (only a derived `src-<12 hex>` is skipped there).
 - **The key is the workspace's.** Lost or replaced, every transcript gets a new default source id
   and a re-run under the old `--source-id` is refused `source-id-taken`; facts citing the old id
   stop resolving.
@@ -164,12 +175,16 @@ are counted (`speaker-lines-as-text`). Text read as own notes (below `transcript
 `--format notes`) that holds a transcript's speakers is refused (`speakers-in-notes`): a cue
 timing line, a strong position, two Teams blocks (`Name   0:03`, or the name with its time on
 the next line, after a blank line or at the start, with a text line below that is no further
-time or speaker line), or two labels that each recur in a speaker's position and are listed or
-look like names (a first name alone counts), but neither a single letter („F:“, „A:“, „Q:“) nor
-a note word (Frage, Antwort, Thema, Ergebnis, Offen, Ziel, Hinweis, Wichtig, Notiz, ToDo,
-Beschluss, Status, Fazit, Beginn, Ende, Agenda, Protokoll, Aufgabe, Problem, Lösung, Idee and the
-English Question, Answer, Topic, Result, Note, Action, Decision, Open). The refusal names the
-kind of line, how many and the first one's line number, never a label; notes keep every label.
+time or speaker line), or two labels that each recur in a speaker's position and look like a
+speaker: a listed speaker, a word of a listed name („Erika:“ for a listed „Erika Mustermann“), a
+name of two words or more („Max Beispiel:“), or a single capitalised word that stands next to
+one of those („Otto:“ after „Erika Mustermann:“); never a single letter („F:“, „A:“, „Q:“), a
+company's function or place (`labels.ts` `PLACE_WORDS`: „Lager:“, „Wareneingang:“), a word in
+capitals or with a digit, or a note word (Frage, Antwort, Thema, Ergebnis, Offen, Ziel, Hinweis,
+Wichtig, Notiz, ToDo, Beschluss, Status, Fazit, Beginn, Ende, Agenda, Protokoll, Aufgabe,
+Problem, Lösung, Idee and the English Question, Answer, Topic, Result, Note, Action, Decision,
+Open). The refusal names the kind of line, how many and the first one's line number, never a
+label; notes keep every label.
 
 What this costs and what it leaves, pinned by `test/transcript-text.test.ts`:
 
@@ -181,11 +196,18 @@ What this costs and what it leaves, pinned by `test/transcript-text.test.ts`:
   („Wie beginnt der Wareneingang“ / „bei euch im Lager?“: the first line is appended as a label);
   a Teams header line that looks like a speaker line („Lager-Interview 09:02“); a WebVTT cue id
   that names no speaker („Intro“, „Kapitel 1“); own notes with a stamped line („[10:30] Treffen:
-  …“), two blocks that start with `Wort   9:00` and a text line, or two capitalised words other
-  than the note words that each recur before a colon (topic notes „Wareneingang: …“,
-  „Einlagerung: …“ twice each, also two full names with action items). Agendas (`Begrüßung 9:00`
-  line by line), timelines (a time line before each step), question-and-answer notes and minutes
-  („Frage:“, „F:“, „Thema:“, „Ergebnis:“, „Offen:“) are notes.
+  …“), two blocks that start with `Wort   9:00` and a text line, or two labels of two words or
+  more that each recur before a colon (two full names with action items, also topics of two
+  capitalised words such as „Offene Punkte:“ and „Gute Praxis:“), or a single word beside one of
+  them. Agendas (`Begrüßung 9:00` line by line), timelines (a time line before each step),
+  question-and-answer notes and minutes („Frage:“, „F:“, „Thema:“, „Ergebnis:“, „Offen:“) and
+  topic notes of single words („Ist:“/„Soll:“, „Wareneingang:“/„Einlagerung:“,
+  „Vorteil:“/„Nachteil:“, „Ist-Zustand:“/„Soll-Zustand:“, „Lager:“/„Versand:“, twice each) are
+  notes.
+- **Read as notes, though a transcript**: own notes whose recurring labels are first names alone,
+  none of them listed („Erika: …“, „Otto: …“): a single word is no name by itself. Their names
+  stay in the notes as any unlisted name does; listing one of them in `transcripts/roles.yaml`
+  refuses the file.
 - **Still text, unlisted**: outside strong positions and the file's speaker shape, a label that
   neither looks like a name nor recurs („iPhone von Max: …“ or „naja: …“ on an untimed line of a
   `[hh:mm:ss] Name:` transcript, on a Zoom cue's second line, or after a Webex id line). Such a
@@ -235,21 +257,32 @@ other invented names. `scan` uses the same matcher, so it finds what `prep` repl
   „Büro Hamburg (Erika Mustermann)“ masks both. When a further side or bracket may be the
   person's („Nordwind Handel | Max Beispiel“, „Nordwind (Erika)“, „Nordwind Handel (Erika
   Mustermann)“), both are masked and `label-name-unclear` names the entry; a side holding a
-  role's function word (a place's word or a capitalised noun on -ung, -ion, -schaft, -tät, -ik:
-  „Disposition Nordwind“), a meeting tool's or an organisation's word („Nordwind Handel GmbH“) is
-  taken only when nothing else may be the person (so the role check sees a role „Erika“ for „Gast
-  (Erika Mustermann)“). A role's other words („der“ of „Assistenz der Geschäftsführung“, „DE“ of
-  „Vertrieb DE“, „Koch“) never keep a side that looks like a name from being masked („Anna von
-  der Heide (Nordwind Handel)“ is masked); a role that is a listed name part is refused.
+  meeting tool's or an organisation's word („Nordwind Handel GmbH“) is taken only when nothing
+  else may be the person. A side or bracket holding a role's word is the person's department,
+  never masked, only when the person is clear (a side of two name words or more without a role's
+  word) and it starts with a function's word (a place's word or a capitalised noun on -ung, -ion,
+  -schaft, -tät, -ik: „Max Mustermann | Disposition Nordwind“, „Max Mustermann - Leitung
+  Disposition“, „Erika Mustermann (Einkauf Nordwind)“ with the role „Disposition“ or „Einkauf“).
+  Any other side that looks like a name is taken, whatever words the roles hold: a surname that
+  is a role's word („Thomas Halle (Nordwind Handel)“ beside the role „Schichtleitung Halle 2“,
+  „Halle, Thomas“, „Lager Thomas (Nordwind Handel)“, „Nordwind Handel (Lena Technik)“) or a
+  role's other word („der“ of „Assistenz der Geschäftsführung“, „DE“ of „Vertrieb DE“, „Koch“:
+  „Anna von der Heide (Nordwind Handel)“ is masked); a role that is a listed name part is
+  refused.
 - **Noun positions**: a listed surname stays after an indefinite article or „im“, „ins“, „am“,
   „ans“, „zum“, directly or with one lower-case adjective between („im Lager“, „ins neue Lager“,
   „ein Lager“, „zum Beispiel“, „am nächsten Lager“), and `part-common` names the entry. A given
   name (and a speaker label of one word) stays only after „im“ and „ins“, where no person's
   name stands, directly or after an inflected adjective („im Mai“, „im Jan.“, „Im August“, „im
-  Ernst“, „im kommenden Mai“); any part is replaced after „am besten“ (a superlative), „zum
-  einen“, „zum anderen“, „ein bisschen“, „außer“, „namens“, „ein gewisser“, „im übrigen“ and
-  after „im“ with an adverb written in lower case („im voraus Jana“, „im nachhinein“, „im
-  zweifel“, „im moment“, „im einzelnen“, „im vorfeld“, „im regelfall“, „im folgenden“).
+  Ernst“, „im kommenden Mai“, „ins neue Jan-Lager“: after „im“ an adjective on „-en“, after
+  „ins“ one on „-e“); any part is replaced after „am besten“ (a superlative), „zum einen“, „zum
+  anderen“, „ein bisschen“, „außer“, „namens“, „ein gewisser“, „im übrigen“ and after „im“ with
+  an adverb written in lower case („im voraus Jana“, „im nachhinein“, „im zweifel“, „im moment“,
+  „im einzelnen“, „im vorfeld“, „im regelfall“, „im folgenden“, „im falle“, „im zuge“), and a
+  given name after „im“ or „ins“ and a noun in lower case or another ending („im oktober Jana“,
+  „im lager Max“, „im winter Max“, „ins lager Jana“, „im norden Max“) or an adverb on „-en“ („im
+  ganzen Jana“, „im großen“, „im kleinen“, „im stillen“; a surname that is a noun stays after
+  them: „im ganzen Lager“).
 - **Abbreviations**: „Max.“ and „Min.“ stay before a lower-case number word („Max. drei Tage“)
   and at a sentence's start before a quantity its clause holds alone: a number or range, nouns,
   units, prepositions, articles, then a clause's end within 60 characters („Wie lange? Max. 3
@@ -259,10 +292,11 @@ other invented names. `scan` uses the same matcher, so it finds what `prep` repl
   `mask` word or a title with a name („Vertretung von Herrn Kowalski“) is refused (`role-name`),
   since roles head every segment unmasked. A label that holds its own role („Mustermann,
   Lagerleitung“) takes `parts: false` and its name under its `names`.
-- **File names and source ids** holding a name, also as a genitive („erikas-notizen“), in joined
-  capitals („ErikaMustermann“, „ERIKAMustermann“) or as a `mask` word, are refused; a label's
-  words that name no person alone (a one-word „Interview“, „Lager“, „Sprecher 1“, a label with
-  `parts: false`) do not count.
+- **File names** holding a name, also as a genitive („erikas-notizen“), in joined capitals
+  („ErikaMustermann“, „ERIKAMustermann“) or as a `mask` word, are refused; a label's words that
+  name no person alone (a one-word „Interview“, „Lager“, „Sprecher 1“, a label with `parts:
+  false`) do not count. A `--source-id` holds no word: `src-` and hex digits only (see the
+  guards' limits above).
 - **The role file's limits**: a transcript with more new speakers than a role file lists (200,
   labels of 200 characters, 256 KB) is refused `too-large` before the role file is written or
   extended, so no run is left refusing an over-long role file.
@@ -285,8 +319,15 @@ omits the segment):
 
 Refused although valid (the role check, `role-name`): a role word that is an agent noun
 („Staplerfahrer“) in a label's side before the name („Staplerfahrer | Erika Mustermann“ with the
-role „Staplerfahrer“), since that side may be a name; `parts: false` on the label and the person
-under `names` (`- { name: Erika Mustermann, role: Staplerfahrer }`) take it.
+role „Staplerfahrer“), since that side may be a name; a role holding a word of a label's side
+that may be a name, read as a surname („Schichtleitung Halle 2“ beside „Thomas Halle (Nordwind
+Handel)“), taken whole because it comes first and may be a name („Leitung Lager“ beside „Lager
+Nord (Sabine Werk)“, „Disposition“ beside „Disposition Nordwind (Erika Mustermann)“ or
+„Disposition Nordwind | Max Mustermann“: they read as „Lager Thomas (Nordwind Handel)“), or a
+further side that holds the role's word after another word („Einkauf“ beside „Erika Mustermann
+(Nordwind Einkauf)“, read as „Lena Technik“). `parts: false` on the label and
+the person under `names` (`- { name: Erika Mustermann, role: Staplerfahrer }`, `names: [Thomas
+Halle]`) take it.
 
 Replaced although no name (the safe side; the warning named says where to look):
 

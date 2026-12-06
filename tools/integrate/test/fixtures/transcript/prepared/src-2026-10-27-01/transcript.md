@@ -1,5 +1,5 @@
-<!-- analyzr-transcript/1 · src-nordwind-lager-01 · 19 Abschnitte -->
-# Vorbereitetes Transkript src-nordwind-lager-01
+<!-- analyzr-transcript/1 · src-2026-10-27-01 · 19 Abschnitte -->
+# Vorbereitetes Transkript src-2026-10-27-01
 
 Rollen: Moderation, Lagerleitung, Disposition · Gespräch vom 27.10.2026 · Ersetzt sind die Namen aus der Rollenzuordnung und erkannte E-Mail-Adressen, Telefonnummern, IBANs, Adressen und lange Nummern.
 

@@ -556,7 +556,7 @@ speakers:
         { hit: 'speaker-lines', count: 2, line: 3 },
       ],
       [
-        'Notizen\n\nErika: Guten Morgen.\nOtto: Hallo.\nErika: Das Avis kommt.\nOtto: Gut.\n',
+        'Notizen\n\nErika Mustermann: Guten Morgen.\nOtto: Hallo.\nErika Mustermann: Das Avis kommt.\nOtto: Gut.\n',
         { hit: 'labels', count: 4, line: 3 },
       ],
       ['0:0:0.0 --> 0:0:3.420\nOtto\nGuten Morgen.\n', { hit: 'timings', count: 1, line: 1 }],
@@ -1229,5 +1229,82 @@ describe('labels in strong positions, cue numbers, headers and timing lines', ()
       }
       expect(performance.now() - started, name).toBeLessThan(3_000);
     }
+  });
+});
+
+describe('review round 2, near-variations', () => {
+  /** `text` read as own notes with the role file `yaml`: its segments, or the refusal. */
+  const notes = (text: string, yaml: string | null = null) => {
+    try {
+      const o = prepare({
+        text,
+        inputHmac: 'x',
+        key: new Uint8Array(32),
+        format: 'notes',
+        roles: yaml === null ? null : roles(yaml),
+        sourceId: 'src-x',
+        date: null,
+      });
+      return o.kind === 'prepared' ? o.prepared.segments.length : -1;
+    } catch (e) {
+      return e as { code: string; details: Record<string, unknown> };
+    }
+  };
+  /** Notes of two single-word labels, each twice: „A: …“, „B: …“, „A: …“, „B: …“. */
+  const pair = (a: string, b: string) =>
+    `Notizen Wareneingang, 03.11.\n\n${a}: Das Avis kommt per Fax am Vortag.\n${b}: Das Avis kommt per EDI.\n\n${a}: Die Ware wird an der Rampe gezählt.\n${b}: Die Ware wird beim Scannen gezählt.\n`;
+
+  it('reads notes with recurring single-word topics as notes: „Ist:“/„Soll:“, „Vorteil:“/„Nachteil:“ (R53-v1)', () => {
+    for (const [a, b] of [
+      ['Ist', 'Soll'],
+      ['Wareneingang', 'Einlagerung'],
+      ['Vorteil', 'Nachteil'],
+      ['Pro', 'Contra'],
+      ['Vorher', 'Nachher'],
+      ['Risiko', 'Maßnahme'],
+      ['Input', 'Output'],
+      ['Kunde', 'Lieferant'],
+      ['Verantwortlich', 'Termin'],
+      ['Wer', 'Was'],
+      ['Schritt', 'Dauer'],
+      ['Annahme', 'Prüfung'],
+      ['Heute', 'Künftig'],
+      ['Ist-Zustand', 'Soll-Zustand'],
+      ['Lager', 'Versand'],
+    ] as const) {
+      expect(notes(pair(a, b)), `${a}/${b}`).toBe(3);
+      // also beside a role file whose names hold neither word as a name („Thomas Lager“: a place)
+      const yaml = `format: analyzr-roles/1\nnames:\n  - { name: Thomas Lager, role: Versand }\n  - { name: Erika Mustermann, role: Lagerleitung }\n`;
+      expect(notes(pair(a, b), yaml), `${a}/${b} listed`).toBe(3);
+    }
+    // first names alone, none listed, read as notes too (the trade-off: a word is no name alone)
+    expect(notes(pair('Erika', 'Otto'))).toBe(3);
+  });
+
+  it('refuses notes whose recurring labels are a listed name or stand next to a full name (R53-v1)', () => {
+    const listed = `format: analyzr-roles/1\nnames:\n  - { name: Erika Mustermann, role: Lagerleitung }\n`;
+    for (const [text, yaml] of [
+      // a listed first name, and an unlisted one beside it
+      [pair('Erika', 'Otto'), listed],
+      // a full name, and a first name beside it
+      [pair('Erika Mustermann', 'Otto'), null],
+      // two full names
+      [pair('Erika Mustermann', 'Otto Normalverbraucher'), null],
+      // a listed speaker's label of one word
+      [
+        pair('Brigitte', 'Ist'),
+        'format: analyzr-roles/1\nspeakers:\n  "Brigitte":\n    role: Lagerleitung\n',
+      ],
+    ] as const) {
+      expect(notes(text, yaml), text).toMatchObject({
+        code: 'speakers-in-notes',
+        details: { hit: 'labels', count: 4, line: 3 },
+      });
+    }
+    // Teams' Word export with first names stays refused without a role file
+    expect(notes('Erika   0:03\nGuten Morgen.\n\nOtto   0:09\nHallo.\n')).toMatchObject({
+      code: 'speakers-in-notes',
+      details: { hit: 'speaker-lines', count: 2 },
+    });
   });
 });

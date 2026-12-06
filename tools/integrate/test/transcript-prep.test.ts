@@ -53,7 +53,7 @@ import {
  */
 const PREP_OUTPUTS: Readonly<Record<string, string>> = {
   '0.1.0': '754712c9b687d81c2937e838f5511559e42d1a6bdfe6760e3ce77cc0521bf816',
-  '0.2.0': 'd97c9846f99b22358fb3d37864b701f4ae09cbaf9186cc002ee35ce8661a1cc2',
+  '0.2.0': '53275f94b44d5134dbcfa47d3f93831df003a61bfafe25bc1bbb52235a0cc10a',
 };
 
 const UPDATE = process.env['ANALYZR_UPDATE_GOLDEN'] === '1';
@@ -146,7 +146,7 @@ describe('the golden prepared transcripts', () => {
 
   it('keeps the known limits unmasked, as the reference note says: a first name alone, a remark about a person', async () => {
     const md = await readFile(
-      path.join(PREPARED_GOLDENS, 'src-nordwind-lager-01', 'transcript.md'),
+      path.join(PREPARED_GOLDENS, 'src-2026-10-27-01', 'transcript.md'),
       'utf8',
     );
     expect(md).toContain('Der Klaus aus dem Versand hilft beim Zählen');
@@ -202,9 +202,9 @@ describe('prep', () => {
       const w = await transcriptWorkspace();
       const raw = Buffer.from(`${paragraphs(name, number).join('\n\n')}\n`);
       await writeFile(w.input(file), raw);
-      const r = swept(await prep(w, file, '--source-id', 'src-notiz'));
+      const r = swept(await prep(w, file, '--source-id', 'src-0001'));
       expect(r, r.stdout).toMatchObject({ code: 0 });
-      runs.push({ w, raw, out: await outputs(w, 'src-notiz') });
+      runs.push({ w, raw, out: await outputs(w, 'src-0001') });
     }
     const [a, b] = runs as [(typeof runs)[0], (typeof runs)[0]];
     expect(b.out['transcript.md']).toBe(a.out['transcript.md']);
@@ -269,14 +269,14 @@ describe('prep', () => {
       '--workspace',
       x.ws,
       '--source-id',
-      'src-env',
+      'src-0002',
     ];
     const r = swept(await transcriptPrep(args(w), { env }));
     expect(r).toMatchObject({ code: 0, stderr: '' });
-    expect(JSON.parse(r.stdout)).toMatchObject({ sourceId: 'src-env' });
+    expect(JSON.parse(r.stdout)).toMatchObject({ sourceId: 'src-0002' });
     expect(r.stdout).not.toMatch(/Lagerleitung|Inventurleitung|Disposition|^\|/mu);
     await transcriptPrep(args(plain));
-    expect(await outputs(w, 'src-env')).toEqual(await outputs(plain, 'src-env'));
+    expect(await outputs(w, 'src-0002')).toEqual(await outputs(plain, 'src-0002'));
     // scan reads the role file too
     await mkdir(path.join(w.interviews, 'facts'));
     const facts = path.join(w.interviews, 'facts', 'a.facts.yaml');
@@ -463,7 +463,7 @@ describe('prep', () => {
         ])
         .join('\n'),
     );
-    const r = swept(await prep(w, '2026-11-21-leak.txt', '--source-id', 'src-leak-01'));
+    const r = swept(await prep(w, '2026-11-21-leak.txt', '--source-id', 'src-0003-01'));
     expect(r.json).toMatchObject({ refused: 'unmapped-speakers', unmapped: 7, added: 7 });
     expect(r.stdout).not.toMatch(/Hans|Otto|Petra|Klara|Dipl/u);
     const file = path.join(w.transcripts, 'roles.yaml');
@@ -476,9 +476,9 @@ describe('prep', () => {
     // (no partial label: „Erika Mustermann (Lager“ is never appended)
     expect(listed).not.toContain('"Erika Mustermann (Lager"');
     await writeFile(file, listed);
-    const ok = swept(await prep(w, '2026-11-21-leak.txt', '--source-id', 'src-leak-01'));
+    const ok = swept(await prep(w, '2026-11-21-leak.txt', '--source-id', 'src-0003-01'));
     expect(ok.json, ok.stdout).toMatchObject({ segments: 14 });
-    const out = await outputs(w, 'src-leak-01');
+    const out = await outputs(w, 'src-0003-01');
     for (const f of OUTPUTS) {
       expect(out[f], f).not.toMatch(
         /Hans|Otto|Normalverbraucher|Petra|Probe|Klara|Dipl|M\.A\.|jana/iu,
@@ -691,15 +691,15 @@ describe('prep', () => {
         '',
       ].join('\n'),
     );
-    const r = swept(await prep(w, '2026-11-02-wareneingang.txt', '--source-id', 'src-review-01'));
+    const r = swept(await prep(w, '2026-11-02-wareneingang.txt', '--source-id', 'src-0004-01'));
     expect(r, r.stderr).toMatchObject({ code: 0, json: { segments: 13 } });
     const leaks =
       /kowalski|nowak|lewandowski|bergen|hanna|wolff|karl-marx|ebert|26721|erika|mustermann|4812|4813|L01X00T47|1980|030\.23125|DE89|3704/iu;
-    for (const [file, text] of Object.entries(await outputs(w, 'src-review-01'))) {
+    for (const [file, text] of Object.entries(await outputs(w, 'src-0004-01'))) {
       expect(leaks.exec(text), file).toBeNull();
       expect(secretsIn(text), file).toEqual([]);
     }
-    const md = (await outputs(w, 'src-review-01'))['transcript.md'] ?? '';
+    const md = (await outputs(w, 'src-0004-01'))['transcript.md'] ?? '';
     for (const kept of ['Mo. bis Fr. Vormittag', 'Regalgasse 12', 'am Telefon 300 Anrufe']) {
       expect(md, kept).toContain(kept);
     }
@@ -788,10 +788,10 @@ describe('the refusals', () => {
       const before = await readFile(w.input('roles.yaml'));
       for (const alias of ['Roles.yaml', 'ROLES.YAML']) {
         await refused(
-          prep(w, alias, '--format', 'notes', '--source-id', 'src-ci'),
+          prep(w, alias, '--format', 'notes', '--source-id', 'src-c1'),
           'not-a-transcript',
         );
-        await refused(prep(w, alias, '--source-id', 'src-ci'), 'not-a-transcript');
+        await refused(prep(w, alias, '--source-id', 'src-c1'), 'not-a-transcript');
       }
       await expect(readdir(w.interviews)).rejects.toThrow();
       expect(await readFile(w.input('roles.yaml'))).toEqual(before);
@@ -828,8 +828,8 @@ describe('the refusals', () => {
       return out;
     };
     const w = await transcriptWorkspace();
-    expect((await prep(w, '2026-10-27-lager.vtt', '--source-id', 'src-h')).code).toBe(0);
-    const folder = path.join(w.interviews, 'src-h');
+    expect((await prep(w, '2026-10-27-lager.vtt', '--source-id', 'src-d')).code).toBe(0);
+    const folder = path.join(w.interviews, 'src-d');
     for (const name of ['transcript.md', 'prep.json']) {
       const outside = path.join(await tempDir(), 'victim.rc');
       await writeFile(outside, 'VICTIM\n');
@@ -839,14 +839,14 @@ describe('the refusals', () => {
       await link(outside, target);
       // (the other outputs as they are: a refusal leaves them untouched, also those written first)
       const before = await outputsBut(folder, name);
-      await refused(prep(w, '2026-10-27-lager.vtt', '--source-id', 'src-h'), 'link');
+      await refused(prep(w, '2026-10-27-lager.vtt', '--source-id', 'src-d'), 'link');
       expect(await readFile(outside, 'utf8'), name).toBe('VICTIM\n');
       expect((await stat(outside)).nlink, name).toBe(2);
       expect(await outputsBut(folder, name), name).toEqual(before);
       // restored for the next case
       await rm(target);
       await writeFile(target, kept);
-      expect((await prep(w, '2026-10-27-lager.vtt', '--source-id', 'src-h')).code).toBe(0);
+      expect((await prep(w, '2026-10-27-lager.vtt', '--source-id', 'src-d')).code).toBe(0);
     }
   });
 
@@ -939,9 +939,9 @@ describe('the refusals', () => {
       w.input('notes/2026-11-02-plan.txt'),
       'Begehung Lager\n\n08:00 --> 10:00 Wareneingang, danach Inventur\n\nDer Lieferschein wird geprüft.\n',
     );
-    const plan = swept(await prep(w, 'notes/2026-11-02-plan.txt', '--source-id', 'src-plan'));
+    const plan = swept(await prep(w, 'notes/2026-11-02-plan.txt', '--source-id', 'src-0005'));
     expect(plan.json).toMatchObject({ inputFormat: 'notes', segments: 3 });
-    expect((await outputs(w, 'src-plan'))['transcript.md']).toContain(
+    expect((await outputs(w, 'src-0005'))['transcript.md']).toContain(
       '08:00 --> 10:00 Wareneingang, danach Inventur',
     );
     // read as a transcript, the same file stops at its speakers
@@ -997,14 +997,14 @@ describe('the refusals', () => {
         i % 2 === 0 ? 'Interview (Miragon): Und weiter?' : 'Max Mustermann: Ja, das Lager.',
       ).join('\n');
     await writeFile(w.input('viele.txt'), `${turns(5001)}\n`);
-    const r = await refused(prep(w, 'viele.txt', '--source-id', 'src-viele'), 'too-large');
+    const r = await refused(prep(w, 'viele.txt', '--source-id', 'src-0006'), 'too-large');
     expect(r.json).toMatchObject({ segments: 5001 });
-    expect(existsSync(path.join(w.interviews, 'src-viele'))).toBe(false);
+    expect(existsSync(path.join(w.interviews, 'src-0006'))).toBe(false);
     await writeFile(w.input('genug.txt'), `${turns(5000)}\n`);
     expect((await prep(w, 'genug.txt')).json).toMatchObject({ segments: 5000 });
   });
 
-  it('refuses an invalid role file by entry, a name in the file name and in --source-id', async () => {
+  it('refuses an invalid role file by entry, a name in the file name, and --source-id by its shape alone', async () => {
     const w = await transcriptWorkspace();
     const roles = path.join(w.transcripts, 'roles.yaml');
     const good = await readFile(roles, 'utf8');
@@ -1026,14 +1026,7 @@ describe('the refusals', () => {
     await mkdir(w.input('jana'));
     await copyFile(w.input('2026-10-27-lager.vtt'), w.input('jana/2026-10-27.vtt'));
     await refused(prep(w, 'jana/2026-10-27.vtt'), 'name-in-file-name');
-    await refused(
-      prep(w, '2026-10-27-lager.vtt', '--source-id', 'interview-mit-eri'),
-      'source-id-invalid',
-    );
-    // R19: a genitive, joined capitals, a mask literal, in an id and in a file name
-    for (const id of ['src-erikas-notizen', 'src-ErikaMustermann', 'src-projekt-falke-01']) {
-      await refused(prep(w, '2026-10-27-lager.vtt', '--source-id', id), 'source-id-invalid');
-    }
+    // R19: a genitive, joined capitals, a mask literal in a file name
     for (const name of ['2026-10-27-erikas-notizen.vtt', '2026-10-27-projekt-falke.vtt']) {
       await copyFile(w.input('2026-10-27-lager.vtt'), w.input(name));
       await refused(prep(w, name), 'name-in-file-name');
@@ -1042,17 +1035,26 @@ describe('the refusals', () => {
     // path tells nothing about the role file's names
     await refused(prep(w, 'jana/2026-10-28-kowalski.vtt'), 'not-found');
     await refused(prep(w, 'erika/max/2026-10-28.vtt'), 'not-found');
-    await refused(prep(w, '2026-10-28-erika.vtt', '--source-id', 'src-jana'), 'not-found');
+    await refused(prep(w, '2026-10-28-erika.vtt', '--source-id', 'src-1a'), 'not-found');
     await expect(readdir(w.interviews)).rejects.toThrow();
-    await refused(
-      prep(w, '2026-10-27-lager.vtt', '--source-id', 'mit Leerzeichen'),
-      'source-id-invalid',
-    );
-    for (const id of ['..', '.', '.hidden']) {
-      await refused(prep(w, '2026-10-27-lager.vtt', '--source-id', id), 'source-id-invalid');
-    }
-    // the scripts' own folders of interviews/, device names, a trailing dot
+    // B5 (review round 2, near-variations): --source-id is `src-` and hex groups, checked by its
+    // shape alone, so a refusal is the same whether a guess is a name or not (no oracle): names,
+    // a mask literal, other words, the scripts' own folders, device names, a trailing dot, upper
+    // case, too long
+    const invalid = new Set<string>();
     for (const id of [
+      'interview-mit-eri',
+      'src-erikas-notizen',
+      'src-ErikaMustermann',
+      'src-projekt-falke-01',
+      'Paul.Klaus.Jana',
+      'src-kartoffel',
+      'src-lager-01',
+      'src-nordwind-lager-01',
+      'mit Leerzeichen',
+      '..',
+      '.',
+      '.hidden',
       'facts',
       'Scans',
       'guides',
@@ -1061,10 +1063,30 @@ describe('the refusals', () => {
       'src-a.',
       'CON',
       'nul.txt',
+      'src-',
+      'src--1',
+      'src-1-',
+      'src-1A',
+      'SRC-1',
+      'src-1_2',
+      'src-1.2',
+      `src-${'a'.repeat(37)}`,
     ]) {
-      await refused(prep(w, '2026-10-27-lager.vtt', '--source-id', id), 'source-id-invalid');
+      const r = await refused(
+        prep(w, '2026-10-27-lager.vtt', '--source-id', id),
+        'source-id-invalid',
+      );
+      invalid.add(r.stdout);
+      expect(r.stdout).toContain('src-1a2b');
     }
+    expect(invalid.size).toBe(1);
     await expect(readdir(w.interviews)).rejects.toThrow();
+    // the shape: the derived id's, a day, groups; 40 characters at most
+    for (const id of ['src-1a2b', 'src-2026-10-27-02', `src-${'a'.repeat(36)}`]) {
+      const r = swept(await prep(w, '2026-10-27-lager.vtt', '--source-id', id));
+      expect(r, r.stdout).toMatchObject({ code: 0, json: { sourceId: id } });
+      await rm(path.join(w.interviews, id), { recursive: true });
+    }
     // „Interview (Miragon)“ has parts: false, so its word in a file name is fine
     await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-interview.vtt'));
     expect((await prep(w, '2026-10-27-interview.vtt')).code).toBe(0);

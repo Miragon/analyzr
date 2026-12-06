@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
 
+import { labelNames } from '../src/transcript/labels.ts';
 import { roleNameProblems } from '../src/transcript/mask.ts';
 import { buildTerms, namedCheck, namedIn, TermIndex } from '../src/transcript/names.ts';
 import { commentNamesIn, nameCheck, namesIn } from '../src/transcript/scan.ts';
@@ -417,7 +418,7 @@ describe('names in file names, ids and scanned paths', () => {
       '--workspace',
       w.ws,
       '--source-id',
-      'src-interviews-01',
+      'src-0101',
     ]);
     expect(prep, prep.stdout).toMatchObject({ code: 0, json: { segments: 2 } });
     const facts = path.join(w.interviews, 'facts');
@@ -425,7 +426,7 @@ describe('names in file names, ids and scanned paths', () => {
     const file = path.join(facts, '2026-11-02-lager.facts.yaml');
     await writeFile(
       file,
-      'format: analyzr-interview-facts/1\nsource: src-interviews-01\nnotes: [Der Wareneingang prüft die Lieferscheine, Interviews]\n',
+      'format: analyzr-interview-facts/1\nsource: src-0101\nnotes: [Der Wareneingang prüft die Lieferscheine, Interviews]\n',
     );
     const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
     expect(scan, scan.stdout).toMatchObject({ code: 0, json: { clean: true, files: 1 } });
@@ -588,9 +589,9 @@ describe('a deleted working folder (round 2)', () => {
         '--workspace',
         w.ws,
         '--source-id',
-        'src-cwd-01',
+        'src-0007-01',
       ]);
-      expect(prep).toMatchObject({ code: 0, json: { sourceId: 'src-cwd-01' } });
+      expect(prep).toMatchObject({ code: 0, json: { sourceId: 'src-0007-01' } });
       const facts = path.join(w.interviews, 'facts');
       await mkdir(facts, { recursive: true });
       await writeFile(path.join(facts, 'a.facts.yaml'), 'notes: [Inventur]\n');
@@ -657,5 +658,253 @@ describe('the cost of the names (linear in the text)', () => {
     const started = performance.now();
     expect(check()).toBe(false);
     expect(performance.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe('review round 2, near-variations', () => {
+  const halle = `format: analyzr-roles/1
+speakers:
+  "Interview (Miragon)":
+    role: Moderation
+    parts: false
+  "Thomas Halle (Nordwind Handel)":
+    role: Staplerfahrer
+  "Erika Mustermann (Nordwind Handel)":
+    role: Schichtleitung Halle 2
+`;
+
+  it('takes a label side whose surname is a role’s word as the person, so the role check refuses the role (B1)', () => {
+    const r = roles(halle);
+    expect(roleNameProblems(r, buildTerms(r).terms).map((p) => `${p.path} ${p.code}`)).toEqual([
+      'speakers[2].role role-name',
+    ]);
+    // the side is the person, also as „Last, First“ or with the surname first; the organisation
+    // in brackets is taken too
+    const parts = (label: string) =>
+      labelNames(label, new Set(['halle', 'schichtleitung'])).parts.map((p) => p.part);
+    expect(parts('Thomas Halle (Nordwind Handel)')).toEqual([
+      'Thomas',
+      'Halle',
+      'Nordwind',
+      'Handel',
+    ]);
+    expect(parts('Halle, Thomas (Nordwind)')).toEqual(['Halle', 'Thomas']);
+    expect(parts('Halle Thomas (Nordwind Handel)')).toEqual([
+      'Halle',
+      'Thomas',
+      'Nordwind',
+      'Handel',
+    ]);
+    expect(parts('Nordwind Handel (Lena Halle)')).toEqual(['Nordwind', 'Handel', 'Lena', 'Halle']);
+    // a clear person's department stays out: a side or bracket that starts with a function's word
+    expect(parts('Max Mustermann | Halle Nord')).toEqual(['Max', 'Mustermann']);
+    expect(parts('Max Mustermann (Schichtleitung Halle)')).toEqual(['Max', 'Mustermann']);
+    // the way out: parts: false and the person under names; the role is taken then
+    const fixed = halle.replace(
+      '    role: Staplerfahrer\n',
+      '    role: Staplerfahrer\n    parts: false\n    names: [Thomas Halle]\n',
+    );
+    const f = roles(fixed);
+    expect(roleNameProblems(f, buildTerms(f).terms)).toEqual([]);
+    expect(masked('Danke, Thomas Halle. Wer fährt die Ware ein?', fixed)).toBe(
+      'Danke, [Staplerfahrer]. Wer fährt die Ware ein?',
+    );
+    // a role naming a department of a clear person stays valid („Leitung Disposition“)
+    const dept = rolesOf(
+      ['Max Mustermann (Nordwind Handel GmbH) - Leitung Disposition', 'Disposition'],
+      ['Erika Mustermann | Einkauf Nordwind', 'Einkauf'],
+    );
+    const d = roles(dept);
+    expect(roleNameProblems(d, buildTerms(d).terms)).toEqual([]);
+  });
+
+  it('refuses the role file in prep and in scan instead of passing the name (B1)', async () => {
+    const w = await workspaceWith(halle, {
+      '2026-12-05-halle.vtt':
+        'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Interview (Miragon)>Danke, Thomas Halle. Wer fährt die Ware ein?</v>\n\n00:00:05.000 --> 00:00:09.000\n<v Thomas Halle (Nordwind Handel)>Das mache ich, Erika teilt mich ein.</v>\n\n00:00:10.000 --> 00:00:14.000\n<v Erika Mustermann (Nordwind Handel)>Genau, Thomas fährt, und wenn Halle krank ist, fahre ich.</v>\n',
+    });
+    const prep = await transcriptPrep([
+      'prep',
+      w.input('2026-12-05-halle.vtt'),
+      '--workspace',
+      w.ws,
+    ]);
+    expect(prep.json).toMatchObject({
+      refused: 'roles-invalid',
+      errors: [{ path: 'speakers[2].role', code: 'role-name' }],
+    });
+    expect(secretsIn(prep.stdout + prep.stderr)).toEqual([]);
+    expect(prep.stdout).not.toMatch(/Thomas|Halle 2/u);
+    const facts = path.join(w.interviews, 'facts');
+    await mkdir(facts, { recursive: true });
+    await writeFile(
+      path.join(facts, 'f.facts.yaml'),
+      'format: analyzr-facts/1\nfacts:\n  - text: Thomas Halle fährt die Ware ein.\n',
+    );
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, facts]);
+    expect(scan).toMatchObject({ code: 1, json: { refused: 'roles-invalid' } });
+  });
+
+  it('never leaves a name of a label unmasked whose words are roles’ words too: refused or masked (B1, fuzz)', () => {
+    let seed = 20_261_206;
+    const random = () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)] as T;
+    const given = ['Thomas', 'Anna', 'Erika', 'Jana', 'Peter', 'Lena', 'Klaus', 'Sabine'];
+    const surnames = [
+      'Halle',
+      'Lager',
+      'Werk',
+      'Koch',
+      'Heide',
+      'von der Heide',
+      'de Vries',
+      'Mustermann',
+      'Winter',
+      'Büro',
+      'Rampe',
+      'Labor',
+      'Montage',
+      'Technik',
+      'Service',
+      'Vertrieb',
+      'Hartung',
+    ];
+    const orgs = ['Nordwind Handel', 'Nordwind', 'Nordwind Handel GmbH', 'Miragon', 'Lager Nord'];
+    const roleNames = [
+      'Staplerfahrer',
+      'Einkauf',
+      'Schichtleitung Halle 2',
+      'Leitung Lager',
+      'Werk Nord',
+      'Disposition',
+      'Koch',
+      'Vertrieb DE',
+      'Assistenz der Geschäftsführung',
+      'Lagerleitung',
+      'Halle',
+      'Lager',
+      'Technik',
+      'Service',
+      'Labor Nord',
+      'Büro',
+      'Leitung im Lager',
+      'Rampe',
+      'Leitung Werk 2',
+    ];
+    const shapes = [
+      '{G} {S}',
+      '{G} {S} ({O})',
+      '{S}, {G}',
+      '{S}, {G} ({O})',
+      '{G} {S} | {O}',
+      '{O} | {G} {S}',
+      '{G} {S} - {O}',
+      'Gast ({G} {S})',
+      '{O} ({G} {S})',
+      '{S} {G}',
+      '{S} {G} ({O})',
+      '{G} {S} [Extern]',
+    ];
+    let refused = 0;
+    let checked = 0;
+    for (let n = 0; n < 2000; n++) {
+      const people = [0, 1].map(() => ({
+        g: pick(given),
+        s: pick(surnames),
+        o: pick(orgs),
+        shape: pick(shapes),
+        role: pick(roleNames),
+      }));
+      const [a, b] = people as [(typeof people)[0], (typeof people)[0]];
+      const labels = people.map((p) =>
+        p.shape.replace('{G}', p.g).replace('{S}', p.s).replace('{O}', p.o),
+      );
+      if (a.g === b.g || labels[0] === labels[1]) continue;
+      const yaml = `format: analyzr-roles/1\nspeakers:\n  "Interview (Miragon)":\n    role: Moderation\n    parts: false\n${people.map((p, i) => `  ${JSON.stringify(labels[i])}:\n    role: ${p.role}\n`).join('')}`;
+      const r = roles(yaml);
+      if (roleNameProblems(r, buildTerms(r).terms).length > 0) {
+        refused++;
+        continue;
+      }
+      const last = a.s.split(' ').at(-1) ?? '';
+      const text = `Danke, ${a.g} ${a.s}. Wer kommt? ${last} kommt, und ${a.g} auch.`;
+      const out = masked(text, yaml).replace(/\[[^\]]*\]/gu, '');
+      for (const word of [a.g, last]) {
+        expect(new RegExp(`(?<!\\p{L})${word}(?!\\p{L})`, 'u').test(out), `${yaml}${text}`).toBe(
+          false,
+        );
+      }
+      checked++;
+    }
+    expect(refused).toBeGreaterThan(100);
+    expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('masks a given name after „im“ or „ins“ and a lower-case noun or adverb, in prep and in scan (B2)', async () => {
+    const yaml = `format: analyzr-roles/1
+names:
+  - { name: Jana Beispiel, role: Inventurleitung }
+  - { name: Max Kowalski, role: Disposition }
+`;
+    for (const [text, expected] of [
+      [
+        'Die Inventur macht im oktober Jana, die Nachzählung im lager Max.',
+        'Die Inventur macht im oktober [Inventurleitung], die Nachzählung im lager [Disposition].',
+      ],
+      ['Das macht im winter Max.', 'Das macht im winter [Disposition].'],
+      ['Das macht im dezember Jana.', 'Das macht im dezember [Inventurleitung].'],
+      ['Das macht im sommer Jana.', 'Das macht im sommer [Inventurleitung].'],
+      ['Das bringt ins lager Jana.', 'Das bringt ins lager [Inventurleitung].'],
+      ['Das macht im ganzen Jana.', 'Das macht im ganzen [Inventurleitung].'],
+      ['Das macht im großen Jana.', 'Das macht im großen [Inventurleitung].'],
+      ['Das macht im kleinen Jana.', 'Das macht im kleinen [Inventurleitung].'],
+      ['Das macht im stillen Jana.', 'Das macht im stillen [Inventurleitung].'],
+      ['Das macht im falle Jana.', 'Das macht im falle [Inventurleitung].'],
+      ['Das macht im zuge Jana.', 'Das macht im zuge [Inventurleitung].'],
+      ['Das macht im norden Max.', 'Das macht im norden [Disposition].'],
+      ['Das bringt ins neues Jana.', 'Das bringt ins neues [Inventurleitung].'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+      expect(scanHolds(yaml, text), text).toBe(true);
+    }
+    // an adjective with the marker's ending stays one before a given name („im kommenden Mai“,
+    // „ins neue Jan-Lager“), and before a surname that is a noun („im ganzen Lager“)
+    const mai = rolesOf(['Mai Nguyen', 'Einkauf'], ['Jan Hoffmann', 'Versand']);
+    for (const text of ['Das kommt im kommenden Mai.', 'Ins neue Jan-Lager.']) {
+      expect(masked(text, mai), text).toBe(text);
+    }
+    const lager = rolesOf(['Thomas Lager', 'Versand']);
+    expect(masked('Im ganzen Lager, im großen Lager, im neuen Lager.', lager)).toBe(
+      'Im ganzen Lager, im großen Lager, im neuen Lager.',
+    );
+    // the verifier's repro through the script: notes, then a facts file
+    const w = await workspaceWith(yaml);
+    await writeFile(
+      w.input('notes/2026-11-05-inventur.txt'),
+      'Notizen Inventur\n\nDie Inventur macht im oktober Jana, die Nachzählung im lager Max.\n',
+    );
+    const prep = await transcriptPrep([
+      'prep',
+      w.input('notes/2026-11-05-inventur.txt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      'src-1105-03',
+    ]);
+    expect(prep, prep.stdout).toMatchObject({ code: 0, json: { sourceId: 'src-1105-03' } });
+    const md = await readFile(path.join(w.interviews, 'src-1105-03', 'transcript.md'), 'utf8');
+    expect(md).toContain('im oktober [Inventurleitung], die Nachzählung im lager [Disposition].');
+    expect(md).not.toMatch(/Jana|Max\b/u);
+    const facts = path.join(w.interviews, 'facts');
+    await mkdir(facts, { recursive: true });
+    await writeFile(
+      path.join(facts, 'f.facts.yaml'),
+      'format: analyzr-facts/1\nfacts:\n  - text: Die Inventur macht im oktober Jana, die Nachzählung im lager Max.\n',
+    );
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, facts]);
+    expect(scan).toMatchObject({
+      code: 1,
+      json: { clean: false, findings: [{ code: 'name' }] },
+    });
   });
 });

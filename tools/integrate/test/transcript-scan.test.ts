@@ -77,7 +77,7 @@ describe('names in agent-written values', () => {
       'max. 3 Tage im Wareneingang',
       'zum Beispiel',
       'z.B. im Lager, um 10:30 Uhr',
-      'src-nordwind-lager-01',
+      'src-2026-10-27-01',
       'analyzr-interview-facts/1',
       'lager@nordwind-handel.example',
       'Lagerleitung',

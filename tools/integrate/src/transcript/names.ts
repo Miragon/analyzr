@@ -134,10 +134,12 @@ const partTerm = (part: string, given: boolean, token: string, entry: string): T
 
 /**
  * The words of the role file's roles that name a function (`nameKey`, `labels.ts`
- * `isFunctionWord`): a label's side holding one is a department, no person („Max Mustermann |
- * Disposition Nordwind“). A role's other words („der“ of „Assistenz der Geschäftsführung“, „DE“
- * of „Vertrieb DE“, „Koch“) never keep a side that looks like a name from being masked; when the
- * side is a name, the role check then refuses a role holding its word.
+ * `isFunctionWord`): a label's further side or bracket that holds one and starts with a
+ * function's word is a clear person's department, no name („Max Mustermann | Disposition
+ * Nordwind“, `labels.ts` `labelNames`). Every other side that looks like a name is masked, also
+ * one holding a role's word („Thomas Halle“, „Anna von der Heide“ beside the roles
+ * „Schichtleitung Halle 2“ and „Assistenz der Geschäftsführung“), and the role check then
+ * refuses a role holding its word.
  */
 export function roleWordsOf(roles: Roles): Set<string> {
   return new Set(
@@ -335,6 +337,8 @@ const NO_NOUN_AFTER: ReadonlyMap<string, readonly string[]> = new Map([
       'anschluss',
       'nachgang',
       'gegenteil',
+      'falle',
+      'zuge',
     ],
   ],
 ]);
@@ -386,11 +390,50 @@ export const inNounPosition = (text: string, words: readonly Word[], i: number):
   nounMarkerAt(text, words, i) !== null;
 
 /**
+ * The ending of an adjective between a place marker and a noun: „im“ (dative masculine or
+ * neuter) takes „-en“ („im kommenden Mai“), „ins“ (accusative neuter) „-e“ („ins neue Lager“).
+ */
+const ADJECTIVE_AFTER: ReadonlyMap<string, RegExp> = new Map([
+  ['im', /\p{L}en$/u],
+  ['ins', /\p{L}e$/u],
+]);
+/**
+ * Lower-case words on „-en“ after „im“ that are an adverb („im ganzen“, „im großen“, „im kleinen“,
+ * „im stillen“, „im geheimen“, „im klaren“) or a noun written in lower case („im norden“, „im
+ * rahmen“), no adjective before a given name: „im ganzen Jana“ names a person. Before a surname
+ * that is a noun they stay adjectives („im ganzen Lager“ for a listed „Thomas Lager“).
+ */
+const NO_ADJECTIVE_BEFORE_NAME: readonly string[] = [
+  'ganzen',
+  'großen',
+  'kleinen',
+  'stillen',
+  'geheimen',
+  'guten',
+  'argen',
+  'reinen',
+  'klaren',
+  'freien',
+  'norden',
+  'osten',
+  'süden',
+  'westen',
+  'rahmen',
+  'namen',
+  'garten',
+  'laden',
+  'hafen',
+  'wagen',
+  'boden',
+];
+
+/**
  * Whether the part `t` at word `i` is a noun, not a name: a surname part in any noun position, a
  * given name only right after „im“ or „ins“ ({@link PLACE_MARKERS}) or after one between them
- * that is an inflected adjective („im kommenden Mai“, „ins neue Jan-Lager“), never after an
- * adverb in lower case („im voraus Jana“, „im zweifel Erika“: {@link NO_NOUN_AFTER} or no ending
- * of an adjective).
+ * that is an adjective with the marker's ending („im kommenden Mai“, „ins neue Jan-Lager“:
+ * {@link ADJECTIVE_AFTER}), never after a noun or an adverb in lower case („im oktober Jana“,
+ * „im lager Max“, „ins lager Jana“, „im voraus Jana“, „im ganzen Jana“: another ending,
+ * {@link NO_NOUN_AFTER} or {@link NO_ADJECTIVE_BEFORE_NAME}).
  */
 function nounAt(t: Term, text: string, words: readonly Word[], i: number): boolean {
   const marker = nounMarkerAt(text, words, i);
@@ -398,7 +441,10 @@ function nounAt(t: Term, text: string, words: readonly Word[], i: number): boole
   if (!t.given) return true;
   if (!PLACE_MARKERS.includes(marker)) return false;
   const prev = lower((words[i - 1] as Word).value);
-  return PLACE_MARKERS.includes(prev) || /(?:e|en|em|er|es)$/u.test(prev);
+  if (PLACE_MARKERS.includes(prev)) return true;
+  return (
+    ADJECTIVE_AFTER.get(marker)?.test(prev) === true && !NO_ADJECTIVE_BEFORE_NAME.includes(prev)
+  );
 }
 
 /** Name parts that are also abbreviations before a quantity („Max. 3 Tage“, „Min. 50“). */
@@ -656,8 +702,8 @@ const NO_NAME_KEYS: ReadonlySet<string> = new Set(
 );
 
 /**
- * The check whether a text (a file name, a path below `transcripts/` or `interviews/facts/`, a
- * source id, an identifier) holds a name or a literal of `roles`, for many texts: the role file's
+ * The check whether a text (a file name, a path below `transcripts/` or `interviews/facts/`, an
+ * identifier) holds a name or a literal of `roles`, for many texts: the role file's
  * names are read once. A name's letter runs in a row are what `prep` masks as a name: a speaker
  * label of two words or more and the names it holds (`labels.ts` `labelNames`), its name parts
  * (of an entry with parts) and its spellings, a label of one word that is its own name part
@@ -665,7 +711,7 @@ const NO_NAME_KEYS: ReadonlySet<string> = new Set(
  * names and parts, and every `mask` literal; a label's runs that name no person alone („Sprecher
  * 1“) count for nothing. Runs compare by `nameKey`, each also with a genitive `s`
  * („erikas-notizen“), in the text as written and split where the case changes
- * („ErikaMustermann“, „ERIKAMustermann“) (`name-in-file-name`, `source-id-invalid`, `scan`).
+ * („ErikaMustermann“, „ERIKAMustermann“) (`name-in-file-name`, `scan`).
  * Linear in the text (the names are indexed by their first run).
  */
 export function namedCheck(roles: Roles): (text: string) => boolean {

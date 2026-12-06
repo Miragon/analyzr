@@ -576,22 +576,27 @@ function localPart(side: string): string {
  * that holds a name word, without its brackets (an organisation, „Extern“, „Gast“), „Mustermann,
  * Erika“ as it is; never a side that names a room, a function or a place ({@link isPlace}:
  * „Lager“, „Leitstand“, „Halle 3“, „Konferenzraum Nordhafen“) or holds an organisation's word
- * („Nordwind Handel GmbH“) or a word of `roleWords` (the role file's roles, by {@link nameKey});
- * when no side may be the person („Gast (Erika Mustermann)“, „Leitstand (Jana Beispiel)“), the
- * bracket that looks like a name. To be safe, and with `unclear` set, further names are taken
- * too: a bracket that looks like a name after a device or a name of one word („Max's iPhone
- * (Erika Mustermann)“, „Nordwind (Erika)“), a further side that looks like a name of two words
- * or more („Nordwind Handel | Max Beispiel“), or of one word when the person's is one word too
- * („Nordwind - Erika“), and a bracket of two words or more after a side of two words or more
- * („Nordwind Handel (Erika Mustermann)“ without „GmbH“; „Erika Mustermann (Nordwind Handel)“
- * reads the same, so the organisation is masked too), unless the side is a directory's „Last,
- * First“; never a side or bracket naming a place or holding a meeting tool's, an
- * organisation's or a role's word („Max Mustermann | Disposition Nordwind“). When nothing else
- * may be the person, a side holding an organisation's or a role's word is taken after all
- * (`unclear`: „Mustermann GmbH“ may be the speaker's own firm, and the role check then sees a
- * role „Erika“ for „Gast (Erika Mustermann)“); a label naming only a place („Lager“,
- * „Teilnehmer (Einkauf)“) has no name and is `unclear`. To verify with the owner's samples: the
- * label shapes of Teams, Zoom and Webex (M6 S6 §3.4, decision 31 (4)).
+ * („Nordwind Handel GmbH“), but also one holding a word of `roleWords` (the role file's roles, by
+ * {@link nameKey}): a surname may be a role's word („Thomas Halle“ beside a role „Schichtleitung
+ * Halle 2“), and the role check then refuses that role. When no side may be the person („Gast
+ * (Erika Mustermann)“, „Leitstand (Jana Beispiel)“), the bracket that looks like a name. To be
+ * safe, and with `unclear` set, further names are taken too: a bracket that looks like a name
+ * after a device or a name of one word („Max's iPhone (Erika Mustermann)“, „Nordwind (Erika)“), a
+ * further side that looks like a name of two words or more („Nordwind Handel | Max Beispiel“),
+ * or of one word when the person's is one word too („Nordwind - Erika“), and a bracket of two
+ * words or more after a side of two words or more („Nordwind Handel (Erika Mustermann)“ without
+ * „GmbH“; „Erika Mustermann (Nordwind Handel)“ reads the same, so the organisation is masked
+ * too), unless the side is a directory's „Last, First“; never a side or bracket naming a place or
+ * holding a meeting tool's or an organisation's word, and never the department of a clear person
+ * (the person a side of two name words or more without a role's word; the department a side or
+ * bracket holding a role's word and starting with a function's word, `isFunctionWord`: „Max
+ * Mustermann | Disposition Nordwind“, „Max Mustermann - Leitung Disposition“). Any other side or
+ * bracket holding a role's word is taken („Nordwind Handel (Lena Technik)“, „Lager Thomas
+ * (Nordwind Handel)“): a name that looks like a role's word is never left out unseen. When
+ * nothing else may be the person, a side holding an organisation's word is taken after all
+ * (`unclear`: „Mustermann GmbH“ may be the speaker's own firm); a label naming only a place
+ * („Lager“, „Teilnehmer (Einkauf)“) has no name and is `unclear`. To verify with the owner's
+ * samples: the label shapes of Teams, Zoom and Webex (M6 S6 §3.4, decision 31 (4)).
  */
 export function labelNames(label: string, roleWords: ReadonlySet<string> = new Set()): LabelNames {
   let s = cleanLabel(label);
@@ -615,12 +620,21 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
     wordsOf(text).some((w) => list.includes(lower(w.value)));
   const capitalised = (text: string) =>
     wordsOf(text).every((w) => /^\p{Lu}/u.test(w.value) || PARTICLES.includes(lower(w.value)));
-  /** A side that may be the person: a name word, no place, no organisation's or role's word. */
-  const candidate = (text: string) =>
-    named(text) &&
-    !isPlace(text) &&
-    !hasWordOf(text, ORG_WORDS) &&
-    !wordsOf(text).some((w) => roleWords.has(nameKey(w.value)));
+  const roleWorded = (text: string) => wordsOf(text).some((w) => roleWords.has(nameKey(w.value)));
+  /**
+   * A department: its first name word names a function or a place, a role's word or another
+   * („Disposition Nordwind“, „Leitung Disposition“), and it is no „Last, First“.
+   */
+  const department = (text: string) => {
+    const head = nameWordsOf(text)[0] ?? '';
+    return !COMMA_NAME.test(text) && (roleWords.has(nameKey(head)) || isFunctionWord(head));
+  };
+  /**
+   * A side that may be the person: a name word, no place, no organisation's word. A role's word
+   * does not keep it out: a surname may be one („Thomas Halle“ beside a role „Schichtleitung
+   * Halle 2“, „Halle, Thomas“), and the role check then refuses the role.
+   */
+  const candidate = (text: string) => named(text) && !isPlace(text) && !hasWordOf(text, ORG_WORDS);
   /** A text that looks like a person's name only: no meeting tool's word either, capitalised. */
   const personal = (text: string) =>
     candidate(text) && !hasWordOf(text, GENERIC_WORDS) && capitalised(text);
@@ -634,9 +648,18 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
     if (kind === 'other') unclear = true;
   };
   const free = brackets.filter((b) => !b.nickname);
-  const inBrackets = free.filter((b) => personal(b.text));
   let first = sides.findIndex(candidate);
   const side = sides[first];
+  // a further side or bracket holding a role's word is the person's department when the person
+  // is clear (a side of two name words or more without a role's word) and it starts with a
+  // function's word („Max Mustermann | Disposition Nordwind“, „Erika Mustermann (Einkauf
+  // Nordwind)“, „Max Mustermann - Leitung Disposition“); any other may be a name whose surname is
+  // the role's word („Nordwind Handel (Lena Technik)“, „Lager Thomas (Nordwind Handel)“) and is
+  // taken, so the role check refuses the role that holds its word
+  const clear = side !== undefined && !roleWorded(side) && nameWordsOf(side).length >= 2;
+  const further = (text: string) =>
+    personal(text) && !(clear && roleWorded(text) && department(text));
+  const inBrackets = free.filter((b) => further(b.text));
   if (side !== undefined) {
     add(side, 'primary');
     const own = nameWordsOf(side).length;
@@ -657,8 +680,8 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
     if (wordsOf(inBrackets[0].text).length === 1) unclear = true;
     for (const b of inBrackets.slice(1)) add(b.text, 'other');
   } else {
-    // nothing else may be the person: a side or bracket holding an organisation's or a role's
-    // word is taken after all; a place never
+    // nothing else may be the person: a side holding an organisation's word is taken after all;
+    // a place never
     first = sides.findIndex((x) => named(x) && !isPlace(x));
     const bracket = free.find(
       (b) =>
@@ -676,7 +699,7 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
   }
   const own = names[0] === undefined ? 0 : nameWordsOf(names[0].text).length;
   sides.forEach((x, i) => {
-    if (i === first || !personal(x)) return;
+    if (i === first || !further(x)) return;
     const n = nameWordsOf(x).length;
     if (n >= 2 || (n === 1 && own <= 1)) add(x, 'other');
   });

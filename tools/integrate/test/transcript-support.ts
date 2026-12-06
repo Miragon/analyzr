@@ -38,14 +38,14 @@ export const FIXTURE_KEY = new Uint8Array(32).map((_, i) => i);
 /** The golden runs: the prepared folder's name, the input below transcripts/, the options. */
 export const GOLDEN_PREPS: readonly { name: string; input: string; args: readonly string[] }[] = [
   {
-    name: 'src-nordwind-lager-01',
+    name: 'src-2026-10-27-01',
     input: '2026-10-27-lager.vtt',
-    args: ['--source-id', 'src-nordwind-lager-01'],
+    args: ['--source-id', 'src-2026-10-27-01'],
   },
   {
-    name: 'src-nordwind-controlling-01',
+    name: 'src-2026-10-28-01',
     input: NOTES_FILE,
-    args: ['--format', 'notes', '--source-id', 'src-nordwind-controlling-01'],
+    args: ['--format', 'notes', '--source-id', 'src-2026-10-28-01'],
   },
 ];
 

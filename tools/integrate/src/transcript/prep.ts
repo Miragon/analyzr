@@ -8,8 +8,16 @@
  */
 import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
 
-import { isNameShaped, labelKey, MAX_LABEL_CHARS } from './labels.ts';
-import { buildTerms } from './names.ts';
+import {
+  isNameShaped,
+  isPlace,
+  labelKey,
+  lower,
+  MAX_LABEL_CHARS,
+  namePortion,
+  PARTICLES,
+} from './labels.ts';
+import { buildTerms, namedCheck } from './names.ts';
 import { Refusal } from './refusal.ts';
 import { Masker, MASK_KINDS, TOKENS, type MaskKind } from './mask.ts';
 import type { Roles } from './roles.ts';
@@ -153,10 +161,9 @@ const TIME_ONLY = /^\[?\d{1,2}(?::\d{2}){1,2}\]?$/u;
  * (`Name   0:03`, or the time on the next line) where they start a block (the file's start or
  * after a blank line) and text follows them that is no further time or speaker line (so an
  * agenda, „Begrüßung 9:00“ line by line, and a timeline, a time before each step, are notes),
- * or two labels or more that each stand in a speaker's position twice and are listed speakers or
- * look like a name („Erika:“, „Max Beispiel:“), but no single letter and no word of
- * {@link NOTE_WORDS} („Frage:“, „Ergebnis:“); never by a `notSpeakers` label. Notes have no
- * speakers, so a transcript read as notes would keep every speaker's label.
+ * or two labels or more that each stand in a speaker's position twice and look like a speaker
+ * ({@link speakerLike}); never by a `notSpeakers` label. Notes have no speakers, so a transcript
+ * read as notes would keep every speaker's label.
  */
 function transcriptInNotes(text: string, roles: Roles): NotesHit | null {
   const read = parseText(text);
@@ -164,13 +171,23 @@ function transcriptInNotes(text: string, roles: Roles): NotesHit | null {
   if ((read.timings ?? 0) > 0) {
     return { kind: 'timings', count: read.timings ?? 0, line: lineOf(text, 0, '-->') };
   }
-  const speakers = new Set(roles.speakers.map((s) => s.key));
   const notSpeakers = new Set(roles.notSpeakers.map((n) => n.key));
   const occurrences = occurrencesOf(units);
-  const recurring = new Map<string, number>();
-  let recurringLines = 0;
+  const speakerKind = speakerLike(roles);
+  /** The kind of each label as written, once (a file may repeat a few labels many times). */
+  const kinds = new Map<string, ReturnType<typeof speakerKind>>();
+  const like = (label: string) => {
+    let kind = kinds.get(label);
+    if (kind === undefined) {
+      kind = speakerKind(label);
+      kinds.set(label, kind);
+    }
+    return kind;
+  };
   let strong: NotesHit | null = null;
   const speakerLines: number[] = [];
+  /** The labels in a speaker's position, in order: key, line, kind (recurring only). */
+  const labelled: { key: string; line: number; kind: 'anchor' | 'single' | null }[] = [];
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (u === undefined || u.label === null) continue;
@@ -183,24 +200,60 @@ function transcriptInNotes(text: string, roles: Roles): NotesHit | null {
     }
     if (teamsBlock(units, i)) speakerLines.push(line);
     const counts = u.via === 'bare' ? occurrences.bare : occurrences.other;
-    const word = !/\s/u.test(u.label);
-    if (
-      (counts.get(key) ?? 0) >= 2 &&
-      (speakers.has(key) ||
-        (isNameShaped(u.label) && !(word && ([...key].length <= 1 || NOTE_WORDS.has(key)))))
-    ) {
-      if (!recurring.has(key)) recurring.set(key, line);
-      recurringLines++;
-    }
+    labelled.push({ key, line, kind: (counts.get(key) ?? 0) >= 2 ? like(u.label) : null });
   }
+  // a single word counts once it stands next to a speaker's label („Otto:“ after „Erika
+  // Mustermann:“), never among topics alone („Ist:“, „Soll:“)
+  const recurring = new Set<string>();
+  labelled.forEach((l, i) => {
+    if (l.kind === null || recurring.has(l.key)) return;
+    if (
+      l.kind === 'anchor' ||
+      labelled[i - 1]?.kind === 'anchor' ||
+      labelled[i + 1]?.kind === 'anchor'
+    ) {
+      recurring.add(l.key);
+    }
+  });
+  const counted = labelled.filter((l) => recurring.has(l.key));
   const hit: NotesHit | null =
     strong ??
     (speakerLines.length >= 2
       ? { kind: 'speaker-lines', count: speakerLines.length, line: speakerLines[0] ?? 0 }
       : recurring.size >= 2
-        ? { kind: 'labels', count: recurringLines, line: Math.min(...recurring.values()) }
+        ? { kind: 'labels', count: counted.length, line: counted[0]?.line ?? 0 }
         : null);
   return hit === null ? null : { ...hit, line: lineOf(text, hit.line) };
+}
+
+/**
+ * How a recurring label in own notes looks: `anchor`, a speaker's label on its own (a listed
+ * speaker, a word of a listed name, „Erika:“ for a listed „Erika Mustermann“, or a name of two
+ * words or more, „Max Beispiel:“, without a word of {@link NOTE_WORDS}); `single`, a word that
+ * may be a first name and counts only next to an anchor („Otto:“ after „Erika Mustermann:“);
+ * else `null`: a single letter („F:“, „A:“), a note word („Frage:“, „Ergebnis:“), a company's
+ * function or place (`labels.ts` `PLACE_WORDS`: „Wareneingang:“, „Lager:“), a word in lower case,
+ * in capitals or with a digit. So topic notes of single words („Ist:“/„Soll:“,
+ * „Vorteil:“/„Nachteil:“, „Einlagerung:“, „Ist-Zustand:“) are notes, and a transcript of first
+ * names alone is one when one of them is listed.
+ */
+function speakerLike(roles: Roles): (label: string) => 'anchor' | 'single' | null {
+  const speakers = new Set(roles.speakers.map((s) => s.key));
+  const named = namedCheck(roles);
+  return (label) => {
+    const key = labelKey(label);
+    if (speakers.has(key)) return 'anchor';
+    if (!isNameShaped(label)) return null;
+    const words = namePortion(label)
+      .split(/[\s,]+/u)
+      .filter((w) => w !== '' && !PARTICLES.includes(lower(w)));
+    if (words.some((w) => NOTE_WORDS.has(lower(w)))) return null;
+    if (words.length >= 2) return 'anchor';
+    const word = words[0] ?? '';
+    if ([...word].length <= 1 || isPlace(word)) return null;
+    if (!/^\p{Lu}[\p{Ll}\p{M}]*(?:[-'’`´]\p{Lu}?[\p{Ll}\p{M}]+)*$/u.test(word)) return null;
+    return named(word) ? 'anchor' : 'single';
+  };
 }
 
 /**

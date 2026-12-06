@@ -33,7 +33,7 @@ const fixture = async (name: string): Promise<string> => {
 };
 
 /** The fixture conversation prepared with the role file `yaml`. */
-async function prepared(yaml: string, sourceId = 'src-nordwind-lager-01'): Promise<Prepared> {
+async function prepared(yaml: string, sourceId = 'src-2026-10-27-01'): Promise<Prepared> {
   const outcome = prepare({
     text: await fixture('2026-10-27-lager.vtt'),
     inputHmac: '0'.repeat(64),
@@ -160,7 +160,7 @@ describe('segment ids that never move with the name lists', () => {
         'names:\n  - Klaus\n  - { name: Erica Musterman, role: Lagerleitung }\n  - Inventur\n',
       )
         .replace('mask: [Projekt Falke]', 'mask: [Projekt Falke, Zykluszählungen, Stichtag]')
-        .concat('omit:\n  src-nordwind-lager-01: [T16, T2]\n'),
+        .concat('omit:\n  src-2026-10-27-01: [T16, T2]\n'),
     );
     expect(ids(grown)).toEqual(ids(base));
     expect(grown.segmentation).toBe(base.segmentation);
@@ -184,7 +184,7 @@ describe('segment ids that never move with the name lists', () => {
   });
 
   it('warns `omit-unknown` for an omitted id the transcript does not have', async () => {
-    const p = await prepared(FIXTURE_ROLES.concat('omit:\n  src-nordwind-lager-01: [T99]\n'));
+    const p = await prepared(FIXTURE_ROLES.concat('omit:\n  src-2026-10-27-01: [T99]\n'));
     expect(p.warnings).toContainEqual({ code: 'omit-unknown', entry: 'omit[0][0]' });
     // another source's list does not apply
     const other = await prepared(FIXTURE_ROLES.concat('omit:\n  src-other: [T1]\n'));

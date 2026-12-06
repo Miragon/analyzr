@@ -39,7 +39,8 @@ import {
   readRoles,
   ROLE_LIMITS,
   rolesTemplate,
-  SOURCE_ID,
+  OWN_SOURCE_ID,
+  OWN_SOURCE_ID_CHARS,
   type Roles,
 } from '../transcript/roles.ts';
 import { nameCheck, runScan, writeScanRecord } from '../transcript/scan.ts';
@@ -51,7 +52,6 @@ import {
   INTERVIEWS,
   inSyncedFolder,
   openWorkspace,
-  OWN_FOLDERS,
   protectedFiles,
   readHere,
   readOwnFile,
@@ -68,7 +68,7 @@ import { parse, UsageError } from './common.ts';
 const USAGE = `Usage:
   node transcript-prep.mjs guard --workspace <dir>
   node transcript-prep.mjs prep <file below transcripts/> --workspace <dir>
-      [--format auto|vtt|text|notes] [--source-id <id>] [--date <YYYY-MM-DD>]
+      [--format auto|vtt|text|notes] [--source-id src-<hex>] [--date <YYYY-MM-DD>]
   node transcript-prep.mjs scan --workspace <dir> <file or folder>...
 
 <dir> is the workspace (the folder with analyzr-workspace.json, outside any analyzr
@@ -85,8 +85,9 @@ prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webe
        speaker without a role stops it: the labels are added to transcripts/roles.yaml
        (created when missing), nothing else is written. <sourceId> is src-<12 hex of the
        file's HMAC under the workspace's key transcripts/.analyzr-key> unless --source-id
-       names one (not facts, scans, guides or questions); --date is the conversation's day
-       (default: the YYYY-MM-DD the file name starts with).
+       names one (src- and lower-case hex digits in groups joined by hyphens, at most 40
+       characters: src-1a2b, src-2026-11-03-02); --date is the conversation's day (default:
+       the YYYY-MM-DD the file name starts with).
 scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/
        and *.spec.yaml/.yml/.json below specs/ (files or folders; values, keys, comments,
        identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json;
@@ -280,16 +281,11 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
     throw new UsageError('--date is a day YYYY-MM-DD');
   }
   const ownId = values['source-id'];
-  if (ownId !== undefined && !SOURCE_ID.test(ownId)) {
+  // (by its shape only: no name test, so a refusal tells nothing about the role file)
+  if (ownId !== undefined && (!OWN_SOURCE_ID.test(ownId) || ownId.length > OWN_SOURCE_ID_CHARS)) {
     throw new Refusal(
       'source-id-invalid',
-      '--source-id is 1–64 letters, digits and . _ : -, starting with a letter or digit (as derived.from takes it)',
-    );
-  }
-  if (ownId !== undefined && reservedSourceId(ownId)) {
-    throw new Refusal(
-      'source-id-invalid',
-      `--source-id names a folder of interviews/ the scripts use themselves (${OWN_FOLDERS.join(', ')}), a device name or ends in a dot: name another`,
+      `--source-id is src- and lower-case hex digits (0-9, a-f), in groups joined by hyphens, at most ${OWN_SOURCE_ID_CHARS} characters (src-1a2b, src-2026-11-03-02); without it the id is derived from the file`,
     );
   }
   const ws = workspaceOf(values.workspace);
@@ -329,9 +325,6 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
       'name-in-file-name',
       "the transcript's file name (or a folder below transcripts/) holds a name of transcripts/roles.yaml: rename it (e.g. 2026-10-27-lager.vtt)",
     );
-  }
-  if (ownId !== undefined && roles.roles !== null && namedIn(ownId, roles.roles)) {
-    throw new Refusal('source-id-invalid', '--source-id holds a name of transcripts/roles.yaml');
   }
   const { key } = await loadKey(ws);
   const inputHmac = keyed(key, read.bytes);
@@ -441,20 +434,6 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
     rewritten,
     written,
   });
-}
-
-/**
- * Whether `id` may not name a folder below `interviews/`: one the scripts use themselves (also as
- * a case-insensitive file system reads it), a Windows device name, or a trailing dot (Windows
- * drops it, so `src-a.` would be `src-a`).
- */
-function reservedSourceId(id: string): boolean {
-  const folded = foldedName(id);
-  return (
-    OWN_FOLDERS.includes(folded) ||
-    /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/u.test(folded) ||
-    id.endsWith('.')
-  );
 }
 
 async function guardCommand(argv: readonly string[]): Promise<void> {

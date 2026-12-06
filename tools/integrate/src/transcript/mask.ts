@@ -427,13 +427,25 @@ const COUNT_WORDS = [
   'Ist',
   'Sind',
 ];
-const NO_PLACE = String.raw`(?!(?:${COUNT_WORDS.map((w) => `[${w.charAt(0)}${w.charAt(0).toLocaleLowerCase('de')}]${w.slice(1)}`).join('|')})(?![\p{L}\p{M}]))`;
+/** {@link COUNT_WORDS} (also lower-case first) before no letter: `(?:Paletten|paletten|…)`. */
+const countWords = (words: readonly string[]): string =>
+  String.raw`(?:${words.map((w) => `[${w.charAt(0)}${w.charAt(0).toLocaleLowerCase('de')}]${w.slice(1)}`).join('|')})(?![\p{L}\p{M}])`;
+const NO_PLACE = String.raw`(?!${countWords(COUNT_WORDS)})`;
+/** The function words of {@link COUNT_WORDS}: after a street's code they start no count. */
+const COUNT_FUNCTION_WORDS = ['Und', 'Oder', 'Bis', 'Pro', 'Je', 'Im', 'Am', 'In', 'Ist', 'Sind'];
+/**
+ * After a street and its house number, a postal code without a town („Hafenweg 3, 26721“,
+ * „Lindenweg 3, 15838 Oder so“): five digits before neither a count noun nor „pro“, „je“, „mal“
+ * („Stellplatz 4 12000 Paletten“, „Stellplatz 4, 12000 pro Tag“ stay).
+ */
+const CODE_ONLY = String.raw`,?\s+(?:D-)?\d{5}(?!\p{N})(?!\s+(?:${countWords(COUNT_WORDS.filter((w) => !COUNT_FUNCTION_WORDS.includes(w)))}|(?:pro|je|mal)(?![\p{L}\p{M}])))`;
 /**
  * A town after a postal code: a word that is no count („10000 Paletten“, „12000 und …“), or a
- * town starting with a capitalised „Am“, „Im“, „In“ („15838 Am Mellensee“, „26721 Im Tal“), with
- * a further part („Frankfurt am Main“).
+ * town starting with a capitalised „Am“, „Im“, „In“, „An“, „Auf“, also with an article and an
+ * adjective („15838 Am Mellensee“, „26721 Im Tal“, „15838 In der Aue“, „37359 Am Großen Bruch“),
+ * with a further part („Frankfurt am Main“).
  */
-const TOWN = String.raw`(?:(?:Am|Im|In|An der|Auf der)\s\p{Lu}[\p{L}\p{M}-]*|${NO_PLACE}[\p{Lu}\p{Ll}][\p{L}\p{M}-]*)(?:\s(?:am|an der|im|in der|ob der|bei)\s\p{Lu}[\p{L}\p{M}-]*)?`;
+const TOWN = String.raw`(?:(?:Am|Im|In|An|Auf)(?:\s(?:der|dem|den|die))?\s(?:\p{Lu}[\p{L}\p{M}-]*(?:en|er|es)\s)?\p{Lu}[\p{L}\p{M}-]*|${NO_PLACE}[\p{Lu}\p{Ll}][\p{L}\p{M}-]*)(?:\s(?:am|an der|im|in der|ob der|bei)\s\p{Lu}[\p{L}\p{M}-]*)?`;
 /** A postal code and place; after a street the code alone („Speicherstraße 12, 26721“). */
 const PLACE_AFTER_STREET = String.raw`,?\s+(?:D-)?\d{5}(?!\p{N})(?:\s+${TOWN})?`;
 const PLACE = String.raw`,?\s+(?:D-)?\d{5}\s+${TOWN}`;
@@ -442,8 +454,11 @@ const PLACE = String.raw`,?\s+(?:D-)?\d{5}\s+${TOWN}`;
 const ADDRESS_SOURCE = String.raw`(?<![\p{L}\p{M}-])(?:${STREET}|${STREET_TWO_WORDS})${HOUSE}(?:${PLACE_AFTER_STREET})?`;
 const ADDRESS = new RegExp(ADDRESS_SOURCE, 'gu');
 const ADDRESS_AT = new RegExp(ADDRESS_SOURCE, 'uy');
-/** `…weg 3` or `…platz 5` is a place in a warehouse as often as an address: only with a town. */
-const AMBIGUOUS_SOURCE = String.raw`(?<![\p{L}\p{M}-])(?:${STREET_AMBIGUOUS})${HOUSE}${PLACE}`;
+/**
+ * `…weg 3` or `…platz 5` is a place in a warehouse as often as an address: only with a postal
+ * code, and its town when one follows.
+ */
+const AMBIGUOUS_SOURCE = String.raw`(?<![\p{L}\p{M}-])(?:${STREET_AMBIGUOUS})${HOUSE}(?:${PLACE}|${CODE_ONLY})`;
 const ADDRESS_AMBIGUOUS = new RegExp(AMBIGUOUS_SOURCE, 'gu');
 const AMBIGUOUS_AT = new RegExp(AMBIGUOUS_SOURCE, 'uy');
 /**
@@ -796,13 +811,13 @@ const TITLE_CHAIN = new RegExp(
 const CAPITALISED = /\p{Lu}[\p{L}\p{M}'’‘`´-]*/uy;
 const GAP = /\s*/uy;
 /**
- * The particles of a name after a title: „von“ or „van“ (with „der“, „den“, „dem“, „de“), „de“
- * (with „la“, „le“), „del“, „della“, „di“, „da“, „du“, „dos“, „ten“, „ter“. Never „vom“, „zum“,
- * „zur“, „der“, „des“ first („die Frau vom Wareneingang“, „Herr der Lage“), never „zu“ („Frau zu
- * Hause“).
+ * The particles of a name after a title: „von und zu“, „von“ or „van“ (with „der“, „den“, „dem“,
+ * „de“), „de“ (with „la“, „le“), „del“, „della“, „di“, „da“, „du“, „dos“, „ten“, „ter“. Never
+ * „vom“, „zum“, „zur“, „der“, „des“ first („die Frau vom Wareneingang“, „Herr der Lage“), never
+ * „zu“ alone („Frau zu Hause“).
  */
 const PARTICLE =
-  /(?:(?:von|van)(?:\s+(?:der|den|dem|de))?|de(?:\s+(?:la|le))?|del|della|di|da|du|dos|ten|ter)\s+(?=\p{Lu})/uy;
+  /(?:von\s+und\s+zu|(?:von|van)(?:\s+(?:der|den|dem|de))?|de(?:\s+(?:la|le))?|del|della|di|da|du|dos|ten|ter)\s+(?=\p{Lu})/uy;
 /**
  * The particles after a name word („Herr Jan von Bergen“): never „von der“, „von dem“ („Herr
  * Kowalski von der Spedition“); all of them after a title of nobility („Freiherr von dem …“).
@@ -1016,11 +1031,14 @@ const STOP_WORDS = new Set(
  */
 const SENTENCE_WORDS: ReadonlySet<string> = new Set(['dann', 'weil']);
 /**
- * A name particle written with a capital right after a title („Frau Von der Leyen“, „Herr Van
- * Dijk“): read as {@link PARTICLE}, never as a function word (not after „Fr.“, Friday).
+ * A name particle written with a capital right after a title, its article in either case („Frau
+ * Von der Leyen“, „Frau Von Der Leyen“, „Herr Van Dijk“, „Herr Vom Stein“, „Herr Von Und Zu
+ * Guttenberg“, „Herr Zu Dohna“): read as {@link PARTICLE}, never as a function word; after
+ * „Fr.“ (Friday: „bis Fr. Von 8 bis 12“) only when its article is capitalised too („Fr. Von Der
+ * Heide“). After a determiner it is no name („die Frau Vom Wareneingang“).
  */
 const CAPITAL_PARTICLE =
-  /(?:(?:Von|Van)(?:\s+(?:der|den|dem|de))?|De(?:\s+(?:la|le))?|Del|Della|Di|Da|Du|Dos|Ten|Ter)\s+(?=\p{Lu})/uy;
+  /(?:Von\s+[Uu]nd\s+[Zz]u|(?:Von|Van)(?:\s+(?:[Dd]er|[Dd]en|[Dd]em|[Dd]e))?|Vom|Zu|De(?:\s+(?:[Ll]a|[Ll]e))?|Del|Della|Di|Da|Du|Dos|Ten|Ter)\s+(?=\p{Lu})/uy;
 /**
  * „Fr.“ as Friday before these, never a surname: a time of day, a calendar week, a day's task
  * („Fr. Vormittag“, „bis Fr. KW 47“, „Jeden Fr. Inventur“).
@@ -1231,7 +1249,12 @@ export class Masker {
       if (m[0] === 'Fr.' && friday(text, start, next)) continue;
       if (SPOKEN_TITLE.test(m[0]) && TITLE_HEADS.has(next)) continue;
       let particle = sticky(PARTICLE, text, at);
-      if (particle === '' && m[0] !== 'Fr.') particle = sticky(CAPITAL_PARTICLE, text, at);
+      if (particle === '') {
+        particle = sticky(CAPITAL_PARTICLE, text, at);
+        // after „Fr.“ (Friday: „bis Fr. Von 8 bis 12“) only a particle of capitalised words
+        // („Fr. Von Der Heide“)
+        if (m[0] === 'Fr.' && !/^\p{Lu}\p{L}*\s+\p{Lu}/u.test(particle)) particle = '';
+      }
       if (particle !== '' && free(at, at + particle.length)) {
         const after = text.slice(at + particle.length, at + particle.length + 40);
         // „Herr von der Spedition“, „Frau von der Buchhaltung“: a department, no name
