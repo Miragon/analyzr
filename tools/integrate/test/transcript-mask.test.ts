@@ -1174,6 +1174,11 @@ describe('review round 2, fail-closed regressions', () => {
       ['Das weiß der Dr. Zur Lippe.', 'Das weiß der [Person].'],
       ['Das weiß die Frau Prof. Vom Stein.', 'Das weiß die [Person].'],
       ['Das weiß der Herr VON BERGEN.', 'Das weiß der [Person].'],
+      // a lower-case „van“, „de“ with capitalised particle words names a person after a
+      // determiner too (base masked these)
+      ['Das weiß der Herr van De Velde.', 'Das weiß der [Person].'],
+      ['die Frau de La Cruz kommt.', 'die [Person] kommt.'],
+      ['dem Herrn van Der Meer danke ich.', 'dem [Person] danke ich.'],
       // privacy first: a noun after such a particle goes too (accepted over-masking)
       ['Herr Zum Glück', '[Person]'],
     ] as const) {
@@ -1187,6 +1192,8 @@ describe('review round 2, fail-closed regressions', () => {
       'die Frau Vom Wareneingang kommt.',
       'die Frau Zur Einarbeitung kommt.',
       'der Herr von DHL kommt.',
+      'der Herr von Der Heide kommt.',
+      'der Herr von Den Driesch kommt.',
       'Fr. Zur Mühlen kommt.',
       'bis Fr. Von 8 bis 12',
       'Mo. bis Fr. Die Spedition kommt.',

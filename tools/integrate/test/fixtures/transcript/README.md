@@ -47,8 +47,9 @@ which stay unmasked:
 - a name after „zu“, „zum“, „zur“ or „vom“ in lower case („Herr zu Guttenberg“, „Herr zur
   Mühlen“; with a capital or in capitals the particle and the name go: „Herr Zu Dohna“, „Herr Zur
   Mühlen“, „HERR ZUM FELDE“, „Herr von und zu Guttenberg“ → „[Person]“); after an article and a
-  title, a name after any particle but a single „von“, „van“ or „de“ („der Herr Zur Mühlen“; „der
-  Herr Von Stein“, „die Frau Van Der Meer“ and, after an academic title, „der Dr. Zur Mühlen“ →
+  title, a name after any particle but a single „von“, „van“ or „de“ or a lower-case one before
+  capitalised particle words („der Herr Zur Mühlen“; „der Herr Von Stein“, „die Frau Van Der
+  Meer“, „der Herr van De Velde“ and, after an academic title, „der Dr. Zur Mühlen“ →
   „[Person]“); and a name after „von der“ in any case read as a department: after an article
   and a title („der Herr von der Heide“, „der Herr Von Der Heide“, read as „der Herr von der
   Spedition“), after a first name („Herr Jan von der Heide“ → „[Person] von der Heide“, read as

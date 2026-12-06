@@ -44,7 +44,8 @@
  *    47“, „Fr. Inventur“), or after a weekday or „am“ before „Mittag“, „Abend“, „Morgen“, is
  *    Friday, also before a particle of one word („Fr. Zur Mühlen“, „bis Fr. Von 8 bis 12“); a
  *    department after „von der“ („Herr von der Spedition“, „Frau Von Der Buchhaltung“), a particle
- *    other than „von“, „van“, „de“ after a determiner and „Herr“ or „Frau“ („die Frau Vom
+ *    other than „von“, „van“, „de“ (alone or in lower case before capitalised particle words,
+ *    „der Herr van De Velde“) after a determiner and „Herr“ or „Frau“ („die Frau Vom
  *    Wareneingang“; after an academic title or a degree it is a name: „der Dr. Zur Lippe“) and a
  *    spoken title before the noun it forms („keinen Doktor Titel“) stay.
  *
@@ -1119,6 +1120,13 @@ function particleAt(text: string, at: number, lower: RegExp): string {
       : head.length + particleRun(text, at + head.length, false, last);
   return text.slice(at, at + length);
 }
+/**
+ * A lower-case „von“, „van“ or „de“ followed by capitalised particle words („van De “, „de La “),
+ * never „von der“, „von dem“, „von den“ in any case: a name's particle after a determiner too.
+ */
+const mixedParticle = (particle: string): boolean =>
+  /^(?:von|van|de)(?:\s+\p{Lu}\p{Ll}*)+\s+$/u.test(particle) &&
+  !/^von\s+d(?:er|em|en)\s/iu.test(particle);
 /** „von der“, „van den“ … before a department („Spedition“, „Buchhaltung“): no name. */
 const departmentAfter = (particle: string, after: string): boolean =>
   /^(?:von|van)\s+(?:der|dem|den)\s+$/iu.test(particle) && DEPARTMENT.test(after);
@@ -1356,8 +1364,10 @@ export class Masker {
           ACADEMIC_TITLE.test(m[0]) ||
           // after a determiner only „von“, „van“, „de“ right before a name, never before an
           // acronym: „die Frau von Bergen“, but „der Herr von der Spedition“, „der Herr von DHL“
-          // („der Herr VON BERGEN“ in capitals is a name)
-          (/^(?:von|van|de)\s+$/iu.test(particle) &&
+          // („der Herr VON BERGEN“ in capitals is a name); a lower-case „von“, „van“, „de“ with
+          // capitalised particle words after it too („der Herr van De Velde“, „die Frau de La
+          // Cruz“), but never „von der“, „von dem“, „von den“ (a department, see above)
+          ((/^(?:von|van|de)\s+$/iu.test(particle) || mixedParticle(particle)) &&
             (!ACRONYM.test(after) || capitalsOnly(particle)))
         ) {
           at += particle.length;
