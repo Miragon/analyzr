@@ -603,20 +603,48 @@ function streamSafe(text) {
 		return out;
 	});
 }
-function visible(text, form = "NFKC") {
-	return streamSafe(text.replace(IGNORED, "").replace(ACUTE, "’")).normalize(form);
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
 }
-function folded(text) {
-	return visible(text).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(IGNORED, "");
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
 }
-var IGNORED, ACUTE, LONG_RUN, MAX_NON_STARTERS, CGJ, FINAL_SIGMA;
+var IGNORED, PRE, LETTERS, numbers, RUNS, PAIRS, LOOKALIKES, LOOKALIKE, LONG_RUN, MAX_NON_STARTERS, CGJ, FINAL_SIGMA;
 var init_fold = __esmMin((() => {
-	IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
-	ACUTE = /\u00b4/gu;
-	LONG_RUN = /[\p{M}\uFF9E\uFF9F]{31,}/gu;
+	IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+	new RegExp(IGNORED.source, "u");
+	PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
+	LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+	numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+	RUNS = [
+		[127312, LETTERS],
+		[127344, LETTERS],
+		[127462, LETTERS],
+		[9451, numbers(11, 20)],
+		[9461, numbers(1, 10)],
+		[9471, ["0"]],
+		[10102, numbers(1, 10)],
+		[10112, numbers(1, 10)],
+		[10122, numbers(1, 10)],
+		[12872, numbers(10, 80, 10)],
+		[127243, ["0", "0"]]
+	];
+	PAIRS = [
+		"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+		"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+		"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+		"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+	];
+	LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+		const [c = "", ...rest] = [...pair];
+		return [c, rest.join("")];
+	})]);
+	LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+	LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
 	MAX_NON_STARTERS = 30;
 	CGJ = "͏";
-	FINAL_SIGMA = /\u03c2/gu;
+	FINAL_SIGMA = /ς/gu;
 }));
 //#endregion
 //#region src/guards.ts

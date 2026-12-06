@@ -38,9 +38,36 @@ function formatCompactJson(value) {
 }
 //#endregion
 //#region src/fold.ts
-const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
-const ACUTE = /\u00b4/gu;
-const LONG_RUN = /[\p{M}\uFF9E\uFF9F]{31,}/gu;
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+const HOLDS_IGNORED = new RegExp(IGNORED.source, "u");
+const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
+const LETTERS$1 = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS$1],
+	[127344, LETTERS$1],
+	[127462, LETTERS$1],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+const LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
 const MAX_NON_STARTERS = 30;
 const CGJ = "͏";
 function streamSafe(text) {
@@ -54,12 +81,19 @@ function streamSafe(text) {
 		return out;
 	});
 }
-function visible(text, form = "NFKC") {
-	return streamSafe(text.replace(IGNORED, "").replace(ACUTE, "’")).normalize(form);
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
 }
-const FINAL_SIGMA = /\u03c2/gu;
-function folded(text) {
-	return visible(text).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(IGNORED, "");
+const FINAL_SIGMA = /ς/gu;
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
+}
+function visibles(text, form = "NFKC") {
+	const joined = visible(text, form);
+	if (!HOLDS_IGNORED.test(text)) return [joined];
+	const spaced = visible(text, form, " ");
+	return spaced === joined ? [joined] : [joined, spaced];
 }
 //#endregion
 //#region src/guards.ts
@@ -10751,10 +10785,8 @@ function nameCheck(index, roles) {
 		return index.find(s).length > 0 || identifiers(s).some(named);
 	};
 	return (text) => {
-		const compatible = visible(text);
-		if (holds(compatible)) return true;
-		const canonical = visible(text, "NFC");
-		return canonical !== compatible && holds(canonical);
+		for (const reading of new Set([...visibles(text), ...visibles(text, "NFC")])) if (holds(reading)) return true;
+		return false;
 	};
 }
 function namesIn(value, holds) {
@@ -10788,15 +10820,42 @@ async function filesOf(workspace, targets) {
 		...r,
 		real: resolvedPath(path.join(workspace, ...r.folder))
 	}));
-	for (const target of targets) {
-		const real = resolvedPath(target);
+	const folders = new Map();
+	const absolutes = targets.map((t) => {
+		const absolute = path.resolve(t);
+		const dir = path.dirname(absolute);
+		const base = path.basename(absolute);
+		const names = folders.get(dir)?.names;
+		if (names === void 0) folders.set(dir, { names: [base] });
+		else names.push(base);
+		return {
+			absolute,
+			dir,
+			base
+		};
+	});
+	for (const { absolute, dir, base } of absolutes) {
+		const folder = folders.get(dir);
+		folder.real ??= resolvedPath(dir);
+		if (folder.below === void 0) folder.below = lexicalBelow(workspace, dir);
+		const own = base === "" ? void 0 : lstatOrUndefined(absolute);
+		const real = base === "" || own === void 0 || own.isSymbolicLink() ? resolvedPath(absolute) : path.join(folder.real, base);
 		const root = roots.find((r) => isInsideResolved(real, r.real));
 		if (root === void 0) throw outside();
-		const segments = lexicalBelow(workspace, target);
+		const below = folder.below;
+		const segments = below === null || base === "" ? null : [...below, base];
 		if (segments === null || !root.folder.every((s, i) => segments[i] === s)) throw linked();
 		const name = segments.at(-1);
-		const stat = await inFolder(workspace, segments.slice(0, -1), false, () => lstatSync(name, { throwIfNoEntry: false }));
-		if (stat === null || stat === void 0) throw new Refusal("not-found", "a file or folder to scan does not exist");
+		if (folder.stats === void 0) {
+			const { names } = folder;
+			folder.stats = await inFolder(workspace, segments.slice(0, -1), false, () => {
+				const m = new Map();
+				for (const n of names) m.set(n, lstatSync(n, { throwIfNoEntry: false }));
+				return m;
+			}) ?? new Map();
+		}
+		const stat = folder.stats.get(name);
+		if (stat === void 0) throw new Refusal("not-found", "a file or folder to scan does not exist");
 		if (stat.isSymbolicLink()) throw linked();
 		if (stat.isFile()) {
 			if (!root.file.test(name)) throw outside();
@@ -10817,60 +10876,79 @@ async function filesOf(workspace, targets) {
 	const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 	return [...out.values()].sort((a, b) => compare(a.rel, b.rel));
 }
+function lstatOrUndefined(absolute) {
+	try {
+		return lstatSync(absolute, { throwIfNoEntry: false });
+	} catch {
+		return;
+	}
+}
 async function runScan(workspace, targets, holds) {
 	const files = [];
 	const findings = [];
-	for (const file of await filesOf(workspace, targets)) {
-		const read = await readOwnFile(workspace, file.folder, file.name, MAX_SCAN_BYTES, file.rel, false);
-		files.push({
-			path: file.rel,
-			sha256: read.sha256
-		});
-		if (holds(file.below)) {
-			findings.push({
-				file: file.rel,
-				code: "name-in-file-name"
-			});
-			continue;
-		}
-		const text = decodeUtf8(read.bytes);
-		let value;
-		let comments = false;
-		if (text !== null && file.name.endsWith(".json")) try {
-			value = JSON.parse(text);
-		} catch {
-			value = void 0;
-		}
-		else if (text !== null) {
-			const parsed = parseStrictYaml(text, {
-				maxBytes: MAX_SCAN_BYTES,
-				tooLarge: () => ({
-					path: "",
-					code: "too-large",
-					message: ""
-				}),
-				multipleDocs: "",
-				parserMessages: false
-			});
-			value = parsed.errors.length === 0 ? parsed.value : void 0;
-			if (value !== void 0) comments = commentNamesIn(text, holds);
-		}
-		if (value === void 0) {
-			findings.push({
-				file: file.rel,
-				code: "unreadable"
-			});
-			continue;
-		}
-		if (comments || namesIn(value, holds)) findings.push({
-			file: file.rel,
-			code: "name"
-		});
+	const list = await filesOf(workspace, targets);
+	for (let start = 0; start < list.length;) {
+		const folder = list[start].folder;
+		const key = folder.join("/");
+		let end = start + 1;
+		while (end < list.length && list[end].folder.join("/") === key) end++;
+		const run = list.slice(start, end);
+		start = end;
+		if (await inFolder(workspace, folder, false, async () => {
+			for (const file of run) scanFile(file, await readHere(file.name, 2097152, file.rel, false), holds, files, findings);
+			return true;
+		}) === null) throw new Refusal("not-found", `${run[0]?.rel ?? ""} does not exist`);
 	}
 	return {
 		files,
 		findings
 	};
+}
+function scanFile(file, read, holds, files, findings) {
+	files.push({
+		path: file.rel,
+		sha256: read.sha256
+	});
+	if (holds(file.below)) {
+		findings.push({
+			file: file.rel,
+			code: "name-in-file-name"
+		});
+		return;
+	}
+	const text = decodeUtf8(read.bytes);
+	let value;
+	let comments = false;
+	if (text !== null && file.name.endsWith(".json")) try {
+		value = JSON.parse(text);
+	} catch {
+		value = void 0;
+	}
+	else if (text !== null) {
+		const parsed = parseStrictYaml(text, {
+			maxBytes: MAX_SCAN_BYTES,
+			tooLarge: () => ({
+				path: "",
+				code: "too-large",
+				message: ""
+			}),
+			multipleDocs: "",
+			parserMessages: false
+		});
+		value = parsed.errors.length === 0 ? parsed.value : void 0;
+		if (value !== void 0) comments = commentNamesIn(text, holds);
+	}
+	if (value === void 0) {
+		findings.push({
+			file: file.rel,
+			code: "unreadable"
+		});
+		return;
+	}
+	if (comments || namesIn(value, holds)) findings.push({
+		file: file.rel,
+		code: "name"
+	});
 }
 const SCANS = "scans";
 const MAX_SCAN_RECORD_BYTES = 1048576;

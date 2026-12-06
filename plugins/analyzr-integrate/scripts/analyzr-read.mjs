@@ -330,6 +330,33 @@ function formatCompactJson(value) {
 	};
 	return `${render(value, "")}\n`;
 }
+new RegExp(/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu.source, "u");
+const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS],
+	[127344, LETTERS],
+	[127462, LETTERS],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
 //#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";

@@ -139,9 +139,37 @@ function personalDataList(warnings) {
 }
 //#endregion
 //#region src/fold.ts
-const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
-const ACUTE = /\u00b4/gu;
-const LONG_RUN = /[\p{M}\uFF9E\uFF9F]{31,}/gu;
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+const HOLDS_IGNORED = new RegExp(IGNORED.source, "u");
+const holdsIgnored = (text) => HOLDS_IGNORED.test(text);
+const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
+const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS],
+	[127344, LETTERS],
+	[127462, LETTERS],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+const LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
 const MAX_NON_STARTERS = 30;
 const CGJ = "͏";
 function streamSafe(text) {
@@ -155,12 +183,38 @@ function streamSafe(text) {
 		return out;
 	});
 }
-function visible(text, form = "NFKC") {
-	return streamSafe(text.replace(IGNORED, "").replace(ACUTE, "’")).normalize(form);
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
 }
-const FINAL_SIGMA = /\u03c2/gu;
-function folded(text) {
-	return visible(text).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(IGNORED, "");
+const FINAL_SIGMA = /ς/gu;
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
+}
+function foldings(text) {
+	const joined = folded(text);
+	if (!HOLDS_IGNORED.test(text)) return [joined];
+	const spaced = folded(text, " ");
+	return spaced === joined ? [joined] : [joined, spaced];
+}
+function visibles(text, form = "NFKC") {
+	const joined = visible(text, form);
+	if (!HOLDS_IGNORED.test(text)) return [joined];
+	const spaced = visible(text, form, " ");
+	return spaced === joined ? [joined] : [joined, spaced];
+}
+const DASHES = /[\p{Dash}\u02d7\u06d4\u2043\u2796]/gu;
+const SLASHES = /[\u1735\u2041\u2044\u2215\u2571\u27cb\u29f8\u31d3\u{1d23a}]/gu;
+const BLANKS = /[\s\u2800]+/gu;
+function contactReadings(text) {
+	const out = new Set([text]);
+	for (const form of ["NFC", "NFKC"]) for (const v of visibles(text, form)) {
+		out.add(v);
+		const spaced = v.replace(BLANKS, " ").replace(SLASHES, "/");
+		out.add(spaced.replace(DASHES, "-"));
+		out.add(spaced.replace(DASHES, " ").replace(BLANKS, " "));
+	}
+	return out;
 }
 //#endregion
 //#region src/guards.ts
@@ -7214,13 +7268,15 @@ function readFacts(text) {
 		if (typeof id !== "string" || !QUESTION_ID$1.test(id)) error(`${path}.id`, "facts-question-id", "is a question id of the guide's record (q-…)");
 		else if (answers.some((x) => x.id === id)) error(`${path}.id`, "facts-duplicate", "answers a question a second time: one answer per id");
 		let text = null;
+		const tooLong = () => error(`${path}.text`, "answer-too-long", `at most ${MAX_ANSWER_CHARS} characters, as analyzr takes an answer`);
 		if (typeof e["text"] !== "string") error(`${path}.text`, "facts-type", "must be a text");
+		else if (e["text"].trim().length > 8e3) tooLong();
 		else {
 			const t = normalizeAnswer(e["text"]);
 			if (t === "") error(`${path}.text`, "facts-empty", "must not be empty");
 			else if (/[\n\u2028\u2029]/u.test(t)) error(`${path}.text`, "facts-line-break", "one line only");
 			else if (CONTROL.test(t)) error(`${path}.text`, "control-characters", "holds control characters");
-			else if (t.length > 2e3) error(`${path}.text`, "answer-too-long", `at most ${MAX_ANSWER_CHARS} characters, as analyzr takes an answer`);
+			else if (t.length > 2e3) tooLong();
 			else text = t;
 		}
 		const cites = citesAt(e["cites"], `${path}.cites`);
@@ -7624,20 +7680,16 @@ function readGuideRecord(text) {
 }
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
-const FIXED_TOKENS = Object.values(TOKENS).map(folded);
-function wordsOf(text) {
-	return folded(text).match(WORD) ?? [];
+const FIXED_TOKENS = Object.values(TOKENS).map((t) => folded(t));
+function wordReadings(text) {
+	return foldings(text).map((f) => f.match(WORD) ?? []);
 }
-function segmentWordsOf(text, tokens) {
-	return folded(text.replace(BRACKETED, (m) => tokens.has(folded(m)) ? " " : m)).match(WORD) ?? [];
+function segmentWordsOf(text, tokens, blank = "") {
+	return folded(text.replace(BRACKETED, (m) => tokens.has(folded(m)) ? " " : m), blank).match(WORD) ?? [];
 }
 function contactDataIn(text) {
 	const kinds = new Set();
-	for (const reading of new Set([
-		text,
-		visible(text, "NFC"),
-		visible(text)
-	])) for (const w of personalDataWarnings(reading)) kinds.add(w.kind);
+	for (const reading of contactReadings(text)) for (const w of personalDataWarnings(reading)) kinds.add(w.kind);
 	return [...kinds].sort();
 }
 function maskTokens(sources) {
@@ -7646,9 +7698,10 @@ function maskTokens(sources) {
 	return out;
 }
 function holdsMaskToken(text, tokens) {
-	const f = folded(text);
-	if (!f.includes("[")) return false;
-	for (const t of tokens) if (f.includes(t)) return true;
+	for (const f of foldings(text)) {
+		if (!f.includes("[")) continue;
+		for (const t of tokens) if (f.includes(t)) return true;
+	}
 	return false;
 }
 const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
@@ -7669,26 +7722,33 @@ var ExcerptCheck = class {
 		};
 		for (const t of texts) {
 			citing(t.path);
-			const words = wordsOf(t.text);
-			for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
+			for (const words of wordReadings(t.text)) for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
 		}
 		for (const stream of streams) {
-			const words = [];
-			const owners = [];
-			for (const piece of stream) {
-				if (piece.path !== null) citing(piece.path);
-				for (const w of wordsOf(piece.text)) {
-					words.push(w);
-					owners.push(piece.path);
-				}
+			const pieces = stream.map((piece) => ({
+				path: piece.path,
+				readings: wordReadings(piece.text)
+			}));
+			const ways = pieces.reduce((n, p) => Math.max(n, p.readings.length), 1);
+			for (let way = 0; way < ways; way++) this.indexStream(pieces, way, citing);
+		}
+	}
+	indexStream(pieces, way, citing) {
+		const words = [];
+		const owners = [];
+		for (const piece of pieces) {
+			if (piece.path !== null) citing(piece.path);
+			for (const w of piece.readings[way] ?? piece.readings[0] ?? []) {
+				words.push(w);
+				owners.push(piece.path);
 			}
-			const next = new Array(words.length + 1).fill(words.length);
-			for (let i = words.length - 1; i >= 0; i--) next[i] = owners[i] === null ? next[i + 1] ?? words.length : i;
-			for (let i = 0; i + 8 <= words.length; i++) {
-				const owner = next[i] ?? words.length;
-				if (owner >= i + 8) continue;
-				this.index(words.slice(i, i + 8).join(" "), owners[owner] ?? null);
-			}
+		}
+		const next = new Array(words.length + 1).fill(words.length);
+		for (let i = words.length - 1; i >= 0; i--) next[i] = owners[i] === null ? next[i + 1] ?? words.length : i;
+		for (let i = 0; i + 8 <= words.length; i++) {
+			const owner = next[i] ?? words.length;
+			if (owner >= i + 8) continue;
+			this.index(words.slice(i, i + 8).join(" "), owners[owner] ?? null);
 		}
 	}
 	index(key, path) {
@@ -7705,6 +7765,11 @@ var ExcerptCheck = class {
 		const tokens = new Set(FIXED_TOKENS);
 		for (const t of source.tokens) tokens.add(folded(t));
 		const walked = new Set();
+		let twoWays = false;
+		for (const s of source.segments.values()) if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
+		for (const blank of twoWays ? ["", " "] : [""]) if (this.walk(source, tokens, cited, walked, blank)) return;
+	}
+	walk(source, tokens, cited, walked, blank) {
 		let carried = [];
 		let carriedAt = [];
 		for (const segment of source.segments.values()) {
@@ -7713,7 +7778,7 @@ var ExcerptCheck = class {
 				carriedAt = [];
 				continue;
 			}
-			const own = segmentWordsOf(segment.text, tokens);
+			const own = segmentWordsOf(segment.text, tokens, blank);
 			const words = carried.length === 0 ? own : [...carried, ...own];
 			const before = carriedAt;
 			const atOf = (i) => before[i] ?? segment.id;
@@ -7743,9 +7808,10 @@ var ExcerptCheck = class {
 					if (open.length === 0) this.runs.delete(key);
 					else this.runs.set(key, open);
 				}
-				if (this.runs.size === 0) return;
+				if (this.runs.size === 0) return true;
 			}
 		}
+		return false;
 	}
 };
 function excerptMessage(segment, cited) {
@@ -7848,8 +7914,10 @@ function checkNotes(text, questionIds) {
 		else if (QUESTION_ID.test(t)) error(path, "notes-question-id", "names a question id: the guide shows each id at its question");
 		else {
 			let warnings = personalDataWarnings(t);
-			if (warnings.length === 0) warnings = personalDataWarnings(visible(t, "NFC"));
-			if (warnings.length === 0) warnings = personalDataWarnings(visible(t));
+			for (const reading of contactReadings(t)) {
+				if (warnings.length > 0) break;
+				warnings = personalDataWarnings(reading);
+			}
 			const found = personalDataList(warnings);
 			if (found !== null) error(path, "notes-personal-data", `holds personal data (${found}): leave it out`);
 			else return t;

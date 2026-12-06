@@ -115,8 +115,12 @@ const RELEASES: Readonly<Record<string, string>> = {
   // fold for every comparison (src/fold.ts: ignorables dropped, NFKC, a full case fold, so `ẞ`,
   // `ß`, `SS` and `ss` and fullwidth forms compare alike, linear by the Stream-Safe Text Format)
   // in the excerpt, contact-data, mask-token and name checks and foldedName; the path walk below
-  // a workspace once with one stat per level (dev/ino); prep's own output unchanged.
-  '0.1.7': '7663eee781051eeead234c4233d7fd46e4ab6b4b560ac1d89e54f2653002f860',
+  // a workspace once with one stat per level (dev/ino); prep's own output unchanged. Round 6:
+  // what the fold drops (since then also controls, U+FFFE, U+FFFF and lone surrogates, as the
+  // renderer drops them) read both as nothing and as a space, the Latin lookalikes NFKC keeps
+  // (small capitals, negative squared letters) as their letters, a number's other dashes, slashes
+  // and blanks, an over-long answer refused before NFC, scan's walks once per folder.
+  '0.1.7': '1051dc2a56a109b2ed2b052ffa7d56d1b97eff3441ec45da07f10e78384cd36a',
 };
 
 async function pluginFiles(): Promise<string[]> {
