@@ -21,11 +21,12 @@ import { constants, existsSync, lstatSync, realpathSync, statSync, type Stats } 
 import { mkdir, open } from 'node:fs/promises';
 import path from 'node:path';
 
-import { checkoutOf, resolvedPath, WORKSPACE_FILE } from '../guards.ts';
+import { checkoutOf, resolvedPath, TRANSCRIPTS_FOLDER, WORKSPACE_FILE } from '../guards.ts';
 
 import { Refusal } from './refusal.ts';
 
-export const TRANSCRIPTS = 'transcripts';
+/** The other scripts skip it and refuse a path below it (`guards.ts`, `files.ts`). */
+export const TRANSCRIPTS = TRANSCRIPTS_FOLDER;
 export const INTERVIEWS = 'interviews';
 export const ROLES_FILE = 'roles.yaml';
 export const ROLES_PATH = `${TRANSCRIPTS}/${ROLES_FILE}`;
@@ -38,21 +39,6 @@ export const PROTECTED_FILES: readonly string[] = [ROLES_FILE, CANARY, KEY_FILE]
 
 /** `/`-separated. */
 export const posix = (p: string): string => p.split(path.sep).join('/');
-
-/**
- * A file or folder name as a case-insensitive file system (APFS, NTFS, a casefold mount) may
- * resolve it: NFC, case-folded (`ſ` and `S` fold to `s`), without a `:` stream suffix and without
- * trailing dots and spaces (Windows drops them). A heuristic for comparing names only; the
- * identity of an opened file decides ({@link protectedFiles}).
- */
-export function foldedName(name: string): string {
-  return name
-    .normalize('NFC')
-    .toUpperCase()
-    .toLowerCase()
-    .replace(/:.*$/su, '')
-    .replace(/[. ]+$/u, '');
-}
 
 /** The workspace's resolved folder. */
 export function openWorkspace(dir: string): string {

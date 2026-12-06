@@ -3,13 +3,46 @@
  * into the customer's export and never into an analyzr checkout (customer
  * data stays in the consultant's workspace); `analyzr-read.mjs`, which runs
  * without a confirmation, only files of its own kind in the workspace's
- * `reports/`.
+ * `reports/`. And where they may not look (M6 S6 D7, R57): only
+ * transcript-prep opens anything below a workspace's `transcripts/`, so the
+ * other scripts skip that folder in an export (`listExport`) and refuse a
+ * path below it, to read or to write, without naming the path
+ * ({@link inTranscripts}).
  */
-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 /** The file that marks a consultant's workspace (skill step 0). */
 export const WORKSPACE_FILE = 'analyzr-workspace.json';
+
+/**
+ * The workspace's folder of interview transcripts and notes with names, next to
+ * {@link WORKSPACE_FILE}: only transcript-prep opens anything below it (M6 S6 D7).
+ */
+export const TRANSCRIPTS_FOLDER = 'transcripts';
+
+/**
+ * Why a path below a workspace's `transcripts/` is refused, after the option
+ * or "the path" that names it: never the path itself, since a transcript's
+ * file name may hold a person's name.
+ */
+export const TRANSCRIPTS_REFUSAL =
+  "lies below a workspace's transcripts/, which only transcript-prep opens";
+
+/**
+ * A file or folder name as a case-insensitive file system (APFS, NTFS, a casefold mount) may
+ * resolve it: NFC, case-folded (`ſ` and `S` fold to `s`), without a `:` stream suffix and without
+ * trailing dots and spaces (Windows drops them). A heuristic for comparing names only: where a
+ * file is opened, the identity of the opened file decides (transcript-prep's `protectedFiles`).
+ */
+export function foldedName(name: string): string {
+  return name
+    .normalize('NFC')
+    .toUpperCase()
+    .toLowerCase()
+    .replace(/:.*$/su, '')
+    .replace(/[. ]+$/u, '');
+}
 
 /** `p` made absolute, with the symbolic links of its existing part resolved. */
 export function resolvedPath(p: string): string {
@@ -41,7 +74,7 @@ export function checkoutOf(p: string): string | null {
   }
 }
 
-/** Thrown for a target the scripts must not write to. */
+/** Thrown for a target the scripts must not write to (or, below a workspace's `transcripts/`, open at all). */
 export class PathGuardError extends Error {
   constructor(message: string) {
     super(message);
@@ -50,12 +83,66 @@ export class PathGuardError extends Error {
 }
 
 /**
- * Refuses a folder or file to write that lies inside the export or inside an
- * analyzr checkout.
+ * Whether the folder `dir` holds the workspace file, also in another spelling a
+ * case-insensitive file system takes; a folder that cannot be listed counts as one
+ * that does (refused rather than guessed).
+ */
+function holdsWorkspaceFile(dir: string): boolean {
+  try {
+    if (lstatSync(path.join(dir, WORKSPACE_FILE), { throwIfNoEntry: false }) !== undefined) {
+      return true;
+    }
+    return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
+  }
+}
+
+/** Whether a segment of the absolute `p` folds to `transcripts` right below a folder holding the workspace file. */
+function transcriptsOnTheWay(p: string): boolean {
+  for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) {
+    if (foldedName(path.basename(child)) === TRANSCRIPTS_FOLDER && holdsWorkspaceFile(dir)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True if `p` is a workspace's `transcripts/` folder or lies below it: a segment
+ * whose folded name ({@link foldedName}) is `transcripts`, right below a folder
+ * holding `analyzr-workspace.json`; on the path as given (made absolute), then
+ * with its symbolic links resolved. It lists only the folders above such a
+ * segment, never anything below it, and the path as given is decided before
+ * any of it is resolved.
+ */
+export function inTranscripts(p: string): boolean {
+  const absolute = path.resolve(p);
+  if (transcriptsOnTheWay(absolute)) return true;
+  const resolved = resolvedPath(p);
+  return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+
+/**
+ * Refuses a file or folder a script would open (`option` names it: `--existing`,
+ * `<in.bpmn>`, …) that is or lies below a workspace's `transcripts/`, without
+ * naming the path.
+ *
+ * @throws {PathGuardError} `<option> lies below a workspace's transcripts/, …`
+ */
+export function assertOutsideTranscripts(target: string, option: string): void {
+  if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+
+/**
+ * Refuses a folder or file to write that lies below a workspace's
+ * `transcripts/` (unnamed), inside the export or inside an analyzr checkout.
  *
  * @throws {PathGuardError} naming the option and the reason
  */
 export function assertWritable(target: string, option: string, exportPath: string): void {
+  assertOutsideTranscripts(target, option);
   if (isInside(target, exportPath)) {
     throw new PathGuardError(
       `${option} ${target} lies inside the export ${exportPath}: the export stays untouched; write into the workspace (bundles/, inventory/, reports/)`,

@@ -5,7 +5,8 @@
 // files the agent wrote for the names of transcripts/roles.yaml. It needs no network,
 // environment or clock (it empties its environment first: transcript/seal.ts), prints no label,
 // name or line of a transcript (refusals name codes, counts and entries), and is never
-// pre-approved: each run is the consultant's to approve. Runs from source (node
+// pre-approved: each run is the consultant's to approve. The other scripts skip transcripts/
+// and refuse a path below it (src/guards.ts, src/files.ts; D7, R57). Runs from source (node
 // tools/integrate/src/cli/transcript-prep.ts); bundled into the plugin as
 // scripts/transcript-prep.mjs with plugin 0.1.7 (S6 step 4).
 import { lstatSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { capped, formatCompactJson } from '../compact.ts';
+import { foldedName } from '../guards.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
 import { decodeUtf8 } from '../yaml.ts';
 
@@ -47,7 +49,6 @@ import { nameCheck, runScan, writeScanRecord } from '../transcript/scan.ts';
 import { seal } from '../transcript/seal.ts';
 import {
   assertWritableHere,
-  foldedName,
   inFolder,
   INTERVIEWS,
   inSyncedFolder,
