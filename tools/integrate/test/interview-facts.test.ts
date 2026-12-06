@@ -393,9 +393,10 @@ describe('reading a facts file', () => {
           'text: Plant mit dem Avis, wann welche Lieferung an die Rampe kommt.',
           'text: "Plant mit\\ndem Avis."',
         ),
-        ['processes[0].steps[0].text facts-line-break'],
+        ['processes[0].steps[0].text character'],
       ],
-      [swap('name: ERP', 'name: "E\\aRP"'), ['processes[1].systems[0].name control-characters']],
+      [swap('name: ERP', 'name: "E\\aRP"'), ['processes[1].systems[0].name character']],
+      [swap('name: ERP', 'name: "E\\tRP"'), ['processes[1].systems[0].name character']],
       [
         swap('name: ERP', `name: ${'x'.repeat(201)}`),
         ['processes[1].systems[0].name facts-too-long'],
@@ -1259,9 +1260,14 @@ describe('round 4 of the review of S6 step 4', () => {
     nothingWritten(w);
   });
 
-  it("refuses the agent's copy with an invisible mark inside its words, and a mask token so marked (EXC-VS)", async () => {
-    // T12 with a combining grapheme joiner, a variation selector and a Hangul filler in its words
-    for (const mark of ['\u034f', '\ufe00', '\u3164']) {
+  it("refuses the agent's copy with an invisible mark inside its words, a mask token and contact data so marked, as `character` (EXC-VS, round 7)", async () => {
+    // T12 with a combining grapheme joiner, a variation selector and a Hangul filler in its words:
+    // none of them is in the closed alphabet, so the text is refused before any check reads it
+    for (const [mark, name] of [
+      ['\u034f', 'U+034F'],
+      ['\ufe00', 'U+FE00'],
+      ['\u3164', 'U+3164'],
+    ] as const) {
       const marked =
         'WEICHT eine Zählung vom Bestand im ERP ab – zählen wir den Platz ein zweites Mal!'.replace(
           /(\p{L})(\p{L}+)/gu,
@@ -1273,26 +1279,25 @@ describe('round 4 of the review of S6 step 4', () => {
           `text: ${JSON.stringify(marked)}`,
         ),
       );
-      expect(codes(r.out), JSON.stringify(mark)).toEqual(['processes[1].steps[1].text excerpt']);
-      expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+      expect(codes(r.out), name).toEqual(['processes[1].steps[1].text character']);
+      expect(r.out.errors[0]?.message.startsWith(`${name} at character 2 is not written: `)).toBe(
+        true,
+      );
       nothingWritten(r.w);
     }
-    const r = await check(
-      swap(
-        'text: Zählt zu zweit, eine Person zählt und eine notiert.',
-        `text: ${JSON.stringify('Rückfrage an [Per\u034fson].')}`,
-      ),
-    );
-    expect(codes(r.out)).toEqual(['processes[1].steps[1].text mask-token']);
-    // contact data with a zero-width space inside (the sweep)
-    const hidden = await check(
-      swap(
-        'text: Zählt zu zweit, eine Person zählt und eine notiert.',
-        `text: ${JSON.stringify('Avis an lager\u200b@nordwind-handel.example')}`,
-      ),
-    );
-    expect(codes(hidden.out)).toEqual(['processes[1].steps[1].text contact-data']);
-    nothingWritten(hidden.w);
+    for (const text of [
+      'Rückfrage an [Per\u034fson].',
+      'Avis an lager\u200b@nordwind-handel.example',
+    ]) {
+      const r = await check(
+        swap(
+          'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+          `text: ${JSON.stringify(text)}`,
+        ),
+      );
+      expect(codes(r.out), JSON.stringify(text)).toEqual(['processes[1].steps[1].text character']);
+      nothingWritten(r.w);
+    }
   });
 });
 
@@ -1379,7 +1384,7 @@ describe('round 5 of the review of S6 step 4', () => {
     nothingWritten(golden.w);
   });
 
-  it('refuses a fullwidth copy of a segment, and contact data and a mask token in fullwidth forms (NFKC)', async () => {
+  it('refuses a fullwidth copy of a segment, and contact data and a mask token in fullwidth forms, as `character` (NFKC, round 7)', async () => {
     const fullwidth = (text: string): string =>
       [...text]
         .map((c) => {
@@ -1395,20 +1400,15 @@ describe('round 5 of the review of S6 step 4', () => {
         ),
       );
     // T12: „Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.“
-    const copy = await at(
+    for (const text of [
       fullwidth('Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.'),
-    );
-    expect(codes(copy.out)).toEqual(['processes[1].steps[1].text excerpt']);
-    expect(copy.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
-    nothingWritten(copy.w);
-    for (const [text, code] of [
-      ['Avis an lager＠nordwind-handel.example', 'contact-data'],
-      ['Avis telefonisch unter ０１７１ １２３４５６７', 'contact-data'],
-      ['Rückfrage an ［Person］.', 'mask-token'],
-      ['Rückfrage an ﹇Ｌａｇｅｒｌｅｉｔｕｎｇ﹈.', 'mask-token'],
-    ] as const) {
+      'Avis an lager＠nordwind-handel.example',
+      'Avis telefonisch unter ０１７１ １２３４５６７',
+      'Rückfrage an ［Person］.',
+      'Rückfrage an ﹇Ｌａｇｅｒｌｅｉｔｕｎｇ﹈.',
+    ]) {
       const r = await at(text);
-      expect(codes(r.out), text).toEqual([`processes[1].steps[1].text ${code}`]);
+      expect(codes(r.out), text).toEqual(['processes[1].steps[1].text character']);
       nothingWritten(r.w);
     }
   });
@@ -1432,32 +1432,37 @@ describe('round 6 of the review of S6 step 4', () => {
   // T12 of the golden transcript
   const T12 = 'Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.';
 
-  it('refuses a copy of a segment that writes Hangul fillers for its spaces (HF-SPACE)', async () => {
+  it('refuses a copy of a segment that writes Hangul fillers for its spaces, as `character` (HF-SPACE, round 7)', async () => {
     for (const filler of ['\u3164', '\uffa0', '\u115f', '\u1160']) {
       const r = await at(T12.replaceAll(' ', filler));
-      expect(codes(r.out), JSON.stringify(filler)).toEqual(['processes[1].steps[1].text excerpt']);
-      expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+      expect(codes(r.out), JSON.stringify(filler)).toEqual([
+        'processes[1].steps[1].text character',
+      ]);
+      expect(r.out.errors[0]?.message).toContain(' at character 7 ');
       nothingWritten(r.w);
     }
   });
 
-  it('refuses a copy in small capitals or negative squared letters, and a phone number grouped by U+2011 (LATIN-LOOKALIKE, CONTACT-SEP)', async () => {
+  it('refuses a copy in small capitals or negative squared letters as `character`, and finds a phone number grouped by U+2011, written as `-` (LATIN-LOOKALIKE, CONTACT-SEP, round 7)', async () => {
     // (every letter so written: no run of eight plain words is left)
     const small = smallCapitals(T12);
     const negative = negativeSquared(T12);
     expect(small).not.toMatch(/[a-z]/u);
     for (const copy of [small, negative]) {
       const r = await at(copy);
-      expect(codes(r.out), copy).toEqual(['processes[1].steps[1].text excerpt']);
-      expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+      expect(codes(r.out), copy).toEqual(['processes[1].steps[1].text character']);
+      expect(r.out.errors[0]?.message).toContain(' at character 1 ');
     }
+    // U+2011 is written as `-` (the write map): a phone number, as `0171-1234567` is
+    const hyphen = await at('Avis telefonisch unter 0171\u20111234567');
+    expect(codes(hyphen.out)).toEqual(['processes[1].steps[1].text contact-data']);
+    nothingWritten(hyphen.w);
     for (const text of [
-      'Avis telefonisch unter 0171\u20111234567',
       'Avis telefonisch unter 0171\u2800123\u28004567',
       'Avis telefonisch unter 089\u204412345678',
     ]) {
       const r = await at(text);
-      expect(codes(r.out), text).toEqual(['processes[1].steps[1].text contact-data']);
+      expect(codes(r.out), text).toEqual(['processes[1].steps[1].text character']);
       nothingWritten(r.w);
     }
   });
@@ -1472,13 +1477,139 @@ describe('round 6 of the review of S6 step 4', () => {
     // about 30 ms alone; the old code normalized the whole answer first, in minutes
     const { errors } = await within(2_000, () => readFacts(edit(golden)), 'a mebibyte answer');
     expect(errors.map((e) => `${e.path} ${e.code}`)).toEqual(['answers[0].text answer-too-long']);
-    // the guard refuses nothing NFC would bring within the limit: at most four units become one
-    const four = 'α\u0313\u0300\u0345';
-    expect(four.normalize('NFC')).toHaveLength(1);
+    // the guard refuses nothing NFC would bring within the limit: a listed letter is at most
+    // two units before NFC (a letter and one mark), the guard allows four
     const composed = await within(2_000, () =>
-      readFacts(edit(golden).replace(marks, four.repeat(MAX_ANSWER_CHARS))),
+      readFacts(edit(golden).replace(marks, 'a\u0308'.repeat(MAX_ANSWER_CHARS))),
     );
     expect(composed.errors).toEqual([]);
-    expect(composed.facts?.answers[0]?.text).toHaveLength(MAX_ANSWER_CHARS);
+    expect(composed.facts?.answers[0]?.text).toBe('ä'.repeat(MAX_ANSWER_CHARS));
+    // four units NFC writes as one letter outside the list: refused as `character`, not too long
+    const four = 'α\u0313\u0300\u0345';
+    const greek = await within(2_000, () =>
+      readFacts(edit(golden).replace(marks, four.repeat(MAX_ANSWER_CHARS))),
+    );
+    expect(greek.errors.map((e) => `${e.path} ${e.code}`)).toEqual(['answers[0].text character']);
   }, 300_000);
+});
+
+describe('round 7 of the review of S6 step 4: the closed alphabet', () => {
+  const STEP = 'text: Zählt zu zweit, eine Person zählt und eine notiert.';
+  const at = (text: string) => check(swap(STEP, `text: ${JSON.stringify(text)}`));
+  // T12 of the golden transcript
+  const T12 = 'Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.';
+  /** The one error `character` at the step, with the position and the code point. */
+  const refusedAt = async (text: string, position: number, codePoint: string) => {
+    const r = await at(text);
+    expect(codes(r.out), JSON.stringify(text)).toEqual(['processes[1].steps[1].text character']);
+    expect(r.out.errors[0]?.message, JSON.stringify(text)).toBe(
+      `${codePoint} at character ${position} is not written: write only letters of the Latin alphabet (with umlauts and common accents), digits, spaces and ordinary punctuation (also „ “ ‚ ‘ ’ « » – — … · ° € §), on one line`,
+    );
+    nothingWritten(r.w);
+  };
+
+  it('refuses a copy that mixes invisible characters inside its words (R6-MIXED-IGNORABLES)', async () => {
+    // the review's case: U+3164 and U+FEFF for the spaces, U+200B and BEL inside the words
+    const spaces = ['\u3164', '\ufeff'];
+    const inside = ['\u200b', '\u0007'];
+    let s = 0;
+    let n = 0;
+    const blanks = T12.replace(/ /gu, () => spaces[s++ % spaces.length] ?? '');
+    const both = blanks.replace(
+      /(\p{L})(\p{L}+)/gu,
+      (_, a: string, b: string) => `${a}${inside[n++ % inside.length]}${b}`,
+    );
+    await refusedAt(blanks, 7, 'U+3164');
+    await refusedAt(both, 2, 'U+200B');
+    await refusedAt(T12.replace('Weicht', 'W\u0007eicht'), 2, 'U+0007');
+    await refusedAt(T12.replace('ERP ', 'ERP\ufeff'), 39, 'U+FEFF');
+    // and the other invisible characters of the earlier rounds, mixed
+    const marks = ['\u200b', '\ufe0f', '\u00ad', '\u2060', '\u034f'];
+    let m = 0;
+    const mixed = T12.replace(
+      /(\p{L})(\p{L}+)/gu,
+      (_, a: string, b: string) => `${a}${marks[m++ % marks.length]}${b}`,
+    );
+    await refusedAt(mixed, 2, 'U+200B');
+  });
+
+  it('refuses the dotless i, alone and with a combining dot (R6-DOTLESS-I)', async () => {
+    await refusedAt('Die Lagerleitung prüft die Lıeferung.', 29, 'U+0131');
+    await refusedAt('Die Lagerleitung prüft die Lı\u0307eferung.', 29, 'U+0131');
+  });
+
+  it('refuses the digraph and click letters (R6-DIGRAPHS)', async () => {
+    for (const [letter, name] of [
+      ['ꜷ', 'U+A737'],
+      ['ǁ', 'U+01C1'],
+      ['ʦ', 'U+02A6'],
+      ['æ', 'U+00E6'],
+      ['œ', 'U+0153'],
+    ] as const) {
+      await refusedAt(`Die Ware geht an die R${letter}mpe.`, 23, name);
+    }
+  });
+
+  it('refuses the twins of ASCII letters with an overlay, and Ð (R6-NONASCII-TWINS)', async () => {
+    await refusedAt('Die Ware geht an die Po̸st.', 24, 'U+0338');
+    await refusedAt('Die Ware geht an die d̵ock.', 23, 'U+0335');
+    await refusedAt('Die Ware geht an Ðorđe.', 18, 'U+00D0');
+    // Đ (U+0110) is in the list: it is folded to d
+    expect(codes((await at('Die Ware geht an Đorđe.')).out)).toEqual([]);
+  });
+
+  it('refuses fullwidth forms, small capitals and a Cyrillic а, alone and in a copied segment', async () => {
+    await refusedAt('Die Ware geht an die \uff32ampe.', 22, 'U+FF32');
+    await refusedAt('Die Ware geht an die \u0280ampe.', 22, 'U+0280');
+    await refusedAt('Die W\u0430re geht an die Rampe.', 6, 'U+0430');
+    // T12 copied: fullwidth (from its first letter), in small capitals (from its first lower-case
+    // letter), and with one Cyrillic а for the first a („Bestand“, character 29)
+    const fullwidth = [...T12]
+      .map((c) => (c >= '!' && c <= '~' ? String.fromCodePoint(c.codePointAt(0)! + 0xfee0) : c))
+      .join('');
+    await refusedAt(fullwidth, 1, 'U+FF37');
+    const SMALL: Readonly<Record<string, string>> = {
+      e: '\u1d07',
+      i: '\u026a',
+      c: '\u1d04',
+      h: '\u029c',
+      t: '\u1d1b',
+      n: '\u0274',
+    };
+    await refusedAt(
+      T12.replace(/[eicthn]/gu, (c) => SMALL[c] ?? c),
+      2,
+      'U+1D07',
+    );
+    await refusedAt(T12.replace('a', '\u0430'), 29, 'U+0430');
+  });
+
+  it('still refuses a copy with ẞ for ß as an excerpt', async () => {
+    // T12 of the golden transcript says „großen“
+    const r = await at('prüft vor allem die GROẞEN Abweichungen und gibt die Korrekturen frei.');
+    expect(codes(r.out)).toEqual(['processes[1].steps[1].text excerpt']);
+    expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+    nothingWritten(r.w);
+  });
+
+  it('writes the text as checked: NFC, the space separators as spaces, the hyphens as `-`', async () => {
+    const r = await at('Prüft die Ware am Wareneingang‑Tor.');
+    expect(r.out.errors).toEqual([]);
+    const sheet = await readFile(path.join(r.w.ws, r.out.sheet?.path ?? ''), 'utf8');
+    expect(sheet).toContain('Prüft die Ware am Wareneingang-Tor.');
+    expect(sheet).not.toMatch(/[\u00a0\u202f\u2011]/u);
+  });
+
+  it('finds a phone number among other digit groups, with a slash and spaces, and a mask token with spaces in its brackets (R6-PHONE-ADJACENT, R6-SLASH-SPACING, R6-TOKEN-SPACES)', async () => {
+    for (const [text, code] of [
+      ['Rückruf an Tor 2 0171 1234567.', 'contact-data'],
+      ['Die Spedition ist unter 089 /12345678 erreichbar.', 'contact-data'],
+      ['Rückfrage an [ Person ].', 'mask-token'],
+      ['Rückfrage an [ Lagerleitung ].', 'mask-token'],
+    ] as const) {
+      const r = await at(text);
+      expect(codes(r.out), text).toEqual([`processes[1].steps[1].text ${code}`]);
+      nothingWritten(r.w);
+    }
+  });
 });

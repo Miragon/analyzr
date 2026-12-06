@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 import { renderTexts, skillFile, startPromptFile } from '../scripts/texts.ts';
+import { characterMessage } from '../src/alphabet.ts';
 import { readFacts } from '../src/interview/facts.ts';
 
 import { factsWorkspace, interview, placeFacts } from './interview-support.ts';
@@ -312,6 +313,25 @@ describe('the skill interview-facts', () => {
     );
   });
 
+  it('names the closed alphabet once in step 4, its code `character` and the cut drafts (round 7)', () => {
+    const rule =
+      'Write only letters of the Latin alphabet (with umlauts and common accents), digits and ordinary punctuation; the scripts refuse anything else as `character` and name the position.';
+    expect(flat(section('Step 4: Write the facts'))).toContain(rule);
+    expect(flat(body).split(rule)).toHaveLength(2);
+    // what the scripts say says the same
+    expect(characterMessage({ position: 1, codePoint: 'U+0131' })).toContain(
+      'write only letters of the Latin alphabet (with umlauts and common accents), digits',
+    );
+    expect(flat(section('Step 5: Scan and check'))).toContain(
+      '`character` (write that character as a plain letter or leave it out; every text on one line)',
+    );
+    const step6 = flat(section('Step 6: Drafts as told (optional)'));
+    expect(step6).toContain("Ground rule 7 and step 4's letters hold for every string.");
+    expect(step6).toContain(
+      '`text-truncated` is a text longer than the bundle writes (a name 200 characters, a documentation 2,000, a note 500): shorten it.',
+    );
+  });
+
   it('speaks German with „…“ quotes and „du“ to the consultant', () => {
     const german = [...body.matchAll(/„([^“]+)“/g)].map((m) => m[1]);
     expect(german.length).toBeGreaterThan(15);
@@ -330,6 +350,11 @@ describe('its Desktop start prompt', () => {
     expect(prompt.indexOf('Frag mich zuerst')).toBeLessThan(prompt.indexOf('Nimm nur eine Datei'));
     expect(prompt).toContain('deren erste Zeile mit `<!-- analyzr-transcript/1 · ` beginnt');
     expect(prompt).toContain('nie acht oder mehr Wörter am Stück');
+    // the closed alphabet (round 7), in item 4 with what else facts refuses
+    const item4 = prompt.split('\n').find((l) => l.startsWith('4. ')) ?? '';
+    expect(item4).toContain(
+      'Schreib nur Buchstaben des lateinischen Alphabets (mit Umlauten und den üblichen Akzenten), Ziffern und gewöhnliche Satzzeichen; die Skripte weisen jedes andere Zeichen als `character` zurück und nennen die Stelle.',
+    );
   });
 
   it('takes the guide as text, never as a file, and names the facts file in ASCII (SPEC-2, SPEC-5)', async () => {

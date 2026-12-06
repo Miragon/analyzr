@@ -16,15 +16,23 @@
  *   it, as the facts check names a citation's source it cannot resolve);
  * - the workspace is named (`workspace`), and a record of a clean scan lists each draft's
  *   current bytes (`not-scanned`: no name of the role file in it);
- * - no string of a draft holds contact data (`contact-data`), a mask token of any prepared
- *   transcript (`mask-token`) or 8 or more words in a row of a segment of any prepared
- *   transcript, cited or not (`excerpt`); a prepared transcript that cannot be read refuses the
- *   folder (`source-unreadable`), since nothing could be compared with it.
+ * - every string of a draft is written in the closed alphabet (`character`, with the position
+ *   and the code point; `../alphabet.ts`, round 7) and none is longer than the renderer writes
+ *   (`text-truncated`: a label over 200, a documentation over 2,000 characters, which the BPMN
+ *   would hold cut);
+ * - no string of a draft as the bundle writes it (the renderer's label or documentation, the
+ *   string itself elsewhere) and no id its BPMN holds ({@link renderedIds}) holds contact data
+ *   (`contact-data`), a mask token of any prepared transcript (`mask-token`) or 8 or more words in
+ *   a row of a segment of any prepared transcript, cited or not (`excerpt`); a prepared transcript
+ *   that cannot be read refuses the folder (`source-unreadable`), since nothing could be compared
+ *   with it.
  *
  * Every other spec the agent wrote (reconstructed from pictures, in any system) passes the
  * transcript checks alone when the workspace holds prepared transcripts
- * ({@link transcriptLeakProblems}: no mask token, no excerpt), so a draft from an interview
- * declared `reconstructed` takes no way round them.
+ * ({@link transcriptLeakProblems}: the closed alphabet, no cut, no mask token, no excerpt), so a
+ * draft from an interview declared `reconstructed` takes no way round them. The bundle writes such
+ * a spec, and every draft, as checked: each string `map(NFC(string))` ({@link closedSpec}), so the
+ * renderer's own cleaning changes no character the checks read.
  *
  * A problem names the spec, the YAML path, the code and, for a source or an excerpt of a source
  * the draft names in `from`, the source id or the segment (`src-…#T12`; an excerpt of another
@@ -35,6 +43,7 @@
  */
 import path from 'node:path';
 
+import { characterMessage, closedText, type Outside } from '../alphabet.ts';
 import { resolvedPath } from '../guards.ts';
 import {
   contactDataIn,
@@ -54,6 +63,8 @@ import {
 import { isOwnSourceId } from '../transcript/format.ts';
 import { Refusal } from '../transcript/refusal.ts';
 
+import { renderedIds } from './ids.ts';
+import { cleanBlock, cleanLine, MAX_NOTE_LENGTH } from './text.ts';
 import type { Spec } from './types.ts';
 
 /** The system as-told drafts are planned and bundled in, and the prefix of their keys. */
@@ -114,6 +125,8 @@ export type AsToldCode =
   | 'from-id'
   | 'unknown-source'
   | 'not-scanned'
+  | 'character'
+  | 'text-truncated'
   | 'contact-data'
   | 'mask-token'
   | 'excerpt'
@@ -127,6 +140,8 @@ export interface AsToldProblem {
   code: AsToldCode;
   /** A source id, or the segment an excerpt stands in (`src-…#T12`). */
   at?: string;
+  /** `character`: where the string leaves the closed alphabet (`../alphabet.ts`). */
+  outside?: Outside;
 }
 
 /** A spec file as the checks read it (the `SpecFile` of `bundle.ts`). */
@@ -231,6 +246,123 @@ function stringsOf(value: unknown, at = ''): [string, string][] {
   return [];
 }
 
+/** The field of a YAML path (`processes[0].nodes[1].name` → `name`, `notes[2]` → `notes`). */
+const fieldOf = (at: string): string => at.slice(at.lastIndexOf('.') + 1).replace(/\[\d+\]$/u, '');
+
+/**
+ * How the bundle writes a spec's string (`render.ts` `Texts`, `bundle.ts` `notesOf`): the labels
+ * as a line (`cleanLine`, cut at 200), the documentation as a block (`cleanBlock`, cut at 2,000),
+ * the notes as a line of the report (`cleanLine`, cut at 500), every other string as it stands
+ * (a source in an id, `externalPath` in the manifest). Line breaks only where the YAML may hold
+ * them: the documentation and the notes (a note's are written as spaces).
+ */
+const LINES: ReadonlySet<string> = new Set(['name', 'pool', 'target', 'message', 'signal']);
+const BLOCKS: ReadonlySet<string> = new Set(['documentation']);
+const NOTES: ReadonlySet<string> = new Set(['note', 'notes']);
+const FREE: ReadonlySet<string> = new Set([...BLOCKS, ...NOTES]);
+
+/** A closed string as the bundle writes it in `field` (see {@link LINES}): the text, and whether it is cut. */
+function rendered(field: string, text: string): { text: string; truncated: boolean } {
+  if (BLOCKS.has(field)) return cleanBlock(text);
+  if (NOTES.has(field)) return cleanLine(text, MAX_NOTE_LENGTH);
+  if (LINES.has(field)) return cleanLine(text);
+  return { text, truncated: false };
+}
+
+/** A string of a spec as the bundle writes it, or why it is refused. */
+interface WrittenString {
+  path: string;
+  /** As written: the renderer's label or documentation, the report's note, else `map(NFC(string))`. */
+  text: string | null;
+  outside?: Outside;
+  truncated?: boolean;
+}
+
+/** Every string of `spec` as the bundle writes it (see {@link LINES}), in the order of `stringsOf`. */
+function writtenStrings(spec: Spec): WrittenString[] {
+  return stringsOf(spec).map(([at, raw]) => {
+    const field = fieldOf(at);
+    const closed = closedText(raw, FREE.has(field));
+    if (closed.text === null) return { path: at, text: null, outside: closed.outside };
+    const written = rendered(field, closed.text);
+    return { path: at, text: written.text, truncated: written.truncated };
+  });
+}
+
+/** `value` with every string as the bundle writes it into the model: `map(NFC(string))`. */
+function closedValue(value: unknown, at: string): unknown {
+  if (typeof value === 'string') return closedText(value, FREE.has(fieldOf(at))).text ?? value;
+  if (Array.isArray(value)) return value.map((v, i) => closedValue(v, `${at}[${i}]`));
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, closedValue(v, at === '' ? k : `${at}.${k}`)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * The spec the bundle renders and lists for a draft, or a spec of the agent's beside prepared
+ * transcripts, after the checks passed (`../alphabet.ts`): every string `map(NFC(string))`, the
+ * text the checks read before the renderer's cleaning, which changes no character of it.
+ */
+export function closedSpec(spec: Spec): Spec {
+  return closedValue(spec, '') as Spec;
+}
+
+/**
+ * The ids the BPMN of `spec` at `key` holds (`ids.ts` `renderedIds`), each with the path of the
+ * element it belongs to and read with `_` and `.` as spaces (the joints of a sanitized id; a
+ * number written in ids stays a number): a flow's id joins the bodies of its ends
+ * (`Flow_<from>_<to>`), a data association's those of its node and store, and an id longer than
+ * 255 characters is cut, so neither stands in any string of the spec.
+ */
+function idTexts(spec: Spec, key: string): { path: string; text: string }[] {
+  const ids = renderedIds(spec, key);
+  const out: { path: string; text: string }[] = [];
+  const pathOfId = new Map<string, string>();
+  const add = (at: string, id: string | undefined) => {
+    if (id === undefined || id === '') return;
+    out.push({ path: at, text: id.replace(/[_.]/gu, ' ') });
+    if (!pathOfId.has(id)) pathOfId.set(id, at);
+  };
+  add('source.externalPath', ids.definitions);
+  add('source.externalPath', ids.collaboration);
+  const nodePaths = new Map<string, string>();
+  const messagePaths = new Map<string, string>();
+  spec.processes.forEach((p, i) => {
+    const at = `processes[${i}]`;
+    const own = ids.processes.get(p);
+    add(at, own?.process);
+    add(at, own?.participant);
+    add(at, own?.laneSet);
+    p.lanes.forEach((l, j) => add(`${at}.lanes[${j}]`, ids.lanes.get(l)));
+    p.dataStores.forEach((d, j) => add(`${at}.dataStores[${j}]`, ids.dataStores.get(d)));
+    p.nodes.forEach((n, j) => {
+      const nodeAt = `${at}.nodes[${j}]`;
+      const id = ids.nodes.get(n);
+      add(nodeAt, id);
+      add(nodeAt, ids.properties.get(n));
+      if (id !== undefined) nodePaths.set(id, nodeAt);
+      for (const name of [n.message, n.signal]) {
+        const line = name === null ? '' : cleanLine(name).text;
+        if (line !== '' && !messagePaths.has(line)) messagePaths.set(line, nodeAt);
+      }
+    });
+    p.flows.forEach((f, j) => add(`${at}.flows[${j}]`, ids.flows.get(f)));
+  });
+  spec.participants.forEach((pt, i) => add(`participants[${i}]`, ids.participants.get(pt)));
+  spec.messageFlows.forEach((f, i) => add(`messageFlows[${i}]`, ids.messageFlows.get(f)));
+  for (const pairs of [ids.inputs, ids.outputs]) {
+    for (const [pair, id] of pairs) add(nodePaths.get(pair.slice(0, pair.indexOf(' '))) ?? '', id);
+  }
+  for (const names of [ids.messages, ids.signals]) {
+    for (const [name, id] of names) add(messagePaths.get(name) ?? '', id);
+  }
+  for (const [semantic, di] of ids.di) add(pathOfId.get(semantic) ?? '', di);
+  return out;
+}
+
 /** A file's path below the workspace, `/`-separated (`..` when it lies outside). */
 const below = (workspace: string, absolute: string): string =>
   path.relative(workspace, resolvedPath(absolute)).split(path.sep).join('/');
@@ -307,7 +439,7 @@ export async function asToldBundleProblems(
     drafts.map((d) => ({ file: d.file, spec: d.spec, from: d.derived.from })),
     workspace,
     sources,
-    { named, contactData: true },
+    { named, contactData: true, keys },
   );
   for (const p of compared.problems) if (p.spec !== null) add({ ...p, spec: p.spec });
   return result(compared.unreadable);
@@ -322,27 +454,49 @@ interface ComparedSpec {
 
 /**
  * The strings of `specs` against every prepared transcript below the workspace's `interviews/`,
- * read one at a time (`named`: those already read): per string in order its contact data (with
- * `contactData`), a mask token of any source and an excerpt, each problem with the spec and its
- * YAML path, an excerpt's segment only when the spec names its source in `from`; and the sources
- * that cannot be read (`source-unreadable`).
+ * read one at a time (`named`: those already read): per string in order, as the bundle writes it
+ * ({@link writtenStrings}), a character outside the closed alphabet (`character`) or a cut
+ * (`text-truncated`), else its contact data (with `contactData`), a mask token of any source and
+ * an excerpt; then the same for the ids of each spec without a refused character
+ * ({@link idTexts}, at `keys`' key); each problem with the spec and its YAML path (one per path and
+ * code), an excerpt's segment only when the spec names its source in `from`; and the sources that
+ * cannot be read (`source-unreadable`).
  */
 async function compareWithTranscripts(
   specs: readonly ComparedSpec[],
   workspace: string,
   sources: InterviewSources,
-  options: { named?: ReadonlyMap<string, PreparedSource | NotPrepared>; contactData: boolean },
+  options: {
+    named?: ReadonlyMap<string, PreparedSource | NotPrepared>;
+    contactData: boolean;
+    keys: ReadonlyMap<string, string>;
+  },
 ): Promise<{ problems: AsToldProblem[]; unreadable: AsToldProblem[] }> {
   const named = options.named ?? new Map<string, PreparedSource | NotPrepared>();
   // (the excerpt check keys a text by its index: the same YAML path stands in every spec)
-  const texts = specs.flatMap((d) =>
-    stringsOf(d.spec).map(([at, text]) => ({ spec: d.file, path: at, text })),
-  );
+  const texts: {
+    spec: string;
+    path: string;
+    text: string | null;
+    outside?: Outside;
+    truncated?: boolean;
+  }[] = [];
+  for (const d of specs) {
+    const written = writtenStrings(d.spec).map((w) => ({ ...w, spec: d.file }));
+    texts.push(...written);
+    if (written.every((w) => w.text !== null)) {
+      const key = options.keys.get(d.file) ?? 'spec';
+      for (const t of idTexts(closedSpec(d.spec), key)) texts.push({ ...t, spec: d.file });
+    }
+  }
   const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
   const none: ReadonlySet<string> = new Set();
-  // (an excerpt that stands in a source its spec names names its segment there: P3b)
+  // (an excerpt that stands in a source its spec names names its segment there: P3b; a refused or
+  // cut string is no text of the check)
+  const checked = (t: (typeof texts)[number]): t is (typeof texts)[number] & { text: string } =>
+    t.text !== null && t.truncated !== true;
   const excerpts = new ExcerptCheck(
-    texts.map((t, i) => ({ path: String(i), text: t.text })),
+    texts.flatMap((t, i) => (checked(t) ? [{ path: String(i), text: t.text }] : [])),
     (p) => fromOf.get(texts[Number(p)]?.spec ?? '') ?? none,
   );
   const tokenLists: { tokens: readonly string[] }[] = [];
@@ -372,18 +526,34 @@ async function compareWithTranscripts(
   }
   const tokens = maskTokens(tokenLists);
   const problems: AsToldProblem[] = [];
+  const seen = new Set<string>();
+  const add = (p: AsToldProblem & { spec: string }) => {
+    const key = `${p.spec}\u0000${p.path}\u0000${p.code}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    problems.push(p);
+  };
   texts.forEach((t, i) => {
+    if (t.outside !== undefined) {
+      add({ spec: t.spec, path: t.path, code: 'character', outside: t.outside });
+      return;
+    }
+    if (t.truncated === true) {
+      add({ spec: t.spec, path: t.path, code: 'text-truncated' });
+      return;
+    }
+    if (t.text === null) return;
     if (options.contactData && contactDataIn(t.text).length > 0) {
-      problems.push({ spec: t.spec, path: t.path, code: 'contact-data' });
+      add({ spec: t.spec, path: t.path, code: 'contact-data' });
     }
     if (holdsMaskToken(t.text, tokens)) {
-      problems.push({ spec: t.spec, path: t.path, code: 'mask-token' });
+      add({ spec: t.spec, path: t.path, code: 'mask-token' });
     }
     const at = excerpts.found.get(String(i));
     if (at !== undefined) {
       // the segment only of a source the spec names: never a pointer to another transcript
       const cited = fromOf.get(t.spec)?.has(sourceOf(at)) === true;
-      problems.push({ spec: t.spec, path: t.path, code: 'excerpt', ...(cited ? { at } : {}) });
+      add({ spec: t.spec, path: t.path, code: 'excerpt', ...(cited ? { at } : {}) });
     }
   });
   return { problems, unreadable };
@@ -392,25 +562,32 @@ async function compareWithTranscripts(
 /**
  * The transcript checks of the specs the agent wrote that are no as-told drafts (reconstructed
  * from pictures, in any system other than `interview`): when the workspace's `interviews/` holds
- * prepared transcripts, no string of them may hold a mask token of one (`mask-token`) or 8 or
- * more words in a row of a segment (`excerpt`, naming no segment); a prepared transcript that
- * cannot be read refuses (`source-unreadable`). Contact data stays theirs to judge (a picture may
- * show a team's mailbox). `[]` without prepared transcripts.
+ * prepared transcripts, every string of them is written in the closed alphabet (`character`) and
+ * none is cut (`text-truncated`), and no string as the bundle writes it, nor an id of its BPMN
+ * (at its `planned` key), holds a mask token of one (`mask-token`) or 8 or more words in a row of
+ * a segment (`excerpt`, naming no segment); a prepared transcript that cannot be read refuses
+ * (`source-unreadable`). Contact data stays theirs to judge (a picture may show a team's mailbox).
+ * `checked`: whether the checks applied (the workspace holds prepared transcripts, or cannot list
+ * them), so the bundle writes the specs as checked (`closedSpec`); without, nothing changes.
  */
 export async function transcriptLeakProblems(
   files: readonly AsToldFile[],
   workspace: string,
   sources: InterviewSources = LOCAL_SOURCES,
-): Promise<AsToldProblem[]> {
+  planned: readonly PlannedKey[] = [],
+): Promise<{ problems: AsToldProblem[]; checked: boolean }> {
   const specs = files.flatMap((f) =>
     f.spec === null ? [] : [{ file: f.file, spec: f.spec, from: [] }],
   );
-  if (specs.length === 0) return [];
+  if (specs.length === 0) return { problems: [], checked: false };
   const resolved = resolvedPath(workspace);
   const ids = await sources.preparedIds(resolved);
-  if (ids !== 'unreadable' && ids.length === 0) return [];
-  const compared = await compareWithTranscripts(specs, resolved, sources, { contactData: false });
-  return [...compared.problems, ...compared.unreadable];
+  if (ids !== 'unreadable' && ids.length === 0) return { problems: [], checked: false };
+  const compared = await compareWithTranscripts(specs, resolved, sources, {
+    contactData: false,
+    keys: new Map(planned.map((p) => [p.spec, p.key])),
+  });
+  return { problems: [...compared.problems, ...compared.unreadable], checked: true };
 }
 
 /** What each code asks for (English, for the agent; no value of the draft). */
@@ -433,6 +610,12 @@ const HINTS: Readonly<Record<AsToldCode, (p: AsToldProblem) => string>> = {
     `the system ${AS_TOLD_SYSTEM} and the keys ${AS_TOLD_PREFIX}/… take as-told drafts only (derived.kind as-told with from, checked against the prepared transcripts): plan any other spec in another system`,
   'not-scanned': () =>
     'no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it (again after every change of the spec or the role file), then bundle again',
+  character: (p) =>
+    p.outside === undefined
+      ? 'a character outside the closed alphabet'
+      : characterMessage(p.outside, FREE.has(fieldOf(p.path))),
+  'text-truncated': () =>
+    'longer than the bundle writes it (a name or label 200 characters, a documentation 2,000, a note 500): shorten it, never let the renderer cut it',
   'contact-data': () => 'holds contact data (an e-mail address, a phone number or an IBAN)',
   'mask-token': () =>
     'holds a mask token of a prepared transcript ([Person], [Telefon], a role in brackets): write roles, in your own words',

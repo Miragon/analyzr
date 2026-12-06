@@ -12,7 +12,13 @@
  */
 import { externalIdProblem, UNSTORABLE, urlProblem } from './declared.ts';
 import { idFor, PREFIX } from './ids.ts';
-import { cleanBlock, cleanLine, MAX_DOCUMENTATION_LENGTH, MAX_LABEL_LENGTH } from './text.ts';
+import {
+  cleanBlock,
+  cleanLine,
+  MAX_DOCUMENTATION_LENGTH,
+  MAX_LABEL_LENGTH,
+  MAX_NOTE_LENGTH,
+} from './text.ts';
 import {
   NODE_TYPES,
   type DerivedKind,
@@ -51,8 +57,8 @@ export const MAX_FROM = 100;
 export const MAX_NODES = 5000;
 export const MAX_FLOWS = 10_000;
 export const MAX_PARTS = 1000;
-/** Longest note kept for the report. */
-export const MAX_NOTE_LENGTH = 500;
+/** Longest note kept for the report (`text.ts`, beside the renderer's limits). */
+export { MAX_NOTE_LENGTH } from './text.ts';
 
 const SOURCE_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const REFUSED_NAMES = new Set(['__proto__', 'constructor', 'prototype']);

@@ -27,16 +27,19 @@
  *
  * Agent-written from transcripts, so it is read as strictly as the notes file (`notes.ts`) and
  * more quietly: the shared strict YAML reader without parser messages, every key known, every
- * text on one line within its limit and without control characters. A problem names the field's
+ * text on one line within its limit and written in the closed alphabet (`../alphabet.ts`, round 7:
+ * the text kept is `map(NFC(text))`, which the checks read and the sheet and the CSV write; any
+ * other character is refused as `character` with its position and code point). A problem names the field's
  * path (`processes[0].steps[1].text`) and a code, never a value or an unknown key (both may hold
  * what a transcript said). The checks against the workspace (citations, scan record, guide,
  * contact data, mask tokens, excerpts) run in the entry (`cli/analyzr-interview.ts facts`).
  */
 import { isModelKey } from '@analyzr/contracts/paths';
 
+import { characterMessage, closedText } from '../alphabet.ts';
 import { parseStrictYaml } from '../yaml.ts';
 
-import { MAX_ANSWER_CHARS, normalizeAnswer } from './answers-csv.ts';
+import { MAX_ANSWER_CHARS } from './answers-csv.ts';
 import { parseCitation, type Citation } from './sources.ts';
 
 export const FACTS_FORMAT = 'analyzr-interview-facts/1';
@@ -157,10 +160,6 @@ function isLandscapeRef(value: string): boolean {
   );
 }
 
-/** Control characters (a tab included: every text is one line). */
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
-
 /** The keys of each entry kind, for the message of an unknown key. */
 const KEYS = {
   top: ['format', 'date', 'interviewee', 'guide', 'sources', 'processes', 'answers'],
@@ -214,22 +213,29 @@ export function readFacts(text: string): ReadFacts {
       error(path, 'facts-key', `holds an unknown key: here the keys are ${known.join(', ')}`);
     }
   };
-  /** A checked one-line text, or `null` (an error recorded). */
+  /**
+   * A checked one-line text as written (`../alphabet.ts` `closedText`: NFC and the write map, every
+   * character in the closed list, no line break), or `null` (an error recorded).
+   */
   const textAt = (v: unknown, path: string, max: number): string | null => {
     if (typeof v !== 'string') {
       error(path, 'facts-type', 'must be a text');
       return null;
     }
     // (a text of more than 4 × max UTF-16 units is too long whatever NFC composes, at most four
-    // units into one character: left as written, since ICU sorts a long run of marks in
-    // quadratic time; round 5. NFC neither adds nor removes the whitespace trim cuts.)
+    // units into one character: refused before NFC; round 5. NFC and the write map neither add
+    // nor remove the whitespace trim cuts.)
     const trimmed = v.trim();
-    const t = trimmed.length > 4 * max ? trimmed : trimmed.normalize('NFC');
-    if (t === '') error(path, 'facts-empty', 'must not be empty');
-    else if (/[\r\n\u2028\u2029]/u.test(t)) error(path, 'facts-line-break', 'one line only');
-    else if (CONTROL.test(t)) error(path, 'control-characters', 'holds control characters');
-    else if ([...t].length > max) error(path, 'facts-too-long', `at most ${max} characters`);
-    else return t;
+    if (trimmed.length > 4 * max) {
+      error(path, 'facts-too-long', `at most ${max} characters`);
+      return null;
+    }
+    const closed = closedText(trimmed);
+    if (closed.text === null) error(path, 'character', characterMessage(closed.outside));
+    else if (closed.text === '') error(path, 'facts-empty', 'must not be empty');
+    else if ([...closed.text].length > max)
+      error(path, 'facts-too-long', `at most ${max} characters`);
+    else return closed.text;
     return null;
   };
   const listAt = (v: unknown, path: string, max: number, required: boolean): unknown[] | null => {
@@ -421,18 +427,18 @@ export function readFacts(text: string): ReadFacts {
       );
     if (typeof e['text'] !== 'string') error(`${path}.text`, 'facts-type', 'must be a text');
     else if (e['text'].trim().length > 4 * MAX_ANSWER_CHARS) {
-      // (too long whatever NFC composes, at most four units into one: left unnormalized, as
-      // textAt leaves a text, since ICU sorts a long run of marks in quadratic time; round 6)
+      // (too long whatever NFC composes, at most four units into one: refused before NFC, as
+      // textAt refuses a text; round 6)
       tooLong();
     } else {
-      const t = normalizeAnswer(e['text']);
-      if (t === '') error(`${path}.text`, 'facts-empty', 'must not be empty');
-      else if (/[\n\u2028\u2029]/u.test(t))
-        error(`${path}.text`, 'facts-line-break', 'one line only');
-      else if (CONTROL.test(t))
-        error(`${path}.text`, 'control-characters', 'holds control characters');
-      else if (t.length > MAX_ANSWER_CHARS) tooLong();
-      else text = t;
+      // (as analyzr stores an answer, `normalizeAnswer`: NFC and trimmed; one line, so no CR or
+      // LF to turn into LF, and the closed list as every text)
+      const closed = closedText(e['text'].trim());
+      if (closed.text === null) {
+        error(`${path}.text`, 'character', characterMessage(closed.outside));
+      } else if (closed.text === '') error(`${path}.text`, 'facts-empty', 'must not be empty');
+      else if (closed.text.length > MAX_ANSWER_CHARS) tooLong();
+      else text = closed.text;
     }
     const cites = citesAt(e['cites'], `${path}.cites`);
     if (typeof id === 'string' && QUESTION_ID.test(id) && text !== null) {

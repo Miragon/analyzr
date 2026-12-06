@@ -158,6 +158,32 @@ export function resolvedPath(p: string): string {
   return appended(existing, missing);
 }
 
+/**
+ * {@link resolvedPath} of `dir` (absolute, as `path.resolve` leaves it), from the folder `above`
+ * lexically above it and `real`, its {@link resolvedPath}: the segments between are looked up one
+ * by one (`lstat`), so the folders of one deep chain cost one lookup each instead of a walk of
+ * the whole depth each (round 7 of the S6 step 4 review, R6-SCAN-DISTINCT-FOLDERS). The same
+ * result as {@link resolvedPath}: a segment that does not exist leaves the rest as written, as
+ * there; on a symbolic link or any other failure of a lookup it is {@link resolvedPath} itself.
+ */
+export function resolvedBelow(above: string, real: string, dir: string): string {
+  const start = above.endsWith(path.sep) ? above.length : above.length + 1;
+  if (dir.length < start) return real;
+  let out = real;
+  let missing = false;
+  for (const segment of dir.slice(start).split(path.sep)) {
+    out = appended(out, segment);
+    if (missing) continue;
+    try {
+      if (lstatSync(out).isSymbolicLink()) return resolvedPath(dir);
+    } catch (err) {
+      if (lookupFailure(err) === 'missing') missing = true;
+      else return resolvedPath(dir);
+    }
+  }
+  return out;
+}
+
 /** True if `child` is `parent` or lies below it. */
 export function isInside(child: string, parent: string): boolean {
   return isInsideResolved(resolvedPath(child), resolvedPath(parent));

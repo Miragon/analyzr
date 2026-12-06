@@ -2486,7 +2486,11 @@ the workspace resolved, none below it), not a `realpath` of every prefix (400 le
 in process, 0.7 s before; `long-arguments.test.ts` pins it in process and through `scan` of ten
 files, `facts` and `prep`); `scan` resolves its two roots once, not per target, and since round 6
 each distinct folder of its targets once, with all of that folder's targets looked up and read in
-one walk (500 targets 1,000 levels deep about 0.5 s in process, a minute before). `foldedName`, the
+one walk (500 targets 1,000 levels deep about 0.5 s in process, a minute before); since round 7
+each folder from the deepest one above it already resolved (`resolvedBelow` in `src/guards.ts`, a
+lookup per folder between; 500 targets in the distinct folders of one chain at levels 1,401 to
+1,900 about 6 s through the script, 83 s before; targets in folders of distinct deep chains still
+pay a resolution each, at most `MAX_SCAN_FILES`). `foldedName`, the
 name the guards compare (the fence of `transcripts/`, the workspace file, prep's role file), folds
 with `src/fold.ts` since round 5, so a fullwidth `ｔｒａｎｓｃｒｉｐｔｓ/` is `transcripts/` too (wider than any file system,
 erring towards the protected name).
@@ -2946,10 +2950,15 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   `contradictions` (`landscape`: a model key, optionally `#<element id>`), and `answers` (`id`
   `q-<16 hex>`); every entry with `cites`, 1 to 20 citations `src:<sourceId>#T<n>` of a source id
   `transcript-prep` writes. Read with the shared strict YAML reader without parser messages, every
-  key known, every text on one line without control characters; at most 1 MiB, 50 processes, 100
+  key known, every text on one line in the closed alphabet (`src/alphabet.ts`, since round 7 of the
+  review: ASCII printable, the letters with diacritics of Latin-1 and Latin Extended-A but `Æ æ Œ
+  œ Ĳ ĳ ŉ Ð ð Ø ø Þ þ ı ĸ ſ Ŀ ŀ Ŋ ŋ`, `ẞ`, and `„ “ ” ‚ ‘ ’ « » ‹ › – — … · ° € §`; kept as
+  `map(NFC(text))`, the map writing every space separator as a space and U+2010, U+2011, U+2012,
+  U+2212 as `-`; anything else, a line break or control included, is `character` with its
+  position and code point, never the text around it); at most 1 MiB, 50 processes, 100
   entries a list, 1,000 answers, 50 sources, 500 characters a text, 200 a name, 80 a role, 2,000 an
   answer. A problem is a field path and a code (`facts-format`, `facts-key`, `facts-type`,
-  `facts-missing`, `facts-empty`, `facts-too-long`, `facts-too-many`, `facts-line-break`,
+  `facts-missing`, `facts-empty`, `facts-too-long`, `facts-too-many`, `character`,
   `facts-duplicate`, `facts-question-id`, `facts-landscape`, `facts-date`, `facts-guide`,
   `citation-invalid`, `answer-too-long`, `answers-without-guide`, …), never a value or an unknown
   key. An example is in `reference/interviews.md`, which a test reads.
@@ -2967,26 +2976,23 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   `analyzr-transcript/1`, the folder's id, no link, read through the pinned walk:
   `unknown-source`, `source-invalid`, `unknown-segment`, `omitted-segment`), `sources` equal to the
   sources cited (`unlisted-source`, `uncited-source`); and every text against every prepared
-  transcript of the workspace, cited or not: contact data (`contact-data`, the contracts'
-  `personalDataWarnings`, since round 4 also on the text without those invisible characters, since
-  round 5 also in NFKC, so `＠` and fullwidth digits, since round 6 in every reading of
-  `contactReadings`: a dash as `-` and as a space, a slash-like sign as `/`, any blank and U+2800 as
-  a space), the fixed mask tokens and each source's own
-  (`mask-token`, found in the folded text: `[GROẞKUNDEN]`, `［Person］`), and 8 or
-  more words in a row of a transcript that are not omitted (`excerpt`; both sides folded alike by
-  the one fold of `src/fold.ts`, since round 5 of the review: format characters,
-  default-ignorable code points (the variation selectors of „❤️“ or „✔️“, the combining grapheme
-  joiner, the Hangul fillers) and enclosing marks (the keycap of „7️⃣“) dropped, since round 6 also
-  what the renderer drops (the controls that are no whitespace, U+FFFE, U+FFFF, lone surrogates),
-  and a text holding any of them read both ways, dropped and as a space (a browser draws a Hangul
-  filler as one; a segment holding them too); `´` read as `’`,
-  then NFKC (fullwidth letters and digits, the long s `ſ` and ligatures as their letters) and,
-  since round 6, the closed table `LOOKALIKES` (small capitals, negative circled and squared
-  letters, `ɡ ȷ ɑ`, modifier apostrophes, circled digits NFKC leaves), a full
-  case fold (lower, upper and lower again, so `ẞ`, `ß`, `SS` and `ss` alike; the final sigma as
-  `σ`) and NFKC again, linear by Unicode's Stream-Safe Text Format (a combining grapheme joiner
-  before the 31st mark in a row; ICU sorts a longer run in quadratic time); punctuation dropped,
-  and a word starts with a letter or a digit, so a stray mark is no word, since round 4;
+  transcript of the workspace, cited or not, each text as written (since round 7 of the review the
+  checks read exactly the closed text the sheet and the CSV write): contact data (`contact-data`,
+  the contracts' `personalDataWarnings` over the text, its blanks as one space, its en and em dash
+  as `-`, and every dash, slash and middle dot as a space, so `0171‑1234567` (written `-`),
+  `089 /12345678` and `0171·1234567` are found; and, since round 7, every sub-run of a candidate's
+  digit groups that starts and ends at a group, at most 17 digits, so `Tor 2 0171 1234567` is
+  found and `1 000 000` is not), the fixed mask tokens and each source's own (`mask-token`, in the
+  folded text, the blanks inside the brackets trimmed: `[ Person ]`, `[GROẞKUNDEN]`), and 8 or
+  more words in a row of a transcript that are not omitted (`excerpt`; both sides compared by
+  `compared` in `leaks.ts`: first the fold of open text, `src/fold.ts`, for the transcript's side
+  (rounds 4 to 6: the default-ignorable code points, controls and enclosing marks dropped and, in
+  a segment holding one, also read as a space; NFKC; the closed table `LOOKALIKES`; a full case
+  fold; linear by the Stream-Safe Text Format; a closed text keeps its words), then `plainFold` of
+  `src/alphabet.ts`: lower
+  case, every letter without its diacritics (`ẞ`, `ß` as `ss`, `Ł` as `l`) and `ae`, `oe`, `ue` as
+  `a`, `o`, `u`, so „Müller“, „Mueller“ and „MÜLLER“ compare alike; punctuation dropped, and a word
+  starts with a letter or a digit;
   `text-fold.test.ts` checks the fold over every code point; square brackets are punctuation in
   the agent's text, while a segment drops only its own mask tokens, and only in ASCII brackets
   (so „［Person］“ in a segment stays words), so a bracketed excerpt or a copy of a bracketed
@@ -3025,12 +3031,21 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   every check holds, each problem `<spec>: <path>: <code> (<hint>)` without a value: `mixed`,
   `system`, `key`, `workspace`, `external-id` (no `source.externalId` or `url`), `llm-model`,
   `from-empty`, `from-id`, `unknown-source`, `not-scanned` (a clean scan of the draft's current
-  bytes), `contact-data`, `mask-token`, `excerpt` (against every prepared transcript, read across
-  its segments as in `facts`; the segment where the run starts named only when the draft's `from`
-  names its source), `not-as-told` and `source-unreadable`.
+  bytes), `character` (every string in the closed alphabet of `facts`, line breaks only in a
+  documentation or a note), `text-truncated` (since round 7 of the review an error, not a loss: a
+  label over 200, a documentation over 2,000, a note over 500 characters), `contact-data`,
+  `mask-token`, `excerpt` (against every prepared transcript, read across its segments as in
+  `facts`; the segment where the run starts named only when the draft's `from` names its source),
+  `not-as-told` and `source-unreadable`. The checks read each string as the bundle writes it: a
+  label through `cleanLine`, a documentation through `cleanBlock`, a note as the report's line,
+  every other string as closed; and every id of its BPMN (`renderedIds` of `spec/ids.ts`, `_` and
+  `.` read as spaces), since a flow's id joins its ends' sources (`Flow_<from>_<to>`) and a long
+  id is cut. The bundle renders each draft as checked (`closedSpec`: every string `map(NFC(…))`).
   Every other spec the agent wrote (no `recorded`, so not a converter's) is compared with the
-  prepared transcripts too, for mask tokens and excerpts: `transcript-leak` with the same
-  problems; contact data in a picture's spec stays the consultant's to judge. The manifest declares `derived {kind: as-told, converter: null, llmModel,
+  prepared transcripts too, when the workspace holds any: `transcript-leak` with `character`,
+  `text-truncated`, `mask-token` and `excerpt`, and the bundle writes it as checked; contact data
+  in a picture's spec stays the consultant's to judge, and without prepared transcripts a
+  picture's spec is bundled as in 0.1.6 (cut texts a loss). The manifest declares `derived {kind: as-told, converter: null, llmModel,
   from}`; stdout adds `counts.asTold` and `manifestSha256` (the sha256 of `analyzr-import.json`,
   which pins each file's sha256, so the preview reports a draft changed since `bundle` as
   `manifest-sha-mismatch`). The server gives the imported model the trust `{class: derived,
@@ -6196,8 +6211,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   and the Markdown (equal, every id once, in analyzr's order) and of the CSV's first group (every id
   once, all from the list); two groups in the list's order; a label refused with exit 2; D1).
 - M6 S6 step 4 "the fact sheet and the as-told drafts" (plugin 0.1.7): `tools/integrate/test`
-  (940 tests after round 6 of the review, 923 after round 5, 903 after round 4, 889 after round 3, 875 after round 2, 861 with the review fixes, 842 at the release commit,
-  747 before at step 3's head; 40 files) `interview-sources.test.ts` (new:
+  (971 tests after round 7 of the review, 940 after round 6, 923 after round 5, 903 after round 4, 889 after round 3, 875 after round 2, 861 with the review fixes, 842 at the release commit,
+  747 before at step 3's head; 41 files) `interview-sources.test.ts` (new:
   `parseCitation` on own source ids only, `readPrepared` and `scannedFor` with every refusal, a
   forged, renamed or stale scan record, a linked `interviews/<id>`, a `transcripts/` with mode 000
   and a pipe never touched, the excerpt, token and contact-data checks naming a path and a segment
@@ -6299,7 +6314,20 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   controls inside words, small capitals and negative squared letters, modifier apostrophes and a
   number's other separators (unit tests, facts and as-told bundles, the guide's notes), the scan's
   name check so written, a mebibyte answer within 2 s, and 500 scan targets 1,000 levels deep in
-  process and through `scan` (M6 §8 "Round 6 of the review").
+  process and through `scan` (M6 §8 "Round 6 of the review"). Round 7 adds 31 tests, each
+  regression test failing on the round-6 code: `alphabet.test.ts` (new: the list, each letter of
+  Latin-1 and Latin Extended-A decided; the write map over all of Unicode; every code point from
+  U+0000 to U+10FFFF and every lone surrogate through `closedText`, refused exactly when
+  `map(NFC(it))` leaves the list, at its position; all of them in facts files read in process,
+  about 50 s alone, the round-6 reader taking 1,113,737 of the 1,113,804 outside the list; a
+  sample of 200 through the bundled script; `cleanLine` and `cleanBlock` the identity on closed
+  text; `plainFold`), one refusal each of R6-MIXED-IGNORABLES, R6-DOTLESS-I, R6-DIGRAPHS,
+  R6-NONASCII-TWINS, fullwidth, small capitals and a Cyrillic `а` in `facts`, the ẞ copy still an
+  `excerpt`, the phone number among digit groups, after a spaced slash, the mask token with
+  spaces, the `PHONE_CANDIDATE` copy pinned to the contracts', `text-truncated`, a flow's id
+  joining eight words of a segment, the bundle writing NFC, `renderedIds` against the rendered
+  XML, and 400 scan targets in the distinct folders of one chain (M6 §8 "Round 7 of the
+  review"); the round-4 to round-6 tests of the agent's texts now expect `character`.
 
 ## CI
 

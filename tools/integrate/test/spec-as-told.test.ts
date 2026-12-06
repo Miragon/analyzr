@@ -56,18 +56,21 @@ describe('the source ids of the as-told checks', () => {
 });
 
 describe('the excerpt rule', () => {
-  it('compares words after NFC and case folding, without punctuation, invisible characters and mask tokens', () => {
+  it('compares words after NFC, case and diacritics folding, without punctuation, invisible characters and mask tokens', () => {
     expect(wordsOf('Gezählt wird – in ZWEIERTEAMS; „einer“ zählt.')).toEqual([
-      'gezählt',
+      'gezahlt',
       'wird',
       'in',
       'zweierteams',
       'einer',
-      'zählt',
+      'zahlt',
     ]);
-    expect(wordsOf('Gezählt Zweier\u00adteams STRASSE Straße')).toEqual([
-      'gezählt',
+    // (round 7: ä, ae and a alike, ß and ss alike)
+    expect(wordsOf('Gezählt Gezaehlt Zweier\u00adteams STRASSE Straße STRAẞE')).toEqual([
+      'gezahlt',
+      'gezahlt',
       'zweierteams',
+      'strasse',
       'strasse',
       'strasse',
     ]);

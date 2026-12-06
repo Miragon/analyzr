@@ -211,6 +211,13 @@ describe('the generated texts', () => {
       expect(paragraph, code).toContain(`- \`${code}\`: `);
     }
     expect(paragraph).toContain('Write that string again in your own words.');
+    // the closed alphabet of round 7, where the transcript-leak checks apply
+    expect(paragraph).toContain(
+      'There, write only letters of the Latin alphabet (with umlauts and common accents), digits and ordinary punctuation; the scripts refuse anything else as `character` and name the position.',
+    );
+    expect(paragraph).toContain(
+      'A text longer than the bundle writes (a name 200 characters, a documentation 2,000, a note 500) is refused as `text-truncated`: shorten it.',
+    );
     expect(paragraph).toContain(
       'A placeholder in square brackets such as `[Nummer]` is a mask token there, even when the picture shows it: write it without brackets („Bestellnummer“).',
     );

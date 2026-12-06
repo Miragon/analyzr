@@ -1,19 +1,23 @@
-// The shared fold of the checks (src/fold.ts; rounds 5 and 6 of the review of M6 S6 step 4):
-// what the excerpt, mask-token and contact-data checks, the scan's name check and the guards' file
-// names compare. Proved over all of Unicode rather than chased one character at a time: for every
-// code point the fold does not care how it is written (NFKC, upper or lower case) or which
-// invisible character stands next to it, and it is a fold (folding again changes nothing); every
-// character it drops is read both as nothing and as a space, and the renderer writes no word the
-// checks did not read; the Latin lookalikes read as their letters, closed under case; and a
-// number's separators a reader reads are read as the shared check's. And it stays linear: no more
-// than 30 marks in a row reach ICU's normalizer, which sorts a longer run in quadratic time.
+// The fold of open text (src/fold.ts; rounds 5 and 6 of the review of M6 S6 step 4): what the
+// prepared transcripts' side of the excerpt check, the scan's name check, the guide's notes and
+// the guards' file names compare (since round 7 the agent's interview texts are written in the
+// closed alphabet instead, alphabet.test.ts). Proved over all of Unicode rather than chased one
+// character at a time: for every code point the fold does not care how it is written (NFKC, upper
+// or lower case) or which invisible character stands next to it, and it is a fold (folding again
+// changes nothing); every character it drops is read both as nothing and as a space; the Latin
+// lookalikes read as their letters, closed under case; and a number's separators a reader reads
+// are read as the shared check's in the notes, and written as `-` or refused in the agent's texts.
+// And it stays linear: no more than 30 marks in a row reach ICU's normalizer, which sorts a longer
+// run in quadratic time.
+import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 import { describe, expect, it } from 'vitest';
 
+import { closedText } from '../src/alphabet.ts';
 import {
   contactReadings,
   DASHES,
   folded,
-  foldings,
+  holdsIgnored,
   IGNORED,
   LOOKALIKES,
   PRE,
@@ -22,8 +26,7 @@ import {
   visibles,
 } from '../src/fold.ts';
 import { foldedName } from '../src/guards.ts';
-import { contactDataIn, wordReadings, wordsOf } from '../src/interview/leaks.ts';
-import { cleanBlock, cleanLine } from '../src/spec/text.ts';
+import { compared, contactDataIn, wordsOf } from '../src/interview/leaks.ts';
 
 import { within } from './support.ts';
 
@@ -191,7 +194,7 @@ describe('the fold over all of Unicode (round 5)', () => {
   }, 120_000);
 });
 
-describe('the fold over all of Unicode (round 6): both ways, the renderer, lookalikes, separators', () => {
+describe('the fold over all of Unicode (round 6): both ways, lookalikes, separators', () => {
   /** The lone surrogates, each a string of its own (a YAML escape can write one). */
   const LONE = Array.from({ length: 0x800 }, (_, i) => String.fromCharCode(0xd800 + i));
 
@@ -200,7 +203,8 @@ describe('the fold over all of Unicode (round 6): both ways, the renderer, looka
     for (const d of [...IGNORABLES, ...LONE]) {
       const text = `Wir${d}prüfen`;
       for (const [what, got, want] of [
-        ['foldings', foldings(text), ['wirprüfen', 'wir prüfen']],
+        ['folded', [folded(text), folded(text, ' ')], ['wirprüfen', 'wir prüfen']],
+        ['holdsIgnored', holdsIgnored(text), true],
         ['visibles', visibles(text), ['Wirprüfen', 'Wir prüfen']],
         ['visibles NFC', visibles(text, 'NFC'), ['Wirprüfen', 'Wir prüfen']],
       ] as const) {
@@ -211,35 +215,17 @@ describe('the fold over all of Unicode (round 6): both ways, the renderer, looka
     }
     expect(failures).toEqual([]);
     // a text without any is read one way
-    expect(foldings('Wir prüfen')).toEqual(['wir prüfen']);
-    // the fillers HarfBuzz draws as blanks (it hides every other default-ignorable code point)
+    expect(holdsIgnored('Wir prüfen')).toBe(false);
+    expect(visibles('Wir prüfen')).toEqual(['Wir prüfen']);
+    // the fillers HarfBuzz draws as blanks (it hides every other default-ignorable code point),
+    // as the transcripts' side of the excerpt check compares them (round 7: plain folded too)
     for (const d of ['\u115f', '\u1160', '\u3164', '\uffa0', '\u{1bca0}', '\u{1bca3}']) {
-      expect(foldings(`ERIKA${d}MUSTERMANN`), hex(d.codePointAt(0) ?? 0)).toEqual([
-        'erikamustermann',
-        'erika mustermann',
-      ]);
+      expect(
+        [compared(`ERIKA${d}MÜLLER`), compared(`ERIKA${d}MÜLLER`, ' ')],
+        hex(d.codePointAt(0) ?? 0),
+      ).toEqual(['erikamuller', 'erika muller']);
     }
   });
-
-  it('writes no word into the BPMN that the checks did not read: every code point through cleanLine and cleanBlock (CTRL-RENDER)', () => {
-    const failures: string[] = [];
-    const key = (words: readonly string[]) => words.join(' ');
-    const check = (cp: number, c: string) => {
-      const raw = `Wir${c}prüfen die${c}Ware`;
-      const read = new Set(wordReadings(raw).map(key));
-      for (const [what, rendered] of [
-        ['label', cleanLine(raw).text],
-        ['documentation', cleanBlock(raw).text],
-      ] as const) {
-        if (!read.has(key(wordsOf(rendered))) && failures.length < 20) {
-          failures.push(`${hex(cp)} ${what}`);
-        }
-      }
-    };
-    for (const [cp, c] of codePoints()) check(cp, c);
-    for (const c of LONE) check(c.charCodeAt(0), c);
-    expect(failures).toEqual([]);
-  }, 180_000);
 
   it('reads the Latin lookalikes as the letters, digits and punctuation they show, closed under case (LATIN-LOOKALIKE)', () => {
     const failures: string[] = [];
@@ -276,11 +262,21 @@ describe('the fold over all of Unicode (round 6): both ways, the renderer, looka
     expect(visible('ᴍᴜꜱᴛᴇʀᴍᴀɴɴ', 'NFC')).toBe('ᴍᴜꜱᴛᴇʀᴍᴀɴɴ');
   });
 
-  it('reads the dashes, slashes and blanks a reader reads in a number as the shared check’s, over all of Unicode (CONTACT-SEP)', () => {
+  it('reads the dashes, slashes and blanks a reader reads in a number as the shared check’s in the notes, and writes them as `-` or refuses them in the agent’s texts, over all of Unicode (CONTACT-SEP)', () => {
     const DASH = new RegExp(`^${DASHES.source}$`, 'u');
     const SLASH = new RegExp(`^${SLASHES.source}$`, 'u');
+    /** Whether the guide's notes check finds a phone number in `text` (`notes.ts`). */
+    const inNotes = (text: string) =>
+      [...contactReadings(text)].some((r) =>
+        personalDataWarnings(r).some((w) => w.kind === 'phone'),
+      );
+    /** Whether the agent's `text` is refused, or written with a phone number the check finds. */
+    const inAgentText = (text: string) => {
+      const closed = closedText(text);
+      return closed.text === null || contactDataIn(closed.text).includes('phone');
+    };
     const failures: string[] = [];
-    const counts = { dash: 0, slash: 0, blank: 0 };
+    const counts = { dash: 0, slash: 0, blank: 0, written: 0 };
     for (const [cp, c] of codePoints()) {
       let text: string | null = null;
       if (DASH.test(c)) {
@@ -293,14 +289,17 @@ describe('the fold over all of Unicode (round 6): both ways, the renderer, looka
         counts.blank++;
         text = `Ruf an: 0171${c}123${c}4567.`;
       }
-      if (text !== null && !contactDataIn(text).includes('phone') && failures.length < 20) {
-        failures.push(hex(cp));
-      }
+      if (text === null) continue;
+      if (closedText(text).text !== null) counts.written++;
+      if ((!inNotes(text) || !inAgentText(text)) && failures.length < 20) failures.push(hex(cp));
     }
     expect(failures).toEqual([]);
     expect(counts.dash).toBeGreaterThan(25);
     expect(counts.slash).toBe(9);
     expect(counts.blank).toBeGreaterThan(4_000);
+    // written: the ASCII ones, the en and em dash, the four hyphens of the write map, the space
+    // separators (as spaces); everything else is refused
+    expect(counts.written).toBeLessThan(40);
     // the review's: U+2011 (some models write it in numbers), the minus sign, the division slash,
     // the Braille blank; an IBAN in groups of a dash or a blank
     for (const text of [
@@ -310,11 +309,16 @@ describe('the fold over all of Unicode (round 6): both ways, the renderer, looka
       'Die Spedition ist unter 0171\u2800123\u28004567 erreichbar.',
       'Ruf an: ⓿❶❼❶ ❶❷❸❹❺❻❼',
     ]) {
-      expect(contactDataIn(text), text).toEqual(['phone']);
+      expect(inNotes(text), text).toBe(true);
     }
     for (const sep of ['-', '\u2011', '\u2800', '\u3164']) {
       const iban = `Zahlung an DE89${sep}3704${sep}0044${sep}0532${sep}0130${sep}00.`;
-      expect(contactDataIn(iban), JSON.stringify(sep)).toEqual(['iban']);
+      expect(
+        [...contactReadings(iban)].some((r) =>
+          personalDataWarnings(r).some((w) => w.kind === 'iban'),
+        ),
+        JSON.stringify(sep),
+      ).toBe(true);
     }
     // no number stays no number
     for (const text of [
@@ -322,7 +326,7 @@ describe('the fold over all of Unicode (round 6): both ways, the renderer, looka
       'Seite 12 – 14 und Regal 3\u22154',
       'Die Spedition schickt ein Lieferavis.',
     ]) {
-      expect(contactDataIn(text), text).toEqual([]);
+      expect(inNotes(text), text).toBe(false);
     }
     expect(contactReadings('abc')).toEqual(new Set(['abc']));
   });

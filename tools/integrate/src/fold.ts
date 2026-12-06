@@ -1,18 +1,22 @@
 /**
- * How the checks compare text (plugin 0.1.7, rounds 5 and 6 of the review of M6 S6 step 4): one
- * fold for every comparison of what an agent wrote with the prepared transcripts, the mask tokens
- * or the role file's names, and of a file name with the names the guards protect. Two strings a
- * reader reads as the same words fold alike, so no check can be passed by writing them in other
- * code points: invisible characters, compatibility forms (fullwidth letters and digits, `＠`,
- * `［`, the long s `ſ`, ligatures), case (`ẞ`, `ß`, `SS` and `ss` included) and the Latin
- * lookalikes no compatibility form covers (small capitals, negative circled letters and digits).
- * Every class is a rule of Unicode's own data, never a character the review happened to name.
+ * How the checks read text that is not written in the closed alphabet (plugin 0.1.7, rounds 5
+ * and 6 of the review of M6 S6 step 4): the prepared transcripts (the transcript side of the
+ * excerpt and mask-token checks, `interview/leaks.ts`), the files the scan reads for the role
+ * file's names (`transcript/scan.ts`), the guide's notes (`interview/notes.ts`, contact data) and
+ * the file names the guards protect (`guards.ts`). Since round 7 the agent's texts that leave the
+ * workspace are closed instead (`alphabet.ts`): what this module reads two ways or through NFKC
+ * cannot stand in them, so no check of them depends on it beyond lower case. Two strings a reader
+ * reads as the same words fold alike: invisible characters, compatibility forms (fullwidth letters
+ * and digits, `＠`, `［`, the long s `ſ`, ligatures), case (`ẞ`, `ß`, `SS` and `ss` included) and
+ * the Latin lookalikes no compatibility form covers (small capitals, negative circled letters and
+ * digits). Every class is a rule of Unicode's own data, never a character the review happened to
+ * name.
  *
  * - {@link IGNORED}: what the fold drops (format characters, default-ignorable code points,
  *   enclosing marks, and since round 6 what the renderer drops: controls, U+FFFE, U+FFFF and lone
  *   surrogates). Some of them are drawn as a blank by some readers (a Hangul filler in a browser,
  *   a control as a box), so each is read **both ways**: as nothing and as a space
- *   ({@link foldings}, {@link visibles}; round 6, HF-SPACE and CTRL-RENDER).
+ *   ({@link folded}'s `blank`, {@link visibles}; round 6, HF-SPACE and CTRL-RENDER).
  * - {@link visible}: drops {@link IGNORED} (or reads it as a space), reads the apostrophes NFKC
  *   would split into a space and an accent as `’` ({@link PRE}), then NFKC (Unicode's
  *   compatibility composition) and the {@link LOOKALIKES}. It keeps the case: the contact-data
@@ -43,7 +47,7 @@
  * (CTRL-RENDER): what the renderer drops from every label and documentation before it writes BPMN
  * (`spec/text.ts` `cleanLine`, `cleanBlock`): the controls that are no whitespace, the
  * noncharacters U+FFFE and U+FFFF and lone surrogates, so the checks read what the BPMN holds.
- * Each is read both as nothing and as a space ({@link foldings}).
+ * Each is read both as nothing and as a space (`blank`, {@link visibles}).
  */
 export const IGNORED =
   /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
@@ -51,7 +55,7 @@ export const IGNORED =
 /** Whether a text holds a character of {@link IGNORED} (not global: no `lastIndex`). */
 const HOLDS_IGNORED = new RegExp(IGNORED.source, 'u');
 
-/** Whether `text` holds a character of {@link IGNORED}, so {@link foldings} reads it two ways. */
+/** Whether `text` holds a character of {@link IGNORED}, so a caller reads it two ways (`blank`). */
 export const holdsIgnored = (text: string): boolean => HOLDS_IGNORED.test(text);
 
 /**
@@ -186,22 +190,12 @@ export function folded(text: string, blank: Blank = ''): string {
 }
 
 /**
- * The ways the checks read `text` (round 6, HF-SPACE): {@link folded}, and when it holds a
- * character of {@link IGNORED}, also with each of them as a space. A reader sees one or the
- * other: a browser draws a Hangul filler as a blank (HarfBuzz hides every other default-ignorable
- * code point, but not U+115F, U+1160, U+3164, U+FFA0 and U+1BCA0–U+1BCA3, as Uniscribe draws
- * them), a terminal a control as nothing or as a box, the renderer drops the controls and writes
- * U+FEFF as a space. Words in place of spaces („Erika\u3164Mustermann“) are found in the second,
- * words split inside („Mus\u0007termann“) in the first. One or two strings.
+ * {@link visible} both ways (round 6, HF-SPACE): as written without the characters of
+ * {@link IGNORED} and, when it holds one, also with each of them as a space. A reader sees one
+ * or the other: a browser draws a Hangul filler as a blank (HarfBuzz hides every other
+ * default-ignorable code point, but not U+115F, U+1160, U+3164, U+FFA0 and U+1BCA0–U+1BCA3), a
+ * terminal a control as nothing or as a box. One or two strings.
  */
-export function foldings(text: string): string[] {
-  const joined = folded(text);
-  if (!HOLDS_IGNORED.test(text)) return [joined];
-  const spaced = folded(text, ' ');
-  return spaced === joined ? [joined] : [joined, spaced];
-}
-
-/** {@link visible} both ways, as {@link foldings} reads {@link folded}: one or two strings. */
 export function visibles(text: string, form: 'NFKC' | 'NFC' = 'NFKC'): string[] {
   const joined = visible(text, form);
   if (!HOLDS_IGNORED.test(text)) return [joined];
@@ -224,7 +218,8 @@ export const SLASHES = /[\u1735\u2041\u2044\u2215\u2571\u27cb\u29f8\u31d3\u{1d23
 const BLANKS = /[\s\u2800]+/gu;
 
 /**
- * The readings of `text` the contact-data checks look at (round 6, CONTACT-SEP): as written, as
+ * The readings of `text` the contact-data check of the guide's notes looks at (round 6,
+ * CONTACT-SEP; the agent's closed texts take `interview/leaks.ts` `contactReadings`): as written, as
  * a reader sees it ({@link visibles}, in NFC and in NFKC, so without invisible characters and in
  * their compatibility forms: „lager＠…“, „０１７１ …“), and each of those with the separators a
  * reader reads in a number as the shared check's ASCII ones: blanks as one space, slashes as `/`,

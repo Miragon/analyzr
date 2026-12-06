@@ -12,9 +12,11 @@
 // costs the export and output guards one walk, not one per workspace. Round 5 (LEX-CUBIC): the
 // lexical walk to a workspace a few hundred folders deep costs one lookup per folder, not a
 // `realpath` of every prefix. Round 6 (SCAN-TARGETS): many scan targets in one deep folder cost
-// one walk per folder, not walks of the whole depth per target.
+// one walk per folder, not walks of the whole depth per target. Round 7 (R6-SCAN-DISTINCT-FOLDERS):
+// targets in the distinct folders of one deep chain cost one lookup per folder to resolve, not a
+// resolution of the whole depth each.
 import { spawn } from 'node:child_process';
-import { cp, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -36,6 +38,7 @@ import {
   inTranscripts,
   isInside,
   PathGuardError,
+  resolvedBelow,
   resolvedPath,
   workspacesAbove,
 } from '../src/guards.ts';
@@ -907,4 +910,74 @@ describe('many scan targets in a deep folder cost one walk per folder (round 6, 
       ),
     ).rejects.toMatchObject({ code: 'scan-outside' });
   }, 300_000);
+});
+
+describe('scan targets in the distinct folders of one deep chain cost one lookup per folder (round 7, R6-SCAN-DISTINCT-FOLDERS)', () => {
+  const fixtureRoles = roles(FIXTURE_ROLES);
+  const holds = nameCheck(new TermIndex(buildTerms(fixtureRoles).terms), fixtureRoles);
+
+  /** A workspace with a chain of `depth` folders `a` below interviews/facts/, a file in each of the last `files`. */
+  async function chainWorkspace(depth: number, files: number) {
+    const { ws } = await deepWorkspace(0, 0);
+    let dir = path.join(ws, 'interviews', 'facts');
+    const targets: string[] = [];
+    const folders: string[] = [];
+    for (let i = 1; i <= depth; i++) {
+      dir = path.join(dir, 'a');
+      folders.push(dir);
+      if (i > depth - files) targets.push(path.join(dir, 'f.facts.yaml'));
+    }
+    await mkdir(dir, { recursive: true });
+    for (const t of targets) await writeFile(t, 'format: analyzr-interview-facts/1\n');
+    return { ws, targets, folders };
+  }
+
+  it('in process: 400 targets at levels 601 to 1,000 of one chain (the old code about half a minute)', async () => {
+    const chain = await chainWorkspace(1_000, 400);
+    // alone about half a second: the roots resolved once, each folder from the one above it
+    const scanned = await within(5_000, () => runScan(chain.ws, chain.targets, holds), 'runScan');
+    expect(scanned.findings).toEqual([]);
+    expect(scanned.files).toHaveLength(400);
+  }, 120_000);
+
+  it('in process: resolves as resolvedPath does, through links, missing folders and a file on the way', async () => {
+    const root = await realpath(await tempDir());
+    const base = path.join(root, 'w', 'x', 'y');
+    await mkdir(path.join(base, 'z'), { recursive: true });
+    await mkdir(path.join(root, 'anders', 'tief'), { recursive: true });
+    await writeFile(path.join(base, 'datei'), 'x');
+    await symlink(path.join(root, 'anders'), path.join(base, 'link'));
+    await symlink('z', path.join(base, 'kurz'));
+    const above = path.join(root, 'w');
+    for (const dir of [
+      above,
+      path.join(base, 'z'),
+      path.join(base, 'link', 'tief'),
+      path.join(base, 'kurz'),
+      path.join(base, 'fehlt', 'auch', 'nicht'),
+      path.join(base, 'datei', 'darunter'),
+      path.join(base, 'link', 'fehlt', 'tiefer'),
+    ]) {
+      expect(resolvedBelow(above, resolvedPath(above), dir), dir).toBe(resolvedPath(dir));
+    }
+  });
+
+  it('in process: a link on the chain is refused as before', async () => {
+    const chain = await chainWorkspace(40, 20);
+    // the 30th folder a link to a folder outside the workspace, the 25th one to its sibling
+    const outside = await realpath(await tempDir());
+    const thirtieth = chain.folders[29] ?? '';
+    await cp(thirtieth, path.join(outside, 'kopie'), { recursive: true });
+    await rm(thirtieth, { recursive: true });
+    await symlink(path.join(outside, 'kopie'), thirtieth);
+    await expect(runScan(chain.ws, chain.targets, holds)).rejects.toMatchObject({
+      code: 'scan-outside',
+    });
+    const fresh = await chainWorkspace(40, 20);
+    const twentyFifth = fresh.folders[24] ?? '';
+    await cp(twentyFifth, `${twentyFifth}-b`, { recursive: true });
+    await rm(twentyFifth, { recursive: true });
+    await symlink('a-b', twentyFifth);
+    await expect(runScan(fresh.ws, fresh.targets, holds)).rejects.toMatchObject({ code: 'link' });
+  });
 });

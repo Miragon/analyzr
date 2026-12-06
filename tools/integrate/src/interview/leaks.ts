@@ -4,13 +4,16 @@
  * numbers, IBANs; `@analyzr/contracts/personal-data`), the mask tokens of the prepared
  * transcripts (`[Person]`, `[Telefon]`, `[Lagerleitung]` …: a token in a text means a masked
  * passage was copied), and verbatim excerpts: a run of {@link EXCERPT_WORDS} or more words that
- * also stands in a prepared transcript, compared after the shared fold (`../fold.ts`: invisible
- * characters and enclosing marks dropped, NFKC, a full case fold) and dropping punctuation
- * ("transcripts and excerpts never enter analyzr", M6 §5); both sides are folded alike before they
- * split into words, and a word starts with a letter or a digit, so an emoji's selector or keycap
- * is no word (round 4, EXC-VS; round 5: one fold for every check, `ẞ` as `ss`, fullwidth forms as
- * their letters; round 6: both sides are read both ways, the characters the fold drops as nothing
- * and as a space, `../fold.ts` `foldings`, and Latin lookalikes as their letters).
+ * also stands in a prepared transcript, compared after one fold of both sides ({@link compared})
+ * and dropping punctuation ("transcripts and excerpts never enter analyzr", M6 §5).
+ *
+ * Round 7: the agent's texts reach these checks as written, in the closed alphabet
+ * (`../alphabet.ts`: the facts file and the bundle refuse anything else as `character` and pass
+ * `map(NFC(text))`, the renderer's output for a draft), so they are read one way. The prepared
+ * transcripts keep any script: their side still reads through `../fold.ts` (invisible characters
+ * dropped and, in a segment that holds one, also read as a space; NFKC; a full case fold; the
+ * Latin lookalikes), and both sides then take the plain fold (`plainFold`: no diacritics, `ß` as
+ * `ss`, `ae`, `oe`, `ue` as their vowel). A word starts with a letter or a digit.
  * A transcript is read as one stream of words: its segments that were not omitted, in order, so a
  * run reaches across the pieces of a long turn, the paragraphs of minutes and the turns of a
  * conversation, and only an omitted segment breaks it (round 3, EXC-SEG); a run is found in the
@@ -24,7 +27,8 @@
  */
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 
-import { contactReadings, folded, foldings, holdsIgnored, type Blank } from '../fold.ts';
+import { plainFold } from '../alphabet.ts';
+import { folded, holdsIgnored, type Blank } from '../fold.ts';
 import { TOKENS } from '../transcript/format.ts';
 
 import type { PreparedSource } from './sources.ts';
@@ -59,24 +63,31 @@ export interface LeakProblem {
  */
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 
-/** A bracketed run that may be a mask token (`[E-Mail]`, `[Lagerleitung]`), bounded. */
+/** A bracketed run of a segment that may be one of its mask tokens (`[E-Mail]`, `[Lagerleitung]`), bounded. */
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 
+/**
+ * The fold of every comparison (round 7): `../fold.ts` `folded` (for a transcript: invisible
+ * characters dropped or, with `blank` `' '`, read as a space; NFKC, a full case fold and the Latin
+ * lookalikes; for the agent's closed text no more than lower case), then the plain fold of
+ * `../alphabet.ts` (diacritics, `ß`, the spellings `ae`, `oe`, `ue`). Both sides alike.
+ */
+export const compared = (text: string, blank: Blank = ''): string => plainFold(folded(text, blank));
+
+/** A mask token as the checks compare it: folded, the blanks inside its brackets trimmed and collapsed. */
+const tokenKey = (bracketed: string): string =>
+  `[${bracketed.slice(1, -1).replace(/\s+/gu, ' ').trim()}]`;
+
 /** The fixed mask tokens, folded. */
-const FIXED_TOKENS: readonly string[] = Object.values(TOKENS).map((t) => folded(t));
+const FIXED_TOKENS: readonly string[] = Object.values(TOKENS).map((t) => tokenKey(compared(t)));
 
 /**
- * The words of a text the agent wrote, for the excerpt check, in each way the checks read it
- * (`../fold.ts` `foldings`: one or two lists, round 6): brackets are punctuation (a mask token in
- * it is refused as `mask-token` on its own).
+ * The words of a text the agent wrote, for the excerpt check: brackets are punctuation (a mask
+ * token in it is refused as `mask-token` on its own). One reading: the text is written as it
+ * stands (round 7).
  */
-export function wordReadings(text: string): string[][] {
-  return foldings(text).map((f) => f.match(WORD) ?? []);
-}
-
-/** The words of {@link wordReadings}' first reading (the characters the fold drops, dropped). */
 export function wordsOf(text: string): string[] {
-  return folded(text).match(WORD) ?? [];
+  return compared(text).match(WORD) ?? [];
 }
 
 /**
@@ -85,8 +96,8 @@ export function wordsOf(text: string): string[] {
  * other bracketed text is words like the rest. A token is taken out where the segment writes it
  * in square brackets, as `prep` writes it, and only then folded: a passage NFKC would put into
  * square brackets (`［Person］` said or typed in fullwidth) stays words of the segment, never
- * dropped from the comparison (round 5). `blank`: the characters the fold drops as nothing or
- * as a space (round 6, `../fold.ts` `foldings`).
+ * dropped from the comparison (round 5). `blank`: the characters `../fold.ts` drops as nothing or
+ * as a space (round 6).
  */
 export function segmentWordsOf(
   text: string,
@@ -94,25 +105,107 @@ export function segmentWordsOf(
   blank: Blank = '',
 ): string[] {
   return (
-    folded(
-      text.replace(BRACKETED, (m) => (tokens.has(folded(m)) ? ' ' : m)),
+    compared(
+      text.replace(BRACKETED, (m) => (tokens.has(tokenKey(compared(m))) ? ' ' : m)),
       blank,
     ).match(WORD) ?? []
   );
 }
 
 /**
- * The contact data in `text` by kind (`email`, `phone`, `iban`), none when it holds none, in
- * every reading of `../fold.ts` `contactReadings`: as written and as a reader sees it, since a
- * zero-width space or a joiner inside an address, a number or an IBAN (round 4, the sweep of
- * EXC-VS), fullwidth forms („lager＠…“, „０１７１ …“; round 5), a filler or a control in place of
- * a space and a dash, slash or blank the shared check does not take („0171\u20111234567“, round 6)
- * hide it from the shared check.
+ * The phone-number candidates of the shared check, `PHONE_CANDIDATE` of
+ * `@analyzr/contracts/personal-data` (not exported there; `interview-sources.test.ts` pins the
+ * copy to the original): a run of digit groups with single separators, not inside a word or a
+ * number.
+ */
+const PHONE_CANDIDATE =
+  /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+/** The digits of one group of a candidate. */
+const DIGIT_GROUP = /\d+/gu;
+/** The fewest digits a phone number has (`+` and 8 digits, `isPhone`): shorter sub-runs are skipped. */
+const MIN_PHONE_DIGITS = 8;
+/** The most digits a phone number has (`00`, a country code and 15 digits, `isPhone`). */
+const MAX_PHONE_DIGITS = 17;
+/** The context the shared check reads before a number for an id's label (`idLabelBefore`). */
+const LABEL_CONTEXT = 40;
+
+/**
+ * Whether a phone number stands among the digit groups of a candidate of the shared check that is
+ * no number as a whole (R6-PHONE-ADJACENT: „Lager 2 089 12345678“, „Ruf 0171 1234567 2026 an“,
+ * „0171 1234567 0171 7654321“): every sub-run of its groups that starts and ends at a group's
+ * boundary is checked as the shared check checks a number, the whole candidate aside (the shared
+ * check read it). A sub-run from the first group keeps the text before it, so an id's label there
+ * (`Beleg 0171 1234567 2026`) counts as for the whole; a later one stands alone. `claimed`: the
+ * characters the shared check's matches hold (an IBAN's groups are no phone number). Linear: a
+ * sub-run ends after at most {@link MAX_PHONE_DIGITS} digits, so each group starts at most 17,
+ * each of bounded length (one with fewer than {@link MIN_PHONE_DIGITS} is no number and skipped).
+ */
+function phoneAmongGroups(text: string, claimed: Uint8Array): boolean {
+  for (const m of text.matchAll(PHONE_CANDIDATE)) {
+    const groups = [...m[0].matchAll(DIGIT_GROUP)].map((g) => ({
+      start: m.index + g.index,
+      end: m.index + g.index + g[0].length,
+    }));
+    if (groups.length < 2) continue;
+    for (let i = 0; i < groups.length; i++) {
+      const first = groups[i] as { start: number; end: number };
+      let digits = 0;
+      for (let j = i; j < groups.length; j++) {
+        const last = groups[j] as { start: number; end: number };
+        digits += last.end - last.start;
+        if (digits > MAX_PHONE_DIGITS) break;
+        if (digits < MIN_PHONE_DIGITS || (i === 0 && j === groups.length - 1)) continue;
+        if (claimed.subarray(first.start, last.end).includes(1)) continue;
+        if (i === 0) {
+          // (the candidate's own start, with its `+` or `(`, and the shared check's context)
+          const from = Math.max(0, m.index - LABEL_CONTEXT);
+          const found = personalDataWarnings(text.slice(from, last.end));
+          if (found.some((w) => w.kind === 'phone' && w.start === m.index - from)) return true;
+        } else {
+          const open = text.charAt(first.start - 1) === '(' ? first.start - 1 : first.start;
+          const found = personalDataWarnings(` ${text.slice(open, last.end)}`);
+          if (found.some((w) => w.kind === 'phone')) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The readings of a text in the closed alphabet the contact-data checks look at: as written; its
+ * blanks (a space, a line break of a documentation) as one space; its en and em dash as `-`; and
+ * every dash, slash and middle dot as a space (round 6, CONTACT-SEP; round 7, R6-SLASH-SPACING:
+ * „089 /12345678“, „0171·1234567“). The shared check takes single spaces, `-` and `/` between
+ * digits and ` – ` between groups only.
+ */
+export function contactReadings(text: string): string[] {
+  const spaced = text.replace(/\s+/gu, ' ');
+  return [
+    ...new Set([
+      text,
+      spaced,
+      spaced.replace(/[–—]/gu, '-'),
+      spaced.replace(/[-–—/·]/gu, ' ').replace(/ {2,}/gu, ' '),
+    ]),
+  ];
+}
+
+/**
+ * The contact data in `text` by kind (`email`, `phone`, `iban`), none when it holds none: the
+ * shared check over each of {@link contactReadings}, and in each a phone number among a
+ * candidate's digit groups ({@link phoneAmongGroups}). `text` is written in the closed alphabet
+ * (round 7): no invisible character, compatibility form or other separator hides a number there.
  */
 export function contactDataIn(text: string): string[] {
   const kinds = new Set<string>();
   for (const reading of contactReadings(text)) {
-    for (const w of personalDataWarnings(reading)) kinds.add(w.kind);
+    const found = personalDataWarnings(reading);
+    for (const w of found) kinds.add(w.kind);
+    if (kinds.has('phone')) continue;
+    const claimed = new Uint8Array(reading.length);
+    for (const w of found) claimed.fill(1, w.start, w.end);
+    if (phoneAmongGroups(reading, claimed)) kinds.add('phone');
   }
   return [...kinds].sort();
 }
@@ -120,16 +213,22 @@ export function contactDataIn(text: string): string[] {
 /** The mask tokens to look for: the fixed ones and those of `sources`, folded. */
 export function maskTokens(sources: Iterable<Pick<PreparedSource, 'tokens'>>): Set<string> {
   const out = new Set<string>(FIXED_TOKENS);
-  for (const s of sources) for (const t of s.tokens) out.add(folded(t));
+  for (const s of sources) for (const t of s.tokens) out.add(tokenKey(compared(t)));
   return out;
 }
 
-/** Whether `text` holds one of `tokens` ({@link maskTokens}), in either reading (`foldings`). */
+/** A bracketed run of the agent's text, any length (linear: no bracket inside it). */
+const BRACKETS = /\[[^[\]]*\]/gu;
+
+/**
+ * Whether `text` holds one of `tokens` ({@link maskTokens}): a bracketed run whose folded text,
+ * the blanks inside its brackets trimmed and collapsed, is a token (R6-TOKEN-SPACES: „[ Person ]“,
+ * „[Telefon ]“).
+ */
 export function holdsMaskToken(text: string, tokens: ReadonlySet<string>): boolean {
-  for (const f of foldings(text)) {
-    if (!f.includes('[')) continue;
-    for (const t of tokens) if (f.includes(t)) return true;
-  }
+  const f = compared(text);
+  if (!f.includes('[')) return false;
+  for (const m of f.matchAll(BRACKETS)) if (tokens.has(tokenKey(m[0]))) return true;
   return false;
 }
 
@@ -182,37 +281,22 @@ export class ExcerptCheck {
     };
     for (const t of texts) {
       citing(t.path);
-      // (each reading: the characters the fold drops as nothing, and as a space)
-      for (const words of wordReadings(t.text)) {
-        for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-          this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), t.path);
-        }
+      const words = wordsOf(t.text);
+      for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
+        this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), t.path);
       }
     }
-    for (const stream of streams) {
-      // (a reader sees the whole sheet one way: the pieces in the first reading, then in the
-      // second, where a piece has one)
-      const pieces = stream.map((piece) => ({
-        path: piece.path,
-        readings: wordReadings(piece.text),
-      }));
-      const ways = pieces.reduce((n, p) => Math.max(n, p.readings.length), 1);
-      for (let way = 0; way < ways; way++) this.indexStream(pieces, way, citing);
-    }
+    for (const stream of streams) this.indexStream(stream, citing);
   }
 
-  /** Indexes the runs of a {@link CheckedStream}'s pieces read the `way`-th way. */
-  private indexStream(
-    pieces: readonly { path: string | null; readings: readonly string[][] }[],
-    way: number,
-    citing: (path: string) => void,
-  ): void {
+  /** Indexes the runs of a {@link CheckedStream}, read as one. */
+  private indexStream(stream: CheckedStream, citing: (path: string) => void): void {
     const words: string[] = [];
     /** The path of each word's text, `null` for a fixed word. */
     const owners: (string | null)[] = [];
-    for (const piece of pieces) {
+    for (const piece of stream) {
       if (piece.path !== null) citing(piece.path);
-      for (const w of piece.readings[way] ?? piece.readings[0] ?? []) {
+      for (const w of wordsOf(piece.text)) {
         words.push(w);
         owners.push(piece.path);
       }
@@ -240,8 +324,9 @@ export class ExcerptCheck {
   /**
    * Compares the texts with `source`: its segments that were not omitted, in order, as one
    * stream of words (an omitted segment breaks it), each run found in the segment where it starts.
-   * A transcript that holds a character the fold drops is read both ways, as the texts are (round
-   * 6; `prep` drops only the format characters).
+   * A transcript that holds a character `../fold.ts` drops is read both ways, as nothing and as
+   * a space (round 6; `prep` drops only the format characters): the agent's text, in the closed
+   * alphabet, writes a space or nothing where it stood.
    *
    * @throws {Error} for a source some text cites after a source no text cites
    */
@@ -252,8 +337,7 @@ export class ExcerptCheck {
     }
     if (!cited) this.uncitedVisited = true;
     if (this.runs.size === 0) return;
-    const tokens = new Set(FIXED_TOKENS);
-    for (const t of source.tokens) tokens.add(folded(t));
+    const tokens = maskTokens([source]);
     // (a cited source walks each run once: its texts that cite another source stay listed)
     const walked = new Set<string>();
     let twoWays = false;

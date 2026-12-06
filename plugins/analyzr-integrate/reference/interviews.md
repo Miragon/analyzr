@@ -142,8 +142,13 @@ YAML read strictly (one document, no tags, anchors or aliases, every key known):
   characters, as analyzr takes an answer).
 
 Every entry has `cites`, 1 to 20 segments `src:<sourceId>#T<n>`. Every text is one line (500
-characters; a name 200, a role 80) without control characters. `analyzr-interview.mjs facts`
-then checks, and refuses with a field path and a code, never a value:
+characters; a name 200, a role 80) in the closed alphabet: letters of the Latin alphabet (ASCII,
+the umlauts and `ß`, `ẞ`, the accented letters of Latin-1 and Latin Extended-A but `æ`, `œ`, `ø`,
+`ð`, `þ`, `ı` and a few others), digits, spaces and ordinary punctuation (ASCII and
+`„ “ ” ‚ ‘ ’ « » ‹ › – — … · ° € §`). The text is kept and checked as NFC with every space
+separator written as a space and the hyphens U+2010, U+2011, U+2012 and U+2212 as `-`; any other
+character is refused as `character`, with its position and code point. `analyzr-interview.mjs
+facts` then checks, and refuses with a field path and a code, never a value:
 
 - a record of a clean `scan` of the file's current bytes (`not-scanned`; checked first);
 - every citation: a prepared transcript `interviews/<sourceId>/` (`unknown-source`), a segment
@@ -154,9 +159,10 @@ then checks, and refuses with a field path and a code, never a value:
 - every text, the roles and names included: no e-mail address, phone number or IBAN
   (`contact-data`), no mask token of the prepared transcripts (`[Person]`, `[Telefon]`, a role in
   brackets: `mask-token`), and no eight or more words in a row of a segment of any prepared
-  transcript that was not omitted, compared after case folding with punctuation dropped (square
-  brackets too: a copy in brackets is an excerpt as well; a segment's own mask tokens are no
-  words), as `excerpt`, naming the segment of a source the file cites.
+  transcript that was not omitted, compared after case folding with punctuation and diacritics
+  dropped and `ae`, `oe`, `ue`, `ss` read as `ä`, `ö`, `ü`, `ß` (square brackets too: a copy in
+  brackets is an excerpt as well; a segment's own mask tokens are no words), as `excerpt`, naming
+  the segment of a source the file cites.
 
 It writes `interviews/sheets/<name>.md`, the interviewee's „Zusammenfassung zum Gegenlesen“
 (German, „du“, roles only: per process „Auslöser“, „Schritte“, „Ergebnisse“, „Übergaben“,
@@ -176,11 +182,13 @@ Drafts of the processes as told are `analyzr-spec/1` specs (`analyzr-spec.md`) w
 `specs/<YYYY-MM-DD>-interview/`, one per process (`source.externalPath` the process's name, so a
 second interview about it revises the same draft, merged), planned in the system `interview`
 with the prefix `interview` (keys `interview/…`). `analyzr-spec.mjs bundle` checks them as
-`facts` checks the facts (a clean scan of every spec, `from` naming prepared transcripts, no
-contact data, mask token or excerpt) and declares them `as-told` in the manifest; in the system
-`interview` and at keys `interview/…` it takes nothing else (`not-as-told`). Any other spec the
-agent wrote is compared with the prepared transcripts as well (`transcript-leak`: no mask token or
-excerpt).
+`facts` checks the facts (a clean scan of every spec, `from` naming prepared transcripts, every
+string in the closed alphabet and within what the bundle writes, `text-truncated` otherwise, no
+contact data, mask token or excerpt in a string or in an id of its BPMN) and declares them
+`as-told` in the manifest; in the system `interview` and at keys `interview/…` it takes nothing
+else (`not-as-told`). Any other spec the agent wrote is compared with the prepared transcripts as
+well (`transcript-leak`: the closed alphabet, no cut text, no mask token or excerpt); the bundle
+writes every such spec as checked.
 
 ## Facts example
 

@@ -63,6 +63,7 @@ import {
 import {
   asToldBundleProblems,
   asToldMessage,
+  closedSpec,
   asToldPlanProblems,
   isInterviewFolder,
   transcriptLeakProblems,
@@ -628,6 +629,8 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
         )}${unconfirmed.length > 5 ? ', …' : ''}): run plan, confirm it with the consultant, then plan --write`,
     );
   }
+  // (whether the specs the agent wrote are written as checked: in the closed alphabet, round 7)
+  let closed = false;
   if (isInterviewFolder(scanned.specs, options.system, specs)) {
     assertAsTold(
       await asToldBundleProblems(scanned.specs, {
@@ -636,20 +639,24 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
         planned: specs,
       }),
     );
+    closed = true;
   } else if (options.workspace !== undefined) {
     // the specs the agent wrote, against the workspace's prepared transcripts (a converter's
     // specs come from the customer's export)
     const leaks = await transcriptLeakProblems(
       scanned.specs.filter((s) => s.recorded === null),
       options.workspace,
+      undefined,
+      specs,
     );
-    if (leaks.length > 0) {
+    if (leaks.problems.length > 0) {
       throw new SpecBundleError(
         'transcript-leak',
-        asToldMessage(leaks, 8, 'the transcript checks of the specs you wrote'),
-        leaks,
+        asToldMessage(leaks.problems, 8, 'the transcript checks of the specs you wrote'),
+        leaks.problems,
       );
     }
+    closed = leaks.checked;
   }
   await assertEmpty(options.outDir);
   // (made absolute once: a relative --out is never joined again per file, SEC-3b)
@@ -663,8 +670,10 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
   const record = scanned.record;
   for (const planned of specs) {
     const file = byFile.get(planned.spec);
-    const spec = file?.spec;
-    if (spec === null || spec === undefined) continue;
+    const read = file?.spec;
+    if (read === null || read === undefined) continue;
+    // a spec of the agent's that the checks read is written as they read it (`closedSpec`)
+    const spec = closed && file?.recorded === null ? closedSpec(read) : read;
     // a converter's spec takes its run's derivation, a spec the agent wrote its own (validated;
     // an as-told draft only after the checks above)
     const recorded = file?.recorded ?? null;

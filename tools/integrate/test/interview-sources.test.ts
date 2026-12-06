@@ -10,9 +10,13 @@ import { chmod, cp, link, mkdir, readFile, rename, rm, symlink, writeFile } from
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 import { describe, expect, it } from 'vitest';
 
+import { closedText } from '../src/alphabet.ts';
+import { contactReadings } from '../src/fold.ts';
 import {
+  compared,
   contactDataIn,
   EXCERPT_WORDS,
   ExcerptCheck,
@@ -20,7 +24,6 @@ import {
   leakProblems,
   maskTokens,
   segmentWordsOf,
-  wordReadings,
   wordsOf,
 } from '../src/interview/leaks.ts';
 import {
@@ -785,15 +788,25 @@ describe('the excerpt check folds both sides alike (round 4, EXC-VS)', () => {
     );
   });
 
-  it('finds contact data with an invisible character inside (the sweep)', () => {
+  it('never sees contact data with an invisible character inside: the alphabet refuses it first, the notes read through it (the sweep, round 7)', () => {
+    /** Whether the guide's notes check (open text, `fold.ts`) finds contact data in `text`. */
+    const inNotes = (text: string) =>
+      [...contactReadings(text)].some((r) => personalDataWarnings(r).length > 0);
     for (const mark of ['\u200b', '\u00ad', '\u034f', '\ufe0f', '\u2060']) {
-      expect(contactDataIn(`Avis an lager${mark}@nordwind-handel.example`), mark).toEqual([
-        'email',
-      ]);
-      expect(contactDataIn(`Telefon 030${mark}23125${mark}001`), mark).toEqual(['phone']);
-      expect(contactDataIn(`IBAN DE89 37${mark}04 0044 0532 0130 00`), mark).toEqual(['iban']);
+      for (const text of [
+        `Avis an lager${mark}@nordwind-handel.example`,
+        `Telefon 030${mark}23125${mark}001`,
+        `IBAN DE89 37${mark}04 0044 0532 0130 00`,
+      ]) {
+        expect(closedText(text).outside?.codePoint, text).toBe(
+          `U+${(mark.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`,
+        );
+        expect(inNotes(text), text).toBe(true);
+      }
     }
-    expect(contactDataIn('Die Spedition\u200b schickt ein Lieferavis.')).toEqual([]);
+    expect(contactDataIn('Avis an lager@nordwind-handel.example')).toEqual(['email']);
+    expect(contactDataIn('Telefon 030 23125 001')).toEqual(['phone']);
+    expect(contactDataIn('IBAN DE89 3704 0044 0532 0130 00')).toEqual(['iban']);
   });
 
   it('takes no mark for a word of its own, and finds a mask token with an invisible mark inside', () => {
@@ -803,8 +816,8 @@ describe('the excerpt check folds both sides alike (round 4, EXC-VS)', () => {
       'morgen',
       '7',
     ]);
-    // (round 5: NFKC reads the circled digit as its digit)
-    expect(wordsOf('Café caf\u0065\u0301 ①')).toEqual(['café', 'café', '1']);
+    // (round 5: NFKC reads the circled digit as its digit; round 7: without diacritics)
+    expect(wordsOf('Café caf\u0065\u0301 ①')).toEqual(['cafe', 'cafe', '1']);
     // a stray accent between the words of the segment splits no run of the agent's
     expect(found(RUN, `Die Kartons gehen \u0301 jeden Morgen um sieben raus.`)).toBe('src-ab12#T1');
     const tokens = maskTokens([]);
@@ -863,7 +876,7 @@ describe('the leak checks share one fold: ẞ, ß, SS and ss alike, compatibilit
     expect(holdsMaskToken('Rückfrage an die Großkunden.', tokens)).toBe(false);
     // the segment's own token stays out of its words in either spelling
     expect(segmentWordsOf('Rückfrage an [GROẞKUNDEN] zur Rampe', tokens)).toEqual([
-      'rückfrage',
+      'ruckfrage',
       'an',
       'zur',
       'rampe',
@@ -896,16 +909,15 @@ describe('the leak checks share one fold: ẞ, ß, SS and ss alike, compatibilit
     ).toBe('src-ab12#T1');
   });
 
-  it('finds contact data in fullwidth forms', () => {
-    expect(contactDataIn('Avis an lager＠nordwind-handel.example')).toEqual(['email']);
-    expect(
-      contactDataIn('Avis an ｌａｇｅｒ＠ｎｏｒｄｗｉｎｄ－ｈａｎｄｅｌ．ｅｘａｍｐｌｅ'),
-    ).toEqual(['email']);
-    expect(contactDataIn('Avis telefonisch unter ０１７１ １２３４５６７')).toEqual(['phone']);
-    expect(contactDataIn('IBAN ＤＥ８９ ３７０４ ００４４ ０５３２ ０１３０ ００')).toEqual([
-      'iban',
-    ]);
-    expect(contactDataIn('Die Spedition schickt ein Lieferavis, ＭＡＸ. ３ Tage.')).toEqual([]);
+  it('never sees contact data in fullwidth forms: the alphabet refuses them (round 7)', () => {
+    for (const text of [
+      'Avis an lager＠nordwind-handel.example',
+      'Avis an ｌａｇｅｒ＠ｎｏｒｄｗｉｎｄ－ｈａｎｄｅｌ．ｅｘａｍｐｌｅ',
+      'Avis telefonisch unter ０１７１ １２３４５６７',
+      'IBAN ＤＥ８９ ３７０４ ００４４ ０５３２ ０１３０ ００',
+    ]) {
+      expect(closedText(text).text, text).toBeNull();
+    }
   });
 
   it('stays linear on a long run of marks in the texts and the segments (P3)', async () => {
@@ -955,98 +967,181 @@ describe('the sources (D7)', () => {
   });
 });
 
-describe('the leak checks read what the fold drops both ways, the Latin lookalikes and a number’s separators (round 6)', () => {
+describe('the leak checks after the closed alphabet: the transcript read both ways, the agent’s text as written (rounds 6 and 7)', () => {
   /** Where `text` repeats a run of the one segment `segment`, or `null`. */
   const found = (text: string, segment: string): string | null => {
     const c = new ExcerptCheck([{ path: 'p', text }]);
     c.visit(source([segment]));
     return c.found.get('p') ?? null;
   };
+  /** `text` as written, which must be in the closed alphabet. */
+  const written = (text: string): string => {
+    const closed = closedText(text);
+    if (closed.text === null) throw new Error(`${text} is not written`);
+    return closed.text;
+  };
   const T12 = 'Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.';
   const FILLERS = ['\u3164', '\uffa0', '\u115f', '\u1160'];
+  const BLANKS = [...FILLERS, '\u0007', '\u0085', '\u001b', '\u007f', '\ufffe', '\ud800'];
 
-  it('finds a copy that writes a Hangul filler, a control or U+FFFE for every space (HF-SPACE, CTRL-RENDER)', () => {
+  it('refuses a copy that writes a Hangul filler, a control or U+FFFE for a space, and reads a segment that holds one both ways (HF-SPACE, CTRL-RENDER)', () => {
     expect(found(T12, T12)).toBe('src-ab12#T1');
-    for (const blank of [...FILLERS, '\u0007', '\u0085', '\u001b', '\u007f', '\ufffe', '\ud800']) {
-      expect(found(T12.replaceAll(' ', blank), T12), JSON.stringify(blank)).toBe('src-ab12#T1');
-      // and inside the words, where the fold drops it
-      expect(found(T12.replaceAll('e', `e${blank}`), T12), JSON.stringify(blank)).toBe(
+    for (const blank of BLANKS) {
+      expect(closedText(T12.replaceAll(' ', blank)).outside?.position, JSON.stringify(blank)).toBe(
+        7,
+      );
+      // a segment that holds them is read both ways (prep drops only the format characters)
+      expect(found(T12, T12.replaceAll(' ', blank)), JSON.stringify(blank)).toBe('src-ab12#T1');
+      expect(found(T12, T12.replaceAll('e', `e${blank}`)), JSON.stringify(blank)).toBe(
         'src-ab12#T1',
       );
     }
-    // a segment that holds them is read both ways too (prep drops only the format characters)
-    expect(found(T12, T12.replaceAll(' ', '\u3164'))).toBe('src-ab12#T1');
-    expect(found(T12.replaceAll(' ', '\u3164'), T12.replaceAll(' ', '\u0007'))).toBe('src-ab12#T1');
-    expect(wordReadings('Erika\u3164Mustermann')).toEqual([
-      ['erikamustermann'],
-      ['erika', 'mustermann'],
-    ]);
+    // the transcript's two readings: the filler dropped and as a space
+    expect(compared('Erika\u3164Mustermann')).toBe('erikamustermann');
+    expect(compared('Erika\u3164Mustermann', ' ')).toBe('erika mustermann');
   });
 
-  it('finds the run where a sheet joins pieces written with fillers', () => {
+  it('finds the run where a sheet joins pieces, the segment written with fillers', () => {
     const c = new ExcerptCheck([], () => new Set(), [
       [
         { path: null, text: '1. ' },
-        { path: 'a', text: 'Weicht\u3164eine\u3164Zählung\u3164vom\u3164Bestand' },
+        { path: 'a', text: 'Weicht eine Zählung vom Bestand' },
         { path: null, text: ': ' },
-        { path: 'b', text: 'im\u3164ERP\u3164ab,\u3164zählen\u3164wir' },
+        { path: 'b', text: 'im ERP ab, zählen wir' },
       ],
     ]);
-    c.visit(source([T12]));
+    c.visit(source([T12.replaceAll(' ', '\u3164')]));
     expect(c.found.get('a')).toBe('src-ab12#T1');
   });
 
-  it('finds a mask token and contact data written with fillers or controls', () => {
-    const tokens = maskTokens([]);
-    for (const text of ['Rückfrage an [Per\u3164son].', 'Rückfrage an [Per\u0007son].']) {
-      expect(holdsMaskToken(text, tokens), text).toBe(true);
-    }
+  it('never sees a mask token or contact data written with fillers or controls: the alphabet refuses them', () => {
     for (const text of [
+      'Rückfrage an [Per\u3164son].',
+      'Rückfrage an [Per\u0007son].',
       'Die Spedition: 0171\u00071234567',
       'Die Spedition: 0171\u31641234567',
       'Die Spedition: 0171\u3164123\u31644567',
+      'Avis an lager\u0007@nordwind-handel.example',
     ]) {
-      expect(contactDataIn(text), text).toEqual(['phone']);
+      expect(closedText(text).text, JSON.stringify(text)).toBeNull();
     }
-    expect(contactDataIn('Avis an lager\u0007@nordwind-handel.example')).toEqual(['email']);
   });
 
-  it('finds a copy in small capitals, negative squared letters or with modifier apostrophes (LATIN-LOOKALIKE)', () => {
+  it('refuses a copy in small capitals, negative squared letters or with modifier apostrophes, and finds a segment so written (LATIN-LOOKALIKE)', () => {
     const latin = T12.replaceAll('a', 'ɑ').replaceAll('g', 'ɡ');
     for (const copy of [smallCapitals(T12), negativeSquared(T12), latin]) {
-      expect(found(copy, T12), copy).toBe('src-ab12#T1');
+      expect(closedText(copy).text, copy).toBeNull();
+      expect(found(T12, copy), copy).toBe('src-ab12#T1');
     }
     const SPOKEN =
       "Na ja, das geht's halt so, wir hab'n das immer so gemacht und gibt's auch keine Probleme damit";
     for (const a of ['ʼ', 'ʹ', 'ꞌ', 'ˈ', 'ʻ']) {
-      expect(found(SPOKEN.replaceAll("'", a), SPOKEN), a).toBe('src-ab12#T1');
+      expect(closedText(SPOKEN.replaceAll("'", a)).text, a).toBeNull();
+      expect(found(SPOKEN, SPOKEN.replaceAll("'", a)), a).toBe('src-ab12#T1');
     }
-    expect(holdsMaskToken('Rückfrage an [🅿🅴🆁🆂🅾🅽].', maskTokens([]))).toBe(true);
-    expect(contactDataIn('Ruf an: ⓿❶❼❶ ❶❷❸❹❺❻❼')).toEqual(['phone']);
+    // the typographic apostrophe is in the alphabet, and reads as the ASCII one
+    expect(found(written(SPOKEN.replaceAll("'", '’')), SPOKEN)).toBe('src-ab12#T1');
+    expect(closedText('Rückfrage an [🅿🅴🆁🆂🅾🅽].').text).toBeNull();
+    expect(closedText('Ruf an: ⓿❶❼❶ ❶❷❸❹❺❻❼').text).toBeNull();
   });
 
-  it('finds a number with the dashes, slashes and blanks the shared check does not take (CONTACT-SEP)', () => {
+  it('finds a number with the hyphens the write map writes as `-`, and refuses the other dashes, slashes and blanks (CONTACT-SEP)', () => {
+    for (const hyphen of ['\u2011', '\u2010', '\u2012', '\u2212']) {
+      const text = written(`Die Spedition ist unter 0171${hyphen}1234567 erreichbar.`);
+      expect(text).toBe('Die Spedition ist unter 0171-1234567 erreichbar.');
+      expect(contactDataIn(text), JSON.stringify(hyphen)).toEqual(['phone']);
+      expect(
+        contactDataIn(
+          written(`IBAN DE89${hyphen}3704${hyphen}0044${hyphen}0532${hyphen}0130${hyphen}00`),
+        ),
+      ).toEqual(['iban']);
+    }
+    for (const sign of ['\u2043', '\ufe58', '\u02d7', '\u2044', '\u2215', '\u29f8', '\u2800']) {
+      expect(closedText(`Die Spedition ist unter 0171${sign}1234567 erreichbar.`).text).toBeNull();
+    }
+    // the dashes and the middle dot the alphabet keeps, as separators between digits
+    for (const sign of ['–', '—', '·', '/']) {
+      expect(contactDataIn(`Die Spedition ist unter 0171${sign}1234567 erreichbar.`), sign).toEqual(
+        ['phone'],
+      );
+    }
+    expect(contactDataIn('Die Lieferung 2026–2027 kommt, Regal 3/4.')).toEqual([]);
+  });
+});
+
+describe('the contact and mask checks of round 7 (R6-PHONE-ADJACENT, R6-SLASH-SPACING, R6-TOKEN-SPACES)', () => {
+  it('finds a phone number among other digit groups, before, after or between them (R6-PHONE-ADJACENT)', () => {
     for (const text of [
-      'Die Spedition ist unter 0171\u20111234567 erreichbar.',
-      'Die Spedition ist unter 0171\u20101234567 erreichbar.',
-      'Die Spedition ist unter 0171\u20121234567 erreichbar.',
-      'Die Spedition ist unter 0171\u22121234567 erreichbar.',
-      'Die Spedition ist unter 0171\u20431234567 erreichbar.',
-      'Die Spedition ist unter 0171\ufe581234567 erreichbar.',
-      'Die Spedition ist unter 0171\u02d71234567 erreichbar.',
-      'Die Spedition ist unter 089\u204412345678 erreichbar.',
-      'Die Spedition ist unter 089\u221512345678 erreichbar.',
-      'Die Spedition ist unter 089\u29f812345678 erreichbar.',
-      'Die Spedition ist unter 0171\u2800123\u28004567 erreichbar.',
+      'Rückruf 2026 0171 1234567',
+      'Lager 3 0171 1234567 ab 7 Uhr',
+      'Tor 12 089 12345678 Rampe 4',
+      'Kiste 4 5 (0171) 1234567',
+      'Paletten 120 Stück, 0171 1234567, 30 Kartons',
+      'Rampe 2 0171 1234567 2026',
     ]) {
       expect(contactDataIn(text), text).toEqual(['phone']);
     }
-    expect(contactDataIn('IBAN DE89\u20113704\u20110044\u20110532\u20110130\u201100')).toEqual([
-      'iban',
-    ]);
-    expect(contactDataIn('IBAN DE89\u28003704\u28000044\u28000532\u28000130\u280000')).toEqual([
-      'iban',
-    ]);
-    expect(contactDataIn('Die Lieferung 2026–2027 kommt, Regal 3\u22154.')).toEqual([]);
+    // digit groups that are no phone number stay as they are
+    for (const text of [
+      '1 000 000 Euro im Jahr',
+      'am 27.10.2026 um 7 Uhr',
+      'Die Lieferung 2026–2027 kommt.',
+      'Regal 12 Fach 3 Ebene 4',
+    ]) {
+      expect(contactDataIn(text), text).toEqual([]);
+    }
+  });
+
+  it('reads a long run of digit groups in linear time (P3)', async () => {
+    // the worst case of the sub-runs: one-digit groups, ten sub-runs of 8 to 17 digits from each
+    // (about 0.8 s alone for 20,000 groups, 40,000 take twice that)
+    const groups = Array.from({ length: 20_000 }, () => '0').join(' ');
+    await within(8_000, () => expect(contactDataIn(groups)).toEqual([]), 'digit groups');
+  }, 60_000);
+
+  it('copies the phone candidates of the shared check exactly, and its bounds of digits', async () => {
+    /** The source of the regular expression `const PHONE_CANDIDATE =` in `file`. */
+    const candidate = async (file: string) => {
+      const text = await readFile(file, 'utf8');
+      const m = /const PHONE_CANDIDATE =\s*(\/.+\/[a-z]*);/u.exec(text);
+      if (m === null) throw new Error(`no PHONE_CANDIDATE in ${file}`);
+      return m[1];
+    };
+    expect(await candidate(path.join(PACKAGE_ROOT, 'src/interview/leaks.ts'))).toBe(
+      await candidate(path.join(PACKAGE_ROOT, '../../packages/contracts/src/personal-data.ts')),
+    );
+    // the fewest and the most digits of a phone number: `+` and 8, `00`, a country code and 15
+    expect(contactDataIn('Ruf an: 2026 +49 1234 567')).toEqual(['phone']);
+    expect(contactDataIn('Ruf an: 2026 +49 1234 5')).toEqual([]);
+    expect(contactDataIn('Ruf an: 2026 0171 123456 7')).toEqual(['phone']);
+    expect(contactDataIn('Ruf an: 2026 0171 123 7')).toEqual([]);
+    expect(contactDataIn('Ruf an: 3 0049 1234 5678 9012 345')).toEqual(['phone']);
+  });
+
+  it('finds a phone number with a slash and spaces around it on either side (R6-SLASH-SPACING)', () => {
+    for (const text of [
+      'Telefon 089 /12345678',
+      'Telefon 089/ 12345678',
+      'Telefon 089 / 12345678',
+      'Telefon 089  /  12345678',
+    ]) {
+      expect(contactDataIn(text), text).toEqual(['phone']);
+    }
+  });
+
+  it('finds a mask token with spaces inside its brackets (R6-TOKEN-SPACES)', () => {
+    const tokens = maskTokens([{ tokens: ['[Lagerleitung]'] }]);
+    for (const text of [
+      'Rückfrage an [ Person ].',
+      'Rückfrage an [Person ].',
+      'Rückfrage an [  person].',
+      'Rückfrage an [ Lagerleitung ]',
+      'Rückfrage an [ GESCHWÄRZT ]',
+      'Rückfrage an [ geschwaerzt ]',
+    ]) {
+      expect(holdsMaskToken(text, tokens), text).toBe(true);
+    }
+    expect(holdsMaskToken('Rückfrage an [ Personal ]', tokens)).toBe(false);
+    expect(holdsMaskToken('Rückfrage an [ die Person ]', tokens)).toBe(false);
   });
 });

@@ -35,6 +35,7 @@
  */
 import { capped, MAX_ID_LENGTH, SAFE_ID_PATTERN, sanitizeId, shortHash, uniqueId } from '../ids.ts';
 
+import { cleanLine } from './text.ts';
 import type { Spec, SpecFlow, SpecNamed, SpecNode, SpecProcess } from './types.ts';
 
 export const PREFIX = {
@@ -379,4 +380,40 @@ export function assignIds(spec: Spec, options: IdOptions): SpecIds {
     const ds = stores.get(source);
     return ds === undefined ? '' : (ids.dataStores.get(ds) ?? '');
   }
+}
+
+/** Whether the plane shows a collaboration: several processes, lanes, black-box pools or message flows. */
+export function isCollaboration(spec: Spec): boolean {
+  return (
+    spec.processes.length > 1 ||
+    spec.processes.some((p) => p.lanes.length > 0) ||
+    spec.participants.length > 0 ||
+    spec.messageFlows.length > 0
+  );
+}
+
+/**
+ * Every id `render.ts` writes for `spec` at `key` (`spec-render.test.ts` compares them with the
+ * rendered XML): its message and signal names as the renderer writes them (`cleanLine`, empty
+ * ones left out) and its plane, so the checks of an as-told draft read the ids its BPMN holds
+ * (round 7 of the review of M6 S6 step 4: a flow's id joins the bodies of its ends,
+ * `Flow_<from>_<to>`, and a long one is cut).
+ */
+export function renderedIds(spec: Spec, key: string): SpecIds {
+  const messages = new Set<string>();
+  const signals = new Set<string>();
+  for (const p of spec.processes) {
+    for (const n of p.nodes) {
+      const message = n.message === null ? '' : cleanLine(n.message).text;
+      const signal = n.signal === null ? '' : cleanLine(n.signal).text;
+      if (message !== '') messages.add(message);
+      if (signal !== '') signals.add(signal);
+    }
+  }
+  return assignIds(spec, {
+    key,
+    messages: [...messages],
+    signals: [...signals],
+    collaboration: isCollaboration(spec),
+  });
 }

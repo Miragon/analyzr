@@ -28,7 +28,7 @@
 import { createHash } from 'node:crypto';
 
 import { selfCheck } from './check.ts';
-import { assignIds, DIAGRAM_ID, pairKey, PLANE_ID, type SpecIds } from './ids.ts';
+import { assignIds, DIAGRAM_ID, isCollaboration, pairKey, PLANE_ID, type SpecIds } from './ids.ts';
 import {
   LayoutLimitError,
   layoutSpec,
@@ -213,11 +213,7 @@ export async function renderSpec(spec: Spec, options: RenderOptions): Promise<Re
   }
 
   // 2. ids
-  const collaboration =
-    spec.processes.length > 1 ||
-    spec.processes.some((p) => p.lanes.length > 0) ||
-    spec.participants.length > 0 ||
-    spec.messageFlows.length > 0;
+  const collaboration = isCollaboration(spec);
   const ids = assignIds(spec, {
     key: options.key,
     messages: [...messages],

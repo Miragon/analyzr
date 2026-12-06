@@ -30,7 +30,7 @@ import path from 'node:path';
 import { Lexer } from 'yaml';
 
 import { visibles } from '../fold.ts';
-import { isInsideResolved, resolvedPath } from '../guards.ts';
+import { isInsideResolved, resolvedBelow, resolvedPath } from '../guards.ts';
 import { readScanRecord, SCAN_RECORD_NAME, scanRecordOf, type ScanRecord } from '../scan-record.ts';
 import { decodeUtf8, parseStrictYaml } from '../yaml.ts';
 
@@ -155,7 +155,13 @@ interface ScanFile {
  * Each distinct folder of the targets is resolved, located below the workspace and entered once,
  * whatever the number of targets in it (round 6, SCAN-TARGETS: each target paid walks of the
  * whole depth, so many targets in a deep folder cost targets × depth²); a target is looked up on
- * its own only to see whether it is a symbolic link, one call.
+ * its own only to see whether it is a symbolic link, one call. A folder is resolved from the
+ * deepest folder above it already resolved, a root or another target's ({@link resolvedBelow}:
+ * round 7, R6-SCAN-DISTINCT-FOLDERS, where targets in the distinct folders of one deep chain each
+ * paid a resolution of the whole depth, 500 of them at levels 1,401 to 1,900 some 80 s). Left: the
+ * walks into each distinct folder (the pinned walk from the workspace, depth lookups each) and
+ * targets in folders of distinct deep chains, each resolved on its own; {@link MAX_SCAN_FILES}
+ * bounds their number.
  */
 async function filesOf(workspace: string, targets: readonly string[]): Promise<ScanFile[]> {
   const out = new Map<string, ScanFile>();
@@ -198,6 +204,22 @@ async function filesOf(workspace: string, targets: readonly string[]): Promise<S
     else names.push(base);
     return { absolute, dir, base };
   });
+  // (every folder resolved before the first is checked, in path order, each from the deepest
+  // folder above it already resolved: a stack of the folders above the current one)
+  const above: { dir: string; real: string }[] = roots.map((r) => ({
+    dir: path.join(workspace, ...r.folder),
+    real: r.real,
+  }));
+  const under = (dir: string, top: string) =>
+    dir === top || dir.startsWith(top.endsWith(path.sep) ? top : `${top}${path.sep}`);
+  const stack: { dir: string; real: string }[] = [];
+  for (const dir of [...folders.keys()].sort()) {
+    while (stack.length > 0 && !under(dir, (stack.at(-1) as { dir: string }).dir)) stack.pop();
+    const from = stack.at(-1) ?? above.find((r) => under(dir, r.dir));
+    const real = from === undefined ? resolvedPath(dir) : resolvedBelow(from.dir, from.real, dir);
+    (folders.get(dir) as { real?: string }).real = real;
+    stack.push({ dir, real });
+  }
   for (const { absolute, dir, base } of absolutes) {
     const folder = folders.get(dir) as NonNullable<ReturnType<typeof folders.get>>;
     folder.real ??= resolvedPath(dir);

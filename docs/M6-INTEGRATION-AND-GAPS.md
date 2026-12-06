@@ -7028,25 +7028,18 @@ plugin 0.1.7 after review round 4", still 0.1.7; each regression test fails on t
   `Default_Ignorable_Code_Point` and the enclosing marks (Me) before NFC (so a zero-width space
   between a letter and its accent no longer keeps them apart), then fold case, and a word starts
   with a letter or a digit (`[\p{L}\p{N}][\p{L}\p{M}\p{N}]*`), so a stray mark is no word. The mask
-  tokens are found in the folded text, so `[Per͏son]` is `[Person]`. The rule is closed
-  (Unicode's own classes, no list of ours) and refuses nothing a reader could tell apart (P5).
-  Tests: `interview-sources.test.ts` (selectors and keycaps left out; invisible marks and fillers in
-  the agent's words, also between a letter and its accent; no stray mark as a word; a mask token
-  with a CGJ, U+FE0F or a filler), `interview-facts.test.ts` (a chat transcript with „❤️“ and „7️⃣“
-  prepared as `src-2026-11-05-01`, its copy refused at `#T1` and `#T3`; a CGJ, U+FE00 or filler in
-  a copy of T12; `[Per͏son]` a `mask-token`) and `spec-bundle.test.ts` (as-told drafts against
-  „✔️“ and „7️⃣“, a picture's spec with a CGJ in a copy of T6 `transcript-leak`).
-- **The sweep of EXC-VS**: the contact-data checks (`contactDataIn` of `facts` and the as-told
-  drafts, and the guide's notes in `notes.ts`) read the text as written, so an e-mail address, a
-  phone number or an IBAN with a zero-width space, a CGJ or a soft hyphen inside passed; they now
-  read it also without those characters (the shared `personalDataWarnings` and the server are
-  unchanged). The scan's name check (`transcript/scan.ts`) dropped only Cf, so a Hangul filler,
-  which is no mark and no format character, hid a listed name („Mus‹U+3164›termann“); it now drops
-  `Default_Ignorable_Code_Point` too. Tests: `interview-sources.test.ts` (contact data with an
-  invisible character inside), `interview-facts.test.ts` (an address with a zero-width space,
-  `contact-data`), `interview-guide.test.ts` (notes with a phone number and an address so hidden,
-  `notes-personal-data`) and `transcript-scan.test.ts` (four fillers inside a last name, between
-  first and last name and inside a contact's name, all found). Left: `prep` drops only Cf when it
+  tokens are found in the folded text, so `[Per͏son]` is `[Person]`. Tests in
+  `interview-sources.test.ts`, `interview-facts.test.ts` (a chat transcript with „❤️“ and „7️⃣“
+  prepared as `src-2026-11-05-01`, its copy refused at `#T1` and `#T3`) and `spec-bundle.test.ts`.
+  Since round 7 the agent's side holds none of these characters (`character`); the fold stays for
+  the transcript's side.
+- **The sweep of EXC-VS**: the contact-data checks read the text as written, so an e-mail address,
+  a phone number or an IBAN with a zero-width space, a CGJ or a soft hyphen inside passed; they
+  read it also without those characters (since round 7 only the guide's notes: the agent's
+  interview texts refuse them as `character`). The scan's name check (`transcript/scan.ts`) dropped
+  only Cf, so a Hangul filler hid a listed name („Mus‹U+3164›termann“); it now drops
+  `Default_Ignorable_Code_Point` too. Tests: `interview-guide.test.ts` (notes) and
+  `transcript-scan.test.ts` (four fillers in names, all found). Left: `prep` drops only Cf when it
   reads a transcript (step 3, `PREP_OUTPUTS` unchanged), so a name written with a filler or a
   joiner in a raw transcript stays unmasked in its prepared copy; the scan now finds such a name in
   a facts file or a draft, and the excerpt check its words.
@@ -7116,9 +7109,9 @@ Instead of one more invisible character at a time, the checks now share one fold
   `’` (NFKC would split „O´Brien“ into a space and an accent) and applies NFKC; `folded(text)`
   adds a full case fold (lower, upper, lower: `ẞ`, `ß`, `SS` and `ss` all `ss`, `ſ` `s`, the
   Kelvin sign `k`, the final sigma `ς` `σ`) and NFKC again (`ΐ` upper-cased comes apart). The
-  excerpt check and the mask tokens read both sides `folded` (`leaks.ts`); contact data
-  (`contactDataIn`, the guide's notes) is read as written, in NFC and in NFKC without the
-  invisible characters; the scan's name check reads `visible` in NFKC and in NFC, so it finds at
+  excerpt check and the mask tokens read both sides `folded` (`leaks.ts`); contact data is read
+  as written, in NFC and in NFKC without the invisible characters (since round 7 only in the
+  guide's notes); the scan's name check reads `visible` in NFKC and in NFC, so it finds at
   least what it found before („Ｍｕｓｔｅｒｍａｎｎ“ and „Muſtermann“ for „Mustermann“, „Ｓｔｒａｕß“
   for „Strauß“ now too); the guards' `foldedName` folds with it. A fullwidth bracket is still refused, never
   dropped: a segment drops a mask token only in ASCII brackets, so „［Person］“ in a segment stays
@@ -7127,18 +7120,11 @@ Instead of one more invisible character at a time, the checks now share one fold
   fold first puts the text in Unicode's Stream-Safe Text Format (UAX #15: a combining grapheme
   joiner before the 31st non-starter in a row), and `facts` does not normalize a text over four
   times its limit (refused as too long either way). `prep`'s own reading is unchanged
-  (`PREP_OUTPUTS`). Tests: `interview-sources.test.ts` (ẞ, ß, SS and ss both ways; `[GROẞKUNDEN]`,
-  `［Person］`, `﹇Ｐｅｒｓｏｎ﹈` and `[ＴＥＬＥＦＯＮ]` as tokens, „［Person］“ in a segment kept as
-  words; fullwidth, `ſ` and `ﬁ` copies; fullwidth contact data; marks in linear time),
-  `interview-facts.test.ts` (minutes in capitals with ẞ prepared as `src-2026-11-06-01` and four
-  copies refused at `#T2`, `[GROẞKUNDEN]` a `mask-token`, „GROẞEN“ in a copy of the golden T12;
-  a fullwidth copy of T12, fullwidth contact data and tokens; 400,000 marks refused as too long
-  within 20 s), `spec-bundle.test.ts` (four as-told drafts: excerpts at `LAGER#T12`,
-  `src-2026-11-06-01#T2` and `LAGER#T6`, `contact-data` and `mask-token`),
-  `interview-guide.test.ts` (fullwidth phone number and address in the notes),
-  `transcript-scan.test.ts` (fullwidth, `ſ` and ẞ names found, the masker's exceptions kept in
-  fullwidth; marks in linear time) and `export-transcripts.test.ts` (`foldedName` of fullwidth,
-  ẞ and invisible spellings; a fullwidth `ｔｒａｎｓｃｒｉｐｔｓ/` refused and skipped).
+  (`PREP_OUTPUTS`). Tests in `interview-sources.test.ts`, `interview-facts.test.ts` (minutes in
+  capitals with ẞ prepared as `src-2026-11-06-01` and four copies refused at `#T2`, „GROẞEN“ in a
+  copy of the golden T12; 400,000 marks refused as too long within 20 s), `spec-bundle.test.ts`,
+  `interview-guide.test.ts`, `transcript-scan.test.ts` and `export-transcripts.test.ts`; since
+  round 7 the agent's fullwidth copies, contact data and tokens are `character`.
 - **The property test** (`text-fold.test.ts`, new, about 14 s alone): every code point from
   U+0000 to U+10FFFF but the surrogates that is a letter or a digit after the fold (over 140,000)
   folds alike as written, in NFKC (U+00B4 aside), upper- and lower-cased and folded again, and
@@ -7192,9 +7178,10 @@ Unicode's data, each proven over all of Unicode instead of one character at a ti
   and lone surrogates, which the checks read as written, so „Mus\u0007termann“ or a copy with BEL
   inside its words passed and the BPMN showed the name or the copy. `IGNORED` is now Cf,
   `Default_Ignorable_Code_Point`, Me, the surrogates, U+FFFE, U+FFFF and the controls that are no
-  whitespace, and a text holding one is read both ways, dropped and as a space (`foldings`,
-  `visibles`): the excerpt check (a segment holding one too, as `prep` drops only Cf), the mask
-  tokens, contact data and the scan's name check (each reading in NFKC and in NFC).
+  whitespace, and a text holding one is read both ways, dropped and as a space (`visibles`; for
+  the agent's side `foldings`, removed in round 7): the excerpt check (a segment holding one too,
+  as `prep` drops only Cf), the mask tokens, contact data and the scan's name check (each reading
+  in NFKC and in NFC). Since round 7 only the transcript's side, the guide's notes and the scan.
 - **Latin lookalikes (LATIN-LOOKALIKE)**: NFKC keeps small capitals (`ᴍᴜꜱᴛᴇʀᴍᴀɴɴ`), negative
   circled and squared capitals (`🅼🆄🆂🆃🅴🆁🅼🅰🅽🅽`), `ɡ ȷ ɑ`, the apostrophes `ʼ ʹ ꞌ ˈ` and the dingbat
   and negative circled digits. `LOOKALIKES` (`src/fold.ts`, closed, 223 entries) maps each code
@@ -7202,7 +7189,8 @@ Unicode's data, each proven over all of Unicode instead of one character at a ti
   squared and regional indicator capitals by their Unicode 16.0 names, the circled digits NFKC
   leaves, UTS #39's confusables of a Latin letter or of `’ ! " :` among the Latin and modifier
   letters, and `ȷ`, closed under case; `visible` and `folded` apply it after NFKC.
-- **A number's separators (CONTACT-SEP)**: `contactDataIn` and the guide's notes read each of
+- **A number's separators (CONTACT-SEP)**: `contactDataIn` (since round 7 a closed text: the
+  write map's hyphens as `-`, every other sign refused) and the guide's notes read each of
   `contactReadings`: the Dash property and `˗ ⁃ ➖ ۔` as `-` and as a space, the confusables of
   `/` (`⁄ ∕ ⧸ ╱ …`) as `/`, any blank and the braille blank U+2800 as a space, each both ways; so
   `0171‑1234567`, `089⁄12345678`, `0171⠀123⠀4567` and an IBAN grouped by U+2011 are found, while
@@ -7217,22 +7205,17 @@ Unicode's data, each proven over all of Unicode instead of one character at a ti
   `scan-outside`).
 - **The property tests** (`text-fold.test.ts`, about 40 s alone): beyond round 5's, every
   code point the fold drops (over 4,000) and every lone surrogate reads both ways in a word; every
-  code point and lone surrogate through `cleanLine` and `cleanBlock` leaves words that are one of
-  the checks' readings (the BPMN holds nothing the checks did not read); every lookalike folds to
-  its target in both cases; every dash, slash and blank between a phone number's digits is found.
-  Regression tests: `interview-sources.test.ts` (fillers, controls, U+FFFE and a lone surrogate
-  for spaces and inside words, a segment holding fillers, a sheet's joined pieces, small capitals,
-  negative squared copies, five modifier apostrophes, mask tokens and contact data so written),
-  `interview-facts.test.ts` (T12 with each filler for its spaces, small capitals and negative
-  squared copies, three phone numbers; a mebibyte answer refused within 2 s, about 30 ms alone,
-  the old code 125 s; 2,000 characters of four units each taken), `spec-bundle.test.ts` (ten as-told drafts:
-  fillers, BEL, U+FFFF, a lone surrogate and NEL in a copy of T6, small capitals, a U+2011 number,
-  a token with a filler), `transcript-scan.test.ts` (names with fillers for the space, with
-  controls, U+FFFE, U+FFFF and surrogates inside, in small capitals, negative squared and with
-  `ɑ`, `ȷ`), `interview-guide.test.ts` (six numbers with other separators in the notes) and
-  `long-arguments.test.ts` (500 targets 1,000 levels deep: in process within 5 s, about 0.5 s
-  alone, the old code 47 s; through `scan` the depth adds under 6 s to a shallow scan of the 500,
-  well under a second alone, the old code 64 s).
+  lookalike folds to its target in both cases; every dash, slash and blank between a phone
+  number's digits is found (since round 7 in the notes, and written as `-` or refused in the
+  agent's texts). Round 6's test of the renderer (every code point through `cleanLine` and
+  `cleanBlock` leaving words the checks read) gave way in round 7 to checks that read what the
+  renderer writes. Regression tests in `interview-sources.test.ts`, `interview-facts.test.ts` (a
+  mebibyte answer refused within 2 s, about 30 ms alone, the old code 125 s),
+  `spec-bundle.test.ts`, `transcript-scan.test.ts` (names with fillers, controls, U+FFFE, U+FFFF
+  and surrogates, in small capitals, negative squared and with `ɑ`, `ȷ`),
+  `interview-guide.test.ts` and `long-arguments.test.ts` (500 targets 1,000 levels deep: in
+  process within 5 s, the old code 47 s; through `scan` the old code 64 s); since round 7 the
+  agent's copies so written are `character`.
 - **The release**: still 0.1.7, `RELEASES['0.1.7']` moves; no output pin moves (`FACTS_OUTPUTS`,
   `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`, `INSPECT_VERSION`).
   Sizes in bytes after round 6 (round 5 in brackets): `transcript-prep.mjs` 376,036, gzip -9
@@ -7250,6 +7233,152 @@ Unicode's data, each proven over all of Unicode instead of one character at a ti
   test checks it against Node's NFKC and case mappings). A folder target is still walked folder by
   folder, and each guard's walk is still one kernel lookup of its own depth per folder (round 4's
   limit: resolving a workspace 1,000 levels deep takes about 0.1 s).
+
+**Round 7 of the review** (commits "fix(integrate): S6 step 4 review round 7" and "chore(integrate):
+plugin 0.1.7 after review round 7", still 0.1.7; each regression test fails on the round-6 code
+`9ca2c51`; integrate 971 (940) plus 1 skipped, 41 files). Six rounds chased one class of Unicode
+evasions at a time in what the agent writes (invisible characters, compatibility forms, small
+capitals, `ı` with a combining dot, digraph letters, overlays, the renderer's cleaning and cut);
+a fold over an open alphabet cannot win against an agent that obfuscates on purpose. So the
+agent's text is now closed, and the checked text is the written text:
+
+- **The invariant**: every string an agent writes that leaves the workspace in the interview
+  context (the interviewee's sheet, the answers CSV, an as-told BPMN and its report, and any spec
+  of the agent's bundled in a workspace that holds prepared transcripts) is, byte for byte, the
+  string the checks read, and holds only characters of a closed list. (The sheet escapes Markdown
+  with backslashes and the CSV quotes its cells and protects a formula with `'`, as the server's
+  export does: they add ASCII punctuation around the checked text, never a letter or a digit.)
+- **The closed alphabet** (`src/alphabet.ts`, new, pure, linear, its list written out with a
+  comment per decision): U+0020 to U+007E; the letters with diacritics of Latin-1 and Latin
+  Extended-A whose canonical decomposition is one ASCII letter and one mark, `ß` and `ẞ`, and the
+  stroke letters `Đ đ Ħ ħ Ł ł Ŧ ŧ` (names and places; folded to `d h l t`); left out, each with
+  its reason, `Æ æ Œ œ` and `Ĳ ĳ ŉ` (pairs written as one letter), `Ð ð` (drawn as `Đ`, read as `d`
+  or `o`), `Ø ø` (read as `o`, the twin of `o` + U+0338), `Þ þ` (read as `p` or `b`), `ı` (read as
+  `i`, and with a combining dot drawn as `i`), `ĸ`, `ſ`, `Ŀ ŀ` and `Ŋ ŋ`; and the punctuation `„ “ ”
+  ‚ ‘ ’ « » ‹ › – — … · ° € §` (German, Swiss and Austrian quotes, the apostrophe models write,
+  ranges and asides, lists and „Mitarbeiter·innen“, temperatures, amounts, legal references). No
+  combining mark, no other script, no compatibility form, no control; U+000A only where a field
+  takes line breaks (a draft's documentation and notes). What is written is `map(NFC(text))`:
+  the write map turns every space separator (`\p{Zs}`: U+00A0, U+202F, U+2000–U+200A, U+3000 …)
+  into U+0020 and U+2010, U+2011, U+2012 and U+2212 into `-`, nothing else. Anything outside is
+  refused as `character`, naming the field's path, the position (in code points of the written
+  text) and the code point, never the text around it, with one message saying what is allowed.
+  A second combining mark in a row is refused before NFC sees it (no listed letter has two; ICU
+  sorts a long run of marks in quadratic time). It applies to the facts texts and answers, every
+  string of an as-told draft, and every string of an agent's spec on the transcript-leak path
+  when the workspace holds prepared transcripts; a picture's spec without prepared transcripts
+  keeps 0.1.6's behaviour. The codes `facts-line-break` and `control-characters` are gone into
+  `character`.
+- **Checked text = written text**: `facts` keeps each text as written and the sheet and the CSV
+  write that (answers as analyzr stores them, `normalizeAnswer` the identity on them). The as-told
+  checks read each string as the bundle writes it: a label (`name`, `pool`, `target`, `message`,
+  `signal`) through `cleanLine`, a documentation through `cleanBlock`, a note as the report's line
+  (`cleanLine` at 500, `MAX_NOTE_LENGTH` now in `spec/text.ts`), every other string as closed;
+  and every id of its BPMN (`renderedIds` in `spec/ids.ts`, `_` and `.` read as spaces, mapped to
+  the element's path), since a flow's id joins its ends' sources (`Flow_<from>_<to>`) and a long
+  id is cut, so eight words of a segment could stand in an id that no string holds. A text the
+  renderer would cut is now an error, `text-truncated` (a label over 200, a documentation over
+  2,000, a note over 500 characters), for as-told drafts and transcript-leak specs. The bundle
+  renders such specs as checked (`closedSpec`: every string `map(NFC(…))`). `alphabet.test.ts`
+  proves `cleanLine` and `cleanBlock` the identity on every allowed character, line breaks in a
+  block and 2,000 random closed texts.
+- **The comparison fold**: `compared(text) = plainFold(folded(text))` on both sides. `plainFold`
+  (`alphabet.ts`): lower case, every letter without its diacritics (one code point at a time, its
+  NFD without marks; a table for the letters without a decomposition: `ß` `ss`, the stroke
+  letters, and the left-out ones a transcript may hold, `ø` `o`, `æ` `ae`, `þ` `th` …), then `ae`,
+  `oe`, `ue` as `a`, `o`, `u`: `ẞ`, `ß`, `SS` and `ss` alike, „Müller“, „Mueller“, „Muller“ and
+  „MÜLLER“ alike. `folded` (`fold.ts`) stays for the prepared transcripts, which keep any script,
+  and leaves a closed text's words as they are.
+- **What was removed**: `foldings` (`fold.ts`) and `wordReadings` (`leaks.ts`), the agent's side
+  read two ways (a closed text holds nothing to read as a space); the open readings of
+  `contactDataIn` (NFKC, invisible characters dropped, the Dash property and the slash
+  confusables: a closed text holds none of them; `fold.ts`'s `contactReadings` stays for the
+  guide's notes); `facts`' `CONTROL` check and its codes; round 6's renderer property test (every
+  code point through `cleanLine` and `cleanBlock`), replaced by the identity test. `fold.ts` keeps
+  `folded`, `visible`, `visibles`, `holdsIgnored`, `IGNORED`, `LOOKALIKES`, `DASHES`, `SLASHES` and
+  `contactReadings`: the transcript's side of the excerpt check, the scan's name check, the
+  guide's notes and the guards' `foldedName`.
+- **The scan**: stays boolean, and is not simplified: it reads a facts file or a spec as written,
+  before any check of the alphabet (and specs that are not closed: a picture's without prepared
+  transcripts), so it keeps the open fold's readings in NFC and NFKC.
+- **R6-PHONE-ADJACENT**: a phone number beside other digit groups („Rückruf 2026 0171 1234567“,
+  „Tor 12 089 12345678 Rampe 4“, „Rampe 2 0171 1234567 2026“) was one candidate of the shared check and no
+  number as a whole. `contactDataIn` now also checks every sub-run of a candidate's groups that
+  starts and ends at a group, as the shared check checks a number (`PHONE_CANDIDATE` copied from
+  the contracts, a test pins the copy; a sub-run from the first group keeps the 40 characters
+  before it for an id's label, so `Beleg 0171 1234567 2026` stays no number), bounded: from each
+  group at most 17 digits, shorter than 8 skipped, so linear (20,000 one-digit groups in about
+  0.8 s). Tests: `interview-sources.test.ts` (six numbers among groups found, four non-numbers
+  not; the bounds; time) and `interview-facts.test.ts` („Rückruf an Tor 2 0171 1234567.“). Old
+  code: not found.
+- **R6-SLASH-SPACING**: `089 /12345678` passed; a reading writes every dash, slash and middle dot
+  between digit groups as a space. Tests: four spacings in `interview-sources.test.ts`, one in
+  `interview-facts.test.ts`. Old code: not found.
+- **R6-TOKEN-SPACES**: `[ Person ]`, `[Person ]`, `[ Inventurleitung ]` were no mask tokens; the
+  blanks inside a bracketed run are trimmed and collapsed before the lookup (linear: a run holds
+  no bracket). Tests: six spellings found, `[ Personal ]` and `[ die Person ]` not
+  (`interview-sources.test.ts`), `[ Person ]` and `[ Lagerleitung ]` in `facts`. Old code: not
+  found.
+- **R6-SCAN-DISTINCT-FOLDERS**: targets in the distinct folders of one deep chain each paid a
+  resolution of the whole depth (500 at levels 1,401 to 1,900: 82.9 s). `scan` now resolves each
+  distinct folder from the deepest folder above it already resolved, a root or another target's
+  (`resolvedBelow` in `guards.ts`: one `lstat` per folder between, `resolvedPath` itself on a link
+  or any failed lookup, so the same result). The same 500 now take 6.4 s through the script (100
+  of them 26.4 s before, 1.7 s now); the rest is the pinned walk into each folder. Tests in
+  `long-arguments.test.ts`: 400 targets at levels 601 to 1,000 in process within 5 s (about 0.5 s
+  alone; the old code 16.9 s), `resolvedBelow` equal to `resolvedPath` through links, missing
+  folders and a file on the way, and a link on the chain still refused (`scan-outside`, `link`).
+- **One refusal each** (`interview-facts.test.ts`, through `facts`, each `character` with its
+  position and code point; on the old code each passed or was another code):
+  R6-MIXED-IGNORABLES (a copy of T12 with U+3164 and U+FEFF for its spaces, with U+200B and BEL
+  inside its words, each alone, and with round 4's zero-width space, U+FE0F, soft hyphen, word
+  joiner and CGJ mixed; the old code took the filler copy for an `excerpt` only), R6-DOTLESS-I
+  (`ı` alone and with U+0307), R6-DIGRAPHS (`ꜷ`, `ǁ`, `ʦ`, `æ`, `œ`), R6-NONASCII-TWINS (`o` +
+  U+0338, `d` + U+0335, `Ð`; `Đ` taken), fullwidth forms, small capitals and a Cyrillic `а`, alone
+  and in a copy of T12 (the old code took `Ｒampe` as written); a copy with `ẞ` for the
+  transcript's `ß` is still an `excerpt` (it passes on the old code too). The round-4 to round-6 tests of the agent's texts (invisible marks, fullwidth forms,
+  fillers, controls, small capitals, negative squared letters, other separators) now expect
+  `character`; their transcript-side halves are unchanged.
+- **The property test** (`alphabet.test.ts`, about 50 s alone): every code point from U+0000 to
+  U+10FFFF and every lone surrogate in `Ware … kommt` through `closedText`, written as
+  `map(NFC(it))` exactly when that stays in the list (built in the test from the task's rule, not
+  from the module) and refused at its position with its code point otherwise; all 1,114,112 of
+  them in facts files read in process (13,000 statements a file), each outside the list
+  `character` and the rest read as written (the round-6 reader took 1,113,737 of the 1,113,804
+  outside the list); 200 through the bundled script (the review's characters, one of each kind
+  and a seeded sample), each message exact. `spec-bundle.test.ts` adds `character` in any field,
+  `text-truncated` for a draft (a name of 201, a documentation of 2,001 characters; exactly 200
+  and 2,000 pass) and a picture's spec beside prepared transcripts (a name, a note of 501), 0.1.6's
+  cut without them, a flow's id joining eight words of T6 (`excerpt` at `processes[0].flows[1]`),
+  and a draft bundled as NFC with spaces and `-`; `spec-render.test.ts` checks `renderedIds`
+  against every id of the nine golden renders and 50 seeded ones.
+- **Skill texts**: one rule, „Write only letters of the Latin alphabet (with umlauts and common
+  accents), digits and ordinary punctuation; the scripts refuse anything else as `character` and
+  name the position.“, in interview-facts' step 4 (step 5 lists `character`, step 6 the letters
+  and `text-truncated`), in integrate-landscape's `transcript-leak` paragraph with
+  `text-truncated`, and in German in the Desktop start prompt's item 4; `reference/interviews.md`
+  names the alphabet, the fold and the as-told codes. Pinned in `interview-facts-skill.test.ts`
+  and `texts.test.ts`.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`): the golden facts are already NFC, without other spaces or hyphens, and no
+  golden spec goes through `closedSpec`. Sizes in bytes after round 7 (round 6 in brackets):
+  `analyzr-interview.mjs` 318,164 (314,019), `analyzr-spec.mjs` 547,406 (538,672),
+  `transcript-prep.mjs` 377,267, gzip -9 96,621 (376,036), `analyzr-convert.mjs` 346,043 (the
+  same size, its modules in another order), the SKILL.md of interview-facts 26,894 (26,447) and of
+  integrate-landscape 74,794 (74,461), `reference/interviews.md` 14,822 (14,019), the plugin 22
+  files and 2,776,131 bytes (2,760,438); `analyzr.mjs`, `analyzr-read.mjs`, `inspect.mjs`,
+  `normalize-bpmn.mjs` and the notices unchanged.
+- **Left**: the prepared transcripts keep any script, so a word a transcript writes with a letter
+  of another script (a Cyrillic „е“) differs from the agent's Latin one and breaks a run there.
+  The agent cannot write a name in Greek, Turkish `ı` or another script in these texts, nor a
+  picture's text beside prepared transcripts (refusing agent text is the accepted price, P2).
+  `prep`'s masker keeps its reading (`PREP_OUTPUTS` pinned). An id's hash suffix (8 hex digits)
+  is read as a word and can join a digit group. The contact check's sub-runs cost a constant per
+  group (one-digit groups the worst, about 0.8 s per 20,000), linear in the text; dots between a
+  phone number's digits stay the shared check's. `scan` still enters each distinct folder by the
+  pinned walk from the workspace, and targets in folders of distinct deep chains are each
+  resolved on their own, at most `MAX_SCAN_FILES` (500).
 
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.

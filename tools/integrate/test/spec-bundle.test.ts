@@ -1789,7 +1789,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
   });
 
   describe('round 4 of the review', () => {
-    it("refuses a draft that leaves out an emoji's selector or keycap of the transcript, and a picture's spec with an invisible mark in its words (EXC-VS)", async () => {
+    it("refuses a draft that leaves out an emoji's selector or keycap of the transcript, and a picture's spec with an invisible mark in its words (EXC-VS; `character` since round 7)", async () => {
       const w = await asToldWorkspace({ transcripts: true });
       const id = 'src-2026-11-05-01';
       const chat = path.join(w.ws, 'transcripts', '2026-11-05-chat.txt');
@@ -1850,14 +1850,16 @@ describe('as-told bundles (M6 S6 step 4)', () => {
           keymap: keysOf(await scanSpecs(bilder), 'bilder', 'bilder'),
         }),
       );
+      // (round 7: beside prepared transcripts a picture's spec is written in the closed alphabet)
       expect(leaksOf(leak, 'transcript-leak')).toEqual([
-        ['rampe.spec.yaml', 'processes[0].documentation', 'excerpt', undefined],
+        ['rampe.spec.yaml', 'processes[0].documentation', 'character', undefined],
       ]);
+      expect(leak.message).toContain('U+034F at character 2 is not written');
     }, 60_000);
   });
 
   describe('round 5 of the review', () => {
-    it('refuses a draft whichever of ẞ, ß, SS and ss the transcript and the draft write, a fullwidth copy, and fullwidth contact data and tokens (EXC-SZ, NFKC)', async () => {
+    it('refuses a draft whichever of ẞ, ß, SS and ss the transcript and the draft write, a fullwidth copy, and fullwidth contact data and tokens (EXC-SZ, NFKC; `character` since round 7)', async () => {
       const w = await asToldWorkspace({ transcripts: true });
       const id = 'src-2026-11-06-01';
       const notes = path.join(w.ws, 'transcripts', 'notes', '2026-11-06-wareneingang.txt');
@@ -1928,17 +1930,16 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
       expect(leaksOf(err, 'as-told')).toEqual([
         ['abweichungen.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T12`],
-        ['avis.spec.yaml', 'processes[0].documentation', 'contact-data', undefined],
-        ['avis.spec.yaml', 'processes[0].documentation', 'mask-token', undefined],
+        ['avis.spec.yaml', 'processes[0].documentation', 'character', undefined],
         ['palette.spec.yaml', 'processes[0].documentation', 'excerpt', `${id}#T2`],
-        ['rampe.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['rampe.spec.yaml', 'processes[0].documentation', 'character', undefined],
       ]);
       expect(existsSync(path.join(w.ws, 'bundles', 'b'))).toBe(false);
     }, 60_000);
   });
 
   describe('round 6 of the review', () => {
-    it('refuses a draft that copies with fillers for spaces, controls the renderer drops, small capitals or a number’s other separators (HF-SPACE, CTRL-RENDER, LATIN-LOOKALIKE, CONTACT-SEP)', async () => {
+    it('refuses a draft that copies with fillers for spaces, controls the renderer drops, small capitals (`character` since round 7), or a phone number with U+2011, written as `-` (HF-SPACE, CTRL-RENDER, LATIN-LOOKALIKE, CONTACT-SEP)', async () => {
       const w = await asToldWorkspace();
       const T6 = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.';
       const draft = (process: 'Inventur' | 'Wareneingang', name: string, documentation: string) =>
@@ -1972,18 +1973,153 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       const specs = w.folder('v');
       const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
       expect(leaksOf(err, 'as-told')).toEqual([
-        ['avis.spec.yaml', 'processes[0].documentation', 'contact-data', undefined],
-        ['avis.spec.yaml', 'processes[0].documentation', 'mask-token', undefined],
-        ['fueller.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
-        ['halbbreit.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
-        ['kapitaelchen.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
-        ['klingel.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
-        ['nichtzeichen.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
-        ['surrogat.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['avis.spec.yaml', 'processes[0].documentation', 'character', undefined],
+        ['fueller.spec.yaml', 'processes[0].documentation', 'character', undefined],
+        ['halbbreit.spec.yaml', 'processes[0].documentation', 'character', undefined],
+        ['kapitaelchen.spec.yaml', 'processes[0].documentation', 'character', undefined],
+        ['klingel.spec.yaml', 'processes[0].documentation', 'character', undefined],
+        ['nichtzeichen.spec.yaml', 'processes[0].documentation', 'character', undefined],
+        ['surrogat.spec.yaml', 'processes[0].documentation', 'character', undefined],
         ['telefon.spec.yaml', 'processes[0].documentation', 'contact-data', undefined],
-        ['zeilenende.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['zeilenende.spec.yaml', 'processes[0].documentation', 'character', undefined],
       ]);
       expect(existsSync(path.join(w.ws, 'bundles', 'b'))).toBe(false);
     }, 60_000);
+  });
+
+  describe('round 7 of the review: the closed alphabet', () => {
+    it('refuses a string outside the closed alphabet in a draft, at its position, whatever the field', async () => {
+      const w = await asToldWorkspace();
+      const draft = asToldSpec('Wareneingang', { externalPath: 'Wаreneingang' }).replace(
+        '{ source: a, name: Disposition }',
+        '{ source: a, name: Ｄisposition }',
+      );
+      const file = await w.write('v', 'w.spec.yaml', draft);
+      await w.scan(file);
+      const specs = w.folder('v');
+      const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+      expect(leaksOf(err, 'as-told')).toEqual([
+        ['w.spec.yaml', 'source.externalPath', 'character', undefined],
+        ['w.spec.yaml', 'processes[0].lanes[0].name', 'character', undefined],
+      ]);
+      expect(err.message).toContain('U+0430 at character 2 is not written');
+      expect(err.message).toContain('U+FF24 at character 1 is not written');
+      expect(err.message).not.toContain('reneingang');
+    });
+
+    it('refuses a label, documentation or note the bundle would write cut, in a draft and a picture’s spec beside prepared transcripts (R6-TRUNCATION)', async () => {
+      const w = await asToldWorkspace();
+      const long = (n: number) =>
+        'Ware prüfen '
+          .repeat(Math.ceil(n / 12))
+          .slice(0, n)
+          .trim();
+      const named = await w.write(
+        'v',
+        'name.spec.yaml',
+        asToldSpec('Wareneingang', { externalPath: 'Name', step: `${long(200)}x` }),
+      );
+      const documented = await w.write(
+        'v',
+        'doku.spec.yaml',
+        asToldSpec('Inventur', { externalPath: 'Doku', documentation: `${long(2000)}x` }),
+      );
+      // exactly at the limits: written whole
+      const whole = await w.write(
+        'v',
+        'ganz.spec.yaml',
+        asToldSpec('Wareneingang', {
+          externalPath: 'Ganz',
+          step: long(200),
+          documentation: long(2000),
+        }),
+      );
+      expect(long(200)).toHaveLength(200);
+      await w.scan(named, documented, whole);
+      const specs = w.folder('v');
+      const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+      expect(leaksOf(err, 'as-told')).toEqual([
+        ['doku.spec.yaml', 'processes[0].documentation', 'text-truncated', undefined],
+        ['name.spec.yaml', 'processes[0].nodes[1].name', 'text-truncated', undefined],
+      ]);
+      expect(err.message).toContain('never let the renderer cut it');
+      // a picture's spec beside prepared transcripts, a note of 501 characters among it
+      const picture = reconstructed(
+        asToldSpec('Wareneingang', { externalPath: 'Bild', step: `${long(200)}x` }),
+      ).replace('processes:', `notes: [${JSON.stringify(`${long(500)}x`)}]\nprocesses:`);
+      await w.write('bilder', 'bild.spec.yaml', picture);
+      const bilder = w.folder('bilder');
+      const leak = await refusal(
+        writeSpecBundle({
+          specDir: bilder,
+          outDir: path.join(w.ws, 'bundles', 'bilder'),
+          workspace: w.ws,
+          system: 'bilder',
+          keymap: keysOf(await scanSpecs(bilder), 'bilder', 'bilder'),
+        }),
+      );
+      expect(leaksOf(leak, 'transcript-leak')).toEqual([
+        ['bild.spec.yaml', 'processes[0].nodes[1].name', 'text-truncated', undefined],
+        ['bild.spec.yaml', 'notes[0]', 'text-truncated', undefined],
+      ]);
+      // without prepared transcripts a picture's spec keeps 0.1.6: cut, and the loss reported
+      const { ws, specs: plain } = await specFolder([]);
+      await writeFile(path.join(plain, 'bild.spec.yaml'), picture);
+      const result = await writeSpecBundle({
+        specDir: plain,
+        outDir: path.join(ws, 'bundles', 'bilder'),
+        workspace: ws,
+        system: 'bilder',
+        keymap: keysOf(await scanSpecs(plain), 'bilder', 'bilder'),
+      });
+      expect(result.failed).toEqual([]);
+      expect(result.files[0]?.textTruncated).toHaveLength(1);
+    }, 60_000);
+
+    it('refuses a draft whose BPMN joins the words of a segment in an id: a flow’s from and to (R6-IDS)', async () => {
+      const w = await asToldWorkspace();
+      // T6: „Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.“, four words in
+      // each node's source, eight in the flow's id `Flow_wir-pruefen-die-ware_direkt-an-der-rampe`
+      const draft = asToldSpec('Wareneingang')
+        .replace('{ source: rampe,', '{ source: wir-pruefen-die-ware,')
+        .replace('{ source: pruefen,', '{ source: direkt-an-der-rampe,')
+        .replace('{ from: s, to: rampe }', '{ from: s, to: wir-pruefen-die-ware }')
+        .replace(
+          '{ from: rampe, to: pruefen }',
+          '{ from: wir-pruefen-die-ware, to: direkt-an-der-rampe }',
+        )
+        .replace('{ from: pruefen, to: ok }', '{ from: direkt-an-der-rampe, to: ok }');
+      expect(draft).toContain('{ from: direkt-an-der-rampe, to: ok }');
+      const file = await w.write('v', 'ids.spec.yaml', draft);
+      await w.scan(file);
+      const specs = w.folder('v');
+      const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+      expect(leaksOf(err, 'as-told')).toEqual([
+        ['ids.spec.yaml', 'processes[0].flows[1]', 'excerpt', `${LAGER}#T6`],
+      ]);
+    });
+
+    it('writes every string of a draft as checked: NFC, the space separators as spaces, the hyphens as `-`', async () => {
+      const w = await asToldWorkspace();
+      const file = await w.write(
+        'v',
+        'w.spec.yaml',
+        asToldSpec('Wareneingang', {
+          documentation: 'Prüft die Lieferung am Wareneingang‑Tor.',
+          step: 'Lieferschein prüfen',
+        }),
+      );
+      await w.scan(file);
+      const specs = w.folder('v');
+      const result = await bundle(w, specs, await interviewKeys(w.ws, specs));
+      expect(result.failed).toEqual([]);
+      const xml = await readFile(
+        path.join(w.ws, 'bundles', 'b', 'interview/wareneingang.bpmn'),
+        'utf8',
+      );
+      expect(xml).toContain('Prüft die Lieferung am Wareneingang-Tor.');
+      expect(xml).toContain('name="Lieferschein prüfen"');
+      expect(xml).not.toMatch(/[\u00a0\u202f\u2011]|\u0308/u);
+    });
   });
 });
