@@ -13,9 +13,11 @@ import { test } from 'node:test';
 import { getProcedure } from '@analyzr/procedures';
 
 import { CORPUS_DIR } from '../src/corpus.ts';
+import { isHoldout } from '../src/holdout.ts';
 import { RecordingError, landscapeDir, loadRecordings, parseRecording } from '../src/recordings.ts';
-import { renderReplayMarkdown, scoreLine } from '../src/replay-report.ts';
+import { renderReplayMarkdown, replayView, scoreLine } from '../src/replay-report.ts';
 import { USAGE, replay, runReplay, type ReplayIo } from '../src/replay.ts';
+import { HOLDOUT_KEYS, keyPaths, sectionLines, strayDigitLines, strayNumbers } from './support/holdout-check.ts';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/recordings', import.meta.url));
 const FIXTURE_FILE = 'analyzr-relations@0.0.1/fixture-agent/fixture-model/sample.jsonl';
@@ -177,16 +179,16 @@ test('scores the committed recordings of the simulation agent', async () => {
   assert.ok(files.includes(`${dir}/nordwind-handel.jsonl`), files.join(', '));
   assert.ok(files.includes(`${dir}/stadtwerke-auental.jsonl`), files.join(', '));
   for (const s of report.recordings.filter((r) => r.agent === 'agent-sim')) {
-    // Every model analysed once and submitted; the server found nothing invalid.
-    assert.equal(s.tasks.lines, s.tasks.landscapeModels, s.file);
-    assert.equal(s.tasks.submitted, s.tasks.lines, s.file);
-    assert.deepEqual(s.items.invalid, {}, s.file);
+    // Every model analysed once and submitted; the server found nothing invalid (assert.ok: no holdout value printed).
+    assert.ok(s.tasks.lines === s.tasks.landscapeModels, s.file);
+    assert.ok(s.tasks.submitted === s.tasks.lines, s.file);
+    assert.ok(Object.keys(s.items.invalid).length === 0, s.file);
     assert.ok(s.overall.recall !== null && s.overall.recall > 0.5, s.file);
     // The rule tier's acceptances are the calls the agent leaves alone.
     assert.ok((s.withRules.recall ?? 0) >= (s.overall.recall ?? 0), s.file);
     assert.ok(s.questions.pairs > 0, s.file);
     // Judge each pair once (analyzr-relations@0.2.0): no pair is judged in the tasks of two models.
-    assert.equal(s.pairsJudgedTwice, 0, s.file);
+    assert.ok(s.pairsJudgedTwice === 0, s.file);
     assert.ok(s.uncovered !== null, s.file);
   }
   // The live gate covers exactly the groups (procedure, landscape, model) with live runs.
@@ -198,6 +200,20 @@ test('scores the committed recordings of the simulation agent', async () => {
       ),
     ].sort(),
   );
+  // The holdout recording as written and printed: the allow-listed keys and bucket bounds only
+  // (key names and PASS/FAIL only).
+  const view = replayView(report);
+  const holdout = view.recordings.filter(isHoldout);
+  assert.equal(holdout.length, 1);
+  assert.deepEqual(keyPaths(holdout), HOLDOUT_KEYS.replay.map((k) => `[].${k}`));
+  assert.ok(strayNumbers(holdout) === 0, 'holdout recording: numbers other than bucket bounds');
+  assert.ok(strayNumbers(view.autoAcceptWhatIf?.relations.filter(isHoldout)) === 0, 'holdout what-if: numbers');
+  assert.deepEqual(keyPaths(view.autoAcceptWhatIf?.relations.filter(isHoldout)), HOLDOUT_KEYS.whatIf.map((k) => `[].${k}`));
+  const label = /analyzr-[a-z]+@\d+\.\d+\.\d+[^|`]*stadtwerke-auental(\.jsonl)?|sim-policy-1|recall@[13]|\bF1\b/g;
+  const lines = sectionLines(renderReplayMarkdown(report), 'stadtwerke-auental');
+  assert.ok(strayDigitLines(lines, [label]) === 0, 'holdout lines of replay.md: digits other than ranges and labels');
+  const out = view.recordings.filter(isHoldout).map(scoreLine);
+  assert.ok(strayDigitLines(out, [label]) === 0, 'holdout console line: digits other than ranges and labels');
   // The committed report is up to date (regenerate with `pnpm eval:replay`). Compared by
   // digest: the report has holdout sections, so a failure never prints a diff of it.
   const committed = await readFile(fileURLToPath(new URL('../../reports/replay.md', import.meta.url)), 'utf8');

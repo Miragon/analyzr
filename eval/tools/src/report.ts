@@ -1,5 +1,6 @@
 // Renders eval:candidates scores as Markdown (eval/reports/candidates.md).
-// Deterministic: no timestamps, stable order.
+// Deterministic: no timestamps, stable order. A holdout landscape is rendered
+// from its headline view only (holdout.ts): gate status and bucketed ratios.
 import {
   DEFAULT_COMPATIBLE_PER_ENDPOINT,
   DEFAULT_LEXICAL_PER_ENDPOINT,
@@ -7,6 +8,19 @@ import {
   RULES_VERSION,
 } from '@analyzr/relations';
 
+import {
+  CANDIDATES_HEADLINES,
+  HOLDOUT_NOTE,
+  HOLDOUT_ROWS_NOTE,
+  candidatesHoldoutView,
+  formatBucket,
+  gateTable,
+  headlineTable,
+  isHoldout,
+  statusCell,
+  viewOf,
+  type CandidatesHoldoutView,
+} from './holdout.ts';
 import type { ExpectedRelation } from './landscape.ts';
 import {
   MUST_LINK_RECALL_TARGET,
@@ -16,9 +30,21 @@ import {
   type SystemMetrics,
 } from './score.ts';
 
+/** The full scores: the gates and the exit code are decided on them. */
 export interface EvalReport {
   pass: boolean;
   landscapes: LandscapeScore[];
+}
+
+/** The report as written (candidates.json) and printed: a holdout landscape as its headline view. */
+export interface EvalReportView {
+  pass: boolean;
+  landscapes: Array<LandscapeScore | CandidatesHoldoutView>;
+}
+
+/** The report as written and printed ({@link EvalReportView}). */
+export function reportView(report: EvalReport): EvalReportView {
+  return { pass: report.pass, landscapes: report.landscapes.map((s) => viewOf(s, candidatesHoldoutView)) };
 }
 
 const cell = (s: string | number): string => String(s).replaceAll('|', '\\|');
@@ -176,7 +202,36 @@ function landscapeSection(s: LandscapeScore): string {
   return parts.join('\n\n');
 }
 
-export function renderMarkdown(report: EvalReport): string {
+function holdoutSection(v: CandidatesHoldoutView): string {
+  return [
+    `## ${v.name} (${v.split})`,
+    `_${HOLDOUT_NOTE}._`,
+    '### Gates',
+    gateTable(v.gates),
+    '### Headline ratios',
+    headlineTable(CANDIDATES_HEADLINES, v.headline),
+  ].join('\n\n');
+}
+
+function holdoutRow(v: CandidatesHoldoutView): Array<string | number> {
+  const h = v.headline;
+  return [
+    v.name,
+    v.split,
+    formatBucket(h.rulePrecision),
+    '–',
+    formatBucket(h.mustLinkInCandidates),
+    formatBucket(h.mustLinkInKeyLexical),
+    formatBucket(h.baselineRecall),
+    formatBucket(h.baselinePrecision),
+    v.gates.filter((g) => g.id.startsWith('findings')).every((g) => g.status === 'pass') ? 'ok' : 'differ',
+    statusCell(v.status),
+  ];
+}
+
+/** candidates.md from the full scores; a holdout landscape only through its headline view. */
+export function renderMarkdown(full: EvalReport): string {
+  const report = reportView(full);
   const parts: string[] = [];
   parts.push('# eval:candidates');
   parts.push(
@@ -203,6 +258,7 @@ export function renderMarkdown(report: EvalReport): string {
         'result',
       ],
       report.landscapes.map((s) => {
+        if (isHoldout(s)) return holdoutRow(s);
         const gate = (id: string): string => s.gates.find((g) => g.id === id)?.value ?? '';
         return [
           s.name,
@@ -219,6 +275,7 @@ export function renderMarkdown(report: EvalReport): string {
       }),
     ),
   );
-  for (const s of report.landscapes) parts.push(landscapeSection(s));
+  if (report.landscapes.some(isHoldout)) parts.push(HOLDOUT_ROWS_NOTE);
+  for (const s of report.landscapes) parts.push(isHoldout(s) ? holdoutSection(s) : landscapeSection(s));
   return `${parts.join('\n\n')}\n`;
 }

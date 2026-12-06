@@ -53,15 +53,12 @@ export {
 } from './claim-estimate.ts';
 export { RECORDINGS_DIR, RecordingError, loadRecordings, parseRecording, type RecordingFile } from './recordings.ts';
 export {
-  HOLDOUT_MIN_GROUP,
-  HOLDOUT_NOTE,
   OUTSIDE,
   PLACEMENT_CLASSES,
   areaOf,
   baselineProposals,
   classifyArea,
   classifyPlacement,
-  redactHoldout,
   rulePlacements,
   scorePlacementProposals,
   scorePlacementRun,

@@ -1,8 +1,8 @@
 // Tests for eval:descriptive (src/descriptive*.ts, lib/descriptive.mjs,
 // src/claim-estimate.ts): the transforms on small synthetic landscapes, every
 // corpus model in every variant (extracts without warnings, complete DI, every
-// element id kept), the holdout redaction (also on the real holdout, PASS/FAIL
-// only) and the determinism of the report.
+// element id kept), the holdout headline view (also on the real holdout, key
+// names and PASS/FAIL only) and the determinism of the report.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -17,19 +17,11 @@ import { VARIANTS, roundTrip, transformModel, type Variant } from '../lib/descri
 import { createModdle } from '../lib/moddle.mjs';
 import { CORPUS_DIR, loadModels } from '../src/corpus.ts';
 import { UNKNOWN_PARTNER, transformContexts } from '../src/descriptive-context.ts';
-import { renderDescriptiveMarkdown } from '../src/descriptive-report.ts';
-import {
-  HIDDEN,
-  SMALL,
-  redactDescriptive,
-  redactGrid,
-  type Cell,
-  type FindingRow,
-  type GridCell,
-  type LandscapeDescriptive,
-  type VariantResult,
-} from '../src/descriptive-score.ts';
-import { evaluateDescriptive } from '../src/descriptive.ts';
+import { descriptiveView, renderDescriptiveMarkdown } from '../src/descriptive-report.ts';
+import type { FindingRow, LandscapeDescriptive, VariantResult } from '../src/descriptive-score.ts';
+import { consoleLines, evaluateDescriptive } from '../src/descriptive.ts';
+import { DESCRIPTIVE_HEADLINES, descriptiveHoldoutView } from '../src/holdout.ts';
+import { HOLDOUT_KEYS, keyPaths, sectionLines, strayDigitLines, strayNumbers } from './support/holdout-check.ts';
 
 const NS =
   'xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" ' +
@@ -634,35 +626,6 @@ test('every corpus model: a plain round trip keeps the facts; every variant extr
 
 // ------------------------------------------------------------------ holdout
 
-const cellAt = (variant: number, metric: string, value: Cell, anchors: readonly number[] = []): GridCell => ({
-  variant,
-  metric,
-  value,
-  anchors,
-});
-
-test('redactGrid: counts of 1 to 4 and differences of 1 to 4 to any nested number shown are not shown', () => {
-  // A series that goes down and up again: compared with every value shown, not only the last one.
-  assert.deepEqual(redactGrid([cellAt(0, 'rules', 20), cellAt(1, 'rules', 10), cellAt(2, 'rules', 16)]), [20, 10, HIDDEN]);
-  // One variant's coverage chain: covered and key/lexical 1 apart.
-  assert.deepEqual(
-    redactGrid([cellAt(0, 'covered', 20), cellAt(0, 'keyLexical', 19), cellAt(0, 'rules', 12)]),
-    [20, HIDDEN, 12],
-  );
-  // Different metrics of different variants are not nested; a count under 5 is „< 5“; anchors; given redactions stay.
-  assert.deepEqual(
-    redactGrid([
-      cellAt(0, 'covered', 20),
-      cellAt(1, 'keyLexical', 18),
-      cellAt(1, 'rules', 3),
-      cellAt(2, 'correct', 8, [10]),
-      cellAt(2, 'covered', SMALL),
-      cellAt(3, 'found:x', 0, [3]),
-    ]),
-    [20, 18, SMALL, HIDDEN, SMALL, HIDDEN],
-  );
-});
-
 interface Fixture {
   covered: number;
   keyLexical: number;
@@ -716,13 +679,13 @@ function variant(name: VariantResult['variant'], f: Fixture): VariantResult {
 
 const finding = (kind: FindingRow['kind'], computed: number, expected: number, found: number) => ({ kind, computed, expected, found });
 
-test('the holdout section keeps aggregates only, nested numbers 0 or at least 5 apart', () => {
-  const landscape: LandscapeDescriptive = {
-    name: 'holdout',
-    split: 'holdout',
+/** A landscape of three variants, 20 must_link each; `split` holdout unless given. */
+function fixtureLandscape(split: 'dev' | 'holdout' = 'holdout'): LandscapeDescriptive {
+  return {
+    name: 'fixture-holdout',
+    split,
     models: 3,
     variants: [
-      // key/lexical 2 under its candidate count (7 + 5 + 10); rules equal to the rule-tier relations.
       variant('baseline', {
         covered: 20,
         keyLexical: 20,
@@ -733,7 +696,6 @@ test('the holdout section keeps aggregates only, nested numbers 0 or at least 5 
         lexical: 10,
         findings: [finding('unresolved-call', 1, 2, 1), finding('dangling-throw', 6, 6, 6)],
       }),
-      // covered 1 under the total; rules 2 under the rule-tier relations; one wrong acceptance.
       variant('engine-stripped', {
         covered: 19,
         keyLexical: 15,
@@ -744,7 +706,6 @@ test('the holdout section keeps aggregates only, nested numbers 0 or at least 5 
         lexical: 30,
         findings: [finding('unresolved-call', 2, 2, 1), finding('dangling-throw', 12, 6, 6)],
       }),
-      // key/lexical 3 under engine-stripped's; 3 must_link in the rule tier; 3 computed dangling throws not expected.
       variant('descriptive', {
         covered: 12,
         keyLexical: 12,
@@ -758,101 +719,52 @@ test('the holdout section keeps aggregates only, nested numbers 0 or at least 5 
     ],
     byTag: [{ tag: 't', mustLink: 1, covered: [1, 1, 0] }],
   };
-  const r = redactDescriptive(landscape);
-  assert.ok(r.note);
-  assert.equal(r.byTag, undefined);
-  assert.deepEqual(
-    r.variants.map((v) => [v.mustLink.total, v.mustLink.covered, v.mustLink.keyLexical, v.mustLink.rules]),
-    [
-      [20, 20, HIDDEN, 12],
-      [20, HIDDEN, 15, HIDDEN],
-      [20, 12, HIDDEN, SMALL],
-    ],
-  );
-  assert.deepEqual(r.variants.map((v) => v.ruleTier.correct), [7, HIDDEN, SMALL]);
-  assert.deepEqual(r.variants.map((v) => v.ruleTier.precision), [1, HIDDEN, SMALL]);
-  assert.deepEqual(r.variants.map((v) => v.claim.maxModel), [null, null, null]);
-  // Per relation type only the model-derived counts.
-  assert.deepEqual(r.variants[0]?.byType, [
-    { type: 'call', endpoints: { from: 3, to: 3 }, candidates: 3, ruleAccepted: 7 },
-    { type: 'message', endpoints: { from: 10, to: 10 }, candidates: 97, ruleAccepted: 0 },
-  ]);
-  assert.doesNotMatch(JSON.stringify(r), /x\/y/);
-  // Finding kinds under 5 expected show „< 5“; found against expected, computed and the other variants.
-  assert.deepEqual(
-    r.variants.map((v) => v.findings.map((f) => [f.kind, f.expected, f.found])),
-    [
-      [
-        ['unresolved-call', SMALL, SMALL],
-        ['dangling-throw', 6, 6],
-      ],
-      [
-        ['unresolved-call', SMALL, SMALL],
-        ['dangling-throw', 6, 6],
-      ],
-      [
-        ['unresolved-call', SMALL, SMALL],
-        ['dangling-throw', 6, HIDDEN],
-      ],
-    ],
-  );
-  assert.equal(nestedViolations(r), 0);
-  // A dev landscape is not redacted.
-  assert.deepEqual(redactDescriptive({ ...landscape, split: 'dev' }), { ...landscape, split: 'dev' });
-});
-
-/**
- * Pairs of numbers a holdout section shows that differ by 1 to 4 although
- * nested (HOLDOUT_NOTE), plus shown ground-truth counts of 1 to 4: 0 when the
- * redaction holds. Written apart from redactGrid, over the redacted output.
- */
-function nestedViolations(l: LandscapeDescriptive): number {
-  let n = 0;
-  const check = (a: Cell, b: Cell): void => {
-    if (typeof a === 'number' && typeof b === 'number' && a !== b && Math.abs(a - b) < 5) n++;
-  };
-  const vs = l.variants;
-  for (const v of vs) {
-    const chain: Cell[] = [v.mustLink.total, v.mustLink.covered, v.mustLink.keyLexical, v.mustLink.rules];
-    for (const [i, a] of chain.entries()) {
-      check(a, 0);
-      for (const b of chain.slice(i + 1)) check(a, b);
-    }
-    check(v.mustLink.covered, v.candidates.total);
-    check(v.mustLink.keyLexical, v.candidates.rule + v.candidates.key + v.candidates.lexical);
-    check(v.mustLink.rules, v.ruleTier.accepted + v.ruleTier.proposed);
-    if (v.ruleTier.accepted > 0) {
-      check(v.ruleTier.correct, 0);
-      check(v.ruleTier.correct, v.ruleTier.accepted);
-    }
-    for (const f of v.findings) {
-      check(f.expected, 0);
-      check(f.found, 0);
-      check(f.found, f.expected);
-      check(f.found, f.computed);
-    }
-  }
-  for (const [i, a] of vs.entries()) {
-    for (const b of vs.slice(i + 1)) {
-      check(a.mustLink.covered, b.mustLink.covered);
-      check(a.mustLink.keyLexical, b.mustLink.keyLexical);
-      check(a.mustLink.rules, b.mustLink.rules);
-      if (a.ruleTier.accepted > 0 && b.ruleTier.accepted > 0) check(a.ruleTier.correct, b.ruleTier.correct);
-      for (const f of a.findings) check(f.found, b.findings.find((g) => g.kind === f.kind)?.found ?? SMALL);
-    }
-  }
-  return n;
 }
 
-test('the real holdout section: aggregates only, nested numbers 0 or at least 5 apart (PASS/FAIL only)', async () => {
-  const report = await evaluateDescriptive(['stadtwerke-auental']);
-  const [holdout] = report.landscapes;
-  assert.ok(holdout?.split === 'holdout' && holdout.note !== undefined, 'the holdout is redacted');
-  assert.ok(holdout.byTag === undefined, 'no tags');
-  assert.ok(holdout.variants.every((v) => v.claim.maxModel === null), 'no model names');
-  assert.ok(holdout.variants.every((v) => v.byType.every((t) => t.coverage === undefined && t.ruleAcceptedCorrect === undefined)), 'no ground truth per type');
-  const violations = nestedViolations(holdout);
-  assert.ok(violations === 0, `${violations} nested pairs 1 to 4 apart`);
+const range = (from: number, to: number) => ({ from, to });
+
+test('a holdout landscape: the headline ratios per variant, rounded down to five points, nothing else', () => {
+  const v = descriptiveHoldoutView(fixtureLandscape());
+  assert.deepEqual(v, {
+    name: 'fixture-holdout',
+    split: 'holdout',
+    variants: [
+      // 20/20 and 12/20.
+      { variant: 'baseline', headline: { mustLinkInCandidates: range(0.95, 1), mustLinkInRuleTier: range(0.6, 0.65) } },
+      // 19/20 and 13/20.
+      { variant: 'engine-stripped', headline: { mustLinkInCandidates: range(0.95, 1), mustLinkInRuleTier: range(0.65, 0.7) } },
+      // 12/20 and 3/20.
+      { variant: 'descriptive', headline: { mustLinkInCandidates: range(0.6, 0.65), mustLinkInRuleTier: range(0.15, 0.2) } },
+    ],
+  });
+  // The view replaces only holdout landscapes.
+  const dev = { ...fixtureLandscape('dev'), name: 'fixture-dev' };
+  const report = { variants: [], budgetBytes: 1, assumptions: [], factsEffects: [], landscapes: [dev, fixtureLandscape()] };
+  const view = descriptiveView(report);
+  assert.equal(view.landscapes[0], dev);
+  assert.deepEqual(view.landscapes[1], v);
+  // Markdown and console: ranges and labels only.
+  const md = renderDescriptiveMarkdown(report);
+  const lines = sectionLines(md, 'fixture-holdout');
+  assert.ok(lines.includes('## fixture-holdout (holdout)'));
+  assert.ok(lines.includes('| descriptive | 60–65 % | 15–20 % |'));
+  assert.ok(lines.includes('| fixture-holdout | holdout | descriptive | 60–65 % | 15–20 % | – | – | – | – |'));
+  assert.equal(strayDigitLines(lines, []), 0);
+  assert.match(sectionLines(md, 'fixture-dev').join('\n'), /20\/20/);
+  const out = consoleLines(v);
+  assert.equal(out[0], 'fixture-holdout (holdout)');
+  assert.equal(out[3], '  descriptive      must_link in rules ∪ candidates 60–65 %, must_link in rule tier 15–20 %');
+  assert.equal(strayDigitLines(out, []), 0);
+});
+
+test('the real holdout landscape: the allow-listed keys and bucket bounds only (key names and PASS/FAIL only)', async () => {
+  const view = descriptiveView(await evaluateDescriptive(['stadtwerke-auental']));
+  const [holdout] = view.landscapes;
+  assert.ok(holdout?.split === 'holdout', 'the holdout landscape');
+  assert.deepEqual(keyPaths(holdout), HOLDOUT_KEYS.descriptive);
+  assert.ok(strayNumbers(holdout) === 0, 'numbers other than bucket bounds');
+  assert.ok(strayDigitLines(consoleLines(holdout), ['stadtwerke-auental']) === 0, 'console digits other than ranges');
+  assert.deepEqual(Object.keys(DESCRIPTIVE_HEADLINES), ['mustLinkInCandidates', 'mustLinkInRuleTier']);
 });
 
 test('the report is deterministic', async () => {

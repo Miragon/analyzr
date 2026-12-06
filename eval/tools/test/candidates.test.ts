@@ -4,10 +4,16 @@ import { test } from 'node:test';
 
 import type { Fact, Ref } from '@analyzr/contracts';
 
-import { evaluate } from '../src/candidates.ts';
+import { consoleLines, evaluate } from '../src/candidates.ts';
+import { HOLDOUT_NOTE, candidatesHoldoutView, isHoldout } from '../src/holdout.ts';
 import type { LandscapeRun } from '../src/landscape.ts';
-import { renderMarkdown } from '../src/report.ts';
+import { renderMarkdown, reportView } from '../src/report.ts';
 import { scoreLandscape } from '../src/score.ts';
+import { HOLDOUT_KEYS, keyPaths, sectionLines, strayDigitLines, strayNumbers } from './support/holdout-check.ts';
+
+const HOLDOUT = HOLDOUT_KEYS.candidates;
+/** Labels with digits in a holdout section or console line. */
+const LABELS = ['baseline-label/1'];
 
 test('every scored landscape passes the gate', async () => {
   const report = await evaluate();
@@ -18,14 +24,24 @@ test('every scored landscape passes the gate', async () => {
       ['stadtwerke-auental', 'holdout'],
     ],
   );
+  // Failures name no holdout value (assert.ok with the name only).
   for (const s of report.landscapes) {
-    for (const g of s.gates) assert.ok(g.pass, `${s.name}: ${g.title}: ${g.value}`);
-    assert.equal(s.ruleTier.precision, 1);
-    assert.ok(s.ruleTier.accepted > 0);
+    for (const g of s.gates) assert.ok(g.pass, `${s.name}: ${g.title}${s.split === 'holdout' ? '' : `: ${g.value}`}`);
+    assert.ok(s.ruleTier.precision === 1, `${s.name}: rule-tier precision`);
+    assert.ok(s.ruleTier.accepted > 0, `${s.name}: rule-tier acceptances`);
   }
   assert.equal(report.pass, true);
-  // Deterministic: a second run renders byte-identical output.
-  assert.equal(renderMarkdown(await evaluate()), renderMarkdown(report));
+  // Deterministic: a second run renders byte-identical output (no diff shown: holdout sections).
+  assert.ok(renderMarkdown(await evaluate()) === renderMarkdown(report), 'candidates.md differs between runs');
+  // The holdout: the allow-listed keys, bucket bounds and gate statuses only (key names and PASS/FAIL only).
+  const holdout = reportView(report).landscapes.find(isHoldout);
+  assert.ok(holdout !== undefined, 'no holdout landscape');
+  assert.deepEqual(keyPaths(holdout), HOLDOUT);
+  assert.ok(strayNumbers(holdout) === 0, 'holdout: numbers other than bucket bounds');
+  const lines = sectionLines(renderMarkdown(report), holdout.name);
+  assert.ok(lines.includes(`_${HOLDOUT_NOTE}._`), 'holdout section without the note');
+  assert.ok(strayDigitLines(lines, [...LABELS, holdout.name]) === 0, 'holdout Markdown: digits other than ranges');
+  assert.ok(strayDigitLines(consoleLines(holdout), [...LABELS, holdout.name]) === 0, 'holdout console: digits other than ranges');
 });
 
 function fact(ref: Ref, kind: Fact['kind'], processId: string): Fact {
@@ -161,4 +177,26 @@ test('fails the gates on a wrong acceptance, a missed must_link and an unexplain
   ]);
   assert.equal(s.pass, false);
   assert.match(renderMarkdown({ pass: false, landscapes: [s] }), /\*\*Result: FAIL\*\*/);
+
+  // The same landscape as a holdout: the gates fail on the full score, the view shows their status only.
+  const h = scoreLandscape({ ...run, meta: { ...run.meta, split: 'holdout' } });
+  assert.equal(h.pass, false);
+  assert.deepEqual(h.gates.filter((g) => !g.pass).map((g) => g.id), failed);
+  const v = candidatesHoldoutView(h);
+  assert.deepEqual(keyPaths(v), HOLDOUT);
+  assert.equal(strayNumbers(v), 0);
+  assert.equal(v.status, 'fail');
+  assert.deepEqual(v.gates.filter((g) => g.status === 'fail').map((g) => g.id), failed);
+  const report = { pass: false, landscapes: [h] };
+  assert.deepEqual(reportView(report).landscapes, [v]);
+  const md = renderMarkdown(report);
+  assert.match(md, /\*\*Result: FAIL\*\*/);
+  assert.match(md, /\| synthetic \| holdout \| \d+–\d+ % \| – \|.*\| differ \| \*\*FAIL\*\* \|/);
+  const lines = sectionLines(md, 'synthetic');
+  assert.ok(lines.some((l) => /^\| .* \| \*\*FAIL\*\* \|$/.test(l) && !l.startsWith('| synthetic')));
+  assert.equal(strayDigitLines(lines, LABELS), 0);
+  for (const hidden of ['Throw_1', 'Catch_2', 'Catch_9', 'Call_1', '### Wrong']) assert.ok(!md.includes(hidden), hidden);
+  const out = consoleLines(v);
+  assert.equal(out[0], 'synthetic (holdout): FAIL');
+  assert.equal(strayDigitLines(out, LABELS), 0);
 });

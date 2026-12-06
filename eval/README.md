@@ -33,8 +33,9 @@ eval/
   reports/
     candidates.md, .json     last eval:candidates report (generated, deterministic)
     replay.md, .json         last eval:replay report (generated, deterministic)
-    placements.md, .json     last eval:placements report (generated, deterministic; the holdout as numbers only)
-    descriptive.md, .json    last eval:descriptive report (generated, deterministic; the holdout in aggregate only)
+    placements.md, .json     last eval:placements report (generated, deterministic)
+    descriptive.md, .json    last eval:descriptive report (generated, deterministic)
+                             (every report shows the holdout through its headline view, below)
   corpus/
     <landscape>/
       landscape.yaml         metadata (below)
@@ -78,7 +79,9 @@ and `unmatched-catch` is found (an extra one must be explained by a must_link or
 may_link of that endpoint: the rule tier sees names only). The report also gives
 recall within the key and lexical candidates and the same numbers for the baseline,
 per relation type and per tag. Holdout landscapes are scored but never tuned against;
-a miss that only the holdout shows is documented, not special-cased.
+a miss that only the holdout shows is documented, not special-cased. A holdout
+landscape shows its gate status and headline ranges only ([Holdout headline
+view](#holdout-headline-view)).
 
 `pnpm eval:placements` (M4 §6) is the LLM-free gate of the value chains in
 [`value-chains/`](value-chains/README.md): per scored landscape it runs
@@ -90,7 +93,7 @@ process's `must` or a `may`. It scores those rule proposals and `baseline-prefix
 top-3, with votes from the must_link neighbours' golden steps, leave-one-out, and without votes)
 as hit, may, coarse, trap, wrong or none, with precision, recall@1/@3, level 0, the trap rate
 (at level 0 over the processes with a top-level `must_not`) and per tag, and writes
-`reports/placements.{md,json}` (the holdout as numbers only, see holdout hygiene below);
+`reports/placements.{md,json}` (the holdout as its headline view, [below](#holdout-headline-view));
 `--out <dir>`, `--no-write` and landscape names as for eval:candidates. Exit 1 when a gate fails or golden data cannot be read, 2 on a
 usage error. The baselines are a floor, not a gate; CI requires the committed report to match a
 fresh run. The analyzr rules check of the golden chains runs in `pnpm test`
@@ -142,8 +145,8 @@ version fixes it. Report only, no threshold; exit 1 when a transform fails or
 yields BPMN the extractor warns about, 2 on a usage error; `--out <dir>`,
 `--no-write` and landscape names as for eval:candidates. CI requires the
 committed report to match a fresh run, so a change to the facts, the rule tier,
-the claim renderer or the corpus regenerates it. The holdout appears in
-aggregate only (holdout hygiene below).
+the claim renderer or the corpus regenerates it. The holdout appears as its
+headline ranges per variant only ([below](#holdout-headline-view)).
 
 `generate` owns `models/`: it rewrites changed models and removes `.bpmn` files
 without a spec. Output is byte-stable, so a diff in `models/` always means the
@@ -253,7 +256,8 @@ with its highest confidence, ranked per process by confidence (ties by step
 id): precision, recall, recall@1 and @3, area recall@1, F1, trap rate, traps
 at ≥ 0.8, unsure, skipped and invalid items, next to `baseline-prefix/1` with
 and without votes. The dev landscape adds traps, wrong top-1 and the musts
-missed; the holdout shows aggregates only (as `placements.md`). The simulation
+missed; a holdout recording shows its headline ranges only, and the holdout no
+baseline rows ([below](#holdout-headline-view)). The simulation
 agent under `analyzr-placements@0.1.0` on `nordwind-handel`: 29 placements and 3
 unsure for 32 processes, precision 57.7 %, recall (= recall@1) 46.9 %, area
 recall@1 56.3 %, F1 51.7 %, trap rate 29.2 %, 6 traps at ≥ 0.8 (the baseline:
@@ -303,14 +307,9 @@ coarse step, wrong, traps = a must_not step. Exclusions count, at 0.8, the items
 with a qualifying proposal that were never accepted, by the safeguard that held
 the first one back. A single-agent recording has no humans, holds or second
 agent, so those safeguards cannot fire here. Dev recordings also list their
-wrong and trap items at 0.8. **Holdout:** aggregate rows only, relations
-without the tier split (the `all` rows), no item lists; a row with fewer than
-`HOLDOUT_MIN_GROUP` (5) would-accept items shows „< 5“ (in `replay.json` its
-counts are `null` with `redacted: "small"`), and since the rows are cumulative
-(≥ the threshold), a row whose difference to the row of the next lower
-threshold shown is 1 to 4 items shows „hidden“ (`redacted: "difference"`), so
-no two shown rows differ by a small group; the exclusion counts under 5 show
-„< 5“. The simulation agent on `nordwind-handel` (dev): relations at every
+wrong and trap items at 0.8. **Holdout:** no rows; a holdout recording appears
+by its label only (`{file, procedure, agent, llmModel, landscape, split}` in
+`replay.json`; [below](#holdout-headline-view)). The simulation agent on `nordwind-handel` (dev): relations at every
 threshold 33 would accept, 30 correct, 3 traps (precision 90.9 %; all key tier,
 which holds the 3 traps: 90.3 %; lexical 2 of 2); placements 19 at 0.8 (12
 correct, 3 acceptable, 1 wrong, 3 traps: 75.0 %), 9 at 0.9 (87.5 %), 4 at 0.95
@@ -325,15 +324,66 @@ recording from a project with rules does not measure the agent alone and is
 not comparable: live runs use fresh projects without rules
 (`docs/M3-LIVE-RUNS.md`, step 0). Rule of thumb:
 choose x per tier where the dev runs on the model in use have no trap and the
-precision meets the target, then check the holdout aggregate (never tune on its
-numbers); afterwards the rule's preview in the tab „Regeln“ shows the project's
+precision meets the target, then check the holdout's headline ranges in the
+recordings' summary (never tune on them); afterwards the rule's preview in the tab „Regeln“ shows the project's
 own empirical precision.
 
 The simulation agent under `analyzr-relations@0.2.0`: `nordwind-handel` 48 pairs,
 precision 73.3 %, recall 78.6 %, F1 75.9 %, must_not_link 12 (3 at ≥ 0.8);
-`stadtwerke-auental` 52 pairs, 64.0 %, 80.0 %, 71.1 %, 11 (2); no pair judged
+`stadtwerke-auental` (holdout) precision 60–65 %, recall 80–85 %, F1 70–75 %; no pair judged
 twice and none uncovered. These are the scores of `0.1.0`, under which it judged
 154 and 121 pairs twice.
+
+## Holdout headline view
+
+Owner decision 33 („Auf Aggregate“), refined on 2026-12-06 („Nur Kennzahlen“):
+a holdout landscape (split `holdout`, today `stadtwerke-auental`) and every
+recording on one appear in `reports/{candidates,replay,placements,descriptive}.{md,json}`
+and in the console and `--json` output of eval:candidates, eval:replay,
+eval:placements, eval:descriptive and eval:live through their headline view
+only (`tools/src/holdout.ts`): an allow-list, each view built from scratch out
+of the full score.
+
+- **Shown:** the landscape id and split; a recording's label (file,
+  procedure, agent, llmModel, landscape); the number of a live gate's runs;
+  each gate's status (pass, fail or incomplete) without its value, target,
+  baseline or reasons; and the report's headline ratios below, each rounded
+  down to a bucket of five points: a range `80–85 %` in Markdown and on the
+  console, `{"from": 0.8, "to": 0.85}` in JSON. A ratio of 1.0 falls in
+  95–100 %; a ratio without a denominator stays `null` („–“).
+- **Not shown:** any other count (pairs, proposals, expected, found, missed,
+  traps, tasks, items, processes, findings, tags), any per-type, per-tag,
+  per-class, per-variant detail or per-item row or list, any unbucketed ratio
+  or denominator, the auto-accept what-if rows (a holdout recording appears
+  there by its label only), live-gate numbers, the holdout's baseline rows
+  (eval:replay's placement baselines) and notes with numbers. Summary tables
+  show „–“ in a holdout row's count columns. eval:live lists a holdout run's
+  files by path and prints „recorded“ instead of its task count.
+- **Gates and exit codes** are decided on the full scores; only what is
+  rendered changes. A failing holdout gate shows FAIL and fails the command
+  as before.
+- **Dev landscapes and recordings** render as before.
+
+The headline ratios per report (JSON key: label):
+
+| Report | Headline ratios |
+|---|---|
+| eval:candidates, per landscape | `rulePrecision`: rule-tier precision (accepted relations); `mustLinkInCandidates`: must_link in rules ∪ candidates (the gate's ratio); `mustLinkInKeyLexical`: must_link in rules ∪ key/lexical; `baselineRecall`: baseline-label/1 must_link recall; `baselinePrecision`: baseline-label/1 precision |
+| eval:placements, per landscape | `baselineRecallAt1`, `baselineRecallAt3`, `baselinePrecisionAt1`, `baselineAreaRecallAt1`: baseline-prefix/1 (with votes) recall@1, recall@3, precision@1, area recall@1; `noVotesRecallAt1`: baseline-prefix/1 recall@1 without votes |
+| eval:descriptive, per landscape and variant | `mustLinkInCandidates`: must_link in rules ∪ candidates; `mustLinkInRuleTier`: must_link in the rule tier |
+| eval:replay and eval:live, relations recording | `precision`, `recall`, `f1` (F1), `recallWithRules` (recall ∪ rule-tier acceptances) |
+| eval:replay and eval:live, placement recording | `precision`, `recall`, `recallAt1`, `recallAt3`, `areaRecallAt1`, `f1` (F1), `trapRate` (trap rate) |
+
+The JSON entries by key: eval:candidates and eval:placements `{name, split,
+status, gates: [{id, title, status}], headline}`; eval:descriptive `{name,
+split, variants: [{variant, headline}]}`; a recording `{file, procedure, agent,
+llmModel, landscape, split, headline}`; a live gate `{procedure, landscape,
+llmModel, split, status, runs}`; a what-if entry the recording's label only.
+`test/holdout.test.ts` runs a copy of the dev landscape marked holdout through
+every report, and each report's tests and eval:live's check their holdout
+entries: exactly the allow-listed keys, no number but bucket bounds and run
+counts, no digit in a holdout's Markdown or console lines outside ranges and
+labels. On the real holdout they print key names and PASS/FAIL only.
 
 ## Live runs and eval:live
 
@@ -464,41 +514,13 @@ and a miss only the holdout shows is documented, not special-cased.
   an environment without read access to the checkout: a container or VM that
   does not mount it, another OS user that cannot read it, or another machine
   ([`examples/agents/codex`](../examples/agents/codex/README.md#not-isolated-from-the-checkout)).
-- **Read numbers, not pairs.** eval:live prints numbers only: per run the
-  counts and metrics, per gate the means, the baseline and the reasons; with
-  `--json` likewise, never pair lists, so a holdout run shows no ground truth on
-  the console. `reports/replay.md` and `replay.json` do list pairs per recording
-  (must_not_link hits, unlisted proposals, missed must_link pairs); whoever
-  works on the procedure does not open their holdout sections.
-  The placement sections of `reports/replay.md` and `replay.json` (M4b) show
-  the holdout's placement recordings as aggregates only, like
-  `reports/placements.md` and `placements.json`, which show the holdout as
-  aggregate numbers only, none over fewer than 5 processes: no per-item
-  lists, the rule tier as its gate and proposal count only (its proposals
-  follow from the public chain file and model names, so a class split would
-  name their classes), and per-tag numbers only for tags with at least 5
-  processes (`HOLDOUT_MIN_GROUP`). eval:placements prints gates and
-  whole-landscape numbers only. Whoever works on a procedure may open both
-  files; they still carry the holdout's whole-landscape numbers, so tune
-  nothing against them.
-- **eval:descriptive** (`reports/descriptive.md` and `descriptive.json`)
-  shows the holdout as whole-landscape numbers only: no model names, no ground
-  truth per relation type or tag, a ground-truth count of 1 to 4 items or over
-  a group of fewer than 5 as „< 5“, and a number as „hidden“ when it differs by
-  1 to 4 from a number it is nested with: the same metric in another variant;
-  the must_link total and the coverage in rules ∪ candidates, in rules ∪
-  key/lexical and in the rule tier within one variant; the candidate,
-  rule-tier relation and acceptance counts they lie in; the expected and
-  computed findings (`redactGrid` in `src/descriptive-score.ts`;
-  `descriptive.test.ts` checks every nested pair of the real holdout section
-  and prints PASS/FAIL only). The console prints the same redacted numbers.
-  Whoever works on a procedure may open both files; they still carry the
-  holdout's whole-landscape numbers, so tune nothing against them.
-- **The auto-accept what-if** (owner decision 19) shows the holdout as
-  aggregate rows only, relations without the tier split, rows and exclusion
-  counts under 5 items as „< 5“, a row as „hidden“ when its difference to the
-  next lower threshold shown would reveal fewer than 5 items, and no item
-  lists (`auto-accept-whatif.test.ts` checks the redaction).
+- **Read ranges, not pairs.** The reports and the consoles of eval:candidates,
+  eval:replay, eval:placements, eval:descriptive and eval:live (`--json`
+  included) show the holdout through its headline view only: gate status, run
+  counts and headline ratios as ranges of five points, no pair, item, count or
+  exact ratio ([Holdout headline view](#holdout-headline-view)). Whoever works
+  on a procedure may open the reports; the ranges are still the holdout's, so
+  tune nothing against them.
 - **The holdout placement recording** (`recordings/analyzr-placements@…/agent-sim/…/stadtwerke-auental.jsonl`)
   is compared by the server test by sha256, line and byte counts only (no diff
   is ever printed; `-u` writes it); nobody opens it.

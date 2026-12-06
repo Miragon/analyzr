@@ -1,11 +1,22 @@
 // Renders eval:descriptive as Markdown (eval/reports/descriptive.md).
-// Deterministic: no timestamps, stable order.
+// Deterministic: no timestamps, stable order. A holdout landscape is rendered
+// from its headline view only (holdout.ts): bucketed ratios per variant.
 import { CLAIM_BUDGET_BYTES } from './claim-estimate.ts';
 import { UNKNOWN_PARTNER } from './descriptive-context.ts';
-import type { Cell, LandscapeDescriptive, VariantName, VariantResult } from './descriptive-score.ts';
-import { HOLDOUT_MIN_GROUP } from './placements-score.ts';
+import type { LandscapeDescriptive, VariantName, VariantResult } from './descriptive-score.ts';
+import {
+  DESCRIPTIVE_HEADLINES,
+  HOLDOUT_ROWS_NOTE,
+  RATIOS_HOLDOUT_NOTE,
+  descriptiveHoldoutView,
+  formatBucket,
+  isHoldout,
+  viewOf,
+  type DescriptiveHoldoutView,
+} from './holdout.ts';
 import { formatRatio } from './score.ts';
 
+/** The full scores. */
 export interface DescriptiveReport {
   /** Report order: the unchanged models, then the cumulative variants. */
   variants: VariantName[];
@@ -15,6 +26,16 @@ export interface DescriptiveReport {
   /** What facts v1 makes of the variants, apart from tool behaviour. */
   factsEffects: string[];
   landscapes: LandscapeDescriptive[];
+}
+
+/** The report as written (descriptive.json) and printed: a holdout landscape as its headline view. */
+export interface DescriptiveReportView extends Omit<DescriptiveReport, 'landscapes'> {
+  landscapes: Array<LandscapeDescriptive | DescriptiveHoldoutView>;
+}
+
+/** The report as written and printed ({@link DescriptiveReportView}). */
+export function descriptiveView(report: DescriptiveReport): DescriptiveReportView {
+  return { ...report, landscapes: report.landscapes.map((l) => viewOf(l, descriptiveHoldoutView)) };
 }
 
 /** What each variant changes (on top of the previous one). */
@@ -66,8 +87,7 @@ function table(header: string[], rows: Array<Array<string | number>>): string {
   ].join('\n');
 }
 
-function of(n: Cell, d: number): string {
-  if (typeof n !== 'number') return n;
+function of(n: number, d: number): string {
   return d === 0 ? '–' : `${n}/${d} (${((n / d) * 100).toFixed(0)} %)`;
 }
 
@@ -76,7 +96,6 @@ const kb = (bytes: number): string => `${(bytes / 1024).toFixed(1)} KB`;
 function precision(v: VariantResult): string {
   const p = v.ruleTier.precision;
   if (p === null) return '–';
-  if (typeof p === 'string') return p;
   return `${formatRatio(p)} (${v.ruleTier.correct}/${v.ruleTier.accepted})`;
 }
 
@@ -143,17 +162,11 @@ function claimTable(l: LandscapeDescriptive): string {
 }
 
 function typeTables(l: LandscapeDescriptive): string {
-  const types = (l.variants[0]?.byType ?? []).filter((t) => t.coverage !== undefined).map((t) => t.type);
-  if (types.length === 0) {
-    return table(
-      ['Variant', ...(l.variants[0]?.byType ?? []).map((t) => `${t.type} endpoints from/to`)],
-      l.variants.map((v) => [v.variant, ...v.byType.map((t) => `${t.endpoints.from}/${t.endpoints.to}`)]),
-    );
-  }
+  const types = (l.variants[0]?.byType ?? []).map((t) => t.type);
   const parts: string[] = [];
   for (const type of types) {
     const rows = l.variants.map((v) => ({ v, t: v.byType.find((r) => r.type === type) }));
-    const total = rows[0]?.t?.coverage?.total ?? 0;
+    const total = rows[0]?.t?.coverage.total ?? 0;
     parts.push(`**${type}** (${total} must_link)`);
     parts.push(
       table(
@@ -169,10 +182,10 @@ function typeTables(l: LandscapeDescriptive): string {
         rows.map(({ v, t }) => [
           v.variant,
           t ? `${t.endpoints.from}/${t.endpoints.to}` : '–',
-          t?.coverage ? of(t.coverage.covered, total) : '–',
-          t?.coverage ? of(t.coverage.keyLexical, total) : '–',
-          t?.coverage ? of(t.coverage.rules, total) : '–',
-          t && t.ruleAccepted > 0 ? `${t.ruleAcceptedCorrect ?? '–'}/${t.ruleAccepted}` : '–',
+          t ? of(t.coverage.covered, total) : '–',
+          t ? of(t.coverage.keyLexical, total) : '–',
+          t ? of(t.coverage.rules, total) : '–',
+          t && t.ruleAccepted > 0 ? `${t.ruleAcceptedCorrect}/${t.ruleAccepted}` : '–',
           t ? t.candidates : '–',
         ]),
       ),
@@ -193,8 +206,7 @@ function findingsTable(l: LandscapeDescriptive): string {
         ...l.variants.map((v) => {
           const f = v.findings.find((x) => x.kind === kind);
           if (!f) return '–';
-          const expected = typeof f.expected === 'number' ? f.expected : 0;
-          return expected === 0 && typeof f.expected === 'number' ? String(f.computed) : `${f.computed} (expected found: ${typeof f.found === 'number' ? `${f.found}/${expected}` : f.found})`;
+          return f.expected === 0 ? String(f.computed) : `${f.computed} (expected found: ${f.found}/${f.expected})`;
         }),
       ];
     }),
@@ -204,24 +216,20 @@ function findingsTable(l: LandscapeDescriptive): string {
 function tagTable(l: LandscapeDescriptive): string {
   return table(
     ['Tag', 'must_link', ...l.variants.map((v) => v.variant)],
-    (l.byTag ?? []).map((t) => [t.tag, t.mustLink, ...t.covered.map((c) => `${c}/${t.mustLink}`)]),
+    l.byTag.map((t) => [t.tag, t.mustLink, ...t.covered.map((c) => `${c}/${t.mustLink}`)]),
   );
 }
 
 function landscapeSection(l: LandscapeDescriptive): string {
   const parts: string[] = [];
   parts.push(`## ${l.name} (${l.split})`);
-  if (l.note) parts.push(`_${l.note}._`);
   parts.push(`${l.models} models. Each variant applies on top of the previous one.`);
   parts.push('### Overview');
   parts.push(overview(l));
-  const perType = l.variants[0]?.byType.some((t) => t.coverage !== undefined) ?? false;
-  parts.push(perType ? '### By relation type' : '### Endpoints by relation type');
+  parts.push('### By relation type');
   parts.push(typeTables(l));
-  if (l.byTag) {
-    parts.push('### must_link in rules ∪ candidates by tag');
-    parts.push(tagTable(l));
-  }
+  parts.push('### must_link in rules ∪ candidates by tag');
+  parts.push(tagTable(l));
   parts.push('### Candidate volume');
   parts.push(candidatesTable(l));
   parts.push('### Estimated claim input size');
@@ -234,7 +242,25 @@ function landscapeSection(l: LandscapeDescriptive): string {
   return parts.join('\n\n');
 }
 
-export function renderDescriptiveMarkdown(report: DescriptiveReport): string {
+function holdoutSection(v: DescriptiveHoldoutView): string {
+  return [
+    `## ${v.name} (${v.split})`,
+    `_${RATIOS_HOLDOUT_NOTE}._`,
+    '### Headline ratios',
+    table(
+      ['Variant', DESCRIPTIVE_HEADLINES.mustLinkInCandidates, DESCRIPTIVE_HEADLINES.mustLinkInRuleTier],
+      v.variants.map((r) => [
+        r.variant,
+        formatBucket(r.headline.mustLinkInCandidates),
+        formatBucket(r.headline.mustLinkInRuleTier),
+      ]),
+    ),
+  ].join('\n\n');
+}
+
+/** descriptive.md from the full scores; a holdout landscape only through its headline view. */
+export function renderDescriptiveMarkdown(full: DescriptiveReport): string {
+  const report = descriptiveView(full);
   const parts: string[] = [];
   parts.push('# eval:descriptive');
   parts.push(
@@ -255,29 +281,41 @@ export function renderDescriptiveMarkdown(report: DescriptiveReport): string {
       'candidate listed, without the judge-once lists `judged` and `skip`, which depend on the claim order; budget ' +
       `${kb(report.budgetBytes)}. **Rule-tier precision** counts unlisted pairs as wrong (closed world). ` +
       '**Accepted under decision 24.2** counts the acceptances whose caller has an engine: the trust policy (S2c) ' +
-      'turns the calls of engine-less models into proposals. ' +
-      `Holdout numbers follow the holdout hygiene: none counts fewer than ${HOLDOUT_MIN_GROUP} items, and nested ` +
-      `numbers differ by 0 or at least ${HOLDOUT_MIN_GROUP}.`,
+      'turns the calls of engine-less models into proposals. A holdout landscape shows its headline ratios only, ' +
+      'per variant and rounded down to ranges of five points (eval/README.md, holdout hygiene).',
   );
   parts.push('## Summary');
   parts.push(
     table(
       ['Landscape', 'split', 'variant', 'must_link in rules ∪ candidates', 'in rule tier', 'rule-tier accepted', 'under 24.2', 'candidates', 'claim max'],
       report.landscapes.flatMap((l) =>
-        l.variants.map((v) => [
-          l.name,
-          l.split,
-          v.variant,
-          of(v.mustLink.covered, v.mustLink.total),
-          of(v.mustLink.rules, v.mustLink.total),
-          v.ruleTier.accepted,
-          v.ruleTier.acceptedUnderTrustPolicy,
-          v.candidates.total,
-          kb(v.claim.maxBytes),
-        ]),
+        isHoldout(l)
+          ? l.variants.map((v) => [
+              l.name,
+              l.split,
+              v.variant,
+              formatBucket(v.headline.mustLinkInCandidates),
+              formatBucket(v.headline.mustLinkInRuleTier),
+              '–',
+              '–',
+              '–',
+              '–',
+            ])
+          : l.variants.map((v) => [
+              l.name,
+              l.split,
+              v.variant,
+              of(v.mustLink.covered, v.mustLink.total),
+              of(v.mustLink.rules, v.mustLink.total),
+              v.ruleTier.accepted,
+              v.ruleTier.acceptedUnderTrustPolicy,
+              v.candidates.total,
+              kb(v.claim.maxBytes),
+            ]),
       ),
     ),
   );
-  for (const l of report.landscapes) parts.push(landscapeSection(l));
+  if (report.landscapes.some(isHoldout)) parts.push(HOLDOUT_ROWS_NOTE);
+  for (const l of report.landscapes) parts.push(isHoldout(l) ? holdoutSection(l) : landscapeSection(l));
   return `${parts.join('\n\n')}\n`;
 }

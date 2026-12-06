@@ -27,7 +27,10 @@
 // (a content hash other than the golden chain's) is refused: its numbers
 // would mean nothing. Exit codes: 0 when every gate passes or is incomplete,
 // 1 when a gate fails or on a runtime error (server unreachable, 401/404,
-// invalid data, an edited chain), 2 on a usage error.
+// invalid data, an edited chain), 2 on a usage error. The gates and the exit
+// code are decided on the full scores; on a holdout landscape the console
+// and --json show each run's headline ranges and each gate's status and runs
+// only (holdout.ts), and no task counts.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +40,13 @@ import { ProjectKey } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 
 import { CORPUS_DIR } from './corpus.ts';
+import {
+  isHoldout,
+  liveGateHoldoutView,
+  placementReplayHoldoutView,
+  replayHoldoutView,
+  viewOf,
+} from './holdout.ts';
 import { runLandscape } from './landscape.ts';
 import { formatLiveGate, liveGates, splitProcedure, type LiveGate } from './live-gate.ts';
 import { DEFAULT_ANALYZR_URL, buildRecordings, fetchStoredAnalyses, isStoredPlacement } from './live-recordings.ts';
@@ -110,8 +120,9 @@ class UsageError extends Error {}
 /** Exit code of a usage error, as `analyzr-agent-sim` and `run-headless.sh` have it. */
 const USAGE_EXIT = 2;
 
-/** What `--json` prints per placement recording: the numbers, not the items. */
+/** What `--json` prints per placement recording: the numbers, not the items; a holdout run's headline view. */
 function placementRunSummary(s: PlacementReplayScore) {
+  if (s.split === 'holdout') return placementReplayHoldoutView(s);
   return {
     file: s.file,
     procedure: s.procedure,
@@ -127,8 +138,12 @@ function placementRunSummary(s: PlacementReplayScore) {
   };
 }
 
-/** What `--json` prints per recording: the numbers, not the pairs (no ground truth on the console). */
+/**
+ * What `--json` prints per recording: the numbers, not the pairs (no ground
+ * truth on the console); a holdout run's headline view.
+ */
 function runSummary(s: ReplayScore) {
+  if (s.split === 'holdout') return replayHoldoutView(s);
   return {
     file: s.file,
     procedure: s.procedure,
@@ -242,6 +257,8 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
         'name the landscape the project was seeded from with --landscape',
     );
   }
+  // On the holdout no count of the run's tasks or lines is printed (holdout.ts).
+  const holdout = run.meta.split === 'holdout';
   // Placement tasks count only on the golden chain: an edited chain makes the run incomparable.
   const placementRun =
     placementStored.length > 0 ? await loadPlacementRun(path.basename(dir), { corpusDir: corpus, valueChainsDir: valueChains }) : null;
@@ -249,8 +266,9 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
     const edited = placementStored.filter((s) => s.valueChain.contentHash !== placementRun.golden.contentHash);
     if (edited.length > 0) {
       const revs = [...new Set(edited.map((s) => `r${s.valueChain.rev}`))].join(', ');
+      const what = holdout ? 'placement tasks' : `${edited.length} placement ${edited.length === 1 ? 'task' : 'tasks'}`;
       throw new Error(
-        `project ${project}: ${edited.length} placement ${edited.length === 1 ? 'task' : 'tasks'} worked on value chain ` +
+        `project ${project}: ${what} worked on value chain ` +
           `${revs}, not the golden chain of ${landscape}: not comparable (edited chain); record placement runs on a ` +
           'freshly seeded chain (analyzr seed --value-chains) that nobody edited',
       );
@@ -296,9 +314,8 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
       // Re-recording a finished or longer run of the same project is legitimate; say so all the same.
       const before = await readIfExists(file);
       if (before !== null && before !== b.text) {
-        io.stderr(
-          `eval:live: replacing ${path.relative(io.cwd, file)} (${lineCount(before)} lines before, ${b.lines.length} now)\n`,
-        );
+        const counts = holdout ? '' : ` (${lineCount(before)} lines before, ${b.lines.length} now)`;
+        io.stderr(`eval:live: replacing ${path.relative(io.cwd, file)}${counts}\n`);
       }
       await mkdir(path.dirname(file), { recursive: true });
       await writeFile(file, b.text);
@@ -330,6 +347,9 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
     g.liveRuns.some((r) => builtPaths.has(r.file)),
   );
 
+  // What the console and --json show: a holdout run and gate as their headline views.
+  const gateViews = gates.map((g) => viewOf(g, liveGateHoldoutView));
+  const placementGateViews = placementGates.map((g) => viewOf(g, liveGateHoldoutView));
   if (values.json) {
     io.stdout(
       `${JSON.stringify(
@@ -337,11 +357,11 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
           project,
           landscape,
           written: !values['no-write'],
-          recordings: built.map((b) => ({ path: b.path, lines: b.lines.length })),
+          recordings: built.map((b) => (holdout ? { path: b.path } : { path: b.path, lines: b.lines.length })),
           runs: runs.map(runSummary),
-          gates,
+          gates: gateViews,
           placementRuns: placementRuns.map(placementRunSummary),
-          placementGates,
+          placementGates: placementGateViews,
         },
         null,
         2,
@@ -350,15 +370,19 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
   } else {
     for (const b of built) {
       const where = values['no-write'] ? `${b.path} (not written)` : path.relative(io.cwd, path.join(out, b.path));
-      io.stdout(`${where}: ${b.lines.length} ${b.lines.length === 1 ? 'task' : 'tasks'} from project ${project}\n`);
+      const tasks = holdout ? 'recorded' : `${b.lines.length} ${b.lines.length === 1 ? 'task' : 'tasks'}`;
+      io.stdout(`${where}: ${tasks} from project ${project}\n`);
     }
-    for (const s of runs) io.stdout(`${scoreLine(s)}\n`);
-    for (const g of gates) io.stdout(`${formatLiveGate(g)}\n`);
+    for (const s of runs) io.stdout(`${scoreLine(viewOf(s, replayHoldoutView))}\n`);
+    for (const g of gateViews) io.stdout(`${formatLiveGate(g)}\n`);
     if (gates.length === 0 && runs.length > 0) {
       io.stdout('live gate: none (the recorded files are neither live runs nor the baseline of one)\n');
     }
-    for (const s of placementRuns) io.stdout(`${placementScoreLine(s, baselines[0])}\n`);
-    for (const g of placementGates) io.stdout(`${formatPlacementLiveGate(g)}\n`);
+    for (const s of placementRuns) {
+      const v = viewOf(s, placementReplayHoldoutView);
+      io.stdout(`${isHoldout(v) ? placementScoreLine(v) : placementScoreLine(v, baselines[0])}\n`);
+    }
+    for (const g of placementGateViews) io.stdout(`${formatPlacementLiveGate(g)}\n`);
     if (placementRuns.length > 0 && placementGates.length === 0) {
       io.stdout('placement live gate: none (the recorded placement files are no live runs)\n');
     }

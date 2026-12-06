@@ -2,9 +2,10 @@
 // chain revision's number and content hash from the revision listing, the
 // command writes placement lines, scores them on the golden chain of the dev
 // landscape, applies the placement live gate (exit 1 on a failing gate) and
-// refuses a run on an edited chain. Dev landscape only (nordwind-handel).
+// refuses a run on an edited chain. On the dev landscape (nordwind-handel) and
+// on a copy of it marked holdout (status, runs and headline ranges only).
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -17,10 +18,12 @@ import {
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 
+import { CORPUS_DIR } from '../src/corpus.ts';
 import { fetchStoredAnalyses, isStoredPlacement, placementLineOf } from '../src/live-recordings.ts';
 import { runLive, type LiveIo } from '../src/live.ts';
 import { loadPlacementRun } from '../src/placements-load.ts';
 import { OUTSIDE } from '../src/placements-score.ts';
+import { keyPaths, strayDigitLines, strayNumbers } from './support/holdout-check.ts';
 
 const LANDSCAPE = 'nordwind-handel';
 const PROJECT = 'nw-place-1';
@@ -241,6 +244,71 @@ test('eval:live refuses a placement run on an edited chain', async () => {
       r.err,
       /project nw-place-1: 1 placement task worked on value chain r2, not the golden chain of nordwind-handel: not comparable \(edited chain\)/,
     );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('eval:live on a holdout placement run: status, runs and headline ranges only; the gate decides on the full score', async () => {
+  assert.ok(procedure);
+  const run = await loadPlacementRun(LANDSCAPE);
+  const golden = run.golden.contentHash;
+  const perfect = run.golden.placements.map((p) => ({ step: p.must, process: p.process, confidence: 0.9 }));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'analyzr-live-placements-'));
+  try {
+    // The dev landscape's corpus entry, marked holdout (the golden chain stays eval/value-chains/nordwind-handel).
+    const corpus = path.join(dir, 'corpus');
+    await cp(path.join(CORPUS_DIR, LANDSCAPE), path.join(corpus, LANDSCAPE), { recursive: true });
+    const yamlFile = path.join(corpus, LANDSCAPE, 'landscape.yaml');
+    await writeFile(yamlFile, (await readFile(yamlFile, 'utf8')).replace(/^split: dev$/m, 'split: holdout'));
+    const args = ['--project', PROJECT, '--landscape', LANDSCAPE, '--corpus', corpus, '--out', 'rec'];
+    const rel = `${procedure.id}@${procedure.version}/claude-code-1/claude-sonnet-5-5/${LANDSCAPE}.jsonl`;
+    const label = `${procedure.id}@${procedure.version} / ${LANDSCAPE} / claude-sonnet-5-5`;
+    const labels = [/analyzr-placements@\d+\.\d+\.\d+/g, /claude-[a-z]+-\d+(-\d+)?/g, PROJECT, /\b\d+ runs?\b/g, /recall@[13]|\bF1\b/g];
+
+    const first = await live(args, fakeServer(submission(perfect), REV1, golden).fetch, dir);
+    assert.equal(first.err, '');
+    assert.equal(first.code, 0);
+    assert.deepEqual(first.out.split('\n'), [
+      `${path.join('rec', rel)}: recorded from project ${PROJECT}`,
+      `${rel}: holdout; precision 95–100 %, recall 95–100 %, recall@1 95–100 %, recall@3 95–100 %, area recall@1 95–100 %, ` +
+        'F1 95–100 %, trap rate 0–5 %',
+      `placement live gate ${label} (holdout): INCOMPLETE; 1 run (holdout: status and runs only)`,
+      '',
+    ]);
+    assert.equal(strayDigitLines(first.out.split('\n'), labels), 0);
+    const json = await live([...args, '--json', '--no-write'], fakeServer(submission(perfect), REV1, golden).fetch, dir);
+    assert.equal(json.code, 0, json.err);
+    const report = JSON.parse(json.out) as { placementRuns: unknown; placementGates: unknown; recordings: unknown };
+    assert.deepEqual(keyPaths(report.recordings), ['[].path']);
+    assert.deepEqual(keyPaths(report.placementGates), [
+      '[].landscape',
+      '[].llmModel',
+      '[].procedure',
+      '[].runs',
+      '[].split',
+      '[].status',
+    ]);
+    assert.deepEqual(
+      keyPaths(report.placementRuns).filter((k) => !k.startsWith('[].headline.')),
+      ['[].agent', '[].file', '[].landscape', '[].llmModel', '[].procedure', '[].split'],
+    );
+    assert.equal(strayNumbers(report), 0);
+
+    // A trap at confidence ≥ 0.8 fails the gate on the full score: exit 1, the status only.
+    const trap = run.golden.placements.find((p) => p.mustNot.length > 0);
+    assert.ok(trap);
+    const trapped = perfect.map((p) => (p.process === trap.process ? { ...p, step: trap.mustNot[0] ?? '' } : p));
+    const fail = await live(args, fakeServer(submission(trapped, 'agent:claude-code-2'), REV1, golden).fetch, dir);
+    assert.equal(fail.code, 1);
+    assert.match(fail.out, /^placement live gate .* \(holdout\): FAIL; 2 runs \(holdout: status and runs only\)$/m);
+    assert.doesNotMatch(fail.out, /must_not|^ {2}- /m);
+    assert.equal(strayDigitLines(fail.out.split('\n'), labels), 0);
+
+    // An edited chain: refused without a count of the run's tasks.
+    const edited = await live(args, fakeServer(submission(perfect), REV2, golden).fetch, dir);
+    assert.equal(edited.code, 1);
+    assert.match(edited.err, /project nw-place-1: placement tasks worked on value chain r2, not the golden chain of nordwind-handel/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

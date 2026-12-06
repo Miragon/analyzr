@@ -253,8 +253,8 @@ export interface SystemScore {
   byTag: Record<string, Metrics>;
   /** Trap proposals with confidence ≥ 0.8 (the live gate's "no must_not at ≥ 0.8", M4 §6). */
   trapsHighConfidence: number;
-  /** Per proposal, sorted by process, rank, step; left out for the holdout (eval/README.md). */
-  items?: ScoredItem[];
+  /** Per proposal, sorted by process, rank, step (the reports show a holdout's headline view only, holdout.ts). */
+  items: ScoredItem[];
 }
 
 function ratio(n: number, d: number): number | null {
@@ -455,19 +455,13 @@ export interface PlacementScore {
   };
   gates: PlacementGate[];
   systems: {
-    /**
-     * The rule tier's key proposals (gate: each a must or may). Left out for
-     * the holdout ({@link redactHoldout}): they follow from public inputs, so
-     * any class split of them names items.
-     */
-    rules?: SystemScore;
+    /** The rule tier's key proposals (gate: each a must or may). */
+    rules: SystemScore;
     /** `baseline-prefix/1` with votes (neighbours, leave-one-out). */
     baseline: SystemScore;
     /** `baseline-prefix/1` without votes (a fresh project's hints). */
     baselineNoVotes: SystemScore;
   };
-  /** Set for the holdout: what the report leaves out. */
-  note?: string;
 }
 
 /**
@@ -536,49 +530,5 @@ export function scorePlacementRun(run: PlacementRun): PlacementScore {
       baseline: scorePlacementProposals(golden, baselineProposals(run, { votes: true })),
       baselineNoVotes: scorePlacementProposals(golden, baselineProposals(run, { votes: false })),
     },
-  };
-}
-
-/**
- * The smallest group a holdout number may cover: per-tag numbers only for
- * tags with at least this many processes (a number over one process is that
- * process's result).
- */
-export const HOLDOUT_MIN_GROUP = 5;
-
-/** What the report says instead of what it leaves out of a holdout landscape. */
-export const HOLDOUT_NOTE =
-  'holdout: no per-item lists, the rule tier as its gate and count only, per-tag numbers only for tags with at ' +
-  `least ${HOLDOUT_MIN_GROUP} processes (eval/README.md, holdout hygiene)`;
-
-/**
- * A system score as a holdout report shows it: no `items`, `byTag` only for
- * tags with at least {@link HOLDOUT_MIN_GROUP} processes (also used by
- * eval:replay for recorded placement runs).
- */
-export function redactSystemScore(s: SystemScore): SystemScore {
-  const { items: _items, ...rest } = s;
-  const byTag = Object.fromEntries(Object.entries(s.byTag).filter(([, m]) => m.processes >= HOLDOUT_MIN_GROUP));
-  return { ...rest, byTag };
-}
-
-/**
- * The score as the report and the console show it. For split `holdout`
- * aggregate numbers only, none over fewer than {@link HOLDOUT_MIN_GROUP}
- * processes: no per-item lists (`items` left out), no rule tier beyond its
- * gate and `counts.ruleProposals` (its proposals follow from the public chain
- * file and model names, so a class split of a few of them names their
- * classes), and no `byTag` entry for a tag with fewer processes; a note
- * instead. So whoever works on a procedure can open the report safely.
- */
-export function redactHoldout(score: PlacementScore): PlacementScore {
-  if (score.split !== 'holdout') return score;
-  return {
-    ...score,
-    systems: {
-      baseline: redactSystemScore(score.systems.baseline),
-      baselineNoVotes: redactSystemScore(score.systems.baselineNoVotes),
-    },
-    note: HOLDOUT_NOTE,
   };
 }

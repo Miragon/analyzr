@@ -657,14 +657,14 @@ baseline never reads a process's own known steps). A second row without votes (n
 nothing known) is what a fresh project's hints show and the fair comparison for M4b live runs.
 The baselines are a floor, not a gate: the committed report and CI's drift check pin their
 numbers. The holdout does not exercise prefix bias (README), so prefix bias is read from the dev
-landscape. **Holdout hygiene:** for a landscape of split `holdout`, the report (Markdown and
-JSON) and the console show aggregate numbers only, none over fewer than 5 processes
-(`HOLDOUT_MIN_GROUP`): no per-item lists (traps, wrong top-1, misses, the steps that attract wrong
-proposals, the rule proposals); the rule tier as its gate and proposal count only (its proposals
-follow from the public chain file and model names, so even a hit/may split of them would name
-classes of identifiable processes); per-tag numbers only for tags with at least 5 processes (a
-tag row over one process is that process's result). Whoever works on a procedure can open the
-report; `candidates.md` and `replay.md` still list holdout pairs.
+landscape. **Holdout hygiene** (since 2026-12-06, owner decision 33 refined „Nur Kennzahlen“;
+it replaces the aggregate rendering with per-tag rows for tags of at least 5 processes): for a
+landscape of split `holdout`, the report (Markdown and JSON) and the console show the landscape
+id, each gate's status (no value or target) and five headline ratios rounded down to ranges of
+five points: `baseline-prefix/1` recall@1, recall@3, precision@1 and area recall@1 with votes,
+and recall@1 without votes. No count, no per-item list, no rule-tier numbers, no per-tag rows
+([eval/README.md, holdout headline view](../eval/README.md#holdout-headline-view)); the gates
+still decide on the full score.
 
 **`eval:replay`** scores recorded placement submissions (M4b) with the same scorer;
 recordings keep the path `<procedure>@<version>/<agent>/<llmModel>/<landscape>.jsonl`, and their
@@ -680,8 +680,10 @@ duplicate, suppressed, reopened; `@outside` included), one per (process, step) w
 confidence, ranked per process by confidence (ties by step id), so recall@1 is the most confident
 step's. Per recording: precision, recall, recall@1 and @3, area recall@1, F1, trap rate, traps at
 ≥ 0.8, unsure, skipped and invalid items, next to both `baseline-prefix/1` rows; the dev
-landscape adds traps, wrong top-1 and the musts missed, the holdout shows aggregates only
-(`redactSystemScore`, `HOLDOUT_MIN_GROUP`). The sections follow the relations sections of
+landscape adds traps, wrong top-1 and the musts missed; a holdout recording shows its headline
+ratios as ranges of five points only, and the holdout no baseline rows (since 2026-12-06,
+[holdout headline view](../eval/README.md#holdout-headline-view); before, aggregates with
+`HOLDOUT_MIN_GROUP`). The sections follow the relations sections of
 `replay.md`/`replay.json` (key `placements`), which stay byte for byte as before. **Live gate**
 per procedure, landscape and `llmModel` over the live runs (any agent but `agent-sim`): fail if a
 run has a trap at confidence ≥ 0.8 or the mean recall@1 is below the higher recall@1 of the two
@@ -1279,7 +1281,8 @@ for the rule tier; no schema, route or MCP change.
 - The placement sections of `replay.md` show numbers only for the holdout, as `placements.md`
   does: no per-item lists and no number over fewer than `HOLDOUT_MIN_GROUP` (5) processes, so
   per-tag numbers only for large tags and nothing split over a handful of identifiable
-  proposals.
+  proposals. (Superseded on 2026-12-06 by the [holdout headline view](../eval/README.md#holdout-headline-view):
+  headline ranges only, no per-tag rows.)
 - Seed fresh projects for live runs with `analyzr seed <landscape> --project <key> --value-chains
   --issue-tokens --token-name <run>`.
 
@@ -1391,7 +1394,8 @@ recordings, `eval/reports` relations sections and the released relations skill u
 - **eval** (§6 "As delivered (S5)"): `recordings.ts` parses the union and refuses a file that mixes
   kinds; `replay.ts` splits by kind; `placements-replay.ts` (`loadPlacementRun` from
   `placements-load.ts`), `placements-replay-report.ts`, `placement-live-gate.ts`;
-  `redactSystemScore` exported from `placements-score.ts`. `eval:live` fetches both kinds (for
+  `redactSystemScore` exported from `placements-score.ts` (removed on 2026-12-06 with the holdout
+  headline view). `eval:live` fetches both kinds (for
   chain tasks the revision number and content hash through `valueChainRevisionId` and the
   revision listing), refuses a run on an edited chain, prints the placement gates and exits 1 on
   a failing one; `--value-chains <dir>` names other golden chains.

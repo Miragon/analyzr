@@ -1,6 +1,6 @@
 // Tests for eval:placements (src/placements.ts, placements-load.ts, placements-score.ts,
 // placements-report.ts). Holdout hygiene: assertions on real landscapes name gate titles and
-// counts only, and the holdout's per-item fields are checked with `=== undefined`, never printed.
+// dev values only; the holdout's view is checked by key names and PASS/FAIL, never printed.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -8,25 +8,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { evaluatePlacements, runPlacements, type PlacementsIo } from '../src/placements.ts';
+import { HOLDOUT_NOTE, bucket, isHoldout, placementsHoldoutView } from '../src/holdout.ts';
+import { consoleLines, evaluatePlacements, runPlacements, type PlacementsIo } from '../src/placements.ts';
 import { PlacementDataError, loadPlacementRun } from '../src/placements-load.ts';
-import { renderPlacementsMarkdown } from '../src/placements-report.ts';
+import { placementsView, renderPlacementsMarkdown } from '../src/placements-report.ts';
 import {
-  HOLDOUT_MIN_GROUP,
-  HOLDOUT_NOTE,
   OUTSIDE,
   baselineProposals,
   classifyArea,
   classifyPlacement,
-  redactHoldout,
   rulePlacements,
   scorePlacementProposals,
   scorePlacementRun,
   type Golden,
   type PlacementRun,
 } from '../src/placements-score.ts';
+import { HOLDOUT_KEYS, keyPaths, sectionLines, strayDigitLines, strayNumbers } from './support/holdout-check.ts';
 
-test('every scored landscape passes; the report is deterministic and redacts the holdout', async () => {
+const HOLDOUT = HOLDOUT_KEYS.placements;
+/** Labels with digits in a holdout section or console line. */
+const LABELS = ['baseline-prefix/1', 'recall@1', 'recall@3', 'precision@1'];
+
+test('every scored landscape passes; the report is deterministic and shows the holdout as its headline view', async () => {
   const report = await evaluatePlacements();
   assert.deepEqual(
     report.landscapes.map((s) => [s.name, s.split]),
@@ -37,7 +40,7 @@ test('every scored landscape passes; the report is deterministic and redacts the
   );
   // Gates only: a property of the holdout's data (how many rule proposals it gets) is no test.
   for (const s of report.landscapes) {
-    for (const g of s.gates) assert.ok(g.pass, `${s.name}: ${g.title}: ${g.value}`);
+    for (const g of s.gates) assert.ok(g.pass, `${s.name}: ${g.title}${s.split === 'holdout' ? '' : `: ${g.value}`}`);
   }
   assert.equal(report.pass, true);
 
@@ -45,34 +48,15 @@ test('every scored landscape passes; the report is deterministic and redacts the
   assert.ok(renderPlacementsMarkdown(again) === renderPlacementsMarkdown(report), 'Markdown differs between runs');
   assert.ok(JSON.stringify(again) === JSON.stringify(report), 'JSON differs between runs');
 
-  const holdout = report.landscapes.find((s) => s.split === 'holdout');
+  // The holdout: the allow-listed keys, bucket bounds and gate statuses only (names and PASS/FAIL only).
+  const holdout = placementsView(report).landscapes.find(isHoldout);
   assert.ok(holdout !== undefined, 'no holdout landscape');
-  assert.ok(holdout.note === HOLDOUT_NOTE, 'holdout note missing');
-  for (const [name, system] of Object.entries(holdout.systems)) {
-    assert.ok(system.items === undefined, `holdout ${name}: per-item fields present`);
-  }
-  // No number over fewer than HOLDOUT_MIN_GROUP processes: no rule tier beyond its gate and count,
-  // no per-tag numbers of a small tag (checked without naming a tag).
-  assert.ok(holdout.systems.rules === undefined, 'holdout: rule tier numbers present');
-  const smallTags = Object.entries(holdout.counts.tags)
-    .filter(([, n]) => n < HOLDOUT_MIN_GROUP)
-    .map(([tag]) => tag);
-  for (const [name, system] of Object.entries(holdout.systems)) {
-    assert.ok(
-      Object.values(system.byTag).every((m) => m.processes >= HOLDOUT_MIN_GROUP),
-      `holdout ${name}: per-tag numbers of a tag with fewer than ${HOLDOUT_MIN_GROUP} processes`,
-    );
-    assert.ok(smallTags.every((tag) => !(tag in system.byTag)), `holdout ${name}: a small tag has numbers`);
-  }
-  const markdown = renderPlacementsMarkdown(report);
-  const section = markdown.slice(markdown.indexOf(`## ${holdout.name}`));
-  assert.ok(section.includes(HOLDOUT_NOTE), 'holdout section without the note');
-  assert.ok(!section.includes('→'), 'holdout section lists items');
-  assert.ok(!section.includes('rule hits/proposals'), 'holdout section with per-tag rule cells');
-  assert.ok(!section.includes('| rule tier'), 'holdout section with rule tier numbers');
-  assert.ok(smallTags.every((tag) => !section.includes(`| ${tag} |`)), 'holdout section with a small tag row');
-  const summary = markdown.split('\n').find((l) => l.startsWith(`| ${holdout.name} |`));
-  assert.ok(summary?.includes('(not split)'), 'holdout summary splits the rule proposals');
+  assert.deepEqual(keyPaths(holdout), HOLDOUT);
+  assert.ok(strayNumbers(holdout) === 0, 'holdout: numbers other than bucket bounds');
+  const lines = sectionLines(renderPlacementsMarkdown(report), holdout.name);
+  assert.ok(lines.includes(`_${HOLDOUT_NOTE}._`), 'holdout section without the note');
+  assert.ok(strayDigitLines(lines, [...LABELS, holdout.name]) === 0, 'holdout Markdown: digits other than ranges');
+  assert.ok(strayDigitLines(consoleLines(holdout), [...LABELS, holdout.name]) === 0, 'holdout console: digits other than ranges');
 
   // The dev landscape: the four rule proposals of M4 S2 (equal names), each a hit, by process.
   const dev = report.landscapes.find((s) => s.name === 'nordwind-handel');
@@ -343,69 +327,45 @@ test('baseline-prefix/1 with votes is leave-one-out: a process’s own must neve
   assert.deepEqual(baselineProposals(run, { votes: false }), []);
 });
 
-test('redacts a holdout score by construction', () => {
-  const score = scorePlacementRun({ ...syntheticRun(), split: 'holdout' });
-  const redacted = redactHoldout(score);
-  assert.equal(redacted.note, HOLDOUT_NOTE);
-  for (const system of Object.values(redacted.systems)) assert.equal(system.items, undefined);
-  assert.equal(redactHoldout(scorePlacementRun(syntheticRun())).note, undefined);
-  const md = renderPlacementsMarkdown({ pass: true, landscapes: [redacted] });
-  assert.ok(!md.includes('### Rule proposals'));
-  assert.ok(!md.includes('m/p3#P3'));
-  assert.ok(!JSON.stringify(redacted).includes('m/p3#P3'));
-  // One rule proposal: its gate and count stay, its class split and per-tag cells go.
-  assert.equal(score.systems.rules?.proposals, 1);
-  assert.equal(redacted.systems.rules, undefined);
-  assert.equal(redacted.counts.ruleProposals, 1);
+test('a holdout landscape renders as its view: gate status and buckets only; the gates decide on the full score', () => {
+  const run: PlacementRun = { ...syntheticRun(), split: 'holdout', validator: { exitCode: 1, summary: ['synthetic: FAIL'] } };
+  const score = scorePlacementRun(run);
+  // Scored in full: the validator gate fails, items and the rule tier are there.
+  assert.equal(score.pass, false);
+  assert.deepEqual(failed(run), ['validator: exit 1']);
+  assert.equal(score.systems.rules.proposals, 1);
+  const v = placementsHoldoutView(score);
+  assert.deepEqual(keyPaths(v), HOLDOUT);
+  assert.equal(strayNumbers(v), 0);
+  assert.equal(v.status, 'fail');
   assert.deepEqual(
-    redacted.gates.map((g) => [g.id, g.value]),
-    score.gates.map((g) => [g.id, g.value]),
+    v.gates.map((g) => [g.id, g.status]),
+    score.gates.map((g) => [g.id, g.pass ? 'pass' : 'fail']),
   );
-  assert.match(md, /\| synthetic \| holdout \| 3 \| ok \| ok \| 1 \(not split\) \|/);
-  assert.ok(!md.includes('rule hits/proposals'));
-  assert.ok(!md.includes('| rule tier'));
-  // Every synthetic tag has fewer than HOLDOUT_MIN_GROUP processes.
-  for (const system of Object.values(redacted.systems)) assert.deepEqual(system.byTag, {});
-  assert.ok(!/\| (name-match|outdated-copy|semantic) \|/.test(md), 'a small tag row');
-  assert.match(md, /3 of 3 tags left out \(fewer than 5 processes\)/);
+  assert.deepEqual(v.headline.baselineRecallAt1, bucket(score.systems.baseline.leaf.at1?.recall ?? null));
+  assert.deepEqual(v.headline.noVotesRecallAt1, bucket(score.systems.baselineNoVotes.leaf.at1?.recall ?? null));
+  // The report: the result stays FAIL, the holdout row and section show statuses and ranges.
+  const full = { pass: false, landscapes: [score] };
+  assert.deepEqual(placementsView(full).landscapes, [v]);
+  const md = renderPlacementsMarkdown(full);
+  assert.match(md, /\*\*Result: FAIL\*\*/);
+  assert.match(md, /\| synthetic \| holdout \| – \| \*\*FAIL\*\* \| ok \| – \| \d+–\d+ % \|/);
+  assert.ok(md.includes('| validate-value-chains.mjs | **FAIL** |'));
+  const lines = sectionLines(md, 'synthetic');
+  assert.equal(strayDigitLines(lines, LABELS), 0);
+  for (const hidden of ['m/p3#P3', 'Bravo', 'name-match', 'rule tier', '### Rule proposals', 'exit 1']) {
+    assert.ok(!md.includes(hidden), hidden);
+  }
+  assert.ok(!JSON.stringify(placementsView(full)).includes('m/p3#P3'));
+  // The console: status per gate, the headline ranges and the validator hint, no values.
+  const out = consoleLines(v);
+  assert.equal(out[0], 'synthetic (holdout): FAIL');
+  assert.ok(out.includes('  FAIL validate-value-chains.mjs'));
+  assert.ok(out.some((l) => l.includes('(holdout: the owner does, eval/README.md)')));
+  assert.equal(strayDigitLines(out, LABELS), 0);
   // The dev rendering keeps all of it.
   const dev = renderPlacementsMarkdown({ pass: true, landscapes: [scorePlacementRun(syntheticRun())] });
   assert.match(dev, /\| name-match \| 2 \| 1\/1 \|/);
   assert.match(dev, /\| outdated-copy \| 1 \| 0\/0 \|/);
   assert.ok(dev.includes('| rule tier'));
-});
-
-test('keeps the per-tag numbers of a holdout tag with at least HOLDOUT_MIN_GROUP processes', () => {
-  const extra = Array.from({ length: HOLDOUT_MIN_GROUP - 1 }, (_, i) => `m/q${i}#Q${i}`);
-  const golden: Golden = {
-    ...GOLDEN,
-    placements: [
-      ...GOLDEN.placements,
-      ...extra.map((process) => ({
-        process,
-        name: 'Charlie',
-        must: 'area-c',
-        may: [],
-        mustNot: [],
-        tags: ['semantic'],
-        supersededBy: null,
-      })),
-    ],
-  };
-  const run: PlacementRun = {
-    ...syntheticRun(),
-    split: 'holdout',
-    golden,
-    processes: [
-      ...syntheticRun().processes,
-      ...extra.map((ref) => ({ ref, label: 'Charlie', name: 'Charlie', modelKey: ref.split('#')[0] ?? '' })),
-    ],
-  };
-  const score = scorePlacementRun(run);
-  assert.equal(score.counts.tags['semantic'], HOLDOUT_MIN_GROUP);
-  const redacted = redactHoldout(score);
-  for (const system of Object.values(redacted.systems)) assert.deepEqual(Object.keys(system.byTag), ['semantic']);
-  const md = renderPlacementsMarkdown({ pass: true, landscapes: [redacted] });
-  assert.match(md, new RegExp(`\\| semantic \\| ${HOLDOUT_MIN_GROUP} \\| \\d`));
-  assert.match(md, /2 of 3 tags left out/);
 });

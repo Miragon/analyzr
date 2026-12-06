@@ -5,9 +5,11 @@
 // landscape: the gate per declared model, the warnings (several tokens,
 // several files, a replaced file) and the exit codes (1 for a failing gate or
 // a runtime error, 2 for a usage error, analyses of models the landscape does
-// not have among them).
+// not have among them), and on a copy of `_sample` marked holdout: the console
+// and --json show the gate status, runs and headline ranges only, while the
+// gate still decides the exit code on the full score.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -24,8 +26,10 @@ import {
   recordingLineOf,
   type StoredAnalysis,
 } from '../src/live-recordings.ts';
+import { CORPUS_DIR } from '../src/corpus.ts';
 import { runLive, type LiveIo } from '../src/live.ts';
 import { parseRecording } from '../src/recordings.ts';
+import { keyPaths, strayDigitLines, strayNumbers } from './support/holdout-check.ts';
 
 const FIXTURES = new URL('./fixtures/live/', import.meta.url);
 const A = 'vertrieb/auftragsabwicklung';
@@ -707,6 +711,100 @@ test('eval:live warns about another declared procedure version; usage errors exi
     assert.equal(help.code, 0);
     assert.match(help.out, /^usage: pnpm eval:live --project <key>/);
     assert.match(help.out, /Exit codes: 0 .*, 1 .*\n.*, 2 a usage error\./);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// ----------------------------------------------------------------- holdout
+
+/** A copy of the `_sample` corpus landscape under `dir`/corpus, marked `split: holdout`. */
+async function holdoutCorpus(dir: string): Promise<string> {
+  const corpus = path.join(dir, 'corpus');
+  await cp(path.join(CORPUS_DIR, '_sample'), path.join(corpus, '_sample'), { recursive: true });
+  const file = path.join(corpus, '_sample', 'landscape.yaml');
+  const yaml = await readFile(file, 'utf8');
+  assert.match(yaml, /^split: dev$/m);
+  await writeFile(file, yaml.replace(/^split: dev$/m, 'split: holdout'));
+  return corpus;
+}
+
+/** Labels with digits in a holdout console line: the procedure, model, project and run counts. */
+const LABELS = [/analyzr-relations@\d+\.\d+\.\d+/g, /claude-[a-z]+-\d+(-\d+)?/g, PROJECT, /\b\d+ runs?\b/g, /\bF1\b/g];
+
+test('eval:live on a holdout: gate status, runs and headline ranges only; the gate decides on the full score', async () => {
+  assert.ok(current);
+  const version = current.version;
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'analyzr-live-'));
+  try {
+    const corpus = await holdoutCorpus(dir);
+    const args = ['--project', PROJECT, '--landscape', 'sample', '--corpus', corpus, '--out', 'rec'];
+    const server = await fakeServer(declaring(await storedRun(), version));
+    const r = await live(args, server, dir);
+    assert.equal(r.err, '');
+    assert.equal(r.code, 0);
+    const rel = `analyzr-relations@${version}/claude-desktop-1/claude-opus-5-5/sample.jsonl`;
+    const label = `analyzr-relations@${version} / sample / claude-opus-5-5`;
+    // The dev run of this test file: 3 of 5 must_link (60 %), 4 pairs, 75 % precision; here ranges only.
+    assert.deepEqual(r.out.split('\n'), [
+      `${path.join('rec', rel)}: recorded from project ${PROJECT}`,
+      `${rel}: holdout; precision 75–80 %, recall 60–65 %, F1 65–70 %, recall ∪ rule-tier acceptances 80–85 %`,
+      `live gate ${label} (holdout): INCOMPLETE; 1 run (holdout: status and runs only)`,
+      '',
+    ]);
+    assert.equal(strayDigitLines(r.out.split('\n'), LABELS), 0);
+
+    // --json: the recordings by path, the run and the gate as their views.
+    const json = await live([...args, '--json'], server, dir);
+    assert.equal(json.code, 0, json.err);
+    const report = JSON.parse(json.out) as Record<string, unknown>;
+    assert.deepEqual(keyPaths(report), [
+      'gates[].landscape',
+      'gates[].llmModel',
+      'gates[].procedure',
+      'gates[].runs',
+      'gates[].split',
+      'gates[].status',
+      'landscape',
+      'project',
+      'recordings[].path',
+      'runs[].agent',
+      'runs[].file',
+      ...['f1', 'precision', 'recall', 'recallWithRules'].flatMap((k) => [`runs[].headline.${k}.from`, `runs[].headline.${k}.to`]),
+      'runs[].landscape',
+      'runs[].llmModel',
+      'runs[].procedure',
+      'runs[].split',
+      'written',
+    ]);
+    assert.equal(strayNumbers(report), 0);
+
+    // Replacing the file names no line counts.
+    const summary = declaring(await storedRun(), version).map((x, i) =>
+      i === 1 ? { ...x, submission: { ...x.submission, payload: { ...x.submission.payload, summary: 'Anders.' } } } : x,
+    );
+    const replaced = await live(args, await fakeServer(summary), dir);
+    assert.equal(replaced.code, 0, replaced.err);
+    assert.equal(replaced.err, `eval:live: replacing ${path.join('rec', rel)}\n`);
+
+    // The must_not_link pair at 0.8 fails the gate on the full score: exit 1, the status only.
+    const stored = declaring(await storedRun(), version);
+    const [rest, mcp] = stored;
+    assert.ok(rest && mcp);
+    const payload = rest.submission.payload as { relations: Array<Record<string, unknown>> };
+    const relations = payload.relations.map((x, i) => (i === 1 ? { ...x, confidence: 0.8 } : x));
+    const failing = { ...rest, submission: { ...rest.submission, payload: { ...payload, relations } } };
+    const fail = await live([...args, '--no-write'], await fakeServer([failing, mcp]), dir);
+    assert.equal(fail.code, 1);
+    assert.match(fail.out, new RegExp(`^live gate ${label.replaceAll('.', '\\.')} \\(holdout\\): FAIL; 1 run \\(holdout: status and runs only\\)$`, 'm'));
+    assert.doesNotMatch(fail.out, /must_not_link|^- /m);
+    assert.equal(strayDigitLines(fail.out.split('\n'), LABELS), 0);
+    const failJson = await live([...args, '--no-write', '--json'], await fakeServer([failing, mcp]), dir);
+    assert.equal(failJson.code, 1);
+    const gates = (JSON.parse(failJson.out) as { gates: unknown[] }).gates;
+    assert.deepEqual(gates, [
+      { procedure: `analyzr-relations@${version}`, landscape: 'sample', llmModel: 'claude-opus-5-5', split: 'holdout', status: 'fail', runs: 1 },
+    ]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

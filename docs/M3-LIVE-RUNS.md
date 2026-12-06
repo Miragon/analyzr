@@ -70,8 +70,8 @@ processes, neighbours' steps). The submission results, and so the recording, wou
 (they report the state before rules ran), but the run would no longer measure the agent alone.
 After the runs, read the „Auto-accept what-if“ sections of `eval/reports/replay.md` (written by
 `pnpm eval:replay`, step 5): what a rule at 0.8, 0.9 or 0.95 would have accepted in each run,
-right and wrong, per tier; choose a threshold from the dev runs of the model you use, and check the
-holdout only as its aggregate rows.
+right and wrong, per tier; choose a threshold from the dev runs of the model you use. The holdout
+has no what-if rows; check it only by its recordings' headline ranges.
 
 Never reuse a token name for another run on the same landscape: `eval:live` writes each recording
 file afresh, so a second `claude-code-1` run with the same model on `nordwind-handel` overwrites the
@@ -511,9 +511,10 @@ Holdout rules:
   The holdout runs' own chats and sessions are full of them: do not continue procedure work there.
   If your Claude settings let chats draw on earlier chats (memory, chat search), keep holdout chats
   out of their reach.
-- `eval:live` and the `eval:replay` console print aggregate numbers only. `eval/reports/replay.md`
-  lists pairs per recording, the holdout's included: leave its `stadtwerke-auental` sections out
-  of procedure work.
+- `eval:live`, the `eval:replay` console and `eval/reports/replay.md` show a holdout run only as its
+  gates' status and runs and its headline ratios rounded down to ranges of five points (no pairs,
+  no counts; [holdout headline view](../eval/README.md#holdout-headline-view)). Tune nothing
+  against those ranges either.
 
 ## 6a. Placements (M4b): `analyzr-placements@0.1.0`
 

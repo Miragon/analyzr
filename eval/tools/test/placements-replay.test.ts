@@ -2,7 +2,7 @@
 // placements-replay-report.ts, placement-live-gate.ts) on a synthetic chain
 // with known answers, and on the committed recordings of the simulation agent:
 // the union of valid items ranked by confidence, the comparability check, the
-// holdout redaction, the report sections and the placement live gate.
+// holdout headline view, the report sections and the placement live gate.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -21,19 +21,20 @@ import {
   type PlacementGateBaselines,
   type PlacementGateInput,
 } from '../src/placement-live-gate.ts';
-import { renderPlacementReplaySections } from '../src/placements-replay-report.ts';
+import { RATIOS_HOLDOUT_NOTE, bucket, formatBucket, isHoldout, placementReplayHoldoutView } from '../src/holdout.ts';
+import { placementReplayView, placementScoreLine, renderPlacementReplaySections } from '../src/placements-replay-report.ts';
 import {
   NotComparableError,
-  PLACEMENT_HOLDOUT_NOTE,
   placementBaselines,
   rankedPlacements,
   scorePlacementRecording,
   type PlacementNumbers,
 } from '../src/placements-replay.ts';
-import { HOLDOUT_MIN_GROUP, OUTSIDE, type Golden, type PlacementRun } from '../src/placements-score.ts';
+import { OUTSIDE, type Golden, type PlacementRun } from '../src/placements-score.ts';
 import { parseRecording, recordingKind } from '../src/recordings.ts';
 import { renderReplayMarkdown } from '../src/replay-report.ts';
 import { replay } from '../src/replay.ts';
+import { HOLDOUT_KEYS, keyPaths, sectionLines, strayDigitLines, strayNumbers } from './support/holdout-check.ts';
 
 const HASH = '0'.repeat(64);
 
@@ -196,7 +197,6 @@ test('scores a recording: union, ranks, outcomes, unsure, skipped, invalid and t
   assert.equal(n.precision, 2 / 3);
   assert.equal(n.trapsHighConfidence, 1);
   assert.equal(n.trapRate, 1 / 2);
-  assert.equal(s.note, undefined);
   assert.deepEqual(
     s.lists?.traps.map((i) => `${i.process} ${i.step}`),
     ['m/p1#P1 a-2'],
@@ -223,23 +223,51 @@ test('refuses a recording on an edited chain: not comparable', () => {
   );
 });
 
-test('a holdout recording gives aggregate numbers only', () => {
+const RECORDING_KEYS = HOLDOUT_KEYS.placementReplay;
+
+test('a holdout recording is scored in full and renders as its headline view', () => {
   const f = file([recorded([[{ process: 'm/p1#P1', step: 'a-2', confidence: 0.9 }, 'applied']])]);
   const s = scorePlacementRecording(f, run('holdout'));
-  assert.equal(s.lists, undefined);
-  assert.equal(s.system.items, undefined);
-  assert.equal(s.note, PLACEMENT_HOLDOUT_NOTE);
-  // No tag has HOLDOUT_MIN_GROUP processes here, so none is shown.
-  assert.ok(HOLDOUT_MIN_GROUP > 2);
-  assert.deepEqual(Object.keys(s.system.byTag), []);
-  const md = renderPlacementReplaySections({
-    recordings: [s],
-    baselines: [placementBaselines('synthetic', run('holdout'))],
-    liveGate: [],
-  }).join('\n\n');
-  assert.doesNotMatch(md, /m\/p1#P1/);
-  assert.doesNotMatch(md, /### Traps/);
-  assert.match(md, /_holdout: aggregate numbers only/);
+  // The full score keeps everything: the live gate decides on it.
+  assert.deepEqual(s.lists?.traps.map((i) => i.process), ['m/p1#P1']);
+  assert.equal(s.numbers.trapsHighConfidence, 1);
+  const v = placementReplayHoldoutView(s);
+  assert.deepEqual(keyPaths(v), RECORDING_KEYS);
+  assert.equal(strayNumbers(v), 0);
+  // 0 of 4 musts at rank 1; the one placement a trap, 1 of 2 processes with a top-level must_not.
+  assert.deepEqual(v.headline.recallAt1, bucket(0));
+  assert.deepEqual(v.headline.trapRate, bucket(0.5));
+  const baselines = [placementBaselines('synthetic', run('holdout'))];
+  const gates = placementLiveGates([s], baselines);
+  // A must_not at 0.9 fails the gate on the full score; the view shows the status and the runs.
+  assert.deepEqual(gates.map((g) => [g.status, g.runs]), [['fail', 1]]);
+  const view = placementReplayView({ recordings: [s], baselines, liveGate: gates });
+  assert.deepEqual(view.recordings, [v]);
+  assert.deepEqual(view.baselines, []);
+  assert.deepEqual(view.liveGate.map((g) => keyPaths(g)), [HOLDOUT_KEYS.liveGate]);
+  const [gateView] = view.liveGate;
+  assert.ok(gateView !== undefined);
+  assert.equal(
+    formatPlacementLiveGate(gateView),
+    'placement live gate analyzr-placements@9.9.9 / synthetic / model-x (holdout): FAIL; 1 run (holdout: status and runs only)',
+  );
+  const md = renderPlacementReplaySections(view).join('\n\n');
+  assert.ok(md.includes(`_${RATIOS_HOLDOUT_NOTE}._`));
+  assert.ok(md.includes('| analyzr-placements@9.9.9 / synthetic / model-x | holdout | fail | 1 | – | – | – | – | – | – | – |'));
+  assert.ok(md.includes('| trap rate | 50–55 % |'));
+  for (const hidden of ['m/p1#P1', '### Traps', '| with votes |', ': fail:']) {
+    assert.ok(!md.includes(hidden), hidden);
+  }
+  const label = /analyzr-placements@9\.9\.9[^|]*synthetic(\.jsonl)?|claude-code-1|recall@[13]|\bF1\b/g;
+  const lines = sectionLines(md, 'synthetic').filter((l) => !l.startsWith('| analyzr-placements@9.9.9 / synthetic / model-x |'));
+  assert.equal(strayDigitLines(lines, [label]), 0);
+  const n = s.numbers;
+  const r = (x: number | null) => formatBucket(bucket(x));
+  assert.equal(
+    placementScoreLine(v),
+    `${s.file}: holdout; precision ${r(n.precision)}, recall ${r(n.recall)}, recall@1 ${r(n.recallAt1)}, ` +
+      `recall@3 ${r(n.recallAt3)}, area recall@1 ${r(n.areaRecallAt1)}, F1 ${r(n.f1)}, trap rate 50–55 %`,
+  );
 });
 
 test('renders the placement sections after the relations sections', () => {
@@ -360,27 +388,29 @@ test('scores the committed placement recordings of the simulation agent on the g
     [`${dir}/nordwind-handel.jsonl`, `${dir}/stadtwerke-auental.jsonl`],
   );
   for (const s of placements.recordings) {
-    // Every process judged once in one task, nothing invalid, nothing skipped.
-    assert.equal(s.tasks.lines, 1, s.file);
-    assert.equal(s.tasks.submitted, 1, s.file);
-    assert.equal(s.invalid, 0, s.file);
-    assert.equal(s.skipped, 0, s.file);
-    assert.equal(s.outside, 0, s.file);
-    assert.equal(s.numbers.proposals + s.unsure, s.processes, s.file);
+    // Every process judged once in one task, nothing invalid, nothing skipped (assert.ok: no holdout value printed).
+    assert.ok(s.tasks.lines === 1 && s.tasks.submitted === 1, s.file);
+    assert.ok(s.invalid === 0 && s.skipped === 0 && s.outside === 0, s.file);
+    assert.ok(s.numbers.proposals + s.unsure === s.processes, s.file);
     // One home per process: recall@1 is recall.
-    assert.equal(s.numbers.recallAt1, s.numbers.recall, s.file);
-    if (s.split === 'holdout') {
-      assert.equal(s.lists, undefined, s.file);
-      assert.equal(s.system.items, undefined, s.file);
-    }
+    assert.ok(s.numbers.recallAt1 === s.numbers.recall, s.file);
   }
   // The baselines are the eval:placements rows.
   assert.deepEqual(placements.baselines.map((b) => b.landscape), ['nordwind-handel', 'stadtwerke-auental']);
   // The simulation agent is no live run.
   assert.deepEqual(placements.liveGate, []);
-  // The holdout's placement sections carry no process ref of the holdout.
-  const md = renderPlacementReplaySections(placements).join('\n\n');
-  const holdout = md.slice(md.indexOf(`## ${dir.replaceAll('/', ' / ')} / stadtwerke-auental`));
+  // The view: the holdout recording by its allow-listed keys, no holdout baseline rows (key names and PASS/FAIL only).
+  const view = placementReplayView(placements);
+  assert.deepEqual(view.baselines.map((b) => b.landscape), ['nordwind-handel']);
+  const holdout = view.recordings.filter(isHoldout);
+  assert.equal(holdout.length, 1);
+  assert.deepEqual(keyPaths(holdout), RECORDING_KEYS.map((k) => `[].${k}`));
+  assert.ok(strayNumbers(holdout) === 0, 'holdout recording: numbers other than bucket bounds');
+  // The holdout's placement section carries no process ref and no count of the holdout.
+  const md = renderPlacementReplaySections(view).join('\n\n');
+  const lines = sectionLines(md, 'stadtwerke-auental');
   // A failure names no ref (assert.ok, not doesNotMatch, which would print the section).
-  assert.ok(!/#Process_|#\w+_\w+/.test(holdout), 'a holdout placement section names a process ref (not shown)');
+  assert.ok(!lines.some((l) => /#Process_|#\w+_\w+/.test(l)), 'a holdout placement section names a process ref (not shown)');
+  const label = /analyzr-placements@\d+\.\d+\.\d+[^|`]*stadtwerke-auental(\.jsonl)?|sim-policy-1|recall@[13]|\bF1\b/g;
+  assert.ok(strayDigitLines(lines, [label]) === 0, 'holdout placement lines: digits other than ranges and labels');
 });

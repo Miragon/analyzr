@@ -3,7 +3,9 @@
  * (`@analyzr/bpmn-facts`, `@analyzr/relations`): importing `nordwind-handel` and
  * `stadtwerke-auental` into one project each must store every model and
  * produce exactly the rule relations and findings that `eval:candidates`
- * computes (`eval/reports/candidates.json`). Re-imports are no-ops; a changed
+ * computes (`eval/reports/candidates.json`; for the holdout, which the report
+ * shows as gate status and headline ranges only, the libraries' own result,
+ * `expectedImport`). Re-imports are no-ops; a changed
  * model gets a revision and its relations are recomputed; deleting a model
  * turns the partner relations' endpoint state to `missing`.
  */
@@ -30,10 +32,12 @@ import { startTestApp, type TestApp } from '../support/app.ts';
 import {
   candidatesReport,
   corpusFiles,
+  expectedImport,
   importAll,
   libraryView,
   type CandidatesReport,
   type CorpusFile,
+  type ExpectedImport,
 } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 
@@ -105,16 +109,15 @@ function put(projectKey: string, key: string, xml: string | Uint8Array) {
 
 describe.each(['nordwind-handel', 'stadtwerke-auental'])('import of %s', (landscape) => {
   let files: CorpusFile[];
-  let expected: CandidatesReport['landscapes'][number];
+  let expected: ExpectedImport;
   let rules: RuleResult;
   let factCount: number;
 
   beforeAll(async () => {
     files = await corpusFiles(landscape);
-    const entry = report.landscapes.find((l) => l.name === landscape);
-    if (!entry) throw new Error(`${landscape} missing in eval/reports/candidates.json`);
-    expected = entry;
-    ({ rules, factCount } = await libraryView(files));
+    const view = await libraryView(files);
+    ({ rules, factCount } = view);
+    expected = await expectedImport(report, landscape, view);
     await t.createProject(landscape);
   });
 

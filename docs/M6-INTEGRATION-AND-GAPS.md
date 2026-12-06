@@ -1110,7 +1110,8 @@ Measured per variant and type: `must_link` coverage among rule tier ∪ candidat
 estimated claim size against the 100 KB budget, findings. `pnpm eval:descriptive` in
 `eval/tools`, report `eval/reports/descriptive.{md,json}` with the CI drift check like the other
 reports, report-only (no threshold). Tooling may transform the holdout's model files; the report
-shows the holdout in aggregate only, nothing over fewer than 5 items, and whoever writes the
+shows the holdout in aggregate only, nothing over fewer than 5 items (since 2026-12-06 its
+headline ratios per variant as ranges of five points only, [eval/README.md](../eval/README.md#holdout-headline-view)), and whoever writes the
 transforms never opens the holdout's `expected.yaml`, `README.md` or `spec/`. The variants model
 tool behaviour that is itself to verify (§3.8). S3a also records the size of `get_landscape` per
 model on the seeded `nordwind-handel` and states the v1 limit in §6.
@@ -4401,7 +4402,9 @@ Choices the spec left open:
   with (the same metric in another variant, the coverage levels within a variant, the totals they
   lie in, expected against computed findings) is „hidden“ (`redactGrid` in
   `eval/tools/src/descriptive-score.ts`; a test checks every nested pair of the real holdout
-  section and prints PASS/FAIL only). The console prints the same redacted numbers.
+  section and prints PASS/FAIL only). The console prints the same redacted numbers. (Superseded
+  on 2026-12-06 by the [holdout headline view](../eval/README.md#holdout-headline-view): the two
+  must_link ratios per variant as ranges of five points, nothing else.)
 - The tool behaviour the variants assume is listed in the report header as assumptions to verify,
   separate from the facts v1 effects.
 
