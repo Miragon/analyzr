@@ -7586,8 +7586,9 @@ function readGuideRecord(text) {
 		questions
 	};
 }
-const folded = (text) => text.normalize("NFC").replace(/\p{Cf}/gu, "").toUpperCase().toLowerCase();
-const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
+const folded = (text) => text.replace(IGNORED, "").normalize("NFC").toUpperCase().toLowerCase();
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 const FIXED_TOKENS = Object.values(TOKENS).map(folded);
 function wordsOf(text) {
@@ -7597,7 +7598,10 @@ function segmentWordsOf(text, tokens) {
 	return folded(text).replace(BRACKETED, (m) => tokens.has(m) ? " " : m).match(WORD) ?? [];
 }
 function contactDataIn(text) {
-	return [...new Set(personalDataWarnings(text).map((w) => w.kind))].sort();
+	const kinds = new Set(personalDataWarnings(text).map((w) => w.kind));
+	const visible = text.replace(IGNORED, "");
+	if (visible !== text) for (const w of personalDataWarnings(visible)) kinds.add(w.kind);
+	return [...kinds].sort();
 }
 function maskTokens(sources) {
 	const out = new Set(FIXED_TOKENS);
@@ -7735,6 +7739,7 @@ function leakProblems(texts, tokens, excerpts, cited) {
 }
 //#endregion
 //#region src/interview/notes.ts
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
 const NOTES_FORMAT = "analyzr-guide-notes/1";
 const MAX_NOTES_BYTES = 262144;
 const LIMITS = {
@@ -7806,7 +7811,8 @@ function checkNotes(text, questionIds) {
 		else if ([...t].length > max) error(path, "notes-too-long", `at most ${max} characters`);
 		else if (QUESTION_ID.test(t)) error(path, "notes-question-id", "names a question id: the guide shows each id at its question");
 		else {
-			const found = personalDataList(personalDataWarnings(t));
+			const warnings = personalDataWarnings(t);
+			const found = personalDataList(warnings.length > 0 ? warnings : personalDataWarnings(t.replace(INVISIBLE, "")));
 			if (found !== null) error(path, "notes-personal-data", `holds personal data (${found}): leave it out`);
 			else return t;
 		}

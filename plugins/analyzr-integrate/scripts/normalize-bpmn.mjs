@@ -706,25 +706,48 @@ function nearestFolder(p, holds) {
 		if (path.dirname(dir) === dir) return null;
 	}
 }
-function foldersAbove(p, holds) {
-	const out = [];
-	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
-		if (holds(dir)) out.push(dir);
-		if (path.dirname(dir) === dir) return out;
+function identityOf$1(p) {
+	try {
+		const info = statSync(p, { bigint: true });
+		return `${info.dev}:${info.ino}`;
+	} catch {
+		return null;
 	}
 }
-function workspacesAbove(p) {
-	return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+function exportsPlace(p) {
+	const { existing, missing } = resolvedParts(p);
+	const resolved = appended(existing, missing);
+	const workspaces = [];
+	const onTheWay = new Set();
+	let own = null;
+	for (let dir = existing;; dir = path.dirname(dir)) {
+		const id = identityOf$1(dir);
+		if (id !== null) {
+			onTheWay.add(id);
+			if (dir === existing && missing === "") own = id;
+		}
+		if (existsSync(path.join(dir, "analyzr-workspace.json"))) workspaces.push(dir);
+		if (path.dirname(dir) === dir) break;
+	}
+	return {
+		resolved,
+		workspaces,
+		inExports(workspace, strictly) {
+			const exports = path.join(workspace, "exports");
+			const id = identityOf$1(exports);
+			if (id === null) {
+				const rel = path.relative(exports, resolved);
+				return rel === "" ? !strictly : rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+			}
+			return onTheWay.has(id) && !(strictly && id === own);
+		}
+	};
 }
 function assertExportPlace(exportPath, option) {
-	const workspaces = workspacesAbove(exportPath);
+	const place = exportsPlace(exportPath);
+	const { workspaces } = place;
 	if (workspaces.length === 0) return;
-	const resolved = resolvedPath(exportPath);
-	const below = (workspace) => {
-		const exports = path.join(workspace, "exports");
-		return isInside(resolved, exports) && resolved !== resolvedPath(exports);
-	};
-	if (!workspaces.some(below)) throw new PathGuardError(`${option} ${exportPath} lies in the workspace ${workspaces[0] ?? ""} but not below its exports/: a tool's export goes into exports/<YYYY-MM-DD>-<system>/ (copied there, never moved); specs and their renders are bundled with analyzr-spec bundle`);
+	if (!workspaces.some((workspace) => place.inExports(workspace, true))) throw new PathGuardError(`${option} ${exportPath} lies in the workspace ${workspaces[0] ?? ""} but not below its exports/: a tool's export goes into exports/<YYYY-MM-DD>-<system>/ (copied there, never moved); specs and their renders are bundled with analyzr-spec bundle`);
 }
 function checkoutOf(p) {
 	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
@@ -8511,9 +8534,12 @@ function isSpecRenderBytes(bytes) {
 		return false;
 	}
 }
-function specRenderError(files) {
+function specRenderMessage(files, reader = "normalize-bpmn") {
 	const n = files.length;
-	return new BundleError("spec-render", `${n === 1 ? "1 BPMN file is" : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files.slice(0, 3).join(", ")}${n > 3 ? ", …" : ""}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with normalize-bpmn`);
+	return `${n === 1 ? "1 BPMN file is" : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files.slice(0, 3).join(", ")}${n > 3 ? ", …" : ""}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with ${reader}`;
+}
+function specRenderError(files) {
+	return new BundleError("spec-render", specRenderMessage(files));
 }
 async function scanExport(exportPath) {
 	const listing = await listExport(exportPath);

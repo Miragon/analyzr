@@ -105,8 +105,14 @@ const RELEASES: Readonly<Record<string, string>> = {
   // normalize-bpmn refuses renders of analyzr-spec and an export of a workspace outside its
   // exports/; plan and bundle refuse a workspace inside another and a foreign workspace file;
   // prep and scan delete every scan record while the role file fails its check; render writes
-  // below no workspace's exports/; integrate-landscape names the two refusals.
-  '0.1.7': 'ad6e523bdceff7d03c9a5d061ffe1ffeae6c90121170406cf1694852236a7059',
+  // below no workspace's exports/; integrate-landscape names the two refusals. Round 4 of the
+  // review: the excerpt check folds both sides alike (variation selectors, keycaps, the
+  // combining grapheme joiner and Hangul fillers dropped before NFC, no mark a word of its own);
+  // contact data found with an invisible character inside (facts, as-told, the guide's notes);
+  // the scan's name check drops Hangul fillers; the export and output guards walk once for any
+  // number of nested workspace files; analyzr-convert refuses renders of analyzr-spec
+  // (spec-render), which integrate-landscape and converters.md name.
+  '0.1.7': '43ee043591fea5baa78a2c5609df8df0f444c0fd907a3ac5364c4c15bf2fc917',
 };
 
 async function pluginFiles(): Promise<string[]> {

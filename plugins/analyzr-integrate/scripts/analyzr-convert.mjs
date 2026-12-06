@@ -77,11 +77,12 @@ var init_sandbox = __esmMin((() => {
 		LC_ALL: "C"
 	};
 	PLATFORM_ENV = new Set(["__CF_USER_TEXT_ENCODING"]);
-})), NORMALIZE_BPMN_VERSION, SPEC_FORMAT, ANALYZR_CONVERT_VERSION;
+})), NORMALIZE_BPMN_VERSION, SPEC_FORMAT, SPEC_EXPORTER, ANALYZR_CONVERT_VERSION;
 var init_version = __esmMin((() => {
 	NORMALIZE_BPMN_VERSION = "0.1.0";
 	`${NORMALIZE_BPMN_VERSION}`;
 	SPEC_FORMAT = "analyzr-spec/1";
+	SPEC_EXPORTER = "analyzr-spec";
 	ANALYZR_CONVERT_VERSION = "0.1.0";
 }));
 //#endregion
@@ -445,6 +446,9 @@ function readStartTag(text, lt, parent, lenient, entities) {
 		selfClosing
 	};
 }
+function attribute(el, name) {
+	return el.attributes.find((a) => a.name === name)?.value;
+}
 var XmlSyntaxError, PREDEFINED;
 var init_xml = __esmMin((() => {
 	XmlSyntaxError = class extends Error {
@@ -463,6 +467,12 @@ var init_xml = __esmMin((() => {
 		apos: "'"
 	};
 }));
+//#endregion
+//#region src/bpmn-scan.ts
+function isBpmnRoot(root) {
+	return root.local === "definitions" && root.ns === "http://www.omg.org/spec/BPMN/20100524/MODEL";
+}
+var init_bpmn_scan = __esmMin((() => {}));
 //#endregion
 //#region src/declared.ts
 function tidyDeclared(value, max) {
@@ -666,15 +676,42 @@ function nearestFolder(p, holds) {
 		if (path.dirname(dir) === dir) return null;
 	}
 }
-function foldersAbove(p, holds) {
-	const out = [];
-	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
-		if (holds(dir)) out.push(dir);
-		if (path.dirname(dir) === dir) return out;
+function identityOf$1(p) {
+	try {
+		const info = statSync(p, { bigint: true });
+		return `${info.dev}:${info.ino}`;
+	} catch {
+		return null;
 	}
 }
-function workspacesAbove(p) {
-	return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+function exportsPlace(p) {
+	const { existing, missing } = resolvedParts(p);
+	const resolved = appended(existing, missing);
+	const workspaces = [];
+	const onTheWay = new Set();
+	let own = null;
+	for (let dir = existing;; dir = path.dirname(dir)) {
+		const id = identityOf$1(dir);
+		if (id !== null) {
+			onTheWay.add(id);
+			if (dir === existing && missing === "") own = id;
+		}
+		if (existsSync(path.join(dir, "analyzr-workspace.json"))) workspaces.push(dir);
+		if (path.dirname(dir) === dir) break;
+	}
+	return {
+		resolved,
+		workspaces,
+		inExports(workspace, strictly) {
+			const exports = path.join(workspace, "exports");
+			const id = identityOf$1(exports);
+			if (id === null) {
+				const rel = path.relative(exports, resolved);
+				return rel === "" ? !strictly : rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+			}
+			return onTheWay.has(id) && !(strictly && id === own);
+		}
+	};
 }
 function checkoutOf(p) {
 	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
@@ -884,13 +921,34 @@ var init_keymap = __esmMin((() => {
 }));
 //#endregion
 //#region src/bundle.ts
+function isSpecRender(root) {
+	return attribute(root, "exporter")?.trim().toLowerCase() === SPEC_EXPORTER;
+}
+function isSpecRenderBytes(bytes) {
+	try {
+		const root = parseXml(decodeText(bytes), {
+			rootOnly: true,
+			lenient: true
+		}).root;
+		return isBpmnRoot(root) && isSpecRender(root);
+	} catch {
+		return false;
+	}
+}
+function specRenderMessage(files, reader = "normalize-bpmn") {
+	const n = files.length;
+	return `${n === 1 ? "1 BPMN file is" : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files.slice(0, 3).join(", ")}${n > 3 ? ", …" : ""}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with ${reader}`;
+}
 function formatJson(value) {
 	return `${JSON.stringify(value, null, 2)}\n`;
 }
 var init_bundle = __esmMin((() => {
 	init_paths();
+	init_bpmn_scan();
+	init_encoding();
 	init_files();
 	init_keymap();
+	init_xml();
 }));
 //#endregion
 //#region src/compact.ts
@@ -8463,11 +8521,15 @@ function workspaceOf(p) {
 function assertSpecOutput(target, option, places) {
 	assertOutsideTranscripts(target, option);
 	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
-	for (const workspace of new Set([places.workspace, ...workspacesAbove(target)])) {
-		if (workspace === void 0 || workspace === null) continue;
-		const exports = path.resolve(workspace, "exports");
-		if (isInside(target, exports)) throw new PathGuardError(`${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
-	}
+	const place = exportsPlace(target);
+	const named = places.workspace === void 0 ? [] : [{
+		real: resolvedPath(places.workspace),
+		shown: path.resolve(places.workspace)
+	}];
+	for (const { real, shown } of [...named, ...place.workspaces.map((w) => ({
+		real: w,
+		shown: w
+	}))]) if (place.inExports(real, false)) throw new PathGuardError(`${option} ${target} lies below ${path.join(shown, "exports")}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
 	const checkout = checkoutOf(target);
 	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
 }
@@ -8726,6 +8788,7 @@ async function readExport(exportPath, shownExport, limits) {
 	if (total > limits.totalBytes) throw new ConvertError("too-large", `the export's files have ${total} bytes; a converter run reads at most ${limits.totalBytes}: run the converter on one folder or file of the export at a time, each into its own --out`);
 	const files = [];
 	const contents = [];
+	const renders = [];
 	for (const f of listing.files) {
 		if (f.size > limits.fileBytes) {
 			const split = /\.xml$/i.test(f.path) ? ` (a large ARIS database: export it by group, each file under ${Math.floor(limits.fileBytes / 1024 / 1024)} MB)` : "";
@@ -8739,6 +8802,7 @@ async function readExport(exportPath, shownExport, limits) {
 			continue;
 		}
 		const bytes = await readExportFile(f.absolute, f.size, f.path);
+		if (isSpecRenderBytes(bytes)) renders.push(f.path);
 		contents.push(bytes);
 		files.push({
 			path: f.path,
@@ -8748,6 +8812,7 @@ async function readExport(exportPath, shownExport, limits) {
 			unread: null
 		});
 	}
+	if (renders.length > 0) throw new ConvertError("spec-render", specRenderMessage(renders, "a converter"));
 	return {
 		files,
 		contents,

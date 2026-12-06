@@ -455,6 +455,43 @@ function foldersAbove(p, holds) {
 function workspacesAbove(p) {
 	return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
 }
+function identityOf$1(p) {
+	try {
+		const info = statSync(p, { bigint: true });
+		return `${info.dev}:${info.ino}`;
+	} catch {
+		return null;
+	}
+}
+function exportsPlace(p) {
+	const { existing, missing } = resolvedParts(p);
+	const resolved = appended(existing, missing);
+	const workspaces = [];
+	const onTheWay = new Set();
+	let own = null;
+	for (let dir = existing;; dir = path.dirname(dir)) {
+		const id = identityOf$1(dir);
+		if (id !== null) {
+			onTheWay.add(id);
+			if (dir === existing && missing === "") own = id;
+		}
+		if (existsSync(path.join(dir, "analyzr-workspace.json"))) workspaces.push(dir);
+		if (path.dirname(dir) === dir) break;
+	}
+	return {
+		resolved,
+		workspaces,
+		inExports(workspace, strictly) {
+			const exports = path.join(workspace, "exports");
+			const id = identityOf$1(exports);
+			if (id === null) {
+				const rel = path.relative(exports, resolved);
+				return rel === "" ? !strictly : rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+			}
+			return onTheWay.has(id) && !(strictly && id === own);
+		}
+	};
+}
 function workspaceProject(dir) {
 	const file = path.join(dir, WORKSPACE_FILE);
 	try {
@@ -13980,8 +14017,9 @@ const TOKENS = {
 	person: "[Person]",
 	omitted: "[ausgelassen]"
 };
-const folded = (text) => text.normalize("NFC").replace(/\p{Cf}/gu, "").toUpperCase().toLowerCase();
-const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
+const folded = (text) => text.replace(IGNORED, "").normalize("NFC").toUpperCase().toLowerCase();
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 const FIXED_TOKENS = Object.values(TOKENS).map(folded);
 function wordsOf(text) {
@@ -13991,7 +14029,10 @@ function segmentWordsOf(text, tokens) {
 	return folded(text).replace(BRACKETED, (m) => tokens.has(m) ? " " : m).match(WORD) ?? [];
 }
 function contactDataIn(text) {
-	return [...new Set(personalDataWarnings(text).map((w) => w.kind))].sort();
+	const kinds = new Set(personalDataWarnings(text).map((w) => w.kind));
+	const visible = text.replace(IGNORED, "");
+	if (visible !== text) for (const w of personalDataWarnings(visible)) kinds.add(w.kind);
+	return [...kinds].sort();
 }
 function maskTokens(sources) {
 	const out = new Set(FIXED_TOKENS);
@@ -16669,11 +16710,15 @@ function workspaceOf(p) {
 function assertSpecOutput(target, option, places) {
 	assertOutsideTranscripts(target, option);
 	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
-	for (const workspace of new Set([places.workspace, ...workspacesAbove(target)])) {
-		if (workspace === void 0 || workspace === null) continue;
-		const exports = path.resolve(workspace, "exports");
-		if (isInside(target, exports)) throw new PathGuardError(`${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
-	}
+	const place = exportsPlace(target);
+	const named = places.workspace === void 0 ? [] : [{
+		real: resolvedPath(places.workspace),
+		shown: path.resolve(places.workspace)
+	}];
+	for (const { real, shown } of [...named, ...place.workspaces.map((w) => ({
+		real: w,
+		shown: w
+	}))]) if (place.inExports(real, false)) throw new PathGuardError(`${option} ${target} lies below ${path.join(shown, "exports")}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
 	const checkout = checkoutOf(target);
 	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
 }

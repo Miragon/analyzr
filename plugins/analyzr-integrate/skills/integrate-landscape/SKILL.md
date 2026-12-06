@@ -317,6 +317,10 @@ paths; the report lists the rest. After the yes, add each system to `systems` in
    sha256, the word `import`, `converter adhoc:…: run 1: TypeError: …`, not deterministic, a
    timeout). Fix the converter: the fixed file has a new sha256, so ask again (confirmation 4)
    and run it into a new folder. Never fix a written spec by hand (ground rule 8).
+   `analyzr-convert.mjs` also refuses an export holding a BPMN file that `analyzr-spec.mjs`
+   rendered (`exporter="analyzr-spec"`, the code `spec-render`, before anything runs or is
+   written): a render is no tool's export, so never copy one into `exports/`; plan and bundle
+   its spec folder with `analyzr-spec.mjs` (step 3).
 8. Keep the converter in `converters/`: for the next export of the same tool you run it again
    (confirmation 4 names the same id), so unchanged models stay unchanged.
 

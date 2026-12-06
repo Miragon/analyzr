@@ -10712,10 +10712,11 @@ function identifiers(text) {
 	return tokens.filter((t) => JOINED.test(t) || CAMEL.test(t));
 }
 const OWN_IDS = /(?<![\p{L}\p{N}])src-[0-9a-f]{12}(?![\p{L}\p{N}])|#T[1-9]\d{0,4}(?![\p{L}\p{N}])/gu;
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 function nameCheck(index, roles) {
 	const named = namedCheck(roles);
 	return (text) => {
-		const s = text.normalize("NFC").replace(/\p{Cf}/gu, "").replace(OWN_IDS, " ");
+		const s = text.replace(INVISIBLE, "").normalize("NFC").replace(OWN_IDS, " ");
 		if (index.find(s).length > 0) return true;
 		return identifiers(s).some(named);
 	};
