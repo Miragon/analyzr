@@ -1553,17 +1553,27 @@ step 2 `model-impact.ts`, the chain's part of a dry run) and the use cases
 
 - **Documents.** `prepareRevision` (outside the write transaction, like fact extraction): not an
   object (`not-an-object`), a newer `schemaVersion` (`value-chain-unsupported-version`, before
-  `migrate()`), schema-model's zod schema (`schema`, issues read by duck typing), analyzr's copies of
-  the cross-field rules (`duplicate-id`, `unknown-endpoint`, `self-connection`,
-  `connection-not-allowed`, so each names its element), `loadDocument` as the authority, then
-  `serializeDocument` (the canonical bytes; `document-too-large` above 1 MiB) and the analyzr rules
+  `migrate()`), schema-model's zod schema (`schema`, issues read by duck typing; since
+  schema-model 0.7 it refuses coordinates and sizes beyond ±1e9 itself, so it checks a copy with
+  such values moved to that limit, `withinSchemaModelRange`, and they stay
+  `geometry-out-of-range`), analyzr's copies of the cross-field rules (`duplicate-id`,
+  `unknown-endpoint`, `self-connection`, `connection-not-allowed`, so each names its element),
+  `loadDocument` as the authority (since 0.7 it also refuses the ids it reserves, `__proto__`
+  keys and nesting deeper than 100 levels: reserved ids alone go on to the `reserved-id` rule
+  below, any other finding of `documentIssues` is `schema` with its path), then
+  `serializeDocument` (the canonical bytes, since 0.7 with the keys schema-model does not define
+  on the document, its meta, elements and connections, sorted and unrounded; unknown keys on
+  bounds and waypoints are `schema`; `document-too-large` above 1 MiB) and the analyzr rules
   (≤ 500 elements, ≤ 1,000 connections, checked first: a document beyond a limit gets only
   those violations, so the graph rules never see an oversized one; then a non-empty `meta.name`, names ≤ 200 characters
   without control (tab and line breaks aside) or bidi characters, ids ≤ 128 without control,
-  bidi or whitespace characters, never `vc-root` or starting with `@`, links ≤ 2,000 without
+  bidi or whitespace characters, never `vc-root` or starting with `@` (`reserved-id`, since
+  schema-model 0.7 also its other reserved ids: starting with `__implicitroot`, or a property
+  name of `Object.prototype` such as `constructor`), links ≤ 2,000 without
   control or bidi characters, bounds and waypoints within ±10,000,000 and widths and heights
-  ≤ 1,000,000 (`geometry-out-of-range`: schema-model takes any finite number, but rounding to 3
-  decimals turns one above about 1.8e305 into `Infinity`, stored as `null`), one `hierarchy`
+  ≤ 1,000,000 (`geometry-out-of-range`: schema-model 0.3 took any finite number, and rounding
+  to 3 decimals turned one above about 1.8e305 into `Infinity`, stored as `null`; 0.7 stops at
+  ±1e9 itself), one `hierarchy`
   parent, no hierarchy cycle, depth ≤ 2 (one memoized walk, linear), no duplicate connection of
   a type and pair in either direction, no `sequence` cycle), each violation with `elementId`,
   `connectionId` and `path` (≤ 100 listed). The canonical text is then loaded again with

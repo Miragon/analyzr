@@ -54,15 +54,22 @@ waypoints or raw colour (the counterpart of `facts_hash`). A revision also recor
 **analyzr rules on top of schema-model** (422 `value-chain-invalid`, reasons per element):
 ≤ 1 MB, ≤ 500 elements, ≤ 1,000 connections; names ≤ 200 characters without control or bidi
 characters; element ids ≤ 128 characters, never `vc-root` (reserved by the renderer, whose
-importer skips it) and never starting with `@` (analyzr's pseudo-steps); at most one `hierarchy`
+importer skips it) and never starting with `@` (analyzr's pseudo-steps), and since schema-model
+0.7, which refuses them itself, never starting with `__implicitroot` nor a property name of
+`Object.prototype` such as `constructor` (all `reserved-id`); at most one `hierarchy`
 parent per step, acyclic, depth ≤ 2; no two connections of the same type between the same
 pair (either direction; the modeler's docs call them invalid, `validateDocument` does not
 check); acyclic `sequence` edges; coordinates (bounds and waypoints) within ±10,000,000 and
-widths and heights ≤ 1,000,000 (`geometry-out-of-range`, S2: schema-model takes any finite
-number, but its 3-decimal rounding turns one above about 1.8e305 into `Infinity`, stored as
-`null`, which no read loads again). The size and count limits are checked first; a document
-beyond them gets only those violations. A `schemaVersion` newer than analyzr's schema-model gives
-422 `value-chain-unsupported-version`.
+widths and heights ≤ 1,000,000 (`geometry-out-of-range`, S2: schema-model 0.3 took any finite
+number, but its 3-decimal rounding turned one above about 1.8e305 into `Infinity`, stored as
+`null`, which no read loads again; since 0.7 its schema stops at ±1e9, and analyzr lets it check a
+copy with such values moved to ±1e9, so they stay `geometry-out-of-range`). The size and count
+limits are checked first; a document beyond them gets only those violations. A `schemaVersion`
+newer than analyzr's schema-model gives 422 `value-chain-unsupported-version`. Since
+schema-model 0.7 the canonical bytes keep the keys the schema does not define on the document,
+its meta, its elements and its connections (sorted, unrounded; `structure_hash` does not cover
+them); on bounds and waypoints such keys, `__proto__` keys anywhere and nesting deeper than 100
+levels are `schema` violations.
 
 **Steps** are parsed from the head content on read (≤ 500 elements; cached per
 `content_hash`), not stored per revision: element type, name, `name_norm` (as for facts),
