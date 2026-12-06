@@ -89,10 +89,12 @@ export function compactSpecBundle(result: SpecBundleResult): Record<string, unkn
   const coverage = result.coverage;
   return {
     bundle: result.bundle,
+    manifestSha256: result.manifestSha256,
     counts: {
       models: result.files.length,
       reconstructed: result.files.filter((f) => f.kind === 'reconstructed').length,
       converted: result.files.filter((f) => f.kind === 'converted').length,
+      asTold: result.files.filter((f) => f.kind === 'as-told').length,
       failed: result.failed.length,
       excluded: result.excluded.length,
       absent: result.absent.length,

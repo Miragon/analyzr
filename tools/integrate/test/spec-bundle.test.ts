@@ -1,19 +1,25 @@
 // Spec folders, their key plan and their bundle (src/spec/bundle.ts, M6 S3c §3.5, §3.6): the
 // manifest analyzr reads (validated with the contracts' schema), the derivation per spec,
-// keys only from keymap.json, the refusals, and the flag replaces-known-model.
-import { execFileSync } from 'node:child_process';
+// keys only from keymap.json, the refusals, and the flag replaces-known-model; as-told drafts
+// from prepared interviews and the checks they pass (M6 S6 step 4).
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmod,
   copyFile,
+  link,
   mkdir,
   readFile,
   readdir,
   realpath,
+  rename,
+  rm,
   symlink,
   truncate,
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import { ImportManifest as ManifestSchema } from '@analyzr/contracts/import-manifest';
 import { describe, expect, it } from 'vitest';
@@ -29,13 +35,24 @@ import {
   specFolderMark,
   SpecBundleError,
   writeSpecBundle,
+  type ScannedSpecs,
 } from '../src/spec/bundle.ts';
 import { compactSpecBundle, compactSpecPlan } from '../src/spec/compact.ts';
 import { assertSpecOutput, workspaceOf } from '../src/spec/guards.ts';
+import { asToldBundleProblems } from '../src/spec/as-told.ts';
 import { renderSpec } from '../src/spec/render.ts';
 
+import {
+  AS_TOLD_LLM,
+  asToldSpec,
+  asToldWorkspace,
+  CONTROLLING,
+  interviewKeys,
+  LAGER,
+} from './as-told-support.ts';
 import { SPEC_FIXTURES, goldenSpec } from './spec-support.ts';
-import { REPO_ROOT, tempDir } from './support.ts';
+import { PACKAGE_ROOT, REPO_ROOT, tempDir } from './support.ts';
+import { secretsIn, transcriptPrep } from './transcript-support.ts';
 
 const SYSTEM = 'images';
 const HAND = [
@@ -77,6 +94,41 @@ async function confirmed(specs: string, keymap: Keymap = emptyKeymap()): Promise
 }
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+/** `dir`, created. */
+async function mkdirp(dir: string): Promise<string> {
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
+/** The error a promise rejects with (a test failure when it resolves). */
+async function refusal(promise: Promise<unknown>): Promise<SpecBundleError> {
+  const err = await promise.then(
+    () => new Error('resolved, expected a refusal'),
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(SpecBundleError);
+  return err as SpecBundleError;
+}
+
+/** An as-told refusal's problems as `[spec, path, code, at]`. */
+function problemsOf(err: SpecBundleError): [string | null, string, string, string | undefined][] {
+  expect(err.code).toBe('as-told');
+  return err.problems.map((p) => [p.spec, p.path, p.code, p.at]);
+}
+
+/**
+ * The key map after a plan of `scanned` written without `plan`'s as-told checks (`planSpecs` is
+ * pure), so `bundle` meets keys only a hand-edited key map has.
+ */
+function keysOf(scanned: ScannedSpecs, system: string, prefix: string | null): Keymap {
+  const { plan } = planSpecs(emptyKeymap(), scanned, {
+    system,
+    rule: { strip: null, prefix },
+    scope: null,
+  });
+  return applyPlan(emptyKeymap(), plan, 'specs/x');
+}
 
 describe('writeSpecBundle', () => {
   it('renders every spec at its confirmed key with a manifest analyzr accepts', async () => {
@@ -164,21 +216,30 @@ describe('writeSpecBundle', () => {
     });
   });
 
-  it('refuses as-told until S6, converter output without its run record, and invalid specs', async () => {
-    const asTold = await specFolder(['minimal', 'as-told']);
-    await expect(
+  it('bundles as-told behind its checks (S6 step 4), and refuses converter output without its run record, and invalid specs', async () => {
+    // as-told is no refusal of its own any more: a folder of drafts from prepared interviews
+    // bundles (see 'as-told bundles' below); the golden fixture lacks what the checks need
+    const asTold = await asToldWorkspace();
+    await copyFile(
+      path.join(SPEC_FIXTURES, 'as-told.spec.yaml'),
+      path.join(await mkdirp(asTold.folder('interview-1')), 'as-told.spec.yaml'),
+    );
+    const lacks = await refusal(
       writeSpecBundle({
-        specDir: asTold.specs,
+        specDir: asTold.folder('interview-1'),
         outDir: path.join(asTold.ws, 'bundles', 'x'),
-        system: SYSTEM,
-        keymap: await confirmed(asTold.specs),
+        workspace: asTold.ws,
+        system: 'interview',
+        keymap: keysOf(await scanSpecs(asTold.folder('interview-1')), 'interview', 'interview'),
       }),
-    ).rejects.toMatchObject({
-      code: 'as-told',
-      message: expect.stringMatching(
-        /^as-told\.spec\.yaml: as-told needs an interview source \(S6\)/,
-      ) as unknown,
-    });
+    );
+    expect(problemsOf(lacks)).toEqual([
+      ['as-told.spec.yaml', 'source.externalPath', 'key', undefined],
+      ['as-told.spec.yaml', 'derived.llmModel', 'llm-model', undefined],
+      ['as-told.spec.yaml', 'derived.from[0]', 'unknown-source', 'src-001'],
+      ['as-told.spec.yaml', 'derived.from[1]', 'unknown-source', 'src-002'],
+      ['as-told.spec.yaml', '', 'not-scanned', undefined],
+    ]);
 
     const record = await specFolder(['minimal']);
     await writeFile(path.join(record.specs, 'analyzr-specs.json'), '{}\n');
@@ -533,4 +594,509 @@ describe('where analyzr-spec writes', () => {
     expect(workspaceOf(other)).toBeNull();
     expect(await readdir(ws)).toEqual(['analyzr-workspace.json', 'specs']);
   });
+});
+
+describe('as-told bundles (M6 S6 step 4)', () => {
+  const FOLDER = 'interview-2026-10-27';
+
+  /** analyzr-spec from source; the exit code instead of a throw. */
+  async function spec(
+    args: readonly string[],
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
+    try {
+      const { stdout, stderr } = await promisify(execFile)(
+        process.execPath,
+        [path.join(PACKAGE_ROOT, 'src/cli/analyzr-spec.ts'), ...args],
+        { cwd: PACKAGE_ROOT, env: { PATH: process.env['PATH'] ?? '' } },
+      );
+      return { code: 0, stdout, stderr };
+    } catch (err) {
+      const e = err as { code?: number; stdout?: string; stderr?: string };
+      return { code: e.code ?? -1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+    }
+  }
+
+  /** The drafts of the warehouse interview in specs/interview-2026-10-27/, with a clean scan record. */
+  async function drafts(options: { transcripts?: boolean } = {}) {
+    const w = await asToldWorkspace(options);
+    const inventur = await w.write(FOLDER, 'inventur.spec.yaml', asToldSpec('Inventur'));
+    const wareneingang = await w.write(
+      FOLDER,
+      'wareneingang.spec.yaml',
+      asToldSpec('Wareneingang'),
+    );
+    await w.scan(inventur, wareneingang);
+    return { ...w, specs: w.folder(FOLDER), inventur, wareneingang };
+  }
+
+  const bundle = (
+    w: { ws: string },
+    specs: string,
+    keymap: Keymap,
+    out = 'b',
+  ): ReturnType<typeof writeSpecBundle> =>
+    writeSpecBundle({
+      specDir: specs,
+      outDir: path.join(w.ws, 'bundles', out),
+      workspace: w.ws,
+      system: 'interview',
+      keymap,
+    });
+
+  it('bundles the drafts of an interview at interview/<process> with derived as-told and its from', async () => {
+    const d = await drafts();
+    const out = path.join(d.ws, 'bundles', 'b');
+    const result = await bundle(d, d.specs, await interviewKeys(d.ws, d.specs));
+    expect(result.failed).toEqual([]);
+    const manifest = JSON.parse(
+      await readFile(path.join(out, 'analyzr-import.json'), 'utf8'),
+    ) as unknown;
+    expect(ManifestSchema.safeParse(manifest).success).toBe(true);
+    expect(manifest).toEqual(result.manifest);
+    // the hand-over names the manifest's sha256: a bundle changed after the checks shows
+    expect(compactSpecBundle(result)).toMatchObject({
+      manifestSha256: sha256(new Uint8Array(await readFile(path.join(out, 'analyzr-import.json')))),
+    });
+    expect(result.manifest.source).toEqual({
+      system: 'interview',
+      systemVersion: null,
+      exportedAt: null,
+      importer: { name: 'analyzr-integrate/analyzr-spec', version: '0.1.0' },
+    });
+    const derived = { kind: 'as-told', converter: null, llmModel: AS_TOLD_LLM, from: [LAGER] };
+    expect(result.manifest.files.map((f) => [f.path, f.key, f.externalPath, f.derived])).toEqual([
+      ['interview/inventur.bpmn', 'interview/inventur', 'Inventur', derived],
+      ['interview/wareneingang.bpmn', 'interview/wareneingang', 'Wareneingang', derived],
+    ]);
+    for (const f of result.manifest.files) {
+      expect(f).not.toHaveProperty('externalId');
+      expect(f).not.toHaveProperty('url');
+      const bytes = await readFile(path.join(out, f.path));
+      expect(f.sha256).toBe(sha256(new Uint8Array(bytes)));
+      // the renderer's bytes, a call never a calledElement
+      const spec = (
+        await readSpecFile(
+          path.join(d.specs, `${f.externalPath.toLowerCase()}.spec.yaml`),
+          'x',
+          'hand',
+        )
+      ).spec;
+      if (spec === null) throw new Error('invalid draft');
+      expect(bytes.toString('utf8')).toBe((await renderSpec(spec, { key: f.key })).xml);
+      expect(bytes.toString('utf8')).not.toContain('calledElement');
+    }
+    expect(result.files.map((f) => [f.key, f.kind, f.llmModel, f.from])).toEqual([
+      ['interview/inventur', 'as-told', AS_TOLD_LLM, [LAGER]],
+      ['interview/wareneingang', 'as-told', AS_TOLD_LLM, [LAGER]],
+    ]);
+    expect(compactSpecBundle(result)).toMatchObject({
+      counts: { models: 2, reconstructed: 0, converted: 0, asTold: 2, failed: 0, absent: 0 },
+      files: { count: 2, items: [{ kind: 'as-told' }, { kind: 'as-told' }] },
+    });
+  });
+
+  it('keeps one draft per process: a second interview updates it at the same key, its from naming every source', async () => {
+    const d = await drafts();
+    const first = await interviewKeys(d.ws, d.specs);
+    await bundle(d, d.specs, first, 'b1');
+    // the agent read the draft over analyzr-lesen and merged the second interview into it
+    const second = await d.write(
+      'interview-2026-10-28',
+      'inventur.spec.yaml',
+      asToldSpec('Inventur', { merged: true }),
+    );
+    await d.scan(second);
+    const specs = d.folder('interview-2026-10-28');
+    const mark = specFolderMark(d.ws, specs);
+    const planned = await planSpecFolder(first, specs, { system: 'interview' }, mark, d.ws);
+    expect(planned.plan.files.map((f) => [f.key, f.status, f.flags])).toEqual([
+      ['interview/inventur', 'known', ['replaces-known-model']],
+    ]);
+    expect(planned.plan.absent.map((e) => e.key)).toEqual(['interview/wareneingang']);
+    const keymap = applyPlan(first, planned.plan, mark);
+    expect(keymap.systems['interview']?.entries.map((e) => e.key)).toEqual([
+      'interview/inventur',
+      'interview/wareneingang',
+    ]);
+    const result = await bundle(d, specs, keymap, 'b2');
+    expect(result.manifest.files.map((f) => [f.key, f.derived])).toEqual([
+      [
+        'interview/inventur',
+        { kind: 'as-told', converter: null, llmModel: AS_TOLD_LLM, from: [LAGER, CONTROLLING] },
+      ],
+    ]);
+    // the other draft stays (absent is information only)
+    expect(result.absent.map((e) => e.key)).toEqual(['interview/wareneingang']);
+  });
+
+  it('refuses drafts mixed with other specs, outside the system interview, and at keys other than interview/<process>', async () => {
+    const d = await drafts();
+    const interview = {
+      system: 'interview',
+      rule: { strip: null, prefix: 'interview' },
+      scope: null,
+    };
+
+    // plan refuses before --write fixes the system's key rule
+    expect(
+      problemsOf(
+        await refusal(
+          planSpecFolder(emptyKeymap(), d.specs, { ...interview, system: SYSTEM }, undefined, d.ws),
+        ),
+      ),
+    ).toEqual([[null, '', 'system', undefined]]);
+    expect(
+      problemsOf(
+        await refusal(
+          planSpecFolder(
+            emptyKeymap(),
+            d.specs,
+            { ...interview, rule: { strip: null, prefix: null } },
+            undefined,
+            d.ws,
+          ),
+        ),
+      ),
+    ).toEqual([
+      ['inventur.spec.yaml', 'source.externalPath', 'key', undefined],
+      ['wareneingang.spec.yaml', 'source.externalPath', 'key', undefined],
+    ]);
+    // a tool folder in the tool path: one draft per process, never per folder or date
+    const nested = await d.write(
+      'interview-x',
+      'inventur.spec.yaml',
+      asToldSpec('Inventur', { externalPath: '2026-10-27/Inventur' }),
+    );
+    await d.scan(nested);
+    expect(
+      problemsOf(
+        await refusal(
+          planSpecFolder(emptyKeymap(), d.folder('interview-x'), interview, undefined, d.ws),
+        ),
+      ),
+    ).toEqual([['inventur.spec.yaml', 'source.externalPath', 'key', undefined]]);
+
+    // a reconstructed spec beside the drafts
+    await copyFile(
+      path.join(SPEC_FIXTURES, 'minimal.spec.yaml'),
+      path.join(d.specs, 'minimal.spec.yaml'),
+    );
+    const mixed = await scanSpecs(d.specs);
+    expect(
+      problemsOf(await refusal(planSpecFolder(emptyKeymap(), d.specs, interview, undefined, d.ws))),
+    ).toEqual([[null, '', 'mixed', undefined]]);
+
+    // bundle refuses the same, also from a hand-edited key map
+    expect(
+      problemsOf(await refusal(bundle(d, d.specs, keysOf(mixed, 'interview', 'interview')))),
+    ).toEqual([[null, '', 'mixed', undefined]]);
+    await rm(path.join(d.specs, 'minimal.spec.yaml'));
+    const drafts2 = await scanSpecs(d.specs);
+    expect(
+      problemsOf(
+        await refusal(
+          writeSpecBundle({
+            specDir: d.specs,
+            outDir: path.join(d.ws, 'bundles', 'c'),
+            workspace: d.ws,
+            system: 'images',
+            keymap: keysOf(drafts2, 'images', null),
+          }),
+        ),
+      ),
+    ).toEqual([
+      [null, '', 'system', undefined],
+      ['inventur.spec.yaml', 'source.externalPath', 'key', undefined],
+      ['wareneingang.spec.yaml', 'source.externalPath', 'key', undefined],
+    ]);
+    expect(await readdir(d.ws)).not.toContain('bundles');
+  });
+
+  it('refuses a draft without llmModel, with a tool id, or without a workspace and prepared transcripts to come from', async () => {
+    const w = await asToldWorkspace();
+    const files = [
+      await w.write('i', 'a.spec.yaml', asToldSpec('Inventur', { llmModel: null })),
+      await w.write('i', 'b.spec.yaml', asToldSpec('Wareneingang', { from: [] })),
+      await w.write(
+        'i',
+        'c.spec.yaml',
+        asToldSpec('Inventur', {
+          externalPath: 'Kommissionierung',
+          from: [LAGER, 'interview-1', 'src-ABC', `src-${'0'.repeat(37)}`, 'src-abc'],
+        }),
+      ),
+    ];
+    await w.scan(...files);
+    const specs = w.folder('i');
+    const keymap = await interviewKeys(w.ws, specs);
+    expect(problemsOf(await refusal(bundle(w, specs, keymap)))).toEqual([
+      ['a.spec.yaml', 'derived.llmModel', 'llm-model', undefined],
+      ['b.spec.yaml', 'derived.from', 'from-empty', undefined],
+      ['c.spec.yaml', 'derived.from[1]', 'from-id', undefined],
+      ['c.spec.yaml', 'derived.from[2]', 'from-id', undefined],
+      ['c.spec.yaml', 'derived.from[3]', 'from-id', undefined],
+      ['c.spec.yaml', 'derived.from[4]', 'unknown-source', 'src-abc'],
+    ]);
+    // without the workspace nothing is checked against interviews/
+    expect(
+      problemsOf(
+        await refusal(
+          writeSpecBundle({
+            specDir: specs,
+            outDir: path.join(w.ws, 'bundles', 'b'),
+            system: 'interview',
+            keymap,
+          }),
+        ),
+      ),
+    ).toEqual([
+      [null, '', 'workspace', undefined],
+      ['a.spec.yaml', 'derived.llmModel', 'llm-model', undefined],
+      ['b.spec.yaml', 'derived.from', 'from-empty', undefined],
+      ['c.spec.yaml', 'derived.from[1]', 'from-id', undefined],
+      ['c.spec.yaml', 'derived.from[2]', 'from-id', undefined],
+      ['c.spec.yaml', 'derived.from[3]', 'from-id', undefined],
+    ]);
+    // a tool id or link (the validator refuses both in a spec the agent writes; the check holds alone)
+    const scanned = await scanSpecs(specs);
+    const forged = scanned.specs.map((s) =>
+      s.spec === null || s.file !== 'a.spec.yaml'
+        ? s
+        : {
+            ...s,
+            spec: {
+              ...s.spec,
+              source: { ...s.spec.source, externalId: 'sid-0815', url: 'https://tool.example/m' },
+            },
+          },
+    );
+    const problems = await asToldBundleProblems(forged, {
+      workspace: w.ws,
+      system: 'interview',
+      planned: [],
+    });
+    expect(problems.filter((p) => p.spec === 'a.spec.yaml').map((p) => [p.path, p.code])).toEqual([
+      ['source.externalId', 'external-id'],
+      ['source.url', 'external-id'],
+      ['derived.llmModel', 'llm-model'],
+    ]);
+  });
+
+  it('refuses a draft no clean scan record lists with its current bytes', async () => {
+    const d = await drafts();
+    const keymap = await interviewKeys(d.ws, d.specs);
+    const scans = path.join(d.interviews, 'scans');
+    const notScanned = (...specs: string[]) => specs.map((s) => [s, '', 'not-scanned', undefined]);
+    // changed after its scan
+    await writeFile(d.inventur, asToldSpec('Inventur', { step: 'Zählteams einteilen' }));
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(
+      notScanned('inventur.spec.yaml'),
+    );
+    // a record renamed, one edited, one of another prep version, one as a link: none counts
+    await rm(scans, { recursive: true });
+    const record = await d.scan(d.inventur, d.wareneingang);
+    const content = await readFile(record, 'utf8');
+    await rename(record, path.join(scans, '000000000000.scan.json'));
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(
+      notScanned('inventur.spec.yaml', 'wareneingang.spec.yaml'),
+    );
+    // a link to a valid record (by its own name), one of another prep version, one not as the
+    // scan writes it: each named by its content
+    await rm(scans, { recursive: true });
+    await mkdir(scans);
+    const elsewhere = path.join(d.ws, 'record.json');
+    await writeFile(elsewhere, content);
+    await symlink(elsewhere, record);
+    const files = (JSON.parse(content) as { files: unknown }).files;
+    for (const text of [
+      `${JSON.stringify({ format: 'analyzr-scan/1', prepVersion: '0.1.0', files }, null, 2)}\n`,
+      JSON.stringify(JSON.parse(content)),
+    ]) {
+      const name = `${sha256(new TextEncoder().encode(text)).slice(0, 12)}.scan.json`;
+      await writeFile(path.join(scans, name), text);
+    }
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(
+      notScanned('inventur.spec.yaml', 'wareneingang.spec.yaml'),
+    );
+    // a record of the files at another path (the folder renamed since)
+    await rm(scans, { recursive: true });
+    const moved = path.join(d.ws, 'specs', 'interview-x');
+    await d.scan(d.inventur, d.wareneingang);
+    await rename(d.specs, moved);
+    expect(problemsOf(await refusal(bundle(d, moved, await interviewKeys(d.ws, moved))))).toEqual(
+      notScanned('inventur.spec.yaml', 'wareneingang.spec.yaml'),
+    );
+    // scanned as they are now: bundled
+    await d.scan(
+      path.join(moved, 'inventur.spec.yaml'),
+      path.join(moved, 'wareneingang.spec.yaml'),
+    );
+    const result = await bundle(d, moved, await interviewKeys(d.ws, moved), 'ok');
+    expect(result.manifest.files).toHaveLength(2);
+  });
+
+  it('refuses contact data, mask tokens and excerpts of any prepared transcript, naming the path and the segment only', async () => {
+    const w = await asToldWorkspace();
+    // the drafts cite the controlling notes only: the warehouse interview is prepared, so it counts too
+    const from = [CONTROLLING];
+    const files = [
+      asToldSpec('Inventur', { from, documentation: 'Rückfragen an lager@beispiel.example' }),
+      asToldSpec('Wareneingang', { from, externalPath: 'B', step: '[Person] anrufen' }),
+      asToldSpec('Wareneingang', { from, externalPath: 'C', step: 'Bei [disposition] nachfragen' }),
+      // eight words in a row of T12, in other case and punctuation
+      asToldSpec('Inventur', {
+        from,
+        externalPath: 'D',
+        documentation: 'GEZÄHLT wird in Zweierteams – einer zählt; der andere.',
+      }),
+      // across the mask tokens of T12 (dropped before the comparison)
+      asToldSpec('Inventur', {
+        from,
+        externalPath: 'E',
+        documentation: 'Sie schaut sich die Werte an, prüft vor allem die großen Abweichungen.',
+      }),
+      // seven words in a row: no excerpt
+      asToldSpec('Inventur', {
+        from,
+        externalPath: 'F',
+        documentation: 'Gezählt wird in Zweierteams, einer zählt, der Rest wartet.',
+      }),
+    ];
+    const written = [];
+    for (const [i, text] of files.entries()) {
+      written.push(await w.write('i', `${'abcdef'[i] ?? 'x'}.spec.yaml`, text));
+    }
+    await w.scan(...written);
+    const specs = w.folder('i');
+    const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+    expect(problemsOf(err)).toEqual([
+      ['a.spec.yaml', 'processes[0].documentation', 'contact-data', undefined],
+      ['b.spec.yaml', 'processes[0].nodes[1].name', 'mask-token', undefined],
+      ['c.spec.yaml', 'processes[0].nodes[1].name', 'mask-token', undefined],
+      ['d.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T12`],
+      ['e.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T12`],
+    ]);
+    // the refusal names paths, codes and the segment, never a word of the draft or the transcript
+    expect(err.message).toContain(`d.spec.yaml: processes[0].documentation: excerpt (`);
+    expect(err.message).toContain(`${LAGER}#T12`);
+    expect(err.message).not.toMatch(/Zweierteams|Werte|beispiel\.example|anrufen|disposition/iu);
+    expect(secretsIn(err.message)).toEqual([]);
+  });
+
+  it('reads prepared transcripts through real folders only, refuses a corrupt one without echoing it, and never opens transcripts/', async () => {
+    const d = await drafts({ transcripts: true });
+    const keymap = await interviewKeys(d.ws, d.specs);
+    // transcripts/ locked and holding a pipe: nothing below it is opened
+    const transcripts = path.join(d.ws, 'transcripts');
+    execFileSync('mkfifo', [path.join(transcripts, 'rohr.vtt')]);
+    await chmod(transcripts, 0o000);
+    try {
+      expect((await bundle(d, d.specs, keymap, 'locked')).manifest.files).toHaveLength(2);
+    } finally {
+      await chmod(transcripts, 0o700);
+    }
+    // a prepared folder that is a link is no prepared transcript
+    const lager = path.join(d.interviews, LAGER);
+    const away = path.join(d.ws, 'away');
+    await rename(lager, away);
+    await symlink(away, lager);
+    const viaLink = [
+      ['inventur.spec.yaml', 'derived.from[0]', 'unknown-source', LAGER],
+      ['wareneingang.spec.yaml', 'derived.from[0]', 'unknown-source', LAGER],
+    ];
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(viaLink);
+    // nor is interviews/ through a link
+    await rm(lager);
+    await rename(away, lager);
+    await rename(d.interviews, path.join(d.ws, 'away'));
+    await symlink(path.join(d.ws, 'away'), d.interviews);
+    const linked = problemsOf(await refusal(bundle(d, d.specs, keymap)));
+    expect(linked).toEqual([
+      viaLink[0],
+      ['inventur.spec.yaml', '', 'not-scanned', undefined],
+      viaLink[1],
+      ['wareneingang.spec.yaml', '', 'not-scanned', undefined],
+      [null, '', 'source-unreadable', undefined],
+    ]);
+    await rm(d.interviews);
+    await rename(path.join(d.ws, 'away'), d.interviews);
+    // a transcript of another id, one with a segment less than prep counted, a hard link, or a
+    // corrupt transcript holding a name
+    const json = path.join(lager, 'transcript.json');
+    const good = await readFile(json, 'utf8');
+    await writeFile(json, good.replace(`"sourceId": "${LAGER}"`, `"sourceId": "${CONTROLLING}"`));
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(viaLink);
+    const parsed = JSON.parse(good) as { segments: unknown[] };
+    await writeFile(
+      json,
+      `${JSON.stringify({ ...parsed, segments: parsed.segments.slice(0, -1) }, null, 2)}\n`,
+    );
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(viaLink);
+    await writeFile(json, good);
+    await link(json, path.join(d.ws, 'zweiter-name.json'));
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(viaLink);
+    await rm(path.join(d.ws, 'zweiter-name.json'));
+    const notes = path.join(d.interviews, CONTROLLING, 'transcript.json');
+    await writeFile(
+      notes,
+      '{"format": "analyzr-transcript/1", "segments": [{"text": "Erika Mustermann ruft an',
+    );
+    const corrupt = await refusal(bundle(d, d.specs, keymap));
+    expect(problemsOf(corrupt)).toEqual([[null, '', 'source-unreadable', CONTROLLING]]);
+    expect(secretsIn(corrupt.message)).toEqual([]);
+    expect(corrupt.message).toContain(`interviews/${CONTROLLING}/`);
+  });
+
+  it('analyzr-spec (from source) plans and bundles the drafts a real scan recorded, and refuses with codes and paths only', async () => {
+    const w = await asToldWorkspace({ transcripts: true });
+    const inventur = await w.write(FOLDER, 'inventur.spec.yaml', asToldSpec('Inventur'));
+    await w.write(FOLDER, 'wareneingang.spec.yaml', asToldSpec('Wareneingang'));
+    const specs = w.folder(FOLDER);
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, specs]);
+    expect(scan, scan.stderr).toMatchObject({ code: 0, json: { clean: true, files: 2 } });
+    const common = [specs, '--workspace', w.ws, '--system', 'interview'];
+    const refused = await spec(['plan', ...common, '--write']);
+    expect(refused).toMatchObject({ code: 1 });
+    expect(refused.stderr).toMatch(/inventur\.spec\.yaml: source\.externalPath: key \(/);
+    const plan = await spec(['plan', ...common, '--prefix', 'interview', '--write']);
+    expect(plan, plan.stderr).toMatchObject({ code: 0 });
+    const out = path.join(w.ws, 'bundles', '2026-10-27-interview');
+    const bundled = await spec(['bundle', ...common, '--out', out, '--exported-at', '2026-10-27']);
+    expect(bundled, bundled.stderr).toMatchObject({ code: 0, stderr: '' });
+    expect(JSON.parse(bundled.stdout)).toMatchObject({
+      counts: { models: 2, asTold: 2, reconstructed: 0 },
+      files: {
+        items: [
+          { spec: 'inventur.spec.yaml', key: 'interview/inventur', kind: 'as-told' },
+          { spec: 'wareneingang.spec.yaml', key: 'interview/wareneingang', kind: 'as-told' },
+        ],
+      },
+    });
+    const bytes = await readFile(path.join(out, 'analyzr-import.json'));
+    expect(JSON.parse(bundled.stdout)).toMatchObject({
+      manifestSha256: sha256(new Uint8Array(bytes)),
+    });
+    const manifest = JSON.parse(bytes.toString('utf8')) as {
+      files: { derived: unknown }[];
+    };
+    expect(ManifestSchema.safeParse(manifest).success).toBe(true);
+    expect(manifest.files.map((f) => f.derived)).toEqual([
+      { kind: 'as-told', converter: null, llmModel: AS_TOLD_LLM, from: [LAGER] },
+      { kind: 'as-told', converter: null, llmModel: AS_TOLD_LLM, from: [LAGER] },
+    ]);
+    // edited after the scan, with an excerpt
+    await writeFile(
+      inventur,
+      asToldSpec('Inventur', {
+        documentation: 'Gezählt wird in Zweierteams, einer zählt, der andere schreibt.',
+      }),
+    );
+    const again = await spec(['bundle', ...common, '--out', path.join(w.ws, 'bundles', 'x')]);
+    expect(again).toMatchObject({ code: 1, stdout: '' });
+    expect(again.stderr).toMatch(
+      /^analyzr-spec: the as-told checks refused 2 problems: inventur\.spec\.yaml: not-scanned \(.*; inventur\.spec\.yaml: processes\[0\]\.documentation: excerpt \(.*src-2026-10-27-01#T12/u,
+    );
+    expect(again.stderr).not.toMatch(/Zweierteams/u);
+    expect(secretsIn(again.stderr)).toEqual([]);
+  }, 60_000);
 });

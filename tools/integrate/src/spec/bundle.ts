@@ -15,7 +15,11 @@
  * the recorded bytes) and the spec is unchanged since the run. Any other
  * spec is one the agent wrote: it declares `reconstructed` (with the model
  * it runs as) and becomes `{kind: reconstructed, converter: null,
- * llmModel}`; `as-told` waits for an interview source (S6).
+ * llmModel}`. A folder of `as-told` drafts (from interviews, M6 S6 step 4)
+ * becomes `{kind: as-told, converter: null, llmModel, from}` only as a whole,
+ * planned in the system `interview` at keys `interview/<process>`, from
+ * prepared and scanned sources and without contact data, mask tokens or
+ * excerpts (`as-told.ts`); `plan` refuses what `--write` would fix for good.
  */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -52,9 +56,16 @@ import {
   type RecordedSpec,
   type RunRecord,
 } from './record.ts';
+import {
+  asToldBundleProblems,
+  asToldMessage,
+  asToldPlanProblems,
+  isAsTold,
+  type AsToldProblem,
+} from './as-told.ts';
 import { renderSpec, RenderError, type RenderSummary, type SpecLoss } from './render.ts';
 import { cleanLine } from './text.ts';
-import type { Spec, SpecOrigin } from './types.ts';
+import type { BundledKind, Spec, SpecOrigin } from './types.ts';
 import { MAX_NOTE_LENGTH, validateSpec } from './validate.ts';
 import { ANALYZR_SPEC_VERSION, SPEC_IMPORTER } from '../version.ts';
 import { MAX_SPEC_BYTES, parseSpecBytes, tooLargeProblem, type SpecProblem } from './yaml.ts';
@@ -303,11 +314,21 @@ export type SpecBundleErrorCode =
 
 export class SpecBundleError extends Error {
   readonly code: SpecBundleErrorCode;
+  /** What the as-told checks refused (code `as-told`), else empty. */
+  readonly problems: readonly AsToldProblem[];
 
-  constructor(code: SpecBundleErrorCode, message: string) {
+  constructor(code: SpecBundleErrorCode, message: string, problems: readonly AsToldProblem[] = []) {
     super(message);
     this.name = 'SpecBundleError';
     this.code = code;
+    this.problems = problems;
+  }
+}
+
+/** Refuses with the as-told problems, if any. */
+function assertAsTold(problems: readonly AsToldProblem[]): void {
+  if (problems.length > 0) {
+    throw new SpecBundleError('as-told', asToldMessage(problems), problems);
   }
 }
 
@@ -416,7 +437,9 @@ export function planSpecs(
 
 /**
  * Plans a spec folder (see {@link planSpecs}); refuses a folder with invalid
- * specs, and one whose run record does not check out in `workspace`.
+ * specs, one whose run record does not check out in `workspace`, and one with
+ * as-told drafts beside other specs, outside the system `interview` or at keys
+ * other than `interview/<process>` (before `--write` fixes the system's key rule).
  */
 export async function planSpecFolder(
   keymap: Keymap,
@@ -427,7 +450,9 @@ export async function planSpecFolder(
 ): Promise<SpecPlan & { scanned: ScannedSpecs }> {
   const scanned = await scanSpecs(target);
   await assertPlannable(scanned, target, workspace);
-  return { ...planSpecs(keymap, scanned, options, folder), scanned };
+  const planned = planSpecs(keymap, scanned, options, folder);
+  assertAsTold(asToldPlanProblems(scanned.specs, options.system, planned.specs));
+  return { ...planned, scanned };
 }
 
 export interface SpecBundleOptions {
@@ -450,9 +475,11 @@ export interface SpecBundledFile {
   key: string;
   externalId: string | null;
   externalPath: string;
-  kind: 'reconstructed' | 'converted';
+  kind: BundledKind;
   converter: string | null;
   llmModel: string | null;
+  /** `as-told`: the prepared transcripts it comes from (source ids), else empty. */
+  from: string[];
   losses: SpecLoss[];
   /** Calls drawn as collapsed subprocesses, for the report's „Verknüpfen mit …“. */
   calls: RenderSummary['calls'];
@@ -472,6 +499,11 @@ export interface SpecBundledFile {
 export interface SpecBundleResult {
   bundle: string;
   manifest: ImportManifest;
+  /**
+   * sha256 of the manifest as written (it pins every model's sha256): the hand-over names it,
+   * so a bundle changed after the checks shows.
+   */
+  manifestSha256: string;
   files: SpecBundledFile[];
   /** Specs the renderer refused (not in the bundle). */
   failed: { spec: string; key: string; code: string; message: string; problems: string[] }[];
@@ -514,7 +546,7 @@ function notesOf(spec: Spec): SpecBundledFile['notes'] {
  * A model the renderer refuses is listed in `failed`; the others are
  * written.
  *
- * @throws {SpecBundleError} for invalid specs, `as-told`, a run record, unconfirmed keys or a non-empty folder
+ * @throws {SpecBundleError} for invalid specs, a run record, unconfirmed keys, as-told drafts the checks refuse (`as-told.ts`) or a non-empty folder
  * @throws {BundleError} for a bad date
  */
 export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecBundleResult> {
@@ -524,13 +556,6 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
       : normalizeExportedAt(options.exportedAt);
   const scanned = await scanSpecs(options.specDir);
   await assertPlannable(scanned, options.specDir, options.workspace);
-  const asTold = scanned.specs.filter((s) => s.spec?.derived?.kind === 'as-told');
-  if (asTold.length > 0) {
-    throw new SpecBundleError(
-      'as-told',
-      `${asTold.map((s) => s.file).join(', ')}: as-told needs an interview source (S6); analyzr-spec ${ANALYZR_SPEC_VERSION} bundles reconstructed specs`,
-    );
-  }
   const { plan, specs } = planSpecs(options.keymap, scanned, { system: options.system });
   const unconfirmed = plan.files.filter((f) => f.status !== 'known');
   if (unconfirmed.length > 0) {
@@ -542,6 +567,15 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
         .join(
           ', ',
         )}${unconfirmed.length > 5 ? ', …' : ''}): run plan, confirm it with the consultant, then plan --write`,
+    );
+  }
+  if (scanned.specs.some(isAsTold)) {
+    assertAsTold(
+      await asToldBundleProblems(scanned.specs, {
+        workspace: options.workspace,
+        system: options.system,
+        planned: specs,
+      }),
     );
   }
   await assertEmpty(options.outDir);
@@ -556,18 +590,37 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
     const file = byFile.get(planned.spec);
     const spec = file?.spec;
     if (spec === null || spec === undefined) continue;
-    // a converter's spec takes its run's derivation, a spec the agent wrote its own (validated)
+    // a converter's spec takes its run's derivation, a spec the agent wrote its own (validated;
+    // an as-told draft only after the checks above)
     const recorded = file?.recorded ?? null;
-    const derived =
+    const derived: {
+      kind: BundledKind;
+      converter: string | null;
+      llmModel: string | null;
+      from: string[];
+    } | null =
       recorded !== null && record !== null
         ? {
             kind: record.derived.kind,
             converter: record.converter.id,
             llmModel: record.derived.llmModel,
+            from: [],
           }
         : spec.derived === null
           ? null
-          : { kind: 'reconstructed' as const, converter: null, llmModel: spec.derived.llmModel };
+          : spec.derived.kind === 'as-told'
+            ? {
+                kind: 'as-told',
+                converter: null,
+                llmModel: spec.derived.llmModel,
+                from: [...spec.derived.from],
+              }
+            : {
+                kind: 'reconstructed',
+                converter: null,
+                llmModel: spec.derived.llmModel,
+                from: [],
+              };
     if (derived === null) continue;
     let rendered;
     try {
@@ -598,6 +651,7 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
       kind: derived.kind,
       converter: derived.converter,
       llmModel: derived.llmModel,
+      from: derived.from,
       losses,
       calls: rendered.summary.calls,
       notes: notesOf(spec),
@@ -617,7 +671,12 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
       ...(source.externalId === null ? {} : { externalId: source.externalId }),
       externalPath: source.externalPath,
       ...(source.url === null ? {} : { url: source.url }),
-      derived: { ...derived, from: [] },
+      derived: {
+        kind: derived.kind,
+        converter: derived.converter,
+        llmModel: derived.llmModel,
+        from: [...derived.from],
+      },
       ...(losses.length === 0 ? {} : { losses }),
       sha256: rendered.sha256,
     });
@@ -651,10 +710,12 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
     await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
     coverage = coverageOf(options.inventory, names);
   }
-  await writeFile(path.join(options.outDir, MANIFEST_FILE), formatJson(manifest));
+  const written = formatJson(manifest);
+  await writeFile(path.join(options.outDir, MANIFEST_FILE), written);
   return {
     bundle: options.outDir,
     manifest,
+    manifestSha256: createHash('sha256').update(written).digest('hex'),
     files,
     failed,
     skipped: scanned.skipped,
