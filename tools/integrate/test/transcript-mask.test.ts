@@ -298,6 +298,44 @@ describe('step 1: patterns (a superset of the shared check)', () => {
     );
   });
 
+  it('masks a short extension a dial word or a reach verb gives after a medium (review round 2, N3)', () => {
+    // the filler („unter“, „ist die“, „:“) or the verb after it dials; a count follows the key
+    for (const [text, expected] of [
+      [
+        'Sie erreichen mich am Telefon unter 315.',
+        'Sie erreichen mich am Telefon unter [Telefon].',
+      ],
+      [
+        'Ich bin per Telefon unter 4711 erreichbar.',
+        'Ich bin per Telefon unter [Telefon] erreichbar.',
+      ],
+      ['Ruf mich am Telefon unter der 315 an.', 'Ruf mich am Telefon unter der [Telefon] an.'],
+      ['Am Handy unter 4711.', 'Am Handy unter [Telefon].'],
+      ['Per Fax unter 315.', 'Per Fax unter [Telefon].'],
+      ['Am Telefon ist die 315.', 'Am Telefon ist die [Telefon].'],
+      ['per Telefon: 315', 'per Telefon: [Telefon]'],
+      ['Ich bin über Telefon 315 erreichbar.', 'Ich bin über Telefon [Telefon] erreichbar.'],
+      ['Mit dem Telefon 315 erreichst du mich.', 'Mit dem Telefon [Telefon] erreichst du mich.'],
+    ] as const) {
+      expect(pattern(text), text).toBe(expected);
+    }
+    for (const text of ['Am Telefon 300 Anrufe.', 'Wir haben am Telefon 300 Kunden pro Tag.']) {
+      expect(pattern(text), text).toBe(text);
+    }
+  });
+
+  it('masks an address whose town starts with „Am“, „Im“ or „In“ (review round 2, N4)', () => {
+    expect(pattern('Ich wohne Lindenweg 3, 15838 Am Mellensee.')).toBe('Ich wohne [Adresse].');
+    expect(pattern('Lieferadresse: Dorfplatz 2, 99439 Am Ettersberg')).toBe(
+      'Lieferadresse: [Adresse]',
+    );
+    expect(pattern('Hafenweg 3, 26721 Im Tal')).toBe('[Adresse]');
+    // a count noun after five digits stays a count
+    expect(pattern('Wir liefern 10000 Paletten im Jahr.')).toBe(
+      'Wir liefern 10000 Paletten im Jahr.',
+    );
+  });
+
   it('masks personal ids and birth dates after their keyword, and long digit runs', () => {
     expect(pattern('mit der Personalnummer 4711, PNr: AB-0815, Mitarbeiter-Nr. 12')).toBe(
       'mit der Personalnummer [Nummer], PNr: [Nummer], Mitarbeiter-Nr. [Nummer]',
@@ -1004,6 +1042,49 @@ describe('step 4: address titles', () => {
   });
 });
 
+describe('step 4 after review round 2', () => {
+  it('masks a surname that is also a conjunction, and a capitalised particle after a title (N2)', () => {
+    for (const [text, expected] of [
+      ['Herr Weil hat angerufen.', '[Person] hat angerufen.'],
+      ['Frau Weil macht die Freigabe.', '[Person] macht die Freigabe.'],
+      ['Ruf Dr. Weil an.', 'Ruf [Person] an.'],
+      ['Grüße an Herrn Weil.', 'Grüße an [Person].'],
+      ['Wie geht es Frau Weil?', 'Wie geht es [Person]?'],
+      ['Herr Weil, der Lagerleiter, hat angerufen', '[Person], der Lagerleiter, hat angerufen'],
+      ['Frau Anna Weil sagt', '[Person] sagt'],
+      ['Herr Dann hat angerufen', '[Person] hat angerufen'],
+      ['Frau Von der Leyen hat angerufen.', '[Person] hat angerufen.'],
+      ['Herr Von Bergen hat angerufen.', '[Person] hat angerufen.'],
+    ] as const) {
+      expect(pattern(text), text).toBe(expected);
+    }
+    // after „Fr.“ and an initial, „Dann“ still starts the next sentence
+    for (const text of ['Das ist bis Fr. Dann kommt der Lkw.', 'Abholung Mo. bis Fr. Dann frei.']) {
+      expect(pattern(text), text).toBe(text);
+    }
+    expect(pattern('Das sagte Frau E. Dann ging sie.')).toBe('Das sagte [Person]. Dann ging sie.');
+  });
+
+  it('takes the words around a listed name after a title into one „[Person]“ (B1-title)', () => {
+    const yaml =
+      'format: analyzr-roles/1\nspeakers:\n  "Brigitte Wiesenhöfer":\n    role: Lagerleitung\n';
+    for (const [text, expected] of [
+      ['Ruf mal Frau Brigitte Schneider an.', 'Ruf mal [Person] an.'],
+      ['Herr Lehmann-Wiesenhöfer kommt.', '[Person] kommt.'],
+      ['Frau Wiesenhöfer-Lehmann kommt.', '[Person] kommt.'],
+      ['Frau Brigitte von Bergen kommt.', '[Person] kommt.'],
+      // the listed name alone keeps its role, a noun after it is no name
+      ['Frau Wiesenhöfer kommt.', '[Lagerleitung] kommt.'],
+      ['Frau Brigitte Bescheid geben.', '[Lagerleitung] Bescheid geben.'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+    }
+    const dragan =
+      'format: analyzr-roles/1\nnames:\n  - { name: Dragan Petrović, role: Staplerfahrer }\n';
+    expect(masked('Herr Dr. Dragan Lehmann kommt.', dragan)).toBe('[Person] kommt.');
+  });
+});
+
 describe('the cost', () => {
   // the first five took seconds to minutes on 200 KB before (quadratic): every position scanned
   // the rest of the text; the others pin each pass of step 1 and 4 (a linear pass takes well
@@ -1032,12 +1113,43 @@ describe('the cost', () => {
     ['words after „geboren“', 'geboren am x '],
     ['words before „geboren“', '1980 in x '],
     ['thousands spaces', 'rund 3 000 '],
+    // review round 2: a bounded title chain (N1), the shared check in windows (R25, B4)
+    ['bracketed qualifiers glued to a title', 'Dr.(FH)'],
+    ['bracketed qualifiers glued to a professor', 'Prof.(TU)'],
+    ['degrees glued to qualifiers', 'Dr.-Ing.(FH)'],
+    ['e-mail addresses', 'e@x.example '],
+    ['phone numbers', '+49 30 23125000 '],
+    ['IBANs', 'DE89 3704 0044 0532 0130 00 '],
   ];
   it.each(hostile)('masks 1 MB of %s in linear time', (_, unit) => {
     const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
     const started = performance.now();
     new Masker([]).mask(text);
     expect(performance.now() - started).toBeLessThan(3_000);
+  });
+
+  it('finds every address, phone number and IBAN the shared check finds, also across its windows (R25, B4)', () => {
+    // the shared check runs on windows of 4 KB with a margin: a match across a window's border
+    // is found whole once
+    const units = [
+      'Mail an erika.mustermann@nordwind-handel.example, ',
+      'Tel. +49 30 23125000 oder ',
+      'IBAN DE89 3704 0044 0532 0130 00 und ',
+      'die Ware kommt am Vortag ',
+    ];
+    let text = '';
+    for (let i = 0; text.length < 60_000; i++) {
+      text += `${'x'.repeat(i % 97)} ${units[i % units.length] ?? ''}`;
+    }
+    const spans = new Masker([]).mask(text);
+    const shared = personalDataWarnings(text);
+    expect(shared.length).toBeGreaterThan(500);
+    for (const w of shared) {
+      expect(
+        spans.some((s) => s.start <= w.start && s.end >= w.end),
+        text.slice(w.start, w.end),
+      ).toBe(true);
+    }
   });
 
   it('takes listed names into 1 MB of spoken addresses in linear time', () => {

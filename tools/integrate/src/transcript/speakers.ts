@@ -1,8 +1,13 @@
 /**
  * Which labels are speakers (M6 S6 §3.2, §3.3): `transcripts/roles.yaml` decides. A label under
  * `speakers` starts a turn of that speaker wherever it stands in a speaker's position, however
- * long it is or whatever it holds; under `notSpeakers` its line stays text („Wichtig: …“); a label
- * in neither list is unmapped when it is a **candidate** and plain text otherwise.
+ * long it is or whatever it holds (up to 200 characters also where no shape reads it as a label,
+ * „Erika Mustermann!: …“, `text.ts` `alt`); under `notSpeakers` its line stays text („Wichtig:
+ * …“); a label in neither list is unmapped when it is a **candidate** and plain text otherwise.
+ * Only a listed label on a bare line of its own („Jörg“, a one-word answer) needs more: there it
+ * starts a turn only when bare lines are the file's speaker shape, or the file has none; so does
+ * a listed label no shape reads. Lines read as text although they stand in the file's speaker
+ * shape, or hold a listed label, are counted (`asText`, the warning `speaker-lines-as-text`).
  *
  * Candidates (what the template lists), so that no speaker's label passes into the text unseen:
  *
@@ -56,6 +61,11 @@ export interface Classified {
   speakerAt: boolean[];
   /** Lines of Teams' header dropped (no speaker among them). */
   dropped: number;
+  /**
+   * Lines read as text that look like a speaker's: a listed label on a bare line outside the
+   * file's speaker shape, or a label no shape reads (`alt`) in the file's speaker shape.
+   */
+  asText: number;
 }
 
 /** Line shapes in which a label is a candidate once a listed speaker stands in them. */
@@ -184,9 +194,27 @@ export function classify(units: readonly Unit[], roles: Roles): Classified {
   const usedNot = new Set<string>();
   const resolved: Resolved[] = [];
   const speakerAt: boolean[] = [];
-  units.forEach((u, i) => {
+  let asText = 0;
+  // where a listed label on a bare line, or one no shape reads, starts a turn
+  const opens = (u: Unit) =>
+    u.strong === true || shapes.size === 0 || (u.shape !== undefined && shapes.has(u.shape));
+  units.forEach((unit, i) => {
     speakerAt.push(false);
-    if (dropHeader && u.header === true) return;
+    if (dropHeader && unit.header === true) return;
+    let u = unit;
+    if (u.label === null && u.alt !== undefined && u.alt.label !== null) {
+      // a label no shape reads („Erika Mustermann!: …“): a listed speaker's turn, else text
+      const key = labelKey(u.alt.label);
+      if (speakers.has(key) && opens(u.alt)) u = { ...u.alt, line: u.line };
+      else if (
+        !notSpeakers.has(key) &&
+        u.alt.shape !== undefined &&
+        shapes.has(u.alt.shape) &&
+        (u.alt.via === 'prefix' || u.alt.followed === true || speakers.has(key))
+      ) {
+        asText++;
+      }
+    }
     const text = (speaker: Speaker | null, t: string, start = u.start) =>
       resolved.push({ speaker, text: t, start, own: u.own === true });
     // as text, a unit keeps its start only when it is a stamp (`asStart`)
@@ -197,6 +225,12 @@ export function classify(units: readonly Unit[], roles: Roles): Classified {
     }
     const key = labelKey(u.label);
     const speaker = speakers.get(key);
+    if (speaker !== undefined && u.shape === 'bare' && !opens(u)) {
+      // a listed label on a bare line where speakers stand elsewhere: a word said („Jörg“)
+      asText++;
+      text(null, u.asText, asStart);
+      return;
+    }
     if (speaker !== undefined) {
       speakerAt[speakerAt.length - 1] = true;
       mapped.add(key);
@@ -232,5 +266,6 @@ export function classify(units: readonly Unit[], roles: Roles): Classified {
     notSpeakers: usedNot.size,
     speakerAt,
     dropped: dropHeader ? header.length : 0,
+    asText,
   };
 }

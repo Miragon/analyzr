@@ -1038,6 +1038,11 @@ describe('the refusals', () => {
       await copyFile(w.input('2026-10-27-lager.vtt'), w.input(name));
       await refused(prep(w, name), 'name-in-file-name');
     }
+    // B5: a path that names no file is refused as missing before any name test, so a made-up
+    // path tells nothing about the role file's names
+    await refused(prep(w, 'jana/2026-10-28-kowalski.vtt'), 'not-found');
+    await refused(prep(w, 'erika/max/2026-10-28.vtt'), 'not-found');
+    await refused(prep(w, '2026-10-28-erika.vtt', '--source-id', 'src-jana'), 'not-found');
     await expect(readdir(w.interviews)).rejects.toThrow();
     await refused(
       prep(w, '2026-10-27-lager.vtt', '--source-id', 'mit Leerzeichen'),

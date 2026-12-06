@@ -6,8 +6,11 @@
  * the same in a WebVTT cue, a text line and `transcripts/roles.yaml`.
  */
 
-/** A word: letters, marks, digits and `_`, with inner apostrophes (`O’Brien`, `Mustermann's`). */
-export const WORD = /[\p{L}\p{M}\p{N}_]+(?:['’][\p{L}\p{M}]+)*/gu;
+/**
+ * A word: letters, marks, digits and `_`, with inner apostrophes (`O’Brien`, `Mustermann's`, also
+ * typed as an accent or a backtick, `O´Brien`, `O`Brien`, or as `‘`).
+ */
+export const WORD = /[\p{L}\p{M}\p{N}_]+(?:['’‘`´][\p{L}\p{M}]+)*/gu;
 
 /** A word of the text with its position (UTF-16 offsets, `end` exclusive). */
 export interface Word {
@@ -48,10 +51,12 @@ export function labelKey(label: string): string {
 
 /**
  * The key a word of a name compares by (`names.ts`): lower-cased (`de`), apostrophes as `'`
- * (’ ʼ ‘ ` ´), the umlauts and ß as their transliterations (ä → ae, ß → ss), other accents
- * dropped. So a directory's „Mueller, Juergen“ names the „Jürgen Müller“ of the speech
- * recognition, „Strauss“ is „Strauß“ and „O'Brien“ is „O’Brien“. One way only: „Michael“ stays
- * „michael“.
+ * (’ ʼ ‘ ` ´), the umlauts and ß as their transliterations (ä → ae, ß → ss), the letters no
+ * accent removal reaches as German writes them (ø → oe, æ → ae, œ → oe, ł → l, ı → i, đ → dj, ð →
+ * d, þ → th), other accents dropped. So a directory's „Mueller, Juergen“ names the „Jürgen Müller“
+ * of the speech recognition, „Strauss“ is „Strauß“, „O'Brien“ is „O’Brien“, „Søren Bjørnsen“ is
+ * „Sören Björnsen“, „Łukasz“ is „Lukasz“, „Yılmaz“ is „Yilmaz“ and „Đukić“ is „Djukic“. One way
+ * only: „Michael“ stays „michael“, „Bjornsen“ stays „bjornsen“.
  */
 export function nameKey(word: string): string {
   const plain = lower(word);
@@ -59,10 +64,15 @@ export function nameKey(word: string): string {
   if (/^[a-z0-9_']*$/u.test(plain)) return plain;
   return lower(word.normalize('NFC'))
     .replace(/[’ʼ‘`´]/gu, "'")
-    .replace(/ä/gu, 'ae')
-    .replace(/ö/gu, 'oe')
+    .replace(/ä|æ/gu, 'ae')
+    .replace(/ö|ø|œ/gu, 'oe')
     .replace(/ü/gu, 'ue')
     .replace(/ß/gu, 'ss')
+    .replace(/ł/gu, 'l')
+    .replace(/ı/gu, 'i')
+    .replace(/đ/gu, 'dj')
+    .replace(/ð/gu, 'd')
+    .replace(/þ/gu, 'th')
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .normalize('NFC');
@@ -245,21 +255,29 @@ export function colonOutsideBrackets(text: string, from = 0): number {
 
 /**
  * Whether `label`, on a speaker line of its own before a time (`Name   0:03`, Teams' Word
- * export), is read as a label: 1–200 characters, starting with a letter, `(` or `[` (an
- * organisation, „[EXT] Erika Mustermann“) or a numbered name („01 - Otto Normalverbraucher“, as
- * Zoom shows breakout rooms), holding a letter, or a phone number ({@link isPhoneLabel}); no `:`
- * outside brackets, no URL, not „Uhr“. Any length in words, an e-mail address or a domain at its
- * end, a degree („M.A.“, „LL.M.“) and final punctuation („Klara Test!“) are read.
+ * export), is read as a label: 1–200 characters holding a letter, whatever its first character
+ * (a room, „3.OG Besprechungsraum Alster“, an emoji, a quote mark, an organisation in brackets,
+ * „[EXT] Erika Mustermann“, a numbered name, „01 - Otto Normalverbraucher“: the time marks the
+ * position), or a phone number ({@link isPhoneLabel}); no `:` outside brackets, no URL, not „Uhr“,
+ * no date (Teams' header „27. Oktober 2026, 09:02“). Any length in words, an e-mail address or a
+ * domain at its end, a degree („M.A.“, „LL.M.“) and final punctuation („Klara Test!“) are read.
  */
 export function isLineLabel(label: string): boolean {
   const t = cleanLabel(label);
   if (t === '' || [...t].length > MAX_LABEL_CHARS) return false;
   if (isPhoneLabel(t)) return true;
-  if (!/^(?:[\p{L}([]|\d{1,3}\s*[-–—]\s*\p{L})/u.test(t) || !/\p{L}/u.test(t)) return false;
+  if (!/\p{L}/u.test(t) || DATE.test(t)) return false;
   if (colonOutsideBrackets(t) >= 0) return false;
   if (/:\/\/|^www\./iu.test(t)) return false;
   return lower(t) !== 'uhr';
 }
+
+/** A date in a label: „27. Oktober 2026“, „27.10.2026“, „2026-10-27“. */
+const DATE =
+  /(?<!\p{N})(?:\d{1,2}\.\s?(?:\d{1,2}\.|\p{L}{3,}\.?)\s?\d{2,4}(?!\p{N})|\d{4}-\d{2}-\d{2})/u;
+
+/** A numbered list item („1. Schritt“, „2) Avis“): in a weak position no label. */
+const LIST_ITEM = /^\d{1,3}[.)]\s/u;
 
 /**
  * Whether a label ending in `.` ends in an abbreviation: an initial („erika m.“), a title or a
@@ -276,14 +294,16 @@ function abbreviationEnd(label: string): boolean {
  * Whether `label`, found in a weak speaker's position (before a colon, on a line of its own), is
  * read as a label at all (looser than {@link isLabelShaped}, which decides what may be a candidate
  * on a bare line): {@link isLineLabel}, and not ending in sentence punctuation (a final `.` only
- * after an abbreviation, „erika m.“, „Hans Beispiel M.A.“). A label read here is compared with the
- * role file whatever it looks like, so a listed label always starts its speaker's turn; in a
- * strong position (`text.ts`) every label is read.
+ * after an abbreviation, „erika m.“, „Hans Beispiel M.A.“), no numbered list item („1. Schritt“)
+ * unless `items` (the line after a cue timing, „2. OG Besprechungsraum“). A label read here is
+ * compared with the role file; one it lists starts its speaker's turn also where this reads no
+ * label (`text.ts` `alt`); in a strong position (`text.ts`) every label is read.
  */
-export function isLooseLabel(label: string): boolean {
+export function isLooseLabel(label: string, items = false): boolean {
   if (!isLineLabel(label)) return false;
   const t = cleanLabel(label);
   if (isPhoneLabel(t)) return true;
+  if (!items && LIST_ITEM.test(t)) return false;
   if (/[!?…,;]$/u.test(t)) return false;
   return !t.endsWith('.') || abbreviationEnd(t);
 }
@@ -441,6 +461,19 @@ const ROOM_KEYS: ReadonlySet<string> = new Set(ROOM_WORDS.map((w) => nameKey(w))
 const PLACE_KEYS: ReadonlySet<string> = new Set(PLACE_WORDS.map((w) => nameKey(w)));
 
 /**
+ * Whether a word of a role names a function or a department, never a person: a word of
+ * {@link PLACE_WORDS} („Disposition“, „Einkauf“) or a capitalised noun with a department's ending
+ * („Lagerleitung“, „Spedition“, „Moderation“, „Logistik“, „Gesellschaft“). Not a particle or an
+ * article („der“ of „Assistenz der Geschäftsführung“), not a short word („DE“ of „Vertrieb DE“),
+ * and not a word that is a surname as often as a trade („Koch“, „Meister“): a label's side
+ * holding one of those may be a person (`names.ts` `roleWordsOf`).
+ */
+export function isFunctionWord(word: string): boolean {
+  if (PLACE_KEYS.has(nameKey(word))) return /^\p{Lu}/u.test(word);
+  return /^\p{Lu}\p{Ll}{2,}(?:ung|ion|schaft|tät|ik)$/u.test(word);
+}
+
+/**
  * Whether `text` (a label, a side or a bracket of one) names a room, a company's function or a
  * place rather than a person: its first word is one of {@link ROOM_WORDS} (what follows names the
  * room: „Konferenzraum Nordhafen“), or it holds name words and all are {@link PLACE_WORDS}
@@ -489,10 +522,10 @@ export interface LabelNames {
 
 const BRACKET = /\([^()]*\)|\[[^[\]]*\]/u;
 const SIDE_SEPARATOR = /\s*\|\s*|\s+[-–—/]\s+/u;
-const NAME_WORD = /^[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*$/u;
+const NAME_WORD = /^[\p{L}\p{M}]+(?:['’‘`´][\p{L}\p{M}]+)*$/u;
 const COMMA_NAME = /^([^,]+),\s*([^,]+)$/u;
 
-const letters = (word: string): number => [...word.replace(/['’]/gu, '')].length;
+const letters = (word: string): number => [...word.replace(/['’‘`´]/gu, '')].length;
 const noNameWord = (key: string): boolean =>
   TITLE_WORDS.includes(key) ||
   PARTICLES.includes(key) ||
@@ -510,7 +543,7 @@ function nameWordsOf(text: string): string[] {
   words.forEach((w, j) => {
     let value = w.value;
     if (!NAME_WORD.test(value)) return;
-    if (/['’]s$/iu.test(value)) value = value.slice(0, -2);
+    if (/['’‘`´]s$/iu.test(value)) value = value.slice(0, -2);
     else if (
       /s$/u.test(value) &&
       letters(value) >= 4 &&

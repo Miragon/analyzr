@@ -308,15 +308,8 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
   const byName = refusalByName(input.below);
   if (byName !== null) throw new Refusal(byName, DECODE_MESSAGES[byName]);
   const roles = await loadRoles(ws);
-  if (roles.roles !== null && namedIn(input.below, roles.roles)) {
-    throw new Refusal(
-      'name-in-file-name',
-      "the transcript's file name (or a folder below transcripts/) holds a name of transcripts/roles.yaml: rename it (e.g. 2026-10-27-lager.vtt)",
-    );
-  }
-  if (ownId !== undefined && roles.roles !== null && namedIn(ownId, roles.roles)) {
-    throw new Refusal('source-id-invalid', '--source-id holds a name of transcripts/roles.yaml');
-  }
+  // the file first: a path that names no transcript file is refused before any name test, so a
+  // made-up path tells nothing about the role file's names
   const read = await readOwnFile(
     ws,
     input.folder,
@@ -330,6 +323,15 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
   const decoded = decodeTranscript(read.bytes);
   if (decoded.refusal !== undefined) {
     throw new Refusal(decoded.refusal, DECODE_MESSAGES[decoded.refusal]);
+  }
+  if (roles.roles !== null && namedIn(input.below, roles.roles)) {
+    throw new Refusal(
+      'name-in-file-name',
+      "the transcript's file name (or a folder below transcripts/) holds a name of transcripts/roles.yaml: rename it (e.g. 2026-10-27-lager.vtt)",
+    );
+  }
+  if (ownId !== undefined && roles.roles !== null && namedIn(ownId, roles.roles)) {
+    throw new Refusal('source-id-invalid', '--source-id holds a name of transcripts/roles.yaml');
   }
   const { key } = await loadKey(ws);
   const inputHmac = keyed(key, read.bytes);

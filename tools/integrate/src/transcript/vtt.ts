@@ -20,14 +20,25 @@
  * - Zoom: no voice span, the payload starts `Name: text` (a strong position: the label before the
  *   first colon outside brackets is read and is a candidate whatever it looks like, of any length,
  *   `text.ts`); numeric cue identifiers;
- * - Webex: an identifier line `<n> "Name" (<id>)`, which names the cue's speaker; a `Name:` in
- *   its payload starts a turn of its own only when `transcripts/roles.yaml` lists it.
+ * - Webex: an identifier line `<n> "Name" (<id>)`, which names the cue's speaker (up to the last
+ *   quote, so a nickname in quotes stays in it); a `Name:` in its payload starts a turn of its
+ *   own only when `transcripts/roles.yaml` lists it;
+ * - any other identifier (neither a number nor Teams' GUID, „Erika Mustermann“) names the cue's
+ *   speaker as Webex' does, so no cue passes into the turn before it unseen.
  *
  * Other tags (`<c…>`, `<i>`, `<b>`, `<u>`, `<lang …>`, `<ruby>`, `<rt>`, timestamps) are removed;
  * the entities `&amp; &lt; &gt; &nbsp; &lrm; &rlm;` (and `&quot; &apos;`) and numeric references
  * are decoded. A `<` that opens no known tag stays text. Pure, no I/O.
  */
-import { cueStart, isCueId, isNextCueId, TIMING, timingStart, WEBEX_ID } from './cues.ts';
+import {
+  cueStart,
+  isCueId,
+  isNextCueId,
+  isPlainCueId,
+  TIMING,
+  timingStart,
+  webexLabel,
+} from './cues.ts';
 import { cleanLabel } from './labels.ts';
 import { CUE_FIRST_SHAPES, lineUnitOf, PREFIX_SHAPES, type ReadUnits, type Unit } from './text.ts';
 
@@ -130,8 +141,14 @@ function cueUnits(payload: readonly string[], id: string | null, start: string |
     return units;
   }
   const lines = payload.map(cueText).filter((l) => l !== '');
-  // Webex: the id line names the cue's speaker; its payload continues that speaker's turn
-  const idLabel = cleanLabel(id === null ? '' : (WEBEX_ID.exec(id)?.[1] ?? ''));
+  // Webex: the id line names the cue's speaker; its payload continues that speaker's turn. Any
+  // other identifier but Zoom's number and Teams' GUID is read as a label too (a candidate,
+  // never dropped unseen: a Webex id of another shape names a speaker)
+  const idLabel = cleanLabel(
+    id === null || isPlainCueId(id) || /^(?:NOTE|STYLE|REGION)(?:[ \t]|$)/u.test(id)
+      ? ''
+      : (webexLabel(id) ?? id),
+  );
   // each unit with the payload lines that continue it, joined once at the end (linear)
   const parts: { unit: Unit; more: string[] }[] = [];
   if (idLabel !== '') {
@@ -147,7 +164,7 @@ function cueUnits(payload: readonly string[], id: string | null, start: string |
       ? lineUnitOf(line, start, CUE_FIRST_SHAPES, true)
       : lineUnitOf(line, start, PREFIX_SHAPES);
     const last = parts[parts.length - 1];
-    if (unit.via === null && last !== undefined) {
+    if (unit.via === null && unit.alt === undefined && last !== undefined) {
       // a payload line more: it continues the cue's last unit
       last.more.push(line);
       return;

@@ -50,11 +50,16 @@ which stay unmasked:
   Kowalski von der Spedition“), or a surname with a department's ending after a title („Frau
   von der …ung/…ion/…ei/…schaft/…tät/…ik“, read as „Frau von der Buchhaltung“);
 - after „Fr.“ and a weekday or „am“, a time of day that is a surname too („Mo. bis Fr. Mittag“,
-  „am Fr. Abend“ are Friday);
+  „am Fr. Abend“ are Friday); after „Fr.“ or an initial, „Dann“ and „Weil“ start the next
+  sentence („bis Fr. Dann kommt …“), while after any other title they are surnames („Herr Weil“,
+  „Herr Dann“ → „[Person]“), as is a capitalised particle („Frau Von der Leyen“);
 - the first word of a lower-case street split by speech („karl [Adresse]“).
 
 And the **over-masking** accepted for privacy:
 
+- a listed name after a title with more capitalised words around it („Frau Brigitte Schneider“,
+  „Herr Lehmann-Wiesenhöfer“ for a listed „Brigitte Wiesenhöfer“) is one „[Person]“, not the
+  listed role (the name may be another person's);
 - up to four capitalised words after a title go, so a noun right after a name goes with it
   („Frau Kowalski Rechnung und …“ → „[Person] und …“, „Frau Wolff Montag Bescheid“ → „[Person]
   Bescheid“; „Bescheid“ and a time of day after a name, a function word, a polite pronoun,
@@ -75,7 +80,11 @@ And the **over-masking** accepted for privacy:
 - a year before „geboren“ or in the five words after it, also of a firm („Die Firma wurde 1998
   geboren“);
 - a short number after a channel with neither a preposition before it nor a count after it
-  („Telefon 300, Mail 200“; „am Telefon 300“, „per Fax 120, …“, „Mobil 150 Geräte“ stay);
+  („Telefon 300, Mail 200“; „am Telefon 300“, „per Fax 120, …“, „Mobil 150 Geräte“ stay), and
+  one after a medium and a dial word or before a reach verb („am Telefon unter 315“, „am Telefon
+  ist die 315“, „per Telefon: 315“, „über Telefon 315 erreichbar“);
+- a town that starts with „Am“, „Im“ or „In“ after a postal code („15838 Am Mellensee“, „26721
+  Im Tal“) is part of the address;
 - a street-like aisle or line („Lagergasse 4“, „Schmalgasse 2“, „Prüfstraße 1“, „Rampenstraße
   1“, „Tor-Straße Nr. 2“, „Lager Ost Gasse 7“ → „Lager [Adresse]“) is an address (only aisles
   and lines no street is named after stay: „Regalgasse 12“, „Kühlgasse 3“, „Packstraße 2“,
@@ -102,6 +111,12 @@ Further **known limits** of the guards around the masking (`test/transcript-scan
   `max_wartezeit`, `MaxBestand`, `BeispielProzess`, a path `specs/beispiel/…`, and a lone
   lower-case value `max` or `beispiel` are reported, too (the agent renames them). A path counts
   from below `interviews/facts/` or `specs/`.
+- **`--source-id` is a one-bit test per run.** `prep` reads the transcript before it tests a
+  name, so a made-up path is `not-found` whatever it holds; but on a transcript that exists,
+  `--source-id` is refused `source-id-invalid` when one of its letter runs is a name of the role
+  file, so each run tells whether a guess list holds one. What guards the role file is again the
+  read lock and the consultant approving each run (a derived id needs no `--source-id`); an id
+  restricted to `src-<hex>` or set in `roles.yaml` is open (plugin 0.1.7, the owner decides).
 - **The key is the workspace's.** Lost or replaced, every transcript gets a new default source id
   and a re-run under the old `--source-id` is refused `source-id-taken`; facts citing the old id
   stop resolving.
@@ -126,21 +141,35 @@ A label in a speaker's position that the role file does not list either stops `p
 position, whatever it looks like (lower-case `jana.beispiel`, an e-mail address or a domain at its
 end, a long „Name (Firma GmbH & Co. KG) - Funktion“ of any number of words, `[Gast]`, „erika m.“,
 a degree „Hans Beispiel M.A.“, „Mustermann, Jana, Dipl.-Ing.“, Zoom's numbered „01 - Otto
-Normalverbraucher“, a final `!` or `?`, a phone number `+49 30 23125001` of a participant who
-dialled in): a Zoom cue's first line (`Name: text`, or `Name:` alone), `[hh:mm:ss] Name:`,
-`hh:mm:ss Name:` (with seconds), `Name (hh:mm:ss):`, Zoom's `[Name] 10:02:15`, the line after a
-`-->` timing line, a WebVTT voice or a Webex id. There the label runs to the first `: ` outside
+Normalverbraucher“, a room „3.OG Besprechungsraum Alster“, an emoji or a quote mark first, a
+final `!` or `?`, a phone number `+49 30 23125001` of a participant who dialled in): a Zoom cue's
+first line (`Name: text`, or `Name:` alone), `[hh:mm:ss] Name:`, `hh:mm:ss Name:` (with
+seconds), `Name (hh:mm:ss):`, Zoom's `[Name] 10:02:15`, the line after a `-->` timing line, a
+WebVTT voice, a Webex id (up to its last quote, `2 "Johannes "Hannes" Beispiel" (…)`) and any
+other WebVTT cue id that is neither a number nor Teams' GUID. There the label runs to the first `: ` outside
 brackets, so „Erika Mustermann (Lager: Versand)“ is appended whole; a label longer than the role
 file's 200 characters stops `prep` with `label-too-long` (shorten it in the transcript). It also
 stops in the file's **speaker shape** (the shape most of its speakers use: `Name   0:03` of
 Teams' Word export, also with the time on the next line, `Name: text` of Google Meet, a bare name
 line), and in a file too short for one beside a listed speaker: any `Name   0:03` label with
 text after it once a listed speaker stands on such a line, a bare name once a listed speaker
-stands on a bare line. A listed label of any length starts its speaker's turn. Text read as own
-notes (below `transcripts/notes/` or `--format notes`) that holds a transcript's speakers is
-refused (`speakers-in-notes`): a cue timing line, a strong position, two lines `Name   0:03`
-with text after them, or two labels that look like names (a first name alone counts) and each
-recur in a speaker's position; notes keep every label.
+stands on a bare line. In Teams' Word lines a label may start with any character (a room „2. OG
+Besprechungsraum“, an emoji, a quote mark), but holds no date („27. Oktober 2026, 09:02“ of the
+header). A listed label of up to 200 characters starts its speaker's turn wherever a shape finds
+it, also where it is read as no label („Erika Mustermann!: …“, „2. OG Besprechungsraum: …“),
+except on a bare line of its own: there it starts a turn only when bare lines are the file's
+speaker shape or the file has none, so „Jörg“ said alone in a Zoom `[Name] 10:02:15` file stays
+text. Such lines, and unlisted lines in the file's speaker shape that no shape reads as a label,
+are counted (`speaker-lines-as-text`). Text read as own notes (below `transcripts/notes/` or
+`--format notes`) that holds a transcript's speakers is refused (`speakers-in-notes`): a cue
+timing line, a strong position, two Teams blocks (`Name   0:03`, or the name with its time on
+the next line, after a blank line or at the start, with a text line below that is no further
+time or speaker line), or two labels that each recur in a speaker's position and are listed or
+look like names (a first name alone counts), but neither a single letter („F:“, „A:“, „Q:“) nor
+a note word (Frage, Antwort, Thema, Ergebnis, Offen, Ziel, Hinweis, Wichtig, Notiz, ToDo,
+Beschluss, Status, Fazit, Beginn, Ende, Agenda, Protokoll, Aufgabe, Problem, Lösung, Idee and the
+English Question, Answer, Topic, Result, Note, Action, Decision, Open). The refusal names the
+kind of line, how many and the first one's line number, never a label; notes keep every label.
 
 What this costs and what it leaves, pinned by `test/transcript-text.test.ts`:
 
@@ -150,27 +179,36 @@ What this costs and what it leaves, pinned by `test/transcript-text.test.ts`:
   inside a paragraph); in a strong position any `Word:` („[10:30] Treffen: …“); in Teams' older
   export a cue without a speaker whose first line has no final punctuation and a line after it
   („Wie beginnt der Wareneingang“ / „bei euch im Lager?“: the first line is appended as a label);
-  a Teams header line that looks like a speaker line („Lager-Interview 09:02“); own notes with a
-  stamped line („[10:30] Treffen: …“), two agenda lines `Wort   9:00` with text after them, or
-  two capitalised words that each recur before a colon („Ziel: …“, „Offen: …“, also two full
-  names with action items).
+  a Teams header line that looks like a speaker line („Lager-Interview 09:02“); a WebVTT cue id
+  that names no speaker („Intro“, „Kapitel 1“); own notes with a stamped line („[10:30] Treffen:
+  …“), two blocks that start with `Wort   9:00` and a text line, or two capitalised words other
+  than the note words that each recur before a colon (topic notes „Wareneingang: …“,
+  „Einlagerung: …“ twice each, also two full names with action items). Agendas (`Begrüßung 9:00`
+  line by line), timelines (a time line before each step), question-and-answer notes and minutes
+  („Frage:“, „F:“, „Thema:“, „Ergebnis:“, „Offen:“) are notes.
 - **Still text, unlisted**: outside strong positions and the file's speaker shape, a label that
   neither looks like a name nor recurs („iPhone von Max: …“ or „naja: …“ on an untimed line of a
   `[hh:mm:ss] Name:` transcript, on a Zoom cue's second line, or after a Webex id line). Such a
   label is a speaker only in a shape the file's speakers do not use, which no tool documents. On
   the line after a `-->` timing line, a label of its own ending in `!`, `?`, `,`, `;` or `…` is
   read as the cue's text (a sentence), and a label holding `: ` outside brackets („Team: Lager“)
-  ends at it everywhere.
+  ends at it everywhere. A numbered list item before a colon („1. Schritt: …“) is no label
+  outside a strong position; unlisted, a room written so („2. OG Besprechungsraum: …“) in a
+  Google Meet file stays text and is counted (`speaker-lines-as-text`).
 - A time without seconds at a line's start („9:15 Wareneingang: …“, „10:30 kommt der LKW: …“) is
   something said: when its label is no speaker, the line stays whole and its time is no
-  segment's start. A text file's cue timing line needs seconds or a fraction in both stamps and
+  segment's start. So is a time alone on a line („14:30“ as an answer): it is a mark only with
+  seconds or in brackets (Google Meet's `00:05:00`) or below a name line (Teams' Word export with
+  a line break), and a name line before a time starts a block or looks like a name. A text file's cue timing line needs seconds or a fraction in both stamps and
   nothing after them but cue settings („0:0:3.42 --> 0:0:8.1“), so a schedule („8:00 --> 10:00
   Wareneingang“) stays text. A number right before a timing line is a cue number only after a
   blank line or counting on from the cue number before (also in WebVTT without blank lines), so
   a cue's last line „12“ stays its text. Teams' system lines („… hat die Transkription
   gestartet“, „… beendet“) are dropped and counted (`system-lines`), and so is the header before
   the first „… gestartet“ (at most five lines: title, date, duration) when none of its lines is a
-  speaker; the speech before a restarted transcription stays.
+  speaker; the speech before a restarted transcription stays. Google Meet's header (a title,
+  „Teilnehmer“ within the first three lines with every attendee's name, then „Transkript“) is
+  dropped and counted, too: it names attendees who may never speak.
 
 ## What the masking keeps and replaces beyond the fixtures (`src/transcript/names.ts`)
 
@@ -178,9 +216,11 @@ The fixtures' goldens hold every rule below unchanged; `test/transcript-mask.tes
 `transcript-roles.test.ts`, `transcript-scan.test.ts` and `transcript-prep.test.ts` pin them with
 other invented names. `scan` uses the same matcher, so it finds what `prep` replaces.
 
-- **Spellings**: names compare without case, apostrophes (’ and '), umlauts against ae/oe/ue, ß
-  against ss and accents, so a directory's „Mueller, Juergen“ masks „Jürgen Müller“ and „O'Brien“
-  masks „O’Brien“. A name part is replaced when it starts with a capital, also in capitals
+- **Spellings**: names compare without case, apostrophes (’ ' ‘ ` ´, in labels and text alike),
+  umlauts against ae/oe/ue, ß against ss, the letters no accent removal reaches as German writes
+  them (ø and œ against oe, æ against ae, ł l, ı i, đ dj, ð d, þ th) and accents, so a
+  directory's „Mueller, Juergen“ masks „Jürgen Müller“, „O´Brien“ masks „O’Brien“, „Søren
+  Bjørnsen“ masks „Sören Björnsen“ and „Đorđe Đukić“ masks „Djordje Djukic“. A name part is replaced when it starts with a capital, also in capitals
   („ERIKA“, „ERIKAS Liste“), never lower-case („max. 3 Tage“, „weiß“). A role file's names lose
   invisible characters (a soft hyphen, a zero-width space) as the transcript does.
 - **Labels**: the person may be in brackets („Gast (Erika Mustermann)“), also after an
@@ -195,16 +235,21 @@ other invented names. `scan` uses the same matcher, so it finds what `prep` repl
   „Büro Hamburg (Erika Mustermann)“ masks both. When a further side or bracket may be the
   person's („Nordwind Handel | Max Beispiel“, „Nordwind (Erika)“, „Nordwind Handel (Erika
   Mustermann)“), both are masked and `label-name-unclear` names the entry; a side holding a
-  role's word, a meeting tool's or an organisation's word („Disposition Nordwind“, „Nordwind
-  Handel GmbH“) is taken only when nothing else may be the person (so the role check sees a role
-  „Erika“ for „Gast (Erika Mustermann)“).
+  role's function word (a place's word or a capitalised noun on -ung, -ion, -schaft, -tät, -ik:
+  „Disposition Nordwind“), a meeting tool's or an organisation's word („Nordwind Handel GmbH“) is
+  taken only when nothing else may be the person (so the role check sees a role „Erika“ for „Gast
+  (Erika Mustermann)“). A role's other words („der“ of „Assistenz der Geschäftsführung“, „DE“ of
+  „Vertrieb DE“, „Koch“) never keep a side that looks like a name from being masked („Anna von
+  der Heide (Nordwind Handel)“ is masked); a role that is a listed name part is refused.
 - **Noun positions**: a listed surname stays after an indefinite article or „im“, „ins“, „am“,
   „ans“, „zum“, directly or with one lower-case adjective between („im Lager“, „ins neue Lager“,
   „ein Lager“, „zum Beispiel“, „am nächsten Lager“), and `part-common` names the entry. A given
   name (and a speaker label of one word) stays only after „im“ and „ins“, where no person's
-  name stands („im Mai“, „im Jan.“, „Im August“, „im Ernst“); any part is replaced after „am
-  besten“ (a superlative), „zum einen“, „zum anderen“, „ein bisschen“, „außer“, „namens“, „ein
-  gewisser“, „im übrigen“.
+  name stands, directly or after an inflected adjective („im Mai“, „im Jan.“, „Im August“, „im
+  Ernst“, „im kommenden Mai“); any part is replaced after „am besten“ (a superlative), „zum
+  einen“, „zum anderen“, „ein bisschen“, „außer“, „namens“, „ein gewisser“, „im übrigen“ and
+  after „im“ with an adverb written in lower case („im voraus Jana“, „im nachhinein“, „im
+  zweifel“, „im moment“, „im einzelnen“, „im vorfeld“, „im regelfall“, „im folgenden“).
 - **Abbreviations**: „Max.“ and „Min.“ stay before a lower-case number word („Max. drei Tage“)
   and at a sentence's start before a quantity its clause holds alone: a number or range, nouns,
   units, prepositions, articles, then a clause's end within 60 characters („Wie lange? Max. 3
@@ -233,7 +278,15 @@ omits the segment):
 - „Max.“ ending a sentence before one that is only a quantity („Wer zählt? Max. 3 Leute.“);
 - a person whose display name is one word that names a place („Halle“ alone; „Lager - Erika“
   takes „Erika“): `label-name-unclear` names the entry, and its own label under its `names`
-  masks the word.
+  masks the word;
+- a spelling that drops the umlaut or a transliteration of a listed name („Soren Bjornsen“ or
+  „Dorde Dukic“ for a listed „Søren Bjørnsen“ or „Đorđe Đukić“; „Sören“ and „Djordje“ are
+  masked): the folding goes one way only, and listing the spelling under `names` masks it.
+
+Refused although valid (the role check, `role-name`): a role word that is an agent noun
+(„Staplerfahrer“) in a label's side before the name („Staplerfahrer | Erika Mustermann“ with the
+role „Staplerfahrer“), since that side may be a name; `parts: false` on the label and the person
+under `names` (`- { name: Erika Mustermann, role: Staplerfahrer }`) take it.
 
 Replaced although no name (the safe side; the warning named says where to look):
 
@@ -242,7 +295,9 @@ Replaced although no name (the safe side; the warning named says where to look):
   „Ein Kühlhaus reicht“ for a label „Kühlhaus“ not on the list of places), with `part-common`,
   since „das liegt am Max“ and „eine Jana aus dem Einkauf“ name a person; and a surname that is
   also a noun after a definite article („auf den Winter“, „Der Winter kommt“ for a listed „Erika
-  Winter“, since „frag den Winter“ names a person), after „am besten“ or „zum einen“;
+  Winter“, since „frag den Winter“ names a person), after „am besten“ or „zum einen“, and any
+  part after „im einzelnen“, „im folgenden“ or „im besonderen“ read as adverbs („im folgenden
+  Lager“ for a listed „Thomas Lager“);
 - a name part in capitals that is also an acronym („EVA-Prinzip“ for a listed „Eva Lange“),
   with `part-common`, and a capitalised word whose transliteration is a listed name part („Weiß
   ich nicht“ at a sentence's start for a listed „Erika Weiss“);
@@ -291,7 +346,7 @@ fixtures above (`PREP_OUTPUTS` stays). Per sample, please make sure it shows:
   speaker line.
 - **Google Meet** (only if used: the transcript document saved as text): to verify whether the
   speaker stands on its own line or before a colon, the periodic time lines (`00:05:00`) and the
-  header (title, „Teilnehmer“ with every name).
+  header (title, „Teilnehmer“ with every name, then „Transkript“: dropped up to that line).
 
 For every sample: one first name said alone, one name said with „Frau“ or „Herr“, one e-mail
 address and one phone number spoken aloud (invented), and one word that is also a label part

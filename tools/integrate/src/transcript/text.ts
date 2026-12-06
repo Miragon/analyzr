@@ -16,18 +16,25 @@
  * - a cue timing line `0:0:0.0 --> 0:0:3.420` (Teams' older Word export saved as text; stamps with
  *   seconds or a fraction, nothing after them but cue settings, `cues.ts`): the start of the next
  *   unit, and the line after it a speaker's position (Teams' GUID or a Webex id line before it is
- *   dropped, a Webex id names the cue's speaker; a number only when a blank line or the cue
- *   number before it by one precedes it, so a cue's text „12“ stays);
- * - a time alone on a line (`00:05:00`, Google Meet's marks every few minutes): no text, the
- *   start of the next unit;
+ *   dropped, a Webex id names the cue's speaker, up to its last quote; a number only when a blank
+ *   line or the cue number before it by one precedes it, so a cue's text „12“ stays);
+ * - a time alone on a line: the start of the next unit when it is a mark (with seconds or in
+ *   brackets, `00:05:00`, Google Meet's marks every few minutes; or the time below a name line,
+ *   Teams' Word export with a line break), else something said („14:30“) and text. A name line
+ *   before such a time starts a block (after a blank line) or looks like a name, so a question
+ *   before its answer „14:30“ stays text;
  * - Teams' system lines („Erika Mustermann hat die Transkription gestartet“, „… beendet“) are
  *   dropped and counted (`dropped`). The lines before the first of them, when it is a „gestartet“
  *   line and they are at most {@link HEADER_UNITS}, are the header (title, date, duration, which
- *   can name people): `speakers.ts` drops them when none is a speaker.
+ *   can name people): `speakers.ts` drops them when none is a speaker;
+ * - Google Meet's header (its title, „Teilnehmer“ with every attendee's name, then „Transkript“)
+ *   is dropped and counted: it names participants who may never speak.
  *
- * A label is read when it passes {@link isLooseLabel} (up to 200 characters, brackets, a phone
- * number, a degree, an e-mail address; `Name   0:03` also with a final `!`, `?` or `,`:
- * {@link isLineLabel}), so a listed label always starts its speaker's turn. A position is
+ * A label is read when it passes {@link isLooseLabel} (up to 200 characters, any first character,
+ * brackets, a phone number, a degree, an e-mail address; no numbered list item, „1. Schritt“;
+ * `Name   0:03` also with a final `!`, `?` or `,`: {@link isLineLabel}). A line that holds a label
+ * no shape reads keeps it as `alt`, so a label the role file lists always starts its speaker's
+ * turn (`speakers.ts`; „Erika Mustermann!: …“). A position is
  * **strong** when only a speaker stands there (a stamped line, a Zoom speaker line, a WebVTT
  * cue's first line, the line after a cue timing): there a label before a colon is read whatever
  * it looks like, of any length, and is a candidate (`speakers.ts`); a `:` inside brackets belongs
@@ -38,13 +45,16 @@
  * A new shape is one more entry of {@link LINE_SHAPES} that matches no line an existing shape
  * reads, so a sample added later moves no segment of the other formats.
  */
-import { isCueId, isNextCueId, textTimingStart, WEBEX_ID } from './cues.ts';
+import { isCueId, isNextCueId, textTimingStart, webexLabel } from './cues.ts';
 import {
   cleanLabel,
   colonOutsideBrackets,
   isLabelShaped,
   isLineLabel,
   isLooseLabel,
+  isNameShaped,
+  isPhoneLabel,
+  MAX_LABEL_CHARS,
   writtenTime,
 } from './labels.ts';
 
@@ -76,6 +86,14 @@ export interface Unit {
   shape?: string;
   /** Text: a line of the header before Teams' first „… hat die Transkription gestartet“. */
   header?: boolean;
+  /** Text: the line starts a block (the file's start, after a blank or a dropped line). */
+  block?: boolean;
+  /**
+   * A line read as text whose label a shape did not read (`Erika Mustermann!: …`, a label with a
+   * colon before its time): the unit it is when the role file lists that label, never a
+   * candidate (`speakers.ts`), so a listed label always starts its turn.
+   */
+  alt?: Unit;
 }
 
 const TIME = String.raw`\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?`;
@@ -93,16 +111,24 @@ interface Shape {
   pattern: RegExp;
   /**
    * The unit of a match, or `null` when its label is no label; `strong`: the line stands where
-   * only a speaker stands (a WebVTT cue's first line, the line after a cue timing).
+   * only a speaker stands (a WebVTT cue's first line, the line after a cue timing); `listed`: the
+   * unit whatever its label looks like (up to 200 characters), for a label the role file lists.
    */
-  unit: (m: RegExpExecArray, line: string, pending: string | null, strong: boolean) => Unit | null;
+  unit: (
+    m: RegExpExecArray,
+    line: string,
+    pending: string | null,
+    strong: boolean,
+    listed: boolean,
+  ) => Unit | null;
 }
 
 /**
  * How a label is read: `strong` whatever it looks like (not empty), `line` on a speaker line of its
- * own before a time ({@link isLineLabel}), `weak` elsewhere ({@link isLooseLabel}).
+ * own before a time ({@link isLineLabel}), `weak` elsewhere ({@link isLooseLabel}), `listed`
+ * whatever it looks like up to 200 characters (only when the role file lists it).
  */
-type Reading = 'strong' | 'line' | 'weak';
+type Reading = 'strong' | 'line' | 'weak' | 'listed';
 
 /** A unit of `label` found by a shape, or `null` when it is no label by `reading`. */
 const labelUnit = (
@@ -110,14 +136,20 @@ const labelUnit = (
   reading: Reading,
   fields: Omit<Unit, 'label'> & { via: 'prefix' | 'line' },
 ): Unit | null => {
+  const clean = cleanLabel(label);
   const read =
     reading === 'strong'
-      ? cleanLabel(label) !== ''
-      : reading === 'line'
-        ? isLineLabel(label)
-        : isLooseLabel(label);
-  return read ? { label: cleanLabel(label), ...fields } : null;
+      ? clean !== ''
+      : reading === 'listed'
+        ? clean !== '' && [...clean].length <= MAX_LABEL_CHARS
+        : reading === 'line'
+          ? isLineLabel(label)
+          : isLooseLabel(label);
+  return read ? { label: clean, ...fields } : null;
 };
+/** The reading of a weak position, or `listed`. */
+const weakOr = (strong: boolean, listed: boolean): Reading =>
+  strong ? 'strong' : listed ? 'listed' : 'weak';
 
 /**
  * Where the label before a colon ends in `line` (from `from` on): the first `:` outside brackets,
@@ -193,7 +225,7 @@ export const LINE_SHAPES: readonly Shape[] = [
     // without them may be a time someone says, so the line stays whole when no speaker)
     name: 'time-prefix',
     pattern: new RegExp(String.raw`^(${TIME})\s+`, 'u'),
-    unit: (m, line, pending) => {
+    unit: (m, line, pending, _strong, listed) => {
       const split = splitLabel(line, m[0].length);
       if (split === null || split.text === '') return null;
       // „14:00 Uhr Cut-off: …“: the time's unit, no label
@@ -201,7 +233,7 @@ export const LINE_SHAPES: readonly Shape[] = [
       const time = m[1] ?? '';
       const stamped = STAMP.test(time);
       const start = writtenTime(time);
-      return labelUnit(split.label, stamped ? 'strong' : 'weak', {
+      return labelUnit(split.label, weakOr(stamped, listed), {
         via: 'prefix',
         text: split.text,
         asText: stamped ? line.replace(LEADING_TIME, '') : line,
@@ -236,10 +268,10 @@ export const LINE_SHAPES: readonly Shape[] = [
     // Erika Mustermann: Guten Morgen.
     name: 'prefix',
     pattern: /:/u,
-    unit: (_m, line, pending, strong) => {
+    unit: (_m, line, pending, strong, listed) => {
       const split = splitLabel(line);
       if (split === null || split.text === '') return null;
-      return labelUnit(split.label, strong ? 'strong' : 'weak', {
+      return labelUnit(split.label, weakOr(strong, listed), {
         via: 'prefix',
         text: split.text,
         asText: line,
@@ -252,10 +284,10 @@ export const LINE_SHAPES: readonly Shape[] = [
     // Erika Mustermann:   (the text on the next lines)
     name: 'label-line',
     pattern: /:$/u,
-    unit: (_m, line, pending, strong) => {
+    unit: (_m, line, pending, strong, listed) => {
       const split = splitLabel(line);
       if (split === null || split.text !== '') return null;
-      return labelUnit(split.label, strong ? 'strong' : 'weak', {
+      return labelUnit(split.label, weakOr(strong, listed), {
         via: 'line',
         text: '',
         asText: line,
@@ -268,8 +300,8 @@ export const LINE_SHAPES: readonly Shape[] = [
     // Erika Mustermann   0:03 (Teams' Word export as text, Webex' text download)
     name: 'timed-speaker-line',
     pattern: new RegExp(String.raw`^(.+?)\s+\(?(${TIME})\)?$`, 'u'),
-    unit: (m, line, pending) =>
-      labelUnit(m[1] ?? '', 'line', {
+    unit: (m, line, pending, _strong, listed) =>
+      labelUnit(m[1] ?? '', listed ? 'listed' : 'line', {
         via: 'line',
         text: '',
         asText: line,
@@ -280,14 +312,49 @@ export const LINE_SHAPES: readonly Shape[] = [
   },
 ];
 
-/** A time alone on a line: the start of the next unit. */
+/**
+ * A time alone on a line: the start of the next unit when it is a mark (with seconds, in
+ * brackets, or after a name line of Teams' Word export), else something said („14:30“).
+ */
 const TIME_LINE = new RegExp(String.raw`^\[?(${TIME})\]?$`, 'u');
+
+/** Google Meet's header: „Teilnehmer“ (every name), then „Transkript“ (to verify). */
+const ATTENDEES_LINE =
+  /^(?:Teilnehmer|Teilnehmende|Teilnehmer:innen|Teilnehmer\*innen|Attendees|Participants)$/iu;
+const TRANSCRIPT_LINE = /^(?:Transkript|Transcript)$/iu;
+/** Most non-empty lines before Meet's „Teilnehmer“ (its title) and up to its „Transkript“. */
+const MEET_TITLE_LINES = 2;
+const MEET_HEADER_LINES = 60;
+
+/**
+ * The index of the „Transkript“ line that ends Google Meet's header (its title, „Teilnehmer“ and
+ * every attendee's name, then „Transkript“), or -1: the header names every participant, also
+ * those who never speak, so it is dropped (and counted). Looks at a bounded start only.
+ */
+function meetHeaderEnd(lines: readonly string[]): number {
+  let seen = 0;
+  let attendees = false;
+  for (let i = 0; i < lines.length && seen <= MEET_HEADER_LINES; i++) {
+    const line = lines[i] ?? '';
+    if (line === '') continue;
+    seen++;
+    if (!attendees) {
+      if (ATTENDEES_LINE.test(line)) attendees = true;
+      else if (seen > MEET_TITLE_LINES) return -1;
+    } else if (TRANSCRIPT_LINE.test(line)) {
+      return i;
+    }
+  }
+  return -1;
+}
 
 /**
  * The unit of one non-empty line that is no time line: in the first of `shapes` whose label is
  * a label, else plain text; `strong`, the line stands where only a speaker stands (a WebVTT cue's
  * first line, the line after a cue timing), so a label before its colon is read whatever it looks
- * like. Shared with the WebVTT reader for a cue's `Name: text` lines ({@link PREFIX_SHAPES}).
+ * like. Plain text keeps, as `alt`, the unit of the first shape that matches it, for a label the
+ * role file lists (`Erika Mustermann!: …`). Shared with the WebVTT reader for a cue's `Name: text`
+ * lines ({@link PREFIX_SHAPES}). Each shape's pattern runs once: linear.
  */
 export function lineUnitOf(
   line: string,
@@ -295,13 +362,20 @@ export function lineUnitOf(
   shapes = LINE_SHAPES,
   strong = false,
 ): Unit {
+  const matched: [Shape, RegExpExecArray][] = [];
   for (const shape of shapes) {
     const m = shape.pattern.exec(line);
     if (m === null) continue;
-    const unit = shape.unit(m, line, pending, strong);
+    const unit = shape.unit(m, line, pending, strong, false);
     if (unit !== null) return unit;
+    matched.push([shape, m]);
   }
-  return { label: null, via: null, text: line, asText: line, start: pending };
+  const text: Unit = { label: null, via: null, text: line, asText: line, start: pending };
+  for (const [shape, m] of matched) {
+    const alt = shape.unit(m, line, pending, strong, true);
+    if (alt !== null) return { ...text, alt };
+  }
+  return text;
 }
 
 /** The `Name: text` shape alone (a WebVTT cue's later lines). */
@@ -317,7 +391,7 @@ export interface ReadUnits {
   count: number;
   /** Text: the cue timing lines read (Teams' older export). */
   timings?: number;
-  /** Text: the lines dropped as Teams' system lines. */
+  /** Text: the lines dropped as Teams' system lines and Google Meet's header. */
   dropped?: number;
 }
 
@@ -346,15 +420,33 @@ export function parseText(text: string): ReadUnits {
   let idLabel: string | null = null;
   // the last cue number dropped (a number before a timing line follows it by one)
   let lastId: string | null = null;
+  // a block starts here: the file's start, after a blank line or a dropped line
+  let block = true;
+  // the last unit is a name whose time stands on the next line (Teams' Word export)
+  let named = false;
+  const meet = meetHeaderEnd(lines);
   lines.forEach((line, i) => {
-    if (line === '') return;
-    count++;
-    const time = TIME_LINE.exec(line);
-    if (time !== null) {
-      pending = writtenTime(time[1] ?? '');
-      cue = false;
+    if (line === '') {
+      block = true;
       return;
     }
+    count++;
+    if (i <= meet) {
+      dropped++;
+      block = true;
+      return;
+    }
+    const time = TIME_LINE.exec(line);
+    const time1 = time?.[1] ?? '';
+    // a time with seconds or in brackets is a mark (Google Meet's „00:05:00“), so is the time
+    // after a name line; else it is something said („Wann kommt er?“ / „14:30“)
+    if (time !== null && (STAMP.test(time1) || line.startsWith('[') || named)) {
+      pending = writtenTime(time1);
+      cue = false;
+      named = false;
+      return;
+    }
+    named = false;
     const timing = textTimingStart(line);
     if (timing !== null) {
       timings++;
@@ -378,14 +470,16 @@ export function parseText(text: string): ReadUnits {
     }
     if (isCueId(line) && cueIdAt(lines, i, lastId)) {
       // a cue's identifier: a number or Teams' GUID is no text, Webex' names the speaker
-      const label = cleanLabel(WEBEX_ID.exec(line)?.[1] ?? '');
+      const label = cleanLabel(webexLabel(line) ?? '');
       idLabel = label === '' ? null : label;
       if (/^\d+$/u.test(line)) lastId = line;
+      block = true;
       return;
     }
     const sys = SYSTEM_LINE.exec(line);
     if (sys !== null && isLooseLabel(sys[1] ?? '')) {
       dropped++;
+      block = true;
       // Teams' header (title, date, duration) before the first „… hat die Transkription
       // gestartet“: `speakers.ts` drops it when none of it is a speaker
       if (!system && STARTED.test(line) && units.length <= HEADER_UNITS) {
@@ -400,7 +494,7 @@ export function parseText(text: string): ReadUnits {
     if (unit.via === 'line') unit = { ...unit, followed };
     if (cue && unit.via !== null) {
       unit = { ...unit, strong: true };
-    } else if (cue && isLooseLabel(line) && followed) {
+    } else if (cue && isLooseLabel(line, true) && followed) {
       unit = {
         label: cleanLabel(line),
         via: 'line',
@@ -410,9 +504,15 @@ export function parseText(text: string): ReadUnits {
         strong: true,
         shape: 'cue-label',
       };
-    } else if (unit.via === null && TIME_LINE.test(next) && isLineLabel(line)) {
+    } else if (
+      unit.via === null &&
+      TIME_LINE.test(next) &&
+      isLineLabel(line) &&
+      (block || isNameShaped(line) || isPhoneLabel(line))
+    ) {
       // `Name` and its time on the next line (Teams' Word export with a line break): read as
-      // `Name   0:03` is, a candidate as a bare line is (`speakers.ts`)
+      // `Name   0:03` is, a candidate as a bare line is (`speakers.ts`); only where a block
+      // starts or as a name, so a question before an answer „14:30“ stays text
       unit = {
         label: cleanLabel(line),
         via: 'bare',
@@ -422,6 +522,7 @@ export function parseText(text: string): ReadUnits {
         followed: true,
         shape: 'bare-time',
       };
+      named = true;
     } else if (unit.via === null && isLabelShaped(line)) {
       unit = {
         label: cleanLabel(line),
@@ -433,9 +534,10 @@ export function parseText(text: string): ReadUnits {
         shape: 'bare',
       };
     }
-    units.push({ ...unit, line: count });
+    units.push(block ? { ...unit, line: count, block } : { ...unit, line: count });
     pending = null;
     cue = false;
+    block = false;
   });
   return { units, count, timings, dropped };
 }

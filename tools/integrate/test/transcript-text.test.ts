@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cleanLabel,
   isLabelShaped,
+  isLineLabel,
   isLooseLabel,
   isNameShaped,
   isPhoneLabel,
@@ -292,6 +293,320 @@ describe('the text line shapes', () => {
     expect(isLooseLabel('a b c d e f g h i j k l m')).toBe(true);
     expect(writtenTime('0:03')).toBe('00:03');
     expect(writtenTime('1:02:03.500')).toBe('01:02:03');
+  });
+});
+
+describe('review round 2, repair: positions, time lines and headers', () => {
+  const ROOM = `format: analyzr-roles/1
+speakers:
+  "Interview (Miragon)":
+    role: Moderation
+    parts: false
+  "2. OG Besprechungsraum":
+    role: Lagerleitung
+`;
+  const ONLY = `format: analyzr-roles/1
+speakers:
+  "Interview (Miragon)":
+    role: Moderation
+    parts: false
+`;
+
+  it('reads a label whatever its first character where the position marks it: a room, an emoji, a quote mark (F2)', () => {
+    const turn = (label: string, time: string, text: string) => `${label}   ${time}\n${text}\n`;
+    const word = (label: string) =>
+      [
+        turn('Interview (Miragon)', '0:01', 'Wie beginnt bei euch der Wareneingang?'),
+        turn(label, '0:09', 'Mit dem Lieferavis vom Vortag.'),
+        turn('Interview (Miragon)', '0:12', 'Danke.'),
+        turn(label, '0:15', 'Gern.'),
+      ].join('\n');
+    const expected = [
+      ['Moderation', 'Wie beginnt bei euch der Wareneingang?'],
+      ['Lagerleitung', 'Mit dem Lieferavis vom Vortag.'],
+      ['Moderation', 'Danke.'],
+      ['Lagerleitung', 'Gern.'],
+    ];
+    // Teams' Word export, also with the time on the next line
+    expect(turns(word('2. OG Besprechungsraum'), ROOM)).toEqual({ turns: expected, unmapped: [] });
+    const broken = word('2. OG Besprechungsraum').replace(/ {3}(\d:\d\d)/gu, '\n$1');
+    expect(turns(broken, ROOM)).toEqual({ turns: expected, unmapped: [] });
+    // unlisted, each is a candidate: its name never passes into the text
+    for (const label of [
+      '🙂 Erika Mustermann',
+      '„Erika Mustermann“',
+      '12345 Otto',
+      '3.OG Besprechungsraum Alster',
+    ]) {
+      expect(turns(word(label), ONLY).unmapped, label).toEqual([label]);
+      const lines = word(label).replace(/ {3}(\d:\d\d)/gu, '\n$1');
+      expect(turns(lines, ONLY).unmapped, label).toEqual([label]);
+    }
+    // Teams' older text export: the line after a cue timing
+    const old = (label: string) =>
+      [
+        '0:0:0.0 --> 0:0:3.420',
+        'Interview (Miragon)',
+        'Wie beginnt der Wareneingang?',
+        '',
+        '0:0:3.420 --> 0:0:8.100',
+        label,
+        'Die Spedition schickt ein Avis.',
+      ].join('\n');
+    expect(turns(old('3.OG Besprechungsraum Alster'), ONLY).unmapped).toEqual([
+      '3.OG Besprechungsraum Alster',
+    ]);
+    expect(turns(old('2. OG Besprechungsraum'), ROOM)).toEqual({
+      turns: [
+        ['Moderation', 'Wie beginnt der Wareneingang?'],
+        ['Lagerleitung', 'Die Spedition schickt ein Avis.'],
+      ],
+      unmapped: [],
+    });
+    // Google Meet's `Name: text`: an emoji is a candidate; a listed label that ends in „!“ or
+    // is a numbered room starts its turn
+    const meet = (label: string) =>
+      `Interview (Miragon): Wie beginnt der Wareneingang?\n${label}: Mit dem Lieferavis vom Vortag.\nInterview (Miragon): Danke.\n`;
+    expect(turns(meet('🙂 Erika Mustermann'), ONLY).unmapped).toEqual(['🙂 Erika Mustermann']);
+    const meetTurns = [
+      ['Moderation', 'Wie beginnt der Wareneingang?'],
+      ['Lagerleitung', 'Mit dem Lieferavis vom Vortag.'],
+      ['Moderation', 'Danke.'],
+    ];
+    expect(turns(meet('2. OG Besprechungsraum'), ROOM)).toEqual({ turns: meetTurns, unmapped: [] });
+    const shout = ROOM.replace('2. OG Besprechungsraum', 'Erika Mustermann!');
+    expect(turns(meet('Erika Mustermann!'), shout)).toEqual({ turns: meetTurns, unmapped: [] });
+    // unlisted, such a line in the file's speaker shape stays text and is counted
+    const c = classify(parseText(meet('Erika Mustermann!')).units, roles(ONLY));
+    expect(c.asText).toBe(1);
+    // a numbered list item before a colon is no label, nor is a date before a time
+    expect(isLooseLabel('1. Schritt')).toBe(false);
+    expect(isLooseLabel('2. OG Besprechungsraum', true)).toBe(true);
+    expect(isLineLabel('2. OG Besprechungsraum')).toBe(true);
+    expect(isLineLabel('27. Oktober 2026,')).toBe(false);
+    expect(isLineLabel('Besprechung am 27.10.2026')).toBe(false);
+  });
+
+  it('keeps a time said on a line of its own as text: a mark only with seconds, in brackets or after a name line (B6)', () => {
+    const yaml = `format: analyzr-roles/1
+speakers:
+  Interview:
+    role: Moderation
+    parts: false
+  Brigitte:
+    role: Lagerleitung
+  Jörg:
+    role: Spedition
+`;
+    const text = [
+      'Interview   0:03',
+      'Wer entlädt bei euch?',
+      '',
+      'Brigitte   0:07',
+      'Wann kommt der Lkw?',
+      '14:30',
+      'und dann geht es los.',
+      '',
+      'Jörg   0:12',
+      '16:30',
+      '',
+      'Interview   0:15',
+      'Danke.',
+    ].join('\n');
+    expect(turns(text, yaml).turns).toEqual([
+      ['Moderation', 'Wer entlädt bei euch?'],
+      ['Lagerleitung', 'Wann kommt der Lkw? 14:30 und dann geht es los.'],
+      ['Spedition', '16:30'],
+      ['Moderation', 'Danke.'],
+    ]);
+    // Google Meet's marks (seconds, brackets) and the time below a name line stay marks
+    expect(shapes('Interview: Wer?\n00:05:00\nBrigitte: Wir.\n[00:10]\nJörg: Ja.')).toEqual([
+      ['prefix', 'Interview', 'Wer?', null],
+      ['prefix', 'Brigitte', 'Wir.', '00:05:00'],
+      ['prefix', 'Jörg', 'Ja.', '00:10'],
+    ]);
+    expect(turns('Brigitte\n0:07\nWir.\n\nJörg\n0:12\nJa.', yaml).turns).toEqual([
+      ['Lagerleitung', 'Wir.'],
+      ['Spedition', 'Ja.'],
+    ]);
+    // a question before an answer „14:30“ inside a block is no name line
+    expect(turns('Brigitte   0:07\nwann kommt er\n14:30\nok', yaml).turns).toEqual([
+      ['Lagerleitung', 'wann kommt er 14:30 ok'],
+    ]);
+  });
+
+  it('starts no turn at a listed label on a bare line where the speakers stand elsewhere, and counts it (B7)', () => {
+    const yaml = `format: analyzr-roles/1
+speakers:
+  Interview:
+    role: Moderation
+    parts: false
+  Brigitte:
+    role: Lagerleitung
+  Jörg:
+    role: Spedition
+`;
+    const zoom = [
+      '[Interview] 10:02:15',
+      'Wer entlädt bei euch?',
+      '[Brigitte] 10:02:19',
+      'Das macht der Dragan. Wer war das noch mal?',
+      'Jörg',
+      'Genau, der war das gestern.',
+      '[Jörg] 10:02:30',
+      'Ja.',
+    ].join('\n');
+    const c = classify(parseText(zoom).units, roles(yaml));
+    expect(buildTurns(c.units).map((t) => [t.role, t.text])).toEqual([
+      ['Moderation', 'Wer entlädt bei euch?'],
+      [
+        'Lagerleitung',
+        'Das macht der Dragan. Wer war das noch mal? Jörg Genau, der war das gestern.',
+      ],
+      ['Spedition', 'Ja.'],
+    ]);
+    expect(c.asText).toBe(1);
+    const prepared = prepare({
+      text: zoom,
+      inputHmac: 'x',
+      key: new Uint8Array(32),
+      format: 'text',
+      roles: roles(yaml),
+      sourceId: 'src-x',
+      date: null,
+    });
+    expect(prepared.kind === 'prepared' ? prepared.prepared.warnings : []).toContainEqual({
+      code: 'speaker-lines-as-text',
+      count: 1,
+    });
+    // where bare lines are the speaker shape, or the file has none, a listed label starts its turn
+    expect(turns('Interview\nWer?\n\nBrigitte\nWir.\n\nJörg\nJa.', yaml).turns).toEqual([
+      ['Moderation', 'Wer?'],
+      ['Lagerleitung', 'Wir.'],
+      ['Spedition', 'Ja.'],
+    ]);
+    expect(turns('Brigitte\nWir.', yaml).turns).toEqual([['Lagerleitung', 'Wir.']]);
+  });
+
+  it('reads question-and-answer notes, minutes, agendas and timelines as own notes, and says what looks like a transcript (R53-v1)', () => {
+    const notes = (text: string) => {
+      try {
+        const o = prepare({
+          text,
+          inputHmac: 'x',
+          key: new Uint8Array(32),
+          format: 'notes',
+          roles: null,
+          sourceId: 'src-x',
+          date: null,
+        });
+        return o.kind === 'prepared' ? o.prepared.segments.length : -1;
+      } catch (e) {
+        return e as { code: string; message: string; details: Record<string, unknown> };
+      }
+    };
+    for (const [name, text, segments] of [
+      [
+        'questions and answers',
+        'Interview Wareneingang, 03.11.\n\nFrage: Wie läuft der Wareneingang ab?\nAntwort: Die Spedition schickt ein Avis am Vortag.\n\nFrage: Wer prüft die Ware?\nAntwort: Das Lager prüft an der Rampe.\n',
+        3,
+      ],
+      [
+        'letters',
+        'F: Wie läuft der Wareneingang ab?\nA: Die Spedition schickt ein Avis am Vortag.\nF: Wer prüft die Ware?\nA: Das Lager prüft an der Rampe.\n',
+        1,
+      ],
+      [
+        'results',
+        'Ergebnis: Das Avis kommt am Vortag.\nOffen: Wer bucht ein?\n\nErgebnis: Die Rampe hat 12 Tore.\nOffen: Wie viele LKW pro Tag?\n',
+        2,
+      ],
+      [
+        'minutes',
+        'Protokoll Begehung Lager\n\nBeginn: 9:00 Uhr\nEnde: 11:30 Uhr\n\nThema: Wareneingang\nErgebnis: Avis kommt am Vortag.\n\nThema: Einlagerung\nErgebnis: Hochregal ist voll.\n',
+        4,
+      ],
+      [
+        'an agenda',
+        'Begehung Lager am 03.11.\n\nAgenda\nBegrüßung 9:00\nWareneingang 9:15\nEinlagerung 10:00\n\nDer Lieferschein wird an der Rampe geprüft.\n',
+        3,
+      ],
+      [
+        'a timeline',
+        'Ablauf Wareneingang\n\n7:30\nAvis prüfen\n8:00\nLKW kommt an\n8:30\nWare wird geprüft\n',
+        2,
+      ],
+      [
+        'a timeline of nouns',
+        'Ablauf Wareneingang\n\n7:30\nWareneingang\n8:00\nEinlagerung\n8:30\nKommissionierung\n',
+        2,
+      ],
+      [
+        'English letters',
+        'Q: How does goods receipt work?\nA: The carrier sends an advice.\nQ: Who checks the goods?\nA: The warehouse checks at the ramp.\n',
+        1,
+      ],
+    ] as const) {
+      expect(notes(text), name).toBe(segments);
+    }
+    // Teams' blocks and recurring names stay refused, with the kind, the count and the first line
+    for (const [text, details] of [
+      [
+        'Protokoll\n\nErika   0:03\nGuten Morgen.\n\nOtto   0:09\nHallo.\n',
+        { hit: 'speaker-lines', count: 2, line: 3 },
+      ],
+      [
+        'Notizen\n\nErika: Guten Morgen.\nOtto: Hallo.\nErika: Das Avis kommt.\nOtto: Gut.\n',
+        { hit: 'labels', count: 4, line: 3 },
+      ],
+      ['0:0:0.0 --> 0:0:3.420\nOtto\nGuten Morgen.\n', { hit: 'timings', count: 1, line: 1 }],
+    ] as const) {
+      const r = notes(text);
+      expect(r, text).toMatchObject({ code: 'speakers-in-notes', details });
+      const message = typeof r === 'number' ? '' : r.message;
+      expect(message).toContain(`line ${details.line}`);
+      expect(message).toContain('before the time');
+      expect(message).not.toMatch(/Erika|Otto/u);
+    }
+  });
+
+  it('drops Google Meet’s header with every attendee, and counts its lines (B3-meet)', () => {
+    const yaml = `format: analyzr-roles/1
+speakers:
+  "Interviewerin (Miragon)":
+    role: Moderation
+    parts: false
+  "Brigitte Wiesenhöfer-Kaltenbach":
+    role: Lagerleitung
+`;
+    const text = [
+      'Lager-Interview Nordhafen (2026-10-28 09:02 MEZ) – Transkript',
+      'Teilnehmer',
+      'Brigitte Wiesenhöfer-Kaltenbach, Erika Mustermann, Interviewerin (Miragon)',
+      '',
+      'Transkript',
+      '00:00:00',
+      '',
+      'Interviewerin (Miragon): Guten Morgen, wie läuft der Wareneingang?',
+      'Brigitte Wiesenhöfer-Kaltenbach: Das Avis kommt am Vortag.',
+    ].join('\n');
+    const read = parseText(text);
+    expect(read.dropped).toBe(4);
+    expect(turns(text, yaml)).toEqual({
+      turns: [
+        ['Moderation', 'Guten Morgen, wie läuft der Wareneingang?'],
+        ['Lagerleitung', 'Das Avis kommt am Vortag.'],
+      ],
+      unmapped: [],
+    });
+    expect(JSON.stringify(turns(text, yaml))).not.toMatch(/Erika|Mustermann|Teilnehmer/u);
+    // a „Teilnehmer“ line further down, or without „Transkript“ after it, is text
+    for (const other of [
+      'Erika Mustermann: Hallo.\nMax: Ja.\nWir: Gut.\nTeilnehmer\nTranskript',
+      'Teilnehmer\nErika Mustermann: Hallo.',
+    ]) {
+      expect(parseText(other).dropped, other).toBe(0);
+    }
   });
 });
 

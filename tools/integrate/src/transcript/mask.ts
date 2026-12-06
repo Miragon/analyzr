@@ -54,8 +54,9 @@
  * Spedition“) or after a first name and „von der“ („Herr Jan von der Heide“, read as „Herr
  * Kowalski von der Spedition“); the consultant looks before the agent reads (confirmation 1) and
  * adds a name or omits the segment. Linear in the text (no regex scans the rest of the text from
- * every position, every look around a match is bounded; the shared check's own cost is quadratic
- * in its matches, to fix with plugin 0.1.7). Pure, no I/O.
+ * every position, every look around a match is bounded, a title's chain takes eight elements at
+ * most; the shared check, quadratic in its matches until plugin 0.1.7 fixes `@analyzr/contracts`,
+ * runs on windows of bounded size, {@link sharedPatterns}). Pure, no I/O.
  */
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
@@ -109,14 +110,48 @@ const SHARED: Readonly<Record<PersonalDataKind, 'email' | 'phone' | 'iban'>> = {
   iban: 'iban',
 };
 
-/** The shared check's matches (e-mail, phone, IBAN). */
+/** Characters of text whose matches one call of the shared check keeps (see {@link sharedPatterns}). */
+const WINDOW = 4096;
+/**
+ * Characters of context on each side of a window: more than an e-mail address may have (320),
+ * an IBAN or a phone number, and the 40 the shared check reads before a number (an id's label).
+ */
+const MARGIN = 512;
+
+/**
+ * The shared check's matches (e-mail, phone, IBAN), found window by window: the shared check
+ * compares each match with every one before it (quadratic in its matches, a fix of
+ * `@analyzr/contracts` waits for plugin 0.1.7), so a turn packed with addresses would take
+ * minutes. Each window of {@link WINDOW} characters (cut at a line break or a space where one is
+ * near) is checked with {@link MARGIN} characters around it and keeps the matches that start in
+ * it; a match no longer than the margin is found exactly as in one call on the whole text.
+ * Linear in the text.
+ */
 function sharedPatterns(text: string): Proposal[] {
-  return personalDataWarnings(text).map((w) => ({
-    start: w.start,
-    end: w.end,
-    token: TOKENS[SHARED[w.kind]],
-    kind: SHARED[w.kind],
-  }));
+  const out: Proposal[] = [];
+  const keep = (from: number, to: number) => {
+    const lo = Math.max(0, from - MARGIN);
+    const hi = Math.min(text.length, to + MARGIN);
+    for (const w of personalDataWarnings(text.slice(lo, hi))) {
+      const start = lo + w.start;
+      if (start < from || start >= to) continue;
+      out.push({ start, end: lo + w.end, token: TOKENS[SHARED[w.kind]], kind: SHARED[w.kind] });
+    }
+  };
+  let from = 0;
+  while (from < text.length) {
+    let to = Math.min(text.length, from + WINDOW);
+    if (to < text.length) {
+      // a line break or a space in the window's last eighth, else a cut between two characters
+      const tail = text.slice(to - WINDOW / 8, to);
+      const brk = Math.max(tail.lastIndexOf('\n'), tail.lastIndexOf(' '));
+      if (brk >= 0) to = to - WINDOW / 8 + brk + 1;
+      else if (/[\udc00-\udfff]/u.test(text.charAt(to))) to--;
+    }
+    keep(from, to);
+    from = to;
+  }
+  return out;
 }
 
 /** The word right before `at` with only whitespace between (lower-cased), else `null`. */
@@ -393,7 +428,12 @@ const COUNT_WORDS = [
   'Sind',
 ];
 const NO_PLACE = String.raw`(?!(?:${COUNT_WORDS.map((w) => `[${w.charAt(0)}${w.charAt(0).toLocaleLowerCase('de')}]${w.slice(1)}`).join('|')})(?![\p{L}\p{M}]))`;
-const TOWN = String.raw`${NO_PLACE}[\p{Lu}\p{Ll}][\p{L}\p{M}-]*(?:\s(?:am|an der|im|in der|ob der|bei)\s\p{Lu}[\p{L}\p{M}-]*)?`;
+/**
+ * A town after a postal code: a word that is no count („10000 Paletten“, „12000 und …“), or a
+ * town starting with a capitalised „Am“, „Im“, „In“ („15838 Am Mellensee“, „26721 Im Tal“), with
+ * a further part („Frankfurt am Main“).
+ */
+const TOWN = String.raw`(?:(?:Am|Im|In|An der|Auf der)\s\p{Lu}[\p{L}\p{M}-]*|${NO_PLACE}[\p{Lu}\p{Ll}][\p{L}\p{M}-]*)(?:\s(?:am|an der|im|in der|ob der|bei)\s\p{Lu}[\p{L}\p{M}-]*)?`;
 /** A postal code and place; after a street the code alone („Speicherstraße 12, 26721“). */
 const PLACE_AFTER_STREET = String.raw`,?\s+(?:D-)?\d{5}(?!\p{N})(?:\s+${TOWN})?`;
 const PLACE = String.raw`,?\s+(?:D-)?\d{5}\s+${TOWN}`;
@@ -524,12 +564,17 @@ const COUNT_AFTER = new RegExp(
   String.raw`^\s?(?:%|x\s|(?:mal|pro|je|${COUNTED.join('|')})(?![\p{L}\p{M}-]))`,
   'u',
 );
+/** Words after a number that make it one to call: „über Telefon 315 erreichbar“, „… 315 an“. */
+const REACH_AFTER =
+  /^\s(?:erreichbar|erreichst|erreichen|erreicht|zu erreichen|anrufen|anrufbar|wählen|durchwählen|an(?=\s*[.,;!?]|$))(?![\p{L}\p{M}])/u;
 
 /**
  * Whether the number `value` after the phone keyword `key` (at `keyStart`) is one to dial: always
- * after a number's key („Telefonnummer“, „Durchwahl“) and „Tel. 315 Lager“; never „24/7“; a short
- * one (< 5 digits, no leading `0`, `+`, `(`) is a count after a channel that a preposition makes a
- * medium („am Telefon 300“, „per Fax 120, …“) or before what it counts („Mobil 150 Geräte“).
+ * after a number's key („Telefonnummer“, „Durchwahl“), after a word that gives a number („unter“,
+ * „ist die“, „lautet“, „Nr.“: „am Telefon unter 315“) and „Tel. 315 Lager“; never „24/7“; a short
+ * one (< 5 digits, no leading `0`, `+`, `(`) is a count before what it counts, also after a colon
+ * („Telefon: 300 Anrufe“), or right after a channel that a preposition makes a medium („am
+ * Telefon 300“, „per Fax 120, …“, „Mobil 150 Geräte“).
  */
 function dialled(
   text: string,
@@ -537,12 +582,19 @@ function dialled(
   key: string,
   value: string,
   after: string,
+  filler: string,
 ): boolean {
   if (/^durchwahl$/iu.test(key)) return true;
   if (/^24\s?\/\s?7$/u.test(value)) return false;
   if (DIAL_KEY.test(key)) return true;
   const short = !/^[+(0]/u.test(value) && value.replace(/\D/gu, '').length < 5;
   if (!short) return true;
+  // „unter“, „ist (die)“, „lautet“, „wäre“, „Nr.“, „Nummer“ before it: a number to dial
+  if (/\p{L}/u.test(filler)) return true;
+  // a colon or a dash before it: dialled unless a count follows („Telefon: 300 Anrufe“)
+  if (filler.trim() !== '') return !COUNT_AFTER.test(after);
+  // a verb of calling after it („über Telefon 315 erreichbar“, „am Telefon 315 an“)
+  if (REACH_AFTER.test(after)) return true;
   const medium = MEDIUM_BEFORE.has(wordBefore(text, keyStart) ?? '');
   // „Tel.“ is a number's key, unless a medium's count: „am Tel. 300 Anrufe“
   if (/^tel\.?$/iu.test(key)) return !(medium && COUNT_AFTER.test(after));
@@ -612,11 +664,18 @@ function birthDatesBefore(text: string): Proposal[] {
 /** A number and a word after it that make it a length, never an id: „8-stellig“, „6 Stellen“. */
 const LENGTH_AFTER = /^(?:-?\s?stellig|\s(?:Stellen|Ziffern|Zeichen)(?!\p{L}))/u;
 
-type Keep = (text: string, keyStart: number, key: string, value: string, after: string) => boolean;
+type Keep = (
+  text: string,
+  keyStart: number,
+  key: string,
+  value: string,
+  after: string,
+  filler: string,
+) => boolean;
 
 /**
  * The value after a keyword: the filler skipped, then `value`; with at least `digits` digits,
- * no length after it, and what `keep(text, keyStart, key, value, after)` accepts.
+ * no length after it, and what `keep(text, keyStart, key, value, after, filler)` accepts.
  */
 function afterKeys(
   text: string,
@@ -632,12 +691,13 @@ function afterKeys(
   for (const m of text.matchAll(key)) {
     const at = m.index + m[0].length;
     const rest = text.slice(at, at + 200);
-    const skip = filler.exec(rest)?.[0].length ?? 0;
+    const skipped = filler.exec(rest)?.[0] ?? '';
+    const skip = skipped.length;
     const v = value.exec(rest.slice(skip));
     if (v === null || v[0].replace(/\D/gu, '').length < digits) continue;
     const found = v[0].trimEnd();
     const after = rest.slice(skip + found.length);
-    if (LENGTH_AFTER.test(after) || !keep(text, m.index, m[0], found, after)) continue;
+    if (LENGTH_AFTER.test(after) || !keep(text, m.index, m[0], found, after, skipped)) continue;
     const start = at + skip;
     out.push({ start, end: start + found.length, token, kind });
   }
@@ -705,8 +765,11 @@ const PATTERNS: readonly { find: (text: string) => Proposal[]; split: boolean }[
 /** Address words: only at a title chain's start („Frau Dr.“). */
 const ADDRESS_WORD = String.raw`(?:Herrn|Herr|Frau|HERRN|HERR|FRAU|Hrn\.|Hr\.|Fr\.|Frl\.|Hr(?=\s+\p{Lu}))`;
 const FACULTY = String.raw`(?:med|dent|vet|rer|nat|pol|oec|soc|phil|jur|iur|h|c|habil|theol|paed|sc|agr|ing|techn|em|univ|mult|pharm|hum|biol|math|publ|troph)`;
-/** Faculties after a doctor's title, with their dot or, before a capital, without („Dr. med Kowalski“). */
-const FACULTIES = String.raw`(?:\s*${FACULTY}(?:\.|(?=\s+\p{Lu})))*`;
+/**
+ * Faculties after a doctor's title, with their dot or, before a capital, without („Dr. med
+ * Kowalski“); at most eight (bounded, so no start rescans a long run).
+ */
+const FACULTIES = String.raw`(?:\s*${FACULTY}(?:\.|(?=\s+\p{Lu}))){0,8}`;
 /**
  * A doctor's or professor's title, with its faculties or a degree after a hyphen („Dr. med.
  * dent.“, „Dr. rer. nat.“, „Dr.-Ing.“), in capitals („DR.“), without its dot before a capital
@@ -721,13 +784,16 @@ const ACADEMIC = String.raw`(?:(?:(?:Dr|DR|Prof|PROF)\.(?:-\p{L}+\.)?|Doktorin|D
 const DEGREE = String.raw`(?:Dipl\.(?:-\p{L}+\.?)*|Diplom-\p{L}+|Ing\.|Mag\.|(?:B|M)\.\s?(?:Sc|A|Eng|Ed|Arch|Mus|F\.A)\.|LL\.\s?[MB]\.|MBA|MSc|BSc|Univ\.|\((?:FH|TU|TH|Univ\.?|BA|DH|HS|Uni|PH)\))${FACULTIES}`;
 /**
  * A title, also chained („Frau Dr.“, „Prof.Dr.“), followed by whitespace or, after a dot, by a
- * capital („Dr.Kowalski“).
+ * capital („Dr.Kowalski“). At most eight titles after the first, and eight faculties after each:
+ * a run of glued titles whose end fits nowhere („Dr.(FH)Dr.(FH)…“) would otherwise be rescanned
+ * from every title in it (quadratic); a longer chain ends after the eighth, and the next title
+ * starts a chain of its own.
  */
 const TITLE_CHAIN = new RegExp(
-  String.raw`(?<![\p{L}\p{N}_])(?:${ADDRESS_WORD}|${ACADEMIC})(?:(?:\s+|(?<=[.)]))(?:${ACADEMIC}|${DEGREE}))*(?:(?<=\.)(?=\p{Lu})|(?=\s))`,
+  String.raw`(?<![\p{L}\p{N}_])(?:${ADDRESS_WORD}|${ACADEMIC})(?:(?:\s+|(?<=[.)]))(?:${ACADEMIC}|${DEGREE})){0,8}(?:(?<=\.)(?=\p{Lu})|(?=\s))`,
   'gu',
 );
-const CAPITALISED = /\p{Lu}[\p{L}\p{M}'’-]*/uy;
+const CAPITALISED = /\p{Lu}[\p{L}\p{M}'’‘`´-]*/uy;
 const GAP = /\s*/uy;
 /**
  * The particles of a name after a title: „von“ or „van“ (with „der“, „den“, „dem“, „de“), „de“
@@ -867,8 +933,9 @@ const NO_NAME = new Set([
 ]);
 /**
  * Words that are never a name, also right after a title, compared in lower case: function words
- * a sentence starts with („Mo. bis Fr. Die Spedition“, „Frau E. Dann …“), a polite pronoun („Frau
- * Kowalski Ihre Nummer“), „Plus“ („Office Prof. Plus“), „KW“, „Vollzeit“ („eine Frau Vollzeit“).
+ * a sentence starts with („Mo. bis Fr. Die Spedition“), a polite pronoun („Frau Kowalski Ihre
+ * Nummer“), „Plus“ („Office Prof. Plus“), „KW“, „Vollzeit“ („eine Frau Vollzeit“). Function words
+ * that are surnames too are {@link SENTENCE_WORDS}.
  */
 const STOP_WORDS = new Set(
   [
@@ -889,7 +956,6 @@ const STOP_WORDS = new Set(
     'Und',
     'Oder',
     'Aber',
-    'Dann',
     'Danach',
     'Dort',
     'Hier',
@@ -901,7 +967,6 @@ const STOP_WORDS = new Set(
     'Wann',
     'Warum',
     'Wenn',
-    'Weil',
     'Als',
     'Auch',
     'Noch',
@@ -944,6 +1009,18 @@ const STOP_WORDS = new Set(
     'Teilzeit',
   ].map((w) => w.toLocaleLowerCase('de')),
 );
+/**
+ * Function words that are surnames too („Herr Weil“, „Frau Dann“): no name only where a sentence
+ * may start, after „Fr.“ (Friday: „bis Fr. Dann kommt …“) or an initial's dot („Frau E. Dann
+ * ging sie“); a name after any other title and after a name word („Frau Anna Weil“).
+ */
+const SENTENCE_WORDS: ReadonlySet<string> = new Set(['dann', 'weil']);
+/**
+ * A name particle written with a capital right after a title („Frau Von der Leyen“, „Herr Van
+ * Dijk“): read as {@link PARTICLE}, never as a function word (not after „Fr.“, Friday).
+ */
+const CAPITAL_PARTICLE =
+  /(?:(?:Von|Van)(?:\s+(?:der|den|dem|de))?|De(?:\s+(?:la|le))?|Del|Della|Di|Da|Du|Dos|Ten|Ter)\s+(?=\p{Lu})/uy;
 /**
  * „Fr.“ as Friday before these, never a surname: a time of day, a calendar week, a day's task
  * („Fr. Vormittag“, „bis Fr. KW 47“, „Jeden Fr. Inventur“).
@@ -1094,16 +1171,19 @@ export class Masker {
         entry: f.term.entries[0] ?? null,
       });
     }
+    /** The spans of a listed given name („Brigitte“): a surname may follow it after a title. */
+    const given = new Set<Span>();
     for (const f of this.names.find(text, free)) {
-      take({
+      const span: Span = {
         start: f.start,
         end: f.end,
         token: f.term.token,
         kind: 'names',
         entry: f.term.entries[0] ?? null,
-      });
+      };
+      if (take(span) && f.term.part && f.term.given) given.add(span);
     }
-    this.titles(text, spans, covered);
+    this.titles(text, spans, covered, given);
     return mergeNames(
       text,
       spans.sort((a, b) => a.start - b.start),
@@ -1125,7 +1205,7 @@ export class Masker {
         while (end > 0 && email.start - end < 3 && /[ \t]/u.test(text.charAt(end - 1))) end--;
         if (end === email.start) break;
         let begin = end;
-        while (begin > 0 && /[\p{L}\p{M}'’]/u.test(text.charAt(begin - 1))) begin--;
+        while (begin > 0 && /[\p{L}\p{M}'’‘`´]/u.test(text.charAt(begin - 1))) begin--;
         if (begin === end || /[\p{N}_]/u.test(text.charAt(begin - 1))) break;
         if (covered.subarray(begin, end).includes(1)) break;
         if (!this.nameWords.has(nameKey(text.slice(begin, end)))) break;
@@ -1139,7 +1219,7 @@ export class Masker {
    * Step 4: titles taken into the name after them (also after a name particle), or with up to
    * four capitalised words and initials (and a particle after one) as `[Person]`.
    */
-  private titles(text: string, spans: Span[], covered: Uint8Array): void {
+  private titles(text: string, spans: Span[], covered: Uint8Array, given: ReadonlySet<Span>): void {
     const nameAt = new Map(spans.filter((s) => s.kind === 'names').map((s) => [s.start, s]));
     const free = (start: number, end: number) => !covered.subarray(start, end).includes(1);
     for (const m of text.matchAll(TITLE_CHAIN)) {
@@ -1150,71 +1230,126 @@ export class Masker {
       const next = sticky(CAPITALISED, text, at);
       if (m[0] === 'Fr.' && friday(text, start, next)) continue;
       if (SPOKEN_TITLE.test(m[0]) && TITLE_HEADS.has(next)) continue;
-      const particle = sticky(PARTICLE, text, at);
+      let particle = sticky(PARTICLE, text, at);
+      if (particle === '' && m[0] !== 'Fr.') particle = sticky(CAPITAL_PARTICLE, text, at);
       if (particle !== '' && free(at, at + particle.length)) {
         const after = text.slice(at + particle.length, at + particle.length + 40);
         // „Herr von der Spedition“, „Frau von der Buchhaltung“: a department, no name
-        if (/^(?:von|van)\s+(?:der|dem|den)\s+$/u.test(particle) && DEPARTMENT.test(after)) {
+        if (/^(?:von|van)\s+(?:der|dem|den)\s+$/iu.test(particle) && DEPARTMENT.test(after)) {
           continue;
         }
         if (
           !DETERMINERS.has(wordBefore(text, start) ?? '') ||
           // after a determiner only „von“, „van“, „de“ right before a name, never before an
           // acronym: „die Frau von Bergen“, but „der Herr von der Spedition“, „der Herr von DHL“
-          (/^(?:von|van|de)\s+$/u.test(particle) && !ACRONYM.test(after))
+          (/^(?:von|van|de)\s+$/iu.test(particle) && !ACRONYM.test(after))
         ) {
           at += particle.length;
         }
       }
       // a title in capitals („HERR KOWALSKI“) takes two words at most: the text may be all capitals
       const most = m[0] === m[0].toLocaleUpperCase('de') ? 2 : 4;
-      const end = this.nameAfter(text, start, at, most, nameAt, free, covered);
-      if (end === null) continue;
-      covered.fill(1, start, end);
-      spans.push({ start, end, token: TOKENS.person, kind: 'titles', entry: null });
+      const words = this.wordsAfter(text, at, most, m[0] === 'Fr.', '', nameAt, free);
+      const listed = words.listed;
+      if (listed === undefined || (words.end !== null && !words.hyphen)) {
+        // „Frau Anna [Wiesenhöfer]“: the words before a listed name are a person of their own
+        if (words.end === null) continue;
+        covered.fill(1, start, words.end);
+        spans.push({ start, end: words.end, token: TOKENS.person, kind: 'titles', entry: null });
+        continue;
+      }
+      this.intoListed(text, start, listed, words.hyphen, most, given.has(listed), nameAt, free);
+      covered.fill(1, start, listed.end);
     }
   }
 
   /**
-   * The end of the name after the title at `start` (its words from `at`): up to `most`
-   * capitalised words, initials („E.“) and title words between („Univ.“, „(FH)“, never the name),
-   * a particle after a word („Jan von Bergen“); `null` without a name, or when a listed name
-   * follows the title, which then takes the title in.
+   * The title at `start` taken into the listed name after it („Frau Dr. [Inventurleitung]“ →
+   * „[Inventurleitung]“). When more of a name joins the listed one, a hyphenated word before or
+   * after it („Lehmann-Wiesenhöfer“, „Wiesenhöfer-Lehmann“) or, after a listed given name, further
+   * name words („Frau Brigitte Schneider“, „Brigitte von Bergen“), the whole name is another
+   * person's or unclear: `[Person]` (never the listed role, never a word left).
    */
-  private nameAfter(
+  private intoListed(
     text: string,
     start: number,
-    at: number,
+    listed: Span,
+    hyphen: boolean,
     most: number,
+    given: boolean,
     nameAt: ReadonlyMap<number, Span>,
     free: Free,
-    covered: Uint8Array,
-  ): number | null {
+  ): void {
+    const own = text.slice(listed.start, listed.end);
+    listed.start = start;
+    let end: number | null = null;
+    if (text.charAt(listed.end) === '-') {
+      end = this.wordsAfter(text, listed.end + 1, most, false, '', nameAt, free).end;
+    } else if (given && text.charAt(listed.end) === ' ') {
+      end = this.wordsAfter(text, listed.end + 1, most, false, own, nameAt, free).end;
+    }
+    if (!hyphen && end === null) return;
+    listed.end = Math.max(listed.end, end ?? 0);
+    listed.token = TOKENS.person;
+    listed.kind = 'titles';
+    listed.entry = null;
+  }
+
+  /**
+   * The name words from `at` (after a title, or after a listed name: `last`, its last word):
+   * up to `most` capitalised words, initials („E.“) and title words between („Univ.“, „(FH)“, never
+   * the name), a particle after a word („Jan von Bergen“); `end` is `null` without one. Stops at
+   * a listed name (`listed`), also one joined by a hyphen to the word before (`hyphen`:
+   * „Lehmann-[Wiesenhöfer]“). `sentence`: a sentence may start at `at` (after „Fr.“), so a
+   * function word that is a surname too ends it there ({@link SENTENCE_WORDS}).
+   */
+  private wordsAfter(
+    text: string,
+    at: number,
+    most: number,
+    sentence: boolean,
+    last: string,
+    nameAt: ReadonlyMap<number, Span>,
+    free: Free,
+  ): { end: number | null; listed?: Span; hyphen: boolean } {
     let pos = at;
     let end: number | null = null;
-    let names = 0;
-    let last = '';
+    // (after a listed name, its word counts: „Brigitte Bescheid“ keeps „Bescheid“)
+    let names = last === '' ? 0 : 1;
+    let previous = last;
+    // a sentence may start here: after „Fr.“ or an initial's dot
+    let open = sentence;
     for (let tokens = 0; tokens < 8; tokens++) {
       let from = pos;
-      if (last !== '') {
-        const p = sticky(NOBILITY.has(last) ? PARTICLE : NAME_PARTICLE, text, from);
+      if (previous !== '') {
+        const p = sticky(NOBILITY.has(previous) ? PARTICLE : NAME_PARTICLE, text, from);
         if (p !== '' && !ACRONYM.test(text.slice(from + p.length, from + p.length + 12))) {
           from += p.length;
         }
       }
       const listed = nameAt.get(from);
-      if (listed !== undefined) {
-        if (end !== null) break;
-        // „Frau Dr. [Inventurleitung]“ → „[Inventurleitung]“
-        covered.fill(1, start, listed.start);
-        listed.start = start;
-        return null;
-      }
+      if (listed !== undefined) return { end, listed, hyphen: false };
       const qualifier = sticky(QUALIFIER, text, from);
-      const word = qualifier !== '' ? qualifier : sticky(CAPITALISED, text, from);
-      if (word === '' || !free(from, from + word.length)) break;
+      let word = qualifier !== '' ? qualifier : sticky(CAPITALISED, text, from);
+      let joined: Span | undefined;
+      if (word !== '' && !free(from, from + word.length)) {
+        // a hyphenated word running into a listed name („Lehmann-[Wiesenhöfer]“): its free part
+        let cut = from;
+        while (cut < from + word.length && free(cut, cut + 1)) cut++;
+        joined = text.charAt(cut - 1) === '-' ? nameAt.get(cut) : undefined;
+        if (joined === undefined || cut - 1 <= from) break;
+        word = text.slice(from, cut - 1);
+      }
+      if (word === '') break;
       const key = word.toLocaleLowerCase('de');
-      if (STOP_WORDS.has(key) || CHAIN_STARTS.has(key) || (names > 0 && NO_NAME.has(word))) break;
+      if (
+        STOP_WORDS.has(key) ||
+        CHAIN_STARTS.has(key) ||
+        (open && SENTENCE_WORDS.has(key)) ||
+        (names > 0 && NO_NAME.has(word))
+      ) {
+        break;
+      }
       let wordEnd = from + word.length;
       const dot = text.charAt(wordEnd) === '.';
       const title = qualifier !== '' || (dot && TITLE_ABBREVIATIONS.has(key));
@@ -1224,16 +1359,18 @@ export class Masker {
       if (!title) {
         // (an initial's dot may end the sentence: „Das sagte Frau E.“ → „Das sagte [Person].“)
         end = from + word.length;
-        last = word;
+        previous = word;
         if (!initial) names++;
       }
+      if (joined !== undefined) return { end, listed: joined, hyphen: true };
+      open = initial && dotted;
       if (names >= most) break;
       if (text.charAt(wordEnd) === ' ') pos = wordEnd + 1;
       else if (dotted || qualifier !== '')
         pos = text.charAt(wordEnd) === '-' ? wordEnd + 1 : wordEnd;
       else break;
     }
-    return end;
+    return { end, hyphen: false };
   }
 }
 

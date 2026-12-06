@@ -16,7 +16,7 @@ import type { Roles } from './roles.ts';
 import { NO_ROLES } from './roles.ts';
 import { buildTurns, noCounts, segmentTurns, type Segment } from './segments.ts';
 import { classify, occurrencesOf } from './speakers.ts';
-import { parseNotes, parseText, type ReadUnits } from './text.ts';
+import { parseNotes, parseText, type ReadUnits, type Unit } from './text.ts';
 import { isVtt, parseVtt } from './vtt.ts';
 
 export const TRANSCRIPT_FORMAT = 'analyzr-transcript/1';
@@ -98,36 +98,151 @@ export interface PrepInput {
 const VOICE_TAG = /<v(?:\.[^\s>]*)?[ \t][^>\n]*>/u;
 
 /**
- * Whether text read as own notes holds a transcript: a cue timing line (`0:0:3.42 --> …`), a
- * label in a strong position (`[00:00:03] Name:`, `Name (00:00:03):`, `[Name] 10:02:15`, the line
- * after a cue timing), two speaker lines of Teams' Word export (`Name   0:03`, or the time on the
- * next line, with text after it), or two labels or more that each stand in a speaker's position
- * twice and are listed speakers or look like a name („Erika:“, „Max Beispiel:“); never by a
- * `notSpeakers` label. Notes have no speakers, so a transcript read as notes would keep every
- * speaker's label.
+ * Words before a colon in notes that name no speaker however often they recur: questions and
+ * answers, minutes, agendas („Frage:“, „Ergebnis:“, „Q:“); single letters count as well.
  */
-function transcriptInNotes(text: string, roles: Roles): boolean {
+const NOTE_WORDS: ReadonlySet<string> = new Set([
+  'frage',
+  'antwort',
+  'thema',
+  'ergebnis',
+  'offen',
+  'ziel',
+  'hinweis',
+  'wichtig',
+  'notiz',
+  'todo',
+  'to-do',
+  'beschluss',
+  'status',
+  'fazit',
+  'beginn',
+  'ende',
+  'agenda',
+  'protokoll',
+  'aufgabe',
+  'problem',
+  'lösung',
+  'idee',
+  'nächste',
+  'question',
+  'answer',
+  'topic',
+  'result',
+  'note',
+  'notes',
+  'action',
+  'decision',
+  'open',
+]);
+
+/** What shows a transcript in own notes: its kind, how many lines, the first one's number (1…). */
+export interface NotesHit {
+  kind: 'timings' | 'speaker-position' | 'speaker-lines' | 'labels';
+  count: number;
+  line: number;
+}
+
+/** A time alone on a line (`7:30`, `[00:05:00]`). */
+const TIME_ONLY = /^\[?\d{1,2}(?::\d{2}){1,2}\]?$/u;
+
+/**
+ * What shows that text read as own notes holds a transcript, or `null`: a cue timing line
+ * (`0:0:3.42 --> …`), a label in a strong position (`[00:00:03] Name:`, `Name (00:00:03):`,
+ * `[Name] 10:02:15`, the line after a cue timing), two speaker lines of Teams' Word export
+ * (`Name   0:03`, or the time on the next line) where they start a block (the file's start or
+ * after a blank line) and text follows them that is no further time or speaker line (so an
+ * agenda, „Begrüßung 9:00“ line by line, and a timeline, a time before each step, are notes),
+ * or two labels or more that each stand in a speaker's position twice and are listed speakers or
+ * look like a name („Erika:“, „Max Beispiel:“), but no single letter and no word of
+ * {@link NOTE_WORDS} („Frage:“, „Ergebnis:“); never by a `notSpeakers` label. Notes have no
+ * speakers, so a transcript read as notes would keep every speaker's label.
+ */
+function transcriptInNotes(text: string, roles: Roles): NotesHit | null {
   const read = parseText(text);
-  if ((read.timings ?? 0) > 0) return true;
+  const units = read.units;
+  if ((read.timings ?? 0) > 0) {
+    return { kind: 'timings', count: read.timings ?? 0, line: lineOf(text, 0, '-->') };
+  }
   const speakers = new Set(roles.speakers.map((s) => s.key));
   const notSpeakers = new Set(roles.notSpeakers.map((n) => n.key));
-  const occurrences = occurrencesOf(read.units);
-  const recurring = new Set<string>();
-  let speakerLines = 0;
-  for (const u of read.units) {
-    if (u.label === null) continue;
+  const occurrences = occurrencesOf(units);
+  const recurring = new Map<string, number>();
+  let recurringLines = 0;
+  let strong: NotesHit | null = null;
+  const speakerLines: number[] = [];
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u === undefined || u.label === null) continue;
     const key = labelKey(u.label);
     if (notSpeakers.has(key)) continue;
-    if (u.strong === true || u.via === 'id') return true;
-    const speakerLine = u.shape === 'timed-speaker-line' || u.shape === 'bare-time';
-    if (speakerLine && u.followed === true && ++speakerLines >= 2) return true;
+    const line = u.line ?? 0;
+    if (u.strong === true || u.via === 'id') {
+      strong ??= { kind: 'speaker-position', count: 0, line };
+      strong.count++;
+    }
+    if (teamsBlock(units, i)) speakerLines.push(line);
     const counts = u.via === 'bare' ? occurrences.bare : occurrences.other;
-    if ((counts.get(key) ?? 0) >= 2 && (speakers.has(key) || isNameShaped(u.label))) {
-      recurring.add(key);
+    const word = !/\s/u.test(u.label);
+    if (
+      (counts.get(key) ?? 0) >= 2 &&
+      (speakers.has(key) ||
+        (isNameShaped(u.label) && !(word && ([...key].length <= 1 || NOTE_WORDS.has(key)))))
+    ) {
+      if (!recurring.has(key)) recurring.set(key, line);
+      recurringLines++;
     }
   }
-  return recurring.size >= 2;
+  const hit: NotesHit | null =
+    strong ??
+    (speakerLines.length >= 2
+      ? { kind: 'speaker-lines', count: speakerLines.length, line: speakerLines[0] ?? 0 }
+      : recurring.size >= 2
+        ? { kind: 'labels', count: recurringLines, line: Math.min(...recurring.values()) }
+        : null);
+  return hit === null ? null : { ...hit, line: lineOf(text, hit.line) };
 }
+
+/**
+ * Whether `units[i]` is a speaker line in the shape of Teams' Word export: `Name   0:03` (or
+ * `Name` with its time on the next line) starting a block, the next line (after the time) text
+ * that is no further speaker line and no time.
+ */
+function teamsBlock(units: readonly Unit[], i: number): boolean {
+  const u = units[i];
+  if (u === undefined || u.block !== true || u.followed !== true) return false;
+  const gap = u.shape === 'timed-speaker-line' ? 1 : u.shape === 'bare-time' ? 2 : 0;
+  if (gap === 0) return false;
+  const next = units[i + 1];
+  if (next === undefined || next.line !== (u.line ?? 0) + gap || next.block === true) return false;
+  if (next.shape === 'timed-speaker-line' || next.shape === 'bare-time') return false;
+  return !TIME_ONLY.test(next.asText.trim());
+}
+
+/**
+ * The file's line number (1…) of its `nonEmpty`-th non-empty line (`text.ts` counts those), or of
+ * the first line holding `holding`.
+ */
+function lineOf(text: string, nonEmpty: number, holding?: string): number {
+  let n = 0;
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    if (line.trim() === '') continue;
+    n++;
+    if (holding === undefined ? n === nonEmpty : line.includes(holding)) return i + 1;
+  }
+  return 0;
+}
+
+/** The refusal's words for each kind of {@link NotesHit}. */
+const NOTES_HITS: Record<NotesHit['kind'], string> = {
+  timings: 'cue timing line(s) („0:0:3.420 --> …“)',
+  'speaker-position': 'speaker label(s) where only a speaker stands (before or after a timestamp)',
+  'speaker-lines':
+    'speaker line(s) as Teams writes them (a line ending in a time, „… 0:03“, with text below it)',
+  labels: 'line(s) whose word(s) before a colon recur like a speaker’s name („…: text“)',
+};
 
 /**
  * The units of the text in its format (`auto`: WebVTT by its header, below `transcripts/notes/`
@@ -163,10 +278,12 @@ function unitsOf(
     );
   }
   if (format === 'notes' || (format === 'auto' && notesFolder)) {
-    if (transcriptInNotes(text, roles)) {
+    const hit = transcriptInNotes(text, roles);
+    if (hit !== null) {
       throw new Refusal(
         'speakers-in-notes',
-        'read as own notes, the file holds a transcript’s speaker labels or cue timings: prepare it as a transcript (outside transcripts/notes/, without --format notes) so its speakers get roles; a word before a colon that is no speaker goes under notSpeakers in transcripts/roles.yaml',
+        `read as own notes, the file looks like a transcript: ${hit.count} ${NOTES_HITS[hit.kind]}, the first in line ${hit.line}. A transcript is prepared as one (outside transcripts/notes/, without --format notes) so its speakers get roles; if these are notes, list the words before the colon, or the text before the time, under notSpeakers in transcripts/roles.yaml`,
+        { hit: hit.kind, count: hit.count, line: hit.line },
       );
     }
     return { format: 'notes', read: parseNotes(text) };
@@ -245,6 +362,10 @@ export function prepare(input: PrepInput): PrepOutcome {
   // Teams' system lines („… hat die Transkription gestartet“) and the header before them
   const dropped = (read.dropped ?? 0) + classified.dropped;
   if (dropped > 0) warnings.push({ code: 'system-lines', count: dropped });
+  // lines that look like a speaker's but are read as text (`speakers.ts`)
+  if (format !== 'notes' && classified.asText > 0) {
+    warnings.push({ code: 'speaker-lines-as-text', count: classified.asText });
+  }
   warnings.push(...termWarnings);
   const masked = noCounts();
   const byEntry = new Map<string, number>();

@@ -45,15 +45,35 @@ export function textTimingStart(line: string): string | null {
   return timingStart(`${m[1] ?? ''} --> ${m[2] ?? ''}`);
 }
 
-/** A Webex cue identifier: `1 "Erika Mustermann" (2398403)` (to verify); group 1 the label. */
-export const WEBEX_ID = /^\d+\s+"([^"]+)"(?:\s+\([^)]*\))?\s*$/u;
+/** The start of a Webex cue identifier: its number and the label's opening quote. */
+const WEBEX_HEAD = /^\d+\s+"/u;
+/** The end of a Webex cue identifier: the label's closing quote and the participant's id. */
+const WEBEX_TAIL = /^"(?:\s+\([^)]*\))?\s*$/u;
+
+/**
+ * The label of a Webex cue identifier `1 "Erika Mustermann" (2398403)` (to verify), up to its
+ * last quote, so a nickname in quotes stays in it (`2 "Johannes "Hannes" Beispiel" (2398402)`);
+ * `null` for any other line. Linear (one look for the last quote).
+ */
+export function webexLabel(line: string): string | null {
+  const t = line.trim();
+  const head = WEBEX_HEAD.exec(t);
+  if (head === null) return null;
+  const close = t.lastIndexOf('"');
+  if (close <= head[0].length || !WEBEX_TAIL.test(t.slice(close))) return null;
+  return t.slice(head[0].length, close);
+}
 /** A Teams cue identifier: `<guid>` or `<guid>/<n>-<m>`. */
 const GUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/\d+-\d+)?$/iu;
+
+/** Whether `line` is a Teams cue identifier (`<guid>`, `<guid>/<n>-<m>`) or Zoom's number. */
+export const isPlainCueId = (line: string): boolean =>
+  /^\d+$/u.test(line.trim()) || GUID_ID.test(line.trim());
 
 /** Whether `line` is a cue identifier as Zoom (a number), Teams or Webex write it. */
 export function isCueId(line: string): boolean {
   const t = line.trim();
-  return /^\d+$/u.test(t) || GUID_ID.test(t) || WEBEX_ID.test(t);
+  return /^\d+$/u.test(t) || GUID_ID.test(t) || webexLabel(t) !== null;
 }
 
 /**
@@ -64,7 +84,7 @@ export function isCueId(line: string): boolean {
  */
 export function isNextCueId(line: string, previous: string | null): boolean {
   const t = line.trim();
-  if (GUID_ID.test(t) || WEBEX_ID.test(t)) return true;
+  if (GUID_ID.test(t) || webexLabel(t) !== null) return true;
   const before = previous?.trim() ?? '';
   return /^\d{1,9}$/u.test(t) && /^\d{1,9}$/u.test(before) && Number(t) === Number(before) + 1;
 }

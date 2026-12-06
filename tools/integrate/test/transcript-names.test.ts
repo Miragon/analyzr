@@ -166,6 +166,118 @@ describe('labels that name a place, a function or an organisation', () => {
   });
 });
 
+describe('review round 2, repair: role words, apostrophes and letters', () => {
+  it('masks a person whose label shares a particle or a short word with a role, and refuses a role that is the surname (B1)', () => {
+    const der = `format: analyzr-roles/1
+speakers:
+  "Interview (Miragon)":
+    role: Moderation
+    parts: false
+  "Anna von der Heide (Nordwind Handel)":
+    role: Einkauf
+  "Jana Beispiel":
+    role: Assistenz der Geschäftsführung
+`;
+    expect(
+      masked(
+        'Danke, Anna von der Heide. Jana Beispiel gibt frei, wenn Heide nicht da ist. Genau, Anna ruft mich dann an.',
+        der,
+      ),
+    ).toBe(
+      'Danke, [Einkauf]. [Assistenz der Geschäftsführung] gibt frei, wenn [Einkauf] nicht da ist. Genau, [Einkauf] ruft mich dann an.',
+    );
+    expect(scanHolds(der, 'Anna von der Heide gibt die Bestellung frei')).toBe(true);
+    // the speaker's own role holds „der“
+    const own = rolesOf(['Anna von der Heide (Nordwind Handel)', 'Leitung der Buchhaltung']);
+    expect(masked('Danke, Anna von der Heide. Heide gibt frei.', own)).toBe(
+      'Danke, [Leitung der Buchhaltung]. [Leitung der Buchhaltung] gibt frei.',
+    );
+    // the other label shapes, and „de“ in a role („Vertrieb DE“)
+    for (const label of ['Anna von der Heide | Nordwind', 'Anna von der Heide - Nordwind Handel']) {
+      const yaml = rolesOf([label, 'Einkauf'], ['Jana Beispiel', 'Leitung der Buchhaltung']);
+      expect(masked('Anna von der Heide kommt.', yaml), label).toBe('[Einkauf] kommt.');
+    }
+    const de = rolesOf(['Peter de Vries (Nordwind)', 'Einkauf'], ['Jana Beispiel', 'Vertrieb DE']);
+    expect(masked('Peter de Vries kommt.', de)).toBe('[Einkauf] kommt.');
+    // a role that is a listed surname is refused, as before
+    const koch = rolesOf(['Anna Koch (Nordwind Handel)', 'Einkauf'], ['Jana Beispiel', 'Koch']);
+    const r = roles(koch);
+    expect(roleNameProblems(r, buildTerms(r).terms).map((p) => p.path)).toEqual([
+      'speakers[1].role',
+    ]);
+  });
+
+  it('masks a given name after „im“ and an adverb written in lower case, keeps it after an inflected adjective (B2)', () => {
+    const yaml = `format: analyzr-roles/1
+names:
+  - { name: Jana Beispiel, role: Inventurleitung }
+  - { name: Max Kowalski, role: Disposition }
+`;
+    expect(
+      masked(
+        'Die Zählliste muss im voraus Jana freigeben, die Korrektur hat im nachhinein Max bestätigt.',
+        yaml,
+      ),
+    ).toBe(
+      'Die Zählliste muss im voraus [Inventurleitung] freigeben, die Korrektur hat im nachhinein [Disposition] bestätigt.',
+    );
+    for (const adverb of ['zweifel', 'moment', 'einzelnen', 'vorfeld', 'regelfall', 'folgenden']) {
+      expect(masked(`Das klärt im ${adverb} Jana.`, yaml), adverb).toBe(
+        `Das klärt im ${adverb} [Inventurleitung].`,
+      );
+      expect(scanHolds(yaml, `Das klärt im ${adverb} Jana.`), adverb).toBe(true);
+    }
+    const mai = rolesOf(['Mai Nguyen', 'Einkauf']);
+    for (const text of ['Das kommt im Mai.', 'Das kommt im kommenden Mai.']) {
+      expect(masked(text, mai), text).toBe(text);
+    }
+  });
+
+  it('reads ´ and ` as apostrophes in labels and in the text alike (B3)', () => {
+    const spellings = ["O'Brien", 'O’Brien', 'O`Brien', 'O´Brien'];
+    for (const label of [...spellings, 'Sean O´Brien']) {
+      const yaml = rolesOf(['Interview', 'Moderation'], [label, 'Einkauf']);
+      for (const written of spellings) {
+        expect(masked(`Danke, ${written}.`, yaml), `${label} / ${written}`).toBe(
+          'Danke, [Einkauf].',
+        );
+        expect(scanHolds(yaml, `${written} bestellt die Ware`), `${label} / ${written}`).toBe(true);
+      }
+    }
+  });
+
+  it('compares ł, ı, ø, æ, œ, đ, ð and þ as German writes them (B2-fold), one way only', () => {
+    const yaml = `format: analyzr-roles/1
+speakers:
+  "Łukasz Wróbel":
+    role: Staplerfahrer
+  "Ayşe Yılmaz":
+    role: Kommissioniererin
+  "Søren Bjørnsen":
+    role: Einkauf Nord
+  "Đorđe Đukić":
+    role: Disponent
+names:
+  - { name: Ægidius Kröll, role: Fahrer }
+`;
+    for (const [text, expected] of [
+      ['Lukasz hat gesagt.', '[Staplerfahrer] hat gesagt.'],
+      ['Ayse Yilmaz kommt.', '[Kommissioniererin] kommt.'],
+      ['Yilmaz kommt.', '[Kommissioniererin] kommt.'],
+      ['Sören Björnsen kommt.', '[Einkauf Nord] kommt.'],
+      ['Djordje Djukic kommt.', '[Disponent] kommt.'],
+      ['Aegidius Kröll.', '[Fahrer].'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+      expect(scanHolds(yaml, text), text).toBe(true);
+    }
+    // the limit: a spelling that drops the umlaut or the transliteration („Soren“, „Dorde“)
+    for (const text of ['Soren Bjornsen kommt.', 'Dorde Dukic kommt.']) {
+      expect(masked(text, yaml), text).toBe(text);
+    }
+  });
+});
+
 describe('given names in noun positions (F11)', () => {
   const yaml = `format: analyzr-roles/1
 speakers:

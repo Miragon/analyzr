@@ -155,6 +155,44 @@ describe('the WebVTT reader', () => {
     });
   });
 
+  it('reads a Webex name holding a quote mark, and any other cue id before a timing, as the label (B8)', () => {
+    const quoted = [
+      'WEBVTT',
+      '',
+      '1 "Erika Mustermann" (2398401)',
+      '00:00:01.000 --> 00:00:02.000',
+      'Wer entlädt?',
+      '',
+      '2 "Johannes "Hannes" Beispiel" (2398402)',
+      '00:00:03.000 --> 00:00:04.000',
+      'Das mache ich.',
+      '',
+    ].join('\n');
+    expect(units(quoted)).toEqual([
+      { label: 'Erika Mustermann', via: 'id', text: 'Wer entlädt?', start: '00:00:01' },
+      { label: 'Johannes "Hannes" Beispiel', via: 'id', text: 'Das mache ich.', start: '00:00:03' },
+    ]);
+    expect(vttTurns(quoted, ROLES).unmapped).toEqual(['Johannes "Hannes" Beispiel']);
+    // a cue id that is neither a number nor Teams' GUID names the speaker; a NOTE line does not
+    const named = [
+      'WEBVTT',
+      '',
+      'Erika Mustermann',
+      '00:00:01.000 --> 00:00:02.000',
+      'Wer entlädt?',
+      '',
+      'Otto Normalverbraucher',
+      '00:00:03.000 --> 00:00:04.000',
+      'Das mache ich.',
+      '',
+    ].join('\n');
+    expect(units(named).map((u) => [u.label, u.text])).toEqual([
+      ['Erika Mustermann', 'Wer entlädt?'],
+      ['Otto Normalverbraucher', 'Das mache ich.'],
+    ]);
+    expect(vttTurns(named, ROLES).unmapped).toEqual(['Otto Normalverbraucher']);
+  });
+
   it('gives a Webex cue to its id line’s speaker, also when its text starts `Word:` (a notSpeaker or no candidate)', () => {
     const webex = (...cues: [string, string][]) =>
       `WEBVTT\n\n${cues.map(([who, line], i) => `${i + 1} "${who}" (${2398400 + i})\n00:00:0${i * 2 + 1}.000 --> 00:00:0${i * 2 + 2}.500\n${line}\n`).join('\n')}`;

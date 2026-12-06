@@ -38,6 +38,7 @@ import {
   allCaps,
   cleanLabel,
   GENERIC_WORDS,
+  isFunctionWord,
   isOneWordName,
   isPlace,
   labelNames,
@@ -131,11 +132,21 @@ const partTerm = (part: string, given: boolean, token: string, entry: string): T
   length: part.length,
 });
 
-/** The words of the role file's roles (`nameKey`): a label's side holding one names no person. */
+/**
+ * The words of the role file's roles that name a function (`nameKey`, `labels.ts`
+ * `isFunctionWord`): a label's side holding one is a department, no person („Max Mustermann |
+ * Disposition Nordwind“). A role's other words („der“ of „Assistenz der Geschäftsführung“, „DE“
+ * of „Vertrieb DE“, „Koch“) never keep a side that looks like a name from being masked; when the
+ * side is a name, the role check then refuses a role holding its word.
+ */
 export function roleWordsOf(roles: Roles): Set<string> {
   return new Set(
     [...roles.speakers.map((s) => s.role), ...roles.names.map((n) => n.role)].flatMap((r) =>
-      r === null ? [] : wordsOf(r).map((w) => nameKey(w.value)),
+      r === null
+        ? []
+        : wordsOf(r)
+            .filter((w) => isFunctionWord(w.value))
+            .map((w) => nameKey(w.value)),
     ),
   );
 }
@@ -299,7 +310,33 @@ export const NOUN_MARKERS: readonly string[] = [
  */
 const NO_NOUN_AFTER: ReadonlyMap<string, readonly string[]> = new Map([
   ['zum', ['einen', 'anderen']],
-  ['im', ['übrigen', 'wesentlichen', 'allgemeinen', 'grunde']],
+  [
+    'im',
+    [
+      'übrigen',
+      'wesentlichen',
+      'allgemeinen',
+      'grunde',
+      'einzelnen',
+      'folgenden',
+      'besonderen',
+      'voraus',
+      'vorhinein',
+      'nachhinein',
+      'vorfeld',
+      'zweifel',
+      'moment',
+      'regelfall',
+      'normalfall',
+      'prinzip',
+      'schnitt',
+      'durchschnitt',
+      'endeffekt',
+      'anschluss',
+      'nachgang',
+      'gegenteil',
+    ],
+  ],
 ]);
 const NO_NOUN_WORDS: readonly string[] = [
   'bisschen',
@@ -350,11 +387,18 @@ export const inNounPosition = (text: string, words: readonly Word[], i: number):
 
 /**
  * Whether the part `t` at word `i` is a noun, not a name: a surname part in any noun position, a
- * given name only after „im“ or „ins“ ({@link PLACE_MARKERS}).
+ * given name only right after „im“ or „ins“ ({@link PLACE_MARKERS}) or after one between them
+ * that is an inflected adjective („im kommenden Mai“, „ins neue Jan-Lager“), never after an
+ * adverb in lower case („im voraus Jana“, „im zweifel Erika“: {@link NO_NOUN_AFTER} or no ending
+ * of an adjective).
  */
 function nounAt(t: Term, text: string, words: readonly Word[], i: number): boolean {
   const marker = nounMarkerAt(text, words, i);
-  return marker !== null && (!t.given || PLACE_MARKERS.includes(marker));
+  if (marker === null) return false;
+  if (!t.given) return true;
+  if (!PLACE_MARKERS.includes(marker)) return false;
+  const prev = lower((words[i - 1] as Word).value);
+  return PLACE_MARKERS.includes(prev) || /(?:e|en|em|er|es)$/u.test(prev);
 }
 
 /** Name parts that are also abbreviations before a quantity („Max. 3 Tage“, „Min. 50“). */
