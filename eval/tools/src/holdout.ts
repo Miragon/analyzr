@@ -11,18 +11,20 @@
 // procedure, agent, llmModel, landscape), a live gate's number of runs, each
 // gate's status (pass, fail or incomplete) without its value, and the fixed
 // headline ratios of its report, each rounded down to a bucket of five points
-// ({@link bucket}). Nothing else: no other count, no per-type, per-tag,
-// per-class, per-variant detail or per-item row or list, no unbucketed ratio
-// or denominator, no what-if row, no live-gate or baseline number, no note
-// with numbers. Gates and exit codes are decided on the full scores; only
-// what is rendered changes. Dev landscapes and recordings render as before.
+// ({@link bucket}) and shown only over at least {@link MIN_HEADLINE_ITEMS}
+// items per denominator ({@link headlineBucket}). Nothing else: no other
+// count, no per-type, per-tag, per-class, per-variant detail or per-item row
+// or list, no unbucketed ratio or denominator, no what-if row, no live-gate or
+// baseline number, no note with numbers. Gates and exit codes are decided on
+// the full scores; only what is rendered changes. Dev landscapes and
+// recordings render as before.
 import type { LandscapeDescriptive, VariantName } from './descriptive-score.ts';
 import type { LiveGate } from './live-gate.ts';
 import type { PlacementLiveGate } from './placement-live-gate.ts';
 import type { PlacementReplayScore } from './placements-replay.ts';
-import type { PlacementScore } from './placements-score.ts';
-import type { ReplayScore } from './replay-score.ts';
-import type { LandscapeScore } from './score.ts';
+import { scoredPlacements, type PlacementScore } from './placements-score.ts';
+import { scoredProposals, type ReplayScore } from './replay-score.ts';
+import { scoredPairs, type LandscapeScore } from './score.ts';
 
 // ------------------------------------------------------------------ buckets
 
@@ -50,6 +52,32 @@ export function bucket(ratio: number | null): Bucket | null {
 /** A bucket as Markdown and the consoles show it, `80–85 %`; `–` for `null`. */
 export function formatBucket(b: Bucket | null): string {
   return b === null ? '–' : `${Math.round(b.from * 100)}–${Math.round(b.to * 100)} %`;
+}
+
+// ------------------------------------------------------------ minimum items
+
+/**
+ * The least number of items each denominator of a headline ratio must count
+ * for the ratio to show its bucket; below, it shows `null` („–“), as a ratio
+ * without a denominator does. A bucket of five points over n / d spans d / 20
+ * possible numerators: from 40 on every bucket holds at least two, below a
+ * bucket can hold a single one (at d = 20 all but the top one do), and some
+ * denominators are public (the golden files' sizes are in the docs, the rule
+ * tier's acceptances follow from the models), so such a bucket would give the
+ * exact count away. F1 needs both precision's and recall's denominators at 40
+ * or more.
+ */
+export const MIN_HEADLINE_ITEMS = 40;
+
+/** A headline ratio and the denominator(s) it is computed over (F1: precision's and recall's). */
+export interface HeadlineRatio {
+  ratio: number | null;
+  of: readonly [number, ...number[]];
+}
+
+/** The bucket of a headline ratio; `null` when a denominator counts fewer than {@link MIN_HEADLINE_ITEMS} items. */
+export function headlineBucket(r: HeadlineRatio): Bucket | null {
+  return r.of.every((d) => d >= MIN_HEADLINE_ITEMS) ? bucket(r.ratio) : null;
 }
 
 // ---------------------------------------------------------------- headlines
@@ -103,11 +131,15 @@ export const PLACEMENT_REPLAY_HEADLINES = {
   trapRate: 'trap rate',
 } as const;
 
-function headline<H extends Headlines>(keys: H, ratios: { [K in keyof H]: number | null }): Headline<H> {
+/** The buckets of a report's headline ratios, each from its ratio and denominators ({@link headlineBucket}). */
+function headline<H extends Headlines>(keys: H, ratios: { [K in keyof H]: HeadlineRatio }): Headline<H> {
   const out = {} as Headline<H>;
-  for (const k of Object.keys(keys) as Array<keyof H>) out[k] = bucket(ratios[k]);
+  for (const k of Object.keys(keys) as Array<keyof H>) out[k] = headlineBucket(ratios[k]);
   return out;
 }
+
+/** n / d over d items; `null` without items. */
+const over = (n: number, d: number): HeadlineRatio => ({ ratio: d === 0 ? null : n / d, of: [d] });
 
 // -------------------------------------------------------------------- views
 
@@ -132,19 +164,23 @@ export interface CandidatesHoldoutView {
 
 /** A holdout landscape of eval:candidates. */
 export function candidatesHoldoutView(s: LandscapeScore): CandidatesHoldoutView {
+  // Recall and coverage run over the expected must_link entries.
   const mustLink = s.counts.expected.must_link;
+  const { keyLexical, baseline } = s.systems;
   return {
     name: s.name,
     split: 'holdout',
     status: status(s.pass),
     gates: s.gates.map((g) => ({ id: g.id, title: g.title, status: status(g.pass) })),
     headline: headline(CANDIDATES_HEADLINES, {
-      rulePrecision: s.ruleTier.precision,
+      // Over the rule tier's accepted relations.
+      rulePrecision: { ratio: s.ruleTier.precision, of: [s.ruleTier.accepted] },
       // The gate's ratio: must_link entries among rules ∪ candidates.
-      mustLinkInCandidates: mustLink === 0 ? null : (mustLink - s.mustLinkMissed.length) / mustLink,
-      mustLinkInKeyLexical: s.systems.keyLexical.recall,
-      baselineRecall: s.systems.baseline.recall,
-      baselinePrecision: s.systems.baseline.precision,
+      mustLinkInCandidates: over(mustLink - s.mustLinkMissed.length, mustLink),
+      mustLinkInKeyLexical: { ratio: keyLexical.recall, of: [mustLink] },
+      baselineRecall: { ratio: baseline.recall, of: [mustLink] },
+      // Over the baseline's scored pairs (may_link is neutral).
+      baselinePrecision: { ratio: baseline.precision, of: [scoredPairs(baseline)] },
     }),
   };
 }
@@ -160,17 +196,19 @@ export interface PlacementsHoldoutView {
 /** A holdout landscape of eval:placements. */
 export function placementsHoldoutView(s: PlacementScore): PlacementsHoldoutView {
   const b = s.systems.baseline;
+  const noVotes = s.systems.baselineNoVotes;
   return {
     name: s.name,
     split: 'holdout',
     status: status(s.pass),
     gates: s.gates.map((g) => ({ id: g.id, title: g.title, status: status(g.pass) })),
+    // Recall over the golden processes, precision over the scored top-1 proposals.
     headline: headline(PLACEMENTS_HEADLINES, {
-      baselineRecallAt1: b.leaf.at1?.recall ?? null,
-      baselineRecallAt3: b.leaf.at3?.recall ?? null,
-      baselinePrecisionAt1: b.leaf.at1?.precision ?? null,
-      baselineAreaRecallAt1: b.area.at1?.recall ?? null,
-      noVotesRecallAt1: s.systems.baselineNoVotes.leaf.at1?.recall ?? null,
+      baselineRecallAt1: { ratio: b.leaf.at1?.recall ?? null, of: [b.leaf.processes] },
+      baselineRecallAt3: { ratio: b.leaf.at3?.recall ?? null, of: [b.leaf.processes] },
+      baselinePrecisionAt1: { ratio: b.leaf.at1?.precision ?? null, of: [b.leaf.at1 ? scoredPlacements(b.leaf.at1) : 0] },
+      baselineAreaRecallAt1: { ratio: b.area.at1?.recall ?? null, of: [b.area.processes] },
+      noVotesRecallAt1: { ratio: noVotes.leaf.at1?.recall ?? null, of: [noVotes.leaf.processes] },
     }),
   };
 }
@@ -183,15 +221,15 @@ export interface DescriptiveHoldoutView {
 
 /** A holdout landscape of eval:descriptive (no gates: report only). */
 export function descriptiveHoldoutView(l: LandscapeDescriptive): DescriptiveHoldoutView {
-  const of = (n: number, d: number): number | null => (d === 0 ? null : n / d);
   return {
     name: l.name,
     split: 'holdout',
     variants: l.variants.map((v) => ({
       variant: v.variant,
+      // Coverage over the expected must_link entries.
       headline: headline(DESCRIPTIVE_HEADLINES, {
-        mustLinkInCandidates: of(v.mustLink.covered, v.mustLink.total),
-        mustLinkInRuleTier: of(v.mustLink.rules, v.mustLink.total),
+        mustLinkInCandidates: over(v.mustLink.covered, v.mustLink.total),
+        mustLinkInRuleTier: over(v.mustLink.rules, v.mustLink.total),
       }),
     })),
   };
@@ -222,13 +260,16 @@ export interface ReplayHoldoutView extends RecordingLabel {
 
 /** A relations recording on a holdout landscape (eval:replay, eval:live). */
 export function replayHoldoutView(s: ReplayScore): ReplayHoldoutView {
+  const o = s.overall;
+  // Precision over the scored proposals (may_link is neutral), recall over the expected must_link entries.
+  const proposals = scoredProposals(o, s.closedWorld);
   return {
     ...labelOf(s),
     headline: headline(REPLAY_HEADLINES, {
-      precision: s.overall.precision,
-      recall: s.overall.recall,
-      f1: s.overall.f1,
-      recallWithRules: s.withRules.recall,
+      precision: { ratio: o.precision, of: [proposals] },
+      recall: { ratio: o.recall, of: [o.mustLink] },
+      f1: { ratio: o.f1, of: [proposals, o.mustLink] },
+      recallWithRules: { ratio: s.withRules.recall, of: [s.withRules.mustLink] },
     }),
   };
 }
@@ -240,16 +281,20 @@ export interface PlacementReplayHoldoutView extends RecordingLabel {
 /** A placement recording on a holdout landscape (eval:replay, eval:live); no baseline rows. */
 export function placementReplayHoldoutView(s: PlacementReplayScore): PlacementReplayHoldoutView {
   const n = s.numbers;
+  const { leaf, area } = s.system;
+  // Precision over the scored placements (may and coarse are neutral), recall over the golden
+  // processes, the trap rate over the processes with a must_not.
+  const placements = scoredPlacements(leaf.all);
   return {
     ...labelOf(s),
     headline: headline(PLACEMENT_REPLAY_HEADLINES, {
-      precision: n.precision,
-      recall: n.recall,
-      recallAt1: n.recallAt1,
-      recallAt3: n.recallAt3,
-      areaRecallAt1: n.areaRecallAt1,
-      f1: n.f1,
-      trapRate: n.trapRate,
+      precision: { ratio: n.precision, of: [placements] },
+      recall: { ratio: n.recall, of: [leaf.processes] },
+      recallAt1: { ratio: n.recallAt1, of: [leaf.processes] },
+      recallAt3: { ratio: n.recallAt3, of: [leaf.processes] },
+      areaRecallAt1: { ratio: n.areaRecallAt1, of: [area.processes] },
+      f1: { ratio: n.f1, of: [placements, leaf.processes] },
+      trapRate: { ratio: n.trapRate, of: [leaf.withTraps] },
     }),
   };
 }
@@ -300,14 +345,16 @@ export function viewOf<T extends { split: string }, V>(s: T, view: (s: T) => V):
 
 /** What a holdout landscape's section says in place of everything it leaves out (no numbers). */
 export const HOLDOUT_NOTE =
-  'holdout: only the gate status and the headline ratios, rounded down to ranges of five points ' +
-  '(eval/README.md, holdout hygiene)';
+  'holdout: only the gate status and the headline ratios, rounded down to ranges of five points, ' +
+  '„–“ over too few items (eval/README.md, holdout hygiene)';
 /** The same for a section without gates: a recording on a holdout landscape, eval:descriptive. */
 export const RATIOS_HOLDOUT_NOTE =
-  'holdout: only the headline ratios, rounded down to ranges of five points (eval/README.md, holdout hygiene)';
+  'holdout: only the headline ratios, rounded down to ranges of five points, „–“ over too few items ' +
+  '(eval/README.md, holdout hygiene)';
 /** Below a table with holdout rows. */
 export const HOLDOUT_ROWS_NOTE =
-  'Holdout rows show the headline ratios as ranges of five points and no counts (eval/README.md, holdout hygiene).';
+  'Holdout rows show the headline ratios as ranges of five points („–“ over too few items) and no counts ' +
+  '(eval/README.md, holdout hygiene).';
 /** What a holdout live gate shows. */
 export const LIVE_GATE_HOLDOUT_NOTE = 'Holdout gates show their status and runs only (eval/README.md, holdout hygiene).';
 /** What the auto-accept what-if says for a holdout recording. */

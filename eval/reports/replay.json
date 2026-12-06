@@ -1786,34 +1786,13 @@
         "landscape": "stadtwerke-auental",
         "split": "holdout",
         "headline": {
-          "precision": {
-            "from": 0.65,
-            "to": 0.7
-          },
-          "recall": {
-            "from": 0.55,
-            "to": 0.6
-          },
-          "recallAt1": {
-            "from": 0.55,
-            "to": 0.6
-          },
-          "recallAt3": {
-            "from": 0.55,
-            "to": 0.6
-          },
-          "areaRecallAt1": {
-            "from": 0.85,
-            "to": 0.9
-          },
-          "f1": {
-            "from": 0.6,
-            "to": 0.65
-          },
-          "trapRate": {
-            "from": 0,
-            "to": 0.05
-          }
+          "precision": null,
+          "recall": null,
+          "recallAt1": null,
+          "recallAt3": null,
+          "areaRecallAt1": null,
+          "f1": null,
+          "trapRate": null
         }
       }
     ],

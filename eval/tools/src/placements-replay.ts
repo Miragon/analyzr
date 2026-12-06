@@ -156,16 +156,18 @@ const sorted = (r: Record<string, number>): Record<string, number> =>
   Object.fromEntries(Object.entries(r).sort(([a], [b]) => byCodePoint(a, b)));
 
 /**
- * The placement lines of a recording file.
+ * The placement lines of a recording file. On a holdout landscape the error
+ * names no line (holdout.ts: no position in a holdout recording is printed).
  *
  * @throws {NotComparableError} if a line worked on another chain than the golden one
  */
-function placementLines(file: RecordingFile, contentHash: string): PlacementRecordingLine[] {
+function placementLines(file: RecordingFile, contentHash: string, split: 'dev' | 'holdout'): PlacementRecordingLine[] {
   const lines = file.lines.filter(isPlacementLine);
   for (const [i, line] of lines.entries()) {
     if (line.valueChain.contentHash !== contentHash) {
+      const which = split === 'holdout' ? 'a line' : `line ${i + 1}`;
       throw new NotComparableError(
-        `${file.path}: not comparable (edited chain): line ${i + 1} worked on r${line.valueChain.rev} with content ` +
+        `${file.path}: not comparable (edited chain): ${which} worked on r${line.valueChain.rev} with content ` +
           `hash ${line.valueChain.contentHash.slice(0, 12)}…, the golden chain has ${contentHash.slice(0, 12)}…`,
       );
     }
@@ -212,7 +214,7 @@ export function scorePlacementRecording(
   file: RecordingFile,
   run: PlacementRun,
 ): PlacementReplayScore {
-  const lines = placementLines(file, run.golden.contentHash);
+  const lines = placementLines(file, run.golden.contentHash, run.split);
   const outcomes: Record<string, number> = {};
   const invalid: Record<string, number> = {};
   let total = 0;

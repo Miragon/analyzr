@@ -336,8 +336,8 @@ Reported like `eval:candidates`: precision, recall and F1 overall, per tag and
 per landscape, separately at level 0 (the top-level area of the proposed step)
 and at the leaf, the trap hit rate, and the steps that attracted wrong proposals
 (per-item lists for the dev landscape only; a holdout landscape shows its gate
-status and headline ratios rounded down to ranges of five points, eval/README.md
-„Holdout headline view“). At level 0, the trap rate
+status and headline ratios rounded down to ranges of five points, each only over
+at least 40 items, eval/README.md „Holdout headline view“). At level 0, the trap rate
 runs over the processes with a top-level must_not, since a trap on a sub-step
 does not cover its area.
 A `may` that a reviewer keeps rejecting, or a `must` that agents consistently

@@ -3584,26 +3584,11 @@
         }
       ],
       "headline": {
-        "baselineRecallAt1": {
-          "from": 0.4,
-          "to": 0.45
-        },
-        "baselineRecallAt3": {
-          "from": 0.7,
-          "to": 0.75
-        },
-        "baselinePrecisionAt1": {
-          "from": 0.5,
-          "to": 0.55
-        },
-        "baselineAreaRecallAt1": {
-          "from": 0.9,
-          "to": 0.95
-        },
-        "noVotesRecallAt1": {
-          "from": 0.55,
-          "to": 0.6
-        }
+        "baselineRecallAt1": null,
+        "baselineRecallAt3": null,
+        "baselinePrecisionAt1": null,
+        "baselineAreaRecallAt1": null,
+        "noVotesRecallAt1": null
       }
     }
   ]

@@ -1,8 +1,9 @@
 // Checks of a rendered holdout entry that report shapes, never values (the
 // real holdout's numbers must not reach a test's output either): the key
-// paths of a JSON entry, how many of its numbers are neither a bucket bound
-// nor a public count, and how many Markdown or console lines hold a digit
-// outside a range („80–85 %“) and the labels a test allows.
+// paths of a JSON entry (a headline ratio as one path, whether it shows its
+// bucket or `null` over too few items), how many of its numbers are neither a
+// bucket bound nor a public count, and how many Markdown or console lines hold
+// a digit outside a range („80–85 %“) and the labels a test allows.
 
 /** Every leaf of `x` as [path, value]; array items as `[]`. */
 function leaves(x: unknown, at = '', out: Array<[string, unknown]> = []): Array<[string, unknown]> {
@@ -13,9 +14,34 @@ function leaves(x: unknown, at = '', out: Array<[string, unknown]> = []): Array<
   return out;
 }
 
-/** The sorted key paths of the leaves of `x` (names only). */
+/** A headline ratio's bucket: exactly `{from, to}`, both numbers. */
+const isBucket = (v: unknown): boolean =>
+  v !== null &&
+  typeof v === 'object' &&
+  !Array.isArray(v) &&
+  Object.keys(v).sort().join() === 'from,to' &&
+  Object.values(v).every((n) => typeof n === 'number');
+
+function paths(x: unknown, at: string, out: Set<string>): Set<string> {
+  if (Array.isArray(x)) for (const v of x) paths(v, `${at}[]`, out);
+  else if (x !== null && typeof x === 'object') {
+    for (const [k, v] of Object.entries(x)) {
+      const p = at === '' ? k : `${at}.${k}`;
+      // A headline ratio is one path: its bucket, or `null` (hidden: no or too few items).
+      if (/(^|\.)headline$/.test(at) && (v === null || isBucket(v))) out.add(p);
+      else paths(v, p, out);
+    }
+  } else out.add(at);
+  return out;
+}
+
+/**
+ * The sorted key paths of the leaves of `x` (names only); a headline ratio,
+ * a bucket `{from, to}` or `null`, is one path `headline.<key>`, so a key
+ * list does not tell a shown ratio from a hidden one.
+ */
 export function keyPaths(x: unknown): string[] {
-  return [...new Set(leaves(x).map(([p]) => p))].sort();
+  return [...paths(x, '', new Set())].sort();
 }
 
 const isBound = (n: number): boolean => n >= 0 && n <= 1 && Math.abs(n * 20 - Math.round(n * 20)) < 1e-9;
@@ -61,9 +87,9 @@ export function sectionLines(md: string, name: string): string[] {
   return out;
 }
 
-const bounds = (keys: readonly string[]): string[] => keys.flatMap((k) => [`headline.${k}.from`, `headline.${k}.to`]);
+const ratios = (keys: readonly string[]): string[] => keys.map((k) => `headline.${k}`);
 const gated = (headlines: readonly string[]): string[] =>
-  ['gates[].id', 'gates[].status', 'gates[].title', ...bounds(headlines), 'name', 'split', 'status'].sort();
+  ['gates[].id', 'gates[].status', 'gates[].title', ...ratios(headlines), 'name', 'split', 'status'].sort();
 const LABEL_KEYS = ['agent', 'file', 'landscape', 'llmModel', 'procedure', 'split'];
 
 /** The key paths of a holdout entry per report and list: the allow-lists of holdout.ts, written out. */
@@ -73,13 +99,13 @@ export const HOLDOUT_KEYS = {
   descriptive: [
     'name',
     'split',
-    ...bounds(['mustLinkInCandidates', 'mustLinkInRuleTier']).map((k) => `variants[].${k}`),
+    ...ratios(['mustLinkInCandidates', 'mustLinkInRuleTier']).map((k) => `variants[].${k}`),
     'variants[].variant',
   ].sort(),
-  replay: [...LABEL_KEYS, ...bounds(['precision', 'recall', 'f1', 'recallWithRules'])].sort(),
+  replay: [...LABEL_KEYS, ...ratios(['precision', 'recall', 'f1', 'recallWithRules'])].sort(),
   placementReplay: [
     ...LABEL_KEYS,
-    ...bounds(['precision', 'recall', 'recallAt1', 'recallAt3', 'areaRecallAt1', 'f1', 'trapRate']),
+    ...ratios(['precision', 'recall', 'recallAt1', 'recallAt3', 'areaRecallAt1', 'f1', 'trapRate']),
   ].sort(),
   liveGate: ['landscape', 'llmModel', 'procedure', 'runs', 'split', 'status'],
   whatIf: LABEL_KEYS,

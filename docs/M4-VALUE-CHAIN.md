@@ -661,8 +661,8 @@ landscape. **Holdout hygiene** (since 2026-12-06, owner decision 33 refined „N
 it replaces the aggregate rendering with per-tag rows for tags of at least 5 processes): for a
 landscape of split `holdout`, the report (Markdown and JSON) and the console show the landscape
 id, each gate's status (no value or target) and five headline ratios rounded down to ranges of
-five points: `baseline-prefix/1` recall@1, recall@3, precision@1 and area recall@1 with votes,
-and recall@1 without votes. No count, no per-item list, no rule-tier numbers, no per-tag rows
+five points, each only over at least 40 items (else „–“): `baseline-prefix/1` recall@1, recall@3,
+precision@1 and area recall@1 with votes, and recall@1 without votes. No count, no per-item list, no rule-tier numbers, no per-tag rows
 ([eval/README.md, holdout headline view](../eval/README.md#holdout-headline-view)); the gates
 still decide on the full score.
 

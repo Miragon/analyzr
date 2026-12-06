@@ -21,7 +21,7 @@ import {
   type PlacementGateBaselines,
   type PlacementGateInput,
 } from '../src/placement-live-gate.ts';
-import { RATIOS_HOLDOUT_NOTE, bucket, formatBucket, isHoldout, placementReplayHoldoutView } from '../src/holdout.ts';
+import { RATIOS_HOLDOUT_NOTE, isHoldout, placementReplayHoldoutView } from '../src/holdout.ts';
 import { placementReplayView, placementScoreLine, renderPlacementReplaySections } from '../src/placements-replay-report.ts';
 import {
   NotComparableError,
@@ -219,7 +219,19 @@ test('refuses a recording on an edited chain: not comparable', () => {
   assert.throws(
     () => scorePlacementRecording(f, run()),
     (err: unknown) =>
-      err instanceof NotComparableError && /not comparable \(edited chain\): line 2 worked on r2/.test(err.message),
+      err instanceof NotComparableError &&
+      err.message ===
+        `${f.path}: not comparable (edited chain): line 2 worked on r2 with content hash ffffffffffff…, ` +
+          'the golden chain has 000000000000…',
+  );
+  // A holdout recording: the same message without the line (file, revision and reason only).
+  assert.throws(
+    () => scorePlacementRecording(f, run('holdout')),
+    (err: unknown) =>
+      err instanceof NotComparableError &&
+      err.message ===
+        `${f.path}: not comparable (edited chain): a line worked on r2 with content hash ffffffffffff…, ` +
+          'the golden chain has 000000000000…',
   );
 });
 
@@ -234,9 +246,8 @@ test('a holdout recording is scored in full and renders as its headline view', (
   const v = placementReplayHoldoutView(s);
   assert.deepEqual(keyPaths(v), RECORDING_KEYS);
   assert.equal(strayNumbers(v), 0);
-  // 0 of 4 musts at rank 1; the one placement a trap, 1 of 2 processes with a top-level must_not.
-  assert.deepEqual(v.headline.recallAt1, bucket(0));
-  assert.deepEqual(v.headline.trapRate, bucket(0.5));
+  // 4 processes, 1 scored placement, 2 processes with a must_not: too few items, every ratio „–“.
+  assert.ok(Object.values(v.headline).every((b) => b === null));
   const baselines = [placementBaselines('synthetic', run('holdout'))];
   const gates = placementLiveGates([s], baselines);
   // A must_not at 0.9 fails the gate on the full score; the view shows the status and the runs.
@@ -254,19 +265,16 @@ test('a holdout recording is scored in full and renders as its headline view', (
   const md = renderPlacementReplaySections(view).join('\n\n');
   assert.ok(md.includes(`_${RATIOS_HOLDOUT_NOTE}._`));
   assert.ok(md.includes('| analyzr-placements@9.9.9 / synthetic / model-x | holdout | fail | 1 | – | – | – | – | – | – | – |'));
-  assert.ok(md.includes('| trap rate | 50–55 % |'));
+  assert.ok(md.includes('| trap rate | – |'));
   for (const hidden of ['m/p1#P1', '### Traps', '| with votes |', ': fail:']) {
     assert.ok(!md.includes(hidden), hidden);
   }
   const label = /analyzr-placements@9\.9\.9[^|]*synthetic(\.jsonl)?|claude-code-1|recall@[13]|\bF1\b/g;
   const lines = sectionLines(md, 'synthetic').filter((l) => !l.startsWith('| analyzr-placements@9.9.9 / synthetic / model-x |'));
   assert.equal(strayDigitLines(lines, [label]), 0);
-  const n = s.numbers;
-  const r = (x: number | null) => formatBucket(bucket(x));
   assert.equal(
     placementScoreLine(v),
-    `${s.file}: holdout; precision ${r(n.precision)}, recall ${r(n.recall)}, recall@1 ${r(n.recallAt1)}, ` +
-      `recall@3 ${r(n.recallAt3)}, area recall@1 ${r(n.areaRecallAt1)}, F1 ${r(n.f1)}, trap rate 50–55 %`,
+    `${s.file}: holdout; precision –, recall –, recall@1 –, recall@3 –, area recall@1 –, F1 –, trap rate –`,
   );
 });
 

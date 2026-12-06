@@ -723,23 +723,46 @@ function fixtureLandscape(split: 'dev' | 'holdout' = 'holdout'): LandscapeDescri
 
 const range = (from: number, to: number) => ({ from, to });
 
+/** The fixture with twice its must_link entries (40): the same ratios over enough items to show their buckets. */
+function twice(l: LandscapeDescriptive): LandscapeDescriptive {
+  return {
+    ...l,
+    variants: l.variants.map((v) => ({
+      ...v,
+      mustLink: {
+        total: 2 * v.mustLink.total,
+        covered: 2 * v.mustLink.covered,
+        keyLexical: 2 * v.mustLink.keyLexical,
+        rules: 2 * v.mustLink.rules,
+      },
+    })),
+  };
+}
+
 test('a holdout landscape: the headline ratios per variant, rounded down to five points, nothing else', () => {
-  const v = descriptiveHoldoutView(fixtureLandscape());
+  // Over 20 must_link entries every ratio is hidden (holdout.ts, MIN_HEADLINE_ITEMS).
+  assert.ok(
+    descriptiveHoldoutView(fixtureLandscape()).variants.every(
+      (x) => x.headline.mustLinkInCandidates === null && x.headline.mustLinkInRuleTier === null,
+    ),
+  );
+  const holdout = twice(fixtureLandscape());
+  const v = descriptiveHoldoutView(holdout);
   assert.deepEqual(v, {
     name: 'fixture-holdout',
     split: 'holdout',
     variants: [
-      // 20/20 and 12/20.
+      // 40/40 and 24/40.
       { variant: 'baseline', headline: { mustLinkInCandidates: range(0.95, 1), mustLinkInRuleTier: range(0.6, 0.65) } },
-      // 19/20 and 13/20.
+      // 38/40 and 26/40.
       { variant: 'engine-stripped', headline: { mustLinkInCandidates: range(0.95, 1), mustLinkInRuleTier: range(0.65, 0.7) } },
-      // 12/20 and 3/20.
+      // 24/40 and 6/40.
       { variant: 'descriptive', headline: { mustLinkInCandidates: range(0.6, 0.65), mustLinkInRuleTier: range(0.15, 0.2) } },
     ],
   });
   // The view replaces only holdout landscapes.
   const dev = { ...fixtureLandscape('dev'), name: 'fixture-dev' };
-  const report = { variants: [], budgetBytes: 1, assumptions: [], factsEffects: [], landscapes: [dev, fixtureLandscape()] };
+  const report = { variants: [], budgetBytes: 1, assumptions: [], factsEffects: [], landscapes: [dev, holdout] };
   const view = descriptiveView(report);
   assert.equal(view.landscapes[0], dev);
   assert.deepEqual(view.landscapes[1], v);

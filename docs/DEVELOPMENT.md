@@ -1371,7 +1371,7 @@ apart from the version (the M3 claim input changed only the recorded `input.byte
 `0.2.0` with judge each pair once, with the same scores but each pair judged in one task: on
 `nordwind-handel` 48 proposals instead of 96 (48 of them `duplicate` before) and 150 no-links
 instead of 256, nothing withdrawn, `uncovered` 0 (under `0.1.0` the simulation agent judged 154
-pairs on `nordwind-handel` and 121 on `stadtwerke-auental` twice). The `0.1.0` folder is
+pairs on `nordwind-handel` twice). The `0.1.0` folder is
 removed; no live run of `0.1.0` exists. The test reads the version from `@analyzr/procedures`. After
 an intended change to the policy, the candidates, the claim input, the procedure version or the
 corpus, regenerate them with `pnpm --filter @analyzr/server exec vitest run
@@ -1640,7 +1640,7 @@ step 2 `model-impact.ts`, the chain's part of a dry run) and the use cases
   46.9 %, 57.7 %, 62.5 %, 56.3 %. The level-0 trap rate runs over the processes with a top-level
   must_not (dev: 3 of the 24 with a must_not). The report lists items for the dev landscape only;
   a holdout landscape shows its gate status and the five baseline ratios of the summary row
-  rounded down to ranges of five points ([holdout headline view](../eval/README.md#holdout-headline-view);
+  rounded down to ranges of five points, each only over at least 40 items ([holdout headline view](../eval/README.md#holdout-headline-view);
   since 2026-12-06, replacing the M4 tag-row exception). The analyzr rules check of the golden chains is a server unit test
   (`value-chain-golden.test.ts`, in `pnpm test`). `scorePlacementProposals` is the API M4b's
   `eval:replay` scores recorded placement submissions with.
@@ -4737,9 +4737,10 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   pairs that only the `compatible` basis reaches). `eval/tools/test/candidates.test.ts` runs the
   gate and unit-tests the scorer. Every eval report and console shows a holdout landscape and its
   recordings through the headline view of `eval/tools/src/holdout.ts` (gate status, run counts,
-  headline ratios rounded down to ranges of five points; [eval/README.md](../eval/README.md#holdout-headline-view)):
-  `eval/tools/test/holdout.test.ts` tests the buckets and runs a copy of the dev landscape marked
-  holdout through every report; each report's tests, `live.test.ts` and `live-placements.test.ts`
+  headline ratios rounded down to ranges of five points, each only over at least 40 items per
+  denominator, else „–“; [eval/README.md](../eval/README.md#holdout-headline-view)):
+  `eval/tools/test/holdout.test.ts` tests the buckets and that minimum for every view (39 items
+  hidden, 40 shown) and runs a copy of the dev landscape marked holdout through every report; each report's tests, `live.test.ts` and `live-placements.test.ts`
   check the holdout entries' keys, numbers and digits, and that a failing holdout gate still fails
   the command (on the real holdout printing key names and PASS/FAIL only).
 - `pnpm eval:descriptive` (M6 S3a; `eval/tools/src/descriptive.ts`, `descriptive-context.ts`,

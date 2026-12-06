@@ -269,10 +269,10 @@ test('eval:live on a holdout placement run: status, runs and headline ranges onl
     const first = await live(args, fakeServer(submission(perfect), REV1, golden).fetch, dir);
     assert.equal(first.err, '');
     assert.equal(first.code, 0);
+    // The dev chain's 32 processes are fewer than 40 items: every ratio „–“ (holdout.ts, MIN_HEADLINE_ITEMS).
     assert.deepEqual(first.out.split('\n'), [
       `${path.join('rec', rel)}: recorded from project ${PROJECT}`,
-      `${rel}: holdout; precision 95–100 %, recall 95–100 %, recall@1 95–100 %, recall@3 95–100 %, area recall@1 95–100 %, ` +
-        'F1 95–100 %, trap rate 0–5 %',
+      `${rel}: holdout; precision –, recall –, recall@1 –, recall@3 –, area recall@1 –, F1 –, trap rate –`,
       `placement live gate ${label} (holdout): INCOMPLETE; 1 run (holdout: status and runs only)`,
       '',
     ]);

@@ -191,7 +191,9 @@ test('fails the gates on a wrong acceptance, a missed must_link and an unexplain
   assert.deepEqual(reportView(report).landscapes, [v]);
   const md = renderMarkdown(report);
   assert.match(md, /\*\*Result: FAIL\*\*/);
-  assert.match(md, /\| synthetic \| holdout \| \d+–\d+ % \| – \|.*\| differ \| \*\*FAIL\*\* \|/);
+  // A handful of items: every headline ratio „–“ (holdout.ts, MIN_HEADLINE_ITEMS).
+  assert.ok(Object.values(v.headline).every((b) => b === null));
+  assert.ok(md.includes('| synthetic | holdout | – | – | – | – | – | – | differ | **FAIL** |'));
   const lines = sectionLines(md, 'synthetic');
   assert.ok(lines.some((l) => /^\| .* \| \*\*FAIL\*\* \|$/.test(l) && !l.startsWith('| synthetic')));
   assert.equal(strayDigitLines(lines, LABELS), 0);

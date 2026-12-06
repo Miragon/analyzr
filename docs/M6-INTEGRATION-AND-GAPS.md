@@ -1135,9 +1135,9 @@ messages 25/25 through `pools` (23/25 within key/lexical, 0/25 in the rule tier)
 `tasks` on (a task with a message flow is no endpoint in facts v1); signals 6/6 and triggers 2/2
 in every variant, the signals through lexical candidates once `descriptive` strips `signalRef`. No
 claim input exceeds 100 KB, and no variant draws an extractor warning. The holdout (26 models, 40
-must_link; aggregate only) moves the same way: 40/40 in baseline and `engine-stripped`, 12/40 from
-`tasks` on (its `descriptive` and `pools` coverage is hidden by the redaction), no rule-tier
-acceptance under 24.2 once the engine is gone, claim input max 74.9 → 43.3 KB. What it means:
+must_link) moves the same way (its must_link coverage per variant as ranges of five points in
+`eval/reports/descriptive.md`), no rule-tier acceptance under 24.2 once the engine is gone, claim
+input max 74.9 → 43.3 KB. What it means:
 
 - `engine-stripped` costs nothing in the eval, which runs the libraries without the trust rule;
   in analyzr, since S2c-1, every rule-tier acceptance of such a model is a proposal instead

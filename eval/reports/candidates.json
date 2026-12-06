@@ -1075,10 +1075,7 @@
         }
       ],
       "headline": {
-        "rulePrecision": {
-          "from": 0.95,
-          "to": 1
-        },
+        "rulePrecision": null,
         "mustLinkInCandidates": {
           "from": 0.95,
           "to": 1
@@ -1091,10 +1088,7 @@
           "from": 0.4,
           "to": 0.45
         },
-        "baselinePrecision": {
-          "from": 0.65,
-          "to": 0.7
-        }
+        "baselinePrecision": null
       }
     }
   ]

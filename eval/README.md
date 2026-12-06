@@ -250,7 +250,8 @@ scorer, after the relations sections (`replay.md`, key `placements` in
 `replay.json`; the relations part stays as it was). A recording counts only on
 the golden chain: every line's content hash must be the sha256 of
 `value-chain.vc.json`, else eval:replay exits 1 ("not comparable (edited
-chain)"). The run's placements are the union of its valid items (applied,
+chain)"; for a holdout recording the message names the file and the revision,
+not the line). The run's placements are the union of its valid items (applied,
 duplicate, suppressed, reopened; `@outside` included), one per (process, step)
 with its highest confidence, ranked per process by confidence (ties by step
 id): precision, recall, recall@1 and @3, area recall@1, F1, trap rate, traps
@@ -329,10 +330,10 @@ recordings' summary (never tune on them); afterwards the rule's preview in the t
 own empirical precision.
 
 The simulation agent under `analyzr-relations@0.2.0`: `nordwind-handel` 48 pairs,
-precision 73.3 %, recall 78.6 %, F1 75.9 %, must_not_link 12 (3 at ≥ 0.8);
-`stadtwerke-auental` (holdout) precision 60–65 %, recall 80–85 %, F1 70–75 %; no pair judged
-twice and none uncovered. These are the scores of `0.1.0`, under which it judged
-154 and 121 pairs twice.
+precision 73.3 %, recall 78.6 %, F1 75.9 %, must_not_link 12 (3 at ≥ 0.8), no pair
+judged twice and none uncovered; `stadtwerke-auental` (holdout) precision 60–65 %,
+recall 80–85 %, F1 70–75 %. These are the scores of `0.1.0`, under which it judged
+154 pairs on `nordwind-handel` twice.
 
 ## Holdout headline view
 
@@ -350,7 +351,8 @@ of the full score.
   baseline or reasons; and the report's headline ratios below, each rounded
   down to a bucket of five points: a range `80–85 %` in Markdown and on the
   console, `{"from": 0.8, "to": 0.85}` in JSON. A ratio of 1.0 falls in
-  95–100 %; a ratio without a denominator stays `null` („–“).
+  95–100 %; a ratio without a denominator stays `null` („–“), and so does a
+  ratio over fewer than 40 items ([below](#at-least-40-items)).
 - **Not shown:** any other count (pairs, proposals, expected, found, missed,
   traps, tasks, items, processes, findings, tags), any per-type, per-tag,
   per-class, per-variant detail or per-item row or list, any unbucketed ratio
@@ -384,6 +386,35 @@ every report, and each report's tests and eval:live's check their holdout
 entries: exactly the allow-listed keys, no number but bucket bounds and run
 counts, no digit in a holdout's Markdown or console lines outside ranges and
 labels. On the real holdout they print key names and PASS/FAIL only.
+
+### At least 40 items
+
+A headline ratio shows its range only when every denominator it is computed
+over counts at least 40 items (`MIN_HEADLINE_ITEMS` in `tools/src/holdout.ts`);
+otherwise it is `null` („–“), like a ratio without a denominator. The reason: a
+range of five points over n / d spans d / 20 possible numerators. From 40 items
+on every range holds at least two; below, a range can hold a single one (at
+d = 20 all but 95–100 % do), and some denominators are public: the golden
+files' sizes are in the docs, and the rule tier's acceptances follow from the
+models. Such a range would give the exact count away. The denominators:
+
+- **Precision** over its scored proposals: for relations (eval:replay) the
+  must_link found plus the false positives, may_link being neutral; for
+  placements hit, trap and wrong, may and coarse being neutral
+  (`baselinePrecisionAt1`: those at rank 1); `rulePrecision` over the rule
+  tier's accepted relations; `baselinePrecision` over the baseline's pairs
+  except may_link.
+- **Recall** over its expected items: the expected must_link for relations
+  (`recallWithRules` too), the golden processes for placements (recall,
+  recall@1, recall@3, area recall@1).
+- **F1** over both precision's and recall's denominators: hidden when either
+  is under 40.
+- **Trap rate** over the processes with a must_not.
+- **Coverage** (`mustLinkInCandidates`, the gate's ratio, `mustLinkInKeyLexical`,
+  `mustLinkInRuleTier`) over the expected must_link.
+
+`test/holdout.test.ts` checks for each view that a ratio is hidden at 39 items
+and shown at 40, and F1 hidden when either side is under 40.
 
 ## Live runs and eval:live
 

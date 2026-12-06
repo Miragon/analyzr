@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { HOLDOUT_NOTE, bucket, isHoldout, placementsHoldoutView } from '../src/holdout.ts';
+import { HOLDOUT_NOTE, isHoldout, placementsHoldoutView } from '../src/holdout.ts';
 import { consoleLines, evaluatePlacements, runPlacements, type PlacementsIo } from '../src/placements.ts';
 import { PlacementDataError, loadPlacementRun } from '../src/placements-load.ts';
 import { placementsView, renderPlacementsMarkdown } from '../src/placements-report.ts';
@@ -342,14 +342,14 @@ test('a holdout landscape renders as its view: gate status and buckets only; the
     v.gates.map((g) => [g.id, g.status]),
     score.gates.map((g) => [g.id, g.pass ? 'pass' : 'fail']),
   );
-  assert.deepEqual(v.headline.baselineRecallAt1, bucket(score.systems.baseline.leaf.at1?.recall ?? null));
-  assert.deepEqual(v.headline.noVotesRecallAt1, bucket(score.systems.baselineNoVotes.leaf.at1?.recall ?? null));
+  // A handful of processes: every headline ratio „–“ (holdout.ts, MIN_HEADLINE_ITEMS).
+  assert.ok(Object.values(v.headline).every((b) => b === null));
   // The report: the result stays FAIL, the holdout row and section show statuses and ranges.
   const full = { pass: false, landscapes: [score] };
   assert.deepEqual(placementsView(full).landscapes, [v]);
   const md = renderPlacementsMarkdown(full);
   assert.match(md, /\*\*Result: FAIL\*\*/);
-  assert.match(md, /\| synthetic \| holdout \| – \| \*\*FAIL\*\* \| ok \| – \| \d+–\d+ % \|/);
+  assert.ok(md.includes('| synthetic | holdout | – | **FAIL** | ok | – | – | – | – | – | – | **FAIL** |'));
   assert.ok(md.includes('| validate-value-chains.mjs | **FAIL** |'));
   const lines = sectionLines(md, 'synthetic');
   assert.equal(strayDigitLines(lines, LABELS), 0);

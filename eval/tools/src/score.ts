@@ -159,6 +159,11 @@ function ratio(n: number, d: number): number | null {
   return d === 0 ? null : n / d;
 }
 
+/** The pairs a system's precision runs over: every pair but may_link (neutral). */
+export function scoredPairs(m: Pick<SystemMetrics, 'mustLink' | 'mustNotLink' | 'unlisted' | 'sameProcess'>): number {
+  return m.mustLink + m.mustNotLink + m.unlisted + m.sameProcess;
+}
+
 export function formatRatio(value: number | null): string {
   return value === null ? 'n/a' : `${(value * 100).toFixed(1)} %`;
 }
@@ -232,7 +237,7 @@ export function scoreLandscape(run: LandscapeRun): LandscapeScore {
     return {
       pairs: pairs.length,
       ...m,
-      precision: ratio(m.mustLink, m.mustLink + m.mustNotLink + m.unlisted + m.sameProcess),
+      precision: ratio(m.mustLink, scoredPairs(m)),
       recall: ratio(m.mustLink, totalMust),
     };
   };

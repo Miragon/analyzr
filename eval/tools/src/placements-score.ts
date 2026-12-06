@@ -261,6 +261,11 @@ function ratio(n: number, d: number): number | null {
   return d === 0 ? null : n / d;
 }
 
+/** The proposals of a cut its precision runs over: hit, trap and wrong (may and coarse are neutral). */
+export function scoredPlacements(c: Pick<Cut, 'hit' | 'trap' | 'wrong'>): number {
+  return c.hit + c.trap + c.wrong;
+}
+
 function f1Of(p: number | null, r: number | null): number | null {
   if (p === null || r === null) return null;
   return p + r === 0 ? 0 : (2 * p * r) / (p + r);
@@ -286,7 +291,7 @@ function cut(golden: GoldenPlacement[], items: readonly ScoredItem[], level: Lev
     if (c === 'trap') trapped.add(i.process);
   }
   const processes = new Set(golden.map((p) => p.process));
-  const precision = ratio(counts.hit, counts.hit + counts.trap + counts.wrong);
+  const precision = ratio(counts.hit, scoredPlacements(counts));
   const recall = ratio([...found].filter((p) => processes.has(p)).length, processes.size);
   const trapProcesses = [...trapped].filter((p) => processes.has(p)).length;
   return {

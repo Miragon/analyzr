@@ -745,10 +745,11 @@ test('eval:live on a holdout: gate status, runs and headline ranges only; the ga
     assert.equal(r.code, 0);
     const rel = `analyzr-relations@${version}/claude-desktop-1/claude-opus-5-5/sample.jsonl`;
     const label = `analyzr-relations@${version} / sample / claude-opus-5-5`;
-    // The dev run of this test file: 3 of 5 must_link (60 %), 4 pairs, 75 % precision; here ranges only.
+    // The dev run of this test file: 3 of 5 must_link (60 %), 4 pairs, 75 % precision; here ranges only, and
+    // „–“ for each, since the sample has fewer than 40 items (holdout.ts, MIN_HEADLINE_ITEMS).
     assert.deepEqual(r.out.split('\n'), [
       `${path.join('rec', rel)}: recorded from project ${PROJECT}`,
-      `${rel}: holdout; precision 75–80 %, recall 60–65 %, F1 65–70 %, recall ∪ rule-tier acceptances 80–85 %`,
+      `${rel}: holdout; precision –, recall –, F1 –, recall ∪ rule-tier acceptances –`,
       `live gate ${label} (holdout): INCOMPLETE; 1 run (holdout: status and runs only)`,
       '',
     ]);
@@ -770,7 +771,7 @@ test('eval:live on a holdout: gate status, runs and headline ranges only; the ga
       'recordings[].path',
       'runs[].agent',
       'runs[].file',
-      ...['f1', 'precision', 'recall', 'recallWithRules'].flatMap((k) => [`runs[].headline.${k}.from`, `runs[].headline.${k}.to`]),
+      ...['f1', 'precision', 'recall', 'recallWithRules'].map((k) => `runs[].headline.${k}`),
       'runs[].landscape',
       'runs[].llmModel',
       'runs[].procedure',
