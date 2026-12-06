@@ -12,9 +12,10 @@ import { userPath } from './user-path';
  * to S3): in a real browser, a document imports without warnings and every
  * stored connection's waypoints equal what the renderer's layouter computes
  * for it (rounded like `serializeDocument`), for the golden dev chain and for
- * synthetic chains drawn through the modeling API; and analyzr's element factory
- * never repeats an id. The page is `e2e/harness`, served by Vite's dev server
- * from inside this spec, so it needs no analyzr server.
+ * synthetic chains drawn through the modeling API; analyzr's element factory
+ * never repeats an id; and analyzr's colour picker offers the kind colours.
+ * The page is `e2e/harness`, served by Vite's dev server from inside this
+ * spec, so it needs no analyzr server.
  *
  * The holdout chain is never read here. `ANALYZR_E2E_VC_EXTRA=<path>` lets the
  * owner run it (or any `.vc.json`): the output is counts only. A relative path
@@ -107,6 +108,33 @@ test('analyzr’s element factory never repeats an id, nor does the stock one si
   // upstream ask 4): its ids differ across sessions too; analyzr keeps its own `<type>_<ULID>`.
   expect(new Set(result.stock).size).toBe(2);
   expect(result.stock.filter((id) => /^shape_\d+$/.test(id))).toEqual([]);
+});
+
+test('the colour picker offers the kind colours, which the stock one since 0.11 does not', async ({
+  page,
+}) => {
+  await open(page);
+  const result = await page.evaluate(() => window.vcHarness.colorPicker());
+  // analyzr's picker (M4 §2): no colour, management purple, support green, as the legend says
+  expect(result.analyzr.shown).toEqual([
+    { id: 'color-none', label: 'Ohne Farbe' },
+    { id: 'color-management', label: 'Management (lila)' },
+    { id: 'color-support', label: 'Unterstützung (grün)' },
+  ]);
+  expect(result.analyzr.stored).toEqual([null, 'hsl(287, 65%, 44%)', 'hsl(150, 86%, 34%)']);
+  expect(result.analyzr.closed).toBe(true);
+  // the renderer's own: its eight colours, none of them a kind colour (its "Green" is #00E676)
+  expect(result.stock.shown.map((e) => e.label)).toEqual([
+    'Default',
+    'Blue',
+    'Green',
+    'Gray',
+    'Black',
+    'White',
+    'Amber',
+    'Red',
+  ]);
+  expect(result.stockOptionsWithAKindColor).toBe(0);
 });
 
 test('an extra chain from ANALYZR_E2E_VC_EXTRA (counts only)', async ({ page }) => {

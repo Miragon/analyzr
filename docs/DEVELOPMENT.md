@@ -3907,7 +3907,10 @@ manual placements, notes), `drafts.ts`, `ulid.ts`, `zod-csp.ts`, `download.ts`.
   and undo/redo, the fit leaving the palette's column free; "Fertig" leaves edit mode (asking before
   unsaved changes are discarded). Viewers get the page read-only. The canvas stays light and sits
   on the dotted paper like the model view; the palette and context-pad tooltips are the renderer's
-  (English).
+  (English). The palette is a column below the header (`src/index.css`: renderer 0.11 lays it out
+  as a bar centred at the top, under the header card, M4 §5); the context pad's colour picker is
+  analyzr's (`canvas/color-picker.ts`: „Ohne Farbe“, „Management (lila)“, „Unterstützung (grün)“,
+  the kind colours, which renderer 0.11's own picker no longer offers, M4 §2).
 - **Layout** (UX6 step 2, the canvas pages' `CanvasPanel` and `useCanvasSheet`): from 1024 px the
   panel is an aside of 440 px that „Details ausblenden“ in the zoom group hides (the canvas takes
   its room, „Details zeigen“ brings it back); below 1024 px the header is a top bar („‹ <Projekt>“,
@@ -4685,7 +4688,10 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   rake, a centred sub-step, a sequence with a bendpoint, assignments) round-trip the same way, and
   that analyzr's element factory never repeats an id, a pasted step included (the renderer copies
   and pastes since 0.9), while the renderer's own, which handed out `shape_1` again in a new session
-  up to 0.3.0, now gives ids that differ across sessions too. `ANALYZR_E2E_VC_EXTRA=<path>` checks
+  up to 0.3.0, now gives ids that differ across sessions too; and that the colour picker the popup
+  menu shows with analyzr's modules offers exactly no colour and the two kind colours and stores
+  them, where the renderer's own offers "Default" and seven colours, none of them a kind colour.
+  `ANALYZR_E2E_VC_EXTRA=<path>` checks
   another chain with counts-only output
   (the owner's way to run the holdout chain, which S3 never reads); a relative path resolves against
   the directory pnpm was started in (`INIT_CWD`, `e2e/user-path.ts`), not `apps/web`.
@@ -4702,7 +4708,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   `vc-<time>` from `eval/corpus/nordwind-handel` with an agent token and `vc-empty-<time>`. The
   empty state with the CLI command, then a chain drawn in the browser and saved as r1 (nothing
   stored before); the golden chain pushed over REST (`If-None-Match: *`) with 34 steps, the rule
-  tier's four badges, finding labels and 0 import warnings; agent proposals over REST reviewed in
+  tier's four badges, finding labels and 0 import warnings; in edit mode at 1280×800 and 1100×720,
+  the palette a column below the header whose six entries all answer `elementFromPoint`, and a fit
+  that leaves its column free; agent proposals over REST reviewed in
   the panel (A, R with Ctrl+Enter, H with a question, C to another step; statuses over REST; an HTML
   rationale as text; `@outside` in the overview); a rename whose dry run lists the re-confirm, then
   the bulk re-confirm; a save over r3 saved meanwhile (412, the local copy downloads and parses, the

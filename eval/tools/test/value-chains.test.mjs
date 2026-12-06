@@ -1,7 +1,8 @@
 // Runs eval/value-chains/validate-value-chains.mjs (M4 S0): the golden value chains pass with
 // @miragon/value-chain-schema-model from npm at the version eval/tools pins, and the built-in
 // re-implementation agrees with it on every document, and on synthetic documents for each rule
-// the package checks (the golden chains exercise few of them).
+// the package checks (the golden chains exercise few of them); the label rule measures with the
+// renderer's label font.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -148,4 +149,19 @@ test('the built-in re-implementation agrees with the npm schema-model on synthet
     ],
   );
   assert.deepEqual(kept.connections[1].waypoints[1], { x: 200.001, y: 30 });
+});
+
+test('the label rule measures with the renderer label font, Geist at 12px since renderer 0.11', async () => {
+  const { checkLabel, textWidth } = await import(VALIDATOR);
+  // Geist Variable at weight 400; Arial's widths (renderer 0.3.0) gave 98.688px.
+  assert.equal(textWidth('Kommissionierung'), 102.996);
+  const errors = (width) => {
+    const out = [];
+    const step = { id: 's', elementType: 'step', name: 'Kommissionierung', bounds: { x: 0, y: 0, width, height: 40 } };
+    checkLabel(step, out);
+    return out;
+  };
+  // notch 20px deep, clearance 8px: a 157px step leaves 101px, enough for Arial, not for Geist
+  assert.deepEqual(errors(157), ['label of s: line "Kommissionierung" (103px) reaches into the notch/point (limit 101px)']);
+  assert.deepEqual(errors(159), []);
 });

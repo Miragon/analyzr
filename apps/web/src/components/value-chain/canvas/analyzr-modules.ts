@@ -4,11 +4,14 @@ import type { Connection, Label, Root, Shape } from 'diagram-js/lib/model/Types'
 
 import { ulid } from '@/lib/ulid';
 
+import { analyzrColorPickerModule } from './color-picker';
+
 /**
  * analyzr's additions to the value chain renderer (M4 §4), passed as
  * `additionalModules` to both the NavigatedViewer and the Modeler: diagram-js
- * overlays (the NavigatedViewer has none) for badges and finding labels, and
- * an element factory with collision-free ids.
+ * overlays (the NavigatedViewer has none) for badges and finding labels, an
+ * element factory with collision-free ids and, in the Modeler, a colour picker
+ * that offers the kind colours (`color-picker.ts`).
  */
 
 type ModuleDeclaration = NonNullable<VcViewerOptions['additionalModules']>[number];
@@ -57,4 +60,8 @@ export class AnalyzrElementFactory extends VcDiagramElementFactory {
 const analyzrIdModule = { elementFactory: ['type', AnalyzrElementFactory] } as ModuleDeclaration;
 
 /** The modules analyzr adds to every renderer instance. */
-export const ANALYZR_MODULES: ModuleDeclaration[] = [OverlaysModule, analyzrIdModule];
+export const ANALYZR_MODULES: ModuleDeclaration[] = [
+  OverlaysModule,
+  analyzrIdModule,
+  analyzrColorPickerModule,
+];

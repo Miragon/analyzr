@@ -75,10 +75,20 @@ levels are `schema` violations.
 `content_hash`), not stored per revision: element type, name, `name_norm` (as for facts),
 `link`, `parent_id`, `depth`, `kind` and `rank`.
 - **Kind.** The schema has no kind field. Top-level steps on a `sequence` chain are `core`;
-  the others take their kind from the modeler's colour picker, purple `hsl(287, 65%, 44%)`
-  `management` and green `hsl(150, 86%, 34%)` `support`, as in the golden chains; any other
+  the others take their kind from their colour, purple `hsl(287, 65%, 44%)` `management` and
+  green `hsl(150, 86%, 34%)` `support` (`STEP_KIND_COLORS`), as in the golden chains; any other
   top-level step is `other`. Sub-steps inherit. A recolour that changes a kind changes
-  `structure_hash`. An explicit step category upstream replaces the convention (§12).
+  `structure_hash`. An explicit step category upstream replaces the convention (§12). The two
+  colours were renderer 0.3.0's picker options "Purple" and "Green". Renderer 0.11's picker
+  offers neither (no purple; its "Green" is `#00E676`, which gives `other`), so since the bump
+  analyzr's Modeler brings its own picker (§4): „Ohne Farbe“, „Management (lila)“ and
+  „Unterstützung (grün)“, as the step panel's „Art“ select and the legend („lila Management · grün
+  Unterstützung“) say; the renderer's own colours (its green, blue, grey, black, white, amber and
+  red) are gone from analyzr's modeler, and a step that has one shows „Andere Farbe (Sonstige)“.
+  Whether analyzr keeps its own picker or takes the renderer's again and sets kinds through „Art“
+  alone is an open owner decision, next to the CSS one in §5. Since 0.11 the renderer fills a
+  coloured shape with its colour (the label in white or black, whichever contrasts more) where
+  0.3.0 stroked it.
 - **Rank** is the topological position among siblings over `sequence` edges, ties by x, then
   y (a column of sub-steps shares x).
 - **Identity** is the element id; analyzr never rewrites ids. The modeler keeps ids across
@@ -449,6 +459,11 @@ covers both kinds (M4b).
   `additionalModules` that extends the exported `VcDiagramElementFactory` and generates
   `shape_<ulid>` and `connection_<ulid>`, so a new step never inherits a deleted step's id
   (§2; reported upstream, §12).
+- **Colour picker.** analyzr's `additionalModules` replace the renderer's
+  `vcColorPickerProvider` (same service name, same popup menu id
+  `COLOR_PICKER_PROVIDER_ID`) with one that offers no colour and the two kind colours (§2;
+  `canvas/color-picker.ts`, checked in `e2e/value-chain-import.spec.ts`). It has no `__init__`,
+  so the NavigatedViewer never creates it.
 - **Overlays** via diagram-js `overlays` in `additionalModules`: a badge per step with accepted
   and proposed counts, a marker for steps with findings, always with text, never colour alone.
 - **Side panel** on selection: name, path, kind, owner org units, link (edit mode). Setting and
@@ -620,8 +635,23 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   after visiting the chain page in view and edit mode within the same session, and the chain page's
   styles and canvas screenshot are equal before and after the review screen: no difference, so no
   scoped override was needed. analyzr only adds `.analyzr-vc .vc-container { background: transparent }`
-  (the chain sits on the dotted paper like the model view) and moves the palette below the floating
-  header.
+  (the chain sits on the dotted paper like the model view) and keeps the palette a column below the
+  floating header (UX6; the edit-mode fit leaves 80 px for it, `EDIT_LEFT`). Up to 0.3.0 that was
+  `.analyzr-vc .djs-palette { top: 176px; left: 16px }` on diagram-js' own column. Renderer 0.11
+  lays the palette out as a horizontal bar centred at the top of the canvas
+  (`.vc-container .djs-palette:not([data-chrome=palette])`, unlayered, specificity 0,3,0, with a
+  container query that moves it to 64 px below 760 px), which beat analyzr's rule: the header card
+  (z-30, above the `isolate` canvas area) covered the four tools at 1440 px and every entry at
+  1280 and 1100 px, „Schritt“ included. Since the bump analyzr's rules repeat the renderer's
+  selector under `.analyzr-vc` (0,4,0): top 176 px, left 16 px, no transform, entries and groups in
+  a column with the group divider across; the renderer's look and toolbar semantics (roving focus,
+  `aria-pressed`, `aria-disabled`) stay, and its hover tooltip shows below the column, centred on
+  the entry as far as the canvas edge allows (the renderer places it below the palette unless the
+  host skins the palette itself with `data-chrome="palette"`). Measured on the built app: palette
+  40 × 225 px at (16, 176) at 1440, 1280 and 1100 px, all six entries reachable.
+  `value-chain.spec.ts` checks it at 1280 × 800 and 1100 × 720 (every entry answers
+  `elementFromPoint`, the palette below the header and taller than wide, a fit in edit mode keeps
+  the shapes right of it).
 - **Node.** schema-model runs in Node (server, validator): the server's unit test
   `value-chain-schema-model.test.ts` parses both golden chains with the package and serializes
   them back to the committed bytes. The renderer does not: its ESM entry needs a DOM, and Node's
@@ -1583,7 +1613,8 @@ here needs to change the release in flight.
 
 7. German (or any) labels for the palette, context pad and colour picker through diagram-js'
    `translate` service (S3: analyzr's modeler shows English tooltips such as "Create step" and colour
-   names such as "Purple"; the legend explains the colours).
+   names such as "Purple"; the legend explains the colours). Since renderer 0.11 analyzr's own colour
+   picker is German (§4); the palette and context pad stay English.
 8. The modeler's rules refusing a second connection of the same type in the reverse direction
    (`ft()` only checks the source's outgoing connections), which analyzr refuses on save
    (`duplicate-connection`), as it refuses sequence cycles, a second hierarchy parent and depth
@@ -1594,6 +1625,11 @@ here needs to change the release in flight.
    elements in analyzr's modeler, through analyzr's factory (new ids). A pasted step keeps the
    name, colour and `link` of its original, so saving it proposes the linked process for the new
    step as well (a key-tier rule proposal, §2 "Tiers"), as a link set by hand would.
+
+10. Since renderer 0.11 (analyzr works around both, §4 and §5): the picker's colours as an
+    option (analyzr needs its two kind colours and replaces the provider), and a column layout of
+    the palette with tooltips beside it (analyzr's CSS turns the bar into a column; the tooltips
+    stay below the palette).
 
 Not asked: `peerDependencies` for diagram-js (§5). Renderer 0.11 declares them anyway (diagram-js,
 didi, tiny-svg and zod as ranges), which analyzr's exact pins satisfy.

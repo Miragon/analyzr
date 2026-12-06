@@ -9,7 +9,13 @@ import '@/lib/zod-csp';
 import '@miragon/value-chain-renderer/assets/value-chain.css';
 
 import { ANALYZR_MODULES } from '@/components/value-chain/canvas/analyzr-modules';
-import { Modeler, isVcConnection } from '@miragon/value-chain-renderer';
+import { STEP_KIND_COLORS } from '@/lib/limits';
+import {
+  COLOR_OPTIONS,
+  COLOR_PICKER_PROVIDER_ID,
+  Modeler,
+  isVcConnection,
+} from '@miragon/value-chain-renderer';
 import { parseDocumentJSON, serializeDocument } from '@miragon/value-chain-schema-model';
 
 interface Point {
@@ -44,6 +50,10 @@ interface Diagram {
     paste(context: { element: Element; point: Point }): Element[];
   };
   get(name: 'canvas'): { getRootElement(): Element };
+  get(name: 'popupMenu'): {
+    open(target: Element, providerId: string, position: Point): void;
+    isOpen(): boolean;
+  };
 }
 
 const diagram = (m: Modeler) => m as unknown as Diagram & Modeler;
@@ -205,15 +215,63 @@ function ids() {
   };
 }
 
+/** As the server compares colours (M4 §2): lowercase, no whitespace. */
+const colorKey = (color: string | undefined) => (color ?? '').toLowerCase().replace(/\s+/g, '');
+
+/**
+ * The colour picker the context pad opens (M4 §2): its entries as the popup menu shows them,
+ * and the colour each one stores when clicked, with analyzr's modules and with the stock
+ * renderer (which offers neither kind colour since 0.11).
+ */
+function colorPicker() {
+  const run = (analyzr: boolean) => {
+    const m = mount(analyzr);
+    try {
+      const step = m
+        .get('modeling')
+        .createShape(
+          m.get('vcElementFactory').createNewStep('A'),
+          { x: 200, y: 200 },
+          m.get('canvas').getRootElement(),
+        );
+      const popupMenu = m.get('popupMenu');
+      const entries = () => [...document.querySelectorAll<HTMLElement>('.djs-popup .entry')];
+      popupMenu.open(step, COLOR_PICKER_PROVIDER_ID, { x: 300, y: 300 });
+      const shown = entries().map((e) => ({
+        id: e.dataset['id'] ?? '',
+        label: e.querySelector('.djs-popup-label')?.textContent ?? '',
+      }));
+      const stored = shown.map(({ id }) => {
+        popupMenu.open(step, COLOR_PICKER_PROVIDER_ID, { x: 300, y: 300 });
+        entries()
+          .find((e) => e.dataset['id'] === id)
+          ?.click();
+        const doc = parseDocumentJSON(serializeDocument(m.exportDocument()));
+        return doc.elements.find((e) => e.id === step.id)?.color ?? null;
+      });
+      return { shown, stored, closed: !popupMenu.isOpen() };
+    } finally {
+      m.destroy();
+    }
+  };
+  const kinds = new Set(Object.values(STEP_KIND_COLORS).map(colorKey));
+  return {
+    analyzr: run(true),
+    stock: run(false),
+    stockOptionsWithAKindColor: COLOR_OPTIONS.filter((o) => kinds.has(colorKey(o.color))).length,
+  };
+}
+
 declare global {
   interface Window {
     vcHarness: {
       check: typeof check;
       roundTrip: typeof roundTrip;
       ids: typeof ids;
+      colorPicker: typeof colorPicker;
       ready: boolean;
     };
   }
 }
 
-window.vcHarness = { check, roundTrip, ids, ready: true };
+window.vcHarness = { check, roundTrip, ids, colorPicker, ready: true };

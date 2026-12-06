@@ -18,7 +18,8 @@
 //    hierarchy forest with 2+ sub-steps per parent, one org unit per top-level step, no
 //    reserved ids, no step links, waypoints exactly as VcLayouter + contour cropping
 //    produce them, no overlapping shapes, no edge through a foreign shape, labels that wrap
-//    without cutting words and keep clear of the chevron notch (Arial 12px metrics).
+//    without cutting words and keep clear of the chevron notch (Geist 12px metrics, the
+//    renderer's label font since 0.11).
 // 3. expected-placements.yaml: the step list matches the document, every process of the
 //    landscape (XML scan of eval/corpus/<landscape>/models) is listed exactly once, every
 //    referenced step exists and is a step (or the pseudo-step @outside), must/may/must_not
@@ -67,7 +68,8 @@ const OUTSIDE = '@outside';
 // Reserved by the renderer (io/types.ts ROOT_ID): VcImporter skips such an element.
 const RESERVED_IDS = new Set(['vc-root']);
 
-// Colors of the non-core bands (renderer COLOR_OPTIONS "Purple" and "Green").
+// Colors of the non-core bands, analyzr's STEP_KIND_COLORS (M4 §2): renderer 0.3.0's COLOR_OPTIONS
+// "Purple" and "Green"; renderer 0.11's picker offers neither, analyzr's modeler its own picker.
 const KIND_COLOR = { management: 'hsl(287, 65%, 44%)', support: 'hsl(150, 86%, 34%)' };
 
 const TAGS = new Set([
@@ -403,21 +405,31 @@ function expectedHierarchy(parent, child, siblings) {
   );
 }
 
-// Arial advance widths (1/1000 em), as used by the browser for the renderer's 12px labels.
-const ARIAL = (() => {
-  const w = {
-    ' ': 278, '!': 278, '"': 355, '&': 667, "'": 191, '(': 333, ')': 333, ',': 278, '-': 333, '.': 278, '/': 278,
-    ':': 278, ';': 278, '?': 556, '–': 556,
-    A: 667, B: 667, C: 722, D: 722, E: 667, F: 611, G: 778, H: 722, I: 278, J: 500, K: 667, L: 556, M: 833,
-    N: 722, O: 778, P: 667, Q: 778, R: 722, S: 667, T: 611, U: 722, V: 667, W: 944, X: 667, Y: 667, Z: 611,
-    a: 556, b: 556, c: 500, d: 556, e: 556, f: 278, g: 556, h: 556, i: 222, j: 222, k: 500, l: 222, m: 833,
-    n: 556, o: 556, p: 556, q: 556, r: 333, s: 500, t: 278, u: 556, v: 500, w: 722, x: 500, y: 500, z: 500,
-    Ä: 667, Ö: 778, Ü: 722, ä: 556, ö: 556, ü: 556, ß: 611,
+// Advance widths (1/1000 em) of the renderer's label font: since renderer 0.11 its labels are
+// 'Geist Variable' 12px at weight 400 (draw/styles.ts FONT; 0.3.0 drew Arial), which analyzr's web
+// loads (@fontsource-variable/geist). Read from @fontsource-variable/geist 5.3.0,
+// files/geist-latin-wght-normal.woff2, instantiated at wght 400 (fontTools: hmtx, 1000 units per
+// em), without kerning (the browser kerns, so a drawn line can be a little narrower). Grouped by
+// width.
+const GEIST = (() => {
+  const groups = {
+    178: "'", 201: ',.‚·', 203: '‘’', 213: '!', 244: 'i', 248: '`', 250: ' ', 260: 'j', 264: '|',
+    267: 'l', 270: 'I', 274: '()', 297: ':;', 346: '"', 347: '[]', 366: '„', 368: '“', 379: 'r',
+    384: '1', 389: '{}', 392: 't', 395: 'f', 419: '-', 426: '^', 430: '*', 455: '\\', 478: '#',
+    480: '/', 520: 's', 523: '~', 524: '7', 536: 'v', 537: 'yz', 540: '=', 544: '<>Z', 546: 'c',
+    551: 'aä', 552: 'T', 557: '_', 558: '+', 559: '?', 561: 'e', 571: '…', 573: 'oö', 575: 'uü',
+    576: 'Y', 580: 'L', 581: 'hn', 585: 'x', 587: 'ß', 590: 'Fk', 591: '–', 593: '69', 594: 'g',
+    595: 'bdpq', 597: 'J', 603: 'E', 604: '8', 606: 'X', 613: '3', 615: '4', 619: '2', 620: '&',
+    626: '5', 629: '$', 640: 'KS', 650: 'P', 663: '0', 667: 'V', 668: 'AÄ', 672: 'R', 680: 'B',
+    689: 'UÜ', 694: 'D', 700: 'G', 703: 'C', 713: 'H', 733: 'Q', 739: 'OÖ', 743: 'N', 802: '%',
+    819: 'w', 877: 'Mm', 906: '@', 907: '—', 945: 'W',
   };
-  for (const digit of '0123456789') w[digit] = 556;
+  const w = {};
+  for (const [width, chars] of Object.entries(groups)) for (const ch of chars) w[ch] = Number(width);
   return w;
 })();
-const textWidth = (s) => ([...s].reduce((sum, ch) => sum + (ARIAL[ch] ?? 556), 0) * 12) / 1000;
+// A character outside the table counts as wide as "n".
+const textWidth = (s) => ([...s].reduce((sum, ch) => sum + (GEIST[ch] ?? GEIST.n), 0) * 12) / 1000;
 
 // diagram-js util/Text layoutNext/shortenLine/semanticShorten with estimated widths.
 function layoutLabel(text, maxWidth) {
@@ -1076,7 +1088,7 @@ async function main() {
 }
 
 // Imported (eval/tools/test/value-chains.test.mjs checks the built-in copy against the package
-// on synthetic documents), the script runs nothing.
-export { builtin };
+// on synthetic documents, and the label rule), the script runs nothing.
+export { builtin, checkLabel, textWidth };
 
 if (import.meta.main) await main();

@@ -349,6 +349,67 @@ test('the golden dev chain pushed over REST renders with badges and findings', a
   await shot(page, 'm4-01-chain-view');
 });
 
+test('at laptop widths the palette is a column below the header, every entry reachable', async ({
+  page,
+}) => {
+  // Renderer 0.11 centres its palette as a bar at the top of the canvas, under the header card;
+  // analyzr's CSS keeps it a column below the header (UX6, M4 §5), the fit leaves it free.
+  for (const [width, height] of [
+    [1280, 800],
+    [1100, 720],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await chainPage(page);
+    await enterEdit(page);
+    // edit mode keeps the view's viewbox; a fit in edit mode leaves the palette's column free
+    await page.getByRole('button', { name: 'Ganze Kette zeigen' }).click();
+    const layout = await page.evaluate(() => {
+      const box = (el: Element | null) => {
+        const b = el?.getBoundingClientRect();
+        return b ? { left: b.left, top: b.top, right: b.right, bottom: b.bottom } : null;
+      };
+      const entries = [
+        ...document.querySelectorAll('[data-testid=vc-canvas] .djs-palette [data-action]'),
+      ];
+      const shapes = [
+        ...document.querySelectorAll('[data-testid=vc-canvas] .djs-shape > .djs-visual'),
+      ];
+      return {
+        palette: box(document.querySelector('[data-testid=vc-canvas] .djs-palette')),
+        header: box(document.querySelector('[data-testid=chain-header]')),
+        entries: entries.map((e) => {
+          const b = e.getBoundingClientRect();
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return {
+            action: e.getAttribute('data-action'),
+            reachable: hit !== null && (hit === e || e.contains(hit)),
+          };
+        }),
+        shapesLeft: Math.min(...shapes.map((s) => s.getBoundingClientRect().left)),
+      };
+    });
+    const where = `${width}×${height}`;
+    expect(layout.entries.map((e) => e.action).sort(), where).toEqual([
+      'create.org-unit',
+      'create.step',
+      'global-connect-tool',
+      'hand-tool',
+      'lasso-tool',
+      'space-tool',
+    ]);
+    expect(
+      layout.entries.filter((e) => !e.reachable),
+      where,
+    ).toEqual([]);
+    expect(layout.palette!.top, where).toBeGreaterThanOrEqual(layout.header!.bottom);
+    expect(layout.palette!.bottom - layout.palette!.top, where).toBeGreaterThan(
+      layout.palette!.right - layout.palette!.left,
+    );
+    expect(layout.shapesLeft, where).toBeGreaterThan(layout.palette!.right);
+    await finishEdit(page);
+  }
+});
+
 test('agent proposals over REST are reviewed in the panel: A, R, H, C, HTML as text', async ({
   page,
 }) => {

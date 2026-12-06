@@ -107,7 +107,9 @@ three decimals), so they open in the modeler and diff cleanly.
   pseudo-steps) are reserved.
 - **Kinds.** Core steps carry no color; management steps are purple
   (`hsl(287, 65%, 44%)`) and support steps green (`hsl(150, 86%, 34%)`), both
-  from the modeler's color picker. The kind of a step follows from that: the
+  from the color picker of renderer 0.3.0; since renderer 0.11, whose picker
+  offers neither, analyzr's modeler brings its own picker with exactly these two
+  (M4 §2). The kind of a step follows from that: the
   top-level sequence chain and its sub-steps are core, every other top-level step
   takes its kind from its color, and sub-steps inherit it. The schema has no kind
   field, so M4 derives the kind the same way (M4 §2) until the modeler offers an
@@ -292,8 +294,10 @@ package the way the server will store them
 - **Layout.** Sizes at least the editor minimum, shapes at least 10px apart,
   waypoints equal to the renderer route (row arrangements are reported as not
   covered), no edge through a foreign shape, labels laid out like diagram-js
-  with Arial metrics: no cut word, lines fit the height and keep clear of the
-  notch.
+  with the advance widths of the renderer's label font (Geist at 12px since
+  renderer 0.11, Arial before; read from `@fontsource-variable/geist`, kerning
+  left out): no cut word, lines fit the height and keep clear of the notch.
+  Both golden chains pass with either font's widths.
 - **Placements.** Steps list equals the document (name, kind, level, parent);
   every process ref exists in `eval/corpus/<landscape>/models` (XML scan) with
   that name, and every process is listed exactly once; must is a leaf step or

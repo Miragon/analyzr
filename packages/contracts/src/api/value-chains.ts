@@ -48,9 +48,11 @@ export const MAX_VALUE_CHAIN_VIOLATIONS = 100;
 /** A step `link` naming an analyzr process: `analyzr:process/<model_key>#<process_id>`. */
 export const ANALYZR_PROCESS_LINK_PREFIX = 'analyzr:process/';
 /**
- * Colours of the modeler's colour picker that give a top-level step off the
- * core chain its kind (M4 §2, until the schema has a step category). They are
- * compared lowercased and without whitespace.
+ * Colours that give a top-level step off the core chain its kind (M4 §2, until
+ * the schema has a step category): renderer 0.3.0's picker options "Purple"
+ * and "Green"; since renderer 0.11, whose picker offers neither, the web's
+ * Modeler brings its own picker with these two. They are compared lowercased
+ * and without whitespace.
  */
 export const STEP_KIND_COLORS = {
   management: 'hsl(287, 65%, 44%)',
