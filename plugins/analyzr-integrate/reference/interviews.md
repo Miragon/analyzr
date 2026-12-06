@@ -1,8 +1,9 @@
 # Interviews
 
 Status: the three inputs are analyzr's own outputs (the CLI's JSON list, the web's Markdown and
-CSV exports), read by `analyzr-interview.mjs` as analyzr writes them; the example below is checked
-by `tools/integrate/test/plugin.test.ts`.
+CSV exports), read by `analyzr-interview.mjs` as analyzr writes them; the two examples below are
+checked by `tools/integrate/test/plugin.test.ts` (the facts example also by the whole check, in
+`tools/integrate/test/interview-facts-skill.test.ts`).
 
 ## Questions input
 
@@ -96,4 +97,114 @@ questions:
   q-1e5f7a3c9d2b4086:
     followUps:
       - Womit beginnt der Wareneingang bei dir, und wann ist er abgeschlossen?
+```
+
+## Transcripts
+
+After the interview the consultant puts the transcript (WebVTT of Teams, Zoom or Webex, a text
+export) or their own minutes into the workspace's `transcripts/`, without a name in the file
+name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` reads it, and
+`/analyzr-integrate:interview-facts` runs it, each run approved by the consultant.
+
+- `guard` creates `transcripts/` with the canary `.analyzr-guard` and the workspace's key
+  `.analyzr-key`, and reports whether the workspace's `.claude/settings.json` denies reading and
+  editing there. What counts is that the agent's one Read of the canary is refused.
+- `prep '<workspace>/transcripts/<file>'` makes the speakers the roles of `transcripts/roles.yaml`
+  (the consultant fills them in; a speaker without a role stops it), replaces the names listed
+  there, address titles, e-mail addresses, phone numbers, IBANs, street addresses and long
+  numbers, leaves out the segments the role file omits, and writes `interviews/<sourceId>/`:
+  `transcript.md` (first line `<!-- analyzr-transcript/1 · <sourceId> · <n> Abschnitte -->`, a
+  heading `## T<n> · <role> · <time>` per segment), `transcript.json` and `prep.json`. The source
+  id is `src-<12 hex>` of the file under the workspace's key. The agent reads `transcript.md`
+  only after the consultant looked at it and said „ja“ (no name left, the interviewee agreed
+  to an evaluation with an AI assistant).
+- `scan` looks for the role file's names in a facts file or a spec folder (values, keys,
+  comments, the path) and, when clean, records the file's current sha256 in
+  `interviews/scans/<12 hex>.scan.json`. A finding names the file and a code, never the word.
+
+## Facts
+
+`interviews/facts/<YYYY-MM-DD>-<role>.facts.yaml`, written by the agent from one prepared
+transcript (or several), directly in `interviews/facts/`. Format `analyzr-interview-facts/1`,
+YAML read strictly (one document, no tags, anchors or aliases, every key known):
+
+- `date` (the conversation's day), `interviewee` (a role), `guide` (optional: the guide's record
+  `interviews/guides/<guide>.guide.json`, named without `.guide.json`; required with `answers`),
+  `sources` (every source id cited, and no other);
+- `processes` (at most 50): `name`, and lists (at most 100 entries each) of `trigger`, `steps`
+  (with `role`), `outcomes`, `handovers` (`from` and `to`: roles), `systems` (`name`), `open`
+  and `contradictions` (with `landscape`: the model key or `<key>#<process id>` analyzr's
+  read-only MCP tools returned);
+- `answers` (at most 1000): per question of the guide, `id` (`q-…`) and `text` (at most 2000
+  characters, as analyzr takes an answer).
+
+Every entry has `cites`, 1 to 20 segments `src:<sourceId>#T<n>`. Every text is one line (500
+characters; a name 200, a role 80) without control characters. `analyzr-interview.mjs facts`
+then checks, and refuses with a field path and a code, never a value:
+
+- a record of a clean `scan` of the file's current bytes (`not-scanned`; checked first);
+- every citation: a prepared transcript `interviews/<sourceId>/` (`unknown-source`), a segment
+  it has (`unknown-segment`) and did not omit (`omitted-segment`); `sources` lists exactly the
+  sources cited (`unlisted-source`, `uncited-source`);
+- every answer id among the questions of the guide's record, of the workspace's project
+  (`unknown-question`, `guide-not-found`, `guide-other-project`);
+- every text, the roles and names included: no e-mail address, phone number or IBAN
+  (`contact-data`), no mask token of the prepared transcripts (`[Person]`, `[Telefon]`, a role in
+  brackets: `mask-token`), and no eight or more words in a row of a segment of any prepared
+  transcript that was not omitted, compared after case folding with punctuation and bracketed
+  tokens dropped (`excerpt`, naming the segment).
+
+It writes `interviews/sheets/<name>.md`, the interviewee's „Zusammenfassung zum Gegenlesen“
+(German, „du“, roles only: per process „Auslöser“, „Schritte“, „Ergebnisse“, „Übergaben“,
+„Systeme“ and „Offene Punkte“, then the answers under the guide's questions; no citation, id
+or contradiction, every text Markdown-escaped), and, with `guide`, `interviews/answers/<name>.csv`:
+the export's answer sheet (`id;Art;Frage;Ansprechpartner;Antwort`, UTF-8 with a byte order
+mark, `;`, CRLF, every cell quoted, a cell a spreadsheet would run as a formula protected with a
+leading `'`), one row per answer in the guide's order, for „Antworten aus CSV übernehmen …“ in
+the web or `analyzr questions answer -p <project> --from <csv>` (with `--dry-run` first). The
+consultant imports it, after the interviewee checked the summary; a question analyzr computed
+anew since the guide shows as `unknown` in the dry run. It prints both files with their sha256
+and never overwrites one without `--replace`.
+
+Drafts of the processes as told are `analyzr-spec/1` specs (`analyzr-spec.md`) with
+`derived: {kind: as-told, llmModel, from: [<source ids>]}`, written from the facts file, in
+`specs/<YYYY-MM-DD>-interview/`, one per process (`source.externalPath` the process's name, so a
+second interview about it revises the same draft, merged), planned in the system `interview`
+with the prefix `interview` (keys `interview/…`). `analyzr-spec.mjs bundle` checks them as
+`facts` checks the facts (a clean scan of every spec, `from` naming prepared transcripts, no
+contact data, mask token or excerpt) and declares them `as-told` in the manifest.
+
+## Facts example
+
+```yaml
+format: analyzr-interview-facts/1
+date: 2026-10-27
+interviewee: Lagerleitung
+guide: 2026-10-27-organisationseinheit-lager
+sources: [src-2026-10-27-01]
+processes:
+  - name: Wareneingang
+    trigger:
+      - text: Die Spedition kündigt jede Lieferung am Vortag mit einem Avis an.
+        cites: [src:src-2026-10-27-01#T4]
+    steps:
+      - role: Disposition
+        text: Plant mit dem Avis die Belegung der Rampe.
+        cites: [src:src-2026-10-27-01#T5]
+      - role: Lagerleitung
+        text: Prüft Menge und Zustand an der Rampe, bevor eingelagert wird.
+        cites: [src:src-2026-10-27-01#T6, src:src-2026-10-27-01#T10]
+    handovers:
+      - from: Lagerleitung
+        to: Spedition
+        text: Beschädigte Ware geht gleich zurück.
+        cites: [src:src-2026-10-27-01#T6]
+    contradictions:
+      - text: Das Avis kommt laut Gespräch per E-Mail, laut der Notiz in analyzr über ein Portal.
+        landscape: lager/wareneingang
+        cites: [src:src-2026-10-27-01#T5]
+answers:
+  - id: q-3f2a9c41d07be815
+    text: Die Spedition ist ein externer Partner; ihr Avis kommt am Vortag per E-Mail.
+    cites: [src:src-2026-10-27-01#T4, src:src-2026-10-27-01#T5]
 ```

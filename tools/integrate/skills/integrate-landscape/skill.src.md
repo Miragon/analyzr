@@ -578,7 +578,8 @@ node SCRIPTS/analyzr-spec.mjs bundle "<workspace>/specs/<spec folder>" --workspa
 It renders every spec at its key's path, with layout, every call as a collapsed subprocess
 named after its target. It refuses while a spec has no confirmed key or is invalid, while a
 converter's spec differs from what its run wrote or its copy in `converters/` changed, and for
-`as-told` (interviews come later). The manifest names the importer
+an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:interview-facts`
+(never write one here). The manifest names the importer
 `analyzr-integrate/analyzr-spec` and per file `derived`: `converted` or `reconstructed` with
 `adhoc:<12 hex>` for a converter's spec, `reconstructed` with your model for yours. On stdout:
 `counts` (`models`, `converted`, `reconstructed`, `failed`, `excluded`, `absent`), `losses`,

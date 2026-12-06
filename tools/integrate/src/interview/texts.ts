@@ -151,4 +151,6 @@ export const TEXT_CONSTANTS: Readonly<Record<string, string>> = {
   'md-outside-mark': `„${MD_OUTSIDE_MARK}“`,
   'md-withdrawn': `„${MD_WITHDRAWN}“`,
   'technical-kinds': quotedList(TECHNICAL_KINDS.map((k) => OPEN_QUESTION_KIND_LABELS[k])),
+  // the interviewee's sheet, as `analyzr-interview.mjs facts` titles it
+  'sheet-title': `„${SHEET_TEXTS.title}“`,
 };

@@ -84,8 +84,10 @@ describe('the generated texts', () => {
     expect([...texts.keys()].sort()).toEqual(
       [
         skillFile('integrate-landscape'),
+        skillFile('interview-facts'),
         skillFile('interview-guide'),
         startPromptFile('integrate-landscape'),
+        startPromptFile('interview-facts'),
         startPromptFile('interview-guide'),
       ].sort(),
     );
@@ -116,10 +118,39 @@ describe('the generated texts', () => {
       for (const file of files)
         expect(flat(text(file)), `${fragment} in ${file}`).toContain(flat(withConstants(source)));
     }
-    // the transcripts rule in every skill, and the interview rules in every interview skill
+    // the transcripts rule in every skill (for interview-facts, which prepares and reads them,
+    // only its variant), and the interview rules in every interview skill
     for (const file of [...texts.keys()].filter((f) => f.endsWith('/SKILL.md'))) {
-      expect(REQUIRED_FRAGMENTS['transcripts-rule'], file).toContain(file);
+      const variant = file === skillFile('interview-facts');
+      expect(REQUIRED_FRAGMENTS['transcripts-rule']?.includes(file), file).toBe(!variant);
+      expect(REQUIRED_FRAGMENTS['transcripts-rule-prep']?.includes(file), file).toBe(variant);
+      if (file.includes('/interview-')) {
+        expect(REQUIRED_FRAGMENTS['interview-ground-rules'], file).toContain(file);
+        expect(REQUIRED_FRAGMENTS['mcp-read-tools'], file).toContain(file);
+      }
     }
+  });
+
+  it('give interview-facts the transcripts rule with exactly its two exceptions', async () => {
+    const fragment = async (name: string) =>
+      flat(await readFile(path.join(REPO_ROOT, SKILLS_DIR, '_shared', `${name}.md`), 'utf8'));
+    const [rule, variant] = [
+      await fragment('transcripts-rule'),
+      await fragment('transcripts-rule-prep'),
+    ];
+    // the rule for every other skill: prepared transcripts are interview-facts' alone
+    const prepared =
+      "Never open, list or search the prepared transcripts below `interviews/src-*/` either: only `/analyzr-integrate:interview-facts` reads one, after the consultant's „ja“.";
+    expect(rule).toContain(prepared);
+    // the variant: the two exceptions, and which prepared transcript it opens when
+    const exceptions =
+      'Two exceptions, and no other: the one Read of the canary `transcripts/.analyzr-guard` in step 0, and `transcript-prep.mjs prep` with the file below `transcripts/` the consultant names in step 1.';
+    const own =
+      "Of the prepared transcripts below `interviews/src-*/`, open only `interviews/<sourceId>/transcript.md` of the transcript step 1 prepared, after the consultant's „ja“ in step 2; never its `transcript.json` or `prep.json`, and never list or search them.";
+    expect(variant).toContain(exceptions);
+    expect(variant).toContain(own);
+    // every other sentence of the rule, word for word
+    expect(variant.replace(` ${exceptions}`, '').replace(own, prepared)).toBe(rule);
   });
 
   it('start every Desktop prompt with the read-only connector', () => {

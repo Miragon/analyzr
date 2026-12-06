@@ -195,8 +195,11 @@ Wirkung zuerst, jede mit ihrer ID (`q-…`), damit die Antworten später zur Fra
 Vorn steht eine Checkliste zum Einverständnis der Gesprächspartner. Nach dem Gespräch: Leg das
 Transkript oder deine Mitschrift im Workspace unter `transcripts/` ab, ohne Namen im
 Dateinamen; ich lese diesen Ordner nie. Gib das Transkript keinem KI-Assistenten, solange Namen
-darin stehen. Die Antworten trägst du in analyzr ein: In „Offene Fragen“ findest du jede Frage
-über ihren Text und „Betrifft“; gesammelt über die ID exportierst du
+darin stehen: `/analyzr-integrate:interview-facts` bereitet es vor (Rollen statt Namen), fragt
+dich, bevor es gelesen wird, und schreibt daraus die {{text:sheet-title}} für die
+Gesprächspartner und die Antworten als CSV. Ohne diese Auswertung trägst du die
+Antworten selbst in analyzr ein: In „Offene Fragen“ findest du jede Frage über ihren Text und
+„Betrifft“; gesammelt über die ID exportierst du
 {{text:web-csv-export}},
 trägst jede Antwort in die Zeile mit derselben `id` ein und liest die Datei mit
 {{text:web-answers-button}} ein.“ (with `--max`: „die ersten 15 von 31 Fragen“). Then stop.
