@@ -6,7 +6,7 @@
 import { EventEmitter } from "node:events";
 import childProcess from "node:child_process";
 import path from "node:path";
-import fs from "node:fs";
+import fs, { createReadStream } from "node:fs";
 import process$1 from "node:process";
 import { stripVTControlCharacters } from "node:util";
 import { readFile, readdir, stat, writeFile } from "node:fs/promises";
@@ -14,6 +14,74 @@ import { createHash } from "node:crypto";
 import os from "node:os";
 //#region \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/paths.ts
+const MODEL_KEY_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*";
+const MODEL_KEY_RE$1 = new RegExp(`^${MODEL_KEY_PATTERN}$`);
+function isModelKey(value) {
+	return value.length <= 200 && MODEL_KEY_RE$1.test(value);
+}
+const BPMN_FILE_SUFFIXES = [
+	".bpmn20.xml",
+	".bpmn2",
+	".bpmn",
+	".xml"
+];
+function bpmnSuffixOf(path) {
+	const lower = path.toLowerCase();
+	return BPMN_FILE_SUFFIXES.find((suffix) => lower.endsWith(suffix)) ?? null;
+}
+function isHiddenPath(path) {
+	return path.split(/[/\\]/).some((segment) => segment.startsWith("."));
+}
+function isImportPath(path) {
+	return bpmnSuffixOf(path) !== null && !isHiddenPath(path);
+}
+const TRANSLITERATION = {
+	ä: "ae",
+	ö: "oe",
+	ü: "ue",
+	ß: "ss"
+};
+function slugSegment(segment) {
+	return segment.normalize("NFKC").toLowerCase().replace(/[äöüß]/g, (c) => TRANSLITERATION[c] ?? c).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function modelKeyFromPath(path) {
+	let p = path.replaceAll("\\", "/");
+	const lower = p.toLowerCase();
+	const ext = BPMN_FILE_SUFFIXES.find((e) => lower.endsWith(e));
+	if (ext) p = p.slice(0, -ext.length);
+	const key = p.split("/").filter((s) => s !== "" && s !== "." && s !== "..").map(slugSegment).filter((s) => s !== "").join("/");
+	return key !== "" && isModelKey(key) ? key : null;
+}
+function comparePaths(a, b) {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+function modelKeyOwners(paths, keyOf = modelKeyFromPath) {
+	const sorted = [...paths].sort(comparePaths);
+	const owners = new Map();
+	for (const plainXml of [false, true]) for (const path of sorted) {
+		if (bpmnSuffixOf(path) === ".xml" !== plainXml) continue;
+		const key = keyOf(path);
+		if (key !== null && !owners.has(key)) owners.set(key, path);
+	}
+	return owners;
+}
+function keyTakenBy(path, owners, keyOf = modelKeyFromPath) {
+	if (bpmnSuffixOf(path) !== ".xml") return null;
+	const key = keyOf(path);
+	const owner = key === null ? void 0 : owners.get(key);
+	return owner !== void 0 && bpmnSuffixOf(owner) !== ".xml" ? owner : null;
+}
+function stripTrailingSlashes(value, backslashes = false) {
+	let end = value.length;
+	while (end > 0) {
+		const c = value.charCodeAt(end - 1);
+		if (c !== 47 && !(backslashes && c === 92)) break;
+		end--;
+	}
+	return value.slice(0, end);
+}
 //#endregion
 //#region @analyzr/client@0.0.0/src/generated/core/bodySerializer.gen.ts
 const serializeFormDataPair = (data, key, value) => {
@@ -1046,7 +1114,7 @@ const reviewPreTrustCalls = (options) => (options.client ?? client).post({
 const DEFAULT_ANALYZR_URL = "http://127.0.0.1:7400";
 function createAnalyzrClient(options = {}) {
 	return createClient(createConfig({
-		baseUrl: (options.baseUrl ?? "http://127.0.0.1:7400").replace(/\/+$/, ""),
+		baseUrl: stripTrailingSlashes(options.baseUrl ?? "http://127.0.0.1:7400"),
 		...options.token === void 0 ? {} : { auth: options.token },
 		...options.fetch === void 0 ? {} : { fetch: options.fetch }
 	}));
@@ -6739,65 +6807,6 @@ const AutoAcceptRuleId = typedId("aar", "AutoAcceptRuleId", "Auto-accept rule id
 const OpenQuestionAnswerId = typedId("oqa", "OpenQuestionAnswerId", "Answer to an open question (`oqa_` + ULID).");
 const ModelAmendmentId = typedId("mam", "ModelAmendmentId", "Model amendment id (`mam_` + ULID).");
 //#endregion
-//#region @analyzr/contracts@0.0.0/src/paths.ts
-const MODEL_KEY_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*";
-const MODEL_KEY_RE$1 = new RegExp(`^${MODEL_KEY_PATTERN}$`);
-function isModelKey(value) {
-	return value.length <= 200 && MODEL_KEY_RE$1.test(value);
-}
-const BPMN_FILE_SUFFIXES = [
-	".bpmn20.xml",
-	".bpmn2",
-	".bpmn",
-	".xml"
-];
-function bpmnSuffixOf(path) {
-	const lower = path.toLowerCase();
-	return BPMN_FILE_SUFFIXES.find((suffix) => lower.endsWith(suffix)) ?? null;
-}
-function isHiddenPath(path) {
-	return path.split(/[/\\]/).some((segment) => segment.startsWith("."));
-}
-function isImportPath(path) {
-	return bpmnSuffixOf(path) !== null && !isHiddenPath(path);
-}
-const TRANSLITERATION = {
-	ä: "ae",
-	ö: "oe",
-	ü: "ue",
-	ß: "ss"
-};
-function slugSegment(segment) {
-	return segment.normalize("NFKC").toLowerCase().replace(/[äöüß]/g, (c) => TRANSLITERATION[c] ?? c).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-function modelKeyFromPath(path) {
-	let p = path.replaceAll("\\", "/");
-	const lower = p.toLowerCase();
-	const ext = BPMN_FILE_SUFFIXES.find((e) => lower.endsWith(e));
-	if (ext) p = p.slice(0, -ext.length);
-	const key = p.split("/").filter((s) => s !== "" && s !== "." && s !== "..").map(slugSegment).filter((s) => s !== "").join("/");
-	return key !== "" && isModelKey(key) ? key : null;
-}
-function comparePaths(a, b) {
-	return a < b ? -1 : a > b ? 1 : 0;
-}
-function modelKeyOwners(paths, keyOf = modelKeyFromPath) {
-	const sorted = [...paths].sort(comparePaths);
-	const owners = new Map();
-	for (const plainXml of [false, true]) for (const path of sorted) {
-		if (bpmnSuffixOf(path) === ".xml" !== plainXml) continue;
-		const key = keyOf(path);
-		if (key !== null && !owners.has(key)) owners.set(key, path);
-	}
-	return owners;
-}
-function keyTakenBy(path, owners, keyOf = modelKeyFromPath) {
-	if (bpmnSuffixOf(path) !== ".xml") return null;
-	const key = keyOf(path);
-	const owner = key === null ? void 0 : owners.get(key);
-	return owner !== void 0 && bpmnSuffixOf(owner) !== ".xml" ? owner : null;
-}
-//#endregion
 //#region @analyzr/contracts@0.0.0/src/refs.ts
 const NCNAME_START = "A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD";
 const ELEMENT_ID_PATTERN = `[${NCNAME_START}][${`${NCNAME_START}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040`}]*`;
@@ -9454,7 +9463,7 @@ const OWNER_KEY_PATTERN = /^analyzr_ok_[A-Za-z0-9_-]{43}$/;
 const OWNER_KEY_FILE_ENV = "ANALYZR_OWNER_KEY_FILE";
 function defaultOwnerKeyFile(env, home) {
 	const xdg = env["XDG_STATE_HOME"];
-	return `${(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${home.replace(/[\\/]+$/, "")}/.local/state`).replace(/[\\/]+$/, "")}/analyzr/owner-key`;
+	return `${stripTrailingSlashes(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${stripTrailingSlashes(home, true)}/.local/state`, true)}/analyzr/owner-key`;
 }
 const DemoLink = url({ protocol: /^https$/ }).max(2048);
 const Health = object({
@@ -11021,6 +11030,9 @@ const AMENDMENT_STATE_LABELS = {
 	superseded: "ersetzt"
 };
 AMENDMENT_STATE_LABELS.applied, AMENDMENT_STATE_LABELS["in-source"], AMENDMENT_STATE_LABELS.conflict;
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/open-question-csv.ts
+const MAX_ANSWER_SHEET_FILE_BYTES = 16777216;
 const PROTECTED = /^'+[=+\-@\t\r＝＋－＠]/;
 function unprotectCell(value) {
 	return PROTECTED.test(value) ? value.slice(1) : value;
@@ -14964,15 +14976,31 @@ function formatAnswer(project, r) {
 	if (r.warnings.length > 0) lines.push(`  warning: the note probably contains ${describePersonalData(r.warnings)}`, `  ${PERSONAL_DATA_NOTE}`);
 	return `${lines.join("\n")}\n`;
 }
+async function readAtMost(resolved, limit) {
+	const chunks = [];
+	for await (const chunk of createReadStream(resolved, { end: limit })) chunks.push(chunk);
+	const bytes = Buffer.concat(chunks);
+	return bytes.length > limit ? null : bytes;
+}
 async function readSheet(io, file) {
 	const resolved = path.resolve(io.cwd, file);
-	if (!(await stat(resolved).catch(() => null))?.isFile()) throw new CliError(`${file} is not a file`);
+	const info = await stat(resolved).catch(() => null);
+	if (!info?.isFile()) throw new CliError(`${file} is not a file`);
+	const tooLarge = (bytes) => new CliError(`${file} has ${bytes} bytes; an answer sheet may have at most ${MAX_ANSWER_SHEET_FILE_BYTES} (16 MiB): export it with fewer questions or split it`);
+	if (info.size > 16777216) throw tooLarge(String(info.size));
+	let bytes;
+	try {
+		bytes = await readAtMost(resolved, MAX_ANSWER_SHEET_FILE_BYTES);
+	} catch {
+		throw new CliError(`${file} cannot be read`);
+	}
+	if (bytes === null) throw tooLarge(`more than ${MAX_ANSWER_SHEET_FILE_BYTES}`);
 	let text;
 	try {
 		text = new TextDecoder("utf-8", {
 			fatal: true,
 			ignoreBOM: true
-		}).decode(await readFile(resolved));
+		}).decode(bytes);
 	} catch {
 		throw new CliError(`${file} is not UTF-8 text; save it as "CSV UTF-8" in your spreadsheet program`);
 	}
@@ -16464,7 +16492,7 @@ function trustSteps(summary, calls, url, rule = null) {
 	const n = derived.length;
 	return [
 		`next: ${n === 0 ? "" : `${n === 1 ? "1 model is" : `${n} models are`} derived${reasons.length > 0 ? ` (${reasons.join(", ")})` : ""}; `}${calls === 1 ? `1 unique call${n === 0 ? " from derived models" : ""} is a proposal: accept it` : `${calls} unique calls${n === 0 ? " from derived models" : ""} are proposals: accept them`} in the web review before the agent runs:`,
-		`  ${url.replace(/\/+$/, "")}${reviewPath(summary.project)}?bulk=calls`,
+		`  ${stripTrailingSlashes(url)}${reviewPath(summary.project)}?bulk=calls`,
 		...rule ? [rule] : []
 	];
 }
@@ -16596,7 +16624,7 @@ function derivedOf(flags, base) {
 	};
 }
 function parseConfidence(value) {
-	const m = /^\s*(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%?)\s*$/.exec(value);
+	const m = /^(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%?)$/.exec(value.trim());
 	const raw = m?.[1] ? Number(m[1].replace(",", ".")) : NaN;
 	const percent = m?.[2] === "%";
 	if (!Number.isFinite(raw) || !percent && raw > 1) throw new CliError(`invalid minimum confidence ${JSON.stringify(value)}: use a fraction such as 0.9 or a percentage such as 90%`);
@@ -16812,7 +16840,7 @@ function formatPreTrustReview(r, project, url) {
 	return [
 		`${r.dryRun ? "dry run: " : ""}${callsText(r.count)} of ${models} in ${project} ${r.dryRun ? "would go" : "went"} back to review: ${r.toProposed} ${r.dryRun ? "would become" : "became"} proposals of the rule tier`,
 		...auto.count > 0 ? [`  your rules for derived calls ${r.dryRun ? "would accept" : "accepted"} ${auto.ofProposed} of them again${besides > 0 ? ` (and ${besides} other ${besides === 1 ? "proposal" : "proposals"})` : ""}: ${auto.byRule.map((b) => `${JSON.stringify(b.ruleName)} ${b.count}`).join(", ")}`] : [],
-		...!r.dryRun && r.toProposed - auto.ofProposed > 0 ? ["next: accept them in the web review („Gesammelt annehmen“):", `  ${url.replace(/\/+$/, "")}${reviewPath(project)}?bulk=calls`] : []
+		...!r.dryRun && r.toProposed - auto.ofProposed > 0 ? ["next: accept them in the web review („Gesammelt annehmen“):", `  ${stripTrailingSlashes(url)}${reviewPath(project)}?bulk=calls`] : []
 	];
 }
 function subjectText(i) {
@@ -17271,7 +17299,7 @@ async function statusCommand(io, opts) {
 //#endregion
 //#region @analyzr/cli@0.0.0/src/mcp-config.ts
 function claudeCodeCommand(t) {
-	return `claude mcp add --transport http analyzr ${t.url.replace(/\/+$/, "")}/mcp --header "Authorization: Bearer ${t.token}"`;
+	return `claude mcp add --transport http analyzr ${stripTrailingSlashes(t.url)}/mcp --header "Authorization: Bearer ${t.token}"`;
 }
 function claudeDesktopServer(t) {
 	if (t.container) return {
@@ -17315,7 +17343,7 @@ function parseScopes(values) {
 	return AgentScope.options.filter((s) => scopes.has(s));
 }
 function parseExpiry(value) {
-	const m = /^\s*(\d{1,4})\s*([dw]?)\s*$/i.exec(value);
+	const m = /^(\d{1,4})\s*([dw]?)$/i.exec(value.trim());
 	const days = m?.[1] ? Number(m[1]) * (m[2]?.toLowerCase() === "w" ? 7 : 1) : NaN;
 	if (!Number.isInteger(days) || days < 1 || days > 365) throw new CliError(`invalid expiry ${JSON.stringify(value)}: use days such as 90d (1–365 days) or weeks such as 12w`);
 	return days;
@@ -17590,7 +17618,7 @@ var version = "0.1.0-alpha.0";
 function globalOptions(program, io) {
 	const o = program.opts();
 	return {
-		url: (o.url ?? io.env["ANALYZR_URL"] ?? "http://127.0.0.1:7400").replace(/\/+$/, ""),
+		url: stripTrailingSlashes(o.url ?? io.env["ANALYZR_URL"] ?? "http://127.0.0.1:7400"),
 		token: o.token,
 		ownerKeyFile: o.ownerKeyFile
 	};

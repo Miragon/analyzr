@@ -4,7 +4,7 @@
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node inspect.mjs --help
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -591,6 +591,44 @@ function comparePaths(a, b) {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 //#endregion
+//#region src/guards.ts
+const WORKSPACE_FILE = "analyzr-workspace.json";
+const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+function foldedName(name) {
+	return name.normalize("NFC").toUpperCase().toLowerCase().replace(/:.*$/su, "").replace(/[. ]+$/u, "");
+}
+function resolvedPath(p) {
+	let current = path.resolve(p);
+	const rest = [];
+	for (;;) try {
+		return path.join(realpathSync(current), ...rest.reverse());
+	} catch {
+		const parent = path.dirname(current);
+		if (parent === current) return path.resolve(p);
+		rest.push(path.basename(current));
+		current = parent;
+	}
+}
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) if (foldedName(path.basename(child)) === "transcripts" && holdsWorkspaceFile(dir)) return true;
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+//#endregion
 //#region src/files.ts
 var ExportPathError = class extends Error {
 	constructor(message) {
@@ -599,6 +637,7 @@ var ExportPathError = class extends Error {
 	}
 };
 async function listExport(target) {
+	if (inTranscripts(target)) throw new ExportPathError(`the path ${TRANSCRIPTS_REFUSAL}`);
 	const absolute = path.resolve(target);
 	const info = await lstat(absolute).catch(() => null);
 	if (info === null) throw new ExportPathError(`${target} does not exist`);
@@ -610,17 +649,21 @@ async function listExport(target) {
 			size: info.size
 		}],
 		hidden: 0,
-		symlinks: 0
+		symlinks: 0,
+		transcripts: 0
 	};
 	if (!info.isDirectory()) throw new ExportPathError(`${target} is neither a file nor a folder`);
 	const files = [];
 	let hidden = 0;
 	let symlinks = 0;
+	let transcripts = 0;
 	async function walk(rel) {
 		const entries = await readdir(path.join(absolute, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
-			if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
+			if (workspace && foldedName(e.name) === "transcripts") transcripts++;
+			else if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
 			else if (e.isSymbolicLink()) symlinks++;
 			else if (e.isDirectory()) await walk(child);
 			else if (e.isFile()) {
@@ -638,7 +681,8 @@ async function listExport(target) {
 	return {
 		files,
 		hidden,
-		symlinks
+		symlinks,
+		transcripts
 	};
 }
 //#endregion
@@ -906,7 +950,7 @@ function inspectXml(file, text) {
 	});
 	return kind;
 }
-function summarize(files, hidden, symlinks) {
+function summarize(files, hidden, symlinks, transcripts) {
 	const byKind = {};
 	for (const kind of FILE_KINDS) {
 		const n = files.filter((f) => f.kind === kind).length;
@@ -931,7 +975,8 @@ function summarize(files, hidden, symlinks) {
 			bytes: files.reduce((sum, f) => sum + f.size, 0),
 			byKind,
 			hidden,
-			symlinks
+			symlinks,
+			transcripts
 		},
 		tools
 	};
@@ -955,7 +1000,7 @@ async function inspectExport(target) {
 			name: "analyzr-integrate/inspect",
 			version: INSPECT_VERSION
 		},
-		...summarize(files, listing.hidden, listing.symlinks),
+		...summarize(files, listing.hidden, listing.symlinks, listing.transcripts),
 		files
 	};
 }
@@ -1005,7 +1050,9 @@ summary, a zip listing and tool markers; totals and the tools the markers
 point at. Reads only. --summary prints the export at a glance instead
 (totals, tools, files per folder, archive-like folders and files, files
 that are no BPMN or carry a note), short also for hundreds of files; run
-inspect on a single file for its details.
+inspect on a single file for its details. A workspace's transcripts/ (next
+to analyzr-workspace.json) is never opened, only counted
+(totals.transcripts), and <export> below it is refused.
 Exit 0, 1 when <export> cannot be read, 2 on a usage error.
 analyzr-integrate inspect ${INSPECT_VERSION}
 `;

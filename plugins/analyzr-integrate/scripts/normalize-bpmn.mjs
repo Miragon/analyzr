@@ -6,7 +6,7 @@
 import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
@@ -618,6 +618,69 @@ function looksBinary(bytes, detected = detectEncoding(bytes)) {
 	return bytes.subarray(0, 8192).includes(0);
 }
 //#endregion
+//#region src/guards.ts
+const WORKSPACE_FILE = "analyzr-workspace.json";
+const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+function foldedName(name) {
+	return name.normalize("NFC").toUpperCase().toLowerCase().replace(/:.*$/su, "").replace(/[. ]+$/u, "");
+}
+function resolvedPath(p) {
+	let current = path.resolve(p);
+	const rest = [];
+	for (;;) try {
+		return path.join(realpathSync(current), ...rest.reverse());
+	} catch {
+		const parent = path.dirname(current);
+		if (parent === current) return path.resolve(p);
+		rest.push(path.basename(current));
+		current = parent;
+	}
+}
+function isInside(child, parent) {
+	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+function checkoutOf(p) {
+	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
+		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
+		if (path.dirname(dir) === dir) return null;
+	}
+}
+var PathGuardError = class extends Error {
+	constructor(message) {
+		super(message);
+		this.name = "PathGuardError";
+	}
+};
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) if (foldedName(path.basename(child)) === "transcripts" && holdsWorkspaceFile(dir)) return true;
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+function assertOutsideTranscripts(target, option) {
+	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+function assertWritable(target, option, exportPath) {
+	assertOutsideTranscripts(target, option);
+	if (isInside(target, exportPath)) throw new PathGuardError(`${option} ${target} lies inside the export ${exportPath}: the export stays untouched; write into the workspace (bundles/, inventory/, reports/)`);
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
+}
+//#endregion
 //#region src/files.ts
 var ExportPathError = class extends Error {
 	constructor(message) {
@@ -626,6 +689,7 @@ var ExportPathError = class extends Error {
 	}
 };
 async function listExport(target) {
+	if (inTranscripts(target)) throw new ExportPathError(`the path ${TRANSCRIPTS_REFUSAL}`);
 	const absolute = path.resolve(target);
 	const info = await lstat(absolute).catch(() => null);
 	if (info === null) throw new ExportPathError(`${target} does not exist`);
@@ -637,17 +701,21 @@ async function listExport(target) {
 			size: info.size
 		}],
 		hidden: 0,
-		symlinks: 0
+		symlinks: 0,
+		transcripts: 0
 	};
 	if (!info.isDirectory()) throw new ExportPathError(`${target} is neither a file nor a folder`);
 	const files = [];
 	let hidden = 0;
 	let symlinks = 0;
+	let transcripts = 0;
 	async function walk(rel) {
 		const entries = await readdir(path.join(absolute, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
-			if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
+			if (workspace && foldedName(e.name) === "transcripts") transcripts++;
+			else if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
 			else if (e.isSymbolicLink()) symlinks++;
 			else if (e.isDirectory()) await walk(child);
 			else if (e.isFile()) {
@@ -665,7 +733,8 @@ async function listExport(target) {
 	return {
 		files,
 		hidden,
-		symlinks
+		symlinks,
+		transcripts
 	};
 }
 //#endregion
@@ -8874,44 +8943,10 @@ function inventoryFromCsv(table, columns) {
 	};
 }
 //#endregion
-//#region src/guards.ts
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
-	}
-}
-function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
-	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
-		if (path.dirname(dir) === dir) return null;
-	}
-}
-var PathGuardError = class extends Error {
-	constructor(message) {
-		super(message);
-		this.name = "PathGuardError";
-	}
-};
-function assertWritable(target, option, exportPath) {
-	if (isInside(target, exportPath)) throw new PathGuardError(`${option} ${target} lies inside the export ${exportPath}: the export stays untouched; write into the workspace (bundles/, inventory/, reports/)`);
-	const checkout = checkoutOf(target);
-	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
-}
-//#endregion
 //#region src/plan-args.ts
 const KEYMAP_FILE = "keymap.json";
 async function readKeymap(workspace) {
+	assertOutsideTranscripts(workspace, "--workspace");
 	const file = path.join(workspace, KEYMAP_FILE);
 	let text;
 	try {
@@ -8935,6 +8970,7 @@ async function readKeymap(workspace) {
 	};
 }
 async function readJson(file) {
+	assertOutsideTranscripts(file, "the file");
 	try {
 		return JSON.parse(await readFile(file, "utf8"));
 	} catch (err) {
@@ -9060,7 +9096,9 @@ inventory  turns a process catalog (CSV, UTF-8 or Windows-1252, ; , or tab)
 
 plan and bundle print a short summary on stdout and, with --json-out, the
 complete result into <file>; file and inventory print JSON on stdout.
-Nothing is ever written into <export> or into an analyzr checkout.
+Nothing is ever written into <export> or into an analyzr checkout. A
+workspace's transcripts/ (next to analyzr-workspace.json) is never opened:
+skipped in <export>, refused as any path.
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate normalize-bpmn ${NORMALIZE_BPMN_VERSION}
 `;
@@ -9073,6 +9111,8 @@ async function fileCommand(argv) {
 	const { positionals } = parse(argv, {});
 	if (positionals.length !== 2) throw new UsageError("file expects <in.bpmn> <out.bpmn>");
 	const [input = "", output = ""] = positionals;
+	assertOutsideTranscripts(input, "<in.bpmn>");
+	assertOutsideTranscripts(output, "<out.bpmn>");
 	const result = await normalizeBpmn(new Uint8Array(await readFile(input)));
 	await writeFile(output, result.bytes, { flag: "wx" }).catch((err) => {
 		if (err.code === "EEXIST") throw new Error(`${output} exists; normalize into a new file`);
@@ -9215,6 +9255,7 @@ async function inventoryCommand(argv) {
 	const csv = positionals[0] ?? "";
 	const name = required(values.name, "--name");
 	const out = required(values.out, "--out");
+	assertOutsideTranscripts(csv, "<catalog.csv>");
 	assertWritable(out, "--out", csv);
 	const result = inventoryFromCsv(parseCsv(new Uint8Array(await readFile(csv))), {
 		name,

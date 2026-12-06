@@ -288,8 +288,11 @@ Modell eines Werkzeugs.“ End the turn; without a yes, go on with step 7.
    `bundle` checks the drafts as `facts` checks the facts (a clean scan of each spec's current
    bytes, `from` naming prepared transcripts, keys `interview/…`, no contact data, mask token or
    excerpt) and refuses with the spec and a code: fix the spec, then `validate`, `scan` and
-   `bundle` again, into a new folder. The preview imports nothing; when analyzr cannot be
-   reached, leave it out and say so.
+   `bundle` again, into a new folder. Done, it prints `manifestSha256`, the sha256 of the
+   bundle's `analyzr-import.json`, which lists each draft's sha256. The preview imports nothing;
+   a draft changed since `bundle` shows there as `manifest-sha-mismatch`: then bundle again into
+   a new folder, never edit a bundle. When analyzr cannot be reached, leave the preview out and
+   say so.
 
 ## Step 7: Hand over
 
@@ -306,7 +309,8 @@ analyzr:
   `<cli> --url "<analyzrUrl>" questions answer -p <project> --from "<workspace>/interviews/answers/2026-10-27-lagerleitung.csv" --dry-run`,
   dann denselben Befehl ohne `--dry-run`. Eine Frage, die analyzr seit dem Leitfaden neu
   berechnet hat, zeigt der Probelauf als „unknown“: Trag diese Antwort dann von Hand ein.
-- Die Entwürfe liegen in `bundles/2026-10-27-interview/`; importier sie selbst:
+- Die Entwürfe liegen in `bundles/2026-10-27-interview/` (sha256 des Manifests
+  `<manifestSha256>`); importier sie selbst:
   `<cli> --url "<analyzrUrl>" import "<workspace>/bundles/2026-10-27-interview" -p <project> --dry-run`,
   dann ohne `--dry-run`, oder „Hochladen“ im Web.
 

@@ -243,6 +243,11 @@ describe('the skill interview-facts', () => {
     expect(flat7).toContain('(sha256 `<sheet.sha256>`)');
     expect(flat7).toContain('(sha256 `<answersCsv.sha256>`)');
     expect(flat7).toContain('Antworten aus CSV übernehmen …');
+    // the bundle by its manifest's sha256 too, and the preview's check of it (critique 3)
+    expect(flat7).toContain('(sha256 des Manifests `<manifestSha256>`)');
+    const step6 = flat(section('Step 6: Drafts as told (optional)'));
+    expect(step6).toContain('Done, it prints `manifestSha256`');
+    expect(step6).toContain('`manifest-sha-mismatch`');
   });
 
   it('keeps the drafts as told: one per process, interview keys, merged, never missing', () => {

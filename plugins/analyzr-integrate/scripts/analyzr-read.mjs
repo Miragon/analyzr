@@ -8,6 +8,72 @@ import { open, readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
+function isModelKey(value) {
+	return value.length <= 200 && MODEL_KEY_RE.test(value);
+}
+const BPMN_FILE_SUFFIXES = [
+	".bpmn20.xml",
+	".bpmn2",
+	".bpmn",
+	".xml"
+];
+function bpmnSuffixOf(path) {
+	const lower = path.toLowerCase();
+	return BPMN_FILE_SUFFIXES.find((suffix) => lower.endsWith(suffix)) ?? null;
+}
+function isHiddenPath(path) {
+	return path.split(/[/\\]/).some((segment) => segment.startsWith("."));
+}
+function isImportPath(path) {
+	return bpmnSuffixOf(path) !== null && !isHiddenPath(path);
+}
+const TRANSLITERATION = {
+	ä: "ae",
+	ö: "oe",
+	ü: "ue",
+	ß: "ss"
+};
+function slugSegment(segment) {
+	return segment.normalize("NFKC").toLowerCase().replace(/[äöüß]/g, (c) => TRANSLITERATION[c] ?? c).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function modelKeyFromPath(path) {
+	let p = path.replaceAll("\\", "/");
+	const lower = p.toLowerCase();
+	const ext = BPMN_FILE_SUFFIXES.find((e) => lower.endsWith(e));
+	if (ext) p = p.slice(0, -ext.length);
+	const key = p.split("/").filter((s) => s !== "" && s !== "." && s !== "..").map(slugSegment).filter((s) => s !== "").join("/");
+	return key !== "" && isModelKey(key) ? key : null;
+}
+function comparePaths(a, b) {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+function modelKeyOwners(paths, keyOf = modelKeyFromPath) {
+	const sorted = [...paths].sort(comparePaths);
+	const owners = new Map();
+	for (const plainXml of [false, true]) for (const path of sorted) {
+		if (bpmnSuffixOf(path) === ".xml" !== plainXml) continue;
+		const key = keyOf(path);
+		if (key !== null && !owners.has(key)) owners.set(key, path);
+	}
+	return owners;
+}
+function keyTakenBy(path, owners, keyOf = modelKeyFromPath) {
+	if (bpmnSuffixOf(path) !== ".xml") return null;
+	const key = keyOf(path);
+	const owner = key === null ? void 0 : owners.get(key);
+	return owner !== void 0 && bpmnSuffixOf(owner) !== ".xml" ? owner : null;
+}
+function stripTrailingSlashes(value, backslashes = false) {
+	let end = value.length;
+	while (end > 0) {
+		const c = value.charCodeAt(end - 1);
+		if (c !== 47 && !(backslashes && c === 92)) break;
+		end--;
+	}
+	return value.slice(0, end);
+}
+//#endregion
 //#region src/analyzr.ts
 const API_PREFIX = "/api/v1";
 const OWNER_KEY_PATTERN = /^analyzr_ok_[A-Za-z0-9_-]{43}$/;
@@ -79,7 +145,7 @@ function assertNoProxy(env, execArgv) {
 }
 function defaultOwnerKeyFile(env, home) {
 	const xdg = env["XDG_STATE_HOME"];
-	return `${(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${home.replace(/[\\/]+$/, "")}/.local/state`).replace(/[\\/]+$/, "")}/analyzr/owner-key`;
+	return `${stripTrailingSlashes(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${stripTrailingSlashes(home, true)}/.local/state`, true)}/analyzr/owner-key`;
 }
 async function readCredential(env, home, cwd) {
 	const token = env[AGENT_TOKEN_ENV];
@@ -426,62 +492,6 @@ function mergeImpacts(impacts) {
 		relationsTasks: mergeRelationsTasks(impacts),
 		...mergePlacements(impacts)
 	};
-}
-const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
-function isModelKey(value) {
-	return value.length <= 200 && MODEL_KEY_RE.test(value);
-}
-const BPMN_FILE_SUFFIXES = [
-	".bpmn20.xml",
-	".bpmn2",
-	".bpmn",
-	".xml"
-];
-function bpmnSuffixOf(path) {
-	const lower = path.toLowerCase();
-	return BPMN_FILE_SUFFIXES.find((suffix) => lower.endsWith(suffix)) ?? null;
-}
-function isHiddenPath(path) {
-	return path.split(/[/\\]/).some((segment) => segment.startsWith("."));
-}
-function isImportPath(path) {
-	return bpmnSuffixOf(path) !== null && !isHiddenPath(path);
-}
-const TRANSLITERATION = {
-	ä: "ae",
-	ö: "oe",
-	ü: "ue",
-	ß: "ss"
-};
-function slugSegment(segment) {
-	return segment.normalize("NFKC").toLowerCase().replace(/[äöüß]/g, (c) => TRANSLITERATION[c] ?? c).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-function modelKeyFromPath(path) {
-	let p = path.replaceAll("\\", "/");
-	const lower = p.toLowerCase();
-	const ext = BPMN_FILE_SUFFIXES.find((e) => lower.endsWith(e));
-	if (ext) p = p.slice(0, -ext.length);
-	const key = p.split("/").filter((s) => s !== "" && s !== "." && s !== "..").map(slugSegment).filter((s) => s !== "").join("/");
-	return key !== "" && isModelKey(key) ? key : null;
-}
-function comparePaths(a, b) {
-	return a < b ? -1 : a > b ? 1 : 0;
-}
-function modelKeyOwners(paths, keyOf = modelKeyFromPath) {
-	const sorted = [...paths].sort(comparePaths);
-	const owners = new Map();
-	for (const plainXml of [false, true]) for (const path of sorted) {
-		if (bpmnSuffixOf(path) === ".xml" !== plainXml) continue;
-		const key = keyOf(path);
-		if (key !== null && !owners.has(key)) owners.set(key, path);
-	}
-	return owners;
-}
-function keyTakenBy(path, owners, keyOf = modelKeyFromPath) {
-	if (bpmnSuffixOf(path) !== ".xml") return null;
-	const key = keyOf(path);
-	const owner = key === null ? void 0 : owners.get(key);
-	return owner !== void 0 && bpmnSuffixOf(owner) !== ".xml" ? owner : null;
 }
 const MAX_MODEL_BYTES = 5242880;
 const IMPORT_MANIFEST_FILE = "analyzr-import.json";

@@ -8,7 +8,7 @@ import path from "node:path";
 import { parseArgs, types } from "node:util";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { constants, existsSync, realpathSync } from "node:fs";
+import { constants, existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { crc32, inflateRawSync } from "node:zlib";
@@ -571,8 +571,69 @@ var init_encoding = __esmMin((() => {
 	];
 }));
 //#endregion
+//#region src/guards.ts
+function foldedName(name) {
+	return name.normalize("NFC").toUpperCase().toLowerCase().replace(/:.*$/su, "").replace(/[. ]+$/u, "");
+}
+function resolvedPath(p) {
+	let current = path.resolve(p);
+	const rest = [];
+	for (;;) try {
+		return path.join(realpathSync(current), ...rest.reverse());
+	} catch {
+		const parent = path.dirname(current);
+		if (parent === current) return path.resolve(p);
+		rest.push(path.basename(current));
+		current = parent;
+	}
+}
+function isInside(child, parent) {
+	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+function checkoutOf(p) {
+	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
+		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
+		if (path.dirname(dir) === dir) return null;
+	}
+}
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) if (foldedName(path.basename(child)) === "transcripts" && holdsWorkspaceFile(dir)) return true;
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+function assertOutsideTranscripts(target, option) {
+	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+var WORKSPACE_FILE, TRANSCRIPTS_REFUSAL, PathGuardError;
+var init_guards$1 = __esmMin((() => {
+	WORKSPACE_FILE = "analyzr-workspace.json";
+	TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+	PathGuardError = class extends Error {
+		constructor(message) {
+			super(message);
+			this.name = "PathGuardError";
+		}
+	};
+}));
+//#endregion
 //#region src/files.ts
 async function listExport(target) {
+	if (inTranscripts(target)) throw new ExportPathError(`the path ${TRANSCRIPTS_REFUSAL}`);
 	const absolute = path.resolve(target);
 	const info = await lstat(absolute).catch(() => null);
 	if (info === null) throw new ExportPathError(`${target} does not exist`);
@@ -584,17 +645,21 @@ async function listExport(target) {
 			size: info.size
 		}],
 		hidden: 0,
-		symlinks: 0
+		symlinks: 0,
+		transcripts: 0
 	};
 	if (!info.isDirectory()) throw new ExportPathError(`${target} is neither a file nor a folder`);
 	const files = [];
 	let hidden = 0;
 	let symlinks = 0;
+	let transcripts = 0;
 	async function walk(rel) {
 		const entries = await readdir(path.join(absolute, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
-			if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
+			if (workspace && foldedName(e.name) === "transcripts") transcripts++;
+			else if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
 			else if (e.isSymbolicLink()) symlinks++;
 			else if (e.isDirectory()) await walk(child);
 			else if (e.isFile()) {
@@ -612,12 +677,14 @@ async function listExport(target) {
 	return {
 		files,
 		hidden,
-		symlinks
+		symlinks,
+		transcripts
 	};
 }
 var ExportPathError;
 var init_files = __esmMin((() => {
 	init_paths();
+	init_guards$1();
 	ExportPathError = class extends Error {
 		constructor(message) {
 			super(message);
@@ -724,40 +791,6 @@ var init_bundle = __esmMin((() => {
 	init_paths();
 	init_files();
 	init_keymap();
-}));
-//#endregion
-//#region src/guards.ts
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
-	}
-}
-function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
-	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
-		if (path.dirname(dir) === dir) return null;
-	}
-}
-var WORKSPACE_FILE, PathGuardError;
-var init_guards$1 = __esmMin((() => {
-	WORKSPACE_FILE = "analyzr-workspace.json";
-	PathGuardError = class extends Error {
-		constructor(message) {
-			super(message);
-			this.name = "PathGuardError";
-		}
-	};
 }));
 //#endregion
 //#region src/compact.ts
@@ -8228,10 +8261,12 @@ function compactSpecBundle(result) {
 	const coverage = result.coverage;
 	return {
 		bundle: result.bundle,
+		manifestSha256: result.manifestSha256,
 		counts: {
 			models: result.files.length,
 			reconstructed: result.files.filter((f) => f.kind === "reconstructed").length,
 			converted: result.files.filter((f) => f.kind === "converted").length,
+			asTold: result.files.filter((f) => f.kind === "as-told").length,
 			failed: result.failed.length,
 			excluded: result.excluded.length,
 			absent: result.absent.length
@@ -8329,6 +8364,7 @@ function workspaceOf(p) {
 	}
 }
 function assertSpecOutput(target, option, places) {
+	assertOutsideTranscripts(target, option);
 	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
 	for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
 		if (workspace === void 0 || workspace === null) continue;
@@ -8977,6 +9013,7 @@ var plan_args_exports = __exportAll({
 	writeDetails: () => writeDetails
 });
 async function readKeymap(workspace) {
+	assertOutsideTranscripts(workspace, "--workspace");
 	const file = path.join(workspace, KEYMAP_FILE);
 	let text;
 	try {
@@ -9000,6 +9037,7 @@ async function readKeymap(workspace) {
 	};
 }
 async function readJson(file) {
+	assertOutsideTranscripts(file, "the file");
 	try {
 		return JSON.parse(await readFile(file, "utf8"));
 	} catch (err) {
@@ -9044,6 +9082,7 @@ async function writeDetails(file, value) {
 }
 var KEYMAP_FILE, isObject, isNullableString;
 var init_plan_args = __esmMin((() => {
+	init_guards$1();
 	init_keymap();
 	KEYMAP_FILE = "keymap.json";
 	isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);

@@ -83,10 +83,12 @@ approves each run on its own, never with „don't ask again“.
    **Never read, list or search `transcripts/`.** The workspace's `transcripts/` holds interview
    transcripts and the consultant's own notes of interviews, with the names of people: never open,
    list, search or attach anything below it, and never give a script a path below it, or the
-   workspace itself as the export or folder to read. Search (Grep, Glob, `ls`, `find`, `rg`) only
-   in a folder you name (the export, `exports/<folder>`, `specs/<folder>`, `interviews/questions`,
-   `reports`, …), never in the workspace root or above it, and never with a pattern that reaches
-   into `transcripts/`.
+   workspace itself as the export or folder to read. Never open, list or search the prepared
+   transcripts below `interviews/src-*/` either: only `/analyzr-integrate:interview-facts` reads
+   one, after the consultant's „ja“. Search (Grep, Glob, `ls`, `find`, `rg`) only in a folder you
+   name (the export, `exports/<folder>`, `specs/<folder>`, `interviews/questions`, `reports`, …),
+   never in the workspace root or above it, never in `interviews/` as a whole, and never with a
+   pattern that reaches into `transcripts/` or `interviews/src-*/`.
 5. **Ask, then wait.** Steps 2 and 3 have four confirmations (1: tool, format and path per group
    of files, for a converter with its derivation, and for BPMN files the folders to leave out; 2:
    the keys, for converter and picture paths also the folders to leave out; 3: complete export
@@ -584,7 +586,8 @@ node SCRIPTS/analyzr-spec.mjs bundle "<workspace>/specs/<spec folder>" --workspa
 It renders every spec at its key's path, with layout, every call as a collapsed subprocess
 named after its target. It refuses while a spec has no confirmed key or is invalid, while a
 converter's spec differs from what its run wrote or its copy in `converters/` changed, and for
-`as-told` (interviews come later). The manifest names the importer
+an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:interview-facts`
+(never write one here). The manifest names the importer
 `analyzr-integrate/analyzr-spec` and per file `derived`: `converted` or `reconstructed` with
 `adhoc:<12 hex>` for a converter's spec, `reconstructed` with your model for yours. On stdout:
 `counts` (`models`, `converted`, `reconstructed`, `failed`, `excluded`, `absent`), `losses`,

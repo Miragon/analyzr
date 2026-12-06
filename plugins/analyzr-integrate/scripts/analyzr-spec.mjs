@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { lstat, mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { constants, existsSync, realpathSync } from "node:fs";
+import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 //#region \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
@@ -356,6 +356,63 @@ function storedPath(externalPath) {
 	return tidyDeclared(externalPath, Number.POSITIVE_INFINITY) ?? "";
 }
 //#endregion
+//#region src/guards.ts
+const WORKSPACE_FILE = "analyzr-workspace.json";
+const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+function foldedName(name) {
+	return name.normalize("NFC").toUpperCase().toLowerCase().replace(/:.*$/su, "").replace(/[. ]+$/u, "");
+}
+function resolvedPath(p) {
+	let current = path.resolve(p);
+	const rest = [];
+	for (;;) try {
+		return path.join(realpathSync(current), ...rest.reverse());
+	} catch {
+		const parent = path.dirname(current);
+		if (parent === current) return path.resolve(p);
+		rest.push(path.basename(current));
+		current = parent;
+	}
+}
+function isInside(child, parent) {
+	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+function checkoutOf(p) {
+	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
+		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
+		if (path.dirname(dir) === dir) return null;
+	}
+}
+var PathGuardError = class extends Error {
+	constructor(message) {
+		super(message);
+		this.name = "PathGuardError";
+	}
+};
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) if (foldedName(path.basename(child)) === "transcripts" && holdsWorkspaceFile(dir)) return true;
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+function assertOutsideTranscripts(target, option) {
+	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+//#endregion
 //#region src/files.ts
 var ExportPathError = class extends Error {
 	constructor(message) {
@@ -364,6 +421,7 @@ var ExportPathError = class extends Error {
 	}
 };
 async function listExport(target) {
+	if (inTranscripts(target)) throw new ExportPathError(`the path ${TRANSCRIPTS_REFUSAL}`);
 	const absolute = path.resolve(target);
 	const info = await lstat(absolute).catch(() => null);
 	if (info === null) throw new ExportPathError(`${target} does not exist`);
@@ -375,17 +433,21 @@ async function listExport(target) {
 			size: info.size
 		}],
 		hidden: 0,
-		symlinks: 0
+		symlinks: 0,
+		transcripts: 0
 	};
 	if (!info.isDirectory()) throw new ExportPathError(`${target} is neither a file nor a folder`);
 	const files = [];
 	let hidden = 0;
 	let symlinks = 0;
+	let transcripts = 0;
 	async function walk(rel) {
 		const entries = await readdir(path.join(absolute, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
-			if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
+			if (workspace && foldedName(e.name) === "transcripts") transcripts++;
+			else if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
 			else if (e.isSymbolicLink()) symlinks++;
 			else if (e.isDirectory()) await walk(child);
 			else if (e.isFile()) {
@@ -403,7 +465,8 @@ async function listExport(target) {
 	return {
 		files,
 		hidden,
-		symlinks
+		symlinks,
+		transcripts
 	};
 }
 //#endregion
@@ -5958,6 +6021,7 @@ function SimpleBpmnModdle(additionalPackages, options) {
 const ANALYZR_SPEC_VERSION = "0.1.0";
 const SPEC_FORMAT = "analyzr-spec/1";
 const SPEC_IMPORTER = "analyzr-integrate/analyzr-spec";
+const TRANSCRIPT_PREP_VERSION = "0.2.0";
 //#endregion
 //#region src/bundle.ts
 const MANIFEST_FILE = "analyzr-import.json";
@@ -6126,6 +6190,7 @@ function archiveLike(paths) {
 //#region src/plan-args.ts
 const KEYMAP_FILE = "keymap.json";
 async function readKeymap(workspace) {
+	assertOutsideTranscripts(workspace, "--workspace");
 	const file = path.join(workspace, KEYMAP_FILE);
 	let text;
 	try {
@@ -6149,6 +6214,7 @@ async function readKeymap(workspace) {
 	};
 }
 async function readJson(file) {
+	assertOutsideTranscripts(file, "the file");
 	try {
 		return JSON.parse(await readFile(file, "utf8"));
 	} catch (err) {
@@ -12740,7 +12806,7 @@ const REFUSED_NAMES = new Set([
 	"constructor",
 	"prototype"
 ]);
-const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const quoted = (s) => JSON.stringify(s);
 const SHOWN_LENGTH = 80;
 function cut(s) {
@@ -12981,7 +13047,7 @@ var Reader = class {
 	}
 };
 function open$1(p, path, value, allowed, otherHint) {
-	if (!isRecord$1(value)) {
+	if (!isRecord$2(value)) {
 		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
 		return null;
 	}
@@ -13282,7 +13348,7 @@ function oneOf(p, path, value, allowed, what) {
 	return null;
 }
 function readNode(p, path, value, placeSource) {
-	if (!isRecord$1(value)) {
+	if (!isRecord$2(value)) {
 		p.error(path, "type", "expected a mapping");
 		return null;
 	}
@@ -13531,7 +13597,7 @@ const MAX_LOSS_COUNT = 1e9;
 const converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
 const converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
 const SHA256 = /^[0-9a-f]{64}$/;
-const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
 const textOf = (v) => typeof v === "string" ? v : "";
 const whole = (v) => typeof v === "number" && Number.isInteger(v) ? v : 0;
@@ -13543,9 +13609,9 @@ function readLosses(value) {
 	const seen = new Set();
 	const losses = [];
 	for (const [i, item] of value.entries()) {
-		const code = isRecord(item) ? own(item, "code") : void 0;
-		const count = isRecord(item) ? own(item, "count") : void 0;
-		if (!isRecord(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
+		const code = isRecord$1(item) ? own(item, "code") : void 0;
+		const count = isRecord$1(item) ? own(item, "count") : void 0;
+		if (!isRecord$1(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
 		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
 		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
 		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
@@ -13567,18 +13633,18 @@ function sumLosses(...lists) {
 	}));
 }
 function readRunRecord(value) {
-	if (!isRecord(value)) return "not a run record (expected a JSON object)";
+	if (!isRecord$1(value)) return "not a run record (expected a JSON object)";
 	if (own(value, "format") !== "analyzr-specs/1") return `format: expected ${JSON.stringify(RUN_RECORD_FORMAT)}`;
 	const converter = own(value, "converter");
-	if (!isRecord(converter)) return "converter: expected {id, sha256, file, workingCopy}";
+	if (!isRecord$1(converter)) return "converter: expected {id, sha256, file, workingCopy}";
 	const sha256 = own(converter, "sha256");
 	if (typeof sha256 !== "string" || !SHA256.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
 	if (own(converter, "id") !== converterId(sha256)) return `converter.id: expected ${converterId(sha256)}, the first 12 hex characters of converter.sha256`;
 	if (own(converter, "file") !== converterCopy(sha256)) return `converter.file: expected ${converterCopy(sha256)}`;
 	const workingCopy = own(converter, "workingCopy");
 	const derived = own(value, "derived");
-	const kind = isRecord(derived) ? own(derived, "kind") : void 0;
-	const llmModel = isRecord(derived) ? own(derived, "llmModel") : void 0;
+	const kind = isRecord$1(derived) ? own(derived, "kind") : void 0;
+	const llmModel = isRecord$1(derived) ? own(derived, "llmModel") : void 0;
 	if (kind !== "converted" && kind !== "reconstructed") return "derived.kind: expected converted or reconstructed";
 	if (kind === "converted" && llmModel !== null) return "derived.llmModel: null for converted";
 	if (kind === "reconstructed" && (typeof llmModel !== "string" || llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel))) return `derived.llmModel: the model the agent runs as, 1 to 120 characters without control characters`;
@@ -13589,9 +13655,9 @@ function readRunRecord(value) {
 	const recorded = [];
 	const files = new Set();
 	for (const [i, s] of specs.entries()) {
-		const file = isRecord(s) ? own(s, "file") : void 0;
-		const sha = isRecord(s) ? own(s, "sha256") : void 0;
-		if (!isRecord(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
+		const file = isRecord$1(s) ? own(s, "file") : void 0;
+		const sha = isRecord$1(s) ? own(s, "sha256") : void 0;
+		if (!isRecord$1(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
 		if (typeof sha !== "string" || !SHA256.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
 		const losses = readLosses(own(s, "losses"));
 		if ("problem" in losses) return `specs[${i}].${losses.problem}`;
@@ -13610,7 +13676,7 @@ function readRunRecord(value) {
 		});
 	}
 	const reads = own(value, "reads");
-	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord).map((p) => ({
+	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$1).map((p) => ({
 		path: textOf(own(p, "path")),
 		reason: textOf(own(p, "reason"))
 	})) : [];
@@ -13629,7 +13695,7 @@ function readRunRecord(value) {
 		runner: textOf(own(value, "runner")),
 		export: textOf(own(value, "export")),
 		systemVersion,
-		reads: isRecord(reads) ? {
+		reads: isRecord$1(reads) ? {
 			files: whole(own(reads, "files")),
 			of: whole(own(reads, "of")),
 			entries: whole(own(reads, "entries"))
@@ -13639,7 +13705,7 @@ function readRunRecord(value) {
 			entries: 0
 		},
 		specs: recorded,
-		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord).map((f) => {
+		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$1).map((f) => {
 			const errors = lineList(own(f, "errors"));
 			return {
 				model: whole(own(f, "model")),
@@ -13648,7 +13714,7 @@ function readRunRecord(value) {
 				errorCount: Math.max(whole(own(f, "errorCount")), errors.length)
 			};
 		}) : [],
-		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord).map((d) => ({
+		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$1).map((d) => ({
 			model: whole(own(d, "model")),
 			of: whole(own(d, "of"))
 		})) : [],
@@ -13691,6 +13757,597 @@ async function converterCopyProblem(workspace, record) {
 	if ("problem" in hashed) return `${RUN_RECORD_FILE}: converter ${record.converter.id} not found in ${CONVERTERS_DIR}/ (${record.converter.file}: ${hashed.problem}); run analyzr-convert again`;
 	if (hashed.sha256 !== record.converter.sha256) return `${RUN_RECORD_FILE}: converter ${record.converter.id} changed in ${CONVERTERS_DIR}/ (${record.converter.file} has other bytes than the run); run analyzr-convert again`;
 	return null;
+}
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/personal-data.ts
+const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}_%+-](?:[\p{L}\p{N}._%+-]*[\p{L}\p{N}_%+-])?@[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)*\.\p{L}{2,}(?![\p{L}\p{N}_-])/gu;
+const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+const LAST_WORD = /(\p{L}[\p{L}\p{N}-]*)[\s.:#]*$/u;
+const ID_LABEL = /^(?:(?:sach)?konto|kostenstelle|rechnung|beleg|buchung|auftrag|bestell|liefer|material|artikel|vertrag|dokument|vorgang|ticket|kennung)|(?:^|-)id$/;
+function idLabelBefore(text, start) {
+	const word = LAST_WORD.exec(text.slice(Math.max(0, start - 40), start))?.[1];
+	return word !== void 0 && ID_LABEL.test(word.toLocaleLowerCase("de"));
+}
+function isPhone(candidate) {
+	if (LEADING_DATE.test(candidate)) return false;
+	const digits = candidate.replace(/\D/g, "");
+	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
+	if (/^\(?00/.test(candidate)) return digits[2] !== "0" && digits.length - 2 >= 8 && digits.length - 2 <= 15;
+	if (/^\(?0/.test(candidate)) {
+		if (digits[1] === "1" && ![
+			"5",
+			"6",
+			"7"
+		].includes(digits[2] ?? "")) return false;
+		return digits[1] !== "0" && digits.length >= 9 && digits.length <= 14;
+	}
+	return false;
+}
+const IBAN_START = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}/gu;
+const ALNUM = /[A-Za-z0-9]/;
+function ibanChecksumHolds(iban) {
+	const moved = `${iban.slice(4)}${iban.slice(0, 4)}`.toUpperCase();
+	let rest = 0;
+	for (const ch of moved) {
+		const value = ch >= "A" && ch <= "Z" ? ch.charCodeAt(0) - 55 : Number(ch);
+		rest = (value >= 10 ? rest * 100 + value : rest * 10 + value) % 97;
+	}
+	return rest === 1;
+}
+function ibanAt(text, start) {
+	let chars = "";
+	const ends = [];
+	let i = start;
+	while (i < text.length && chars.length < 34) {
+		const ch = text.charAt(i);
+		if (ALNUM.test(ch)) {
+			chars += ch;
+			i++;
+			const next = text.charAt(i);
+			if (!ALNUM.test(next) && !/[\p{L}\p{N}_]/u.test(next)) ends.push({
+				length: chars.length,
+				end: i
+			});
+			continue;
+		}
+		if (ch === " " && ALNUM.test(text.charAt(i + 1)) && chars.length > 0) {
+			i++;
+			continue;
+		}
+		break;
+	}
+	for (const { length, end } of ends.reverse()) {
+		if (length < 15) break;
+		if (ibanChecksumHolds(chars.slice(0, length))) return end;
+	}
+	return null;
+}
+function personalDataWarnings(text) {
+	const out = [];
+	const claimed = new Uint8Array(text.length);
+	const free = (start, end) => !claimed.subarray(start, end).includes(1);
+	const claim = (match) => {
+		out.push(match);
+		claimed.fill(1, match.start, match.end);
+	};
+	for (const m of text.matchAll(IBAN_START)) {
+		if (!free(m.index, m.index + 1)) continue;
+		const end = ibanAt(text, m.index);
+		if (end !== null) claim({
+			kind: "iban",
+			start: m.index,
+			end
+		});
+	}
+	for (const m of text.matchAll(EMAIL)) {
+		const end = m.index + m[0].length;
+		if (free(m.index, end)) claim({
+			kind: "email",
+			start: m.index,
+			end
+		});
+	}
+	for (const m of text.matchAll(PHONE_CANDIDATE)) {
+		const end = m.index + m[0].length;
+		if (isPhone(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) claim({
+			kind: "phone",
+			start: m.index,
+			end
+		});
+	}
+	return out.sort((a, b) => a.start - b.start);
+}
+const SCAN_FORMAT = "analyzr-scan/1";
+const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
+const isOwnSourceId = (id) => OWN_SOURCE_ID.test(id) && id.length <= 40;
+const TOKENS = {
+	email: "[E-Mail]",
+	phone: "[Telefon]",
+	iban: "[IBAN]",
+	number: "[Nummer]",
+	address: "[Adresse]",
+	literal: "[geschwärzt]",
+	person: "[Person]",
+	omitted: "[ausgelassen]"
+};
+const folded = (text) => text.normalize("NFC").replace(/\p{Cf}/gu, "").toUpperCase().toLowerCase();
+const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
+function wordsOf(text) {
+	return folded(text).replace(BRACKETED, " ").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+}
+function contactDataIn(text) {
+	return [...new Set(personalDataWarnings(text).map((w) => w.kind))].sort();
+}
+function maskTokens(sources) {
+	const out = new Set(Object.values(TOKENS).map(folded));
+	for (const s of sources) for (const t of s.tokens) out.add(folded(t));
+	return out;
+}
+function holdsMaskToken(text, tokens) {
+	const f = folded(text);
+	if (!f.includes("[")) return false;
+	for (const t of tokens) if (f.includes(t)) return true;
+	return false;
+}
+var ExcerptCheck = class {
+	runs = new Map();
+	found = new Map();
+	constructor(texts) {
+		for (const t of texts) {
+			const words = wordsOf(t.text);
+			for (let i = 0; i + 8 <= words.length; i++) {
+				const key = words.slice(i, i + 8).join(" ");
+				const paths = this.runs.get(key);
+				if (paths === void 0) this.runs.set(key, [t.path]);
+				else if (!paths.includes(t.path)) paths.push(t.path);
+			}
+		}
+	}
+	visit(source) {
+		if (this.runs.size === 0) return;
+		for (const segment of source.segments.values()) {
+			if (segment.omitted) continue;
+			const words = wordsOf(segment.text);
+			for (let i = 0; i + 8 <= words.length; i++) {
+				const paths = this.runs.get(words.slice(i, i + 8).join(" "));
+				for (const p of paths ?? []) if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
+			}
+		}
+	}
+};
+//#endregion
+//#region src/transcript/refusal.ts
+var Refusal = class extends Error {
+	code;
+	details;
+	constructor(code, message, details = {}) {
+		super(message);
+		this.name = "Refusal";
+		this.code = code;
+		this.details = details;
+	}
+};
+//#endregion
+//#region src/pinned.ts
+function linkedFolder(segments, index) {
+	const folder = segments.slice(0, index + 1).join("/");
+	return new Refusal("link", `${folder}/ is a symbolic link or no folder: make it a folder of its own`, { folder });
+}
+async function inPinnedFolder(workspace, segments, create, fn, options = {}) {
+	const refuse = options.notAFolder ?? linkedFolder;
+	let home;
+	try {
+		home = process.cwd();
+	} catch {
+		home = path.parse(workspace).root;
+	}
+	try {
+		process.chdir(workspace);
+		for (const [i, s] of segments.entries()) {
+			let stat = lstatSync(s, { throwIfNoEntry: false });
+			if (stat === void 0) {
+				if (!create) return null;
+				try {
+					await mkdir(s, { mode: 448 });
+				} catch (err) {
+					if (err.code !== "EEXIST") throw err;
+				}
+				stat = lstatSync(s, { throwIfNoEntry: false });
+			}
+			if (stat === void 0 || !stat.isDirectory()) throw refuse(segments, i);
+			await options.hook?.({
+				kind: "folder",
+				name: s
+			});
+			try {
+				process.chdir(s);
+			} catch (err) {
+				const code = err.code;
+				if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") throw refuse(segments, i);
+				if (code === "EACCES" || code === "EPERM") {
+					const denied = options.denied?.(code);
+					if (denied != null) throw denied;
+				}
+				throw err;
+			}
+			const here = statSync(".");
+			if (here.dev !== stat.dev || here.ino !== stat.ino) throw refuse(segments, i);
+		}
+		return await fn();
+	} finally {
+		process.chdir(home);
+	}
+}
+async function readPinned(name, max, what, options = {}) {
+	await options.hook?.({
+		kind: "open",
+		name
+	});
+	let handle;
+	try {
+		handle = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	} catch (err) {
+		const code = err.code;
+		if (code === "ELOOP" || code === "EMLINK") throw new Refusal("link", `${what} is a symbolic link: name the file itself`);
+		if (code === "ENOENT") throw new Refusal("not-found", `${what} does not exist`);
+		if (code === "EACCES" || code === "EPERM") {
+			const denied = options.denied?.(code);
+			if (denied != null) throw denied;
+		}
+		throw new Refusal("read-failed", `${what} could not be opened (${code ?? "error"})`);
+	}
+	try {
+		const info = await handle.stat();
+		if (!info.isFile() || info.nlink > 1) throw new Refusal("link", `${what} is a hard link or no regular file: name a file of its own`);
+		options.check?.(info);
+		if (info.size > max) throw new Refusal("too-large", `${what} has ${info.size} bytes; at most ${max} are read`, { bytes: info.size });
+		const chunks = [];
+		let length = 0;
+		for (;;) {
+			const chunk = new Uint8Array(65536);
+			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+			if (bytesRead === 0) break;
+			chunks.push(chunk.subarray(0, bytesRead));
+			length += bytesRead;
+			if (length > max) throw new Refusal("too-large", `${what} has more than ${max} bytes`, { bytes: length });
+		}
+		const bytes = new Uint8Array(length);
+		let at = 0;
+		for (const c of chunks) {
+			bytes.set(c, at);
+			at += c.length;
+		}
+		return {
+			bytes,
+			sha256: createHash("sha256").update(bytes).digest("hex")
+		};
+	} finally {
+		await handle.close();
+	}
+}
+//#endregion
+//#region src/interview/sources.ts
+const INTERVIEWS = "interviews";
+const SCANS = "scans";
+const MAX_PREP_BYTES = 1048576;
+const MAX_TRANSCRIPT_BYTES = 67108864;
+const MAX_SCAN_RECORD_BYTES = 1048576;
+const MAX_SCAN_RECORDS = 1e4;
+const MAX_SOURCES = 1e3;
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function jsonOf(bytes) {
+	const text = decodeUtf8(bytes);
+	if (text === null) return void 0;
+	try {
+		return JSON.parse(text);
+	} catch {
+		return;
+	}
+}
+const folderOf = (sourceId) => `${INTERVIEWS}/${sourceId}/`;
+const unknownSource = (sourceId) => new Refusal("unknown-source", `${folderOf(sourceId)} holds no prepared transcript: prepare the transcript with transcript-prep.mjs prep first`, { sourceId });
+const invalidSource = (sourceId) => new Refusal("source-invalid", `${folderOf(sourceId)} holds no prepared transcript transcript-prep.mjs wrote (prep.json and transcript.json): prepare it again`, { sourceId });
+async function readFiles(sourceId) {
+	const one = async (name, max) => {
+		try {
+			return await readPinned(name, max, `${folderOf(sourceId)}${name}`);
+		} catch (err) {
+			if (err instanceof Refusal && err.code === "not-found") return null;
+			throw err;
+		}
+	};
+	return {
+		prep: await one("prep.json", MAX_PREP_BYTES),
+		transcript: await one("transcript.json", MAX_TRANSCRIPT_BYTES)
+	};
+}
+function preparedOf(sourceId, prep, transcript) {
+	const counts = jsonOf(prep.bytes);
+	const value = jsonOf(transcript.bytes);
+	if (!isRecord(counts) || !isRecord(value) || counts["format"] !== "analyzr-transcript-prep/1" || counts["sourceId"] !== sourceId || value["format"] !== "analyzr-transcript/1" || value["sourceId"] !== sourceId || !Array.isArray(value["segments"]) || !Array.isArray(value["tokens"]) || counts["segments"] !== value["segments"].length) throw invalidSource(sourceId);
+	const segments = new Map();
+	for (const [i, s] of value["segments"].entries()) {
+		if (!isRecord(s) || s["id"] !== `T${i + 1}` || typeof s["text"] !== "string" || s["omitted"] !== void 0 && s["omitted"] !== true) throw invalidSource(sourceId);
+		segments.set(s["id"], {
+			id: s["id"],
+			omitted: s["omitted"] === true,
+			text: s["text"]
+		});
+	}
+	const tokens = value["tokens"];
+	if (!tokens.every((t) => typeof t === "string")) throw invalidSource(sourceId);
+	return {
+		sourceId,
+		segments,
+		tokens
+	};
+}
+async function readPrepared(workspace, sourceId) {
+	if (!isOwnSourceId(sourceId)) throw unknownSource(sourceId);
+	const files = await inPinnedFolder(workspace, [INTERVIEWS, sourceId], false, () => readFiles(sourceId));
+	if (files === null || files.prep === null && files.transcript === null) throw unknownSource(sourceId);
+	if (files.prep === null || files.transcript === null) throw invalidSource(sourceId);
+	return preparedOf(sourceId, files.prep, files.transcript);
+}
+async function entriesOf(workspace, folder) {
+	const entries = await inPinnedFolder(workspace, folder, false, () => readdir(".", { withFileTypes: true }));
+	return entries === null ? null : entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+async function preparedSourceIds(workspace) {
+	const ids = (await entriesOf(workspace, ["interviews"]) ?? []).map((e) => e.name).filter(isOwnSourceId);
+	if (ids.length > 1e3) throw new Refusal("too-large", `more than ${MAX_SOURCES} prepared transcripts below interviews/`);
+	return ids;
+}
+const RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
+function canonicalRecord(files) {
+	return `${JSON.stringify({
+		format: SCAN_FORMAT,
+		prepVersion: TRANSCRIPT_PREP_VERSION,
+		files
+	}, null, 2)}\n`;
+}
+function recordFiles(name, read) {
+	if (`${read.sha256.slice(0, 12)}.scan.json` !== name) return null;
+	const value = jsonOf(read.bytes);
+	if (!isRecord(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || !Array.isArray(value["files"])) return null;
+	const files = [];
+	for (const f of value["files"]) {
+		if (!isRecord(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string") return null;
+		files.push({
+			path: f["path"],
+			sha256: f["sha256"]
+		});
+	}
+	return sha256Of(canonicalRecord(files)) === read.sha256 ? files : null;
+}
+async function scannedFor(workspace, file, sha256) {
+	return await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
+		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && RECORD_NAME.test(e.name)).map((e) => e.name).sort();
+		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
+		for (const name of names) {
+			let read;
+			try {
+				read = await readPinned(name, MAX_SCAN_RECORD_BYTES, `${INTERVIEWS}/${SCANS}/${name}`);
+			} catch (err) {
+				if (err instanceof Refusal) continue;
+				throw err;
+			}
+			if (recordFiles(name, read)?.some((f) => f.path === file && f.sha256 === sha256) === true) return true;
+		}
+		return false;
+	}) === true;
+}
+const sha256Of = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+//#endregion
+//#region src/spec/as-told.ts
+const AS_TOLD_SYSTEM = "interview";
+const AS_TOLD_PREFIX = "interview";
+function notPrepared(err) {
+	if (err instanceof Refusal && err.code === "unknown-source") return "missing";
+	return err instanceof Refusal && err.code === "link" ? "link" : "unreadable";
+}
+const LOCAL_SOURCES = {
+	prepared: (workspace, sourceId) => readPrepared(workspace, sourceId).catch(notPrepared),
+	preparedIds: (workspace) => preparedSourceIds(workspace).catch(() => "unreadable"),
+	scanned: async (workspace, files) => {
+		const out = [];
+		for (const f of files) out.push(await scannedFor(workspace, f.file, f.sha256).catch(() => false));
+		return out;
+	}
+};
+const isAsTold = (f) => f.spec?.derived?.kind === "as-told";
+function isInterviewKey(key) {
+	if (!key.startsWith(`interview/`)) return false;
+	const rest = key.slice(10);
+	return rest !== "" && !rest.includes("/");
+}
+function folderProblems(files, system) {
+	return [...files.some((f) => !isAsTold(f)) ? [{
+		spec: null,
+		path: "",
+		code: "mixed"
+	}] : [], ...system === "interview" ? [] : [{
+		spec: null,
+		path: "",
+		code: "system"
+	}]];
+}
+function keyProblems(f, keys) {
+	const key = keys.get(f.file);
+	return key === void 0 || isInterviewKey(key) ? [] : [{
+		spec: f.file,
+		path: "source.externalPath",
+		code: "key"
+	}];
+}
+function asToldPlanProblems(files, system, planned) {
+	if (!files.some(isAsTold)) return [];
+	const keys = new Map(planned.map((p) => [p.spec, p.key]));
+	return [...folderProblems(files, system), ...files.filter(isAsTold).flatMap((f) => keyProblems(f, keys))];
+}
+function stringsOf(value, at = "") {
+	if (typeof value === "string") return [[at, value]];
+	if (Array.isArray(value)) return value.flatMap((v, i) => stringsOf(v, `${at}[${i}]`));
+	if (typeof value === "object" && value !== null) return Object.entries(value).flatMap(([k, v]) => stringsOf(v, at === "" ? k : `${at}.${k}`));
+	return [];
+}
+const below = (workspace, absolute) => path.relative(workspace, resolvedPath(absolute)).split(path.sep).join("/");
+async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
+	const folder = folderProblems(files, options.system);
+	if (options.workspace === void 0) folder.push({
+		spec: null,
+		path: "",
+		code: "workspace"
+	});
+	const keys = new Map(options.planned.map((p) => [p.spec, p.key]));
+	const drafts = files.flatMap((f) => f.spec !== null && f.spec.derived !== null && isAsTold(f) ? [{
+		...f,
+		spec: f.spec,
+		derived: f.spec.derived
+	}] : []);
+	const own = new Map(drafts.map((d) => [d.file, []]));
+	const add = (p) => own.get(p.spec)?.push(p);
+	const result = (rest = []) => [
+		...folder,
+		...drafts.flatMap((d) => own.get(d.file) ?? []),
+		...rest
+	];
+	for (const d of drafts) {
+		for (const p of keyProblems(d, keys)) add({
+			...p,
+			spec: d.file
+		});
+		if (d.spec.source.externalId !== null) add({
+			spec: d.file,
+			path: "source.externalId",
+			code: "external-id"
+		});
+		if (d.spec.source.url !== null) add({
+			spec: d.file,
+			path: "source.url",
+			code: "external-id"
+		});
+		if (d.derived.llmModel === null) add({
+			spec: d.file,
+			path: "derived.llmModel",
+			code: "llm-model"
+		});
+		if (d.derived.from.length === 0) add({
+			spec: d.file,
+			path: "derived.from",
+			code: "from-empty"
+		});
+		d.derived.from.forEach((id, i) => {
+			if (!isOwnSourceId(id)) add({
+				spec: d.file,
+				path: `derived.from[${i}]`,
+				code: "from-id"
+			});
+		});
+	}
+	if (options.workspace === void 0) return result();
+	const workspace = resolvedPath(options.workspace);
+	const named = new Map();
+	for (const id of drafts.flatMap((d) => d.derived.from)) if (isOwnSourceId(id) && !named.has(id)) named.set(id, await sources.prepared(workspace, id));
+	for (const d of drafts) d.derived.from.forEach((id, i) => {
+		if (typeof named.get(id) === "string") add({
+			spec: d.file,
+			path: `derived.from[${i}]`,
+			code: "unknown-source",
+			at: id
+		});
+	});
+	const listed = await sources.scanned(workspace, drafts.map((d) => ({
+		file: below(workspace, d.absolute),
+		sha256: d.sha256 ?? ""
+	})));
+	drafts.forEach((d, i) => {
+		if (d.sha256 === null || listed[i] !== true) add({
+			spec: d.file,
+			path: "",
+			code: "not-scanned"
+		});
+	});
+	const texts = drafts.flatMap((d) => stringsOf(d.spec).map(([at, text]) => ({
+		spec: d.file,
+		path: at,
+		text
+	})));
+	const excerpts = new ExcerptCheck(texts.map((t, i) => ({
+		path: String(i),
+		text: t.text
+	})));
+	const tokenLists = [];
+	const compare = (source) => {
+		tokenLists.push({ tokens: source.tokens });
+		excerpts.visit(source);
+	};
+	const unreadable = [];
+	const ids = await sources.preparedIds(workspace);
+	if (ids === "unreadable") unreadable.push({
+		spec: null,
+		path: "",
+		code: "source-unreadable"
+	});
+	else for (const id of ids) {
+		const known = named.get(id);
+		const source = known ?? await sources.prepared(workspace, id);
+		if (typeof source !== "string") compare(source);
+		else if (known === void 0 && source !== "missing") unreadable.push({
+			spec: null,
+			path: "",
+			code: "source-unreadable",
+			at: id
+		});
+	}
+	for (const [id, source] of named) if (typeof source !== "string" && (ids === "unreadable" || !ids.includes(id))) compare(source);
+	const tokens = maskTokens(tokenLists);
+	texts.forEach((t, i) => {
+		if (contactDataIn(t.text).length > 0) add({
+			spec: t.spec,
+			path: t.path,
+			code: "contact-data"
+		});
+		if (holdsMaskToken(t.text, tokens)) add({
+			spec: t.spec,
+			path: t.path,
+			code: "mask-token"
+		});
+		const at = excerpts.found.get(String(i));
+		if (at !== void 0) add({
+			spec: t.spec,
+			path: t.path,
+			code: "excerpt",
+			at
+		});
+	});
+	return result(unreadable);
+}
+const HINTS = {
+	mixed: () => "the folder holds as-told drafts and other specs: write the drafts of an interview into a spec folder of their own",
+	system: () => `as-told drafts are planned and bundled in the system ${AS_TOLD_SYSTEM} (plan --system ${AS_TOLD_SYSTEM} --prefix ${AS_TOLD_PREFIX})`,
+	workspace: () => "as-told drafts are checked against the workspace’s interviews/: name the workspace",
+	key: () => `not at a key ${AS_TOLD_PREFIX}/<process>: one draft per process, source.externalPath names the process alone (no folder, no date), planned with --system ${AS_TOLD_SYSTEM} --prefix ${AS_TOLD_PREFIX}`,
+	"external-id": () => "an as-told draft has no tool id or link (decision 31 (1))",
+	"llm-model": () => "required to bundle as-told: the model you run as",
+	"from-empty": () => "name the prepared transcripts the draft comes from (their source ids)",
+	"from-id": () => "not a source id transcript-prep writes (src-<hex>)",
+	"unknown-source": (p) => `${INTERVIEWS}/${p.at ?? ""}/ holds no prepared transcript of that id (transcript.json and prep.json of transcript-prep, no link)`,
+	"not-scanned": () => "no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it, then bundle again",
+	"contact-data": () => "holds contact data (an e-mail address, a phone number or an IBAN)",
+	"mask-token": () => "holds a mask token of a prepared transcript ([Person], [Telefon], a role in brackets): write roles, in your own words",
+	excerpt: (p) => `8 or more words in a row as in ${p.at ?? "a prepared transcript"}: summarise in your own words, never quote a transcript`,
+	"source-unreadable": (p) => `${INTERVIEWS}/${p.at === void 0 ? "" : `${p.at}/`} cannot be read as transcript-prep wrote it (a link, too large, or no analyzr-transcript/1 of its id), so nothing can be compared with it: prepare that transcript again or remove the folder`
+};
+function problemLine$1(p) {
+	const where = [p.spec ?? "", p.path].filter((part) => part !== "").join(": ");
+	return `${where === "" ? "" : `${where}: `}${p.code} (${HINTS[p.code](p)})`;
+}
+function asToldMessage(problems, max = 8) {
+	const n = problems.length;
+	return `the as-told checks refused ${n === 1 ? "1 problem" : `${n} problems`}: ${problems.slice(0, max).map(problemLine$1).join("; ")}${n > max ? "; …" : ""}`;
 }
 //#endregion
 //#region src/spec/moddle.ts
@@ -15399,12 +16056,17 @@ function specModels(specs) {
 }
 var SpecBundleError = class extends Error {
 	code;
-	constructor(code, message) {
+	problems;
+	constructor(code, message, problems = []) {
 		super(message);
 		this.name = "SpecBundleError";
 		this.code = code;
+		this.problems = problems;
 	}
 };
+function assertAsTold(problems) {
+	if (problems.length > 0) throw new SpecBundleError("as-told", asToldMessage(problems), problems);
+}
 async function assertPlannable(scanned, target, workspace) {
 	if (scanned.recordProblem !== null) throw new SpecBundleError("run-record", `${scanned.recordProblem}: the specs a converter wrote are read with their run's record only; run analyzr-convert again`);
 	if (scanned.record !== null) {
@@ -15453,8 +16115,10 @@ function planSpecs(keymap, scanned, options, folder) {
 async function planSpecFolder(keymap, target, options, folder, workspace) {
 	const scanned = await scanSpecs(target);
 	await assertPlannable(scanned, target, workspace);
+	const planned = planSpecs(keymap, scanned, options, folder);
+	assertAsTold(asToldPlanProblems(scanned.specs, options.system, planned.specs));
 	return {
-		...planSpecs(keymap, scanned, options, folder),
+		...planned,
 		scanned
 	};
 }
@@ -15479,11 +16143,14 @@ async function writeSpecBundle(options) {
 	const exportedAt = options.exportedAt === void 0 || options.exportedAt === null ? null : normalizeExportedAt(options.exportedAt);
 	const scanned = await scanSpecs(options.specDir);
 	await assertPlannable(scanned, options.specDir, options.workspace);
-	const asTold = scanned.specs.filter((s) => s.spec?.derived?.kind === "as-told");
-	if (asTold.length > 0) throw new SpecBundleError("as-told", `${asTold.map((s) => s.file).join(", ")}: as-told needs an interview source (S6); analyzr-spec ${ANALYZR_SPEC_VERSION} bundles reconstructed specs`);
 	const { plan, specs } = planSpecs(options.keymap, scanned, { system: options.system });
 	const unconfirmed = plan.files.filter((f) => f.status !== "known");
 	if (unconfirmed.length > 0) throw new SpecBundleError("keys-unconfirmed", `${unconfirmed.length} models without a confirmed key (${unconfirmed.slice(0, 5).map((f) => `${f.path}: ${f.status}`).join(", ")}${unconfirmed.length > 5 ? ", …" : ""}): run plan, confirm it with the consultant, then plan --write`);
+	if (scanned.specs.some(isAsTold)) assertAsTold(await asToldBundleProblems(scanned.specs, {
+		workspace: options.workspace,
+		system: options.system,
+		planned: specs
+	}));
 	await assertEmpty(options.outDir);
 	const byFile = new Map(scanned.specs.map((s) => [s.file, s]));
 	const files = [];
@@ -15499,11 +16166,18 @@ async function writeSpecBundle(options) {
 		const derived = recorded !== null && record !== null ? {
 			kind: record.derived.kind,
 			converter: record.converter.id,
-			llmModel: record.derived.llmModel
-		} : spec.derived === null ? null : {
+			llmModel: record.derived.llmModel,
+			from: []
+		} : spec.derived === null ? null : spec.derived.kind === "as-told" ? {
+			kind: "as-told",
+			converter: null,
+			llmModel: spec.derived.llmModel,
+			from: [...spec.derived.from]
+		} : {
 			kind: "reconstructed",
 			converter: null,
-			llmModel: spec.derived.llmModel
+			llmModel: spec.derived.llmModel,
+			from: []
 		};
 		if (derived === null) continue;
 		let rendered;
@@ -15535,6 +16209,7 @@ async function writeSpecBundle(options) {
 			kind: derived.kind,
 			converter: derived.converter,
 			llmModel: derived.llmModel,
+			from: derived.from,
 			losses,
 			calls: rendered.summary.calls,
 			notes: notesOf(spec),
@@ -15555,8 +16230,10 @@ async function writeSpecBundle(options) {
 			externalPath: source.externalPath,
 			...source.url === null ? {} : { url: source.url },
 			derived: {
-				...derived,
-				from: []
+				kind: derived.kind,
+				converter: derived.converter,
+				llmModel: derived.llmModel,
+				from: [...derived.from]
 			},
 			...losses.length === 0 ? {} : { losses },
 			sha256: rendered.sha256
@@ -15590,10 +16267,12 @@ async function writeSpecBundle(options) {
 		await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
 		coverage = coverageOf(options.inventory, names);
 	}
-	await writeFile(path.join(options.outDir, MANIFEST_FILE), formatJson(manifest));
+	const written = formatJson(manifest);
+	await writeFile(path.join(options.outDir, MANIFEST_FILE), written);
 	return {
 		bundle: options.outDir,
 		manifest,
+		manifestSha256: createHash("sha256").update(written).digest("hex"),
 		files,
 		failed,
 		skipped: scanned.skipped,
@@ -15649,10 +16328,12 @@ function compactSpecBundle(result) {
 	const coverage = result.coverage;
 	return {
 		bundle: result.bundle,
+		manifestSha256: result.manifestSha256,
 		counts: {
 			models: result.files.length,
 			reconstructed: result.files.filter((f) => f.kind === "reconstructed").length,
 			converted: result.files.filter((f) => f.kind === "converted").length,
+			asTold: result.files.filter((f) => f.kind === "as-told").length,
 			failed: result.failed.length,
 			excluded: result.excluded.length,
 			absent: result.absent.length
@@ -15691,34 +16372,6 @@ function compactSpecBundle(result) {
 		}
 	};
 }
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
-	}
-}
-function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
-	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
-		if (path.dirname(dir) === dir) return null;
-	}
-}
-var PathGuardError = class extends Error {
-	constructor(message) {
-		super(message);
-		this.name = "PathGuardError";
-	}
-};
 //#endregion
 //#region src/spec/guards.ts
 function workspaceOf(p) {
@@ -15728,6 +16381,7 @@ function workspaceOf(p) {
 	}
 }
 function assertSpecOutput(target, option, places) {
+	assertOutsideTranscripts(target, option);
 	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
 	for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
 		if (workspace === void 0 || workspace === null) continue;
@@ -15803,14 +16457,24 @@ plan       plans the model key of every spec of the folder against <dir>/keymap.
            replaces-known-model when it takes the key of a model with a tool id, of
            one without unless this folder wrote the system's last plan, or a key
            analyzr has (--existing). --write (only after the consultant confirmed
-           it) records the plan in keymap.json.
+           it) records the plan in keymap.json. A folder of as-told drafts is
+           refused beside other specs, outside --system interview and at keys other
+           than interview/<process> (--prefix interview on the system's first plan).
 bundle     writes the import bundle (analyzr-import/1) into the empty folder <dir>:
            every spec rendered at its key's path, analyzr-import.json, and
            inventory.json with --inventory. Every spec needs a confirmed key. A spec
            a converter run wrote is converted or reconstructed with adhoc:<12 hex>
            only while the run record checks out: the copy converters/adhoc-<12 hex>.js
-           in the workspace holds the recorded bytes and the spec is unchanged. Exit 1
-           when models failed: the bundle holds all others.
+           in the workspace holds the recorded bytes and the spec is unchanged.
+           As-told drafts (from interviews) bundle as derived as-told with llmModel
+           and from only when every check holds: one draft per process at
+           interview/<process>, no tool id, llmModel and the source ids of prepared
+           transcripts (interviews/<id>/ of transcript-prep) in derived.from, a record
+           of a clean transcript-prep scan of each draft's current bytes, and no
+           contact data, no mask token and no 8 or more words in a row of a segment
+           of any prepared transcript; a refusal names the spec, the path, the check
+           and the segment, never a text. Exit 1 when models failed: the bundle holds
+           all others.
 
 plan and bundle print a short summary on stdout and, with --json-out, the complete
 result into <file>. Nothing is written into the spec folder, below the workspace's
@@ -15842,6 +16506,7 @@ async function renderCommand(argv) {
 	const origin = values.origin ?? "hand";
 	if (origin !== "hand" && origin !== "converter") throw new UsageError("--origin is hand or converter");
 	if (!/\.bpmn$/i.test(output)) throw new UsageError("<out.bpmn> names a new .bpmn file");
+	assertOutsideTranscripts(input, "<spec file>");
 	const workspace = workspaceOf(input);
 	assertSpecOutput(output, "<out.bpmn>", {
 		specs: path.dirname(path.resolve(input)),

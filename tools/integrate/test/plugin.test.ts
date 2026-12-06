@@ -72,6 +72,27 @@ const RELEASES: Readonly<Record<string, string>> = {
   // analyzr-convert.mjs rebuilt (shared YAML reader), rendered bytes unchanged; allowed-tools
   // unchanged (interview-guide pre-approves nothing).
   '0.1.6': '5dc34ec06a1dbb5a6cf9e699647209a78a384198d569dad84c3f2afc574cacf1',
+  // M6 S6 step 4: the skill interview-facts with its start prompt (step 0 runs transcript-prep's
+  // guard, asks before writing the read lock's deny rules and makes one canary Read that must be
+  // refused; the consultant names the transcript, which only transcript-prep opens; one question,
+  // „ja“ before the agent reads the prepared transcript; the facts per process citing
+  // src:<sourceId>#T<n>), the bundled transcript-prep.mjs (0.2.0, never pre-approved),
+  // analyzr-interview.mjs 0.2.0 with `facts` (a clean scan of the file's bytes, every citation a
+  // kept segment of a prepared transcript, the guide's question ids, no contact data, mask token
+  // or run of eight words of any prepared transcript; writes the interviewee's „Zusammenfassung
+  // zum Gegenlesen“ and the answers as the server's answer sheet, each with its sha256, which the
+  // hand-over repeats with the bundle manifest's; guides unchanged),
+  // analyzr-spec.mjs bundling as-told drafts behind the same checks (one draft per process at
+  // interview/<process>, --system interview --prefix interview, derived as-told with llmModel and
+  // every source in from); interview-guide's hand-over names interview-facts; the shared fragments
+  // keep every skill out of interviews/src-*/ before the „ja“; reference/interviews.md
+  // (transcripts, facts) and analyzr-spec.md (as-told). The extras: the export listers skip a
+  // workspace's transcripts/ and refuse a path below it (R57, inspect counts them in totals);
+  // the contracts' linear personal-data check (R25/B4; analyzr-interview.mjs, transcript-prep.mjs)
+  // and trailing-slash helper (CodeQL 4, 5, 7, 11, 13, 15, 17; analyzr.mjs, analyzr-read.mjs), and
+  // in analyzr.mjs the CLI's linear --expires and --min (CodeQL 14, 16) and its answer-sheet cap
+  // of 16 MiB; rendered model bytes unchanged; allowed-tools unchanged.
+  '0.1.7': 'f6a91f7a3932b8c095d91959179913c49b639a4b7f643daad4ed4f6f3b0afaa8',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -121,7 +142,7 @@ async function skill(
 }
 
 describe('plugins/analyzr-integrate', () => {
-  it('ships exactly the files of S3b, analyzr-read.mjs, those of S3c and the interview guide', async () => {
+  it('ships exactly the files of S3b, analyzr-read.mjs, those of S3c, the interview guide and interview-facts', async () => {
     expect(await pluginFiles()).toEqual([
       '.claude-plugin/plugin.json',
       'THIRD-PARTY-NOTICES.md',
@@ -141,7 +162,9 @@ describe('plugins/analyzr-integrate', () => {
       'scripts/analyzr.mjs',
       'scripts/inspect.mjs',
       'scripts/normalize-bpmn.mjs',
+      'scripts/transcript-prep.mjs',
       'skills/integrate-landscape/SKILL.md',
+      'skills/interview-facts/SKILL.md',
       'skills/interview-guide/SKILL.md',
     ]);
   });
