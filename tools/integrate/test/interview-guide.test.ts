@@ -284,6 +284,15 @@ describe('the notes file', () => {
     expect(
       errors(`${f}known: ${JSON.stringify(Array.from({ length: 51 }, (_, i) => `P${i}`))}\n`),
     ).toEqual(['known: notes-too-many']);
+    // also with an invisible character inside (round 4 of the S6 step 4 review)
+    expect(
+      errors(
+        `${f}questions:\n  q-1e5f7a3c9d2b4086:\n    followUps: ["Ruf die Lagerleitung an (0151\u200b2345\u200b6789)?", "Schreib an lager\u00ad@nordwind.example?"]\n`,
+      ),
+    ).toEqual([
+      'questions.q-1e5f7a3c9d2b4086.followUps[0]: notes-personal-data',
+      'questions.q-1e5f7a3c9d2b4086.followUps[1]: notes-personal-data',
+    ]);
     // the messages name the kind of personal data, never the value
     const text = `${f}questions:\n  q-1e5f7a3c9d2b4086: {landscape: "Mail an lager@nordwind.example"}\n`;
     expect(JSON.stringify(checkNotes(text, ids))).not.toContain('lager@');

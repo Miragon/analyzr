@@ -14,6 +14,9 @@ import { personalDataList, personalDataWarnings } from '@analyzr/contracts/perso
 
 import { parseStrictYaml } from '../yaml.ts';
 
+/** The invisible characters and enclosing marks, as `leaks.ts` drops them before its checks. */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
+
 export const NOTES_FORMAT = 'analyzr-guide-notes/1';
 
 /** Largest notes file read (bytes). */
@@ -127,7 +130,12 @@ export function checkNotes(text: string, questionIds: ReadonlySet<string>): Chec
         'names a question id: the guide shows each id at its question',
       );
     } else {
-      const found = personalDataList(personalDataWarnings(t));
+      // (also without invisible characters, as the leak checks read a text: a zero-width space
+      // inside an address hides it from the shared check, round 4)
+      const warnings = personalDataWarnings(t);
+      const found = personalDataList(
+        warnings.length > 0 ? warnings : personalDataWarnings(t.replace(INVISIBLE, '')),
+      );
       if (found !== null) {
         error(path, 'notes-personal-data', `holds personal data (${found}): leave it out`);
       } else return t;

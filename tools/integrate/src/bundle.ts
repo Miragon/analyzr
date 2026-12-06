@@ -80,17 +80,23 @@ export function isSpecRenderBytes(bytes: Uint8Array): boolean {
   }
 }
 
+/**
+ * Why renders of `analyzr-spec` in an export are refused (`files`: their paths, up to three
+ * named), by the script `reader` that refuses them (`normalize-bpmn`, or `a converter` for
+ * `analyzr-convert`, round 4).
+ */
+export function specRenderMessage(files: readonly string[], reader = 'normalize-bpmn'): string {
+  const n = files.length;
+  return `${n === 1 ? '1 BPMN file is' : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files
+    .slice(0, 3)
+    .join(
+      ', ',
+    )}${n > 3 ? ', …' : ''}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with ${reader}`;
+}
+
 /** The refusal of renders of `analyzr-spec` in an export (`files`: their paths). */
 export function specRenderError(files: readonly string[]): BundleError {
-  const n = files.length;
-  return new BundleError(
-    'spec-render',
-    `${n === 1 ? '1 BPMN file is' : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files
-      .slice(0, 3)
-      .join(
-        ', ',
-      )}${n > 3 ? ', …' : ''}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with normalize-bpmn`,
-  );
+  return new BundleError('spec-render', specRenderMessage(files));
 }
 
 /**

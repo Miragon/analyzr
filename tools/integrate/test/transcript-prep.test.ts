@@ -1005,7 +1005,9 @@ describe('the refusals', () => {
     expect((await prep(w, 'genug.txt')).json).toMatchObject({ segments: 5000 });
   });
 
-  it('refuses an invalid role file by entry, a name in the file name, and --source-id by its shape alone', async () => {
+  // (two tests since round 4 of the S6 step 4 review, P4-flaky-2: some 45 runs of the script did
+  // not finish within 30 s under the gate's load)
+  it('refuses an invalid role file by entry and a name in the file name', async () => {
     const w = await transcriptWorkspace();
     const roles = path.join(w.transcripts, 'roles.yaml');
     const good = await readFile(roles, 'utf8');
@@ -1038,6 +1040,13 @@ describe('the refusals', () => {
     await refused(prep(w, 'erika/max/2026-10-28.vtt'), 'not-found');
     await refused(prep(w, '2026-10-28-erika.vtt', '--source-id', 'src-1a'), 'not-found');
     await expect(readdir(w.interviews)).rejects.toThrow();
+    // „Interview (Miragon)“ has parts: false, so its word in a file name is fine
+    await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-interview.vtt'));
+    expect((await prep(w, '2026-10-27-interview.vtt')).code).toBe(0);
+  }, 60_000);
+
+  it('refuses --source-id by its shape alone', async () => {
+    const w = await transcriptWorkspace();
     // B5 (review round 2, near-variations): --source-id is `src-` and hex groups, checked by its
     // shape alone, so a refusal is the same whether a guess is a name or not (no oracle): names,
     // a mask literal, other words, the scripts' own folders, device names, a trailing dot, upper
@@ -1088,10 +1097,7 @@ describe('the refusals', () => {
       expect(r, r.stdout).toMatchObject({ code: 0, json: { sourceId: id } });
       await rm(path.join(w.interviews, id), { recursive: true });
     }
-    // „Interview (Miragon)“ has parts: false, so its word in a file name is fine
-    await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-interview.vtt'));
-    expect((await prep(w, '2026-10-27-interview.vtt')).code).toBe(0);
-  });
+  }, 120_000);
 
   it('refuses a role that is a name part, a mask literal or a titled name: it would head every segment', async () => {
     // R16, R56

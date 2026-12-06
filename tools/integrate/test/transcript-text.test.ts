@@ -32,6 +32,8 @@ import { prepare } from '../src/transcript/prep.ts';
 import { classify } from '../src/transcript/speakers.ts';
 import { parseNotes, parseText } from '../src/transcript/text.ts';
 
+import { within } from './support.ts';
+
 import {
   FIXTURE_TRANSCRIPTS,
   roles,
@@ -1198,11 +1200,12 @@ describe('labels in strong positions, cue numbers, headers and timing lines', ()
   // The bounds: about 4× the time of a linear pass on an idle runner at least, so a loaded one
   // passes too, and well below a quadratic pass. 1 MB of system lines after text takes about
   // 0.7 s (5.9 s seen at a load of 30 on 12 cores), the old quadratic code 26–34 s: 9 s stays
-  // 2.9× below it. The notes' paragraphs take about 0.75 s (linear before as well): 6 s.
+  // 2.9× below it. The notes' paragraphs take about 0.75 s (linear before as well): 6 s. Each is
+  // read by `stopwatch`, the fastest of up to three tries (S6 step 4 round 4, P4-flaky-2).
   it(
     'reads system lines, long label lines and many brackets in linear time (F15, P3)',
-    { timeout: 60_000 },
-    () => {
+    { timeout: 120_000 },
+    async () => {
       const mb = 1024 * 1024;
       const rep = (unit: string) => unit.repeat(Math.ceil(mb / unit.length));
       for (const [name, text, bound = 3_000] of [
@@ -1220,9 +1223,7 @@ describe('labels in strong positions, cue numbers, headers and timing lines', ()
         ['a timing line with settings', `0:0:1.0 --> 0:0:2.0 ${rep('a:b ')}X`],
         ['bare names before times', rep('Erika Mustermann\n0:03\nJa.\n\n')],
       ] as [string, string, number?][]) {
-        const started = performance.now();
-        classify(parseText(text).units, roles(ROLES));
-        expect(performance.now() - started, name).toBeLessThan(bound);
+        await within(bound, () => classify(parseText(text).units, roles(ROLES)), name);
       }
       // own notes: the check for a transcript in them reads the text as one
       for (const [name, text, bound] of [
@@ -1232,21 +1233,25 @@ describe('labels in strong positions, cue numbers, headers and timing lines', ()
         ['split turns', rep('Erika: Ja.\nErika: Nein.\nMax: Gut.\n'), 3_000],
         ['labels taking turns', rep('Kosten: a\nTeam: b\nPhase: c\n'), 3_000],
       ] as const) {
-        const started = performance.now();
-        try {
-          prepare({
-            text,
-            inputHmac: 'x',
-            key: new Uint8Array(32),
-            format: 'notes',
-            roles: roles(ROLES),
-            sourceId: 'src-x',
-            date: null,
-          });
-        } catch {
-          // (refused: too many paragraphs or speakers in notes, after reading them)
-        }
-        expect(performance.now() - started, name).toBeLessThan(bound);
+        await within(
+          bound,
+          () => {
+            try {
+              prepare({
+                text,
+                inputHmac: 'x',
+                key: new Uint8Array(32),
+                format: 'notes',
+                roles: roles(ROLES),
+                sourceId: 'src-x',
+                date: null,
+              });
+            } catch {
+              // (refused: too many paragraphs or speakers in notes, after reading them)
+            }
+          },
+          name,
+        );
       }
     },
   );

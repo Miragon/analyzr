@@ -139,6 +139,24 @@ describe('every form of a name the masker replaces', () => {
     expect(found(labels, 'Erika Mustermann leitet das Lager')).toBe(true);
     expect(found(labels, 'Bo übernimmt')).toBe(true);
   });
+
+  it('is found with an invisible character in it that holds no mark: a Hangul filler (round 4, the sweep of EXC-VS)', () => {
+    const found = (text: string) => {
+      const r = roles(FIXTURE_ROLES);
+      return namesIn({ steps: [{ text }] }, nameCheck(new TermIndex(buildTerms(r).terms), r));
+    };
+    expect(found('Rückfrage bei Mustermann')).toBe(true);
+    for (const filler of ['\u3164', '\uffa0', '\u115f', '\u1160']) {
+      expect(found(`Rückfrage bei Mus${filler}termann`), JSON.stringify(filler)).toBe(true);
+      expect(found(`Rückfrage bei Max${filler}Mustermann`), JSON.stringify(filler)).toBe(true);
+      expect(found(`Frau Bei${filler}spiel fragen`), JSON.stringify(filler)).toBe(true);
+    }
+    // (as before: the marks among them, a joiner or a selector, the name key drops)
+    for (const mark of ['\u034f', '\ufe00', '\u180b', '\u200b']) {
+      expect(found(`Rückfrage bei Mus${mark}termann`), JSON.stringify(mark)).toBe(true);
+    }
+    expect(found('Rückfrage bei der Disposition')).toBe(false);
+  });
 });
 
 describe('scan (the CLI)', () => {

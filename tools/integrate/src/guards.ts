@@ -192,6 +192,76 @@ export function workspacesAbove(p: string): string[] {
   return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
 }
 
+/** A file or folder's identity (device and inode, links followed), or `null` when lookup fails. */
+function identityOf(p: string): string | null {
+  try {
+    const info = statSync(p, { bigint: true });
+    return `${info.dev}:${info.ino}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One path, resolved once, and the workspaces it lies in, to ask of each whether the path lies in
+ * its `exports/` ({@link assertExportPlace}, `assertSpecOutput`).
+ */
+export interface ExportsPlace {
+  /** The path made absolute, the links of its existing part resolved ({@link resolvedPath}). */
+  resolved: string;
+  /** The workspaces it lies in, the nearest first ({@link workspacesAbove}). */
+  workspaces: string[];
+  /**
+   * Whether the path is (unless `strictly`) or lies below the `exports/` of `workspace`, a folder
+   * with its links resolved, as `isInside(resolved, resolvedPath(<workspace>/exports))` asks.
+   */
+  inExports(workspace: string, strictly: boolean): boolean;
+}
+
+/**
+ * {@link ExportsPlace} of `p`, in time linear in the folders of `p` that exist, however many of
+ * them hold a workspace file (round 4, NEST-CUBIC: resolving the path and each `exports/` again
+ * per workspace above it took cubic time in a tree of nested workspace files). One walk up the
+ * existing part notes each folder's identity (device and inode) and whether it holds
+ * {@link WORKSPACE_FILE}; then each `exports/` asked for costs one lookup: the path lies in it
+ * when the folder it resolves to is one of those on the way (a link's target too), or, when it
+ * does not exist, when the path lies below it as written (as `resolvedPath` leaves a missing
+ * folder). `strictly` leaves out the path's own folder when nothing of it is missing.
+ */
+export function exportsPlace(p: string): ExportsPlace {
+  const { existing, missing } = resolvedParts(p);
+  const resolved = appended(existing, missing);
+  const workspaces: string[] = [];
+  /** The identities of the folders at or above the existing part. */
+  const onTheWay = new Set<string>();
+  /** The path's own identity, when nothing of it is missing. */
+  let own: string | null = null;
+  for (let dir = existing; ; dir = path.dirname(dir)) {
+    const id = identityOf(dir);
+    if (id !== null) {
+      onTheWay.add(id);
+      if (dir === existing && missing === '') own = id;
+    }
+    if (existsSync(path.join(dir, WORKSPACE_FILE))) workspaces.push(dir);
+    if (path.dirname(dir) === dir) break;
+  }
+  return {
+    resolved,
+    workspaces,
+    inExports(workspace, strictly) {
+      const exports = path.join(workspace, 'exports');
+      const id = identityOf(exports);
+      if (id === null) {
+        const rel = path.relative(exports, resolved);
+        return rel === ''
+          ? !strictly
+          : rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+      }
+      return onTheWay.has(id) && !(strictly && id === own);
+    },
+  };
+}
+
 /**
  * The project the workspace file of the folder `dir` names, or `null` when it holds none as the
  * skills write it: a regular file of at most {@link MAX_WORKSPACE_FILE_BYTES}, JSON, format
@@ -228,19 +298,15 @@ export function workspaceProject(dir: string): { key: string; name: string } | n
  * workspace (a render of `analyzr-spec`, the specs, the bundles, the interviews) is no tool's
  * export and would take the derivation `export` past the checks of its own path (round 3,
  * RENDER-NB). A copy of a workspace inside an export stays an export; an export outside every
- * workspace is the consultant's to place.
+ * workspace is the consultant's to place. The path is resolved once ({@link exportsPlace}).
  *
  * @throws {PathGuardError}
  */
 export function assertExportPlace(exportPath: string, option: string): void {
-  const workspaces = workspacesAbove(exportPath);
+  const place = exportsPlace(exportPath);
+  const { workspaces } = place;
   if (workspaces.length === 0) return;
-  const resolved = resolvedPath(exportPath);
-  const below = (workspace: string): boolean => {
-    const exports = path.join(workspace, 'exports');
-    return isInside(resolved, exports) && resolved !== resolvedPath(exports);
-  };
-  if (!workspaces.some(below)) {
+  if (!workspaces.some((workspace) => place.inExports(workspace, true))) {
     throw new PathGuardError(
       `${option} ${exportPath} lies in the workspace ${workspaces[0] ?? ''} but not below its exports/: a tool's export goes into exports/<YYYY-MM-DD>-<system>/ (copied there, never moved); specs and their renders are bundled with analyzr-spec bundle`,
     );

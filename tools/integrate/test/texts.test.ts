@@ -232,6 +232,15 @@ describe('the generated texts', () => {
     );
   });
 
+  it('name the refusal of round 4: no render through a converter (CONVERT-RENDER)', () => {
+    const skill = flat(text(skillFile('integrate-landscape')));
+    const from = skill.indexOf('## Step 2a: Ad-hoc converter');
+    expect(from).toBeGreaterThan(0);
+    expect(skill.slice(from, skill.indexOf('## Step 2b', from))).toContain(
+      '`analyzr-convert.mjs` also refuses an export holding a BPMN file that `analyzr-spec.mjs` rendered (`exporter="analyzr-spec"`, the code `spec-render`, before anything runs or is written): a render is no tool\'s export, so never copy one into `exports/`; plan and bundle its spec folder with `analyzr-spec.mjs` (step 3).',
+    );
+  });
+
   it('give the Desktop chat a picture spec example that validates and renders', async () => {
     const prompt = text(startPromptFile('integrate-landscape'));
     const [yaml = '', ...rest] = [...prompt.matchAll(/^```yaml\n([\s\S]*?)^```$/gm)].map(

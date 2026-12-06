@@ -14,11 +14,12 @@ import path from 'node:path';
 import {
   assertOutsideTranscripts,
   checkoutOf,
+  exportsPlace,
   isInside,
   nearestFolder,
   PathGuardError,
+  resolvedPath,
   WORKSPACE_FILE,
-  workspacesAbove,
 } from '../guards.ts';
 
 /**
@@ -49,12 +50,19 @@ export function assertSpecOutput(
       `${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`,
     );
   }
-  for (const workspace of new Set([places.workspace, ...workspacesAbove(target)])) {
-    if (workspace === undefined || workspace === null) continue;
-    const exports = path.resolve(workspace, 'exports');
-    if (isInside(target, exports)) {
+  // (the target resolved once, however many workspaces lie above it: round 4, NEST-CUBIC)
+  const place = exportsPlace(target);
+  const named =
+    places.workspace === undefined
+      ? []
+      : [{ real: resolvedPath(places.workspace), shown: path.resolve(places.workspace) }];
+  for (const { real, shown } of [
+    ...named,
+    ...place.workspaces.map((w) => ({ real: w, shown: w })),
+  ]) {
+    if (place.inExports(real, false)) {
       throw new PathGuardError(
-        `${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`,
+        `${option} ${target} lies below ${path.join(shown, 'exports')}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`,
       );
     }
   }

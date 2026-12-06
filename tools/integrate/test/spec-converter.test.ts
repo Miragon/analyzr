@@ -22,6 +22,7 @@ import {
   arisExport,
   CONVERTER_FIXTURES,
   converter,
+  convertCli,
   convertWith,
   fixtureConverter,
   plainExport,
@@ -1045,6 +1046,63 @@ describe('the refusals before a converter runs', () => {
       /holds no file to convert$/,
     );
     await untouched(ws);
+  });
+
+  it('refuses an export holding a render of analyzr-spec, before anything runs or is written (round 4, CONVERT-RENDER)', async () => {
+    const { ws, conv } = await ready();
+    // the golden render of an as-told spec, copied below exports/ (with a tool's BPMN beside it)
+    const render = await readFile(
+      path.join(PACKAGE_ROOT, 'test/fixtures/spec/as-told.bpmn'),
+      'utf8',
+    );
+    const tool = render.replace('exporter="analyzr-spec"', 'exporter="Signavio Process Editor"');
+    const exported = await plainExport(
+      ws,
+      { 'Lager/rampe.bpmn': render, 'Lager/signavio.bpmn': tool, 'liesmich.txt': 'x' },
+      '2026-12-06-bpmn',
+    );
+    const err = await refusal(convertWith(ws, exported, conv));
+    expect(err.code).toBe('spec-render');
+    expect(err.message).toBe(
+      '1 BPMN file is rendered by analyzr-spec (exporter="analyzr-spec": Lager/rampe.bpmn), no tool\'s export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with a converter',
+    );
+    await untouched(ws);
+    // the mark in any case and spacing, under any name; up to three named
+    const marked = await plainExport(
+      ws,
+      {
+        'a.xml': render.replace('exporter="analyzr-spec"', 'exporter=" Analyzr-Spec "'),
+        'b.txt': render,
+        'c.bpmn': render,
+        'd.bpmn': render,
+      },
+      '2026-12-06-renders',
+    );
+    expect((await refusal(convertWith(ws, marked, conv))).message).toMatch(
+      /^4 BPMN files are rendered by analyzr-spec \(exporter="analyzr-spec": a\.xml, b\.txt, c\.bpmn, …\), no tool's export/u,
+    );
+    await untouched(ws);
+    // through the entry: exit 1, the message, nothing written
+    const cli = await convertCli([
+      'convert',
+      exported,
+      '--converter',
+      conv.file,
+      '--sha256',
+      conv.sha256,
+      '--derived',
+      'converted',
+      '--workspace',
+      ws,
+      '--out',
+      path.join(ws, 'specs', 'run'),
+    ]);
+    expect(cli).toMatchObject({ code: 1, stdout: '' });
+    expect(cli.stderr).toMatch(/^analyzr-convert: 1 BPMN file is rendered by analyzr-spec/u);
+    await untouched(ws);
+    // a tool's BPMN alone runs as before
+    const fine = await plainExport(ws, { 'signavio.bpmn': tool }, '2026-12-06-signavio');
+    expect((await convertWith(ws, fine, conv)).record.specs).toHaveLength(1);
   });
 
   it('refuses an --out that is not empty, below exports/ or in a checkout', async () => {

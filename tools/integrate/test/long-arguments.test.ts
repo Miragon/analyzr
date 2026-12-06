@@ -5,10 +5,13 @@
 // the whole string), a relative path is resolved before it is joined (Node's join of a long run
 // of `..` is quadratic), and the argument list and a group of short options are capped before
 // Node's `parseArgs` (quadratic in both). Through the bundled scripts: each long argument adds
-// less than 500 ms to a run (Linux takes at most 128 KiB per argument); in process, with paths
-// of a mebibyte.
+// less than 2 s to a run (Linux takes at most 128 KiB per argument); in process, with paths of a
+// mebibyte, each guard within 5 s. The budgets are about ten times what a run takes alone (round
+// 4, P4-flaky-2: under the gate's load 500 ms failed), while the quadratic code took minutes.
+// Round 4 (NEST-CUBIC): a tree of a few hundred nested folders that each hold a workspace file
+// costs the export and output guards one walk, not one per workspace.
 import { spawn } from 'node:child_process';
-import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -26,6 +29,7 @@ import {
   assertOutputFile,
   assertWritable,
   checkoutOf,
+  exportsPlace,
   inTranscripts,
   isInside,
   PathGuardError,
@@ -35,7 +39,7 @@ import {
 import { readKeymap } from '../src/plan-args.ts';
 import { assertSpecOutput, workspaceOf } from '../src/spec/guards.ts';
 
-import { REPO_ROOT, stopwatch, tempDir } from './support.ts';
+import { childMs, CPU_REPORT, REPO_ROOT, stopwatch, tempDir } from './support.ts';
 
 const SCRIPTS = path.join(REPO_ROOT, 'plugins/analyzr-integrate/scripts');
 
@@ -48,49 +52,84 @@ const NAMED = 'transcripts/'.repeat(10_800);
 /** A mebibyte of folders that do not exist (in process only). */
 const MB = `${'a/'.repeat(500_000)}x`;
 
-/** What a long argument may add to a run, beyond the script's start. */
-const BUDGET_MS = 500;
-/** A try this many budgets over is no run slowed by the other suites' load: no further try. */
-const NO_RETRY_MS = 4 * BUDGET_MS;
+/**
+ * What a long argument may add to a run of a bundled script, beyond the script's start: about ten
+ * times the most it adds alone (under 200 ms), by the smaller of the wall time and the script's
+ * own CPU time (round 4, P4-flaky-2).
+ */
+const BUDGET_MS = 2000;
+/** What a guard may take in process on a mebibyte of path: about ten times the most alone (500 ms). */
+const GUARD_BUDGET_MS = 5000;
 
 /**
- * Expects the milliseconds `measure` returns under the budget, on the fastest of up to three
+ * Expects the milliseconds `measure` returns under `budget`, on the fastest of up to three
  * tries: a run that missed it under the load of the suites running beside it is tried again, a
- * quadratic one misses it every time (and by far).
+ * quadratic one misses it every time (and by far); a try four budgets over is final.
  */
-async function withinBudget(what: string, measure: () => Promise<number>): Promise<void> {
+async function withinBudget(
+  what: string,
+  measure: () => Promise<number>,
+  budget = BUDGET_MS,
+): Promise<void> {
   let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 3 && best >= BUDGET_MS; i++) {
+  for (let i = 0; i < 3 && best >= budget; i++) {
     const ms = await measure();
     best = Math.min(best, ms);
-    if (ms >= NO_RETRY_MS) break;
+    if (ms >= 4 * budget) break;
   }
-  expect(best, what).toBeLessThan(BUDGET_MS);
+  expect(best, what).toBeLessThan(budget);
+}
+
+/**
+ * Runs `fn` in process and expects it done within `budget` (the fastest of up to three tries, by
+ * `stopwatch`; a try four budgets over is final), and returns its result.
+ */
+function timedWithin<T>(what: string, fn: () => T, budget: number): T {
+  let best = Number.POSITIVE_INFINITY;
+  let result: T | undefined;
+  for (let i = 0; i < 3 && best >= budget; i++) {
+    const read = stopwatch();
+    result = fn();
+    const ms = read();
+    best = Math.min(best, ms);
+    if (ms >= 4 * budget) break;
+  }
+  expect(best, what).toBeLessThan(budget);
+  return result as T;
 }
 
 interface Timed {
   code: number | null;
+  /** The smaller of the wall time and the script's CPU time ({@link childMs}). */
   ms: number;
   stderr: string;
 }
 
-/** Runs a bundled script, killed after 20 s. */
+/** Runs a bundled script, killed after 20 s, with the report of its CPU time ({@link CPU_REPORT}). */
 function script(name: string, args: readonly string[], cwd: string): Promise<Timed> {
   return new Promise((resolve) => {
     const started = performance.now();
-    const child = spawn(process.execPath, [path.join(SCRIPTS, name), ...args], {
-      cwd,
-      env: { ...process.env, ANALYZR_TOKEN: '', ANALYZR_OWNER_KEY_FILE: path.join(cwd, 'kein') },
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
+    const child = spawn(
+      process.execPath,
+      ['--import', CPU_REPORT, path.join(SCRIPTS, name), ...args],
+      {
+        cwd,
+        env: { ...process.env, ANALYZR_TOKEN: '', ANALYZR_OWNER_KEY_FILE: path.join(cwd, 'kein') },
+        stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+      },
+    );
     let stderr = '';
-    child.stderr.on('data', (d: Buffer) => {
+    child.stderr?.on('data', (d: Buffer) => {
       if (stderr.length < 4096) stderr += d.toString('utf8');
+    });
+    let cpu = '';
+    child.stdio[3]?.on('data', (d: Buffer) => {
+      cpu += d.toString('utf8');
     });
     const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve({ code, ms: performance.now() - started, stderr });
+      resolve({ code, ms: childMs(performance.now() - started, cpu), stderr });
     });
   });
 }
@@ -406,20 +445,7 @@ describe('a long argument costs linear time in every bundled script (SEC-3b)', (
 });
 
 describe('the path guards in process, with a mebibyte of path (SEC-3b)', () => {
-  /** Runs `fn` and expects it done within the budget (the fastest of up to three tries, by `stopwatch`). */
-  const timed = <T>(what: string, fn: () => T): T => {
-    let best = Number.POSITIVE_INFINITY;
-    let result: T | undefined;
-    for (let i = 0; i < 3 && best >= BUDGET_MS; i++) {
-      const read = stopwatch();
-      result = fn();
-      const ms = read();
-      best = Math.min(best, ms);
-      if (ms >= NO_RETRY_MS) break;
-    }
-    expect(best, what).toBeLessThan(BUDGET_MS);
-    return result as T;
-  };
+  const timed = <T>(what: string, fn: () => T): T => timedWithin(what, fn, GUARD_BUDGET_MS);
 
   it('resolve, compare and refuse a long path that names nothing, relative and absolute', async () => {
     const { ws, cwd } = await fixture();
@@ -454,13 +480,17 @@ describe('the path guards in process, with a mebibyte of path (SEC-3b)', () => {
         timed(`assertOutputFile ${what}`, () =>
           expect(() => assertOutputFile(p, '--json-out', '.models.json')).toThrow(PathGuardError),
         );
-        await withinBudget(`listExport, readKeymap ${what}`, async () => {
-          const read = stopwatch();
-          await expect(listExport(p)).rejects.toThrow(ExportPathError);
-          // (a name too long for the system to open, or none: never a hang)
-          await readKeymap(p).catch(() => null);
-          return read();
-        });
+        await withinBudget(
+          `listExport, readKeymap ${what}`,
+          async () => {
+            const read = stopwatch();
+            await expect(listExport(p)).rejects.toThrow(ExportPathError);
+            // (a name too long for the system to open, or none: never a hang)
+            await readKeymap(p).catch(() => null);
+            return read();
+          },
+          GUARD_BUDGET_MS,
+        );
       }
     } finally {
       process.chdir(before);
@@ -544,4 +574,151 @@ describe('the path guards in process, with a mebibyte of path (SEC-3b)', () => {
       ).toThrow(UsageError);
     });
   });
+});
+
+describe('a tree of nested workspace files costs the export and output guards one walk (round 4, NEST-CUBIC)', () => {
+  /** Nested folders below a workspace, each with an `analyzr-workspace.json`. */
+  const LEVELS = 400;
+  /** What a guard may take in process on such a tree: one walk takes some 60 ms alone. */
+  const NEST_BUDGET_MS = 1000;
+  const WS_FILE = '{"format":"analyzr-workspace/1","project":{"key":"x","name":"X"}}\n';
+
+  /** `LEVELS` folders `a` below `top`, each holding a workspace file; the deepest. */
+  async function nested(top: string): Promise<string> {
+    let dir = top;
+    for (let i = 0; i < LEVELS; i++) {
+      dir = path.join(dir, 'a');
+      await mkdir(dir);
+      await writeFile(path.join(dir, 'analyzr-workspace.json'), WS_FILE);
+    }
+    return dir;
+  }
+
+  it('in process: every workspace above is asked once, and what lies below which exports/ holds', async () => {
+    const { ws } = await fixture();
+    // below the workspace's specs/: no exports/ of any workspace above
+    const deep = await nested(path.join(ws, 'specs'));
+    timedWithin(
+      'assertExportPlace',
+      () =>
+        expect(() => assertExportPlace(path.join(deep, 'x'), '<export>')).toThrow(PathGuardError),
+      NEST_BUDGET_MS,
+    );
+    timedWithin(
+      'assertSpecOutput',
+      () =>
+        expect(() => assertSpecOutput(path.join(deep, 'x.bpmn'), '<out.bpmn>', {})).not.toThrow(),
+      NEST_BUDGET_MS,
+    );
+    const place = timedWithin(
+      'exportsPlace',
+      () => exportsPlace(path.join(deep, 'x')),
+      NEST_BUDGET_MS,
+    );
+    expect(place.workspaces).toHaveLength(LEVELS + 1);
+    expect(place.workspaces.at(-1)).toBe(ws);
+    // below the outer workspace's exports/: an export (a copy of workspaces inside it), no output
+    const below = await nested(path.join(ws, 'exports', 'e'));
+    timedWithin(
+      'assertExportPlace exports',
+      () => expect(() => assertExportPlace(path.join(below, 'x'), '<export>')).not.toThrow(),
+      NEST_BUDGET_MS,
+    );
+    timedWithin(
+      'assertSpecOutput exports',
+      () =>
+        expect(() => assertSpecOutput(path.join(below, 'x.bpmn'), '<out.bpmn>', {})).toThrow(
+          /lies below .*exports: the customer's exports stay untouched/u,
+        ),
+      NEST_BUDGET_MS,
+    );
+    // the innermost workspace's own exports/ holds it too
+    await mkdir(path.join(deep, 'exports'));
+    expect(() => assertExportPlace(path.join(deep, 'exports', 'e'), '<export>')).not.toThrow();
+    expect(() => assertExportPlace(path.join(deep, 'exports'), '<export>')).toThrow(PathGuardError);
+  }, 60_000);
+
+  it('in process: exports/ as a link and a missing exports/ mean what resolvedPath says', async () => {
+    const root = await realpath(await tempDir());
+    const ws = path.join(root, 'ws');
+    await mkdir(path.join(ws, 'daten', 'e'), { recursive: true });
+    await mkdir(path.join(ws, 'specs'));
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), WS_FILE);
+    // exports/ missing: below it as written
+    expect(() => assertExportPlace(path.join(ws, 'exports', 'e'), '<export>')).not.toThrow();
+    expect(() => assertExportPlace(path.join(ws, 'exports'), '<export>')).toThrow(PathGuardError);
+    expect(() => assertSpecOutput(path.join(ws, 'exports', 'x.bpmn'), '<out.bpmn>', {})).toThrow(
+      PathGuardError,
+    );
+    // exports/ a link to daten/: what lies below daten/ lies below exports/, by either name
+    await symlink('daten', path.join(ws, 'exports'));
+    expect(() => assertExportPlace(path.join(ws, 'daten', 'e'), '<export>')).not.toThrow();
+    expect(() => assertExportPlace(path.join(ws, 'exports', 'e'), '<export>')).not.toThrow();
+    expect(() => assertExportPlace(path.join(ws, 'daten'), '<export>')).toThrow(PathGuardError);
+    expect(() => assertExportPlace(path.join(ws, 'specs'), '<export>')).toThrow(PathGuardError);
+    expect(() => assertSpecOutput(path.join(ws, 'daten', 'x.bpmn'), '<out.bpmn>', {})).toThrow(
+      PathGuardError,
+    );
+    expect(() =>
+      assertSpecOutput(path.join(ws, 'daten', 'x.bpmn'), '<out.bpmn>', { workspace: ws }),
+    ).toThrow(PathGuardError);
+    expect(() =>
+      assertSpecOutput(path.join(ws, 'specs', 'x.bpmn'), '<out.bpmn>', {}),
+    ).not.toThrow();
+  });
+
+  it('through the scripts: normalize-bpmn plan, analyzr-spec render and bundle --out, analyzr-convert --json-out', async () => {
+    const { ws, cwd } = await fixture();
+    const deep = await nested(await realpath(await tempDir()));
+    const spec = path.join(cwd, 'quelle', 'p.spec.yaml');
+    await mkdir(path.dirname(spec));
+    await writeFile(
+      spec,
+      await readFile(path.join(REPO_ROOT, 'tools/integrate/test/fixtures/spec/as-told.spec.yaml')),
+    );
+    const ex = path.join(ws, 'exports/e');
+    for (const [name, args] of [
+      ['normalize-bpmn.mjs', ['plan', path.join(deep, 'x'), '--workspace', ws, '--system', 'v']],
+      ['analyzr-spec.mjs', ['render', spec, path.join(deep, 'x.bpmn')]],
+      [
+        'analyzr-spec.mjs',
+        [
+          'bundle',
+          path.join(ws, 'specs/s'),
+          '--workspace',
+          ws,
+          '--system',
+          'sig',
+          '--out',
+          path.join(deep, 'out'),
+        ],
+      ],
+      [
+        'analyzr-convert.mjs',
+        [
+          'convert',
+          ex,
+          '--converter',
+          path.join(ws, 'converters/c.js'),
+          '--sha256',
+          'a'.repeat(64),
+          '--derived',
+          'converted',
+          '--workspace',
+          ws,
+          '--out',
+          path.join(ws, 'specs/2026-01-01-x'),
+          '--json-out',
+          path.join(deep, 'r.json'),
+        ],
+      ],
+    ] as const) {
+      const begun = await startOf(name, cwd);
+      await withinBudget(`${name} ${args[0]}`, async () => {
+        const r = await script(name, args, cwd);
+        expect(r.code, `${name}: ${r.stderr.slice(0, 200)}`).not.toBeNull();
+        return r.ms - begun;
+      });
+    }
+  }, 120_000);
 });

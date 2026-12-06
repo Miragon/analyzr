@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach } from 'vitest';
+import { afterEach, expect } from 'vitest';
 
 export const PACKAGE_ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -72,6 +72,40 @@ export async function fastest<T>(
     if (took >= 4 * budget) break;
   }
   return { ms, result: result as T };
+}
+
+/**
+ * Expects `run` done within `budget` ms ({@link fastest}: by {@link stopwatch}, the fastest of up
+ * to three tries) and returns its result: the linear-time pins in process. A budget is about ten
+ * times what the run takes alone (round 4, P4-flaky-2): the gate runs two packages' suites at
+ * once, each on every core, and under that load a run took up to three times as long on both
+ * clocks (two threads share a core, the clock slows down), while a quadratic run on a mebibyte
+ * takes minutes and misses any such budget by far.
+ */
+export async function within<T>(
+  budget: number,
+  run: () => T | Promise<T>,
+  what?: string,
+): Promise<T> {
+  const { ms, result } = await fastest(budget, run);
+  expect(ms, what).toBeLessThan(budget);
+  return result;
+}
+
+/**
+ * A module for `node --import` that writes the CPU time the process spent (ms, user and system,
+ * all its threads) to the file descriptor 3 as it exits: a script started with it and a pipe as
+ * its fourth stdio entry reports its own CPU time ({@link childMs}), as {@link stopwatch} reads
+ * the test's own.
+ */
+export const CPU_REPORT = `data:text/javascript,${encodeURIComponent(
+  "import { writeSync } from 'node:fs'; process.on('exit', () => { const u = process.cpuUsage(); try { writeSync(3, `${(u.user + u.system) / 1000}\\n`); } catch {} });",
+)}`;
+
+/** The smaller of a child's wall time and the CPU time it reported on fd 3 ({@link CPU_REPORT}). */
+export function childMs(wall: number, reported: string): number {
+  const cpu = Number.parseFloat(reported.trim());
+  return Number.isFinite(cpu) ? Math.min(wall, cpu) : wall;
 }
 
 /** A fresh temporary folder, removed after the test. */

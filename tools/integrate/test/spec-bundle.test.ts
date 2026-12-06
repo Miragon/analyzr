@@ -40,7 +40,7 @@ import {
 } from '../src/spec/bundle.ts';
 import { compactSpecBundle, compactSpecPlan } from '../src/spec/compact.ts';
 import { assertSpecOutput, workspaceOf } from '../src/spec/guards.ts';
-import { asToldBundleProblems } from '../src/spec/as-told.ts';
+import { asToldBundleProblems, type InterviewSources, LOCAL_SOURCES } from '../src/spec/as-told.ts';
 import { renderSpec } from '../src/spec/render.ts';
 import { scanRecord } from '../src/transcript/scan.ts';
 
@@ -53,7 +53,7 @@ import {
   LAGER,
 } from './as-told-support.ts';
 import { SPEC_FIXTURES, goldenSpec } from './spec-support.ts';
-import { PACKAGE_ROOT, REPO_ROOT, tempDir, WORKSPACE_JSON } from './support.ts';
+import { PACKAGE_ROOT, REPO_ROOT, tempDir, within, WORKSPACE_JSON } from './support.ts';
 import { FIXTURE_ROLES_HMAC, secretsIn, transcriptPrep } from './transcript-support.ts';
 
 const SYSTEM = 'images';
@@ -1410,10 +1410,32 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     }
     const specs = w.folder('viele');
     const keymap = await interviewKeys(w.ws, specs);
-    const started = performance.now();
-    expect((await bundle(w, specs, keymap)).manifest.files).toHaveLength(60);
-    expect(performance.now() - started).toBeLessThan(4000);
-  }, 60_000);
+    // the checks ask for the records once, for all drafts (round 4: counted, not timed alone)
+    let asked = 0;
+    const counting: InterviewSources = {
+      ...LOCAL_SOURCES,
+      scanned: (workspace, listed) => {
+        asked++;
+        return LOCAL_SOURCES.scanned(workspace, listed);
+      },
+    };
+    const problems = await asToldBundleProblems(
+      (await scanSpecs(specs)).specs,
+      { workspace: w.ws, system: 'interview', planned: [] },
+      counting,
+    );
+    expect(asked).toBe(1);
+    expect(problems.filter((p) => p.code === 'not-scanned')).toEqual([]);
+    // and the bundle within about ten times what it takes alone (1 to 2 s), the fastest of up to
+    // three tries by `stopwatch`, each into a folder of its own (P4-flaky-2: one wall-clock try
+    // of 4 s failed under the gate's load)
+    let tries = 0;
+    const bundled = await within(20_000, async () => {
+      tries++;
+      return (await bundle(w, specs, keymap, `b${tries}`)).manifest.files;
+    });
+    expect(bundled).toHaveLength(60);
+  }, 120_000);
 
   it('analyzr-spec (from source) plans and bundles the drafts a real scan recorded, and refuses with codes and paths only', async () => {
     const w = await asToldWorkspace({ transcripts: true });
@@ -1764,5 +1786,73 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       expect(r.stderr).toMatch(/lies below .*exports: the customer's exports stay untouched/u);
       expect(existsSync(path.join(sub, 'a.bpmn'))).toBe(false);
     });
+  });
+
+  describe('round 4 of the review', () => {
+    it("refuses a draft that leaves out an emoji's selector or keycap of the transcript, and a picture's spec with an invisible mark in its words (EXC-VS)", async () => {
+      const w = await asToldWorkspace({ transcripts: true });
+      const id = 'src-2026-11-05-01';
+      const chat = path.join(w.ws, 'transcripts', '2026-11-05-chat.txt');
+      await writeFile(
+        chat,
+        [
+          '[00:00:01] Max Mustermann: Ja. Die Kartons gehen \u2714\ufe0f jeden Morgen um sieben raus. Gut so.',
+          '[00:00:09] Interview (Miragon): Danke. Und die Paletten?',
+          '[00:00:15] Max Mustermann: Die Paletten holt die Spedition immer um 7\ufe0f\u20e3 ab, meistens pünktlich.',
+          '',
+        ].join('\n'),
+      );
+      const prepared = await transcriptPrep(['prep', chat, '--workspace', w.ws, '--source-id', id]);
+      expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+      const kartons = await w.write(
+        'v',
+        'versand.spec.yaml',
+        asToldSpec('Wareneingang', {
+          externalPath: 'Versand',
+          from: [id],
+          documentation: 'Die Kartons gehen jeden Morgen um sieben raus.',
+        }),
+      );
+      const paletten = await w.write(
+        'v',
+        'paletten.spec.yaml',
+        asToldSpec('Inventur', {
+          externalPath: 'Paletten',
+          from: [id],
+          documentation: 'Die Paletten holt die Spedition immer um 7 ab, meistens pünktlich.',
+        }),
+      );
+      await w.scan(kartons, paletten);
+      const specs = w.folder('v');
+      const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+      expect(leaksOf(err, 'as-told')).toEqual([
+        ['paletten.spec.yaml', 'processes[0].documentation', 'excerpt', `${id}#T3`],
+        ['versand.spec.yaml', 'processes[0].documentation', 'excerpt', `${id}#T1`],
+      ]);
+      expect(existsSync(path.join(w.ws, 'bundles', 'b'))).toBe(false);
+      // T6 of the golden transcript with a combining grapheme joiner in each word
+      const t6 = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.'.replace(
+        /(\p{L})(\p{L}+)/gu,
+        '$1\u034f$2',
+      );
+      await w.write(
+        'bilder',
+        'rampe.spec.yaml',
+        reconstructed(asToldSpec('Wareneingang', { externalPath: 'Rampe', documentation: t6 })),
+      );
+      const bilder = w.folder('bilder');
+      const leak = await refusal(
+        writeSpecBundle({
+          specDir: bilder,
+          outDir: path.join(w.ws, 'bundles', 'bilder'),
+          workspace: w.ws,
+          system: 'bilder',
+          keymap: keysOf(await scanSpecs(bilder), 'bilder', 'bilder'),
+        }),
+      );
+      expect(leaksOf(leak, 'transcript-leak')).toEqual([
+        ['rampe.spec.yaml', 'processes[0].documentation', 'excerpt', undefined],
+      ]);
+    }, 60_000);
   });
 });

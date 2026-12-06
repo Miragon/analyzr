@@ -2461,7 +2461,10 @@ walks of `findBpmnFiles` in the preview and in `apps/cli`. `parse` (every script
 Node's `parseArgs`, which is quadratic in both. `test/long-arguments.test.ts` runs every command
 of every bundled script with 65,000 missing folders, 43,000 steps up and 10,800 folders named
 `transcripts` at each place a path or value goes (Linux takes at most 128 KiB per argument), each
-run under 500 ms beyond the script's start, and the guards in process with a mebibyte of path.
+run within 2 s beyond the script's start, and the guards in process with a mebibyte of path within
+5 s (since round 4 of S6 step 4's review about ten times what they take alone, read as the
+smaller of the wall time and the CPU time: the scripts report their own through `--import` of
+`CPU_REPORT` in `test/support.ts`; before, 500 ms of wall time and in process `stopwatch` alone).
 Round 3 adds `workspacesAbove` (every folder above a path holding `analyzr-workspace.json`,
 nearest first, walking up the existing part only), `workspaceProject` (the workspace file as the
 skills write it: a regular file of at most 1 MiB, JSON, `format` `analyzr-workspace/1` and a
@@ -2469,7 +2472,14 @@ skills write it: a regular file of at most 1 MiB, JSON, `format` `analyzr-worksp
 workspace lies strictly below the `exports/` of one of the workspaces above it, so a copy of a
 workspace inside a customer's export stays an export); `assertSpecOutput` refuses a render below
 the `exports/` of every workspace above the target, not only the nearest one's. The in-process
-cases cover the three with a mebibyte of path.
+cases cover the three with a mebibyte of path. Since round 4 both ask `exportsPlace` once: one
+walk up the existing part of the path collects each folder's device and inode and the workspaces
+above it, and a workspace's `exports/` holds the path when its device and inode lie on that walk
+(for `assertExportPlace` strictly below, so not `exports/` itself) or, while `exports/` is
+missing, when the path lies below it as written; so a tree of nested workspace files costs one
+walk, not one per workspace (400 levels in process about 60 ms, 6 s before; `long-arguments.test.ts`
+pins it in process and through `normalize-bpmn plan`, `analyzr-spec render` and `bundle --out` and
+`analyzr-convert --json-out`).
 
 **Guard.** integrate-landscape pre-approves only `inspect.mjs` and, since 0.1.3, `analyzr-read.mjs`
 (`allowed-tools:`
@@ -2639,8 +2649,13 @@ read once; a converter changed after the consultant's yes is refused. `--out` mu
 (the whole record) must lie outside it. There is no `--dry-run`. Exit 0, 1 when the run is refused
 or a model failed (the others are written), 2 on a usage error; the internal codes of a refused run
 (`ConvertError.code`, pinned by the tests; stderr carries only the message) are `workspace`,
-`export`, `converter`, `sha256`, `import`, `derived`, `out`, `copy`, `too-large`, `sandbox`,
-`timeout`, `out-of-memory`, `output-too-large`, `not-deterministic`, `converter-error` and `result`.
+`export`, `converter`, `sha256`, `import`, `derived`, `out`, `copy`, `too-large`, `spec-render`,
+`sandbox`, `timeout`, `out-of-memory`, `output-too-large`, `not-deterministic`, `converter-error`
+and `result`. `spec-render` (since round 4 of S6 step 4's review) refuses an export holding a BPMN
+file that `analyzr-spec` rendered (`exporter="analyzr-spec"`, trimmed, any case), before the
+converter runs or anything is written, with `normalize-bpmn`'s message naming up to three files and
+ending "never its renders with a converter": a render is no tool's export, and its spec folder is
+bundled with `analyzr-spec bundle`, which checks it against the prepared transcripts.
 The short JSON on stdout names the converter's id, sha256 and copy, the derivation, `reads` (files
 and zip entries the converter read, counted by the child), `counts` (`models`, `failed`,
 `duplicates`, `skipped`, `unread`, `zipRefused`, `symlinksSkipped`, `hiddenSkipped`), the summed
@@ -2850,8 +2865,8 @@ node $I guide "$Q" --workspace "$WS" --group organisationseinheit-lager \
   Bereich“) and `questions` by id with `landscape` (300 characters, „Was die Landkarte schon
   sagt“) and `followUps` (3 of 200, „Nachfragen“). Errors, with nothing written and exit 1: an
   unknown key, an id not among the chosen groups' questions (checked before `--max`), a text
-  empty, too long or with a line break, too many items, a question id in a text, personal data, a
-  YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
+  empty, too long or with a line break, too many items, a question id in a text, personal data
+  (since round 4 of S6 step 4's review also with an invisible character inside), a YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
   „Sie“ or „Ihnen“ anywhere and „Ihr…“ inside a sentence (the guide says „du“, decision 31 (2)).
 - **Fixtures** (`test/fixtures/interview/`, synthetic: invented warehouse and shipping questions of
   `nordwind-handel`, no names of people): the questions as `analyzr questions list --format json`
@@ -2941,9 +2956,12 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   `unknown-source`, `source-invalid`, `unknown-segment`, `omitted-segment`), `sources` equal to the
   sources cited (`unlisted-source`, `uncited-source`); and every text against every prepared
   transcript of the workspace, cited or not: contact data (`contact-data`, the contracts'
-  `personalDataWarnings`), the fixed mask tokens and each source's own (`mask-token`), and 8 or
-  more words in a row of a transcript that are not omitted (`excerpt`; NFC, format characters
-  dropped, case-folded, punctuation dropped; square brackets are punctuation in the agent's text,
+  `personalDataWarnings`, since round 4 also on the text without those invisible characters), the fixed mask tokens and each source's own (`mask-token`), and 8 or
+  more words in a row of a transcript that are not omitted (`excerpt`; both sides folded alike:
+  format characters, default-ignorable code points (the variation selectors of „❤️“ or „✔️“, the
+  combining grapheme joiner, the Hangul fillers) and enclosing marks (the keycap of „7️⃣“) dropped,
+  then NFC, case-folded, punctuation dropped, and a word starts with a letter or a digit, so a
+  stray mark is no word, since round 4 of the review; square brackets are punctuation in the agent's text,
   while a segment drops only its own mask tokens, so a bracketed excerpt or a copy of a bracketed
   remark is found; since round 3 of the review a transcript's segments are read as one stream in
   their order, broken only by an omitted segment, so a run across the pieces of a split turn or
@@ -6151,7 +6169,7 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   and the Markdown (equal, every id once, in analyzr's order) and of the CSV's first group (every id
   once, all from the list); two groups in the list's order; a label refused with exit 2; D1).
 - M6 S6 step 4 "the fact sheet and the as-told drafts" (plugin 0.1.7): `tools/integrate/test`
-  (889 tests after round 3 of the review, 875 after round 2, 861 with the review fixes, 842 at the release commit,
+  (903 tests after round 4 of the review, 889 after round 3, 875 after round 2, 861 with the review fixes, 842 at the release commit,
   747 before at step 3's head; 39 files) `interview-sources.test.ts` (new:
   `parseCitation` on own source ids only, `readPrepared` and `scannedFor` with every refusal, a
   forged, renamed or stale scan record, a linked `interviews/<id>`, a `transcripts/` with mode 000
@@ -6228,7 +6246,18 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   `export-transcripts.test.ts` take the fastest of up to three tries, and every in-process pin of
   them and of `long-arguments.test.ts` reads `stopwatch` (`test/support.ts`: the smaller of the
   wall time and the process's CPU time, so a run waiting for a core under the other suites' load
-  fails nothing; M6 §8 "Round 3 of the review").
+  fails nothing; M6 §8 "Round 3 of the review"). Round 4 adds 13 tests and splits one, each new
+  one failing on the round-3 code but the one of `exports/` as a link or missing, which pins the
+  meaning the guards keep: the excerpt check folding both sides alike (an emoji's selector or
+  keycap left out, an invisible mark or Hangul filler in the agent's words, a stray mark, a mask
+  token so marked: unit tests, facts and as-told bundles, a picture's spec), contact data with an
+  invisible character inside (also in the facts and the guide's notes, as cases of existing
+  tests), the scan's name check with a Hangul filler, the export and output guards over 400
+  nested workspace files (in process and through the scripts, by time), `analyzr-convert`
+  refusing a render (`spec-render`) and the skill's sentence; every linear pin allows about ten
+  times what it takes alone (`within` in `support.ts`, the scripts' own CPU time through
+  `CPU_REPORT`), and the as-told bundle's scan records are counted, read once for 60 drafts,
+  instead of timed alone (M6 §8 "Round 4 of the review").
 
 ## CI
 

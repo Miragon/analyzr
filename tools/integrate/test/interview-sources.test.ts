@@ -37,7 +37,7 @@ import { scanRecord } from '../src/transcript/scan.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 
 import { d7Problems, factsWorkspace, writeScan } from './interview-support.ts';
-import { fastest, PACKAGE_ROOT, tempDir } from './support.ts';
+import { PACKAGE_ROOT, tempDir, within } from './support.ts';
 import {
   FIXTURE_ROLES_HMAC,
   PREPARED_GOLDENS,
@@ -470,19 +470,19 @@ describe('the leak checks', () => {
       text: run,
     }));
     texts.push({ path: 'answers[40000].text', text: 'eins zwei drei vier fünf sechs sieben acht' });
-    // (the fastest of up to three tries: the load of the suites beside it fails nothing)
-    const { ms, result: c } = await fastest(2000, () => {
+    // (the fastest of up to three tries, within about ten times the 0.7 s it takes alone: the
+    // load of the suites beside it fails nothing, P4-flaky-2)
+    const c = await within(8000, () => {
       const check = new ExcerptCheck(texts);
       // a segment of 500,000 words that repeats the run throughout
       check.visit(source([Array.from({ length: 500_000 }, () => 'lager').join(' ')]));
       check.visit(source([`${run} `.repeat(50_000)]));
       return check;
     });
-    expect(ms).toBeLessThan(2000);
     expect(c.found.size).toBe(40_000);
     expect(c.found.get('answers[0].text')).toBe('src-ab12#T1');
     expect(c.found.has('answers[40000].text')).toBe(false);
-  });
+  }, 60_000);
 
   it('report each text by its path and code, the excerpt by its segment, never the words', async () => {
     const w = await factsWorkspace({ transcripts: false });
@@ -563,10 +563,10 @@ describe('the excerpt check prefers a cited source (P3b)', () => {
     const texts = Array.from({ length: 40_000 }, (_, i) => ({ path: `t${i}`, text: RUN }));
     // each cited source repeats the run in a segment of 5,000 words, an uncited one in 500,000
     // (walking the texts again per repetition would take minutes); the fastest of up to three
-    // tries, so the load of the suites beside it fails nothing (P4-flaky: one try measured
-    // 3.8 s under load where it takes 1.3 s alone)
+    // tries within about ten times the 1.3 s it takes alone, so the load of the suites beside it
+    // fails nothing (P4-flaky: the best of three measured 3.4 s under the gate's load)
     const repeated = (n: number) => `${RUN} `.repeat(Math.ceil(n / 12));
-    const { ms, result: c } = await fastest(3000, () => {
+    const c = await within(15_000, () => {
       const check = new ExcerptCheck(
         texts,
         (p) => new Set([`src-${Number(p.slice(1)) % sources}`]),
@@ -575,11 +575,10 @@ describe('the excerpt check prefers a cited source (P3b)', () => {
       check.visit(as('src-x', [repeated(500_000)]));
       return check;
     });
-    expect(ms).toBeLessThan(3000);
     expect(c.found.size).toBe(40_000);
     expect(c.found.get('t0')).toBe('src-0#T1');
     expect(c.found.get('t39999')).toBe('src-49#T1');
-  });
+  }, 90_000);
 });
 
 describe('the excerpt check reads a transcript and the texts a script joins as one (round 3)', () => {
@@ -644,14 +643,14 @@ describe('the excerpt check reads a transcript and the texts a script joins as o
       text: `wort${i} a${i} b${i} c${i} d${i} e${i} f${i} g${i}`,
     }));
     const segments = Array.from({ length: 250_000 }, (_, i) => `x${i} y${i} z${i} w${i}`);
-    const { ms, result: c } = await fastest(3000, () => {
+    // (within about ten times the 1.2 s it takes alone)
+    const c = await within(12_000, () => {
       const check = new ExcerptCheck(texts);
       check.visit(source(segments));
       return check;
     });
-    expect(ms).toBeLessThan(3000);
     expect(c.found.size).toBe(0);
-  });
+  }, 60_000);
 
   it('reads a stream of texts and fixed words as one, under the first text a run touches (SHEET-JOIN)', () => {
     const transcript = source(['der klaus aus dem versand hilft beim zählen wenn viel los ist']);
@@ -699,13 +698,118 @@ describe('the excerpt check reads a transcript and the texts a script joins as o
       { path: null, text: `${i}.` },
       { path: `t${i}`, text: `a${i} b${i} c${i}` },
     ]).flat();
-    const { ms, result: c } = await fastest(3000, () => {
+    // (within about ten times the 0.6 s it takes alone)
+    const c = await within(6000, () => {
       const check = new ExcerptCheck([], undefined, [stream]);
       check.visit(source(['a1 b1 c1 2 a2 b2 c2 3', 'a5 b5']));
       return check;
     });
-    expect(ms).toBeLessThan(3000);
     expect([...c.found]).toEqual([['t1', 'src-ab12#T1']]);
+  }, 60_000);
+});
+
+describe('the excerpt check folds both sides alike (round 4, EXC-VS)', () => {
+  const RUN = 'Die Kartons gehen jeden Morgen um sieben raus.';
+  /** Where `text` repeats a run of the one segment `segment`, or `null`. */
+  const found = (text: string, segment: string): string | null => {
+    const c = new ExcerptCheck([{ path: 'p', text }]);
+    c.visit(source([segment]));
+    return c.found.get('p') ?? null;
+  };
+
+  it("finds a copy that leaves out an emoji's selector or keycap in the segment", () => {
+    for (const [what, emoji] of [
+      ['a red heart', '\u2764\ufe0f'],
+      ['a heavy check mark', '\u2714\ufe0f'],
+      ['a right arrow', '\u27a1\ufe0f'],
+      ['a heart with a text selector', '\u2764\ufe0e'],
+      // (as before: without a selector, and a skin tone, which is a symbol)
+      ['a plain heart', '\u2764'],
+      ['a thumbs up with a skin tone', '\u{1f44d}\u{1f3fd}'],
+    ] as const) {
+      const segment = `Ja. Die Kartons gehen ${emoji} jeden Morgen um sieben raus. Gut so.`;
+      expect(found(RUN, segment), what).toBe('src-ab12#T1');
+      // the copy with the emoji is found too
+      expect(found(`Die Kartons gehen ${emoji} jeden Morgen um sieben raus.`, segment), what).toBe(
+        'src-ab12#T1',
+      );
+      expect(segmentWordsOf(segment, maskTokens([])), what).toEqual([
+        'ja',
+        'die',
+        'kartons',
+        'gehen',
+        'jeden',
+        'morgen',
+        'um',
+        'sieben',
+        'raus',
+        'gut',
+        'so',
+      ]);
+    }
+    // a keycap is its digit: „7️⃣“ reads as „7“, with or without its selector
+    for (const keycap of ['7\ufe0f\u20e3', '7\u20e3']) {
+      const segment = `Ja. Die Kartons gehen jeden Morgen um ${keycap} raus. Gut so.`;
+      expect(found('Die Kartons gehen jeden Morgen um 7 raus.', segment), keycap).toBe(
+        'src-ab12#T1',
+      );
+      expect(segmentWordsOf(`um ${keycap} raus`, maskTokens([]))).toEqual(['um', '7', 'raus']);
+    }
+  });
+
+  it("finds the agent's words with an invisible mark or filler inside, also between a letter and its accent", () => {
+    const segment = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.';
+    const every = (mark: string) => segment.replace(/(\p{L})(\p{L}+)/gu, `$1${mark}$2`);
+    for (const [what, mark] of [
+      ['a zero-width space', '\u200b'],
+      ['a soft hyphen', '\u00ad'],
+      ['a combining grapheme joiner', '\u034f'],
+      ['a variation selector', '\ufe00'],
+      ['a text presentation selector', '\ufe0e'],
+      ['a supplementary variation selector', '\u{e0100}'],
+      ['a Mongolian variation selector', '\u180b'],
+      ['a Hangul filler', '\u3164'],
+      ['a halfwidth Hangul filler', '\uffa0'],
+      ['a Hangul choseong filler', '\u115f'],
+      ['an enclosing circle', '\u20dd'],
+    ] as const) {
+      expect(found(every(mark), segment), what).toBe('src-ab12#T1');
+    }
+    // „prüfen“ as u, a zero-width space and the diaeresis: composed once the space is gone
+    expect(found('Wir pru\u200b\u0308fen die Ware direkt an der Rampe, noch', segment)).toBe(
+      'src-ab12#T1',
+    );
+    expect(found('Wir pru\u0308fen die Ware direkt an der Rampe, noch', segment)).toBe(
+      'src-ab12#T1',
+    );
+  });
+
+  it('finds contact data with an invisible character inside (the sweep)', () => {
+    for (const mark of ['\u200b', '\u00ad', '\u034f', '\ufe0f', '\u2060']) {
+      expect(contactDataIn(`Avis an lager${mark}@nordwind-handel.example`), mark).toEqual([
+        'email',
+      ]);
+      expect(contactDataIn(`Telefon 030${mark}23125${mark}001`), mark).toEqual(['phone']);
+      expect(contactDataIn(`IBAN DE89 37${mark}04 0044 0532 0130 00`), mark).toEqual(['iban']);
+    }
+    expect(contactDataIn('Die Spedition\u200b schickt ein Lieferavis.')).toEqual([]);
+  });
+
+  it('takes no mark for a word of its own, and finds a mask token with an invisible mark inside', () => {
+    expect(wordsOf('gehen \u0301 jeden \ufe0f Morgen \u20e3 7\u20e3')).toEqual([
+      'gehen',
+      'jeden',
+      'morgen',
+      '7',
+    ]);
+    expect(wordsOf('Café caf\u0065\u0301 ①')).toEqual(['café', 'café', '①']);
+    // a stray accent between the words of the segment splits no run of the agent's
+    expect(found(RUN, `Die Kartons gehen \u0301 jeden Morgen um sieben raus.`)).toBe('src-ab12#T1');
+    const tokens = maskTokens([]);
+    expect(holdsMaskToken('Rückfrage an [Per\u034fson]', tokens)).toBe(true);
+    expect(holdsMaskToken('Rückfrage an [Tele\ufe0ffon]', tokens)).toBe(true);
+    expect(holdsMaskToken('Rückfrage an [Pers\u3164on]', tokens)).toBe(true);
+    expect(holdsMaskToken('Rückfrage an die Disposition', tokens)).toBe(false);
   });
 });
 

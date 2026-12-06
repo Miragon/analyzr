@@ -22,7 +22,7 @@ import {
 } from '../src/transcript/names.ts';
 import { commentNamesIn, nameCheck, namesIn } from '../src/transcript/scan.ts';
 
-import { tempDir } from './support.ts';
+import { tempDir, within } from './support.ts';
 import {
   FIXTURE_ROLES,
   masked,
@@ -657,13 +657,19 @@ describe('the cost of the names (linear in the text)', () => {
     ['genitives and capitals', 'ERIKAS Janas Beispiels '],
     ['one long word', 'Erikaaaaa'],
   ];
-  it.each(hostile)('finds names in 1 MB of %s within 3 s', (_, unit) => {
-    const text = fill(unit);
-    const started = performance.now();
-    buildTerms(r, text);
-    index.find(text);
-    expect(performance.now() - started).toBeLessThan(3_000);
-  });
+  // within about ten times the slowest alone (1 s), by `stopwatch`, the fastest of up to three
+  // tries: the load of the suites beside it fails nothing (S6 step 4 round 4, P4-flaky-2)
+  it.each(hostile)(
+    'finds names in 1 MB of %s within 10 s',
+    async (_, unit) => {
+      const text = fill(unit);
+      await within(10_000, () => {
+        buildTerms(r, text);
+        index.find(text);
+      });
+    },
+    60_000,
+  );
 
   // a role file of 1,000 names (letters only: „Vornameab Nachnameab“)
   const tag = (i: number) =>
@@ -692,11 +698,13 @@ describe('the cost of the names (linear in the text)', () => {
     ['comments', () => commentNamesIn(`${fill('# Vorname Nachname task_lager\n')}a: 1\n`, holds)],
     ['a file name', () => namedCheck(big)(fill('lagers-Lagerx-'))],
   ];
-  it.each(scans)('checks 1 MB of %s against a role file of 1,000 names within 3 s', (_, check) => {
-    const started = performance.now();
-    expect(check()).toBe(false);
-    expect(performance.now() - started).toBeLessThan(3_000);
-  });
+  it.each(scans)(
+    'checks 1 MB of %s against a role file of 1,000 names within 10 s',
+    async (_, check) => {
+      expect(await within(10_000, check)).toBe(false);
+    },
+    60_000,
+  );
 });
 
 describe('review round 2, near-variations', () => {

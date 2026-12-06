@@ -7014,6 +7014,93 @@ plugin 0.1.7 after review round 3", still 0.1.7; each regression test fails on t
   (248,741), integrate-landscape's `SKILL.md` 74,131 (73,627), the plugin 22 files and 2,734,271
   bytes (2,726,372); `analyzr.mjs`, `analyzr-read.mjs`, `inspect.mjs` and the notices unchanged.
 
+**Round 4 of the review** (commits "fix(integrate): S6 step 4 review round 4" and "chore(integrate):
+plugin 0.1.7 after review round 4", still 0.1.7; each regression test fails on the round-3 code
+`2bb1dcb`; integrate 903 (889) plus 1 skipped, 39 files):
+
+- **Both sides folded alike (EXC-VS)**: the excerpt check dropped only format characters (Cf),
+  after NFC, and a word was any run of letters, marks and digits. So the U+FE0F of „❤️“ or „✔️“ in
+  a segment (a chat export keeps it) was a word of its own after the heart, and the keycap of „7️⃣“
+  made „7“ another word; a copy that left them out, as an agent writes it, passed `facts` and an
+  as-told bundle with 8 words in a row. A combining grapheme joiner, a variation selector (U+FE00,
+  U+E0100) or a Hangul filler (U+115F, U+1160, U+3164, U+FFA0) inside the agent's words split them
+  into words the segment does not have, with the same result. Now both sides drop Cf, Unicode's
+  `Default_Ignorable_Code_Point` and the enclosing marks (Me) before NFC (so a zero-width space
+  between a letter and its accent no longer keeps them apart), then fold case, and a word starts
+  with a letter or a digit (`[\p{L}\p{N}][\p{L}\p{M}\p{N}]*`), so a stray mark is no word. The mask
+  tokens are found in the folded text, so `[Per͏son]` is `[Person]`. The rule is closed
+  (Unicode's own classes, no list of ours) and refuses nothing a reader could tell apart (P5).
+  Tests: `interview-sources.test.ts` (selectors and keycaps left out; invisible marks and fillers in
+  the agent's words, also between a letter and its accent; no stray mark as a word; a mask token
+  with a CGJ, U+FE0F or a filler), `interview-facts.test.ts` (a chat transcript with „❤️“ and „7️⃣“
+  prepared as `src-2026-11-05-01`, its copy refused at `#T1` and `#T3`; a CGJ, U+FE00 or filler in
+  a copy of T12; `[Per͏son]` a `mask-token`) and `spec-bundle.test.ts` (as-told drafts against
+  „✔️“ and „7️⃣“, a picture's spec with a CGJ in a copy of T6 `transcript-leak`).
+- **The sweep of EXC-VS**: the contact-data checks (`contactDataIn` of `facts` and the as-told
+  drafts, and the guide's notes in `notes.ts`) read the text as written, so an e-mail address, a
+  phone number or an IBAN with a zero-width space, a CGJ or a soft hyphen inside passed; they now
+  read it also without those characters (the shared `personalDataWarnings` and the server are
+  unchanged). The scan's name check (`transcript/scan.ts`) dropped only Cf, so a Hangul filler,
+  which is no mark and no format character, hid a listed name („Mus‹U+3164›termann“); it now drops
+  `Default_Ignorable_Code_Point` too. Tests: `interview-sources.test.ts` (contact data with an
+  invisible character inside), `interview-facts.test.ts` (an address with a zero-width space,
+  `contact-data`), `interview-guide.test.ts` (notes with a phone number and an address so hidden,
+  `notes-personal-data`) and `transcript-scan.test.ts` (four fillers inside a last name, between
+  first and last name and inside a contact's name, all found). Left: `prep` drops only Cf when it
+  reads a transcript (step 3, `PREP_OUTPUTS` unchanged), so a name written with a filler or a
+  joiner in a raw transcript stays unmasked in its prepared copy; the scan now finds such a name in
+  a facts file or a draft, and the excerpt check its words.
+- **Nested workspace files (NEST-CUBIC)**: `assertExportPlace` and `assertSpecOutput` resolved the
+  `exports/` of every workspace above the path with `resolvedPath`, a walk from the root each, so a
+  tree of n nested folders each holding a workspace file cost n walks of n steps, each a lookup of
+  its own depth in the kernel: 400 levels took about 6 s in process and 5 s through
+  `normalize-bpmn plan`. `exportsPlace` (`guards.ts`) walks up once, collecting the device and
+  inode of each existing folder and the workspaces on the way; a workspace's `exports/` is then one
+  `stat` compared with that set (for `assertExportPlace` strictly below, so not `exports/` itself),
+  and while `exports/` is missing, the path is compared as written (what `resolvedPath` meant: the
+  missing rest appended as written). 400 levels now take about 60 ms in process. Tests:
+  `long-arguments.test.ts` (400 nested workspace files: the guards in process within 1 s, the old
+  code 6.1 s; `exports/` as a link and missing, a pin of the meaning the old code passes too;
+  `normalize-bpmn plan`, `analyzr-spec render` and `bundle --out` and `analyzr-convert --json-out`
+  through the scripts within 2 s beyond their start, the old code 4.9 s). Left: a path as deep as
+  Linux allows (about 1,900 levels) still takes 1 to 2 s, the kernel's lookup of each level, as for
+  every guard since round 2.
+- **No render through a converter (CONVERT-RENDER)**: `analyzr-convert` read a render of
+  `analyzr-spec` in an export like any file, so a converter could pass an as-told draft's render on
+  as `converted` or `reconstructed`, past the transcript checks of `analyzr-spec bundle`. It now
+  refuses an export holding a file marked `exporter="analyzr-spec"` (`isSpecRenderBytes`, as
+  `normalize-bpmn`; the `ConvertError` code `spec-render`, `normalize-bpmn`'s message naming up to
+  three paths and ending "never its renders with a converter"), before the converter runs or
+  anything is written. integrate-landscape's converter step (2a, item 7) and
+  `reference/converters.md` name the refusal. Tests: `spec-converter.test.ts` (the golden render
+  beside a tool's marked copy refused with the message, nothing written; four renders named as
+  three and „…“; the entry exits 1; a tool's BPMN alone converts) and `texts.test.ts` (the skill's
+  sentence). Left: a render inside a zip archive, with its mark edited or over 64 MB (unread) passes;
+  the mark catches mistakes, not forgery, as in `normalize-bpmn`.
+- **Timing tests (P4-flaky-2)**: under `CI=1 pnpm -r --workspace-concurrency=2 test` the CPU time
+  itself grows (cores shared with the other suites, their clock, garbage collection), up to about
+  2.6 times what a pin takes alone, so pins at two to six times their solo time failed. Every
+  linear pin now allows about ten times what it takes alone, the fastest of up to three tries by
+  `stopwatch` (`within` in `support.ts`; a try four budgets over is final): the excerpt check's
+  (8 s for SEC-5, 15 s for P3b and P4, 12 s over many short segments), `sheetStreams` (6 s), step
+  3's mebibyte pins of the masker and the name lists (10 s), and `long-arguments.test.ts` (2 s per
+  script beyond its start, 5 s in process), whose scripts now count the smaller of the wall time
+  and their own CPU time, which each writes to fd 3 at exit through `--import` of `CPU_REPORT`. The
+  bundle of 60 drafts against 1,500 scan records (SEC-7) counts that `InterviewSources.scanned` is
+  asked once (a read per draft gives 60, checked on mutated code) and allows the bundle 20 s;
+  `transcript-prep.test.ts`'s role-file test is split in two (60 s and 120 s). Alone the pins take
+  0.5 to 1.3 s; quadratic code misses them by far. The old code passes these tests: the fix is the
+  tests'.
+- **zod**: unchanged, 4.6.6 since round 2 (`80af60d`, GHSA-mrhx-c7xc-m3w5).
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes after round 4 (round 3 in brackets):
+  `transcript-prep.mjs` 371,719, gzip -9 94,483 (371,656), `analyzr-interview.mjs` 309,794
+  (309,391), `analyzr-spec.mjs` 534,863 (533,466), `analyzr-convert.mjs` 343,586 (341,445),
+  `normalize-bpmn.mjs` 251,665 (250,963), integrate-landscape's `SKILL.md` 74,461 (74,131),
+  `reference/converters.md` 14,312 (13,939), the plugin 22 files and 2,739,680 bytes (2,734,271);
+  `analyzr.mjs`, `analyzr-read.mjs`, `inspect.mjs` and the notices unchanged.
+
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.
 

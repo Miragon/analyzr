@@ -99,15 +99,21 @@ function identifiers(text: string): string[] {
 const OWN_IDS =
   /(?<![\p{L}\p{N}])src-[0-9a-f]{12}(?![\p{L}\p{N}])|#T[1-9]\d{0,4}(?![\p{L}\p{N}])/gu;
 
+/**
+ * The invisible characters a string of the agent's loses before the check: Unicode's format
+ * characters (Cf, as `prep` drops them from a transcript) and its default-ignorable code points,
+ * which also hold letters (the Hangul fillers U+115F, U+1160, U+3164, U+FFA0) that would split or
+ * change a word unseen (round 4, the sweep of EXC-VS); a mark among them is dropped by the name
+ * key anyway.
+ */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
 /** The check of a role file's `index` (prose) and `roles` (identifiers, `namedCheck`). */
 export function nameCheck(index: TermIndex, roles: Roles): NameCheck {
   const named = namedCheck(roles);
   return (text) => {
-    // (without invisible characters, as `prep` reads a transcript: „Kowal\u00adski“ is „Kowalski“)
-    const s = text
-      .normalize('NFC')
-      .replace(/\p{Cf}/gu, '')
-      .replace(OWN_IDS, ' ');
+    // (without invisible characters: „Kowal\u00adski“ and „Kowal\u3164ski“ are „Kowalski“)
+    const s = text.replace(INVISIBLE, '').normalize('NFC').replace(OWN_IDS, ' ');
     if (index.find(s).length > 0) return true;
     return identifiers(s).some(named);
   };

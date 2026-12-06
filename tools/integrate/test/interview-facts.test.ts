@@ -1211,3 +1211,87 @@ describe('round 3 of the review of S6 step 4', () => {
     }
   });
 });
+
+describe('round 4 of the review of S6 step 4', () => {
+  it("refuses a copy that leaves out an emoji's selector or keycap of the transcript (EXC-VS)", async () => {
+    const w = await factsWorkspace();
+    const id = 'src-2026-11-05-01';
+    const chat = path.join(w.ws, 'transcripts', '2026-11-05-chat.txt');
+    await writeFile(
+      chat,
+      [
+        '[00:00:01] Max Mustermann: Ja. Die Kartons gehen \u2764\ufe0f jeden Morgen um sieben raus. Gut so.',
+        '[00:00:09] Interview (Miragon): Danke. Und die Paletten?',
+        '[00:00:15] Max Mustermann: Die Paletten holt die Spedition immer um 7\ufe0f\u20e3 ab, meistens pünktlich.',
+        '',
+      ].join('\n'),
+    );
+    const prepared = await transcriptPrep(['prep', chat, '--workspace', w.ws, '--source-id', id]);
+    expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+    const facts = [
+      'format: analyzr-interview-facts/1',
+      'date: 2026-11-05',
+      'interviewee: Disposition',
+      `sources: [${id}]`,
+      'processes:',
+      '  - name: Versand',
+      '    steps:',
+      '      - role: Disposition',
+      '        text: Die Kartons gehen jeden Morgen um sieben raus.',
+      `        cites: [src:${id}#T1]`,
+      '      - role: Spedition',
+      '        text: Die Paletten holt die Spedition immer um 7 ab, meistens pünktlich.',
+      `        cites: [src:${id}#T3]`,
+      '',
+    ].join('\n');
+    const file = await placeFacts(w.ws, '2026-11-05-versand', { text: facts, scan: 'none' });
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
+    expect(scan.json, scan.stdout).toMatchObject({ clean: true });
+    const r = await runFacts(w.ws, file);
+    expect(codes(r.out)).toEqual([
+      'processes[0].steps[0].text excerpt',
+      'processes[0].steps[1].text excerpt',
+    ]);
+    expect(r.out.errors.map((e) => e.message)).toEqual([
+      `repeats 8 or more words of ${id}#T1 word for word: summarise it in your own words`,
+      `repeats 8 or more words of ${id}#T3 word for word: summarise it in your own words`,
+    ]);
+    nothingWritten(w);
+  });
+
+  it("refuses the agent's copy with an invisible mark inside its words, and a mask token so marked (EXC-VS)", async () => {
+    // T12 with a combining grapheme joiner, a variation selector and a Hangul filler in its words
+    for (const mark of ['\u034f', '\ufe00', '\u3164']) {
+      const marked =
+        'WEICHT eine Zählung vom Bestand im ERP ab – zählen wir den Platz ein zweites Mal!'.replace(
+          /(\p{L})(\p{L}+)/gu,
+          `$1${mark}$2`,
+        );
+      const r = await check(
+        swap(
+          'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+          `text: ${JSON.stringify(marked)}`,
+        ),
+      );
+      expect(codes(r.out), JSON.stringify(mark)).toEqual(['processes[1].steps[1].text excerpt']);
+      expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+      nothingWritten(r.w);
+    }
+    const r = await check(
+      swap(
+        'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+        `text: ${JSON.stringify('Rückfrage an [Per\u034fson].')}`,
+      ),
+    );
+    expect(codes(r.out)).toEqual(['processes[1].steps[1].text mask-token']);
+    // contact data with a zero-width space inside (the sweep)
+    const hidden = await check(
+      swap(
+        'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+        `text: ${JSON.stringify('Avis an lager\u200b@nordwind-handel.example')}`,
+      ),
+    );
+    expect(codes(hidden.out)).toEqual(['processes[1].steps[1].text contact-data']);
+    nothingWritten(hidden.w);
+  });
+});
