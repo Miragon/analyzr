@@ -153,3 +153,17 @@ export const edge = (id: string, edgeId = `${id}_di`): string =>
 
 export const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 export const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+/** The Latin letters with a small capital (all but x), and those capitals in the same order. */
+const PLAIN = 'abcdefghijklmnopqrstuvwyz';
+const SMALL_CAPITALS = [...'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡʏᴢ'];
+
+/** `text` with every Latin letter that has one as its small capital (round 6, LATIN-LOOKALIKE). */
+export const smallCapitals = (text: string): string =>
+  [...text].map((c) => SMALL_CAPITALS[PLAIN.indexOf(c.toLowerCase())] ?? c).join('');
+
+/** `text` in capitals, each Latin one as its negative squared form (U+1F170 …). */
+export const negativeSquared = (text: string): string =>
+  [...text.toUpperCase()]
+    .map((c) => (c >= 'A' && c <= 'Z' ? String.fromCodePoint(0x1f170 + c.charCodeAt(0) - 65) : c))
+    .join('');

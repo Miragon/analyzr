@@ -1,14 +1,29 @@
-// The shared fold of the checks (src/fold.ts; round 5 of the review of M6 S6 step 4): what the
-// excerpt, mask-token and contact-data checks, the scan's name check and the guards' file names
-// compare. Proved over all of Unicode rather than chased one character at a time: for every code
-// point the fold does not care how it is written (NFKC, upper or lower case) or which invisible
-// character stands next to it, and it is a fold (folding again changes nothing). And it stays
-// linear: no more than 30 marks in a row reach ICU's normalizer, which sorts a longer run in
-// quadratic time.
+// The shared fold of the checks (src/fold.ts; rounds 5 and 6 of the review of M6 S6 step 4):
+// what the excerpt, mask-token and contact-data checks, the scan's name check and the guards' file
+// names compare. Proved over all of Unicode rather than chased one character at a time: for every
+// code point the fold does not care how it is written (NFKC, upper or lower case) or which
+// invisible character stands next to it, and it is a fold (folding again changes nothing); every
+// character it drops is read both as nothing and as a space, and the renderer writes no word the
+// checks did not read; the Latin lookalikes read as their letters, closed under case; and a
+// number's separators a reader reads are read as the shared check's. And it stays linear: no more
+// than 30 marks in a row reach ICU's normalizer, which sorts a longer run in quadratic time.
 import { describe, expect, it } from 'vitest';
 
-import { folded, IGNORED, visible } from '../src/fold.ts';
+import {
+  contactReadings,
+  DASHES,
+  folded,
+  foldings,
+  IGNORED,
+  LOOKALIKES,
+  PRE,
+  SLASHES,
+  visible,
+  visibles,
+} from '../src/fold.ts';
 import { foldedName } from '../src/guards.ts';
+import { contactDataIn, wordReadings, wordsOf } from '../src/interview/leaks.ts';
+import { cleanBlock, cleanLine } from '../src/spec/text.ts';
 
 import { within } from './support.ts';
 
@@ -21,9 +36,14 @@ function* codePoints(): Generator<[number, string]> {
 }
 
 /** One character of {@link IGNORED} alone. */
-const IGNORABLE = new RegExp(`^${IGNORED.source}$`, 'u');
+const IGNORABLE = new RegExp(`^(?:${IGNORED.source})$`, 'u');
+/** One character of {@link PRE} alone: read as `’` before NFKC, which would split it. */
+const PRE_ONE = new RegExp(`^${PRE.source}$`, 'u');
 
-/** The code points the fold drops: Cf, Default_Ignorable_Code_Point and Me (over 4,000). */
+/**
+ * The code points the fold drops: Cf, Default_Ignorable_Code_Point and Me, and since round 6 the
+ * controls that are no whitespace, U+FFFE and U+FFFF (over 4,000; lone surrogates aside).
+ */
 const IGNORABLES: readonly string[] = [...codePoints()]
   .map(([, c]) => c)
   .filter((c) => IGNORABLE.test(c));
@@ -44,8 +64,10 @@ describe('the fold over all of Unicode (round 5)', () => {
       const same = (what: string, other: string) => {
         if (folded(other) !== f && failures.length < 20) failures.push(`${hex(cp)} ${what}`);
       };
-      // (but the acute accent, read as the masker's apostrophe rather than NFKC's space and accent)
-      if (cp !== 0xb4) same('NFKC', c.normalize('NFKC'));
+      // (but the acute accent and the Greek apostrophes, read as the masker's apostrophe rather
+      // than NFKC's space and accent)
+      const pre = PRE_ONE.test(c);
+      if (!pre) same('NFKC', c.normalize('NFKC'));
       same('upper', c.toUpperCase());
       same('lower', c.toLowerCase());
       same('again', f);
@@ -59,7 +81,7 @@ describe('the fold over all of Unicode (round 5)', () => {
       // what a reader sees (the case kept) holds the same way
       const v = visible(c);
       for (const [what, other] of [
-        ['visible NFKC', cp === 0xb4 ? c : c.normalize('NFKC')],
+        ['visible NFKC', pre ? c : c.normalize('NFKC')],
         ['visible again', v],
         ['visible ignorable', c + m],
       ] as const) {
@@ -70,6 +92,9 @@ describe('the fold over all of Unicode (round 5)', () => {
     // the letters and digits the property is about: some 148,000 (Unicode 17)
     expect(wordlike).toBeGreaterThan(140_000);
     expect(IGNORABLES.length).toBeGreaterThan(4_000);
+    // (round 6: the controls and the two noncharacters among them)
+    expect(IGNORABLES).toEqual(expect.arrayContaining(['\u0007', '\u0085', '\ufffe', '\uffff']));
+    expect(IGNORABLES).not.toEqual(expect.arrayContaining(['\t']));
   }, 180_000);
 
   it('drops every ignorable beside a letter, a digit, an accent and the letters the review named', () => {
@@ -164,4 +189,141 @@ describe('the fold over all of Unicode (round 5)', () => {
     expect(folded(`${thirty}\u0301`)).toBe(`${thirty.normalize('NFKC')}\u0301`);
     expect(visible(`${thirty}\u0316`)).toBe(`${thirty.normalize('NFKC')}\u034f\u0316`);
   }, 120_000);
+});
+
+describe('the fold over all of Unicode (round 6): both ways, the renderer, lookalikes, separators', () => {
+  /** The lone surrogates, each a string of its own (a YAML escape can write one). */
+  const LONE = Array.from({ length: 0x800 }, (_, i) => String.fromCharCode(0xd800 + i));
+
+  it('reads every character it drops both as nothing and as a space (HF-SPACE, CTRL-RENDER)', () => {
+    const failures: string[] = [];
+    for (const d of [...IGNORABLES, ...LONE]) {
+      const text = `Wir${d}prüfen`;
+      for (const [what, got, want] of [
+        ['foldings', foldings(text), ['wirprüfen', 'wir prüfen']],
+        ['visibles', visibles(text), ['Wirprüfen', 'Wir prüfen']],
+        ['visibles NFC', visibles(text, 'NFC'), ['Wirprüfen', 'Wir prüfen']],
+      ] as const) {
+        if (JSON.stringify(got) !== JSON.stringify(want) && failures.length < 20) {
+          failures.push(`${hex(d.codePointAt(0) ?? 0)} ${what}`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    // a text without any is read one way
+    expect(foldings('Wir prüfen')).toEqual(['wir prüfen']);
+    // the fillers HarfBuzz draws as blanks (it hides every other default-ignorable code point)
+    for (const d of ['\u115f', '\u1160', '\u3164', '\uffa0', '\u{1bca0}', '\u{1bca3}']) {
+      expect(foldings(`ERIKA${d}MUSTERMANN`), hex(d.codePointAt(0) ?? 0)).toEqual([
+        'erikamustermann',
+        'erika mustermann',
+      ]);
+    }
+  });
+
+  it('writes no word into the BPMN that the checks did not read: every code point through cleanLine and cleanBlock (CTRL-RENDER)', () => {
+    const failures: string[] = [];
+    const key = (words: readonly string[]) => words.join(' ');
+    const check = (cp: number, c: string) => {
+      const raw = `Wir${c}prüfen die${c}Ware`;
+      const read = new Set(wordReadings(raw).map(key));
+      for (const [what, rendered] of [
+        ['label', cleanLine(raw).text],
+        ['documentation', cleanBlock(raw).text],
+      ] as const) {
+        if (!read.has(key(wordsOf(rendered))) && failures.length < 20) {
+          failures.push(`${hex(cp)} ${what}`);
+        }
+      }
+    };
+    for (const [cp, c] of codePoints()) check(cp, c);
+    for (const c of LONE) check(c.charCodeAt(0), c);
+    expect(failures).toEqual([]);
+  }, 180_000);
+
+  it('reads the Latin lookalikes as the letters, digits and punctuation they show, closed under case (LATIN-LOOKALIKE)', () => {
+    const failures: string[] = [];
+    const ascii = (x: string) => (x.codePointAt(0) ?? 0) < 0x80;
+    for (const [k, v] of LOOKALIKES) {
+      if ([...k].length !== 1 || k.normalize('NFKC') !== k) failures.push(`${k} key`);
+      if (!/^(?:[A-Za-z]|\d{1,2}|[’":!])$/u.test(v)) failures.push(`${k} value`);
+      if (visible(k) !== v) failures.push(`${k} visible`);
+      if (folded(k) !== v.toLowerCase()) failures.push(`${k} folded`);
+      for (const x of [k.toUpperCase(), k.toLowerCase()]) {
+        if ([...x].length === 1 && !ascii(x) && folded(x) !== folded(k)) {
+          failures.push(`${k} case ${x}`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    // 26 small capitals, 78 negative circled and squared capitals and regional indicators, 61
+    // digits and numbers, 44 letters and 14 punctuation letters (with their case partners)
+    expect(LOOKALIKES.size).toBe(223);
+    // the review's: small capitals write any German text, negative squared and circled capitals
+    // names, ɡ ȷ ɑ, the modifier apostrophes join no words, dingbat digits make a number
+    expect(folded('ᴡɪʀ ᴘʀüꜰᴇɴ ᴅɪᴇ ᴡᴀʀᴇ ᴅɪʀᴇᴋᴛ ᴀɴ ᴅᴇʀ ʀᴀᴍᴘᴇ')).toBe(
+      'wir prüfen die ware direkt an der rampe',
+    );
+    expect(visible('ᴍᴜꜱᴛᴇʀᴍᴀɴɴ Mᴜꜱᴛᴇʀᴍᴀɴɴ 🅼🆄🆂🆃🅴🆁🅼🅰🅽🅽 🅜🅤🅢🅣🅔🅡🅜🅐🅝🅝')).toBe(
+      'MUSTERMANN MUSTERMANN MUSTERMANN MUSTERMANN',
+    );
+    expect(folded('ɡ ȷ ɑ Ɡ Ɑ Ɪ ꞯ')).toBe('g j a g a i q');
+    for (const a of ["'", '’', '´', 'ʼ', 'ʹ', 'ꞌ', 'ˈ', 'ʻ', 'Ꞌ', '΄', '᾿']) {
+      expect(wordsOf(`geht${a}s`), a).toEqual(['geht', 's']);
+    }
+    expect(visible('⓿❶❼❶ ❶❷❸❹❺❻❼ ⓫ ➓ ㉈ 🄌')).toBe('0171 1234567 11 10 10 0');
+    // what a reader sees in NFC stays as written (the reading before round 5)
+    expect(visible('ᴍᴜꜱᴛᴇʀᴍᴀɴɴ', 'NFC')).toBe('ᴍᴜꜱᴛᴇʀᴍᴀɴɴ');
+  });
+
+  it('reads the dashes, slashes and blanks a reader reads in a number as the shared check’s, over all of Unicode (CONTACT-SEP)', () => {
+    const DASH = new RegExp(`^${DASHES.source}$`, 'u');
+    const SLASH = new RegExp(`^${SLASHES.source}$`, 'u');
+    const failures: string[] = [];
+    const counts = { dash: 0, slash: 0, blank: 0 };
+    for (const [cp, c] of codePoints()) {
+      let text: string | null = null;
+      if (DASH.test(c)) {
+        counts.dash++;
+        text = `Ruf an: 0171${c}1234567.`;
+      } else if (SLASH.test(c)) {
+        counts.slash++;
+        text = `Ruf an: 089${c}12345678.`;
+      } else if (/^[\s\u2800]$/u.test(c) || IGNORABLE.test(c)) {
+        counts.blank++;
+        text = `Ruf an: 0171${c}123${c}4567.`;
+      }
+      if (text !== null && !contactDataIn(text).includes('phone') && failures.length < 20) {
+        failures.push(hex(cp));
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(counts.dash).toBeGreaterThan(25);
+    expect(counts.slash).toBe(9);
+    expect(counts.blank).toBeGreaterThan(4_000);
+    // the review's: U+2011 (some models write it in numbers), the minus sign, the division slash,
+    // the Braille blank; an IBAN in groups of a dash or a blank
+    for (const text of [
+      'Die Spedition ist unter 0171\u20111234567 erreichbar.',
+      'Die Spedition ist unter 0171\u22121234567 erreichbar.',
+      'Die Spedition ist unter 089\u221512345678 erreichbar.',
+      'Die Spedition ist unter 0171\u2800123\u28004567 erreichbar.',
+      'Ruf an: ⓿❶❼❶ ❶❷❸❹❺❻❼',
+    ]) {
+      expect(contactDataIn(text), text).toEqual(['phone']);
+    }
+    for (const sep of ['-', '\u2011', '\u2800', '\u3164']) {
+      const iban = `Zahlung an DE89${sep}3704${sep}0044${sep}0532${sep}0130${sep}00.`;
+      expect(contactDataIn(iban), JSON.stringify(sep)).toEqual(['iban']);
+    }
+    // no number stays no number
+    for (const text of [
+      'Die Lieferung 2026–2027 kommt.',
+      'Seite 12 – 14 und Regal 3\u22154',
+      'Die Spedition schickt ein Lieferavis.',
+    ]) {
+      expect(contactDataIn(text), text).toEqual([]);
+    }
+    expect(contactReadings('abc')).toEqual(new Set(['abc']));
+  });
 });

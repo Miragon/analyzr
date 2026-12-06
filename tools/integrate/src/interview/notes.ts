@@ -12,7 +12,7 @@
  */
 import { personalDataList, personalDataWarnings } from '@analyzr/contracts/personal-data';
 
-import { visible } from '../fold.ts';
+import { contactReadings } from '../fold.ts';
 import { parseStrictYaml } from '../yaml.ts';
 
 export const NOTES_FORMAT = 'analyzr-guide-notes/1';
@@ -128,11 +128,14 @@ export function checkNotes(text: string, questionIds: ReadonlySet<string>): Chec
         'names a question id: the guide shows each id at its question',
       );
     } else {
-      // (also as a reader sees it, as the leak checks read a text: a zero-width space inside an
-      // address, round 4, or its fullwidth forms, round 5, hide it from the shared check)
+      // (in every reading of the leak checks' contactReadings: a zero-width space inside an
+      // address, round 4, its fullwidth forms, round 5, or a dash, slash or blank the shared check
+      // does not take, round 6, hide it from the shared check)
       let warnings = personalDataWarnings(t);
-      if (warnings.length === 0) warnings = personalDataWarnings(visible(t, 'NFC'));
-      if (warnings.length === 0) warnings = personalDataWarnings(visible(t));
+      for (const reading of contactReadings(t)) {
+        if (warnings.length > 0) break;
+        warnings = personalDataWarnings(reading);
+      }
       const found = personalDataList(warnings);
       if (found !== null) {
         error(path, 'notes-personal-data', `holds personal data (${found}): leave it out`);

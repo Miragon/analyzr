@@ -7180,6 +7180,77 @@ Instead of one more invisible character at a time, the checks now share one fold
   to `i` and a combining dot, as Unicode says; a run of more than 30 marks compares up to its
   stream-safe order.
 
+**Round 6 of the review** (commits "fix(integrate): S6 step 4 review round 6" and "chore(integrate):
+plugin 0.1.7 after review round 6", still 0.1.7; each regression test fails on the round-5 code
+`cd3b2c7`; integrate 940 (923) plus 1 skipped, 40 files). The fold's classes are now rules of
+Unicode's data, each proven over all of Unicode instead of one character at a time:
+
+- **Both ways and as rendered (HF-SPACE, CTRL-RENDER)**: the fold dropped the Hangul fillers
+  (U+115F, U+1160, U+3164, U+FFA0, also U+1BCA0–U+1BCA3), which browsers draw as a space, so
+  „ERIKAㅤMUSTERMANN“ or a copy of T12 with a filler for every space read as one word; and the
+  renderer (`cleanLine`, `cleanBlock`) drops the controls that are no whitespace, U+FFFE, U+FFFF
+  and lone surrogates, which the checks read as written, so „Mus\u0007termann“ or a copy with BEL
+  inside its words passed and the BPMN showed the name or the copy. `IGNORED` is now Cf,
+  `Default_Ignorable_Code_Point`, Me, the surrogates, U+FFFE, U+FFFF and the controls that are no
+  whitespace, and a text holding one is read both ways, dropped and as a space (`foldings`,
+  `visibles`): the excerpt check (a segment holding one too, as `prep` drops only Cf), the mask
+  tokens, contact data and the scan's name check (each reading in NFKC and in NFC).
+- **Latin lookalikes (LATIN-LOOKALIKE)**: NFKC keeps small capitals (`ᴍᴜꜱᴛᴇʀᴍᴀɴɴ`), negative
+  circled and squared capitals (`🅼🆄🆂🆃🅴🆁🅼🅰🅽🅽`), `ɡ ȷ ɑ`, the apostrophes `ʼ ʹ ꞌ ˈ` and the dingbat
+  and negative circled digits. `LOOKALIKES` (`src/fold.ts`, closed, 223 entries) maps each code
+  point to one ASCII letter, digit or mark: the small capitals and the negative circled, negative
+  squared and regional indicator capitals by their Unicode 16.0 names, the circled digits NFKC
+  leaves, UTS #39's confusables of a Latin letter or of `’ ! " :` among the Latin and modifier
+  letters, and `ȷ`, closed under case; `visible` and `folded` apply it after NFKC.
+- **A number's separators (CONTACT-SEP)**: `contactDataIn` and the guide's notes read each of
+  `contactReadings`: the Dash property and `˗ ⁃ ➖ ۔` as `-` and as a space, the confusables of
+  `/` (`⁄ ∕ ⧸ ╱ …`) as `/`, any blank and the braille blank U+2800 as a space, each both ways; so
+  `0171‑1234567`, `089⁄12345678`, `0171⠀123⠀4567` and an IBAN grouped by U+2011 are found, while
+  `2026–2027` or `3∕4` stay no number. `prep`'s masker is unchanged (`PREP_OUTPUTS`).
+- **ANSWER-NFC**: `facts` normalized an answer whole before its 2,000-character check, so a
+  mebibyte of marks took minutes; an answer over four times the limit is now refused before NFC
+  (NFC makes at most one unit of four, `ᾂ`, so nothing it would bring under the limit is refused).
+- **SCAN-TARGETS**: `scan` resolved, located and entered each target's folder for that target
+  alone, walks of the whole depth per target: 500 targets 1,000 levels deep took about a minute.
+  It now does each once per distinct folder, looks up all of a folder's targets in one walk and
+  reads them in one; each target is still refused on its own (`link`, `not-found`,
+  `scan-outside`).
+- **The property tests** (`text-fold.test.ts`, about 40 s alone): beyond round 5's, every
+  code point the fold drops (over 4,000) and every lone surrogate reads both ways in a word; every
+  code point and lone surrogate through `cleanLine` and `cleanBlock` leaves words that are one of
+  the checks' readings (the BPMN holds nothing the checks did not read); every lookalike folds to
+  its target in both cases; every dash, slash and blank between a phone number's digits is found.
+  Regression tests: `interview-sources.test.ts` (fillers, controls, U+FFFE and a lone surrogate
+  for spaces and inside words, a segment holding fillers, a sheet's joined pieces, small capitals,
+  negative squared copies, five modifier apostrophes, mask tokens and contact data so written),
+  `interview-facts.test.ts` (T12 with each filler for its spaces, small capitals and negative
+  squared copies, three phone numbers; a mebibyte answer refused within 2 s, about 30 ms alone,
+  the old code 125 s; 2,000 characters of four units each taken), `spec-bundle.test.ts` (ten as-told drafts:
+  fillers, BEL, U+FFFF, a lone surrogate and NEL in a copy of T6, small capitals, a U+2011 number,
+  a token with a filler), `transcript-scan.test.ts` (names with fillers for the space, with
+  controls, U+FFFE, U+FFFF and surrogates inside, in small capitals, negative squared and with
+  `ɑ`, `ȷ`), `interview-guide.test.ts` (six numbers with other separators in the notes) and
+  `long-arguments.test.ts` (500 targets 1,000 levels deep: in process within 5 s, about 0.5 s
+  alone, the old code 47 s; through `scan` the depth adds under 6 s to a shallow scan of the 500,
+  well under a second alone, the old code 64 s).
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves; no output pin moves (`FACTS_OUTPUTS`,
+  `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`, `INSPECT_VERSION`).
+  Sizes in bytes after round 6 (round 5 in brackets): `transcript-prep.mjs` 376,036, gzip -9
+  96,250 (372,826), `analyzr-interview.mjs` 314,019 (310,786), `analyzr-spec.mjs` 538,672
+  (535,504), `analyzr-convert.mjs` 346,043 (344,499), `normalize-bpmn.mjs` 253,990 (252,489),
+  `inspect.mjs` 39,489 (37,988) and `analyzr-read.mjs` 40,226 (38,926), both through
+  `foldedName`, the plugin 22 files and 2,760,438 bytes (2,744,981); `analyzr.mjs`, the skills and
+  the notices unchanged.
+- **Left**: letters of other scripts that look alike (a Cyrillic „а“ in „Mustermann“), a visible
+  space inside a name („Muster mann“, a hair space too: two words), dots between a phone number's
+  digits (the shared check), regional indicators read as letters (a flag as two capitals). `prep`'s
+  masker keeps its reading (`PREP_OUTPUTS` pinned): a number grouped by U+2011 or a name written
+  with fillers stays in a prepared copy, where `facts`, the as-told checks and `scan` find it in
+  what an agent writes. The table is built from Unicode 16.0 data while Node has 17.0 (the property
+  test checks it against Node's NFKC and case mappings). A folder target is still walked folder by
+  folder, and each guard's walk is still one kernel lookup of its own depth per folder (round 4's
+  limit: resolving a workspace 1,000 levels deep takes about 0.1 s).
+
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.
 

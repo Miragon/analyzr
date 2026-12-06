@@ -9,7 +9,8 @@
  * ("transcripts and excerpts never enter analyzr", M6 §5); both sides are folded alike before they
  * split into words, and a word starts with a letter or a digit, so an emoji's selector or keycap
  * is no word (round 4, EXC-VS; round 5: one fold for every check, `ẞ` as `ss`, fullwidth forms as
- * their letters).
+ * their letters; round 6: both sides are read both ways, the characters the fold drops as nothing
+ * and as a space, `../fold.ts` `foldings`, and Latin lookalikes as their letters).
  * A transcript is read as one stream of words: its segments that were not omitted, in order, so a
  * run reaches across the pieces of a long turn, the paragraphs of minutes and the turns of a
  * conversation, and only an omitted segment breaks it (round 3, EXC-SEG); a run is found in the
@@ -23,7 +24,7 @@
  */
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 
-import { folded, visible } from '../fold.ts';
+import { contactReadings, folded, foldings, holdsIgnored, type Blank } from '../fold.ts';
 import { TOKENS } from '../transcript/format.ts';
 
 import type { PreparedSource } from './sources.ts';
@@ -62,12 +63,18 @@ const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 
 /** The fixed mask tokens, folded. */
-const FIXED_TOKENS: readonly string[] = Object.values(TOKENS).map(folded);
+const FIXED_TOKENS: readonly string[] = Object.values(TOKENS).map((t) => folded(t));
 
 /**
- * The words of a text the agent wrote, for the excerpt check: brackets are punctuation (a mask
- * token in it is refused as `mask-token` on its own).
+ * The words of a text the agent wrote, for the excerpt check, in each way the checks read it
+ * (`../fold.ts` `foldings`: one or two lists, round 6): brackets are punctuation (a mask token in
+ * it is refused as `mask-token` on its own).
  */
+export function wordReadings(text: string): string[][] {
+  return foldings(text).map((f) => f.match(WORD) ?? []);
+}
+
+/** The words of {@link wordReadings}' first reading (the characters the fold drops, dropped). */
 export function wordsOf(text: string): string[] {
   return folded(text).match(WORD) ?? [];
 }
@@ -78,24 +85,33 @@ export function wordsOf(text: string): string[] {
  * other bracketed text is words like the rest. A token is taken out where the segment writes it
  * in square brackets, as `prep` writes it, and only then folded: a passage NFKC would put into
  * square brackets (`［Person］` said or typed in fullwidth) stays words of the segment, never
- * dropped from the comparison (round 5).
+ * dropped from the comparison (round 5). `blank`: the characters the fold drops as nothing or
+ * as a space (round 6, `../fold.ts` `foldings`).
  */
-export function segmentWordsOf(text: string, tokens: ReadonlySet<string>): string[] {
+export function segmentWordsOf(
+  text: string,
+  tokens: ReadonlySet<string>,
+  blank: Blank = '',
+): string[] {
   return (
-    folded(text.replace(BRACKETED, (m) => (tokens.has(folded(m)) ? ' ' : m))).match(WORD) ?? []
+    folded(
+      text.replace(BRACKETED, (m) => (tokens.has(folded(m)) ? ' ' : m)),
+      blank,
+    ).match(WORD) ?? []
   );
 }
 
 /**
- * The contact data in `text` by kind (`email`, `phone`, `iban`), none when it holds none: as
- * written and as a reader sees it (`visible`: without invisible characters, in NFC and in NFKC),
- * since a zero-width space or a joiner inside an address, a number or an IBAN (round 4, the sweep
- * of EXC-VS) and fullwidth forms („lager＠…“, „０１７１ …“; round 5) hide it from the shared
- * check.
+ * The contact data in `text` by kind (`email`, `phone`, `iban`), none when it holds none, in
+ * every reading of `../fold.ts` `contactReadings`: as written and as a reader sees it, since a
+ * zero-width space or a joiner inside an address, a number or an IBAN (round 4, the sweep of
+ * EXC-VS), fullwidth forms („lager＠…“, „０１７１ …“; round 5), a filler or a control in place of
+ * a space and a dash, slash or blank the shared check does not take („0171\u20111234567“, round 6)
+ * hide it from the shared check.
  */
 export function contactDataIn(text: string): string[] {
   const kinds = new Set<string>();
-  for (const reading of new Set([text, visible(text, 'NFC'), visible(text)])) {
+  for (const reading of contactReadings(text)) {
     for (const w of personalDataWarnings(reading)) kinds.add(w.kind);
   }
   return [...kinds].sort();
@@ -108,11 +124,12 @@ export function maskTokens(sources: Iterable<Pick<PreparedSource, 'tokens'>>): S
   return out;
 }
 
-/** Whether `text` holds one of `tokens` ({@link maskTokens}). */
+/** Whether `text` holds one of `tokens` ({@link maskTokens}), in either reading (`foldings`). */
 export function holdsMaskToken(text: string, tokens: ReadonlySet<string>): boolean {
-  const f = folded(text);
-  if (!f.includes('[')) return false;
-  for (const t of tokens) if (f.includes(t)) return true;
+  for (const f of foldings(text)) {
+    if (!f.includes('[')) continue;
+    for (const t of tokens) if (f.includes(t)) return true;
+  }
   return false;
 }
 
@@ -165,32 +182,50 @@ export class ExcerptCheck {
     };
     for (const t of texts) {
       citing(t.path);
-      const words = wordsOf(t.text);
-      for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-        this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), t.path);
+      // (each reading: the characters the fold drops as nothing, and as a space)
+      for (const words of wordReadings(t.text)) {
+        for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
+          this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), t.path);
+        }
       }
     }
     for (const stream of streams) {
-      const words: string[] = [];
-      /** The path of each word's text, `null` for a fixed word. */
-      const owners: (string | null)[] = [];
-      for (const piece of stream) {
-        if (piece.path !== null) citing(piece.path);
-        for (const w of wordsOf(piece.text)) {
-          words.push(w);
-          owners.push(piece.path);
-        }
+      // (a reader sees the whole sheet one way: the pieces in the first reading, then in the
+      // second, where a piece has one)
+      const pieces = stream.map((piece) => ({
+        path: piece.path,
+        readings: wordReadings(piece.text),
+      }));
+      const ways = pieces.reduce((n, p) => Math.max(n, p.readings.length), 1);
+      for (let way = 0; way < ways; way++) this.indexStream(pieces, way, citing);
+    }
+  }
+
+  /** Indexes the runs of a {@link CheckedStream}'s pieces read the `way`-th way. */
+  private indexStream(
+    pieces: readonly { path: string | null; readings: readonly string[][] }[],
+    way: number,
+    citing: (path: string) => void,
+  ): void {
+    const words: string[] = [];
+    /** The path of each word's text, `null` for a fixed word. */
+    const owners: (string | null)[] = [];
+    for (const piece of pieces) {
+      if (piece.path !== null) citing(piece.path);
+      for (const w of piece.readings[way] ?? piece.readings[0] ?? []) {
+        words.push(w);
+        owners.push(piece.path);
       }
-      // (backwards: the next word at or after each that is the agent's)
-      const next: number[] = new Array<number>(words.length + 1).fill(words.length);
-      for (let i = words.length - 1; i >= 0; i--) {
-        next[i] = owners[i] === null ? (next[i + 1] ?? words.length) : i;
-      }
-      for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-        const owner = next[i] ?? words.length;
-        if (owner >= i + EXCERPT_WORDS) continue;
-        this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), owners[owner] ?? null);
-      }
+    }
+    // (backwards: the next word at or after each that is the agent's)
+    const next: number[] = new Array<number>(words.length + 1).fill(words.length);
+    for (let i = words.length - 1; i >= 0; i--) {
+      next[i] = owners[i] === null ? (next[i + 1] ?? words.length) : i;
+    }
+    for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
+      const owner = next[i] ?? words.length;
+      if (owner >= i + EXCERPT_WORDS) continue;
+      this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), owners[owner] ?? null);
     }
   }
 
@@ -205,6 +240,8 @@ export class ExcerptCheck {
   /**
    * Compares the texts with `source`: its segments that were not omitted, in order, as one
    * stream of words (an omitted segment breaks it), each run found in the segment where it starts.
+   * A transcript that holds a character the fold drops is read both ways, as the texts are (round
+   * 6; `prep` drops only the format characters).
    *
    * @throws {Error} for a source some text cites after a source no text cites
    */
@@ -219,6 +256,22 @@ export class ExcerptCheck {
     for (const t of source.tokens) tokens.add(folded(t));
     // (a cited source walks each run once: its texts that cite another source stay listed)
     const walked = new Set<string>();
+    let twoWays = false;
+    for (const s of source.segments.values())
+      if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
+    for (const blank of twoWays ? (['', ' '] as const) : ([''] as const)) {
+      if (this.walk(source, tokens, cited, walked, blank)) return;
+    }
+  }
+
+  /** One reading of {@link visit} (`blank`, as `segmentWordsOf` takes it); `true` once no run is left. */
+  private walk(
+    source: PreparedSource,
+    tokens: ReadonlySet<string>,
+    cited: boolean,
+    walked: Set<string>,
+    blank: Blank,
+  ): boolean {
     // the last words before a segment (fewer than a run) and the segments they stand in
     let carried: string[] = [];
     let carriedAt: string[] = [];
@@ -228,7 +281,7 @@ export class ExcerptCheck {
         carriedAt = [];
         continue;
       }
-      const own = segmentWordsOf(segment.text, tokens);
+      const own = segmentWordsOf(segment.text, tokens, blank);
       const words = carried.length === 0 ? own : [...carried, ...own];
       const before = carriedAt;
       const atOf = (i: number): string => before[i] ?? segment.id;
@@ -259,9 +312,10 @@ export class ExcerptCheck {
           if (open.length === 0) this.runs.delete(key);
           else this.runs.set(key, open);
         }
-        if (this.runs.size === 0) return;
+        if (this.runs.size === 0) return true;
       }
     }
+    return false;
   }
 }
 

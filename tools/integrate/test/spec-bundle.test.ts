@@ -1936,4 +1936,54 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       expect(existsSync(path.join(w.ws, 'bundles', 'b'))).toBe(false);
     }, 60_000);
   });
+
+  describe('round 6 of the review', () => {
+    it('refuses a draft that copies with fillers for spaces, controls the renderer drops, small capitals or a number’s other separators (HF-SPACE, CTRL-RENDER, LATIN-LOOKALIKE, CONTACT-SEP)', async () => {
+      const w = await asToldWorkspace();
+      const T6 = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.';
+      const draft = (process: 'Inventur' | 'Wareneingang', name: string, documentation: string) =>
+        w.write(
+          'v',
+          `${name.toLowerCase()}.spec.yaml`,
+          asToldSpec(process, { externalPath: name, documentation }),
+        );
+      const drafts = [
+        await draft('Wareneingang', 'Fueller', T6.replaceAll(' ', '\u3164')),
+        await draft('Inventur', 'Halbbreit', T6.replaceAll(' ', '\uffa0')),
+        // drawn as nothing in the BPMN (bpmn-facts' sanitizeLine drops them)
+        await draft('Wareneingang', 'Klingel', T6.replaceAll('e', 'e\u0007')),
+        await draft('Inventur', 'Nichtzeichen', T6.replaceAll('r', 'r\uffff')),
+        await draft('Wareneingang', 'Surrogat', T6.replaceAll('i', 'i\ud800')),
+        // and as a space (NEL is a space to it)
+        await draft('Inventur', 'Zeilenende', T6.replaceAll(' ', '\u0085')),
+        await draft(
+          'Wareneingang',
+          'Kapitaelchen',
+          'ᴡɪʀ ᴘʀüꜰᴇɴ ᴅɪᴇ ᴡᴀʀᴇ ᴅɪʀᴇᴋᴛ ᴀɴ ᴅᴇʀ ʀᴀᴍᴘᴇ, ɴᴏᴄʜ ʙᴇᴠᴏʀ ᴡɪʀ ᴇɪɴʟᴀɢᴇʀɴ.',
+        ),
+        await draft('Inventur', 'Telefon', 'Die Spedition ist unter 0171\u20111234567 erreichbar.'),
+        await draft(
+          'Wareneingang',
+          'Avis',
+          'Avis an 0171\u00071234567, Rückfrage an [Per\u3164son].',
+        ),
+      ];
+      await w.scan(...drafts);
+      const specs = w.folder('v');
+      const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+      expect(leaksOf(err, 'as-told')).toEqual([
+        ['avis.spec.yaml', 'processes[0].documentation', 'contact-data', undefined],
+        ['avis.spec.yaml', 'processes[0].documentation', 'mask-token', undefined],
+        ['fueller.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['halbbreit.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['kapitaelchen.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['klingel.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['nichtzeichen.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['surrogat.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+        ['telefon.spec.yaml', 'processes[0].documentation', 'contact-data', undefined],
+        ['zeilenende.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+      ]);
+      expect(existsSync(path.join(w.ws, 'bundles', 'b'))).toBe(false);
+    }, 60_000);
+  });
 });

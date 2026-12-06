@@ -302,6 +302,25 @@ describe('the notes file', () => {
       'questions.q-1e5f7a3c9d2b4086.followUps[0]: notes-personal-data',
       'questions.q-1e5f7a3c9d2b4086.followUps[1]: notes-personal-data',
     ]);
+    // and with a dash, slash or blank the shared check does not take, or a filler for a space
+    // (round 6, CONTACT-SEP and HF-SPACE)
+    expect(
+      errors(
+        `${f}questions:\n  q-1e5f7a3c9d2b4086:\n    followUps: ["Ruf die Lagerleitung an (0151\u20112345\u20116789)?", "Oder die Disposition (0171\u22121234567)?", "Oder die Rampe (089\u204412345678)?"]\n  q-3f2a9c41d07be815:\n    followUps: ["Ruf die Spedition an (0171\u2800123\u28004567)?", "Oder das Lager (0171\u31641234567)?", "Überweist du an DE89\u20113704\u20110044\u20110532\u20110130\u201100?"]\n`,
+      ),
+    ).toEqual([
+      'questions.q-1e5f7a3c9d2b4086.followUps[0]: notes-personal-data',
+      'questions.q-1e5f7a3c9d2b4086.followUps[1]: notes-personal-data',
+      'questions.q-1e5f7a3c9d2b4086.followUps[2]: notes-personal-data',
+      'questions.q-3f2a9c41d07be815.followUps[0]: notes-personal-data',
+      'questions.q-3f2a9c41d07be815.followUps[1]: notes-personal-data',
+      'questions.q-3f2a9c41d07be815.followUps[2]: notes-personal-data',
+    ]);
+    expect(
+      errors(
+        `${f}questions:\n  q-1e5f7a3c9d2b4086:\n    followUps: ["Gilt das für 2026–2027, Regal 3\u22154?"]\n`,
+      ),
+    ).toEqual([]);
     // the messages name the kind of personal data, never the value
     const text = `${f}questions:\n  q-1e5f7a3c9d2b4086: {landscape: "Mail an lager@nordwind.example"}\n`;
     expect(JSON.stringify(checkNotes(text, ids))).not.toContain('lager@');

@@ -21,7 +21,7 @@ import {
 } from '../src/transcript/scan.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 
-import { tempDir, within } from './support.ts';
+import { negativeSquared, smallCapitals, tempDir, within } from './support.ts';
 import {
   FIXTURE_ROLES,
   FIXTURE_ROLES_HMAC,
@@ -592,5 +592,58 @@ describe('scan (the CLI)', () => {
       clean: true,
       files: MAX_SCAN_FILES,
     });
+  });
+});
+
+describe('names written with what the fold drops, as rendered, and in Latin lookalikes (round 6)', () => {
+  const found = (text: string) => namesIn({ steps: [{ text }] }, holds);
+
+  it('is found where a Hangul filler stands for the space a reader draws (HF-SPACE)', () => {
+    for (const filler of ['\u3164', '\uffa0', '\u115f', '\u1160', '\u{1bca0}']) {
+      for (const text of [
+        `Rückfrage bei ERIKA${filler}MUSTERMANN.`,
+        `Rückfrage bei JANA${filler}BEISPIEL.`,
+        `Rückfrage bei FRAU${filler}BEISPIEL.`,
+        `Rückfrage bei Frau${filler}Mustermann.`,
+        `Rückfrage zum projekt${filler}falke.`,
+      ]) {
+        expect(found(text), JSON.stringify(text)).toBe(true);
+      }
+    }
+    expect(found('Rückfrage bei der\u3164Disposition.')).toBe(false);
+  });
+
+  it('is found with a control, U+FFFE, U+FFFF or a lone surrogate in it, which the renderer drops (CTRL-RENDER)', () => {
+    for (const c of [
+      '\u0007',
+      '\u001b',
+      '\u007f',
+      '\u0085',
+      '\ufffe',
+      '\uffff',
+      '\ud800',
+      '\udc00',
+    ]) {
+      expect(found(`Rückfrage bei Mus${c}termann.`), JSON.stringify(c)).toBe(true);
+      expect(found(`Frau Bei${c}spiel fragen`), JSON.stringify(c)).toBe(true);
+      expect(found(`Rückfrage zum Projekt${c}Falke.`), JSON.stringify(c)).toBe(true);
+    }
+    expect(found('Rückfrage bei der Dis\u0007position.')).toBe(false);
+  });
+
+  it('is found in small capitals, negative squared letters and with ɑ, ɡ or ȷ (LATIN-LOOKALIKE)', () => {
+    for (const text of [
+      `Rückfrage bei ${smallCapitals('mustermann')}.`,
+      `Rückfrage bei M${smallCapitals('ustermann')}.`,
+      `Rückfrage bei ${negativeSquared('mustermann')}.`,
+      'Rückfrage bei Mustermɑnn.',
+      'task_ȷana_prueft',
+      `Rückfrage zum ${smallCapitals('Projekt Falke')}.`,
+      `Rückfrage bei Jana B${smallCapitals('eispiel')}.`,
+      'Rückfrage bei 🅹🅰🅽🅰 🅱🅴🅸🆂🅿🅸🅴🅻.',
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+    expect(found(`Rückfrage bei der ${smallCapitals('disposition')}.`)).toBe(false);
   });
 });

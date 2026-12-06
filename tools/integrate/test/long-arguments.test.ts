@@ -11,7 +11,8 @@
 // Round 4 (NEST-CUBIC): a tree of a few hundred nested folders that each hold a workspace file
 // costs the export and output guards one walk, not one per workspace. Round 5 (LEX-CUBIC): the
 // lexical walk to a workspace a few hundred folders deep costs one lookup per folder, not a
-// `realpath` of every prefix.
+// `realpath` of every prefix. Round 6 (SCAN-TARGETS): many scan targets in one deep folder cost
+// one walk per folder, not walks of the whole depth per target.
 import { spawn } from 'node:child_process';
 import { cp, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -41,9 +42,11 @@ import {
 import { lexicalBelow } from '../src/pinned.ts';
 import { readKeymap } from '../src/plan-args.ts';
 import { assertSpecOutput, workspaceOf } from '../src/spec/guards.ts';
+import { buildTerms, TermIndex } from '../src/transcript/names.ts';
+import { MAX_SCAN_FILES, nameCheck, runScan } from '../src/transcript/scan.ts';
 
 import { childMs, CPU_REPORT, REPO_ROOT, stopwatch, tempDir, within } from './support.ts';
-import { FIXTURE_TRANSCRIPTS } from './transcript-support.ts';
+import { FIXTURE_ROLES, FIXTURE_TRANSCRIPTS, roles } from './transcript-support.ts';
 
 const SCRIPTS = path.join(REPO_ROOT, 'plugins/analyzr-integrate/scripts');
 
@@ -727,32 +730,33 @@ describe('a tree of nested workspace files costs the export and output guards on
   }, 120_000);
 });
 
-describe('the lexical walk to a deep workspace costs one lookup per folder (round 5, LEX-CUBIC)', () => {
-  const WS_FILE = '{"format":"analyzr-workspace/1","project":{"key":"x","name":"X"}}\n';
-  const FACTS = path.join(REPO_ROOT, 'tools/integrate/test/fixtures/interview/facts');
+const WS_FILE = '{"format":"analyzr-workspace/1","project":{"key":"x","name":"X"}}\n';
+const FACTS = path.join(REPO_ROOT, 'tools/integrate/test/fixtures/interview/facts');
 
-  /**
-   * A workspace `levels` folders below a fresh folder, with the transcript fixtures' transcripts/
-   * (the role file, the key, the conversation) and `files` facts files in interviews/facts/.
-   */
-  async function deepWorkspace(levels: number, files: number) {
-    const root = await realpath(await tempDir());
-    const ws = path.join(root, ...Array.from({ length: levels }, () => 'a'), 'ws');
-    const facts = path.join(ws, 'interviews', 'facts');
-    await mkdir(facts, { recursive: true });
-    await writeFile(path.join(ws, 'analyzr-workspace.json'), WS_FILE);
-    await cp(FIXTURE_TRANSCRIPTS, path.join(ws, 'transcripts'), { recursive: true });
-    const golden = await readFile(path.join(FACTS, '2026-10-28-controlling.facts.yaml'));
-    const targets: string[] = [];
-    for (let i = 0; i < files; i++) {
-      targets.push(path.join(facts, `2026-10-28-controlling-${i}.facts.yaml`));
-      await writeFile(targets[i] ?? '', golden);
-    }
-    const cwd = path.join(root, 'leer');
-    await mkdir(cwd);
-    return { root, ws, targets, cwd };
+/**
+ * A workspace `levels` folders below a fresh folder, with the transcript fixtures' transcripts/
+ * (the role file, the key, the conversation) and `files` facts files in interviews/facts/ (the
+ * golden facts of the minutes, or `text`).
+ */
+async function deepWorkspace(levels: number, files: number, text?: string) {
+  const root = await realpath(await tempDir());
+  const ws = path.join(root, ...Array.from({ length: levels }, () => 'a'), 'ws');
+  const facts = path.join(ws, 'interviews', 'facts');
+  await mkdir(facts, { recursive: true });
+  await writeFile(path.join(ws, 'analyzr-workspace.json'), WS_FILE);
+  await cp(FIXTURE_TRANSCRIPTS, path.join(ws, 'transcripts'), { recursive: true });
+  const golden = text ?? (await readFile(path.join(FACTS, '2026-10-28-controlling.facts.yaml')));
+  const targets: string[] = [];
+  for (let i = 0; i < files; i++) {
+    targets.push(path.join(facts, `2026-10-28-controlling-${i}.facts.yaml`));
+    await writeFile(targets[i] ?? '', golden);
   }
+  const cwd = path.join(root, 'leer');
+  await mkdir(cwd);
+  return { root, ws, targets, cwd };
+}
 
+describe('the lexical walk to a deep workspace costs one lookup per folder (round 5, LEX-CUBIC)', () => {
   it('in process: ten paths below a workspace 400 folders deep within 1 s (the old code 7 s)', async () => {
     const { ws, targets } = await deepWorkspace(400, 10);
     const below = await within(
@@ -849,4 +853,58 @@ describe('the lexical walk to a deep workspace costs one lookup per folder (roun
       );
     }
   }, 120_000);
+});
+
+describe('many scan targets in a deep folder cost one walk per folder (round 6, SCAN-TARGETS)', () => {
+  const fixtureRoles = roles(FIXTURE_ROLES);
+  const holds = nameCheck(new TermIndex(buildTerms(fixtureRoles).terms), fixtureRoles);
+
+  it('in process and through transcript-prep scan: 500 files 1,000 folders deep (the old code about a minute)', async () => {
+    // (small files: what is timed is the walks, not the reading of 500 facts files)
+    const deep = await deepWorkspace(1_000, MAX_SCAN_FILES, 'format: analyzr-interview-facts/1\n');
+    const facts = path.dirname(deep.targets[0] ?? '');
+    // alone about 0.5 s, the most of it resolving the roots and the folder (each a lookup per
+    // folder of the depth); the old code walked the whole depth several times per target
+    const scanned = await within(
+      5_000,
+      () => runScan(deep.ws, deep.targets, holds),
+      'runScan of 500 targets',
+    );
+    expect(scanned.findings).toEqual([]);
+    expect(scanned.files).toHaveLength(MAX_SCAN_FILES);
+    expect(scanned.files[0]?.path).toBe('interviews/facts/2026-10-28-controlling-0.facts.yaml');
+    // through the script: what the depth adds to a scan of the 500 (alone well under a second,
+    // the roots and the workspace resolved; the old code a minute), relative to a working folder
+    // in interviews/facts/ (a short argument list)
+    const shallow = await deepWorkspace(0, MAX_SCAN_FILES, 'format: analyzr-interview-facts/1\n');
+    const names = deep.targets.map((t) => path.basename(t));
+    const scan = async (w: { ws: string; targets: string[] }) => {
+      const r = await script(
+        'transcript-prep.mjs',
+        ['scan', '--workspace', w.ws, ...names],
+        path.dirname(w.targets[0] ?? ''),
+      );
+      expect(r.code, r.stderr.slice(0, 200)).toBe(0);
+      return r.ms;
+    };
+    const runs: number[] = [];
+    for (let i = 0; i < 3; i++) runs.push(await scan(shallow));
+    const near = Math.min(...runs);
+    await withinBudget('scan of 500 targets', async () => (await scan(deep)) - near, 3 * BUDGET_MS);
+    // the folder's lookups shared, each target still checked on its own
+    await symlink(names[0] ?? '', path.join(facts, 'link.facts.yaml'));
+    await expect(
+      runScan(deep.ws, [...deep.targets.slice(0, 3), path.join(facts, 'link.facts.yaml')], holds),
+    ).rejects.toMatchObject({ code: 'link' });
+    await expect(
+      runScan(deep.ws, [...deep.targets.slice(0, 3), path.join(facts, 'fehlt.facts.yaml')], holds),
+    ).rejects.toMatchObject({ code: 'not-found' });
+    await expect(
+      runScan(
+        deep.ws,
+        [...deep.targets.slice(0, 3), path.join(deep.ws, 'transcripts', 'roles.yaml')],
+        holds,
+      ),
+    ).rejects.toMatchObject({ code: 'scan-outside' });
+  }, 300_000);
 });

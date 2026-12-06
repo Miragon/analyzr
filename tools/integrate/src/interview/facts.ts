@@ -413,21 +413,26 @@ export function readFacts(text: string): ReadFacts {
       error(`${path}.id`, 'facts-duplicate', 'answers a question a second time: one answer per id');
     }
     let text: string | null = null;
+    const tooLong = () =>
+      error(
+        `${path}.text`,
+        'answer-too-long',
+        `at most ${MAX_ANSWER_CHARS} characters, as analyzr takes an answer`,
+      );
     if (typeof e['text'] !== 'string') error(`${path}.text`, 'facts-type', 'must be a text');
-    else {
+    else if (e['text'].trim().length > 4 * MAX_ANSWER_CHARS) {
+      // (too long whatever NFC composes, at most four units into one: left unnormalized, as
+      // textAt leaves a text, since ICU sorts a long run of marks in quadratic time; round 6)
+      tooLong();
+    } else {
       const t = normalizeAnswer(e['text']);
       if (t === '') error(`${path}.text`, 'facts-empty', 'must not be empty');
       else if (/[\n\u2028\u2029]/u.test(t))
         error(`${path}.text`, 'facts-line-break', 'one line only');
       else if (CONTROL.test(t))
         error(`${path}.text`, 'control-characters', 'holds control characters');
-      else if (t.length > MAX_ANSWER_CHARS) {
-        error(
-          `${path}.text`,
-          'answer-too-long',
-          `at most ${MAX_ANSWER_CHARS} characters, as analyzr takes an answer`,
-        );
-      } else text = t;
+      else if (t.length > MAX_ANSWER_CHARS) tooLong();
+      else text = t;
     }
     const cites = citesAt(e['cites'], `${path}.cites`);
     if (typeof id === 'string' && QUESTION_ID.test(id) && text !== null) {

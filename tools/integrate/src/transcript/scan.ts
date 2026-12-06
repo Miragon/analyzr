@@ -23,13 +23,13 @@
  * file holds a listed name, so what guards the role file is the read lock and the consultant
  * approving every run. Nothing is written on a finding.
  */
-import { lstatSync, unlinkSync, type Dirent } from 'node:fs';
+import { lstatSync, unlinkSync, type Dirent, type Stats } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { Lexer } from 'yaml';
 
-import { visible } from '../fold.ts';
+import { visibles } from '../fold.ts';
 import { isInsideResolved, resolvedPath } from '../guards.ts';
 import { readScanRecord, SCAN_RECORD_NAME, scanRecordOf, type ScanRecord } from '../scan-record.ts';
 import { decodeUtf8, parseStrictYaml } from '../yaml.ts';
@@ -39,14 +39,7 @@ import { keyed } from './key.ts';
 import { namedCheck, type TermIndex } from './names.ts';
 import { Refusal } from './refusal.ts';
 import type { Roles } from './roles.ts';
-import {
-  inFolder,
-  INTERVIEWS,
-  lexicalBelow,
-  readHere,
-  readOwnFile,
-  writeOwnFile,
-} from './workspace.ts';
+import { inFolder, INTERVIEWS, lexicalBelow, readHere, writeOwnFile } from './workspace.ts';
 
 export { SCAN_FORMAT };
 
@@ -102,13 +95,15 @@ const OWN_IDS =
 
 /**
  * The check of a role file's `index` (prose) and `roles` (identifiers, `namedCheck`). A string of
- * the agent's is read as a reader sees it (`../fold.ts` `visible`): without invisible characters,
- * which also hold letters (the Hangul fillers U+115F, U+1160, U+3164, U+FFA0) that would split or
- * change a word unseen (round 4, the sweep of EXC-VS), in NFKC, so fullwidth letters and the long
- * s are the letters they show („Ｍｕｓｔｅｒｍａｎｎ“, „Muſtermann“; round 5), and in NFC, as the
- * masker reads the transcripts (a name the role file writes with a compatibility character, „ǅ“,
- * is found as written). The case stays: the matcher folds it itself (`labels.ts` `nameKey`, `ẞ`
- * as `ss`) and matches name parts with a capital.
+ * the agent's is read as a reader sees it (`../fold.ts` `visibles`): the invisible characters and
+ * what the renderer drops (controls, U+FFFE, U+FFFF, lone surrogates; round 6, CTRL-RENDER) both
+ * as nothing, so they split no name unseen (round 4, the sweep of EXC-VS: „Mus\u3164termann“),
+ * and as a space, as a browser draws a Hangul filler („ERIKA\u3164MUSTERMANN“, round 6, HF-SPACE);
+ * in NFKC with the Latin lookalikes, so fullwidth letters, the long s and small capitals are the
+ * letters they show („Ｍｕｓｔｅｒｍａｎｎ“, „Muſtermann“; round 5; „ᴍᴜꜱᴛᴇʀᴍᴀɴɴ“ as its capitals,
+ * round 6), and in NFC, as the masker reads the transcripts (a name the role file writes with a
+ * compatibility character, „ǅ“, is found as written). The case stays: the matcher folds it itself
+ * (`labels.ts` `nameKey`, `ẞ` as `ss`) and matches name parts with a capital.
  */
 export function nameCheck(index: TermIndex, roles: Roles): NameCheck {
   const named = namedCheck(roles);
@@ -118,10 +113,10 @@ export function nameCheck(index: TermIndex, roles: Roles): NameCheck {
   };
   return (text) => {
     // („Kowal\u00adski“, „Kowal\u3164ski“ and „Ｋｏｗａｌｓｋｉ“ are „Kowalski“)
-    const compatible = visible(text);
-    if (holds(compatible)) return true;
-    const canonical = visible(text, 'NFC');
-    return canonical !== compatible && holds(canonical);
+    for (const reading of new Set([...visibles(text), ...visibles(text, 'NFC')])) {
+      if (holds(reading)) return true;
+    }
+    return false;
   };
 }
 
@@ -155,7 +150,13 @@ interface ScanFile {
   below: string;
 }
 
-/** The files to scan: `targets` (absolute; files or folders) below the scanned roots, sorted. */
+/**
+ * The files to scan: `targets` (absolute; files or folders) below the scanned roots, sorted.
+ * Each distinct folder of the targets is resolved, located below the workspace and entered once,
+ * whatever the number of targets in it (round 6, SCAN-TARGETS: each target paid walks of the
+ * whole depth, so many targets in a deep folder cost targets × depth²); a target is looked up on
+ * its own only to see whether it is a symbolic link, one call.
+ */
 async function filesOf(workspace: string, targets: readonly string[]): Promise<ScanFile[]> {
   const out = new Map<string, ScanFile>();
   const add = (segments: readonly string[], root: readonly string[]) => {
@@ -178,17 +179,54 @@ async function filesOf(workspace: string, targets: readonly string[]): Promise<S
   const linked = () => new Refusal('link', 'a file or folder to scan is a symbolic link');
   // (the roots resolved once, not per target: each walk is a lookup per folder of a deep path)
   const roots = ROOTS.map((r) => ({ ...r, real: resolvedPath(path.join(workspace, ...r.folder)) }));
-  for (const target of targets) {
-    const real = resolvedPath(target);
+  /** Per folder of the targets: their names, its resolved path and segments below the workspace, the lstats. */
+  const folders = new Map<
+    string,
+    {
+      names: string[];
+      real?: string;
+      below?: string[] | null;
+      stats?: Map<string, Stats | undefined>;
+    }
+  >();
+  const absolutes = targets.map((t) => {
+    const absolute = path.resolve(t);
+    const dir = path.dirname(absolute);
+    const base = path.basename(absolute);
+    const names = folders.get(dir)?.names;
+    if (names === undefined) folders.set(dir, { names: [base] });
+    else names.push(base);
+    return { absolute, dir, base };
+  });
+  for (const { absolute, dir, base } of absolutes) {
+    const folder = folders.get(dir) as NonNullable<ReturnType<typeof folders.get>>;
+    folder.real ??= resolvedPath(dir);
+    if (folder.below === undefined) folder.below = lexicalBelow(workspace, dir);
+    // resolvedPath(absolute), from its folder's: the same unless the target is a link itself
+    const own = base === '' ? undefined : lstatOrUndefined(absolute);
+    const real =
+      base === '' || own === undefined || own.isSymbolicLink()
+        ? resolvedPath(absolute)
+        : path.join(folder.real, base);
     const root = roots.find((r) => isInsideResolved(real, r.real));
     if (root === undefined) throw outside();
-    const segments = lexicalBelow(workspace, target);
+    // lexicalBelow(workspace, absolute), from its folder's: a target in a root is no workspace
+    const below = folder.below;
+    const segments = below === null || base === '' ? null : [...below, base];
     if (segments === null || !root.folder.every((s, i) => segments[i] === s)) throw linked();
     const name = segments.at(-1) as string;
-    const stat = await inFolder(workspace, segments.slice(0, -1), false, () =>
-      lstatSync(name, { throwIfNoEntry: false }),
-    );
-    if (stat === null || stat === undefined) {
+    if (folder.stats === undefined) {
+      // (every target in this folder, looked up in one walk)
+      const { names } = folder;
+      const stats = await inFolder(workspace, segments.slice(0, -1), false, () => {
+        const m = new Map<string, Stats | undefined>();
+        for (const n of names) m.set(n, lstatSync(n, { throwIfNoEntry: false }));
+        return m;
+      });
+      folder.stats = stats ?? new Map();
+    }
+    const stat = folder.stats.get(name);
+    if (stat === undefined) {
       throw new Refusal('not-found', 'a file or folder to scan does not exist');
     }
     if (stat.isSymbolicLink()) throw linked();
@@ -215,6 +253,15 @@ async function filesOf(workspace: string, targets: readonly string[]): Promise<S
   return [...out.values()].sort((a, b) => compare(a.rel, b.rel));
 }
 
+/** The lstat of an absolute path, `undefined` when it cannot be looked up. */
+function lstatOrUndefined(absolute: string): Stats | undefined {
+  try {
+    return lstatSync(absolute, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Scans `targets` (absolute paths) in the (opened) workspace with the role file's check (see
  * the module comment).
@@ -226,47 +273,65 @@ export async function runScan(
 ): Promise<ScanResult> {
   const files: ScanResult['files'] = [];
   const findings: Finding[] = [];
-  for (const file of await filesOf(workspace, targets)) {
-    const read = await readOwnFile(
-      workspace,
-      file.folder,
-      file.name,
-      MAX_SCAN_BYTES,
-      file.rel,
-      false,
-    );
-    files.push({ path: file.rel, sha256: read.sha256 });
-    // one code per file (the path first): whether it is clean, never how many or where
-    if (holds(file.below)) {
-      findings.push({ file: file.rel, code: 'name-in-file-name' });
-      continue;
-    }
-    const text = decodeUtf8(read.bytes);
-    let value: unknown;
-    let comments = false;
-    if (text !== null && file.name.endsWith('.json')) {
-      try {
-        value = JSON.parse(text);
-      } catch {
-        value = undefined;
+  const list = await filesOf(workspace, targets);
+  // (the files of a folder, in a row in the sorted list, read in one walk: round 6, SCAN-TARGETS)
+  for (let start = 0; start < list.length;) {
+    const folder = (list[start] as ScanFile).folder;
+    const key = folder.join('/');
+    let end = start + 1;
+    while (end < list.length && (list[end] as ScanFile).folder.join('/') === key) end++;
+    const run = list.slice(start, end);
+    start = end;
+    const done = await inFolder(workspace, folder, false, async () => {
+      for (const file of run) {
+        const read = await readHere(file.name, MAX_SCAN_BYTES, file.rel, false);
+        scanFile(file, read, holds, files, findings);
       }
-    } else if (text !== null) {
-      const parsed = parseStrictYaml(text, {
-        maxBytes: MAX_SCAN_BYTES,
-        tooLarge: () => ({ path: '', code: 'too-large', message: '' }),
-        multipleDocs: '',
-        parserMessages: false,
-      });
-      value = parsed.errors.length === 0 ? parsed.value : undefined;
-      if (value !== undefined) comments = commentNamesIn(text, holds);
-    }
-    if (value === undefined) {
-      findings.push({ file: file.rel, code: 'unreadable' });
-      continue;
-    }
-    if (comments || namesIn(value, holds)) findings.push({ file: file.rel, code: 'name' });
+      return true;
+    });
+    if (done === null) throw new Refusal('not-found', `${run[0]?.rel ?? ''} does not exist`);
   }
   return { files, findings };
+}
+
+/** The scan of one file read (see {@link runScan}): its entry in `files`, a finding in `findings`. */
+function scanFile(
+  file: ScanFile,
+  read: { bytes: Uint8Array; sha256: string },
+  holds: NameCheck,
+  files: ScanResult['files'],
+  findings: Finding[],
+): void {
+  files.push({ path: file.rel, sha256: read.sha256 });
+  // one code per file (the path first): whether it is clean, never how many or where
+  if (holds(file.below)) {
+    findings.push({ file: file.rel, code: 'name-in-file-name' });
+    return;
+  }
+  const text = decodeUtf8(read.bytes);
+  let value: unknown;
+  let comments = false;
+  if (text !== null && file.name.endsWith('.json')) {
+    try {
+      value = JSON.parse(text);
+    } catch {
+      value = undefined;
+    }
+  } else if (text !== null) {
+    const parsed = parseStrictYaml(text, {
+      maxBytes: MAX_SCAN_BYTES,
+      tooLarge: () => ({ path: '', code: 'too-large', message: '' }),
+      multipleDocs: '',
+      parserMessages: false,
+    });
+    value = parsed.errors.length === 0 ? parsed.value : undefined;
+    if (value !== undefined) comments = commentNamesIn(text, holds);
+  }
+  if (value === undefined) {
+    findings.push({ file: file.rel, code: 'unreadable' });
+    return;
+  }
+  if (comments || namesIn(value, holds)) findings.push({ file: file.rel, code: 'name' });
 }
 
 /** The scan records' folder below `interviews/`. */

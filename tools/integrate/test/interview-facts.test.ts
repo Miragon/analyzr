@@ -45,7 +45,7 @@ import {
   questionsFixture,
   writeScan,
 } from './interview-support.ts';
-import { fastest, REPO_ROOT, tempDir } from './support.ts';
+import { fastest, negativeSquared, REPO_ROOT, smallCapitals, tempDir, within } from './support.ts';
 import { secretsIn, transcriptPrep } from './transcript-support.ts';
 
 /**
@@ -1424,4 +1424,61 @@ describe('round 5 of the review of S6 step 4', () => {
     expect(codes(r.out)).toEqual(['processes[1].steps[1].text facts-too-long']);
     expect(performance.now() - begun).toBeLessThan(20_000);
   }, 60_000);
+});
+
+describe('round 6 of the review of S6 step 4', () => {
+  const STEP = 'text: Zählt zu zweit, eine Person zählt und eine notiert.';
+  const at = (text: string) => check(swap(STEP, `text: ${JSON.stringify(text)}`));
+  // T12 of the golden transcript
+  const T12 = 'Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.';
+
+  it('refuses a copy of a segment that writes Hangul fillers for its spaces (HF-SPACE)', async () => {
+    for (const filler of ['\u3164', '\uffa0', '\u115f', '\u1160']) {
+      const r = await at(T12.replaceAll(' ', filler));
+      expect(codes(r.out), JSON.stringify(filler)).toEqual(['processes[1].steps[1].text excerpt']);
+      expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+      nothingWritten(r.w);
+    }
+  });
+
+  it('refuses a copy in small capitals or negative squared letters, and a phone number grouped by U+2011 (LATIN-LOOKALIKE, CONTACT-SEP)', async () => {
+    // (every letter so written: no run of eight plain words is left)
+    const small = smallCapitals(T12);
+    const negative = negativeSquared(T12);
+    expect(small).not.toMatch(/[a-z]/u);
+    for (const copy of [small, negative]) {
+      const r = await at(copy);
+      expect(codes(r.out), copy).toEqual(['processes[1].steps[1].text excerpt']);
+      expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+    }
+    for (const text of [
+      'Avis telefonisch unter 0171\u20111234567',
+      'Avis telefonisch unter 0171\u2800123\u28004567',
+      'Avis telefonisch unter 089\u204412345678',
+    ]) {
+      const r = await at(text);
+      expect(codes(r.out), text).toEqual(['processes[1].steps[1].text contact-data']);
+      nothingWritten(r.w);
+    }
+  });
+
+  it('refuses a mebibyte answer of marks as too long in linear time (ANSWER-NFC, P3)', async () => {
+    const golden = await goldenText();
+    const marks = `a${'\u0316\u0301'.repeat(260_000)}`;
+    const edit = swap(
+      'text: Die Spedition ist ein externer Partner. Ihr Avis kommt am Vortag per E-Mail bei der Disposition an.',
+      `text: ${marks}`,
+    );
+    // about 30 ms alone; the old code normalized the whole answer first, in minutes
+    const { errors } = await within(2_000, () => readFacts(edit(golden)), 'a mebibyte answer');
+    expect(errors.map((e) => `${e.path} ${e.code}`)).toEqual(['answers[0].text answer-too-long']);
+    // the guard refuses nothing NFC would bring within the limit: at most four units become one
+    const four = 'α\u0313\u0300\u0345';
+    expect(four.normalize('NFC')).toHaveLength(1);
+    const composed = await within(2_000, () =>
+      readFacts(edit(golden).replace(marks, four.repeat(MAX_ANSWER_CHARS))),
+    );
+    expect(composed.errors).toEqual([]);
+    expect(composed.facts?.answers[0]?.text).toHaveLength(MAX_ANSWER_CHARS);
+  }, 300_000);
 });

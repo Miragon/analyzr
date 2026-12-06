@@ -2484,7 +2484,9 @@ pins it in process and through `normalize-bpmn plan`, `analyzr-spec render` and 
 and the first whose device and inode are the workspace's gives the rest as written (a link above
 the workspace resolved, none below it), not a `realpath` of every prefix (400 levels about 4 ms
 in process, 0.7 s before; `long-arguments.test.ts` pins it in process and through `scan` of ten
-files, `facts` and `prep`); `scan` resolves its two roots once, not per target. `foldedName`, the
+files, `facts` and `prep`); `scan` resolves its two roots once, not per target, and since round 6
+each distinct folder of its targets once, with all of that folder's targets looked up and read in
+one walk (500 targets 1,000 levels deep about 0.5 s in process, a minute before). `foldedName`, the
 name the guards compare (the fence of `transcripts/`, the workspace file, prep's role file), folds
 with `src/fold.ts` since round 5, so a fullwidth `ｔｒａｎｓｃｒｉｐｔｓ/` is `transcripts/` too (wider than any file system,
 erring towards the protected name).
@@ -2875,7 +2877,8 @@ node $I guide "$Q" --workspace "$WS" --group organisationseinheit-lager \
   unknown key, an id not among the chosen groups' questions (checked before `--max`), a text
   empty, too long or with a line break, too many items, a question id in a text, personal data
   (since round 4 of S6 step 4's review also with an invisible character inside, since round 5 also
-  in fullwidth or other compatibility forms), a YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
+  in fullwidth or other compatibility forms, since round 6 also with a dash, slash or blank the
+  shared check does not take, such as `0171‑1234567`), a YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
   „Sie“ or „Ihnen“ anywhere and „Ihr…“ inside a sentence (the guide says „du“, decision 31 (2)).
 - **Fixtures** (`test/fixtures/interview/`, synthetic: invented warehouse and shipping questions of
   `nordwind-handel`, no names of people): the questions as `analyzr questions list --format json`
@@ -2966,13 +2969,20 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   sources cited (`unlisted-source`, `uncited-source`); and every text against every prepared
   transcript of the workspace, cited or not: contact data (`contact-data`, the contracts'
   `personalDataWarnings`, since round 4 also on the text without those invisible characters, since
-  round 5 also in NFKC, so `＠` and fullwidth digits), the fixed mask tokens and each source's own
+  round 5 also in NFKC, so `＠` and fullwidth digits, since round 6 in every reading of
+  `contactReadings`: a dash as `-` and as a space, a slash-like sign as `/`, any blank and U+2800 as
+  a space), the fixed mask tokens and each source's own
   (`mask-token`, found in the folded text: `[GROẞKUNDEN]`, `［Person］`), and 8 or
   more words in a row of a transcript that are not omitted (`excerpt`; both sides folded alike by
   the one fold of `src/fold.ts`, since round 5 of the review: format characters,
   default-ignorable code points (the variation selectors of „❤️“ or „✔️“, the combining grapheme
-  joiner, the Hangul fillers) and enclosing marks (the keycap of „7️⃣“) dropped, `´` read as `’`,
-  then NFKC (fullwidth letters and digits, the long s `ſ` and ligatures as their letters), a full
+  joiner, the Hangul fillers) and enclosing marks (the keycap of „7️⃣“) dropped, since round 6 also
+  what the renderer drops (the controls that are no whitespace, U+FFFE, U+FFFF, lone surrogates),
+  and a text holding any of them read both ways, dropped and as a space (a browser draws a Hangul
+  filler as one; a segment holding them too); `´` read as `’`,
+  then NFKC (fullwidth letters and digits, the long s `ſ` and ligatures as their letters) and,
+  since round 6, the closed table `LOOKALIKES` (small capitals, negative circled and squared
+  letters, `ɡ ȷ ɑ`, modifier apostrophes, circled digits NFKC leaves), a full
   case fold (lower, upper and lower again, so `ẞ`, `ß`, `SS` and `ss` alike; the final sigma as
   `σ`) and NFKC again, linear by Unicode's Stream-Safe Text Format (a combining grapheme joiner
   before the 31st mark in a row; ICU sorts a longer run in quadratic time); punctuation dropped,
@@ -6186,7 +6196,7 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   and the Markdown (equal, every id once, in analyzr's order) and of the CSV's first group (every id
   once, all from the list); two groups in the list's order; a label refused with exit 2; D1).
 - M6 S6 step 4 "the fact sheet and the as-told drafts" (plugin 0.1.7): `tools/integrate/test`
-  (923 tests after round 5 of the review, 903 after round 4, 889 after round 3, 875 after round 2, 861 with the review fixes, 842 at the release commit,
+  (940 tests after round 6 of the review, 923 after round 5, 903 after round 4, 889 after round 3, 875 after round 2, 861 with the review fixes, 842 at the release commit,
   747 before at step 3's head; 40 files) `interview-sources.test.ts` (new:
   `parseCitation` on own source ids only, `readPrepared` and `scannedFor` with every refusal, a
   forged, renamed or stale scan record, a linked `interviews/<id>`, a `transcripts/` with mode 000
@@ -6282,7 +6292,14 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   tests, facts and as-told bundles, the guide's notes), the scan's name check in fullwidth and with
   `ſ`, `foldedName` and a fullwidth `transcripts/`, long runs of marks in time, and
   `lexicalBelow` 400 levels deep in process and through the scripts (M6 §8 "Round 5 of the
-  review").
+  review"). Round 6 adds 17 tests, each failing on the round-5 code: `text-fold.test.ts` (every
+  dropped code point and lone surrogate read both ways, every code point through the renderer's
+  `cleanLine` and `cleanBlock` leaving words the checks read, every lookalike, every dash, slash
+  and blank in a phone number; about 40 s alone), the leak checks with Hangul fillers for spaces,
+  controls inside words, small capitals and negative squared letters, modifier apostrophes and a
+  number's other separators (unit tests, facts and as-told bundles, the guide's notes), the scan's
+  name check so written, a mebibyte answer within 2 s, and 500 scan targets 1,000 levels deep in
+  process and through `scan` (M6 §8 "Round 6 of the review").
 
 ## CI
 
