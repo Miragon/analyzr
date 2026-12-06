@@ -153,6 +153,16 @@ async function finishEdit(page: Page): Promise<void> {
 const shape = (page: Page, elementId: string): Locator =>
   page.locator(`[data-testid=vc-canvas] .djs-element[data-element-id="${elementId}"]`);
 
+/**
+ * Focuses the diagram's own SVG, where diagram-js listens for keys. Not the first `svg` in the
+ * canvas: since renderer 0.11 the palette entries carry SVG icons, which take no focus.
+ */
+async function focusDiagram(page: Page): Promise<void> {
+  const svg = page.locator('[data-testid=vc-canvas] .djs-container > svg');
+  await svg.focus();
+  await expect(svg).toBeFocused();
+}
+
 async function selectOnCanvas(page: Page, elementId: string): Promise<void> {
   // A click on the selected element deselects it (diagram-js), so click only when needed.
   const panel = page.getByTestId('step-panel');
@@ -745,7 +755,7 @@ test('link: set via the process picker, undo, set again; the rule proposal; clea
   await expect(canvas(page)).toHaveAttribute('data-dirty', 'true');
 
   // Ctrl+Z on the canvas undoes the link in one step
-  await page.locator('[data-testid=vc-canvas] svg').first().focus();
+  await focusDiagram(page);
   await page.keyboard.press('Control+z');
   await expect(canvas(page)).toHaveAttribute('data-dirty', 'false');
   await expect(
@@ -875,7 +885,7 @@ test('re-import and a layout-only save keep decided placements decided and ok', 
   const head = await content();
   await enterEdit(page);
   await selectOnCanvas(page, 'step-kundenservice');
-  await page.locator('[data-testid=vc-canvas] svg').first().focus();
+  await focusDiagram(page);
   await page.keyboard.press('Shift+ArrowDown');
   await expect(canvas(page)).toHaveAttribute('data-dirty', 'true');
   // a save nobody has to confirm shows no impact dialog, even when the request takes a while
