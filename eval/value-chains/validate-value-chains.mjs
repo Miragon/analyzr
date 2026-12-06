@@ -52,9 +52,14 @@ const EXPECTED_FILE = 'expected-placements.yaml';
 
 // Versions of @miragon/value-chain-schema-model whose schema this script was checked
 // against (the built-in re-implementation below). Add a version only after reading its
-// CHANGELOG for schema, migration or serialization changes. 0.2.0 and 0.3.0 publish the
-// same dist files as 0.1.0 (only the version fields differ).
-const VERIFIED_SCHEMA_MODEL = new Set(['0.1.0', '0.3.0']);
+// CHANGELOG and its dist for schema, migration or serialization changes. 0.7.3 (after
+// 0.1.0–0.3.0, whose dist files were identical): the schema stops coordinates and sizes at
+// ±1e9, refuses unknown keys on bounds and waypoints and keeps them on the document, its meta,
+// elements and connections (0.6); loadDocument refuses `__proto__` keys, nesting deeper than
+// 100 levels and the reserved ids `vc-root`, `__implicitroot…` and Object.prototype's property
+// names; serializeDocument rounds bounds and waypoints only (0.6, 0.7.2, 0.7.3). The built-in
+// copy follows 0.7.3 and no longer 0.3.0 (it stripped unknown keys and rounded every number).
+const VERIFIED_SCHEMA_MODEL = new Set(['0.7.3']);
 const VERIFIED_SCHEMA_VERSION = 1;
 
 // The pseudo-step for "deliberately outside this chain" (M4); never an element id.
@@ -134,28 +139,60 @@ async function loadPackage() {
   };
 }
 
-// Faithful re-implementation of the schema-model sources (schema.ts, migrations.ts,
-// serialize.ts): zod's object parsing strips unknown keys, so this does too.
+// Faithful re-implementation of the schema-model 0.7.3 sources (types.ts, migrations.ts,
+// serialize.ts), in loadDocument's order: the migration's version check; the structure check
+// (no `__proto__` key, objects and arrays nested at most MAX_NESTING_DEPTH levels); the zod
+// schema (coordinates within ±COORDINATE_LIMIT, sizes from 1 to COORDINATE_LIMIT; bounds and
+// waypoints take no other keys, while the document, its meta, its elements and its
+// connections keep the keys the schema does not define); the invariants (reserved ids, unique
+// ids, endpoints, the type matrix). serializeDocument sorts elements and connections by id and
+// every object's keys, and rounds bounds and waypoints to 3 decimals, nothing else.
 const builtin = (() => {
   const CURRENT_SCHEMA_VERSION = 1;
+  const COORDINATE_LIMIT = 1e9;
+  const MAX_NESTING_DEPTH = 100;
+  const RESERVED = ['vc-root'];
+  const ENGINE_ROOT_ID_PREFIX = '__implicitroot';
+  const FORBIDDEN_KEY = '__proto__';
   const fail = (path, message) => {
     throw new Error(`${path}: ${message}`);
   };
-  const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const isContainer = (v) => typeof v === 'object' && v !== null;
+  const isObject = (v) => isContainer(v) && !Array.isArray(v);
   const finite = (v, path) => (typeof v === 'number' && Number.isFinite(v) ? v : fail(path, 'expected a finite number'));
+  const coordinate = (v, path) => {
+    const n = finite(v, path);
+    return Math.abs(n) <= COORDINATE_LIMIT ? n : fail(path, `must be within ±${COORDINATE_LIMIT}`);
+  };
+  const size = (v, path) => {
+    const n = finite(v, path);
+    if (n < 1) fail(path, 'must be >= 1');
+    return n <= COORDINATE_LIMIT ? n : fail(path, `must be <= ${COORDINATE_LIMIT}`);
+  };
   const str = (v, path, min = 0) =>
     typeof v === 'string' && v.length >= min ? v : fail(path, min ? 'expected a non-empty string' : 'expected a string');
   const obj = (v, path) => (isObject(v) ? v : fail(path, 'expected an object'));
   const arr = (v, path, min = 0) =>
     Array.isArray(v) && v.length >= min ? v : fail(path, min ? `expected an array with >= ${min} items` : 'expected an array');
-  const point = (v, path) => (obj(v, path), { x: finite(v.x, `${path}.x`), y: finite(v.y, `${path}.y`) });
-  const bounds = (v, path) => {
+  // zod's strictObject: no keys beyond the schema's.
+  const strict = (v, path, keys) => {
     obj(v, path);
-    const b = { x: finite(v.x, `${path}.x`), y: finite(v.y, `${path}.y`), width: finite(v.width, `${path}.width`), height: finite(v.height, `${path}.height`) };
-    if (b.width < 1) fail(`${path}.width`, 'must be >= 1');
-    if (b.height < 1) fail(`${path}.height`, 'must be >= 1');
-    return b;
+    for (const key of Object.keys(v)) if (!keys.includes(key)) fail(path, `unrecognized key "${key}"`);
+    return v;
   };
+  // zod's looseObject: the keys the schema does not define stay as they are.
+  const extensions = (v, keys) => Object.fromEntries(Object.entries(v).filter(([key]) => !keys.includes(key)));
+  const point = (v, path) => (strict(v, path, ['x', 'y']), { x: coordinate(v.x, `${path}.x`), y: coordinate(v.y, `${path}.y`) });
+  const bounds = (v, path) => (
+    strict(v, path, ['x', 'y', 'width', 'height']),
+    {
+      x: coordinate(v.x, `${path}.x`),
+      y: coordinate(v.y, `${path}.y`),
+      width: size(v.width, `${path}.width`),
+      height: size(v.height, `${path}.height`),
+    }
+  );
+  const ELEMENT_KEYS = ['id', 'name', 'bounds', 'color', 'elementType'];
   function element(v, path) {
     obj(v, path);
     const out = { id: str(v.id, `${path}.id`, 1), name: str(v.name, `${path}.name`), bounds: bounds(v.bounds, `${path}.bounds`) };
@@ -163,12 +200,14 @@ const builtin = (() => {
     if (v.elementType === 'step') {
       out.elementType = 'step';
       if (v.link !== undefined) out.link = str(v.link, `${path}.link`, 1);
-    } else if (v.elementType === 'orgUnit') {
-      out.elementType = 'orgUnit';
-    } else {
-      fail(`${path}.elementType`, 'expected "step" or "orgUnit"');
+      return { ...extensions(v, [...ELEMENT_KEYS, 'link']), ...out };
     }
-    return out;
+    if (v.elementType === 'orgUnit') {
+      out.elementType = 'orgUnit';
+      // an org unit's `link` is no field of its schema, so it stays like any unknown key
+      return { ...extensions(v, ELEMENT_KEYS), ...out };
+    }
+    return fail(`${path}.elementType`, 'expected "step" or "orgUnit"');
   }
   function connection(v, path) {
     obj(v, path);
@@ -176,6 +215,7 @@ const builtin = (() => {
       fail(`${path}.connectionType`, 'expected sequence, hierarchy or assignment');
     }
     return {
+      ...extensions(v, ['id', 'connectionType', 'source', 'target', 'waypoints']),
       id: str(v.id, `${path}.id`, 1),
       connectionType: v.connectionType,
       source: str(v.source, `${path}.source`, 1),
@@ -189,6 +229,16 @@ const builtin = (() => {
     }
     return sourceType === 'step' && targetType === 'step';
   }
+  // No `__proto__` key anywhere, no container deeper than MAX_NESTING_DEPTH (the root is level 1).
+  function checkStructure(container, level = 1, path = 'document') {
+    for (const key of Array.isArray(container) ? container.keys() : Object.keys(container)) {
+      if (key === FORBIDDEN_KEY) fail(`${path}.${key}`, `The key "${FORBIDDEN_KEY}" is not allowed.`);
+      const entry = container[key];
+      if (!isContainer(entry)) continue;
+      if (level >= MAX_NESTING_DEPTH) fail(`${path}.${key}`, `Objects and arrays may nest at most ${MAX_NESTING_DEPTH} levels deep.`);
+      checkStructure(entry, level + 1, `${path}.${key}`);
+    }
+  }
   function loadDocument(data) {
     if (isObject(data)) {
       const raw = data.schemaVersion;
@@ -197,19 +247,27 @@ const builtin = (() => {
         throw new Error(`Unsupported schemaVersion ${version} (current: ${CURRENT_SCHEMA_VERSION}).`);
       }
     }
+    if (isContainer(data)) checkStructure(data);
     obj(data, 'document');
     if (!(typeof data.schemaVersion === 'number' && Number.isInteger(data.schemaVersion) && data.schemaVersion > 0)) {
       fail('schemaVersion', 'expected a positive integer');
     }
     obj(data.meta, 'meta');
     const doc = {
+      ...extensions(data, ['schemaVersion', 'meta', 'elements', 'connections']),
       schemaVersion: data.schemaVersion,
-      meta: { name: str(data.meta.name, 'meta.name') },
+      meta: { ...extensions(data.meta, ['name']), name: str(data.meta.name, 'meta.name') },
       elements: arr(data.elements, 'elements').map((e, i) => element(e, `elements[${i}]`)),
       connections: arr(data.connections, 'connections').map((c, i) => connection(c, `connections[${i}]`)),
     };
     const ids = new Set();
     for (const item of [...doc.elements, ...doc.connections]) {
+      if (RESERVED.includes(item.id) || item.id.startsWith(ENGINE_ROOT_ID_PREFIX)) {
+        throw new Error(`Id "${item.id}" is reserved for the diagram itself.`);
+      }
+      if (Object.hasOwn(Object.prototype, item.id)) {
+        throw new Error(`Id "${item.id}" is reserved: it names a built-in property of JavaScript objects.`);
+      }
       if (ids.has(item.id)) throw new Error(`Duplicate id "${item.id}" in document.`);
       ids.add(item.id);
     }
@@ -226,12 +284,9 @@ const builtin = (() => {
     return doc;
   }
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  function round(value) {
-    if (typeof value === 'number') return Math.round(value * 1000) / 1000;
-    if (Array.isArray(value)) return value.map(round);
-    if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, round(v)]));
-    return value;
-  }
+  const round = (value) => Math.round(value * 1000) / 1000;
+  // A parsed document shares no object and has no cycle, so schema-model's guards against both
+  // (a cycle, more than 1e6 entries repeated through shared objects) never fire here.
   function sortKeys(value) {
     if (Array.isArray(value)) return value.map(sortKeys);
     if (isObject(value)) {
@@ -241,7 +296,14 @@ const builtin = (() => {
   }
   function serializeDocument(doc) {
     const byId = (a, b) => compare(a.id, b.id);
-    const canonical = round({ ...doc, elements: [...doc.elements].sort(byId), connections: [...doc.connections].sort(byId) });
+    const canonical = {
+      ...doc,
+      elements: [...doc.elements].sort(byId).map((e) => ({
+        ...e,
+        bounds: { x: round(e.bounds.x), y: round(e.bounds.y), width: round(e.bounds.width), height: round(e.bounds.height) },
+      })),
+      connections: [...doc.connections].sort(byId).map((c) => ({ ...c, waypoints: c.waypoints.map((p) => ({ x: round(p.x), y: round(p.y) })) })),
+    };
     return `${JSON.stringify(sortKeys(canonical), null, 2)}\n`;
   }
   return {
@@ -1013,4 +1075,8 @@ async function main() {
   process.exit(failed ? 1 : 0);
 }
 
-await main();
+// Imported (eval/tools/test/value-chains.test.mjs checks the built-in copy against the package
+// on synthetic documents), the script runs nothing.
+export { builtin };
+
+if (import.meta.main) await main();
