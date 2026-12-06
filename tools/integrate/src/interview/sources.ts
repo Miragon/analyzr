@@ -201,6 +201,23 @@ async function entriesOf(workspace: string, folder: readonly string[]): Promise<
 }
 
 /**
+ * The names below `interviews/` that may be prepared transcripts: source ids `prep` writes, of
+ * any kind of entry, in the order of their ids; `[]` without `interviews/`, refused `link` when
+ * it is a link or no folder, `too-large` over {@link MAX_SOURCES}.
+ */
+export async function preparedSourceIds(workspace: string): Promise<string[]> {
+  const entries = (await entriesOf(workspace, [INTERVIEWS])) ?? [];
+  const ids = entries.map((e) => e.name).filter(isOwnSourceId);
+  if (ids.length > MAX_SOURCES) {
+    throw new Refusal(
+      'too-large',
+      `more than ${MAX_SOURCES} prepared transcripts below interviews/`,
+    );
+  }
+  return ids;
+}
+
+/**
  * Calls `visit` with every prepared transcript below `interviews/` (a folder named by a source
  * id `prep` writes that holds `prep.json` or `transcript.json`), one at a time, in the order of
  * their ids; refused as {@link readPrepared} refuses one (a link named like a source is a
@@ -210,14 +227,7 @@ export async function eachPreparedSource(
   workspace: string,
   visit: (source: PreparedSource) => void,
 ): Promise<number> {
-  const entries = (await entriesOf(workspace, [INTERVIEWS])) ?? [];
-  const ids = entries.map((e) => e.name).filter(isOwnSourceId);
-  if (ids.length > MAX_SOURCES) {
-    throw new Refusal(
-      'too-large',
-      `more than ${MAX_SOURCES} prepared transcripts below interviews/`,
-    );
-  }
+  const ids = await preparedSourceIds(workspace);
   let n = 0;
   for (const id of ids) {
     let source: PreparedSource;

@@ -175,19 +175,35 @@ const D7_FORBIDDEN =
   /\bfetch\(|WebSocket|EventSource|XMLHttpRequest|process\.env|getBuiltinModule|Date\.now|new Date\(\s*\)|performance\.now|child_process|\bimport\(|\brequire\(|["']transcripts["'/]/u;
 
 /**
+ * The one name of the folder a module of the checks may reach: the fence of `src/guards.ts`
+ * (R57), shared by the scripts that skip a workspace's `transcripts/` in an export and refuse a
+ * path below it; it opens nothing there. A bundle keeps the constant only when it uses the fence
+ * (the drift test reads the bundles).
+ */
+const SHARED_FENCE = {
+  file: path.join(PACKAGE_ROOT, 'src/guards.ts'),
+  declaration: "export const TRANSCRIPTS_FOLDER = 'transcripts';",
+};
+
+/**
  * The D7 problems of the module graph from `entries` (relative imports, re-exports and the
  * contracts' zod-free subpaths, transitively; `import type` skipped): an import outside
  * {@link D7_IMPORTS} or code matching {@link D7_FORBIDDEN}. Comments are left out of the match
- * (they name `transcripts/` to say it is never opened).
+ * (they name `transcripts/` to say it is never opened), and so is {@link SHARED_FENCE}'s
+ * declaration. `seen` collects the modules read.
  */
-export async function d7Problems(entries: readonly string[]): Promise<string[]> {
+export async function d7Problems(
+  entries: readonly string[],
+  seen: Set<string> = new Set<string>(),
+): Promise<string[]> {
   const problems: string[] = [];
-  const seen = new Set<string>();
   const visit = async (file: string): Promise<void> => {
     if (seen.has(file)) return;
     seen.add(file);
     const source = await readFile(file, 'utf8');
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const code =
+      file === SHARED_FENCE.file ? stripped.replace(SHARED_FENCE.declaration, '') : stripped;
     if (D7_FORBIDDEN.test(code)) problems.push(`${file}: ${D7_FORBIDDEN.exec(code)?.[0] ?? ''}`);
     const statements = [
       ...code.matchAll(/^import\s(type\s)?[^'"]*["']([^"']+)["']/gmu),

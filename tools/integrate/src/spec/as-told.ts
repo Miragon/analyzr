@@ -21,14 +21,24 @@
  *
  * A problem names the spec, the YAML path, the code and, for a source or an excerpt, the source
  * id or the segment (`src-…#T12`): never a value of the draft or a word of a transcript. What is
- * read lies below the workspace's `interviews/` only, through {@link InterviewSources}.
+ * read lies below the workspace's `interviews/` only, through {@link InterviewSources}: by default
+ * the readers `analyzr-interview.mjs facts` uses (`../interview/sources.ts`, the pinned walk),
+ * and the leak checks are the facts check's too (`../interview/leaks.ts`).
  */
 import path from 'node:path';
 
 import { resolvedPath } from '../guards.ts';
+import { contactDataIn, ExcerptCheck, holdsMaskToken, maskTokens } from '../interview/leaks.ts';
+import {
+  INTERVIEWS,
+  preparedSourceIds,
+  readPrepared,
+  scannedFor,
+  type PreparedSource,
+} from '../interview/sources.ts';
+import { isOwnSourceId } from '../transcript/format.ts';
+import { Refusal } from '../transcript/refusal.ts';
 
-import { contactDataIn, ExcerptIndex, MASK_TOKENS, maskTokenCheck } from './as-told-leaks.ts';
-import { INTERVIEWS, isOwnSourceId, LOCAL_SOURCES } from './as-told-sources.ts';
 import type { Spec } from './types.ts';
 
 /** The system as-told drafts are planned and bundled in, and the prefix of their keys. */
@@ -36,12 +46,7 @@ export const AS_TOLD_SYSTEM = 'interview';
 export const AS_TOLD_PREFIX = 'interview';
 
 /** A prepared transcript as the checks read it (`interviews/<id>/transcript.json`). */
-export interface PreparedSource {
-  sourceId: string;
-  /** The mask tokens its texts use (`[Person]`, `[Lagerleitung]`, …). */
-  tokens: readonly string[];
-  segments: readonly { id: string; text: string; omitted: boolean }[];
-}
+export type { PreparedSource };
 
 /** Why a source id names no prepared transcript: none there, a link (or no folder or file), or unreadable. */
 export type NotPrepared = 'missing' | 'link' | 'unreadable';
@@ -61,6 +66,28 @@ export interface InterviewSources {
     files: readonly { file: string; sha256: string }[],
   ): Promise<boolean[]>;
 }
+
+/** Why `readPrepared` refused a source, as the checks count it. */
+function notPrepared(err: unknown): NotPrepared {
+  if (err instanceof Refusal && err.code === 'unknown-source') return 'missing';
+  return err instanceof Refusal && err.code === 'link' ? 'link' : 'unreadable';
+}
+
+/**
+ * The readers of `../interview/sources.ts` (the pinned walk below `interviews/` that `facts`
+ * uses). What they refuse counts as no source or no record: anything else refuses the folder.
+ */
+export const LOCAL_SOURCES: InterviewSources = {
+  prepared: (workspace, sourceId) => readPrepared(workspace, sourceId).catch(notPrepared),
+  preparedIds: (workspace) => preparedSourceIds(workspace).catch(() => 'unreadable' as const),
+  scanned: async (workspace, files) => {
+    const out: boolean[] = [];
+    for (const f of files) {
+      out.push(await scannedFor(workspace, f.file, f.sha256).catch(() => false));
+    }
+    return out;
+  },
+};
 
 export type AsToldCode =
   | 'mixed'
@@ -228,22 +255,16 @@ export async function asToldBundleProblems(
       add({ spec: d.file, path: '', code: 'not-scanned' });
   });
 
-  // the drafts' strings against every prepared transcript, read one at a time
+  // the drafts' strings against every prepared transcript, read one at a time (the excerpt
+  // check keys a text by its index: the same YAML path stands in every draft)
   const texts = drafts.flatMap((d) =>
     stringsOf(d.spec).map(([at, text]) => ({ spec: d.file, path: at, text })),
   );
-  const index = new ExcerptIndex<number>();
-  texts.forEach((t, i) => index.add(t.text, i));
-  const excerpts = new Map<number, string>();
-  const tokens = new Set<string>(MASK_TOKENS);
+  const excerpts = new ExcerptCheck(texts.map((t, i) => ({ path: String(i), text: t.text })));
+  const tokenLists: { tokens: readonly string[] }[] = [];
   const compare = (source: PreparedSource) => {
-    for (const t of source.tokens) tokens.add(t);
-    for (const s of source.segments) {
-      if (s.omitted) continue;
-      for (const i of index.matches(s.text)) {
-        if (!excerpts.has(i)) excerpts.set(i, `${source.sourceId}#${s.id}`);
-      }
-    }
+    tokenLists.push({ tokens: source.tokens });
+    excerpts.visit(source);
   };
   const unreadable: AsToldProblem[] = [];
   const ids = await sources.preparedIds(workspace);
@@ -262,11 +283,13 @@ export async function asToldBundleProblems(
   for (const [id, source] of named) {
     if (typeof source !== 'string' && (ids === 'unreadable' || !ids.includes(id))) compare(source);
   }
-  const holdsToken = maskTokenCheck(tokens);
+  const tokens = maskTokens(tokenLists);
   texts.forEach((t, i) => {
-    if (contactDataIn(t.text)) add({ spec: t.spec, path: t.path, code: 'contact-data' });
-    if (holdsToken(t.text)) add({ spec: t.spec, path: t.path, code: 'mask-token' });
-    const at = excerpts.get(i);
+    if (contactDataIn(t.text).length > 0) {
+      add({ spec: t.spec, path: t.path, code: 'contact-data' });
+    }
+    if (holdsMaskToken(t.text, tokens)) add({ spec: t.spec, path: t.path, code: 'mask-token' });
+    const at = excerpts.found.get(String(i));
     if (at !== undefined) add({ spec: t.spec, path: t.path, code: 'excerpt', at });
   });
   return result(unreadable);
