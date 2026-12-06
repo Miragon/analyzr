@@ -502,12 +502,19 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   `npm pack`). The domain code lives in `apps/server/src/domain/value-chain/`; the web uses
   schema-model directly and the server's `dryRun` for impact. No sixth package (CONCEPT
   principle 7).
-- **No overrides needed.** The published renderer pins `diagram-js` 15.28.0,
+- **One override, for zod.** The published renderer pins `diagram-js` 15.28.0,
   `diagram-js-direct-editing` 3.6.0, `didi` 12.0.0, `tiny-svg` 4.1.4 and schema-model 0.3.0;
-  schema-model pins `zod` 4.6.5. These are the versions `bpmn-js` 18.31.0 and analyzr already
-  resolve, so `pnpm-lock.yaml` holds one `diagram-js` (15.28.0), one
-  `diagram-js-direct-editing` (3.6.0, peer diagram-js 15.28.0) and one zod v4 (4.6.5); zod
-  3.25.76 is `shadcn`'s, as before. The overrides planned for the pre-release pins (15.18.1,
+  schema-model pins `zod` 4.6.5. These are the versions `bpmn-js` 18.31.0 and analyzr resolved,
+  so `pnpm-lock.yaml` held one `diagram-js` (15.28.0), one `diagram-js-direct-editing` (3.6.0,
+  peer diagram-js 15.28.0) and one zod v4 without overrides. zod 4.6.5 has GHSA-mrhx-c7xc-m3w5
+  (an oversized collection exhausts memory; 4.6.6 checks an array's, set's or map's size bounds
+  before it parses the elements), so since owner decision 2026-12-06 every workspace pin is zod
+  4.6.6 and `pnpm-workspace.yaml` overrides `'zod@4': 4.6.6`, which moves schema-model's exact
+  4.6.5 too: the lockfile holds one zod v4 (4.6.6), shared by the server and schema-model. The
+  override can go once schema-model takes zod as a peer dependency, as 0.7.x does (Dependabot
+  #15, PR #25). zod 3.25.76 is `shadcn`'s, as before (pnpm writes 4.6.6 into the zod-3-or-4 peer
+  ranges of its MCP SDK and `zod-to-json-schema`, so `pnpm install` warns about their peer; they
+  keep zod 3.25.76). The overrides planned for the pre-release pins (15.18.1,
   3.4.0, zod 4.4.3) are not needed. The one second copy is `didi`: diagram-js 15.28.0 depends
   on `didi` ^11 (11.0.1 locked) and the renderer on 12.0.0, but the renderer's `dist/index.js`
   never imports `didi` (only its `.d.ts` files reference `ModuleDeclaration`), so 12.0.0 is a
@@ -557,7 +564,7 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   object schemas at module evaluation and probes `new Function("")`, which raises a
   `securitypolicyviolation` under `script-src 'self'` even though zod swallows the error;
   `src/lib/zod-csp.ts` sets `globalThis.__zod_globalConfig.jitless = true` before any zod code runs
-  (the first import of `main.tsx` and of the chain chunk; zod 4.6.5 skips the probe under
+  (the first import of `main.tsx` and of the chain chunk; zod 4.6.5 and 4.6.6 skip the probe under
   `jitless`), and every chain page in the e2e flow is checked for CSP violations. **Bundle guard**
   (`apps/web/test/bundle.test.ts`, a node-environment vitest in `pnpm test`, two Vite builds in
   memory): exactly one `diagram-js`, one zod (4.x, no 3.x), one renderer and one schema-model in the

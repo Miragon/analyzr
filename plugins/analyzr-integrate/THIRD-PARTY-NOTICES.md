@@ -20,7 +20,7 @@ compares it).
 | saxen | 11.2.0 | MIT | analyzr-spec.mjs, normalize-bpmn.mjs |
 | yaml | 2.9.1 | ISC | analyzr-convert.mjs, analyzr-interview.mjs, analyzr-spec.mjs, transcript-prep.mjs |
 | zeebe-bpmn-moddle | 2.0.0 | MIT | normalize-bpmn.mjs |
-| zod | 4.6.5 | MIT | analyzr.mjs |
+| zod | 4.6.6 | MIT | analyzr.mjs |
 
 ## @asteasolutions/zod-to-openapi 9.1.0 (MIT)
 
@@ -405,7 +405,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## zod 4.6.5 (MIT)
+## zod 4.6.6 (MIT)
 
 https://zod.dev
 

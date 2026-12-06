@@ -16,10 +16,17 @@ allowBuilds:
   ssh2: false
 
 # One vite for the whole workspace (vitest would otherwise pull its own).
-# The value chain packages need none (M4 §5): they pin the diagram-js,
-# diagram-js-direct-editing and zod versions the workspace already uses.
+# One zod v4, and the patched one: @miragon/value-chain-schema-model 0.3.0
+# depends on zod 4.6.5 exactly, and the server stores what that schema-model
+# serializes, so both share one zod (M4 §5); 4.6.5 has GHSA-mrhx-c7xc-m3w5
+# (oversized collections exhaust memory), so every zod 4 is 4.6.6 (owner
+# decision 2026-12-06). The zod override can go once schema-model takes zod as
+# a peer dependency, as 0.7.x does (Dependabot #15, PR #25). zod 3 (shadcn's
+# CLI) stays 3.25.76; pnpm writes 4.6.6 into the zod-3-or-4 peer ranges of its
+# MCP SDK and zod-to-json-schema too, so `pnpm install` warns about that peer.
 overrides:
   vite: 8.3.2
+  'zod@4': 4.6.6
 
 # Exact versions only: `pnpm add` writes "1.2.3", never "^1.2.3".
 saveExact: true

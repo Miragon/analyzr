@@ -291,7 +291,7 @@ describe('plugins/analyzr-integrate generated files', () => {
       'saxen@11.2.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'yaml@2.9.1 ISC analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,transcript-prep.mjs',
       'zeebe-bpmn-moddle@2.0.0 MIT normalize-bpmn.mjs',
-      'zod@4.6.5 MIT analyzr.mjs',
+      'zod@4.6.6 MIT analyzr.mjs',
     ]);
     for (const p of fresh.packages) expect(p.texts.length, p.name).toBeGreaterThan(0);
     expect(fresh.files.get(`${PLUGIN_DIR}/${NOTICES_FILE}`)).toContain(

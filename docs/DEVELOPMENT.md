@@ -4241,8 +4241,14 @@ TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.71 suppo
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
-than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` via
-`overrides`. A version pinned on purpose before it is a day old goes under
+than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` and,
+since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: schema-model 0.3.0
+depends on zod 4.6.5 exactly, which has GHSA-mrhx-c7xc-m3w5, so the override moves its zod with
+the workspace's 4.6.6 pins; it can go once schema-model takes zod as a peer dependency, as 0.7.x
+does, Dependabot [#15 fix(deps): bump the npm-minor-patch group across 1 directory with 36
+updates](https://github.com/Miragon/analyzr/pull/15) and PR #25; pnpm also writes 4.6.6 into the
+zod-3-or-4 peer ranges of shadcn's `@modelcontextprotocol/sdk` and `zod-to-json-schema`, which keep
+zod 3.25.76, so `pnpm install` warns about their peer). A version pinned on purpose before it is a day old goes under
 `minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add <name>@<version>` adds the entry
 itself; today there is none); the entry is harmless once the release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may report "Already up
 to date"; touching `package.json` makes it re-resolve. `apps/server/test/unit/runtime-pins.test.ts`
@@ -9190,8 +9196,8 @@ and the processes nobody modelled arrive as drafts that say they were told, not 
    new `scripts/transcript-prep.mjs` and `skills/interview-facts/SKILL.md`, the regenerated
    `SKILL.md` of integrate-landscape and interview-guide, every rebuilt bundle,
    `reference/interviews.md`, `reference/analyzr-spec.md` and the notices; `RELEASES['0.1.7']` =
-   `a07bb5035e444d82e6766357a4287618b61e585cfb2e31f7b6aac0174b48e3e4` since round 2 of the review
-   (the release commit and the first review fixes had their own), the older rows untouched;
+   `2b3d67b4228ed1befaa1d5d39eedc052f0b094aa003fb99651c3538688d55d40` since round 2 of the review
+   and zod 4.6.6 (the release commit and the first review fixes had their own), the older rows untouched;
    `FACTS_OUTPUTS['0.2.0']` =
    `eae6fe22a1262b1c170a90a423fa9cbe38490410e65d64f7436ff30d05ce253e`, `GUIDE_OUTPUTS['0.2.0']`
    equal to 0.1.0's; `claude plugin validate --strict plugins/analyzr-integrate` and `claude

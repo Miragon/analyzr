@@ -99,8 +99,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // review: the path guards and every path join linear, the argument list and short-option groups
   // capped before parseArgs (every script but analyzr.mjs, whose joins changed too); the excerpt
   // check names a cited source's segment first; plan and bundle refuse a spec folder outside
-  // --workspace; integrate-landscape names transcript-leak, not-as-told and workspace.
-  '0.1.7': 'a07bb5035e444d82e6766357a4287618b61e585cfb2e31f7b6aac0174b48e3e4',
+  // --workspace; integrate-landscape names transcript-leak, not-as-told and workspace. zod 4.6.6
+  // in analyzr.mjs (GHSA-mrhx-c7xc-m3w5) and its notice.
+  '0.1.7': '2b3d67b4228ed1befaa1d5d39eedc052f0b094aa003fb99651c3538688d55d40',
 };
 
 async function pluginFiles(): Promise<string[]> {

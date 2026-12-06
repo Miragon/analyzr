@@ -129,7 +129,7 @@ describe('dependency specifiers', () => {
     expect(problem('./vendor/x-1.0.0.tgz')).toMatch(/tarball/);
     expect(problem('github:Miragon/value-chain-modeler')).toMatch(/Git/);
     expect(problem('^1.2.3')).toBe('not an exact version');
-    expect(problem('npm:zod@4.6.5')).toBe('not an exact version');
+    expect(problem('npm:zod@4.6.6')).toBe('not an exact version');
   });
 
   it('finds every workspace package', () => {

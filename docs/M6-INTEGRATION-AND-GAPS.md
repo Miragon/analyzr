@@ -6723,8 +6723,8 @@ root `THIRD-PARTY-NOTICES.md` are untouched.
   fix's test fails on the reverted code, with the old regex or check as the oracle.
 - **The release**: `plugin.json` 0.1.7 with a description naming interview-facts and that no
   interview skill writes to analyzr; `RELEASES['0.1.7']`
-  `a07bb5035e444d82e6766357a4287618b61e585cfb2e31f7b6aac0174b48e3e4` (since round 2 of the review;
-  the release commit and the first review fixes had their own) with a comment, the older rows
+  `2b3d67b4228ed1befaa1d5d39eedc052f0b094aa003fb99651c3538688d55d40` (since round 2 of the review and
+  zod 4.6.6; the release commit and the first review fixes had their own) with a comment, the older rows
   untouched; the marketplace entry names the converter path, pictures, the interview guide
   and interview-facts, with its pin; `claude plugin validate --strict` "✔ Validation passed" for
   the plugin and the marketplace (Claude Code 2.1.337, the informational `ICON_MISSING`). Sizes in
@@ -6899,6 +6899,23 @@ regression test fails on the round-1 code `9e161b9`, or does not finish there; i
   sentences and that the check sees `[Nummer]` as a mask token and „Bestellnummer“ as none. The
   mask tokens are not narrowed (P5): no rule was found that is closed and keeps every masker
   token out, so privacy wins the tie.
+- **zod 4.6.6** (owner decision 2026-12-06, own commit): GHSA-mrhx-c7xc-m3w5 (high: an oversized
+  collection exhausts memory in zod through 4.6.5). 4.6.6 checks the leading size bounds of an
+  array, set or map (`max`, `length`, `size`) before it parses any element, also in the compiled
+  parser, and declares a record's output and input as members (TypeScript 7.1); nothing else
+  changed in the package. Every workspace pin is 4.6.6, `pnpm-workspace.yaml` overrides
+  `'zod@4': 4.6.6` (schema-model 0.3.0 depends on 4.6.5 exactly; the override can go with
+  schema-model 0.7.x, which takes zod as a peer), the lockfile holds one zod 4 (4.6.6), and
+  `analyzr.mjs` bundles it (M4 §5, DEVELOPMENT.md "Dependencies").
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes after round 2 and zod 4.6.6 (round 1 in brackets):
+  `transcript-prep.mjs` 371,347, gzip -9 94,375 (369,762), `analyzr-interview.mjs` 307,304
+  (304,557), `analyzr-spec.mjs` 531,011 (526,594), `analyzr.mjs` 654,767 (653,672),
+  `analyzr-convert.mjs` 341,123 (338,689), `normalize-bpmn.mjs` 248,741 (246,217),
+  `analyzr-read.mjs` 38,840 (37,217), `inspect.mjs` 37,250 (34,848), the notices 18,627 (the
+  same size, zod 4.6.6), integrate-landscape's `SKILL.md` 73,627 (72,703), the plugin 22 files
+  and 2,726,372 bytes (2,706,621).
 
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.
