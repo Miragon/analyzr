@@ -1,5 +1,5 @@
 # Synthetic (see README.md): a process as told in interviews (opaque source ids, no names).
-# The validator accepts it, so S6 reuses analyzr-spec/1; bundle refuses it until then.
+# The validator accepts it; bundle needs more (test/spec-bundle.test.ts lists what it lacks).
 format: analyzr-spec/1
 source:
   externalPath: Personal/Urlaubsantrag

@@ -23,4 +23,4 @@ bpmn-js in a browser.
 | `long-texts` | written by the agent | A name of 250 and documentation of over 2500 characters, bidi and control characters, U+FFFE and a lone surrogate, umlauts in a source id, unsafe source ids and message names that come out alike, a flow source `t1_t2` next to the generated `Flow_t1_t2`, a source `t1_di`. |
 | `converter-loose` | converter output | A start with an incoming flow and a node without a lane in a process with lanes (rendered as given, with warnings). |
 | `reconstructed` | written by the agent | The picture example of the S3c plan: a send task without a message name, a call, notes. |
-| `as-told` | written by the agent | `derived.kind: as-told` with opaque source ids: the validator accepts it, `bundle` refuses it until S6. |
+| `as-told` | written by the agent | `derived.kind: as-told` with opaque source ids: the validator accepts it; `bundle` refuses it for what the as-told checks need (S6 step 4: a key `interview/<process>`, `llmModel`, prepared sources, a scan record). The drafts the bundle takes are written by `test/as-told-support.ts` from the transcript fixtures. |
