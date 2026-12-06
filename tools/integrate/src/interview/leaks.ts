@@ -57,7 +57,7 @@ export function contactDataIn(text: string): string[] {
 }
 
 /** The mask tokens to look for: the fixed ones and those of `sources`, folded. */
-export function maskTokens(sources: Iterable<PreparedSource>): Set<string> {
+export function maskTokens(sources: Iterable<Pick<PreparedSource, 'tokens'>>): Set<string> {
   const out = new Set<string>(Object.values(TOKENS).map(folded));
   for (const s of sources) for (const t of s.tokens) out.add(folded(t));
   return out;

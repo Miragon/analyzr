@@ -12,6 +12,7 @@
  * consent part is the neutral checklist of decision 31 (3). Deterministic: the date is the
  * questions file's, never the clock.
  */
+import type { SheetQuestion } from './answers-csv.ts';
 import type { GuideNotes } from './notes.ts';
 import type { GuideGroup, QuestionItem, QuestionsInput } from './questions.ts';
 import { escapeMarkdown } from './server-rules.ts';
@@ -185,6 +186,65 @@ export function guideRecord(g: GuideInput, files: GuideFiles): string {
     })),
   };
   return `${JSON.stringify(record, null, 2)}\n`;
+}
+
+/** What the facts check reads of a guide's record (plugin 0.1.7): the project and the questions. */
+export interface GuideRecordRead {
+  project: { key: string; name: string };
+  questions: SheetQuestion[];
+}
+
+const isRecordValue = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * A record `<name>.guide.json` ({@link guideRecord}) read back for the facts check: its project
+ * and per question the fields the answer sheet and the interviewee's sheet print; `null` when
+ * the text is no record this script wrote (no JSON, another format, a field missing or of
+ * another type, an id twice). Never a parser's message: it quotes the input.
+ */
+export function readGuideRecord(text: string): GuideRecordRead | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+  if (!isRecordValue(value) || value['format'] !== GUIDE_FORMAT) return null;
+  const project = value['project'];
+  if (
+    !isRecordValue(project) ||
+    typeof project['key'] !== 'string' ||
+    typeof project['name'] !== 'string' ||
+    !Array.isArray(value['questions'])
+  ) {
+    return null;
+  }
+  const questions: SheetQuestion[] = [];
+  for (const q of value['questions'] as unknown[]) {
+    if (
+      !isRecordValue(q) ||
+      typeof q['id'] !== 'string' ||
+      !/^q-[0-9a-f]{16}$/u.test(q['id']) ||
+      questions.some((x) => x.id === q['id']) ||
+      typeof q['kindLabel'] !== 'string' ||
+      typeof q['text'] !== 'string' ||
+      (q['detail'] !== null && typeof q['detail'] !== 'string') ||
+      typeof q['subjectLabel'] !== 'string' ||
+      typeof q['contact'] !== 'string'
+    ) {
+      return null;
+    }
+    questions.push({
+      id: q['id'],
+      kindLabel: q['kindLabel'],
+      text: q['text'],
+      detail: q['detail'],
+      subjectLabel: q['subjectLabel'],
+      contact: q['contact'],
+    });
+  }
+  return { project: { key: project['key'], name: project['name'] }, questions };
 }
 
 /**

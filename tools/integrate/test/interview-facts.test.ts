@@ -1,0 +1,737 @@
+// The facts check of analyzr-interview (src/interview/facts.ts, sheet.ts, answers-csv.ts and the
+// entry's `facts`, M6 S6 step 4, D1, D4, D5, D7, D8; plugin 0.1.7): the golden facts with their
+// sheets and answers CSV (rewrite them with ANALYZR_UPDATE_GOLDEN=1), the version pin
+// FACTS_OUTPUTS, the CSV as the server writes it, the facts file read strictly, the checks against
+// the workspace (scan record, guide, citations, contact data, mask tokens, excerpts), where the
+// script reads and writes, and what it never prints.
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import {
+  MAX_ANSWER_CHARS as CONTRACT_MAX_ANSWER_CHARS,
+  normalizeAnswerText,
+  OPEN_QUESTION_CSV_COLUMNS,
+} from '@analyzr/contracts';
+import { readAnswerSheet } from '@analyzr/contracts/open-question-csv';
+import { describe, expect, it } from 'vitest';
+
+import {
+  ANSWER_SHEET_COLUMNS,
+  MAX_ANSWER_CHARS,
+  normalizeAnswer,
+  renderAnswersCsv,
+  type SheetQuestion,
+} from '../src/interview/answers-csv.ts';
+import { citationsOf, readFacts, statementCount, textsOf } from '../src/interview/facts.ts';
+import { readGuideRecord } from '../src/interview/guide.ts';
+import { escapeMarkdown } from '../src/interview/server-rules.ts';
+import { renderSheet } from '../src/interview/sheet.ts';
+import { ANALYZR_INTERVIEW_VERSION } from '../src/version.ts';
+
+import {
+  d7Problems,
+  FACTS_GOLDENS,
+  FACTS_GUIDE,
+  factsWorkspace,
+  GOLDEN_FACTS,
+  GUIDE_GOLDENS,
+  INTERVIEW_ENTRY,
+  interview,
+  placeFacts,
+  PROJECT,
+  questionsFixture,
+  writeScan,
+} from './interview-support.ts';
+import { REPO_ROOT, tempDir } from './support.ts';
+import { secretsIn, transcriptPrep } from './transcript-support.ts';
+
+/**
+ * Per ANALYZR_INTERVIEW_VERSION, the sha256 of the golden sheets and answers CSV
+ * ({@link outputsDigest}): a change to what `facts` writes from the same facts needs a new
+ * version in src/version.ts (as a change to the guides does: GUIDE_OUTPUTS).
+ */
+const FACTS_OUTPUTS: Readonly<Record<string, string>> = {
+  '0.2.0': 'eae6fe22a1262b1c170a90a423fa9cbe38490410e65d64f7436ff30d05ce253e',
+};
+
+const UPDATE = process.env['ANALYZR_UPDATE_GOLDEN'] === '1';
+const SERVER_EXPORT = path.join(REPO_ROOT, 'apps/server/src/domain/open-questions/export.ts');
+
+const GOLDEN = GOLDEN_FACTS[0]!.name;
+const SOURCE = 'src-2026-10-27-01';
+const NOTES_SOURCE = 'src-2026-10-28-01';
+
+interface Problem {
+  path: string;
+  code: string;
+  message: string;
+}
+
+interface FactsOut {
+  written: boolean;
+  errors: Problem[];
+  warnings: unknown[];
+  facts?: string;
+  sha256?: string;
+  sources?: string[];
+  processes?: number;
+  statements?: number;
+  contradictions?: number;
+  answers?: number;
+  sheet?: { path: string; sha256: string } | null;
+  answersCsv?: { path: string; sha256: string; rows: number } | null;
+}
+
+type Workspace = Awaited<ReturnType<typeof factsWorkspace>>;
+
+const sha256 = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex');
+
+const goldenText = (name = GOLDEN): Promise<string> =>
+  readFile(path.join(FACTS_GOLDENS, `${name}.facts.yaml`), 'utf8');
+
+/** Runs `facts` on `file` in `ws`. */
+async function runFacts(ws: string, file: string, ...more: string[]) {
+  const r = await interview(['facts', file, '--workspace', ws, ...more]);
+  let out: FactsOut;
+  try {
+    out = JSON.parse(r.stdout) as FactsOut;
+  } catch {
+    out = { written: false, errors: [], warnings: [] };
+  }
+  return { ...r, out };
+}
+
+/** `text` with `from` replaced by `to` (which must occur). */
+const swap =
+  (from: string, to: string) =>
+  (text: string): string => {
+    if (!text.includes(from)) throw new Error(`no ${from}`);
+    return text.replace(from, to);
+  };
+
+/**
+ * The golden facts edited by `edit`, put into a fresh workspace with the record of a clean scan,
+ * and checked; `prepare` changes the workspace first.
+ */
+async function check(
+  edit: (text: string) => string,
+  options: { prepare?: (w: Workspace) => Promise<void>; name?: string } = {},
+) {
+  const w = await factsWorkspace({ transcripts: false });
+  await options.prepare?.(w);
+  const name = options.name ?? GOLDEN;
+  const file = await placeFacts(w.ws, name, { text: edit(await goldenText(name)) });
+  return { w, file, ...(await runFacts(w.ws, file)) };
+}
+
+/** The errors as `<path> <code>`. */
+const codes = (out: FactsOut): string[] => out.errors.map((e) => `${e.path} ${e.code}`);
+
+/** Nothing was written: no sheet, no answers CSV. */
+const nothingWritten = (w: Workspace): void => {
+  expect(existsSync(path.join(w.interviews, 'sheets'))).toBe(false);
+  expect(existsSync(path.join(w.interviews, 'answers'))).toBe(false);
+};
+
+/** sha256 over the golden outputs' names and bytes. */
+async function outputsDigest(): Promise<string> {
+  const hash = createHash('sha256');
+  for (const folder of ['answers', 'sheets']) {
+    for (const file of (await readdir(path.join(FACTS_GOLDENS, folder))).sort()) {
+      hash
+        .update(`${folder}/${file}\0`)
+        .update(await readFile(path.join(FACTS_GOLDENS, folder, file)))
+        .update('\0');
+    }
+  }
+  return hash.digest('hex');
+}
+
+/** The golden guide's questions, as its record holds them. */
+async function guideQuestions(): Promise<SheetQuestion[]> {
+  const record = readGuideRecord(
+    await readFile(path.join(GUIDE_GOLDENS, `${FACTS_GUIDE}.guide.json`), 'utf8'),
+  );
+  if (record === null) throw new Error('the golden record does not read');
+  return record.questions;
+}
+
+/** What the server's export module offers (loaded at run time: tools/integrate imports nothing from apps/). */
+interface ServerExport {
+  renderOpenQuestionsCsv: (items: readonly unknown[]) => string;
+}
+
+/** The questions fixture's items of `ids`, in that order, each with `answers` as its one note. */
+async function itemsWithNotes(rows: readonly { id: string; answer: string }[]): Promise<unknown[]> {
+  const items = JSON.parse(await readFile(questionsFixture('json'), 'utf8')) as {
+    id: string;
+    answers: unknown[];
+  }[];
+  return rows.map(({ id, answer }, i) => {
+    const item = items.find((q) => q.id === id);
+    if (item === undefined) throw new Error(`no ${id}`);
+    return {
+      ...item,
+      answers: [
+        {
+          id: `oqa_01M6S6000000000000000009${String(i).padStart(2, '0')}`,
+          questionId: id,
+          kind: 'answer',
+          role: 'note',
+          target: 'answer',
+          text: answer,
+          note: null,
+          by: 'human:berater',
+          sourceKind: 'human',
+          seq: 300 + i,
+          at: '2026-10-28T09:00:00.000Z',
+          withdrawal: null,
+        },
+      ],
+    };
+  });
+}
+
+describe('the golden facts', () => {
+  it.each(GOLDEN_FACTS.map((g) => [g.name, g] as const))('%s', async (name, golden) => {
+    const w = await factsWorkspace();
+    const file = await placeFacts(w.ws, name, { scan: 'none' });
+    // the real scan, from source, with the fixtures' role file: the goldens hold no name
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
+    expect(scan.json, scan.stdout + scan.stderr).toMatchObject({ clean: true, files: 1 });
+    const r = await runFacts(w.ws, file);
+    expect(r, r.stderr).toMatchObject({ code: 0, stderr: '' });
+    const sheetFile = path.join(w.interviews, 'sheets', `${name}.md`);
+    const csvFile = path.join(w.interviews, 'answers', `${name}.csv`);
+    const sheet = await readFile(sheetFile, 'utf8');
+    const csv = golden.guide ? await readFile(csvFile, 'utf8') : null;
+    if (UPDATE) {
+      await writeFile(path.join(FACTS_GOLDENS, 'sheets', `${name}.md`), sheet);
+      if (csv !== null) await writeFile(path.join(FACTS_GOLDENS, 'answers', `${name}.csv`), csv);
+    }
+    expect(sheet).toBe(await readFile(path.join(FACTS_GOLDENS, 'sheets', `${name}.md`), 'utf8'));
+    if (csv === null) expect(existsSync(csvFile)).toBe(false);
+    else {
+      expect(csv).toBe(await readFile(path.join(FACTS_GOLDENS, 'answers', `${name}.csv`), 'utf8'));
+    }
+    const { facts } = readFacts(await goldenText(name));
+    if (facts === null) throw new Error('the golden does not read');
+    // what it printed: the files with their sha256 (the skill hands them over by these)
+    expect(r.out).toEqual({
+      written: true,
+      facts: `interviews/facts/${name}.facts.yaml`,
+      sha256: sha256(await readFile(file)),
+      sources: facts.sources,
+      processes: facts.processes.length,
+      statements: statementCount(facts),
+      contradictions: facts.processes.reduce((n, p) => n + p.contradictions.length, 0),
+      answers: facts.answers.length,
+      sheet: { path: `interviews/sheets/${name}.md`, sha256: sha256(sheet) },
+      answersCsv:
+        csv === null
+          ? null
+          : {
+              path: `interviews/answers/${name}.csv`,
+              sha256: sha256(csv),
+              rows: facts.answers.length,
+            },
+      errors: [],
+      warnings: [],
+    });
+  });
+
+  it('pin what the version writes (FACTS_OUTPUTS)', async () => {
+    const digest = await outputsDigest();
+    expect(
+      digest,
+      `analyzr-interview ${ANALYZR_INTERVIEW_VERSION} wrote other sheets or answers CSV before: bump ANALYZR_INTERVIEW_VERSION in src/version.ts and add {'<new version>': '${digest}'} to FACTS_OUTPUTS (and the guides' digest of the new version to GUIDE_OUTPUTS in interview-guide.test.ts)`,
+    ).toBe(FACTS_OUTPUTS[ANALYZR_INTERVIEW_VERSION]);
+  });
+
+  it('the sheet holds no citation, id, contradiction or bracket of the facts', async () => {
+    const sheet = await readFile(path.join(FACTS_GOLDENS, 'sheets', `${GOLDEN}.md`), 'utf8');
+    expect(sheet.startsWith('# Zusammenfassung zum Gegenlesen\n')).toBe(true);
+    expect(sheet).toContain('Nordwind Handel GmbH · Gespräch vom 27.10.2026 · Rolle: Lagerleitung');
+    expect(sheet).not.toMatch(/src[:-]|#T\d|q-[0-9a-f]{16}|lager\/wareneingang|Portal/u);
+    // the answers under the guide's questions, in the guide's order
+    expect(sheet.indexOf('### Externer Partner oder fehlendes Modell?')).toBeLessThan(
+      sheet.indexOf('### Was leistet „Wareneingang“?'),
+    );
+  });
+
+  it('writes the same bytes on every run, from any folder, and never over a file without --replace', async () => {
+    const [a, b] = [await factsWorkspace(), await factsWorkspace()];
+    const fileA = await placeFacts(a.ws, GOLDEN);
+    const fileB = await placeFacts(b.ws, GOLDEN);
+    expect((await runFacts(a.ws, fileA)).code).toBe(0);
+    const r = await interview(['facts', fileB, '--workspace', b.ws], { cwd: await tempDir() });
+    expect(r).toMatchObject({ code: 0, stderr: '' });
+    for (const rel of [`sheets/${GOLDEN}.md`, `answers/${GOLDEN}.csv`]) {
+      expect(await readFile(path.join(b.interviews, rel), 'utf8')).toBe(
+        await readFile(path.join(a.interviews, rel), 'utf8'),
+      );
+    }
+    // the consultant wrote into the sheet; the CSV is gone: nothing is written, not even the CSV
+    const sheet = path.join(a.interviews, 'sheets', `${GOLDEN}.md`);
+    await writeFile(sheet, 'korrigiert\n');
+    await rm(path.join(a.interviews, 'answers', `${GOLDEN}.csv`));
+    const again = await runFacts(a.ws, fileA);
+    expect(again.code).toBe(1);
+    expect(codes(again.out)).toEqual([' exists']);
+    expect(await readFile(sheet, 'utf8')).toBe('korrigiert\n');
+    expect(existsSync(path.join(a.interviews, 'answers', `${GOLDEN}.csv`))).toBe(false);
+    const replaced = await runFacts(a.ws, fileA, '--replace');
+    expect(replaced.code).toBe(0);
+    expect(await readFile(sheet, 'utf8')).toBe(
+      await readFile(path.join(FACTS_GOLDENS, 'sheets', `${GOLDEN}.md`), 'utf8'),
+    );
+  });
+});
+
+describe('the answers CSV', () => {
+  it("is the server's answer sheet with the answers as notes, byte for byte", async () => {
+    const server = (await import(pathToFileURL(SERVER_EXPORT).href)) as ServerExport;
+    const { facts } = readFacts(await goldenText());
+    if (facts === null) throw new Error('the golden does not read');
+    const csv = await readFile(path.join(FACTS_GOLDENS, 'answers', `${GOLDEN}.csv`), 'utf8');
+    const questions = await guideQuestions();
+    const rows = questions.flatMap((q) => {
+      const a = facts.answers.find((x) => x.id === q.id);
+      return a === undefined ? [] : [{ id: q.id, answer: a.text }];
+    });
+    expect(rows).toHaveLength(2);
+    expect(csv).toBe(server.renderOpenQuestionsCsv(await itemsWithNotes(rows)));
+    // and analyzr reads it back as these answers
+    expect(readAnswerSheet(csv).map((r) => ({ id: r.id, text: r.text }))).toEqual(
+      rows.map((r) => ({ id: r.id, text: r.answer })),
+    );
+  });
+
+  it('protects formula cells and quotes as the server does', async () => {
+    const server = (await import(pathToFileURL(SERVER_EXPORT).href)) as ServerExport;
+    const questions = await guideQuestions();
+    const answers = [
+      '=SUMME(A1:A3)',
+      '-3 Paletten am Tag; "Express" geht vor',
+      '@Lagerleitung fragen',
+      '＋1 Schicht',
+    ];
+    const rows = questions.map((question, i) => ({ question, answer: answers[i] ?? 'ja' }));
+    const csv = renderAnswersCsv(rows);
+    expect(csv).toBe(
+      server.renderOpenQuestionsCsv(
+        await itemsWithNotes(rows.map((r) => ({ id: r.question.id, answer: r.answer }))),
+      ),
+    );
+    expect(csv).toContain(`"'=SUMME(A1:A3)"`);
+    expect(readAnswerSheet(csv).map((r) => r.text)).toEqual(rows.map((r) => r.answer));
+  });
+
+  it("keeps the contracts' columns, answer limit and normalisation", () => {
+    expect([...ANSWER_SHEET_COLUMNS]).toEqual([...OPEN_QUESTION_CSV_COLUMNS]);
+    expect(MAX_ANSWER_CHARS).toBe(CONTRACT_MAX_ANSWER_CHARS);
+    const decomposed = 'Pru' + String.fromCharCode(0x308) + 'fung';
+    for (const text of ['  a\r\nb\rc  ', decomposed, 'x\n']) {
+      expect(normalizeAnswer(text)).toBe(normalizeAnswerText(text));
+    }
+  });
+});
+
+describe('reading a facts file', () => {
+  const read = async (edit: (text: string) => string) => readFacts(edit(await goldenText()));
+  const errorsOf = async (edit: (text: string) => string) =>
+    (await read(edit)).errors.map((e) => `${e.path} ${e.code}`);
+
+  it('reads the golden: every citation and every text with its path', async () => {
+    const { facts, errors } = await read((t) => t);
+    expect(errors).toEqual([]);
+    if (facts === null) throw new Error('no facts');
+    expect(facts).toMatchObject({
+      date: '2026-10-27',
+      interviewee: 'Lagerleitung',
+      guide: FACTS_GUIDE,
+      sources: [SOURCE],
+    });
+    expect(facts.processes.map((p) => p.name)).toEqual(['Wareneingang', 'Inventur']);
+    expect(statementCount(facts)).toBe(17);
+    expect(citationsOf(facts)).toHaveLength(22);
+    expect(citationsOf(facts)[0]).toEqual({
+      path: 'processes[0].trigger[0].cites[0]',
+      citation: { sourceId: SOURCE, segment: 'T4' },
+    });
+    const paths = textsOf(facts).map((t) => t.path);
+    for (const p of [
+      'interviewee',
+      'processes[0].name',
+      'processes[0].steps[0].role',
+      'processes[0].handovers[0].from',
+      'processes[0].handovers[0].to',
+      'processes[0].contradictions[0].text',
+      'processes[1].systems[0].name',
+      'answers[1].text',
+    ]) {
+      expect(paths).toContain(p);
+    }
+  });
+
+  it('refuses what is no facts file, never echoing a key or a value', async () => {
+    const cases: [(t: string) => string, string[]][] = [
+      [(t) => `${t}Erika Mustermann: Lagerleitung\n`, [' facts-key']],
+      [
+        swap('format: analyzr-interview-facts/1', 'format: analyzr-facts/2'),
+        ['format facts-format'],
+      ],
+      [swap('date: 2026-10-27', 'date: 2026-02-30'), ['date facts-date']],
+      [swap('interviewee: Lagerleitung', 'interviewee: ""'), ['interviewee facts-empty']],
+      [
+        swap(
+          'text: Plant mit dem Avis, wann welche Lieferung an die Rampe kommt.',
+          'text: "Plant mit\\ndem Avis."',
+        ),
+        ['processes[0].steps[0].text facts-line-break'],
+      ],
+      [swap('name: ERP', 'name: "E\\aRP"'), ['processes[1].systems[0].name control-characters']],
+      [
+        swap('name: ERP', `name: ${'x'.repeat(201)}`),
+        ['processes[1].systems[0].name facts-too-long'],
+      ],
+      [
+        swap('src:src-2026-10-27-01#T8', 'src:Jana-Beispiel#T8'),
+        ['processes[0].handovers[1].cites[0] citation-invalid'],
+      ],
+      [
+        swap('src:src-2026-10-27-01#T8', 'src:src-2026-10-27-01#T08'),
+        ['processes[0].handovers[1].cites[0] citation-invalid'],
+      ],
+      [
+        swap('[src:src-2026-10-27-01#T8]', '[src:src-2026-10-27-01#T8, src:src-2026-10-27-01#T8]'),
+        ['processes[0].handovers[1].cites[1] facts-duplicate'],
+      ],
+      [swap('[src:src-2026-10-27-01#T8]', '[]'), ['processes[0].handovers[1].cites facts-empty']],
+      [
+        swap('sources: [src-2026-10-27-01]', 'sources: [src-2026-10-27-01, Max-Mustermann]'),
+        ['sources[1] source-id-invalid'],
+      ],
+      [swap('sources: [src-2026-10-27-01]', 'sources: []'), ['sources facts-empty']],
+      [
+        swap('landscape: lager/wareneingang', 'landscape: Erika Mustermann'),
+        ['processes[0].contradictions[0].landscape facts-landscape'],
+      ],
+      [swap('id: q-1e5f7a3c9d2b4086', 'id: Jana Beispiel'), ['answers[1].id facts-question-id']],
+      [swap('id: q-1e5f7a3c9d2b4086', 'id: q-3f2a9c41d07be815'), ['answers[1].id facts-duplicate']],
+      [
+        swap('guide: 2026-10-27-organisationseinheit-lager\n', ''),
+        ['answers answers-without-guide'],
+      ],
+      [
+        swap('guide: 2026-10-27-organisationseinheit-lager', 'guide: ../guides/x'),
+        ['guide facts-guide'],
+      ],
+      [swap('  - name: Inventur', '  - name: Wareneingang'), ['processes[1].name facts-duplicate']],
+      [(t) => `${t.slice(0, t.indexOf('processes:'))}processes: []\n`, [' facts-empty']],
+    ];
+    for (const [edit, expected] of cases) {
+      expect(await errorsOf(edit), edit(await goldenText())).toEqual(expected);
+    }
+    const { errors } = await read((t) => `${t}Kowalski: [Jana Beispiel\n`);
+    expect(errors.length).toBeGreaterThan(0);
+    for (const edit of [
+      (t: string) => `${t}Erika Mustermann: Lagerleitung\n`,
+      (t: string) => `${t}Kowalski: [Jana Beispiel\n`,
+      swap('src:src-2026-10-27-01#T8', 'src:Jana-Beispiel#T8'),
+    ]) {
+      expect(secretsIn(JSON.stringify((await read(edit)).errors))).toEqual([]);
+    }
+  });
+
+  it('takes answers up to the length analyzr takes, as analyzr stores them', async () => {
+    const at = (n: number) =>
+      swap(
+        'text: Die Spedition ist ein externer Partner. Ihr Avis kommt am Vortag per E-Mail bei der Disposition an.',
+        `text: ${'a'.repeat(n)}`,
+      );
+    const ok = await read(at(MAX_ANSWER_CHARS));
+    expect(ok.errors).toEqual([]);
+    expect(ok.facts?.answers[0]?.text).toHaveLength(MAX_ANSWER_CHARS);
+    expect(await errorsOf(at(MAX_ANSWER_CHARS + 1))).toEqual(['answers[0].text answer-too-long']);
+    const decomposed = 'Pru' + String.fromCharCode(0x308) + 'ft';
+    const nfc = await read(swap('text: Er nimmt', `text: ${decomposed} – er nimmt`));
+    expect(nfc.facts?.answers[1]?.text.startsWith('Prüft – er nimmt')).toBe(true);
+  });
+});
+
+describe('where facts reads and writes', () => {
+  it('takes a facts file only directly in interviews/facts/, by its own path', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const text = await goldenText();
+    const at = async (rel: string) => {
+      await mkdir(path.dirname(path.join(w.ws, rel)), { recursive: true });
+      await writeFile(path.join(w.ws, rel), text);
+      await writeScan(w.ws, [rel]);
+      return runFacts(w.ws, path.join(w.ws, rel));
+    };
+    for (const rel of [
+      'interviews/facts/sub/a.facts.yaml',
+      'interviews/a.facts.yaml',
+      'interviews/facts/a.yaml',
+      'interviews/facts/.a.facts.yaml',
+      'a.facts.yaml',
+    ]) {
+      const r = await at(rel);
+      expect(r.code, rel).toBe(1);
+      expect(codes(r.out), rel).toEqual([' facts-outside']);
+    }
+    // through a link to interviews/
+    await symlink(w.interviews, path.join(w.ws, 'link'));
+    expect(codes((await runFacts(w.ws, path.join(w.ws, 'link/facts/a.facts.yaml'))).out)).toEqual([
+      ' facts-outside',
+    ]);
+    // a link as the file
+    const other = path.join(await tempDir(), 'b.facts.yaml');
+    await writeFile(other, text);
+    await symlink(other, path.join(w.interviews, 'facts', 'b.facts.yaml'));
+    const linked = await runFacts(w.ws, path.join(w.interviews, 'facts', 'b.facts.yaml'));
+    expect(codes(linked.out)).toEqual([' link']);
+    nothingWritten(w);
+  });
+
+  it('refuses interviews/facts/ as a link', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const elsewhere = path.join(await tempDir(), 'facts');
+    await mkdir(elsewhere);
+    await writeFile(path.join(elsewhere, `${GOLDEN}.facts.yaml`), await goldenText());
+    await symlink(elsewhere, path.join(w.interviews, 'facts'));
+    await writeScan(w.ws, [`interviews/facts/${GOLDEN}.facts.yaml`]);
+    const r = await runFacts(w.ws, path.join(w.interviews, 'facts', `${GOLDEN}.facts.yaml`));
+    expect(r.code).toBe(1);
+    expect(codes(r.out)).toEqual([' link']);
+    nothingWritten(w);
+  });
+
+  it('checks nothing of a file without the record of a clean scan of its current bytes', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    // not even its YAML: a file never scanned may hold names
+    const file = await placeFacts(w.ws, GOLDEN, {
+      text: 'Erika Mustermann: [unclosed\n',
+      scan: 'none',
+    });
+    const r = await runFacts(w.ws, file);
+    expect(r.code).toBe(1);
+    expect(codes(r.out)).toEqual([' not-scanned']);
+    // scanned, then changed
+    await placeFacts(w.ws, GOLDEN);
+    await writeFile(file, `${await goldenText()}# geändert\n`);
+    expect(codes((await runFacts(w.ws, file)).out)).toEqual([' not-scanned']);
+    nothingWritten(w);
+    // scanned again: done
+    await writeScan(w.ws, [`interviews/facts/${GOLDEN}.facts.yaml`]);
+    expect((await runFacts(w.ws, file)).code).toBe(0);
+    // scanned, but not UTF-8
+    const latin1 = await placeFacts(w.ws, 'latin1', {
+      text: '',
+      scan: 'none',
+    });
+    await writeFile(latin1, Buffer.from('interviewee: Lagerf\xfchrung\n', 'latin1'));
+    await writeScan(w.ws, ['interviews/facts/latin1.facts.yaml']);
+    expect(codes((await runFacts(w.ws, latin1)).out)).toEqual([' facts-encoding']);
+  });
+
+  it('never opens transcripts/ (it works with the folder unreadable)', async () => {
+    const w = await factsWorkspace();
+    const file = await placeFacts(w.ws, GOLDEN);
+    const transcripts = path.join(w.ws, 'transcripts');
+    await chmod(transcripts, 0o000);
+    try {
+      const r = await runFacts(w.ws, file);
+      expect(r, r.stderr).toMatchObject({ code: 0, stderr: '' });
+    } finally {
+      await chmod(transcripts, 0o700);
+    }
+  });
+
+  it('needs no network, environment or clock (D7)', async () => {
+    expect(await d7Problems([INTERVIEW_ENTRY])).toEqual([]);
+  });
+
+  it('names facts in its usage', async () => {
+    const r = await interview(['--help']);
+    expect(r.stdout).toContain('analyzr-interview.mjs facts <facts file>');
+    expect((await interview(['facts', '--workspace', '/nowhere'])).code).toBe(2);
+  });
+});
+
+describe('the checks against the workspace', () => {
+  it("takes only the guide's own questions, from the workspace's project", async () => {
+    let r = await check(swap('id: q-1e5f7a3c9d2b4086', 'id: q-0000000000000000'));
+    expect(r.code).toBe(1);
+    expect(codes(r.out)).toEqual(['answers[1].id unknown-question']);
+    nothingWritten(r.w);
+    r = await check(swap(`guide: ${FACTS_GUIDE}`, 'guide: 2026-10-27-lager-csv'));
+    expect(codes(r.out)).toEqual(['guide guide-not-found']);
+    r = await check((t) => t, {
+      prepare: async (w) => {
+        await writeFile(
+          path.join(w.ws, 'analyzr-workspace.json'),
+          `${JSON.stringify({ format: 'analyzr-workspace/1', project: { key: 'anderes-projekt', name: 'Anderes Projekt' } })}\n`,
+        );
+      },
+    });
+    expect(codes(r.out)).toEqual(['guide guide-other-project']);
+    const w = await factsWorkspace({ transcripts: false });
+    const file = await placeFacts(w.ws, GOLDEN);
+    await writeFile(
+      path.join(w.guides, `${FACTS_GUIDE}.guide.json`),
+      '{"format":"analyzr-guide/1"}\n',
+    );
+    expect(codes((await runFacts(w.ws, file)).out)).toEqual(['guide guide-invalid']);
+    // not UTF-8
+    await writeFile(
+      path.join(w.guides, `${FACTS_GUIDE}.guide.json`),
+      Buffer.from([0xff, 0xfe, 0x7b]),
+    );
+    expect(codes((await runFacts(w.ws, file)).out)).toEqual(['guide guide-invalid']);
+  });
+
+  it('takes only citations of kept segments of prepared transcripts, every source listed', async () => {
+    let r = await check(swap('#T8]', '#T999]'));
+    expect(codes(r.out)).toEqual(['processes[0].handovers[1].cites[0] unknown-segment']);
+    expect(r.out.errors[0]?.message).toContain('T1 to T19');
+    r = await check(swap('src:src-2026-10-27-01#T8', 'src:src-99#T1'));
+    expect(codes(r.out)).toEqual([
+      'processes[0].handovers[1].cites[0] unknown-source',
+      'processes[0].handovers[1].cites[0] unlisted-source',
+    ]);
+    r = await check(swap(`sources: [${SOURCE}]`, `sources: [${SOURCE}, ${NOTES_SOURCE}]`));
+    expect(codes(r.out)).toEqual(['sources[1] uncited-source']);
+    r = await check(swap(`sources: [${SOURCE}]`, `sources: [${SOURCE}, src-abc]`));
+    expect(codes(r.out)).toEqual(['sources[1] unknown-source']);
+    r = await check((t) => t, {
+      prepare: async (w) => {
+        const file = path.join(w.interviews, SOURCE, 'transcript.json');
+        const json = JSON.parse(await readFile(file, 'utf8')) as {
+          segments: { id: string; text: string; omitted?: true }[];
+        };
+        json.segments[7] = { ...json.segments[7]!, text: '[ausgelassen]', omitted: true };
+        await writeFile(file, `${JSON.stringify(json, null, 2)}\n`);
+      },
+    });
+    expect(codes(r.out)).toEqual(['processes[0].handovers[1].cites[0] omitted-segment']);
+    nothingWritten(r.w);
+  });
+
+  it('takes facts of two interviews, each source listed', async () => {
+    const r = await check((t) =>
+      swap(
+        `sources: [${SOURCE}]`,
+        `sources: [${SOURCE}, ${NOTES_SOURCE}]`,
+      )(
+        swap(
+          'text: Nach jeder Inventur eine Aufstellung aller Differenzen.\n        cites: [src:src-2026-10-27-01#T12]',
+          `text: Nach jeder Inventur eine Aufstellung aller Differenzen.\n        cites: [src:${SOURCE}#T12, src:${NOTES_SOURCE}#T3]`,
+        )(t),
+      ),
+    );
+    expect(r, r.stdout).toMatchObject({ code: 0 });
+    expect(r.out.sources).toEqual([SOURCE, NOTES_SOURCE]);
+  });
+
+  it('refuses contact data and mask tokens in any text, never echoing them', async () => {
+    let r = await check(
+      swap(
+        'text: Beschädigte Lieferungen gehen ohne Umweg zurück.',
+        'text: Beschädigte Lieferungen gehen zurück, Rückfragen an lager@nordwind-handel.example.',
+      ),
+    );
+    expect(codes(r.out)).toEqual(['processes[0].handovers[0].text contact-data']);
+    expect(r.out.errors[0]?.message).toContain('(email)');
+    expect(secretsIn(r.stdout + r.stderr)).toEqual([]);
+    r = await check(swap('  - role: Disposition', '  - role: "[Disposition]"'));
+    expect(codes(r.out)).toEqual(['processes[0].steps[0].role mask-token']);
+    r = await check(
+      swap(
+        'text: Plant mit dem Avis, wann welche Lieferung an die Rampe kommt.',
+        'text: "[person] plant mit dem Avis, wann welche Lieferung an die Rampe kommt."',
+      ),
+    );
+    expect(codes(r.out)).toEqual(['processes[0].steps[0].text mask-token']);
+    r = await check(swap('interviewee: Lagerleitung', 'interviewee: "[Inventurleitung]"'));
+    expect(codes(r.out)).toEqual(['interviewee mask-token']);
+    nothingWritten(r.w);
+  });
+
+  it('refuses eight words of any prepared transcript, cited or not', async () => {
+    // T12, other case and punctuation
+    let r = await check(
+      swap(
+        'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+        'text: WEICHT eine Zählung vom Bestand im ERP ab – zählen wir den Platz ein zweites Mal!',
+      ),
+    );
+    expect(codes(r.out)).toEqual(['processes[1].steps[1].text excerpt']);
+    expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+    // the notes' T3, which these facts do not cite
+    r = await check(
+      swap(
+        'text: Nach jeder Inventur eine Aufstellung aller Differenzen.',
+        'text: Die Inventurdifferenzen aus dem Lager kommen als Liste per Mail.',
+      ),
+    );
+    expect(codes(r.out)).toEqual(['processes[1].handovers[0].text excerpt']);
+    expect(r.out.errors[0]?.message).toContain(`${NOTES_SOURCE}#T3`);
+    nothingWritten(r.w);
+    // seven words are no excerpt
+    r = await check(
+      swap(
+        'text: Nach jeder Inventur eine Aufstellung aller Differenzen.',
+        'text: Die Inventurdifferenzen aus dem Lager kommen als Aufstellung.',
+      ),
+    );
+    expect(r, r.stdout).toMatchObject({ code: 0 });
+  });
+});
+
+describe('what facts never prints', () => {
+  it('no value of the facts, the transcripts or the role file, on any outcome', async () => {
+    const runs = await Promise.all(
+      [
+        (t: string) => `${t}Erika Mustermann: Lagerleitung\n`,
+        (t: string) => `${t}Kowalski: [Jana Beispiel\n`,
+        swap('src:src-2026-10-27-01#T8', 'src:Jana-Beispiel#T8'),
+        swap(`sources: [${SOURCE}]`, `sources: [${SOURCE}, Max-Mustermann]`),
+        swap(`guide: ${FACTS_GUIDE}`, 'guide: Erika-Mustermann'),
+        swap('landscape: lager/wareneingang', 'landscape: Erika Mustermann'),
+        swap('id: q-1e5f7a3c9d2b4086', 'id: Jana Beispiel'),
+        swap('date: 2026-10-27', 'date: Jana Beispiel'),
+        swap('text: Plant mit dem Avis,', 'text: Max Mustermann ruft 030 23125 001 an und plant,'),
+        swap(
+          'text: Beschädigte Lieferungen gehen ohne Umweg zurück.',
+          'text: Lieferungen an Speicherstraße 12, 26721 Nordhafen, IBAN DE89 3704 0044 0532 0130 00.',
+        ),
+        // a name with a record of a clean scan is written: the scan is the name check
+        swap('  - role: Disposition', '  - role: Erika Mustermann'),
+      ].map((edit) => check(edit)),
+    );
+    expect(runs.map((r) => r.code)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0]);
+    for (const r of runs) expect(secretsIn(r.stdout + r.stderr), r.stdout).toEqual([]);
+  });
+});
+
+describe('the sheet', () => {
+  it("escapes every value as the server's Markdown export does", async () => {
+    const { facts } = readFacts(
+      swap(
+        'text: Plant mit dem Avis, wann welche Lieferung an die Rampe kommt.',
+        'text: "Plant *sofort* [hier](https://x.example) <b>1. Rampe</b>"',
+      )(await goldenText()),
+    );
+    if (facts === null) throw new Error('no facts');
+    const sheet = renderSheet(facts, PROJECT, await guideQuestions());
+    const text = 'Plant *sofort* [hier](https://x.example) <b>1. Rampe</b>';
+    expect(escapeMarkdown(text)).not.toBe(text);
+    expect(sheet).toContain(`1. Disposition: ${escapeMarkdown(text)}\n`);
+    expect(sheet).not.toMatch(/(?<!\\)<b>/u);
+  });
+});

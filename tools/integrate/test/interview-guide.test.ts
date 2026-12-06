@@ -44,10 +44,13 @@ import { REPO_ROOT, tempDir } from './support.ts';
 
 /**
  * Per ANALYZR_INTERVIEW_VERSION, the sha256 of the golden guides and records ({@link goldenDigest}):
- * a change to what the script writes for the same questions needs a new version in src/version.ts.
+ * a change to what the script writes for the same questions needs a new version in src/version.ts
+ * (as a change to the sheet or the answers CSV does: FACTS_OUTPUTS in interview-facts.test.ts).
  */
 const GUIDE_OUTPUTS: Readonly<Record<string, string>> = {
   '0.1.0': 'ca5c16d479bc3f34b0cad97dbb5cc5a2ab75e9760d6b8ad9047a8ea9259b3032',
+  // 0.2.0 added the command facts; the guides stay byte for byte
+  '0.2.0': 'ca5c16d479bc3f34b0cad97dbb5cc5a2ab75e9760d6b8ad9047a8ea9259b3032',
 };
 
 const UPDATE = process.env['ANALYZR_UPDATE_GOLDEN'] === '1';
@@ -122,7 +125,7 @@ describe('the golden guides', () => {
     const digest = await goldenDigest();
     expect(
       digest,
-      `analyzr-interview ${ANALYZR_INTERVIEW_VERSION} wrote other guides before: bump ANALYZR_INTERVIEW_VERSION in src/version.ts and add {'<new version>': '${digest}'} to GUIDE_OUTPUTS`,
+      `analyzr-interview ${ANALYZR_INTERVIEW_VERSION} wrote other guides before: bump ANALYZR_INTERVIEW_VERSION in src/version.ts and add {'<new version>': '${digest}'} to GUIDE_OUTPUTS (and the facts outputs of the new version to FACTS_OUTPUTS in interview-facts.test.ts)`,
     ).toBe(GUIDE_OUTPUTS[ANALYZR_INTERVIEW_VERSION]);
   });
 

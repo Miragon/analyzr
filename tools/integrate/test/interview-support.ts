@@ -207,3 +207,46 @@ export async function d7Problems(entries: readonly string[]): Promise<string[]> 
   for (const entry of entries) await visit(entry);
   return problems.length > 0 ? problems : seen.size === 0 ? ['nothing read'] : [];
 }
+
+/** The golden facts files and what `facts` writes from them (test/fixtures/interview/facts/). */
+export const FACTS_GOLDENS = path.join(INTERVIEW_FIXTURES, 'facts');
+
+/** The golden facts: the name (`<name>.facts.yaml`) and whether it names its guide. */
+export const GOLDEN_FACTS: readonly { name: string; guide: boolean }[] = [
+  // the conversation's facts, with the answers to the guide of organisationseinheit-lager
+  { name: '2026-10-27-lagerleitung', guide: true },
+  // the minutes' facts, no guide (so no answers CSV)
+  { name: '2026-10-28-controlling', guide: false },
+];
+
+/** The golden guide the facts with answers name. */
+export const FACTS_GUIDE = `${QUESTIONS_DATE}-organisationseinheit-lager`;
+
+/**
+ * Puts a facts file (default: the golden `name`'s text) into `interviews/facts/<name>.facts.yaml`
+ * of `ws`, with the golden guide's record in interviews/guides/; `scan: 'record'` writes the record
+ * of a clean scan of it ({@link writeScan}, no name check), `'none'` none. Returns its path.
+ */
+export async function placeFacts(
+  ws: string,
+  name: string,
+  options: { text?: string; scan?: 'record' | 'none' } = {},
+): Promise<string> {
+  const folder = path.join(ws, 'interviews', 'facts');
+  const guides = path.join(ws, 'interviews', 'guides');
+  await mkdir(folder, { recursive: true });
+  await mkdir(guides, { recursive: true });
+  await copyFile(
+    path.join(GUIDE_GOLDENS, `${FACTS_GUIDE}.guide.json`),
+    path.join(guides, `${FACTS_GUIDE}.guide.json`),
+  );
+  const file = path.join(folder, `${name}.facts.yaml`);
+  await writeFile(
+    file,
+    options.text ?? (await readFile(path.join(FACTS_GOLDENS, `${name}.facts.yaml`), 'utf8')),
+  );
+  if ((options.scan ?? 'record') === 'record') {
+    await writeScan(ws, [`interviews/facts/${name}.facts.yaml`]);
+  }
+  return file;
+}
