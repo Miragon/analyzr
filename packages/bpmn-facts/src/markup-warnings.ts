@@ -254,10 +254,15 @@ export function countMarkupWarnings(
       }
     }
     const names = attributesFrom < 0 ? NONE : readAttributes(tag, attributesFrom, i + 1, count);
-    // saxen binds the tag's own declarations first, then resolves the other prefixes
+    // saxen binds the tag's own declarations first, then resolves the other
+    // prefixes. `xmlns:` declares the empty prefix, but saxen binds it to
+    // the empty string, which counts as unbound, unless the URI is one it
+    // knows: count it as unbound always (more, never fewer warnings).
     let own: Set<string> | undefined;
     for (const name of names) {
-      if (name.startsWith(XMLNS)) (own ??= new Set()).add(name.slice(XMLNS.length));
+      if (name.length > XMLNS.length && name.startsWith(XMLNS)) {
+        (own ??= new Set()).add(name.slice(XMLNS.length));
+      }
     }
     for (const name of names) {
       const colon = name.indexOf(':');

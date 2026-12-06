@@ -5,6 +5,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { BpmnModdle } from 'bpmn-moddle';
+import camunda from 'camunda-bpmn-moddle/resources/camunda.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
 
 import { BpmnInputError, DEFAULT_PARSE_LIMITS, assertSafeXml, extractFacts } from '../src/index.ts';
@@ -274,6 +276,12 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
       'attribute x:a0 with an undeclared prefix',
     ],
     [
+      // saxen binds `xmlns:` to the empty string, which counts as unbound
+      'attributes of an empty prefix declared on the element',
+      call(`xmlns:="urn:x" ${many(50_000, (i) => `:a${i}=""`)}`),
+      'attribute :a0 with an undeclared prefix',
+    ],
+    [
       'text outside the root element',
       `${model('c7', '')}${'x<!---->'.repeat(MIB / 8)}`,
       'text outside the root element',
@@ -318,10 +326,27 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
     [`<r xmlns:x="u"><a x:b="1"/></r>`, 0],
     [`<r><s xmlns:x="u"/><a x:b="1"/></r>`, 1],
     [`<a bpmn:b="1" xsi:type="t" xml:lang="de" camunda:c="2"/>`, 0],
+    [`<a xmlns:="urn:x" :b="1"/>`, 1],
+    [`<r xmlns:="urn:x"><a :b="1"/></r>`, 1],
     [`x<a/>y`, 2],
     [` <!-- c --> <a/> <?pi?> `, 0],
   ])('counts the warnings of %j as saxen gives them', (xml, warnings) => {
     expect(countMarkupWarnings(xml, boundPrefixes('camunda'), 100).count).toBe(warnings);
+  });
+
+  it('counts an attribute of the empty prefix even where saxen binds it (more, never fewer)', async () => {
+    // saxen binds `xmlns:` only to a URI it knows: there to that URI's prefix
+    const moddle = new BpmnModdle({ camunda });
+    const emptyPrefix = (uri: string) =>
+      `<bpmn:definitions xmlns:bpmn="${BPMN_NS}" xmlns:="${uri}" :b="1" id="D"/>`;
+    const unbound = async (uri: string) =>
+      (await moddle.fromXML(emptyPrefix(uri))).warnings.filter((w) =>
+        w.message.includes('missing namespace for prefix <>'),
+      ).length;
+    expect([await unbound('urn:x'), await unbound(BPMN_NS)]).toEqual([1, 0]);
+    for (const uri of ['urn:x', BPMN_NS]) {
+      expect(countMarkupWarnings(emptyPrefix(uri), boundPrefixes('camunda'), 100).count).toBe(1);
+    }
   });
 
   it('counts no such warning in any corpus model', async () => {
