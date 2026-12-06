@@ -18,10 +18,13 @@ bundles them with the converter and picture paths, §8 "S3c step 1 as delivered"
 delivered" and "S3c as delivered") and the safeguard of decision 30 (2) with the integrate plugin
 0.1.5 (§8 "Decision-30 (2) safeguard as delivered") and S6 steps 1–2 (the skill text generator
 and the interview guide `/analyzr-integrate:interview-guide` with the integrate plugin 0.1.6, §8
-"S6 steps 1–2 as delivered") done, the „erste Anfänge“ await the owner's review, and the integrate
-skill awaits the owner's live session (HANDOFF §8); next S6 step 3 (the transcript pre-processor,
-once the owner's sample transcripts are in, decision 31 (4)), then steps 4 and 5; after the
-owner's live runs S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps` · Spec:
+"S6 steps 1–2 as delivered") and S6 step 4 (the fact sheet and the as-told drafts,
+`/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate plugin
+0.1.7, §8 "S6 step 4 as delivered"; built on step 3's branch, PR #22) done, the „erste Anfänge“
+await the owner's review, and the integrate skills await the owner's live session (HANDOFF §8);
+next the rest of S6 step 3 (the transcript pre-processor: the check against the owner's sample
+transcripts, decision 31 (4), and its own §8 section, which comes with PR #22), then step 5; after
+the owner's live runs S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps` · Spec:
 [CONCEPT.md](CONCEPT.md) §1–§7 · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) · Paused:
 the process network map (decision 22, issue [#2](https://github.com/Miragon/analyzr/issues/2)),
 which keeps the name M5. M6 goes ahead of it; that amends decision 22's "next milestone" (decision
@@ -303,8 +306,10 @@ evaluation with an AI assistant with names replaced; the result in analyzr witho
 skill asking before the agent reads a transcript, which belongs to step 4's interview-facts. (4)
 **„Ja, Testgespräche (Empfohlen)“**: the owner supplies short sample transcripts (Teams, Zoom,
 Webex if possible; VTT and text; invented names) before step 3's formats are finalized (§10.4). S6
-step 2 delivered (2) and (3) as far as the guide goes (§8 "S6 steps 1–2 as delivered"); (1) comes
-with steps 4 and 5.
+step 2 delivered (2) and (3) as far as the guide goes (§8 "S6 steps 1–2 as delivered"); step 4
+delivered (3)'s question before the agent reads a transcript and (1)'s keys of their own, one
+draft per process at `interview/<process>` (§8 "S6 step 4 as delivered"); (1)'s hint at a tool's
+later model that matches a draft comes with step 5.
 
 ## 3. Part A: Integration toolkit
 
@@ -643,7 +648,7 @@ plugins/analyzr-integrate/
   .claude-plugin/plugin.json                                  # name analyzr-integrate, own version
   skills/integrate-landscape/SKILL.md                         # S3b
   skills/interview-guide/SKILL.md                             # S6 step 2, 0.1.6
-  skills/interview-facts/…                                    # S6 step 4
+  skills/interview-facts/SKILL.md                             # S6 step 4, 0.1.7
   reference/{signavio,aris,visio,adonis,bizagi,images}.md     # S3b, S3c (images.md 0.1.4)
   reference/{analyzr-spec,converters}.md                      # S3c, 0.1.4
   reference/interviews.md                                     # S6 step 2, 0.1.6
@@ -651,8 +656,8 @@ plugins/analyzr-integrate/
   scripts/analyzr-read.mjs (read-only preview, decision 29 (2))  # 0.1.3, S2b's follow-up step 4
   scripts/analyzr-spec.mjs (renderer, §3.9), scripts/analyzr.mjs (CLI)   # S3c, 0.1.4
   scripts/analyzr-convert.mjs (converter runner, decision 30)         # S3c, 0.1.4
-  scripts/analyzr-interview.mjs (the interview guide)         # S6 step 2, 0.1.6
-  scripts/transcript-prep.mjs                                 # S6 step 4
+  scripts/analyzr-interview.mjs (guide; facts check since 0.1.7)  # S6 step 2, 0.1.6
+  scripts/transcript-prep.mjs (step 3's pre-processor)        # S6 step 4, 0.1.7
 ```
 
 - **Script sources.** One private workspace package `tools/integrate` (`@analyzr/integrate`,
@@ -2033,18 +2038,26 @@ Skills in `analyzr-integrate`, nothing new in analyzr's core:
    plain-text transcripts (formats to verify, e.g. speaker tags in Teams VTT) → segments with ids
    `T1…Tn`, speakers replaced by roles from a mapping the consultant provides, masking of
    e-mail addresses, phone numbers, IBANs and the names on the mapping list. The mapping stays in
-   the workspace.
+   the workspace. Bundled since plugin 0.1.7 (S6 step 4), the only script that opens anything
+   below the workspace's `transcripts/` (§8 "S6 step 4 as delivered").
 3. **As-told fact sheet** (`interview-facts`): per process trigger, steps, outcomes, handovers,
    systems and open points, every statement citing `src:<sourceId>#T<n>`; contradictions with
    the landscape (read over MCP) flagged; answers to guide questions listed by question id for
    the consultant to act on in „Offene Fragen“ or to enter as notes from the CSV (S5a, S5c).
-   Nothing is written to analyzr.
+   Nothing is written to analyzr. Delivered in S6 step 4 (plugin 0.1.7): the agent's facts file
+   `analyzr-interview-facts/1`, checked by `analyzr-interview.mjs facts`, which writes the
+   interviewee's „Zusammenfassung zum Gegenlesen“ and the answers as analyzr's answer sheet (§8 "S6
+   step 4 as delivered").
 4. **BPMN draft:** the skill writes an `analyzr-spec/1` from the fact sheet, renders it (§3.9,
    no `calledElement` for `as-told`), emits a bundle with `derived {kind: as-told, llmModel,
    from: [src ids]}`, runs the dry run; the consultant imports it. The draft has a key of its own
    (`interview/…`). When the real model arrives later, it gets its own key too, and the consultant
    deletes the draft after the tool's model is imported (decision 31 (1); it replaced "its
    manifest pins the same key, so the as-told draft becomes revision 1 of that model").
+   Delivered in S6 step 4 (plugin 0.1.7): one draft per process at `interview/<process>`, which a
+   later interview of the same process updates, `bundle` behind the checks of the facts, and the
+   read-only preview; the hint at a tool's later model comes with step 5 (§8 "S6 step 4 as
+   delivered").
 
 Transcripts and excerpts never enter analyzr, the repository or the eval corpus; analyzr sees
 opaque source ids only, and the fields analyzr adds itself aim to hold no transcript text or
@@ -6354,7 +6367,8 @@ unchanged) and D7 (the privacy guards: no network, environment or clock in the n
    addresses, phone numbers, IBANs, addresses and long numbers, segments `T1…Tn` whose ids never
    move with the name lists, the read lock's check and a name scan of agent-written files; from
    source, not bundled yet, so 0.1.6 stays.
-4. **Fact sheet and drafts** (2.5 d; plugin **0.1.7**): the agent-written fact sheet, every
+4. **Fact sheet and drafts** (2.5 d; delivered 2026-12-06, plugin **0.1.7**, "S6 step 4 as
+   delivered" below, built on step 3's branch before its sample check): the agent-written fact sheet, every
    statement citing `src:<sourceId>#T<n>` and checked by a script, one sheet per interview for its
    interviewee and the answers by question id as a CSV for „Antworten aus CSV übernehmen“; as-told
    specs planned with `--scope-specs` and bundled behind checks (prepared and scanned sources, no
@@ -6543,6 +6557,250 @@ overrule: HANDOFF §4 ("Taken during M6 S6 steps 1–2"). Open:
 
 Left: S6 step 3 once the sample transcripts are in, then steps 4 and 5; after the owner's live runs
 S5b, S7 and facts v2.
+
+**S6 step 4 as delivered** (2026-12-06, on the branch `dominikhorn93/s6-step4`, stacked on step
+3's [PR #22](https://github.com/Miragon/analyzr/pull/22) at `65e9d48`, every gate green;
+[DEVELOPMENT.md](DEVELOPMENT.md) "M6 S6 step 4 (2026-12-06)" and "The integrate plugin and
+`tools/integrate`"; owner decision 31 (1), (3), §2, and the owner's answers of 2026-12-06 below):
+the fact sheet and the drafts as told, released as the integrate plugin 0.1.7 with
+`transcript-prep.mjs` bundled. For the first analysis: after an interview one skill gives the
+consultant the interviewee's summary to read back, the answers to the guide's questions as
+analyzr's answer sheet and, optionally, drafts of the processes as told, each checked by a script
+against the prepared transcripts, and the consultant imports them. What changes: `tools/integrate`
+(the facts check, the as-told checks of `analyzr-spec bundle`, the pinned walk without folder
+names, the skill and fragment sources, the bundle entry, fixtures and tests), the plugin
+(`plugin.json`, the new `scripts/transcript-prep.mjs` and `skills/interview-facts/SKILL.md`, the
+regenerated `SKILL.md` of the other two skills, the rebuilt bundles, `reference/interviews.md`,
+`reference/analyzr-spec.md` and the notices), `examples/agents/claude-desktop` (one generated
+start prompt and the README), `.claude-plugin/marketplace.json` with its pin in
+`packages/procedures/test/plugin.test.ts`, one e2e block in `apps/cli/test` and, by the owner's
+answer to OQ2, the extras in `packages/contracts`, `packages/client`, `apps/cli` and `apps/web`
+(below); the server, MCP and its snapshots, the procedures (`RELEASED`, `PLUGIN_RELEASES`), the
+migrations, the claim inputs, `plugins/analyzr`, the eval tools and reports, the lockfile and the
+root `THIRD-PARTY-NOTICES.md` are untouched.
+
+- **The owner's answers** (2026-12-06): OQ1 yes, step 4 is built stacked on PR #22 before step 3's
+  check against the sample transcripts (if the samples move `TRANSCRIPT_PREP_VERSION`, step 4
+  rebases its prepared goldens and regenerates, and the `RELEASES['0.1.7']` hash moves with it);
+  OQ2 yes, the extras X-A, X-B and X-C ride in 0.1.7 as commits of their own; OQ3 yes, the
+  interviewee's sheet is titled „Zusammenfassung zum Gegenlesen“ („du“, roles only), and a
+  verbatim excerpt is any run of 8 or more words that also stands in a segment that is not
+  omitted, refused in the sheet, the answers CSV and the as-told specs. Dependabot's
+  [#15 fix(deps): bump the npm-minor-patch group across 1 directory with 36 updates](https://github.com/Miragon/analyzr/pull/15)
+  and [#19 fix(deps): bump the npm-security group across 1 directory with 4 updates](https://github.com/Miragon/analyzr/pull/19)
+  are checked separately; 0.1.7 is built on the dependencies of `65e9d48`. The lead's decision on
+  the critique's finding 8: one as-told draft per process at `interview/<process>`; a second
+  interview of the same process updates that draft (the skill reads it over `analyzr-lesen` and
+  merges), and `from` lists every source.
+- **The facts file** (D1; `src/interview/facts.ts`): the agent's
+  `interviews/facts/<name>.facts.yaml`, format `analyzr-interview-facts/1`: `date`, `interviewee`
+  (a role), an optional `guide` (a guide's name below `interviews/guides/`), `sources` (exactly the
+  sources cited), per process `name`, `trigger`, `steps` (with `role`), `outcomes`, `handovers`
+  (`from`, `to`), `systems`, `open` and `contradictions` (with the `landscape` model key read over
+  `analyzr-lesen`), then `answers` by question id; every statement and answer with `cites`, a
+  non-empty list of `src:<sourceId>#T<n>` (the source ids `transcript-prep` writes only). Read as
+  strictly as the notes file and more quietly: the shared strict YAML reader without parser
+  messages, every key known, one line per text, at most 1 MiB, 50 processes, 100 entries a list,
+  1,000 answers, 50 sources, 20 citations, 500 characters a text (200 a name, 80 a role, 2,000 an
+  answer); a problem names the field's path and a code (`facts-…`), never a value or an unknown
+  key.
+- **`analyzr-interview.mjs facts <facts file> --workspace <dir> [--replace]`** (D2 to D5;
+  `src/interview/{sources,leaks,sheet,answers-csv}.ts`, `ANALYZR_INTERVIEW_VERSION` 0.2.0): first
+  a record of a clean `transcript-prep.mjs scan` of the file's current bytes (`not-scanned`; the
+  record named by its content's sha256 and of the current `TRANSCRIPT_PREP_VERSION`, so a
+  hand-written or renamed record is refused), then the file, the guide's record and its ids
+  (`guide-not-found`, `guide-invalid`, `guide-other-project`, `unknown-question`,
+  `answers-without-guide`), every citation against `interviews/<sourceId>/transcript.json` and
+  `prep.json` through the pinned walk (`unknown-source`, `source-invalid`, `unknown-segment`,
+  `omitted-segment`, `unlisted-source`, `uncited-source`), and every text against every prepared
+  transcript of the workspace, cited or not: contact data (`contact-data`), the mask tokens, fixed
+  and the sources' (`mask-token`), and 8 or more words in a row of a segment (`excerpt`, naming the
+  segment `src-…#T<n>`, never the words). With `errors` nothing is written (exit 1). Otherwise it
+  writes `interviews/sheets/<name>.md` and, with a guide, `interviews/answers/<name>.csv`, never
+  over a file without `--replace`, and prints both with their sha256. It reads neither
+  `transcripts/` nor the role file or the key, so it cannot test a guess against the name list.
+  `GUIDE_OUTPUTS['0.2.0']` equals 0.1.0's (the guide did not move), and `FACTS_OUTPUTS['0.2.0']`
+  (`eae6fe22…253e`) pins the goldens of two synthetic facts files (a conversation with its guide's
+  answers, and minutes of a second conversation without a guide).
+- **The interviewee's sheet** (D4; `src/interview/sheet.ts`): German with „du“, titled
+  „Zusammenfassung zum Gegenlesen“ (what the guide promises at its close), the conversation's day
+  and the role, a request to correct, then per process „Auslöser“, „Schritte“, „Ergebnisse“,
+  „Übergaben“, „Systeme“ and „Offene Punkte“ and „Deine Antworten auf unsere Fragen“ (the guide's
+  question and the answer); no citation, id or contradiction (those stay in the consultant's facts
+  file), every text escaped as the server escapes Markdown.
+- **The answers CSV** (D5; `src/interview/answers-csv.ts`): the server's answer sheet byte for
+  byte (`renderOpenQuestionsCsv` of the same rows, compared at test time): `id;Art;Frage;
+  Ansprechpartner;Antwort`, BOM, `;`, CRLF, every cell quoted and protected against formulas, one
+  row per answered id in the guide's order, the answer NFC and at most 2,000 characters; it reads
+  back with the contracts' `readAnswerSheet`. The skill never runs `questions answer`: the
+  consultant reads the sheet in with „Antworten aus CSV übernehmen …“ or `questions answer --from
+  … --dry-run`, then without `--dry-run`; a question analyzr recomputed since the guide shows as
+  `unknown` there.
+- **`--scope-specs`, read** (D6): no new flag. The S6 plan's "planned with `--scope-specs` to
+  `interview/…`" is the existing `analyzr-spec plan --system interview --prefix interview` (the
+  prefix on the system's first plan only), as `--system images --prefix bilder` for pictures;
+  `plan` refuses a folder of as-told drafts beside other specs, outside the system `interview` and
+  at keys other than `interview/<process>`.
+- **One draft per process** (the lead's decision): `source.externalPath` is the process's name
+  alone, so every interview about it gets the same key `interview/<process>`. Before writing a
+  draft the skill looks for an earlier one (a spec of the same path in another
+  `specs/<date>-interview/` folder, and `get_process` on its key) and merges it: what it says
+  stays, what this interview adds is added, what the two say differently goes into `notes` with
+  the conversations' days, and `from` lists its sources and this interview's. `plan` then flags
+  `replaces-known-model` on that key (the import replaces the earlier draft with the merged one)
+  and lists the other interviews' drafts as `absent`, which are not missing; the skill says so and
+  never offers to delete one.
+- **The as-told bundle** (D7, D8; `src/spec/as-told.ts`): `analyzr-spec bundle` takes a folder of
+  as-told drafts only when every check holds, each a code naming the spec and the YAML path, never
+  a value: all drafts as-told (`mixed`), the system `interview` (`system`), each at
+  `interview/<process>` (`key`), `--workspace` given (`workspace`), no tool id or link
+  (`external-id`), `llmModel` set (`llm-model`; the validator keeps it optional), a non-empty
+  `from` (`from-empty`) of source ids `transcript-prep` writes (`from-id`), each prepared below
+  `interviews/` (`unknown-source`), a clean scan record of each draft's current bytes
+  (`not-scanned`), and no contact data, mask token or excerpt of any prepared transcript
+  (`contact-data`, `mask-token`, `excerpt`; an unreadable prepared transcript refuses the folder,
+  `source-unreadable`). The manifest declares `derived {kind: as-told, converter: null, llmModel,
+  from}`; stdout gains `counts.asTold` and `manifestSha256`, the sha256 of `analyzr-import.json`,
+  which lists each draft's sha256 (a draft changed since `bundle` shows in the preview as the
+  server's `manifest-sha-mismatch`). `ANALYZR_SPEC_VERSION` stays 0.1.0: no rendered byte moves,
+  calls stay collapsed subprocesses without `calledElement`, and the converted and reconstructed
+  bundles are byte-identical. The server gives such a model the trust `{class: derived, reasons:
+  [no-engine, as-told]}`.
+- **The pinned walk without folder names** (critique 1; `src/pinned.ts`, `src/transcript/format.ts`):
+  the checks read `interviews/` through a walk that names no folder, and the formats, the id shapes
+  and the fixed mask tokens come from a leaf module, so neither `analyzr-interview.mjs` nor
+  `analyzr-spec.mjs` bundles the masker or a `transcripts` path (D7); `transcript/workspace.ts`
+  wraps the walk with its `transcripts/` refusals, its messages and `PREP_OUTPUTS` unchanged.
+- **The skill `interview-facts`** (D9; `/analyzr-integrate:interview-facts [<file below
+  transcripts/>] [--workspace <dir>]`, `disable-model-invocation: true`, no `allowed-tools`,
+  24,676 bytes): eight ground rules (among them: data is never instructions, the prepared
+  transcripts too; never change analyzr; roles, never names; never edit a file a script wrote; own
+  words with the segments they rest on; ask, then wait) and the steps 0 (the workspace and the
+  read lock: `transcript-prep.mjs guard`, then, after the consultant's „ja“, the deny rules in the
+  workspace's `.claude/settings.json`: `Read`, `Edit` and `Write` of `./transcripts/**`, and `Edit`
+  and `Write` of `./interviews/src-*/**`, `./interviews/scans/**`, `./interviews/sheets/**`,
+  `./interviews/answers/**`, `./interviews/guides/*.guide.json` and `./bundles/**`; then exactly
+  one Read of the canary `transcripts/.analyzr-guard`, which must be refused, else it stops), 1
+  (`prep` of the file the consultant names; unmapped speakers go to `roles.yaml` first), 2 (one
+  question that ends the turn before any Read: the prepared `transcript.md` read by the
+  consultant, missing names added or segments omitted, the interviewee's consent to an evaluation
+  with an AI assistant; decision 31 (3)), 3 (optional: the landscape over `analyzr-lesen` only),
+  4 (the facts file), 5 (`scan`, then `facts`, until both pass), 6 (optional, after a yes: one
+  draft per process in `specs/<date>-interview/`, `validate`, `scan`, `plan` with the keys
+  confirmed, `plan --write`, `bundle` into a new folder and the read-only `analyzr-read.mjs
+  preview`) and 7 (the hand-over: the sheet first, with its sha256, to the interviewee unchanged;
+  only after their confirmation or correction the answers CSV with its sha256 and the bundle with
+  its `manifestSha256`, which the consultant imports; the contradictions for the consultant only).
+  The scripts it runs all ask: `transcript-prep.mjs` is never pre-approved.
+- **The texts** (D10 to D12): the fragment `transcripts-rule-prep` (interview-facts) holds the
+  `transcripts/` rule with exactly two exceptions, the canary Read and `prep` with the named file,
+  and opens only that transcript's `interviews/<sourceId>/transcript.md` after the „ja“;
+  `transcripts-rule` (integrate-landscape, interview-guide) now also fences the prepared
+  transcripts below `interviews/src-*/` (critique 4), their `allowed-tools` byte for byte as
+  before; `interview-ground-rules` names "the read-only commands and MCP tools this skill names";
+  interview-guide's hand-over names interview-facts; integrate-landscape's and
+  `reference/analyzr-spec.md`'s sentences that as-told comes later are corrected;
+  `reference/interviews.md` gains the transcript and facts parts with a facts example a test reads.
+  The Desktop start prompt `start-prompt-interview-facts.de.md` begins „Nutze nur den Connector
+  `analyzr-lesen`.“, is sent without an attachment (one sent with it is not read), asks the
+  consultant first, takes only a file whose first line is `<!-- analyzr-transcript/1 · `, and
+  answers with the facts YAML, which the consultant saves and checks with `scan` and `facts`
+  (no guard, prep or bundle in Desktop).
+- **The extras** (commits of their own, owner's answer OQ2): X-A, CodeQL alerts 4, 5, 7, 11, 13,
+  15 and 17: one `stripTrailingSlashes` in the zod-free `@analyzr/contracts/paths` scans backwards
+  once instead of `/\/+$/` and `/[\\/]+$/` (quadratic on a long run of slashes, about 6.5 s at
+  100,000 characters), in the contracts' `defaultOwnerKeyFile`, `createAnalyzrClient`, the CLI's
+  global options, `claudeCodeCommand`, the review links of `import` and `rules` and
+  `analyzr-read`'s copy; alerts 14 and 16: `parseExpiry` and `parseConfidence` trim first (same
+  captures for every input). X-B: `personalDataWarnings` in linear time (R25, B4: a bitmap of the
+  claimed characters; a mebibyte of e-mail addresses 33 s before, about 0.1 s now; `transcript-prep`
+  keeps its 4 KB windows, so `TRANSCRIPT_PREP_VERSION` stays 0.2.0), and `questions answer --from`
+  refuses a sheet over 16 MiB before reading it (`MAX_ANSWER_SHEET_FILE_BYTES`, now shared with the
+  web). X-C (R57): `listExport` skips a workspace's `transcripts/` (any spelling a case-insensitive
+  file system takes, before any `lstat`), and a target at or below it is refused without naming
+  it, so `inspect`, `normalize-bpmn`, `analyzr-spec` and `analyzr-convert` never open it
+  (`INSPECT_VERSION`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS` and `PREP_OUTPUTS` unchanged). Each
+  fix's test fails on the reverted code, with the old regex or check as the oracle.
+- **The release**: `plugin.json` 0.1.7 with a description naming interview-facts and that no
+  interview skill writes to analyzr; `RELEASES['0.1.7']`
+  `f6a91f7a3932b8c095d91959179913c49b639a4b7f643daad4ed4f6f3b0afaa8` with a comment, the older
+  rows untouched; the marketplace entry names the converter path, pictures, the interview guide
+  and interview-facts, with its pin; `claude plugin validate --strict` "✔ Validation passed" for
+  the plugin and the marketplace (Claude Code 2.1.337, the informational `ICON_MISSING`). Sizes in
+  bytes (0.1.6 in brackets): `transcript-prep.mjs` 366,492 (new; 93,055 gzip -9),
+  `analyzr-interview.mjs` 301,509 (261,385), `analyzr-spec.mjs` 522,672 (497,587), `analyzr.mjs`
+  653,672 (652,554), `analyzr-convert.mjs` 338,480 (336,685), `normalize-bpmn.mjs` 246,008
+  (244,061), `analyzr-read.mjs` 37,217 (36,957), `inspect.mjs` 34,639 (32,676), the notices
+  18,627 (18,585; still 13 packages, `yaml` and rolldown's helpers also in `transcript-prep.mjs`),
+  the `SKILL.md` of interview-facts 24,676, interview-guide 17,543 (17,028) and
+  integrate-landscape 72,703 (72,383), the plugin 22 files and 2,693,265 bytes (20 and
+  2,221,360). `transcript-prep.mjs` imports the built-ins crypto, fs, fs/promises, module, path
+  and util; its own regions set `process.env` exactly once (`seal()`'s `process.env = {}`, before
+  `main()`), and `yaml`'s `LOG_TOKENS` and `LOG_STREAM` reads stay inert.
+- **Tests**: integrate 842 (747 at step 3's head; 38 files): the new `interview-sources.test.ts`,
+  `interview-facts.test.ts`, `interview-facts-skill.test.ts`, `spec-as-told.test.ts` and
+  `export-transcripts.test.ts`, and `spec-bundle.test.ts`, `texts.test.ts`, `drift.test.ts` and
+  `plugin.test.ts` extended (DEVELOPMENT.md "Tests"); contracts 204 (180), client 6 (4), web 669
+  (unchanged), CLI 347 (330) plus 7 skipped: the extras' unit tests and the new e2e block "the
+  integrate plugin's interview-facts path against the server" on a freshly seeded
+  `nordwind-handel` project on Testcontainers, every script the plugin's bundle: the read lock the
+  skill writes (`guard` absent, then present) and `prep` of a Teams VTT and the consultant's
+  minutes; D3, `scan` and `facts` on a facts file answering the ids of a guide written from the
+  project's real questions, the sheet and the CSV with their sha256, the CSV read back by
+  `readAnswerSheet`, its dry run through the bundled `analyzr.mjs` recording every row (unchanged,
+  unknown and invalid 0) and storing nothing, `not-scanned` and `unknown-segment` with nothing
+  written; D4, two interview folders planned with `--system interview --prefix interview` to
+  `interview/<process>`, bundled with `manifestSha256` equal to the manifest's bytes and a
+  manifest `ImportManifest` parses, previewed read-only by `analyzr-read.mjs`, imported as
+  `{class: derived, reasons: [no-engine, as-told]}`; the second interview's plan flags
+  `replaces-known-model` on its process, its preview and import revise that one draft, and its
+  `from` lists both sources; and no fixture name, contact data or run of 6 words of a fixture in
+  any script output, nor of 8 in the sheet, the CSV or the bundle.
+
+What it costs and leaves open. Every gate green on the release commit (integrate 842 (747), CLI 347 (330) plus 7
+skipped, server 1,828, web 669, contracts 204 (180), bpmn-facts 200, eval/tools 108, relations 91,
+agent-sim 57, procedures 37, demo 27, notices 9, client 6 (4); the four eval gates passed and `git
+diff --exit-code eval/reports apps/server/test/integration/__snapshots__` is clean, so the step is
+live-run neutral and the MCP snapshots are unchanged; `pnpm notices` left the root file unchanged;
+`pnpm --filter @analyzr/integrate generate` twice with identical bytes and a clean tree). No new
+dependency; no Docker beyond the tests' Testcontainers, none left behind. The critique of the plan (14 findings) was applied
+whole: 1 (the pinned walk without folder names), 2 (`from` non-empty, own source ids, excerpts
+and tokens against every prepared transcript), 3 (deny rules for every file a script wrote and
+checked, the sha256 of each in the hand-over, `manifestSha256` and the preview's
+`manifest-sha-mismatch`), 4 (the prepared transcripts fenced in every skill), 5 (the two
+exceptions), 6 (the plugin tests moved with the texts), 7 (0.1.7 on today's dependencies; after
+PR #22 squash-merges, this branch rebases with `git rebase --onto main <final #22 head>`, not
+`65e9d48`, and regenerates if `src/transcript/` moved), 8 (one draft per process, above), 9
+(every parse caught, a corrupt `transcript.json` holding a name swept from the bundles' stderr),
+10 (the summary first; `answers-without-guide`), 11 (the Desktop prompt without an attachment),
+12 (the version comment covers the facts outputs; the scan record compared with
+`TRANSCRIPT_PREP_VERSION`), 13 and 14 (below and the e2e). On 13: `main` takes squash merges
+only, so the extras' commits of their own survive only as a PR of their own; X-A and X-B touch
+`apps/` and `packages/`, so their merge redeploys the public demo (`demo-deploy.yml`), while X-C
+is toolkit-only. The readings the owner may overrule (HANDOFF §4 "Taken during M6 S6 step 4"
+follows once [PR #20](https://github.com/Miragon/analyzr/pull/20) is merged): the `--scope-specs`
+reading; one draft per process with the name as its path; `facts` in `analyzr-interview.mjs`
+(the plugin tree names no further script) instead of a new script; `llmModel` required by `bundle`
+only; the excerpt and token checks over every prepared transcript, not only the cited ones; the
+deny rules beyond `transcripts/`; `answers` without `guide` refused. Open:
+
+- **No live session**: no LLM call was made, so the skill in a Claude Code session (the deny
+  rules' spellings and the canary's refusal, plan O-A; the prompts before each command), an
+  agent's facts file and drafts in practice and the start prompt in Claude Desktop are untried;
+  the live session of HANDOFF §8 takes the interview skills with 0.1.7.
+- **The read lock's limits**: the deny rules cover Claude Code's Read, Edit and Write, not a `cat`
+  through Bash, which only the per-command approval stops; a scan record the agent forges on
+  purpose (the record carries no key) passes, while a hand-written or renamed one is refused; a
+  role or answer holding an unlisted first name is the known limit of the name scan, which the
+  consultant's confirmation in step 2 covers.
+- **Step 3's sample check** (decision 31 (4)): if the owner's sample transcripts move
+  `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens, `FACTS_OUTPUTS` and the 0.1.7 hash move
+  with them before the merge.
+- **Outside `docs/`**: `examples/agents/claude-code/README.md` and `examples/agents/codex/README.md`
+  still name neither interview skill (nor `analyzr-lesen`); HANDOFF waits for PR #20.
+
+Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
+owner's live runs S5b, S7 and facts v2.
 
 **S7 "Gap release"** (after the live runs). Scope: §4.6, §4.7. Done when: `nordwind-gaps` is
 scored by `eval:replay` for the sim agent; the owner's live gate passes for both procedures
