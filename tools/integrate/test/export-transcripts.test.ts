@@ -147,6 +147,48 @@ describe('foldedName and inTranscripts', () => {
     expect(foldedName('transcripts:stream')).toBe('transcripts');
     expect(foldedName('Ma\u0308rz')).toBe('m\u00e4rz');
     expect(foldedName('transcript')).not.toBe('transcripts');
+    // round 5: the checks' shared fold, wider than a file system, towards the protected name
+    for (const name of [
+      '\uff54\uff52\uff41\uff4e\uff53\uff43\uff52\uff49\uff50\uff54\uff53',
+      '\uff34\uff32\uff21\uff2e\uff33\uff23\uff32\uff29\uff30\uff34\uff33',
+      'trans\u00adcripts',
+      'transcripts\u200b',
+      'transcripts\uff1ax',
+    ]) {
+      expect(foldedName(name), name).toBe('transcripts');
+    }
+    expect(
+      foldedName(
+        '\uff41\uff4e\uff41\uff4c\uff59\uff5a\uff52\uff0d\uff57\uff4f\uff52\uff4b\uff53\uff50\uff41\uff43\uff45\uff0e\uff4a\uff53\uff4f\uff4e',
+      ),
+    ).toBe('analyzr-workspace.json');
+    for (const name of ['GRO\u1e9eE', 'gro\u00dfe', 'GROSSE'])
+      expect(foldedName(name), name).toBe('grosse');
+  });
+
+  it('take a fullwidth transcripts/ of a workspace for its transcripts/ (round 5)', async () => {
+    const w = await leakyWorkspace();
+    await mkdir(
+      path.join(w.ws, '\uff54\uff52\uff41\uff4e\uff53\uff43\uff52\uff49\uff50\uff54\uff53'),
+    );
+    expect(
+      inTranscripts(
+        path.join(
+          w.ws,
+          '\uff54\uff52\uff41\uff4e\uff53\uff43\uff52\uff49\uff50\uff54\uff53',
+          'x.vtt',
+        ),
+      ),
+    ).toBe(true);
+    const listed = await listExport(w.ws);
+    expect(
+      listed.files.some((f) =>
+        /\uff54\uff52\uff41\uff4e\uff53\uff43\uff52\uff49\uff50\uff54\uff53|transcripts/u.test(
+          f.path,
+        ),
+      ),
+    ).toBe(false);
+    expect(listed.transcripts).toBe(2);
   });
 
   it('fold a name in linear time, however many dots and spaces it holds (SEC-3)', async () => {

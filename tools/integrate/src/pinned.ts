@@ -15,7 +15,7 @@
  * module holds no path of a folder it never opens (D7).
  */
 import { createHash } from 'node:crypto';
-import { constants, lstatSync, realpathSync, statSync, type Stats } from 'node:fs';
+import { constants, lstatSync, statSync, type BigIntStats, type Stats } from 'node:fs';
 import { mkdir, open } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -283,25 +283,38 @@ export async function writeHere(
 
 /**
  * The segments of `input` (made absolute) below the workspace as written, not resolved: the
- * first prefix of the path whose real path is the workspace ends the part that may run through
- * links (`/var` → `/private/var`), and what follows is walked folder by folder. `null` when no
- * prefix is the workspace (the path reaches it only through a link inside it, or not at all).
+ * first prefix of the path that is the workspace's folder (the same device and inode, links
+ * followed) ends the part that may run through links (`/var` → `/private/var`), and what follows
+ * is walked folder by folder. `null` when no prefix is the workspace (the path reaches it only
+ * through a link inside it, or not at all) or a prefix cannot be looked up (it does not exist).
+ * One walk down from the root, one `stat` per prefix, each found by position (round 5,
+ * LEX-CUBIC: a `realpath` of every prefix looked up every folder above it again, cubic in the
+ * depth).
  */
 export function lexicalBelow(workspace: string, input: string): string[] | null {
+  let ws: BigIntStats;
+  try {
+    ws = statSync(workspace, { bigint: true });
+  } catch {
+    return null;
+  }
   const absolute = path.resolve(input);
-  const root = path.parse(absolute).root;
-  const parts = absolute
-    .slice(root.length)
-    .split(path.sep)
-    .filter((p) => p !== '');
-  for (let i = 0; i <= parts.length; i++) {
-    let real: string;
+  const { root } = path.parse(absolute);
+  for (let end = root.length; ;) {
+    let here: BigIntStats;
     try {
-      real = realpathSync(path.join(root, ...parts.slice(0, i)));
+      here = statSync(absolute.slice(0, end), { bigint: true });
     } catch {
       return null;
     }
-    if (real === workspace) return parts.slice(i);
+    if (here.dev === ws.dev && here.ino === ws.ino) {
+      return absolute
+        .slice(end)
+        .split(path.sep)
+        .filter((p) => p !== '');
+    }
+    if (end >= absolute.length) return null;
+    const sep = absolute.indexOf(path.sep, end === root.length ? end : end + 1);
+    end = sep === -1 ? absolute.length : sep;
   }
-  return null;
 }

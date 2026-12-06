@@ -1855,4 +1855,85 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       ]);
     }, 60_000);
   });
+
+  describe('round 5 of the review', () => {
+    it('refuses a draft whichever of ẞ, ß, SS and ss the transcript and the draft write, a fullwidth copy, and fullwidth contact data and tokens (EXC-SZ, NFKC)', async () => {
+      const w = await asToldWorkspace({ transcripts: true });
+      const id = 'src-2026-11-06-01';
+      const notes = path.join(w.ws, 'transcripts', 'notes', '2026-11-06-wareneingang.txt');
+      await writeFile(
+        notes,
+        'Mitschrift Wareneingang (eigene Notizen)\n\nWICHTIG: DIE GROẞE PALETTE KOMMT IMMER ZUERST AN DIE RAMPE.\n',
+      );
+      const prepared = await transcriptPrep([
+        'prep',
+        notes,
+        '--workspace',
+        w.ws,
+        '--format',
+        'notes',
+        '--source-id',
+        id,
+      ]);
+      expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+      const fullwidth = (text: string): string =>
+        [...text]
+          .map((c) => {
+            const cp = c.codePointAt(0) ?? 0;
+            return cp >= 0x21 && cp <= 0x7e ? String.fromCodePoint(cp + 0xfee0) : c;
+          })
+          .join('');
+      const drafts = [
+        // the minutes write ẞ, the draft ß
+        await w.write(
+          'v',
+          'palette.spec.yaml',
+          asToldSpec('Wareneingang', {
+            externalPath: 'Palette',
+            from: [id],
+            documentation: 'Die große Palette kommt immer zuerst an die Rampe.',
+          }),
+        ),
+        // the golden transcript writes „großen“ (T12), the draft „GROẞEN“
+        await w.write(
+          'v',
+          'abweichungen.spec.yaml',
+          asToldSpec('Inventur', {
+            externalPath: 'Abweichungen',
+            documentation: 'prüft vor allem die GROẞEN Abweichungen und gibt die Korrekturen frei.',
+          }),
+        ),
+        // T6 in fullwidth letters
+        await w.write(
+          'v',
+          'rampe.spec.yaml',
+          asToldSpec('Wareneingang', {
+            externalPath: 'Rampe',
+            documentation: fullwidth(
+              'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.',
+            ),
+          }),
+        ),
+        await w.write(
+          'v',
+          'avis.spec.yaml',
+          asToldSpec('Inventur', {
+            externalPath: 'Avis',
+            documentation: 'Avis an lager＠nordwind-handel.example, Rückfrage an ［Person］.',
+          }),
+        ),
+      ];
+      await w.scan(...drafts);
+      const specs = w.folder('v');
+      const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+      expect(leaksOf(err, 'as-told')).toEqual([
+        ['abweichungen.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T12`],
+        ['avis.spec.yaml', 'processes[0].documentation', 'contact-data', undefined],
+        ['avis.spec.yaml', 'processes[0].documentation', 'mask-token', undefined],
+        ['palette.spec.yaml', 'processes[0].documentation', 'excerpt', `${id}#T2`],
+        ['rampe.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+      ]);
+      expect(existsSync(path.join(w.ws, 'bundles', 'b'))).toBe(false);
+    }, 60_000);
+  });
 });

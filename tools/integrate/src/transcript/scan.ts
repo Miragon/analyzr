@@ -29,7 +29,8 @@ import path from 'node:path';
 
 import { Lexer } from 'yaml';
 
-import { isInside, resolvedPath } from '../guards.ts';
+import { visible } from '../fold.ts';
+import { isInsideResolved, resolvedPath } from '../guards.ts';
 import { readScanRecord, SCAN_RECORD_NAME, scanRecordOf, type ScanRecord } from '../scan-record.ts';
 import { decodeUtf8, parseStrictYaml } from '../yaml.ts';
 
@@ -100,22 +101,27 @@ const OWN_IDS =
   /(?<![\p{L}\p{N}])src-[0-9a-f]{12}(?![\p{L}\p{N}])|#T[1-9]\d{0,4}(?![\p{L}\p{N}])/gu;
 
 /**
- * The invisible characters a string of the agent's loses before the check: Unicode's format
- * characters (Cf, as `prep` drops them from a transcript) and its default-ignorable code points,
+ * The check of a role file's `index` (prose) and `roles` (identifiers, `namedCheck`). A string of
+ * the agent's is read as a reader sees it (`../fold.ts` `visible`): without invisible characters,
  * which also hold letters (the Hangul fillers U+115F, U+1160, U+3164, U+FFA0) that would split or
- * change a word unseen (round 4, the sweep of EXC-VS); a mark among them is dropped by the name
- * key anyway.
+ * change a word unseen (round 4, the sweep of EXC-VS), in NFKC, so fullwidth letters and the long
+ * s are the letters they show („Ｍｕｓｔｅｒｍａｎｎ“, „Muſtermann“; round 5), and in NFC, as the
+ * masker reads the transcripts (a name the role file writes with a compatibility character, „ǅ“,
+ * is found as written). The case stays: the matcher folds it itself (`labels.ts` `nameKey`, `ẞ`
+ * as `ss`) and matches name parts with a capital.
  */
-const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
-
-/** The check of a role file's `index` (prose) and `roles` (identifiers, `namedCheck`). */
 export function nameCheck(index: TermIndex, roles: Roles): NameCheck {
   const named = namedCheck(roles);
+  const holds = (reading: string): boolean => {
+    const s = reading.replace(OWN_IDS, ' ');
+    return index.find(s).length > 0 || identifiers(s).some(named);
+  };
   return (text) => {
-    // (without invisible characters: „Kowal\u00adski“ and „Kowal\u3164ski“ are „Kowalski“)
-    const s = text.replace(INVISIBLE, '').normalize('NFC').replace(OWN_IDS, ' ');
-    if (index.find(s).length > 0) return true;
-    return identifiers(s).some(named);
+    // („Kowal\u00adski“, „Kowal\u3164ski“ and „Ｋｏｗａｌｓｋｉ“ are „Kowalski“)
+    const compatible = visible(text);
+    if (holds(compatible)) return true;
+    const canonical = visible(text, 'NFC');
+    return canonical !== compatible && holds(canonical);
   };
 }
 
@@ -170,9 +176,11 @@ async function filesOf(workspace: string, targets: readonly string[]): Promise<S
       'scan reads *.facts.yaml below interviews/facts/ and *.spec.yaml, *.spec.yml or *.spec.json below specs/, nothing else',
     );
   const linked = () => new Refusal('link', 'a file or folder to scan is a symbolic link');
+  // (the roots resolved once, not per target: each walk is a lookup per folder of a deep path)
+  const roots = ROOTS.map((r) => ({ ...r, real: resolvedPath(path.join(workspace, ...r.folder)) }));
   for (const target of targets) {
     const real = resolvedPath(target);
-    const root = ROOTS.find((r) => isInside(real, path.join(workspace, ...r.folder)));
+    const root = roots.find((r) => isInsideResolved(real, r.real));
     if (root === undefined) throw outside();
     const segments = lexicalBelow(workspace, target);
     if (segments === null || !root.folder.every((s, i) => segments[i] === s)) throw linked();

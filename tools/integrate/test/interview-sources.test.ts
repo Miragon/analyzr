@@ -802,7 +802,8 @@ describe('the excerpt check folds both sides alike (round 4, EXC-VS)', () => {
       'morgen',
       '7',
     ]);
-    expect(wordsOf('Café caf\u0065\u0301 ①')).toEqual(['café', 'café', '①']);
+    // (round 5: NFKC reads the circled digit as its digit)
+    expect(wordsOf('Café caf\u0065\u0301 ①')).toEqual(['café', 'café', '1']);
     // a stray accent between the words of the segment splits no run of the agent's
     expect(found(RUN, `Die Kartons gehen \u0301 jeden Morgen um sieben raus.`)).toBe('src-ab12#T1');
     const tokens = maskTokens([]);
@@ -810,6 +811,112 @@ describe('the excerpt check folds both sides alike (round 4, EXC-VS)', () => {
     expect(holdsMaskToken('Rückfrage an [Tele\ufe0ffon]', tokens)).toBe(true);
     expect(holdsMaskToken('Rückfrage an [Pers\u3164on]', tokens)).toBe(true);
     expect(holdsMaskToken('Rückfrage an die Disposition', tokens)).toBe(false);
+  });
+});
+
+describe('the leak checks share one fold: ẞ, ß, SS and ss alike, compatibility forms as their letters (round 5)', () => {
+  /** Where `text` repeats a run of the one segment `segment`, or `null`. */
+  const found = (text: string, segment: string): string | null => {
+    const c = new ExcerptCheck([{ path: 'p', text }]);
+    c.visit(source([segment]));
+    return c.found.get('p') ?? null;
+  };
+  const SPOKEN = [
+    'WICHTIG: DIE GROẞE PALETTE KOMMT IMMER ZUERST AN DIE RAMPE.',
+    'Wichtig: Die große Palette kommt immer zuerst an die Rampe.',
+    'Wichtig: Die grosse Palette kommt immer zuerst an die Rampe.',
+    'WICHTIG: DIE GROSSE PALETTE KOMMT IMMER ZUERST AN DIE RAMPE.',
+  ];
+
+  it('finds a run whether the segment or the copy writes ẞ, ß, SS or ss (EXC-SZ)', () => {
+    for (const segment of SPOKEN) {
+      for (const copy of SPOKEN) {
+        expect(found(copy.slice('Wichtig: '.length), segment), `${segment} | ${copy}`).toBe(
+          'src-ab12#T1',
+        );
+      }
+    }
+    expect(wordsOf('GROẞE große GROSSE grosse Große')).toEqual([
+      'grosse',
+      'grosse',
+      'grosse',
+      'grosse',
+      'grosse',
+    ]);
+  });
+
+  it('finds a mask token written with ẞ or in fullwidth brackets', () => {
+    const tokens = maskTokens([{ tokens: ['[Großkunden]'] }]);
+    for (const text of [
+      'Rückfrage an [GROẞKUNDEN].',
+      'Rückfrage an [Großkunden].',
+      'Rückfrage an [GROSSKUNDEN].',
+      'Rückfrage an [grosskunden].',
+      'Rückfrage an ［Großkunden］.',
+      'Rückfrage an ［Person］.',
+      'Rückfrage an ﹇Ｐｅｒｓｏｎ﹈.',
+      'Rückfrage an [ＴＥＬＥＦＯＮ].',
+    ]) {
+      expect(holdsMaskToken(text, tokens), text).toBe(true);
+    }
+    expect(holdsMaskToken('Rückfrage an die Großkunden.', tokens)).toBe(false);
+    // the segment's own token stays out of its words in either spelling
+    expect(segmentWordsOf('Rückfrage an [GROẞKUNDEN] zur Rampe', tokens)).toEqual([
+      'rückfrage',
+      'an',
+      'zur',
+      'rampe',
+    ]);
+  });
+
+  it('finds a fullwidth copy of a segment, and a copy of a fullwidth segment (NFKC)', () => {
+    const segment = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.';
+    const fullwidth = [...segment]
+      .map((c) => {
+        const cp = c.codePointAt(0) ?? 0;
+        return cp >= 0x21 && cp <= 0x7e ? String.fromCodePoint(cp + 0xfee0) : c;
+      })
+      .join('');
+    expect(fullwidth).not.toBe(segment);
+    expect(found(fullwidth, segment)).toBe('src-ab12#T1');
+    expect(found(segment, fullwidth)).toBe('src-ab12#T1');
+    // the long s and a ligature as their letters
+    expect(
+      found(
+        'Die Ware geht ſofort zurück an die Spedition, ohne Umweg.',
+        'Die Ware geht sofort zurück an die Spedition, ohne Umweg.',
+      ),
+    ).toBe('src-ab12#T1');
+    expect(
+      found(
+        'Wir ﬁnden die Ware immer direkt an der Rampe vor.',
+        'Wir finden die Ware immer direkt an der Rampe vor.',
+      ),
+    ).toBe('src-ab12#T1');
+  });
+
+  it('finds contact data in fullwidth forms', () => {
+    expect(contactDataIn('Avis an lager＠nordwind-handel.example')).toEqual(['email']);
+    expect(
+      contactDataIn('Avis an ｌａｇｅｒ＠ｎｏｒｄｗｉｎｄ－ｈａｎｄｅｌ．ｅｘａｍｐｌｅ'),
+    ).toEqual(['email']);
+    expect(contactDataIn('Avis telefonisch unter ０１７１ １２３４５６７')).toEqual(['phone']);
+    expect(contactDataIn('IBAN ＤＥ８９ ３７０４ ００４４ ０５３２ ０１３０ ００')).toEqual([
+      'iban',
+    ]);
+    expect(contactDataIn('Die Spedition schickt ein Lieferavis, ＭＡＸ. ３ Tage.')).toEqual([]);
+  });
+
+  it('stays linear on a long run of marks in the texts and the segments (P3)', async () => {
+    const marks = `Ware a${'\u0301\u0316'.repeat(250_000)} b c d e f g h`;
+    // alone well under a second; ICU sorting the run whole takes minutes
+    await within(10_000, () => {
+      const c = new ExcerptCheck([{ path: 'p', text: marks }]);
+      c.visit(source([marks]));
+      expect(c.found.get('p')).toBe('src-ab12#T1');
+      expect(contactDataIn(marks)).toEqual([]);
+      expect(holdsMaskToken(`[${marks}]`, maskTokens([]))).toBe(false);
+    });
   });
 });
 

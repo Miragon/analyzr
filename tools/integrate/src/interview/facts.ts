@@ -220,7 +220,11 @@ export function readFacts(text: string): ReadFacts {
       error(path, 'facts-type', 'must be a text');
       return null;
     }
-    const t = v.normalize('NFC').trim();
+    // (a text of more than 4 × max UTF-16 units is too long whatever NFC composes, at most four
+    // units into one character: left as written, since ICU sorts a long run of marks in
+    // quadratic time; round 5. NFC neither adds nor removes the whitespace trim cuts.)
+    const trimmed = v.trim();
+    const t = trimmed.length > 4 * max ? trimmed : trimmed.normalize('NFC');
     if (t === '') error(path, 'facts-empty', 'must not be empty');
     else if (/[\r\n\u2028\u2029]/u.test(t)) error(path, 'facts-line-break', 'one line only');
     else if (CONTROL.test(t)) error(path, 'control-characters', 'holds control characters');

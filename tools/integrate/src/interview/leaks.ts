@@ -4,10 +4,12 @@
  * numbers, IBANs; `@analyzr/contracts/personal-data`), the mask tokens of the prepared
  * transcripts (`[Person]`, `[Telefon]`, `[Lagerleitung]` …: a token in a text means a masked
  * passage was copied), and verbatim excerpts: a run of {@link EXCERPT_WORDS} or more words that
- * also stands in a prepared transcript, compared after dropping invisible characters and enclosing
- * marks, NFC, case folding and dropping punctuation ("transcripts and excerpts never enter
- * analyzr", M6 §5); both sides are folded alike before they split into words, and a word starts
- * with a letter or a digit, so an emoji's selector or keycap is no word (round 4, EXC-VS).
+ * also stands in a prepared transcript, compared after the shared fold (`../fold.ts`: invisible
+ * characters and enclosing marks dropped, NFKC, a full case fold) and dropping punctuation
+ * ("transcripts and excerpts never enter analyzr", M6 §5); both sides are folded alike before they
+ * split into words, and a word starts with a letter or a digit, so an emoji's selector or keycap
+ * is no word (round 4, EXC-VS; round 5: one fold for every check, `ẞ` as `ss`, fullwidth forms as
+ * their letters).
  * A transcript is read as one stream of words: its segments that were not omitted, in order, so a
  * run reaches across the pieces of a long turn, the paragraphs of minutes and the turns of a
  * conversation, and only an omitted segment breaks it (round 3, EXC-SEG); a run is found in the
@@ -21,6 +23,7 @@
  */
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 
+import { folded, visible } from '../fold.ts';
 import { TOKENS } from '../transcript/format.ts';
 
 import type { PreparedSource } from './sources.ts';
@@ -50,22 +53,6 @@ export interface LeakProblem {
 }
 
 /**
- * What the comparisons drop before anything else (round 4, EXC-VS): the invisible characters,
- * Unicode's format characters (Cf: a zero-width space, a soft hyphen, bidi marks, an emoji's ZWJ
- * and tags) and its default-ignorable code points (the variation selectors U+FE00–U+FE0F and
- * U+E0100–U+E01EF, so the U+FE0F of „❤️“ or „✔️“; the combining grapheme joiner U+034F; the
- * Hangul fillers), and the enclosing marks (Me: the keycap U+20E3 of „7️⃣“, which reads as „7“).
- */
-const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
-
-/**
- * `text` as the comparisons read it: without {@link IGNORED}, then NFC (so a mark that an
- * invisible character kept from its letter composes with it), case-folded.
- */
-const folded = (text: string): string =>
-  text.replace(IGNORED, '').normalize('NFC').toUpperCase().toLowerCase();
-
-/**
  * A word: a letter or a digit, then letters, marks and digits; a mark that follows no letter or
  * digit is no word of its own (a stray selector or accent never splits a run of the agent's).
  */
@@ -88,26 +75,29 @@ export function wordsOf(text: string): string[] {
 /**
  * The words of a segment of a prepared transcript: without its mask tokens (`tokens`, folded:
  * the fixed ones and those of its transcript), so a run reaches across a masked passage; any
- * other bracketed text is words like the rest.
+ * other bracketed text is words like the rest. A token is taken out where the segment writes it
+ * in square brackets, as `prep` writes it, and only then folded: a passage NFKC would put into
+ * square brackets (`［Person］` said or typed in fullwidth) stays words of the segment, never
+ * dropped from the comparison (round 5).
  */
 export function segmentWordsOf(text: string, tokens: ReadonlySet<string>): string[] {
   return (
-    folded(text)
-      .replace(BRACKETED, (m) => (tokens.has(m) ? ' ' : m))
-      .match(WORD) ?? []
+    folded(text.replace(BRACKETED, (m) => (tokens.has(folded(m)) ? ' ' : m))).match(WORD) ?? []
   );
 }
 
 /**
  * The contact data in `text` by kind (`email`, `phone`, `iban`), none when it holds none: as
- * written and without {@link IGNORED}, since a zero-width space or a joiner inside an address, a
- * number or an IBAN hides it from the shared check, unseen by a reader (round 4, the sweep of
- * EXC-VS).
+ * written and as a reader sees it (`visible`: without invisible characters, in NFC and in NFKC),
+ * since a zero-width space or a joiner inside an address, a number or an IBAN (round 4, the sweep
+ * of EXC-VS) and fullwidth forms („lager＠…“, „０１７１ …“; round 5) hide it from the shared
+ * check.
  */
 export function contactDataIn(text: string): string[] {
-  const kinds = new Set(personalDataWarnings(text).map((w) => w.kind));
-  const visible = text.replace(IGNORED, '');
-  if (visible !== text) for (const w of personalDataWarnings(visible)) kinds.add(w.kind);
+  const kinds = new Set<string>();
+  for (const reading of new Set([text, visible(text, 'NFC'), visible(text)])) {
+    for (const w of personalDataWarnings(reading)) kinds.add(w.kind);
+  }
   return [...kinds].sort();
 }
 

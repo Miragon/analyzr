@@ -1295,3 +1295,133 @@ describe('round 4 of the review of S6 step 4', () => {
     nothingWritten(hidden.w);
   });
 });
+
+describe('round 5 of the review of S6 step 4', () => {
+  /** Prepares `content` as minutes below transcripts/notes/ under `id`. */
+  async function prepNotes(w: Workspace, name: string, id: string, content: string) {
+    const file = path.join(w.ws, 'transcripts', 'notes', name);
+    await writeFile(file, content);
+    const prepared = await transcriptPrep([
+      'prep',
+      file,
+      '--workspace',
+      w.ws,
+      '--format',
+      'notes',
+      '--source-id',
+      id,
+    ]);
+    expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+  }
+
+  /** A facts file of one process with one step `text` citing `cite` of `id`, scanned for real. */
+  async function step(w: Workspace, id: string, text: string, cite: string) {
+    const facts = [
+      'format: analyzr-interview-facts/1',
+      'date: 2026-11-06',
+      'interviewee: Lagerleitung',
+      `sources: [${id}]`,
+      'processes:',
+      '  - name: Wareneingang',
+      '    steps:',
+      '      - role: Lagerleitung',
+      `        text: ${JSON.stringify(text)}`,
+      `        cites: [src:${id}#${cite}]`,
+      '',
+    ].join('\n');
+    const file = await placeFacts(w.ws, '2026-11-06-wareneingang', { text: facts, scan: 'none' });
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
+    expect(scan.json, scan.stdout).toMatchObject({ clean: true });
+    return runFacts(w.ws, file, '--replace');
+  }
+
+  it('refuses a copy whichever of ẞ, ß, SS and ss the minutes and the copy write (EXC-SZ)', async () => {
+    const w = await factsWorkspace();
+    // a role whose token holds ß: the minutes name its person once
+    const roles = path.join(w.ws, 'transcripts', 'roles.yaml');
+    await writeFile(
+      roles,
+      swap(
+        '  - { name: Jana Beispiel, role: Inventurleitung }\n',
+        '  - { name: Jana Beispiel, role: Inventurleitung }\n  - { name: Paul Brenneisen, role: Großkunden }\n',
+      )(await readFile(roles, 'utf8')),
+    );
+    const caps = 'src-2026-11-06-01';
+    await prepNotes(
+      w,
+      '2026-11-06-wareneingang.txt',
+      caps,
+      'Mitschrift Wareneingang (eigene Notizen)\n\nWICHTIG: DIE GROẞE PALETTE KOMMT IMMER ZUERST AN DIE RAMPE.\n\nRückfrage an Paul Brenneisen zur Rampe.\n',
+    );
+    for (const copy of [
+      'Die große Palette kommt immer zuerst an die Rampe.',
+      'Die grosse Palette kommt immer zuerst an die Rampe.',
+      'DIE GROSSE PALETTE KOMMT IMMER ZUERST AN DIE RAMPE.',
+      'DIE GROẞE PALETTE KOMMT IMMER ZUERST AN DIE RAMPE.',
+    ]) {
+      const r = await step(w, caps, copy, 'T2');
+      expect(codes(r.out), copy).toEqual(['processes[0].steps[0].text excerpt']);
+      expect(r.out.errors[0]?.message, copy).toContain(`${caps}#T2`);
+    }
+    // the token of the role the minutes masked, in capitals with ẞ
+    const r = await step(w, caps, 'Rückfrage an [GROẞKUNDEN].', 'T3');
+    expect(codes(r.out)).toEqual(['processes[0].steps[0].text mask-token']);
+    nothingWritten(w);
+    // the other way round: „großen“ in the golden transcript (T12), „GROẞEN“ in the copy
+    const golden = await check(
+      swap(
+        'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+        'text: prüft vor allem die GROẞEN Abweichungen und gibt die Korrekturen frei.',
+      ),
+    );
+    expect(codes(golden.out)).toEqual(['processes[1].steps[1].text excerpt']);
+    expect(golden.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+    nothingWritten(golden.w);
+  });
+
+  it('refuses a fullwidth copy of a segment, and contact data and a mask token in fullwidth forms (NFKC)', async () => {
+    const fullwidth = (text: string): string =>
+      [...text]
+        .map((c) => {
+          const cp = c.codePointAt(0) ?? 0;
+          return cp >= 0x21 && cp <= 0x7e ? String.fromCodePoint(cp + 0xfee0) : c;
+        })
+        .join('');
+    const at = (text: string) =>
+      check(
+        swap(
+          'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+          `text: ${JSON.stringify(text)}`,
+        ),
+      );
+    // T12: „Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.“
+    const copy = await at(
+      fullwidth('Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.'),
+    );
+    expect(codes(copy.out)).toEqual(['processes[1].steps[1].text excerpt']);
+    expect(copy.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+    nothingWritten(copy.w);
+    for (const [text, code] of [
+      ['Avis an lager＠nordwind-handel.example', 'contact-data'],
+      ['Avis telefonisch unter ０１７１ １２３４５６７', 'contact-data'],
+      ['Rückfrage an ［Person］.', 'mask-token'],
+      ['Rückfrage an ﹇Ｌａｇｅｒｌｅｉｔｕｎｇ﹈.', 'mask-token'],
+    ] as const) {
+      const r = await at(text);
+      expect(codes(r.out), text).toEqual([`processes[1].steps[1].text ${code}`]);
+      nothingWritten(r.w);
+    }
+  });
+
+  it('reads a long text of marks in linear time and refuses it as too long (P3)', async () => {
+    // a text far over its limit is refused before NFC, which sorts a long run of marks in
+    // quadratic time (alone about a second for the whole run; the old code took minutes)
+    const marks = `a${'\u0301\u0316'.repeat(200_000)}`;
+    const begun = performance.now();
+    const r = await check(
+      swap('text: Zählt zu zweit, eine Person zählt und eine notiert.', `text: ${marks}`),
+    );
+    expect(codes(r.out)).toEqual(['processes[1].steps[1].text facts-too-long']);
+    expect(performance.now() - begun).toBeLessThan(20_000);
+  }, 60_000);
+});

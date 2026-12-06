@@ -9,9 +9,11 @@
 // mebibyte, each guard within 5 s. The budgets are about ten times what a run takes alone (round
 // 4, P4-flaky-2: under the gate's load 500 ms failed), while the quadratic code took minutes.
 // Round 4 (NEST-CUBIC): a tree of a few hundred nested folders that each hold a workspace file
-// costs the export and output guards one walk, not one per workspace.
+// costs the export and output guards one walk, not one per workspace. Round 5 (LEX-CUBIC): the
+// lexical walk to a workspace a few hundred folders deep costs one lookup per folder, not a
+// `realpath` of every prefix.
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -36,10 +38,12 @@ import {
   resolvedPath,
   workspacesAbove,
 } from '../src/guards.ts';
+import { lexicalBelow } from '../src/pinned.ts';
 import { readKeymap } from '../src/plan-args.ts';
 import { assertSpecOutput, workspaceOf } from '../src/spec/guards.ts';
 
-import { childMs, CPU_REPORT, REPO_ROOT, stopwatch, tempDir } from './support.ts';
+import { childMs, CPU_REPORT, REPO_ROOT, stopwatch, tempDir, within } from './support.ts';
+import { FIXTURE_TRANSCRIPTS } from './transcript-support.ts';
 
 const SCRIPTS = path.join(REPO_ROOT, 'plugins/analyzr-integrate/scripts');
 
@@ -719,6 +723,130 @@ describe('a tree of nested workspace files costs the export and output guards on
         expect(r.code, `${name}: ${r.stderr.slice(0, 200)}`).not.toBeNull();
         return r.ms - begun;
       });
+    }
+  }, 120_000);
+});
+
+describe('the lexical walk to a deep workspace costs one lookup per folder (round 5, LEX-CUBIC)', () => {
+  const WS_FILE = '{"format":"analyzr-workspace/1","project":{"key":"x","name":"X"}}\n';
+  const FACTS = path.join(REPO_ROOT, 'tools/integrate/test/fixtures/interview/facts');
+
+  /**
+   * A workspace `levels` folders below a fresh folder, with the transcript fixtures' transcripts/
+   * (the role file, the key, the conversation) and `files` facts files in interviews/facts/.
+   */
+  async function deepWorkspace(levels: number, files: number) {
+    const root = await realpath(await tempDir());
+    const ws = path.join(root, ...Array.from({ length: levels }, () => 'a'), 'ws');
+    const facts = path.join(ws, 'interviews', 'facts');
+    await mkdir(facts, { recursive: true });
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), WS_FILE);
+    await cp(FIXTURE_TRANSCRIPTS, path.join(ws, 'transcripts'), { recursive: true });
+    const golden = await readFile(path.join(FACTS, '2026-10-28-controlling.facts.yaml'));
+    const targets: string[] = [];
+    for (let i = 0; i < files; i++) {
+      targets.push(path.join(facts, `2026-10-28-controlling-${i}.facts.yaml`));
+      await writeFile(targets[i] ?? '', golden);
+    }
+    const cwd = path.join(root, 'leer');
+    await mkdir(cwd);
+    return { root, ws, targets, cwd };
+  }
+
+  it('in process: ten paths below a workspace 400 folders deep within 1 s (the old code 7 s)', async () => {
+    const { ws, targets } = await deepWorkspace(400, 10);
+    const below = await within(
+      1_000,
+      () => targets.map((t) => lexicalBelow(ws, t)),
+      'lexicalBelow',
+    );
+    expect(below).toEqual(targets.map((t) => ['interviews', 'facts', path.basename(t)]));
+  });
+
+  it('in process: keeps what lexicalBelow means, links above the workspace resolved, none below it', async () => {
+    const root = await realpath(await tempDir());
+    const ws = path.join(root, 'echt', 'ws');
+    await mkdir(path.join(ws, 'interviews', 'facts'), { recursive: true });
+    await symlink('echt', path.join(root, 'kurz'));
+    await symlink(path.join('echt', 'ws'), path.join(root, 'ws-link'));
+    await symlink(path.join('echt', 'ws', 'interviews'), path.join(root, 'quer'));
+    await symlink('interviews', path.join(ws, 'innen'));
+    expect(lexicalBelow(ws, ws)).toEqual([]);
+    expect(lexicalBelow(ws, path.join(ws, 'interviews', 'facts', 'x.facts.yaml'))).toEqual([
+      'interviews',
+      'facts',
+      'x.facts.yaml',
+    ]);
+    // a missing rest below the workspace stays as written
+    expect(lexicalBelow(ws, path.join(ws, 'fehlt', 'auch'))).toEqual(['fehlt', 'auch']);
+    // through a link above it, or a link to it
+    expect(lexicalBelow(ws, path.join(root, 'kurz', 'ws', 'interviews'))).toEqual(['interviews']);
+    expect(lexicalBelow(ws, path.join(root, 'ws-link', 'interviews'))).toEqual(['interviews']);
+    // a link inside it is a segment as written (the pinned walk refuses it)
+    expect(lexicalBelow(ws, path.join(ws, 'innen', 'facts'))).toEqual(['innen', 'facts']);
+    // only through a link into it, outside it, above a missing folder, or no workspace: none
+    expect(lexicalBelow(ws, path.join(root, 'quer', 'facts'))).toBeNull();
+    expect(lexicalBelow(ws, root)).toBeNull();
+    expect(lexicalBelow(ws, path.join(root, 'fehlt', 'ws'))).toBeNull();
+    expect(lexicalBelow(path.join(root, 'fehlt'), ws)).toBeNull();
+    // relative to the working folder
+    const before = process.cwd();
+    process.chdir(ws);
+    try {
+      expect(lexicalBelow(ws, path.join('interviews', 'facts'))).toEqual(['interviews', 'facts']);
+    } finally {
+      process.chdir(before);
+    }
+  });
+
+  it('through the scripts: transcript-prep scan of ten files 400 folders deep, facts and prep 800 deep', async () => {
+    // at 400 folders the old code took some 0.7 s beyond the start for facts and prep, within
+    // any budget, so those run at 800 (the old code 8 to 10 s, now 0.1 s and 0.5 s)
+    const shallow = await deepWorkspace(400, 10);
+    const deep = await deepWorkspace(800, 1);
+    for (const [label, name, args, cwd, expected, budget] of [
+      [
+        'scan 400',
+        'transcript-prep.mjs',
+        ['scan', '--workspace', shallow.ws, ...shallow.targets],
+        shallow.cwd,
+        0,
+        BUDGET_MS,
+      ],
+      [
+        'facts 800',
+        'analyzr-interview.mjs',
+        ['facts', deep.targets[0] ?? '', '--workspace', deep.ws],
+        deep.cwd,
+        1,
+        BUDGET_MS,
+      ],
+      [
+        'prep 800',
+        'transcript-prep.mjs',
+        [
+          'prep',
+          path.join(deep.ws, 'transcripts', '2026-10-27-lager.vtt'),
+          '--workspace',
+          deep.ws,
+          '--source-id',
+          'src-2026-10-27-09',
+        ],
+        deep.cwd,
+        0,
+        2 * BUDGET_MS,
+      ],
+    ] as const) {
+      const begun = await startOf(name, cwd);
+      await withinBudget(
+        label,
+        async () => {
+          const r = await script(name, args, cwd);
+          expect(r.code, `${label}: ${r.stderr.slice(0, 200)}`).toBe(expected);
+          return r.ms - begun;
+        },
+        budget,
+      );
     }
   }, 120_000);
 });

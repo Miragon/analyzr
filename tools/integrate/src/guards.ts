@@ -12,6 +12,8 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
+import { folded } from './fold.ts';
+
 /** The file that marks a consultant's workspace (skill step 0). */
 export const WORKSPACE_FILE = 'analyzr-workspace.json';
 /** Its format, as the skills write it (with the project's key and name). */
@@ -35,16 +37,19 @@ export const TRANSCRIPTS_REFUSAL =
 
 /**
  * A file or folder name as a case-insensitive file system (APFS, NTFS, a casefold mount) may
- * resolve it: NFC, case-folded (`ſ` and `S` fold to `s`), without a `:` stream suffix and without
- * trailing dots and spaces (Windows drops them). A heuristic for comparing names only: where a
- * file is opened, the identity of the opened file decides (transcript-prep's `protectedFiles`).
- * Linear in the name (a path argument may be long): the suffix and the trailing characters are
- * cut by position, never by a regular expression that backtracks over a run of dots or spaces.
+ * resolve it, or wider: the shared fold of the checks (`fold.ts` `folded`: invisible characters
+ * dropped, NFKC, case-folded, so `ſ`, `ｓ` and `S` fold to `s` and `ẞ` to `ss`), without a `:`
+ * stream suffix and without trailing dots and spaces (Windows drops them). A heuristic for
+ * comparing names only, which errs towards a protected name (a folder it takes for `transcripts`
+ * is skipped or refused): where a file is opened, the identity of the opened file decides
+ * (transcript-prep's `protectedFiles`). Linear in the name (a path argument may be long): the
+ * suffix and the trailing characters are cut by position, never by a regular expression that
+ * backtracks over a run of dots or spaces.
  */
 export function foldedName(name: string): string {
-  const folded = name.normalize('NFC').toUpperCase().toLowerCase();
-  const colon = folded.indexOf(':');
-  const stem = colon === -1 ? folded : folded.slice(0, colon);
+  const f = folded(name);
+  const colon = f.indexOf(':');
+  const stem = colon === -1 ? f : f.slice(0, colon);
   let end = stem.length;
   // (0x2e '.', 0x20 ' ')
   while (end > 0 && (stem.charCodeAt(end - 1) === 0x2e || stem.charCodeAt(end - 1) === 0x20)) {
@@ -155,7 +160,15 @@ export function resolvedPath(p: string): string {
 
 /** True if `child` is `parent` or lies below it. */
 export function isInside(child: string, parent: string): boolean {
-  const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+  return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+
+/**
+ * {@link isInside} of two paths {@link resolvedPath} already resolved, by their text alone: no
+ * lookup (a caller that compares many paths with one folder resolves the folder once).
+ */
+export function isInsideResolved(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 

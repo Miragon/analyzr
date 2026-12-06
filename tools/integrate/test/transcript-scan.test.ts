@@ -21,7 +21,7 @@ import {
 } from '../src/transcript/scan.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 
-import { tempDir } from './support.ts';
+import { tempDir, within } from './support.ts';
 import {
   FIXTURE_ROLES,
   FIXTURE_ROLES_HMAC,
@@ -156,6 +156,43 @@ describe('every form of a name the masker replaces', () => {
       expect(found(`Rückfrage bei Mus${mark}termann`), JSON.stringify(mark)).toBe(true);
     }
     expect(found('Rückfrage bei der Disposition')).toBe(false);
+  });
+
+  it('is found in fullwidth letters, with the long s, and in capitals with ẞ (round 5, NFKC)', () => {
+    const found = (text: string, yaml = FIXTURE_ROLES) => {
+      const r = roles(yaml);
+      return namesIn({ steps: [{ text }] }, nameCheck(new TermIndex(buildTerms(r).terms), r));
+    };
+    for (const text of [
+      'Rückfrage bei Herrn Ｍｕｓｔｅｒｍａｎｎ zur Rampe.',
+      'Rückfrage bei Herrn Muſtermann zur Rampe.',
+      'Rückfrage bei Frau Beiſpiel zur Rampe.',
+      'Rückfrage bei Frau Ｂｅｉｓｐｉｅｌ zur Rampe.',
+      'ＪＡＮＡ prüft die Liste',
+      'Ｊａｎａ prüft die Liste',
+      'task_ｅｒｉｋａ_prueft',
+      'Rückfrage bei Herrn Ｍｕｓ\u3164ｔｅｒｍａｎｎ zur Rampe.',
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+    // the masker's exceptions hold in fullwidth too
+    expect(found('ｍａｘ. ３ Ｔａｇｅ im Wareneingang, ｚｕｍ Ｂｅｉｓｐｉｅｌ')).toBe(false);
+    const strauss = 'format: analyzr-roles/1\nnames:\n  - { name: Jana Strauß, role: Inventur }\n';
+    for (const text of [
+      'STRAUẞ zählt',
+      'Strauss zählt',
+      'Ｓｔｒａｕß zählt',
+      'Ｓｔｒａｕｓｓ zählt',
+    ]) {
+      expect(found(text, strauss), text).toBe(true);
+    }
+  });
+
+  it('reads a long run of marks in linear time (P3)', async () => {
+    const marks = `Rückfrage bei a${'\u0301\u0316'.repeat(250_000)} und Mustermann`;
+    // alone well under a second; ICU sorting the run whole takes minutes
+    await within(10_000, () => expect(holds(marks)).toBe(true));
+    await within(10_000, () => expect(holds(marks.replace('Mustermann', 'Lager'))).toBe(false));
   });
 });
 

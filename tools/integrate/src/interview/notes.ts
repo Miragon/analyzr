@@ -12,10 +12,8 @@
  */
 import { personalDataList, personalDataWarnings } from '@analyzr/contracts/personal-data';
 
+import { visible } from '../fold.ts';
 import { parseStrictYaml } from '../yaml.ts';
-
-/** The invisible characters and enclosing marks, as `leaks.ts` drops them before its checks. */
-const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
 
 export const NOTES_FORMAT = 'analyzr-guide-notes/1';
 
@@ -130,12 +128,12 @@ export function checkNotes(text: string, questionIds: ReadonlySet<string>): Chec
         'names a question id: the guide shows each id at its question',
       );
     } else {
-      // (also without invisible characters, as the leak checks read a text: a zero-width space
-      // inside an address hides it from the shared check, round 4)
-      const warnings = personalDataWarnings(t);
-      const found = personalDataList(
-        warnings.length > 0 ? warnings : personalDataWarnings(t.replace(INVISIBLE, '')),
-      );
+      // (also as a reader sees it, as the leak checks read a text: a zero-width space inside an
+      // address, round 4, or its fullwidth forms, round 5, hide it from the shared check)
+      let warnings = personalDataWarnings(t);
+      if (warnings.length === 0) warnings = personalDataWarnings(visible(t, 'NFC'));
+      if (warnings.length === 0) warnings = personalDataWarnings(visible(t));
+      const found = personalDataList(warnings);
       if (found !== null) {
         error(path, 'notes-personal-data', `holds personal data (${found}): leave it out`);
       } else return t;

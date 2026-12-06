@@ -293,6 +293,15 @@ describe('the notes file', () => {
       'questions.q-1e5f7a3c9d2b4086.followUps[0]: notes-personal-data',
       'questions.q-1e5f7a3c9d2b4086.followUps[1]: notes-personal-data',
     ]);
+    // and in fullwidth forms (round 5: read in NFKC, as the leak checks read a text)
+    expect(
+      errors(
+        `${f}questions:\n  q-1e5f7a3c9d2b4086:\n    followUps: ["Ruf die Lagerleitung an (０１５１ ２３４５ ６７８９)?", "Schreib an lager＠nordwind.example?"]\n`,
+      ),
+    ).toEqual([
+      'questions.q-1e5f7a3c9d2b4086.followUps[0]: notes-personal-data',
+      'questions.q-1e5f7a3c9d2b4086.followUps[1]: notes-personal-data',
+    ]);
     // the messages name the kind of personal data, never the value
     const text = `${f}questions:\n  q-1e5f7a3c9d2b4086: {landscape: "Mail an lager@nordwind.example"}\n`;
     expect(JSON.stringify(checkNotes(text, ids))).not.toContain('lager@');

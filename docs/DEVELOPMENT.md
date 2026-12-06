@@ -2479,7 +2479,15 @@ above it, and a workspace's `exports/` holds the path when its device and inode 
 missing, when the path lies below it as written; so a tree of nested workspace files costs one
 walk, not one per workspace (400 levels in process about 60 ms, 6 s before; `long-arguments.test.ts`
 pins it in process and through `normalize-bpmn plan`, `analyzr-spec render` and `bundle --out` and
-`analyzr-convert --json-out`).
+`analyzr-convert --json-out`). Since round 5 `lexicalBelow` (`src/pinned.ts`, the pinned walk of
+`analyzr-interview` and `transcript-prep`) walks the path's prefixes once with one `stat` each,
+and the first whose device and inode are the workspace's gives the rest as written (a link above
+the workspace resolved, none below it), not a `realpath` of every prefix (400 levels about 4 ms
+in process, 0.7 s before; `long-arguments.test.ts` pins it in process and through `scan` of ten
+files, `facts` and `prep`); `scan` resolves its two roots once, not per target. `foldedName`, the
+name the guards compare (the fence of `transcripts/`, the workspace file, prep's role file), folds
+with `src/fold.ts` since round 5, so a fullwidth `ｔｒａｎｓｃｒｉｐｔｓ/` is `transcripts/` too (wider than any file system,
+erring towards the protected name).
 
 **Guard.** integrate-landscape pre-approves only `inspect.mjs` and, since 0.1.3, `analyzr-read.mjs`
 (`allowed-tools:`
@@ -2866,7 +2874,8 @@ node $I guide "$Q" --workspace "$WS" --group organisationseinheit-lager \
   sagt“) and `followUps` (3 of 200, „Nachfragen“). Errors, with nothing written and exit 1: an
   unknown key, an id not among the chosen groups' questions (checked before `--max`), a text
   empty, too long or with a line break, too many items, a question id in a text, personal data
-  (since round 4 of S6 step 4's review also with an invisible character inside), a YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
+  (since round 4 of S6 step 4's review also with an invisible character inside, since round 5 also
+  in fullwidth or other compatibility forms), a YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
   „Sie“ or „Ihnen“ anywhere and „Ihr…“ inside a sentence (the guide says „du“, decision 31 (2)).
 - **Fixtures** (`test/fixtures/interview/`, synthetic: invented warehouse and shipping questions of
   `nordwind-handel`, no names of people): the questions as `analyzr questions list --format json`
@@ -2956,13 +2965,21 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   `unknown-source`, `source-invalid`, `unknown-segment`, `omitted-segment`), `sources` equal to the
   sources cited (`unlisted-source`, `uncited-source`); and every text against every prepared
   transcript of the workspace, cited or not: contact data (`contact-data`, the contracts'
-  `personalDataWarnings`, since round 4 also on the text without those invisible characters), the fixed mask tokens and each source's own (`mask-token`), and 8 or
-  more words in a row of a transcript that are not omitted (`excerpt`; both sides folded alike:
-  format characters, default-ignorable code points (the variation selectors of „❤️“ or „✔️“, the
-  combining grapheme joiner, the Hangul fillers) and enclosing marks (the keycap of „7️⃣“) dropped,
-  then NFC, case-folded, punctuation dropped, and a word starts with a letter or a digit, so a
-  stray mark is no word, since round 4 of the review; square brackets are punctuation in the agent's text,
-  while a segment drops only its own mask tokens, so a bracketed excerpt or a copy of a bracketed
+  `personalDataWarnings`, since round 4 also on the text without those invisible characters, since
+  round 5 also in NFKC, so `＠` and fullwidth digits), the fixed mask tokens and each source's own
+  (`mask-token`, found in the folded text: `[GROẞKUNDEN]`, `［Person］`), and 8 or
+  more words in a row of a transcript that are not omitted (`excerpt`; both sides folded alike by
+  the one fold of `src/fold.ts`, since round 5 of the review: format characters,
+  default-ignorable code points (the variation selectors of „❤️“ or „✔️“, the combining grapheme
+  joiner, the Hangul fillers) and enclosing marks (the keycap of „7️⃣“) dropped, `´` read as `’`,
+  then NFKC (fullwidth letters and digits, the long s `ſ` and ligatures as their letters), a full
+  case fold (lower, upper and lower again, so `ẞ`, `ß`, `SS` and `ss` alike; the final sigma as
+  `σ`) and NFKC again, linear by Unicode's Stream-Safe Text Format (a combining grapheme joiner
+  before the 31st mark in a row; ICU sorts a longer run in quadratic time); punctuation dropped,
+  and a word starts with a letter or a digit, so a stray mark is no word, since round 4;
+  `text-fold.test.ts` checks the fold over every code point; square brackets are punctuation in
+  the agent's text, while a segment drops only its own mask tokens, and only in ASCII brackets
+  (so „［Person］“ in a segment stays words), so a bracketed excerpt or a copy of a bracketed
   remark is found; since round 3 of the review a transcript's segments are read as one stream in
   their order, broken only by an omitted segment, so a run across the pieces of a split turn or
   two paragraphs of minutes is found too; linear in the words however often a run repeats; the
@@ -6169,8 +6186,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   and the Markdown (equal, every id once, in analyzr's order) and of the CSV's first group (every id
   once, all from the list); two groups in the list's order; a label refused with exit 2; D1).
 - M6 S6 step 4 "the fact sheet and the as-told drafts" (plugin 0.1.7): `tools/integrate/test`
-  (903 tests after round 4 of the review, 889 after round 3, 875 after round 2, 861 with the review fixes, 842 at the release commit,
-  747 before at step 3's head; 39 files) `interview-sources.test.ts` (new:
+  (923 tests after round 5 of the review, 903 after round 4, 889 after round 3, 875 after round 2, 861 with the review fixes, 842 at the release commit,
+  747 before at step 3's head; 40 files) `interview-sources.test.ts` (new:
   `parseCitation` on own source ids only, `readPrepared` and `scannedFor` with every refusal, a
   forged, renamed or stale scan record, a linked `interviews/<id>`, a `transcripts/` with mode 000
   and a pipe never touched, the excerpt, token and contact-data checks naming a path and a segment
@@ -6257,7 +6274,15 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   refusing a render (`spec-render`) and the skill's sentence; every linear pin allows about ten
   times what it takes alone (`within` in `support.ts`, the scripts' own CPU time through
   `CPU_REPORT`), and the as-told bundle's scan records are counted, read once for 60 drafts,
-  instead of timed alone (M6 §8 "Round 4 of the review").
+  instead of timed alone (M6 §8 "Round 4 of the review"). Round 5 adds 20 tests, each failing on
+  the round-4 code but the pin of `lexicalBelow`'s meaning: `text-fold.test.ts` (new: the fold over
+  every code point from U+0000 to U+10FFFF but the surrogates, alike in NFKC, upper and lower case
+  and with any ignorable beside it, about 14 s alone; `ẞ`, `ß`, `SS` and `ss`; the non-starters;
+  a mebibyte of marks in time), the leak checks with ẞ both ways and in fullwidth forms (unit
+  tests, facts and as-told bundles, the guide's notes), the scan's name check in fullwidth and with
+  `ſ`, `foldedName` and a fullwidth `transcripts/`, long runs of marks in time, and
+  `lexicalBelow` 400 levels deep in process and through the scripts (M6 §8 "Round 5 of the
+  review").
 
 ## CI
 

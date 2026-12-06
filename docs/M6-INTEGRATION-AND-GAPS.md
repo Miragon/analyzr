@@ -7101,6 +7101,85 @@ plugin 0.1.7 after review round 4", still 0.1.7; each regression test fails on t
   `reference/converters.md` 14,312 (13,939), the plugin 22 files and 2,739,680 bytes (2,734,271);
   `analyzr.mjs`, `analyzr-read.mjs`, `inspect.mjs` and the notices unchanged.
 
+**Round 5 of the review** (commits "fix(integrate): S6 step 4 review round 5" and "chore(integrate):
+plugin 0.1.7 after review round 5", still 0.1.7; each regression test fails on the round-4 code
+`e2b5fd2` but the pin of `lexicalBelow`'s meaning; integrate 923 (903) plus 1 skipped, 40 files).
+Instead of one more invisible character at a time, the checks now share one fold:
+
+- **The fold (EXC-SZ, NFKC)**: the checks lower-cased after NFC, so `ẞ` became `ß` while `ß`,
+  `SS` and `ss` became `ss`: minutes writing „DIE GROẞE PALETTE …“ and a copy writing „Die große
+  Palette …“ (or the other way round) differed in a word, and eight words passed `facts` and an
+  as-told bundle; `[GROẞKUNDEN]` was no mask token. And NFC keeps compatibility forms, so
+  fullwidth letters and digits, `＠`, `［…］`, the long s `ſ` and ligatures passed the excerpt,
+  contact-data, mask-token and name checks. `src/fold.ts` (new, pure) is the one fold:
+  `visible(text)` drops Cf, `Default_Ignorable_Code_Point` and Me (round 4's class), reads `´` as
+  `’` (NFKC would split „O´Brien“ into a space and an accent) and applies NFKC; `folded(text)`
+  adds a full case fold (lower, upper, lower: `ẞ`, `ß`, `SS` and `ss` all `ss`, `ſ` `s`, the
+  Kelvin sign `k`, the final sigma `ς` `σ`) and NFKC again (`ΐ` upper-cased comes apart). The
+  excerpt check and the mask tokens read both sides `folded` (`leaks.ts`); contact data
+  (`contactDataIn`, the guide's notes) is read as written, in NFC and in NFKC without the
+  invisible characters; the scan's name check reads `visible` in NFKC and in NFC, so it finds at
+  least what it found before („Ｍｕｓｔｅｒｍａｎｎ“ and „Muſtermann“ for „Mustermann“, „Ｓｔｒａｕß“
+  for „Strauß“ now too); the guards' `foldedName` folds with it. A fullwidth bracket is still refused, never
+  dropped: a segment drops a mask token only in ASCII brackets, so „［Person］“ in a segment stays
+  words, and in the agent's text it folds to `[person]`, a `mask-token`. Linear: ICU sorts a run
+  of marks in quadratic time (a mebibyte of marks took minutes in the round-4 NFC as well), so the
+  fold first puts the text in Unicode's Stream-Safe Text Format (UAX #15: a combining grapheme
+  joiner before the 31st non-starter in a row), and `facts` does not normalize a text over four
+  times its limit (refused as too long either way). `prep`'s own reading is unchanged
+  (`PREP_OUTPUTS`). Tests: `interview-sources.test.ts` (ẞ, ß, SS and ss both ways; `[GROẞKUNDEN]`,
+  `［Person］`, `﹇Ｐｅｒｓｏｎ﹈` and `[ＴＥＬＥＦＯＮ]` as tokens, „［Person］“ in a segment kept as
+  words; fullwidth, `ſ` and `ﬁ` copies; fullwidth contact data; marks in linear time),
+  `interview-facts.test.ts` (minutes in capitals with ẞ prepared as `src-2026-11-06-01` and four
+  copies refused at `#T2`, `[GROẞKUNDEN]` a `mask-token`, „GROẞEN“ in a copy of the golden T12;
+  a fullwidth copy of T12, fullwidth contact data and tokens; 400,000 marks refused as too long
+  within 20 s), `spec-bundle.test.ts` (four as-told drafts: excerpts at `LAGER#T12`,
+  `src-2026-11-06-01#T2` and `LAGER#T6`, `contact-data` and `mask-token`),
+  `interview-guide.test.ts` (fullwidth phone number and address in the notes),
+  `transcript-scan.test.ts` (fullwidth, `ſ` and ẞ names found, the masker's exceptions kept in
+  fullwidth; marks in linear time) and `export-transcripts.test.ts` (`foldedName` of fullwidth,
+  ẞ and invisible spellings; a fullwidth `ｔｒａｎｓｃｒｉｐｔｓ/` refused and skipped).
+- **The property test** (`text-fold.test.ts`, new, about 14 s alone): every code point from
+  U+0000 to U+10FFFF but the surrogates that is a letter or a digit after the fold (over 140,000)
+  folds alike as written, in NFKC (U+00B4 aside), upper- and lower-cased and folded again, and
+  with an ignorable before and after it (the over 4,000 ignorables in rotation, each folding to
+  nothing); `visible` keeps NFKC and drops the ignorables alike; every ignorable beside the
+  letters the review named; the non-starter class of the Stream-Safe step checked over all of
+  Unicode; a mebibyte of marks within 5 s. On the round-4 fold 2,690 letters and digits fold
+  apart from their NFKC, 8 from their capitals (`ΐ`, `ΰ` and their kin) and `ẞ` from `ß`.
+- **The walk below a workspace (LEX-CUBIC)**: `lexicalBelow` (`pinned.ts`) resolved each prefix
+  of a path with `realpathSync`, a walk from the root each, so a path n folders deep cost n walks
+  of n lookups of their own depth: 400 levels took about 0.7 s a path in process, and a `scan` of
+  ten such files 8 s. It now walks once, one `stat` per prefix, and the first whose device and
+  inode are the workspace's gives the rest of the path as written; the same meaning (a link above
+  the workspace resolved, none below it: a link inside stays a segment of its name, one into the
+  workspace from outside is `null`). `scan` also resolves its two roots once, not per target. 400
+  levels in process now take about 4 ms (800: 19 ms, 6 s before). Tests:
+  `long-arguments.test.ts` (ten paths 400 levels deep within 1 s in process, the old code 7.8 s;
+  the meaning pinned, which the old code passes too; `transcript-prep scan` of ten files 400
+  levels deep, `facts` and `prep` 800 deep within their budgets beyond the start, the old code
+  8.2 s for the scan).
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes after round 5 (round 4 in brackets): `transcript-prep.mjs`
+  372,826, gzip -9 94,898 (371,719), `analyzr-interview.mjs` 310,786 (309,794), `analyzr-spec.mjs`
+  535,504 (534,863), `analyzr-convert.mjs` 344,499 (343,586), `normalize-bpmn.mjs` 252,489
+  (251,665), `inspect.mjs` 37,988 (37,250), `analyzr-read.mjs` 38,926 (38,840, the shared
+  `isInsideResolved`), the plugin 22 files and 2,744,981 bytes (2,739,680); `analyzr.mjs`, the
+  skills and the notices unchanged.
+- **Left**: `prep` reads a raw transcript in NFC without the default-ignorable code points (step
+  3, `PREP_OUTPUTS` pinned), so a name written in fullwidth letters or with `ſ` in a raw
+  transcript stays unmasked in its prepared copy (the scan now finds it in a facts file or a
+  draft, and the excerpt check its words), and a long run of marks there is still sorted in
+  quadratic time. Each guard's walk is still one kernel lookup of its own depth per folder (round
+  4's limit; a path as deep as Linux allows, about 1,900 levels, takes 1 to 5 s through the
+  scripts, a `scan` paying about three walks per target). Not folded: letters of other scripts
+  that look alike (UTS #39 confusables, a Cyrillic „а“ in „Mustermann“), brackets that are no
+  compatibility form of `[ ]` (`〔Person〕`, `【Person】`: no mask token, read as punctuation), and
+  identifiers, slugs and the CLI's name matching, which keep their own normalization. `İ` folds
+  to `i` and a combining dot, as Unicode says; a run of more than 30 marks compares up to its
+  stream-safe order.
+
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.
 
