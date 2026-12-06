@@ -25,7 +25,7 @@
  * excerpts when the workspace holds any.
  */
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, statSync } from 'node:fs';
 import { mkdir, open, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -42,6 +42,7 @@ import {
   type ManifestFile,
 } from '../bundle.ts';
 import { listExport } from '../files.ts';
+import { WORKSPACE_FILE } from '../guards.ts';
 import {
   planKeys,
   type ExportModel,
@@ -67,6 +68,7 @@ import {
   transcriptLeakProblems,
   type AsToldProblem,
 } from './as-told.ts';
+import { workspaceOf } from './guards.ts';
 import { renderSpec, RenderError, type RenderSummary, type SpecLoss } from './render.ts';
 import { cleanLine } from './text.ts';
 import type { BundledKind, Spec, SpecOrigin } from './types.ts';
@@ -314,6 +316,7 @@ export function specModels(specs: readonly SpecFile[]): (ExportModel & { spec: S
 }
 
 export type SpecBundleErrorCode =
+  | 'workspace'
   | 'no-specs'
   | 'invalid-specs'
   | 'run-record'
@@ -339,6 +342,32 @@ export class SpecBundleError extends Error {
 function assertAsTold(problems: readonly AsToldProblem[]): void {
   if (problems.length > 0) {
     throw new SpecBundleError('as-told', asToldMessage(problems), problems);
+  }
+}
+
+/**
+ * Refuses a spec folder that does not lie in the workspace named (`workspace`, SEC-6b): the
+ * workspace it lies in (the nearest folder at or above it holding `analyzr-workspace.json`,
+ * links followed) must be that folder itself, compared by identity. The checks against the
+ * prepared transcripts, the scan records and a converter's copy read the named workspace, so a
+ * folder of another workspace, or of none, would pass them unchecked.
+ *
+ * @throws {SpecBundleError} code `workspace`
+ */
+export function assertInWorkspace(specDir: string, workspace: string): void {
+  const own = workspaceOf(specDir);
+  const named = statSync(workspace, { bigint: true, throwIfNoEntry: false });
+  const found = own === null ? undefined : statSync(own, { bigint: true, throwIfNoEntry: false });
+  if (
+    named === undefined ||
+    found === undefined ||
+    named.dev !== found.dev ||
+    named.ino !== found.ino
+  ) {
+    throw new SpecBundleError(
+      'workspace',
+      `the spec folder lies ${own === null ? 'in no workspace' : 'in another workspace than --workspace'}: plan and bundle a spec folder below <workspace>/specs/ with that workspace as --workspace (the folder with ${WORKSPACE_FILE}), whose interviews/ and converters/ the checks read`,
+    );
   }
 }
 
@@ -446,10 +475,11 @@ export function planSpecs(
 }
 
 /**
- * Plans a spec folder (see {@link planSpecs}); refuses a folder with invalid
- * specs, one whose run record does not check out in `workspace`, and one with
- * as-told drafts beside other specs, outside the system `interview` or at keys
- * other than `interview/<process>` (before `--write` fixes the system's key rule).
+ * Plans a spec folder (see {@link planSpecs}); refuses a folder outside `workspace`
+ * ({@link assertInWorkspace}), one with invalid specs, one whose run record does not check out
+ * in `workspace`, and one with as-told drafts beside other specs, outside the system
+ * `interview` or at keys other than `interview/<process>` (before `--write` fixes the system's
+ * key rule).
  */
 export async function planSpecFolder(
   keymap: Keymap,
@@ -458,6 +488,7 @@ export async function planSpecFolder(
   folder?: string,
   workspace?: string,
 ): Promise<SpecPlan & { scanned: ScannedSpecs }> {
+  if (workspace !== undefined) assertInWorkspace(target, workspace);
   const scanned = await scanSpecs(target);
   await assertPlannable(scanned, target, workspace);
   const planned = planSpecs(keymap, scanned, options, folder);
@@ -556,10 +587,11 @@ function notesOf(spec: Spec): SpecBundledFile['notes'] {
  * A model the renderer refuses is listed in `failed`; the others are
  * written.
  *
- * @throws {SpecBundleError} for invalid specs, a run record, unconfirmed keys, as-told drafts the checks refuse (`as-told.ts`), a spec of the agent's with a prepared transcript's mask token or excerpt, or a non-empty folder
+ * @throws {SpecBundleError} for a spec folder outside the workspace, invalid specs, a run record, unconfirmed keys, as-told drafts the checks refuse (`as-told.ts`), a spec of the agent's with a prepared transcript's mask token or excerpt, or a non-empty folder
  * @throws {BundleError} for a bad date
  */
 export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecBundleResult> {
+  if (options.workspace !== undefined) assertInWorkspace(options.specDir, options.workspace);
   const exportedAt =
     options.exportedAt === undefined || options.exportedAt === null
       ? null
@@ -603,6 +635,8 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
     }
   }
   await assertEmpty(options.outDir);
+  // (made absolute once: a relative --out is never joined again per file, SEC-3b)
+  const outDir = path.resolve(options.outDir);
 
   const byFile = new Map(scanned.specs.map((s) => [s.file, s]));
   const files: SpecBundledFile[] = [];
@@ -661,7 +695,7 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
       continue;
     }
     const target = `${planned.key}.bpmn`;
-    const absolute = path.join(options.outDir, ...target.split('/'));
+    const absolute = path.join(outDir, ...target.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, rendered.bytes);
     const { source } = spec;
@@ -731,11 +765,11 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
   let coverage: Coverage | null = null;
   if (options.inventory) {
     manifest.inventory = { path: INVENTORY_FILE };
-    await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
+    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
     coverage = coverageOf(options.inventory, names);
   }
   const written = formatJson(manifest);
-  await writeFile(path.join(options.outDir, MANIFEST_FILE), written);
+  await writeFile(path.join(outDir, MANIFEST_FILE), written);
   return {
     bundle: options.outDir,
     manifest,

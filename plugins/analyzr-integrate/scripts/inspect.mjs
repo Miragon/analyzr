@@ -4,7 +4,7 @@
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node inspect.mjs --help
 import { createHash } from "node:crypto";
-import { createReadStream, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { createReadStream, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -602,17 +602,72 @@ function foldedName(name) {
 	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
 	return stem.slice(0, end);
 }
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
+function partsOf(absolute) {
+	const { root } = path.parse(absolute);
+	const tail = absolute.slice(root.length);
+	const segments = tail === "" ? [] : tail.split(path.sep);
+	const ends = [root.length];
+	let end = root.length;
+	for (let i = 0; i < segments.length; i++) {
+		end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+		ends.push(end);
 	}
+	return {
+		absolute,
+		root,
+		segments,
+		ends
+	};
+}
+const prefixOf = (parts, i) => parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
+	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
 }
 function holdsWorkspaceFile(dir) {
 	try {
@@ -624,7 +679,24 @@ function holdsWorkspaceFile(dir) {
 	}
 }
 function transcriptsOnTheWay(p) {
-	for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) if (foldedName(path.basename(child)) === "transcripts" && holdsWorkspaceFile(dir)) return true;
+	const parts = partsOf(p);
+	const named = new Set();
+	let last = -1;
+	for (const [i, segment] of parts.segments.entries()) if (foldedName(segment) === "transcripts") {
+		named.add(i);
+		last = i;
+	}
+	for (let i = 0; i <= last; i++) {
+		if (named.has(i)) {
+			if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+			if (i === last) return false;
+		}
+		try {
+			statSync(prefixOf(parts, i + 1));
+		} catch (err) {
+			return lookupFailure(err) === "unknown";
+		}
+	}
 	return false;
 }
 function inTranscripts(p) {
@@ -1020,7 +1092,17 @@ var UsageError = class extends Error {
 function printJson(value) {
 	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],

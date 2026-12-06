@@ -400,6 +400,8 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
     );
   }
   await assertEmpty(options.outDir);
+  // (made absolute once: a relative --out is never joined again per file, SEC-3b)
+  const outDir = path.resolve(options.outDir);
 
   const byPath = new Map(scanned.models.map((m) => [m.path, m]));
   const files: BundledFile[] = [];
@@ -418,7 +420,7 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
       continue;
     }
     const target = `${planned.key}.bpmn`;
-    const absolute = path.join(options.outDir, ...target.split('/'));
+    const absolute = path.join(outDir, ...target.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, result.bytes);
     files.push({
@@ -488,10 +490,10 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
   let coverage: Coverage | null = null;
   if (options.inventory) {
     manifest.inventory = { path: INVENTORY_FILE };
-    await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
+    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
     coverage = coverageOf(options.inventory, names);
   }
-  await writeFile(path.join(options.outDir, MANIFEST_FILE), formatJson(manifest));
+  await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
   return {
     bundle: options.outDir,
     manifest,

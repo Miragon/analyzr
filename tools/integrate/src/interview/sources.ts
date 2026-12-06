@@ -214,15 +214,18 @@ export async function preparedSourceIds(workspace: string): Promise<string[]> {
 
 /**
  * Calls `visit` with every prepared transcript below `interviews/` (a folder named by a source
- * id `prep` writes that holds `prep.json` or `transcript.json`), one at a time, in the order of
- * their ids; refused as {@link readPrepared} refuses one (a link named like a source is a
- * refusal too, never skipped), `too-large` over {@link MAX_SOURCES}.
+ * id `prep` writes that holds `prep.json` or `transcript.json`), one at a time: those `first`
+ * names (the sources a file cites, so the excerpt check finds a run in them first), then the
+ * others, each in the order of their ids; refused as {@link readPrepared} refuses one (a link
+ * named like a source is a refusal too, never skipped), `too-large` over {@link MAX_SOURCES}.
  */
 export async function eachPreparedSource(
   workspace: string,
   visit: (source: PreparedSource) => void,
+  first: ReadonlySet<string> = new Set(),
 ): Promise<number> {
-  const ids = await preparedSourceIds(workspace);
+  const all = await preparedSourceIds(workspace);
+  const ids = [...all.filter((id) => first.has(id)), ...all.filter((id) => !first.has(id))];
   let n = 0;
   for (const id of ids) {
     let source: PreparedSource;

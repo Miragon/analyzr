@@ -95,8 +95,12 @@ const RELEASES: Readonly<Record<string, string>> = {
   // records name the role file (`roles`) and prep and scan delete stale ones; bracketed excerpts
   // found and the excerpt check linear; not-as-told and transcript-leak in analyzr-spec.mjs;
   // foldedName, oneLine and the guide record linear; `removed` after facts --replace; the
-  // skill's name warnings, prefix sentence and the prompt's guide as pasted text.
-  '0.1.7': '211d7e46914aad9621243b8a93cc81978763029bdd476cbc9d288145d18005d2',
+  // skill's name warnings, prefix sentence and the prompt's guide as pasted text. Round 2 of the
+  // review: the path guards and every path join linear, the argument list and short-option groups
+  // capped before parseArgs (every script but analyzr.mjs, whose joins changed too); the excerpt
+  // check names a cited source's segment first; plan and bundle refuse a spec folder outside
+  // --workspace; integrate-landscape names transcript-leak, not-as-told and workspace.
+  '0.1.7': 'a07bb5035e444d82e6766357a4287618b61e585cfb2e31f7b6aac0174b48e3e4',
 };
 
 async function pluginFiles(): Promise<string[]> {

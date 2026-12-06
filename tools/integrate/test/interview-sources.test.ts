@@ -512,6 +512,66 @@ describe('the leak checks', () => {
   });
 });
 
+describe('the excerpt check prefers a cited source (P3b)', () => {
+  const RUN = 'die kommissionierung meldet fertige paletten an den versand meistens bis mittags';
+  /** `source` (above) under the id `id`. */
+  const as = (id: string, texts: readonly string[]) => ({ ...source(texts), sourceId: id });
+
+  it('names the cited segment when the run stands in an uncited source too, visited after it', () => {
+    const c = new ExcerptCheck([{ path: 'p', text: RUN }], () => new Set(['src-b']));
+    c.visit(as('src-b', ['anders', RUN]));
+    c.visit(as('src-a', [RUN]));
+    expect(c.found.get('p')).toBe('src-b#T2');
+    // a run only in an uncited source is found there
+    const d = new ExcerptCheck([{ path: 'p', text: RUN }], () => new Set(['src-b']));
+    d.visit(as('src-b', ['anders']));
+    d.visit(as('src-a', [RUN]));
+    expect(d.found.get('p')).toBe('src-a#T1');
+  });
+
+  it('per text: each names a segment of a source it cites, whichever cited source comes first', () => {
+    const cites = new Map([
+      ['a', new Set(['src-1'])],
+      ['b', new Set(['src-2'])],
+      ['c', new Set<string>()],
+    ]);
+    const c = new ExcerptCheck(
+      ['a', 'b', 'c'].map((p) => ({ path: p, text: RUN })),
+      (p) => cites.get(p) ?? new Set(),
+    );
+    c.visit(as('src-1', [RUN]));
+    c.visit(as('src-2', ['vorweg', RUN]));
+    c.visit(as('src-3', [RUN]));
+    expect([...c.found].sort()).toEqual([
+      ['a', 'src-1#T1'],
+      ['b', 'src-2#T2'],
+      ['c', 'src-1#T1'],
+    ]);
+  });
+
+  it('refuses a cited source after an uncited one: the order is the caller’s', () => {
+    const c = new ExcerptCheck([{ path: 'p', text: RUN }], () => new Set(['src-b']));
+    c.visit(as('src-a', ['anders']));
+    expect(() => c.visit(as('src-b', [RUN]))).toThrow(/visit the sources the texts cite before/u);
+  });
+
+  it('stays linear when many texts cite different sources that all hold the run (P4)', () => {
+    const sources = 50;
+    const texts = Array.from({ length: 40_000 }, (_, i) => ({ path: `t${i}`, text: RUN }));
+    const c = new ExcerptCheck(texts, (p) => new Set([`src-${Number(p.slice(1)) % sources}`]));
+    const started = performance.now();
+    // each cited source repeats the run in a segment of 5,000 words, an uncited one in 500,000
+    // (walking the texts again per repetition would take minutes)
+    const repeated = (n: number) => `${RUN} `.repeat(Math.ceil(n / 12));
+    for (let k = 0; k < sources; k++) c.visit(as(`src-${k}`, [repeated(5_000)]));
+    c.visit(as('src-x', [repeated(500_000)]));
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(c.found.size).toBe(40_000);
+    expect(c.found.get('t0')).toBe('src-0#T1');
+    expect(c.found.get('t39999')).toBe('src-49#T1');
+  });
+});
+
 describe('the sources (D7)', () => {
   it('import no network built-in and read no environment, no clock and no path to transcripts/', async () => {
     expect(

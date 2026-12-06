@@ -49,20 +49,104 @@ export function foldedName(name: string): string {
   return stem.slice(0, end);
 }
 
-/** `p` made absolute, with the symbolic links of its existing part resolved. */
-export function resolvedPath(p: string): string {
-  let current = path.resolve(p);
-  const rest: string[] = [];
-  for (;;) {
-    try {
-      return path.join(realpathSync(current), ...rest.reverse());
-    } catch {
-      const parent = path.dirname(current);
-      if (parent === current) return path.resolve(p);
-      rest.push(path.basename(current));
-      current = parent;
-    }
+/**
+ * An absolute path taken apart once: its root, its segments (none empty: `path.resolve` leaves no
+ * `.`, `..` or doubled separator) and where each prefix ends, so a walk over its folders slices
+ * the string instead of joining or resolving it again per segment (SEC-3b: a path argument may be
+ * long, and work per segment on the whole string is quadratic).
+ */
+interface PathParts {
+  absolute: string;
+  root: string;
+  segments: string[];
+  /** `absolute.slice(0, ends[i])` is the root and the first `i` segments. */
+  ends: number[];
+}
+
+function partsOf(absolute: string): PathParts {
+  const { root } = path.parse(absolute);
+  const tail = absolute.slice(root.length);
+  const segments = tail === '' ? [] : tail.split(path.sep);
+  const ends = [root.length];
+  let end = root.length;
+  for (let i = 0; i < segments.length; i++) {
+    end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+    ends.push(end);
   }
+  return { absolute, root, segments, ends };
+}
+
+/** The root and the first `i` segments of `parts`. */
+const prefixOf = (parts: PathParts, i: number): string =>
+  parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+
+/** How a lookup of a path's prefix failed: missing (nothing below it exists either) or unknown. */
+function lookupFailure(err: unknown): 'missing' | 'unknown' {
+  const code = (err as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'unknown';
+}
+
+/**
+ * `below` (segments of an absolute path as `path.resolve` leaves them: none empty, `.` or `..`)
+ * appended to the absolute folder `dir`, as `path.join` would, without normalizing the whole
+ * string again.
+ */
+function appended(dir: string, below: string): string {
+  if (below === '') return dir;
+  return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+
+/**
+ * `p` made absolute and split where its existing part ends: `existing` is that part with its
+ * symbolic links resolved (should `realpath` refuse a folder that exists, the part from it on
+ * is appended to its parent's real path as written), `missing` the segments below it that do
+ * not exist, as written. Walks down from the root with one lookup (`stat`, links followed) per
+ * existing folder and one more, finding each segment's end with `indexOf`: a long path that
+ * names nothing costs one lookup and is never split, and the folders that exist are as many as
+ * the system lets a path be long. Linear in the length of `p`.
+ */
+function resolvedParts(p: string): { existing: string; missing: string } {
+  const absolute = path.resolve(p);
+  const { root } = path.parse(absolute);
+  /** Where the segment after the prefix ending at `end` starts. */
+  const startAfter = (end: number): number => (end === root.length ? end : end + 1);
+  // the ends of the prefixes that exist: the root, then one per existing folder
+  const ends = [root.length];
+  for (let end = root.length; end < absolute.length;) {
+    const sep = absolute.indexOf(path.sep, startAfter(end));
+    const next = sep === -1 ? absolute.length : sep;
+    try {
+      statSync(absolute.slice(0, next));
+    } catch {
+      break;
+    }
+    ends.push(next);
+    end = next;
+  }
+  const depthEnd = ends[ends.length - 1] ?? root.length;
+  const missing = absolute.slice(startAfter(depthEnd));
+  for (let d = ends.length - 1; d >= 0; d--) {
+    const end = ends[d] ?? root.length;
+    let real: string;
+    try {
+      real = realpathSync(absolute.slice(0, end));
+    } catch {
+      continue;
+    }
+    const unresolved = end === depthEnd ? '' : absolute.slice(startAfter(end), depthEnd);
+    return { existing: appended(real, unresolved), missing };
+  }
+  return { existing: absolute.slice(0, depthEnd), missing };
+}
+
+/**
+ * `p` made absolute, with the symbolic links of its existing part resolved. Linear in the
+ * length of `p`: the existing part is found walking down from the root, never by resolving
+ * the whole string once per missing segment.
+ */
+export function resolvedPath(p: string): string {
+  const { existing, missing } = resolvedParts(p);
+  return appended(existing, missing);
 }
 
 /** True if `child` is `parent` or lies below it. */
@@ -71,12 +155,21 @@ export function isInside(child: string, parent: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
-/** The analyzr checkout `p` lies in (a folder at or above it holds `packages/bpmn-facts/`), or `null`. */
-export function checkoutOf(p: string): string | null {
-  for (let dir = resolvedPath(p); ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, 'packages', 'bpmn-facts'))) return dir;
+/**
+ * The nearest folder at or above `p` (its symbolic links resolved) for which `holds` is true, or
+ * `null`. Only folders that exist are asked (one that does not holds nothing), so the walk is
+ * as long as the existing part of `p`, never one lookup per segment of a long argument.
+ */
+export function nearestFolder(p: string, holds: (dir: string) => boolean): string | null {
+  for (let dir = resolvedParts(p).existing; ; dir = path.dirname(dir)) {
+    if (holds(dir)) return dir;
     if (path.dirname(dir) === dir) return null;
   }
+}
+
+/** The analyzr checkout `p` lies in (a folder at or above it holds `packages/bpmn-facts/`), or `null`. */
+export function checkoutOf(p: string): string | null {
+  return nearestFolder(p, (dir) => existsSync(path.join(dir, 'packages', 'bpmn-facts')));
 }
 
 /** Thrown for a target the scripts must not write to (or, below a workspace's `transcripts/`, open at all). */
@@ -104,11 +197,34 @@ function holdsWorkspaceFile(dir: string): boolean {
   }
 }
 
-/** Whether a segment of the absolute `p` folds to `transcripts` right below a folder holding the workspace file. */
+/**
+ * Whether a segment of the absolute `p` folds to `transcripts` right below a folder holding the
+ * workspace file. Walks down from the root: each such segment's folder is asked before anything
+ * below the segment is looked up, and the walk ends at the last such segment or at the first
+ * folder that does not exist (nothing below it holds anything; below one that cannot be looked
+ * up, a later such segment is refused rather than guessed). Linear in the length of `p`.
+ */
 function transcriptsOnTheWay(p: string): boolean {
-  for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) {
-    if (foldedName(path.basename(child)) === TRANSCRIPTS_FOLDER && holdsWorkspaceFile(dir)) {
-      return true;
+  const parts = partsOf(p);
+  const named = new Set<number>();
+  let last = -1;
+  for (const [i, segment] of parts.segments.entries()) {
+    // (compared in a condition, so the bundles inline the folder's name where the fence is)
+    if (foldedName(segment) === TRANSCRIPTS_FOLDER) {
+      named.add(i);
+      last = i;
+    }
+  }
+  for (let i = 0; i <= last; i++) {
+    // (the folder of segment i exists here: the root, or looked up below)
+    if (named.has(i)) {
+      if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+      if (i === last) return false;
+    }
+    try {
+      statSync(prefixOf(parts, i + 1));
+    } catch (err) {
+      return lookupFailure(err) === 'unknown';
     }
   }
   return false;
@@ -119,8 +235,9 @@ function transcriptsOnTheWay(p: string): boolean {
  * whose folded name ({@link foldedName}) is `transcripts`, right below a folder
  * holding `analyzr-workspace.json`; on the path as given (made absolute), then
  * with its symbolic links resolved. It lists only the folders above such a
- * segment, never anything below it, and the path as given is decided before
- * any of it is resolved.
+ * segment and looks up only the folders on the way down to it, never anything
+ * below a workspace's `transcripts/` (as given), and the path as given is
+ * decided before any of it is resolved. Linear in the length of `p`.
  */
 export function inTranscripts(p: string): boolean {
   const absolute = path.resolve(p);

@@ -15,17 +15,18 @@ import {
   assertOutsideTranscripts,
   checkoutOf,
   isInside,
+  nearestFolder,
   PathGuardError,
-  resolvedPath,
   WORKSPACE_FILE,
 } from '../guards.ts';
 
-/** The workspace `p` lies in (a folder at or above it holds `analyzr-workspace.json`), or `null`. */
+/**
+ * The workspace `p` lies in (a folder at or above it holds `analyzr-workspace.json`), or `null`;
+ * only the folders of `p` that exist are asked ({@link nearestFolder}), so a long argument costs
+ * no lookup per segment.
+ */
 export function workspaceOf(p: string): string | null {
-  for (let dir = resolvedPath(p); ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, WORKSPACE_FILE))) return dir;
-    if (path.dirname(dir) === dir) return null;
-  }
+  return nearestFolder(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
 }
 
 /**
@@ -49,7 +50,7 @@ export function assertSpecOutput(
   }
   for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
     if (workspace === undefined || workspace === null) continue;
-    const exports = path.join(workspace, 'exports');
+    const exports = path.resolve(workspace, 'exports');
     if (isInside(target, exports)) {
       throw new PathGuardError(
         `${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`,

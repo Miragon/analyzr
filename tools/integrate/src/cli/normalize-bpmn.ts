@@ -221,7 +221,7 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
   process.stdout.write(
     formatCompactJson({
       ...compactBundle(result),
-      manifest: path.join(result.bundle, 'analyzr-import.json'),
+      manifest: path.resolve(result.bundle, 'analyzr-import.json'),
       details,
     }),
   );

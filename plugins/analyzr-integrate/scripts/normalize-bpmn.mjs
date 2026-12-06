@@ -6,7 +6,7 @@
 import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
@@ -629,27 +629,85 @@ function foldedName(name) {
 	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
 	return stem.slice(0, end);
 }
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
+function partsOf(absolute) {
+	const { root } = path.parse(absolute);
+	const tail = absolute.slice(root.length);
+	const segments = tail === "" ? [] : tail.split(path.sep);
+	const ends = [root.length];
+	let end = root.length;
+	for (let i = 0; i < segments.length; i++) {
+		end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+		ends.push(end);
 	}
+	return {
+		absolute,
+		root,
+		segments,
+		ends
+	};
+}
+const prefixOf = (parts, i) => parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
+	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
 }
 function isInside(child, parent) {
 	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
+function nearestFolder(p, holds) {
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) return dir;
 		if (path.dirname(dir) === dir) return null;
 	}
+}
+function checkoutOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
 }
 var PathGuardError = class extends Error {
 	constructor(message) {
@@ -667,7 +725,24 @@ function holdsWorkspaceFile(dir) {
 	}
 }
 function transcriptsOnTheWay(p) {
-	for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) if (foldedName(path.basename(child)) === "transcripts" && holdsWorkspaceFile(dir)) return true;
+	const parts = partsOf(p);
+	const named = new Set();
+	let last = -1;
+	for (const [i, segment] of parts.segments.entries()) if (foldedName(segment) === "transcripts") {
+		named.add(i);
+		last = i;
+	}
+	for (let i = 0; i <= last; i++) {
+		if (named.has(i)) {
+			if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+			if (i === last) return false;
+		}
+		try {
+			statSync(prefixOf(parts, i + 1));
+		} catch (err) {
+			return lookupFailure(err) === "unknown";
+		}
+	}
 	return false;
 }
 function inTranscripts(p) {
@@ -8573,6 +8648,7 @@ async function writeBundle(options) {
 	const unconfirmed = plan.files.filter((f) => f.status !== "known");
 	if (unconfirmed.length > 0) throw new BundleError("keys-unconfirmed", `${unconfirmed.length} models without a confirmed key (${unconfirmed.slice(0, 5).map((f) => `${f.path}: ${f.status}`).join(", ")}${unconfirmed.length > 5 ? ", …" : ""}): run plan, confirm it with the consultant, then plan --write`);
 	await assertEmpty(options.outDir);
+	const outDir = path.resolve(options.outDir);
 	const byPath = new Map(scanned.models.map((m) => [m.path, m]));
 	const files = [];
 	const manifestFiles = [];
@@ -8595,7 +8671,7 @@ async function writeBundle(options) {
 			continue;
 		}
 		const target = `${planned.key}.bpmn`;
-		const absolute = path.join(options.outDir, ...target.split("/"));
+		const absolute = path.join(outDir, ...target.split("/"));
 		await mkdir(path.dirname(absolute), { recursive: true });
 		await writeFile(absolute, result.bytes);
 		files.push({
@@ -8667,10 +8743,10 @@ async function writeBundle(options) {
 	let coverage = null;
 	if (options.inventory) {
 		manifest.inventory = { path: INVENTORY_FILE };
-		await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
+		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
 		coverage = coverageOf(options.inventory, names);
 	}
-	await writeFile(path.join(options.outDir, MANIFEST_FILE), formatJson(manifest));
+	await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
 	return {
 		bundle: options.outDir,
 		manifest,
@@ -8952,7 +9028,7 @@ function inventoryFromCsv(table, columns) {
 const KEYMAP_FILE = "keymap.json";
 async function readKeymap(workspace) {
 	assertOutsideTranscripts(workspace, "--workspace");
-	const file = path.join(workspace, KEYMAP_FILE);
+	const file = path.resolve(workspace, KEYMAP_FILE);
 	let text;
 	try {
 		text = await readFile(file, "utf8");
@@ -9031,7 +9107,17 @@ var UsageError = class extends Error {
 function printJson(value) {
 	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],
@@ -9243,7 +9329,7 @@ async function bundleCommand(argv) {
 	const details = await writeDetails(values["json-out"], result);
 	process.stdout.write(formatCompactJson({
 		...compactBundle(result),
-		manifest: path.join(result.bundle, "analyzr-import.json"),
+		manifest: path.resolve(result.bundle, "analyzr-import.json"),
 		details
 	}));
 	if (result.failed.length > 0) process.exitCode = 1;

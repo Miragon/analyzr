@@ -339,28 +339,36 @@ async function compareWithTranscripts(
     stringsOf(d.spec).map(([at, text]) => ({ spec: d.file, path: at, text })),
   );
   const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
-  const excerpts = new ExcerptCheck(texts.map((t, i) => ({ path: String(i), text: t.text })));
+  const none: ReadonlySet<string> = new Set();
+  // (an excerpt that stands in a source its spec names names its segment there: P3b)
+  const excerpts = new ExcerptCheck(
+    texts.map((t, i) => ({ path: String(i), text: t.text })),
+    (p) => fromOf.get(texts[Number(p)]?.spec ?? '') ?? none,
+  );
   const tokenLists: { tokens: readonly string[] }[] = [];
   const compare = (source: PreparedSource) => {
     tokenLists.push({ tokens: source.tokens });
     excerpts.visit(source);
   };
+  // the sources the specs name first, in the order of their ids, then every other one
+  const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  for (const id of [...named.keys()].sort(byId)) {
+    const source = named.get(id);
+    if (source !== undefined && typeof source !== 'string') compare(source);
+  }
   const unreadable: AsToldProblem[] = [];
   const ids = await sources.preparedIds(workspace);
   if (ids === 'unreadable') {
     unreadable.push({ spec: null, path: '', code: 'source-unreadable' });
   } else {
     for (const id of ids) {
-      const known = named.get(id);
-      const source = known ?? (await sources.prepared(workspace, id));
+      if (named.has(id)) continue;
+      const source = await sources.prepared(workspace, id);
       if (typeof source !== 'string') compare(source);
-      else if (known === undefined && source !== 'missing') {
+      else if (source !== 'missing') {
         unreadable.push({ spec: null, path: '', code: 'source-unreadable', at: id });
       }
     }
-  }
-  for (const [id, source] of named) {
-    if (typeof source !== 'string' && (ids === 'unreadable' || !ids.includes(id))) compare(source);
   }
   const tokens = maskTokens(tokenLists);
   const problems: AsToldProblem[] = [];

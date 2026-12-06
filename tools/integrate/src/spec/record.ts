@@ -345,7 +345,7 @@ export async function converterCopyProblem(
   workspace: string,
   record: RunRecord,
 ): Promise<string | null> {
-  const copy = path.join(workspace, ...record.converter.file.split('/'));
+  const copy = path.resolve(workspace, ...record.converter.file.split('/'));
   const hashed = await hashRegularFile(copy, MAX_CONVERTER_BYTES);
   if ('problem' in hashed) {
     return `${RUN_RECORD_FILE}: converter ${record.converter.id} not found in ${CONVERTERS_DIR}/ (${record.converter.file}: ${hashed.problem}); run analyzr-convert again`;

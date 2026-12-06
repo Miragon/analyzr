@@ -541,20 +541,26 @@ async function checkAgainstWorkspace(
   const citations = citationsOf(facts);
   const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
   const texts = textsOf(facts);
-  const excerpts = new ExcerptCheck(texts);
+  // (an excerpt that stands in a cited source names its segment there: P3b)
+  const excerpts = new ExcerptCheck(texts, () => wanted);
   const tokenLists: { tokens: readonly string[] }[] = [];
   const cited = new Map<string, Segments>();
-  // every prepared transcript, one at a time: an excerpt of an uncited one is refused too
-  await eachPreparedSource(ws.dir, (source) => {
-    excerpts.visit(source);
-    tokenLists.push({ tokens: source.tokens });
-    if (wanted.has(source.sourceId)) {
-      cited.set(
-        source.sourceId,
-        new Map([...source.segments.values()].map((s) => [s.id, s.omitted])),
-      );
-    }
-  });
+  // every prepared transcript, one at a time, the cited ones first: an excerpt of an uncited
+  // one is refused too
+  await eachPreparedSource(
+    ws.dir,
+    (source) => {
+      excerpts.visit(source);
+      tokenLists.push({ tokens: source.tokens });
+      if (wanted.has(source.sourceId)) {
+        cited.set(
+          source.sourceId,
+          new Map([...source.segments.values()].map((s) => [s.id, s.omitted])),
+        );
+      }
+    },
+    wanted,
+  );
   const unlisted = new Set<string>();
   for (const { path, citation } of citations) {
     const shown = citationText(citation);

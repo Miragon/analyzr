@@ -15,7 +15,8 @@ export const KEYMAP_FILE = 'keymap.json';
 
 export async function readKeymap(workspace: string): Promise<{ file: string; keymap: Keymap }> {
   assertOutsideTranscripts(workspace, '--workspace');
-  const file = path.join(workspace, KEYMAP_FILE);
+  // (resolved, never joined: joining a relative path's long run of .. is quadratic, SEC-3b)
+  const file = path.resolve(workspace, KEYMAP_FILE);
   let text: string;
   try {
     text = await readFile(file, 'utf8');

@@ -21,6 +21,7 @@ import {
   TextsError,
 } from '../scripts/texts.ts';
 import { guideSkeleton } from '../src/interview/guide.ts';
+import { holdsMaskToken, maskTokens } from '../src/interview/leaks.ts';
 import {
   CONSENT_CHECKLIST,
   CONSENT_WITHOUT,
@@ -199,6 +200,24 @@ describe('the generated texts', () => {
     expect(skeleton).not.toMatch(/\d\d\.\d\d\.\d{4}|\d+ Fragen?\b/);
     expect(prompt).toContain('Sprich die Gesprächspartner mit „du“ an');
     expect(prompt).not.toMatch(/„Sie“/);
+  });
+
+  it('name the spec bundle’s refusals of the specs the agent wrote and what to do about them (SEC-6c)', () => {
+    const skill = flat(text(skillFile('integrate-landscape')));
+    const from = skill.indexOf("**A spec folder's bundle** (steps 2a and 2b)");
+    const paragraph = skill.slice(from, skill.indexOf('## Step 5', from));
+    expect(from).toBeGreaterThan(0);
+    for (const code of ['transcript-leak', 'not-as-told', 'workspace']) {
+      expect(paragraph, code).toContain(`- \`${code}\`: `);
+    }
+    expect(paragraph).toContain('Write that string again in your own words.');
+    expect(paragraph).toContain(
+      'A placeholder in square brackets such as `[Nummer]` is a mask token there, even when the picture shows it: write it without brackets („Bestellnummer“).',
+    );
+    // as the check sees them: the placeholder is a mask token, the word without brackets is none
+    const tokens = maskTokens([]);
+    expect(holdsMaskToken('Bestellung [Nummer] prüfen', tokens)).toBe(true);
+    expect(holdsMaskToken('Bestellnummer prüfen', tokens)).toBe(false);
   });
 
   it('give the Desktop chat a picture spec example that validates and renders', async () => {

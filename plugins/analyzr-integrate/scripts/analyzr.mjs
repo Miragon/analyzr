@@ -15948,16 +15948,18 @@ const SKIPPED_DIRS = new Set(["node_modules", ".git"]);
 const BPMN_FILE_PATTERNS = [...BPMN_FILE_SUFFIXES].sort().map((suffix) => `*${suffix}`).join(", ");
 async function findBpmnFiles(dir) {
 	const found = (await walkFiles(dir, isImportPath)).sort(comparePaths);
+	const root = path.resolve(dir);
 	return Promise.all(found.map(async (p) => ({
 		path: p,
-		bytes: new Uint8Array(await readFile(path.join(dir, p)))
+		bytes: new Uint8Array(await readFile(path.join(root, p)))
 	})));
 }
 async function walkFiles(dir, accept) {
 	if (!(await stat(dir).catch(() => null))?.isDirectory()) throw new CliError(`${dir} is not a directory`);
+	const root = path.resolve(dir);
 	const found = [];
 	async function walk(rel) {
-		const entries = await readdir(path.join(dir, rel), { withFileTypes: true });
+		const entries = await readdir(path.join(root, rel), { withFileTypes: true });
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
 			if (e.isDirectory()) {
@@ -16032,7 +16034,7 @@ function planImport(files, keyOf = modelKeyFromPath) {
 async function readManifest(dir) {
 	let text;
 	try {
-		text = await readFile(path.join(dir, IMPORT_MANIFEST_FILE), "utf8");
+		text = await readFile(path.resolve(dir, IMPORT_MANIFEST_FILE), "utf8");
 	} catch (err) {
 		if (err.code === "ENOENT") return null;
 		throw new CliError(`cannot read ${IMPORT_MANIFEST_FILE}: ${err instanceof Error ? err.message : String(err)}`);

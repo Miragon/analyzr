@@ -1207,6 +1207,134 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     expect((await bilder('d')).manifest.files).toHaveLength(1);
   });
 
+  it('refuses a spec folder outside --workspace in plan and bundle, so the transcript checks never read another workspace (SEC-6b)', async () => {
+    const w = await asToldWorkspace();
+    // a picture's spec that repeats T6 of the warehouse interview word for word
+    const t6 =
+      'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern. Im Handel ist das üblich.';
+    await w.write(
+      '2026-11-03-bilder',
+      'wareneingang.spec.yaml',
+      reconstructed(asToldSpec('Wareneingang', { documentation: t6 })),
+    );
+    const specs = w.folder('2026-11-03-bilder');
+    const bilder = { system: 'bilder', rule: { strip: null, prefix: null }, scope: null };
+    const keymap = keysOf(await scanSpecs(specs), 'bilder', null);
+    const bundleWith = (workspace: string, out: string) =>
+      writeSpecBundle({
+        specDir: specs,
+        outDir: path.join(workspace, 'bundles', out),
+        workspace,
+        system: 'bilder',
+        keymap,
+      });
+    // with its own workspace: the excerpt is refused
+    expect(leaksOf(await refusal(bundleWith(w.ws, 'a')), 'transcript-leak')).toEqual([
+      ['wareneingang.spec.yaml', 'processes[0].documentation', 'excerpt', undefined],
+    ]);
+    // another workspace without interviews/, the workspace's parent, a folder in no workspace
+    const other = path.join(await tempDir(), 'leer');
+    await mkdir(other);
+    await writeFile(path.join(other, 'analyzr-workspace.json'), '{}\n');
+    const loose = await mkdirp(path.join(await tempDir(), 'specs'));
+    await copyFile(path.join(specs, 'wareneingang.spec.yaml'), path.join(loose, 'w.spec.yaml'));
+    for (const [folder, workspace, why] of [
+      [specs, other, 'in another workspace than --workspace'],
+      [specs, path.dirname(w.ws), 'in another workspace than --workspace'],
+      [loose, other, 'in no workspace'],
+    ] as const) {
+      const planned = await refusal(
+        planSpecFolder(emptyKeymap(), folder, bilder, undefined, workspace),
+      );
+      expect(planned.code).toBe('workspace');
+      expect(planned.message).toContain(why);
+      const bundled = await refusal(
+        writeSpecBundle({
+          specDir: folder,
+          outDir: path.join(workspace, 'bundles', 'b1'),
+          workspace,
+          system: 'bilder',
+          keymap,
+        }),
+      );
+      expect(bundled.code).toBe('workspace');
+      expect(existsSync(path.join(workspace, 'bundles'))).toBe(false);
+    }
+    // the same workspace by another name (a link to it) is that workspace
+    const alias = path.join(await tempDir(), 'alias');
+    await symlink(w.ws, alias);
+    expect(
+      (await planSpecFolder(emptyKeymap(), specs, bilder, undefined, alias)).specs,
+    ).toHaveLength(1);
+    expect(leaksOf(await refusal(bundleWith(alias, 'c')), 'transcript-leak')).toHaveLength(1);
+    // the entry: plan and bundle with --workspace of the empty workspace exit 1, nothing written
+    for (const command of [
+      ['plan', specs, '--workspace', other, '--system', 'bilder', '--write'],
+      [
+        'bundle',
+        specs,
+        '--workspace',
+        other,
+        '--system',
+        'bilder',
+        '--out',
+        path.join(other, 'bundles', 'b1'),
+      ],
+    ]) {
+      const r = await spec(command);
+      expect(r, r.stderr).toMatchObject({ code: 1, stdout: '' });
+      expect(r.stderr).toMatch(
+        /^analyzr-spec: the spec folder lies in another workspace than --workspace: /u,
+      );
+    }
+    expect(await readdir(other)).toEqual(['analyzr-workspace.json']);
+  });
+
+  it('names the segment of the source a draft names, also when an earlier source holds the run too (P3b)', async () => {
+    const w = await asToldWorkspace({ transcripts: true });
+    const sentence =
+      'Die Kommissionierung meldet fertige Paletten an den Versand, meistens bis mittags.';
+    const ids = ['src-2026-10-29-01', 'src-2026-10-31-01'] as const;
+    for (const [i, id] of ids.entries()) {
+      const file = path.join(w.ws, 'transcripts', 'notes', `2026-10-${29 + 2 * i}-notiz.txt`);
+      await writeFile(file, `Gespräch ${i + 1} (eigene Mitschrift)\n\n${sentence}\n`);
+      const prepared = await transcriptPrep([
+        'prep',
+        file,
+        '--workspace',
+        w.ws,
+        '--format',
+        'notes',
+        '--source-id',
+        id,
+      ]);
+      expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+    }
+    // one draft names the later conversation only, the other the earlier one
+    const kommi = await w.write(
+      'k',
+      'kommissionierung.spec.yaml',
+      asToldSpec('Wareneingang', {
+        externalPath: 'Kommissionierung',
+        from: [ids[1]],
+        documentation: sentence,
+      }),
+    );
+    const versand = await w.write(
+      'k',
+      'versand.spec.yaml',
+      asToldSpec('Inventur', { externalPath: 'Versand', from: [ids[0]], documentation: sentence }),
+    );
+    await w.scan(kommi, versand);
+    const specs = w.folder('k');
+    const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+    expect(leaksOf(err, 'as-told')).toEqual([
+      ['kommissionierung.spec.yaml', 'processes[0].documentation', 'excerpt', `${ids[1]}#T2`],
+      ['versand.spec.yaml', 'processes[0].documentation', 'excerpt', `${ids[0]}#T2`],
+    ]);
+    expect(err.message).not.toMatch(/Kommissionierung meldet/u);
+  });
+
   it('refuses drafts once a name is listed after their scan: the next prep or scan deletes the record (SEC-1)', async () => {
     const w = await asToldWorkspace({ transcripts: true });
     await w.write(

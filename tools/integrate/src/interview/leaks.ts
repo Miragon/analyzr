@@ -95,21 +95,46 @@ export function holdsMaskToken(text: string, tokens: ReadonlySet<string>): boole
 /** The source id of a segment `src-…#T<n>` as {@link ExcerptCheck.found} holds it. */
 export const sourceOf = (segment: string): string => segment.slice(0, segment.indexOf('#'));
 
+const NONE: ReadonlySet<string> = new Set();
+
 /**
  * The excerpt check over a set of texts: their runs of {@link EXCERPT_WORDS} words are indexed
  * once, then every prepared transcript is fed in by {@link visit} (one at a time, so a workspace
- * of many transcripts is never held at once); {@link found} keeps, per text, the first segment it
- * shares a run with. Linear in the texts' and the transcripts' words: a run's texts are listed
- * once each (texts are indexed one after the other), and a run is dropped from the index once it
- * matched, so no run is walked twice, however often the texts or the segments repeat it.
+ * of many transcripts is never held at once); {@link found} keeps, per text, a segment it shares
+ * a run with: one of a source the text cites (`cites`, e.g. the file's sources or a draft's
+ * `from`) when it shares a run with such a source, else the first (P3b: the refusal then points
+ * at the cited segment, never at another interview, when the run stands in both). The sources
+ * some text cites are visited first; {@link visit} refuses one after any other.
+ *
+ * Linear in the texts' and the transcripts' words: a run's texts are listed once each (texts
+ * are indexed one after the other); a source no text cites drops a run once it matched, so no
+ * run is walked twice, however often the texts or the segments repeat it; a cited source walks
+ * a run at most once and drops the texts that cite it, so a run's texts that cite another source
+ * are walked once per cited source that holds the run (at most the workspace's prepared
+ * transcripts, `MAX_SOURCES`).
  */
 export class ExcerptCheck {
   private readonly runs = new Map<string, string[]>();
   /** Text path → `src-…#T<n>`. */
   readonly found = new Map<string, string>();
+  /** Text path → the source ids it cites. */
+  private readonly cited = new Map<string, ReadonlySet<string>>();
+  /** The source ids some text cites. */
+  private readonly citedIds = new Set<string>();
+  /** The texts whose found segment is of a source they cite. */
+  private readonly settled = new Set<string>();
+  private uncitedVisited = false;
 
-  constructor(texts: readonly CheckedText[]) {
+  constructor(
+    texts: readonly CheckedText[],
+    cites: (path: string) => ReadonlySet<string> = () => NONE,
+  ) {
     for (const t of texts) {
+      if (!this.cited.has(t.path)) {
+        const ids = cites(t.path);
+        this.cited.set(t.path, ids);
+        for (const id of ids) this.citedIds.add(id);
+      }
       const words = wordsOf(t.text);
       for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
         const key = words.slice(i, i + EXCERPT_WORDS).join(' ');
@@ -120,22 +145,48 @@ export class ExcerptCheck {
     }
   }
 
-  /** Compares the texts with every segment of `source` that was not omitted. */
+  /**
+   * Compares the texts with every segment of `source` that was not omitted.
+   *
+   * @throws {Error} for a source some text cites after a source no text cites
+   */
   visit(source: PreparedSource): void {
+    const cited = this.citedIds.has(source.sourceId);
+    if (cited && this.uncitedVisited) {
+      throw new Error('ExcerptCheck: visit the sources the texts cite before any other');
+    }
+    if (!cited) this.uncitedVisited = true;
     if (this.runs.size === 0) return;
     const tokens = new Set(FIXED_TOKENS);
     for (const t of source.tokens) tokens.add(folded(t));
+    // (a cited source walks each run once: its texts that cite another source stay listed)
+    const walked = new Set<string>();
     for (const segment of source.segments.values()) {
       if (segment.omitted) continue;
       const words = segmentWordsOf(segment.text, tokens);
       for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
         const key = words.slice(i, i + EXCERPT_WORDS).join(' ');
         const paths = this.runs.get(key);
-        if (paths === undefined) continue;
-        // (exact: every text of the run is found now, and found keeps a text's first segment)
-        this.runs.delete(key);
-        for (const p of paths) {
-          if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
+        if (paths === undefined || walked.has(key)) continue;
+        const at = `${source.sourceId}#${segment.id}`;
+        if (!cited) {
+          // (exact: every text of the run is found now, and found keeps a text's first segment)
+          this.runs.delete(key);
+          for (const p of paths) if (!this.found.has(p)) this.found.set(p, at);
+        } else {
+          walked.add(key);
+          const open = paths.filter((p) => {
+            if (this.settled.has(p)) return false;
+            if (this.cited.get(p)?.has(source.sourceId) === true) {
+              this.found.set(p, at);
+              this.settled.add(p);
+              return false;
+            }
+            if (!this.found.has(p)) this.found.set(p, at);
+            return true;
+          });
+          if (open.length === 0) this.runs.delete(key);
+          else this.runs.set(key, open);
         }
         if (this.runs.size === 0) return;
       }

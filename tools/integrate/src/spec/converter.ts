@@ -787,14 +787,16 @@ export async function convertExport(options: ConvertOptions): Promise<ConvertRes
   }
 
   await mkdir(options.outDir, { recursive: true });
+  // (made absolute once: a relative --out is never joined again per file, SEC-3b)
+  const outDir = path.resolve(options.outDir);
   for (const w of toWrite) {
     const bytes = Buffer.from(formatSpec(w.value), 'utf8');
     if (sha256Of(bytes) !== w.sha256) throw new Error(`${w.file}: formatted differently twice`);
-    const absolute = path.join(options.outDir, ...w.file.split('/'));
+    const absolute = path.join(outDir, ...w.file.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, bytes, { flag: 'wx' });
   }
-  const recordFile = path.join(options.outDir, RUN_RECORD_FILE);
+  const recordFile = path.join(outDir, RUN_RECORD_FILE);
   await writeFile(recordFile, recordText, { flag: 'wx' });
   return { outDir: options.outDir, recordFile, record };
 }

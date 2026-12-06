@@ -367,27 +367,85 @@ function foldedName(name) {
 	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
 	return stem.slice(0, end);
 }
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
+function partsOf(absolute) {
+	const { root } = path.parse(absolute);
+	const tail = absolute.slice(root.length);
+	const segments = tail === "" ? [] : tail.split(path.sep);
+	const ends = [root.length];
+	let end = root.length;
+	for (let i = 0; i < segments.length; i++) {
+		end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+		ends.push(end);
 	}
+	return {
+		absolute,
+		root,
+		segments,
+		ends
+	};
+}
+const prefixOf = (parts, i) => parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
+	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
 }
 function isInside(child, parent) {
 	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
+function nearestFolder(p, holds) {
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) return dir;
 		if (path.dirname(dir) === dir) return null;
 	}
+}
+function checkoutOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
 }
 var PathGuardError = class extends Error {
 	constructor(message) {
@@ -405,7 +463,24 @@ function holdsWorkspaceFile(dir) {
 	}
 }
 function transcriptsOnTheWay(p) {
-	for (let child = p, dir = path.dirname(p); dir !== child; child = dir, dir = path.dirname(dir)) if (foldedName(path.basename(child)) === "transcripts" && holdsWorkspaceFile(dir)) return true;
+	const parts = partsOf(p);
+	const named = new Set();
+	let last = -1;
+	for (const [i, segment] of parts.segments.entries()) if (foldedName(segment) === "transcripts") {
+		named.add(i);
+		last = i;
+	}
+	for (let i = 0; i <= last; i++) {
+		if (named.has(i)) {
+			if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+			if (i === last) return false;
+		}
+		try {
+			statSync(prefixOf(parts, i + 1));
+		} catch (err) {
+			return lookupFailure(err) === "unknown";
+		}
+	}
 	return false;
 }
 function inTranscripts(p) {
@@ -6196,7 +6271,7 @@ function archiveLike(paths) {
 const KEYMAP_FILE = "keymap.json";
 async function readKeymap(workspace) {
 	assertOutsideTranscripts(workspace, "--workspace");
-	const file = path.join(workspace, KEYMAP_FILE);
+	const file = path.resolve(workspace, KEYMAP_FILE);
 	let text;
 	try {
 		text = await readFile(file, "utf8");
@@ -13758,7 +13833,7 @@ async function hashRegularFile(absolute, max) {
 	}
 }
 async function converterCopyProblem(workspace, record) {
-	const hashed = await hashRegularFile(path.join(workspace, ...record.converter.file.split("/")), MAX_CONVERTER_BYTES);
+	const hashed = await hashRegularFile(path.resolve(workspace, ...record.converter.file.split("/")), MAX_CONVERTER_BYTES);
 	if ("problem" in hashed) return `${RUN_RECORD_FILE}: converter ${record.converter.id} not found in ${CONVERTERS_DIR}/ (${record.converter.file}: ${hashed.problem}); run analyzr-convert again`;
 	if (hashed.sha256 !== record.converter.sha256) return `${RUN_RECORD_FILE}: converter ${record.converter.id} changed in ${CONVERTERS_DIR}/ (${record.converter.file} has other bytes than the run); run analyzr-convert again`;
 	return null;
@@ -13902,11 +13977,21 @@ function holdsMaskToken(text, tokens) {
 	return false;
 }
 const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
+const NONE = new Set();
 var ExcerptCheck = class {
 	runs = new Map();
 	found = new Map();
-	constructor(texts) {
+	cited = new Map();
+	citedIds = new Set();
+	settled = new Set();
+	uncitedVisited = false;
+	constructor(texts, cites = () => NONE) {
 		for (const t of texts) {
+			if (!this.cited.has(t.path)) {
+				const ids = cites(t.path);
+				this.cited.set(t.path, ids);
+				for (const id of ids) this.citedIds.add(id);
+			}
 			const words = wordsOf(t.text);
 			for (let i = 0; i + 8 <= words.length; i++) {
 				const key = words.slice(i, i + 8).join(" ");
@@ -13917,18 +14002,39 @@ var ExcerptCheck = class {
 		}
 	}
 	visit(source) {
+		const cited = this.citedIds.has(source.sourceId);
+		if (cited && this.uncitedVisited) throw new Error("ExcerptCheck: visit the sources the texts cite before any other");
+		if (!cited) this.uncitedVisited = true;
 		if (this.runs.size === 0) return;
 		const tokens = new Set(FIXED_TOKENS);
 		for (const t of source.tokens) tokens.add(folded(t));
+		const walked = new Set();
 		for (const segment of source.segments.values()) {
 			if (segment.omitted) continue;
 			const words = segmentWordsOf(segment.text, tokens);
 			for (let i = 0; i + 8 <= words.length; i++) {
 				const key = words.slice(i, i + 8).join(" ");
 				const paths = this.runs.get(key);
-				if (paths === void 0) continue;
-				this.runs.delete(key);
-				for (const p of paths) if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
+				if (paths === void 0 || walked.has(key)) continue;
+				const at = `${source.sourceId}#${segment.id}`;
+				if (!cited) {
+					this.runs.delete(key);
+					for (const p of paths) if (!this.found.has(p)) this.found.set(p, at);
+				} else {
+					walked.add(key);
+					const open = paths.filter((p) => {
+						if (this.settled.has(p)) return false;
+						if (this.cited.get(p)?.has(source.sourceId) === true) {
+							this.found.set(p, at);
+							this.settled.add(p);
+							return false;
+						}
+						if (!this.found.has(p)) this.found.set(p, at);
+						return true;
+					});
+					if (open.length === 0) this.runs.delete(key);
+					else this.runs.set(key, open);
+				}
 				if (this.runs.size === 0) return;
 			}
 		}
@@ -14348,15 +14454,21 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 		text
 	})));
 	const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
+	const none = new Set();
 	const excerpts = new ExcerptCheck(texts.map((t, i) => ({
 		path: String(i),
 		text: t.text
-	})));
+	})), (p) => fromOf.get(texts[Number(p)]?.spec ?? "") ?? none);
 	const tokenLists = [];
 	const compare = (source) => {
 		tokenLists.push({ tokens: source.tokens });
 		excerpts.visit(source);
 	};
+	const byId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+	for (const id of [...named.keys()].sort(byId)) {
+		const source = named.get(id);
+		if (source !== void 0 && typeof source !== "string") compare(source);
+	}
 	const unreadable = [];
 	const ids = await sources.preparedIds(workspace);
 	if (ids === "unreadable") unreadable.push({
@@ -14365,17 +14477,16 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 		code: "source-unreadable"
 	});
 	else for (const id of ids) {
-		const known = named.get(id);
-		const source = known ?? await sources.prepared(workspace, id);
+		if (named.has(id)) continue;
+		const source = await sources.prepared(workspace, id);
 		if (typeof source !== "string") compare(source);
-		else if (known === void 0 && source !== "missing") unreadable.push({
+		else if (source !== "missing") unreadable.push({
 			spec: null,
 			path: "",
 			code: "source-unreadable",
 			at: id
 		});
 	}
-	for (const [id, source] of named) if (typeof source !== "string" && (ids === "unreadable" || !ids.includes(id))) compare(source);
 	const tokens = maskTokens(tokenLists);
 	const problems = [];
 	texts.forEach((t, i) => {
@@ -14442,6 +14553,22 @@ function problemLine$1(p) {
 function asToldMessage(problems, max = 8, checks = "the as-told checks") {
 	const n = problems.length;
 	return `${checks} refused ${n === 1 ? "1 problem" : `${n} problems`}: ${problems.slice(0, max).map(problemLine$1).join("; ")}${n > max ? "; …" : ""}`;
+}
+//#endregion
+//#region src/spec/guards.ts
+function workspaceOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+}
+function assertSpecOutput(target, option, places) {
+	assertOutsideTranscripts(target, option);
+	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
+	for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
+		if (workspace === void 0 || workspace === null) continue;
+		const exports = path.resolve(workspace, "exports");
+		if (isInside(target, exports)) throw new PathGuardError(`${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
+	}
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
 }
 //#endregion
 //#region src/spec/moddle.ts
@@ -16161,6 +16288,18 @@ var SpecBundleError = class extends Error {
 function assertAsTold(problems) {
 	if (problems.length > 0) throw new SpecBundleError("as-told", asToldMessage(problems), problems);
 }
+function assertInWorkspace(specDir, workspace) {
+	const own = workspaceOf(specDir);
+	const named = statSync(workspace, {
+		bigint: true,
+		throwIfNoEntry: false
+	});
+	const found = own === null ? void 0 : statSync(own, {
+		bigint: true,
+		throwIfNoEntry: false
+	});
+	if (named === void 0 || found === void 0 || named.dev !== found.dev || named.ino !== found.ino) throw new SpecBundleError("workspace", `the spec folder lies ${own === null ? "in no workspace" : "in another workspace than --workspace"}: plan and bundle a spec folder below <workspace>/specs/ with that workspace as --workspace (the folder with ${WORKSPACE_FILE}), whose interviews/ and converters/ the checks read`);
+}
 async function assertPlannable(scanned, target, workspace) {
 	if (scanned.recordProblem !== null) throw new SpecBundleError("run-record", `${scanned.recordProblem}: the specs a converter wrote are read with their run's record only; run analyzr-convert again`);
 	if (scanned.record !== null) {
@@ -16207,6 +16346,7 @@ function planSpecs(keymap, scanned, options, folder) {
 	};
 }
 async function planSpecFolder(keymap, target, options, folder, workspace) {
+	if (workspace !== void 0) assertInWorkspace(target, workspace);
 	const scanned = await scanSpecs(target);
 	await assertPlannable(scanned, target, workspace);
 	const planned = planSpecs(keymap, scanned, options, folder);
@@ -16234,6 +16374,7 @@ function notesOf(spec) {
 	}))].filter((n) => n.text !== "");
 }
 async function writeSpecBundle(options) {
+	if (options.workspace !== void 0) assertInWorkspace(options.specDir, options.workspace);
 	const exportedAt = options.exportedAt === void 0 || options.exportedAt === null ? null : normalizeExportedAt(options.exportedAt);
 	const scanned = await scanSpecs(options.specDir);
 	await assertPlannable(scanned, options.specDir, options.workspace);
@@ -16250,6 +16391,7 @@ async function writeSpecBundle(options) {
 		if (leaks.length > 0) throw new SpecBundleError("transcript-leak", asToldMessage(leaks, 8, "the transcript checks of the specs you wrote"), leaks);
 	}
 	await assertEmpty(options.outDir);
+	const outDir = path.resolve(options.outDir);
 	const byFile = new Map(scanned.specs.map((s) => [s.file, s]));
 	const files = [];
 	const manifestFiles = [];
@@ -16293,7 +16435,7 @@ async function writeSpecBundle(options) {
 			continue;
 		}
 		const target = `${planned.key}.bpmn`;
-		const absolute = path.join(options.outDir, ...target.split("/"));
+		const absolute = path.join(outDir, ...target.split("/"));
 		await mkdir(path.dirname(absolute), { recursive: true });
 		await writeFile(absolute, rendered.bytes);
 		const { source } = spec;
@@ -16362,11 +16504,11 @@ async function writeSpecBundle(options) {
 	let coverage = null;
 	if (options.inventory) {
 		manifest.inventory = { path: INVENTORY_FILE };
-		await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
+		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
 		coverage = coverageOf(options.inventory, names);
 	}
 	const written = formatJson(manifest);
-	await writeFile(path.join(options.outDir, MANIFEST_FILE), written);
+	await writeFile(path.join(outDir, MANIFEST_FILE), written);
 	return {
 		bundle: options.outDir,
 		manifest,
@@ -16471,25 +16613,6 @@ function compactSpecBundle(result) {
 	};
 }
 //#endregion
-//#region src/spec/guards.ts
-function workspaceOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "analyzr-workspace.json"))) return dir;
-		if (path.dirname(dir) === dir) return null;
-	}
-}
-function assertSpecOutput(target, option, places) {
-	assertOutsideTranscripts(target, option);
-	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
-	for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
-		if (workspace === void 0 || workspace === null) continue;
-		const exports = path.join(workspace, "exports");
-		if (isInside(target, exports)) throw new PathGuardError(`${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
-	}
-	const checkout = checkoutOf(target);
-	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
-}
-//#endregion
 //#region src/cli/common.ts
 var UsageError = class extends Error {
 	constructor(message) {
@@ -16500,7 +16623,17 @@ var UsageError = class extends Error {
 function printJson(value) {
 	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],
@@ -16753,7 +16886,7 @@ async function bundleCommand(argv) {
 	const details = await writeDetails(values["json-out"], result);
 	process.stdout.write(formatCompactJson({
 		...compactSpecBundle(result),
-		manifest: path.join(result.bundle, "analyzr-import.json"),
+		manifest: path.resolve(result.bundle, "analyzr-import.json"),
 		details
 	}));
 	if (result.failed.length > 0) process.exitCode = 1;

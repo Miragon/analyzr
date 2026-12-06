@@ -2444,6 +2444,25 @@ their refusals and stderr equal the source's with no fixture name in them.
 `FACTS_OUTPUTS` in `test/interview-facts.test.ts` pins them per version, and
 `GUIDE_OUTPUTS['0.2.0']` equals 0.1.0's.
 
+**Long arguments** (round 2 of S6 step 4's review, SEC-3b). What a script does with an argument
+before anything else costs time linear in the argument, so an agent cannot stall a run (a
+pre-approved `inspect.mjs` or `analyzr-read.mjs` above all) with a long path. The path guards of
+`src/guards.ts` walk down from the root: one `stat` per folder that exists and one more (the
+folders that exist are as many as the system lets a path be long), `realpath` only on that part,
+the missing rest appended as written, never split or joined again; `nearestFolder`
+(`checkoutOf`, `workspaceOf`) walks up only the existing part; `inTranscripts` asks each folder
+named `transcripts` whether it holds the workspace file before it looks up anything below it.
+A relative path is `path.resolve`d once before anything is joined to it (`path.join` of a long
+run of `..` is quadratic in Node): `readKeymap`, the exports of `workspaceOf`, the bundles' and
+the converter's output folders, the run record's converter copy, the manifests' paths and the
+walks of `findBpmnFiles` in the preview and in `apps/cli`. `parse` (every script but
+`analyzr.mjs`, which parses with commander, linear in both) refuses more than 1,000 arguments
+(`MAX_ARGS`) and a group of more than 16 short options (`MAX_SHORT_GROUP`) with exit 2 before
+Node's `parseArgs`, which is quadratic in both. `test/long-arguments.test.ts` runs every command
+of every bundled script with 65,000 missing folders, 43,000 steps up and 10,800 folders named
+`transcripts` at each place a path or value goes (Linux takes at most 128 KiB per argument), each
+run under 500 ms beyond the script's start, and the guards in process with a mebibyte of path.
+
 **Guard.** integrate-landscape pre-approves only `inspect.mjs` and, since 0.1.3, `analyzr-read.mjs`
 (`allowed-tools:`
 `Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/inspect.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs *)`),
@@ -2702,7 +2721,12 @@ the converter and run it again into a new folder); `plan` and `bundle` refuse th
 (`run-record`) without `--workspace`, when the copy is missing, changed, a symbolic or hard link, or
 the id does not match the sha256, and when the record is no valid JSON or holds values `convert`
 never writes (an `llmModel` with control characters or over 120 characters, an untidy
-`systemVersion`). A spec the record does not list is one the agent wrote. These checks catch
+`systemVersion`). A spec the record does not list is one the agent wrote. Since round 2 of S6
+step 4's review `plan` and `bundle` with `--workspace` refuse a spec folder that lies in no
+workspace or in another one than `--workspace` (`workspace`: the nearest folder above the spec
+folder holding `analyzr-workspace.json`, compared with `--workspace` by device and inode, links
+followed, so a link to the same workspace is that workspace), so the run record's copy in
+`converters/` and the transcript checks always read the spec folder's own workspace. These checks catch
 mistakes, not forgery: an agent could write a record too, so the skill's rule that only the scripts
 write specs and bundles and the preview's stop on modelled files and calls stay the guard.
 
@@ -6098,8 +6122,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   and the Markdown (equal, every id once, in analyzr's order) and of the CSV's first group (every id
   once, all from the list); two groups in the list's order; a label refused with exit 2; D1).
 - M6 S6 step 4 "the fact sheet and the as-told drafts" (plugin 0.1.7): `tools/integrate/test`
-  (861 tests with the review fixes, 842 at the release commit, 747 before at step 3's head; 38
-  files) `interview-sources.test.ts` (new:
+  (875 tests after round 2 of the review, 861 with the review fixes, 842 at the release commit,
+  747 before at step 3's head; 39 files) `interview-sources.test.ts` (new:
   `parseCitation` on own source ids only, `readPrepared` and `scannedFor` with every refusal, a
   forged, renamed or stale scan record, a linked `interviews/<id>`, a `transcripts/` with mode 000
   and a pipe never touched, the excerpt, token and contact-data checks naming a path and a segment
@@ -6158,7 +6182,13 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   `roles` and its deletion by `scan` and `prep` after a name is listed, seen by `facts` and
   `bundle`; `not-as-told` in `plan` and `bundle`; `transcript-leak` on a reconstructed spec;
   the records read once for 60 drafts; `removed` after `--replace`; the facts file name's message;
-  and the skill's and prompt's new sentences (M6 §8 "The review fixes").
+  and the skill's and prompt's new sentences (M6 §8 "The review fixes"). Round 2 of the review
+  adds 14, each failing (or not finishing) on the round-1 code: `long-arguments.test.ts` (new: the
+  bundled scripts with long arguments and too many arguments or short options, the guards in
+  process with a mebibyte, what a real path means), the cited source's segment named first (the
+  excerpt check's unit tests with its time, the two-notes facts case, two as-told drafts), the
+  spec folder outside `--workspace` in `plan` and `bundle` (library and entry), and
+  integrate-landscape's refusal codes (M6 §8 "Round 2 of the review").
 
 ## CI
 
@@ -9160,7 +9190,8 @@ and the processes nobody modelled arrive as drafts that say they were told, not 
    new `scripts/transcript-prep.mjs` and `skills/interview-facts/SKILL.md`, the regenerated
    `SKILL.md` of integrate-landscape and interview-guide, every rebuilt bundle,
    `reference/interviews.md`, `reference/analyzr-spec.md` and the notices; `RELEASES['0.1.7']` =
-   `211d7e46914aad9621243b8a93cc81978763029bdd476cbc9d288145d18005d2`, the older rows untouched;
+   `a07bb5035e444d82e6766357a4287618b61e585cfb2e31f7b6aac0174b48e3e4` since round 2 of the review
+   (the release commit and the first review fixes had their own), the older rows untouched;
    `FACTS_OUTPUTS['0.2.0']` =
    `eae6fe22a1262b1c170a90a423fa9cbe38490410e65d64f7436ff30d05ce253e`, `GUIDE_OUTPUTS['0.2.0']`
    equal to 0.1.0's; `claude plugin validate --strict plugins/analyzr-integrate` and `claude

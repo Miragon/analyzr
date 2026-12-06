@@ -579,7 +579,20 @@ It renders every spec at its key's path, with layout, every call as a collapsed 
 named after its target. It refuses while a spec has no confirmed key or is invalid, while a
 converter's spec differs from what its run wrote or its copy in `converters/` changed, and for
 an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:interview-facts`
-(never write one here). The manifest names the importer
+(never write one here). Its refusals name the spec, the string's path and a code:
+
+- `transcript-leak`: in a workspace with prepared interviews (`interviews/`), every spec you
+  wrote (a picture's or a PDF's; a converter's comes from the export) is compared with the
+  prepared transcripts, and a string that holds a mask token or 8 or more words in a row of a
+  transcript is refused. Write that string again in your own words. A placeholder in square
+  brackets such as `[Nummer]` is a mask token there, even when the picture shows it: write it
+  without brackets („Bestellnummer“).
+- `not-as-told`: the system `interview` and the keys `interview/…` take the interview drafts
+  only; plan and bundle any other spec in the system of its path (`images`, …).
+- `workspace`: the spec folder lies outside `--workspace`; plan and bundle it with the workspace
+  it lies in (`<workspace>/specs/<spec folder>`), whose interviews the checks read.
+
+The manifest names the importer
 `analyzr-integrate/analyzr-spec` and per file `derived`: `converted` or `reconstructed` with
 `adhoc:<12 hex>` for a converter's spec, `reconstructed` with your model for yours. On stdout:
 `counts` (`models`, `converted`, `reconstructed`, `failed`, `excluded`, `absent`), `losses`,

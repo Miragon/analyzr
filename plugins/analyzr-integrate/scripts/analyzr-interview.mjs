@@ -140,27 +140,63 @@ function personalDataList(warnings) {
 //#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
 	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
 }
 function isInside(child, parent) {
 	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
+function nearestFolder(p, holds) {
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) return dir;
 		if (path.dirname(dir) === dir) return null;
 	}
+}
+function checkoutOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
 }
 var PathGuardError = class extends Error {
 	constructor(message) {
@@ -6810,8 +6846,9 @@ async function preparedSourceIds(workspace) {
 	if (ids.length > 1e3) throw new Refusal("too-large", `more than ${MAX_SOURCES} prepared transcripts below interviews/`);
 	return ids;
 }
-async function eachPreparedSource(workspace, visit) {
-	const ids = await preparedSourceIds(workspace);
+async function eachPreparedSource(workspace, visit, first = new Set()) {
+	const all = await preparedSourceIds(workspace);
+	const ids = [...all.filter((id) => first.has(id)), ...all.filter((id) => !first.has(id))];
 	let n = 0;
 	for (const id of ids) {
 		let source;
@@ -7574,11 +7611,21 @@ function holdsMaskToken(text, tokens) {
 	return false;
 }
 const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
+const NONE = new Set();
 var ExcerptCheck = class {
 	runs = new Map();
 	found = new Map();
-	constructor(texts) {
+	cited = new Map();
+	citedIds = new Set();
+	settled = new Set();
+	uncitedVisited = false;
+	constructor(texts, cites = () => NONE) {
 		for (const t of texts) {
+			if (!this.cited.has(t.path)) {
+				const ids = cites(t.path);
+				this.cited.set(t.path, ids);
+				for (const id of ids) this.citedIds.add(id);
+			}
 			const words = wordsOf(t.text);
 			for (let i = 0; i + 8 <= words.length; i++) {
 				const key = words.slice(i, i + 8).join(" ");
@@ -7589,18 +7636,39 @@ var ExcerptCheck = class {
 		}
 	}
 	visit(source) {
+		const cited = this.citedIds.has(source.sourceId);
+		if (cited && this.uncitedVisited) throw new Error("ExcerptCheck: visit the sources the texts cite before any other");
+		if (!cited) this.uncitedVisited = true;
 		if (this.runs.size === 0) return;
 		const tokens = new Set(FIXED_TOKENS);
 		for (const t of source.tokens) tokens.add(folded(t));
+		const walked = new Set();
 		for (const segment of source.segments.values()) {
 			if (segment.omitted) continue;
 			const words = segmentWordsOf(segment.text, tokens);
 			for (let i = 0; i + 8 <= words.length; i++) {
 				const key = words.slice(i, i + 8).join(" ");
 				const paths = this.runs.get(key);
-				if (paths === void 0) continue;
-				this.runs.delete(key);
-				for (const p of paths) if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
+				if (paths === void 0 || walked.has(key)) continue;
+				const at = `${source.sourceId}#${segment.id}`;
+				if (!cited) {
+					this.runs.delete(key);
+					for (const p of paths) if (!this.found.has(p)) this.found.set(p, at);
+				} else {
+					walked.add(key);
+					const open = paths.filter((p) => {
+						if (this.settled.has(p)) return false;
+						if (this.cited.get(p)?.has(source.sourceId) === true) {
+							this.found.set(p, at);
+							this.settled.add(p);
+							return false;
+						}
+						if (!this.found.has(p)) this.found.set(p, at);
+						return true;
+					});
+					if (open.length === 0) this.runs.delete(key);
+					else this.runs.set(key, open);
+				}
 				if (this.runs.size === 0) return;
 			}
 		}
@@ -8193,7 +8261,17 @@ var UsageError = class extends Error {
 function printJson(value) {
 	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],
@@ -8574,14 +8652,14 @@ async function checkAgainstWorkspace(ws, facts) {
 	const citations = citationsOf(facts);
 	const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
 	const texts = textsOf(facts);
-	const excerpts = new ExcerptCheck(texts);
+	const excerpts = new ExcerptCheck(texts, () => wanted);
 	const tokenLists = [];
 	const cited = new Map();
 	await eachPreparedSource(ws.dir, (source) => {
 		excerpts.visit(source);
 		tokenLists.push({ tokens: source.tokens });
 		if (wanted.has(source.sourceId)) cited.set(source.sourceId, new Map([...source.segments.values()].map((s) => [s.id, s.omitted])));
-	});
+	}, wanted);
 	const unlisted = new Set();
 	for (const { path, citation } of citations) {
 		const shown = citationText(citation);

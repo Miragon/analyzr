@@ -6723,8 +6723,9 @@ root `THIRD-PARTY-NOTICES.md` are untouched.
   fix's test fails on the reverted code, with the old regex or check as the oracle.
 - **The release**: `plugin.json` 0.1.7 with a description naming interview-facts and that no
   interview skill writes to analyzr; `RELEASES['0.1.7']`
-  `211d7e46914aad9621243b8a93cc81978763029bdd476cbc9d288145d18005d2` with a comment, the older
-  rows untouched; the marketplace entry names the converter path, pictures, the interview guide
+  `a07bb5035e444d82e6766357a4287618b61e585cfb2e31f7b6aac0174b48e3e4` (since round 2 of the review;
+  the release commit and the first review fixes had their own) with a comment, the older rows
+  untouched; the marketplace entry names the converter path, pictures, the interview guide
   and interview-facts, with its pin; `claude plugin validate --strict` "✔ Validation passed" for
   the plugin and the marketplace (Claude Code 2.1.337, the informational `ICON_MISSING`). Sizes in
   bytes with the review fixes (0.1.6 in brackets): `transcript-prep.mjs` 369,762 (new; gzip -9
@@ -6832,6 +6833,72 @@ regenerated scripts, the other packages unchanged, the four eval gates, the clea
   customer's export repeats its own words; when neither `prep` nor `scan` ran after the role file
   changed, an earlier record stays valid (the skill scans before every `facts` and `bundle`); a
   record forged on purpose stays the named limit above.
+
+**Round 2 of the review** (commit "fix(integrate): S6 step 4 review round 2", still 0.1.7; each
+regression test fails on the round-1 code `9e161b9`, or does not finish there; integrate 875
+(861) plus 1 skipped, 39 files):
+
+- **Long arguments, linear (SEC-3b)**: `resolvedPath` resolved the whole string once per ancestor
+  (`realpath` walking up), quadratic in a long path, and every guard reached it: `inspect` on
+  `"a/".repeat(65000) + "x"` and `analyzr-read.mjs --json-out` (both pre-approved),
+  `analyzr-spec`, `normalize-bpmn`, `analyzr-convert` and `transcript-prep`'s workspace ran past
+  20 s. The guards now take an absolute path apart once and walk down from the root, one `stat`
+  per folder that exists and one more, `realpath` only on that part and the missing rest
+  appended as written; `checkoutOf` and `workspaceOf` (`nearestFolder`) walk up only the existing
+  part; `inTranscripts` asks each folder named `transcripts` whether it holds the workspace file
+  before it looks up anything below it. What a real path means holds: links on the way resolve,
+  `transcripts/` through a link is refused, the checkout and the workspace are found above a long
+  missing tail. The sweep of all eight bundled scripts (1,284 runs: every place of every command
+  that takes a path or value, with 65,000 missing folders, 43,000 `../`, 10,800 `transcripts/`,
+  130,000 slashes, digits, dots, colons, backslashes and hyphens) found two more of the class:
+  Node's `path.join` of a relative path with a long run of `..` is quadratic (`analyzr-spec plan`
+  and `bundle --workspace` near 1 s, `normalize-bpmn` and `analyzr-convert` 0.3 s), so every relative folder is `path.resolve`d once
+  before anything is joined to it (`readKeymap`, `workspaceOf`'s exports, the bundle and converter
+  outputs, the run record's converter copy, the manifest paths, the preview's and the CLI's
+  `findBpmnFiles`); and Node's `parseArgs` is quadratic in the number of arguments and in a group
+  of short options (150,000 arguments up to 6.4 s, `inspect -hhh…` with 65,000 letters 1.3 s), so
+  `parse` refuses more than 1,000 arguments (`MAX_ARGS`) and a group of more than 16 short options
+  (`MAX_SHORT_GROUP`), exit 2, before it (`analyzr.mjs` parses with commander, linear in both). No
+  regular expression of the class was found (the scripts' expressions over arguments are anchored
+  or bounded), so the drift test gains no regex guard. After the fix the slowest of the 1,284 runs
+  took 179 ms with Node's start (before: 130 runs killed at 1.5 s). `long-arguments.test.ts` runs
+  every command of every bundled script with the three long values at every such place (over 200
+  runs), each under 500 ms beyond the script's start (the fastest of up to three tries, so the
+  load of the suites beside it fails nothing; a try four budgets over is final), the four
+  commands the re-check timed, the caps, and the guards in process with a mebibyte of path
+  (`resolvedPath`, `inTranscripts`, `isInside`, `checkoutOf`, `workspaceOf`, `assertWritable`,
+  `assertSpecOutput`, `assertOutputFile`, `listExport`, `readKeymap`), each under 500 ms. On the
+  round-1 code the scripts were killed at 20 s and the in-process cases did not finish in 180 s.
+- **Spec folder and workspace (SEC-6b)**: `plan` and `bundle` took any folder holding
+  `analyzr-workspace.json` as `--workspace`, so an empty one without `interviews/` let a picture's
+  spec repeating a transcript pass the transcript checks. They now refuse a spec folder that lies
+  in no workspace or in another one (`workspace`, a new `SpecBundleError` code: the nearest
+  folder above the spec folder holding `analyzr-workspace.json`, compared with `--workspace` by
+  device and inode, links followed, so a link to the same workspace is that workspace). Refusing
+  (fail closed) rather than also checking against the spec folder's own workspace, since no
+  documented or tested 0.1.6 flow plans or bundles a spec folder outside its `--workspace`: the
+  skills, the references, `examples/`, the CLI e2e and the integrate tests all use
+  `<workspace>/specs/<folder>` with that workspace. Left: an agent that copies the specs into a
+  fresh workspace without `interviews/` and bundles them there still passes the checks; the
+  consultant's review before the import stays the last line. Tests: `spec-bundle.test.ts` (another workspace, the workspace's parent, a folder in no
+  workspace, a link to the same workspace accepted; the entry exits 1 and writes nothing).
+- **The cited segment first (P3b)**: the excerpt check now visits the sources the texts cite
+  first (facts: the sources `wanted`; drafts: their `from`), then the others, and `ExcerptCheck`
+  takes each text's cited sources: a run that a cited source holds names that source's segment
+  even when an uncited source sorted before it holds the run too (before: the two-notes case
+  named the earlier, uncited source and so no segment at all). A cited source after an uncited
+  one is refused (the caller's order). Linear: a cited source walks each run once, the texts
+  settled on a cited segment leave the run, an uncited source drops the run. Tests: the facts
+  case names `src-2026-10-31-01#T2`, two drafts each name a segment of their own `from`, and the
+  unit tests (per text, the order, 40,000 texts citing 50 sources that all hold the run within
+  3 s, where walking the texts again per repetition does not finish in 90 s).
+- **The codes in the skill (SEC-6c)**: integrate-landscape's paragraph on a spec folder's bundle
+  names `transcript-leak` (write the string again in your own words; a placeholder in square
+  brackets such as `[Nummer]` is a mask token in a workspace with prepared interviews, so write it
+  without brackets, „Bestellnummer“), `not-as-told` and `workspace`; `texts.test.ts` pins the
+  sentences and that the check sees `[Nummer]` as a mask token and „Bestellnummer“ as none. The
+  mask tokens are not narrowed (P5): no rule was found that is closed and keeps every masker
+  token out, so privacy wins the tie.
 
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.

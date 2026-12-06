@@ -424,7 +424,7 @@ describe('plugins/analyzr-integrate generated files', () => {
         l.replace(/^(src\/[a-z]+\.ts): .*?(foldedName\([^"]*\) === "transcripts").*$/s, '$1: $2'),
       );
       expect(fence, script).toEqual([
-        'src/guards.ts: foldedName(path.basename(child)) === "transcripts"',
+        'src/guards.ts: foldedName(segment) === "transcripts"',
         'src/files.ts: foldedName(e.name) === "transcripts"',
       ]);
     }

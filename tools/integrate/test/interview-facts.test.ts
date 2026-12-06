@@ -962,3 +962,54 @@ describe('the review of S6 step 4', () => {
     expect(performance.now() - started).toBeLessThan(5000);
   });
 });
+
+describe('round 2 of the review of S6 step 4', () => {
+  it('names the cited segment when the copied run stands in an uncited transcript too, which sorts first (P3b)', async () => {
+    const w = await factsWorkspace();
+    const sentence =
+      'Die Kommissionierung meldet fertige Paletten an den Versand, meistens bis mittags.';
+    const notes = [
+      ['2026-10-29-versand.txt', 'src-2026-10-29-01', 'Gespräch Versand, 29.10.2026'],
+      ['2026-10-31-kommi.txt', 'src-2026-10-31-01', 'Gespräch Kommissionierung, 31.10.2026'],
+    ] as const;
+    for (const [name, id, head] of notes) {
+      const file = path.join(w.ws, 'transcripts', 'notes', name);
+      await writeFile(file, `${head} (eigene Mitschrift)\n\n${sentence}\n`);
+      const prepared = await transcriptPrep([
+        'prep',
+        file,
+        '--workspace',
+        w.ws,
+        '--format',
+        'notes',
+        '--source-id',
+        id,
+      ]);
+      expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+    }
+    const cited = 'src-2026-10-31-01';
+    const text = [
+      'format: analyzr-interview-facts/1',
+      'date: 2026-10-31',
+      'interviewee: Kommissionierung',
+      `sources: [${cited}]`,
+      'processes:',
+      '  - name: Kommissionierung',
+      '    trigger:',
+      `      - text: ${sentence}`,
+      `        cites: [src:${cited}#T2]`,
+      '',
+    ].join('\n');
+    const file = await placeFacts(w.ws, '2026-10-31-kommissionierung', { text, scan: 'none' });
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
+    expect(scan.json, scan.stdout).toMatchObject({ clean: true });
+    const r = await runFacts(w.ws, file);
+    expect(codes(r.out)).toEqual(['processes[0].trigger[0].text excerpt']);
+    expect(r.out.errors[0]?.message).toBe(
+      `repeats 8 or more words of ${cited}#T2 word for word: summarise it in your own words`,
+    );
+    // never a pointer to the other conversation
+    expect(r.stdout).not.toContain('src-2026-10-29-01');
+    nothingWritten(w);
+  });
+});
