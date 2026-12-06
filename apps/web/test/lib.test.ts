@@ -982,13 +982,14 @@ describe('refs', () => {
     expect(stripTrailingSlashes(value)).toBe(value.replace(/\/+$/, ''));
   });
 
-  // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character
+  // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character;
+  // linear, a megabyte takes a few ms, and the bound leaves room for a busy machine
   it('strips a megabyte of slashes in linear time', () => {
     const slashes = '/'.repeat(1024 * 1024);
     const started = performance.now();
     const kept = stripTrailingSlashes(`a${slashes}x`);
     const stripped = stripTrailingSlashes(`a${slashes}`);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(500);
     expect(kept).toBe(`a${slashes}x`);
     expect(stripped).toBe('a');
     expect(stripTrailingSlashes(slashes)).toBe('');

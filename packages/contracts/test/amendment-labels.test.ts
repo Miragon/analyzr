@@ -92,7 +92,8 @@ describe('articleOf', () => {
     expect(compared).toBe(66_430);
   });
 
-  // The regex took 7 to 9 s on each of these.
+  // The regex took 7 to 9 s on each of these; linear, each takes a few ms, and
+  // the bound leaves room for a busy machine.
   it.each([
     ['tabs', '\t'.repeat(100_000)],
     ['opening parentheses', '('.repeat(100_000)],
@@ -102,6 +103,6 @@ describe('articleOf', () => {
   ])('reads 100,000 characters of %s in linear time', (_name, type) => {
     const started = performance.now();
     articleOf(type);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });

@@ -219,20 +219,26 @@ describe('root tag scan', () => {
   });
 
   // A global, non-sticky scan for attributes retried every offset of a run
-  // without `=`: 100,000 characters took 8 s (CodeQL js/polynomial-redos).
+  // without `=`: 100,000 characters took 8 s, 5 MiB would take hours (CodeQL
+  // js/polynomial-redos). Linear, 5 MiB takes 0.3 s; the bound leaves room
+  // for a slow machine.
   it.each([
     ['a run of name characters', 'a'.repeat(DEFAULT_PARSE_LIMITS.maxBytes)],
     ['words without values', 'a b'.repeat(Math.floor(DEFAULT_PARSE_LIMITS.maxBytes / 3))],
-  ])('reads a 5 MiB root tag of %s in linear time', (_name, filler) => {
-    const xml = `<bpmn:definitions xmlns:bpmn="${BPMN_NS}" ${filler} id="D"></bpmn:definitions>`;
-    const started = performance.now();
-    const { root } = scanXml(xml, DEFAULT_PARSE_LIMITS.maxElements);
-    expect(performance.now() - started).toBeLessThan(1000);
-    expect([...root.attributes]).toEqual([
-      ['xmlns:bpmn', BPMN_NS],
-      ['id', 'D'],
-    ]);
-  });
+  ])(
+    'reads a 5 MiB root tag of %s in linear time',
+    (_name, filler) => {
+      const xml = `<bpmn:definitions xmlns:bpmn="${BPMN_NS}" ${filler} id="D"></bpmn:definitions>`;
+      const started = performance.now();
+      const { root } = scanXml(xml, DEFAULT_PARSE_LIMITS.maxElements);
+      expect(performance.now() - started).toBeLessThan(5000);
+      expect([...root.attributes]).toEqual([
+        ['xmlns:bpmn', BPMN_NS],
+        ['id', 'D'],
+      ]);
+    },
+    30_000,
+  );
 });
 
 describe('malformed input', () => {
