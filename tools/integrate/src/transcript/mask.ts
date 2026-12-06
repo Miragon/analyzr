@@ -63,8 +63,8 @@
  * Heide“, read as „Herr Kowalski von der Spedition“); the consultant looks before the agent
  * reads (confirmation 1) and adds a name or omits the segment. Linear in the text (no regex scans
  * the rest of the text from every position, every look around a match is bounded, a title's chain
- * takes eight elements at most, a run of particles four words; the shared check, quadratic in its
- * matches until plugin 0.1.7 fixes `@analyzr/contracts`, runs on windows of bounded size,
+ * takes eight elements at most, a run of particles four words; the shared check of
+ * `@analyzr/contracts` is linear since plugin 0.1.7 and runs on windows of bounded size,
  * {@link sharedPatterns}). Pure, no I/O.
  */
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
@@ -128,13 +128,16 @@ const WINDOW = 4096;
 const MARGIN = 512;
 
 /**
- * The shared check's matches (e-mail, phone, IBAN), found window by window: the shared check
- * compares each match with every one before it (quadratic in its matches, a fix of
- * `@analyzr/contracts` waits for plugin 0.1.7), so a turn packed with addresses would take
- * minutes. Each window of {@link WINDOW} characters (cut at a line break or a space where one is
- * near) is checked with {@link MARGIN} characters around it and keeps the matches that start in
- * it; a match no longer than the margin is found exactly as in one call on the whole text.
- * Linear in the text.
+ * The shared check's matches (e-mail, phone, IBAN), found window by window. Each window of
+ * {@link WINDOW} characters (cut at a line break or a space where one is near) is checked with
+ * {@link MARGIN} characters around it and keeps the matches that start in it; a match no longer
+ * than the margin is found exactly as in one call on the whole text. Linear in the text.
+ *
+ * The windows kept a turn packed with addresses from taking minutes while the shared check
+ * compared each match with every one before it (R25, B4); plugin 0.1.7 made `@analyzr/contracts`
+ * linear. They stay because one call on the whole text writes other files for some transcripts:
+ * it also masks an address longer than the margin that no later pattern finds (one that starts
+ * with `_`), so dropping them needs a new TRANSCRIPT_PREP_VERSION and its privacy review.
  */
 function sharedPatterns(text: string): Proposal[] {
   const out: Proposal[] = [];

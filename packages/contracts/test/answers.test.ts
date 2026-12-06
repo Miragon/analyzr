@@ -32,67 +32,75 @@ import {
   personalDataWarnings,
 } from '../src/personal-data.ts';
 
+import { quadraticPersonalDataWarnings } from './personal-data-quadratic.ts';
+
 /** The kinds and matched texts the check finds in `text`. */
 const found = (text: string) =>
   personalDataWarnings(text).map((w) => [w.kind, text.slice(w.start, w.end)]);
 
+/** Texts with personal data, and the kinds and texts the check finds in them. */
+const WITH_PERSONAL_DATA: [string, string[][]][] = [
+  ['Schreib an max.mustermann@example.org.', [['email', 'max.mustermann@example.org']]],
+  [
+    'Kontakt: Jörg.Müller+rechnung@stadtwerke-auen.de',
+    [['email', 'Jörg.Müller+rechnung@stadtwerke-auen.de']],
+  ],
+  ['(an: a_b@mail.co.uk)', [['email', 'a_b@mail.co.uk']]],
+  ['Ruf +49 89 1234567 an.', [['phone', '+49 89 1234567']]],
+  ['Tel. 0049 (0)89 123 456 78', [['phone', '0049 (0)89 123 456 78']]],
+  ['Durchwahl 089/12345-678', [['phone', '089/12345-678']]],
+  [
+    'mobil 0171-1234567 oder (089) 123456',
+    [
+      ['phone', '0171-1234567'],
+      ['phone', '(089) 123456'],
+    ],
+  ],
+  ['Festnetz 03433 1234.', [['phone', '03433 1234']]],
+  ['Zentrale 089 / 123456', [['phone', '089 / 123456']]],
+  ['Zentrale 089 / 12 34 56.', [['phone', '089 / 12 34 56']]],
+  [
+    'Berlin 030 - 123456 oder 030 – 1234567',
+    [
+      ['phone', '030 - 123456'],
+      ['phone', '030 – 1234567'],
+    ],
+  ],
+  ['mobil 01711234567', [['phone', '01711234567']]],
+  ['Rückruf: 0815 4711 2222', [['phone', '0815 4711 2222']]],
+  ['IBAN DE89 3704 0044 0532 0130 00 bitte', [['iban', 'DE89 3704 0044 0532 0130 00']]],
+  ['iban: de89370400440532013000', [['iban', 'de89370400440532013000']]],
+  ['GB82 WEST 1234 5698 7654 32.', [['iban', 'GB82 WEST 1234 5698 7654 32']]],
+];
+
+/** Texts as process landscapes have them, with ids, dates and amounts but no personal data. */
+const WITHOUT_PERSONAL_DATA = [
+  'Rechnung vom 01.10.2026 über 1.000.000 €',
+  'Stichtag 2026-10-16T12:00:00Z, Zeitraum 2020-2024, Uhrzeit 10:30',
+  'Datum 01-10-2026 und 16/10/2026',
+  'Element Activity_0p2x9ab und Task_0123456789 in Process_1',
+  'Frage q-3f2a9c41d07be815 zu mdl_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
+  'PLZ 80331 München, Version 1.2.3, Anteil 0,5 und +1 Tag',
+  'Bestellnummer 0004711000 und Artikel 12345678901',
+  'Kurz 0891234 und 01234567',
+  'IBAN mit falscher Prüfziffer DE00 3704 0044 0532 0130 00',
+  'Prozess@Lager und @Kunde und a@b.c',
+  'Signal „Order@Received“, Nachricht DE12AB',
+  // SAP-style document numbers and ids, not phone numbers.
+  'Fakturen 0090001234 und 0080012345',
+  'Sachkonto 0815 4711 2222',
+  'Prozess-ID 0123-4567-89',
+  'Rechnung 0123456789',
+  'Belegnummer: 0815-4711-22',
+  'Nummernkreis 0123 4567 890',
+];
+
 describe('the personal-data check', () => {
-  it.each([
-    ['Schreib an max.mustermann@example.org.', [['email', 'max.mustermann@example.org']]],
-    [
-      'Kontakt: Jörg.Müller+rechnung@stadtwerke-auen.de',
-      [['email', 'Jörg.Müller+rechnung@stadtwerke-auen.de']],
-    ],
-    ['(an: a_b@mail.co.uk)', [['email', 'a_b@mail.co.uk']]],
-    ['Ruf +49 89 1234567 an.', [['phone', '+49 89 1234567']]],
-    ['Tel. 0049 (0)89 123 456 78', [['phone', '0049 (0)89 123 456 78']]],
-    ['Durchwahl 089/12345-678', [['phone', '089/12345-678']]],
-    [
-      'mobil 0171-1234567 oder (089) 123456',
-      [
-        ['phone', '0171-1234567'],
-        ['phone', '(089) 123456'],
-      ],
-    ],
-    ['Festnetz 03433 1234.', [['phone', '03433 1234']]],
-    ['Zentrale 089 / 123456', [['phone', '089 / 123456']]],
-    ['Zentrale 089 / 12 34 56.', [['phone', '089 / 12 34 56']]],
-    [
-      'Berlin 030 - 123456 oder 030 – 1234567',
-      [
-        ['phone', '030 - 123456'],
-        ['phone', '030 – 1234567'],
-      ],
-    ],
-    ['mobil 01711234567', [['phone', '01711234567']]],
-    ['Rückruf: 0815 4711 2222', [['phone', '0815 4711 2222']]],
-    ['IBAN DE89 3704 0044 0532 0130 00 bitte', [['iban', 'DE89 3704 0044 0532 0130 00']]],
-    ['iban: de89370400440532013000', [['iban', 'de89370400440532013000']]],
-    ['GB82 WEST 1234 5698 7654 32.', [['iban', 'GB82 WEST 1234 5698 7654 32']]],
-  ])('finds personal data in %j', (text, expected) => {
+  it.each(WITH_PERSONAL_DATA)('finds personal data in %j', (text, expected) => {
     expect(found(text)).toEqual(expected);
   });
 
-  it.each([
-    'Rechnung vom 01.10.2026 über 1.000.000 €',
-    'Stichtag 2026-10-16T12:00:00Z, Zeitraum 2020-2024, Uhrzeit 10:30',
-    'Datum 01-10-2026 und 16/10/2026',
-    'Element Activity_0p2x9ab und Task_0123456789 in Process_1',
-    'Frage q-3f2a9c41d07be815 zu mdl_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
-    'PLZ 80331 München, Version 1.2.3, Anteil 0,5 und +1 Tag',
-    'Bestellnummer 0004711000 und Artikel 12345678901',
-    'Kurz 0891234 und 01234567',
-    'IBAN mit falscher Prüfziffer DE00 3704 0044 0532 0130 00',
-    'Prozess@Lager und @Kunde und a@b.c',
-    'Signal „Order@Received“, Nachricht DE12AB',
-    // SAP-style document numbers and ids, not phone numbers.
-    'Fakturen 0090001234 und 0080012345',
-    'Sachkonto 0815 4711 2222',
-    'Prozess-ID 0123-4567-89',
-    'Rechnung 0123456789',
-    'Belegnummer: 0815-4711-22',
-    'Nummernkreis 0123 4567 890',
-  ])('finds nothing in %j', (text) => {
+  it.each(WITHOUT_PERSONAL_DATA)('finds nothing in %j', (text) => {
     expect(found(text)).toEqual([]);
   });
 
@@ -110,6 +118,89 @@ describe('the personal-data check', () => {
     const started = performance.now();
     personalDataWarnings(text);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('finds what the quadratic check found, on every text above', () => {
+    const texts = [
+      ...WITH_PERSONAL_DATA.map(([text]) => text),
+      ...WITHOUT_PERSONAL_DATA,
+      'Tel. +49 30 1234567, IBAN DE89 3704 0044 0532 0130 00, Mail x@y.de',
+      `${'0 1 2 3 4 5 6 7 8 9 '.repeat(100)}x ${'a.b-c_d%e+f'.repeat(150)}@`,
+    ];
+    for (const text of texts) {
+      expect(personalDataWarnings(text), JSON.stringify(text)).toEqual(
+        quadraticPersonalDataWarnings(text),
+      );
+    }
+  });
+
+  it('finds what the quadratic check found, on every string of up to four tokens', () => {
+    const tokens = [
+      'a@b.de',
+      '+49 30 2312500',
+      'DE89 3704 0044 0532 0130 00',
+      'GB82WEST12345698765432',
+      ' ',
+      '/',
+      '-',
+      '(',
+      ')',
+      '1',
+      'x',
+      '.',
+    ];
+    let strings = [''];
+    let compared = 0;
+    let withMatches = 0;
+    for (let length = 0; length <= 4; length++) {
+      for (const s of strings) {
+        const matches = personalDataWarnings(s);
+        expect(matches, JSON.stringify(s)).toEqual(quadraticPersonalDataWarnings(s));
+        compared++;
+        if (matches.length > 1) withMatches++;
+      }
+      strings = strings.flatMap((s) => tokens.map((t) => s + t));
+    }
+    expect(compared).toBe(22_621);
+    // (where an earlier match may claim a later one's characters)
+    expect(withMatches).toBeGreaterThan(1500);
+  });
+
+  it('finds what the quadratic check found, on longer strings drawn at random (seeded)', () => {
+    const atoms = [
+      ...['a', 'B', '1', '0', '9', ' ', '@', '.', 'de', '+', '-', '/', '(', ')', ' / ', '\n'],
+      ...['DE89', '3704', '0044', '0532', '0130', '00', 'x@a.de', '+49 30 2312500'],
+      ...['089 / 12 34 56', 'Sachkonto ', 'DE89 3704 0044 0532 0130 00', 'GB82WEST12345698765432'],
+      ...['01-10-2026', 'ä', '–', '_', '%'],
+    ];
+    let seed = 42;
+    const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    let withMatches = 0;
+    for (let i = 0; i < 20_000; i++) {
+      let s = '';
+      const length = 1 + Math.floor(random() * 14);
+      for (let j = 0; j < length; j++) s += atoms[Math.floor(random() * atoms.length)];
+      const matches = personalDataWarnings(s);
+      expect(matches, JSON.stringify(s)).toEqual(quadraticPersonalDataWarnings(s));
+      if (matches.length > 1) withMatches++;
+    }
+    expect(withMatches).toBeGreaterThan(500);
+  });
+
+  // Comparing each match with every one before it took 33 s on a mebibyte of e-mail
+  // addresses, 4 s on one of phone numbers and 6 s on the mixed one (R25, B4); linear, each
+  // takes about 100 ms, and the bound leaves room for a busy machine.
+  it.each([
+    ['e-mail addresses', 'x@a.de ', 1],
+    ['phone numbers', '+49 30 2312500 ', 1],
+    ['e-mail addresses, phone numbers and IBANs', 'a@b.de 0171 1234567 DE89370400440532013000 ', 3],
+  ])('reads a mebibyte of %s in linear time', (_name, unit, perUnit) => {
+    const units = Math.ceil(2 ** 20 / unit.length);
+    const text = unit.repeat(units);
+    const started = performance.now();
+    const matches = personalDataWarnings(text);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(matches).toHaveLength(units * perUnit);
   });
 
   it('says in German what it found, once', () => {

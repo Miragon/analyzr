@@ -138,24 +138,35 @@ function ibanAt(text: string, start: number): number | null {
 /**
  * The personal data in `text`, ordered by position: IBANs first claim their
  * span (their digits are no phone number), then e-mail addresses, then phone
- * numbers outside both.
+ * numbers outside both. A candidate is checked against the characters the
+ * matches before it claimed, not against each of them, so the time grows with
+ * the text and not with the square of its matches (compared with every match
+ * before it, a mebibyte of e-mail addresses took half a minute; R25, B4 of
+ * the transcript-prep review).
  */
 export function personalDataWarnings(text: string): PersonalDataMatch[] {
   const out: PersonalDataMatch[] = [];
-  const overlaps = (start: number, end: number) => out.some((w) => start < w.end && w.start < end);
+  // The characters a match claimed. Each pass's matches come in order and do not overlap each
+  // other, so checking and marking only a match's own span keeps every pass linear.
+  const claimed = new Uint8Array(text.length);
+  const free = (start: number, end: number) => !claimed.subarray(start, end).includes(1);
+  const claim = (match: PersonalDataMatch) => {
+    out.push(match);
+    claimed.fill(1, match.start, match.end);
+  };
   for (const m of text.matchAll(IBAN_START)) {
-    if (overlaps(m.index, m.index + 1)) continue;
+    if (!free(m.index, m.index + 1)) continue;
     const end = ibanAt(text, m.index);
-    if (end !== null) out.push({ kind: 'iban', start: m.index, end });
+    if (end !== null) claim({ kind: 'iban', start: m.index, end });
   }
   for (const m of text.matchAll(EMAIL)) {
     const end = m.index + m[0].length;
-    if (!overlaps(m.index, end)) out.push({ kind: 'email', start: m.index, end });
+    if (free(m.index, end)) claim({ kind: 'email', start: m.index, end });
   }
   for (const m of text.matchAll(PHONE_CANDIDATE)) {
     const end = m.index + m[0].length;
-    if (isPhone(m[0]) && !idLabelBefore(text, m.index) && !overlaps(m.index, end)) {
-      out.push({ kind: 'phone', start: m.index, end });
+    if (isPhone(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) {
+      claim({ kind: 'phone', start: m.index, end });
     }
   }
   return out.sort((a, b) => a.start - b.start);
