@@ -356,14 +356,39 @@ function storedPath(externalPath) {
 	return tidyDeclared(externalPath, Number.POSITIVE_INFINITY) ?? "";
 }
 //#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
+const ACUTE = /\u00b4/gu;
+const LONG_RUN = /[\p{M}\uFF9E\uFF9F]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC") {
+	return streamSafe(text.replace(IGNORED, "").replace(ACUTE, "’")).normalize(form);
+}
+const FINAL_SIGMA = /\u03c2/gu;
+function folded(text) {
+	return visible(text).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(IGNORED, "");
+}
+//#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
 const WORKSPACE_FORMAT = "analyzr-workspace/1";
 const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
 function foldedName(name) {
-	const folded = name.normalize("NFC").toUpperCase().toLowerCase();
-	const colon = folded.indexOf(":");
-	const stem = colon === -1 ? folded : folded.slice(0, colon);
+	const f = folded(name);
+	const colon = f.indexOf(":");
+	const stem = colon === -1 ? f : f.slice(0, colon);
 	let end = stem.length;
 	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
 	return stem.slice(0, end);
@@ -436,7 +461,10 @@ function resolvedPath(p) {
 	return appended(existing, missing);
 }
 function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 function nearestFolder(p, holds) {
@@ -14017,8 +14045,6 @@ const TOKENS = {
 	person: "[Person]",
 	omitted: "[ausgelassen]"
 };
-const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
-const folded = (text) => text.replace(IGNORED, "").normalize("NFC").toUpperCase().toLowerCase();
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 const FIXED_TOKENS = Object.values(TOKENS).map(folded);
@@ -14026,12 +14052,15 @@ function wordsOf(text) {
 	return folded(text).match(WORD) ?? [];
 }
 function segmentWordsOf(text, tokens) {
-	return folded(text).replace(BRACKETED, (m) => tokens.has(m) ? " " : m).match(WORD) ?? [];
+	return folded(text.replace(BRACKETED, (m) => tokens.has(folded(m)) ? " " : m)).match(WORD) ?? [];
 }
 function contactDataIn(text) {
-	const kinds = new Set(personalDataWarnings(text).map((w) => w.kind));
-	const visible = text.replace(IGNORED, "");
-	if (visible !== text) for (const w of personalDataWarnings(visible)) kinds.add(w.kind);
+	const kinds = new Set();
+	for (const reading of new Set([
+		text,
+		visible(text, "NFC"),
+		visible(text)
+	])) for (const w of personalDataWarnings(reading)) kinds.add(w.kind);
 	return [...kinds].sort();
 }
 function maskTokens(sources) {

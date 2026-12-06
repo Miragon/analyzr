@@ -111,8 +111,12 @@ const RELEASES: Readonly<Record<string, string>> = {
   // contact data found with an invisible character inside (facts, as-told, the guide's notes);
   // the scan's name check drops Hangul fillers; the export and output guards walk once for any
   // number of nested workspace files; analyzr-convert refuses renders of analyzr-spec
-  // (spec-render), which integrate-landscape and converters.md name.
-  '0.1.7': '43ee043591fea5baa78a2c5609df8df0f444c0fd907a3ac5364c4c15bf2fc917',
+  // (spec-render), which integrate-landscape and converters.md name. Round 5 of the review: one
+  // fold for every comparison (src/fold.ts: ignorables dropped, NFKC, a full case fold, so `ẞ`,
+  // `ß`, `SS` and `ss` and fullwidth forms compare alike, linear by the Stream-Safe Text Format)
+  // in the excerpt, contact-data, mask-token and name checks and foldedName; the path walk below
+  // a workspace once with one stat per level (dev/ino); prep's own output unchanged.
+  '0.1.7': '7663eee781051eeead234c4233d7fd46e4ab6b4b560ac1d89e54f2653002f860',
 };
 
 async function pluginFiles(): Promise<string[]> {

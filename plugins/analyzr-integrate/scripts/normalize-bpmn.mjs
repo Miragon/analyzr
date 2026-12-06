@@ -618,13 +618,38 @@ function looksBinary(bytes, detected = detectEncoding(bytes)) {
 	return bytes.subarray(0, 8192).includes(0);
 }
 //#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
+const ACUTE = /\u00b4/gu;
+const LONG_RUN = /[\p{M}\uFF9E\uFF9F]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC") {
+	return streamSafe(text.replace(IGNORED, "").replace(ACUTE, "’")).normalize(form);
+}
+const FINAL_SIGMA = /\u03c2/gu;
+function folded(text) {
+	return visible(text).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(IGNORED, "");
+}
+//#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
 const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
 function foldedName(name) {
-	const folded = name.normalize("NFC").toUpperCase().toLowerCase();
-	const colon = folded.indexOf(":");
-	const stem = colon === -1 ? folded : folded.slice(0, colon);
+	const f = folded(name);
+	const colon = f.indexOf(":");
+	const stem = colon === -1 ? f : f.slice(0, colon);
 	let end = stem.length;
 	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
 	return stem.slice(0, end);
@@ -697,7 +722,10 @@ function resolvedPath(p) {
 	return appended(existing, missing);
 }
 function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 function nearestFolder(p, holds) {

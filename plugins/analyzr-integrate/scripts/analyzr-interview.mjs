@@ -138,6 +138,31 @@ function personalDataList(warnings) {
 	return parts.length === 1 ? parts[0] ?? null : `${parts.slice(0, -1).join(", ")} und ${parts.at(-1) ?? ""}`;
 }
 //#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
+const ACUTE = /\u00b4/gu;
+const LONG_RUN = /[\p{M}\uFF9E\uFF9F]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC") {
+	return streamSafe(text.replace(IGNORED, "").replace(ACUTE, "’")).normalize(form);
+}
+const FINAL_SIGMA = /\u03c2/gu;
+function folded(text) {
+	return visible(text).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(IGNORED, "");
+}
+//#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
 function appended(dir, below) {
@@ -186,7 +211,10 @@ function resolvedPath(p) {
 	return appended(existing, missing);
 }
 function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 function nearestFolder(p, holds) {
@@ -6684,19 +6712,26 @@ async function writeHere(name, content, mode, what, hook) {
 	}
 }
 function lexicalBelow(workspace, input) {
+	let ws;
+	try {
+		ws = statSync(workspace, { bigint: true });
+	} catch {
+		return null;
+	}
 	const absolute = path.resolve(input);
-	const root = path.parse(absolute).root;
-	const parts = absolute.slice(root.length).split(path.sep).filter((p) => p !== "");
-	for (let i = 0; i <= parts.length; i++) {
-		let real;
+	const { root } = path.parse(absolute);
+	for (let end = root.length;;) {
+		let here;
 		try {
-			real = realpathSync(path.join(root, ...parts.slice(0, i)));
+			here = statSync(absolute.slice(0, end), { bigint: true });
 		} catch {
 			return null;
 		}
-		if (real === workspace) return parts.slice(i);
+		if (here.dev === ws.dev && here.ino === ws.ino) return absolute.slice(end).split(path.sep).filter((p) => p !== "");
+		if (end >= absolute.length) return null;
+		const sep = absolute.indexOf(path.sep, end === root.length ? end : end + 1);
+		end = sep === -1 ? absolute.length : sep;
 	}
-	return null;
 }
 const SCAN_FORMAT = "analyzr-scan/1";
 const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
@@ -7017,7 +7052,8 @@ function readFacts(text) {
 			error(path, "facts-type", "must be a text");
 			return null;
 		}
-		const t = v.normalize("NFC").trim();
+		const trimmed = v.trim();
+		const t = trimmed.length > 4 * max ? trimmed : trimmed.normalize("NFC");
 		if (t === "") error(path, "facts-empty", "must not be empty");
 		else if (/[\r\n\u2028\u2029]/u.test(t)) error(path, "facts-line-break", "one line only");
 		else if (CONTROL.test(t)) error(path, "control-characters", "holds control characters");
@@ -7586,8 +7622,6 @@ function readGuideRecord(text) {
 		questions
 	};
 }
-const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
-const folded = (text) => text.replace(IGNORED, "").normalize("NFC").toUpperCase().toLowerCase();
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 const FIXED_TOKENS = Object.values(TOKENS).map(folded);
@@ -7595,12 +7629,15 @@ function wordsOf(text) {
 	return folded(text).match(WORD) ?? [];
 }
 function segmentWordsOf(text, tokens) {
-	return folded(text).replace(BRACKETED, (m) => tokens.has(m) ? " " : m).match(WORD) ?? [];
+	return folded(text.replace(BRACKETED, (m) => tokens.has(folded(m)) ? " " : m)).match(WORD) ?? [];
 }
 function contactDataIn(text) {
-	const kinds = new Set(personalDataWarnings(text).map((w) => w.kind));
-	const visible = text.replace(IGNORED, "");
-	if (visible !== text) for (const w of personalDataWarnings(visible)) kinds.add(w.kind);
+	const kinds = new Set();
+	for (const reading of new Set([
+		text,
+		visible(text, "NFC"),
+		visible(text)
+	])) for (const w of personalDataWarnings(reading)) kinds.add(w.kind);
 	return [...kinds].sort();
 }
 function maskTokens(sources) {
@@ -7739,7 +7776,6 @@ function leakProblems(texts, tokens, excerpts, cited) {
 }
 //#endregion
 //#region src/interview/notes.ts
-const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}]/gu;
 const NOTES_FORMAT = "analyzr-guide-notes/1";
 const MAX_NOTES_BYTES = 262144;
 const LIMITS = {
@@ -7811,8 +7847,10 @@ function checkNotes(text, questionIds) {
 		else if ([...t].length > max) error(path, "notes-too-long", `at most ${max} characters`);
 		else if (QUESTION_ID.test(t)) error(path, "notes-question-id", "names a question id: the guide shows each id at its question");
 		else {
-			const warnings = personalDataWarnings(t);
-			const found = personalDataList(warnings.length > 0 ? warnings : personalDataWarnings(t.replace(INVISIBLE, "")));
+			let warnings = personalDataWarnings(t);
+			if (warnings.length === 0) warnings = personalDataWarnings(visible(t, "NFC"));
+			if (warnings.length === 0) warnings = personalDataWarnings(visible(t));
+			const found = personalDataList(warnings);
 			if (found !== null) error(path, "notes-personal-data", `holds personal data (${found}): leave it out`);
 			else return t;
 		}

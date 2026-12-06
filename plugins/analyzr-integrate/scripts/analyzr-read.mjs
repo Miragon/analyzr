@@ -379,7 +379,10 @@ function resolvedPath(p) {
 	return appended(existing, missing);
 }
 function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 function nearestFolder(p, holds) {
