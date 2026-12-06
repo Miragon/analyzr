@@ -30,12 +30,13 @@ import { isInside, resolvedPath } from '../guards.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
 import { decodeUtf8, parseStrictYaml } from '../yaml.ts';
 
+import { SCAN_FORMAT } from './format.ts';
 import { namedCheck, type TermIndex } from './names.ts';
 import { Refusal } from './refusal.ts';
 import type { Roles } from './roles.ts';
 import { inFolder, INTERVIEWS, lexicalBelow, readOwnFile, writeOwnFile } from './workspace.ts';
 
-export const SCAN_FORMAT = 'analyzr-scan/1';
+export { SCAN_FORMAT };
 
 /** Largest file scanned (bytes), as a spec file. */
 export const MAX_SCAN_BYTES = 2 * 1024 * 1024;

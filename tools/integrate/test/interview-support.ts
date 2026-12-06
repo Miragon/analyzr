@@ -1,10 +1,15 @@
-// Shared fixtures and helpers of the interview guide's tests (M6 S6 step 2).
+// Shared fixtures and helpers of the interview guide's tests (M6 S6 step 2) and of the facts
+// check's (S6 step 4).
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { PACKAGE_ROOT, tempDir } from './support.ts';
+import { scanRecord } from '../src/transcript/scan.ts';
+
+import { PACKAGE_ROOT, REPO_ROOT, tempDir } from './support.ts';
+import { FIXTURE_TRANSCRIPTS, GOLDEN_PREPS, PREPARED_GOLDENS } from './transcript-support.ts';
 
 /** The synthetic open questions (test/fixtures/interview/README.md). */
 export const INTERVIEW_FIXTURES = path.join(PACKAGE_ROOT, 'test/fixtures/interview');
@@ -107,3 +112,98 @@ export const GOLDEN_GUIDES: readonly {
     ],
   },
 ];
+
+// ------------------------------------------------------------------ S6 step 4: facts
+
+/**
+ * A workspace (analyzr-workspace.json) with the golden prepared transcripts below
+ * `interviews/<sourceId>/` and a copy of the transcript fixtures' `transcripts/` (the role file
+ * and the fixed key, for a real `transcript-prep.mjs scan`); `transcripts: false` leaves that
+ * folder out.
+ */
+export async function factsWorkspace(options: { transcripts?: boolean } = {}): Promise<{
+  ws: string;
+  interviews: string;
+  facts: string;
+  guides: string;
+}> {
+  const ws = path.join(await tempDir(), 'kunde');
+  const interviews = path.join(ws, 'interviews');
+  await mkdir(interviews, { recursive: true });
+  await writeFile(
+    path.join(ws, 'analyzr-workspace.json'),
+    `${JSON.stringify({ format: 'analyzr-workspace/1', project: PROJECT, analyzrUrl: 'http://127.0.0.1:7400', cli: 'plugin', systems: [] }, null, 2)}\n`,
+  );
+  for (const golden of GOLDEN_PREPS) {
+    await cp(path.join(PREPARED_GOLDENS, golden.name), path.join(interviews, golden.name), {
+      recursive: true,
+    });
+  }
+  if (options.transcripts !== false) {
+    await cp(FIXTURE_TRANSCRIPTS, path.join(ws, 'transcripts'), { recursive: true });
+  }
+  return {
+    ws,
+    interviews,
+    facts: path.join(interviews, 'facts'),
+    guides: path.join(interviews, 'guides'),
+  };
+}
+
+/** Writes the record of a clean scan of `files` (workspace-relative) as `scan` writes it. */
+export async function writeScan(ws: string, files: readonly string[]): Promise<string> {
+  const entries = [];
+  for (const file of files) {
+    const bytes = await readFile(path.join(ws, file));
+    entries.push({ path: file, sha256: createHash('sha256').update(bytes).digest('hex') });
+  }
+  const { name, content } = scanRecord(entries);
+  const folder = path.join(ws, 'interviews', 'scans');
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, name), content);
+  return path.join(folder, name);
+}
+
+/** The modules a D7 guard lets the interview checks import (built-ins, yaml, zod-free contracts). */
+const D7_IMPORTS =
+  /^(?:node:(?:crypto|fs|fs\/promises|path|util)|yaml|@analyzr\/contracts\/(?:personal-data|open-question-csv|open-question-labels|paths)|\.{1,2}\/.+\.ts)$/u;
+/**
+ * What none of them may hold: network, environment, clock, foreign code, a path naming
+ * `transcripts` (as the drift test checks the bundle: its German texts may say `` `transcripts/` ``).
+ */
+const D7_FORBIDDEN =
+  /\bfetch\(|WebSocket|EventSource|XMLHttpRequest|process\.env|getBuiltinModule|Date\.now|new Date\(\s*\)|performance\.now|child_process|\bimport\(|\brequire\(|["']transcripts["'/]/u;
+
+/**
+ * The D7 problems of the module graph from `entries` (relative imports, re-exports and the
+ * contracts' zod-free subpaths, transitively; `import type` skipped): an import outside
+ * {@link D7_IMPORTS} or code matching {@link D7_FORBIDDEN}. Comments are left out of the match
+ * (they name `transcripts/` to say it is never opened).
+ */
+export async function d7Problems(entries: readonly string[]): Promise<string[]> {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  const visit = async (file: string): Promise<void> => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const source = await readFile(file, 'utf8');
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    if (D7_FORBIDDEN.test(code)) problems.push(`${file}: ${D7_FORBIDDEN.exec(code)?.[0] ?? ''}`);
+    const statements = [
+      ...code.matchAll(/^import\s(type\s)?[^'"]*["']([^"']+)["']/gmu),
+      ...code.matchAll(/^export\s(type\s)?[^'"=;]*\sfrom\s*["']([^"']+)["']/gmu),
+    ];
+    for (const m of statements) {
+      if (m[1] !== undefined) continue;
+      const spec = m[2] ?? '';
+      if (!D7_IMPORTS.test(spec)) problems.push(`${file}: imports ${spec}`);
+      else if (spec.startsWith('.')) await visit(path.resolve(path.dirname(file), spec));
+      else if (spec.startsWith('@analyzr/contracts/')) {
+        const sub = spec.slice('@analyzr/contracts/'.length);
+        await visit(path.join(REPO_ROOT, 'packages/contracts/src', `${sub}.ts`));
+      }
+    }
+  };
+  for (const entry of entries) await visit(entry);
+  return problems.length > 0 ? problems : seen.size === 0 ? ['nothing read'] : [];
+}
