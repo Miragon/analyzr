@@ -266,6 +266,28 @@ describe('parseConfidence', () => {
       expect(() => parseConfidence(low), low).toThrow(/between 50% and 100%/);
     }
   });
+
+  it('allows whitespace around the number and the sign, and names the value as given', () => {
+    expect(parseConfidence('\t90\t%\n')).toBe(0.9);
+    expect(parseConfidence(' .95\u3000')).toBe(0.95);
+    expect(parseConfidence('\u00a0,95')).toBe(0.95);
+    for (const bad of [' ', '9 0%', '0. 9', '%', ' 90 % % ']) {
+      expect(() => parseConfidence(bad), JSON.stringify(bad)).toThrow(/invalid minimum confidence/);
+    }
+    expect(() => parseConfidence(' hoch\t')).toThrow('invalid minimum confidence " hoch\\t":');
+  });
+
+  // `/^\s*(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%?)\s*$/` took about 8 s on a digit and 100,000 tabs
+  // followed by another character (CodeQL js/polynomial-redos)
+  it('refuses a long run of whitespace in linear time', () => {
+    const started = performance.now();
+    expect(() => parseConfidence(`0${'\t'.repeat(100_000)}x`)).toThrow(
+      /invalid minimum confidence/,
+    );
+    expect(() => parseConfidence(`${'9'.repeat(100_000)}x`)).toThrow(/invalid minimum confidence/);
+    expect(parseConfidence(`0.9${' '.repeat(100_000)}`)).toBe(0.9);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
 
 describe('resolveAgent', () => {

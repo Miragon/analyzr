@@ -42,7 +42,9 @@ export function parseScopes(values: readonly string[]): AgentScope[] {
  * @throws {CliError} for other forms or out-of-range values
  */
 export function parseExpiry(value: string): number {
-  const m = /^\s*(\d{1,4})\s*([dw]?)\s*$/i.exec(value);
+  // trimmed first: a `\s*` at each end around `\s*([dw]?)` backtracks quadratically on a long
+  // run of whitespace (CodeQL js/polynomial-redos); `trim` drops exactly what `\s` matches
+  const m = /^(\d{1,4})\s*([dw]?)$/i.exec(value.trim());
   const days = m?.[1] ? Number(m[1]) * (m[2]?.toLowerCase() === 'w' ? 7 : 1) : NaN;
   if (!Number.isInteger(days) || days < 1 || days > AGENT_TOKEN_MAX_DAYS) {
     throw new CliError(

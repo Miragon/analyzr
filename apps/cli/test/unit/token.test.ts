@@ -59,6 +59,27 @@ describe('parseScopes / parseExpiry', () => {
       expect(() => parseExpiry(bad), bad).toThrow(/invalid expiry/);
     }
   });
+
+  it('allows whitespace around the number and the unit, and names the value as given', () => {
+    expect(parseExpiry(' 90 d ')).toBe(90);
+    expect(parseExpiry('\t12\tW\n')).toBe(84);
+    expect(parseExpiry(' 7w')).toBe(49);
+    expect(parseExpiry('\u00a030\u3000')).toBe(30);
+    for (const bad of [' ', '9 0d', '90 d w', 'd', ' -1d ']) {
+      expect(() => parseExpiry(bad), JSON.stringify(bad)).toThrow(/invalid expiry/);
+    }
+    expect(() => parseExpiry(' soon\t')).toThrow('invalid expiry " soon\\t":');
+  });
+
+  // `/^\s*(\d{1,4})\s*([dw]?)\s*$/i` took about 8 s on a digit and 100,000 tabs followed by
+  // another character (CodeQL js/polynomial-redos)
+  it('refuses a long run of whitespace in linear time', () => {
+    const value = `0${'\t'.repeat(100_000)}x`;
+    const started = performance.now();
+    expect(() => parseExpiry(value)).toThrow(/invalid expiry/);
+    expect(() => parseExpiry(`1${' '.repeat(100_000)}`)).not.toThrow();
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
 
 describe('claudeCodeCommand', () => {
