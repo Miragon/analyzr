@@ -1,0 +1,79 @@
+# Synthetic (M6 S6 step 4): what an agent drew from the invented warehouse interview, the prepared
+# transcript src-2026-10-27-01, in its own words and with roles only.
+format: analyzr-interview-facts/1
+date: 2026-10-27
+interviewee: Lagerleitung
+guide: 2026-10-27-organisationseinheit-lager
+sources: [src-2026-10-27-01]
+processes:
+  - name: Wareneingang
+    trigger:
+      - text: Ein Lieferavis der Spedition, in der Regel am Tag vor der Anlieferung.
+        cites: [src:src-2026-10-27-01#T4]
+    steps:
+      - role: Disposition
+        text: Plant mit dem Avis, wann welche Lieferung an die Rampe kommt.
+        cites: [src:src-2026-10-27-01#T5]
+      - role: Lagerleitung
+        text: Kontrolliert die Ware schon an der Rampe, bevor sie eingelagert wird.
+        cites: [src:src-2026-10-27-01#T6]
+      - role: Lagerleitung
+        text: Vergleicht die Menge auf dem Lieferschein mit dem Avis.
+        cites: [src:src-2026-10-27-01#T10]
+    outcomes:
+      - text: Die Ware liegt eingelagert; keine Palette wartet länger als drei Tage.
+        cites: [src:src-2026-10-27-01#T6]
+    handovers:
+      - from: Lagerleitung
+        to: Spedition
+        text: Beschädigte Lieferungen gehen ohne Umweg zurück.
+        cites: [src:src-2026-10-27-01#T6]
+      - from: Lagerleitung
+        to: Buchhaltung
+        text: Schäden meldet das Lager, die Buchhaltung zahlt der Spedition den Ausgleich.
+        cites: [src:src-2026-10-27-01#T8]
+    contradictions:
+      - text: Das Avis kommt laut Gespräch per E-Mail, laut der Notiz in analyzr über ein Portal der Spedition.
+        landscape: lager/wareneingang
+        cites: [src:src-2026-10-27-01#T5]
+  - name: Inventur
+    trigger:
+      - text: Der Stichtag am Jahresende; dazu wöchentliche Zykluszählungen über das Jahr.
+        cites: [src:src-2026-10-27-01#T12]
+    steps:
+      - role: Lagerleitung
+        text: Lässt am Tag vorher je Lagerbereich eine Zählliste aus dem ERP erstellen.
+        cites: [src:src-2026-10-27-01#T12]
+      - role: Lager
+        text: Zählt zu zweit, eine Person zählt und eine notiert.
+        cites: [src:src-2026-10-27-01#T12]
+      - role: Lager
+        text: Zählt einen Platz noch einmal, wenn das ERP etwas anderes sagt, und klärt bleibende Differenzen mit Wareneingang und Kommissionierung.
+        cites: [src:src-2026-10-27-01#T12]
+      - role: Inventurleitung
+        text: Prüft die Werte, besonders hohe Abweichungen, und gibt die Korrekturen frei.
+        cites: [src:src-2026-10-27-01#T12]
+    outcomes:
+      - text: Korrigierte Bestände im ERP; zum Stichtag zusätzlich ein unterschriebenes Protokoll für die Prüfer.
+        cites: [src:src-2026-10-27-01#T12]
+    handovers:
+      - from: Lager
+        to: Buchhaltung
+        text: Nach jeder Inventur eine Aufstellung aller Differenzen.
+        cites: [src:src-2026-10-27-01#T12]
+    systems:
+      - name: ERP
+        cites: [src:src-2026-10-27-01#T12]
+    open:
+      - text: Für Abschreibungen ab 2.500 Euro ist keine Freigabe festgelegt.
+        cites: [src:src-2026-10-27-01#T12]
+answers:
+  - id: q-3f2a9c41d07be815
+    text: Die Spedition ist ein externer Partner. Ihr Avis kommt am Vortag per E-Mail bei der Disposition an.
+    cites: [src:src-2026-10-27-01#T4, src:src-2026-10-27-01#T5]
+  - id: q-1e5f7a3c9d2b4086
+    text: Er nimmt angekündigte Lieferungen an der Rampe an, prüft Menge und Zustand, schickt beschädigte Ware zurück und lagert den Rest ein.
+    cites:
+      - src:src-2026-10-27-01#T4
+      - src:src-2026-10-27-01#T6
+      - src:src-2026-10-27-01#T10

@@ -1,10 +1,12 @@
-// Entry of analyzr-interview (M6 S6 §2): the interview guide from analyzr's open questions.
-// `groups` lists a questions file's contact groups with their slugs; `guide` writes the guide of
-// the groups named by slug, with its record, into the workspace's interviews/guides/. It reads
-// only the questions file below the workspace's interviews/questions/ and the agent's notes file
-// below interviews/guides/, never anything below transcripts/; it needs no network, environment
-// or clock. Bundled into the plugin as scripts/analyzr-interview.mjs since plugin 0.1.6; the
-// tests also run it from source (node tools/integrate/src/cli/analyzr-interview.ts).
+// Entry of analyzr-interview (M6 S6 §2, step 4): the interview guide from analyzr's open questions
+// and the check of what the agent made of the interview. `groups` lists a questions file's contact
+// groups with their slugs; `guide` writes the guide of the groups named by slug, with its record,
+// into the workspace's interviews/guides/; `facts` (plugin 0.1.7) checks the agent's facts file
+// and writes the interviewee's sheet and the answers CSV. It reads only below the workspace's
+// interviews/ (the questions file, the agent's notes and facts files, a guide's record, the
+// prepared transcripts and the scan records), never anything below transcripts/; it needs no
+// network, environment or clock. Bundled into the plugin as scripts/analyzr-interview.mjs since
+// plugin 0.1.6; the tests also run it from source (node tools/integrate/src/cli/analyzr-interview.ts).
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, type Stats } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -13,7 +15,17 @@ import path from 'node:path';
 import { personalDataList, personalDataWarnings } from '@analyzr/contracts/personal-data';
 
 import { checkoutOf, isInside, PathGuardError, resolvedPath, WORKSPACE_FILE } from '../guards.ts';
-import { guideRecord, renderGuide, type GuideInput } from '../interview/guide.ts';
+import { renderAnswersCsv, type SheetQuestion } from '../interview/answers-csv.ts';
+import {
+  citationsOf,
+  MAX_FACTS_BYTES,
+  readFacts,
+  statementCount,
+  textsOf,
+  type FactsProblem,
+} from '../interview/facts.ts';
+import { guideRecord, readGuideRecord, renderGuide, type GuideInput } from '../interview/guide.ts';
+import { ExcerptCheck, leakProblems, maskTokens } from '../interview/leaks.ts';
 import {
   checkNotes,
   MAX_NOTES_BYTES,
@@ -31,6 +43,22 @@ import {
   type QuestionsFile,
   type QuestionsProblem,
 } from '../interview/questions.ts';
+import { renderSheet } from '../interview/sheet.ts';
+import {
+  citationText,
+  eachPreparedSource,
+  INTERVIEWS,
+  scannedFor,
+  sha256Of,
+} from '../interview/sources.ts';
+import {
+  assertWritableHere,
+  inPinnedFolder,
+  lexicalBelow,
+  readPinnedFile,
+  writeHere,
+} from '../pinned.ts';
+import { Refusal, unexpected } from '../transcript/refusal.ts';
 import { ANALYZR_INTERVIEW_VERSION } from '../version.ts';
 import { decodeUtf8 } from '../yaml.ts';
 
@@ -41,6 +69,7 @@ const USAGE = `Usage:
   node analyzr-interview.mjs guide <questions file> --workspace <dir> --group <slug>...
       [--date <YYYY-MM-DD>] [--max <n>] [--include-agent] [--notes <notes.yaml>]
       [--out <guide.md>] [--replace]
+  node analyzr-interview.mjs facts <facts file> --workspace <dir> [--replace]
 
 <questions file> lies below <dir>/interviews/questions/ (the folder of the workspace with
 analyzr-workspace.json): the CLI's "analyzr questions list -p <project> --state open
@@ -61,6 +90,19 @@ guide   writes the German interview guide of the groups --group names by slug (r
         the first n questions; --notes adds the checked analyzr-guide-notes/1 file (in
         <dir>/interviews/guides/); an existing guide is replaced only with --replace.
         Exit 1 with "errors" when the notes do not pass: nothing is written.
+facts   checks your facts file <dir>/interviews/facts/<name>.facts.yaml
+        (analyzr-interview-facts/1) and writes the interviewee's sheet
+        interviews/sheets/<name>.md („Zusammenfassung zum Gegenlesen“, roles only, no
+        citation) and, when it names its guide, the answers as an answer sheet
+        interviews/answers/<name>.csv for „Antworten aus CSV übernehmen …“ and
+        "analyzr questions answer --from" (both never overwritten without --replace).
+        It needs a record of a clean "transcript-prep.mjs scan" of the file's current
+        bytes; every citation src:<sourceId>#T<n> names a segment, not omitted, of a
+        prepared transcript interviews/<sourceId>/; sources lists exactly the sources
+        cited; every answer id is a question of the guide's record; no text holds
+        contact data, a mask token or eight words of a prepared transcript. It prints
+        the files written (relative to <dir>) with their sha256. Exit 1 with "errors"
+        (a field path and a code each, never a value): nothing is written.
 
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate analyzr-interview ${ANALYZR_INTERVIEW_VERSION}
@@ -422,6 +464,276 @@ async function guideCommand(argv: readonly string[]): Promise<void> {
   });
 }
 
+/** A facts file's name: directly in interviews/facts/, `<name>.facts.yaml`. */
+const FACTS_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.facts\.yaml$/u;
+/** Largest guide record read (bytes), as its questions file. */
+const MAX_GUIDE_RECORD_BYTES = MAX_QUESTIONS_BYTES;
+/** Most errors `facts` prints. */
+const MAX_FACTS_ERRORS = 100;
+
+/** The sources the facts cite: which segments exist and which are omitted, by source id. */
+type Segments = ReadonlyMap<string, boolean>;
+
+/**
+ * The checks of `facts` against the workspace (the facts already read): the guide's record and
+ * its question ids, the citations and `sources`, and the leaks over every prepared transcript.
+ * Returns the errors and the guide's questions.
+ */
+async function checkAgainstWorkspace(
+  ws: Workspace,
+  facts: NonNullable<ReturnType<typeof readFacts>['facts']>,
+): Promise<{ errors: FactsProblem[]; questions: SheetQuestion[] }> {
+  const errors: FactsProblem[] = [];
+  let questions: SheetQuestion[] = [];
+  if (facts.guide !== null) {
+    const name = `${facts.guide}.guide.json`;
+    let text: string | null = null;
+    try {
+      const read = await readPinnedFile(
+        ws.dir,
+        [INTERVIEWS, 'guides'],
+        name,
+        MAX_GUIDE_RECORD_BYTES,
+        `${INTERVIEWS}/guides/<guide>.guide.json`,
+      );
+      // (a record not in UTF-8 is no record: guide-invalid)
+      text = decodeUtf8(read.bytes) ?? '';
+    } catch (err) {
+      if (!(err instanceof Refusal && err.code === 'not-found')) throw err;
+      errors.push({
+        path: 'guide',
+        code: 'guide-not-found',
+        message:
+          'interviews/guides/<guide>.guide.json does not exist: name the record analyzr-interview.mjs guide wrote, without .guide.json',
+      });
+    }
+    const record = text === null ? null : readGuideRecord(text);
+    if (text !== null && record === null) {
+      errors.push({
+        path: 'guide',
+        code: 'guide-invalid',
+        message:
+          'interviews/guides/<guide>.guide.json is no record analyzr-interview.mjs guide wrote',
+      });
+    } else if (record !== null && record.project.key !== ws.project.key) {
+      errors.push({
+        path: 'guide',
+        code: 'guide-other-project',
+        message: "the guide's record is of another project than the workspace's",
+      });
+    } else if (record !== null) {
+      questions = record.questions;
+      for (const a of facts.answers) {
+        if (!questions.some((q) => q.id === a.id)) {
+          errors.push({
+            path: `${a.path}.id`,
+            code: 'unknown-question',
+            message: `${a.id} is no question of the guide's record: answer only the questions it asked`,
+          });
+        }
+      }
+    }
+  }
+
+  const citations = citationsOf(facts);
+  const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
+  const texts = textsOf(facts);
+  const excerpts = new ExcerptCheck(texts);
+  const tokenLists: { tokens: readonly string[] }[] = [];
+  const cited = new Map<string, Segments>();
+  // every prepared transcript, one at a time: an excerpt of an uncited one is refused too
+  await eachPreparedSource(ws.dir, (source) => {
+    excerpts.visit(source);
+    tokenLists.push({ tokens: source.tokens });
+    if (wanted.has(source.sourceId)) {
+      cited.set(
+        source.sourceId,
+        new Map([...source.segments.values()].map((s) => [s.id, s.omitted])),
+      );
+    }
+  });
+  const unlisted = new Set<string>();
+  for (const { path, citation } of citations) {
+    const shown = citationText(citation);
+    const segments = cited.get(citation.sourceId);
+    if (segments === undefined) {
+      errors.push({
+        path,
+        code: 'unknown-source',
+        message: `${shown}: interviews/${citation.sourceId}/ holds no prepared transcript`,
+      });
+    } else if (!segments.has(citation.segment)) {
+      errors.push({
+        path,
+        code: 'unknown-segment',
+        message: `${shown}: the prepared transcript has the segments T1 to T${segments.size}`,
+      });
+    } else if (segments.get(citation.segment) === true) {
+      errors.push({
+        path,
+        code: 'omitted-segment',
+        message: `${shown}: the segment is left out (omit: in the role file); cite only what was kept`,
+      });
+    }
+    if (!facts.sources.includes(citation.sourceId) && !unlisted.has(citation.sourceId)) {
+      unlisted.add(citation.sourceId);
+      errors.push({
+        path,
+        code: 'unlisted-source',
+        message: `${shown}: sources does not list ${citation.sourceId}; list every source cited`,
+      });
+    }
+  }
+  facts.sources.forEach((id, i) => {
+    if (!cited.has(id)) {
+      errors.push({
+        path: `sources[${i}]`,
+        code: 'unknown-source',
+        message: `interviews/${id}/ holds no prepared transcript`,
+      });
+    } else if (!citations.some((c) => c.citation.sourceId === id)) {
+      errors.push({
+        path: `sources[${i}]`,
+        code: 'uncited-source',
+        message: `nothing cites ${id}: list only the sources the statements and answers cite`,
+      });
+    }
+  });
+  errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts));
+  return { errors, questions };
+}
+
+async function factsCommand(argv: readonly string[]): Promise<void> {
+  const { values, positionals } = parse(argv, {
+    workspace: { type: 'string' },
+    replace: { type: 'boolean' },
+  });
+  if (positionals.length !== 1) throw new UsageError('facts expects one <facts file>');
+  const ws = await openWorkspace(values.workspace);
+  const failed = (errors: readonly FactsProblem[]): void => {
+    const shown = errors.slice(0, MAX_FACTS_ERRORS);
+    if (errors.length > MAX_FACTS_ERRORS) {
+      shown.push({
+        path: '',
+        code: 'too-many-problems',
+        message: `${errors.length - MAX_FACTS_ERRORS} more errors`,
+      });
+    }
+    printJson({ written: false, errors: shown, warnings: [] });
+    process.exitCode = 1;
+  };
+  try {
+    // directly in interviews/facts/, by its own path (no link on the way)
+    const segments = lexicalBelow(ws.dir, path.resolve(positionals[0] ?? ''));
+    const name = segments?.[2] ?? '';
+    if (
+      segments?.length !== 3 ||
+      segments[0] !== INTERVIEWS ||
+      segments[1] !== 'facts' ||
+      !FACTS_FILE.test(name)
+    ) {
+      failed([
+        {
+          path: '',
+          code: 'facts-outside',
+          message:
+            "the facts file lies directly in the workspace's interviews/facts/, named <name>.facts.yaml (letters, digits, ., _ and -), by its own path",
+        },
+      ]);
+      return;
+    }
+    const rel = `${INTERVIEWS}/facts/${name}`;
+    const read = await readPinnedFile(ws.dir, [INTERVIEWS, 'facts'], name, MAX_FACTS_BYTES, rel);
+    // the scan's record for these bytes first: nothing of an unscanned file is checked
+    if (!(await scannedFor(ws.dir, rel, read.sha256))) {
+      failed([
+        {
+          path: '',
+          code: 'not-scanned',
+          message: `${rel} has no record of a clean scan of its current bytes: run transcript-prep.mjs scan on it (again after every change)`,
+        },
+      ]);
+      return;
+    }
+    const text = decodeUtf8(read.bytes);
+    if (text === null) {
+      failed([{ path: '', code: 'facts-encoding', message: 'not UTF-8: save the facts as UTF-8' }]);
+      return;
+    }
+    const { facts, errors } = readFacts(text);
+    if (facts === null) {
+      failed(errors);
+      return;
+    }
+    const checked = await checkAgainstWorkspace(ws, facts);
+    if (checked.errors.length > 0) {
+      failed(checked.errors);
+      return;
+    }
+
+    const base = name.slice(0, -'.facts.yaml'.length);
+    const answered = new Map(facts.answers.map((a) => [a.id, a.text]));
+    const rows = checked.questions.flatMap((question) => {
+      const answer = answered.get(question.id);
+      return answer === undefined ? [] : [{ question, answer }];
+    });
+    const sheet = renderSheet(facts, ws.project, checked.questions);
+    const files: { folder: string; file: string; content: string }[] = [
+      { folder: 'sheets', file: `${base}.md`, content: sheet },
+    ];
+    if (rows.length > 0) {
+      files.push({ folder: 'answers', file: `${base}.csv`, content: renderAnswersCsv(rows) });
+    }
+    const mode = values.replace === true ? 'replace' : 'new';
+    // every target checked before the first is written
+    for (const f of files) {
+      const what = `${INTERVIEWS}/${f.folder}/${f.file}`;
+      await inPinnedFolder(ws.dir, [INTERVIEWS, f.folder], false, () => {
+        assertWritableHere(f.file, what);
+        if (mode === 'new' && lstatSync(f.file, { throwIfNoEntry: false }) !== undefined) {
+          throw new Refusal(
+            'exists',
+            `${what} exists (the consultant may have written into it): pass --replace to write it again`,
+          );
+        }
+      });
+    }
+    for (const f of files) {
+      const what = `${INTERVIEWS}/${f.folder}/${f.file}`;
+      await inPinnedFolder(ws.dir, [INTERVIEWS, f.folder], true, () =>
+        writeHere(f.file, f.content, mode, what),
+      );
+    }
+    const written = (folder: string) => {
+      const f = files.find((x) => x.folder === folder);
+      return f === undefined
+        ? null
+        : { path: `${INTERVIEWS}/${f.folder}/${f.file}`, sha256: sha256Of(f.content) };
+    };
+    printJson({
+      written: true,
+      facts: rel,
+      sha256: read.sha256,
+      sources: facts.sources,
+      processes: facts.processes.length,
+      statements: statementCount(facts),
+      contradictions: facts.processes.reduce((n, p) => n + p.contradictions.length, 0),
+      answers: rows.length,
+      sheet: written('sheets'),
+      answersCsv: rows.length === 0 ? null : { ...written('answers'), rows: rows.length },
+      errors: [],
+      warnings: [],
+    });
+  } catch (err) {
+    if (err instanceof Refusal) {
+      failed([{ path: '', code: err.code, message: err.message, ...err.details }]);
+      return;
+    }
+    // never an error's message: it may quote a file
+    failed([{ path: '', code: 'failed', message: unexpected(err).message }]);
+  }
+}
+
 run('analyzr-interview', USAGE, async () => {
   const [command, ...rest] = process.argv.slice(2);
   if (command === '--help' || command === '-h' || (command !== undefined && wantsHelp(rest))) {
@@ -433,6 +745,8 @@ run('analyzr-interview', USAGE, async () => {
       return groupsCommand(rest);
     case 'guide':
       return guideCommand(rest);
+    case 'facts':
+      return factsCommand(rest);
     default:
       throw new UsageError(
         command === undefined ? 'a command is required' : `unknown command ${command}`,

@@ -1,0 +1,486 @@
+// The sources and leak checks of plugin 0.1.7 (src/interview/sources.ts, leaks.ts, src/pinned.ts;
+// M6 S6 step 4, D2, D7, D8): citations `src:<sourceId>#T<n>`, the prepared transcripts below
+// interviews/<sourceId>/ read by the pinned walk, the records of clean scans, contact data, mask
+// tokens and verbatim excerpts. Every refusal names a code, a path of the script's own folders and
+// a source id, never a name or a text of a transcript (the SECRETS sweep); nothing reads below
+// transcripts/ (a locked folder never matters, and no module of the checks names it).
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmod, cp, link, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  contactDataIn,
+  EXCERPT_WORDS,
+  ExcerptCheck,
+  holdsMaskToken,
+  leakProblems,
+  maskTokens,
+  wordsOf,
+} from '../src/interview/leaks.ts';
+import {
+  citationText,
+  eachPreparedSource,
+  parseCitation,
+  readPrepared,
+  scannedFor,
+  type PreparedSource,
+} from '../src/interview/sources.ts';
+import { TOKENS as FORMAT_TOKENS } from '../src/transcript/format.ts';
+import { TOKENS } from '../src/transcript/mask.ts';
+import { Refusal } from '../src/transcript/refusal.ts';
+import { scanRecord } from '../src/transcript/scan.ts';
+import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
+
+import { d7Problems, factsWorkspace, writeScan } from './interview-support.ts';
+import { PACKAGE_ROOT, tempDir } from './support.ts';
+import { PREPARED_GOLDENS, secretsIn, transcriptPrep } from './transcript-support.ts';
+
+const LAGER = 'src-2026-10-27-01';
+const NOTES = 'src-2026-10-28-01';
+
+/** Every refusal message and its details, for the SECRETS sweep. */
+const refusals: string[] = [];
+
+/** The refusal `p` rejects with (recorded for the sweep). */
+async function refusal(p: Promise<unknown>): Promise<Refusal> {
+  try {
+    await p;
+  } catch (err) {
+    if (!(err instanceof Refusal)) throw err;
+    refusals.push(`${err.message} ${JSON.stringify(err.details)}`);
+    return err;
+  }
+  throw new Error('no refusal');
+}
+
+const golden = async (id: string, file: string): Promise<Record<string, unknown>> =>
+  JSON.parse(await readFile(path.join(PREPARED_GOLDENS, id, file), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+
+describe('a citation', () => {
+  it('is src: and a source id prep writes, # and a segment id', () => {
+    expect(parseCitation(`src:${LAGER}#T4`)).toEqual({ sourceId: LAGER, segment: 'T4' });
+    expect(parseCitation('src:src-1bea23c4d5e6#T19')).toEqual({
+      sourceId: 'src-1bea23c4d5e6',
+      segment: 'T19',
+    });
+    expect(citationText({ sourceId: LAGER, segment: 'T4' })).toBe(`src:${LAGER}#T4`);
+    for (const wrong of [
+      `${LAGER}#T4`,
+      `src:${LAGER}`,
+      `src:${LAGER}#4`,
+      `src:${LAGER}#T0`,
+      `src:${LAGER}#T100000`,
+      `src:${LAGER}#T4 `,
+      ` src:${LAGER}#T4`,
+      'src:src-ABC#T1',
+      'src:src-1a2b-#T1',
+      'src:../src-1a2b#T1',
+      'src:interview-lager#T1',
+      'src:erika#T1',
+      `src:src-${'1'.repeat(37)}#T1`,
+      `src:${LAGER}#T4#T5`,
+      '',
+      4,
+      null,
+    ]) {
+      expect(parseCitation(wrong), String(wrong)).toBeNull();
+    }
+    // at most 40 characters, as prep --source-id
+    expect(parseCitation(`src:src-${'1'.repeat(36)}#T1`)).not.toBeNull();
+  });
+});
+
+describe('the prepared transcripts', () => {
+  it('reads a golden one: its segments in order, which are omitted, its tokens', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const source = await readPrepared(w.ws, LAGER);
+    const json = await golden(LAGER, 'transcript.json');
+    expect([...source.segments.keys()]).toEqual(
+      (json['segments'] as { id: string }[]).map((s) => s.id),
+    );
+    expect(source.segments.size).toBe(19);
+    expect([...source.segments.values()].some((s) => s.omitted)).toBe(false);
+    expect(source.tokens).toEqual(json['tokens']);
+  });
+
+  it('refuses a source without a prepared transcript, and one that is not what prep writes', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    expect((await refusal(readPrepared(w.ws, 'src-abc'))).code).toBe('unknown-source');
+    await mkdir(path.join(w.interviews, 'src-abc'));
+    expect((await refusal(readPrepared(w.ws, 'src-abc'))).code).toBe('unknown-source');
+    // a name is never a source id: refused by its shape, without a look
+    expect((await refusal(readPrepared(w.ws, 'questions'))).code).toBe('unknown-source');
+    expect((await refusal(readPrepared(w.ws, '..'))).code).toBe('unknown-source');
+  });
+
+  it('refuses a renamed, edited or half prepared transcript as source-invalid', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    // renamed: its files name another source id
+    await cp(path.join(PREPARED_GOLDENS, LAGER), path.join(w.interviews, 'src-ab12'), {
+      recursive: true,
+    });
+    expect((await refusal(readPrepared(w.ws, 'src-ab12'))).code).toBe('source-invalid');
+
+    const edited = async (
+      change: (json: Record<string, unknown>, prep: Record<string, unknown>) => void,
+    ): Promise<string> => {
+      const json = await golden(LAGER, 'transcript.json');
+      const prep = await golden(LAGER, 'prep.json');
+      change(json, prep);
+      const dir = path.join(w.interviews, LAGER);
+      await writeFile(path.join(dir, 'transcript.json'), JSON.stringify(json));
+      await writeFile(path.join(dir, 'prep.json'), JSON.stringify(prep));
+      try {
+        await readPrepared(w.ws, LAGER);
+        return 'read';
+      } catch (err) {
+        if (!(err instanceof Refusal)) throw err;
+        refusals.push(err.message);
+        return err.code;
+      }
+    };
+    expect(await edited(() => undefined)).toBe('read');
+    expect(await edited((j) => (j['format'] = 'analyzr-transcript/2'))).toBe('source-invalid');
+    expect(await edited((_, p) => (p['format'] = 'x'))).toBe('source-invalid');
+    expect(await edited((_, p) => (p['segments'] = 18))).toBe('source-invalid');
+    expect(
+      await edited((j) => {
+        const segments = j['segments'] as Record<string, unknown>[];
+        [segments[0], segments[1]] = [segments[1]!, segments[0]!];
+      }),
+    ).toBe('source-invalid');
+    expect(
+      await edited((j) => ((j['segments'] as Record<string, unknown>[])[2]!['omitted'] = false)),
+    ).toBe('source-invalid');
+    expect(await edited((j) => (j['tokens'] = [1]))).toBe('source-invalid');
+    expect(await edited((j) => delete j['segments'])).toBe('source-invalid');
+
+    // one file of the two missing
+    await rm(path.join(w.interviews, LAGER, 'prep.json'));
+    expect((await refusal(readPrepared(w.ws, LAGER))).code).toBe('source-invalid');
+  });
+
+  it('never echoes a corrupt file: no parser message, no name of it', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const file = path.join(w.interviews, LAGER, 'transcript.json');
+    for (const text of [
+      'Erika Mustermann erreichbar unter 030 23125 001',
+      '{"format": "analyzr-transcript/1", "segments": [{"id": "T1", "text": "Erika Mustermann"',
+      '\uFEFF{"format": Erika}',
+    ]) {
+      await writeFile(file, text);
+      const r = await refusal(readPrepared(w.ws, LAGER));
+      expect(r.code).toBe('source-invalid');
+      expect(secretsIn(`${r.message} ${JSON.stringify(r.details)}`)).toEqual([]);
+      expect(r.message).not.toMatch(/Unexpected|JSON|position/);
+    }
+    await writeFile(file, Buffer.from([0xff, 0xfe, 0x45, 0x00]));
+    expect((await refusal(readPrepared(w.ws, LAGER))).code).toBe('source-invalid');
+  });
+
+  it('refuses a link on the way, a linked or hard-linked file, never following it', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const elsewhere = path.join(path.dirname(w.ws), 'elsewhere');
+    await cp(path.join(PREPARED_GOLDENS, LAGER), path.join(elsewhere, 'src-ab12'), {
+      recursive: true,
+    });
+    // interviews/<id> a link to a prepared transcript outside
+    await symlink(path.join(elsewhere, 'src-ab12'), path.join(w.interviews, 'src-ab12'));
+    let r = await refusal(readPrepared(w.ws, 'src-ab12'));
+    expect(r.code).toBe('link');
+    expect(r.message).toBe(
+      'interviews/src-ab12/ is a symbolic link or no folder: make it a folder of its own',
+    );
+    // a file named like a source
+    await writeFile(path.join(w.interviews, 'src-cd34'), 'x');
+    expect((await refusal(readPrepared(w.ws, 'src-cd34'))).code).toBe('link');
+    // transcript.json a link, a hard link
+    const own = path.join(w.interviews, LAGER, 'transcript.json');
+    await rename(own, `${own}.bak`);
+    await symlink(path.join(elsewhere, 'src-ab12', 'transcript.json'), own);
+    r = await refusal(readPrepared(w.ws, LAGER));
+    expect([r.code, r.message]).toEqual([
+      'link',
+      `interviews/${LAGER}/transcript.json is a symbolic link: name the file itself`,
+    ]);
+    await rm(own);
+    await link(`${own}.bak`, own);
+    expect((await refusal(readPrepared(w.ws, LAGER))).code).toBe('link');
+    // interviews/ itself a link
+    const moved = path.join(path.dirname(w.ws), 'interviews-elsewhere');
+    await rename(w.interviews, moved);
+    await symlink(moved, w.interviews);
+    r = await refusal(readPrepared(w.ws, NOTES));
+    expect(r.message).toBe(
+      'interviews/ is a symbolic link or no folder: make it a folder of its own',
+    );
+  });
+
+  it('visits every prepared transcript below interviews/, one at a time, in id order', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    await mkdir(path.join(w.interviews, 'questions'));
+    await mkdir(path.join(w.interviews, 'src-0a'));
+    await writeFile(path.join(w.interviews, 'notes.txt'), 'x');
+    const seen: string[] = [];
+    expect(await eachPreparedSource(w.ws, (s) => seen.push(s.sourceId))).toBe(2);
+    // the empty folder holds no transcript yet; questions/ and a file are no sources
+    expect(seen).toEqual([LAGER, NOTES]);
+    // a link or a file named like a source is refused, never skipped
+    await symlink(path.join(w.interviews, LAGER), path.join(w.interviews, 'src-ff'));
+    expect((await refusal(eachPreparedSource(w.ws, () => undefined))).code).toBe('link');
+    await rm(path.join(w.interviews, 'src-ff'));
+    await writeFile(path.join(w.interviews, 'src-ff'), 'x');
+    expect((await refusal(eachPreparedSource(w.ws, () => undefined))).code).toBe('link');
+    // no interviews/ at all: no source
+    const empty = await factsWorkspace({ transcripts: false });
+    await rm(empty.interviews, { recursive: true });
+    expect(await eachPreparedSource(empty.ws, () => undefined)).toBe(0);
+  });
+
+  it('never touches transcripts/: a locked folder with a pipe in it changes nothing', async () => {
+    const w = await factsWorkspace();
+    const transcripts = path.join(w.ws, 'transcripts');
+    await promisify(execFile)('mkfifo', [path.join(transcripts, '2026-11-06-pipe.vtt')]);
+    await chmod(transcripts, 0o000);
+    try {
+      const facts = path.join(w.facts, 'a.facts.yaml');
+      await mkdir(w.facts, { recursive: true });
+      await writeFile(facts, 'format: analyzr-interview-facts/1\n');
+      await writeScan(w.ws, ['interviews/facts/a.facts.yaml']);
+      expect((await readPrepared(w.ws, LAGER)).segments.size).toBe(19);
+      expect(await eachPreparedSource(w.ws, () => undefined)).toBe(2);
+      const sha = createHash('sha256')
+        .update(await readFile(facts))
+        .digest('hex');
+      expect(await scannedFor(w.ws, 'interviews/facts/a.facts.yaml', sha)).toBe(true);
+    } finally {
+      await chmod(transcripts, 0o700);
+    }
+  });
+});
+
+describe('the records of clean scans', () => {
+  const FILE = 'interviews/facts/2026-10-27-lager.facts.yaml';
+
+  async function scanned() {
+    const w = await factsWorkspace();
+    await mkdir(w.facts, { recursive: true });
+    await writeFile(path.join(w.ws, FILE), 'format: analyzr-interview-facts/1\n');
+    const bytes = await readFile(path.join(w.ws, FILE));
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    return { w, sha };
+  }
+
+  it('finds the file with its current sha256 in a record scan wrote', async () => {
+    const { w, sha } = await scanned();
+    expect(await scannedFor(w.ws, FILE, sha)).toBe(false);
+    // the real scan, from source, with the fixtures' role file
+    const r = await transcriptPrep(['scan', '--workspace', w.ws, path.join(w.ws, FILE)]);
+    expect(r.json).toMatchObject({ clean: true, files: 1 });
+    expect(await scannedFor(w.ws, FILE, sha)).toBe(true);
+    // stale: the file changed since
+    await writeFile(path.join(w.ws, FILE), 'format: analyzr-interview-facts/1\n# more\n');
+    expect(
+      await scannedFor(
+        w.ws,
+        FILE,
+        sha.replace(/^./, (c) => (c === '0' ? '1' : '0')),
+      ),
+    ).toBe(false);
+    // another file of the same bytes is not this one
+    expect(await scannedFor(w.ws, 'interviews/facts/other.facts.yaml', sha)).toBe(false);
+  });
+
+  it('counts no record that is renamed, hand-written, of another version, or a link', async () => {
+    const { w, sha } = await scanned();
+    const scans = path.join(w.interviews, 'scans');
+    await mkdir(scans, { recursive: true });
+    const files = [{ path: FILE, sha256: sha }];
+    const { name, content } = scanRecord(files);
+    const hex = (text: string) =>
+      `${createHash('sha256').update(text).digest('hex').slice(0, 12)}.scan.json`;
+    // renamed: its name is not its content's sha256
+    await writeFile(path.join(scans, 'aaaaaaaaaaaa.scan.json'), content);
+    expect(await scannedFor(w.ws, FILE, sha)).toBe(false);
+    // hand-written: named right, but not the bytes scan writes (spacing, a field more, a BOM)
+    for (const text of [
+      JSON.stringify(JSON.parse(content)),
+      `${JSON.stringify({ ...(JSON.parse(content) as object), note: 'ok' }, null, 2)}\n`,
+      `\uFEFF${content}`,
+      content.replace(TRANSCRIPT_PREP_VERSION, '0.1.0'),
+    ]) {
+      await writeFile(path.join(scans, hex(text)), text);
+      expect(await scannedFor(w.ws, FILE, sha), text.slice(0, 40)).toBe(false);
+      await rm(path.join(scans, hex(text)));
+    }
+    // a link to a real record elsewhere, a hard link
+    const elsewhere = path.join(path.dirname(w.ws), name);
+    await writeFile(elsewhere, content);
+    await symlink(elsewhere, path.join(scans, name));
+    expect(await scannedFor(w.ws, FILE, sha)).toBe(false);
+    await rm(path.join(scans, name));
+    await link(elsewhere, path.join(scans, name));
+    expect(await scannedFor(w.ws, FILE, sha)).toBe(false);
+    await rm(path.join(scans, name));
+    // the record itself
+    await writeFile(path.join(scans, name), content);
+    expect(await scannedFor(w.ws, FILE, sha)).toBe(true);
+    // scans/ a link: refused, never followed
+    const moved = path.join(path.dirname(w.ws), 'scans-elsewhere');
+    await rename(scans, moved);
+    await symlink(moved, scans);
+    expect((await refusal(scannedFor(w.ws, FILE, sha))).code).toBe('link');
+  });
+});
+
+/** A source of one segment per text (`T1…`), for the leak checks. */
+function source(texts: readonly (string | { omitted: string })[], tokens: string[] = []) {
+  return {
+    sourceId: 'src-ab12',
+    segments: new Map(
+      texts.map((t, i) => [
+        `T${i + 1}`,
+        typeof t === 'string'
+          ? { id: `T${i + 1}`, omitted: false, text: t }
+          : { id: `T${i + 1}`, omitted: true, text: '[ausgelassen]' },
+      ]),
+    ),
+    tokens,
+  } satisfies PreparedSource;
+}
+
+describe('the leak checks', () => {
+  it('find contact data by its kind, never its value', () => {
+    expect(contactDataIn('Avis an lager@nordwind-handel.example')).toEqual(['email']);
+    expect(contactDataIn('Telefon 030 23125 001, IBAN DE89 3704 0044 0532 0130 00')).toEqual([
+      'iban',
+      'phone',
+    ]);
+    expect(contactDataIn('Die Spedition schickt ein Lieferavis.')).toEqual([]);
+  });
+
+  it('find the fixed mask tokens and those of the sources, in any case', async () => {
+    expect(FORMAT_TOKENS).toBe(TOKENS);
+    const w = await factsWorkspace({ transcripts: false });
+    const sources: PreparedSource[] = [];
+    await eachPreparedSource(w.ws, (s) => sources.push(s));
+    const tokens = maskTokens(sources);
+    for (const t of Object.values(TOKENS))
+      expect(holdsMaskToken(`vor ${t} nach`, tokens), t).toBe(true);
+    expect(holdsMaskToken('Rückfrage an [Lagerleitung]', tokens)).toBe(true);
+    expect(holdsMaskToken('Ansprechpartner ist [person]', tokens)).toBe(true);
+    expect(holdsMaskToken('[GESCHWÄRZT] kommt 2027', tokens)).toBe(true);
+    expect(holdsMaskToken('Die Lagerleitung prüft [ERP]', tokens)).toBe(false);
+    expect(holdsMaskToken('Die Lagerleitung prüft die Ware.', tokens)).toBe(false);
+    // the role tokens come from the sources: without them only the fixed ones
+    expect(holdsMaskToken('[Lagerleitung]', maskTokens([]))).toBe(false);
+  });
+
+  it('find a run of eight words of a segment, whatever the case, punctuation, tokens and invisible characters', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const lager = await readPrepared(w.ws, LAGER);
+    const check = (text: string) => {
+      const c = new ExcerptCheck([{ path: 'p', text }]);
+      c.visit(lager);
+      return c.found.get('p') ?? null;
+    };
+    expect(EXCERPT_WORDS).toBe(8);
+    // T4: „Die Spedition schickt uns vor jeder Lieferung ein Lieferavis, …“
+    expect(check('Die Spedition schickt uns vor jeder Lieferung ein Avis.')).toBe(`${LAGER}#T4`);
+    expect(check('DIE SPEDITION: schickt uns – vor jeder Lieferung, ein …')).toBe(`${LAGER}#T4`);
+    expect(check('Die Spe\u200bdition schickt uns vor jeder Liefe\u00adrung ein')).toBe(
+      `${LAGER}#T4`,
+    );
+    // seven words are no excerpt
+    expect(check('Die Spedition schickt uns vor jeder Lieferung.')).toBeNull();
+    expect(check('Vor jeder Lieferung kommt ein Lieferavis der Spedition.')).toBeNull();
+    // the masking's tokens are no words: „Ansprechpartner dort ist [Person], erreichbar unter [Telefon]“
+    expect(
+      check('Lieferavis, meistens am Vortag bis 16 Uhr. Ansprechpartner dort ist erreichbar'),
+    ).toBe(`${LAGER}#T4`);
+    expect(wordsOf('ist [Person], erreichbar unter [Telefon].')).toEqual([
+      'ist',
+      'erreichbar',
+      'unter',
+    ]);
+    // an omitted segment is never compared (its text is not in the transcript any more)
+    const omitted = source(['eins zwei drei vier fünf sechs sieben acht', { omitted: 'x' }]);
+    const c = new ExcerptCheck([
+      { path: 'a', text: 'eins zwei drei vier fünf sechs sieben acht' },
+      { path: 'b', text: 'ausgelassen' },
+    ]);
+    c.visit(omitted);
+    expect([...c.found]).toEqual([['a', 'src-ab12#T1']]);
+  });
+
+  it('report each text by its path and code, the excerpt by its segment, never the words', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const sources: PreparedSource[] = [];
+    await eachPreparedSource(w.ws, (s) => sources.push(s));
+    const texts = [
+      { path: 'processes[0].steps[0].text', text: 'Die Lagerleitung prüft die Ware an der Rampe.' },
+      { path: 'processes[0].steps[1].text', text: 'Avis an lager@nordwind-handel.example' },
+      { path: 'processes[0].steps[2].text', text: 'Rückfragen an [Lagerleitung]' },
+      {
+        path: 'answers[0].text',
+        text: 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.',
+      },
+    ];
+    const excerpts = new ExcerptCheck(texts);
+    for (const s of sources) excerpts.visit(s);
+    const problems = leakProblems(texts, maskTokens(sources), excerpts);
+    expect(problems.map((p) => [p.path, p.code])).toEqual([
+      ['processes[0].steps[1].text', 'contact-data'],
+      ['processes[0].steps[2].text', 'mask-token'],
+      ['answers[0].text', 'excerpt'],
+    ]);
+    expect(problems[0]?.message).toBe('holds contact data (email): leave it out');
+    expect(problems[2]?.message).toBe(
+      `repeats 8 or more words of ${LAGER}#T6 word for word: summarise it in your own words`,
+    );
+    for (const p of problems) {
+      expect(p.message).not.toMatch(/lager@|Lagerleitung\]|Rampe|einlagern/);
+    }
+  });
+});
+
+describe('the sources (D7)', () => {
+  it('import no network built-in and read no environment, no clock and no path to transcripts/', async () => {
+    expect(
+      await d7Problems(
+        ['src/interview/sources.ts', 'src/interview/leaks.ts', 'src/pinned.ts'].map((f) =>
+          path.join(PACKAGE_ROOT, f),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('the guard sees a path to transcripts/, an environment read and an import outside its list', async () => {
+    const tmp = await tempDir();
+    {
+      await writeFile(
+        path.join(tmp, 'a.ts'),
+        "// never transcripts/\nimport { b } from './b.ts';\nexport const a = ['interviews', 'transcripts'];\n",
+      );
+      await writeFile(path.join(tmp, 'b.ts'), "export const b = process.env['HOME'];\n");
+      await writeFile(path.join(tmp, 'c.ts'), "import os from 'node:os';\nexport const c = os;\n");
+      expect(await d7Problems([path.join(tmp, 'a.ts'), path.join(tmp, 'c.ts')])).toEqual([
+        `${path.join(tmp, 'a.ts')}: 'transcripts'`,
+        `${path.join(tmp, 'b.ts')}: process.env`,
+        `${path.join(tmp, 'c.ts')}: imports node:os`,
+      ]);
+    }
+  });
+
+  it('refusals of these tests hold no name and no contact data of the fixtures', () => {
+    expect(refusals.length).toBeGreaterThan(10);
+    for (const r of refusals) expect(secretsIn(r), r).toEqual([]);
+  });
+});

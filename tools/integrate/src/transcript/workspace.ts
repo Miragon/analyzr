@@ -5,23 +5,27 @@
  * writes only below `<workspace>/interviews/` (and the role file's template and new labels, the
  * canary and the key in `transcripts/`).
  *
- * Every folder is entered by a **pinned walk**: from the workspace, each folder on the way is
- * lstat'ed (a folder, no symbolic link), entered with `chdir` and checked to be the folder
- * lstat'ed (device and inode); its files are then opened by their name in it. A folder swapped
- * for a link while the script runs therefore never leads a read or a write elsewhere (Node has no
- * `openat`; the entry runs as a process of its own, so `chdir` is the script's). A symbolic link
- * is never followed where the script opens a file (`O_NOFOLLOW`), a file it reads or replaces may
- * not be a hard link, a file it replaces is truncated only after its handle proved to be the file
- * lstat'ed, and a pipe or device is refused before anything is read. `EACCES`/`EPERM` below
- * `transcripts/` is `read-denied` (the sandbox of the interview guard may lock the script out
- * too: then the consultant runs it in a terminal of their own).
+ * Every folder is entered by the **pinned walk** of `../pinned.ts` (each folder on the way
+ * lstat'ed, entered and checked to be the folder lstat'ed; no symbolic link followed, no hard
+ * link read or replaced, a pipe or device refused before anything is read); this module adds what
+ * depends on `transcripts/`: a folder below it is never named in a refusal, and `EACCES`/`EPERM`
+ * below it is `read-denied` (the sandbox of the interview guard may lock the script out too:
+ * then the consultant runs it in a terminal of their own).
  */
-import { createHash } from 'node:crypto';
-import { constants, existsSync, lstatSync, realpathSync, statSync, type Stats } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
+import { existsSync, lstatSync, type Stats } from 'node:fs';
 import path from 'node:path';
 
 import { checkoutOf, resolvedPath, TRANSCRIPTS_FOLDER, WORKSPACE_FILE } from '../guards.ts';
+import {
+  assertWritableHere,
+  inPinnedFolder,
+  lexicalBelow,
+  posix,
+  readPinned,
+  writeHere,
+  type ReadFile,
+  type WalkHook,
+} from '../pinned.ts';
 
 import { Refusal } from './refusal.ts';
 
@@ -37,8 +41,7 @@ export const KEY_FILE = '.analyzr-key';
 /** The files of `transcripts/` that are never a transcript, whatever a path calls them. */
 export const PROTECTED_FILES: readonly string[] = [ROLES_FILE, CANARY, KEY_FILE];
 
-/** `/`-separated. */
-export const posix = (p: string): string => p.split(path.sep).join('/');
+export { assertWritableHere, lexicalBelow, posix, writeHere, type ReadFile, type WalkHook };
 
 /** The workspace's resolved folder. */
 export function openWorkspace(dir: string): string {
@@ -100,9 +103,6 @@ export function inSyncedFolder(workspace: string): boolean {
   }
 }
 
-/** A step of a pinned walk, before it happens (tests swap a folder there). */
-export type WalkHook = (step: { kind: 'folder' | 'open'; name: string }) => void | Promise<void>;
-
 /** The refusal of a folder that is a link or no folder (a folder below `transcripts/` unnamed). */
 function folderRefusal(segments: readonly string[], index: number): Refusal {
   const named = !(segments[0] === TRANSCRIPTS && index > 0);
@@ -119,13 +119,20 @@ function folderRefusal(segments: readonly string[], index: number): Refusal {
       );
 }
 
+/** `read-denied`: `transcripts/` (or a file there) locked for the script by the sandbox. */
+const readDenied = (what: string) => (code: string) =>
+  new Refusal(
+    'read-denied',
+    `${what} may not be read here (${code}): the sandbox may lock transcripts/; run the command in a terminal of your own`,
+  );
+
 /**
  * Runs `fn` in the workspace's folder `<segments>` (below the workspace), entered by the pinned
- * walk (see the module comment), with the working directory there; folders are created when
- * `create` (the owner's alone). Refused `link` when a folder on the way is a symbolic link or no
- * folder, or changed between its check and its entry. `null` when a folder does not exist and is
- * not created. The working directory is restored afterwards; one that no longer exists (deleted
- * after the script started: every path the script uses is absolute by then) becomes the root.
+ * walk ({@link inPinnedFolder}), with the working directory there; folders are created when
+ * `create` (the owner's alone: transcripts/ holds personal data, interviews/ customer data).
+ * Refused `link` when a folder on the way is a symbolic link or no folder (one below
+ * `transcripts/` unnamed), `read-denied` when `transcripts/` or a folder below it may not be
+ * entered. `null` when a folder does not exist and is not created.
  */
 export async function inFolder<T>(
   workspace: string,
@@ -134,63 +141,18 @@ export async function inFolder<T>(
   fn: () => T | Promise<T>,
   hook?: WalkHook,
 ): Promise<T | null> {
-  let home: string;
-  try {
-    home = process.cwd();
-  } catch {
-    home = path.parse(workspace).root;
-  }
-  try {
-    process.chdir(workspace);
-    for (const [i, s] of segments.entries()) {
-      let stat = lstatSync(s, { throwIfNoEntry: false });
-      if (stat === undefined) {
-        if (!create) return null;
-        // (the owner's alone: transcripts/ holds personal data, interviews/ customer data)
-        try {
-          await mkdir(s, { mode: 0o700 });
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-        }
-        stat = lstatSync(s, { throwIfNoEntry: false });
-      }
-      if (stat === undefined || !stat.isDirectory()) throw folderRefusal(segments, i);
-      await hook?.({ kind: 'folder', name: s });
-      try {
-        process.chdir(s);
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') {
-          throw folderRefusal(segments, i);
-        }
-        if (segments[0] === TRANSCRIPTS && (code === 'EACCES' || code === 'EPERM')) {
-          throw new Refusal(
-            'read-denied',
-            `transcripts/ may not be read here (${code}): the sandbox may lock transcripts/; run the command in a terminal of your own`,
-          );
-        }
-        throw err;
-      }
-      const here = statSync('.');
-      if (here.dev !== stat.dev || here.ino !== stat.ino) throw folderRefusal(segments, i);
-    }
-    return await fn();
-  } finally {
-    process.chdir(home);
-  }
-}
-
-export interface ReadFile {
-  bytes: Uint8Array;
-  sha256: string;
+  return inPinnedFolder(workspace, segments, create, fn, {
+    ...(hook === undefined ? {} : { hook }),
+    notAFolder: folderRefusal,
+    ...(segments[0] === TRANSCRIPTS ? { denied: readDenied('transcripts/') } : {}),
+  });
 }
 
 /**
- * A file's bytes, read by `name` in the current (pinned) folder without following a symbolic
- * link: a regular file of its own (no hard link), at most `max` bytes. `what` names it in a
- * refusal (never the file name, which may hold a name); `isPrivate` says it lies below
- * `transcripts/` (then `EACCES` is `read-denied`); `check` sees the opened file's stat before a
- * byte is read and may refuse it.
+ * A file's bytes, read by `name` in the current (pinned) folder ({@link readPinned}): `what`
+ * names it in a refusal (never the file name, which may hold a name); `isPrivate` says it lies
+ * below `transcripts/` (then `EACCES` is `read-denied`); `check` sees the opened file's stat
+ * before a byte is read and may refuse it.
  */
 export async function readHere(
   name: string,
@@ -199,132 +161,10 @@ export async function readHere(
   isPrivate: boolean,
   options: { check?: (info: Stats) => void; hook?: WalkHook } = {},
 ): Promise<ReadFile> {
-  await options.hook?.({ kind: 'open', name });
-  let handle;
-  try {
-    handle = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ELOOP' || code === 'EMLINK') {
-      throw new Refusal('link', `${what} is a symbolic link: name the file itself`);
-    }
-    if (code === 'ENOENT') throw new Refusal('not-found', `${what} does not exist`);
-    if (isPrivate && (code === 'EACCES' || code === 'EPERM')) {
-      throw new Refusal(
-        'read-denied',
-        `${what} may not be read here (${code}): the sandbox may lock transcripts/; run the command in a terminal of your own`,
-      );
-    }
-    throw new Refusal('read-failed', `${what} could not be opened (${code ?? 'error'})`);
-  }
-  try {
-    const info = await handle.stat();
-    if (!info.isFile() || info.nlink > 1) {
-      throw new Refusal(
-        'link',
-        `${what} is a hard link or no regular file: name a file of its own`,
-      );
-    }
-    options.check?.(info);
-    if (info.size > max) {
-      throw new Refusal('too-large', `${what} has ${info.size} bytes; at most ${max} are read`, {
-        bytes: info.size,
-      });
-    }
-    // to its end, even if it grew since: never more than one byte over the limit
-    const chunks: Uint8Array[] = [];
-    let length = 0;
-    for (;;) {
-      const chunk = new Uint8Array(64 * 1024);
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-      if (bytesRead === 0) break;
-      chunks.push(chunk.subarray(0, bytesRead));
-      length += bytesRead;
-      if (length > max) {
-        throw new Refusal('too-large', `${what} has more than ${max} bytes`, { bytes: length });
-      }
-    }
-    const bytes = new Uint8Array(length);
-    let at = 0;
-    for (const c of chunks) {
-      bytes.set(c, at);
-      at += c.length;
-    }
-    return { bytes, sha256: createHash('sha256').update(bytes).digest('hex') };
-  } finally {
-    await handle.close();
-  }
-}
-
-/** The refusal of a file the script would write through that is a link or no regular file. */
-const notOwnFile = (what: string) =>
-  new Refusal('link', `${what} is a symbolic link, a hard link or no regular file`);
-
-/**
- * Whether `name` in the current (pinned) folder may be written: missing, or a regular file of its
- * own; refused `link` otherwise. A caller writing several files checks them all first, so a
- * refusal leaves no folder half rewritten.
- */
-export function assertWritableHere(name: string, what: string): void {
-  const existing = lstatSync(name, { throwIfNoEntry: false });
-  if (existing !== undefined && (!existing.isFile() || existing.nlink > 1)) {
-    throw notOwnFile(what);
-  }
-}
-
-/**
- * Writes `content` to `name` in the current (pinned) folder without following a symbolic link: a
- * new file (`'new'`: refused when one exists or appeared meanwhile), or a regular file of its own
- * replaced (`'replace'`, created when missing). A replaced file is opened without truncating it,
- * proved by its handle to be the file lstat'ed (same device and inode, one link), and only then
- * truncated, so a file swapped in meanwhile is never clobbered.
- */
-export async function writeHere(
-  name: string,
-  content: string,
-  mode: 'new' | 'replace',
-  what: string,
-  hook?: WalkHook,
-): Promise<void> {
-  const existing = lstatSync(name, { throwIfNoEntry: false });
-  if (existing !== undefined && (!existing.isFile() || existing.nlink > 1)) {
-    throw notOwnFile(what);
-  }
-  if (existing !== undefined && mode === 'new') {
-    throw new Refusal('exists', `${what} exists already: it is never overwritten`);
-  }
-  await hook?.({ kind: 'open', name });
-  const flags =
-    constants.O_WRONLY |
-    constants.O_NOFOLLOW |
-    constants.O_NONBLOCK |
-    (existing === undefined ? constants.O_CREAT | constants.O_EXCL : 0);
-  let handle;
-  try {
-    handle = await open(name, flags, 0o600);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'EEXIST') throw new Refusal('exists', `${what} appeared meanwhile: run again`);
-    if (code === 'ELOOP') throw new Refusal('link', `${what} is a symbolic link`);
-    throw new Refusal('write-failed', `${what} could not be written (${code ?? 'error'})`);
-  }
-  try {
-    if (existing !== undefined) {
-      const info = await handle.stat();
-      if (
-        !info.isFile() ||
-        info.nlink !== 1 ||
-        info.dev !== existing.dev ||
-        info.ino !== existing.ino
-      ) {
-        throw notOwnFile(what);
-      }
-      await handle.truncate(0);
-    }
-    await handle.writeFile(content, 'utf8');
-  } finally {
-    await handle.close();
-  }
+  return readPinned(name, max, what, {
+    ...options,
+    ...(isPrivate ? { denied: readDenied(what) } : {}),
+  });
 }
 
 /** The lstat of `name` in the workspace's folder `folder`, `undefined` when either is missing. */
@@ -395,31 +235,6 @@ export async function protectedFiles(workspace: string): Promise<(info: Stats) =
       );
     }
   };
-}
-
-/**
- * The segments of `input` (made absolute) below the workspace as written, not resolved: the
- * first prefix of the path whose real path is the workspace ends the part that may run through
- * links (`/var` → `/private/var`), and what follows is walked folder by folder. `null` when no
- * prefix is the workspace (the path reaches it only through a link inside it, or not at all).
- */
-export function lexicalBelow(workspace: string, input: string): string[] | null {
-  const absolute = path.resolve(input);
-  const root = path.parse(absolute).root;
-  const parts = absolute
-    .slice(root.length)
-    .split(path.sep)
-    .filter((p) => p !== '');
-  for (let i = 0; i <= parts.length; i++) {
-    let real: string;
-    try {
-      real = realpathSync(path.join(root, ...parts.slice(0, i)));
-    } catch {
-      return null;
-    }
-    if (real === workspace) return parts.slice(i);
-  }
-  return null;
 }
 
 /** A transcript's place: its folder below the workspace (`transcripts`, …), its name. */

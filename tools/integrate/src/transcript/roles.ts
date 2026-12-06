@@ -28,6 +28,7 @@ import { isAlias, isMap, isScalar, parseDocument, type Node, type Pair } from 'y
 
 import { parseStrictYaml, type YamlProblem } from '../yaml.ts';
 
+import { OWN_SOURCE_ID, OWN_SOURCE_ID_CHARS, SEGMENT_ID, SOURCE_ID } from './format.ts';
 import { cleanLabel, labelKey, lower } from './labels.ts';
 import { hasPattern } from './mask.ts';
 
@@ -49,22 +50,8 @@ export const ROLE_LIMITS = {
   roleChars: 80,
 } as const;
 
-/**
- * A source id: the pattern of `derived.from` (`packages/contracts/src/api/import-manifest.ts`,
- * `[A-Za-z0-9._:-]{1,64}`), starting with a letter or digit, since it names a folder below
- * `interviews/` (never `.` or `..`).
- */
-export const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
-/**
- * A source id named on the command line (`prep --source-id`): `src-` and groups of lower-case hex
- * digits joined by hyphens, at most {@link OWN_SOURCE_ID_CHARS} characters („src-1a2b“,
- * „src-2026-11-03“), as the derived `src-<12 hex>`. No letter run beyond `src` and a–f, so it
- * holds no name and is tested against no name: a refusal tells nothing about the role file.
- */
-export const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
-export const OWN_SOURCE_ID_CHARS = 40;
-/** A segment id. */
-export const SEGMENT_ID = /^T[1-9]\d{0,4}$/u;
+// (the source and segment ids, in the leaf module `format.ts`)
+export { OWN_SOURCE_ID, OWN_SOURCE_ID_CHARS, SEGMENT_ID, SOURCE_ID };
 
 /**
  * Role texts that would read as one of the masking's own tokens or pseudo roles (case-insensitive).

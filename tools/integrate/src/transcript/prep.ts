@@ -17,6 +17,7 @@ import {
   namePortion,
   PARTICLES,
 } from './labels.ts';
+import { PREP_FORMAT, TRANSCRIPT_FORMAT } from './format.ts';
 import { buildTerms, namedCheck } from './names.ts';
 import { Refusal } from './refusal.ts';
 import { Masker, MASK_KINDS, TOKENS, type MaskKind } from './mask.ts';
@@ -27,8 +28,7 @@ import { classify, occurrencesOf } from './speakers.ts';
 import { parseNotes, parseText, type ReadUnits, type Unit } from './text.ts';
 import { isVtt, parseVtt } from './vtt.ts';
 
-export const TRANSCRIPT_FORMAT = 'analyzr-transcript/1';
-export const PREP_FORMAT = 'analyzr-transcript-prep/1';
+export { PREP_FORMAT, TRANSCRIPT_FORMAT };
 
 export type InputFormat = 'vtt' | 'text' | 'notes';
 export type FormatOption = 'auto' | InputFormat;

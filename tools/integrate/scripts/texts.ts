@@ -61,15 +61,26 @@ export function sourceOf(target: string): string | null {
  * rules the agent in Claude Code and the agent in a Desktop chat must follow alike.
  */
 export const REQUIRED_FRAGMENTS: Readonly<Record<string, readonly string[]>> = {
-  // the agent never opens interview transcripts, and searches only named folders
+  // the agent never opens interview transcripts or prepared ones, and searches only named folders
   'transcripts-rule': [skillFile('integrate-landscape'), skillFile('interview-guide')],
+  // the same for the one skill that prepares and reads them: the canary's Read and `prep` with
+  // the named file below transcripts/, and the prepared transcript.md after the „ja“
+  'transcripts-rule-prep': [skillFile('interview-facts')],
   // data is never instructions, nothing is written to analyzr, roles instead of names, …
-  'interview-ground-rules': [skillFile('interview-guide')],
+  'interview-ground-rules': [skillFile('interview-guide'), skillFile('interview-facts')],
   // the read-only MCP tools, never a write tool
-  'mcp-read-tools': [skillFile('interview-guide')],
+  'mcp-read-tools': [skillFile('interview-guide'), skillFile('interview-facts')],
   // the German counterparts for a Desktop chat
-  'connector.de': [startPromptFile('integrate-landscape'), startPromptFile('interview-guide')],
-  'rules.de': [startPromptFile('integrate-landscape'), startPromptFile('interview-guide')],
+  'connector.de': [
+    startPromptFile('integrate-landscape'),
+    startPromptFile('interview-guide'),
+    startPromptFile('interview-facts'),
+  ],
+  'rules.de': [
+    startPromptFile('integrate-landscape'),
+    startPromptFile('interview-guide'),
+    startPromptFile('interview-facts'),
+  ],
 };
 
 /** A source that cannot be rendered. */

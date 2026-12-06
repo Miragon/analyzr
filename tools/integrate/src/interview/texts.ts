@@ -76,6 +76,26 @@ export const GUIDE_QUOTES = {
     'Dürfen wir uns melden, wenn beim Zusammenfassen noch etwas offen ist? Wir schicken dir die Zusammenfassung zum Gegenlesen.',
 } as const;
 
+/**
+ * The interviewee's sheet (`sheet.ts`, plugin 0.1.7): its title is what the guide promises at
+ * its close ({@link GUIDE_QUOTES}), its labels the parts of the facts per process (M6 §5 item 3).
+ */
+export const SHEET_TEXTS = {
+  title: 'Zusammenfassung zum Gegenlesen',
+  conversation: 'Gespräch vom',
+  role: 'Rolle',
+  intro:
+    'Das haben wir aus unserem Gespräch mitgenommen, mit Rollen statt Namen. Bitte lies es durch: Stimmt alles so? Fehlt etwas, oder haben wir etwas falsch verstanden? Schreib deine Korrekturen einfach dazu.',
+  trigger: 'Auslöser',
+  steps: 'Schritte',
+  outcomes: 'Ergebnisse',
+  handovers: 'Übergaben',
+  to: 'an',
+  systems: 'Systeme',
+  open: 'Offene Punkte',
+  answers: 'Deine Antworten auf unsere Fragen',
+} as const;
+
 /** The consent checklist as the guide prints it (GFM task list items). */
 export const CONSENT_MARKDOWN = CONSENT_CHECKLIST.map((line) => `- [ ] ${line}`).join('\n');
 
@@ -131,4 +151,6 @@ export const TEXT_CONSTANTS: Readonly<Record<string, string>> = {
   'md-outside-mark': `„${MD_OUTSIDE_MARK}“`,
   'md-withdrawn': `„${MD_WITHDRAWN}“`,
   'technical-kinds': quotedList(TECHNICAL_KINDS.map((k) => OPEN_QUESTION_KIND_LABELS[k])),
+  // the interviewee's sheet, as `analyzr-interview.mjs facts` titles it
+  'sheet-title': `„${SHEET_TEXTS.title}“`,
 };

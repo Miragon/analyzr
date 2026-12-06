@@ -9,6 +9,7 @@ import path from 'node:path';
 import { extractFacts } from '@analyzr/bpmn-facts';
 import { describe, expect, it } from 'vitest';
 
+import { readFacts } from '../src/interview/facts.ts';
 import { checkNotes } from '../src/interview/notes.ts';
 import { readQuestionsJson } from '../src/interview/questions.ts';
 import { scanSpecs } from '../src/spec/bundle.ts';
@@ -732,10 +733,12 @@ describe('the skill interview-guide', () => {
 });
 
 describe('the plugin’s texts', () => {
-  it('name no skill or script that does not ship yet', async () => {
+  it('name no skill or script that does not ship', async () => {
     const shipped = await pluginFiles();
     const skills = shipped.flatMap((f) => /^skills\/([a-z-]+)\/SKILL\.md$/.exec(f)?.[1] ?? []);
-    expect(skills).toEqual(['integrate-landscape', 'interview-guide']);
+    // M6 S6 step 4 (0.1.7): interview-facts, with transcript-prep.mjs
+    expect(skills).toEqual(['integrate-landscape', 'interview-facts', 'interview-guide']);
+    expect(shipped).toContain('scripts/transcript-prep.mjs');
     for (const file of shipped.filter(
       (f) => /\.(md|json)$/.test(f) && f !== 'THIRD-PARTY-NOTICES.md',
     )) {
@@ -745,7 +748,8 @@ describe('the plugin’s texts', () => {
       for (const m of text.matchAll(/(?:SCRIPTS\/|scripts\/)([a-z-]+\.mjs)/g)) {
         expect(shipped, file).toContain(`scripts/${m[1]}`);
       }
-      expect(text, file).not.toMatch(/interview-facts|transcript-prep|Faktenblatt/);
+      // the sheet's name is „Zusammenfassung zum Gegenlesen“ (owner decision OQ3)
+      expect(text, file).not.toMatch(/Faktenblatt/);
     }
   });
 });
@@ -823,7 +827,7 @@ describe('the reference notes', () => {
     await checkExample(fromPicture, 'hand', 'service/reklamation');
   });
 
-  it('interviews.md has the status line, the sections and a notes example that passes the check', async () => {
+  it('interviews.md has the status line, the sections, and a notes and a facts example that pass the checks', async () => {
     const text = await readFile(path.join(PLUGIN, 'reference/interviews.md'), 'utf8');
     expect(text).toMatch(/^Status: the three inputs are analyzr's own outputs/m);
     expect([...text.matchAll(/^## (.+)$/gm)].map((m) => m[1])).toEqual([
@@ -831,9 +835,17 @@ describe('the reference notes', () => {
       'The guide',
       'Guide notes',
       'Example',
+      // M6 S6 step 4 (0.1.7)
+      'Transcripts',
+      'Facts',
+      'Facts example',
     ]);
-    const [example = '', ...rest] = await blocks('interviews.md', 'yaml');
+    const [example = '', facts = '', ...rest] = await blocks('interviews.md', 'yaml');
     expect(rest).toEqual([]);
+    // the facts example reads (test/interview-facts-skill.test.ts runs the whole check on it)
+    const read = readFacts(facts);
+    expect(read.errors).toEqual([]);
+    expect(read.facts?.guide).toBe('2026-10-27-organisationseinheit-lager');
     // the ids of the synthetic fixture's group `lager`
     const file = readQuestionsJson(await readFile(questionsFixture('json'), 'utf8'));
     const ids = new Set(
@@ -843,6 +855,7 @@ describe('the reference notes', () => {
     expect(checked.errors).toEqual([]);
     expect(checked.warnings).toEqual([]);
     expect(checked.notes?.questions.size).toBe(2);
+    for (const answer of read.facts?.answers ?? []) expect([...ids]).toContain(answer.id);
   });
 
   it('converters.md: the skeleton converts the synthetic Visio export, and its specs validate', async () => {

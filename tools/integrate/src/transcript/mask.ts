@@ -69,6 +69,7 @@
  */
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
+import { TOKENS } from './format.ts';
 import { nameKey } from './labels.ts';
 import { TermIndex, type Term } from './names.ts';
 import type { Roles, RolesProblem } from './roles.ts';
@@ -89,16 +90,7 @@ export const MASK_KINDS: readonly MaskKind[] = [
 ];
 
 /** The tokens of the patterns, the literals, an unknown person and an omitted segment. */
-export const TOKENS = {
-  email: '[E-Mail]',
-  phone: '[Telefon]',
-  iban: '[IBAN]',
-  number: '[Nummer]',
-  address: '[Adresse]',
-  literal: '[geschwärzt]',
-  person: '[Person]',
-  omitted: '[ausgelassen]',
-} as const;
+export { TOKENS };
 
 /** One replacement: the span of the raw text (UTF-16, `end` exclusive), its token and kind. */
 export interface Span {

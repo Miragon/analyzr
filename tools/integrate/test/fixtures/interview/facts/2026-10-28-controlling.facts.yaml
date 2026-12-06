@@ -1,0 +1,27 @@
+# Synthetic (M6 S6 step 4): what an agent drew from the invented minutes of a second conversation,
+# the prepared transcript src-2026-10-28-01, in its own words and with roles only; no guide.
+format: analyzr-interview-facts/1
+date: 2026-10-28
+interviewee: Inventurleitung
+sources:
+  - src-2026-10-28-01
+processes:
+  - name: Monatsabschluss
+    trigger:
+      - text: Die Differenzliste des Lagers trifft per Mail ein.
+        cites: [src:src-2026-10-28-01#T3]
+    steps:
+      - role: Inventurleitung
+        text: Übernimmt die Differenzen als Bestandskorrektur in die Bücher.
+        cites: [src:src-2026-10-28-01#T3]
+      - role: Inventurleitung
+        text: Teilt dem Controlling den Gesamtbetrag mit.
+        cites: [src:src-2026-10-28-01#T3]
+    handovers:
+      - from: Lager
+        to: Inventurleitung
+        text: Liste der Inventurdifferenzen, per Mail.
+        cites: [src:src-2026-10-28-01#T3]
+    open:
+      - text: Die Freigabe hoher Abschreibungen ist nirgends schriftlich festgehalten.
+        cites: [src:src-2026-10-28-01#T4]
