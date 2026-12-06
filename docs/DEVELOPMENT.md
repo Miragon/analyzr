@@ -11,7 +11,7 @@ released procedure `analyzr-relations@0.2.0`, which judges each pair once
 ([below](#judge-each-pair-once)), the Claude Code plugin, the agent reference setups in
 `examples/agents`, `eval:live` and the live gate; the owner's guide to live runs is
 [M3-LIVE-RUNS.md](M3-LIVE-RUNS.md)). Of [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md), slices S0
-to S4 are in, which completes M4a: the `@miragon/value-chain-*` 0.3.0 packages are dependencies and the golden
+to S4 are in, which completes M4a: the `@miragon/value-chain-*` packages (0.3.0 then; renderer 0.11.1 and schema-model 0.7.3 since 2026-12-06) are dependencies and the golden
 value chains are validated with the npm schema-model ([M4 S0](#m4-s0-2026-10-08)); the value
 chain tables, the placement lifecycle and `recomputeStatus` generalised over the subject
 ([M4 S1](#m4-s1-2026-10-09)); the value chain and placements over REST, MCP and
@@ -96,7 +96,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout in aggregate only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
 | `docker/compose.yaml`, `docker/Dockerfile` | working; `up -d --build --wait` starts PostgreSQL and analyzr (migrations at start, owner key in the `analyzr-state` volume); CI builds it, seeds it and runs the live check against it; an M1 stack upgrades in place (migrations 0002/0003 on its data, the engine backfill equal to `@analyzr/bpmn-facts` on all 57 corpus models) |
-| Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.3.0 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.3.0 in `apps/web`; `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
+| Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.7.3 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.11.1 in `apps/web` (both 0.3.0 until 2026-12-06); `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
 | Value chain storage and placements (M4 S1, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §2, §9): tables `value_chain`, `value_chain_revision`, `value_chain_step`, `placement`, `placement_assertion` (migrations 0006/0007), `status.ts` generalised over the subject, `src/domain/value-chain/` (step generations, the revision write path, the placement lifecycle) | working, behind S2's use cases; unit tests (golden relation digest, relation ↔ placement equivalence, generations, tiers) and real-PostgreSQL tests (lifecycle, revisions, deletion and revival, triggers, checks, composite foreign keys) |
 | Value chain in the web UI (M4 S3, [below](#value-chain-in-the-web-ui-m4)): the page `/projects/{key}/value-chain` (NavigatedViewer, Modeler in edit mode, lazy chunk), collision-free ids, overlays, side panel with placement review (A/R/H/C, J/K, bulk re-confirm, manual placements), save with dry run, conflict and drafts, link editing, drill-down, the step view; since S5 Import of a `.vc.json` (re-laid out) and the agent's stage and unsure list | working; component tests with a stand-in canvas, the bundle guard, the import harness and the value chain flow in Playwright (Chromium) against a throwaway stack incl. the CSS check, the screenshots `m4-*.png` |
 | The `placement` pipeline kind (M4 S5, [below](#the-placement-pipeline-and-analyzr-placements-m4-s5)): task kinds and subjects (migration 0008), judge each process once (input hashes, `placement_input`, one open task per chain, follow-ups at submit), the claim input `analyzr-claim-placement/1`, placement submissions with supersession and unsure verdicts, the chain's stage, the procedure, prompts and skill, the placement live gate | working over REST and MCP; unit and real-PostgreSQL tests (`placement-pipeline.test.ts`: every trigger and stage, supersession, the unsure memory, truncation with one follow-up, saves during a lease), the simulation agent on both landscapes, the procedure drift test, Playwright for the Import; no LLM run yet |
@@ -755,11 +755,13 @@ drift test keeps zod and every other third-party module out of `analyzr-read.mjs
 the root `package.json`'s version, by a relative entry path and without a package dependency (one on
 `@analyzr/cli` would link its bin at every install): no package graph shows that a change there
 changes the plugin, so a filtered test run after one must include `@analyzr/integrate`. Workspace
-dependencies use `workspace:0.0.0`. The value chain packages (M4) come from npm at exactly 0.3.0:
-`@miragon/value-chain-schema-model` in `server` (DOM-free), `web` and `eval-tools` (for
+dependencies use `workspace:0.0.0`. The value chain packages (M4) come from npm at exact versions,
+one release workspace-wide (`runtime-pins.test.ts`): `@miragon/value-chain-schema-model` 0.7.3 in
+`server` (DOM-free), `web` and `eval-tools` (for
 `eval/value-chains/validate-value-chains.mjs`, which lives outside any package and resolves its
-dependencies from `eval/tools`), `@miragon/value-chain-renderer` in `web` only (it needs a DOM;
-Node cannot load it).
+dependencies from `eval/tools`), `@miragon/value-chain-renderer` 0.11.1 in `web` only (it needs a
+DOM; Node cannot load it). The renderer takes `diagram-js`, `didi`, `tiny-svg` and zod as peers and
+brings `@miragon/modeler-api` 2.0.0; schema-model takes zod as a peer (M4 §5).
 
 ### Commands (repository root)
 
@@ -3561,7 +3563,7 @@ run; no budget constant changed.
 | Projects list (UX9) | 24 controls, 179 words; „Offen für dich“ equals the sum of the project's three badges | „Zuletzt geändert“ as a line under the key | „Angelegt“, no open work | – |
 | Model view `vertrieb/order-handling` (UX3) | 18, 196, 3 badges; the panel 10 controls, 75 words, the first question ends inside it | `finanzen/gutschrift`: the name in the top bar, the sheet collapsed, the canvas 86 % of the screen | 35, 555; the panel 37, 515, the first question 1,275 px down | the panel ≤ 25 controls, ≤ 300 words, the first question without scrolling; ≤ 3 chips and „Mehr“; ≥ 55 % canvas at 390 |
 | Review screen, an agent proposal (UX5) | the panel 93 words with „Verlauf“ closed | the sheet collapsed to „Von → Nach · Konfidenz“, the way back and ‹ › on top | 201 words | ≤ 110 words; the way back and ‹ › answer `elementFromPoint` at 390 |
-| Entry chunk (gzip) | 228.1 KB in 1 chunk (218.1 before UX3, 219.8 after it, 220.7 after UX4, 221.3 after UX5 step 1, 221.9 after step 2, 222.1 after UX6, 223.4 after UX9, 224.1 after M6 S2c-1, 225.1 after S2c-2, 226.0 after S2c-3, 226.1 after S2c-4, 226.3 after S2b's follow-up step 1, 226.6 after step 2, 227.6 after step 3, 227.9 after step 3b and step 4) | | 211.0 KB in 7 | < 240 KB, each slice ≤ +3 KB |
+| Entry chunk (gzip) | 228.7 KB in 1 chunk (218.1 before UX3, 219.8 after it, 220.7 after UX4, 221.3 after UX5 step 1, 221.9 after step 2, 222.1 after UX6, 223.4 after UX9, 224.1 after M6 S2c-1, 225.1 after S2c-2, 226.0 after S2c-3, 226.1 after S2c-4, 226.3 after S2b's follow-up step 1, 226.6 after step 2, 227.6 after step 3, 227.9 after step 3b and step 4, 228.1 at M6's merge, 228.3 after the security bumps of hono and vite, 228.7 after the npm minor and patch updates of 2026-12-06) | | 211.0 KB in 7 | < 240 KB, each slice ≤ +3 KB |
 
 How it talks to the server: only through `@analyzr/client` (generated from the contracts) with
 `baseUrl` = the page's origin. `src/lib/api.ts` wraps `fetch`: on a 401 it calls
@@ -4621,8 +4623,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   counted like the badges, own, subtree and reached-by-call with their links, one `h1`, the active
   tab, 404), `bundle.test.ts` (node environment, two production builds in memory with
   `NODE_ENV=production`, as `pnpm build` makes them: one `diagram-js`, one zod v4, one renderer
-  and schema-model, the entry chunk free of them and of the chain page and step view, the entry
-  ≤ 240 KB gzip (the owner raised the ceiling from 200 KB on 2026-10-10 at 199.8 KB used), no
+  and schema-model, each at the version `package.json` pins, the entry chunk free of them and of
+  the chain page and step view, the entry ≤ 240 KB gzip (the owner raised the ceiling from 200 KB on 2026-10-10 at 199.8 KB used), no
   renderer rule in the main CSS, the chain-only code ≤ 40 KB gzip beyond the
   shared diagram-js chunk, with a printed breakdown), plus `app.test.tsx` (both routes)
   and `limits.test.ts` (every `MAX_VALUE_CHAIN_*`, the value chain constants and label maps). The

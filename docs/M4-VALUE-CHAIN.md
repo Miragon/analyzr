@@ -502,42 +502,64 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
 ## 5. Packaging
 
 - `apps/web` depends on `@miragon/value-chain-renderer` and `@miragon/value-chain-schema-model`,
-  `apps/server` on schema-model only (DOM-free by the modeler's rule P1), all at exactly
-  **0.3.0** (owner decision 2026-10-08, HANDOFF §4 item 14); `eval/tools` pins schema-model
-  0.3.0 for the validator (§6). 0.3.0 is a version sync: the published `dist` files of both
-  packages are identical in 0.1.0, 0.2.0 and 0.3.0, only the version fields differ (checked with
-  `npm pack`). The domain code lives in `apps/server/src/domain/value-chain/`; the web uses
+  `apps/server` on schema-model only (DOM-free by the modeler's rule P1), all exact: the renderer
+  at **0.11.1** and schema-model at **0.7.3** since 2026-12-06 (Dependabot's npm minor and patch
+  group, taken over by hand with the fixes it needed), both at **0.3.0** before (owner decision
+  2026-10-08, HANDOFF §4 item 14); `eval/tools` pins schema-model at the server's version for the
+  validator (§6). 0.3.0 was a version sync: the published `dist` files of both packages are
+  identical in 0.1.0, 0.2.0 and 0.3.0, only the version fields differ (checked with `npm pack`).
+  What 0.7 changed for analyzr's rules (reserved ids, the coordinate limit, kept unknown keys) is
+  in §2. The domain code lives in `apps/server/src/domain/value-chain/`; the web uses
   schema-model directly and the server's `dryRun` for impact. No sixth package (CONCEPT
   principle 7).
-- **No overrides needed.** The published renderer pins `diagram-js` 15.28.0,
-  `diagram-js-direct-editing` 3.6.0, `didi` 12.0.0, `tiny-svg` 4.1.4 and schema-model 0.3.0;
-  schema-model pins `zod` 4.6.5. These are the versions `bpmn-js` 18.31.0 and analyzr already
-  resolve, so `pnpm-lock.yaml` holds one `diagram-js` (15.28.0), one
-  `diagram-js-direct-editing` (3.6.0, peer diagram-js 15.28.0) and one zod v4 (4.6.5); zod
-  3.25.76 is `shadcn`'s, as before. The overrides planned for the pre-release pins (15.18.1,
-  3.4.0, zod 4.4.3) are not needed. The one second copy is `didi`: diagram-js 15.28.0 depends
-  on `didi` ^11 (11.0.1 locked) and the renderer on 12.0.0, but the renderer's `dist/index.js`
-  never imports `didi` (only its `.d.ts` files reference `ModuleDeclaration`), so 12.0.0 is a
-  type-only dependency that never reaches a bundle; S3 decides on an exact override only if the
-  two `didi` type versions clash in analyzr's `additionalModules`. analyzr does not ask for peer
-  dependencies: the modeler's pin rule (enforced in CI) requires exact versions in
-  `peerDependencies` too, and with aligned pins there is nothing to gain. Neither package has an
-  install script (`allowBuilds` unchanged). pnpm 11 holds back releases younger than a day, so
+- **No overrides needed.** Renderer 0.11.1 takes `diagram-js` (^15.28.0), `didi`
+  (^11.0.0 || ^12.0.0), `tiny-svg` (^4.1.4) and `zod` (^4.6.0) as peer dependencies and pins
+  `diagram-js-direct-editing` 3.6.0, `@miragon/modeler-api` 2.0.0 and schema-model 0.7.3;
+  schema-model 0.7.3 takes `zod` (^4.6.0) as a peer and has no dependencies. (0.3.0 pinned
+  `diagram-js` 15.28.0, `didi` 12.0.0, `tiny-svg` 4.1.4 and `zod` 4.6.5 instead.) The peers
+  resolve to what analyzr pins anyway: `diagram-js` 15.30.1 (`apps/web`'s direct pin, the version
+  `bpmn-js` 18.33.1 resolves), `didi` 12.0.0, `tiny-svg` 4.1.4 and the server's zod 4.6.5. So
+  `pnpm-lock.yaml` holds one `diagram-js`, one `diagram-js-direct-editing` (3.6.0) and one zod
+  (4.6.5). Since 2026-12 it also holds one `didi`: diagram-js 15.30 depends on `didi` ^12, so the
+  second copy (11.0.1, diagram-js 15.28.0's, which the renderer's code never imported) is gone; and
+  no zod 3 any more: 3.25.76 came with `shadcn`'s `@modelcontextprotocol/sdk` 1.x, which `shadcn`
+  4.23 replaced with `@modelcontextprotocol/server` 2.x. With peers, pnpm writes the two
+  packages' lockfile keys with a peer suffix (`@miragon/value-chain-schema-model@0.7.3(zod@4.6.5)`);
+  the CI check below reads them. The overrides planned for the pre-release pins (15.18.1, 3.4.0,
+  zod 4.4.3) were never needed. `@miragon/modeler-api` 2.0.0 (MIT, no dependencies) is the
+  modelers' common contract; the renderer imports three names from it
+  (`MODELER_API_VERSION`, `MergeConflictError`, `mergeRecord`), so it lands in the chain code
+  only, and it is listed in `THIRD-PARTY-NOTICES.md`. None of the three packages has an install
+  script (`allowBuilds` unchanged). pnpm 11 holds back releases younger than a day, so
   `pnpm-workspace.yaml` listed the two exact 0.3.0 versions under `minimumReleaseAgeExclude`
   while they were younger than a day (released the day they were pinned; removed again with owner
   decision 23); the Docker build (`pnpm fetch`, then
   `pnpm install --offline --frozen-lockfile`) works with them.
-- **CSS.** `@miragon/value-chain-renderer/assets/value-chain.css` (0.3.0: 23 KB) inlines a
-  minified `diagram-js.css` at build time. In the published packages it is diagram-js 15.28.0's
-  (the same selectors and the same 27 `--bio-*` tokens), whose file bpmn-js 18.31.0 ships byte
-  for byte as `bpmn-js/dist/assets/diagram-js.css`. Imported in the lazy chunk, it re-injects
-  those rules after `bpmn-js.css` for the rest of the session; the six tokens `bpmn-js.css`
-  redefines on `.bio-theme-parent` carry the same values there, and the renderer's own rules are
-  scoped to its `vc-*` classes except `.djs-popup .djs-popup-entry-icon svg { display: block }`.
-  So the version mismatch the leak came from is gone with the published packages. The Playwright
-  check of the review screen after the chain page stays in S3 as the proof; small differences
-  are accepted, visible ones are scoped in analyzr's CSS. The upstream ask for a stylesheet without
-  `diagram-js.css` (§12) stays, with lower priority.
+- **CSS.** `@miragon/value-chain-renderer/assets/value-chain.css` (exported from
+  `dist/value-chain.css`; 0.3.0: 23 KB, 0.11.1: 42 KB) inlines a minified `diagram-js.css` at build
+  time. In 0.3.0 it was diagram-js 15.28.0's (the same selectors and the same 27 `--bio-*` tokens),
+  whose file bpmn-js 18.31.0 shipped byte for byte as `bpmn-js/dist/assets/diagram-js.css`.
+  Imported in the lazy chunk, it re-injects those rules after `bpmn-js.css` for the rest of the
+  session; the six tokens `bpmn-js.css` redefines on `.bio-theme-parent` carried the same values
+  there, and the renderer's own rules were scoped to its `vc-*` classes except
+  `.djs-popup .djs-popup-entry-icon svg { display: block }`. **0.11.1** keeps 165 of the 177
+  selectors of diagram-js 15.30.1's file (which bpmn-js 18.33.1 ships byte for byte) and adds the
+  Miragon CD theme, partly unscoped: in `@layer value-chain-tokens` the CD tokens (`--cd-*` on
+  `:root` and `[data-cd-theme]`, `.cd-nur-hell`, `.cd-nur-dunkel`, `::selection` under a dark
+  `data-cd-theme`), which analyzr's own `src/theme/cd-tokens.generated.css` defines unlayered, so
+  analyzr's win, and analyzr sets no `data-cd-theme`; unlayered, `:root, [data-cd-theme],
+  .bio-theme-parent.bio-theme-parent` maps all 28 `--bio-*` tokens onto CD roles, and
+  `.bjs-container.bjs-container` sets bpmn-js' `--accent-color`, `--breadcrumbs-*` and
+  `--drilldown-*` from them. So after a visit to the chain page, bpmn-js' NavigatedViewer in the
+  review screen and the model view takes CD colours for the rest of the session, measured in
+  Chromium on 2026-12-06: `--bio-canvas-accent` and `--bio-primary` (the selection outline, the
+  drill-down button) from `#07c` to `#335de5`, `--bio-focus` to `#2b50d4`, `--bio-border` from
+  `#b9bcc6` to `#e6e2e2`, `--bio-surface-subtle` (the breadcrumbs) from `#f7f7f8` to `#fff`. The
+  Playwright check below still passes: none of its probed properties reads these tokens, and its
+  screenshots show no selection and no drill-down button. Whether analyzr accepts the shift,
+  scopes bpmn-js' look back in its CSS, or gives bpmn-js the CD mapping from the first page on is
+  an open owner decision. The upstream ask for a stylesheet without
+  `diagram-js.css` (§12) stays, now also without the global theme rules.
 - **CI.** `apps/server/test/unit/runtime-pins.test.ts` (S0, in `pnpm test`) fails on `link:`,
   `file:`, `portal:`, tarball or Git specifiers and on any non-exact version in every workspace
   `package.json`, in the `overrides` of `pnpm-workspace.yaml` and in `pnpm-lock.yaml` (importer
@@ -546,8 +568,9 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   `pnpm-lock.yaml` holds exactly one version each of schema-model, renderer, `diagram-js`,
   `diagram-js-direct-editing` and zod 4.x, every `package.json` pin of a
   `@miragon/value-chain-*` package names that version, the renderer depends on that
-  schema-model and the schema-model on the server's zod. So a bump of one pin alone (say the
-  server's to 0.4.0) fails `pnpm test`, and the validator's `VERIFIED_SCHEMA_MODEL` gate, which
+  schema-model and that `diagram-js`, and the renderer and schema-model resolve their zod peer to
+  the server's zod (the lockfile keys carry the peers as a suffix, which the test strips). So a
+  bump of one pin alone (say the server's to 0.8.0) fails `pnpm test`, and the validator's `VERIFIED_SCHEMA_MODEL` gate, which
   reads the `eval/tools` pin, always covers the release the server stores with. The bundle
   assertions come with S3, when the chain page imports the renderer (until then no web chunk
   contains it): on the built bundle, one `diagram-js` copy and one zod v4 copy in the web chunks,
@@ -556,11 +579,11 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   question, HANDOFF §8); when it covers the pnpm workspace, it groups bpmn-js with the renderer
   and both `@miragon/value-chain-*` packages. Modeler needs go
   upstream as issues; analyzr never patches or forks it.
-- **As delivered in S3.** `apps/web` depends on `diagram-js` 15.28.0 directly (exact; pnpm's strict
-  `node_modules` did not expose `diagram-js/lib/features/overlays` through the renderer, and the
-  lockfile keeps one version). No `didi` override: the diagram-js overlays module and a
+- **As delivered in S3.** `apps/web` depends on `diagram-js` 15.28.0 directly (exact, 15.30.1 since
+  2026-12; pnpm's strict `node_modules` did not expose `diagram-js/lib/features/overlays` through
+  the renderer, and the lockfile keeps one version; since 0.11 the renderer takes it as a peer). No `didi` override: the diagram-js overlays module and a
   `VcDiagramElementFactory` subclass type-check in the renderer's `additionalModules` (didi 12
-  types), and the bundles pull only didi 11.0.1. **zod and the CSP:** schema-model's zod builds its
+  types), and the bundles pulled only didi 11.0.1 (12.0.0, the only copy, since diagram-js 15.30). **zod and the CSP:** schema-model's zod builds its
   object schemas at module evaluation and probes `new Function("")`, which raises a
   `securitypolicyviolation` under `script-src 'self'` even though zod swallows the error;
   `src/lib/zod-csp.ts` sets `globalThis.__zod_globalConfig.jitless = true` before any zod code runs
@@ -575,7 +598,11 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   loads is at most 40 KB gzip. Measured: 36.0 KB gzip chain-only (zod about 24.5, renderer 9.8,
   schema-model 1.1, analyzr's canvas glue the rest), the shared diagram-js chunk 76.0 KB; without the
   split the production chain chunk is 89.6 KB gzip next to bpmn-js' own chunks; after the S3 review
-  fixes the chain-only code is 36.1 KB. The budget counts only the chunks reachable from the canvas'
+  fixes the chain-only code is 36.1 KB. With renderer 0.11.1 and schema-model 0.7.3 (2026-12-06):
+  24.1 KB chain-only (13.7 KB before; the renderer's `index.js` grew from 42 KB to 90 KB), the shared
+  diagram-js chunk 76.1 KB, the entry 228.7 KB (228.3 KB before); since then the guard expects the
+  renderer and schema-model at the versions `apps/web/package.json` pins, not at a literal version,
+  and counts `@miragon/modeler-api` as chain code. The budget counts only the chunks reachable from the canvas'
   dynamic import and from no other entry, so it binds what the canvas module pulls in, not the page:
   the page (`routes/value-chain-page.tsx` with its panels, dialogs and save logic) and the step view
   are route chunks of their own (`lazyRouteComponent`), and the entry chunk every page loads holds
@@ -806,7 +833,7 @@ decisions, manual placements and notes.
 `minimumReleaseAgeExclude` for the two 0.3.0 versions; the Docker build unchanged and passing.
 `eval/value-chains/validate-value-chains.mjs` imports the npm package (ESM build) as `eval/tools`
 resolves it, exits 2 when the installed version differs from that pin or is not in
-`VERIFIED_SCHEMA_MODEL` (now `0.1.0`, `0.3.0`), and reports that the built-in re-implementation
+`VERIFIED_SCHEMA_MODEL` (then `0.1.0`, `0.3.0`; `0.7.3` since 2026-12-06), and reports that the built-in re-implementation
 agrees on every document; the read-only import from a sibling `value-chain-modeler` checkout
 (`VALUE_CHAIN_MODELER`) is removed, `--builtin` stays. Tests in `pnpm test`: the specifier guard
 in `apps/server/test/unit/runtime-pins.test.ts`, the Node round trip in
@@ -1137,7 +1164,7 @@ change beyond the texts that point to it.
   labels sit in one row above the step (two overlays collided in the 30 px gaps between
   sub-steps). The page's zoom controls and legend are main-bundle code, not part of the chunk.
   The renderer's copy-paste copies nothing in 0.3.0 (it has no `element.copy` rule), so pasting
-  is not a path for ids or links today (§12). The layout-only re-save of the M4a done criterion
+  is not a path for ids or links today (§12; since renderer 0.9 it is, see there). The layout-only re-save of the M4a done criterion
   moves a step with the keyboard (Shift+Arrow) in the Modeler.
 
 **S3 review fixes** (2026-10-09, before the commit; folded into the bullets above): a restored
@@ -1564,6 +1591,9 @@ here needs to change the release in flight.
 9. Copy and paste: the renderer registers `copyPaste` but no `element.copy` rule, so diagram-js
    copies nothing (S3 observation). Done upstream in renderer 0.9.0 (copy, cut, paste and
    duplicate with Cmd/Ctrl+C, X, V and D): since the bump to 0.11.1 pasting is a path for new
-   elements in analyzr's modeler, through analyzr's factory (new ids).
+   elements in analyzr's modeler, through analyzr's factory (new ids). A pasted step keeps the
+   name, colour and `link` of its original, so saving it proposes the linked process for the new
+   step as well (a key-tier rule proposal, §2 "Tiers"), as a link set by hand would.
 
-Not asked: `peerDependencies` for diagram-js (§5).
+Not asked: `peerDependencies` for diagram-js (§5). Renderer 0.11 declares them anyway (diagram-js,
+didi, tiny-svg and zod as ranges), which analyzr's exact pins satisfy.
