@@ -10,9 +10,11 @@
  */
 import type { AmendmentPlanEntry, ModelAmendmentId, RevisionUpstream } from '@analyzr/contracts';
 
+import { DomainError } from '../errors.ts';
 import type {
   AmendableDocument,
   AnalysisPort,
+  ExtractFailure,
   Extracted,
   LibraryAmendmentOutcome,
   RevisionRecord,
@@ -40,9 +42,24 @@ export interface Derivation {
   uploaded: AmendableDocument;
 }
 
-/** An internal error: bytes that were extracted before are refused now (a bug). */
-function unreadable(what: string, modelKey: string, message: string): Error {
-  return new Error(`${what} of ${modelKey} failed on stored bytes: ${message}`);
+/**
+ * Stored bytes the library refuses now. They passed extraction when they were
+ * stored, but a limit can be stricter since (the warnings bpmn-moddle may
+ * locate in a document, `@analyzr/bpmn-facts` locate-budget.ts): 422
+ * `bpmn-invalid` with the refusal's code as `reason`, as for an upload, not
+ * an internal error. The remedy is a corrected import of the model.
+ */
+export function storedBytesRefused(
+  what: string,
+  modelKey: string,
+  failure: ExtractFailure,
+): DomainError {
+  const { code, message, encoding } = failure;
+  return new DomainError(
+    'bpmn-invalid',
+    `${what} of ${modelKey} refuses its stored bytes: ${message}`,
+    { reason: code, ...(encoding === undefined ? {} : { encoding }) },
+  );
 }
 
 /**
@@ -50,7 +67,7 @@ function unreadable(what: string, modelKey: string, message: string): Error {
  * live amendments (in seq order). `extracted` (the uploaded bytes' facts)
  * saves an extraction when nothing applies.
  *
- * @throws {Error} when bytes that passed extraction are refused now (a bug)
+ * @throws {DomainError} `bpmn-invalid` when the library refuses the bytes ({@link storedBytesRefused})
  */
 export async function deriveHead(
   analysis: Pick<AnalysisPort, 'readAmendable' | 'amend' | 'extract'>,
@@ -60,7 +77,7 @@ export async function deriveHead(
   extracted?: Extracted,
 ): Promise<Derivation> {
   const doc = await analysis.readAmendable(bytes, modelKey);
-  if (!doc.ok) throw unreadable('readAmendable', modelKey, doc.error.message);
+  if (!doc.ok) throw storedBytesRefused('readAmendable', modelKey, doc.error);
   const planned = planAmendments(live, doc.value);
   const toApply = live.filter((_, i) => planned[i]?.outcome === 'applied');
   if (toApply.length === 0) {
@@ -79,7 +96,7 @@ export async function deriveHead(
     toApply.map((a) => ({ id: a.id, elementId: a.elementId, op: a.op, after: a.after })),
     modelKey,
   );
-  if (!amended.ok) throw unreadable('amend', modelKey, amended.error.message);
+  if (!amended.ok) throw storedBytesRefused('amend', modelKey, amended.error);
   const refusals = new Map<ModelAmendmentId, LibraryRefusal>();
   for (const o of amended.value.outcomes) {
     if (o.status === 'refused') refusals.set(o.id as ModelAmendmentId, o);
@@ -103,7 +120,7 @@ async function extractOrThrow(
   modelKey: string,
 ): Promise<Extracted> {
   const out = await analysis.extract(bytes, modelKey);
-  if (!out.ok) throw unreadable('extract', modelKey, out.error.message);
+  if (!out.ok) throw storedBytesRefused('extract', modelKey, out.error);
   return out.value;
 }
 

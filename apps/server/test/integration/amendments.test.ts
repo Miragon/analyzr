@@ -98,6 +98,12 @@ const ids = new Map<string, string>();
 /** The extraction gate of the race test: the next extract of `key` waits for `release`. */
 let gate: { key: string; started: () => void; release: Promise<void> } | null = null;
 
+/**
+ * Models whose stored bytes `readAmendable` refuses now, as after a limit
+ * stricter than when they were stored (the warnings bpmn-moddle may locate).
+ */
+const refusedNow = new Set<string>();
+
 const gated: AnalysisPort = {
   ...libraryAnalysis,
   async extract(xml, modelKey) {
@@ -108,6 +114,15 @@ const gated: AnalysisPort = {
       await g.release;
     }
     return libraryAnalysis.extract(xml, modelKey);
+  },
+  async readAmendable(xml, modelKey) {
+    if (refusedNow.has(modelKey)) {
+      return {
+        ok: false,
+        error: { code: 'not-bpmn', message: 'BPMN has more than 3 elements, texts or ids …' },
+      };
+    }
+    return libraryAnalysis.readAmendable(xml, modelKey);
   },
 };
 
@@ -999,6 +1014,45 @@ describe('withdrawals, deletion and the change list', () => {
         '<bpmn:endEvent id="End_Bestellung" name="Bestellung abgeschlossen" />',
       ),
     );
+  });
+
+  it('answers 422 bpmn-invalid, not 500, where stored bytes are refused now, and still lists the changes', async () => {
+    const live = (await amendments(`?modelKey=${AUFTRAG_KEY}`)).filter(
+      (a) => a.withdrawal === null,
+    );
+    const one = live.find((a) => a.elementId === 'Call_Versand');
+    const before = (await revisions(AUFTRAG_KEY)).length;
+    refusedNow.add(AUFTRAG_KEY);
+    try {
+      const refused = { code: 'bpmn-invalid', reason: 'not-bpmn' };
+      const fields = await owner(
+        `${API}/models/${modelId(AUFTRAG_KEY)}/elements/Call_Rechnung/amendable`,
+      );
+      expect(fields.status).toBe(422);
+      expect(await fields.json()).toMatchObject(refused);
+      const dryRun = await amend(
+        AUFTRAG_KEY,
+        [{ elementId: 'Call_Versand', op: 'call-target', after: 'Process_Versand' }],
+        { dryRun: true, status: 422 },
+      );
+      expect(dryRun.body).toMatchObject(refused);
+      // re-deriving the head reads the uploaded bytes: refused, nothing written
+      const withdrawal = await post(owner, `${API}/amendments/${one?.id}/withdrawal`, {});
+      expect(withdrawal.status).toBe(422);
+      expect(await withdrawal.json()).toMatchObject(refused);
+      expect((await revisions(AUFTRAG_KEY)).length).toBe(before);
+      expect(
+        (await amendments(`?modelKey=${AUFTRAG_KEY}`)).filter((a) => a.withdrawal === null),
+      ).toHaveLength(live.length);
+      // The change list names a shared message's readers from the document; without it, less.
+      const md = await owner(`${API}/amendments/export?format=markdown`);
+      expect(md.status).toBe(200);
+      const text = await md.text();
+      expect(text).toContain(`(\`${AUFTRAG_KEY}\`)`);
+      expect(text).not.toContain('(ID Task_Mahnung); Empfangsaufgabe');
+    } finally {
+      refusedNow.delete(AUFTRAG_KEY);
+    }
   });
 
   it('withdraws one amendment and then all of a model, re-deriving from the uploaded revision', async () => {

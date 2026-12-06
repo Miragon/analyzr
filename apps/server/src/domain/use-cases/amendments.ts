@@ -43,7 +43,13 @@ import {
 import { quoteDe } from '@analyzr/relations';
 
 import { sourceKindOf, type Actor } from '../actor.ts';
-import { deriveHead, planOf, uploadedOf, type Derivation } from '../amendments/derive.ts';
+import {
+  deriveHead,
+  planOf,
+  storedBytesRefused,
+  uploadedOf,
+  type Derivation,
+} from '../amendments/derive.ts';
 import {
   amendmentEffect,
   noEffect,
@@ -175,15 +181,33 @@ interface Loaded {
   ctx: AmendContext;
 }
 
-/** `readAmendable` of stored bytes; they were extracted before, so a refusal is a bug. */
+/**
+ * `readAmendable` of stored bytes.
+ *
+ * @throws {DomainError} `bpmn-invalid` when the library refuses them now ({@link storedBytesRefused})
+ */
 async function amendableOf(
   deps: UseCaseDeps,
   bytes: Uint8Array,
   modelKey: string,
 ): Promise<AmendableDocument> {
   const doc = await deps.analysis.readAmendable(bytes, modelKey);
-  if (!doc.ok) throw new Error(`readAmendable of ${modelKey} failed: ${doc.error.message}`);
+  if (!doc.ok) throw storedBytesRefused('readAmendable', modelKey, doc.error);
   return doc.value;
+}
+
+/**
+ * `readAmendable` of stored bytes for the change list, `null` where the
+ * library refuses them now: the list names a message's readers less
+ * precisely then, instead of failing for every model.
+ */
+async function amendableOrNull(
+  deps: UseCaseDeps,
+  bytes: Uint8Array,
+  modelKey: string,
+): Promise<AmendableDocument | null> {
+  const doc = await deps.analysis.readAmendable(bytes, modelKey);
+  return doc.ok ? doc.value : null;
 }
 
 /** Inserts `live` supersessions and new amendments into the live set, in seq order. */
@@ -1200,7 +1224,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
             name: model.name,
             facts: facts?.facts ?? [],
             processes: facts?.processes ?? [],
-            doc: bytes ? await amendableOf(deps, bytes, model.key) : null,
+            doc: bytes ? await amendableOrNull(deps, bytes, model.key) : null,
             origin: originOf(identities.get(modelId)),
           });
         }

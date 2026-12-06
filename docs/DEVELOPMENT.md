@@ -4606,7 +4606,9 @@ give only as many such warnings as fit into one budget of 2^24 line breaks match
 (`locate-budget.ts`: 3 in 5 MiB of line feeds, about 300 in 5 MiB without one, thousands in a
 model of a few hundred KiB): malformed attributes and text outside the root element are counted
 before parsing (`not-xml`), elements, texts and ids moddle-xml cannot read while parsing, where
-the reader stops locating them once over the budget (`not-bpmn`). Facts follow CONCEPT §2;
+the reader stops locating them once over the budget (`not-bpmn`). The server answers 422
+`bpmn-invalid` (not 500) where a stored model's bytes are refused that way later; the change list
+then leaves out the other readers of a shared message in that model. Facts follow CONCEPT §2;
 `attrs` keys are declared in `FactAttrs` (`@analyzr/contracts`):
 `messageName`/`signalName` only when the key comes from a real message/signal ref (rules never
 match labels), `dynamic` for expressions (C7 `${…}`/`#{…}`, C8 `=…`), call binding/version/tenant,
