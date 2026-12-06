@@ -100,8 +100,13 @@ const RELEASES: Readonly<Record<string, string>> = {
   // capped before parseArgs (every script but analyzr.mjs, whose joins changed too); the excerpt
   // check names a cited source's segment first; plan and bundle refuse a spec folder outside
   // --workspace; integrate-landscape names transcript-leak, not-as-told and workspace. zod 4.6.6
-  // in analyzr.mjs (GHSA-mrhx-c7xc-m3w5) and its notice.
-  '0.1.7': '2b3d67b4228ed1befaa1d5d39eedc052f0b094aa003fb99651c3538688d55d40',
+  // in analyzr.mjs (GHSA-mrhx-c7xc-m3w5) and its notice. Round 3 of the review: the excerpt check
+  // reads a transcript's segments as one stream and the sheet's texts as the sheet joins them;
+  // normalize-bpmn refuses renders of analyzr-spec and an export of a workspace outside its
+  // exports/; plan and bundle refuse a workspace inside another and a foreign workspace file;
+  // prep and scan delete every scan record while the role file fails its check; render writes
+  // below no workspace's exports/; integrate-landscape names the two refusals.
+  '0.1.7': 'ad6e523bdceff7d03c9a5d061ffe1ffeae6c90121170406cf1694852236a7059',
 };
 
 async function pluginFiles(): Promise<string[]> {

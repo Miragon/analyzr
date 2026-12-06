@@ -706,6 +706,26 @@ function nearestFolder(p, holds) {
 		if (path.dirname(dir) === dir) return null;
 	}
 }
+function foldersAbove(p, holds) {
+	const out = [];
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) out.push(dir);
+		if (path.dirname(dir) === dir) return out;
+	}
+}
+function workspacesAbove(p) {
+	return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+}
+function assertExportPlace(exportPath, option) {
+	const workspaces = workspacesAbove(exportPath);
+	if (workspaces.length === 0) return;
+	const resolved = resolvedPath(exportPath);
+	const below = (workspace) => {
+		const exports = path.join(workspace, "exports");
+		return isInside(resolved, exports) && resolved !== resolvedPath(exports);
+	};
+	if (!workspaces.some(below)) throw new PathGuardError(`${option} ${exportPath} lies in the workspace ${workspaces[0] ?? ""} but not below its exports/: a tool's export goes into exports/<YYYY-MM-DD>-<system>/ (copied there, never moved); specs and their renders are bundled with analyzr-spec bundle`);
+}
 function checkoutOf(p) {
 	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
 }
@@ -8461,6 +8481,7 @@ function losses(conversionWarnings, layoutMissing, idRewrites) {
 //#region src/version.ts
 const NORMALIZE_BPMN_VERSION = "0.1.0";
 const NORMALIZE_BPMN_CONVERTER = `normalize-bpmn@${NORMALIZE_BPMN_VERSION}`;
+const SPEC_EXPORTER = "analyzr-spec";
 //#endregion
 //#region src/zip.ts
 function isZip(bytes) {
@@ -8476,10 +8497,29 @@ function externalPathOf(filePath) {
 	const suffix = bpmnSuffixOf(filePath);
 	return suffix === null ? filePath : filePath.slice(0, -suffix.length);
 }
+function isSpecRender(root) {
+	return attribute(root, "exporter")?.trim().toLowerCase() === SPEC_EXPORTER;
+}
+function isSpecRenderBytes(bytes) {
+	try {
+		const root = parseXml(decodeText(bytes), {
+			rootOnly: true,
+			lenient: true
+		}).root;
+		return isBpmnRoot(root) && isSpecRender(root);
+	} catch {
+		return false;
+	}
+}
+function specRenderError(files) {
+	const n = files.length;
+	return new BundleError("spec-render", `${n === 1 ? "1 BPMN file is" : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files.slice(0, 3).join(", ")}${n > 3 ? ", …" : ""}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with normalize-bpmn`);
+}
 async function scanExport(exportPath) {
 	const listing = await listExport(exportPath);
 	const models = [];
 	const skipped = [];
+	const renders = [];
 	for (const f of listing.files) {
 		const bytes = new Uint8Array(await readFile(f.absolute));
 		if (isZip(bytes)) {
@@ -8533,6 +8573,7 @@ async function scanExport(exportPath) {
 			});
 			continue;
 		}
+		if (isSpecRender(root)) renders.push(f.path);
 		const id = attribute(root, "id")?.trim() ?? "";
 		models.push({
 			path: f.path,
@@ -8542,6 +8583,7 @@ async function scanExport(exportPath) {
 			exporterVersion: tidyDeclared(attribute(root, "exporterVersion"), 100)
 		});
 	}
+	if (renders.length > 0) throw specRenderError(renders);
 	return {
 		models,
 		skipped,
@@ -9189,7 +9231,9 @@ plan and bundle print a short summary on stdout and, with --json-out, the
 complete result into <file>; file and inventory print JSON on stdout.
 Nothing is ever written into <export> or into an analyzr checkout. A
 workspace's transcripts/ (next to analyzr-workspace.json) is never opened:
-skipped in <export>, refused as any path.
+skipped in <export>, refused as any path. An <export> inside a workspace lies
+below its exports/, and a render of analyzr-spec (exporter="analyzr-spec") is
+refused in file, plan and bundle: specs are bundled with analyzr-spec bundle.
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate normalize-bpmn ${NORMALIZE_BPMN_VERSION}
 `;
@@ -9204,7 +9248,9 @@ async function fileCommand(argv) {
 	const [input = "", output = ""] = positionals;
 	assertOutsideTranscripts(input, "<in.bpmn>");
 	assertOutsideTranscripts(output, "<out.bpmn>");
-	const result = await normalizeBpmn(new Uint8Array(await readFile(input)));
+	const bytes = new Uint8Array(await readFile(input));
+	if (isSpecRenderBytes(bytes)) throw specRenderError([path.basename(input)]);
+	const result = await normalizeBpmn(bytes);
 	await writeFile(output, result.bytes, { flag: "wx" }).catch((err) => {
 		if (err.code === "EEXIST") throw new Error(`${output} exists; normalize into a new file`);
 		throw err;
@@ -9244,6 +9290,7 @@ async function planCommand(argv) {
 	const system = required(values.system, "--system");
 	if (values.scope !== void 0 && values["whole-system"] === true) throw new UsageError("--scope and --whole-system exclude each other");
 	if (values.exclude !== void 0 && values["no-exclude"] === true) throw new UsageError("--exclude and --no-exclude exclude each other");
+	assertExportPlace(exportPath, "<export>");
 	assertWritable(workspace, "--workspace", exportPath);
 	if (values["json-out"] !== void 0) assertWritable(values["json-out"], "--json-out", exportPath);
 	const { file, keymap } = await readKeymap(workspace);
@@ -9313,6 +9360,7 @@ async function bundleCommand(argv) {
 	const workspace = required(values.workspace, "--workspace");
 	const system = required(values.system, "--system");
 	const out = required(values.out, "--out");
+	assertExportPlace(exportPath, "<export>");
 	assertWritable(workspace, "--workspace", exportPath);
 	assertWritable(out, "--out", exportPath);
 	if (values["json-out"] !== void 0) assertWritable(values["json-out"], "--json-out", exportPath);

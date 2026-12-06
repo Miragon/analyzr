@@ -10957,7 +10957,8 @@ scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below inter
        (the files' sha256 and the role file's HMAC under the key); findings name each file
        that is not clean and why (name-in-file-name, unreadable or name), never how many
        strings, which field or which word. prep and scan delete the records of another role
-       file, and scan every record listing a file it finds unclean.
+       file (all of them while the role file is missing or does not pass its check), and
+       scan every record listing a file it finds unclean.
 
 Prints JSON. Exit 0 done, 1 refused (with "refused": <code>), unmapped speakers or scan
 findings, 2 on a usage error.
@@ -11013,6 +11014,14 @@ const DECODE_MESSAGES = {
 	encoding: "neither UTF-8 nor UTF-16 with a byte order mark: save the transcript as UTF-8"
 };
 async function loadRoles(ws) {
+	try {
+		return await readRoleFile(ws);
+	} catch (err) {
+		if (err instanceof Refusal) await pruneScanRecords(ws, () => false);
+		throw err;
+	}
+}
+async function readRoleFile(ws) {
 	let bytes;
 	try {
 		bytes = await inFolder(ws, [TRANSCRIPTS], false, async () => lstatSync("roles.yaml", { throwIfNoEntry: false }) === void 0 ? null : (await readHere(ROLES_FILE, MAX_ROLES_BYTES, ROLES_PATH, true)).bytes);
@@ -11206,7 +11215,10 @@ async function scanCommand(argv) {
 	const targets = positionals.map(absolute);
 	const ws = workspaceOf(values.workspace);
 	const roles = await loadRoles(ws);
-	if (roles.roles === null) throw new Refusal("roles-missing", `${ROLES_PATH} does not exist: there is no name list to scan against`);
+	if (roles.roles === null) {
+		await pruneScanRecords(ws, () => false);
+		throw new Refusal("roles-missing", `${ROLES_PATH} does not exist: there is no name list to scan against`);
+	}
 	const { terms, warnings: termWarnings } = buildTerms(roles.roles);
 	const index = new TermIndex(terms);
 	const roleFile = rolesHmac((await loadKey(ws)).key, roles.text ?? "");

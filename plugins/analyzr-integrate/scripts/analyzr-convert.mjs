@@ -666,6 +666,16 @@ function nearestFolder(p, holds) {
 		if (path.dirname(dir) === dir) return null;
 	}
 }
+function foldersAbove(p, holds) {
+	const out = [];
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) out.push(dir);
+		if (path.dirname(dir) === dir) return out;
+	}
+}
+function workspacesAbove(p) {
+	return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+}
 function checkoutOf(p) {
 	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
 }
@@ -8453,7 +8463,7 @@ function workspaceOf(p) {
 function assertSpecOutput(target, option, places) {
 	assertOutsideTranscripts(target, option);
 	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
-	for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
+	for (const workspace of new Set([places.workspace, ...workspacesAbove(target)])) {
 		if (workspace === void 0 || workspace === null) continue;
 		const exports = path.resolve(workspace, "exports");
 		if (isInside(target, exports)) throw new PathGuardError(`${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);

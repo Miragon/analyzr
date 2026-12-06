@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { lstat, mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 //#region \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
@@ -358,6 +358,7 @@ function storedPath(externalPath) {
 //#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
+const WORKSPACE_FORMAT = "analyzr-workspace/1";
 const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
 function foldedName(name) {
 	const folded = name.normalize("NFC").toUpperCase().toLowerCase();
@@ -442,6 +443,32 @@ function nearestFolder(p, holds) {
 	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
 		if (holds(dir)) return dir;
 		if (path.dirname(dir) === dir) return null;
+	}
+}
+function foldersAbove(p, holds) {
+	const out = [];
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) out.push(dir);
+		if (path.dirname(dir) === dir) return out;
+	}
+}
+function workspacesAbove(p) {
+	return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+}
+function workspaceProject(dir) {
+	const file = path.join(dir, WORKSPACE_FILE);
+	try {
+		const info = statSync(file);
+		if (!info.isFile() || info.size > 1048576) return null;
+		const value = JSON.parse(readFileSync(file, "utf8"));
+		const project = value?.project;
+		if (value?.format !== "analyzr-workspace/1" || typeof project?.key !== "string" || typeof project.name !== "string") return null;
+		return {
+			key: project.key,
+			name: project.name
+		};
+	} catch {
+		return null;
 	}
 }
 function checkoutOf(p) {
@@ -6100,6 +6127,7 @@ function SimpleBpmnModdle(additionalPackages, options) {
 }
 const ANALYZR_SPEC_VERSION = "0.1.0";
 const SPEC_FORMAT = "analyzr-spec/1";
+const SPEC_EXPORTER = "analyzr-spec";
 const SPEC_IMPORTER = "analyzr-integrate/analyzr-spec";
 const TRANSCRIPT_PREP_VERSION = "0.2.0";
 //#endregion
@@ -13985,21 +14013,42 @@ var ExcerptCheck = class {
 	citedIds = new Set();
 	settled = new Set();
 	uncitedVisited = false;
-	constructor(texts, cites = () => NONE) {
+	constructor(texts, cites = () => NONE, streams = []) {
+		const citing = (path) => {
+			if (this.cited.has(path)) return;
+			const ids = cites(path);
+			this.cited.set(path, ids);
+			for (const id of ids) this.citedIds.add(id);
+		};
 		for (const t of texts) {
-			if (!this.cited.has(t.path)) {
-				const ids = cites(t.path);
-				this.cited.set(t.path, ids);
-				for (const id of ids) this.citedIds.add(id);
-			}
+			citing(t.path);
 			const words = wordsOf(t.text);
+			for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
+		}
+		for (const stream of streams) {
+			const words = [];
+			const owners = [];
+			for (const piece of stream) {
+				if (piece.path !== null) citing(piece.path);
+				for (const w of wordsOf(piece.text)) {
+					words.push(w);
+					owners.push(piece.path);
+				}
+			}
+			const next = new Array(words.length + 1).fill(words.length);
+			for (let i = words.length - 1; i >= 0; i--) next[i] = owners[i] === null ? next[i + 1] ?? words.length : i;
 			for (let i = 0; i + 8 <= words.length; i++) {
-				const key = words.slice(i, i + 8).join(" ");
-				const paths = this.runs.get(key);
-				if (paths === void 0) this.runs.set(key, [t.path]);
-				else if (paths[paths.length - 1] !== t.path) paths.push(t.path);
+				const owner = next[i] ?? words.length;
+				if (owner >= i + 8) continue;
+				this.index(words.slice(i, i + 8).join(" "), owners[owner] ?? null);
 			}
 		}
+	}
+	index(key, path) {
+		if (path === null) return;
+		const paths = this.runs.get(key);
+		if (paths === void 0) this.runs.set(key, [path]);
+		else if (paths[paths.length - 1] !== path) paths.push(path);
 	}
 	visit(source) {
 		const cited = this.citedIds.has(source.sourceId);
@@ -14009,14 +14058,26 @@ var ExcerptCheck = class {
 		const tokens = new Set(FIXED_TOKENS);
 		for (const t of source.tokens) tokens.add(folded(t));
 		const walked = new Set();
+		let carried = [];
+		let carriedAt = [];
 		for (const segment of source.segments.values()) {
-			if (segment.omitted) continue;
-			const words = segmentWordsOf(segment.text, tokens);
+			if (segment.omitted) {
+				carried = [];
+				carriedAt = [];
+				continue;
+			}
+			const own = segmentWordsOf(segment.text, tokens);
+			const words = carried.length === 0 ? own : [...carried, ...own];
+			const before = carriedAt;
+			const atOf = (i) => before[i] ?? segment.id;
+			const keep = Math.max(0, words.length - 7);
+			carriedAt = Array.from({ length: words.length - keep }, (_, k) => atOf(keep + k));
+			carried = words.slice(keep);
 			for (let i = 0; i + 8 <= words.length; i++) {
 				const key = words.slice(i, i + 8).join(" ");
 				const paths = this.runs.get(key);
 				if (paths === void 0 || walked.has(key)) continue;
-				const at = `${source.sourceId}#${segment.id}`;
+				const at = `${source.sourceId}#${atOf(i)}`;
 				if (!cited) {
 					this.runs.delete(key);
 					for (const p of paths) if (!this.found.has(p)) this.found.set(p, at);
@@ -14553,22 +14614,6 @@ function problemLine$1(p) {
 function asToldMessage(problems, max = 8, checks = "the as-told checks") {
 	const n = problems.length;
 	return `${checks} refused ${n === 1 ? "1 problem" : `${n} problems`}: ${problems.slice(0, max).map(problemLine$1).join("; ")}${n > max ? "; …" : ""}`;
-}
-//#endregion
-//#region src/spec/guards.ts
-function workspaceOf(p) {
-	return nearestFolder(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
-}
-function assertSpecOutput(target, option, places) {
-	assertOutsideTranscripts(target, option);
-	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
-	for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
-		if (workspace === void 0 || workspace === null) continue;
-		const exports = path.resolve(workspace, "exports");
-		if (isInside(target, exports)) throw new PathGuardError(`${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
-	}
-	const checkout = checkoutOf(target);
-	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
 }
 //#endregion
 //#region src/spec/moddle.ts
@@ -15567,7 +15612,7 @@ function layoutSpec(input) {
 //#region src/spec/render.ts
 const MAX_RENDERED_BYTES = 5242880;
 const MAX_RENDERED_ELEMENTS = 5e4;
-const EXPORTER = "analyzr-spec";
+const EXPORTER = SPEC_EXPORTER;
 var RenderError = class extends Error {
 	code;
 	problems;
@@ -16289,7 +16334,9 @@ function assertAsTold(problems) {
 	if (problems.length > 0) throw new SpecBundleError("as-told", asToldMessage(problems), problems);
 }
 function assertInWorkspace(specDir, workspace) {
-	const own = workspaceOf(specDir);
+	const refused = (why) => new SpecBundleError("workspace", `${why}: plan and bundle a spec folder below <workspace>/specs/ with that workspace as --workspace (the folder with ${WORKSPACE_FILE}), whose interviews/ and converters/ the checks read`);
+	const all = workspacesAbove(specDir);
+	const own = all[0] ?? null;
 	const named = statSync(workspace, {
 		bigint: true,
 		throwIfNoEntry: false
@@ -16298,7 +16345,9 @@ function assertInWorkspace(specDir, workspace) {
 		bigint: true,
 		throwIfNoEntry: false
 	});
-	if (named === void 0 || found === void 0 || named.dev !== found.dev || named.ino !== found.ino) throw new SpecBundleError("workspace", `the spec folder lies ${own === null ? "in no workspace" : "in another workspace than --workspace"}: plan and bundle a spec folder below <workspace>/specs/ with that workspace as --workspace (the folder with ${WORKSPACE_FILE}), whose interviews/ and converters/ the checks read`);
+	if (named === void 0 || found === void 0 || named.dev !== found.dev || named.ino !== found.ino) throw refused(`the spec folder lies ${own === null ? "in no workspace" : "in another workspace than --workspace"}`);
+	if (all.length > 1) throw refused(`the workspace lies inside another workspace (a folder above it holds ${WORKSPACE_FILE}; remove the inner one)`);
+	if (own === null || workspaceProject(own) === null) throw refused(`the workspace's ${WORKSPACE_FILE} is none the skills write (${WORKSPACE_FORMAT} with the project's key and name)`);
 }
 async function assertPlannable(scanned, target, workspace) {
 	if (scanned.recordProblem !== null) throw new SpecBundleError("run-record", `${scanned.recordProblem}: the specs a converter wrote are read with their run's record only; run analyzr-convert again`);
@@ -16611,6 +16660,22 @@ function compactSpecBundle(result) {
 			missing: capped(coverage.missing, SHORT_LIST)
 		}
 	};
+}
+//#endregion
+//#region src/spec/guards.ts
+function workspaceOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+}
+function assertSpecOutput(target, option, places) {
+	assertOutsideTranscripts(target, option);
+	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
+	for (const workspace of new Set([places.workspace, ...workspacesAbove(target)])) {
+		if (workspace === void 0 || workspace === null) continue;
+		const exports = path.resolve(workspace, "exports");
+		if (isInside(target, exports)) throw new PathGuardError(`${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
+	}
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
 }
 //#endregion
 //#region src/cli/common.ts

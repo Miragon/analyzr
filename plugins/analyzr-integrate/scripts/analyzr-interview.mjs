@@ -7619,21 +7619,42 @@ var ExcerptCheck = class {
 	citedIds = new Set();
 	settled = new Set();
 	uncitedVisited = false;
-	constructor(texts, cites = () => NONE) {
+	constructor(texts, cites = () => NONE, streams = []) {
+		const citing = (path) => {
+			if (this.cited.has(path)) return;
+			const ids = cites(path);
+			this.cited.set(path, ids);
+			for (const id of ids) this.citedIds.add(id);
+		};
 		for (const t of texts) {
-			if (!this.cited.has(t.path)) {
-				const ids = cites(t.path);
-				this.cited.set(t.path, ids);
-				for (const id of ids) this.citedIds.add(id);
-			}
+			citing(t.path);
 			const words = wordsOf(t.text);
+			for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
+		}
+		for (const stream of streams) {
+			const words = [];
+			const owners = [];
+			for (const piece of stream) {
+				if (piece.path !== null) citing(piece.path);
+				for (const w of wordsOf(piece.text)) {
+					words.push(w);
+					owners.push(piece.path);
+				}
+			}
+			const next = new Array(words.length + 1).fill(words.length);
+			for (let i = words.length - 1; i >= 0; i--) next[i] = owners[i] === null ? next[i + 1] ?? words.length : i;
 			for (let i = 0; i + 8 <= words.length; i++) {
-				const key = words.slice(i, i + 8).join(" ");
-				const paths = this.runs.get(key);
-				if (paths === void 0) this.runs.set(key, [t.path]);
-				else if (paths[paths.length - 1] !== t.path) paths.push(t.path);
+				const owner = next[i] ?? words.length;
+				if (owner >= i + 8) continue;
+				this.index(words.slice(i, i + 8).join(" "), owners[owner] ?? null);
 			}
 		}
+	}
+	index(key, path) {
+		if (path === null) return;
+		const paths = this.runs.get(key);
+		if (paths === void 0) this.runs.set(key, [path]);
+		else if (paths[paths.length - 1] !== path) paths.push(path);
 	}
 	visit(source) {
 		const cited = this.citedIds.has(source.sourceId);
@@ -7643,14 +7664,26 @@ var ExcerptCheck = class {
 		const tokens = new Set(FIXED_TOKENS);
 		for (const t of source.tokens) tokens.add(folded(t));
 		const walked = new Set();
+		let carried = [];
+		let carriedAt = [];
 		for (const segment of source.segments.values()) {
-			if (segment.omitted) continue;
-			const words = segmentWordsOf(segment.text, tokens);
+			if (segment.omitted) {
+				carried = [];
+				carriedAt = [];
+				continue;
+			}
+			const own = segmentWordsOf(segment.text, tokens);
+			const words = carried.length === 0 ? own : [...carried, ...own];
+			const before = carriedAt;
+			const atOf = (i) => before[i] ?? segment.id;
+			const keep = Math.max(0, words.length - 7);
+			carriedAt = Array.from({ length: words.length - keep }, (_, k) => atOf(keep + k));
+			carried = words.slice(keep);
 			for (let i = 0; i + 8 <= words.length; i++) {
 				const key = words.slice(i, i + 8).join(" ");
 				const paths = this.runs.get(key);
 				if (paths === void 0 || walked.has(key)) continue;
-				const at = `${source.sourceId}#${segment.id}`;
+				const at = `${source.sourceId}#${atOf(i)}`;
 				if (!cited) {
 					this.runs.delete(key);
 					for (const p of paths) if (!this.found.has(p)) this.found.set(p, at);
@@ -8217,6 +8250,72 @@ function selectQuestions(file, slugs, options = {}) {
 //#endregion
 //#region src/interview/sheet.ts
 const oneLine = (text) => text.split(/[\r\n]+/u).map((line) => line.trim()).filter((line) => line !== "").join(" ");
+const fixed = (text) => ({
+	path: null,
+	text
+});
+function processLists(p) {
+	const item = (path, text) => [fixed("- "), {
+		path,
+		text
+	}];
+	return [
+		{
+			title: SHEET_TEXTS.trigger,
+			lines: p.trigger.map((s) => item(`${s.path}.text`, s.text))
+		},
+		{
+			title: SHEET_TEXTS.steps,
+			lines: p.steps.map((s, i) => [
+				fixed(`${i + 1}. `),
+				{
+					path: `${s.path}.role`,
+					text: s.role
+				},
+				fixed(": "),
+				{
+					path: `${s.path}.text`,
+					text: s.text
+				}
+			])
+		},
+		{
+			title: SHEET_TEXTS.outcomes,
+			lines: p.outcomes.map((s) => item(`${s.path}.text`, s.text))
+		},
+		{
+			title: SHEET_TEXTS.handovers,
+			lines: p.handovers.map((h) => [
+				fixed("- "),
+				{
+					path: `${h.path}.from`,
+					text: h.from
+				},
+				fixed(` ${SHEET_TEXTS.to} `),
+				{
+					path: `${h.path}.to`,
+					text: h.to
+				},
+				fixed(": "),
+				{
+					path: `${h.path}.text`,
+					text: h.text
+				}
+			])
+		},
+		{
+			title: SHEET_TEXTS.systems,
+			lines: p.systems.map((s) => item(`${s.path}.name`, s.name))
+		},
+		{
+			title: SHEET_TEXTS.open,
+			lines: p.open.map((s) => item(`${s.path}.text`, s.text))
+		}
+	];
+}
+function sheetStreams(facts) {
+	return facts.processes.flatMap((p) => processLists(p).map((list) => list.lines.flat()).filter((stream) => stream.length > 0));
+}
 function renderSheet(facts, project, questions) {
 	const e = escapeMarkdown;
 	const lines = [
@@ -8230,17 +8329,10 @@ function renderSheet(facts, project, questions) {
 		"",
 		SHEET_TEXTS.intro
 	];
-	const section = (title, items) => {
-		if (items.length > 0) lines.push("", `### ${title}`, "", ...items);
-	};
+	const written = (pieces) => pieces.map((piece) => piece.path === null ? piece.text : e(piece.text)).join("");
 	for (const p of facts.processes) {
 		lines.push("", `## ${e(p.name)}`);
-		section(SHEET_TEXTS.trigger, p.trigger.map((s) => `- ${e(s.text)}`));
-		section(SHEET_TEXTS.steps, p.steps.map((s, i) => `${i + 1}. ${e(s.role)}: ${e(s.text)}`));
-		section(SHEET_TEXTS.outcomes, p.outcomes.map((s) => `- ${e(s.text)}`));
-		section(SHEET_TEXTS.handovers, p.handovers.map((h) => `- ${e(h.from)} ${SHEET_TEXTS.to} ${e(h.to)}: ${e(h.text)}`));
-		section(SHEET_TEXTS.systems, p.systems.map((s) => `- ${e(s.name)}`));
-		section(SHEET_TEXTS.open, p.open.map((s) => `- ${e(s.text)}`));
+		for (const list of processLists(p)) if (list.lines.length > 0) lines.push("", `### ${list.title}`, "", ...list.lines.map(written));
 	}
 	const answered = new Map(facts.answers.map((a) => [a.id, a.text]));
 	const asked = questions.filter((q) => answered.has(q.id));
@@ -8652,7 +8744,7 @@ async function checkAgainstWorkspace(ws, facts) {
 	const citations = citationsOf(facts);
 	const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
 	const texts = textsOf(facts);
-	const excerpts = new ExcerptCheck(texts, () => wanted);
+	const excerpts = new ExcerptCheck(texts, () => wanted, sheetStreams(facts));
 	const tokenLists = [];
 	const cited = new Map();
 	await eachPreparedSource(ws.dir, (source) => {
