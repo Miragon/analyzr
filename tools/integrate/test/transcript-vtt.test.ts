@@ -312,7 +312,8 @@ describe('the WebVTT reader', () => {
     for (const lead of ['\n', ' ', '\n \n\t']) {
       expect(isVtt(lead + text), JSON.stringify(lead)).toBe(true);
       expect(units(lead + text)).toEqual(units(text));
-      expect(JSON.stringify(parseVtt(lead + text))).not.toMatch(/Jana|WEBVTT|-->/u);
+      const parsed = JSON.stringify(parseVtt(lead + text));
+      for (const header of ['Jana', 'WEBVTT', '-->']) expect(parsed).not.toContain(header);
     }
   });
 

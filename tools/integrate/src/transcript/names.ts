@@ -463,9 +463,51 @@ function nounAt(t: Term, text: string, words: readonly Word[], i: number): boole
 
 /** Name parts that are also abbreviations before a quantity („Max. 3 Tage“, „Min. 50“). */
 export const ABBREVIATIONS: readonly string[] = ['max', 'min'];
-/** A number written as a word, lower-case („drei“, „zweihundert“, „anderthalb“). */
-const NUMBER_WORD =
-  /^(?:anderthalb|einhalb|halb|hundert|tausend|zwölf|zwanzig|dreißig|sechzig|siebzig|sieben|sechs|sech|sieb|zwei|drei|vier|fünf|acht|neun|zehn|elf|eine|ein|zig|und)+$/u;
+/** The parts a number written as a word is made of, lower-case. */
+const NUMBER_PARTS: readonly string[] = [
+  'anderthalb',
+  'einhalb',
+  'halb',
+  'hundert',
+  'tausend',
+  'zwölf',
+  'zwanzig',
+  'dreißig',
+  'sechzig',
+  'siebzig',
+  'sieben',
+  'sechs',
+  'sech',
+  'sieb',
+  'zwei',
+  'drei',
+  'vier',
+  'fünf',
+  'acht',
+  'neun',
+  'zehn',
+  'elf',
+  'eine',
+  'ein',
+  'zig',
+  'und',
+];
+/**
+ * Whether `word` is a number written as a word, lower-case („drei“, „zweihundert“,
+ * „anderthalb“): a run of {@link NUMBER_PARTS}. A pass over the positions the parts reach, linear
+ * in the word's length; a regex `(?:…|einhalb|ein|halb|…)+` backtracks exponentially on
+ * „einhalbeinhalb…x“, since its parts overlap.
+ */
+export function isNumberWord(word: string): boolean {
+  if (word === '') return false;
+  const reached = new Uint8Array(word.length + 1);
+  reached[0] = 1;
+  for (let i = 0; i < word.length; i++) {
+    if (reached[i] === 0) continue;
+    for (const part of NUMBER_PARTS) if (word.startsWith(part, i)) reached[i + part.length] = 1;
+  }
+  return reached[word.length] === 1;
+}
 
 /** After „Max“: its period and a number or a range („. 3“, „. 3,5“, „. 3–4“, „. 3 bis 4“). */
 const QUANTITY =
@@ -551,7 +593,7 @@ function quantityOnly(text: string, at: number): boolean {
     FRAGMENT_WORD.lastIndex = i;
     const word = FRAGMENT_WORD.exec(text)?.[0];
     if (word === undefined) return false;
-    if (/^\p{Ll}/u.test(word) && !FRAGMENT_WORDS.has(word) && !NUMBER_WORD.test(word)) {
+    if (/^\p{Ll}/u.test(word) && !FRAGMENT_WORDS.has(word) && !isNumberWord(word)) {
       return false;
     }
     i += word.length;
@@ -572,7 +614,7 @@ export function abbreviationAt(text: string, words: readonly Word[], i: number):
   if (!ABBREVIATIONS.includes(nameKey(w.value))) return false;
   const next = /^\.[^\S\n]+([\p{L}\p{N}]+)/u.exec(text.slice(w.end, w.end + 40))?.[1];
   if (next === undefined) return false;
-  if (/^\p{Ll}/u.test(next)) return NUMBER_WORD.test(next);
+  if (/^\p{Ll}/u.test(next)) return isNumberWord(next);
   if (!/^\p{N}/u.test(next)) return false;
   if (!quantityOnly(text, w.end)) return false;
   // a sentence's start: the text's or a line's, or after a sentence's end or a bullet

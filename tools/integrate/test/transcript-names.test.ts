@@ -13,7 +13,13 @@ import { describe, expect, it } from 'vitest';
 
 import { labelNames } from '../src/transcript/labels.ts';
 import { roleNameProblems } from '../src/transcript/mask.ts';
-import { buildTerms, namedCheck, namedIn, TermIndex } from '../src/transcript/names.ts';
+import {
+  buildTerms,
+  isNumberWord,
+  namedCheck,
+  namedIn,
+  TermIndex,
+} from '../src/transcript/names.ts';
 import { commentNamesIn, nameCheck, namesIn } from '../src/transcript/scan.ts';
 
 import { tempDir } from './support.ts';
@@ -357,6 +363,38 @@ describe('„Max.“ before a quantity', () => {
     // the known limit left: „Max.“ ending a sentence before a quantity alone
     expect(masked('Wer zählt? Max. 3 Leute.')).toBe('Wer zählt? Max. 3 Leute.');
   });
+
+  it('reads a number written as a word from its parts, in linear time (CodeQL js/redos)', () => {
+    for (const word of [
+      'drei',
+      'zweihundert',
+      'anderthalb',
+      'einhalb',
+      'dreieinhalb',
+      'einundzwanzig',
+      'siebzehn',
+      'sechzehn',
+      'zweitausendfünfhundert',
+      'zig',
+    ]) {
+      expect(isNumberWord(word), word).toBe(true);
+    }
+    for (const word of ['', 'dreier', 'zweihunderts', 'halbe', 'einige', 'lager', 'hundertx']) {
+      expect(isNumberWord(word), word).toBe(false);
+    }
+    // overlapping parts („ein“ + „halb“ or „einhalb“) made the old regex exponential: 24
+    // repetitions took 0.5 s, each one more doubled it
+    const hostile = `${'einhalb'.repeat(150_000)}x`;
+    let started = performance.now();
+    expect(isNumberWord(hostile)).toBe(false);
+    expect(isNumberWord(hostile.slice(0, -1))).toBe(true);
+    expect(performance.now() - started).toBeLessThan(3000);
+    started = performance.now();
+    expect(masked(`Wie lange? Max. 3 ${hostile} Tage.`)).toBe(
+      `Wie lange? [Disposition]. 3 ${hostile} Tage.`,
+    );
+    expect(performance.now() - started).toBeLessThan(9000);
+  }, 60_000);
 });
 
 describe('names in file names, ids and scanned paths', () => {
