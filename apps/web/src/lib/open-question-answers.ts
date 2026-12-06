@@ -13,6 +13,7 @@ import type {
 // Zod-free subpaths of the contracts (M6 S5a), loaded with the lazy open-questions chunks only.
 import {
   CsvError,
+  MAX_ANSWER_SHEET_FILE_BYTES,
   parseOpenQuestionsCsv,
   readAnswerSheet,
   type CsvErrorCode,
@@ -258,8 +259,11 @@ export { personalDataHint };
 /** The file input's `accept`: the CSV the export wrote, as a spreadsheet saved it again. */
 export const SHEET_ACCEPT = '.csv,text/csv';
 
-/** Largest file the page reads at all; the request body has its own limit. */
-export const MAX_SHEET_FILE_BYTES = 4 * MAX_ANSWER_SHEET_BODY_BYTES;
+/**
+ * Largest file the page reads at all (16 MiB, the cap of every reader, as the CLI's); the
+ * request body has its own limit.
+ */
+export const MAX_SHEET_FILE_BYTES = MAX_ANSWER_SHEET_FILE_BYTES;
 
 /**
  * One row as the sheet route takes it: the cells `id`, `Antwort` and S5a's

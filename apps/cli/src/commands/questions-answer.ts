@@ -25,11 +25,13 @@
  *   never stored, the rest is; the command exits 1 when a filled row is (or,
  *   in a dry run, would be) left out.
  *
- * Every flag and the sheet are checked before any request. The personal-data
+ * Every flag and the sheet are checked before any request; a sheet file has at
+ * most 16 MiB (`MAX_ANSWER_SHEET_FILE_BYTES`, as the web reads it). The personal-data
  * check's warnings (e-mail, phone, IBAN) are printed with one hint; they never
  * block.
  */
-import { readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -47,6 +49,7 @@ import {
   CsvError,
   MAX_ANSWER_CHARS,
   MAX_ANSWER_SHEET_BODY_BYTES,
+  MAX_ANSWER_SHEET_FILE_BYTES,
   MAX_ANSWER_SHEET_ROWS,
   OPEN_QUESTION_ANSWER_KINDS,
   OpenQuestionId,
@@ -279,23 +282,50 @@ export interface Sheet {
 }
 
 /**
- * Reads a filled-in sheet before any request: UTF-8 (a byte order mark is
- * fine), the columns `id` and `Antwort` (`Antwortart` may be missing); a row
- * counts as filled when its `Antwort` has more than white space, as the
- * server decides. Each row keeps its number in the spreadsheet
- * (`readAnswerSheet`: blank rows and the header counted).
+ * The bytes of the file at `resolved`, `null` when it has more than `limit`:
+ * the read stops one byte past it, so a file that grew after its size was
+ * checked is never read whole.
+ */
+export async function readAtMost(resolved: string, limit: number): Promise<Uint8Array | null> {
+  const chunks: Buffer[] = [];
+  // (`end` is inclusive: the byte past the limit tells a larger file)
+  for await (const chunk of createReadStream(resolved, { end: limit })) {
+    chunks.push(chunk as Buffer);
+  }
+  const bytes = Buffer.concat(chunks);
+  return bytes.length > limit ? null : bytes;
+}
+
+/**
+ * Reads a filled-in sheet before any request: at most
+ * {@link MAX_ANSWER_SHEET_FILE_BYTES} (checked before the read and after it,
+ * since the file may grow in between), UTF-8 (a byte order mark is fine), the
+ * columns `id` and `Antwort` (`Antwortart` may be missing); a row counts as
+ * filled when its `Antwort` has more than white space, as the server decides.
+ * Each row keeps its number in the spreadsheet (`readAnswerSheet`: blank rows
+ * and the header counted).
  *
- * @throws {CliError} when the file is missing, not UTF-8 or no answer sheet
+ * @throws {CliError} when the file is missing, too large, unreadable, not UTF-8 or no answer sheet
  */
 export async function readSheet(io: CliIo, file: string): Promise<Sheet> {
   const resolved = path.resolve(io.cwd, file);
   const info = await stat(resolved).catch(() => null);
   if (!info?.isFile()) throw new CliError(`${file} is not a file`);
+  const tooLarge = (bytes: string) =>
+    new CliError(
+      `${file} has ${bytes} bytes; an answer sheet may have at most ${MAX_ANSWER_SHEET_FILE_BYTES} (16 MiB): export it with fewer questions or split it`,
+    );
+  if (info.size > MAX_ANSWER_SHEET_FILE_BYTES) throw tooLarge(String(info.size));
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await readAtMost(resolved, MAX_ANSWER_SHEET_FILE_BYTES);
+  } catch {
+    throw new CliError(`${file} cannot be read`);
+  }
+  if (bytes === null) throw tooLarge(`more than ${MAX_ANSWER_SHEET_FILE_BYTES}`);
   let text: string;
   try {
-    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      await readFile(resolved),
-    );
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new CliError(
       `${file} is not UTF-8 text; save it as "CSV UTF-8" in your spreadsheet program`,

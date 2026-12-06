@@ -1,8 +1,8 @@
 /**
  * The open-questions CSV (M6 §4.4, §4.5, five columns since S5c-1): its
- * cell protection, the parser and the reader of a filled-in sheet, shared
- * by the server's export (which writes the sheet) and every client that
- * reads it back for
+ * cell protection, the parser, the reader of a filled-in sheet and the
+ * size cap of a sheet file, shared by the server's export (which writes
+ * the sheet) and every client that reads it back for
  * `POST /projects/{p}/open-questions/answers` (the CLI's `analyzr questions
  * answer --from`, the web's „Antworten aus CSV übernehmen“). Zod-free on
  * purpose: the web imports it at runtime as
@@ -26,6 +26,14 @@
  * column as the customer wrote it.
  */
 export const CONTACT_COLUMNS = ['Ansprechpartner', 'Ansprechpartner-Hinweis'] as const;
+
+/**
+ * The largest sheet file a client reads at all (16 MiB), checked before the
+ * read: four request bodies (`MAX_ANSWER_SHEET_BODY_BYTES`), since only the
+ * filled answers are sent. A literal, as this module stays zod-free;
+ * `test/answers.test.ts` keeps the relation.
+ */
+export const MAX_ANSWER_SHEET_FILE_BYTES = 16 * 1024 * 1024;
 
 /** The byte order mark the CSV starts with (UTF-8 for Excel). */
 export const CSV_BOM = '﻿';

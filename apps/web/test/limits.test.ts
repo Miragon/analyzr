@@ -30,11 +30,15 @@ describe('constants copied from @analyzr/contracts', () => {
     );
   });
 
-  it('match the answer limits (M6 S5a)', () => {
+  it('match the answer limits (M6 S5a)', async () => {
     expect(limits.MAX_ANSWER_CHARS).toBe(contracts.MAX_ANSWER_CHARS);
     expect(limits.MAX_LINK_TARGETS).toBe(contracts.MAX_LINK_TARGETS);
     expect(limits.MAX_ANSWER_SHEET_ROWS).toBe(contracts.MAX_ANSWER_SHEET_ROWS);
     expect(limits.MAX_ANSWER_SHEET_BODY_BYTES).toBe(contracts.MAX_ANSWER_SHEET_BODY_BYTES);
+    // the sheet file: the cap the CLI reads too, „größer als 16 MB“ in the dialog
+    const answers = await import('../src/lib/open-question-answers');
+    expect(answers.MAX_SHEET_FILE_BYTES).toBe(contracts.MAX_ANSWER_SHEET_FILE_BYTES);
+    expect(answers.MAX_SHEET_FILE_BYTES).toBe(16 * 1024 * 1024);
   });
 
   it('match the value chain constants (M4)', () => {

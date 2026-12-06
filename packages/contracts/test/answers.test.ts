@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_EXPORT_GROUPS,
+  MAX_ANSWER_SHEET_BODY_BYTES,
   OPEN_QUESTION_ANSWER_KINDS,
   OPEN_QUESTION_CSV_COLUMNS,
   OpenQuestionAnswerKind,
@@ -20,7 +21,12 @@ import {
   OpenQuestionQuery,
   exportGroups,
 } from '../src/api/open-questions.ts';
-import { CONTACT_COLUMNS, CsvError, readAnswerSheet } from '../src/open-question-csv.ts';
+import {
+  CONTACT_COLUMNS,
+  CsvError,
+  MAX_ANSWER_SHEET_FILE_BYTES,
+  readAnswerSheet,
+} from '../src/open-question-csv.ts';
 import {
   OPEN_QUESTION_ANSWER_KIND_LABELS,
   OPEN_QUESTION_GROUP_LABELS,
@@ -293,6 +299,11 @@ describe('the answer sheet reader', () => {
     expect(readAnswerSheet('\nid,Antwort\nq-0000000000000004,"Ja; so"\n')).toEqual([
       { id: 'q-0000000000000004', text: 'Ja; so', kind: '', line: 3 },
     ]);
+  });
+
+  it('caps a sheet file at four request bodies, 16 MiB, for every reader', () => {
+    expect(MAX_ANSWER_SHEET_FILE_BYTES).toBe(4 * MAX_ANSWER_SHEET_BODY_BYTES);
+    expect(MAX_ANSWER_SHEET_FILE_BYTES).toBe(16 * 1024 * 1024);
   });
 
   it('refuses a sheet without the id or the answer column, or that is no CSV, with a code', () => {
