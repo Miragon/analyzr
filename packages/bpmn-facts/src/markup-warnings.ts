@@ -11,8 +11,10 @@
 // `getAttrs`) once, in linear time, and counts those warnings without
 // locating them, so that extractFacts can refuse such a document first.
 //
-// It does not count what moddle-xml reports itself (unknown elements, text
-// in an element that takes none): that needs the schema.
+// What moddle-xml's element handlers refuse (unknown elements, text in an
+// element that takes none, illegal and duplicate ids) needs the schema:
+// moddle.ts counts that while parsing. Both share one allowance
+// (locate-budget.ts).
 
 import { BpmnInputError } from './errors.ts';
 
@@ -282,25 +284,24 @@ export function countMarkupWarnings(
 }
 
 /**
- * Markup warnings a document may give at most. Each one costs bpmn-moddle a
- * rescan of the document up to the warning: about 0.5 ms in a 5 MiB file,
- * up to 0.35 s where the file is mostly line breaks.
- */
-export const MAX_MARKUP_WARNINGS = 10;
-
-/**
  * Refuses markup on which bpmn-moddle's reader would warn more than
- * {@link MAX_MARKUP_WARNINGS} times ({@link countMarkupWarnings}). A
- * document with fewer such warnings parses as before, the warnings included.
+ * `allowance` times ({@link countMarkupWarnings}, `locateAllowance`); a
+ * document with fewer such warnings parses as before, the warnings
+ * included. Returns how many there are.
  *
  * @throws {BpmnInputError} `not-xml`
  */
-export function assertFewMarkupWarnings(text: string, boundPrefixes: ReadonlySet<string>): void {
-  const { count, first } = countMarkupWarnings(text, boundPrefixes, MAX_MARKUP_WARNINGS);
-  if (count > MAX_MARKUP_WARNINGS && first !== undefined) {
+export function assertFewMarkupWarnings(
+  text: string,
+  boundPrefixes: ReadonlySet<string>,
+  allowance: number,
+): number {
+  const { count, first } = countMarkupWarnings(text, boundPrefixes, allowance);
+  if (count > allowance && first !== undefined) {
     throw new BpmnInputError(
       'not-xml',
-      `BPMN markup has more than ${MAX_MARKUP_WARNINGS} malformed attributes or texts outside the root element; the first at offset ${first.offset}: ${first.reason}`,
+      `BPMN markup has more than ${allowance} malformed attributes or texts outside the root element (as many as bpmn-moddle may locate in a document of this size and line count); the first at offset ${first.offset}: ${first.reason}`,
     );
   }
+  return count;
 }

@@ -4600,7 +4600,14 @@ beyond 100 the first 19 and the `too-many-warnings` entry) and `warningCount` (�
 without warnings; they are not stored). It parses with
 bpmn-moddle plus the camunda (C7) or the zeebe (C8) extension, chosen from
 `modeler:executionPlatform` or the declared namespace (the two extensions cannot be loaded
-together). Facts follow CONCEPT §2; `attrs` keys are declared in `FactAttrs` (`@analyzr/contracts`):
+together). bpmn-moddle locates every warning of its reader by matching every line break from the
+start of the document (280 ms per warning at the end of 5 MiB of line feeds), so a document may
+give only as many such warnings as fit into one budget of 2^24 line breaks matched, about 0.9 s
+(`locate-budget.ts`: 3 in 5 MiB of line feeds, about 300 in 5 MiB without one, thousands in a
+model of a few hundred KiB): malformed attributes and text outside the root element are counted
+before parsing (`not-xml`), elements, texts and ids moddle-xml cannot read while parsing, where
+the reader stops locating them once over the budget (`not-bpmn`). Facts follow CONCEPT §2;
+`attrs` keys are declared in `FactAttrs` (`@analyzr/contracts`):
 `messageName`/`signalName` only when the key comes from a real message/signal ref (rules never
 match labels), `dynamic` for expressions (C7 `${…}`/`#{…}`, C8 `=…`), call binding/version/tenant,
 `correlationKey`, `subprocessId`, `readBy`/`writtenBy`, `flowNodeRefs`. Timer, conditional, error,

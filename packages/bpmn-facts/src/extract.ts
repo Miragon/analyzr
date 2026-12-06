@@ -14,8 +14,10 @@ import { BpmnInputError } from './errors.ts';
 import { factFingerprint } from './fingerprint.ts';
 import { assertSafeXml, resolveLimits } from './input.ts';
 import type { ParseLimits } from './input.ts';
+import { locateAllowance } from './locate-budget.ts';
 import { assertFewMarkupWarnings } from './markup-warnings.ts';
 import {
+  ElementWarnings,
   boundPrefixes,
   child,
   children,
@@ -27,7 +29,7 @@ import {
   prop,
   str,
 } from './moddle.ts';
-import type { ModdleElement, ModdleExtension, ParseWarning } from './moddle.ts';
+import type { ModdleElement, ModdleExtension, ParseResult, ParseWarning } from './moddle.ts';
 import { normalizeKey } from './normalize.ts';
 import { compareFacts, compareStrings } from './order.ts';
 import {
@@ -680,6 +682,41 @@ function warningElementId(warning: ParseWarning): string | undefined {
 }
 
 /**
+ * Parses `text` within the warnings bpmn-moddle may locate in it
+ * (locate-budget.ts): its markup warnings are counted before parsing, its
+ * element warnings while parsing.
+ *
+ * @throws {BpmnInputError} `not-xml` for too many markup warnings or a parse error, `not-bpmn` for too many element warnings
+ */
+async function parse(text: string, extension: ModdleExtension): Promise<ParseResult> {
+  const allowance = locateAllowance(text);
+  const markup = assertFewMarkupWarnings(text, boundPrefixes(extension), allowance);
+  const elements = new ElementWarnings(allowance - markup);
+  let parsed: ParseResult | undefined;
+  let failure: unknown;
+  try {
+    parsed = await parseBpmn(text, extension, elements);
+  } catch (err) {
+    failure = err;
+  }
+  if (elements.exceeded) {
+    const after =
+      markup > 0 ? `, after ${markup} malformed attributes or texts outside the root element` : '';
+    throw new BpmnInputError(
+      'not-bpmn',
+      `BPMN has more than ${elements.allowance} elements, texts or ids bpmn-moddle cannot read (as many as it may locate in a document of this size and line count${after}); the first: ${oneLine(elements.first ?? '')}`,
+    );
+  }
+  if (parsed === undefined) {
+    throw new BpmnInputError(
+      'not-xml',
+      `BPMN could not be parsed: ${oneLine(failure instanceof Error ? failure.message : String(failure))}`,
+    );
+  }
+  return parsed;
+}
+
+/**
  * Extracts the facts of one BPMN file (CONCEPT §2): processes, call
  * activities, message and signal throws/catches (incl. boundary events,
  * event-subprocess starts, send/receive tasks), none/timer/conditional starts
@@ -691,7 +728,7 @@ function warningElementId(warning: ParseWarning): string | undefined {
  *
  * Runs `assertSafeXml` first, counts elements and the reader's markup
  * warnings before parsing, and parses with bpmn-moddle plus the camunda (C7)
- * or zeebe (C8) extension.
+ * or zeebe (C8) extension, within the warnings it may locate (`parse`).
  *
  * @throws {BpmnInputError} for hostile, oversized or malformed input, or an invalid model key
  */
@@ -719,20 +756,7 @@ export async function extractFacts(
     );
   }
   const { engine, extension } = detectEngine(root);
-  assertFewMarkupWarnings(text, boundPrefixes(extension));
-
-  let definitions: ModdleElement | undefined;
-  let parseWarnings: ParseWarning[];
-  try {
-    const parsed = await parseBpmn(text, extension);
-    definitions = parsed.rootElement;
-    parseWarnings = parsed.warnings;
-  } catch (err) {
-    throw new BpmnInputError(
-      'not-xml',
-      `BPMN could not be parsed: ${oneLine(err instanceof Error ? err.message : String(err))}`,
-    );
-  }
+  const { rootElement: definitions, warnings: parseWarnings } = await parse(text, extension);
   if (!definitions || !isA(definitions, 'bpmn:Definitions')) {
     throw new BpmnInputError('not-bpmn', 'the document is not a BPMN 2.0 <definitions>');
   }

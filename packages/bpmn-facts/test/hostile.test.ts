@@ -11,8 +11,10 @@ import { describe, expect, it } from 'vitest';
 
 import { BpmnInputError, DEFAULT_PARSE_LIMITS, assertSafeXml, extractFacts } from '../src/index.ts';
 import type { BpmnInputErrorCode, ExtractOptions, ExtractResult } from '../src/index.ts';
-import { MAX_MARKUP_WARNINGS, countMarkupWarnings } from '../src/markup-warnings.ts';
-import { boundPrefixes } from '../src/moddle.ts';
+import { LOCATE_BUDGET, locateAllowance, locateCost } from '../src/locate-budget.ts';
+import { countMarkupWarnings } from '../src/markup-warnings.ts';
+import { ElementWarnings, boundPrefixes, parseBpmn } from '../src/moddle.ts';
+import type { ParseResult } from '../src/moddle.ts';
 import { scanXml } from '../src/xml-scan.ts';
 
 import {
@@ -249,7 +251,9 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
   // saxen, the reader inside bpmn-moddle, warns once per illegal character of
   // an attribute name (and once per malformed attribute), and for every
   // warning the document is rescanned from its start: 128k characters took
-  // 1.8 s, 5 MiB would take about 40 minutes on the server's event loop.
+  // 1.8 s, 5 MiB would take about 40 minutes on the server's event loop. A
+  // document may have as many as bpmn-moddle may locate in it
+  // (locate-budget.ts; the boundary: 'warnings bpmn-moddle locates' below).
   const MIB = 1024 * 1024;
   const call = (attributes: string) =>
     model('c7', `<bpmn:callActivity id="Call_1" calledElement="billing" ${attributes} />`);
@@ -292,20 +296,9 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
     expect(performance.now() - started).toBeLessThan(1000);
     expect(err.message).toMatch(
       new RegExp(
-        `^BPMN markup has more than ${MAX_MARKUP_WARNINGS} malformed attributes or texts outside the root element; the first at offset \\d+: ${reason}$`,
+        `^BPMN markup has more than \\d+ malformed attributes or texts outside the root element \\(as many as bpmn-moddle may locate in a document of this size and line count\\); the first at offset \\d+: ${reason}$`,
       ),
     );
-  });
-
-  it(`parses a document with up to ${MAX_MARKUP_WARNINGS} such warnings as before`, async () => {
-    const clean = await extract(call('a="x"'));
-    const duplicates = (n: number) => call('a="x" '.repeat(n + 1));
-    const result = await extract(duplicates(MAX_MARKUP_WARNINGS));
-    expect(result.facts).toEqual(clean.facts);
-    expect(result.warnings.filter((w) => w.message.includes('already defined'))).toHaveLength(
-      MAX_MARKUP_WARNINGS,
-    );
-    await expectRejected(duplicates(MAX_MARKUP_WARNINGS + 1), 'not-xml');
   });
 
   // Each count is what saxen 11.2.0 emits for the same markup.
@@ -368,6 +361,182 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
     }
     expect(models).toBeGreaterThan(50);
   });
+});
+
+describe('warnings bpmn-moddle locates (one budget per document)', () => {
+  // moddle-xml gives every warning a line and a column, and saxen finds them
+  // by matching every line break from the start of the document: 280 ms per
+  // warning at the end of 5 MiB of line feeds. Besides the markup warnings,
+  // moddle-xml's element handlers warn on every element the schema does not
+  // know where it stands, text in an element that takes none and an illegal
+  // or duplicate id: 50,000 unknown elements after 4.4 MiB of line feeds
+  // would take hours, 128k texts between comments took 11 s.
+  const MIB = 1024 * 1024;
+  const plain = new BpmnModdle({ camunda });
+  const located = (warnings: readonly { message: string }[]) =>
+    warnings.filter((w) => w.message.startsWith('unparsable content')).length;
+
+  it('allows as many warnings as fit into the budget of line breaks matched', () => {
+    expect(LOCATE_BUDGET).toBe(2 ** 24);
+    expect(locateCost('')).toBe(0);
+    // `\r\n`, `\r` and `\n` are one line break each, plus one per 100 characters
+    expect(locateCost('a\nb\r\nc\rd')).toBe(4);
+    expect(locateCost('x'.repeat(250))).toBe(3);
+    expect(locateAllowance('')).toBe(LOCATE_BUDGET);
+    expect(locateAllowance('\n'.repeat(5 * MIB))).toBe(3);
+    expect(locateAllowance('\r\n'.repeat(2.5 * MIB))).toBe(6);
+    expect(locateAllowance(' '.repeat(5 * MIB))).toBe(319);
+    expect(locateAllowance(' '.repeat(100 * 1024))).toBe(16_384);
+  });
+
+  const texts = () => 'x<!---->'.repeat(5 * (MIB / 8) - 512);
+
+  // the bodies are built per test: five documents of 5 MiB at once slow the others down
+  it.each<[string, () => string, string]>([
+    [
+      'unknown elements after 5 MiB of line feeds',
+      () => `${'\n'.repeat(5 * MIB - 4096)}${'<bpmn:foo/>'.repeat(200)}`,
+      'unknown type <bpmn:Foo>',
+    ],
+    [
+      '50,000 unknown elements after 4.4 MiB of line feeds',
+      () => `${'\n'.repeat(4.4 * MIB)}${'<bpmn:foo/>'.repeat(49_990)}`,
+      'unknown type <bpmn:Foo>',
+    ],
+    [
+      'duplicate ids after 5 MiB of line feeds',
+      () => `${'\n'.repeat(5 * MIB - 8192)}${'<bpmn:task id="T" />'.repeat(200)}`,
+      'duplicate ID <T>',
+    ],
+    [
+      'texts between comments in an element that takes none',
+      texts,
+      // the line feed before it, written as a space
+      'unexpected body text < x>',
+    ],
+    [
+      // a value element's handler gives none for an element inside
+      'texts in an element inside a value element',
+      () =>
+        `<bpmn:textAnnotation id="A"><bpmn:text><b>${texts()}</b></bpmn:text></bpmn:textAnnotation>`,
+      "Cannot read properties of undefined (reading 'handleText')",
+    ],
+  ])(
+    'refuses %s once it may locate no more',
+    async (_name, body, first) => {
+      const xml = model('c7', body());
+      expect(Buffer.byteLength(xml)).toBeLessThanOrEqual(DEFAULT_PARSE_LIMITS.maxBytes);
+      const started = performance.now();
+      const err = await expectRejected(xml, 'not-bpmn');
+      // about a second (the budget) here; every warning located would take minutes to hours
+      expect(performance.now() - started).toBeLessThan(20_000);
+      expect(err.message).toMatch(
+        /^BPMN has more than \d+ elements, texts or ids bpmn-moddle cannot read \(as many as it may locate in a document of this size and line count\); the first: /,
+      );
+      expect(err.message.endsWith(`; the first: ${first}`), err.message).toBe(true);
+    },
+    120_000,
+  );
+
+  it('locates at most the allowance of element warnings, then reads on without them', async () => {
+    // five unknown elements, two texts in a process, one duplicate id
+    const xml = model(
+      'c7',
+      `${'<bpmn:foo/>'.repeat(5)}x<!---->y<bpmn:task id="T" /><bpmn:task id="T" />`,
+    );
+    expect(located((await plain.fromXML(xml)).warnings)).toBe(8);
+    for (const allowance of [0, 1, 7, 8, 20]) {
+      const warnings = new ElementWarnings(allowance);
+      const result = await parseBpmn(xml, 'camunda', warnings);
+      expect(located(result.warnings), `allowance ${allowance}`).toBe(Math.min(allowance, 8));
+      expect(warnings.exceeded).toBe(allowance < 8);
+      expect(warnings.count).toBe(Math.min(allowance + 1, 8));
+      expect(warnings.first).toBe('unknown type <bpmn:Foo>');
+    }
+  });
+
+  it('shares the allowance with the markup warnings and parses up to it as before', async () => {
+    // line feeds keep the allowance small: each warning costs a match of all of them
+    const doc = (markup: number, unknown: number) =>
+      model(
+        'c7',
+        `${'\n'.repeat(1_600_000)}<bpmn:callActivity id="Call_1" calledElement="billing" ${'a="x" '.repeat(markup + 1)}/>${'<bpmn:foo/>'.repeat(unknown)}`,
+      );
+    const allowance = locateAllowance(doc(0, 0));
+    expect(allowance).toBe(10);
+    expect(locateAllowance(doc(allowance + 1, allowance + 1))).toBe(allowance);
+    const clean = await extract(doc(0, 0));
+
+    const full = await extract(doc(3, allowance - 3));
+    expect(full.facts).toEqual(clean.facts);
+    expect(full.warnings).toHaveLength(clean.warnings.length + allowance);
+    expect(full.warnings.filter((w) => w.message.includes('already defined'))).toHaveLength(3);
+    const onlyMarkup = await extract(doc(allowance, 0));
+    expect(onlyMarkup.facts).toEqual(clean.facts);
+    expect(onlyMarkup.warnings).toHaveLength(clean.warnings.length + allowance);
+
+    const tooMany = await expectRejected(doc(3, allowance - 2), 'not-bpmn');
+    expect(tooMany.message).toContain(
+      `more than ${allowance - 3} elements, texts or ids bpmn-moddle cannot read (as many as it may locate in a document of this size and line count, after 3 malformed attributes or texts outside the root element)`,
+    );
+    const markup = await expectRejected(doc(allowance + 1, 0), 'not-xml');
+    expect(markup.message).toContain(`more than ${allowance} malformed attributes`);
+  }, 60_000);
+
+  it('reads every corpus model and malformed documents as bpmn-moddle alone does', async () => {
+    const settle = async (parsing: Promise<ParseResult>) => {
+      try {
+        const { rootElement, elementsById, warnings } = await parsing;
+        return {
+          root: JSON.stringify(rootElement, (key, value: unknown) =>
+            key === '$parent' ? undefined : value,
+          ),
+          ids: Object.keys(elementsById),
+          warnings: warnings.map((w) => w.message),
+        };
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) };
+      }
+    };
+    const documents = [
+      model('c7', `${'<bpmn:foo/>'.repeat(3)}x<!---->y<bpmn:task id="T" /><bpmn:task id="T" />`),
+      model('c7', '<bpmn:task id="1bad" /><bpmn:task id="T" a="1" a="2" />'),
+      model(
+        'c7',
+        '<bpmn:textAnnotation id="A"><bpmn:text><b>x</b></bpmn:text></bpmn:textAnnotation>',
+      ),
+      model(
+        'c7',
+        '<bpmn:textAnnotation id="A"><bpmn:text>a<b/>b</bpmn:text></bpmn:textAnnotation>',
+      ),
+      model(
+        'c7',
+        '<bpmn:textAnnotation id="A"><bpmn:text><b><c/>x</b></bpmn:text></bpmn:textAnnotation>',
+      ),
+      model(
+        'c7',
+        '<bpmn:task id="T"><bpmn:documentation>a<b>c</b></bpmn:documentation></bpmn:task>',
+      ),
+      model(
+        'c7',
+        '<bpmn:sequenceFlow id="F" sourceRef="Q" targetRef="R"><bpmn:conditionExpression>a</bpmn:conditionExpression></bpmn:sequenceFlow>',
+      ),
+      `<![CDATA[c]]>${model('c7', '')}<![CDATA[d]]>`,
+      `<bpmn:definitions xmlns:bpmn="${BPMN_NS}" id="D"><bpmn:process id="P"></bpmn:definitions>`,
+    ];
+    const corpus = fileURLToPath(new URL('../../../eval/corpus/', import.meta.url));
+    for (const landscape of ['_sample', 'nordwind-handel', 'stadtwerke-auental']) {
+      const dir = path.join(corpus, landscape, 'models');
+      for (const entry of await readdir(dir, { recursive: true })) {
+        if (entry.endsWith('.bpmn')) documents.push(await readFile(path.join(dir, entry), 'utf8'));
+      }
+    }
+    expect(documents.length).toBeGreaterThan(60);
+    for (const xml of documents) {
+      const expected = await settle(plain.fromXML(xml));
+      expect(await settle(parseBpmn(xml, 'camunda'))).toEqual(expected);
+    }
+  }, 60_000);
 });
 
 describe('malformed input', () => {
