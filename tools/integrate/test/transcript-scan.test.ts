@@ -24,6 +24,7 @@ import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 import { tempDir } from './support.ts';
 import {
   FIXTURE_ROLES,
+  FIXTURE_ROLES_HMAC,
   roles,
   secretsIn,
   transcriptPrep,
@@ -171,14 +172,22 @@ describe('scan (the CLI)', () => {
     const parsed = JSON.parse(content) as {
       format: string;
       prepVersion: string;
+      roles: string;
       files: { path: string; sha256: string }[];
     };
-    expect(parsed).toMatchObject({ format: SCAN_FORMAT, prepVersion: TRANSCRIPT_PREP_VERSION });
+    // the role file it was scanned against, by its HMAC under the workspace's key
+    expect(Object.keys(parsed)).toEqual(['format', 'prepVersion', 'roles', 'files']);
+    expect(parsed).toMatchObject({
+      format: SCAN_FORMAT,
+      prepVersion: TRANSCRIPT_PREP_VERSION,
+      roles: FIXTURE_ROLES_HMAC,
+    });
     expect(parsed.files.map((f) => f.path)).toEqual([
       'interviews/facts/2026-10-27-lager.facts.yaml',
       'specs/2026-10-27-interview/inventur.spec.yaml',
     ]);
-    expect(path.basename(record)).toBe(scanRecord(parsed.files).name);
+    expect(content).toBe(scanRecord(parsed.files, FIXTURE_ROLES_HMAC).content);
+    expect(path.basename(record)).toBe(scanRecord(parsed.files, FIXTURE_ROLES_HMAC).name);
     // the same files again: the same record
     const again = await scan(w, specs, clean);
     expect(again.json['record']).toBe(record);
@@ -396,6 +405,71 @@ describe('scan (the CLI)', () => {
     expect((await scan(w, clean)).json).toMatchObject({ refused: 'link' });
     expect(await readFile(outside, 'utf8')).toBe('VICTIM\n');
     expect((await stat(outside)).nlink).toBe(2);
+  });
+
+  it('ties its record to the role file: a name listed later deletes it on the next scan or prep (SEC-1)', async () => {
+    const { w, clean, spec } = await setup();
+    const scans = path.join(w.interviews, 'scans');
+    const rolesFile = path.join(w.transcripts, 'roles.yaml');
+    const list = async (entry: string) => {
+      const text = await readFile(rolesFile, 'utf8');
+      const at = '  - { name: Jana Beispiel, role: Inventurleitung }\n';
+      expect(text).toContain(at);
+      await writeFile(rolesFile, text.replace(at, `${at}${entry}\n`));
+    };
+    // clean as the file is; then the file's word is listed: the next scan finds it and deletes
+    // the record listing the file (not only writes none)
+    await writeFile(clean, `${await readFile(clean, 'utf8')}# Rückfrage bei Kowalczyk\n`);
+    expect((await scan(w, clean)).json).toMatchObject({ clean: true });
+    expect(await readdir(scans)).toHaveLength(1);
+    await list('  - { name: Kowalczyk, role: Spedition }');
+    const found = await scan(w, clean);
+    expect(found.json).toMatchObject({ clean: false, findings: [{ code: 'name' }] });
+    expect(await readdir(scans)).toEqual([]);
+    // a record of an earlier role file goes on the next scan of any file, and on the next prep
+    expect((await scan(w, spec)).json).toMatchObject({ clean: true });
+    const [before] = await readdir(scans);
+    await list('  - { name: Wiśniewski, role: Einkauf }');
+    expect((await scan(w, path.join(w.interviews, 'facts'))).json).toMatchObject({ clean: false });
+    expect(await readdir(scans)).toEqual([]);
+    await rm(path.join(w.interviews, 'facts'), { recursive: true });
+    const now = await scan(w, spec);
+    expect(now.json).toMatchObject({ clean: true });
+    expect(path.basename(String(now.json['record']))).not.toBe(before);
+    const { roles } = JSON.parse(await readFile(String(now.json['record']), 'utf8')) as {
+      roles: string;
+    };
+    expect(roles).toMatch(/^[0-9a-f]{64}$/u);
+    expect(roles).not.toBe(FIXTURE_ROLES_HMAC);
+    await list('  - { name: Nowak, role: Versand }');
+    const prepared = await transcriptPrep([
+      'prep',
+      w.input('2026-10-27-lager.vtt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      'src-2026-10-27-01',
+    ]);
+    expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({
+      sourceId: 'src-2026-10-27-01',
+    });
+    expect(await readdir(scans)).toEqual([]);
+    // a record of the role file as it is stays; what is no record of it goes, a link stays
+    const kept = await scan(w, spec);
+    await writeFile(path.join(scans, 'aaaaaaaaaaaa.scan.json'), 'kein Eintrag\n');
+    await symlink(String(kept.json['record']), path.join(scans, 'bbbbbbbbbbbb.scan.json'));
+    await transcriptPrep([
+      'prep',
+      w.input('2026-10-27-lager.vtt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      'src-2026-10-27-01',
+    ]);
+    expect((await readdir(scans)).sort()).toEqual(
+      [path.basename(String(kept.json['record'])), 'bbbbbbbbbbbb.scan.json'].sort(),
+    );
+    expect(secretsIn(found.stdout + found.stderr + prepared.stdout + prepared.stderr)).toEqual([]);
   });
 
   it(`reads at most ${MAX_SCAN_FILES} files at once, as a folder or as files`, async () => {

@@ -360,7 +360,12 @@ function storedPath(externalPath) {
 const WORKSPACE_FILE = "analyzr-workspace.json";
 const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
 function foldedName(name) {
-	return name.normalize("NFC").toUpperCase().toLowerCase().replace(/:.*$/su, "").replace(/[. ]+$/u, "");
+	const folded = name.normalize("NFC").toUpperCase().toLowerCase();
+	const colon = folded.indexOf(":");
+	const stem = colon === -1 ? folded : folded.slice(0, colon);
+	let end = stem.length;
+	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
+	return stem.slice(0, end);
 }
 function resolvedPath(p) {
 	let current = path.resolve(p);
@@ -12806,7 +12811,7 @@ const REFUSED_NAMES = new Set([
 	"constructor",
 	"prototype"
 ]);
-const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const quoted = (s) => JSON.stringify(s);
 const SHOWN_LENGTH = 80;
 function cut(s) {
@@ -13047,7 +13052,7 @@ var Reader = class {
 	}
 };
 function open$1(p, path, value, allowed, otherHint) {
-	if (!isRecord$2(value)) {
+	if (!isRecord$3(value)) {
 		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
 		return null;
 	}
@@ -13348,7 +13353,7 @@ function oneOf(p, path, value, allowed, what) {
 	return null;
 }
 function readNode(p, path, value, placeSource) {
-	if (!isRecord$2(value)) {
+	if (!isRecord$3(value)) {
 		p.error(path, "type", "expected a mapping");
 		return null;
 	}
@@ -13596,8 +13601,8 @@ const LOSS_CODE = /^[a-z][a-z0-9-]{0,49}$/;
 const MAX_LOSS_COUNT = 1e9;
 const converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
 const converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
-const SHA256 = /^[0-9a-f]{64}$/;
-const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const SHA256$1 = /^[0-9a-f]{64}$/;
+const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
 const textOf = (v) => typeof v === "string" ? v : "";
 const whole = (v) => typeof v === "number" && Number.isInteger(v) ? v : 0;
@@ -13609,9 +13614,9 @@ function readLosses(value) {
 	const seen = new Set();
 	const losses = [];
 	for (const [i, item] of value.entries()) {
-		const code = isRecord$1(item) ? own(item, "code") : void 0;
-		const count = isRecord$1(item) ? own(item, "count") : void 0;
-		if (!isRecord$1(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
+		const code = isRecord$2(item) ? own(item, "code") : void 0;
+		const count = isRecord$2(item) ? own(item, "count") : void 0;
+		if (!isRecord$2(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
 		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
 		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
 		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
@@ -13633,18 +13638,18 @@ function sumLosses(...lists) {
 	}));
 }
 function readRunRecord(value) {
-	if (!isRecord$1(value)) return "not a run record (expected a JSON object)";
+	if (!isRecord$2(value)) return "not a run record (expected a JSON object)";
 	if (own(value, "format") !== "analyzr-specs/1") return `format: expected ${JSON.stringify(RUN_RECORD_FORMAT)}`;
 	const converter = own(value, "converter");
-	if (!isRecord$1(converter)) return "converter: expected {id, sha256, file, workingCopy}";
+	if (!isRecord$2(converter)) return "converter: expected {id, sha256, file, workingCopy}";
 	const sha256 = own(converter, "sha256");
-	if (typeof sha256 !== "string" || !SHA256.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
+	if (typeof sha256 !== "string" || !SHA256$1.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
 	if (own(converter, "id") !== converterId(sha256)) return `converter.id: expected ${converterId(sha256)}, the first 12 hex characters of converter.sha256`;
 	if (own(converter, "file") !== converterCopy(sha256)) return `converter.file: expected ${converterCopy(sha256)}`;
 	const workingCopy = own(converter, "workingCopy");
 	const derived = own(value, "derived");
-	const kind = isRecord$1(derived) ? own(derived, "kind") : void 0;
-	const llmModel = isRecord$1(derived) ? own(derived, "llmModel") : void 0;
+	const kind = isRecord$2(derived) ? own(derived, "kind") : void 0;
+	const llmModel = isRecord$2(derived) ? own(derived, "llmModel") : void 0;
 	if (kind !== "converted" && kind !== "reconstructed") return "derived.kind: expected converted or reconstructed";
 	if (kind === "converted" && llmModel !== null) return "derived.llmModel: null for converted";
 	if (kind === "reconstructed" && (typeof llmModel !== "string" || llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel))) return `derived.llmModel: the model the agent runs as, 1 to 120 characters without control characters`;
@@ -13655,10 +13660,10 @@ function readRunRecord(value) {
 	const recorded = [];
 	const files = new Set();
 	for (const [i, s] of specs.entries()) {
-		const file = isRecord$1(s) ? own(s, "file") : void 0;
-		const sha = isRecord$1(s) ? own(s, "sha256") : void 0;
-		if (!isRecord$1(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
-		if (typeof sha !== "string" || !SHA256.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
+		const file = isRecord$2(s) ? own(s, "file") : void 0;
+		const sha = isRecord$2(s) ? own(s, "sha256") : void 0;
+		if (!isRecord$2(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
+		if (typeof sha !== "string" || !SHA256$1.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
 		const losses = readLosses(own(s, "losses"));
 		if ("problem" in losses) return `specs[${i}].${losses.problem}`;
 		const externalPath = own(s, "externalPath");
@@ -13676,7 +13681,7 @@ function readRunRecord(value) {
 		});
 	}
 	const reads = own(value, "reads");
-	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$1).map((p) => ({
+	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$2).map((p) => ({
 		path: textOf(own(p, "path")),
 		reason: textOf(own(p, "reason"))
 	})) : [];
@@ -13695,7 +13700,7 @@ function readRunRecord(value) {
 		runner: textOf(own(value, "runner")),
 		export: textOf(own(value, "export")),
 		systemVersion,
-		reads: isRecord$1(reads) ? {
+		reads: isRecord$2(reads) ? {
 			files: whole(own(reads, "files")),
 			of: whole(own(reads, "of")),
 			entries: whole(own(reads, "entries"))
@@ -13705,7 +13710,7 @@ function readRunRecord(value) {
 			entries: 0
 		},
 		specs: recorded,
-		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$1).map((f) => {
+		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$2).map((f) => {
 			const errors = lineList(own(f, "errors"));
 			return {
 				model: whole(own(f, "model")),
@@ -13714,7 +13719,7 @@ function readRunRecord(value) {
 				errorCount: Math.max(whole(own(f, "errorCount")), errors.length)
 			};
 		}) : [],
-		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$1).map((d) => ({
+		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$2).map((d) => ({
 			model: whole(own(d, "model")),
 			of: whole(own(d, "of"))
 		})) : [],
@@ -13873,15 +13878,20 @@ const TOKENS = {
 	omitted: "[ausgelassen]"
 };
 const folded = (text) => text.normalize("NFC").replace(/\p{Cf}/gu, "").toUpperCase().toLowerCase();
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
+const FIXED_TOKENS = Object.values(TOKENS).map(folded);
 function wordsOf(text) {
-	return folded(text).replace(BRACKETED, " ").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+	return folded(text).match(WORD) ?? [];
+}
+function segmentWordsOf(text, tokens) {
+	return folded(text).replace(BRACKETED, (m) => tokens.has(m) ? " " : m).match(WORD) ?? [];
 }
 function contactDataIn(text) {
 	return [...new Set(personalDataWarnings(text).map((w) => w.kind))].sort();
 }
 function maskTokens(sources) {
-	const out = new Set(Object.values(TOKENS).map(folded));
+	const out = new Set(FIXED_TOKENS);
 	for (const s of sources) for (const t of s.tokens) out.add(folded(t));
 	return out;
 }
@@ -13891,6 +13901,7 @@ function holdsMaskToken(text, tokens) {
 	for (const t of tokens) if (f.includes(t)) return true;
 	return false;
 }
+const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
 var ExcerptCheck = class {
 	runs = new Map();
 	found = new Map();
@@ -13901,18 +13912,24 @@ var ExcerptCheck = class {
 				const key = words.slice(i, i + 8).join(" ");
 				const paths = this.runs.get(key);
 				if (paths === void 0) this.runs.set(key, [t.path]);
-				else if (!paths.includes(t.path)) paths.push(t.path);
+				else if (paths[paths.length - 1] !== t.path) paths.push(t.path);
 			}
 		}
 	}
 	visit(source) {
 		if (this.runs.size === 0) return;
+		const tokens = new Set(FIXED_TOKENS);
+		for (const t of source.tokens) tokens.add(folded(t));
 		for (const segment of source.segments.values()) {
 			if (segment.omitted) continue;
-			const words = wordsOf(segment.text);
+			const words = segmentWordsOf(segment.text, tokens);
 			for (let i = 0; i + 8 <= words.length; i++) {
-				const paths = this.runs.get(words.slice(i, i + 8).join(" "));
-				for (const p of paths ?? []) if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
+				const key = words.slice(i, i + 8).join(" ");
+				const paths = this.runs.get(key);
+				if (paths === void 0) continue;
+				this.runs.delete(key);
+				for (const p of paths) if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
+				if (this.runs.size === 0) return;
 			}
 		}
 	}
@@ -14028,6 +14045,53 @@ async function readPinned(name, max, what, options = {}) {
 	}
 }
 //#endregion
+//#region src/scan-record.ts
+const SCAN_RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
+const ROLES_HMAC = /^[0-9a-f]{64}$/u;
+const SHA256 = /^[0-9a-f]{64}$/u;
+function scanRecordOf(files, roles) {
+	const content = `${JSON.stringify({
+		format: SCAN_FORMAT,
+		prepVersion: TRANSCRIPT_PREP_VERSION,
+		roles,
+		files: files.map((f) => ({
+			path: f.path,
+			sha256: f.sha256
+		}))
+	}, null, 2)}\n`;
+	return {
+		name: `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.scan.json`,
+		content
+	};
+}
+const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function readScanRecord(name, bytes) {
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	if (`${sha256.slice(0, 12)}.scan.json` !== name) return null;
+	const text = decodeUtf8(bytes);
+	if (text === null) return null;
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!isRecord$1(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
+	const files = [];
+	for (const f of value["files"]) {
+		if (!isRecord$1(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256.test(f["sha256"])) return null;
+		files.push({
+			path: f["path"],
+			sha256: f["sha256"]
+		});
+	}
+	const canonical = scanRecordOf(files, value["roles"]).content;
+	return createHash("sha256").update(canonical, "utf8").digest("hex") === sha256 ? {
+		roles: value["roles"],
+		files
+	} : null;
+}
+//#endregion
 //#region src/interview/sources.ts
 const INTERVIEWS = "interviews";
 const SCANS = "scans";
@@ -14100,31 +14164,11 @@ async function preparedSourceIds(workspace) {
 	if (ids.length > 1e3) throw new Refusal("too-large", `more than ${MAX_SOURCES} prepared transcripts below interviews/`);
 	return ids;
 }
-const RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
-function canonicalRecord(files) {
-	return `${JSON.stringify({
-		format: SCAN_FORMAT,
-		prepVersion: TRANSCRIPT_PREP_VERSION,
-		files
-	}, null, 2)}\n`;
-}
-function recordFiles(name, read) {
-	if (`${read.sha256.slice(0, 12)}.scan.json` !== name) return null;
-	const value = jsonOf(read.bytes);
-	if (!isRecord(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || !Array.isArray(value["files"])) return null;
-	const files = [];
-	for (const f of value["files"]) {
-		if (!isRecord(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string") return null;
-		files.push({
-			path: f["path"],
-			sha256: f["sha256"]
-		});
-	}
-	return sha256Of(canonicalRecord(files)) === read.sha256 ? files : null;
-}
-async function scannedFor(workspace, file, sha256) {
-	return await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
-		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && RECORD_NAME.test(e.name)).map((e) => e.name).sort();
+const scannedKey = (file, sha256) => `${file}\u0000${sha256}`;
+async function scannedFiles(workspace) {
+	const out = new Set();
+	await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
+		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name)).map((e) => e.name).sort();
 		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
 		for (const name of names) {
 			let read;
@@ -14134,12 +14178,11 @@ async function scannedFor(workspace, file, sha256) {
 				if (err instanceof Refusal) continue;
 				throw err;
 			}
-			if (recordFiles(name, read)?.some((f) => f.path === file && f.sha256 === sha256) === true) return true;
+			for (const f of readScanRecord(name, read.bytes)?.files ?? []) out.add(scannedKey(f.path, f.sha256));
 		}
-		return false;
-	}) === true;
+	});
+	return out;
 }
-const sha256Of = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 //#endregion
 //#region src/spec/as-told.ts
 const AS_TOLD_SYSTEM = "interview";
@@ -14152,9 +14195,8 @@ const LOCAL_SOURCES = {
 	prepared: (workspace, sourceId) => readPrepared(workspace, sourceId).catch(notPrepared),
 	preparedIds: (workspace) => preparedSourceIds(workspace).catch(() => "unreadable"),
 	scanned: async (workspace, files) => {
-		const out = [];
-		for (const f of files) out.push(await scannedFor(workspace, f.file, f.sha256).catch(() => false));
-		return out;
+		const listed = await scannedFiles(workspace).catch(() => new Set());
+		return files.map((f) => listed.has(scannedKey(f.file, f.sha256)));
 	}
 };
 const isAsTold = (f) => f.spec?.derived?.kind === "as-told";
@@ -14163,16 +14205,30 @@ function isInterviewKey(key) {
 	const rest = key.slice(10);
 	return rest !== "" && !rest.includes("/");
 }
-function folderProblems(files, system) {
-	return [...files.some((f) => !isAsTold(f)) ? [{
-		spec: null,
-		path: "",
-		code: "mixed"
-	}] : [], ...system === "interview" ? [] : [{
-		spec: null,
-		path: "",
-		code: "system"
-	}]];
+const belowInterview = (key) => key.startsWith(`${AS_TOLD_PREFIX}/`);
+function isInterviewFolder(files, system, planned) {
+	return files.some(isAsTold) || system === "interview" || planned.some((p) => belowInterview(p.key));
+}
+function folderProblems(files, system, keys) {
+	const drafts = files.some(isAsTold);
+	const others = files.filter((f) => !isAsTold(f));
+	return [
+		...drafts && others.length > 0 ? [{
+			spec: null,
+			path: "",
+			code: "mixed"
+		}] : [],
+		...drafts && system !== "interview" ? [{
+			spec: null,
+			path: "",
+			code: "system"
+		}] : [],
+		...others.filter((f) => system === "interview" || belowInterview(keys.get(f.file) ?? "")).map((f) => ({
+			spec: f.file,
+			path: "derived.kind",
+			code: "not-as-told"
+		}))
+	];
 }
 function keyProblems(f, keys) {
 	const key = keys.get(f.file);
@@ -14183,9 +14239,9 @@ function keyProblems(f, keys) {
 	}];
 }
 function asToldPlanProblems(files, system, planned) {
-	if (!files.some(isAsTold)) return [];
+	if (!isInterviewFolder(files, system, planned)) return [];
 	const keys = new Map(planned.map((p) => [p.spec, p.key]));
-	return [...folderProblems(files, system), ...files.filter(isAsTold).flatMap((f) => keyProblems(f, keys))];
+	return [...folderProblems(files, system, keys), ...files.filter(isAsTold).flatMap((f) => keyProblems(f, keys))];
 }
 function stringsOf(value, at = "") {
 	if (typeof value === "string") return [[at, value]];
@@ -14195,13 +14251,13 @@ function stringsOf(value, at = "") {
 }
 const below = (workspace, absolute) => path.relative(workspace, resolvedPath(absolute)).split(path.sep).join("/");
 async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
-	const folder = folderProblems(files, options.system);
+	const keys = new Map(options.planned.map((p) => [p.spec, p.key]));
+	const folder = folderProblems(files, options.system, keys);
 	if (options.workspace === void 0) folder.push({
 		spec: null,
 		path: "",
 		code: "workspace"
 	});
-	const keys = new Map(options.planned.map((p) => [p.spec, p.key]));
 	const drafts = files.flatMap((f) => f.spec !== null && f.spec.derived !== null && isAsTold(f) ? [{
 		...f,
 		spec: f.spec,
@@ -14270,11 +14326,28 @@ async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
 			code: "not-scanned"
 		});
 	});
-	const texts = drafts.flatMap((d) => stringsOf(d.spec).map(([at, text]) => ({
+	const compared = await compareWithTranscripts(drafts.map((d) => ({
+		file: d.file,
+		spec: d.spec,
+		from: d.derived.from
+	})), workspace, sources, {
+		named,
+		contactData: true
+	});
+	for (const p of compared.problems) if (p.spec !== null) add({
+		...p,
+		spec: p.spec
+	});
+	return result(compared.unreadable);
+}
+async function compareWithTranscripts(specs, workspace, sources, options) {
+	const named = options.named ?? new Map();
+	const texts = specs.flatMap((d) => stringsOf(d.spec).map(([at, text]) => ({
 		spec: d.file,
 		path: at,
 		text
 	})));
+	const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
 	const excerpts = new ExcerptCheck(texts.map((t, i) => ({
 		path: String(i),
 		text: t.text
@@ -14304,26 +14377,46 @@ async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
 	}
 	for (const [id, source] of named) if (typeof source !== "string" && (ids === "unreadable" || !ids.includes(id))) compare(source);
 	const tokens = maskTokens(tokenLists);
+	const problems = [];
 	texts.forEach((t, i) => {
-		if (contactDataIn(t.text).length > 0) add({
+		if (options.contactData && contactDataIn(t.text).length > 0) problems.push({
 			spec: t.spec,
 			path: t.path,
 			code: "contact-data"
 		});
-		if (holdsMaskToken(t.text, tokens)) add({
+		if (holdsMaskToken(t.text, tokens)) problems.push({
 			spec: t.spec,
 			path: t.path,
 			code: "mask-token"
 		});
 		const at = excerpts.found.get(String(i));
-		if (at !== void 0) add({
-			spec: t.spec,
-			path: t.path,
-			code: "excerpt",
-			at
-		});
+		if (at !== void 0) {
+			const cited = fromOf.get(t.spec)?.has(sourceOf(at)) === true;
+			problems.push({
+				spec: t.spec,
+				path: t.path,
+				code: "excerpt",
+				...cited ? { at } : {}
+			});
+		}
 	});
-	return result(unreadable);
+	return {
+		problems,
+		unreadable
+	};
+}
+async function transcriptLeakProblems(files, workspace, sources = LOCAL_SOURCES) {
+	const specs = files.flatMap((f) => f.spec === null ? [] : [{
+		file: f.file,
+		spec: f.spec,
+		from: []
+	}]);
+	if (specs.length === 0) return [];
+	const resolved = resolvedPath(workspace);
+	const ids = await sources.preparedIds(resolved);
+	if (ids !== "unreadable" && ids.length === 0) return [];
+	const compared = await compareWithTranscripts(specs, resolved, sources, { contactData: false });
+	return [...compared.problems, ...compared.unreadable];
 }
 const HINTS = {
 	mixed: () => "the folder holds as-told drafts and other specs: write the drafts of an interview into a spec folder of their own",
@@ -14335,19 +14428,20 @@ const HINTS = {
 	"from-empty": () => "name the prepared transcripts the draft comes from (their source ids)",
 	"from-id": () => "not a source id transcript-prep writes (src-<hex>)",
 	"unknown-source": (p) => `${INTERVIEWS}/${p.at ?? ""}/ holds no prepared transcript of that id (transcript.json and prep.json of transcript-prep, no link)`,
-	"not-scanned": () => "no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it, then bundle again",
+	"not-as-told": () => `the system ${AS_TOLD_SYSTEM} and the keys ${AS_TOLD_PREFIX}/… take as-told drafts only (derived.kind as-told with from, checked against the prepared transcripts): plan any other spec in another system`,
+	"not-scanned": () => "no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it (again after every change of the spec or the role file), then bundle again",
 	"contact-data": () => "holds contact data (an e-mail address, a phone number or an IBAN)",
 	"mask-token": () => "holds a mask token of a prepared transcript ([Person], [Telefon], a role in brackets): write roles, in your own words",
-	excerpt: (p) => `8 or more words in a row as in ${p.at ?? "a prepared transcript"}: summarise in your own words, never quote a transcript`,
+	excerpt: (p) => `8 or more words in a row as in ${p.at ?? "a prepared transcript it does not name in derived.from"}: summarise in your own words, never quote a transcript`,
 	"source-unreadable": (p) => `${INTERVIEWS}/${p.at === void 0 ? "" : `${p.at}/`} cannot be read as transcript-prep wrote it (a link, too large, or no analyzr-transcript/1 of its id), so nothing can be compared with it: prepare that transcript again or remove the folder`
 };
 function problemLine$1(p) {
 	const where = [p.spec ?? "", p.path].filter((part) => part !== "").join(": ");
 	return `${where === "" ? "" : `${where}: `}${p.code} (${HINTS[p.code](p)})`;
 }
-function asToldMessage(problems, max = 8) {
+function asToldMessage(problems, max = 8, checks = "the as-told checks") {
 	const n = problems.length;
-	return `the as-told checks refused ${n === 1 ? "1 problem" : `${n} problems`}: ${problems.slice(0, max).map(problemLine$1).join("; ")}${n > max ? "; …" : ""}`;
+	return `${checks} refused ${n === 1 ? "1 problem" : `${n} problems`}: ${problems.slice(0, max).map(problemLine$1).join("; ")}${n > max ? "; …" : ""}`;
 }
 //#endregion
 //#region src/spec/moddle.ts
@@ -16146,11 +16240,15 @@ async function writeSpecBundle(options) {
 	const { plan, specs } = planSpecs(options.keymap, scanned, { system: options.system });
 	const unconfirmed = plan.files.filter((f) => f.status !== "known");
 	if (unconfirmed.length > 0) throw new SpecBundleError("keys-unconfirmed", `${unconfirmed.length} models without a confirmed key (${unconfirmed.slice(0, 5).map((f) => `${f.path}: ${f.status}`).join(", ")}${unconfirmed.length > 5 ? ", …" : ""}): run plan, confirm it with the consultant, then plan --write`);
-	if (scanned.specs.some(isAsTold)) assertAsTold(await asToldBundleProblems(scanned.specs, {
+	if (isInterviewFolder(scanned.specs, options.system, specs)) assertAsTold(await asToldBundleProblems(scanned.specs, {
 		workspace: options.workspace,
 		system: options.system,
 		planned: specs
 	}));
+	else if (options.workspace !== void 0) {
+		const leaks = await transcriptLeakProblems(scanned.specs.filter((s) => s.recorded === null), options.workspace);
+		if (leaks.length > 0) throw new SpecBundleError("transcript-leak", asToldMessage(leaks, 8, "the transcript checks of the specs you wrote"), leaks);
+	}
 	await assertEmpty(options.outDir);
 	const byFile = new Map(scanned.specs.map((s) => [s.file, s]));
 	const files = [];

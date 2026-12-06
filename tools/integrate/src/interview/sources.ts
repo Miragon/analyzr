@@ -12,25 +12,20 @@
  * script's own folder and a source id (`src-` and hex digits, so it holds no name), never a text
  * of a transcript or a parser's message (Node's `JSON.parse` quotes its input).
  *
- * A scan record is accepted only when its name is the first 12 hex digits of its content's
- * sha256, its bytes are exactly what `scan` writes and it names the current
- * `TRANSCRIPT_PREP_VERSION`: that stops a record written or edited by hand, not a deliberate
- * forgery by whoever may write `interviews/scans/` (the skill offers deny rules for it).
+ * A scan record is accepted only as `../scan-record.ts` reads it: named by its content's sha256,
+ * exactly the bytes `scan` writes, of the current `TRANSCRIPT_PREP_VERSION`, with the role file's
+ * HMAC (a record of an earlier role file is deleted by the next `prep` or `scan`). That stops a
+ * record written or edited by hand, not a deliberate forgery by whoever may write
+ * `interviews/scans/` (the skill offers deny rules for it).
  */
 import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 
 import { inPinnedFolder, readPinned, type ReadFile } from '../pinned.ts';
-import {
-  isOwnSourceId,
-  PREP_FORMAT,
-  SCAN_FORMAT,
-  SEGMENT_ID,
-  TRANSCRIPT_FORMAT,
-} from '../transcript/format.ts';
+import { readScanRecord, SCAN_RECORD_NAME } from '../scan-record.ts';
+import { isOwnSourceId, PREP_FORMAT, SEGMENT_ID, TRANSCRIPT_FORMAT } from '../transcript/format.ts';
 import { Refusal } from '../transcript/refusal.ts';
-import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
 import { decodeUtf8 } from '../yaml.ts';
 
 /** The workspace's folder of interviews (questions, guides, facts, prepared transcripts, scans). */
@@ -244,50 +239,21 @@ export async function eachPreparedSource(
   return n;
 }
 
-/** A scan record's file name: the first 12 hex digits of its content's sha256. */
-const RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
-
-/** The bytes `scan` writes for `files` (`transcript/scan.ts` `scanRecord`), for the comparison. */
-function canonicalRecord(files: readonly { path: string; sha256: string }[]): string {
-  return `${JSON.stringify({ format: SCAN_FORMAT, prepVersion: TRANSCRIPT_PREP_VERSION, files }, null, 2)}\n`;
-}
-
-/** The files a scan record names, when it is one `scan` wrote (see the module comment). */
-function recordFiles(name: string, read: ReadFile): { path: string; sha256: string }[] | null {
-  if (`${read.sha256.slice(0, 12)}.scan.json` !== name) return null;
-  const value = jsonOf(read.bytes);
-  if (
-    !isRecord(value) ||
-    value['format'] !== SCAN_FORMAT ||
-    value['prepVersion'] !== TRANSCRIPT_PREP_VERSION ||
-    !Array.isArray(value['files'])
-  ) {
-    return null;
-  }
-  const files: { path: string; sha256: string }[] = [];
-  for (const f of value['files'] as unknown[]) {
-    if (!isRecord(f) || typeof f['path'] !== 'string' || typeof f['sha256'] !== 'string') {
-      return null;
-    }
-    files.push({ path: f['path'], sha256: f['sha256'] });
-  }
-  // (byte for byte: no byte order mark, spacing or key order of a hand-written record)
-  return sha256Of(canonicalRecord(files)) === read.sha256 ? files : null;
-}
+/** The key of a file a record lists, in {@link scannedFiles}' set. */
+export const scannedKey = (file: string, sha256: string): string => `${file}\u0000${sha256}`;
 
 /**
- * Whether a record of a clean scan in `interviews/scans/` names `file` (relative to the
- * workspace, `/`-separated, as `scan` names it) with `sha256`, the sha256 of its current bytes.
- * Records that are links, unreadable, misnamed or not exactly what `scan` writes count as none.
+ * Every file the records of clean scans in `interviews/scans/` list, with its sha256, as
+ * {@link scannedKey}s: the records are read once, in one pinned walk (`../scan-record.ts`).
+ * Records that are links, unreadable, misnamed or not exactly what `scan` writes count as none;
+ * refused `link` when `interviews/scans/` is a link or no folder, `too-large` over
+ * {@link MAX_SCAN_RECORDS} records.
  */
-export async function scannedFor(
-  workspace: string,
-  file: string,
-  sha256: string,
-): Promise<boolean> {
-  const found = await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
+export async function scannedFiles(workspace: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
     const names = (await readdir('.', { withFileTypes: true }))
-      .filter((e) => e.isFile() && RECORD_NAME.test(e.name))
+      .filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name))
       .map((e) => e.name)
       .sort();
     if (names.length > MAX_SCAN_RECORDS) {
@@ -301,12 +267,25 @@ export async function scannedFor(
         if (err instanceof Refusal) continue;
         throw err;
       }
-      const files = recordFiles(name, read);
-      if (files?.some((f) => f.path === file && f.sha256 === sha256) === true) return true;
+      for (const f of readScanRecord(name, read.bytes)?.files ?? []) {
+        out.add(scannedKey(f.path, f.sha256));
+      }
     }
-    return false;
   });
-  return found === true;
+  return out;
+}
+
+/**
+ * Whether a record of a clean scan in `interviews/scans/` names `file` (relative to the
+ * workspace, `/`-separated, as `scan` names it) with `sha256`, the sha256 of its current bytes
+ * ({@link scannedFiles}).
+ */
+export async function scannedFor(
+  workspace: string,
+  file: string,
+  sha256: string,
+): Promise<boolean> {
+  return (await scannedFiles(workspace)).has(scannedKey(file, sha256));
 }
 
 /** The sha256 (hex) of `text` as UTF-8, as a script writes it. */

@@ -4,6 +4,7 @@
 // from prepared interviews and the checks they pass (M6 S6 step 4).
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import {
   chmod,
   copyFile,
@@ -41,6 +42,7 @@ import { compactSpecBundle, compactSpecPlan } from '../src/spec/compact.ts';
 import { assertSpecOutput, workspaceOf } from '../src/spec/guards.ts';
 import { asToldBundleProblems } from '../src/spec/as-told.ts';
 import { renderSpec } from '../src/spec/render.ts';
+import { scanRecord } from '../src/transcript/scan.ts';
 
 import {
   AS_TOLD_LLM,
@@ -52,7 +54,7 @@ import {
 } from './as-told-support.ts';
 import { SPEC_FIXTURES, goldenSpec } from './spec-support.ts';
 import { PACKAGE_ROOT, REPO_ROOT, tempDir } from './support.ts';
-import { secretsIn, transcriptPrep } from './transcript-support.ts';
+import { FIXTURE_ROLES_HMAC, secretsIn, transcriptPrep } from './transcript-support.ts';
 
 const SYSTEM = 'images';
 const HAND = [
@@ -782,14 +784,21 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       path.join(d.specs, 'minimal.spec.yaml'),
     );
     const mixed = await scanSpecs(d.specs);
+    // (and the system interview takes no spec that is no as-told draft)
     expect(
       problemsOf(await refusal(planSpecFolder(emptyKeymap(), d.specs, interview, undefined, d.ws))),
-    ).toEqual([[null, '', 'mixed', undefined]]);
+    ).toEqual([
+      [null, '', 'mixed', undefined],
+      ['minimal.spec.yaml', 'derived.kind', 'not-as-told', undefined],
+    ]);
 
     // bundle refuses the same, also from a hand-edited key map
     expect(
       problemsOf(await refusal(bundle(d, d.specs, keysOf(mixed, 'interview', 'interview')))),
-    ).toEqual([[null, '', 'mixed', undefined]]);
+    ).toEqual([
+      [null, '', 'mixed', undefined],
+      ['minimal.spec.yaml', 'derived.kind', 'not-as-told', undefined],
+    ]);
     await rm(path.join(d.specs, 'minimal.spec.yaml'));
     const drafts2 = await scanSpecs(d.specs);
     expect(
@@ -943,13 +952,14 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       asToldSpec('Inventur', { from, documentation: 'Rückfragen an lager@beispiel.example' }),
       asToldSpec('Wareneingang', { from, externalPath: 'B', step: '[Person] anrufen' }),
       asToldSpec('Wareneingang', { from, externalPath: 'C', step: 'Bei [disposition] nachfragen' }),
-      // eight words in a row of T12, in other case and punctuation
+      // eight words in a row of T12, in other case and punctuation (this draft names the source)
       asToldSpec('Inventur', {
-        from,
+        from: [CONTROLLING, LAGER],
         externalPath: 'D',
         documentation: 'GEZÄHLT wird in Zweierteams – einer zählt; der andere.',
       }),
-      // across the mask tokens of T12 (dropped before the comparison)
+      // across the mask tokens of T12 (dropped before the comparison); a source this draft does
+      // not name in from: refused, the segment unnamed (no pointer to another transcript)
       asToldSpec('Inventur', {
         from,
         externalPath: 'E',
@@ -974,11 +984,15 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       ['b.spec.yaml', 'processes[0].nodes[1].name', 'mask-token', undefined],
       ['c.spec.yaml', 'processes[0].nodes[1].name', 'mask-token', undefined],
       ['d.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T12`],
-      ['e.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T12`],
+      ['e.spec.yaml', 'processes[0].documentation', 'excerpt', undefined],
     ]);
     // the refusal names paths, codes and the segment, never a word of the draft or the transcript
     expect(err.message).toContain(`d.spec.yaml: processes[0].documentation: excerpt (`);
     expect(err.message).toContain(`${LAGER}#T12`);
+    expect(err.message).toContain(
+      'e.spec.yaml: processes[0].documentation: excerpt (8 or more words in a row as in a prepared transcript it does not name in derived.from',
+    );
+    expect([...err.message.matchAll(/#T12/gu)]).toHaveLength(1);
     expect(err.message).not.toMatch(/Zweierteams|Werte|beispiel\.example|anrufen|disposition/iu);
     expect(secretsIn(err.message)).toEqual([]);
   });
@@ -1046,6 +1060,232 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     expect(secretsIn(corrupt.message)).toEqual([]);
     expect(corrupt.message).toContain(`interviews/${CONTROLLING}/`);
   });
+
+  /** `draft` (asToldSpec) declared reconstructed: no from, the kind of a picture's spec. */
+  const reconstructed = (draft: string): string => {
+    const lines = draft.split('\n');
+    expect(lines).toContain('  kind: as-told');
+    return lines
+      .filter((l) => !l.startsWith('  from: '))
+      .map((l) => (l === '  kind: as-told' ? '  kind: reconstructed' : l))
+      .join('\n');
+  };
+
+  /** A refusal's problems as `[spec, path, code, at]`, whichever checks refused. */
+  const leaksOf = (err: SpecBundleError, code: 'as-told' | 'transcript-leak') => {
+    expect(err.code).toBe(code);
+    return err.problems.map((p) => [p.spec, p.path, p.code, p.at]);
+  };
+
+  it('refuses an excerpt in square brackets, whole or in chunks, in any string of a draft (P1, SEC-2)', async () => {
+    const w = await asToldWorkspace();
+    const a = await w.write(
+      'i',
+      'a.spec.yaml',
+      asToldSpec('Wareneingang', {
+        documentation: '[Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.]',
+      }),
+    );
+    const b = await w.write(
+      'i',
+      'b.spec.yaml',
+      asToldSpec('Inventur', {
+        externalPath: 'B',
+        documentation:
+          '[Im Handel ist das] [üblich, und max. 3 Tage] [darf eine Palette im Wareneingang stehen.]',
+      }),
+    );
+    await w.scan(a, b);
+    const specs = w.folder('i');
+    const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+    expect(leaksOf(err, 'as-told')).toEqual([
+      ['a.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+      ['b.spec.yaml', 'processes[0].documentation', 'excerpt', `${LAGER}#T6`],
+    ]);
+    expect(err.message).not.toMatch(/Rampe|Palette/u);
+  });
+
+  it('takes only as-told drafts in the system interview and at keys interview/…, in plan and bundle (P2)', async () => {
+    const w = await asToldWorkspace();
+    await w.write(
+      'v',
+      'versand.spec.yaml',
+      reconstructed(
+        asToldSpec('Wareneingang', {
+          externalPath: 'Versand',
+          documentation: 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.',
+        }),
+      ),
+    );
+    const specs = w.folder('v');
+    const scanned = await scanSpecs(specs);
+    expect(scanned.specs[0]?.errors).toEqual([]);
+    const notAsTold = [['versand.spec.yaml', 'derived.kind', 'not-as-told', undefined]];
+    // in the system interview
+    const interview = {
+      system: 'interview',
+      rule: { strip: null, prefix: 'interview' },
+      scope: null,
+    };
+    expect(
+      leaksOf(
+        await refusal(planSpecFolder(emptyKeymap(), specs, interview, undefined, w.ws)),
+        'as-told',
+      ),
+    ).toEqual(notAsTold);
+    expect(
+      leaksOf(
+        await refusal(bundle(w, specs, keysOf(scanned, 'interview', 'interview'))),
+        'as-told',
+      ),
+    ).toEqual(notAsTold);
+    // at a key interview/… of another system
+    const bilder = { system: 'bilder', rule: { strip: null, prefix: 'interview' }, scope: null };
+    expect(
+      leaksOf(
+        await refusal(planSpecFolder(emptyKeymap(), specs, bilder, undefined, w.ws)),
+        'as-told',
+      ),
+    ).toEqual(notAsTold);
+    const err = await refusal(
+      writeSpecBundle({
+        specDir: specs,
+        outDir: path.join(w.ws, 'bundles', 'bilder'),
+        workspace: w.ws,
+        system: 'bilder',
+        keymap: keysOf(scanned, 'bilder', 'interview'),
+      }),
+    );
+    expect(leaksOf(err, 'as-told')).toEqual(notAsTold);
+    expect(err.message).toContain('take as-told drafts only');
+    expect(existsSync(path.join(w.ws, 'bundles'))).toBe(false);
+  });
+
+  it('checks every other spec the agent wrote against the prepared transcripts: no way round as reconstructed (SEC-6)', async () => {
+    const w = await asToldWorkspace();
+    const leaky = reconstructed(
+      asToldSpec('Wareneingang', {
+        documentation:
+          'Die Spedition schickt uns vor jeder Lieferung ein Lieferavis, Ansprechpartner dort ist [Person], erreichbar unter 0171 1234567.',
+      }),
+    );
+    await w.write('bilder-x', 'wareneingang.spec.yaml', leaky);
+    const specs = w.folder('bilder-x');
+    const keymap = keysOf(await scanSpecs(specs), 'bilder', 'bilder');
+    const bilder = (out: string, workspace = w.ws) =>
+      writeSpecBundle({
+        specDir: specs,
+        outDir: path.join(workspace, 'bundles', out),
+        workspace,
+        system: 'bilder',
+        keymap,
+      });
+    const err = await refusal(bilder('a'));
+    // the mask token and the excerpt, its segment unnamed (no from); the phone number is the
+    // consultant's to judge in a picture's spec
+    expect(leaksOf(err, 'transcript-leak')).toEqual([
+      ['wareneingang.spec.yaml', 'processes[0].documentation', 'mask-token', undefined],
+      ['wareneingang.spec.yaml', 'processes[0].documentation', 'excerpt', undefined],
+    ]);
+    expect(err.message).toMatch(
+      /^the transcript checks of the specs you wrote refused 2 problems/u,
+    );
+    expect(err.message).not.toMatch(/src-|#T\d|Spedition|Lieferavis|0171/u);
+    // written in its own words: bundled, reconstructed
+    await w.write('bilder-x', 'wareneingang.spec.yaml', reconstructed(asToldSpec('Wareneingang')));
+    expect((await bilder('b')).manifest.files.map((f) => f.derived.kind)).toEqual([
+      'reconstructed',
+    ]);
+    // a prepared transcript that cannot be read: nothing could be compared, refused
+    await writeFile(path.join(w.interviews, CONTROLLING, 'transcript.json'), '{"Erika');
+    expect(leaksOf(await refusal(bilder('c')), 'transcript-leak')).toEqual([
+      [null, '', 'source-unreadable', CONTROLLING],
+    ]);
+    // a workspace without prepared transcripts has nothing to compare
+    await rm(w.interviews, { recursive: true });
+    await w.write('bilder-x', 'wareneingang.spec.yaml', leaky);
+    expect((await bilder('d')).manifest.files).toHaveLength(1);
+  });
+
+  it('refuses drafts once a name is listed after their scan: the next prep or scan deletes the record (SEC-1)', async () => {
+    const w = await asToldWorkspace({ transcripts: true });
+    await w.write(
+      FOLDER,
+      'inventur.spec.yaml',
+      asToldSpec('Inventur', { step: 'Rückfrage bei Kowalczyk' }),
+    );
+    await w.write(FOLDER, 'wareneingang.spec.yaml', asToldSpec('Wareneingang'));
+    const specs = w.folder(FOLDER);
+    const scan = () => transcriptPrep(['scan', '--workspace', w.ws, specs]);
+    expect((await scan()).json).toMatchObject({ clean: true, files: 2 });
+    const keymap = await interviewKeys(w.ws, specs);
+    expect((await bundle(w, specs, keymap, 'vorher')).manifest.files).toHaveLength(2);
+    // the consultant lists the name, and prepares the transcript again
+    const roles = path.join(w.ws, 'transcripts', 'roles.yaml');
+    const entry = '  - { name: Jana Beispiel, role: Inventurleitung }\n';
+    await writeFile(
+      roles,
+      (await readFile(roles, 'utf8')).replace(
+        entry,
+        `${entry}  - { name: Kowalczyk, role: Spedition }\n`,
+      ),
+    );
+    const prepared = await transcriptPrep([
+      'prep',
+      path.join(w.ws, 'transcripts', '2026-10-27-lager.vtt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      LAGER,
+    ]);
+    expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: LAGER });
+    const notScanned = [
+      ['inventur.spec.yaml', '', 'not-scanned', undefined],
+      ['wareneingang.spec.yaml', '', 'not-scanned', undefined],
+    ];
+    expect(leaksOf(await refusal(bundle(w, specs, keymap, 'nachher')), 'as-told')).toEqual(
+      notScanned,
+    );
+    // the scan now finds the name, and records nothing
+    expect((await scan()).json).toMatchObject({ clean: false });
+    expect(leaksOf(await refusal(bundle(w, specs, keymap, 'nachher')), 'as-told')).toEqual(
+      notScanned,
+    );
+  }, 60_000);
+
+  it('reads the scan records once per bundle, not once per draft (SEC-7)', async () => {
+    const w = await asToldWorkspace();
+    const files: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      files.push(
+        await w.write(
+          'viele',
+          `p${i}.spec.yaml`,
+          asToldSpec('Inventur', { externalPath: `P${i}` }),
+        ),
+      );
+    }
+    await w.scan(...files);
+    // the records of other files, as a workspace gathers them over many interviews
+    const scans = path.join(w.interviews, 'scans');
+    for (let i = 0; i < 1500; i++) {
+      const { name, content } = scanRecord(
+        [
+          {
+            path: `interviews/facts/f${i}.facts.yaml`,
+            sha256: createHash('sha256').update(`${i}`).digest('hex'),
+          },
+        ],
+        FIXTURE_ROLES_HMAC,
+      );
+      await writeFile(path.join(scans, name), content);
+    }
+    const specs = w.folder('viele');
+    const keymap = await interviewKeys(w.ws, specs);
+    const started = performance.now();
+    expect((await bundle(w, specs, keymap)).manifest.files).toHaveLength(60);
+    expect(performance.now() - started).toBeLessThan(4000);
+  }, 60_000);
 
   it('analyzr-spec (from source) plans and bundles the drafts a real scan recorded, and refuses with codes and paths only', async () => {
     const w = await asToldWorkspace({ transcripts: true });

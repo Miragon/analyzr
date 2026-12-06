@@ -15,8 +15,16 @@ import { germanDate } from './guide.ts';
 import { escapeMarkdown } from './server-rules.ts';
 import { SHEET_TEXTS as T } from './texts.ts';
 
-/** A heading's text on one line. */
-const oneLine = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+/**
+ * A heading's text on one line: its lines trimmed and joined by a space, empty ones dropped
+ * (linear: no regular expression that backtracks over a long run of spaces).
+ */
+export const oneLine = (text: string): string =>
+  text
+    .split(/[\r\n]+/u)
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join(' ');
 
 /** The sheet of `facts`; `questions` are the guide's, in its order (for the answers). */
 export function renderSheet(

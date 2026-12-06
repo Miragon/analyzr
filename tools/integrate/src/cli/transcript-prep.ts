@@ -45,7 +45,13 @@ import {
   OWN_SOURCE_ID_CHARS,
   type Roles,
 } from '../transcript/roles.ts';
-import { nameCheck, runScan, writeScanRecord } from '../transcript/scan.ts';
+import {
+  nameCheck,
+  pruneScanRecords,
+  rolesHmac,
+  runScan,
+  writeScanRecord,
+} from '../transcript/scan.ts';
 import { seal } from '../transcript/seal.ts';
 import {
   assertWritableHere,
@@ -91,9 +97,11 @@ prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webe
        the YYYY-MM-DD the file name starts with).
 scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/
        and *.spec.yaml/.yml/.json below specs/ (files or folders; values, keys, comments,
-       identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json;
-       findings name each file that is not clean and why (name-in-file-name, unreadable or
-       name), never how many strings, which field or which word.
+       identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json
+       (the files' sha256 and the role file's HMAC under the key); findings name each file
+       that is not clean and why (name-in-file-name, unreadable or name), never how many
+       strings, which field or which word. prep and scan delete the records of another role
+       file, and scan every record listing a file it finds unclean.
 
 Prints JSON. Exit 0 done, 1 refused (with "refused": <code>), unmapped speakers or scan
 findings, 2 on a usage error.
@@ -328,6 +336,9 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
     );
   }
   const { key } = await loadKey(ws);
+  // the records of scans against another role file no longer hold (a name listed since)
+  const roleFile = roles.text === null ? null : rolesHmac(key, roles.text);
+  await pruneScanRecords(ws, (record) => record.roles === roleFile);
   const inputHmac = keyed(key, read.bytes);
   const sourceId = ownId ?? `src-${inputHmac.slice(0, 12)}`;
   const named = /^(\d{4}-\d{2}-\d{2})/u.exec(path.basename(input.below))?.[1];
@@ -347,6 +358,8 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
   if (outcome.kind === 'unmapped') {
     const n = outcome.labels.length + outcome.roleless.length;
     const added = await addSpeakers(ws, roles.text, outcome.labels.map(cleanLabel), n);
+    // the role file changed: no record of a scan against it can exist yet
+    if (added > 0) await pruneScanRecords(ws, () => false);
     throw new Refusal(
       'unmapped-speakers',
       added === outcome.labels.length
@@ -459,18 +472,25 @@ async function scanCommand(argv: readonly string[]): Promise<void> {
   }
   const { terms, warnings: termWarnings } = buildTerms(roles.roles);
   const index = new TermIndex(terms);
+  const roleFile = rolesHmac((await loadKey(ws)).key, roles.text ?? '');
   // the role file's names the scan cannot see alone (a part of two letters, an unclear label)
   const blind = termWarnings.filter(
     (w) => w.code === 'part-short' || w.code === 'label-name-unclear',
   );
   const warnings = blind.length === 0 ? {} : { warnings: capped(blind, 30) };
   const result = await runScan(ws, targets, nameCheck(index, roles.roles));
+  // the records of another role file, and every record listing a file found unclean now
+  const unclean = new Set(result.findings.map((f) => f.file));
+  await pruneScanRecords(
+    ws,
+    (record) => record.roles === roleFile && !record.files.some((f) => unclean.has(f.path)),
+  );
   if (result.findings.length > 0) {
     print({ clean: false, files: result.files.length, findings: result.findings, ...warnings });
     process.exitCode = 1;
     return;
   }
-  const record = await writeScanRecord(ws, result.files);
+  const record = await writeScanRecord(ws, result.files, roleFile);
   print({ clean: true, files: result.files.length, record, ...warnings });
 }
 

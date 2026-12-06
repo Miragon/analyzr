@@ -149,6 +149,27 @@ describe('foldedName and inTranscripts', () => {
     expect(foldedName('transcript')).not.toBe('transcripts');
   });
 
+  it('fold a name in linear time, however many dots and spaces it holds (SEC-3)', async () => {
+    const started = performance.now();
+    for (const ch of ['.', ' '])
+      expect(foldedName(`${ch.repeat(131_000)}x`)).toBe(`${ch.repeat(131_000)}x`);
+    expect(foldedName(`transcripts${'. '.repeat(65_000)}`)).toBe('transcripts');
+    expect(foldedName(`transcripts${'. '.repeat(65_000)}:x`)).toBe('transcripts');
+    expect(performance.now() - started).toBeLessThan(500);
+    // one long path argument to a script that walks an export
+    const long = `${'.'.repeat(131_000)}x`;
+    for (const [entry, args] of [
+      ['inspect', [long]],
+      ['analyzr-spec', ['validate', long]],
+    ] as const) {
+      const begun = performance.now();
+      const r = await cli(entry, args);
+      expect(r.code, entry).not.toBe(0);
+      expect(r.code, entry).not.toBe(-1);
+      expect(performance.now() - begun, entry).toBeLessThan(10_000);
+    }
+  }, 30_000);
+
   it('know a path below a workspace’s transcripts/, as given and with its links resolved', async () => {
     const w = await leakyWorkspace();
     const t = (...p: string[]) => inTranscripts(path.join(w.ws, ...p));

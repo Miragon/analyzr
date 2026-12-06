@@ -1,12 +1,13 @@
 // Shared fixtures and helpers of the transcript pre-processor's tests (M6 S6 step 3).
 import { execFile } from 'node:child_process';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { buildTerms } from '../src/transcript/names.ts';
 import { Masker } from '../src/transcript/mask.ts';
 import { readRoles, type Roles } from '../src/transcript/roles.ts';
+import { rolesHmac } from '../src/transcript/scan.ts';
 
 import { PACKAGE_ROOT, tempDir } from './support.ts';
 
@@ -34,6 +35,12 @@ export const NOTES_FILE = 'notes/2026-10-28-controlling.txt';
 
 /** The fixtures' fixed key (`transcripts/.analyzr-key`: the bytes 0…31), so the goldens hold. */
 export const FIXTURE_KEY = new Uint8Array(32).map((_, i) => i);
+
+/** The HMAC of the fixtures' role file under their key, as a scan record names it (`roles`). */
+export const FIXTURE_ROLES_HMAC = rolesHmac(
+  FIXTURE_KEY,
+  await readFile(path.join(FIXTURE_TRANSCRIPTS, 'roles.yaml'), 'utf8'),
+);
 
 /** The golden runs: the prepared folder's name, the input below transcripts/, the options. */
 export const GOLDEN_PREPS: readonly { name: string; input: string; args: readonly string[] }[] = [

@@ -267,6 +267,51 @@ describe('the skill interview-facts', () => {
     ).toBeLessThan(step6.indexOf('with `--write`'));
   });
 
+  it('names the role file entries the masking and the scan cannot see alone, and waits (SPEC-1)', () => {
+    const step1 = flat(section('Step 1: Prepare the transcript'));
+    for (const code of ['part-short', 'part-common', 'part-shared', 'label-name-unclear']) {
+      expect(step1, code).toContain(`\`${code}\``);
+    }
+    expect(step1).toContain("Step 2's question names these entries");
+    const step2 = flat(section('Step 2: Before you read (confirmation)'));
+    expect(step2).toContain(
+      '„Besonders diese Einträge in `transcripts/roles.yaml` ersetzt das Skript nicht sicher: <entries>.',
+    );
+    // the question still comes first and ends the turn before the one Read
+    expect(step2.indexOf('Besonders diese Einträge')).toBeLessThan(
+      step2.indexOf('After a „ja“, and only then'),
+    );
+    const step5 = flat(section('Step 5: Scan and check'));
+    expect(step5).toContain('`clean: true` then holds only for the names it could see');
+    const asked = step5.indexOf('findet er nicht sicher: <entries>.');
+    expect(asked).toBeGreaterThan(0);
+    expect(step5.indexOf('and end the turn', asked)).toBeGreaterThan(asked);
+    expect(asked).toBeLessThan(step5.indexOf('node SCRIPTS/analyzr-interview.mjs facts'));
+    const step6 = flat(section('Step 6: Drafts as told (optional)'));
+    expect(step6).toContain(
+      "on a scan finding or the scan's `warnings`, as in step 5, before `plan`",
+    );
+  });
+
+  it('says what --replace removed, and how a later plan takes the prefix (SPEC-3, SPEC-4)', () => {
+    const step5 = flat(section('Step 5: Scan and check'));
+    expect(step5).toContain('the counts, `removed` and `errors`');
+    expect(step5).toContain('`removed` names it (step 7)');
+    const step7 = flat(section('Step 7: Hand over'));
+    expect(step7).toContain(
+      'when `removed` names an answer sheet, say „Die Antworten der früheren Fassung (`<removed>`) habe ich entfernt',
+    );
+    const step6 = flat(section('Step 6: Drafts as told (optional)'));
+    expect(step6).not.toContain('later the script refuses it');
+    expect(step6).toContain(
+      "`--prefix interview` on the system's first plan (`firstImport` true); its `--write` keeps the rule in the key map, so later plans need no prefix (the same one is accepted, another refused)",
+    );
+    // a facts file's name: ASCII only, as the check takes it (SPEC-5)
+    expect(flat(section('Step 4: Write the facts'))).toContain(
+      'a slug of ASCII letters, digits and `-`, no umlaut or space',
+    );
+  });
+
   it('speaks German with „…“ quotes and „du“ to the consultant', () => {
     const german = [...body.matchAll(/„([^“]+)“/g)].map((m) => m[1]);
     expect(german.length).toBeGreaterThan(15);
@@ -285,6 +330,23 @@ describe('its Desktop start prompt', () => {
     expect(prompt.indexOf('Frag mich zuerst')).toBeLessThan(prompt.indexOf('Nimm nur eine Datei'));
     expect(prompt).toContain('deren erste Zeile mit `<!-- analyzr-transcript/1 · ` beginnt');
     expect(prompt).toContain('nie acht oder mehr Wörter am Stück');
+  });
+
+  it('takes the guide as text, never as a file, and names the facts file in ASCII (SPEC-2, SPEC-5)', async () => {
+    const guide = prompt.split('\n').find((l) => l.startsWith('6. ')) ?? '';
+    expect(guide).toContain('als Text in den Chat kopiere, nie als Datei');
+    // the only file it takes is a prepared transcript (item 2): no guide attached
+    expect(prompt).not.toMatch(/Leitfaden[^.\n]*(anhängen|häng|Anhang)/u);
+    expect(prompt).toContain(
+      '(die Rolle als Kürzel ohne Umlaute und Leerzeichen, etwa `2026-10-27-geschaeftsfuehrung.facts.yaml`)',
+    );
+    const readme = flat(
+      await readFile(path.join(REPO_ROOT, 'examples/agents/claude-desktop/README.md'), 'utf8'),
+    );
+    expect(readme).toContain(
+      "paste the guide's name and its questions with their ids (`q-…`) into the chat as text, never as a file",
+    );
+    expect(readme).toContain('the role as a slug without umlauts or spaces');
   });
 
   it('asks for the facts in the format the check reads', () => {

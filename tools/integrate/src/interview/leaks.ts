@@ -5,9 +5,12 @@
  * transcripts (`[Person]`, `[Telefon]`, `[Lagerleitung]` …: a token in a text means a masked
  * passage was copied), and verbatim excerpts: a run of {@link EXCERPT_WORDS} or more words that
  * also stands in a segment of a prepared transcript that was not omitted, compared after NFC,
- * dropping invisible format characters, case folding, and dropping punctuation and `[…]` tokens
- * ("transcripts and excerpts never enter analyzr", M6 §5). Pure, no I/O; a problem names the text's
- * path and, for an excerpt, the segment (`src-…#T<n>`), never the words.
+ * dropping invisible format characters, case folding and dropping punctuation ("transcripts and
+ * excerpts never enter analyzr", M6 §5). Square brackets are punctuation like any other: only a
+ * segment's own mask tokens (the fixed ones and those its transcript lists) are dropped, so a
+ * passage in brackets is compared on both sides (a consultant's remark „[Anm.: …]“ in minutes, a
+ * copy written as „[…]“). Pure, no I/O; a problem names the text's path and, for an excerpt of a
+ * source the file cites, the segment (`src-…#T<n>`), never the words.
  */
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 
@@ -39,26 +42,44 @@ const folded = (text: string): string =>
     .toUpperCase()
     .toLowerCase();
 
-/** A bracketed token as the masking writes them (`[E-Mail]`, `[Lagerleitung]`), bounded. */
+/** A word: letters, marks and digits. */
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+
+/** A bracketed run that may be a mask token (`[E-Mail]`, `[Lagerleitung]`), bounded. */
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 
-/** The words of `text` for the excerpt check (see the module comment). */
+/** The fixed mask tokens, folded. */
+const FIXED_TOKENS: readonly string[] = Object.values(TOKENS).map(folded);
+
+/**
+ * The words of a text the agent wrote, for the excerpt check: brackets are punctuation (a mask
+ * token in it is refused as `mask-token` on its own).
+ */
 export function wordsOf(text: string): string[] {
+  return folded(text).match(WORD) ?? [];
+}
+
+/**
+ * The words of a segment of a prepared transcript: without its mask tokens (`tokens`, folded:
+ * the fixed ones and those of its transcript), so a run reaches across a masked passage; any
+ * other bracketed text is words like the rest.
+ */
+export function segmentWordsOf(text: string, tokens: ReadonlySet<string>): string[] {
   return (
     folded(text)
-      .replace(BRACKETED, ' ')
-      .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+      .replace(BRACKETED, (m) => (tokens.has(m) ? ' ' : m))
+      .match(WORD) ?? []
   );
 }
 
-/** The kinds of contact data in `text` (`email`, `phone`, `iban`), none when it holds none. */
+/** The contact data in `text` by kind (`email`, `phone`, `iban`), none when it holds none. */
 export function contactDataIn(text: string): string[] {
   return [...new Set(personalDataWarnings(text).map((w) => w.kind))].sort();
 }
 
 /** The mask tokens to look for: the fixed ones and those of `sources`, folded. */
 export function maskTokens(sources: Iterable<Pick<PreparedSource, 'tokens'>>): Set<string> {
-  const out = new Set<string>(Object.values(TOKENS).map(folded));
+  const out = new Set<string>(FIXED_TOKENS);
   for (const s of sources) for (const t of s.tokens) out.add(folded(t));
   return out;
 }
@@ -71,11 +92,16 @@ export function holdsMaskToken(text: string, tokens: ReadonlySet<string>): boole
   return false;
 }
 
+/** The source id of a segment `src-…#T<n>` as {@link ExcerptCheck.found} holds it. */
+export const sourceOf = (segment: string): string => segment.slice(0, segment.indexOf('#'));
+
 /**
  * The excerpt check over a set of texts: their runs of {@link EXCERPT_WORDS} words are indexed
  * once, then every prepared transcript is fed in by {@link visit} (one at a time, so a workspace
  * of many transcripts is never held at once); {@link found} keeps, per text, the first segment it
- * shares a run with. Linear in the transcripts' words.
+ * shares a run with. Linear in the texts' and the transcripts' words: a run's texts are listed
+ * once each (texts are indexed one after the other), and a run is dropped from the index once it
+ * matched, so no run is walked twice, however often the texts or the segments repeat it.
  */
 export class ExcerptCheck {
   private readonly runs = new Map<string, string[]>();
@@ -89,7 +115,7 @@ export class ExcerptCheck {
         const key = words.slice(i, i + EXCERPT_WORDS).join(' ');
         const paths = this.runs.get(key);
         if (paths === undefined) this.runs.set(key, [t.path]);
-        else if (!paths.includes(t.path)) paths.push(t.path);
+        else if (paths[paths.length - 1] !== t.path) paths.push(t.path);
       }
     }
   }
@@ -97,27 +123,48 @@ export class ExcerptCheck {
   /** Compares the texts with every segment of `source` that was not omitted. */
   visit(source: PreparedSource): void {
     if (this.runs.size === 0) return;
+    const tokens = new Set(FIXED_TOKENS);
+    for (const t of source.tokens) tokens.add(folded(t));
     for (const segment of source.segments.values()) {
       if (segment.omitted) continue;
-      const words = wordsOf(segment.text);
+      const words = segmentWordsOf(segment.text, tokens);
       for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-        const paths = this.runs.get(words.slice(i, i + EXCERPT_WORDS).join(' '));
-        for (const p of paths ?? []) {
+        const key = words.slice(i, i + EXCERPT_WORDS).join(' ');
+        const paths = this.runs.get(key);
+        if (paths === undefined) continue;
+        // (exact: every text of the run is found now, and found keeps a text's first segment)
+        this.runs.delete(key);
+        for (const p of paths) {
           if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
         }
+        if (this.runs.size === 0) return;
       }
     }
   }
 }
 
 /**
- * The contact data and mask tokens of `texts` (the excerpts come from {@link ExcerptCheck},
- * which needs the transcripts): one problem per text and code.
+ * The message of an excerpt of `segment` (`src-…#T<n>`): the segment only when `cited` holds its
+ * source, since naming a segment of a transcript the file does not cite would point the agent at
+ * a transcript it may not read (and confirm what its words share with it).
+ */
+export function excerptMessage(segment: string, cited: ReadonlySet<string>): string {
+  const where = cited.has(sourceOf(segment))
+    ? segment
+    : 'a prepared transcript this file does not cite';
+  return `repeats ${EXCERPT_WORDS} or more words of ${where} word for word: summarise it in your own words`;
+}
+
+/**
+ * The contact data, mask tokens and excerpts of `texts` (the excerpts as {@link ExcerptCheck}
+ * found them, after it saw the transcripts): one problem per text and code. `cited` holds the
+ * source ids the file cites ({@link excerptMessage}).
  */
 export function leakProblems(
   texts: readonly CheckedText[],
   tokens: ReadonlySet<string>,
   excerpts: ExcerptCheck,
+  cited: ReadonlySet<string>,
 ): LeakProblem[] {
   const out: LeakProblem[] = [];
   for (const t of texts) {
@@ -139,11 +186,7 @@ export function leakProblems(
     }
     const segment = excerpts.found.get(t.path);
     if (segment !== undefined) {
-      out.push({
-        path: t.path,
-        code: 'excerpt',
-        message: `repeats ${EXCERPT_WORDS} or more words of ${segment} word for word: summarise it in your own words`,
-      });
+      out.push({ path: t.path, code: 'excerpt', message: excerptMessage(segment, cited) });
     }
   }
   return out;

@@ -5,7 +5,7 @@
 // Run: node analyzr-interview.mjs --help
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
-import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { constants, existsSync, lstatSync, realpathSync, statSync, unlinkSync } from "node:fs";
 import { mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -6679,6 +6679,53 @@ const TOKENS = {
 const ANALYZR_INTERVIEW_VERSION = "0.2.0";
 const TRANSCRIPT_PREP_VERSION = "0.2.0";
 //#endregion
+//#region src/scan-record.ts
+const SCAN_RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
+const ROLES_HMAC = /^[0-9a-f]{64}$/u;
+const SHA256 = /^[0-9a-f]{64}$/u;
+function scanRecordOf(files, roles) {
+	const content = `${JSON.stringify({
+		format: SCAN_FORMAT,
+		prepVersion: TRANSCRIPT_PREP_VERSION,
+		roles,
+		files: files.map((f) => ({
+			path: f.path,
+			sha256: f.sha256
+		}))
+	}, null, 2)}\n`;
+	return {
+		name: `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.scan.json`,
+		content
+	};
+}
+const isRecord$4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function readScanRecord(name, bytes) {
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	if (`${sha256.slice(0, 12)}.scan.json` !== name) return null;
+	const text = decodeUtf8(bytes);
+	if (text === null) return null;
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!isRecord$4(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
+	const files = [];
+	for (const f of value["files"]) {
+		if (!isRecord$4(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256.test(f["sha256"])) return null;
+		files.push({
+			path: f["path"],
+			sha256: f["sha256"]
+		});
+	}
+	const canonical = scanRecordOf(files, value["roles"]).content;
+	return createHash("sha256").update(canonical, "utf8").digest("hex") === sha256 ? {
+		roles: value["roles"],
+		files
+	} : null;
+}
+//#endregion
 //#region src/interview/sources.ts
 const INTERVIEWS = "interviews";
 const SCANS = "scans";
@@ -6779,31 +6826,11 @@ async function eachPreparedSource(workspace, visit) {
 	}
 	return n;
 }
-const RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
-function canonicalRecord(files) {
-	return `${JSON.stringify({
-		format: SCAN_FORMAT,
-		prepVersion: TRANSCRIPT_PREP_VERSION,
-		files
-	}, null, 2)}\n`;
-}
-function recordFiles(name, read) {
-	if (`${read.sha256.slice(0, 12)}.scan.json` !== name) return null;
-	const value = jsonOf(read.bytes);
-	if (!isRecord$3(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || !Array.isArray(value["files"])) return null;
-	const files = [];
-	for (const f of value["files"]) {
-		if (!isRecord$3(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string") return null;
-		files.push({
-			path: f["path"],
-			sha256: f["sha256"]
-		});
-	}
-	return sha256Of(canonicalRecord(files)) === read.sha256 ? files : null;
-}
-async function scannedFor(workspace, file, sha256) {
-	return await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
-		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && RECORD_NAME.test(e.name)).map((e) => e.name).sort();
+const scannedKey = (file, sha256) => `${file}\u0000${sha256}`;
+async function scannedFiles(workspace) {
+	const out = new Set();
+	await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
+		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name)).map((e) => e.name).sort();
 		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
 		for (const name of names) {
 			let read;
@@ -6813,10 +6840,13 @@ async function scannedFor(workspace, file, sha256) {
 				if (err instanceof Refusal) continue;
 				throw err;
 			}
-			if (recordFiles(name, read)?.some((f) => f.path === file && f.sha256 === sha256) === true) return true;
+			for (const f of readScanRecord(name, read.bytes)?.files ?? []) out.add(scannedKey(f.path, f.sha256));
 		}
-		return false;
-	}) === true;
+	});
+	return out;
+}
+async function scannedFor(workspace, file, sha256) {
+	return (await scannedFiles(workspace)).has(scannedKey(file, sha256));
 }
 const sha256Of = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 //#endregion
@@ -7480,6 +7510,10 @@ function guideRecord(g, files) {
 	return `${JSON.stringify(record, null, 2)}\n`;
 }
 const isRecordValue = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const GUIDE_RECORD_LIMITS = {
+	questions: 9999,
+	textChars: 2e4
+};
 function readGuideRecord(text) {
 	let value;
 	try {
@@ -7490,9 +7524,14 @@ function readGuideRecord(text) {
 	if (!isRecordValue(value) || value["format"] !== "analyzr-guide/1") return null;
 	const project = value["project"];
 	if (!isRecordValue(project) || typeof project["key"] !== "string" || typeof project["name"] !== "string" || !Array.isArray(value["questions"])) return null;
+	const listed = value["questions"];
+	if (listed.length > GUIDE_RECORD_LIMITS.questions) return null;
 	const questions = [];
-	for (const q of value["questions"]) {
-		if (!isRecordValue(q) || typeof q["id"] !== "string" || !/^q-[0-9a-f]{16}$/u.test(q["id"]) || questions.some((x) => x.id === q["id"]) || typeof q["kindLabel"] !== "string" || typeof q["text"] !== "string" || q["detail"] !== null && typeof q["detail"] !== "string" || typeof q["subjectLabel"] !== "string" || typeof q["contact"] !== "string") return null;
+	const ids = new Set();
+	const short = (v) => typeof v === "string" && v.length <= GUIDE_RECORD_LIMITS.textChars;
+	for (const q of listed) {
+		if (!isRecordValue(q) || typeof q["id"] !== "string" || !/^q-[0-9a-f]{16}$/u.test(q["id"]) || ids.has(q["id"]) || !short(q["kindLabel"]) || !short(q["text"]) || q["detail"] !== null && !short(q["detail"]) || !short(q["subjectLabel"]) || !short(q["contact"])) return null;
+		ids.add(q["id"]);
 		questions.push({
 			id: q["id"],
 			kindLabel: q["kindLabel"],
@@ -7511,15 +7550,20 @@ function readGuideRecord(text) {
 	};
 }
 const folded = (text) => text.normalize("NFC").replace(/\p{Cf}/gu, "").toUpperCase().toLowerCase();
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
+const FIXED_TOKENS = Object.values(TOKENS).map(folded);
 function wordsOf(text) {
-	return folded(text).replace(BRACKETED, " ").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+	return folded(text).match(WORD) ?? [];
+}
+function segmentWordsOf(text, tokens) {
+	return folded(text).replace(BRACKETED, (m) => tokens.has(m) ? " " : m).match(WORD) ?? [];
 }
 function contactDataIn(text) {
 	return [...new Set(personalDataWarnings(text).map((w) => w.kind))].sort();
 }
 function maskTokens(sources) {
-	const out = new Set(Object.values(TOKENS).map(folded));
+	const out = new Set(FIXED_TOKENS);
 	for (const s of sources) for (const t of s.tokens) out.add(folded(t));
 	return out;
 }
@@ -7529,6 +7573,7 @@ function holdsMaskToken(text, tokens) {
 	for (const t of tokens) if (f.includes(t)) return true;
 	return false;
 }
+const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
 var ExcerptCheck = class {
 	runs = new Map();
 	found = new Map();
@@ -7539,23 +7584,32 @@ var ExcerptCheck = class {
 				const key = words.slice(i, i + 8).join(" ");
 				const paths = this.runs.get(key);
 				if (paths === void 0) this.runs.set(key, [t.path]);
-				else if (!paths.includes(t.path)) paths.push(t.path);
+				else if (paths[paths.length - 1] !== t.path) paths.push(t.path);
 			}
 		}
 	}
 	visit(source) {
 		if (this.runs.size === 0) return;
+		const tokens = new Set(FIXED_TOKENS);
+		for (const t of source.tokens) tokens.add(folded(t));
 		for (const segment of source.segments.values()) {
 			if (segment.omitted) continue;
-			const words = wordsOf(segment.text);
+			const words = segmentWordsOf(segment.text, tokens);
 			for (let i = 0; i + 8 <= words.length; i++) {
-				const paths = this.runs.get(words.slice(i, i + 8).join(" "));
-				for (const p of paths ?? []) if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
+				const key = words.slice(i, i + 8).join(" ");
+				const paths = this.runs.get(key);
+				if (paths === void 0) continue;
+				this.runs.delete(key);
+				for (const p of paths) if (!this.found.has(p)) this.found.set(p, `${source.sourceId}#${segment.id}`);
+				if (this.runs.size === 0) return;
 			}
 		}
 	}
 };
-function leakProblems(texts, tokens, excerpts) {
+function excerptMessage(segment, cited) {
+	return `repeats 8 or more words of ${cited.has(sourceOf(segment)) ? segment : "a prepared transcript this file does not cite"} word for word: summarise it in your own words`;
+}
+function leakProblems(texts, tokens, excerpts, cited) {
 	const out = [];
 	for (const t of texts) {
 		const kinds = contactDataIn(t.text);
@@ -7573,7 +7627,7 @@ function leakProblems(texts, tokens, excerpts) {
 		if (segment !== void 0) out.push({
 			path: t.path,
 			code: "excerpt",
-			message: `repeats 8 or more words of ${segment} word for word: summarise it in your own words`
+			message: excerptMessage(segment, cited)
 		});
 	}
 	return out;
@@ -8094,7 +8148,7 @@ function selectQuestions(file, slugs, options = {}) {
 }
 //#endregion
 //#region src/interview/sheet.ts
-const oneLine = (text) => text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+const oneLine = (text) => text.split(/[\r\n]+/u).map((line) => line.trim()).filter((line) => line !== "").join(" ");
 function renderSheet(facts, project, questions) {
 	const e = escapeMarkdown;
 	const lines = [
@@ -8203,8 +8257,10 @@ facts   checks your facts file <dir>/interviews/facts/<name>.facts.yaml
         prepared transcript interviews/<sourceId>/; sources lists exactly the sources
         cited; every answer id is a question of the guide's record; no text holds
         contact data, a mask token or eight words of a prepared transcript. It prints
-        the files written (relative to <dir>) with their sha256. Exit 1 with "errors"
-        (a field path and a code each, never a value): nothing is written.
+        the files written (relative to <dir>) with their sha256, and in "removed" an
+        answer sheet of an earlier run that --replace removed because the facts no
+        longer hold answers. Exit 1 with "errors" (a field path and a code each, never
+        a value): nothing is written.
 
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate analyzr-interview ${ANALYZR_INTERVIEW_VERSION}
@@ -8507,7 +8563,8 @@ async function checkAgainstWorkspace(ws, facts) {
 		});
 		else if (record !== null) {
 			questions = record.questions;
-			for (const a of facts.answers) if (!questions.some((q) => q.id === a.id)) errors.push({
+			const asked = new Set(questions.map((q) => q.id));
+			for (const a of facts.answers) if (!asked.has(a.id)) errors.push({
 				path: `${a.path}.id`,
 				code: "unknown-question",
 				message: `${a.id} is no question of the guide's record: answer only the questions it asked`
@@ -8565,7 +8622,7 @@ async function checkAgainstWorkspace(ws, facts) {
 			message: `nothing cites ${id}: list only the sources the statements and answers cite`
 		});
 	});
-	errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts));
+	errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts, wanted));
 	return {
 		errors,
 		questions
@@ -8599,7 +8656,7 @@ async function factsCommand(argv) {
 			failed([{
 				path: "",
 				code: "facts-outside",
-				message: "the facts file lies directly in the workspace's interviews/facts/, named <name>.facts.yaml (letters, digits, ., _ and -), by its own path"
+				message: "the facts file lies directly in the workspace's interviews/facts/, named <name>.facts.yaml (ASCII letters a-z and A-Z, digits, ., _ and -: no umlaut, no space, e.g. 2026-10-27-geschaeftsfuehrung.facts.yaml), by its own path"
 			}]);
 			return;
 		}
@@ -8609,7 +8666,7 @@ async function factsCommand(argv) {
 			failed([{
 				path: "",
 				code: "not-scanned",
-				message: `${rel} has no record of a clean scan of its current bytes: run transcript-prep.mjs scan on it (again after every change)`
+				message: `${rel} has no record of a clean scan of its current bytes: run transcript-prep.mjs scan on it (again after every change of it, and after every change of the role file, which deletes the earlier records)`
 			}]);
 			return;
 		}
@@ -8660,9 +8717,25 @@ async function factsCommand(argv) {
 				if (mode === "new" && lstatSync(f.file, { throwIfNoEntry: false }) !== void 0) throw new Refusal("exists", `${what} exists (the consultant may have written into it): pass --replace to write it again`);
 			});
 		}
+		const stale = rows.length === 0 ? `${base}.csv` : null;
+		const staleWhat = `${INTERVIEWS}/answers/${stale ?? ""}`;
+		const staleFound = stale !== null && await inPinnedFolder(ws.dir, ["interviews", "answers"], false, () => {
+			if (lstatSync(stale, { throwIfNoEntry: false }) === void 0) return false;
+			assertWritableHere(stale, staleWhat);
+			if (mode === "new") throw new Refusal("exists", `${staleWhat} exists from an earlier run, with answers these facts no longer hold: pass --replace to write the summary again and remove it`);
+			return true;
+		}) === true;
 		for (const f of files) {
 			const what = `${INTERVIEWS}/${f.folder}/${f.file}`;
 			await inPinnedFolder(ws.dir, [INTERVIEWS, f.folder], true, () => writeHere(f.file, f.content, mode, what));
+		}
+		const removed = [];
+		if (stale !== null && staleFound) {
+			await inPinnedFolder(ws.dir, [INTERVIEWS, "answers"], false, () => {
+				assertWritableHere(stale, staleWhat);
+				unlinkSync(stale);
+			});
+			removed.push(staleWhat);
 		}
 		const written = (folder) => {
 			const f = files.find((x) => x.folder === folder);
@@ -8685,6 +8758,7 @@ async function factsCommand(argv) {
 				...written("answers"),
 				rows: rows.length
 			},
+			removed,
 			errors: [],
 			warnings: []
 		});

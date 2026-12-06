@@ -4,7 +4,7 @@
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node transcript-prep.mjs --help
 import { createRequire } from "node:module";
-import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { constants, existsSync, lstatSync, realpathSync, statSync, unlinkSync } from "node:fs";
 import { mkdir, open, readdir } from "node:fs/promises";
 import path from "node:path";
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -41,7 +41,12 @@ function formatCompactJson(value) {
 const WORKSPACE_FILE = "analyzr-workspace.json";
 const TRANSCRIPTS_FOLDER = "transcripts";
 function foldedName(name) {
-	return name.normalize("NFC").toUpperCase().toLowerCase().replace(/:.*$/su, "").replace(/[. ]+$/u, "");
+	const folded = name.normalize("NFC").toUpperCase().toLowerCase();
+	const colon = folded.indexOf(":");
+	const stem = colon === -1 ? folded : folded.slice(0, colon);
+	let end = stem.length;
+	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
+	return stem.slice(0, end);
 }
 function resolvedPath(p) {
 	let current = path.resolve(p);
@@ -8986,7 +8991,7 @@ const NO_ROLES = {
 	mask: [],
 	omit: new Map()
 };
-const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const MESSAGES = {
 	"roles-format": `not a role file: start with "format: ${ROLES_FORMAT}"`,
 	"roles-key": "an unknown key here (see the template’s comment for the keys)",
@@ -9028,7 +9033,7 @@ function readRoles(text) {
 	const errors = [];
 	const add = (path, code) => errors.push(problem(path, code));
 	const value = parsed.value;
-	if (!isRecord(value)) {
+	if (!isRecord$1(value)) {
 		add("", "roles-format");
 		return {
 			roles: null,
@@ -9096,19 +9101,19 @@ function readRoles(text) {
 	};
 	const speakers = [];
 	const rawSpeakers = value["speakers"];
-	if (rawSpeakers !== void 0 && rawSpeakers !== null && !isRecord(rawSpeakers)) add("speakers", "roles-type");
-	const speakerEntries = isRecord(rawSpeakers) ? Object.entries(rawSpeakers) : [];
+	if (rawSpeakers !== void 0 && rawSpeakers !== null && !isRecord$1(rawSpeakers)) add("speakers", "roles-type");
+	const speakerEntries = isRecord$1(rawSpeakers) ? Object.entries(rawSpeakers) : [];
 	if (speakerEntries.length > ROLE_LIMITS.speakers) add("speakers", "roles-too-many");
 	speakerEntries.slice(0, ROLE_LIMITS.speakers).forEach(([rawLabel, v], i) => {
 		const entry = `speakers[${i}]`;
 		const label = cleanLabel(rawLabel);
 		if (label === "") add(entry, "roles-empty");
 		if ([...label].length > ROLE_LIMITS.labelChars) add(entry, "label-length");
-		if (v !== null && v !== void 0 && !isRecord(v)) {
+		if (v !== null && v !== void 0 && !isRecord$1(v)) {
 			add(entry, "roles-type");
 			return;
 		}
-		const fields = isRecord(v) ? v : {};
+		const fields = isRecord$1(v) ? v : {};
 		for (const k of Object.keys(fields)) if (![
 			"role",
 			"names",
@@ -9137,7 +9142,7 @@ function readRoles(text) {
 			});
 			return;
 		}
-		if (!isRecord(v)) {
+		if (!isRecord$1(v)) {
 			add(entry, "roles-type");
 			return;
 		}
@@ -9175,8 +9180,8 @@ function readRoles(text) {
 	});
 	const omit = new Map();
 	const rawOmit = value["omit"];
-	if (rawOmit !== void 0 && rawOmit !== null && !isRecord(rawOmit)) add("omit", "roles-type");
-	const omitEntries = isRecord(rawOmit) ? Object.entries(rawOmit) : [];
+	if (rawOmit !== void 0 && rawOmit !== null && !isRecord$1(rawOmit)) add("omit", "roles-type");
+	const omitEntries = isRecord$1(rawOmit) ? Object.entries(rawOmit) : [];
 	if (omitEntries.length > ROLE_LIMITS.omitSources) add("omit", "roles-too-many");
 	omitEntries.slice(0, ROLE_LIMITS.omitSources).forEach(([source, v], i) => {
 		const at = `omit[${i}]`;
@@ -10607,6 +10612,53 @@ function renderPrepJson(p) {
 }
 Object.values(TOKENS);
 //#endregion
+//#region src/scan-record.ts
+const SCAN_RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
+const ROLES_HMAC = /^[0-9a-f]{64}$/u;
+const SHA256 = /^[0-9a-f]{64}$/u;
+function scanRecordOf(files, roles) {
+	const content = `${JSON.stringify({
+		format: SCAN_FORMAT,
+		prepVersion: TRANSCRIPT_PREP_VERSION,
+		roles,
+		files: files.map((f) => ({
+			path: f.path,
+			sha256: f.sha256
+		}))
+	}, null, 2)}\n`;
+	return {
+		name: `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.scan.json`,
+		content
+	};
+}
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function readScanRecord(name, bytes) {
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	if (`${sha256.slice(0, 12)}.scan.json` !== name) return null;
+	const text = decodeUtf8(bytes);
+	if (text === null) return null;
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!isRecord(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
+	const files = [];
+	for (const f of value["files"]) {
+		if (!isRecord(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256.test(f["sha256"])) return null;
+		files.push({
+			path: f["path"],
+			sha256: f["sha256"]
+		});
+	}
+	const canonical = scanRecordOf(files, value["roles"]).content;
+	return createHash("sha256").update(canonical, "utf8").digest("hex") === sha256 ? {
+		roles: value["roles"],
+		files
+	} : null;
+}
+//#endregion
 //#region src/transcript/scan.ts
 const MAX_SCAN_BYTES = 2097152;
 const ROOTS = [{
@@ -10743,21 +10795,41 @@ async function runScan(workspace, targets, holds) {
 		findings
 	};
 }
-function scanRecord(files) {
-	const content = `${JSON.stringify({
-		format: SCAN_FORMAT,
-		prepVersion: TRANSCRIPT_PREP_VERSION,
-		files
-	}, null, 2)}\n`;
-	return {
-		name: `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.scan.json`,
-		content
-	};
+const SCANS = "scans";
+const MAX_SCAN_RECORD_BYTES = 1048576;
+const rolesHmac = (key, rolesText) => keyed(key, `analyzr-roles/1\u0000${rolesText}`);
+function scanRecord(files, roles) {
+	return scanRecordOf(files, roles);
 }
-async function writeScanRecord(workspace, files) {
-	const { name, content } = scanRecord(files);
-	await writeOwnFile(workspace, [INTERVIEWS, "scans"], name, content, "replace", `${INTERVIEWS}/scans/${name}`);
-	return path.join(workspace, INTERVIEWS, "scans", name);
+async function writeScanRecord(workspace, files, roles) {
+	const { name, content } = scanRecord(files, roles);
+	await writeOwnFile(workspace, [INTERVIEWS, SCANS], name, content, "replace", `${INTERVIEWS}/${SCANS}/${name}`);
+	return path.join(workspace, INTERVIEWS, SCANS, name);
+}
+async function pruneScanRecords(workspace, keep) {
+	return await inFolder(workspace, ["interviews", SCANS], false, async () => {
+		let n = 0;
+		for (const e of await readdir(".", { withFileTypes: true })) {
+			if (!e.isFile() || !SCAN_RECORD_NAME.test(e.name)) continue;
+			const what = `interviews/${SCANS}/${e.name}`;
+			let bytes;
+			try {
+				bytes = (await readHere(e.name, MAX_SCAN_RECORD_BYTES, what, false)).bytes;
+			} catch (err) {
+				if (err instanceof Refusal) continue;
+				throw err;
+			}
+			const record = readScanRecord(e.name, bytes);
+			if (record !== null && keep(record)) continue;
+			try {
+				unlinkSync(e.name);
+			} catch (err) {
+				throw new Refusal("scan-record", `${what} could not be removed (${err.code ?? "error"}): it lists a scan that no longer holds; remove it`);
+			}
+			n++;
+		}
+		return n;
+	}) ?? 0;
 }
 //#endregion
 //#region src/transcript/seal.ts
@@ -10835,9 +10907,11 @@ prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webe
        the YYYY-MM-DD the file name starts with).
 scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/
        and *.spec.yaml/.yml/.json below specs/ (files or folders; values, keys, comments,
-       identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json;
-       findings name each file that is not clean and why (name-in-file-name, unreadable or
-       name), never how many strings, which field or which word.
+       identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json
+       (the files' sha256 and the role file's HMAC under the key); findings name each file
+       that is not clean and why (name-in-file-name, unreadable or name), never how many
+       strings, which field or which word. prep and scan delete the records of another role
+       file, and scan every record listing a file it finds unclean.
 
 Prints JSON. Exit 0 done, 1 refused (with "refused": <code>), unmapped speakers or scan
 findings, 2 on a usage error.
@@ -10993,6 +11067,8 @@ async function prepCommand(argv) {
 	if (decoded.refusal !== void 0) throw new Refusal(decoded.refusal, DECODE_MESSAGES[decoded.refusal]);
 	if (roles.roles !== null && namedIn(input.below, roles.roles)) throw new Refusal("name-in-file-name", "the transcript's file name (or a folder below transcripts/) holds a name of transcripts/roles.yaml: rename it (e.g. 2026-10-27-lager.vtt)");
 	const { key } = await loadKey(ws);
+	const roleFile = roles.text === null ? null : rolesHmac(key, roles.text);
+	await pruneScanRecords(ws, (record) => record.roles === roleFile);
 	const inputHmac = keyed(key, read.bytes);
 	const sourceId = ownId ?? `src-${inputHmac.slice(0, 12)}`;
 	const named = /^(\d{4}-\d{2}-\d{2})/u.exec(path.basename(input.below))?.[1];
@@ -11010,6 +11086,7 @@ async function prepCommand(argv) {
 	if (outcome.kind === "unmapped") {
 		const n = outcome.labels.length + outcome.roleless.length;
 		const added = await addSpeakers(ws, roles.text, outcome.labels.map(cleanLabel), n);
+		if (added > 0) await pruneScanRecords(ws, () => false);
 		throw new Refusal("unmapped-speakers", added === outcome.labels.length ? `${n} speaker(s) without a role: ${ROLES_PATH} lists them now; fill in their roles there (no names), then run prep again` : `${n} speaker(s) without a role; ${ROLES_PATH} could not take the new labels (write speakers: as a block mapping); nothing was written`, {
 			unmapped: n,
 			added,
@@ -11086,9 +11163,12 @@ async function scanCommand(argv) {
 	if (roles.roles === null) throw new Refusal("roles-missing", `${ROLES_PATH} does not exist: there is no name list to scan against`);
 	const { terms, warnings: termWarnings } = buildTerms(roles.roles);
 	const index = new TermIndex(terms);
+	const roleFile = rolesHmac((await loadKey(ws)).key, roles.text ?? "");
 	const blind = termWarnings.filter((w) => w.code === "part-short" || w.code === "label-name-unclear");
 	const warnings = blind.length === 0 ? {} : { warnings: capped(blind, 30) };
 	const result = await runScan(ws, targets, nameCheck(index, roles.roles));
+	const unclean = new Set(result.findings.map((f) => f.file));
+	await pruneScanRecords(ws, (record) => record.roles === roleFile && !record.files.some((f) => unclean.has(f.path)));
 	if (result.findings.length > 0) {
 		print({
 			clean: false,
@@ -11099,7 +11179,7 @@ async function scanCommand(argv) {
 		process.exitCode = 1;
 		return;
 	}
-	const record = await writeScanRecord(ws, result.files);
+	const record = await writeScanRecord(ws, result.files, roleFile);
 	print({
 		clean: true,
 		files: result.files.length,

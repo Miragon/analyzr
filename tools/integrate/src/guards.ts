@@ -34,14 +34,19 @@ export const TRANSCRIPTS_REFUSAL =
  * resolve it: NFC, case-folded (`ſ` and `S` fold to `s`), without a `:` stream suffix and without
  * trailing dots and spaces (Windows drops them). A heuristic for comparing names only: where a
  * file is opened, the identity of the opened file decides (transcript-prep's `protectedFiles`).
+ * Linear in the name (a path argument may be long): the suffix and the trailing characters are
+ * cut by position, never by a regular expression that backtracks over a run of dots or spaces.
  */
 export function foldedName(name: string): string {
-  return name
-    .normalize('NFC')
-    .toUpperCase()
-    .toLowerCase()
-    .replace(/:.*$/su, '')
-    .replace(/[. ]+$/u, '');
+  const folded = name.normalize('NFC').toUpperCase().toLowerCase();
+  const colon = folded.indexOf(':');
+  const stem = colon === -1 ? folded : folded.slice(0, colon);
+  let end = stem.length;
+  // (0x2e '.', 0x20 ' ')
+  while (end > 0 && (stem.charCodeAt(end - 1) === 0x2e || stem.charCodeAt(end - 1) === 0x20)) {
+    end--;
+  }
+  return stem.slice(0, end);
 }
 
 /** `p` made absolute, with the symbolic links of its existing part resolved. */

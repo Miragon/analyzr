@@ -180,7 +180,13 @@ with the consultant's path in single quotes, so nothing in it expands (a path wi
 ask the consultant to rename the file). `--format notes` for own minutes outside
 `transcripts/notes/`; `--date` when the file name does not start with the conversation's day.
 It writes `interviews/<sourceId>/` (`transcript.md` for you) and prints `sourceId`, `segments`,
-`roles`, `omitted`, `masked`, `warnings` and `written`. Refused (`refused` with a code):
+`roles`, `omitted`, `masked`, `warnings` and `written`. The warnings `part-short`, `part-common`,
+`part-shared` and `label-name-unclear` each name an entry of the role file (`names[2]`,
+`speakers[1]`), never the word: a name the masking may have left in place or replaced by
+„[Person]“ only (a word of two letters is never replaced alone; a part that is also an ordinary
+word, or a name of one word, stays where it reads as that word; a part several entries share; a
+speaker label whose person is unclear). Step 2's question names these entries. Refused
+(`refused` with a code):
 
 - `unmapped-speakers`: „In `transcripts/roles.yaml` stehen jetzt <unmapped> Sprecher ohne Rolle.
   Trag bitte zu jedem die Rolle ein (keine Namen) und sag mir Bescheid; die Datei öffne ich
@@ -200,7 +206,10 @@ es lese, prüf bitte zwei Dinge: Steht darin noch ein Name, auch ein Vorname ode
 Dann trag ihn in `transcripts/roles.yaml` unter `names:` ein oder lass den Abschnitt mit `omit:`
 weg, und ich bereite das Transkript neu vor. Und hat die Gesprächspartnerin oder der
 Gesprächspartner der Auswertung mit einem KI-Assistenten zugestimmt (die Checkliste im
-Leitfaden)? Schreib „ja“, wenn beides passt; erst dann lese ich das Transkript.“
+Leitfaden)? Schreib „ja“, wenn beides passt; erst dann lese ich das Transkript.“ With such
+warnings from step 1, the same message names their entries before the first question:
+„Besonders diese Einträge in `transcripts/roles.yaml` ersetzt das Skript nicht sicher: <entries>.
+Schau bei ihnen genau hin.“
 
 - After a „ja“, and only then, read `<workspace>/interviews/<sourceId>/transcript.md` with the
   `sourceId` step 1 printed: nothing else of `interviews/<sourceId>/`, and no other prepared
@@ -233,7 +242,8 @@ another system, a step the model lacks) becomes a contradiction with the model's
 ## Step 4: Write the facts
 
 Write `<workspace>/interviews/facts/<YYYY-MM-DD>-<role>.facts.yaml` (the conversation's day and
-the interviewee's role as a slug, `2026-10-27-lagerleitung`), directly in `interviews/facts/`,
+the interviewee's role as a slug of ASCII letters, digits and `-`, no umlaut or space:
+`2026-10-27-lagerleitung`, `2026-10-27-geschaeftsfuehrung`), directly in `interviews/facts/`,
 format `analyzr-interview-facts/1`; `REFERENCE/interviews.md` „Facts“ has the format and an
 example:
 
@@ -260,7 +270,13 @@ It looks for the role file's names in the file and, when clean, records the scan
 (`clean: true`, `record`). A finding names the file and a code, never the word: for `name`
 say „In `interviews/facts/<name>.facts.yaml` steht ein Wort aus der Namensliste; welches, sagt
 das Skript nicht. Schau bitte in die Datei und sag mir, was ich ändern soll.“ and end the turn;
-for `name-in-file-name` give the file another name. Then:
+for `name-in-file-name` give the file another name. The scan's `warnings` (`part-short`,
+`label-name-unclear`, each naming an entry of the role file) are names it cannot find alone:
+`clean: true` then holds only for the names it could see. Before `facts`, say „Der Scan ist
+sauber, aber diese Einträge in `transcripts/roles.yaml` findet er nicht sicher: <entries>. Schau
+bitte in `interviews/facts/<name>.facts.yaml`, ob einer dieser Namen darin steht, und sag mir
+Bescheid.“ and end the turn; go on only when the consultant finds none (else change the file
+as they say, then scan again). Then:
 
 ```
 node SCRIPTS/analyzr-interview.mjs facts "<workspace>/interviews/facts/<name>.facts.yaml" --workspace "<workspace>"
@@ -270,15 +286,16 @@ It needs the record of a clean scan of the file's current bytes, checks every ci
 the prepared transcripts, every answer id against the guide's record and every text for contact
 data, mask tokens and excerpts of eight or more words of any prepared transcript, and writes
 `interviews/sheets/<name>.md` and, with `guide`, `interviews/answers/<name>.csv`. It prints
-`written`, `sheet` and `answersCsv` (each `path` and `sha256`; `rows`), the counts, and
-`errors` (a field path and a code each, never a value). With `errors` nothing is written: fix
+`written`, `sheet` and `answersCsv` (each `path` and `sha256`; `rows`), the counts, `removed`
+and `errors` (a field path and a code each, never a value). With `errors` nothing is written: fix
 your facts file, then `scan` and `facts` again (every change needs a new scan). The codes:
 `not-scanned` (scan first), `unknown-source`, `unknown-segment`, `omitted-segment` (cite only
 segments the prepared transcript holds and kept), `unlisted-source`, `uncited-source` (`sources`
 lists exactly the sources cited), `unknown-question` (only the guide's questions),
 `contact-data`, `mask-token`, `excerpt` (rewrite that text in your own words), and the format's
 own (`facts-…`, `answers-without-guide`). An existing summary or answer sheet is never
-overwritten (`exists`): pass `--replace` only when the consultant asks for it.
+overwritten (`exists`): pass `--replace` only when the consultant asks for it. With `--replace`
+and no answer left, the answer sheet of the earlier run goes too: `removed` names it (step 7).
 
 ## Step 6: Drafts as told (optional)
 
@@ -311,8 +328,10 @@ Modell eines Werkzeugs.“ End the turn; without a yes, go on with step 7.
    ```
    node SCRIPTS/analyzr-spec.mjs plan "<workspace>/specs/<YYYY-MM-DD>-interview" --workspace "<workspace>" --system interview --prefix interview --json-out "<workspace>/reports/<YYYY-MM-DD>-interview.plan.json"
    ```
-   Fix every error of `validate`; on a scan finding, as in step 5. `--prefix interview` only on
-   the system's first import (`firstImport` true); later the script refuses it: plan without.
+   Fix every error of `validate`; on a scan finding or the scan's `warnings`, as in step 5,
+   before `plan`. `--prefix interview` on the system's first plan (`firstImport` true); its
+   `--write` keeps the rule in the key map, so later plans need no prefix (the same one is
+   accepted, another refused).
    Show the keys („Quelle → Schlüssel“) and ask „Sollen die Entwürfe diese Schlüssel
    bekommen?“; end the turn. In the system `interview`, `replaces-known-model` names the key of
    an earlier interview's draft of the same process: the import replaces that draft with your
@@ -356,6 +375,8 @@ analyzr:
 
 Korrigiert die Gesprächspartnerin oder der Gesprächspartner etwas, sag es mir: Ich passe die
 Fakten an, und die Skripte schreiben alles neu.“ Leave out what was not written (no answer
-sheet without a guide, no drafts without step 6); add the contradictions with the landscape
+sheet without a guide, no drafts without step 6); when `removed` names an answer sheet, say „Die
+Antworten der früheren Fassung (`<removed>`) habe ich entfernt: Die Fakten beantworten keine
+Frage mehr. Lies sie nicht mehr ein.“; add the contradictions with the landscape
 (from your facts file, for the consultant only) and, without `analyzr-lesen`, that none were
 looked for. Then stop.

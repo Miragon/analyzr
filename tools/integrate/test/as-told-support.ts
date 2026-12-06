@@ -10,7 +10,7 @@ import { planSpecFolder, specFolderMark } from '../src/spec/bundle.ts';
 import { scanRecord } from '../src/transcript/scan.ts';
 
 import { tempDir } from './support.ts';
-import { PREPARED_GOLDENS, transcriptWorkspace } from './transcript-support.ts';
+import { FIXTURE_ROLES_HMAC, PREPARED_GOLDENS, transcriptWorkspace } from './transcript-support.ts';
 
 /** The model the as-told drafts of the tests name. */
 export const AS_TOLD_LLM = 'claude-opus-5-5';
@@ -180,7 +180,7 @@ export async function asToldWorkspace(
             .digest('hex'),
         });
       }
-      const { name, content } = scanRecord(listed);
+      const { name, content } = scanRecord(listed, FIXTURE_ROLES_HMAC);
       const record = path.join(interviews, 'scans', name);
       await mkdir(path.dirname(record), { recursive: true });
       await writeFile(record, content);

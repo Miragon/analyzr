@@ -91,8 +91,12 @@ const RELEASES: Readonly<Record<string, string>> = {
   // the contracts' linear personal-data check (R25/B4; analyzr-interview.mjs, transcript-prep.mjs)
   // and trailing-slash helper (CodeQL 4, 5, 7, 11, 13, 15, 17; analyzr.mjs, analyzr-read.mjs), and
   // in analyzr.mjs the CLI's linear --expires and --min (CodeQL 14, 16) and its answer-sheet cap
-  // of 16 MiB; rendered model bytes unchanged; allowed-tools unchanged.
-  '0.1.7': 'f6a91f7a3932b8c095d91959179913c49b639a4b7f643daad4ed4f6f3b0afaa8',
+  // of 16 MiB; rendered model bytes unchanged; allowed-tools unchanged. The review fixes: scan
+  // records name the role file (`roles`) and prep and scan delete stale ones; bracketed excerpts
+  // found and the excerpt check linear; not-as-told and transcript-leak in analyzr-spec.mjs;
+  // foldedName, oneLine and the guide record linear; `removed` after facts --replace; the
+  // skill's name warnings, prefix sentence and the prompt's guide as pasted text.
+  '0.1.7': '211d7e46914aad9621243b8a93cc81978763029bdd476cbc9d288145d18005d2',
 };
 
 async function pluginFiles(): Promise<string[]> {

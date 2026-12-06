@@ -198,10 +198,19 @@ const isRecordValue = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
+ * What the facts check reads of a guide's record at most: the questions a guide asks (`--max`
+ * takes 1 to 9999) and the characters of each text it prints. A record beyond them is no record
+ * the guide wrote for an interview (refused `guide-invalid`).
+ */
+export const GUIDE_RECORD_LIMITS = { questions: 9999, textChars: 20_000 } as const;
+
+/**
  * A record `<name>.guide.json` ({@link guideRecord}) read back for the facts check: its project
  * and per question the fields the answer sheet and the interviewee's sheet print; `null` when
  * the text is no record this script wrote (no JSON, another format, a field missing or of
- * another type, an id twice). Never a parser's message: it quotes the input.
+ * another type, an id twice, more questions or longer texts than {@link GUIDE_RECORD_LIMITS}).
+ * Linear in the record (an id is looked up in a set). Never a parser's message: it quotes the
+ * input.
  */
 export function readGuideRecord(text: string): GuideRecordRead | null {
   let value: unknown;
@@ -220,21 +229,27 @@ export function readGuideRecord(text: string): GuideRecordRead | null {
   ) {
     return null;
   }
+  const listed = value['questions'] as unknown[];
+  if (listed.length > GUIDE_RECORD_LIMITS.questions) return null;
   const questions: SheetQuestion[] = [];
-  for (const q of value['questions'] as unknown[]) {
+  const ids = new Set<string>();
+  const short = (v: unknown): v is string =>
+    typeof v === 'string' && v.length <= GUIDE_RECORD_LIMITS.textChars;
+  for (const q of listed) {
     if (
       !isRecordValue(q) ||
       typeof q['id'] !== 'string' ||
       !/^q-[0-9a-f]{16}$/u.test(q['id']) ||
-      questions.some((x) => x.id === q['id']) ||
-      typeof q['kindLabel'] !== 'string' ||
-      typeof q['text'] !== 'string' ||
-      (q['detail'] !== null && typeof q['detail'] !== 'string') ||
-      typeof q['subjectLabel'] !== 'string' ||
-      typeof q['contact'] !== 'string'
+      ids.has(q['id']) ||
+      !short(q['kindLabel']) ||
+      !short(q['text']) ||
+      (q['detail'] !== null && !short(q['detail'])) ||
+      !short(q['subjectLabel']) ||
+      !short(q['contact'])
     ) {
       return null;
     }
+    ids.add(q['id']);
     questions.push({
       id: q['id'],
       kindLabel: q['kindLabel'],

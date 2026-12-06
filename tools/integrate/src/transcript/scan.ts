@@ -9,8 +9,12 @@
  * case, as `task_erika_prueft`, `ErikaMustermann`, `interview/jana-beispiel`) are split into
  * their letter runs and compared case-insensitively, as `prep` checks file names
  * (`namedCheck`); a derived source id `src-<12 hex>` and a segment `#T<n>` are no words. Clean: a
- * record `interviews/scans/<12 hex>.scan.json` (`analyzr-scan/1`: the files with their sha256,
- * no name) that `facts` and `bundle` require for a file's current bytes (plugin 0.1.7).
+ * record `interviews/scans/<12 hex>.scan.json` (`analyzr-scan/1`: the files with their sha256
+ * and the role file's HMAC under the workspace's key, no name; `../scan-record.ts`) that `facts`
+ * and `bundle` require for a file's current bytes (plugin 0.1.7). A record is tied to the role
+ * file it was scanned against: `prep` and `scan` delete every record of another role file
+ * ({@link pruneScanRecords}), and `scan` every record that lists a file it finds unclean, so a
+ * name listed after a scan never passes on the earlier record.
  *
  * The scan is a gate, no oracle: per file it reports only **whether** it is clean, by one code
  * (its path, its content, or unreadable), never how many strings hold a name, which field or
@@ -19,22 +23,29 @@
  * file holds a listed name, so what guards the role file is the read lock and the consultant
  * approving every run. Nothing is written on a finding.
  */
-import { createHash } from 'node:crypto';
-import { lstatSync, type Dirent } from 'node:fs';
+import { lstatSync, unlinkSync, type Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { Lexer } from 'yaml';
 
 import { isInside, resolvedPath } from '../guards.ts';
-import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
+import { readScanRecord, SCAN_RECORD_NAME, scanRecordOf, type ScanRecord } from '../scan-record.ts';
 import { decodeUtf8, parseStrictYaml } from '../yaml.ts';
 
 import { SCAN_FORMAT } from './format.ts';
+import { keyed } from './key.ts';
 import { namedCheck, type TermIndex } from './names.ts';
 import { Refusal } from './refusal.ts';
 import type { Roles } from './roles.ts';
-import { inFolder, INTERVIEWS, lexicalBelow, readOwnFile, writeOwnFile } from './workspace.ts';
+import {
+  inFolder,
+  INTERVIEWS,
+  lexicalBelow,
+  readHere,
+  readOwnFile,
+  writeOwnFile,
+} from './workspace.ts';
 
 export { SCAN_FORMAT };
 
@@ -244,27 +255,83 @@ export async function runScan(
   return { files, findings };
 }
 
+/** The scan records' folder below `interviews/`. */
+const SCANS = 'scans';
+/** Largest scan record read (bytes), as the checks read it. */
+const MAX_SCAN_RECORD_BYTES = 1024 * 1024;
+
+/**
+ * The role file's HMAC a scan record names (`roles`): HMAC-SHA256 of its text under the
+ * workspace's key, domain-separated from the transcripts' HMACs. Keyed, so the record tells
+ * nothing about the names; deterministic, so a record of the same role file keeps.
+ */
+export const rolesHmac = (key: Uint8Array, rolesText: string): string =>
+  keyed(key, `analyzr-roles/1\u0000${rolesText}`);
+
 /** The scan record's bytes and its file name (`<12 hex of its sha256>.scan.json`). */
-export function scanRecord(files: ScanResult['files']): { name: string; content: string } {
-  const content = `${JSON.stringify({ format: SCAN_FORMAT, prepVersion: TRANSCRIPT_PREP_VERSION, files }, null, 2)}\n`;
-  const hex = createHash('sha256').update(content).digest('hex').slice(0, 12);
-  return { name: `${hex}.scan.json`, content };
+export function scanRecord(
+  files: ScanResult['files'],
+  roles: string,
+): { name: string; content: string } {
+  return scanRecordOf(files, roles);
 }
 
-/** Writes the record of a clean scan into `interviews/scans/`; its path. */
+/** Writes the record of a clean scan against the role file of HMAC `roles` into `interviews/scans/`; its path. */
 export async function writeScanRecord(
   workspace: string,
   files: ScanResult['files'],
+  roles: string,
 ): Promise<string> {
-  const { name, content } = scanRecord(files);
+  const { name, content } = scanRecord(files, roles);
   // (named by its content: an existing record of that name holds the same bytes)
   await writeOwnFile(
     workspace,
-    [INTERVIEWS, 'scans'],
+    [INTERVIEWS, SCANS],
     name,
     content,
     'replace',
-    `${INTERVIEWS}/scans/${name}`,
+    `${INTERVIEWS}/${SCANS}/${name}`,
   );
-  return path.join(workspace, INTERVIEWS, 'scans', name);
+  return path.join(workspace, INTERVIEWS, SCANS, name);
+}
+
+/**
+ * Deletes every record in `interviews/scans/` that `keep` does not keep, and every file of its
+ * own named like a record that is none (`../scan-record.ts`: misnamed, edited, of another
+ * version): pinned, never through a link. An entry the checks cannot read either (a link, a hard
+ * link, a folder, too large, not readable) counts as no record there and stays. Refused
+ * `scan-record` when one cannot be deleted. Returns how many were deleted; `0` without the
+ * folder.
+ */
+export async function pruneScanRecords(
+  workspace: string,
+  keep: (record: ScanRecord) => boolean,
+): Promise<number> {
+  const removed = await inFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
+    let n = 0;
+    for (const e of await readdir('.', { withFileTypes: true })) {
+      if (!e.isFile() || !SCAN_RECORD_NAME.test(e.name)) continue;
+      const what = `${INTERVIEWS}/${SCANS}/${e.name}`;
+      let bytes: Uint8Array;
+      try {
+        bytes = (await readHere(e.name, MAX_SCAN_RECORD_BYTES, what, false)).bytes;
+      } catch (err) {
+        if (err instanceof Refusal) continue;
+        throw err;
+      }
+      const record = readScanRecord(e.name, bytes);
+      if (record !== null && keep(record)) continue;
+      try {
+        unlinkSync(e.name);
+      } catch (err) {
+        throw new Refusal(
+          'scan-record',
+          `${what} could not be removed (${(err as NodeJS.ErrnoException).code ?? 'error'}): it lists a scan that no longer holds; remove it`,
+        );
+      }
+      n++;
+    }
+    return n;
+  });
+  return removed ?? 0;
 }

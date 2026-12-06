@@ -369,7 +369,8 @@ describe('plugins/analyzr-integrate generated files', () => {
     // one rule for facts and drafts: the same readers of the prepared transcripts and leak checks
     for (const fn of [
       'function readPrepared(',
-      'function scannedFor(',
+      'function scannedFiles(',
+      'function readScanRecord(',
       'function personalDataWarnings(',
     ]) {
       expect(code, fn).toContain(fn);
@@ -444,6 +445,14 @@ describe('plugins/analyzr-integrate generated files', () => {
       expect(code, script).not.toContain('replace(/\\/+$/');
       expect(code, script).not.toContain('replace(/[\\\\/]+$/');
       expect(code, script).toContain('function stripTrailingSlashes(');
+    }
+  });
+
+  it('fold a name’s trailing dots and spaces in one backward scan, never with the quadratic regex (SEC-3)', () => {
+    for (const script of [...EXPORT_LISTERS, 'transcript-prep.mjs']) {
+      const code = fresh.files.get(`${PLUGIN_DIR}/scripts/${script}`) ?? '';
+      expect(code, script).toContain('function foldedName(');
+      expect(code, script).not.toContain('[. ]+$/');
     }
   });
 

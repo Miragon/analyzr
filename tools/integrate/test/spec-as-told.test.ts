@@ -13,6 +13,7 @@ import {
   ExcerptCheck,
   holdsMaskToken,
   maskTokens,
+  segmentWordsOf,
   wordsOf,
 } from '../src/interview/leaks.ts';
 import type { PreparedSegment } from '../src/interview/sources.ts';
@@ -70,10 +71,30 @@ describe('the excerpt rule', () => {
       'strasse',
       'strasse',
     ]);
+    // a segment's own mask tokens are no words; any other bracket is punctuation, on both sides
+    const tokens = maskTokens([{ tokens: ['[Inventurleitung]'] }]);
+    expect(segmentWordsOf('Dort schaut sich [Inventurleitung] die Werte an', tokens)).toEqual([
+      'dort',
+      'schaut',
+      'sich',
+      'die',
+      'werte',
+      'an',
+    ]);
+    expect(segmentWordsOf('Dort [Anm.: schaut sich] die Werte an', tokens)).toEqual([
+      'dort',
+      'anm',
+      'schaut',
+      'sich',
+      'die',
+      'werte',
+      'an',
+    ]);
     expect(wordsOf('Dort schaut sich [Inventurleitung] die Werte an')).toEqual([
       'dort',
       'schaut',
       'sich',
+      'inventurleitung',
       'die',
       'werte',
       'an',
@@ -143,8 +164,9 @@ describe('the seam to the readers of interviews/ (InterviewSources)', () => {
       },
       fake,
     );
+    // (the excerpt stands in src-2, which the draft does not name in from: refused, no segment)
     expect(problems.map((p) => [p.path, p.code, p.at])).toEqual([
-      ['processes[0].documentation', 'excerpt', 'src-2#T2'],
+      ['processes[0].documentation', 'excerpt', undefined],
       ['processes[0].nodes[1].name', 'mask-token', undefined],
     ]);
     // each source read once; a folder without a prepared transcript is no source

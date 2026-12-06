@@ -26,9 +26,9 @@ import {
   type SheetQuestion,
 } from '../src/interview/answers-csv.ts';
 import { citationsOf, readFacts, statementCount, textsOf } from '../src/interview/facts.ts';
-import { readGuideRecord } from '../src/interview/guide.ts';
+import { GUIDE_RECORD_LIMITS, readGuideRecord } from '../src/interview/guide.ts';
 import { escapeMarkdown } from '../src/interview/server-rules.ts';
-import { renderSheet } from '../src/interview/sheet.ts';
+import { oneLine, renderSheet } from '../src/interview/sheet.ts';
 import { ANALYZR_INTERVIEW_VERSION } from '../src/version.ts';
 
 import {
@@ -83,6 +83,7 @@ interface FactsOut {
   answers?: number;
   sheet?: { path: string; sha256: string } | null;
   answersCsv?: { path: string; sha256: string; rows: number } | null;
+  removed?: string[];
 }
 
 type Workspace = Awaited<ReturnType<typeof factsWorkspace>>;
@@ -238,6 +239,7 @@ describe('the golden facts', () => {
               sha256: sha256(csv),
               rows: facts.answers.length,
             },
+      removed: [],
       errors: [],
       warnings: [],
     });
@@ -680,7 +682,11 @@ describe('the checks against the workspace', () => {
       ),
     );
     expect(codes(r.out)).toEqual(['processes[1].handovers[0].text excerpt']);
-    expect(r.out.errors[0]?.message).toContain(`${NOTES_SOURCE}#T3`);
+    // (refused, but never named: no pointer to a transcript the file does not cite, P3)
+    expect(r.out.errors[0]?.message).toBe(
+      'repeats 8 or more words of a prepared transcript this file does not cite word for word: summarise it in your own words',
+    );
+    expect(r.stdout).not.toContain(NOTES_SOURCE);
     nothingWritten(r.w);
     // seven words are no excerpt
     r = await check(
@@ -733,5 +739,226 @@ describe('the sheet', () => {
     expect(escapeMarkdown(text)).not.toBe(text);
     expect(sheet).toContain(`1. Disposition: ${escapeMarkdown(text)}\n`);
     expect(sheet).not.toMatch(/(?<!\\)<b>/u);
+  });
+});
+
+describe('the review of S6 step 4', () => {
+  it('refuses an excerpt in square brackets, whole or in chunks, in a statement and an answer (P1, SEC-2)', async () => {
+    // T4 inside one bracket
+    let r = await check(
+      swap(
+        'text: Ein Lieferavis der Spedition, in der Regel am Tag vor der Anlieferung.',
+        'text: "Laut Gespräch: [Die Spedition schickt uns vor jeder Lieferung ein Lieferavis, meistens am Vortag bis 16 Uhr.]"',
+      ),
+    );
+    expect(codes(r.out)).toEqual(['processes[0].trigger[0].text excerpt']);
+    expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T4`);
+    nothingWritten(r.w);
+    // T6 in bracketed chunks of fewer than eight words each
+    r = await check(
+      swap(
+        'text: Kontrolliert die Ware schon an der Rampe, bevor sie eingelagert wird.',
+        'text: "[wir prüfen die Ware] [direkt an der Rampe,] [noch bevor wir einlagern]."',
+      ),
+    );
+    expect(codes(r.out)).toEqual(['processes[0].steps[1].text excerpt']);
+    // T8 in an answer, which the CSV would carry to analyzr
+    r = await check(
+      swap(
+        'text: Die Spedition ist ein externer Partner. Ihr Avis kommt am Vortag per E-Mail bei der Disposition an.',
+        'text: "Die Lagerleitung sagte: [Für Schäden überweist die Buchhaltung an die Spedition, auf die IBAN]"',
+      ),
+    );
+    expect(codes(r.out)).toEqual(['answers[0].text excerpt']);
+    nothingWritten(r.w);
+    expect(secretsIn(r.stdout + r.stderr)).toEqual([]);
+  });
+
+  it('refuses a copy of a bracketed remark of eight or more words in the minutes, without its brackets (P1)', async () => {
+    const w = await factsWorkspace();
+    const notes = path.join(w.ws, 'transcripts', 'notes', '2026-10-29-versand.txt');
+    await writeFile(
+      notes,
+      'Gespräch Versand, 29.10.2026 (eigene Mitschrift)\n\nAblauf Versand: Die Kommissionierung meldet fertige Paletten an den Versand. [Anm.: Die Freigabe der Touren ist seit Jahren ungeregelt und niemand fühlt sich zuständig]\n',
+    );
+    const id = 'src-2026-10-29-01';
+    const prepared = await transcriptPrep([
+      'prep',
+      notes,
+      '--workspace',
+      w.ws,
+      '--format',
+      'notes',
+      '--source-id',
+      id,
+    ]);
+    expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+    const segment = (
+      JSON.parse(await readFile(path.join(w.interviews, id, 'transcript.json'), 'utf8')) as {
+        segments: { id: string; text: string }[];
+      }
+    ).segments.find((s) => s.text.includes('[Anm.:'));
+    expect(segment).toBeDefined();
+    const text = [
+      'format: analyzr-interview-facts/1',
+      'date: 2026-10-29',
+      'interviewee: Versand',
+      `sources: [${id}]`,
+      'processes:',
+      '  - name: Versand',
+      '    open:',
+      '      - text: Die Freigabe der Touren ist seit Jahren ungeregelt und niemand fühlt sich zuständig.',
+      `        cites: [src:${id}#${segment?.id ?? ''}]`,
+      '',
+    ].join('\n');
+    const file = await placeFacts(w.ws, '2026-10-29-versand', { text, scan: 'none' });
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
+    expect(scan.json, scan.stdout).toMatchObject({ clean: true });
+    const r = await runFacts(w.ws, file);
+    expect(codes(r.out)).toEqual(['processes[0].open[0].text excerpt']);
+    expect(r.out.errors[0]?.message).toContain(`${id}#${segment?.id ?? ''}`);
+    nothingWritten(w);
+  });
+
+  it('refuses the facts once a name is listed after their scan: the next scan or prep deletes the record (SEC-1)', async () => {
+    const named = swap(
+      'text: Die Spedition ist ein externer Partner.',
+      'text: Die Spedition (Herr Kowalczyk) ist ein externer Partner.',
+    );
+    const listName = async (ws: string) => {
+      const roles = path.join(ws, 'transcripts', 'roles.yaml');
+      await writeFile(
+        roles,
+        swap(
+          '  - { name: Jana Beispiel, role: Inventurleitung }\n',
+          '  - { name: Jana Beispiel, role: Inventurleitung }\n  - { name: Kowalczyk, role: Spedition }\n',
+        )(await readFile(roles, 'utf8')),
+      );
+    };
+    for (const then of ['scan', 'prep'] as const) {
+      const w = await factsWorkspace();
+      const file = await placeFacts(w.ws, GOLDEN, {
+        text: named(await goldenText()),
+        scan: 'none',
+      });
+      // clean against the role file as it is
+      expect((await transcriptPrep(['scan', '--workspace', w.ws, file])).json).toMatchObject({
+        clean: true,
+      });
+      await listName(w.ws);
+      if (then === 'scan') {
+        const again = await transcriptPrep(['scan', '--workspace', w.ws, file]);
+        expect(again.json, then).toMatchObject({ clean: false });
+      } else {
+        const again = await transcriptPrep([
+          'prep',
+          path.join(w.ws, 'transcripts', '2026-10-27-lager.vtt'),
+          '--workspace',
+          w.ws,
+          '--source-id',
+          SOURCE,
+        ]);
+        expect(again.json, again.stdout + again.stderr).toMatchObject({ sourceId: SOURCE });
+      }
+      expect(await readdir(path.join(w.interviews, 'scans')), then).toEqual([]);
+      const r = await runFacts(w.ws, file);
+      expect(codes(r.out), then).toEqual([' not-scanned']);
+      expect(r.out.errors[0]?.message).toContain('the role file');
+      nothingWritten(w);
+    }
+  });
+
+  it('removes the answer sheet of an earlier run whose answers the facts no longer hold, only with --replace (SPEC-3)', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const file = await placeFacts(w.ws, GOLDEN);
+    expect((await runFacts(w.ws, file)).out.answersCsv?.rows).toBe(2);
+    const csv = path.join(w.interviews, 'answers', `${GOLDEN}.csv`);
+    expect(existsSync(csv)).toBe(true);
+    // the interviewee withdrew the answers: the facts without guide and answers
+    const text = await goldenText();
+    await placeFacts(w.ws, GOLDEN, {
+      text: text
+        .replace(`guide: ${FACTS_GUIDE}\n`, '')
+        .slice(0, text.replace(`guide: ${FACTS_GUIDE}\n`, '').indexOf('answers:\n')),
+    });
+    // without --replace: refused, nothing changed
+    const kept = await runFacts(w.ws, file);
+    expect(codes(kept.out)).toEqual([' exists']);
+    expect(existsSync(csv)).toBe(true);
+    const r = await runFacts(w.ws, file, '--replace');
+    expect(r, r.stdout).toMatchObject({ code: 0 });
+    expect(r.out).toMatchObject({
+      written: true,
+      answersCsv: null,
+      removed: [`interviews/answers/${GOLDEN}.csv`],
+    });
+    expect(existsSync(csv)).toBe(false);
+    // only the file of this facts file: nothing else of interviews/answers/ goes
+    await writeFile(path.join(w.interviews, 'answers', 'other.csv'), 'x\n');
+    const again = await runFacts(w.ws, file, '--replace');
+    expect(again.out.removed).toEqual([]);
+    expect(await readdir(path.join(w.interviews, 'answers'))).toEqual(['other.csv']);
+  });
+
+  it('says which letters a facts file name takes, as the Desktop prompt asks for them (SPEC-5)', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const file = await placeFacts(w.ws, '2026-10-27-geschäftsführung', {
+      text: await goldenText(),
+    });
+    const r = await runFacts(w.ws, file);
+    expect(codes(r.out)).toEqual([' facts-outside']);
+    expect(r.out.errors[0]?.message).toContain('ASCII letters a-z and A-Z');
+    expect(r.out.errors[0]?.message).toContain('no umlaut');
+    expect(r.out.errors[0]?.message).not.toContain('geschäftsführung');
+  });
+
+  it('reads the guide record in linear time: a long run of spaces in a question, many questions (SEC-4)', async () => {
+    const record = JSON.parse(
+      await readFile(path.join(GUIDE_GOLDENS, `${FACTS_GUIDE}.guide.json`), 'utf8'),
+    ) as { questions: Record<string, unknown>[] };
+    const [first] = record.questions;
+    if (first === undefined) throw new Error('no question');
+    // the sheet's heading: one line, linear (the old regex took seconds on 100,000 spaces)
+    let started = performance.now();
+    expect(oneLine(`Frage${' '.repeat(1_000_000)}x\n\n  weiter  `)).toBe(
+      `Frage${' '.repeat(1_000_000)}x weiter`,
+    );
+    expect(performance.now() - started).toBeLessThan(500);
+    // many questions up to the cap (an id looked up in a set), and over it
+    const filler = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        ...first,
+        id: `q-${i.toString(16).padStart(16, '0')}`,
+        text: 'Wer gibt frei?'.padEnd(1500, ' x'),
+      }));
+    const big = JSON.stringify({ ...record, questions: filler(GUIDE_RECORD_LIMITS.questions) });
+    expect(big.length).toBeGreaterThan(15 * 1024 * 1024);
+    started = performance.now();
+    expect(readGuideRecord(big)?.questions).toHaveLength(GUIDE_RECORD_LIMITS.questions);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(
+      readGuideRecord(
+        JSON.stringify({ ...record, questions: filler(GUIDE_RECORD_LIMITS.questions + 1) }),
+      ),
+    ).toBeNull();
+    const long = { ...first, text: 'x'.repeat(GUIDE_RECORD_LIMITS.textChars + 1) };
+    expect(readGuideRecord(JSON.stringify({ ...record, questions: [long] }))).toBeNull();
+    // the CLI on a record with a megabyte of spaces in a question: refused at once
+    const w = await factsWorkspace({ transcripts: false });
+    const file = await placeFacts(w.ws, GOLDEN);
+    const spaced = {
+      ...record,
+      questions: record.questions.map((q) =>
+        q === first ? { ...q, text: `${String(q['text'])}${' '.repeat(1_000_000)}x` } : q,
+      ),
+    };
+    await writeFile(
+      path.join(w.guides, `${FACTS_GUIDE}.guide.json`),
+      `${JSON.stringify(spaced, null, 2)}\n`,
+    );
+    started = performance.now();
+    const r = await runFacts(w.ws, file);
+    expect(codes(r.out)).toEqual(['guide guide-invalid']);
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 });

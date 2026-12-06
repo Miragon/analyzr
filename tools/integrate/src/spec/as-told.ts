@@ -7,7 +7,9 @@
  * - every spec in it is as-told (`mixed`), planned in the system `interview` (`system`), each
  *   at the key `interview/<process>` (`key`): one draft per process, which a later interview
  *   of the same process updates (the agent merges it into the draft it read over analyzr-lesen,
- *   and `from` lists every source);
+ *   and `from` lists every source). The system `interview` and the keys `interview/…` take
+ *   as-told drafts only (`not-as-told`), so no spec reaches them past these checks by declaring
+ *   another kind;
  * - no draft has a tool id or link (`external-id`), each names the model the agent runs as
  *   (`llm-model`) and the prepared transcripts it comes from (`from-empty`; `from-id`: an id
  *   transcript-prep writes; `unknown-source`: `interviews/<id>/` holds no prepared transcript of
@@ -19,8 +21,14 @@
  *   transcript, cited or not (`excerpt`); a prepared transcript that cannot be read refuses the
  *   folder (`source-unreadable`), since nothing could be compared with it.
  *
- * A problem names the spec, the YAML path, the code and, for a source or an excerpt, the source
- * id or the segment (`src-…#T12`): never a value of the draft or a word of a transcript. What is
+ * Every other spec the agent wrote (reconstructed from pictures, in any system) passes the
+ * transcript checks alone when the workspace holds prepared transcripts
+ * ({@link transcriptLeakProblems}: no mask token, no excerpt), so a draft from an interview
+ * declared `reconstructed` takes no way round them.
+ *
+ * A problem names the spec, the YAML path, the code and, for a source or an excerpt of a source
+ * the draft names in `from`, the source id or the segment (`src-…#T12`; an excerpt of another
+ * transcript names none): never a value of the draft or a word of a transcript. What is
  * read lies below the workspace's `interviews/` only, through {@link InterviewSources}: by default
  * the readers `analyzr-interview.mjs facts` uses (`../interview/sources.ts`, the pinned walk),
  * and the leak checks are the facts check's too (`../interview/leaks.ts`).
@@ -28,12 +36,19 @@
 import path from 'node:path';
 
 import { resolvedPath } from '../guards.ts';
-import { contactDataIn, ExcerptCheck, holdsMaskToken, maskTokens } from '../interview/leaks.ts';
+import {
+  contactDataIn,
+  ExcerptCheck,
+  holdsMaskToken,
+  maskTokens,
+  sourceOf,
+} from '../interview/leaks.ts';
 import {
   INTERVIEWS,
   preparedSourceIds,
   readPrepared,
-  scannedFor,
+  scannedFiles,
+  scannedKey,
   type PreparedSource,
 } from '../interview/sources.ts';
 import { isOwnSourceId } from '../transcript/format.ts';
@@ -75,23 +90,22 @@ function notPrepared(err: unknown): NotPrepared {
 
 /**
  * The readers of `../interview/sources.ts` (the pinned walk below `interviews/` that `facts`
- * uses). What they refuse counts as no source or no record: anything else refuses the folder.
+ * uses; the scan records read once for all drafts). What they refuse counts as no source or no
+ * record: anything else refuses the folder.
  */
 export const LOCAL_SOURCES: InterviewSources = {
   prepared: (workspace, sourceId) => readPrepared(workspace, sourceId).catch(notPrepared),
   preparedIds: (workspace) => preparedSourceIds(workspace).catch(() => 'unreadable' as const),
   scanned: async (workspace, files) => {
-    const out: boolean[] = [];
-    for (const f of files) {
-      out.push(await scannedFor(workspace, f.file, f.sha256).catch(() => false));
-    }
-    return out;
+    const listed = await scannedFiles(workspace).catch(() => new Set<string>());
+    return files.map((f) => listed.has(scannedKey(f.file, f.sha256)));
   },
 };
 
 export type AsToldCode =
   | 'mixed'
   | 'system'
+  | 'not-as-told'
   | 'workspace'
   | 'key'
   | 'external-id'
@@ -140,11 +154,43 @@ export function isInterviewKey(key: string): boolean {
   return rest !== '' && !rest.includes('/');
 }
 
-/** The problems of the folder as a whole: other specs beside the drafts, another system. */
-function folderProblems(files: readonly AsToldFile[], system: string): AsToldProblem[] {
+/** Whether `key` lies below the drafts' prefix (`interview/…`, at any depth). */
+const belowInterview = (key: string): boolean => key.startsWith(`${AS_TOLD_PREFIX}/`);
+
+/**
+ * Whether a folder takes the as-told checks: it holds as-told drafts, or it is planned in the
+ * system `interview` or at a key `interview/…`, which take as-told drafts only.
+ */
+export function isInterviewFolder(
+  files: readonly AsToldFile[],
+  system: string,
+  planned: readonly PlannedKey[],
+): boolean {
+  return (
+    files.some(isAsTold) || system === AS_TOLD_SYSTEM || planned.some((p) => belowInterview(p.key))
+  );
+}
+
+/**
+ * The problems of the folder as a whole: other specs beside the drafts, another system; and
+ * each spec that is no as-told draft where only drafts go (the system `interview`, a key
+ * `interview/…`).
+ */
+function folderProblems(
+  files: readonly AsToldFile[],
+  system: string,
+  keys: ReadonlyMap<string, string>,
+): AsToldProblem[] {
+  const drafts = files.some(isAsTold);
+  const others = files.filter((f) => !isAsTold(f));
   return [
-    ...(files.some((f) => !isAsTold(f)) ? [{ spec: null, path: '', code: 'mixed' as const }] : []),
-    ...(system === AS_TOLD_SYSTEM ? [] : [{ spec: null, path: '', code: 'system' as const }]),
+    ...(drafts && others.length > 0 ? [{ spec: null, path: '', code: 'mixed' as const }] : []),
+    ...(drafts && system !== AS_TOLD_SYSTEM
+      ? [{ spec: null, path: '', code: 'system' as const }]
+      : []),
+    ...others
+      .filter((f) => system === AS_TOLD_SYSTEM || belowInterview(keys.get(f.file) ?? ''))
+      .map((f) => ({ spec: f.file, path: 'derived.kind', code: 'not-as-told' as const })),
   ];
 }
 
@@ -159,17 +205,18 @@ function keyProblems(f: AsToldFile, keys: ReadonlyMap<string, string>): AsToldPr
 /**
  * What `plan` refuses in a folder with as-told drafts, before `--write` fixes the system's key
  * rule: other specs beside them, a system other than `interview`, a key other than
- * `interview/<process>`. `[]` for a folder without drafts.
+ * `interview/<process>`; and in the system `interview` or at a key `interview/…`, any spec that
+ * is no as-told draft. `[]` for any other folder.
  */
 export function asToldPlanProblems(
   files: readonly AsToldFile[],
   system: string,
   planned: readonly PlannedKey[],
 ): AsToldProblem[] {
-  if (!files.some(isAsTold)) return [];
+  if (!isInterviewFolder(files, system, planned)) return [];
   const keys = new Map(planned.map((p) => [p.spec, p.key]));
   return [
-    ...folderProblems(files, system),
+    ...folderProblems(files, system, keys),
     ...files.filter(isAsTold).flatMap((f) => keyProblems(f, keys)),
   ];
 }
@@ -199,9 +246,9 @@ export async function asToldBundleProblems(
   options: { workspace?: string | undefined; system: string; planned: readonly PlannedKey[] },
   sources: InterviewSources = LOCAL_SOURCES,
 ): Promise<AsToldProblem[]> {
-  const folder = folderProblems(files, options.system);
-  if (options.workspace === undefined) folder.push({ spec: null, path: '', code: 'workspace' });
   const keys = new Map(options.planned.map((p) => [p.spec, p.key]));
+  const folder = folderProblems(files, options.system, keys);
+  if (options.workspace === undefined) folder.push({ spec: null, path: '', code: 'workspace' });
   const drafts = files.flatMap((f) =>
     f.spec !== null && f.spec.derived !== null && isAsTold(f)
       ? [{ ...f, spec: f.spec, derived: f.spec.derived }]
@@ -255,11 +302,43 @@ export async function asToldBundleProblems(
       add({ spec: d.file, path: '', code: 'not-scanned' });
   });
 
-  // the drafts' strings against every prepared transcript, read one at a time (the excerpt
-  // check keys a text by its index: the same YAML path stands in every draft)
-  const texts = drafts.flatMap((d) =>
+  // the drafts' strings against every prepared transcript, read one at a time
+  const compared = await compareWithTranscripts(
+    drafts.map((d) => ({ file: d.file, spec: d.spec, from: d.derived.from })),
+    workspace,
+    sources,
+    { named, contactData: true },
+  );
+  for (const p of compared.problems) if (p.spec !== null) add({ ...p, spec: p.spec });
+  return result(compared.unreadable);
+}
+
+/** A spec with the source ids it names (`derived.from`; none for a spec that is no draft). */
+interface ComparedSpec {
+  file: string;
+  spec: Spec;
+  from: readonly string[];
+}
+
+/**
+ * The strings of `specs` against every prepared transcript below the workspace's `interviews/`,
+ * read one at a time (`named`: those already read): per string in order its contact data (with
+ * `contactData`), a mask token of any source and an excerpt, each problem with the spec and its
+ * YAML path, an excerpt's segment only when the spec names its source in `from`; and the sources
+ * that cannot be read (`source-unreadable`).
+ */
+async function compareWithTranscripts(
+  specs: readonly ComparedSpec[],
+  workspace: string,
+  sources: InterviewSources,
+  options: { named?: ReadonlyMap<string, PreparedSource | NotPrepared>; contactData: boolean },
+): Promise<{ problems: AsToldProblem[]; unreadable: AsToldProblem[] }> {
+  const named = options.named ?? new Map<string, PreparedSource | NotPrepared>();
+  // (the excerpt check keys a text by its index: the same YAML path stands in every spec)
+  const texts = specs.flatMap((d) =>
     stringsOf(d.spec).map(([at, text]) => ({ spec: d.file, path: at, text })),
   );
+  const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
   const excerpts = new ExcerptCheck(texts.map((t, i) => ({ path: String(i), text: t.text })));
   const tokenLists: { tokens: readonly string[] }[] = [];
   const compare = (source: PreparedSource) => {
@@ -284,15 +363,46 @@ export async function asToldBundleProblems(
     if (typeof source !== 'string' && (ids === 'unreadable' || !ids.includes(id))) compare(source);
   }
   const tokens = maskTokens(tokenLists);
+  const problems: AsToldProblem[] = [];
   texts.forEach((t, i) => {
-    if (contactDataIn(t.text).length > 0) {
-      add({ spec: t.spec, path: t.path, code: 'contact-data' });
+    if (options.contactData && contactDataIn(t.text).length > 0) {
+      problems.push({ spec: t.spec, path: t.path, code: 'contact-data' });
     }
-    if (holdsMaskToken(t.text, tokens)) add({ spec: t.spec, path: t.path, code: 'mask-token' });
+    if (holdsMaskToken(t.text, tokens)) {
+      problems.push({ spec: t.spec, path: t.path, code: 'mask-token' });
+    }
     const at = excerpts.found.get(String(i));
-    if (at !== undefined) add({ spec: t.spec, path: t.path, code: 'excerpt', at });
+    if (at !== undefined) {
+      // the segment only of a source the spec names: never a pointer to another transcript
+      const cited = fromOf.get(t.spec)?.has(sourceOf(at)) === true;
+      problems.push({ spec: t.spec, path: t.path, code: 'excerpt', ...(cited ? { at } : {}) });
+    }
   });
-  return result(unreadable);
+  return { problems, unreadable };
+}
+
+/**
+ * The transcript checks of the specs the agent wrote that are no as-told drafts (reconstructed
+ * from pictures, in any system other than `interview`): when the workspace's `interviews/` holds
+ * prepared transcripts, no string of them may hold a mask token of one (`mask-token`) or 8 or
+ * more words in a row of a segment (`excerpt`, naming no segment); a prepared transcript that
+ * cannot be read refuses (`source-unreadable`). Contact data stays theirs to judge (a picture may
+ * show a team's mailbox). `[]` without prepared transcripts.
+ */
+export async function transcriptLeakProblems(
+  files: readonly AsToldFile[],
+  workspace: string,
+  sources: InterviewSources = LOCAL_SOURCES,
+): Promise<AsToldProblem[]> {
+  const specs = files.flatMap((f) =>
+    f.spec === null ? [] : [{ file: f.file, spec: f.spec, from: [] }],
+  );
+  if (specs.length === 0) return [];
+  const resolved = resolvedPath(workspace);
+  const ids = await sources.preparedIds(resolved);
+  if (ids !== 'unreadable' && ids.length === 0) return [];
+  const compared = await compareWithTranscripts(specs, resolved, sources, { contactData: false });
+  return [...compared.problems, ...compared.unreadable];
 }
 
 /** What each code asks for (English, for the agent; no value of the draft). */
@@ -311,13 +421,15 @@ const HINTS: Readonly<Record<AsToldCode, (p: AsToldProblem) => string>> = {
   'from-id': () => 'not a source id transcript-prep writes (src-<hex>)',
   'unknown-source': (p) =>
     `${INTERVIEWS}/${p.at ?? ''}/ holds no prepared transcript of that id (transcript.json and prep.json of transcript-prep, no link)`,
+  'not-as-told': () =>
+    `the system ${AS_TOLD_SYSTEM} and the keys ${AS_TOLD_PREFIX}/… take as-told drafts only (derived.kind as-told with from, checked against the prepared transcripts): plan any other spec in another system`,
   'not-scanned': () =>
-    'no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it, then bundle again',
+    'no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it (again after every change of the spec or the role file), then bundle again',
   'contact-data': () => 'holds contact data (an e-mail address, a phone number or an IBAN)',
   'mask-token': () =>
     'holds a mask token of a prepared transcript ([Person], [Telefon], a role in brackets): write roles, in your own words',
   excerpt: (p) =>
-    `8 or more words in a row as in ${p.at ?? 'a prepared transcript'}: summarise in your own words, never quote a transcript`,
+    `8 or more words in a row as in ${p.at ?? 'a prepared transcript it does not name in derived.from'}: summarise in your own words, never quote a transcript`,
   'source-unreadable': (p) =>
     `${INTERVIEWS}/${p.at === undefined ? '' : `${p.at}/`} cannot be read as transcript-prep wrote it (a link, too large, or no analyzr-transcript/1 of its id), so nothing can be compared with it: prepare that transcript again or remove the folder`,
 };
@@ -328,10 +440,14 @@ export function problemLine(p: AsToldProblem): string {
   return `${where === '' ? '' : `${where}: `}${p.code} (${HINTS[p.code](p)})`;
 }
 
-/** The message of a refusal: how many problems and the first of them. */
-export function asToldMessage(problems: readonly AsToldProblem[], max = 8): string {
+/** The message of a refusal: how many problems and the first of them (`checks` names whose). */
+export function asToldMessage(
+  problems: readonly AsToldProblem[],
+  max = 8,
+  checks = 'the as-told checks',
+): string {
   const n = problems.length;
-  return `the as-told checks refused ${n === 1 ? '1 problem' : `${n} problems`}: ${problems
+  return `${checks} refused ${n === 1 ? '1 problem' : `${n} problems`}: ${problems
     .slice(0, max)
     .map(problemLine)
     .join('; ')}${n > max ? '; …' : ''}`;

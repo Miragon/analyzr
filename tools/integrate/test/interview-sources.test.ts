@@ -19,6 +19,7 @@ import {
   holdsMaskToken,
   leakProblems,
   maskTokens,
+  segmentWordsOf,
   wordsOf,
 } from '../src/interview/leaks.ts';
 import {
@@ -37,7 +38,12 @@ import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 
 import { d7Problems, factsWorkspace, writeScan } from './interview-support.ts';
 import { PACKAGE_ROOT, tempDir } from './support.ts';
-import { PREPARED_GOLDENS, secretsIn, transcriptPrep } from './transcript-support.ts';
+import {
+  FIXTURE_ROLES_HMAC,
+  PREPARED_GOLDENS,
+  secretsIn,
+  transcriptPrep,
+} from './transcript-support.ts';
 
 const LAGER = 'src-2026-10-27-01';
 const NOTES = 'src-2026-10-28-01';
@@ -303,18 +309,22 @@ describe('the records of clean scans', () => {
     const scans = path.join(w.interviews, 'scans');
     await mkdir(scans, { recursive: true });
     const files = [{ path: FILE, sha256: sha }];
-    const { name, content } = scanRecord(files);
+    const { name, content } = scanRecord(files, FIXTURE_ROLES_HMAC);
     const hex = (text: string) =>
       `${createHash('sha256').update(text).digest('hex').slice(0, 12)}.scan.json`;
     // renamed: its name is not its content's sha256
     await writeFile(path.join(scans, 'aaaaaaaaaaaa.scan.json'), content);
     expect(await scannedFor(w.ws, FILE, sha)).toBe(false);
     // hand-written: named right, but not the bytes scan writes (spacing, a field more, a BOM)
+    const { roles: _roles, ...withoutRoles } = JSON.parse(content) as Record<string, unknown>;
     for (const text of [
       JSON.stringify(JSON.parse(content)),
       `${JSON.stringify({ ...(JSON.parse(content) as object), note: 'ok' }, null, 2)}\n`,
       `\uFEFF${content}`,
       content.replace(TRANSCRIPT_PREP_VERSION, '0.1.0'),
+      // the record of 0.1.7's first build, without the role file's HMAC
+      `${JSON.stringify(withoutRoles, null, 2)}\n`,
+      content.replace(FIXTURE_ROLES_HMAC, 'x'.repeat(64)),
     ]) {
       await writeFile(path.join(scans, hex(text)), text);
       expect(await scannedFor(w.ws, FILE, sha), text.slice(0, 40)).toBe(false);
@@ -405,10 +415,19 @@ describe('the leak checks', () => {
     expect(
       check('Lieferavis, meistens am Vortag bis 16 Uhr. Ansprechpartner dort ist erreichbar'),
     ).toBe(`${LAGER}#T4`);
-    expect(wordsOf('ist [Person], erreichbar unter [Telefon].')).toEqual([
+    // a segment's own tokens are dropped; in the agent's text brackets are punctuation (a token
+    // there is refused as mask-token on its own)
+    expect(segmentWordsOf('ist [Person], erreichbar unter [Telefon].', maskTokens([]))).toEqual([
       'ist',
       'erreichbar',
       'unter',
+    ]);
+    expect(wordsOf('ist [Person], erreichbar unter [Telefon].')).toEqual([
+      'ist',
+      'person',
+      'erreichbar',
+      'unter',
+      'telefon',
     ]);
     // an omitted segment is never compared (its text is not in the transcript any more)
     const omitted = source(['eins zwei drei vier fünf sechs sieben acht', { omitted: 'x' }]);
@@ -418,6 +437,48 @@ describe('the leak checks', () => {
     ]);
     c.visit(omitted);
     expect([...c.found]).toEqual([['a', 'src-ab12#T1']]);
+  });
+
+  it('compare bracketed text of a segment like any other, and drop only its own mask tokens (P1)', () => {
+    // a consultant's remark in minutes, copied without its brackets
+    const minutes = source(
+      [
+        'Frau Beispiel prüft die Ware. [Anm.: die Zählung am Stichtag dauert in der Regel zwei volle Tage] Danach Rückmeldung.',
+        'Rückfrage an [Lagerleitung], dann weiter mit der Inventur im Hochregal.',
+      ],
+      ['[Lagerleitung]'],
+    );
+    const check = (text: string) => {
+      const c = new ExcerptCheck([{ path: 'p', text }]);
+      c.visit(minutes);
+      return c.found.get('p') ?? null;
+    };
+    expect(check('Anm. die Zählung am Stichtag dauert in der Regel zwei Tage')).toBe('src-ab12#T1');
+    expect(check('[die Zählung am Stichtag] [dauert in der Regel]')).toBe('src-ab12#T1');
+    // the source's own token is dropped: the run reaches across it
+    expect(check('Rückfrage an, dann weiter mit der Inventur im Hochregal')).toBe('src-ab12#T2');
+    expect(
+      segmentWordsOf('[Anm.: zwei Tage] an [Lagerleitung] [Person]', maskTokens([minutes])),
+    ).toEqual(['anm', 'zwei', 'tage', 'an']);
+  });
+
+  it('stay linear however often the texts and the segments repeat a run (P4, SEC-5)', () => {
+    const run = Array.from({ length: EXCERPT_WORDS }, () => 'lager').join(' ');
+    // many texts sharing one run, and a text whose runs never match
+    const texts = Array.from({ length: 40_000 }, (_, i) => ({
+      path: `answers[${i}].text`,
+      text: run,
+    }));
+    texts.push({ path: 'answers[40000].text', text: 'eins zwei drei vier fünf sechs sieben acht' });
+    const started = performance.now();
+    const c = new ExcerptCheck(texts);
+    // a segment of 500,000 words that repeats the run throughout
+    c.visit(source([Array.from({ length: 500_000 }, () => 'lager').join(' ')]));
+    c.visit(source([`${run} `.repeat(50_000)]));
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(c.found.size).toBe(40_000);
+    expect(c.found.get('answers[0].text')).toBe('src-ab12#T1');
+    expect(c.found.has('answers[40000].text')).toBe(false);
   });
 
   it('report each text by its path and code, the excerpt by its segment, never the words', async () => {
@@ -435,7 +496,7 @@ describe('the leak checks', () => {
     ];
     const excerpts = new ExcerptCheck(texts);
     for (const s of sources) excerpts.visit(s);
-    const problems = leakProblems(texts, maskTokens(sources), excerpts);
+    const problems = leakProblems(texts, maskTokens(sources), excerpts, new Set([LAGER]));
     expect(problems.map((p) => [p.path, p.code])).toEqual([
       ['processes[0].steps[1].text', 'contact-data'],
       ['processes[0].steps[2].text', 'mask-token'],

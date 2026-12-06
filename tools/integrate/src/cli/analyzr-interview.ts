@@ -8,7 +8,7 @@
 // network, environment or clock. Bundled into the plugin as scripts/analyzr-interview.mjs since
 // plugin 0.1.6; the tests also run it from source (node tools/integrate/src/cli/analyzr-interview.ts).
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, type Stats } from 'node:fs';
+import { existsSync, lstatSync, unlinkSync, type Stats } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -101,8 +101,10 @@ facts   checks your facts file <dir>/interviews/facts/<name>.facts.yaml
         prepared transcript interviews/<sourceId>/; sources lists exactly the sources
         cited; every answer id is a question of the guide's record; no text holds
         contact data, a mask token or eight words of a prepared transcript. It prints
-        the files written (relative to <dir>) with their sha256. Exit 1 with "errors"
-        (a field path and a code each, never a value): nothing is written.
+        the files written (relative to <dir>) with their sha256, and in "removed" an
+        answer sheet of an earlier run that --replace removed because the facts no
+        longer hold answers. Exit 1 with "errors" (a field path and a code each, never
+        a value): nothing is written.
 
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate analyzr-interview ${ANALYZR_INTERVIEW_VERSION}
@@ -523,8 +525,9 @@ async function checkAgainstWorkspace(
       });
     } else if (record !== null) {
       questions = record.questions;
+      const asked = new Set(questions.map((q) => q.id));
       for (const a of facts.answers) {
-        if (!questions.some((q) => q.id === a.id)) {
+        if (!asked.has(a.id)) {
           errors.push({
             path: `${a.path}.id`,
             code: 'unknown-question',
@@ -599,7 +602,8 @@ async function checkAgainstWorkspace(
       });
     }
   });
-  errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts));
+  // (an excerpt names its segment only for a source the file cites)
+  errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts, wanted));
   return { errors, questions };
 }
 
@@ -637,7 +641,7 @@ async function factsCommand(argv: readonly string[]): Promise<void> {
           path: '',
           code: 'facts-outside',
           message:
-            "the facts file lies directly in the workspace's interviews/facts/, named <name>.facts.yaml (letters, digits, ., _ and -), by its own path",
+            "the facts file lies directly in the workspace's interviews/facts/, named <name>.facts.yaml (ASCII letters a-z and A-Z, digits, ., _ and -: no umlaut, no space, e.g. 2026-10-27-geschaeftsfuehrung.facts.yaml), by its own path",
         },
       ]);
       return;
@@ -650,7 +654,7 @@ async function factsCommand(argv: readonly string[]): Promise<void> {
         {
           path: '',
           code: 'not-scanned',
-          message: `${rel} has no record of a clean scan of its current bytes: run transcript-prep.mjs scan on it (again after every change)`,
+          message: `${rel} has no record of a clean scan of its current bytes: run transcript-prep.mjs scan on it (again after every change of it, and after every change of the role file, which deletes the earlier records)`,
         },
       ]);
       return;
@@ -698,11 +702,36 @@ async function factsCommand(argv: readonly string[]): Promise<void> {
         }
       });
     }
+    // an answer sheet of an earlier run whose answers these facts no longer hold goes, so no
+    // withdrawn answer stays where the consultant imports from (only with --replace)
+    const stale = rows.length === 0 ? `${base}.csv` : null;
+    const staleWhat = `${INTERVIEWS}/answers/${stale ?? ''}`;
+    const staleFound =
+      stale !== null &&
+      (await inPinnedFolder(ws.dir, [INTERVIEWS, 'answers'], false, () => {
+        if (lstatSync(stale, { throwIfNoEntry: false }) === undefined) return false;
+        assertWritableHere(stale, staleWhat);
+        if (mode === 'new') {
+          throw new Refusal(
+            'exists',
+            `${staleWhat} exists from an earlier run, with answers these facts no longer hold: pass --replace to write the summary again and remove it`,
+          );
+        }
+        return true;
+      })) === true;
     for (const f of files) {
       const what = `${INTERVIEWS}/${f.folder}/${f.file}`;
       await inPinnedFolder(ws.dir, [INTERVIEWS, f.folder], true, () =>
         writeHere(f.file, f.content, mode, what),
       );
+    }
+    const removed: string[] = [];
+    if (stale !== null && staleFound) {
+      await inPinnedFolder(ws.dir, [INTERVIEWS, 'answers'], false, () => {
+        assertWritableHere(stale, staleWhat);
+        unlinkSync(stale);
+      });
+      removed.push(staleWhat);
     }
     const written = (folder: string) => {
       const f = files.find((x) => x.folder === folder);
@@ -721,6 +750,7 @@ async function factsCommand(argv: readonly string[]): Promise<void> {
       answers: rows.length,
       sheet: written('sheets'),
       answersCsv: rows.length === 0 ? null : { ...written('answers'), rows: rows.length },
+      removed,
       errors: [],
       warnings: [],
     });

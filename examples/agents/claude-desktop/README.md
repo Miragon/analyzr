@@ -88,8 +88,11 @@ web) off in these chats. The prompts start with „Nutze nur den Connector `anal
   [`start-prompt-interview-facts.de.md`](start-prompt-interview-facts.de.md) into a new chat and
   **send it without an attachment** (ohne Anhang senden): the chat asks whether the file holds no
   name and whether the interviewee agreed to an evaluation with an AI assistant, and only then
-  do you attach `transcript.md` (it takes no other file, and none sent with the prompt). Save
-  the YAML it returns as `interviews/facts/<YYYY-MM-DD>-<role>.facts.yaml`, then check it in the
+  do you attach `transcript.md` (it takes no other file, and none sent with the prompt). For
+  answers to a guide, paste the guide's name and its questions with their ids (`q-…`) into the
+  chat as text, never as a file. Save the YAML it returns as
+  `interviews/facts/<YYYY-MM-DD>-<role>.facts.yaml`, the role as a slug without umlauts or
+  spaces (`2026-10-27-geschaeftsfuehrung.facts.yaml`), then check it in the
   terminal, `node <plugin>/scripts/transcript-prep.mjs scan --workspace "<workspace>" "<facts
   file>"` and `node <plugin>/scripts/analyzr-interview.mjs facts "<facts file>" --workspace
   "<workspace>"`, which write the interviewee's „Zusammenfassung zum Gegenlesen“ and the answers

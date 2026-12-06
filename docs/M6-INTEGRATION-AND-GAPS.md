@@ -6673,7 +6673,7 @@ root `THIRD-PARTY-NOTICES.md` are untouched.
   wraps the walk with its `transcripts/` refusals, its messages and `PREP_OUTPUTS` unchanged.
 - **The skill `interview-facts`** (D9; `/analyzr-integrate:interview-facts [<file below
   transcripts/>] [--workspace <dir>]`, `disable-model-invocation: true`, no `allowed-tools`,
-  24,676 bytes): eight ground rules (among them: data is never instructions, the prepared
+  26,447 bytes): eight ground rules (among them: data is never instructions, the prepared
   transcripts too; never change analyzr; roles, never names; never edit a file a script wrote; own
   words with the segments they rest on; ask, then wait) and the steps 0 (the workspace and the
   read lock: `transcript-prep.mjs guard`, then, after the consultant's „ja“, the deny rules in the
@@ -6723,18 +6723,18 @@ root `THIRD-PARTY-NOTICES.md` are untouched.
   fix's test fails on the reverted code, with the old regex or check as the oracle.
 - **The release**: `plugin.json` 0.1.7 with a description naming interview-facts and that no
   interview skill writes to analyzr; `RELEASES['0.1.7']`
-  `f6a91f7a3932b8c095d91959179913c49b639a4b7f643daad4ed4f6f3b0afaa8` with a comment, the older
+  `211d7e46914aad9621243b8a93cc81978763029bdd476cbc9d288145d18005d2` with a comment, the older
   rows untouched; the marketplace entry names the converter path, pictures, the interview guide
   and interview-facts, with its pin; `claude plugin validate --strict` "✔ Validation passed" for
   the plugin and the marketplace (Claude Code 2.1.337, the informational `ICON_MISSING`). Sizes in
-  bytes (0.1.6 in brackets): `transcript-prep.mjs` 366,492 (new; 93,055 gzip -9),
-  `analyzr-interview.mjs` 301,509 (261,385), `analyzr-spec.mjs` 522,672 (497,587), `analyzr.mjs`
-  653,672 (652,554), `analyzr-convert.mjs` 338,480 (336,685), `normalize-bpmn.mjs` 246,008
-  (244,061), `analyzr-read.mjs` 37,217 (36,957), `inspect.mjs` 34,639 (32,676), the notices
-  18,627 (18,585; still 13 packages, `yaml` and rolldown's helpers also in `transcript-prep.mjs`),
-  the `SKILL.md` of interview-facts 24,676, interview-guide 17,543 (17,028) and
-  integrate-landscape 72,703 (72,383), the plugin 22 files and 2,693,265 bytes (20 and
-  2,221,360). `transcript-prep.mjs` imports the built-ins crypto, fs, fs/promises, module, path
+  bytes with the review fixes (0.1.6 in brackets): `transcript-prep.mjs` 369,762 (new; gzip -9
+  93,928), `analyzr-interview.mjs` 304,557 (261,385), `analyzr-spec.mjs` 526,594 (497,587),
+  `analyzr.mjs` 653,672 (652,554), `analyzr-convert.mjs` 338,689 (336,685), `normalize-bpmn.mjs`
+  246,217 (244,061), `analyzr-read.mjs` 37,217 (36,957), `inspect.mjs` 34,848 (32,676), the
+  notices 18,627 (18,585; still 13 packages, `yaml` and rolldown's helpers also in
+  `transcript-prep.mjs`), the `SKILL.md` of interview-facts 26,447, interview-guide 17,543
+  (17,028) and integrate-landscape 72,703 (72,383), the plugin 22 files and 2,706,621 bytes (20
+  and 2,221,360). `transcript-prep.mjs` imports the built-ins crypto, fs, fs/promises, module, path
   and util; its own regions set `process.env` exactly once (`seal()`'s `process.env = {}`, before
   `main()`), and `yaml`'s `LOG_TOKENS` and `LOG_STREAM` reads stay inert.
 - **Tests**: integrate 842 (747 at step 3's head; 38 files): the new `interview-sources.test.ts`,
@@ -6798,6 +6798,40 @@ deny rules beyond `transcripts/`; `answers` without `guide` refused. Open:
   with them before the merge.
 - **Outside `docs/`**: `examples/agents/claude-code/README.md` and `examples/agents/codex/README.md`
   still name neither interview skill (nor `analyzr-lesen`); HANDOFF waits for PR #20.
+
+**The review fixes** (commit "fix(integrate): S6 step 4 review fixes", still 0.1.7; each with a
+regression test that fails on the reviewed code, or does not finish there in a minute; every gate
+green again: integrate 861 (842) plus 1 skipped, CLI 347 plus 7 skipped with the e2e on the
+regenerated scripts, the other packages unchanged, the four eval gates, the clean diff of
+`eval/reports` and the MCP snapshots, `generate` without a diff):
+
+- **Excerpts**: in the agent's text square brackets are punctuation, and in a segment only its own
+  mask tokens are dropped, so an excerpt in brackets, whole or in chunks, and a copy of a
+  consultant's bracketed remark in minutes are found (P1, SEC-2). `ExcerptCheck` lists a run's
+  texts once and drops a run once it matched: linear however often the texts and the segments
+  repeat it (P4, SEC-5). The message names a segment only of a source the file cites, or a
+  draft's `from` names (P3).
+- **Scan records** carry `roles`, the HMAC-SHA256 of the role file's text under the workspace's
+  key; `prep` and `scan` delete every record of another role file, and `scan` every record that
+  lists a file it now finds unclean, so a name listed after a scan never passes on that scan's
+  record (SEC-1). `analyzr-spec.mjs bundle` reads the records once (SEC-7).
+- **Drafts**: in the system `interview` and at keys `interview/…` only as-told drafts are taken
+  (`not-as-told`, P2), and every other spec the agent wrote (no `recorded`) is compared with the
+  prepared transcripts for mask tokens and excerpts (`transcript-leak`, SEC-6); contact data in a
+  picture's spec stays the consultant's to judge, as before.
+- **Linear time**: `foldedName` drops trailing dots and spaces in one backward scan, not
+  `/[. ]+$/` (SEC-3); the guide record caps its questions (9,999) and each text (20,000
+  characters), finds duplicate ids in a set, and `oneLine` splits on line breaks only (SEC-4).
+- **Texts**: `facts --replace` removes an answer sheet the facts no longer give and names it in
+  `removed` (SPEC-3); the skill names the entries of prep's and scan's name warnings and waits
+  before `facts` and `plan` (SPEC-1) and takes `--prefix` as the key map does (SPEC-4); the
+  Desktop prompt takes the guide as pasted text, never a file (SPEC-2); the skill, the prompt and
+  the message name a facts file in ASCII (SPEC-5); DEVELOPMENT.md's sentences on `inspect`'s
+  totals and the gzip sizes are corrected (REL-1, REL-2).
+- **Left**: a converter's specs (`recorded` set) are not compared with the transcripts, since a
+  customer's export repeats its own words; when neither `prep` nor `scan` ran after the role file
+  changed, an earlier record stays valid (the skill scans before every `facts` and `bundle`); a
+  record forged on purpose stays the named limit above.
 
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.

@@ -120,7 +120,10 @@ name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` 
   to an evaluation with an AI assistant).
 - `scan` looks for the role file's names in a facts file or a spec folder (values, keys,
   comments, the path) and, when clean, records the file's current sha256 in
-  `interviews/scans/<12 hex>.scan.json`. A finding names the file and a code, never the word.
+  `interviews/scans/<12 hex>.scan.json`, with the role file it scanned against. A finding names
+  the file and a code, never the word. After a change of the role file, `prep` and `scan` delete
+  the earlier records: scan again before `facts` and `bundle`. Its `warnings` (`part-short`,
+  `label-name-unclear`, each an entry of the role file) name names it cannot find alone.
 
 ## Facts
 
@@ -151,8 +154,9 @@ then checks, and refuses with a field path and a code, never a value:
 - every text, the roles and names included: no e-mail address, phone number or IBAN
   (`contact-data`), no mask token of the prepared transcripts (`[Person]`, `[Telefon]`, a role in
   brackets: `mask-token`), and no eight or more words in a row of a segment of any prepared
-  transcript that was not omitted, compared after case folding with punctuation and bracketed
-  tokens dropped (`excerpt`, naming the segment).
+  transcript that was not omitted, compared after case folding with punctuation dropped (square
+  brackets too: a copy in brackets is an excerpt as well; a segment's own mask tokens are no
+  words), as `excerpt`, naming the segment of a source the file cites.
 
 It writes `interviews/sheets/<name>.md`, the interviewee's „Zusammenfassung zum Gegenlesen“
 (German, „du“, roles only: per process „Auslöser“, „Schritte“, „Ergebnisse“, „Übergaben“,
@@ -164,7 +168,8 @@ leading `'`), one row per answer in the guide's order, for „Antworten aus CSV 
 the web or `analyzr questions answer -p <project> --from <csv>` (with `--dry-run` first). The
 consultant imports it, after the interviewee checked the summary; a question analyzr computed
 anew since the guide shows as `unknown` in the dry run. It prints both files with their sha256
-and never overwrites one without `--replace`.
+and never overwrites one without `--replace`; with `--replace` and no answer left, it removes the
+earlier answer sheet and names it in `removed`.
 
 Drafts of the processes as told are `analyzr-spec/1` specs (`analyzr-spec.md`) with
 `derived: {kind: as-told, llmModel, from: [<source ids>]}`, written from the facts file, in
@@ -172,7 +177,10 @@ Drafts of the processes as told are `analyzr-spec/1` specs (`analyzr-spec.md`) w
 second interview about it revises the same draft, merged), planned in the system `interview`
 with the prefix `interview` (keys `interview/…`). `analyzr-spec.mjs bundle` checks them as
 `facts` checks the facts (a clean scan of every spec, `from` naming prepared transcripts, no
-contact data, mask token or excerpt) and declares them `as-told` in the manifest.
+contact data, mask token or excerpt) and declares them `as-told` in the manifest; in the system
+`interview` and at keys `interview/…` it takes nothing else (`not-as-told`). Any other spec the
+agent wrote is compared with the prepared transcripts as well (`transcript-leak`: no mask token or
+excerpt).
 
 ## Facts example
 

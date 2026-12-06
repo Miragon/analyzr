@@ -9,7 +9,12 @@ import { promisify } from 'node:util';
 import { scanRecord } from '../src/transcript/scan.ts';
 
 import { PACKAGE_ROOT, REPO_ROOT, tempDir } from './support.ts';
-import { FIXTURE_TRANSCRIPTS, GOLDEN_PREPS, PREPARED_GOLDENS } from './transcript-support.ts';
+import {
+  FIXTURE_ROLES_HMAC,
+  FIXTURE_TRANSCRIPTS,
+  GOLDEN_PREPS,
+  PREPARED_GOLDENS,
+} from './transcript-support.ts';
 
 /** The synthetic open questions (test/fixtures/interview/README.md). */
 export const INTERVIEW_FIXTURES = path.join(PACKAGE_ROOT, 'test/fixtures/interview');
@@ -150,14 +155,17 @@ export async function factsWorkspace(options: { transcripts?: boolean } = {}): P
   };
 }
 
-/** Writes the record of a clean scan of `files` (workspace-relative) as `scan` writes it. */
+/**
+ * Writes the record of a clean scan of `files` (workspace-relative) as `scan` writes it, against
+ * the fixtures' role file.
+ */
 export async function writeScan(ws: string, files: readonly string[]): Promise<string> {
   const entries = [];
   for (const file of files) {
     const bytes = await readFile(path.join(ws, file));
     entries.push({ path: file, sha256: createHash('sha256').update(bytes).digest('hex') });
   }
-  const { name, content } = scanRecord(entries);
+  const { name, content } = scanRecord(entries, FIXTURE_ROLES_HMAC);
   const folder = path.join(ws, 'interviews', 'scans');
   await mkdir(folder, { recursive: true });
   await writeFile(path.join(folder, name), content);

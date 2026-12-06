@@ -20,6 +20,9 @@
  * planned in the system `interview` at keys `interview/<process>`, from
  * prepared and scanned sources and without contact data, mask tokens or
  * excerpts (`as-told.ts`); `plan` refuses what `--write` would fix for good.
+ * The system `interview` and its keys take nothing else, and every other spec
+ * the agent wrote is checked for the prepared transcripts' mask tokens and
+ * excerpts when the workspace holds any.
  */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -60,7 +63,8 @@ import {
   asToldBundleProblems,
   asToldMessage,
   asToldPlanProblems,
-  isAsTold,
+  isInterviewFolder,
+  transcriptLeakProblems,
   type AsToldProblem,
 } from './as-told.ts';
 import { renderSpec, RenderError, type RenderSummary, type SpecLoss } from './render.ts';
@@ -310,11 +314,17 @@ export function specModels(specs: readonly SpecFile[]): (ExportModel & { spec: S
 }
 
 export type SpecBundleErrorCode =
-  'no-specs' | 'invalid-specs' | 'run-record' | 'as-told' | 'keys-unconfirmed' | 'bundle-not-empty';
+  | 'no-specs'
+  | 'invalid-specs'
+  | 'run-record'
+  | 'as-told'
+  | 'transcript-leak'
+  | 'keys-unconfirmed'
+  | 'bundle-not-empty';
 
 export class SpecBundleError extends Error {
   readonly code: SpecBundleErrorCode;
-  /** What the as-told checks refused (code `as-told`), else empty. */
+  /** What the as-told or the transcript checks refused (code `as-told`, `transcript-leak`), else empty. */
   readonly problems: readonly AsToldProblem[];
 
   constructor(code: SpecBundleErrorCode, message: string, problems: readonly AsToldProblem[] = []) {
@@ -546,7 +556,7 @@ function notesOf(spec: Spec): SpecBundledFile['notes'] {
  * A model the renderer refuses is listed in `failed`; the others are
  * written.
  *
- * @throws {SpecBundleError} for invalid specs, a run record, unconfirmed keys, as-told drafts the checks refuse (`as-told.ts`) or a non-empty folder
+ * @throws {SpecBundleError} for invalid specs, a run record, unconfirmed keys, as-told drafts the checks refuse (`as-told.ts`), a spec of the agent's with a prepared transcript's mask token or excerpt, or a non-empty folder
  * @throws {BundleError} for a bad date
  */
 export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecBundleResult> {
@@ -569,7 +579,7 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
         )}${unconfirmed.length > 5 ? ', …' : ''}): run plan, confirm it with the consultant, then plan --write`,
     );
   }
-  if (scanned.specs.some(isAsTold)) {
+  if (isInterviewFolder(scanned.specs, options.system, specs)) {
     assertAsTold(
       await asToldBundleProblems(scanned.specs, {
         workspace: options.workspace,
@@ -577,6 +587,20 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
         planned: specs,
       }),
     );
+  } else if (options.workspace !== undefined) {
+    // the specs the agent wrote, against the workspace's prepared transcripts (a converter's
+    // specs come from the customer's export)
+    const leaks = await transcriptLeakProblems(
+      scanned.specs.filter((s) => s.recorded === null),
+      options.workspace,
+    );
+    if (leaks.length > 0) {
+      throw new SpecBundleError(
+        'transcript-leak',
+        asToldMessage(leaks, 8, 'the transcript checks of the specs you wrote'),
+        leaks,
+      );
+    }
   }
   await assertEmpty(options.outDir);
 

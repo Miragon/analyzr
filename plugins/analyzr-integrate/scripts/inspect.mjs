@@ -595,7 +595,12 @@ function comparePaths(a, b) {
 const WORKSPACE_FILE = "analyzr-workspace.json";
 const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
 function foldedName(name) {
-	return name.normalize("NFC").toUpperCase().toLowerCase().replace(/:.*$/su, "").replace(/[. ]+$/u, "");
+	const folded = name.normalize("NFC").toUpperCase().toLowerCase();
+	const colon = folded.indexOf(":");
+	const stem = colon === -1 ? folded : folded.slice(0, colon);
+	let end = stem.length;
+	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
+	return stem.slice(0, end);
 }
 function resolvedPath(p) {
 	let current = path.resolve(p);
