@@ -33,15 +33,20 @@
  *    (FH)“, „Frau M.Sc.“, „Prof. Dr.“), without the dot („Dr Kowalski“), in capitals („DR.“) or
  *    spelled out („Frau Doktor“), before up to four capitalised words and initials, a name
  *    particle after the title or a name („Herr von Bergen“, „Herr Jan von Bergen“, „Graf von
- *    Bergen“) → `[Person]` (two words after a title in capitals); a title word is never taken as
+ *    Bergen“), one starting with a capital in any case („Herr Zur Mühlen“, „Frau Von Der Leyen“,
+ *    „Herr VON BERGEN“, „Herr Jan Von Bergen“, so „Herr Zum Glück“ too) → `[Person]` (two words
+ *    after a title in capitals); a title word is never taken as
  *    the name, a title starting a chain of its own ends it; a title right before a name of step
  *    3 is taken into it („Frau [Inventurleitung]“ → „[Inventurleitung]“). Privacy first, so a
  *    noun right after the name goes with it („Frau Kowalski Rechnung“ → „[Person]“), except
  *    „Bescheid“ and a time of day; never a function word („Mo. bis Fr. Die Spedition“), a polite
  *    pronoun, „Plus“ or „Vollzeit“; „Fr.“ before a day's time or task („Fr. Vormittag“, „Fr. KW
  *    47“, „Fr. Inventur“), or after a weekday or „am“ before „Mittag“, „Abend“, „Morgen“, is
- *    Friday; a department after „von der“ („Herr von der Spedition“) and a spoken title before
- *    the noun it forms („keinen Doktor Titel“) stay.
+ *    Friday, also before a particle of one word („Fr. Zur Mühlen“, „bis Fr. Von 8 bis 12“); a
+ *    department after „von der“ („Herr von der Spedition“, „Frau Von Der Buchhaltung“), a particle
+ *    other than „von“, „van“, „de“ after a determiner and „Herr“ or „Frau“ („die Frau Vom
+ *    Wareneingang“; after an academic title or a degree it is a name: „der Dr. Zur Lippe“) and a
+ *    spoken title before the noun it forms („keinen Doktor Titel“) stay.
  *
  * Two replaced names next to each other with the same token (only spaces or hyphens between, „Erika
  * Mustermann“ by its two parts) become one. Step 5, the omitted segments, runs on the segments
@@ -49,14 +54,17 @@
  * address, „jan [E-Mail]“), a misspelled name, a name part of two letters said alone („Li“ of
  * „Wei Li“, `part-short`), a listed surname that is also a noun after an article („im Lager“),
  * „Max.“ ending a sentence before one that starts with a digit, an address without a street type,
- * digits spoken as words, a statement about a person, a name after „zu“ („Herr zu Guttenberg“),
- * after an article, a title and „von der“ („der Herr von der Heide“, read as „der Herr von der
- * Spedition“) or after a first name and „von der“ („Herr Jan von der Heide“, read as „Herr
- * Kowalski von der Spedition“); the consultant looks before the agent reads (confirmation 1) and
- * adds a name or omits the segment. Linear in the text (no regex scans the rest of the text from
- * every position, every look around a match is bounded, a title's chain takes eight elements at
- * most; the shared check, quadratic in its matches until plugin 0.1.7 fixes `@analyzr/contracts`,
- * runs on windows of bounded size, {@link sharedPatterns}). Pure, no I/O.
+ * digits spoken as words, a statement about a person, a name after a lower-case „zu“, „zum“,
+ * „zur“ or „vom“ („Herr zu Guttenberg“, „Frau zur Nedden“), after an article, „Herr“ or „Frau“
+ * and a particle („der Herr von der Heide“, „die Frau Zur Nedden“, read as „der Herr von der
+ * Spedition“, „die Frau Vom Wareneingang“), after „Fr.“ and a particle of one word („Fr. Zur
+ * Mühlen“, read as Friday) or after a first name and a lower-case „von der“ („Herr Jan von der
+ * Heide“, read as „Herr Kowalski von der Spedition“); the consultant looks before the agent
+ * reads (confirmation 1) and adds a name or omits the segment. Linear in the text (no regex scans
+ * the rest of the text from every position, every look around a match is bounded, a title's chain
+ * takes eight elements at most, a run of particles four words; the shared check, quadratic in its
+ * matches until plugin 0.1.7 fixes `@analyzr/contracts`, runs on windows of bounded size,
+ * {@link sharedPatterns}). Pure, no I/O.
  */
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
@@ -812,9 +820,10 @@ const CAPITALISED = /\p{Lu}[\p{L}\p{M}'’‘`´-]*/uy;
 const GAP = /\s*/uy;
 /**
  * The particles of a name after a title: „von und zu“, „von“ or „van“ (with „der“, „den“, „dem“,
- * „de“), „de“ (with „la“, „le“), „del“, „della“, „di“, „da“, „du“, „dos“, „ten“, „ter“. Never
- * „vom“, „zum“, „zur“, „der“, „des“ first („die Frau vom Wareneingang“, „Herr der Lage“), never
- * „zu“ alone („Frau zu Hause“).
+ * „de“), „de“ (with „la“, „le“), „del“, „della“, „di“, „da“, „du“, „dos“, „ten“, „ter“, in lower
+ * case. Never „vom“, „zum“, „zur“, „der“, „des“ first („die Frau vom Wareneingang“, „Herr der
+ * Lage“), never „zu“ alone („Frau zu Hause“); a particle that starts with a capital is
+ * {@link particleRun}'s.
  */
 const PARTICLE =
   /(?:von\s+und\s+zu|(?:von|van)(?:\s+(?:der|den|dem|de))?|de(?:\s+(?:la|le))?|del|della|di|da|du|dos|ten|ter)\s+(?=\p{Lu})/uy;
@@ -1031,14 +1040,88 @@ const STOP_WORDS = new Set(
  */
 const SENTENCE_WORDS: ReadonlySet<string> = new Set(['dann', 'weil']);
 /**
- * A name particle written with a capital right after a title, its article in either case („Frau
- * Von der Leyen“, „Frau Von Der Leyen“, „Herr Van Dijk“, „Herr Vom Stein“, „Herr Von Und Zu
- * Guttenberg“, „Herr Zu Dohna“): read as {@link PARTICLE}, never as a function word; after
- * „Fr.“ (Friday: „bis Fr. Von 8 bis 12“) only when its article is capitalised too („Fr. Von Der
- * Heide“). After a determiner it is no name („die Frau Vom Wareneingang“).
+ * The words of a name particle, compared in lower case: „von“, „van“, „vom“, „zu“, „zum“, „zur“,
+ * „de“, „der“, „den“, „dem“, „des“, „la“, „le“, „ten“, „ter“, „del“, „della“, „di“, „da“, „du“,
+ * „dos“ (and „und“ in „von und zu“).
  */
-const CAPITAL_PARTICLE =
-  /(?:Von\s+[Uu]nd\s+[Zz]u|(?:Von|Van)(?:\s+(?:[Dd]er|[Dd]en|[Dd]em|[Dd]e))?|Vom|Zu|De(?:\s+(?:[Ll]a|[Ll]e))?|Del|Della|Di|Da|Du|Dos|Ten|Ter)\s+(?=\p{Lu})/uy;
+const PARTICLE_WORDS: ReadonlySet<string> = new Set([
+  'von',
+  'van',
+  'vom',
+  'zu',
+  'zum',
+  'zur',
+  'de',
+  'der',
+  'den',
+  'dem',
+  'des',
+  'la',
+  'le',
+  'ten',
+  'ter',
+  'del',
+  'della',
+  'di',
+  'da',
+  'du',
+  'dos',
+]);
+/** Most words of a run of particles ({@link particleRun}): „Von Und Zu“ has three. */
+const PARTICLE_RUN_WORDS = 4;
+const LETTERS = /\p{L}+/uy;
+const SPACES = /\s+/uy;
+
+/**
+ * The length of the run of particle words at `at` that a capitalised word follows, else 0: words
+ * of {@link PARTICLE_WORDS} in any case („Zur “, „Von Der “, „VON “, „van Der “, „Von und zu “),
+ * at most {@link PARTICLE_RUN_WORDS}, the longest such run. `capital`: its first word starts with
+ * a capital (a lower-case first word is {@link PARTICLE}'s, never „vom“, „zum“, „zur“, „der“ or
+ * „zu“ alone: „die Frau vom Wareneingang“, „Frau zu Hause“). Right after a title or a name word,
+ * a capitalised particle is read as a name's, never as a function word („Herr Zur Mühlen“, „Frau
+ * Von Der Leyen“, „Herr VON BERGEN“, „Herr Jan Von Bergen“: privacy first, so „Herr Zum Glück“ is
+ * replaced too). Bounded: it reads {@link PARTICLE_RUN_WORDS} words at most.
+ */
+function particleRun(text: string, at: number, capital: boolean, previous = ''): number {
+  let pos = at;
+  let best = 0;
+  for (let k = 0; k < PARTICLE_RUN_WORDS; k++) {
+    const word = sticky(LETTERS, text, pos);
+    if (word === '' || (k === 0 && capital && !/^\p{Lu}/u.test(word))) break;
+    const key = word.toLocaleLowerCase('de');
+    // „und“ only between „von“ and „zu“
+    const und =
+      key === 'und' &&
+      previous === 'von' &&
+      /^\s+zu\s/iu.test(text.slice(pos + word.length, pos + word.length + 8));
+    if (!PARTICLE_WORDS.has(key) && !und) break;
+    const gap = sticky(SPACES, text, pos + word.length);
+    if (gap === '') break;
+    pos += word.length + gap.length;
+    previous = key;
+    if (!und && /^\p{Lu}/u.test(text.charAt(pos))) best = pos - at;
+  }
+  return best;
+}
+/** A run of particles in capitals only („VON DER “): no acronym follows it, a name in capitals. */
+const capitalsOnly = (run: string): boolean => run === run.toLocaleUpperCase('de');
+/**
+ * The particle at `at`: `lower`'s (its first word in lower case, {@link PARTICLE} or
+ * {@link NAME_PARTICLE}) with the particle words after it („von Der “), else a run that starts
+ * with a capital ({@link particleRun}); `''` for none.
+ */
+function particleAt(text: string, at: number, lower: RegExp): string {
+  const head = sticky(lower, text, at);
+  const last = head.trim().split(/\s+/u).at(-1) ?? '';
+  const length =
+    head === ''
+      ? particleRun(text, at, true)
+      : head.length + particleRun(text, at + head.length, false, last);
+  return text.slice(at, at + length);
+}
+/** „von der“, „van den“ … before a department („Spedition“, „Buchhaltung“): no name. */
+const departmentAfter = (particle: string, after: string): boolean =>
+  /^(?:von|van)\s+(?:der|dem|den)\s+$/iu.test(particle) && DEPARTMENT.test(after);
 /**
  * „Fr.“ as Friday before these, never a surname: a time of day, a calendar week, a day's task
  * („Fr. Vormittag“, „bis Fr. KW 47“, „Jeden Fr. Inventur“).
@@ -1104,6 +1187,11 @@ const FRIDAY_BEFORE = new Set([
 /** A weekday and a range or a list before „Fr.“: „Mo. bis Fr.“, „Mo–Fr.“, „Di., Fr.“, „Mi, Fr.“. */
 const WEEKDAY_BEFORE =
   /(?:^|[^\p{L}])(?:(?:Mo|Di|Mi|Do|Sa|So)\.?\s*(?:bis|[–—-])|(?:Mo|Di|Mi|Do|Sa|So)\.\s*(?:,|und|u\.|&|\/)|(?:Mo|Di|Mi|Do|Sa)\s*(?:,|und|&|\/))\s*$/u;
+/**
+ * An academic title or a degree in a title chain („Dr.“, „Prof.“, „Doktor“, „Dipl.-Ing.“): a
+ * person, also after a determiner („der Dr. Zur Lippe“).
+ */
+const ACADEMIC_TITLE = /(?<!\p{L})(?:Dr|DR|Prof|PROF|Doktor|Professor|Dipl|Diplom|Ing\.|Mag\.)/u;
 /** A spoken or dotless title before a noun it forms („keinen Doktor Titel“, „ein Dr Labor“). */
 const SPOKEN_TITLE = /^(?:Doktorin|Doktor|Professorin|Professor|Dr|DR|Prof|PROF|Hr)$/u;
 const TITLE_HEADS = new Set([
@@ -1248,24 +1336,29 @@ export class Masker {
       const next = sticky(CAPITALISED, text, at);
       if (m[0] === 'Fr.' && friday(text, start, next)) continue;
       if (SPOKEN_TITLE.test(m[0]) && TITLE_HEADS.has(next)) continue;
-      let particle = sticky(PARTICLE, text, at);
-      if (particle === '') {
-        particle = sticky(CAPITAL_PARTICLE, text, at);
-        // after „Fr.“ (Friday: „bis Fr. Von 8 bis 12“) only a particle of capitalised words
-        // („Fr. Von Der Heide“)
-        if (m[0] === 'Fr.' && !/^\p{Lu}\p{L}*\s+\p{Lu}/u.test(particle)) particle = '';
+      let particle = particleAt(text, at, PARTICLE);
+      // after „Fr.“ (Friday: „bis Fr. Von 8 bis 12“) a particle starting with a capital only of
+      // two capitalised words or more („Fr. Von Der Heide“)
+      if (
+        m[0] === 'Fr.' &&
+        /^\p{Lu}/u.test(particle) &&
+        !/^\p{Lu}\p{L}*\s+\p{Lu}/u.test(particle)
+      ) {
+        particle = '';
       }
       if (particle !== '' && free(at, at + particle.length)) {
         const after = text.slice(at + particle.length, at + particle.length + 40);
-        // „Herr von der Spedition“, „Frau von der Buchhaltung“: a department, no name
-        if (/^(?:von|van)\s+(?:der|dem|den)\s+$/iu.test(particle) && DEPARTMENT.test(after)) {
-          continue;
-        }
+        // „Herr von der Spedition“, „Frau Von Der Buchhaltung“: a department, no name
+        if (departmentAfter(particle, after)) continue;
         if (
           !DETERMINERS.has(wordBefore(text, start) ?? '') ||
+          // an academic title names a person after a determiner too („der Dr. Zur Lippe“)
+          ACADEMIC_TITLE.test(m[0]) ||
           // after a determiner only „von“, „van“, „de“ right before a name, never before an
           // acronym: „die Frau von Bergen“, but „der Herr von der Spedition“, „der Herr von DHL“
-          (/^(?:von|van|de)\s+$/iu.test(particle) && !ACRONYM.test(after))
+          // („der Herr VON BERGEN“ in capitals is a name)
+          (/^(?:von|van|de)\s+$/iu.test(particle) &&
+            (!ACRONYM.test(after) || capitalsOnly(particle)))
         ) {
           at += particle.length;
         }
@@ -1345,8 +1438,15 @@ export class Masker {
     for (let tokens = 0; tokens < 8; tokens++) {
       let from = pos;
       if (previous !== '') {
-        const p = sticky(NOBILITY.has(previous) ? PARTICLE : NAME_PARTICLE, text, from);
-        if (p !== '' && !ACRONYM.test(text.slice(from + p.length, from + p.length + 12))) {
+        const p = particleAt(text, from, NOBILITY.has(previous) ? PARTICLE : NAME_PARTICLE);
+        const after = text.slice(from + p.length, from + p.length + 40);
+        if (
+          p !== '' &&
+          // an acronym after a lower-case particle is no name („Herr Kowalski von DHL“)
+          (!ACRONYM.test(after) || !/^\p{Ll}/u.test(p)) &&
+          // „Herr Kowalski Von Der Spedition“: a department, no name
+          !departmentAfter(p, after)
+        ) {
           from += p.length;
         }
       }
@@ -1443,7 +1543,7 @@ export function roleNameProblems(roles: Roles, terms: readonly Term[]): RolesPro
 }
 
 const ROLE_NAME_MESSAGE =
-  'a role that holds a name of this file, a word of mask or a title with a name (Frau …, Dr. …): a role names a function, never a person; when a label holds its own role, set parts: false for it and list its name under its names';
+  'a role that holds a name of this file, a word of mask or a title with a name (Frau …, Dr. …): a role names a function, never a person, and heads every segment unmasked. When a label holds its role’s word beside the person’s name (a department in its brackets, „(<organisation> Einkauf)“ beside the role „Einkauf“), set parts: false for that label and list the person under the top-level names as „- { name: <given name> <surname>, role: <role> }“, so the given name and the surname are still replaced alone; when the person’s name itself holds the role’s word, rename the role';
 
 /** What the sticky `re` matches at `at` in `text` (`''` for nothing), without copying the text. */
 function sticky(re: RegExp, text: string, at: number): string {

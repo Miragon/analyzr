@@ -699,15 +699,23 @@ speakers:
     // a clear person's department stays out: a side or bracket that starts with a function's word
     expect(parts('Max Mustermann | Halle Nord')).toEqual(['Max', 'Mustermann']);
     expect(parts('Max Mustermann (Schichtleitung Halle)')).toEqual(['Max', 'Mustermann']);
-    // the way out: parts: false and the person under names; the role is taken then
-    const fixed = halle.replace(
+    // parts: false and the person under names is no way out here: a name under names masks its
+    // given name and surname alone too („Thomas“ would stay else), so the role is still refused
+    // (review round 2, fail-closed regressions)
+    const listed = halle.replace(
       '    role: Staplerfahrer\n',
       '    role: Staplerfahrer\n    parts: false\n    names: [Thomas Halle]\n',
     );
+    const l = roles(listed);
+    expect(roleNameProblems(l, buildTerms(l).terms).map((p) => `${p.path} ${p.code}`)).toEqual([
+      'speakers[2].role role-name',
+    ]);
+    // the way out: a role without the surname's word; „Thomas“ and „Halle“ are masked alone
+    const fixed = halle.replace('Schichtleitung Halle 2', 'Schichtleitung Hallenbereich 2');
     const f = roles(fixed);
     expect(roleNameProblems(f, buildTerms(f).terms)).toEqual([]);
-    expect(masked('Danke, Thomas Halle. Wer fährt die Ware ein?', fixed)).toBe(
-      'Danke, [Staplerfahrer]. Wer fährt die Ware ein?',
+    expect(masked('Danke, Thomas Halle. Wer fährt? Thomas, und Halle hilft.', fixed)).toBe(
+      'Danke, [Staplerfahrer]. Wer fährt? [Staplerfahrer], und [Staplerfahrer] hilft.',
     );
     // a role naming a department of a clear person stays valid („Leitung Disposition“)
     const dept = rolesOf(
@@ -906,5 +914,194 @@ names:
       code: 1,
       json: { clean: false, findings: [{ code: 'name' }] },
     });
+  });
+});
+
+describe('review round 2, fail-closed regressions', () => {
+  const people = `format: analyzr-roles/1
+names:
+  - { name: Jana Beispiel, role: Inventurleitung }
+  - { name: Max Kowalski, role: Disposition }
+`;
+
+  it('masks a given name after „im“ or „ins“ and any lower-case word but an adjective of time or order, in prep and in scan (B2-en-nouns)', async () => {
+    const nouns = [
+      'unternehmen',
+      'verfahren',
+      'posten',
+      'regen',
+      'graben',
+      'rücken',
+      'zeichen',
+      'leben',
+      'kasten',
+      'ofen',
+      'becken',
+    ];
+    const cases = [
+      ...nouns.flatMap((n) => [
+        `Das weiß im ${n} Jana am besten.`,
+        `Die Freigabe macht im ${n} Max.`,
+      ]),
+      'Das bringt ins gebäude Jana.',
+      'Das bringt ins gelände Max.',
+      'Das bringt ins leere Jana.',
+      'Das weiß im unternehmen Max K. am besten.',
+      'Das macht im ganzen Jana.',
+    ];
+    for (const text of cases) {
+      const out = masked(text, people);
+      expect(out, text).not.toMatch(/Jana|Max\b/u);
+      expect(scanHolds(people, text), text).toBe(true);
+    }
+    // a closed list of adjectives of time or order keeps a noun that is a given name too
+    const mai = rolesOf(['Mai Nguyen', 'Einkauf'], ['Jan Hoffmann', 'Versand']);
+    for (const text of [
+      'Das kommt im kommenden Mai.',
+      'Das kam im letzten Mai.',
+      'Das kommt im nächsten Mai.',
+      'Ins neue Jan-Lager.',
+      'Im Mai.',
+    ]) {
+      expect(masked(text, mai), text).toBe(text);
+    }
+    // any other adjective does not („im heurigen Mai“, „im schönen Mai“: replaced, the safe side)
+    expect(masked('Das kam im schönen Mai.', mai)).toBe('Das kam im schönen [Einkauf].');
+    // through the script: notes, then a facts file
+    const w = await workspaceWith(people);
+    await writeFile(
+      w.input('notes/2026-11-05-inventur.txt'),
+      'Notizen Inventur\n\nDas weiß im unternehmen Jana am besten, die Freigabe macht im verfahren Max.\n',
+    );
+    const prep = await transcriptPrep([
+      'prep',
+      w.input('notes/2026-11-05-inventur.txt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      'src-1105-04',
+    ]);
+    expect(prep, prep.stdout).toMatchObject({ code: 0 });
+    const md = await readFile(path.join(w.interviews, 'src-1105-04', 'transcript.md'), 'utf8');
+    expect(md).toContain(
+      'im unternehmen [Inventurleitung] am besten, die Freigabe macht im verfahren [Disposition].',
+    );
+    const facts = path.join(w.interviews, 'facts');
+    await mkdir(facts, { recursive: true });
+    await writeFile(
+      path.join(facts, 'f.facts.yaml'),
+      'format: analyzr-facts/1\nfacts:\n  - text: Das weiß im unternehmen Jana am besten.\n',
+    );
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, facts]);
+    expect(scan).toMatchObject({ code: 1, json: { clean: false, findings: [{ code: 'name' }] } });
+  });
+
+  /** The role problems of a role file with the person `label` in role `role`. */
+  const problemsOf = (label: string, role: string) => {
+    const r = roles(
+      `format: analyzr-roles/1\nspeakers:\n  "Interview (Miragon)":\n    role: Moderation\n    parts: false\n  ${JSON.stringify(label)}:\n    role: ${role}\n`,
+    );
+    return roleNameProblems(r, buildTerms(r).terms).map((p) => `${p.path} ${p.code}`);
+  };
+
+  it('takes a department of a clear person after an adjective, an abbreviation or a separator, and refuses a name-shaped one (B1-department-refusals)', () => {
+    for (const [label, role] of [
+      ['Erika Mustermann (Zentraler Einkauf)', 'Einkauf'],
+      ['Erika Mustermann (Strategischer Einkauf)', 'Einkauf'],
+      ['Erika Mustermann (Operativer Einkauf)', 'Leitung Einkauf'],
+      ['Erika Mustermann (Interne Revision)', 'Revision'],
+      ['Erika Mustermann (Kaufmännische Leitung)', 'Kaufmännische Leitung'],
+      ['Erika Mustermann (NWH Einkauf)', 'Einkauf'],
+      ['Erika Mustermann (NWH-Einkauf)', 'Einkauf'],
+      ['Erika Mustermann (Nordwind/Einkauf)', 'Einkauf'],
+      ['Erika Mustermann (Nordwind - Einkauf)', 'Einkauf'],
+      ['Erika Mustermann (Nordwind | Einkauf)', 'Einkauf'],
+      ['Erika Mustermann | Nordwind/Einkauf', 'Einkauf'],
+    ] as const) {
+      expect(problemsOf(label, role), label).toEqual([]);
+    }
+    // the other piece of a split side is masked as a name (the safe side), the adjective is not
+    const split = rolesOf(['Erika Mustermann (Thomas/Einkauf)', 'Einkauf']);
+    expect(masked('Danke, Thomas. Der Einkauf bestellt.', split)).toBe(
+      'Danke, [Einkauf]. Der Einkauf bestellt.',
+    );
+    const adjective = rolesOf(['Erika Mustermann (Zentraler Einkauf)', 'Einkauf']);
+    expect(masked('Danke, Erika. Der zentrale Einkauf bestellt.', adjective)).toBe(
+      'Danke, [Einkauf]. Der zentrale Einkauf bestellt.',
+    );
+    // a name-shaped bracket or side whose second word is the role's word may be a person
+    for (const [label, role] of [
+      ['Erika Mustermann (Nordwind Einkauf)', 'Einkauf'],
+      ['Erika Mustermann (Nordwind Logistik)', 'Logistik'],
+      ['Erika Mustermann (Einkauf, Nordwind)', 'Einkauf'],
+      ['Erika Mustermann | Nordwind Einkauf', 'Einkauf'],
+      ['Erika Mustermann (Lena Technik)', 'Technik'],
+      ['Erika Mustermann (Werner Halle)', 'Schichtleitung Halle 2'],
+      ['Erika Mustermann (Heike Technik)', 'Technik'],
+      ['Nordwind Handel (Lena Technik)', 'Technik'],
+      ['ERIKA MUSTERMANN (MAX EINKAUF)', 'Einkauf'],
+    ] as const) {
+      expect(problemsOf(label, role), label).toEqual(['speakers[1].role role-name']);
+    }
+  });
+
+  it('masks the given name and surname of a name listed under a speaker with parts: false, and the message names the top-level form (B1-department-refusals)', async () => {
+    const plain = `format: analyzr-roles/1
+speakers:
+  "Interview (Miragon)":
+    role: Moderation
+    parts: false
+  "Erika Mustermann (Nordwind Einkauf)":
+    role: Einkauf
+`;
+    const r = roles(plain);
+    const problems = roleNameProblems(r, buildTerms(r).terms);
+    expect(problems.map((p) => `${p.path} ${p.code}`)).toEqual(['speakers[1].role role-name']);
+    expect(problems[0]?.message).toContain(
+      'top-level names as „- { name: <given name> <surname>, role: <role> }“',
+    );
+    const remedies = {
+      top: plain.replace(
+        '    role: Einkauf\n',
+        '    role: Einkauf\n    parts: false\nnames:\n  - { name: Erika Mustermann, role: Einkauf }\n',
+      ),
+      speaker: plain.replace(
+        '    role: Einkauf\n',
+        '    role: Einkauf\n    parts: false\n    names: [Erika Mustermann]\n',
+      ),
+    };
+    const vtt =
+      'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Interview (Miragon)>Danke, Erika. Wie läuft der Einkauf?</v>\n\n00:00:05.000 --> 00:00:09.000\n<v Erika Mustermann (Nordwind Einkauf)>Frau Mustermann bestellt, Mustermann kurz.</v>\n';
+    for (const [name, yaml] of Object.entries(remedies)) {
+      const f = roles(yaml);
+      expect(roleNameProblems(f, buildTerms(f).terms), name).toEqual([]);
+      expect(masked('Danke, Erika. Mustermann kauft ein.', yaml), name).toBe(
+        'Danke, [Einkauf]. [Einkauf] kauft ein.',
+      );
+      // end to end: prep, then scan of a facts file with the given name alone
+      const w = await workspaceWith(yaml, { '2026-12-06-einkauf.vtt': vtt });
+      const prep = await transcriptPrep([
+        'prep',
+        w.input('2026-12-06-einkauf.vtt'),
+        '--workspace',
+        w.ws,
+        '--source-id',
+        'src-1206-01',
+      ]);
+      expect(prep, `${name} ${prep.stdout}`).toMatchObject({ code: 0 });
+      const md = await readFile(path.join(w.interviews, 'src-1206-01', 'transcript.md'), 'utf8');
+      expect(md, name).not.toMatch(/Erika|Mustermann/u);
+      const facts = path.join(w.interviews, 'facts');
+      await mkdir(facts, { recursive: true });
+      await writeFile(
+        path.join(facts, 'f.facts.yaml'),
+        'format: analyzr-facts/1\nfacts:\n  - text: Erika kauft ein.\n',
+      );
+      const scan = await transcriptPrep(['scan', '--workspace', w.ws, facts]);
+      expect(scan, name).toMatchObject({
+        code: 1,
+        json: { clean: false, findings: [{ code: 'name' }] },
+      });
+    }
   });
 });

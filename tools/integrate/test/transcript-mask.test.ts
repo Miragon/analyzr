@@ -1146,6 +1146,119 @@ describe('review round 2, near-variations', () => {
   });
 });
 
+describe('review round 2, fail-closed regressions', () => {
+  it('masks a name after a title and a particle in any case, also „Zum“, „Zur“ and capitals (N2-zum-zur)', () => {
+    for (const [text, expected] of [
+      [
+        'Frau Von Der Leyen hat angerufen, und Herr Zur Mühlen auch.',
+        '[Person] hat angerufen, und [Person] auch.',
+      ],
+      ['Und Herr Zum Felde?', 'Und [Person]?'],
+      [
+        'Mit Herrn Vom Stein und Dr. Zur Lippe spreche ich morgen.',
+        'Mit [Person] und [Person] spreche ich morgen.',
+      ],
+      ['Herr Dr. Zum Winkel kommt.', '[Person] kommt.'],
+      ['Frau Zur Nedden ist krank.', '[Person] ist krank.'],
+      ['Herr VON BERGEN kommt.', '[Person] kommt.'],
+      ['Herr von Der Leyen kommt.', '[Person] kommt.'],
+      ['Frau de La Cruz kommt.', '[Person] kommt.'],
+      ['Herr VON UND ZU GUTTENBERG kommt.', '[Person] kommt.'],
+      ['Herrn Dipl.-Ing. von Und ZU Stein kommt.', '[Person] kommt.'],
+      ['Herr Der Kinderen kommt.', '[Person] kommt.'],
+      // after a name word too
+      ['Herr Jan Von Bergen kommt.', '[Person] kommt.'],
+      ['Herr Jan VON BERGEN kommt.', '[Person] kommt.'],
+      ['Herr Jan Den DRIESCH kommt.', '[Person] kommt.'],
+      // an academic title or a degree names a person after a determiner too
+      ['Das weiß der Dr. Zur Lippe.', 'Das weiß der [Person].'],
+      ['Das weiß die Frau Prof. Vom Stein.', 'Das weiß die [Person].'],
+      ['Das weiß der Herr VON BERGEN.', 'Das weiß der [Person].'],
+      // privacy first: a noun after such a particle goes too (accepted over-masking)
+      ['Herr Zum Glück', '[Person]'],
+    ] as const) {
+      expect(pattern(text), text).toBe(expected);
+    }
+    // the guards stay: a department after „von der“, a determiner before „Herr“ or „Frau“, an
+    // acronym after a lower-case particle, Friday before a particle of one word
+    for (const text of [
+      'Frau Von Der Buchhaltung kommt.',
+      'Frau VON DER Buchhaltung kommt.',
+      'die Frau Vom Wareneingang kommt.',
+      'die Frau Zur Einarbeitung kommt.',
+      'der Herr von DHL kommt.',
+      'Fr. Zur Mühlen kommt.',
+      'bis Fr. Von 8 bis 12',
+      'Mo. bis Fr. Die Spedition kommt.',
+    ]) {
+      expect(pattern(text), text).toBe(text);
+    }
+    expect(pattern('Herr Kowalski von DHL kommt.')).toBe('[Person] von DHL kommt.');
+    expect(pattern('Herr Kowalski Von Der Spedition kommt.')).toBe(
+      '[Person] Von Der Spedition kommt.',
+    );
+  });
+
+  it('never leaves the surname after a title and a particle starting with a capital (N2-zum-zur, fuzz)', () => {
+    let seed = 20_261_206;
+    const random = () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)] as T;
+    const cased = (word: string): string => {
+      const k = Math.floor(random() * 3);
+      if (k === 0) return word;
+      if (k === 1) return `${(word[0] ?? '').toUpperCase()}${word.slice(1)}`;
+      return word.toUpperCase();
+    };
+    const before = ['', 'Und ', 'Mit ', 'Danke, ', 'Das weiß ', 'Gestern hat ', '(', '„'];
+    const titles = [
+      'Herr',
+      'Herrn',
+      'Frau',
+      'Dr.',
+      'Prof.',
+      'Herr Dr.',
+      'Frau Prof. Dr.',
+      'Herrn Dipl.-Ing.',
+      'Hr.',
+      'Frl.',
+      'HERR',
+      'Dr',
+      'Frau Doktor',
+    ];
+    const given = ['', '', 'Jan ', 'Anna ', 'JAN '];
+    const particles = [
+      ['von'],
+      ['vom'],
+      ['zu'],
+      ['zum'],
+      ['zur'],
+      ['der'],
+      ['den'],
+      ['dem'],
+      ['de'],
+      ['van'],
+      ['ten'],
+      ['von', 'der'],
+      ['von', 'den'],
+      ['van', 'der'],
+      ['de', 'la'],
+      ['von', 'und', 'zu'],
+    ];
+    const surnames = ['Mühlen', 'Felde', 'Lippe', 'Winkel', 'Nedden', 'Bergen', 'Leyen', 'Heide'];
+    const after = [' kommt.', '?', ', danke.', '.', ' und Frau Kowalski.'];
+    for (let n = 0; n < 3000; n++) {
+      const words = pick(particles).map(cased);
+      // the first particle starts with a capital (a lower-case „zur“ is a known limit)
+      const first = words[0] ?? '';
+      words[0] =
+        random() < 0.5 ? `${(first[0] ?? '').toUpperCase()}${first.slice(1)}` : first.toUpperCase();
+      const surname = random() < 0.7 ? pick(surnames) : pick(surnames).toUpperCase();
+      const text = `${pick(before)}${pick(titles)} ${pick(given)}${words.join(' ')} ${surname}${pick(after)}`;
+      expect(pattern(text), text).not.toMatch(new RegExp(`(?<!\\p{L})${surname}(?!\\p{L})`, 'u'));
+    }
+  });
+});
+
 describe('the cost', () => {
   // the first five took seconds to minutes on 200 KB before (quadratic): every position scanned
   // the rest of the text; the others pin each pass of step 1 and 4 (a linear pass takes well
@@ -1184,6 +1297,10 @@ describe('the cost', () => {
     // review round 2, near-variations: capitalised particles (N2), a code without a town (N4)
     ['capitalised particles', 'Frau Von Der '],
     ['capitalised particles with „und zu“', 'Herr Von Und Zu '],
+    // review round 2, fail-closed regressions: particles in any case after a title (N2-zum-zur)
+    ['particles in capitals', 'Herr VON DER '],
+    ['particles after a name word', 'Herr Jan Von Der '],
+    ['particles of mixed case', 'Herrn von Der Zur '],
     ['towns with an article', 'Lindenweg 3, 15838 In der '],
     ['codes without a town', 'Lindenweg 3 15838 '],
   ];

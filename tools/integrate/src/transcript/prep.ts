@@ -144,6 +144,91 @@ const NOTE_WORDS: ReadonlySet<string> = new Set([
   'open',
 ]);
 
+/**
+ * Words before a colon in topic notes, never a speaker's name: states, comparisons, steps
+ * („Ist:“/„Soll:“, „Vorteil:“/„Nachteil:“, „Heute:“/„Zukunft:“, „Pro:“/„Contra:“,
+ * „Problem:“/„Lösung:“, „Status:“/„Maßnahme:“). A closed list: another word that recurs like a
+ * speaker's name in a dialogue's shape is read as one ({@link dialogue}), and `notSpeakers` lets
+ * it pass. A word of a listed name is a speaker's even so.
+ */
+const TOPIC_WORDS: ReadonlySet<string> = new Set([
+  'ist',
+  'soll',
+  'ist-zustand',
+  'soll-zustand',
+  'ist-prozess',
+  'soll-prozess',
+  'vorteil',
+  'vorteile',
+  'nachteil',
+  'nachteile',
+  'heute',
+  'zukunft',
+  'künftig',
+  'bisher',
+  'vorher',
+  'nachher',
+  'alt',
+  'neu',
+  'prozess',
+  'prozessschritt',
+  'schritt',
+  'ablauf',
+  'verantwortlich',
+  'verantwortung',
+  'zuständig',
+  'pro',
+  'contra',
+  'kontra',
+  'maßnahme',
+  'maßnahmen',
+  'beispiel',
+  'ursache',
+  'wirkung',
+  'risiko',
+  'risiken',
+  'chance',
+  'chancen',
+  'stärken',
+  'schwächen',
+  'kunde',
+  'kunden',
+  'lieferant',
+  'lieferanten',
+  'dienstleister',
+  'kosten',
+  'nutzen',
+  'aufwand',
+  'dauer',
+  'menge',
+  'zeitpunkt',
+  'termin',
+  'frist',
+  'einlagerung',
+  'auslagerung',
+  'eingang',
+  'ausgang',
+  'input',
+  'output',
+  'anforderung',
+  'anforderungen',
+  'annahme',
+  'abgrenzung',
+  'empfehlung',
+  'bewertung',
+  'kommentar',
+  'anmerkung',
+  'quelle',
+  'system',
+  'rolle',
+  'pros',
+  'cons',
+  'before',
+  'after',
+  'current',
+  'target',
+]);
+
 /** What shows a transcript in own notes: its kind, how many lines, the first one's number (1…). */
 export interface NotesHit {
   kind: 'timings' | 'speaker-position' | 'speaker-lines' | 'labels';
@@ -162,8 +247,10 @@ const TIME_ONLY = /^\[?\d{1,2}(?::\d{2}){1,2}\]?$/u;
  * after a blank line) and text follows them that is no further time or speaker line (so an
  * agenda, „Begrüßung 9:00“ line by line, and a timeline, a time before each step, are notes),
  * or two labels or more that each stand in a speaker's position twice and look like a speaker
- * ({@link speakerLike}); never by a `notSpeakers` label. Notes have no speakers, so a transcript
- * read as notes would keep every speaker's label.
+ * ({@link speakerLike}; a single word beside a speaker's label, or any when the labels read as a
+ * dialogue, {@link dialogue}: „Erika:“, „Max:“, „Jonas:“ of no role file); never by a
+ * `notSpeakers` label. Notes have no speakers, so a transcript read as notes would keep every
+ * speaker's label.
  */
 function transcriptInNotes(text: string, roles: Roles): NotesHit | null {
   const read = parseText(text);
@@ -203,11 +290,14 @@ function transcriptInNotes(text: string, roles: Roles): NotesHit | null {
     labelled.push({ key, line, kind: (counts.get(key) ?? 0) >= 2 ? like(u.label) : null });
   }
   // a single word counts once it stands next to a speaker's label („Otto:“ after „Erika
-  // Mustermann:“), never among topics alone („Ist:“, „Soll:“)
+  // Mustermann:“) or the labels read as a dialogue („Erika:“, „Max:“, „Jonas:“), never among
+  // topics alone („Ist:“, „Soll:“)
+  const talk = dialogue(labelled);
   const recurring = new Set<string>();
   labelled.forEach((l, i) => {
     if (l.kind === null || recurring.has(l.key)) return;
     if (
+      talk ||
       l.kind === 'anchor' ||
       labelled[i - 1]?.kind === 'anchor' ||
       labelled[i + 1]?.kind === 'anchor'
@@ -226,16 +316,68 @@ function transcriptInNotes(text: string, roles: Roles): NotesHit | null {
   return hit === null ? null : { ...hit, line: lineOf(text, hit.line) };
 }
 
+/** Lines a block of {@link dialogue} spans, the labelled lines in it, the uses of a label. */
+const DIALOGUE_BLOCK = 10;
+const DIALOGUE_LABELLED = 6;
+const DIALOGUE_USES = 5;
+
+/**
+ * Whether the labels of own notes that look like a speaker's (`labelled`, in order, by line)
+ * read as a dialogue, so a single word counts as a speaker's name („Erika:“, „Max:“): a label
+ * repeated on the next labelled line (a turn split in two), three labels or more that each recur
+ * and take turns, or a block of {@link DIALOGUE_BLOCK} lines that are mostly labelled (at least
+ * {@link DIALOGUE_LABELLED}) by two labels or more used {@link DIALOGUE_USES} times or more each.
+ * Topic notes of words of {@link TOPIC_WORDS} or {@link NOTE_WORDS} never count; other topics
+ * that recur so are read as a dialogue (refused; `notSpeakers` lets them pass). Linear.
+ */
+function dialogue(
+  labelled: readonly { key: string; line: number; kind: 'anchor' | 'single' | null }[],
+): boolean {
+  /** A label that may be a speaker's: a topic's word never is ({@link TOPIC_WORDS}). */
+  const speaks = (l: (typeof labelled)[0]) =>
+    l.kind === 'anchor' || (l.kind === 'single' && !TOPIC_WORDS.has(l.key));
+  // a split turn: the same label on two labelled lines in a row
+  for (let i = 1; i < labelled.length; i++) {
+    const a = labelled[i - 1];
+    const b = labelled[i];
+    if (a !== undefined && b !== undefined && a.key === b.key && speaks(b)) return true;
+  }
+  const speaking = labelled.filter(speaks);
+  const uses = new Map<string, number>();
+  for (const l of speaking) uses.set(l.key, (uses.get(l.key) ?? 0) + 1);
+  // three labels or more taking turns
+  let turns = 0;
+  for (let i = 1; i < speaking.length; i++) if (speaking[i]?.key !== speaking[i - 1]?.key) turns++;
+  if (uses.size >= 3 && turns >= uses.size + 1) return true;
+  // a block of lines mostly labelled by labels used often
+  const often = speaking.filter((l) => (uses.get(l.key) ?? 0) >= DIALOGUE_USES);
+  let from = 0;
+  const inBlock = new Map<string, number>();
+  for (let to = 0; to < often.length; to++) {
+    const l = often[to] as (typeof often)[0];
+    inBlock.set(l.key, (inBlock.get(l.key) ?? 0) + 1);
+    while (l.line - (often[from] as (typeof often)[0]).line >= DIALOGUE_BLOCK) {
+      const k = (often[from] as (typeof often)[0]).key;
+      const n = (inBlock.get(k) ?? 0) - 1;
+      if (n === 0) inBlock.delete(k);
+      else inBlock.set(k, n);
+      from++;
+    }
+    if (to - from + 1 >= DIALOGUE_LABELLED && inBlock.size >= 2) return true;
+  }
+  return false;
+}
+
 /**
  * How a recurring label in own notes looks: `anchor`, a speaker's label on its own (a listed
  * speaker, a word of a listed name, „Erika:“ for a listed „Erika Mustermann“, or a name of two
  * words or more, „Max Beispiel:“, without a word of {@link NOTE_WORDS}); `single`, a word that
- * may be a first name and counts only next to an anchor („Otto:“ after „Erika Mustermann:“);
- * else `null`: a single letter („F:“, „A:“), a note word („Frage:“, „Ergebnis:“), a company's
- * function or place (`labels.ts` `PLACE_WORDS`: „Wareneingang:“, „Lager:“), a word in lower case,
- * in capitals or with a digit. So topic notes of single words („Ist:“/„Soll:“,
+ * may be a first name and counts next to an anchor („Otto:“ after „Erika Mustermann:“) or in a
+ * dialogue ({@link dialogue}); else `null`: a single letter („F:“, „A:“), a note word („Frage:“,
+ * „Ergebnis:“), a company's function or place (`labels.ts` `PLACE_WORDS`: „Wareneingang:“,
+ * „Lager:“), a word in lower case, in capitals or with a digit. So topic notes of single words („Ist:“/„Soll:“,
  * „Vorteil:“/„Nachteil:“, „Einlagerung:“, „Ist-Zustand:“) are notes, and a transcript of first
- * names alone is one when one of them is listed.
+ * names alone is one when one of them is listed or they read as a dialogue.
  */
 function speakerLike(roles: Roles): (label: string) => 'anchor' | 'single' | null {
   const speakers = new Set(roles.speakers.map((s) => s.key));

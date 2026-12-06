@@ -5,6 +5,9 @@
 // lines, notSpeakers, continuations and notes; which labels are candidates for the role template
 // (strong positions, the file's speaker shape, phone numbers). As the tools document them, to
 // verify with the owner's samples (decision 31 (4)).
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -29,7 +32,12 @@ import { prepare } from '../src/transcript/prep.ts';
 import { classify } from '../src/transcript/speakers.ts';
 import { parseNotes, parseText } from '../src/transcript/text.ts';
 
-import { roles } from './transcript-support.ts';
+import {
+  FIXTURE_TRANSCRIPTS,
+  roles,
+  transcriptPrep,
+  transcriptWorkspace,
+} from './transcript-support.ts';
 
 const shapes = (text: string) =>
   parseText(text).units.map((u) => [u.via, u.label, u.text, u.start] as const);
@@ -1187,49 +1195,61 @@ describe('labels in strong positions, cue numbers, headers and timing lines', ()
     expect(parseText(long).units.some((u) => u.header === true)).toBe(false);
   });
 
-  it('reads system lines, long label lines and many brackets in linear time (F15, P3)', () => {
-    const mb = 1024 * 1024;
-    const rep = (unit: string) => unit.repeat(Math.ceil(mb / unit.length));
-    for (const [name, text] of [
-      [
-        // (each start line looked at every unit before it)
-        'system lines after text',
-        `${'x\n'.repeat(mb / 8)}[00:00:01] Erika Mustermann: Hallo\n${'A hat die Transkription gestartet\n'.repeat(mb / 45)}`,
-      ],
-      ['an unclosed bracket and colons', `[00:00:01] ${rep('(a: ')}`],
-      ['brackets and a colon at the end', `[00:00:01] ${rep('(a) ')}: x`],
-      ['a label line of words', `${rep('Erika ')}  0:03\nJa.`],
-      ['a paren time without colon', `${rep('a (10:30) ')}`],
-      ['numbered lines before timings', rep('7\n0:0:1.0 --> 0:0:2.0\nx\n')],
-      ['a timing line with settings', `0:0:1.0 --> 0:0:2.0 ${rep('a:b ')}X`],
-      ['bare names before times', rep('Erika Mustermann\n0:03\nJa.\n\n')],
-    ] as const) {
-      const started = performance.now();
-      classify(parseText(text).units, roles(ROLES));
-      expect(performance.now() - started, name).toBeLessThan(3_000);
-    }
-    // own notes: the check for a transcript in them reads the text as one
-    for (const [name, text] of [
-      ['paragraphs', rep('Wir buchen den Wareneingang, Ziel: zwei Tage.\n\n')],
-      ['speaker lines', rep('Erika Mustermann   0:03\nJa.\n\n')],
-    ] as const) {
-      const started = performance.now();
-      try {
-        prepare({
-          text,
-          inputHmac: 'x',
-          key: new Uint8Array(32),
-          format: 'notes',
-          roles: roles(ROLES),
-          sourceId: 'src-x',
-          date: null,
-        });
-      } catch {
-        // (refused: too many paragraphs or speakers in notes, after reading them)
+  // The bounds: about 4× the time of a linear pass on an idle runner at least, so a loaded one
+  // passes too, and well below a quadratic pass. 1 MB of system lines after text takes about
+  // 0.7 s (5.9 s seen at a load of 30 on 12 cores), the old quadratic code 26–34 s: 9 s stays
+  // 2.9× below it. The notes' paragraphs take about 0.75 s (linear before as well): 6 s.
+  it(
+    'reads system lines, long label lines and many brackets in linear time (F15, P3)',
+    { timeout: 60_000 },
+    () => {
+      const mb = 1024 * 1024;
+      const rep = (unit: string) => unit.repeat(Math.ceil(mb / unit.length));
+      for (const [name, text, bound = 3_000] of [
+        [
+          // (each start line looked at every unit before it)
+          'system lines after text',
+          `${'x\n'.repeat(mb / 8)}[00:00:01] Erika Mustermann: Hallo\n${'A hat die Transkription gestartet\n'.repeat(mb / 45)}`,
+          9_000,
+        ],
+        ['an unclosed bracket and colons', `[00:00:01] ${rep('(a: ')}`],
+        ['brackets and a colon at the end', `[00:00:01] ${rep('(a) ')}: x`],
+        ['a label line of words', `${rep('Erika ')}  0:03\nJa.`],
+        ['a paren time without colon', `${rep('a (10:30) ')}`],
+        ['numbered lines before timings', rep('7\n0:0:1.0 --> 0:0:2.0\nx\n')],
+        ['a timing line with settings', `0:0:1.0 --> 0:0:2.0 ${rep('a:b ')}X`],
+        ['bare names before times', rep('Erika Mustermann\n0:03\nJa.\n\n')],
+      ] as [string, string, number?][]) {
+        const started = performance.now();
+        classify(parseText(text).units, roles(ROLES));
+        expect(performance.now() - started, name).toBeLessThan(bound);
       }
-      expect(performance.now() - started, name).toBeLessThan(3_000);
-    }
-  });
+      // own notes: the check for a transcript in them reads the text as one
+      for (const [name, text, bound] of [
+        ['paragraphs', rep('Wir buchen den Wareneingang, Ziel: zwei Tage.\n\n'), 6_000],
+        ['speaker lines', rep('Erika Mustermann   0:03\nJa.\n\n'), 3_000],
+        // review round 2, fail-closed regressions: the dialogue's signals (R53)
+        ['split turns', rep('Erika: Ja.\nErika: Nein.\nMax: Gut.\n'), 3_000],
+        ['labels taking turns', rep('Kosten: a\nTeam: b\nPhase: c\n'), 3_000],
+      ] as const) {
+        const started = performance.now();
+        try {
+          prepare({
+            text,
+            inputHmac: 'x',
+            key: new Uint8Array(32),
+            format: 'notes',
+            roles: roles(ROLES),
+            sourceId: 'src-x',
+            date: null,
+          });
+        } catch {
+          // (refused: too many paragraphs or speakers in notes, after reading them)
+        }
+        expect(performance.now() - started, name).toBeLessThan(bound);
+      }
+    },
+  );
 });
 
 describe('review round 2, near-variations', () => {
@@ -1306,5 +1326,166 @@ describe('review round 2, near-variations', () => {
       code: 'speakers-in-notes',
       details: { hit: 'speaker-lines', count: 2 },
     });
+  });
+});
+
+describe('review round 2, fail-closed regressions', () => {
+  /** `text` read as own notes with the role file `yaml` (`null`: none): its segments, or the refusal. */
+  const notes = (text: string, yaml: string | null = null) => {
+    try {
+      const o = prepare({
+        text,
+        inputHmac: 'x',
+        key: new Uint8Array(32),
+        format: 'notes',
+        roles: yaml === null ? null : roles(yaml),
+        sourceId: 'src-x',
+        date: null,
+      });
+      return o.kind === 'prepared' ? o.prepared.segments.length : -1;
+    } catch (e) {
+      return e as { code: string; message: string; details: Record<string, unknown> };
+    }
+  };
+  const JANA =
+    'format: analyzr-roles/1\nnames:\n  - { name: Jana Beispiel, role: Inventurleitung }\n';
+  const EMPTY = 'format: analyzr-roles/1\n';
+  /**
+   * The fixture's conversation as a plain dialogue of first names (Zoom's display names): no
+   * times, „Jonas:“, „Erika:“, „Max:“ (`relabel` maps the fixture's labels to others).
+   */
+  const firstPlain = async (relabel: Record<string, string> = {}) => {
+    const text = await readFile(path.join(FIXTURE_TRANSCRIPTS, '2026-10-27-lager.txt'), 'utf8');
+    const names: Record<string, string> = {
+      'Interview (Miragon)': 'Jonas',
+      'Erika Mustermann (Nordwind Handel GmbH)': 'Erika',
+      'Max Mustermann': 'Max',
+    };
+    return text
+      .split('\n')
+      .map((line) => {
+        const m = /^\[\d{2}:\d{2}:\d{2}\] ([^:]+): (.*)$/u.exec(line);
+        if (m === null) return line;
+        const name = names[m[1] ?? ''] ?? '';
+        return `${relabel[name] ?? name}: ${m[2] ?? ''}`;
+      })
+      .join('\n');
+  };
+
+  it('refuses a dialogue of first names in own notes with a role file listing none of them, an empty one or none (R53-firstname-transcript-in-notes)', async () => {
+    const three = await firstPlain();
+    expect(three).toMatch(/^Jonas: Guten Morgen/u);
+    expect(three).toContain('\nErika: Gern.');
+    for (const yaml of [JANA, EMPTY, null]) {
+      expect(notes(three, yaml), String(yaml)).toMatchObject({
+        code: 'speakers-in-notes',
+        details: { hit: 'labels', count: 39, line: 1 },
+      });
+    }
+    // two speakers: the interviewer's lines as Max's, or Max's as Erika's (turns split in two)
+    for (const relabel of [{ Jonas: 'Max' }, { Max: 'Erika' }] as Record<string, string>[]) {
+      const two = await firstPlain(relabel);
+      for (const yaml of [JANA, EMPTY, null]) {
+        expect(notes(two, yaml), `${JSON.stringify(relabel)} ${String(yaml)}`).toMatchObject({
+          code: 'speakers-in-notes',
+          details: { hit: 'labels' },
+        });
+      }
+    }
+    // two speakers taking turns strictly, no turn split: a block of ten lines labelled by both
+    const sentences = three
+      .split('\n')
+      .map((l) => /^\w+: (.*)$/u.exec(l)?.[1])
+      .filter((x) => x !== undefined)
+      .slice(0, 12);
+    const strict = sentences.map((t, i) => `${i % 2 === 0 ? 'Jonas' : 'Erika'}: ${t}`).join('\n');
+    for (const yaml of [JANA, EMPTY, null]) {
+      expect(notes(strict, yaml), String(yaml)).toMatchObject({
+        code: 'speakers-in-notes',
+        details: { hit: 'labels', count: 12 },
+      });
+    }
+    // three first names taking turns, each twice, no turn split
+    expect(
+      notes(
+        'Erika: Das Avis kommt.\nMax: Per EDI.\nJonas: Und dann?\nErika: Wir zählen.\nMax: Ich buche.\nJonas: Danke.\n',
+      ),
+    ).toMatchObject({ code: 'speakers-in-notes', details: { hit: 'labels', count: 6 } });
+    // a short exchange of two first names taking turns twice each stays notes (a known limit)
+    expect(
+      notes(
+        'Erika: Das Avis kommt per Fax.\nOtto: Das Avis kommt per EDI.\n\nErika: Gezählt an der Rampe.\nOtto: Gezählt beim Scannen.\n',
+      ),
+    ).toBe(2);
+  });
+
+  it('refuses the dialogue of first names in transcripts/notes/ through the script without a role file (R53-firstname-transcript-in-notes)', async () => {
+    const w = await transcriptWorkspace({ roles: false });
+    await writeFile(w.input('notes/2026-10-27-firstplain.txt'), await firstPlain());
+    const prep = await transcriptPrep([
+      'prep',
+      w.input('notes/2026-10-27-firstplain.txt'),
+      '--workspace',
+      w.ws,
+    ]);
+    expect(prep, prep.stdout).toMatchObject({
+      code: 1,
+      json: { refused: 'speakers-in-notes', hit: 'labels', count: 39, line: 1 },
+    });
+    expect(prep.stdout).not.toMatch(/Erika|Jonas|Max/u);
+  });
+
+  it('reads topic notes as notes, also long, and names a way out for other recurring topics (R53-firstname-transcript-in-notes)', () => {
+    const sentences = [
+      'Das Avis kommt am Vortag.',
+      'Die Rampe hat zwölf Tore.',
+      'Gezählt wird zweimal im Jahr.',
+      'Die Ware wird gescannt.',
+      'Das ERP bucht automatisch.',
+      'Der LKW wartet am Tor.',
+      'Die Palette geht ins Hochregal.',
+      'Die Differenz klärt das Lager.',
+    ];
+    const topics = (a: string, b: string, pairs: number, gap: string) =>
+      `Notizen Begehung Lager, 03.11.\n\n${Array.from({ length: pairs }, (_, k) => `${a}: ${sentences[k % 8] ?? ''}\n${b}: ${sentences[(k + 3) % 8] ?? ''}`).join(gap)}\n`;
+    for (const [a, b] of [
+      ['Ist', 'Soll'],
+      ['Vorteil', 'Nachteil'],
+      ['Ist-Zustand', 'Soll-Zustand'],
+      ['Heute', 'Zukunft'],
+      ['Prozess', 'Verantwortlich'],
+      ['Wareneingang', 'Einlagerung'],
+      ['Pro', 'Contra'],
+      ['Problem', 'Lösung'],
+      ['Status', 'Maßnahme'],
+      ['Hinweis', 'Beispiel'],
+      ['Kunde', 'Lieferant'],
+    ] as const) {
+      for (let pairs = 1; pairs <= 8; pairs++) {
+        for (const gap of ['\n', '\n\n']) {
+          for (const yaml of [JANA, EMPTY, null]) {
+            const text = topics(a, b, pairs, gap);
+            expect(typeof notes(text, yaml), `${a}/${b} ${pairs} ${JSON.stringify(gap)}`).toBe(
+              'number',
+            );
+          }
+        }
+      }
+    }
+    // a topic of the list several times in a row is no split turn („Vorteil:“, „Vorteil:“)
+    expect(
+      notes('Vorteil: Schneller.\nVorteil: Billiger.\nNachteil: Teurer.\nNachteil: Langsamer.\n'),
+    ).toBe(1);
+    // other words recurring so read as a dialogue: refused, and the message names the ways out
+    const other = topics('Team', 'Tool', 6, '\n');
+    const refused = notes(other, JANA);
+    expect(refused).toMatchObject({
+      code: 'speakers-in-notes',
+      details: { hit: 'labels', count: 12 },
+    });
+    expect((refused as { message: string }).message).toMatch(
+      /outside transcripts\/notes\/.*under notSpeakers/u,
+    );
+    expect(notes(other, `${JANA}notSpeakers: [Team, Tool]\n`)).toBe(2);
   });
 });

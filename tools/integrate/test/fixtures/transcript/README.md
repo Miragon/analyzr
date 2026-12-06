@@ -44,20 +44,26 @@ which stay unmasked:
 
 - an unlisted first name before a spoken address („jan [E-Mail]“; a listed name's words before
   one go with it, „erika m at …“ → „[E-Mail]“);
-- a name after „zu“ in lower case („Herr zu Guttenberg“; „Herr Zu Dohna“, „Herr von und zu
-  Guttenberg“ → „[Person]“), and a name after „von der“ read as a department:
-  after an article and a title („der Herr von der Heide“, read as „der Herr von der Spedition“),
-  after a first name („Herr Jan von der Heide“ → „[Person] von der Heide“, read as „Herr
-  Kowalski von der Spedition“), or a surname with a department's ending after a title („Frau
-  von der …ung/…ion/…ei/…schaft/…tät/…ik“, read as „Frau von der Buchhaltung“);
+- a name after „zu“, „zum“, „zur“ or „vom“ in lower case („Herr zu Guttenberg“, „Herr zur
+  Mühlen“; with a capital or in capitals the particle and the name go: „Herr Zu Dohna“, „Herr Zur
+  Mühlen“, „HERR ZUM FELDE“, „Herr von und zu Guttenberg“ → „[Person]“); after an article and a
+  title, a name after any particle but a single „von“, „van“ or „de“ („der Herr Zur Mühlen“; „der
+  Herr Von Stein“, „die Frau Van Der Meer“ and, after an academic title, „der Dr. Zur Mühlen“ →
+  „[Person]“); and a name after „von der“ in any case read as a department: after an article
+  and a title („der Herr von der Heide“, „der Herr Von Der Heide“, read as „der Herr von der
+  Spedition“), after a first name („Herr Jan von der Heide“ → „[Person] von der Heide“, read as
+  „Herr Kowalski von der Spedition“; „Herr Jan Von Der Heide“ → „[Person]“), or a surname with a
+  department's ending after a title („Frau von der …ung/…ion/…ei/…schaft/…tät/…ik“, also „Frau
+  Von Der Buchhaltung“, read as „Frau von der Buchhaltung“);
 - after „Fr.“ and a weekday or „am“, a time of day that is a surname too („Mo. bis Fr. Mittag“,
   „am Fr. Abend“ are Friday); after „Fr.“ or an initial, „Dann“ and „Weil“ start the next
   sentence („bis Fr. Dann kommt …“), while after any other title they are surnames („Herr Weil“,
   „Herr Dann“ → „[Person]“), as is a capitalised particle, also with a capitalised article
   („Frau Von der Leyen“, „Frau Von Der Leyen“, „Herr Van Der Meer“, „Herr Vom Stein“, „Herr Von
-  Und Zu Guttenberg“); after „Fr.“ a capitalised particle is a name only with a capitalised
-  article („Fr. Von Der Heide“ → „[Person]“; „Fr. Von der Leyen“, „Fr. Weil“ stay, read as
-  Friday: „bis Fr. Von der Rampe aus“);
+  Und Zu Guttenberg“, „Herr Zum Felde“); after „Fr.“ a capitalised particle is a name only with
+  a further capitalised particle („Fr. Von Der Heide“, „Fr. Van De Velde“ → „[Person]“; „Fr. Von
+  der Leyen“, „Fr. Zur Mühlen“, „Fr. Weil“ stay, read as Friday: „bis Fr. Von der Rampe aus“,
+  „bis Fr. Zur Mühle“);
 - the first word of a lower-case street split by speech („karl [Adresse]“).
 
 And the **over-masking** accepted for privacy:
@@ -71,6 +77,10 @@ And the **over-masking** accepted for privacy:
   „Plus“, „KW“ and „Vollzeit“ stay), also after an initial whose dot ends a sentence („Frau X.
   Lieferungen kommen“ → „[Person] kommen“); two words after a title in capitals („HERR KOWALSKI
   HAT GESAGT“ → „[Person] GESAGT“);
+- a particle with a capital or in capitals after a title and before a capitalised word, also in
+  a phrase („Herr Zum Glück“, „Frau Zum Beispiel sagt“, „Er ist Herr Der Lage“, „ER IST HERR DER
+  LAGE“ → „[Person]“), and after an article and an academic title („der Dr. Vom Dienst“ → „der
+  [Person]“);
 - a company after a name and „von“ („Herr Kowalski von Nordwind“) or after „die Frau von“ („die
   Frau von Kühne“), a company after „Herr von“ without an article („Herr von DHL“; „der Herr von
   der DHL“ and „Herr Kowalski von der Spedition“ stay), a brand after a title („Dr. Oetker“),
@@ -178,7 +188,14 @@ the next line, after a blank line or at the start, with a text line below that i
 time or speaker line), or two labels that each recur in a speaker's position and look like a
 speaker: a listed speaker, a word of a listed name („Erika:“ for a listed „Erika Mustermann“), a
 name of two words or more („Max Beispiel:“), or a single capitalised word that stands next to
-one of those („Otto:“ after „Erika Mustermann:“); never a single letter („F:“, „A:“, „Q:“), a
+one of those („Otto:“ after „Erika Mustermann:“) or whose labels read as a dialogue (`prep.ts`
+`dialogue`: a recurring label again on the next labelled line, a turn split in two; three
+recurring labels or more taking turns; or ten lines with six labelled by two labels or more used
+five times or more each), so „Erika:“, „Max:“, „Jonas:“ of a transcript without times is refused
+whatever the role file lists; a topic's word (`prep.ts` `TOPIC_WORDS`, a closed list: Ist, Soll,
+Vorteil, Nachteil, Heute, Zukunft, Pro, Contra, Kunde, Lieferant, Kosten, Nutzen, Maßnahme,
+Risiko, Ursache, Wirkung, Einlagerung, Auslagerung and more) never reads as a dialogue; never a
+single letter („F:“, „A:“, „Q:“), a
 company's function or place (`labels.ts` `PLACE_WORDS`: „Lager:“, „Wareneingang:“), a word in
 capitals or with a digit, or a note word (Frage, Antwort, Thema, Ergebnis, Offen, Ziel, Hinweis,
 Wichtig, Notiz, ToDo, Beschluss, Status, Fazit, Beginn, Ende, Agenda, Protokoll, Aufgabe,
@@ -202,10 +219,14 @@ What this costs and what it leaves, pinned by `test/transcript-text.test.ts`:
   them. Agendas (`Begrüßung 9:00` line by line), timelines (a time line before each step),
   question-and-answer notes and minutes („Frage:“, „F:“, „Thema:“, „Ergebnis:“, „Offen:“) and
   topic notes of single words („Ist:“/„Soll:“, „Wareneingang:“/„Einlagerung:“,
-  „Vorteil:“/„Nachteil:“, „Ist-Zustand:“/„Soll-Zustand:“, „Lager:“/„Versand:“, twice each) are
-  notes.
+  „Vorteil:“/„Nachteil:“, „Ist-Zustand:“/„Soll-Zustand:“, „Lager:“/„Versand:“,
+  „Kunde:“/„Lieferant:“, up to eight times each) are notes. Topic notes of other single words
+  that read as a dialogue are refused: three recurring ones taking turns („Team:“, „Tool:“,
+  „Budget:“, twice each) or two in a block, five times each („Team:“/„Tool:“); the refusal says
+  to list them under `notSpeakers`, and so they pass.
 - **Read as notes, though a transcript**: own notes whose recurring labels are first names alone,
-  none of them listed („Erika: …“, „Otto: …“): a single word is no name by itself. Their names
+  none of them listed, two names taking turns fewer than five times each without a turn split in
+  two („Erika: …“, „Otto: …“, four times each): a single word is no name by itself. Their names
   stay in the notes as any unlisted name does; listing one of them in `transcripts/roles.yaml`
   refuses the file.
 - **Still text, unlisted**: outside strong positions and the file's speaker shape, a label that
@@ -262,27 +283,37 @@ other invented names. `scan` uses the same matcher, so it finds what `prep` repl
   never masked, only when the person is clear (a side of two name words or more without a role's
   word) and it starts with a function's word (a place's word or a capitalised noun on -ung, -ion,
   -schaft, -tät, -ik: „Max Mustermann | Disposition Nordwind“, „Max Mustermann - Leitung
-  Disposition“, „Erika Mustermann (Einkauf Nordwind)“ with the role „Disposition“ or „Einkauf“).
-  Any other side that looks like a name is taken, whatever words the roles hold: a surname that
-  is a role's word („Thomas Halle (Nordwind Handel)“ beside the role „Schichtleitung Halle 2“,
-  „Halle, Thomas“, „Lager Thomas (Nordwind Handel)“, „Nordwind Handel (Lena Technik)“) or a
-  role's other word („der“ of „Assistenz der Geschäftsführung“, „DE“ of „Vertrieb DE“, „Koch“:
-  „Anna von der Heide (Nordwind Handel)“ is masked); a role that is a listed name part is
-  refused.
+  Disposition“, „Erika Mustermann (Einkauf Nordwind)“ with the role „Disposition“ or „Einkauf“),
+  also after an adjective of a closed list (`labels.ts` `DEPARTMENT_ADJECTIVES`: „Erika
+  Mustermann (Zentraler Einkauf)“, „Interne“, „Strategischer“, „Kaufmännische“) or an
+  organisation's abbreviation of two to five capitals before a word not in capitals („(NWH
+  Einkauf)“, „(NWH-Einkauf)“). A further side or bracket split by „/“, „|“ or a spaced dash
+  with such a department as one piece („(Nordwind/Einkauf)“, „(Nordwind - Einkauf)“, „(Nordwind |
+  Einkauf)“) leaves the department out and takes every other piece that looks like a name
+  („Nordwind“). Any other side that looks like a name is taken, whatever words the roles hold: a
+  surname that is a role's word („Thomas Halle (Nordwind Handel)“ beside the role
+  „Schichtleitung Halle 2“, „Halle, Thomas“, „Lager Thomas (Nordwind Handel)“, „Nordwind Handel
+  (Lena Technik)“, „Erika Mustermann (Nordwind Einkauf)“ beside the role „Einkauf“, read as
+  „Lena Technik“) or a role's other word („der“ of „Assistenz der Geschäftsführung“, „DE“ of
+  „Vertrieb DE“, „Koch“: „Anna von der Heide (Nordwind Handel)“ is masked); a role that is a
+  listed name part is refused.
 - **Noun positions**: a listed surname stays after an indefinite article or „im“, „ins“, „am“,
   „ans“, „zum“, directly or with one lower-case adjective between („im Lager“, „ins neue Lager“,
   „ein Lager“, „zum Beispiel“, „am nächsten Lager“), and `part-common` names the entry. A given
   name (and a speaker label of one word) stays only after „im“ and „ins“, where no person's
-  name stands, directly or after an inflected adjective („im Mai“, „im Jan.“, „Im August“, „im
-  Ernst“, „im kommenden Mai“, „ins neue Jan-Lager“: after „im“ an adjective on „-en“, after
-  „ins“ one on „-e“); any part is replaced after „am besten“ (a superlative), „zum einen“, „zum
-  anderen“, „ein bisschen“, „außer“, „namens“, „ein gewisser“, „im übrigen“ and after „im“ with
-  an adverb written in lower case („im voraus Jana“, „im nachhinein“, „im zweifel“, „im moment“,
-  „im einzelnen“, „im vorfeld“, „im regelfall“, „im folgenden“, „im falle“, „im zuge“), and a
-  given name after „im“ or „ins“ and a noun in lower case or another ending („im oktober Jana“,
-  „im lager Max“, „im winter Max“, „ins lager Jana“, „im norden Max“) or an adverb on „-en“ („im
-  ganzen Jana“, „im großen“, „im kleinen“, „im stillen“; a surname that is a noun stays after
-  them: „im ganzen Lager“).
+  name stands, directly or after an adjective of time, order or age of a closed list (`names.ts`
+  `ADJECTIVES_BEFORE_GIVEN`: after „im“ kommenden, nächsten, letzten, vergangenen, laufenden,
+  vorigen, frühen, späten, ersten to vierten, neuen, alten; after „ins“ the same on „-e“: „im
+  Mai“, „im Jan.“, „Im August“, „im Ernst“, „im kommenden Mai“, „ins neue Jan-Lager“). After
+  „im“ or „ins“ and any other word in lower case, whatever its ending, a given name is replaced:
+  a noun („im oktober Jana“, „im lager Max“, „im winter Max“, „im unternehmen Jana“, „ins
+  gebäude Jana“, „im norden Max“), an adverb („im voraus Jana“, „im ganzen Jana“) or another
+  adjective („im schönen Mai“ for a listed „Mai“); a surname that is a noun stays after a
+  lower-case adjective („im ganzen Lager“). Any part is replaced after „am besten“ (a
+  superlative), „zum einen“, „zum anderen“, „ein bisschen“, „außer“, „namens“, „ein gewisser“,
+  „im übrigen“ and after „im“ with an adverb written in lower case („im voraus Jana“, „im
+  nachhinein“, „im zweifel“, „im moment“, „im einzelnen“, „im vorfeld“, „im regelfall“, „im
+  folgenden“, „im falle“, „im zuge“).
 - **Abbreviations**: „Max.“ and „Min.“ stay before a lower-case number word („Max. drei Tage“)
   and at a sentence's start before a quantity its clause holds alone: a number or range, nouns,
   units, prepositions, articles, then a clause's end within 60 characters („Wie lange? Max. 3
@@ -290,8 +321,14 @@ other invented names. `scan` uses the same matcher, so it finds what `prep` repl
   („Hm. Max. 3 Leute helfen ihm.“). `part-common` names the entry.
 - **Roles**: a role that holds a name part of the file (in any case, also its own label's), a
   `mask` word or a title with a name („Vertretung von Herrn Kowalski“) is refused (`role-name`),
-  since roles head every segment unmasked. A label that holds its own role („Mustermann,
-  Lagerleitung“) takes `parts: false` and its name under its `names`.
+  since roles head every segment unmasked. A label that holds its own role's word beside the
+  person's name („Mustermann, Lagerleitung“, „Erika Mustermann (Nordwind Einkauf)“ with the role
+  „Einkauf“) takes `parts: false`, and the person goes under the top-level `names` (`- { name:
+  Erika Mustermann, role: Einkauf }`, the form the refusal names) or under the label's own
+  `names`: a name of two words or more there masks its given name and its surname alone as
+  well, also with `parts: false`. When the person's name itself holds the role's word („Thomas
+  Halle“ beside the role „Schichtleitung Halle 2“), the role is renamed („Schichtleitung
+  Hallenbereich 2“).
 - **File names** holding a name, also as a genitive („erikas-notizen“), in joined capitals
   („ErikaMustermann“, „ERIKAMustermann“) or as a `mask` word, are refused; a label's words that
   name no person alone (a one-word „Interview“, „Lager“, „Sprecher 1“, a label with `parts:
@@ -324,15 +361,23 @@ that may be a name, read as a surname („Schichtleitung Halle 2“ beside „Th
 Handel)“), taken whole because it comes first and may be a name („Leitung Lager“ beside „Lager
 Nord (Sabine Werk)“, „Disposition“ beside „Disposition Nordwind (Erika Mustermann)“ or
 „Disposition Nordwind | Max Mustermann“: they read as „Lager Thomas (Nordwind Handel)“), or a
-further side that holds the role's word after another word („Einkauf“ beside „Erika Mustermann
-(Nordwind Einkauf)“, read as „Lena Technik“). `parts: false` on the label and
-the person under `names` (`- { name: Erika Mustermann, role: Staplerfahrer }`, `names: [Thomas
-Halle]`) take it.
+further side or bracket that holds the role's word after a word that is neither an adjective of
+`DEPARTMENT_ADJECTIVES` nor an abbreviation, or behind a comma („Einkauf“ beside „Erika
+Mustermann (Nordwind Einkauf)“, „(Nordwind Handel Einkauf)“, „| Nordwind Einkauf“, „(Einkauf,
+Nordwind)“, „Logistik“ beside „(Nordwind Logistik)“, „(MAX EINKAUF)“ in capitals: read as
+„Lena Technik“; „(Zentraler Einkauf)“, „(Kaufmännische Leitung)“, „(NWH Einkauf)“,
+„(NWH-Einkauf)“, „(Nordwind/Einkauf)“, „(Nordwind - Einkauf)“ pass). `parts: false` on the
+label and the person under the top-level `names` (`- { name: Erika Mustermann, role:
+Staplerfahrer }`; under the label's own `names` alike) take it, with the given name and the
+surname masked alone; a role holding a word of the person's own name is renamed
+(„Schichtleitung Hallenbereich 2“ beside „Thomas Halle (Nordwind Handel)“: under `names`, „Thomas
+Halle“ would put a name part into the role).
 
 Replaced although no name (the safe side; the warning named says where to look):
 
 - a given name or a one-word speaker label that is also a word, in a noun position other than
-  after „im“ and „ins“ („am Kai 3“ for a listed „Kai“, „Ende Mai“, „für Jan.“ for a listed „Jan“,
+  after „im“ and „ins“ or after them and an adjective off the closed list („im schönen Mai“ for a
+  listed „Mai“), („am Kai 3“ for a listed „Kai“, „Ende Mai“, „für Jan.“ for a listed „Jan“,
   „Ein Kühlhaus reicht“ for a label „Kühlhaus“ not on the list of places), with `part-common`,
   since „das liegt am Max“ and „eine Jana aus dem Einkauf“ name a person; and a surname that is
   also a noun after a definite article („auf den Winter“, „Der Winter kommt“ for a listed „Erika
@@ -346,6 +391,9 @@ Replaced although no name (the safe side; the warning named says where to look):
   Max 3 Tage“), „Max.“ inside a sentence before a digit („fasst Max. 200 Paletten“), and „Max.“
   before a quantity its sentence goes on after with a verb („Max. 200 Paletten passen rein.“),
   with `part-common`;
+- a further piece of a side or bracket split at „/“, „|“ or a spaced dash beside a clear
+  person's department („Nordwind“ of „Erika Mustermann (Nordwind/Einkauf)“, „Thomas“ of „Erika
+  Mustermann (Thomas/Einkauf)“ with the role „Einkauf“), with `label-name-unclear`;
 - the further side of an unclear label (an organisation's words such as „Nordwind Handel“ of
   „Nordwind Handel | Max Beispiel“, of „Erika Mustermann (Nordwind Handel)“ without „GmbH“ or of
   „Erika (Nordwind)“), the one word in brackets after a meeting tool's word or a place

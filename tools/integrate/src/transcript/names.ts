@@ -14,14 +14,19 @@
  *   `'s` or `’s`.
  * - **Name parts**, matched when written with a capital („Max“, „MAX“, never „max. 3 Tage“): the
  *   words of three letters or more of a label's or a `names` entry's names (`labelNames`),
- *   unless the entry says `parts: false`, and a speaker label of one word whatever its length
- *   (Zoom's „Max“, „Bo“, „O'Brien“), unless it names a place or a function („Lager“, „Einkauf“:
+ *   unless the entry says `parts: false` (a name of two words or more under a speaker's `names`
+ *   gives its parts also when the speaker says `parts: false`, so the way out of `role-name` for
+ *   a label holding its role's word never leaves a given name unmasked), and a speaker label of
+ *   one word whatever its length (Zoom's „Max“, „Bo“, „O'Brien“), unless it names a place or a
+ *   function („Lager“, „Einkauf“:
  *   `labels.ts` `isPlace`; replaced as a label only, or when listed under its `names`). A
  *   surname part is no name right after an indefinite article or a preposition with an article,
  *   directly or with one lower-case adjective between („im Lager“, „im neuen Lager“, „zum
  *   Beispiel“, „ein Interview“): there the noun stays. A given name stays only after „im“ and
- *   „ins“, where no person's name stands („im Mai“, „im Jan.“, „im Ernst“); after „am“, „ein“,
- *   „zum“ … it is replaced („das liegt am Max“, „eine Jana aus dem Einkauf“), and so is any part
+ *   „ins“, where no person's name stands, directly or after an adjective of time, order or age of
+ *   a closed list („im Mai“, „im Jan.“, „im Ernst“, „im kommenden Mai“; never „im unternehmen
+ *   Jana“, „ins gebäude Max“); after „am“, „ein“, „zum“ … it is replaced („das liegt am Max“,
+ *   „eine Jana aus dem Einkauf“), and so is any part
  *   after „am besten“, „zum einen“, „außer“, „namens“ and the like, „der Max“ and „Bisher macht
  *   das Jana“. „Max.“ or „Min.“ at a sentence's start before a quantity its clause holds alone
  *   is the abbreviation („Max. 3 Tage“, „Max. 3 Tage im Wareneingang“; not „Hm. Max. 3 Leute
@@ -220,11 +225,15 @@ export function buildTerms(roles: Roles, text = ''): { terms: Term[]; warnings: 
         warn('label-name-unclear', s.entry);
       }
     }
+    // its names: each a full term, and a name of two words or more its parts too, also under
+    // `parts: false` (a label that holds its role's word lists its person here: „Erika“ alone
+    // is replaced then)
     for (const n of s.names) {
       const t = fullTerm(n, token, 'names', s.entry);
       if (t === null) continue;
       push(t);
       if (t.words.length === 1) explicitWords.add(t.words[0] as string);
+      else nameEntry(n, token, s.entry, true);
     }
   }
   for (const n of roles.names) {
@@ -390,50 +399,57 @@ export const inNounPosition = (text: string, words: readonly Word[], i: number):
   nounMarkerAt(text, words, i) !== null;
 
 /**
- * The ending of an adjective between a place marker and a noun: „im“ (dative masculine or
- * neuter) takes „-en“ („im kommenden Mai“), „ins“ (accusative neuter) „-e“ („ins neue Lager“).
+ * The inflected adjectives of time, order and age that stand between „im“ or „ins“ and a noun
+ * that is a given name too („im kommenden Mai“, „im letzten August“, „im nächsten Jan.“, „ins
+ * neue Jan-Lager“): a closed list, by its marker („im“ takes „-en“, „ins“ „-e“). After any other
+ * lower-case word („im oktober Jana“, „im unternehmen Jana“, „ins gebäude Jana“, „im ganzen
+ * Jana“) a given name is a person's and replaced.
  */
-const ADJECTIVE_AFTER: ReadonlyMap<string, RegExp> = new Map([
-  ['im', /\p{L}en$/u],
-  ['ins', /\p{L}e$/u],
+const ADJECTIVES_BEFORE_GIVEN: ReadonlyMap<string, readonly string[]> = new Map([
+  [
+    'im',
+    [
+      'kommenden',
+      'nächsten',
+      'letzten',
+      'vergangenen',
+      'laufenden',
+      'vorigen',
+      'frühen',
+      'späten',
+      'ersten',
+      'zweiten',
+      'dritten',
+      'vierten',
+      'neuen',
+      'alten',
+    ],
+  ],
+  [
+    'ins',
+    [
+      'kommende',
+      'nächste',
+      'letzte',
+      'laufende',
+      'frühe',
+      'späte',
+      'erste',
+      'zweite',
+      'dritte',
+      'vierte',
+      'neue',
+      'alte',
+    ],
+  ],
 ]);
-/**
- * Lower-case words on „-en“ after „im“ that are an adverb („im ganzen“, „im großen“, „im kleinen“,
- * „im stillen“, „im geheimen“, „im klaren“) or a noun written in lower case („im norden“, „im
- * rahmen“), no adjective before a given name: „im ganzen Jana“ names a person. Before a surname
- * that is a noun they stay adjectives („im ganzen Lager“ for a listed „Thomas Lager“).
- */
-const NO_ADJECTIVE_BEFORE_NAME: readonly string[] = [
-  'ganzen',
-  'großen',
-  'kleinen',
-  'stillen',
-  'geheimen',
-  'guten',
-  'argen',
-  'reinen',
-  'klaren',
-  'freien',
-  'norden',
-  'osten',
-  'süden',
-  'westen',
-  'rahmen',
-  'namen',
-  'garten',
-  'laden',
-  'hafen',
-  'wagen',
-  'boden',
-];
 
 /**
  * Whether the part `t` at word `i` is a noun, not a name: a surname part in any noun position, a
- * given name only right after „im“ or „ins“ ({@link PLACE_MARKERS}) or after one between them
- * that is an adjective with the marker's ending („im kommenden Mai“, „ins neue Jan-Lager“:
- * {@link ADJECTIVE_AFTER}), never after a noun or an adverb in lower case („im oktober Jana“,
- * „im lager Max“, „ins lager Jana“, „im voraus Jana“, „im ganzen Jana“: another ending,
- * {@link NO_NOUN_AFTER} or {@link NO_ADJECTIVE_BEFORE_NAME}).
+ * given name only right after „im“ or „ins“ ({@link PLACE_MARKERS}) or after one of the
+ * adjectives {@link ADJECTIVES_BEFORE_GIVEN} between („im kommenden Mai“, „ins neue Jan-Lager“),
+ * never after another word in lower case („im oktober Jana“, „im lager Max“, „im unternehmen
+ * Jana“, „ins gebäude Jana“, „im voraus Jana“, „im ganzen Jana“).
  */
 function nounAt(t: Term, text: string, words: readonly Word[], i: number): boolean {
   const marker = nounMarkerAt(text, words, i);
@@ -442,9 +458,7 @@ function nounAt(t: Term, text: string, words: readonly Word[], i: number): boole
   if (!PLACE_MARKERS.includes(marker)) return false;
   const prev = lower((words[i - 1] as Word).value);
   if (PLACE_MARKERS.includes(prev)) return true;
-  return (
-    ADJECTIVE_AFTER.get(marker)?.test(prev) === true && !NO_ADJECTIVE_BEFORE_NAME.includes(prev)
-  );
+  return ADJECTIVES_BEFORE_GIVEN.get(marker)?.includes(prev) === true;
 }
 
 /** Name parts that are also abbreviations before a quantity („Max. 3 Tage“, „Min. 50“). */

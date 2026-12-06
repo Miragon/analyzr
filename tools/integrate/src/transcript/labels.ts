@@ -521,6 +521,46 @@ export interface LabelNames {
 }
 
 const BRACKET = /\([^()]*\)|\[[^[\]]*\]/u;
+/**
+ * Adjectives a department's name starts with before its function's word („Zentraler Einkauf“,
+ * „Interne Revision“, „Kaufmännische Leitung“), in every ending, by {@link nameKey}: a closed
+ * list, so no given name („Werner“, „Heike“) passes as one.
+ */
+const DEPARTMENT_ADJECTIVES: ReadonlySet<string> = new Set(
+  [
+    'zentral',
+    'intern',
+    'extern',
+    'strategisch',
+    'operativ',
+    'taktisch',
+    'technisch',
+    'kaufmännisch',
+    'administrativ',
+    'organisatorisch',
+    'international',
+    'national',
+    'regional',
+    'global',
+    'lokal',
+    'digital',
+    'allgemein',
+    'gewerblich',
+    'betrieblich',
+  ].flatMap((stem) => ['e', 'er', 'es', 'en', 'em'].map((ending) => nameKey(stem + ending))),
+);
+/**
+ * An organisation's abbreviation before a department's function word („NWH Einkauf“,
+ * „NWH-Einkauf“): two to five capitals, the word after it not in capitals (a label in capitals,
+ * „MAX EINKAUF“, may be a name).
+ */
+const abbreviationBefore = (word: string, next: string): boolean =>
+  /^\p{Lu}{2,5}$/u.test(word) && !allCaps(next);
+/**
+ * Where a further side or bracket splits into pieces when one of them is a clear person's
+ * department („Nordwind/Einkauf“, „Nordwind - Einkauf“, „Nordwind | Einkauf“).
+ */
+const PIECE_SEPARATOR = /\s*[|/]\s*|\s+[-–—]\s+/u;
 const SIDE_SEPARATOR = /\s*\|\s*|\s+[-–—/]\s+/u;
 const NAME_WORD = /^[\p{L}\p{M}]+(?:['’‘`´][\p{L}\p{M}]+)*$/u;
 const COMMA_NAME = /^([^,]+),\s*([^,]+)$/u;
@@ -589,14 +629,18 @@ function localPart(side: string): string {
  * too), unless the side is a directory's „Last, First“; never a side or bracket naming a place or
  * holding a meeting tool's or an organisation's word, and never the department of a clear person
  * (the person a side of two name words or more without a role's word; the department a side or
- * bracket holding a role's word and starting with a function's word, `isFunctionWord`: „Max
- * Mustermann | Disposition Nordwind“, „Max Mustermann - Leitung Disposition“). Any other side or
- * bracket holding a role's word is taken („Nordwind Handel (Lena Technik)“, „Lager Thomas
- * (Nordwind Handel)“): a name that looks like a role's word is never left out unseen. When
- * nothing else may be the person, a side holding an organisation's word is taken after all
- * (`unclear`: „Mustermann GmbH“ may be the speaker's own firm); a label naming only a place
- * („Lager“, „Teilnehmer (Einkauf)“) has no name and is `unclear`. To verify with the owner's
- * samples: the label shapes of Teams, Zoom and Webex (M6 S6 §3.4, decision 31 (4)).
+ * bracket holding a role's word and starting with a function's word, `isFunctionWord`, also after
+ * an adjective of a closed list or an organisation's abbreviation: „Max Mustermann | Disposition
+ * Nordwind“, „Max Mustermann - Leitung Disposition“, „Erika Mustermann (Zentraler Einkauf)“,
+ * „Erika Mustermann (NWH-Einkauf)“; a side or bracket split by „/“, „|“ or a spaced dash with
+ * such a department as one piece: the department left out, every other piece that looks like a
+ * name taken, „Nordwind“ of „Erika Mustermann (Nordwind/Einkauf)“). Any other side or bracket
+ * holding a role's word is taken („Nordwind Handel (Lena Technik)“, „Lager Thomas (Nordwind
+ * Handel)“, „Erika Mustermann (Nordwind Einkauf)“): a name that looks like a role's word is never
+ * left out unseen. When nothing else may be the person, a side holding an organisation's word is
+ * taken after all (`unclear`: „Mustermann GmbH“ may be the speaker's own firm); a label naming
+ * only a place („Lager“, „Teilnehmer (Einkauf)“) has no name and is `unclear`. To verify with
+ * the owner's samples: the label shapes of Teams, Zoom and Webex (M6 S6 §3.4, decision 31 (4)).
  */
 export function labelNames(label: string, roleWords: ReadonlySet<string> = new Set()): LabelNames {
   let s = cleanLabel(label);
@@ -623,11 +667,20 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
   const roleWorded = (text: string) => wordsOf(text).some((w) => roleWords.has(nameKey(w.value)));
   /**
    * A department: its first name word names a function or a place, a role's word or another
-   * („Disposition Nordwind“, „Leitung Disposition“), and it is no „Last, First“.
+   * („Disposition Nordwind“, „Leitung Disposition“), also after an adjective of
+   * {@link DEPARTMENT_ADJECTIVES} („Zentraler Einkauf“, „Interne Revision“) or an organisation's
+   * abbreviation („NWH Einkauf“, „NWH-Einkauf“), and it is no „Last, First“.
    */
   const department = (text: string) => {
-    const head = nameWordsOf(text)[0] ?? '';
-    return !COMMA_NAME.test(text) && (roleWords.has(nameKey(head)) || isFunctionWord(head));
+    if (COMMA_NAME.test(text)) return false;
+    const words = nameWordsOf(text);
+    const lead = words[0] ?? '';
+    const next = words[1];
+    const qualified =
+      next !== undefined &&
+      (DEPARTMENT_ADJECTIVES.has(nameKey(lead)) || abbreviationBefore(lead, next));
+    const head = (qualified ? next : lead) ?? '';
+    return roleWords.has(nameKey(head)) || isFunctionWord(head);
   };
   /**
    * A side that may be the person: a name word, no place, no organisation's word. A role's word
@@ -657,13 +710,34 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
   // the role's word („Nordwind Handel (Lena Technik)“, „Lager Thomas (Nordwind Handel)“) and is
   // taken, so the role check refuses the role that holds its word
   const clear = side !== undefined && !roleWorded(side) && nameWordsOf(side).length >= 2;
-  const further = (text: string) =>
-    personal(text) && !(clear && roleWorded(text) && department(text));
+  const departmentOf = (text: string) => clear && roleWorded(text) && department(text);
+  const further = (text: string) => personal(text) && !departmentOf(text);
+  /**
+   * A further side or bracket of a clear person split at „/“, „|“ or a spaced dash when a piece
+   * is its department („Nordwind/Einkauf“, „Nordwind - Einkauf“): the department is left out,
+   * every other piece that looks like a name is taken, whatever its length (`null`: unsplit).
+   */
+  const piecesOf = (text: string): string[] | null => {
+    const pieces = text
+      .split(PIECE_SEPARATOR)
+      .map((x) => x.trim())
+      .filter((x) => x !== '');
+    return pieces.length > 1 && pieces.some(departmentOf) ? pieces : null;
+  };
+  const addPieces = (pieces: readonly string[]) => {
+    for (const p of pieces) if (!departmentOf(p) && personal(p)) add(p, 'other');
+  };
   const inBrackets = free.filter((b) => further(b.text));
   if (side !== undefined) {
     add(side, 'primary');
     const own = nameWordsOf(side).length;
-    for (const b of inBrackets) {
+    for (const b of free) {
+      const pieces = piecesOf(b.text);
+      if (pieces !== null) {
+        addPieces(pieces);
+        continue;
+      }
+      if (!further(b.text)) continue;
       // a device or a name of one word with a name in brackets, or two words with two more
       // („Nordwind Handel (Erika Mustermann)“): both may be the person's; a directory's „Last,
       // First“ is the person
@@ -699,7 +773,13 @@ export function labelNames(label: string, roleWords: ReadonlySet<string> = new S
   }
   const own = names[0] === undefined ? 0 : nameWordsOf(names[0].text).length;
   sides.forEach((x, i) => {
-    if (i === first || !further(x)) return;
+    if (i === first) return;
+    const pieces = piecesOf(x);
+    if (pieces !== null) {
+      addPieces(pieces);
+      return;
+    }
+    if (!further(x)) return;
     const n = nameWordsOf(x).length;
     if (n >= 2 || (n === 1 && own <= 1)) add(x, 'other');
   });
