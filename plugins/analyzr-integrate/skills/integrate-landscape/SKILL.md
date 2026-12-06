@@ -602,7 +602,10 @@ an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:in
   prepared transcripts, and a string that holds a mask token or 8 or more words in a row of a
   transcript is refused. Write that string again in your own words. A placeholder in square
   brackets such as `[Nummer]` is a mask token there, even when the picture shows it: write it
-  without brackets („Bestellnummer“).
+  without brackets („Bestellnummer“). There, write only letters of the Latin alphabet (with
+  umlauts and common accents), digits and ordinary punctuation; the scripts refuse anything else
+  as `character` and name the position. A text longer than the bundle writes (a name 200
+  characters, a documentation 2,000, a note 500) is refused as `text-truncated`: shorten it.
 - `not-as-told`: the system `interview` and the keys `interview/…` take the interview drafts
   only; plan and bundle any other spec in the system of its path (`images`, …).
 - `workspace`: the spec folder lies outside `--workspace`; plan and bundle it with the workspace

@@ -119,8 +119,14 @@ const RELEASES: Readonly<Record<string, string>> = {
   // what the fold drops (since then also controls, U+FFFE, U+FFFF and lone surrogates, as the
   // renderer drops them) read both as nothing and as a space, the Latin lookalikes NFKC keeps
   // (small capitals, negative squared letters) as their letters, a number's other dashes, slashes
-  // and blanks, an over-long answer refused before NFC, scan's walks once per folder.
-  '0.1.7': '1051dc2a56a109b2ed2b052ffa7d56d1b97eff3441ec45da07f10e78384cd36a',
+  // and blanks, an over-long answer refused before NFC, scan's walks once per folder. Round 7: a
+  // closed alphabet for agent text (src/alphabet.ts; facts, as-told drafts and specs beside
+  // prepared transcripts written as map(NFC(text)), anything else refused as `character`), the
+  // checks read the strings and ids as the bundle writes them (a cut is `text-truncated`), one
+  // plain fold for comparisons; a phone number among digit groups, ` /` spacings and padded mask
+  // tokens found; scan resolves deep folders from the nearest resolved one; the rule in both
+  // skills and the start prompt.
+  '0.1.7': 'd853c9bd33eca21c48473e2b3524e127ad2aacedb8c597d95dcad4d3cc1ca4e0',
 };
 
 async function pluginFiles(): Promise<string[]> {

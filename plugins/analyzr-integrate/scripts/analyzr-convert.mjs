@@ -1213,35 +1213,6 @@ var init_declared = __esmMin((() => {
 	MAX_URL_LENGTH = 2048;
 }));
 //#endregion
-//#region src/spec/ids.ts
-function idFor(prefix, raw) {
-	return SAFE_ID_PATTERN.test(raw) ? capped$1(`${prefix}_${raw}`, raw) : sanitizeId(raw, prefix);
-}
-var PREFIX;
-var init_ids = __esmMin((() => {
-	init_ids$1();
-	PREFIX = {
-		process: "Process",
-		participant: "Participant",
-		lane: "Lane",
-		laneSet: "LaneSet",
-		event: "Event",
-		activity: "Activity",
-		gateway: "Gateway",
-		dataStore: "DataStoreReference",
-		flow: "Flow",
-		messageFlow: "MessageFlow",
-		message: "Message",
-		signal: "Signal",
-		dataInput: "DataInputAssociation",
-		dataOutput: "DataOutputAssociation",
-		property: "Property",
-		definitions: "Definitions",
-		collaboration: "Collaboration"
-	};
-	Object.values(PREFIX);
-}));
-//#endregion
 //#region src/spec/text.ts
 function truncate(text, max) {
 	if (text.length <= max) return {
@@ -1275,6 +1246,35 @@ var init_text = __esmMin((() => {
 	CONTROL = /\p{Cc}/gu;
 	CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n]/gu;
 	UNWRITABLE = /[￾￿]|\p{Cs}/gu;
+}));
+//#endregion
+//#region src/spec/ids.ts
+function idFor(prefix, raw) {
+	return SAFE_ID_PATTERN.test(raw) ? capped$1(`${prefix}_${raw}`, raw) : sanitizeId(raw, prefix);
+}
+var PREFIX;
+var init_ids = __esmMin((() => {
+	init_ids$1();
+	PREFIX = {
+		process: "Process",
+		participant: "Participant",
+		lane: "Lane",
+		laneSet: "LaneSet",
+		event: "Event",
+		activity: "Activity",
+		gateway: "Gateway",
+		dataStore: "DataStoreReference",
+		flow: "Flow",
+		messageFlow: "MessageFlow",
+		message: "Message",
+		signal: "Signal",
+		dataInput: "DataInputAssociation",
+		dataOutput: "DataOutputAssociation",
+		property: "Property",
+		definitions: "Definitions",
+		collaboration: "Collaboration"
+	};
+	Object.values(PREFIX);
 }));
 //#endregion
 //#region src/spec/types.ts

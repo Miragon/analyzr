@@ -258,7 +258,8 @@ example:
 
 Every statement and answer has `cites`: the segments it rests on, `src:<sourceId>#T<n>`, with
 the ids of `transcript.md`'s headings. Ground rule 7 holds for every text, the roles and names
-included.
+included. Write only letters of the Latin alphabet (with umlauts and common accents), digits and
+ordinary punctuation; the scripts refuse anything else as `character` and name the position.
 
 ## Step 5: Scan and check
 
@@ -292,6 +293,7 @@ your facts file, then `scan` and `facts` again (every change needs a new scan). 
 `not-scanned` (scan first), `unknown-source`, `unknown-segment`, `omitted-segment` (cite only
 segments the prepared transcript holds and kept), `unlisted-source`, `uncited-source` (`sources`
 lists exactly the sources cited), `unknown-question` (only the guide's questions),
+`character` (write that character as a plain letter or leave it out; every text on one line),
 `contact-data`, `mask-token`, `excerpt` (rewrite that text in your own words), and the format's
 own (`facts-…`, `answers-without-guide`). An existing summary or answer sheet is never
 overwritten (`exists`): pass `--replace` only when the consultant asks for it. With `--replace`
@@ -311,8 +313,8 @@ Modell eines Werkzeugs.“ End the turn; without a yes, go on with step 7.
    points and contradictions as `notes`. `source.externalPath` is the process's name alone
    („Wareneingang“), so every interview about it gets the same key; no `externalId`, no `url`.
    `derived: {kind: as-told, llmModel: <the model you run as>, from: [<every source id it rests
-   on>]}` (ask the consultant if you do not know your model id). Ground rule 7 holds for every
-   string.
+   on>]}` (ask the consultant if you do not know your model id). Ground rule 7 and step 4's
+   letters hold for every string.
 2. **One draft per process.** Before writing one, look for an earlier draft of the process: a
    spec of the same `source.externalPath` in another `specs/<YYYY-MM-DD>-interview/` folder, and
    what `get_process` returns for its key `interview/…`. If there is one, merge it: keep what it
@@ -345,9 +347,11 @@ Modell eines Werkzeugs.“ End the turn; without a yes, go on with step 7.
    node SCRIPTS/analyzr-read.mjs preview "<workspace>/bundles/<YYYY-MM-DD>-interview" -p <project> --url "<analyzrUrl>" --json-out "<workspace>/reports/<YYYY-MM-DD>-interview.preview.json"
    ```
    `bundle` checks the drafts as `facts` checks the facts (a clean scan of each spec's current
-   bytes, `from` naming prepared transcripts, keys `interview/…`, no contact data, mask token or
-   excerpt) and refuses with the spec and a code: fix the spec, then `validate`, `scan` and
-   `bundle` again, into a new folder. Done, it prints `manifestSha256`, the sha256 of the
+   bytes, `from` naming prepared transcripts, keys `interview/…`, step 4's letters, no contact
+   data, mask token or excerpt) and refuses with the spec and a code: fix the spec, then
+   `validate`, `scan` and `bundle` again, into a new folder. `text-truncated` is a text longer
+   than the bundle writes (a name 200 characters, a documentation 2,000, a note 500): shorten
+   it. Done, it prints `manifestSha256`, the sha256 of the
    bundle's `analyzr-import.json`, which lists each draft's sha256. The preview imports nothing;
    a draft changed since `bundle` shows there as `manifest-sha-mismatch`: then bundle again into
    a new folder, never edit a bundle. When analyzr cannot be reached, leave the preview out and

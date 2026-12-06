@@ -107,6 +107,10 @@ function foldedName(name) {
 	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
 	return stem.slice(0, end);
 }
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
 function appended(dir, below) {
 	if (below === "") return dir;
 	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
@@ -151,6 +155,23 @@ function resolvedParts(p) {
 function resolvedPath(p) {
 	const { existing, missing } = resolvedParts(p);
 	return appended(existing, missing);
+}
+function resolvedBelow(above, real, dir) {
+	const start = above.endsWith(path.sep) ? above.length : above.length + 1;
+	if (dir.length < start) return real;
+	let out = real;
+	let missing = false;
+	for (const segment of dir.slice(start).split(path.sep)) {
+		out = appended(out, segment);
+		if (missing) continue;
+		try {
+			if (lstatSync(out).isSymbolicLink()) return resolvedPath(dir);
+		} catch (err) {
+			if (lookupFailure(err) === "missing") missing = true;
+			else return resolvedPath(dir);
+		}
+	}
+	return out;
 }
 function isInsideResolved(child, parent) {
 	const rel = path.relative(parent, child);
@@ -10834,6 +10855,22 @@ async function filesOf(workspace, targets) {
 			base
 		};
 	});
+	const above = roots.map((r) => ({
+		dir: path.join(workspace, ...r.folder),
+		real: r.real
+	}));
+	const under = (dir, top) => dir === top || dir.startsWith(top.endsWith(path.sep) ? top : `${top}${path.sep}`);
+	const stack = [];
+	for (const dir of [...folders.keys()].sort()) {
+		while (stack.length > 0 && !under(dir, stack.at(-1).dir)) stack.pop();
+		const from = stack.at(-1) ?? above.find((r) => under(dir, r.dir));
+		const real = from === void 0 ? resolvedPath(dir) : resolvedBelow(from.dir, from.real, dir);
+		folders.get(dir).real = real;
+		stack.push({
+			dir,
+			real
+		});
+	}
 	for (const { absolute, dir, base } of absolutes) {
 		const folder = folders.get(dir);
 		folder.real ??= resolvedPath(dir);
