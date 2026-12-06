@@ -1547,7 +1547,9 @@ here needs to change the release in flight.
 2. A step `category` (`core`, `management`, `support`) in schema v2 with a migration, replacing
    the colour convention.
 3. An optional step `description`, so agents see what reviewers see in the golden `scope`.
-4. Collision-free generated ids (the per-instance counter reuses deleted ids).
+4. Collision-free generated ids (the per-instance counter reuses deleted ids). Done upstream by
+   renderer 0.11.1 at the latest: its factory's ids differ across sessions
+   (`e2e/value-chain-import.spec.ts`); analyzr keeps its own `<type>_<ULID>` factory.
 5. Clearing `link` through the modeling API (the exporter falls back to `businessObject.link`).
 6. `validateDocument` rejecting duplicate same-type, same-pair connections, as the format docs
    already say.
@@ -1560,6 +1562,8 @@ here needs to change the release in flight.
    (`duplicate-connection`), as it refuses sequence cycles, a second hierarchy parent and depth
    > 2 that the modeler allows.
 9. Copy and paste: the renderer registers `copyPaste` but no `element.copy` rule, so diagram-js
-   copies nothing (S3 observation).
+   copies nothing (S3 observation). Done upstream in renderer 0.9.0 (copy, cut, paste and
+   duplicate with Cmd/Ctrl+C, X, V and D): since the bump to 0.11.1 pasting is a path for new
+   elements in analyzr's modeler, through analyzr's factory (new ids).
 
 Not asked: `peerDependencies` for diagram-js (§5).

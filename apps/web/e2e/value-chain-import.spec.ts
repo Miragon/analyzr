@@ -92,18 +92,21 @@ test('synthetic chains drawn with the modeling API round-trip with the layouter�
   expect(result.connections).toBe(11);
 });
 
-test('analyzr’s element factory never repeats an id; the stock one does in a new session', async ({
+test('analyzr’s element factory never repeats an id, nor does the stock one since 0.11', async ({
   page,
 }) => {
   await open(page);
   const result = await page.evaluate(() => window.vcHarness.ids());
   // created, deleted, created again, appended (step and connection), a second session;
-  // plus anything pasted (copy-paste copies nothing in renderer 0.3.0: no `element.copy` rule)
+  // plus what is pasted (the renderer copies and pastes since 0.9: the appended step)
+  expect(result.pasted).toBe(1);
   expect(result.created).toBe(5 + result.pasted);
   expect(result.unique).toBe(result.created);
   expect(result.wellFormed).toBe(result.created);
-  // The renderer's own factory restarts its counter per instance (upstream ask 4).
-  expect(result.stock).toEqual(['shape_1', 'shape_1']);
+  // The renderer's own factory no longer restarts a counter per instance (`shape_1` in 0.3.0,
+  // upstream ask 4): its ids differ across sessions too; analyzr keeps its own `<type>_<ULID>`.
+  expect(new Set(result.stock).size).toBe(2);
+  expect(result.stock.filter((id) => /^shape_\d+$/.test(id))).toEqual([]);
 });
 
 test('an extra chain from ANALYZR_E2E_VC_EXTRA (counts only)', async ({ page }) => {

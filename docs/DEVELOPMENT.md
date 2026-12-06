@@ -4681,8 +4681,10 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   and its 39 stored waypoint lists equal `layouter.layoutConnection` (rounded to 3 decimals like
   `serializeDocument`), that synthetic chains drawn with the modeling API (a row of sub-steps, a
   rake, a centred sub-step, a sequence with a bendpoint, assignments) round-trip the same way, and
-  that analyzr's element factory never repeats an id while the renderer's own hands out `shape_1`
-  again in a new session. `ANALYZR_E2E_VC_EXTRA=<path>` checks another chain with counts-only output
+  that analyzr's element factory never repeats an id, a pasted step included (the renderer copies
+  and pastes since 0.9), while the renderer's own, which handed out `shape_1` again in a new session
+  up to 0.3.0, now gives ids that differ across sessions too. `ANALYZR_E2E_VC_EXTRA=<path>` checks
+  another chain with counts-only output
   (the owner's way to run the holdout chain, which S3 never reads); a relative path resolves against
   the directory pnpm was started in (`INIT_CWD`, `e2e/user-path.ts`), not `apps/web`.
 - `apps/web/e2e/spec-render-import.spec.ts` (Playwright, M6 S3c step 1, no analyzr server; D2 (b) of

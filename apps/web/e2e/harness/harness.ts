@@ -140,8 +140,9 @@ const ID = /^(shape|connection)_[0-9A-HJKMNP-TV-Z]{26}$/;
 /**
  * Collision-free ids (M4 §4): with analyzr's factory, a step created, deleted and
  * created again, appended, pasted, and created in a second session on the
- * saved document never repeats an id; the stock factory hands out `shape_1`
- * again in a new session (upstream ask 4).
+ * saved document never repeats an id. The stock factory handed out `shape_1`
+ * again in a new session up to renderer 0.3.0 (upstream ask 4); the spec checks
+ * that its ids differ now.
  */
 function ids() {
   const first = mount(true);
