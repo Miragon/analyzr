@@ -220,6 +220,18 @@ describe('the generated texts', () => {
     expect(holdsMaskToken('Bestellnummer prüfen', tokens)).toBe(false);
   });
 
+  it('name the refusals of round 3: no render through normalize-bpmn, no workspace inside another (RENDER-NB, SEC-6b)', () => {
+    const skill = flat(text(skillFile('integrate-landscape')));
+    expect(skill).toContain(
+      '`normalize-bpmn.mjs` plan and bundle refuse an `<export>` that lies in a workspace but not below its `exports/` (copy it there first, step 0.6) and a BPMN file that `analyzr-spec.mjs` rendered (`exporter="analyzr-spec"`): plan and bundle the spec folder with `analyzr-spec.mjs`, never its renders.',
+    );
+    const from = skill.indexOf('- `workspace`: the spec folder lies outside `--workspace`');
+    expect(from).toBeGreaterThan(0);
+    expect(skill.slice(from, skill.indexOf('## Step 5', from))).toContain(
+      'The same code comes for a workspace inside another one and for an `analyzr-workspace.json` other than the one step 0 writes: never write a second `analyzr-workspace.json` below a workspace.',
+    );
+  });
+
   it('give the Desktop chat a picture spec example that validates and renders', async () => {
     const prompt = text(startPromptFile('integrate-landscape'));
     const [yaml = '', ...rest] = [...prompt.matchAll(/^```yaml\n([\s\S]*?)^```$/gm)].map(

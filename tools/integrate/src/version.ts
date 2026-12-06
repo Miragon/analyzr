@@ -34,6 +34,12 @@ export const ANALYZR_SPEC_VERSION = '0.1.0';
 /** The format of one spec file (M6 §3.9). */
 export const SPEC_FORMAT = 'analyzr-spec/1';
 
+/**
+ * The `exporter` of every model `analyzr-spec` renders: its mark, by which `normalize-bpmn`
+ * refuses a render as a tool's export (round 3, RENDER-NB).
+ */
+export const SPEC_EXPORTER = 'analyzr-spec';
+
 /** The importer a spec bundle's manifest names. */
 export const SPEC_IMPORTER = 'analyzr-integrate/analyzr-spec';
 

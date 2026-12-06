@@ -39,13 +39,14 @@ import {
 import { create, specModdle, type CreatedElement } from './moddle.ts';
 import { cleanBlock, cleanLine } from './text.ts';
 import type { NodeType, Spec, SpecFlow, SpecNamed, SpecNode, SpecProcess } from './types.ts';
+import { SPEC_EXPORTER } from '../version.ts';
 
 /** analyzr's limits for one BPMN file (`DEFAULT_PARSE_LIMITS` of `@analyzr/bpmn-facts`). */
 export const MAX_RENDERED_BYTES = 5 * 1024 * 1024;
 export const MAX_RENDERED_ELEMENTS = 50_000;
 
 /** The `exporter` attribute of every rendered model. */
-export const EXPORTER = 'analyzr-spec';
+export const EXPORTER = SPEC_EXPORTER;
 
 /** A loss the renderer declares (M6 §3.2), counted. */
 export interface SpecLoss {

@@ -387,6 +387,10 @@ It plans each spec from its `source.externalPath` (and `externalId`); its output
    ```
    For specs: `node SCRIPTS/analyzr-spec.mjs plan "<workspace>/specs/<spec folder>"` with the
    same options and `--json-out "<workspace>/reports/<spec folder>.plan.json"`.
+   `normalize-bpmn.mjs` plan and bundle refuse an `<export>` that lies in a workspace but not
+   below its `exports/` (copy it there first, step 0.6) and a BPMN file that `analyzr-spec.mjs`
+   rendered (`exporter="analyzr-spec"`): plan and bundle the spec folder with `analyzr-spec.mjs`,
+   never its renders.
    `--exclude` takes the folders (or single files) the consultant wants left out; they are
    recorded per system and left out of every later plan and bundle of every path of that
    system (`--no-exclude` clears them all). `--strip` and `--prefix` set the key rule on a system's first import only. Pass
@@ -590,7 +594,9 @@ an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:in
 - `not-as-told`: the system `interview` and the keys `interview/…` take the interview drafts
   only; plan and bundle any other spec in the system of its path (`images`, …).
 - `workspace`: the spec folder lies outside `--workspace`; plan and bundle it with the workspace
-  it lies in (`<workspace>/specs/<spec folder>`), whose interviews the checks read.
+  it lies in (`<workspace>/specs/<spec folder>`), whose interviews the checks read. The same
+  code comes for a workspace inside another one and for an `analyzr-workspace.json` other than
+  the one step 0 writes: never write a second `analyzr-workspace.json` below a workspace.
 
 The manifest names the importer
 `analyzr-integrate/analyzr-spec` and per file `derived`: `converted` or `reconstructed` with

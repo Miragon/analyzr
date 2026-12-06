@@ -2,10 +2,16 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { parseInventory, scanExport, writeBundle } from '../bundle.ts';
+import {
+  isSpecRenderBytes,
+  parseInventory,
+  scanExport,
+  specRenderError,
+  writeBundle,
+} from '../bundle.ts';
 import { compactBundle, compactPlan, formatCompactJson } from '../compact.ts';
 import { inventoryFromCsv, parseCsv } from '../csv.ts';
-import { assertOutsideTranscripts, assertWritable } from '../guards.ts';
+import { assertExportPlace, assertOutsideTranscripts, assertWritable } from '../guards.ts';
 import {
   applyPlan,
   formatKeymap,
@@ -66,7 +72,9 @@ plan and bundle print a short summary on stdout and, with --json-out, the
 complete result into <file>; file and inventory print JSON on stdout.
 Nothing is ever written into <export> or into an analyzr checkout. A
 workspace's transcripts/ (next to analyzr-workspace.json) is never opened:
-skipped in <export>, refused as any path.
+skipped in <export>, refused as any path. An <export> inside a workspace lies
+below its exports/, and a render of analyzr-spec (exporter="analyzr-spec") is
+refused in file, plan and bundle: specs are bundled with analyzr-spec bundle.
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate normalize-bpmn ${NORMALIZE_BPMN_VERSION}
 `;
@@ -85,7 +93,10 @@ async function fileCommand(argv: readonly string[]): Promise<void> {
   const [input = '', output = ''] = positionals;
   assertOutsideTranscripts(input, '<in.bpmn>');
   assertOutsideTranscripts(output, '<out.bpmn>');
-  const result = await normalizeBpmn(new Uint8Array(await readFile(input)));
+  const bytes = new Uint8Array(await readFile(input));
+  // a render of analyzr-spec is bundled from its spec, never normalized as a tool's export
+  if (isSpecRenderBytes(bytes)) throw specRenderError([path.basename(input)]);
+  const result = await normalizeBpmn(bytes);
   await writeFile(output, result.bytes, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
     if (err.code === 'EEXIST') throw new Error(`${output} exists; normalize into a new file`);
     throw err;
@@ -120,6 +131,7 @@ async function planCommand(argv: readonly string[]): Promise<void> {
   if (values.exclude !== undefined && values['no-exclude'] === true) {
     throw new UsageError('--exclude and --no-exclude exclude each other');
   }
+  assertExportPlace(exportPath, '<export>');
   assertWritable(workspace, '--workspace', exportPath);
   if (values['json-out'] !== undefined) {
     assertWritable(values['json-out'], '--json-out', exportPath);
@@ -201,6 +213,7 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
   const workspace = required(values.workspace, '--workspace');
   const system = required(values.system, '--system');
   const out = required(values.out, '--out');
+  assertExportPlace(exportPath, '<export>');
   assertWritable(workspace, '--workspace', exportPath);
   assertWritable(out, '--out', exportPath);
   if (values['json-out'] !== undefined) {

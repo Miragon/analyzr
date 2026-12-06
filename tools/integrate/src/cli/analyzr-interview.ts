@@ -43,7 +43,7 @@ import {
   type QuestionsFile,
   type QuestionsProblem,
 } from '../interview/questions.ts';
-import { renderSheet } from '../interview/sheet.ts';
+import { renderSheet, sheetStreams } from '../interview/sheet.ts';
 import {
   citationText,
   eachPreparedSource,
@@ -541,8 +541,9 @@ async function checkAgainstWorkspace(
   const citations = citationsOf(facts);
   const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
   const texts = textsOf(facts);
-  // (an excerpt that stands in a cited source names its segment there: P3b)
-  const excerpts = new ExcerptCheck(texts, () => wanted);
+  // (an excerpt that stands in a cited source names its segment there: P3b); each text on its
+  // own and the sheet's lists as the interviewee reads them (SHEET-JOIN)
+  const excerpts = new ExcerptCheck(texts, () => wanted, sheetStreams(facts));
   const tokenLists: { tokens: readonly string[] }[] = [];
   const cited = new Map<string, Segments>();
   // every prepared transcript, one at a time, the cited ones first: an excerpt of an uncited

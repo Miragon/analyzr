@@ -6917,6 +6917,103 @@ regression test fails on the round-1 code `9e161b9`, or does not finish there; i
   same size, zod 4.6.6), integrate-landscape's `SKILL.md` 73,627 (72,703), the plugin 22 files
   and 2,726,372 bytes (2,706,621).
 
+**Round 3 of the review** (commits "fix(integrate): S6 step 4 review round 3" and "chore(integrate):
+plugin 0.1.7 after review round 3", still 0.1.7; each regression test fails on the round-2 code
+`80af60d`; integrate 889 (875) plus 1 skipped, 39 files):
+
+- **The excerpt check across segments (EXC-SEG)**: the check read each segment alone, so 8 words
+  in a row split over the pieces of a turn that `prep` cut at 1,500 characters, or over two
+  paragraphs of the consultant's minutes (each paragraph its own segment), passed in `facts` and
+  in an as-told bundle. A prepared transcript's segments that are not omitted are now read as one
+  stream in their order, and an omitted segment breaks it: the last 7 words of a segment carry
+  over into the next, each with its segment, so a run is reported at the segment where it starts,
+  and only a cited source's segment is named, as before. Still linear (each word read once;
+  250,000 segments of four words within 3 s, a pin the old code meets too). Tests: `interview-sources.test.ts` (a run across
+  segments named at its start, three short segments, an omitted segment breaking it, mask tokens
+  at the border, P3b across segments, the time), `interview-facts.test.ts` (a split turn names
+  `src-2026-11-02-01#T1`, two paragraphs of minutes `src-2026-11-03-01#T2`, a run of seven
+  passes) and `spec-bundle.test.ts` (an as-told draft for both cases, a picture's spec
+  `transcript-leak`).
+- **What the sheet joins (SHEET-JOIN)**: `facts` checked each text alone, while the sheet writes a
+  step's role and text in one line, a handover's two roles and text in one line and a list's items
+  one below the other, so a run split between two texts reached the sheet whole. `sheetStreams`
+  (`sheet.ts`, from the same `processLists` that renders the sheet) hands the check the texts as
+  the sheet joins them, with the fixed words it writes between them (`1. `, `: `, ` an `, `- `),
+  one stream per list; a run that touches an agent's text is named by the first such text's path
+  (`processes[0].steps[0].role excerpt`). A heading, the project's name and a guide's question
+  break a run, so a question read out in the conversation never refuses its answer (P5). The
+  sheet's bytes are unchanged (`FACTS_OUTPUTS['0.2.0']`). Tests: a step's role and text, a
+  handover's roles and text, items of „Offene Punkte“, the same words in two lists passing, and
+  the stream's unit tests with fixed-only runs and the time.
+- **No render through normalize-bpmn (RENDER-NB)**: `analyzr-spec render` wrote a reconstructed or
+  as-told spec as BPMN, and `normalize-bpmn plan` and `bundle` took it as a tool's export
+  (`derived {kind: export}`), past every transcript check of `analyzr-spec bundle`. `file`, `plan`
+  and `bundle` now refuse a BPMN file marked `exporter="analyzr-spec"` (trimmed, any case; the
+  `BundleError` code `spec-render`, naming up to three files: "bundle a spec folder with
+  analyzr-spec bundle, which checks it, never its renders with normalize-bpmn"), and `plan` and
+  `bundle` refuse an `<export>` that lies in a workspace but not below the `exports/` of a
+  workspace it lies in (`assertExportPlace`, by place, before anything is read). "Of a workspace
+  it lies in" rather than the nearest one, so a copy of a workspace inside a customer's export
+  stays an export (as `analyzr-convert` reads it). `assertSpecOutput` refuses a render below the
+  `exports/` of every workspace above the target, so a workspace file inside `exports/` opens no
+  hole. Tests: `spec-bundle.test.ts` (renders of a reconstructed spec and of an as-told draft:
+  inside the workspace refused by place, outside any workspace refused by the mark with the
+  message, copied below `exports/` refused by the mark, `file` refused; a tool's export below
+  `exports/` holding a `{}` workspace file still plans; no render below a nested workspace's
+  outer `exports/`). `export-transcripts.test.ts` and `transcript-prep.test.ts` planned a workspace
+  root as the export; that is now refused by place, and the first plans the workspace again as a
+  copy below another workspace's `exports/`.
+- **A workspace inside another (SEC-6b-nested)**: round 2 compared only the nearest workspace with
+  `--workspace`, so an `analyzr-workspace.json` written into `specs/` (even `{}`) made the spec
+  folder's own workspace one without `interviews/` again. Both variants are taken: `plan` and
+  `bundle` refuse (`workspace`) a workspace with any folder above it holding
+  `analyzr-workspace.json` (`workspacesAbove`), and a workspace file that is not the one the skills
+  write (`workspaceProject`: a regular file of at most 1 MiB, JSON, `analyzr-workspace/1`, a
+  `project` with string `key` and `name`). The nested rule closes the reviewer's case; the format
+  rule closes a `{}` workspace made anywhere else, and no documented flow nests workspaces or
+  writes another file (fail closed, P2). The test fixtures that wrote `{}` now write the skills'
+  file (`WORKSPACE_JSON`; also `apps/cli`'s unit test and the e2e). Tests: `spec-bundle.test.ts`
+  (`{}` and a valid file in `specs/` refused, the entry exits 1 and writes nothing, the outer file
+  as `{}`, a project without format, a format without project and no JSON refused).
+- **Scan records and a failing role file (SEC-1-invalid)**: `prep` and `scan` deleted the records
+  of another role file only after the role file passed its check, so a role file changed to list a
+  name, with a slip that fails the check (a tab), left the old records, and `facts` (which never
+  reads the role file) accepted a facts file naming that person. Now every record is deleted when
+  reading the role file is refused (`roles-invalid` for a slip, bytes that are not UTF-8 or a file
+  too large; `roles-missing`; `transcripts/` as a link). Tests: `transcript-scan.test.ts` (each refusal through `scan` and `prep`, all
+  records gone) and `interview-facts.test.ts` (a changed, invalid role file: `scan` refuses with
+  `roles-invalid`, no record left, `facts` gives `not-scanned`).
+- **Timing tests (P4-flaky)**: the two time tests of the excerpt check in
+  `interview-sources.test.ts` (P4) take the fastest of up to three tries (`fastest` in
+  `support.ts`, as `long-arguments.test.ts` does; a try four budgets over is final). The sweep
+  moved the in-process linear tests with a budget of 500 ms or 2 s the same way (`oneLine` and the
+  guide record in `interview-facts.test.ts`, the owner key file in `analyzr-read.test.ts`,
+  `foldedName` in `export-transcripts.test.ts`). Three tries were not enough in a full run of the
+  suite (the cited-sources test's best 4.0 s against 3 s, `listExport` 518 ms against 500 ms), so
+  every in-process pin of `fastest` and `long-arguments.test.ts` reads `stopwatch`: the smaller of
+  the wall time and the process's CPU time, since a run waiting for a core counts in the wall time
+  only and the helper threads (garbage collection, the file system's pool) in the CPU time only;
+  a quadratic run misses the budget on both. The old code passes these tests too: the fix is the
+  test's.
+- **The skill**: integrate-landscape's plan step says that `normalize-bpmn.mjs` refuses an export
+  outside `exports/` and the renders of `analyzr-spec.mjs`, and its `workspace` code names the
+  nested and the foreign workspace file; `texts.test.ts` pins both sentences.
+- **The sweep**: `analyzr-convert` already requires its export below `--workspace`'s `exports/`;
+  `inspect` reads only; a converter's specs are compared with no transcript (round 1's documented
+  limit, unchanged); `analyzr import` of a folder no script bundled stays the consultant's. Left:
+  an as-told draft is checked per field, since the renderer writes each text into an element of
+  its own (a run split over two node names passes); a render whose `exporter` the agent edited or
+  removed passes `normalize-bpmn` (the mark catches mistakes, not forgery, like the run record);
+  a run across a heading of the sheet passes (P5); round 2's copy of the specs into a fresh
+  workspace without `interviews/` stays the consultant's to see.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes after round 3 (round 2 in brackets): `transcript-prep.mjs`
+  371,656, gzip -9 94,435 (371,347), `analyzr-interview.mjs` 309,391 (307,304), `analyzr-spec.mjs`
+  533,466 (531,011), `analyzr-convert.mjs` 341,445 (341,123), `normalize-bpmn.mjs` 250,963
+  (248,741), integrate-landscape's `SKILL.md` 74,131 (73,627), the plugin 22 files and 2,734,271
+  bytes (2,726,372); `analyzr.mjs`, `analyzr-read.mjs`, `inspect.mjs` and the notices unchanged.
+
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.
 

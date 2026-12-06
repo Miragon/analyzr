@@ -9,7 +9,7 @@ import { applyPlan, emptyKeymap, type Keymap } from '../src/keymap.ts';
 import { planSpecFolder, specFolderMark } from '../src/spec/bundle.ts';
 import { scanRecord } from '../src/transcript/scan.ts';
 
-import { tempDir } from './support.ts';
+import { tempDir, WORKSPACE_JSON } from './support.ts';
 import { FIXTURE_ROLES_HMAC, PREPARED_GOLDENS, transcriptWorkspace } from './transcript-support.ts';
 
 /** The model the as-told drafts of the tests name. */
@@ -151,7 +151,7 @@ export async function asToldWorkspace(
   } else {
     ws = path.join(await tempDir(), 'kunde');
     await mkdir(ws, { recursive: true });
-    await writeFile(path.join(ws, 'analyzr-workspace.json'), '{}\n');
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
   }
   ws = await realpath(ws);
   const interviews = path.join(ws, 'interviews');

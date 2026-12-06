@@ -472,6 +472,54 @@ describe('scan (the CLI)', () => {
     expect(secretsIn(found.stdout + found.stderr + prepared.stdout + prepared.stderr)).toEqual([]);
   });
 
+  it('deletes every record while the role file is invalid, missing or unreadable (SEC-1-invalid)', async () => {
+    const { w, clean, spec } = await setup();
+    const scans = path.join(w.interviews, 'scans');
+    const rolesFile = path.join(w.transcripts, 'roles.yaml');
+    const good = await readFile(rolesFile, 'utf8');
+    const scanned = async () => {
+      await writeFile(rolesFile, good);
+      expect((await scan(w, clean, spec)).json).toMatchObject({ clean: true });
+      expect(await readdir(scans)).toHaveLength(1);
+    };
+    // a slip (a tab), not UTF-8, too large: scan and prep refuse roles-invalid and keep no record
+    for (const bad of [
+      good.replace('notSpeakers:', '\tnotSpeakers:'),
+      Buffer.from([0xff, 0xfe, 0x00]),
+      `${good}#${'x'.repeat(2 * 1024 * 1024)}\n`,
+    ]) {
+      for (const command of ['scan', 'prep'] as const) {
+        await scanned();
+        await writeFile(rolesFile, bad);
+        const r =
+          command === 'scan'
+            ? await scan(w, clean)
+            : await transcriptPrep([
+                'prep',
+                w.input('2026-10-27-lager.vtt'),
+                '--workspace',
+                w.ws,
+                '--source-id',
+                'src-2026-10-27-01',
+              ]);
+        expect(r.json, command).toMatchObject({ refused: 'roles-invalid' });
+        expect(await readdir(scans), command).toEqual([]);
+      }
+    }
+    // missing: scan refuses roles-missing, and no record of a name list holds
+    await scanned();
+    await rm(rolesFile);
+    expect((await scan(w, clean)).json).toMatchObject({ refused: 'roles-missing' });
+    expect(await readdir(scans)).toEqual([]);
+    // transcripts/ a link: refused, and the records go
+    await scanned();
+    const other = await transcriptWorkspace();
+    await rm(w.transcripts, { recursive: true });
+    await symlink(other.transcripts, w.transcripts);
+    expect((await scan(w, clean)).json).toMatchObject({ refused: 'link' });
+    expect(await readdir(scans)).toEqual([]);
+  });
+
   it(`reads at most ${MAX_SCAN_FILES} files at once, as a folder or as files`, async () => {
     const { w, facts } = await setup();
     const many = path.join(facts, 'viele');

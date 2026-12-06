@@ -42,7 +42,7 @@ import {
   type ManifestFile,
 } from '../bundle.ts';
 import { listExport } from '../files.ts';
-import { WORKSPACE_FILE } from '../guards.ts';
+import { WORKSPACE_FILE, WORKSPACE_FORMAT, workspaceProject, workspacesAbove } from '../guards.ts';
 import {
   planKeys,
   type ExportModel,
@@ -68,7 +68,6 @@ import {
   transcriptLeakProblems,
   type AsToldProblem,
 } from './as-told.ts';
-import { workspaceOf } from './guards.ts';
 import { renderSpec, RenderError, type RenderSummary, type SpecLoss } from './render.ts';
 import { cleanLine } from './text.ts';
 import type { BundledKind, Spec, SpecOrigin } from './types.ts';
@@ -350,12 +349,21 @@ function assertAsTold(problems: readonly AsToldProblem[]): void {
  * workspace it lies in (the nearest folder at or above it holding `analyzr-workspace.json`,
  * links followed) must be that folder itself, compared by identity. The checks against the
  * prepared transcripts, the scan records and a converter's copy read the named workspace, so a
- * folder of another workspace, or of none, would pass them unchecked.
+ * folder of another workspace, or of none, would pass them unchecked. That workspace lies in no
+ * other (a workspace file written into a folder of a workspace, `specs/` say, would make it a
+ * workspace without `interviews/`), and its file is one the skills write: `analyzr-workspace/1`
+ * with the project's key and name (round 3, SEC-6b-nested).
  *
  * @throws {SpecBundleError} code `workspace`
  */
 export function assertInWorkspace(specDir: string, workspace: string): void {
-  const own = workspaceOf(specDir);
+  const refused = (why: string): SpecBundleError =>
+    new SpecBundleError(
+      'workspace',
+      `${why}: plan and bundle a spec folder below <workspace>/specs/ with that workspace as --workspace (the folder with ${WORKSPACE_FILE}), whose interviews/ and converters/ the checks read`,
+    );
+  const all = workspacesAbove(specDir);
+  const own = all[0] ?? null;
   const named = statSync(workspace, { bigint: true, throwIfNoEntry: false });
   const found = own === null ? undefined : statSync(own, { bigint: true, throwIfNoEntry: false });
   if (
@@ -364,9 +372,18 @@ export function assertInWorkspace(specDir: string, workspace: string): void {
     named.dev !== found.dev ||
     named.ino !== found.ino
   ) {
-    throw new SpecBundleError(
-      'workspace',
-      `the spec folder lies ${own === null ? 'in no workspace' : 'in another workspace than --workspace'}: plan and bundle a spec folder below <workspace>/specs/ with that workspace as --workspace (the folder with ${WORKSPACE_FILE}), whose interviews/ and converters/ the checks read`,
+    throw refused(
+      `the spec folder lies ${own === null ? 'in no workspace' : 'in another workspace than --workspace'}`,
+    );
+  }
+  if (all.length > 1) {
+    throw refused(
+      `the workspace lies inside another workspace (a folder above it holds ${WORKSPACE_FILE}; remove the inner one)`,
+    );
+  }
+  if (own === null || workspaceProject(own) === null) {
+    throw refused(
+      `the workspace's ${WORKSPACE_FILE} is none the skills write (${WORKSPACE_FORMAT} with the project's key and name)`,
     );
   }
 }

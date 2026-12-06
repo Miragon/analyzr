@@ -2325,9 +2325,9 @@ fails, 2 on a usage error (`--help` prints the usage); `analyzr.mjs` is analyzr'
 | Script | What it does |
 |---|---|
 | `inspect.mjs <export> [--summary]` | reads only: per file size, sha256, kind (`bpmn`, `xml`, `zip`, `ole2`, `pdf`, `image`, `text`, `binary`), encoding, XML root and namespaces, a BPMN summary, a zip listing and tool markers; `--summary` gives totals, tools, files per folder, archive-like folders and files, and the notable files. Pre-approved by the skill (since 0.1.3 together with `analyzr-read.mjs`) |
-| `normalize-bpmn.mjs file <in> <out>` | one file: bytes analyzr reads completely pass through (`derived.kind` `export`); otherwise UTF-16 and declared ISO-8859-1 or windows-1252 become UTF-8, unsafe, duplicate and missing ids are rewritten by M6 §3.4 rule 2 with every reference following, and bpmn-moddle writes the result (`converted`, `normalize-bpmn@0.1.0`); losses `id-rewritten`, `element-dropped`, `attribute-dropped`, `layout-missing`; a DOCTYPE is refused, the input may be up to 10 MB, the output at most 5 MB and 50,000 elements (written compact when indenting would exceed 5 MB) |
-| `normalize-bpmn.mjs plan <export> --workspace <dir> --system <s> …` | the model keys against `keymap.json`: known, moved, new, collisions, flags, absent; `--strip` and `--prefix` set the key rule (first import only), `--scope` or `--whole-system`, `--exclude` and `--no-exclude`, `--existing <models.json>` (the output of `analyzr models list --json` or `analyzr-read.mjs models`; since 0.1.3 also the model ids, which tell the older of two models), `--from-analyzr <external-ids.json>` (since 0.1.3: the output of `analyzr models external-ids --json` or `analyzr-read.mjs external-ids`; plans against the key map rebuilt from it, `rebuilt` in the output, below), `--reset` (refused with `--from-analyzr` while analyzr has models of the system); `--write` records the plan, with what it took from analyzr, after the consultant's yes and never removes an entry |
-| `normalize-bpmn.mjs bundle <export> --workspace <dir> --system <s> --out <dir> …` | the bundle in an empty folder: every model normalized at its key's path, `analyzr-import.json` and, with `--inventory`, `inventory.json`; refuses while a model has no confirmed key; exit 1 with `failed` entries (the bundle holds every other file) |
+| `normalize-bpmn.mjs file <in> <out>` | one file: bytes analyzr reads completely pass through (`derived.kind` `export`); otherwise UTF-16 and declared ISO-8859-1 or windows-1252 become UTF-8, unsafe, duplicate and missing ids are rewritten by M6 §3.4 rule 2 with every reference following, and bpmn-moddle writes the result (`converted`, `normalize-bpmn@0.1.0`); losses `id-rewritten`, `element-dropped`, `attribute-dropped`, `layout-missing`; a DOCTYPE is refused, the input may be up to 10 MB, the output at most 5 MB and 50,000 elements (written compact when indenting would exceed 5 MB); since round 3 of S6 step 4's review a render of `analyzr-spec` (`exporter="analyzr-spec"`, trimmed, any case) is refused (`spec-render`) |
+| `normalize-bpmn.mjs plan <export> --workspace <dir> --system <s> …` | the model keys against `keymap.json`: known, moved, new, collisions, flags, absent; `--strip` and `--prefix` set the key rule (first import only), `--scope` or `--whole-system`, `--exclude` and `--no-exclude`, `--existing <models.json>` (the output of `analyzr models list --json` or `analyzr-read.mjs models`; since 0.1.3 also the model ids, which tell the older of two models), `--from-analyzr <external-ids.json>` (since 0.1.3: the output of `analyzr models external-ids --json` or `analyzr-read.mjs external-ids`; plans against the key map rebuilt from it, `rebuilt` in the output, below), `--reset` (refused with `--from-analyzr` while analyzr has models of the system); `--write` records the plan, with what it took from analyzr, after the consultant's yes and never removes an entry; since round 3 of S6 step 4's review an `<export>` that lies in a workspace but not below the `exports/` of a workspace it lies in is refused by place (`PathGuardError`, exit 1, before anything is read), and an export holding a render of `analyzr-spec` with `spec-render` (as `bundle`) |
+| `normalize-bpmn.mjs bundle <export> --workspace <dir> --system <s> --out <dir> …` | the bundle in an empty folder: every model normalized at its key's path, `analyzr-import.json` and, with `--inventory`, `inventory.json`; refuses while a model has no confirmed key; exit 1 with `failed` entries (the bundle holds every other file); since round 3 of S6 step 4's review the `<export>`'s place and the renders of `analyzr-spec` are refused as in `plan` (`spec-render` names up to three files: specs are bundled with `analyzr-spec bundle`, which checks them against the prepared transcripts, so a render through `normalize-bpmn` would pass round those checks with `derived {kind: export}`) |
 | `normalize-bpmn.mjs inventory <catalog.csv> --name <column> --out <file> …` | a process catalog (CSV, UTF-8 or Windows-1252, `;`, `,` or tab) as `analyzr-inventory/1`, with only the named columns (`--id`, `--area`, `--external-id`) |
 | `analyzr-read.mjs models -p <project> --url <url> --json-out <file.models.json>` | since 0.1.3: every page of `GET …/projects/{p}/models` into the file, as `analyzr models list --json` prints it (`plan --existing` reads it) |
 | `analyzr-read.mjs external-ids -p <project> --url <url> [--system <s>] --json-out <file.external-ids.json>` | since 0.1.3: `GET …/projects/{p}/external-ids` into the file, as `analyzr models external-ids --json` prints it (`plan --from-analyzr` reads it) |
@@ -2462,6 +2462,14 @@ Node's `parseArgs`, which is quadratic in both. `test/long-arguments.test.ts` ru
 of every bundled script with 65,000 missing folders, 43,000 steps up and 10,800 folders named
 `transcripts` at each place a path or value goes (Linux takes at most 128 KiB per argument), each
 run under 500 ms beyond the script's start, and the guards in process with a mebibyte of path.
+Round 3 adds `workspacesAbove` (every folder above a path holding `analyzr-workspace.json`,
+nearest first, walking up the existing part only), `workspaceProject` (the workspace file as the
+skills write it: a regular file of at most 1 MiB, JSON, `format` `analyzr-workspace/1` and a
+`project` with string `key` and `name`, else `null`) and `assertExportPlace` (an `<export>` in a
+workspace lies strictly below the `exports/` of one of the workspaces above it, so a copy of a
+workspace inside a customer's export stays an export); `assertSpecOutput` refuses a render below
+the `exports/` of every workspace above the target, not only the nearest one's. The in-process
+cases cover the three with a mebibyte of path.
 
 **Guard.** integrate-landscape pre-approves only `inspect.mjs` and, since 0.1.3, `analyzr-read.mjs`
 (`allowed-tools:`
@@ -2726,7 +2734,11 @@ step 4's review `plan` and `bundle` with `--workspace` refuse a spec folder that
 workspace or in another one than `--workspace` (`workspace`: the nearest folder above the spec
 folder holding `analyzr-workspace.json`, compared with `--workspace` by device and inode, links
 followed, so a link to the same workspace is that workspace), so the run record's copy in
-`converters/` and the transcript checks always read the spec folder's own workspace. These checks catch
+`converters/` and the transcript checks always read the spec folder's own workspace. Since round 3
+they also refuse (`workspace`) a workspace inside another one (any folder above `--workspace`
+holding `analyzr-workspace.json`, `workspacesAbove`) and a workspace file that is not the one the
+skills write (`workspaceProject`: `analyzr-workspace/1` with the project's `key` and `name`), so an
+empty `{}` in `specs/` makes no workspace of its own. These checks catch
 mistakes, not forgery: an agent could write a record too, so the skill's rule that only the scripts
 write specs and bundles and the preview's stop on modelled files and calls stay the guard.
 
@@ -2919,8 +2931,10 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   record `interviews/scans/<12 hex>.scan.json` named by its content's sha256, of the current
   `TRANSCRIPT_PREP_VERSION` and naming the role file it was scanned against by `roles`, the
   HMAC-SHA256 of its text under the workspace's key: `prep` and `scan` delete the records of
-  another role file, and `scan` every record listing a file it now finds unclean, so a name listed
-  after a scan never passes on that record); the file; the guide's record (`guide-not-found`, `guide-invalid`,
+  another role file, all of them while the role file is missing or fails its check (`roles-missing`,
+  `roles-invalid` and the other refusals of reading it, since round 3 of the review), and `scan`
+  every record listing a file it now finds unclean, so a name listed after a scan never passes on
+  that record); the file; the guide's record (`guide-not-found`, `guide-invalid`,
   `guide-other-project`) and every answer id among its questions (`unknown-question`); every
   citation against `interviews/<sourceId>/transcript.json` and `prep.json` (format
   `analyzr-transcript/1`, the folder's id, no link, read through the pinned walk:
@@ -2928,11 +2942,19 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   sources cited (`unlisted-source`, `uncited-source`); and every text against every prepared
   transcript of the workspace, cited or not: contact data (`contact-data`, the contracts'
   `personalDataWarnings`), the fixed mask tokens and each source's own (`mask-token`), and 8 or
-  more words in a row of a segment that is not omitted (`excerpt`; NFC, format characters
+  more words in a row of a transcript that are not omitted (`excerpt`; NFC, format characters
   dropped, case-folded, punctuation dropped; square brackets are punctuation in the agent's text,
   while a segment drops only its own mask tokens, so a bracketed excerpt or a copy of a bracketed
-  remark is found; linear in the words however often a run repeats; the problem names the
-  segment `src-…#T<n>` only of a source the file cites, never the words). With `--replace`, an
+  remark is found; since round 3 of the review a transcript's segments are read as one stream in
+  their order, broken only by an omitted segment, so a run across the pieces of a split turn or
+  two paragraphs of minutes is found too; linear in the words however often a run repeats; the
+  problem names the segment `src-…#T<n>` where the run starts only of a source the file cites,
+  never the words). Since round 3 the texts the sheet writes in a row are also read as the sheet
+  joins them (`sheetStreams` in `sheet.ts`): per step its role and text, per handover `<from> an
+  <to> <text>`, and the items of each list one after the other, with the fixed words the sheet
+  writes between them; a heading, the project's name or a guide's question breaks the run, so a
+  question read out in the conversation never refuses its answer. A run is named by the path of
+  the first of the agent's texts it touches. With `--replace`, an
   answer sheet of an earlier run that the facts no longer give is removed (`removed`). It never reads `transcripts/`, `roles.yaml` or the key, so no
   refusal can confirm a guessed name; parse errors are caught and never quoted.
 - **Outputs**: `interviews/sheets/<name>.md` and, with `guide`, `interviews/answers/<name>.csv`,
@@ -2958,8 +2980,9 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   every check holds, each problem `<spec>: <path>: <code> (<hint>)` without a value: `mixed`,
   `system`, `key`, `workspace`, `external-id` (no `source.externalId` or `url`), `llm-model`,
   `from-empty`, `from-id`, `unknown-source`, `not-scanned` (a clean scan of the draft's current
-  bytes), `contact-data`, `mask-token`, `excerpt` (against every prepared transcript; the segment
-  named only when the draft's `from` names its source), `not-as-told` and `source-unreadable`.
+  bytes), `contact-data`, `mask-token`, `excerpt` (against every prepared transcript, read across
+  its segments as in `facts`; the segment where the run starts named only when the draft's `from`
+  names its source), `not-as-told` and `source-unreadable`.
   Every other spec the agent wrote (no `recorded`, so not a converter's) is compared with the
   prepared transcripts too, for mask tokens and excerpts: `transcript-leak` with the same
   problems; contact data in a picture's spec stays the consultant's to judge. The manifest declares `derived {kind: as-told, converter: null, llmModel,
@@ -6128,7 +6151,7 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   and the Markdown (equal, every id once, in analyzr's order) and of the CSV's first group (every id
   once, all from the list); two groups in the list's order; a label refused with exit 2; D1).
 - M6 S6 step 4 "the fact sheet and the as-told drafts" (plugin 0.1.7): `tools/integrate/test`
-  (875 tests after round 2 of the review, 861 with the review fixes, 842 at the release commit,
+  (889 tests after round 3 of the review, 875 after round 2, 861 with the review fixes, 842 at the release commit,
   747 before at step 3's head; 39 files) `interview-sources.test.ts` (new:
   `parseCitation` on own source ids only, `readPrepared` and `scannedFor` with every refusal, a
   forged, renamed or stale scan record, a linked `interviews/<id>`, a `transcripts/` with mode 000
@@ -6194,7 +6217,18 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   process with a mebibyte, what a real path means), the cited source's segment named first (the
   excerpt check's unit tests with its time, the two-notes facts case, two as-told drafts), the
   spec folder outside `--workspace` in `plan` and `bundle` (library and entry), and
-  integrate-landscape's refusal codes (M6 §8 "Round 2 of the review").
+  integrate-landscape's refusal codes (M6 §8 "Round 2 of the review"). Round 3 adds 14, each
+  failing on the round-2 code but the time pin over many short segments: the excerpt check across segments (unit tests,
+  facts and as-told bundles) and over the texts the sheet joins (`sheetStreams`), the renders of
+  `analyzr-spec` and an export outside `exports/` refused by `normalize-bpmn` (`file`, `plan`,
+  `bundle`) and no render below the `exports/` of a workspace further up, a nested or foreign
+  workspace file in `plan` and `bundle`, every scan record deleted while the role file fails its
+  check (`scan`, `prep`, then `facts`), and the skill's two sentences; the linear-time tests in
+  `interview-sources.test.ts`, `interview-facts.test.ts`, `analyzr-read.test.ts` and
+  `export-transcripts.test.ts` take the fastest of up to three tries, and every in-process pin of
+  them and of `long-arguments.test.ts` reads `stopwatch` (`test/support.ts`: the smaller of the
+  wall time and the process's CPU time, so a run waiting for a core under the other suites' load
+  fails nothing; M6 §8 "Round 3 of the review").
 
 ## CI
 

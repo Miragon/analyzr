@@ -10,8 +10,9 @@
  * (no link, no HTML). Deterministic: no clock.
  */
 import type { SheetQuestion } from './answers-csv.ts';
-import type { Facts } from './facts.ts';
+import type { Facts, ProcessFacts } from './facts.ts';
 import { germanDate } from './guide.ts';
+import type { CheckedStream } from './leaks.ts';
 import { escapeMarkdown } from './server-rules.ts';
 import { SHEET_TEXTS as T } from './texts.ts';
 
@@ -25,6 +26,66 @@ export const oneLine = (text: string): string =>
     .map((line) => line.trim())
     .filter((line) => line !== '')
     .join(' ');
+
+/**
+ * A piece of a sheet's line: a text of the facts (its YAML path; escaped when written) or fixed
+ * text of the sheet (`path` `null`: a list item's mark, a step's number, the „an“ of a handover).
+ */
+interface Piece {
+  path: string | null;
+  text: string;
+}
+
+const fixed = (text: string): Piece => ({ path: null, text });
+
+/**
+ * The lists of a process in the sheet: per part its title and its lines as pieces. The one
+ * source of what {@link renderSheet} writes there and of what {@link sheetStreams} checks.
+ */
+function processLists(p: ProcessFacts): { title: string; lines: Piece[][] }[] {
+  const item = (path: string, text: string): Piece[] => [fixed('- '), { path, text }];
+  return [
+    { title: T.trigger, lines: p.trigger.map((s) => item(`${s.path}.text`, s.text)) },
+    {
+      title: T.steps,
+      lines: p.steps.map((s, i) => [
+        fixed(`${i + 1}. `),
+        { path: `${s.path}.role`, text: s.role },
+        fixed(': '),
+        { path: `${s.path}.text`, text: s.text },
+      ]),
+    },
+    { title: T.outcomes, lines: p.outcomes.map((s) => item(`${s.path}.text`, s.text)) },
+    {
+      title: T.handovers,
+      lines: p.handovers.map((h) => [
+        fixed('- '),
+        { path: `${h.path}.from`, text: h.from },
+        fixed(` ${T.to} `),
+        { path: `${h.path}.to`, text: h.to },
+        fixed(': '),
+        { path: `${h.path}.text`, text: h.text },
+      ]),
+    },
+    { title: T.systems, lines: p.systems.map((s) => item(`${s.path}.name`, s.name)) },
+    { title: T.open, lines: p.open.map((s) => item(`${s.path}.text`, s.text)) },
+  ];
+}
+
+/**
+ * The texts of the sheet as the interviewee reads them next to each other, for the excerpt check
+ * (SHEET-JOIN): each list of a process (its trigger, steps, outcomes, handovers, systems, open
+ * points) as one stream of its lines in order, with a step's role and text, a handover's from,
+ * „an“, to and text. A heading, the project's name and the guide's questions stand between them
+ * and break a run; the process' name, the role and each answer stand alone (checked as texts).
+ */
+export function sheetStreams(facts: Facts): CheckedStream[] {
+  return facts.processes.flatMap((p) =>
+    processLists(p)
+      .map((list) => list.lines.flat())
+      .filter((stream) => stream.length > 0),
+  );
+}
 
 /** The sheet of `facts`; `questions` are the guide's, in its order (for the answers). */
 export function renderSheet(
@@ -44,35 +105,15 @@ export function renderSheet(
     '',
     T.intro,
   ];
-  const section = (title: string, items: readonly string[]): void => {
-    if (items.length > 0) lines.push('', `### ${title}`, '', ...items);
-  };
+  const written = (pieces: readonly Piece[]): string =>
+    pieces.map((piece) => (piece.path === null ? piece.text : e(piece.text))).join('');
   for (const p of facts.processes) {
     lines.push('', `## ${e(p.name)}`);
-    section(
-      T.trigger,
-      p.trigger.map((s) => `- ${e(s.text)}`),
-    );
-    section(
-      T.steps,
-      p.steps.map((s, i) => `${i + 1}. ${e(s.role)}: ${e(s.text)}`),
-    );
-    section(
-      T.outcomes,
-      p.outcomes.map((s) => `- ${e(s.text)}`),
-    );
-    section(
-      T.handovers,
-      p.handovers.map((h) => `- ${e(h.from)} ${T.to} ${e(h.to)}: ${e(h.text)}`),
-    );
-    section(
-      T.systems,
-      p.systems.map((s) => `- ${e(s.name)}`),
-    );
-    section(
-      T.open,
-      p.open.map((s) => `- ${e(s.text)}`),
-    );
+    for (const list of processLists(p)) {
+      if (list.lines.length > 0) {
+        lines.push('', `### ${list.title}`, '', ...list.lines.map(written));
+      }
+    }
   }
   const answered = new Map(facts.answers.map((a) => [a.id, a.text]));
   const asked = questions.filter((q) => answered.has(q.id));

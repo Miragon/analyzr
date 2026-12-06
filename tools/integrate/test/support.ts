@@ -24,7 +24,55 @@ export const SIGNAVIO_EXPORTED_AT = '2026-10-14';
 
 export const BPMN_NS = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
 
+/**
+ * A workspace file as the skills write it (`analyzr-workspace/1` with the project's key and name),
+ * which `analyzr-spec plan` and `bundle` require of `--workspace` since round 3 of the review of
+ * S6 step 4.
+ */
+export const WORKSPACE_JSON = `${JSON.stringify({
+  format: 'analyzr-workspace/1',
+  project: { key: 'kunde', name: 'Kunde GmbH' },
+})}\n`;
+
 const temps: string[] = [];
+
+/**
+ * A stopwatch for the linear-time pins in process: on reading, the smaller of the wall time and
+ * the CPU time this process spent since it started (ms). Under the load of the suites running
+ * beside it a run waits for a core, which the wall time counts and the CPU time does not; the
+ * helper threads (garbage collection, the file system's pool) count in the CPU time and not in
+ * the wall time. A quadratic run is over the budget on both clocks, and by far.
+ */
+export function stopwatch(): () => number {
+  const wall = performance.now();
+  const cpu = process.cpuUsage();
+  return () => {
+    const used = process.cpuUsage(cpu);
+    return Math.min(performance.now() - wall, (used.user + used.system) / 1000);
+  };
+}
+
+/**
+ * Runs `run` up to three times while it misses `budget` (ms, by {@link stopwatch}) and returns
+ * the fastest time and the last result: a timing test that missed its budget under the load of
+ * the suites running beside it is tried again, while a quadratic run misses it every time, and by
+ * far (a run four budgets over is final). `run` starts from scratch each time.
+ */
+export async function fastest<T>(
+  budget: number,
+  run: () => T | Promise<T>,
+): Promise<{ ms: number; result: T }> {
+  let ms = Number.POSITIVE_INFINITY;
+  let result: T | undefined;
+  for (let i = 0; i < 3 && ms >= budget; i++) {
+    const read = stopwatch();
+    result = await run();
+    const took = read();
+    ms = Math.min(ms, took);
+    if (took >= 4 * budget) break;
+  }
+  return { ms, result: result as T };
+}
 
 /** A fresh temporary folder, removed after the test. */
 export async function tempDir(): Promise<string> {

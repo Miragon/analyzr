@@ -37,7 +37,7 @@ import { scanRecord } from '../src/transcript/scan.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 
 import { d7Problems, factsWorkspace, writeScan } from './interview-support.ts';
-import { PACKAGE_ROOT, tempDir } from './support.ts';
+import { fastest, PACKAGE_ROOT, tempDir } from './support.ts';
 import {
   FIXTURE_ROLES_HMAC,
   PREPARED_GOLDENS,
@@ -462,7 +462,7 @@ describe('the leak checks', () => {
     ).toEqual(['anm', 'zwei', 'tage', 'an']);
   });
 
-  it('stay linear however often the texts and the segments repeat a run (P4, SEC-5)', () => {
+  it('stay linear however often the texts and the segments repeat a run (P4, SEC-5)', async () => {
     const run = Array.from({ length: EXCERPT_WORDS }, () => 'lager').join(' ');
     // many texts sharing one run, and a text whose runs never match
     const texts = Array.from({ length: 40_000 }, (_, i) => ({
@@ -470,12 +470,15 @@ describe('the leak checks', () => {
       text: run,
     }));
     texts.push({ path: 'answers[40000].text', text: 'eins zwei drei vier fünf sechs sieben acht' });
-    const started = performance.now();
-    const c = new ExcerptCheck(texts);
-    // a segment of 500,000 words that repeats the run throughout
-    c.visit(source([Array.from({ length: 500_000 }, () => 'lager').join(' ')]));
-    c.visit(source([`${run} `.repeat(50_000)]));
-    expect(performance.now() - started).toBeLessThan(2000);
+    // (the fastest of up to three tries: the load of the suites beside it fails nothing)
+    const { ms, result: c } = await fastest(2000, () => {
+      const check = new ExcerptCheck(texts);
+      // a segment of 500,000 words that repeats the run throughout
+      check.visit(source([Array.from({ length: 500_000 }, () => 'lager').join(' ')]));
+      check.visit(source([`${run} `.repeat(50_000)]));
+      return check;
+    });
+    expect(ms).toBeLessThan(2000);
     expect(c.found.size).toBe(40_000);
     expect(c.found.get('answers[0].text')).toBe('src-ab12#T1');
     expect(c.found.has('answers[40000].text')).toBe(false);
@@ -555,20 +558,154 @@ describe('the excerpt check prefers a cited source (P3b)', () => {
     expect(() => c.visit(as('src-b', [RUN]))).toThrow(/visit the sources the texts cite before/u);
   });
 
-  it('stays linear when many texts cite different sources that all hold the run (P4)', () => {
+  it('stays linear when many texts cite different sources that all hold the run (P4)', async () => {
     const sources = 50;
     const texts = Array.from({ length: 40_000 }, (_, i) => ({ path: `t${i}`, text: RUN }));
-    const c = new ExcerptCheck(texts, (p) => new Set([`src-${Number(p.slice(1)) % sources}`]));
-    const started = performance.now();
     // each cited source repeats the run in a segment of 5,000 words, an uncited one in 500,000
-    // (walking the texts again per repetition would take minutes)
+    // (walking the texts again per repetition would take minutes); the fastest of up to three
+    // tries, so the load of the suites beside it fails nothing (P4-flaky: one try measured
+    // 3.8 s under load where it takes 1.3 s alone)
     const repeated = (n: number) => `${RUN} `.repeat(Math.ceil(n / 12));
-    for (let k = 0; k < sources; k++) c.visit(as(`src-${k}`, [repeated(5_000)]));
-    c.visit(as('src-x', [repeated(500_000)]));
-    expect(performance.now() - started).toBeLessThan(3000);
+    const { ms, result: c } = await fastest(3000, () => {
+      const check = new ExcerptCheck(
+        texts,
+        (p) => new Set([`src-${Number(p.slice(1)) % sources}`]),
+      );
+      for (let k = 0; k < sources; k++) check.visit(as(`src-${k}`, [repeated(5_000)]));
+      check.visit(as('src-x', [repeated(500_000)]));
+      return check;
+    });
+    expect(ms).toBeLessThan(3000);
     expect(c.found.size).toBe(40_000);
     expect(c.found.get('t0')).toBe('src-0#T1');
     expect(c.found.get('t39999')).toBe('src-49#T1');
+  });
+});
+
+describe('the excerpt check reads a transcript and the texts a script joins as one (round 3)', () => {
+  const found = (c: ExcerptCheck, p = 'p') => c.found.get(p) ?? null;
+
+  it('finds a run across segments, in the segment where it starts; an omitted segment breaks it (EXC-SEG)', () => {
+    const check = (text: string, texts: readonly (string | { omitted: string })[]) => {
+      const c = new ExcerptCheck([{ path: 'p', text }]);
+      c.visit(source(texts));
+      return found(c);
+    };
+    const pieces = ['eins zwei drei vier fünf sechs sieben', 'acht neun zehn elf zwölf'];
+    // seven words of T1 and four of T2; four and four
+    expect(check('eins zwei drei vier fünf sechs sieben acht neun zehn elf', pieces)).toBe(
+      'src-ab12#T1',
+    );
+    expect(check('vier fünf sechs sieben acht neun zehn elf', pieces)).toBe('src-ab12#T1');
+    // across three short segments: the run starts in T2
+    expect(
+      check('drei vier fünf sechs sieben acht', [
+        'eins',
+        'zwei drei',
+        'vier fünf',
+        'sechs sieben acht',
+      ]),
+    ).toBeNull();
+    expect(
+      check('zwei drei vier fünf sechs sieben acht neun', [
+        'eins',
+        'zwei drei',
+        'vier fünf',
+        'sechs sieben acht neun',
+      ]),
+    ).toBe('src-ab12#T2');
+    // an omitted segment between: no run reaches across it
+    expect(
+      check('vier fünf sechs sieben acht neun zehn elf', [
+        pieces[0] ?? '',
+        { omitted: 'x' },
+        pieces[1] ?? '',
+      ]),
+    ).toBeNull();
+    // the masking's tokens of the segments are dropped across the border too
+    const masked = source(['vier fünf sechs [Person]', '[Telefon] sieben acht neun zehn elf']);
+    const c = new ExcerptCheck([{ path: 'p', text: 'vier fünf sechs sieben acht neun zehn elf' }]);
+    c.visit(masked);
+    expect(found(c)).toBe('src-ab12#T1');
+  });
+
+  it('prefers the cited source across segments too (P3b)', () => {
+    const run = 'eins zwei drei vier fünf sechs sieben acht';
+    const c = new ExcerptCheck([{ path: 'p', text: run }], () => new Set(['src-b']));
+    c.visit({ ...source(['eins zwei drei', 'vier fünf sechs sieben acht']), sourceId: 'src-b' });
+    c.visit({ ...source([run]), sourceId: 'src-a' });
+    expect(found(c)).toBe('src-b#T1');
+  });
+
+  it('stays linear over many short segments (P3)', async () => {
+    // a mebibyte of words in 250,000 segments of four words: each carries seven words at most
+    const texts = Array.from({ length: 1000 }, (_, i) => ({
+      path: `t${i}`,
+      text: `wort${i} a${i} b${i} c${i} d${i} e${i} f${i} g${i}`,
+    }));
+    const segments = Array.from({ length: 250_000 }, (_, i) => `x${i} y${i} z${i} w${i}`);
+    const { ms, result: c } = await fastest(3000, () => {
+      const check = new ExcerptCheck(texts);
+      check.visit(source(segments));
+      return check;
+    });
+    expect(ms).toBeLessThan(3000);
+    expect(c.found.size).toBe(0);
+  });
+
+  it('reads a stream of texts and fixed words as one, under the first text a run touches (SHEET-JOIN)', () => {
+    const transcript = source(['der klaus aus dem versand hilft beim zählen wenn viel los ist']);
+    const check = (stream: { path: string | null; text: string }[]) => {
+      const c = new ExcerptCheck(
+        stream.flatMap((p) => (p.path === null ? [] : [{ path: p.path, text: p.text }])),
+        undefined,
+        [stream],
+      );
+      c.visit(transcript);
+      return [...c.found];
+    };
+    // a step's line „1. Versand: hilft beim Zählen, wenn viel los ist.“
+    expect(
+      check([
+        { path: null, text: '1. ' },
+        { path: 'role', text: 'Versand' },
+        { path: null, text: ': ' },
+        { path: 'text', text: 'hilft beim Zählen, wenn viel los ist.' },
+      ]),
+    ).toEqual([['role', 'src-ab12#T1']]);
+    // a run that starts in fixed words is found under the first text it touches
+    expect(
+      check([
+        { path: null, text: 'der klaus aus dem' },
+        { path: 'text', text: 'Versand hilft beim Zählen' },
+      ]),
+    ).toEqual([['text', 'src-ab12#T1']]);
+    // fixed words alone are no text of the agent's: never a finding
+    expect(check([{ path: null, text: 'der klaus aus dem versand hilft beim zählen' }])).toEqual(
+      [],
+    );
+    // each piece alone holds no run: without the stream nothing is found
+    const alone = new ExcerptCheck([
+      { path: 'role', text: 'Versand' },
+      { path: 'text', text: 'hilft beim Zählen, wenn viel los ist.' },
+    ]);
+    alone.visit(transcript);
+    expect([...alone.found]).toEqual([]);
+  });
+
+  it('stays linear over a long stream (P3)', async () => {
+    // a mebibyte of pieces: texts of three words between fixed words
+    const stream = Array.from({ length: 100_000 }, (_, i) => [
+      { path: null, text: `${i}.` },
+      { path: `t${i}`, text: `a${i} b${i} c${i}` },
+    ]).flat();
+    const { ms, result: c } = await fastest(3000, () => {
+      const check = new ExcerptCheck([], undefined, [stream]);
+      check.visit(source(['a1 b1 c1 2 a2 b2 c2 3', 'a5 b5']));
+      return check;
+    });
+    expect(ms).toBeLessThan(3000);
+    expect([...c.found]).toEqual([['t1', 'src-ab12#T1']]);
   });
 });
 

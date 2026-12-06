@@ -45,7 +45,7 @@ import {
   questionsFixture,
   writeScan,
 } from './interview-support.ts';
-import { REPO_ROOT, tempDir } from './support.ts';
+import { fastest, REPO_ROOT, tempDir } from './support.ts';
 import { secretsIn, transcriptPrep } from './transcript-support.ts';
 
 /**
@@ -919,11 +919,12 @@ describe('the review of S6 step 4', () => {
     const [first] = record.questions;
     if (first === undefined) throw new Error('no question');
     // the sheet's heading: one line, linear (the old regex took seconds on 100,000 spaces)
-    let started = performance.now();
-    expect(oneLine(`Frage${' '.repeat(1_000_000)}x\n\n  weiter  `)).toBe(
-      `Frage${' '.repeat(1_000_000)}x weiter`,
+    // the fastest of up to three tries, so a busy machine fails no linear pass
+    const heading = await fastest(500, () =>
+      oneLine(`Frage${' '.repeat(1_000_000)}x\n\n  weiter  `),
     );
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(heading.result).toBe(`Frage${' '.repeat(1_000_000)}x weiter`);
+    expect(heading.ms).toBeLessThan(500);
     // many questions up to the cap (an id looked up in a set), and over it
     const filler = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
@@ -933,9 +934,9 @@ describe('the review of S6 step 4', () => {
       }));
     const big = JSON.stringify({ ...record, questions: filler(GUIDE_RECORD_LIMITS.questions) });
     expect(big.length).toBeGreaterThan(15 * 1024 * 1024);
-    started = performance.now();
-    expect(readGuideRecord(big)?.questions).toHaveLength(GUIDE_RECORD_LIMITS.questions);
-    expect(performance.now() - started).toBeLessThan(2000);
+    const read = await fastest(2000, () => readGuideRecord(big));
+    expect(read.result?.questions).toHaveLength(GUIDE_RECORD_LIMITS.questions);
+    expect(read.ms).toBeLessThan(2000);
     expect(
       readGuideRecord(
         JSON.stringify({ ...record, questions: filler(GUIDE_RECORD_LIMITS.questions + 1) }),
@@ -956,7 +957,7 @@ describe('the review of S6 step 4', () => {
       path.join(w.guides, `${FACTS_GUIDE}.guide.json`),
       `${JSON.stringify(spaced, null, 2)}\n`,
     );
-    started = performance.now();
+    const started = performance.now();
     const r = await runFacts(w.ws, file);
     expect(codes(r.out)).toEqual(['guide guide-invalid']);
     expect(performance.now() - started).toBeLessThan(5000);
@@ -1011,5 +1012,202 @@ describe('round 2 of the review of S6 step 4', () => {
     // never a pointer to the other conversation
     expect(r.stdout).not.toContain('src-2026-10-29-01');
     nothingWritten(w);
+  });
+});
+
+describe('round 3 of the review of S6 step 4', () => {
+  /** The words of the conversation's sentences: one paragraph of minutes over 1,500 characters. */
+  const WORDS = ['Ware', 'Lieferung', 'Palette', 'Menge', 'Zustand', 'Kontrolle'];
+  const longParagraph = (): string =>
+    Array.from(
+      { length: 24 },
+      (_, i) =>
+        `Satz ${i + 1} beschreibt wie die ${WORDS[i % 6] ?? ''} am Morgen geprüft wird und danach die ${WORDS[(i + 1) % 6] ?? ''} folgt.`,
+    ).join(' ');
+
+  /** Prepares `content` as minutes below transcripts/notes/ under `id`; its segments' texts. */
+  async function prepNotes(w: Workspace, name: string, id: string, content: string) {
+    const file = path.join(w.ws, 'transcripts', 'notes', name);
+    await writeFile(file, content);
+    const prepared = await transcriptPrep([
+      'prep',
+      file,
+      '--workspace',
+      w.ws,
+      '--format',
+      'notes',
+      '--source-id',
+      id,
+    ]);
+    expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+    return (
+      JSON.parse(await readFile(path.join(w.interviews, id, 'transcript.json'), 'utf8')) as {
+        segments: { id: string; text: string }[];
+      }
+    ).segments.map((s) => s.text);
+  }
+
+  /** A facts file of one process with one open point `text` citing `cite`, scanned for real. */
+  async function openPoint(w: Workspace, id: string, text: string, cite: string) {
+    const facts = [
+      'format: analyzr-interview-facts/1',
+      'date: 2026-11-02',
+      'interviewee: Lagerleitung',
+      `sources: [${id}]`,
+      'processes:',
+      '  - name: Rundgang',
+      '    open:',
+      `      - text: ${JSON.stringify(text)}`,
+      `        cites: [src:${id}#${cite}]`,
+      '',
+    ].join('\n');
+    const file = await placeFacts(w.ws, '2026-11-02-rundgang', { text: facts, scan: 'none' });
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
+    expect(scan.json, scan.stdout).toMatchObject({ clean: true });
+    return runFacts(w.ws, file);
+  }
+
+  it('finds a run across the pieces of a split turn and across two paragraphs of minutes (EXC-SEG)', async () => {
+    const w = await factsWorkspace();
+    // one paragraph over 1,500 characters: prep splits it at a sentence's end
+    const split = 'src-2026-11-02-01';
+    const pieces = await prepNotes(w, '2026-11-02-rundgang.txt', split, `${longParagraph()}\n`);
+    expect(pieces).toHaveLength(2);
+    // the last five words of T1 and the first six of T2: eleven in a row, seven at most on a side
+    const tail = (pieces[0] ?? '').split(' ').slice(-5).join(' ');
+    const head = (pieces[1] ?? '').split(' ').slice(0, 6).join(' ');
+    const across = `${tail} ${head}`;
+    let r = await openPoint(w, split, across, 'T1');
+    expect(codes(r.out)).toEqual(['processes[0].open[0].text excerpt']);
+    // the segment where the run starts, a cited one
+    expect(r.out.errors[0]?.message).toBe(
+      `repeats 8 or more words of ${split}#T1 word for word: summarise it in your own words`,
+    );
+    nothingWritten(w);
+    // two paragraphs of minutes, a segment each: the end of one and the start of the next
+    const x = await factsWorkspace();
+    const paragraphs = 'src-2026-11-03-01';
+    await prepNotes(
+      x,
+      '2026-11-03-rundgang.txt',
+      paragraphs,
+      'Rundgang Lager (eigene Mitschrift)\n\nAm Morgen prüft das Team die Ware an der Rampe\n\nund trägt die Mengen danach in die Liste ein.\n',
+    );
+    r = await openPoint(
+      x,
+      paragraphs,
+      'Das Team prüft die Ware an der Rampe und trägt die Mengen ein.',
+      'T2',
+    );
+    expect(codes(r.out)).toEqual(['processes[0].open[0].text excerpt']);
+    expect(r.out.errors[0]?.message).toContain(`${paragraphs}#T2`);
+    nothingWritten(x);
+    // seven words in a row across the paragraphs are no excerpt
+    expect(
+      (await openPoint(x, paragraphs, 'Ware an der Rampe und trägt die Liste.', 'T2')).out,
+    ).toMatchObject({ written: true });
+  });
+
+  it('refuses a run the sheet writes in a row: a step’s role and text, a handover, list items (SHEET-JOIN)', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const facts = (lines: readonly string[]) =>
+      [
+        'format: analyzr-interview-facts/1',
+        'date: 2026-10-27',
+        'interviewee: Lagerleitung',
+        `sources: [${SOURCE}]`,
+        'processes:',
+        '  - name: Inventur',
+        ...lines,
+        '',
+      ].join('\n');
+    const run = async (lines: readonly string[]) => {
+      const file = await placeFacts(w.ws, '2026-10-27-inventur', { text: facts(lines) });
+      return runFacts(w.ws, file, '--replace');
+    };
+    // T12: „… Der Klaus aus dem Versand hilft beim Zählen, wenn viel los ist.“: the sheet's line
+    // „1. Versand: hilft beim Zählen, wenn viel los ist.“ (one word and seven)
+    let r = await run([
+      '    steps:',
+      '      - role: Versand',
+      '        text: hilft beim Zählen, wenn viel los ist.',
+      `        cites: [src:${SOURCE}#T12]`,
+    ]);
+    expect(codes(r.out)).toEqual(['processes[0].steps[0].role excerpt']);
+    expect(r.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
+    // „… an die Buchhaltung. Dort schaut sich [Inventurleitung] die Werte an“: the line
+    // „- Lager an die Buchhaltung: Dort schaut sich die Werte an.“ (from, „an“, to, text)
+    r = await run([
+      '    handovers:',
+      '      - from: Lager',
+      '        to: die Buchhaltung',
+      '        text: Dort schaut sich die Werte an.',
+      `        cites: [src:${SOURCE}#T12]`,
+    ]);
+    expect(codes(r.out)).toEqual(['processes[0].handovers[0].to excerpt']);
+    // two items of a list in a row: „Die Zähllisten selbst heben wir zehn Jahre auf, …“
+    r = await run([
+      '    open:',
+      '      - text: Die Zähllisten selbst heben wir',
+      `        cites: [src:${SOURCE}#T12]`,
+      '      - text: zehn Jahre auf, zusammen mit dem Protokoll.',
+      `        cites: [src:${SOURCE}#T12]`,
+    ]);
+    expect(codes(r.out)).toEqual(['processes[0].open[0].text excerpt']);
+    nothingWritten(w);
+    // in other lists, apart: each is checked on its own (seven words of T12 pass)
+    r = await run([
+      '    open:',
+      '      - text: Die Zähllisten selbst heben wir',
+      `        cites: [src:${SOURCE}#T12]`,
+      '    outcomes:',
+      '      - text: zehn Jahre auf, zusammen mit dem Protokoll.',
+      `        cites: [src:${SOURCE}#T12]`,
+    ]);
+    expect(r.out, r.stdout).toMatchObject({ written: true });
+  });
+
+  it('deletes every scan record when the role file changes and fails its check, so facts are not-scanned (SEC-1-invalid)', async () => {
+    const named = swap(
+      'text: Die Spedition ist ein externer Partner.',
+      'text: Klaus hilft beim Zählen aus, wenn viel zu tun ist.',
+    );
+    for (const then of ['scan', 'prep'] as const) {
+      const w = await factsWorkspace();
+      const file = await placeFacts(w.ws, GOLDEN, {
+        text: named(await goldenText()),
+        scan: 'none',
+      });
+      expect((await transcriptPrep(['scan', '--workspace', w.ws, file])).json).toMatchObject({
+        clean: true,
+      });
+      expect(await readdir(path.join(w.interviews, 'scans'))).toHaveLength(1);
+      // the name listed, and a slip elsewhere in the same change (a tab-indented line)
+      const roles = path.join(w.ws, 'transcripts', 'roles.yaml');
+      await writeFile(
+        roles,
+        swap(
+          '  - { name: Jana Beispiel, role: Inventurleitung }\n',
+          '  - { name: Jana Beispiel, role: Inventurleitung }\n  - { name: Klaus Brennecke, role: Versand }\n',
+        )(await readFile(roles, 'utf8')).replace('notSpeakers:', '\tnotSpeakers:'),
+      );
+      const again =
+        then === 'scan'
+          ? await transcriptPrep(['scan', '--workspace', w.ws, file])
+          : await transcriptPrep([
+              'prep',
+              path.join(w.ws, 'transcripts', '2026-10-27-lager.vtt'),
+              '--workspace',
+              w.ws,
+              '--source-id',
+              SOURCE,
+            ]);
+      expect(again.json, then).toMatchObject({ refused: 'roles-invalid' });
+      expect(await readdir(path.join(w.interviews, 'scans')), then).toEqual([]);
+      const r = await runFacts(w.ws, file);
+      expect(codes(r.out), then).toEqual([' not-scanned']);
+      nothingWritten(w);
+      expect(secretsIn(again.stdout + again.stderr + r.stdout)).toEqual([]);
+    }
   });
 });

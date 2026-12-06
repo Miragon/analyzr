@@ -20,6 +20,7 @@ import {
   SIGNAVIO_EXPORT,
   SIGNAVIO_RULE,
   tempDir,
+  WORKSPACE_JSON,
 } from './support.ts';
 
 const execFileAsync = promisify(execFile);
@@ -523,7 +524,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
   /** A workspace with a spec folder holding copies of the given fixtures. */
   async function workspace(names: readonly string[]): Promise<{ ws: string; specs: string }> {
     const ws = await tempDir();
-    await writeFile(path.join(ws, 'analyzr-workspace.json'), '{}\n');
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
     const specs = path.join(ws, 'specs', '2026-10-14-images');
     await mkdir(specs, { recursive: true });
     for (const name of names) {

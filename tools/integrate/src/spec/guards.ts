@@ -18,6 +18,7 @@ import {
   nearestFolder,
   PathGuardError,
   WORKSPACE_FILE,
+  workspacesAbove,
 } from '../guards.ts';
 
 /**
@@ -32,8 +33,8 @@ export function workspaceOf(p: string): string | null {
 /**
  * Refuses a file or folder to write: below a workspace's `transcripts/`
  * (unnamed), inside `places.specs`, below the `exports/` of
- * `places.workspace` or of the workspace the target itself lies in, or
- * inside a checkout.
+ * `places.workspace` or of any workspace the target itself lies in (also
+ * one inside another, round 3), or inside a checkout.
  *
  * @throws {PathGuardError} naming the option and the reason
  */
@@ -48,7 +49,7 @@ export function assertSpecOutput(
       `${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`,
     );
   }
-  for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
+  for (const workspace of new Set([places.workspace, ...workspacesAbove(target)])) {
     if (workspace === undefined || workspace === null) continue;
     const exports = path.resolve(workspace, 'exports');
     if (isInside(target, exports)) {

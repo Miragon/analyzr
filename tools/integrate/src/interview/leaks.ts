@@ -4,12 +4,17 @@
  * numbers, IBANs; `@analyzr/contracts/personal-data`), the mask tokens of the prepared
  * transcripts (`[Person]`, `[Telefon]`, `[Lagerleitung]` …: a token in a text means a masked
  * passage was copied), and verbatim excerpts: a run of {@link EXCERPT_WORDS} or more words that
- * also stands in a segment of a prepared transcript that was not omitted, compared after NFC,
- * dropping invisible format characters, case folding and dropping punctuation ("transcripts and
- * excerpts never enter analyzr", M6 §5). Square brackets are punctuation like any other: only a
- * segment's own mask tokens (the fixed ones and those its transcript lists) are dropped, so a
- * passage in brackets is compared on both sides (a consultant's remark „[Anm.: …]“ in minutes, a
- * copy written as „[…]“). Pure, no I/O; a problem names the text's path and, for an excerpt of a
+ * also stands in a prepared transcript, compared after NFC, dropping invisible format characters,
+ * case folding and dropping punctuation ("transcripts and excerpts never enter analyzr", M6 §5).
+ * A transcript is read as one stream of words: its segments that were not omitted, in order, so a
+ * run reaches across the pieces of a long turn, the paragraphs of minutes and the turns of a
+ * conversation, and only an omitted segment breaks it (round 3, EXC-SEG); a run is found in the
+ * segment where it starts. Square brackets are punctuation like any other: only a segment's own
+ * mask tokens (the fixed ones and those its transcript lists) are dropped, so a passage in
+ * brackets is compared on both sides (a consultant's remark „[Anm.: …]“ in minutes, a copy written
+ * as „[…]“). On the agent's side a text is checked on its own and, where a script writes texts
+ * next to each other (the lines of the interviewee's sheet), also as it reads there
+ * ({@link CheckedStream}). Pure, no I/O; a problem names the text's path and, for an excerpt of a
  * source the file cites, the segment (`src-…#T<n>`), never the words.
  */
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
@@ -26,6 +31,14 @@ export interface CheckedText {
   path: string;
   text: string;
 }
+
+/**
+ * Texts as a script writes them next to each other, read as one (SHEET-JOIN): the pieces in
+ * order, the agent's texts with their path and the fixed words between them (`path` `null`: a
+ * step's number, the „an“ of a handover). A run may reach from one piece into the next and is
+ * found under the first text of the agent's it touches; a run of fixed words alone is none.
+ */
+export type CheckedStream = readonly { path: string | null; text: string }[];
 
 /** A leak found: the text's path, the code and an English message (no value of the text). */
 export interface LeakProblem {
@@ -99,19 +112,22 @@ const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The excerpt check over a set of texts: their runs of {@link EXCERPT_WORDS} words are indexed
- * once, then every prepared transcript is fed in by {@link visit} (one at a time, so a workspace
- * of many transcripts is never held at once); {@link found} keeps, per text, a segment it shares
- * a run with: one of a source the text cites (`cites`, e.g. the file's sources or a draft's
- * `from`) when it shares a run with such a source, else the first (P3b: the refusal then points
- * at the cited segment, never at another interview, when the run stands in both). The sources
- * some text cites are visited first; {@link visit} refuses one after any other.
+ * once (each text on its own, and each {@link CheckedStream} as one), then every prepared
+ * transcript is fed in by {@link visit} (one at a time, so a workspace of many transcripts is
+ * never held at once) and read as one stream of its segments that were not omitted; {@link found}
+ * keeps, per text, the segment where a run it shares starts: one of a source the text cites
+ * (`cites`, e.g. the file's sources or a draft's `from`) when it shares a run with such a source,
+ * else the first (P3b: the refusal then points at the cited segment, never at another interview,
+ * when the run stands in both). The sources some text cites are visited first; {@link visit}
+ * refuses one after any other.
  *
- * Linear in the texts' and the transcripts' words: a run's texts are listed once each (texts
- * are indexed one after the other); a source no text cites drops a run once it matched, so no
- * run is walked twice, however often the texts or the segments repeat it; a cited source walks
- * a run at most once and drops the texts that cite it, so a run's texts that cite another source
- * are walked once per cited source that holds the run (at most the workspace's prepared
- * transcripts, `MAX_SOURCES`).
+ * Linear in the texts' and the transcripts' words: a run's texts are listed once per window that
+ * holds it (texts are indexed one after the other); a source no text cites drops a run once it
+ * matched, so no run is walked twice, however often the texts or the segments repeat it; a cited
+ * source walks a run at most once and drops the texts that cite it, so a run's texts that cite
+ * another source are walked once per cited source that holds the run (at most the workspace's
+ * prepared transcripts, `MAX_SOURCES`). The stream over the segments carries at most
+ * {@link EXCERPT_WORDS} - 1 words from one segment into the next.
  */
 export class ExcerptCheck {
   private readonly runs = new Map<string, string[]>();
@@ -128,25 +144,56 @@ export class ExcerptCheck {
   constructor(
     texts: readonly CheckedText[],
     cites: (path: string) => ReadonlySet<string> = () => NONE,
+    streams: readonly CheckedStream[] = [],
   ) {
+    const citing = (path: string): void => {
+      if (this.cited.has(path)) return;
+      const ids = cites(path);
+      this.cited.set(path, ids);
+      for (const id of ids) this.citedIds.add(id);
+    };
     for (const t of texts) {
-      if (!this.cited.has(t.path)) {
-        const ids = cites(t.path);
-        this.cited.set(t.path, ids);
-        for (const id of ids) this.citedIds.add(id);
-      }
+      citing(t.path);
       const words = wordsOf(t.text);
       for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-        const key = words.slice(i, i + EXCERPT_WORDS).join(' ');
-        const paths = this.runs.get(key);
-        if (paths === undefined) this.runs.set(key, [t.path]);
-        else if (paths[paths.length - 1] !== t.path) paths.push(t.path);
+        this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), t.path);
+      }
+    }
+    for (const stream of streams) {
+      const words: string[] = [];
+      /** The path of each word's text, `null` for a fixed word. */
+      const owners: (string | null)[] = [];
+      for (const piece of stream) {
+        if (piece.path !== null) citing(piece.path);
+        for (const w of wordsOf(piece.text)) {
+          words.push(w);
+          owners.push(piece.path);
+        }
+      }
+      // (backwards: the next word at or after each that is the agent's)
+      const next: number[] = new Array<number>(words.length + 1).fill(words.length);
+      for (let i = words.length - 1; i >= 0; i--) {
+        next[i] = owners[i] === null ? (next[i + 1] ?? words.length) : i;
+      }
+      for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
+        const owner = next[i] ?? words.length;
+        if (owner >= i + EXCERPT_WORDS) continue;
+        this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), owners[owner] ?? null);
       }
     }
   }
 
+  /** Lists `path` under the run `key` (once in a row). */
+  private index(key: string, path: string | null): void {
+    if (path === null) return;
+    const paths = this.runs.get(key);
+    if (paths === undefined) this.runs.set(key, [path]);
+    else if (paths[paths.length - 1] !== path) paths.push(path);
+  }
+
   /**
-   * Compares the texts with every segment of `source` that was not omitted.
+   * Compares the texts with `source`: its segments that were not omitted, in order, as one
+   * stream of words (an omitted segment breaks it), each run found in the segment where it starts.
    *
    * @throws {Error} for a source some text cites after a source no text cites
    */
@@ -161,14 +208,27 @@ export class ExcerptCheck {
     for (const t of source.tokens) tokens.add(folded(t));
     // (a cited source walks each run once: its texts that cite another source stay listed)
     const walked = new Set<string>();
+    // the last words before a segment (fewer than a run) and the segments they stand in
+    let carried: string[] = [];
+    let carriedAt: string[] = [];
     for (const segment of source.segments.values()) {
-      if (segment.omitted) continue;
-      const words = segmentWordsOf(segment.text, tokens);
+      if (segment.omitted) {
+        carried = [];
+        carriedAt = [];
+        continue;
+      }
+      const own = segmentWordsOf(segment.text, tokens);
+      const words = carried.length === 0 ? own : [...carried, ...own];
+      const before = carriedAt;
+      const atOf = (i: number): string => before[i] ?? segment.id;
+      const keep = Math.max(0, words.length - (EXCERPT_WORDS - 1));
+      carriedAt = Array.from({ length: words.length - keep }, (_, k) => atOf(keep + k));
+      carried = words.slice(keep);
       for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
         const key = words.slice(i, i + EXCERPT_WORDS).join(' ');
         const paths = this.runs.get(key);
         if (paths === undefined || walked.has(key)) continue;
-        const at = `${source.sourceId}#${segment.id}`;
+        const at = `${source.sourceId}#${atOf(i)}`;
         if (!cited) {
           // (exact: every text of the run is found now, and found keeps a text's first segment)
           this.runs.delete(key);

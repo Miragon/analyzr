@@ -25,8 +25,8 @@ import {
   type Loss,
   type NormalizeErrorCode,
 } from './normalize.ts';
-import { NORMALIZE_BPMN_CONVERTER, NORMALIZE_BPMN_VERSION } from './version.ts';
-import { attribute, parseXml } from './xml.ts';
+import { NORMALIZE_BPMN_CONVERTER, NORMALIZE_BPMN_VERSION, SPEC_EXPORTER } from './version.ts';
+import { attribute, parseXml, type XmlElement } from './xml.ts';
 import { isZip } from './zip.ts';
 
 export const MANIFEST_FILE = 'analyzr-import.json';
@@ -58,11 +58,51 @@ export function externalPathOf(filePath: string): string {
   return suffix === null ? filePath : filePath.slice(0, -suffix.length);
 }
 
-/** The BPMN 2.0 documents of an export (by content, whatever their file ending), sorted by path. */
+/**
+ * Whether a BPMN root carries the mark of `analyzr-spec`'s renderer (`exporter="analyzr-spec"`,
+ * in any case and spacing): a render of a spec, which only `analyzr-spec bundle` bundles, with
+ * the checks of its path (round 3, RENDER-NB).
+ */
+export function isSpecRender(root: XmlElement): boolean {
+  return attribute(root, 'exporter')?.trim().toLowerCase() === SPEC_EXPORTER;
+}
+
+/**
+ * Whether `bytes` are a BPMN document {@link isSpecRender} marks (`false` for anything that is
+ * no readable BPMN document: normalizing refuses that on its own).
+ */
+export function isSpecRenderBytes(bytes: Uint8Array): boolean {
+  try {
+    const root = parseXml(decodeText(bytes), { rootOnly: true, lenient: true }).root;
+    return isBpmnRoot(root) && isSpecRender(root);
+  } catch {
+    return false;
+  }
+}
+
+/** The refusal of renders of `analyzr-spec` in an export (`files`: their paths). */
+export function specRenderError(files: readonly string[]): BundleError {
+  const n = files.length;
+  return new BundleError(
+    'spec-render',
+    `${n === 1 ? '1 BPMN file is' : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files
+      .slice(0, 3)
+      .join(
+        ', ',
+      )}${n > 3 ? ', …' : ''}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with normalize-bpmn`,
+  );
+}
+
+/**
+ * The BPMN 2.0 documents of an export (by content, whatever their file ending), sorted by path.
+ *
+ * @throws {BundleError} `spec-render` when a document is a render of `analyzr-spec`
+ */
 export async function scanExport(exportPath: string): Promise<ScannedExport> {
   const listing = await listExport(exportPath);
   const models: ScannedModel[] = [];
   const skipped: ScannedExport['skipped'] = [];
+  const renders: string[] = [];
   for (const f of listing.files) {
     const bytes = new Uint8Array(await readFile(f.absolute));
     if (isZip(bytes)) {
@@ -95,6 +135,7 @@ export async function scanExport(exportPath: string): Promise<ScannedExport> {
       skipped.push({ path: f.path, reason: 'not-bpmn' });
       continue;
     }
+    if (isSpecRender(root)) renders.push(f.path);
     const id = attribute(root, 'id')?.trim() ?? '';
     models.push({
       path: f.path,
@@ -105,6 +146,7 @@ export async function scanExport(exportPath: string): Promise<ScannedExport> {
       exporterVersion: tidyDeclared(attribute(root, 'exporterVersion'), MAX_SYSTEM_VERSION_CHARS),
     });
   }
+  if (renders.length > 0) throw specRenderError(renders);
   return { models, skipped, hidden: listing.hidden, symlinks: listing.symlinks };
 }
 
@@ -220,6 +262,7 @@ export interface BundleResult {
 }
 
 export type BundleErrorCode =
+  | 'spec-render'
   | 'keys-unconfirmed'
   | 'bundle-not-empty'
   | 'invalid-exported-at'

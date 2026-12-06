@@ -71,7 +71,7 @@ import {
   fakeImpact,
   type FakeAnalyzr,
 } from './fake-analyzr.ts';
-import { PACKAGE_ROOT, REPO_ROOT, SIGNAVIO_BUNDLE } from './support.ts';
+import { fastest, PACKAGE_ROOT, REPO_ROOT, SIGNAVIO_BUNDLE } from './support.ts';
 
 const execFileAsync = promisify(execFile);
 const ENTRY = path.join(PACKAGE_ROOT, 'src/cli/analyzr-read.ts');
@@ -861,16 +861,18 @@ describe('what analyzr-read mirrors of the contracts and the CLI', () => {
 
   // `/[\\/]+$/` took about 6.5 s per pass on a run of 100,000 slashes that does not end the
   // value (CodeQL js/polynomial-redos); HOME and XDG_STATE_HOME are the caller's to set
-  it('finds the owner key file for a long run of slashes in linear time, as the contracts do', () => {
+  it('finds the owner key file for a long run of slashes in linear time, as the contracts do', async () => {
     const run = '/'.repeat(100_000);
     const pairs = [
       [{}, `${run}x`],
       [{ XDG_STATE_HOME: `/${run}x` }, '/home/u'],
       [{}, `${run}\\x${run}`],
     ] as const;
-    const started = performance.now();
-    const found = pairs.map(([env, home]) => defaultOwnerKeyFile(env, home));
-    expect(performance.now() - started).toBeLessThan(500);
+    // the fastest of up to three tries, so a busy machine fails no linear pass
+    const { ms, result: found } = await fastest(500, () =>
+      pairs.map(([env, home]) => defaultOwnerKeyFile(env, home)),
+    );
+    expect(ms).toBeLessThan(500);
     expect(found).toEqual(pairs.map(([env, home]) => contractDefaultOwnerKeyFile(env, home)));
     expect(found[2]).toBe(`${run}\\x/.local/state/analyzr/owner-key`);
   });

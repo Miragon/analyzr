@@ -22,6 +22,7 @@ import {
 } from '../src/cli/common.ts';
 import { ExportPathError, listExport } from '../src/files.ts';
 import {
+  assertExportPlace,
   assertOutputFile,
   assertWritable,
   checkoutOf,
@@ -29,11 +30,12 @@ import {
   isInside,
   PathGuardError,
   resolvedPath,
+  workspacesAbove,
 } from '../src/guards.ts';
 import { readKeymap } from '../src/plan-args.ts';
 import { assertSpecOutput, workspaceOf } from '../src/spec/guards.ts';
 
-import { REPO_ROOT, tempDir } from './support.ts';
+import { REPO_ROOT, stopwatch, tempDir } from './support.ts';
 
 const SCRIPTS = path.join(REPO_ROOT, 'plugins/analyzr-integrate/scripts');
 
@@ -117,7 +119,10 @@ async function fixture(): Promise<{ ws: string; cwd: string }> {
   ]) {
     await mkdir(path.join(ws, d), { recursive: true });
   }
-  await writeFile(path.join(ws, 'analyzr-workspace.json'), '{"project":{"key":"x","name":"X"}}\n');
+  await writeFile(
+    path.join(ws, 'analyzr-workspace.json'),
+    '{"format":"analyzr-workspace/1","project":{"key":"x","name":"X"}}\n',
+  );
   await writeFile(path.join(ws, 'exports/e/x1/a.bpmn'), '<x/>\n');
   await writeFile(path.join(ws, 'specs/s/a.spec.yaml'), 'format: analyzr-spec/1\n');
   await writeFile(path.join(ws, 'interviews/questions/2026-11-01-q.json'), '[]\n');
@@ -401,14 +406,14 @@ describe('a long argument costs linear time in every bundled script (SEC-3b)', (
 });
 
 describe('the path guards in process, with a mebibyte of path (SEC-3b)', () => {
-  /** Runs `fn` and expects it done within the budget (the fastest of up to three tries). */
+  /** Runs `fn` and expects it done within the budget (the fastest of up to three tries, by `stopwatch`). */
   const timed = <T>(what: string, fn: () => T): T => {
     let best = Number.POSITIVE_INFINITY;
     let result: T | undefined;
     for (let i = 0; i < 3 && best >= BUDGET_MS; i++) {
-      const started = performance.now();
+      const read = stopwatch();
       result = fn();
-      const ms = performance.now() - started;
+      const ms = read();
       best = Math.min(best, ms);
       if (ms >= NO_RETRY_MS) break;
     }
@@ -433,6 +438,11 @@ describe('the path guards in process, with a mebibyte of path (SEC-3b)', () => {
         expect(timed(`isInside ${what}`, () => isInside(p, ws))).toBe(false);
         expect(timed(`checkoutOf ${what}`, () => checkoutOf(p))).toBeNull();
         expect(timed(`workspaceOf ${what}`, () => workspaceOf(p))).toBeNull();
+        // (round 3: every workspace above, and where an export may lie)
+        expect(timed(`workspacesAbove ${what}`, () => workspacesAbove(p))).toEqual([]);
+        timed(`assertExportPlace ${what}`, () =>
+          expect(() => assertExportPlace(p, '<export>')).not.toThrow(),
+        );
         timed(`assertWritable ${what}`, () =>
           expect(() => assertWritable(p, '--out', path.join(ws, 'exports'))).not.toThrow(),
         );
@@ -445,11 +455,11 @@ describe('the path guards in process, with a mebibyte of path (SEC-3b)', () => {
           expect(() => assertOutputFile(p, '--json-out', '.models.json')).toThrow(PathGuardError),
         );
         await withinBudget(`listExport, readKeymap ${what}`, async () => {
-          const started = performance.now();
+          const read = stopwatch();
           await expect(listExport(p)).rejects.toThrow(ExportPathError);
           // (a name too long for the system to open, or none: never a hang)
           await readKeymap(p).catch(() => null);
-          return performance.now() - started;
+          return read();
         });
       }
     } finally {
@@ -462,6 +472,15 @@ describe('the path guards in process, with a mebibyte of path (SEC-3b)', () => {
     const tail = `${'a/'.repeat(500_000)}x`;
     // the workspace and the checkout above a long missing tail
     expect(timed('workspaceOf', () => workspaceOf(path.join(ws, 'specs', tail)))).toBe(ws);
+    expect(timed('workspacesAbove', () => workspacesAbove(path.join(ws, 'specs', tail)))).toEqual([
+      ws,
+    ]);
+    timed('assertExportPlace', () => {
+      expect(() => assertExportPlace(path.join(ws, 'specs', tail), '<export>')).toThrow(
+        PathGuardError,
+      );
+      expect(() => assertExportPlace(path.join(ws, 'exports', tail), '<export>')).not.toThrow();
+    });
     expect(timed('checkoutOf', () => checkoutOf(path.join(REPO_ROOT, tail)))).toBe(
       await realpath(REPO_ROOT),
     );

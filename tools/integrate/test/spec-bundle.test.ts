@@ -53,7 +53,7 @@ import {
   LAGER,
 } from './as-told-support.ts';
 import { SPEC_FIXTURES, goldenSpec } from './spec-support.ts';
-import { PACKAGE_ROOT, REPO_ROOT, tempDir } from './support.ts';
+import { PACKAGE_ROOT, REPO_ROOT, tempDir, WORKSPACE_JSON } from './support.ts';
 import { FIXTURE_ROLES_HMAC, secretsIn, transcriptPrep } from './transcript-support.ts';
 
 const SYSTEM = 'images';
@@ -72,7 +72,7 @@ async function specFolder(
   sub = '',
 ): Promise<{ ws: string; specs: string }> {
   const ws = await tempDir();
-  await writeFile(path.join(ws, 'analyzr-workspace.json'), '{}\n');
+  await writeFile(path.join(ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
   const specs = path.join(ws, 'specs', '2026-10-14-images');
   await mkdir(path.join(specs, sub), { recursive: true });
   for (const name of names) {
@@ -1467,4 +1467,302 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     expect(again.stderr).not.toMatch(/Zweierteams/u);
     expect(secretsIn(again.stderr)).toEqual([]);
   }, 60_000);
+
+  describe('round 3 of the review', () => {
+    /** normalize-bpmn from source; the exit code instead of a throw. */
+    async function normalize(
+      args: readonly string[],
+    ): Promise<{ code: number; stdout: string; stderr: string }> {
+      try {
+        const { stdout, stderr } = await promisify(execFile)(
+          process.execPath,
+          [path.join(PACKAGE_ROOT, 'src/cli/normalize-bpmn.ts'), ...args],
+          { cwd: PACKAGE_ROOT, env: { PATH: process.env['PATH'] ?? '' } },
+        );
+        return { code: 0, stdout, stderr };
+      } catch (err) {
+        const e = err as { code?: number; stdout?: string; stderr?: string };
+        return { code: e.code ?? -1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+      }
+    }
+
+    /** Prepares `content` as minutes below transcripts/notes/ under `id`; the segments' texts. */
+    async function prepNotes(ws: string, name: string, id: string, content: string) {
+      const file = path.join(ws, 'transcripts', 'notes', name);
+      await writeFile(file, content);
+      const prepared = await transcriptPrep([
+        'prep',
+        file,
+        '--workspace',
+        ws,
+        '--format',
+        'notes',
+        '--source-id',
+        id,
+      ]);
+      expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: id });
+      return (
+        JSON.parse(await readFile(path.join(ws, 'interviews', id, 'transcript.json'), 'utf8')) as {
+          segments: { text: string }[];
+        }
+      ).segments.map((x) => x.text);
+    }
+
+    it('refuses a draft whose run crosses a split turn or two paragraphs of minutes (EXC-SEG)', async () => {
+      const w = await asToldWorkspace({ transcripts: true });
+      const words = ['Ware', 'Lieferung', 'Palette', 'Menge', 'Zustand', 'Kontrolle'];
+      const paragraph = Array.from(
+        { length: 24 },
+        (_, i) =>
+          `Satz ${i + 1} beschreibt wie die ${words[i % 6] ?? ''} am Morgen geprüft wird und danach die ${words[(i + 1) % 6] ?? ''} folgt.`,
+      ).join(' ');
+      const split = 'src-2026-11-02-01';
+      const pieces = await prepNotes(w.ws, '2026-11-02-rundgang.txt', split, `${paragraph}\n`);
+      expect(pieces).toHaveLength(2);
+      const across = `${(pieces[0] ?? '').split(' ').slice(-5).join(' ')} ${(pieces[1] ?? '')
+        .split(' ')
+        .slice(0, 6)
+        .join(' ')}`;
+      const paragraphs = 'src-2026-11-03-01';
+      await prepNotes(
+        w.ws,
+        '2026-11-03-rundgang.txt',
+        paragraphs,
+        'Rundgang Lager (eigene Mitschrift)\n\nAm Morgen prüft das Team die Ware an der Rampe\n\nund trägt die Mengen danach in die Liste ein.\n',
+      );
+      const a = await w.write(
+        'r',
+        'rundgang.spec.yaml',
+        asToldSpec('Wareneingang', {
+          externalPath: 'Rundgang',
+          from: [split],
+          documentation: across,
+        }),
+      );
+      const b = await w.write(
+        'r',
+        'ablage.spec.yaml',
+        asToldSpec('Inventur', {
+          externalPath: 'Ablage',
+          from: [paragraphs],
+          documentation: 'Das Team prüft die Ware an der Rampe und trägt die Mengen ein.',
+        }),
+      );
+      await w.scan(a, b);
+      const specs = w.folder('r');
+      const err = await refusal(bundle(w, specs, await interviewKeys(w.ws, specs)));
+      expect(leaksOf(err, 'as-told')).toEqual([
+        ['ablage.spec.yaml', 'processes[0].documentation', 'excerpt', `${paragraphs}#T2`],
+        ['rundgang.spec.yaml', 'processes[0].documentation', 'excerpt', `${split}#T1`],
+      ]);
+      // a picture's spec repeating it: transcript-leak, its segment unnamed
+      await w.write(
+        'bilder',
+        'rundgang.spec.yaml',
+        reconstructed(
+          asToldSpec('Wareneingang', { externalPath: 'Rundgang', documentation: across }),
+        ),
+      );
+      const bilder = w.folder('bilder');
+      const leak = await refusal(
+        writeSpecBundle({
+          specDir: bilder,
+          outDir: path.join(w.ws, 'bundles', 'bilder'),
+          workspace: w.ws,
+          system: 'bilder',
+          keymap: keysOf(await scanSpecs(bilder), 'bilder', 'bilder'),
+        }),
+      );
+      expect(leaksOf(leak, 'transcript-leak')).toEqual([
+        ['rundgang.spec.yaml', 'processes[0].documentation', 'excerpt', undefined],
+      ]);
+    }, 60_000);
+
+    it('normalize-bpmn takes no render of analyzr-spec and no export of a workspace outside its exports/ (RENDER-NB)', async () => {
+      const w = await asToldWorkspace();
+      const t6 = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.';
+      // a picture's spec and an as-told draft, each repeating T6: refused by analyzr-spec bundle
+      const rampe = await w.write(
+        '2026-10-27-images',
+        'rampe.spec.yaml',
+        reconstructed(asToldSpec('Wareneingang', { externalPath: 'Rampe', documentation: t6 })),
+      );
+      const draft = await w.write(
+        FOLDER,
+        'wareneingang.spec.yaml',
+        asToldSpec('Wareneingang', { documentation: t6 }),
+      );
+      const images = await spec([
+        'bundle',
+        w.folder('2026-10-27-images'),
+        '--workspace',
+        w.ws,
+        '--system',
+        'images',
+        '--out',
+        path.join(w.ws, 'bundles', 'images'),
+      ]);
+      expect(images.code).toBe(1);
+      // rendered into the workspace and outside it, as normalize-bpmn would take them
+      const outside = await mkdirp(path.join(await tempDir(), 'renders'));
+      const renders = await mkdirp(path.join(w.ws, 'renders'));
+      for (const [input, out] of [
+        [rampe, path.join(renders, 'rampe.bpmn')],
+        [draft, path.join(renders, 'wareneingang.bpmn')],
+        [rampe, path.join(outside, 'rampe.bpmn')],
+        [draft, path.join(outside, 'wareneingang.bpmn')],
+      ] as const) {
+        expect((await spec(['render', input, out])).code, out).toBe(0);
+        expect(await readFile(out, 'utf8')).toContain('exporter="analyzr-spec"');
+      }
+      const keymapFile = path.join(w.ws, 'keymap.json');
+      for (const folder of [renders, outside]) {
+        for (const command of [
+          ['plan', folder, '--workspace', w.ws, '--system', 'renders', '--write'],
+          [
+            'bundle',
+            folder,
+            '--workspace',
+            w.ws,
+            '--system',
+            'renders',
+            '--out',
+            path.join(w.ws, 'bundles', 'renders'),
+          ],
+        ]) {
+          const r = await normalize(command);
+          expect(r, folder).toMatchObject({ code: 1, stdout: '' });
+          expect(r.stderr).toMatch(
+            folder === renders
+              ? /^normalize-bpmn: <export> .* lies in the workspace .* but not below its exports\//u
+              : /^normalize-bpmn: 2 BPMN files are rendered by analyzr-spec \(exporter="analyzr-spec": rampe\.bpmn, wareneingang\.bpmn\), no tool's export: bundle a spec folder with analyzr-spec bundle/u,
+          );
+        }
+      }
+      expect(existsSync(keymapFile)).toBe(false);
+      expect(existsSync(path.join(w.ws, 'bundles'))).toBe(false);
+      // copied below exports/: still refused by its mark; and one file
+      const exported = await mkdirp(path.join(w.ws, 'exports', '2026-10-27-renders'));
+      await copyFile(path.join(outside, 'rampe.bpmn'), path.join(exported, 'rampe.bpmn'));
+      const below = await normalize(['plan', exported, '--workspace', w.ws, '--system', 'x']);
+      expect(below).toMatchObject({ code: 1 });
+      expect(below.stderr).toMatch(/1 BPMN file is rendered by analyzr-spec/u);
+      const single = await normalize([
+        'file',
+        path.join(outside, 'wareneingang.bpmn'),
+        path.join(outside, 'normalized.bpmn'),
+      ]);
+      expect(single).toMatchObject({ code: 1, stdout: '' });
+      expect(single.stderr).toMatch(/1 BPMN file is rendered by analyzr-spec/u);
+      expect(existsSync(path.join(outside, 'normalized.bpmn'))).toBe(false);
+      // a tool's export below exports/ (also with a copy of a workspace in it) still plans
+      const tool = path.join(w.ws, 'exports', '2026-10-14-signavio');
+      await mkdirp(tool);
+      await writeFile(
+        path.join(tool, 'a.bpmn'),
+        '<?xml version="1.0" encoding="UTF-8"?>\n<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d" exporter="Signavio Process Editor"><bpmn:process id="p"/></bpmn:definitions>\n',
+      );
+      await writeFile(path.join(tool, 'analyzr-workspace.json'), '{}\n');
+      const planned = await normalize(['plan', tool, '--workspace', w.ws, '--system', 'signavio']);
+      expect(planned, planned.stderr).toMatchObject({ code: 0 });
+    }, 60_000);
+
+    it('refuses a workspace inside another and a workspace file the skills do not write (SEC-6b-nested)', async () => {
+      const w = await asToldWorkspace();
+      const t6 =
+        'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern. Im Handel ist das üblich.';
+      await w.write(
+        '2026-10-27-images',
+        'rampe.spec.yaml',
+        reconstructed(asToldSpec('Wareneingang', { externalPath: 'Rampe', documentation: t6 })),
+      );
+      const specs = w.folder('2026-10-27-images');
+      const inner = path.join(w.ws, 'specs');
+      const keymap = keysOf(await scanSpecs(specs), 'images', null);
+      const images = { system: 'images', rule: { strip: null, prefix: null }, scope: null };
+      // specs/ made a workspace of its own (two bytes): no interviews/ there
+      await writeFile(path.join(inner, 'analyzr-workspace.json'), '{}');
+      const planned = await refusal(planSpecFolder(emptyKeymap(), specs, images, undefined, inner));
+      expect(planned.code).toBe('workspace');
+      expect(planned.message).toContain('the workspace lies inside another workspace');
+      const bundled = await refusal(
+        writeSpecBundle({
+          specDir: specs,
+          outDir: path.join(w.ws, 'bundles', 'img2'),
+          workspace: inner,
+          system: 'images',
+          keymap,
+        }),
+      );
+      expect(bundled.code).toBe('workspace');
+      // also as a valid workspace file
+      await writeFile(path.join(inner, 'analyzr-workspace.json'), WORKSPACE_JSON);
+      expect(
+        (await refusal(planSpecFolder(emptyKeymap(), specs, images, undefined, inner))).message,
+      ).toContain('inside another workspace');
+      // the entry: plan --write and bundle exit 1 and write nothing
+      for (const command of [
+        ['plan', specs, '--workspace', inner, '--system', 'images', '--write'],
+        [
+          'bundle',
+          specs,
+          '--workspace',
+          inner,
+          '--system',
+          'images',
+          '--out',
+          path.join(w.ws, 'bundles', 'img2'),
+        ],
+      ]) {
+        const r = await spec(command);
+        expect(r).toMatchObject({ code: 1, stdout: '' });
+        expect(r.stderr).toMatch(/^analyzr-spec: the workspace lies inside another workspace/u);
+      }
+      expect(existsSync(path.join(inner, 'keymap.json'))).toBe(false);
+      expect(existsSync(path.join(w.ws, 'bundles'))).toBe(false);
+      await rm(path.join(inner, 'analyzr-workspace.json'));
+      // the outer workspace with a file the skills do not write
+      for (const text of [
+        '{}',
+        '{"project":{"key":"k","name":"K"}}',
+        '{"format":"analyzr-workspace/1"}',
+        'kein JSON',
+      ]) {
+        await writeFile(path.join(w.ws, 'analyzr-workspace.json'), text);
+        const err = await refusal(planSpecFolder(emptyKeymap(), specs, images, undefined, w.ws));
+        expect(err.code, text).toBe('workspace');
+        expect(err.message).toContain('analyzr-workspace/1 with the project');
+      }
+      await writeFile(path.join(w.ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
+      expect(
+        leaksOf(
+          await refusal(
+            writeSpecBundle({
+              specDir: specs,
+              outDir: path.join(w.ws, 'bundles', 'img'),
+              workspace: w.ws,
+              system: 'images',
+              keymap,
+            }),
+          ),
+          'transcript-leak',
+        ),
+      ).toEqual([['rampe.spec.yaml', 'processes[0].documentation', 'excerpt', undefined]]);
+    });
+
+    it('renders nowhere below the exports/ of any workspace the output lies in (RENDER-NB)', async () => {
+      const w = await asToldWorkspace();
+      const input = await w.write('i', 'a.spec.yaml', reconstructed(asToldSpec('Wareneingang')));
+      const loose = path.join(await tempDir(), 'a.spec.yaml');
+      await copyFile(input, loose);
+      // a workspace file inside exports/ makes no exports/ of the outer one writable
+      const nested = await mkdirp(path.join(w.ws, 'exports', 'x'));
+      await writeFile(path.join(nested, 'analyzr-workspace.json'), WORKSPACE_JSON);
+      const sub = await mkdirp(path.join(nested, 'sub'));
+      const r = await spec(['render', loose, path.join(sub, 'a.bpmn')]);
+      expect(r).toMatchObject({ code: 1, stdout: '' });
+      expect(r.stderr).toMatch(/lies below .*exports: the customer's exports stay untouched/u);
+      expect(existsSync(path.join(sub, 'a.bpmn'))).toBe(false);
+    });
+  });
 });

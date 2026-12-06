@@ -1906,7 +1906,11 @@ describe("the integrate plugin's analyzr-convert.mjs, analyzr-spec.mjs and analy
     for (const d of [exported, path.join(ws(), 'converters'), path.join(ws(), 'reports')]) {
       await mkdir(d, { recursive: true });
     }
-    await writeFile(path.join(ws(), 'analyzr-workspace.json'), '{}\n');
+    // (as the skill writes it: analyzr-spec plan and bundle take no other, since plugin 0.1.7)
+    await writeFile(
+      path.join(ws(), 'analyzr-workspace.json'),
+      `${JSON.stringify({ format: 'analyzr-workspace/1', project: { key: 'm6-s3c', name: 'M6 S3c' } })}\n`,
+    );
     await copyFile(
       path.join(fixtures, 'converters/aris/Export_Vertrieb.xml'),
       path.join(exported, 'Export_Vertrieb.xml'),

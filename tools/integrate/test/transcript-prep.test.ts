@@ -1395,13 +1395,15 @@ describe('the other scripts (D7, R57: only this one opens anything below transcr
       await sibling('analyzr-spec', ['validate', w.ws]),
       await sibling('normalize-bpmn', ['plan', w.ws, '--workspace', other, '--system', 'x']),
     ];
-    for (const r of runs) {
+    for (const [i, r] of runs.entries()) {
       const said = r.stdout + r.stderr;
-      expect(r.code, said).toBe(0);
+      // (normalize-bpmn takes no workspace as a tool's export since round 3: refused by place)
+      expect(r.code, said).toBe(i === 3 ? 1 : 0);
       expect(secretsIn(said)).toEqual([]);
       expect(said).not.toMatch(/(?:^|["'/\s])transcripts\//u);
       expect(names.filter((n) => said.includes(n))).toEqual([]);
     }
+    expect(runs[3]?.stderr).toMatch(/but not below its exports\//u);
     // the prepared transcripts below interviews/ are listed: the skip is transcripts/ only
     expect(JSON.parse(runs[0]?.stdout ?? '{}')).toMatchObject({
       totals: { transcripts: 1 },

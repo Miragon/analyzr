@@ -9,11 +9,15 @@
  * path below it, to read or to write, without naming the path
  * ({@link inTranscripts}).
  */
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 /** The file that marks a consultant's workspace (skill step 0). */
 export const WORKSPACE_FILE = 'analyzr-workspace.json';
+/** Its format, as the skills write it (with the project's key and name). */
+export const WORKSPACE_FORMAT = 'analyzr-workspace/1';
+/** The largest workspace file read (bytes): a project, a URL, the CLI, the systems. */
+export const MAX_WORKSPACE_FILE_BYTES = 1024 * 1024;
 
 /**
  * The workspace's folder of interview transcripts and notes with names, next to
@@ -164,6 +168,82 @@ export function nearestFolder(p: string, holds: (dir: string) => boolean): strin
   for (let dir = resolvedParts(p).existing; ; dir = path.dirname(dir)) {
     if (holds(dir)) return dir;
     if (path.dirname(dir) === dir) return null;
+  }
+}
+
+/**
+ * Every folder at or above `p` (its symbolic links resolved) for which `holds` is true, the
+ * nearest first; as {@link nearestFolder}, only folders that exist are asked.
+ */
+export function foldersAbove(p: string, holds: (dir: string) => boolean): string[] {
+  const out: string[] = [];
+  for (let dir = resolvedParts(p).existing; ; dir = path.dirname(dir)) {
+    if (holds(dir)) out.push(dir);
+    if (path.dirname(dir) === dir) return out;
+  }
+}
+
+/**
+ * The workspaces `p` lies in (folders at or above it holding {@link WORKSPACE_FILE}), the
+ * nearest first: one for a path of a workspace, none outside any, more for a workspace inside
+ * another (which no script takes: round 3, SEC-6b-nested).
+ */
+export function workspacesAbove(p: string): string[] {
+  return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+}
+
+/**
+ * The project the workspace file of the folder `dir` names, or `null` when it holds none as the
+ * skills write it: a regular file of at most {@link MAX_WORKSPACE_FILE_BYTES}, JSON, format
+ * {@link WORKSPACE_FORMAT}, a project with a key and a name (as `analyzr-interview.mjs` reads it).
+ */
+export function workspaceProject(dir: string): { key: string; name: string } | null {
+  const file = path.join(dir, WORKSPACE_FILE);
+  try {
+    const info = statSync(file);
+    if (!info.isFile() || info.size > MAX_WORKSPACE_FILE_BYTES) return null;
+    const value = JSON.parse(readFileSync(file, 'utf8')) as {
+      format?: unknown;
+      project?: { key?: unknown; name?: unknown } | null;
+    } | null;
+    const project = value?.project;
+    if (
+      value?.format !== WORKSPACE_FORMAT ||
+      typeof project?.key !== 'string' ||
+      typeof project.name !== 'string'
+    ) {
+      return null;
+    }
+    return { key: project.key, name: project.name };
+  } catch {
+    // (never the parser's message: it quotes the input)
+    return null;
+  }
+}
+
+/**
+ * Refuses an export to read as a tool's (`normalize-bpmn plan` and `bundle`; `option` names it)
+ * that lies in a workspace but below no workspace's `exports/` (the workspaces at or above it,
+ * links followed): the customer's exports go there (skill step 0.6), and anything else of a
+ * workspace (a render of `analyzr-spec`, the specs, the bundles, the interviews) is no tool's
+ * export and would take the derivation `export` past the checks of its own path (round 3,
+ * RENDER-NB). A copy of a workspace inside an export stays an export; an export outside every
+ * workspace is the consultant's to place.
+ *
+ * @throws {PathGuardError}
+ */
+export function assertExportPlace(exportPath: string, option: string): void {
+  const workspaces = workspacesAbove(exportPath);
+  if (workspaces.length === 0) return;
+  const resolved = resolvedPath(exportPath);
+  const below = (workspace: string): boolean => {
+    const exports = path.join(workspace, 'exports');
+    return isInside(resolved, exports) && resolved !== resolvedPath(exports);
+  };
+  if (!workspaces.some(below)) {
+    throw new PathGuardError(
+      `${option} ${exportPath} lies in the workspace ${workspaces[0] ?? ''} but not below its exports/: a tool's export goes into exports/<YYYY-MM-DD>-<system>/ (copied there, never moved); specs and their renders are bundled with analyzr-spec bundle`,
+    );
   }
 }
 

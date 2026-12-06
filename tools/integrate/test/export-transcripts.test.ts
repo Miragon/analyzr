@@ -7,7 +7,7 @@
 // a file there, its sha256 or anything of the fixtures' transcripts (the SECRETS sweep).
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, cp, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -35,7 +35,7 @@ import {
   refusal,
   workspace as convertWorkspace,
 } from './converter-support.ts';
-import { PACKAGE_ROOT, SIGNAVIO_EXPORT, tempDir } from './support.ts';
+import { fastest, PACKAGE_ROOT, SIGNAVIO_EXPORT, tempDir } from './support.ts';
 import { secretsIn, transcriptWorkspace } from './transcript-support.ts';
 
 // The CLI runs start Node processes; a loaded CI machine may take a while.
@@ -150,12 +150,14 @@ describe('foldedName and inTranscripts', () => {
   });
 
   it('fold a name in linear time, however many dots and spaces it holds (SEC-3)', async () => {
-    const started = performance.now();
-    for (const ch of ['.', ' '])
-      expect(foldedName(`${ch.repeat(131_000)}x`)).toBe(`${ch.repeat(131_000)}x`);
-    expect(foldedName(`transcripts${'. '.repeat(65_000)}`)).toBe('transcripts');
-    expect(foldedName(`transcripts${'. '.repeat(65_000)}:x`)).toBe('transcripts');
-    expect(performance.now() - started).toBeLessThan(500);
+    // the fastest of up to three tries, so a busy machine fails no linear pass
+    const { ms } = await fastest(500, () => {
+      for (const ch of ['.', ' '])
+        expect(foldedName(`${ch.repeat(131_000)}x`)).toBe(`${ch.repeat(131_000)}x`);
+      expect(foldedName(`transcripts${'. '.repeat(65_000)}`)).toBe('transcripts');
+      expect(foldedName(`transcripts${'. '.repeat(65_000)}:x`)).toBe('transcripts');
+    });
+    expect(ms).toBeLessThan(500);
     // one long path argument to a script that walks an export
     const long = `${'.'.repeat(131_000)}x`;
     for (const [entry, args] of [
@@ -372,9 +374,25 @@ describe('normalize-bpmn', () => {
     const w = await leakyWorkspace();
     const other = await convertWorkspace();
     const details = path.join(other, 'reports', 'plan.json');
-    const r = await cli('normalize-bpmn', [
+    // a workspace itself is no export (round 3: an export of a workspace lies below its
+    // exports/), refused before anything is listed
+    const refused = await cli('normalize-bpmn', [
       'plan',
       w.ws,
+      '--workspace',
+      other,
+      '--system',
+      'signavio',
+    ]);
+    expect(refused).toMatchObject({ code: 1, stdout: '' });
+    expect(refused.stderr).toMatch(/lies in the workspace .* but not below its exports\//u);
+    expect(leaks(w, refused.stderr.replaceAll(w.ws, '<ws>'))).toEqual([]);
+    // a copy of a consultant's workspace as a customer's export, below exports/
+    const copy = path.join(other, 'exports', '2026-11-01-kopie');
+    await rename(w.ws, copy);
+    const r = await cli('normalize-bpmn', [
+      'plan',
+      copy,
       '--workspace',
       other,
       '--system',
