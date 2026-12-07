@@ -4019,8 +4019,14 @@ manual placements, notes), `drafts.ts`, `ulid.ts`, `zod-csp.ts`, `download.ts`.
   view names a process by name and model path (the row's name links to its card on the chain), a
   kind only on a top-level step, owners and link only when set.
 - **CSS.** The renderer's stylesheet (with diagram-js' own) comes with the chunk; analyzr's rules
-  are scoped under `.analyzr-vc`. The Playwright CSS check proves the bpmn-js review screen looks
-  the same after the chain page and the other way round.
+  are scoped under `.analyzr-vc`. Since renderer 0.11 that stylesheet also maps bpmn-io's tokens
+  onto the Miragon CD roles on every page; by owner decision of 2026-12-07 bpmn-js keeps bpmn-io's
+  look: `src/components/bpmn-canvas.css` sets bpmn-js' own values back under `.analyzr-canvas`, one
+  class deeper than the renderer's rules, and `test/bpmn-io-look.test.ts` compares the copy with
+  the installed renderer and bpmn-js (M4 §5). The Playwright CSS check proves the bpmn-js review
+  screen and model view look the same after the chain page (computed styles, screenshots and
+  bpmn-js' colours: selection outline, drill-down button, breadcrumbs, focus) and the chain page
+  the same after the review screen.
 
 Design: `miragon-brand:modeler-tool-design`. `src/theme/cd-tokens.generated.css` is vendored
 unchanged from the skill (re-copy it to update, never edit it); `src/index.css` maps the shadcn
@@ -4565,8 +4571,10 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   such files came, the extractor's `too-many-warnings` entry after „… und 81 weitere“),
   `api.test.ts` (session on 401, one session for parallel 401s, problems), `lib.test.ts` (upload
   planning, snippets, slugs, refs, filters, provenance fallback), `app.test.tsx` (routes rendered
-  on the server, incl. the inbox and the review screen), `theme.test.ts` (token drift) and
-  `limits.test.ts` (constants and label maps against the contracts). Review (M2):
+  on the server, incl. the inbox and the review screen), `theme.test.ts` (token drift),
+  `bpmn-io-look.test.ts` (bpmn-js' reset of the renderer's CD mapping against the installed
+  renderer, `diagram-js.css` and `bpmn-js.css`, M4 §5) and `limits.test.ts` (constants and label
+  maps against the contracts). Review (M2):
   `decision-panel.test.tsx` (accept with the seen version, A/R/H/C shortcuts, required reason and
   note, question and label only when given, shortcuts ignored while typing, Escape, the correction
   dialog with compatible candidates, search and the exact `correct` body, the 409 conflict message
@@ -4728,7 +4736,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   (Shift+Arrow in the modeler, same `structureHash`; its PUT delayed by 1.5 s shows no impact
   dialog) keeping every placement's status and endpoint state; an agent's `decide_placement` over
   REST (403 with the `reviewUrl` that opens the page with the card active), and an `@outside` card
-  scrolled into view; and the CSS check in both directions (computed styles and screenshots equal).
+  scrolled into view; and the CSS check in both directions (computed styles and screenshots equal;
+  since 2026-12-07 also bpmn-js' colours in the review screen and in the model view of a collapsed
+  subprocess, before and after drilling in).
   Every page is checked for CSP violations. With `ANALYZR_SCREENSHOTS_DIR` it writes `m4-01` … `m4-08`.
 - `packages/bpmn-facts/test/hostile.test.ts` also appends NUL, a right-to-left override and SOH
   to every text attribute of every corpus model and requires the same facts as for the clean

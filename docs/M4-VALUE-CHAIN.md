@@ -56,7 +56,9 @@ waypoints or raw colour (the counterpart of `facts_hash`). A revision also recor
 characters; element ids ≤ 128 characters, never `vc-root` (reserved by the renderer, whose
 importer skips it) and never starting with `@` (analyzr's pseudo-steps), and since schema-model
 0.7, which refuses them itself, never starting with `__implicitroot` nor a property name of
-`Object.prototype` such as `constructor` (all `reserved-id`); at most one `hierarchy`
+`Object.prototype` such as `constructor` (all `reserved-id`; a chain stored earlier with such an id
+would no longer load, and nothing migrates it: on 2026-12-07 the owner ruled a data check before
+the deploy unnecessary, as no real chain uses such ids); at most one `hierarchy`
 parent per step, acyclic, depth ≤ 2; no two connections of the same type between the same
 pair (either direction; the modeler's docs call them invalid, `validateDocument` does not
 check); acyclic `sequence` edges; coordinates (bounds and waypoints) within ±10,000,000 and
@@ -85,10 +87,10 @@ levels are `schema` violations.
   „Unterstützung (grün)“, as the step panel's „Art“ select and the legend („lila Management · grün
   Unterstützung“) say; the renderer's own colours (its green, blue, grey, black, white, amber and
   red) are gone from analyzr's modeler, and a step that has one shows „Andere Farbe (Sonstige)“.
-  Whether analyzr keeps its own picker or takes the renderer's again and sets kinds through „Art“
-  alone is an open owner decision, next to the CSS one in §5. Since 0.11 the renderer fills a
-  coloured shape with its colour (the label in white or black, whichever contrasts more) where
-  0.3.0 stroked it.
+  The owner decided on 2026-12-07 to keep analyzr's own picker (rather than take the renderer's
+  again and set kinds through „Art“ alone); the CSS decision of the same day is in §5. Since 0.11
+  the renderer fills a coloured shape with its colour (the label in white or black, whichever
+  contrasts more) where 0.3.0 stroked it.
 - **Rank** is the topological position among siblings over `sequence` edges, ties by x, then
   y (a column of sub-steps shares x).
 - **Identity** is the element id; analyzr never rewrites ids. The modeler keeps ids across
@@ -563,18 +565,40 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   `:root` and `[data-cd-theme]`, `.cd-nur-hell`, `.cd-nur-dunkel`, `::selection` under a dark
   `data-cd-theme`), which analyzr's own `src/theme/cd-tokens.generated.css` defines unlayered, so
   analyzr's win, and analyzr sets no `data-cd-theme`; unlayered, `:root, [data-cd-theme],
-  .bio-theme-parent.bio-theme-parent` maps all 28 `--bio-*` tokens onto CD roles, and
-  `.bjs-container.bjs-container` sets bpmn-js' `--accent-color`, `--breadcrumbs-*` and
-  `--drilldown-*` from them. So after a visit to the chain page, bpmn-js' NavigatedViewer in the
-  review screen and the model view takes CD colours for the rest of the session, measured in
-  Chromium on 2026-12-06: `--bio-canvas-accent` and `--bio-primary` (the selection outline, the
-  drill-down button) from `#07c` to `#335de5`, `--bio-focus` to `#2b50d4`, `--bio-border` from
-  `#b9bcc6` to `#e6e2e2`, `--bio-surface-subtle` (the breadcrumbs) from `#f7f7f8` to `#fff`. The
-  Playwright check below still passes: none of its probed properties reads these tokens, and its
-  screenshots show no selection and no drill-down button. Whether analyzr accepts the shift,
-  scopes bpmn-js' look back in its CSS, or gives bpmn-js the CD mapping from the first page on is
-  an open owner decision. The upstream ask for a stylesheet without
-  `diagram-js.css` (§12) stays, now also without the global theme rules.
+  .bio-theme-parent.bio-theme-parent` maps all 28 `--bio-*` tokens onto CD roles,
+  `.djs-parent.djs-parent` sets 15 of diagram-js' variables from them (canvas fill, lasso, snap
+  line, resizer and bendpoints, drop and connect fills, the popup's border, scrollbar and fonts),
+  and `.bjs-container.bjs-container` sets bpmn-js' `--accent-color`, `--breadcrumbs-*` and
+  `--drilldown-*`. Without a counter-measure, bpmn-js' NavigatedViewer in the review screen and
+  the model view took CD colours after a visit to the chain page, for the rest of the session,
+  measured in Chromium on 2026-12-06: `--bio-canvas-accent` and `--bio-primary` (the drill-down
+  button, the breadcrumbs' link, and the selection outline's variable, although the
+  NavigatedViewer draws no outline: bpmn-js' outline module comes with its Modeler) from `#07c` to
+  `#335de5`, `--bio-focus` to `#2b50d4`, `--bio-border` from `#b9bcc6` to `#e6e2e2`,
+  `--bio-surface-subtle` (the breadcrumbs) from `#f7f7f8` to `#fff`, the radii from 2, 3 and 4 px
+  to 6, 12 and 16 px. **Owner decision 2026-12-07: scoped back** („Zurück eingrenzen“, rather than
+  accepting the shift or giving bpmn-js the CD look from the first page on): the review screen
+  and the model view look as before the bump whether or not the chain page was opened, and the
+  chain page keeps the renderer's CD look. `src/components/bpmn-canvas.css`, which the bpmn-js
+  canvas imports after bpmn-js' own stylesheets, repeats the renderer's three selectors one class
+  deeper under analyzr's bpmn-js host (`.analyzr-canvas .bio-theme-parent.bio-theme-parent`,
+  `.analyzr-canvas .djs-parent.djs-parent`, `.analyzr-canvas .bjs-container.bjs-container`,
+  specificity 0,3,0, so they win in either load order) and sets the 49 variables the renderer
+  maps to the values bpmn-js' `diagram-js.css` and `bpmn-js.css` declare, copied verbatim. Why
+  this way: analyzr cannot scope the renderer's rules from outside without rewriting its
+  stylesheet at build time, a patch this section rules out; cascade layers cannot separate two
+  global stylesheets aimed at the same elements (with the renderer in a layer, bpmn-js' unlayered
+  rules win on the chain page too; with bpmn-js layered below it as well, the leak is back); the
+  reset touches nothing but bpmn-js' own variables inside analyzr's bpmn-js canvas. The copy is
+  guarded: `apps/web/test/bpmn-io-look.test.ts` (in `pnpm test`) reads the installed renderer,
+  `diagram-js.css` and `bpmn-js.css`, and fails when the renderer maps a variable on bpmn-js'
+  elements outside `.vc-container` that the reset leaves out (or stops mapping one it sets) and
+  when bpmn-js declares another value than the copy. The renderer's three rules for modeling
+  states under `.djs-parent.djs-parent` (a red dashed stroke where a drop or connection is not
+  allowed, an opaque error tooltip) stay unscoped: analyzr's bpmn-js is a NavigatedViewer and
+  never enters those states. The Playwright check below asserts the computed colours. The
+  upstream ask for a stylesheet without `diagram-js.css` (§12) stays, now also without the global
+  theme rules.
 - **CI.** `apps/server/test/unit/runtime-pins.test.ts` (S0, in `pnpm test`) fails on `link:`,
   `file:`, `portal:`, tarball or Git specifiers and on any non-exact version in every workspace
   `package.json`, in the `overrides` of `pnpm-workspace.yaml` and in `pnpm-lock.yaml` (importer
@@ -633,8 +657,19 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   styles of the bpmn-js review screen (container font, task, flow, label, analyzr's overlay and
   endpoint marker, zoom group, details panel) and screenshots of both panes are equal before and
   after visiting the chain page in view and edit mode within the same session, and the chain page's
-  styles and canvas screenshot are equal before and after the review screen: no difference, so no
-  scoped override was needed. analyzr only adds `.analyzr-vc .vc-container { background: transparent }`
+  styles and canvas screenshot are equal before and after the review screen. Since the owner
+  decision of 2026-12-07 (above) the check also compares bpmn-js' colours in the review screen and
+  the model view before and after the chain page: the selection's outline colour (read from a
+  probe rect in the selected element, as the NavigatedViewer draws no outline), the drill-down
+  button, the breadcrumbs' background, border, radius and link, and bpmn-io's tokens and bpmn-js'
+  variables behind them (focus included) on `.bjs-container` and `.djs-container`; the model view
+  shows an inline model with a collapsed subprocess that has a diagram of its own (in a project of
+  its own), selected, then drilled into with its task selected. Before the visit the values are
+  bpmn-io's (`#07c`, `#f7f7f8`, `#b9bcc6`); without `bpmn-canvas.css` the check fails on the review
+  screen's colours. The pane screenshots are taken once two in a row are equal (a canvas shows
+  `data-imported` in the render whose effects only then add markers and overlays). Up to renderer
+  0.3.0 no scoped override was needed. On the chain page analyzr only adds
+  `.analyzr-vc .vc-container { background: transparent }`
   (the chain sits on the dotted paper like the model view) and keeps the palette a column below the
   floating header (UX6; the edit-mode fit leaves 80 px for it, `EDIT_LEFT`). Up to 0.3.0 that was
   `.analyzr-vc .djs-palette { top: 176px; left: 16px }` on diagram-js' own column. Renderer 0.11
@@ -1600,7 +1635,9 @@ here needs to change the release in flight.
 
 1. A stylesheet without `diagram-js.css` (e.g. `assets/value-chain-only.css`, the consumer
    imports `diagram-js.css` itself); lower priority since the published packages inline the
-   diagram-js version bpmn-js ships (§5).
+   diagram-js version bpmn-js ships (§5). Since 0.11 also with the CD mapping of bpmn-io's tokens
+   scoped to `.vc-container`: unscoped, it recolours bpmn-js on every page once loaded, which
+   analyzr resets for its bpmn-js canvas (§5, owner decision 2026-12-07).
 2. A step `category` (`core`, `management`, `support`) in schema v2 with a migration, replacing
    the colour convention.
 3. An optional step `description`, so agents see what reviewers see in the golden `scope`.
