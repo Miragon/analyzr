@@ -1185,7 +1185,8 @@ for the rule tier; no schema, route or MCP change.
   hint and lift level-0 recall, but cost one leaf hit (votes for the area of the neighbours'
   steps outweigh the process's own step). Level 0 can trap only the 3 processes with a top-level
   `must_not` (24 have one on some step): the top-1 lands in their trapped area for 3 of 3 with
-  votes, 2 of 3 without. The holdout passes all three gates; its numbers are in the report.
+  votes, 2 of 3 without. The holdout passes all three gates; the report shows it through its
+  headline view (decision 33).
 - **One rule derivation.** `derivePlacementRules(steps {id, nameNorm, link}, processes {ref,
   label})` in `@analyzr/relations` (`placement.ts`) is the logic of S2's `derivedRulePlacements`
   without the texts; the server maps its steps, calls it and adds rationale and evidence, so the
@@ -1402,8 +1403,9 @@ recordings, `eval/reports` relations sections and the released relations skill u
 - **Numbers** (`eval/reports/replay.md`): `sim-policy-1` on `nordwind-handel` (dev): 29
   placements and 3 unsure for 32 processes, precision 57.7 %, recall = recall@1 46.9 % (the
   baseline without votes: 46.9 %, with votes 43.8 %), area recall@1 56.3 %, F1 51.7 %, trap rate
-  29.2 %, 6 traps at ≥ 0.8; the holdout passes as aggregates in the report. A weak floor, as
-  expected (D16): live runs are gated against `baseline-prefix/1`, not against the simulation agent.
+  29.2 %, 6 traps at ≥ 0.8; the holdout passes (the report shows it through its headline view
+  since decision 33). A weak floor, as expected (D16): live runs are gated against
+  `baseline-prefix/1`, not against the simulation agent.
 - **Examples:** `run-headless.sh --skill placements` (claims `/analyzr:placements`, counts
   `pending?…&kinds=placement`; a batch also made progress when the chain's latest placement task
   changed or its due count fell, since a follow-up keeps the pending count at 1),
@@ -1487,7 +1489,7 @@ recordings, `eval/reports` relations sections and the released relations skill u
 |---|---|---|
 | The simulation agent works placement tasks over MCP (supersession, unsure memory, follow-up only on truncation, no cancellation by saves) | done | `agent-sim.test.ts` (both landscapes over MCP, one task each, done, nothing decided, the recordings reproduced); `placement-pipeline.test.ts` covers supersession, the unsure memory, a follow-up only on truncation (60 synthetic processes) and saves during a lease, over REST and MCP |
 | A chain drafted with `draft_value_chain` in Claude Desktop is imported, edited and saved | code done; owner action open | the Import flow and `e2e/value-chain-draft.spec.ts` (an invented draft into a new chain, saved r1 with the layouter's waypoints); a draft from Claude Desktop rated by the owner is pending |
-| `eval:replay` scores the recorded runs | done | the placement sections of `eval/reports/replay.md` (both simulation agent recordings; the holdout as aggregates) |
+| `eval:replay` scores the recorded runs | done | the placement sections of `eval/reports/replay.md` (both simulation agent recordings; the holdout through its headline view since decision 33) |
 
 **S6 checklist** (from S5):
 - OKF extension (§7) once the R1 export exists: `value-chains/main.{vc.json,md}`,

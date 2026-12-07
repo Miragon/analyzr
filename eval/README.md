@@ -340,10 +340,10 @@ recall 80–85 %, F1 70–75 %. These are the scores of `0.1.0`, under which it 
 Owner decision 33 („Auf Aggregate“), refined on 2026-12-06 („Nur Kennzahlen“):
 a holdout landscape (split `holdout`, today `stadtwerke-auental`) and every
 recording on one appear in `reports/{candidates,replay,placements,descriptive}.{md,json}`
-and in the console and `--json` output of eval:candidates, eval:replay,
-eval:placements, eval:descriptive and eval:live through their headline view
-only (`tools/src/holdout.ts`): an allow-list, each view built from scratch out
-of the full score.
+and in the consoles of eval:candidates, eval:replay, eval:placements,
+eval:descriptive and eval:live, and eval:live's `--json`, through their
+headline view only (`tools/src/holdout.ts`): an allow-list, each view built
+from scratch out of the full score.
 
 - **Shown:** the landscape id and split; a recording's label (file,
   procedure, agent, llmModel, landscape); the number of a live gate's runs;
@@ -546,12 +546,13 @@ and a miss only the holdout shows is documented, not special-cased.
   does not mount it, another OS user that cannot read it, or another machine
   ([`examples/agents/codex`](../examples/agents/codex/README.md#not-isolated-from-the-checkout)).
 - **Read ranges, not pairs.** The reports and the consoles of eval:candidates,
-  eval:replay, eval:placements, eval:descriptive and eval:live (`--json`
-  included) show the holdout through its headline view only: gate status, run
-  counts and headline ratios as ranges of five points, no pair, item, count or
-  exact ratio ([Holdout headline view](#holdout-headline-view)). Whoever works
-  on a procedure may open the reports; the ranges are still the holdout's, so
-  tune nothing against them.
+  eval:replay, eval:placements, eval:descriptive and eval:live (eval:live's
+  `--json` included) show the holdout through its headline view only: gate
+  status, run counts and headline ratios as ranges of five points, no pair,
+  item, count or exact ratio ([Holdout headline view](#holdout-headline-view)).
+  Whoever works on a procedure still does not open the holdout's sections of
+  `reports/*` (`AGENTS.md`, HANDOFF §9); the gate status and exit code are
+  enough, and the ranges are still the holdout's, so tune nothing against them.
 - **The holdout placement recording** (`recordings/analyzr-placements@…/agent-sim/…/stadtwerke-auental.jsonl`)
   is compared by the server test by sha256, line and byte counts only (no diff
   is ever printed; `-u` writes it); nobody opens it.

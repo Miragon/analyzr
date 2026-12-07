@@ -1024,11 +1024,11 @@ and code are in English.
     several shown numbers. On 2026-12-06 the owner refined the decision to **„Nur Kennzahlen“**:
     the holdout `stadtwerke-auental` and every recording on it show only **gate status, runs and
     bucketed headline ratios**, in `eval/reports/{candidates,replay,placements,descriptive}.*` and
-    in the console and `--json` output of eval:candidates, eval:replay, eval:placements,
-    eval:descriptive and eval:live. A gate shows pass, fail or incomplete without value, target,
-    baseline or reasons; a live gate its number of runs; each report a fixed list of headline
-    ratios, each rounded down to a range of five points (`80–85 %`) and shown only when every
-    denominator it is computed over counts at least 40 items, else „–“. Nothing else: no other
+    in the consoles of eval:candidates, eval:replay, eval:placements, eval:descriptive and
+    eval:live, and eval:live's `--json`. A gate shows pass, fail or incomplete without value,
+    target, baseline or reasons; a live gate its number of runs; each report a fixed list of
+    headline ratios, each rounded down to a range of five points (`80–85 %`) and shown only when
+    every denominator it is computed over counts at least 40 items, else „–“. Nothing else: no other
     count, no per-type, per-tag, per-class or per-item detail, no what-if rows, no live-gate or
     baseline numbers. Gates and exit codes are still decided on the full scores; dev landscapes
     render as before. Delivered by PR
@@ -2020,8 +2020,8 @@ on the validator, on the golden placements naming exactly the process facts and 
 key-tier rule proposal of the golden chain being a must or may, and scores the rule tier and
 `baseline-prefix/1` with and without votes (dev: 4 rule proposals, all hits; baseline recall@1
 43.8 %, precision@1 53.8 %, recall@3 65.6 %, area recall@1 59.4 %; without votes 46.9 %,
-57.7 %, 62.5 %, 56.3 %; the holdout passes, then shown as aggregate numbers only, since decision
-33 as its headline view only). The rule derivation moved into
+57.7 %, 62.5 %, 56.3 %; the holdout passes; it was shown as aggregate numbers only then, and
+since decision 33 through its headline view). The rule derivation moved into
 `@analyzr/relations` (`derivePlacementRules`), so the gate checks what the server runs. `analyzr seed
 --value-chains` creates each golden chain after the import (created, revived, unchanged, or
 differs and left unchanged); the image ships the chain files only, guarded in CI. The rule
@@ -2978,8 +2978,8 @@ Git/bpmiq.yml import, MCP App widget.
   files `eval/value-chains/*/value-chain.vc.json` for `analyzr seed --value-chains`: steps without
   links, the document an agent reads over MCP in a seeded project anyway; the expected
   placements stay out (CI checks it). Every eval report
-  (`eval/reports/{candidates,replay,placements,descriptive}.*`) and the consoles and `--json`
-  output of eval:candidates, eval:replay, eval:placements, eval:descriptive and eval:live show
+  (`eval/reports/{candidates,replay,placements,descriptive}.*`), the consoles of eval:candidates,
+  eval:replay, eval:placements, eval:descriptive and eval:live, and eval:live's `--json` show
   the holdout and its recordings through the headline view only (decision 33,
   `eval/tools/src/holdout.ts`, `eval/README.md` "Holdout headline view"): gate status, run
   counts and fixed headline ratios rounded down to ranges of five points, each only over at
