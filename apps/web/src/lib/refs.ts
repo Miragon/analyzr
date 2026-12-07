@@ -1,5 +1,13 @@
 import type { Fact, ProcessInfo, Ref } from '@analyzr/client';
 
+/**
+ * `value` without its trailing `/`, in one backward scan (the shared helper of
+ * `@analyzr/contracts/paths`): `/\/+$/` backtracks quadratically on a long run
+ * of `/` that does not end the string (CodeQL js/polynomial-redos), and the model
+ * view reads its model key from a path anyone can put in a link.
+ */
+export { stripTrailingSlashes } from '@analyzr/contracts/paths';
+
 /** `vertrieb/auftrag#Task_1` → `{ modelKey: 'vertrieb/auftrag', elementId: 'Task_1' }`. */
 export function splitRef(ref: string): { modelKey: string; elementId: string } {
   const at = ref.indexOf('#');

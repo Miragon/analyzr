@@ -260,9 +260,33 @@
   stroke: var(--cd-danger) !important;
   stroke-width: 4px !important;
 }
-.analyzr-vc .djs-palette {
+/*
+ * The palette stays a column below the floating header (UX6; `EDIT_LEFT` in chain-canvas.tsx keeps
+ * its 80 px free). Renderer 0.11 lays it out as a bar centred at the top of the canvas
+ * (`.vc-container .djs-palette:not([data-chrome=palette])`, unlayered), where the header card
+ * covers it, so these rules repeat its selectors one class deeper to win. Its look (entries,
+ * hover, pressed tool, focus ring) and its toolbar semantics stay the renderer's.
+ */
+.analyzr-vc .vc-container .djs-palette:not([data-chrome='palette']) {
   top: 176px;
   left: 16px;
+  transform: none;
+  height: auto;
+  max-width: none;
+  overflow: visible;
+}
+.analyzr-vc .vc-container .djs-palette:not([data-chrome='palette']) .djs-palette-entries,
+.analyzr-vc .vc-container .djs-palette:not([data-chrome='palette']) .group {
+  flex-direction: column;
+}
+.analyzr-vc .vc-container .djs-palette:not([data-chrome='palette']) .group + .group {
+  margin: 8px 0 0;
+  padding: 9px 0 0;
+}
+.analyzr-vc .vc-container .djs-palette:not([data-chrome='palette']) .group + .group::before {
+  inset: 0 4px auto;
+  width: auto;
+  height: 1px;
 }
 /* The renderer paints its container white; the chain sits on analyzr's dotted paper like the model view. */
 .analyzr-vc .vc-container {

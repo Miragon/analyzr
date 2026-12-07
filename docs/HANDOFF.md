@@ -2028,10 +2028,11 @@ connector `analyzr-lesen`, is sent without an attachment (one sent with it is no
 consultant first, takes only a file whose first line is `<!-- analyzr-transcript/1 · ` and the guide
 as pasted text, and answers with the facts YAML, which the consultant saves and checks with `scan`
 and `facts` (no guard, prep or bundle in Desktop); (u) zod 4.6.6 through the override `'zod@4':
-4.6.6` in `pnpm-workspace.yaml`, since `@miragon/value-chain-schema-model` 0.3.0 depends on 4.6.5
-exactly; the override can go once schema-model takes zod as a peer, as 0.7.x does (0.7.3 since PR
+4.6.6` in `pnpm-workspace.yaml`, first since `@miragon/value-chain-schema-model` 0.3.0 depended on
+4.6.5 exactly; schema-model 0.7.3 (PR
 [#25 fix(deps): npm minor and patch updates (Dependabot #15 without bundled packages)](https://github.com/Miragon/analyzr/pull/25))
-⟦CHECK: kept or dropped in the merge of `main` into #26⟧; (v) `TRANSCRIPT_PREP_VERSION` stays
+takes zod as a peer, and the override stays so that the copy `eslint-plugin-react-hooks` pulls in
+is 4.6.6 too (the lockfile holds one zod 4); (v) `TRANSCRIPT_PREP_VERSION` stays
 0.2.0 although review rounds 10 and 11 changed what `prep` writes for some inputs (a listed name
 written without its diacritics, the warning `plain-masked`, the option `plain: false`), which the
 rule in `src/version.ts` would count as a new version: 0.2.0 was never released before 0.1.7
@@ -3113,14 +3114,7 @@ BPMN path only and names neither interview skill nor the read-only server `analy
 Claude Desktop README does, for the guide since S6 step 2 and for interview-facts since step 4), and
 `examples/agents/codex/README.md` lacks `converters/`, `specs/`, the picture path (which needs an
 agent that can view pictures) and the interview skills; both should name the three paths, the
-bundled CLI, the approval per converter run, the two pre-approved scripts and the interview skills;
-the zod override `'zod@4': 4.6.6` in `pnpm-workspace.yaml`, which can go now that
-`@miragon/value-chain-schema-model` 0.7.3 (PR #25) takes zod as a peer ⟦CHECK: drop the item if the
-merge of `main` into #26 removed the override⟧; and `apps/web/src/lib/refs.ts`' local
-`stripTrailingSlashes`, which after PR
-[#21 fix: CodeQL alerts outside the plugin bundles, and a root-tag ReDoS](https://github.com/Miragon/analyzr/pull/21)
-and PR #26 should become `export { stripTrailingSlashes } from '@analyzr/contracts/paths';` (the
-same behaviour with the default `backslashes = false`) ⟦CHECK: drop the item if the merge did it⟧.
+bundled CLI, the approval per converter run, the two pre-approved scripts and the interview skills.
 The analyzr-integrate description in `.claude-plugin/marketplace.json` names the converter path,
 pictures and both interview skills since step 4 (S3c plan R24). The owner's review of
 S1–S2a, ideally on a sandbox or anonymized export (M6 §10.4), can run alongside. Nothing of M6

@@ -69,7 +69,8 @@ function inView(box: Viewbox, e: VcElement): boolean {
 /**
  * Room the floating header, legend and zoom controls take over the canvas
  * (px); in edit mode the palette's column too (UX6: it covered the first
- * step).
+ * step). The column is 40 px wide at 16 px from the left, below the header
+ * (`index.css`; 48 px up to renderer 0.3.0).
  */
 const INSET = { top: 150, right: 72, bottom: 64, left: 24 };
 const EDIT_LEFT = 80;

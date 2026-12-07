@@ -7042,8 +7042,9 @@ regression test fails on the round-1 code `9e161b9`, or does not finish there; i
   array, set or map (`max`, `length`, `size`) before it parses any element, also in the compiled
   parser, and declares a record's output and input as members (TypeScript 7.1); nothing else
   changed in the package. Every workspace pin is 4.6.6, `pnpm-workspace.yaml` overrides
-  `'zod@4': 4.6.6` (schema-model 0.3.0 depends on 4.6.5 exactly; the override can go with
-  schema-model 0.7.x, which takes zod as a peer), the lockfile holds one zod 4 (4.6.6), and
+  `'zod@4': 4.6.6` (schema-model 0.3.0 depended on 4.6.5 exactly; since PR #25's schema-model
+  0.7.3 takes zod as a peer, the override stays for the copy `eslint-plugin-react-hooks` pulls in),
+  the lockfile holds one zod 4 (4.6.6), and
   `analyzr.mjs` bundles it (M4 §5, DEVELOPMENT.md "Dependencies").
 - **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
   (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,

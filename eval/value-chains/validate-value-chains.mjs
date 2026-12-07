@@ -18,7 +18,8 @@
 //    hierarchy forest with 2+ sub-steps per parent, one org unit per top-level step, no
 //    reserved ids, no step links, waypoints exactly as VcLayouter + contour cropping
 //    produce them, no overlapping shapes, no edge through a foreign shape, labels that wrap
-//    without cutting words and keep clear of the chevron notch (Arial 12px metrics).
+//    without cutting words and keep clear of the chevron notch (Geist 12px metrics, the
+//    renderer's label font since 0.11).
 // 3. expected-placements.yaml: the step list matches the document, every process of the
 //    landscape (XML scan of eval/corpus/<landscape>/models) is listed exactly once, every
 //    referenced step exists and is a step (or the pseudo-step @outside), must/may/must_not
@@ -52,9 +53,14 @@ const EXPECTED_FILE = 'expected-placements.yaml';
 
 // Versions of @miragon/value-chain-schema-model whose schema this script was checked
 // against (the built-in re-implementation below). Add a version only after reading its
-// CHANGELOG for schema, migration or serialization changes. 0.2.0 and 0.3.0 publish the
-// same dist files as 0.1.0 (only the version fields differ).
-const VERIFIED_SCHEMA_MODEL = new Set(['0.1.0', '0.3.0']);
+// CHANGELOG and its dist for schema, migration or serialization changes. 0.7.3 (after
+// 0.1.0–0.3.0, whose dist files were identical): the schema stops coordinates and sizes at
+// ±1e9, refuses unknown keys on bounds and waypoints and keeps them on the document, its meta,
+// elements and connections (0.6); loadDocument refuses `__proto__` keys, nesting deeper than
+// 100 levels and the reserved ids `vc-root`, `__implicitroot…` and Object.prototype's property
+// names; serializeDocument rounds bounds and waypoints only (0.6, 0.7.2, 0.7.3). The built-in
+// copy follows 0.7.3 and no longer 0.3.0 (it stripped unknown keys and rounded every number).
+const VERIFIED_SCHEMA_MODEL = new Set(['0.7.3']);
 const VERIFIED_SCHEMA_VERSION = 1;
 
 // The pseudo-step for "deliberately outside this chain" (M4); never an element id.
@@ -62,7 +68,8 @@ const OUTSIDE = '@outside';
 // Reserved by the renderer (io/types.ts ROOT_ID): VcImporter skips such an element.
 const RESERVED_IDS = new Set(['vc-root']);
 
-// Colors of the non-core bands (renderer COLOR_OPTIONS "Purple" and "Green").
+// Colors of the non-core bands, analyzr's STEP_KIND_COLORS (M4 §2): renderer 0.3.0's COLOR_OPTIONS
+// "Purple" and "Green"; renderer 0.11's picker offers neither, analyzr's modeler its own picker.
 const KIND_COLOR = { management: 'hsl(287, 65%, 44%)', support: 'hsl(150, 86%, 34%)' };
 
 const TAGS = new Set([
@@ -134,28 +141,60 @@ async function loadPackage() {
   };
 }
 
-// Faithful re-implementation of the schema-model sources (schema.ts, migrations.ts,
-// serialize.ts): zod's object parsing strips unknown keys, so this does too.
+// Faithful re-implementation of the schema-model 0.7.3 sources (types.ts, migrations.ts,
+// serialize.ts), in loadDocument's order: the migration's version check; the structure check
+// (no `__proto__` key, objects and arrays nested at most MAX_NESTING_DEPTH levels); the zod
+// schema (coordinates within ±COORDINATE_LIMIT, sizes from 1 to COORDINATE_LIMIT; bounds and
+// waypoints take no other keys, while the document, its meta, its elements and its
+// connections keep the keys the schema does not define); the invariants (reserved ids, unique
+// ids, endpoints, the type matrix). serializeDocument sorts elements and connections by id and
+// every object's keys, and rounds bounds and waypoints to 3 decimals, nothing else.
 const builtin = (() => {
   const CURRENT_SCHEMA_VERSION = 1;
+  const COORDINATE_LIMIT = 1e9;
+  const MAX_NESTING_DEPTH = 100;
+  const RESERVED = ['vc-root'];
+  const ENGINE_ROOT_ID_PREFIX = '__implicitroot';
+  const FORBIDDEN_KEY = '__proto__';
   const fail = (path, message) => {
     throw new Error(`${path}: ${message}`);
   };
-  const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const isContainer = (v) => typeof v === 'object' && v !== null;
+  const isObject = (v) => isContainer(v) && !Array.isArray(v);
   const finite = (v, path) => (typeof v === 'number' && Number.isFinite(v) ? v : fail(path, 'expected a finite number'));
+  const coordinate = (v, path) => {
+    const n = finite(v, path);
+    return Math.abs(n) <= COORDINATE_LIMIT ? n : fail(path, `must be within ±${COORDINATE_LIMIT}`);
+  };
+  const size = (v, path) => {
+    const n = finite(v, path);
+    if (n < 1) fail(path, 'must be >= 1');
+    return n <= COORDINATE_LIMIT ? n : fail(path, `must be <= ${COORDINATE_LIMIT}`);
+  };
   const str = (v, path, min = 0) =>
     typeof v === 'string' && v.length >= min ? v : fail(path, min ? 'expected a non-empty string' : 'expected a string');
   const obj = (v, path) => (isObject(v) ? v : fail(path, 'expected an object'));
   const arr = (v, path, min = 0) =>
     Array.isArray(v) && v.length >= min ? v : fail(path, min ? `expected an array with >= ${min} items` : 'expected an array');
-  const point = (v, path) => (obj(v, path), { x: finite(v.x, `${path}.x`), y: finite(v.y, `${path}.y`) });
-  const bounds = (v, path) => {
+  // zod's strictObject: no keys beyond the schema's.
+  const strict = (v, path, keys) => {
     obj(v, path);
-    const b = { x: finite(v.x, `${path}.x`), y: finite(v.y, `${path}.y`), width: finite(v.width, `${path}.width`), height: finite(v.height, `${path}.height`) };
-    if (b.width < 1) fail(`${path}.width`, 'must be >= 1');
-    if (b.height < 1) fail(`${path}.height`, 'must be >= 1');
-    return b;
+    for (const key of Object.keys(v)) if (!keys.includes(key)) fail(path, `unrecognized key "${key}"`);
+    return v;
   };
+  // zod's looseObject: the keys the schema does not define stay as they are.
+  const extensions = (v, keys) => Object.fromEntries(Object.entries(v).filter(([key]) => !keys.includes(key)));
+  const point = (v, path) => (strict(v, path, ['x', 'y']), { x: coordinate(v.x, `${path}.x`), y: coordinate(v.y, `${path}.y`) });
+  const bounds = (v, path) => (
+    strict(v, path, ['x', 'y', 'width', 'height']),
+    {
+      x: coordinate(v.x, `${path}.x`),
+      y: coordinate(v.y, `${path}.y`),
+      width: size(v.width, `${path}.width`),
+      height: size(v.height, `${path}.height`),
+    }
+  );
+  const ELEMENT_KEYS = ['id', 'name', 'bounds', 'color', 'elementType'];
   function element(v, path) {
     obj(v, path);
     const out = { id: str(v.id, `${path}.id`, 1), name: str(v.name, `${path}.name`), bounds: bounds(v.bounds, `${path}.bounds`) };
@@ -163,12 +202,14 @@ const builtin = (() => {
     if (v.elementType === 'step') {
       out.elementType = 'step';
       if (v.link !== undefined) out.link = str(v.link, `${path}.link`, 1);
-    } else if (v.elementType === 'orgUnit') {
-      out.elementType = 'orgUnit';
-    } else {
-      fail(`${path}.elementType`, 'expected "step" or "orgUnit"');
+      return { ...extensions(v, [...ELEMENT_KEYS, 'link']), ...out };
     }
-    return out;
+    if (v.elementType === 'orgUnit') {
+      out.elementType = 'orgUnit';
+      // an org unit's `link` is no field of its schema, so it stays like any unknown key
+      return { ...extensions(v, ELEMENT_KEYS), ...out };
+    }
+    return fail(`${path}.elementType`, 'expected "step" or "orgUnit"');
   }
   function connection(v, path) {
     obj(v, path);
@@ -176,6 +217,7 @@ const builtin = (() => {
       fail(`${path}.connectionType`, 'expected sequence, hierarchy or assignment');
     }
     return {
+      ...extensions(v, ['id', 'connectionType', 'source', 'target', 'waypoints']),
       id: str(v.id, `${path}.id`, 1),
       connectionType: v.connectionType,
       source: str(v.source, `${path}.source`, 1),
@@ -189,6 +231,16 @@ const builtin = (() => {
     }
     return sourceType === 'step' && targetType === 'step';
   }
+  // No `__proto__` key anywhere, no container deeper than MAX_NESTING_DEPTH (the root is level 1).
+  function checkStructure(container, level = 1, path = 'document') {
+    for (const key of Array.isArray(container) ? container.keys() : Object.keys(container)) {
+      if (key === FORBIDDEN_KEY) fail(`${path}.${key}`, `The key "${FORBIDDEN_KEY}" is not allowed.`);
+      const entry = container[key];
+      if (!isContainer(entry)) continue;
+      if (level >= MAX_NESTING_DEPTH) fail(`${path}.${key}`, `Objects and arrays may nest at most ${MAX_NESTING_DEPTH} levels deep.`);
+      checkStructure(entry, level + 1, `${path}.${key}`);
+    }
+  }
   function loadDocument(data) {
     if (isObject(data)) {
       const raw = data.schemaVersion;
@@ -197,19 +249,27 @@ const builtin = (() => {
         throw new Error(`Unsupported schemaVersion ${version} (current: ${CURRENT_SCHEMA_VERSION}).`);
       }
     }
+    if (isContainer(data)) checkStructure(data);
     obj(data, 'document');
     if (!(typeof data.schemaVersion === 'number' && Number.isInteger(data.schemaVersion) && data.schemaVersion > 0)) {
       fail('schemaVersion', 'expected a positive integer');
     }
     obj(data.meta, 'meta');
     const doc = {
+      ...extensions(data, ['schemaVersion', 'meta', 'elements', 'connections']),
       schemaVersion: data.schemaVersion,
-      meta: { name: str(data.meta.name, 'meta.name') },
+      meta: { ...extensions(data.meta, ['name']), name: str(data.meta.name, 'meta.name') },
       elements: arr(data.elements, 'elements').map((e, i) => element(e, `elements[${i}]`)),
       connections: arr(data.connections, 'connections').map((c, i) => connection(c, `connections[${i}]`)),
     };
     const ids = new Set();
     for (const item of [...doc.elements, ...doc.connections]) {
+      if (RESERVED.includes(item.id) || item.id.startsWith(ENGINE_ROOT_ID_PREFIX)) {
+        throw new Error(`Id "${item.id}" is reserved for the diagram itself.`);
+      }
+      if (Object.hasOwn(Object.prototype, item.id)) {
+        throw new Error(`Id "${item.id}" is reserved: it names a built-in property of JavaScript objects.`);
+      }
       if (ids.has(item.id)) throw new Error(`Duplicate id "${item.id}" in document.`);
       ids.add(item.id);
     }
@@ -226,12 +286,9 @@ const builtin = (() => {
     return doc;
   }
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  function round(value) {
-    if (typeof value === 'number') return Math.round(value * 1000) / 1000;
-    if (Array.isArray(value)) return value.map(round);
-    if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, round(v)]));
-    return value;
-  }
+  const round = (value) => Math.round(value * 1000) / 1000;
+  // A parsed document shares no object and has no cycle, so schema-model's guards against both
+  // (a cycle, more than 1e6 entries repeated through shared objects) never fire here.
   function sortKeys(value) {
     if (Array.isArray(value)) return value.map(sortKeys);
     if (isObject(value)) {
@@ -241,7 +298,14 @@ const builtin = (() => {
   }
   function serializeDocument(doc) {
     const byId = (a, b) => compare(a.id, b.id);
-    const canonical = round({ ...doc, elements: [...doc.elements].sort(byId), connections: [...doc.connections].sort(byId) });
+    const canonical = {
+      ...doc,
+      elements: [...doc.elements].sort(byId).map((e) => ({
+        ...e,
+        bounds: { x: round(e.bounds.x), y: round(e.bounds.y), width: round(e.bounds.width), height: round(e.bounds.height) },
+      })),
+      connections: [...doc.connections].sort(byId).map((c) => ({ ...c, waypoints: c.waypoints.map((p) => ({ x: round(p.x), y: round(p.y) })) })),
+    };
     return `${JSON.stringify(sortKeys(canonical), null, 2)}\n`;
   }
   return {
@@ -341,21 +405,31 @@ function expectedHierarchy(parent, child, siblings) {
   );
 }
 
-// Arial advance widths (1/1000 em), as used by the browser for the renderer's 12px labels.
-const ARIAL = (() => {
-  const w = {
-    ' ': 278, '!': 278, '"': 355, '&': 667, "'": 191, '(': 333, ')': 333, ',': 278, '-': 333, '.': 278, '/': 278,
-    ':': 278, ';': 278, '?': 556, '–': 556,
-    A: 667, B: 667, C: 722, D: 722, E: 667, F: 611, G: 778, H: 722, I: 278, J: 500, K: 667, L: 556, M: 833,
-    N: 722, O: 778, P: 667, Q: 778, R: 722, S: 667, T: 611, U: 722, V: 667, W: 944, X: 667, Y: 667, Z: 611,
-    a: 556, b: 556, c: 500, d: 556, e: 556, f: 278, g: 556, h: 556, i: 222, j: 222, k: 500, l: 222, m: 833,
-    n: 556, o: 556, p: 556, q: 556, r: 333, s: 500, t: 278, u: 556, v: 500, w: 722, x: 500, y: 500, z: 500,
-    Ä: 667, Ö: 778, Ü: 722, ä: 556, ö: 556, ü: 556, ß: 611,
+// Advance widths (1/1000 em) of the renderer's label font: since renderer 0.11 its labels are
+// 'Geist Variable' 12px at weight 400 (draw/styles.ts FONT; 0.3.0 drew Arial), which analyzr's web
+// loads (@fontsource-variable/geist). Read from @fontsource-variable/geist 5.3.0,
+// files/geist-latin-wght-normal.woff2, instantiated at wght 400 (fontTools: hmtx, 1000 units per
+// em), without kerning (the browser kerns, so a drawn line can be a little narrower). Grouped by
+// width.
+const GEIST = (() => {
+  const groups = {
+    178: "'", 201: ',.‚·', 203: '‘’', 213: '!', 244: 'i', 248: '`', 250: ' ', 260: 'j', 264: '|',
+    267: 'l', 270: 'I', 274: '()', 297: ':;', 346: '"', 347: '[]', 366: '„', 368: '“', 379: 'r',
+    384: '1', 389: '{}', 392: 't', 395: 'f', 419: '-', 426: '^', 430: '*', 455: '\\', 478: '#',
+    480: '/', 520: 's', 523: '~', 524: '7', 536: 'v', 537: 'yz', 540: '=', 544: '<>Z', 546: 'c',
+    551: 'aä', 552: 'T', 557: '_', 558: '+', 559: '?', 561: 'e', 571: '…', 573: 'oö', 575: 'uü',
+    576: 'Y', 580: 'L', 581: 'hn', 585: 'x', 587: 'ß', 590: 'Fk', 591: '–', 593: '69', 594: 'g',
+    595: 'bdpq', 597: 'J', 603: 'E', 604: '8', 606: 'X', 613: '3', 615: '4', 619: '2', 620: '&',
+    626: '5', 629: '$', 640: 'KS', 650: 'P', 663: '0', 667: 'V', 668: 'AÄ', 672: 'R', 680: 'B',
+    689: 'UÜ', 694: 'D', 700: 'G', 703: 'C', 713: 'H', 733: 'Q', 739: 'OÖ', 743: 'N', 802: '%',
+    819: 'w', 877: 'Mm', 906: '@', 907: '—', 945: 'W',
   };
-  for (const digit of '0123456789') w[digit] = 556;
+  const w = {};
+  for (const [width, chars] of Object.entries(groups)) for (const ch of chars) w[ch] = Number(width);
   return w;
 })();
-const textWidth = (s) => ([...s].reduce((sum, ch) => sum + (ARIAL[ch] ?? 556), 0) * 12) / 1000;
+// A character outside the table counts as wide as "n".
+const textWidth = (s) => ([...s].reduce((sum, ch) => sum + (GEIST[ch] ?? GEIST.n), 0) * 12) / 1000;
 
 // diagram-js util/Text layoutNext/shortenLine/semanticShorten with estimated widths.
 function layoutLabel(text, maxWidth) {
@@ -1013,4 +1087,8 @@ async function main() {
   process.exit(failed ? 1 : 0);
 }
 
-await main();
+// Imported (eval/tools/test/value-chains.test.mjs checks the built-in copy against the package
+// on synthetic documents, and the label rule), the script runs nothing.
+export { builtin, checkLabel, textWidth };
+
+if (import.meta.main) await main();
