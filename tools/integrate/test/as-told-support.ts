@@ -6,6 +6,7 @@ import { cp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { applyPlan, emptyKeymap, type Keymap } from '../src/keymap.ts';
+import { keymapEntryPath, keymapSystemValueDigest } from '../src/scan-record.ts';
 import { planSpecFolder, specFolderMark } from '../src/spec/bundle.ts';
 import { scanRecord } from '../src/transcript/scan.ts';
 
@@ -170,30 +171,62 @@ export async function asToldWorkspace(
       await writeFile(target, text);
       return target;
     },
-    scan: async (...files) => {
-      const listed = [];
-      for (const f of files) {
-        listed.push({
-          path: path.relative(ws, f).split(path.sep).join('/'),
-          sha256: createHash('sha256')
-            .update(await readFile(f))
-            .digest('hex'),
-        });
-      }
-      const { name, content } = scanRecord(listed, FIXTURE_ROLES_HMAC);
-      const record = path.join(interviews, 'scans', name);
-      await mkdir(path.dirname(record), { recursive: true });
-      await writeFile(record, content);
-      return record;
-    },
+    scan: (...files) => scanFiles(ws, ...files),
   };
 }
 
-/** The key map after the consultant confirmed the plan of an as-told folder (`--system interview --prefix interview`). */
+/**
+ * Writes the record a clean `transcript-prep.mjs scan` of `files` in the workspace `ws` writes
+ * (`scanRecord`), for their bytes now; its path.
+ */
+export async function scanFiles(ws: string, ...files: string[]): Promise<string> {
+  const listed = [];
+  for (const f of files) {
+    listed.push({
+      path: path.relative(ws, f).split(path.sep).join('/'),
+      sha256: createHash('sha256')
+        .update(await readFile(f))
+        .digest('hex'),
+    });
+  }
+  const { name, content } = scanRecord(listed, FIXTURE_ROLES_HMAC);
+  const record = path.join(ws, 'interviews', 'scans', name);
+  await mkdir(path.dirname(record), { recursive: true });
+  await writeFile(record, content);
+  return record;
+}
+
+/**
+ * Writes the record a clean `transcript-prep.mjs scan` writes for the key map's `system` as it
+ * stands in `keymap` (round 9, KEY-UNSCANNED: the entry `keymap.json#<system>` at the digest of
+ * `../src/scan-record.ts` `keymapSystemValueDigest`); its path.
+ */
+export async function scanKeys(ws: string, keymap: Keymap, system = 'interview'): Promise<string> {
+  const { name, content } = scanRecord(
+    [
+      {
+        path: keymapEntryPath(system),
+        sha256: keymapSystemValueDigest(system, keymap.systems[system]),
+      },
+    ],
+    FIXTURE_ROLES_HMAC,
+  );
+  const record = path.join(ws, 'interviews', 'scans', name);
+  await mkdir(path.dirname(record), { recursive: true });
+  await writeFile(record, content);
+  return record;
+}
+
+/**
+ * The key map after the consultant confirmed the plan of an as-told folder (`--system interview
+ * --prefix interview`), scanned as the skill scans it after `plan --write` ({@link scanKeys};
+ * `scan: false` leaves that out).
+ */
 export async function interviewKeys(
   ws: string,
   specs: string,
   keymap: Keymap = emptyKeymap(),
+  options: { scan?: boolean } = {},
 ): Promise<Keymap> {
   const first = keymap.systems['interview'] === undefined;
   const mark = specFolderMark(ws, specs);
@@ -207,5 +240,7 @@ export async function interviewKeys(
     mark,
     ws,
   );
-  return applyPlan(keymap, plan, mark);
+  const keys = applyPlan(keymap, plan, mark);
+  if (options.scan !== false) await scanKeys(ws, keys);
+  return keys;
 }

@@ -51,7 +51,10 @@ import {
   CONTROLLING,
   interviewKeys,
   LAGER,
+  scanFiles,
+  scanKeys,
 } from './as-told-support.ts';
+import { converter, convertWith, plainExport } from './converter-support.ts';
 import { SPEC_FIXTURES, goldenSpec } from './spec-support.ts';
 import { PACKAGE_ROOT, REPO_ROOT, tempDir, within, WORKSPACE_JSON } from './support.ts';
 import { FIXTURE_ROLES_HMAC, secretsIn, transcriptPrep } from './transcript-support.ts';
@@ -131,6 +134,26 @@ function keysOf(scanned: ScannedSpecs, system: string, prefix: string | null): K
   });
   return applyPlan(emptyKeymap(), plan, 'specs/x');
 }
+
+/**
+ * {@link keysOf} of the folder `specs`, scanned as the skills scan beside prepared transcripts
+ * (round 9: every spec of the folder, and the system's keys at `keymap.json#<system>`).
+ */
+async function scannedKeys(
+  ws: string,
+  specs: string,
+  system: string,
+  prefix: string | null,
+): Promise<Keymap> {
+  const scanned = await scanSpecs(specs);
+  const keymap = keysOf(scanned, system, prefix);
+  await scanFiles(ws, ...scanned.specs.map((s) => s.absolute));
+  await scanKeys(ws, keymap, system);
+  return keymap;
+}
+
+/** The refusal of a key map's system no record of a clean scan lists (round 9, KEY-UNSCANNED). */
+const KEYS_NOT_SCANNED = [null, 'keymap.json', 'keys-not-scanned', undefined];
 
 describe('writeSpecBundle', () => {
   it('renders every spec at its confirmed key with a manifest analyzr accepts', async () => {
@@ -236,6 +259,8 @@ describe('writeSpecBundle', () => {
       }),
     );
     expect(problemsOf(lacks)).toEqual([
+      // (the hand-edited key map was never scanned: round 9, KEY-UNSCANNED)
+      KEYS_NOT_SCANNED,
       ['as-told.spec.yaml', 'source.externalPath', 'key', undefined],
       ['as-told.spec.yaml', 'derived.llmModel', 'llm-model', undefined],
       ['as-told.spec.yaml', 'derived.from[0]', 'unknown-source', 'src-001'],
@@ -716,6 +741,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     ]);
     expect(planned.plan.absent.map((e) => e.key)).toEqual(['interview/wareneingang']);
     const keymap = applyPlan(first, planned.plan, mark);
+    await scanKeys(d.ws, keymap);
     expect(keymap.systems['interview']?.entries.map((e) => e.key)).toEqual([
       'interview/inventur',
       'interview/wareneingang',
@@ -792,15 +818,16 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       ['minimal.spec.yaml', 'derived.kind', 'not-as-told', undefined],
     ]);
 
-    // bundle refuses the same, also from a hand-edited key map
-    expect(
-      problemsOf(await refusal(bundle(d, d.specs, keysOf(mixed, 'interview', 'interview')))),
-    ).toEqual([
+    // bundle refuses the same, also from a hand-edited key map (scanned)
+    const mixedKeys = keysOf(mixed, 'interview', 'interview');
+    await scanKeys(d.ws, mixedKeys);
+    expect(problemsOf(await refusal(bundle(d, d.specs, mixedKeys)))).toEqual([
       [null, '', 'mixed', undefined],
       ['minimal.spec.yaml', 'derived.kind', 'not-as-told', undefined],
     ]);
     await rm(path.join(d.specs, 'minimal.spec.yaml'));
     const drafts2 = await scanSpecs(d.specs);
+    await scanKeys(d.ws, keysOf(drafts2, 'images', null), 'images');
     expect(
       problemsOf(
         await refusal(
@@ -906,9 +933,11 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     const record = await d.scan(d.inventur, d.wareneingang);
     const content = await readFile(record, 'utf8');
     await rename(record, path.join(scans, '000000000000.scan.json'));
-    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(
-      notScanned('inventur.spec.yaml', 'wareneingang.spec.yaml'),
-    );
+    // (the record of the keys went with scans/)
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual([
+      KEYS_NOT_SCANNED,
+      ...notScanned('inventur.spec.yaml', 'wareneingang.spec.yaml'),
+    ]);
     // a link to a valid record (by its own name), one of another prep version, one not as the
     // scan writes it: each named by its content
     await rm(scans, { recursive: true });
@@ -924,9 +953,10 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       const name = `${sha256(new TextEncoder().encode(text)).slice(0, 12)}.scan.json`;
       await writeFile(path.join(scans, name), text);
     }
-    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual(
-      notScanned('inventur.spec.yaml', 'wareneingang.spec.yaml'),
-    );
+    expect(problemsOf(await refusal(bundle(d, d.specs, keymap)))).toEqual([
+      KEYS_NOT_SCANNED,
+      ...notScanned('inventur.spec.yaml', 'wareneingang.spec.yaml'),
+    ]);
     // a record of the files at another path (the folder renamed since)
     await rm(scans, { recursive: true });
     const moved = path.join(d.ws, 'specs', 'interview-x');
@@ -1026,6 +1056,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     await symlink(path.join(d.ws, 'away'), d.interviews);
     const linked = problemsOf(await refusal(bundle(d, d.specs, keymap)));
     expect(linked).toEqual([
+      KEYS_NOT_SCANNED,
       viaLink[0],
       ['inventur.spec.yaml', '', 'not-scanned', undefined],
       viaLink[1],
@@ -1133,12 +1164,9 @@ describe('as-told bundles (M6 S6 step 4)', () => {
         'as-told',
       ),
     ).toEqual(notAsTold);
-    expect(
-      leaksOf(
-        await refusal(bundle(w, specs, keysOf(scanned, 'interview', 'interview'))),
-        'as-told',
-      ),
-    ).toEqual(notAsTold);
+    const interviewKeymap = keysOf(scanned, 'interview', 'interview');
+    await scanKeys(w.ws, interviewKeymap);
+    expect(leaksOf(await refusal(bundle(w, specs, interviewKeymap)), 'as-told')).toEqual(notAsTold);
     // at a key interview/… of another system
     const bilder = { system: 'bilder', rule: { strip: null, prefix: 'interview' }, scope: null };
     expect(
@@ -1147,13 +1175,15 @@ describe('as-told bundles (M6 S6 step 4)', () => {
         'as-told',
       ),
     ).toEqual(notAsTold);
+    const bilderKeymap = keysOf(scanned, 'bilder', 'interview');
+    await scanKeys(w.ws, bilderKeymap, 'bilder');
     const err = await refusal(
       writeSpecBundle({
         specDir: specs,
         outDir: path.join(w.ws, 'bundles', 'bilder'),
         workspace: w.ws,
         system: 'bilder',
-        keymap: keysOf(scanned, 'bilder', 'interview'),
+        keymap: bilderKeymap,
       }),
     );
     expect(leaksOf(err, 'as-told')).toEqual(notAsTold);
@@ -1171,7 +1201,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     );
     await w.write('bilder-x', 'wareneingang.spec.yaml', leaky);
     const specs = w.folder('bilder-x');
-    const keymap = keysOf(await scanSpecs(specs), 'bilder', 'bilder');
+    const keymap = await scannedKeys(w.ws, specs, 'bilder', 'bilder');
     const bilder = (out: string, workspace = w.ws) =>
       writeSpecBundle({
         specDir: specs,
@@ -1193,8 +1223,14 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       /^the transcript checks of the specs you wrote refused 3 problems/u,
     );
     expect(err.message).not.toMatch(/src-|#T\d|Spedition|Lieferavis|0171/u);
-    // written in its own words: bundled, reconstructed
-    await w.write('bilder-x', 'wareneingang.spec.yaml', reconstructed(asToldSpec('Wareneingang')));
+    // written in its own words (and scanned): bundled, reconstructed
+    await w.scan(
+      await w.write(
+        'bilder-x',
+        'wareneingang.spec.yaml',
+        reconstructed(asToldSpec('Wareneingang')),
+      ),
+    );
     expect((await bilder('b')).manifest.files.map((f) => f.derived.kind)).toEqual([
       'reconstructed',
     ]);
@@ -1221,7 +1257,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     );
     const specs = w.folder('2026-11-03-bilder');
     const bilder = { system: 'bilder', rule: { strip: null, prefix: null }, scope: null };
-    const keymap = keysOf(await scanSpecs(specs), 'bilder', null);
+    const keymap = await scannedKeys(w.ws, specs, 'bilder', null);
     const bundleWith = (workspace: string, out: string) =>
       writeSpecBundle({
         specDir: specs,
@@ -1369,7 +1405,9 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       LAGER,
     ]);
     expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({ sourceId: LAGER });
+    // (the prep deletes every record: the keys' too)
     const notScanned = [
+      KEYS_NOT_SCANNED,
       ['inventur.spec.yaml', '', 'not-scanned', undefined],
       ['wareneingang.spec.yaml', '', 'not-scanned', undefined],
     ];
@@ -1444,8 +1482,6 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     const inventur = await w.write(FOLDER, 'inventur.spec.yaml', asToldSpec('Inventur'));
     await w.write(FOLDER, 'wareneingang.spec.yaml', asToldSpec('Wareneingang'));
     const specs = w.folder(FOLDER);
-    const scan = await transcriptPrep(['scan', '--workspace', w.ws, specs]);
-    expect(scan, scan.stderr).toMatchObject({ code: 0, json: { clean: true, files: 2 } });
     const common = [specs, '--workspace', w.ws, '--system', 'interview'];
     const refused = await spec(['plan', ...common, '--write']);
     expect(refused).toMatchObject({ code: 1 });
@@ -1453,6 +1489,15 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     const plan = await spec(['plan', ...common, '--prefix', 'interview', '--write']);
     expect(plan, plan.stderr).toMatchObject({ code: 0 });
     const out = path.join(w.ws, 'bundles', '2026-10-27-interview');
+    // not scanned yet: the drafts and the keys plan --write wrote are refused (round 9)
+    const unscanned = await spec(['bundle', ...common, '--out', out]);
+    expect(unscanned).toMatchObject({ code: 1, stdout: '' });
+    expect(unscanned.stderr).toMatch(
+      /^analyzr-spec: the as-told checks refused 3 problems: keymap\.json: keys-not-scanned \(/u,
+    );
+    // the scan after plan --write: the drafts and the system's keys (keymap.json#interview)
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, specs]);
+    expect(scan, scan.stderr).toMatchObject({ code: 0, json: { clean: true, files: 3 } });
     const bundled = await spec(['bundle', ...common, '--out', out, '--exported-at', '2026-10-27']);
     expect(bundled, bundled.stderr).toMatchObject({ code: 0, stderr: '' });
     expect(JSON.parse(bundled.stdout)).toMatchObject({
@@ -1594,7 +1639,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
           outDir: path.join(w.ws, 'bundles', 'bilder'),
           workspace: w.ws,
           system: 'bilder',
-          keymap: keysOf(await scanSpecs(bilder), 'bilder', 'bilder'),
+          keymap: await scannedKeys(w.ws, bilder, 'bilder', 'bilder'),
         }),
       );
       expect(leaksOf(leak, 'transcript-leak')).toEqual([
@@ -1702,7 +1747,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       );
       const specs = w.folder('2026-10-27-images');
       const inner = path.join(w.ws, 'specs');
-      const keymap = keysOf(await scanSpecs(specs), 'images', null);
+      const keymap = await scannedKeys(w.ws, specs, 'images', null);
       const images = { system: 'images', rule: { strip: null, prefix: null }, scope: null };
       // specs/ made a workspace of its own (two bytes): no interviews/ there
       await writeFile(path.join(inner, 'analyzr-workspace.json'), '{}');
@@ -1849,7 +1894,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
           outDir: path.join(w.ws, 'bundles', 'bilder'),
           workspace: w.ws,
           system: 'bilder',
-          keymap: keysOf(await scanSpecs(bilder), 'bilder', 'bilder'),
+          keymap: await scannedKeys(w.ws, bilder, 'bilder', 'bilder'),
         }),
       );
       // (round 7: beside prepared transcripts a picture's spec is written in the closed alphabet)
@@ -2057,7 +2102,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
           outDir: path.join(w.ws, 'bundles', 'bilder'),
           workspace: w.ws,
           system: 'bilder',
-          keymap: keysOf(await scanSpecs(bilder), 'bilder', 'bilder'),
+          keymap: await scannedKeys(w.ws, bilder, 'bilder', 'bilder'),
         }),
       );
       expect(leaksOf(leak, 'transcript-leak')).toEqual([
@@ -2124,6 +2169,166 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       expect(xml).not.toMatch(/[\u00a0\u202f\u2011]|\u0308/u);
     });
   });
+
+  describe('round 9 of the review: the key map, a picture’s scan and a converter’s code', () => {
+    const T6 = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.';
+
+    it('refuses a key map whose system no clean scan lists as it stands, and a key that repeats a transcript (KEY-UNSCANNED)', async () => {
+      const w = await asToldWorkspace();
+      await w.scan(
+        await w.write(
+          'bilder',
+          'rampe.spec.yaml',
+          reconstructed(asToldSpec('Wareneingang', { externalPath: 'Rampe' })),
+        ),
+      );
+      const specs = w.folder('bilder');
+      const planned = keysOf(await scanSpecs(specs), 'bilder', null);
+      const bundleWith = (keymap: Keymap, out: string) =>
+        writeSpecBundle({
+          specDir: specs,
+          outDir: path.join(w.ws, 'bundles', out),
+          workspace: w.ws,
+          system: 'bilder',
+          keymap,
+        });
+      // the keys as planned, never scanned: refused
+      expect(leaksOf(await refusal(bundleWith(planned, 'a')), 'transcript-leak')).toEqual([
+        KEYS_NOT_SCANNED,
+      ]);
+      // scanned as they stand: bundled
+      await scanKeys(w.ws, planned, 'bilder');
+      expect((await bundleWith(planned, 'b')).manifest.files).toHaveLength(1);
+      // a key edited by hand after the scan, to the words of T6: refused as unscanned, and as an
+      // excerpt (the key itself, and the BPMN's ids it names, as before)
+      const system = planned.systems['bilder'];
+      if (system === undefined) throw new Error('not planned');
+      const slug = 'bilder/wir-pruefen-die-ware-direkt-an-der-rampe-noch-bevor-wir-einlagern';
+      const edited: Keymap = {
+        ...planned,
+        systems: {
+          bilder: { ...system, entries: system.entries.map((e) => ({ ...e, key: slug })) },
+        },
+      };
+      const excerpt = [
+        ['rampe.spec.yaml', 'source.externalPath', 'excerpt', undefined],
+        [null, 'key[rampe.spec.yaml]', 'excerpt', undefined],
+      ];
+      const err = await refusal(bundleWith(edited, 'c'));
+      expect(leaksOf(err, 'transcript-leak')).toEqual([KEYS_NOT_SCANNED, ...excerpt]);
+      expect(err.message).not.toMatch(/pruefen|einlagern|direkt/iu);
+      // scanned as it stands, the key still repeats T6
+      await scanKeys(w.ws, edited, 'bilder');
+      expect(leaksOf(await refusal(bundleWith(edited, 'd')), 'transcript-leak')).toEqual(excerpt);
+      expect(existsSync(path.join(w.ws, 'bundles', 'c'))).toBe(false);
+    });
+
+    it('scans a picture’s spec and the system beside prepared transcripts: a listed name in either is refused (R8-LIMIT-SYSTEM-NAME, KEY-UNSCANNED)', async () => {
+      const w = await asToldWorkspace({ transcripts: true });
+      const named = await w.write(
+        'bilder',
+        'rampe.spec.yaml',
+        reconstructed(
+          asToldSpec('Wareneingang', {
+            externalPath: 'Rampe',
+            step: 'Rückfrage bei Jana Beispiel',
+          }),
+        ),
+      );
+      const specs = w.folder('bilder');
+      const common = [specs, '--workspace', w.ws];
+      const plan = (system: string) => spec(['plan', ...common, '--system', system, '--write']);
+      const out = (name: string) => path.join(w.ws, 'bundles', name);
+      expect(await plan('bilder'), 'plan').toMatchObject({ code: 0 });
+      // a listed name in the picture's spec: the scan records nothing, the bundle refuses
+      const scan = () => transcriptPrep(['scan', '--workspace', w.ws, specs]);
+      const dirty = await scan();
+      expect(dirty.json, dirty.stdout + dirty.stderr).toMatchObject({
+        clean: false,
+        findings: [{ file: 'specs/bilder/rampe.spec.yaml', code: 'name' }],
+      });
+      const unscanned = await spec(['bundle', ...common, '--system', 'bilder', '--out', out('a')]);
+      expect(unscanned).toMatchObject({ code: 1, stdout: '' });
+      expect(unscanned.stderr).toMatch(
+        /^analyzr-spec: the transcript checks of the specs you wrote refused 2 problems: rampe\.spec\.yaml: not-scanned \(.*; keymap\.json: keys-not-scanned \(/u,
+      );
+      expect(secretsIn(unscanned.stderr)).toEqual([]);
+      // in its own words: the spec and the system's keys (keymap.json#bilder) scanned, bundled
+      await writeFile(
+        named,
+        reconstructed(asToldSpec('Wareneingang', { externalPath: 'Rampe', step: 'Rückfrage' })),
+      );
+      expect((await scan()).json).toMatchObject({ clean: true, files: 2 });
+      const bundled = await spec(['bundle', ...common, '--system', 'bilder', '--out', out('b')]);
+      expect(bundled, bundled.stderr).toMatchObject({ code: 0, stderr: '' });
+      // a system named after a listed person: the scan finds it in keymap.json
+      expect(await plan('jana-beispiel'), 'plan').toMatchObject({ code: 0 });
+      const system = await scan();
+      expect(system.json, system.stdout + system.stderr).toMatchObject({
+        clean: false,
+        findings: [{ file: 'keymap.json', code: 'name' }],
+      });
+      expect(secretsIn(system.stdout + system.stderr)).toEqual([]);
+      const refused = await spec([
+        'bundle',
+        ...common,
+        '--system',
+        'jana-beispiel',
+        '--out',
+        out('c'),
+      ]);
+      expect(refused).toMatchObject({ code: 1, stdout: '' });
+      expect(refused.stderr).toMatch(/keymap\.json: keys-not-scanned \(/u);
+      expect(existsSync(out('c'))).toBe(false);
+    }, 60_000);
+
+    it('reads a converter’s code for excerpts and mask tokens written exactly beside prepared transcripts, its output unchecked (CONVERTER-SKIP)', async () => {
+      const w = await asToldWorkspace();
+      for (const dir of ['exports', 'converters']) await mkdir(path.join(w.ws, dir));
+      const exported = await plainExport(w.ws, { 'a.txt': 'x' }, '2026-10-27-visio');
+      const source = (documentation: string, more = '') =>
+        `function convert(input, helpers) {\n${more}  return { models: [{ source: { externalPath: 'Lager/Wareneingang', file: 'a.txt' }, processes: [{ source: 'p', name: 'Wareneingang', documentation: ${JSON.stringify(documentation)}, nodes: [{ source: 's', type: 'start', name: 'Avis' }, { source: 'e', type: 'end', name: 'Eingelagert' }], flows: [{ from: 's', to: 'e' }] }] }] };\n}\n`;
+      const run = async (name: string, code: string) => {
+        const conv = await converter(w.ws, `${name}.js`, code);
+        const out = path.join(w.ws, 'specs', name);
+        await convertWith(w.ws, exported, conv, { out });
+        const { plan } = await planSpecFolder(
+          emptyKeymap(),
+          out,
+          { system: name, rule: { strip: null, prefix: null }, scope: null },
+          undefined,
+          w.ws,
+        );
+        return writeSpecBundle({
+          specDir: out,
+          outDir: path.join(w.ws, 'bundles', name),
+          workspace: w.ws,
+          system: name,
+          keymap: applyPlan(emptyKeymap(), plan, path.basename(out)),
+        });
+      };
+      // T6 in a literal of the code, and a mask token as the transcript writes it
+      for (const [name, code] of [
+        ['excerpt', source(T6)],
+        ['token', source('Avis an [Disposition] weitergeben.')],
+      ] as const) {
+        const err = await refusal(run(name, code));
+        expect(err.code, name).toBe('transcript-leak');
+        expect(
+          err.problems.map((p) => [p.spec, p.code]),
+          name,
+        ).toEqual([[null, name === 'excerpt' ? 'excerpt' : 'mask-token']]);
+        expect(err.problems[0]?.path, name).toMatch(/^converters\/adhoc-[0-9a-f]{12}\.js$/u);
+        expect(err.message, name).not.toMatch(/prüfen|Disposition/u);
+      }
+      // code that names a column, never a token; and its own words: bundled
+      const plain = source(
+        'Avis prüfen und einlagern.',
+        '  const column = (row) => row[\'Person\'] ?? row["Disposition"];\n  void column;\n',
+      );
+      expect((await run('plain', plain)).manifest.files).toHaveLength(1);
+    }, 60_000);
+  });
 });
 
 describe('the options and arguments of a bundle beside prepared transcripts (round 8, R7-UNCHECKED-ARGS)', () => {
@@ -2175,6 +2380,7 @@ describe('the options and arguments of a bundle beside prepared transcripts (rou
     const system = keymap.systems['interview'];
     if (system === undefined) throw new Error('not planned');
     const stored = { ...keymap, systems: { interview: { ...system, scope: ['Lager'] } } };
+    await scanKeys(w.ws, stored);
     expect(problemsOf(await refusal(bundle('a', stored)))).toEqual([
       [null, '--scope', 'option', undefined],
     ]);
@@ -2195,7 +2401,7 @@ describe('the options and arguments of a bundle beside prepared transcripts (rou
       .filter((l) => !l.startsWith('  from: '))
       .map((l) => (l === '  kind: as-told' ? '  kind: reconstructed' : l))
       .join('\n');
-    await w.write('bilder', 'inventur.spec.yaml', draft);
+    await w.scan(await w.write('bilder', 'inventur.spec.yaml', draft));
     const specs = w.folder('bilder');
     const scanned = await scanSpecs(specs);
     const keymapOf = (system: string, scope: string[] | null) => {
@@ -2206,14 +2412,17 @@ describe('the options and arguments of a bundle beside prepared transcripts (rou
       });
       return applyPlan(emptyKeymap(), plan, 'specs/x');
     };
-    const bundle = (out: string, system: string, scope: string[] | null) =>
-      writeSpecBundle({
+    const bundle = async (out: string, system: string, scope: string[] | null) => {
+      const keymap = keymapOf(system, scope);
+      await scanKeys(w.ws, keymap, system);
+      return writeSpecBundle({
         specDir: specs,
         outDir: path.join(w.ws, 'bundles', out),
         workspace: w.ws,
         system,
-        keymap: keymapOf(system, scope),
+        keymap,
       });
+    };
     const leaks = async (out: string, system: string, scope: string[] | null) => {
       const err = await refusal(bundle(out, system, scope));
       expect(err.code).toBe('transcript-leak');

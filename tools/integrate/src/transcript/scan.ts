@@ -38,12 +38,21 @@ import {
   resolvedPath,
   WORKSPACE_FILE,
 } from '../guards.ts';
-import { readScanRecord, SCAN_RECORD_NAME, scanRecordOf, type ScanRecord } from '../scan-record.ts';
+import { QUESTION_FIELDS, readGuideRecord } from '../interview/guide-record.ts';
+import {
+  keymapEntryPath,
+  keymapSystemsOf,
+  keymapSystemValueDigest,
+  readScanRecord,
+  SCAN_RECORD_NAME,
+  scanRecordOf,
+  type ScanRecord,
+} from '../scan-record.ts';
 import { decodeUtf8, parseStrictYaml } from '../yaml.ts';
 
 import { SCAN_FORMAT } from './format.ts';
 import { keyed } from './key.ts';
-import { namedCheck, type TermIndex } from './names.ts';
+import { namedCheck, SpelledNames, TermIndex } from './names.ts';
 import { Refusal } from './refusal.ts';
 import type { Roles } from './roles.ts';
 import {
@@ -108,41 +117,36 @@ const OWN_IDS =
   /(?<![\p{L}\p{N}])src-[0-9a-f]{12}(?![\p{L}\p{N}])|#T[1-9]\d{0,4}(?![\p{L}\p{N}])/gu;
 
 /**
- * The marks a reader reads a word across (round 8 of the review of step 4, R7-SPLIT-WORDS): a run
- * of hyphens and dashes, middle dots, apostrophes, underscores and dots between two letters
- * („Bei-spiel“, „Muster·mann“, „E-rika“, „Pro-jekt“).
- */
-const SPLIT = /(?<=[\p{L}\p{M}])[-\u2010-\u2015\u00b7\u2027'’‘`´ʼ_.]+(?=\p{L})/gu;
-
-/**
- * The check of a role file's `index` (prose) and `roles` (identifiers, `namedCheck`). A string of
- * the agent's is read as a reader sees it (`../fold.ts` `visibles`): the invisible characters and
- * what the renderer drops (controls, U+FFFE, U+FFFF, lone surrogates; round 6, CTRL-RENDER) both
- * as nothing, so they split no name unseen (round 4, the sweep of EXC-VS: „Mus\u3164termann“),
- * and as a space, as a browser draws a Hangul filler („ERIKA\u3164MUSTERMANN“, round 6, HF-SPACE);
- * in NFKC with the Latin lookalikes, so fullwidth letters, the long s and small capitals are the
- * letters they show („Ｍｕｓｔｅｒｍａｎｎ“, „Muſtermann“; round 5; „ᴍᴜꜱᴛᴇʀᴍᴀɴɴ“ as its capitals,
- * round 6), and in NFC, as the masker reads the transcripts (a name the role file writes with a
- * compatibility character, „ǅ“, is found as written). The case stays: the matcher folds it itself
- * (`labels.ts` `nameKey`, `ẞ` as `ss`, and its second key `plainKey`, so „Muller“ is „Müller“;
- * round 8) and matches name parts with a capital. Round 8 (R7-SPLIT-WORDS): each reading is also
- * read with the marks of {@link SPLIT} between letters dropped, so a name split by a hyphen, a
- * middle dot, an apostrophe, an underscore or a dot is the word a reader reads („Frau Bei-spiel“),
- * and identifiers are matched by the names' letters in a row across their runs (`namedCheck`
- * `joined`: „jana-bei-spiel“, „2026-10-27-Muster-mann.facts.yaml“).
+ * The check of a role file's `index` (prose; its terms matched with `lowerParts`, round 9) and
+ * `roles` (identifiers, `namedCheck`). A string of the agent's is read as a reader sees it
+ * (`../fold.ts` `visibles`): the invisible characters and what the renderer drops (controls,
+ * U+FFFE, U+FFFF, lone surrogates; round 6, CTRL-RENDER) both as nothing, so they split no name
+ * unseen (round 4, the sweep of EXC-VS: „Mus\u3164termann“), and as a space, as a browser draws a
+ * Hangul filler („ERIKA\u3164MUSTERMANN“, round 6, HF-SPACE); in NFKC with the Latin lookalikes,
+ * so fullwidth letters, the long s and small capitals are the letters they show
+ * („Ｍｕｓｔｅｒｍａｎｎ“, „Muſtermann“; round 5; „ᴍᴜꜱᴛᴇʀᴍᴀɴɴ“ as its capitals, round 6), and in
+ * NFC, as the masker reads the transcripts (a name the role file writes with a compatibility
+ * character, „ǅ“, is found as written). The case stays: the matcher folds it itself (`labels.ts`
+ * `nameKey`, `ẞ` as `ss`, and its second key `plainKey`, so „Muller“ is „Müller“ and, round 9,
+ * „Aangstrom“ is „Ångström“) and matches a name part that is an ordinary German word with a
+ * capital only (round 9: every other part also in lower case, „mustermann“). Round 9
+ * (NAME-SCAN-MISSES): a name is also read across the separators a writer puts into a word
+ * (`names.ts` {@link SpelledNames}: „Muster-\nmann“, „Muster*mann“, „M u s t e r m a n n“), which
+ * replaces round 8's list of marks; identifiers are matched by the names' letters in a row across
+ * their runs (`namedCheck` `joined`: „jana-bei-spiel“, „2026-10-27-Muster-mann.facts.yaml“).
  */
 export function nameCheck(index: TermIndex, roles: Roles): NameCheck {
   const named = namedCheck(roles, { joined: true });
+  const prose = new TermIndex(index.terms, { lowerParts: true });
+  const spelled = new SpelledNames(index.terms);
   const holds = (reading: string): boolean => {
     const s = reading.replace(OWN_IDS, ' ');
-    return index.find(s).length > 0 || identifiers(s).some(named);
+    return prose.find(s).length > 0 || identifiers(s).some(named) || spelled.holds(s);
   };
   return (text) => {
     // („Kowal\u00adski“, „Kowal\u3164ski“ and „Ｋｏｗａｌｓｋｉ“ are „Kowalski“)
     for (const reading of new Set([...visibles(text), ...visibles(text, 'NFC')])) {
       if (holds(reading)) return true;
-      const joined = reading.replace(SPLIT, '');
-      if (joined !== reading && index.find(joined.replace(OWN_IDS, ' ')).length > 0) return true;
     }
     return false;
   };
@@ -324,6 +328,10 @@ export async function runScan(
   const files: ScanResult['files'] = [];
   const findings: Finding[] = [];
   const list = await filesOf(workspace, targets);
+  /** Per guide's record a facts file names: the ids of the questions the facts answer (round 9). */
+  const guides = new Map<string, Set<string>>();
+  /** The folders below `specs/` of the spec files, and each folder above them (round 9). */
+  const marks = new Set<string>();
   // (the files of a folder, in a row in the sorted list, read in one walk: round 6, SCAN-TARGETS)
   for (let start = 0; start < list.length;) {
     const folder = (list[start] as ScanFile).folder;
@@ -335,7 +343,11 @@ export async function runScan(
     const done = await inFolder(workspace, folder, false, async () => {
       for (const file of run) {
         const read = await readHere(file.name, MAX_SCAN_BYTES, file.rel, false);
-        scanFile(file, read, holds, files, findings);
+        const value = scanFile(file, read, holds, files, findings);
+        if (file.folder[0] === INTERVIEWS) answeredGuide(value, guides);
+        else
+          for (let k = 2; k <= file.folder.length; k++)
+            marks.add(specFolderMark(file.folder.slice(0, k)));
       }
       return true;
     });
@@ -357,8 +369,121 @@ export async function runScan(
       findings,
     );
   }
+  // the guide's records whose questions the facts answer: `facts` writes their strings on the
+  // sheets (round 9, GUIDE-RECORD-UNCHECKED); and the key map's systems that last planned a
+  // scanned spec folder: the bundle writes their slug, keys and scope (round 9, KEY-UNSCANNED)
+  for (const [guide, answered] of [...guides].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    await scanGuideRecord(workspace, guide, answered, holds, files, findings);
+  }
+  if (marks.size > 0) await scanKeymap(workspace, marks, holds, files, findings);
   return { files, findings };
 }
+
+/** The mark `analyzr-spec plan --write` writes as a system's `lastExport` for a spec folder. */
+const specFolderMark = (segments: readonly string[]): string =>
+  segments.length > 1 ? segments.join('/') : `./${segments[0] ?? ''}`;
+
+/** A guide's name as a facts file names it (`../interview/facts.ts`). */
+const GUIDE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u;
+
+/** The guide a facts file's value names and the ids it answers, added to `guides`. */
+function answeredGuide(value: unknown, guides: Map<string, Set<string>>): void {
+  if (typeof value !== 'object' || value === null) return;
+  const v = value as { guide?: unknown; answers?: unknown };
+  if (typeof v.guide !== 'string' || !GUIDE_NAME.test(v.guide)) return;
+  const ids = guides.get(v.guide) ?? new Set<string>();
+  guides.set(v.guide, ids);
+  if (!Array.isArray(v.answers)) return;
+  for (const a of v.answers as unknown[]) {
+    const id = (a as { id?: unknown } | null)?.id;
+    if (typeof id === 'string') ids.add(id);
+  }
+}
+
+/** Largest guide's record read (bytes), as `facts` reads it. */
+const MAX_GUIDE_RECORD_BYTES = 4 * 1024 * 1024;
+
+/**
+ * The scan of a guide's record a facts file names (round 9, GUIDE-RECORD-UNCHECKED): the strings
+ * `facts` writes of each question the facts answer (`QUESTION_FIELDS`) and the project's name;
+ * the record lists the file with its sha256, and `facts` requires one record listing the facts
+ * file and it. No record: nothing (`facts` refuses `guide-not-found`); no record the guide wrote:
+ * `unreadable`.
+ */
+async function scanGuideRecord(
+  workspace: string,
+  guide: string,
+  answered: ReadonlySet<string>,
+  holds: NameCheck,
+  files: ScanResult['files'],
+  findings: Finding[],
+): Promise<void> {
+  const name = `${guide}.guide.json`;
+  const rel = `${INTERVIEWS}/guides/${name}`;
+  let read: { bytes: Uint8Array; sha256: string };
+  try {
+    read = await readOwnFile(
+      workspace,
+      [INTERVIEWS, 'guides'],
+      name,
+      MAX_GUIDE_RECORD_BYTES,
+      rel,
+      false,
+    );
+  } catch (err) {
+    if (err instanceof Refusal && err.code === 'not-found') return;
+    throw err;
+  }
+  files.push({ path: rel, sha256: read.sha256 });
+  const text = decodeUtf8(read.bytes);
+  const record = text === null ? null : readGuideRecord(text);
+  if (record === null) {
+    findings.push({ file: rel, code: 'unreadable' });
+    return;
+  }
+  const named =
+    holds(record.project.name) ||
+    record.questions.some(
+      (q) => answered.has(q.id) && QUESTION_FIELDS.some((f) => q[f] !== null && holds(q[f] ?? '')),
+    );
+  if (named) findings.push({ file: rel, code: 'name' });
+}
+
+/**
+ * The scan of the key map's systems whose `lastExport` is one of `marks` (round 9, KEY-UNSCANNED,
+ * R8-LIMIT-SYSTEM-NAME): each system's slug and every string of its entry (keys, tool paths, the
+ * scope); clean, the record lists `keymap.json#<system>` with the system's digest
+ * (`../scan-record.ts` `keymapSystemValueDigest`), which the bundle requires. The key map is
+ * parsed once. No key map: nothing.
+ */
+async function scanKeymap(
+  workspace: string,
+  marks: ReadonlySet<string>,
+  holds: NameCheck,
+  files: ScanResult['files'],
+  findings: Finding[],
+): Promise<void> {
+  let read: { bytes: Uint8Array; sha256: string };
+  try {
+    read = await readOwnFile(workspace, [], KEYMAP_NAME, MAX_KEYMAP_BYTES, KEYMAP_NAME, false);
+  } catch (err) {
+    if (err instanceof Refusal && err.code === 'not-found') return;
+    throw err;
+  }
+  let named = false;
+  for (const { system, value } of keymapSystemsOf(read.bytes, marks)) {
+    // (a system that is no object is none the bundle plans with: never listed)
+    if (typeof value !== 'object' || value === null) continue;
+    if (holds(system) || namesIn(value, holds)) named = true;
+    else
+      files.push({ path: keymapEntryPath(system), sha256: keymapSystemValueDigest(system, value) });
+  }
+  if (named) findings.push({ file: KEYMAP_NAME, code: 'name' });
+}
+
+/** The key map below the workspace, and the most of it read. */
+const KEYMAP_NAME = 'keymap.json';
+const MAX_KEYMAP_BYTES = 64 * 1024 * 1024;
 
 /**
  * The scan of the workspace file with a facts file (round 8, R7-PROJECT-NAME): `facts` writes the
@@ -378,19 +503,22 @@ function scanWorkspaceFile(
   else if (holds(name)) findings.push({ file: WORKSPACE_FILE, code: 'name' });
 }
 
-/** The scan of one file read (see {@link runScan}): its entry in `files`, a finding in `findings`. */
+/**
+ * The scan of one file read (see {@link runScan}): its entry in `files`, a finding in `findings`;
+ * its value when it was read.
+ */
 function scanFile(
   file: ScanFile,
   read: { bytes: Uint8Array; sha256: string },
   holds: NameCheck,
   files: ScanResult['files'],
   findings: Finding[],
-): void {
+): unknown {
   files.push({ path: file.rel, sha256: read.sha256 });
   // one code per file (the path first): whether it is clean, never how many or where
   if (holds(file.below)) {
     findings.push({ file: file.rel, code: 'name-in-file-name' });
-    return;
+    return undefined;
   }
   const text = decodeUtf8(read.bytes);
   let value: unknown;
@@ -413,9 +541,10 @@ function scanFile(
   }
   if (value === undefined) {
     findings.push({ file: file.rel, code: 'unreadable' });
-    return;
+    return undefined;
   }
   if (comments || namesIn(value, holds)) findings.push({ file: file.rel, code: 'name' });
+  return value;
 }
 
 /** The scan records' folder below `interviews/`. */

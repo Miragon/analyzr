@@ -71,7 +71,7 @@ import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/
 
 import { TOKENS } from './format.ts';
 import { nameKey, plainKey } from './labels.ts';
-import { TermIndex, type Term } from './names.ts';
+import { TermIndex, type Term, type TermIndexOptions } from './names.ts';
 import type { Roles, RolesProblem } from './roles.ts';
 
 /** What a replacement replaced (the counts of `prep.json`). */
@@ -1238,11 +1238,19 @@ export class Masker {
   private readonly names: TermIndex;
   /** The words of every name (`nameKey`): taken into an e-mail address right after them. */
   private readonly nameWords: ReadonlySet<string>;
-  /** The same by their second key (`labels.ts` `plainKey`, round 8 of the review of step 4). */
+  /**
+   * The same by their second key (`labels.ts` `plainKey`, round 8 of the review of step 4); empty
+   * for `plainStrong` (round 9: before an address only the exact key takes a word in).
+   */
   private readonly plainWords: ReadonlySet<string>;
 
-  /** `anyCase`: name parts match in any case (the role check, {@link roleNameProblems}). */
-  constructor(terms: readonly Term[], options: { anyCase?: boolean } = {}) {
+  /**
+   * `anyCase`: name parts match in any case (the role check, {@link roleNameProblems});
+   * `plainStrong`: `prep`'s masker (round 9 of the review of step 4, `names.ts`
+   * `TermIndexOptions`): a word that matches a name of one word by `plainKey` only is replaced in
+   * a strong name position only.
+   */
+  constructor(terms: readonly Term[], options: TermIndexOptions = {}) {
     this.literals = new TermIndex(
       terms.filter((t) => t.kind === 'literal'),
       options,
@@ -1250,7 +1258,8 @@ export class Masker {
     const names = terms.filter((t) => t.kind === 'names');
     this.names = new TermIndex(names, options);
     this.nameWords = new Set(names.flatMap((t) => t.words));
-    this.plainWords = new Set(names.flatMap((t) => t.plain));
+    this.plainWords =
+      options.plainStrong === true ? new Set() : new Set(names.flatMap((t) => t.plain));
   }
 
   /** The replacements of `text` (a turn's raw text), ordered by position, non-overlapping. */

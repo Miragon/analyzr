@@ -191,8 +191,12 @@ function plainCharacter(c: string): string {
 
 /** A character beyond ASCII. */
 const NON_ASCII = /[^\p{ASCII}]/gu;
-/** The spellings of the umlauts, read as their vowel (after {@link plainCharacter}). */
-const SPELLED = /ae|oe|ue/g;
+/**
+ * The spellings of the umlauts, read as their vowel, and `aa` as `a` (after
+ * {@link plainCharacter}; round 9 of the review of M6 S6 step 4, RING-A-FOLD: Nordic `å` is also
+ * written `aa`, „Aangstrom“ for „Ångström“).
+ */
+const SPELLED = /aa|ae|oe|ue/g;
 
 /**
  * The comparison fold of the checks: lower case, every letter without its diacritics (`é` as `e`,

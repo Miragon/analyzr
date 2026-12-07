@@ -2,7 +2,7 @@
 // check's (S6 step 4).
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -163,7 +163,14 @@ export async function factsWorkspace(options: { transcripts?: boolean } = {}): P
 export async function writeScan(ws: string, files: readonly string[]): Promise<string> {
   const entries = [];
   const facts = files.some((f) => f.startsWith('interviews/facts/'));
-  for (const file of facts ? [...files, 'analyzr-workspace.json'] : files) {
+  // (with facts, the scan reads the workspace file and the guide's records: round 8 and round 9)
+  const guides = facts
+    ? (await readdir(path.join(ws, 'interviews', 'guides')).catch(() => [] as string[]))
+        .filter((n) => n.endsWith('.guide.json'))
+        .sort()
+        .map((n) => `interviews/guides/${n}`)
+    : [];
+  for (const file of facts ? [...files, 'analyzr-workspace.json', ...guides] : files) {
     const bytes = await readFile(path.join(ws, file));
     entries.push({ path: file, sha256: createHash('sha256').update(bytes).digest('hex') });
   }

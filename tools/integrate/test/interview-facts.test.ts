@@ -202,8 +202,12 @@ describe('the golden facts', () => {
     const file = await placeFacts(w.ws, name, { scan: 'none' });
     // the real scan, from source, with the fixtures' role file: the goldens hold no name
     const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
-    // (the facts file and the workspace file: round 8)
-    expect(scan.json, scan.stdout + scan.stderr).toMatchObject({ clean: true, files: 2 });
+    // (the facts file, the workspace file (round 8) and the record of the guide it answers
+    // (round 9))
+    expect(scan.json, scan.stdout + scan.stderr).toMatchObject({
+      clean: true,
+      files: golden.guide ? 3 : 2,
+    });
     const r = await runFacts(w.ws, file);
     expect(r, r.stderr).toMatchObject({ code: 0, stderr: '' });
     const sheetFile = path.join(w.interviews, 'sheets', `${name}.md`);
@@ -1169,6 +1173,42 @@ describe('round 3 of the review of S6 step 4', () => {
     expect(r.out, r.stdout).toMatchObject({ written: true });
   });
 
+  it('refuses contact data and a mask token the sheet writes across two texts in a row (round 9, CONTACT-ACROSS-PIECES)', async () => {
+    const w = await factsWorkspace({ transcripts: false });
+    const facts = (lines: readonly string[]) =>
+      [
+        'format: analyzr-interview-facts/1',
+        'date: 2026-10-27',
+        'interviewee: Lagerleitung',
+        `sources: [${SOURCE}]`,
+        'processes:',
+        '  - name: Inventur',
+        ...lines,
+        '',
+      ].join('\n');
+    const run = async (lines: readonly string[]) => {
+      const file = await placeFacts(w.ws, '2026-10-27-inventur', { text: facts(lines) });
+      return runFacts(w.ws, file, '--replace');
+    };
+    let r = await run([
+      '    open:',
+      '      - text: Rückruf unter 0171',
+      `        cites: [src:${SOURCE}#T12]`,
+      '      - text: 1234567 klärt die Zählung.',
+      `        cites: [src:${SOURCE}#T12]`,
+    ]);
+    expect(codes(r.out)).toEqual(['processes[0].open[0].text contact-data']);
+    r = await run([
+      '    open:',
+      '      - text: Rückfrage an [Inventur',
+      `        cites: [src:${SOURCE}#T12]`,
+      '      - text: leitung] zur Zählung.',
+      `        cites: [src:${SOURCE}#T12]`,
+    ]);
+    expect(codes(r.out)).toEqual(['processes[0].open[0].text mask-token']);
+    nothingWritten(w);
+  });
+
   it('deletes every scan record when the role file changes and fails its check, so facts are not-scanned (SEC-1-invalid)', async () => {
     const named = swap(
       'text: Die Spedition ist ein externer Partner.',
@@ -1687,8 +1727,90 @@ describe('round 8 of the review of S6 step 4', () => {
     nothingWritten(w);
     // the scan of the facts file scans it, and facts takes it
     const scanned = await transcriptPrep(['scan', '--workspace', w.ws, file]);
-    expect(scanned.json, scanned.stdout + scanned.stderr).toMatchObject({ clean: true, files: 2 });
+    expect(scanned.json, scanned.stdout + scanned.stderr).toMatchObject({ clean: true, files: 3 });
     expect((await runFacts(w.ws, file)).out.errors).toEqual([]);
+  });
+
+  /** The golden facts in a fresh workspace, the guide's record edited, then scanned (or not). */
+  const withGuide = async (
+    edit: (q: Record<string, unknown>[]) => void,
+    scan: 'record' | 'run' | 'none' = 'record',
+  ) => {
+    const w = await factsWorkspace();
+    const file = await placeFacts(w.ws, GOLDEN, { scan: 'none' });
+    const guide = path.join(w.interviews, 'guides', `${FACTS_GUIDE}.guide.json`);
+    const record = JSON.parse(await readFile(guide, 'utf8')) as {
+      questions: Record<string, unknown>[];
+    };
+    edit(record.questions);
+    await writeFile(guide, `${JSON.stringify(record, null, 2)}\n`);
+    const scanned =
+      scan === 'run'
+        ? (await transcriptPrep(['scan', '--workspace', w.ws, file])).json
+        : scan === 'record'
+          ? await writeScan(w.ws, [`interviews/facts/${GOLDEN}.facts.yaml`])
+          : null;
+    return { w, file, guide, scanned, ...(await runFacts(w.ws, file)) };
+  };
+  const ANSWERED = 'q-3f2a9c41d07be815';
+  const UNANSWERED = 'q-8b1d0e2f4a6c9375';
+  const setField =
+    (id: string, field: string, value: string) => (qs: Record<string, unknown>[]) => {
+      const q = qs.find((x) => x['id'] === id);
+      if (q !== undefined) q[field] = value;
+    };
+
+  it('checks the strings of the guide’s record the sheets write, of the answered questions (round 9, GUIDE-RECORD-UNCHECKED)', async () => {
+    const T12 = 'Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.';
+    for (const [field, value, code] of [
+      ['text', T12, 'excerpt'],
+      ['detail', 'Rückruf unter 0171 1234567', 'contact-data'],
+      ['subjectLabel', '[Person] im Lager', 'mask-token'],
+      ['contact', 'Lager Ⅱ', 'character'],
+      ['kindLabel', T12, 'excerpt'],
+    ] as const) {
+      const r = await withGuide(setField(ANSWERED, field, value));
+      expect(codes(r.out), field).toEqual([`guide.questions[${ANSWERED}].${field} ${code}`]);
+      expect(r.stdout).not.toContain(value);
+      nothingWritten(r.w);
+    }
+    // a question the facts do not answer is written nowhere: not checked
+    const unanswered = await withGuide(
+      setField(UNANSWERED, 'detail', 'Rückruf unter 0171 1234567'),
+    );
+    expect(unanswered.out.errors).toEqual([]);
+    // the arrow analyzr writes stands on the sheets
+    const arrow = await withGuide(setField(ANSWERED, 'subjectLabel', '„Wareneingang“ → „Lager“'));
+    expect(arrow.out.errors).toEqual([]);
+    const csv = await readFile(path.join(arrow.w.ws, arrow.out.answersCsv?.path ?? ''), 'utf8');
+    expect(csv).toContain('„Wareneingang“ → „Lager“');
+  });
+
+  it('needs one record of a clean scan listing the facts file and the guide’s record, and the scan reads it (round 9)', async () => {
+    // changed after the scan: not-scanned
+    const r = await withGuide(() => {}, 'none');
+    await writeScan(r.w.ws, [`interviews/facts/${GOLDEN}.facts.yaml`]);
+    const record = JSON.parse(await readFile(r.guide, 'utf8')) as { questions: unknown[] };
+    await writeFile(r.guide, `${JSON.stringify(record)}\n`);
+    expect(codes((await runFacts(r.w.ws, r.file)).out)).toEqual(['guide not-scanned']);
+    nothingWritten(r.w);
+    // a listed name in an answered question: the scan finds it in the guide's record
+    const named = await withGuide(
+      setField(ANSWERED, 'detail', 'Rückfrage bei Frau Mustermann'),
+      'run',
+    );
+    expect(named.scanned).toMatchObject({
+      clean: false,
+      findings: [{ file: `interviews/guides/${FACTS_GUIDE}.guide.json`, code: 'name' }],
+    });
+    expect(codes(named.out)).toEqual([' not-scanned']);
+    // in a question the facts do not answer: clean
+    const other = await withGuide(
+      setField(UNANSWERED, 'detail', 'Rückfrage bei Frau Mustermann'),
+      'run',
+    );
+    expect(other.scanned).toMatchObject({ clean: true, files: 3 });
+    expect(other.out.errors).toEqual([]);
   });
 
   it('refuses a name the scan finds without its umlauts or split by a mark, in a text and in the project’s name (R7-NAME-DIACRITICS, R7-SPLIT-WORDS)', async () => {

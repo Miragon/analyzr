@@ -133,6 +133,9 @@ describe('the skill interview-facts', () => {
       'Write(./interviews/answers/**)',
       'Edit(./interviews/guides/*.guide.json)',
       'Write(./interviews/guides/*.guide.json)',
+      // the questions a guide's record was made from (round 9, GUIDE-RECORD-UNCHECKED)
+      'Edit(./interviews/questions/**)',
+      'Write(./interviews/questions/**)',
       'Edit(./bundles/**)',
       'Write(./bundles/**)',
     ]);
@@ -181,8 +184,9 @@ describe('the skill interview-facts', () => {
       'SCRIPTS/transcript-prep.mjs scan',
       'SCRIPTS/analyzr-interview.mjs facts',
       'SCRIPTS/analyzr-spec.mjs validate',
-      'SCRIPTS/transcript-prep.mjs scan',
+      // (the drafts' scan after plan --write: it reads the keys that wrote, round 9)
       'SCRIPTS/analyzr-spec.mjs plan',
+      'SCRIPTS/transcript-prep.mjs scan',
       'SCRIPTS/analyzr-spec.mjs bundle',
       'SCRIPTS/analyzr-read.mjs preview',
     ]);
@@ -289,9 +293,25 @@ describe('the skill interview-facts', () => {
     expect(step5.indexOf('and end the turn', asked)).toBeGreaterThan(asked);
     expect(asked).toBeLessThan(step5.indexOf('node SCRIPTS/analyzr-interview.mjs facts'));
     const step6 = flat(section('Step 6: Drafts as told (optional)'));
-    expect(step6).toContain(
-      "on a scan finding or the scan's `warnings`, as in step 5, before `plan`",
+    // the scan after the yes and plan --write: it reads the drafts and the keys that wrote
+    // (round 9, KEY-UNSCANNED), and a finding ends the turn before the bundle
+    const write = step6.indexOf(
+      'After the yes, run the same `plan` with `--write`, then scan the folder',
     );
+    expect(write).toBeGreaterThan(
+      step6.indexOf('Sollen die Entwürfe diese Schlüssel bekommen?“; end the turn'),
+    );
+    expect(step6.indexOf('node SCRIPTS/transcript-prep.mjs scan')).toBeGreaterThan(write);
+    expect(step6).toContain(
+      "It scans the drafts and the system's keys in `keymap.json` that `plan --write` wrote",
+    );
+    expect(step6).toContain("On a scan finding or the scan's `warnings`, as in step 5");
+    expect(
+      step6.indexOf(
+        'In den Schlüsseln der Entwürfe in `keymap.json` steht ein Wort aus der Namensliste.',
+      ),
+    ).toBeLessThan(step6.indexOf('node SCRIPTS/analyzr-spec.mjs bundle'));
+    expect(step6).toContain('`keys-not-scanned`: scan the folder again after every `plan --write`');
   });
 
   it('says what --replace removed, and how a later plan takes the prefix (SPEC-3, SPEC-4)', () => {

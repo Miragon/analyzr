@@ -599,8 +599,18 @@ an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:in
   as `character` and name the position. A text longer than the bundle writes (a name 200
   characters, a documentation 2,000, a note 500) is refused as `text-truncated`: shorten it.
   A process's or task's name and documentation and the labels along a flow are read as one
-  text; the system's name and the scope (`--system`, `--scope[0]`, …) are checked the same way
-  and for contact data: name the system after the source (`images`), never after a person.
+  text; the system's name, the scope and the keys (`--system`, `--scope[0]`, `key[<spec>]`) are
+  checked the same way and for contact data: name the system after the source (`images`), never
+  after a person. There, the specs you wrote and the system's keys in `keymap.json` also need a
+  clean scan against the role file's names (`not-scanned`, `keys-not-scanned`): after
+  `plan --write`, and again after every change of a spec or the key map, run
+  `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.
+  A finding names the file and the code `name`, never the word: say „In `<file>` steht ein Wort
+  aus der Namensliste; welches, sagt das Skript nicht. Schau bitte nach und sag mir, was ich
+  ändern soll.“ and end the turn. A converter's code is read as well: a literal in it that holds
+  8 or more words in a row of a transcript, or a mask token as the transcript writes it, is
+  refused (its output is not compared: a converter reads the export, never writes what an
+  interview said).
 - `not-as-told`: the system `interview` and the keys `interview/…` take the interview drafts
   only; plan and bundle any other spec in the system of its path (`images`, …).
 - `workspace`: the spec folder lies outside `--workspace`; plan and bundle it with the workspace

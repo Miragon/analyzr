@@ -119,8 +119,13 @@ name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` 
   only after the consultant looked at it and said „ja“ (no name left, the interviewee agreed
   to an evaluation with an AI assistant).
 - `scan` looks for the role file's names in a facts file or a spec folder (values, keys,
-  comments, the path) and, when clean, records the file's current sha256 in
-  `interviews/scans/<12 hex>.scan.json`, with the role file it scanned against. A finding names
+  comments, the path; a name also across any non-letters, spaced letter by letter or in lower
+  case) and, when clean, records the file's current sha256 in
+  `interviews/scans/<12 hex>.scan.json`, with the role file it scanned against. With a facts
+  file it also scans the project's name in `analyzr-workspace.json` and the record of the guide
+  the facts answer; with a spec folder the systems of `keymap.json` whose last plan was that
+  folder (their slug, keys and scope, listed as `keymap.json#<system>`): scan a spec folder after
+  `plan --write`. A finding names
   the file and a code, never the word. After a change of the role file, `prep` and `scan` delete
   the earlier records: scan again before `facts` and `bundle`. Its `warnings` (`part-short`,
   `label-name-unclear`, each an entry of the role file) name names it cannot find alone.
@@ -152,22 +157,26 @@ facts` then checks, and refuses with a field path and a code, never a value:
 
 - a record of a clean `scan` of the file's current bytes and of `analyzr-workspace.json`, whose
   project's name the summary names and the scan of a facts file scans (`not-scanned`, for the
-  workspace file at `project.name`; checked first);
+  workspace file at `project.name`; checked first), and with `guide` one record listing both the
+  file and the guide's record (`guide` `not-scanned`);
 - every citation: a prepared transcript `interviews/<sourceId>/` (`unknown-source`), a segment
   it has (`unknown-segment`) and did not omit (`omitted-segment`); `sources` lists exactly the
   sources cited (`unlisted-source`, `uncited-source`);
 - every answer id among the questions of the guide's record, of the workspace's project
-  (`unknown-question`, `guide-not-found`, `guide-other-project`);
+  (`unknown-question`, `guide-not-found`, `guide-other-project`), and the strings of the record
+  the summary and the answer sheet write for the answered questions
+  (`guide.questions[<id>].<field>`), in the closed alphabet and checked like a text below;
 - every text, the roles and names included, the project's name (`project.name`, in the closed
   alphabet too) and the file's name (`(file name)`): no e-mail address, phone number or IBAN, also
-  with the separators people type (`0171_1234567`, `lager(at)…`, dots in an IBAN; `contact-data`),
-  no mask token of the prepared transcripts (`[Person]`, `[Telefon]`, a role in brackets, also
-  `[Per-son]` or `[Per son]`: `mask-token`), and no eight or more words in a row of a segment of
-  any prepared transcript that was not omitted, compared after case folding with punctuation and
-  diacritics dropped and `ae`, `oe`, `ue`, `ss` read as `ä`, `ö`, `ü`, `ß`, and once more with a
-  word split by a hyphen, a dot, an apostrophe, an underscore or a middle dot read joined
-  (square brackets too: a copy in brackets is an excerpt as well; a segment's own mask tokens are
-  no words), as `excerpt`, naming the segment of a source the file cites.
+  with the separators people type (`0171_1234567`, `0171 / 1234567`, `lager(at)…`, `<at>`, `ät`,
+  `punkt`, dots in an IBAN; `contact-data`), no mask token of the prepared transcripts
+  (`[Person]`, `[Telefon]`, a role in brackets, also `[Per-son]` or `[Per son]`: `mask-token`),
+  both also across the texts the summary writes in a row, and no eight or more words in a row of
+  a segment of any prepared transcript that was not omitted, compared as streams of letters and
+  digits (case, diacritics, punctuation, spaces and every `e` dropped, a letter written twice as
+  one, so `ä`, `ae` and `a`, `ß` and `ss`, `å` and `aa` alike, however the words are split,
+  joined, hyphenated or bracketed; a segment's own mask tokens are no words), as `excerpt`,
+  naming the segment of a source the file cites.
 
 It writes `interviews/sheets/<name>.md`, the interviewee's „Zusammenfassung zum Gegenlesen“
 (German, „du“, roles only: per process „Auslöser“, „Schritte“, „Ergebnisse“, „Übergaben“,
@@ -187,15 +196,19 @@ Drafts of the processes as told are `analyzr-spec/1` specs (`analyzr-spec.md`) w
 `specs/<YYYY-MM-DD>-interview/`, one per process (`source.externalPath` the process's name, so a
 second interview about it revises the same draft, merged), planned in the system `interview`
 with the prefix `interview` (keys `interview/…`). `analyzr-spec.mjs bundle` checks them as
-`facts` checks the facts (a clean scan of every spec, `from` naming prepared transcripts, every
-string in the closed alphabet and within what the bundle writes, `text-truncated` otherwise, no
-contact data, mask token or excerpt in a string or in an id of its BPMN, nor across a process's
-or node's name and documentation or the labels along a flow, read as one text) and declares them
+`facts` checks the facts (a clean scan of every spec and of the system's keys as they stand in
+`keymap.json`, `keys-not-scanned` otherwise, `from` naming prepared transcripts, every string in
+the closed alphabet and within what the bundle writes, `text-truncated` otherwise, no contact
+data, mask token or excerpt in a string, a key or an id of its BPMN, nor across the strings the
+BPMN draws next to each other: a process's or node's name and documentation, a call's target,
+the labels along a flow) and declares them
 `as-told` in the manifest; in the system `interview` and at keys `interview/…` it takes nothing
 else (`not-as-told`), and the drafts take no `--scope`, `--strip`, `--exclude` or `--inventory`
 (`option`). Any other spec the agent wrote is compared with the prepared transcripts as well
-(`transcript-leak`: the closed alphabet, no cut text, no mask token or excerpt; the system's
-words and the scope also for contact data); the bundle writes every such spec as checked.
+(`transcript-leak`: a clean scan of each spec and of the system's keys, the closed alphabet, no
+cut text, no mask token or excerpt; the system's words, the scope and the keys also for contact
+data; a converter's code for excerpts and mask tokens as the transcripts write them, its output
+unchecked); the bundle writes every such spec as checked.
 
 ## Facts example
 

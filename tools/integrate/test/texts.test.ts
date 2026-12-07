@@ -218,9 +218,22 @@ describe('the generated texts', () => {
     expect(paragraph).toContain(
       'A text longer than the bundle writes (a name 200 characters, a documentation 2,000, a note 500) is refused as `text-truncated`: shorten it.',
     );
-    // round 8: the strings read in a row, the system and the scope checked
+    // round 8: the strings read in a row, the system and the scope checked; round 9: the keys,
+    // the scan of the specs and the keys, a converter's code
     expect(paragraph).toContain(
-      "A process's or task's name and documentation and the labels along a flow are read as one text; the system's name and the scope (`--system`, `--scope[0]`, …) are checked the same way and for contact data",
+      "A process's or task's name and documentation and the labels along a flow are read as one text; the system's name, the scope and the keys (`--system`, `--scope[0]`, `key[<spec>]`) are checked the same way and for contact data",
+    );
+    expect(paragraph).toContain(
+      'There, the specs you wrote and the system\'s keys in `keymap.json` also need a clean scan against the role file\'s names (`not-scanned`, `keys-not-scanned`): after `plan --write`, and again after every change of a spec or the key map, run `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.',
+    );
+    expect(paragraph).toContain(
+      'Schau bitte nach und sag mir, was ich ändern soll.“ and end the turn.',
+    );
+    expect(paragraph).toContain(
+      "A converter's code is read as well: a literal in it that holds 8 or more words in a row of a transcript, or a mask token as the transcript writes it, is refused",
+    );
+    expect(text(startPromptFile('integrate-landscape'))).toContain(
+      '(liegen im Workspace vorbereitete Interviews, scanne ich sie und die Schlüssel vorher mit `transcript-prep.mjs scan`)',
     );
     expect(paragraph).toContain(
       'A placeholder in square brackets such as `[Nummer]` is a mask token there, even when the picture shows it: write it without brackets („Bestellnummer“).',

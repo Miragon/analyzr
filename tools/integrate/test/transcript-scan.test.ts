@@ -4,12 +4,14 @@
 // of the agent's words is a listed name), with the masker's matcher (so every form `prep` masks
 // is found), the record interviews/scans/<12 hex>.scan.json of a clean scan, the warnings about
 // names it cannot see, and its refusals.
+import { createHash } from 'node:crypto';
 import { link, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { keymapSystemDigest, keymapSystemValueDigest } from '../src/scan-record.ts';
 import { buildTerms, TermIndex } from '../src/transcript/names.ts';
 import {
   commentNamesIn,
@@ -32,6 +34,7 @@ import {
   type TranscriptWorkspace,
 } from './transcript-support.ts';
 
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const fixtureRoles = roles(FIXTURE_ROLES);
 const holds = nameCheck(new TermIndex(buildTerms(fixtureRoles).terms), fixtureRoles);
 
@@ -596,6 +599,61 @@ describe('scan (the CLI)', () => {
       files: MAX_SCAN_FILES + 1,
     });
   });
+
+  it('reads the systems of keymap.json a scanned spec folder planned last: a listed name in a key, the slug or the scope is found, a clean system listed at its digest (round 9, KEY-UNSCANNED, R8-LIMIT-SYSTEM-NAME)', async () => {
+    const { w, specs, spec } = await setup();
+    const keymap = path.join(w.ws, 'keymap.json');
+    const write = (systems: Record<string, unknown>) =>
+      writeFile(keymap, `${JSON.stringify({ format: 'analyzr-keymap/1', systems }, null, 2)}\n`);
+    const system = (
+      key: string,
+      scope: string[] | null = null,
+      folder = '2026-10-27-interview',
+    ) => ({
+      rule: { strip: null, prefix: null },
+      scope,
+      exclude: [],
+      lastExport: `specs/${folder}`,
+      entries: [{ key, externalId: null, externalPath: 'Inventur' }],
+    });
+    // the folder's system, and another folder's (not read: no bundle of this folder writes it)
+    await write({ bilder: system('inventur'), andere: system('jana-beispiel', null, 'andere') });
+    const r = await scan(w, specs);
+    expect(r.json, r.stdout + r.stderr).toMatchObject({ clean: true, files: 2 });
+    const listed = (
+      JSON.parse(await readFile(String(r.json['record']), 'utf8')) as {
+        files: { path: string; sha256: string }[];
+      }
+    ).files;
+    expect(listed).toEqual([
+      {
+        path: 'specs/2026-10-27-interview/inventur.spec.yaml',
+        sha256: sha256(await readFile(spec)),
+      },
+      { path: 'keymap.json#bilder', sha256: keymapSystemDigest(await readFile(keymap), 'bilder') },
+    ]);
+    // the digest binds the system's value, not its bytes' spacing or key order
+    expect(listed[1]?.sha256).toBe(keymapSystemValueDigest('bilder', system('inventur')));
+    for (const systems of [
+      { bilder: system('inventur-jana-beispiel') },
+      { bilder: system('vertrieb/erika-mustermann') },
+      { bilder: system('inventur', ['Lager/Jana Beispiel']) },
+      { 'jana-beispiel': system('inventur') },
+      { bilder: system('inventur'), 'max-mustermann': system('x') },
+    ]) {
+      await write(systems);
+      const found = await scan(w, specs);
+      expect(found.json, JSON.stringify(systems)).toMatchObject({
+        clean: false,
+        findings: [{ file: 'keymap.json', code: 'name' }],
+      });
+      expect(secretsIn(found.stdout + found.stderr)).toEqual([]);
+    }
+    // (no record but the clean one's)
+    expect(await readdir(path.join(w.interviews, 'scans'))).toEqual([
+      path.basename(String(r.json['record'])),
+    ]);
+  });
 });
 
 describe('names written with what the fold drops, as rendered, and in Latin lookalikes (round 6)', () => {
@@ -757,5 +815,104 @@ speakers:
       clean: true,
       files: 1,
     });
+  });
+});
+
+describe('names across any separator, in lower case and with å as aa (round 9, NAME-SCAN-MISSES)', () => {
+  const found = (text: string) => namesIn({ steps: [{ text }] }, holds);
+  const ROLES = `format: analyzr-roles/1
+speakers:
+  "Petra Klein":
+    role: Einkauf
+  "Åsa Ångström":
+    role: Versand
+  "Bjørn Løvstad":
+    role: Disposition
+`;
+  const other = roles(ROLES);
+  const holdsOther = nameCheck(new TermIndex(buildTerms(other).terms), other);
+  const foundOther = (text: string) => namesIn({ steps: [{ text }] }, holdsOther);
+
+  it('reads a name across any run of non-letters, hyphenated before a break or a space, and letter-spaced', () => {
+    for (const text of [
+      'Rückfrage bei Muster- mann.',
+      'Rückfrage bei Muster-\nmann.',
+      'Rückfrage bei Muster -\n mann.',
+      'Rückfrage bei Muster‐ mann.',
+      ...['*', '+', '|', '~', '=', '°', '§', '(', ')', '[', ']', '{', '/', '#', '1'].map(
+        (c) => `Rückfrage bei Muster${c}mann.`,
+      ),
+      'Rückfrage bei M u s t e r m a n n.',
+      'Rückfrage bei M-u-s-t-e-r-m-a-n-n.',
+      'Rückfrage bei M. u. s. t. e. r. m. a. n. n.',
+      'Rückfrage bei m u s t e r m a n n.',
+      'Rückfrage bei J a n a.',
+      'Rückfrage bei Jana Bei- spiel.',
+      'Rückfrage bei Erika-Muster-mann.',
+      "Rückfrage bei Muster*mann's Team.",
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+  });
+
+  it('finds a name part in lower case, and a name and a path in lower case', () => {
+    for (const text of [
+      'rückfrage bei erika mustermann',
+      'rückfrage bei mustermann',
+      'interview/erika-mustermann',
+      'rückfrage bei jana',
+      'das sagt beispiel',
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+  });
+
+  it('keeps an ordinary German word in lower case where it is also a name part', () => {
+    for (const text of ['Ein klein wenig mehr.', 'Die kleine Palette.', 'Das ist klein.']) {
+      expect(foundOther(text), text).toBe(false);
+    }
+    for (const text of ['Rückfrage bei Klein.', 'Rückfrage bei KLEIN.', 'Rückfrage bei Kl-ein.']) {
+      expect(foundOther(text), text).toBe(true);
+    }
+  });
+
+  it('reads å as aa and ø as oe (RING-A-FOLD)', () => {
+    for (const text of [
+      'Rückfrage bei Aangstrom.',
+      'Rückfrage bei Asa Angstrom.',
+      'Rückfrage bei Aasa.',
+      'Rückfrage bei Bjoern Loevstad.',
+      'Rückfrage bei Lovstad.',
+      'aangstrom-notizen',
+    ]) {
+      expect(foundOther(text), text).toBe(true);
+    }
+  });
+
+  it('keeps what is no name split by a separator: a comma, a noun position, abbreviations', () => {
+    for (const text of [
+      'Ja, na gut.',
+      'Zum Bei-spiel die Rampe.',
+      'Das gilt z. B. für die Rampe, d. h. für Tor 3.',
+      'Die Muster-Palette und der Mann am Tor.',
+      'Muster und Mann.',
+      'Bei Spiel 2 kommt der Ball.',
+    ]) {
+      expect(found(text), text).toBe(false);
+    }
+  });
+
+  it('stays linear on hostile text of 2 MB (letter-spaced near misses, runs of one letter)', async () => {
+    for (const [what, text] of [
+      ['letter-spaced near misses', 'M u s t e r m a n '.repeat(110_000)],
+      ['a run of one letter', 'a'.repeat(2_000_000)],
+      ['spaced a', 'a '.repeat(1_000_000)],
+      ['abab', 'ab'.repeat(1_000_000)],
+      ['spaced ab', 'a b '.repeat(500_000)],
+      ['hyphenated prefixes', 'Muster-'.repeat(280_000)],
+      ['marks between letters', 'M*u*s*t*e*r*m*a*'.repeat(120_000)],
+    ] as const) {
+      await within(5_000, () => found(text), what);
+    }
   });
 });

@@ -108,3 +108,91 @@ export function readScanRecord(name: string, bytes: Uint8Array): ScanRecord | nu
     ? { roles: value['roles'], files }
     : null;
 }
+
+/** The key map below the workspace, which `analyzr-spec plan --write` writes. */
+const KEYMAP = 'keymap.json';
+
+/**
+ * A record's entry for one system of the key map (round 9 of the review of M6 S6 step 4,
+ * KEY-UNSCANNED and R8-LIMIT-SYSTEM-NAME): `keymap.json#<system>`, with {@link keymapSystemDigest}
+ * as its sha256. The bundle writes the system's slug, its keys and its scope into the manifest,
+ * so `scan` reads them with the specs of a folder the system last planned and lists the entry
+ * when they are clean; the bundle requires it at the system's current digest.
+ */
+export const keymapEntryPath = (system: string): string => `${KEYMAP}#${system}`;
+
+/**
+ * The system `system` of a key map's bytes as JSON (`null` when there is none or the bytes are no
+ * key map), the value `scan` reads and the digest binds.
+ */
+export function keymapSystemOf(bytes: Uint8Array, system: string): unknown {
+  const text = decodeUtf8(bytes);
+  if (text === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const systems = (value as { systems?: unknown } | null)?.systems;
+  if (typeof systems !== 'object' || systems === null || Array.isArray(systems)) return null;
+  if (!Object.hasOwn(systems, system)) return null;
+  return (systems as Record<string, unknown>)[system] ?? null;
+}
+
+/** The sha256 of the system's slug and its value in the key map ({@link keymapSystemOf}), or `null`. */
+export function keymapSystemDigest(bytes: Uint8Array, system: string): string | null {
+  const value = keymapSystemOf(bytes, system);
+  return value === null ? null : keymapSystemValueDigest(system, value);
+}
+
+/**
+ * The sha256 of a system's slug and its value (as read from the key map's JSON, or the parsed key
+ * map's system the bundle plans with), over JSON with every object's keys sorted, so the order
+ * of the fields never counts.
+ */
+export function keymapSystemValueDigest(system: string, value: unknown): string {
+  return createHash('sha256')
+    .update(canonical([system, value]), 'utf8')
+    .digest('hex');
+}
+
+/** `value` as JSON with every object's keys sorted (no field `undefined`). */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(',')}]`;
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * The systems of a key map's bytes whose `lastExport` is one of `marks` (`spec/bundle.ts`
+ * `specFolderMark`), sorted by slug, each with its value: the bytes are parsed once, however many
+ * folders a scan names.
+ */
+export function keymapSystemsOf(
+  bytes: Uint8Array,
+  marks: ReadonlySet<string>,
+): { system: string; value: unknown }[] {
+  const text = decodeUtf8(bytes);
+  if (text === null) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const systems = (value as { systems?: unknown } | null)?.systems;
+  if (typeof systems !== 'object' || systems === null || Array.isArray(systems)) return [];
+  return Object.entries(systems as Record<string, unknown>)
+    .filter(([, v]) => {
+      const mark = (v as { lastExport?: unknown } | null)?.lastExport;
+      return typeof mark === 'string' && marks.has(mark);
+    })
+    .map(([system, v]) => ({ system, value: v }))
+    .sort((a, b) => (a.system < b.system ? -1 : a.system > b.system ? 1 : 0));
+}

@@ -108,6 +108,165 @@ export const allCaps = (word: string): boolean =>
 /** Address titles: never a name part; masking step 4 replaces a title with the name after it. */
 export const TITLE_WORDS: readonly string[] = ['herr', 'herrn', 'frau', 'hr', 'fr', 'dr', 'prof'];
 
+/**
+ * Ordinary German words written in lower case that are also names or name parts (round 9 of the
+ * review of M6 S6 step 4): adjectives, adverbs, verbs and function words („klein“, „lang“, „schön“,
+ * „schon“, „bar“, „ernst“, „frank“, „will“, „nur“, „max“ …), each also by its plain spelling, so
+ * „Schön“ (plain „schon“) and „Bär“ (plain „bar“) are common. Nouns are not listed: German writes
+ * them with a capital, so a lower-case „mustermann“ or „fischer“ is no ordinary word. A closed
+ * list: `scan` finds a listed name part written in lower case unless it is one of these
+ * (`names.ts` `TermIndex`, option `lowerParts`), which keep the capitalised-only rule in prose; a
+ * common part written in lower case stays unfound there (a limit the reference names).
+ */
+const COMMON_WORD_LIST: readonly string[] = [
+  // adjectives and adverbs that are surnames or given names
+  'alt',
+  'arm',
+  'bald',
+  'bar',
+  'bitter',
+  'blank',
+  'bloß',
+  'böse',
+  'braun',
+  'breit',
+  'dick',
+  'dunkel',
+  'dürr',
+  'ehrlich',
+  'ernst',
+  'fein',
+  'fest',
+  'frank',
+  'frei',
+  'frey',
+  'frisch',
+  'froh',
+  'fröhlich',
+  'fromm',
+  'früh',
+  'ganz',
+  'gerade',
+  'gern',
+  'gerne',
+  'groß',
+  'gut',
+  'hart',
+  'heil',
+  'hell',
+  'herb',
+  'hoch',
+  'hübsch',
+  'jung',
+  'kalt',
+  'keck',
+  'klar',
+  'klein',
+  'kluge',
+  'klug',
+  'krause',
+  'kraus',
+  'kühn',
+  'kurz',
+  'kurze',
+  'lang',
+  'lange',
+  'langsam',
+  'laut',
+  'lieb',
+  'link',
+  'mild',
+  'munter',
+  'nett',
+  'neu',
+  'rasch',
+  'recht',
+  'reich',
+  'rein',
+  'rot',
+  'roth',
+  'rund',
+  'sauer',
+  'scharf',
+  'schlicht',
+  'schmal',
+  'schnell',
+  'schön',
+  'schwarz',
+  'selig',
+  'sicher',
+  'spät',
+  'stark',
+  'steil',
+  'still',
+  'stolz',
+  'streng',
+  'süß',
+  'tief',
+  'treu',
+  'voll',
+  'wach',
+  'warm',
+  'weise',
+  'weiß',
+  'weit',
+  'wild',
+  'wirth',
+  'blau',
+  'edel',
+  'grau',
+  'grün',
+  'heiß',
+  'kahl',
+  'krumm',
+  'lieber',
+  'lustig',
+  'sanft',
+  'zart',
+  // adverbs, verbs and function words a name may equal, also by its plain spelling
+  'auch',
+  'also',
+  'dann',
+  'denn',
+  'doch',
+  'eben',
+  'fast',
+  'hin',
+  'immer',
+  'kann',
+  'mal',
+  'mehr',
+  'muss',
+  'nie',
+  'noch',
+  'nur',
+  'oft',
+  'schon',
+  'sehr',
+  'so',
+  'viel',
+  'wahr',
+  'weil',
+  'will',
+  'wohl',
+  // the abbreviations „max.“ and „min.“, and „rosa“ (a colour)
+  'max',
+  'min',
+  'rosa',
+];
+
+/** {@link COMMON_WORD_LIST} by both keys of each word ({@link nameKey} and {@link plainKey}). */
+let commonWords: ReadonlySet<string> | null = null;
+
+/**
+ * Whether a name part is an ordinary German word in lower case ({@link COMMON_WORD_LIST}), by either
+ * of its keys: „Klein“, „Schön“ (plain „schon“), „Bär“ (plain „bar“), „Ernst“; not „Mustermann“.
+ */
+export function isCommonWord(word: string): boolean {
+  commonWords ??= new Set(COMMON_WORD_LIST.flatMap((w) => [nameKey(w), plainKey(w)]));
+  return commonWords.has(nameKey(word)) || commonWords.has(plainKey(word));
+}
+
 /** Name particles: never a name part on their own (`von`, `van`, `de` …). */
 export const PARTICLES: readonly string[] = [
   'von',

@@ -202,7 +202,7 @@ mask: [Projekt Falke]
 /** `text` masked with the role file `yaml` (default: the fixtures'). */
 export function masked(text: string, yaml = FIXTURE_ROLES): string {
   const r = roles(yaml);
-  const spans = new Masker(buildTerms(r, text).terms).mask(text);
+  const spans = new Masker(buildTerms(r, text).terms, { plainStrong: true }).mask(text);
   let out = '';
   let at = 0;
   for (const s of spans) {

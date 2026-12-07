@@ -91,6 +91,35 @@ async function withinBudget(
 }
 
 /**
+ * Expects what `run` costs beyond `baseline` (the same work without what is pinned, run right
+ * before it, both by `stopwatch`) under `budget`, on the fastest of up to three tries (a try four
+ * budgets over is final), and returns `run`'s result (round 9 of the review of step 4, G): the
+ * suites running beside it slow both alike, so the difference stays what the pinned part costs,
+ * where a pin on the whole run missed its budget under load (5,192 ms against 5,000).
+ */
+async function beyondBaseline<T>(
+  budget: number,
+  run: () => Promise<T>,
+  baseline: () => Promise<unknown>,
+  what: string,
+): Promise<T> {
+  let best = Number.POSITIVE_INFINITY;
+  let result: T | undefined;
+  for (let i = 0; i < 3 && best >= budget; i++) {
+    const readBase = stopwatch();
+    await baseline();
+    const base = readBase();
+    const read = stopwatch();
+    result = await run();
+    const ms = read() - base;
+    best = Math.min(best, ms);
+    if (ms >= 4 * budget) break;
+  }
+  expect(best, what).toBeLessThan(budget);
+  return result as T;
+}
+
+/**
  * Runs `fn` in process and expects it done within `budget` (the fastest of up to three tries, by
  * `stopwatch`; a try four budgets over is final), and returns its result.
  */
@@ -867,10 +896,13 @@ describe('many scan targets in a deep folder cost one walk per folder (round 6, 
     const deep = await deepWorkspace(1_000, MAX_SCAN_FILES, 'format: analyzr-interview-facts/1\n');
     const facts = path.dirname(deep.targets[0] ?? '');
     // alone about 0.5 s, the most of it resolving the roots and the folder (each a lookup per
-    // folder of the depth); the old code walked the whole depth several times per target
-    const scanned = await within(
+    // folder of the depth); the old code walked the whole depth several times per target. What
+    // the depth adds, against the same 500 targets in interviews/facts/ itself (round 9, G)
+    const shallow = await deepWorkspace(0, MAX_SCAN_FILES, 'format: analyzr-interview-facts/1\n');
+    const scanned = await beyondBaseline(
       5_000,
       () => runScan(deep.ws, deep.targets, holds),
+      () => runScan(shallow.ws, shallow.targets, holds),
       'runScan of 500 targets',
     );
     expect(scanned.findings).toEqual([]);
@@ -881,7 +913,6 @@ describe('many scan targets in a deep folder cost one walk per folder (round 6, 
     // through the script: what the depth adds to a scan of the 500 (alone well under a second,
     // the roots and the workspace resolved; the old code a minute), relative to a working folder
     // in interviews/facts/ (a short argument list)
-    const shallow = await deepWorkspace(0, MAX_SCAN_FILES, 'format: analyzr-interview-facts/1\n');
     const names = deep.targets.map((t) => path.basename(t));
     const scan = async (w: { ws: string; targets: string[] }) => {
       const r = await script(
@@ -936,8 +967,15 @@ describe('scan targets in the distinct folders of one deep chain cost one lookup
 
   it('in process: 400 targets at levels 601 to 1,000 of one chain (the old code about half a minute)', async () => {
     const chain = await chainWorkspace(1_000, 400);
-    // alone about half a second: the roots resolved once, each folder from the one above it
-    const scanned = await within(5_000, () => runScan(chain.ws, chain.targets, holds), 'runScan');
+    // alone about half a second: the roots resolved once, each folder from the one above it; what
+    // the chain adds, against 400 targets in interviews/facts/ itself (round 9, G)
+    const shallow = await deepWorkspace(0, 400, 'format: analyzr-interview-facts/1\n');
+    const scanned = await beyondBaseline(
+      5_000,
+      () => runScan(chain.ws, chain.targets, holds),
+      () => runScan(shallow.ws, shallow.targets, holds),
+      'runScan',
+    );
     expect(scanned.findings).toEqual([]);
     expect(scanned.files).toHaveLength(401);
   }, 120_000);

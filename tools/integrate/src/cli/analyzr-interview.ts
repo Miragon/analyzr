@@ -34,6 +34,7 @@ import {
   type FactsProblem,
 } from '../interview/facts.ts';
 import { guideRecord, readGuideRecord, renderGuide, type GuideInput } from '../interview/guide.ts';
+import { QUESTION_FIELDS } from '../interview/guide-record.ts';
 import { type CheckedText, ExcerptCheck, leakProblems, maskTokens } from '../interview/leaks.ts';
 import {
   checkNotes,
@@ -58,6 +59,7 @@ import {
   eachPreparedSource,
   INTERVIEWS,
   scannedFor,
+  scannedTogether,
   sha256Of,
 } from '../interview/sources.ts';
 import {
@@ -497,12 +499,16 @@ async function checkAgainstWorkspace(
   ws: Workspace,
   facts: NonNullable<ReturnType<typeof readFacts>['facts']>,
   more: readonly CheckedText[] = [],
+  scanned: { path: string; sha256: string } | null = null,
 ): Promise<{ errors: FactsProblem[]; questions: SheetQuestion[] }> {
   const errors: FactsProblem[] = [];
   let questions: SheetQuestion[] = [];
+  /** The strings of the guide's record the sheets write (round 9, GUIDE-RECORD-UNCHECKED). */
+  const guideTexts: CheckedText[] = [];
   if (facts.guide !== null) {
     const name = `${facts.guide}.guide.json`;
     let text: string | null = null;
+    let sha256 = '';
     try {
       const read = await readPinnedFile(
         ws.dir,
@@ -513,6 +519,7 @@ async function checkAgainstWorkspace(
       );
       // (a record not in UTF-8 is no record: guide-invalid)
       text = decodeUtf8(read.bytes) ?? '';
+      sha256 = read.sha256;
     } catch (err) {
       if (!(err instanceof Refusal && err.code === 'not-found')) throw err;
       errors.push({
@@ -537,7 +544,40 @@ async function checkAgainstWorkspace(
         message: "the guide's record is of another project than the workspace's",
       });
     } else if (record !== null) {
-      questions = record.questions;
+      // the record's strings the sheets write, of the questions the facts answer: scanned with the
+      // facts file in one run (its record lists both), written in the closed alphabet with the
+      // arrow analyzr writes, and checked like the agent's texts below
+      const relRecord = `${INTERVIEWS}/guides/${name}`;
+      if (
+        scanned !== null &&
+        !(await scannedTogether(ws.dir, [scanned, { path: relRecord, sha256 }]))
+      ) {
+        errors.push({
+          path: 'guide',
+          code: 'not-scanned',
+          message: `the sheets write the questions of ${relRecord} that the facts answer, and no record of a clean scan lists it with the facts file's current bytes: run transcript-prep.mjs scan on the facts file again (it scans the guide's record with it)`,
+        });
+      }
+      const answeredIds = new Set(facts.answers.map((a) => a.id));
+      questions = record.questions.map((q) => {
+        if (!answeredIds.has(q.id)) return q;
+        const closed = { ...q };
+        for (const field of QUESTION_FIELDS) {
+          const raw = q[field];
+          if (raw === null) continue;
+          const at = `guide.questions[${q.id}].${field}`;
+          const parts = raw.split('→').map((part) => closedText(part, true));
+          const outside = parts.find((part) => part.text === null)?.outside;
+          if (outside !== undefined) {
+            errors.push({ path: at, code: 'character', message: characterMessage(outside, true) });
+            continue;
+          }
+          const written = parts.map((part) => part.text ?? '').join('→');
+          closed[field] = written;
+          guideTexts.push({ path: at, text: written.replace(/→/gu, ' ') });
+        }
+        return closed;
+      });
       const asked = new Set(questions.map((q) => q.id));
       for (const a of facts.answers) {
         if (!asked.has(a.id)) {
@@ -553,10 +593,11 @@ async function checkAgainstWorkspace(
 
   const citations = citationsOf(facts);
   const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
-  const texts = [...textsOf(facts), ...more];
+  const texts = [...textsOf(facts), ...more, ...guideTexts];
   // (an excerpt that stands in a cited source names its segment there: P3b); each text on its
   // own and the sheet's lists as the interviewee reads them (SHEET-JOIN)
-  const excerpts = new ExcerptCheck(texts, () => wanted, sheetStreams(facts));
+  const streams = sheetStreams(facts);
+  const excerpts = new ExcerptCheck(texts, () => wanted, streams);
   const tokenLists: { tokens: readonly string[] }[] = [];
   const cited = new Map<string, Segments>();
   // every prepared transcript, one at a time, the cited ones first: an excerpt of an uncited
@@ -623,7 +664,7 @@ async function checkAgainstWorkspace(
     }
   });
   // (an excerpt names its segment only for a source the file cites)
-  errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts, wanted));
+  errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts, wanted, streams));
   return { errors, questions };
 }
 
@@ -721,10 +762,15 @@ async function factsCommand(argv: readonly string[]): Promise<void> {
     // and the file's name, which the sheet and the answer sheet carry: its words with `-` and `_`
     // as spaces (the scan checked it for names; round 8, R7-UNCHECKED-ARGS)
     const base = name.slice(0, -'.facts.yaml'.length);
-    const checked = await checkAgainstWorkspace(ws, facts, [
-      { path: 'project.name', text: project.text },
-      { path: FILE_NAME_PATH, text: base.replace(/[-_]+/gu, ' ') },
-    ]);
+    const checked = await checkAgainstWorkspace(
+      ws,
+      facts,
+      [
+        { path: 'project.name', text: project.text },
+        { path: FILE_NAME_PATH, text: base.replace(/[-_]+/gu, ' ') },
+      ],
+      { path: rel, sha256: read.sha256 },
+    );
     if (checked.errors.length > 0) {
       failed(checked.errors);
       return;

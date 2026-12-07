@@ -19,10 +19,12 @@ import {
 import type { PreparedSegment } from '../src/interview/sources.ts';
 import {
   asToldBundleProblems,
+  draftStreams,
   type InterviewSources,
   type PreparedSource,
 } from '../src/spec/as-told.ts';
 import { scanSpecs } from '../src/spec/bundle.ts';
+import { renderSpec } from '../src/spec/render.ts';
 import { isOwnSourceId } from '../src/transcript/format.ts';
 
 import { asToldSpec, asToldWorkspace } from './as-told-support.ts';
@@ -309,6 +311,130 @@ describe('the strings a reader reads next to each other (round 8, R7-DRAFT-JOIN)
         ]),
       ),
     ).toEqual([]);
+  });
+
+  // round 9 (R7-DRAFT-JOIN, C): the streams are what the renderer draws
+  it('reads a call by its target, through calls in a chain, and a pool with the process’ name and documentation', async () => {
+    expect(
+      await problemsOf(
+        yaml([
+          '    name: Wareneingang',
+          lane,
+          '    nodes:',
+          '      - { source: s, type: start, name: Lkw da, lane: a }',
+          '      - { source: c, type: call, target: Wir prüfen die Ware, lane: a }',
+          '      - { source: e, type: end, name: an der Rampe, lane: a }',
+          '    flows: [{ from: s, to: c }, { from: c, to: e, name: direkt }]',
+        ]),
+      ),
+    ).toEqual([['processes[0].nodes[1].target', 'excerpt', 'src-1#T2']]);
+    expect(
+      await problemsOf(
+        yaml([
+          '    name: Wir prüfen die Ware',
+          '    pool: Wareneingang Lager',
+          '    documentation: direkt an der Rampe.',
+          lane,
+          '    nodes: [{ source: s, type: start, name: Lkw da, lane: a }]',
+        ]),
+      ),
+    ).toEqual([['processes[0].name', 'excerpt', 'src-1#T2']]);
+    expect(
+      await problemsOf(
+        yaml(
+          [
+            '    name: Wareneingang',
+            '    pool: Wir prüfen die',
+            lane,
+            '    nodes: [{ source: s, type: start, name: Lkw da, lane: a }]',
+          ],
+          [
+            'participants: [{ source: x, name: an der Rampe }]',
+            'messageFlows: [{ from: p, to: x, name: Ware direkt }]',
+          ],
+        ),
+      ),
+    ).toEqual([['processes[0].pool', 'excerpt', 'src-1#T2']]);
+  });
+
+  it('reads contact data and mask tokens across the strings drawn in a row (CONTACT-ACROSS-PIECES)', async () => {
+    expect(
+      await problemsOf(
+        yaml([
+          '    name: Wareneingang',
+          lane,
+          '    nodes:',
+          '      - { source: s, type: start, name: Rückruf unter 0171, documentation: 1234567 beim Lager, lane: a }',
+          '      - { source: t, type: task, name: "son] prüft", lane: a }',
+          '      - { source: e, type: end, name: Erledigt, lane: a }',
+          '    flows: [{ from: s, to: t, name: "[Per" }, { from: t, to: e }]',
+        ]),
+      ),
+    ).toEqual([
+      ['processes[0].nodes[0].name', 'contact-data', undefined],
+      ['processes[0].nodes[0].name', 'mask-token', undefined],
+    ]);
+  });
+
+  it('puts every string the renderer writes into a stream with the strings drawn next to it', async () => {
+    const text = yaml(
+      [
+        '    name: Wareneingang',
+        '    pool: Lager Nord',
+        '    documentation: Der Ablauf am Tor.',
+        '    lanes: [{ source: a, name: Lager }, { source: b, name: Büro }]',
+        '    dataStores: [{ source: d, name: Bestandsliste }]',
+        '    nodes:',
+        '      - { source: s, type: start, name: Lkw da, documentation: Am Tor 3., lane: a, trigger: message, message: Avis }',
+        '      - { source: t, type: task, name: Ware prüfen, documentation: Sichtprüfung., lane: a, reads: [d], writes: [d] }',
+        '      - { source: c, type: call, target: Einlagerung, documentation: Siehe dort., lane: b }',
+        '      - { source: g, type: event, direction: throw, trigger: signal, signal: Fertig, name: Gemeldet, lane: b }',
+        '      - { source: e, type: end, name: Erledigt, lane: b }',
+        '    flows: [{ from: s, to: t, name: sofort }, { from: t, to: c, name: geprüft }, { from: c, to: g }, { from: g, to: e }]',
+      ],
+      [
+        'participants: [{ source: x, name: Spedition }]',
+        'messageFlows: [{ from: x, to: s, name: Avis senden }]',
+      ],
+    );
+    const w = await asToldWorkspace();
+    await w.write('j', 'wareneingang.spec.yaml', text);
+    const spec = (await scanSpecs(w.folder('j'))).specs[0]?.spec;
+    if (spec === undefined || spec === null) throw new Error('no spec');
+    const valueAt = (at: string): unknown =>
+      at
+        .split(/\.|(?=\[)/u)
+        .reduce<unknown>(
+          (v, part) =>
+            v === null || v === undefined
+              ? undefined
+              : part.startsWith('[')
+                ? (v as unknown[])[Number(part.slice(1, -1))]
+                : (v as Record<string, unknown>)[part],
+          spec,
+        );
+    const pieces = new Set(
+      draftStreams(spec, (at) => {
+        const v = valueAt(at);
+        return typeof v === 'string' && v !== '' ? { path: at, text: v } : null;
+      }).flatMap((s) => s.map((p) => p.text)),
+    );
+    const { xml } = await renderSpec(spec, { key: 'interview/wareneingang' });
+    const unescape = (t: string): string =>
+      t
+        .replace(/&lt;/gu, '<')
+        .replace(/&gt;/gu, '>')
+        .replace(/&quot;/gu, '"')
+        .replace(/&apos;/gu, "'")
+        .replace(/&amp;/gu, '&');
+    const drawn = [
+      ...[...xml.matchAll(/ name="([^"]*)"/gu)].map((m) => unescape(m[1] as string)),
+      ...[...xml.matchAll(/<bpmn:documentation>([^<]*)<\/bpmn:documentation>/gu)].map((m) =>
+        unescape(m[1] as string),
+      ),
+    ].filter((t) => t !== '' && t !== '__targetRef_placeholder');
+    expect(drawn.length).toBeGreaterThan(15);
+    expect(drawn.filter((t) => !pieces.has(t))).toEqual([]);
   });
 });
 

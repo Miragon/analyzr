@@ -1159,3 +1159,65 @@ speakers:
     }
   });
 });
+
+describe('the second key in prep only in a strong name position (round 9, P1-PLAINKEY-OVERMASK)', () => {
+  const yaml = `format: analyzr-roles/1
+speakers:
+  "Jürgen Müller":
+    role: Versand
+  "Tobias Schütz":
+    role: Lager
+names:
+  - { name: Petra Schön, role: Einkauf }
+  - { name: Kai Bär, role: Pforte }
+  - { name: Uwe Gräf, role: Fuhrpark }
+`;
+
+  it('keeps an ordinary word that matches a listed part by plainKey only (t20, t20b)', () => {
+    for (const text of [
+      'Der Schutz der Ware geht vor.',
+      'Schon am Vortag kommt das Avis.',
+      'An der Bar im Pausenraum wird nicht gezählt.',
+      'Graf und Gräfin sind nur Spitznamen der Stapler.',
+    ]) {
+      expect(masked(text, yaml), text).toBe(text);
+    }
+  });
+
+  it('replaces the same word in a strong position: after a title, or next to a part of the same name', () => {
+    for (const [text, expected] of [
+      ['Jurgen Muller kommt.', '[Versand] kommt.'],
+      ['Tobias Schutz kommt.', '[Lager] kommt.'],
+      ['Herr Schutz kommt.', '[Lager] kommt.'],
+      ['Frau Dr. Schon kommt.', '[Einkauf] kommt.'],
+      ['Schutz Tobias kommt.', '[Lager] kommt.'],
+      ['Kai Bar kommt.', '[Pforte] kommt.'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+    }
+    // by the exact key a part is replaced as before
+    expect(masked('Der Schütz kommt.', yaml)).toBe('Der [Lager] kommt.');
+    expect(masked('Bär bestellt.', yaml)).toBe('[Pforte] bestellt.');
+  });
+
+  it('leaves the scan on both keys: it fails closed on agent text', () => {
+    for (const text of ['Der Schutz der Ware geht vor.', 'An der Bar.', 'Jurgen Muller kommt.']) {
+      expect(scanHolds(yaml, text), text).toBe(true);
+    }
+  });
+
+  it('reads å as aa in prep as well (RING-A-FOLD)', () => {
+    const nordic = `format: analyzr-roles/1
+speakers:
+  "Åsa Ångström":
+    role: Versand
+`;
+    for (const [text, expected] of [
+      ['Aasa Aangstrom kommt.', '[Versand] kommt.'],
+      ['Frau Aangström kommt.', '[Versand] kommt.'],
+      ['Åsa Ångström kommt.', '[Versand] kommt.'],
+    ] as const) {
+      expect(masked(text, nordic), text).toBe(expected);
+    }
+  });
+});

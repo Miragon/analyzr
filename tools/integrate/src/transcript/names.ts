@@ -40,6 +40,15 @@
  *   side or bracket is masked too, or it names a place only, so none of its words is) gives
  *   `label-name-unclear` (all warnings name the entry by index, never the word).
  *
+ * Round 9 of the review of step 4: `prep` matches a name part of one word by its `plainKey` alone
+ * only in a strong name position (`plainStrong`: after a title such as „Herr“ or „Dr.“, or next
+ * to a word of the same entry), so „Schutz“, „Schon“ or „Bar“ stay words while „Herr Schutz“ is
+ * masked (P1); the exact key masks as before. `scan` keeps both keys everywhere and reads parts
+ * in lower case too unless they are common words (`lowerParts`, `labels.ts` `isCommonWord`), and
+ * {@link SpelledNames} reads a name across any run of non-letters, hyphenated before a break or
+ * spaced letter by letter („Muster- mann“, „Muster*mann“, „M u s t e r m a n n“). `aa` folds as
+ * `a` beside the umlauts' spellings (`../alphabet.ts`), so „Aangstrom“ is „Ångström“.
+ *
  * Pure, no I/O.
  */
 import { unaccented } from '../alphabet.ts';
@@ -48,6 +57,7 @@ import {
   allCaps,
   cleanLabel,
   GENERIC_WORDS,
+  isCommonWord,
   isFunctionWord,
   isOneWordName,
   isPlace,
@@ -89,6 +99,11 @@ export interface Term {
   part: boolean;
   /** A given name in some entry: replaced in a noun position too. */
   given: boolean;
+  /**
+   * A part that is an ordinary German word in lower case (`labels.ts` `isCommonWord`: „Klein“,
+   * „Schön“): `scan` matches it with a capital only, as `prep` does every part (round 9).
+   */
+  common: boolean;
   /** Characters, for the longest-first order. */
   length: number;
 }
@@ -125,6 +140,7 @@ function fullTerm(text: string, token: string, kind: TermKind, entry: string): T
     entries: [entry],
     part: false,
     given: false,
+    common: false,
     length: text.length,
   };
 }
@@ -144,6 +160,7 @@ const partTerm = (part: string, given: boolean, token: string, entry: string): T
   entries: [entry],
   part: true,
   given,
+  common: isCommonWord(part),
   length: part.length,
 });
 
@@ -700,18 +717,40 @@ function withoutGenitive(key: string): string | null {
   return null;
 }
 
+/** How a {@link TermIndex} matches (see its constructor). */
+export interface TermIndexOptions {
+  /** Name parts match in any case (the role check: a role „erika“ holds a name too). */
+  anyCase?: boolean;
+  /**
+   * `prep` (round 9 of the review of step 4, P1-PLAINKEY-OVERMASK): a term of one word that
+   * matches a word by `plainKey` only („Schutz“ for „Schütz“, „Bar“ for „Bär“) matches only in a
+   * strong name position ({@link TermIndex.strongAt}); by `nameKey` it matches as before.
+   */
+  plainStrong?: boolean;
+  /**
+   * `scan` (round 9, NAME-SCAN-MISSES): a name part also matches written in lower case
+   * („mustermann“), unless it is an ordinary German word (`Term.common`: „klein“, „schön“).
+   */
+  lowerParts?: boolean;
+}
+
 /** The terms indexed by their first word. */
 export class TermIndex {
   private readonly byFirst = new Map<string, Term[]>();
   /** Each term's place in `terms` (ties of a length and a position keep the file's order). */
   private readonly order = new Map<Term, number>();
   readonly terms: readonly Term[];
-  /** Name parts match in any case (the role check: a role „erika“ holds a name too). */
   private readonly anyCase: boolean;
+  private readonly plainStrong: boolean;
+  private readonly lowerParts: boolean;
+  /** Per entry (`speakers[0]`): the keys (`nameKey`, `plainKey`) of the words of its names. */
+  private readonly entryKeys = new Map<string, Set<string>>();
 
-  constructor(terms: readonly Term[], options: { anyCase?: boolean } = {}) {
+  constructor(terms: readonly Term[], options: TermIndexOptions = {}) {
     this.terms = terms;
     this.anyCase = options.anyCase === true;
+    this.plainStrong = options.plainStrong === true;
+    this.lowerParts = options.lowerParts === true;
     terms.forEach((t, i) => this.order.set(t, i));
     for (const t of terms) {
       // (by both keys of its first word: a word of the text is looked up by both)
@@ -719,6 +758,12 @@ export class TermIndex {
         const list = this.byFirst.get(key) ?? [];
         list.push(t);
         this.byFirst.set(key, list);
+      }
+      if (t.kind !== 'names') continue;
+      for (const e of t.entries) {
+        const keys = this.entryKeys.get(e) ?? new Set<string>();
+        for (const k of [...t.words, ...t.plain]) keys.add(k);
+        this.entryKeys.set(e, keys);
       }
     }
   }
@@ -746,11 +791,19 @@ export class TermIndex {
         for (const t of list) {
           if (tried.has(t)) continue;
           tried.add(t);
-          const end = this.matchAt(t, text, words, i);
-          if (end === null) continue;
+          const match = this.matchAt(t, text, words, i);
+          if (match === null) continue;
           if (t.part && nounAt(t, text, words, i)) continue;
           if (t.part && abbreviationAt(text, words, i)) continue;
-          candidates.push({ start: w.start, end, term: t });
+          if (
+            this.plainStrong &&
+            match.plainOnly &&
+            t.words.length === 1 &&
+            !this.strongAt(t, text, words, i)
+          ) {
+            continue;
+          }
+          candidates.push({ start: w.start, end: match.end, term: t });
         }
       }
     });
@@ -771,18 +824,60 @@ export class TermIndex {
     return out.sort((a, b) => a.start - b.start);
   }
 
-  private wordMatches(t: Term, k: number, value: string, last: boolean): boolean {
-    const key = nameKeyOf(value);
-    const plain = plainKeyOf(value);
-    const same =
-      key === t.words[k] ||
-      plain === t.plain[k] ||
-      (last && (withoutGenitive(key) === t.words[k] || withoutGenitive(plain) === t.plain[k]));
-    return same && (t.mode === 'ci' || this.anyCase || nameCased(value));
+  /**
+   * A strong name position for the word at `i` (round 9, P1-PLAINKEY-OVERMASK): right after a
+   * title („Herr Schutz“, „Frau Dr. Bar“), or directly next to another word of a name of the same
+   * entry, by either key and written with a capital, joined by a space or a hyphen („Tobias
+   * Schutz“, „Schutz, Tobias“ is not: a comma stands between). Looks at the two neighbours only.
+   */
+  strongAt(t: Term, text: string, words: readonly Word[], i: number): boolean {
+    const w = words[i] as Word;
+    const prev = words[i - 1];
+    if (
+      prev !== undefined &&
+      TITLE_WORDS.includes(nameKeyOf(prev.value)) &&
+      /^\.?\s{1,2}$/u.test(text.slice(prev.end, w.start))
+    ) {
+      return true;
+    }
+    for (const j of [i - 1, i + 1]) {
+      const n = words[j];
+      if (n === undefined || !nameCased(n.value)) continue;
+      const sep = j < i ? text.slice(n.end, w.start) : text.slice(w.end, n.start);
+      if (!LIGHT.test(sep) || sep.length > 3) continue;
+      const keys = [nameKeyOf(n.value), plainKeyOf(n.value)];
+      if (t.entries.some((e) => keys.some((k) => this.entryKeys.get(e)?.has(k) === true))) {
+        return true;
+      }
+    }
+    return false;
   }
 
-  private matchAt(t: Term, text: string, words: readonly Word[], i: number): number | null {
+  /** 0: no match; 1: by `nameKey`; 2: by `plainKey` only. */
+  private wordMatches(t: Term, k: number, value: string, last: boolean): 0 | 1 | 2 {
+    const key = nameKeyOf(value);
+    const byKey = key === t.words[k] || (last && withoutGenitive(key) === t.words[k]);
+    if (!byKey) {
+      const plain = plainKeyOf(value);
+      if (plain !== t.plain[k] && !(last && withoutGenitive(plain) === t.plain[k])) return 0;
+    }
+    const cased =
+      t.mode === 'ci' ||
+      this.anyCase ||
+      nameCased(value) ||
+      (this.lowerParts && t.part && !t.common);
+    if (!cased) return 0;
+    return byKey ? 1 : 2;
+  }
+
+  private matchAt(
+    t: Term,
+    text: string,
+    words: readonly Word[],
+    i: number,
+  ): { end: number; plainOnly: boolean } | null {
     const n = t.words.length;
+    let plainOnly = false;
     for (let k = 0; k < n; k++) {
       const w = words[i + k];
       if (w === undefined) return null;
@@ -793,10 +888,15 @@ export class TermIndex {
           return null;
         }
       }
-      if (!this.wordMatches(t, k, w.value, k === n - 1)) return null;
+      const how = this.wordMatches(t, k, w.value, k === n - 1);
+      if (how === 0) return null;
+      if (how === 2) plainOnly = true;
     }
     const end = (words[i + n - 1] as Word).end;
-    return t.tail !== '' && text.startsWith(t.tail, end) ? end + t.tail.length : end;
+    return {
+      end: t.tail !== '' && text.startsWith(t.tail, end) ? end + t.tail.length : end,
+      plainOnly,
+    };
   }
 }
 
@@ -865,20 +965,149 @@ class JoinedNames {
     return false;
   }
 
-  /** The walk from run `i` (`spelled`: an `e` after `a`, `o` or `u` dropped across the runs). */
+  /** The walk from run `i` (`spelled`: an `e` after `a`, `o` or `u`, an `a` after `a` dropped across the runs). */
   private walk(root: TrieNode, runs: readonly string[], i: number, spelled: boolean): boolean {
     let node: TrieNode | undefined = root;
     let previous = '';
     for (let j = i; j < runs.length; j++) {
       for (const c of runs[j] as string) {
+        // (as {@link plainFold}'s pass: an `e` after `a`, `o`, `u` and an `a` after `a` that
+        // was kept; round 9 adds `aa`)
         const dropped =
-          spelled && c === 'e' && (previous === 'a' || previous === 'o' || previous === 'u');
-        previous = c;
+          spelled &&
+          ((c === 'e' && (previous === 'a' || previous === 'o' || previous === 'u')) ||
+            (c === 'a' && previous === 'a'));
+        previous = dropped ? '' : c;
         if (dropped) continue;
         node = node.next.get(c);
         if (node === undefined) return false;
       }
       if (node.end) return true;
+    }
+    return false;
+  }
+}
+
+/** A node of {@link SpelledNames}' tries: the next letters, and how a name ending here matches. */
+interface SpellNode {
+  next: Map<string, SpellNode>;
+  /** The terms whose letters (or with a genitive `s`) end here. */
+  terms: Term[];
+}
+
+/** Hyphens and dashes (with U+00AD, which `../fold.ts` `visibles` reads as nothing or a space). */
+const DASH_RUN =
+  /^[\s\u00ad\u2010-\u2015\u2212-]*[\u00ad\u2010-\u2015\u2212-][\s\u00ad\u2010-\u2015\u2212-]*$/u;
+/** A run of letters and their marks. */
+const LETTER_RUN = /[\p{L}\p{M}]+/gu;
+/** Most characters between two single letters that letter spacing puts there („M u s“, „M - u“). */
+const SPACING_CHARS = 3;
+
+/**
+ * The terms of a role file read across the separators a writer puts into a word (round 9 of the
+ * review of step 4, NAME-SCAN-MISSES): a term matches two or more consecutive letter runs of a
+ * prose text whose keys in a row (`nameKey`, or `plainKey`, run by run) are its words' keys in a
+ * row, also with a genitive `s`, starting at a run's start and ending at a run's end, when each
+ * separator between the runs is one a reader reads a word across: any run of characters without a
+ * blank („Muster*mann“, „Muster|mann“, „Muster(mann“, „Muster°mann“, „Muster.mann“), a run of
+ * blanks with a hyphen or dash in it (a word hyphenated before a line break or a space,
+ * „Muster-\nmann“, „Muster- mann“), or, between two runs of one letter each, up to
+ * {@link SPACING_CHARS} characters of any kind (letter spacing: „M u s t e r m a n n“,
+ * „M-u-s-t-e-r-m-a-n-n“). A name part matches written with a capital only when it is an ordinary
+ * German word (`Term.common`), else in any case, as `scan`'s prose (`TermIndexOptions`
+ * `lowerParts`); a term of one run is the prose matcher's ({@link TermIndex.find}), with its
+ * rules for nouns and „Max.“. Boolean; linear in the text for a role file: from each run the walk
+ * follows a trie, at most the longest term's letters.
+ */
+export class SpelledNames {
+  private readonly byKey: SpellNode = { next: new Map(), terms: [] };
+  private readonly byPlain: SpellNode = { next: new Map(), terms: [] };
+
+  constructor(terms: readonly Term[]) {
+    for (const t of terms) {
+      this.insert(this.byKey, t.words.join(''), t);
+      this.insert(this.byPlain, t.plain.join(''), t);
+    }
+  }
+
+  private insert(root: SpellNode, letters: string, term: Term): void {
+    if (letters === '') return;
+    for (const word of [letters, `${letters}s`]) {
+      let node = root;
+      for (const c of word) {
+        let next = node.next.get(c);
+        if (next === undefined) {
+          next = { next: new Map(), terms: [] };
+          node.next.set(c, next);
+        }
+        node = next;
+      }
+      if (!node.terms.includes(term)) node.terms.push(term);
+    }
+  }
+
+  /** Whether `text` (prose) holds a term spelled across two or more of its runs. */
+  holds(text: string): boolean {
+    if (this.byKey.next.size === 0) return false;
+    const runs: { start: number; end: number; value: string }[] = [];
+    for (const m of text.matchAll(LETTER_RUN)) {
+      runs.push({ start: m.index, end: m.index + m[0].length, value: m[0] });
+    }
+    // (per gap after run i: whether a reader reads the word on across it)
+    const joins = new Uint8Array(runs.length);
+    for (let i = 0; i + 1 < runs.length; i++) {
+      const a = runs[i] as { end: number; value: string };
+      const b = runs[i + 1] as { start: number; value: string };
+      const sep = text.slice(a.end, b.start);
+      const single = [...a.value].length === 1 && [...b.value].length === 1;
+      joins[i] =
+        !/\s/u.test(sep) || DASH_RUN.test(sep) || (single && sep.length <= SPACING_CHARS) ? 1 : 0;
+    }
+    const keys = runs.map((r) => nameKeyOf(r.value));
+    const plains = runs.map((r) => plainKeyOf(r.value));
+    /** A name part spelled from run `i` stays in a noun position („Zum Bei-spiel“), as in prose. */
+    let words: Word[] | null = null;
+    let wordAt: Map<number, number> | null = null;
+    const accepts = (t: Term, i: number, capital: boolean): boolean => {
+      if (!t.part) return true;
+      if (t.common && !capital) return false;
+      words ??= wordsOf(text);
+      wordAt ??= new Map(words.map((w, k) => [w.start, k]));
+      const k = wordAt.get((runs[i] as { start: number }).start);
+      return k === undefined || !nounAt(t, text, words, k);
+    };
+    for (let i = 0; i + 1 < runs.length; i++) {
+      if (joins[i] === 0) continue;
+      const capital = nameCased((runs[i] as { value: string }).value);
+      for (const root of [this.byKey, this.byPlain]) {
+        if (
+          this.walk(root, root === this.byKey ? keys : plains, joins, i, (t) =>
+            accepts(t, i, capital),
+          )
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** The walk from run `i` across the joined gaps; a match spans two runs or more. */
+  private walk(
+    root: SpellNode,
+    keys: readonly string[],
+    joins: Uint8Array,
+    i: number,
+    accepts: (t: Term) => boolean,
+  ): boolean {
+    let node: SpellNode | undefined = root;
+    for (let j = i; j < keys.length; j++) {
+      for (const c of keys[j] as string) {
+        node = node.next.get(c);
+        if (node === undefined) return false;
+      }
+      if (j > i && node.terms.some(accepts)) return true;
+      if (joins[j] === 0) return false;
     }
     return false;
   }

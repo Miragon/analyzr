@@ -871,8 +871,9 @@ describe('the bundled scripts, copied away from node_modules', () => {
     expect(unscanned).toEqual(await node(source, bundle('unscanned'), { cwd: w.ws }));
     sweep(unscanned, 'unscanned');
     // the real scan with the bundled transcript-prep, then the bundle
+    // (the drafts and the system's keys plan --write wrote: keymap.json#interview, round 9)
     const scan = await transcriptPrep(['scan', '--workspace', w.ws, folder], { script: prep });
-    expect(scan.json, scan.stdout).toMatchObject({ clean: true, files: 2 });
+    expect(scan.json, scan.stdout).toMatchObject({ clean: true, files: 3 });
     const a = await node(spec, bundle('bundled'), { cwd: w.ws });
     expect(a, a.stderr).toMatchObject({ code: 0, stderr: '' });
     const b = await node(source, bundle('source'), { cwd: w.ws });

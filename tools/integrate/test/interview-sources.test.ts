@@ -1266,3 +1266,208 @@ describe('the leak checks of round 8 (R7-SPLIT-WORDS, R7-CONTACT-ASCII, R7-CONTA
     }
   }, 120_000);
 });
+
+describe('the excerpt check over letter-and-digit streams (round 9, B)', () => {
+  const RUN = 'Die Kartons gehen jeden Morgen um sieben Uhr raus, dann zählt Frau Schäfer nach.';
+  const found = (text: string, segments: readonly string[] = [RUN]): string | null => {
+    const c = new ExcerptCheck([{ path: 'p', text }]);
+    c.visit(source(segments));
+    return c.found.get('p') ?? null;
+  };
+
+  it('finds a copy however the agent splits, joins, hyphenates or punctuates its words', () => {
+    for (const text of [
+      'Die Kartons gehen jeden Morgen um sieben Uhr raus',
+      'DieKartonsgehenjedenMorgenumsiebenUhrraus',
+      'Die Kar-tons ge-hen je-den Mor-gen um sie-ben Uhr raus',
+      'Die Kar-\ntons gehen jeden Mor- gen um sieben Uhr raus',
+      'Die Kartons | gehen jeden * Morgen um (sieben) Uhr raus',
+      'D i e K a r t o n s g e h e n j e d e n M o r g e n u m s i e b e n U h r r a u s',
+      'die kartons gehen jeden morgen um sieben uhr raus',
+      'dann zaehlt Frau Schaefer nach, die Kartons gehen jeden Morgen um sieben Uhr raus',
+      'Morgen um sieben Uhr raus, dann zahlt Frau Schafer nach',
+    ]) {
+      expect(found(text), text).toBe('src-ab12#T1');
+    }
+    // numbers as the agent writes them, a split umlaut, ß and å as the transcript does not
+    const segment = 'Wir haben 25.000 Paletten im Jahr bei Herrn Großmann in Åsgard umgeschlagen.';
+    for (const text of [
+      'Wir haben 25000 Paletten im Jahr bei Herrn Grossmann in Aasgard umgeschlagen',
+      'Wir haben 25 000 Paletten im Jahr bei Herrn Großmann in Asgard umgeschlagen',
+      'Wir haben 25.000 Paletten im Jahr bei Herrn Gross-mann in Åsgard umgeschlagen',
+    ]) {
+      expect(found(text, [segment]), text).toBe('src-ab12#T1');
+    }
+  });
+
+  it('lets the first letter of the first word differ, nothing else', () => {
+    expect(found('Sie Kartons gehen jeden Morgen um sieben Uhr raus')).toBe('src-ab12#T1');
+    expect(found('Die Kartons gehen jeden Morgen um siebon Uhr raus')).toBeNull();
+    expect(found('Die Kartons gehen jeden Morgen um sieben')).toBeNull();
+  });
+
+  it('no prefix of the agent breaks a match: the fold of a piece stands in the fold of any text holding it', () => {
+    const copy = 'ee Kartons gehen jeden Morgen um sieben Uhr raus';
+    const segments = [
+      'Ee Kartons gehen jeden Morgen um sieben Uhr raus',
+      'Aa aussen Uhr ssss ist es',
+    ];
+    const prefixes = [
+      '',
+      'a',
+      'e',
+      'k',
+      'ä',
+      'ae',
+      'aa',
+      'å',
+      'ß',
+      's',
+      'ss',
+      'u',
+      'ü',
+      '1',
+      'ee',
+      'eee',
+      'Ä',
+    ];
+    for (const prefix of prefixes) {
+      for (const joiner of ['', ' ', '-', '\n']) {
+        const text = `${prefix}${joiner}${copy}`;
+        expect(found(text, segments), JSON.stringify(text)).toBe('src-ab12#T1');
+      }
+    }
+    // and none breaks a run whose first word repeats a letter at its start or after its end
+    const doubled = 'Aaron sagt die Kartons gehen jeden Morgen raus Sonntags';
+    for (const prefix of prefixes) {
+      expect(found(`${prefix}${doubled}`, [doubled]), prefix).toBe('src-ab12#T1');
+      expect(found(`${prefix}${doubled}s`, [doubled]), prefix).toBe('src-ab12#T1');
+    }
+  });
+
+  it('keeps the agent’s texts apart: no run reaches from one text into another', () => {
+    const c = new ExcerptCheck([
+      { path: 'a', text: 'Die Kartons gehen jeden' },
+      { path: 'b', text: 'Morgen um sieben Uhr raus' },
+    ]);
+    c.visit(source([RUN]));
+    expect([...c.found]).toEqual([]);
+  });
+
+  it('stays linear with bounded memory at the largest input on both sides and on hostile streams (P3)', async () => {
+    const MiB = 1024 * 1024;
+    const A = 'die kartons gehen jeden morgen um sieben uhr raus und dann wird gezählt'.split(' ');
+    const B = 'wir prüfen am abend die bestände im lager halle zwei bevor der fahrer kommt'.split(
+      ' ',
+    );
+    const prose = (words: readonly string[], bytes: number, seed: number): string => {
+      const out: string[] = [];
+      for (let n = 0, i = seed; n < bytes; i++) {
+        const w = `${words[(i * 7 + (i >> 3)) % words.length] as string}${i % 13}`;
+        out.push(w);
+        n += w.length + 1;
+      }
+      return out.join(' ');
+    };
+    // the agent's side: a facts file's texts (1 MiB) and the sheet's streams over them again
+    const texts = Array.from({ length: 1024 }, (_, i) => ({
+      path: `t${i}`,
+      text: prose(A, 1024, i),
+    }));
+    const streams = [texts.map((t) => ({ path: t.path, text: t.text }))];
+    // the transcript's side: the largest prepared transcript (64 MiB) of one segment repeated
+    const segment = prose(B, MiB, 7);
+    const largest = source(Array.from({ length: 64 }, () => segment));
+    // (alone about 0.4 s to build and 5 s to walk)
+    await within(
+      60_000,
+      () => {
+        const c = new ExcerptCheck(texts, undefined, streams);
+        c.visit(largest);
+        expect(c.found.size).toBe(0);
+      },
+      'largest',
+    );
+    for (const [what, agent, transcript] of [
+      ['aaaa against a a a', 'a'.repeat(2 * MiB), 'a '.repeat(4 * MiB)],
+      ['abab against a a a', 'ab'.repeat(MiB), 'a '.repeat(4 * MiB)],
+      ['abab against ab ab', 'ab'.repeat(MiB), 'ab '.repeat(3 * MiB)],
+      ['a b a b against aaaa', 'a b '.repeat(MiB / 2), 'a'.repeat(8 * MiB)],
+      ['prose against abab', prose(A, 2 * MiB, 3), 'ab'.repeat(4 * MiB)],
+    ] as const) {
+      // (alone each under a second)
+      await within(
+        10_000,
+        () => {
+          const c = new ExcerptCheck([{ path: 'p', text: agent }]);
+          c.visit(source([transcript]));
+          return c;
+        },
+        what,
+      );
+    }
+    // every window a hit, in 40,000 texts: each state is entered once
+    const many = Array.from({ length: 40_000 }, (_, i) => ({
+      path: `m${i}`,
+      text: Array.from(
+        { length: 10 },
+        (_, k) => `${A[(i + k) % A.length] as string}${i}x${k}`,
+      ).join(' '),
+    }));
+    await within(
+      20_000,
+      () => {
+        const c = new ExcerptCheck(many);
+        c.visit(source([many.map((t) => t.text).join(' ')]));
+        expect(c.found.size).toBe(many.length);
+      },
+      'every window a hit',
+    );
+  }, 300_000);
+});
+
+describe('contact data people type with spaced separators and disguised marks (round 9, F, R7-CONTACT-ASCII)', () => {
+  it('reads every run between digit groups without a letter, digit or + as a separator', () => {
+    for (const text of [
+      'Rückruf 0171 / 1234567',
+      'Rückruf 0171 _ 1234567',
+      'Rückruf (0171) 1234567',
+      'Rückruf 0171 ... 1234567',
+      'Rückruf 0171 // 123 45 67',
+      'Rückruf 089 | 12345678',
+      'Rückruf +49 / 171 / 1234567',
+    ]) {
+      expect(contactDataIn(text), text).toContain('phone');
+    }
+    expect(contactDataIn('IBAN DE89 / 3704 / 0044 / 0532 / 0130 / 00')).toContain('iban');
+  });
+
+  it('reads an e-mail address with @ and . wrapped in brackets, quotes, dashes or underscores, and ät, punkt', () => {
+    for (const text of [
+      'paula.krause<at>nordwind.example',
+      'paula.krause (ät) nordwind (.) example',
+      'paula.krause[ät]nordwind.example',
+      'paula.krause-at-nordwind.example',
+      'paula.krause_at_nordwind.example',
+      'paula.krause "at" nordwind.example',
+      'paula.krause (@) nordwind.example',
+      'paula punkt krause ät nordwind punkt example',
+      'paula.krause [at] nordwind <dot> example',
+    ]) {
+      expect(contactDataIn(text), text).toEqual(['email']);
+    }
+  });
+
+  it('keeps dates, times, counts and lists of short numbers', () => {
+    for (const text of [
+      'Am 27.10.2026 um 10:30 Uhr',
+      'Tore 01, 02, 03 und 04',
+      'Wir haben 25.000 Paletten, 4.000 Plätze',
+      'Die Schicht startet 6:00 bis 14:00, 3 Leute',
+      'Zählung am Punkt 3 punkt 4',
+      'Er kommt at home an.',
+    ]) {
+      expect(contactDataIn(text), text).toEqual([]);
+    }
+  });
+});

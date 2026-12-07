@@ -2577,8 +2577,9 @@ describe("the integrate plugin's interview-facts path against the server: transc
     await writeFile(inWs(FACTS), facts(guide.ids));
     const scan = await plugin('transcript-prep.mjs', ['scan', '--workspace', ws(), inWs(FACTS)]);
     expect(scan, scan.stdout).toMatchObject({ code: 0, stderr: '' });
-    // (the facts file and the workspace file, whose project's name the sheet writes: round 8)
-    expect(json<{ clean: boolean; files: number }>(scan)).toMatchObject({ clean: true, files: 2 });
+    // (the facts file, the workspace file, whose project's name the sheet writes: round 8, and
+    // the guide's record, whose questions it writes: round 9)
+    expect(json<{ clean: boolean; files: number }>(scan)).toMatchObject({ clean: true, files: 3 });
     const r = await plugin('analyzr-interview.mjs', ['facts', inWs(FACTS), '--workspace', ws()]);
     expect(r, r.stdout + r.stderr).toMatchObject({ code: 0, stderr: '' });
     const out = json<FactsOut>(r);
@@ -2703,13 +2704,14 @@ describe("the integrate plugin's interview-facts path against the server: transc
       counts: Record<string, number>;
       files: { modelKey: string; trust?: { class: string; reasons: string[] } }[];
     };
-    /** Steps 6.3 and 6.4 for one interview's folder: validate, scan, plan, bundle, preview. */
+    /**
+     * Steps 6.3 and 6.4 for one interview's folder: validate, plan, plan --write, scan (the drafts
+     * and the keys plan --write wrote, round 9), bundle, preview.
+     */
     const draftsOf = async (day: string, first: boolean) => {
       const specs = folder(day);
       const valid = await plugin('analyzr-spec.mjs', ['validate', specs]);
       expect(valid, valid.stdout).toMatchObject({ code: 0, stderr: '' });
-      const scan = await plugin('transcript-prep.mjs', ['scan', '--workspace', ws(), specs]);
-      expect(json<{ clean: boolean }>(scan).clean, scan.stdout).toBe(true);
       const plan = [
         'plan',
         specs,
@@ -2724,6 +2726,8 @@ describe("the integrate plugin's interview-facts path against the server: transc
       // after the consultant's yes to the keys
       const confirmed = await plugin('analyzr-spec.mjs', [...plan, '--write']);
       expect(confirmed, confirmed.stderr).toMatchObject({ code: 0, stderr: '' });
+      const scan = await plugin('transcript-prep.mjs', ['scan', '--workspace', ws(), specs]);
+      expect(json<{ clean: boolean }>(scan).clean, scan.stdout).toBe(true);
       const bundled = await plugin('analyzr-spec.mjs', [
         'bundle',
         specs,

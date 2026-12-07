@@ -537,7 +537,7 @@ export function prepare(input: PrepInput): PrepOutcome {
   }
   if (turns.length === 0) throw new Refusal('empty', 'the file holds no text');
   const { terms, warnings: termWarnings } = buildTerms(roles, turns.map((t) => t.text).join('\n'));
-  const masker = new Masker(terms);
+  const masker = new Masker(terms, { plainStrong: true });
   const omitEntries = roles.omit.get(input.sourceId) ?? [];
   const { segments, segmentation } = segmentTurns(
     turns,

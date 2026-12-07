@@ -7404,15 +7404,10 @@ split by a mark) and the texts that went unchecked.
   the scan's name check, which also reads the joined reading below, takes about 1.7 times as long
   (0.38 s, 0.22 s before). Tests: `transcript-names.test.ts` (the B2-fold limit now
   masked), `transcript-scan.test.ts`, `interview-facts.test.ts` through `scan`. Old code: clean.
-- **R7-SPLIT-WORDS**: both sides of the excerpt check are also read joined (`joined` in
-  `leaks.ts`): letters across a run of marks between them (`-`, `·`, `'`, `’`, `_`, `.`), a hyphen
-  and a line break, digit groups across `.` and `,` and a space before three digits; the index
-  (texts and streams) and the transcript walk read both. A bracketed run compares with the mask
-  tokens by its letters and digits alone (`[Per-son]`, `[Per son]`). The scan reads each reading
-  also with those marks dropped, and an identifier by a name's letters in a row across its runs
-  (`JoinedNames`, one trie per key: „jana-bei-spiel“, `2026-10-27-Muster-mann.facts.yaml`). Tests in
-  `interview-sources.test.ts`, `interview-facts.test.ts`, `transcript-scan.test.ts`. Old code:
-  passed.
+- **R7-SPLIT-WORDS**: words split by a mark were read joined on both sides of the excerpt check
+  and in the scan (readings that round 9 replaced by the letter-and-digit streams and
+  `SpelledNames`; a bracketed run's letters-only comparison with the mask tokens and `JoinedNames`
+  for identifiers stay). Old code: passed.
 - **R7-DRAFT-JOIN**: a draft is read as a reader reads its BPMN (`draftStreams` in `as-told.ts`, as
   `sheetStreams` for the sheet): a process's and a node's name with its documentation, each flow
   as a chain of labels in flow order (its source's label, its name, its target's label, then on
@@ -7463,6 +7458,140 @@ split by a mark) and the texts that went unchecked.
   is fine, since only the agent's text is closed; a picture bundle's system is not checked for
   names (the bundle never reads the role file, D7, and a picture's specs are not name-scanned),
   nor its inventory's strings; a flow chain follows the first branch out of a node only.
+
+**Round 9 of the review** (commits "fix(integrate): S6 step 4 review round 9" and "chore(integrate):
+plugin 0.1.7 after review round 9", still 0.1.7; each regression test fails on the round-8 code
+`f90aedb`, the non-regression pins named below pass there; integrate 1,019 (991) plus 1
+skipped, 41 files). The last full round. Its threat model (the lead's decision of 2026-12-07):
+structural comparisons that close a whole class in linear time with negligible over-refusal
+replace readings of single spellings; every string that leaves the workspace in the interview
+context is read by the checks; the natural forms are always caught (verbatim, case, `ä`/`ae`/`a`,
+`ö`/`oe`/`o`, `ü`/`ue`/`u`, `ß`/`ss`, accents, `å`/`aa`, hyphenation, also before a line break or
+a space, the common phone, e-mail and IBAN spellings, also with spaced separators such as `0171 /
+1234567`, and natural keys, slugs and file names such as `interview/erika-mustermann`); no
+regression, and P1 above everything. Deliberate obfuscation that remains is a limit, listed at
+the end.
+
+- **P1-PLAINKEY-OVERMASK** (A): round 8's second key masked ordinary words in `prep` („Der Schutz
+  der Ware“ for a listed „Schütz“, „Schon“, „Bar“, „Graf“). `prep`'s masker now takes a match of
+  a one-word term by `plainKey` alone only in a strong name position (`plainStrong` in
+  `names.ts`): after a title (`TITLE_WORDS`: Herr, Frau, Hr., Fr., Dr., Prof., a dot and up to two
+  blanks between) or next to a capitalised word of the same entry (a light gap of three characters
+  at most). The exact key masks as before, `emailNames` reads only it in `prep`, and the scan keeps
+  both keys everywhere (P2 on agent text). Tests: `transcript-names.test.ts`. Old code: „Der
+  [Lager] der Ware geht vor.“; pins (pass on the old code): the strong positions still masked, the
+  scan still finding both keys. `PREP_OUTPUTS` unchanged.
+- **R7-SPLIT-WORDS** (B): the excerpt check compares letter-and-digit streams. `streamChars` folds
+  one code point at a time (after `fold.ts` `folded`): anything that is no letter or digit is
+  dropped, a letter is written unaccented and lower case (`ä` as `a`, `ß` as `ss`, `ł` as `l`),
+  every `e` is dropped (so `ä`, `ae` and `a` alike without reading two characters together), and a
+  character equal to the one before is written once (`ss`, `ß`; `aa`, `å`). The fold is
+  context-free, so the fold of a piece stands in the fold of any text that holds it: no split,
+  join, hyphen, bracket, digit grouping or prefix of the agent's can shift or hide a match. The
+  agent's texts and the sheet's or draft's streams go into one suffix automaton (`automaton.ts`:
+  typed arrays, one separator between streams, a dense root table); a transcript's stream is walked
+  once with matching statistics; a run of 8 words is a hit when an agent stream holds the run's
+  stream without its first character (the first letter of the first word may differ: „Und“,
+  „und“) and that holds at least `MIN_EXCERPT_CHARS` (8) characters. A hit names every text that
+  holds the run through the suffix-link subtree, each state entered once per cited source's visit
+  and once for all others (40,000 texts all hit: linear); a run of a stream belongs to the first of
+  the agent's texts at or after its start. Timings (Node 24, this VM): 64 MiB of transcript against
+  1 MiB of texts plus their streams about 0.4 s to build and 5 to 6 s to walk (pinned within the
+  test's budget); no-hit prose 8 MiB in 0.9 s, 32 MiB in 3.5 s; hostile inputs of 2 MiB on both
+  sides (`aaaa`, `abab`, `a a a`, `ab ab`, near-miss sentences, umlaut spellings, digit groups)
+  build in 24 to 468 ms and walk in at most 0.37 s. Tests: `interview-sources.test.ts`. Old code:
+  „DieKartonsgehenjedenMorgenumsiebenUhrraus“ and every agent prefix shift not found; pins: the
+  first-letter rule, texts kept apart, linearity.
+- **R7-DRAFT-JOIN, CONTACT-ACROSS-PIECES** (C): `draftStreams` follows what `render.ts` draws: a
+  call by its `target` (its `name` is not drawn), a process by its pool or name, each node's label
+  with its documentation, a data association's node and store, a message or signal event with its
+  message's or signal's name, a lane with its first node, each flow as a chain of labels through
+  calls, a message flow with its ends. A test renders a spec and requires every label and
+  documentation of the XML to stand in a stream (old code: eight drawn strings in none, among
+  them a lane, a store and a call's target). Contact data and mask tokens are also read over each
+  joined stream of a draft and of the sheet (`sheetStreams`), named under the stream's first
+  string when no string holds them alone. Tests: `spec-as-told.test.ts`,
+  `interview-facts.test.ts`. Old code: not found.
+- **NAME-SCAN-MISSES, RING-A-FOLD** (D): the scan reads a name across any run of non-letters
+  (`SpelledNames` in `names.ts`: two tries over each term's keys, a run joining the next across a
+  separator without whitespace, a dash run with blanks, or one to three characters between single
+  letters, a match spanning two runs or more), so „Muster- mann“, „Muster-\nmann“, „Muster*mann“,
+  „M u s t e r m a n n“ and „Jana Bei- spiel“ are names; name parts also in lower case unless they
+  are common German words (`lowerParts`, `isCommonWord` in `labels.ts`, each also by its plain
+  spelling); `aa` folds as `a` beside `ae`, `oe`, `ue` (`alphabet.ts` `SPELLED`), so „Aangstrom“ is
+  „Ångström“ for `scan` and `prep` alike. Linear: hostile 2 MB texts take at most about 1.5 s
+  (letter-spaced near misses 1.49 s, spaced `a` 1.18 s, dotted capitals 0.66 s, lower-case prose
+  0.56 s, hyphen runs 0.42 s, near-miss names 0.40 s, a run of one letter 0.05 s). Tests:
+  `transcript-scan.test.ts`, `transcript-names.test.ts`. Old code: not found; pins: common words in
+  lower case and what a comma, a noun position or an abbreviation separates stay no names, the
+  hostile timings.
+- **GUIDE-RECORD-UNCHECKED, KEY-UNSCANNED, R8-LIMIT-SYSTEM-NAME, CONVERTER-SKIP** (E): `facts`
+  checks the strings of the guide's record the sheet and the CSV write for the answered questions
+  (`kindLabel`, `text`, `detail`, `subjectLabel`, `contact`: closed, `guide.questions[<id>].<field>`
+  `character`, then contact data, mask tokens and excerpts like any text) and requires one record
+  of a clean scan listing both the facts file and the guide's record (`guide` `not-scanned`); the
+  scan of a facts file scans that record. The scan of a spec folder also reads the systems of
+  `keymap.json` whose `lastExport` is that folder (slug, keys, scope; the key map parsed once)
+  and lists each clean one as
+  `keymap.json#<system>` at `keymapSystemValueDigest` (sha256 of the canonical JSON of slug and
+  value, key order and spacing not counting); `bundle` requires that entry at the system's current
+  digest whenever it checks against prepared transcripts (`keys-not-scanned`), and reads every key
+  it writes like a text (`key[<spec>]`). A picture's spec beside prepared transcripts now needs a
+  clean scan too (`not-scanned`), so its names and the system's are scanned. A converter's code is
+  read for excerpts and for mask tokens written exactly (`holdsExactMaskToken`: a bracketed run
+  whose folded content is a token's, so `row['Person']` is code); its output stays unchecked.
+  The interview-facts skill denies writing `interviews/questions/**`. Tests:
+  `interview-facts.test.ts`, `transcript-scan.test.ts`, `spec-bundle.test.ts`. Old code: written
+  unchecked, the key map not read (a record of 1 file), a picture's spec with a listed name and a
+  system `jana-beispiel` bundled, a converter copying T6 bundled.
+- **R7-CONTACT-ASCII** (F): every run between digit groups without a letter, a digit or `+` reads
+  as `-` for a phone number and as a space for an IBAN (`0171 / 1234567`, `0171 _ 1234567`);
+  `@` and `.` wrapped in brackets, quotes, dashes or underscores, `ät` and ` punkt ` read for an
+  e-mail address. Tests: `interview-sources.test.ts`. Old code: not found; pin: dates, times,
+  counts and lists of short numbers stay no contact data.
+- **G**: the two `runScan` pins of `long-arguments.test.ts` (500 targets 1,000 folders deep, 400
+  targets on one chain) are measured against a shallow workspace's scan in the same run
+  (`beyondBaseline`), so the scan's own cost, which round 9 raised, no longer reads as a deep
+  walk. Both pass on the old code (pins).
+- **What was removed**: round 8's joined readings (`JOIN`, `joined`, `joinedWordsOf`,
+  `readingsOf`, the `join` of `segmentWordsOf`, the digit-group readings), the old window index of
+  `ExcerptCheck` and the scan's split reading (`SPLIT`); `JoinedNames` for identifiers and the
+  letters-only comparison of a bracketed run stay.
+- **Skill texts**: interview-facts step 0 denies `Edit` and `Write` of `interviews/questions/**`,
+  ground rule 6 names the questions; step 6 scans after `plan --write` (validate, plan, the keys'
+  question, `--write`, scan, bundle) and names `keys-not-scanned` and a name in `keymap.json`;
+  integrate-landscape's `transcript-leak` paragraph names the keys, the scan of the specs and keys
+  beside prepared transcripts with its command, and a converter's code; its Desktop start prompt
+  says the consultant scans before bundling; `reference/interviews.md` the scan's new reach, the
+  guide's strings, the spaced spellings, the streams and the keys. Pinned in
+  `interview-facts-skill.test.ts`, `texts.test.ts` and `plugin.test.ts`.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves; no output pin moves (`PREP_OUTPUTS`:
+  the strong-position rule changes no golden transcript; `FACTS_OUTPUTS`, `GUIDE_OUTPUTS`,
+  `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`, `INSPECT_VERSION`). Sizes in bytes (round 8 in brackets):
+  `analyzr-interview.mjs` 330,946 (322,751), `analyzr-spec.mjs` 564,834 (554,619),
+  `transcript-prep.mjs` 393,560, gzip -9 101,608 (382,742, 98,712), the SKILL.md of
+  interview-facts 28,425 (27,770) and of integrate-landscape 75,931 (75,073),
+  `reference/interviews.md` 16,596 (15,556), the plugin 22 files and 2,827,076 bytes
+  (2,795,295); the other bundles and the notices unchanged. Outside the toolkit only the CLI's
+  e2e test (the scan after `plan --write`, three files in the facts scan).
+- **Limits** (documented, not closed):
+  - paraphrase and translation (the check compares words);
+  - numbers and contact data spelled in words („null eins sieben eins …“);
+  - contact data split across fields a reader does not read in a row (two notes, two processes);
+  - a name part that is a common German word, written in lower case („klein“, „lang“, „max“);
+  - mixed obfuscation inside a name („Mu s ter“, „Mus-ter mann“: a space and another separator
+    mixed inside one word, or letters spaced by more than three characters);
+  - a run of 8 words whose stream holds fewer than 8 characters (single letters or digits);
+  - a word split by a space alone („Zweier teams“) is two words for the scan's names (the excerpt
+    check reads it joined);
+  - a long question read aloud verbatim in the conversation refuses its answer when the sheet
+    writes it next to the guide's question (fail closed: the consultant rewords the answer);
+  - a converter's output is unchecked (it comes from the customer's export; only its code is read);
+  - a forged questions file is guarded by the deny rule and the consultant's Bash approval only
+    (the guide's record it yields is checked like the agent's text);
+  - a flow chain follows the first branch out of a node only;
+  - a picture's inventory strings stay unchecked;
+  - text in another script in the transcripts is fine, since only the agent's text is closed.
 
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.

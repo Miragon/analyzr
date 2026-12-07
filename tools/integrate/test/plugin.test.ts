@@ -284,6 +284,8 @@ describe('the skill integrate-landscape', () => {
         'analyzr-spec.mjs',
         'analyzr-convert.mjs',
         'analyzr.mjs',
+        // the scan of the specs and keys beside prepared transcripts (round 9 of the review)
+        'transcript-prep.mjs',
       ]),
     );
     for (const tool of ['signavio', 'aris', 'visio', 'adonis', 'bizagi', 'images']) {

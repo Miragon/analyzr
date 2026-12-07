@@ -22,19 +22,23 @@
  * mask tokens (the fixed ones and those its transcript lists) are dropped, so a passage in
  * brackets is compared on both sides (a consultant's remark „[Anm.: …]“ in minutes, a copy written
  * as „[…]“). On the agent's side a text is checked on its own and, where a script writes texts
- * next to each other (the lines of the interviewee's sheet), also as it reads there
- * ({@link CheckedStream}). Round 8: both sides are also read with the words a reader reads
- * across a mark joined ({@link joined}: „Zweier-teams“, „Wa-re“, „25.000“), the mask tokens are
- * compared by their letters and digits alone (`[Per-son]`, `[E Mail]`, `\[Person\]`), and the
- * contact data by closed readings of the separators people type ({@link contactReadings}).
+ * next to each other (the lines of the interviewee's sheet, a draft's names in a row), also as it
+ * reads there ({@link CheckedStream}). Round 9 of the review of step 4: the excerpt check compares
+ * letter-and-digit streams ({@link ExcerptCheck}: every character that is no letter or digit
+ * dropped, so how the agent splits, joins or punctuates words never hides a run), which replaces
+ * round 8's joined readings; the mask tokens are compared by their letters and digits alone
+ * (`[Per-son]`, `[E Mail]`, `\[Person\]`), and the contact data by closed readings of the
+ * separators people type ({@link contactReadings}).
  * Pure, no I/O; a problem names the text's path and, for an excerpt of a source the file cites,
  * the segment (`src-…#T<n>`), never the words.
  */
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 
-import { plainFold } from '../alphabet.ts';
+import { plainFold, unaccented } from '../alphabet.ts';
 import { folded, holdsIgnored, type Blank } from '../fold.ts';
 import { TOKENS } from '../transcript/format.ts';
+
+import { Ints, SEPARATOR, SuffixAutomaton } from './automaton.ts';
 
 import type { PreparedSource } from './sources.ts';
 
@@ -79,28 +83,6 @@ const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
  */
 export const compared = (text: string, blank: Blank = ''): string => plainFold(folded(text, blank));
 
-/**
- * Where a reader reads one word across a mark (round 8, R7-SPLIT-WORDS), in a folded text: a run of
- * characters that are no letter, mark, digit or blank between two letters or digits („Zweier-teams“,
- * „Zweier·teams“, „Zweier_teams“, „Zweier'teams“, „Zweier.teams“, „Wa-re“, „25.000“, „1,5“), a
- * hyphen and a line break between them („Wa-\nre“ in a documentation), and a space between digits
- * before a group of three („25 000“). Linear: each starts right after a letter or digit and reads
- * the run after it once.
- */
-const JOIN =
-  /(?<=[\p{L}\p{M}\p{N}])(?:[^\p{L}\p{M}\p{N}\s]+|-[^\S\n]*\n\s*)(?=[\p{L}\p{N}])|(?<=\p{N}) (?=\p{N}{3}(?!\p{N}))/gu;
-
-/**
- * A folded text with the words a reader reads across a mark joined ({@link JOIN}): the second
- * reading of both sides of the excerpt check, beside the text as written, so a copy that splits a
- * word („Zweier-teams“ for „Zweierteams“, „Wa-re“, „25000“ for „25.000“) and one that joins what
- * the transcript splits are both found. `null` when it reads as written.
- */
-export function joined(foldedText: string): string | null {
-  const out = foldedText.replace(JOIN, '');
-  return out === foldedText ? null : out;
-}
-
 /** A mask token as the checks compare it: folded, the blanks inside its brackets trimmed and collapsed. */
 const tokenKey = (bracketed: string): string =>
   `[${bracketed.slice(1, -1).replace(/\s+/gu, ' ').trim()}]`;
@@ -125,18 +107,6 @@ export function wordsOf(text: string): string[] {
   return compared(text).match(WORD) ?? [];
 }
 
-/** The words of {@link wordsOf} read with the marks {@link joined} joins, or `null` when the same. */
-export function joinedWordsOf(text: string): string[] | null {
-  const read = joined(compared(text));
-  return read === null ? null : (read.match(WORD) ?? []);
-}
-
-/** {@link wordsOf} and, when it differs, {@link joinedWordsOf}: each reading's words. */
-const readingsOf = (text: string): string[][] => {
-  const second = joinedWordsOf(text);
-  return second === null ? [wordsOf(text)] : [wordsOf(text), second];
-};
-
 /**
  * The words of a segment of a prepared transcript: without its mask tokens (`tokens`, folded:
  * the fixed ones and those of its transcript), so a run reaches across a masked passage; any
@@ -150,14 +120,13 @@ export function segmentWordsOf(
   text: string,
   tokens: ReadonlySet<string>,
   blank: Blank = '',
-  join = false,
 ): string[] {
-  const read = compared(
-    text.replace(BRACKETED, (m) => (tokens.has(tokenKey(compared(m))) ? ' ' : m)),
-    blank,
-  );
-  return ((join ? joined(read) : null) ?? read).match(WORD) ?? [];
+  return compared(withoutTokens(text, tokens), blank).match(WORD) ?? [];
 }
+
+/** A segment's text with its own mask tokens as a space ({@link segmentWordsOf}). */
+const withoutTokens = (text: string, tokens: ReadonlySet<string>): string =>
+  text.replace(BRACKETED, (m) => (tokens.has(tokenKey(compared(m))) ? ' ' : m));
 
 /**
  * The phone-number candidates of the shared check, `PHONE_CANDIDATE` of
@@ -269,20 +238,34 @@ const TYPED_BETWEEN = new RegExp(`(?<=\\d)[${TYPED}]+(?=\\d)`, 'gu');
  */
 const TYPED_NEAR = new RegExp(`(?<![${TYPED}])[${TYPED}]+(?=\\d)|(?<=\\d)[${TYPED}]+`, 'gu');
 
+/** What people wrap a disguised `at` or `dot` in (round 9, R7-CONTACT-ASCII): brackets, quotes, dashes, underscores. */
+const OPEN = `[([{<"'„“‚‘«_\\-]`;
+const CLOSE = `[)\\]}>"'“”‘’»_\\-]`;
+/** A disguised `@`: wrapped `at`, `ät` or `@` („(at)“, „<at>“, „[ät]“, „-at-“, „_at_“, „(@)“), or a bare ` at `, ` ät `. */
+const DISGUISED_AT = new RegExp(` ?${OPEN} ?(?:at|ät|@) ?${CLOSE} ?| (?:at|ät) `, 'giu');
+/** A disguised `.`: wrapped `dot`, `punkt` or `.` („(dot)“, „[punkt]“, „(.)“, „-dot-“), or a bare ` dot `. */
+const DISGUISED_DOT = new RegExp(` ?${OPEN} ?(?:dot|punkt|\\.) ?${CLOSE} ?| dot `, 'giu');
+
 /**
- * An e-mail address as people disguise it (round 8, R7-CONTACT-ASCII): `(at)`, `[at]`, `{at}`,
- * ` at ` for `@`, `(dot)`, `[dot]`, `(punkt)`, ` dot ` for `.`, and the blanks around `@` and
- * around a dot between letters or digits dropped („paula.krause(at)nordwind.example“,
- * „paula.krause [at] nordwind [dot] example“, „paula.krause @ nordwind.example“,
- * „paula.krause@nordwind .example“).
+ * An e-mail address as people disguise it (round 8, R7-CONTACT-ASCII; round 9, F): `@` and `.`
+ * wrapped in brackets, angle brackets, quotes, dashes or underscores ({@link DISGUISED_AT},
+ * {@link DISGUISED_DOT}), ` at `, ` ät `, ` dot ` and, between two letters, ` punkt ` for them, and
+ * the blanks around `@` and around a dot between letters or digits dropped
+ * („paula.krause(at)nordwind.example“, „paula.krause <at> nordwind (.) example“,
+ * „paula.krause-at-nordwind.example“, „paula punkt krause [ät] nordwind punkt example“,
+ * „paula.krause @ nordwind.example“, „paula.krause@nordwind .example“).
  */
 function emailReading(spaced: string): string {
   return spaced
-    .replace(/ ?[([{] ?(?:at) ?[)\]}] ?| at /giu, '@')
-    .replace(/ ?[([{] ?(?:dot|punkt) ?[)\]}] ?| dot /giu, '.')
+    .replace(DISGUISED_AT, '@')
+    .replace(DISGUISED_DOT, '.')
+    .replace(/(?<=\p{L}) punkt (?=\p{L})/giu, '.')
     .replace(/ ?@ ?/gu, '@')
     .replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, '.');
 }
+
+/** A run between two digits that holds no letter, digit or `+` (blanks included: „0171 / 1234567“). */
+const BETWEEN_DIGITS = /(?<=\d)[^\p{L}\p{N}+]+(?=\d)/gu;
 
 /**
  * The readings of a text in the closed alphabet the contact-data checks look at, each with the
@@ -292,14 +275,19 @@ function emailReading(spaced: string): string {
  * (R7-CONTACT-ASCII): the separators of {@link TYPED} between two digits as `-` and next to one
  * as a space (a date „27.10.2026“ keeps the shared check's leading date), the same with every
  * separator as a space for an IBAN only („DE89.3704.0044.0532.0130.00“), and the disguised e-mail
- * address of {@link emailReading} for an e-mail address only. The shared check takes single
- * spaces, `-` and `/` between digits and ` – ` between groups only.
+ * address of {@link emailReading} for an e-mail address only; round 9 (F): every run between two
+ * digits that holds no letter, digit or `+`, blanks included, as `-` for a phone number („0171 /
+ * 1234567“, „0171 _ 1234567“, „(0171) 1234567“) and as a space for an IBAN („DE89 / 3704 …“).
+ * The shared check takes single spaces, `-` and `/` between digits and ` – ` between groups only.
+ * Each distinct reading is checked once (R7-CONTACT-TIME).
  */
-export function contactReadings(text: string): { text: string; kinds: 'all' | 'iban' | 'email' }[] {
+export function contactReadings(
+  text: string,
+): { text: string; kinds: 'all' | 'phone' | 'iban' | 'email' }[] {
   const spaced = text.replace(/\s+/gu, ' ');
   const collapse = (t: string): string => t.replace(/ {2,}/gu, ' ');
-  const out = new Map<string, 'all' | 'iban' | 'email'>();
-  const add = (t: string, kinds: 'all' | 'iban' | 'email') => {
+  const out = new Map<string, 'all' | 'phone' | 'iban' | 'email'>();
+  const add = (t: string, kinds: 'all' | 'phone' | 'iban' | 'email') => {
     const known = out.get(t);
     if (known === undefined || kinds === 'all') out.set(t, kinds);
   };
@@ -312,7 +300,9 @@ export function contactReadings(text: string): { text: string; kinds: 'all' | 'i
   ]) {
     add(t, 'all');
   }
+  add(spaced.replace(BETWEEN_DIGITS, '-'), 'phone');
   add(collapse(spaced.replace(TYPED_NEAR, ' ').replace(/[-–—/·]/gu, ' ')), 'iban');
+  add(collapse(spaced.replace(BETWEEN_DIGITS, ' ')), 'iban');
   add(emailReading(spaced), 'email');
   return [...out].map(([t, kinds]) => ({ text: t, kinds }));
 }
@@ -331,7 +321,7 @@ export function contactDataIn(text: string): string[] {
     for (const w of found) {
       if (reading.kinds === 'all' || reading.kinds === w.kind) kinds.add(w.kind);
     }
-    if (reading.kinds !== 'all' || kinds.has('phone')) continue;
+    if ((reading.kinds !== 'all' && reading.kinds !== 'phone') || kinds.has('phone')) continue;
     const claimed = new Uint8Array(reading.text.length);
     for (const w of found) claimed.fill(1, w.start, w.end);
     if (phoneIn(reading.text, claimed)) kinds.add('phone');
@@ -369,32 +359,141 @@ export function holdsMaskToken(text: string, tokens: ReadonlySet<string>): boole
   return false;
 }
 
+/**
+ * Whether `text` holds one of `tokens` written exactly as a mask token: a bracketed run whose
+ * folded content, its blanks trimmed, is a token's (round 9, CONVERTER-SKIP: the source code of a
+ * converter, where `row['Person']` is code, no token; {@link holdsMaskToken} reads the agent's
+ * prose more loosely).
+ */
+export function holdsExactMaskToken(text: string, tokens: ReadonlySet<string>): boolean {
+  const f = compared(text);
+  if (!f.includes('[')) return false;
+  for (const m of f.matchAll(BRACKETS)) if (tokens.has(tokenKey(m[0]))) return true;
+  return false;
+}
+
 /** The source id of a segment `src-…#T<n>` as {@link ExcerptCheck.found} holds it. */
 export const sourceOf = (segment: string): string => segment.slice(0, segment.indexOf('#'));
 
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * The excerpt check over a set of texts: their runs of {@link EXCERPT_WORDS} words are indexed
- * once (each text on its own, and each {@link CheckedStream} as one), then every prepared
- * transcript is fed in by {@link visit} (one at a time, so a workspace of many transcripts is
- * never held at once) and read as one stream of its segments that were not omitted; {@link found}
- * keeps, per text, the segment where a run it shares starts: one of a source the text cites
- * (`cites`, e.g. the file's sources or a draft's `from`) when it shares a run with such a source,
- * else the first (P3b: the refusal then points at the cited segment, never at another interview,
- * when the run stands in both). The sources some text cites are visited first; {@link visit}
- * refuses one after any other.
+ * The fewest characters a run's stream holds after the fold ({@link streamChars}, without its
+ * first character) for the run to be compared: one per word. Eight words of single letters or
+ * digits („a b c d e f g h“, „1 2 3 4 5 6 7 8“) fold to fewer and would match any agent's text that
+ * writes those characters in a row across other words; a run of {@link EXCERPT_WORDS} words of
+ * speech holds some 30.
+ */
+export const MIN_EXCERPT_CHARS = EXCERPT_WORDS;
+
+/** Folded characters, remembered (bounded). */
+const FOLDED_CHARS = new Map<string, string>();
+
+/**
+ * The characters one code point of a folded text adds to a stream (round 9): none for anything
+ * that is no letter or digit (a mark, a blank, punctuation, a bracket); else its letters without
+ * diacritics, lower-case (`../alphabet.ts` `unaccented`: `ä` as `a`, `ß` as `ss`, `ł` as `l`),
+ * without `e`. Context-free, one code point at a time, so it folds a stream piece by piece as it
+ * folds the whole: dropping every `e` makes `ä`, `ae` and `a` (`ö`, `oe`, `o`; `ü`, `ue`, `u`)
+ * alike without reading two characters together. {@link Stream} then writes a character equal to
+ * the one before once (`ss` and `ß` as `s`, `aa` and `å` as `a`).
+ */
+function streamChars(c: string): string {
+  const code = c.charCodeAt(0);
+  if (code < 0x80) {
+    return (code >= 0x61 && code <= 0x7a && code !== 0x65) || (code >= 0x30 && code <= 0x39)
+      ? c
+      : '';
+  }
+  let out = FOLDED_CHARS.get(c);
+  if (out === undefined) {
+    out = /^[\p{L}\p{N}]$/u.test(c) ? unaccented(c).replace(/[^\p{L}\p{N}]|e/gu, '') : '';
+    if (FOLDED_CHARS.size >= 1 << 16) FOLDED_CHARS.clear();
+    FOLDED_CHARS.set(c, out);
+  }
+  return out;
+}
+
+/**
+ * A letter-and-digit stream as it is written (round 9): {@link streamChars} of each code point, a
+ * code point equal to the one before written once. Folding a text this way, every substring of the
+ * text folds to a substring of the fold (the fold of a piece stands in the fold of any text that
+ * holds the piece, whatever stands before or after it: a dropped character drops alone, and a
+ * repeated one merges with its equal only), so no prefix the agent writes can shift or hide a
+ * match.
+ */
+class Stream {
+  private last = -1;
+  /** The characters written. */
+  length = 0;
+
+  private readonly write: (c: number) => void;
+
+  constructor(write: (c: number) => void) {
+    this.write = write;
+  }
+
+  /** Writes the stream of `text` (a folded text or a part of one). */
+  add(text: string): void {
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      if (code < 0x80) {
+        // (ASCII, most of a text: a letter but `e`, or a digit)
+        if (code === 0x65 || !((code >= 0x61 && code <= 0x7a) || (code >= 0x30 && code <= 0x39))) {
+          continue;
+        }
+        this.put(code);
+        continue;
+      }
+      const point = text.codePointAt(i) as number;
+      if (point > 0xffff) i++;
+      const chars = streamChars(String.fromCodePoint(point));
+      for (let k = 0; k < chars.length; k++) this.put(chars.charCodeAt(k));
+    }
+  }
+
+  private put(code: number): void {
+    if (code === this.last) return;
+    this.last = code;
+    this.length++;
+    this.write(code);
+  }
+
+  /** Starts a new stream: nothing merges across. */
+  break(): void {
+    this.last = -1;
+  }
+}
+
+/**
+ * The excerpt check over a set of texts (round 9 of the review of step 4: letter-and-digit
+ * streams). Each text is folded to its stream ({@link Stream}; after `../fold.ts` `folded`, as
+ * before), and so is each {@link CheckedStream}, read as one; a suffix automaton over all of them,
+ * a separator between two, is built once (`automaton.ts`). Every prepared transcript is then fed in
+ * by {@link visit} (one at a time, so a workspace of many transcripts is never held at once) and
+ * read as one stream of its segments that were not omitted, word by word: a run of
+ * {@link EXCERPT_WORDS} consecutive words is a hit when an agent's stream holds the run's stream
+ * without its first character (the first letter of the first word may differ: a „Und“ the agent
+ * starts with a „und“, a word it inflects at the front), and that holds at least
+ * {@link MIN_EXCERPT_CHARS} characters. How the agent splits, joins, hyphenates or punctuates the
+ * words never hides a run („Zweier-teams“, „25.000“ and „25000“, „Wa-\nre“, a run copied across
+ * two fields), and the readings of round 8 are gone. {@link found} keeps, per text, the segment
+ * where a run it shares starts: one of a source the text cites (`cites`, e.g. the file's sources
+ * or a draft's `from`) when it shares a run with such a source, else the first (P3b). A run of a
+ * {@link CheckedStream} is found under the first text of the agent's it touches; one of fixed
+ * words alone is none. The sources some text cites are visited first; {@link visit} refuses one
+ * after any other.
  *
- * Linear in the texts' and the transcripts' words: a run's texts are listed once per window that
- * holds it (texts are indexed one after the other); a source no text cites drops a run once it
- * matched, so no run is walked twice, however often the texts or the segments repeat it; a cited
- * source walks a run at most once and drops the texts that cite it, so a run's texts that cite
- * another source are walked once per cited source that holds the run (at most the workspace's
- * prepared transcripts, `MAX_SOURCES`). The stream over the segments carries at most
- * {@link EXCERPT_WORDS} - 1 words from one segment into the next.
+ * Linear, memory bounded by the agent's streams: the automaton has at most twice as many states as
+ * the streams have characters, and a transcript's stream is walked once (matching statistics: the
+ * longest suffix read so far that an agent's stream holds, shortened along suffix links, each of
+ * which lowers the state's depth in the link tree while a character raises it by one at most). A
+ * hit enters the states below the run's state in the link tree once per visit of a cited source
+ * and once for all other sources (a state entered is skipped with its subtree), and each state it
+ * enters names the text of its end position: so every text that holds the run is found, however
+ * many (40,000 texts of one run), and a source no text cites never enters a state twice.
  */
 export class ExcerptCheck {
-  private readonly runs = new Map<string, string[]>();
   /** Text path → `src-…#T<n>`. */
   readonly found = new Map<string, string>();
   /** Text path → the source ids it cites. */
@@ -404,76 +503,87 @@ export class ExcerptCheck {
   /** The texts whose found segment is of a source they cite. */
   private readonly settled = new Set<string>();
   private uncitedVisited = false;
+  /** The texts' paths, by their index in {@link owners}. */
+  private readonly paths: string[] = [];
+  private readonly sam: SuffixAutomaton | null;
+  /** Per position of the automaton's string: the index of its text's path, −1 for fixed words and separators. */
+  private readonly owners: Int32Array;
+  /** Per position: the first position at or after it with a text's path. */
+  private readonly owned: Int32Array;
+  private readonly covered: Int32Array;
+  private readonly stack: Int32Array;
+  private epoch = 1;
 
   constructor(
     texts: readonly CheckedText[],
     cites: (path: string) => ReadonlySet<string> = () => NONE,
     streams: readonly CheckedStream[] = [],
   ) {
-    const citing = (path: string): void => {
-      if (this.cited.has(path)) return;
-      const ids = cites(path);
-      this.cited.set(path, ids);
-      for (const id of ids) this.citedIds.add(id);
+    const index = new Map<string, number>();
+    const pathIndex = (path: string): number => {
+      let i = index.get(path);
+      if (i === undefined) {
+        i = this.paths.length;
+        this.paths.push(path);
+        index.set(path, i);
+        const ids = cites(path);
+        this.cited.set(path, ids);
+        for (const id of ids) this.citedIds.add(id);
+      }
+      return i;
+    };
+    const chars = new Ints(1024);
+    const owners = new Ints(1024);
+    let owner = -1;
+    const stream = new Stream((c) => {
+      chars.push(c);
+      owners.push(owner);
+    });
+    const separate = () => {
+      if (chars.size > 0 && chars.data[chars.size - 1] !== SEPARATOR) {
+        chars.push(SEPARATOR);
+        owners.push(-1);
+      }
+      stream.break();
     };
     for (const t of texts) {
-      citing(t.path);
-      // (as written and with the words read across a mark joined: round 8)
-      for (const words of readingsOf(t.text)) {
-        for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-          this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), t.path);
-        }
+      owner = pathIndex(t.path);
+      stream.add(folded(t.text));
+      separate();
+    }
+    for (const pieces of streams) {
+      for (const piece of pieces) {
+        owner = piece.path === null ? -1 : pathIndex(piece.path);
+        stream.add(folded(piece.text));
       }
+      separate();
     }
-    for (const stream of streams) {
-      this.indexStream(stream, citing, false);
-      this.indexStream(stream, citing, true);
+    const n = chars.size;
+    this.owners = owners.data.subarray(0, n);
+    this.owned = new Int32Array(n + 1);
+    this.owned[n] = n;
+    for (let q = n - 1; q >= 0; q--) {
+      this.owned[q] = (this.owners[q] as number) >= 0 ? q : (this.owned[q + 1] as number);
     }
-  }
-
-  /** Indexes the runs of a {@link CheckedStream}, read as one (`join`: each piece {@link joined}). */
-  private indexStream(stream: CheckedStream, citing: (path: string) => void, join: boolean): void {
-    const words: string[] = [];
-    /** The path of each word's text, `null` for a fixed word. */
-    const owners: (string | null)[] = [];
-    let differs = false;
-    for (const piece of stream) {
-      if (piece.path !== null) citing(piece.path);
-      const second = join ? joinedWordsOf(piece.text) : null;
-      if (second !== null) differs = true;
-      for (const w of second ?? wordsOf(piece.text)) {
-        words.push(w);
-        owners.push(piece.path);
-      }
+    if (n < MIN_EXCERPT_CHARS) {
+      this.sam = null;
+      this.covered = new Int32Array(0);
+      this.stack = new Int32Array(0);
+      return;
     }
-    if (join && !differs) return;
-    // (backwards: the next word at or after each that is the agent's)
-    const next: number[] = new Array<number>(words.length + 1).fill(words.length);
-    for (let i = words.length - 1; i >= 0; i--) {
-      next[i] = owners[i] === null ? (next[i + 1] ?? words.length) : i;
-    }
-    for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-      const owner = next[i] ?? words.length;
-      if (owner >= i + EXCERPT_WORDS) continue;
-      this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), owners[owner] ?? null);
-    }
-  }
-
-  /** Lists `path` under the run `key` (once in a row). */
-  private index(key: string, path: string | null): void {
-    if (path === null) return;
-    const paths = this.runs.get(key);
-    if (paths === undefined) this.runs.set(key, [path]);
-    else if (paths[paths.length - 1] !== path) paths.push(path);
+    const sam = new SuffixAutomaton(n);
+    for (let q = 0; q < n; q++) sam.append(chars.data[q] as number);
+    sam.seal();
+    this.sam = sam;
+    this.covered = new Int32Array(sam.states);
+    this.stack = new Int32Array(sam.states);
   }
 
   /**
    * Compares the texts with `source`: its segments that were not omitted, in order, as one
    * stream of words (an omitted segment breaks it), each run found in the segment where it starts.
    * A transcript that holds a character `../fold.ts` drops is read both ways, as nothing and as
-   * a space (round 6; `prep` drops only the format characters): the agent's text, in the closed
-   * alphabet, writes a space or nothing where it stood. A transcript with a word split by a mark
-   * is also read with it joined ({@link joined}, round 8), as the agent's texts are.
+   * a space (round 6; `prep` drops only the format characters): its words, and so its runs, differ.
    *
    * @throws {Error} for a source some text cites after a source no text cites
    */
@@ -483,80 +593,106 @@ export class ExcerptCheck {
       throw new Error('ExcerptCheck: visit the sources the texts cite before any other');
     }
     if (!cited) this.uncitedVisited = true;
-    if (this.runs.size === 0) return;
+    if (this.sam === null || this.done(cited)) return;
+    // (a cited source enters each state once; all other sources share one epoch)
+    if (cited) this.epoch++;
+    else if (this.epoch > 0) this.epoch = -1;
     const tokens = maskTokens([source]);
-    // (a cited source walks each run once: its texts that cite another source stay listed)
-    const walked = new Set<string>();
     let twoWays = false;
-    let joins = false;
     for (const s of source.segments.values()) {
-      if (s.omitted) continue;
-      if (holdsIgnored(s.text)) twoWays = true;
-      if (!joins && joined(compared(s.text)) !== null) joins = true;
+      if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
     }
     for (const blank of twoWays ? (['', ' '] as const) : ([''] as const)) {
-      for (const join of joins ? [false, true] : [false]) {
-        if (this.walk(source, tokens, cited, walked, blank, join)) return;
-      }
+      if (this.walk(this.sam, source, tokens, cited, blank)) return;
     }
   }
 
-  /**
-   * One reading of {@link visit} (`blank` and `join`, as `segmentWordsOf` takes them); `true` once
-   * no run is left.
-   */
+  /** Whether no visit can change {@link found} any more. */
+  private done(cited: boolean): boolean {
+    return (
+      this.settled.size === this.paths.length || (!cited && this.found.size === this.paths.length)
+    );
+  }
+
+  /** One reading of {@link visit}; `true` once nothing is left to find. */
   private walk(
+    sam: SuffixAutomaton,
     source: PreparedSource,
     tokens: ReadonlySet<string>,
     cited: boolean,
-    walked: Set<string>,
     blank: Blank,
-    join: boolean,
   ): boolean {
-    // the last words before a segment (fewer than a run) and the segments they stand in
-    let carried: string[] = [];
-    let carriedAt: string[] = [];
+    // the matching statistics: the state and length of the longest suffix an agent's stream holds
+    let state = 0;
+    let length = 0;
+    const stream = new Stream((c) => {
+      let to = sam.next(state, c);
+      while (to === -1 && state !== 0) {
+        state = sam.link(state);
+        length = sam.len(state);
+        to = sam.next(state, c);
+      }
+      if (to === -1) {
+        state = 0;
+        length = 0;
+      } else {
+        state = to;
+        length++;
+      }
+    });
+    // the last words: where each starts in the stream, and its segment
+    const starts = new Int32Array(EXCERPT_WORDS);
+    const at: string[] = new Array<string>(EXCERPT_WORDS).fill('');
+    let words = 0;
     for (const segment of source.segments.values()) {
       if (segment.omitted) {
-        carried = [];
-        carriedAt = [];
+        state = 0;
+        length = 0;
+        words = 0;
+        stream.break();
         continue;
       }
-      const own = segmentWordsOf(segment.text, tokens, blank, join);
-      const words = carried.length === 0 ? own : [...carried, ...own];
-      const before = carriedAt;
-      const atOf = (i: number): string => before[i] ?? segment.id;
-      const keep = Math.max(0, words.length - (EXCERPT_WORDS - 1));
-      carriedAt = Array.from({ length: words.length - keep }, (_, k) => atOf(keep + k));
-      carried = words.slice(keep);
-      for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-        const key = words.slice(i, i + EXCERPT_WORDS).join(' ');
-        const paths = this.runs.get(key);
-        if (paths === undefined || walked.has(key)) continue;
-        const at = `${source.sourceId}#${atOf(i)}`;
-        if (!cited) {
-          // (exact: every text of the run is found now, and found keeps a text's first segment)
-          this.runs.delete(key);
-          for (const p of paths) if (!this.found.has(p)) this.found.set(p, at);
-        } else {
-          walked.add(key);
-          const open = paths.filter((p) => {
-            if (this.settled.has(p)) return false;
-            if (this.cited.get(p)?.has(source.sourceId) === true) {
-              this.found.set(p, at);
-              this.settled.add(p);
-              return false;
-            }
-            if (!this.found.has(p)) this.found.set(p, at);
-            return true;
-          });
-          if (open.length === 0) this.runs.delete(key);
-          else this.runs.set(key, open);
-        }
-        if (this.runs.size === 0) return true;
+      for (const m of folded(withoutTokens(segment.text, tokens), blank).matchAll(WORD)) {
+        const slot = words % EXCERPT_WORDS;
+        starts[slot] = stream.length;
+        at[slot] = segment.id;
+        words++;
+        stream.add(m[0]);
+        if (words < EXCERPT_WORDS) continue;
+        // the run of the last words, without its first character
+        const first = words % EXCERPT_WORDS;
+        const key = stream.length - (starts[first] as number) - 1;
+        if (key < MIN_EXCERPT_CHARS || length < key) continue;
+        while (sam.len(sam.link(state)) >= key) state = sam.link(state);
+        length = key;
+        this.hit(sam, state, key, `${source.sourceId}#${at[first] as string}`, cited, source);
+        if (this.done(cited)) return true;
       }
     }
     return false;
+  }
+
+  /** Names the texts that hold the run of `state` (its stream `key` characters long). */
+  private hit(
+    sam: SuffixAutomaton,
+    state: number,
+    key: number,
+    at: string,
+    cited: boolean,
+    source: PreparedSource,
+  ): void {
+    sam.endsOf(state, this.covered, this.epoch, this.stack, (end) => {
+      const q = this.owned[end - key + 1] as number;
+      if (q > end) return;
+      const path = this.paths[this.owners[q] as number] as string;
+      if (this.settled.has(path)) return;
+      if (cited && this.cited.get(path)?.has(source.sourceId) === true) {
+        this.found.set(path, at);
+        this.settled.add(path);
+        return;
+      }
+      if (!this.found.has(path)) this.found.set(path, at);
+    });
   }
 }
 
@@ -575,26 +711,37 @@ export function excerptMessage(segment: string, cited: ReadonlySet<string>): str
 /**
  * The contact data, mask tokens and excerpts of `texts` (the excerpts as {@link ExcerptCheck}
  * found them, after it saw the transcripts): one problem per text and code. `cited` holds the
- * source ids the file cites ({@link excerptMessage}).
+ * source ids the file cites ({@link excerptMessage}). Round 9 (C, CONTACT-ACROSS-PIECES): each of
+ * `streams` is also read as written in a row (its pieces joined by a space) for contact data and
+ * mask tokens that no piece holds alone, a problem under its first text of the agent's („0171“ in
+ * one field, „1234567“ in the next).
  */
 export function leakProblems(
   texts: readonly CheckedText[],
   tokens: ReadonlySet<string>,
   excerpts: ExcerptCheck,
   cited: ReadonlySet<string>,
+  streams: readonly CheckedStream[] = [],
 ): LeakProblem[] {
   const out: LeakProblem[] = [];
+  const seen = new Set<string>();
+  const push = (p: LeakProblem): void => {
+    const key = `${p.path}\u0000${p.code}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(p);
+  };
   for (const t of texts) {
     const kinds = contactDataIn(t.text);
     if (kinds.length > 0) {
-      out.push({
+      push({
         path: t.path,
         code: 'contact-data',
         message: `holds contact data (${kinds.join(', ')}): leave it out`,
       });
     }
     if (holdsMaskToken(t.text, tokens)) {
-      out.push({
+      push({
         path: t.path,
         code: 'mask-token',
         message:
@@ -603,7 +750,29 @@ export function leakProblems(
     }
     const segment = excerpts.found.get(t.path);
     if (segment !== undefined) {
-      out.push({ path: t.path, code: 'excerpt', message: excerptMessage(segment, cited) });
+      push({ path: t.path, code: 'excerpt', message: excerptMessage(segment, cited) });
+    }
+  }
+  for (const pieces of streams) {
+    const owner = pieces.find((p) => p.path !== null)?.path;
+    if (owner === undefined || owner === null) continue;
+    // (only what no piece holds alone: that one is named on its own)
+    const joined = pieces.map((p) => p.text).join(' ');
+    const kinds = contactDataIn(joined);
+    if (kinds.length > 0 && !pieces.some((p) => contactDataIn(p.text).length > 0)) {
+      push({
+        path: owner,
+        code: 'contact-data',
+        message: `holds contact data (${kinds.join(', ')}) together with the texts written after it: leave it out`,
+      });
+    }
+    if (holdsMaskToken(joined, tokens) && !pieces.some((p) => holdsMaskToken(p.text, tokens))) {
+      push({
+        path: owner,
+        code: 'mask-token',
+        message:
+          'holds a mask token of the prepared transcripts together with the texts written after it ([Person], [Telefon], a role in brackets …): say it as a role, or leave it out',
+      });
     }
   }
   return out;

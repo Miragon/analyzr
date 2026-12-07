@@ -254,6 +254,35 @@ export const scannedKey = (file: string, sha256: string): string => `${file}\u00
  */
 export async function scannedFiles(workspace: string): Promise<Set<string>> {
   const out = new Set<string>();
+  await eachScanRecord(workspace, (files) => {
+    for (const f of files) out.add(scannedKey(f.path, f.sha256));
+  });
+  return out;
+}
+
+/**
+ * Whether one record of a clean scan in `interviews/scans/` names every file of `files` with its
+ * sha256 (round 9 of the review of step 4: a facts file and the guide's record whose answered
+ * questions that scan read with it).
+ */
+export async function scannedTogether(
+  workspace: string,
+  files: readonly { path: string; sha256: string }[],
+): Promise<boolean> {
+  let found = false;
+  await eachScanRecord(workspace, (listed) => {
+    if (found) return;
+    const keys = new Set(listed.map((f) => scannedKey(f.path, f.sha256)));
+    found = files.every((f) => keys.has(scannedKey(f.path, f.sha256)));
+  });
+  return found;
+}
+
+/** Calls `each` with the files of every readable record in `interviews/scans/`. */
+async function eachScanRecord(
+  workspace: string,
+  each: (files: readonly { path: string; sha256: string }[]) => void,
+): Promise<void> {
   await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
     const names = (await readdir('.', { withFileTypes: true }))
       .filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name))
@@ -270,12 +299,9 @@ export async function scannedFiles(workspace: string): Promise<Set<string>> {
         if (err instanceof Refusal) continue;
         throw err;
       }
-      for (const f of readScanRecord(name, read.bytes)?.files ?? []) {
-        out.add(scannedKey(f.path, f.sha256));
-      }
+      each(readScanRecord(name, read.bytes)?.files ?? []);
     }
   });
-  return out;
 }
 
 /**

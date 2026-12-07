@@ -26,7 +26,7 @@
  */
 import { createHash } from 'node:crypto';
 import { constants, statSync } from 'node:fs';
-import { mkdir, open, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -51,8 +51,11 @@ import {
   type PlanOptions,
 } from '../keymap.ts';
 
+import { keymapSystemValueDigest } from '../scan-record.ts';
+
 import {
   converterCopyProblem,
+  MAX_CONVERTER_BYTES,
   MAX_RECORD_BYTES,
   readRunRecord,
   RUN_RECORD_FILE,
@@ -599,6 +602,19 @@ function notesOf(spec: Spec): SpecBundledFile['notes'] {
   ].filter((n) => n.text !== '');
 }
 
+/** Whether the spec file `file` of `scanned` comes from a converter run (its record entry), or `null`. */
+const byFileRecorded = (scanned: ScannedSpecs, file: string): unknown =>
+  scanned.specs.find((s) => s.file === file)?.recorded ?? null;
+
+/** A converter's copy below the workspace as text (checked by `converterCopyProblem` before). */
+async function converterSourceOf(
+  workspace: string,
+  file: string,
+): Promise<{ path: string; text: string }> {
+  const bytes = await readFile(path.resolve(workspace, ...file.split('/')));
+  return { path: file, text: new TextDecoder().decode(bytes.subarray(0, MAX_CONVERTER_BYTES)) };
+}
+
 /**
  * Writes the bundle of a spec folder whose keys the consultant confirmed
  * (every model `known` in the key map, after `analyzr-spec plan --write`).
@@ -631,6 +647,17 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
   }
   // (whether the specs the agent wrote are written as checked: in the closed alphabet, round 7)
   let closed = false;
+  // the key map's system the manifest writes from, as the scan binds it (round 9)
+  const keymap =
+    options.workspace === undefined
+      ? undefined
+      : {
+          system: options.system,
+          sha256:
+            options.keymap.systems[options.system] === undefined
+              ? null
+              : keymapSystemValueDigest(options.system, options.keymap.systems[options.system]),
+        };
   if (isInterviewFolder(scanned.specs, options.system, specs)) {
     assertAsTold(
       await asToldBundleProblems(scanned.specs, {
@@ -638,18 +665,28 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
         system: options.system,
         planned: specs,
         plan: { ...plan, inventory: options.inventory != null },
+        ...(keymap === undefined ? {} : { keymap }),
       }),
     );
     closed = true;
   } else if (options.workspace !== undefined) {
     // the specs the agent wrote, against the workspace's prepared transcripts (a converter's
-    // specs come from the customer's export)
+    // specs come from the customer's export; its code, which the agent may have written, is read
+    // for excerpts and mask tokens: round 9, CONVERTER-SKIP)
     const leaks = await transcriptLeakProblems(
       scanned.specs.filter((s) => s.recorded === null),
       options.workspace,
       undefined,
-      specs,
-      { system: options.system, scope: plan.scope },
+      specs.filter((p) => byFileRecorded(scanned, p.spec) === null),
+      {
+        system: options.system,
+        scope: plan.scope,
+        ...(keymap === undefined ? {} : { keymap }),
+        converter:
+          scanned.record === null
+            ? null
+            : await converterSourceOf(options.workspace, scanned.record.converter.file),
+      },
     );
     if (leaks.problems.length > 0) {
       throw new SpecBundleError(
