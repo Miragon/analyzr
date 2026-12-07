@@ -4603,16 +4603,47 @@ beyond 100 the first 19 and the `too-many-warnings` entry) and `warningCount` (�
 without warnings; they are not stored). It parses with
 bpmn-moddle plus the camunda (C7) or the zeebe (C8) extension, chosen from
 `modeler:executionPlatform` or the declared namespace (the two extensions cannot be loaded
-together). bpmn-moddle locates every warning of its reader by matching every line break from the
-start of the document (280 ms per warning at the end of 5 MiB of line feeds), so a document may
-give only as many such warnings as fit into one budget of 2^24 line breaks matched, about 0.9 s
-(`locate-budget.ts`: 3 in 5 MiB of line feeds, about 300 in 5 MiB without one, thousands in a
-model of a few hundred KiB): malformed attributes and text outside the root element are counted
-before parsing (`not-xml`), elements, texts and ids moddle-xml cannot read while parsing, where
-the reader stops locating them once over the budget (`not-bpmn`). The server answers 422
-`bpmn-invalid` (not 500) where a stored model's bytes are refused that way later; the change list
-then leaves out the other readers of a shared message in that model. Facts follow CONCEPT §2;
-`attrs` keys are declared in `FactAttrs` (`@analyzr/contracts`):
+together). extractFacts runs on the server's event loop, so it bounds what bpmn-moddle's reader
+(moddle-xml with saxen) may spend on one document, each part to about a second: measured before
+parsing by one linear pass that follows saxen's tokenizer (`markup-warnings.ts`, `not-xml`), or
+counted while parsing (`moddle.ts`). It follows saxen 11.2.0 and moddle-xml 12.3.1
+(`FOLLOWED_READER`); only bpmn-moddle is pinned, and `hostile.test.ts` fails on another release
+of either and runs its tables through the installed reader.
+
+- **Located warnings.** The reader locates every warning by matching every line break from the
+  start of the document (280 ms per warning at the end of 5 MiB of line feeds), so a document may
+  give only as many as fit into one budget of 2^24 line breaks matched, about 0.9 s
+  (`locate-budget.ts`: 3 in 5 MiB of line feeds, about 300 in 5 MiB without one, thousands in a
+  model of a few hundred KiB): malformed attributes and text outside the root element are counted
+  before parsing (`not-xml`), elements, texts and ids moddle-xml cannot read while parsing, where
+  the reader stops locating them once over the budget (`not-bpmn`; a document that fails to parse
+  stays `not-xml`).
+- **Quoted start tags.** Every warning about an attribute quotes its start tag, up to the first
+  space or whole without one (320 duplicate attributes in a 5 MiB tag without a space took 2 to 4
+  minutes and 3.7 GiB): a document's warnings may quote 2^20 characters in all (`QUOTE_BUDGET`),
+  and extractFacts reads only the messages of the warnings it reports, the first 100.
+- **Namespace copies.** saxen copies every namespace in scope for the first start tag after a
+  change (225,000 declarations on the root and 100 elements declaring one each took 79 to 140 s):
+  at most 1,000 declarations in scope at once (`MAX_NAMESPACES_IN_SCOPE`) and 2^21 entries copied
+  per document (`NAMESPACE_COPY_BUDGET`, about 0.9 s). Bizagi Modeler declares namespaces on most
+  elements: about 19 entries per element, 0.9 million at 50,000 elements.
+
+No real export comes near them: the 1,008 BPMN files of 37 tool versions in the BPMN MIWG test
+suite, the corpus and every fixture read exactly as before. Known limits the bound does not close:
+
+- It holds per `extractFacts` call, and its parts add up (about 2 s for a document at the located
+  and the namespace budget at once). A request can call it more than once: a PUT with an active
+  amendment parses up to 4 times, an import of 50 files 50 times (in the worst case about 2 s
+  each).
+- Work the reader does per attribute or reference is not counted: 487,000 attributes on one
+  element take about 2.5 s, 50,000 unresolved `flowNodeRef`s about 2 s (moddle-xml's
+  `resolveReferences` is quadratic).
+- The structural answer is to run the extraction in a worker thread (owner decision 2026-12-07,
+  a step of its own).
+
+The server answers 422 `bpmn-invalid` (not 500) where a stored model's bytes are refused that way
+later; the change list then leaves out the other readers of a shared message in that model.
+Facts follow CONCEPT §2; `attrs` keys are declared in `FactAttrs` (`@analyzr/contracts`):
 `messageName`/`signalName` only when the key comes from a real message/signal ref (rules never
 match labels), `dynamic` for expressions (C7 `${…}`/`#{…}`, C8 `=…`), call binding/version/tenant,
 `correlationKey`, `subprocessId`, `readBy`/`writtenBy`, `flowNodeRefs`. Timer, conditional, error,

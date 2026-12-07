@@ -188,7 +188,7 @@ model_identity(project_id, model_id, seq, revision_id, kind in ('revision','unch
 
 ## 3. Analysis pipeline
 
-**Ingest** is one transaction: reject DOCTYPE/ENTITY; parse the XML (422 on failure; limits 5 MB per file, 25 MB per import, 50k elements); extract the facts; run the rules; recompute `endpoint_state`; queue a task if needed; write the events.
+**Ingest** is one transaction: reject DOCTYPE/ENTITY; parse the XML (422 on failure; limits 5 MB per file, 25 MB per import, 50k elements, and about a second each for the warnings the reader locates and the namespaces it copies per file, DEVELOPMENT.md "Facts"); extract the facts; run the rules; recompute `endpoint_state`; queue a task if needed; write the events.
 
 A `relations` task is queued when the new head's `facts_hash` differs from the previous head's (a revert too, since partners may have judged against the other version meanwhile), and for a new or revived model. Candidates are computed in both directions, so a change to one model never re-queues the others: its re-analysis judges their shared pairs again.
 
