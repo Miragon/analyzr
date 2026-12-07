@@ -30,9 +30,11 @@ and code are in English.
   [#21 fix: CodeQL alerts outside the plugin bundles, and a root-tag ReDoS](https://github.com/Miragon/analyzr/pull/21),
   PR
   [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)
-  (below, "M6 S6 step 3") and PR
+  (below, "M6 S6 step 3"), PR
   [#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26)
-  (below, "M6 S6 step 4"). Before #16's merge `origin/main` was merged into the branch (`6a71b22`): where PR
+  (below, "M6 S6 step 4") and PR
+  [#24 feat(eval): holdout shows only gate status, runs and bucketed headline ratios](https://github.com/Miragon/analyzr/pull/24)
+  (decision 33, §9 "Holdout hygiene"). Before #16's merge `origin/main` was merged into the branch (`6a71b22`): where PR
   [#7 fix(web): keep success and warning out of text colours](https://github.com/Miragon/analyzr/pull/7)
   met the UI simplification's rewrites, the branch's version was kept and #7's rule applied to
   every place the UI simplification rewrote or added (15: `text-foreground` with the icon or a
