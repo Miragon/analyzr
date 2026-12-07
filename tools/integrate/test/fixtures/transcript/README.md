@@ -14,7 +14,8 @@ the holdout.
 The readers follow the formats **as Microsoft, Zoom, Google and Webex document them**; none of
 them is verified against a real export yet. The owner supplies short sample transcripts with
 invented names (decision 31 (4)); each sample becomes a fixture here, and every format
-assumption in `src/transcript/vtt.ts` and `text.ts` marked "to verify" is checked against it.
+assumption in `src/transcript/vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` marked "to verify" is
+checked against it.
 
 | File | |
 |---|---|

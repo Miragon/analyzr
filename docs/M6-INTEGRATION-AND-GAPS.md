@@ -6658,10 +6658,11 @@ notices). No new dependency, no Docker beyond the tests' Testcontainers. Open:
   0.1.8“) the check comes after PR #22's merge, with the integrate plugin 0.1.8 together with step
   5: each sample becomes a fixture `transcripts/<tool>-<shape>.<ext>` with a golden of its own
   (adding one changes no segment of the existing fixtures), and every assumption marked "to
-  verify" in `vtt.ts`, `text.ts` and `labels.ts` is checked against it. The README's section "The
-  owner's samples: what each should show" lists what each sample should show. A reader change the
-  samples call for that changes what `prep` writes moves `TRANSCRIPT_PREP_VERSION` (with the
-  privacy review `src/version.ts` asks for) and ships with 0.1.8.
+  verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` is checked against it. The README's
+  section "The owner's samples: what each should show" lists what each sample should show. A
+  reader change the samples call for that changes what `prep` writes moves
+  `TRANSCRIPT_PREP_VERSION` (with the privacy review `src/version.ts` asks for) and ships with
+  0.1.8.
 - **CodeQL `js/shell-command-constructed-from-input`** in `tools/integrate/test/transcript-names.test.ts`
   (medium), to dismiss as "used in tests": the test starts `transcript-prep` from a deleted working
   folder through `/bin/sh -c 'cd "$1" && rmdir "$1" && shift && exec "$@"'`; the temp path is the

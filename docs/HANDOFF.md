@@ -19,7 +19,10 @@ and code are in English.
 - **Status 2026-12-05:** `main` is `be31501`, the squash merge of PR
   [#16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16)
   (2026-12-03): the whole branch `feat/integration-and-gaps` (M6 S0 to S6 step 2, the UI
-  simplification UX1–UX9, decisions 24–31) plus S6 step 3 in progress (below, "M6 S6 step 3").
+  simplification UX1–UX9, decisions 24–31) plus S6 step 3's pre-processor, whose review followed
+  in PR
+  [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)
+  (below, "M6 S6 step 3").
   Before the merge `origin/main` was merged into the branch (`6a71b22`): where PR
   [#7 fix(web): keep success and warning out of text colours](https://github.com/Miragon/analyzr/pull/7)
   met the UI simplification's rewrites, the branch's version was kept and #7's rule applied to
@@ -2808,7 +2811,8 @@ shippable with every gate green: 1. the skill text generator (integrate-landscap
 byte for byte, 0.1.5 stays); 2. the interview guide with `analyzr-interview.mjs` and the
 `transcripts/` rule in every skill (**0.1.6**); 3. the transcript pre-processor
 `transcript-prep.mjs` from source (formats, masking, segments, the read lock's check; 0.1.6 stays),
-once the owner's sample transcripts are in (decision 31 (4)); 4. the fact sheet with citations, the
+delivered 2026-12-07 without the owner's sample transcripts, whose check comes with 0.1.8
+(decision 31 (4), decided 2026-12-07); 4. the fact sheet with citations, the
 answers CSV, as-told drafts with their bundle checks, the skill interview-facts with its start
 prompt, the marketplace description and its pin (**0.1.7**); 5. integrate-landscape and interviews
 (a later tool model's hint to delete the draft, decision 31 (1); a transcript in an export named by
@@ -2927,7 +2931,7 @@ Git/bpmiq.yml import, MCP App widget.
 | Auto-accept: marks for editors | Editors see which acceptances a rule made (the ledger names rule, revision, agent and confidence, never the criteria); only owners see the rules, apply and revoke. Keep, or show the marks to viewers too? | Decision 19 review |
 | Auto-accept: take-over | A rule whose author lost the owner role matches nothing until an owner saves it; saving it, also unchanged, makes that owner its author (its later acceptances are recorded under them). Since UX9 the rule's „Aktiv“ switch (off for such a rule) and its dialog say so before saving („Du wirst damit die entscheidende Person dieser Regel“), also when another owner wrote it. Keep, or add an explicit „Übernehmen“ action? | Decision 19 review |
 | M6: sample exports | Sandbox instances or anonymized exports of ARIS, Signavio, ADONIS, Bizagi, Visio? | M6 §10.4 |
-| M6: sample transcripts | Being supplied since 2026-12-05. By decision 31 (4) you supply short test conversations: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. **Decided 2026-12-07** („Nach dem Merge, mit 0.1.8“): S6 step 3 goes to `main` without them (PR [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)), and the check comes after its merge with the integrate plugin 0.1.8, together with step 5: each sample becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `text.ts` and `labels.ts` (M6 §5 item 2: speaker tags in Teams VTT and the like) is checked against it. What each sample should show is listed in `tools/integrate/test/fixtures/transcript/README.md` ("The owner's samples: what each should show"); until then the synthetic fixtures only stand in for real exports. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4, M6 §8 "S6 step 3 as delivered" |
+| M6: sample transcripts | Being supplied since 2026-12-05. By decision 31 (4) you supply short test conversations: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. **Decided 2026-12-07** („Nach dem Merge, mit 0.1.8“): S6 step 3 goes to `main` without them (PR [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)), and the check comes after its merge with the integrate plugin 0.1.8, together with step 5: each sample becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` (M6 §5 item 2: speaker tags in Teams VTT and the like) is checked against it. What each sample should show is listed in `tools/integrate/test/fixtures/transcript/README.md` ("The owner's samples: what each should show"); until then the synthetic fixtures only stand in for real exports. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4, M6 §8 "S6 step 3 as delivered" |
 | M6: before the first real interview | An owner action, not a decision, and it does not block S6: before a guide of S6 step 2 is used with a customer's employees and a transcript is evaluated with an AI assistant (step 4), please make sure that the customer contract names the operator's LLM vendor as a sub-processor, that the account in use runs on commercial terms without training on the content, and that the customer's rules on recording are clear (a works agreement, who records, whether a VTT may be downloaded to the consultant's machine). Decision 24 (5) covers the transfer on Miragon's side, not these; the guide's consent checklist (decision 31 (3)) asks the interviewee, not the customer. | The S6 plan O-B, decision 31 (3), M6 §7 "Privacy" |
 | M6: answers re-queue | May S5b widen the relations judgement basis by human notes and queue tasks (after the live runs), and from S7 on also by subject notes and outside marks? | M6 §10.5 |
 | M6: erasure | One database per customer engagement for now, a purge use case with server mode? | M6 §10.6 |
