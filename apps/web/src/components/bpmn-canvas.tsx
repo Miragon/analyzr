@@ -1,5 +1,7 @@
 import 'bpmn-js/dist/assets/diagram-js.css';
 import 'bpmn-js/dist/assets/bpmn-js.css';
+// bpmn-io's colours, kept after the chain page loaded the renderer's global CD theme (M4 §5)
+import './bpmn-canvas.css';
 
 import { MaximizeIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
