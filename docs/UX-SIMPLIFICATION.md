@@ -1476,8 +1476,8 @@ the plan left room:
   (217.3 KB with the old splitting); the merge saves about 8 KB.
 - Not in UX1: the provenance subtitle of §3.1 item 3 (needs `Model.source`, UX8), the watermark
   check and the model view (UX3), the phone's „Filter (n)“ and the tab's own rework (UX2b). The
-  start prompt link points at the repository on GitHub, which answers 404 for others while the
-  repository is private (HANDOFF §8 "Going public").
+  start prompt link points at the repository on GitHub, which answered 404 for others while the
+  repository was private (public since HANDOFF decision 32 (3)).
 
 Verified: every gate, the UI load guard at both widths on the three projects and every Playwright
 spec against `analyzr-ux1`, `demo.spec.ts` with every menu opened against the demo image
