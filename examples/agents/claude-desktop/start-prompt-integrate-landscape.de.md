@@ -45,4 +45,4 @@ notes:
   - "Die Bahnen hießen auf dem Foto nach zwei Personen; ich habe ihre Rollen eingesetzt."
 ```
 
-Gib jede Spezifikation als eigenen YAML-Codeblock aus, davor ihren Dateinamen `<bereich>/<name>.spec.yaml`, und nenn mir danach kurz auf Deutsch, was ich gegen die Vorlage prüfen soll. Speichern kannst du nichts: Ich lege die Dateien selbst im Workspace unter `specs/<Datum>-images/` ab, prüfe, plane und bündele sie mit den Skripten des Plugins im Terminal und führe den Import selbst aus; analyzr kennzeichnet die Modelle als „KI-rekonstruiert“.
+Gib jede Spezifikation als eigenen YAML-Codeblock aus, davor ihren Dateinamen `<bereich>/<name>.spec.yaml`, und nenn mir danach kurz auf Deutsch, was ich gegen die Vorlage prüfen soll. Speichern kannst du nichts: Ich lege die Dateien selbst im Workspace unter `specs/<Datum>-images/` ab, prüfe, plane und bündele sie mit den Skripten des Plugins im Terminal (liegen im Workspace vorbereitete Interviews, scanne ich sie und die Schlüssel vorher mit `transcript-prep.mjs scan`) und führe den Import selbst aus; analyzr kennzeichnet die Modelle als „KI-rekonstruiert“.

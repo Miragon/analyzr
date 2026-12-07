@@ -210,7 +210,7 @@ function plainCharacter(c) {
 	return c.normalize("NFD").replace(/\p{M}/gu, "");
 }
 const NON_ASCII = /[^\p{ASCII}]/gu;
-const SPELLED = /ae|oe|ue/g;
+const SPELLED = /aa|ae|oe|ue/g;
 function plainFold(text) {
 	return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
 }
@@ -7039,6 +7039,21 @@ async function eachPreparedSource(workspace, visit, first = new Set()) {
 const scannedKey = (file, sha256) => `${file}\u0000${sha256}`;
 async function scannedFiles(workspace) {
 	const out = new Set();
+	await eachScanRecord(workspace, (files) => {
+		for (const f of files) out.add(scannedKey(f.path, f.sha256));
+	});
+	return out;
+}
+async function scannedTogether(workspace, files) {
+	let found = false;
+	await eachScanRecord(workspace, (listed) => {
+		if (found) return;
+		const keys = new Set(listed.map((f) => scannedKey(f.path, f.sha256)));
+		found = files.every((f) => keys.has(scannedKey(f.path, f.sha256)));
+	});
+	return found;
+}
+async function eachScanRecord(workspace, each) {
 	await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
 		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name)).map((e) => e.name).sort();
 		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
@@ -7050,10 +7065,9 @@ async function scannedFiles(workspace) {
 				if (err instanceof Refusal) continue;
 				throw err;
 			}
-			for (const f of readScanRecord(name, read.bytes)?.files ?? []) out.add(scannedKey(f.path, f.sha256));
+			each(readScanRecord(name, read.bytes)?.files ?? []);
 		}
 	});
-	return out;
 }
 async function scannedFor(workspace, file, sha256) {
 	return (await scannedFiles(workspace)).has(scannedKey(file, sha256));
@@ -7611,8 +7625,55 @@ const quotedList = (labels) => {
 };
 `${MD_OUTSIDE_MARK}`, quotedList(TECHNICAL_KINDS.map((k) => OPEN_QUESTION_KIND_LABELS[k])), `${SHEET_TEXTS.title}`;
 //#endregion
-//#region src/interview/guide.ts
+//#region src/interview/guide-record.ts
 const GUIDE_FORMAT = "analyzr-guide/1";
+const QUESTION_FIELDS = [
+	"kindLabel",
+	"text",
+	"detail",
+	"subjectLabel",
+	"contact"
+];
+const isRecordValue = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const GUIDE_RECORD_LIMITS = {
+	questions: 9999,
+	textChars: 2e4
+};
+function readGuideRecord(text) {
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!isRecordValue(value) || value["format"] !== "analyzr-guide/1") return null;
+	const project = value["project"];
+	if (!isRecordValue(project) || typeof project["key"] !== "string" || typeof project["name"] !== "string" || !Array.isArray(value["questions"])) return null;
+	const listed = value["questions"];
+	if (listed.length > GUIDE_RECORD_LIMITS.questions) return null;
+	const questions = [];
+	const ids = new Set();
+	const short = (v) => typeof v === "string" && v.length <= GUIDE_RECORD_LIMITS.textChars;
+	for (const q of listed) {
+		if (!isRecordValue(q) || typeof q["id"] !== "string" || !/^q-[0-9a-f]{16}$/u.test(q["id"]) || ids.has(q["id"]) || !short(q["kindLabel"]) || !short(q["text"]) || q["detail"] !== null && !short(q["detail"]) || !short(q["subjectLabel"]) || !short(q["contact"])) return null;
+		ids.add(q["id"]);
+		questions.push({
+			id: q["id"],
+			kindLabel: q["kindLabel"],
+			text: q["text"],
+			detail: q["detail"],
+			subjectLabel: q["subjectLabel"],
+			contact: q["contact"]
+		});
+	}
+	return {
+		project: {
+			key: project["key"],
+			name: project["name"]
+		},
+		questions
+	};
+}
 const germanDate = (date) => {
 	const [y, m, d] = date.split("-");
 	return `${d}.${m}.${y}`;
@@ -7723,72 +7784,160 @@ function guideRecord(g, files) {
 	};
 	return `${JSON.stringify(record, null, 2)}\n`;
 }
-const isRecordValue = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-const GUIDE_RECORD_LIMITS = {
-	questions: 9999,
-	textChars: 2e4
+//#endregion
+//#region src/interview/automaton.ts
+const SEPARATOR = 1114112;
+const ROOT_SIZE = 65536;
+var Ints = class {
+	data;
+	size = 0;
+	constructor(capacity) {
+		this.data = new Int32Array(Math.max(16, capacity));
+	}
+	push(value) {
+		if (this.size === this.data.length) {
+			const next = new Int32Array(this.data.length * 2);
+			next.set(this.data);
+			this.data = next;
+		}
+		this.data[this.size] = value;
+		return this.size++;
+	}
 };
-function readGuideRecord(text) {
-	let value;
-	try {
-		value = JSON.parse(text);
-	} catch {
-		return null;
+var SuffixAutomaton = class {
+	lens;
+	links;
+	heads;
+	ends;
+	nexts;
+	chars;
+	targets;
+	last = 0;
+	root = new Int32Array(ROOT_SIZE).fill(-1);
+	length = 0;
+	childStart = null;
+	children = null;
+	constructor(expected = 0) {
+		this.lens = new Ints(expected + 1);
+		this.links = new Ints(expected + 1);
+		this.heads = new Ints(expected + 1);
+		this.ends = new Ints(expected + 1);
+		this.nexts = new Ints(expected + 1);
+		this.chars = new Ints(expected + 1);
+		this.targets = new Ints(expected + 1);
+		this.state(0, -1, -1);
 	}
-	if (!isRecordValue(value) || value["format"] !== "analyzr-guide/1") return null;
-	const project = value["project"];
-	if (!isRecordValue(project) || typeof project["key"] !== "string" || typeof project["name"] !== "string" || !Array.isArray(value["questions"])) return null;
-	const listed = value["questions"];
-	if (listed.length > GUIDE_RECORD_LIMITS.questions) return null;
-	const questions = [];
-	const ids = new Set();
-	const short = (v) => typeof v === "string" && v.length <= GUIDE_RECORD_LIMITS.textChars;
-	for (const q of listed) {
-		if (!isRecordValue(q) || typeof q["id"] !== "string" || !/^q-[0-9a-f]{16}$/u.test(q["id"]) || ids.has(q["id"]) || !short(q["kindLabel"]) || !short(q["text"]) || q["detail"] !== null && !short(q["detail"]) || !short(q["subjectLabel"]) || !short(q["contact"])) return null;
-		ids.add(q["id"]);
-		questions.push({
-			id: q["id"],
-			kindLabel: q["kindLabel"],
-			text: q["text"],
-			detail: q["detail"],
-			subjectLabel: q["subjectLabel"],
-			contact: q["contact"]
-		});
+	get states() {
+		return this.lens.size;
 	}
-	return {
-		project: {
-			key: project["key"],
-			name: project["name"]
-		},
-		questions
-	};
-}
+	state(len, link, end) {
+		this.links.push(link);
+		this.heads.push(-1);
+		this.ends.push(end);
+		return this.lens.push(len);
+	}
+	next(state, c) {
+		if (state === 0 && c < ROOT_SIZE) return this.root[c];
+		const chars = this.chars.data;
+		const nexts = this.nexts.data;
+		for (let e = this.heads.data[state]; e !== -1; e = nexts[e]) if (chars[e] === c) return this.targets.data[e];
+		return -1;
+	}
+	edge(state, c, target) {
+		if (state === 0 && c < ROOT_SIZE) this.root[c] = target;
+		this.chars.push(c);
+		this.targets.push(target);
+		const e = this.nexts.push(this.heads.data[state]);
+		this.heads.data[state] = e;
+	}
+	redirect(state, c, target) {
+		if (state === 0 && c < ROOT_SIZE) this.root[c] = target;
+		const chars = this.chars.data;
+		const nexts = this.nexts.data;
+		for (let e = this.heads.data[state]; e !== -1; e = nexts[e]) if (chars[e] === c) {
+			this.targets.data[e] = target;
+			return;
+		}
+	}
+	append(c) {
+		const end = this.length++;
+		const cur = this.state(this.lens.data[this.last] + 1, -1, end);
+		let p = this.last;
+		while (p !== -1 && this.next(p, c) === -1) {
+			this.edge(p, c, cur);
+			p = this.links.data[p];
+		}
+		if (p === -1) this.links.data[cur] = 0;
+		else {
+			const q = this.next(p, c);
+			if (this.lens.data[p] + 1 === this.lens.data[q]) this.links.data[cur] = q;
+			else {
+				const clone = this.state(this.lens.data[p] + 1, this.links.data[q], -1);
+				const nexts = this.nexts.data;
+				for (let e = this.heads.data[q]; e !== -1; e = nexts[e]) this.edge(clone, this.chars.data[e], this.targets.data[e]);
+				while (p !== -1 && this.next(p, c) === q) {
+					this.redirect(p, c, clone);
+					p = this.links.data[p];
+				}
+				this.links.data[q] = clone;
+				this.links.data[cur] = clone;
+			}
+		}
+		this.last = cur;
+	}
+	seal() {
+		const n = this.states;
+		const start = new Int32Array(n + 1);
+		const links = this.links.data;
+		for (let s = 1; s < n; s++) {
+			const parent = links[s];
+			start[parent + 1] = start[parent + 1] + 1;
+		}
+		for (let s = 0; s < n; s++) start[s + 1] = start[s + 1] + start[s];
+		const fill = start.slice(0, n);
+		const children = new Int32Array(Math.max(0, n - 1));
+		for (let s = 1; s < n; s++) {
+			const parent = links[s];
+			children[fill[parent]] = s;
+			fill[parent] = fill[parent] + 1;
+		}
+		this.childStart = start;
+		this.children = children;
+	}
+	len(state) {
+		return this.lens.data[state];
+	}
+	link(state) {
+		return this.links.data[state];
+	}
+	endsOf(state, covered, epoch, stack, visit) {
+		const start = this.childStart;
+		const children = this.children;
+		const ends = this.ends.data;
+		let top = 0;
+		if (covered[state] === epoch) return;
+		covered[state] = epoch;
+		stack[top++] = state;
+		while (top > 0) {
+			const s = stack[--top];
+			const end = ends[s];
+			if (end >= 0) visit(end);
+			for (let k = start[s]; k < start[s + 1]; k++) {
+				const child = children[k];
+				if (covered[child] === epoch) continue;
+				covered[child] = epoch;
+				stack[top++] = child;
+			}
+		}
+	}
+};
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 const compared = (text, blank = "") => plainFold(folded(text, blank));
-const JOIN = /(?<=[\p{L}\p{M}\p{N}])(?:[^\p{L}\p{M}\p{N}\s]+|-[^\S\n]*\n\s*)(?=[\p{L}\p{N}])|(?<=\p{N}) (?=\p{N}{3}(?!\p{N}))/gu;
-function joined(foldedText) {
-	const out = foldedText.replace(JOIN, "");
-	return out === foldedText ? null : out;
-}
 const tokenKey = (bracketed) => `[${bracketed.slice(1, -1).replace(/\s+/gu, " ").trim()}]`;
 const looseKey = (bracketed) => bracketed.replace(/[^\p{L}\p{N}]/gu, "");
 const FIXED_TOKENS = Object.values(TOKENS).map((t) => tokenKey(compared(t)));
-function wordsOf(text) {
-	return compared(text).match(WORD) ?? [];
-}
-function joinedWordsOf(text) {
-	const read = joined(compared(text));
-	return read === null ? null : read.match(WORD) ?? [];
-}
-const readingsOf = (text) => {
-	const second = joinedWordsOf(text);
-	return second === null ? [wordsOf(text)] : [wordsOf(text), second];
-};
-function segmentWordsOf(text, tokens, blank = "", join = false) {
-	const read = compared(text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m), blank);
-	return ((join ? joined(read) : null) ?? read).match(WORD) ?? [];
-}
+const withoutTokens = (text, tokens) => text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m);
 const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
 const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
 function isPhone(candidate) {
@@ -7847,9 +7996,14 @@ function phoneIn(text, claimed) {
 const TYPED = `._'’‘\`:,;[\\]{}`;
 const TYPED_BETWEEN = new RegExp(`(?<=\\d)[${TYPED}]+(?=\\d)`, "gu");
 const TYPED_NEAR = new RegExp(`(?<![${TYPED}])[${TYPED}]+(?=\\d)|(?<=\\d)[${TYPED}]+`, "gu");
+const OPEN = `[([{<"'„“‚‘«_\\-]`;
+const CLOSE = `[)\\]}>"'“”‘’»_\\-]`;
+const DISGUISED_AT = new RegExp(` ?${OPEN} ?(?:at|ät|@) ?${CLOSE} ?| (?:at|ät) `, "giu");
+const DISGUISED_DOT = new RegExp(` ?${OPEN} ?(?:dot|punkt|\\.) ?${CLOSE} ?| dot `, "giu");
 function emailReading(spaced) {
-	return spaced.replace(/ ?[([{] ?(?:at) ?[)\]}] ?| at /giu, "@").replace(/ ?[([{] ?(?:dot|punkt) ?[)\]}] ?| dot /giu, ".").replace(/ ?@ ?/gu, "@").replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, ".");
+	return spaced.replace(DISGUISED_AT, "@").replace(DISGUISED_DOT, ".").replace(/(?<=\p{L}) punkt (?=\p{L})/giu, ".").replace(/ ?@ ?/gu, "@").replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, ".");
 }
+const BETWEEN_DIGITS = /(?<=\d)[^\p{L}\p{N}+]+(?=\d)/gu;
 function contactReadings(text) {
 	const spaced = text.replace(/\s+/gu, " ");
 	const collapse = (t) => t.replace(/ {2,}/gu, " ");
@@ -7864,7 +8018,9 @@ function contactReadings(text) {
 		collapse(spaced.replace(/[-–—/·]/gu, " ")),
 		collapse(spaced.replace(TYPED_BETWEEN, "-").replace(TYPED_NEAR, " "))
 	]) add(t, "all");
+	add(spaced.replace(BETWEEN_DIGITS, "-"), "phone");
 	add(collapse(spaced.replace(TYPED_NEAR, " ").replace(/[-–—/·]/gu, " ")), "iban");
+	add(collapse(spaced.replace(BETWEEN_DIGITS, " ")), "iban");
 	add(emailReading(spaced), "email");
 	return [...out].map(([t, kinds]) => ({
 		text: t,
@@ -7876,7 +8032,7 @@ function contactDataIn(text) {
 	for (const reading of contactReadings(text)) {
 		const found = personalDataWarnings(reading.text);
 		for (const w of found) if (reading.kinds === "all" || reading.kinds === w.kind) kinds.add(w.kind);
-		if (reading.kinds !== "all" || kinds.has("phone")) continue;
+		if (reading.kinds !== "all" && reading.kinds !== "phone" || kinds.has("phone")) continue;
 		const claimed = new Uint8Array(reading.text.length);
 		for (const w of found) claimed.fill(1, w.start, w.end);
 		if (phoneIn(reading.text, claimed)) kinds.add("phone");
@@ -7903,140 +8059,242 @@ function holdsMaskToken(text, tokens) {
 }
 const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
 const NONE = new Set();
+const FOLDED_CHARS = new Map();
+function streamChars(c) {
+	const code = c.charCodeAt(0);
+	if (code < 128) return code >= 97 && code <= 122 && code !== 101 || code >= 48 && code <= 57 ? c : "";
+	let out = FOLDED_CHARS.get(c);
+	if (out === void 0) {
+		out = /^[\p{L}\p{N}]$/u.test(c) ? unaccented(c).replace(/[^\p{L}\p{N}]|e/gu, "") : "";
+		if (FOLDED_CHARS.size >= 65536) FOLDED_CHARS.clear();
+		FOLDED_CHARS.set(c, out);
+	}
+	return out;
+}
+var Stream = class {
+	last = -1;
+	length = 0;
+	write;
+	constructor(write) {
+		this.write = write;
+	}
+	add(text) {
+		for (let i = 0; i < text.length; i++) {
+			const code = text.charCodeAt(i);
+			if (code < 128) {
+				if (code === 101 || !(code >= 97 && code <= 122 || code >= 48 && code <= 57)) continue;
+				this.put(code);
+				continue;
+			}
+			const point = text.codePointAt(i);
+			if (point > 65535) i++;
+			const chars = streamChars(String.fromCodePoint(point));
+			for (let k = 0; k < chars.length; k++) this.put(chars.charCodeAt(k));
+		}
+	}
+	put(code) {
+		if (code === this.last) return;
+		this.last = code;
+		this.length++;
+		this.write(code);
+	}
+	break() {
+		this.last = -1;
+	}
+};
 var ExcerptCheck = class {
-	runs = new Map();
 	found = new Map();
 	cited = new Map();
 	citedIds = new Set();
 	settled = new Set();
 	uncitedVisited = false;
+	paths = [];
+	sam;
+	owners;
+	owned;
+	covered;
+	stack;
+	epoch = 1;
 	constructor(texts, cites = () => NONE, streams = []) {
-		const citing = (path) => {
-			if (this.cited.has(path)) return;
-			const ids = cites(path);
-			this.cited.set(path, ids);
-			for (const id of ids) this.citedIds.add(id);
+		const index = new Map();
+		const pathIndex = (path) => {
+			let i = index.get(path);
+			if (i === void 0) {
+				i = this.paths.length;
+				this.paths.push(path);
+				index.set(path, i);
+				const ids = cites(path);
+				this.cited.set(path, ids);
+				for (const id of ids) this.citedIds.add(id);
+			}
+			return i;
+		};
+		const chars = new Ints(1024);
+		const owners = new Ints(1024);
+		let owner = -1;
+		const stream = new Stream((c) => {
+			chars.push(c);
+			owners.push(owner);
+		});
+		const separate = () => {
+			if (chars.size > 0 && chars.data[chars.size - 1] !== 1114112) {
+				chars.push(SEPARATOR);
+				owners.push(-1);
+			}
+			stream.break();
 		};
 		for (const t of texts) {
-			citing(t.path);
-			for (const words of readingsOf(t.text)) for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
+			owner = pathIndex(t.path);
+			stream.add(folded(t.text));
+			separate();
 		}
-		for (const stream of streams) {
-			this.indexStream(stream, citing, false);
-			this.indexStream(stream, citing, true);
-		}
-	}
-	indexStream(stream, citing, join) {
-		const words = [];
-		const owners = [];
-		let differs = false;
-		for (const piece of stream) {
-			if (piece.path !== null) citing(piece.path);
-			const second = join ? joinedWordsOf(piece.text) : null;
-			if (second !== null) differs = true;
-			for (const w of second ?? wordsOf(piece.text)) {
-				words.push(w);
-				owners.push(piece.path);
+		for (const pieces of streams) {
+			for (const piece of pieces) {
+				owner = piece.path === null ? -1 : pathIndex(piece.path);
+				stream.add(folded(piece.text));
 			}
+			separate();
 		}
-		if (join && !differs) return;
-		const next = new Array(words.length + 1).fill(words.length);
-		for (let i = words.length - 1; i >= 0; i--) next[i] = owners[i] === null ? next[i + 1] ?? words.length : i;
-		for (let i = 0; i + 8 <= words.length; i++) {
-			const owner = next[i] ?? words.length;
-			if (owner >= i + 8) continue;
-			this.index(words.slice(i, i + 8).join(" "), owners[owner] ?? null);
+		const n = chars.size;
+		this.owners = owners.data.subarray(0, n);
+		this.owned = new Int32Array(n + 1);
+		this.owned[n] = n;
+		for (let q = n - 1; q >= 0; q--) this.owned[q] = this.owners[q] >= 0 ? q : this.owned[q + 1];
+		if (n < 8) {
+			this.sam = null;
+			this.covered = new Int32Array(0);
+			this.stack = new Int32Array(0);
+			return;
 		}
-	}
-	index(key, path) {
-		if (path === null) return;
-		const paths = this.runs.get(key);
-		if (paths === void 0) this.runs.set(key, [path]);
-		else if (paths[paths.length - 1] !== path) paths.push(path);
+		const sam = new SuffixAutomaton(n);
+		for (let q = 0; q < n; q++) sam.append(chars.data[q]);
+		sam.seal();
+		this.sam = sam;
+		this.covered = new Int32Array(sam.states);
+		this.stack = new Int32Array(sam.states);
 	}
 	visit(source) {
 		const cited = this.citedIds.has(source.sourceId);
 		if (cited && this.uncitedVisited) throw new Error("ExcerptCheck: visit the sources the texts cite before any other");
 		if (!cited) this.uncitedVisited = true;
-		if (this.runs.size === 0) return;
+		if (this.sam === null || this.done(cited)) return;
+		if (cited) this.epoch++;
+		else if (this.epoch > 0) this.epoch = -1;
 		const tokens = maskTokens([source]);
-		const walked = new Set();
 		let twoWays = false;
-		let joins = false;
-		for (const s of source.segments.values()) {
-			if (s.omitted) continue;
-			if (holdsIgnored(s.text)) twoWays = true;
-			if (!joins && joined(compared(s.text)) !== null) joins = true;
-		}
-		for (const blank of twoWays ? ["", " "] : [""]) for (const join of joins ? [false, true] : [false]) if (this.walk(source, tokens, cited, walked, blank, join)) return;
+		for (const s of source.segments.values()) if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
+		for (const blank of twoWays ? ["", " "] : [""]) if (this.walk(this.sam, source, tokens, cited, blank)) return;
 	}
-	walk(source, tokens, cited, walked, blank, join) {
-		let carried = [];
-		let carriedAt = [];
+	done(cited) {
+		return this.settled.size === this.paths.length || !cited && this.found.size === this.paths.length;
+	}
+	walk(sam, source, tokens, cited, blank) {
+		let state = 0;
+		let length = 0;
+		const stream = new Stream((c) => {
+			let to = sam.next(state, c);
+			while (to === -1 && state !== 0) {
+				state = sam.link(state);
+				length = sam.len(state);
+				to = sam.next(state, c);
+			}
+			if (to === -1) {
+				state = 0;
+				length = 0;
+			} else {
+				state = to;
+				length++;
+			}
+		});
+		const starts = new Int32Array(8);
+		const at = new Array(8).fill("");
+		let words = 0;
 		for (const segment of source.segments.values()) {
 			if (segment.omitted) {
-				carried = [];
-				carriedAt = [];
+				state = 0;
+				length = 0;
+				words = 0;
+				stream.break();
 				continue;
 			}
-			const own = segmentWordsOf(segment.text, tokens, blank, join);
-			const words = carried.length === 0 ? own : [...carried, ...own];
-			const before = carriedAt;
-			const atOf = (i) => before[i] ?? segment.id;
-			const keep = Math.max(0, words.length - 7);
-			carriedAt = Array.from({ length: words.length - keep }, (_, k) => atOf(keep + k));
-			carried = words.slice(keep);
-			for (let i = 0; i + 8 <= words.length; i++) {
-				const key = words.slice(i, i + 8).join(" ");
-				const paths = this.runs.get(key);
-				if (paths === void 0 || walked.has(key)) continue;
-				const at = `${source.sourceId}#${atOf(i)}`;
-				if (!cited) {
-					this.runs.delete(key);
-					for (const p of paths) if (!this.found.has(p)) this.found.set(p, at);
-				} else {
-					walked.add(key);
-					const open = paths.filter((p) => {
-						if (this.settled.has(p)) return false;
-						if (this.cited.get(p)?.has(source.sourceId) === true) {
-							this.found.set(p, at);
-							this.settled.add(p);
-							return false;
-						}
-						if (!this.found.has(p)) this.found.set(p, at);
-						return true;
-					});
-					if (open.length === 0) this.runs.delete(key);
-					else this.runs.set(key, open);
-				}
-				if (this.runs.size === 0) return true;
+			for (const m of folded(withoutTokens(segment.text, tokens), blank).matchAll(WORD)) {
+				const slot = words % 8;
+				starts[slot] = stream.length;
+				at[slot] = segment.id;
+				words++;
+				stream.add(m[0]);
+				if (words < 8) continue;
+				const first = words % 8;
+				const key = stream.length - starts[first] - 1;
+				if (key < 8 || length < key) continue;
+				while (sam.len(sam.link(state)) >= key) state = sam.link(state);
+				length = key;
+				this.hit(sam, state, key, `${source.sourceId}#${at[first]}`, cited, source);
+				if (this.done(cited)) return true;
 			}
 		}
 		return false;
+	}
+	hit(sam, state, key, at, cited, source) {
+		sam.endsOf(state, this.covered, this.epoch, this.stack, (end) => {
+			const q = this.owned[end - key + 1];
+			if (q > end) return;
+			const path = this.paths[this.owners[q]];
+			if (this.settled.has(path)) return;
+			if (cited && this.cited.get(path)?.has(source.sourceId) === true) {
+				this.found.set(path, at);
+				this.settled.add(path);
+				return;
+			}
+			if (!this.found.has(path)) this.found.set(path, at);
+		});
 	}
 };
 function excerptMessage(segment, cited) {
 	return `repeats 8 or more words of ${cited.has(sourceOf(segment)) ? segment : "a prepared transcript this file does not cite"} word for word: summarise it in your own words`;
 }
-function leakProblems(texts, tokens, excerpts, cited) {
+function leakProblems(texts, tokens, excerpts, cited, streams = []) {
 	const out = [];
+	const seen = new Set();
+	const push = (p) => {
+		const key = `${p.path}\u0000${p.code}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		out.push(p);
+	};
 	for (const t of texts) {
 		const kinds = contactDataIn(t.text);
-		if (kinds.length > 0) out.push({
+		if (kinds.length > 0) push({
 			path: t.path,
 			code: "contact-data",
 			message: `holds contact data (${kinds.join(", ")}): leave it out`
 		});
-		if (holdsMaskToken(t.text, tokens)) out.push({
+		if (holdsMaskToken(t.text, tokens)) push({
 			path: t.path,
 			code: "mask-token",
 			message: "holds a mask token of the prepared transcripts ([Person], [Telefon], a role in brackets …): say it as a role, or leave it out"
 		});
 		const segment = excerpts.found.get(t.path);
-		if (segment !== void 0) out.push({
+		if (segment !== void 0) push({
 			path: t.path,
 			code: "excerpt",
 			message: excerptMessage(segment, cited)
+		});
+	}
+	for (const pieces of streams) {
+		const owner = pieces.find((p) => p.path !== null)?.path;
+		if (owner === void 0 || owner === null) continue;
+		const joined = pieces.map((p) => p.text).join(" ");
+		const kinds = contactDataIn(joined);
+		if (kinds.length > 0 && !pieces.some((p) => contactDataIn(p.text).length > 0)) push({
+			path: owner,
+			code: "contact-data",
+			message: `holds contact data (${kinds.join(", ")}) together with the texts written after it: leave it out`
+		});
+		if (holdsMaskToken(joined, tokens) && !pieces.some((p) => holdsMaskToken(p.text, tokens))) push({
+			path: owner,
+			code: "mask-token",
+			message: "holds a mask token of the prepared transcripts together with the texts written after it ([Person], [Telefon], a role in brackets …): say it as a role, or leave it out"
 		});
 	}
 	return out;
@@ -9019,14 +9277,18 @@ const FACTS_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.facts\.yaml$/u;
 const FILE_NAME_PATH = "(file name)";
 const MAX_GUIDE_RECORD_BYTES = MAX_QUESTIONS_BYTES;
 const MAX_FACTS_ERRORS = 100;
-async function checkAgainstWorkspace(ws, facts, more = []) {
+async function checkAgainstWorkspace(ws, facts, more = [], scanned = null) {
 	const errors = [];
 	let questions = [];
+	const guideTexts = [];
 	if (facts.guide !== null) {
 		const name = `${facts.guide}.guide.json`;
 		let text = null;
+		let sha256 = "";
 		try {
-			text = decodeUtf8((await readPinnedFile(ws.dir, [INTERVIEWS, "guides"], name, MAX_GUIDE_RECORD_BYTES, `${INTERVIEWS}/guides/<guide>.guide.json`)).bytes) ?? "";
+			const read = await readPinnedFile(ws.dir, [INTERVIEWS, "guides"], name, MAX_GUIDE_RECORD_BYTES, `${INTERVIEWS}/guides/<guide>.guide.json`);
+			text = decodeUtf8(read.bytes) ?? "";
+			sha256 = read.sha256;
 		} catch (err) {
 			if (!(err instanceof Refusal && err.code === "not-found")) throw err;
 			errors.push({
@@ -9047,7 +9309,42 @@ async function checkAgainstWorkspace(ws, facts, more = []) {
 			message: "the guide's record is of another project than the workspace's"
 		});
 		else if (record !== null) {
-			questions = record.questions;
+			const relRecord = `${INTERVIEWS}/guides/${name}`;
+			if (scanned !== null && !await scannedTogether(ws.dir, [scanned, {
+				path: relRecord,
+				sha256
+			}])) errors.push({
+				path: "guide",
+				code: "not-scanned",
+				message: `the sheets write the questions of ${relRecord} that the facts answer, and no record of a clean scan lists it with the facts file's current bytes: run transcript-prep.mjs scan on the facts file again (it scans the guide's record with it)`
+			});
+			const answeredIds = new Set(facts.answers.map((a) => a.id));
+			questions = record.questions.map((q) => {
+				if (!answeredIds.has(q.id)) return q;
+				const closed = { ...q };
+				for (const field of QUESTION_FIELDS) {
+					const raw = q[field];
+					if (raw === null) continue;
+					const at = `guide.questions[${q.id}].${field}`;
+					const parts = raw.split("→").map((part) => closedText(part, true));
+					const outside = parts.find((part) => part.text === null)?.outside;
+					if (outside !== void 0) {
+						errors.push({
+							path: at,
+							code: "character",
+							message: characterMessage(outside, true)
+						});
+						continue;
+					}
+					const written = parts.map((part) => part.text ?? "").join("→");
+					closed[field] = written;
+					guideTexts.push({
+						path: at,
+						text: written.replace(/→/gu, " ")
+					});
+				}
+				return closed;
+			});
 			const asked = new Set(questions.map((q) => q.id));
 			for (const a of facts.answers) if (!asked.has(a.id)) errors.push({
 				path: `${a.path}.id`,
@@ -9058,8 +9355,13 @@ async function checkAgainstWorkspace(ws, facts, more = []) {
 	}
 	const citations = citationsOf(facts);
 	const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
-	const texts = [...textsOf(facts), ...more];
-	const excerpts = new ExcerptCheck(texts, () => wanted, sheetStreams(facts));
+	const texts = [
+		...textsOf(facts),
+		...more,
+		...guideTexts
+	];
+	const streams = sheetStreams(facts);
+	const excerpts = new ExcerptCheck(texts, () => wanted, streams);
 	const tokenLists = [];
 	const cited = new Map();
 	await eachPreparedSource(ws.dir, (source) => {
@@ -9107,7 +9409,7 @@ async function checkAgainstWorkspace(ws, facts, more = []) {
 			message: `nothing cites ${id}: list only the sources the statements and answers cite`
 		});
 	});
-	errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts, wanted));
+	errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts, wanted, streams));
 	return {
 		errors,
 		questions
@@ -9192,7 +9494,10 @@ async function factsCommand(argv) {
 		}, {
 			path: FILE_NAME_PATH,
 			text: base.replace(/[-_]+/gu, " ")
-		}]);
+		}], {
+			path: rel,
+			sha256: read.sha256
+		});
 		if (checked.errors.length > 0) {
 			failed(checked.errors);
 			return;

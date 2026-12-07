@@ -79,9 +79,9 @@ as written below: nothing before `node` (no variable, no `env`), no redirect, no
    reaches into `transcripts/` or `interviews/src-*/`.
 6. **Never edit a file a script wrote.** The prepared transcripts (`interviews/<sourceId>/`),
    the scan records (`interviews/scans/`), the summary (`interviews/sheets/`), the answer sheet
-   (`interviews/answers/`), a guide's record (`interviews/guides/*.guide.json`) and a bundle
-   (`bundles/`) are the scripts': what a script checked must reach the interviewee and analyzr
-   unchanged. When a check fails, change your own file (the facts, a spec) and run the scripts
+   (`interviews/answers/`), a guide's record (`interviews/guides/*.guide.json`), the questions
+   a guide was made from (`interviews/questions/`) and a bundle (`bundles/`) are the scripts' or
+   the consultant's: what a script checked must reach the interviewee and analyzr unchanged. When a check fails, change your own file (the facts, a spec) and run the scripts
    again.
 7. **Your own words, with the segments they rest on.** Write what was said in your own words:
    never eight or more words in a row from the transcript, no mask token in brackets
@@ -152,6 +152,8 @@ analyzr checkout:
          "Write(./interviews/answers/**)",
          "Edit(./interviews/guides/*.guide.json)",
          "Write(./interviews/guides/*.guide.json)",
+         "Edit(./interviews/questions/**)",
+         "Write(./interviews/questions/**)",
          "Edit(./bundles/**)",
          "Write(./bundles/**)"
        ]
@@ -327,25 +329,30 @@ Modell eines Werkzeugs.“ End the turn; without a yes, go on with step 7.
    what `get_process` returns for its key `interview/…`. If there is one, merge it: keep what it
    says, add what this interview adds, put what the two interviews say differently into
    `notes` (with the conversations' days), and list in `from` its sources and this interview's.
-3. Check, scan and plan:
+3. Check and plan:
    ```
    node SCRIPTS/analyzr-spec.mjs validate "<workspace>/specs/<YYYY-MM-DD>-interview"
    ```
    ```
-   node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<YYYY-MM-DD>-interview"
-   ```
-   ```
    node SCRIPTS/analyzr-spec.mjs plan "<workspace>/specs/<YYYY-MM-DD>-interview" --workspace "<workspace>" --system interview --prefix interview --json-out "<workspace>/reports/<YYYY-MM-DD>-interview.plan.json"
    ```
-   Fix every error of `validate`; on a scan finding or the scan's `warnings`, as in step 5,
-   before `plan`. `--prefix interview` on the system's first plan (`firstImport` true); its
-   `--write` keeps the rule in the key map, so later plans need no prefix (the same one is
-   accepted, another refused).
+   Fix every error of `validate` before `plan`. `--prefix interview` on the system's first plan
+   (`firstImport` true); its `--write` keeps the rule in the key map, so later plans need no
+   prefix (the same one is accepted, another refused).
    Show the keys („Quelle → Schlüssel“) and ask „Sollen die Entwürfe diese Schlüssel
    bekommen?“; end the turn. In the system `interview`, `replaces-known-model` names the key of
    an earlier interview's draft of the same process: the import replaces that draft with your
    merged one (item 2), say so; `absent` names the drafts of the other interviews, which are not
-   missing: never offer to delete one. After the yes, run the same `plan` with `--write`.
+   missing: never offer to delete one. After the yes, run the same `plan` with `--write`, then
+   scan the folder:
+   ```
+   node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<YYYY-MM-DD>-interview"
+   ```
+   It scans the drafts and the system's keys in `keymap.json` that `plan --write` wrote (the
+   bundle writes them into the manifest). On a scan finding or the scan's `warnings`, as in step
+   5; for `name` in `keymap.json` say „In den Schlüsseln der Entwürfe in `keymap.json` steht ein
+   Wort aus der Namensliste. Schau bitte nach und sag mir, was ich ändern soll.“ and end the
+   turn.
 4. Bundle into a new folder, then preview:
    ```
    node SCRIPTS/analyzr-spec.mjs bundle "<workspace>/specs/<YYYY-MM-DD>-interview" --workspace "<workspace>" --system interview --out "<workspace>/bundles/<YYYY-MM-DD>-interview" --exported-at <YYYY-MM-DD> --json-out "<workspace>/reports/<YYYY-MM-DD>-interview.bundle.json"
@@ -354,7 +361,8 @@ Modell eines Werkzeugs.“ End the turn; without a yes, go on with step 7.
    node SCRIPTS/analyzr-read.mjs preview "<workspace>/bundles/<YYYY-MM-DD>-interview" -p <project> --url "<analyzrUrl>" --json-out "<workspace>/reports/<YYYY-MM-DD>-interview.preview.json"
    ```
    `bundle` checks the drafts as `facts` checks the facts (a clean scan of each spec's current
-   bytes, `from` naming prepared transcripts, keys `interview/…`, step 4's letters, no contact
+   bytes and of the system's keys as they stand in `keymap.json` (`keys-not-scanned`: scan the
+   folder again after every `plan --write`), `from` naming prepared transcripts, keys `interview/…`, step 4's letters, no contact
    data, mask token or excerpt, also across a process's or node's name and documentation and
    the labels along a flow, read as one text) and refuses with the spec and a code: fix the
    spec, then

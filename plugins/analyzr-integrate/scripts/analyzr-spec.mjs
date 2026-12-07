@@ -6461,325 +6461,19 @@ async function writeDetails(file, value) {
 	await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
 	return file;
 }
-//#endregion
-//#region src/spec/declared.ts
-const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
-const MAX_URL_LENGTH = 2048;
-function externalIdProblem(value) {
-	if (value.length === 0) return "must not be empty";
-	if (value.length > 255) return `longer than 255 characters`;
-	if (UNSTORABLE.test(value)) return "contains control characters or lone surrogates";
-	return null;
-}
-function urlProblem(value) {
-	if (UNSTORABLE.test(value)) return "contains control characters or lone surrogates";
-	if (value !== value.trim()) return "starts or ends with spaces";
-	if (value.length > 2048) return `longer than ${MAX_URL_LENGTH} characters`;
-	const url = /^https?:\/\//i.test(value) ? URL.parse(value) : null;
-	if (url === null || !/^https?:$/.test(url.protocol)) return "not an http(s) link such as https://tool.example.com/model/4711";
-	if (url.username !== "" || url.password !== "") return "contains a user name or password";
-	return null;
-}
-const MAX_DOCUMENTATION_LENGTH = 2e3;
-const BIDI = /[؜‎‏‪-‮⁦-⁩]/gu;
-const CONTROL = /\p{Cc}/gu;
-const CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n]/gu;
-const UNWRITABLE = /[￾￿]|\p{Cs}/gu;
-function truncate(text, max) {
-	if (text.length <= max) return {
-		text,
-		truncated: false
-	};
-	let cut = max;
-	const last = text.charCodeAt(cut - 1);
-	if (last >= 55296 && last <= 56319) cut--;
-	return {
-		text: text.slice(0, cut).trimEnd(),
-		truncated: true
-	};
-}
-function sanitizeLine(raw, max) {
-	return truncate(raw.replace(/\s+/gu, " ").replace(CONTROL, "").replace(BIDI, "").replace(/ {2,}/g, " ").trim(), max);
-}
-function sanitizeBlock(raw, max) {
-	return truncate(raw.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/gu, " ").replace(CONTROL_EXCEPT_NEWLINE, "").replace(BIDI, "").replace(/ {2,}/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), max);
-}
-function cleanLine(raw, max = 200) {
-	return sanitizeLine(raw.replace(UNWRITABLE, ""), max);
-}
-function cleanBlock(raw, max = MAX_DOCUMENTATION_LENGTH) {
-	return sanitizeBlock(raw.replace(UNWRITABLE, ""), max);
-}
-//#endregion
-//#region src/spec/ids.ts
-const PREFIX = {
-	process: "Process",
-	participant: "Participant",
-	lane: "Lane",
-	laneSet: "LaneSet",
-	event: "Event",
-	activity: "Activity",
-	gateway: "Gateway",
-	dataStore: "DataStoreReference",
-	flow: "Flow",
-	messageFlow: "MessageFlow",
-	message: "Message",
-	signal: "Signal",
-	dataInput: "DataInputAssociation",
-	dataOutput: "DataOutputAssociation",
-	property: "Property",
-	definitions: "Definitions",
-	collaboration: "Collaboration"
+const SCAN_FORMAT = "analyzr-scan/1";
+const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
+const isOwnSourceId = (id) => OWN_SOURCE_ID.test(id) && id.length <= 40;
+const TOKENS = {
+	email: "[E-Mail]",
+	phone: "[Telefon]",
+	iban: "[IBAN]",
+	number: "[Nummer]",
+	address: "[Adresse]",
+	literal: "[geschwärzt]",
+	person: "[Person]",
+	omitted: "[ausgelassen]"
 };
-const DIAGRAM_ID = "BPMNDiagram_1";
-const PLANE_ID = "BPMNPlane_1";
-const BPMNJS_SUFFIXES = ["_label", "_plane"];
-function isRenderedId(id) {
-	return id.length <= 255 && SAFE_ID_PATTERN.test(id);
-}
-function idFor(prefix, raw) {
-	return SAFE_ID_PATTERN.test(raw) ? capped$1(`${prefix}_${raw}`, raw) : sanitizeId(raw, prefix);
-}
-function withHash(id, raw) {
-	return capped$1(`${id}_${shortHash(raw)}`, raw);
-}
-function bodyOf(id, prefix) {
-	return id.slice(prefix.length + 1);
-}
-function nodePrefix(node) {
-	switch (node.type) {
-		case "start":
-		case "end":
-		case "event": return PREFIX.event;
-		case "gateway": return PREFIX.gateway;
-		case "task":
-		case "subprocess":
-		case "call": return PREFIX.activity;
-	}
-}
-const pairKey = (nodeId, storeId) => `${nodeId} ${storeId}`;
-const PREFIX_ORDER = Object.values(PREFIX);
-const compare$3 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-const byPrefixAndRaw = (a, b) => PREFIX_ORDER.indexOf(a.prefix) - PREFIX_ORDER.indexOf(b.prefix) || compare$3(a.raw, b.raw);
-function separate(entries, all) {
-	const groups = new Map();
-	for (const e of entries) {
-		const group = groups.get(e.id);
-		if (group === void 0) groups.set(e.id, [e]);
-		else group.push(e);
-	}
-	for (const group of groups.values()) {
-		if (group.length < 2) continue;
-		for (const e of group) if (all || !SAFE_ID_PATTERN.test(e.raw)) e.id = withHash(e.id, e.raw);
-	}
-}
-function assignIds(spec, options) {
-	const ids = {
-		definitions: "",
-		collaboration: "",
-		processes: new Map(),
-		participants: new Map(),
-		lanes: new Map(),
-		dataStores: new Map(),
-		nodes: new Map(),
-		properties: new Map(),
-		flows: new Map(),
-		messageFlows: new Map(),
-		inputs: new Map(),
-		outputs: new Map(),
-		messages: new Map(),
-		signals: new Map(),
-		di: new Map(),
-		rewritten: 0
-	};
-	const storesBySource = new Map();
-	const sourced = [];
-	const add = (list, prefix, raw, assign) => {
-		list.push({
-			prefix,
-			raw,
-			id: idFor(prefix, raw),
-			assign
-		});
-	};
-	for (const p of spec.processes) {
-		const entry = {
-			process: "",
-			participant: "",
-			laneSet: ""
-		};
-		ids.processes.set(p, entry);
-		add(sourced, PREFIX.process, p.source, (id) => entry.process = id);
-		for (const l of p.lanes) add(sourced, PREFIX.lane, l.source, (id) => ids.lanes.set(l, id));
-		for (const d of p.dataStores) add(sourced, PREFIX.dataStore, d.source, (id) => ids.dataStores.set(d, id));
-		for (const n of p.nodes) add(sourced, nodePrefix(n), n.source, (id) => ids.nodes.set(n, id));
-		for (const f of p.flows) if (f.source !== null) add(sourced, PREFIX.flow, f.source, (id) => ids.flows.set(f, id));
-	}
-	for (const pt of spec.participants) add(sourced, PREFIX.participant, pt.source, (id) => ids.participants.set(pt, id));
-	for (const mf of spec.messageFlows) if (mf.source !== null) add(sourced, PREFIX.messageFlow, mf.source, (id) => ids.messageFlows.set(mf, id));
-	separate(sourced, false);
-	for (const e of sourced) if (e.id !== `${e.prefix}_${e.raw}`) ids.rewritten++;
-	const derived = [];
-	const bodies = new Map();
-	for (const e of sourced) bodies.set(`${e.prefix}:${e.raw}`, bodyOf(e.id, e.prefix));
-	const body = (prefix, source) => bodies.get(`${prefix}:${source}`) ?? "";
-	const derive = (prefix, b, raw, assign) => {
-		derived.push({
-			prefix,
-			raw,
-			id: capped$1(`${prefix}_${b}`, raw),
-			assign
-		});
-	};
-	const nodeBody = new Map();
-	const endpointBody = new Map();
-	for (const p of spec.processes) {
-		const pb = body(PREFIX.process, p.source);
-		const entry = ids.processes.get(p) ?? {
-			process: "",
-			participant: "",
-			laneSet: ""
-		};
-		derive(PREFIX.participant, pb, p.source, (id) => entry.participant = id);
-		derive(PREFIX.laneSet, pb, p.source, (id) => entry.laneSet = id);
-		endpointBody.set(p.source, pb);
-		for (const n of p.nodes) {
-			const nb = body(nodePrefix(n), n.source);
-			nodeBody.set(n.source, nb);
-			endpointBody.set(n.source, nb);
-			if (n.reads.length > 0) derive(PREFIX.property, nb, n.source, (id) => ids.properties.set(n, id));
-		}
-		for (const n of p.nodes) {
-			const nb = nodeBody.get(n.source) ?? "";
-			for (const [list, prefix, map] of [[
-				n.reads,
-				PREFIX.dataInput,
-				ids.inputs
-			], [
-				n.writes,
-				PREFIX.dataOutput,
-				ids.outputs
-			]]) for (const ds of list) derive(prefix, `${nb}_${body(PREFIX.dataStore, ds)}`, `${n.source}\u0000${ds}`, (id) => map.set(pairKey(nodeIdOf(n), dataStoreIdOf(p, ds)), id));
-		}
-		for (const f of p.flows) {
-			if (f.source !== null) continue;
-			const b = `${nodeBody.get(f.from) ?? ""}_${nodeBody.get(f.to) ?? ""}`;
-			derive(PREFIX.flow, b, `${f.from}\u0000${f.to}`, (id) => ids.flows.set(f, id));
-		}
-	}
-	for (const pt of spec.participants) endpointBody.set(pt.source, body(PREFIX.participant, pt.source));
-	for (const mf of spec.messageFlows) {
-		if (mf.source !== null) continue;
-		const b = `${endpointBody.get(mf.from) ?? ""}_${endpointBody.get(mf.to) ?? ""}`;
-		derive(PREFIX.messageFlow, b, `${mf.from}\u0000${mf.to}`, (id) => ids.messageFlows.set(mf, id));
-	}
-	const named = [];
-	for (const [names, prefix, map] of [[
-		options.messages,
-		PREFIX.message,
-		ids.messages
-	], [
-		options.signals,
-		PREFIX.signal,
-		ids.signals
-	]]) for (const name of new Set(names)) add(named, prefix, name, (id) => map.set(name, id));
-	separate(named, true);
-	const keyBody = options.key.replace(/[/-]/g, "_");
-	const containers = [{
-		prefix: PREFIX.definitions,
-		raw: options.key,
-		id: idFor(PREFIX.definitions, keyBody),
-		assign: (id) => ids.definitions = id
-	}, {
-		prefix: PREFIX.collaboration,
-		raw: options.key,
-		id: idFor(PREFIX.collaboration, keyBody),
-		assign: (id) => ids.collaboration = id
-	}];
-	const taken = new Set([DIAGRAM_ID, PLANE_ID]);
-	const elementIds = new Set();
-	const blocked = (id, element) => {
-		if (taken.has(id)) return true;
-		if (!element) return false;
-		return BPMNJS_SUFFIXES.some((suffix) => elementIds.has(`${id}${suffix}`) || id.endsWith(suffix) && elementIds.has(id.slice(0, -suffix.length)));
-	};
-	const settle = (e, element = true) => {
-		let id = e.id;
-		if (blocked(id, element) || !isRenderedId(id)) {
-			id = withHash(id, e.raw);
-			id = uniqueId(id, (x) => blocked(x, element));
-			ids.rewritten++;
-		}
-		taken.add(id);
-		if (element) elementIds.add(id);
-		e.id = id;
-		e.assign(id);
-	};
-	for (const e of containers) settle(e);
-	for (const e of [...sourced].sort(byPrefixAndRaw)) settle(e);
-	for (const e of [...derived, ...named].sort(byPrefixAndRaw)) settle(e);
-	const drawn = [];
-	for (const p of spec.processes) {
-		const entry = ids.processes.get(p);
-		if (options.collaboration && entry !== void 0) drawn.push(entry.participant);
-		for (const l of p.lanes) drawn.push(ids.lanes.get(l) ?? "");
-		for (const d of p.dataStores) drawn.push(ids.dataStores.get(d) ?? "");
-		for (const n of p.nodes) drawn.push(ids.nodes.get(n) ?? "");
-		for (const f of p.flows) drawn.push(ids.flows.get(f) ?? "");
-	}
-	if (options.collaboration) for (const pt of spec.participants) drawn.push(ids.participants.get(pt) ?? "");
-	for (const mf of spec.messageFlows) drawn.push(ids.messageFlows.get(mf) ?? "");
-	drawn.push(...ids.inputs.values(), ...ids.outputs.values());
-	for (const semantic of drawn.sort(compare$3)) settle({
-		prefix: "",
-		raw: semantic,
-		id: `${semantic}_di`,
-		assign: (id) => ids.di.set(semantic, id)
-	}, false);
-	return ids;
-	function nodeIdOf(n) {
-		return ids.nodes.get(n) ?? "";
-	}
-	function dataStoreIdOf(p, source) {
-		let stores = storesBySource.get(p);
-		if (stores === void 0) {
-			stores = new Map(p.dataStores.map((d) => [d.source, d]));
-			storesBySource.set(p, stores);
-		}
-		const ds = stores.get(source);
-		return ds === void 0 ? "" : ids.dataStores.get(ds) ?? "";
-	}
-}
-function isCollaboration(spec) {
-	return spec.processes.length > 1 || spec.processes.some((p) => p.lanes.length > 0) || spec.participants.length > 0 || spec.messageFlows.length > 0;
-}
-function renderedIds(spec, key) {
-	const messages = new Set();
-	const signals = new Set();
-	for (const p of spec.processes) for (const n of p.nodes) {
-		const message = n.message === null ? "" : cleanLine(n.message).text;
-		const signal = n.signal === null ? "" : cleanLine(n.signal).text;
-		if (message !== "") messages.add(message);
-		if (signal !== "") signals.add(signal);
-	}
-	return assignIds(spec, {
-		key,
-		messages: [...messages],
-		signals: [...signals],
-		collaboration: isCollaboration(spec)
-	});
-}
-//#endregion
-//#region src/spec/types.ts
-const NODE_TYPES = [
-	"start",
-	"end",
-	"task",
-	"subprocess",
-	"call",
-	"event",
-	"gateway"
-];
 //#endregion
 //#region yaml@2.9.1/dist/nodes/identity.js
 var require_identity = __commonJSMin(((exports) => {
@@ -12983,6 +12677,382 @@ function decodeUtf8(bytes) {
 	}
 }
 //#endregion
+//#region src/scan-record.ts
+const SCAN_RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
+const ROLES_HMAC = /^[0-9a-f]{64}$/u;
+const SHA256$1 = /^[0-9a-f]{64}$/u;
+function scanRecordOf(files, roles) {
+	const content = `${JSON.stringify({
+		format: SCAN_FORMAT,
+		prepVersion: TRANSCRIPT_PREP_VERSION,
+		roles,
+		files: files.map((f) => ({
+			path: f.path,
+			sha256: f.sha256
+		}))
+	}, null, 2)}\n`;
+	return {
+		name: `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.scan.json`,
+		content
+	};
+}
+const isRecord$3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function readScanRecord(name, bytes) {
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	if (`${sha256.slice(0, 12)}.scan.json` !== name) return null;
+	const text = decodeUtf8(bytes);
+	if (text === null) return null;
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!isRecord$3(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
+	const files = [];
+	for (const f of value["files"]) {
+		if (!isRecord$3(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256$1.test(f["sha256"])) return null;
+		files.push({
+			path: f["path"],
+			sha256: f["sha256"]
+		});
+	}
+	const canonical = scanRecordOf(files, value["roles"]).content;
+	return createHash("sha256").update(canonical, "utf8").digest("hex") === sha256 ? {
+		roles: value["roles"],
+		files
+	} : null;
+}
+const KEYMAP = "keymap.json";
+const keymapEntryPath = (system) => `${KEYMAP}#${system}`;
+function keymapSystemValueDigest(system, value) {
+	return createHash("sha256").update(canonical([system, value]), "utf8").digest("hex");
+}
+function canonical(value) {
+	if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(",")}]`;
+	if (typeof value === "object" && value !== null) return `{${Object.entries(value).filter(([, v]) => v !== void 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+	return JSON.stringify(value) ?? "null";
+}
+//#endregion
+//#region src/spec/declared.ts
+const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
+const MAX_URL_LENGTH = 2048;
+function externalIdProblem(value) {
+	if (value.length === 0) return "must not be empty";
+	if (value.length > 255) return `longer than 255 characters`;
+	if (UNSTORABLE.test(value)) return "contains control characters or lone surrogates";
+	return null;
+}
+function urlProblem(value) {
+	if (UNSTORABLE.test(value)) return "contains control characters or lone surrogates";
+	if (value !== value.trim()) return "starts or ends with spaces";
+	if (value.length > 2048) return `longer than ${MAX_URL_LENGTH} characters`;
+	const url = /^https?:\/\//i.test(value) ? URL.parse(value) : null;
+	if (url === null || !/^https?:$/.test(url.protocol)) return "not an http(s) link such as https://tool.example.com/model/4711";
+	if (url.username !== "" || url.password !== "") return "contains a user name or password";
+	return null;
+}
+const MAX_DOCUMENTATION_LENGTH = 2e3;
+const BIDI = /[؜‎‏‪-‮⁦-⁩]/gu;
+const CONTROL = /\p{Cc}/gu;
+const CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n]/gu;
+const UNWRITABLE = /[￾￿]|\p{Cs}/gu;
+function truncate(text, max) {
+	if (text.length <= max) return {
+		text,
+		truncated: false
+	};
+	let cut = max;
+	const last = text.charCodeAt(cut - 1);
+	if (last >= 55296 && last <= 56319) cut--;
+	return {
+		text: text.slice(0, cut).trimEnd(),
+		truncated: true
+	};
+}
+function sanitizeLine(raw, max) {
+	return truncate(raw.replace(/\s+/gu, " ").replace(CONTROL, "").replace(BIDI, "").replace(/ {2,}/g, " ").trim(), max);
+}
+function sanitizeBlock(raw, max) {
+	return truncate(raw.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/gu, " ").replace(CONTROL_EXCEPT_NEWLINE, "").replace(BIDI, "").replace(/ {2,}/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), max);
+}
+function cleanLine(raw, max = 200) {
+	return sanitizeLine(raw.replace(UNWRITABLE, ""), max);
+}
+function cleanBlock(raw, max = MAX_DOCUMENTATION_LENGTH) {
+	return sanitizeBlock(raw.replace(UNWRITABLE, ""), max);
+}
+//#endregion
+//#region src/spec/ids.ts
+const PREFIX = {
+	process: "Process",
+	participant: "Participant",
+	lane: "Lane",
+	laneSet: "LaneSet",
+	event: "Event",
+	activity: "Activity",
+	gateway: "Gateway",
+	dataStore: "DataStoreReference",
+	flow: "Flow",
+	messageFlow: "MessageFlow",
+	message: "Message",
+	signal: "Signal",
+	dataInput: "DataInputAssociation",
+	dataOutput: "DataOutputAssociation",
+	property: "Property",
+	definitions: "Definitions",
+	collaboration: "Collaboration"
+};
+const DIAGRAM_ID = "BPMNDiagram_1";
+const PLANE_ID = "BPMNPlane_1";
+const BPMNJS_SUFFIXES = ["_label", "_plane"];
+function isRenderedId(id) {
+	return id.length <= 255 && SAFE_ID_PATTERN.test(id);
+}
+function idFor(prefix, raw) {
+	return SAFE_ID_PATTERN.test(raw) ? capped$1(`${prefix}_${raw}`, raw) : sanitizeId(raw, prefix);
+}
+function withHash(id, raw) {
+	return capped$1(`${id}_${shortHash(raw)}`, raw);
+}
+function bodyOf(id, prefix) {
+	return id.slice(prefix.length + 1);
+}
+function nodePrefix(node) {
+	switch (node.type) {
+		case "start":
+		case "end":
+		case "event": return PREFIX.event;
+		case "gateway": return PREFIX.gateway;
+		case "task":
+		case "subprocess":
+		case "call": return PREFIX.activity;
+	}
+}
+const pairKey = (nodeId, storeId) => `${nodeId} ${storeId}`;
+const PREFIX_ORDER = Object.values(PREFIX);
+const compare$3 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const byPrefixAndRaw = (a, b) => PREFIX_ORDER.indexOf(a.prefix) - PREFIX_ORDER.indexOf(b.prefix) || compare$3(a.raw, b.raw);
+function separate(entries, all) {
+	const groups = new Map();
+	for (const e of entries) {
+		const group = groups.get(e.id);
+		if (group === void 0) groups.set(e.id, [e]);
+		else group.push(e);
+	}
+	for (const group of groups.values()) {
+		if (group.length < 2) continue;
+		for (const e of group) if (all || !SAFE_ID_PATTERN.test(e.raw)) e.id = withHash(e.id, e.raw);
+	}
+}
+function assignIds(spec, options) {
+	const ids = {
+		definitions: "",
+		collaboration: "",
+		processes: new Map(),
+		participants: new Map(),
+		lanes: new Map(),
+		dataStores: new Map(),
+		nodes: new Map(),
+		properties: new Map(),
+		flows: new Map(),
+		messageFlows: new Map(),
+		inputs: new Map(),
+		outputs: new Map(),
+		messages: new Map(),
+		signals: new Map(),
+		di: new Map(),
+		rewritten: 0
+	};
+	const storesBySource = new Map();
+	const sourced = [];
+	const add = (list, prefix, raw, assign) => {
+		list.push({
+			prefix,
+			raw,
+			id: idFor(prefix, raw),
+			assign
+		});
+	};
+	for (const p of spec.processes) {
+		const entry = {
+			process: "",
+			participant: "",
+			laneSet: ""
+		};
+		ids.processes.set(p, entry);
+		add(sourced, PREFIX.process, p.source, (id) => entry.process = id);
+		for (const l of p.lanes) add(sourced, PREFIX.lane, l.source, (id) => ids.lanes.set(l, id));
+		for (const d of p.dataStores) add(sourced, PREFIX.dataStore, d.source, (id) => ids.dataStores.set(d, id));
+		for (const n of p.nodes) add(sourced, nodePrefix(n), n.source, (id) => ids.nodes.set(n, id));
+		for (const f of p.flows) if (f.source !== null) add(sourced, PREFIX.flow, f.source, (id) => ids.flows.set(f, id));
+	}
+	for (const pt of spec.participants) add(sourced, PREFIX.participant, pt.source, (id) => ids.participants.set(pt, id));
+	for (const mf of spec.messageFlows) if (mf.source !== null) add(sourced, PREFIX.messageFlow, mf.source, (id) => ids.messageFlows.set(mf, id));
+	separate(sourced, false);
+	for (const e of sourced) if (e.id !== `${e.prefix}_${e.raw}`) ids.rewritten++;
+	const derived = [];
+	const bodies = new Map();
+	for (const e of sourced) bodies.set(`${e.prefix}:${e.raw}`, bodyOf(e.id, e.prefix));
+	const body = (prefix, source) => bodies.get(`${prefix}:${source}`) ?? "";
+	const derive = (prefix, b, raw, assign) => {
+		derived.push({
+			prefix,
+			raw,
+			id: capped$1(`${prefix}_${b}`, raw),
+			assign
+		});
+	};
+	const nodeBody = new Map();
+	const endpointBody = new Map();
+	for (const p of spec.processes) {
+		const pb = body(PREFIX.process, p.source);
+		const entry = ids.processes.get(p) ?? {
+			process: "",
+			participant: "",
+			laneSet: ""
+		};
+		derive(PREFIX.participant, pb, p.source, (id) => entry.participant = id);
+		derive(PREFIX.laneSet, pb, p.source, (id) => entry.laneSet = id);
+		endpointBody.set(p.source, pb);
+		for (const n of p.nodes) {
+			const nb = body(nodePrefix(n), n.source);
+			nodeBody.set(n.source, nb);
+			endpointBody.set(n.source, nb);
+			if (n.reads.length > 0) derive(PREFIX.property, nb, n.source, (id) => ids.properties.set(n, id));
+		}
+		for (const n of p.nodes) {
+			const nb = nodeBody.get(n.source) ?? "";
+			for (const [list, prefix, map] of [[
+				n.reads,
+				PREFIX.dataInput,
+				ids.inputs
+			], [
+				n.writes,
+				PREFIX.dataOutput,
+				ids.outputs
+			]]) for (const ds of list) derive(prefix, `${nb}_${body(PREFIX.dataStore, ds)}`, `${n.source}\u0000${ds}`, (id) => map.set(pairKey(nodeIdOf(n), dataStoreIdOf(p, ds)), id));
+		}
+		for (const f of p.flows) {
+			if (f.source !== null) continue;
+			const b = `${nodeBody.get(f.from) ?? ""}_${nodeBody.get(f.to) ?? ""}`;
+			derive(PREFIX.flow, b, `${f.from}\u0000${f.to}`, (id) => ids.flows.set(f, id));
+		}
+	}
+	for (const pt of spec.participants) endpointBody.set(pt.source, body(PREFIX.participant, pt.source));
+	for (const mf of spec.messageFlows) {
+		if (mf.source !== null) continue;
+		const b = `${endpointBody.get(mf.from) ?? ""}_${endpointBody.get(mf.to) ?? ""}`;
+		derive(PREFIX.messageFlow, b, `${mf.from}\u0000${mf.to}`, (id) => ids.messageFlows.set(mf, id));
+	}
+	const named = [];
+	for (const [names, prefix, map] of [[
+		options.messages,
+		PREFIX.message,
+		ids.messages
+	], [
+		options.signals,
+		PREFIX.signal,
+		ids.signals
+	]]) for (const name of new Set(names)) add(named, prefix, name, (id) => map.set(name, id));
+	separate(named, true);
+	const keyBody = options.key.replace(/[/-]/g, "_");
+	const containers = [{
+		prefix: PREFIX.definitions,
+		raw: options.key,
+		id: idFor(PREFIX.definitions, keyBody),
+		assign: (id) => ids.definitions = id
+	}, {
+		prefix: PREFIX.collaboration,
+		raw: options.key,
+		id: idFor(PREFIX.collaboration, keyBody),
+		assign: (id) => ids.collaboration = id
+	}];
+	const taken = new Set([DIAGRAM_ID, PLANE_ID]);
+	const elementIds = new Set();
+	const blocked = (id, element) => {
+		if (taken.has(id)) return true;
+		if (!element) return false;
+		return BPMNJS_SUFFIXES.some((suffix) => elementIds.has(`${id}${suffix}`) || id.endsWith(suffix) && elementIds.has(id.slice(0, -suffix.length)));
+	};
+	const settle = (e, element = true) => {
+		let id = e.id;
+		if (blocked(id, element) || !isRenderedId(id)) {
+			id = withHash(id, e.raw);
+			id = uniqueId(id, (x) => blocked(x, element));
+			ids.rewritten++;
+		}
+		taken.add(id);
+		if (element) elementIds.add(id);
+		e.id = id;
+		e.assign(id);
+	};
+	for (const e of containers) settle(e);
+	for (const e of [...sourced].sort(byPrefixAndRaw)) settle(e);
+	for (const e of [...derived, ...named].sort(byPrefixAndRaw)) settle(e);
+	const drawn = [];
+	for (const p of spec.processes) {
+		const entry = ids.processes.get(p);
+		if (options.collaboration && entry !== void 0) drawn.push(entry.participant);
+		for (const l of p.lanes) drawn.push(ids.lanes.get(l) ?? "");
+		for (const d of p.dataStores) drawn.push(ids.dataStores.get(d) ?? "");
+		for (const n of p.nodes) drawn.push(ids.nodes.get(n) ?? "");
+		for (const f of p.flows) drawn.push(ids.flows.get(f) ?? "");
+	}
+	if (options.collaboration) for (const pt of spec.participants) drawn.push(ids.participants.get(pt) ?? "");
+	for (const mf of spec.messageFlows) drawn.push(ids.messageFlows.get(mf) ?? "");
+	drawn.push(...ids.inputs.values(), ...ids.outputs.values());
+	for (const semantic of drawn.sort(compare$3)) settle({
+		prefix: "",
+		raw: semantic,
+		id: `${semantic}_di`,
+		assign: (id) => ids.di.set(semantic, id)
+	}, false);
+	return ids;
+	function nodeIdOf(n) {
+		return ids.nodes.get(n) ?? "";
+	}
+	function dataStoreIdOf(p, source) {
+		let stores = storesBySource.get(p);
+		if (stores === void 0) {
+			stores = new Map(p.dataStores.map((d) => [d.source, d]));
+			storesBySource.set(p, stores);
+		}
+		const ds = stores.get(source);
+		return ds === void 0 ? "" : ids.dataStores.get(ds) ?? "";
+	}
+}
+function isCollaboration(spec) {
+	return spec.processes.length > 1 || spec.processes.some((p) => p.lanes.length > 0) || spec.participants.length > 0 || spec.messageFlows.length > 0;
+}
+function renderedIds(spec, key) {
+	const messages = new Set();
+	const signals = new Set();
+	for (const p of spec.processes) for (const n of p.nodes) {
+		const message = n.message === null ? "" : cleanLine(n.message).text;
+		const signal = n.signal === null ? "" : cleanLine(n.signal).text;
+		if (message !== "") messages.add(message);
+		if (signal !== "") signals.add(signal);
+	}
+	return assignIds(spec, {
+		key,
+		messages: [...messages],
+		signals: [...signals],
+		collaboration: isCollaboration(spec)
+	});
+}
+//#endregion
+//#region src/spec/types.ts
+const NODE_TYPES = [
+	"start",
+	"end",
+	"task",
+	"subprocess",
+	"call",
+	"event",
+	"gateway"
+];
+//#endregion
 //#region src/spec/yaml.ts
 const MAX_SPEC_BYTES = 2097152;
 const MAX_PROBLEMS = 100;
@@ -13027,7 +13097,7 @@ const REFUSED_NAMES = new Set([
 	"constructor",
 	"prototype"
 ]);
-const isRecord$3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const quoted = (s) => JSON.stringify(s);
 const SHOWN_LENGTH = 80;
 function cut(s) {
@@ -13268,7 +13338,7 @@ var Reader = class {
 	}
 };
 function open$1(p, path, value, allowed, otherHint) {
-	if (!isRecord$3(value)) {
+	if (!isRecord$2(value)) {
 		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
 		return null;
 	}
@@ -13569,7 +13639,7 @@ function oneOf(p, path, value, allowed, what) {
 	return null;
 }
 function readNode(p, path, value, placeSource) {
-	if (!isRecord$3(value)) {
+	if (!isRecord$2(value)) {
 		p.error(path, "type", "expected a mapping");
 		return null;
 	}
@@ -13817,8 +13887,8 @@ const LOSS_CODE = /^[a-z][a-z0-9-]{0,49}$/;
 const MAX_LOSS_COUNT = 1e9;
 const converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
 const converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
-const SHA256$1 = /^[0-9a-f]{64}$/;
-const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const SHA256 = /^[0-9a-f]{64}$/;
+const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
 const textOf = (v) => typeof v === "string" ? v : "";
 const whole = (v) => typeof v === "number" && Number.isInteger(v) ? v : 0;
@@ -13830,9 +13900,9 @@ function readLosses(value) {
 	const seen = new Set();
 	const losses = [];
 	for (const [i, item] of value.entries()) {
-		const code = isRecord$2(item) ? own(item, "code") : void 0;
-		const count = isRecord$2(item) ? own(item, "count") : void 0;
-		if (!isRecord$2(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
+		const code = isRecord$1(item) ? own(item, "code") : void 0;
+		const count = isRecord$1(item) ? own(item, "count") : void 0;
+		if (!isRecord$1(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
 		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
 		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
 		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
@@ -13854,18 +13924,18 @@ function sumLosses(...lists) {
 	}));
 }
 function readRunRecord(value) {
-	if (!isRecord$2(value)) return "not a run record (expected a JSON object)";
+	if (!isRecord$1(value)) return "not a run record (expected a JSON object)";
 	if (own(value, "format") !== "analyzr-specs/1") return `format: expected ${JSON.stringify(RUN_RECORD_FORMAT)}`;
 	const converter = own(value, "converter");
-	if (!isRecord$2(converter)) return "converter: expected {id, sha256, file, workingCopy}";
+	if (!isRecord$1(converter)) return "converter: expected {id, sha256, file, workingCopy}";
 	const sha256 = own(converter, "sha256");
-	if (typeof sha256 !== "string" || !SHA256$1.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
+	if (typeof sha256 !== "string" || !SHA256.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
 	if (own(converter, "id") !== converterId(sha256)) return `converter.id: expected ${converterId(sha256)}, the first 12 hex characters of converter.sha256`;
 	if (own(converter, "file") !== converterCopy(sha256)) return `converter.file: expected ${converterCopy(sha256)}`;
 	const workingCopy = own(converter, "workingCopy");
 	const derived = own(value, "derived");
-	const kind = isRecord$2(derived) ? own(derived, "kind") : void 0;
-	const llmModel = isRecord$2(derived) ? own(derived, "llmModel") : void 0;
+	const kind = isRecord$1(derived) ? own(derived, "kind") : void 0;
+	const llmModel = isRecord$1(derived) ? own(derived, "llmModel") : void 0;
 	if (kind !== "converted" && kind !== "reconstructed") return "derived.kind: expected converted or reconstructed";
 	if (kind === "converted" && llmModel !== null) return "derived.llmModel: null for converted";
 	if (kind === "reconstructed" && (typeof llmModel !== "string" || llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel))) return `derived.llmModel: the model the agent runs as, 1 to 120 characters without control characters`;
@@ -13876,10 +13946,10 @@ function readRunRecord(value) {
 	const recorded = [];
 	const files = new Set();
 	for (const [i, s] of specs.entries()) {
-		const file = isRecord$2(s) ? own(s, "file") : void 0;
-		const sha = isRecord$2(s) ? own(s, "sha256") : void 0;
-		if (!isRecord$2(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
-		if (typeof sha !== "string" || !SHA256$1.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
+		const file = isRecord$1(s) ? own(s, "file") : void 0;
+		const sha = isRecord$1(s) ? own(s, "sha256") : void 0;
+		if (!isRecord$1(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
+		if (typeof sha !== "string" || !SHA256.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
 		const losses = readLosses(own(s, "losses"));
 		if ("problem" in losses) return `specs[${i}].${losses.problem}`;
 		const externalPath = own(s, "externalPath");
@@ -13897,7 +13967,7 @@ function readRunRecord(value) {
 		});
 	}
 	const reads = own(value, "reads");
-	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$2).map((p) => ({
+	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$1).map((p) => ({
 		path: textOf(own(p, "path")),
 		reason: textOf(own(p, "reason"))
 	})) : [];
@@ -13916,7 +13986,7 @@ function readRunRecord(value) {
 		runner: textOf(own(value, "runner")),
 		export: textOf(own(value, "export")),
 		systemVersion,
-		reads: isRecord$2(reads) ? {
+		reads: isRecord$1(reads) ? {
 			files: whole(own(reads, "files")),
 			of: whole(own(reads, "of")),
 			entries: whole(own(reads, "entries"))
@@ -13926,7 +13996,7 @@ function readRunRecord(value) {
 			entries: 0
 		},
 		specs: recorded,
-		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$2).map((f) => {
+		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$1).map((f) => {
 			const errors = lineList(own(f, "errors"));
 			return {
 				model: whole(own(f, "model")),
@@ -13935,7 +14005,7 @@ function readRunRecord(value) {
 				errorCount: Math.max(whole(own(f, "errorCount")), errors.length)
 			};
 		}) : [],
-		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$2).map((d) => ({
+		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$1).map((d) => ({
 			model: whole(own(d, "model")),
 			of: whole(own(d, "of"))
 		})) : [],
@@ -14052,7 +14122,7 @@ function plainCharacter(c) {
 	return c.normalize("NFD").replace(/\p{M}/gu, "");
 }
 const NON_ASCII = /[^\p{ASCII}]/gu;
-const SPELLED = /ae|oe|ue/g;
+const SPELLED = /aa|ae|oe|ue/g;
 function plainFold(text) {
 	return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
 }
@@ -14160,45 +14230,163 @@ function personalDataWarnings(text) {
 	}
 	return out.sort((a, b) => a.start - b.start);
 }
-const SCAN_FORMAT = "analyzr-scan/1";
-const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
-const isOwnSourceId = (id) => OWN_SOURCE_ID.test(id) && id.length <= 40;
-const TOKENS = {
-	email: "[E-Mail]",
-	phone: "[Telefon]",
-	iban: "[IBAN]",
-	number: "[Nummer]",
-	address: "[Adresse]",
-	literal: "[geschwärzt]",
-	person: "[Person]",
-	omitted: "[ausgelassen]"
+//#endregion
+//#region src/interview/automaton.ts
+const SEPARATOR = 1114112;
+const ROOT_SIZE = 65536;
+var Ints = class {
+	data;
+	size = 0;
+	constructor(capacity) {
+		this.data = new Int32Array(Math.max(16, capacity));
+	}
+	push(value) {
+		if (this.size === this.data.length) {
+			const next = new Int32Array(this.data.length * 2);
+			next.set(this.data);
+			this.data = next;
+		}
+		this.data[this.size] = value;
+		return this.size++;
+	}
+};
+var SuffixAutomaton = class {
+	lens;
+	links;
+	heads;
+	ends;
+	nexts;
+	chars;
+	targets;
+	last = 0;
+	root = new Int32Array(ROOT_SIZE).fill(-1);
+	length = 0;
+	childStart = null;
+	children = null;
+	constructor(expected = 0) {
+		this.lens = new Ints(expected + 1);
+		this.links = new Ints(expected + 1);
+		this.heads = new Ints(expected + 1);
+		this.ends = new Ints(expected + 1);
+		this.nexts = new Ints(expected + 1);
+		this.chars = new Ints(expected + 1);
+		this.targets = new Ints(expected + 1);
+		this.state(0, -1, -1);
+	}
+	get states() {
+		return this.lens.size;
+	}
+	state(len, link, end) {
+		this.links.push(link);
+		this.heads.push(-1);
+		this.ends.push(end);
+		return this.lens.push(len);
+	}
+	next(state, c) {
+		if (state === 0 && c < ROOT_SIZE) return this.root[c];
+		const chars = this.chars.data;
+		const nexts = this.nexts.data;
+		for (let e = this.heads.data[state]; e !== -1; e = nexts[e]) if (chars[e] === c) return this.targets.data[e];
+		return -1;
+	}
+	edge(state, c, target) {
+		if (state === 0 && c < ROOT_SIZE) this.root[c] = target;
+		this.chars.push(c);
+		this.targets.push(target);
+		const e = this.nexts.push(this.heads.data[state]);
+		this.heads.data[state] = e;
+	}
+	redirect(state, c, target) {
+		if (state === 0 && c < ROOT_SIZE) this.root[c] = target;
+		const chars = this.chars.data;
+		const nexts = this.nexts.data;
+		for (let e = this.heads.data[state]; e !== -1; e = nexts[e]) if (chars[e] === c) {
+			this.targets.data[e] = target;
+			return;
+		}
+	}
+	append(c) {
+		const end = this.length++;
+		const cur = this.state(this.lens.data[this.last] + 1, -1, end);
+		let p = this.last;
+		while (p !== -1 && this.next(p, c) === -1) {
+			this.edge(p, c, cur);
+			p = this.links.data[p];
+		}
+		if (p === -1) this.links.data[cur] = 0;
+		else {
+			const q = this.next(p, c);
+			if (this.lens.data[p] + 1 === this.lens.data[q]) this.links.data[cur] = q;
+			else {
+				const clone = this.state(this.lens.data[p] + 1, this.links.data[q], -1);
+				const nexts = this.nexts.data;
+				for (let e = this.heads.data[q]; e !== -1; e = nexts[e]) this.edge(clone, this.chars.data[e], this.targets.data[e]);
+				while (p !== -1 && this.next(p, c) === q) {
+					this.redirect(p, c, clone);
+					p = this.links.data[p];
+				}
+				this.links.data[q] = clone;
+				this.links.data[cur] = clone;
+			}
+		}
+		this.last = cur;
+	}
+	seal() {
+		const n = this.states;
+		const start = new Int32Array(n + 1);
+		const links = this.links.data;
+		for (let s = 1; s < n; s++) {
+			const parent = links[s];
+			start[parent + 1] = start[parent + 1] + 1;
+		}
+		for (let s = 0; s < n; s++) start[s + 1] = start[s + 1] + start[s];
+		const fill = start.slice(0, n);
+		const children = new Int32Array(Math.max(0, n - 1));
+		for (let s = 1; s < n; s++) {
+			const parent = links[s];
+			children[fill[parent]] = s;
+			fill[parent] = fill[parent] + 1;
+		}
+		this.childStart = start;
+		this.children = children;
+	}
+	len(state) {
+		return this.lens.data[state];
+	}
+	link(state) {
+		return this.links.data[state];
+	}
+	endsOf(state, covered, epoch, stack, visit) {
+		const start = this.childStart;
+		const children = this.children;
+		const ends = this.ends.data;
+		let top = 0;
+		if (covered[state] === epoch) return;
+		covered[state] = epoch;
+		stack[top++] = state;
+		while (top > 0) {
+			const s = stack[--top];
+			const end = ends[s];
+			if (end >= 0) visit(end);
+			for (let k = start[s]; k < start[s + 1]; k++) {
+				const child = children[k];
+				if (covered[child] === epoch) continue;
+				covered[child] = epoch;
+				stack[top++] = child;
+			}
+		}
+	}
 };
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 const compared = (text, blank = "") => plainFold(folded(text, blank));
-const JOIN = /(?<=[\p{L}\p{M}\p{N}])(?:[^\p{L}\p{M}\p{N}\s]+|-[^\S\n]*\n\s*)(?=[\p{L}\p{N}])|(?<=\p{N}) (?=\p{N}{3}(?!\p{N}))/gu;
-function joined(foldedText) {
-	const out = foldedText.replace(JOIN, "");
-	return out === foldedText ? null : out;
-}
 const tokenKey = (bracketed) => `[${bracketed.slice(1, -1).replace(/\s+/gu, " ").trim()}]`;
 const looseKey = (bracketed) => bracketed.replace(/[^\p{L}\p{N}]/gu, "");
 const FIXED_TOKENS = Object.values(TOKENS).map((t) => tokenKey(compared(t)));
 function wordsOf(text) {
 	return compared(text).match(WORD) ?? [];
 }
-function joinedWordsOf(text) {
-	const read = joined(compared(text));
-	return read === null ? null : read.match(WORD) ?? [];
-}
-const readingsOf = (text) => {
-	const second = joinedWordsOf(text);
-	return second === null ? [wordsOf(text)] : [wordsOf(text), second];
-};
-function segmentWordsOf(text, tokens, blank = "", join = false) {
-	const read = compared(text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m), blank);
-	return ((join ? joined(read) : null) ?? read).match(WORD) ?? [];
-}
+const withoutTokens = (text, tokens) => text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m);
 const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
 const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
 function isPhone(candidate) {
@@ -14257,9 +14445,14 @@ function phoneIn(text, claimed) {
 const TYPED = `._'’‘\`:,;[\\]{}`;
 const TYPED_BETWEEN = new RegExp(`(?<=\\d)[${TYPED}]+(?=\\d)`, "gu");
 const TYPED_NEAR = new RegExp(`(?<![${TYPED}])[${TYPED}]+(?=\\d)|(?<=\\d)[${TYPED}]+`, "gu");
+const OPEN = `[([{<"'„“‚‘«_\\-]`;
+const CLOSE = `[)\\]}>"'“”‘’»_\\-]`;
+const DISGUISED_AT = new RegExp(` ?${OPEN} ?(?:at|ät|@) ?${CLOSE} ?| (?:at|ät) `, "giu");
+const DISGUISED_DOT = new RegExp(` ?${OPEN} ?(?:dot|punkt|\\.) ?${CLOSE} ?| dot `, "giu");
 function emailReading(spaced) {
-	return spaced.replace(/ ?[([{] ?(?:at) ?[)\]}] ?| at /giu, "@").replace(/ ?[([{] ?(?:dot|punkt) ?[)\]}] ?| dot /giu, ".").replace(/ ?@ ?/gu, "@").replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, ".");
+	return spaced.replace(DISGUISED_AT, "@").replace(DISGUISED_DOT, ".").replace(/(?<=\p{L}) punkt (?=\p{L})/giu, ".").replace(/ ?@ ?/gu, "@").replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, ".");
 }
+const BETWEEN_DIGITS = /(?<=\d)[^\p{L}\p{N}+]+(?=\d)/gu;
 function contactReadings(text) {
 	const spaced = text.replace(/\s+/gu, " ");
 	const collapse = (t) => t.replace(/ {2,}/gu, " ");
@@ -14274,7 +14467,9 @@ function contactReadings(text) {
 		collapse(spaced.replace(/[-–—/·]/gu, " ")),
 		collapse(spaced.replace(TYPED_BETWEEN, "-").replace(TYPED_NEAR, " "))
 	]) add(t, "all");
+	add(spaced.replace(BETWEEN_DIGITS, "-"), "phone");
 	add(collapse(spaced.replace(TYPED_NEAR, " ").replace(/[-–—/·]/gu, " ")), "iban");
+	add(collapse(spaced.replace(BETWEEN_DIGITS, " ")), "iban");
 	add(emailReading(spaced), "email");
 	return [...out].map(([t, kinds]) => ({
 		text: t,
@@ -14286,7 +14481,7 @@ function contactDataIn(text) {
 	for (const reading of contactReadings(text)) {
 		const found = personalDataWarnings(reading.text);
 		for (const w of found) if (reading.kinds === "all" || reading.kinds === w.kind) kinds.add(w.kind);
-		if (reading.kinds !== "all" || kinds.has("phone")) continue;
+		if (reading.kinds !== "all" && reading.kinds !== "phone" || kinds.has("phone")) continue;
 		const claimed = new Uint8Array(reading.text.length);
 		for (const w of found) claimed.fill(1, w.start, w.end);
 		if (phoneIn(reading.text, claimed)) kinds.add("phone");
@@ -14311,118 +14506,203 @@ function holdsMaskToken(text, tokens) {
 	for (const m of f.matchAll(BRACKETS)) if (loose.has(looseKey(m[0]))) return true;
 	return false;
 }
+function holdsExactMaskToken(text, tokens) {
+	const f = compared(text);
+	if (!f.includes("[")) return false;
+	for (const m of f.matchAll(BRACKETS)) if (tokens.has(tokenKey(m[0]))) return true;
+	return false;
+}
 const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
 const NONE = new Set();
+const FOLDED_CHARS = new Map();
+function streamChars(c) {
+	const code = c.charCodeAt(0);
+	if (code < 128) return code >= 97 && code <= 122 && code !== 101 || code >= 48 && code <= 57 ? c : "";
+	let out = FOLDED_CHARS.get(c);
+	if (out === void 0) {
+		out = /^[\p{L}\p{N}]$/u.test(c) ? unaccented(c).replace(/[^\p{L}\p{N}]|e/gu, "") : "";
+		if (FOLDED_CHARS.size >= 65536) FOLDED_CHARS.clear();
+		FOLDED_CHARS.set(c, out);
+	}
+	return out;
+}
+var Stream = class {
+	last = -1;
+	length = 0;
+	write;
+	constructor(write) {
+		this.write = write;
+	}
+	add(text) {
+		for (let i = 0; i < text.length; i++) {
+			const code = text.charCodeAt(i);
+			if (code < 128) {
+				if (code === 101 || !(code >= 97 && code <= 122 || code >= 48 && code <= 57)) continue;
+				this.put(code);
+				continue;
+			}
+			const point = text.codePointAt(i);
+			if (point > 65535) i++;
+			const chars = streamChars(String.fromCodePoint(point));
+			for (let k = 0; k < chars.length; k++) this.put(chars.charCodeAt(k));
+		}
+	}
+	put(code) {
+		if (code === this.last) return;
+		this.last = code;
+		this.length++;
+		this.write(code);
+	}
+	break() {
+		this.last = -1;
+	}
+};
 var ExcerptCheck = class {
-	runs = new Map();
 	found = new Map();
 	cited = new Map();
 	citedIds = new Set();
 	settled = new Set();
 	uncitedVisited = false;
+	paths = [];
+	sam;
+	owners;
+	owned;
+	covered;
+	stack;
+	epoch = 1;
 	constructor(texts, cites = () => NONE, streams = []) {
-		const citing = (path) => {
-			if (this.cited.has(path)) return;
-			const ids = cites(path);
-			this.cited.set(path, ids);
-			for (const id of ids) this.citedIds.add(id);
+		const index = new Map();
+		const pathIndex = (path) => {
+			let i = index.get(path);
+			if (i === void 0) {
+				i = this.paths.length;
+				this.paths.push(path);
+				index.set(path, i);
+				const ids = cites(path);
+				this.cited.set(path, ids);
+				for (const id of ids) this.citedIds.add(id);
+			}
+			return i;
+		};
+		const chars = new Ints(1024);
+		const owners = new Ints(1024);
+		let owner = -1;
+		const stream = new Stream((c) => {
+			chars.push(c);
+			owners.push(owner);
+		});
+		const separate = () => {
+			if (chars.size > 0 && chars.data[chars.size - 1] !== 1114112) {
+				chars.push(SEPARATOR);
+				owners.push(-1);
+			}
+			stream.break();
 		};
 		for (const t of texts) {
-			citing(t.path);
-			for (const words of readingsOf(t.text)) for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
+			owner = pathIndex(t.path);
+			stream.add(folded(t.text));
+			separate();
 		}
-		for (const stream of streams) {
-			this.indexStream(stream, citing, false);
-			this.indexStream(stream, citing, true);
-		}
-	}
-	indexStream(stream, citing, join) {
-		const words = [];
-		const owners = [];
-		let differs = false;
-		for (const piece of stream) {
-			if (piece.path !== null) citing(piece.path);
-			const second = join ? joinedWordsOf(piece.text) : null;
-			if (second !== null) differs = true;
-			for (const w of second ?? wordsOf(piece.text)) {
-				words.push(w);
-				owners.push(piece.path);
+		for (const pieces of streams) {
+			for (const piece of pieces) {
+				owner = piece.path === null ? -1 : pathIndex(piece.path);
+				stream.add(folded(piece.text));
 			}
+			separate();
 		}
-		if (join && !differs) return;
-		const next = new Array(words.length + 1).fill(words.length);
-		for (let i = words.length - 1; i >= 0; i--) next[i] = owners[i] === null ? next[i + 1] ?? words.length : i;
-		for (let i = 0; i + 8 <= words.length; i++) {
-			const owner = next[i] ?? words.length;
-			if (owner >= i + 8) continue;
-			this.index(words.slice(i, i + 8).join(" "), owners[owner] ?? null);
+		const n = chars.size;
+		this.owners = owners.data.subarray(0, n);
+		this.owned = new Int32Array(n + 1);
+		this.owned[n] = n;
+		for (let q = n - 1; q >= 0; q--) this.owned[q] = this.owners[q] >= 0 ? q : this.owned[q + 1];
+		if (n < 8) {
+			this.sam = null;
+			this.covered = new Int32Array(0);
+			this.stack = new Int32Array(0);
+			return;
 		}
-	}
-	index(key, path) {
-		if (path === null) return;
-		const paths = this.runs.get(key);
-		if (paths === void 0) this.runs.set(key, [path]);
-		else if (paths[paths.length - 1] !== path) paths.push(path);
+		const sam = new SuffixAutomaton(n);
+		for (let q = 0; q < n; q++) sam.append(chars.data[q]);
+		sam.seal();
+		this.sam = sam;
+		this.covered = new Int32Array(sam.states);
+		this.stack = new Int32Array(sam.states);
 	}
 	visit(source) {
 		const cited = this.citedIds.has(source.sourceId);
 		if (cited && this.uncitedVisited) throw new Error("ExcerptCheck: visit the sources the texts cite before any other");
 		if (!cited) this.uncitedVisited = true;
-		if (this.runs.size === 0) return;
+		if (this.sam === null || this.done(cited)) return;
+		if (cited) this.epoch++;
+		else if (this.epoch > 0) this.epoch = -1;
 		const tokens = maskTokens([source]);
-		const walked = new Set();
 		let twoWays = false;
-		let joins = false;
-		for (const s of source.segments.values()) {
-			if (s.omitted) continue;
-			if (holdsIgnored(s.text)) twoWays = true;
-			if (!joins && joined(compared(s.text)) !== null) joins = true;
-		}
-		for (const blank of twoWays ? ["", " "] : [""]) for (const join of joins ? [false, true] : [false]) if (this.walk(source, tokens, cited, walked, blank, join)) return;
+		for (const s of source.segments.values()) if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
+		for (const blank of twoWays ? ["", " "] : [""]) if (this.walk(this.sam, source, tokens, cited, blank)) return;
 	}
-	walk(source, tokens, cited, walked, blank, join) {
-		let carried = [];
-		let carriedAt = [];
+	done(cited) {
+		return this.settled.size === this.paths.length || !cited && this.found.size === this.paths.length;
+	}
+	walk(sam, source, tokens, cited, blank) {
+		let state = 0;
+		let length = 0;
+		const stream = new Stream((c) => {
+			let to = sam.next(state, c);
+			while (to === -1 && state !== 0) {
+				state = sam.link(state);
+				length = sam.len(state);
+				to = sam.next(state, c);
+			}
+			if (to === -1) {
+				state = 0;
+				length = 0;
+			} else {
+				state = to;
+				length++;
+			}
+		});
+		const starts = new Int32Array(8);
+		const at = new Array(8).fill("");
+		let words = 0;
 		for (const segment of source.segments.values()) {
 			if (segment.omitted) {
-				carried = [];
-				carriedAt = [];
+				state = 0;
+				length = 0;
+				words = 0;
+				stream.break();
 				continue;
 			}
-			const own = segmentWordsOf(segment.text, tokens, blank, join);
-			const words = carried.length === 0 ? own : [...carried, ...own];
-			const before = carriedAt;
-			const atOf = (i) => before[i] ?? segment.id;
-			const keep = Math.max(0, words.length - 7);
-			carriedAt = Array.from({ length: words.length - keep }, (_, k) => atOf(keep + k));
-			carried = words.slice(keep);
-			for (let i = 0; i + 8 <= words.length; i++) {
-				const key = words.slice(i, i + 8).join(" ");
-				const paths = this.runs.get(key);
-				if (paths === void 0 || walked.has(key)) continue;
-				const at = `${source.sourceId}#${atOf(i)}`;
-				if (!cited) {
-					this.runs.delete(key);
-					for (const p of paths) if (!this.found.has(p)) this.found.set(p, at);
-				} else {
-					walked.add(key);
-					const open = paths.filter((p) => {
-						if (this.settled.has(p)) return false;
-						if (this.cited.get(p)?.has(source.sourceId) === true) {
-							this.found.set(p, at);
-							this.settled.add(p);
-							return false;
-						}
-						if (!this.found.has(p)) this.found.set(p, at);
-						return true;
-					});
-					if (open.length === 0) this.runs.delete(key);
-					else this.runs.set(key, open);
-				}
-				if (this.runs.size === 0) return true;
+			for (const m of folded(withoutTokens(segment.text, tokens), blank).matchAll(WORD)) {
+				const slot = words % 8;
+				starts[slot] = stream.length;
+				at[slot] = segment.id;
+				words++;
+				stream.add(m[0]);
+				if (words < 8) continue;
+				const first = words % 8;
+				const key = stream.length - starts[first] - 1;
+				if (key < 8 || length < key) continue;
+				while (sam.len(sam.link(state)) >= key) state = sam.link(state);
+				length = key;
+				this.hit(sam, state, key, `${source.sourceId}#${at[first]}`, cited, source);
+				if (this.done(cited)) return true;
 			}
 		}
 		return false;
+	}
+	hit(sam, state, key, at, cited, source) {
+		sam.endsOf(state, this.covered, this.epoch, this.stack, (end) => {
+			const q = this.owned[end - key + 1];
+			if (q > end) return;
+			const path = this.paths[this.owners[q]];
+			if (this.settled.has(path)) return;
+			if (cited && this.cited.get(path)?.has(source.sourceId) === true) {
+				this.found.set(path, at);
+				this.settled.add(path);
+				return;
+			}
+			if (!this.found.has(path)) this.found.set(path, at);
+		});
 	}
 };
 //#endregion
@@ -14536,53 +14816,6 @@ async function readPinned(name, max, what, options = {}) {
 	}
 }
 //#endregion
-//#region src/scan-record.ts
-const SCAN_RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
-const ROLES_HMAC = /^[0-9a-f]{64}$/u;
-const SHA256 = /^[0-9a-f]{64}$/u;
-function scanRecordOf(files, roles) {
-	const content = `${JSON.stringify({
-		format: SCAN_FORMAT,
-		prepVersion: TRANSCRIPT_PREP_VERSION,
-		roles,
-		files: files.map((f) => ({
-			path: f.path,
-			sha256: f.sha256
-		}))
-	}, null, 2)}\n`;
-	return {
-		name: `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.scan.json`,
-		content
-	};
-}
-const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-function readScanRecord(name, bytes) {
-	const sha256 = createHash("sha256").update(bytes).digest("hex");
-	if (`${sha256.slice(0, 12)}.scan.json` !== name) return null;
-	const text = decodeUtf8(bytes);
-	if (text === null) return null;
-	let value;
-	try {
-		value = JSON.parse(text);
-	} catch {
-		return null;
-	}
-	if (!isRecord$1(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
-	const files = [];
-	for (const f of value["files"]) {
-		if (!isRecord$1(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256.test(f["sha256"])) return null;
-		files.push({
-			path: f["path"],
-			sha256: f["sha256"]
-		});
-	}
-	const canonical = scanRecordOf(files, value["roles"]).content;
-	return createHash("sha256").update(canonical, "utf8").digest("hex") === sha256 ? {
-		roles: value["roles"],
-		files
-	} : null;
-}
-//#endregion
 //#region src/interview/sources.ts
 const INTERVIEWS = "interviews";
 const SCANS = "scans";
@@ -14658,6 +14891,12 @@ async function preparedSourceIds(workspace) {
 const scannedKey = (file, sha256) => `${file}\u0000${sha256}`;
 async function scannedFiles(workspace) {
 	const out = new Set();
+	await eachScanRecord(workspace, (files) => {
+		for (const f of files) out.add(scannedKey(f.path, f.sha256));
+	});
+	return out;
+}
+async function eachScanRecord(workspace, each) {
 	await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
 		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name)).map((e) => e.name).sort();
 		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
@@ -14669,10 +14908,9 @@ async function scannedFiles(workspace) {
 				if (err instanceof Refusal) continue;
 				throw err;
 			}
-			for (const f of readScanRecord(name, read.bytes)?.files ?? []) out.add(scannedKey(f.path, f.sha256));
+			each(readScanRecord(name, read.bytes)?.files ?? []);
 		}
 	});
-	return out;
 }
 //#endregion
 //#region src/spec/as-told.ts
@@ -14863,7 +15101,9 @@ function draftStreams(spec, piece) {
 	const labels = new Map();
 	spec.processes.forEach((proc, i) => {
 		labels.set(proc.source, `processes[${i}].${proc.pool === null ? "name" : "pool"}`);
-		proc.nodes.forEach((n, j) => labels.set(n.source, `processes[${i}].nodes[${j}].name`));
+		proc.nodes.forEach((n, j) => {
+			labels.set(n.source, `processes[${i}].nodes[${j}].${n.type === "call" ? "target" : "name"}`);
+		});
 	});
 	spec.participants.forEach((pt, i) => labels.set(pt.source, `participants[${i}].name`));
 	const label = (source) => {
@@ -14871,9 +15111,28 @@ function draftStreams(spec, piece) {
 		return at === void 0 ? [] : [at];
 	};
 	spec.processes.forEach((proc, i) => {
-		stream([`processes[${i}].name`, `processes[${i}].documentation`]);
-		proc.nodes.forEach((_, j) => {
-			stream([`processes[${i}].nodes[${j}].name`, `processes[${i}].nodes[${j}].documentation`]);
+		const at = `processes[${i}]`;
+		stream([
+			...proc.pool === null ? [] : [`${at}.pool`],
+			`${at}.name`,
+			`${at}.documentation`
+		]);
+		const stores = new Map(proc.dataStores.map((d, k) => [d.source, `${at}.dataStores[${k}].name`]));
+		const firstInLane = new Map();
+		proc.nodes.forEach((n, j) => {
+			const own = label(n.source);
+			stream([...own, `${at}.nodes[${j}].documentation`]);
+			for (const store of [...n.reads, ...n.writes]) {
+				const name = stores.get(store);
+				if (name !== void 0) stream([...own, name]);
+			}
+			if (n.message !== null) stream([...own, `${at}.nodes[${j}].message`]);
+			if (n.signal !== null) stream([...own, `${at}.nodes[${j}].signal`]);
+			if (n.lane !== null && !firstInLane.has(n.lane)) firstInLane.set(n.lane, own[0] ?? "");
+		});
+		proc.lanes.forEach((l, k) => {
+			const first = firstInLane.get(l.source);
+			stream([`${at}.lanes[${k}].name`, ...first === void 0 || first === "" ? [] : [first]]);
 		});
 		const out = new Map();
 		proc.flows.forEach((f, j) => {
@@ -14881,7 +15140,7 @@ function draftStreams(spec, piece) {
 			if (list === void 0) out.set(f.from, [j]);
 			else list.push(j);
 		});
-		const flowAt = (j) => `processes[${i}].flows[${j}].name`;
+		const flowAt = (j) => `${at}.flows[${j}].name`;
 		proc.flows.forEach((first, start) => {
 			const paths = [
 				...label(first.from),
@@ -14889,18 +15148,18 @@ function draftStreams(spec, piece) {
 				...label(first.to)
 			];
 			const budget = words(flowAt(start)) + 8 - 1;
-			let read = words(flowAt(start)) + label(first.to).reduce((n, at) => n + words(at), 0);
+			let read = words(flowAt(start)) + label(first.to).reduce((n, l) => n + words(l), 0);
 			const taken = new Set([start]);
-			let at = first.to;
+			let node = first.to;
 			while (read < budget && taken.size <= MAX_CHAIN_FLOWS) {
-				const next = (out.get(at) ?? []).find((j) => !taken.has(j));
+				const next = (out.get(node) ?? []).find((j) => !taken.has(j));
 				if (next === void 0) break;
 				const f = proc.flows[next];
 				if (f === void 0) break;
 				taken.add(next);
 				paths.push(flowAt(next), ...label(f.to));
 				read += words(flowAt(next)) + label(f.to).reduce((n, l) => n + words(l), 0);
-				at = f.to;
+				node = f.to;
 			}
 			stream(paths);
 		});
@@ -14913,6 +15172,17 @@ function draftStreams(spec, piece) {
 		]);
 	});
 	return streams;
+}
+async function keymapProblems(workspace, keymap, sources) {
+	if (keymap === void 0) return [];
+	return keymap.sha256 !== null && (await sources.scanned(workspace, [{
+		file: keymapEntryPath(keymap.system),
+		sha256: keymap.sha256
+	}]))[0] === true ? [] : [{
+		spec: null,
+		path: "keymap.json",
+		code: "keys-not-scanned"
+	}];
 }
 const below = (workspace, absolute) => path.relative(workspace, resolvedPath(absolute)).split(path.sep).join("/");
 async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
@@ -14991,6 +15261,7 @@ async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
 			code: "not-scanned"
 		});
 	});
+	folder.push(...await keymapProblems(workspace, options.keymap, sources));
 	const compared = await compareWithTranscripts(drafts.map((d) => ({
 		file: d.file,
 		spec: d.spec,
@@ -14998,12 +15269,17 @@ async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
 	})), workspace, sources, {
 		named,
 		contactData: true,
-		keys
+		keys,
+		args: options.planned.map((p) => ({
+			path: `key[${p.spec}]`,
+			text: p.key
+		}))
 	});
 	for (const p of compared.problems) if (p.spec !== null) add({
 		...p,
 		spec: p.spec
 	});
+	else folder.push(p);
 	return result(compared.unreadable);
 }
 async function compareWithTranscripts(specs, workspace, sources, options) {
@@ -15036,6 +15312,12 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 			text: closed.text
 		});
 	}
+	for (const c of options.code ?? []) texts.push({
+		spec: "",
+		path: c.path,
+		text: c.text,
+		code: true
+	});
 	const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
 	const none = new Set();
 	const checked = (t) => t.text !== null && t.truncated !== true;
@@ -15096,6 +15378,22 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 			spec: null
 		} : p);
 	};
+	const joinedProblems = [];
+	for (const pieces of streams) {
+		const t = texts[Number(pieces[0]?.path)];
+		if (t === void 0) continue;
+		const joined = pieces.map((p) => p.text).join(" ");
+		if (options.contactData && contactDataIn(joined).length > 0 && !pieces.some((p) => contactDataIn(p.text).length > 0)) joinedProblems.push({
+			spec: t.spec,
+			path: t.path,
+			code: "contact-data"
+		});
+		if (holdsMaskToken(joined, tokens) && !pieces.some((p) => holdsMaskToken(p.text, tokens))) joinedProblems.push({
+			spec: t.spec,
+			path: t.path,
+			code: "mask-token"
+		});
+	}
 	texts.forEach((t, i) => {
 		if (t.outside !== void 0) {
 			add({
@@ -15115,16 +15413,24 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 			return;
 		}
 		if (t.text === null) return;
-		if ((options.contactData || t.spec === "") && contactDataIn(t.text).length > 0) add({
-			spec: t.spec,
-			path: t.path,
-			code: "contact-data"
-		});
-		if (holdsMaskToken(t.text, tokens)) add({
-			spec: t.spec,
-			path: t.path,
-			code: "mask-token"
-		});
+		if (t.code === true) {
+			if (holdsExactMaskToken(t.text, tokens)) add({
+				spec: "",
+				path: t.path,
+				code: "mask-token"
+			});
+		} else {
+			if ((options.contactData || t.spec === "") && contactDataIn(t.text).length > 0) add({
+				spec: t.spec,
+				path: t.path,
+				code: "contact-data"
+			});
+			if (holdsMaskToken(t.text, tokens)) add({
+				spec: t.spec,
+				path: t.path,
+				code: "mask-token"
+			});
+		}
 		const at = excerpts.found.get(String(i));
 		if (at !== void 0) {
 			const cited = fromOf.get(t.spec)?.has(sourceOf(at)) === true;
@@ -15136,6 +15442,7 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 			});
 		}
 	});
+	for (const p of joinedProblems) add(p);
 	return {
 		problems,
 		unreadable
@@ -15147,7 +15454,8 @@ async function transcriptLeakProblems(files, workspace, sources = LOCAL_SOURCES,
 		spec: f.spec,
 		from: []
 	}]);
-	if (specs.length === 0) return {
+	const converter = args.converter ?? null;
+	if (specs.length === 0 && converter === null) return {
 		problems: [],
 		checked: false
 	};
@@ -15157,19 +15465,45 @@ async function transcriptLeakProblems(files, workspace, sources = LOCAL_SOURCES,
 		problems: [],
 		checked: false
 	};
+	const scans = [];
+	const withBytes = files.filter((f) => f.spec !== null);
+	const listed = await sources.scanned(resolved, withBytes.map((f) => ({
+		file: below(resolved, f.absolute),
+		sha256: f.sha256 ?? ""
+	})));
+	withBytes.forEach((f, i) => {
+		if (f.sha256 === null || listed[i] !== true) scans.push({
+			spec: f.file,
+			path: "",
+			code: "not-scanned"
+		});
+	});
+	if (specs.length > 0) scans.push(...await keymapProblems(resolved, args.keymap, sources));
 	const compared = await compareWithTranscripts(specs, resolved, sources, {
 		contactData: false,
 		keys: new Map(planned.map((p) => [p.spec, p.key])),
-		args: [...args.system === void 0 ? [] : [{
-			path: "--system",
-			text: args.system.replace(/-/gu, " ")
-		}], ...(args.scope ?? []).map((text, i) => ({
-			path: `--scope[${i}]`,
-			text
-		}))]
+		args: [
+			...args.system === void 0 ? [] : [{
+				path: "--system",
+				text: args.system.replace(/-/gu, " ")
+			}],
+			...(args.scope ?? []).map((text, i) => ({
+				path: `--scope[${i}]`,
+				text
+			})),
+			...planned.map((p) => ({
+				path: `key[${p.spec}]`,
+				text: p.key
+			}))
+		],
+		code: converter === null ? [] : [converter]
 	});
 	return {
-		problems: [...compared.problems, ...compared.unreadable],
+		problems: [
+			...scans,
+			...compared.problems,
+			...compared.unreadable
+		],
 		checked: true
 	};
 }
@@ -15186,6 +15520,7 @@ const HINTS = {
 	"not-as-told": () => `the system ${AS_TOLD_SYSTEM} and the keys ${AS_TOLD_PREFIX}/… take as-told drafts only (derived.kind as-told with from, checked against the prepared transcripts): plan any other spec in another system`,
 	option: (p) => `as-told drafts are planned and bundled without ${p.path} (no scope, strip or folders left out, given or stored for the system ${AS_TOLD_SYSTEM}, and no inventory): plan again with --whole-system and --no-exclude (--reset for a stored --strip, while nothing of ${AS_TOLD_SYSTEM} is imported) and bundle without it`,
 	"not-scanned": () => "no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it (again after every change of the spec or the role file), then bundle again",
+	"keys-not-scanned": () => "the manifest writes the system, its keys and its scope from keymap.json, and no record of a clean scan lists them as they stand: run transcript-prep.mjs scan on the spec folder after plan --write (again after every change of the key map or the role file), then bundle again",
 	character: (p) => p.outside === void 0 ? "a character outside the closed alphabet" : characterMessage(p.outside, FREE.has(fieldOf(p.path))),
 	"text-truncated": () => "longer than the bundle writes it (a name or label 200 characters, a documentation 2,000, a note 500): shorten it, never let the renderer cut it",
 	"contact-data": () => "holds contact data (an e-mail address, a phone number or an IBAN)",
@@ -17008,6 +17343,14 @@ function notesOf(spec) {
 		text: cut(text)
 	}))].filter((n) => n.text !== "");
 }
+const byFileRecorded = (scanned, file) => scanned.specs.find((s) => s.file === file)?.recorded ?? null;
+async function converterSourceOf(workspace, file) {
+	const bytes = await readFile(path.resolve(workspace, ...file.split("/")));
+	return {
+		path: file,
+		text: new TextDecoder().decode(bytes.subarray(0, MAX_CONVERTER_BYTES))
+	};
+}
 async function writeSpecBundle(options) {
 	if (options.workspace !== void 0) assertInWorkspace(options.specDir, options.workspace);
 	const exportedAt = options.exportedAt === void 0 || options.exportedAt === null ? null : normalizeExportedAt(options.exportedAt);
@@ -17017,6 +17360,10 @@ async function writeSpecBundle(options) {
 	const unconfirmed = plan.files.filter((f) => f.status !== "known");
 	if (unconfirmed.length > 0) throw new SpecBundleError("keys-unconfirmed", `${unconfirmed.length} models without a confirmed key (${unconfirmed.slice(0, 5).map((f) => `${f.path}: ${f.status}`).join(", ")}${unconfirmed.length > 5 ? ", …" : ""}): run plan, confirm it with the consultant, then plan --write`);
 	let closed = false;
+	const keymap = options.workspace === void 0 ? void 0 : {
+		system: options.system,
+		sha256: options.keymap.systems[options.system] === void 0 ? null : keymapSystemValueDigest(options.system, options.keymap.systems[options.system])
+	};
 	if (isInterviewFolder(scanned.specs, options.system, specs)) {
 		assertAsTold(await asToldBundleProblems(scanned.specs, {
 			workspace: options.workspace,
@@ -17025,13 +17372,16 @@ async function writeSpecBundle(options) {
 			plan: {
 				...plan,
 				inventory: options.inventory != null
-			}
+			},
+			...keymap === void 0 ? {} : { keymap }
 		}));
 		closed = true;
 	} else if (options.workspace !== void 0) {
-		const leaks = await transcriptLeakProblems(scanned.specs.filter((s) => s.recorded === null), options.workspace, void 0, specs, {
+		const leaks = await transcriptLeakProblems(scanned.specs.filter((s) => s.recorded === null), options.workspace, void 0, specs.filter((p) => byFileRecorded(scanned, p.spec) === null), {
 			system: options.system,
-			scope: plan.scope
+			scope: plan.scope,
+			...keymap === void 0 ? {} : { keymap },
+			converter: scanned.record === null ? null : await converterSourceOf(options.workspace, scanned.record.converter.file)
 		});
 		if (leaks.problems.length > 0) throw new SpecBundleError("transcript-leak", asToldMessage(leaks.problems, 8, "the transcript checks of the specs you wrote"), leaks.problems);
 		closed = leaks.checked;

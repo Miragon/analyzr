@@ -6886,7 +6886,7 @@ function plainCharacter(c) {
 	return c.normalize("NFD").replace(/\p{M}/gu, "");
 }
 const NON_ASCII = /[^\p{ASCII}]/gu;
-const SPELLED = /ae|oe|ue/g;
+const SPELLED = /aa|ae|oe|ue/g;
 function plainFold(text) {
 	return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
 }
@@ -6927,6 +6927,144 @@ const TITLE_WORDS = [
 	"dr",
 	"prof"
 ];
+const COMMON_WORD_LIST = [
+	"alt",
+	"arm",
+	"bald",
+	"bar",
+	"bitter",
+	"blank",
+	"bloß",
+	"böse",
+	"braun",
+	"breit",
+	"dick",
+	"dunkel",
+	"dürr",
+	"ehrlich",
+	"ernst",
+	"fein",
+	"fest",
+	"frank",
+	"frei",
+	"frey",
+	"frisch",
+	"froh",
+	"fröhlich",
+	"fromm",
+	"früh",
+	"ganz",
+	"gerade",
+	"gern",
+	"gerne",
+	"groß",
+	"gut",
+	"hart",
+	"heil",
+	"hell",
+	"herb",
+	"hoch",
+	"hübsch",
+	"jung",
+	"kalt",
+	"keck",
+	"klar",
+	"klein",
+	"kluge",
+	"klug",
+	"krause",
+	"kraus",
+	"kühn",
+	"kurz",
+	"kurze",
+	"lang",
+	"lange",
+	"langsam",
+	"laut",
+	"lieb",
+	"link",
+	"mild",
+	"munter",
+	"nett",
+	"neu",
+	"rasch",
+	"recht",
+	"reich",
+	"rein",
+	"rot",
+	"roth",
+	"rund",
+	"sauer",
+	"scharf",
+	"schlicht",
+	"schmal",
+	"schnell",
+	"schön",
+	"schwarz",
+	"selig",
+	"sicher",
+	"spät",
+	"stark",
+	"steil",
+	"still",
+	"stolz",
+	"streng",
+	"süß",
+	"tief",
+	"treu",
+	"voll",
+	"wach",
+	"warm",
+	"weise",
+	"weiß",
+	"weit",
+	"wild",
+	"wirth",
+	"blau",
+	"edel",
+	"grau",
+	"grün",
+	"heiß",
+	"kahl",
+	"krumm",
+	"lieber",
+	"lustig",
+	"sanft",
+	"zart",
+	"auch",
+	"also",
+	"dann",
+	"denn",
+	"doch",
+	"eben",
+	"fast",
+	"hin",
+	"immer",
+	"kann",
+	"mal",
+	"mehr",
+	"muss",
+	"nie",
+	"noch",
+	"nur",
+	"oft",
+	"schon",
+	"sehr",
+	"so",
+	"viel",
+	"wahr",
+	"weil",
+	"will",
+	"wohl",
+	"max",
+	"min",
+	"rosa"
+];
+let commonWords = null;
+function isCommonWord(word) {
+	commonWords ??= new Set(COMMON_WORD_LIST.flatMap((w) => [nameKey(w), plainKey(w)]));
+	return commonWords.has(nameKey(word)) || commonWords.has(plainKey(word));
+}
 const PARTICLES = [
 	"von",
 	"vom",
@@ -7516,6 +7654,7 @@ function fullTerm(text, token, kind, entry) {
 		entries: [entry],
 		part: false,
 		given: false,
+		common: false,
 		length: text.length
 	};
 }
@@ -7536,6 +7675,7 @@ const partTerm = (part, given, token, entry) => ({
 	entries: [entry],
 	part: true,
 	given,
+	common: isCommonWord(part),
 	length: part.length
 });
 function roleWordsOf(roles) {
@@ -7927,14 +8067,27 @@ var TermIndex = class {
 	order = new Map();
 	terms;
 	anyCase;
+	plainStrong;
+	lowerParts;
+	entryKeys = new Map();
 	constructor(terms, options = {}) {
 		this.terms = terms;
 		this.anyCase = options.anyCase === true;
+		this.plainStrong = options.plainStrong === true;
+		this.lowerParts = options.lowerParts === true;
 		terms.forEach((t, i) => this.order.set(t, i));
-		for (const t of terms) for (const key of new Set([t.words[0] ?? "", t.plain[0] ?? ""])) {
-			const list = this.byFirst.get(key) ?? [];
-			list.push(t);
-			this.byFirst.set(key, list);
+		for (const t of terms) {
+			for (const key of new Set([t.words[0] ?? "", t.plain[0] ?? ""])) {
+				const list = this.byFirst.get(key) ?? [];
+				list.push(t);
+				this.byFirst.set(key, list);
+			}
+			if (t.kind !== "names") continue;
+			for (const e of t.entries) {
+				const keys = this.entryKeys.get(e) ?? new Set();
+				for (const k of [...t.words, ...t.plain]) keys.add(k);
+				this.entryKeys.set(e, keys);
+			}
 		}
 	}
 	find(text, free = () => true) {
@@ -7959,13 +8112,14 @@ var TermIndex = class {
 			for (const list of lists) for (const t of list) {
 				if (tried.has(t)) continue;
 				tried.add(t);
-				const end = this.matchAt(t, text, words, i);
-				if (end === null) continue;
+				const match = this.matchAt(t, text, words, i);
+				if (match === null) continue;
 				if (t.part && nounAt(t, text, words, i)) continue;
 				if (t.part && abbreviationAt(text, words, i)) continue;
+				if (this.plainStrong && match.plainOnly && t.words.length === 1 && !this.strongAt(t, text, words, i)) continue;
 				candidates.push({
 					start: w.start,
-					end,
+					end: match.end,
 					term: t
 				});
 			}
@@ -7980,13 +8134,33 @@ var TermIndex = class {
 		}
 		return out.sort((a, b) => a.start - b.start);
 	}
+	strongAt(t, text, words, i) {
+		const w = words[i];
+		const prev = words[i - 1];
+		if (prev !== void 0 && TITLE_WORDS.includes(nameKeyOf(prev.value)) && /^\.?\s{1,2}$/u.test(text.slice(prev.end, w.start))) return true;
+		for (const j of [i - 1, i + 1]) {
+			const n = words[j];
+			if (n === void 0 || !nameCased(n.value)) continue;
+			const sep = j < i ? text.slice(n.end, w.start) : text.slice(w.end, n.start);
+			if (!LIGHT.test(sep) || sep.length > 3) continue;
+			const keys = [nameKeyOf(n.value), plainKeyOf(n.value)];
+			if (t.entries.some((e) => keys.some((k) => this.entryKeys.get(e)?.has(k) === true))) return true;
+		}
+		return false;
+	}
 	wordMatches(t, k, value, last) {
 		const key = nameKeyOf(value);
-		const plain = plainKeyOf(value);
-		return (key === t.words[k] || plain === t.plain[k] || last && (withoutGenitive(key) === t.words[k] || withoutGenitive(plain) === t.plain[k])) && (t.mode === "ci" || this.anyCase || nameCased(value));
+		const byKey = key === t.words[k] || last && withoutGenitive(key) === t.words[k];
+		if (!byKey) {
+			const plain = plainKeyOf(value);
+			if (plain !== t.plain[k] && !(last && withoutGenitive(plain) === t.plain[k])) return 0;
+		}
+		if (!(t.mode === "ci" || this.anyCase || nameCased(value) || this.lowerParts && t.part && !t.common)) return 0;
+		return byKey ? 1 : 2;
 	}
 	matchAt(t, text, words, i) {
 		const n = t.words.length;
+		let plainOnly = false;
 		for (let k = 0; k < n; k++) {
 			const w = words[i + k];
 			if (w === void 0) return null;
@@ -7995,10 +8169,15 @@ var TermIndex = class {
 				const gap = t.gaps[k - 1] ?? null;
 				if (gap === null ? !LIGHT.test(sep) || sep.length > 3 : sep.replace(/\s+/gu, " ") !== gap) return null;
 			}
-			if (!this.wordMatches(t, k, w.value, k === n - 1)) return null;
+			const how = this.wordMatches(t, k, w.value, k === n - 1);
+			if (how === 0) return null;
+			if (how === 2) plainOnly = true;
 		}
 		const end = words[i + n - 1].end;
-		return t.tail !== "" && text.startsWith(t.tail, end) ? end + t.tail.length : end;
+		return {
+			end: t.tail !== "" && text.startsWith(t.tail, end) ? end + t.tail.length : end,
+			plainOnly
+		};
 	}
 };
 const rawRuns = (text) => [...cleanLabel(text).matchAll(/[\p{L}\p{M}]+/gu)].map((m) => m[0]);
@@ -8051,13 +8230,97 @@ var JoinedNames = class {
 		let previous = "";
 		for (let j = i; j < runs.length; j++) {
 			for (const c of runs[j]) {
-				const dropped = spelled && c === "e" && (previous === "a" || previous === "o" || previous === "u");
-				previous = c;
+				const dropped = spelled && (c === "e" && (previous === "a" || previous === "o" || previous === "u") || c === "a" && previous === "a");
+				previous = dropped ? "" : c;
 				if (dropped) continue;
 				node = node.next.get(c);
 				if (node === void 0) return false;
 			}
 			if (node.end) return true;
+		}
+		return false;
+	}
+};
+const DASH_RUN = /^[\s\u00ad\u2010-\u2015\u2212-]*[\u00ad\u2010-\u2015\u2212-][\s\u00ad\u2010-\u2015\u2212-]*$/u;
+const LETTER_RUN = /[\p{L}\p{M}]+/gu;
+const SPACING_CHARS = 3;
+var SpelledNames = class {
+	byKey = {
+		next: new Map(),
+		terms: []
+	};
+	byPlain = {
+		next: new Map(),
+		terms: []
+	};
+	constructor(terms) {
+		for (const t of terms) {
+			this.insert(this.byKey, t.words.join(""), t);
+			this.insert(this.byPlain, t.plain.join(""), t);
+		}
+	}
+	insert(root, letters, term) {
+		if (letters === "") return;
+		for (const word of [letters, `${letters}s`]) {
+			let node = root;
+			for (const c of word) {
+				let next = node.next.get(c);
+				if (next === void 0) {
+					next = {
+						next: new Map(),
+						terms: []
+					};
+					node.next.set(c, next);
+				}
+				node = next;
+			}
+			if (!node.terms.includes(term)) node.terms.push(term);
+		}
+	}
+	holds(text) {
+		if (this.byKey.next.size === 0) return false;
+		const runs = [];
+		for (const m of text.matchAll(LETTER_RUN)) runs.push({
+			start: m.index,
+			end: m.index + m[0].length,
+			value: m[0]
+		});
+		const joins = new Uint8Array(runs.length);
+		for (let i = 0; i + 1 < runs.length; i++) {
+			const a = runs[i];
+			const b = runs[i + 1];
+			const sep = text.slice(a.end, b.start);
+			const single = [...a.value].length === 1 && [...b.value].length === 1;
+			joins[i] = !/\s/u.test(sep) || DASH_RUN.test(sep) || single && sep.length <= SPACING_CHARS ? 1 : 0;
+		}
+		const keys = runs.map((r) => nameKeyOf(r.value));
+		const plains = runs.map((r) => plainKeyOf(r.value));
+		let words = null;
+		let wordAt = null;
+		const accepts = (t, i, capital) => {
+			if (!t.part) return true;
+			if (t.common && !capital) return false;
+			words ??= wordsOf(text);
+			wordAt ??= new Map(words.map((w, k) => [w.start, k]));
+			const k = wordAt.get(runs[i].start);
+			return k === void 0 || !nounAt(t, text, words, k);
+		};
+		for (let i = 0; i + 1 < runs.length; i++) {
+			if (joins[i] === 0) continue;
+			const capital = nameCased(runs[i].value);
+			for (const root of [this.byKey, this.byPlain]) if (this.walk(root, root === this.byKey ? keys : plains, joins, i, (t) => accepts(t, i, capital))) return true;
+		}
+		return false;
+	}
+	walk(root, keys, joins, i, accepts) {
+		let node = root;
+		for (let j = i; j < keys.length; j++) {
+			for (const c of keys[j]) {
+				node = node.next.get(c);
+				if (node === void 0) return false;
+			}
+			if (j > i && node.terms.some(accepts)) return true;
+			if (joins[j] === 0) return false;
 		}
 		return false;
 	}
@@ -9002,7 +9265,7 @@ var Masker = class {
 		const names = terms.filter((t) => t.kind === "names");
 		this.names = new TermIndex(names, options);
 		this.nameWords = new Set(names.flatMap((t) => t.words));
-		this.plainWords = new Set(names.flatMap((t) => t.plain));
+		this.plainWords = options.plainStrong === true ? new Set() : new Set(names.flatMap((t) => t.plain));
 	}
 	mask(text) {
 		const covered = new Uint8Array(text.length);
@@ -10765,7 +11028,7 @@ function prepare(input) {
 	if (turns.length === 0 && format === "vtt" && read.count === 0) throw new Refusal("empty", "the file starts with WEBVTT but holds no cue (no line `<start> --> <end>`): download the transcript as .vtt again; own minutes must not start with WEBVTT");
 	if (turns.length === 0) throw new Refusal("empty", "the file holds no text");
 	const { terms, warnings: termWarnings } = buildTerms(roles, turns.map((t) => t.text).join("\n"));
-	const masker = new Masker(terms);
+	const masker = new Masker(terms, { plainStrong: true });
 	const omitEntries = roles.omit.get(input.sourceId) ?? [];
 	const { segments, segmentation } = segmentTurns(turns, (t) => masker.mask(t), new Set(omitEntries.map((o) => o.id)), { key: input.key });
 	if (segments.length > PREP_LIMITS.segments) throw new Refusal("too-large", `${segments.length} segments; a transcript holds at most ${PREP_LIMITS.segments}`, { segments: segments.length });
@@ -10894,6 +11157,53 @@ function renderPrepJson(p) {
 	}, null, 2)}\n`;
 }
 Object.values(TOKENS);
+const QUESTION_FIELDS = [
+	"kindLabel",
+	"text",
+	"detail",
+	"subjectLabel",
+	"contact"
+];
+const isRecordValue = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const GUIDE_RECORD_LIMITS = {
+	questions: 9999,
+	textChars: 2e4
+};
+function readGuideRecord(text) {
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!isRecordValue(value) || value["format"] !== "analyzr-guide/1") return null;
+	const project = value["project"];
+	if (!isRecordValue(project) || typeof project["key"] !== "string" || typeof project["name"] !== "string" || !Array.isArray(value["questions"])) return null;
+	const listed = value["questions"];
+	if (listed.length > GUIDE_RECORD_LIMITS.questions) return null;
+	const questions = [];
+	const ids = new Set();
+	const short = (v) => typeof v === "string" && v.length <= GUIDE_RECORD_LIMITS.textChars;
+	for (const q of listed) {
+		if (!isRecordValue(q) || typeof q["id"] !== "string" || !/^q-[0-9a-f]{16}$/u.test(q["id"]) || ids.has(q["id"]) || !short(q["kindLabel"]) || !short(q["text"]) || q["detail"] !== null && !short(q["detail"]) || !short(q["subjectLabel"]) || !short(q["contact"])) return null;
+		ids.add(q["id"]);
+		questions.push({
+			id: q["id"],
+			kindLabel: q["kindLabel"],
+			text: q["text"],
+			detail: q["detail"],
+			subjectLabel: q["subjectLabel"],
+			contact: q["contact"]
+		});
+	}
+	return {
+		project: {
+			key: project["key"],
+			name: project["name"]
+		},
+		questions
+	};
+}
 //#endregion
 //#region src/scan-record.ts
 const SCAN_RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
@@ -10941,6 +11251,35 @@ function readScanRecord(name, bytes) {
 		files
 	} : null;
 }
+const KEYMAP = "keymap.json";
+const keymapEntryPath = (system) => `${KEYMAP}#${system}`;
+function keymapSystemValueDigest(system, value) {
+	return createHash("sha256").update(canonical([system, value]), "utf8").digest("hex");
+}
+function canonical(value) {
+	if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(",")}]`;
+	if (typeof value === "object" && value !== null) return `{${Object.entries(value).filter(([, v]) => v !== void 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+	return JSON.stringify(value) ?? "null";
+}
+function keymapSystemsOf(bytes, marks) {
+	const text = decodeUtf8(bytes);
+	if (text === null) return [];
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return [];
+	}
+	const systems = value?.systems;
+	if (typeof systems !== "object" || systems === null || Array.isArray(systems)) return [];
+	return Object.entries(systems).filter(([, v]) => {
+		const mark = v?.lastExport;
+		return typeof mark === "string" && marks.has(mark);
+	}).map(([system, v]) => ({
+		system,
+		value: v
+	})).sort((a, b) => a.system < b.system ? -1 : a.system > b.system ? 1 : 0);
+}
 //#endregion
 //#region src/transcript/scan.ts
 const MAX_SCAN_BYTES = 2097152;
@@ -10959,19 +11298,16 @@ function identifiers(text) {
 	return tokens.filter((t) => JOINED.test(t) || CAMEL.test(t));
 }
 const OWN_IDS = /(?<![\p{L}\p{N}])src-[0-9a-f]{12}(?![\p{L}\p{N}])|#T[1-9]\d{0,4}(?![\p{L}\p{N}])/gu;
-const SPLIT = /(?<=[\p{L}\p{M}])[-\u2010-\u2015\u00b7\u2027'’‘`´ʼ_.]+(?=\p{L})/gu;
 function nameCheck(index, roles) {
 	const named = namedCheck(roles, { joined: true });
+	const prose = new TermIndex(index.terms, { lowerParts: true });
+	const spelled = new SpelledNames(index.terms);
 	const holds = (reading) => {
 		const s = reading.replace(OWN_IDS, " ");
-		return index.find(s).length > 0 || identifiers(s).some(named);
+		return prose.find(s).length > 0 || identifiers(s).some(named) || spelled.holds(s);
 	};
 	return (text) => {
-		for (const reading of new Set([...visibles(text), ...visibles(text, "NFC")])) {
-			if (holds(reading)) return true;
-			const joined = reading.replace(SPLIT, "");
-			if (joined !== reading && index.find(joined.replace(OWN_IDS, " ")).length > 0) return true;
-		}
+		for (const reading of new Set([...visibles(text), ...visibles(text, "NFC")])) if (holds(reading)) return true;
 		return false;
 	};
 }
@@ -11089,6 +11425,8 @@ async function runScan(workspace, targets, holds) {
 	const files = [];
 	const findings = [];
 	const list = await filesOf(workspace, targets);
+	const guides = new Map();
+	const marks = new Set();
 	for (let start = 0; start < list.length;) {
 		const folder = list[start].folder;
 		const key = folder.join("/");
@@ -11097,16 +11435,89 @@ async function runScan(workspace, targets, holds) {
 		const run = list.slice(start, end);
 		start = end;
 		if (await inFolder(workspace, folder, false, async () => {
-			for (const file of run) scanFile(file, await readHere(file.name, 2097152, file.rel, false), holds, files, findings);
+			for (const file of run) {
+				const value = scanFile(file, await readHere(file.name, 2097152, file.rel, false), holds, files, findings);
+				if (file.folder[0] === "interviews") answeredGuide(value, guides);
+				else for (let k = 2; k <= file.folder.length; k++) marks.add(specFolderMark(file.folder.slice(0, k)));
+			}
 			return true;
 		}) === null) throw new Refusal("not-found", `${run[0]?.rel ?? ""} does not exist`);
 	}
 	if (list.some((f) => f.folder[0] === "interviews" && f.folder[1] === "facts")) scanWorkspaceFile(await readOwnFile(workspace, [], WORKSPACE_FILE, MAX_WORKSPACE_FILE_BYTES, WORKSPACE_FILE, false), holds, files, findings);
+	for (const [guide, answered] of [...guides].sort(([a], [b]) => a < b ? -1 : 1)) await scanGuideRecord(workspace, guide, answered, holds, files, findings);
+	if (marks.size > 0) await scanKeymap(workspace, marks, holds, files, findings);
 	return {
 		files,
 		findings
 	};
 }
+const specFolderMark = (segments) => segments.length > 1 ? segments.join("/") : `./${segments[0] ?? ""}`;
+const GUIDE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u;
+function answeredGuide(value, guides) {
+	if (typeof value !== "object" || value === null) return;
+	const v = value;
+	if (typeof v.guide !== "string" || !GUIDE_NAME.test(v.guide)) return;
+	const ids = guides.get(v.guide) ?? new Set();
+	guides.set(v.guide, ids);
+	if (!Array.isArray(v.answers)) return;
+	for (const a of v.answers) {
+		const id = a?.id;
+		if (typeof id === "string") ids.add(id);
+	}
+}
+const MAX_GUIDE_RECORD_BYTES = 4194304;
+async function scanGuideRecord(workspace, guide, answered, holds, files, findings) {
+	const name = `${guide}.guide.json`;
+	const rel = `${INTERVIEWS}/guides/${name}`;
+	let read;
+	try {
+		read = await readOwnFile(workspace, [INTERVIEWS, "guides"], name, MAX_GUIDE_RECORD_BYTES, rel, false);
+	} catch (err) {
+		if (err instanceof Refusal && err.code === "not-found") return;
+		throw err;
+	}
+	files.push({
+		path: rel,
+		sha256: read.sha256
+	});
+	const text = decodeUtf8(read.bytes);
+	const record = text === null ? null : readGuideRecord(text);
+	if (record === null) {
+		findings.push({
+			file: rel,
+			code: "unreadable"
+		});
+		return;
+	}
+	if (holds(record.project.name) || record.questions.some((q) => answered.has(q.id) && QUESTION_FIELDS.some((f) => q[f] !== null && holds(q[f] ?? "")))) findings.push({
+		file: rel,
+		code: "name"
+	});
+}
+async function scanKeymap(workspace, marks, holds, files, findings) {
+	let read;
+	try {
+		read = await readOwnFile(workspace, [], KEYMAP_NAME, MAX_KEYMAP_BYTES, KEYMAP_NAME, false);
+	} catch (err) {
+		if (err instanceof Refusal && err.code === "not-found") return;
+		throw err;
+	}
+	let named = false;
+	for (const { system, value } of keymapSystemsOf(read.bytes, marks)) {
+		if (typeof value !== "object" || value === null) continue;
+		if (holds(system) || namesIn(value, holds)) named = true;
+		else files.push({
+			path: keymapEntryPath(system),
+			sha256: keymapSystemValueDigest(system, value)
+		});
+	}
+	if (named) findings.push({
+		file: KEYMAP_NAME,
+		code: "name"
+	});
+}
+const KEYMAP_NAME = "keymap.json";
+const MAX_KEYMAP_BYTES = 67108864;
 function scanWorkspaceFile(read, holds, files, findings) {
 	files.push({
 		path: WORKSPACE_FILE,
@@ -11167,6 +11578,7 @@ function scanFile(file, read, holds, files, findings) {
 		file: file.rel,
 		code: "name"
 	});
+	return value;
 }
 const SCANS = "scans";
 const MAX_SCAN_RECORD_BYTES = 1048576;

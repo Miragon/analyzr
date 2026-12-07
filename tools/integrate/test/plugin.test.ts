@@ -130,8 +130,16 @@ const RELEASES: Readonly<Record<string, string>> = {
   // documentation and its flow labels read as one, the project's and the facts file's name
   // checked, contact data in closed readings of typed separators without the label exemption,
   // --scope, --strip, --exclude and --inventory refused for drafts, a picture bundle's system and
-  // scope checked beside prepared transcripts.
-  '0.1.7': '9652df016f6c7851e13bcea85e5c14971f950b8b18dcef5e8ed662f4d8907cb8',
+  // scope checked beside prepared transcripts. Round 9: prep's second key only in a strong name
+  // position; the excerpt check over letter-and-digit streams in a suffix automaton (the joined
+  // readings gone); a draft read as the renderer draws it, contact data and mask tokens across
+  // its strings and the sheet's; the scan reads names across any non-letters, in lower case and
+  // with å as aa; the guide's record checked and scanned with the facts; the key map's system
+  // scanned (keymap.json#<system>) and required by the bundle with the keys checked; a picture's
+  // spec scanned beside prepared transcripts; a converter's code read for excerpts and exact mask
+  // tokens; spaced phone and e-mail spellings; the skills scan after plan --write and deny
+  // writing interviews/questions/.
+  '0.1.7': '606eec76c735487690f3b302dd2d4113fadc963169226aa0b7fb699da3087383',
 };
 
 async function pluginFiles(): Promise<string[]> {
