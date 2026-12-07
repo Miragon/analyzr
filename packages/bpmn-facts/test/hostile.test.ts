@@ -720,13 +720,6 @@ describe('warnings bpmn-moddle locates (one budget per document)', () => {
       // the line feed before it, written as a space
       'unexpected body text < x>',
     ],
-    [
-      // a value element's handler gives none for an element inside
-      'texts in an element inside a value element',
-      () =>
-        `<bpmn:textAnnotation id="A"><bpmn:text><b>${texts()}</b></bpmn:text></bpmn:textAnnotation>`,
-      "Cannot read properties of undefined (reading 'handleText')",
-    ],
   ])(
     'refuses %s once it may locate no more',
     async (_name, body, first) => {
@@ -743,6 +736,37 @@ describe('warnings bpmn-moddle locates (one budget per document)', () => {
     },
     120_000,
   );
+
+  it('refuses texts in an element inside a value element once it may locate no more', async () => {
+    // a value element's handler gives none for an element inside: its texts
+    // are element warnings, and its end tag fails the parse in bpmn-moddle
+    // too (the reader calls handleEnd on what it got)
+    const xml = model(
+      'c7',
+      `<bpmn:textAnnotation id="A"><bpmn:text><b>${texts()}</b></bpmn:text></bpmn:textAnnotation>`,
+    );
+    expect(Buffer.byteLength(xml)).toBeLessThanOrEqual(DEFAULT_PARSE_LIMITS.maxBytes);
+    const started = performance.now();
+    const err = await expectRejected(xml, 'not-xml');
+    expect(performance.now() - started).toBeLessThan(20_000);
+    expect(err.message).toBe(
+      "BPMN could not be parsed: Cannot read properties of undefined (reading 'handleEnd')",
+    );
+  }, 120_000);
+
+  // Past the allowance the handlers read nothing more, which never makes a
+  // parse fail: where it fails anyway, the parse error is the document's
+  // own and the answer stays `not-xml`, as without the allowance.
+  it.each<[string, string]>([
+    ['a truncated document', ''],
+    ['a wrong end tag', '</bpmn:task></bpmn:definitions>'],
+  ])('refuses %s with too many element warnings as not-xml', async (_name, end) => {
+    const xml = `<bpmn:definitions xmlns:bpmn="${BPMN_NS}" id="D"><bpmn:process id="P">${'\n'.repeat(300_000)}${'<bpmn:foo/>'.repeat(200)}${end}`;
+    expect(locateAllowance(xml)).toBeLessThan(200);
+    const err = await expectRejected(xml, 'not-xml');
+    expect(err.message).toMatch(/^BPMN could not be parsed: unparsable content /);
+    expect(err.message).toMatch(end === '' ? /unexpected end of file$/ : /closing tag mismatch$/);
+  });
 
   it('locates at most the allowance of element warnings, then reads on without them', async () => {
     // five unknown elements, two texts in a process, one duplicate id

@@ -714,18 +714,21 @@ async function parse(text: string, extension: ModdleExtension): Promise<ParseRes
   } catch (err) {
     failure = err;
   }
+  // A parse error is the document's own: past the allowance the handlers
+  // only read less (moddle.ts), they never make the parse fail. So a
+  // truncated document stays `not-xml`, as without the allowance.
+  if (parsed === undefined) {
+    throw new BpmnInputError(
+      'not-xml',
+      `BPMN could not be parsed: ${oneLine(failure instanceof Error ? failure.message : String(failure))}`,
+    );
+  }
   if (elements.exceeded) {
     const after =
       markup > 0 ? `, after ${markup} malformed attributes or texts outside the root element` : '';
     throw new BpmnInputError(
       'not-bpmn',
       `BPMN has more than ${elements.allowance} elements, texts or ids bpmn-moddle cannot read (as many as it may locate in a document of this size and line count${after}); the first: ${oneLine(elements.first ?? '')}`,
-    );
-  }
-  if (parsed === undefined) {
-    throw new BpmnInputError(
-      'not-xml',
-      `BPMN could not be parsed: ${oneLine(failure instanceof Error ? failure.message : String(failure))}`,
     );
   }
   return parsed;
