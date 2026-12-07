@@ -40,11 +40,15 @@
  *   side or bracket is masked too, or it names a place only, so none of its words is) gives
  *   `label-name-unclear` (all warnings name the entry by index, never the word).
  *
- * Round 9 of the review of step 4: `prep` matches a name part of one word by its `plainKey` alone
- * only in a strong name position (`plainStrong`: after a title such as „Herr“ or „Dr.“, or next
- * to a word of the same entry), so „Schutz“, „Schon“ or „Bar“ stay words while „Herr Schutz“ is
- * masked (P1); the exact key masks as before. `scan` keeps both keys everywhere and reads parts
- * in lower case too unless they are common words (`lowerParts`, `labels.ts` `isCommonWord`), and
+ * Round 9 of the review of step 4, as round 10 closed it (R9-PREP-PLAIN-REGRESSION): `prep`
+ * matches a name of one word by its `plainKey` alone („Muller“, „Bjorn“) unless the word is an
+ * ordinary German word („Schon“, „Bar“: `labels.ts` `isCommonWord`) or a name that is no given
+ * name stands right after an article or a determiner („Der Schutz der Ware“, „der Graf“:
+ * `plainNounAt`), and always in a strong name position (`plainStrong`: after a title such as
+ * „Herr“ or „Dr.“, or next to a word of the same entry: „Herr Schutz“, „Kai Bar“); a word so kept
+ * gives its entry `part-common` (P1); the exact key masks as before. `scan` keeps both keys
+ * everywhere and reads parts in lower case too unless they are common words (`lowerParts`,
+ * `labels.ts` `isCommonWord`), and
  * {@link SpelledNames} reads a name across any run of non-letters, hyphenated before a break or
  * spaced letter by letter („Muster- mann“, „Muster*mann“, „M u s t e r m a n n“). `aa` folds as
  * `a` beside the umlauts' spellings (`../alphabet.ts`), so „Aangstrom“ is „Ångström“.
@@ -496,6 +500,65 @@ function nounAt(t: Term, text: string, words: readonly Word[], i: number): boole
   return ADJECTIVES_BEFORE_GIVEN.get(marker)?.includes(prev) === true;
 }
 
+/**
+ * The articles and determiners besides {@link NOUN_MARKERS} that stand right before a noun (round
+ * 10 of the review of step 4, R9-PREP-PLAIN-REGRESSION): the definite articles, the prepositions
+ * with an article and the demonstratives. {@link plainNounAt} reads them for a word that matches
+ * a name of one word by `plainKey` only („Der Schutz der Ware“ for a listed „Schütz“, „der Graf“
+ * for „Gräf“); a match by the exact key keeps the narrow rule of {@link nounAt} („der Max“ is how
+ * many people speak). Directly before the word only: after „das“, „die“ or „der“ a lower-case
+ * word may be a verb („Das wollte Bjorn so“), so no adjective is read between.
+ */
+const PLAIN_NOUN_MARKERS: readonly string[] = [
+  'der',
+  'die',
+  'das',
+  'den',
+  'dem',
+  'des',
+  'zur',
+  'vom',
+  'beim',
+  'aufs',
+  'fürs',
+  'ums',
+  'durchs',
+  'übers',
+  'unters',
+  'vors',
+  'hinters',
+  'dieser',
+  'diese',
+  'dieses',
+  'diesem',
+  'diesen',
+  'jener',
+  'jene',
+  'jenes',
+  'jenem',
+  'jenen',
+  'jeder',
+  'jede',
+  'jedes',
+  'jedem',
+  'jeden',
+];
+
+/**
+ * Whether the term `t` of one word, matched by `plainKey` only at word `i`, stands where a noun
+ * does, as {@link nounAt} reads it with the markers of {@link PLAIN_NOUN_MARKERS} added (round 10,
+ * R9-PREP-PLAIN-REGRESSION): a name that is no given name right after an article or a determiner
+ * („Der Schutz“, „der Graf“, „die Muller-Halle“); a given name only where {@link nounAt} keeps it
+ * (after „im“ or „ins“), so „der Bjorn“ is replaced.
+ */
+function plainNounAt(t: Term, text: string, words: readonly Word[], i: number): boolean {
+  if (t.given) return false;
+  const prev = words[i - 1];
+  if (prev === undefined || !spaced(text, prev, words[i] as Word)) return false;
+  const p = lower(prev.value);
+  return PLAIN_NOUN_MARKERS.includes(p) || NOUN_MARKERS.includes(p);
+}
+
 /** Name parts that are also abbreviations before a quantity („Max. 3 Tage“, „Min. 50“). */
 export const ABBREVIATIONS: readonly string[] = ['max', 'min'];
 /** The parts a number written as a word is made of, lower-case. */
@@ -722,9 +785,13 @@ export interface TermIndexOptions {
   /** Name parts match in any case (the role check: a role „erika“ holds a name too). */
   anyCase?: boolean;
   /**
-   * `prep` (round 9 of the review of step 4, P1-PLAINKEY-OVERMASK): a term of one word that
-   * matches a word by `plainKey` only („Schutz“ for „Schütz“, „Bar“ for „Bär“) matches only in a
-   * strong name position ({@link TermIndex.strongAt}); by `nameKey` it matches as before.
+   * `prep` (round 9 of the review of step 4, P1-PLAINKEY-OVERMASK; round 10,
+   * R9-PREP-PLAIN-REGRESSION): a term of one word that matches a word by `plainKey` only
+   * („Schutz“ for „Schütz“, „Bar“ for „Bär“, „Muller“ for „Müller“) matches unless the word is an
+   * ordinary German word (`labels.ts` `isCommonWord`: „Schon“, „Bar“) or stands in a noun position
+   * ({@link plainNounAt}: „Der Schutz“, „der Graf“), and in a strong name position
+   * ({@link TermIndex.strongAt}: „Herr Schutz“, „Kai Bar“) always; each word so kept names its
+   * entries in {@link TermIndex.plainKept}. By `nameKey` it matches as before.
    */
   plainStrong?: boolean;
   /**
@@ -745,6 +812,12 @@ export class TermIndex {
   private readonly lowerParts: boolean;
   /** Per entry (`speakers[0]`): the keys (`nameKey`, `plainKey`) of the words of its names. */
   private readonly entryKeys = new Map<string, Set<string>>();
+  /**
+   * With `plainStrong`: the entries of the terms a word matched by `plainKey` only and was kept
+   * for (an ordinary word or a noun position, round 10), over every call of {@link find}, for
+   * `prep`'s warning `part-common`; never the word.
+   */
+  readonly plainKept = new Set<string>();
 
   constructor(terms: readonly Term[], options: TermIndexOptions = {}) {
     this.terms = terms;
@@ -776,6 +849,8 @@ export class TermIndex {
     if (this.terms.length === 0 || text === '') return [];
     const words = wordsOf(text);
     const candidates: Found[] = [];
+    /** Words kept by `plainKey` only (round 10): their entries count unless a term takes the word. */
+    const kept: Found[] = [];
     words.forEach((w, i) => {
       const own = nameKeyOf(w.value);
       const plain = plainKeyOf(w.value);
@@ -799,8 +874,10 @@ export class TermIndex {
             this.plainStrong &&
             match.plainOnly &&
             t.words.length === 1 &&
+            (isCommonWord(w.value) || plainNounAt(t, text, words, i)) &&
             !this.strongAt(t, text, words, i)
           ) {
+            kept.push({ start: w.start, end: match.end, term: t });
             continue;
           }
           candidates.push({ start: w.start, end: match.end, term: t });
@@ -820,6 +897,10 @@ export class TermIndex {
       if (!free(c.start, c.end) || taken.subarray(c.start, c.end).includes(1)) continue;
       taken.fill(1, c.start, c.end);
       out.push(c);
+    }
+    for (const k of kept) {
+      if (!free(k.start, k.end) || taken.subarray(k.start, k.end).includes(1)) continue;
+      for (const e of k.term.entries) this.plainKept.add(e);
     }
     return out.sort((a, b) => a.start - b.start);
   }
@@ -1051,6 +1132,10 @@ export class SpelledNames {
     if (this.byKey.next.size === 0) return false;
     const runs: { start: number; end: number; value: string }[] = [];
     for (const m of text.matchAll(LETTER_RUN)) {
+      // a run whose keys are empty (a combining mark after no letter, „*\u0301“) is part of the
+      // separator: walked as a run it would join on without a letter, from every start (round 10,
+      // R9-SPELLED-QUADRATIC)
+      if (nameKeyOf(m[0]) === '' && plainKeyOf(m[0]) === '') continue;
       runs.push({ start: m.index, end: m.index + m[0].length, value: m[0] });
     }
     // (per gap after run i: whether a reader reads the word on across it)
@@ -1102,6 +1187,8 @@ export class SpelledNames {
   ): boolean {
     let node: SpellNode | undefined = root;
     for (let j = i; j < keys.length; j++) {
+      // (each run walked takes a letter of the trie at least: linear)
+      if (keys[j] === '') return false;
       for (const c of keys[j] as string) {
         node = node.next.get(c);
         if (node === undefined) return false;

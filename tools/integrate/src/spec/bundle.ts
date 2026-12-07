@@ -602,10 +602,6 @@ function notesOf(spec: Spec): SpecBundledFile['notes'] {
   ].filter((n) => n.text !== '');
 }
 
-/** Whether the spec file `file` of `scanned` comes from a converter run (its record entry), or `null`. */
-const byFileRecorded = (scanned: ScannedSpecs, file: string): unknown =>
-  scanned.specs.find((s) => s.file === file)?.recorded ?? null;
-
 /** A converter's copy below the workspace as text (checked by `converterCopyProblem` before). */
 async function converterSourceOf(
   workspace: string,
@@ -672,12 +668,13 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
   } else if (options.workspace !== undefined) {
     // the specs the agent wrote, against the workspace's prepared transcripts (a converter's
     // specs come from the customer's export; its code, which the agent may have written, is read
-    // for excerpts and mask tokens: round 9, CONVERTER-SKIP)
+    // for excerpts and mask tokens: round 9, CONVERTER-SKIP); every key the manifest writes, a
+    // converter's specs' too, and the key map's scan (round 10, R9-CONVERTER-KEYS-SYSTEM)
     const leaks = await transcriptLeakProblems(
       scanned.specs.filter((s) => s.recorded === null),
       options.workspace,
       undefined,
-      specs.filter((p) => byFileRecorded(scanned, p.spec) === null),
+      specs,
       {
         system: options.system,
         scope: plan.scope,

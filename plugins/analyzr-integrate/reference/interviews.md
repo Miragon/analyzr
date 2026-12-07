@@ -81,7 +81,13 @@ Every text is one line, without e-mail addresses, phone numbers, IBANs or questi
 guide shows each id once, at its question), and names no person. An unknown key, an id that is
 none of the chosen groups' questions, a text too long or with a line break, a question id or
 personal data is an error, and nothing is written; a follow-up with „Sie“, „Ihnen“ or, inside a
-sentence, „Ihr…“ is the warning `address-form`.
+sentence, „Ihr…“ is the warning `address-form`. After an interview (a prepared transcript below
+`interviews/`) the guide carries the notes out of the workspace like a summary: `guide` then
+needs a record of a clean `transcript-prep.mjs scan` of the notes file's current bytes and of
+the project's name in `analyzr-workspace.json`, which that scan reads with it (`not-scanned`),
+and refuses in a note or the project's name a character outside the closed alphabet
+(`notes-character`), a mask token (`mask-token`) and 8 words in a row of a prepared transcript
+(`excerpt`), also across a question's landscape and follow-ups.
 
 ## Example
 
@@ -111,21 +117,24 @@ name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` 
   editing there. What counts is that the agent's one Read of the canary is refused.
 - `prep '<workspace>/transcripts/<file>'` makes the speakers the roles of `transcripts/roles.yaml`
   (the consultant fills them in; a speaker without a role stops it), replaces the names listed
-  there, address titles, e-mail addresses, phone numbers, IBANs, street addresses and long
+  there (written without their umlauts or accents too, unless such a word is an ordinary word or
+  stands right after an article, „der Mader“: the warning `part-common` names its entry),
+  address titles, e-mail addresses, phone numbers, IBANs, street addresses and long
   numbers, leaves out the segments the role file omits, and writes `interviews/<sourceId>/`:
   `transcript.md` (first line `<!-- analyzr-transcript/1 · <sourceId> · <n> Abschnitte -->`, a
   heading `## T<n> · <role> · <time>` per segment), `transcript.json` and `prep.json`. The source
   id is `src-<12 hex>` of the file under the workspace's key. The agent reads `transcript.md`
   only after the consultant looked at it and said „ja“ (no name left, the interviewee agreed
   to an evaluation with an AI assistant).
-- `scan` looks for the role file's names in a facts file or a spec folder (values, keys,
-  comments, the path; a name also across any non-letters, spaced letter by letter or in lower
-  case) and, when clean, records the file's current sha256 in
+- `scan` looks for the role file's names in a facts file, a guide's notes file or a spec folder
+  (values, keys, comments, the path; a name also across any non-letters, spaced letter by letter
+  or in lower case; the specs a converter run's record lists are the export's and left out) and,
+  when clean, records the file's current sha256 in
   `interviews/scans/<12 hex>.scan.json`, with the role file it scanned against. With a facts
-  file it also scans the project's name in `analyzr-workspace.json` and the record of the guide
-  the facts answer; with a spec folder the systems of `keymap.json` whose last plan was that
-  folder (their slug, keys and scope, listed as `keymap.json#<system>`): scan a spec folder after
-  `plan --write`. A finding names
+  or notes file it also scans the project's name in `analyzr-workspace.json`, with a facts file
+  the record of the guide the facts answer; with a spec folder the systems of `keymap.json` whose last plan was that
+  folder (their slug, keys and scope, listed as `keymap.json#<system>`; a converter's folder's
+  too): scan a spec folder after `plan --write`. A finding names
   the file and a code, never the word. After a change of the role file, `prep` and `scan` delete
   the earlier records: scan again before `facts` and `bundle`. Its `warnings` (`part-short`,
   `label-name-unclear`, each an entry of the role file) name names it cannot find alone.
@@ -207,7 +216,8 @@ else (`not-as-told`), and the drafts take no `--scope`, `--strip`, `--exclude` o
 (`option`). Any other spec the agent wrote is compared with the prepared transcripts as well
 (`transcript-leak`: a clean scan of each spec and of the system's keys, the closed alphabet, no
 cut text, no mask token or excerpt; the system's words, the scope and the keys also for contact
-data; a converter's code for excerpts and mask tokens as the transcripts write them, its output
+data; every key the manifest writes and the system's scan, a converter's folder's too; a
+converter's code for excerpts and mask tokens as the transcripts write them, its output
 unchecked); the bundle writes every such spec as checked.
 
 ## Facts example

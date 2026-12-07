@@ -828,7 +828,10 @@ async function compareWithTranscripts(
  * (`source-unreadable`). Contact data stays theirs to judge (a picture may show a team's mailbox).
  * `args`: the system and the scope the manifest names (`--system`, `--scope[i]`), checked the same
  * way and for contact data (round 8); their names are no check of the bundle's (it never reads
- * the role file).
+ * the role file). `planned`: every key the manifest writes, a converter's specs' too (round 10,
+ * R9-CONVERTER-KEYS-SYSTEM: the key map is the agent's), each read as `key[<spec>]`; the key
+ * map's system needs a clean scan whenever the checks apply (`keys-not-scanned`), also for a
+ * folder that holds a converter's specs only.
  * `checked`: whether the checks applied (the workspace holds prepared transcripts, or cannot list
  * them), so the bundle writes the specs as checked (`closedSpec`); without, nothing changes.
  */
@@ -865,7 +868,9 @@ export async function transcriptLeakProblems(
       scans.push({ spec: f.file, path: '', code: 'not-scanned' });
     }
   });
-  if (specs.length > 0) scans.push(...(await keymapProblems(resolved, args.keymap, sources)));
+  // (also for a folder of a converter's specs alone: the key map is the agent's, never the
+  // converter's output, and the manifest writes it; round 10, R9-CONVERTER-KEYS-SYSTEM)
+  scans.push(...(await keymapProblems(resolved, args.keymap, sources)));
   const compared = await compareWithTranscripts(specs, resolved, sources, {
     contactData: false,
     keys: new Map(planned.map((p) => [p.spec, p.key])),

@@ -602,7 +602,8 @@ an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:in
   text; the system's name, the scope and the keys (`--system`, `--scope[0]`, `key[<spec>]`) are
   checked the same way and for contact data: name the system after the source (`images`), never
   after a person. There, the specs you wrote and the system's keys in `keymap.json` also need a
-  clean scan against the role file's names (`not-scanned`, `keys-not-scanned`): after
+  clean scan against the role file's names (`not-scanned`, `keys-not-scanned`), the keys of a
+  converter's folder too (the scan leaves the specs its run record lists to the export): after
   `plan --write`, and again after every change of a spec or the key map, run
   `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.
   A finding names the file and the code `name`, never the word: say „In `<file>` steht ein Wort

@@ -167,6 +167,20 @@ describe('the generated texts', () => {
     }
   });
 
+  it('have interview-guide scan its notes after an interview, before the guide (round 10, R9-GUIDE-NOTES-UNCHECKED)', () => {
+    const skill = flat(text(skillFile('interview-guide')));
+    const scan = 'node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<notes file>"';
+    expect(skill).toContain(
+      "After an interview (the workspace's `interviews/` holds a prepared transcript, a folder `src-…`), the guide carries your notes out of the workspace like a summary",
+    );
+    expect(skill).toContain(scan);
+    expect(skill.indexOf(scan)).toBeGreaterThan(skill.indexOf('## Step 4: Render the guide'));
+    for (const code of ['`not-scanned`', '`notes-character`', '`mask-token`', '`excerpt`']) {
+      expect(skill, code).toContain(code);
+    }
+    expect(skill).toContain('never pre-approve it');
+  });
+
   it('give the Desktop chat the guide’s skeleton from the guide’s own renderer', () => {
     const prompt = text(startPromptFile('interview-guide'));
     expect(prompt).toContain(`\`\`\`\`markdown\n${guideSkeleton()}\n\`\`\`\``);
@@ -224,7 +238,8 @@ describe('the generated texts', () => {
       "A process's or task's name and documentation and the labels along a flow are read as one text; the system's name, the scope and the keys (`--system`, `--scope[0]`, `key[<spec>]`) are checked the same way and for contact data",
     );
     expect(paragraph).toContain(
-      'There, the specs you wrote and the system\'s keys in `keymap.json` also need a clean scan against the role file\'s names (`not-scanned`, `keys-not-scanned`): after `plan --write`, and again after every change of a spec or the key map, run `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.',
+      // (round 10, R9-CONVERTER-KEYS-SYSTEM: a converter's folder's keys too)
+      'There, the specs you wrote and the system\'s keys in `keymap.json` also need a clean scan against the role file\'s names (`not-scanned`, `keys-not-scanned`), the keys of a converter\'s folder too (the scan leaves the specs its run record lists to the export): after `plan --write`, and again after every change of a spec or the key map, run `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.',
     );
     expect(paragraph).toContain(
       'Schau bitte nach und sag mir, was ich ändern soll.“ and end the turn.',

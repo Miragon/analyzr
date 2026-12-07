@@ -562,6 +562,13 @@ export function prepare(input: PrepInput): PrepOutcome {
     warnings.push({ code: 'speaker-lines-as-text', count: classified.asText });
   }
   warnings.push(...termWarnings);
+  // a name written without its diacritics kept as an ordinary word or in a noun position („Der
+  // Schutz“ for a listed „Schütz“): its entry is worth a look (round 10, R9-PREP-PLAIN-REGRESSION)
+  for (const entry of masker.plainKept()) {
+    if (!termWarnings.some((w) => w.code === 'part-common' && w.entry === entry)) {
+      warnings.push({ code: 'part-common', entry });
+    }
+  }
   const masked = noCounts();
   const byEntry = new Map<string, number>();
   for (const s of segments) {

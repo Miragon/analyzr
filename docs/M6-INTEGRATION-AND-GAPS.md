@@ -7591,7 +7591,76 @@ the end.
     (the guide's record it yields is checked like the agent's text);
   - a flow chain follows the first branch out of a node only;
   - a picture's inventory strings stay unchecked;
-  - text in another script in the transcripts is fine, since only the agent's text is closed.
+  - text in another script in the transcripts is fine, since only the agent's text is closed;
+  - (round 10) a run split across a process's pool label and its documentation: analyzr shows the
+    pool as the model's name next to the documentation, but the streams join the two only through
+    the process's name between them (R9-POOL-DOC-JOIN);
+  - (round 10) a run split across one step's text and the next step's role on the sheet: the
+    steps' fixed numbering puts a digit between them in the stream (R9-SHEET-STEP-DIGITS);
+  - (round 10) uncommon e-mail disguises (`/at/`, `|at|`, `*at*`, ` bei `, `(Klammeraffe)`, a
+    middle dot as the domain's dot); the common ones are read (R9-EMAIL-RARE-WRAPPERS);
+  - (round 10) in `prep`, a listed name written without its umlaut or accent stays where it is an
+    ordinary German word („Schon“, „Bar“) or, no given name, right after an article or a
+    determiner („der Mader“, „die Muller-Halle“): `prep.json` names its entry as `part-common`
+    and the scan still finds it in the agent's text; without an article such a noun is replaced
+    („[Fuhrpark] und Gräfin“ for „Graf und Gräfin“);
+  - (round 10) a run record or a converter's copy forged outside the `Edit` and `Write` tools (a
+    Bash command the consultant approves), or a converter whose code builds a transcript's text
+    at run time, passes as the export's output: guarded by the deny rules of interview-facts
+    step 0, integrate-landscape's ground rule 8 and the consultant's approval of each converter
+    and each command (an HMAC of the record would need `analyzr-convert` to read
+    `transcripts/.analyzr-key`, which only `transcript-prep` opens);
+  - (round 10) a guide without notes reads no prepared transcript: its project's name is scanned
+    and checked with a facts or notes file only.
+
+**Round 10 of the review** (commits "fix(integrate): S6 step 4 review round 10" and
+"chore(integrate): plugin 0.1.7 after review round 10", still 0.1.7; each regression test fails on
+the round-9 code `fb1f221`, the pin of a converter's changed spec passes there; integrate 1,027
+(1,019) plus 1 skipped, 41 files), the final targeted pass after the last blind re-check; what
+remains is the limits above.
+
+- **R9-PREP-PLAIN-REGRESSION** (blocking): round 9 kept every one-word name matched by `plainKey`
+  alone outside a strong position, so „Muller hat angerufen“, „Frag Bjorn“ stayed in the prepared
+  transcript. Now `prep` masks such a match unless the word is an ordinary German word
+  (`isCommonWord`: „Schon“, „Bar“) or, a name that is no given name, stands right after an
+  article or a determiner (`plainNounAt` in `names.ts`: the definite articles, the prepositions
+  with an article, the demonstratives, and `NOUN_MARKERS`; directly before, never with a word
+  between: „Das wollte Bjorn so“); a strong position masks always. Each word kept names its
+  entries (`TermIndex.plainKept`) and `prep` warns `part-common` for them; before an e-mail
+  address the plain spelling is taken in again, an ordinary word only by its exact key. Old code:
+  every plain spelling standing alone unmasked, no warning; t20b now reads „Der Graf und die
+  Gräfin …“ („Graf und Gräfin“ without an article is replaced, a limit). Tests:
+  `transcript-names.test.ts`. `PREP_OUTPUTS` unchanged.
+- **R9-CONVERTER-KEYS-SYSTEM** (blocking): `transcriptLeakProblems` requires the key map's scan
+  whenever the checks apply, also for a folder of a converter's specs alone, and the bundle passes
+  every planned key (`key[<spec>]`), a converter's specs' too. The scan leaves the specs a
+  folder's run record lists at their sha256 out (`convertedSpecs` in `scan.ts`: the record right
+  below `specs/`, read once; neither read nor listed, so no check takes such a file as scanned;
+  a spec changed after its run or not in the record is scanned as the agent's), so a customer's
+  export that names a listed person does not keep its keys from being scanned. Old code: a
+  hand-edited key `visio/erika-mustermann`, the words of T6, a phone number and `--system
+  jana-beispiel` bundled. Tests: `spec-bundle.test.ts` (the CLI as the verifier ran it).
+- **R9-GUIDE-NOTES-UNCHECKED** (blocking): beside prepared transcripts `guide` checks the notes
+  as `facts` checks its texts: one record of a clean scan of the notes file and of
+  `analyzr-workspace.json` (the scan reads `*.notes.yaml` below `interviews/guides/` and, with a
+  notes file, the project's name; `not-scanned`), every note and the project's name in the closed
+  alphabet (`notes-character`, the guide writes the closed text), no mask token and no 8 words
+  of any prepared transcript (`notesTexts`, `notesStreams` in `notes.ts`: a question's landscape
+  and follow-ups, and the known processes, in a row). Old code: written with „\[Person\]“, T6
+  and „Erika Mustermann“. Tests: `interview-guide.test.ts`, `texts.test.ts` (interview-guide's
+  step 4 scans the notes after an interview).
+- **R9-FORGED-RUN-RECORD** (major): interview-facts step 0 denies `Edit` and `Write` of
+  `specs/**/analyzr-specs.json` and `converters/adhoc-*.js`; the rest is a limit (above), since
+  the converter's code is the agent's anyway. Test: `interview-facts-skill.test.ts`.
+- **R9-SPELLED-QUADRATIC** (major): `SpelledNames.holds` drops a letter run whose keys are empty
+  (a combining mark after no letter) into the separator, and `walk` stops at an empty key. Old
+  code: 100 kB of `*\u0301` 7 s, quadratic; now 2 MB of `*\u0301` or ` \u0301` in about
+  0.2 s. Tests: `transcript-scan.test.ts` (pinned beside the 2 MB hostile texts).
+- **Skill texts and the release**: interview-guide step 4 (the scan of the notes after an
+  interview, the codes), interview-facts step 0 (the deny rules) and step 1 (`part-common` for a
+  name without its diacritics after an article), integrate-landscape's `transcript-leak`
+  paragraph (a converter's folder's keys), `reference/interviews.md`; `RELEASES['0.1.7']` moves,
+  no output pin moves.
 
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.

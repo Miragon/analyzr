@@ -31,6 +31,7 @@ import {
 import { ANALYZR_INTERVIEW_VERSION } from '../src/version.ts';
 
 import {
+  factsWorkspace,
   GOLDEN_GUIDES,
   GUIDE_GOLDENS,
   interview,
@@ -41,6 +42,7 @@ import {
   questionsFixture,
 } from './interview-support.ts';
 import { REPO_ROOT, tempDir } from './support.ts';
+import { secretsIn, transcriptPrep } from './transcript-support.ts';
 
 /**
  * Per ANALYZR_INTERVIEW_VERSION, the sha256 of the golden guides and records ({@link goldenDigest}):
@@ -697,4 +699,109 @@ describe('analyzr-interview.mjs from source', () => {
     );
     expect((await interview(['guess'])).code).toBe(2);
   });
+});
+
+describe('the notes of a guide beside prepared transcripts (round 10, R9-GUIDE-NOTES-UNCHECKED)', () => {
+  const ID = 'q-3f2a9c41d07be815';
+  const notesOf = (landscape: string, followUp: string) =>
+    `format: analyzr-guide-notes/1\nquestions:\n  ${ID}:\n    landscape: ${JSON.stringify(landscape)}\n    followUps:\n      - ${JSON.stringify(followUp)}\n`;
+
+  it('checks them like facts after an interview: a clean scan, the closed alphabet, mask tokens and excerpts, also across the notes of a question', async () => {
+    // a follow-up interview: the workspace holds the golden prepared transcripts, the role file
+    const w = await factsWorkspace();
+    const questions = path.join(w.ws, 'interviews', 'questions');
+    await mkdir(questions, { recursive: true });
+    await mkdir(w.guides, { recursive: true });
+    const input = path.join(questions, path.basename(questionsFixture('json')));
+    await copyFile(questionsFixture('json'), input);
+    const notes = path.join(w.guides, '2026-11-03-folge.notes.yaml');
+    const out = path.join(w.guides, '2026-11-03-folge.md');
+    const guide = () =>
+      interview([
+        'guide',
+        input,
+        '--workspace',
+        w.ws,
+        '--group',
+        'organisationseinheit-lager',
+        '--notes',
+        notes,
+        '--out',
+        out,
+      ]);
+    const scan = () => transcriptPrep(['scan', '--workspace', w.ws, notes]);
+    const errorsOf = (r: { stdout: string }) =>
+      (JSON.parse(r.stdout) as { errors: { path: string; code: string }[] }).errors.map(
+        (e) => `${e.path}: ${e.code}`,
+      );
+    // the verifier's repro: a token, T6 and a listed name; never scanned, so nothing written
+    await writeFile(
+      notes,
+      notesOf(
+        'Laut [Person]: Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.',
+        'Erika Mustermann sagte, max. 3 Tage darf eine Palette im Wareneingang stehen. Stimmt das?',
+      ),
+    );
+    const unscanned = await guide();
+    expect(unscanned.code).toBe(1);
+    expect(errorsOf(unscanned)).toEqual([': not-scanned']);
+    expect(secretsIn(unscanned.stdout)).toEqual([]);
+    // the scan finds the name and records nothing
+    expect((await scan()).json).toMatchObject({
+      clean: false,
+      findings: [{ file: 'interviews/guides/2026-11-03-folge.notes.yaml', code: 'name' }],
+    });
+    expect((await guide()).code).toBe(1);
+    // without the name, scanned clean: the token and the excerpts are refused by path
+    await writeFile(
+      notes,
+      notesOf(
+        'Laut [Person]: Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.',
+        'Sie sagte, max. 3 Tage darf eine Palette im Wareneingang stehen. Stimmt das?',
+      ),
+    );
+    expect((await scan()).json).toMatchObject({ clean: true });
+    const leaked = await guide();
+    expect(leaked.code).toBe(1);
+    expect(errorsOf(leaked)).toEqual([
+      `questions.${ID}.landscape: mask-token`,
+      `questions.${ID}.landscape: excerpt`,
+      `questions.${ID}.followUps[0]: excerpt`,
+    ]);
+    expect(leaked.stdout).not.toMatch(/prüfen|Palette|src-2026/u);
+    // a run split between the landscape and its follow-up, as the guide writes them in a row
+    await writeFile(
+      notes,
+      notesOf(
+        'Die Landkarte kennt das Avis. Wir prüfen die Ware direkt',
+        'an der Rampe, noch bevor wir einlagern?',
+      ),
+    );
+    await scan();
+    expect(errorsOf(await guide())).toEqual([`questions.${ID}.landscape: excerpt`]);
+    // a character outside the closed alphabet (a Cyrillic а)
+    await writeFile(notes, notesOf('Die Landkarte kennt d\u0430s Avis.', 'Wer bekommt das Avis?'));
+    await scan();
+    expect(errorsOf(await guide())).toEqual([`questions.${ID}.landscape: notes-character`]);
+    await expect(readFile(out)).rejects.toThrow();
+    // in its own words, scanned: written
+    await writeFile(
+      notes,
+      notesOf('Die Landkarte kennt das Lieferavis der Spedition.', 'Wer prüft die Ware zuerst?'),
+    );
+    // the project's name the guide writes: scanned with the notes file
+    const workspaceFile = path.join(w.ws, 'analyzr-workspace.json');
+    const original = await readFile(workspaceFile, 'utf8');
+    await writeFile(workspaceFile, original.replace(PROJECT.name, 'Mustermann Logistik'));
+    expect((await scan()).json).toMatchObject({
+      clean: false,
+      findings: [{ file: 'analyzr-workspace.json', code: 'name' }],
+    });
+    expect(errorsOf(await guide())).toEqual([': not-scanned']);
+    await writeFile(workspaceFile, original);
+    expect((await scan()).json).toMatchObject({ clean: true, files: 2 });
+    const written = await guide();
+    expect(written, written.stdout + written.stderr).toMatchObject({ code: 0 });
+    expect(await readFile(out, 'utf8')).toContain('Wer prüft die Ware zuerst?');
+  }, 60_000);
 });

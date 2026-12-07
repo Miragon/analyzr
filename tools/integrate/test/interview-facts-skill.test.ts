@@ -136,6 +136,12 @@ describe('the skill interview-facts', () => {
       // the questions a guide's record was made from (round 9, GUIDE-RECORD-UNCHECKED)
       'Edit(./interviews/questions/**)',
       'Write(./interviews/questions/**)',
+      // a converter run's record and its copy: a spec they list is the export's, unchecked
+      // (round 10, R9-FORGED-RUN-RECORD)
+      'Edit(./specs/**/analyzr-specs.json)',
+      'Write(./specs/**/analyzr-specs.json)',
+      'Edit(./converters/adhoc-*.js)',
+      'Write(./converters/adhoc-*.js)',
       'Edit(./bundles/**)',
       'Write(./bundles/**)',
     ]);

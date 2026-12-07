@@ -681,7 +681,9 @@ describe('the skill interview-guide', () => {
   it('names only the scripts and reference notes the plugin ships, and no skill to come', async () => {
     const { body } = await skill('interview-guide');
     const scripts = [...body.matchAll(/SCRIPTS\/([a-z-]+\.mjs)/g)].map((m) => m[1]);
-    expect(new Set(scripts)).toEqual(new Set(['analyzr-interview.mjs']));
+    // transcript-prep.mjs for the scan of the notes after an interview (round 10 of the review
+    // of S6 step 4, R9-GUIDE-NOTES-UNCHECKED)
+    expect(new Set(scripts)).toEqual(new Set(['analyzr-interview.mjs', 'transcript-prep.mjs']));
     // and the bundled CLI for `cli` "plugin", by its file name
     expect(body).toContain('/analyzr.mjs"`');
     scripts.push('analyzr.mjs');

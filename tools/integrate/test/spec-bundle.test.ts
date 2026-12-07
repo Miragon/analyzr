@@ -2299,12 +2299,15 @@ describe('as-told bundles (M6 S6 step 4)', () => {
           undefined,
           w.ws,
         );
+        const keymap = applyPlan(emptyKeymap(), plan, path.basename(out));
+        // (the key map's system scanned, as round 10 requires for a converter's folder too)
+        await scanKeys(w.ws, keymap, name);
         return writeSpecBundle({
           specDir: out,
           outDir: path.join(w.ws, 'bundles', name),
           workspace: w.ws,
           system: name,
-          keymap: applyPlan(emptyKeymap(), plan, path.basename(out)),
+          keymap,
         });
       };
       // T6 in a literal of the code, and a mask token as the transcript writes it
@@ -2327,6 +2330,117 @@ describe('as-told bundles (M6 S6 step 4)', () => {
         '  const column = (row) => row[\'Person\'] ?? row["Disposition"];\n  void column;\n',
       );
       expect((await run('plain', plain)).manifest.files).toHaveLength(1);
+    }, 60_000);
+  });
+
+  describe('round 10 of the review: the keys and the system of a converter’s folder', () => {
+    const visioPlain = (documentation: string) =>
+      `function convert(input, helpers) {\n  return { models: [{ source: { externalPath: 'Lager/Wareneingang', file: 'a.txt' }, processes: [{ source: 'p', name: 'Wareneingang', documentation: ${JSON.stringify(documentation)}, nodes: [{ source: 's', type: 'start', name: 'Avis' }, { source: 'e', type: 'end', name: 'Eingelagert' }], flows: [{ from: 's', to: 'e' }] }] }] };\n}\n`;
+
+    it('scans and checks every key and the system of a folder of a converter’s specs alone beside prepared transcripts (R9-CONVERTER-KEYS-SYSTEM)', async () => {
+      const w = await asToldWorkspace({ transcripts: true });
+      for (const dir of ['exports', 'converters']) await mkdir(path.join(w.ws, dir));
+      const exported = await plainExport(w.ws, { 'a.txt': 'x' }, '2026-10-27-visio');
+      // the customer's export may name a listed person: a converter's output, never scanned
+      const conv = await converter(
+        w.ws,
+        'visio-plain.js',
+        visioPlain('Avis prüfen, Freigabe durch Erika Mustermann.'),
+      );
+      const specs = w.folder('2026-10-27-visio');
+      await convertWith(w.ws, exported, conv, { out: specs });
+      const common = [specs, '--workspace', w.ws];
+      const plan = (system: string) => spec(['plan', ...common, '--system', system, '--write']);
+      const scan = () => transcriptPrep(['scan', '--workspace', w.ws, specs]);
+      const bundle = (system: string, out: string) =>
+        spec(['bundle', ...common, '--system', system, '--out', path.join(w.ws, 'bundles', out)]);
+      const keymapFile = path.join(w.ws, 'keymap.json');
+      const editKey = async (key: string) => {
+        const keymap = JSON.parse(await readFile(keymapFile, 'utf8')) as Keymap;
+        const system = keymap.systems['visio'];
+        if (system === undefined) throw new Error('not planned');
+        keymap.systems['visio'] = {
+          ...system,
+          entries: system.entries.map((e) => ({ ...e, key })),
+        };
+        await writeFile(keymapFile, `${JSON.stringify(keymap, null, 2)}\n`);
+      };
+      expect(await plan('visio'), 'plan').toMatchObject({ code: 0 });
+      // never scanned: refused
+      const unscanned = await bundle('visio', 'a');
+      expect(unscanned).toMatchObject({ code: 1, stdout: '' });
+      expect(unscanned.stderr).toMatch(/keymap\.json: keys-not-scanned \(/u);
+      // the scan leaves the converter's spec to its run record and records the system: bundled
+      const clean = await scan();
+      expect(clean.json, clean.stdout + clean.stderr).toMatchObject({ clean: true, files: 1 });
+      expect(await bundle('visio', 'b'), 'bundle').toMatchObject({ code: 0, stderr: '' });
+      // a key edited by hand to a listed name: unscanned, and the scan finds it
+      await editKey('visio/erika-mustermann');
+      const named = await bundle('visio', 'c');
+      expect(named).toMatchObject({ code: 1, stdout: '' });
+      expect(named.stderr).toMatch(/keymap\.json: keys-not-scanned \(/u);
+      expect((await scan()).json).toMatchObject({
+        clean: false,
+        findings: [{ file: 'keymap.json', code: 'name' }],
+      });
+      // to the words of T6, and to a phone number: scanned clean, then refused as the key
+      for (const [key, code] of [
+        ['visio/wir-pruefen-die-ware-direkt-an-der-rampe-noch-bevor-wir-einlagern', 'excerpt'],
+        ['visio/rueckruf-0171-1234567', 'contact-data'],
+      ] as const) {
+        await editKey(key);
+        expect((await scan()).json, key).toMatchObject({ clean: true });
+        const refused = await bundle('visio', `d-${code}`);
+        expect(refused, key).toMatchObject({ code: 1, stdout: '' });
+        expect(refused.stderr, key).toMatch(
+          new RegExp(`key\\[lager/wareneingang\\.spec\\.yaml\\]: ${code} \\(`, 'u'),
+        );
+        expect(refused.stderr, key).not.toMatch(/pruefen|einlagern|1234567/u);
+      }
+      // a system named after a listed person: the scan finds it, the bundle refuses
+      expect(await plan('jana-beispiel'), 'plan').toMatchObject({ code: 0 });
+      expect((await scan()).json).toMatchObject({
+        clean: false,
+        findings: [{ file: 'keymap.json', code: 'name' }],
+      });
+      const system = await bundle('jana-beispiel', 'e');
+      expect(system).toMatchObject({ code: 1, stdout: '' });
+      expect(system.stderr).toMatch(/keymap\.json: keys-not-scanned \(/u);
+      for (const out of ['a', 'c', 'd-excerpt', 'd-contact-data', 'e']) {
+        expect(existsSync(path.join(w.ws, 'bundles', out)), out).toBe(false);
+      }
+    }, 90_000);
+
+    it('scans a converter’s spec changed after its run, or one its record does not list, as the agent’s', async () => {
+      const w = await asToldWorkspace({ transcripts: true });
+      for (const dir of ['exports', 'converters']) await mkdir(path.join(w.ws, dir));
+      const exported = await plainExport(w.ws, { 'a.txt': 'x' }, '2026-10-27-visio');
+      const conv = await converter(w.ws, 'visio-plain.js', visioPlain('Avis prüfen.'));
+      const specs = w.folder('2026-10-27-visio');
+      await convertWith(w.ws, exported, conv, { out: specs });
+      const written = path.join(specs, 'lager', 'wareneingang.spec.yaml');
+      await writeFile(
+        written,
+        (await readFile(written, 'utf8')).replace(
+          'Avis prüfen.',
+          'Avis prüfen, sagt Erika Mustermann.',
+        ),
+      );
+      await w.write(
+        '2026-10-27-visio',
+        'hand.spec.yaml',
+        reconstructed(
+          asToldSpec('Wareneingang', { externalPath: 'Hand', step: 'Rückfrage bei Jana Beispiel' }),
+        ),
+      );
+      const scan = await transcriptPrep(['scan', '--workspace', w.ws, specs]);
+      expect(scan.json, scan.stdout + scan.stderr).toMatchObject({
+        clean: false,
+        findings: [
+          { file: 'specs/2026-10-27-visio/hand.spec.yaml', code: 'name' },
+          { file: 'specs/2026-10-27-visio/lager/wareneingang.spec.yaml', code: 'name' },
+        ],
+      });
     }, 60_000);
   });
 });

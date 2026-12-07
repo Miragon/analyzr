@@ -70,7 +70,7 @@
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
 import { TOKENS } from './format.ts';
-import { nameKey, plainKey } from './labels.ts';
+import { isCommonWord, nameKey, plainKey } from './labels.ts';
 import { TermIndex, type Term, type TermIndexOptions } from './names.ts';
 import type { Roles, RolesProblem } from './roles.ts';
 
@@ -1238,17 +1238,16 @@ export class Masker {
   private readonly names: TermIndex;
   /** The words of every name (`nameKey`): taken into an e-mail address right after them. */
   private readonly nameWords: ReadonlySet<string>;
-  /**
-   * The same by their second key (`labels.ts` `plainKey`, round 8 of the review of step 4); empty
-   * for `plainStrong` (round 9: before an address only the exact key takes a word in).
-   */
+  /** The same by their second key (`labels.ts` `plainKey`, round 8 of the review of step 4). */
   private readonly plainWords: ReadonlySet<string>;
+  /** `prep`'s masker (`plainStrong`): an ordinary word takes no address by its second key. */
+  private readonly plainStrong: boolean;
 
   /**
    * `anyCase`: name parts match in any case (the role check, {@link roleNameProblems});
-   * `plainStrong`: `prep`'s masker (round 9 of the review of step 4, `names.ts`
-   * `TermIndexOptions`): a word that matches a name of one word by `plainKey` only is replaced in
-   * a strong name position only.
+   * `plainStrong`: `prep`'s masker (rounds 9 and 10 of the review of step 4, `names.ts`
+   * `TermIndexOptions`): a word that matches a name of one word by `plainKey` only stays where it
+   * is an ordinary word or stands in a noun position, outside a strong name position.
    */
   constructor(terms: readonly Term[], options: TermIndexOptions = {}) {
     this.literals = new TermIndex(
@@ -1258,8 +1257,16 @@ export class Masker {
     const names = terms.filter((t) => t.kind === 'names');
     this.names = new TermIndex(names, options);
     this.nameWords = new Set(names.flatMap((t) => t.words));
-    this.plainWords =
-      options.plainStrong === true ? new Set() : new Set(names.flatMap((t) => t.plain));
+    this.plainWords = new Set(names.flatMap((t) => t.plain));
+    this.plainStrong = options.plainStrong === true;
+  }
+
+  /**
+   * The entries a word matched by `plainKey` only and was kept for (`plainStrong`, round 10 of the
+   * review of step 4), over every {@link mask} so far: `prep` warns `part-common` for each.
+   */
+  plainKept(): Set<string> {
+    return new Set([...this.literals.plainKept, ...this.names.plainKept]);
   }
 
   /** The replacements of `text` (a turn's raw text), ordered by position, non-overlapping. */
@@ -1330,7 +1337,10 @@ export class Masker {
         if (begin === end || /[\p{N}_]/u.test(text.charAt(begin - 1))) break;
         if (covered.subarray(begin, end).includes(1)) break;
         const word = text.slice(begin, end);
-        if (!this.nameWords.has(nameKey(word)) && !this.plainWords.has(plainKey(word))) break;
+        // (`prep`: an ordinary word, „schon“ for a listed „Schön“, only by the exact key)
+        const plain =
+          this.plainWords.has(plainKey(word)) && !(this.plainStrong && isCommonWord(word));
+        if (!this.nameWords.has(nameKey(word)) && !plain) break;
         covered.fill(1, begin, email.start);
         email.start = begin;
       }

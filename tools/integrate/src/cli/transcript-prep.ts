@@ -95,9 +95,12 @@ prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webe
        names one (src- and lower-case hex digits in groups joined by hyphens, at most 40
        characters: src-1a2b, src-2026-11-03-02); --date is the conversation's day (default:
        the YYYY-MM-DD the file name starts with).
-scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/
-       and *.spec.yaml/.yml/.json below specs/ (files or folders; values, keys, comments,
-       identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json
+scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/,
+       a guide's *.notes.yaml below interviews/guides/ and *.spec.yaml/.yml/.json below
+       specs/ (files or folders; values, keys, comments, identifiers and the file's path;
+       the specs a converter run's record lists are its export's and left out, the key
+       map's systems that planned a scanned spec folder are read with it): clean, it
+       writes interviews/scans/<12 hex>.scan.json
        (the files' sha256 and the role file's HMAC under the key); findings name each file
        that is not clean and why (name-in-file-name, unreadable or name), never how many
        strings, which field or which word. prep and scan delete the records of another role

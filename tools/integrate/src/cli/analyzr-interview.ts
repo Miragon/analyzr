@@ -38,7 +38,10 @@ import { QUESTION_FIELDS } from '../interview/guide-record.ts';
 import { type CheckedText, ExcerptCheck, leakProblems, maskTokens } from '../interview/leaks.ts';
 import {
   checkNotes,
+  closedNotes,
   MAX_NOTES_BYTES,
+  notesStreams,
+  notesTexts,
   type GuideNotes,
   type NotesProblem,
 } from '../interview/notes.ts';
@@ -58,6 +61,7 @@ import {
   citationText,
   eachPreparedSource,
   INTERVIEWS,
+  preparedSourceIds,
   scannedFor,
   scannedTogether,
   sha256Of,
@@ -99,8 +103,14 @@ guide   writes the German interview guide of the groups --group names by slug (r
         groups (the warning group-cut names a group --max leaves empty). --date is the
         questions file's date (default: the YYYY-MM-DD its name starts with); --max keeps
         the first n questions; --notes adds the checked analyzr-guide-notes/1 file (in
-        <dir>/interviews/guides/); an existing guide is replaced only with --replace.
-        Exit 1 with "errors" when the notes do not pass: nothing is written.
+        <dir>/interviews/guides/); beside prepared transcripts it needs a record of a
+        clean "transcript-prep.mjs scan" of the notes file's current bytes and of
+        analyzr-workspace.json (the project's name, which the scan of a notes file
+        scans with it), and neither a note nor the project's name may hold a
+        character outside the closed alphabet, contact data, a mask token or eight
+        words of a prepared transcript; an existing guide is replaced
+        only with --replace. Exit 1 with "errors" when the notes do not pass: nothing
+        is written.
 facts   checks your facts file <dir>/interviews/facts/<name>.facts.yaml
         (analyzr-interview-facts/1) and writes the interviewee's sheet
         interviews/sheets/<name>.md („Zusammenfassung zum Gegenlesen“, roles only, no
@@ -412,7 +422,8 @@ async function guideCommand(argv: readonly string[]): Promise<void> {
       });
       return;
     }
-    const text = decodeUtf8(await readFile(resolved));
+    const bytes = await readFile(resolved);
+    const text = decodeUtf8(bytes);
     if (text === null) {
       failed({ path: '', code: 'notes-encoding', message: 'not UTF-8: save the notes as UTF-8' });
       return;
@@ -427,6 +438,17 @@ async function guideCommand(argv: readonly string[]): Promise<void> {
     }
     notes = checked.notes;
     notesFile = posix(path.relative(ws.dir, resolved));
+    // beside prepared transcripts (a guide after an interview) the notes leave the workspace with
+    // the guide: read like the facts (round 10, R9-GUIDE-NOTES-UNCHECKED)
+    if ((await preparedSourceIds(ws.dir)).length > 0) {
+      const errors = await notesLeakProblems(ws, notesFile, bytes, notes);
+      if (errors.problems.length > 0) {
+        printJson({ written: false, errors: errors.problems, warnings });
+        process.exitCode = 1;
+        return;
+      }
+      notes = errors.notes;
+    }
   }
   warnings.push(...personalDataOf(items));
 
@@ -476,6 +498,76 @@ async function guideCommand(argv: readonly string[]): Promise<void> {
     errors: [],
     warnings,
   });
+}
+
+/**
+ * The checks of a guide's notes beside prepared transcripts (round 10 of the review of step 4,
+ * R9-GUIDE-NOTES-UNCHECKED), as `facts` checks its texts: one record of a clean scan of the notes
+ * file's current bytes and of `analyzr-workspace.json` first (the project's name the guide writes,
+ * which the scan of a notes file scans with it; `not-scanned`: nothing else is checked), then
+ * every text and the project's name in the closed alphabet (`notes-character`), then contact
+ * data, mask tokens and 8 words of any prepared transcript (`leaks.ts`; each text on its own and
+ * what the guide writes in a row). Returns the problems, or the notes as the guide writes them.
+ */
+async function notesLeakProblems(
+  ws: Workspace,
+  rel: string,
+  bytes: Uint8Array,
+  notes: GuideNotes,
+): Promise<{ problems: NotesProblem[]; notes: GuideNotes }> {
+  const workspace = ws.dir;
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const workspaceFile = await readPinnedFile(
+    workspace,
+    [],
+    WORKSPACE_FILE,
+    MAX_WORKSPACE_FILE_BYTES,
+    WORKSPACE_FILE,
+  );
+  const scanned = await scannedTogether(workspace, [
+    { path: rel, sha256 },
+    { path: WORKSPACE_FILE, sha256: workspaceFile.sha256 },
+  ]);
+  if (!scanned || projectNameOf(workspaceFile.bytes) !== ws.project.name) {
+    return {
+      problems: [
+        {
+          path: '',
+          code: 'not-scanned',
+          message: `the guide writes the notes and the project's name, and the workspace holds prepared transcripts: no record of a clean scan lists ${rel} and ${WORKSPACE_FILE} as they stand; run transcript-prep.mjs scan on the notes file (it scans the project's name with it; again after every change of either or of the role file)`,
+        },
+      ],
+      notes,
+    };
+  }
+  const project = closedText(ws.project.name.trim());
+  const closed = closedNotes(notes);
+  const outside: NotesProblem[] =
+    project.text === null
+      ? [
+          {
+            path: 'project.name',
+            code: 'notes-character',
+            message: characterMessage(project.outside),
+          },
+        ]
+      : [];
+  if (closed.notes === null || project.text === null) {
+    return { problems: [...outside, ...closed.errors], notes };
+  }
+  const texts = [{ path: 'project.name', text: project.text }, ...notesTexts(closed.notes)];
+  const streams = notesStreams(closed.notes);
+  const none: ReadonlySet<string> = new Set();
+  const excerpts = new ExcerptCheck(texts, () => none, streams);
+  const tokenLists: { tokens: readonly string[] }[] = [];
+  await eachPreparedSource(workspace, (source) => {
+    excerpts.visit(source);
+    tokenLists.push({ tokens: source.tokens });
+  });
+  return {
+    problems: leakProblems(texts, maskTokens(tokenLists), excerpts, none, streams),
+    notes: closed.notes,
+  };
 }
 
 /** A facts file's name: directly in interviews/facts/, `<name>.facts.yaml`. */

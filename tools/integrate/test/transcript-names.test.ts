@@ -1178,7 +1178,8 @@ names:
       'Der Schutz der Ware geht vor.',
       'Schon am Vortag kommt das Avis.',
       'An der Bar im Pausenraum wird nicht gezählt.',
-      'Graf und Gräfin sind nur Spitznamen der Stapler.',
+      // (round 10: a noun position; without an article „Graf“ is replaced, see below)
+      'Der Graf und die Gräfin sind nur Spitznamen der Stapler.',
     ]) {
       expect(masked(text, yaml), text).toBe(text);
     }
@@ -1219,5 +1220,92 @@ speakers:
     ] as const) {
       expect(masked(text, nordic), text).toBe(expected);
     }
+  });
+});
+
+describe('a name written without its diacritics in prep (round 10, R9-PREP-PLAIN-REGRESSION)', () => {
+  const yaml = `format: analyzr-roles/1
+speakers:
+  "Petra Schön":
+    role: Einkaufsleitung
+  "Tobias Schütz":
+    role: Lager
+  "Kai Bär":
+    role: Pforte
+names:
+  - { name: René Müller, role: Technik }
+  - { name: Björn Öztürk, role: Fuhrpark }
+  - { name: Jürgen Mäder, role: Versand }
+  - { name: Grete Weiß, role: Buchhaltung }
+`;
+
+  it('replaces a listed name written without its umlaut or accent, standing alone', () => {
+    for (const [text, expected] of [
+      [
+        'Muller hat gestern angerufen, Bjorn auch. Morgen kommt Mader vorbei, sagt Ozturk.',
+        '[Technik] hat gestern angerufen, [Fuhrpark] auch. Morgen kommt [Versand] vorbei, sagt [Fuhrpark].',
+      ],
+      ['Laut Mader ist alles da. Frag Bjorn.', 'Laut [Versand] ist alles da. Frag [Fuhrpark].'],
+      ['Das klärt Jurgen.', 'Das klärt [Versand].'],
+      ['Rene hat Urlaub.', '[Technik] hat Urlaub.'],
+      // a given name in a noun position is a person's, as by the exact key („der Max“)
+      ['Das hat der Bjorn gesagt.', 'Das hat der [Fuhrpark] gesagt.'],
+      // before an e-mail address, the plain spelling is taken into it as the exact one
+      ['Schreib an rene muller rene.mueller@nordwind.example.', 'Schreib an [E-Mail].'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+    }
+  });
+
+  it('keeps an ordinary word and a noun after an article, and replaces a noun without one (closed rule)', () => {
+    for (const text of [
+      'Der Schutz der Ware geht vor.',
+      'Das ist schon erledigt. Schon am Vortag kommt das Avis.',
+      'An der Bar im Pausenraum wird nicht gezählt.',
+      'Die Muller-Halle ist voll, dieser Graf auch.',
+    ]) {
+      expect(masked(text, yaml), text).toBe(text);
+    }
+    // before an address an ordinary word stays outside it
+    expect(masked('Ich hab schon info@nordwind.example angeschrieben.', yaml)).toBe(
+      'Ich hab schon [E-Mail] angeschrieben.',
+    );
+    // a noun position keeps a name that is no given name; prep warns part-common (below)
+    expect(masked('Wir treffen uns in der Muller-Halle.', yaml)).toBe(
+      'Wir treffen uns in der Muller-Halle.',
+    );
+    // (fail closed: a noun without an article reads as the name; the limit names it)
+    expect(masked('Schutz geht vor.', yaml)).toBe('[Lager] geht vor.');
+  });
+
+  it('names the entry of each word it keeps in prep.json as part-common, never the word', async () => {
+    const w = await workspaceWith(yaml);
+    await writeFile(
+      w.input('notes/2026-11-06-technik.txt'),
+      'Notizen Technik\n\nMuller hat angerufen. Der Schutz der Ware geht vor, sagt der Mader im Dach. Schon erledigt.\n',
+    );
+    const prep = await transcriptPrep([
+      'prep',
+      w.input('notes/2026-11-06-technik.txt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      'src-1106-01',
+    ]);
+    expect(prep, prep.stdout).toMatchObject({ code: 0 });
+    const md = await readFile(path.join(w.interviews, 'src-1106-01', 'transcript.md'), 'utf8');
+    expect(md).toContain('[Technik] hat angerufen.');
+    expect(md).toContain('Der Schutz der Ware geht vor, sagt der Mader im Dach. Schon erledigt.');
+    // (prep.json, which the consultant's question in interview-facts step 2 reads)
+    const written = JSON.parse(
+      await readFile(path.join(w.interviews, 'src-1106-01', 'prep.json'), 'utf8'),
+    ) as { warnings: { code: string; entry?: string }[] };
+    const warned = written.warnings
+      .filter((x) => x.code === 'part-common')
+      .map((x) => x.entry)
+      .sort();
+    // Schütz (speakers[1]) and Mäder (names[2]) kept in a noun position, Schön (speakers[0]) as a word
+    expect(warned).toEqual(['names[2]', 'speakers[0]', 'speakers[1]']);
+    expect(prep.stdout).not.toMatch(/Schutz|Mader|Schon/u);
   });
 });

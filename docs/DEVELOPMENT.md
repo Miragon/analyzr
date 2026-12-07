@@ -2884,6 +2884,13 @@ node $I guide "$Q" --workspace "$WS" --group organisationseinheit-lager \
   in fullwidth or other compatibility forms, since round 6 also with a dash, slash or blank the
   shared check does not take, such as `0171‑1234567`), a YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
   „Sie“ or „Ihnen“ anywhere and „Ihr…“ inside a sentence (the guide says „du“, decision 31 (2)).
+  Since round 10 of S6 step 4's review, beside prepared transcripts (a guide after an interview)
+  the notes are checked like facts: one record of a clean `transcript-prep.mjs scan` of the
+  notes file's current bytes and of `analyzr-workspace.json` (the scan of a notes file reads the
+  project's name with it; `not-scanned`), every note and the project's name in the closed
+  alphabet (`notes-character`, the guide writes the closed text), no mask token and no 8 words of
+  any prepared transcript (`mask-token`, `excerpt`; each note alone and a question's landscape
+  and follow-ups, and the known processes, as the guide writes them in a row).
 - **Fixtures** (`test/fixtures/interview/`, synthetic: invented warehouse and shipping questions of
   `nordwind-handel`, no names of people): the questions as `analyzr questions list --format json`
   writes them (validated against the contracts' `OpenQuestion`), the Markdown and the CSV the
@@ -3076,7 +3083,10 @@ node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system inter
   `text-truncated`, `mask-token` and `excerpt` (since round 8 also for the system's words and the
   scope the manifest names, `--system` and `--scope[i]`, and for their contact data; since round 9
   also for the keys, with `not-scanned` for each such spec and `keys-not-scanned`, and a
-  converter's code read for excerpts and for mask tokens written exactly, its output unchecked),
+  converter's code read for excerpts and for mask tokens written exactly, its output unchecked;
+  since round 10 every key the manifest writes, a converter's specs' too, and `keys-not-scanned`
+  also for a folder of a converter's specs alone, whose scan leaves the specs its run record
+  lists at their sha256 to the record, neither read nor listed),
   and the bundle writes it as checked; contact data in a picture's spec stays the consultant's to judge, and without prepared transcripts a
   picture's spec is bundled as in 0.1.6 (cut texts a loss). The manifest declares `derived {kind: as-told, converter: null, llmModel,
   from}`; stdout adds `counts.asTold` and `manifestSha256` (the sha256 of `analyzr-import.json`,
@@ -3097,7 +3107,8 @@ are in place, one question, then, after the consultant's „ja“, the `permissi
 workspace's `.claude/settings.json` (other entries kept): `Read`, `Edit` and `Write` of
 `./transcripts/**`, and `Edit` and `Write` of `./interviews/src-*/**`, `./interviews/scans/**`,
 `./interviews/sheets/**`, `./interviews/answers/**`, `./interviews/guides/*.guide.json`,
-`./interviews/questions/**` (since round 9) and `./bundles/**`; then exactly one Read of the canary `transcripts/.analyzr-guard`, which must be
+`./interviews/questions/**` (since round 9), `./specs/**/analyzr-specs.json` and
+`./converters/adhoc-*.js` (since round 10) and `./bundles/**`; then exactly one Read of the canary `transcripts/.analyzr-guard`, which must be
 refused (if it is not, the skill stops and asks the consultant to start Claude Code in the
 workspace). These rule spellings follow Claude Code's settings; they were not tried in a live
 session ([HANDOFF.md](HANDOFF.md) §8). Step 1 runs `prep` on the file the consultant names (the
@@ -6379,7 +6390,14 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   scan and `keys-not-scanned` in the bundle, a picture's spec scanned, a converter's code read,
   spaced phone and e-mail spellings, and the skill sentences (M6 §8 "Round 9 of the review");
   the bundle tests now scan the keys (`scanKeys`, `scanFiles` in `test/as-told-support.ts`), and
-  the two `runScan` pins of `long-arguments.test.ts` measure against a shallow baseline.
+  the two `runScan` pins of `long-arguments.test.ts` measure against a shallow baseline. Round 10
+  adds 8 tests, 7 of them failing on the round-9 code: a listed name without its diacritics
+  masked by `prep` outside a noun position and the `part-common` it gives where kept, the keys
+  and the system of a folder of a converter's specs alone scanned and checked, a guide's notes
+  after an interview scanned and checked with the project's name, lone combining marks in linear
+  time, and interview-guide's scan sentence (M6 §8 "Round 10 of the review"); the eighth, a pin
+  (a converter's changed spec scanned as the agent's), passes there. Two pins changed with the
+  skills (interview-facts' deny rules, the scan sentence of SEC-6c).
 
 ## CI
 

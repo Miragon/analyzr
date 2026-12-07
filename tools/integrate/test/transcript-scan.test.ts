@@ -915,4 +915,18 @@ speakers:
       await within(5_000, () => found(text), what);
     }
   });
+
+  it('stays linear on lone combining marks, a run without a letter (round 10, R9-SPELLED-QUADRATIC)', async () => {
+    // 100 kB first: the round-9 walk joined on across every such run from each start (7 s)
+    await within(1_000, () => found(`Lager ${'*\u0301'.repeat(50_000)}`), 'lone marks, 100 kB');
+    for (const [what, text] of [
+      ['lone marks after a non-letter', `Lager ${'*\u0301'.repeat(1_000_000)}`],
+      ['lone marks after a space', ' \u0301'.repeat(1_000_000)],
+    ] as const) {
+      await within(5_000, () => found(text), what);
+    }
+    // such a run splits no name and hides none
+    expect(found('Rückfrage bei Muster*\u0301mann.')).toBe(true);
+    expect(found('Rückfrage bei Muster\u0301*mann.')).toBe(true);
+  });
 });

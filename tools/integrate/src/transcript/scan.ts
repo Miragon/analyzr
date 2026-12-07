@@ -1,11 +1,14 @@
 /**
  * `transcript-prep.mjs scan` (M6 S6 §3.7): the names of `transcripts/roles.yaml` in files the
  * agent wrote, with the masker's own matcher (`names.ts`), so the one script that reads the role
- * file is the one that checks for its names. It reads `*.facts.yaml` below `interviews/facts/`
- * and `*.spec.yaml`, `*.spec.yml`, `*.spec.json` below `specs/` (files or folders; anything
- * else is refused): every string value and key, every YAML comment, and the file's own path
- * below `interviews/facts/` or `specs/`. Prose is matched as the masker matches it; identifiers
- * (a string or word without spaces that joins words with `_`, `.`, `/`, `@`, `:` or a change of
+ * file is the one that checks for its names. It reads `*.facts.yaml` below `interviews/facts/`,
+ * a guide's `*.notes.yaml` below `interviews/guides/` (round 10 of the review of step 4:
+ * `guide` writes them into a guide beside prepared transcripts) and `*.spec.yaml`, `*.spec.yml`,
+ * `*.spec.json` below `specs/` (files or folders; anything else is refused; a spec a converter
+ * run's record lists as written is the customer's export and left out, round 10): every string
+ * value and key, every YAML comment, and the file's own path below its folder. Prose is matched
+ * as the masker matches it; identifiers (a string or word without spaces that joins words with
+ * `_`, `.`, `/`, `@`, `:` or a change of
  * case, as `task_erika_prueft`, `ErikaMustermann`, `interview/jana-beispiel`) are split into
  * their letter runs and compared case-insensitively, as `prep` checks file names
  * (`namedCheck`); a derived source id `src-<12 hex>` and a segment `#T<n>` are no words. Clean: a
@@ -74,6 +77,8 @@ export const MAX_SCAN_FILES = 500;
 /** The folders scanned and the files read there. */
 const ROOTS: readonly { folder: readonly string[]; file: RegExp }[] = [
   { folder: [INTERVIEWS, 'facts'], file: /\.facts\.yaml$/u },
+  // a guide's notes, which `guide` writes into a guide beside prepared transcripts (round 10)
+  { folder: [INTERVIEWS, 'guides'], file: /\.notes\.yaml$/u },
   { folder: ['specs'], file: /\.spec\.(?:ya?ml|json)$/u },
 ];
 
@@ -82,8 +87,9 @@ export interface Finding {
   /** The file, relative to the workspace. */
   file: string;
   /**
-   * One code per file: `name-in-file-name`: its path below `interviews/facts/` or `specs/` holds
-   * a name or literal of the role file; else `unreadable`: no strict YAML or JSON; else `name`:
+   * One code per file: `name-in-file-name`: its path below `interviews/facts/`,
+   * `interviews/guides/` or `specs/` holds a name or literal of the role file; else
+   * `unreadable`: no strict YAML or JSON; else `name`:
    * a string of the file (a value, a key, a comment) holds one.
    */
   code: 'name' | 'name-in-file-name' | 'unreadable';
@@ -212,7 +218,7 @@ async function filesOf(workspace: string, targets: readonly string[]): Promise<S
   const outside = () =>
     new Refusal(
       'scan-outside',
-      'scan reads *.facts.yaml below interviews/facts/ and *.spec.yaml, *.spec.yml or *.spec.json below specs/, nothing else',
+      'scan reads *.facts.yaml below interviews/facts/, *.notes.yaml below interviews/guides/ and *.spec.yaml, *.spec.yml or *.spec.json below specs/, nothing else',
     );
   const linked = () => new Refusal('link', 'a file or folder to scan is a symbolic link');
   // (the roots resolved once, not per target: each walk is a lookup per folder of a deep path)
@@ -328,6 +334,8 @@ export async function runScan(
   const files: ScanResult['files'] = [];
   const findings: Finding[] = [];
   const list = await filesOf(workspace, targets);
+  // the specs a converter run wrote, as the run record of their spec folder lists them (round 10)
+  const converted = await convertedSpecs(workspace, list);
   /** Per guide's record a facts file names: the ids of the questions the facts answer (round 9). */
   const guides = new Map<string, Set<string>>();
   /** The folders below `specs/` of the spec files, and each folder above them (round 9). */
@@ -343,18 +351,24 @@ export async function runScan(
     const done = await inFolder(workspace, folder, false, async () => {
       for (const file of run) {
         const read = await readHere(file.name, MAX_SCAN_BYTES, file.rel, false);
-        const value = scanFile(file, read, holds, files, findings);
-        if (file.folder[0] === INTERVIEWS) answeredGuide(value, guides);
-        else
+        if (file.folder[0] !== INTERVIEWS) {
           for (let k = 2; k <= file.folder.length; k++)
             marks.add(specFolderMark(file.folder.slice(0, k)));
+          // a converter's spec as its run wrote it: the customer's export, which the bundle
+          // writes as the run record says (never listed: no check may take it as scanned)
+          if (converted.has(`${file.rel}\u0000${read.sha256}`)) continue;
+        }
+        const value = scanFile(file, read, holds, files, findings);
+        if (file.folder[0] === INTERVIEWS && file.folder[1] === 'facts')
+          answeredGuide(value, guides);
       }
       return true;
     });
     if (done === null) throw new Refusal('not-found', `${run[0]?.rel ?? ''} does not exist`);
   }
   // the project's name, which `facts` writes on the interviewee's sheet (round 8, R7-PROJECT-NAME)
-  if (list.some((f) => f.folder[0] === INTERVIEWS && f.folder[1] === 'facts')) {
+  // and `guide` into a guide with notes (round 10, R9-GUIDE-NOTES-UNCHECKED)
+  if (list.some((f) => f.folder[0] === INTERVIEWS)) {
     scanWorkspaceFile(
       await readOwnFile(
         workspace,
@@ -377,6 +391,64 @@ export async function runScan(
   }
   if (marks.size > 0) await scanKeymap(workspace, marks, holds, files, findings);
   return { files, findings };
+}
+
+/** A converter run's record in its spec folder (`../spec/record.ts`), and the most of it read. */
+const RUN_RECORD_FILE = 'analyzr-specs.json';
+const RUN_RECORD_FORMAT = 'analyzr-specs/1';
+const MAX_RUN_RECORD_BYTES = 16 * 1024 * 1024;
+const SHA256 = /^[0-9a-f]{64}$/u;
+
+/**
+ * The spec files of `list` a converter run wrote (round 10 of the review of step 4,
+ * R9-CONVERTER-KEYS-SYSTEM), as `<path>\u0000<sha256>`: the entries of the run record
+ * `analyzr-specs.json` in each spec folder right below `specs/` (where `analyzr-convert` writes
+ * one, and the folder the bundle plans). The bundle writes such a spec as the customer's export,
+ * unchecked, so the scan leaves it out too: neither read nor listed, so its file is never taken as
+ * scanned; the folder's key map system is scanned all the same. The record is read once per
+ * folder; one the scan cannot read (none, a link, no JSON, another format) lists nothing, and its
+ * specs are scanned as the agent's. The bundle checks the record against the converter's copy.
+ */
+async function convertedSpecs(workspace: string, list: readonly ScanFile[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  const folders = new Set<string>();
+  for (const f of list) {
+    if (f.folder[0] !== INTERVIEWS && f.folder.length >= 2) folders.add(f.folder[1] as string);
+  }
+  for (const folder of [...folders].sort()) {
+    let bytes: Uint8Array;
+    try {
+      bytes = (
+        await readOwnFile(
+          workspace,
+          ['specs', folder],
+          RUN_RECORD_FILE,
+          MAX_RUN_RECORD_BYTES,
+          RUN_RECORD_FILE,
+          false,
+        )
+      ).bytes;
+    } catch (err) {
+      if (err instanceof Refusal) continue;
+      throw err;
+    }
+    let value: unknown;
+    try {
+      value = JSON.parse(decodeUtf8(bytes) ?? '');
+    } catch {
+      continue;
+    }
+    const v = value as { format?: unknown; specs?: unknown } | null;
+    if (v === null || typeof v !== 'object' || v.format !== RUN_RECORD_FORMAT) continue;
+    if (!Array.isArray(v.specs)) continue;
+    for (const e of v.specs as unknown[]) {
+      const entry = e as { file?: unknown; sha256?: unknown } | null;
+      if (typeof entry?.file !== 'string' || typeof entry.sha256 !== 'string') continue;
+      if (!SHA256.test(entry.sha256)) continue;
+      out.add(`specs/${folder}/${entry.file}\u0000${entry.sha256}`);
+    }
+  }
+  return out;
 }
 
 /** The mark `analyzr-spec plan --write` writes as a system's `lastExport` for a spec folder. */
