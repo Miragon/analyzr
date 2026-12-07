@@ -831,8 +831,10 @@ brings `@miragon/modeler-api` 2.0.0; schema-model takes zod as a peer (M4 §5).
 | `ANALYZR_DEMO_IMPRINT_URL`, `ANALYZR_DEMO_PRIVACY_URL` | unset | optional, demo only: the operator's legal notice and privacy policy, absolute `https://` URLs (no user name or password, at most 2048 characters, normalized); `/health` reports them as `imprintUrl` and `privacyUrl` and the banner links them; refused without `ANALYZR_DEMO` and when malformed |
 
 `docker/compose.yaml` reads `ANALYZR_HOST_PORT` (default `7400`) and `ANALYZR_DB_PORT` (default
-`55432`) for the published ports, and sets `ANALYZR_CONTAINER=analyzr-server-1`, so `analyzr token create`
-in the container prints the `docker exec` entry for Claude Desktop.
+`55432`) for the published ports, and sets `ANALYZR_CONTAINER` to the project's server container
+(`analyzr-server-1`; `analyzr-<x>-server-1` in a compose project `analyzr-<x>`, from
+`COMPOSE_PROJECT_NAME`), so `analyzr token create` in the container prints the `docker exec` entry
+for Claude Desktop.
 
 Local mode rejects any request whose `Host` is not `localhost`, `127.0.0.1` or `[::1]`, or whose
 `Origin` is not one of those hosts on a `ANALYZR_ORIGIN_PORTS` port (403 `forbidden`), on REST, MCP
