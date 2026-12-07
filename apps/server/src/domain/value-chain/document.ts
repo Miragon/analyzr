@@ -10,12 +10,24 @@
  *    throws a plain Error for it.
  * 3. schema-model's zod schema (`safeParse`, issues read by duck typing,
  *    never `instanceof ZodError`): `schema` with the path and the element or
- *    connection it names.
+ *    connection it names. Since schema-model 0.7 the schema also refuses
+ *    coordinates and sizes beyond its `COORDINATE_LIMIT` (1e9), which the
+ *    analyzr geometry rule (7) refuses from far lower limits on: the schema
+ *    and `loadDocument` see a copy with such values moved to that limit
+ *    ({@link withinSchemaModelRange}), so they stay `geometry-out-of-range`.
+ *    Keys the schema does not define stay on the document, its meta, its
+ *    elements and its connections (since 0.7; sorted and unrounded in the
+ *    canonical bytes); on bounds and waypoints they are a `schema` issue.
  * 4. schema-model's cross-field rules, checked here to name the element:
  *    `duplicate-id`, `unknown-endpoint`, `self-connection`,
  *    `connection-not-allowed` (through the exported `connectionAllowed`).
- * 5. `loadDocument` as the authority: should it still throw, `schema` with
- *    the error class.
+ * 5. `loadDocument` as the authority. Since schema-model 0.7 it also refuses
+ *    the ids it reserves (`vc-root`, `__implicitroot…`, the names of
+ *    `Object.prototype`'s properties), `__proto__` keys and nesting deeper
+ *    than 100 levels. When its findings (`documentIssues`) are reserved ids
+ *    only, analyzr's `reserved-id` rule (7) names them with the other rules,
+ *    as it named `vc-root` before; any other finding is `schema` with its
+ *    path (the error class alone, should there be no finding).
  * 6. `serializeDocument` gives the canonical bytes and their sha256.
  * 7. The analyzr rules (at most 100 listed): size and counts first, and above
  *    those limits nothing else, so the graph rules only ever see a bounded
@@ -32,13 +44,17 @@
 import { createHash } from 'node:crypto';
 
 import {
+  COORDINATE_LIMIT,
   CURRENT_SCHEMA_VERSION,
+  RESERVED_IDS,
   connectionAllowed,
+  documentIssues,
   loadDocument,
   migrate,
   parseDocumentJSON,
   serializeDocument,
   valueChainDocumentSchema,
+  type DocumentIssue,
   type ValueChainDocument,
 } from '@miragon/value-chain-schema-model';
 import {
@@ -202,6 +218,83 @@ function crossFieldViolations(doc: ValueChainDocument): Violation[] {
   return out;
 }
 
+/**
+ * The ids a document's `documentIssues` reports as reserved: an issue at `elements.<i>.id` or
+ * `connections.<i>.id` whose id {@link isReservedId} names (duplicates are refused before).
+ */
+function isReservedIdIssue(doc: ValueChainDocument, issue: DocumentIssue): boolean {
+  const [collection, index, field, ...rest] = issue.path;
+  if (field !== 'id' || rest.length > 0 || typeof index !== 'number') return false;
+  const item =
+    collection === 'elements'
+      ? doc.elements[index]
+      : collection === 'connections'
+        ? doc.connections[index]
+        : undefined;
+  return item !== undefined && isReservedId(item.id);
+}
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const toCoordinateLimit = (v: unknown): unknown =>
+  isFiniteNumber(v) && Math.abs(v) > COORDINATE_LIMIT ? Math.sign(v) * COORDINATE_LIMIT : v;
+const toSizeLimit = (v: unknown): unknown =>
+  isFiniteNumber(v) && v > COORDINATE_LIMIT ? COORDINATE_LIMIT : v;
+
+/** `obj` with `fields` mapped, a shallow copy if one changed, else `obj` itself. */
+function mapped(
+  obj: Record<string, unknown>,
+  fields: Readonly<Record<string, (v: unknown) => unknown>>,
+): Record<string, unknown> {
+  let copy: Record<string, unknown> | null = null;
+  for (const [key, map] of Object.entries(fields)) {
+    if (!Object.hasOwn(obj, key)) continue;
+    const next = map(obj[key]);
+    if (next !== obj[key]) (copy ??= { ...obj })[key] = next;
+  }
+  return copy ?? obj;
+}
+
+/** `list` with `map` applied, a new array if an item changed, else `list` itself. */
+function mappedItems(list: unknown, map: (item: unknown) => unknown): unknown {
+  if (!Array.isArray(list)) return list;
+  const next = list.map(map);
+  return next.some((item, i) => item !== list[i]) ? next : list;
+}
+
+/**
+ * The migrated input as schema-model 0.7's schema and `loadDocument` see it: every finite
+ * coordinate beyond schema-model's `COORDINATE_LIMIT` (±1e9) moved to it, every size above it
+ * set to it. The schema refuses such values since 0.7, but analyzr refuses them already from
+ * {@link MAX_VALUE_CHAIN_COORDINATE} and {@link MAX_VALUE_CHAIN_ELEMENT_SIZE} on, naming each
+ * value with the other analyzr rules (`geometry-out-of-range`, as before 0.7); a moved value is
+ * still beyond those limits, so the geometry rule refuses the document at the same path and
+ * the copy is never stored. Anything else (a value that is no finite number, a size below 1) is
+ * left to the schema. Copies only what it changes and never walks the rest of the input.
+ */
+export function withinSchemaModelRange(input: unknown): unknown {
+  if (!isObject(input)) return input;
+  const elements = mappedItems(input['elements'], (e) => {
+    if (!isObject(e) || !isObject(e['bounds'])) return e;
+    const bounds = mapped(e['bounds'], {
+      x: toCoordinateLimit,
+      y: toCoordinateLimit,
+      width: toSizeLimit,
+      height: toSizeLimit,
+    });
+    return bounds === e['bounds'] ? e : { ...e, bounds };
+  });
+  const connections = mappedItems(input['connections'], (c) => {
+    if (!isObject(c)) return c;
+    const waypoints = mappedItems(c['waypoints'], (p) =>
+      isObject(p) ? mapped(p, { x: toCoordinateLimit, y: toCoordinateLimit }) : p,
+    );
+    return waypoints === c['waypoints'] ? c : { ...c, waypoints };
+  });
+  return elements === input['elements'] && connections === input['connections']
+    ? input
+    : { ...input, elements, connections };
+}
+
 const WHITESPACE = /\s/u;
 const CONTROL = /\p{Cc}/u;
 
@@ -231,6 +324,25 @@ function nameViolations(
   return out;
 }
 
+/** The id prefix schema-model 0.7 reserves for the diagram engine's implicit root (not exported). */
+const ENGINE_ROOT_ID_PREFIX = '__implicitroot';
+
+/**
+ * Ids the `reserved-id` rule refuses: the renderer's root (`RESERVED_ELEMENT_IDS`), ids starting
+ * with `@` (analyzr's pseudo-steps) and, since schema-model 0.7 refuses them itself, its
+ * `RESERVED_IDS`, ids starting with `__implicitroot` and the names of `Object.prototype`'s
+ * properties (`constructor`, `toString`, `__proto__`, …).
+ */
+export function isReservedId(id: string): boolean {
+  return (
+    (RESERVED_ELEMENT_IDS as readonly string[]).includes(id) ||
+    id.startsWith('@') ||
+    RESERVED_IDS.includes(id) ||
+    id.startsWith(ENGINE_ROOT_ID_PREFIX) ||
+    Object.hasOwn(Object.prototype, id)
+  );
+}
+
 function idViolations(
   id: string,
   where: { elementId?: string; connectionId?: string; path: string },
@@ -254,9 +366,13 @@ function idViolations(
       ),
     );
   }
-  if ((RESERVED_ELEMENT_IDS as readonly string[]).includes(id) || id.startsWith('@')) {
+  if (isReservedId(id)) {
     out.push(
-      violation('reserved-id', `the id ${id} is reserved (vc-root and ids starting with @)`, where),
+      violation(
+        'reserved-id',
+        `the id ${id} is reserved (vc-root, ids starting with @ or __implicitroot, and the names of built-in object properties such as constructor)`,
+        where,
+      ),
     );
   }
   return out;
@@ -610,21 +726,33 @@ export function prepareRevision(input: unknown): PreparedChain {
       ),
     ]);
   }
-  const parsed = valueChainDocumentSchema.safeParse(migrated);
+  const checked = withinSchemaModelRange(migrated);
+  const parsed = valueChainDocumentSchema.safeParse(checked);
   if (!parsed.success) throw valueChainInvalid(schemaViolations(input, parsed.error));
   const cross = crossFieldViolations(parsed.data);
   if (cross.length > 0) throw valueChainInvalid(cross);
 
   let document: ValueChainDocument;
   try {
-    document = loadDocument(input);
+    document = loadDocument(checked);
   } catch (err) {
-    throw valueChainInvalid([
-      violation(
-        'schema',
-        `schema-model refused the document (${err instanceof Error ? err.name : 'error'})`,
-      ),
-    ]);
+    const issues = documentIssues(checked);
+    const data = parsed.data;
+    if (issues.length === 0 || !issues.every((issue) => isReservedIdIssue(data, issue))) {
+      throw valueChainInvalid(
+        issues.length > 0
+          ? schemaViolations(input, { issues })
+          : [
+              violation(
+                'schema',
+                `schema-model refused the document (${err instanceof Error ? err.name : 'error'})`,
+              ),
+            ],
+      );
+    }
+    // Reserved ids only, and no structural finding (documentIssues reports those alone), so
+    // the document serializes; the reserved-id rule below refuses each of these ids.
+    document = data;
   }
   const canonical = serializeDocument(document);
   const content = new TextEncoder().encode(canonical);

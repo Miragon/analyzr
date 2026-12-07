@@ -3,13 +3,20 @@
  * schema-model schema and cross-field rules with per-element reasons,
  * `loadDocument` as the authority, the canonical bytes, every analyzr rule (the
  * limits first, then the rest; the graph rules against a reference copy of
- * their first, quadratic version) and the reload of the canonical form.
- * Synthetic documents, plus the dev landscape's golden chain.
+ * their first, quadratic version) and the reload of the canonical form; what
+ * schema-model 0.7 refuses itself (its range, its reserved ids, `__proto__`
+ * keys, deep nesting) and keeps (unknown keys). Synthetic documents, plus the
+ * dev landscape's golden chain.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-import { loadDocument, serializeDocument } from '@miragon/value-chain-schema-model';
+import {
+  COORDINATE_LIMIT,
+  RESERVED_IDS,
+  loadDocument,
+  serializeDocument,
+} from '@miragon/value-chain-schema-model';
 import {
   MAX_VALUE_CHAIN_COORDINATE,
   MAX_VALUE_CHAIN_DEPTH,
@@ -21,7 +28,13 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../src/domain/errors.ts';
-import { loadCanonical, notJson, prepareRevision } from '../../src/domain/value-chain/document.ts';
+import {
+  isReservedId,
+  loadCanonical,
+  notJson,
+  prepareRevision,
+  withinSchemaModelRange,
+} from '../../src/domain/value-chain/document.ts';
 import { clearStructureCache, structureOf } from '../../src/domain/value-chain/structure.ts';
 import { NORDWIND_CHAIN, chain } from '../support/value-chain.ts';
 
@@ -276,6 +289,25 @@ describe('prepareRevision: the analyzr rules', () => {
       'reserved-id',
       { elementId: '@outside' },
     ],
+    // Reserved by schema-model 0.7 itself (loadDocument refuses them), named as analyzr's are.
+    [
+      'the diagram engine’s root prefix',
+      () => addElement(step('__implicitroot_1', 'Wurzel')),
+      'reserved-id',
+      { elementId: '__implicitroot_1' },
+    ],
+    [
+      'a built-in object property as element',
+      () => addElement(step('constructor', 'Bau')),
+      'reserved-id',
+      { elementId: 'constructor' },
+    ],
+    [
+      'a built-in object property as connection',
+      () => addConnection(conn('toString', 'sequence', 'step-b', 'step-a1')),
+      'reserved-id',
+      { connectionId: 'toString' },
+    ],
     [
       '@ in a connection id',
       () => addConnection(conn('@seq', 'sequence', 'step-b', 'step-a1')),
@@ -296,6 +328,43 @@ describe('prepareRevision: the analyzr rules', () => {
     ],
   ])('%s: %s', (_what, build, reason, where) => {
     expect(violations(build())).toEqual([expect.objectContaining({ reason, ...where })]);
+  });
+
+  it('names the ids schema-model 0.7 reserves with the other rules, as vc-root before', () => {
+    for (const id of [
+      'vc-root',
+      '__implicitroot',
+      '__implicitroot_x',
+      'constructor',
+      '__proto__',
+    ]) {
+      const doc = addElement(step(id, 'x'.repeat(201)));
+      // schema-model refuses each of them itself …
+      expect(() => loadDocument(doc), id).toThrow(/reserved/);
+      // … and analyzr names it as reserved-id, collected with the other analyzr rules.
+      expect(
+        violations(doc).map((v) => [v.reason, v.elementId]),
+        id,
+      ).toEqual([
+        ['name-too-long', id],
+        ['reserved-id', id],
+      ]);
+    }
+    for (const id of RESERVED_IDS) expect(isReservedId(id), id).toBe(true);
+    for (const id of ['step-z', 'implicitroot', 'Constructor', 'proto', 'vc-root-2']) {
+      expect(isReservedId(id), id).toBe(false);
+      expect(() => prepareRevision(addElement(step(id))), id).not.toThrow();
+    }
+    // Above the limits, still only the limits.
+    const orgs = Array.from({ length: 501 }, (_, i) => ({
+      id: i === 0 ? 'constructor' : `org-${i}`,
+      elementType: 'orgUnit',
+      name: `O${i}`,
+      bounds: { x: 0, y: 0, width: 130, height: 60 },
+    }));
+    expect(reasons({ ...base(), elements: [...base().elements, ...orgs] })).toEqual([
+      'too-many-elements',
+    ]);
   });
 
   it('allows empty step names and line breaks in names, refuses an empty chain name', () => {
@@ -465,6 +534,83 @@ describe('prepareRevision: geometry and the reload of the canonical form', () =>
     expect(() => prepareRevision(edge)).not.toThrow();
   });
 
+  it('names a value beyond schema-model’s own range as geometry-out-of-range, as before 0.7', () => {
+    // analyzr's limits lie inside schema-model's, so its geometry rule refuses every value the
+    // schema refuses for its range, and the moved copy the schema sees still breaks them.
+    expect(MAX_VALUE_CHAIN_COORDINATE).toBeLessThan(COORDINATE_LIMIT);
+    expect(MAX_VALUE_CHAIN_ELEMENT_SIZE).toBeLessThan(COORDINATE_LIMIT);
+    const beyond = edit((d) => {
+      const [a, b] = d.elements;
+      if (a) a.bounds.height = 2e9;
+      if (b) b.bounds = { ...b.bounds, x: -5e9, width: 1e300 };
+      const first = d.connections[0];
+      if (first)
+        first.waypoints = [
+          { x: 0, y: 0 },
+          { x: 1, y: 3e15 },
+        ];
+    });
+    expect(() => loadDocument(beyond)).toThrow();
+    expect(violations(beyond).map(at)).toEqual([
+      ['geometry-out-of-range', 'step-a', null, 'elements.0.bounds.height'],
+      ['geometry-out-of-range', 'step-b', null, 'elements.1.bounds.x'],
+      ['geometry-out-of-range', 'step-b', null, 'elements.1.bounds.width'],
+      ['geometry-out-of-range', null, base().connections[0]?.id, 'connections.0.waypoints.1.y'],
+    ]);
+    // With a schema issue elsewhere, only the schema issue, as before.
+    const both = edit((d) => {
+      const [a, b] = d.elements;
+      if (a) a.bounds.x = 1e306;
+      if (b) delete (b as Record<string, unknown>)['name'];
+    });
+    expect(violations(both).map(at)).toEqual([['schema', 'step-b', null, 'elements.1.name']]);
+    // What the range never covered stays the schema's: a size below 1, a value that is no number.
+    const small = edit((d) => {
+      const [a, b] = d.elements;
+      if (a) a.bounds.width = -2e9;
+      if (b) b.bounds.y = Infinity;
+    });
+    expect(violations(small).map(at)).toEqual([
+      ['schema', 'step-a', null, 'elements.0.bounds.width'],
+      ['schema', 'step-b', null, 'elements.1.bounds.y'],
+    ]);
+  });
+
+  it('moves only values beyond schema-model’s range, in a copy, and leaves the input as it is', () => {
+    const inside = base();
+    expect(withinSchemaModelRange(inside)).toBe(inside);
+    for (const input of [null, [], 'kette', { elements: 'x', connections: [null, 5] }]) {
+      expect(withinSchemaModelRange(input)).toBe(input);
+    }
+    const doc = edit((d) => {
+      const [a] = d.elements;
+      if (a) a.bounds = { x: -1e10, y: 1e9, width: 1e12, height: 0.5 };
+      const first = d.connections[0];
+      if (first)
+        first.waypoints = [
+          { x: 0, y: 0 },
+          { x: 4e9, y: -4e9 },
+        ];
+    });
+    const before = JSON.stringify(doc);
+    const moved = withinSchemaModelRange(doc) as Doc;
+    expect(JSON.stringify(doc)).toBe(before);
+    expect(moved.elements[0]?.bounds).toEqual({
+      x: -COORDINATE_LIMIT,
+      y: COORDINATE_LIMIT,
+      width: COORDINATE_LIMIT,
+      height: 0.5,
+    });
+    expect(moved.connections[0]?.waypoints).toEqual([
+      { x: 0, y: 0 },
+      { x: COORDINATE_LIMIT, y: -COORDINATE_LIMIT },
+    ]);
+    // Untouched elements, connections and the rest are the input's own objects.
+    expect(moved.elements[1]).toBe(doc.elements[1]);
+    expect(moved.connections[1]).toBe(doc.connections[1]);
+    expect(moved.meta).toBe(doc.meta);
+  });
+
   it('stores only what a read loads again: the structure after a cache miss is the same', async () => {
     // 1e306 is finite, so schema-model accepts it, but rounding to 3 decimals makes it Infinity,
     // which JSON writes as null: the geometry rule refuses it before anything is stored.
@@ -522,6 +668,65 @@ describe('prepareRevision: geometry and the reload of the canonical form', () =>
     ]);
     const valid = serializeDocument(loadDocument(base()));
     expect(loadCanonical(valid)).toEqual(JSON.parse(valid));
+  });
+});
+
+describe('prepareRevision: what schema-model 0.7 refuses and keeps beyond its schema', () => {
+  it('refuses a __proto__ key and nesting deeper than 100 levels as schema, with the path', () => {
+    const text = JSON.stringify(base()).replace(
+      '"elementType":"orgUnit"',
+      '"elementType":"orgUnit","__proto__":{"x":1}',
+    );
+    const proto = JSON.parse(text) as Doc;
+    const index = proto.elements.findIndex((e) => e.id === 'org-v');
+    expect(violations(proto)).toEqual([
+      expect.objectContaining({
+        reason: 'schema',
+        elementId: 'org-v',
+        path: `elements.${index}.__proto__`,
+        detail: 'The key "__proto__" is not allowed.',
+      }),
+    ]);
+    let deep: unknown = 'tief';
+    for (let i = 0; i < 150; i++) deep = [deep];
+    const nested = edit((d) => (d['vendor'] = { deep }));
+    const [first, ...more] = violations(nested);
+    expect(more).toEqual([]);
+    expect(first).toMatchObject({ reason: 'schema', elementId: null });
+    expect(first?.path).toMatch(/^vendor\.deep(\.0)+$/);
+    expect(first?.detail).toMatch(/at most 100 levels/);
+  });
+
+  it('keeps unknown keys of the document, its meta, elements and connections, unrounded', () => {
+    const doc = edit((d) => {
+      d['vendor'] = { b: 1.23456, a: [true] };
+      (d.meta as Record<string, unknown>)['author'] = 'Ada';
+      const [a] = d.elements;
+      if (a) (a as Record<string, unknown>)['note'] = 'z';
+      const first = d.connections[0];
+      if (first) (first as Record<string, unknown>)['weight'] = 0.12345;
+    });
+    const { prepared } = prepareRevision(doc);
+    const stored = JSON.parse(new TextDecoder().decode(prepared.content)) as Record<
+      string,
+      unknown
+    >;
+    expect(stored['vendor']).toEqual({ a: [true], b: 1.23456 });
+    expect(stored['meta']).toEqual({ author: 'Ada', name: 'Kette' });
+    expect(new TextDecoder().decode(prepared.content)).toBe(serializeDocument(loadDocument(doc)));
+    // The structure does not cover them: the same structure_hash as without.
+    expect(prepared.structureHash).toBe(prepareRevision(base()).prepared.structureHash);
+    expect(prepared.contentHash).not.toBe(prepareRevision(base()).prepared.contentHash);
+  });
+
+  it('refuses unknown keys on bounds and waypoints as schema', () => {
+    const doc = edit((d) => {
+      const [a] = d.elements;
+      if (a) (a.bounds as Record<string, unknown>)['z'] = 1;
+    });
+    expect(violations(doc)).toEqual([
+      expect.objectContaining({ reason: 'schema', elementId: 'step-a', path: 'elements.0.bounds' }),
+    ]);
   });
 });
 

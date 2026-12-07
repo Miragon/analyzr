@@ -83,13 +83,25 @@ export function endpointTypeLabel(
   }
 }
 
+/**
+ * `type` without a trailing „(…)“ on its last line and the white space before it, as
+ * `type.replace(/\s*\(.*\)$/, '')` gave, in one pass: that regex backtracks quadratically on
+ * long runs of white space or „(“ (CodeQL js/polynomial-redos).
+ */
+function withoutParenthetical(type: string): string {
+  if (!type.endsWith(')')) return type;
+  let open = -1;
+  for (let i = type.length - 2; i >= 0; i--) {
+    const c = type[i];
+    if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') break;
+    if (c === '(') open = i;
+  }
+  return open < 0 ? type : type.slice(0, open).trimEnd();
+}
+
 /** The definite article of a German element type, accusative and dative („das“/„dem“ Endereignis). */
 export function articleOf(type: string): { acc: string; dat: string } {
-  const last =
-    type
-      .replace(/\s*\(.*\)$/, '')
-      .split(/[-\s]/)
-      .at(-1) ?? type;
+  const last = withoutParenthetical(type).split(/[-\s]/).at(-1) ?? type;
   if (/(aktivität|aufgabe|nachricht)$/i.test(last)) return { acc: 'die', dat: 'der' };
   if (/^prozess$/i.test(last)) return { acc: 'den', dat: 'dem' };
   return { acc: 'das', dat: 'dem' };

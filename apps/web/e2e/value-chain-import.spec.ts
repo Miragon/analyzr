@@ -12,9 +12,10 @@ import { userPath } from './user-path';
  * to S3): in a real browser, a document imports without warnings and every
  * stored connection's waypoints equal what the renderer's layouter computes
  * for it (rounded like `serializeDocument`), for the golden dev chain and for
- * synthetic chains drawn through the modeling API; and analyzr's element factory
- * never repeats an id. The page is `e2e/harness`, served by Vite's dev server
- * from inside this spec, so it needs no analyzr server.
+ * synthetic chains drawn through the modeling API; analyzr's element factory
+ * never repeats an id; and analyzr's colour picker offers the kind colours.
+ * The page is `e2e/harness`, served by Vite's dev server from inside this
+ * spec, so it needs no analyzr server.
  *
  * The holdout chain is never read here. `ANALYZR_E2E_VC_EXTRA=<path>` lets the
  * owner run it (or any `.vc.json`): the output is counts only. A relative path
@@ -92,18 +93,48 @@ test('synthetic chains drawn with the modeling API round-trip with the layouter�
   expect(result.connections).toBe(11);
 });
 
-test('analyzr’s element factory never repeats an id; the stock one does in a new session', async ({
+test('analyzr’s element factory never repeats an id, nor does the stock one since 0.11', async ({
   page,
 }) => {
   await open(page);
   const result = await page.evaluate(() => window.vcHarness.ids());
   // created, deleted, created again, appended (step and connection), a second session;
-  // plus anything pasted (copy-paste copies nothing in renderer 0.3.0: no `element.copy` rule)
+  // plus what is pasted (the renderer copies and pastes since 0.9: the appended step)
+  expect(result.pasted).toBe(1);
   expect(result.created).toBe(5 + result.pasted);
   expect(result.unique).toBe(result.created);
   expect(result.wellFormed).toBe(result.created);
-  // The renderer's own factory restarts its counter per instance (upstream ask 4).
-  expect(result.stock).toEqual(['shape_1', 'shape_1']);
+  // The renderer's own factory no longer restarts a counter per instance (`shape_1` in 0.3.0,
+  // upstream ask 4): its ids differ across sessions too; analyzr keeps its own `<type>_<ULID>`.
+  expect(new Set(result.stock).size).toBe(2);
+  expect(result.stock.filter((id) => /^shape_\d+$/.test(id))).toEqual([]);
+});
+
+test('the colour picker offers the kind colours, which the stock one since 0.11 does not', async ({
+  page,
+}) => {
+  await open(page);
+  const result = await page.evaluate(() => window.vcHarness.colorPicker());
+  // analyzr's picker (M4 §2): no colour, management purple, support green, as the legend says
+  expect(result.analyzr.shown).toEqual([
+    { id: 'color-none', label: 'Ohne Farbe' },
+    { id: 'color-management', label: 'Management (lila)' },
+    { id: 'color-support', label: 'Unterstützung (grün)' },
+  ]);
+  expect(result.analyzr.stored).toEqual([null, 'hsl(287, 65%, 44%)', 'hsl(150, 86%, 34%)']);
+  expect(result.analyzr.closed).toBe(true);
+  // the renderer's own: its eight colours, none of them a kind colour (its "Green" is #00E676)
+  expect(result.stock.shown.map((e) => e.label)).toEqual([
+    'Default',
+    'Blue',
+    'Green',
+    'Gray',
+    'Black',
+    'White',
+    'Amber',
+    'Red',
+  ]);
+  expect(result.stockOptionsWithAKindColor).toBe(0);
 });
 
 test('an extra chain from ANALYZR_E2E_VC_EXTRA (counts only)', async ({ page }) => {

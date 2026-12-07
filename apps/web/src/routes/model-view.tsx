@@ -36,7 +36,7 @@ import {
   modelsQuery,
   projectQuery,
 } from '@/lib/queries';
-import { splitRef, type RefLabel, type RefResolver } from '@/lib/refs';
+import { splitRef, stripTrailingSlashes, type RefLabel, type RefResolver } from '@/lib/refs';
 import { useProjectPermissions } from '@/lib/permissions';
 import { touchesModel } from '@/lib/relation-filters';
 import { useProjectFacts } from '@/lib/use-project-facts';
@@ -335,7 +335,7 @@ type PanelTab = 'questions' | 'relations';
 
 function ModelView() {
   const { project, _splat } = modelViewRoute.useParams();
-  const modelKey = (_splat ?? '').replace(/\/+$/, '');
+  const modelKey = stripTrailingSlashes(_splat ?? '');
   const search = modelViewRoute.useSearch();
   const navigate = modelViewRoute.useNavigate();
   const sheet = useCanvasSheet();

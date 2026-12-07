@@ -4,7 +4,8 @@
 // file:, portal:, tarball or Git specifiers in any workspace package.json or in
 // pnpm-lock.yaml (M4 §5); workspace: stays for the workspace's own packages.
 // The value chain packages, diagram-js and zod v4 are locked in one version
-// each, and every pin of a value chain package names it.
+// each (and in one snapshot: their peers resolve one way), and every pin of a
+// value chain package names it.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
@@ -64,6 +65,11 @@ function specifierProblem(
     return 'tarball or Git specifier';
   }
   return 'not an exact version';
+}
+
+/** A lockfile version without pnpm's peer suffix: `0.7.3(zod@4.6.5)` is `0.7.3`. */
+function withoutPeers(version: string | undefined): string | undefined {
+  return version?.replace(/\(.*$/, '');
 }
 
 interface Manifest {
@@ -210,7 +216,7 @@ describe('dependency specifiers', () => {
     // M4 §5. The server stores what its schema-model serializes, the web validates with its own
     // copy and the renderer's, the validator checks the golden chains with the eval/tools pin:
     // all of them must be the same release. bpmn-js and the renderer share one diagram-js, and
-    // the server and the schema-model one zod v4 (zod 3.25.76 is shadcn's CLI's).
+    // the server, the schema-model and the renderer one zod v4.
     const lockedVersions = (name: string) =>
       Object.keys(lock.packages)
         .filter((key) => key.startsWith(`${name}@`))
@@ -240,20 +246,47 @@ describe('dependency specifiers', () => {
         }
       }
     }
-    const dependenciesOf = (name: string) =>
-      lock.snapshots[`${name}@${locked.get(name)}`]?.dependencies ?? {};
+    // Since schema-model 0.6 and renderer 0.6 (zod, diagram-js, didi and tiny-svg as peers),
+    // pnpm keys their snapshots and references with the resolved peers, e.g.
+    // `@miragon/value-chain-schema-model@0.7.3(zod@4.6.5)`: one snapshot each, or the package
+    // would be installed twice, once per peer set.
+    const dependenciesOf = (name: string): Record<string, string> => {
+      const version = locked.get(name);
+      const keys = Object.keys(lock.snapshots).filter(
+        (key) => key === `${name}@${version}` || key.startsWith(`${name}@${version}(`),
+      );
+      if (keys.length !== 1) {
+        problems.push(`snapshots: ${name}@${version} as [${keys.join(', ')}], expected one`);
+      }
+      return lock.snapshots[keys[0] ?? '']?.dependencies ?? {};
+    };
     const schemaModel = locked.get('@miragon/value-chain-schema-model');
-    const rendererSchemaModel = dependenciesOf('@miragon/value-chain-renderer')[
-      '@miragon/value-chain-schema-model'
-    ];
+    const renderer = dependenciesOf('@miragon/value-chain-renderer');
+    const rendererSchemaModel = withoutPeers(renderer['@miragon/value-chain-schema-model']);
     if (rendererSchemaModel !== schemaModel) {
       problems.push(`the renderer uses schema-model ${rendererSchemaModel}, not ${schemaModel}`);
+    }
+    const rendererDiagramJs = withoutPeers(renderer['diagram-js']);
+    if (rendererDiagramJs !== locked.get('diagram-js')) {
+      problems.push(
+        `the renderer uses diagram-js ${rendererDiagramJs}, not ${locked.get('diagram-js')}`,
+      );
     }
     const serverZod = lock.importers['apps/server']?.dependencies?.zod?.version;
     const schemaModelZod = dependenciesOf('@miragon/value-chain-schema-model').zod;
     if (schemaModelZod !== serverZod) {
       problems.push(`the schema-model uses zod ${schemaModelZod}, the server ${serverZod}`);
     }
+    if (renderer['zod'] !== serverZod) {
+      problems.push(`the renderer uses zod ${renderer['zod']}, the server ${serverZod}`);
+    }
     expect(problems).toEqual([]);
+  });
+
+  it('reads a locked version without its peer suffix', () => {
+    expect(withoutPeers('0.7.3(zod@4.6.5)')).toBe('0.7.3');
+    expect(withoutPeers('3.6.0(diagram-js@15.30.1)')).toBe('3.6.0');
+    expect(withoutPeers('4.6.5')).toBe('4.6.5');
+    expect(withoutPeers(undefined)).toBeUndefined();
   });
 });

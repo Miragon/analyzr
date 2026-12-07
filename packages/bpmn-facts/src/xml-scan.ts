@@ -76,16 +76,35 @@ export function decodeReferences(value: string): string {
   });
 }
 
+/** One root attribute, tried at one offset only (sticky). */
+const ROOT_ATTRIBUTE = /([^\s=/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+/** A run of name characters or a run of separators. */
+const RUN = /[^\s=/]+|[\s=/]+/y;
+
 function parseTag(content: string): RootTag {
   const name = /^[^\s/>]+/.exec(content)?.[0] ?? '';
   const attributes = new Map<string, string>();
-  for (const m of content
-    .slice(name.length)
-    .matchAll(/([^\s=/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+  const rest = content.slice(name.length);
+  // The matches a global `matchAll` of the same pattern finds, in one linear
+  // pass: matchAll retries every offset of a long run of name characters
+  // without `=`, which is quadratic (CodeQL js/polynomial-redos).
+  for (let p = 0; p < rest.length;) {
+    ROOT_ATTRIBUTE.lastIndex = p;
+    const m = ROOT_ATTRIBUTE.exec(rest);
+    if (m === null) {
+      // A match needs a name ending right before white space or `=`; from any
+      // later offset in the same run the name ends at the same place, so it
+      // fails too. A run of separators cannot start a name at all.
+      RUN.lastIndex = p;
+      RUN.test(rest);
+      p = RUN.lastIndex;
+      continue;
+    }
     const attr = m[1];
     if (attr !== undefined && !attributes.has(attr)) {
       attributes.set(attr, decodeReferences(m[2] ?? m[3] ?? ''));
     }
+    p = ROOT_ATTRIBUTE.lastIndex;
   }
   return { name, attributes };
 }

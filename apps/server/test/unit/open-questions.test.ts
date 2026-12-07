@@ -1657,7 +1657,9 @@ describe('a filled-in sheet', () => {
       { id: a.id, text: 'Zweimal.', kind: '' },
       { id: c.id, text: '   ', kind: 'Antwort' },
       { id: '', text: '', kind: '' },
-      { id: d.id.replace('q-', 'q-'), text: 'Vielleicht', kind: 'Vielleicht' },
+      // d again after its invalid row 4, with an unknown kind: duplicate-id wins,
+      // checkSheet checks the id before the kind
+      { id: d.id, text: 'Vielleicht', kind: 'Vielleicht' },
     ];
     const checked = checkSheet(rows, current);
     expect(checked.counts).toEqual({
