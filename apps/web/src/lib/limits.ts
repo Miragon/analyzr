@@ -81,7 +81,11 @@ export const MAX_VALUE_CHAIN_REV = 999_999_999;
 export const MAX_VALUE_CHAIN_VIOLATIONS = 100;
 /** A step `link` naming an analyzr process: `analyzr:process/<model_key>#<process_id>`. */
 export const ANALYZR_PROCESS_LINK_PREFIX = 'analyzr:process/';
-/** Colours of the modeler's picker that make a top-level step management or support (M4 §2). */
+/**
+ * Colours that make a top-level step management or support (M4 §2): set through the step panel's
+ * „Art“ or analyzr's colour picker in the Modeler (`canvas/color-picker.ts`; renderer 0.11's own
+ * picker offers neither).
+ */
 export const STEP_KIND_COLORS = {
   management: 'hsl(287, 65%, 44%)',
   support: 'hsl(150, 86%, 34%)',
