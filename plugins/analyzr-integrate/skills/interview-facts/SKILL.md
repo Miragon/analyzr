@@ -154,6 +154,10 @@ analyzr checkout:
          "Write(./interviews/guides/*.guide.json)",
          "Edit(./interviews/questions/**)",
          "Write(./interviews/questions/**)",
+         "Edit(./specs/**/analyzr-specs.json)",
+         "Write(./specs/**/analyzr-specs.json)",
+         "Edit(./converters/adhoc-*.js)",
+         "Write(./converters/adhoc-*.js)",
          "Edit(./bundles/**)",
          "Write(./bundles/**)"
        ]
@@ -186,8 +190,9 @@ It writes `interviews/<sourceId>/` (`transcript.md` for you) and prints `sourceI
 `part-shared` and `label-name-unclear` each name an entry of the role file (`names[2]`,
 `speakers[1]`), never the word: a name the masking may have left in place or replaced by
 „[Person]“ only (a word of two letters is never replaced alone; a part that is also an ordinary
-word, or a name of one word, stays where it reads as that word; a part several entries share; a
-speaker label whose person is unclear). Step 2's question names these entries. Refused
+word, or a name of one word, stays where it reads as that word, and so does a name written
+without its umlaut or accent right after an article („der Mader“); a part several entries share;
+a speaker label whose person is unclear). Step 2's question names these entries. Refused
 (`refused` with a code):
 
 - `unmapped-speakers`: „In `transcripts/roles.yaml` stehen jetzt <unmapped> Sprecher ohne Rolle.

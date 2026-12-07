@@ -8449,6 +8449,72 @@ function checkNotes(text, questionIds) {
 		warnings
 	};
 }
+function notesTexts(notes) {
+	const out = [];
+	(notes.known ?? []).forEach((text, i) => out.push({
+		path: `known[${i}]`,
+		text
+	}));
+	for (const [id, q] of notes.questions) {
+		if (q.landscape !== null) out.push({
+			path: `questions.${id}.landscape`,
+			text: q.landscape
+		});
+		q.followUps.forEach((text, i) => out.push({
+			path: `questions.${id}.followUps[${i}]`,
+			text
+		}));
+	}
+	return out;
+}
+function notesStreams(notes) {
+	const out = [];
+	const known = (notes.known ?? []).map((text, i) => ({
+		path: `known[${i}]`,
+		text
+	}));
+	if (known.length > 1) out.push(known);
+	for (const [id, q] of notes.questions) {
+		const pieces = [...q.landscape === null ? [] : [{
+			path: `questions.${id}.landscape`,
+			text: q.landscape
+		}], ...q.followUps.map((text, i) => ({
+			path: `questions.${id}.followUps[${i}]`,
+			text
+		}))];
+		if (pieces.length > 1) out.push(pieces);
+	}
+	return out;
+}
+function closedNotes(notes) {
+	const errors = [];
+	const closed = (text, path) => {
+		const c = closedText(text);
+		if (c.text !== null) return c.text;
+		errors.push({
+			path,
+			code: "notes-character",
+			message: characterMessage(c.outside)
+		});
+		return text;
+	};
+	const known = notes.known === null ? null : notes.known.map((t, i) => closed(t, `known[${i}]`));
+	const questions = new Map();
+	for (const [id, q] of notes.questions) questions.set(id, {
+		landscape: q.landscape === null ? null : closed(q.landscape, `questions.${id}.landscape`),
+		followUps: q.followUps.map((t, i) => closed(t, `questions.${id}.followUps[${i}]`))
+	});
+	return errors.length > 0 ? {
+		notes: null,
+		errors
+	} : {
+		notes: {
+			known,
+			questions
+		},
+		errors
+	};
+}
 //#endregion
 //#region src/interview/questions.ts
 function inputOf(file) {
@@ -8985,8 +9051,14 @@ guide   writes the German interview guide of the groups --group names by slug (r
         groups (the warning group-cut names a group --max leaves empty). --date is the
         questions file's date (default: the YYYY-MM-DD its name starts with); --max keeps
         the first n questions; --notes adds the checked analyzr-guide-notes/1 file (in
-        <dir>/interviews/guides/); an existing guide is replaced only with --replace.
-        Exit 1 with "errors" when the notes do not pass: nothing is written.
+        <dir>/interviews/guides/); beside prepared transcripts it needs a record of a
+        clean "transcript-prep.mjs scan" of the notes file's current bytes and of
+        analyzr-workspace.json (the project's name, which the scan of a notes file
+        scans with it), and neither a note nor the project's name may hold a
+        character outside the closed alphabet, contact data, a mask token or eight
+        words of a prepared transcript; an existing guide is replaced
+        only with --replace. Exit 1 with "errors" when the notes do not pass: nothing
+        is written.
 facts   checks your facts file <dir>/interviews/facts/<name>.facts.yaml
         (analyzr-interview-facts/1) and writes the interviewee's sheet
         interviews/sheets/<name>.md („Zusammenfassung zum Gegenlesen“, roles only, no
@@ -9206,7 +9278,8 @@ async function guideCommand(argv) {
 			});
 			return;
 		}
-		const text = decodeUtf8(await readFile(resolved));
+		const bytes = await readFile(resolved);
+		const text = decodeUtf8(bytes);
 		if (text === null) {
 			failed({
 				path: "",
@@ -9228,6 +9301,19 @@ async function guideCommand(argv) {
 		}
 		notes = checked.notes;
 		notesFile = posix(path.relative(ws.dir, resolved));
+		if ((await preparedSourceIds(ws.dir)).length > 0) {
+			const errors = await notesLeakProblems(ws, notesFile, bytes, notes);
+			if (errors.problems.length > 0) {
+				printJson({
+					written: false,
+					errors: errors.problems,
+					warnings
+				});
+				process.exitCode = 1;
+				return;
+			}
+			notes = errors.notes;
+		}
 	}
 	warnings.push(...personalDataOf(items));
 	const guide = {
@@ -9272,6 +9358,52 @@ async function guideCommand(argv) {
 		errors: [],
 		warnings
 	});
+}
+async function notesLeakProblems(ws, rel, bytes, notes) {
+	const workspace = ws.dir;
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	const workspaceFile = await readPinnedFile(workspace, [], WORKSPACE_FILE, MAX_WORKSPACE_FILE_BYTES, WORKSPACE_FILE);
+	if (!await scannedTogether(workspace, [{
+		path: rel,
+		sha256
+	}, {
+		path: "analyzr-workspace.json",
+		sha256: workspaceFile.sha256
+	}]) || projectNameOf(workspaceFile.bytes) !== ws.project.name) return {
+		problems: [{
+			path: "",
+			code: "not-scanned",
+			message: `the guide writes the notes and the project's name, and the workspace holds prepared transcripts: no record of a clean scan lists ${rel} and ${WORKSPACE_FILE} as they stand; run transcript-prep.mjs scan on the notes file (it scans the project's name with it; again after every change of either or of the role file)`
+		}],
+		notes
+	};
+	const project = closedText(ws.project.name.trim());
+	const closed = closedNotes(notes);
+	const outside = project.text === null ? [{
+		path: "project.name",
+		code: "notes-character",
+		message: characterMessage(project.outside)
+	}] : [];
+	if (closed.notes === null || project.text === null) return {
+		problems: [...outside, ...closed.errors],
+		notes
+	};
+	const texts = [{
+		path: "project.name",
+		text: project.text
+	}, ...notesTexts(closed.notes)];
+	const streams = notesStreams(closed.notes);
+	const none = new Set();
+	const excerpts = new ExcerptCheck(texts, () => none, streams);
+	const tokenLists = [];
+	await eachPreparedSource(workspace, (source) => {
+		excerpts.visit(source);
+		tokenLists.push({ tokens: source.tokens });
+	});
+	return {
+		problems: leakProblems(texts, maskTokens(tokenLists), excerpts, none, streams),
+		notes: closed.notes
+	};
 }
 const FACTS_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.facts\.yaml$/u;
 const FILE_NAME_PATH = "(file name)";

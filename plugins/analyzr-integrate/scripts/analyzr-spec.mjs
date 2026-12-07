@@ -15478,7 +15478,7 @@ async function transcriptLeakProblems(files, workspace, sources = LOCAL_SOURCES,
 			code: "not-scanned"
 		});
 	});
-	if (specs.length > 0) scans.push(...await keymapProblems(resolved, args.keymap, sources));
+	scans.push(...await keymapProblems(resolved, args.keymap, sources));
 	const compared = await compareWithTranscripts(specs, resolved, sources, {
 		contactData: false,
 		keys: new Map(planned.map((p) => [p.spec, p.key])),
@@ -17343,7 +17343,6 @@ function notesOf(spec) {
 		text: cut(text)
 	}))].filter((n) => n.text !== "");
 }
-const byFileRecorded = (scanned, file) => scanned.specs.find((s) => s.file === file)?.recorded ?? null;
 async function converterSourceOf(workspace, file) {
 	const bytes = await readFile(path.resolve(workspace, ...file.split("/")));
 	return {
@@ -17377,7 +17376,7 @@ async function writeSpecBundle(options) {
 		}));
 		closed = true;
 	} else if (options.workspace !== void 0) {
-		const leaks = await transcriptLeakProblems(scanned.specs.filter((s) => s.recorded === null), options.workspace, void 0, specs.filter((p) => byFileRecorded(scanned, p.spec) === null), {
+		const leaks = await transcriptLeakProblems(scanned.specs.filter((s) => s.recorded === null), options.workspace, void 0, specs, {
 			system: options.system,
 			scope: plan.scope,
 			...keymap === void 0 ? {} : { keymap },

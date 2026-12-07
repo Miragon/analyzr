@@ -138,8 +138,13 @@ const RELEASES: Readonly<Record<string, string>> = {
   // scanned (keymap.json#<system>) and required by the bundle with the keys checked; a picture's
   // spec scanned beside prepared transcripts; a converter's code read for excerpts and exact mask
   // tokens; spaced phone and e-mail spellings; the skills scan after plan --write and deny
-  // writing interviews/questions/.
-  '0.1.7': '606eec76c735487690f3b302dd2d4113fadc963169226aa0b7fb699da3087383',
+  // writing interviews/questions/. Round 10: prep masks a plain spelling outside an ordinary
+  // word or a noun after an article and warns part-common for the words it keeps; the key map's
+  // scan required whenever the checks apply, a converter's keys too, the specs its run record
+  // lists left to the export; a guide's notes beside prepared transcripts scanned and checked
+  // with the project's name; empty-key runs end the spelled walk; the skills deny editing a run
+  // record and a converter copy.
+  '0.1.7': '5831b1026ffee44264d3f27f4d8104c362bb06c65dce42717ac04eaaccb71a59',
 };
 
 async function pluginFiles(): Promise<string[]> {
