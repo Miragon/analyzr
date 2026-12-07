@@ -2388,7 +2388,8 @@ plan's header and before the counts.
 
 `tools/integrate` (`@analyzr/integrate`, private) holds the sources (`src/`, the entries in
 `src/cli/`) and the tests. `pnpm --filter @analyzr/integrate generate` (`scripts/generate.ts`,
-`scripts/bundle.ts`) bundles each entry with rolldown 1.2.12, the version Vite locks, into one
+`scripts/bundle.ts`) bundles each entry with rolldown 1.2.12 (`tools/integrate`'s own exact pin;
+Vite, 8.4.1 since 2026-12-07, brings its own rolldown, 1.3.4, for the web build), into one
 unminified ES module that imports Node built-ins only (a marketplace install has no
 `node_modules`), its region comments naming `src/…` or `<package>@<version>/<file>`, and writes
 the plugin's `THIRD-PARTY-NOTICES.md` from the modules each bundle contains (bpmn-moddle,
@@ -4392,17 +4393,27 @@ requires:
   properties;
 - `import type` for types (`verbatimModuleSyntax`).
 
-TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.71 supports `<6.1`.
+TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.74 supports `<6.1`.
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
-than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` and,
-since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
+than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.1
+since 2026-12-07) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
 GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and the copy
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
 schema-model 0.7 and renderer 0.11, [PR #25 fix(deps): npm minor and patch updates (Dependabot #15
 without bundled packages)](https://github.com/Miragon/analyzr/pull/25)), and the server's `hono`
-and `@hono/node-server`. A version pinned on purpose before it is a day old goes under
+and `@hono/node-server`. Some updates wait for a plugin version: `plugins/analyzr-integrate`
+bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts), and
+`tools/integrate`'s rolldown writes the bundles, so a bump of any of them changes plugin bytes and
+lands only with the next plugin version, never in a dependency update on its own: after one, both
+generate commands (`pnpm --filter @analyzr/integrate generate`, `pnpm --filter @analyzr/procedures
+generate`) must leave `plugins/` byte-identical. Held back on 2026-12-07 from Dependabot's
+[#31 fix(deps): bump the npm-minor-patch group across 1 directory with 16 updates](https://github.com/Miragon/analyzr/pull/31)
+for plugin 0.1.8 (M6 S6 step 5): zod 4.6.7 (with the override), commander 15.1.0, bpmn-moddle
+10.4.0, zeebe-bpmn-moddle 2.0.1 and rolldown 1.4.0. radix-ui stays at 1.6.7: 1.8.1 makes the web
+tests that close a dialog with Escape flaky (the close is lost; seen on 2026-12-06 and again on
+2026-12-07, cause not found). A version pinned on purpose before it is a day old goes under
 `minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add <name>@<version>` adds the entry
 itself; today there is none); the entry is harmless once the release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may report "Already up
 to date"; touching `package.json` makes it re-resolve. `apps/server/test/unit/runtime-pins.test.ts`

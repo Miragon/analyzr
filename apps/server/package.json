@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
-    "@hono/zod-openapi": "1.6.3",
+    "@hono/zod-openapi": "1.6.4",
     "@miragon/value-chain-schema-model": "0.7.3",
     "@modelcontextprotocol/server": "2.4.0",
     "@analyzr/bpmn-facts": "workspace:0.0.0",
