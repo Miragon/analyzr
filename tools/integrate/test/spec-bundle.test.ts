@@ -25,7 +25,7 @@ import { promisify } from 'node:util';
 import { ImportManifest as ManifestSchema } from '@analyzr/contracts/import-manifest';
 import { describe, expect, it } from 'vitest';
 
-import { BundleError } from '../src/bundle.ts';
+import { BundleError, type Inventory } from '../src/bundle.ts';
 import { PathGuardError } from '../src/guards.ts';
 import { applyPlan, emptyKeymap, planKeys, type Keymap } from '../src/keymap.ts';
 import {
@@ -1181,14 +1181,16 @@ describe('as-told bundles (M6 S6 step 4)', () => {
         keymap,
       });
     const err = await refusal(bilder('a'));
-    // the mask token and the excerpt, its segment unnamed (no from); the phone number is the
-    // consultant's to judge in a picture's spec
+    // the mask token and the excerpt, its segment unnamed (no from), also read with the process'
+    // name before it as a reader reads them („Wareneingang? Die Spedition schickt …“ of T3 and
+    // T4: round 8); the phone number is the consultant's to judge in a picture's spec
     expect(leaksOf(err, 'transcript-leak')).toEqual([
+      ['wareneingang.spec.yaml', 'processes[0].name', 'excerpt', undefined],
       ['wareneingang.spec.yaml', 'processes[0].documentation', 'mask-token', undefined],
       ['wareneingang.spec.yaml', 'processes[0].documentation', 'excerpt', undefined],
     ]);
     expect(err.message).toMatch(
-      /^the transcript checks of the specs you wrote refused 2 problems/u,
+      /^the transcript checks of the specs you wrote refused 3 problems/u,
     );
     expect(err.message).not.toMatch(/src-|#T\d|Spedition|Lieferavis|0171/u);
     // written in its own words: bundled, reconstructed
@@ -2121,5 +2123,115 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       expect(xml).toContain('name="Lieferschein prüfen"');
       expect(xml).not.toMatch(/[\u00a0\u202f\u2011]|\u0308/u);
     });
+  });
+});
+
+describe('the options and arguments of a bundle beside prepared transcripts (round 8, R7-UNCHECKED-ARGS)', () => {
+  const T12 = 'Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.';
+
+  it('plans and bundles drafts without --scope, --strip or --exclude, given or stored, and without an inventory', async () => {
+    const w = await asToldWorkspace();
+    const file = await w.write('interview-x', 'inventur.spec.yaml', asToldSpec('Inventur'));
+    await w.scan(file);
+    const specs = w.folder('interview-x');
+    const mark = specFolderMark(w.ws, specs);
+    const plan = (options: {
+      scope?: readonly string[];
+      strip?: string;
+      exclude?: readonly string[];
+    }) =>
+      planSpecFolder(
+        emptyKeymap(),
+        specs,
+        {
+          system: 'interview',
+          rule: { strip: options.strip ?? null, prefix: 'interview' },
+          scope: options.scope === undefined ? null : [...options.scope],
+          ...(options.exclude === undefined ? {} : { exclude: [...options.exclude] }),
+        },
+        mark,
+        w.ws,
+      );
+    for (const [options, at] of [
+      [{ scope: ['Lager'] }, '--scope'],
+      [{ strip: 'Lager' }, '--strip'],
+      [{ exclude: ['Archiv'] }, '--exclude'],
+    ] as const) {
+      const err = await refusal(plan(options));
+      expect(problemsOf(err), at).toEqual([[null, at, 'option', undefined]]);
+      expect(err.message).toContain('--whole-system and --no-exclude');
+    }
+    const keymap = await interviewKeys(w.ws, specs);
+    const bundle = (out: string, k: Keymap, more: { inventory?: Inventory } = {}) =>
+      writeSpecBundle({
+        specDir: specs,
+        outDir: path.join(w.ws, 'bundles', out),
+        workspace: w.ws,
+        system: 'interview',
+        keymap: k,
+        ...more,
+      });
+    // a scope stored for the system by an earlier plan reaches the manifest: refused
+    const system = keymap.systems['interview'];
+    if (system === undefined) throw new Error('not planned');
+    const stored = { ...keymap, systems: { interview: { ...system, scope: ['Lager'] } } };
+    expect(problemsOf(await refusal(bundle('a', stored)))).toEqual([
+      [null, '--scope', 'option', undefined],
+    ]);
+    const inventory: Inventory = {
+      format: 'analyzr-inventory/1',
+      items: [{ id: 'p1', name: 'Inventur' }],
+    };
+    expect(problemsOf(await refusal(bundle('b', keymap, { inventory })))).toEqual([
+      [null, '--inventory', 'option', undefined],
+    ]);
+    expect((await bundle('c', keymap)).manifest.source).not.toHaveProperty('scope');
+  });
+
+  it('checks the system’s words and the scope of a picture’s bundle beside prepared transcripts', async () => {
+    const w = await asToldWorkspace();
+    const draft = asToldSpec('Inventur')
+      .split('\n')
+      .filter((l) => !l.startsWith('  from: '))
+      .map((l) => (l === '  kind: as-told' ? '  kind: reconstructed' : l))
+      .join('\n');
+    await w.write('bilder', 'inventur.spec.yaml', draft);
+    const specs = w.folder('bilder');
+    const scanned = await scanSpecs(specs);
+    const keymapOf = (system: string, scope: string[] | null) => {
+      const { plan } = planSpecs(emptyKeymap(), scanned, {
+        system,
+        rule: { strip: null, prefix: 'bilder' },
+        scope,
+      });
+      return applyPlan(emptyKeymap(), plan, 'specs/x');
+    };
+    const bundle = (out: string, system: string, scope: string[] | null) =>
+      writeSpecBundle({
+        specDir: specs,
+        outDir: path.join(w.ws, 'bundles', out),
+        workspace: w.ws,
+        system,
+        keymap: keymapOf(system, scope),
+      });
+    const leaks = async (out: string, system: string, scope: string[] | null) => {
+      const err = await refusal(bundle(out, system, scope));
+      expect(err.code).toBe('transcript-leak');
+      expect(secretsIn(err.message)).toEqual([]);
+      return err.problems.map((p) => [p.spec, p.path, p.code, p.at]);
+    };
+    const slug = 'weicht-eine-zaehlung-vom-bestand-im-erp-ab';
+    expect(await leaks('a', slug, null)).toEqual([[null, '--system', 'excerpt', undefined]]);
+    expect(await leaks('b', 'tel-0171-1234567', null)).toEqual([
+      [null, '--system', 'contact-data', undefined],
+    ]);
+    expect(await leaks('c', 'bilder', ['Lager/0171 1234567'])).toEqual([
+      [null, '--scope[0]', 'contact-data', undefined],
+    ]);
+    expect(await leaks('d', 'bilder', [T12])).toEqual([[null, '--scope[0]', 'excerpt', undefined]]);
+    expect(await leaks('e', 'bilder', ['Lager/Ⅱ'])).toEqual([
+      [null, '--scope[0]', 'character', undefined],
+    ]);
+    expect((await bundle('f', 'bilder', ['Lager'])).manifest.source.scope).toEqual(['Lager']);
   });
 });

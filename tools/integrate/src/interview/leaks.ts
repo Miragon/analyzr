@@ -9,11 +9,12 @@
  *
  * Round 7: the agent's texts reach these checks as written, in the closed alphabet
  * (`../alphabet.ts`: the facts file and the bundle refuse anything else as `character` and pass
- * `map(NFC(text))`, the renderer's output for a draft), so they are read one way. The prepared
- * transcripts keep any script: their side still reads through `../fold.ts` (invisible characters
- * dropped and, in a segment that holds one, also read as a space; NFKC; a full case fold; the
- * Latin lookalikes), and both sides then take the plain fold (`plainFold`: no diacritics, `ß` as
- * `ss`, `ae`, `oe`, `ue` as their vowel). A word starts with a letter or a digit.
+ * `map(NFC(text))`, the renderer's output for a draft), so they are read as written (and, round
+ * 8, joined). The prepared transcripts keep any script: their side still reads through
+ * `../fold.ts` (invisible characters dropped and, in a segment that holds one, also read as a
+ * space; NFKC; a full case fold; the Latin lookalikes), and both sides then take the plain fold
+ * (`plainFold`: no diacritics, `ß` as `ss`, `ae`, `oe`, `ue` as their vowel). A word starts with
+ * a letter or a digit.
  * A transcript is read as one stream of words: its segments that were not omitted, in order, so a
  * run reaches across the pieces of a long turn, the paragraphs of minutes and the turns of a
  * conversation, and only an omitted segment breaks it (round 3, EXC-SEG); a run is found in the
@@ -22,8 +23,12 @@
  * brackets is compared on both sides (a consultant's remark „[Anm.: …]“ in minutes, a copy written
  * as „[…]“). On the agent's side a text is checked on its own and, where a script writes texts
  * next to each other (the lines of the interviewee's sheet), also as it reads there
- * ({@link CheckedStream}). Pure, no I/O; a problem names the text's path and, for an excerpt of a
- * source the file cites, the segment (`src-…#T<n>`), never the words.
+ * ({@link CheckedStream}). Round 8: both sides are also read with the words a reader reads
+ * across a mark joined ({@link joined}: „Zweier-teams“, „Wa-re“, „25.000“), the mask tokens are
+ * compared by their letters and digits alone (`[Per-son]`, `[E Mail]`, `\[Person\]`), and the
+ * contact data by closed readings of the separators people type ({@link contactReadings}).
+ * Pure, no I/O; a problem names the text's path and, for an excerpt of a source the file cites,
+ * the segment (`src-…#T<n>`), never the words.
  */
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 
@@ -74,9 +79,39 @@ const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
  */
 export const compared = (text: string, blank: Blank = ''): string => plainFold(folded(text, blank));
 
+/**
+ * Where a reader reads one word across a mark (round 8, R7-SPLIT-WORDS), in a folded text: a run of
+ * characters that are no letter, mark, digit or blank between two letters or digits („Zweier-teams“,
+ * „Zweier·teams“, „Zweier_teams“, „Zweier'teams“, „Zweier.teams“, „Wa-re“, „25.000“, „1,5“), a
+ * hyphen and a line break between them („Wa-\nre“ in a documentation), and a space between digits
+ * before a group of three („25 000“). Linear: each starts right after a letter or digit and reads
+ * the run after it once.
+ */
+const JOIN =
+  /(?<=[\p{L}\p{M}\p{N}])(?:[^\p{L}\p{M}\p{N}\s]+|-[^\S\n]*\n\s*)(?=[\p{L}\p{N}])|(?<=\p{N}) (?=\p{N}{3}(?!\p{N}))/gu;
+
+/**
+ * A folded text with the words a reader reads across a mark joined ({@link JOIN}): the second
+ * reading of both sides of the excerpt check, beside the text as written, so a copy that splits a
+ * word („Zweier-teams“ for „Zweierteams“, „Wa-re“, „25000“ for „25.000“) and one that joins what
+ * the transcript splits are both found. `null` when it reads as written.
+ */
+export function joined(foldedText: string): string | null {
+  const out = foldedText.replace(JOIN, '');
+  return out === foldedText ? null : out;
+}
+
 /** A mask token as the checks compare it: folded, the blanks inside its brackets trimmed and collapsed. */
 const tokenKey = (bracketed: string): string =>
   `[${bracketed.slice(1, -1).replace(/\s+/gu, ' ').trim()}]`;
+
+/**
+ * A bracketed run of the agent's text as it is compared with the mask tokens (round 8,
+ * R7-SPLIT-WORDS): its letters and digits alone, folded, so `[Per-son]`, `[E Mail]`, `[EMail]`,
+ * `[E·Mail]`, `[ Person ]` and `[Person\]` (the sheet shows `\[Person\]`) are the tokens they
+ * show. Only the agent's side: a segment drops exactly its own tokens ({@link segmentWordsOf}).
+ */
+const looseKey = (bracketed: string): string => bracketed.replace(/[^\p{L}\p{N}]/gu, '');
 
 /** The fixed mask tokens, folded. */
 const FIXED_TOKENS: readonly string[] = Object.values(TOKENS).map((t) => tokenKey(compared(t)));
@@ -89,6 +124,18 @@ const FIXED_TOKENS: readonly string[] = Object.values(TOKENS).map((t) => tokenKe
 export function wordsOf(text: string): string[] {
   return compared(text).match(WORD) ?? [];
 }
+
+/** The words of {@link wordsOf} read with the marks {@link joined} joins, or `null` when the same. */
+export function joinedWordsOf(text: string): string[] | null {
+  const read = joined(compared(text));
+  return read === null ? null : (read.match(WORD) ?? []);
+}
+
+/** {@link wordsOf} and, when it differs, {@link joinedWordsOf}: each reading's words. */
+const readingsOf = (text: string): string[][] => {
+  const second = joinedWordsOf(text);
+  return second === null ? [wordsOf(text)] : [wordsOf(text), second];
+};
 
 /**
  * The words of a segment of a prepared transcript: without its mask tokens (`tokens`, folded:
@@ -103,13 +150,13 @@ export function segmentWordsOf(
   text: string,
   tokens: ReadonlySet<string>,
   blank: Blank = '',
+  join = false,
 ): string[] {
-  return (
-    compared(
-      text.replace(BRACKETED, (m) => (tokens.has(tokenKey(compared(m))) ? ' ' : m)),
-      blank,
-    ).match(WORD) ?? []
+  const read = compared(
+    text.replace(BRACKETED, (m) => (tokens.has(tokenKey(compared(m))) ? ' ' : m)),
+    blank,
   );
+  return ((join ? joined(read) : null) ?? read).match(WORD) ?? [];
 }
 
 /**
@@ -120,52 +167,88 @@ export function segmentWordsOf(
  */
 const PHONE_CANDIDATE =
   /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
-/** The digits of one group of a candidate. */
-const DIGIT_GROUP = /\d+/gu;
-/** The fewest digits a phone number has (`+` and 8 digits, `isPhone`): shorter sub-runs are skipped. */
-const MIN_PHONE_DIGITS = 8;
-/** The most digits a phone number has (`00`, a country code and 15 digits, `isPhone`). */
-const MAX_PHONE_DIGITS = 17;
-/** The context the shared check reads before a number for an id's label (`idLabelBefore`). */
-const LABEL_CONTEXT = 40;
+
+/** The shared check's leading date (`01-10-2026`), copied as {@link PHONE_CANDIDATE} is. */
+const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
 
 /**
- * Whether a phone number stands among the digit groups of a candidate of the shared check that is
- * no number as a whole (R6-PHONE-ADJACENT: „Lager 2 089 12345678“, „Ruf 0171 1234567 2026 an“,
- * „0171 1234567 0171 7654321“): every sub-run of its groups that starts and ends at a group's
- * boundary is checked as the shared check checks a number, the whole candidate aside (the shared
- * check read it). A sub-run from the first group keeps the text before it, so an id's label there
- * (`Beleg 0171 1234567 2026`) counts as for the whole; a later one stands alone. `claimed`: the
- * characters the shared check's matches hold (an IBAN's groups are no phone number). Linear: a
- * sub-run ends after at most {@link MAX_PHONE_DIGITS} digits, so each group starts at most 17,
- * each of bounded length (one with fewer than {@link MIN_PHONE_DIGITS} is no number and skipped).
+ * The shared check's phone number (`isPhone` of `@analyzr/contracts/personal-data`, copied as
+ * {@link PHONE_CANDIDATE} is; the test pins the copy): `+` and 8 to 15 digits, `00` and a country
+ * code with 8 to 15 more, or a national `0` and an area code (`01` only as 015 to 017) with 9 to 14
+ * digits in all; no leading date, no bare run of fewer than 11 digits. The gate calls it without
+ * the shared check's label context (round 8, R7-CONTACT-ASCII): digits right after an id's label
+ * („Lieferant“, „Materialwirtschaft“, „Kontakt-ID“) are a phone number here too.
  */
-function phoneAmongGroups(text: string, claimed: Uint8Array): boolean {
+function isPhone(candidate: string): boolean {
+  if (LEADING_DATE.test(candidate)) return false;
+  const digits = candidate.replace(/\D/g, '');
+  if (candidate.startsWith('+')) return digits.length >= 8 && digits.length <= 15;
+  // A bare run of digits is a phone number from 11 digits on only: SAP and
+  // other document numbers have 10, padded with zeros („0090001234“).
+  if (/^\d+$/.test(candidate) && digits.length < 11) return false;
+  if (/^\(?00/.test(candidate)) {
+    return digits[2] !== '0' && digits.length - 2 >= 8 && digits.length - 2 <= 15;
+  }
+  if (/^\(?0/.test(candidate)) {
+    // After the national 0, `01` starts only the mobile numbers 015–017.
+    if (digits[1] === '1' && !['5', '6', '7'].includes(digits[2] ?? '')) return false;
+    return digits[1] !== '0' && digits.length >= 9 && digits.length <= 14;
+  }
+  return false;
+}
+
+/** The digits of one group of a candidate. */
+const DIGIT_GROUP = /\d+/gu;
+/** The fewest digits a phone number has (`+` and 8 digits, {@link isPhone}): shorter sub-runs are skipped. */
+const MIN_PHONE_DIGITS = 8;
+/** The most digits a phone number has (`00`, a country code and 15 digits, {@link isPhone}). */
+const MAX_PHONE_DIGITS = 17;
+
+/**
+ * Whether the first digits of a sub-run (`a`, `b`, `c`; `''` past its end) can start a phone
+ * number of {@link isPhone} without a `+`: a national `0` and no `0` after it (`00` and no third
+ * `0`), `01` only as 015 to 017. Lets the gate skip the sub-runs that cannot be one.
+ */
+function phoneStart(a: string, b: string, c: string): boolean {
+  if (a !== '0') return false;
+  if (b === '0') return c !== '0';
+  return b !== '1' || c === '' || c === '5' || c === '6' || c === '7';
+}
+
+/**
+ * Whether `text` holds a phone number (round 8, R7-CONTACT-ASCII and R7-CONTACT-TIME): every
+ * candidate of the shared check ({@link PHONE_CANDIDATE}) is checked on its own, without the label
+ * before it ({@link isPhone}), and so is every sub-run of its digit groups that starts and ends at
+ * a group (round 7, R6-PHONE-ADJACENT: „Rückruf 2026 0171 1234567“, „Tor 12 089 12345678 Rampe 4“).
+ * A sub-run from a later group takes a `(` before it; one that cannot start a number
+ * ({@link phoneStart}) is skipped, and one ends after at most {@link MAX_PHONE_DIGITS} digits, so
+ * each group starts at most a bounded number of short checks: linear, with a small constant.
+ * `claimed`: the characters the shared check's matches hold (an IBAN's groups are no phone number).
+ */
+function phoneIn(text: string, claimed: Uint8Array): boolean {
   for (const m of text.matchAll(PHONE_CANDIDATE)) {
-    const groups = [...m[0].matchAll(DIGIT_GROUP)].map((g) => ({
-      start: m.index + g.index,
-      end: m.index + g.index + g[0].length,
-    }));
+    const free = (from: number, to: number): boolean =>
+      !claimed.subarray(m.index + from, m.index + to).includes(1);
+    if (free(0, m[0].length) && isPhone(m[0])) return true;
+    const groups = [...m[0].matchAll(DIGIT_GROUP)].map((g) => ({ start: g.index, digits: g[0] }));
     if (groups.length < 2) continue;
     for (let i = 0; i < groups.length; i++) {
-      const first = groups[i] as { start: number; end: number };
+      const first = groups[i] as { start: number; digits: string };
+      // (the candidate's own start, with its `+` or `(`; a later group with a `(` before it)
+      const from =
+        i === 0 ? 0 : m[0].charAt(first.start - 1) === '(' ? first.start - 1 : first.start;
+      const plus = i === 0 && m[0].startsWith('+');
+      let head = '';
+      for (let j = i; j < groups.length && head.length < 3; j++) head += groups[j]?.digits ?? '';
+      if (!plus && !phoneStart(head.charAt(0), head.charAt(1), head.charAt(2))) continue;
       let digits = 0;
       for (let j = i; j < groups.length; j++) {
-        const last = groups[j] as { start: number; end: number };
-        digits += last.end - last.start;
+        const last = groups[j] as { start: number; digits: string };
+        digits += last.digits.length;
         if (digits > MAX_PHONE_DIGITS) break;
         if (digits < MIN_PHONE_DIGITS || (i === 0 && j === groups.length - 1)) continue;
-        if (claimed.subarray(first.start, last.end).includes(1)) continue;
-        if (i === 0) {
-          // (the candidate's own start, with its `+` or `(`, and the shared check's context)
-          const from = Math.max(0, m.index - LABEL_CONTEXT);
-          const found = personalDataWarnings(text.slice(from, last.end));
-          if (found.some((w) => w.kind === 'phone' && w.start === m.index - from)) return true;
-        } else {
-          const open = text.charAt(first.start - 1) === '(' ? first.start - 1 : first.start;
-          const found = personalDataWarnings(` ${text.slice(open, last.end)}`);
-          if (found.some((w) => w.kind === 'phone')) return true;
-        }
+        const to = last.start + last.digits.length;
+        if (free(from, to) && isPhone(m[0].slice(from, to))) return true;
       }
     }
   }
@@ -173,39 +256,85 @@ function phoneAmongGroups(text: string, claimed: Uint8Array): boolean {
 }
 
 /**
- * The readings of a text in the closed alphabet the contact-data checks look at: as written; its
- * blanks (a space, a line break of a documentation) as one space; its en and em dash as `-`; and
- * every dash, slash and middle dot as a space (round 6, CONTACT-SEP; round 7, R6-SLASH-SPACING:
- * „089 /12345678“, „0171·1234567“). The shared check takes single spaces, `-` and `/` between
- * digits and ` – ` between groups only.
+ * Separators people type between or before a number's digit groups that the shared check does not
+ * read (round 8, R7-CONTACT-ASCII): `.`, `_`, apostrophes, `:`, `,`, `;` and square or curly
+ * brackets („0171_1234567“, „0171,1234567“, „Tel.0171 1234567“, „[0171] 1234567“).
  */
-export function contactReadings(text: string): string[] {
+const TYPED = `._'’‘\`:,;[\\]{}`;
+/** A run of {@link TYPED} between two digits. */
+const TYPED_BETWEEN = new RegExp(`(?<=\\d)[${TYPED}]+(?=\\d)`, 'gu');
+/**
+ * A run of {@link TYPED} before or after a digit (not between two). Linear: a run is tried from
+ * its first character only (the look-behind), or right after a digit.
+ */
+const TYPED_NEAR = new RegExp(`(?<![${TYPED}])[${TYPED}]+(?=\\d)|(?<=\\d)[${TYPED}]+`, 'gu');
+
+/**
+ * An e-mail address as people disguise it (round 8, R7-CONTACT-ASCII): `(at)`, `[at]`, `{at}`,
+ * ` at ` for `@`, `(dot)`, `[dot]`, `(punkt)`, ` dot ` for `.`, and the blanks around `@` and
+ * around a dot between letters or digits dropped („paula.krause(at)nordwind.example“,
+ * „paula.krause [at] nordwind [dot] example“, „paula.krause @ nordwind.example“,
+ * „paula.krause@nordwind .example“).
+ */
+function emailReading(spaced: string): string {
+  return spaced
+    .replace(/ ?[([{] ?(?:at) ?[)\]}] ?| at /giu, '@')
+    .replace(/ ?[([{] ?(?:dot|punkt) ?[)\]}] ?| dot /giu, '.')
+    .replace(/ ?@ ?/gu, '@')
+    .replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, '.');
+}
+
+/**
+ * The readings of a text in the closed alphabet the contact-data checks look at, each with the
+ * kinds it is read for: as written; its blanks (a space, a line break of a documentation) as one
+ * space; its en and em dash as `-`; every dash, slash and middle dot as a space (round 6,
+ * CONTACT-SEP; round 7, R6-SLASH-SPACING: „089 /12345678“, „0171·1234567“); round 8
+ * (R7-CONTACT-ASCII): the separators of {@link TYPED} between two digits as `-` and next to one
+ * as a space (a date „27.10.2026“ keeps the shared check's leading date), the same with every
+ * separator as a space for an IBAN only („DE89.3704.0044.0532.0130.00“), and the disguised e-mail
+ * address of {@link emailReading} for an e-mail address only. The shared check takes single
+ * spaces, `-` and `/` between digits and ` – ` between groups only.
+ */
+export function contactReadings(text: string): { text: string; kinds: 'all' | 'iban' | 'email' }[] {
   const spaced = text.replace(/\s+/gu, ' ');
-  return [
-    ...new Set([
-      text,
-      spaced,
-      spaced.replace(/[–—]/gu, '-'),
-      spaced.replace(/[-–—/·]/gu, ' ').replace(/ {2,}/gu, ' '),
-    ]),
-  ];
+  const collapse = (t: string): string => t.replace(/ {2,}/gu, ' ');
+  const out = new Map<string, 'all' | 'iban' | 'email'>();
+  const add = (t: string, kinds: 'all' | 'iban' | 'email') => {
+    const known = out.get(t);
+    if (known === undefined || kinds === 'all') out.set(t, kinds);
+  };
+  for (const t of [
+    text,
+    spaced,
+    spaced.replace(/[–—]/gu, '-'),
+    collapse(spaced.replace(/[-–—/·]/gu, ' ')),
+    collapse(spaced.replace(TYPED_BETWEEN, '-').replace(TYPED_NEAR, ' ')),
+  ]) {
+    add(t, 'all');
+  }
+  add(collapse(spaced.replace(TYPED_NEAR, ' ').replace(/[-–—/·]/gu, ' ')), 'iban');
+  add(emailReading(spaced), 'email');
+  return [...out].map(([t, kinds]) => ({ text: t, kinds }));
 }
 
 /**
  * The contact data in `text` by kind (`email`, `phone`, `iban`), none when it holds none: the
- * shared check over each of {@link contactReadings}, and in each a phone number among a
- * candidate's digit groups ({@link phoneAmongGroups}). `text` is written in the closed alphabet
- * (round 7): no invisible character, compatibility form or other separator hides a number there.
+ * shared check over each of {@link contactReadings} (the kinds each is read for), and in each a
+ * phone number of {@link phoneIn}, without the label context. `text` is written in the closed
+ * alphabet (round 7): no invisible character, compatibility form or other separator hides a number
+ * there.
  */
 export function contactDataIn(text: string): string[] {
   const kinds = new Set<string>();
   for (const reading of contactReadings(text)) {
-    const found = personalDataWarnings(reading);
-    for (const w of found) kinds.add(w.kind);
-    if (kinds.has('phone')) continue;
-    const claimed = new Uint8Array(reading.length);
+    const found = personalDataWarnings(reading.text);
+    for (const w of found) {
+      if (reading.kinds === 'all' || reading.kinds === w.kind) kinds.add(w.kind);
+    }
+    if (reading.kinds !== 'all' || kinds.has('phone')) continue;
+    const claimed = new Uint8Array(reading.text.length);
     for (const w of found) claimed.fill(1, w.start, w.end);
-    if (phoneAmongGroups(reading, claimed)) kinds.add('phone');
+    if (phoneIn(reading.text, claimed)) kinds.add('phone');
   }
   return [...kinds].sort();
 }
@@ -220,15 +349,23 @@ export function maskTokens(sources: Iterable<Pick<PreparedSource, 'tokens'>>): S
 /** A bracketed run of the agent's text, any length (linear: no bracket inside it). */
 const BRACKETS = /\[[^[\]]*\]/gu;
 
+/** The {@link looseKey}s of a set of mask tokens, computed once per set. */
+const LOOSE = new WeakMap<ReadonlySet<string>, ReadonlySet<string>>();
+
 /**
- * Whether `text` holds one of `tokens` ({@link maskTokens}): a bracketed run whose folded text,
- * the blanks inside its brackets trimmed and collapsed, is a token (R6-TOKEN-SPACES: „[ Person ]“,
- * „[Telefon ]“).
+ * Whether `text` holds one of `tokens` ({@link maskTokens}): a bracketed run whose folded letters
+ * and digits are a token's ({@link looseKey}; R6-TOKEN-SPACES „[ Person ]“, round 8 „[Per-son]“,
+ * „[E Mail]“, „\[Person\]“).
  */
 export function holdsMaskToken(text: string, tokens: ReadonlySet<string>): boolean {
   const f = compared(text);
   if (!f.includes('[')) return false;
-  for (const m of f.matchAll(BRACKETS)) if (tokens.has(tokenKey(m[0]))) return true;
+  let loose = LOOSE.get(tokens);
+  if (loose === undefined) {
+    loose = new Set([...tokens].map(looseKey));
+    LOOSE.set(tokens, loose);
+  }
+  for (const m of f.matchAll(BRACKETS)) if (loose.has(looseKey(m[0]))) return true;
   return false;
 }
 
@@ -281,26 +418,35 @@ export class ExcerptCheck {
     };
     for (const t of texts) {
       citing(t.path);
-      const words = wordsOf(t.text);
-      for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
-        this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), t.path);
+      // (as written and with the words read across a mark joined: round 8)
+      for (const words of readingsOf(t.text)) {
+        for (let i = 0; i + EXCERPT_WORDS <= words.length; i++) {
+          this.index(words.slice(i, i + EXCERPT_WORDS).join(' '), t.path);
+        }
       }
     }
-    for (const stream of streams) this.indexStream(stream, citing);
+    for (const stream of streams) {
+      this.indexStream(stream, citing, false);
+      this.indexStream(stream, citing, true);
+    }
   }
 
-  /** Indexes the runs of a {@link CheckedStream}, read as one. */
-  private indexStream(stream: CheckedStream, citing: (path: string) => void): void {
+  /** Indexes the runs of a {@link CheckedStream}, read as one (`join`: each piece {@link joined}). */
+  private indexStream(stream: CheckedStream, citing: (path: string) => void, join: boolean): void {
     const words: string[] = [];
     /** The path of each word's text, `null` for a fixed word. */
     const owners: (string | null)[] = [];
+    let differs = false;
     for (const piece of stream) {
       if (piece.path !== null) citing(piece.path);
-      for (const w of wordsOf(piece.text)) {
+      const second = join ? joinedWordsOf(piece.text) : null;
+      if (second !== null) differs = true;
+      for (const w of second ?? wordsOf(piece.text)) {
         words.push(w);
         owners.push(piece.path);
       }
     }
+    if (join && !differs) return;
     // (backwards: the next word at or after each that is the agent's)
     const next: number[] = new Array<number>(words.length + 1).fill(words.length);
     for (let i = words.length - 1; i >= 0; i--) {
@@ -326,7 +472,8 @@ export class ExcerptCheck {
    * stream of words (an omitted segment breaks it), each run found in the segment where it starts.
    * A transcript that holds a character `../fold.ts` drops is read both ways, as nothing and as
    * a space (round 6; `prep` drops only the format characters): the agent's text, in the closed
-   * alphabet, writes a space or nothing where it stood.
+   * alphabet, writes a space or nothing where it stood. A transcript with a word split by a mark
+   * is also read with it joined ({@link joined}, round 8), as the agent's texts are.
    *
    * @throws {Error} for a source some text cites after a source no text cites
    */
@@ -341,20 +488,30 @@ export class ExcerptCheck {
     // (a cited source walks each run once: its texts that cite another source stay listed)
     const walked = new Set<string>();
     let twoWays = false;
-    for (const s of source.segments.values())
-      if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
+    let joins = false;
+    for (const s of source.segments.values()) {
+      if (s.omitted) continue;
+      if (holdsIgnored(s.text)) twoWays = true;
+      if (!joins && joined(compared(s.text)) !== null) joins = true;
+    }
     for (const blank of twoWays ? (['', ' '] as const) : ([''] as const)) {
-      if (this.walk(source, tokens, cited, walked, blank)) return;
+      for (const join of joins ? [false, true] : [false]) {
+        if (this.walk(source, tokens, cited, walked, blank, join)) return;
+      }
     }
   }
 
-  /** One reading of {@link visit} (`blank`, as `segmentWordsOf` takes it); `true` once no run is left. */
+  /**
+   * One reading of {@link visit} (`blank` and `join`, as `segmentWordsOf` takes them); `true` once
+   * no run is left.
+   */
   private walk(
     source: PreparedSource,
     tokens: ReadonlySet<string>,
     cited: boolean,
     walked: Set<string>,
     blank: Blank,
+    join: boolean,
   ): boolean {
     // the last words before a segment (fewer than a run) and the segments they stand in
     let carried: string[] = [];
@@ -365,7 +522,7 @@ export class ExcerptCheck {
         carriedAt = [];
         continue;
       }
-      const own = segmentWordsOf(segment.text, tokens, blank);
+      const own = segmentWordsOf(segment.text, tokens, blank, join);
       const words = carried.length === 0 ? own : [...carried, ...own];
       const before = carriedAt;
       const atOf = (i: number): string => before[i] ?? segment.id;

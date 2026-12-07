@@ -177,6 +177,141 @@ describe('the seam to the readers of interviews/ (InterviewSources)', () => {
   });
 });
 
+describe('the strings a reader reads next to each other (round 8, R7-DRAFT-JOIN)', () => {
+  const SEGMENT = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.';
+  const yaml = (process: readonly string[], extra: readonly string[] = []): string =>
+    `${[
+      'format: analyzr-spec/1',
+      'source:',
+      '  externalPath: Wareneingang',
+      'derived:',
+      '  kind: as-told',
+      '  llmModel: claude-opus-5-5',
+      '  from: ["src-1"]',
+      'processes:',
+      '  - source: p',
+      ...process,
+      ...extra,
+    ].join('\n')}\n`;
+  const problemsOf = async (text: string) => {
+    const w = await asToldWorkspace();
+    await w.write('j', 'wareneingang.spec.yaml', text);
+    const scanned = await scanSpecs(w.folder('j'));
+    const fake: InterviewSources = {
+      prepared: (_ws, id) =>
+        Promise.resolve(id === 'src-1' ? source('src-1', ['Guten Morgen', SEGMENT]) : 'missing'),
+      preparedIds: () => Promise.resolve(['src-1']),
+      scanned: (_ws, files) => Promise.resolve(files.map(() => true)),
+    };
+    const problems = await asToldBundleProblems(
+      scanned.specs,
+      {
+        workspace: w.ws,
+        system: 'interview',
+        planned: [{ spec: 'wareneingang.spec.yaml', key: 'interview/wareneingang' }],
+      },
+      fake,
+    );
+    return problems.map((p) => [p.path, p.code, p.at]);
+  };
+  const lane = '    lanes: [{ source: a, name: Lager }]';
+
+  it('reads a node’s name with its documentation, and a process’ name with its documentation', async () => {
+    expect(
+      await problemsOf(
+        yaml([
+          '    name: Wareneingang',
+          lane,
+          '    nodes:',
+          '      - { source: s, type: start, name: Lkw da, lane: a }',
+          '      - { source: t, type: task, name: Wir prüfen die Ware, documentation: direkt an der Rampe., lane: a }',
+          '    flows: [{ from: s, to: t }]',
+        ]),
+      ),
+    ).toEqual([['processes[0].nodes[1].name', 'excerpt', 'src-1#T2']]);
+    expect(
+      await problemsOf(
+        yaml([
+          '    name: Wir prüfen die Ware',
+          '    documentation: Direkt an der Rampe.',
+          lane,
+          '    nodes: [{ source: s, type: start, name: Lkw da, lane: a }]',
+        ]),
+      ),
+    ).toEqual([['processes[0].name', 'excerpt', 'src-1#T2']]);
+  });
+
+  it('reads a chain of flow labels in flow order: a source’s label, the flow’s name, the target’s, and on', async () => {
+    // one flow: 4 + 1 + 3 words
+    expect(
+      await problemsOf(
+        yaml([
+          '    name: Wareneingang',
+          lane,
+          '    nodes:',
+          '      - { source: s, type: start, name: Wir prüfen die Ware, lane: a }',
+          '      - { source: t, type: task, name: an der Rampe, lane: a }',
+          '    flows: [{ from: s, to: t, name: direkt }]',
+        ]),
+      ),
+    ).toEqual([['processes[0].nodes[0].name', 'excerpt', 'src-1#T2']]);
+    // on across an unnamed gateway and two flows (the first out of the gateway in flow order)
+    expect(
+      await problemsOf(
+        yaml([
+          '    name: Wareneingang',
+          lane,
+          '    nodes:',
+          '      - { source: s, type: start, name: Wir prüfen, lane: a }',
+          '      - { source: g, type: gateway, kind: exclusive, lane: a }',
+          '      - { source: t, type: task, name: direkt an, lane: a }',
+          '      - { source: u, type: task, name: der Rampe noch, lane: a }',
+          '      - { source: e, type: end, name: Fertig, lane: a }',
+          '    flows:',
+          '      - { from: s, to: g, name: die Ware }',
+          '      - { from: g, to: t }',
+          '      - { from: g, to: e }',
+          '      - { from: t, to: u }',
+          '      - { from: u, to: e }',
+        ]),
+      ),
+    ).toEqual([['processes[0].nodes[0].name', 'excerpt', 'src-1#T2']]);
+    // a message flow: the participant's label, the flow's name, the node's label
+    expect(
+      await problemsOf(
+        yaml(
+          [
+            '    name: Wareneingang',
+            lane,
+            '    nodes:',
+            '      - { source: s, type: start, trigger: message, name: an der Rampe, lane: a }',
+          ],
+          [
+            'participants: [{ source: k, name: Wir prüfen }]',
+            'messageFlows: [{ from: k, to: s, name: die Ware direkt }]',
+          ],
+        ),
+      ),
+    ).toEqual([['participants[0].name', 'excerpt', 'src-1#T2']]);
+  });
+
+  it('keeps apart what no reader reads in a row: the process’ name and a node’s, seven words', async () => {
+    expect(
+      await problemsOf(
+        yaml([
+          '    name: Wir prüfen die Ware',
+          lane,
+          '    nodes:',
+          '      - { source: s, type: start, name: direkt an der Rampe, lane: a }',
+          '      - { source: t, type: task, name: Wir prüfen die, lane: a }',
+          '      - { source: e, type: end, name: direkt an der, lane: a }',
+          '    flows: [{ from: s, to: t }, { from: t, to: e, name: Ware }]',
+        ]),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe('D7 in the module graph of the as-told checks', () => {
   it('imports only built-ins without network, the facts check’s readers and leak checks and the contracts’ check, and names no transcripts/ path', async () => {
     const seen = new Set<string>();

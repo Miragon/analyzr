@@ -14,6 +14,8 @@
  *   (`llm-model`) and the prepared transcripts it comes from (`from-empty`; `from-id`: an id
  *   transcript-prep writes; `unknown-source`: `interviews/<id>/` holds no prepared transcript of
  *   it, as the facts check names a citation's source it cannot resolve);
+ * - the plan holds no `--scope`, `--strip` or `--exclude` (given or stored for the system) and the
+ *   bundle no `--inventory` (`option`, round 8): none of them is a text the checks read;
  * - the workspace is named (`workspace`), and a record of a clean scan lists each draft's
  *   current bytes (`not-scanned`: no name of the role file in it);
  * - every string of a draft is written in the closed alphabet (`character`, with the position
@@ -23,13 +25,15 @@
  * - no string of a draft as the bundle writes it (the renderer's label or documentation, the
  *   string itself elsewhere) and no id its BPMN holds ({@link renderedIds}) holds contact data
  *   (`contact-data`), a mask token of any prepared transcript (`mask-token`) or 8 or more words in
- *   a row of a segment of any prepared transcript, cited or not (`excerpt`); a prepared transcript
+ *   a row of a segment of any prepared transcript, cited or not (`excerpt`; also across the strings
+ *   a reader reads next to each other, {@link draftStreams}, round 8); a prepared transcript
  *   that cannot be read refuses the folder (`source-unreadable`), since nothing could be compared
  *   with it.
  *
  * Every other spec the agent wrote (reconstructed from pictures, in any system) passes the
  * transcript checks alone when the workspace holds prepared transcripts
- * ({@link transcriptLeakProblems}: the closed alphabet, no cut, no mask token, no excerpt), so a
+ * ({@link transcriptLeakProblems}: the closed alphabet, no cut, no mask token, no excerpt; and for
+ * the system's words and the scope the manifest names, no contact data either), so a
  * draft from an interview declared `reconstructed` takes no way round them. The bundle writes such
  * a spec, and every draft, as checked: each string `map(NFC(string))` ({@link closedSpec}), so the
  * renderer's own cleaning changes no character the checks read.
@@ -46,11 +50,14 @@ import path from 'node:path';
 import { characterMessage, closedText, type Outside } from '../alphabet.ts';
 import { resolvedPath } from '../guards.ts';
 import {
+  type CheckedStream,
   contactDataIn,
+  EXCERPT_WORDS,
   ExcerptCheck,
   holdsMaskToken,
   maskTokens,
   sourceOf,
+  wordsOf,
 } from '../interview/leaks.ts';
 import {
   INTERVIEWS,
@@ -65,7 +72,7 @@ import { Refusal } from '../transcript/refusal.ts';
 
 import { renderedIds } from './ids.ts';
 import { cleanBlock, cleanLine, MAX_NOTE_LENGTH } from './text.ts';
-import type { Spec } from './types.ts';
+import type { Spec, SpecFlow } from './types.ts';
 
 /** The system as-told drafts are planned and bundled in, and the prefix of their keys. */
 export const AS_TOLD_SYSTEM = 'interview';
@@ -125,6 +132,7 @@ export type AsToldCode =
   | 'from-id'
   | 'unknown-source'
   | 'not-scanned'
+  | 'option'
   | 'character'
   | 'text-truncated'
   | 'contact-data'
@@ -157,6 +165,32 @@ export interface AsToldFile {
 export interface PlannedKey {
   spec: string;
   key: string;
+}
+
+/**
+ * What a plan of the folder's system holds beyond its keys (the `KeyPlan` of `../keymap.ts`, as
+ * given or stored): the key rule's strip, the scope (which the manifest names) and the folders
+ * left out; and whether the bundle is given an inventory.
+ */
+export interface PlannedOptions {
+  rule?: { strip: string | null };
+  scope?: readonly string[] | null;
+  exclude?: readonly string[];
+  inventory?: boolean;
+}
+
+/**
+ * The options a folder of drafts takes none of (round 8, R7-UNCHECKED-ARGS): `--scope`, `--strip`
+ * and `--exclude`, given or stored for the system (the scope reaches the manifest, the others name
+ * tool folders a draft has none of), and an inventory (a tool's list of its models).
+ */
+function optionProblems(options: PlannedOptions): AsToldProblem[] {
+  return [
+    ...(options.scope != null ? ['--scope'] : []),
+    ...(options.rule !== undefined && options.rule.strip !== null ? ['--strip'] : []),
+    ...(options.exclude !== undefined && options.exclude.length > 0 ? ['--exclude'] : []),
+    ...(options.inventory === true ? ['--inventory'] : []),
+  ].map((at) => ({ spec: null, path: at, code: 'option' as const }));
 }
 
 /** Whether a spec file is an as-told draft. */
@@ -220,18 +254,21 @@ function keyProblems(f: AsToldFile, keys: ReadonlyMap<string, string>): AsToldPr
 /**
  * What `plan` refuses in a folder with as-told drafts, before `--write` fixes the system's key
  * rule: other specs beside them, a system other than `interview`, a key other than
- * `interview/<process>`; and in the system `interview` or at a key `interview/…`, any spec that
- * is no as-told draft. `[]` for any other folder.
+ * `interview/<process>`, an option of {@link optionProblems} (`option`); and in the system
+ * `interview` or at a key `interview/…`, any spec that is no as-told draft. `[]` for any other
+ * folder.
  */
 export function asToldPlanProblems(
   files: readonly AsToldFile[],
   system: string,
   planned: readonly PlannedKey[],
+  options: PlannedOptions = {},
 ): AsToldProblem[] {
   if (!isInterviewFolder(files, system, planned)) return [];
   const keys = new Map(planned.map((p) => [p.spec, p.key]));
   return [
     ...folderProblems(files, system, keys),
+    ...optionProblems(options),
     ...files.filter(isAsTold).flatMap((f) => keyProblems(f, keys)),
   ];
 }
@@ -363,6 +400,86 @@ function idTexts(spec: Spec, key: string): { path: string; text: string }[] {
   return out;
 }
 
+/** The flows a chain of {@link draftStreams} follows at most beyond its first (label-less gateways). */
+const MAX_CHAIN_FLOWS = 16;
+
+/**
+ * The strings of a spec as a reader of its BPMN reads them next to each other, for the excerpt
+ * check (round 8, as `sheetStreams` does for the sheet): each process' name and documentation,
+ * each node's name and documentation, and each flow as a chain of labels in flow order: the
+ * label of its source, its name, the label of its target, then on along the first flow (in the
+ * YAML's order) out of the target the chain has not taken, until the chain holds
+ * {@link EXCERPT_WORDS} - 1 words beyond the flow's own name (so every run that starts in the
+ * source's label or the flow's name stands in it) or {@link MAX_CHAIN_FLOWS} more flows; a message
+ * flow as its source's label, its name and its target's label (a node, a process' pool or a
+ * participant). `piece(path)`: a string as the check holds it (its key and its text as written),
+ * or `null` for one the check does not hold (empty, refused or cut), which adds nothing. Linear:
+ * each flow starts one chain of at most {@link MAX_CHAIN_FLOWS} + 1 flows.
+ */
+export function draftStreams(
+  spec: Spec,
+  piece: (path: string) => { path: string; text: string } | null,
+): CheckedStream[] {
+  const streams: CheckedStream[] = [];
+  const stream = (paths: readonly string[]): void => {
+    const pieces = paths.flatMap((at) => {
+      const p = piece(at);
+      return p === null ? [] : [p];
+    });
+    if (pieces.length > 1) streams.push(pieces);
+  };
+  const words = (at: string): number => {
+    const p = piece(at);
+    return p === null ? 0 : wordsOf(p.text).length;
+  };
+  /** The path of the label each node, process (its pool) and participant source is drawn with. */
+  const labels = new Map<string, string>();
+  spec.processes.forEach((proc, i) => {
+    labels.set(proc.source, `processes[${i}].${proc.pool === null ? 'name' : 'pool'}`);
+    proc.nodes.forEach((n, j) => labels.set(n.source, `processes[${i}].nodes[${j}].name`));
+  });
+  spec.participants.forEach((pt, i) => labels.set(pt.source, `participants[${i}].name`));
+  const label = (source: string): string[] => {
+    const at = labels.get(source);
+    return at === undefined ? [] : [at];
+  };
+  spec.processes.forEach((proc, i) => {
+    stream([`processes[${i}].name`, `processes[${i}].documentation`]);
+    proc.nodes.forEach((_, j) => {
+      stream([`processes[${i}].nodes[${j}].name`, `processes[${i}].nodes[${j}].documentation`]);
+    });
+    const out = new Map<string, number[]>();
+    proc.flows.forEach((f, j) => {
+      const list = out.get(f.from);
+      if (list === undefined) out.set(f.from, [j]);
+      else list.push(j);
+    });
+    const flowAt = (j: number): string => `processes[${i}].flows[${j}].name`;
+    proc.flows.forEach((first: SpecFlow, start) => {
+      const paths = [...label(first.from), flowAt(start), ...label(first.to)];
+      const budget = words(flowAt(start)) + EXCERPT_WORDS - 1;
+      let read = words(flowAt(start)) + label(first.to).reduce((n, at) => n + words(at), 0);
+      const taken = new Set([start]);
+      let at = first.to;
+      while (read < budget && taken.size <= MAX_CHAIN_FLOWS) {
+        const next = (out.get(at) ?? []).find((j) => !taken.has(j));
+        if (next === undefined) break;
+        const f = proc.flows[next];
+        if (f === undefined) break;
+        taken.add(next);
+        paths.push(flowAt(next), ...label(f.to));
+        read += words(flowAt(next)) + label(f.to).reduce((n, l) => n + words(l), 0);
+        at = f.to;
+      }
+      stream(paths);
+    });
+  });
+  spec.messageFlows.forEach((f, k) => {
+    stream([...label(f.from), `messageFlows[${k}].name`, ...label(f.to)]);
+  });
+  return streams;
+}
+
 /** A file's path below the workspace, `/`-separated (`..` when it lies outside). */
 const below = (workspace: string, absolute: string): string =>
   path.relative(workspace, resolvedPath(absolute)).split(path.sep).join('/');
@@ -375,11 +492,19 @@ const below = (workspace: string, absolute: string): string =>
  */
 export async function asToldBundleProblems(
   files: readonly AsToldFile[],
-  options: { workspace?: string | undefined; system: string; planned: readonly PlannedKey[] },
+  options: {
+    workspace?: string | undefined;
+    system: string;
+    planned: readonly PlannedKey[];
+    plan?: PlannedOptions;
+  },
   sources: InterviewSources = LOCAL_SOURCES,
 ): Promise<AsToldProblem[]> {
   const keys = new Map(options.planned.map((p) => [p.spec, p.key]));
-  const folder = folderProblems(files, options.system, keys);
+  const folder = [
+    ...folderProblems(files, options.system, keys),
+    ...optionProblems(options.plan ?? {}),
+  ];
   if (options.workspace === undefined) folder.push({ spec: null, path: '', code: 'workspace' });
   const drafts = files.flatMap((f) =>
     f.spec !== null && f.spec.derived !== null && isAsTold(f)
@@ -457,7 +582,8 @@ interface ComparedSpec {
  * read one at a time (`named`: those already read): per string in order, as the bundle writes it
  * ({@link writtenStrings}), a character outside the closed alphabet (`character`) or a cut
  * (`text-truncated`), else its contact data (with `contactData`), a mask token of any source and
- * an excerpt; then the same for the ids of each spec without a refused character
+ * an excerpt (also across the strings of {@link draftStreams}, each run owned by the first string
+ * of it); then the same for the ids of each spec without a refused character
  * ({@link idTexts}, at `keys`' key); each problem with the spec and its YAML path (one per path and
  * code), an excerpt's segment only when the spec names its source in `from`; and the sources that
  * cannot be read (`source-unreadable`).
@@ -470,6 +596,8 @@ async function compareWithTranscripts(
     named?: ReadonlyMap<string, PreparedSource | NotPrepared>;
     contactData: boolean;
     keys: ReadonlyMap<string, string>;
+    /** Texts the bundle writes from its arguments (`spec` `null`; contact data always checked). */
+    args?: readonly { path: string; text: string }[];
   },
 ): Promise<{ problems: AsToldProblem[]; unreadable: AsToldProblem[] }> {
   const named = options.named ?? new Map<string, PreparedSource | NotPrepared>();
@@ -489,15 +617,40 @@ async function compareWithTranscripts(
       for (const t of idTexts(closedSpec(d.spec), key)) texts.push({ ...t, spec: d.file });
     }
   }
+  // (an argument's text under the spec '': its problems name no spec)
+  for (const a of options.args ?? []) {
+    const closed = closedText(a.text);
+    texts.push(
+      closed.text === null
+        ? { spec: '', path: a.path, text: null, outside: closed.outside }
+        : { spec: '', path: a.path, text: closed.text },
+    );
+  }
   const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
   const none: ReadonlySet<string> = new Set();
   // (an excerpt that stands in a source its spec names names its segment there: P3b; a refused or
   // cut string is no text of the check)
   const checked = (t: (typeof texts)[number]): t is (typeof texts)[number] & { text: string } =>
     t.text !== null && t.truncated !== true;
+  // (the strings a reader reads next to each other, as one stream each: round 8)
+  const keyOf = new Map<string, number>();
+  texts.forEach((t, i) => {
+    const key = `${t.spec}\u0000${t.path}`;
+    if (!keyOf.has(key)) keyOf.set(key, i);
+  });
+  const streams = specs.flatMap((d) =>
+    draftStreams(d.spec, (at) => {
+      const i = keyOf.get(`${d.file}\u0000${at}`);
+      const t = i === undefined ? undefined : texts[i];
+      return i === undefined || t === undefined || !checked(t)
+        ? null
+        : { path: String(i), text: t.text };
+    }),
+  );
   const excerpts = new ExcerptCheck(
     texts.flatMap((t, i) => (checked(t) ? [{ path: String(i), text: t.text }] : [])),
     (p) => fromOf.get(texts[Number(p)]?.spec ?? '') ?? none,
+    streams,
   );
   const tokenLists: { tokens: readonly string[] }[] = [];
   const compare = (source: PreparedSource) => {
@@ -531,7 +684,7 @@ async function compareWithTranscripts(
     const key = `${p.spec}\u0000${p.path}\u0000${p.code}`;
     if (seen.has(key)) return;
     seen.add(key);
-    problems.push(p);
+    problems.push(p.spec === '' ? { ...p, spec: null } : p);
   };
   texts.forEach((t, i) => {
     if (t.outside !== undefined) {
@@ -543,7 +696,7 @@ async function compareWithTranscripts(
       return;
     }
     if (t.text === null) return;
-    if (options.contactData && contactDataIn(t.text).length > 0) {
+    if ((options.contactData || t.spec === '') && contactDataIn(t.text).length > 0) {
       add({ spec: t.spec, path: t.path, code: 'contact-data' });
     }
     if (holdsMaskToken(t.text, tokens)) {
@@ -567,6 +720,9 @@ async function compareWithTranscripts(
  * (at its `planned` key), holds a mask token of one (`mask-token`) or 8 or more words in a row of
  * a segment (`excerpt`, naming no segment); a prepared transcript that cannot be read refuses
  * (`source-unreadable`). Contact data stays theirs to judge (a picture may show a team's mailbox).
+ * `args`: the system and the scope the manifest names (`--system`, `--scope[i]`), checked the same
+ * way and for contact data (round 8); their names are no check of the bundle's (it never reads
+ * the role file).
  * `checked`: whether the checks applied (the workspace holds prepared transcripts, or cannot list
  * them), so the bundle writes the specs as checked (`closedSpec`); without, nothing changes.
  */
@@ -575,6 +731,7 @@ export async function transcriptLeakProblems(
   workspace: string,
   sources: InterviewSources = LOCAL_SOURCES,
   planned: readonly PlannedKey[] = [],
+  args: { system?: string; scope?: readonly string[] | null } = {},
 ): Promise<{ problems: AsToldProblem[]; checked: boolean }> {
   const specs = files.flatMap((f) =>
     f.spec === null ? [] : [{ file: f.file, spec: f.spec, from: [] }],
@@ -586,6 +743,13 @@ export async function transcriptLeakProblems(
   const compared = await compareWithTranscripts(specs, resolved, sources, {
     contactData: false,
     keys: new Map(planned.map((p) => [p.spec, p.key])),
+    // the system (its words) and the scope the manifest names (round 8, R7-UNCHECKED-ARGS)
+    args: [
+      ...(args.system === undefined
+        ? []
+        : [{ path: '--system', text: args.system.replace(/-/gu, ' ') }]),
+      ...(args.scope ?? []).map((text, i) => ({ path: `--scope[${i}]`, text })),
+    ],
   });
   return { problems: [...compared.problems, ...compared.unreadable], checked: true };
 }
@@ -608,6 +772,8 @@ const HINTS: Readonly<Record<AsToldCode, (p: AsToldProblem) => string>> = {
     `${INTERVIEWS}/${p.at ?? ''}/ holds no prepared transcript of that id (transcript.json and prep.json of transcript-prep, no link)`,
   'not-as-told': () =>
     `the system ${AS_TOLD_SYSTEM} and the keys ${AS_TOLD_PREFIX}/… take as-told drafts only (derived.kind as-told with from, checked against the prepared transcripts): plan any other spec in another system`,
+  option: (p) =>
+    `as-told drafts are planned and bundled without ${p.path} (no scope, strip or folders left out, given or stored for the system ${AS_TOLD_SYSTEM}, and no inventory): plan again with --whole-system and --no-exclude (--reset for a stored --strip, while nothing of ${AS_TOLD_SYSTEM} is imported) and bundle without it`,
   'not-scanned': () =>
     'no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it (again after every change of the spec or the role file), then bundle again',
   character: (p) =>

@@ -150,19 +150,24 @@ separator written as a space and the hyphens U+2010, U+2011, U+2012 and U+2212 a
 character is refused as `character`, with its position and code point. `analyzr-interview.mjs
 facts` then checks, and refuses with a field path and a code, never a value:
 
-- a record of a clean `scan` of the file's current bytes (`not-scanned`; checked first);
+- a record of a clean `scan` of the file's current bytes and of `analyzr-workspace.json`, whose
+  project's name the summary names and the scan of a facts file scans (`not-scanned`, for the
+  workspace file at `project.name`; checked first);
 - every citation: a prepared transcript `interviews/<sourceId>/` (`unknown-source`), a segment
   it has (`unknown-segment`) and did not omit (`omitted-segment`); `sources` lists exactly the
   sources cited (`unlisted-source`, `uncited-source`);
 - every answer id among the questions of the guide's record, of the workspace's project
   (`unknown-question`, `guide-not-found`, `guide-other-project`);
-- every text, the roles and names included: no e-mail address, phone number or IBAN
-  (`contact-data`), no mask token of the prepared transcripts (`[Person]`, `[Telefon]`, a role in
-  brackets: `mask-token`), and no eight or more words in a row of a segment of any prepared
-  transcript that was not omitted, compared after case folding with punctuation and diacritics
-  dropped and `ae`, `oe`, `ue`, `ss` read as `ä`, `ö`, `ü`, `ß` (square brackets too: a copy in
-  brackets is an excerpt as well; a segment's own mask tokens are no words), as `excerpt`, naming
-  the segment of a source the file cites.
+- every text, the roles and names included, the project's name (`project.name`, in the closed
+  alphabet too) and the file's name (`(file name)`): no e-mail address, phone number or IBAN, also
+  with the separators people type (`0171_1234567`, `lager(at)…`, dots in an IBAN; `contact-data`),
+  no mask token of the prepared transcripts (`[Person]`, `[Telefon]`, a role in brackets, also
+  `[Per-son]` or `[Per son]`: `mask-token`), and no eight or more words in a row of a segment of
+  any prepared transcript that was not omitted, compared after case folding with punctuation and
+  diacritics dropped and `ae`, `oe`, `ue`, `ss` read as `ä`, `ö`, `ü`, `ß`, and once more with a
+  word split by a hyphen, a dot, an apostrophe, an underscore or a middle dot read joined
+  (square brackets too: a copy in brackets is an excerpt as well; a segment's own mask tokens are
+  no words), as `excerpt`, naming the segment of a source the file cites.
 
 It writes `interviews/sheets/<name>.md`, the interviewee's „Zusammenfassung zum Gegenlesen“
 (German, „du“, roles only: per process „Auslöser“, „Schritte“, „Ergebnisse“, „Übergaben“,
@@ -184,11 +189,13 @@ second interview about it revises the same draft, merged), planned in the system
 with the prefix `interview` (keys `interview/…`). `analyzr-spec.mjs bundle` checks them as
 `facts` checks the facts (a clean scan of every spec, `from` naming prepared transcripts, every
 string in the closed alphabet and within what the bundle writes, `text-truncated` otherwise, no
-contact data, mask token or excerpt in a string or in an id of its BPMN) and declares them
+contact data, mask token or excerpt in a string or in an id of its BPMN, nor across a process's
+or node's name and documentation or the labels along a flow, read as one text) and declares them
 `as-told` in the manifest; in the system `interview` and at keys `interview/…` it takes nothing
-else (`not-as-told`). Any other spec the agent wrote is compared with the prepared transcripts as
-well (`transcript-leak`: the closed alphabet, no cut text, no mask token or excerpt); the bundle
-writes every such spec as checked.
+else (`not-as-told`), and the drafts take no `--scope`, `--strip`, `--exclude` or `--inventory`
+(`option`). Any other spec the agent wrote is compared with the prepared transcripts as well
+(`transcript-leak`: the closed alphabet, no cut text, no mask token or excerpt; the system's
+words and the scope also for contact data); the bundle writes every such spec as checked.
 
 ## Facts example
 

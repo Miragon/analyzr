@@ -2577,7 +2577,8 @@ describe("the integrate plugin's interview-facts path against the server: transc
     await writeFile(inWs(FACTS), facts(guide.ids));
     const scan = await plugin('transcript-prep.mjs', ['scan', '--workspace', ws(), inWs(FACTS)]);
     expect(scan, scan.stdout).toMatchObject({ code: 0, stderr: '' });
-    expect(json<{ clean: boolean; files: number }>(scan)).toMatchObject({ clean: true, files: 1 });
+    // (the facts file and the workspace file, whose project's name the sheet writes: round 8)
+    expect(json<{ clean: boolean; files: number }>(scan)).toMatchObject({ clean: true, files: 2 });
     const r = await plugin('analyzr-interview.mjs', ['facts', inWs(FACTS), '--workspace', ws()]);
     expect(r, r.stdout + r.stderr).toMatchObject({ code: 0, stderr: '' });
     const out = json<FactsOut>(r);

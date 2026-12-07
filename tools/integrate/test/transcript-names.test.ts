@@ -253,7 +253,7 @@ names:
     }
   });
 
-  it('compares ł, ı, ø, æ, œ, đ, ð and þ as German writes them (B2-fold), one way only', () => {
+  it('compares ł, ı, ø, æ, œ, đ, ð and þ as German writes them (B2-fold), and without the diacritics (round 8)', () => {
     const yaml = `format: analyzr-roles/1
 speakers:
   "Łukasz Wróbel":
@@ -278,9 +278,17 @@ names:
       expect(masked(text, yaml), text).toBe(expected);
       expect(scanHolds(yaml, text), text).toBe(true);
     }
-    // the limit: a spelling that drops the umlaut or the transliteration („Soren“, „Dorde“)
-    for (const text of ['Soren Bjornsen kommt.', 'Dorde Dukic kommt.']) {
-      expect(masked(text, yaml), text).toBe(text);
+    // round 8 of the review of step 4 (R7-NAME-DIACRITICS): a spelling that drops the umlaut or
+    // the stroke („Soren“, „Dorde“) is the same name by the second key (`plainKey`); before, the
+    // documented limit of a one-way fold
+    for (const [text, expected] of [
+      ['Soren Bjornsen kommt.', '[Einkauf Nord] kommt.'],
+      ['Dorde Dukic kommt.', '[Disponent] kommt.'],
+      ['Agidius Kroll.', '[Fahrer].'],
+      ['Herr Kroll kommt.', '[Fahrer] kommt.'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+      expect(scanHolds(yaml, text), text).toBe(true);
     }
   });
 });
@@ -467,7 +475,7 @@ describe('names in file names, ids and scanned paths', () => {
       'format: analyzr-interview-facts/1\nsource: src-0101\nnotes: [Der Wareneingang prüft die Lieferscheine, Interviews]\n',
     );
     const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
-    expect(scan, scan.stdout).toMatchObject({ code: 0, json: { clean: true, files: 1 } });
+    expect(scan, scan.stdout).toMatchObject({ code: 0, json: { clean: true, files: 2 } });
   });
 });
 
@@ -517,7 +525,7 @@ describe('the scan is a gate, no oracle (R17, R24)', () => {
     ];
     expect(a.json).toEqual({
       clean: false,
-      files: 1,
+      files: 2,
       findings: [{ file: 'interviews/facts/a/guess.facts.yaml', code: 'name' }],
     });
     expect(a.stdout.replace('/a/', '/b/')).toBe(b.stdout);

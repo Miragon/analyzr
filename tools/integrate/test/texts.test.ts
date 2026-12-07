@@ -218,6 +218,10 @@ describe('the generated texts', () => {
     expect(paragraph).toContain(
       'A text longer than the bundle writes (a name 200 characters, a documentation 2,000, a note 500) is refused as `text-truncated`: shorten it.',
     );
+    // round 8: the strings read in a row, the system and the scope checked
+    expect(paragraph).toContain(
+      "A process's or task's name and documentation and the labels along a flow are read as one text; the system's name and the scope (`--system`, `--scope[0]`, …) are checked the same way and for contact data",
+    );
     expect(paragraph).toContain(
       'A placeholder in square brackets such as `[Nummer]` is a mask token there, even when the picture shows it: write it without brackets („Bestellnummer“).',
     );

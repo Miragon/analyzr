@@ -14,7 +14,16 @@ import path from 'node:path';
 
 import { personalDataList, personalDataWarnings } from '@analyzr/contracts/personal-data';
 
-import { checkoutOf, isInside, PathGuardError, resolvedPath, WORKSPACE_FILE } from '../guards.ts';
+import { characterMessage, closedText } from '../alphabet.ts';
+import {
+  checkoutOf,
+  isInside,
+  MAX_WORKSPACE_FILE_BYTES,
+  PathGuardError,
+  projectNameOf,
+  resolvedPath,
+  WORKSPACE_FILE,
+} from '../guards.ts';
 import { renderAnswersCsv, type SheetQuestion } from '../interview/answers-csv.ts';
 import {
   citationsOf,
@@ -25,7 +34,7 @@ import {
   type FactsProblem,
 } from '../interview/facts.ts';
 import { guideRecord, readGuideRecord, renderGuide, type GuideInput } from '../interview/guide.ts';
-import { ExcerptCheck, leakProblems, maskTokens } from '../interview/leaks.ts';
+import { type CheckedText, ExcerptCheck, leakProblems, maskTokens } from '../interview/leaks.ts';
 import {
   checkNotes,
   MAX_NOTES_BYTES,
@@ -97,7 +106,8 @@ facts   checks your facts file <dir>/interviews/facts/<name>.facts.yaml
         interviews/answers/<name>.csv for „Antworten aus CSV übernehmen …“ and
         "analyzr questions answer --from" (both never overwritten without --replace).
         It needs a record of a clean "transcript-prep.mjs scan" of the file's current
-        bytes; every citation src:<sourceId>#T<n> names a segment, not omitted, of a
+        bytes and of analyzr-workspace.json (the project's name on the sheet, which the
+        scan of a facts file scans and facts checks as one of its texts); every citation src:<sourceId>#T<n> names a segment, not omitted, of a
         prepared transcript interviews/<sourceId>/; sources lists exactly the sources
         cited; every answer id is a question of the guide's record; no text holds
         contact data, a mask token or eight words of a prepared transcript. It prints
@@ -468,6 +478,8 @@ async function guideCommand(argv: readonly string[]): Promise<void> {
 
 /** A facts file's name: directly in interviews/facts/, `<name>.facts.yaml`. */
 const FACTS_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.facts\.yaml$/u;
+/** The path the checks of `facts` give the facts file's name (round 8). */
+const FILE_NAME_PATH = '(file name)';
 /** Largest guide record read (bytes), as its questions file. */
 const MAX_GUIDE_RECORD_BYTES = MAX_QUESTIONS_BYTES;
 /** Most errors `facts` prints. */
@@ -484,6 +496,7 @@ type Segments = ReadonlyMap<string, boolean>;
 async function checkAgainstWorkspace(
   ws: Workspace,
   facts: NonNullable<ReturnType<typeof readFacts>['facts']>,
+  more: readonly CheckedText[] = [],
 ): Promise<{ errors: FactsProblem[]; questions: SheetQuestion[] }> {
   const errors: FactsProblem[] = [];
   let questions: SheetQuestion[] = [];
@@ -540,7 +553,7 @@ async function checkAgainstWorkspace(
 
   const citations = citationsOf(facts);
   const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
-  const texts = textsOf(facts);
+  const texts = [...textsOf(facts), ...more];
   // (an excerpt that stands in a cited source names its segment there: P3b); each text on its
   // own and the sheet's lists as the interviewee reads them (SHEET-JOIN)
   const excerpts = new ExcerptCheck(texts, () => wanted, sheetStreams(facts));
@@ -666,29 +679,63 @@ async function factsCommand(argv: readonly string[]): Promise<void> {
       ]);
       return;
     }
+    // the project's name the sheet writes, from the workspace file's bytes the scan's record
+    // lists (the scan of a facts file scans it: round 8, R7-PROJECT-NAME)
+    const workspaceFile = await readPinnedFile(
+      ws.dir,
+      [],
+      WORKSPACE_FILE,
+      MAX_WORKSPACE_FILE_BYTES,
+      WORKSPACE_FILE,
+    );
+    const projectName = projectNameOf(workspaceFile.bytes);
+    if (projectName === null || !(await scannedFor(ws.dir, WORKSPACE_FILE, workspaceFile.sha256))) {
+      failed([
+        {
+          path: 'project.name',
+          code: 'not-scanned',
+          message: `the project's name in ${WORKSPACE_FILE} stands on the sheet, and no record of a clean scan lists that file's current bytes: run transcript-prep.mjs scan on the facts file again (it scans the project's name with it)`,
+        },
+      ]);
+      return;
+    }
     const text = decodeUtf8(read.bytes);
     if (text === null) {
       failed([{ path: '', code: 'facts-encoding', message: 'not UTF-8: save the facts as UTF-8' }]);
       return;
     }
     const { facts, errors } = readFacts(text);
-    if (facts === null) {
+    // the project's name as a checked text of the sheet (the closed alphabet, the leak checks)
+    const project = closedText(projectName.trim());
+    if (project.text === null) {
+      errors.push({
+        path: 'project.name',
+        code: 'character',
+        message: characterMessage(project.outside),
+      });
+    }
+    if (facts === null || project.text === null) {
       failed(errors);
       return;
     }
-    const checked = await checkAgainstWorkspace(ws, facts);
+    // and the file's name, which the sheet and the answer sheet carry: its words with `-` and `_`
+    // as spaces (the scan checked it for names; round 8, R7-UNCHECKED-ARGS)
+    const base = name.slice(0, -'.facts.yaml'.length);
+    const checked = await checkAgainstWorkspace(ws, facts, [
+      { path: 'project.name', text: project.text },
+      { path: FILE_NAME_PATH, text: base.replace(/[-_]+/gu, ' ') },
+    ]);
     if (checked.errors.length > 0) {
       failed(checked.errors);
       return;
     }
 
-    const base = name.slice(0, -'.facts.yaml'.length);
     const answered = new Map(facts.answers.map((a) => [a.id, a.text]));
     const rows = checked.questions.flatMap((question) => {
       const answer = answered.get(question.id);
       return answer === undefined ? [] : [{ question, answer }];
     });
-    const sheet = renderSheet(facts, ws.project, checked.questions);
+    const sheet = renderSheet(facts, { name: project.text }, checked.questions);
     const files: { folder: string; file: string; content: string }[] = [
       { folder: 'sheets', file: `${base}.md`, content: sheet },
     ];

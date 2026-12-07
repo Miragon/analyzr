@@ -157,11 +157,13 @@ export async function factsWorkspace(options: { transcripts?: boolean } = {}): P
 
 /**
  * Writes the record of a clean scan of `files` (workspace-relative) as `scan` writes it, against
- * the fixtures' role file.
+ * the fixtures' role file: with a facts file, the workspace file too (the project's name the
+ * sheet writes; round 8).
  */
 export async function writeScan(ws: string, files: readonly string[]): Promise<string> {
   const entries = [];
-  for (const file of files) {
+  const facts = files.some((f) => f.startsWith('interviews/facts/'));
+  for (const file of facts ? [...files, 'analyzr-workspace.json'] : files) {
     const bytes = await readFile(path.join(ws, file));
     entries.push({ path: file, sha256: createHash('sha256').update(bytes).digest('hex') });
   }

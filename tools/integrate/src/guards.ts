@@ -302,6 +302,23 @@ export function exportsPlace(p: string): ExportsPlace {
 }
 
 /**
+ * The project's name in the bytes of a workspace file, or `null` when they hold none (not UTF-8,
+ * no JSON, no `project.name` string). The name `analyzr-interview.mjs facts` writes on the
+ * interviewee's sheet, which `transcript-prep.mjs scan` scans with a facts file (round 8).
+ */
+export function projectNameOf(bytes: Uint8Array): string | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const name = (JSON.parse(text) as { project?: { name?: unknown } | null } | null)?.project
+      ?.name;
+    return typeof name === 'string' ? name : null;
+  } catch {
+    // (never the parser's message: it quotes the input)
+    return null;
+  }
+}
+
+/**
  * The project the workspace file of the folder `dir` names, or `null` when it holds none as the
  * skills write it: a regular file of at most {@link MAX_WORKSPACE_FILE_BYTES}, JSON, format
  * {@link WORKSPACE_FORMAT}, a project with a key and a name (as `analyzr-interview.mjs` reads it).

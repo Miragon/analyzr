@@ -874,8 +874,10 @@ describe('many scan targets in a deep folder cost one walk per folder (round 6, 
       'runScan of 500 targets',
     );
     expect(scanned.findings).toEqual([]);
-    expect(scanned.files).toHaveLength(MAX_SCAN_FILES);
+    // (and the workspace file, whose project's name the sheet writes: round 8)
+    expect(scanned.files).toHaveLength(MAX_SCAN_FILES + 1);
     expect(scanned.files[0]?.path).toBe('interviews/facts/2026-10-28-controlling-0.facts.yaml');
+    expect(scanned.files.at(-1)?.path).toBe('analyzr-workspace.json');
     // through the script: what the depth adds to a scan of the 500 (alone well under a second,
     // the roots and the workspace resolved; the old code a minute), relative to a working folder
     // in interviews/facts/ (a short argument list)
@@ -937,7 +939,7 @@ describe('scan targets in the distinct folders of one deep chain cost one lookup
     // alone about half a second: the roots resolved once, each folder from the one above it
     const scanned = await within(5_000, () => runScan(chain.ws, chain.targets, holds), 'runScan');
     expect(scanned.findings).toEqual([]);
-    expect(scanned.files).toHaveLength(400);
+    expect(scanned.files).toHaveLength(401);
   }, 120_000);
 
   it('in process: resolves as resolvedPath does, through links, missing folders and a file on the way', async () => {

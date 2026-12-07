@@ -5,6 +5,7 @@
  * the masking. Pure functions, no I/O; every reader and the masker use them, so a label means
  * the same in a WebVTT cue, a text line and `transcripts/roles.yaml`.
  */
+import { plainFold } from '../alphabet.ts';
 
 /**
  * A word: letters, marks, digits and `_`, with inner apostrophes (`O’Brien`, `Mustermann's`, also
@@ -56,7 +57,8 @@ export function labelKey(label: string): string {
  * d, þ → th), other accents dropped. So a directory's „Mueller, Juergen“ names the „Jürgen Müller“
  * of the speech recognition, „Strauss“ is „Strauß“, „O'Brien“ is „O’Brien“, „Søren Bjørnsen“ is
  * „Sören Björnsen“, „Łukasz“ is „Lukasz“, „Yılmaz“ is „Yilmaz“ and „Đukić“ is „Djukic“. One way
- * only: „Michael“ stays „michael“, „Bjornsen“ stays „bjornsen“.
+ * only: „Michael“ stays „michael“, „Bjornsen“ stays „bjornsen“; the second key ({@link plainKey},
+ * round 8) reads the spellings without the diacritics.
  */
 export function nameKey(word: string): string {
   const plain = lower(word);
@@ -76,6 +78,19 @@ export function nameKey(word: string): string {
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .normalize('NFC');
+}
+
+/**
+ * The second key a word of a name compares by (round 8 of the review of M6 S6 step 4,
+ * R7-NAME-DIACRITICS): its plain fold (`../alphabet.ts` `plainFold`: lower case, every letter
+ * without its diacritics, `ß` as `ss`, `ø` as `o`, `đ` as `d`, then `ae`, `oe`, `ue` as `a`, `o`,
+ * `u`), apostrophes as `'`. {@link nameKey} reads a name one way only („Müller“ is „Mueller“, not
+ * „Muller“), so a listed name written with its diacritics dropped („Muller“, „Bjorn Lovstad“,
+ * „Dorde“) is the same name by this key: a word matches a name's word when either key is equal
+ * (`names.ts`). Linear, one code point at a time.
+ */
+export function plainKey(word: string): string {
+  return plainFold(word.normalize('NFC').replace(/[’ʼ‘`´]/gu, "'"));
 }
 
 /**

@@ -7380,6 +7380,90 @@ agent's text is now closed, and the checked text is the written text:
   pinned walk from the workspace, and targets in folders of distinct deep chains are each
   resolved on their own, at most `MAX_SCAN_FILES` (500).
 
+**Round 8 of the review** (commits "fix(integrate): S6 step 4 review round 8" and "chore(integrate):
+plugin 0.1.7 after review round 8", still 0.1.7; each regression test fails on the round-7 code
+`aec4fb2`; integrate 991 (971) plus 1 skipped, 41 files). Round 7 replaced the open fold of the
+agent's text by a closed alphabet, since a fold over an open alphabet loses against an agent that
+obfuscates on purpose; round 8 closes what stays open inside that alphabet (ASCII spellings, words
+split by a mark) and the texts that went unchecked.
+
+- **The alphabet** is round 7's, unchanged: allowed U+0020 to U+007E, the letters of Latin-1 and
+  Latin Extended-A that decompose to one ASCII letter and one mark, `ß`, `ẞ`, `Đ đ Ħ ħ Ł ł Ŧ ŧ`, and
+  `„ “ ” ‚ ‘ ’ « » ‹ › – — … · ° € §`; left out `Æ æ Œ œ Ĳ ĳ ŉ` (pairs), `Ð ð`, `Ø ø`, `Þ þ`, `ı`
+  (each the twin of another letter), `ĸ ſ Ŀ ŀ Ŋ ŋ`; the write map turns every space separator into
+  a space and U+2010, U+2011, U+2012, U+2212 into `-`. It now also covers the project's name the
+  sheet writes (`project.name`) and, beside prepared transcripts, a picture bundle's system and
+  scope (`--system`, `--scope[i]`). **The invariant** holds: what leaves the workspace is byte for
+  byte the text the checks read; the readings below are more readings of that text, never another
+  text written.
+- **R7-NAME-DIACRITICS**: each word of a name has a second key, `plainKey` (`labels.ts`: the plain
+  fold), and the masker's matcher (`TermIndex`) and `namedCheck` match by either, so „Muller“,
+  „Bjorn Lovstad“ and „Dorde Dukic“ are „Müller“, „Bjørn Løvstad“ and „Đorđe Đukić“ for `prep` and
+  `scan` alike (`PREP_OUTPUTS` unchanged). The keys are remembered per distinct word (bounded), so
+  the matcher is as fast as round 7's (400 paths 1,000 folders deep in about 60 ms, 68 ms before);
+  the scan's name check, which also reads the joined reading below, takes about 1.7 times as long
+  (0.38 s, 0.22 s before). Tests: `transcript-names.test.ts` (the B2-fold limit now
+  masked), `transcript-scan.test.ts`, `interview-facts.test.ts` through `scan`. Old code: clean.
+- **R7-SPLIT-WORDS**: both sides of the excerpt check are also read joined (`joined` in
+  `leaks.ts`): letters across a run of marks between them (`-`, `·`, `'`, `’`, `_`, `.`), a hyphen
+  and a line break, digit groups across `.` and `,` and a space before three digits; the index
+  (texts and streams) and the transcript walk read both. A bracketed run compares with the mask
+  tokens by its letters and digits alone (`[Per-son]`, `[Per son]`). The scan reads each reading
+  also with those marks dropped, and an identifier by a name's letters in a row across its runs
+  (`JoinedNames`, one trie per key: „jana-bei-spiel“, `2026-10-27-Muster-mann.facts.yaml`). Tests in
+  `interview-sources.test.ts`, `interview-facts.test.ts`, `transcript-scan.test.ts`. Old code:
+  passed.
+- **R7-DRAFT-JOIN**: a draft is read as a reader reads its BPMN (`draftStreams` in `as-told.ts`, as
+  `sheetStreams` for the sheet): a process's and a node's name with its documentation, each flow
+  as a chain of labels in flow order (its source's label, its name, its target's label, then on
+  along the first flow out of the target not yet taken, until 7 words beyond the flow's name or 16
+  flows), a message flow with its ends' labels; a run belongs to the first string of the agent's in
+  it. Pictures beside prepared transcripts too (`spec-bundle.test.ts` now also finds T3/T4's
+  „Wareneingang? Die Spedition schickt …“ across a name and its documentation). Tests in
+  `spec-as-told.test.ts`. Old code: bundled.
+- **R7-PROJECT-NAME**: the scan of a facts file also scans the project's name in
+  `analyzr-workspace.json` and lists that file in its record; `facts` requires the record of its
+  current bytes (`project.name` `not-scanned`), closes the name (`character`), checks it like a text
+  (contact data, mask token, excerpt) and writes the closed text on the sheet. Tests in
+  `interview-facts.test.ts` and `transcript-scan.test.ts`. Old code: written unchecked.
+- **R7-CONTACT-ASCII, R7-CONTACT-TIME**: closed readings in the gate (`contactReadings` and
+  `phoneIn` in `leaks.ts`; the shared check is unchanged): every candidate and sub-run through a
+  copy of `isPhone` without the id-label exemption (`Lieferant 0171 1234567` and `Beleg 0171
+  1234567 2026` are now numbers, P2); `. _ ' : , ;` and brackets between digits read as `-`, next to
+  a digit as a space; `(at)`, `[at]`, `{at}`, ` at `, ` @ `, `(dot)`, `[dot]`, `(punkt)`, ` dot `
+  and the blanks around `@` and around a dot between letters read for an e-mail address; every
+  separator read as a space for an IBAN. Each distinct reading is checked once, a span the shared
+  check claims is skipped; a test pins the copies of `LEADING_DATE` and `isPhone`. A mebibyte of
+  `1-1-1 ` takes about 0.8 s (25.4 s before). Old code: not found.
+- **R7-UNCHECKED-ARGS**: `plan` and `bundle` refuse `--scope`, `--strip` and `--exclude`, given or
+  stored for the system, and `--inventory` for drafts (`option`); beside prepared transcripts a
+  picture bundle's system (its words) and scope pass the closed alphabet, contact data, mask
+  tokens and excerpts; `facts` checks the file's name (`(file name)`, `-` and `_` as spaces) for
+  contact data and excerpts, and the scan's split-aware check reads its path for names. Tests in
+  `spec-bundle.test.ts` and `interview-facts.test.ts`. Old code: written.
+- **What was removed**: round 7's `phoneAmongGroups` with its 40 characters of label context, and
+  the one-way limit of the name keys. No earlier Unicode code became dead (`fold.ts` serves the
+  transcripts, the scan and the guide's notes), so nothing collapses.
+- **Skill texts**: interview-facts step 5 names the project's name in the scan and in `facts`,
+  `(file name)` and the joined readings, step 6 the strings read in a row and `option`;
+  integrate-landscape's `transcript-leak` paragraph the strings read in a row and the system and
+  scope; the German start prompt's item 4 the split words and „(at)“; `reference/interviews.md`
+  the same. Pinned in `interview-facts-skill.test.ts` and `texts.test.ts`.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves; no output pin moves (`FACTS_OUTPUTS`:
+  the golden project's name is written as before; `PREP_OUTPUTS`: the second key masks nothing more
+  in the golden transcripts; `GUIDE_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes (round 7 in brackets): `analyzr-interview.mjs` 322,751
+  (318,164), `analyzr-spec.mjs` 554,619 (547,406), `transcript-prep.mjs` 382,742, gzip -9 98,712
+  (377,267), the SKILL.md of interview-facts 27,770 (26,894) and of integrate-landscape 75,073
+  (74,794), `reference/interviews.md` 15,556 (14,822), the plugin 22 files and 2,795,295 bytes
+  (2,776,131); the other bundles and the notices unchanged.
+- **Left**: paraphrase and translation are not detected (the check compares words); the contact
+  heuristics work at the ASCII level (a number in words, „null eins sieben eins …“, passes); a
+  word split by a space („Zweier teams“) is two words; text in another script in the transcripts
+  is fine, since only the agent's text is closed; a picture bundle's system is not checked for
+  names (the bundle never reads the role file, D7, and a picture's specs are not name-scanned),
+  nor its inventory's strings; a flow chain follows the first branch out of a node only.
+
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.
 

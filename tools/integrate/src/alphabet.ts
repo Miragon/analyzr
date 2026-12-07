@@ -202,8 +202,15 @@ const SPELLED = /ae|oe|ue/g;
  * code point at a time, one pass for the spellings.
  */
 export function plainFold(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(NON_ASCII, plainCharacter)
-    .replace(SPELLED, (m) => m.charAt(0));
+  return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
+}
+
+/**
+ * {@link plainFold} without its last pass (the spellings `ae`, `oe`, `ue`): lower case and every
+ * letter without its diacritics, one code point at a time, so the text's pieces fold alike one
+ * after the other (`transcript/names.ts` walks a name's letters across the runs of a text and
+ * drops an `e` after `a`, `o` or `u` itself).
+ */
+export function unaccented(text: string): string {
+  return text.toLowerCase().replace(NON_ASCII, plainCharacter);
 }

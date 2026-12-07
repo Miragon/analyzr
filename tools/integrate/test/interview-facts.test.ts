@@ -202,7 +202,8 @@ describe('the golden facts', () => {
     const file = await placeFacts(w.ws, name, { scan: 'none' });
     // the real scan, from source, with the fixtures' role file: the goldens hold no name
     const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
-    expect(scan.json, scan.stdout + scan.stderr).toMatchObject({ clean: true, files: 1 });
+    // (the facts file and the workspace file: round 8)
+    expect(scan.json, scan.stdout + scan.stderr).toMatchObject({ clean: true, files: 2 });
     const r = await runFacts(w.ws, file);
     expect(r, r.stderr).toMatchObject({ code: 0, stderr: '' });
     const sheetFile = path.join(w.interviews, 'sheets', `${name}.md`);
@@ -1610,6 +1611,133 @@ describe('round 7 of the review of S6 step 4: the closed alphabet', () => {
       const r = await at(text);
       expect(codes(r.out), text).toEqual([`processes[1].steps[1].text ${code}`]);
       nothingWritten(r.w);
+    }
+  });
+});
+
+describe('round 8 of the review of S6 step 4', () => {
+  const STEP = 'text: Zählt zu zweit, eine Person zählt und eine notiert.';
+  const at = (text: string, options: Parameters<typeof check>[1] = {}) =>
+    check(swap(STEP, `text: ${JSON.stringify(text)}`), options);
+  // T12 of the golden transcript
+  const T12 = 'Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.';
+  /** Sets the project's name in the workspace file. */
+  const projectName = (name: string) => async (w: Workspace) => {
+    const file = path.join(w.ws, 'analyzr-workspace.json');
+    const value = JSON.parse(await readFile(file, 'utf8')) as { project: { name: string } };
+    value.project.name = name;
+    await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
+  };
+
+  it('refuses a copy of a segment with its words split by marks (R7-SPLIT-WORDS)', async () => {
+    for (const text of [
+      'Weicht eine Zäh-lung vom Be-stand im ERP ab, zäh-len wir den Platz.',
+      'Weicht eine Zäh·lung vom Be·stand im ERP ab, zäh·len wir den Platz.',
+      'Weicht eine Zäh_lung vom Be_stand im E.R.P. ab, zählen wir den Platz.',
+    ]) {
+      const r = await at(text);
+      expect(codes(r.out), text).toEqual(['processes[1].steps[1].text excerpt']);
+      nothingWritten(r.w);
+    }
+  });
+
+  it('refuses contact data with the separators people type, also after an id’s label (R7-CONTACT-ASCII)', async () => {
+    for (const text of [
+      'Rückruf unter 0171_1234567.',
+      'Rückruf unter Tel.0171.1234567.',
+      'Rückfrage an lager(at)beispiel.example.',
+      'Rückfrage an lager [at] beispiel [dot] example.',
+      'Der Lieferant 0171 1234567 meldet sich.',
+      'Überweisung an DE89.3704.0044.0532.0130.00.',
+    ]) {
+      const r = await at(text);
+      expect(codes(r.out), text).toEqual(['processes[1].steps[1].text contact-data']);
+      nothingWritten(r.w);
+    }
+  });
+
+  it('checks the project’s name the sheet writes as a text of the facts (R7-PROJECT-NAME)', async () => {
+    for (const [name, code] of [
+      ['Nordwind Ⅱ GmbH', 'character'],
+      ['Nordwind 0171 1234567', 'contact-data'],
+      ['Nordwind [Person]', 'mask-token'],
+      [T12, 'excerpt'],
+    ] as const) {
+      const r = await at('Zählt zu zweit.', { prepare: projectName(name) });
+      expect(codes(r.out), name).toEqual([`project.name ${code}`]);
+      expect(r.stdout).not.toContain(name);
+      nothingWritten(r.w);
+    }
+    // the name as checked on the sheet: NFC and the space separators as spaces
+    const r = await at('Zählt zu zweit.', { prepare: projectName('Nordwind Händel GmbH') });
+    expect(r.out.errors).toEqual([]);
+    const sheet = await readFile(path.join(r.w.ws, r.out.sheet?.path ?? ''), 'utf8');
+    expect(sheet).toContain('Nordwind Händel GmbH · ');
+  });
+
+  it('needs the record of a clean scan of the workspace file’s bytes (R7-PROJECT-NAME)', async () => {
+    const w = await factsWorkspace();
+    const file = await placeFacts(w.ws, GOLDEN);
+    await projectName('Nordwind Handel und Söhne GmbH')(w);
+    const r = await runFacts(w.ws, file);
+    expect(codes(r.out)).toEqual(['project.name not-scanned']);
+    expect(r.out.errors[0]?.message).toContain(
+      'run transcript-prep.mjs scan on the facts file again',
+    );
+    nothingWritten(w);
+    // the scan of the facts file scans it, and facts takes it
+    const scanned = await transcriptPrep(['scan', '--workspace', w.ws, file]);
+    expect(scanned.json, scanned.stdout + scanned.stderr).toMatchObject({ clean: true, files: 2 });
+    expect((await runFacts(w.ws, file)).out.errors).toEqual([]);
+  });
+
+  it('refuses a name the scan finds without its umlauts or split by a mark, in a text and in the project’s name (R7-NAME-DIACRITICS, R7-SPLIT-WORDS)', async () => {
+    const listName = async (ws: string) => {
+      const roles = path.join(ws, 'transcripts', 'roles.yaml');
+      await writeFile(
+        roles,
+        swap(
+          '  - { name: Jana Beispiel, role: Inventurleitung }\n',
+          '  - { name: Jana Beispiel, role: Inventurleitung }\n  - { name: Jürgen Müller, role: Spedition }\n',
+        )(await readFile(roles, 'utf8')),
+      );
+    };
+    const scanOf = async (text: string, prepare?: (w: Workspace) => Promise<void>) => {
+      const w = await factsWorkspace();
+      await listName(w.ws);
+      await prepare?.(w);
+      const file = await placeFacts(w.ws, GOLDEN, {
+        text: swap(STEP, `text: ${JSON.stringify(text)}`)(await goldenText()),
+        scan: 'none',
+      });
+      return (await transcriptPrep(['scan', '--workspace', w.ws, file])).json;
+    };
+    for (const text of [
+      'Rückfrage bei Herrn Muller.',
+      'Rückfrage bei Jurgen Muller.',
+      'Rückfrage bei Frau Bei-spiel.',
+      'Rückfrage bei Muster·mann.',
+    ]) {
+      expect(await scanOf(text), text).toMatchObject({ clean: false });
+    }
+    expect(await scanOf('Zählt zu zweit.')).toMatchObject({ clean: true });
+    expect(await scanOf('Zählt zu zweit.', projectName('Muller Logistik'))).toMatchObject({
+      clean: false,
+      findings: [{ file: 'analyzr-workspace.json', code: 'name' }],
+    });
+  });
+
+  it('checks the facts file’s name for contact data and excerpts (R7-UNCHECKED-ARGS)', async () => {
+    for (const [name, code] of [
+      ['2026-10-27-0171-1234567', 'contact-data'],
+      ['2026-10-27-lager_at_beispiel.example', 'contact-data'],
+      ['weicht-eine-zaehlung-vom-bestand-im-erp-ab', 'excerpt'],
+    ] as const) {
+      const w = await factsWorkspace({ transcripts: false });
+      const file = await placeFacts(w.ws, name, { text: await goldenText() });
+      const r = await runFacts(w.ws, file);
+      expect(codes(r.out), name).toEqual([`(file name) ${code}`]);
+      nothingWritten(w);
     }
   });
 });

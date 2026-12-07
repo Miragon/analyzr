@@ -30,7 +30,14 @@ import path from 'node:path';
 import { Lexer } from 'yaml';
 
 import { visibles } from '../fold.ts';
-import { isInsideResolved, resolvedBelow, resolvedPath } from '../guards.ts';
+import {
+  isInsideResolved,
+  MAX_WORKSPACE_FILE_BYTES,
+  projectNameOf,
+  resolvedBelow,
+  resolvedPath,
+  WORKSPACE_FILE,
+} from '../guards.ts';
 import { readScanRecord, SCAN_RECORD_NAME, scanRecordOf, type ScanRecord } from '../scan-record.ts';
 import { decodeUtf8, parseStrictYaml } from '../yaml.ts';
 
@@ -39,7 +46,14 @@ import { keyed } from './key.ts';
 import { namedCheck, type TermIndex } from './names.ts';
 import { Refusal } from './refusal.ts';
 import type { Roles } from './roles.ts';
-import { inFolder, INTERVIEWS, lexicalBelow, readHere, writeOwnFile } from './workspace.ts';
+import {
+  inFolder,
+  INTERVIEWS,
+  lexicalBelow,
+  readHere,
+  readOwnFile,
+  writeOwnFile,
+} from './workspace.ts';
 
 export { SCAN_FORMAT };
 
@@ -94,6 +108,13 @@ const OWN_IDS =
   /(?<![\p{L}\p{N}])src-[0-9a-f]{12}(?![\p{L}\p{N}])|#T[1-9]\d{0,4}(?![\p{L}\p{N}])/gu;
 
 /**
+ * The marks a reader reads a word across (round 8 of the review of step 4, R7-SPLIT-WORDS): a run
+ * of hyphens and dashes, middle dots, apostrophes, underscores and dots between two letters
+ * („Bei-spiel“, „Muster·mann“, „E-rika“, „Pro-jekt“).
+ */
+const SPLIT = /(?<=[\p{L}\p{M}])[-\u2010-\u2015\u00b7\u2027'’‘`´ʼ_.]+(?=\p{L})/gu;
+
+/**
  * The check of a role file's `index` (prose) and `roles` (identifiers, `namedCheck`). A string of
  * the agent's is read as a reader sees it (`../fold.ts` `visibles`): the invisible characters and
  * what the renderer drops (controls, U+FFFE, U+FFFF, lone surrogates; round 6, CTRL-RENDER) both
@@ -103,10 +124,15 @@ const OWN_IDS =
  * letters they show („Ｍｕｓｔｅｒｍａｎｎ“, „Muſtermann“; round 5; „ᴍᴜꜱᴛᴇʀᴍᴀɴɴ“ as its capitals,
  * round 6), and in NFC, as the masker reads the transcripts (a name the role file writes with a
  * compatibility character, „ǅ“, is found as written). The case stays: the matcher folds it itself
- * (`labels.ts` `nameKey`, `ẞ` as `ss`) and matches name parts with a capital.
+ * (`labels.ts` `nameKey`, `ẞ` as `ss`, and its second key `plainKey`, so „Muller“ is „Müller“;
+ * round 8) and matches name parts with a capital. Round 8 (R7-SPLIT-WORDS): each reading is also
+ * read with the marks of {@link SPLIT} between letters dropped, so a name split by a hyphen, a
+ * middle dot, an apostrophe, an underscore or a dot is the word a reader reads („Frau Bei-spiel“),
+ * and identifiers are matched by the names' letters in a row across their runs (`namedCheck`
+ * `joined`: „jana-bei-spiel“, „2026-10-27-Muster-mann.facts.yaml“).
  */
 export function nameCheck(index: TermIndex, roles: Roles): NameCheck {
-  const named = namedCheck(roles);
+  const named = namedCheck(roles, { joined: true });
   const holds = (reading: string): boolean => {
     const s = reading.replace(OWN_IDS, ' ');
     return index.find(s).length > 0 || identifiers(s).some(named);
@@ -115,6 +141,8 @@ export function nameCheck(index: TermIndex, roles: Roles): NameCheck {
     // („Kowal\u00adski“, „Kowal\u3164ski“ and „Ｋｏｗａｌｓｋｉ“ are „Kowalski“)
     for (const reading of new Set([...visibles(text), ...visibles(text, 'NFC')])) {
       if (holds(reading)) return true;
+      const joined = reading.replace(SPLIT, '');
+      if (joined !== reading && index.find(joined.replace(OWN_IDS, ' ')).length > 0) return true;
     }
     return false;
   };
@@ -313,7 +341,41 @@ export async function runScan(
     });
     if (done === null) throw new Refusal('not-found', `${run[0]?.rel ?? ''} does not exist`);
   }
+  // the project's name, which `facts` writes on the interviewee's sheet (round 8, R7-PROJECT-NAME)
+  if (list.some((f) => f.folder[0] === INTERVIEWS && f.folder[1] === 'facts')) {
+    scanWorkspaceFile(
+      await readOwnFile(
+        workspace,
+        [],
+        WORKSPACE_FILE,
+        MAX_WORKSPACE_FILE_BYTES,
+        WORKSPACE_FILE,
+        false,
+      ),
+      holds,
+      files,
+      findings,
+    );
+  }
   return { files, findings };
+}
+
+/**
+ * The scan of the workspace file with a facts file (round 8, R7-PROJECT-NAME): `facts` writes the
+ * project's name on the interviewee's sheet, and the agent writes that file, so its name is
+ * scanned like a text of the facts and the record lists the file with its sha256, which `facts`
+ * requires. A finding is `name`, or `unreadable` without a project's name.
+ */
+function scanWorkspaceFile(
+  read: { bytes: Uint8Array; sha256: string },
+  holds: NameCheck,
+  files: ScanResult['files'],
+  findings: Finding[],
+): void {
+  files.push({ path: WORKSPACE_FILE, sha256: read.sha256 });
+  const name = projectNameOf(read.bytes);
+  if (name === null) findings.push({ file: WORKSPACE_FILE, code: 'unreadable' });
+  else if (holds(name)) findings.push({ file: WORKSPACE_FILE, code: 'name' });
 }
 
 /** The scan of one file read (see {@link runScan}): its entry in `files`, a finding in `findings`. */

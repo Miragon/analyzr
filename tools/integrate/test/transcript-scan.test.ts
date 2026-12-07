@@ -220,7 +220,8 @@ describe('scan (the CLI)', () => {
   it('writes a record of the files and their sha256 when nothing is found', async () => {
     const { w, clean, specs } = await setup();
     const r = await scan(w, clean, specs);
-    expect(r, r.stderr).toMatchObject({ code: 0, json: { clean: true, files: 2 } });
+    // (with a facts file, the workspace file: its project's name is on the sheet; round 8)
+    expect(r, r.stderr).toMatchObject({ code: 0, json: { clean: true, files: 3 } });
     const record = String(r.json['record']);
     expect(path.dirname(record)).toBe(path.join(realpathSync(w.interviews), 'scans'));
     const content = await readFile(record, 'utf8');
@@ -240,6 +241,7 @@ describe('scan (the CLI)', () => {
     expect(parsed.files.map((f) => f.path)).toEqual([
       'interviews/facts/2026-10-27-lager.facts.yaml',
       'specs/2026-10-27-interview/inventur.spec.yaml',
+      'analyzr-workspace.json',
     ]);
     expect(content).toBe(scanRecord(parsed.files, FIXTURE_ROLES_HMAC).content);
     expect(path.basename(record)).toBe(scanRecord(parsed.files, FIXTURE_ROLES_HMAC).name);
@@ -269,7 +271,7 @@ describe('scan (the CLI)', () => {
     expect(r).toMatchObject({ code: 1 });
     expect(r.json).toEqual({
       clean: false,
-      files: 7,
+      files: 8,
       findings: [
         { file: 'interviews/facts/b.facts.yaml', code: 'name' },
         { file: 'interviews/facts/c.facts.yaml', code: 'unreadable' },
@@ -308,7 +310,7 @@ describe('scan (the CLI)', () => {
     const probe = await scan(w, path.join(facts, 'probe.facts.yaml'));
     expect(probe.json).toEqual({
       clean: false,
-      files: 1,
+      files: 2,
       findings: [{ file: 'interviews/facts/probe.facts.yaml', code: 'name' }],
     });
     expect(probe.stdout).not.toMatch(/k0\d|\[\d+\]|<key/u);
@@ -366,7 +368,7 @@ describe('scan (the CLI)', () => {
       kept,
       'steps:\n  - id: Process_Wareneingang\n    text: max. 3 Tage im Wareneingang, zum Beispiel\n    note: "Ware # geprüft"\n    block: |\n      # Raute im Block\n# zum Beispiel\n',
     );
-    expect((await scan(w, kept)).json).toMatchObject({ clean: true, files: 1 });
+    expect((await scan(w, kept)).json).toMatchObject({ clean: true, files: 2 });
   });
 
   it('names the role file’s entries it cannot see alone (`part-short`, `label-name-unclear`)', async () => {
@@ -429,7 +431,7 @@ describe('scan (the CLI)', () => {
       refused: 'link',
     });
     // a link inside a scanned folder is left out
-    expect((await scan(w, facts)).json).toMatchObject({ clean: true, files: 1 });
+    expect((await scan(w, facts)).json).toMatchObject({ clean: true, files: 2 });
     expect((await scan(w)).code).toBe(2);
     const bare = await transcriptWorkspace({ roles: false });
     await mkdir(path.join(bare.interviews, 'facts'), { recursive: true });
@@ -588,9 +590,10 @@ describe('scan (the CLI)', () => {
       expect(r.json, String(targets.length)).toMatchObject({ refused: 'too-large' });
     }
     await noRecord(w);
+    // (and the workspace file, scanned with any facts file: round 8)
     expect((await scan(w, ...files.slice(1))).json).toMatchObject({
       clean: true,
-      files: MAX_SCAN_FILES,
+      files: MAX_SCAN_FILES + 1,
     });
   });
 });
@@ -645,5 +648,114 @@ describe('names written with what the fold drops, as rendered, and in Latin look
       expect(found(text), text).toBe(true);
     }
     expect(found(`Rückfrage bei der ${smallCapitals('disposition')}.`)).toBe(false);
+  });
+});
+
+describe('names written without their diacritics or split by a mark (round 8)', () => {
+  const found = (text: string) => namesIn({ steps: [{ text }] }, holds);
+  const ROLES = `format: analyzr-roles/1
+speakers:
+  "Jürgen Müller":
+    role: Versand
+  "Bjørn Løvstad":
+    role: Einkauf
+  "Đorđe Đukić":
+    role: Disponent
+`;
+  const other = roles(ROLES);
+  const holdsOther = nameCheck(new TermIndex(buildTerms(other).terms), other);
+  const foundOther = (text: string) => namesIn({ steps: [{ text }] }, holdsOther);
+
+  it('is found without its umlauts or strokes, by the second key (R7-NAME-DIACRITICS)', () => {
+    for (const text of [
+      'Rückfrage bei Herrn Muller.',
+      'Rückfrage bei Jurgen Muller.',
+      'Rückfrage bei Bjorn Lovstad.',
+      'Rückfrage bei Herrn Lovstad.',
+      'Rückfrage bei Dorde Dukic.',
+      'task_jurgen_muller',
+      'BjornLovstad',
+    ]) {
+      expect(foundOther(text), text).toBe(true);
+    }
+    // the written forms stay found, other words stay clean
+    for (const text of ['Rückfrage bei Herrn Müller.', 'Rückfrage bei Herrn Mueller.']) {
+      expect(foundOther(text), text).toBe(true);
+    }
+    for (const text of ['Die Mulde ist voll.', 'Der Versand prüft.', 'Lovely day.']) {
+      expect(foundOther(text), text).toBe(false);
+    }
+  });
+
+  it('is found split by a hyphen, a middle dot, an apostrophe, an underscore or a dot (R7-SPLIT-WORDS)', () => {
+    for (const text of [
+      'Rückfrage bei Frau Bei-spiel.',
+      'Rückfrage bei Frau Bei·spiel.',
+      'Rückfrage bei Muster·mann.',
+      "Rückfrage bei Muster'mann.",
+      'Rückfrage bei Muster_mann.',
+      'Rückfrage bei Muster.mann.',
+      'Rückfrage bei Jana Bei-spiel.',
+      'jana-bei-spiel',
+      'task_muster_mann',
+      'specs/2026-10-27-Muster-mann/inventur.spec.yaml',
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+    for (const text of [
+      'Zum Bei-spiel die Rampe.',
+      'Die Lager-leitung prüft.',
+      'Zähl-liste_erstellen',
+    ]) {
+      expect(found(text), text).toBe(false);
+    }
+  });
+
+  it('is found in the facts file’s own name, and in the project’s name the sheet writes (R7-SPLIT-WORDS, R7-PROJECT-NAME)', async () => {
+    const w = await transcriptWorkspace();
+    const facts = path.join(w.interviews, 'facts');
+    await mkdir(facts, { recursive: true });
+    const body = 'format: analyzr-interview-facts/1\nprocesses: []\n';
+    const named = path.join(facts, '2026-10-27-Muster-mann.facts.yaml');
+    await writeFile(named, body);
+    const r = await transcriptPrep(['scan', '--workspace', w.ws, named]);
+    expect(r.json).toMatchObject({
+      clean: false,
+      findings: [
+        { file: 'interviews/facts/2026-10-27-Muster-mann.facts.yaml', code: 'name-in-file-name' },
+      ],
+    });
+    await rm(named);
+    const clean = path.join(facts, '2026-10-27-lager.facts.yaml');
+    await writeFile(clean, body);
+    const workspaceFile = path.join(w.ws, 'analyzr-workspace.json');
+    const original = await readFile(workspaceFile, 'utf8');
+    const project = (name: string) =>
+      writeFile(
+        workspaceFile,
+        original.replace(/"name": "[^"]*"/u, `"name": ${JSON.stringify(name)}`),
+      );
+    for (const name of ['Mustermann Logistik', 'Muster-mann Logistik', 'Bei·spiel GmbH']) {
+      await project(name);
+      const s = await transcriptPrep(['scan', '--workspace', w.ws, clean]);
+      expect(s.json, name).toMatchObject({
+        clean: false,
+        findings: [{ file: 'analyzr-workspace.json', code: 'name' }],
+      });
+    }
+    await project('Nordwind Handel GmbH');
+    const s = await transcriptPrep(['scan', '--workspace', w.ws, clean]);
+    expect(s.json).toMatchObject({ clean: true, files: 2 });
+    // a spec folder alone needs no workspace file in the record
+    const specs = path.join(w.ws, 'specs', 'x');
+    await mkdir(specs, { recursive: true });
+    await writeFile(
+      path.join(specs, 'inventur.spec.yaml'),
+      'format: analyzr-spec/1\nprocesses: []\n',
+    );
+    expect((await transcriptPrep(['scan', '--workspace', w.ws, specs])).json).toMatchObject({
+      clean: true,
+      files: 1,
+    });
   });
 });

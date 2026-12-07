@@ -510,7 +510,7 @@ export async function planSpecFolder(
   const scanned = await scanSpecs(target);
   await assertPlannable(scanned, target, workspace);
   const planned = planSpecs(keymap, scanned, options, folder);
-  assertAsTold(asToldPlanProblems(scanned.specs, options.system, planned.specs));
+  assertAsTold(asToldPlanProblems(scanned.specs, options.system, planned.specs, planned.plan));
   return { ...planned, scanned };
 }
 
@@ -637,6 +637,7 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
         workspace: options.workspace,
         system: options.system,
         planned: specs,
+        plan: { ...plan, inventory: options.inventory != null },
       }),
     );
     closed = true;
@@ -648,6 +649,7 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
       options.workspace,
       undefined,
       specs,
+      { system: options.system, scope: plan.scope },
     );
     if (leaks.problems.length > 0) {
       throw new SpecBundleError(

@@ -293,7 +293,8 @@ describe('the records of clean scans', () => {
     expect(await scannedFor(w.ws, FILE, sha)).toBe(false);
     // the real scan, from source, with the fixtures' role file
     const r = await transcriptPrep(['scan', '--workspace', w.ws, path.join(w.ws, FILE)]);
-    expect(r.json).toMatchObject({ clean: true, files: 1 });
+    // (the facts file and the workspace file, whose project's name the sheet writes: round 8)
+    expect(r.json).toMatchObject({ clean: true, files: 2 });
     expect(await scannedFor(w.ws, FILE, sha)).toBe(true);
     // stale: the file changed since
     await writeFile(path.join(w.ws, FILE), 'format: analyzr-interview-facts/1\n# more\n');
@@ -1144,4 +1145,124 @@ describe('the contact and mask checks of round 7 (R6-PHONE-ADJACENT, R6-SLASH-SP
     expect(holdsMaskToken('Rückfrage an [ Personal ]', tokens)).toBe(false);
     expect(holdsMaskToken('Rückfrage an [ die Person ]', tokens)).toBe(false);
   });
+});
+
+describe('the leak checks of round 8 (R7-SPLIT-WORDS, R7-CONTACT-ASCII, R7-CONTACT-TIME)', () => {
+  const SEGMENT = 'Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.';
+  const found = (text: string, segment = SEGMENT): string | undefined => {
+    const check = new ExcerptCheck([{ path: 'p', text }]);
+    check.visit(source([segment]));
+    return check.found.get('p');
+  };
+
+  it('reads a word split by a mark as the word a reader reads, on both sides (R7-SPLIT-WORDS)', () => {
+    for (const text of [
+      'Wir prü-fen die Wa-re direkt an der Ram-pe.',
+      'Wir prü·fen die Wa·re direkt an der Ram·pe.',
+      "Wir prü'fen die Wa’re direkt an der Ram_pe.",
+      'Wir prü.fen die Wa.re direkt an der Ram.pe.',
+    ]) {
+      expect(found(text), text).toBe('src-ab12#T1');
+    }
+    // a line break after the hyphen of a documentation
+    expect(found('Wir prü-\nfen die Ware direkt an der Ram-\n  pe.')).toBe('src-ab12#T1');
+    // the transcript splits, the text does not
+    expect(found(SEGMENT, 'Wir prü-fen die Wa·re di’rekt an der Ram_pe, noch bevor.')).toBe(
+      'src-ab12#T1',
+    );
+    // digit groups across `.`, `,` and a space before three digits
+    const money = 'Ab 25.000 Euro gibt die Leitung jede Korrektur frei.';
+    expect(found('Ab 25000 Euro gibt die Leitung jede Korrektur frei.', money)).toBe('src-ab12#T1');
+    expect(found('Ab 25 000 Euro gibt die Leitung jede Korrektur frei.', money)).toBe(
+      'src-ab12#T1',
+    );
+    // seven words stay seven, split or not
+    expect(found('Wir prü-fen die Wa-re direkt an der.')).toBeUndefined();
+  });
+
+  it('reads a mask token with marks or blanks inside its brackets (R7-SPLIT-WORDS)', () => {
+    const tokens = maskTokens([{ tokens: ['[Lagerleitung]'] }]);
+    for (const text of [
+      'Rückfrage an [Lager-leitung].',
+      'Rückfrage an [Lager leitung].',
+      'Rückfrage an [Per·son].',
+      'Rückfrage an [P e r s o n].',
+      'Rückfrage an [Tele_fon].',
+    ]) {
+      expect(holdsMaskToken(text, tokens), text).toBe(true);
+    }
+    for (const text of ['[ Personal ]', '[ die Person ]', '[Nummer 3]', '[optional]']) {
+      expect(holdsMaskToken(text, tokens), text).toBe(false);
+    }
+  });
+
+  it('finds contact data written with the separators people type, without the label exemption (R7-CONTACT-ASCII)', () => {
+    for (const [text, kind] of [
+      ['Tel.0171.1234567', 'phone'],
+      ['Telefon 0171_1234567', 'phone'],
+      ['Telefon 0171,1234567', 'phone'],
+      ['Telefon 0171;1234567', 'phone'],
+      ["Telefon 0171'123'45'67", 'phone'],
+      ['Telefon 0171:1234567', 'phone'],
+      ['Telefon [0171] 1234567', 'phone'],
+      ['Telefon {0171}1234567', 'phone'],
+      ['Lieferant 0171 1234567', 'phone'],
+      ['Beleg 0171 1234567', 'phone'],
+      ['Kontakt-ID: 0171 1234567', 'phone'],
+      ['lager(at)beispiel.example', 'email'],
+      ['lager [at] beispiel [dot] example', 'email'],
+      ['lager at beispiel.example', 'email'],
+      ['lager @ beispiel.example', 'email'],
+      ['lager@beispiel .example', 'email'],
+      ['IBAN DE89.3704.0044.0532.0130.00', 'iban'],
+      ['IBAN DE89_3704_0044_0532_0130_00', 'iban'],
+    ] as const) {
+      expect(contactDataIn(text), text).toEqual([kind]);
+    }
+    for (const text of [
+      'am 27.10.2026 um 8:15 Uhr',
+      'am 05.10.2026 um 8:15 Uhr',
+      '1.500,00 Euro, 25.000 Stück',
+      'Version 2.3.1 seit 2026',
+      'Regal 12, Fach 3; Ebene 4',
+      'Wir treffen uns at the dock.',
+      'Die Lieferung 2026–2027 kommt.',
+    ]) {
+      expect(contactDataIn(text), text).toEqual([]);
+    }
+  });
+
+  it('keeps the shared check’s leading date and phone number in its copy (R7-CONTACT-ASCII)', async () => {
+    /** The source of `const LEADING_DATE =` and of the body of `function isPhone` in `file`. */
+    const copied = async (file: string) => {
+      const text = await readFile(file, 'utf8');
+      const date = /const LEADING_DATE = (\/.+\/[a-z]*);/u.exec(text)?.[1];
+      const phone = /function isPhone\(candidate: string\): boolean \{\n[\s\S]*?\n\}\n/u.exec(
+        text,
+      )?.[0];
+      if (date === undefined || phone === undefined) throw new Error(`no copy in ${file}`);
+      return { date, phone };
+    };
+    expect(await copied(path.join(PACKAGE_ROOT, 'src/interview/leaks.ts'))).toEqual(
+      await copied(path.join(PACKAGE_ROOT, '../../packages/contracts/src/personal-data.ts')),
+    );
+  });
+
+  it('reads a mebibyte of digit groups and separators in linear time (R7-CONTACT-TIME, P3)', async () => {
+    const MB = 1_000_000;
+    const fill = (unit: string) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
+    // (each well under 2 s alone)
+    for (const unit of [
+      '1-1-1 ',
+      '0 ',
+      '0 1 5 ',
+      '1.',
+      '0_1,5;',
+      '(0 ',
+      'DE89 3704 ',
+      'a [at] b ',
+    ]) {
+      await within(10_000, () => contactDataIn(fill(unit)), JSON.stringify(unit));
+    }
+  }, 120_000);
 });

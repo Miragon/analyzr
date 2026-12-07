@@ -332,6 +332,29 @@ describe('the skill interview-facts', () => {
     );
   });
 
+  it('names what round 8 checks: the project’s and the file’s name, split words, the drafts read in a row, the options refused', () => {
+    const step5 = flat(section('Step 5: Scan and check'));
+    expect(step5).toContain(
+      "With a facts file it also scans the project's name in `analyzr-workspace.json`, which the summary names",
+    );
+    expect(step5).toContain(
+      "It needs the record of a clean scan of the file's current bytes and of `analyzr-workspace.json`",
+    );
+    expect(step5).toContain(
+      "the project's name (`project.name`) and the file's name (`(file name)`)",
+    );
+    expect(step5).toContain(
+      'a word split by a hyphen, dot, apostrophe or underscore, a name without its umlauts and contact data with other separators or `(at)` count as what they are',
+    );
+    const step6 = flat(section('Step 6: Drafts as told (optional)'));
+    expect(step6).toContain(
+      "also across a process's or node's name and documentation and the labels along a flow, read as one text",
+    );
+    expect(step6).toContain(
+      '`option`: plan and bundle the drafts without `--scope`, `--strip`, `--exclude` and `--inventory`',
+    );
+  });
+
   it('speaks German with „…“ quotes and „du“ to the consultant', () => {
     const german = [...body.matchAll(/„([^“]+)“/g)].map((m) => m[1]);
     expect(german.length).toBeGreaterThan(15);
@@ -355,6 +378,9 @@ describe('its Desktop start prompt', () => {
     expect(item4).toContain(
       'Schreib nur Buchstaben des lateinischen Alphabets (mit Umlauten und den üblichen Akzenten), Ziffern und gewöhnliche Satzzeichen; die Skripte weisen jedes andere Zeichen als `character` zurück und nennen die Stelle.',
     );
+    // what round 8 reads as well: split words, contact data written round about
+    expect(item4).toContain('(auch nicht mit Bindestrichen oder Punkten in den Wörtern)');
+    expect(item4).toContain('auch nicht umschrieben wie „(at)“');
   });
 
   it('takes the guide as text, never as a file, and names the facts file in ASCII (SPEC-2, SPEC-5)', async () => {

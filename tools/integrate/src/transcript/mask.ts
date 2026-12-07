@@ -70,7 +70,7 @@
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
 import { TOKENS } from './format.ts';
-import { nameKey } from './labels.ts';
+import { nameKey, plainKey } from './labels.ts';
 import { TermIndex, type Term } from './names.ts';
 import type { Roles, RolesProblem } from './roles.ts';
 
@@ -1238,6 +1238,8 @@ export class Masker {
   private readonly names: TermIndex;
   /** The words of every name (`nameKey`): taken into an e-mail address right after them. */
   private readonly nameWords: ReadonlySet<string>;
+  /** The same by their second key (`labels.ts` `plainKey`, round 8 of the review of step 4). */
+  private readonly plainWords: ReadonlySet<string>;
 
   /** `anyCase`: name parts match in any case (the role check, {@link roleNameProblems}). */
   constructor(terms: readonly Term[], options: { anyCase?: boolean } = {}) {
@@ -1248,6 +1250,7 @@ export class Masker {
     const names = terms.filter((t) => t.kind === 'names');
     this.names = new TermIndex(names, options);
     this.nameWords = new Set(names.flatMap((t) => t.words));
+    this.plainWords = new Set(names.flatMap((t) => t.plain));
   }
 
   /** The replacements of `text` (a turn's raw text), ordered by position, non-overlapping. */
@@ -1317,7 +1320,8 @@ export class Masker {
         while (begin > 0 && /[\p{L}\p{M}'’‘`´]/u.test(text.charAt(begin - 1))) begin--;
         if (begin === end || /[\p{N}_]/u.test(text.charAt(begin - 1))) break;
         if (covered.subarray(begin, end).includes(1)) break;
-        if (!this.nameWords.has(nameKey(text.slice(begin, end)))) break;
+        const word = text.slice(begin, end);
+        if (!this.nameWords.has(nameKey(word)) && !this.plainWords.has(plainKey(word))) break;
         covered.fill(1, begin, email.start);
         email.start = begin;
       }

@@ -3,7 +3,10 @@
  * and `scan` looks for (§3.7), with one matcher for both, so what `prep` masks is what `scan`
  * finds. Whole words only (Unicode word boundaries), each word in one term at most, the longest
  * term first. Words compare by `labels.ts` `nameKey`: case, apostrophes (’ and '), the umlauts
- * and ß against their transliterations (ü and ue, ß and ss) and accents do not count.
+ * and ß against their transliterations (ü and ue, ß and ss) and accents do not count; and since
+ * round 8 of the review of step 4 also by `plainKey`, so a name written with its diacritics
+ * dropped is the same name („Muller“ and „Müller“, „Bjorn Lovstad“ and „Bjørn Løvstad“, „Dorde“
+ * and „Đorđe“): a word matches when either key is equal.
  *
  * - **Full terms**, case-insensitive: a speaker's label of two words or more and its names as
  *   people say them (`labels.ts` `labelNames`: „Erika Mustermann“ of „Erika Mustermann (Nordwind
@@ -39,6 +42,8 @@
  *
  * Pure, no I/O.
  */
+import { unaccented } from '../alphabet.ts';
+
 import {
   allCaps,
   cleanLabel,
@@ -51,6 +56,7 @@ import {
   nameCased,
   nameKey,
   ORG_WORDS,
+  plainKey,
   PARTICLES,
   PLACE_WORDS,
   ROOM_WORDS,
@@ -66,6 +72,8 @@ export type TermKind = 'names' | 'literal';
 export interface Term {
   /** The words as compared (`nameKey`). */
   words: string[];
+  /** The words by their second key (`labels.ts` `plainKey`, round 8): either key matches. */
+  plain: string[];
   /** Per gap between two words: `null` for spaces and hyphens, else the separator as written. */
   gaps: (string | null)[];
   /** `ci`: in any case; `cs`: one word written with a capital (`labels.ts` `nameCased`). */
@@ -108,6 +116,7 @@ function fullTerm(text: string, token: string, kind: TermKind, entry: string): T
   const tail = /^[)\]]*/u.exec(text.slice((words.at(-1) as Word).end))?.[0] ?? '';
   return {
     words: words.map((w) => nameKey(w.value)),
+    plain: words.map((w) => plainKey(w.value)),
     gaps,
     mode: 'ci',
     tail,
@@ -126,6 +135,7 @@ const signature = (t: Term): string =>
 
 const partTerm = (part: string, given: boolean, token: string, entry: string): Term => ({
   words: [nameKey(part)],
+  plain: [plainKey(part)],
   gaps: [],
   mode: 'cs',
   tail: '',
@@ -262,15 +272,23 @@ export function buildTerms(roles: Roles, text = ''): { terms: Term[]; warnings: 
       for (const e of known.entries) warn('part-shared', e);
     }
   }
-  // the text's words by key, once (a transcript may hold many words, a role file many parts)
+  // the text's words by key, once (a transcript may hold many words, a role file many parts);
+  // a word whose second key is a part's (`plainKey`, round 8) counts for that part too
   const textWords = text === '' ? [] : wordsOf(text);
+  const byPlain = new Map<string, string[]>();
+  for (const [key, t] of byWord) {
+    const plain = t.plain[0] ?? '';
+    byPlain.set(plain, [...(byPlain.get(plain) ?? []), key]);
+  }
   const byKey = new Map<string, number[]>();
   textWords.forEach((w, i) => {
-    const key = nameKey(w.value);
-    if (!byWord.has(key)) return;
-    const list = byKey.get(key) ?? [];
-    list.push(i);
-    byKey.set(key, list);
+    const own = nameKey(w.value);
+    for (const key of new Set([own, ...(byPlain.get(plainKey(w.value)) ?? [])])) {
+      if (!byWord.has(key)) continue;
+      const list = byKey.get(key) ?? [];
+      list.push(i);
+      byKey.set(key, list);
+    }
   });
   for (const [key, t] of byWord) {
     terms.push(t);
@@ -654,6 +672,28 @@ export interface Found {
 }
 
 /** `key` (a `nameKey`) without a genitive ending (`s`, `'s`), or `null` without one. */
+/**
+ * A key function remembered per distinct word (bounded: cleared at {@link MEMO_SIZE} entries), so
+ * a word a text repeats („a/a/a/…“ of a deep path, the „und“ of a transcript) is folded once.
+ */
+function memo(fn: (word: string) => string): (word: string) => string {
+  let cache = new Map<string, string>();
+  return (word) => {
+    let key = cache.get(word);
+    if (key === undefined) {
+      key = fn(word);
+      if (cache.size >= MEMO_SIZE) cache = new Map();
+      cache.set(word, key);
+    }
+    return key;
+  };
+}
+/** The most words {@link memo} remembers. */
+const MEMO_SIZE = 1 << 16;
+const nameKeyOf = memo(nameKey);
+const plainKeyOf = memo(plainKey);
+const unaccentedOf = memo(unaccented);
+
 function withoutGenitive(key: string): string | null {
   if (key.endsWith("'s")) return key.slice(0, -2);
   if (key.length > 1 && key.endsWith('s')) return key.slice(0, -1);
@@ -674,10 +714,12 @@ export class TermIndex {
     this.anyCase = options.anyCase === true;
     terms.forEach((t, i) => this.order.set(t, i));
     for (const t of terms) {
-      const key = t.words[0] ?? '';
-      const list = this.byFirst.get(key) ?? [];
-      list.push(t);
-      this.byFirst.set(key, list);
+      // (by both keys of its first word: a word of the text is looked up by both)
+      for (const key of new Set([t.words[0] ?? '', t.plain[0] ?? ''])) {
+        const list = this.byFirst.get(key) ?? [];
+        list.push(t);
+        this.byFirst.set(key, list);
+      }
     }
   }
 
@@ -690,12 +732,20 @@ export class TermIndex {
     const words = wordsOf(text);
     const candidates: Found[] = [];
     words.forEach((w, i) => {
-      const key = nameKey(w.value);
-      const keys = [key];
-      const base = withoutGenitive(key);
-      if (base !== null) keys.push(base);
-      for (const k of keys) {
-        for (const t of this.byFirst.get(k) ?? []) {
+      const own = nameKeyOf(w.value);
+      const plain = plainKeyOf(w.value);
+      const lists: Term[][] = [];
+      for (const key of [own, withoutGenitive(own), plain, withoutGenitive(plain)]) {
+        const list = key === null ? undefined : this.byFirst.get(key);
+        if (list !== undefined && !lists.includes(list)) lists.push(list);
+      }
+      if (lists.length === 0) return;
+      // (a term listed under both keys of the word is tried once)
+      const tried = new Set<Term>();
+      for (const list of lists) {
+        for (const t of list) {
+          if (tried.has(t)) continue;
+          tried.add(t);
           const end = this.matchAt(t, text, words, i);
           if (end === null) continue;
           if (t.part && nounAt(t, text, words, i)) continue;
@@ -722,8 +772,12 @@ export class TermIndex {
   }
 
   private wordMatches(t: Term, k: number, value: string, last: boolean): boolean {
-    const key = nameKey(value);
-    const same = key === t.words[k] || (last && withoutGenitive(key) === t.words[k]);
+    const key = nameKeyOf(value);
+    const plain = plainKeyOf(value);
+    const same =
+      key === t.words[k] ||
+      plain === t.plain[k] ||
+      (last && (withoutGenitive(key) === t.words[k] || withoutGenitive(plain) === t.plain[k]));
     return same && (t.mode === 'ci' || this.anyCase || nameCased(value));
   }
 
@@ -746,9 +800,9 @@ export class TermIndex {
   }
 }
 
-/** The letter runs of `text` by `nameKey` (`2026-10-27-erika_mustermann.vtt` → erika, mustermann, vtt). */
-const letterRuns = (text: string): string[] =>
-  [...cleanLabel(text).matchAll(/[\p{L}\p{M}]+/gu)].map((m) => nameKey(m[0]));
+/** The letter runs of `text` as written (`2026-10-27-erika_mustermann.vtt` → erika, mustermann, vtt). */
+const rawRuns = (text: string): string[] =>
+  [...cleanLabel(text).matchAll(/[\p{L}\p{M}]+/gu)].map((m) => m[0]);
 
 /** Words of a label that name no person alone (by `nameKey`): titles, particles, a meeting tool's, an organisation's word, a room or a place. */
 const NO_NAME_KEYS: ReadonlySet<string> = new Set(
@@ -756,6 +810,79 @@ const NO_NAME_KEYS: ReadonlySet<string> = new Set(
     (w) => nameKey(w),
   ),
 );
+
+/** A node of {@link JoinedNames}' trie: the next letters, and whether a name ends here. */
+interface TrieNode {
+  next: Map<string, TrieNode>;
+  end: boolean;
+}
+
+/**
+ * The names' letters in a row, read across the run boundaries of a text (round 8 of the review
+ * of step 4, R7-SPLIT-WORDS): a name of the role file matches consecutive letter runs of the text
+ * whose letters in a row are the name's letters in a row (its words joined, also with a genitive
+ * `s`), starting at a run's start and ending at a run's end, whatever splits them: „Muster-mann“,
+ * „Muster.mann“ and „2026-10-27-Muster-mann.facts.yaml“ for „Mustermann“, „jana-bei-spiel“ and
+ * „janabeispiel“ for „Jana Beispiel“. Two tries, one per key: `nameKey` (a run's key is its
+ * letters' keys in a row, so the runs' keys are walked one after the other) and `plainKey`, whose
+ * spellings `ae`, `oe`, `ue` are read across the boundaries too (an `e` after `a`, `o` or `u` is
+ * dropped as {@link plainFold}'s pass drops it). Linear in the text for a role file: from each
+ * run the walk follows the trie, at most the longest name's letters.
+ */
+class JoinedNames {
+  private readonly byKey: TrieNode = { next: new Map(), end: false };
+  private readonly byPlain: TrieNode = { next: new Map(), end: false };
+
+  /** Adds a name by its runs as written. */
+  add(runs: readonly string[]): void {
+    const insert = (root: TrieNode, letters: string) => {
+      for (const word of [letters, `${letters}s`]) {
+        let node = root;
+        for (const c of word) {
+          let next = node.next.get(c);
+          if (next === undefined) {
+            next = { next: new Map(), end: false };
+            node.next.set(c, next);
+          }
+          node = next;
+        }
+        node.end = true;
+      }
+    };
+    insert(this.byKey, runs.map((r) => nameKey(r)).join(''));
+    insert(this.byPlain, plainKey(runs.join('')));
+  }
+
+  /** Whether consecutive runs of `runs` (as written) spell a name, by either key. */
+  holds(runs: readonly string[], keys: readonly string[]): boolean {
+    if (this.byKey.next.size === 0) return false;
+    const plain = runs.map(unaccentedOf);
+    for (let i = 0; i < runs.length; i++) {
+      if (this.walk(this.byKey, keys, i, false) || this.walk(this.byPlain, plain, i, true)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The walk from run `i` (`spelled`: an `e` after `a`, `o` or `u` dropped across the runs). */
+  private walk(root: TrieNode, runs: readonly string[], i: number, spelled: boolean): boolean {
+    let node: TrieNode | undefined = root;
+    let previous = '';
+    for (let j = i; j < runs.length; j++) {
+      for (const c of runs[j] as string) {
+        const dropped =
+          spelled && c === 'e' && (previous === 'a' || previous === 'o' || previous === 'u');
+        previous = c;
+        if (dropped) continue;
+        node = node.next.get(c);
+        if (node === undefined) return false;
+      }
+      if (node.end) return true;
+    }
+    return false;
+  }
+}
 
 /**
  * The check whether a text (a file name, a path below `transcripts/` or `interviews/facts/`, an
@@ -765,63 +892,89 @@ const NO_NAME_KEYS: ReadonlySet<string> = new Set(
  * (of an entry with parts) and its spellings, a label of one word that is its own name part
  * (`labels.ts` `isOneWordName`: „Max“, not „Interview“ or „Lager“), every `names` entry, its
  * names and parts, and every `mask` literal; a label's runs that name no person alone („Sprecher
- * 1“) count for nothing. Runs compare by `nameKey`, each also with a genitive `s`
- * („erikas-notizen“), in the text as written and split where the case changes
- * („ErikaMustermann“, „ERIKAMustermann“) (`name-in-file-name`, `scan`).
+ * 1“) count for nothing. Runs compare by `nameKey` and, since round 8 of the review of step 4, by
+ * `plainKey` (a name written with its diacritics dropped, „bjorn-lovstad“), each also with a
+ * genitive `s` („erikas-notizen“), in the text as written and split where the case changes
+ * („ErikaMustermann“, „ERIKAMustermann“) (`name-in-file-name`, `scan`). With `joined` (the scan's
+ * reading of what an agent wrote) a name also matches its letters in a row across the runs
+ * ({@link JoinedNames}: „Muster-mann“, „jana-bei-spiel“).
  * Linear in the text (the names are indexed by their first run).
  */
-export function namedCheck(roles: Roles): (text: string) => boolean {
+export function namedCheck(
+  roles: Roles,
+  options: { joined?: boolean } = {},
+): (text: string) => boolean {
   const roleWords = roleWordsOf(roles);
   const byFirst = new Map<string, string[][]>();
-  /** A name's runs; a label's (not `explicit`) only when one of them may be a name. */
-  const push = (runs: string[], explicit: boolean) => {
-    const head = runs[0];
-    if (head === undefined) return;
-    if (!explicit && runs.every((r) => r.length < 2 || NO_NAME_KEYS.has(r))) return;
-    const list = byFirst.get(head) ?? [];
+  const byFirstPlain = new Map<string, string[][]>();
+  const joined = options.joined === true ? new JoinedNames() : null;
+  const index = (map: Map<string, string[][]>, runs: string[]) => {
+    const head = runs[0] as string;
+    const list = map.get(head) ?? [];
     list.push(runs);
-    byFirst.set(head, list);
+    map.set(head, list);
+  };
+  /** A name's runs (as written); a label's (not `explicit`) only when one of them may be a name. */
+  const push = (raw: string[], explicit: boolean) => {
+    if (raw.length === 0) return;
+    const runs = raw.map((r) => nameKey(r));
+    if (!explicit && runs.every((r) => r.length < 2 || NO_NAME_KEYS.has(r))) return;
+    index(byFirst, runs);
+    index(
+      byFirstPlain,
+      raw.map((r) => plainKey(r)),
+    );
+    joined?.add(raw);
   };
   const add = (name: string, parts: boolean) => {
     const found = labelNames(name, roleWords);
     for (const n of found.names) {
       for (const form of new Set([n.text, n.spoken])) {
-        const runs = letterRuns(form);
+        const runs = rawRuns(form);
         if (runs.length >= 2) push(runs, false);
       }
     }
-    if (parts) for (const p of found.parts) push(letterRuns(p.part), false);
+    if (parts) for (const p of found.parts) push(rawRuns(p.part), false);
   };
   for (const s of roles.speakers) {
     if (wordsOf(s.label).length > 1) {
-      push(letterRuns(s.label), false);
+      push(rawRuns(s.label), false);
       add(s.label, s.parts);
     } else if (s.parts && isOneWordName(s.label)) {
-      push(letterRuns(s.label), false);
+      push(rawRuns(s.label), false);
     }
-    for (const n of s.names) push(letterRuns(n), true);
+    for (const n of s.names) push(rawRuns(n), true);
   }
   for (const n of roles.names) {
-    push(letterRuns(n.name), true);
+    push(rawRuns(n.name), true);
     if (wordsOf(n.name).length > 1) add(n.name, n.parts);
   }
-  for (const m of roles.mask) push(letterRuns(m.text), true);
-  const holds = (runs: readonly string[]): boolean =>
+  for (const m of roles.mask) push(rawRuns(m.text), true);
+  const holdsIn = (map: Map<string, string[][]>, runs: readonly string[]): boolean =>
     runs.some((r, i) =>
       (r.length > 1 && r.endsWith('s') ? [r, r.slice(0, -1)] : [r]).some((key) =>
-        (byFirst.get(key) ?? []).some((seq) =>
+        (map.get(key) ?? []).some((seq) =>
           seq.every((w, k) => runs[i + k] === w || runs[i + k] === `${w}s`),
         ),
       ),
     );
-  return (text) =>
-    byFirst.size > 0 &&
-    (holds(letterRuns(text)) ||
-      holds(
-        letterRuns(
-          text.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2'),
-        ),
-      ));
+  const holds = (raw: readonly string[]): boolean => {
+    const keys = raw.map(nameKeyOf);
+    return (
+      holdsIn(byFirst, keys) ||
+      holdsIn(byFirstPlain, raw.map(plainKeyOf)) ||
+      (joined !== null && joined.holds(raw, keys))
+    );
+  };
+  return (text) => {
+    if (byFirst.size === 0) return false;
+    if (holds(rawRuns(text))) return true;
+    // (split where the case changes, when it does)
+    const split = text
+      .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+      .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2');
+    return split !== text && holds(rawRuns(split));
+  };
 }
 
 /** Whether `text` holds a name or a literal of `roles` ({@link namedCheck}, for one text). */
