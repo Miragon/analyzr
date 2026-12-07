@@ -60,8 +60,8 @@ importers:
         specifier: 2.4.0
         version: 2.4.0
       zod:
-        specifier: 4.6.5
-        version: 4.6.5
+        specifier: 4.6.6
+        version: 4.6.6
 
   apps/cli:
     dependencies:
@@ -119,10 +119,10 @@ importers:
         version: 2.1.11(hono@4.13.23)
       '@hono/zod-openapi':
         specifier: 1.6.3
-        version: 1.6.3(hono@4.13.23)(zod@4.6.5)
+        version: 1.6.3(hono@4.13.23)(zod@4.6.6)
       '@miragon/value-chain-schema-model':
         specifier: 0.7.3
-        version: 0.7.3(zod@4.6.5)
+        version: 0.7.3(zod@4.6.6)
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
@@ -136,8 +136,8 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
       zod:
-        specifier: 4.6.5
-        version: 4.6.5
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@analyzr/agent-sim':
         specifier: workspace:0.0.0
@@ -180,10 +180,10 @@ importers:
         version: 5.3.0
       '@miragon/value-chain-renderer':
         specifier: 0.11.1
-        version: 0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.5)
+        version: 0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
       '@miragon/value-chain-schema-model':
         specifier: 0.7.3
-        version: 0.7.3(zod@4.6.5)
+        version: 0.7.3(zod@4.6.7)
       '@tanstack/react-query':
         specifier: 5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
@@ -271,7 +271,7 @@ importers:
         version: link:../../packages/relations
       '@miragon/value-chain-schema-model':
         specifier: 0.7.3
-        version: 0.7.3(zod@4.6.5)
+        version: 0.7.3(zod@4.6.6)
       bpmn-moddle:
         specifier: 10.3.1
         version: 10.3.1
@@ -294,8 +294,8 @@ importers:
         specifier: 2.0.0
         version: 2.0.0(moddle@8.2.1)
       zod:
-        specifier: 4.6.5
-        version: 4.6.5
+        specifier: 4.6.6
+        version: 4.6.6
 
   packages/bpmn-facts:
     dependencies:
@@ -330,10 +330,10 @@ importers:
     dependencies:
       '@asteasolutions/zod-to-openapi':
         specifier: 9.1.0
-        version: 9.1.0(zod@4.6.5)
+        version: 9.1.0(zod@4.6.6)
       zod:
-        specifier: 4.6.5
-        version: 4.6.5
+        specifier: 4.6.6
+        version: 4.6.6
 
   packages/procedures: {}
 
@@ -4925,6 +4925,12 @@ packages:
   zod@4.6.5:
     resolution: {integrity: sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q==}
 
+  zod@4.6.6:
+    resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
+
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@asamuzakjp/css-color@7.1.3':
@@ -4942,10 +4948,10 @@ snapshots:
       is-potential-custom-element-name: 1.0.1
       lru-cache: 11.5.3
 
-  '@asteasolutions/zod-to-openapi@9.1.0(zod@4.6.5)':
+  '@asteasolutions/zod-to-openapi@9.1.0(zod@4.6.6)':
     dependencies:
       openapi3-ts: 4.6.1
-      zod: 4.6.5
+      zod: 4.6.6
 
   '@babel/code-frame@7.29.7':
     dependencies:
@@ -5605,18 +5611,18 @@ snapshots:
     dependencies:
       hono: 4.13.23
 
-  '@hono/zod-openapi@1.6.3(hono@4.13.23)(zod@4.6.5)':
+  '@hono/zod-openapi@1.6.3(hono@4.13.23)(zod@4.6.6)':
     dependencies:
-      '@asteasolutions/zod-to-openapi': 9.1.0(zod@4.6.5)
-      '@hono/zod-validator': 0.9.1(hono@4.13.23)(zod@4.6.5)
+      '@asteasolutions/zod-to-openapi': 9.1.0(zod@4.6.6)
+      '@hono/zod-validator': 0.9.1(hono@4.13.23)(zod@4.6.6)
       hono: 4.13.23
       openapi3-ts: 4.6.1
-      zod: 4.6.5
+      zod: 4.6.6
 
-  '@hono/zod-validator@0.9.1(hono@4.13.23)(zod@4.6.5)':
+  '@hono/zod-validator@0.9.1(hono@4.13.23)(zod@4.6.6)':
     dependencies:
       hono: 4.13.23
-      zod: 4.6.5
+      zod: 4.6.6
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -5696,19 +5702,23 @@ snapshots:
 
   '@miragon/modeler-api@2.0.0': {}
 
-  '@miragon/value-chain-renderer@0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.5)':
+  '@miragon/value-chain-renderer@0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
     dependencies:
       '@miragon/modeler-api': 2.0.0
-      '@miragon/value-chain-schema-model': 0.7.3(zod@4.6.5)
+      '@miragon/value-chain-schema-model': 0.7.3(zod@4.6.7)
       diagram-js: 15.30.1
       diagram-js-direct-editing: 3.6.0(diagram-js@15.30.1)
       didi: 12.0.0
       tiny-svg: 4.1.4
-      zod: 4.6.5
+      zod: 4.6.7
 
-  '@miragon/value-chain-schema-model@0.7.3(zod@4.6.5)':
+  '@miragon/value-chain-schema-model@0.7.3(zod@4.6.6)':
     dependencies:
-      zod: 4.6.5
+      zod: 4.6.6
+
+  '@miragon/value-chain-schema-model@0.7.3(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
 
   '@modelcontextprotocol/client@2.4.0':
     dependencies:
@@ -5718,16 +5728,16 @@ snapshots:
       eventsource-parser: 3.1.1
       jose: 6.2.12
       pkce-challenge: 5.0.1
-      zod: 4.6.5
+      zod: 4.6.6
 
   '@modelcontextprotocol/core@2.4.0':
     dependencies:
-      zod: 4.6.5
+      zod: 4.6.6
 
   '@modelcontextprotocol/server@2.4.0':
     dependencies:
       '@modelcontextprotocol/core': 2.4.0
-      zod: 4.6.5
+      zod: 4.6.6
 
   '@napi-rs/wasm-runtime@1.2.6(@emnapi/core@2.0.0-beta.2)(@emnapi/runtime@2.0.0-beta.2)':
     dependencies:
@@ -6651,7 +6661,7 @@ snapshots:
       tsconfig-paths: 4.2.0
       type-fest: 4.41.0
       undici: 7.30.5
-      zod: 4.6.5
+      zod: 4.6.6
     transitivePeerDependencies:
       - supports-color
 
@@ -8806,7 +8816,7 @@ snapshots:
       tsconfig-paths: 4.2.0
       undici: 7.30.5
       validate-npm-package-name: 7.0.2
-      zod: 4.6.5
+      zod: 4.6.6
     transitivePeerDependencies:
       - babel-plugin-macros
       - supports-color
@@ -9271,3 +9281,7 @@ snapshots:
       zod: 4.6.5
 
   zod@4.6.5: {}
+
+  zod@4.6.6: {}
+
+  zod@4.6.7: {}
