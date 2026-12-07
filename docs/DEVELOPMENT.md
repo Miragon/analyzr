@@ -301,7 +301,7 @@ claude plugin install analyzr@analyzr
 
 `--plugin-dir` and a marketplace added from a local checkout load the plugin's current files at
 every session start. An install from a Git-hosted marketplace (`claude plugin marketplace add
-Miragon/analyzr`, which needs access to the repository while it is private) is a cached copy that stays at its version until a new procedure
+Miragon/analyzr`) is a cached copy that stays at its version until a new procedure
 version is released; then `claude plugin marketplace update analyzr && claude plugin update
 analyzr@analyzr` (and a new session).
 
@@ -5950,9 +5950,11 @@ decision 20): builds and starts `docker/compose.demo.yaml` (the seed runs in the
 fails here first), checks that the runtime image has no `eval/`, CLI or agent and only the seed
 in `/opt/analyzr-demo`, runs `analyzr-demo check`, restarts the container and checks again. Actions are
 pinned to commit SHAs. Its three jobs, "Typecheck, lint, test", "Docker image and compose
-stack" and "Read-only demo image", become the required status checks once the owner sets the
-ruleset for `main` (CONCEPT §9; rulesets require checks by job name, and a job appears in the
-ruleset's picker only after it has run once).
+stack" and "Read-only demo image", are the required status checks of the ruleset `main` (HANDOFF
+decision 32 (1); rulesets require checks by job name, and a job appears in the ruleset's picker
+only after it has run once). When a large pull request is opened and CI does not start (only
+CodeQL appears), close the pull request and reopen it; a `workflow_dispatch` run does not count
+as the pull request's required check.
 
 `.github/workflows/demo-deploy.yml` deploys the demo to Fly.io on pushes to `main` that
 touch `apps/`, `packages/`, `eval/corpus/`, `eval/value-chains/`, `docker/`, the root package
