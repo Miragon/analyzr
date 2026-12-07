@@ -1,14 +1,30 @@
 // Renders the placement part of eval:replay (eval/reports/replay.md, after the
 // relations sections) and its console lines. Deterministic: no timestamps,
-// stable order. A holdout recording shows aggregate numbers only: its score
-// carries no items and no small tags (placements-replay.ts), and this module
-// renders no per-item list for it.
+// stable order. A recording on a holdout landscape and its live gate are
+// rendered from their headline views only (holdout.ts), and a holdout
+// landscape has no baseline rows.
 import { BASELINE_PREFIX } from '@analyzr/relations';
 
 import { renderPlacementWhatIf, type PlacementWhatIf } from './auto-accept-whatif.ts';
+import {
+  HOLDOUT_ROWS_NOTE,
+  LIVE_GATE_HOLDOUT_NOTE,
+  PLACEMENT_REPLAY_HEADLINES,
+  RATIOS_HOLDOUT_NOTE,
+  formatBucket,
+  headlineTable,
+  headlineText,
+  isHoldout,
+  liveGateHoldoutView,
+  placementReplayHoldoutView,
+  viewOf,
+  type LiveGateHoldoutView,
+  type PlacementReplayHoldoutView,
+  type WhatIfHoldoutView,
+} from './holdout.ts';
 import { MIN_LIVE_RUNS, SIM_AGENT, gateLabel } from './live-gate.ts';
 import { PLACEMENT_RECALL_MARGIN, type PlacementLiveGate } from './placement-live-gate.ts';
-import { HOLDOUT_MIN_GROUP, type ScoredItem } from './placements-score.ts';
+import type { ScoredItem } from './placements-score.ts';
 import type {
   MissedProcess,
   PlacementBaselines,
@@ -19,10 +35,26 @@ import type {
 import { HIGH_CONFIDENCE } from './replay-score.ts';
 import { formatRatio } from './score.ts';
 
-/** The placement part of the replay report (`replay.json` key `placements`). */
+/** The placement part of the replay report: the full scores and gates. */
 export interface PlacementReplayReport extends PlacementReplay {
   /** The placement live gate of every procedure version, landscape and declared model with live runs. */
   liveGate: PlacementLiveGate[];
+}
+
+/** `replay.json` key `placements`: a holdout recording and gate as their views, no holdout baseline rows. */
+export interface PlacementReplayReportView {
+  recordings: Array<PlacementReplayScore | PlacementReplayHoldoutView>;
+  baselines: PlacementBaselines[];
+  liveGate: Array<PlacementLiveGate | LiveGateHoldoutView>;
+}
+
+/** The placement part as written and printed ({@link PlacementReplayReportView}). */
+export function placementReplayView(r: PlacementReplayReport): PlacementReplayReportView {
+  return {
+    recordings: r.recordings.map((s) => viewOf(s, placementReplayHoldoutView)),
+    baselines: r.baselines.filter((b) => b.split !== 'holdout'),
+    liveGate: r.liveGate.map((g) => viewOf(g, liveGateHoldoutView)),
+  };
 }
 
 const cell = (s: string | number): string => String(s).replaceAll('|', '\\|');
@@ -43,12 +75,19 @@ const counts = (r: Record<string, number>): string =>
 /** `1 task`, `2 tasks`. */
 const tasks = (n: number, what = 'task'): string => `${n} ${what}${n === 1 ? '' : 's'}`;
 
-function title(s: PlacementReplayScore): string {
+function title(s: Pick<PlacementReplayScore, 'procedure' | 'agent' | 'llmModel' | 'landscape'>): string {
   return `${s.procedure} / ${s.agent} / ${s.llmModel} / ${s.landscape}`;
 }
 
-/** One console line per scored placement recording (eval:replay, eval:live). */
-export function placementScoreLine(s: PlacementReplayScore, b?: PlacementBaselines): string {
+/**
+ * One console line per scored placement recording (eval:replay, eval:live); a
+ * holdout recording's headline ranges only, without the baseline.
+ */
+export function placementScoreLine(
+  s: PlacementReplayScore | PlacementReplayHoldoutView,
+  b?: PlacementBaselines,
+): string {
+  if (isHoldout(s)) return `${s.file}: ${s.split}; ${headlineText(PLACEMENT_REPLAY_HEADLINES, s.headline)}`;
   const n = s.numbers;
   const baseline = b
     ? ` (${BASELINE_PREFIX} ${formatRatio(b.withVotes.recallAt1)} with votes, ${formatRatio(b.withoutVotes.recallAt1)} without)`
@@ -105,7 +144,7 @@ function missedList(items: readonly MissedProcess[]): string {
     .join('\n');
 }
 
-function liveGateSection(gates: readonly PlacementLiveGate[]): string {
+function liveGateSection(gates: ReadonlyArray<PlacementLiveGate | LiveGateHoldoutView>): string {
   const parts: string[] = [];
   parts.push('## Placement live gate');
   parts.push(
@@ -134,26 +173,62 @@ function liveGateSection(gates: readonly PlacementLiveGate[]): string {
         'recall',
         `must_not ≥ ${HIGH_CONFIDENCE}`,
       ],
-      gates.map((g) => [
-        gateLabel(g),
-        g.split,
-        g.status,
-        g.runs,
-        formatRatio(g.recallAt1),
-        formatRatio(g.baseline.bar),
-        formatRatio(g.baseline.withVotes),
-        formatRatio(g.baseline.withoutVotes),
-        formatRatio(g.precision),
-        formatRatio(g.recall),
-        g.trapsHighConfidence,
-      ]),
+      gates.map((g) =>
+        isHoldout(g)
+          ? [gateLabel(g), g.split, g.status, g.runs, '–', '–', '–', '–', '–', '–', '–']
+          : [
+              gateLabel(g),
+              g.split,
+              g.status,
+              g.runs,
+              formatRatio(g.recallAt1),
+              formatRatio(g.baseline.bar),
+              formatRatio(g.baseline.withVotes),
+              formatRatio(g.baseline.withoutVotes),
+              formatRatio(g.precision),
+              formatRatio(g.recall),
+              g.trapsHighConfidence,
+            ],
+      ),
     ),
   );
+  if (gates.some(isHoldout)) parts.push(LIVE_GATE_HOLDOUT_NOTE);
   const reasons = gates
+    .filter((g): g is PlacementLiveGate => !isHoldout(g))
     .filter((g) => g.reasons.length > 0)
     .map((g) => `- ${gateLabel(g)}: ${g.status}: ${g.reasons.join('; ')}`);
   if (reasons.length > 0) parts.push(reasons.join('\n'));
   return parts.join('\n\n');
+}
+
+function holdoutSection(v: PlacementReplayHoldoutView): string {
+  return [
+    `## ${title(v)}`,
+    `\`${v.file}\` · ${v.split}`,
+    `_${RATIOS_HOLDOUT_NOTE}._`,
+    headlineTable(PLACEMENT_REPLAY_HEADLINES, v.headline),
+  ].join('\n\n');
+}
+
+function holdoutRow(v: PlacementReplayHoldoutView): Array<string | number> {
+  const h = v.headline;
+  return [
+    title(v),
+    v.split,
+    '–',
+    '–',
+    formatBucket(h.precision),
+    formatBucket(h.recall),
+    formatBucket(h.recallAt1),
+    formatBucket(h.recallAt3),
+    formatBucket(h.areaRecallAt1),
+    formatBucket(h.f1),
+    formatBucket(h.trapRate),
+    '–',
+    '–',
+    '–',
+    '–',
+  ];
 }
 
 function section(s: PlacementReplayScore, b: PlacementBaselines | undefined): string {
@@ -198,12 +273,6 @@ function section(s: PlacementReplayScore, b: PlacementBaselines | undefined): st
           ]),
         ),
   );
-  if (s.note !== undefined || !s.lists) {
-    parts.push(
-      `_${s.note ?? `aggregate numbers only (tags with at least ${HOLDOUT_MIN_GROUP} processes)`}._`,
-    );
-    return parts.join('\n\n');
-  }
   parts.push('### Traps');
   parts.push(itemList(s.lists.traps));
   parts.push('### Wrong top-1');
@@ -215,11 +284,12 @@ function section(s: PlacementReplayScore, b: PlacementBaselines | undefined): st
 
 /**
  * The placement sections of replay.md (summary, baselines, live gate, one
- * section per recording) and, when given, the auto-accept what-if after them.
+ * section per recording) and, when given, the auto-accept what-if after them,
+ * from the views (a holdout recording and gate only through theirs).
  */
 export function renderPlacementReplaySections(
-  report: PlacementReplayReport,
-  whatIf?: readonly PlacementWhatIf[],
+  report: PlacementReplayReportView,
+  whatIf?: ReadonlyArray<PlacementWhatIf | WhatIfHoldoutView>,
 ): string[] {
   const parts: string[] = [];
   parts.push('## Placements');
@@ -231,24 +301,21 @@ export function renderPlacementReplaySections(
       '(process, step) with its highest confidence, ranked per process by confidence (ties by step id). Precision ' +
       '= hit / (hit + trap + wrong) (may and coarse are neutral); recall over every (process, must) pair; recall@1 ' +
       `over each process's most confident step; area recall@1 by top-level area; traps ≥ ${HIGH_CONFIDENCE} are ` +
-      `what the live gate allows none of. Holdout recordings show aggregate numbers only, per-tag numbers only for ` +
-      `tags with at least ${HOLDOUT_MIN_GROUP} processes.`,
+      'what the live gate allows none of. Holdout recordings show their headline ratios as ranges of five points ' +
+      'only, and a holdout landscape no baseline rows (eval/README.md, holdout hygiene).',
   );
   const baselineOf = (landscape: string) => report.baselines.find((b) => b.landscape === landscape);
   parts.push(
     table(
       ['Recording', 'split', 'tasks', ...NUMBER_HEADER, 'unsure', 'skipped', 'invalid'],
-      report.recordings.map((s) => [
-        title(s),
-        s.split,
-        s.tasks.lines,
-        ...numberCells(s.numbers),
-        s.unsure,
-        s.skipped,
-        s.invalid,
-      ]),
+      report.recordings.map((s) =>
+        isHoldout(s)
+          ? holdoutRow(s)
+          : [title(s), s.split, s.tasks.lines, ...numberCells(s.numbers), s.unsure, s.skipped, s.invalid],
+      ),
     ),
   );
+  if (report.recordings.some(isHoldout)) parts.push(HOLDOUT_ROWS_NOTE);
   parts.push('### Baselines');
   parts.push(
     `${BASELINE_PREFIX} on the golden chain (eval:placements): top-1 and top-3 hints, with votes (the must_link ` +
@@ -264,7 +331,9 @@ export function renderPlacementReplaySections(
     ),
   );
   parts.push(liveGateSection(report.liveGate));
-  for (const s of report.recordings) parts.push(section(s, baselineOf(s.landscape)));
+  for (const s of report.recordings) {
+    parts.push(isHoldout(s) ? holdoutSection(s) : section(s, baselineOf(s.landscape)));
+  }
   if (whatIf) parts.push(renderPlacementWhatIf(whatIf));
   return parts;
 }

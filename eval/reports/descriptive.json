@@ -959,656 +959,84 @@
     {
       "name": "stadtwerke-auental",
       "split": "holdout",
-      "models": 26,
-      "note": "holdout: whole-landscape numbers only, no per-item lines (no model names) and no ground truth per relation type or tag; a ground-truth count of 1 to 4 items, or over a group of fewer than 5, is „< 5“, and one that differs by 1 to 4 from a number it is nested with is „hidden“: the same metric in another variant; must_link total, coverage in rules ∪ candidates, in rules ∪ key/lexical and in the rule tier within one variant; the candidate, rule-tier relation and acceptance counts they lie in; expected and computed findings (eval/README.md, holdout hygiene)",
       "variants": [
         {
           "variant": "baseline",
-          "warnings": 0,
-          "engines": {
-            "c7": 10,
-            "c8": 16,
-            "none": 0
-          },
-          "processes": 27,
-          "executableProcesses": 27,
-          "facts": 367,
-          "mustLink": {
-            "total": 40,
-            "covered": 40,
-            "keyLexical": "hidden",
-            "rules": "hidden"
-          },
-          "ruleTier": {
-            "accepted": 3,
-            "correct": "< 5",
-            "precision": "< 5",
-            "proposed": 36,
-            "acceptedUnderTrustPolicy": 3
-          },
-          "candidates": {
-            "total": 1891,
-            "rule": 3,
-            "key": 36,
-            "lexical": 117,
-            "compatible": 1735
-          },
-          "claim": {
-            "meanBytes": 49804,
-            "maxBytes": 76658,
-            "maxModel": null,
-            "overBudget": 0
-          },
-          "findings": [
-            {
-              "kind": "unresolved-call",
-              "computed": 1,
-              "expected": "< 5",
-              "found": "< 5"
+          "headline": {
+            "mustLinkInCandidates": {
+              "from": 0.95,
+              "to": 1
             },
-            {
-              "kind": "dynamic-call",
-              "computed": 2,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "duplicate-process-id",
-              "computed": 1,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "dangling-throw",
-              "computed": 6,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "unmatched-catch",
-              "computed": 7,
-              "expected": "< 5",
-              "found": "< 5"
+            "mustLinkInRuleTier": {
+              "from": 0.85,
+              "to": 0.9
             }
-          ],
-          "byType": [
-            {
-              "type": "call",
-              "endpoints": {
-                "from": 7,
-                "to": 27
-              },
-              "candidates": 83,
-              "ruleAccepted": 3
-            },
-            {
-              "type": "message",
-              "endpoints": {
-                "from": 44,
-                "to": 41
-              },
-              "candidates": 1518,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "signal",
-              "endpoints": {
-                "from": 2,
-                "to": 6
-              },
-              "candidates": 12,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "trigger",
-              "endpoints": {
-                "from": 41,
-                "to": 7
-              },
-              "candidates": 278,
-              "ruleAccepted": 0
-            }
-          ]
+          }
         },
         {
           "variant": "engine-stripped",
-          "warnings": 0,
-          "engines": {
-            "c7": 0,
-            "c8": 0,
-            "none": 26
-          },
-          "processes": 27,
-          "executableProcesses": 27,
-          "facts": 367,
-          "mustLink": {
-            "total": 40,
-            "covered": 40,
-            "keyLexical": "hidden",
-            "rules": "hidden"
-          },
-          "ruleTier": {
-            "accepted": 3,
-            "correct": "< 5",
-            "precision": "< 5",
-            "proposed": 36,
-            "acceptedUnderTrustPolicy": 0
-          },
-          "candidates": {
-            "total": 1891,
-            "rule": 3,
-            "key": 36,
-            "lexical": 117,
-            "compatible": 1735
-          },
-          "claim": {
-            "meanBytes": 49804,
-            "maxBytes": 76643,
-            "maxModel": null,
-            "overBudget": 0
-          },
-          "findings": [
-            {
-              "kind": "unresolved-call",
-              "computed": 2,
-              "expected": "< 5",
-              "found": "< 5"
+          "headline": {
+            "mustLinkInCandidates": {
+              "from": 0.95,
+              "to": 1
             },
-            {
-              "kind": "dynamic-call",
-              "computed": 1,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "duplicate-process-id",
-              "computed": 1,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "dangling-throw",
-              "computed": 6,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "unmatched-catch",
-              "computed": 7,
-              "expected": "< 5",
-              "found": "< 5"
+            "mustLinkInRuleTier": {
+              "from": 0.85,
+              "to": 0.9
             }
-          ],
-          "byType": [
-            {
-              "type": "call",
-              "endpoints": {
-                "from": 7,
-                "to": 27
-              },
-              "candidates": 83,
-              "ruleAccepted": 3
-            },
-            {
-              "type": "message",
-              "endpoints": {
-                "from": 44,
-                "to": 41
-              },
-              "candidates": 1518,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "signal",
-              "endpoints": {
-                "from": 2,
-                "to": 6
-              },
-              "candidates": 12,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "trigger",
-              "endpoints": {
-                "from": 41,
-                "to": 7
-              },
-              "candidates": 278,
-              "ruleAccepted": 0
-            }
-          ]
+          }
         },
         {
           "variant": "descriptive",
-          "warnings": 0,
-          "engines": {
-            "c7": 0,
-            "c8": 0,
-            "none": 26
-          },
-          "processes": 27,
-          "executableProcesses": 0,
-          "facts": 360,
-          "mustLink": {
-            "total": 40,
-            "covered": "hidden",
-            "keyLexical": 30,
-            "rules": 0
-          },
-          "ruleTier": {
-            "accepted": 0,
-            "correct": 0,
-            "precision": null,
-            "proposed": 0,
-            "acceptedUnderTrustPolicy": 0
-          },
-          "candidates": {
-            "total": 1782,
-            "rule": 0,
-            "key": 0,
-            "lexical": 125,
-            "compatible": 1657
-          },
-          "claim": {
-            "meanBytes": 44479,
-            "maxBytes": 67106,
-            "maxModel": null,
-            "overBudget": 0
-          },
-          "findings": [
-            {
-              "kind": "unresolved-call",
-              "computed": 0,
-              "expected": "< 5",
-              "found": "< 5"
+          "headline": {
+            "mustLinkInCandidates": {
+              "from": 0.9,
+              "to": 0.95
             },
-            {
-              "kind": "dynamic-call",
-              "computed": 0,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "duplicate-process-id",
-              "computed": 1,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "dangling-throw",
-              "computed": 32,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "unmatched-catch",
-              "computed": 37,
-              "expected": "< 5",
-              "found": "< 5"
+            "mustLinkInRuleTier": {
+              "from": 0,
+              "to": 0.05
             }
-          ],
-          "byType": [
-            {
-              "type": "call",
-              "endpoints": {
-                "from": 0,
-                "to": 27
-              },
-              "candidates": 0,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "message",
-              "endpoints": {
-                "from": 44,
-                "to": 41
-              },
-              "candidates": 1492,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "signal",
-              "endpoints": {
-                "from": 2,
-                "to": 6
-              },
-              "candidates": 12,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "trigger",
-              "endpoints": {
-                "from": 41,
-                "to": 7
-              },
-              "candidates": 278,
-              "ruleAccepted": 0
-            }
-          ]
+          }
         },
         {
           "variant": "pools",
-          "warnings": 0,
-          "engines": {
-            "c7": 0,
-            "c8": 0,
-            "none": 26
-          },
-          "processes": 27,
-          "executableProcesses": 0,
-          "facts": 428,
-          "mustLink": {
-            "total": 40,
-            "covered": "hidden",
-            "keyLexical": 30,
-            "rules": 0
-          },
-          "ruleTier": {
-            "accepted": 0,
-            "correct": 0,
-            "precision": null,
-            "proposed": 0,
-            "acceptedUnderTrustPolicy": 0
-          },
-          "candidates": {
-            "total": 1782,
-            "rule": 0,
-            "key": 0,
-            "lexical": 125,
-            "compatible": 1657
-          },
-          "claim": {
-            "meanBytes": 44605,
-            "maxBytes": 67165,
-            "maxModel": null,
-            "overBudget": 0
-          },
-          "findings": [
-            {
-              "kind": "unresolved-call",
-              "computed": 0,
-              "expected": "< 5",
-              "found": "< 5"
+          "headline": {
+            "mustLinkInCandidates": {
+              "from": 0.9,
+              "to": 0.95
             },
-            {
-              "kind": "dynamic-call",
-              "computed": 0,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "duplicate-process-id",
-              "computed": 1,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "dangling-throw",
-              "computed": 2,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "unmatched-catch",
-              "computed": 6,
-              "expected": "< 5",
-              "found": "< 5"
+            "mustLinkInRuleTier": {
+              "from": 0,
+              "to": 0.05
             }
-          ],
-          "byType": [
-            {
-              "type": "call",
-              "endpoints": {
-                "from": 0,
-                "to": 27
-              },
-              "candidates": 0,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "message",
-              "endpoints": {
-                "from": 44,
-                "to": 41
-              },
-              "candidates": 1492,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "signal",
-              "endpoints": {
-                "from": 2,
-                "to": 6
-              },
-              "candidates": 12,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "trigger",
-              "endpoints": {
-                "from": 41,
-                "to": 7
-              },
-              "candidates": 278,
-              "ruleAccepted": 0
-            }
-          ]
+          }
         },
         {
           "variant": "tasks",
-          "warnings": 0,
-          "engines": {
-            "c7": 0,
-            "c8": 0,
-            "none": 26
-          },
-          "processes": 27,
-          "executableProcesses": 0,
-          "facts": 428,
-          "mustLink": {
-            "total": 40,
-            "covered": 12,
-            "keyLexical": "hidden",
-            "rules": 0
-          },
-          "ruleTier": {
-            "accepted": 0,
-            "correct": 0,
-            "precision": null,
-            "proposed": 0,
-            "acceptedUnderTrustPolicy": 0
-          },
-          "candidates": {
-            "total": 934,
-            "rule": 0,
-            "key": 0,
-            "lexical": 40,
-            "compatible": 894
-          },
-          "claim": {
-            "meanBytes": 29311,
-            "maxBytes": 49682,
-            "maxModel": null,
-            "overBudget": 0
-          },
-          "findings": [
-            {
-              "kind": "unresolved-call",
-              "computed": 0,
-              "expected": "< 5",
-              "found": "< 5"
+          "headline": {
+            "mustLinkInCandidates": {
+              "from": 0.3,
+              "to": 0.35
             },
-            {
-              "kind": "dynamic-call",
-              "computed": 0,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "duplicate-process-id",
-              "computed": 1,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "dangling-throw",
-              "computed": 2,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "unmatched-catch",
-              "computed": 6,
-              "expected": "< 5",
-              "found": "< 5"
+            "mustLinkInRuleTier": {
+              "from": 0,
+              "to": 0.05
             }
-          ],
-          "byType": [
-            {
-              "type": "call",
-              "endpoints": {
-                "from": 0,
-                "to": 27
-              },
-              "candidates": 0,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "message",
-              "endpoints": {
-                "from": 19,
-                "to": 36
-              },
-              "candidates": 644,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "signal",
-              "endpoints": {
-                "from": 2,
-                "to": 6
-              },
-              "candidates": 12,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "trigger",
-              "endpoints": {
-                "from": 41,
-                "to": 7
-              },
-              "candidates": 278,
-              "ruleAccepted": 0
-            }
-          ]
+          }
         },
         {
           "variant": "no-docs",
-          "warnings": 0,
-          "engines": {
-            "c7": 0,
-            "c8": 0,
-            "none": 26
-          },
-          "processes": 27,
-          "executableProcesses": 0,
-          "facts": 428,
-          "mustLink": {
-            "total": 40,
-            "covered": 12,
-            "keyLexical": "hidden",
-            "rules": 0
-          },
-          "ruleTier": {
-            "accepted": 0,
-            "correct": 0,
-            "precision": null,
-            "proposed": 0,
-            "acceptedUnderTrustPolicy": 0
-          },
-          "candidates": {
-            "total": 934,
-            "rule": 0,
-            "key": 0,
-            "lexical": 40,
-            "compatible": 894
-          },
-          "claim": {
-            "meanBytes": 24836,
-            "maxBytes": 44314,
-            "maxModel": null,
-            "overBudget": 0
-          },
-          "findings": [
-            {
-              "kind": "unresolved-call",
-              "computed": 0,
-              "expected": "< 5",
-              "found": "< 5"
+          "headline": {
+            "mustLinkInCandidates": {
+              "from": 0.3,
+              "to": 0.35
             },
-            {
-              "kind": "dynamic-call",
-              "computed": 0,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "duplicate-process-id",
-              "computed": 1,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "dangling-throw",
-              "computed": 2,
-              "expected": "< 5",
-              "found": "< 5"
-            },
-            {
-              "kind": "unmatched-catch",
-              "computed": 6,
-              "expected": "< 5",
-              "found": "< 5"
+            "mustLinkInRuleTier": {
+              "from": 0,
+              "to": 0.05
             }
-          ],
-          "byType": [
-            {
-              "type": "call",
-              "endpoints": {
-                "from": 0,
-                "to": 27
-              },
-              "candidates": 0,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "message",
-              "endpoints": {
-                "from": 19,
-                "to": 36
-              },
-              "candidates": 644,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "signal",
-              "endpoints": {
-                "from": 2,
-                "to": 6
-              },
-              "candidates": 12,
-              "ruleAccepted": 0
-            },
-            {
-              "type": "trigger",
-              "endpoints": {
-                "from": 41,
-                "to": 7
-              },
-              "candidates": 278,
-              "ruleAccepted": 0
-            }
-          ]
+          }
         }
       ]
     }

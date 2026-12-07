@@ -1,7 +1,7 @@
 // Renders eval:placements scores as Markdown (eval/reports/placements.md).
 // Deterministic: no timestamps, stable order, ratios through formatRatio.
-// A holdout landscape shows aggregate numbers only: redactHoldout leaves out
-// its items, its rule tier and its small tags, so they cannot be rendered.
+// A holdout landscape is rendered from its headline view only (holdout.ts):
+// gate status and bucketed ratios.
 import {
   BASELINE_PREFIX,
   PREFIX_ANCESTOR_VOTE,
@@ -14,19 +14,37 @@ import {
 } from '@analyzr/relations';
 
 import {
-  HOLDOUT_MIN_GROUP,
-  type Cut,
-  type Metrics,
-  type PlacementScore,
-  type ScoredItem,
-  type SystemScore,
-} from './placements-score.ts';
+  HOLDOUT_NOTE,
+  HOLDOUT_ROWS_NOTE,
+  PLACEMENTS_HEADLINES,
+  formatBucket,
+  gateTable,
+  headlineTable,
+  isHoldout,
+  placementsHoldoutView,
+  statusCell,
+  viewOf,
+  type PlacementsHoldoutView,
+} from './holdout.ts';
+import type { Cut, Metrics, PlacementScore, ScoredItem, SystemScore } from './placements-score.ts';
 import { HIGH_CONFIDENCE } from './replay-score.ts';
 import { formatRatio } from './score.ts';
 
+/** The full scores: the gates and the exit code are decided on them. */
 export interface PlacementsReport {
   pass: boolean;
   landscapes: PlacementScore[];
+}
+
+/** The report as written (placements.json) and printed: a holdout landscape as its headline view. */
+export interface PlacementsReportView {
+  pass: boolean;
+  landscapes: Array<PlacementScore | PlacementsHoldoutView>;
+}
+
+/** The report as written and printed ({@link PlacementsReportView}). */
+export function placementsView(report: PlacementsReport): PlacementsReportView {
+  return { pass: report.pass, landscapes: report.landscapes.map((s) => viewOf(s, placementsHoldoutView)) };
 }
 
 /** Where the analyzr rules check of the golden chains runs (not in eval:placements: it needs the server's prepareRevision). */
@@ -76,21 +94,16 @@ function levelRow(label: string, s: SystemScore, pick: (m: Metrics) => Cut | nul
   ];
 }
 
-/** The tags with numbers: all of them, for the holdout those redactHoldout kept. */
-function shownTags(s: PlacementScore): Array<[string, number]> {
-  return Object.entries(s.counts.tags).filter(([tag]) => tag in s.systems.baseline.byTag);
-}
-
 function tagTable(s: PlacementScore): string {
   const { baseline, baselineNoVotes, rules } = s.systems;
-  const rows = shownTags(s).map(([tag, n]) => {
+  const rows = Object.entries(s.counts.tags).map(([tag, n]) => {
     const b = baseline.byTag[tag];
     const nv = baselineNoVotes.byTag[tag];
-    const r = rules?.byTag[tag];
+    const r = rules.byTag[tag];
     return [
       tag,
       n,
-      ...(rules ? [r ? `${r.all.hit}/${r.all.proposals}` : '–'] : []),
+      r ? `${r.all.hit}/${r.all.proposals}` : '–',
       formatRatio(b?.at1?.recall ?? null),
       formatRatio(b?.at3?.recall ?? null),
       formatRatio(b?.at1?.precision ?? null),
@@ -104,7 +117,7 @@ function tagTable(s: PlacementScore): string {
     [
       'Tag',
       'processes',
-      ...(rules ? ['rule hits/proposals'] : []),
+      'rule hits/proposals',
       'baseline recall@1',
       'recall@3',
       'precision@1',
@@ -135,7 +148,7 @@ function devLists(s: PlacementScore): string[] {
   const { rules, baseline, baselineNoVotes } = s.systems;
   const parts: string[] = [];
   parts.push('### Rule proposals');
-  parts.push(itemList(rules?.items ?? [], true));
+  parts.push(itemList(rules.items, true));
   const top1 = (sys: SystemScore) => (sys.items ?? []).filter((i) => i.rank === 1);
   for (const [label, sys] of [
     ['with votes', baseline],
@@ -192,7 +205,7 @@ function landscapeSection(s: PlacementScore): string {
   );
   parts.push(
     table(CUT_HEADER, [
-      ...(rules ? [cutRow(`rule tier (${RULES_VERSION}: key proposals)`, rules.leaf.all, rules.leaf)] : []),
+      cutRow(`rule tier (${RULES_VERSION}: key proposals)`, rules.leaf.all, rules.leaf),
       cutRow(`${BASELINE_PREFIX} top-1`, baseline.leaf.at1, baseline.leaf),
       cutRow(`${BASELINE_PREFIX} top-3`, baseline.leaf.at3, baseline.leaf),
       cutRow(`${BASELINE_PREFIX} top-1, no votes`, baselineNoVotes.leaf.at1, baselineNoVotes.leaf),
@@ -208,7 +221,7 @@ function landscapeSection(s: PlacementScore): string {
     table(
       ['System', 'leaf recall', 'leaf precision', 'level-0 recall', 'level-0 precision'],
       [
-        ...(rules ? [levelRow('rule tier', rules, (m) => m.all)] : []),
+        levelRow('rule tier', rules, (m) => m.all),
         levelRow(`${BASELINE_PREFIX} top-1`, baseline, (m) => m.at1),
         levelRow(`${BASELINE_PREFIX} top-3`, baseline, (m) => m.at3),
         levelRow(`${BASELINE_PREFIX} top-1, no votes`, baselineNoVotes, (m) => m.at1),
@@ -218,15 +231,43 @@ function landscapeSection(s: PlacementScore): string {
   );
   parts.push('### By tag');
   parts.push(tagTable(s));
-  const tags = Object.keys(s.counts.tags).length;
-  const hidden = tags - shownTags(s).length;
-  if (hidden > 0) parts.push(`${hidden} of ${tags} tags left out (fewer than ${HOLDOUT_MIN_GROUP} processes).`);
-  if (s.note !== undefined) parts.push(`_${s.note}._`);
-  else parts.push(...devLists(s));
+  parts.push(...devLists(s));
   return parts.join('\n\n');
 }
 
-export function renderPlacementsMarkdown(report: PlacementsReport): string {
+function holdoutSection(v: PlacementsHoldoutView): string {
+  return [
+    `## ${v.name} (${v.split})`,
+    `_${HOLDOUT_NOTE}._`,
+    '### Gates',
+    gateTable(v.gates),
+    '### Headline ratios',
+    headlineTable(PLACEMENTS_HEADLINES, v.headline),
+  ].join('\n\n');
+}
+
+function holdoutRow(v: PlacementsHoldoutView): Array<string | number> {
+  const gate = (id: string) => v.gates.find((g) => g.id === id)?.status === 'pass';
+  const h = v.headline;
+  return [
+    v.name,
+    v.split,
+    '–',
+    gate('validator') ? 'ok' : '**FAIL**',
+    gate('coverage') ? 'ok' : '**FAIL**',
+    '–',
+    formatBucket(h.baselineRecallAt1),
+    formatBucket(h.baselineRecallAt3),
+    formatBucket(h.baselinePrecisionAt1),
+    formatBucket(h.baselineAreaRecallAt1),
+    formatBucket(h.noVotesRecallAt1),
+    statusCell(v.status),
+  ];
+}
+
+/** placements.md from the full scores; a holdout landscape only through its headline view. */
+export function renderPlacementsMarkdown(full: PlacementsReport): string {
+  const report = placementsView(full);
   const parts: string[] = [];
   parts.push('# eval:placements');
   parts.push(
@@ -282,8 +323,9 @@ export function renderPlacementsMarkdown(report: PlacementsReport): string {
         'result',
       ],
       report.landscapes.map((s) => {
+        if (isHoldout(s)) return holdoutRow(s);
         const gate = (id: string) => s.gates.find((g) => g.id === id);
-        const r = s.systems.rules?.leaf.all;
+        const r = s.systems.rules.leaf.all;
         const b = s.systems.baseline;
         return [
           s.name,
@@ -291,7 +333,7 @@ export function renderPlacementsMarkdown(report: PlacementsReport): string {
           s.counts.processes,
           gate('validator')?.pass ? 'ok' : '**FAIL**',
           gate('coverage')?.pass ? 'ok' : '**FAIL**',
-          r ? `${r.hit}/${r.may}/${r.coarse + r.trap + r.wrong}` : `${s.counts.ruleProposals} (not split)`,
+          `${r.hit}/${r.may}/${r.coarse + r.trap + r.wrong}`,
           formatRatio(b.leaf.at1?.recall ?? null),
           formatRatio(b.leaf.at3?.recall ?? null),
           formatRatio(b.leaf.at1?.precision ?? null),
@@ -302,6 +344,7 @@ export function renderPlacementsMarkdown(report: PlacementsReport): string {
       }),
     ),
   );
-  for (const s of report.landscapes) parts.push(landscapeSection(s));
+  if (report.landscapes.some(isHoldout)) parts.push(HOLDOUT_ROWS_NOTE);
+  for (const s of report.landscapes) parts.push(isHoldout(s) ? holdoutSection(s) : landscapeSection(s));
   return `${parts.join('\n\n')}\n`;
 }

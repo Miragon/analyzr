@@ -88,20 +88,72 @@ export async function libraryView(
   };
 }
 
-/** The parts of `eval/reports/candidates.json` the server is compared with. */
+/** What an import of a landscape must give: model, process, fact and rule counts and the computed findings. */
+export interface ExpectedImport {
+  counts: {
+    models: number;
+    processes: number;
+    facts: number;
+    rules: { accepted: number; proposed: number };
+  };
+  findings: { kind: string; computed: string[] }[];
+}
+
+/**
+ * The parts of `eval/reports/candidates.json` the server is compared with. A
+ * holdout landscape shows only its gate status and headline ranges there
+ * (eval/README.md, holdout hygiene).
+ */
 export interface CandidatesReport {
-  landscapes: {
-    name: string;
-    counts: {
-      models: number;
-      processes: number;
-      facts: number;
-      rules: { accepted: number; proposed: number };
-    };
-    findings: { kind: string; computed: string[] }[];
-  }[];
+  landscapes: Array<
+    { name: string } & (({ split: 'dev' } & ExpectedImport) | { split: 'holdout' })
+  >;
 }
 
 export async function candidatesReport(): Promise<CandidatesReport> {
   return JSON.parse(await readFile(CANDIDATES_REPORT, 'utf8')) as CandidatesReport;
+}
+
+const FINDING_KINDS = [
+  'unresolved-call',
+  'dynamic-call',
+  'duplicate-process-id',
+  'dangling-throw',
+  'unmatched-catch',
+] as const;
+
+/**
+ * What importing `landscape` must give: eval:candidates' counts and computed
+ * findings from `candidates.json` for a dev landscape; for the holdout, which
+ * the report shows without them, the same numbers from the libraries, as
+ * eval:candidates computes them (facts → rules over the corpus models).
+ */
+export async function expectedImport(
+  report: CandidatesReport,
+  landscape: string,
+  view?: Awaited<ReturnType<typeof libraryView>>,
+): Promise<ExpectedImport> {
+  const entry = report.landscapes.find((l) => l.name === landscape);
+  if (!entry) throw new Error(`${landscape} missing in eval/reports/candidates.json`);
+  if (entry.split === 'dev') return entry;
+  const files = await corpusFiles(landscape);
+  const { projectFacts, rules, factCount } = view ?? (await libraryView(files));
+  const accepted = rules.relations.filter((r) => r.status === 'accepted').length;
+  return {
+    counts: {
+      models: files.length,
+      processes: projectFacts.models.reduce((n, m) => n + m.processes.length, 0),
+      facts: factCount,
+      rules: { accepted, proposed: rules.relations.length - accepted },
+    },
+    // In the report's form: one entry per ref, duplicate ids as one space-joined group.
+    findings: FINDING_KINDS.map((kind) => {
+      const of = rules.findings.filter((f) => f.kind === kind);
+      const computed =
+        kind === 'duplicate-process-id'
+          ? of.map((f) => f.refs.join(' '))
+          : of.flatMap((f) => f.refs);
+      return { kind, computed: computed.sort() };
+    }),
+  };
 }

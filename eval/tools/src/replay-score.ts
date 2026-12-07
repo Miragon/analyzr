@@ -135,9 +135,20 @@ function sortRecord<T>(record: Record<string, T>): Record<string, T> {
   return Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
+/**
+ * The proposals precision runs over: the must_link found and the false
+ * positives (must_not_link, same-process and, in a closed world, unlisted);
+ * may_link is neutral.
+ */
+export function scoredProposals(
+  c: Pick<Metrics, 'found' | 'mustNotLink' | 'sameProcess' | 'unlisted'>,
+  closedWorld: boolean,
+): number {
+  return c.found + c.mustNotLink + c.sameProcess + (closedWorld ? c.unlisted : 0);
+}
+
 function metrics(c: Omit<Metrics, 'precision' | 'recall' | 'f1'>, closedWorld: boolean): Metrics {
-  const fp = c.mustNotLink + c.sameProcess + (closedWorld ? c.unlisted : 0);
-  const precision = ratio(c.found, c.found + fp);
+  const precision = ratio(c.found, scoredProposals(c, closedWorld));
   const recall = ratio(c.found, c.mustLink);
   return { ...c, precision, recall, f1: f1Of(precision, recall) };
 }

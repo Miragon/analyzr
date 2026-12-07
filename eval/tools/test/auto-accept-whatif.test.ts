@@ -3,9 +3,8 @@
 // landscape (tiers from the pair assessor, the safeguards in recording order:
 // what the rule accepted stays accepted, later competitors and the agent's
 // later change of mind do not undo it), placements on a synthetic chain, the
-// holdout redaction (aggregate rows only, no tier split, „< 5“, rows hidden
-// when a difference between thresholds would reveal a small group, no item
-// lists), determinism, and the report sections of the fixture replay.
+// holdout view (the recording's label only, no rows, exclusions or items),
+// determinism, and the report sections of the fixture replay.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,16 +18,15 @@ import {
 } from '@analyzr/contracts';
 
 import {
-  WHAT_IF_HOLDOUT_NOTE,
   WHAT_IF_THRESHOLDS,
   placementWhatIf,
-  redactSeries,
   relationWhatIf,
   renderPlacementWhatIf,
   renderRelationWhatIf,
   type WhatIfRow,
 } from '../src/auto-accept-whatif.ts';
 import { CORPUS_DIR } from '../src/corpus.ts';
+import { WHAT_IF_HOLDOUT_NOTE, whatIfHoldoutView } from '../src/holdout.ts';
 import { runLandscape, type LandscapeRun } from '../src/landscape.ts';
 import { OUTSIDE, type Golden, type PlacementRun } from '../src/placements-score.ts';
 import { parseRecording } from '../src/recordings.ts';
@@ -268,34 +266,31 @@ test('relations: the first new proposal at the threshold, the tier of the assess
     w.items?.map((i) => [i.type, i.from, i.to, i.class, i.expect, i.confidence]),
     [['call', `${R}#Call_Mahnwesen`, `${P}#Process_PaymentCollection`, 'wrong', 'unlisted', 0.85]],
   );
-  assert.equal(w.note, undefined);
   // Deterministic.
   assert.deepEqual(relationWhatIf(relationRecording(), await sample()), w);
 });
 
-test('relations, holdout: aggregate rows only, small rows and exclusions redacted, no items', async () => {
+test('relations, holdout: the full what-if is computed, the report shows the label only', async () => {
   const run = await sample();
   const w = relationWhatIf(relationRecording(), {
     ...run,
     meta: { ...run.meta, split: 'holdout' },
   });
+  // Computed in full, as for a dev landscape (nothing is redacted in the score).
+  const dev = relationWhatIf(relationRecording(), run);
   assert.equal(w.split, 'holdout');
-  assert.equal(w.items, undefined);
-  assert.equal(w.note, WHAT_IF_HOLDOUT_NOTE);
-  // The `all` tier only, and every row holds fewer than 5 would-accept items here.
-  assert.deepEqual(
-    w.rows.map((r) => [r.threshold, r.tier, r.redacted]),
-    WHAT_IF_THRESHOLDS.map((t) => [t, 'all', 'small']),
+  assert.deepEqual(w.rows, dev.rows);
+  assert.deepEqual(w.items, dev.items);
+  // The view: the label, no rows, exclusions or items.
+  const v = whatIfHoldoutView(w);
+  assert.deepEqual(Object.keys(v).sort(), ['agent', 'file', 'landscape', 'llmModel', 'procedure', 'split']);
+  const md = renderRelationWhatIf([v]);
+  const section = md.slice(md.indexOf('### '));
+  assert.equal(
+    section,
+    `### ${w.procedure} / ${w.agent} / ${w.llmModel} / ${w.landscape}\n\n\`${w.file}\` · holdout · ${WHAT_IF_HOLDOUT_NOTE}.`,
   );
-  assert.ok(w.rows.every((r) => r.counts === null));
-  assert.deepEqual(w.excluded, { competingCall: null, question: null, noLink: null });
-  const md = renderRelationWhatIf([w]);
-  assert.match(md, /\| 0\.8 \| all \| < 5 \| – \| – \| – \| – \| – \|/);
-  assert.match(
-    md,
-    /excluded at ≥ 0\.8: < 5 competing calls, < 5 with a question, < 5 with a no-link\./,
-  );
-  assert.doesNotMatch(md, /Call_Mahnwesen|Event_WareVersandbereit|Wrong and trap pairs/);
+  assert.doesNotMatch(md, /Call_Mahnwesen|Event_WareVersandbereit|Wrong and trap pairs|\| 0\.8 \|/);
 });
 
 const MAHNWESEN = `${R}#Call_Mahnwesen`;
@@ -390,49 +385,6 @@ test('relations in recording order: a later no-link of the agent does not undo a
   );
   assert.equal(rowOf(replaced.rows, 0.8, 'all')?.wouldAccept, 0);
   assert.equal(replaced.excluded.noLink, 1);
-});
-
-test('holdout rows: small ones and those a difference between thresholds would reveal are redacted', () => {
-  const counts = (wouldAccept: number) => ({
-    wouldAccept,
-    correct: wouldAccept,
-    acceptable: 0,
-    wrong: 0,
-    traps: 0,
-    unknown: 0,
-    precision: wouldAccept === 0 ? null : 1,
-  });
-  const series = (...ns: number[]): WhatIfRow[] =>
-    ns.map((n, i) => ({
-      threshold: WHAT_IF_THRESHOLDS[i] ?? 1,
-      tier: 'all',
-      counts: counts(n),
-    }));
-  const shown = (r: WhatIfRow[]) =>
-    r.map((x) => (x.counts === null ? (x.redacted ?? 'missing') : x.counts.wouldAccept));
-  // 12 − 9 = 3 would reveal 3 items between 0.8 and 0.9; 12 − 7 = 5 does not.
-  assert.deepEqual(shown(redactSeries(series(12, 9, 7))), [12, 'difference', 7]);
-  assert.deepEqual(shown(redactSeries(series(12, 10, 3))), [12, 'difference', 'small']);
-  assert.deepEqual(shown(redactSeries(series(20, 20, 6))), [20, 20, 6]);
-  assert.deepEqual(shown(redactSeries(series(30, 26, 21))), [30, 'difference', 21]);
-  assert.deepEqual(shown(redactSeries(series(4, 0, 0))), ['small', 'small', 'small']);
-  // The marker tells a hidden row from a small one in the report.
-  const md = renderRelationWhatIf([
-    {
-      file: 'x.jsonl',
-      procedure: 'analyzr-relations@9.9.9',
-      agent: 'a',
-      llmModel: 'm',
-      landscape: 'l',
-      split: 'holdout',
-      rows: redactSeries(series(12, 9, 3)),
-      excluded: { competingCall: null, question: 5, noLink: null },
-      note: WHAT_IF_HOLDOUT_NOTE,
-    },
-  ]);
-  assert.match(md, /\| 0\.8 \| all \| 12 \|/);
-  assert.match(md, /\| 0\.9 \| all \| hidden \| – \|/);
-  assert.match(md, /\| 0\.95 \| all \| < 5 \| – \|/);
 });
 
 // ---------------------------------------------------------------- placements
@@ -685,15 +637,14 @@ test('placements in recording order: the accepted step stays home; a re-judgemen
   assert.deepEqual(w.items, []);
 });
 
-test('placements, holdout: aggregate rows only, redacted, no items', () => {
+test('placements, holdout: the full what-if is computed, the report shows the label only', () => {
   const w = placementWhatIf(placementRecording(), placementRun('holdout'));
-  assert.equal(w.items, undefined);
-  assert.equal(w.note, WHAT_IF_HOLDOUT_NOTE);
-  assert.ok(w.rows.every((r) => r.counts === null));
-  assert.deepEqual(w.excluded, { outside: null, competingStep: null, question: null });
-  const md = renderPlacementWhatIf([w]);
-  assert.doesNotMatch(md, /m\/p\d#P\d|Wrong and trap/);
-  assert.match(md, /\| 0\.95 \| all \| < 5 \| – \| – \| – \| – \| – \|/);
+  const dev = placementWhatIf(placementRecording(), placementRun());
+  assert.deepEqual(w.rows, dev.rows);
+  assert.deepEqual(w.items, dev.items);
+  const md = renderPlacementWhatIf([whatIfHoldoutView(w)]);
+  assert.match(md, new RegExp(`\`${w.file.replaceAll('.', '\\.')}\` · holdout · no what-if rows for the holdout`));
+  assert.doesNotMatch(md, /m\/p\d#P\d|Wrong and trap|\| 0\.95 \|/);
 });
 
 test('eval:replay adds the what-if: replay.json key and the section after the relation recordings', async () => {

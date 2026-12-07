@@ -11,8 +11,9 @@
 // an error), run the rule tier and the candidate generation, score them
 // against expected.yaml (src/score.ts), estimate each model's claim input
 // (src/claim-estimate.ts) and write eval/reports/descriptive.{md,json}. The
-// holdout appears in aggregate only (descriptive-score.ts `redactDescriptive`);
-// the console prints whole-landscape numbers only. Report only, no threshold.
+// report and the console show a holdout landscape as its headline view only
+// (holdout.ts: per variant the bucketed must_link coverage). Report only, no
+// threshold.
 // Exit codes: 0 written; 1 a transform or the extraction failed (an extractor
 // warning included); 2 a usage error.
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -25,15 +26,22 @@ import { REPORTS_DIR } from './candidates.ts';
 import { CORPUS_DIR, listScoredLandscapes } from './corpus.ts';
 import { CLAIM_BUDGET_BYTES } from './claim-estimate.ts';
 import { transformContexts } from './descriptive-context.ts';
-import { ASSUMPTIONS, FACTS_EFFECTS, renderDescriptiveMarkdown, type DescriptiveReport } from './descriptive-report.ts';
 import {
-  redactDescriptive,
+  ASSUMPTIONS,
+  FACTS_EFFECTS,
+  descriptiveView,
+  renderDescriptiveMarkdown,
+  type DescriptiveReport,
+  type DescriptiveReportView,
+} from './descriptive-report.ts';
+import {
   scoreVariant,
   type LandscapeDescriptive,
   type VariantModel,
   type VariantName,
   type VariantResult,
 } from './descriptive-score.ts';
+import { DESCRIPTIVE_HEADLINES, headlineText, isHoldout } from './holdout.ts';
 import { loadLandscape } from './landscape.ts';
 
 export const USAGE = 'usage: pnpm eval:descriptive [--out <dir>] [--no-write] [landscape ...]\n';
@@ -68,7 +76,7 @@ export async function landscapeVariants(dir: string): Promise<{
   return { loaded, variants };
 }
 
-/** Scores one landscape in every variant (unredacted). */
+/** Scores one landscape in every variant (the full scores). */
 export async function evaluateLandscape(dir: string): Promise<LandscapeDescriptive> {
   const { loaded, variants } = await landscapeVariants(dir);
   const results: VariantResult[] = [];
@@ -93,15 +101,19 @@ export async function evaluateLandscape(dir: string): Promise<LandscapeDescripti
     split: loaded.meta.split,
     models: loaded.models.length,
     variants: results,
-    ...(loaded.meta.split === 'dev' ? { byTag } : {}),
+    byTag,
   };
 }
 
-/** The report over the given landscapes (default: every scored landscape), the holdout redacted. */
+/**
+ * The report over the given landscapes (default: every scored landscape): the
+ * full scores (render them with renderDescriptiveMarkdown and descriptiveView,
+ * which show a holdout landscape as its headline view).
+ */
 export async function evaluateDescriptive(names?: readonly string[], corpusDir: string = CORPUS_DIR): Promise<DescriptiveReport> {
   const landscapes = names && names.length > 0 ? [...names] : await listScoredLandscapes(corpusDir);
   const out: LandscapeDescriptive[] = [];
-  for (const name of landscapes) out.push(redactDescriptive(await evaluateLandscape(path.join(corpusDir, name))));
+  for (const name of landscapes) out.push(await evaluateLandscape(path.join(corpusDir, name)));
   return {
     variants: [...REPORT_VARIANTS],
     budgetBytes: CLAIM_BUDGET_BYTES,
@@ -111,7 +123,24 @@ export async function evaluateDescriptive(names?: readonly string[], corpusDir: 
   };
 }
 
-const show = (c: number | string): string => String(c);
+/** The console lines of one landscape: a holdout landscape's headline ranges per variant only. */
+export function consoleLines(l: DescriptiveReportView['landscapes'][number]): string[] {
+  if (isHoldout(l)) {
+    return [
+      `${l.name} (${l.split})`,
+      ...l.variants.map((v) => `  ${v.variant.padEnd(16)} ${headlineText(DESCRIPTIVE_HEADLINES, v.headline)}`),
+    ];
+  }
+  return [
+    `${l.name} (${l.split}), ${l.models} models`,
+    ...l.variants.map(
+      (v) =>
+        `  ${v.variant.padEnd(16)} must_link in rules ∪ candidates ${v.mustLink.covered}/${v.mustLink.total}, ` +
+        `rule-tier accepted ${v.ruleTier.accepted} (under 24.2: ${v.ruleTier.acceptedUnderTrustPolicy}), ` +
+        `candidates ${v.candidates.total}, claim max ${(v.claim.maxBytes / 1024).toFixed(1)} KB`,
+    ),
+  ];
+}
 
 async function main(): Promise<number> {
   let values;
@@ -136,23 +165,15 @@ async function main(): Promise<number> {
     process.stderr.write(`eval:descriptive: ${err.message}\n`);
     return 1;
   }
-  for (const l of report.landscapes) {
-    console.log(`${l.name} (${l.split}), ${l.models} models`);
-    for (const v of l.variants) {
-      console.log(
-        `  ${v.variant.padEnd(16)} must_link in rules ∪ candidates ${show(v.mustLink.covered)}/${v.mustLink.total}, ` +
-          `rule-tier accepted ${v.ruleTier.accepted} (under 24.2: ${v.ruleTier.acceptedUnderTrustPolicy}), ` +
-          `candidates ${v.candidates.total}, claim max ${(v.claim.maxBytes / 1024).toFixed(1)} KB`,
-      );
-    }
-  }
+  const view = descriptiveView(report);
+  for (const l of view.landscapes) console.log(consoleLines(l).join('\n'));
   if (!values['no-write']) {
     // Relative to where pnpm was started (INIT_CWD, the repository root), like the other eval commands.
     const cwd = process.env['INIT_CWD'] ?? process.cwd();
     const out = path.resolve(cwd, values.out);
     await mkdir(out, { recursive: true });
     await writeFile(path.join(out, 'descriptive.md'), renderDescriptiveMarkdown(report));
-    await writeFile(path.join(out, 'descriptive.json'), `${JSON.stringify(report, null, 2)}\n`);
+    await writeFile(path.join(out, 'descriptive.json'), `${JSON.stringify(view, null, 2)}\n`);
     console.log(`report: ${path.relative(cwd, path.join(out, 'descriptive.md'))}`);
   }
   console.log('eval:descriptive: written (report only, no threshold)');

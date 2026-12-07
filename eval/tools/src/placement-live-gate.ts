@@ -14,6 +14,9 @@
 // - else is incomplete with fewer than 3 runs or without a baseline;
 // - else passes.
 // Recall@1 ranks each run's placements per process by confidence (eval:replay).
+// The status is decided on the full scores; a gate on a holdout landscape is
+// shown with its status and runs only (holdout.ts).
+import { isHoldout, liveGateHoldoutLine, type LiveGateHoldoutView } from './holdout.ts';
 import { MIN_LIVE_RUNS, SIM_AGENT, gateLabel } from './live-gate.ts';
 import type { PlacementBaselines, PlacementReplayScore } from './placements-replay.ts';
 import { HIGH_CONFIDENCE } from './replay-score.ts';
@@ -156,8 +159,9 @@ export function placementLiveGates(
   );
 }
 
-/** One console line per gate, plus its reasons. */
-export function formatPlacementLiveGate(g: PlacementLiveGate): string {
+/** One console line per gate, plus its reasons; a holdout gate with its status and runs only. */
+export function formatPlacementLiveGate(g: PlacementLiveGate | LiveGateHoldoutView): string {
+  if (isHoldout(g)) return liveGateHoldoutLine('placement live gate', g);
   const head =
     `placement live gate ${gateLabel(g)} (${g.split}): ${g.status === 'pass' ? 'pass' : g.status.toUpperCase()}; ` +
     `${g.runs} ${g.runs === 1 ? 'run' : 'runs'}, recall@1 ${formatRatio(g.recallAt1)} (bar ${formatRatio(g.baseline.bar)}: ` +

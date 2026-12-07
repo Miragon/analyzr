@@ -31,12 +31,14 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { promisify } from 'node:util';
 
+import { extractFacts } from '@analyzr/bpmn-facts';
 import { ImportManifest, readAnswerSheet } from '@analyzr/contracts';
+import { runRules } from '@analyzr/relations';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -50,11 +52,34 @@ import { runCli } from '../../src/program.ts';
 import { tempDir } from '../support/io.ts';
 import { REPO_ROOT, cleanEnv, createDatabase, startServer, type RunningServer } from './server.ts';
 
-interface ReportCounts {
-  name: string;
-  counts: { models: number; rules: { accepted: number; proposed: number } };
-  findings: { kind: string; computed: string[] }[];
+/**
+ * A landscape of `eval/reports/candidates.json`: counts and computed findings
+ * for a dev landscape; a holdout landscape shows only its gate status and
+ * headline ranges there (eval/README.md, holdout hygiene).
+ */
+type ReportCounts = { name: string } & (
+  | {
+      split: 'dev';
+      counts: { models: number; rules: { accepted: number; proposed: number } };
+      findings: { kind: string; computed: string[] }[];
+    }
+  | { split: 'holdout' }
+);
+
+/** What `analyzr seed` must store for a landscape: models, rule relations and findings per kind. */
+interface SeedCounts {
+  models: number;
+  rules: { accepted: number; proposed: number };
+  findings: Record<string, number>;
 }
+
+const FINDING_KINDS = [
+  'unresolved-call',
+  'dynamic-call',
+  'duplicate-process-id',
+  'dangling-throw',
+  'unmatched-catch',
+];
 
 let db: { url: string; drop: () => Promise<void> };
 let dir: string;
@@ -98,6 +123,51 @@ async function analyzr(argv: string[], env: Record<string, string> = {}) {
   return { code, out: out.join(''), err: err.join('') };
 }
 
+/**
+ * What `analyzr seed` must store for `landscape`: eval:candidates' counts (one
+ * finding per computed entry: per ref, duplicate ids per group) for a dev
+ * landscape; for the holdout, which candidates.json shows without them, the
+ * same numbers from the libraries over its corpus models, as eval:candidates
+ * and the server compute them.
+ */
+async function expectedSeed(landscape: string): Promise<SeedCounts> {
+  const entry = report.find((l) => l.name === landscape);
+  if (!entry) throw new Error(`${landscape} missing in eval/reports/candidates.json`);
+  if (entry.split === 'dev') {
+    return {
+      models: entry.counts.models,
+      rules: entry.counts.rules,
+      findings: Object.fromEntries(entry.findings.map((f) => [f.kind, f.computed.length])),
+    };
+  }
+  const dir = path.join(REPO_ROOT, 'eval/corpus', landscape, 'models');
+  const files = (await readdir(dir, { recursive: true }))
+    .map((e) => e.split(path.sep).join('/'))
+    .filter((e) => e.endsWith('.bpmn'))
+    .sort();
+  const models = [];
+  for (const f of files) {
+    const modelKey = f.slice(0, -'.bpmn'.length);
+    const r = await extractFacts(new Uint8Array(await readFile(path.join(dir, f))), { modelKey });
+    models.push({
+      modelKey,
+      factsVersion: r.factsVersion,
+      processes: r.processes,
+      facts: r.facts,
+      messageFlows: r.messageFlows,
+    });
+  }
+  const rules = runRules({ models });
+  const accepted = rules.relations.filter((r) => r.status === 'accepted').length;
+  return {
+    models: models.length,
+    rules: { accepted, proposed: rules.relations.length - accepted },
+    findings: Object.fromEntries(
+      FINDING_KINDS.map((kind) => [kind, rules.findings.filter((f) => f.kind === kind).length]),
+    ),
+  };
+}
+
 async function status(env: Record<string, string> = {}): Promise<Status> {
   const r = await analyzr(['status', '--json'], env);
   expect(r.err).toBe('');
@@ -132,20 +202,15 @@ describe('analyzr seed', () => {
     expect(s.me).toMatchObject({ handle: 'owner', clientId: 'analyzr-cli' });
     expect(s.projects.map((p) => p.key)).toEqual(['nordwind-handel', 'stadtwerke-auental']);
     for (const p of s.projects) {
-      const expected = report.find((l) => l.name === p.key);
-      expect(expected, p.key).toBeDefined();
-      expect(p.models).toBe(expected?.counts.models);
-      expect(p.stages).toEqual({ waiting_for_agent: expected?.counts.models });
+      const expected = await expectedSeed(p.key);
+      expect(p.models).toBe(expected.models);
+      expect(p.stages).toEqual({ waiting_for_agent: expected.models });
       // S2b follow-up step 3b: every model waits, so the agents' first run has pairs to judge
       if (p.key === 'nordwind-handel') expect(p.pairsToJudge).toBeGreaterThan(0);
-      expect(p.relations).toEqual({
-        accepted: expected?.counts.rules.accepted,
-        proposed: expected?.counts.rules.proposed,
-      });
+      expect(p.relations).toEqual(expected.rules);
       expect(p.endpointIssues).toBe(0);
-      // One finding per computed entry (per ref; duplicate ids per group).
-      for (const f of expected?.findings ?? []) {
-        expect(p.findings[f.kind] ?? 0, `${p.key} ${f.kind}`).toBe(f.computed.length);
+      for (const [kind, n] of Object.entries(expected.findings)) {
+        expect(p.findings[kind] ?? 0, `${p.key} ${kind}`).toBe(n);
       }
     }
   });
