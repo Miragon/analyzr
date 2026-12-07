@@ -9405,8 +9405,8 @@ and the processes nobody modelled arrive as drafts that say they were told, not 
    new `scripts/transcript-prep.mjs` and `skills/interview-facts/SKILL.md`, the regenerated
    `SKILL.md` of integrate-landscape and interview-guide, every rebuilt bundle,
    `reference/interviews.md`, `reference/analyzr-spec.md` and the notices; `RELEASES['0.1.7']` =
-   `5831b1026ffee44264d3f27f4d8104c362bb06c65dce42717ac04eaaccb71a59` since round 10 of the review (the release commit, the first review fixes, round 2
-   with zod 4.6.6, rounds 3, 4, 5, 6, 7, 8 and 9 had their own), the older rows untouched;
+   `d31fd92e0eb051e7ccec35acffa33366c98ff137aab600b7e9de7c88d416a57b` since round 11 of the review (the release commit, the first review fixes, round 2
+   with zod 4.6.6, rounds 3, 4, 5, 6, 7, 8, 9 and 10 had their own), the older rows untouched;
    `FACTS_OUTPUTS['0.2.0']` =
    `eae6fe22a1262b1c170a90a423fa9cbe38490410e65d64f7436ff30d05ce253e`, `GUIDE_OUTPUTS['0.2.0']`
    equal to 0.1.0's; `claude plugin validate --strict plugins/analyzr-integrate` and `claude

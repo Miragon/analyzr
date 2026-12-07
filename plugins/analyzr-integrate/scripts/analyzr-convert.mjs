@@ -1009,6 +1009,7 @@ var init_bundle = __esmMin((() => {
 	init_files();
 	init_keymap();
 	init_xml();
+	init_declared$1();
 }));
 //#endregion
 //#region src/compact.ts
@@ -1211,6 +1212,399 @@ var UNSTORABLE, MAX_URL_LENGTH;
 var init_declared = __esmMin((() => {
 	UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
 	MAX_URL_LENGTH = 2048;
+}));
+//#endregion
+//#region src/spec/record.ts
+function recordedLines(all) {
+	return {
+		lines: all.slice(0, 5),
+		count: all.length
+	};
+}
+function readLosses(value) {
+	if (value === void 0 || value === null) return { losses: [] };
+	if (!Array.isArray(value)) return { problem: "losses: expected a list of {code, count}" };
+	if (value.length > 16) return { problem: `losses: at most 16 codes per model` };
+	const seen = new Set();
+	const losses = [];
+	for (const [i, item] of value.entries()) {
+		const code = isRecord$2(item) ? own$1(item, "code") : void 0;
+		const count = isRecord$2(item) ? own$1(item, "count") : void 0;
+		if (!isRecord$2(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
+		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
+		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
+		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
+		seen.add(code);
+		if (count > 0) losses.push({
+			code,
+			count
+		});
+	}
+	losses.sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
+	return { losses };
+}
+function sumLosses(...lists) {
+	const sums = new Map();
+	for (const list of lists) for (const l of list) sums.set(l.code, Math.min(MAX_LOSS_COUNT, (sums.get(l.code) ?? 0) + l.count));
+	return [...sums].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([code, count]) => ({
+		code,
+		count
+	}));
+}
+async function hashRegularFile(absolute, max) {
+	const info = await lstat(absolute).catch(() => null);
+	if (info === null) return { problem: "missing" };
+	if (info.isSymbolicLink()) return { problem: "a symbolic link" };
+	if (!info.isFile()) return { problem: "not a regular file" };
+	if (info.nlink > 1) return { problem: "a file with more than one name (a hard link)" };
+	if (info.size > max) return { problem: `larger than ${max} bytes` };
+	let handle;
+	try {
+		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	} catch {
+		return { problem: "not readable as a regular file" };
+	}
+	try {
+		const opened = await handle.stat();
+		if (!opened.isFile() || opened.size > max) return { problem: "changed while it was read" };
+		const bytes = Buffer.alloc(opened.size);
+		const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+		if (bytesRead !== bytes.length) return { problem: "changed while it was read" };
+		return {
+			sha256: createHash("sha256").update(bytes).digest("hex"),
+			bytes
+		};
+	} finally {
+		await handle.close();
+	}
+}
+var RUN_RECORD_FILE, RUN_RECORD_FORMAT, CONVERTERS_DIR, MAX_CONVERTER_BYTES, MAX_RECORD_BYTES, LOSS_CODE, MAX_LOSS_COUNT, converterId, converterCopy, SHA256, isRecord$2, own$1;
+var init_record = __esmMin((() => {
+	RUN_RECORD_FILE = "analyzr-specs.json";
+	RUN_RECORD_FORMAT = "analyzr-specs/1";
+	CONVERTERS_DIR = "converters";
+	MAX_CONVERTER_BYTES = 1048576;
+	MAX_RECORD_BYTES = 16777216;
+	LOSS_CODE = /^[a-z][a-z0-9-]{0,49}$/;
+	MAX_LOSS_COUNT = 1e9;
+	converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
+	converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
+	SHA256 = /^[0-9a-f]{64}$/;
+	isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+	own$1 = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
+}));
+//#endregion
+//#region src/spec/compact.ts
+var compact_exports = __exportAll({
+	compactConvert: () => compactConvert,
+	compactSpecBundle: () => compactSpecBundle,
+	compactSpecPlan: () => compactSpecPlan,
+	compactValidation: () => compactValidation,
+	foldersOf: () => foldersOf,
+	problemLine: () => problemLine
+});
+function problemLine(file, problem) {
+	return problem.path === "" ? `${file}: ${problem.message}` : `${file}: ${problem.path}: ${problem.message}`;
+}
+function compactValidation(specs, skipped = [], folderErrors = []) {
+	const errors = [...folderErrors, ...specs.flatMap((s) => s.errors.map((p) => problemLine(s.file, p)))];
+	const warnings = specs.flatMap((s) => s.warnings.map((p) => problemLine(s.file, p)));
+	return {
+		specs: specs.length,
+		valid: specs.filter((s) => s.spec !== null && s.errors.length === 0).length,
+		errors: capped(errors, PROBLEMS),
+		warnings: capped(warnings, PROBLEMS),
+		...skipped.length === 0 ? {} : { skipped: capped([...skipped], SHORT_LIST) }
+	};
+}
+function foldersOf(paths) {
+	const folders = new Map();
+	for (const p of paths) {
+		const slash = p.lastIndexOf("/");
+		const folder = slash < 0 ? "." : p.slice(0, slash);
+		folders.set(folder, (folders.get(folder) ?? 0) + 1);
+	}
+	return [...folders].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([folder, models]) => ({
+		folder,
+		models
+	}));
+}
+function compactSpecPlan({ plan }, scanned, rebuilt) {
+	const paths = scanned.specs.flatMap((s) => s.spec === null ? [] : [s.spec.source.externalPath]);
+	return {
+		...compactPlan(plan, rebuilt),
+		replacesKnownModel: plan.files.filter((f) => f.flags.includes("replaces-known-model")).length,
+		folders: capped(foldersOf(paths), LIST),
+		archiveLike: capped(archiveLike(paths), SHORT_LIST),
+		warnings: scanned.specs.reduce((n, s) => n + s.warnings.length, 0)
+	};
+}
+function compactSpecBundle(result) {
+	const losses = {};
+	for (const f of result.files) for (const l of f.losses) losses[l.code] = (losses[l.code] ?? 0) + l.count;
+	const coverage = result.coverage;
+	return {
+		bundle: result.bundle,
+		manifestSha256: result.manifestSha256,
+		counts: {
+			models: result.files.length,
+			reconstructed: result.files.filter((f) => f.kind === "reconstructed").length,
+			converted: result.files.filter((f) => f.kind === "converted").length,
+			asTold: result.files.filter((f) => f.kind === "as-told").length,
+			failed: result.failed.length,
+			excluded: result.excluded.length,
+			absent: result.absent.length
+		},
+		losses: Object.fromEntries(Object.entries(losses).sort(([a], [b]) => a < b ? -1 : 1)),
+		calls: capped(result.files.flatMap((f) => f.calls.map((c) => ({
+			key: f.key,
+			node: c.node,
+			target: c.target
+		}))), LIST),
+		notes: result.files.reduce((n, f) => n + f.notes.length, 0),
+		files: capped(result.files.map((f) => ({
+			spec: f.spec,
+			key: f.key,
+			kind: f.kind,
+			name: f.modelName,
+			losses: f.losses
+		})), LIST),
+		failed: capped(result.failed.map(({ spec, key, code, message }) => ({
+			spec,
+			key,
+			code,
+			message
+		})), LIST),
+		skipped: capped(result.skipped, SHORT_LIST),
+		excluded: capped(result.excluded, SHORT_LIST),
+		absent: capped(result.absent.map((e) => ({
+			key: e.key,
+			externalPath: e.externalPath
+		})), LIST),
+		coverage: coverage === null ? null : {
+			items: coverage.items,
+			matched: coverage.matched.length,
+			proposed: capped(coverage.proposed, SHORT_LIST),
+			missing: capped(coverage.missing, SHORT_LIST)
+		}
+	};
+}
+function compactConvert(result) {
+	const { record } = result;
+	return {
+		converter: record.converter.id,
+		sha256: record.converter.sha256,
+		copy: record.converter.file,
+		derived: record.derived,
+		reads: record.reads,
+		counts: {
+			models: record.specs.length,
+			failed: record.failed.length,
+			duplicates: record.duplicates.length,
+			skipped: record.skipped.length,
+			unread: record.unread.length,
+			zipRefused: record.zipRefused.length,
+			symlinksSkipped: record.symlinksSkipped,
+			hiddenSkipped: record.hiddenSkipped
+		},
+		losses: Object.fromEntries(sumLosses(...record.specs.map((s) => s.losses)).map((l) => [l.code, l.count])),
+		warnings: record.specs.reduce((n, s) => n + s.warningCount, 0),
+		specs: result.outDir,
+		record: result.recordFile,
+		files: capped(record.specs.map((s) => ({
+			file: s.file,
+			externalPath: s.externalPath,
+			warnings: s.warningCount
+		})), LIST),
+		failed: capped(record.failed.map((f) => ({
+			model: f.model,
+			externalPath: f.externalPath,
+			errors: f.errors.slice(0, 3),
+			errorCount: f.errorCount
+		})), LIST),
+		skipped: capped(record.skipped, SHORT_LIST),
+		unread: capped(record.unread, SHORT_LIST),
+		zipRefused: capped(record.zipRefused, SHORT_LIST)
+	};
+}
+var LIST, SHORT_LIST, PROBLEMS;
+var init_compact = __esmMin((() => {
+	init_compact$1();
+	init_record();
+	LIST = 30;
+	SHORT_LIST = 20;
+	PROBLEMS = 50;
+}));
+//#endregion
+//#region src/spec/guards.ts
+var guards_exports = __exportAll({
+	assertSpecOutput: () => assertSpecOutput,
+	workspaceOf: () => workspaceOf
+});
+function workspaceOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+}
+function assertSpecOutput(target, option, places) {
+	assertOutsideTranscripts(target, option);
+	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
+	const place = exportsPlace(target);
+	const named = places.workspace === void 0 ? [] : [{
+		real: resolvedPath(places.workspace),
+		shown: path.resolve(places.workspace)
+	}];
+	for (const { real, shown } of [...named, ...place.workspaces.map((w) => ({
+		real: w,
+		shown: w
+	}))]) if (place.inExports(real, false)) throw new PathGuardError(`${option} ${target} lies below ${path.join(shown, "exports")}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
+}
+var init_guards = __esmMin((() => {
+	init_guards$1();
+}));
+//#endregion
+//#region src/spec/unzip.ts
+function looksZip(bytes) {
+	return bytes.length >= 4 && bytes[0] === 80 && bytes[1] === 75 && (bytes[2] === 3 && bytes[3] === 4 || bytes[2] === 5 && bytes[3] === 6);
+}
+function entryNameProblem(name) {
+	if (name === "" || name.length > 1024) return "an empty or overlong entry name";
+	if (/[\p{Cc}\p{Cs}]/u.test(name)) return "an entry name with control characters";
+	if (name.includes("\\")) return "an entry name with a backslash";
+	if (name.startsWith("/") || /^[A-Za-z]:/.test(name)) return "an absolute entry name";
+	if (name.replace(/\/$/, "").split("/").some((s) => s === "" || s === "." || s === "..")) return "an entry name with an empty, \".\" or \"..\" segment";
+	return null;
+}
+function refused(error) {
+	return {
+		entries: [],
+		error
+	};
+}
+function readZipDirectory(bytes, limits = ZIP_LIMITS) {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	let eocd = -1;
+	for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) if (view.getUint32(i, true) === EOCD) {
+		eocd = i;
+		break;
+	}
+	if (eocd < 0) return refused("no end of central directory record: not a readable zip archive");
+	if (eocd >= 20 && view.getUint32(eocd - 20, true) === ZIP64_LOCATOR) return refused("a ZIP64 archive");
+	const disk = view.getUint16(eocd + 4, true);
+	const cdDisk = view.getUint16(eocd + 6, true);
+	const onDisk = view.getUint16(eocd + 8, true);
+	const count = view.getUint16(eocd + 10, true);
+	const cdSize = view.getUint32(eocd + 12, true);
+	const cdOffset = view.getUint32(eocd + 16, true);
+	if (count === 65535 || cdSize === 4294967295 || cdOffset === 4294967295) return refused("a ZIP64 archive");
+	if (disk !== 0 || cdDisk !== 0 || onDisk !== count) return refused("a split archive");
+	if (count > limits.entries) return refused(`more than ${limits.entries} entries`);
+	if (cdOffset + cdSize > eocd) return refused("the central directory lies outside the archive");
+	const utf8 = new TextDecoder("utf-8", { fatal: true });
+	const cp437 = new TextDecoder("windows-1252");
+	const entries = [];
+	const names = new Set();
+	const spans = [];
+	let total = 0;
+	let p = cdOffset;
+	for (let n = 0; n < count; n++) {
+		if (p + 46 > cdOffset + cdSize || view.getUint32(p, true) !== CENTRAL) return refused(`central directory entry ${n + 1} is malformed`);
+		const madeBy = view.getUint16(p + 4, true);
+		const flags = view.getUint16(p + 8, true);
+		const method = view.getUint16(p + 10, true);
+		const crc = view.getUint32(p + 16, true);
+		const compressedSize = view.getUint32(p + 20, true);
+		const size = view.getUint32(p + 24, true);
+		const nameLength = view.getUint16(p + 28, true);
+		const extraLength = view.getUint16(p + 30, true);
+		const commentLength = view.getUint16(p + 32, true);
+		const externalAttrs = view.getUint32(p + 38, true);
+		const localOffset = view.getUint32(p + 42, true);
+		const end = p + 46 + nameLength + extraLength + commentLength;
+		if (end > cdOffset + cdSize) return refused(`central directory entry ${n + 1} is malformed`);
+		let name;
+		try {
+			name = (flags & 2048 ? utf8 : cp437).decode(bytes.subarray(p + 46, p + 46 + nameLength));
+		} catch {
+			return refused(`entry ${n + 1} has a name that is not UTF-8`);
+		}
+		p = end;
+		const shown = JSON.stringify(name.slice(0, 80));
+		if (compressedSize === 4294967295 || size === 4294967295 || localOffset === 4294967295) return refused("a ZIP64 archive");
+		const nameProblem = entryNameProblem(name);
+		if (nameProblem !== null) return refused(`${nameProblem}: ${shown}`);
+		if (flags & 1) return refused(`an encrypted entry: ${shown}`);
+		if (madeBy >>> 8 === HOST_UNIX && (externalAttrs >>> 16 & UNIX_TYPE) === UNIX_LINK) return refused(`the entry ${shown} is a symbolic link`);
+		if (names.has(name)) return refused(`the entry ${shown} appears twice`);
+		names.add(name);
+		if (localOffset + 30 > cdOffset || view.getUint32(localOffset, true) !== LOCAL) return refused(`the local header of ${shown} is missing`);
+		const dataOffset = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+		if (dataOffset + compressedSize > cdOffset) return refused(`the data of ${shown} lies outside the archive`);
+		spans.push({
+			start: localOffset,
+			end: dataOffset + compressedSize
+		});
+		if (name.endsWith("/")) continue;
+		if (method !== 0 && method !== 8) return refused(`the entry ${shown} uses compression method ${method} (stored or deflated only)`);
+		if (method === 0 && compressedSize !== size) return refused(`the stored entry ${shown} declares two sizes`);
+		if (size > limits.entryBytes) return refused(`the entry ${shown} has ${size} bytes; a converter reads entries of at most ${limits.entryBytes} bytes`);
+		if (size > 1048576 && size > limits.ratio * compressedSize) return refused(`the entry ${shown} would grow ${Math.round(size / Math.max(compressedSize, 1))} times (at most ${limits.ratio})`);
+		total += size;
+		if (total > limits.archiveBytes) return refused(`its entries have more than ${limits.archiveBytes} bytes`);
+		entries.push({
+			name,
+			size,
+			compressedSize,
+			method,
+			crc32: crc,
+			dataOffset
+		});
+	}
+	spans.sort((a, b) => a.start - b.start);
+	for (let i = 1; i < spans.length; i++) {
+		const before = spans[i - 1];
+		const span = spans[i];
+		if (before !== void 0 && span !== void 0 && span.start < before.end) return refused("two entries share their data");
+	}
+	entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+	return {
+		entries,
+		error: null
+	};
+}
+function inflateEntry(bytes, entry) {
+	const data = bytes.subarray(entry.dataOffset, entry.dataOffset + entry.compressedSize);
+	let out;
+	if (entry.method === 0) out = data;
+	else try {
+		out = inflateRawSync(data, { maxOutputLength: Math.max(entry.size, 1) });
+	} catch {
+		throw new ZipEntryError(`the entry ${JSON.stringify(entry.name)} is damaged: it does not inflate to its declared ${entry.size} bytes`);
+	}
+	if (out.length !== entry.size || crc32(out) !== entry.crc32) throw new ZipEntryError(`the entry ${JSON.stringify(entry.name)} is damaged: its size or checksum differs from the archive's directory`);
+	return out;
+}
+var ZIP_LIMITS, LOCAL, CENTRAL, EOCD, ZIP64_LOCATOR, UNIX_TYPE, UNIX_LINK, HOST_UNIX, ZipEntryError;
+var init_unzip = __esmMin((() => {
+	ZIP_LIMITS = {
+		entryBytes: 67108864,
+		archiveBytes: 268435456,
+		ratio: 200,
+		entries: 1e4
+	};
+	LOCAL = 67324752;
+	CENTRAL = 33639248;
+	EOCD = 101010256;
+	ZIP64_LOCATOR = 117853008;
+	UNIX_TYPE = 61440;
+	UNIX_LINK = 40960;
+	HOST_UNIX = 3;
+	ZipEntryError = class extends Error {
+		constructor(message) {
+			super(message);
+			this.name = "ZipEntryError";
+		}
+	};
 }));
 //#endregion
 //#region src/spec/text.ts
@@ -7554,7 +7948,7 @@ function shown(v) {
 	return typeof v === "string" ? quoted(cut$1(v)) : cut$1(JSON.stringify(v) ?? String(v));
 }
 function open$1(p, path, value, allowed, otherHint) {
-	if (!isRecord$2(value)) {
+	if (!isRecord$1(value)) {
 		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
 		return null;
 	}
@@ -7855,7 +8249,7 @@ function oneOf(p, path, value, allowed, what) {
 	return null;
 }
 function readNode(p, path, value, placeSource) {
-	if (!isRecord$2(value)) {
+	if (!isRecord$1(value)) {
 		p.error(path, "type", "expected a mapping");
 		return null;
 	}
@@ -8092,7 +8486,7 @@ function modelName(p, processes) {
 	const name = [first.pool, first.name].map((t) => t === null ? "" : cleanLine(t).text).find((t) => t !== "");
 	p.warn("processes", "model-name", name === void 0 ? `analyzr shows the model without a name: its first process by id (${quoted(first.source)}) has neither pool nor name` : `analyzr names the model ${quoted(name)} after its first process by id (${quoted(first.source)})`);
 }
-var MAX_PATH_LENGTH, MAX_NODES, MAX_FLOWS, MAX_PARTS, SOURCE_ID, REFUSED_NAMES, isRecord$2, quoted, SHOWN_LENGTH, FIELD_HINTS, ROOT_FIELDS, SOURCE_FIELDS, DERIVED_FIELDS, NAMED_FIELDS, PROCESS_FIELDS, FLOW_FIELDS, COMMON_NODE_FIELDS, NODE_FIELDS, TRIGGERS, TASK_KINDS, GATEWAY_KINDS, Problems, join, Reader;
+var MAX_PATH_LENGTH, MAX_NODES, MAX_FLOWS, MAX_PARTS, SOURCE_ID, REFUSED_NAMES, isRecord$1, quoted, SHOWN_LENGTH, FIELD_HINTS, ROOT_FIELDS, SOURCE_FIELDS, DERIVED_FIELDS, NAMED_FIELDS, PROCESS_FIELDS, FLOW_FIELDS, COMMON_NODE_FIELDS, NODE_FIELDS, TRIGGERS, TASK_KINDS, GATEWAY_KINDS, Problems, join, Reader;
 var init_validate = __esmMin((() => {
 	init_declared();
 	init_ids();
@@ -8110,7 +8504,7 @@ var init_validate = __esmMin((() => {
 		"constructor",
 		"prototype"
 	]);
-	isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+	isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 	quoted = (s) => JSON.stringify(s);
 	SHOWN_LENGTH = 80;
 	FIELD_HINTS = {
@@ -8342,401 +8736,6 @@ var init_validate = __esmMin((() => {
 				else out.push(item);
 			});
 			return out;
-		}
-	};
-}));
-//#endregion
-//#region src/spec/record.ts
-function recordedLines(all) {
-	return {
-		lines: all.slice(0, 5),
-		count: all.length
-	};
-}
-function readLosses(value) {
-	if (value === void 0 || value === null) return { losses: [] };
-	if (!Array.isArray(value)) return { problem: "losses: expected a list of {code, count}" };
-	if (value.length > 16) return { problem: `losses: at most 16 codes per model` };
-	const seen = new Set();
-	const losses = [];
-	for (const [i, item] of value.entries()) {
-		const code = isRecord$1(item) ? own$1(item, "code") : void 0;
-		const count = isRecord$1(item) ? own$1(item, "count") : void 0;
-		if (!isRecord$1(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
-		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
-		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
-		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
-		seen.add(code);
-		if (count > 0) losses.push({
-			code,
-			count
-		});
-	}
-	losses.sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
-	return { losses };
-}
-function sumLosses(...lists) {
-	const sums = new Map();
-	for (const list of lists) for (const l of list) sums.set(l.code, Math.min(MAX_LOSS_COUNT, (sums.get(l.code) ?? 0) + l.count));
-	return [...sums].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([code, count]) => ({
-		code,
-		count
-	}));
-}
-async function hashRegularFile(absolute, max) {
-	const info = await lstat(absolute).catch(() => null);
-	if (info === null) return { problem: "missing" };
-	if (info.isSymbolicLink()) return { problem: "a symbolic link" };
-	if (!info.isFile()) return { problem: "not a regular file" };
-	if (info.nlink > 1) return { problem: "a file with more than one name (a hard link)" };
-	if (info.size > max) return { problem: `larger than ${max} bytes` };
-	let handle;
-	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-	} catch {
-		return { problem: "not readable as a regular file" };
-	}
-	try {
-		const opened = await handle.stat();
-		if (!opened.isFile() || opened.size > max) return { problem: "changed while it was read" };
-		const bytes = Buffer.alloc(opened.size);
-		const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-		if (bytesRead !== bytes.length) return { problem: "changed while it was read" };
-		return {
-			sha256: createHash("sha256").update(bytes).digest("hex"),
-			bytes
-		};
-	} finally {
-		await handle.close();
-	}
-}
-var RUN_RECORD_FILE, RUN_RECORD_FORMAT, CONVERTERS_DIR, MAX_CONVERTER_BYTES, MAX_RECORD_BYTES, LOSS_CODE, MAX_LOSS_COUNT, converterId, converterCopy, SHA256, isRecord$1, own$1;
-var init_record = __esmMin((() => {
-	init_bundle();
-	init_validate();
-	RUN_RECORD_FILE = "analyzr-specs.json";
-	RUN_RECORD_FORMAT = "analyzr-specs/1";
-	CONVERTERS_DIR = "converters";
-	MAX_CONVERTER_BYTES = 1048576;
-	MAX_RECORD_BYTES = 16777216;
-	LOSS_CODE = /^[a-z][a-z0-9-]{0,49}$/;
-	MAX_LOSS_COUNT = 1e9;
-	converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
-	converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
-	SHA256 = /^[0-9a-f]{64}$/;
-	isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-	own$1 = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
-}));
-//#endregion
-//#region src/spec/compact.ts
-var compact_exports = __exportAll({
-	compactConvert: () => compactConvert,
-	compactSpecBundle: () => compactSpecBundle,
-	compactSpecPlan: () => compactSpecPlan,
-	compactValidation: () => compactValidation,
-	foldersOf: () => foldersOf,
-	problemLine: () => problemLine
-});
-function problemLine(file, problem) {
-	return problem.path === "" ? `${file}: ${problem.message}` : `${file}: ${problem.path}: ${problem.message}`;
-}
-function compactValidation(specs, skipped = [], folderErrors = []) {
-	const errors = [...folderErrors, ...specs.flatMap((s) => s.errors.map((p) => problemLine(s.file, p)))];
-	const warnings = specs.flatMap((s) => s.warnings.map((p) => problemLine(s.file, p)));
-	return {
-		specs: specs.length,
-		valid: specs.filter((s) => s.spec !== null && s.errors.length === 0).length,
-		errors: capped(errors, PROBLEMS),
-		warnings: capped(warnings, PROBLEMS),
-		...skipped.length === 0 ? {} : { skipped: capped([...skipped], SHORT_LIST) }
-	};
-}
-function foldersOf(paths) {
-	const folders = new Map();
-	for (const p of paths) {
-		const slash = p.lastIndexOf("/");
-		const folder = slash < 0 ? "." : p.slice(0, slash);
-		folders.set(folder, (folders.get(folder) ?? 0) + 1);
-	}
-	return [...folders].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([folder, models]) => ({
-		folder,
-		models
-	}));
-}
-function compactSpecPlan({ plan }, scanned, rebuilt) {
-	const paths = scanned.specs.flatMap((s) => s.spec === null ? [] : [s.spec.source.externalPath]);
-	return {
-		...compactPlan(plan, rebuilt),
-		replacesKnownModel: plan.files.filter((f) => f.flags.includes("replaces-known-model")).length,
-		folders: capped(foldersOf(paths), LIST),
-		archiveLike: capped(archiveLike(paths), SHORT_LIST),
-		warnings: scanned.specs.reduce((n, s) => n + s.warnings.length, 0)
-	};
-}
-function compactSpecBundle(result) {
-	const losses = {};
-	for (const f of result.files) for (const l of f.losses) losses[l.code] = (losses[l.code] ?? 0) + l.count;
-	const coverage = result.coverage;
-	return {
-		bundle: result.bundle,
-		manifestSha256: result.manifestSha256,
-		counts: {
-			models: result.files.length,
-			reconstructed: result.files.filter((f) => f.kind === "reconstructed").length,
-			converted: result.files.filter((f) => f.kind === "converted").length,
-			asTold: result.files.filter((f) => f.kind === "as-told").length,
-			failed: result.failed.length,
-			excluded: result.excluded.length,
-			absent: result.absent.length
-		},
-		losses: Object.fromEntries(Object.entries(losses).sort(([a], [b]) => a < b ? -1 : 1)),
-		calls: capped(result.files.flatMap((f) => f.calls.map((c) => ({
-			key: f.key,
-			node: c.node,
-			target: c.target
-		}))), LIST),
-		notes: result.files.reduce((n, f) => n + f.notes.length, 0),
-		files: capped(result.files.map((f) => ({
-			spec: f.spec,
-			key: f.key,
-			kind: f.kind,
-			name: f.modelName,
-			losses: f.losses
-		})), LIST),
-		failed: capped(result.failed.map(({ spec, key, code, message }) => ({
-			spec,
-			key,
-			code,
-			message
-		})), LIST),
-		skipped: capped(result.skipped, SHORT_LIST),
-		excluded: capped(result.excluded, SHORT_LIST),
-		absent: capped(result.absent.map((e) => ({
-			key: e.key,
-			externalPath: e.externalPath
-		})), LIST),
-		coverage: coverage === null ? null : {
-			items: coverage.items,
-			matched: coverage.matched.length,
-			proposed: capped(coverage.proposed, SHORT_LIST),
-			missing: capped(coverage.missing, SHORT_LIST)
-		}
-	};
-}
-function compactConvert(result) {
-	const { record } = result;
-	return {
-		converter: record.converter.id,
-		sha256: record.converter.sha256,
-		copy: record.converter.file,
-		derived: record.derived,
-		reads: record.reads,
-		counts: {
-			models: record.specs.length,
-			failed: record.failed.length,
-			duplicates: record.duplicates.length,
-			skipped: record.skipped.length,
-			unread: record.unread.length,
-			zipRefused: record.zipRefused.length,
-			symlinksSkipped: record.symlinksSkipped,
-			hiddenSkipped: record.hiddenSkipped
-		},
-		losses: Object.fromEntries(sumLosses(...record.specs.map((s) => s.losses)).map((l) => [l.code, l.count])),
-		warnings: record.specs.reduce((n, s) => n + s.warningCount, 0),
-		specs: result.outDir,
-		record: result.recordFile,
-		files: capped(record.specs.map((s) => ({
-			file: s.file,
-			externalPath: s.externalPath,
-			warnings: s.warningCount
-		})), LIST),
-		failed: capped(record.failed.map((f) => ({
-			model: f.model,
-			externalPath: f.externalPath,
-			errors: f.errors.slice(0, 3),
-			errorCount: f.errorCount
-		})), LIST),
-		skipped: capped(record.skipped, SHORT_LIST),
-		unread: capped(record.unread, SHORT_LIST),
-		zipRefused: capped(record.zipRefused, SHORT_LIST)
-	};
-}
-var LIST, SHORT_LIST, PROBLEMS;
-var init_compact = __esmMin((() => {
-	init_compact$1();
-	init_record();
-	LIST = 30;
-	SHORT_LIST = 20;
-	PROBLEMS = 50;
-}));
-//#endregion
-//#region src/spec/guards.ts
-var guards_exports = __exportAll({
-	assertSpecOutput: () => assertSpecOutput,
-	workspaceOf: () => workspaceOf
-});
-function workspaceOf(p) {
-	return nearestFolder(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
-}
-function assertSpecOutput(target, option, places) {
-	assertOutsideTranscripts(target, option);
-	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
-	const place = exportsPlace(target);
-	const named = places.workspace === void 0 ? [] : [{
-		real: resolvedPath(places.workspace),
-		shown: path.resolve(places.workspace)
-	}];
-	for (const { real, shown } of [...named, ...place.workspaces.map((w) => ({
-		real: w,
-		shown: w
-	}))]) if (place.inExports(real, false)) throw new PathGuardError(`${option} ${target} lies below ${path.join(shown, "exports")}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
-	const checkout = checkoutOf(target);
-	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
-}
-var init_guards = __esmMin((() => {
-	init_guards$1();
-}));
-//#endregion
-//#region src/spec/unzip.ts
-function looksZip(bytes) {
-	return bytes.length >= 4 && bytes[0] === 80 && bytes[1] === 75 && (bytes[2] === 3 && bytes[3] === 4 || bytes[2] === 5 && bytes[3] === 6);
-}
-function entryNameProblem(name) {
-	if (name === "" || name.length > 1024) return "an empty or overlong entry name";
-	if (/[\p{Cc}\p{Cs}]/u.test(name)) return "an entry name with control characters";
-	if (name.includes("\\")) return "an entry name with a backslash";
-	if (name.startsWith("/") || /^[A-Za-z]:/.test(name)) return "an absolute entry name";
-	if (name.replace(/\/$/, "").split("/").some((s) => s === "" || s === "." || s === "..")) return "an entry name with an empty, \".\" or \"..\" segment";
-	return null;
-}
-function refused(error) {
-	return {
-		entries: [],
-		error
-	};
-}
-function readZipDirectory(bytes, limits = ZIP_LIMITS) {
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	let eocd = -1;
-	for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) if (view.getUint32(i, true) === EOCD) {
-		eocd = i;
-		break;
-	}
-	if (eocd < 0) return refused("no end of central directory record: not a readable zip archive");
-	if (eocd >= 20 && view.getUint32(eocd - 20, true) === ZIP64_LOCATOR) return refused("a ZIP64 archive");
-	const disk = view.getUint16(eocd + 4, true);
-	const cdDisk = view.getUint16(eocd + 6, true);
-	const onDisk = view.getUint16(eocd + 8, true);
-	const count = view.getUint16(eocd + 10, true);
-	const cdSize = view.getUint32(eocd + 12, true);
-	const cdOffset = view.getUint32(eocd + 16, true);
-	if (count === 65535 || cdSize === 4294967295 || cdOffset === 4294967295) return refused("a ZIP64 archive");
-	if (disk !== 0 || cdDisk !== 0 || onDisk !== count) return refused("a split archive");
-	if (count > limits.entries) return refused(`more than ${limits.entries} entries`);
-	if (cdOffset + cdSize > eocd) return refused("the central directory lies outside the archive");
-	const utf8 = new TextDecoder("utf-8", { fatal: true });
-	const cp437 = new TextDecoder("windows-1252");
-	const entries = [];
-	const names = new Set();
-	const spans = [];
-	let total = 0;
-	let p = cdOffset;
-	for (let n = 0; n < count; n++) {
-		if (p + 46 > cdOffset + cdSize || view.getUint32(p, true) !== CENTRAL) return refused(`central directory entry ${n + 1} is malformed`);
-		const madeBy = view.getUint16(p + 4, true);
-		const flags = view.getUint16(p + 8, true);
-		const method = view.getUint16(p + 10, true);
-		const crc = view.getUint32(p + 16, true);
-		const compressedSize = view.getUint32(p + 20, true);
-		const size = view.getUint32(p + 24, true);
-		const nameLength = view.getUint16(p + 28, true);
-		const extraLength = view.getUint16(p + 30, true);
-		const commentLength = view.getUint16(p + 32, true);
-		const externalAttrs = view.getUint32(p + 38, true);
-		const localOffset = view.getUint32(p + 42, true);
-		const end = p + 46 + nameLength + extraLength + commentLength;
-		if (end > cdOffset + cdSize) return refused(`central directory entry ${n + 1} is malformed`);
-		let name;
-		try {
-			name = (flags & 2048 ? utf8 : cp437).decode(bytes.subarray(p + 46, p + 46 + nameLength));
-		} catch {
-			return refused(`entry ${n + 1} has a name that is not UTF-8`);
-		}
-		p = end;
-		const shown = JSON.stringify(name.slice(0, 80));
-		if (compressedSize === 4294967295 || size === 4294967295 || localOffset === 4294967295) return refused("a ZIP64 archive");
-		const nameProblem = entryNameProblem(name);
-		if (nameProblem !== null) return refused(`${nameProblem}: ${shown}`);
-		if (flags & 1) return refused(`an encrypted entry: ${shown}`);
-		if (madeBy >>> 8 === HOST_UNIX && (externalAttrs >>> 16 & UNIX_TYPE) === UNIX_LINK) return refused(`the entry ${shown} is a symbolic link`);
-		if (names.has(name)) return refused(`the entry ${shown} appears twice`);
-		names.add(name);
-		if (localOffset + 30 > cdOffset || view.getUint32(localOffset, true) !== LOCAL) return refused(`the local header of ${shown} is missing`);
-		const dataOffset = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
-		if (dataOffset + compressedSize > cdOffset) return refused(`the data of ${shown} lies outside the archive`);
-		spans.push({
-			start: localOffset,
-			end: dataOffset + compressedSize
-		});
-		if (name.endsWith("/")) continue;
-		if (method !== 0 && method !== 8) return refused(`the entry ${shown} uses compression method ${method} (stored or deflated only)`);
-		if (method === 0 && compressedSize !== size) return refused(`the stored entry ${shown} declares two sizes`);
-		if (size > limits.entryBytes) return refused(`the entry ${shown} has ${size} bytes; a converter reads entries of at most ${limits.entryBytes} bytes`);
-		if (size > 1048576 && size > limits.ratio * compressedSize) return refused(`the entry ${shown} would grow ${Math.round(size / Math.max(compressedSize, 1))} times (at most ${limits.ratio})`);
-		total += size;
-		if (total > limits.archiveBytes) return refused(`its entries have more than ${limits.archiveBytes} bytes`);
-		entries.push({
-			name,
-			size,
-			compressedSize,
-			method,
-			crc32: crc,
-			dataOffset
-		});
-	}
-	spans.sort((a, b) => a.start - b.start);
-	for (let i = 1; i < spans.length; i++) {
-		const before = spans[i - 1];
-		const span = spans[i];
-		if (before !== void 0 && span !== void 0 && span.start < before.end) return refused("two entries share their data");
-	}
-	entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-	return {
-		entries,
-		error: null
-	};
-}
-function inflateEntry(bytes, entry) {
-	const data = bytes.subarray(entry.dataOffset, entry.dataOffset + entry.compressedSize);
-	let out;
-	if (entry.method === 0) out = data;
-	else try {
-		out = inflateRawSync(data, { maxOutputLength: Math.max(entry.size, 1) });
-	} catch {
-		throw new ZipEntryError(`the entry ${JSON.stringify(entry.name)} is damaged: it does not inflate to its declared ${entry.size} bytes`);
-	}
-	if (out.length !== entry.size || crc32(out) !== entry.crc32) throw new ZipEntryError(`the entry ${JSON.stringify(entry.name)} is damaged: its size or checksum differs from the archive's directory`);
-	return out;
-}
-var ZIP_LIMITS, LOCAL, CENTRAL, EOCD, ZIP64_LOCATOR, UNIX_TYPE, UNIX_LINK, HOST_UNIX, ZipEntryError;
-var init_unzip = __esmMin((() => {
-	ZIP_LIMITS = {
-		entryBytes: 67108864,
-		archiveBytes: 268435456,
-		ratio: 200,
-		entries: 1e4
-	};
-	LOCAL = 67324752;
-	CENTRAL = 33639248;
-	EOCD = 101010256;
-	ZIP64_LOCATOR = 117853008;
-	UNIX_TYPE = 61440;
-	UNIX_LINK = 40960;
-	HOST_UNIX = 3;
-	ZipEntryError = class extends Error {
-		constructor(message) {
-			super(message);
-			this.name = "ZipEntryError";
 		}
 	};
 }));

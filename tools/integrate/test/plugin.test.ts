@@ -143,8 +143,11 @@ const RELEASES: Readonly<Record<string, string>> = {
   // scan required whenever the checks apply, a converter's keys too, the specs its run record
   // lists left to the export; a guide's notes beside prepared transcripts scanned and checked
   // with the project's name; empty-key runs end the spelled walk; the skills deny editing a run
-  // record and a converter copy.
-  '0.1.7': '5831b1026ffee44264d3f27f4d8104c362bb06c65dce42717ac04eaaccb71a59',
+  // record and a converter copy. Round 11: prep reads a plain spelling as written against the
+  // ordinary words, warns plain-masked for each entry it replaced so, and the role file takes
+  // plain: false; the scan counts only the files it reads for names and reads every run record
+  // above a spec as the bundle does; letter spacing counted between lone marks.
+  '0.1.7': 'd31fd92e0eb051e7ccec35acffa33366c98ff137aab600b7e9de7c88d416a57b',
 };
 
 async function pluginFiles(): Promise<string[]> {

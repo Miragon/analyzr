@@ -192,8 +192,10 @@ It writes `interviews/<sourceId>/` (`transcript.md` for you) and prints `sourceI
 „[Person]“ only (a word of two letters is never replaced alone; a part that is also an ordinary
 word, or a name of one word, stays where it reads as that word, and so does a name written
 without its umlaut or accent right after an article („der Mader“); a part several entries share;
-a speaker label whose person is unclear). Step 2's question names these entries. Refused
-(`refused` with a code):
+a speaker label whose person is unclear). The warning `plain-masked` names an entry, never the
+word, whose name written without its umlaut or accent the script replaced where it may also be
+an ordinary word („Ohne [Disposition] geht da nichts“ for a listed „Schütz“). Step 2's question
+names these entries. Refused (`refused` with a code):
 
 - `unmapped-speakers`: „In `transcripts/roles.yaml` stehen jetzt <unmapped> Sprecher ohne Rolle.
   Trag bitte zu jedem die Rolle ein (keine Namen) und sag mir Bescheid; die Datei öffne ich
@@ -216,7 +218,12 @@ Gesprächspartner der Auswertung mit einem KI-Assistenten zugestimmt (die Checkl
 Leitfaden)? Schreib „ja“, wenn beides passt; erst dann lese ich das Transkript.“ With such
 warnings from step 1, the same message names their entries before the first question:
 „Besonders diese Einträge in `transcripts/roles.yaml` ersetzt das Skript nicht sicher: <entries>.
-Schau bei ihnen genau hin.“
+Schau bei ihnen genau hin.“ With `plain-masked` entries, it then adds: „Bei diesen Einträgen hat
+das Skript auch die Schreibweise ohne Umlaut oder Akzent ersetzt, wo sie ein gewöhnliches Wort
+sein kann (etwa „Schutz“ bei „Schütz“): <entries>. Fehlt dir dadurch ein Wort, trag bei dem
+Eintrag `plain: false` ein (bei einem Sprecher oder unter `names`); dann ersetzt das Skript diese
+Schreibweise nur noch nach „Herr“ oder „Frau“ oder neben einem anderen Teil des Namens, und ich
+bereite das Transkript neu vor.“
 
 - After a „ja“, and only then, read `<workspace>/interviews/<sourceId>/transcript.md` with the
   `sourceId` step 1 printed: nothing else of `interviews/<sourceId>/`, and no other prepared

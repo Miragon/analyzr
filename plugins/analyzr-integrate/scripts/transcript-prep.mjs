@@ -7065,6 +7065,11 @@ function isCommonWord(word) {
 	commonWords ??= new Set(COMMON_WORD_LIST.flatMap((w) => [nameKey(w), plainKey(w)]));
 	return commonWords.has(nameKey(word)) || commonWords.has(plainKey(word));
 }
+let commonSpellings = null;
+function isCommonSpelling(word) {
+	commonSpellings ??= new Set(COMMON_WORD_LIST.map((w) => nameKey(w)));
+	return commonSpellings.has(nameKey(word));
+}
 const PARTICLES = [
 	"von",
 	"vom",
@@ -7635,7 +7640,7 @@ const TOKENS = {
 //#region src/transcript/names.ts
 const roleToken = (role) => role === null ? "[Person]" : `[${role}]`;
 const LIGHT = /^[\s\-‐‑–—]+$/u;
-function fullTerm(text, token, kind, entry) {
+function fullTerm(text, token, kind, entry, plain = true) {
 	const words = wordsOf(text);
 	if (words.length === 0) return null;
 	const gaps = words.slice(1).map((w, i) => {
@@ -7655,6 +7660,7 @@ function fullTerm(text, token, kind, entry) {
 		part: false,
 		given: false,
 		common: false,
+		plainAnywhere: plain,
 		length: text.length
 	};
 }
@@ -7664,7 +7670,7 @@ const signature = (t) => [
 	t.words.join("\0"),
 	t.gaps.join("\0")
 ].join("");
-const partTerm = (part, given, token, entry) => ({
+const partTerm = (part, given, token, entry, plain) => ({
 	words: [nameKey(part)],
 	plain: [plainKey(part)],
 	gaps: [],
@@ -7676,6 +7682,7 @@ const partTerm = (part, given, token, entry) => ({
 	part: true,
 	given,
 	common: isCommonWord(part),
+	plainAnywhere: plain,
 	length: part.length
 });
 function roleWordsOf(roles) {
@@ -7696,20 +7703,21 @@ function buildTerms(roles, text = "") {
 		terms.push(t);
 		seen.add(signature(t));
 	};
-	const full = (form, token, entry) => {
-		const t = fullTerm(form, token, "names", entry);
+	const full = (form, token, entry, plain) => {
+		const t = fullTerm(form, token, "names", entry, plain);
 		if (t !== null && !seen.has(signature(t))) push(t);
 	};
 	const explicitWords = new Set();
 	const parts = [];
-	const nameEntry = (name, token, entry, withParts) => {
+	const nameEntry = (name, token, entry, withParts, plain) => {
 		const found = labelNames(name, roleWords);
-		for (const n of found.names) for (const form of new Set([n.text, n.spoken])) if (wordsOf(form).length >= 2) full(form, token, entry);
+		for (const n of found.names) for (const form of new Set([n.text, n.spoken])) if (wordsOf(form).length >= 2) full(form, token, entry, plain);
 		if (withParts) {
 			for (const p of found.parts) parts.push({
 				...p,
 				token,
-				entry
+				entry,
+				plain
 			});
 			if (found.short) warn("part-short", entry);
 			if (found.unclear) warn("label-name-unclear", entry);
@@ -7720,8 +7728,8 @@ function buildTerms(roles, text = "") {
 		const token = roleToken(s.role);
 		const words = wordsOf(s.label);
 		if (words.length > 1) {
-			full(s.label, token, s.entry);
-			const found = nameEntry(s.label, token, s.entry, s.parts);
+			full(s.label, token, s.entry, s.plain);
+			const found = nameEntry(s.label, token, s.entry, s.parts, s.plain);
 			if (s.parts && found.parts.length > 0 && wordsOf(found.names[0]?.text ?? "").length === 1) warn("part-common", s.entry);
 		} else if (s.parts) {
 			const word = words[0]?.value ?? "";
@@ -7730,37 +7738,39 @@ function buildTerms(roles, text = "") {
 					part: word,
 					given: true,
 					token,
-					entry: s.entry
+					entry: s.entry,
+					plain: s.plain
 				});
 				warn("part-common", s.entry);
 			} else if (isPlace(word)) warn("label-name-unclear", s.entry);
 		}
 		for (const n of s.names) {
-			const t = fullTerm(n, token, "names", s.entry);
+			const t = fullTerm(n, token, "names", s.entry, s.plain);
 			if (t === null) continue;
 			push(t);
 			if (t.words.length === 1) explicitWords.add(t.words[0]);
-			else nameEntry(n, token, s.entry, true);
+			else nameEntry(n, token, s.entry, true, s.plain);
 		}
 	}
 	for (const n of roles.names) {
 		const token = roleToken(n.role);
-		const t = fullTerm(n.name, token, "names", n.entry);
+		const t = fullTerm(n.name, token, "names", n.entry, n.plain);
 		if (t === null) continue;
 		push(t);
 		if (t.words.length === 1) explicitWords.add(t.words[0]);
-		else nameEntry(n.name, token, n.entry, n.parts);
+		else nameEntry(n.name, token, n.entry, n.parts, n.plain);
 	}
 	const byWord = new Map();
-	for (const { part, given, token, entry } of parts) {
+	for (const { part, given, token, entry, plain } of parts) {
 		const key = nameKey(part);
 		if (explicitWords.has(key)) continue;
 		const known = byWord.get(key);
 		if (known === void 0) {
-			byWord.set(key, partTerm(part, given, token, entry));
+			byWord.set(key, partTerm(part, given, token, entry, plain));
 			continue;
 		}
 		known.given ||= given;
+		known.plainAnywhere ||= plain;
 		if (!known.entries.includes(entry)) known.entries.push(entry);
 		if (known.token !== token) {
 			known.token = "[Person]";
@@ -8112,6 +8122,7 @@ var TermIndex = class {
 	lowerParts;
 	entryKeys = new Map();
 	plainKept = new Set();
+	plainMasked = new Set();
 	constructor(terms, options = {}) {
 		this.terms = terms;
 		this.anyCase = options.anyCase === true;
@@ -8137,6 +8148,7 @@ var TermIndex = class {
 		const words = wordsOf(text);
 		const candidates = [];
 		const kept = [];
+		const plainOnly = new Set();
 		words.forEach((w, i) => {
 			const own = nameKeyOf(w.value);
 			const plain = plainKeyOf(w.value);
@@ -8159,19 +8171,19 @@ var TermIndex = class {
 				if (match === null) continue;
 				if (t.part && nounAt(t, text, words, i)) continue;
 				if (t.part && abbreviationAt(text, words, i)) continue;
-				if (this.plainStrong && match.plainOnly && t.words.length === 1 && (isCommonWord(w.value) || plainNounAt(t, text, words, i)) && !this.strongAt(t, text, words, i)) {
-					kept.push({
-						start: w.start,
-						end: match.end,
-						term: t
-					});
-					continue;
-				}
-				candidates.push({
+				const found = {
 					start: w.start,
 					end: match.end,
 					term: t
-				});
+				};
+				if (this.plainStrong && match.plainOnly && t.words.length === 1 && !this.strongAt(t, text, words, i)) {
+					if (isCommonSpelling(w.value) || plainNounAt(t, text, words, i) || !t.plainAnywhere) {
+						kept.push(found);
+						continue;
+					}
+					plainOnly.add(found);
+				}
+				candidates.push(found);
 			}
 		});
 		candidates.sort((a, b) => b.term.length - a.term.length || a.start - b.start || (this.order.get(a.term) ?? 0) - (this.order.get(b.term) ?? 0));
@@ -8181,6 +8193,7 @@ var TermIndex = class {
 			if (!free(c.start, c.end) || taken.subarray(c.start, c.end).includes(1)) continue;
 			taken.fill(1, c.start, c.end);
 			out.push(c);
+			if (plainOnly.has(c)) for (const e of c.term.entries) this.plainMasked.add(e);
 		}
 		for (const k of kept) {
 			if (!free(k.start, k.end) || taken.subarray(k.start, k.end).includes(1)) continue;
@@ -8298,6 +8311,7 @@ var JoinedNames = class {
 const DASH_RUN = /^[\s\u00ad\u2010-\u2015\u2212-]*[\u00ad\u2010-\u2015\u2212-][\s\u00ad\u2010-\u2015\u2212-]*$/u;
 const LETTER_RUN = /[\p{L}\p{M}]+/gu;
 const SPACING_CHARS = 3;
+const ONE_LETTER = /^\p{M}*\p{L}\p{M}*$/u;
 var SpelledNames = class {
 	byKey = {
 		next: new Map(),
@@ -8334,21 +8348,31 @@ var SpelledNames = class {
 	holds(text) {
 		if (this.byKey.next.size === 0) return false;
 		const runs = [];
+		let from = 0;
+		let widest = 0;
 		for (const m of text.matchAll(LETTER_RUN)) {
-			if (nameKeyOf(m[0]) === "" && plainKeyOf(m[0]) === "") continue;
+			const end = m.index + m[0].length;
+			if (nameKeyOf(m[0]) === "" && plainKeyOf(m[0]) === "") {
+				widest = Math.max(widest, m.index - from);
+				from = end;
+				continue;
+			}
 			runs.push({
 				start: m.index,
-				end: m.index + m[0].length,
-				value: m[0]
+				end,
+				value: m[0],
+				spacing: Math.max(widest, m.index - from)
 			});
+			from = end;
+			widest = 0;
 		}
 		const joins = new Uint8Array(runs.length);
 		for (let i = 0; i + 1 < runs.length; i++) {
 			const a = runs[i];
 			const b = runs[i + 1];
 			const sep = text.slice(a.end, b.start);
-			const single = [...a.value].length === 1 && [...b.value].length === 1;
-			joins[i] = !/\s/u.test(sep) || DASH_RUN.test(sep) || single && sep.length <= SPACING_CHARS ? 1 : 0;
+			const single = ONE_LETTER.test(a.value) && ONE_LETTER.test(b.value);
+			joins[i] = !/\s/u.test(sep) || DASH_RUN.test(sep) || single && b.spacing <= SPACING_CHARS ? 1 : 0;
 		}
 		const keys = runs.map((r) => nameKeyOf(r.value));
 		const plains = runs.map((r) => plainKeyOf(r.value));
@@ -9319,16 +9343,34 @@ var Masker = class {
 	nameWords;
 	plainWords;
 	plainStrong;
+	plainTaken = new Set();
 	constructor(terms, options = {}) {
 		this.literals = new TermIndex(terms.filter((t) => t.kind === "literal"), options);
 		const names = terms.filter((t) => t.kind === "names");
 		this.names = new TermIndex(names, options);
 		this.nameWords = new Set(names.flatMap((t) => t.words));
-		this.plainWords = new Set(names.flatMap((t) => t.plain));
+		const plainWords = new Map();
+		for (const t of names) for (const key of t.plain) {
+			const known = plainWords.get(key) ?? {
+				entries: new Set(),
+				anywhere: false
+			};
+			for (const e of t.entries) known.entries.add(e);
+			known.anywhere ||= t.plainAnywhere;
+			plainWords.set(key, known);
+		}
+		this.plainWords = plainWords;
 		this.plainStrong = options.plainStrong === true;
 	}
 	plainKept() {
 		return new Set([...this.literals.plainKept, ...this.names.plainKept]);
+	}
+	plainMasked() {
+		return new Set([
+			...this.literals.plainMasked,
+			...this.names.plainMasked,
+			...this.plainTaken
+		]);
 	}
 	mask(text) {
 		const covered = new Uint8Array(text.length);
@@ -9387,8 +9429,14 @@ var Masker = class {
 				if (begin === end || /[\p{N}_]/u.test(text.charAt(begin - 1))) break;
 				if (covered.subarray(begin, end).includes(1)) break;
 				const word = text.slice(begin, end);
-				const plain = this.plainWords.has(plainKey(word)) && !(this.plainStrong && isCommonWord(word));
-				if (!this.nameWords.has(nameKey(word)) && !plain) break;
+				if (!this.nameWords.has(nameKey(word))) {
+					const plain = this.plainWords.get(plainKey(word));
+					if (plain === void 0) break;
+					if (this.plainStrong) {
+						if (isCommonSpelling(word) || !plain.anywhere) break;
+						for (const e of plain.entries) this.plainTaken.add(e);
+					}
+				}
 				covered.fill(1, begin, email.start);
 				email.start = begin;
 			}
@@ -9601,7 +9649,7 @@ const NO_ROLES = {
 	mask: [],
 	omit: new Map()
 };
-const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const MESSAGES = {
 	"roles-format": `not a role file: start with "format: ${ROLES_FORMAT}"`,
 	"roles-key": "an unknown key here (see the template’s comment for the keys)",
@@ -9643,7 +9691,7 @@ function readRoles(text) {
 	const errors = [];
 	const add = (path, code) => errors.push(problem(path, code));
 	const value = parsed.value;
-	if (!isRecord$1(value)) {
+	if (!isRecord$2(value)) {
 		add("", "roles-format");
 		return {
 			roles: null,
@@ -9711,23 +9759,24 @@ function readRoles(text) {
 	};
 	const speakers = [];
 	const rawSpeakers = value["speakers"];
-	if (rawSpeakers !== void 0 && rawSpeakers !== null && !isRecord$1(rawSpeakers)) add("speakers", "roles-type");
-	const speakerEntries = isRecord$1(rawSpeakers) ? Object.entries(rawSpeakers) : [];
+	if (rawSpeakers !== void 0 && rawSpeakers !== null && !isRecord$2(rawSpeakers)) add("speakers", "roles-type");
+	const speakerEntries = isRecord$2(rawSpeakers) ? Object.entries(rawSpeakers) : [];
 	if (speakerEntries.length > ROLE_LIMITS.speakers) add("speakers", "roles-too-many");
 	speakerEntries.slice(0, ROLE_LIMITS.speakers).forEach(([rawLabel, v], i) => {
 		const entry = `speakers[${i}]`;
 		const label = cleanLabel(rawLabel);
 		if (label === "") add(entry, "roles-empty");
 		if ([...label].length > ROLE_LIMITS.labelChars) add(entry, "label-length");
-		if (v !== null && v !== void 0 && !isRecord$1(v)) {
+		if (v !== null && v !== void 0 && !isRecord$2(v)) {
 			add(entry, "roles-type");
 			return;
 		}
-		const fields = isRecord$1(v) ? v : {};
+		const fields = isRecord$2(v) ? v : {};
 		for (const k of Object.keys(fields)) if (![
 			"role",
 			"names",
-			"parts"
+			"parts",
+			"plain"
 		].includes(k)) add(entry, "roles-key");
 		const names = listAt(fields["names"], `${entry}.names`, ROLE_LIMITS.spellings).flatMap((n, j) => textAt(n, `${entry}.names[${j}]`, ROLE_LIMITS.nameChars, "name-length") ?? []);
 		speakers.push({
@@ -9736,6 +9785,7 @@ function readRoles(text) {
 			role: roleAt(fields["role"], `${entry}.role`),
 			names,
 			parts: partsAt(fields["parts"], `${entry}.parts`),
+			plain: partsAt(fields["plain"], `${entry}.plain`),
 			entry
 		});
 	});
@@ -9748,26 +9798,30 @@ function readRoles(text) {
 				name,
 				role: null,
 				parts: true,
+				plain: true,
 				entry
 			});
 			return;
 		}
-		if (!isRecord$1(v)) {
+		if (!isRecord$2(v)) {
 			add(entry, "roles-type");
 			return;
 		}
 		for (const k of Object.keys(v)) if (![
 			"name",
 			"role",
-			"parts"
+			"parts",
+			"plain"
 		].includes(k)) add(entry, "roles-key");
 		const name = textAt(v["name"], `${entry}.name`, ROLE_LIMITS.nameChars, "name-length");
 		const role = roleAt(v["role"], `${entry}.role`);
 		const parts = partsAt(v["parts"], `${entry}.parts`);
+		const plain = partsAt(v["plain"], `${entry}.plain`);
 		if (name !== null) names.push({
 			name,
 			role,
 			parts,
+			plain,
 			entry
 		});
 	});
@@ -9790,8 +9844,8 @@ function readRoles(text) {
 	});
 	const omit = new Map();
 	const rawOmit = value["omit"];
-	if (rawOmit !== void 0 && rawOmit !== null && !isRecord$1(rawOmit)) add("omit", "roles-type");
-	const omitEntries = isRecord$1(rawOmit) ? Object.entries(rawOmit) : [];
+	if (rawOmit !== void 0 && rawOmit !== null && !isRecord$2(rawOmit)) add("omit", "roles-type");
+	const omitEntries = isRecord$2(rawOmit) ? Object.entries(rawOmit) : [];
 	if (omitEntries.length > ROLE_LIMITS.omitSources) add("omit", "roles-too-many");
 	omitEntries.slice(0, ROLE_LIMITS.omitSources).forEach(([source, v], i) => {
 		const at = `omit[${i}]`;
@@ -9850,6 +9904,9 @@ const ROLES_HEADER = [
 	"#              allein kein Name sind (ein Raum, ein Team, „Interview (Miragon)“).",
 	"# names:       Personen, über die gesprochen wird: - { name: Vorname Nachname, role: Rolle }",
 	"#              (role optional, sonst „[Person]“).",
+	"# plain:       false bei einem Sprecher oder unter names: die Schreibweise ohne Umlaut oder",
+	"#              Akzent („Schutz“ bei „Schütz“) ersetzt das Skript dann nur nach „Herr“,",
+	"#              „Frau“ oder neben einem anderen Teil des Namens, nicht allein.",
 	"# notSpeakers: Wörter vor einem Doppelpunkt, die kein Sprecher sind (z. B. Wichtig).",
 	"# mask:        weitere Wörter, die geschwärzt werden (z. B. ein Projektname).",
 	"# omit:        Abschnitte, die wegfallen, je vorbereitetem Transkript: src-…: [T17]"
@@ -11111,6 +11168,10 @@ function prepare(input) {
 		code: "part-common",
 		entry
 	});
+	for (const entry of masker.plainMasked()) warnings.push({
+		code: "plain-masked",
+		entry
+	});
 	const masked = noCounts();
 	const byEntry = new Map();
 	for (const s of segments) {
@@ -11292,7 +11353,7 @@ function scanRecordOf(files, roles) {
 		content
 	};
 }
-const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function readScanRecord(name, bytes) {
 	const sha256 = createHash("sha256").update(bytes).digest("hex");
 	if (`${sha256.slice(0, 12)}.scan.json` !== name) return null;
@@ -11304,10 +11365,10 @@ function readScanRecord(name, bytes) {
 	} catch {
 		return null;
 	}
-	if (!isRecord(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
+	if (!isRecord$1(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
 	const files = [];
 	for (const f of value["files"]) {
-		if (!isRecord(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256$1.test(f["sha256"])) return null;
+		if (!isRecord$1(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256$1.test(f["sha256"])) return null;
 		files.push({
 			path: f["path"],
 			sha256: f["sha256"]
@@ -11347,6 +11408,156 @@ function keymapSystemsOf(bytes, marks) {
 		system,
 		value: v
 	})).sort((a, b) => a.system < b.system ? -1 : a.system > b.system ? 1 : 0);
+}
+//#endregion
+//#region src/declared.ts
+function tidyDeclared(value, max) {
+	if (value == null) return null;
+	const tidy = value.replace(/\p{Cs}/gu, "�").replace(/\p{Cc}/gu, " ").trim();
+	return tidy === "" || tidy.length > max ? null : tidy;
+}
+//#endregion
+//#region src/spec/declared.ts
+const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
+//#endregion
+//#region src/spec/record.ts
+const RUN_RECORD_FILE = "analyzr-specs.json";
+const RUN_RECORD_FORMAT = "analyzr-specs/1";
+const CONVERTERS_DIR = "converters";
+const MAX_RECORD_BYTES = 16777216;
+const LOSS_CODE = /^[a-z][a-z0-9-]{0,49}$/;
+const MAX_LOSS_COUNT = 1e9;
+const converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
+const converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
+const SHA256 = /^[0-9a-f]{64}$/;
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const own = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
+const textOf = (v) => typeof v === "string" ? v : "";
+const whole = (v) => typeof v === "number" && Number.isInteger(v) ? v : 0;
+const lineList = (v) => Array.isArray(v) ? v.filter((l) => typeof l === "string") : [];
+function readLosses(value) {
+	if (value === void 0 || value === null) return { losses: [] };
+	if (!Array.isArray(value)) return { problem: "losses: expected a list of {code, count}" };
+	if (value.length > 16) return { problem: `losses: at most 16 codes per model` };
+	const seen = new Set();
+	const losses = [];
+	for (const [i, item] of value.entries()) {
+		const code = isRecord(item) ? own(item, "code") : void 0;
+		const count = isRecord(item) ? own(item, "count") : void 0;
+		if (!isRecord(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
+		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
+		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
+		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
+		seen.add(code);
+		if (count > 0) losses.push({
+			code,
+			count
+		});
+	}
+	losses.sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
+	return { losses };
+}
+function readRunRecord(value) {
+	if (!isRecord(value)) return "not a run record (expected a JSON object)";
+	if (own(value, "format") !== "analyzr-specs/1") return `format: expected ${JSON.stringify(RUN_RECORD_FORMAT)}`;
+	const converter = own(value, "converter");
+	if (!isRecord(converter)) return "converter: expected {id, sha256, file, workingCopy}";
+	const sha256 = own(converter, "sha256");
+	if (typeof sha256 !== "string" || !SHA256.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
+	if (own(converter, "id") !== converterId(sha256)) return `converter.id: expected ${converterId(sha256)}, the first 12 hex characters of converter.sha256`;
+	if (own(converter, "file") !== converterCopy(sha256)) return `converter.file: expected ${converterCopy(sha256)}`;
+	const workingCopy = own(converter, "workingCopy");
+	const derived = own(value, "derived");
+	const kind = isRecord(derived) ? own(derived, "kind") : void 0;
+	const llmModel = isRecord(derived) ? own(derived, "llmModel") : void 0;
+	if (kind !== "converted" && kind !== "reconstructed") return "derived.kind: expected converted or reconstructed";
+	if (kind === "converted" && llmModel !== null) return "derived.llmModel: null for converted";
+	if (kind === "reconstructed" && (typeof llmModel !== "string" || llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel))) return `derived.llmModel: the model the agent runs as, 1 to 120 characters without control characters`;
+	const systemVersion = own(value, "systemVersion");
+	if (systemVersion !== null && (typeof systemVersion !== "string" || tidyDeclared(systemVersion, 100) !== systemVersion)) return `systemVersion: expected null or a tidy string of at most 100 characters, as analyzr-convert writes it`;
+	const specs = own(value, "specs");
+	if (!Array.isArray(specs)) return "specs: expected a list";
+	const recorded = [];
+	const files = new Set();
+	for (const [i, s] of specs.entries()) {
+		const file = isRecord(s) ? own(s, "file") : void 0;
+		const sha = isRecord(s) ? own(s, "sha256") : void 0;
+		if (!isRecord(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
+		if (typeof sha !== "string" || !SHA256.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
+		const losses = readLosses(own(s, "losses"));
+		if ("problem" in losses) return `specs[${i}].${losses.problem}`;
+		const externalPath = own(s, "externalPath");
+		const externalId = own(s, "externalId");
+		const warnings = lineList(own(s, "warnings"));
+		files.add(file);
+		recorded.push({
+			file,
+			sha256: sha,
+			externalPath: typeof externalPath === "string" ? externalPath : "",
+			externalId: typeof externalId === "string" ? externalId : null,
+			losses: losses.losses,
+			warnings,
+			warningCount: Math.max(whole(own(s, "warningCount")), warnings.length)
+		});
+	}
+	const reads = own(value, "reads");
+	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord).map((p) => ({
+		path: textOf(own(p, "path")),
+		reason: textOf(own(p, "reason"))
+	})) : [];
+	return {
+		format: RUN_RECORD_FORMAT,
+		converter: {
+			id: converterId(sha256),
+			sha256,
+			file: converterCopy(sha256),
+			workingCopy: textOf(workingCopy)
+		},
+		derived: {
+			kind,
+			llmModel: kind === "converted" ? null : llmModel
+		},
+		runner: textOf(own(value, "runner")),
+		export: textOf(own(value, "export")),
+		systemVersion,
+		reads: isRecord(reads) ? {
+			files: whole(own(reads, "files")),
+			of: whole(own(reads, "of")),
+			entries: whole(own(reads, "entries"))
+		} : {
+			files: 0,
+			of: 0,
+			entries: 0
+		},
+		specs: recorded,
+		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord).map((f) => {
+			const errors = lineList(own(f, "errors"));
+			return {
+				model: whole(own(f, "model")),
+				externalPath: typeof own(f, "externalPath") === "string" ? textOf(own(f, "externalPath")) : null,
+				errors,
+				errorCount: Math.max(whole(own(f, "errorCount")), errors.length)
+			};
+		}) : [],
+		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord).map((d) => ({
+			model: whole(own(d, "model")),
+			of: whole(own(d, "of"))
+		})) : [],
+		skipped: pairs(own(value, "skipped")),
+		unread: pairs(own(value, "unread")),
+		zipRefused: pairs(own(value, "zipRefused")),
+		symlinksSkipped: whole(own(value, "symlinksSkipped")),
+		hiddenSkipped: whole(own(value, "hiddenSkipped"))
+	};
+}
+function runRecordOf(bytes) {
+	let value;
+	try {
+		value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+	} catch {
+		return "not valid JSON in UTF-8";
+	}
+	return readRunRecord(value);
 }
 //#endregion
 //#region src/transcript/scan.ts
@@ -11401,15 +11612,41 @@ function commentNamesIn(text, holds) {
 }
 async function filesOf(workspace, targets) {
 	const out = new Map();
+	const recorded = new Map();
+	const looked = new Set();
+	let counted = 0;
 	const add = (segments, root) => {
 		const rel = segments.join("/");
+		if (out.has(rel)) return;
 		out.set(rel, {
 			folder: segments.slice(0, -1),
 			name: segments.at(-1),
 			rel,
 			below: segments.slice(root.length).join("/")
 		});
-		if (out.size > 500) throw new Refusal("too-large", `more than 500 files to scan at once`);
+		if (!recorded.has(rel) && ++counted > 500) throw tooManyFiles();
+	};
+	const takeRecord = (folder, bytes) => {
+		const record = runRecordOf(bytes);
+		if (typeof record === "string") return;
+		const prefix = folder.join("/");
+		for (const spec of record.specs) {
+			const rel = `${prefix}/${spec.file}`;
+			const shas = recorded.get(rel) ?? new Set();
+			shas.add(spec.sha256);
+			recorded.set(rel, shas);
+		}
+	};
+	const recordAbove = async (folder) => {
+		const key = folder.join("/");
+		if (looked.has(key)) return;
+		looked.add(key);
+		if (lstatOrUndefined(path.join(workspace, ...folder, "analyzr-specs.json"))?.isFile() !== true) return;
+		try {
+			takeRecord(folder, (await readOwnFile(workspace, folder, RUN_RECORD_FILE, MAX_RECORD_BYTES, `${key}/${RUN_RECORD_FILE}`, false)).bytes);
+		} catch (err) {
+			if (!(err instanceof Refusal)) throw err;
+		}
 	};
 	const outside = () => new Refusal("scan-outside", "scan reads *.facts.yaml below interviews/facts/, *.notes.yaml below interviews/guides/ and *.spec.yaml, *.spec.yml or *.spec.json below specs/, nothing else");
 	const linked = () => new Refusal("link", "a file or folder to scan is a symbolic link");
@@ -11458,6 +11695,7 @@ async function filesOf(workspace, targets) {
 		const below = folder.below;
 		const segments = below === null || base === "" ? null : [...below, base];
 		if (segments === null || !root.folder.every((s, i) => segments[i] === s)) throw linked();
+		if (root.folder[0] === "specs") for (let k = root.folder.length; k < segments.length; k++) await recordAbove(segments.slice(0, k));
 		const name = segments.at(-1);
 		if (folder.stats === void 0) {
 			const { names } = folder;
@@ -11476,9 +11714,35 @@ async function filesOf(workspace, targets) {
 			continue;
 		}
 		if (!stat.isDirectory()) throw outside();
+		const records = root.folder[0] === "specs";
 		const walk = async (folder) => {
-			const entries = await inFolder(workspace, folder, false, () => readdir(".", { withFileTypes: true })) ?? [];
-			for (const e of entries) {
+			const key = folder.join("/");
+			const listed = await inFolder(workspace, folder, false, async () => {
+				const entries = await readdir(".", { withFileTypes: true });
+				if (!records || looked.has(key)) return {
+					entries,
+					record: null
+				};
+				looked.add(key);
+				if (!entries.some((e) => e.isFile() && e.name === "analyzr-specs.json")) return {
+					entries,
+					record: null
+				};
+				try {
+					return {
+						entries,
+						record: (await readHere(RUN_RECORD_FILE, MAX_RECORD_BYTES, `${key}/${RUN_RECORD_FILE}`, false)).bytes
+					};
+				} catch (err) {
+					if (err instanceof Refusal) return {
+						entries,
+						record: null
+					};
+					throw err;
+				}
+			});
+			if (listed?.record != null) takeRecord(folder, listed.record);
+			for (const e of listed?.entries ?? []) {
 				if (e.name.startsWith(".")) continue;
 				if (e.isDirectory()) await walk([...folder, e.name]);
 				else if (e.isFile() && root.file.test(e.name)) add([...folder, e.name], root.folder);
@@ -11487,8 +11751,13 @@ async function filesOf(workspace, targets) {
 		await walk(segments);
 	}
 	const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-	return [...out.values()].sort((a, b) => compare(a.rel, b.rel));
+	return {
+		files: [...out.values()].sort((a, b) => compare(a.rel, b.rel)),
+		recorded,
+		counted
+	};
 }
+const tooManyFiles = () => new Refusal("too-large", `more than 500 files to scan at once`);
 function lstatOrUndefined(absolute) {
 	try {
 		return lstatSync(absolute, { throwIfNoEntry: false });
@@ -11499,8 +11768,8 @@ function lstatOrUndefined(absolute) {
 async function runScan(workspace, targets, holds) {
 	const files = [];
 	const findings = [];
-	const list = await filesOf(workspace, targets);
-	const converted = await convertedSpecs(workspace, list);
+	const { files: list, recorded, counted } = await filesOf(workspace, targets);
+	let scanned = counted;
 	const guides = new Map();
 	const marks = new Set();
 	for (let start = 0; start < list.length;) {
@@ -11515,7 +11784,11 @@ async function runScan(workspace, targets, holds) {
 				const read = await readHere(file.name, 2097152, file.rel, false);
 				if (file.folder[0] !== "interviews") {
 					for (let k = 2; k <= file.folder.length; k++) marks.add(specFolderMark(file.folder.slice(0, k)));
-					if (converted.has(`${file.rel}\u0000${read.sha256}`)) continue;
+					const shas = recorded.get(file.rel);
+					if (shas !== void 0) {
+						if (shas.has(read.sha256)) continue;
+						if (++scanned > 500) throw tooManyFiles();
+					}
 				}
 				const value = scanFile(file, read, holds, files, findings);
 				if (file.folder[0] === "interviews" && file.folder[1] === "facts") answeredGuide(value, guides);
@@ -11530,40 +11803,6 @@ async function runScan(workspace, targets, holds) {
 		files,
 		findings
 	};
-}
-const RUN_RECORD_FILE = "analyzr-specs.json";
-const RUN_RECORD_FORMAT = "analyzr-specs/1";
-const MAX_RUN_RECORD_BYTES = 16777216;
-const SHA256 = /^[0-9a-f]{64}$/u;
-async function convertedSpecs(workspace, list) {
-	const out = new Set();
-	const folders = new Set();
-	for (const f of list) if (f.folder[0] !== "interviews" && f.folder.length >= 2) folders.add(f.folder[1]);
-	for (const folder of [...folders].sort()) {
-		let bytes;
-		try {
-			bytes = (await readOwnFile(workspace, ["specs", folder], RUN_RECORD_FILE, MAX_RUN_RECORD_BYTES, RUN_RECORD_FILE, false)).bytes;
-		} catch (err) {
-			if (err instanceof Refusal) continue;
-			throw err;
-		}
-		let value;
-		try {
-			value = JSON.parse(decodeUtf8(bytes) ?? "");
-		} catch {
-			continue;
-		}
-		const v = value;
-		if (v === null || typeof v !== "object" || v.format !== RUN_RECORD_FORMAT) continue;
-		if (!Array.isArray(v.specs)) continue;
-		for (const e of v.specs) {
-			const entry = e;
-			if (typeof entry?.file !== "string" || typeof entry.sha256 !== "string") continue;
-			if (!SHA256.test(entry.sha256)) continue;
-			out.add(`specs/${folder}/${entry.file}\u0000${entry.sha256}`);
-		}
-	}
-	return out;
 }
 const specFolderMark = (segments) => segments.length > 1 ? segments.join("/") : `./${segments[0] ?? ""}`;
 const GUIDE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u;

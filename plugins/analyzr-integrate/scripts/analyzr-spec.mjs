@@ -12752,1130 +12752,6 @@ function urlProblem(value) {
 	if (url.username !== "" || url.password !== "") return "contains a user name or password";
 	return null;
 }
-const MAX_DOCUMENTATION_LENGTH = 2e3;
-const BIDI = /[؜‎‏‪-‮⁦-⁩]/gu;
-const CONTROL = /\p{Cc}/gu;
-const CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n]/gu;
-const UNWRITABLE = /[￾￿]|\p{Cs}/gu;
-function truncate(text, max) {
-	if (text.length <= max) return {
-		text,
-		truncated: false
-	};
-	let cut = max;
-	const last = text.charCodeAt(cut - 1);
-	if (last >= 55296 && last <= 56319) cut--;
-	return {
-		text: text.slice(0, cut).trimEnd(),
-		truncated: true
-	};
-}
-function sanitizeLine(raw, max) {
-	return truncate(raw.replace(/\s+/gu, " ").replace(CONTROL, "").replace(BIDI, "").replace(/ {2,}/g, " ").trim(), max);
-}
-function sanitizeBlock(raw, max) {
-	return truncate(raw.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/gu, " ").replace(CONTROL_EXCEPT_NEWLINE, "").replace(BIDI, "").replace(/ {2,}/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), max);
-}
-function cleanLine(raw, max = 200) {
-	return sanitizeLine(raw.replace(UNWRITABLE, ""), max);
-}
-function cleanBlock(raw, max = MAX_DOCUMENTATION_LENGTH) {
-	return sanitizeBlock(raw.replace(UNWRITABLE, ""), max);
-}
-//#endregion
-//#region src/spec/ids.ts
-const PREFIX = {
-	process: "Process",
-	participant: "Participant",
-	lane: "Lane",
-	laneSet: "LaneSet",
-	event: "Event",
-	activity: "Activity",
-	gateway: "Gateway",
-	dataStore: "DataStoreReference",
-	flow: "Flow",
-	messageFlow: "MessageFlow",
-	message: "Message",
-	signal: "Signal",
-	dataInput: "DataInputAssociation",
-	dataOutput: "DataOutputAssociation",
-	property: "Property",
-	definitions: "Definitions",
-	collaboration: "Collaboration"
-};
-const DIAGRAM_ID = "BPMNDiagram_1";
-const PLANE_ID = "BPMNPlane_1";
-const BPMNJS_SUFFIXES = ["_label", "_plane"];
-function isRenderedId(id) {
-	return id.length <= 255 && SAFE_ID_PATTERN.test(id);
-}
-function idFor(prefix, raw) {
-	return SAFE_ID_PATTERN.test(raw) ? capped$1(`${prefix}_${raw}`, raw) : sanitizeId(raw, prefix);
-}
-function withHash(id, raw) {
-	return capped$1(`${id}_${shortHash(raw)}`, raw);
-}
-function bodyOf(id, prefix) {
-	return id.slice(prefix.length + 1);
-}
-function nodePrefix(node) {
-	switch (node.type) {
-		case "start":
-		case "end":
-		case "event": return PREFIX.event;
-		case "gateway": return PREFIX.gateway;
-		case "task":
-		case "subprocess":
-		case "call": return PREFIX.activity;
-	}
-}
-const pairKey = (nodeId, storeId) => `${nodeId} ${storeId}`;
-const PREFIX_ORDER = Object.values(PREFIX);
-const compare$3 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-const byPrefixAndRaw = (a, b) => PREFIX_ORDER.indexOf(a.prefix) - PREFIX_ORDER.indexOf(b.prefix) || compare$3(a.raw, b.raw);
-function separate(entries, all) {
-	const groups = new Map();
-	for (const e of entries) {
-		const group = groups.get(e.id);
-		if (group === void 0) groups.set(e.id, [e]);
-		else group.push(e);
-	}
-	for (const group of groups.values()) {
-		if (group.length < 2) continue;
-		for (const e of group) if (all || !SAFE_ID_PATTERN.test(e.raw)) e.id = withHash(e.id, e.raw);
-	}
-}
-function assignIds(spec, options) {
-	const ids = {
-		definitions: "",
-		collaboration: "",
-		processes: new Map(),
-		participants: new Map(),
-		lanes: new Map(),
-		dataStores: new Map(),
-		nodes: new Map(),
-		properties: new Map(),
-		flows: new Map(),
-		messageFlows: new Map(),
-		inputs: new Map(),
-		outputs: new Map(),
-		messages: new Map(),
-		signals: new Map(),
-		di: new Map(),
-		rewritten: 0
-	};
-	const storesBySource = new Map();
-	const sourced = [];
-	const add = (list, prefix, raw, assign) => {
-		list.push({
-			prefix,
-			raw,
-			id: idFor(prefix, raw),
-			assign
-		});
-	};
-	for (const p of spec.processes) {
-		const entry = {
-			process: "",
-			participant: "",
-			laneSet: ""
-		};
-		ids.processes.set(p, entry);
-		add(sourced, PREFIX.process, p.source, (id) => entry.process = id);
-		for (const l of p.lanes) add(sourced, PREFIX.lane, l.source, (id) => ids.lanes.set(l, id));
-		for (const d of p.dataStores) add(sourced, PREFIX.dataStore, d.source, (id) => ids.dataStores.set(d, id));
-		for (const n of p.nodes) add(sourced, nodePrefix(n), n.source, (id) => ids.nodes.set(n, id));
-		for (const f of p.flows) if (f.source !== null) add(sourced, PREFIX.flow, f.source, (id) => ids.flows.set(f, id));
-	}
-	for (const pt of spec.participants) add(sourced, PREFIX.participant, pt.source, (id) => ids.participants.set(pt, id));
-	for (const mf of spec.messageFlows) if (mf.source !== null) add(sourced, PREFIX.messageFlow, mf.source, (id) => ids.messageFlows.set(mf, id));
-	separate(sourced, false);
-	for (const e of sourced) if (e.id !== `${e.prefix}_${e.raw}`) ids.rewritten++;
-	const derived = [];
-	const bodies = new Map();
-	for (const e of sourced) bodies.set(`${e.prefix}:${e.raw}`, bodyOf(e.id, e.prefix));
-	const body = (prefix, source) => bodies.get(`${prefix}:${source}`) ?? "";
-	const derive = (prefix, b, raw, assign) => {
-		derived.push({
-			prefix,
-			raw,
-			id: capped$1(`${prefix}_${b}`, raw),
-			assign
-		});
-	};
-	const nodeBody = new Map();
-	const endpointBody = new Map();
-	for (const p of spec.processes) {
-		const pb = body(PREFIX.process, p.source);
-		const entry = ids.processes.get(p) ?? {
-			process: "",
-			participant: "",
-			laneSet: ""
-		};
-		derive(PREFIX.participant, pb, p.source, (id) => entry.participant = id);
-		derive(PREFIX.laneSet, pb, p.source, (id) => entry.laneSet = id);
-		endpointBody.set(p.source, pb);
-		for (const n of p.nodes) {
-			const nb = body(nodePrefix(n), n.source);
-			nodeBody.set(n.source, nb);
-			endpointBody.set(n.source, nb);
-			if (n.reads.length > 0) derive(PREFIX.property, nb, n.source, (id) => ids.properties.set(n, id));
-		}
-		for (const n of p.nodes) {
-			const nb = nodeBody.get(n.source) ?? "";
-			for (const [list, prefix, map] of [[
-				n.reads,
-				PREFIX.dataInput,
-				ids.inputs
-			], [
-				n.writes,
-				PREFIX.dataOutput,
-				ids.outputs
-			]]) for (const ds of list) derive(prefix, `${nb}_${body(PREFIX.dataStore, ds)}`, `${n.source}\u0000${ds}`, (id) => map.set(pairKey(nodeIdOf(n), dataStoreIdOf(p, ds)), id));
-		}
-		for (const f of p.flows) {
-			if (f.source !== null) continue;
-			const b = `${nodeBody.get(f.from) ?? ""}_${nodeBody.get(f.to) ?? ""}`;
-			derive(PREFIX.flow, b, `${f.from}\u0000${f.to}`, (id) => ids.flows.set(f, id));
-		}
-	}
-	for (const pt of spec.participants) endpointBody.set(pt.source, body(PREFIX.participant, pt.source));
-	for (const mf of spec.messageFlows) {
-		if (mf.source !== null) continue;
-		const b = `${endpointBody.get(mf.from) ?? ""}_${endpointBody.get(mf.to) ?? ""}`;
-		derive(PREFIX.messageFlow, b, `${mf.from}\u0000${mf.to}`, (id) => ids.messageFlows.set(mf, id));
-	}
-	const named = [];
-	for (const [names, prefix, map] of [[
-		options.messages,
-		PREFIX.message,
-		ids.messages
-	], [
-		options.signals,
-		PREFIX.signal,
-		ids.signals
-	]]) for (const name of new Set(names)) add(named, prefix, name, (id) => map.set(name, id));
-	separate(named, true);
-	const keyBody = options.key.replace(/[/-]/g, "_");
-	const containers = [{
-		prefix: PREFIX.definitions,
-		raw: options.key,
-		id: idFor(PREFIX.definitions, keyBody),
-		assign: (id) => ids.definitions = id
-	}, {
-		prefix: PREFIX.collaboration,
-		raw: options.key,
-		id: idFor(PREFIX.collaboration, keyBody),
-		assign: (id) => ids.collaboration = id
-	}];
-	const taken = new Set([DIAGRAM_ID, PLANE_ID]);
-	const elementIds = new Set();
-	const blocked = (id, element) => {
-		if (taken.has(id)) return true;
-		if (!element) return false;
-		return BPMNJS_SUFFIXES.some((suffix) => elementIds.has(`${id}${suffix}`) || id.endsWith(suffix) && elementIds.has(id.slice(0, -suffix.length)));
-	};
-	const settle = (e, element = true) => {
-		let id = e.id;
-		if (blocked(id, element) || !isRenderedId(id)) {
-			id = withHash(id, e.raw);
-			id = uniqueId(id, (x) => blocked(x, element));
-			ids.rewritten++;
-		}
-		taken.add(id);
-		if (element) elementIds.add(id);
-		e.id = id;
-		e.assign(id);
-	};
-	for (const e of containers) settle(e);
-	for (const e of [...sourced].sort(byPrefixAndRaw)) settle(e);
-	for (const e of [...derived, ...named].sort(byPrefixAndRaw)) settle(e);
-	const drawn = [];
-	for (const p of spec.processes) {
-		const entry = ids.processes.get(p);
-		if (options.collaboration && entry !== void 0) drawn.push(entry.participant);
-		for (const l of p.lanes) drawn.push(ids.lanes.get(l) ?? "");
-		for (const d of p.dataStores) drawn.push(ids.dataStores.get(d) ?? "");
-		for (const n of p.nodes) drawn.push(ids.nodes.get(n) ?? "");
-		for (const f of p.flows) drawn.push(ids.flows.get(f) ?? "");
-	}
-	if (options.collaboration) for (const pt of spec.participants) drawn.push(ids.participants.get(pt) ?? "");
-	for (const mf of spec.messageFlows) drawn.push(ids.messageFlows.get(mf) ?? "");
-	drawn.push(...ids.inputs.values(), ...ids.outputs.values());
-	for (const semantic of drawn.sort(compare$3)) settle({
-		prefix: "",
-		raw: semantic,
-		id: `${semantic}_di`,
-		assign: (id) => ids.di.set(semantic, id)
-	}, false);
-	return ids;
-	function nodeIdOf(n) {
-		return ids.nodes.get(n) ?? "";
-	}
-	function dataStoreIdOf(p, source) {
-		let stores = storesBySource.get(p);
-		if (stores === void 0) {
-			stores = new Map(p.dataStores.map((d) => [d.source, d]));
-			storesBySource.set(p, stores);
-		}
-		const ds = stores.get(source);
-		return ds === void 0 ? "" : ids.dataStores.get(ds) ?? "";
-	}
-}
-function isCollaboration(spec) {
-	return spec.processes.length > 1 || spec.processes.some((p) => p.lanes.length > 0) || spec.participants.length > 0 || spec.messageFlows.length > 0;
-}
-function renderedIds(spec, key) {
-	const messages = new Set();
-	const signals = new Set();
-	for (const p of spec.processes) for (const n of p.nodes) {
-		const message = n.message === null ? "" : cleanLine(n.message).text;
-		const signal = n.signal === null ? "" : cleanLine(n.signal).text;
-		if (message !== "") messages.add(message);
-		if (signal !== "") signals.add(signal);
-	}
-	return assignIds(spec, {
-		key,
-		messages: [...messages],
-		signals: [...signals],
-		collaboration: isCollaboration(spec)
-	});
-}
-//#endregion
-//#region src/spec/types.ts
-const NODE_TYPES = [
-	"start",
-	"end",
-	"task",
-	"subprocess",
-	"call",
-	"event",
-	"gateway"
-];
-//#endregion
-//#region src/spec/yaml.ts
-const MAX_SPEC_BYTES = 2097152;
-const MAX_PROBLEMS = 100;
-function tooLargeProblem(bytes) {
-	return {
-		path: "",
-		code: "too-large",
-		message: `${bytes} bytes; a spec holds one model in at most ${MAX_SPEC_BYTES} bytes`
-	};
-}
-function parseSpecBytes(bytes) {
-	if (bytes.length > 2097152) return {
-		value: void 0,
-		errors: [tooLargeProblem(bytes.length)]
-	};
-	const text = decodeUtf8(bytes);
-	if (text === null) return {
-		value: void 0,
-		errors: [{
-			path: "",
-			code: "encoding",
-			message: "not UTF-8: save the spec as UTF-8"
-		}]
-	};
-	return parseSpecText(text);
-}
-function parseSpecText(text) {
-	return parseStrictYaml(text, {
-		maxBytes: MAX_SPEC_BYTES,
-		tooLarge: tooLargeProblem,
-		multipleDocs: "more than one YAML document: write one spec per file",
-		parserMessages: true
-	});
-}
-const MAX_PATH_LENGTH = 1024;
-const MAX_NODES = 5e3;
-const MAX_FLOWS = 1e4;
-const MAX_PARTS = 1e3;
-const SOURCE_ID = /^[A-Za-z0-9._:-]{1,64}$/;
-const REFUSED_NAMES = new Set([
-	"__proto__",
-	"constructor",
-	"prototype"
-]);
-const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-const quoted = (s) => JSON.stringify(s);
-const SHOWN_LENGTH = 80;
-function cut(s) {
-	return s.length <= SHOWN_LENGTH ? s : `${s.slice(0, SHOWN_LENGTH).replace(/[\ud800-\udbff]$/, "")}…`;
-}
-function shown(v) {
-	return typeof v === "string" ? quoted(cut(v)) : cut(JSON.stringify(v) ?? String(v));
-}
-const FIELD_HINTS = {
-	calledElement: "a call names its target with \"target\"; analyzr never writes calledElement from a spec",
-	id: "the BPMN id derives from \"source\"; a spec contains no BPMN id",
-	key: "model keys come from keymap.json through plan, never from a spec",
-	x: "analyzr lays the model out itself; a spec has no coordinates",
-	y: "analyzr lays the model out itself; a spec has no coordinates",
-	condition: "a spec carries nothing executable: put the condition into the flow name"
-};
-const ROOT_FIELDS = [
-	"format",
-	"source",
-	"derived",
-	"participants",
-	"processes",
-	"messageFlows",
-	"notes"
-];
-const SOURCE_FIELDS = [
-	"externalId",
-	"externalPath",
-	"url",
-	"file"
-];
-const DERIVED_FIELDS = [
-	"kind",
-	"llmModel",
-	"from"
-];
-const NAMED_FIELDS = ["source", "name"];
-const PROCESS_FIELDS = [
-	"source",
-	"name",
-	"documentation",
-	"pool",
-	"lanes",
-	"dataStores",
-	"nodes",
-	"flows"
-];
-const FLOW_FIELDS = [
-	"from",
-	"to",
-	"name",
-	"source"
-];
-const COMMON_NODE_FIELDS = [
-	"source",
-	"type",
-	"name",
-	"documentation",
-	"lane",
-	"note"
-];
-const NODE_FIELDS = {
-	start: [
-		...COMMON_NODE_FIELDS,
-		"trigger",
-		"message",
-		"signal"
-	],
-	end: [
-		...COMMON_NODE_FIELDS,
-		"trigger",
-		"message",
-		"signal"
-	],
-	event: [
-		...COMMON_NODE_FIELDS,
-		"direction",
-		"trigger",
-		"message",
-		"signal"
-	],
-	task: [
-		...COMMON_NODE_FIELDS,
-		"kind",
-		"message",
-		"reads",
-		"writes"
-	],
-	subprocess: [
-		...COMMON_NODE_FIELDS,
-		"reads",
-		"writes"
-	],
-	call: [
-		"source",
-		"type",
-		"target",
-		"documentation",
-		"lane",
-		"note"
-	],
-	gateway: [...COMMON_NODE_FIELDS, "kind"]
-};
-const TRIGGERS = {
-	start: [
-		"none",
-		"message",
-		"signal",
-		"timer"
-	],
-	end: [
-		"none",
-		"message",
-		"signal",
-		"terminate"
-	],
-	catch: [
-		"message",
-		"signal",
-		"timer"
-	],
-	throw: [
-		"none",
-		"message",
-		"signal"
-	]
-};
-const TASK_KINDS = [
-	"none",
-	"user",
-	"manual",
-	"service",
-	"send",
-	"receive"
-];
-const GATEWAY_KINDS = [
-	"exclusive",
-	"parallel",
-	"inclusive",
-	"event-based"
-];
-var Problems = class {
-	errors = [];
-	warnings = [];
-	omittedErrors = 0;
-	omittedWarnings = 0;
-	error(path, code, message) {
-		if (this.errors.length >= MAX_PROBLEMS) this.omittedErrors++;
-		else this.errors.push({
-			path,
-			code,
-			message
-		});
-	}
-	warn(path, code, message) {
-		if (this.warnings.length >= MAX_PROBLEMS) this.omittedWarnings++;
-		else this.warnings.push({
-			path,
-			code,
-			message
-		});
-	}
-	finish() {
-		if (this.omittedErrors > 0) this.errors.push({
-			path: "",
-			code: "too-many-problems",
-			message: `${this.omittedErrors} more errors`
-		});
-		if (this.omittedWarnings > 0) this.warnings.push({
-			path: "",
-			code: "too-many-problems",
-			message: `${this.omittedWarnings} more warnings`
-		});
-	}
-};
-const join = (path, key) => path === "" ? key : `${path}.${key}`;
-var Reader = class {
-	p;
-	path;
-	o;
-	constructor(p, path, o) {
-		this.p = p;
-		this.path = path;
-		this.o = o;
-	}
-	has(key) {
-		return Object.hasOwn(this.o, key) && this.o[key] !== null && this.o[key] !== void 0;
-	}
-	raw(key) {
-		return Object.hasOwn(this.o, key) ? this.o[key] : void 0;
-	}
-	string(key, options = {}) {
-		const path = join(this.path, key);
-		const v = this.raw(key);
-		if (v === void 0 || v === null) {
-			if (options.required !== void 0) {
-				const hint = options.required === true ? "" : ` (${options.required})`;
-				this.p.error(path, "required", `required${hint}`);
-			}
-			return null;
-		}
-		if (typeof v !== "string") {
-			const got = Array.isArray(v) ? "a list" : typeof v === "object" ? "a mapping" : `${typeof v} ${JSON.stringify(v)}`;
-			const hint = typeof v === "number" || typeof v === "boolean" ? options.idLike === true ? " (quote ids: an unquoted 0012 or 1.10 is a number in YAML)" : " (quote it)" : "";
-			this.p.error(path, "type", `expected a string, got ${got}${hint}`);
-			return null;
-		}
-		if (options.required !== void 0 && v.trim() === "") {
-			this.p.error(path, "empty", "must not be empty");
-			return null;
-		}
-		return v;
-	}
-	list(key, options = {}) {
-		const path = join(this.path, key);
-		const v = this.raw(key);
-		if (v === void 0 || v === null) {
-			if (options.required !== void 0) this.p.error(path, "required", `required (${options.required})`);
-			return [];
-		}
-		if (!Array.isArray(v)) {
-			this.p.error(path, "type", "expected a list");
-			return null;
-		}
-		if (options.required !== void 0 && v.length === 0) this.p.error(path, "empty", `must not be empty (${options.required})`);
-		return v;
-	}
-	strings(key) {
-		const items = this.list(key);
-		if (items === null) return [];
-		const out = [];
-		items.forEach((item, i) => {
-			const path = `${join(this.path, key)}[${i}]`;
-			if (typeof item !== "string") this.p.error(path, "type", `expected a string${typeof item === "number" ? " (quote ids: an unquoted 0012 or 1.10 is a number in YAML)" : ""}`);
-			else out.push(item);
-		});
-		return out;
-	}
-};
-function open$1(p, path, value, allowed, otherHint) {
-	if (!isRecord$2(value)) {
-		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
-		return null;
-	}
-	for (const key of Object.keys(value)) if (REFUSED_NAMES.has(key)) p.error(join(path, key), "refused-field", `${quoted(key)} is no field name`);
-	else if (!allowed.includes(key)) {
-		const other = otherHint?.(key);
-		if (other === null) continue;
-		const hint = other ?? (Object.hasOwn(FIELD_HINTS, key) ? FIELD_HINTS[key] : void 0);
-		p.error(join(path, cut(key)), "unknown-field", `unknown field${hint === void 0 ? "" : ` (${hint})`}`);
-	}
-	return new Reader(p, path, value);
-}
-function sourceProblem(source) {
-	if (source.length > 200) return `longer than 200 characters`;
-	if (UNSTORABLE.test(source)) return "contains control characters or lone surrogates";
-	return null;
-}
-function validateSpec(value, options) {
-	const p = new Problems();
-	const spec = check(p, value, options.origin);
-	p.finish();
-	return {
-		spec: p.errors.length === 0 ? spec : null,
-		errors: p.errors,
-		warnings: p.warnings
-	};
-}
-function check(p, value, origin) {
-	const root = open$1(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
-	if (root === null) return null;
-	const format = root.raw("format");
-	if (format === void 0 || format === null) p.error("format", "required", `required (${quoted(SPEC_FORMAT)})`);
-	else if (format !== "analyzr-spec/1") p.error("format", "format", `expected ${quoted(SPEC_FORMAT)}, got ${shown(format)}`);
-	const source = readSource(p, root, origin);
-	const derived = readDerived(p, root, origin);
-	const at = new Map();
-	const places = new Map();
-	const placeSource = (r, kind, process) => {
-		const s = r.string("source", {
-			required: true,
-			idLike: true
-		});
-		if (s === null) return null;
-		const path = join(r.path, "source");
-		const problem = sourceProblem(s);
-		if (problem !== null) {
-			p.error(path, "source", problem);
-			return null;
-		}
-		const other = places.get(s);
-		if (other !== void 0) {
-			p.error(path, "duplicate-source", `${quoted(s)} is used twice (also ${other.path})`);
-			return null;
-		}
-		places.set(s, {
-			path: r.path,
-			kind,
-			process
-		});
-		return s;
-	};
-	const named = (r, kind, process) => {
-		const s = placeSource(r, kind, process);
-		const name = r.string("name");
-		if (name !== null) truncation(p, join(r.path, "name"), name);
-		return s === null ? null : {
-			source: s,
-			name
-		};
-	};
-	const participants = [];
-	(root.list("participants") ?? []).forEach((item, i) => {
-		const r = open$1(p, `participants[${i}]`, item, NAMED_FIELDS);
-		const n = r === null ? null : named(r, "participant", null);
-		if (n !== null) participants.push(n);
-	});
-	const processes = [];
-	const unreadable = new Set();
-	let nodeCount = 0;
-	let flowCount = 0;
-	const processItems = root.list("processes", { required: "at least one process" }) ?? [];
-	processItems.forEach((item, i) => {
-		const path = `processes[${i}]`;
-		const r = open$1(p, path, item, PROCESS_FIELDS);
-		if (r === null) return;
-		const s = placeSource(r, "process", null);
-		const name = r.string("name");
-		if (name !== null) truncation(p, join(path, "name"), name);
-		const documentation = r.string("documentation");
-		if (documentation !== null) truncation(p, join(path, "documentation"), documentation, true);
-		const pool = r.string("pool");
-		if (pool !== null) truncation(p, join(path, "pool"), pool);
-		const owner = s ?? `#${i}`;
-		const lanes = [];
-		(r.list("lanes") ?? []).forEach((l, j) => {
-			const lr = open$1(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
-			const n = lr === null ? null : named(lr, "lane", owner);
-			if (n === null) return;
-			lanes.push(n);
-			at.set(n, `${path}.lanes[${j}]`);
-		});
-		const dataStores = [];
-		(r.list("dataStores") ?? []).forEach((d, j) => {
-			const dr = open$1(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
-			const n = dr === null ? null : named(dr, "dataStore", owner);
-			if (n !== null) dataStores.push(n);
-		});
-		const nodes = [];
-		const nodeList = r.list("nodes", { required: "at least one node" });
-		if (nodeList === null && s !== null) unreadable.add(s);
-		const nodeItems = nodeList ?? [];
-		nodeCount += nodeItems.length;
-		nodeItems.forEach((n, j) => {
-			const node = readNode(p, `${path}.nodes[${j}]`, n, (nr) => placeSource(nr, "node", owner));
-			if (node === null) return;
-			nodes.push(node);
-			at.set(node, `${path}.nodes[${j}]`);
-		});
-		const flows = [];
-		const flowItems = r.list("flows") ?? [];
-		flowCount += flowItems.length;
-		flowItems.forEach((f, j) => {
-			const flow = readFlow(p, `${path}.flows[${j}]`, f, (fr) => placeSource(fr, "flow", owner));
-			if (flow === null) return;
-			flows.push(flow);
-			at.set(flow, `${path}.flows[${j}]`);
-		});
-		if (s !== null) processes.push({
-			source: s,
-			name,
-			documentation,
-			pool,
-			lanes,
-			dataStores,
-			nodes,
-			flows
-		});
-	});
-	const messageFlows = [];
-	const messageFlowItems = root.list("messageFlows") ?? [];
-	flowCount += messageFlowItems.length;
-	messageFlowItems.forEach((f, j) => {
-		const flow = readFlow(p, `messageFlows[${j}]`, f, (fr) => placeSource(fr, "messageFlow", null));
-		if (flow === null) return;
-		messageFlows.push(flow);
-		at.set(flow, `messageFlows[${j}]`);
-	});
-	const notes = [];
-	root.strings("notes").forEach((note, i) => {
-		if (cleanLine(note, 500).truncated) p.warn(`notes[${i}]`, "note-truncated", `cut to 500 characters in the report`);
-		notes.push(note);
-	});
-	for (const proc of processes) for (const n of proc.nodes) flowCount += n.reads.length + n.writes.length;
-	const partCount = processItems.length + participants.length + processes.reduce((sum, proc) => sum + proc.lanes.length + proc.dataStores.length, 0);
-	const tooLarge = [
-		{
-			count: nodeCount,
-			max: MAX_NODES,
-			code: "too-many-nodes",
-			what: "nodes"
-		},
-		{
-			count: flowCount,
-			max: MAX_FLOWS,
-			code: "too-many-flows",
-			what: "flows, message flows and data associations (reads, writes)"
-		},
-		{
-			count: partCount,
-			max: MAX_PARTS,
-			code: "too-many-parts",
-			what: "processes, participants, lanes and data stores"
-		}
-	].filter((limit) => limit.count > limit.max);
-	for (const { count, max, code, what } of tooLarge) p.error("processes", code, `${count} ${what}; a spec holds one model of at most ${max}`);
-	if (tooLarge.length === 0) {
-		const nodesByProcess = new Map();
-		for (const [s, at] of places) {
-			if (at.kind !== "node" || at.process === null) continue;
-			const set = nodesByProcess.get(at.process);
-			if (set === void 0) nodesByProcess.set(at.process, new Set([s]));
-			else set.add(s);
-		}
-		for (const [i, proc] of processes.entries()) {
-			if (unreadable.has(proc.source)) continue;
-			const placed = nodesByProcess.get(proc.source) ?? new Set();
-			checkProcess(p, `processes[${i}]`, proc, {
-				placed,
-				places,
-				at,
-				origin
-			});
-		}
-		checkMessageFlows(p, processes, participants, messageFlows, {
-			places,
-			at
-		});
-		modelName(p, processes);
-	}
-	if (source === null || p.errors.length > 0) return null;
-	return {
-		format: SPEC_FORMAT,
-		source,
-		derived,
-		participants,
-		processes,
-		messageFlows,
-		notes
-	};
-}
-function truncation(p, path, text, block = false) {
-	if (block ? cleanBlock(text).truncated : cleanLine(text).truncated) {
-		const max = block ? MAX_DOCUMENTATION_LENGTH : 200;
-		p.warn(path, "text-truncated", `cut to ${max} characters (loss text-truncated)`);
-	}
-}
-function readSource(p, root, origin) {
-	if (!root.has("source")) {
-		p.error("source", "required", "required (externalPath: where the model lives in the tool)");
-		return null;
-	}
-	const r = open$1(p, "source", root.raw("source"), SOURCE_FIELDS);
-	if (r === null) return null;
-	const handNote = "a spec you write has no tool id or link: a picture shows none";
-	let externalId = r.string("externalId", { idLike: true });
-	if (externalId !== null) {
-		const problem = origin === "hand" ? handNote : externalIdProblem(externalId);
-		if (problem !== null) {
-			p.error("source.externalId", origin === "hand" ? "hand-tool-id" : "external-id", problem);
-			externalId = null;
-		}
-	}
-	let url = r.string("url");
-	if (url !== null) {
-		const problem = origin === "hand" ? handNote : urlProblem(url);
-		if (problem !== null) {
-			p.error("source.url", origin === "hand" ? "hand-tool-id" : "url", problem);
-			url = null;
-		}
-	}
-	const externalPath = r.string("externalPath", { required: "tool folder and model name, \"/\"-separated, e.g. Vertrieb/Prozesse/Auftrag" });
-	if (externalPath !== null) {
-		if (externalPath.length > 1024) p.error("source.externalPath", "too-long", `longer than ${MAX_PATH_LENGTH} characters`);
-		else if (UNSTORABLE.test(externalPath)) p.error("source.externalPath", "external-path", "contains control characters or lone surrogates");
-		else if (externalPath.split("/").some((segment) => segment.trim() === "")) p.error("source.externalPath", "external-path", "tool folders and the model name, \"/\"-separated, without empty parts (e.g. Vertrieb/Prozesse/Auftrag)");
-	}
-	const file = r.string("file");
-	if (file !== null && (file.length > 1024 || UNSTORABLE.test(file))) p.error("source.file", "file", `a path below the export of at most ${MAX_PATH_LENGTH} characters without control characters`);
-	if (externalPath === null) return null;
-	return {
-		externalId,
-		externalPath,
-		url,
-		file
-	};
-}
-function readDerived(p, root, origin) {
-	if (!root.has("derived")) {
-		if (origin === "hand") p.error("derived", "derived-required", "required in a spec you write: reconstructed (from a picture or PDF, with llmModel)");
-		return null;
-	}
-	if (origin === "converter") {
-		p.error("derived", "converter-derived", "set by analyzr-convert --derived; a converter does not declare its derivation");
-		return null;
-	}
-	const r = open$1(p, "derived", root.raw("derived"), DERIVED_FIELDS);
-	if (r === null) return null;
-	const kind = r.string("kind", { required: "reconstructed (from a picture or PDF)" });
-	let derivedKind = null;
-	if (kind === "reconstructed" || kind === "as-told") derivedKind = kind;
-	else if (kind === "converted") p.error("derived.kind", "derived-kind", "\"converted\" is set by analyzr-convert; a spec you write is \"reconstructed\"");
-	else if (kind === "export") p.error("derived.kind", "derived-kind", "\"export\" is a tool's own BPMN; a spec you write is \"reconstructed\"");
-	else if (kind !== null) p.error("derived.kind", "derived-kind", `unknown kind ${shown(kind)} (reconstructed, as-told)`);
-	let llmModel = r.string("llmModel");
-	if (llmModel !== null) {
-		if (llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel)) {
-			p.error("derived.llmModel", "llm-model", `the model id you run as: 1 to 120 characters without control characters`);
-			llmModel = null;
-		}
-	} else if (derivedKind === "reconstructed") p.error("derived.llmModel", "required", "required for reconstructed (the model you run as)");
-	const from = r.strings("from");
-	if (from.length > 0 && derivedKind === "reconstructed") p.error("derived.from", "derived-from", "only for as-told (the interviews it comes from)");
-	if (from.length > 100) p.error("derived.from", "derived-from", `at most 100 source ids`);
-	from.forEach((id, i) => {
-		if (!SOURCE_ID.test(id)) p.error(`derived.from[${i}]`, "derived-from", "an opaque source id ([A-Za-z0-9._:-], at most 64), never a name");
-	});
-	if (derivedKind === null) return null;
-	return {
-		kind: derivedKind,
-		llmModel,
-		from
-	};
-}
-function oneOf(p, path, value, allowed, what) {
-	if (value === null) return null;
-	if (allowed.includes(value)) return value;
-	p.error(path, "value", `${what(shown(value))} (${allowed.join(", ")})`);
-	return null;
-}
-function readNode(p, path, value, placeSource) {
-	if (!isRecord$2(value)) {
-		p.error(path, "type", "expected a mapping");
-		return null;
-	}
-	const typeValue = Object.hasOwn(value, "type") ? value["type"] : void 0;
-	const type = typeof typeValue === "string" && NODE_TYPES.includes(typeValue) ? typeValue : null;
-	const r = open$1(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
-		if (type === "call" && key === "name") return "a call is named after its target; put a differing label into documentation";
-		if (Object.hasOwn(FIELD_HINTS, key)) return void 0;
-		const elsewhere = NODE_TYPES.filter((t) => NODE_FIELDS[t].includes(key));
-		if (type === null) return elsewhere.length > 0 ? null : void 0;
-		return elsewhere.length > 0 ? `not a field of a ${type} node; ${quoted(key)} belongs to ${elsewhere.join(", ")}` : void 0;
-	});
-	if (r === null) return null;
-	if (type === null) {
-		if (typeValue === void 0 || typeValue === null) p.error(join(path, "type"), "required", `required (${NODE_TYPES.join(", ")})`);
-		else p.error(join(path, "type"), "type", `unknown type ${shown(typeValue)} (${NODE_TYPES.join(", ")})`);
-	}
-	const source = placeSource(r);
-	const name = type === "call" ? null : r.string("name");
-	if (name !== null) truncation(p, join(path, "name"), name);
-	const documentation = r.string("documentation");
-	if (documentation !== null) truncation(p, join(path, "documentation"), documentation, true);
-	const lane = r.string("lane", { idLike: true });
-	const note = r.string("note");
-	if (note !== null && cleanLine(note, 500).truncated) p.warn(join(path, "note"), "note-truncated", `cut to 500 characters in the report`);
-	if (type === null || source === null) return null;
-	const node = {
-		source,
-		type,
-		name,
-		documentation,
-		lane,
-		note,
-		trigger: null,
-		direction: null,
-		taskKind: null,
-		gatewayKind: null,
-		target: null,
-		message: null,
-		signal: null,
-		reads: [],
-		writes: []
-	};
-	const has = (key) => NODE_FIELDS[type].includes(key);
-	if (type === "event") node.direction = oneOf(p, join(path, "direction"), r.string("direction", { required: "catch or throw" }), ["catch", "throw"], (v) => `unknown direction ${v}`);
-	if (type === "start" || type === "end" || type === "event") {
-		const raw = r.string("trigger", type === "event" ? { required: true } : {});
-		const table = type !== "event" ? TRIGGERS[type] : node.direction === null ? null : TRIGGERS[node.direction];
-		if (raw === null) {
-			if (type !== "event") node.trigger = "none";
-		} else if (table !== null) {
-			const where = type === "event" ? `a ${node.direction ?? ""} event` : type === "end" ? "an end" : "a start";
-			node.trigger = oneOf(p, join(path, "trigger"), raw, table, (v) => `${v} is no trigger of ${where}`);
-		}
-	}
-	if (type === "task") {
-		const kind = r.string("kind");
-		node.taskKind = kind === null ? "none" : oneOf(p, join(path, "kind"), kind, TASK_KINDS, (v) => `unknown task kind ${v}`);
-	}
-	if (type === "gateway") node.gatewayKind = oneOf(p, join(path, "kind"), r.string("kind", { required: GATEWAY_KINDS.join(", ") }), GATEWAY_KINDS, (v) => `unknown gateway kind ${v}`);
-	if (type === "call") {
-		const target = r.string("target", { required: "the callee as the source names it" });
-		if (target !== null) {
-			if (cleanLine(target).text === "") p.error(join(path, "target"), "empty", "must not be empty");
-			else {
-				truncation(p, join(path, "target"), target);
-				node.target = target;
-			}
-		}
-	}
-	if (has("message")) {
-		const message = r.string("message");
-		if (message !== null) {
-			if (!(node.trigger === "message" || node.taskKind === "send" || node.taskKind === "receive")) p.error(join(path, "message"), "message", "only on a message trigger or a send or receive task");
-			else {
-				truncation(p, join(path, "message"), message);
-				node.message = message;
-			}
-		}
-	}
-	if (has("signal")) {
-		const signal = r.string("signal");
-		if (signal !== null) {
-			if (node.trigger !== "signal") p.error(join(path, "signal"), "signal", "only on a signal trigger");
-			else {
-				truncation(p, join(path, "signal"), signal);
-				node.signal = signal;
-			}
-		}
-	}
-	if (has("reads")) {
-		node.reads = r.strings("reads");
-		node.writes = r.strings("writes");
-	}
-	return node;
-}
-function readFlow(p, path, value, placeSource) {
-	const r = open$1(p, path, value, FLOW_FIELDS);
-	if (r === null) return null;
-	const from = r.string("from", {
-		required: "the source of the element it leaves",
-		idLike: true
-	});
-	const to = r.string("to", {
-		required: "the source of the element it enters",
-		idLike: true
-	});
-	const name = r.string("name");
-	if (name !== null) truncation(p, join(path, "name"), name);
-	let source = null;
-	if (r.has("source")) {
-		source = placeSource(r);
-		if (source === null) return null;
-	}
-	if (from === null || to === null) return null;
-	return {
-		from,
-		to,
-		name,
-		source
-	};
-}
-function checkProcess(p, path, proc, context) {
-	const { placed, places, origin } = context;
-	const pathOf = (element) => context.at.get(element) ?? path;
-	const where = `process ${quoted(proc.source)}`;
-	const nodes = new Map(proc.nodes.map((n) => [n.source, n]));
-	const lanes = new Set(proc.lanes.map((l) => l.source));
-	const stores = new Set(proc.dataStores.map((d) => d.source));
-	const elsewhere = (source) => {
-		const placed = places.get(source);
-		return placed?.kind === "node" && placed.process !== null ? ` (it lies in process ${quoted(placed.process)}; a flow stays inside its process, a message flow connects pools)` : "";
-	};
-	for (const n of proc.nodes) {
-		const np = pathOf(n);
-		if (n.lane !== null && !lanes.has(n.lane)) p.error(`${np}.lane`, "reference", `no lane ${shown(n.lane)} in ${where}`);
-		else if (n.lane === null && lanes.size > 0) {
-			if (origin === "hand") p.error(`${np}.lane`, "lane-required", "required, since the process has lanes");
-			else p.warn(`${np}.lane`, "no-lane", "none in a process with lanes: drawn below the lanes, no lane invented");
-		}
-		for (const key of ["reads", "writes"]) {
-			const seen = new Set();
-			n[key].forEach((ds, k) => {
-				if (!stores.has(ds)) p.error(`${np}.${key}[${k}]`, "reference", `no data store ${shown(ds)} in ${where}`);
-				else if (seen.has(ds)) p.error(`${np}.${key}[${k}]`, "duplicate", `${shown(ds)} is listed twice`);
-				seen.add(ds);
-			});
-		}
-	}
-	const incoming = new Map();
-	const outgoing = new Map();
-	const pairs = new Map();
-	for (const f of proc.flows) {
-		const fp = pathOf(f);
-		let ok = true;
-		for (const [key, end] of [["from", f.from], ["to", f.to]]) if (!placed.has(end)) {
-			p.error(`${fp}.${key}`, "reference", `no node ${shown(end)} in ${where}${elsewhere(end)}`);
-			ok = false;
-		}
-		if (!ok) continue;
-		outgoing.set(f.from, (outgoing.get(f.from) ?? 0) + 1);
-		incoming.set(f.to, (incoming.get(f.to) ?? 0) + 1);
-		const pair = `${f.from}\u0000${f.to}`;
-		const group = pairs.get(pair);
-		if (group === void 0) pairs.set(pair, [f]);
-		else group.push(f);
-		const loose = (code, message) => {
-			if (origin === "hand") p.error(fp, code, message);
-			else p.warn(fp, code, `${message} (rendered as given)`);
-		};
-		if (nodes.get(f.to)?.type === "start") loose("start-incoming", `flows into start ${quoted(f.to)}; a start has no incoming flow`);
-		if (nodes.get(f.from)?.type === "end") loose("end-outgoing", `flows out of end ${quoted(f.from)}; an end has no outgoing flow`);
-	}
-	for (const group of pairs.values()) {
-		if (group.length < 2 || group.every((f) => f.source !== null)) continue;
-		for (const f of group.slice(1)) p.error(pathOf(f), "duplicate-flow", `a second flow from ${quoted(f.from)} to ${quoted(f.to)}: give each flow between the same nodes its own source`);
-	}
-	for (const n of proc.nodes) if ((incoming.get(n.source) ?? 0) + (outgoing.get(n.source) ?? 0) === 0 && proc.nodes.length > 1) p.warn(pathOf(n), "no-flow", "no flow in or out");
-	if (!proc.nodes.some((n) => n.type === "start")) p.warn(path, "no-start", "no start");
-	if (!proc.nodes.some((n) => n.type === "end")) p.warn(path, "no-end", "no end");
-	const laned = new Set(proc.nodes.map((n) => n.lane));
-	for (const l of proc.lanes) if (!laned.has(l.source)) p.warn(pathOf(l), "empty-lane", "no node in this lane");
-}
-function checkMessageFlows(p, processes, participants, flows, context) {
-	const { places } = context;
-	const pathOf = (f) => context.at.get(f) ?? "messageFlows";
-	const nodes = new Map();
-	for (const proc of processes) for (const n of proc.nodes) nodes.set(n.source, n);
-	const black = new Set(participants.map((pt) => pt.source));
-	const procs = new Set(processes.map((proc) => proc.source));
-	const poolOf = (source) => {
-		const placed = places.get(source);
-		if (placed?.kind === "node" && placed.process !== null) return `process:${placed.process}`;
-		if (procs.has(source)) return `process:${source}`;
-		if (black.has(source)) return `participant:${source}`;
-		return null;
-	};
-	const pairs = new Map();
-	for (const f of flows) {
-		const fp = pathOf(f);
-		const pools = [];
-		for (const [key, end] of [["from", f.from], ["to", f.to]]) {
-			const pool = poolOf(end);
-			pools.push(pool);
-			if (pool === null) p.error(`${fp}.${key}`, "reference", `no node, process or participant ${shown(end)}`);
-			else if (nodes.get(end)?.type === "gateway") p.error(`${fp}.${key}`, "message-flow-end", `gateway ${quoted(end)} sends and receives no messages: connect the task or event`);
-		}
-		const [a, b] = pools;
-		if (a == null || b == null) continue;
-		if (a === b) {
-			const [kind, source] = [a.slice(0, a.indexOf(":")), a.slice(a.indexOf(":") + 1)];
-			p.error(fp, "message-flow-pool", kind === "process" ? `both ends lie in process ${quoted(source)}; a message flow connects two pools` : `both ends are participant ${quoted(source)}; a message flow connects two pools`);
-			continue;
-		}
-		const pair = `${f.from}\u0000${f.to}`;
-		const group = pairs.get(pair);
-		if (group === void 0) pairs.set(pair, [f]);
-		else group.push(f);
-	}
-	for (const group of pairs.values()) {
-		if (group.length < 2 || group.every((f) => f.source !== null)) continue;
-		for (const f of group.slice(1)) p.error(pathOf(f), "duplicate-flow", `a second message flow from ${quoted(f.from)} to ${quoted(f.to)}: give each message flow between the same ends its own source`);
-	}
-}
-function modelName(p, processes) {
-	if (processes.length < 2) return;
-	const byId = processes.map((proc) => ({
-		proc,
-		id: idFor(PREFIX.process, proc.source)
-	}));
-	byId.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-	const first = byId[0]?.proc;
-	if (first === void 0) return;
-	const name = [first.pool, first.name].map((t) => t === null ? "" : cleanLine(t).text).find((t) => t !== "");
-	p.warn("processes", "model-name", name === void 0 ? `analyzr shows the model without a name: its first process by id (${quoted(first.source)}) has neither pool nor name` : `analyzr names the model ${quoted(name)} after its first process by id (${quoted(first.source)})`);
-}
 //#endregion
 //#region src/spec/record.ts
 const RUN_RECORD_FILE = "analyzr-specs.json";
@@ -13888,7 +12764,7 @@ const MAX_LOSS_COUNT = 1e9;
 const converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
 const converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
 const SHA256 = /^[0-9a-f]{64}$/;
-const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
 const textOf = (v) => typeof v === "string" ? v : "";
 const whole = (v) => typeof v === "number" && Number.isInteger(v) ? v : 0;
@@ -13900,9 +12776,9 @@ function readLosses(value) {
 	const seen = new Set();
 	const losses = [];
 	for (const [i, item] of value.entries()) {
-		const code = isRecord$1(item) ? own(item, "code") : void 0;
-		const count = isRecord$1(item) ? own(item, "count") : void 0;
-		if (!isRecord$1(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
+		const code = isRecord$2(item) ? own(item, "code") : void 0;
+		const count = isRecord$2(item) ? own(item, "count") : void 0;
+		if (!isRecord$2(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
 		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
 		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
 		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
@@ -13924,18 +12800,18 @@ function sumLosses(...lists) {
 	}));
 }
 function readRunRecord(value) {
-	if (!isRecord$1(value)) return "not a run record (expected a JSON object)";
+	if (!isRecord$2(value)) return "not a run record (expected a JSON object)";
 	if (own(value, "format") !== "analyzr-specs/1") return `format: expected ${JSON.stringify(RUN_RECORD_FORMAT)}`;
 	const converter = own(value, "converter");
-	if (!isRecord$1(converter)) return "converter: expected {id, sha256, file, workingCopy}";
+	if (!isRecord$2(converter)) return "converter: expected {id, sha256, file, workingCopy}";
 	const sha256 = own(converter, "sha256");
 	if (typeof sha256 !== "string" || !SHA256.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
 	if (own(converter, "id") !== converterId(sha256)) return `converter.id: expected ${converterId(sha256)}, the first 12 hex characters of converter.sha256`;
 	if (own(converter, "file") !== converterCopy(sha256)) return `converter.file: expected ${converterCopy(sha256)}`;
 	const workingCopy = own(converter, "workingCopy");
 	const derived = own(value, "derived");
-	const kind = isRecord$1(derived) ? own(derived, "kind") : void 0;
-	const llmModel = isRecord$1(derived) ? own(derived, "llmModel") : void 0;
+	const kind = isRecord$2(derived) ? own(derived, "kind") : void 0;
+	const llmModel = isRecord$2(derived) ? own(derived, "llmModel") : void 0;
 	if (kind !== "converted" && kind !== "reconstructed") return "derived.kind: expected converted or reconstructed";
 	if (kind === "converted" && llmModel !== null) return "derived.llmModel: null for converted";
 	if (kind === "reconstructed" && (typeof llmModel !== "string" || llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel))) return `derived.llmModel: the model the agent runs as, 1 to 120 characters without control characters`;
@@ -13946,9 +12822,9 @@ function readRunRecord(value) {
 	const recorded = [];
 	const files = new Set();
 	for (const [i, s] of specs.entries()) {
-		const file = isRecord$1(s) ? own(s, "file") : void 0;
-		const sha = isRecord$1(s) ? own(s, "sha256") : void 0;
-		if (!isRecord$1(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
+		const file = isRecord$2(s) ? own(s, "file") : void 0;
+		const sha = isRecord$2(s) ? own(s, "sha256") : void 0;
+		if (!isRecord$2(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
 		if (typeof sha !== "string" || !SHA256.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
 		const losses = readLosses(own(s, "losses"));
 		if ("problem" in losses) return `specs[${i}].${losses.problem}`;
@@ -13967,7 +12843,7 @@ function readRunRecord(value) {
 		});
 	}
 	const reads = own(value, "reads");
-	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$1).map((p) => ({
+	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$2).map((p) => ({
 		path: textOf(own(p, "path")),
 		reason: textOf(own(p, "reason"))
 	})) : [];
@@ -13986,7 +12862,7 @@ function readRunRecord(value) {
 		runner: textOf(own(value, "runner")),
 		export: textOf(own(value, "export")),
 		systemVersion,
-		reads: isRecord$1(reads) ? {
+		reads: isRecord$2(reads) ? {
 			files: whole(own(reads, "files")),
 			of: whole(own(reads, "of")),
 			entries: whole(own(reads, "entries"))
@@ -13996,7 +12872,7 @@ function readRunRecord(value) {
 			entries: 0
 		},
 		specs: recorded,
-		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$1).map((f) => {
+		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$2).map((f) => {
 			const errors = lineList(own(f, "errors"));
 			return {
 				model: whole(own(f, "model")),
@@ -14005,7 +12881,7 @@ function readRunRecord(value) {
 				errorCount: Math.max(whole(own(f, "errorCount")), errors.length)
 			};
 		}) : [],
-		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$1).map((d) => ({
+		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$2).map((d) => ({
 			model: whole(own(d, "model")),
 			of: whole(own(d, "of"))
 		})) : [],
@@ -14015,6 +12891,15 @@ function readRunRecord(value) {
 		symlinksSkipped: whole(own(value, "symlinksSkipped")),
 		hiddenSkipped: whole(own(value, "hiddenSkipped"))
 	};
+}
+function runRecordOf(bytes) {
+	let value;
+	try {
+		value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+	} catch {
+		return "not valid JSON in UTF-8";
+	}
+	return readRunRecord(value);
 }
 async function hashRegularFile(absolute, max) {
 	const info = await lstat(absolute).catch(() => null);
@@ -14824,7 +13709,7 @@ const MAX_TRANSCRIPT_BYTES = 67108864;
 const MAX_SCAN_RECORD_BYTES = 1048576;
 const MAX_SCAN_RECORDS = 1e4;
 const MAX_SOURCES = 1e3;
-const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function jsonOf(bytes) {
 	const text = decodeUtf8(bytes);
 	if (text === null) return void 0;
@@ -14854,10 +13739,10 @@ async function readFiles(sourceId) {
 function preparedOf(sourceId, prep, transcript) {
 	const counts = jsonOf(prep.bytes);
 	const value = jsonOf(transcript.bytes);
-	if (!isRecord(counts) || !isRecord(value) || counts["format"] !== "analyzr-transcript-prep/1" || counts["sourceId"] !== sourceId || value["format"] !== "analyzr-transcript/1" || value["sourceId"] !== sourceId || !Array.isArray(value["segments"]) || !Array.isArray(value["tokens"]) || counts["segments"] !== value["segments"].length) throw invalidSource(sourceId);
+	if (!isRecord$1(counts) || !isRecord$1(value) || counts["format"] !== "analyzr-transcript-prep/1" || counts["sourceId"] !== sourceId || value["format"] !== "analyzr-transcript/1" || value["sourceId"] !== sourceId || !Array.isArray(value["segments"]) || !Array.isArray(value["tokens"]) || counts["segments"] !== value["segments"].length) throw invalidSource(sourceId);
 	const segments = new Map();
 	for (const [i, s] of value["segments"].entries()) {
-		if (!isRecord(s) || s["id"] !== `T${i + 1}` || typeof s["text"] !== "string" || s["omitted"] !== void 0 && s["omitted"] !== true) throw invalidSource(sourceId);
+		if (!isRecord$1(s) || s["id"] !== `T${i + 1}` || typeof s["text"] !== "string" || s["omitted"] !== void 0 && s["omitted"] !== true) throw invalidSource(sourceId);
 		segments.set(s["id"], {
 			id: s["id"],
 			omitted: s["omitted"] === true,
@@ -14910,6 +13795,295 @@ async function eachScanRecord(workspace, each) {
 			}
 			each(readScanRecord(name, read.bytes)?.files ?? []);
 		}
+	});
+}
+const MAX_DOCUMENTATION_LENGTH = 2e3;
+const BIDI = /[؜‎‏‪-‮⁦-⁩]/gu;
+const CONTROL = /\p{Cc}/gu;
+const CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n]/gu;
+const UNWRITABLE = /[￾￿]|\p{Cs}/gu;
+function truncate(text, max) {
+	if (text.length <= max) return {
+		text,
+		truncated: false
+	};
+	let cut = max;
+	const last = text.charCodeAt(cut - 1);
+	if (last >= 55296 && last <= 56319) cut--;
+	return {
+		text: text.slice(0, cut).trimEnd(),
+		truncated: true
+	};
+}
+function sanitizeLine(raw, max) {
+	return truncate(raw.replace(/\s+/gu, " ").replace(CONTROL, "").replace(BIDI, "").replace(/ {2,}/g, " ").trim(), max);
+}
+function sanitizeBlock(raw, max) {
+	return truncate(raw.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/gu, " ").replace(CONTROL_EXCEPT_NEWLINE, "").replace(BIDI, "").replace(/ {2,}/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), max);
+}
+function cleanLine(raw, max = 200) {
+	return sanitizeLine(raw.replace(UNWRITABLE, ""), max);
+}
+function cleanBlock(raw, max = MAX_DOCUMENTATION_LENGTH) {
+	return sanitizeBlock(raw.replace(UNWRITABLE, ""), max);
+}
+//#endregion
+//#region src/spec/ids.ts
+const PREFIX = {
+	process: "Process",
+	participant: "Participant",
+	lane: "Lane",
+	laneSet: "LaneSet",
+	event: "Event",
+	activity: "Activity",
+	gateway: "Gateway",
+	dataStore: "DataStoreReference",
+	flow: "Flow",
+	messageFlow: "MessageFlow",
+	message: "Message",
+	signal: "Signal",
+	dataInput: "DataInputAssociation",
+	dataOutput: "DataOutputAssociation",
+	property: "Property",
+	definitions: "Definitions",
+	collaboration: "Collaboration"
+};
+const DIAGRAM_ID = "BPMNDiagram_1";
+const PLANE_ID = "BPMNPlane_1";
+const BPMNJS_SUFFIXES = ["_label", "_plane"];
+function isRenderedId(id) {
+	return id.length <= 255 && SAFE_ID_PATTERN.test(id);
+}
+function idFor(prefix, raw) {
+	return SAFE_ID_PATTERN.test(raw) ? capped$1(`${prefix}_${raw}`, raw) : sanitizeId(raw, prefix);
+}
+function withHash(id, raw) {
+	return capped$1(`${id}_${shortHash(raw)}`, raw);
+}
+function bodyOf(id, prefix) {
+	return id.slice(prefix.length + 1);
+}
+function nodePrefix(node) {
+	switch (node.type) {
+		case "start":
+		case "end":
+		case "event": return PREFIX.event;
+		case "gateway": return PREFIX.gateway;
+		case "task":
+		case "subprocess":
+		case "call": return PREFIX.activity;
+	}
+}
+const pairKey = (nodeId, storeId) => `${nodeId} ${storeId}`;
+const PREFIX_ORDER = Object.values(PREFIX);
+const compare$3 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const byPrefixAndRaw = (a, b) => PREFIX_ORDER.indexOf(a.prefix) - PREFIX_ORDER.indexOf(b.prefix) || compare$3(a.raw, b.raw);
+function separate(entries, all) {
+	const groups = new Map();
+	for (const e of entries) {
+		const group = groups.get(e.id);
+		if (group === void 0) groups.set(e.id, [e]);
+		else group.push(e);
+	}
+	for (const group of groups.values()) {
+		if (group.length < 2) continue;
+		for (const e of group) if (all || !SAFE_ID_PATTERN.test(e.raw)) e.id = withHash(e.id, e.raw);
+	}
+}
+function assignIds(spec, options) {
+	const ids = {
+		definitions: "",
+		collaboration: "",
+		processes: new Map(),
+		participants: new Map(),
+		lanes: new Map(),
+		dataStores: new Map(),
+		nodes: new Map(),
+		properties: new Map(),
+		flows: new Map(),
+		messageFlows: new Map(),
+		inputs: new Map(),
+		outputs: new Map(),
+		messages: new Map(),
+		signals: new Map(),
+		di: new Map(),
+		rewritten: 0
+	};
+	const storesBySource = new Map();
+	const sourced = [];
+	const add = (list, prefix, raw, assign) => {
+		list.push({
+			prefix,
+			raw,
+			id: idFor(prefix, raw),
+			assign
+		});
+	};
+	for (const p of spec.processes) {
+		const entry = {
+			process: "",
+			participant: "",
+			laneSet: ""
+		};
+		ids.processes.set(p, entry);
+		add(sourced, PREFIX.process, p.source, (id) => entry.process = id);
+		for (const l of p.lanes) add(sourced, PREFIX.lane, l.source, (id) => ids.lanes.set(l, id));
+		for (const d of p.dataStores) add(sourced, PREFIX.dataStore, d.source, (id) => ids.dataStores.set(d, id));
+		for (const n of p.nodes) add(sourced, nodePrefix(n), n.source, (id) => ids.nodes.set(n, id));
+		for (const f of p.flows) if (f.source !== null) add(sourced, PREFIX.flow, f.source, (id) => ids.flows.set(f, id));
+	}
+	for (const pt of spec.participants) add(sourced, PREFIX.participant, pt.source, (id) => ids.participants.set(pt, id));
+	for (const mf of spec.messageFlows) if (mf.source !== null) add(sourced, PREFIX.messageFlow, mf.source, (id) => ids.messageFlows.set(mf, id));
+	separate(sourced, false);
+	for (const e of sourced) if (e.id !== `${e.prefix}_${e.raw}`) ids.rewritten++;
+	const derived = [];
+	const bodies = new Map();
+	for (const e of sourced) bodies.set(`${e.prefix}:${e.raw}`, bodyOf(e.id, e.prefix));
+	const body = (prefix, source) => bodies.get(`${prefix}:${source}`) ?? "";
+	const derive = (prefix, b, raw, assign) => {
+		derived.push({
+			prefix,
+			raw,
+			id: capped$1(`${prefix}_${b}`, raw),
+			assign
+		});
+	};
+	const nodeBody = new Map();
+	const endpointBody = new Map();
+	for (const p of spec.processes) {
+		const pb = body(PREFIX.process, p.source);
+		const entry = ids.processes.get(p) ?? {
+			process: "",
+			participant: "",
+			laneSet: ""
+		};
+		derive(PREFIX.participant, pb, p.source, (id) => entry.participant = id);
+		derive(PREFIX.laneSet, pb, p.source, (id) => entry.laneSet = id);
+		endpointBody.set(p.source, pb);
+		for (const n of p.nodes) {
+			const nb = body(nodePrefix(n), n.source);
+			nodeBody.set(n.source, nb);
+			endpointBody.set(n.source, nb);
+			if (n.reads.length > 0) derive(PREFIX.property, nb, n.source, (id) => ids.properties.set(n, id));
+		}
+		for (const n of p.nodes) {
+			const nb = nodeBody.get(n.source) ?? "";
+			for (const [list, prefix, map] of [[
+				n.reads,
+				PREFIX.dataInput,
+				ids.inputs
+			], [
+				n.writes,
+				PREFIX.dataOutput,
+				ids.outputs
+			]]) for (const ds of list) derive(prefix, `${nb}_${body(PREFIX.dataStore, ds)}`, `${n.source}\u0000${ds}`, (id) => map.set(pairKey(nodeIdOf(n), dataStoreIdOf(p, ds)), id));
+		}
+		for (const f of p.flows) {
+			if (f.source !== null) continue;
+			const b = `${nodeBody.get(f.from) ?? ""}_${nodeBody.get(f.to) ?? ""}`;
+			derive(PREFIX.flow, b, `${f.from}\u0000${f.to}`, (id) => ids.flows.set(f, id));
+		}
+	}
+	for (const pt of spec.participants) endpointBody.set(pt.source, body(PREFIX.participant, pt.source));
+	for (const mf of spec.messageFlows) {
+		if (mf.source !== null) continue;
+		const b = `${endpointBody.get(mf.from) ?? ""}_${endpointBody.get(mf.to) ?? ""}`;
+		derive(PREFIX.messageFlow, b, `${mf.from}\u0000${mf.to}`, (id) => ids.messageFlows.set(mf, id));
+	}
+	const named = [];
+	for (const [names, prefix, map] of [[
+		options.messages,
+		PREFIX.message,
+		ids.messages
+	], [
+		options.signals,
+		PREFIX.signal,
+		ids.signals
+	]]) for (const name of new Set(names)) add(named, prefix, name, (id) => map.set(name, id));
+	separate(named, true);
+	const keyBody = options.key.replace(/[/-]/g, "_");
+	const containers = [{
+		prefix: PREFIX.definitions,
+		raw: options.key,
+		id: idFor(PREFIX.definitions, keyBody),
+		assign: (id) => ids.definitions = id
+	}, {
+		prefix: PREFIX.collaboration,
+		raw: options.key,
+		id: idFor(PREFIX.collaboration, keyBody),
+		assign: (id) => ids.collaboration = id
+	}];
+	const taken = new Set([DIAGRAM_ID, PLANE_ID]);
+	const elementIds = new Set();
+	const blocked = (id, element) => {
+		if (taken.has(id)) return true;
+		if (!element) return false;
+		return BPMNJS_SUFFIXES.some((suffix) => elementIds.has(`${id}${suffix}`) || id.endsWith(suffix) && elementIds.has(id.slice(0, -suffix.length)));
+	};
+	const settle = (e, element = true) => {
+		let id = e.id;
+		if (blocked(id, element) || !isRenderedId(id)) {
+			id = withHash(id, e.raw);
+			id = uniqueId(id, (x) => blocked(x, element));
+			ids.rewritten++;
+		}
+		taken.add(id);
+		if (element) elementIds.add(id);
+		e.id = id;
+		e.assign(id);
+	};
+	for (const e of containers) settle(e);
+	for (const e of [...sourced].sort(byPrefixAndRaw)) settle(e);
+	for (const e of [...derived, ...named].sort(byPrefixAndRaw)) settle(e);
+	const drawn = [];
+	for (const p of spec.processes) {
+		const entry = ids.processes.get(p);
+		if (options.collaboration && entry !== void 0) drawn.push(entry.participant);
+		for (const l of p.lanes) drawn.push(ids.lanes.get(l) ?? "");
+		for (const d of p.dataStores) drawn.push(ids.dataStores.get(d) ?? "");
+		for (const n of p.nodes) drawn.push(ids.nodes.get(n) ?? "");
+		for (const f of p.flows) drawn.push(ids.flows.get(f) ?? "");
+	}
+	if (options.collaboration) for (const pt of spec.participants) drawn.push(ids.participants.get(pt) ?? "");
+	for (const mf of spec.messageFlows) drawn.push(ids.messageFlows.get(mf) ?? "");
+	drawn.push(...ids.inputs.values(), ...ids.outputs.values());
+	for (const semantic of drawn.sort(compare$3)) settle({
+		prefix: "",
+		raw: semantic,
+		id: `${semantic}_di`,
+		assign: (id) => ids.di.set(semantic, id)
+	}, false);
+	return ids;
+	function nodeIdOf(n) {
+		return ids.nodes.get(n) ?? "";
+	}
+	function dataStoreIdOf(p, source) {
+		let stores = storesBySource.get(p);
+		if (stores === void 0) {
+			stores = new Map(p.dataStores.map((d) => [d.source, d]));
+			storesBySource.set(p, stores);
+		}
+		const ds = stores.get(source);
+		return ds === void 0 ? "" : ids.dataStores.get(ds) ?? "";
+	}
+}
+function isCollaboration(spec) {
+	return spec.processes.length > 1 || spec.processes.some((p) => p.lanes.length > 0) || spec.participants.length > 0 || spec.messageFlows.length > 0;
+}
+function renderedIds(spec, key) {
+	const messages = new Set();
+	const signals = new Set();
+	for (const p of spec.processes) for (const n of p.nodes) {
+		const message = n.message === null ? "" : cleanLine(n.message).text;
+		const signal = n.signal === null ? "" : cleanLine(n.signal).text;
+		if (message !== "") messages.add(message);
+		if (signal !== "") signals.add(signal);
+	}
+	return assignIds(spec, {
+		key,
+		messages: [...messages],
+		signals: [...signals],
+		collaboration: isCollaboration(spec)
 	});
 }
 //#endregion
@@ -17070,6 +16244,841 @@ function modelNameOf(spec, ids, texts, participants) {
 	return participants.get(first) ?? texts.get(first)?.name ?? null;
 }
 //#endregion
+//#region src/spec/types.ts
+const NODE_TYPES = [
+	"start",
+	"end",
+	"task",
+	"subprocess",
+	"call",
+	"event",
+	"gateway"
+];
+//#endregion
+//#region src/spec/yaml.ts
+const MAX_SPEC_BYTES = 2097152;
+const MAX_PROBLEMS = 100;
+function tooLargeProblem(bytes) {
+	return {
+		path: "",
+		code: "too-large",
+		message: `${bytes} bytes; a spec holds one model in at most ${MAX_SPEC_BYTES} bytes`
+	};
+}
+function parseSpecBytes(bytes) {
+	if (bytes.length > 2097152) return {
+		value: void 0,
+		errors: [tooLargeProblem(bytes.length)]
+	};
+	const text = decodeUtf8(bytes);
+	if (text === null) return {
+		value: void 0,
+		errors: [{
+			path: "",
+			code: "encoding",
+			message: "not UTF-8: save the spec as UTF-8"
+		}]
+	};
+	return parseSpecText(text);
+}
+function parseSpecText(text) {
+	return parseStrictYaml(text, {
+		maxBytes: MAX_SPEC_BYTES,
+		tooLarge: tooLargeProblem,
+		multipleDocs: "more than one YAML document: write one spec per file",
+		parserMessages: true
+	});
+}
+const MAX_PATH_LENGTH = 1024;
+const MAX_NODES = 5e3;
+const MAX_FLOWS = 1e4;
+const MAX_PARTS = 1e3;
+const SOURCE_ID = /^[A-Za-z0-9._:-]{1,64}$/;
+const REFUSED_NAMES = new Set([
+	"__proto__",
+	"constructor",
+	"prototype"
+]);
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const quoted = (s) => JSON.stringify(s);
+const SHOWN_LENGTH = 80;
+function cut(s) {
+	return s.length <= SHOWN_LENGTH ? s : `${s.slice(0, SHOWN_LENGTH).replace(/[\ud800-\udbff]$/, "")}…`;
+}
+function shown(v) {
+	return typeof v === "string" ? quoted(cut(v)) : cut(JSON.stringify(v) ?? String(v));
+}
+const FIELD_HINTS = {
+	calledElement: "a call names its target with \"target\"; analyzr never writes calledElement from a spec",
+	id: "the BPMN id derives from \"source\"; a spec contains no BPMN id",
+	key: "model keys come from keymap.json through plan, never from a spec",
+	x: "analyzr lays the model out itself; a spec has no coordinates",
+	y: "analyzr lays the model out itself; a spec has no coordinates",
+	condition: "a spec carries nothing executable: put the condition into the flow name"
+};
+const ROOT_FIELDS = [
+	"format",
+	"source",
+	"derived",
+	"participants",
+	"processes",
+	"messageFlows",
+	"notes"
+];
+const SOURCE_FIELDS = [
+	"externalId",
+	"externalPath",
+	"url",
+	"file"
+];
+const DERIVED_FIELDS = [
+	"kind",
+	"llmModel",
+	"from"
+];
+const NAMED_FIELDS = ["source", "name"];
+const PROCESS_FIELDS = [
+	"source",
+	"name",
+	"documentation",
+	"pool",
+	"lanes",
+	"dataStores",
+	"nodes",
+	"flows"
+];
+const FLOW_FIELDS = [
+	"from",
+	"to",
+	"name",
+	"source"
+];
+const COMMON_NODE_FIELDS = [
+	"source",
+	"type",
+	"name",
+	"documentation",
+	"lane",
+	"note"
+];
+const NODE_FIELDS = {
+	start: [
+		...COMMON_NODE_FIELDS,
+		"trigger",
+		"message",
+		"signal"
+	],
+	end: [
+		...COMMON_NODE_FIELDS,
+		"trigger",
+		"message",
+		"signal"
+	],
+	event: [
+		...COMMON_NODE_FIELDS,
+		"direction",
+		"trigger",
+		"message",
+		"signal"
+	],
+	task: [
+		...COMMON_NODE_FIELDS,
+		"kind",
+		"message",
+		"reads",
+		"writes"
+	],
+	subprocess: [
+		...COMMON_NODE_FIELDS,
+		"reads",
+		"writes"
+	],
+	call: [
+		"source",
+		"type",
+		"target",
+		"documentation",
+		"lane",
+		"note"
+	],
+	gateway: [...COMMON_NODE_FIELDS, "kind"]
+};
+const TRIGGERS = {
+	start: [
+		"none",
+		"message",
+		"signal",
+		"timer"
+	],
+	end: [
+		"none",
+		"message",
+		"signal",
+		"terminate"
+	],
+	catch: [
+		"message",
+		"signal",
+		"timer"
+	],
+	throw: [
+		"none",
+		"message",
+		"signal"
+	]
+};
+const TASK_KINDS = [
+	"none",
+	"user",
+	"manual",
+	"service",
+	"send",
+	"receive"
+];
+const GATEWAY_KINDS = [
+	"exclusive",
+	"parallel",
+	"inclusive",
+	"event-based"
+];
+var Problems = class {
+	errors = [];
+	warnings = [];
+	omittedErrors = 0;
+	omittedWarnings = 0;
+	error(path, code, message) {
+		if (this.errors.length >= MAX_PROBLEMS) this.omittedErrors++;
+		else this.errors.push({
+			path,
+			code,
+			message
+		});
+	}
+	warn(path, code, message) {
+		if (this.warnings.length >= MAX_PROBLEMS) this.omittedWarnings++;
+		else this.warnings.push({
+			path,
+			code,
+			message
+		});
+	}
+	finish() {
+		if (this.omittedErrors > 0) this.errors.push({
+			path: "",
+			code: "too-many-problems",
+			message: `${this.omittedErrors} more errors`
+		});
+		if (this.omittedWarnings > 0) this.warnings.push({
+			path: "",
+			code: "too-many-problems",
+			message: `${this.omittedWarnings} more warnings`
+		});
+	}
+};
+const join = (path, key) => path === "" ? key : `${path}.${key}`;
+var Reader = class {
+	p;
+	path;
+	o;
+	constructor(p, path, o) {
+		this.p = p;
+		this.path = path;
+		this.o = o;
+	}
+	has(key) {
+		return Object.hasOwn(this.o, key) && this.o[key] !== null && this.o[key] !== void 0;
+	}
+	raw(key) {
+		return Object.hasOwn(this.o, key) ? this.o[key] : void 0;
+	}
+	string(key, options = {}) {
+		const path = join(this.path, key);
+		const v = this.raw(key);
+		if (v === void 0 || v === null) {
+			if (options.required !== void 0) {
+				const hint = options.required === true ? "" : ` (${options.required})`;
+				this.p.error(path, "required", `required${hint}`);
+			}
+			return null;
+		}
+		if (typeof v !== "string") {
+			const got = Array.isArray(v) ? "a list" : typeof v === "object" ? "a mapping" : `${typeof v} ${JSON.stringify(v)}`;
+			const hint = typeof v === "number" || typeof v === "boolean" ? options.idLike === true ? " (quote ids: an unquoted 0012 or 1.10 is a number in YAML)" : " (quote it)" : "";
+			this.p.error(path, "type", `expected a string, got ${got}${hint}`);
+			return null;
+		}
+		if (options.required !== void 0 && v.trim() === "") {
+			this.p.error(path, "empty", "must not be empty");
+			return null;
+		}
+		return v;
+	}
+	list(key, options = {}) {
+		const path = join(this.path, key);
+		const v = this.raw(key);
+		if (v === void 0 || v === null) {
+			if (options.required !== void 0) this.p.error(path, "required", `required (${options.required})`);
+			return [];
+		}
+		if (!Array.isArray(v)) {
+			this.p.error(path, "type", "expected a list");
+			return null;
+		}
+		if (options.required !== void 0 && v.length === 0) this.p.error(path, "empty", `must not be empty (${options.required})`);
+		return v;
+	}
+	strings(key) {
+		const items = this.list(key);
+		if (items === null) return [];
+		const out = [];
+		items.forEach((item, i) => {
+			const path = `${join(this.path, key)}[${i}]`;
+			if (typeof item !== "string") this.p.error(path, "type", `expected a string${typeof item === "number" ? " (quote ids: an unquoted 0012 or 1.10 is a number in YAML)" : ""}`);
+			else out.push(item);
+		});
+		return out;
+	}
+};
+function open$1(p, path, value, allowed, otherHint) {
+	if (!isRecord(value)) {
+		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
+		return null;
+	}
+	for (const key of Object.keys(value)) if (REFUSED_NAMES.has(key)) p.error(join(path, key), "refused-field", `${quoted(key)} is no field name`);
+	else if (!allowed.includes(key)) {
+		const other = otherHint?.(key);
+		if (other === null) continue;
+		const hint = other ?? (Object.hasOwn(FIELD_HINTS, key) ? FIELD_HINTS[key] : void 0);
+		p.error(join(path, cut(key)), "unknown-field", `unknown field${hint === void 0 ? "" : ` (${hint})`}`);
+	}
+	return new Reader(p, path, value);
+}
+function sourceProblem(source) {
+	if (source.length > 200) return `longer than 200 characters`;
+	if (UNSTORABLE.test(source)) return "contains control characters or lone surrogates";
+	return null;
+}
+function validateSpec(value, options) {
+	const p = new Problems();
+	const spec = check(p, value, options.origin);
+	p.finish();
+	return {
+		spec: p.errors.length === 0 ? spec : null,
+		errors: p.errors,
+		warnings: p.warnings
+	};
+}
+function check(p, value, origin) {
+	const root = open$1(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
+	if (root === null) return null;
+	const format = root.raw("format");
+	if (format === void 0 || format === null) p.error("format", "required", `required (${quoted(SPEC_FORMAT)})`);
+	else if (format !== "analyzr-spec/1") p.error("format", "format", `expected ${quoted(SPEC_FORMAT)}, got ${shown(format)}`);
+	const source = readSource(p, root, origin);
+	const derived = readDerived(p, root, origin);
+	const at = new Map();
+	const places = new Map();
+	const placeSource = (r, kind, process) => {
+		const s = r.string("source", {
+			required: true,
+			idLike: true
+		});
+		if (s === null) return null;
+		const path = join(r.path, "source");
+		const problem = sourceProblem(s);
+		if (problem !== null) {
+			p.error(path, "source", problem);
+			return null;
+		}
+		const other = places.get(s);
+		if (other !== void 0) {
+			p.error(path, "duplicate-source", `${quoted(s)} is used twice (also ${other.path})`);
+			return null;
+		}
+		places.set(s, {
+			path: r.path,
+			kind,
+			process
+		});
+		return s;
+	};
+	const named = (r, kind, process) => {
+		const s = placeSource(r, kind, process);
+		const name = r.string("name");
+		if (name !== null) truncation(p, join(r.path, "name"), name);
+		return s === null ? null : {
+			source: s,
+			name
+		};
+	};
+	const participants = [];
+	(root.list("participants") ?? []).forEach((item, i) => {
+		const r = open$1(p, `participants[${i}]`, item, NAMED_FIELDS);
+		const n = r === null ? null : named(r, "participant", null);
+		if (n !== null) participants.push(n);
+	});
+	const processes = [];
+	const unreadable = new Set();
+	let nodeCount = 0;
+	let flowCount = 0;
+	const processItems = root.list("processes", { required: "at least one process" }) ?? [];
+	processItems.forEach((item, i) => {
+		const path = `processes[${i}]`;
+		const r = open$1(p, path, item, PROCESS_FIELDS);
+		if (r === null) return;
+		const s = placeSource(r, "process", null);
+		const name = r.string("name");
+		if (name !== null) truncation(p, join(path, "name"), name);
+		const documentation = r.string("documentation");
+		if (documentation !== null) truncation(p, join(path, "documentation"), documentation, true);
+		const pool = r.string("pool");
+		if (pool !== null) truncation(p, join(path, "pool"), pool);
+		const owner = s ?? `#${i}`;
+		const lanes = [];
+		(r.list("lanes") ?? []).forEach((l, j) => {
+			const lr = open$1(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
+			const n = lr === null ? null : named(lr, "lane", owner);
+			if (n === null) return;
+			lanes.push(n);
+			at.set(n, `${path}.lanes[${j}]`);
+		});
+		const dataStores = [];
+		(r.list("dataStores") ?? []).forEach((d, j) => {
+			const dr = open$1(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
+			const n = dr === null ? null : named(dr, "dataStore", owner);
+			if (n !== null) dataStores.push(n);
+		});
+		const nodes = [];
+		const nodeList = r.list("nodes", { required: "at least one node" });
+		if (nodeList === null && s !== null) unreadable.add(s);
+		const nodeItems = nodeList ?? [];
+		nodeCount += nodeItems.length;
+		nodeItems.forEach((n, j) => {
+			const node = readNode(p, `${path}.nodes[${j}]`, n, (nr) => placeSource(nr, "node", owner));
+			if (node === null) return;
+			nodes.push(node);
+			at.set(node, `${path}.nodes[${j}]`);
+		});
+		const flows = [];
+		const flowItems = r.list("flows") ?? [];
+		flowCount += flowItems.length;
+		flowItems.forEach((f, j) => {
+			const flow = readFlow(p, `${path}.flows[${j}]`, f, (fr) => placeSource(fr, "flow", owner));
+			if (flow === null) return;
+			flows.push(flow);
+			at.set(flow, `${path}.flows[${j}]`);
+		});
+		if (s !== null) processes.push({
+			source: s,
+			name,
+			documentation,
+			pool,
+			lanes,
+			dataStores,
+			nodes,
+			flows
+		});
+	});
+	const messageFlows = [];
+	const messageFlowItems = root.list("messageFlows") ?? [];
+	flowCount += messageFlowItems.length;
+	messageFlowItems.forEach((f, j) => {
+		const flow = readFlow(p, `messageFlows[${j}]`, f, (fr) => placeSource(fr, "messageFlow", null));
+		if (flow === null) return;
+		messageFlows.push(flow);
+		at.set(flow, `messageFlows[${j}]`);
+	});
+	const notes = [];
+	root.strings("notes").forEach((note, i) => {
+		if (cleanLine(note, 500).truncated) p.warn(`notes[${i}]`, "note-truncated", `cut to 500 characters in the report`);
+		notes.push(note);
+	});
+	for (const proc of processes) for (const n of proc.nodes) flowCount += n.reads.length + n.writes.length;
+	const partCount = processItems.length + participants.length + processes.reduce((sum, proc) => sum + proc.lanes.length + proc.dataStores.length, 0);
+	const tooLarge = [
+		{
+			count: nodeCount,
+			max: MAX_NODES,
+			code: "too-many-nodes",
+			what: "nodes"
+		},
+		{
+			count: flowCount,
+			max: MAX_FLOWS,
+			code: "too-many-flows",
+			what: "flows, message flows and data associations (reads, writes)"
+		},
+		{
+			count: partCount,
+			max: MAX_PARTS,
+			code: "too-many-parts",
+			what: "processes, participants, lanes and data stores"
+		}
+	].filter((limit) => limit.count > limit.max);
+	for (const { count, max, code, what } of tooLarge) p.error("processes", code, `${count} ${what}; a spec holds one model of at most ${max}`);
+	if (tooLarge.length === 0) {
+		const nodesByProcess = new Map();
+		for (const [s, at] of places) {
+			if (at.kind !== "node" || at.process === null) continue;
+			const set = nodesByProcess.get(at.process);
+			if (set === void 0) nodesByProcess.set(at.process, new Set([s]));
+			else set.add(s);
+		}
+		for (const [i, proc] of processes.entries()) {
+			if (unreadable.has(proc.source)) continue;
+			const placed = nodesByProcess.get(proc.source) ?? new Set();
+			checkProcess(p, `processes[${i}]`, proc, {
+				placed,
+				places,
+				at,
+				origin
+			});
+		}
+		checkMessageFlows(p, processes, participants, messageFlows, {
+			places,
+			at
+		});
+		modelName(p, processes);
+	}
+	if (source === null || p.errors.length > 0) return null;
+	return {
+		format: SPEC_FORMAT,
+		source,
+		derived,
+		participants,
+		processes,
+		messageFlows,
+		notes
+	};
+}
+function truncation(p, path, text, block = false) {
+	if (block ? cleanBlock(text).truncated : cleanLine(text).truncated) {
+		const max = block ? MAX_DOCUMENTATION_LENGTH : 200;
+		p.warn(path, "text-truncated", `cut to ${max} characters (loss text-truncated)`);
+	}
+}
+function readSource(p, root, origin) {
+	if (!root.has("source")) {
+		p.error("source", "required", "required (externalPath: where the model lives in the tool)");
+		return null;
+	}
+	const r = open$1(p, "source", root.raw("source"), SOURCE_FIELDS);
+	if (r === null) return null;
+	const handNote = "a spec you write has no tool id or link: a picture shows none";
+	let externalId = r.string("externalId", { idLike: true });
+	if (externalId !== null) {
+		const problem = origin === "hand" ? handNote : externalIdProblem(externalId);
+		if (problem !== null) {
+			p.error("source.externalId", origin === "hand" ? "hand-tool-id" : "external-id", problem);
+			externalId = null;
+		}
+	}
+	let url = r.string("url");
+	if (url !== null) {
+		const problem = origin === "hand" ? handNote : urlProblem(url);
+		if (problem !== null) {
+			p.error("source.url", origin === "hand" ? "hand-tool-id" : "url", problem);
+			url = null;
+		}
+	}
+	const externalPath = r.string("externalPath", { required: "tool folder and model name, \"/\"-separated, e.g. Vertrieb/Prozesse/Auftrag" });
+	if (externalPath !== null) {
+		if (externalPath.length > 1024) p.error("source.externalPath", "too-long", `longer than ${MAX_PATH_LENGTH} characters`);
+		else if (UNSTORABLE.test(externalPath)) p.error("source.externalPath", "external-path", "contains control characters or lone surrogates");
+		else if (externalPath.split("/").some((segment) => segment.trim() === "")) p.error("source.externalPath", "external-path", "tool folders and the model name, \"/\"-separated, without empty parts (e.g. Vertrieb/Prozesse/Auftrag)");
+	}
+	const file = r.string("file");
+	if (file !== null && (file.length > 1024 || UNSTORABLE.test(file))) p.error("source.file", "file", `a path below the export of at most ${MAX_PATH_LENGTH} characters without control characters`);
+	if (externalPath === null) return null;
+	return {
+		externalId,
+		externalPath,
+		url,
+		file
+	};
+}
+function readDerived(p, root, origin) {
+	if (!root.has("derived")) {
+		if (origin === "hand") p.error("derived", "derived-required", "required in a spec you write: reconstructed (from a picture or PDF, with llmModel)");
+		return null;
+	}
+	if (origin === "converter") {
+		p.error("derived", "converter-derived", "set by analyzr-convert --derived; a converter does not declare its derivation");
+		return null;
+	}
+	const r = open$1(p, "derived", root.raw("derived"), DERIVED_FIELDS);
+	if (r === null) return null;
+	const kind = r.string("kind", { required: "reconstructed (from a picture or PDF)" });
+	let derivedKind = null;
+	if (kind === "reconstructed" || kind === "as-told") derivedKind = kind;
+	else if (kind === "converted") p.error("derived.kind", "derived-kind", "\"converted\" is set by analyzr-convert; a spec you write is \"reconstructed\"");
+	else if (kind === "export") p.error("derived.kind", "derived-kind", "\"export\" is a tool's own BPMN; a spec you write is \"reconstructed\"");
+	else if (kind !== null) p.error("derived.kind", "derived-kind", `unknown kind ${shown(kind)} (reconstructed, as-told)`);
+	let llmModel = r.string("llmModel");
+	if (llmModel !== null) {
+		if (llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel)) {
+			p.error("derived.llmModel", "llm-model", `the model id you run as: 1 to 120 characters without control characters`);
+			llmModel = null;
+		}
+	} else if (derivedKind === "reconstructed") p.error("derived.llmModel", "required", "required for reconstructed (the model you run as)");
+	const from = r.strings("from");
+	if (from.length > 0 && derivedKind === "reconstructed") p.error("derived.from", "derived-from", "only for as-told (the interviews it comes from)");
+	if (from.length > 100) p.error("derived.from", "derived-from", `at most 100 source ids`);
+	from.forEach((id, i) => {
+		if (!SOURCE_ID.test(id)) p.error(`derived.from[${i}]`, "derived-from", "an opaque source id ([A-Za-z0-9._:-], at most 64), never a name");
+	});
+	if (derivedKind === null) return null;
+	return {
+		kind: derivedKind,
+		llmModel,
+		from
+	};
+}
+function oneOf(p, path, value, allowed, what) {
+	if (value === null) return null;
+	if (allowed.includes(value)) return value;
+	p.error(path, "value", `${what(shown(value))} (${allowed.join(", ")})`);
+	return null;
+}
+function readNode(p, path, value, placeSource) {
+	if (!isRecord(value)) {
+		p.error(path, "type", "expected a mapping");
+		return null;
+	}
+	const typeValue = Object.hasOwn(value, "type") ? value["type"] : void 0;
+	const type = typeof typeValue === "string" && NODE_TYPES.includes(typeValue) ? typeValue : null;
+	const r = open$1(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
+		if (type === "call" && key === "name") return "a call is named after its target; put a differing label into documentation";
+		if (Object.hasOwn(FIELD_HINTS, key)) return void 0;
+		const elsewhere = NODE_TYPES.filter((t) => NODE_FIELDS[t].includes(key));
+		if (type === null) return elsewhere.length > 0 ? null : void 0;
+		return elsewhere.length > 0 ? `not a field of a ${type} node; ${quoted(key)} belongs to ${elsewhere.join(", ")}` : void 0;
+	});
+	if (r === null) return null;
+	if (type === null) {
+		if (typeValue === void 0 || typeValue === null) p.error(join(path, "type"), "required", `required (${NODE_TYPES.join(", ")})`);
+		else p.error(join(path, "type"), "type", `unknown type ${shown(typeValue)} (${NODE_TYPES.join(", ")})`);
+	}
+	const source = placeSource(r);
+	const name = type === "call" ? null : r.string("name");
+	if (name !== null) truncation(p, join(path, "name"), name);
+	const documentation = r.string("documentation");
+	if (documentation !== null) truncation(p, join(path, "documentation"), documentation, true);
+	const lane = r.string("lane", { idLike: true });
+	const note = r.string("note");
+	if (note !== null && cleanLine(note, 500).truncated) p.warn(join(path, "note"), "note-truncated", `cut to 500 characters in the report`);
+	if (type === null || source === null) return null;
+	const node = {
+		source,
+		type,
+		name,
+		documentation,
+		lane,
+		note,
+		trigger: null,
+		direction: null,
+		taskKind: null,
+		gatewayKind: null,
+		target: null,
+		message: null,
+		signal: null,
+		reads: [],
+		writes: []
+	};
+	const has = (key) => NODE_FIELDS[type].includes(key);
+	if (type === "event") node.direction = oneOf(p, join(path, "direction"), r.string("direction", { required: "catch or throw" }), ["catch", "throw"], (v) => `unknown direction ${v}`);
+	if (type === "start" || type === "end" || type === "event") {
+		const raw = r.string("trigger", type === "event" ? { required: true } : {});
+		const table = type !== "event" ? TRIGGERS[type] : node.direction === null ? null : TRIGGERS[node.direction];
+		if (raw === null) {
+			if (type !== "event") node.trigger = "none";
+		} else if (table !== null) {
+			const where = type === "event" ? `a ${node.direction ?? ""} event` : type === "end" ? "an end" : "a start";
+			node.trigger = oneOf(p, join(path, "trigger"), raw, table, (v) => `${v} is no trigger of ${where}`);
+		}
+	}
+	if (type === "task") {
+		const kind = r.string("kind");
+		node.taskKind = kind === null ? "none" : oneOf(p, join(path, "kind"), kind, TASK_KINDS, (v) => `unknown task kind ${v}`);
+	}
+	if (type === "gateway") node.gatewayKind = oneOf(p, join(path, "kind"), r.string("kind", { required: GATEWAY_KINDS.join(", ") }), GATEWAY_KINDS, (v) => `unknown gateway kind ${v}`);
+	if (type === "call") {
+		const target = r.string("target", { required: "the callee as the source names it" });
+		if (target !== null) {
+			if (cleanLine(target).text === "") p.error(join(path, "target"), "empty", "must not be empty");
+			else {
+				truncation(p, join(path, "target"), target);
+				node.target = target;
+			}
+		}
+	}
+	if (has("message")) {
+		const message = r.string("message");
+		if (message !== null) {
+			if (!(node.trigger === "message" || node.taskKind === "send" || node.taskKind === "receive")) p.error(join(path, "message"), "message", "only on a message trigger or a send or receive task");
+			else {
+				truncation(p, join(path, "message"), message);
+				node.message = message;
+			}
+		}
+	}
+	if (has("signal")) {
+		const signal = r.string("signal");
+		if (signal !== null) {
+			if (node.trigger !== "signal") p.error(join(path, "signal"), "signal", "only on a signal trigger");
+			else {
+				truncation(p, join(path, "signal"), signal);
+				node.signal = signal;
+			}
+		}
+	}
+	if (has("reads")) {
+		node.reads = r.strings("reads");
+		node.writes = r.strings("writes");
+	}
+	return node;
+}
+function readFlow(p, path, value, placeSource) {
+	const r = open$1(p, path, value, FLOW_FIELDS);
+	if (r === null) return null;
+	const from = r.string("from", {
+		required: "the source of the element it leaves",
+		idLike: true
+	});
+	const to = r.string("to", {
+		required: "the source of the element it enters",
+		idLike: true
+	});
+	const name = r.string("name");
+	if (name !== null) truncation(p, join(path, "name"), name);
+	let source = null;
+	if (r.has("source")) {
+		source = placeSource(r);
+		if (source === null) return null;
+	}
+	if (from === null || to === null) return null;
+	return {
+		from,
+		to,
+		name,
+		source
+	};
+}
+function checkProcess(p, path, proc, context) {
+	const { placed, places, origin } = context;
+	const pathOf = (element) => context.at.get(element) ?? path;
+	const where = `process ${quoted(proc.source)}`;
+	const nodes = new Map(proc.nodes.map((n) => [n.source, n]));
+	const lanes = new Set(proc.lanes.map((l) => l.source));
+	const stores = new Set(proc.dataStores.map((d) => d.source));
+	const elsewhere = (source) => {
+		const placed = places.get(source);
+		return placed?.kind === "node" && placed.process !== null ? ` (it lies in process ${quoted(placed.process)}; a flow stays inside its process, a message flow connects pools)` : "";
+	};
+	for (const n of proc.nodes) {
+		const np = pathOf(n);
+		if (n.lane !== null && !lanes.has(n.lane)) p.error(`${np}.lane`, "reference", `no lane ${shown(n.lane)} in ${where}`);
+		else if (n.lane === null && lanes.size > 0) {
+			if (origin === "hand") p.error(`${np}.lane`, "lane-required", "required, since the process has lanes");
+			else p.warn(`${np}.lane`, "no-lane", "none in a process with lanes: drawn below the lanes, no lane invented");
+		}
+		for (const key of ["reads", "writes"]) {
+			const seen = new Set();
+			n[key].forEach((ds, k) => {
+				if (!stores.has(ds)) p.error(`${np}.${key}[${k}]`, "reference", `no data store ${shown(ds)} in ${where}`);
+				else if (seen.has(ds)) p.error(`${np}.${key}[${k}]`, "duplicate", `${shown(ds)} is listed twice`);
+				seen.add(ds);
+			});
+		}
+	}
+	const incoming = new Map();
+	const outgoing = new Map();
+	const pairs = new Map();
+	for (const f of proc.flows) {
+		const fp = pathOf(f);
+		let ok = true;
+		for (const [key, end] of [["from", f.from], ["to", f.to]]) if (!placed.has(end)) {
+			p.error(`${fp}.${key}`, "reference", `no node ${shown(end)} in ${where}${elsewhere(end)}`);
+			ok = false;
+		}
+		if (!ok) continue;
+		outgoing.set(f.from, (outgoing.get(f.from) ?? 0) + 1);
+		incoming.set(f.to, (incoming.get(f.to) ?? 0) + 1);
+		const pair = `${f.from}\u0000${f.to}`;
+		const group = pairs.get(pair);
+		if (group === void 0) pairs.set(pair, [f]);
+		else group.push(f);
+		const loose = (code, message) => {
+			if (origin === "hand") p.error(fp, code, message);
+			else p.warn(fp, code, `${message} (rendered as given)`);
+		};
+		if (nodes.get(f.to)?.type === "start") loose("start-incoming", `flows into start ${quoted(f.to)}; a start has no incoming flow`);
+		if (nodes.get(f.from)?.type === "end") loose("end-outgoing", `flows out of end ${quoted(f.from)}; an end has no outgoing flow`);
+	}
+	for (const group of pairs.values()) {
+		if (group.length < 2 || group.every((f) => f.source !== null)) continue;
+		for (const f of group.slice(1)) p.error(pathOf(f), "duplicate-flow", `a second flow from ${quoted(f.from)} to ${quoted(f.to)}: give each flow between the same nodes its own source`);
+	}
+	for (const n of proc.nodes) if ((incoming.get(n.source) ?? 0) + (outgoing.get(n.source) ?? 0) === 0 && proc.nodes.length > 1) p.warn(pathOf(n), "no-flow", "no flow in or out");
+	if (!proc.nodes.some((n) => n.type === "start")) p.warn(path, "no-start", "no start");
+	if (!proc.nodes.some((n) => n.type === "end")) p.warn(path, "no-end", "no end");
+	const laned = new Set(proc.nodes.map((n) => n.lane));
+	for (const l of proc.lanes) if (!laned.has(l.source)) p.warn(pathOf(l), "empty-lane", "no node in this lane");
+}
+function checkMessageFlows(p, processes, participants, flows, context) {
+	const { places } = context;
+	const pathOf = (f) => context.at.get(f) ?? "messageFlows";
+	const nodes = new Map();
+	for (const proc of processes) for (const n of proc.nodes) nodes.set(n.source, n);
+	const black = new Set(participants.map((pt) => pt.source));
+	const procs = new Set(processes.map((proc) => proc.source));
+	const poolOf = (source) => {
+		const placed = places.get(source);
+		if (placed?.kind === "node" && placed.process !== null) return `process:${placed.process}`;
+		if (procs.has(source)) return `process:${source}`;
+		if (black.has(source)) return `participant:${source}`;
+		return null;
+	};
+	const pairs = new Map();
+	for (const f of flows) {
+		const fp = pathOf(f);
+		const pools = [];
+		for (const [key, end] of [["from", f.from], ["to", f.to]]) {
+			const pool = poolOf(end);
+			pools.push(pool);
+			if (pool === null) p.error(`${fp}.${key}`, "reference", `no node, process or participant ${shown(end)}`);
+			else if (nodes.get(end)?.type === "gateway") p.error(`${fp}.${key}`, "message-flow-end", `gateway ${quoted(end)} sends and receives no messages: connect the task or event`);
+		}
+		const [a, b] = pools;
+		if (a == null || b == null) continue;
+		if (a === b) {
+			const [kind, source] = [a.slice(0, a.indexOf(":")), a.slice(a.indexOf(":") + 1)];
+			p.error(fp, "message-flow-pool", kind === "process" ? `both ends lie in process ${quoted(source)}; a message flow connects two pools` : `both ends are participant ${quoted(source)}; a message flow connects two pools`);
+			continue;
+		}
+		const pair = `${f.from}\u0000${f.to}`;
+		const group = pairs.get(pair);
+		if (group === void 0) pairs.set(pair, [f]);
+		else group.push(f);
+	}
+	for (const group of pairs.values()) {
+		if (group.length < 2 || group.every((f) => f.source !== null)) continue;
+		for (const f of group.slice(1)) p.error(pathOf(f), "duplicate-flow", `a second message flow from ${quoted(f.from)} to ${quoted(f.to)}: give each message flow between the same ends its own source`);
+	}
+}
+function modelName(p, processes) {
+	if (processes.length < 2) return;
+	const byId = processes.map((proc) => ({
+		proc,
+		id: idFor(PREFIX.process, proc.source)
+	}));
+	byId.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+	const first = byId[0]?.proc;
+	if (first === void 0) return;
+	const name = [first.pool, first.name].map((t) => t === null ? "" : cleanLine(t).text).find((t) => t !== "");
+	p.warn("processes", "model-name", name === void 0 ? `analyzr shows the model without a name: its first process by id (${quoted(first.source)}) has neither pool nor name` : `analyzr names the model ${quoted(name)} after its first process by id (${quoted(first.source)})`);
+}
+//#endregion
 //#region src/spec/bundle.ts
 const SPEC_FILE = /\.spec\.(?:ya?ml|json)$/i;
 async function readBounded(absolute, file, max = MAX_SPEC_BYTES) {
@@ -17151,13 +17160,7 @@ async function readSpecFile(absolute, file, origin, recorded = null) {
 async function readRecord(absolute) {
 	const bytes = await readBounded(absolute, RUN_RECORD_FILE, MAX_RECORD_BYTES);
 	if (!(bytes instanceof Uint8Array)) return bytes.code === "too-large" ? `${RUN_RECORD_FILE}: larger than ${MAX_RECORD_BYTES} bytes, which analyzr-convert never writes` : `${RUN_RECORD_FILE}: ${bytes.message}`;
-	let value;
-	try {
-		value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-	} catch {
-		return `${RUN_RECORD_FILE}: not valid JSON in UTF-8`;
-	}
-	const record = readRunRecord(value);
+	const record = runRecordOf(bytes);
 	return typeof record === "string" ? `${RUN_RECORD_FILE}: ${record}` : record;
 }
 async function scanSpecs(target) {
