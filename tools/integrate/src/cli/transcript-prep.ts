@@ -3,9 +3,10 @@
 // turns one transcript below transcripts/ into a prepared transcript below interviews/<sourceId>/
 // (segments T1…Tn, roles instead of speakers, names and personal data masked); `scan` checks
 // files the agent wrote for the names of transcripts/roles.yaml. It needs no network,
-// environment or clock, prints no label, name or line of a transcript (refusals name codes,
-// counts and entries), and is never pre-approved: each run is the consultant's to approve. Runs
-// from source (node tools/integrate/src/cli/transcript-prep.ts); bundled into the plugin as
+// environment or clock (it empties its environment first: transcript/seal.ts), prints no label,
+// name or line of a transcript (refusals name codes, counts and entries), and is never
+// pre-approved: each run is the consultant's to approve. Runs from source (node
+// tools/integrate/src/cli/transcript-prep.ts); bundled into the plugin as
 // scripts/transcript-prep.mjs with plugin 0.1.7 (S6 step 4).
 import { lstatSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -17,8 +18,10 @@ import { decodeUtf8 } from '../yaml.ts';
 
 import { decodeTranscript, refusalByName, type DecodeRefusal } from '../transcript/decode.ts';
 import { runGuard } from '../transcript/guard.ts';
+import { keyed, loadKey } from '../transcript/key.ts';
 import { cleanLabel, labelKey } from '../transcript/labels.ts';
-import { buildTerms, namedIn, roleNameProblems, TermIndex } from '../transcript/names.ts';
+import { roleNameProblems } from '../transcript/mask.ts';
+import { buildTerms, namedIn, TermIndex } from '../transcript/names.ts';
 import {
   FORMAT_OPTIONS,
   prepare,
@@ -29,25 +32,34 @@ import {
   TRANSCRIPT_FORMAT,
   type FormatOption,
 } from '../transcript/prep.ts';
-import { Refusal } from '../transcript/refusal.ts';
+import { Refusal, unexpected } from '../transcript/refusal.ts';
 import {
   appendSpeakers,
   MAX_ROLES_BYTES,
   readRoles,
+  ROLE_LIMITS,
   rolesTemplate,
-  SOURCE_ID,
+  OWN_SOURCE_ID,
+  OWN_SOURCE_ID_CHARS,
   type Roles,
 } from '../transcript/roles.ts';
-import { runScan, writeScanRecord } from '../transcript/scan.ts';
+import { nameCheck, runScan, writeScanRecord } from '../transcript/scan.ts';
+import { seal } from '../transcript/seal.ts';
 import {
+  assertWritableHere,
+  foldedName,
+  inFolder,
   INTERVIEWS,
   inSyncedFolder,
   openWorkspace,
-  ownFolder,
+  protectedFiles,
+  readHere,
   readOwnFile,
+  ROLES_FILE,
   ROLES_PATH,
   transcriptPath,
   TRANSCRIPTS,
+  writeHere,
   writeOwnFile,
 } from '../transcript/workspace.ts';
 
@@ -56,14 +68,15 @@ import { parse, UsageError } from './common.ts';
 const USAGE = `Usage:
   node transcript-prep.mjs guard --workspace <dir>
   node transcript-prep.mjs prep <file below transcripts/> --workspace <dir>
-      [--format auto|vtt|text|notes] [--source-id <id>] [--date <YYYY-MM-DD>]
+      [--format auto|vtt|text|notes] [--source-id src-<hex>] [--date <YYYY-MM-DD>]
   node transcript-prep.mjs scan --workspace <dir> <file or folder>...
 
 <dir> is the workspace (the folder with analyzr-workspace.json, outside any analyzr
 checkout). Only this script opens anything below <dir>/transcripts/; never pre-approve it.
 
-guard  creates transcripts/ and the canary transcripts/.analyzr-guard, and reports whether
-       .claude/settings.json or .claude/settings.local.json denies reading transcripts/.
+guard  creates transcripts/, the canary transcripts/.analyzr-guard and the key
+       transcripts/.analyzr-key, and reports whether .claude/settings.json or
+       .claude/settings.local.json denies reading transcripts/ and editing there.
 prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webex; a text
        export; own minutes with --format notes, the default below transcripts/notes/) into
        interviews/<sourceId>/: transcript.md, transcript.json and prep.json. Speakers become
@@ -71,11 +84,15 @@ prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webe
        addresses, phone numbers, IBANs, street addresses and long numbers are replaced. A
        speaker without a role stops it: the labels are added to transcripts/roles.yaml
        (created when missing), nothing else is written. <sourceId> is src-<12 hex of the
-       file's sha256> unless --source-id names one; --date is the conversation's day
-       (default: the YYYY-MM-DD the file name starts with).
+       file's HMAC under the workspace's key transcripts/.analyzr-key> unless --source-id
+       names one (src- and lower-case hex digits in groups joined by hyphens, at most 40
+       characters: src-1a2b, src-2026-11-03-02); --date is the conversation's day (default:
+       the YYYY-MM-DD the file name starts with).
 scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/
-       and *.spec.yaml/.yml/.json below specs/ (files or folders): clean, it writes
-       interviews/scans/<12 hex>.scan.json; findings name the file and the field only.
+       and *.spec.yaml/.yml/.json below specs/ (files or folders; values, keys, comments,
+       identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json;
+       findings name each file that is not clean and why (name-in-file-name, unreadable or
+       name), never how many strings, which field or which word.
 
 Prints JSON. Exit 0 done, 1 refused (with "refused": <code>), unmapped speakers or scan
 findings, 2 on a usage error.
@@ -98,9 +115,27 @@ const print = (value: unknown): void => {
   process.stdout.write(formatCompactJson(value));
 };
 
+/**
+ * `p` (a path as given) made absolute: a relative path needs the working directory, which may
+ * have been deleted meanwhile (an absolute path never asks for it).
+ */
+function absolute(p: string): string {
+  if (path.isAbsolute(p)) return path.resolve(p);
+  let cwd: string;
+  try {
+    cwd = process.cwd();
+  } catch {
+    throw new Refusal(
+      'no-working-folder',
+      'a path is relative, and the folder the command runs in no longer exists: name the workspace and the files by their absolute paths',
+    );
+  }
+  return path.resolve(cwd, p);
+}
+
 const workspaceOf = (dir: string | undefined): string => {
   if (dir === undefined || dir === '') throw new UsageError('--workspace is required');
-  return openWorkspace(dir);
+  return openWorkspace(absolute(dir));
 };
 
 /** The decode refusals' messages (the skill words them in German). */
@@ -108,18 +143,21 @@ const DECODE_MESSAGES: Readonly<Record<DecodeRefusal, string>> = {
   audio:
     'an audio or video file: the script reads transcripts only; have Teams or Zoom write the transcript and download it as .vtt (the recording stays there)',
   docx: 'a Word, RTF or other office file: download the transcript as .vtt, or save it as plain text',
-  srt: 'a SubRip (.srt) file: download the transcript as .vtt instead',
+  srt: 'a SubRip (.srt) file, or WebVTT cues without the WEBVTT first line: download the transcript as .vtt',
   binary: 'no text file (a PDF, an archive, a NUL byte): download the transcript as .vtt or text',
   encoding: 'neither UTF-8 nor UTF-16 with a byte order mark: save the transcript as UTF-8',
 };
 
 /** The role file: its text and mapping, `null` for both without one; refused when invalid. */
 async function loadRoles(ws: string): Promise<{ text: string | null; roles: Roles | null }> {
-  const file = path.join(ws, TRANSCRIPTS, 'roles.yaml');
-  if (lstatSync(file, { throwIfNoEntry: false }) === undefined) return { text: null, roles: null };
-  let bytes: Uint8Array;
+  let bytes: Uint8Array | null;
   try {
-    bytes = (await readOwnFile(file, MAX_ROLES_BYTES, ROLES_PATH, true)).bytes;
+    // (pinned: transcripts/ a link or no folder is refused, as prep and guard refuse it)
+    bytes = await inFolder(ws, [TRANSCRIPTS], false, async () =>
+      lstatSync(ROLES_FILE, { throwIfNoEntry: false }) === undefined
+        ? null
+        : (await readHere(ROLES_FILE, MAX_ROLES_BYTES, ROLES_PATH, true)).bytes,
+    );
   } catch (err) {
     if (err instanceof Refusal && err.code === 'too-large') {
       throw new Refusal('roles-invalid', `${ROLES_PATH} is too large`, {
@@ -128,6 +166,7 @@ async function loadRoles(ws: string): Promise<{ text: string | null; roles: Role
     }
     throw err;
   }
+  if (bytes === null) return { text: null, roles: null };
   const text = decodeUtf8(bytes);
   if (text === null) {
     throw new Refusal('roles-invalid', `${ROLES_PATH} is not UTF-8: save it as UTF-8`, {
@@ -149,44 +188,72 @@ async function loadRoles(ws: string): Promise<{ text: string | null; roles: Role
 
 /** The facts files below interviews/facts/ that name `sourceId` (they cite its segments). */
 async function factsCiting(ws: string, sourceId: string): Promise<string[]> {
-  const dir = await ownFolder(ws, [INTERVIEWS, 'facts'], false);
-  if (dir === null) return [];
   const id = sourceId.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const cites = new RegExp(`(?<![A-Za-z0-9._:-])${id}(?![A-Za-z0-9._:-])`, 'u');
-  const out: string[] = [];
-  for (const e of (await readdir(dir, { withFileTypes: true })).sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-  )) {
-    if (!e.isFile() || !e.name.endsWith('.facts.yaml')) continue;
-    const rel = `${INTERVIEWS}/facts/${e.name}`;
-    const text = decodeUtf8(
-      (await readOwnFile(path.join(dir, e.name), 2 * 1024 * 1024, rel, false)).bytes,
-    );
-    if (text !== null && cites.test(text)) out.push(rel);
-  }
-  return out;
+  const found = await inFolder(ws, [INTERVIEWS, 'facts'], false, async () => {
+    const out: string[] = [];
+    for (const e of (await readdir('.', { withFileTypes: true })).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    )) {
+      if (!e.isFile() || !e.name.endsWith('.facts.yaml')) continue;
+      const rel = `${INTERVIEWS}/facts/${e.name}`;
+      const text = decodeUtf8((await readHere(e.name, 2 * 1024 * 1024, rel, false)).bytes);
+      if (text !== null && cites.test(text)) out.push(rel);
+    }
+    return out;
+  });
+  return found ?? [];
 }
 
-/** The labels of a template or of new entries, and the role file written with them. */
+/**
+ * The refusal when the role file cannot list `labels` (its limits: speakers, a label's length,
+ * bytes), or `null`: nothing is written then, since a role file over its limits is refused on
+ * every later run until the consultant deletes it.
+ */
+function overLimits(
+  before: number,
+  labels: readonly string[],
+  text: string,
+  unmapped: number,
+): Refusal | null {
+  const tooMany = before + labels.length > ROLE_LIMITS.speakers;
+  const tooLong = labels.some((l) => [...l].length > ROLE_LIMITS.labelChars);
+  const tooLarge = Buffer.byteLength(text, 'utf8') > MAX_ROLES_BYTES;
+  if (!tooMany && !tooLong && !tooLarge) return null;
+  return new Refusal(
+    'too-large',
+    `${unmapped} speaker(s) without a role, more than ${ROLES_PATH} can list (at most ${ROLE_LIMITS.speakers} speakers, labels of ${ROLE_LIMITS.labelChars} characters, ${MAX_ROLES_BYTES} bytes); nothing was written: check that the file is the transcript of one conversation`,
+    { unmapped, added: 0, roles: ROLES_PATH },
+  );
+}
+
+/**
+ * The labels of a template or of new entries, and the role file written with them; refused
+ * (nothing written) when the role file could not list them all.
+ */
 async function addSpeakers(
   ws: string,
   text: string | null,
   labels: readonly string[],
+  unmapped: number,
 ): Promise<number> {
-  const file = path.join(ws, TRANSCRIPTS, 'roles.yaml');
   if (text === null) {
-    await writeOwnFile(file, rolesTemplate(labels), 'new', ROLES_PATH);
+    const template = rolesTemplate(labels);
+    const refusal = overLimits(0, labels, template, unmapped);
+    if (refusal !== null) throw refusal;
+    await writeOwnFile(ws, [TRANSCRIPTS], ROLES_FILE, template, 'new', ROLES_PATH);
     return labels.length;
   }
   if (labels.length === 0) return 0;
+  const before = readRoles(text).roles;
   const next = appendSpeakers(text, labels);
-  if (next === null) return 0;
+  if (next === null || before === null) return 0;
+  const refusal = overLimits(before.speakers.length, labels, next, unmapped);
+  if (refusal !== null) throw refusal;
   // read back: every label a speaker now, and nothing else changed its meaning
   const back = readRoles(next).roles;
-  const before = readRoles(text).roles;
   if (
     back === null ||
-    before === null ||
     !labels.every((l) => back.speakers.some((s) => s.key === labelKey(l))) ||
     back.speakers.length !== before.speakers.length + labels.length ||
     back.names.length !== before.names.length ||
@@ -194,7 +261,7 @@ async function addSpeakers(
   ) {
     return 0;
   }
-  await writeOwnFile(file, next, 'replace', ROLES_PATH);
+  await writeOwnFile(ws, [TRANSCRIPTS], ROLES_FILE, next, 'replace', ROLES_PATH);
   return labels.length;
 }
 
@@ -214,55 +281,71 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
     throw new UsageError('--date is a day YYYY-MM-DD');
   }
   const ownId = values['source-id'];
-  if (ownId !== undefined && !SOURCE_ID.test(ownId)) {
+  // (by its shape only: no name test, so a refusal tells nothing about the role file)
+  if (ownId !== undefined && (!OWN_SOURCE_ID.test(ownId) || ownId.length > OWN_SOURCE_ID_CHARS)) {
     throw new Refusal(
       'source-id-invalid',
-      '--source-id is 1–64 letters, digits and . _ : -, starting with a letter or digit (as derived.from takes it)',
+      `--source-id is src- and lower-case hex digits (0-9, a-f), in groups joined by hyphens, at most ${OWN_SOURCE_ID_CHARS} characters (src-1a2b, src-2026-11-03-02); without it the id is derived from the file`,
     );
   }
   const ws = workspaceOf(values.workspace);
-  const input = transcriptPath(ws, positionals[0] ?? '');
-  // own minutes live in transcripts/notes/: there `auto` means notes
-  const format: FormatOption =
-    given === 'auto' && input.below.startsWith('notes/') ? 'notes' : given;
-  if (input.below === 'roles.yaml' || input.below.split('/').some((x) => x.startsWith('.'))) {
+  const input = transcriptPath(ws, absolute(positionals[0] ?? ''));
+  // (by name, also as a case-insensitive file system reads it; the identity check below decides)
+  const parts = input.below.split('/');
+  if (
+    (parts.length === 1 && foldedName(parts[0] ?? '') === ROLES_FILE) ||
+    parts.some((x) => x.startsWith('.') || foldedName(x).startsWith('.'))
+  ) {
     throw new Refusal(
       'not-a-transcript',
-      'transcripts/roles.yaml, the canary and hidden files are no transcripts: name the transcript file',
+      'transcripts/roles.yaml, the canary, the key and hidden files are no transcripts: name the transcript file',
     );
   }
   const byName = refusalByName(input.below);
   if (byName !== null) throw new Refusal(byName, DECODE_MESSAGES[byName]);
   const roles = await loadRoles(ws);
+  // the file first: a path that names no transcript file is refused before any name test, so a
+  // made-up path tells nothing about the role file's names
+  const read = await readOwnFile(
+    ws,
+    input.folder,
+    input.name,
+    PREP_LIMITS.inputBytes,
+    'the transcript',
+    true,
+    // (the role file, the canary or the key under another name: refused before a byte is read)
+    { check: await protectedFiles(ws) },
+  );
+  const decoded = decodeTranscript(read.bytes);
+  if (decoded.refusal !== undefined) {
+    throw new Refusal(decoded.refusal, DECODE_MESSAGES[decoded.refusal]);
+  }
   if (roles.roles !== null && namedIn(input.below, roles.roles)) {
     throw new Refusal(
       'name-in-file-name',
       "the transcript's file name (or a folder below transcripts/) holds a name of transcripts/roles.yaml: rename it (e.g. 2026-10-27-lager.vtt)",
     );
   }
-  if (ownId !== undefined && roles.roles !== null && namedIn(ownId, roles.roles)) {
-    throw new Refusal('source-id-invalid', '--source-id holds a name of transcripts/roles.yaml');
-  }
-  const read = await readOwnFile(input.absolute, PREP_LIMITS.inputBytes, 'the transcript', true);
-  const decoded = decodeTranscript(read.bytes);
-  if (decoded.refusal !== undefined) {
-    throw new Refusal(decoded.refusal, DECODE_MESSAGES[decoded.refusal]);
-  }
-  const sourceId = ownId ?? `src-${read.sha256.slice(0, 12)}`;
+  const { key } = await loadKey(ws);
+  const inputHmac = keyed(key, read.bytes);
+  const sourceId = ownId ?? `src-${inputHmac.slice(0, 12)}`;
   const named = /^(\d{4}-\d{2}-\d{2})/u.exec(path.basename(input.below))?.[1];
   const date = values.date ?? (named !== undefined && isDate(named) ? named : null);
 
   const outcome = prepare({
     text: decoded.text,
-    inputSha256: read.sha256,
-    format,
+    inputHmac,
+    key,
+    format: given,
+    // own minutes live in transcripts/notes/: there `auto` means notes, unless the file is WebVTT
+    notesFolder: input.below.startsWith('notes/'),
     roles: roles.roles,
     sourceId,
     date,
   });
   if (outcome.kind === 'unmapped') {
-    const added = await addSpeakers(ws, roles.text, outcome.labels.map(cleanLabel));
     const n = outcome.labels.length + outcome.roleless.length;
+    const added = await addSpeakers(ws, roles.text, outcome.labels.map(cleanLabel), n);
     throw new Refusal(
       'unmapped-speakers',
       added === outcome.labels.length
@@ -278,64 +361,65 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
   }
   const prepared = outcome.prepared;
 
-  // (folders checked first, created only when the files are written)
-  const dir = path.join(ws, INTERVIEWS, sourceId);
-  const existing = await ownFolder(ws, [INTERVIEWS, sourceId], false);
-  let rewritten = false;
-  if (existing !== null) {
-    const recordFile = path.join(dir, 'transcript.json');
-    const taken = () =>
-      new Refusal(
-        'source-id-taken',
-        `interviews/${sourceId}/ holds another transcript: name another --source-id`,
-        { sourceId },
-      );
-    if (lstatSync(recordFile, { throwIfNoEntry: false }) === undefined) {
-      if ((await readdir(dir)).length > 0) throw taken();
-    } else {
-      const known = decodeUtf8(
-        (
-          await readOwnFile(
-            recordFile,
-            64 * 1024 * 1024,
-            `interviews/${sourceId}/transcript.json`,
-            false,
-          )
-        ).bytes,
-      );
-      type Known = { format?: unknown; inputSha256?: unknown; segmentation?: unknown } | null;
-      let record: Known;
-      try {
-        record = JSON.parse(known ?? '') as Known;
-      } catch {
-        record = null;
-      }
-      if (record?.format !== TRANSCRIPT_FORMAT || record.inputSha256 !== read.sha256) throw taken();
-      if (record.segmentation !== prepared.segmentation) {
-        const facts = await factsCiting(ws, sourceId);
-        if (facts.length > 0) {
-          throw new Refusal(
-            'segments-changed',
-            `the segments would move, and ${facts.join(', ')} cites this conversation: delete the facts file (or keep the speakers as they were), then prepare again`,
-            { sourceId, facts },
-          );
-        }
-      }
-      rewritten = true;
+  // (folders checked first, created only when the files are written; every step pinned)
+  const folder = [INTERVIEWS, sourceId];
+  const taken = () =>
+    new Refusal(
+      'source-id-taken',
+      `interviews/${sourceId}/ holds another transcript: name another --source-id`,
+      { sourceId },
+    );
+  const known = await inFolder(ws, folder, false, async () => {
+    if (lstatSync('transcript.json', { throwIfNoEntry: false }) === undefined) {
+      if ((await readdir('.')).length > 0) throw taken();
+      return null;
     }
+    const bytes = (
+      await readHere(
+        'transcript.json',
+        64 * 1024 * 1024,
+        `interviews/${sourceId}/transcript.json`,
+        false,
+      )
+    ).bytes;
+    return { text: decodeUtf8(bytes) };
+  });
+  let rewritten = false;
+  if (known !== null) {
+    type Known = { format?: unknown; inputHmac?: unknown; segmentation?: unknown } | null;
+    let record: Known;
+    try {
+      record = JSON.parse(known.text ?? '') as Known;
+    } catch {
+      record = null;
+    }
+    if (record?.format !== TRANSCRIPT_FORMAT || record.inputHmac !== inputHmac) throw taken();
+    if (record.segmentation !== prepared.segmentation) {
+      const facts = await factsCiting(ws, sourceId);
+      if (facts.length > 0) {
+        throw new Refusal(
+          'segments-changed',
+          `the segments would move, and ${facts.join(', ')} cites this conversation: delete the facts file (or keep the speakers as they were), then prepare again`,
+          { sourceId, facts },
+        );
+      }
+    }
+    rewritten = true;
   }
-  await ownFolder(ws, [INTERVIEWS, sourceId], true);
-  const written: string[] = [];
-  for (const [name, content] of [
+  const files = [
     ['transcript.md', renderTranscriptMd(prepared)],
     ['transcript.json', renderTranscriptJson(prepared)],
     ['prep.json', renderPrepJson(prepared)],
-  ] as const) {
-    const file = path.join(dir, name);
-    const there = lstatSync(file, { throwIfNoEntry: false }) !== undefined;
-    await writeOwnFile(file, content, there ? 'replace' : 'new', `interviews/${sourceId}/${name}`);
-    written.push(file);
-  }
+  ] as const;
+  const written: string[] = [];
+  await inFolder(ws, folder, true, async () => {
+    // (all three checked first: a refusal leaves no folder half rewritten)
+    for (const [name] of files) assertWritableHere(name, `interviews/${sourceId}/${name}`);
+    for (const [name, content] of files) {
+      await writeHere(name, content, 'replace', `interviews/${sourceId}/${name}`);
+      written.push(path.join(ws, ...folder, name));
+    }
+  });
   print({
     sourceId,
     inputFormat: prepared.inputFormat,
@@ -362,6 +446,8 @@ async function guardCommand(argv: readonly string[]): Promise<void> {
 async function scanCommand(argv: readonly string[]): Promise<void> {
   const { values, positionals } = parse(argv, { workspace: { type: 'string' } });
   if (positionals.length === 0) throw new UsageError('scan expects at least one file or folder');
+  // (made absolute before any folder is entered)
+  const targets = positionals.map(absolute);
   const ws = workspaceOf(values.workspace);
   const roles = await loadRoles(ws);
   if (roles.roles === null) {
@@ -370,15 +456,21 @@ async function scanCommand(argv: readonly string[]): Promise<void> {
       `${ROLES_PATH} does not exist: there is no name list to scan against`,
     );
   }
-  const index = new TermIndex(buildTerms(roles.roles).terms);
-  const result = await runScan(ws, positionals, index);
+  const { terms, warnings: termWarnings } = buildTerms(roles.roles);
+  const index = new TermIndex(terms);
+  // the role file's names the scan cannot see alone (a part of two letters, an unclear label)
+  const blind = termWarnings.filter(
+    (w) => w.code === 'part-short' || w.code === 'label-name-unclear',
+  );
+  const warnings = blind.length === 0 ? {} : { warnings: capped(blind, 30) };
+  const result = await runScan(ws, targets, nameCheck(index, roles.roles));
   if (result.findings.length > 0) {
-    print({ clean: false, files: result.files.length, findings: result.findings });
+    print({ clean: false, files: result.files.length, findings: result.findings, ...warnings });
     process.exitCode = 1;
     return;
   }
   const record = await writeScanRecord(ws, result.files);
-  print({ clean: true, files: result.files.length, record });
+  print({ clean: true, files: result.files.length, record, ...warnings });
 }
 
 async function main(): Promise<void> {
@@ -407,6 +499,7 @@ async function main(): Promise<void> {
 
 // Exit codes as the other scripts (cli/common.ts), but a refusal prints JSON on stdout, and an
 // unexpected error prints its kind only: its message may quote a path or a line of a transcript.
+seal();
 main().then(
   () => {
     process.exitCode ??= 0;
@@ -422,11 +515,7 @@ main().then(
       process.exitCode = 1;
       return;
     }
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    print({
-      refused: 'failed',
-      message: `unexpected ${err instanceof Error ? err.name : 'error'}${typeof code === 'string' ? ` (${code})` : ''}`,
-    });
+    print(unexpected(err));
     process.exitCode = 1;
   },
 );

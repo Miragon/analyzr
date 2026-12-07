@@ -1,7 +1,7 @@
 {
   "format": "analyzr-transcript-prep/1",
-  "sourceId": "src-nordwind-controlling-01",
-  "prepVersion": "0.1.0",
+  "sourceId": "src-2026-10-28-01",
+  "prepVersion": "0.2.0",
   "inputFormat": "notes",
   "cues": 6,
   "turns": 6,

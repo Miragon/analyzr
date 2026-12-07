@@ -1,0 +1,160 @@
+0:0:3.12 --> 0:0:8.4
+Interview (Miragon)
+Guten Morgen, danke, dass ihr euch Zeit nehmt. Heute geht es um den Wareneingang und die Inventur.
+
+0:0:9.0 --> 0:0:12.5
+Erika Mustermann (Nordwind Handel GmbH)
+Gern. Ich leite das Lager seit 2019, Max kümmert sich um die Disposition.
+
+0:0:12.5 --> 0:0:15.0
+Erika Mustermann (Nordwind Handel GmbH)
+Bei uns heißt das Lager & Versand.
+
+0:0:16.0 --> 0:0:18.0
+Interview (Miragon)
+Wie beginnt bei euch der Wareneingang?
+
+0:0:19.0 --> 0:0:24.0
+Erika Mustermann (Nordwind Handel GmbH)
+Die Spedition schickt uns vor jeder Lieferung ein Lieferavis,
+meistens am Vortag bis 16 Uhr.
+
+0:0:24.0 --> 0:0:29.0
+Erika Mustermann (Nordwind Handel GmbH)
+Ansprechpartner dort ist Herr Kowalski, erreichbar unter 030 23125 000.
+
+0:0:29.5 --> 0:0:35.0
+Max Mustermann
+Das Avis kommt per E-Mail an lager@nordwind-handel.example, damit plane ich die Rampe.
+
+0:0:35.0 --> 0:0:42.0
+Erika Mustermann (Nordwind Handel GmbH)
+Wir prüfen die Ware direkt an der Rampe, noch bevor wir einlagern.
+
+0:0:42.0 --> 0:0:47.0
+Erika Mustermann (Nordwind Handel GmbH)
+Im Handel ist das üblich, und max. 3 Tage darf eine Palette im Wareneingang stehen.
+
+0:0:47.0 --> 0:0:52.0
+Erika Mustermann (Nordwind Handel GmbH)
+Wichtig: Beschädigte Ware geht sofort zurück an die Spedition.
+
+0:0:50.0 --> 0:0:51.0
+Max Mustermann
+Genau.
+
+0:0:52.0 --> 0:1:0.0
+Erika Mustermann (Nordwind Handel GmbH)
+Für Schäden überweist die Buchhaltung an die Spedition, auf die IBAN DE89 3704 0044 0532 0130 00.
+
+0:1:0.0 --> 0:1:6.0
+Erika Mustermann (Nordwind Handel GmbH)
+Am Telefon hieß es neulich DE12 3704 0044 0532 0130 00, das war falsch verstanden.
+
+0:1:7.0 --> 0:1:10.0
+Interview (Miragon)
+Wo kommt die Ware an?
+
+0:1:10.5 --> 0:1:16.0
+Erika Mustermann (Nordwind Handel GmbH)
+An unserem Lager in der Speicherstraße 12, 26721 Nordhafen.
+
+0:1:16.0 --> 0:1:21.0
+Erika Mustermann (Nordwind Handel GmbH)
+Auf dem Lieferschein 8000123456 steht die Menge, die vergleichen wir mit dem Avis.
+
+0:1:22.0 --> 0:1:25.0
+Interview (Miragon)
+Und wie läuft die Inventur?
+
+0:1:26.0 --> 0:1:34.52
+Erika Mustermann (Nordwind Handel GmbH)
+Die Inventur machen wir zweimal: zum Stichtag 31.12. und unterm Jahr als permanente Inventur mit Zykluszählungen.
+
+0:1:34.5 --> 0:1:42.74
+Erika Mustermann (Nordwind Handel GmbH)
+Für die Stichtagsinventur erstellen wir am Vortag die Zähllisten aus dem ERP, pro Lagerbereich eine Liste.
+
+0:1:42.7 --> 0:1:49.18
+Erika Mustermann (Nordwind Handel GmbH)
+Gezählt wird in Zweierteams, einer zählt, der andere schreibt.
+
+0:1:49.2 --> 0:1:57.2
+Erika Mustermann (Nordwind Handel GmbH)
+Jeder Zähler trägt sich mit seiner Personalnummer ein, ich zum Beispiel mit der Personalnummer 4711.
+
+0:1:57.2 --> 0:2:7.32
+Erika Mustermann (Nordwind Handel GmbH)
+Die Zykluszählungen laufen das ganze Jahr: Jede Woche zählen wir einen Teil der Lagerplätze, die schnell drehenden Artikel öfter, die langsamen seltener.
+
+0:2:7.3 --> 0:2:13.82
+Erika Mustermann (Nordwind Handel GmbH)
+Der Klaus aus dem Versand hilft beim Zählen, wenn viel los ist.
+
+0:2:13.8 --> 0:2:21.0
+Erika Mustermann (Nordwind Handel GmbH)
+Weicht eine Zählung vom Bestand im ERP ab, zählen wir den Platz ein zweites Mal.
+
+0:2:21.0 --> 0:2:30.2
+Erika Mustermann (Nordwind Handel GmbH)
+Bleibt die Differenz, klären wir sie mit dem Wareneingang und der Kommissionierung, meistens war es eine falsch gebuchte Entnahme.
+
+0:2:30.2 --> 0:2:37.04
+Erika Mustermann (Nordwind Handel GmbH)
+Die geklärten Differenzen bucht das Lager im ERP als Bestandskorrektur.
+
+0:2:37.0 --> 0:2:44.56
+Erika Mustermann (Nordwind Handel GmbH)
+Bei Nordwind geht am Ende jeder Inventur eine Liste aller Differenzen an die Buchhaltung.
+
+0:2:44.6 --> 0:2:53.76
+Erika Mustermann (Nordwind Handel GmbH)
+Dort schaut sich Jana Beispiel die Werte an, Frau Beispiel prüft vor allem die großen Abweichungen und gibt die Korrekturen frei.
+
+0:2:53.8 --> 0:3:1.8
+Erika Mustermann (Nordwind Handel GmbH)
+Bei der Stichtagsinventur kommt ein Protokoll für die Wirtschaftsprüfer dazu, das unterschreibe ich.
+
+0:3:1.8 --> 0:3:10.2
+Erika Mustermann (Nordwind Handel GmbH)
+Die Zähllisten selbst heben wir zehn Jahre auf, zusammen mit dem Protokoll und den Belegen zu jeder Korrektur.
+
+0:3:10.2 --> 0:3:16.84
+Erika Mustermann (Nordwind Handel GmbH)
+Bisher gibt die Abschreibungen Jana frei, aber das steht nirgends.
+
+0:3:16.8 --> 0:3:24.04
+Erika Mustermann (Nordwind Handel GmbH)
+Was bei uns noch nicht geregelt ist: wer Abschreibungen über 2.500 Euro freigibt.
+
+0:3:24.0 --> 0:3:32.44
+Erika Mustermann (Nordwind Handel GmbH)
+Insgesamt haben wir rund 25.000 Artikel auf etwa 4.000 Lagerplätzen, die Zählung zum Stichtag dauert zwei Tage.
+
+0:3:33.4 --> 0:3:38.4
+Max Mustermann
+Eri hat die Zykluszählung eingeführt, das spart uns viel Zeit.
+
+0:3:39.4 --> 0:3:41.4
+Interview (Miragon)
+Wer zählt bei euch mit?
+
+0:3:42.4 --> 0:3:47.4
+Max Mustermann
+Im Moment fehlt uns jemand: Der Klaus ist seit drei Wochen krank.
+
+0:3:48.4 --> 0:3:51.4
+Interview (Miragon)
+Wohin schicke ich meine Fragen?
+
+0:3:52.4 --> 0:3:58.4
+Erika Mustermann (Nordwind Handel GmbH)
+Schick sie an erika punkt mustermann at nordwind minus handel punkt example, dann leite ich sie weiter.
+
+0:3:58.4 --> 0:4:3.4
+Erika Mustermann (Nordwind Handel GmbH)
+Das neue Lagersystem kommt mit dem Projekt Falke im nächsten Jahr.
+
+0:4:4.4 --> 0:4:7.4
+Interview (Miragon)
+Danke für das Interview, Erika und Max.

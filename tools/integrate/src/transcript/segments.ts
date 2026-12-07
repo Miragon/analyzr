@@ -7,10 +7,11 @@
  * file lists under `speakers`**: a name, a mask literal or an omitted segment added later rewrites
  * texts, never ids. Masking runs on the whole turn; a replaced span that crosses a boundary goes
  * whole into the piece it starts in. A piece keeps the start time of the unit it begins in.
- * `segmentation` (sha256 over every segment's id, turn, raw offsets and raw text) pins the
- * boundaries for a re-run. Pure, apart from hashing.
+ * `segmentation` (HMAC-SHA256 under the workspace's key, `key.ts`, over every segment's id, turn,
+ * raw offsets and raw text) pins the boundaries for a re-run; keyed, so it is no function of the
+ * masked spans that anyone without the key could test guesses against. Pure, apart from hashing.
  */
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 
 import { replaced, TOKENS, type MaskKind, type Span } from './mask.ts';
 import type { Speaker } from './roles.ts';
@@ -135,20 +136,22 @@ export const noCounts = (): Record<MaskKind, number> => ({
 
 export interface Segmented {
   segments: Segment[];
-  /** sha256 over the boundaries and raw texts (see the module comment). */
+  /** HMAC-SHA256 over the boundaries and raw texts (see the module comment). */
   segmentation: string;
 }
 
 /**
- * The segments of the turns: split, masked by `mask` (a turn's spans), omitted by `omit` (ids).
+ * The segments of the turns: split (pieces of at most `max` characters, the tests' knob),
+ * masked by `mask` (a turn's spans), omitted by `omit` (ids); `segmentation` under `key`.
  */
 export function segmentTurns(
   turns: readonly Turn[],
   mask: (text: string) => Span[],
   omit: ReadonlySet<string>,
+  options: { key: Uint8Array; max?: number },
 ): Segmented {
   const segments: Segment[] = [];
-  const hash = createHash('sha256');
+  const hash = createHmac('sha256', options.key);
   turns.forEach((turn, t) => {
     // (spans come ordered by position; a piece takes those that start in it)
     const spans = mask(turn.text);
@@ -156,7 +159,7 @@ export function segmentTurns(
     let overflow = 0;
     let mark = 0;
     let start: string | null = null;
-    for (const piece of splitTurn(turn.text)) {
+    for (const piece of splitTurn(turn.text, options.max)) {
       const id = `T${segments.length + 1}`;
       hash.update(
         `${id}\t${t}\t${piece.from}\t${piece.to}\t${turn.text.slice(piece.from, piece.to)}\n`,

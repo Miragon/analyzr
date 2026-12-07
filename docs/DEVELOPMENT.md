@@ -8907,3 +8907,140 @@ a CSV input groups differently from the JSON and the Markdown;
 `examples/agents/claude-code/README.md` and `examples/agents/codex/README.md` do not name the
 interview guide (nor `analyzr-lesen`), and the marketplace description still names only the BPMN
 path (S6 step 4).
+
+### M6 S6 step 3 (2026-12-07)
+
+Same machine; step 3 of M6 S6 "Interviews" (the transcript pre-processor,
+[M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §5 item 2 and §8 "S6's plan" and "S6 step
+3 as delivered", owner decision 31 (4)). Its code reached `main` with
+[PR #16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16)
+(`be31501`: `TRANSCRIPT_PREP_VERSION` 0.1.0, 79 tests); its privacy and security review with the
+fixes and these docs are
+[PR #22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)
+on `dominikhorn93/transcript-prep-review` (the review's head `65e9d48`, `main` merged in with PR #20's
+HANDOFF and PR #23's dependency updates). `transcript-prep` turns one meeting transcript below a
+workspace's `transcripts/` into a prepared transcript below `interviews/<sourceId>/` (segments
+`T1…Tn`, roles instead of speakers, names and personal data masked), and checks files an agent
+wrote for the names of the role file; it runs from source, the integrate plugin stays 0.1.6
+(`generate` leaves `plugins/` byte-identical), and `scripts/transcript-prep.mjs` is bundled with
+0.1.7 (S6 step 4). Two review rounds (lanes for masking, formats, names and `scan`, and security)
+found leaks, silent loss of speech, quadratic time and oracles; each finding was fixed with a
+regression test on invented data, and blind verifiers re-checked every round against the previous
+commit and the first round's merge `2a2f9a0`. The priorities P1 to P5, what changed and the format
+changes of `TRANSCRIPT_PREP_VERSION` 0.2.0 are in M6 §8 "S6 step 3 as delivered"; the known limits,
+the accepted over-masking and the valid input refused anyway, each pinned by a test, in
+`tools/integrate/test/fixtures/transcript/README.md`. For the first analysis: a meeting
+transcript reaches an agent only as segments with roles instead of names, and a file the agent
+writes is checked for the names before it goes anywhere.
+
+**Modules** (`tools/integrate/src/transcript/`, pure unless noted; the entry
+`src/cli/transcript-prep.ts`, the version in `src/version.ts`):
+
+- `decode.ts`: UTF-8 (a byte order mark dropped) or UTF-16 with one, LF line ends, NFC, invisible
+  format characters removed; audio and video, Word and other zip files, RTF, PDF, SubRip, a NUL
+  byte and invalid bytes refused before anything is read as text.
+- `cues.ts` (new): cue timing lines and cue ids, shared by `vtt.ts` and `text.ts` (Teams' older
+  text export writes `0:0:0.0 --> 0:0:3.420` lines too).
+- `vtt.ts`: WebVTT of Teams, Zoom and Webex without a library, in file order (overlapping speakers
+  are never sorted by time); the header line's text and every `NOTE`, `STYLE` and `REGION` block
+  dropped. `text.ts`: plain-text transcripts and own notes into units (the line shapes it reads are
+  listed in its header, each marked "to verify").
+- `labels.ts` (words, how two labels compare, which strings can be a label, which look like a
+  name), `speakers.ts` (which labels are speakers: the role file decides; a candidate label in a
+  strong position that it does not map stops `prep`) and `roles.ts` (`transcripts/roles.yaml`,
+  `analyzr-roles/1`: `speakers` with `role`, `names` and `parts`, `names`, `notSpeakers`, `mask`,
+  `omit`; the template and the appending of new labels keep every byte the consultant wrote).
+- `names.ts` (the role file's names as terms, one matcher for `prep` and `scan`, compared by a fold
+  key) and `mask.ts` (in this order: the patterns, among them e-mail addresses, phone numbers,
+  IBANs, addresses and long numbers; the `mask` literals; the names; the address titles; `omit`
+  then drops segments in `segments.ts`).
+- `segments.ts`: turns and segments, a turn over 1,500 characters split on its raw text only, so
+  segment ids depend only on the raw bytes and on which labels the role file lists under
+  `speakers`; `segmentation` keyed. `prep.ts`: the pure `prepare` and the renderers of
+  `transcript.md`, `transcript.json` and `prep.json` (counts only); `PREP_LIMITS` (5 MiB, 50,000
+  units, 5,000 segments).
+- `scan.ts`: `scan` over `*.facts.yaml` below `interviews/facts/` and `*.spec.{yaml,yml,json}`
+  below `specs/`, one code per file that is not clean, a record `interviews/scans/<12 hex>.scan.json`
+  when clean. `guard.ts`: the canary `transcripts/.analyzr-guard`, the key, and whether
+  `.claude/settings.json` or `.claude/settings.local.json` deny reading and editing `transcripts/`.
+- I/O and process: `workspace.ts` (the pinned walk; it reads only below `transcripts/` and writes
+  only below `interviews/` and, in `transcripts/`, the role file's template and new labels, the
+  canary and the key), `key.ts` (new; `transcripts/.analyzr-key`, `analyzr-key/1`, 32 random bytes,
+  never printed), `seal.ts` (new; the environment emptied and the console silenced before anything
+  is parsed) and `refusal.ts` (a code, an English message and details, never a label, a name, a
+  line or a parser's message; an unexpected error prints its kind and code only).
+
+**Running it** from the checkout (`$WS` a workspace with `analyzr-workspace.json`, outside any
+analyzr checkout, where a synced folder or a Git repository gives the warning `synced-folder`; the
+transcript below `$WS/transcripts/`; Node 24 runs the TypeScript directly):
+
+```
+P=tools/integrate/src/cli/transcript-prep.ts
+node $P guard --workspace "$WS"     # transcripts/, the canary and the key; reports the deny rules
+node $P prep "$WS/transcripts/2026-10-27-lager.vtt" --workspace "$WS"
+# first run: refused unmapped-speakers, the labels added to transcripts/roles.yaml (created when
+# missing); the consultant fills in a role per speaker (no names), then runs prep again
+node $P prep "$WS/transcripts/2026-10-27-lager.vtt" --workspace "$WS"
+node $P scan --workspace "$WS" "$WS/interviews/facts/2026-10-27-lagerleitung.facts.yaml"
+```
+
+`prep` writes `interviews/<sourceId>/transcript.md`, `transcript.json` and `prep.json`;
+`<sourceId>` is `src-<12 hex>`, an HMAC of the file under the workspace's key, unless
+`--source-id src-<hex>` names one (`src-` and lower-case hex digits in groups joined by hyphens,
+at most 40 characters). `--format auto|vtt|text|notes` (default `auto`; below `transcripts/notes/`
+`notes`), `--date <YYYY-MM-DD>` (default: the date the file name starts with). The script prints
+JSON and exits 0 when done, 1 when refused (`"refused": <code>`), on unmapped speakers or on `scan`
+findings, 2 on a usage error (`--help` prints the usage). It is never pre-approved: each run is
+the consultant's to approve. Tried on a scratch workspace with the fixtures' Teams file: the first
+`prep` refused `unmapped-speakers` with the four labels added, with the fixtures' `roles.yaml` 19
+segments and 17 masks; `scan` gave `name` for a facts file holding a listed first name and wrote a
+scan record for a clean one.
+
+**Fixtures and goldens** (`tools/integrate/test/fixtures/transcript/`, synthetic, invented names
+only; the README lists every file): one conversation in five shapes (Teams VTT, Zoom VTT,
+`[hh:mm:ss] Name: text`, Teams' speaker lines and, new, Teams' older `-->` text export), own notes,
+the role file, the fixtures' fixed key `transcripts/.analyzr-key` (the bytes 0…31, so the keyed
+values hold on any machine) and the golden prepared transcripts `prepared/src-2026-10-27-01/` and
+`prepared/src-2026-10-28-01/`. `ANALYZR_UPDATE_GOLDEN=1 pnpm --filter @analyzr/integrate test
+transcript` rewrites `prepared/`; `PREP_OUTPUTS` in `test/transcript-prep.test.ts` pins their
+bytes per `TRANSCRIPT_PREP_VERSION` (`0.2.0`: `53275f94…c10a`), and a new version needs its row
+and the privacy review `src/version.ts` asks for. The README's last section lists what each of the
+owner's sample transcripts should show.
+
+1. Gates, on the merge of `main` into the branch: every gate green (`pnpm format:check`, `pnpm -r
+   typecheck`, `pnpm -r lint`, `CI=1 pnpm -r --workspace-concurrency=2 test` with
+   Testcontainers: integrate 747 plus 1 skipped (559 at PR #16; 33 files), CLI 330 plus 7 skipped,
+   server 1,828, web 669, bpmn-facts 200, contracts 180, eval/tools 108, relations 91, agent-sim
+   57, procedures 37, demo 27, notices 9, client 4; `pnpm eval:candidates`, `pnpm
+   eval:replay`, `pnpm eval:placements`, `pnpm eval:descriptive`); `git diff --exit-code
+   eval/reports` clean, so the step is live-run neutral; `pnpm --filter @analyzr/integrate
+   generate` and `pnpm notices` leave the tree clean (no dependency changed, `plugins/`
+   byte-identical). No Docker beyond the tests' Testcontainers.
+2. The transcript tests, 268 in nine files (79 at PR #16; one skipped, it needs a case-insensitive
+   temp folder): `transcript-vtt.test.ts` (the
+   WebVTT reader and the decoding), `transcript-text.test.ts` (the text shapes, notes and which
+   labels are candidates), `transcript-roles.test.ts` (the role file, its limits and messages),
+   `transcript-mask.test.ts` (each masking kind, what is kept on purpose, the known limits),
+   `transcript-names.test.ts` (new: round 2 of the names, the scan and the guards),
+   `transcript-segments.test.ts` (ids that keep when a name is added, `segments-changed`),
+   `transcript-scan.test.ts` (the gate per file without an oracle, the record),
+   `transcript-workspace.test.ts` (new: the pinned walk with a deterministic folder swap, no
+   truncation before the handle is proved, the synced-folder check, an unexpected error by its kind
+   only) and `transcript-prep.test.ts` (the goldens and `PREP_OUTPUTS`, the five shapes giving the
+   same segments, every refusal with its exit code, the privacy sweep over stdout and stderr, keyed
+   hashes only, and the import graph without network, environment or clock, D7). Every linear pass
+   has a timing test at 1 MB or more. The final blind re-check, differential against `2a2f9a0`:
+   no listed name that `2a2f9a0` masked leaks (title and particle 4 × 4,000 cases, `im`/`ins` 3 ×
+   4,000, label sides 4 × 4,000, remedies 2 × 2,000), 144 accepted notes give byte-identical
+   `transcript.md`, a crash fuzz 0 exceptions in 40,000 cases, every hostile input linear from
+   256 KB to 2 MB. CodeQL on the pull request found the exponential `NUMBER_WORD` regex in
+   `names.ts` (now `isNumberWord`, linear, no difference over 588,583 words).
+
+Not checked: any format against a real export (the owner's sample transcripts, decision 31 (4);
+by the owner's decision of 2026-12-07 after PR #22's merge, with the integrate plugin 0.1.8 and S6
+step 5); the bundle `transcript-prep.mjs` and a run in a Claude Code session (step 4, 0.1.7); the
+read lock in practice (`guard` only reports the deny rules). Seen and not changed: the contracts'
+shared `personal-data` check is quadratic in `overlaps` (here on bounded 4 KB windows; its fix
+needs a plugin release, step 4), and CodeQL's `js/shell-command-constructed-from-input` in
+`test/transcript-names.test.ts` is a test that starts the script from a deleted working folder with
+the temp path as the shell's `$1`, never in the script text (to dismiss as "used in tests").

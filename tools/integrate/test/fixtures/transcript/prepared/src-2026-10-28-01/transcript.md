@@ -1,5 +1,5 @@
-<!-- analyzr-transcript/1 · src-nordwind-controlling-01 · 6 Abschnitte -->
-# Vorbereitetes Transkript src-nordwind-controlling-01
+<!-- analyzr-transcript/1 · src-2026-10-28-01 · 6 Abschnitte -->
+# Vorbereitetes Transkript src-2026-10-28-01
 
 Rollen: Gesprächsnotiz · Gespräch vom 28.10.2026 · Ersetzt sind die Namen aus der Rollenzuordnung und erkannte E-Mail-Adressen, Telefonnummern, IBANs, Adressen und lange Nummern.
 
