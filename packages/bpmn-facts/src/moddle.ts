@@ -146,25 +146,26 @@ export function parseBpmn(
   });
 }
 
-const bound = new Map<ModdleExtension, ReadonlySet<string>>();
+const bound = new Map<ModdleExtension, ReadonlyMap<string, string>>();
 
 /**
  * The prefixes the reader of {@link parseBpmn} binds without a declaration in
- * the document. moddle-xml maps each namespace URI to one prefix: `xsi` and
- * `xml`, then each package's, the last one per URI.
+ * the document, each to its namespace URI. moddle-xml maps each URI to one
+ * prefix: `xsi` and `xml`, then each package's, the last one per URI; saxen
+ * starts its namespace matrix from that map.
  */
-export function boundPrefixes(extension: ModdleExtension): ReadonlySet<string> {
-  let prefixes = bound.get(extension);
-  if (!prefixes) {
+export function readerNamespaces(extension: ModdleExtension): ReadonlyMap<string, string> {
+  let namespaces = bound.get(extension);
+  if (!namespaces) {
     const byUri = new Map([
       ['http://www.w3.org/2001/XMLSchema-instance', 'xsi'],
       ['http://www.w3.org/XML/1998/namespace', 'xml'],
     ]);
     for (const p of moddleFor(extension).getPackages()) byUri.set(p.uri, p.prefix);
-    prefixes = new Set(byUri.values());
-    bound.set(extension, prefixes);
+    namespaces = new Map([...byUri].map(([uri, prefix]) => [prefix, uri]));
+    bound.set(extension, namespaces);
   }
-  return prefixes;
+  return namespaces;
 }
 
 export function isElement(value: unknown): value is ModdleElement {

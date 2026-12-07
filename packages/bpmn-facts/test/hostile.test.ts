@@ -2,18 +2,33 @@
 // or while parsing, always with a typed BpmnInputError; control and bidi
 // characters never reach a fact.
 import { readFile, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { BpmnModdle } from 'bpmn-moddle';
+import type { ParseWarning } from 'bpmn-moddle';
 import camunda from 'camunda-bpmn-moddle/resources/camunda.json' with { type: 'json' };
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { BpmnInputError, DEFAULT_PARSE_LIMITS, assertSafeXml, extractFacts } from '../src/index.ts';
+import {
+  BpmnInputError,
+  DEFAULT_PARSE_LIMITS,
+  MAX_WARNINGS,
+  assertSafeXml,
+  extractFacts,
+} from '../src/index.ts';
 import type { BpmnInputErrorCode, ExtractOptions, ExtractResult } from '../src/index.ts';
 import { LOCATE_BUDGET, locateAllowance, locateCost } from '../src/locate-budget.ts';
-import { countMarkupWarnings } from '../src/markup-warnings.ts';
-import { ElementWarnings, boundPrefixes, parseBpmn } from '../src/moddle.ts';
+import {
+  FOLLOWED_READER,
+  MAX_NAMESPACES_IN_SCOPE,
+  NAMESPACE_COPY_BUDGET,
+  QUOTE_BUDGET,
+  countMarkupWarnings,
+} from '../src/markup-warnings.ts';
+import type { MarkupLimits } from '../src/markup-warnings.ts';
+import { ElementWarnings, parseBpmn, readerNamespaces } from '../src/moddle.ts';
 import type { ParseResult } from '../src/moddle.ts';
 import { scanXml } from '../src/xml-scan.ts';
 
@@ -28,6 +43,14 @@ import {
 } from './support/bpmn.ts';
 
 const PROLOG = '<?xml version="1.0" encoding="UTF-8"?>';
+
+/** extractFacts' limits of the markup pass, with room for 100 warnings. */
+const LIMITS: MarkupLimits = {
+  warnings: 100,
+  quoted: QUOTE_BUDGET,
+  namespaces: MAX_NAMESPACES_IN_SCOPE,
+  namespaceCopies: NAMESPACE_COPY_BUDGET,
+};
 
 async function rejection(
   xml: string | Uint8Array,
@@ -51,6 +74,111 @@ async function expectRejected(
   expect(err.code, err.message).toBe(code);
   expect(err.name).toBe('BpmnInputError');
   return err;
+}
+
+/**
+ * Markup with the warnings saxen 11.2.0 gives for it and the characters of
+ * their start tags moddle-xml 12.3.1 quotes (up to the first space plus `>`,
+ * else the whole tag).
+ */
+const MARKUP_CASES: Array<[xml: string, warnings: number, quoted: number]> = [
+  [`<a b="1" c='2'/>`, 0, 0],
+  [`<a b = "1"/>`, 6, 18],
+  [`<a b="1"c="2"/>`, 1, 3],
+  [`<a b/>`, 1, 3],
+  [`<a b c="1"/>`, 1, 3],
+  [`<a ä="1"/>`, 1, 3],
+  [`<a b!!!="1"/>`, 3, 9],
+  [`<a b="1" b="2" b="3"/>`, 2, 6],
+  [`<a b="1'/>`, 1, 3],
+  [`<a b="1/>`, 1, 3],
+  [`<a xmlns:xmlns="u"/>`, 1, 3],
+  [`<a x:b="1"/>`, 1, 3],
+  [`<a xmlns:x="u" x:b="1"/>`, 0, 0],
+  [`<r xmlns:x="u"><a x:b="1"/></r>`, 0, 0],
+  [`<r><s xmlns:x="u"/><a x:b="1"/></r>`, 1, 3],
+  [`<a bpmn:b="1" xsi:type="t" xml:lang="de" camunda:c="2"/>`, 0, 0],
+  [`<a xmlns:="urn:x" :b="1"/>`, 1, 3],
+  [`<r xmlns:="urn:x"><a :b="1"/></r>`, 1, 3],
+  [`x<a/>y`, 2, 0],
+  [` <!-- c --> <a/> <?pi?> `, 0, 0],
+  // without a space the whole tag, `/` and `>` included
+  [`<a\tb="1"\tb="2"/>`, 1, 16],
+  [`<a\tb="1"\tb="2"\tb="3">x</a>`, 2, 2 * 21],
+  // up to the first space plus `>`
+  [`<bpmn:task\tid="T"\ta!!="1" b="2" b="3"/>`, 3, 3 * 26],
+  [`<a\nb="1"\nx:c="2"\ny:d="3"></a>`, 2, 2 * 25],
+];
+
+/**
+ * Markup with the entries of its namespace matrix saxen copies as counted
+ * (the camunda reader's matrix starts with 18) and as saxen 11.2.0 copies
+ * them: a declaration in scope counts two entries, three for the default
+ * namespace, and every declaration that changes the prefix's URI as
+ * written.
+ */
+const NAMESPACE_CASES: Array<[xml: string, counted: number, copied: number]> = [
+  [`<a/>`, 18, 18],
+  [`<a xmlns:x="u"/>`, 20, 20],
+  [`<r><a xmlns:x="u"/><b/></r>`, 18 + 20 + 18, 18 + 20 + 18],
+  // the same URI as in scope changes nothing
+  [`<r xmlns:x="u"><a xmlns:x="u"/><b/></r>`, 20, 20],
+  [`<r xmlns:bpmn="${BPMN_NS}"><a/></r>`, 18, 18],
+  // one copy per start tag after a change, at most
+  [`<r><a xmlns:x="u"/><a xmlns:x="u"/><a xmlns:x="u"/></r>`, 18 + 3 * 20, 18 + 3 * 20],
+  [`<r xmlns="urn:x"><a xmlns="urn:x"/><b xmlns="urn:y"/></r>`, 21 + 24, 21 + 22],
+  [`<r xmlns:x="u"><a xmlns:x="v"/></r>`, 20 + 22, 20 + 20],
+  [`<r xmlns:x="&#117;"><a xmlns:x="u"/></r>`, 20 + 22, 20],
+];
+
+/**
+ * What bpmn-moddle as installed does with `xml`: the warnings saxen gives
+ * for the markup, the characters of their start tags those about attributes
+ * quote, and the entries of its namespace matrix saxen copies.
+ */
+async function readerCost(
+  xml: string,
+): Promise<{ warnings: number; quoted: number; namespaceCopies: number }> {
+  const attribute =
+    /^(illegal first char attribute name|missing attribute value|illegal attribute name char|illegal declaration of xmlns|attribute value quote missmatch|missing attribute value quotes|missing closing quotes|illegal character after attribute end|attribute <.*> already defined|missing namespace for prefix <.*>)$/s;
+  const outside = /^non-whitespace outside of root node$/;
+  const elements = new ElementWarnings(Number.POSITIVE_INFINITY);
+  // saxen's snapshot: Object.assign(Object.create(null), nsMatrix)
+  let namespaceCopies = 0;
+  const assign = Object.assign;
+  const spy = vi
+    .spyOn(Object, 'assign')
+    .mockImplementation((target: object, ...sources: object[]) => {
+      const source = sources.length === 1 ? sources[0] : undefined;
+      if (
+        source !== undefined &&
+        Object.getPrototypeOf(target) === null &&
+        Object.getPrototypeOf(source) === null &&
+        Object.keys(target).length === 0
+      ) {
+        namespaceCopies += Object.keys(source).length;
+      }
+      return assign(target, ...sources) as object;
+    });
+  let warnings: ParseWarning[];
+  try {
+    warnings = (await parseBpmn(xml, 'camunda', elements)).warnings;
+  } catch (err) {
+    warnings = (err as { warnings?: ParseWarning[] }).warnings ?? [];
+  } finally {
+    spy.mockRestore();
+  }
+  const located = warnings.filter((w) => w.error instanceof Error);
+  const reason = (w: ParseWarning) => (w.error as Error).message;
+  const attributes = located.filter((w) => attribute.test(reason(w)));
+  const texts = located.filter((w) => outside.test(reason(w)));
+  // every warning of saxen's is one of these, the rest the element handlers'
+  expect(attributes.length + texts.length + elements.count, xml).toBe(located.length);
+  const quoted = attributes.reduce(
+    (sum, w) => sum + w.message.lastIndexOf(' detected\n\tline: ') - 'unparsable content '.length,
+    0,
+  );
+  return { warnings: attributes.length + texts.length, quoted, namespaceCopies };
 }
 
 describe('DOCTYPE and ENTITY', () => {
@@ -301,31 +429,84 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
     );
   });
 
-  // Each count is what saxen 11.2.0 emits for the same markup.
-  it.each([
-    [`<a b="1" c='2'/>`, 0],
-    [`<a b = "1"/>`, 6],
-    [`<a b="1"c="2"/>`, 1],
-    [`<a b/>`, 1],
-    [`<a b c="1"/>`, 1],
-    [`<a ä="1"/>`, 1],
-    [`<a b!!!="1"/>`, 3],
-    [`<a b="1" b="2" b="3"/>`, 2],
-    [`<a b="1'/>`, 1],
-    [`<a b="1/>`, 1],
-    [`<a xmlns:xmlns="u"/>`, 1],
-    [`<a x:b="1"/>`, 1],
-    [`<a xmlns:x="u" x:b="1"/>`, 0],
-    [`<r xmlns:x="u"><a x:b="1"/></r>`, 0],
-    [`<r><s xmlns:x="u"/><a x:b="1"/></r>`, 1],
-    [`<a bpmn:b="1" xsi:type="t" xml:lang="de" camunda:c="2"/>`, 0],
-    [`<a xmlns:="urn:x" :b="1"/>`, 1],
-    [`<r xmlns:="urn:x"><a :b="1"/></r>`, 1],
-    [`x<a/>y`, 2],
-    [` <!-- c --> <a/> <?pi?> `, 0],
-  ])('counts the warnings of %j as saxen gives them', (xml, warnings) => {
-    expect(countMarkupWarnings(xml, boundPrefixes('camunda'), 100).count).toBe(warnings);
-  });
+  // Every warning about an attribute quotes its start tag, which moddle-xml
+  // cuts only at its first space, and extractFacts sanitized every message
+  // whole: 320 duplicate attributes in a 5 MiB tag without a space took
+  // 2 to 4 minutes and 3.7 GiB. The warnings of a document may quote
+  // QUOTE_BUDGET characters in all.
+  const NS = `xmlns:bpmn="${BPMN_NS}"`;
+  it.each<[string, () => string]>([
+    [
+      'a 5 MiB start tag separated by tabs',
+      () =>
+        `<bpmn:definitions ${NS} id="D"><bpmn:process\tid="P"\tv="${'\tA'.repeat(2_619_000)}"${'\ta="1"'.repeat(321)}></bpmn:process></bpmn:definitions>`,
+    ],
+    [
+      'a 5 MiB start tag of control characters',
+      () =>
+        `<bpmn:definitions ${NS} id="D"><bpmn:process\tid="P"\tv="${'\t\x01'.repeat(2_619_000)}"${'\ta="1"'.repeat(321)}></bpmn:process></bpmn:definitions>`,
+    ],
+    [
+      'a start tag whose first space follows a 5 MiB element name',
+      () =>
+        `<bpmn:definitions ${NS} id="D"><bpmn:process id="P"><bpmn:extensionElements><x:a${'A'.repeat(5_230_000)} xmlns:x="u"${' a="1"'.repeat(320)}/></bpmn:extensionElements></bpmn:process></bpmn:definitions>`,
+    ],
+  ])(
+    'refuses duplicate attributes in %s before parsing',
+    async (_name, body) => {
+      const xml = body();
+      expect(Buffer.byteLength(xml)).toBeLessThanOrEqual(DEFAULT_PARSE_LIMITS.maxBytes);
+      const started = performance.now();
+      const err = await expectRejected(xml, 'not-xml');
+      // well under a second here; every message read took minutes
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(err.message).toMatch(
+        /^BPMN markup has malformed attributes in long start tags \(bpmn-moddle's warnings would quote more than 1048576 characters of the tags\); the first at offset \d+: attribute a defined twice$/,
+      );
+    },
+    30_000,
+  );
+
+  it('lets the warnings about attributes quote up to QUOTE_BUDGET characters', async () => {
+    expect(QUOTE_BUDGET).toBe(2 ** 20);
+    // a start tag of 16,384 characters without a space, quoted whole by each warning
+    const task = (duplicates: number) => {
+      const attributes = `\tid="T"${'\ta="1"'.repeat(duplicates + 1)}`;
+      const filler = 'x'.repeat(16_382 - 'bpmn:task'.length - attributes.length - '\tv=""'.length);
+      return `<bpmn:task${attributes}\tv="${filler}"></bpmn:task>`;
+    };
+    expect(task(64)).toHaveLength(16_384 + '</bpmn:task>'.length);
+    const atBudget = model('c7', task(64));
+    expect(countMarkupWarnings(atBudget, readerNamespaces('camunda'), LIMITS)).toMatchObject({
+      count: 64,
+      quoted: QUOTE_BUDGET,
+      exceeded: undefined,
+    });
+    const started = performance.now();
+    const result = await extract(atBudget);
+    // a few hundred ms here: the first MAX_WARNINGS messages are read whole
+    expect(performance.now() - started).toBeLessThan(5000);
+    const quoting = result.warnings.filter((w) =>
+      w.message.startsWith('unparsable content <bpmn:task id="T" a="1" a="1"'),
+    );
+    expect(quoting).toHaveLength(64);
+    expect(result.facts.map((f) => f.elementId)).toContain('T');
+    const err = await expectRejected(model('c7', task(65)), 'not-xml');
+    expect(err.message).toContain('malformed attributes in long start tags');
+  }, 30_000);
+
+  // Each count is what saxen 11.2.0 emits for the same markup, each quote
+  // what moddle-xml 12.3.1 writes into its messages (MARKUP_CASES; the
+  // installed versions: 'the reader this follows' below).
+  it.each(MARKUP_CASES)(
+    'counts the warnings of %j as saxen gives them',
+    (xml, warnings, quoted) => {
+      expect(countMarkupWarnings(xml, readerNamespaces('camunda'), LIMITS)).toMatchObject({
+        count: warnings,
+        quoted,
+      });
+    },
+  );
 
   it('counts an attribute of the empty prefix even where saxen binds it (more, never fewer)', async () => {
     // saxen binds `xmlns:` only to a URI it knows: there to that URI's prefix
@@ -338,7 +519,9 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
       ).length;
     expect([await unbound('urn:x'), await unbound(BPMN_NS)]).toEqual([1, 0]);
     for (const uri of ['urn:x', BPMN_NS]) {
-      expect(countMarkupWarnings(emptyPrefix(uri), boundPrefixes('camunda'), 100).count).toBe(1);
+      expect(countMarkupWarnings(emptyPrefix(uri), readerNamespaces('camunda'), LIMITS).count).toBe(
+        1,
+      );
     }
   });
 
@@ -351,9 +534,14 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
         if (!entry.endsWith('.bpmn')) continue;
         const xml = await readFile(path.join(dir, entry), 'utf8');
         for (const extension of ['camunda', 'zeebe'] as const) {
-          expect(countMarkupWarnings(xml, boundPrefixes(extension), 100), entry).toEqual({
+          expect(
+            countMarkupWarnings(xml, readerNamespaces(extension), LIMITS),
+            entry,
+          ).toMatchObject({
             count: 0,
+            quoted: 0,
             first: undefined,
+            exceeded: undefined,
           });
         }
         models++;
@@ -361,6 +549,124 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
     }
     expect(models).toBeGreaterThan(50);
   });
+});
+
+describe('namespace declarations (saxen copies all in scope after each change)', () => {
+  // saxen hands moddle-xml a copy of its namespace matrix, every prefix in
+  // scope, for the first start tag after a change: 225,000 declarations on
+  // the root and 100 elements declaring one prefix each took 79 to 140 s,
+  // without a warning. A document may have MAX_NAMESPACES_IN_SCOPE
+  // declarations in scope at once and make saxen copy NAMESPACE_COPY_BUDGET
+  // entries in all.
+  const declarations = (n: number) =>
+    Array.from({ length: n }, (_, i) => ` xmlns:p${i}="u${i}"`).join('');
+  const doc = (root: string, body: string) =>
+    `<bpmn:definitions xmlns:bpmn="${BPMN_NS}" id="D"${root}><bpmn:process id="P">${body}</bpmn:process></bpmn:definitions>`;
+  const declaring = (n: number) => '<bpmn:documentation xmlns:z="v"/>'.repeat(n);
+  const cost = (xml: string) =>
+    countMarkupWarnings(xml, readerNamespaces('camunda'), {
+      ...LIMITS,
+      namespaces: Number.POSITIVE_INFINITY,
+      namespaceCopies: Number.POSITIVE_INFINITY,
+    });
+
+  it.each(NAMESPACE_CASES)('counts the entries saxen copies for %j', (xml, counted) => {
+    expect(cost(xml).namespaceCopies).toBe(counted);
+  });
+
+  it('refuses more than MAX_NAMESPACES_IN_SCOPE declarations in scope before parsing', async () => {
+    expect(MAX_NAMESPACES_IN_SCOPE).toBe(1000);
+    const xml = doc(declarations(225_000), declaring(100));
+    expect(Buffer.byteLength(xml)).toBeLessThanOrEqual(DEFAULT_PARSE_LIMITS.maxBytes);
+    const started = performance.now();
+    const err = await expectRejected(xml, 'not-xml');
+    // about a second here (reading the root tag); every copy took 0.8 s
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(err.message).toBe(
+      'BPMN markup has more than 1000 namespace declarations in scope at once; at offset 0',
+    );
+
+    await extract(doc(declarations(999), declaring(1)));
+    await expectRejected(doc(declarations(1001), ''), 'not-xml');
+    // the one on the element is the 1,001st in scope
+    const nested = await expectRejected(doc(declarations(1000), declaring(1)), 'not-xml');
+    expect(nested.message).toMatch(/in scope at once; at offset [1-9]\d+$/);
+    // the same prefix and URI as in scope again changes nothing
+    expect(cost(doc(declarations(1000), '<bpmn:documentation xmlns:p0="u0"/>'))).toMatchObject({
+      namespaces: 1000,
+      exceeded: undefined,
+    });
+  }, 60_000);
+
+  it('refuses declarations in more elements than NAMESPACE_COPY_BUDGET entries copied allow', async () => {
+    expect(NAMESPACE_COPY_BUDGET).toBe(2 ** 21);
+    // the root's copy of 218 entries, then one of 220 per element
+    const xml = (n: number) => doc(declarations(100), declaring(n));
+    expect(cost(xml(10)).namespaceCopies).toBe(218 + 10 * 220);
+    const most = Math.floor((NAMESPACE_COPY_BUDGET - 218) / 220);
+    expect(cost(xml(most))).toMatchObject({
+      namespaceCopies: 218 + most * 220,
+      exceeded: undefined,
+    });
+    const result = await extract(xml(most));
+    expect(result.processes.map((p) => p.processId)).toEqual(['P']);
+    const err = await expectRejected(xml(most + 1), 'not-xml');
+    expect(err.message).toMatch(
+      /^BPMN markup has namespace declarations in too many elements \(bpmn-moddle would copy more than 2097152 entries of the namespaces in scope\); at offset \d+$/,
+    );
+  }, 60_000);
+
+  it('parses a document at both limits in about a second', async () => {
+    // 1,000 in scope: a copy of 2,018 entries for each element declaring the last
+    const n = Math.floor((NAMESPACE_COPY_BUDGET - 2016) / 2018);
+    const xml = doc(declarations(999), declaring(n));
+    expect(cost(xml)).toMatchObject({
+      namespaces: 1000,
+      namespaceCopies: 2016 + n * 2018,
+      exceeded: undefined,
+    });
+    expect(NAMESPACE_COPY_BUDGET - cost(xml).namespaceCopies).toBeLessThan(2018);
+    const started = performance.now();
+    await extract(xml);
+    // about a second here; without the limits a 5 MiB document took minutes
+    expect(performance.now() - started).toBeLessThan(20_000);
+    await expectRejected(doc(declarations(999), declaring(n + 1)), 'not-xml');
+  }, 60_000);
+
+  it('reads an export that declares namespaces anew on most elements, as Bizagi Modeler does', async () => {
+    // Bizagi declares its prefix on every extension element and the default
+    // namespace on every diagram element: about 19 entries copied per element
+    const BIZAGI = 'http://www.bizagi.com/bpmn20';
+    const DI = 'http://www.omg.org/spec/DD/20100524/DI';
+    const DC = 'http://www.omg.org/spec/DD/20100524/DC';
+    const shapes = 4500;
+    const tasks = Array.from(
+      { length: shapes },
+      (_, i) =>
+        `<task id="T${i}" name="Task ${i}"><extensionElements><bizagi:BizagiExtensions xmlns:bizagi="${BIZAGI}"><bizagi:BizagiProperties><bizagi:BizagiProperty name="bgColor" value="White" /></bizagi:BizagiProperties></bizagi:BizagiExtensions></extensionElements></task>`,
+    ).join('\n');
+    const diagram = Array.from(
+      { length: shapes },
+      (_, i) =>
+        `<BPMNShape id="S${i}" bpmnElement="T${i}"><extension xmlns="${DI}" /><Bounds x="1" y="2" width="3" height="4" xmlns="${DC}" /><BPMNLabel id="L${i}"><extension xmlns="${DI}" /><Bounds x="1" y="2" width="3" height="4" xmlns="${DC}" /></BPMNLabel></BPMNShape>`,
+    ).join('\n');
+    const xml = `<?xml version="1.0"?>
+<definitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="D" xmlns="${BPMN_NS}">
+<process id="P" isExecutable="false">${tasks}</process>
+<BPMNDiagram id="Dg" xmlns="http://www.omg.org/spec/BPMN/20100524/DI"><BPMNPlane id="Pl" bpmnElement="P">${diagram}</BPMNPlane></BPMNDiagram>
+</definitions>`;
+    const { root } = scanXml(xml, DEFAULT_PARSE_LIMITS.maxElements);
+    expect(root.name).toBe('definitions');
+    const elements = 4 + 11 * shapes;
+    const measured = cost(xml);
+    expect(measured.namespaceCopies / elements).toBeGreaterThan(15);
+    // at the element limit still well within the budget
+    expect((measured.namespaceCopies / elements) * DEFAULT_PARSE_LIMITS.maxElements).toBeLessThan(
+      NAMESPACE_COPY_BUDGET / 2,
+    );
+    const result = await extract(xml);
+    expect(result.facts.filter((f) => f.kind === 'task')).toHaveLength(shapes);
+  }, 60_000);
 });
 
 describe('warnings bpmn-moddle locates (one budget per document)', () => {
@@ -537,6 +843,73 @@ describe('warnings bpmn-moddle locates (one budget per document)', () => {
       expect(await settle(parseBpmn(xml, 'camunda'))).toEqual(expected);
     }
   }, 60_000);
+});
+
+describe('parse warnings beyond MAX_WARNINGS', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // A message can quote a whole start tag, and reading it copies it whole:
+  // only the warnings extractFacts reports are read, the rest counted.
+  it('reads the messages of the first MAX_WARNINGS only', async () => {
+    // the class behind the export, whose instances moddle.ts parses with
+    const prototype = Object.getPrototypeOf(new BpmnModdle()) as BpmnModdle;
+    const fromXml = Reflect.get<BpmnModdle, 'fromXML'>(prototype, 'fromXML');
+    let read = 0;
+    vi.spyOn(prototype, 'fromXML').mockImplementation(async function (this: BpmnModdle, ...args) {
+      const result = await fromXml.apply(this, args);
+      const message = (i: number): ParseWarning => ({
+        get message() {
+          read++;
+          return `warning ${i}`;
+        },
+      });
+      return {
+        ...result,
+        warnings: Array.from({ length: 3 * MAX_WARNINGS }, (_, i) => message(i)),
+      };
+    });
+    const result = await extract(model('c7', '<bpmn:task id="T" />'));
+    expect(read).toBe(MAX_WARNINGS);
+    expect(result.warnings).toHaveLength(MAX_WARNINGS + 1);
+    expect(result.warnings[0]).toEqual({ code: 'parse-warning', message: 'warning 0' });
+    expect(result.warnings.at(-1)).toEqual({
+      code: 'too-many-warnings',
+      message: `${2 * MAX_WARNINGS} more warnings omitted`,
+    });
+  });
+});
+
+describe('the reader this follows (saxen and moddle-xml)', () => {
+  // markup-warnings.ts follows saxen's tokenizer, moddle.ts moddle-xml's
+  // Reader; only bpmn-moddle is pinned in package.json. Another release of
+  // either fails here first: check both files against it, then update.
+  it('is the release installed', () => {
+    const versionOf = (pkg: string, from: string) =>
+      (createRequire(from)(`${pkg}/package.json`) as { version: string }).version;
+    const require = createRequire(import.meta.url);
+    const moddleXml = createRequire(require.resolve('bpmn-moddle')).resolve('moddle-xml');
+    expect({
+      saxen: versionOf('saxen', moddleXml),
+      'moddle-xml': versionOf('moddle-xml', require.resolve('bpmn-moddle')),
+    }).toEqual(FOLLOWED_READER);
+  });
+
+  it.each(MARKUP_CASES)(
+    'gives the warnings and quotes counted for %j',
+    async (xml, warnings, quoted) => {
+      expect(await readerCost(xml)).toMatchObject({ warnings, quoted });
+    },
+  );
+
+  it.each(NAMESPACE_CASES)(
+    'copies at most the namespace entries counted for %j',
+    async (xml, counted, copied) => {
+      expect((await readerCost(xml)).namespaceCopies).toBe(copied);
+      expect(copied).toBeLessThanOrEqual(counted);
+    },
+  );
 });
 
 describe('malformed input', () => {

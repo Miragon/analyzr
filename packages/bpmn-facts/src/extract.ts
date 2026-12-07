@@ -18,7 +18,6 @@ import { locateAllowance } from './locate-budget.ts';
 import { assertFewMarkupWarnings } from './markup-warnings.ts';
 import {
   ElementWarnings,
-  boundPrefixes,
   child,
   children,
   extensionValues,
@@ -27,6 +26,7 @@ import {
   ownStr,
   parseBpmn,
   prop,
+  readerNamespaces,
   str,
 } from './moddle.ts';
 import type { ModdleElement, ModdleExtension, ParseResult, ParseWarning } from './moddle.ts';
@@ -235,6 +235,20 @@ class Extraction {
     this.warnings.push(
       id === '' ? { code, message: text } : { code, message: text, elementId: id },
     );
+  }
+
+  /**
+   * bpmn-moddle's warnings: those within MAX_WARNINGS are read, the rest
+   * only counted. A message can quote a whole start tag, and reading it
+   * copies it whole.
+   */
+  parseWarnings(warnings: readonly ParseWarning[]): void {
+    const kept = Math.max(0, Math.min(warnings.length, MAX_WARNINGS - this.warnings.length));
+    for (let i = 0; i < kept; i++) {
+      const w = warnings[i]!;
+      this.warn('parse-warning', oneLine(w.message), warningElementId(w));
+    }
+    this.omittedWarnings += warnings.length - kept;
   }
 
   finishWarnings(): ExtractWarning[] {
@@ -683,14 +697,15 @@ function warningElementId(warning: ParseWarning): string | undefined {
 
 /**
  * Parses `text` within the warnings bpmn-moddle may locate in it
- * (locate-budget.ts): its markup warnings are counted before parsing, its
- * element warnings while parsing.
+ * (locate-budget.ts), the characters its warnings may quote and the
+ * namespace entries its reader may copy (markup-warnings.ts): its markup is
+ * measured before parsing, its element warnings are counted while parsing.
  *
- * @throws {BpmnInputError} `not-xml` for too many markup warnings or a parse error, `not-bpmn` for too many element warnings
+ * @throws {BpmnInputError} `not-xml` for markup over a limit or a parse error, `not-bpmn` for too many element warnings
  */
 async function parse(text: string, extension: ModdleExtension): Promise<ParseResult> {
   const allowance = locateAllowance(text);
-  const markup = assertFewMarkupWarnings(text, boundPrefixes(extension), allowance);
+  const markup = assertFewMarkupWarnings(text, readerNamespaces(extension), allowance);
   const elements = new ElementWarnings(allowance - markup);
   let parsed: ParseResult | undefined;
   let failure: unknown;
@@ -762,7 +777,7 @@ export async function extractFacts(
   }
 
   const x = new Extraction(modelKey, engine);
-  for (const w of parseWarnings) x.warn('parse-warning', oneLine(w.message), warningElementId(w));
+  x.parseWarnings(parseWarnings);
 
   const rootElements = children(definitions, 'rootElements');
   const collaborations = rootElements.filter((e) => isA(e, 'bpmn:Collaboration'));
