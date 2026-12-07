@@ -9614,8 +9614,9 @@ and the processes nobody modelled arrive as drafts that say they were told, not 
    3,933, the plugin 22 files and 2,706,621 bytes (20 and 2,221,360).
 3. Merge order (2026-12-07): no rebase. This branch took PR #22's final head by a merge and, after
    #22's squash merge, `main` (whose tree then equalled #22's final head, so that merge keeps this
-   branch's tree); `generate` ran again and `RELEASES['0.1.7']` was checked ⟦CHECK⟧. The bundled
-   zod and commander stay as pinned in the drift test ([PR #25 fix(deps): npm minor and patch
+   branch's tree); `generate` ran again and `RELEASES['0.1.7']` stayed `d31fd92e…` (no bundled
+   byte moved; integrate 1,037 plus 1 skipped, contracts 232 with #21's tests, server 1,838 and
+   web 687 with #25's), every gate green on the merged tree. The bundled zod and commander stay as pinned in the drift test ([PR #25 fix(deps): npm minor and patch
    updates (Dependabot #15 without bundled packages)](https://github.com/Miragon/analyzr/pull/25)
    left the bundled packages out). With [PR #21 fix: CodeQL alerts outside the plugin bundles, and
    a root-tag ReDoS](https://github.com/Miragon/analyzr/pull/21) in, `apps/web/src/lib/refs.ts`
