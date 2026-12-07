@@ -27,8 +27,10 @@ Rules that always apply:
 - Holdout hygiene: `stadtwerke-auental` is the holdout. Never open
   `eval/corpus/stadtwerke-auental/{expected.yaml,README.md,spec/}`,
   `eval/value-chains/stadtwerke-auental/expected-placements.yaml`,
-  `eval/recordings/**/stadtwerke-auental.jsonl` or the stadtwerke sections of `eval/reports/*`;
-  reports and messages keep the holdout aggregate only.
+  `eval/recordings/**/stadtwerke-auental.jsonl` or the stadtwerke sections of `eval/reports/*`,
+  even though they show only its headline view; docs, commit messages, pull requests and messages
+  quote the holdout's eval results only through that view (decision 33: gate status, runs and
+  headline ratios as five-point ranges), never an exact count or ratio.
 - Procedure releases are immutable: a change to a procedure text, its wrapper or the skill
   frontmatter needs a new version (bump it, run `pnpm --filter @analyzr/procedures generate`, add
   its hash to `RELEASED` in `packages/procedures/test/plugin.test.ts`).
