@@ -58,6 +58,7 @@ describe('inspectExport on the Signavio-style fixture', () => {
       byKind: { bpmn: 6, pdf: 1 },
       hidden: 0,
       symlinks: 0,
+      transcripts: 0,
     });
     expect(report.tools).toEqual([
       { tool: 'signavio', files: 6, markers: { exporter: 6, namespace: 6, 'sid-ids': 6 } },

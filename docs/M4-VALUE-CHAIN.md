@@ -529,21 +529,25 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   in §2. The domain code lives in `apps/server/src/domain/value-chain/`; the web uses
   schema-model directly and the server's `dryRun` for impact. No sixth package (CONCEPT
   principle 7).
-- **No overrides needed.** Renderer 0.11.1 takes `diagram-js` (^15.28.0), `didi`
+- **No overrides of their own.** Renderer 0.11.1 takes `diagram-js` (^15.28.0), `didi`
   (^11.0.0 || ^12.0.0), `tiny-svg` (^4.1.4) and `zod` (^4.6.0) as peer dependencies and pins
   `diagram-js-direct-editing` 3.6.0, `@miragon/modeler-api` 2.0.0 and schema-model 0.7.3;
   schema-model 0.7.3 takes `zod` (^4.6.0) as a peer and has no dependencies. (0.3.0 pinned
   `diagram-js` 15.28.0, `didi` 12.0.0, `tiny-svg` 4.1.4 and `zod` 4.6.5 instead.) The peers
   resolve to what analyzr pins anyway: `diagram-js` 15.30.1 (`apps/web`'s direct pin, the version
-  `bpmn-js` 18.33.1 resolves), `didi` 12.0.0, `tiny-svg` 4.1.4 and the server's zod 4.6.5. So
+  `bpmn-js` 18.33.1 resolves), `didi` 12.0.0, `tiny-svg` 4.1.4 and the workspace's zod 4.6.6. So
   `pnpm-lock.yaml` holds one `diagram-js`, one `diagram-js-direct-editing` (3.6.0) and one zod
-  (4.6.5). Since 2026-12 it also holds one `didi`: diagram-js 15.30 depends on `didi` ^12, so the
+  (4.6.6). Since 2026-12 it also holds one `didi`: diagram-js 15.30 depends on `didi` ^12, so the
   second copy (11.0.1, diagram-js 15.28.0's, which the renderer's code never imported) is gone; and
   no zod 3 any more: 3.25.76 came with `shadcn`'s `@modelcontextprotocol/sdk` 1.x, which `shadcn`
   4.23 replaced with `@modelcontextprotocol/server` 2.x. With peers, pnpm writes the two
-  packages' lockfile keys with a peer suffix (`@miragon/value-chain-schema-model@0.7.3(zod@4.6.5)`);
+  packages' lockfile keys with a peer suffix (`@miragon/value-chain-schema-model@0.7.3(zod@4.6.6)`);
   the CI check below reads them. The overrides planned for the pre-release pins (15.18.1, 3.4.0,
-  zod 4.4.3) were never needed. `@miragon/modeler-api` 2.0.0 (MIT, no dependencies) is the
+  zod 4.4.3) were never needed. The one override that reaches them is zod's: since owner decision
+  2026-12-06 every zod 4 is 4.6.6 (`'zod@4': 4.6.6` in `pnpm-workspace.yaml`; 4.6.5 has
+  GHSA-mrhx-c7xc-m3w5, an oversized collection exhausts memory, and 4.6.6 checks an array's, set's
+  or map's size bounds before it parses the elements), which also lifts the copy
+  `eslint-plugin-react-hooks` pulls in. `@miragon/modeler-api` 2.0.0 (MIT, no dependencies) is the
   modelers' common contract; the renderer imports three names from it
   (`MODELER_API_VERSION`, `MergeConflictError`, `mergeRecord`), so it lands in the chain code
   only, and it is listed in `THIRD-PARTY-NOTICES.md`. None of the three packages has an install
@@ -627,7 +631,7 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   object schemas at module evaluation and probes `new Function("")`, which raises a
   `securitypolicyviolation` under `script-src 'self'` even though zod swallows the error;
   `src/lib/zod-csp.ts` sets `globalThis.__zod_globalConfig.jitless = true` before any zod code runs
-  (the first import of `main.tsx` and of the chain chunk; zod 4.6.5 skips the probe under
+  (the first import of `main.tsx` and of the chain chunk; zod 4.6.5 and 4.6.6 skip the probe under
   `jitless`), and every chain page in the e2e flow is checked for CSP violations. **Bundle guard**
   (`apps/web/test/bundle.test.ts`, a node-environment vitest in `pnpm test`, two Vite builds in
   memory): exactly one `diagram-js`, one zod (4.x, no 3.x), one renderer and one schema-model in the

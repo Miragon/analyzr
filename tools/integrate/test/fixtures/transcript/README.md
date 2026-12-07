@@ -331,6 +331,18 @@ other invented names. `scan` uses the same matcher, so it finds what `prep` repl
   well, also with `parts: false`. When the person's name itself holds the role's word („Thomas
   Halle“ beside the role „Schichtleitung Halle 2“), the role is renamed („Schichtleitung
   Hallenbereich 2“).
+- **Without diacritics** (rounds 10 and 11 of step 4's review): a one-word name part written
+  without its umlaut or accent („Muller“, „Schutz“ for „Schütz“) is replaced outside a strong
+  position (after a title, next to another part of the same name) unless the word as written is
+  on the list of ordinary words (`labels.ts` `isCommonSpelling`: „Schon“, „Bar“; „Frohlich“,
+  „Durr“, „Kuhn“ are not) or, no given name, stands right after an article or a determiner
+  („Der Schutz der Ware“), both with `part-common`. Each entry it replaced so outside a strong
+  position gets `plain-masked` (the entry, never the word). `plain: false` on a speaker or a name
+  (`"Tobias Schütz": { role: Disposition, plain: false }`, `- { name: Anna Schütz, plain: false
+  }`) keeps such spellings standing alone („Ohne Schutz geht da nichts.“, with `part-common`) and
+  still replaces them after a title, next to another part of the name („Herr Schutz“, „Tobias
+  Schutz“) and every exact spelling; a word several entries share stays replaced unless each of
+  them says `plain: false`. A `mask` word has no such option.
 - **File names** holding a name, also as a genitive („erikas-notizen“), in joined capitals
   („ErikaMustermann“, „ERIKAMustermann“) or as a `mask` word, are refused; a label's words that
   name no person alone (a one-word „Interview“, „Lager“, „Sprecher 1“, a label with `parts:
@@ -386,6 +398,9 @@ Replaced although no name (the safe side; the warning named says where to look):
   Winter“, since „frag den Winter“ names a person), after „am besten“ or „zum einen“, and any
   part after „im einzelnen“, „im folgenden“ or „im besonderen“ read as adverbs („im folgenden
   Lager“ for a listed „Thomas Lager“);
+- a name part written without its umlaut or accent that is also an ordinary word, standing alone
+  („Ohne Schutz geht da nichts“, „Rohr verstopft“ for a listed „Schütz“, „Röhr“), with
+  `plain-masked`; `plain: false` on its entry keeps it (round 11 of step 4's review);
 - a name part in capitals that is also an acronym („EVA-Prinzip“ for a listed „Eva Lange“),
   with `part-common`, and a capitalised word whose transliteration is a listed name part („Weiß
   ich nicht“ at a sentence's start for a listed „Erika Weiss“);

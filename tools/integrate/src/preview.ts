@@ -128,7 +128,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
  * @throws {Error} without a manifest (the preview is for bundles), for no JSON or another format
  */
 export async function readBundleManifest(dir: string): Promise<BundleManifest> {
-  const file = path.join(dir, IMPORT_MANIFEST_FILE);
+  const file = path.resolve(dir, IMPORT_MANIFEST_FILE);
   let text: string;
   try {
     text = await readFile(file, 'utf8');
@@ -185,9 +185,11 @@ export async function readBundleManifest(dir: string): Promise<BundleManifest> {
 export async function findBpmnFiles(dir: string): Promise<BundleFile[]> {
   const info = await stat(dir).catch(() => null);
   if (!info?.isDirectory()) throw new Error(`${dir} is not a directory`);
+  // (made absolute once: a relative path is never joined again per folder and file, SEC-3b)
+  const root = path.resolve(dir);
   const found: string[] = [];
   async function walk(rel: string): Promise<void> {
-    const entries = await readdir(path.join(dir, rel), { withFileTypes: true });
+    const entries = await readdir(path.join(root, rel), { withFileTypes: true });
     for (const e of entries) {
       const child = rel === '' ? e.name : `${rel}/${e.name}`;
       if (e.isDirectory()) {
@@ -200,7 +202,10 @@ export async function findBpmnFiles(dir: string): Promise<BundleFile[]> {
   await walk('');
   found.sort(comparePaths);
   return Promise.all(
-    found.map(async (p) => ({ path: p, bytes: new Uint8Array(await readFile(path.join(dir, p))) })),
+    found.map(async (p) => ({
+      path: p,
+      bytes: new Uint8Array(await readFile(path.join(root, p))),
+    })),
   );
 }
 

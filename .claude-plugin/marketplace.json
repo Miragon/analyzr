@@ -15,7 +15,7 @@
     {
       "name": "analyzr-integrate",
       "source": "./plugins/analyzr-integrate",
-      "description": "Interactive skills that bring customer process landscapes into analyzr: /analyzr-integrate:integrate-landscape turns a BPMN 2.0 export (Signavio, ARIS, ADONIS, Bizagi, …) into an import bundle and a German report; the consultant runs the import. Needs a shell and Node 24."
+      "description": "Interactive skills that bring customer process landscapes into analyzr: /analyzr-integrate:integrate-landscape turns a BPMN 2.0 export (Signavio, ARIS, ADONIS, Bizagi, …), a Visio, ARIS AML or other export through a converter the agent writes and the consultant approves, or pictures and PDFs into import bundles and a German report; /analyzr-integrate:interview-guide writes a German interview guide from analyzr's open questions; /analyzr-integrate:interview-facts prepares the interview's transcript (roles instead of names), checks the facts the agent draws from it and writes the interviewee's summary to read back, the answers as analyzr's answer sheet and optionally drafts as told. The consultant runs every import. Needs a shell and Node 24."
     }
   ]
 }

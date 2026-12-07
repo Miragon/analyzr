@@ -51,7 +51,11 @@ parse guard, and the integrate plugin 0.1.4 that bundles them with the converter
 owner decision 30 (2) with the integrate plugin 0.1.5 (no owner's rule on reconstructed or as-told
 models, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28)) and S6 steps 1–2
 (the skill text generator and the interview guide `/analyzr-integrate:interview-guide` with the
-integrate plugin 0.1.6, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)) are in. The public
+integrate plugin 0.1.6, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)), S6 step 3 (the
+transcript pre-processor and its privacy and security review,
+[M6 S6 step 3](#m6-s6-step-3-2026-12-07)) and S6 step 4 (the fact sheet and the as-told drafts
+`/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate plugin
+0.1.7, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)) are in. The public
 read-only demo of owner decision 20 runs at https://analyzr-demo.fly.dev after the first deploy
 ([Demo deployment (Fly.io)](#demo-deployment-flyio)).
 
@@ -75,7 +79,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `apps/server`: full CONCEPT §2 schema, domain use cases with `policy.require`, ingest/import/delete as one transaction (facts, rule tier, assertions, endpoint state, analysis tasks, events) with the real `@analyzr/bpmn-facts` and `@analyzr/relations`, every REST route of the contracts, local mode (Host/Origin guard, owner session cookie, owner key for the CLI, agent tokens), MCP `/mcp` with the eight read tools, the built web UI at `/` | working; importing `nordwind-handel` and `stadtwerke-auental` reproduces the rule relations and findings of `eval:candidates` exactly (integration test); MCP contract test with the SDK client |
 | `packages/procedures`: the procedures `analyzr-relations@0.2.0` (`relations.md`, status `released`, M3; judge each pair once) and `analyzr-placements@0.1.0` (`placements.md`, `released`, `kind: placement`, M4 S5), the loader for MCP `get_procedure`, the wrappers for the MCP prompts `work_pipeline` and `place_processes` and the Claude Code skills (`renderPipelineWrapper`, `renderAdHocWrapper`, `renderSkill`, `pnpm --filter @analyzr/procedures generate`), the `draft_value_chain` prompt text (`prompts/`) ([below](#the-relations-procedure-m3), [placements](#the-placement-pipeline-and-analyzr-placements-m4-s5)) | working; unit tests (frontmatter, wrappers, the guard against skill expansion), the drift test of the generated skill and plugin version, a sha256 guard that keeps a released version's skill from changing, and a server test that keeps the procedure's limits, invalid reasons (relations and no-links), tool names and tool arguments in line with the contracts and the MCP tools; three LLM dev runs of `0.1.0` on `nordwind-handel` (Sonnet 5.5: precision 100 %, recall 78.6 %, 0 must_not_link; [M3](#m3-2026-10-08)) |
 | `plugins/analyzr`: Claude Code plugin `analyzr` (0.3.0, its own version since S5) with the generated skills `/analyzr:relations [project] [max-tasks]` and `/analyzr:placements [project] [max-tasks]` and no MCP server; `.claude-plugin/marketplace.json`: the repository as marketplace `analyzr` (`claude plugin install analyzr@analyzr`) | working; `claude plugin validate --strict` passes for both manifests (Claude Code 2.1.295 for 0.3.0); drift tests and the per-release sha256 table in `@analyzr/procedures`; not yet run with a model |
-| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.6; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6 | working; 480 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 9 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; not yet invoked as a skill in a Claude Code or Codex session, its guard setup, the pre-approval of `analyzr-read.mjs`, the converter and picture paths, the interview guide and its read-only server `analyzr-lesen` not tried live ([HANDOFF.md](HANDOFF.md) §8) |
+| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.7; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 861 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 9 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; not yet invoked as a skill in a Claude Code or Codex session, its guard setup, the pre-approval of `analyzr-read.mjs`, the converter and picture paths, the interview guide and its read-only server `analyzr-lesen`, interview-facts with its read lock not tried live ([HANDOFF.md](HANDOFF.md) §8) |
 | `examples/agents` (M3, placements since M4 S5): reference setups for Claude Code (interactive, headless `run-headless.sh [--skill placements]`), Claude Desktop (both bridge entries, German start prompts for relations, placements and drafting a chain; since M6 S6 step 2 two generated ones on the read-only connector `analyzr-lesen`, an interview guide from the Markdown export and specs from pictures and PDFs) and Codex; documentation, not workspace packages, not in the image; no Agent SDK setup for now (owner decision 16, [HANDOFF.md](HANDOFF.md) §4) | checked without a model ([M3](#m3-2026-10-08)): shellcheck and dry runs of `run-headless.sh` against fakes (incl. failed batches, a reused log directory and a trailing slash in `ANALYZR_URL`), the Codex TOML parses; since M6 S6 step 2 the two generated Desktop start prompts by `@analyzr/integrate`'s drift and texts tests (the picture prompt's example validated and rendered); no setup has run a model yet |
 | M2 backend: analysis pipeline (claim/submit/release, lease, long-poll), claim input (with the M3 additions: message-flow ends, partner and process documentation, findings, and `judged`/`skip`), submissions, ad-hoc proposals, review (accept/reject/hold/correct, bulk, notes, timeline), model engine, relation provenance, answered findings hidden ([below](#analysis-pipeline-and-review-m2)); judge each pair once (`analyzr-relations@0.2.0`: the basis of agent judgements, the assignment at the claim, stored no-links, `Relation.noLinks`, `uncovered`; [below](#judge-each-pair-once)) | working over REST and MCP; real-Postgres integration tests incl. concurrent claims, lease expiry, cancellation, decision memory across re-uploads, the claim-input size and additions on both corpus landscapes, judge each pair once (`judge-once.test.ts`); MCP contract test with the SDK client; reviewed in the web UI ([Review in the web UI](#review-in-the-web-ui-m2)); end to end against the Docker stack with the simulation agent (HTTP and the bridge in the container; before 0.2.0) and in the browser (`e2e/pipeline.spec.ts`: review, re-upload, `suppressed` vs. `reopened`) |
 | `apps/cli`: `analyzr seed` (M3: `--project`, `--token-name`; M4 S4: `--value-chains`), `import` (M6 S1: the shared file rule, keys derived before sending, skipped plain XML, extractor warnings, the waiting tasks and the next agent step), `models list/requeue/delete` (M6 S1; since S5c-2 `models amend|pull`), `questions` (M6 S4; since S5a `questions [list]` and `questions answer`; since S5c-1 `questions outside|link|place` and notes without kinds; since S5c-2 `questions amend`; since UX2a `questions --group` and the groups in its summary line), `amendments list|export|withdraw` (M6 S5c-2), the amendments in `import`'s output (M6 S5c-2), `import` reading the manifest `analyzr-import.json` (pinned keys, provenance, import warnings with `next:` lines) and `models external-ids` (M6 S2a), `import`'s `next:` line with the web link for the unique calls of derived models and its agent-token notice (M6 S2c-2), `rules add --derived` and, with the owner key, `import`'s dry-run line and `next:` step for owners' rules for derived calls (M6 S2c-3), `rules pre-trust` and the system line's count of acceptances from before the trust rule (M6 S2c-4), `import`'s owner-rule suggestion leaving out calls into this import's reconstructed or as-told files (owner decision 30 (2)), `token create/list/revoke`, `status`, `health`, and `analyzr mcp` (stdio bridge for Claude Desktop); since M6 S3c step 3 the commands both CLIs share in `src/core-program.ts` (every one but `seed` and `mcp`), the parse guard in both (a word that reads as a flag is no option value, exit 2) and `src/plugin-main.ts`, the entry of the integrate plugin's bundled CLI `analyzr.mjs` (bundled since 0.1.4: next steps naming `node <path> --url <url>`, the owner key for this machine only; [M6 S3c step 3](#m6-s3c-step-3-2026-10-21), [step 4](#m6-s3c-step-4-2026-10-21)) | working; unit tests, an e2e test against a real server, and a live check against the running Docker stack; since M6 S3c step 3 parity tests of the plugin's entry against the checkout's, from source and since step 4 on the bundle |
@@ -704,12 +708,12 @@ packages/relations/  rules, candidates (with the prepared index indexCandidates)
 packages/procedures/ agent procedures as Markdown with frontmatter (relations.md = analyzr-relations; MCP get_procedure),
                      src/wrappers.ts (MCP prompt and skill text), scripts/generate.ts (writes the plugin's skill)
 plugins/analyzr/     Claude Code plugin: .claude-plugin/plugin.json, skills/relations/SKILL.md (generated, do not edit)
-plugins/analyzr-integrate/  Claude Code plugin (M6 S3b): reference/*.md; skills/{integrate-landscape,interview-guide}/SKILL.md
+plugins/analyzr-integrate/  Claude Code plugin (M6 S3b): reference/*.md; skills/{integrate-landscape,interview-guide,interview-facts}/SKILL.md
                      (since M6 S6 generated from tools/integrate/skills), scripts/*.mjs and THIRD-PARTY-NOTICES.md
                      (generated from tools/integrate, do not edit)
 .claude-plugin/   marketplace.json: this repository as the plugin marketplace `analyzr`
 examples/agents/  reference setups: claude-code/, claude-desktop/, codex/; not workspace packages (since M6 S6
-                  claude-desktop/start-prompt-{integrate-landscape,interview-guide}.de.md generated from tools/integrate/skills)
+                  claude-desktop/start-prompt-{integrate-landscape,interview-guide,interview-facts}.de.md generated from tools/integrate/skills)
 eval/tools/       @analyzr/eval-tools: corpus generator/validator (.mjs) + eval:candidates, eval:replay, eval:live, eval:placements,
                   eval:descriptive (src/*.ts; its transforms in lib/descriptive.mjs)
 eval/recordings/  agent recordings <procedure>@<version>/<agent>/<llmModel>/<landscape>.jsonl (eval:replay input)
@@ -724,10 +728,14 @@ tools/integrate/  @analyzr/integrate (M6 S3b): sources and tests of the integrat
                   step 4 (plugin 0.1.4), which also bundles apps/cli/src/plugin-main.ts as analyzr.mjs;
                   since M6 S6 step 1 skills/ (one source per skill and the shared fragments) and scripts/texts.ts, which
                   writes the plugin's SKILL.md files and the Claude Desktop start prompts; since step 2 src/interview/ and
-                  src/cli/analyzr-interview.ts (the interview guide, bundled since plugin 0.1.6) and src/yaml.ts;
+                  src/cli/analyzr-interview.ts (the interview guide, bundled since plugin 0.1.6) and src/yaml.ts; since step 3
+                  src/transcript/ and src/cli/transcript-prep.ts (the transcript pre-processor), since step 4 the facts check
+                  (src/interview/{facts,sources,leaks,sheet,answers-csv}.ts), src/spec/as-told.ts and src/pinned.ts, all
+                  bundled since plugin 0.1.7;
                   test/fixtures: a synthetic export, a golden bundle, the golden specs (fixtures/spec/), synthetic Visio and AML
                   exports with their example converters (fixtures/converters/), the interview guide's questions, notes and
-                  golden guides (fixtures/interview/)
+                  golden guides and, since S6 step 4, the facts files with their golden sheets and answers (fixtures/interview/),
+                  the synthetic transcripts and their prepared goldens (fixtures/transcript/)
 docs/             CONCEPT.md, HANDOFF.md, M1-SKELETON.md, M2-PIPELINE-REVIEW.md, M3-RELATIONS-PROCEDURE.md, M3-LIVE-RUNS.md,
                   M4-VALUE-CHAIN.md, M6-INTEGRATION-AND-GAPS.md, this file, adr/ (ADR-0001), screenshots/
 ```
@@ -801,7 +809,7 @@ brings `@miragon/modeler-api` 2.0.0; schema-model takes zod as a peer (M4 §5).
 | `ANALYZR_E2E_URL=http://127.0.0.1:7480 pnpm --filter @analyzr/web e2e demo` | Playwright walk through the demo's read views; fails on any write request, API error or write action shown (skips on a non-demo server) |
 | `pnpm --filter @analyzr/client generate` | regenerates `packages/client` after a contracts change |
 | `pnpm --filter @analyzr/procedures generate` | writes one skill per released pipeline procedure (`plugins/analyzr/skills/relations/SKILL.md` from `relations.md`, `plugins/analyzr/skills/placements/SKILL.md` from `placements.md`) and `PLUGIN_VERSION` into `plugins/analyzr/.claude-plugin/plugin.json`; run it after every change of a procedure or a wrapper and commit the result ([Conventions](#conventions)) |
-| `pnpm --filter @analyzr/integrate generate` | bundles `tools/integrate/src/cli/{inspect,normalize-bpmn,analyzr-read,analyzr-spec,analyzr-convert,analyzr-interview}.ts` (`analyzr-interview` since M6 S6 step 2) and, since M6 S3c step 4, `apps/cli/src/plugin-main.ts` with rolldown into the self-contained `plugins/analyzr-integrate/scripts/{inspect,normalize-bpmn,analyzr-read,analyzr-spec,analyzr-convert,analyzr-interview,analyzr}.mjs`, writes the plugin's `THIRD-PARTY-NOTICES.md` and, since M6 S6 step 1, renders the plugin's `skills/*/SKILL.md` and the Claude Desktop start prompts `examples/agents/claude-desktop/start-prompt-{integrate-landscape,interview-guide}.de.md` from `tools/integrate/skills/`; run it after every change of `tools/integrate/src`, of `tools/integrate/skills`, of `apps/cli`, `packages/client` or `packages/contracts`, of the root `package.json`'s version or of a bundled dependency, and commit the result (the drift test fails until they match), and move the plugin version ([below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)); before plugin 0.1.4 `analyzr-spec` and `analyzr-convert` ran from source only (`node tools/integrate/src/cli/analyzr-spec.ts`, `node tools/integrate/src/cli/analyzr-convert.ts`, as the tests still run them) |
+| `pnpm --filter @analyzr/integrate generate` | bundles `tools/integrate/src/cli/{inspect,normalize-bpmn,analyzr-read,analyzr-spec,analyzr-convert,analyzr-interview,transcript-prep}.ts` (`analyzr-interview` since M6 S6 step 2, `transcript-prep` since step 4) and, since M6 S3c step 4, `apps/cli/src/plugin-main.ts` with rolldown into the self-contained `plugins/analyzr-integrate/scripts/{inspect,normalize-bpmn,analyzr-read,analyzr-spec,analyzr-convert,analyzr-interview,transcript-prep,analyzr}.mjs`, writes the plugin's `THIRD-PARTY-NOTICES.md` and, since M6 S6 step 1, renders the plugin's `skills/*/SKILL.md` and the Claude Desktop start prompts `examples/agents/claude-desktop/start-prompt-{integrate-landscape,interview-guide,interview-facts}.de.md` from `tools/integrate/skills/`; run it after every change of `tools/integrate/src`, of `tools/integrate/skills`, of `apps/cli`, `packages/client` or `packages/contracts`, of the root `package.json`'s version or of a bundled dependency, and commit the result (the drift test fails until they match), and move the plugin version ([below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)); before plugin 0.1.4 `analyzr-spec` and `analyzr-convert` ran from source only (`node tools/integrate/src/cli/analyzr-spec.ts`, `node tools/integrate/src/cli/analyzr-convert.ts`, as the tests still run them) |
 | `pnpm --filter @analyzr/server db:generate` | writes the next migration after a schema change |
 
 ### Server configuration
@@ -2189,7 +2197,7 @@ keeps `Usage: analyzr …` with a description that says to run it as
 `plugins/analyzr-integrate` is a second Claude Code plugin, next to the pipeline plugin
 `plugins/analyzr`, for interactive, non-pipeline skills
 ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.7, "S3b as delivered" in §8). Its
-version lives in its own `.claude-plugin/plugin.json` (0.1.6, M6 S6 step 2) and moves with
+version lives in its own `.claude-plugin/plugin.json` (0.1.7, M6 S6 step 4) and moves with
 every change of any plugin file: `RELEASES` in `tools/integrate/test/plugin.test.ts` pins a
 sha256 over the plugin's files per version, and the failing test prints the new hash. Its skills are unversioned (no
 `RELEASED` or `PLUGIN_RELEASES` row); the marketplace entry is pinned in
@@ -2200,7 +2208,7 @@ load it (`--plugin-dir plugins/analyzr` only). Codex reads the same `SKILL.md` b
 ([examples/agents/codex/README.md](../examples/agents/codex/README.md)). Since M6 S6 step 1 every
 `SKILL.md` of the plugin is generated from `tools/integrate/skills/` (**The skill texts** below):
 edit the source, never the `SKILL.md`. Since 0.1.6 it holds two skills, `integrate-landscape` and
-`interview-guide` (below).
+`interview-guide`, and since 0.1.7 three, with `interview-facts` (below).
 
 `/analyzr-integrate:integrate-landscape <export> [--workspace <dir>]` (`disable-model-invocation`,
 needs a shell and Node 24) turns a customer's BPMN 2.0 export into an import bundle
@@ -2300,9 +2308,29 @@ and `transcripts/`; its frontmatter with `allowed-tools` is byte-identical. `ana
 `analyzr-convert.mjs` are rebuilt with the shared strict YAML reader `src/yaml.ts`, their rendered
 bytes unchanged (`RENDER_OUTPUTS`).
 
+0.1.7 (M6 S6 step 4, [below](#m6-s6-step-4-2026-12-06); owner decision 31 (1), (3)) adds the skill
+`/analyzr-integrate:interview-facts [<file below transcripts/>] [--workspace <dir>]` with the
+bundled `transcript-prep.mjs` (S6 step 3's pre-processor: `guard`, `prep`, `scan`), the command
+`analyzr-interview.mjs facts` (`ANALYZR_INTERVIEW_VERSION` 0.2.0) and the as-told drafts of
+`analyzr-spec.mjs bundle` (**The interview facts and the as-told drafts** below), and its Desktop
+start prompt. The `transcripts/` rule of the other two skills also fences the prepared transcripts
+below `interviews/src-*/`, interview-guide's hand-over names interview-facts, and
+integrate-landscape's and `reference/analyzr-spec.md`'s sentences that as-told comes later are
+corrected; both keep their frontmatter with `allowed-tools` byte for byte. `reference/interviews.md`
+gains the transcript and facts parts. The extras of the release (M6 §8 "S6 step 4 as delivered"):
+`stripTrailingSlashes` and the trimmed `--expires` and `--min` parsers (CodeQL alerts 4, 5, 7, 11,
+13 to 17) and the 16 MiB cap of `questions answer --from` rebuild `analyzr.mjs` and
+`analyzr-read.mjs`; the linear `personalDataWarnings` rebuilds `analyzr-interview.mjs`; and
+`listExport` skips a workspace's `transcripts/` (R57), which rebuilds `normalize-bpmn.mjs`,
+`analyzr-spec.mjs` and `analyzr-convert.mjs` with their outputs unchanged and `inspect.mjs`,
+whose totals gain `transcripts` (the folders it left out unopened, 0 for an export).
+The marketplace description names all three skills.
+
 The scripts need Node 24 (`inspect`, `normalize-bpmn` and `analyzr-spec` no network;
 `analyzr-read` only analyzr on this machine; `analyzr-convert` below; `analyzr-interview` no
-network, environment or clock), never write into the export or into an analyzr checkout
+network, environment or clock; `transcript-prep` no network or clock, and it empties its
+environment before it starts), only `transcript-prep` opens anything below a workspace's
+`transcripts/` (the others skip it and refuse a path there without naming it, since 0.1.7), never write into the export or into an analyzr checkout
 (`src/guards.ts`, symbolic links resolved), print short JSON on stdout and exit 0, 1 when the work
 fails, 2 on a usage error (`--help` prints the usage); `analyzr.mjs` is analyzr's CLI
 ([above](#the-analyzr-cli)):
@@ -2310,9 +2338,9 @@ fails, 2 on a usage error (`--help` prints the usage); `analyzr.mjs` is analyzr'
 | Script | What it does |
 |---|---|
 | `inspect.mjs <export> [--summary]` | reads only: per file size, sha256, kind (`bpmn`, `xml`, `zip`, `ole2`, `pdf`, `image`, `text`, `binary`), encoding, XML root and namespaces, a BPMN summary, a zip listing and tool markers; `--summary` gives totals, tools, files per folder, archive-like folders and files, and the notable files. Pre-approved by the skill (since 0.1.3 together with `analyzr-read.mjs`) |
-| `normalize-bpmn.mjs file <in> <out>` | one file: bytes analyzr reads completely pass through (`derived.kind` `export`); otherwise UTF-16 and declared ISO-8859-1 or windows-1252 become UTF-8, unsafe, duplicate and missing ids are rewritten by M6 §3.4 rule 2 with every reference following, and bpmn-moddle writes the result (`converted`, `normalize-bpmn@0.1.0`); losses `id-rewritten`, `element-dropped`, `attribute-dropped`, `layout-missing`; a DOCTYPE is refused, the input may be up to 10 MB, the output at most 5 MB and 50,000 elements (written compact when indenting would exceed 5 MB) |
-| `normalize-bpmn.mjs plan <export> --workspace <dir> --system <s> …` | the model keys against `keymap.json`: known, moved, new, collisions, flags, absent; `--strip` and `--prefix` set the key rule (first import only), `--scope` or `--whole-system`, `--exclude` and `--no-exclude`, `--existing <models.json>` (the output of `analyzr models list --json` or `analyzr-read.mjs models`; since 0.1.3 also the model ids, which tell the older of two models), `--from-analyzr <external-ids.json>` (since 0.1.3: the output of `analyzr models external-ids --json` or `analyzr-read.mjs external-ids`; plans against the key map rebuilt from it, `rebuilt` in the output, below), `--reset` (refused with `--from-analyzr` while analyzr has models of the system); `--write` records the plan, with what it took from analyzr, after the consultant's yes and never removes an entry |
-| `normalize-bpmn.mjs bundle <export> --workspace <dir> --system <s> --out <dir> …` | the bundle in an empty folder: every model normalized at its key's path, `analyzr-import.json` and, with `--inventory`, `inventory.json`; refuses while a model has no confirmed key; exit 1 with `failed` entries (the bundle holds every other file) |
+| `normalize-bpmn.mjs file <in> <out>` | one file: bytes analyzr reads completely pass through (`derived.kind` `export`); otherwise UTF-16 and declared ISO-8859-1 or windows-1252 become UTF-8, unsafe, duplicate and missing ids are rewritten by M6 §3.4 rule 2 with every reference following, and bpmn-moddle writes the result (`converted`, `normalize-bpmn@0.1.0`); losses `id-rewritten`, `element-dropped`, `attribute-dropped`, `layout-missing`; a DOCTYPE is refused, the input may be up to 10 MB, the output at most 5 MB and 50,000 elements (written compact when indenting would exceed 5 MB); since round 3 of S6 step 4's review a render of `analyzr-spec` (`exporter="analyzr-spec"`, trimmed, any case) is refused (`spec-render`) |
+| `normalize-bpmn.mjs plan <export> --workspace <dir> --system <s> …` | the model keys against `keymap.json`: known, moved, new, collisions, flags, absent; `--strip` and `--prefix` set the key rule (first import only), `--scope` or `--whole-system`, `--exclude` and `--no-exclude`, `--existing <models.json>` (the output of `analyzr models list --json` or `analyzr-read.mjs models`; since 0.1.3 also the model ids, which tell the older of two models), `--from-analyzr <external-ids.json>` (since 0.1.3: the output of `analyzr models external-ids --json` or `analyzr-read.mjs external-ids`; plans against the key map rebuilt from it, `rebuilt` in the output, below), `--reset` (refused with `--from-analyzr` while analyzr has models of the system); `--write` records the plan, with what it took from analyzr, after the consultant's yes and never removes an entry; since round 3 of S6 step 4's review an `<export>` that lies in a workspace but not below the `exports/` of a workspace it lies in is refused by place (`PathGuardError`, exit 1, before anything is read), and an export holding a render of `analyzr-spec` with `spec-render` (as `bundle`) |
+| `normalize-bpmn.mjs bundle <export> --workspace <dir> --system <s> --out <dir> …` | the bundle in an empty folder: every model normalized at its key's path, `analyzr-import.json` and, with `--inventory`, `inventory.json`; refuses while a model has no confirmed key; exit 1 with `failed` entries (the bundle holds every other file); since round 3 of S6 step 4's review the `<export>`'s place and the renders of `analyzr-spec` are refused as in `plan` (`spec-render` names up to three files: specs are bundled with `analyzr-spec bundle`, which checks them against the prepared transcripts, so a render through `normalize-bpmn` would pass round those checks with `derived {kind: export}`) |
 | `normalize-bpmn.mjs inventory <catalog.csv> --name <column> --out <file> …` | a process catalog (CSV, UTF-8 or Windows-1252, `;`, `,` or tab) as `analyzr-inventory/1`, with only the named columns (`--id`, `--area`, `--external-id`) |
 | `analyzr-read.mjs models -p <project> --url <url> --json-out <file.models.json>` | since 0.1.3: every page of `GET …/projects/{p}/models` into the file, as `analyzr models list --json` prints it (`plan --existing` reads it) |
 | `analyzr-read.mjs external-ids -p <project> --url <url> [--system <s>] --json-out <file.external-ids.json>` | since 0.1.3: `GET …/projects/{p}/external-ids` into the file, as `analyzr models external-ids --json` prints it (`plan --from-analyzr` reads it) |
@@ -2321,6 +2349,8 @@ fails, 2 on a usage error (`--help` prints the usage); `analyzr.mjs` is analyzr'
 | `analyzr-convert.mjs convert <export> --converter <file> --sha256 <64 hex> --derived converted\|reconstructed …` | since 0.1.4 (M6 S3c step 2's entry): one converter the agent wrote, exactly the approved bytes, run twice in a sandboxed child Node into a new spec folder with its run record, as "`analyzr-convert`" below describes it; never pre-approved |
 | `analyzr-interview.mjs groups <questions file> --workspace <dir> [--include-agent]` | since 0.1.6 (M6 S6 step 2): the contact groups of the open questions in a file below `<workspace>/interviews/questions/` (the CLI's JSON list, the web's Markdown or CSV export), each with its `slug`, `label` and `count` of the questions a guide would ask, in the order of their first question with „Ohne Ansprechpartner“ last, `leftOut` (`informational`, `answered`, `technical`, `agent`, `proposal`) and `warnings`; reads nothing else, writes nothing; never pre-approved |
 | `analyzr-interview.mjs guide <questions file> --workspace <dir> --group <slug> … [--date <YYYY-MM-DD>] [--max <n>] [--include-agent] [--notes <file>] [--out <file.md>] [--replace]` | since 0.1.6: the German interview guide of the chosen groups (slugs only) in `interviews/guides/`, every question verbatim with its id in the file's order, and its record `<name>.guide.json` (`analyzr-guide/1`); the agent's notes file checked first (nothing written with `errors`); an existing guide kept unless `--replace`; as "The interview guide" below describes it; never pre-approved |
+| `analyzr-interview.mjs facts <facts file> --workspace <dir> [--replace]` | since 0.1.7 (M6 S6 step 4): checks the agent's facts file `interviews/facts/<name>.facts.yaml` (`analyzr-interview-facts/1`) against a clean scan record of its bytes, the guide's record and the prepared transcripts (every citation `src:<sourceId>#T<n>` a segment, not omitted; no contact data, mask token or 8 words in a row of any prepared transcript), then writes the interviewee's `interviews/sheets/<name>.md` („Zusammenfassung zum Gegenlesen“) and, with a guide, the answer sheet `interviews/answers/<name>.csv`, each printed with its sha256; exit 1 with `errors` (a field path and a code, never a value), nothing written; as "The interview facts and the as-told drafts" below describes it; never pre-approved |
+| `transcript-prep.mjs guard\|prep\|scan --workspace <dir> …` | since 0.1.7 (M6 S6 step 3's pre-processor, bundled in step 4; PR #22 documents it): `guard` creates `transcripts/` with the canary and the workspace's key and reports the deny rules of `.claude/settings.json`; `prep <file below transcripts/>` writes the prepared transcript `interviews/<sourceId>/` (segments `T1…Tn`, roles instead of speakers, names, contact data and long numbers masked; `prep.json`'s warnings name an entry of the role file, never a word: `part-short`, `part-common`, `part-shared`, `label-name-unclear` and, since round 11 of step 4's review, `plain-masked` for a name written without its diacritics replaced where it may be an ordinary word; the role file's options beside `role` are `names`, `parts: false` and, since round 11, `plain: false`, which replaces such a spelling only after a title or next to another part of the name); `scan <file or folder>…` looks for the role file's names in facts files and specs and writes `interviews/scans/<12 hex>.scan.json` when clean; the only script that opens anything below `transcripts/`; never pre-approved |
 | `analyzr.mjs <command>` | since 0.1.4 (M6 S3c step 4): analyzr's CLI bundled from `apps/cli/src/plugin-main.ts`, every command but `seed` and `mcp` ([The `analyzr` CLI](#the-analyzr-cli)); the consultant runs the import with it without a checkout, the skill only its read fallbacks and `import --dry-run` |
 
 `plan` and `bundle` write their complete result into the file `--json-out` names; `analyzr-read`'s
@@ -2410,6 +2440,74 @@ guide or its record written from the same questions file changes; `GUIDE_OUTPUTS
 `test/interview-guide.test.ts` pins the goldens' sha256 per version. `src/yaml.ts` is the shared
 strict YAML reader of `analyzr-spec`, `analyzr-convert` and `analyzr-interview`.
 
+Since plugin 0.1.7 (M6 S6 step 4) `ENTRIES` names eight scripts: `transcript-prep.mjs` from
+`src/cli/transcript-prep.ts` joins them (the built-ins crypto, fs, fs/promises, module, path and
+util; `yaml` and rolldown's helpers, so the notices still list 13 packages). Its drift checks: no
+zod, commander or bpmn-moddle; the contracts' linear `personalDataWarnings`, not a copy; its own
+regions without network or clock and with exactly one `process.env`, `seal()`'s `process.env =
+{}`, called before `main()`; `yaml`'s `LOG_TOKENS` and `LOG_STREAM` reads the only others, inert
+once sealed. Only it names `transcripts` as a path: `analyzr-interview.mjs`, `analyzr-read.mjs`
+and `analyzr.mjs` hold none, and `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-spec.mjs` and
+`analyzr-convert.mjs` exactly the two fence comparisons of `src/guards.ts` and `src/files.ts`
+(R57). A copy of each new bundle away from `node_modules` writes the goldens byte for byte:
+`transcript-prep.mjs` step 3's prepared transcripts (`PREP_OUTPUTS`), `analyzr-interview.mjs
+facts` the sheets and the CSV (`FACTS_OUTPUTS`), `analyzr-spec.mjs bundle` an as-told bundle, and
+their refusals and stderr equal the source's with no fixture name in them.
+`ANALYZR_INTERVIEW_VERSION` (0.2.0) moves with the guides and with the facts outputs;
+`FACTS_OUTPUTS` in `test/interview-facts.test.ts` pins them per version, and
+`GUIDE_OUTPUTS['0.2.0']` equals 0.1.0's.
+
+**Long arguments** (round 2 of S6 step 4's review, SEC-3b). What a script does with an argument
+before anything else costs time linear in the argument, so an agent cannot stall a run (a
+pre-approved `inspect.mjs` or `analyzr-read.mjs` above all) with a long path. The path guards of
+`src/guards.ts` walk down from the root: one `stat` per folder that exists and one more (the
+folders that exist are as many as the system lets a path be long), `realpath` only on that part,
+the missing rest appended as written, never split or joined again; `nearestFolder`
+(`checkoutOf`, `workspaceOf`) walks up only the existing part; `inTranscripts` asks each folder
+named `transcripts` whether it holds the workspace file before it looks up anything below it.
+A relative path is `path.resolve`d once before anything is joined to it (`path.join` of a long
+run of `..` is quadratic in Node): `readKeymap`, the exports of `workspaceOf`, the bundles' and
+the converter's output folders, the run record's converter copy, the manifests' paths and the
+walks of `findBpmnFiles` in the preview and in `apps/cli`. `parse` (every script but
+`analyzr.mjs`, which parses with commander, linear in both) refuses more than 1,000 arguments
+(`MAX_ARGS`) and a group of more than 16 short options (`MAX_SHORT_GROUP`) with exit 2 before
+Node's `parseArgs`, which is quadratic in both. `test/long-arguments.test.ts` runs every command
+of every bundled script with 65,000 missing folders, 43,000 steps up and 10,800 folders named
+`transcripts` at each place a path or value goes (Linux takes at most 128 KiB per argument), each
+run within 2 s beyond the script's start, and the guards in process with a mebibyte of path within
+5 s (since round 4 of S6 step 4's review about ten times what they take alone, read as the
+smaller of the wall time and the CPU time: the scripts report their own through `--import` of
+`CPU_REPORT` in `test/support.ts`; before, 500 ms of wall time and in process `stopwatch` alone).
+Round 3 adds `workspacesAbove` (every folder above a path holding `analyzr-workspace.json`,
+nearest first, walking up the existing part only), `workspaceProject` (the workspace file as the
+skills write it: a regular file of at most 1 MiB, JSON, `format` `analyzr-workspace/1` and a
+`project` with string `key` and `name`, else `null`) and `assertExportPlace` (an `<export>` in a
+workspace lies strictly below the `exports/` of one of the workspaces above it, so a copy of a
+workspace inside a customer's export stays an export); `assertSpecOutput` refuses a render below
+the `exports/` of every workspace above the target, not only the nearest one's. The in-process
+cases cover the three with a mebibyte of path. Since round 4 both ask `exportsPlace` once: one
+walk up the existing part of the path collects each folder's device and inode and the workspaces
+above it, and a workspace's `exports/` holds the path when its device and inode lie on that walk
+(for `assertExportPlace` strictly below, so not `exports/` itself) or, while `exports/` is
+missing, when the path lies below it as written; so a tree of nested workspace files costs one
+walk, not one per workspace (400 levels in process about 60 ms, 6 s before; `long-arguments.test.ts`
+pins it in process and through `normalize-bpmn plan`, `analyzr-spec render` and `bundle --out` and
+`analyzr-convert --json-out`). Since round 5 `lexicalBelow` (`src/pinned.ts`, the pinned walk of
+`analyzr-interview` and `transcript-prep`) walks the path's prefixes once with one `stat` each,
+and the first whose device and inode are the workspace's gives the rest as written (a link above
+the workspace resolved, none below it), not a `realpath` of every prefix (400 levels about 4 ms
+in process, 0.7 s before; `long-arguments.test.ts` pins it in process and through `scan` of ten
+files, `facts` and `prep`); `scan` resolves its two roots once, not per target, and since round 6
+each distinct folder of its targets once, with all of that folder's targets looked up and read in
+one walk (500 targets 1,000 levels deep about 0.5 s in process, a minute before); since round 7
+each folder from the deepest one above it already resolved (`resolvedBelow` in `src/guards.ts`, a
+lookup per folder between; 500 targets in the distinct folders of one chain at levels 1,401 to
+1,900 about 6 s through the script, 83 s before; targets in folders of distinct deep chains still
+pay a resolution each, at most `MAX_SCAN_FILES`). `foldedName`, the
+name the guards compare (the fence of `transcripts/`, the workspace file, prep's role file), folds
+with `src/fold.ts` since round 5, so a fullwidth `ｔｒａｎｓｃｒｉｐｔｓ/` is `transcripts/` too (wider than any file system,
+erring towards the protected name).
+
 **Guard.** integrate-landscape pre-approves only `inspect.mjs` and, since 0.1.3, `analyzr-read.mjs`
 (`allowed-tools:`
 `Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/inspect.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs *)`),
@@ -2440,7 +2538,11 @@ Since 0.1.4 `allowed-tools` is unchanged byte for byte (pinned), so `analyzr-spe
 one for `analyzr-convert.mjs`, and its confirmation 4 ends the turn in every permission mode.
 interview-guide (since 0.1.6) pre-approves nothing (no `allowed-tools`: `guide` writes files), so
 the CLI's read command, both `analyzr-interview.mjs` commands and every MCP tool call ask, each
-approved on its own.
+approved on its own. interview-facts (since 0.1.7) pre-approves nothing either: every
+`transcript-prep.mjs`, `analyzr-interview.mjs`, `analyzr-spec.mjs` and `analyzr-read.mjs` command
+asks (a test pins that no skill pre-approves `transcript-prep.mjs`); its read lock is the deny
+rules it writes with the consultant's „ja“ and the canary Read (**The skill `interview-facts`**
+below).
 
 **`analyzr-read.mjs`** (`src/analyzr.ts`, `src/preview.ts`, the entry `src/cli/analyzr-read.ts`)
 cannot import. `requestFor` builds exactly three requests, `GET …/projects/{p}/models?limit=200`
@@ -2574,8 +2676,13 @@ read once; a converter changed after the consultant's yes is refused. `--out` mu
 (the whole record) must lie outside it. There is no `--dry-run`. Exit 0, 1 when the run is refused
 or a model failed (the others are written), 2 on a usage error; the internal codes of a refused run
 (`ConvertError.code`, pinned by the tests; stderr carries only the message) are `workspace`,
-`export`, `converter`, `sha256`, `import`, `derived`, `out`, `copy`, `too-large`, `sandbox`,
-`timeout`, `out-of-memory`, `output-too-large`, `not-deterministic`, `converter-error` and `result`.
+`export`, `converter`, `sha256`, `import`, `derived`, `out`, `copy`, `too-large`, `spec-render`,
+`sandbox`, `timeout`, `out-of-memory`, `output-too-large`, `not-deterministic`, `converter-error`
+and `result`. `spec-render` (since round 4 of S6 step 4's review) refuses an export holding a BPMN
+file that `analyzr-spec` rendered (`exporter="analyzr-spec"`, trimmed, any case), before the
+converter runs or anything is written, with `normalize-bpmn`'s message naming up to three files and
+ending "never its renders with a converter": a render is no tool's export, and its spec folder is
+bundled with `analyzr-spec bundle`, which checks it against the prepared transcripts.
 The short JSON on stdout names the converter's id, sha256 and copy, the derivation, `reads` (files
 and zip entries the converter read, counted by the child), `counts` (`models`, `failed`,
 `duplicates`, `skipped`, `unread`, `zipRefused`, `symlinksSkipped`, `hiddenSkipped`), the summed
@@ -2664,7 +2771,16 @@ the converter and run it again into a new folder); `plan` and `bundle` refuse th
 (`run-record`) without `--workspace`, when the copy is missing, changed, a symbolic or hard link, or
 the id does not match the sha256, and when the record is no valid JSON or holds values `convert`
 never writes (an `llmModel` with control characters or over 120 characters, an untidy
-`systemVersion`). A spec the record does not list is one the agent wrote. These checks catch
+`systemVersion`). A spec the record does not list is one the agent wrote. Since round 2 of S6
+step 4's review `plan` and `bundle` with `--workspace` refuse a spec folder that lies in no
+workspace or in another one than `--workspace` (`workspace`: the nearest folder above the spec
+folder holding `analyzr-workspace.json`, compared with `--workspace` by device and inode, links
+followed, so a link to the same workspace is that workspace), so the run record's copy in
+`converters/` and the transcript checks always read the spec folder's own workspace. Since round 3
+they also refuse (`workspace`) a workspace inside another one (any folder above `--workspace`
+holding `analyzr-workspace.json`, `workspacesAbove`) and a workspace file that is not the one the
+skills write (`workspaceProject`: `analyzr-workspace/1` with the project's `key` and `name`), so an
+empty `{}` in `specs/` makes no workspace of its own. These checks catch
 mistakes, not forgery: an agent could write a record too, so the skill's rule that only the scripts
 write specs and bundles and the preview's stop on modelled files and calls stay the guard.
 
@@ -2680,8 +2796,8 @@ off-page hyperlink row and the styled AML texts are assumptions, to verify with 
 **The skill texts** (M6 S6 step 1, [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.7
 "Skill texts" and §8 "S6 steps 1–2 as delivered", [below](#m6-s6-steps-12-2026-10-28);
 `scripts/texts.ts`) are generated: `renderTexts(repoRoot)`, called by `build()`, renders the
-sources of each skill in `tools/integrate/skills/<skill>/` (integrate-landscape and
-interview-guide; interview-facts follows with S6 step 4):
+sources of each skill in `tools/integrate/skills/<skill>/` (integrate-landscape,
+interview-guide and, since S6 step 4, interview-facts):
 
 | Source | Generated file |
 |---|---|
@@ -2689,8 +2805,11 @@ interview-guide; interview-facts follows with S6 step 4):
 | `start-prompt.de.src.md` (German, optional) | `examples/agents/claude-desktop/start-prompt-<skill>.de.md` |
 | `_shared/<name>.md` | nothing of its own: included where a source names it |
 
-The fragments are `transcripts-rule` (in both skills), `interview-ground-rules` and
-`mcp-read-tools` (interview-guide) and `connector.de` and `rules.de` (both start prompts);
+The fragments are `transcripts-rule` (integrate-landscape and interview-guide; since S6 step 4 it
+also fences the prepared transcripts below `interviews/src-*/`), `transcripts-rule-prep`
+(interview-facts: the same rule with exactly two exceptions, the canary Read and `prep` with the
+file the consultant names), `interview-ground-rules` and `mcp-read-tools` (interview-guide and
+interview-facts) and `connector.de` and `rules.de` (the start prompts);
 `REQUIRED_FRAGMENTS` names where each must appear, and `test/texts.test.ts` finds the rendered
 fragment there word for word. A line `{{> _shared/<name>}}` includes a fragment (one level deep,
 every line of it indented like the include line); `{{text:<id>}}` inserts a German constant of
@@ -2707,7 +2826,7 @@ generated or one of the three hand-written ones (`start-prompt.de.md`,
 („Für den Kunden exportieren …“, „Zum Lesen (Markdown)“, „Zum Ausfüllen (CSV)“, „Antworten aus CSV
 übernehmen …“) and the Markdown export's markers are constants of `src/interview/texts.ts`, tested
 against `customer-export-dialog.tsx`, `project-open-questions-page.tsx`, `answer-sheet-dialog.tsx`,
-the server's `export.ts` and `model.ts`. The two start prompts begin „Nutze nur den Connector
+the server's `export.ts` and `model.ts`. The start prompts (three since S6 step 4) begin „Nutze nur den Connector
 `analyzr-lesen`.“ (a read-only connector of its own, set up in
 [examples/agents/claude-desktop/README.md](../examples/agents/claude-desktop/README.md)
 "Interviews and pictures") and name only `list_processes`, `get_process` and
@@ -2773,9 +2892,18 @@ node $I guide "$Q" --workspace "$WS" --group organisationseinheit-lager \
   Bereich“) and `questions` by id with `landscape` (300 characters, „Was die Landkarte schon
   sagt“) and `followUps` (3 of 200, „Nachfragen“). Errors, with nothing written and exit 1: an
   unknown key, an id not among the chosen groups' questions (checked before `--max`), a text
-  empty, too long or with a line break, too many items, a question id in a text, personal data, a
-  YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
+  empty, too long or with a line break, too many items, a question id in a text, personal data
+  (since round 4 of S6 step 4's review also with an invisible character inside, since round 5 also
+  in fullwidth or other compatibility forms, since round 6 also with a dash, slash or blank the
+  shared check does not take, such as `0171‑1234567`), a YAML tag, anchor or alias, and a file too large or not UTF-8; the warning `address-form` for
   „Sie“ or „Ihnen“ anywhere and „Ihr…“ inside a sentence (the guide says „du“, decision 31 (2)).
+  Since round 10 of S6 step 4's review, beside prepared transcripts (a guide after an interview)
+  the notes are checked like facts: one record of a clean `transcript-prep.mjs scan` of the
+  notes file's current bytes and of `analyzr-workspace.json` (the scan of a notes file reads the
+  project's name with it; `not-scanned`), every note and the project's name in the closed
+  alphabet (`notes-character`, the guide writes the closed text), no mask token and no 8 words of
+  any prepared transcript (`mask-token`, `excerpt`; each note alone and a question's landscape
+  and follow-ups, and the known processes, as the guide writes them in a row).
 - **Fixtures** (`test/fixtures/interview/`, synthetic: invented warehouse and shipping questions of
   `nordwind-handel`, no names of people): the questions as `analyzr questions list --format json`
   writes them (validated against the contracts' `OpenQuestion`), the Markdown and the CSV the
@@ -2806,7 +2934,217 @@ that name; the skill names only `list_processes`, `get_process`, `which_processe
 `analyzr`, whose token may be an analysis run's. It never writes to analyzr (no `questions
 answer|outside|link|place|amend`, no `claim_*`, `propose_*`, `submit_*`, `release_*`, `withdraw_*`
 or `decide_*`), never reads the owner key or a token, and never opens, lists or searches
-`transcripts/`.
+`transcripts/` (since 0.1.7 nor the prepared transcripts below `interviews/src-*/`).
+
+**The interview facts and the as-told drafts** (M6 S6 step 4, [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md)
+§5 items 3 and 4 and §8 "S6 step 4 as delivered", owner decision 31 (1), (3),
+[below](#m6-s6-step-4-2026-12-06); `src/interview/`: the facts file `facts.ts`, the readers of the
+prepared transcripts and scan records `sources.ts`, the leak checks `leaks.ts`, the sheet
+`sheet.ts` and the answer sheet `answers-csv.ts`; `src/spec/as-told.ts`; the pinned walk
+`src/pinned.ts`; the leaf `src/transcript/format.ts`) turn one interview into checked outputs.
+Since plugin 0.1.7 they are bundled into `analyzr-interview.mjs` and `analyzr-spec.mjs`, which the
+skill `interview-facts` runs after `transcript-prep.mjs` (S6 step 3, bundled since 0.1.7); the
+examples run them from source (`$WS` the workspace, the transcript and `roles.yaml` below
+`$WS/transcripts/`):
+
+```
+P=tools/integrate/src/cli/transcript-prep.ts
+I=tools/integrate/src/cli/analyzr-interview.ts
+S=tools/integrate/src/cli/analyzr-spec.ts
+node $P guard --workspace "$WS"
+node $P prep "$WS/transcripts/2026-10-27-lager.vtt" --workspace "$WS"
+# the agent writes $WS/interviews/facts/2026-10-27-lagerleitung.facts.yaml
+node $P scan --workspace "$WS" "$WS/interviews/facts/2026-10-27-lagerleitung.facts.yaml"
+node $I facts "$WS/interviews/facts/2026-10-27-lagerleitung.facts.yaml" --workspace "$WS"
+# optional: the agent writes as-told specs into $WS/specs/2026-10-27-interview/
+node $P scan --workspace "$WS" "$WS/specs/2026-10-27-interview"
+node $S plan "$WS/specs/2026-10-27-interview" --workspace "$WS" --system interview --prefix interview --write
+node $S bundle "$WS/specs/2026-10-27-interview" --workspace "$WS" --system interview \
+  --out "$WS/bundles/2026-10-27-interview"
+```
+
+- **Facts file** (`interviews/facts/<name>.facts.yaml`, directly in that folder;
+  `analyzr-interview-facts/1`): `date`, `interviewee` (a role), `guide` (optional, a guide's name
+  in `interviews/guides/`), `sources` (exactly the source ids cited), `processes` with `name`,
+  `trigger`, `steps` (`role`), `outcomes`, `handovers` (`from`, `to`), `systems`, `open` and
+  `contradictions` (`landscape`: a model key, optionally `#<element id>`), and `answers` (`id`
+  `q-<16 hex>`); every entry with `cites`, 1 to 20 citations `src:<sourceId>#T<n>` of a source id
+  `transcript-prep` writes. Read with the shared strict YAML reader without parser messages, every
+  key known, every text on one line in the closed alphabet (`src/alphabet.ts`, since round 7 of the
+  review: ASCII printable, the letters with diacritics of Latin-1 and Latin Extended-A but `Æ æ Œ
+  œ Ĳ ĳ ŉ Ð ð Ø ø Þ þ ı ĸ ſ Ŀ ŀ Ŋ ŋ`, `ẞ`, and `„ “ ” ‚ ‘ ’ « » ‹ › – — … · ° € §`; kept as
+  `map(NFC(text))`, the map writing every space separator as a space and U+2010, U+2011, U+2012,
+  U+2212 as `-`; anything else, a line break or control included, is `character` with its
+  position and code point, never the text around it); at most 1 MiB, 50 processes, 100
+  entries a list, 1,000 answers, 50 sources, 500 characters a text, 200 a name, 80 a role, 2,000 an
+  answer. A problem is a field path and a code (`facts-format`, `facts-key`, `facts-type`,
+  `facts-missing`, `facts-empty`, `facts-too-long`, `facts-too-many`, `character`,
+  `facts-duplicate`, `facts-question-id`, `facts-landscape`, `facts-date`, `facts-guide`,
+  `citation-invalid`, `answer-too-long`, `answers-without-guide`, …), never a value or an unknown
+  key. An example is in `reference/interviews.md`, which a test reads.
+- **Checks of `facts`**, in this order, all before anything is written: a record of a clean
+  `scan` listing the file's path and current sha256 (`not-scanned`; `scannedFor` accepts only a
+  record `interviews/scans/<12 hex>.scan.json` named by its content's sha256, of the current
+  `TRANSCRIPT_PREP_VERSION` and naming the role file it was scanned against by `roles`, the
+  HMAC-SHA256 of its text under the workspace's key: `prep` and `scan` delete the records of
+  another role file, all of them while the role file is missing or fails its check (`roles-missing`,
+  `roles-invalid` and the other refusals of reading it, since round 3 of the review), and `scan`
+  every record listing a file it now finds unclean, so a name listed after a scan never passes on
+  that record; since round 8 of the review also of `analyzr-workspace.json`'s current bytes, whose
+  project's name the sheet writes and the scan of a facts file scans: `project.name`
+  `not-scanned`; since round 9 one record listing both the file and the guide's record, which the
+  scan of a facts file scans too: `guide` `not-scanned`); the file; the guide's record
+  (`guide-not-found`, `guide-invalid`, `guide-other-project`) and every answer id among its
+  questions (`unknown-question`); since round 9 the record's strings the sheet and the CSV write
+  for the answered questions (`kindLabel`, `text`, `detail`, `subjectLabel`, `contact`), closed
+  (`guide.questions[<id>].<field>` `character`) and checked like a text below; every
+  citation against `interviews/<sourceId>/transcript.json` and `prep.json` (format
+  `analyzr-transcript/1`, the folder's id, no link, read through the pinned walk:
+  `unknown-source`, `source-invalid`, `unknown-segment`, `omitted-segment`), `sources` equal to the
+  sources cited (`unlisted-source`, `uncited-source`); and every text against every prepared
+  transcript of the workspace, cited or not, each text as written (since round 7 of the review the
+  checks read exactly the closed text the sheet and the CSV write; since round 8 also the project's
+  name, `project.name`, closed like a text, and the file's name, `(file name)`, its `-` and `_` as
+  spaces): contact data (`contact-data`,
+  the contracts' `personalDataWarnings` over the text, its blanks as one space, its en and em dash
+  as `-`, and every dash, slash and middle dot as a space, so `0171‑1234567` (written `-`),
+  `089 /12345678` and `0171·1234567` are found; and, since round 7, every sub-run of a candidate's
+  digit groups that starts and ends at a group, at most 17 digits, so `Tor 2 0171 1234567` is
+  found and `1 000 000` is not; since round 8 without the shared check's id-label exemption, and in
+  closed readings of what people type: `. _ ' : , ;` and brackets between or before digit groups,
+  `(at)`, `[at]`, ` at `, ` @ `, `[dot]` and the blanks around `@` or before a domain's dot for an
+  e-mail address, dots in an IBAN; since round 9 every run between digit groups without a letter,
+  a digit or `+` (`0171 / 1234567`) and `@` or `.` wrapped in quotes, dashes or underscores, `ät`
+  and ` punkt `), the fixed mask tokens and each source's own (`mask-token`, in the
+  folded text, the blanks inside the brackets trimmed: `[ Person ]`, `[GROẞKUNDEN]`; since round 8 by
+  the bracketed run's letters and digits alone: `[Per-son]`, `[Per son]`), and 8 or
+  more words in a row of a transcript that are not omitted (`excerpt`; both sides compared by
+  `compared` in `leaks.ts`: first the fold of open text, `src/fold.ts`, for the transcript's side
+  (rounds 4 to 6: the default-ignorable code points, controls and enclosing marks dropped and, in
+  a segment holding one, also read as a space; NFKC; the closed table `LOOKALIKES`; a full case
+  fold; linear by the Stream-Safe Text Format; a closed text keeps its words), then `plainFold` of
+  `src/alphabet.ts`: lower
+  case, every letter without its diacritics (`ẞ`, `ß` as `ss`, `Ł` as `l`) and `ae`, `oe`, `ue` as
+  `a`, `o`, `u`, so „Müller“, „Mueller“ and „MÜLLER“ compare alike; punctuation dropped, and a word
+  starts with a letter or a digit; since round 9 of the review both sides are compared as
+  letter-and-digit streams instead (`streamChars` in `leaks.ts`, one code point at a time: what
+  is no letter or digit dropped, every letter unaccented, every `e` dropped, a character equal to
+  the one before written once), so a split, a join, a hyphen, a bracket or a digit grouping never
+  hides a run: a run of 8 words is a hit when an agent's stream holds the run's stream without its
+  first character, at least 8 characters (`MIN_EXCERPT_CHARS`), found through a suffix automaton
+  over the agent's streams (`automaton.ts`) that each transcript's stream walks once;
+  `text-fold.test.ts` checks the fold over every code point; square brackets are punctuation in
+  the agent's text, while a segment drops only its own mask tokens, and only in ASCII brackets
+  (so „［Person］“ in a segment stays words), so a bracketed excerpt or a copy of a bracketed
+  remark is found; since round 3 of the review a transcript's segments are read as one stream in
+  their order, broken only by an omitted segment, so a run across the pieces of a split turn or
+  two paragraphs of minutes is found too; linear in the words however often a run repeats; the
+  problem names the segment `src-…#T<n>` where the run starts only of a source the file cites,
+  never the words). Since round 3 the texts the sheet writes in a row are also read as the sheet
+  joins them (`sheetStreams` in `sheet.ts`): per step its role and text, per handover `<from> an
+  <to> <text>`, and the items of each list one after the other, with the fixed words the sheet
+  writes between them; a heading, the project's name or a guide's question breaks the run, so a
+  question read out in the conversation never refuses its answer. A run is named by the path of
+  the first of the agent's texts it touches; since round 9 contact data and mask tokens are also
+  read over each such stream joined, named under its first text when no text holds them alone. With `--replace`, an
+  answer sheet of an earlier run that the facts no longer give is removed (`removed`). It never reads `transcripts/`, `roles.yaml` or the key, so no
+  refusal can confirm a guessed name; parse errors are caught and never quoted.
+- **Outputs**: `interviews/sheets/<name>.md` and, with `guide`, `interviews/answers/<name>.csv`,
+  never over an existing file without `--replace` and never through a link; stdout names both
+  (relative to the workspace) with their sha256. The sheet: „Zusammenfassung zum Gegenlesen“, the
+  conversation's day and the role, a German request to correct („du“), per process „Auslöser“,
+  „Schritte“ (with the role), „Ergebnisse“, „Übergaben“, „Systeme“ and „Offene Punkte“, then „Deine
+  Antworten auf unsere Fragen“ with the guide's question; no citation, id or contradiction, every
+  text through the server's `escapeMarkdown`. The CSV: the server's `renderOpenQuestionsCsv` of the
+  same rows byte for byte (`id;Art;Frage;Ansprechpartner;Antwort`, BOM, `;`, CRLF, `protectCell`),
+  one row per answer in the guide's order, the answer as the server stores it; the web's
+  „Antworten aus CSV übernehmen …“ and `analyzr questions answer -p <key> --from <csv> [--dry-run]`
+  read it. `FACTS_OUTPUTS['0.2.0']` pins the goldens in `test/fixtures/interview/facts/`
+  (`ANALYZR_UPDATE_GOLDEN=1 pnpm --filter @analyzr/integrate test interview-facts` rewrites them).
+- **As-told drafts** (`analyzr-spec plan` and `bundle` on a folder of specs with `derived.kind`
+  `as-told`): one draft per process, `source.externalPath` its name alone, so its key is
+  `interview/<process>` in the system `interview` (`--prefix interview` on the system's first plan;
+  `plan` refuses a folder that mixes as-told and other specs, another system or another key, and
+  any spec that is not as-told in the system `interview` or at a key `interview/…`:
+  `not-as-told`). A
+  later interview of the same process updates that draft: `plan` flags `replaces-known-model` on
+  its key, and the other interviews' drafts are `absent`, not missing. `bundle` refuses unless
+  every check holds, each problem `<spec>: <path>: <code> (<hint>)` without a value: `mixed`,
+  `system`, `key`, `workspace`, `external-id` (no `source.externalId` or `url`), `llm-model`,
+  `from-empty`, `from-id`, `unknown-source`, `not-scanned` (a clean scan of the draft's current
+  bytes), `keys-not-scanned` (since round 9: a record listing `keymap.json#<system>` at the
+  system's current digest, `keymapSystemValueDigest` of `scan-record.ts`, which the scan of the
+  spec folder writes for the systems whose last plan was that folder, after reading their slug,
+  keys and scope for names), `option` (since round 8: no `--scope`, `--strip` or `--exclude`, given or stored for the
+  system, and no `--inventory`), `character` (every string in the closed alphabet of `facts`, line breaks only in a
+  documentation or a note), `text-truncated` (since round 7 of the review an error, not a loss: a
+  label over 200, a documentation over 2,000, a note over 500 characters), `contact-data`,
+  `mask-token`, `excerpt` (against every prepared transcript, read across its segments as in
+  `facts`; the segment where the run starts named only when the draft's `from` names its source),
+  `not-as-told` and `source-unreadable`; since round 8 the excerpt check also reads the strings a
+  reader reads in a row (`draftStreams`: a process's or node's name and documentation, each flow's
+  chain of labels in flow order, a message flow with its ends; since round 9 as `render.ts` draws
+  them, a call by its target, a process by its pool, a lane with its first node, a data
+  association, a message or signal with its event, and contact data and mask tokens over each
+  stream joined), and since round 9 every key the manifest writes (`key[<spec>]`). The checks read each string as the
+  bundle writes it: a label through `cleanLine`, a documentation through `cleanBlock`, a note as
+  the report's line, every other string as closed; and every id of its BPMN (`renderedIds` of
+  `spec/ids.ts`, `_` and `.` read as spaces), since a flow's id joins its ends' sources
+  (`Flow_<from>_<to>`) and a long id is cut. The bundle renders each draft as checked (`closedSpec`: every string `map(NFC(…))`).
+  Every other spec the agent wrote (no `recorded`, so not a converter's) is compared with the
+  prepared transcripts too, when the workspace holds any: `transcript-leak` with `character`,
+  `text-truncated`, `mask-token` and `excerpt` (since round 8 also for the system's words and the
+  scope the manifest names, `--system` and `--scope[i]`, and for their contact data; since round 9
+  also for the keys, with `not-scanned` for each such spec and `keys-not-scanned`, and a
+  converter's code read for excerpts and for mask tokens written exactly, its output unchecked;
+  since round 10 every key the manifest writes, a converter's specs' too, and `keys-not-scanned`
+  also for a folder of a converter's specs alone, whose scan leaves the specs its run record
+  lists at their sha256 to the record, neither read nor listed),
+  and the bundle writes it as checked; contact data in a picture's spec stays the consultant's to judge, and without prepared transcripts a
+  picture's spec is bundled as in 0.1.6 (cut texts a loss). The manifest declares `derived {kind: as-told, converter: null, llmModel,
+  from}`; stdout adds `counts.asTold` and `manifestSha256` (the sha256 of `analyzr-import.json`,
+  which pins each file's sha256, so the preview reports a draft changed since `bundle` as
+  `manifest-sha-mismatch`). The server gives the imported model the trust `{class: derived,
+  reasons: [no-engine, as-told]}`; the renderer is unchanged (`ANALYZR_SPEC_VERSION` 0.1.0, no
+  `calledElement`).
+- **Fixtures** (synthetic, invented names only, never from a customer or the holdout): the
+  transcripts and prepared goldens of step 3 (`test/fixtures/transcript/`), two facts files with
+  their golden sheets and CSV (`test/fixtures/interview/facts/`), and as-told drafts built by
+  `test/as-told-support.ts` (`asToldSpec`, `asToldWorkspace`).
+
+**The skill `interview-facts`** (`/analyzr-integrate:interview-facts [<file below transcripts/>]
+[--workspace <dir>]`, `disable-model-invocation: true`, no `allowed-tools`, since 0.1.7) runs the
+commands above, each approved on its own. Step 0 opens the workspace and sets up the read lock:
+`transcript-prep.mjs guard`; unless its `denyRule` and `editDenyRule` are `present` and the rules
+are in place, one question, then, after the consultant's „ja“, the `permissions.deny` rules in the
+workspace's `.claude/settings.json` (other entries kept): `Read`, `Edit` and `Write` of
+`./transcripts/**`, and `Edit` and `Write` of `./interviews/src-*/**`, `./interviews/scans/**`,
+`./interviews/sheets/**`, `./interviews/answers/**`, `./interviews/guides/*.guide.json`,
+`./interviews/questions/**` (since round 9), `./specs/**/analyzr-specs.json` and
+`./converters/adhoc-*.js` (since round 10) and `./bundles/**`; then exactly one Read of the canary `transcripts/.analyzr-guard`, which must be
+refused (if it is not, the skill stops and asks the consultant to start Claude Code in the
+workspace). These rule spellings follow Claude Code's settings; they were not tried in a live
+session ([HANDOFF.md](HANDOFF.md) §8). Step 1 runs `prep` on the file the consultant names (the
+agent never lists `transcripts/`; unmapped speakers go to `roles.yaml` first). Step 2 asks one
+question and ends the turn before any Read: whether the consultant read the prepared
+`interviews/<sourceId>/transcript.md`, added missing names or omitted segments and ran `prep`
+again, and whether the interviewee agreed to an evaluation with an AI assistant (decision 31
+(3)). Then the agent reads that `transcript.md` only (never `transcript.json` or `prep.json`),
+optionally the landscape over `analyzr-lesen` (step 3), writes the facts file in its own words
+with citations (step 4) and runs `scan` and `facts` until both pass (step 5; a scan finding names
+no word, so the consultant checks the file). Step 6 (optional, after a yes) writes one draft per
+process, merging an earlier interview's draft, then `validate`, `plan` (the keys confirmed),
+`plan --write`, `scan` (since round 9 after `plan --write`: it reads the keys that wrote),
+`bundle` into a new folder and `analyzr-read.mjs preview`. Step 7 hands
+over: the sheet first, with its sha256, to the interviewee unchanged; only after their
+confirmation or correction the answers CSV with its sha256 and the bundle with its
+`manifestSha256`, which the consultant imports (the web's dialog or the CLI's dry run first).
+The skill never runs `questions answer` or an import, never edits a file a script wrote, never
+reads the owner key or a token, and uses only the read-only MCP tools of `analyzr-lesen`. Its
+Desktop start prompt `start-prompt-interview-facts.de.md` is sent without an attachment, asks
+first, takes only a prepared transcript (first line `<!-- analyzr-transcript/1 · `) and answers
+with the facts YAML, which the consultant saves and checks with `scan` and `facts`
+([examples/agents/claude-desktop/README.md](../examples/agents/claude-desktop/README.md)).
 
 ### Open questions (M6 S4)
 
@@ -4053,8 +4391,13 @@ TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.71 suppo
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
-than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` via
-`overrides`. A version pinned on purpose before it is a day old goes under
+than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` and,
+since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
+GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and the copy
+`eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
+schema-model 0.7 and renderer 0.11, [PR #25 fix(deps): npm minor and patch updates (Dependabot #15
+without bundled packages)](https://github.com/Miragon/analyzr/pull/25)), and the server's `hono`
+and `@hono/node-server`. A version pinned on purpose before it is a day old goes under
 `minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add <name>@<version>` adds the entry
 itself; today there is none); the entry is harmless once the release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may report "Already up
 to date"; touching `package.json` makes it re-resolve. `apps/server/test/unit/runtime-pins.test.ts`
@@ -5944,6 +6287,157 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   Ansprechpartner“ last, the CSV asking as many; the guide of the largest other group from the JSON
   and the Markdown (equal, every id once, in analyzr's order) and of the CSV's first group (every id
   once, all from the list); two groups in the list's order; a label refused with exit 2; D1).
+- M6 S6 step 4 "the fact sheet and the as-told drafts" (plugin 0.1.7): `tools/integrate/test`
+  (1,019 tests after round 9 of the review, 991 after round 8, 971 after round 7, 940 after round 6, 923 after round 5, 903 after round 4, 889 after round 3, 875 after round 2, 861 with the review fixes, 842 at the release commit,
+  747 before at step 3's head; 41 files) `interview-sources.test.ts` (new:
+  `parseCitation` on own source ids only, `readPrepared` and `scannedFor` with every refusal, a
+  forged, renamed or stale scan record, a linked `interviews/<id>`, a `transcripts/` with mode 000
+  and a pipe never touched, the excerpt, token and contact-data checks naming a path and a segment
+  only, the fixture names swept from every message, and a D7 guard over the modules' sources),
+  `interview-facts.test.ts` (new: the goldens and `FACTS_OUTPUTS`, `GUIDE_OUTPUTS['0.2.0']` equal
+  to 0.1.0's, the CSV byte-equal to the server's `renderOpenQuestionsCsv` and read back by
+  `readAnswerSheet`, formula cells, 2,000 characters, every refusal of the reader and the checks,
+  `answers-without-guide`, a nested facts folder, `--replace`, the script from source, nothing
+  echoed), `spec-as-told.test.ts` (new: the as-told checks on the facts check's own modules,
+  `guards.ts` naming the folder once), `interview-facts-skill.test.ts` (new, on the rendered
+  texts: step 0's guard, the consent before the rules, exactly one canary Read, the question that
+  ends the turn before any Read, the command lines without prefix, redirect or chaining, only
+  `mcp__analyzr-lesen__` read tools, never `questions answer` or an import, the hand-over with the
+  sheet first and the sha256s, the Desktop prompt's placeholders and its attachment rule),
+  `export-transcripts.test.ts` (new, X-C: `inspect`, `inspect --summary`, `analyzr-spec
+  validate`, `normalize-bpmn plan` and a converter run on a workspace whose `transcripts/` holds a
+  mode-000 file and a FIFO, also as `Transcripts` and in NFD: no path, name or sha256 of it in any
+  output, a direct target refused without echo), `spec-bundle.test.ts` (the refusal of as-told
+  flipped to its checks, one negative per check, the manifest parsed by `ImportManifest`, two
+  interview folders: the second updates its draft, `from` listing both sources, the converted and
+  reconstructed bundles unchanged), `texts.test.ts` (`transcripts-rule-prep` with exactly its two
+  exceptions, the fence of `interviews/src-*/` in every skill), `transcript-prep.test.ts` (the
+  imports of the moved fence), `drift.test.ts` (`transcript-prep.mjs`'s built-ins and packages,
+  `seal()`'s one `process.env`, no network or clock; `analyzr-spec.mjs` without network,
+  environment or clock; only `transcript-prep.mjs` naming `transcripts` as a path, the four
+  export listers only the fence; the trailing slashes stripped in one backward scan; the copied
+  `transcript-prep.mjs`, `analyzr-interview.mjs facts` and `analyzr-spec.mjs bundle` writing their
+  goldens and refusing alike with the source, with no fixture name in their stdout or stderr),
+  `plugin.test.ts` (the files, the 0.1.7 row) and `analyzr-read.test.ts` (the key file path's
+  trailing slashes in linear time); `packages/contracts/test` (204, 180 before)
+  `answers.test.ts` (the linear `personalDataWarnings` against the old check as the oracle over the
+  fixtures, every string of up to four tokens and 20,000 seeded random ones, a mebibyte of
+  addresses in time; the 16 MiB file cap's relation to the body cap), `paths.test.ts` and
+  `contracts.test.ts` (`stripTrailingSlashes` against the old regexes, 100,000 slashes in time);
+  `packages/client/test` (6, 4 before) the base URL's trailing slashes;
+  `apps/web/test` (669, unchanged) `limits.test.ts` (the shared file cap);
+  `apps/cli/test` (347 tests, 330 before, plus 7 skipped) `unit/core-program.test.ts`,
+  `token.test.ts`, `rules.test.ts` and `import.test.ts` (the trailing slashes, `--expires` and
+  `--min` in linear time with the same captures), `unit/questions-answer.test.ts` (a sparse file
+  one byte over the 16 MiB cap refused before the read, one at the cap read) and
+  `e2e/cli.e2e.test.ts` (new: "the integrate plugin's interview-facts path against the server"
+  with five tests: the read lock the skill writes and the bundled `transcript-prep.mjs` preparing
+  a Teams VTT and the consultant's minutes; D3: `scan` and `facts` on a facts file answering the
+  ids of a guide written from the seeded project's real questions, the sheet and CSV with their
+  sha256, the CSV read back by `readAnswerSheet`, its dry run through the bundled `analyzr.mjs`
+  recording every row with nothing stored; `not-scanned` and `unknown-segment` with nothing
+  written; D4: two interview folders planned to `interview/<process>`, bundled as-told with
+  `manifestSha256` equal to the manifest's bytes, previewed by `analyzr-read.mjs` and imported as
+  `{class: derived, reasons: [no-engine, as-told]}`, the second interview flagged
+  `replaces-known-model`, its preview and import revising the one draft with `from` listing both
+  sources; and no fixture name, contact data or line of 6 words of a fixture in any script
+  output, and none of 8 in the sheet, the CSV or the bundle). The review fixes add 19 integrate
+  tests, each failing (or not finishing in a minute) on the reviewed code: bracketed excerpts in
+  facts, answers, minutes and drafts; the excerpt check, `foldedName` (in process and through
+  `inspect` and `analyzr-spec validate`), `oneLine` and the guide record in time; the scan record's
+  `roles` and its deletion by `scan` and `prep` after a name is listed, seen by `facts` and
+  `bundle`; `not-as-told` in `plan` and `bundle`; `transcript-leak` on a reconstructed spec;
+  the records read once for 60 drafts; `removed` after `--replace`; the facts file name's message;
+  and the skill's and prompt's new sentences (M6 §8 "The review fixes"). Round 2 of the review
+  adds 14, each failing (or not finishing) on the round-1 code: `long-arguments.test.ts` (new: the
+  bundled scripts with long arguments and too many arguments or short options, the guards in
+  process with a mebibyte, what a real path means), the cited source's segment named first (the
+  excerpt check's unit tests with its time, the two-notes facts case, two as-told drafts), the
+  spec folder outside `--workspace` in `plan` and `bundle` (library and entry), and
+  integrate-landscape's refusal codes (M6 §8 "Round 2 of the review"). Round 3 adds 14, each
+  failing on the round-2 code but the time pin over many short segments: the excerpt check across segments (unit tests,
+  facts and as-told bundles) and over the texts the sheet joins (`sheetStreams`), the renders of
+  `analyzr-spec` and an export outside `exports/` refused by `normalize-bpmn` (`file`, `plan`,
+  `bundle`) and no render below the `exports/` of a workspace further up, a nested or foreign
+  workspace file in `plan` and `bundle`, every scan record deleted while the role file fails its
+  check (`scan`, `prep`, then `facts`), and the skill's two sentences; the linear-time tests in
+  `interview-sources.test.ts`, `interview-facts.test.ts`, `analyzr-read.test.ts` and
+  `export-transcripts.test.ts` take the fastest of up to three tries, and every in-process pin of
+  them and of `long-arguments.test.ts` reads `stopwatch` (`test/support.ts`: the smaller of the
+  wall time and the process's CPU time, so a run waiting for a core under the other suites' load
+  fails nothing; M6 §8 "Round 3 of the review"). Round 4 adds 13 tests and splits one, each new
+  one failing on the round-3 code but the one of `exports/` as a link or missing, which pins the
+  meaning the guards keep: the excerpt check folding both sides alike (an emoji's selector or
+  keycap left out, an invisible mark or Hangul filler in the agent's words, a stray mark, a mask
+  token so marked: unit tests, facts and as-told bundles, a picture's spec), contact data with an
+  invisible character inside (also in the facts and the guide's notes, as cases of existing
+  tests), the scan's name check with a Hangul filler, the export and output guards over 400
+  nested workspace files (in process and through the scripts, by time), `analyzr-convert`
+  refusing a render (`spec-render`) and the skill's sentence; every linear pin allows about ten
+  times what it takes alone (`within` in `support.ts`, the scripts' own CPU time through
+  `CPU_REPORT`), and the as-told bundle's scan records are counted, read once for 60 drafts,
+  instead of timed alone (M6 §8 "Round 4 of the review"). Round 5 adds 20 tests, each failing on
+  the round-4 code but the pin of `lexicalBelow`'s meaning: `text-fold.test.ts` (new: the fold over
+  every code point from U+0000 to U+10FFFF but the surrogates, alike in NFKC, upper and lower case
+  and with any ignorable beside it, about 14 s alone; `ẞ`, `ß`, `SS` and `ss`; the non-starters;
+  a mebibyte of marks in time), the leak checks with ẞ both ways and in fullwidth forms (unit
+  tests, facts and as-told bundles, the guide's notes), the scan's name check in fullwidth and with
+  `ſ`, `foldedName` and a fullwidth `transcripts/`, long runs of marks in time, and
+  `lexicalBelow` 400 levels deep in process and through the scripts (M6 §8 "Round 5 of the
+  review"). Round 6 adds 17 tests, each failing on the round-5 code: `text-fold.test.ts` (every
+  dropped code point and lone surrogate read both ways, every code point through the renderer's
+  `cleanLine` and `cleanBlock` leaving words the checks read, every lookalike, every dash, slash
+  and blank in a phone number; about 40 s alone), the leak checks with Hangul fillers for spaces,
+  controls inside words, small capitals and negative squared letters, modifier apostrophes and a
+  number's other separators (unit tests, facts and as-told bundles, the guide's notes), the scan's
+  name check so written, a mebibyte answer within 2 s, and 500 scan targets 1,000 levels deep in
+  process and through `scan` (M6 §8 "Round 6 of the review"). Round 7 adds 31 tests, each
+  regression test failing on the round-6 code: `alphabet.test.ts` (new: the list, each letter of
+  Latin-1 and Latin Extended-A decided; the write map over all of Unicode; every code point from
+  U+0000 to U+10FFFF and every lone surrogate through `closedText`, refused exactly when
+  `map(NFC(it))` leaves the list, at its position; all of them in facts files read in process,
+  about 50 s alone, the round-6 reader taking 1,113,737 of the 1,113,804 outside the list; a
+  sample of 200 through the bundled script; `cleanLine` and `cleanBlock` the identity on closed
+  text; `plainFold`), one refusal each of R6-MIXED-IGNORABLES, R6-DOTLESS-I, R6-DIGRAPHS,
+  R6-NONASCII-TWINS, fullwidth, small capitals and a Cyrillic `а` in `facts`, the ẞ copy still an
+  `excerpt`, the phone number among digit groups, after a spaced slash, the mask token with
+  spaces, the `PHONE_CANDIDATE` copy pinned to the contracts', `text-truncated`, a flow's id
+  joining eight words of a segment, the bundle writing NFC, `renderedIds` against the rendered
+  XML, and 400 scan targets in the distinct folders of one chain (M6 §8 "Round 7 of the
+  review"); the round-4 to round-6 tests of the agent's texts now expect `character`. Round 8 adds
+  20 tests, each regression test failing on the round-7 code: names without their diacritics and
+  split by a mark in the scan and through `facts`, split words and digit groups on both sides of
+  the excerpt check, mask tokens with marks or blanks inside, contact data with typed separators,
+  `(at)` and IBAN dots and without the id-label exemption, the copies of `LEADING_DATE` and
+  `isPhone` pinned, a mebibyte of digit groups within 10 s, the project's name and the file's name
+  in `facts`, a draft's name with its documentation and a chain of flow labels, `option` for
+  drafts, a picture bundle's system and scope, and the skill sentences (M6 §8 "Round 8 of the
+  review"). Round 9 adds 28 tests, each regression test failing on the round-8 code and the
+  non-regression pins passing there: `prep`'s second key only in a strong position, the
+  letter-and-digit streams (every split, join and agent prefix, 64 MiB against 1 MiB plus its
+  streams, hostile streams, 40,000 texts hit), the streams of a draft as the renderer draws them
+  (every drawn string in a stream), contact data and mask tokens across a draft's and the sheet's
+  strings, names across any non-letters, in lower case and with `å` as `aa` in the scan and
+  `prep`, the guide's record checked and scanned with the facts, `keymap.json#<system>` in the
+  scan and `keys-not-scanned` in the bundle, a picture's spec scanned, a converter's code read,
+  spaced phone and e-mail spellings, and the skill sentences (M6 §8 "Round 9 of the review");
+  the bundle tests now scan the keys (`scanKeys`, `scanFiles` in `test/as-told-support.ts`), and
+  the two `runScan` pins of `long-arguments.test.ts` measure against a shallow baseline (the
+  chain's pin within 15 s since the step's last gates: the pinned walk into 400 folders takes 3.4
+  to 7.1 s on the dev VM, the old code about 27 s). Round 10
+  adds 8 tests, 7 of them failing on the round-9 code: a listed name without its diacritics
+  masked by `prep` outside a noun position and the `part-common` it gives where kept, the keys
+  and the system of a folder of a converter's specs alone scanned and checked, a guide's notes
+  after an interview scanned and checked with the project's name, lone combining marks in linear
+  time, and interview-guide's scan sentence (M6 §8 "Round 10 of the review"); the eighth, a pin
+  (a converter's changed spec scanned as the agent's), passes there. Two pins changed with the
+  skills (interview-facts' deny rules, the scan sentence of SEC-6c). Round 11 adds 10 tests, 8 of
+  them failing on the round-10 code: a name without its diacritics read as written against the
+  ordinary words, `plain-masked` in `prep.json` and `plain: false` in the role file (also 2 MB in
+  linear time), a converter's 520 specs not counted toward the scan's 500 files, the run record of
+  a nested spec folder read as the bundle reads it, letter spacing counted between lone marks;
+  the two pins (the words kept as written, 2 MB of spaced marks) pass there (M6 §8 "Round 11 of
+  the review"). One pin changed with the skill (interview-facts' step 1 codes, step 2's remedy).
 
 ## CI
 
@@ -9044,3 +9538,104 @@ shared `personal-data` check is quadratic in `overlaps` (here on bounded 4 KB wi
 needs a plugin release, step 4), and CodeQL's `js/shell-command-constructed-from-input` in
 `test/transcript-names.test.ts` is a test that starts the script from a deleted working folder with
 the temp path as the shell's `$1`, never in the script text (to dismiss as "used in tests").
+
+### M6 S6 step 4 (2026-12-06)
+
+Same machine; step 4 of M6 S6 "Interviews" (the fact sheet and the as-told drafts,
+[M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §5 items 2 to 4 and §8 "S6 step 4 as
+delivered", owner decision 31 (1), (3), [The integrate plugin and
+`tools/integrate`](#the-integrate-plugin-and-toolsintegrate-m6-s3b)) on `dominikhorn93/s6-step4`,
+stacked on step 3's branch ([PR #22](https://github.com/Miragon/analyzr/pull/22), `65e9d48`) before
+step 3's check against the owner's sample transcripts (the owner's answer OQ1 of 2026-12-06). The
+skill `/analyzr-integrate:interview-facts` prepares an interview's transcript with the now bundled
+`transcript-prep.mjs` behind a read lock (deny rules written with the consultant's „ja“, one canary
+Read that must be refused), asks before the agent reads the prepared transcript, and has the agent
+write the facts per process and the answers to the guide's questions, each citing the segments it
+rests on; `analyzr-interview.mjs facts` checks them against a clean scan record and the prepared
+transcripts (no name, contact data, mask token or 8 words in a row of a transcript) and writes the
+interviewee's „Zusammenfassung zum Gegenlesen“ and the answers as analyzr's answer sheet;
+optionally the agent drafts the processes as told, one draft per process at `interview/<process>`,
+which `analyzr-spec.mjs bundle` checks the same way and declares `derived as-told` with its
+sources, and the read-only preview shows the import. The consultant sends the summary first and
+runs every import. With it ride the extras X-A (CodeQL alerts 4, 5, 7, 11 and 13 to 17: trailing
+slashes, `--expires` and `--min` in linear time), X-B (the linear `personalDataWarnings`, R25 and
+B4, and the 16 MiB cap of `questions answer --from`) and X-C (R57: the other scripts never open a
+workspace's `transcripts/`) as commits of their own (OQ2). Built from the lead's plan (14 critique
+findings applied) in seven work packages, merged and released by the release package. For the
+first analysis: an interview's answers reach „Offene Fragen“ through a sheet analyzr already reads,
+and the processes nobody modelled arrive as drafts that say they were told, not modelled.
+
+1. Gates, on the release commit `d593ff1`: every gate green (`pnpm format:check`, `pnpm -r
+   typecheck`, `pnpm -r lint`, `pnpm -r test` with Testcontainers: integrate 842 (747 at step 3's
+   head; plus 1 skipped; 38 files), CLI 347 (330; plus 7 skipped, the live project), server 1,828,
+   web 669, contracts 204 (180), bpmn-facts 200, eval/tools 108, relations 91, agent-sim 57,
+   procedures 37, demo 27, notices 9, client 6 (4); `pnpm eval:candidates`, `pnpm eval:replay`,
+   `pnpm eval:placements`, `pnpm eval:descriptive`); `git diff --exit-code eval/reports
+   apps/server/test/integration/__snapshots__` clean; `pnpm notices` left the root
+   `THIRD-PARTY-NOTICES.md` unchanged at first delivery (zod 4.6.6, review round 2, then moved the
+   lockfile and the notices); `pnpm
+   --filter @analyzr/integrate generate` run twice, the second without a diff, and again on the
+   final tree, leaving it clean. The plugin changes, by design, to exactly 0.1.7: `plugin.json`, the
+   new `scripts/transcript-prep.mjs` and `skills/interview-facts/SKILL.md`, the regenerated
+   `SKILL.md` of integrate-landscape and interview-guide, every rebuilt bundle,
+   `reference/interviews.md`, `reference/analyzr-spec.md` and the notices; `RELEASES['0.1.7']` =
+   `d31fd92e0eb051e7ccec35acffa33366c98ff137aab600b7e9de7c88d416a57b` since round 11 of the review (the release commit, the first review fixes, round 2
+   with zod 4.6.6, rounds 3, 4, 5, 6, 7, 8, 9 and 10 had their own), the older rows untouched;
+   `FACTS_OUTPUTS['0.2.0']` =
+   `eae6fe22a1262b1c170a90a423fa9cbe38490410e65d64f7436ff30d05ce253e`, `GUIDE_OUTPUTS['0.2.0']`
+   equal to 0.1.0's; `claude plugin validate --strict plugins/analyzr-integrate` and `claude
+   plugin validate --strict .` "✔ Validation passed" (Claude Code 2.1.337, the informational
+   `ICON_MISSING`). No server, MCP, procedure, migration, facts or trust-rule change;
+   `plugins/analyzr`, the recordings and the eval reports are untouched, so it is live-run
+   neutral. Outside the toolkit only the extras (`packages/contracts`, `packages/client`,
+   `apps/cli`, `apps/web`), the marketplace description with its pin in `packages/procedures`, and
+   the e2e block. No Docker project of the agents' own was needed; only the tests'
+   Testcontainers ran, and none was left behind.
+2. What was checked: the facts check's goldens from source and from a copy of the bundle away from
+   `node_modules`, every refusal of the reader and of the workspace checks (a forged, renamed or
+   stale scan record, an unknown or omitted segment, an unlisted or uncited source, an unknown
+   question, contact data, a mask token, an excerpt of an uncited transcript), a corrupt
+   `transcript.json` holding a fixture name never quoted; the answers CSV byte-equal to the
+   server's renderer and read back by `readAnswerSheet`; the as-told bundle's checks one by one,
+   the manifest parsed by `ImportManifest`, two interview folders updating one draft; the bundled
+   `transcript-prep.mjs` writing step 3's goldens and refusing alike with the source, `seal()`'s
+   one `process.env`; only `transcript-prep.mjs` naming `transcripts` as a path; the other scripts
+   on a workspace whose `transcripts/` holds a mode-000 file and a FIFO; the skill's read lock,
+   questions, command lines and read-only MCP tools on the rendered text; each extra's test
+   failing on the reverted code against the old regex or check as the oracle; the CLI e2e on
+   Testcontainers (D3 and D4, M6 §8 "S6 step 4 as delivered"). Sizes in bytes, with the review fixes
+   (0.1.6 in brackets, gzip -9 where named): `transcript-prep.mjs` 369,762, gzip -9 93,928 (new),
+   `analyzr-interview.mjs` 304,557, gzip -9 73,441 (261,385, gzip -9 62,229), `analyzr-spec.mjs`
+   526,594, gzip -9 121,673 (497,587, gzip -9 113,404), `analyzr.mjs` 653,672 (652,554),
+   `analyzr-convert.mjs` 338,689 (336,685), `normalize-bpmn.mjs` 246,217 (244,061),
+   `analyzr-read.mjs` 37,217 (36,957), `inspect.mjs` 34,848 (32,676), the notices 18,627 (18,585;
+   13 packages), the `SKILL.md` of interview-facts 26,447, interview-guide 17,543 (17,028) and
+   integrate-landscape 72,703 (72,383), the start prompt `start-prompt-interview-facts.de.md`
+   3,933, the plugin 22 files and 2,706,621 bytes (20 and 2,221,360).
+3. Merge order (2026-12-07): no rebase. This branch took PR #22's final head by a merge and, after
+   #22's squash merge, `main` (whose tree then equalled #22's final head, so that merge keeps this
+   branch's tree); `generate` ran again and `RELEASES['0.1.7']` stayed `d31fd92e…` (no bundled
+   byte moved; integrate 1,037 plus 1 skipped, contracts 232 with #21's tests, server 1,838 and
+   web 687 with #25's), every gate green on the merged tree. The bundled zod and commander stay as pinned in the drift test ([PR #25 fix(deps): npm minor and patch
+   updates (Dependabot #15 without bundled packages)](https://github.com/Miragon/analyzr/pull/25)
+   left the bundled packages out). With [PR #21 fix: CodeQL alerts outside the plugin bundles, and
+   a root-tag ReDoS](https://github.com/Miragon/analyzr/pull/21) in, `apps/web/src/lib/refs.ts`
+   re-exports `stripTrailingSlashes` from `@analyzr/contracts/paths` instead of its own copy (the
+   same behaviour with the default `backslashes = false`, its tests in `lib.test.ts` unchanged).
+   The owner's sample transcripts are checked after the merge, with
+   0.1.8 (the owner's decision of 2026-12-07). `main` takes squash merges only, so the extras'
+   commits of their own survive only as a PR of their own; X-A, X-B and zod touch `apps/` and
+   `packages/`, so merging them redeploys the public demo.
+
+Not checked: the skill in a Claude Code or Codex session (no LLM call was made), so neither the
+deny rules' spellings nor the canary's refusal in a real session (plan O-A), the prompts before
+each command, an agent's facts file and drafts in practice, nor the start prompt in Claude Desktop;
+a real interview (the owner's checks before one, [HANDOFF.md](HANDOFF.md) §8); the formats against
+the owner's sample transcripts (S6 step 3); CI (the gates ran on this machine). Seen and not
+changed: the deny rules cover Claude Code's Read, Edit and Write, not a `cat` through Bash, which
+only the per-command approval stops; a scan record forged on purpose passes (it carries no key),
+while a hand-written or renamed one is refused; a role or answer holding an unlisted first name
+is the name scan's known limit, which the consultant's confirmation before the read covers;
+`examples/agents/claude-code/README.md` and `examples/agents/codex/README.md` name neither
+interview skill. The readings the owner may overrule are in [HANDOFF.md](HANDOFF.md) §4 "Taken
+during M6 S6 step 4".

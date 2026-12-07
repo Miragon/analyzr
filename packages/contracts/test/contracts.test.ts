@@ -522,6 +522,27 @@ describe('local owner key', () => {
     expect(defaultOwnerKeyFile({ XDG_STATE_HOME: '' }, '/home/ada')).toBe(
       '/home/ada/.local/state/analyzr/owner-key',
     );
+    // Trailing `/` and `\` go, in any mix.
+    expect(defaultOwnerKeyFile({}, 'C:\\Users\\ada\\/')).toBe(
+      'C:\\Users\\ada/.local/state/analyzr/owner-key',
+    );
+    expect(defaultOwnerKeyFile({ XDG_STATE_HOME: '/var/state\\//' }, '/home/ada')).toBe(
+      '/var/state/analyzr/owner-key',
+    );
+  });
+
+  // `/[\\/]+$/` took about 6.5 s per pass on a run of 100,000 slashes that does not end the
+  // value (CodeQL js/polynomial-redos); HOME and XDG_STATE_HOME are the caller's to set.
+  it('reads a long run of slashes in linear time', () => {
+    const run = '/'.repeat(100_000);
+    const started = performance.now();
+    const home = defaultOwnerKeyFile({}, `${run}x`);
+    const xdg = defaultOwnerKeyFile({ XDG_STATE_HOME: `/${run}x` }, '/home/ada');
+    const both = defaultOwnerKeyFile({}, `${run}\\x${run}`);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(home).toBe(`${run}x/.local/state/analyzr/owner-key`);
+    expect(xdg).toBe(`/${run}x/analyzr/owner-key`);
+    expect(both).toBe(`${run}\\x/.local/state/analyzr/owner-key`);
   });
 });
 

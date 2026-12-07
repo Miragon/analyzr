@@ -17,6 +17,9 @@
  * 2. Reads the export itself (the child cannot): every regular file
  *    `listExport` gives, hidden files and symbolic links skipped and
  *    counted, each opened without following a link, at most 512 MB in all;
+ *    a BPMN file `analyzr-spec` rendered (`exporter="analyzr-spec"`) is
+ *    refused (`spec-render`) before anything is written, as normalize-bpmn
+ *    refuses it;
  *    a file over 64 MB is not read and reaches the converter without its
  *    bytes, with the reason (so a large print next to the drawings does not
  *    block the run); zip archives' directories under the guards of
@@ -46,7 +49,12 @@ import { fileURLToPath } from 'node:url';
 
 import { modelKeyFromPath } from '@analyzr/contracts/paths';
 
-import { formatJson, MAX_SYSTEM_VERSION_CHARS } from '../bundle.ts';
+import {
+  formatJson,
+  isSpecRenderBytes,
+  MAX_SYSTEM_VERSION_CHARS,
+  specRenderMessage,
+} from '../bundle.ts';
 import { tidyDeclared } from '../declared.ts';
 import { ExportPathError, listExport } from '../files.ts';
 import { isInside, resolvedPath, WORKSPACE_FILE } from '../guards.ts';
@@ -147,6 +155,7 @@ export type ConvertErrorCode =
   | 'out'
   | 'copy'
   | 'too-large'
+  | 'spec-render'
   | 'sandbox'
   | 'timeout'
   | 'out-of-memory'
@@ -372,6 +381,8 @@ async function readExport(
   }
   const files: ChildFile[] = [];
   const contents: Uint8Array[] = [];
+  /** The files `analyzr-spec` rendered (round 4, CONVERT-RENDER). */
+  const renders: string[] = [];
   for (const f of listing.files) {
     if (f.size > limits.fileBytes) {
       const split = /\.xml$/i.test(f.path)
@@ -387,6 +398,7 @@ async function readExport(
       continue;
     }
     const bytes = await readExportFile(f.absolute, f.size, f.path);
+    if (isSpecRenderBytes(bytes)) renders.push(f.path);
     contents.push(bytes);
     files.push({
       path: f.path,
@@ -395,6 +407,12 @@ async function readExport(
       zip: looksZip(bytes) ? readZipDirectory(bytes, limits.zip) : null,
       unread: null,
     });
+  }
+  // a render of analyzr-spec is bundled from its spec with the checks of its path (against the
+  // prepared transcripts), never read as a tool's export: a converter's specs are compared with
+  // no transcript, so a render copied below exports/ would take a spec past them
+  if (renders.length > 0) {
+    throw new ConvertError('spec-render', specRenderMessage(renders, 'a converter'));
   }
   return { files, contents, symlinks: listing.symlinks, hidden: listing.hidden };
 }
@@ -787,14 +805,16 @@ export async function convertExport(options: ConvertOptions): Promise<ConvertRes
   }
 
   await mkdir(options.outDir, { recursive: true });
+  // (made absolute once: a relative --out is never joined again per file, SEC-3b)
+  const outDir = path.resolve(options.outDir);
   for (const w of toWrite) {
     const bytes = Buffer.from(formatSpec(w.value), 'utf8');
     if (sha256Of(bytes) !== w.sha256) throw new Error(`${w.file}: formatted differently twice`);
-    const absolute = path.join(options.outDir, ...w.file.split('/'));
+    const absolute = path.join(outDir, ...w.file.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, bytes, { flag: 'wx' });
   }
-  const recordFile = path.join(options.outDir, RUN_RECORD_FILE);
+  const recordFile = path.join(outDir, RUN_RECORD_FILE);
   await writeFile(recordFile, recordText, { flag: 'wx' });
   return { outDir: options.outDir, recordFile, record };
 }

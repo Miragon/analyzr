@@ -972,10 +972,12 @@ describe('analyzr import', () => {
         { ...derived(['no-engine'])('e.bpmn'), outcome: 'unchanged' },
         created('f.bpmn'),
       ];
-      expect(trustSteps(summaryOf(files), 1, `${URL_BASE}/`)).toEqual([
-        'next: 5 models are derived (no engine 3, agent token 1, converted 1); 1 unique call is a proposal: accept it in the web review before the agent runs:',
-        REVIEW,
-      ]);
+      for (const url of [URL_BASE, `${URL_BASE}/`, `${URL_BASE}//`]) {
+        expect(trustSteps(summaryOf(files), 1, url), url).toEqual([
+          'next: 5 models are derived (no engine 3, agent token 1, converted 1); 1 unique call is a proposal: accept it in the web review before the agent runs:',
+          REVIEW,
+        ]);
+      }
       expect(trustSteps(summaryOf(files), 0, URL_BASE)).toEqual([]);
       // calls of an earlier import wait, this one stored modelled models only
       expect(trustSteps(summaryOf([created('f.bpmn')]), 2, URL_BASE)).toEqual([
@@ -1006,6 +1008,19 @@ describe('analyzr import', () => {
           ['next: trust'],
         ),
       ).toContain('next: identity\nnext: trust\nthen: let an agent work them');
+    });
+
+    // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character (CodeQL
+    // js/polynomial-redos)
+    it('links the review for a URL with a long run of slashes in linear time', () => {
+      const files = [derived(['no-engine'])('a.bpmn')];
+      const run = '/'.repeat(100_000);
+      const started = performance.now();
+      const kept = trustSteps(summaryOf(files), 1, `${URL_BASE}${run}x`);
+      const stripped = trustSteps(summaryOf(files), 1, `${URL_BASE}${run}`);
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(kept[1]).toBe(`  ${URL_BASE}${run}x/projects/demo/review?bulk=calls`);
+      expect(stripped[1]).toBe(REVIEW);
     });
 
     it('suggests the rule for derived calls of the source most waiting calls’ callers declare (M6 S2c-3)', () => {

@@ -31,6 +31,9 @@ export type GatewayKind = 'exclusive' | 'parallel' | 'inclusive' | 'event-based'
 
 export type DerivedKind = 'reconstructed' | 'as-told';
 
+/** How a bundled model was derived: a converter run's, or what the spec declares. */
+export type BundledKind = 'converted' | DerivedKind;
+
 export interface SpecSource {
   /** The tool's id of this model (converter output only), or `null`. */
   externalId: string | null;
@@ -45,9 +48,15 @@ export interface SpecSource {
 /** How a spec the agent wrote was derived (absent in converter output). */
 export interface SpecDerived {
   kind: DerivedKind;
-  /** The model the agent runs as; required for `reconstructed`. */
+  /**
+   * The model the agent runs as; required for `reconstructed` (and for `as-told` by `bundle`,
+   * `as-told.ts`).
+   */
   llmModel: string | null;
-  /** `as-told`: opaque source ids. */
+  /**
+   * `as-told`: opaque source ids, the prepared transcripts below the workspace's
+   * `interviews/<id>/` it comes from (`bundle` needs one at least).
+   */
   from: string[];
 }
 

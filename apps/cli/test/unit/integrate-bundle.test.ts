@@ -63,7 +63,10 @@ describe('import of an integrate bundle', () => {
   it('does so for a bundle of rendered specs too', { timeout: 30_000 }, async () => {
     const ws = await tempDir();
     dirs.push(ws);
-    await writeFile(path.join(ws, 'analyzr-workspace.json'), '{}\n');
+    await writeFile(
+      path.join(ws, 'analyzr-workspace.json'),
+      `${JSON.stringify({ format: 'analyzr-workspace/1', project: { key: 'kunde', name: 'Kunde GmbH' } })}\n`,
+    );
     const specs = path.join(ws, 'specs', '2026-10-14-images');
     await mkdir(specs, { recursive: true });
     for (const name of SPECS) {

@@ -13,7 +13,9 @@ summary, a zip listing and tool markers; totals and the tools the markers
 point at. Reads only. --summary prints the export at a glance instead
 (totals, tools, files per folder, archive-like folders and files, files
 that are no BPMN or carry a note), short also for hundreds of files; run
-inspect on a single file for its details.
+inspect on a single file for its details. A workspace's transcripts/ (next
+to analyzr-workspace.json) is never opened, only counted
+(totals.transcripts), and <export> below it is refused.
 Exit 0, 1 when <export> cannot be read, 2 on a usage error.
 analyzr-integrate inspect ${INSPECT_VERSION}
 `;

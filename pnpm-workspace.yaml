@@ -24,10 +24,15 @@ allowBuilds:
 # The value chain packages need none (M4 §5): the renderer takes diagram-js,
 # didi, tiny-svg and zod as peers and pins diagram-js-direct-editing 3.6.0,
 # schema-model takes zod as a peer, all versions the workspace already uses.
+# One zod v4, the patched one: 4.6.5 has GHSA-mrhx-c7xc-m3w5 (oversized
+# collections exhaust memory), so every zod 4 is 4.6.6 (owner decision
+# 2026-12-06), the workspace's pins and the copy eslint-plugin-react-hooks
+# pulls in alike; the value chain packages take it as a peer.
 overrides:
   vite: 8.3.8
   hono: 4.13.23
   '@hono/node-server': 2.1.11
+  'zod@4': 4.6.6
 
 # Exact versions only: `pnpm add` writes "1.2.3", never "^1.2.3".
 saveExact: true

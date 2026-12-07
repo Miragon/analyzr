@@ -83,10 +83,12 @@ approves each run on its own, never with „don't ask again“.
    **Never read, list or search `transcripts/`.** The workspace's `transcripts/` holds interview
    transcripts and the consultant's own notes of interviews, with the names of people: never open,
    list, search or attach anything below it, and never give a script a path below it, or the
-   workspace itself as the export or folder to read. Search (Grep, Glob, `ls`, `find`, `rg`) only
-   in a folder you name (the export, `exports/<folder>`, `specs/<folder>`, `interviews/questions`,
-   `reports`, …), never in the workspace root or above it, and never with a pattern that reaches
-   into `transcripts/`.
+   workspace itself as the export or folder to read. Never open, list or search the prepared
+   transcripts below `interviews/src-*/` either: only `/analyzr-integrate:interview-facts` reads
+   one, after the consultant's „ja“. Search (Grep, Glob, `ls`, `find`, `rg`) only in a folder you
+   name (the export, `exports/<folder>`, `specs/<folder>`, `interviews/questions`, `reports`, …),
+   never in the workspace root or above it, never in `interviews/` as a whole, and never with a
+   pattern that reaches into `transcripts/` or `interviews/src-*/`.
 5. **Ask, then wait.** Steps 2 and 3 have four confirmations (1: tool, format and path per group
    of files, for a converter with its derivation, and for BPMN files the folders to leave out; 2:
    the keys, for converter and picture paths also the folders to leave out; 3: complete export
@@ -315,6 +317,10 @@ paths; the report lists the rest. After the yes, add each system to `systems` in
    sha256, the word `import`, `converter adhoc:…: run 1: TypeError: …`, not deterministic, a
    timeout). Fix the converter: the fixed file has a new sha256, so ask again (confirmation 4)
    and run it into a new folder. Never fix a written spec by hand (ground rule 8).
+   `analyzr-convert.mjs` also refuses an export holding a BPMN file that `analyzr-spec.mjs`
+   rendered (`exporter="analyzr-spec"`, the code `spec-render`, before anything runs or is
+   written): a render is no tool's export, so never copy one into `exports/`; plan and bundle
+   its spec folder with `analyzr-spec.mjs` (step 3).
 8. Keep the converter in `converters/`: for the next export of the same tool you run it again
    (confirmation 4 names the same id), so unchanged models stay unchanged.
 
@@ -393,6 +399,10 @@ It plans each spec from its `source.externalPath` (and `externalId`); its output
    ```
    For specs: `node SCRIPTS/analyzr-spec.mjs plan "<workspace>/specs/<spec folder>"` with the
    same options and `--json-out "<workspace>/reports/<spec folder>.plan.json"`.
+   `normalize-bpmn.mjs` plan and bundle refuse an `<export>` that lies in a workspace but not
+   below its `exports/` (copy it there first, step 0.6) and a BPMN file that `analyzr-spec.mjs`
+   rendered (`exporter="analyzr-spec"`): plan and bundle the spec folder with `analyzr-spec.mjs`,
+   never its renders.
    `--exclude` takes the folders (or single files) the consultant wants left out; they are
    recorded per system and left out of every later plan and bundle of every path of that
    system (`--no-exclude` clears them all). `--strip` and `--prefix` set the key rule on a system's first import only. Pass
@@ -584,7 +594,40 @@ node SCRIPTS/analyzr-spec.mjs bundle "<workspace>/specs/<spec folder>" --workspa
 It renders every spec at its key's path, with layout, every call as a collapsed subprocess
 named after its target. It refuses while a spec has no confirmed key or is invalid, while a
 converter's spec differs from what its run wrote or its copy in `converters/` changed, and for
-`as-told` (interviews come later). The manifest names the importer
+an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:interview-facts`
+(never write one here). Its refusals name the spec, the string's path and a code:
+
+- `transcript-leak`: in a workspace with prepared interviews (`interviews/`), every spec you
+  wrote (a picture's or a PDF's; a converter's comes from the export) is compared with the
+  prepared transcripts, and a string that holds a mask token or 8 or more words in a row of a
+  transcript is refused. Write that string again in your own words. A placeholder in square
+  brackets such as `[Nummer]` is a mask token there, even when the picture shows it: write it
+  without brackets („Bestellnummer“). There, write only letters of the Latin alphabet (with
+  umlauts and common accents), digits and ordinary punctuation; the scripts refuse anything else
+  as `character` and name the position. A text longer than the bundle writes (a name 200
+  characters, a documentation 2,000, a note 500) is refused as `text-truncated`: shorten it.
+  A process's or task's name and documentation and the labels along a flow are read as one
+  text; the system's name, the scope and the keys (`--system`, `--scope[0]`, `key[<spec>]`) are
+  checked the same way and for contact data: name the system after the source (`images`), never
+  after a person. There, the specs you wrote and the system's keys in `keymap.json` also need a
+  clean scan against the role file's names (`not-scanned`, `keys-not-scanned`), the keys of a
+  converter's folder too (the scan leaves the specs its run record lists to the export): after
+  `plan --write`, and again after every change of a spec or the key map, run
+  `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.
+  A finding names the file and the code `name`, never the word: say „In `<file>` steht ein Wort
+  aus der Namensliste; welches, sagt das Skript nicht. Schau bitte nach und sag mir, was ich
+  ändern soll.“ and end the turn. A converter's code is read as well: a literal in it that holds
+  8 or more words in a row of a transcript, or a mask token as the transcript writes it, is
+  refused (its output is not compared: a converter reads the export, never writes what an
+  interview said).
+- `not-as-told`: the system `interview` and the keys `interview/…` take the interview drafts
+  only; plan and bundle any other spec in the system of its path (`images`, …).
+- `workspace`: the spec folder lies outside `--workspace`; plan and bundle it with the workspace
+  it lies in (`<workspace>/specs/<spec folder>`), whose interviews the checks read. The same
+  code comes for a workspace inside another one and for an `analyzr-workspace.json` other than
+  the one step 0 writes: never write a second `analyzr-workspace.json` below a workspace.
+
+The manifest names the importer
 `analyzr-integrate/analyzr-spec` and per file `derived`: `converted` or `reconstructed` with
 `adhoc:<12 hex>` for a converter's spec, `reconstructed` with your model for yours. On stdout:
 `counts` (`models`, `converted`, `reconstructed`, `failed`, `excluded`, `absent`), `losses`,

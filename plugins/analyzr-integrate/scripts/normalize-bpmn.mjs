@@ -6,7 +6,7 @@
 import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
@@ -618,6 +618,248 @@ function looksBinary(bytes, detected = detectEncoding(bytes)) {
 	return bytes.subarray(0, 8192).includes(0);
 }
 //#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+new RegExp(IGNORED.source, "u");
+const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
+const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS],
+	[127344, LETTERS],
+	[127462, LETTERS],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+const LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
+}
+const FINAL_SIGMA = /ς/gu;
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
+}
+//#endregion
+//#region src/guards.ts
+const WORKSPACE_FILE = "analyzr-workspace.json";
+const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+function foldedName(name) {
+	const f = folded(name);
+	const colon = f.indexOf(":");
+	const stem = colon === -1 ? f : f.slice(0, colon);
+	let end = stem.length;
+	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
+	return stem.slice(0, end);
+}
+function partsOf(absolute) {
+	const { root } = path.parse(absolute);
+	const tail = absolute.slice(root.length);
+	const segments = tail === "" ? [] : tail.split(path.sep);
+	const ends = [root.length];
+	let end = root.length;
+	for (let i = 0; i < segments.length; i++) {
+		end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+		ends.push(end);
+	}
+	return {
+		absolute,
+		root,
+		segments,
+		ends
+	};
+}
+const prefixOf = (parts, i) => parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
+	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
+}
+function isInside(child, parent) {
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
+	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+function nearestFolder(p, holds) {
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) return dir;
+		if (path.dirname(dir) === dir) return null;
+	}
+}
+function identityOf$1(p) {
+	try {
+		const info = statSync(p, { bigint: true });
+		return `${info.dev}:${info.ino}`;
+	} catch {
+		return null;
+	}
+}
+function exportsPlace(p) {
+	const { existing, missing } = resolvedParts(p);
+	const resolved = appended(existing, missing);
+	const workspaces = [];
+	const onTheWay = new Set();
+	let own = null;
+	for (let dir = existing;; dir = path.dirname(dir)) {
+		const id = identityOf$1(dir);
+		if (id !== null) {
+			onTheWay.add(id);
+			if (dir === existing && missing === "") own = id;
+		}
+		if (existsSync(path.join(dir, "analyzr-workspace.json"))) workspaces.push(dir);
+		if (path.dirname(dir) === dir) break;
+	}
+	return {
+		resolved,
+		workspaces,
+		inExports(workspace, strictly) {
+			const exports = path.join(workspace, "exports");
+			const id = identityOf$1(exports);
+			if (id === null) {
+				const rel = path.relative(exports, resolved);
+				return rel === "" ? !strictly : rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+			}
+			return onTheWay.has(id) && !(strictly && id === own);
+		}
+	};
+}
+function assertExportPlace(exportPath, option) {
+	const place = exportsPlace(exportPath);
+	const { workspaces } = place;
+	if (workspaces.length === 0) return;
+	if (!workspaces.some((workspace) => place.inExports(workspace, true))) throw new PathGuardError(`${option} ${exportPath} lies in the workspace ${workspaces[0] ?? ""} but not below its exports/: a tool's export goes into exports/<YYYY-MM-DD>-<system>/ (copied there, never moved); specs and their renders are bundled with analyzr-spec bundle`);
+}
+function checkoutOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
+}
+var PathGuardError = class extends Error {
+	constructor(message) {
+		super(message);
+		this.name = "PathGuardError";
+	}
+};
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	const parts = partsOf(p);
+	const named = new Set();
+	let last = -1;
+	for (const [i, segment] of parts.segments.entries()) if (foldedName(segment) === "transcripts") {
+		named.add(i);
+		last = i;
+	}
+	for (let i = 0; i <= last; i++) {
+		if (named.has(i)) {
+			if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+			if (i === last) return false;
+		}
+		try {
+			statSync(prefixOf(parts, i + 1));
+		} catch (err) {
+			return lookupFailure(err) === "unknown";
+		}
+	}
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+function assertOutsideTranscripts(target, option) {
+	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+function assertWritable(target, option, exportPath) {
+	assertOutsideTranscripts(target, option);
+	if (isInside(target, exportPath)) throw new PathGuardError(`${option} ${target} lies inside the export ${exportPath}: the export stays untouched; write into the workspace (bundles/, inventory/, reports/)`);
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
+}
+//#endregion
 //#region src/files.ts
 var ExportPathError = class extends Error {
 	constructor(message) {
@@ -626,6 +868,7 @@ var ExportPathError = class extends Error {
 	}
 };
 async function listExport(target) {
+	if (inTranscripts(target)) throw new ExportPathError(`the path ${TRANSCRIPTS_REFUSAL}`);
 	const absolute = path.resolve(target);
 	const info = await lstat(absolute).catch(() => null);
 	if (info === null) throw new ExportPathError(`${target} does not exist`);
@@ -637,17 +880,21 @@ async function listExport(target) {
 			size: info.size
 		}],
 		hidden: 0,
-		symlinks: 0
+		symlinks: 0,
+		transcripts: 0
 	};
 	if (!info.isDirectory()) throw new ExportPathError(`${target} is neither a file nor a folder`);
 	const files = [];
 	let hidden = 0;
 	let symlinks = 0;
+	let transcripts = 0;
 	async function walk(rel) {
 		const entries = await readdir(path.join(absolute, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
-			if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
+			if (workspace && foldedName(e.name) === "transcripts") transcripts++;
+			else if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
 			else if (e.isSymbolicLink()) symlinks++;
 			else if (e.isDirectory()) await walk(child);
 			else if (e.isFile()) {
@@ -665,7 +912,8 @@ async function listExport(target) {
 	return {
 		files,
 		hidden,
-		symlinks
+		symlinks,
+		transcripts
 	};
 }
 //#endregion
@@ -8312,6 +8560,7 @@ function losses(conversionWarnings, layoutMissing, idRewrites) {
 //#region src/version.ts
 const NORMALIZE_BPMN_VERSION = "0.1.0";
 const NORMALIZE_BPMN_CONVERTER = `normalize-bpmn@${NORMALIZE_BPMN_VERSION}`;
+const SPEC_EXPORTER = "analyzr-spec";
 //#endregion
 //#region src/zip.ts
 function isZip(bytes) {
@@ -8327,10 +8576,32 @@ function externalPathOf(filePath) {
 	const suffix = bpmnSuffixOf(filePath);
 	return suffix === null ? filePath : filePath.slice(0, -suffix.length);
 }
+function isSpecRender(root) {
+	return attribute(root, "exporter")?.trim().toLowerCase() === SPEC_EXPORTER;
+}
+function isSpecRenderBytes(bytes) {
+	try {
+		const root = parseXml(decodeText(bytes), {
+			rootOnly: true,
+			lenient: true
+		}).root;
+		return isBpmnRoot(root) && isSpecRender(root);
+	} catch {
+		return false;
+	}
+}
+function specRenderMessage(files, reader = "normalize-bpmn") {
+	const n = files.length;
+	return `${n === 1 ? "1 BPMN file is" : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files.slice(0, 3).join(", ")}${n > 3 ? ", …" : ""}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with ${reader}`;
+}
+function specRenderError(files) {
+	return new BundleError("spec-render", specRenderMessage(files));
+}
 async function scanExport(exportPath) {
 	const listing = await listExport(exportPath);
 	const models = [];
 	const skipped = [];
+	const renders = [];
 	for (const f of listing.files) {
 		const bytes = new Uint8Array(await readFile(f.absolute));
 		if (isZip(bytes)) {
@@ -8384,6 +8655,7 @@ async function scanExport(exportPath) {
 			});
 			continue;
 		}
+		if (isSpecRender(root)) renders.push(f.path);
 		const id = attribute(root, "id")?.trim() ?? "";
 		models.push({
 			path: f.path,
@@ -8393,6 +8665,7 @@ async function scanExport(exportPath) {
 			exporterVersion: tidyDeclared(attribute(root, "exporterVersion"), 100)
 		});
 	}
+	if (renders.length > 0) throw specRenderError(renders);
 	return {
 		models,
 		skipped,
@@ -8499,6 +8772,7 @@ async function writeBundle(options) {
 	const unconfirmed = plan.files.filter((f) => f.status !== "known");
 	if (unconfirmed.length > 0) throw new BundleError("keys-unconfirmed", `${unconfirmed.length} models without a confirmed key (${unconfirmed.slice(0, 5).map((f) => `${f.path}: ${f.status}`).join(", ")}${unconfirmed.length > 5 ? ", …" : ""}): run plan, confirm it with the consultant, then plan --write`);
 	await assertEmpty(options.outDir);
+	const outDir = path.resolve(options.outDir);
 	const byPath = new Map(scanned.models.map((m) => [m.path, m]));
 	const files = [];
 	const manifestFiles = [];
@@ -8521,7 +8795,7 @@ async function writeBundle(options) {
 			continue;
 		}
 		const target = `${planned.key}.bpmn`;
-		const absolute = path.join(options.outDir, ...target.split("/"));
+		const absolute = path.join(outDir, ...target.split("/"));
 		await mkdir(path.dirname(absolute), { recursive: true });
 		await writeFile(absolute, result.bytes);
 		files.push({
@@ -8593,10 +8867,10 @@ async function writeBundle(options) {
 	let coverage = null;
 	if (options.inventory) {
 		manifest.inventory = { path: INVENTORY_FILE };
-		await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
+		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
 		coverage = coverageOf(options.inventory, names);
 	}
-	await writeFile(path.join(options.outDir, MANIFEST_FILE), formatJson(manifest));
+	await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
 	return {
 		bundle: options.outDir,
 		manifest,
@@ -8874,45 +9148,11 @@ function inventoryFromCsv(table, columns) {
 	};
 }
 //#endregion
-//#region src/guards.ts
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
-	}
-}
-function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
-	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
-		if (path.dirname(dir) === dir) return null;
-	}
-}
-var PathGuardError = class extends Error {
-	constructor(message) {
-		super(message);
-		this.name = "PathGuardError";
-	}
-};
-function assertWritable(target, option, exportPath) {
-	if (isInside(target, exportPath)) throw new PathGuardError(`${option} ${target} lies inside the export ${exportPath}: the export stays untouched; write into the workspace (bundles/, inventory/, reports/)`);
-	const checkout = checkoutOf(target);
-	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
-}
-//#endregion
 //#region src/plan-args.ts
 const KEYMAP_FILE = "keymap.json";
 async function readKeymap(workspace) {
-	const file = path.join(workspace, KEYMAP_FILE);
+	assertOutsideTranscripts(workspace, "--workspace");
+	const file = path.resolve(workspace, KEYMAP_FILE);
 	let text;
 	try {
 		text = await readFile(file, "utf8");
@@ -8935,6 +9175,7 @@ async function readKeymap(workspace) {
 	};
 }
 async function readJson(file) {
+	assertOutsideTranscripts(file, "the file");
 	try {
 		return JSON.parse(await readFile(file, "utf8"));
 	} catch (err) {
@@ -8990,7 +9231,17 @@ var UsageError = class extends Error {
 function printJson(value) {
 	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],
@@ -9060,7 +9311,11 @@ inventory  turns a process catalog (CSV, UTF-8 or Windows-1252, ; , or tab)
 
 plan and bundle print a short summary on stdout and, with --json-out, the
 complete result into <file>; file and inventory print JSON on stdout.
-Nothing is ever written into <export> or into an analyzr checkout.
+Nothing is ever written into <export> or into an analyzr checkout. A
+workspace's transcripts/ (next to analyzr-workspace.json) is never opened:
+skipped in <export>, refused as any path. An <export> inside a workspace lies
+below its exports/, and a render of analyzr-spec (exporter="analyzr-spec") is
+refused in file, plan and bundle: specs are bundled with analyzr-spec bundle.
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate normalize-bpmn ${NORMALIZE_BPMN_VERSION}
 `;
@@ -9073,7 +9328,11 @@ async function fileCommand(argv) {
 	const { positionals } = parse(argv, {});
 	if (positionals.length !== 2) throw new UsageError("file expects <in.bpmn> <out.bpmn>");
 	const [input = "", output = ""] = positionals;
-	const result = await normalizeBpmn(new Uint8Array(await readFile(input)));
+	assertOutsideTranscripts(input, "<in.bpmn>");
+	assertOutsideTranscripts(output, "<out.bpmn>");
+	const bytes = new Uint8Array(await readFile(input));
+	if (isSpecRenderBytes(bytes)) throw specRenderError([path.basename(input)]);
+	const result = await normalizeBpmn(bytes);
 	await writeFile(output, result.bytes, { flag: "wx" }).catch((err) => {
 		if (err.code === "EEXIST") throw new Error(`${output} exists; normalize into a new file`);
 		throw err;
@@ -9113,6 +9372,7 @@ async function planCommand(argv) {
 	const system = required(values.system, "--system");
 	if (values.scope !== void 0 && values["whole-system"] === true) throw new UsageError("--scope and --whole-system exclude each other");
 	if (values.exclude !== void 0 && values["no-exclude"] === true) throw new UsageError("--exclude and --no-exclude exclude each other");
+	assertExportPlace(exportPath, "<export>");
 	assertWritable(workspace, "--workspace", exportPath);
 	if (values["json-out"] !== void 0) assertWritable(values["json-out"], "--json-out", exportPath);
 	const { file, keymap } = await readKeymap(workspace);
@@ -9182,6 +9442,7 @@ async function bundleCommand(argv) {
 	const workspace = required(values.workspace, "--workspace");
 	const system = required(values.system, "--system");
 	const out = required(values.out, "--out");
+	assertExportPlace(exportPath, "<export>");
 	assertWritable(workspace, "--workspace", exportPath);
 	assertWritable(out, "--out", exportPath);
 	if (values["json-out"] !== void 0) assertWritable(values["json-out"], "--json-out", exportPath);
@@ -9198,7 +9459,7 @@ async function bundleCommand(argv) {
 	const details = await writeDetails(values["json-out"], result);
 	process.stdout.write(formatCompactJson({
 		...compactBundle(result),
-		manifest: path.join(result.bundle, "analyzr-import.json"),
+		manifest: path.resolve(result.bundle, "analyzr-import.json"),
 		details
 	}));
 	if (result.failed.length > 0) process.exitCode = 1;
@@ -9215,6 +9476,7 @@ async function inventoryCommand(argv) {
 	const csv = positionals[0] ?? "";
 	const name = required(values.name, "--name");
 	const out = required(values.out, "--out");
+	assertOutsideTranscripts(csv, "<catalog.csv>");
 	assertWritable(out, "--out", csv);
 	const result = inventoryFromCsv(parseCsv(new Uint8Array(await readFile(csv))), {
 		name,

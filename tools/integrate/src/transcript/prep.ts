@@ -17,6 +17,7 @@ import {
   namePortion,
   PARTICLES,
 } from './labels.ts';
+import { PREP_FORMAT, TRANSCRIPT_FORMAT } from './format.ts';
 import { buildTerms, namedCheck } from './names.ts';
 import { Refusal } from './refusal.ts';
 import { Masker, MASK_KINDS, TOKENS, type MaskKind } from './mask.ts';
@@ -27,8 +28,7 @@ import { classify, occurrencesOf } from './speakers.ts';
 import { parseNotes, parseText, type ReadUnits, type Unit } from './text.ts';
 import { isVtt, parseVtt } from './vtt.ts';
 
-export const TRANSCRIPT_FORMAT = 'analyzr-transcript/1';
-export const PREP_FORMAT = 'analyzr-transcript-prep/1';
+export { PREP_FORMAT, TRANSCRIPT_FORMAT };
 
 export type InputFormat = 'vtt' | 'text' | 'notes';
 export type FormatOption = 'auto' | InputFormat;
@@ -537,7 +537,7 @@ export function prepare(input: PrepInput): PrepOutcome {
   }
   if (turns.length === 0) throw new Refusal('empty', 'the file holds no text');
   const { terms, warnings: termWarnings } = buildTerms(roles, turns.map((t) => t.text).join('\n'));
-  const masker = new Masker(terms);
+  const masker = new Masker(terms, { plainStrong: true });
   const omitEntries = roles.omit.get(input.sourceId) ?? [];
   const { segments, segmentation } = segmentTurns(
     turns,
@@ -562,6 +562,17 @@ export function prepare(input: PrepInput): PrepOutcome {
     warnings.push({ code: 'speaker-lines-as-text', count: classified.asText });
   }
   warnings.push(...termWarnings);
+  // a name written without its diacritics kept as an ordinary word or in a noun position („Der
+  // Schutz“ for a listed „Schütz“): its entry is worth a look (round 10, R9-PREP-PLAIN-REGRESSION)
+  for (const entry of masker.plainKept()) {
+    if (!termWarnings.some((w) => w.code === 'part-common' && w.entry === entry)) {
+      warnings.push({ code: 'part-common', entry });
+    }
+  }
+  // a name written without its diacritics replaced where it may be an ordinary word („Ohne
+  // [Lager] geht da nichts“ for a listed „Schütz“): its entry is named, never the word, and
+  // `plain: false` on it keeps such words (round 11, R10-PREP-PLAIN-OVERMASK-SILENT)
+  for (const entry of masker.plainMasked()) warnings.push({ code: 'plain-masked', entry });
   const masked = noCounts();
   const byEntry = new Map<string, number>();
   for (const s of segments) {

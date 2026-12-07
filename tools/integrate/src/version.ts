@@ -34,6 +34,12 @@ export const ANALYZR_SPEC_VERSION = '0.1.0';
 /** The format of one spec file (M6 §3.9). */
 export const SPEC_FORMAT = 'analyzr-spec/1';
 
+/**
+ * The `exporter` of every model `analyzr-spec` renders: its mark, by which `normalize-bpmn`
+ * refuses a render as a tool's export (round 3, RENDER-NB).
+ */
+export const SPEC_EXPORTER = 'analyzr-spec';
+
 /** The importer a spec bundle's manifest names. */
 export const SPEC_IMPORTER = 'analyzr-integrate/analyzr-spec';
 
@@ -44,11 +50,14 @@ export const SPEC_IMPORTER = 'analyzr-integrate/analyzr-spec';
 export const ANALYZR_CONVERT_VERSION = '0.1.0';
 
 /**
- * The version of `analyzr-interview` (M6 S6 §2), the interview guide: it moves whenever the
- * guide or its record written from the same questions file changes, which `GUIDE_OUTPUTS` in
- * `test/interview-guide.test.ts` pins over the golden guides.
+ * The version of `analyzr-interview` (M6 S6 §2, step 4), the interview guide and the facts check:
+ * it moves whenever what the script writes from the same inputs changes, the guide or its record
+ * from the same questions file (`GUIDE_OUTPUTS` in `test/interview-guide.test.ts`, over the golden
+ * guides) or the interviewee's sheet and the answers CSV from the same facts file
+ * (`FACTS_OUTPUTS` in `test/interview-facts.test.ts`, over the golden facts), or when a command
+ * that writes is added. 0.2.0 (plugin 0.1.7): the command `facts`; the guides stay byte for byte.
  */
-export const ANALYZR_INTERVIEW_VERSION = '0.1.0';
+export const ANALYZR_INTERVIEW_VERSION = '0.2.0';
 
 /**
  * The version of `transcript-prep` (M6 S6 §3), the transcript pre-processor: it moves whenever

@@ -63,14 +63,15 @@
  * Heide“, read as „Herr Kowalski von der Spedition“); the consultant looks before the agent
  * reads (confirmation 1) and adds a name or omits the segment. Linear in the text (no regex scans
  * the rest of the text from every position, every look around a match is bounded, a title's chain
- * takes eight elements at most, a run of particles four words; the shared check, quadratic in its
- * matches until plugin 0.1.7 fixes `@analyzr/contracts`, runs on windows of bounded size,
+ * takes eight elements at most, a run of particles four words; the shared check of
+ * `@analyzr/contracts` is linear since plugin 0.1.7 and runs on windows of bounded size,
  * {@link sharedPatterns}). Pure, no I/O.
  */
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
-import { nameKey } from './labels.ts';
-import { TermIndex, type Term } from './names.ts';
+import { TOKENS } from './format.ts';
+import { isCommonSpelling, nameKey, plainKey } from './labels.ts';
+import { TermIndex, type Term, type TermIndexOptions } from './names.ts';
 import type { Roles, RolesProblem } from './roles.ts';
 
 /** What a replacement replaced (the counts of `prep.json`). */
@@ -89,16 +90,7 @@ export const MASK_KINDS: readonly MaskKind[] = [
 ];
 
 /** The tokens of the patterns, the literals, an unknown person and an omitted segment. */
-export const TOKENS = {
-  email: '[E-Mail]',
-  phone: '[Telefon]',
-  iban: '[IBAN]',
-  number: '[Nummer]',
-  address: '[Adresse]',
-  literal: '[geschwärzt]',
-  person: '[Person]',
-  omitted: '[ausgelassen]',
-} as const;
+export { TOKENS };
 
 /** One replacement: the span of the raw text (UTF-16, `end` exclusive), its token and kind. */
 export interface Span {
@@ -128,13 +120,16 @@ const WINDOW = 4096;
 const MARGIN = 512;
 
 /**
- * The shared check's matches (e-mail, phone, IBAN), found window by window: the shared check
- * compares each match with every one before it (quadratic in its matches, a fix of
- * `@analyzr/contracts` waits for plugin 0.1.7), so a turn packed with addresses would take
- * minutes. Each window of {@link WINDOW} characters (cut at a line break or a space where one is
- * near) is checked with {@link MARGIN} characters around it and keeps the matches that start in
- * it; a match no longer than the margin is found exactly as in one call on the whole text.
- * Linear in the text.
+ * The shared check's matches (e-mail, phone, IBAN), found window by window. Each window of
+ * {@link WINDOW} characters (cut at a line break or a space where one is near) is checked with
+ * {@link MARGIN} characters around it and keeps the matches that start in it; a match no longer
+ * than the margin is found exactly as in one call on the whole text. Linear in the text.
+ *
+ * The windows kept a turn packed with addresses from taking minutes while the shared check
+ * compared each match with every one before it (R25, B4); plugin 0.1.7 made `@analyzr/contracts`
+ * linear. They stay because one call on the whole text writes other files for some transcripts:
+ * it also masks an address longer than the margin that no later pattern finds (one that starts
+ * with `_`), so dropping them needs a new TRANSCRIPT_PREP_VERSION and its privacy review.
  */
 function sharedPatterns(text: string): Proposal[] {
   const out: Proposal[] = [];
@@ -1243,9 +1238,25 @@ export class Masker {
   private readonly names: TermIndex;
   /** The words of every name (`nameKey`): taken into an e-mail address right after them. */
   private readonly nameWords: ReadonlySet<string>;
+  /**
+   * The same by their second key (`labels.ts` `plainKey`, round 8 of the review of step 4), each
+   * with the entries of its names and whether one of them replaces a plain spelling standing
+   * alone (`Term.plainAnywhere`, round 11).
+   */
+  private readonly plainWords: ReadonlyMap<string, { entries: Set<string>; anywhere: boolean }>;
+  /** `prep`'s masker (`plainStrong`): an ordinary word takes no address by its second key. */
+  private readonly plainStrong: boolean;
+  /** The entries of the words taken into an address by their plain spelling alone (round 11). */
+  private readonly plainTaken = new Set<string>();
 
-  /** `anyCase`: name parts match in any case (the role check, {@link roleNameProblems}). */
-  constructor(terms: readonly Term[], options: { anyCase?: boolean } = {}) {
+  /**
+   * `anyCase`: name parts match in any case (the role check, {@link roleNameProblems});
+   * `plainStrong`: `prep`'s masker (rounds 9 and 10 of the review of step 4, `names.ts`
+   * `TermIndexOptions`): a word that matches a name of one word by `plainKey` only stays where it
+   * is an ordinary word or stands in a noun position, outside a strong name position (round 11:
+   * or its entries say `plain: false`; replaced, it gives `plain-masked`).
+   */
+  constructor(terms: readonly Term[], options: TermIndexOptions = {}) {
     this.literals = new TermIndex(
       terms.filter((t) => t.kind === 'literal'),
       options,
@@ -1253,6 +1264,35 @@ export class Masker {
     const names = terms.filter((t) => t.kind === 'names');
     this.names = new TermIndex(names, options);
     this.nameWords = new Set(names.flatMap((t) => t.words));
+    const plainWords = new Map<string, { entries: Set<string>; anywhere: boolean }>();
+    for (const t of names) {
+      for (const key of t.plain) {
+        const known = plainWords.get(key) ?? { entries: new Set<string>(), anywhere: false };
+        for (const e of t.entries) known.entries.add(e);
+        known.anywhere ||= t.plainAnywhere;
+        plainWords.set(key, known);
+      }
+    }
+    this.plainWords = plainWords;
+    this.plainStrong = options.plainStrong === true;
+  }
+
+  /**
+   * The entries a word matched by `plainKey` only and was kept for (`plainStrong`, round 10 of the
+   * review of step 4), over every {@link mask} so far: `prep` warns `part-common` for each.
+   */
+  plainKept(): Set<string> {
+    return new Set([...this.literals.plainKept, ...this.names.plainKept]);
+  }
+
+  /**
+   * The entries a word matched by `plainKey` only and was replaced for outside a strong name
+   * position (`plainStrong`, round 11 of the review of step 4, R10-PREP-PLAIN-OVERMASK-SILENT),
+   * also taken into an e-mail address, over every {@link mask} so far: `prep` warns
+   * `plain-masked` for each.
+   */
+  plainMasked(): Set<string> {
+    return new Set([...this.literals.plainMasked, ...this.names.plainMasked, ...this.plainTaken]);
   }
 
   /** The replacements of `text` (a turn's raw text), ordered by position, non-overlapping. */
@@ -1308,7 +1348,10 @@ export class Masker {
    * After step 1: the words of listed names right before an e-mail address (only spaces between,
    * up to four, in any case) are taken into it, so no name stays before `[E-Mail]` („erika
    * mustermann at …“, „erika m at …“, „mustermann erika at …“). Each address looks only at the
-   * words before it, so this is linear in the text.
+   * words before it, so this is linear in the text. In `prep` (`plainStrong`) a word that is a
+   * name's only by its second key is taken unless it is an ordinary word as written
+   * (`labels.ts` `isCommonSpelling`, round 11: „schon“, never „frohlich“) or its entries say
+   * `plain: false`, and gives its entries `plain-masked` (round 11).
    */
   private emailNames(text: string, spans: readonly Span[], covered: Uint8Array): void {
     if (this.nameWords.size === 0) return;
@@ -1322,7 +1365,17 @@ export class Masker {
         while (begin > 0 && /[\p{L}\p{M}'’‘`´]/u.test(text.charAt(begin - 1))) begin--;
         if (begin === end || /[\p{N}_]/u.test(text.charAt(begin - 1))) break;
         if (covered.subarray(begin, end).includes(1)) break;
-        if (!this.nameWords.has(nameKey(text.slice(begin, end)))) break;
+        const word = text.slice(begin, end);
+        if (!this.nameWords.has(nameKey(word))) {
+          const plain = this.plainWords.get(plainKey(word));
+          if (plain === undefined) break;
+          if (this.plainStrong) {
+            // (`prep`: an ordinary word as written, „schon“ for a listed „Schön“, only by the
+            // exact key; an entry with `plain: false` only by its exact spellings; round 11)
+            if (isCommonSpelling(word) || !plain.anywhere) break;
+            for (const e of plain.entries) this.plainTaken.add(e);
+          }
+        }
         covered.fill(1, begin, email.start);
         email.start = begin;
       }

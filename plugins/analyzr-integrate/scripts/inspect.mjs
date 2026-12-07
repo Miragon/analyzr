@@ -4,7 +4,7 @@
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node inspect.mjs --help
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -591,6 +591,174 @@ function comparePaths(a, b) {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 //#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+new RegExp(IGNORED.source, "u");
+const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
+const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS],
+	[127344, LETTERS],
+	[127462, LETTERS],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+const LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
+}
+const FINAL_SIGMA = /ς/gu;
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
+}
+//#endregion
+//#region src/guards.ts
+const WORKSPACE_FILE = "analyzr-workspace.json";
+const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+function foldedName(name) {
+	const f = folded(name);
+	const colon = f.indexOf(":");
+	const stem = colon === -1 ? f : f.slice(0, colon);
+	let end = stem.length;
+	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
+	return stem.slice(0, end);
+}
+function partsOf(absolute) {
+	const { root } = path.parse(absolute);
+	const tail = absolute.slice(root.length);
+	const segments = tail === "" ? [] : tail.split(path.sep);
+	const ends = [root.length];
+	let end = root.length;
+	for (let i = 0; i < segments.length; i++) {
+		end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+		ends.push(end);
+	}
+	return {
+		absolute,
+		root,
+		segments,
+		ends
+	};
+}
+const prefixOf = (parts, i) => parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
+	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
+}
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	const parts = partsOf(p);
+	const named = new Set();
+	let last = -1;
+	for (const [i, segment] of parts.segments.entries()) if (foldedName(segment) === "transcripts") {
+		named.add(i);
+		last = i;
+	}
+	for (let i = 0; i <= last; i++) {
+		if (named.has(i)) {
+			if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+			if (i === last) return false;
+		}
+		try {
+			statSync(prefixOf(parts, i + 1));
+		} catch (err) {
+			return lookupFailure(err) === "unknown";
+		}
+	}
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+//#endregion
 //#region src/files.ts
 var ExportPathError = class extends Error {
 	constructor(message) {
@@ -599,6 +767,7 @@ var ExportPathError = class extends Error {
 	}
 };
 async function listExport(target) {
+	if (inTranscripts(target)) throw new ExportPathError(`the path ${TRANSCRIPTS_REFUSAL}`);
 	const absolute = path.resolve(target);
 	const info = await lstat(absolute).catch(() => null);
 	if (info === null) throw new ExportPathError(`${target} does not exist`);
@@ -610,17 +779,21 @@ async function listExport(target) {
 			size: info.size
 		}],
 		hidden: 0,
-		symlinks: 0
+		symlinks: 0,
+		transcripts: 0
 	};
 	if (!info.isDirectory()) throw new ExportPathError(`${target} is neither a file nor a folder`);
 	const files = [];
 	let hidden = 0;
 	let symlinks = 0;
+	let transcripts = 0;
 	async function walk(rel) {
 		const entries = await readdir(path.join(absolute, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
-			if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
+			if (workspace && foldedName(e.name) === "transcripts") transcripts++;
+			else if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
 			else if (e.isSymbolicLink()) symlinks++;
 			else if (e.isDirectory()) await walk(child);
 			else if (e.isFile()) {
@@ -638,7 +811,8 @@ async function listExport(target) {
 	return {
 		files,
 		hidden,
-		symlinks
+		symlinks,
+		transcripts
 	};
 }
 //#endregion
@@ -906,7 +1080,7 @@ function inspectXml(file, text) {
 	});
 	return kind;
 }
-function summarize(files, hidden, symlinks) {
+function summarize(files, hidden, symlinks, transcripts) {
 	const byKind = {};
 	for (const kind of FILE_KINDS) {
 		const n = files.filter((f) => f.kind === kind).length;
@@ -931,7 +1105,8 @@ function summarize(files, hidden, symlinks) {
 			bytes: files.reduce((sum, f) => sum + f.size, 0),
 			byKind,
 			hidden,
-			symlinks
+			symlinks,
+			transcripts
 		},
 		tools
 	};
@@ -955,7 +1130,7 @@ async function inspectExport(target) {
 			name: "analyzr-integrate/inspect",
 			version: INSPECT_VERSION
 		},
-		...summarize(files, listing.hidden, listing.symlinks),
+		...summarize(files, listing.hidden, listing.symlinks, listing.transcripts),
 		files
 	};
 }
@@ -970,7 +1145,17 @@ var UsageError = class extends Error {
 function printJson(value) {
 	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],
@@ -1005,7 +1190,9 @@ summary, a zip listing and tool markers; totals and the tools the markers
 point at. Reads only. --summary prints the export at a glance instead
 (totals, tools, files per folder, archive-like folders and files, files
 that are no BPMN or carry a note), short also for hundreds of files; run
-inspect on a single file for its details.
+inspect on a single file for its details. A workspace's transcripts/ (next
+to analyzr-workspace.json) is never opened, only counted
+(totals.transcripts), and <export> below it is refused.
 Exit 0, 1 when <export> cannot be read, 2 on a usage error.
 analyzr-integrate inspect ${INSPECT_VERSION}
 `;

@@ -4,12 +4,14 @@
 // of the agent's words is a listed name), with the masker's matcher (so every form `prep` masks
 // is found), the record interviews/scans/<12 hex>.scan.json of a clean scan, the warnings about
 // names it cannot see, and its refusals.
+import { createHash } from 'node:crypto';
 import { link, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { keymapSystemDigest, keymapSystemValueDigest } from '../src/scan-record.ts';
 import { buildTerms, TermIndex } from '../src/transcript/names.ts';
 import {
   commentNamesIn,
@@ -21,9 +23,10 @@ import {
 } from '../src/transcript/scan.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 
-import { tempDir } from './support.ts';
+import { negativeSquared, smallCapitals, tempDir, within } from './support.ts';
 import {
   FIXTURE_ROLES,
+  FIXTURE_ROLES_HMAC,
   roles,
   secretsIn,
   transcriptPrep,
@@ -31,6 +34,7 @@ import {
   type TranscriptWorkspace,
 } from './transcript-support.ts';
 
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const fixtureRoles = roles(FIXTURE_ROLES);
 const holds = nameCheck(new TermIndex(buildTerms(fixtureRoles).terms), fixtureRoles);
 
@@ -138,6 +142,61 @@ describe('every form of a name the masker replaces', () => {
     expect(found(labels, 'Erika Mustermann leitet das Lager')).toBe(true);
     expect(found(labels, 'Bo übernimmt')).toBe(true);
   });
+
+  it('is found with an invisible character in it that holds no mark: a Hangul filler (round 4, the sweep of EXC-VS)', () => {
+    const found = (text: string) => {
+      const r = roles(FIXTURE_ROLES);
+      return namesIn({ steps: [{ text }] }, nameCheck(new TermIndex(buildTerms(r).terms), r));
+    };
+    expect(found('Rückfrage bei Mustermann')).toBe(true);
+    for (const filler of ['\u3164', '\uffa0', '\u115f', '\u1160']) {
+      expect(found(`Rückfrage bei Mus${filler}termann`), JSON.stringify(filler)).toBe(true);
+      expect(found(`Rückfrage bei Max${filler}Mustermann`), JSON.stringify(filler)).toBe(true);
+      expect(found(`Frau Bei${filler}spiel fragen`), JSON.stringify(filler)).toBe(true);
+    }
+    // (as before: the marks among them, a joiner or a selector, the name key drops)
+    for (const mark of ['\u034f', '\ufe00', '\u180b', '\u200b']) {
+      expect(found(`Rückfrage bei Mus${mark}termann`), JSON.stringify(mark)).toBe(true);
+    }
+    expect(found('Rückfrage bei der Disposition')).toBe(false);
+  });
+
+  it('is found in fullwidth letters, with the long s, and in capitals with ẞ (round 5, NFKC)', () => {
+    const found = (text: string, yaml = FIXTURE_ROLES) => {
+      const r = roles(yaml);
+      return namesIn({ steps: [{ text }] }, nameCheck(new TermIndex(buildTerms(r).terms), r));
+    };
+    for (const text of [
+      'Rückfrage bei Herrn Ｍｕｓｔｅｒｍａｎｎ zur Rampe.',
+      'Rückfrage bei Herrn Muſtermann zur Rampe.',
+      'Rückfrage bei Frau Beiſpiel zur Rampe.',
+      'Rückfrage bei Frau Ｂｅｉｓｐｉｅｌ zur Rampe.',
+      'ＪＡＮＡ prüft die Liste',
+      'Ｊａｎａ prüft die Liste',
+      'task_ｅｒｉｋａ_prueft',
+      'Rückfrage bei Herrn Ｍｕｓ\u3164ｔｅｒｍａｎｎ zur Rampe.',
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+    // the masker's exceptions hold in fullwidth too
+    expect(found('ｍａｘ. ３ Ｔａｇｅ im Wareneingang, ｚｕｍ Ｂｅｉｓｐｉｅｌ')).toBe(false);
+    const strauss = 'format: analyzr-roles/1\nnames:\n  - { name: Jana Strauß, role: Inventur }\n';
+    for (const text of [
+      'STRAUẞ zählt',
+      'Strauss zählt',
+      'Ｓｔｒａｕß zählt',
+      'Ｓｔｒａｕｓｓ zählt',
+    ]) {
+      expect(found(text, strauss), text).toBe(true);
+    }
+  });
+
+  it('reads a long run of marks in linear time (P3)', async () => {
+    const marks = `Rückfrage bei a${'\u0301\u0316'.repeat(250_000)} und Mustermann`;
+    // alone well under a second; ICU sorting the run whole takes minutes
+    await within(10_000, () => expect(holds(marks)).toBe(true));
+    await within(10_000, () => expect(holds(marks.replace('Mustermann', 'Lager'))).toBe(false));
+  });
 });
 
 describe('scan (the CLI)', () => {
@@ -164,21 +223,31 @@ describe('scan (the CLI)', () => {
   it('writes a record of the files and their sha256 when nothing is found', async () => {
     const { w, clean, specs } = await setup();
     const r = await scan(w, clean, specs);
-    expect(r, r.stderr).toMatchObject({ code: 0, json: { clean: true, files: 2 } });
+    // (with a facts file, the workspace file: its project's name is on the sheet; round 8)
+    expect(r, r.stderr).toMatchObject({ code: 0, json: { clean: true, files: 3 } });
     const record = String(r.json['record']);
     expect(path.dirname(record)).toBe(path.join(realpathSync(w.interviews), 'scans'));
     const content = await readFile(record, 'utf8');
     const parsed = JSON.parse(content) as {
       format: string;
       prepVersion: string;
+      roles: string;
       files: { path: string; sha256: string }[];
     };
-    expect(parsed).toMatchObject({ format: SCAN_FORMAT, prepVersion: TRANSCRIPT_PREP_VERSION });
+    // the role file it was scanned against, by its HMAC under the workspace's key
+    expect(Object.keys(parsed)).toEqual(['format', 'prepVersion', 'roles', 'files']);
+    expect(parsed).toMatchObject({
+      format: SCAN_FORMAT,
+      prepVersion: TRANSCRIPT_PREP_VERSION,
+      roles: FIXTURE_ROLES_HMAC,
+    });
     expect(parsed.files.map((f) => f.path)).toEqual([
       'interviews/facts/2026-10-27-lager.facts.yaml',
       'specs/2026-10-27-interview/inventur.spec.yaml',
+      'analyzr-workspace.json',
     ]);
-    expect(path.basename(record)).toBe(scanRecord(parsed.files).name);
+    expect(content).toBe(scanRecord(parsed.files, FIXTURE_ROLES_HMAC).content);
+    expect(path.basename(record)).toBe(scanRecord(parsed.files, FIXTURE_ROLES_HMAC).name);
     // the same files again: the same record
     const again = await scan(w, specs, clean);
     expect(again.json['record']).toBe(record);
@@ -205,7 +274,7 @@ describe('scan (the CLI)', () => {
     expect(r).toMatchObject({ code: 1 });
     expect(r.json).toEqual({
       clean: false,
-      files: 7,
+      files: 8,
       findings: [
         { file: 'interviews/facts/b.facts.yaml', code: 'name' },
         { file: 'interviews/facts/c.facts.yaml', code: 'unreadable' },
@@ -244,7 +313,7 @@ describe('scan (the CLI)', () => {
     const probe = await scan(w, path.join(facts, 'probe.facts.yaml'));
     expect(probe.json).toEqual({
       clean: false,
-      files: 1,
+      files: 2,
       findings: [{ file: 'interviews/facts/probe.facts.yaml', code: 'name' }],
     });
     expect(probe.stdout).not.toMatch(/k0\d|\[\d+\]|<key/u);
@@ -302,7 +371,7 @@ describe('scan (the CLI)', () => {
       kept,
       'steps:\n  - id: Process_Wareneingang\n    text: max. 3 Tage im Wareneingang, zum Beispiel\n    note: "Ware # geprüft"\n    block: |\n      # Raute im Block\n# zum Beispiel\n',
     );
-    expect((await scan(w, kept)).json).toMatchObject({ clean: true, files: 1 });
+    expect((await scan(w, kept)).json).toMatchObject({ clean: true, files: 2 });
   });
 
   it('names the role file’s entries it cannot see alone (`part-short`, `label-name-unclear`)', async () => {
@@ -365,7 +434,7 @@ describe('scan (the CLI)', () => {
       refused: 'link',
     });
     // a link inside a scanned folder is left out
-    expect((await scan(w, facts)).json).toMatchObject({ clean: true, files: 1 });
+    expect((await scan(w, facts)).json).toMatchObject({ clean: true, files: 2 });
     expect((await scan(w)).code).toBe(2);
     const bare = await transcriptWorkspace({ roles: false });
     await mkdir(path.join(bare.interviews, 'facts'), { recursive: true });
@@ -398,6 +467,119 @@ describe('scan (the CLI)', () => {
     expect((await stat(outside)).nlink).toBe(2);
   });
 
+  it('ties its record to the role file: a name listed later deletes it on the next scan or prep (SEC-1)', async () => {
+    const { w, clean, spec } = await setup();
+    const scans = path.join(w.interviews, 'scans');
+    const rolesFile = path.join(w.transcripts, 'roles.yaml');
+    const list = async (entry: string) => {
+      const text = await readFile(rolesFile, 'utf8');
+      const at = '  - { name: Jana Beispiel, role: Inventurleitung }\n';
+      expect(text).toContain(at);
+      await writeFile(rolesFile, text.replace(at, `${at}${entry}\n`));
+    };
+    // clean as the file is; then the file's word is listed: the next scan finds it and deletes
+    // the record listing the file (not only writes none)
+    await writeFile(clean, `${await readFile(clean, 'utf8')}# Rückfrage bei Kowalczyk\n`);
+    expect((await scan(w, clean)).json).toMatchObject({ clean: true });
+    expect(await readdir(scans)).toHaveLength(1);
+    await list('  - { name: Kowalczyk, role: Spedition }');
+    const found = await scan(w, clean);
+    expect(found.json).toMatchObject({ clean: false, findings: [{ code: 'name' }] });
+    expect(await readdir(scans)).toEqual([]);
+    // a record of an earlier role file goes on the next scan of any file, and on the next prep
+    expect((await scan(w, spec)).json).toMatchObject({ clean: true });
+    const [before] = await readdir(scans);
+    await list('  - { name: Wiśniewski, role: Einkauf }');
+    expect((await scan(w, path.join(w.interviews, 'facts'))).json).toMatchObject({ clean: false });
+    expect(await readdir(scans)).toEqual([]);
+    await rm(path.join(w.interviews, 'facts'), { recursive: true });
+    const now = await scan(w, spec);
+    expect(now.json).toMatchObject({ clean: true });
+    expect(path.basename(String(now.json['record']))).not.toBe(before);
+    const { roles } = JSON.parse(await readFile(String(now.json['record']), 'utf8')) as {
+      roles: string;
+    };
+    expect(roles).toMatch(/^[0-9a-f]{64}$/u);
+    expect(roles).not.toBe(FIXTURE_ROLES_HMAC);
+    await list('  - { name: Nowak, role: Versand }');
+    const prepared = await transcriptPrep([
+      'prep',
+      w.input('2026-10-27-lager.vtt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      'src-2026-10-27-01',
+    ]);
+    expect(prepared.json, prepared.stdout + prepared.stderr).toMatchObject({
+      sourceId: 'src-2026-10-27-01',
+    });
+    expect(await readdir(scans)).toEqual([]);
+    // a record of the role file as it is stays; what is no record of it goes, a link stays
+    const kept = await scan(w, spec);
+    await writeFile(path.join(scans, 'aaaaaaaaaaaa.scan.json'), 'kein Eintrag\n');
+    await symlink(String(kept.json['record']), path.join(scans, 'bbbbbbbbbbbb.scan.json'));
+    await transcriptPrep([
+      'prep',
+      w.input('2026-10-27-lager.vtt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      'src-2026-10-27-01',
+    ]);
+    expect((await readdir(scans)).sort()).toEqual(
+      [path.basename(String(kept.json['record'])), 'bbbbbbbbbbbb.scan.json'].sort(),
+    );
+    expect(secretsIn(found.stdout + found.stderr + prepared.stdout + prepared.stderr)).toEqual([]);
+  });
+
+  it('deletes every record while the role file is invalid, missing or unreadable (SEC-1-invalid)', async () => {
+    const { w, clean, spec } = await setup();
+    const scans = path.join(w.interviews, 'scans');
+    const rolesFile = path.join(w.transcripts, 'roles.yaml');
+    const good = await readFile(rolesFile, 'utf8');
+    const scanned = async () => {
+      await writeFile(rolesFile, good);
+      expect((await scan(w, clean, spec)).json).toMatchObject({ clean: true });
+      expect(await readdir(scans)).toHaveLength(1);
+    };
+    // a slip (a tab), not UTF-8, too large: scan and prep refuse roles-invalid and keep no record
+    for (const bad of [
+      good.replace('notSpeakers:', '\tnotSpeakers:'),
+      Buffer.from([0xff, 0xfe, 0x00]),
+      `${good}#${'x'.repeat(2 * 1024 * 1024)}\n`,
+    ]) {
+      for (const command of ['scan', 'prep'] as const) {
+        await scanned();
+        await writeFile(rolesFile, bad);
+        const r =
+          command === 'scan'
+            ? await scan(w, clean)
+            : await transcriptPrep([
+                'prep',
+                w.input('2026-10-27-lager.vtt'),
+                '--workspace',
+                w.ws,
+                '--source-id',
+                'src-2026-10-27-01',
+              ]);
+        expect(r.json, command).toMatchObject({ refused: 'roles-invalid' });
+        expect(await readdir(scans), command).toEqual([]);
+      }
+    }
+    // missing: scan refuses roles-missing, and no record of a name list holds
+    await scanned();
+    await rm(rolesFile);
+    expect((await scan(w, clean)).json).toMatchObject({ refused: 'roles-missing' });
+    expect(await readdir(scans)).toEqual([]);
+    // transcripts/ a link: refused, and the records go
+    await scanned();
+    const other = await transcriptWorkspace();
+    await rm(w.transcripts, { recursive: true });
+    await symlink(other.transcripts, w.transcripts);
+    expect((await scan(w, clean)).json).toMatchObject({ refused: 'link' });
+    expect(await readdir(scans)).toEqual([]);
+  });
+
   it(`reads at most ${MAX_SCAN_FILES} files at once, as a folder or as files`, async () => {
     const { w, facts } = await setup();
     const many = path.join(facts, 'viele');
@@ -411,9 +593,378 @@ describe('scan (the CLI)', () => {
       expect(r.json, String(targets.length)).toMatchObject({ refused: 'too-large' });
     }
     await noRecord(w);
+    // (and the workspace file, scanned with any facts file: round 8)
     expect((await scan(w, ...files.slice(1))).json).toMatchObject({
       clean: true,
-      files: MAX_SCAN_FILES,
+      files: MAX_SCAN_FILES + 1,
     });
+  });
+
+  it('reads the systems of keymap.json a scanned spec folder planned last: a listed name in a key, the slug or the scope is found, a clean system listed at its digest (round 9, KEY-UNSCANNED, R8-LIMIT-SYSTEM-NAME)', async () => {
+    const { w, specs, spec } = await setup();
+    const keymap = path.join(w.ws, 'keymap.json');
+    const write = (systems: Record<string, unknown>) =>
+      writeFile(keymap, `${JSON.stringify({ format: 'analyzr-keymap/1', systems }, null, 2)}\n`);
+    const system = (
+      key: string,
+      scope: string[] | null = null,
+      folder = '2026-10-27-interview',
+    ) => ({
+      rule: { strip: null, prefix: null },
+      scope,
+      exclude: [],
+      lastExport: `specs/${folder}`,
+      entries: [{ key, externalId: null, externalPath: 'Inventur' }],
+    });
+    // the folder's system, and another folder's (not read: no bundle of this folder writes it)
+    await write({ bilder: system('inventur'), andere: system('jana-beispiel', null, 'andere') });
+    const r = await scan(w, specs);
+    expect(r.json, r.stdout + r.stderr).toMatchObject({ clean: true, files: 2 });
+    const listed = (
+      JSON.parse(await readFile(String(r.json['record']), 'utf8')) as {
+        files: { path: string; sha256: string }[];
+      }
+    ).files;
+    expect(listed).toEqual([
+      {
+        path: 'specs/2026-10-27-interview/inventur.spec.yaml',
+        sha256: sha256(await readFile(spec)),
+      },
+      { path: 'keymap.json#bilder', sha256: keymapSystemDigest(await readFile(keymap), 'bilder') },
+    ]);
+    // the digest binds the system's value, not its bytes' spacing or key order
+    expect(listed[1]?.sha256).toBe(keymapSystemValueDigest('bilder', system('inventur')));
+    for (const systems of [
+      { bilder: system('inventur-jana-beispiel') },
+      { bilder: system('vertrieb/erika-mustermann') },
+      { bilder: system('inventur', ['Lager/Jana Beispiel']) },
+      { 'jana-beispiel': system('inventur') },
+      { bilder: system('inventur'), 'max-mustermann': system('x') },
+    ]) {
+      await write(systems);
+      const found = await scan(w, specs);
+      expect(found.json, JSON.stringify(systems)).toMatchObject({
+        clean: false,
+        findings: [{ file: 'keymap.json', code: 'name' }],
+      });
+      expect(secretsIn(found.stdout + found.stderr)).toEqual([]);
+    }
+    // (no record but the clean one's)
+    expect(await readdir(path.join(w.interviews, 'scans'))).toEqual([
+      path.basename(String(r.json['record'])),
+    ]);
+  });
+});
+
+describe('names written with what the fold drops, as rendered, and in Latin lookalikes (round 6)', () => {
+  const found = (text: string) => namesIn({ steps: [{ text }] }, holds);
+
+  it('is found where a Hangul filler stands for the space a reader draws (HF-SPACE)', () => {
+    for (const filler of ['\u3164', '\uffa0', '\u115f', '\u1160', '\u{1bca0}']) {
+      for (const text of [
+        `Rückfrage bei ERIKA${filler}MUSTERMANN.`,
+        `Rückfrage bei JANA${filler}BEISPIEL.`,
+        `Rückfrage bei FRAU${filler}BEISPIEL.`,
+        `Rückfrage bei Frau${filler}Mustermann.`,
+        `Rückfrage zum projekt${filler}falke.`,
+      ]) {
+        expect(found(text), JSON.stringify(text)).toBe(true);
+      }
+    }
+    expect(found('Rückfrage bei der\u3164Disposition.')).toBe(false);
+  });
+
+  it('is found with a control, U+FFFE, U+FFFF or a lone surrogate in it, which the renderer drops (CTRL-RENDER)', () => {
+    for (const c of [
+      '\u0007',
+      '\u001b',
+      '\u007f',
+      '\u0085',
+      '\ufffe',
+      '\uffff',
+      '\ud800',
+      '\udc00',
+    ]) {
+      expect(found(`Rückfrage bei Mus${c}termann.`), JSON.stringify(c)).toBe(true);
+      expect(found(`Frau Bei${c}spiel fragen`), JSON.stringify(c)).toBe(true);
+      expect(found(`Rückfrage zum Projekt${c}Falke.`), JSON.stringify(c)).toBe(true);
+    }
+    expect(found('Rückfrage bei der Dis\u0007position.')).toBe(false);
+  });
+
+  it('is found in small capitals, negative squared letters and with ɑ, ɡ or ȷ (LATIN-LOOKALIKE)', () => {
+    for (const text of [
+      `Rückfrage bei ${smallCapitals('mustermann')}.`,
+      `Rückfrage bei M${smallCapitals('ustermann')}.`,
+      `Rückfrage bei ${negativeSquared('mustermann')}.`,
+      'Rückfrage bei Mustermɑnn.',
+      'task_ȷana_prueft',
+      `Rückfrage zum ${smallCapitals('Projekt Falke')}.`,
+      `Rückfrage bei Jana B${smallCapitals('eispiel')}.`,
+      'Rückfrage bei 🅹🅰🅽🅰 🅱🅴🅸🆂🅿🅸🅴🅻.',
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+    expect(found(`Rückfrage bei der ${smallCapitals('disposition')}.`)).toBe(false);
+  });
+});
+
+describe('names written without their diacritics or split by a mark (round 8)', () => {
+  const found = (text: string) => namesIn({ steps: [{ text }] }, holds);
+  const ROLES = `format: analyzr-roles/1
+speakers:
+  "Jürgen Müller":
+    role: Versand
+  "Bjørn Løvstad":
+    role: Einkauf
+  "Đorđe Đukić":
+    role: Disponent
+`;
+  const other = roles(ROLES);
+  const holdsOther = nameCheck(new TermIndex(buildTerms(other).terms), other);
+  const foundOther = (text: string) => namesIn({ steps: [{ text }] }, holdsOther);
+
+  it('is found without its umlauts or strokes, by the second key (R7-NAME-DIACRITICS)', () => {
+    for (const text of [
+      'Rückfrage bei Herrn Muller.',
+      'Rückfrage bei Jurgen Muller.',
+      'Rückfrage bei Bjorn Lovstad.',
+      'Rückfrage bei Herrn Lovstad.',
+      'Rückfrage bei Dorde Dukic.',
+      'task_jurgen_muller',
+      'BjornLovstad',
+    ]) {
+      expect(foundOther(text), text).toBe(true);
+    }
+    // the written forms stay found, other words stay clean
+    for (const text of ['Rückfrage bei Herrn Müller.', 'Rückfrage bei Herrn Mueller.']) {
+      expect(foundOther(text), text).toBe(true);
+    }
+    for (const text of ['Die Mulde ist voll.', 'Der Versand prüft.', 'Lovely day.']) {
+      expect(foundOther(text), text).toBe(false);
+    }
+  });
+
+  it('is found split by a hyphen, a middle dot, an apostrophe, an underscore or a dot (R7-SPLIT-WORDS)', () => {
+    for (const text of [
+      'Rückfrage bei Frau Bei-spiel.',
+      'Rückfrage bei Frau Bei·spiel.',
+      'Rückfrage bei Muster·mann.',
+      "Rückfrage bei Muster'mann.",
+      'Rückfrage bei Muster_mann.',
+      'Rückfrage bei Muster.mann.',
+      'Rückfrage bei Jana Bei-spiel.',
+      'jana-bei-spiel',
+      'task_muster_mann',
+      'specs/2026-10-27-Muster-mann/inventur.spec.yaml',
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+    for (const text of [
+      'Zum Bei-spiel die Rampe.',
+      'Die Lager-leitung prüft.',
+      'Zähl-liste_erstellen',
+    ]) {
+      expect(found(text), text).toBe(false);
+    }
+  });
+
+  it('is found in the facts file’s own name, and in the project’s name the sheet writes (R7-SPLIT-WORDS, R7-PROJECT-NAME)', async () => {
+    const w = await transcriptWorkspace();
+    const facts = path.join(w.interviews, 'facts');
+    await mkdir(facts, { recursive: true });
+    const body = 'format: analyzr-interview-facts/1\nprocesses: []\n';
+    const named = path.join(facts, '2026-10-27-Muster-mann.facts.yaml');
+    await writeFile(named, body);
+    const r = await transcriptPrep(['scan', '--workspace', w.ws, named]);
+    expect(r.json).toMatchObject({
+      clean: false,
+      findings: [
+        { file: 'interviews/facts/2026-10-27-Muster-mann.facts.yaml', code: 'name-in-file-name' },
+      ],
+    });
+    await rm(named);
+    const clean = path.join(facts, '2026-10-27-lager.facts.yaml');
+    await writeFile(clean, body);
+    const workspaceFile = path.join(w.ws, 'analyzr-workspace.json');
+    const original = await readFile(workspaceFile, 'utf8');
+    const project = (name: string) =>
+      writeFile(
+        workspaceFile,
+        original.replace(/"name": "[^"]*"/u, `"name": ${JSON.stringify(name)}`),
+      );
+    for (const name of ['Mustermann Logistik', 'Muster-mann Logistik', 'Bei·spiel GmbH']) {
+      await project(name);
+      const s = await transcriptPrep(['scan', '--workspace', w.ws, clean]);
+      expect(s.json, name).toMatchObject({
+        clean: false,
+        findings: [{ file: 'analyzr-workspace.json', code: 'name' }],
+      });
+    }
+    await project('Nordwind Handel GmbH');
+    const s = await transcriptPrep(['scan', '--workspace', w.ws, clean]);
+    expect(s.json).toMatchObject({ clean: true, files: 2 });
+    // a spec folder alone needs no workspace file in the record
+    const specs = path.join(w.ws, 'specs', 'x');
+    await mkdir(specs, { recursive: true });
+    await writeFile(
+      path.join(specs, 'inventur.spec.yaml'),
+      'format: analyzr-spec/1\nprocesses: []\n',
+    );
+    expect((await transcriptPrep(['scan', '--workspace', w.ws, specs])).json).toMatchObject({
+      clean: true,
+      files: 1,
+    });
+  });
+});
+
+describe('names across any separator, in lower case and with å as aa (round 9, NAME-SCAN-MISSES)', () => {
+  const found = (text: string) => namesIn({ steps: [{ text }] }, holds);
+  const ROLES = `format: analyzr-roles/1
+speakers:
+  "Petra Klein":
+    role: Einkauf
+  "Åsa Ångström":
+    role: Versand
+  "Bjørn Løvstad":
+    role: Disposition
+`;
+  const other = roles(ROLES);
+  const holdsOther = nameCheck(new TermIndex(buildTerms(other).terms), other);
+  const foundOther = (text: string) => namesIn({ steps: [{ text }] }, holdsOther);
+
+  it('reads a name across any run of non-letters, hyphenated before a break or a space, and letter-spaced', () => {
+    for (const text of [
+      'Rückfrage bei Muster- mann.',
+      'Rückfrage bei Muster-\nmann.',
+      'Rückfrage bei Muster -\n mann.',
+      'Rückfrage bei Muster‐ mann.',
+      ...['*', '+', '|', '~', '=', '°', '§', '(', ')', '[', ']', '{', '/', '#', '1'].map(
+        (c) => `Rückfrage bei Muster${c}mann.`,
+      ),
+      'Rückfrage bei M u s t e r m a n n.',
+      'Rückfrage bei M-u-s-t-e-r-m-a-n-n.',
+      'Rückfrage bei M. u. s. t. e. r. m. a. n. n.',
+      'Rückfrage bei m u s t e r m a n n.',
+      'Rückfrage bei J a n a.',
+      'Rückfrage bei Jana Bei- spiel.',
+      'Rückfrage bei Erika-Muster-mann.',
+      "Rückfrage bei Muster*mann's Team.",
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+  });
+
+  it('finds a name part in lower case, and a name and a path in lower case', () => {
+    for (const text of [
+      'rückfrage bei erika mustermann',
+      'rückfrage bei mustermann',
+      'interview/erika-mustermann',
+      'rückfrage bei jana',
+      'das sagt beispiel',
+    ]) {
+      expect(found(text), text).toBe(true);
+    }
+  });
+
+  it('keeps an ordinary German word in lower case where it is also a name part', () => {
+    for (const text of ['Ein klein wenig mehr.', 'Die kleine Palette.', 'Das ist klein.']) {
+      expect(foundOther(text), text).toBe(false);
+    }
+    for (const text of ['Rückfrage bei Klein.', 'Rückfrage bei KLEIN.', 'Rückfrage bei Kl-ein.']) {
+      expect(foundOther(text), text).toBe(true);
+    }
+  });
+
+  it('reads å as aa and ø as oe (RING-A-FOLD)', () => {
+    for (const text of [
+      'Rückfrage bei Aangstrom.',
+      'Rückfrage bei Asa Angstrom.',
+      'Rückfrage bei Aasa.',
+      'Rückfrage bei Bjoern Loevstad.',
+      'Rückfrage bei Lovstad.',
+      'aangstrom-notizen',
+    ]) {
+      expect(foundOther(text), text).toBe(true);
+    }
+  });
+
+  it('keeps what is no name split by a separator: a comma, a noun position, abbreviations', () => {
+    for (const text of [
+      'Ja, na gut.',
+      'Zum Bei-spiel die Rampe.',
+      'Das gilt z. B. für die Rampe, d. h. für Tor 3.',
+      'Die Muster-Palette und der Mann am Tor.',
+      'Muster und Mann.',
+      'Bei Spiel 2 kommt der Ball.',
+    ]) {
+      expect(found(text), text).toBe(false);
+    }
+  });
+
+  it('stays linear on hostile text of 2 MB (letter-spaced near misses, runs of one letter)', async () => {
+    for (const [what, text] of [
+      ['letter-spaced near misses', 'M u s t e r m a n '.repeat(110_000)],
+      ['a run of one letter', 'a'.repeat(2_000_000)],
+      ['spaced a', 'a '.repeat(1_000_000)],
+      ['abab', 'ab'.repeat(1_000_000)],
+      ['spaced ab', 'a b '.repeat(500_000)],
+      ['hyphenated prefixes', 'Muster-'.repeat(280_000)],
+      ['marks between letters', 'M*u*s*t*e*r*m*a*'.repeat(120_000)],
+    ] as const) {
+      await within(5_000, () => found(text), what);
+    }
+  });
+
+  it('stays linear on lone combining marks, a run without a letter (round 10, R9-SPELLED-QUADRATIC)', async () => {
+    // 100 kB first: the round-9 walk joined on across every such run from each start (7 s)
+    await within(1_000, () => found(`Lager ${'*\u0301'.repeat(50_000)}`), 'lone marks, 100 kB');
+    for (const [what, text] of [
+      ['lone marks after a non-letter', `Lager ${'*\u0301'.repeat(1_000_000)}`],
+      ['lone marks after a space', ' \u0301'.repeat(1_000_000)],
+    ] as const) {
+      await within(5_000, () => found(text), what);
+    }
+    // such a run splits no name and hides none
+    expect(found('Rückfrage bei Muster*\u0301mann.')).toBe(true);
+    expect(found('Rückfrage bei Muster\u0301*mann.')).toBe(true);
+  });
+});
+
+describe('letter spacing around lone marks (round 11, R10-SPELLED-SPACED-MARKS)', () => {
+  const found = (text: string) => namesIn({ steps: [{ text }] }, holds);
+  const spaced = (sep: string) => [...'Mustermann'].join(sep);
+
+  it('measures the spacing between single letters without the runs of lone marks in it, and reads a letter with its marks as one letter', () => {
+    // (a mark right after a letter is the letter's: „M\u0301  u\u0301  s\u0301 …“)
+    for (const sep of [
+      '  \u0301  ',
+      ' \u0301 ',
+      ' \u0301\u0301 ',
+      '-\u0301-',
+      '\u0301  ',
+      '  \u0301',
+      '\u0301 \u0301',
+    ]) {
+      const text = `Rückfrage bei ${spaced(sep)}.`;
+      expect(found(text), JSON.stringify(text)).toBe(true);
+    }
+    // more than three characters on either side of a mark: no letter spacing, as without one
+    for (const sep of ['    ', '    \u0301 ', ' \u0301    ', '\u0301    ']) {
+      const text = `Rückfrage bei ${spaced(sep)}.`;
+      expect(found(text), JSON.stringify(text)).toBe(false);
+    }
+  });
+
+  it('stays linear on hostile text of 2 MB with lone marks between spaced letters', async () => {
+    for (const [what, text] of [
+      ['spaced near misses with marks', `${spaced('  \u0301  ').slice(0, -1)} `.repeat(45_000)],
+      ['spaced a with marks', 'a  \u0301  '.repeat(330_000)],
+      ['marks and blanks', '  \u0301'.repeat(700_000)],
+      ['spaced letters with marks', 'a\u0301 '.repeat(700_000)],
+      ['a letter with a run of marks', `a${'\u0301'.repeat(1_000_000)} b`],
+    ] as const) {
+      await within(5_000, () => found(text), what);
+    }
   });
 });

@@ -42,8 +42,13 @@ export interface BpmnFile {
  */
 export async function findBpmnFiles(dir: string): Promise<BpmnFile[]> {
   const found = (await walkFiles(dir, isImportPath)).sort(comparePaths);
+  // (made absolute once: a relative path is never joined again per file)
+  const root = path.resolve(dir);
   return Promise.all(
-    found.map(async (p) => ({ path: p, bytes: new Uint8Array(await readFile(path.join(dir, p))) })),
+    found.map(async (p) => ({
+      path: p,
+      bytes: new Uint8Array(await readFile(path.join(root, p))),
+    })),
   );
 }
 
@@ -57,10 +62,12 @@ export async function findBpmnFiles(dir: string): Promise<BpmnFile[]> {
 export async function walkFiles(dir: string, accept: (rel: string) => boolean): Promise<string[]> {
   const info = await stat(dir).catch(() => null);
   if (!info?.isDirectory()) throw new CliError(`${dir} is not a directory`);
+  // (made absolute once: joining a relative path's long run of .. per folder would be quadratic)
+  const root = path.resolve(dir);
 
   const found: string[] = [];
   async function walk(rel: string): Promise<void> {
-    const entries = await readdir(path.join(dir, rel), { withFileTypes: true });
+    const entries = await readdir(path.join(root, rel), { withFileTypes: true });
     for (const e of entries) {
       const child = rel === '' ? e.name : `${rel}/${e.name}`;
       if (e.isDirectory()) {

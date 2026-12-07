@@ -2,17 +2,21 @@
  * The key map and the analyzr listings `plan` reads, and the details file
  * `plan` and `bundle` write: shared by the entries of normalize-bpmn,
  * analyzr-spec and analyzr-convert (until plugin 0.1.4 analyzr-spec held a
- * copy, so the shipped normalize-bpmn.mjs stayed byte-identical).
+ * copy, so the shipped normalize-bpmn.mjs stayed byte-identical). Neither
+ * reader opens a file below a workspace's `transcripts/` (M6 S6 D7).
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { assertOutsideTranscripts } from './guards.ts';
 import { emptyKeymap, parseKeymap, type AnalyzrIdentity, type Keymap } from './keymap.ts';
 
 export const KEYMAP_FILE = 'keymap.json';
 
 export async function readKeymap(workspace: string): Promise<{ file: string; keymap: Keymap }> {
-  const file = path.join(workspace, KEYMAP_FILE);
+  assertOutsideTranscripts(workspace, '--workspace');
+  // (resolved, never joined: joining a relative path's long run of .. is quadratic, SEC-3b)
+  const file = path.resolve(workspace, KEYMAP_FILE);
   let text: string;
   try {
     text = await readFile(file, 'utf8');
@@ -30,6 +34,8 @@ export async function readKeymap(workspace: string): Promise<{ file: string; key
 }
 
 export async function readJson(file: string): Promise<unknown> {
+  // the option that named it is the caller's: the refusal never names the path
+  assertOutsideTranscripts(file, 'the file');
   try {
     return JSON.parse(await readFile(file, 'utf8')) as unknown;
   } catch (err) {

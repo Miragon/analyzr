@@ -5,7 +5,10 @@
  * marketplace install has no node_modules) with rolldown, the bundler Vite
  * uses (one locked version in the workspace), and renders the plugin's
  * THIRD-PARTY-NOTICES.md from the modules each bundle contains, and adds
- * the skill texts and start prompts of `texts.ts` (M6 S6). Used by
+ * the skill texts and start prompts of `texts.ts` (M6 S6). Since plugin 0.1.7
+ * (M6 S6 step 4) that includes the transcript pre-processor
+ * `src/cli/transcript-prep.ts` as `transcript-prep.mjs`, the one script that
+ * opens anything below a workspace's `transcripts/` (D7). Used by
  * `generate.ts` (writes) and the drift test (compares); the output depends
  * only on the sources and the lockfile: rolldown's `//#region <path>`
  * comments are rewritten to `<package>@<version>/<file>` (or `src/…` for this
@@ -43,6 +46,7 @@ export const ENTRIES: Readonly<Record<string, string>> = {
   'analyzr.mjs': '../../apps/cli/src/plugin-main.ts',
   'inspect.mjs': 'src/cli/inspect.ts',
   'normalize-bpmn.mjs': 'src/cli/normalize-bpmn.ts',
+  'transcript-prep.mjs': 'src/cli/transcript-prep.ts',
 };
 
 export const NOTICES_FILE = 'THIRD-PARTY-NOTICES.md';

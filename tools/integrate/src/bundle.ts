@@ -12,7 +12,7 @@ import path from 'node:path';
 import { bpmnSuffixOf } from '@analyzr/contracts/paths';
 
 import { isBpmnRoot } from './bpmn-scan.ts';
-import { tidyDeclared } from './declared.ts';
+import { MAX_SYSTEM_VERSION_CHARS, tidyDeclared } from './declared.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { listExport } from './files.ts';
 import { planKeys, type ExportModel, type Keymap, type KeyPlan } from './keymap.ts';
@@ -25,8 +25,8 @@ import {
   type Loss,
   type NormalizeErrorCode,
 } from './normalize.ts';
-import { NORMALIZE_BPMN_CONVERTER, NORMALIZE_BPMN_VERSION } from './version.ts';
-import { attribute, parseXml } from './xml.ts';
+import { NORMALIZE_BPMN_CONVERTER, NORMALIZE_BPMN_VERSION, SPEC_EXPORTER } from './version.ts';
+import { attribute, parseXml, type XmlElement } from './xml.ts';
 import { isZip } from './zip.ts';
 
 export const MANIFEST_FILE = 'analyzr-import.json';
@@ -49,8 +49,8 @@ export interface ScannedExport {
   symlinks: number;
 }
 
-/** Most characters of the manifest's `source.systemVersion` (analyzr refuses a longer one). */
-export const MAX_SYSTEM_VERSION_CHARS = 100;
+/** Most characters of the manifest's `source.systemVersion` (`declared.ts`). */
+export { MAX_SYSTEM_VERSION_CHARS } from './declared.ts';
 
 /** The tool path of an export file: its path without a BPMN file ending. */
 export function externalPathOf(filePath: string): string {
@@ -58,11 +58,57 @@ export function externalPathOf(filePath: string): string {
   return suffix === null ? filePath : filePath.slice(0, -suffix.length);
 }
 
-/** The BPMN 2.0 documents of an export (by content, whatever their file ending), sorted by path. */
+/**
+ * Whether a BPMN root carries the mark of `analyzr-spec`'s renderer (`exporter="analyzr-spec"`,
+ * in any case and spacing): a render of a spec, which only `analyzr-spec bundle` bundles, with
+ * the checks of its path (round 3, RENDER-NB).
+ */
+export function isSpecRender(root: XmlElement): boolean {
+  return attribute(root, 'exporter')?.trim().toLowerCase() === SPEC_EXPORTER;
+}
+
+/**
+ * Whether `bytes` are a BPMN document {@link isSpecRender} marks (`false` for anything that is
+ * no readable BPMN document: normalizing refuses that on its own).
+ */
+export function isSpecRenderBytes(bytes: Uint8Array): boolean {
+  try {
+    const root = parseXml(decodeText(bytes), { rootOnly: true, lenient: true }).root;
+    return isBpmnRoot(root) && isSpecRender(root);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why renders of `analyzr-spec` in an export are refused (`files`: their paths, up to three
+ * named), by the script `reader` that refuses them (`normalize-bpmn`, or `a converter` for
+ * `analyzr-convert`, round 4).
+ */
+export function specRenderMessage(files: readonly string[], reader = 'normalize-bpmn'): string {
+  const n = files.length;
+  return `${n === 1 ? '1 BPMN file is' : `${n} BPMN files are`} rendered by analyzr-spec (exporter="${SPEC_EXPORTER}": ${files
+    .slice(0, 3)
+    .join(
+      ', ',
+    )}${n > 3 ? ', …' : ''}), no tool's export: bundle a spec folder with analyzr-spec bundle, which checks it, never its renders with ${reader}`;
+}
+
+/** The refusal of renders of `analyzr-spec` in an export (`files`: their paths). */
+export function specRenderError(files: readonly string[]): BundleError {
+  return new BundleError('spec-render', specRenderMessage(files));
+}
+
+/**
+ * The BPMN 2.0 documents of an export (by content, whatever their file ending), sorted by path.
+ *
+ * @throws {BundleError} `spec-render` when a document is a render of `analyzr-spec`
+ */
 export async function scanExport(exportPath: string): Promise<ScannedExport> {
   const listing = await listExport(exportPath);
   const models: ScannedModel[] = [];
   const skipped: ScannedExport['skipped'] = [];
+  const renders: string[] = [];
   for (const f of listing.files) {
     const bytes = new Uint8Array(await readFile(f.absolute));
     if (isZip(bytes)) {
@@ -95,6 +141,7 @@ export async function scanExport(exportPath: string): Promise<ScannedExport> {
       skipped.push({ path: f.path, reason: 'not-bpmn' });
       continue;
     }
+    if (isSpecRender(root)) renders.push(f.path);
     const id = attribute(root, 'id')?.trim() ?? '';
     models.push({
       path: f.path,
@@ -105,6 +152,7 @@ export async function scanExport(exportPath: string): Promise<ScannedExport> {
       exporterVersion: tidyDeclared(attribute(root, 'exporterVersion'), MAX_SYSTEM_VERSION_CHARS),
     });
   }
+  if (renders.length > 0) throw specRenderError(renders);
   return { models, skipped, hidden: listing.hidden, symlinks: listing.symlinks };
 }
 
@@ -220,6 +268,7 @@ export interface BundleResult {
 }
 
 export type BundleErrorCode =
+  | 'spec-render'
   | 'keys-unconfirmed'
   | 'bundle-not-empty'
   | 'invalid-exported-at'
@@ -400,6 +449,8 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
     );
   }
   await assertEmpty(options.outDir);
+  // (made absolute once: a relative --out is never joined again per file, SEC-3b)
+  const outDir = path.resolve(options.outDir);
 
   const byPath = new Map(scanned.models.map((m) => [m.path, m]));
   const files: BundledFile[] = [];
@@ -418,7 +469,7 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
       continue;
     }
     const target = `${planned.key}.bpmn`;
-    const absolute = path.join(options.outDir, ...target.split('/'));
+    const absolute = path.join(outDir, ...target.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, result.bytes);
     files.push({
@@ -488,10 +539,10 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
   let coverage: Coverage | null = null;
   if (options.inventory) {
     manifest.inventory = { path: INVENTORY_FILE };
-    await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
+    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
     coverage = coverageOf(options.inventory, names);
   }
-  await writeFile(path.join(options.outDir, MANIFEST_FILE), formatJson(manifest));
+  await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
   return {
     bundle: options.outDir,
     manifest,

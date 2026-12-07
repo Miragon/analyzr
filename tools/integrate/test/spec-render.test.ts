@@ -10,7 +10,7 @@ import { extractFacts, sanitizeBlock, sanitizeLine } from '@analyzr/bpmn-facts';
 import { describe, expect, it } from 'vitest';
 
 import { capped, uniqueId } from '../src/ids.ts';
-import { assignIds } from '../src/spec/ids.ts';
+import { assignIds, DIAGRAM_ID, PLANE_ID, renderedIds, type SpecIds } from '../src/spec/ids.ts';
 import { MAX_SLOTS } from '../src/spec/layout.ts';
 import { RenderError, renderSpec } from '../src/spec/render.ts';
 import * as text from '../src/spec/text.ts';
@@ -410,7 +410,52 @@ describe('determinism', () => {
   });
 });
 
+/** Every id of `ids`, the fixed ones of the diagram with them. */
+function allIds(ids: SpecIds): string[] {
+  const out = [ids.definitions, DIAGRAM_ID, PLANE_ID];
+  if (ids.collaboration !== '') out.push(ids.collaboration);
+  for (const p of ids.processes.values()) out.push(p.process, p.participant, p.laneSet);
+  for (const map of [
+    ids.participants,
+    ids.lanes,
+    ids.dataStores,
+    ids.nodes,
+    ids.properties,
+    ids.flows,
+    ids.messageFlows,
+    ids.inputs,
+    ids.outputs,
+    ids.messages,
+    ids.signals,
+    ids.di,
+  ] as const) {
+    out.push(...(map as Map<unknown, string>).values());
+  }
+  return out;
+}
+
 describe('ids', () => {
+  it('renderedIds names every id the BPMN holds, and every id the BPMN holds is among them (round 7 of the S6 step 4 review)', async () => {
+    const check = (spec: Spec, key: string, xml: string, what: string) => {
+      const rendered = new Set([...xml.matchAll(/\sid="([^"]*)"/gu)].map((m) => m[1] ?? ''));
+      const named = new Set(allIds(renderedIds(spec, key)));
+      // (a process's participant and lane set are named whether or not the plane draws them)
+      expect(
+        [...rendered].filter((id) => !named.has(id)),
+        what,
+      ).toEqual([]);
+      expect(rendered.size, what).toBeGreaterThan(3);
+    };
+    for (const { name } of GOLDENS) {
+      const spec = await goldenSpec(name);
+      check(spec, goldenKey(name), (await renderGolden(name)).xml, name);
+    }
+    for (let seed = 1; seed <= 50; seed++) {
+      const { spec, result } = await renderFuzz(seed);
+      check(spec, `fuzz/s-${seed}`, result.xml, `seed ${seed}`);
+    }
+  }, 60_000);
+
   it('derives every id from its source with a category prefix, never from list positions', async () => {
     const { xml } = await renderGolden('long-texts');
     // umlauts transliterated; unsafe sources that come out alike both suffixed; the safe

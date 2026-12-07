@@ -16,6 +16,7 @@ import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 import { buildTerms, namedIn, TermIndex } from '../src/transcript/names.ts';
 import { hasPattern, Masker } from '../src/transcript/mask.ts';
 
+import { within } from './support.ts';
 import { FIXTURE_ROLES, masked, roles, secretsIn } from './transcript-support.ts';
 
 const none = 'format: analyzr-roles/1\n';
@@ -1311,12 +1312,16 @@ describe('the cost', () => {
     ['towns with an article', 'Lindenweg 3, 15838 In der '],
     ['codes without a town', 'Lindenweg 3 15838 '],
   ];
-  it.each(hostile)('masks 1 MB of %s in linear time', (_, unit) => {
-    const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
-    const started = performance.now();
-    new Masker([]).mask(text);
-    expect(performance.now() - started).toBeLessThan(3_000);
-  });
+  // within about ten times the slowest alone (1 s), by `stopwatch`, the fastest of up to three
+  // tries: the load of the suites beside it fails nothing (S6 step 4 round 4, P4-flaky-2)
+  it.each(hostile)(
+    'masks 1 MB of %s in linear time',
+    async (_, unit) => {
+      const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
+      await within(10_000, () => new Masker([]).mask(text));
+    },
+    60_000,
+  );
 
   it('finds every address, phone number and IBAN the shared check finds, also across its windows (R25, B4)', () => {
     // the shared check runs on windows of 4 KB with a margin: a match across a window's border
@@ -1342,20 +1347,18 @@ describe('the cost', () => {
     }
   });
 
-  it('takes listed names into 1 MB of spoken addresses in linear time', () => {
+  it('takes listed names into 1 MB of spoken addresses in linear time', async () => {
     // R25, F17: every address looked at every listed name's match before (names × addresses)
     const masker = new Masker(buildTerms(roles(FIXTURE_ROLES)).terms);
     for (const unit of ['erika m at x punkt de ', 'mustermann erika at x punkt de ']) {
       const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
-      const started = performance.now();
-      const spans = masker.mask(text);
-      expect(performance.now() - started, unit).toBeLessThan(3_000);
+      const spans = await within(10_000, () => masker.mask(text), unit);
       expect(
         spans.every((s) => s.token === '[E-Mail]'),
         unit,
       ).toBe(true);
     }
-  });
+  }, 60_000);
 });
 
 describe('the matcher', () => {

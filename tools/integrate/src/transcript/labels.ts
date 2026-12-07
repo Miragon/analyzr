@@ -5,6 +5,7 @@
  * the masking. Pure functions, no I/O; every reader and the masker use them, so a label means
  * the same in a WebVTT cue, a text line and `transcripts/roles.yaml`.
  */
+import { plainFold } from '../alphabet.ts';
 
 /**
  * A word: letters, marks, digits and `_`, with inner apostrophes (`O’Brien`, `Mustermann's`, also
@@ -56,7 +57,8 @@ export function labelKey(label: string): string {
  * d, þ → th), other accents dropped. So a directory's „Mueller, Juergen“ names the „Jürgen Müller“
  * of the speech recognition, „Strauss“ is „Strauß“, „O'Brien“ is „O’Brien“, „Søren Bjørnsen“ is
  * „Sören Björnsen“, „Łukasz“ is „Lukasz“, „Yılmaz“ is „Yilmaz“ and „Đukić“ is „Djukic“. One way
- * only: „Michael“ stays „michael“, „Bjornsen“ stays „bjornsen“.
+ * only: „Michael“ stays „michael“, „Bjornsen“ stays „bjornsen“; the second key ({@link plainKey},
+ * round 8) reads the spellings without the diacritics.
  */
 export function nameKey(word: string): string {
   const plain = lower(word);
@@ -79,6 +81,19 @@ export function nameKey(word: string): string {
 }
 
 /**
+ * The second key a word of a name compares by (round 8 of the review of M6 S6 step 4,
+ * R7-NAME-DIACRITICS): its plain fold (`../alphabet.ts` `plainFold`: lower case, every letter
+ * without its diacritics, `ß` as `ss`, `ø` as `o`, `đ` as `d`, then `ae`, `oe`, `ue` as `a`, `o`,
+ * `u`), apostrophes as `'`. {@link nameKey} reads a name one way only („Müller“ is „Mueller“, not
+ * „Muller“), so a listed name written with its diacritics dropped („Muller“, „Bjorn Lovstad“,
+ * „Dorde“) is the same name by this key: a word matches a name's word when either key is equal
+ * (`names.ts`). Linear, one code point at a time.
+ */
+export function plainKey(word: string): string {
+  return plainFold(word.normalize('NFC').replace(/[’ʼ‘`´]/gu, "'"));
+}
+
+/**
  * Whether a word of the text is written as a name part is matched (case-sensitively): starting
  * with a capital („Max“, „MAX“, „DiMarco“), never lower-case („max. 3 Tage“, „weiß“).
  */
@@ -92,6 +107,181 @@ export const allCaps = (word: string): boolean =>
 
 /** Address titles: never a name part; masking step 4 replaces a title with the name after it. */
 export const TITLE_WORDS: readonly string[] = ['herr', 'herrn', 'frau', 'hr', 'fr', 'dr', 'prof'];
+
+/**
+ * Ordinary German words written in lower case that are also names or name parts (round 9 of the
+ * review of M6 S6 step 4): adjectives, adverbs, verbs and function words („klein“, „lang“, „schön“,
+ * „schon“, „bar“, „ernst“, „frank“, „will“, „nur“, „max“ …), each also by its plain spelling, so
+ * „Schön“ (plain „schon“) and „Bär“ (plain „bar“) are common. Nouns are not listed: German writes
+ * them with a capital, so a lower-case „mustermann“ or „fischer“ is no ordinary word. A closed
+ * list: `scan` finds a listed name part written in lower case unless it is one of these
+ * (`names.ts` `TermIndex`, option `lowerParts`), which keep the capitalised-only rule in prose; a
+ * common part written in lower case stays unfound there (a limit the reference names).
+ */
+const COMMON_WORD_LIST: readonly string[] = [
+  // adjectives and adverbs that are surnames or given names
+  'alt',
+  'arm',
+  'bald',
+  'bar',
+  'bitter',
+  'blank',
+  'bloß',
+  'böse',
+  'braun',
+  'breit',
+  'dick',
+  'dunkel',
+  'dürr',
+  'ehrlich',
+  'ernst',
+  'fein',
+  'fest',
+  'frank',
+  'frei',
+  'frey',
+  'frisch',
+  'froh',
+  'fröhlich',
+  'fromm',
+  'früh',
+  'ganz',
+  'gerade',
+  'gern',
+  'gerne',
+  'groß',
+  'gut',
+  'hart',
+  'heil',
+  'hell',
+  'herb',
+  'hoch',
+  'hübsch',
+  'jung',
+  'kalt',
+  'keck',
+  'klar',
+  'klein',
+  'kluge',
+  'klug',
+  'krause',
+  'kraus',
+  'kühn',
+  'kurz',
+  'kurze',
+  'lang',
+  'lange',
+  'langsam',
+  'laut',
+  'lieb',
+  'link',
+  'mild',
+  'munter',
+  'nett',
+  'neu',
+  'rasch',
+  'recht',
+  'reich',
+  'rein',
+  'rot',
+  'roth',
+  'rund',
+  'sauer',
+  'scharf',
+  'schlicht',
+  'schmal',
+  'schnell',
+  'schön',
+  'schwarz',
+  'selig',
+  'sicher',
+  'spät',
+  'stark',
+  'steil',
+  'still',
+  'stolz',
+  'streng',
+  'süß',
+  'tief',
+  'treu',
+  'voll',
+  'wach',
+  'warm',
+  'weise',
+  'weiß',
+  'weit',
+  'wild',
+  'wirth',
+  'blau',
+  'edel',
+  'grau',
+  'grün',
+  'heiß',
+  'kahl',
+  'krumm',
+  'lieber',
+  'lustig',
+  'sanft',
+  'zart',
+  // adverbs, verbs and function words a name may equal, also by its plain spelling
+  'auch',
+  'also',
+  'dann',
+  'denn',
+  'doch',
+  'eben',
+  'fast',
+  'hin',
+  'immer',
+  'kann',
+  'mal',
+  'mehr',
+  'muss',
+  'nie',
+  'noch',
+  'nur',
+  'oft',
+  'schon',
+  'sehr',
+  'so',
+  'viel',
+  'wahr',
+  'weil',
+  'will',
+  'wohl',
+  // the abbreviations „max.“ and „min.“, and „rosa“ (a colour)
+  'max',
+  'min',
+  'rosa',
+];
+
+/** {@link COMMON_WORD_LIST} by both keys of each word ({@link nameKey} and {@link plainKey}). */
+let commonWords: ReadonlySet<string> | null = null;
+
+/**
+ * Whether a name part is an ordinary German word in lower case ({@link COMMON_WORD_LIST}), by either
+ * of its keys: „Klein“, „Schön“ (plain „schon“), „Bär“ (plain „bar“), „Ernst“; not „Mustermann“.
+ */
+export function isCommonWord(word: string): boolean {
+  commonWords ??= new Set(COMMON_WORD_LIST.flatMap((w) => [nameKey(w), plainKey(w)]));
+  return commonWords.has(nameKey(word)) || commonWords.has(plainKey(word));
+}
+
+/** {@link COMMON_WORD_LIST} by the exact key of each word ({@link nameKey}) only. */
+let commonSpellings: ReadonlySet<string> | null = null;
+
+/**
+ * Whether `word` as written is an ordinary German word of {@link COMMON_WORD_LIST}: its exact key
+ * ({@link nameKey}) is a listed word's, never by a listed word's plain spelling (round 11 of the
+ * review of M6 S6 step 4, R10-PREP-COMMON-PLAIN): „Schon“, „Bar“; not „Frohlich“, „Durr“, „Bose“,
+ * „Grun“, „Kuhn“, „Hubsch“, „Suss“, which are no German words, only the plain spellings of
+ * „fröhlich“, „dürr“, „böse“ …. `prep` keeps a word that matches a name by `plainKey` alone when
+ * this holds (`names.ts` `TermIndex`, option `plainStrong`, and `mask.ts` `emailNames`).
+ */
+export function isCommonSpelling(word: string): boolean {
+  commonSpellings ??= new Set(COMMON_WORD_LIST.map((w) => nameKey(w)));
+  return commonSpellings.has(nameKey(word));
+}
 
 /** Name particles: never a name part on their own (`von`, `van`, `de` …). */
 export const PARTICLES: readonly string[] = [

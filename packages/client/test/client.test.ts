@@ -29,6 +29,29 @@ describe('createAnalyzrClient', () => {
     expect(calls[0]?.headers.get('authorization')).toBeNull();
   });
 
+  it('drops every trailing slash of the base URL', async () => {
+    const { calls, fetch } = recordingFetch({ items: [], nextCursor: null });
+    const client = createAnalyzrClient({ baseUrl: 'http://127.0.0.1:7400///', fetch });
+    await listProjects({ client });
+    await getHealth({ client });
+    expect(calls.map((c) => c.url)).toEqual([
+      'http://127.0.0.1:7400/api/v1/projects',
+      'http://127.0.0.1:7400/health',
+    ]);
+  });
+
+  // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character (CodeQL
+  // js/polynomial-redos)
+  it('reads a base URL with a long run of slashes in linear time', () => {
+    const run = '/'.repeat(100_000);
+    const started = performance.now();
+    const kept = createAnalyzrClient({ baseUrl: `http://127.0.0.1:7400${run}x` });
+    const stripped = createAnalyzrClient({ baseUrl: `http://127.0.0.1:7400${run}` });
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(kept.getConfig().baseUrl).toBe(`http://127.0.0.1:7400${run}x`);
+    expect(stripped.getConfig().baseUrl).toBe('http://127.0.0.1:7400');
+  });
+
   it('sends the agent token as bearer and query parameters', async () => {
     const { calls, fetch } = recordingFetch({ items: [], nextCursor: null });
     const client = createAnalyzrClient({ token: 'analyzr_at_secret', fetch });

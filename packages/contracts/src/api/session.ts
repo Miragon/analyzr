@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { stripTrailingSlashes } from '../paths.ts';
+
 /**
  * Interactive clients (CONCEPT §6, `ANALYZR_INTERACTIVE_CLIENTS`): a user on one
  * of them counts as a human. MCP clients and agent tokens never do.
@@ -56,6 +58,8 @@ export const OWNER_KEY_FILE_ENV = 'ANALYZR_OWNER_KEY_FILE';
 export function defaultOwnerKeyFile(env: Record<string, string | undefined>, home: string): string {
   const xdg = env['XDG_STATE_HOME'];
   const base =
-    xdg !== undefined && xdg.startsWith('/') ? xdg : `${home.replace(/[\\/]+$/, '')}/.local/state`;
-  return `${base.replace(/[\\/]+$/, '')}/analyzr/owner-key`;
+    xdg !== undefined && xdg.startsWith('/')
+      ? xdg
+      : `${stripTrailingSlashes(home, true)}/.local/state`;
+  return `${stripTrailingSlashes(base, true)}/analyzr/owner-key`;
 }

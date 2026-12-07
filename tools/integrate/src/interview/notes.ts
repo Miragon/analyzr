@@ -9,10 +9,20 @@
  * id (the guide shows each id once, at its question) and without the personal data the shared
  * check finds (e-mail addresses, phone numbers, IBANs). A follow-up in the formal address is a
  * warning (`address-form`: the guide says „du“, owner decision 31 (2)).
+ *
+ * Round 10 of the review of step 4 (R9-GUIDE-NOTES-UNCHECKED): a guide written after an
+ * interview carries the notes out of the workspace too, so beside prepared transcripts `guide`
+ * reads them like the facts: {@link closedNotes} writes them in the closed alphabet, and
+ * {@link notesTexts} and {@link notesStreams} give the texts and what the guide writes in a row
+ * for the shared leak checks (`leaks.ts`), after a clean scan of the notes file.
  */
 import { personalDataList, personalDataWarnings } from '@analyzr/contracts/personal-data';
 
+import { characterMessage, closedText } from '../alphabet.ts';
+import { contactReadings } from '../fold.ts';
 import { parseStrictYaml } from '../yaml.ts';
+
+import type { CheckedStream, CheckedText } from './leaks.ts';
 
 export const NOTES_FORMAT = 'analyzr-guide-notes/1';
 
@@ -127,7 +137,15 @@ export function checkNotes(text: string, questionIds: ReadonlySet<string>): Chec
         'names a question id: the guide shows each id at its question',
       );
     } else {
-      const found = personalDataList(personalDataWarnings(t));
+      // (in every reading of the leak checks' contactReadings: a zero-width space inside an
+      // address, round 4, its fullwidth forms, round 5, or a dash, slash or blank the shared check
+      // does not take, round 6, hide it from the shared check)
+      let warnings = personalDataWarnings(t);
+      for (const reading of contactReadings(t)) {
+        if (warnings.length > 0) break;
+        warnings = personalDataWarnings(reading);
+      }
+      const found = personalDataList(warnings);
       if (found !== null) {
         error(path, 'notes-personal-data', `holds personal data (${found}): leave it out`);
       } else return t;
@@ -204,4 +222,59 @@ export function checkNotes(text: string, questionIds: ReadonlySet<string>): Chec
   }
   if (errors.length > 0) return { notes: null, errors, warnings };
   return { notes: { known, questions }, errors, warnings };
+}
+
+/** Each text of `notes` with its path in the notes file (`known[0]`, `questions.<id>.landscape`). */
+export function notesTexts(notes: GuideNotes): CheckedText[] {
+  const out: CheckedText[] = [];
+  (notes.known ?? []).forEach((text, i) => out.push({ path: `known[${i}]`, text }));
+  for (const [id, q] of notes.questions) {
+    if (q.landscape !== null) out.push({ path: `questions.${id}.landscape`, text: q.landscape });
+    q.followUps.forEach((text, i) => out.push({ path: `questions.${id}.followUps[${i}]`, text }));
+  }
+  return out;
+}
+
+/**
+ * What the guide writes of `notes` in a row, as one stream each: per question its landscape and
+ * its follow-ups (`guide.ts` writes them in one block), and the list of known processes.
+ */
+export function notesStreams(notes: GuideNotes): CheckedStream[] {
+  const out: CheckedStream[] = [];
+  const known = (notes.known ?? []).map((text, i) => ({ path: `known[${i}]`, text }));
+  if (known.length > 1) out.push(known);
+  for (const [id, q] of notes.questions) {
+    const pieces = [
+      ...(q.landscape === null ? [] : [{ path: `questions.${id}.landscape`, text: q.landscape }]),
+      ...q.followUps.map((text, i) => ({ path: `questions.${id}.followUps[${i}]`, text })),
+    ];
+    if (pieces.length > 1) out.push(pieces);
+  }
+  return out;
+}
+
+/**
+ * `notes` written in the closed alphabet (`../alphabet.ts` `closedText`), as the guide then writes
+ * them; or the texts outside it (`notes-character`, at the character's position, never the text).
+ */
+export function closedNotes(notes: GuideNotes): {
+  notes: GuideNotes | null;
+  errors: NotesProblem[];
+} {
+  const errors: NotesProblem[] = [];
+  const closed = (text: string, path: string): string => {
+    const c = closedText(text);
+    if (c.text !== null) return c.text;
+    errors.push({ path, code: 'notes-character', message: characterMessage(c.outside) });
+    return text;
+  };
+  const known = notes.known === null ? null : notes.known.map((t, i) => closed(t, `known[${i}]`));
+  const questions = new Map<string, QuestionNotes>();
+  for (const [id, q] of notes.questions) {
+    questions.set(id, {
+      landscape: q.landscape === null ? null : closed(q.landscape, `questions.${id}.landscape`),
+      followUps: q.followUps.map((t, i) => closed(t, `questions.${id}.followUps[${i}]`)),
+    });
+  }
+  return errors.length > 0 ? { notes: null, errors } : { notes: { known, questions }, errors };
 }

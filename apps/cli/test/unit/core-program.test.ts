@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CLI_COMMAND, formatImpact, ruleStep } from '../../src/commands/import.ts';
 import {
   buildPluginProgram,
+  globalOptions,
   nodeCommand,
   PLUGIN_DESCRIPTION,
   pluginCommand,
@@ -147,6 +148,29 @@ describe('the core program', () => {
     expect(CLI_COMMAND).toBe('analyzr');
   });
 
+  it('takes --url, else ANALYZR_URL, else the default, without trailing slashes', () => {
+    const options = (value: string | undefined, env: Record<string, string> = {}) => {
+      const { io } = testIo(env);
+      const program = plugin(io);
+      if (value !== undefined) program.setOptionValue('url', value);
+      return () => globalOptions(program, io).url;
+    };
+    expect(options('http://localhost:7500//')()).toBe('http://localhost:7500');
+    expect(options(undefined, { ANALYZR_URL: 'http://[::1]:7500/' })()).toBe('http://[::1]:7500');
+    expect(options(undefined)()).toBe('http://127.0.0.1:7400');
+    // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character (CodeQL
+    // js/polynomial-redos)
+    const run = '/'.repeat(100_000);
+    const long = options(`http://localhost:7500${run}x`);
+    const fromEnv = options(undefined, { ANALYZR_URL: `http://localhost:7500${run}` });
+    const started = performance.now();
+    const kept = long();
+    const stripped = fromEnv();
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(kept).toBe(`http://localhost:7500${run}x`);
+    expect(stripped).toBe('http://localhost:7500');
+  });
+
   it('prints the version of the root package.json', async () => {
     const t = testIo();
     expect(await runCli(['--version'], t.io, plugin)).toBe(0);
@@ -196,6 +220,8 @@ describe('the next steps of an import (commandName)', () => {
     const checkout = await importText(buildProgram);
     for (const [globals, env, url] of [
       [['--url', 'http://localhost:7500/'], {}, 'http://localhost:7500'],
+      [['--url', 'http://localhost:7500//'], {}, 'http://localhost:7500'],
+      [[], { ANALYZR_URL: 'http://localhost:7500///' }, 'http://localhost:7500'],
       [[], { ANALYZR_URL: 'http://[::1]:7500' }, "'http://[::1]:7500'"],
       [[], {}, 'http://127.0.0.1:7400'],
       // the default named on the command line while the shell names another analyzr: a step

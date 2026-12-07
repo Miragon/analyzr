@@ -5,7 +5,8 @@
 // files the agent wrote for the names of transcripts/roles.yaml. It needs no network,
 // environment or clock (it empties its environment first: transcript/seal.ts), prints no label,
 // name or line of a transcript (refusals name codes, counts and entries), and is never
-// pre-approved: each run is the consultant's to approve. Runs from source (node
+// pre-approved: each run is the consultant's to approve. The other scripts skip transcripts/
+// and refuse a path below it (src/guards.ts, src/files.ts; D7, R57). Runs from source (node
 // tools/integrate/src/cli/transcript-prep.ts); bundled into the plugin as
 // scripts/transcript-prep.mjs with plugin 0.1.7 (S6 step 4).
 import { lstatSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { capped, formatCompactJson } from '../compact.ts';
+import { foldedName } from '../guards.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
 import { decodeUtf8 } from '../yaml.ts';
 
@@ -43,11 +45,16 @@ import {
   OWN_SOURCE_ID_CHARS,
   type Roles,
 } from '../transcript/roles.ts';
-import { nameCheck, runScan, writeScanRecord } from '../transcript/scan.ts';
+import {
+  nameCheck,
+  pruneScanRecords,
+  rolesHmac,
+  runScan,
+  writeScanRecord,
+} from '../transcript/scan.ts';
 import { seal } from '../transcript/seal.ts';
 import {
   assertWritableHere,
-  foldedName,
   inFolder,
   INTERVIEWS,
   inSyncedFolder,
@@ -88,11 +95,17 @@ prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webe
        names one (src- and lower-case hex digits in groups joined by hyphens, at most 40
        characters: src-1a2b, src-2026-11-03-02); --date is the conversation's day (default:
        the YYYY-MM-DD the file name starts with).
-scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/
-       and *.spec.yaml/.yml/.json below specs/ (files or folders; values, keys, comments,
-       identifiers and the file's path): clean, it writes interviews/scans/<12 hex>.scan.json;
-       findings name each file that is not clean and why (name-in-file-name, unreadable or
-       name), never how many strings, which field or which word.
+scan   looks for the names of transcripts/roles.yaml in *.facts.yaml below interviews/facts/,
+       a guide's *.notes.yaml below interviews/guides/ and *.spec.yaml/.yml/.json below
+       specs/ (files or folders; values, keys, comments, identifiers and the file's path;
+       the specs a converter run's record lists are its export's and left out, the key
+       map's systems that planned a scanned spec folder are read with it): clean, it
+       writes interviews/scans/<12 hex>.scan.json
+       (the files' sha256 and the role file's HMAC under the key); findings name each file
+       that is not clean and why (name-in-file-name, unreadable or name), never how many
+       strings, which field or which word. prep and scan delete the records of another role
+       file (all of them while the role file is missing or does not pass its check), and
+       scan every record listing a file it finds unclean.
 
 Prints JSON. Exit 0 done, 1 refused (with "refused": <code>), unmapped speakers or scan
 findings, 2 on a usage error.
@@ -148,8 +161,23 @@ const DECODE_MESSAGES: Readonly<Record<DecodeRefusal, string>> = {
   encoding: 'neither UTF-8 nor UTF-16 with a byte order mark: save the transcript as UTF-8',
 };
 
-/** The role file: its text and mapping, `null` for both without one; refused when invalid. */
+/**
+ * The role file: its text and mapping, `null` for both without one; refused when invalid. A role
+ * file that cannot be read or does not pass its check is no name list a scan ran against, so
+ * every record of a scan goes first (round 3, SEC-1-invalid: a name listed in the same change as
+ * a slip never passes on an earlier record).
+ */
 async function loadRoles(ws: string): Promise<{ text: string | null; roles: Roles | null }> {
+  try {
+    return await readRoleFile(ws);
+  } catch (err) {
+    if (err instanceof Refusal) await pruneScanRecords(ws, () => false);
+    throw err;
+  }
+}
+
+/** The role file as {@link loadRoles} takes it. */
+async function readRoleFile(ws: string): Promise<{ text: string | null; roles: Roles | null }> {
   let bytes: Uint8Array | null;
   try {
     // (pinned: transcripts/ a link or no folder is refused, as prep and guard refuse it)
@@ -327,6 +355,9 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
     );
   }
   const { key } = await loadKey(ws);
+  // the records of scans against another role file no longer hold (a name listed since)
+  const roleFile = roles.text === null ? null : rolesHmac(key, roles.text);
+  await pruneScanRecords(ws, (record) => record.roles === roleFile);
   const inputHmac = keyed(key, read.bytes);
   const sourceId = ownId ?? `src-${inputHmac.slice(0, 12)}`;
   const named = /^(\d{4}-\d{2}-\d{2})/u.exec(path.basename(input.below))?.[1];
@@ -346,6 +377,8 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
   if (outcome.kind === 'unmapped') {
     const n = outcome.labels.length + outcome.roleless.length;
     const added = await addSpeakers(ws, roles.text, outcome.labels.map(cleanLabel), n);
+    // the role file changed: no record of a scan against it can exist yet
+    if (added > 0) await pruneScanRecords(ws, () => false);
     throw new Refusal(
       'unmapped-speakers',
       added === outcome.labels.length
@@ -451,6 +484,8 @@ async function scanCommand(argv: readonly string[]): Promise<void> {
   const ws = workspaceOf(values.workspace);
   const roles = await loadRoles(ws);
   if (roles.roles === null) {
+    // no name list: no record of a scan holds
+    await pruneScanRecords(ws, () => false);
     throw new Refusal(
       'roles-missing',
       `${ROLES_PATH} does not exist: there is no name list to scan against`,
@@ -458,18 +493,25 @@ async function scanCommand(argv: readonly string[]): Promise<void> {
   }
   const { terms, warnings: termWarnings } = buildTerms(roles.roles);
   const index = new TermIndex(terms);
+  const roleFile = rolesHmac((await loadKey(ws)).key, roles.text ?? '');
   // the role file's names the scan cannot see alone (a part of two letters, an unclear label)
   const blind = termWarnings.filter(
     (w) => w.code === 'part-short' || w.code === 'label-name-unclear',
   );
   const warnings = blind.length === 0 ? {} : { warnings: capped(blind, 30) };
   const result = await runScan(ws, targets, nameCheck(index, roles.roles));
+  // the records of another role file, and every record listing a file found unclean now
+  const unclean = new Set(result.findings.map((f) => f.file));
+  await pruneScanRecords(
+    ws,
+    (record) => record.roles === roleFile && !record.files.some((f) => unclean.has(f.path)),
+  );
   if (result.findings.length > 0) {
     print({ clean: false, files: result.files.length, findings: result.findings, ...warnings });
     process.exitCode = 1;
     return;
   }
-  const record = await writeScanRecord(ws, result.files);
+  const record = await writeScanRecord(ws, result.files, roleFile);
   print({ clean: true, files: result.files.length, record, ...warnings });
 }
 

@@ -44,8 +44,10 @@ source:                                required: where the model lives in the to
   url?: string                         converter output only: http(s) link into the tool, no credentials
   file?: string                        the export file it came from (for the report)
 derived:                               required in a spec you write, refused in converter output
-  kind: reconstructed                  (as-told is for interviews, S6; bundle refuses it until then)
+  kind: reconstructed                  or as-told: a process as an interview told it, written only by
+                                       interview-facts (bundle checks it, see interviews.md)
   llmModel: string                     the model you run as (1–120 characters)
+  from?: [string]                      as-told only: the source ids (src-…) of the prepared transcripts
 participants?:                         black-box pools (no process), top to bottom
   - { source, name? }
 processes:                             at least one, top to bottom

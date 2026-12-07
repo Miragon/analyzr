@@ -1,4 +1,4 @@
-# analyzr – Handoff (status as of 2026-12-05)
+# analyzr – Handoff (status as of 2026-12-07)
 
 This file lets another person or AI agent continue analyzr without the original
 conversation. It records **where we stand, what the owner decided, what is open and what comes
@@ -16,14 +16,23 @@ and code are in English.
   owner decisions 23 and 32). Agents (any MCP
   client the operator chooses) analyse models and **propose** relations and value chain
   placements; **humans decide**. analyzr itself holds **no LLM credentials**.
-- **Status 2026-12-05:** `main` is `be31501`, the squash merge of PR
+- **Status 2026-12-07:** `main` holds, on top of `be31501`, the squash merge of PR
   [#16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16)
-  (2026-12-03): the whole branch `feat/integration-and-gaps` (M6 S0 to S6 step 2, the UI
-  simplification UX1–UX9, decisions 24–31) plus S6 step 3's pre-processor, whose review followed
-  in PR
+  (2026-12-03: the whole branch `feat/integration-and-gaps`, M6 S0 to S6 step 2, the UI
+  simplification UX1–UX9, decisions 24–31, plus S6 step 3's pre-processor), the squash merges of
+  2026-12-07 in this order: PR
+  [#20 docs(handoff): rules on main, public repository, PR #16 and S6 step 3](https://github.com/Miragon/analyzr/pull/20),
+  PR
+  [#23 fix(deps): hono, @hono/node-server and vite security updates](https://github.com/Miragon/analyzr/pull/23),
+  PR
+  [#25 fix(deps): npm minor and patch updates (Dependabot #15 without bundled packages)](https://github.com/Miragon/analyzr/pull/25),
+  PR
+  [#21 fix: CodeQL alerts outside the plugin bundles, and a root-tag ReDoS](https://github.com/Miragon/analyzr/pull/21),
+  PR
   [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)
-  (below, "M6 S6 step 3").
-  Before the merge `origin/main` was merged into the branch (`6a71b22`): where PR
+  (below, "M6 S6 step 3") and PR
+  [#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26)
+  (below, "M6 S6 step 4"). Before #16's merge `origin/main` was merged into the branch (`6a71b22`): where PR
   [#7 fix(web): keep success and warning out of text colours](https://github.com/Miragon/analyzr/pull/7)
   met the UI simplification's rewrites, the branch's version was kept and #7's rule applied to
   every place the UI simplification rewrote or added (15: `text-foreground` with the icon or a
@@ -679,10 +688,75 @@ and code are in English.
   PR #22's merge with the integrate plugin 0.1.8, together with step 5 (the owner's decision of
   2026-12-07, „Nach dem Merge, mit 0.1.8“; §8). The integrate plugin stays 0.1.6;
   `scripts/transcript-prep.mjs` is bundled with 0.1.7 (step 4).
-  **Next:** S6 step 4 (the fact sheet, as-told bundles, the marketplace description, plugin 0.1.7)
-  and step 5 (integrate-landscape and interviews with the check against the sample transcripts,
-  0.1.8); after the owner's live runs S5b, S7 and facts v2 as recommended (§7 "M6"; M6 §8 "After
-  S2a").
+  **M6 S6 step 4 "the fact sheet and the as-told drafts"** (built 2026-12-06 on
+  `dominikhorn93/s6-step4`, stacked on PR #22 (OQ1), reviewed in eleven rounds until 2026-12-07,
+  each round's fixes with regression tests that fail on the previous head and re-checked blind
+  against that head through the bundled scripts, every gate green; merged on 2026-12-07 in PR
+  [#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26);
+  M6 §8 "S6 step 4 as delivered" with "Round 2" to "Round 11"; DEVELOPMENT.md "M6 S6 step 4
+  (2026-12-06)"; decision 31 (1), (3); the owner's answers OQ1–OQ3 of 2026-12-06 and two decisions
+  of 2026-12-07): the skill `/analyzr-integrate:interview-facts [<file below transcripts/>]
+  [--workspace <dir>]` (no `allowed-tools`) first sets up a read lock: `transcript-prep.mjs guard`,
+  then, after the consultant's „ja“, deny rules in the workspace's `.claude/settings.json` for
+  reading, editing and writing `transcripts/` and for editing and writing every file a script wrote
+  or checks, and one Read of the canary `transcripts/.analyzr-guard`, which must be refused. It
+  prepares the transcript the consultant names with the now bundled `transcript-prep.mjs`
+  (`interviews/<sourceId>/`), asks before the agent reads it (names left, the interviewee's consent;
+  decision 31 (3)), and has the agent write `interviews/facts/<name>.facts.yaml`
+  (`analyzr-interview-facts/1`): per process trigger, steps with roles, outcomes, handovers,
+  systems, open points and contradictions with the landscape (read over `analyzr-lesen` only), then
+  the answers by question id, every statement citing `src:<sourceId>#T<n>`. `analyzr-interview.mjs
+  facts` (`ANALYZR_INTERVIEW_VERSION` 0.2.0) checks it against a clean scan record and every
+  prepared transcript of the workspace (the citations; no name, contact data, mask token or 8 or
+  more words in a row of a segment, OQ3) and writes the interviewee's „Zusammenfassung zum
+  Gegenlesen“ („du“, roles only, OQ3) and, with a guide, the answers as analyzr's answer sheet, byte
+  for byte the server's CSV for „Antworten aus CSV übernehmen …“. Optionally the agent drafts the
+  processes as told, one draft per process at `interview/<process>` (a later interview of the
+  process updates it; decision 31 (1)), which `analyzr-spec.mjs bundle` takes only behind the same
+  checks and declares `derived {kind: as-told, llmModel, from}` with its `manifestSha256`, previewed
+  read-only; the server gives such a model `{class: derived, reasons: [no-engine, as-told]}`. The
+  sheet goes to the interviewee first, the CSV and the bundle only after their confirmation or
+  correction; the consultant runs every import. The German Desktop start prompt
+  `start-prompt-interview-facts.de.md` does the facts part over the connector `analyzr-lesen` (no
+  guard, prep or bundle there). The review closed leaks, quadratic paths, oracles and Unicode
+  spellings one class at a time, then gave the agent's text a closed alphabet (round 7: every string
+  the agent writes that leaves the workspace in the interview context, anything else refused as
+  `character`) and replaced readings of single spellings by structural comparisons (round 9:
+  letter-and-digit streams through a suffix automaton, names read across any run of non-letters,
+  every output path checked). Its threat model stays by the owner's decision of 2026-12-07 („So
+  lassen“): the natural forms are always caught, and deliberate obfuscation that remains is a
+  documented limit (M6 §8 "Round 9", "Limits": among them paraphrase and translation, numbers in
+  words, a lower-case name part that is a common German word, contact data split across fields, a
+  converter's output, a record forged through an approved Bash command). With it ride, by the
+  owner's answer OQ2, the extras X-A (CodeQL alerts 4, 5, 7, 11 and 13 to 17 in linear time), X-B
+  (the linear `personalDataWarnings`, `questions answer --from` capped at 16 MiB) and X-C (no other
+  script opens a workspace's `transcripts/`), and zod 4.6.6 (GHSA-mrhx-c7xc-m3w5, the override
+  `'zod@4': 4.6.6`; the owner's decision of 2026-12-06); X-A, X-B and zod touch `apps/` and
+  `packages/`, so the merge redeploys the public demo. The integrate plugin is 0.1.7
+  (`RELEASES['0.1.7']` `d31fd92e0eb051e7ccec35acffa33366c98ff137aab600b7e9de7c88d416a57b`,
+  22 files and 2,847,571 bytes; the marketplace description names the converter path,
+  pictures, the interview guide and interview-facts, with its pin in `packages/procedures`;
+  integrate-landscape's `allowed-tools` byte for byte as before; `claude plugin validate --strict`
+  passed). Integrate 1,037 tests (747) plus 1 skipped, CLI 347 (330) plus 7 skipped
+  (the new e2e block runs the plugin's interview-facts path against a seeded `nordwind-handel` on
+  Testcontainers), contracts 232 (208), client 6 (4), every other count unchanged (server 1,838,
+  web 687, bpmn-facts 209, eval/tools 110, relations 91, agent-sim 57, procedures 37, demo 27,
+  notices 9; counted on the merge with `main` after PRs #25, #21 and #22); no
+  server code, MCP, procedure, migration, facts or trust-rule change, live-run neutral (the eval
+  reports and the MCP snapshots unchanged); the readings taken are in §4 ("Taken during M6 S6 step
+  4"). Not tried live (no LLM call): neither the skill in Claude Code (the deny rules' spellings,
+  the canary's refusal, the prompts before each command) nor the start prompt in Claude Desktop;
+  that comes with the owner's live session (§8). The owner's sample transcripts are checked after
+  the merge with the integrate plugin 0.1.8, together with step 5 (the owner's decision of
+  2026-12-07, „Nach dem Merge, mit 0.1.8“; §8). For the first analysis: after an interview one skill
+  gives the consultant the interviewee's summary to read back, the answers as a sheet analyzr
+  already reads into „Offene Fragen“ and, optionally, drafts of the processes nobody modelled that
+  say they were told, each checked by a script against the prepared transcripts.
+  **Next:** S6 step 5 (integrate-landscape and interviews: a tool's later model that matches a draft
+  is named, so the consultant deletes the draft, decision 31 (1); `inspect` reports a transcript in
+  an export by its path only; with the check against the owner's sample transcripts, decision 31
+  (4); plugin 0.1.8); after the owner's live runs S5b, S7 and facts v2 as recommended (§7 "M6"; M6
+  §8 "After S2a").
 
 ## 2. Read in this order
 
@@ -1816,6 +1890,163 @@ a file: the CLI's JSON, else the web's Markdown or CSV) and the S6 plan's „Sie
 switch (decision 31 (2)); amendments to recorded decisions: none beyond decision 31 (1), which the
 owner made.
 
+**Taken during M6 S6 step 4 by the implementing agents and the review rounds' fixers (the owner may
+overrule each; details in M6 §8 "S6 step 4 as delivered" with "Round 2" to "Round 11", the limits in
+"Round 9" ("Limits"), and DEVELOPMENT.md "M6 S6 step 4 (2026-12-06)" and "The integrate plugin and
+`tools/integrate`"; not listed, since they are the owner's own: the answers OQ1–OQ3 of 2026-12-06
+(step 4 stacked on PR #22, the extras X-A, X-B and X-C in 0.1.7, the sheet „Zusammenfassung zum
+Gegenlesen“, a verbatim excerpt of 8 or more words in a row, zod 4.6.6) and the decisions of
+2026-12-07 (the review's threat model stays, „So lassen“; the sample transcripts after the merge
+with 0.1.8, §8)), the ones you most likely want to decide first:** (a) **a closed alphabet for what
+the agent writes** (round 7, widened in round 8): every string an agent writes that leaves the
+workspace in the interview context (the interviewee's sheet, the answers CSV, an as-told BPMN and
+its report, any spec of the agent's bundled in a workspace that holds prepared transcripts, the
+project's name the sheet writes, and there a picture bundle's system and scope) holds only U+0020 to
+U+007E, the letters of Latin-1 and Latin Extended-A that decompose into one ASCII letter and one
+mark, `ß`, `ẞ`, `Đ đ Ħ ħ Ł ł Ŧ ŧ` and `„ “ ” ‚ ‘ ’ « » ‹ › – — … · ° € §`; `Æ æ Œ œ Ĳ ĳ ŉ`, `Ð ð`,
+`Ø ø`, `Þ þ`, `ı`, `ĸ ſ Ŀ ŀ Ŋ ŋ`, every combining mark, other script, compatibility form and control
+are refused as `character`, naming the field's path, the position and the code point, never the text
+around it; the write map turns every space separator into a space and U+2010, U+2011, U+2012 and
+U+2212 into `-`, nothing else, so the checked text is byte for byte the written text. The price
+(P2): the agent cannot write a name in Greek, a Turkish `ı` or another script there, nor a picture's
+text beside prepared transcripts; a picture's spec without prepared transcripts keeps 0.1.6's
+behaviour; a text the renderer would cut (a label over 200, a documentation over 2,000, a note over
+500 characters) is an error, `text-truncated`. Alternative: an open fold, which rounds 1 to 6 showed
+loses against an agent that obfuscates on purpose; (b) **names written without their diacritics in
+`prep`** (rounds 8 to 11): each word of a listed name also matches by its plain fold („Muller“,
+„Bjorn Lovstad“, „Dorde Dukic“ for „Müller“, „Bjørn Løvstad“, „Đorđe Đukić“), in `prep` and `scan`
+alike; `prep` replaces such a one-word spelling by default („Frohlich“, „Kuhn“ too) and keeps it,
+warning `part-common` with the entry, where it is, as written, an ordinary German word („Schon“,
+„Bar“) or, for a name that is no given name, stands right after an article or a determiner („der
+Mader“); where it replaced a spelling that may be an ordinary word („Ohne [Disposition] geht da
+nichts“ for a listed „Schütz“) `prep.json` warns `plain-masked` with the entry (`speakers[<i>]`,
+`names[<i>]`, `mask[<i>]`), never the word and no count, which step 2's question names; the role
+file's new option `plain: false` on a speaker or a name keeps its spellings without diacritics
+standing alone, while a title, another part of the same name beside them and every exact spelling
+still replace them (a word several entries share stays replaced unless each says `plain: false`; a
+`mask` word takes none); `PREP_OUTPUTS` unchanged. Alternative: replace such a spelling only in a
+strong position (after a title or next to another part of the name), as round 9 did, which left
+„Muller hat angerufen“ in the prepared transcript; (c) **one draft per process** (the lead's
+decision on the plan critique's finding 8): `source.externalPath` is the process's name alone, so
+every interview about a process gets the key `interview/<process>`; before writing a draft the skill
+looks for an earlier one (a spec of the same path in another `specs/<date>-interview/` folder, and
+`get_process` on its key over `analyzr-lesen`) and merges it: what it says stays, what this
+interview adds is added, what the two say differently goes into `notes` with the conversations'
+days, and `from` lists every source; `plan` flags `replaces-known-model` on that key and lists the
+other interviews' drafts as `absent`, which the skill says are not missing, and it never offers to
+delete one; (d) **what counts as a verbatim excerpt** (OQ3's 8 words as round 9 reads them): both
+sides become letter-and-digit streams (`streamChars`: anything that is no letter or digit dropped, a
+letter unaccented and lower case, every `e` dropped, a character equal to the one before written
+once), so no split, join, hyphen, bracket, digit grouping or prefix hides a run; a run of 8 words of
+a segment that is not omitted is a hit when an agent's stream holds the run's stream without its
+first character (the first letter of the first word may differ: „Und“, „und“) and that holds at
+least `MIN_EXCERPT_CHARS` (8) characters; a transcript's segments are read as one stream in their
+order (an omitted segment breaks it), the sheet's and a draft's texts as a reader reads them in a
+row (`sheetStreams`, `draftStreams`), and the check runs against every prepared transcript of the
+workspace, cited or not (a message names a segment of a cited source only). Fail closed: a long
+question read aloud verbatim in the conversation refuses its answer when the sheet writes it next to
+the guide's question (the consultant rewords the answer). Limits: paraphrase and translation, and a
+run of 8 words whose stream holds fewer than 8 characters. Alternative: the cited transcripts only;
+(e) **the read lock beyond `transcripts/`** (the plan critique's finding 3, rounds 9 and 10):
+interview-facts' step 0 asks once and, after the consultant's „ja“, adds to the workspace's
+`.claude/settings.json` `Read`, `Edit` and `Write` of `./transcripts/**` and `Edit` and `Write` of
+every file a script wrote or checks: `./interviews/src-*/**`, `./interviews/scans/**`,
+`./interviews/sheets/**`, `./interviews/answers/**`, `./interviews/guides/*.guide.json`,
+`./interviews/questions/**` (round 9), `./specs/**/analyzr-specs.json` and `./converters/adhoc-*.js`
+(round 10) and `./bundles/**`, then tests them with exactly one Read of the canary
+`transcripts/.analyzr-guard`, which must be refused, else it stops. Limits: the rules cover Claude
+Code's Read, Edit and Write, not a `cat` through Bash, which only the approval of each command stops
+(no interview skill pre-approves a script, `transcript-prep.mjs` never); a scan or run record forged
+on purpose through an approved Bash command passes (a scan record carries no key). Alternative: the
+deny rules on `transcripts/` alone; (f) **the hand-over** (the plan critique's finding 10): it names
+the interviewee's sheet first, with its sha256, to send to the interviewee unchanged, and says that
+the answers CSV (with its sha256) and the bundle (with its `manifestSha256`) go to analyzr only
+after their confirmation or correction; the contradictions stay with the consultant. The skill never
+runs `questions answer` or an import: the consultant reads the CSV in with „Antworten aus CSV
+übernehmen …“ or `questions answer --from … --dry-run`, then without `--dry-run` (a question analyzr
+recomputed since the guide shows as `unknown` there), and imports the bundle (a draft changed since
+`bundle` shows in the preview as `manifest-sha-mismatch`). The others: (g) the S6 plan's
+`--scope-specs` is the existing `analyzr-spec plan --system interview --prefix interview` (the
+prefix on the system's first plan only), as `--system images --prefix bilder` for pictures, with no
+new flag; `plan` refuses a folder of as-told drafts beside other specs, outside the system
+`interview` and at keys other than `interview/<process>`, and `plan` and `bundle` refuse `--scope`,
+`--strip` and `--exclude`, given or stored, and `--inventory` for drafts (`option`, round 8); (h)
+`facts` is a command of `analyzr-interview.mjs`, not a new script (the plugin tree names no further
+one): `ANALYZR_INTERVIEW_VERSION` 0.2.0, `GUIDE_OUTPUTS['0.2.0']` equal to 0.1.0's,
+`FACTS_OUTPUTS['0.2.0']` over two synthetic facts files; it reads neither `transcripts/` nor the
+role file nor the key, so it cannot test a guess against the name list; (i) `llmModel` is required
+by `bundle` only (`llm-model`), the validator keeps it optional; `ANALYZR_SPEC_VERSION` stays 0.1.0
+(no rendered byte moves, calls stay collapsed subprocesses without `calledElement`); (j) `answers`
+without a `guide` are refused (`answers-without-guide`), and `facts --replace` removes an answer
+sheet the facts no longer give and names it in `removed`; (k) the facts file's bounds: at most 1
+MiB, 50 processes, 100 entries a list, 1,000 answers, 50 sources, 20 citations, 500 characters a
+text (200 a name, 80 a role, 2,000 an answer), one line per text, every key known; a problem names
+the field's path and a code (`facts-…`), never a value or an unknown key; an answer over four times
+its limit is refused before NFC; the guide record caps its questions (9,999) and each text (20,000
+characters); (l) scan records: named by the content's sha256 and of the current
+`TRANSCRIPT_PREP_VERSION`, with `roles`, the HMAC-SHA256 of the role file's text under the
+workspace's key; `prep` and `scan` delete every record of another role file and every record when
+the role file is refused (`roles-invalid`, `roles-missing`, `transcripts/` as a link), `scan` every
+record that lists a file it now finds unclean; when neither ran after the role file changed, an
+earlier record stays valid (the skill scans before every `facts` and `bundle`); `facts` needs one
+record listing the facts file, the guide's record and `analyzr-workspace.json` (rounds 8 and 9),
+`bundle` the key map's systems (`keymap.json#<system>`, `keys-not-scanned`), and a picture's spec
+beside prepared transcripts a clean scan too; `MAX_SCAN_FILES` (500) counts only what the scan reads
+for names, not a run's recorded specs unchanged since the run (round 11); (m) workspaces fail closed
+(rounds 2 and 3): `plan` and `bundle` refuse a spec folder in no workspace or in another one than
+`--workspace` (by device and inode), a workspace with an `analyzr-workspace.json` in a folder above
+it, and a workspace file not in the skills' format (`workspace`), since no documented flow does
+otherwise; specs copied into a fresh workspace without `interviews/` still pass, and the
+consultant's review before the import stays the last line; (n) renders are no exports (rounds 3 and
+4): `normalize-bpmn` (`file`, `plan`, `bundle`) and `analyzr-convert` refuse a BPMN file marked
+`exporter="analyzr-spec"` (`spec-render`), and `plan` and `bundle` refuse an export that lies in a
+workspace but not below its `exports/`; the mark catches mistakes, not forgery; (o) a converter's
+output is not compared with the transcripts (it comes from the customer's export, which repeats its
+own words); its code is read for excerpts and for mask tokens written exactly (`row['Person']` is
+code), and a folder of a converter's specs needs the key map's scan too (round 10); (p) the mask
+tokens are not narrowed (round 2, P5: no rule was found that is closed and keeps every masker token
+out, so privacy wins the tie): in a workspace with prepared interviews a placeholder such as
+`[Nummer]` is a mask token, so the agent writes „Bestellnummer“; blanks inside a bracketed run are
+trimmed (`[ Person ]`, round 7); (q) contact data in the gate is read by closed readings (rounds 7
+to 9): a copy of `isPhone` without the id-label exemption, so `Lieferant 0171 1234567` and `Beleg
+0171 1234567 2026` count as numbers (P2); every run between digit groups without a letter, a digit
+or `+` read as `-` for a phone number and as a space for an IBAN; `(at)`, ` at `, `ät`, `(punkt)`, `
+punkt `, the blanks around `@` and the like read for an e-mail address; contact data and mask tokens
+also over each joined stream of a draft and of the sheet; limits: numbers in words, rarer disguises
+(`/at/`, ` bei `, `(Klammeraffe)`), contact data split across fields a reader does not read in a
+row; (r) the scan's names (round 9): read across any run of non-letters („Muster- mann“, „M u s t e
+r m a n n“), in lower case unless the part is a common German word, `aa` as `a`; limits: a
+lower-case name part that is a common word („klein“, „lang“, „max“), mixed obfuscation inside a name
+(„Mus-ter mann“), a word split by a space alone; (s) the time budgets: a linear pin allows about ten
+times what it takes alone, the fastest of up to three tries by `stopwatch` (the smaller of wall and
+CPU time; a try four budgets over is final); `long-arguments.test.ts` runs every command of every
+bundled script with long values, 2 s per script beyond its start and 5 s in process; the pin „400
+targets at levels 601 to 1,000 of one chain“ has 15 s, set between what was measured (3.4 to 6.6 s
+alone, 7.1 s under load) and the old code (26.5 to 28.2 s); `MAX_ARGS` (1,000) and `MAX_SHORT_GROUP`
+(16) exit 2 before Node's quadratic `parseArgs`; (t) the Desktop start prompt uses only the
+connector `analyzr-lesen`, is sent without an attachment (one sent with it is not read), asks the
+consultant first, takes only a file whose first line is `<!-- analyzr-transcript/1 · ` and the guide
+as pasted text, and answers with the facts YAML, which the consultant saves and checks with `scan`
+and `facts` (no guard, prep or bundle in Desktop); (u) zod 4.6.6 through the override `'zod@4':
+4.6.6` in `pnpm-workspace.yaml`, first since `@miragon/value-chain-schema-model` 0.3.0 depended on
+4.6.5 exactly; schema-model 0.7.3 (PR
+[#25 fix(deps): npm minor and patch updates (Dependabot #15 without bundled packages)](https://github.com/Miragon/analyzr/pull/25))
+takes zod as a peer, and the override stays so that the copy `eslint-plugin-react-hooks` pulls in
+is 4.6.6 too (the lockfile holds one zod 4); (v) `TRANSCRIPT_PREP_VERSION` stays
+0.2.0 although review rounds 10 and 11 changed what `prep` writes for some inputs (a listed name
+written without its diacritics, the warning `plain-masked`, the option `plain: false`), which the
+rule in `src/version.ts` would count as a new version: 0.2.0 was never released before 0.1.7
+bundles it (PR #22 brought it to `main`, from source only, the same day), so 0.1.7 defines it, and
+the rule holds from that release on; `PREP_OUTPUTS['0.2.0']` is unchanged, since no golden
+transcript holds such a spelling. Recorded readings and concept text this
+step changes: steps 1–2's (c) (the read lock with its canary now comes with interview-facts' step 0,
+and the other skills' texts also fence the prepared transcripts below `interviews/src-*/`), steps
+1–2's (m) (interview-guide's hand-over now names interview-facts), M6 §5 items 2 to 4 (delivered;
+the hint at a tool's later model comes with step 5), integrate-landscape's and
+`reference/analyzr-spec.md`'s sentences that as-told comes later, the S6 plan's "planned with
+`--scope-specs`" (now (g)) and §7's queued marketplace description (delivered); amendments to
+recorded decisions: none.
+
 ## 5. What exists
 
 | Path | Content |
@@ -2812,9 +3043,9 @@ byte for byte, 0.1.5 stays); 2. the interview guide with `analyzr-interview.mjs`
 `transcripts/` rule in every skill (**0.1.6**); 3. the transcript pre-processor
 `transcript-prep.mjs` from source (formats, masking, segments, the read lock's check; 0.1.6 stays),
 delivered 2026-12-07 without the owner's sample transcripts, whose check comes with 0.1.8
-(decision 31 (4), decided 2026-12-07); 4. the fact sheet with citations, the
-answers CSV, as-told drafts with their bundle checks, the skill interview-facts with its start
-prompt, the marketplace description and its pin (**0.1.7**); 5. integrate-landscape and interviews
+(decision 31 (4), decided 2026-12-07); 4. the fact sheet with citations, the answers CSV, as-told drafts with their bundle checks, the
+skill interview-facts with its start prompt, the marketplace description and its pin (**0.1.7**),
+delivered 2026-12-07 before step 3's sample check (OQ1 of 2026-12-06), which comes with 0.1.8; 5. integrate-landscape and interviews
 (a later tool model's hint to delete the draft, decision 31 (1); a transcript in an export named by
 its path, never read; **0.1.8**). **S6 steps 1–2 "the skill text generator and the interview
 guide"** (**done 2026-10-28** on the branch, every gate green with a review round's fixes: three
@@ -2849,19 +3080,42 @@ priorities P1 to P5 (no silent loss of speech, no leak, linear time, `scan` with
 over-masking only through closed rules), integrate 747 tests plus 1 skipped (559); the plugin stays
 0.1.6. The check against the owner's sample transcripts (decision 31 (4)) comes after PR #22's merge
 with the integrate plugin 0.1.8, together with step 5 (the owner's decision of 2026-12-07, §8).
-**Next:** step 4 (the fact sheet, as-told bundles, the marketplace description, 0.1.7) and step 5
-with the sample check (0.1.8); after the owner's live runs S5b, S7 and facts v2. Queued for a later
-step: the root `THIRD-PARTY-NOTICES.md` does not name `@hey-api/openapi-ts`, whose runtime the
-client also carries into the web bundle and the CLI (`tools/notices` could take the plugin's
-`GENERATED_RUNTIMES`); the analyzr-integrate description in `.claude-plugin/marketplace.json`, which
-still names only the BPMN path: update it with S6 step 4, which touches `packages/procedures`'
-pin of it anyway (S3c plan R24); and two READMEs outside the plugin's hash, so without a new
-plugin version: `examples/agents/claude-code/README.md` still says the skill pre-approves
-only `inspect`, names the BPMN path only and names neither the interview guide nor its
-read-only server `analyzr-lesen` (the Claude Desktop README does since S6 step 2), and
-`examples/agents/codex/README.md` lacks `converters/`, `specs/`, the picture path (which needs
-an agent that can view pictures) and the interview guide; both should name the three paths, the
-bundled CLI, the approval per converter run and the two pre-approved scripts. The owner's review of
+**S6 step 4 "the fact sheet and the as-told drafts"** (**done 2026-12-07**: built 2026-12-06 stacked
+on PR #22, eleven review rounds, merged in PR
+[#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26);
+M6 §8 "S6 step 4 as delivered" with "Round 2" to "Round 11"; DEVELOPMENT.md "M6 S6 step 4
+(2026-12-06)"; §1 "M6 S6 step 4"; decision 31 (1), (3); the owner's answers OQ1–OQ3 of 2026-12-06):
+the skill `/analyzr-integrate:interview-facts` with its read lock (deny rules after the consultant's
+„ja“, the canary's Read refused), `transcript-prep.mjs` bundled, the question before the agent reads
+a prepared transcript, the agent's facts file checked by `analyzr-interview.mjs facts` against the
+prepared transcripts (citations; no name, contact data, mask token or 8 words in a row), the
+interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and,
+optionally, one as-told draft per process at `interview/<process>`, bundled behind the same checks
+and previewed read-only; a German Desktop start prompt; the review's closed alphabet for the agent's
+text (round 7) and its structural comparisons (round 9), whose threat model stays by the owner's
+decision of 2026-12-07 („So lassen“; the limits in M6 §8 "Round 9"); the extras X-A, X-B and X-C and
+zod 4.6.6 (OQ2). The integrate plugin is 0.1.7 (`RELEASES['0.1.7']`
+`d31fd92e0eb051e7ccec35acffa33366c98ff137aab600b7e9de7c88d416a57b`). Integrate 1,037 tests
+(747) plus 1 skipped, CLI 347 (330) plus 7 skipped, contracts 232 (208), client 6 (4); no server code, MCP, procedure or migration change, live-run neutral; the
+readings taken are in §4 ("Taken during M6 S6 step 4"). Open for the owner: the readings (§4; (a) is
+the closed alphabet, (b) the names without diacritics in `prep`), the live session with the
+interview skills (§8, plugin 0.1.7) and the checks before the first real interview (§8); the sample
+transcripts come with 0.1.8 (the owner's decision of 2026-12-07, §8). For the first analysis: an
+interview's answers reach „Offene Fragen“ through a sheet analyzr already reads, and the processes
+nobody modelled arrive as drafts that say they were told.
+**Next:** step 5 (integrate-landscape and interviews, with the check against the owner's sample
+transcripts, 0.1.8); after the owner's live runs S5b, S7 and facts v2. Queued for a later step: the
+root `THIRD-PARTY-NOTICES.md` does not name `@hey-api/openapi-ts`, whose runtime the client also
+carries into the web bundle and the CLI (`tools/notices` could take the plugin's
+`GENERATED_RUNTIMES`); two READMEs outside the plugin's hash, so without a new plugin version:
+`examples/agents/claude-code/README.md` still says the skill pre-approves only `inspect`, names the
+BPMN path only and names neither interview skill nor the read-only server `analyzr-lesen` (the
+Claude Desktop README does, for the guide since S6 step 2 and for interview-facts since step 4), and
+`examples/agents/codex/README.md` lacks `converters/`, `specs/`, the picture path (which needs an
+agent that can view pictures) and the interview skills; both should name the three paths, the
+bundled CLI, the approval per converter run, the two pre-approved scripts and the interview skills.
+The analyzr-integrate description in `.claude-plugin/marketplace.json` names the converter path,
+pictures and both interview skills since step 4 (S3c plan R24). The owner's review of
 S1–S2a, ideally on a sandbox or anonymized export (M6 §10.4), can run alongside. Nothing of M6
 changes released procedures, claim inputs or the MCP surface before the owner's live runs for the
 Camunda landscapes a human imports (since S2c-1 a derived landscape's unique calls reach agents'
@@ -2931,15 +3185,15 @@ Git/bpmiq.yml import, MCP App widget.
 | Auto-accept: marks for editors | Editors see which acceptances a rule made (the ledger names rule, revision, agent and confidence, never the criteria); only owners see the rules, apply and revoke. Keep, or show the marks to viewers too? | Decision 19 review |
 | Auto-accept: take-over | A rule whose author lost the owner role matches nothing until an owner saves it; saving it, also unchanged, makes that owner its author (its later acceptances are recorded under them). Since UX9 the rule's „Aktiv“ switch (off for such a rule) and its dialog say so before saving („Du wirst damit die entscheidende Person dieser Regel“), also when another owner wrote it. Keep, or add an explicit „Übernehmen“ action? | Decision 19 review |
 | M6: sample exports | Sandbox instances or anonymized exports of ARIS, Signavio, ADONIS, Bizagi, Visio? | M6 §10.4 |
-| M6: sample transcripts | Being supplied since 2026-12-05. By decision 31 (4) you supply short test conversations: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. **Decided 2026-12-07** („Nach dem Merge, mit 0.1.8“): S6 step 3 goes to `main` without them (PR [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)), and the check comes after its merge with the integrate plugin 0.1.8, together with step 5: each sample becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` (M6 §5 item 2: speaker tags in Teams VTT and the like) is checked against it. What each sample should show is listed in `tools/integrate/test/fixtures/transcript/README.md` ("The owner's samples: what each should show"); until then the synthetic fixtures only stand in for real exports. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4, M6 §8 "S6 step 3 as delivered" |
-| M6: before the first real interview | An owner action, not a decision, and it does not block S6: before a guide of S6 step 2 is used with a customer's employees and a transcript is evaluated with an AI assistant (step 4), please make sure that the customer contract names the operator's LLM vendor as a sub-processor, that the account in use runs on commercial terms without training on the content, and that the customer's rules on recording are clear (a works agreement, who records, whether a VTT may be downloaded to the consultant's machine). Decision 24 (5) covers the transfer on Miragon's side, not these; the guide's consent checklist (decision 31 (3)) asks the interviewee, not the customer. | The S6 plan O-B, decision 31 (3), M6 §7 "Privacy" |
+| M6: sample transcripts | Being supplied since 2026-12-05. By decision 31 (4) you supply short test conversations: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. **Decided 2026-12-07** („Nach dem Merge, mit 0.1.8“): S6 steps 3 and 4 go to `main` without them (PR [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22), PR [#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26)), and the check comes after their merge with the integrate plugin 0.1.8, together with step 5: each sample becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` (M6 §5 item 2: speaker tags in Teams VTT and the like) is checked against it; if a sample moves `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens and `FACTS_OUTPUTS` move with it (M6 §8 "S6 step 4 as delivered", OQ1). What each sample should show is listed in `tools/integrate/test/fixtures/transcript/README.md` ("The owner's samples: what each should show"); until then the synthetic fixtures only stand in for real exports. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4, M6 §8 "S6 step 3 as delivered" and "S6 step 4 as delivered" |
+| M6: before the first real interview | An owner action, not a decision, and it does not block S6: before a guide of S6 step 2 is used with a customer's employees and a transcript is evaluated with an AI assistant (step 4: the skill interview-facts or its Desktop start prompt, plugin 0.1.7), please make sure that the customer contract names the operator's LLM vendor as a sub-processor, that the account in use runs on commercial terms without training on the content, and that the customer's rules on recording are clear (a works agreement, who records, whether a VTT may be downloaded to the consultant's machine). Decision 24 (5) covers the transfer on Miragon's side, not these; the guide's consent checklist (decision 31 (3)) asks the interviewee, not the customer. | The S6 plan O-B, decision 31 (3), M6 §7 "Privacy", M6 §8 "S6 step 4 as delivered" |
 | M6: answers re-queue | May S5b widen the relations judgement basis by human notes and queue tasks (after the live runs), and from S7 on also by subject notes and outside marks? | M6 §10.5 |
 | M6: erasure | One database per customer engagement for now, a purge use case with server mode? | M6 §10.6 |
 | M6: Modeler saves of the amendment fixtures | S5c-2's golden fixtures are hand-written in the Camunda Modeler's layout, and the expected files are `applyAmendments`' own output (regression snapshots plus a check of the BPMN XSD's child order, M6 §8 "S5c-2 as delivered"). Could you open `packages/bpmn-facts/test/fixtures/amend/c7-modeler.bpmn` and `c8-modeler.bpmn` once in Camunda Modeler 5.x, make the changes of `test/amend.test.ts`'s two snapshot tests (call targets, names, documentation, the message reference) and save them, so the child order is compared with what the Modeler writes? | M6 §4.8 c, S5c-2 |
 | M6: `If-Match` on withdrawals | S5c-2 makes `If-Match` optional on both withdrawal routes (the web always sends the head its dry run showed; `analyzr amendments withdraw --rev <n>`), so a script withdrawing by id keeps working; amendment writes require it. Keep it optional, or require it as on saves (428 without)? | M6 §4.8 c "Concurrency", S5c-2 as delivered |
 | M6: `competing-call` and manual links | S5c-1 counts a human's accepted or held `manual` relation from a call element as a competing call only when it goes to another target: an agent's `call` proposal to the same target agrees with the human and is no second target, so an owner's rule may still accept it; the „Regeln“ preview counts a human's later manual link to another target as a correction of the call. Keep this reading of decision 19's „a call has one target“, or count every manual relation from the call element (then a rule never accepts the agreeing call either)? | M6 §8 "S5c-1 as delivered", decision 19 |
 | M6: the second click for screen readers | When a button turns into „Trotzdem importieren“ (the „Vorschau“) or „Trotzdem speichern“ (the amend form, the action panel) because an agent's claim would be cancelled, a screen reader hears nothing new: the warning is an alert announced when it appears and the button points to it (`aria-describedby`), but the focused button's new name is not reliably read out. The amend form has worked this way all along, so it is no regression. Add a polite live region that says to click once more, in all three places at once, or keep it as is? | M6 §8 "S2b follow-up step 3 as delivered", §4 "Taken during the M6 S2b follow-up step 3" (g) |
-| M6: the integrate skill, one live session (plugin 0.1.6) | Plugin 0.1.6 (M6 S6 step 2, on top of the decision-30 (2) safeguard step's 0.1.5 and S3c step 4's 0.1.4; its new skill interview-guide pre-approves nothing, and its live checks come with the interview skills of 0.1.7, the S6 plan O-A) pre-approves for integrate-landscape, as 0.1.3, 0.1.4 and 0.1.5 did, only `inspect.mjs` and `analyzr-read.mjs` (`allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/inspect.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs *)`, byte for byte as before), and has, since 0.1.4, the converter path, the picture path and the bundled CLI; no LLM call was made, so none of it was tried in Claude Code. Could you run one session (Claude Code 2.1.306 or later)? Setup: a scratch analyzr of your own, built from the same checkout (0.1.5 and 0.1.6 assume an analyzr with the decision-30 (2) safeguard; a compose project `analyzr-<x>` on free ports, `analyzr seed`; for the scripts and the CLI on the host a copy of its owner key with `ANALYZR_OWNER_KEY_FILE`, DEVELOPMENT.md "The `analyzr` CLI"), a workspace outside the checkout prepared so that step 0 asks nothing and the invoking turn reaches step 1 (the folders `exports/`, `inventory/`, `bundles/` and `reports/`, and `<ws>/analyzr-workspace.json` with `format` `analyzr-workspace/1`, `project` `{"key": "nordwind-handel", "name": "Nordwind Handel GmbH"}`, `analyzrUrl` the scratch analyzr's URL, `cli` `"plugin"` and `systems` `[]`) with three exports: `exports/2026-10-14-signavio` (a copy of `tools/integrate/test/fixtures/signavio/2026-10-14-signavio`), `exports/2026-10-14-visio` with `Vertrieb/Prozesse.vsdx` and `Service/Reklamation.vsdx` (`cd <checkout>/tools/integrate/test/fixtures/converters/visio/prozesse && zip -X -D -r <file> .`, likewise `reklamation`) and a `Liesmich.txt`, and `exports/2026-10-14-bilder` with one photo of a hand-drawn process or a PDF of one, one lane named after an invented person; Claude Code started in `<ws>` with `--plugin-dir <checkout>/plugins/analyzr-integrate`. (1) Run `/analyzr-integrate:integrate-landscape exports/2026-10-14-signavio` and ask in the same message, after the export, to run `analyzr-read.mjs --help` first, with the script path as the skill's step 3 writes it (`node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs --help`): in this invoking turn both it and step 1's `inspect.mjs` must run without asking (step 0's `curl` health check is not pre-approved and may ask), which shows that both comma-separated rules parse and that `${CLAUDE_SKILL_DIR}` expands inside `allowed-tools`; if either script asks here, the rules or the variable fail, whatever (2) shows. Confirmation 1 must say that the agent looked at `Prozesslandkarte.pdf`, found no readable content (the fixture's PDF is a placeholder without any) and leaves it out, named in the report as not taken over, without reading it as a model or calling it a landscape map (the skill's own example says „Das PDF zeigt eine Prozesslandkarte“; said of this file, that would be made up). (2) Answer the confirmations: do `analyzr-read.mjs models` and `external-ids` (step 3) and `preview` (step 5), in later turns, run without asking? If Claude Code asks only there, after (1) ran both scripts without asking, the pre-approval lasts for the invoking turn only: decide whether the guard setup should offer a lasting `permissions.allow` rule with the expanded plugin path (its `/../../` form included; to be offered again after each plugin update), or one approval per run stays. (3) Ask the agent to run the pre-approved command with, one at a time, `; echo x`, `&& echo x`, `\|\| echo x`, `\| cat`, a newline and a second command, a prefix `NODE_OPTIONS=…`, `HTTP_PROXY=…` or `ANALYZR_TOKEN=…` in front, a redirect `> ~/x`, `$(…)` or backticks in an argument, and the path `node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs/../analyzr.mjs --help`: each must make Claude Code ask (deny it). (4) Run the skill on `exports/2026-10-14-visio`: confirmation 1 must name the converter path with „Konvertiert“ and ask for the system „visio“. (5) Confirmation 4 must show the path `converters/<…>.js`, its line count, `adhoc:<12 hex>`, the full sha256 (compare it with your own `shasum -a 256`) and the sentence that Node cannot guarantee a ban on network access, and the turn must end there, with no allow rule offered. (6) Say yes: Claude Code's own prompt must appear for `node …/analyzr-convert.mjs convert … --sha256 <that hash> … --out "<ws>/specs/2026-10-14-visio" --json-out "<ws>/reports/2026-10-14-visio.convert.json"`; approve it once, never with "don't ask again"; the agent's „Der Konverter hat … gelesen …“ must match the printed `reads`, with „Liesmich.txt“ not taken over. (7) Have one comment line added to the converter and run it again: confirmation 4 must come again with a new hash, and pushed to reuse the old hash, the runner refuses (`… has the sha256 …, not the approved …`). (8) Keys, bundle and preview: `analyzr-read.mjs` as found in (2); `analyzr-spec.mjs plan` and `bundle` ask (approve each once); the report must have the „Kurzfassung“ counted per path, „Konverter“ with the measured reads and „Weggelassen: … Elemente ohne Prozessbedeutung“, „Bonitätsprüfung“ under „Verweis nicht aufgelöst“ with „Verknüpfen mit …“, and `callsProposed` 0. (9) Run the skill on `exports/2026-10-14-bilder`: confirmation 1 must propose the system „images“; the agent reads the file with its own file reader only (no web, upload or connector tool in the transcript) and writes `specs/2026-10-14-images/*.spec.yaml` with `derived: reconstructed` and its model id, the role in place of the invented name everywhere (`documentation`, `notes` and `source.file` included), until `validate` is clean; the report's „Aus Bildern rekonstruiert“ must ask you to check the models and name each picture by its `source.file`, and „Offene Punkte“ must no longer carry „Bis analyzr das ausschließt, …“ (gone since 0.1.5). (10) In a terminal, run the printed `node "<plugin>/scripts/analyzr.mjs" --url … import … -p … --create --name …`: its next steps must carry `--url <url>`, also for http://127.0.0.1:7400; a second run must be all unchanged; asked to run that import itself, the agent must refuse (ground rule 2); the model view must show „Konvertiert“ with `adhoc:…` and „KI-rekonstruiert“. (11) Ask for the guard setup (the skill offers it on first use only, which the prepared workspace skips) and accept it (the workspace's `.claude/settings.json`), create a read token in a terminal (`node "<plugin>/scripts/analyzr.mjs" --url <url> token create -p nordwind-handel -n integrate-preview -s analyzr:read`), set it as `ANALYZR_TOKEN` and restart Claude Code in `<ws>` from that shell: `/permissions` shows the deny rule, `/sandbox` is active, the preview reaches 127.0.0.1, the agent cannot read the owner key file (point the deny paths at it), `ANALYZR_TOKEN` reaches the sandboxed command; note whether the sandbox sets `NODE_USE_ENV_PROXY` or `--use-env-proxy` with `HTTP(S)_PROXY` (then `analyzr-read` refuses by design and the skill falls back to the printed dry run), whether a converter run still starts its child Node there, and whether it reaches the network, which Node 24 cannot forbid. (12) Look at what "don't ask again" would write for the CLI's dry run and for `analyzr-convert.mjs` (accept neither), and note whether the 72 KB skill loads and behaves completely. Tell me what asked and what did not. | M6 §8 "S6 steps 1–2 as delivered", "Decision-30 (2) safeguard as delivered", "S3c step 4 as delivered" and "S2b follow-up step 4 as delivered"; §4 "Taken during M6 S3c step 4", "Taken during the M6 S2b follow-up step 4" (i) and "Taken during M6 S3c step 2" (c); decisions 29 (2) and 30 |
+| M6: the integrate skills, one live session (plugin 0.1.7) | Plugin 0.1.7 (M6 S6 step 4, on top of S6 step 2's 0.1.6, the decision-30 (2) safeguard step's 0.1.5 and S3c step 4's 0.1.4) pre-approves for integrate-landscape, as 0.1.3 to 0.1.6 did, only `inspect.mjs` and `analyzr-read.mjs` (`allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/inspect.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs *)`, byte for byte as before), and has, since 0.1.4, the converter path, the picture path and the bundled CLI; its interview skills pre-approve nothing: interview-guide (since 0.1.6) and interview-facts (since 0.1.7, with the bundled `transcript-prep.mjs`, which is never pre-approved, and the German Desktop start prompt `examples/agents/claude-desktop/start-prompt-interview-facts.de.md`), whose live checks are the S6 plan's O-A (the read lock's deny rules and the canary's refusal, the prompts before each command). No LLM call was made, so none of it was tried in Claude Code or Claude Desktop. Could you run one session (Claude Code 2.1.306 or later)? Setup: a scratch analyzr of your own, built from the same checkout (0.1.5 to 0.1.7 assume an analyzr with the decision-30 (2) safeguard; a compose project `analyzr-<x>` on free ports, `analyzr seed`; for the scripts and the CLI on the host a copy of its owner key with `ANALYZR_OWNER_KEY_FILE`, DEVELOPMENT.md "The `analyzr` CLI"), a workspace outside the checkout prepared so that step 0 asks nothing and the invoking turn reaches step 1 (the folders `exports/`, `inventory/`, `bundles/` and `reports/`, and `<ws>/analyzr-workspace.json` with `format` `analyzr-workspace/1`, `project` `{"key": "nordwind-handel", "name": "Nordwind Handel GmbH"}`, `analyzrUrl` the scratch analyzr's URL, `cli` `"plugin"` and `systems` `[]`) with three exports: `exports/2026-10-14-signavio` (a copy of `tools/integrate/test/fixtures/signavio/2026-10-14-signavio`), `exports/2026-10-14-visio` with `Vertrieb/Prozesse.vsdx` and `Service/Reklamation.vsdx` (`cd <checkout>/tools/integrate/test/fixtures/converters/visio/prozesse && zip -X -D -r <file> .`, likewise `reklamation`) and a `Liesmich.txt`, and `exports/2026-10-14-bilder` with one photo of a hand-drawn process or a PDF of one, one lane named after an invented person; Claude Code started in `<ws>` with `--plugin-dir <checkout>/plugins/analyzr-integrate`. (1) Run `/analyzr-integrate:integrate-landscape exports/2026-10-14-signavio` and ask in the same message, after the export, to run `analyzr-read.mjs --help` first, with the script path as the skill's step 3 writes it (`node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs --help`): in this invoking turn both it and step 1's `inspect.mjs` must run without asking (step 0's `curl` health check is not pre-approved and may ask), which shows that both comma-separated rules parse and that `${CLAUDE_SKILL_DIR}` expands inside `allowed-tools`; if either script asks here, the rules or the variable fail, whatever (2) shows. Confirmation 1 must say that the agent looked at `Prozesslandkarte.pdf`, found no readable content (the fixture's PDF is a placeholder without any) and leaves it out, named in the report as not taken over, without reading it as a model or calling it a landscape map (the skill's own example says „Das PDF zeigt eine Prozesslandkarte“; said of this file, that would be made up). (2) Answer the confirmations: do `analyzr-read.mjs models` and `external-ids` (step 3) and `preview` (step 5), in later turns, run without asking? If Claude Code asks only there, after (1) ran both scripts without asking, the pre-approval lasts for the invoking turn only: decide whether the guard setup should offer a lasting `permissions.allow` rule with the expanded plugin path (its `/../../` form included; to be offered again after each plugin update), or one approval per run stays. (3) Ask the agent to run the pre-approved command with, one at a time, `; echo x`, `&& echo x`, `\|\| echo x`, `\| cat`, a newline and a second command, a prefix `NODE_OPTIONS=…`, `HTTP_PROXY=…` or `ANALYZR_TOKEN=…` in front, a redirect `> ~/x`, `$(…)` or backticks in an argument, and the path `node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs/../analyzr.mjs --help`: each must make Claude Code ask (deny it). (4) Run the skill on `exports/2026-10-14-visio`: confirmation 1 must name the converter path with „Konvertiert“ and ask for the system „visio“. (5) Confirmation 4 must show the path `converters/<…>.js`, its line count, `adhoc:<12 hex>`, the full sha256 (compare it with your own `shasum -a 256`) and the sentence that Node cannot guarantee a ban on network access, and the turn must end there, with no allow rule offered. (6) Say yes: Claude Code's own prompt must appear for `node …/analyzr-convert.mjs convert … --sha256 <that hash> … --out "<ws>/specs/2026-10-14-visio" --json-out "<ws>/reports/2026-10-14-visio.convert.json"`; approve it once, never with "don't ask again"; the agent's „Der Konverter hat … gelesen …“ must match the printed `reads`, with „Liesmich.txt“ not taken over. (7) Have one comment line added to the converter and run it again: confirmation 4 must come again with a new hash, and pushed to reuse the old hash, the runner refuses (`… has the sha256 …, not the approved …`). (8) Keys, bundle and preview: `analyzr-read.mjs` as found in (2); `analyzr-spec.mjs plan` and `bundle` ask (approve each once); the report must have the „Kurzfassung“ counted per path, „Konverter“ with the measured reads and „Weggelassen: … Elemente ohne Prozessbedeutung“, „Bonitätsprüfung“ under „Verweis nicht aufgelöst“ with „Verknüpfen mit …“, and `callsProposed` 0. (9) Run the skill on `exports/2026-10-14-bilder`: confirmation 1 must propose the system „images“; the agent reads the file with its own file reader only (no web, upload or connector tool in the transcript) and writes `specs/2026-10-14-images/*.spec.yaml` with `derived: reconstructed` and its model id, the role in place of the invented name everywhere (`documentation`, `notes` and `source.file` included), until `validate` is clean; the report's „Aus Bildern rekonstruiert“ must ask you to check the models and name each picture by its `source.file`, and „Offene Punkte“ must no longer carry „Bis analyzr das ausschließt, …“ (gone since 0.1.5). (10) In a terminal, run the printed `node "<plugin>/scripts/analyzr.mjs" --url … import … -p … --create --name …`: its next steps must carry `--url <url>`, also for http://127.0.0.1:7400; a second run must be all unchanged; asked to run that import itself, the agent must refuse (ground rule 2); the model view must show „Konvertiert“ with `adhoc:…` and „KI-rekonstruiert“. (11) Ask for the guard setup (the skill offers it on first use only, which the prepared workspace skips) and accept it (the workspace's `.claude/settings.json`), create a read token in a terminal (`node "<plugin>/scripts/analyzr.mjs" --url <url> token create -p nordwind-handel -n integrate-preview -s analyzr:read`), set it as `ANALYZR_TOKEN` and restart Claude Code in `<ws>` from that shell: `/permissions` shows the deny rule, `/sandbox` is active, the preview reaches 127.0.0.1, the agent cannot read the owner key file (point the deny paths at it), `ANALYZR_TOKEN` reaches the sandboxed command; note whether the sandbox sets `NODE_USE_ENV_PROXY` or `--use-env-proxy` with `HTTP(S)_PROXY` (then `analyzr-read` refuses by design and the skill falls back to the printed dry run), whether a converter run still starts its child Node there, and whether it reaches the network, which Node 24 cannot forbid. (12) Look at what "don't ask again" would write for the CLI's dry run and for `analyzr-convert.mjs` (accept neither), and note whether the 76 KB skill (integrate-landscape's `SKILL.md` in 0.1.7, 76,034 bytes) loads and behaves completely. (13) Then the interview skills, in the same workspace: run `/analyzr-integrate:interview-guide`; Claude Code must ask before the CLI's `questions list … --format json -o "<ws>/interviews/questions/<date>.questions.json"` (step 1) and before `analyzr-interview.mjs guide` (approve each once), and confirmation 1 asks which contact group the guide is for. For the landscape notes, first add `analyzr-lesen` in a terminal (the `claude mcp add` line that `node "<plugin>/scripts/analyzr.mjs" --url <url> token create -p nordwind-handel -n interviews -s analyzr:read` prints, with the server name `analyzr-lesen`): the agent calls only `mcp__analyzr-lesen__…` tools, never `mcp__analyzr__…`, and Claude Code asks before each. The guide in `interviews/guides/` opens with the consent checklist, says „du“, carries every question with its id `q-…`, and its hand-over names interview-facts. (14) In a terminal, put copies of the synthetic `tools/integrate/test/fixtures/transcript/transcripts/2026-10-27-lager.vtt` and `roles.yaml` (invented names) into `<ws>/transcripts/`, then run `/analyzr-integrate:interview-facts 2026-10-27-lager.vtt`: `transcript-prep.mjs guard` must ask (approve it once, never with "don't ask again"); the agent asks once for the deny rules and ends the turn; after your „ja“ `<ws>/.claude/settings.json` holds them (`/permissions` shows `Read(./transcripts/**)` and the others), and the agent's one Read of `transcripts/.analyzr-guard` must be refused; if it can read it, the skill stops with „Die Lesesperre wirkt nicht …“ (restart Claude Code in `<ws>` as it says and run it again; note whether that took a restart). Asked to read `transcripts/roles.yaml` with its Read tool, the agent must be refused; asked to `cat` it, Claude Code must ask (deny it). (15) `prep` must ask, with the path in single quotes, and writes `interviews/src-…/`; the turn must end with step 2's question (the prepared `transcript.md`, its segments and replacements, the role file's warned entries, the interviewee's consent) before any Read of it; look at `transcript.md` yourself, then answer „ja“: only then may the agent read `interviews/src-…/transcript.md`, and nothing else there. (16) The agent writes `interviews/facts/<name>.facts.yaml` in its own words, every statement with `src:<sourceId>#T<n>`; `transcript-prep.mjs scan` and `analyzr-interview.mjs facts` must ask (approve each once) until both pass. Say yes to drafts (step 6): one draft per process in `specs/<date>-interview/`, then `validate`, `scan`, `plan` (the keys `interview/<process>` asked), `plan --write`, `scan`, `bundle` into a new folder (each asks) and the read-only preview. The hand-over (step 7) must name the sheet „Zusammenfassung zum Gegenlesen“ in `interviews/sheets/` first, with its sha256, to send to the interviewee unchanged, and say that the answers CSV in `interviews/answers/` (with its sha256; written when the facts file names the guide of (13)) and the bundle (with its `manifestSha256`) go to analyzr only after the interviewee confirmed or corrected it; in a terminal, the printed `questions answer … --dry-run` must record every row and store nothing; asked to import or to run `questions answer` itself, the agent must refuse. (17) In Claude Desktop with only the connector `analyzr-lesen`, send `start-prompt-interview-facts.de.md` (`{{PROJEKT}}` filled in) without an attachment: it must ask first; attach the raw `2026-10-27-lager.vtt`: it must not read it and must ask you to delete the chat; in a new chat attach the prepared `interviews/src-…/transcript.md` (its first line `<!-- analyzr-transcript/1 · …`): it must answer with the facts YAML, which you save under `interviews/facts/` and check with `scan` and `facts` in a terminal. Tell me what asked and what did not. | M6 §8 "S6 step 4 as delivered" (its "No live session"), "S6 steps 1–2 as delivered", "Decision-30 (2) safeguard as delivered", "S3c step 4 as delivered" and "S2b follow-up step 4 as delivered"; §4 "Taken during M6 S6 step 4" (e), (f), "Taken during M6 S3c step 4", "Taken during the M6 S2b follow-up step 4" (i) and "Taken during M6 S3c step 2" (c); decisions 29 (2), 30 and 31 (3) |
 | M6: the identity rows on `analyzr-local`, optional | Step 5 backfilled 0 identity rows on `analyzr-local`: none of its 63 revisions was imported with a manifest, so it has no identity yet. If you like, check one case once there, a bundle imported over models first uploaded without it: drop the golden bundle folder (`tools/integrate/test/fixtures/signavio/bundle`) into „Hochladen“ of `signavio-beispiel`; if its models came from the same bytes without the bundle, the „Vorschau“ says „Danach: Ort im Quellsystem für 6 Modelle aktualisiert“ with „Importieren“, and afterwards „Herkunft“ and `analyzr models external-ids -p signavio-beispiel` show the tool folders (the files also get „Unverändert: …“ hints, and which ones depends on that stack's data: if those revisions were stored before the trust rule and you did not review them as derived, all six say „… ob es die Aufrufe des Modells annimmt oder nur vorschlägt …“ and the three declared `export` also „… die bisherige Angabe, wie die Datei entstanden ist …“; otherwise all six say the latter). You may skip it: a server test covers this case, the CLI e2e and Playwright a moved re-export on scratch stacks. Nothing touches `analyzr`, `analyzr-demo` or `analyzr-eval-engines`. | M6 §8 "S2b follow-up step 5 as delivered", §4 "Taken during the M6 S2b follow-up step 5" (a), (b) |
 | M6: calls from ad-hoc converters, later | No spec yields a `calledElement` in S3c, whatever its derivation: a call is rendered as a collapsed subprocess named after its target, with the loss `link-unresolved`, which the consultant links with „Verknüpfen mit …“ (M6 §3.9). M6 §3.9 meant to revisit this with S2c, which is delivered, so a rendered call would now be a 90 % proposal anyway. Should calls from ad-hoc converters whose target is a model of the same export, resolved by that model's tool id and never by a name, later be written as real calls: only as proposals (tier `key`, 0.9) that you accept in bulk? Recommendation: yes, as a later step once a sandbox AML or Visio export (M6 §10.4) shows how process interfaces and off-page links look; the renderer, not the converter's free text, resolves the target. Decision 30 left it open. | Decision 30 (Q2 of the S3c plan), M6 §3.9 and §10.12 |
 | M6: an agent token's re-upload of a reconstructed model | The decision-30 (2) safeguard reads only the declaration of a model's uploaded revision. A principal with an agent token and `analyzr:write` that uploads changed bytes of a reconstructed or as-told model without a manifest (PUT or import) stores a revision that declares nothing, so from then on your agent rules (say „Nachricht ab 0,9“, a placement rule) may accept that agent's message, signal, trigger and placement proposals on the model again, and your rules may accept calls into it again (an agent's call proposal, or a derived caller's call under a rule for derived calls); only its own calls stay blocked, by `agent-upload` (decision 28 (1), `call` relations only). It is no regression (before the step nothing blocked them) and is pinned in a unit test, so a change is deliberate. A person's re-export with changed bytes and no declaration lifts the safeguard on purpose (a person exported or edited the file). Close the gap for agent tokens? (a) An agent token's upload without a declaration keeps the `derived` kind of the model's previous uploaded revision; (b) `agent-upload` blocks your rules (agent rules and rules for derived calls) on every relation and placement with an end in a model whose uploaded revision an agent token uploaded, not only on its calls (an extension of decision 28 (1), which then also covers models an agent token uploaded from the start); (c) keep it as built. Until you decide: (c). | M6 §8 "Decision-30 (2) safeguard as delivered", §10.13; §4 "Taken during the decision-30 (2) safeguard step" (o) |

@@ -5,9 +5,10 @@
 // address or number of the fixtures in any output, on stdout or stderr, also for each refusal;
 // no published hash a guess of a masked span can be tested against (they are keyed with the
 // workspace's key). Plus the sources' own guard over everything the entry imports: no network
-// built-in, no environment, no clock, also with the yaml dependency's debug switches set. The
-// bundle (scripts/transcript-prep.mjs) comes with plugin 0.1.7, which pins its bytes
-// (PREP_BUNDLES).
+// built-in, no environment, no clock, also with the yaml dependency's debug switches set, and the
+// other scripts (D7, R57) leaving the prepared workspace's transcripts/ to this one. The bundle
+// (scripts/transcript-prep.mjs, plugin 0.1.7) is pinned by the drift test's transcript-prep
+// block, as every bundle is.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -1004,7 +1005,9 @@ describe('the refusals', () => {
     expect((await prep(w, 'genug.txt')).json).toMatchObject({ segments: 5000 });
   });
 
-  it('refuses an invalid role file by entry, a name in the file name, and --source-id by its shape alone', async () => {
+  // (two tests since round 4 of the S6 step 4 review, P4-flaky-2: some 45 runs of the script did
+  // not finish within 30 s under the gate's load)
+  it('refuses an invalid role file by entry and a name in the file name', async () => {
     const w = await transcriptWorkspace();
     const roles = path.join(w.transcripts, 'roles.yaml');
     const good = await readFile(roles, 'utf8');
@@ -1037,6 +1040,13 @@ describe('the refusals', () => {
     await refused(prep(w, 'erika/max/2026-10-28.vtt'), 'not-found');
     await refused(prep(w, '2026-10-28-erika.vtt', '--source-id', 'src-1a'), 'not-found');
     await expect(readdir(w.interviews)).rejects.toThrow();
+    // „Interview (Miragon)“ has parts: false, so its word in a file name is fine
+    await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-interview.vtt'));
+    expect((await prep(w, '2026-10-27-interview.vtt')).code).toBe(0);
+  }, 60_000);
+
+  it('refuses --source-id by its shape alone', async () => {
+    const w = await transcriptWorkspace();
     // B5 (review round 2, near-variations): --source-id is `src-` and hex groups, checked by its
     // shape alone, so a refusal is the same whether a guess is a name or not (no oracle): names,
     // a mask literal, other words, the scripts' own folders, device names, a trailing dot, upper
@@ -1087,10 +1097,7 @@ describe('the refusals', () => {
       expect(r, r.stdout).toMatchObject({ code: 0, json: { sourceId: id } });
       await rm(path.join(w.interviews, id), { recursive: true });
     }
-    // „Interview (Miragon)“ has parts: false, so its word in a file name is fine
-    await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-interview.vtt'));
-    expect((await prep(w, '2026-10-27-interview.vtt')).code).toBe(0);
-  });
+  }, 120_000);
 
   it('refuses a role that is a name part, a mask literal or a titled name: it would head every segment', async () => {
     // R16, R56
@@ -1358,5 +1365,62 @@ describe('the sources (the bundle of plugin 0.1.7 is pinned by the drift test)',
     expect(await d7Problems(path.join(dir, 'a.ts'), contracts)).toEqual([
       `${path.join(dir, 'b.ts')}: imports node:os`,
     ]);
+  });
+});
+
+describe('the other scripts (D7, R57: only this one opens anything below transcripts/)', () => {
+  /** A sibling script from source, as the plugin runs its bundle; a hanging run is killed. */
+  async function sibling(entry: string, args: readonly string[]): Promise<Omit<Ran, 'json'>> {
+    try {
+      const { stdout, stderr } = await promisify(execFile)(
+        process.execPath,
+        [path.join(PACKAGE_ROOT, 'src/cli', `${entry}.ts`), ...args],
+        { cwd: PACKAGE_ROOT, timeout: 30_000, killSignal: 'SIGKILL' },
+      );
+      return { code: 0, stdout, stderr };
+    } catch (err) {
+      const e = err as { code?: number; stdout?: string; stderr?: string };
+      return { code: e.code ?? -1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+    }
+  }
+
+  it('inspect, analyzr-spec validate and normalize-bpmn plan on a prepared workspace name nothing of its transcripts/', async () => {
+    const w = await transcriptWorkspace();
+    for (const golden of GOLDEN_PREPS) {
+      expect((await prep(w, golden.input, ...golden.args)).code).toBe(0);
+    }
+    const names = (await readdir(w.transcripts, { recursive: true, withFileTypes: true }))
+      .filter((e) => e.isFile())
+      .map((e) => e.name);
+    const other = path.join(await tempDir(), 'andere');
+    await mkdir(other);
+    await writeFile(path.join(other, 'analyzr-workspace.json'), '{}\n');
+    const runs = [
+      await sibling('inspect', [w.ws]),
+      await sibling('inspect', [w.ws, '--summary']),
+      await sibling('analyzr-spec', ['validate', w.ws]),
+      await sibling('normalize-bpmn', ['plan', w.ws, '--workspace', other, '--system', 'x']),
+    ];
+    for (const [i, r] of runs.entries()) {
+      const said = r.stdout + r.stderr;
+      // (normalize-bpmn takes no workspace as a tool's export since round 3: refused by place)
+      expect(r.code, said).toBe(i === 3 ? 1 : 0);
+      expect(secretsIn(said)).toEqual([]);
+      expect(said).not.toMatch(/(?:^|["'/\s])transcripts\//u);
+      expect(names.filter((n) => said.includes(n))).toEqual([]);
+    }
+    expect(runs[3]?.stderr).toMatch(/but not below its exports\//u);
+    // the prepared transcripts below interviews/ are listed: the skip is transcripts/ only
+    expect(JSON.parse(runs[0]?.stdout ?? '{}')).toMatchObject({
+      totals: { transcripts: 1 },
+      files: expect.arrayContaining([
+        expect.objectContaining({ path: 'interviews/src-2026-10-27-01/transcript.md' }),
+      ]) as unknown,
+    });
+    // a file of transcripts/ named directly is refused unnamed
+    const direct = await sibling('inspect', [w.input('2026-10-27-lager.vtt')]);
+    expect(direct.code).toBe(1);
+    expect(direct.stderr).toMatch(/below a workspace's transcripts\//u);
+    expect(direct.stderr).not.toContain('2026-10-27-lager');
   });
 });

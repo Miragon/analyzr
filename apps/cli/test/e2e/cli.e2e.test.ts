@@ -20,17 +20,23 @@
  * external-ids`, unchanged bytes, the import warnings), with the identities
  * unchanged bytes record since M6 S2b follow-up step 5 (moved folders), and the integrate
  * plugin's bundled scripts of M6 S3c: a converter run, the spec bundles and their import with
- * the plugin's `analyzr.mjs` against the checkout's `analyzr` (done-when D3 (d) and D4), and its
+ * the plugin's `analyzr.mjs` against the checkout's `analyzr` (done-when D3 (d) and D4), its
  * interview guide of M6 S6 (`analyzr-interview.mjs` on the seeded project's open questions as the
- * CLI lists them and as the web exports them, done-when D1).
+ * CLI lists them and as the web exports them, done-when D1), and its interview-facts path of S6
+ * step 4 (plugin 0.1.7): `transcript-prep.mjs` guard, prep and scan on the synthetic interview,
+ * the facts check with the interviewee's summary and the answers CSV, whose dry run with the
+ * plugin's `analyzr.mjs` records every row (S6 done-when D3), and the drafts as told planned to
+ * `interview/…`, bundled derived as-told, previewed with `analyzr-read.mjs` and imported, a second
+ * interview updating its draft (S6 done-when D4), with no name of the fixtures in any output.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { promisify } from 'node:util';
 
+import { ImportManifest, readAnswerSheet } from '@analyzr/contracts';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1900,7 +1906,11 @@ describe("the integrate plugin's analyzr-convert.mjs, analyzr-spec.mjs and analy
     for (const d of [exported, path.join(ws(), 'converters'), path.join(ws(), 'reports')]) {
       await mkdir(d, { recursive: true });
     }
-    await writeFile(path.join(ws(), 'analyzr-workspace.json'), '{}\n');
+    // (as the skill writes it: analyzr-spec plan and bundle take no other, since plugin 0.1.7)
+    await writeFile(
+      path.join(ws(), 'analyzr-workspace.json'),
+      `${JSON.stringify({ format: 'analyzr-workspace/1', project: { key: 'm6-s3c', name: 'M6 S3c' } })}\n`,
+    );
     await copyFile(
       path.join(fixtures, 'converters/aris/Export_Vertrieb.xml'),
       path.join(exported, 'Export_Vertrieb.xml'),
@@ -2238,6 +2248,685 @@ describe("the integrate plugin's analyzr-interview.mjs on a seeded project's ope
       top.label,
     ]);
     expect(label.code).toBe(2);
+  });
+});
+
+describe("the integrate plugin's interview-facts path against the server: transcript-prep.mjs, the facts check and the as-told drafts (M6 S6 step 4, done-when D3 and D4)", () => {
+  const scripts = path.join(REPO_ROOT, 'plugins/analyzr-integrate/scripts');
+  const P = 's6-facts';
+  const ws = () => path.join(dir, 's6-facts-ws');
+  const inWs = (...parts: string[]) => path.join(ws(), ...parts);
+  const LLM = 'claude-opus-5-5';
+  const FACTS = 'interviews/facts/2026-10-27-lagerleitung.facts.yaml';
+  const derivedAsTold = { class: 'derived', reasons: ['no-engine', 'as-told'] };
+  /** Every output of the plugin's scripts, for the privacy sweep at the end. */
+  const said: { what: string; text: string }[] = [];
+  /** The prepared sources: the warehouse conversation and the controlling minutes. */
+  const src = { lager: '', controlling: '' };
+  let guide = { name: '', ids: [] as string[] };
+
+  /**
+   * Runs one of the plugin's bundled scripts in the workspace as the skill does (nothing before
+   * `node`): analyzr.mjs and analyzr-read.mjs with the owner key file, the others without any
+   * ANALYZR_* setting.
+   */
+  async function plugin(script: string, args: string[]) {
+    const env = cleanEnv(
+      ['analyzr.mjs', 'analyzr-read.mjs'].includes(script)
+        ? { ANALYZR_OWNER_KEY_FILE: keyFile }
+        : {},
+    );
+    let r: { code: number; stdout: string; stderr: string };
+    try {
+      const { stdout, stderr } = await promisify(execFile)(
+        process.execPath,
+        [path.join(scripts, script), ...args],
+        { cwd: ws(), env },
+      );
+      r = { code: 0, stdout, stderr };
+    } catch (err) {
+      const e = err as { code?: number; stdout?: string; stderr?: string };
+      r = { code: e.code ?? -1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+    }
+    said.push({ what: `${script} ${args.join(' ')}`, text: r.stdout + r.stderr });
+    return r;
+  }
+  const json = <T>(r: { stdout: string }): T => JSON.parse(r.stdout) as T;
+  const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+
+  /**
+   * A draft as told, in the agent's own words with roles only (the skill's step 6): Wareneingang
+   * and Inventur after the warehouse conversation, Inventur merged with the controlling minutes.
+   */
+  function draft(process: 'Inventur' | 'Wareneingang', from: string[], merged = false): string {
+    const head = [
+      '# Written for the CLI e2e (M6 S6 step 4): invented, roles only.',
+      'format: analyzr-spec/1',
+      'source:',
+      `  externalPath: ${process}`,
+      'derived:',
+      '  kind: as-told',
+      `  llmModel: ${LLM}`,
+      `  from: [${from.join(', ')}]`,
+      'processes:',
+    ];
+    const lines =
+      process === 'Wareneingang'
+        ? [
+            '  - source: wareneingang',
+            '    name: Wareneingang',
+            '    documentation: Vom angekündigten Lkw bis zur eingelagerten oder zurückgeschickten Palette.',
+            '    lanes:',
+            '      - { source: a, name: Disposition }',
+            '      - { source: b, name: Lagerleitung }',
+            '    nodes:',
+            '      - { source: s, type: start, trigger: message, name: Lieferavis eingegangen, lane: a }',
+            '      - { source: rampe, type: task, kind: user, name: Rampe einplanen, lane: a }',
+            '      - { source: pruefen, type: task, kind: manual, name: Ware an der Rampe prüfen, lane: b }',
+            '      - { source: ok, type: gateway, kind: exclusive, name: Ware beschädigt?, lane: b }',
+            '      - { source: zurueck, type: task, kind: manual, name: Palette zurückschicken, lane: b }',
+            '      - { source: einlagern, type: task, kind: manual, name: Ware einlagern, lane: b }',
+            '      - { source: e1, type: end, name: Ware eingelagert, lane: b }',
+            '      - { source: e2, type: end, name: Ware zurückgeschickt, lane: b }',
+            '    flows:',
+            '      - { from: s, to: rampe }',
+            '      - { from: rampe, to: pruefen }',
+            '      - { from: pruefen, to: ok }',
+            '      - { from: ok, to: zurueck, name: ja }',
+            '      - { from: ok, to: einlagern, name: nein }',
+            '      - { from: zurueck, to: e2 }',
+            '      - { from: einlagern, to: e1 }',
+          ]
+        : [
+            '  - source: inventur',
+            '    name: Inventur',
+            '    documentation: Stichtagsinventur zum Jahresende und permanente Inventur über Zykluszählungen.',
+            '    lanes:',
+            '      - { source: a, name: Lagerleitung }',
+            '      - { source: b, name: Inventurleitung }',
+            '    nodes:',
+            '      - { source: s, type: start, name: Stichtag naht, lane: a }',
+            '      - { source: listen, type: task, kind: user, name: Zähllisten je Lagerbereich erstellen, lane: a }',
+            '      - { source: zaehlen, type: task, kind: manual, name: Bestand zu zweit zählen, lane: a }',
+            '      - { source: klaeren, type: task, kind: user, name: Abweichungen nachzählen und klären, lane: a }',
+            '      - { source: freigeben, type: task, kind: user, name: Große Abweichungen freigeben, lane: b }',
+            ...(merged
+              ? [
+                  '      - { source: melden, type: task, kind: user, name: Summe dem Controlling melden, lane: b }',
+                ]
+              : []),
+            '      - { source: e, type: end, name: Inventur abgeschlossen, lane: b }',
+            '    flows:',
+            '      - { from: s, to: listen }',
+            '      - { from: listen, to: zaehlen }',
+            '      - { from: zaehlen, to: klaeren }',
+            '      - { from: klaeren, to: freigeben }',
+            ...(merged
+              ? ['      - { from: freigeben, to: melden }', '      - { from: melden, to: e }']
+              : ['      - { from: freigeben, to: e }']),
+          ];
+    return `${[...head, ...lines].join('\n')}\n`;
+  }
+
+  /** The answers of the facts file, in the agent's own words (no 8 words of the transcript). */
+  const ANSWERS = [
+    'Laut Lagerleitung startet alles mit der Ankündigung der Spedition, meist einen Tag vorher.',
+    'Die Kontrolle geschieht gleich beim Abladen; Beschädigtes geht an die Spedition zurück.',
+    'Wer hohe Abschreibungen genehmigt, ist bislang nicht geregelt.',
+  ];
+
+  /** The facts file the agent writes (step 4), citing the conversation's segments, answering `ids`. */
+  function facts(ids: readonly string[]): string {
+    const c = (...t: number[]) => `[${t.map((n) => `src:${src.lager}#T${n}`).join(', ')}]`;
+    const cites = [c(4, 5), c(6), c(12)];
+    return [
+      '# Written for the CLI e2e (M6 S6 step 4): invented, in the agent’s own words, roles only.',
+      'format: analyzr-interview-facts/1',
+      'date: 2026-10-27',
+      'interviewee: Lagerleitung',
+      `guide: ${guide.name}`,
+      `sources: [${src.lager}]`,
+      'processes:',
+      '  - name: Wareneingang',
+      '    trigger:',
+      '      - text: Die Spedition kündigt jede Lieferung vorab an.',
+      `        cites: ${c(4)}`,
+      '    steps:',
+      '      - role: Disposition',
+      '        text: Teilt mit der Ankündigung die Rampe ein.',
+      `        cites: ${c(5)}`,
+      '      - role: Lagerleitung',
+      '        text: Prüft die Lieferung beim Abladen auf Schäden.',
+      `        cites: ${c(6)}`,
+      '    outcomes:',
+      '      - text: Die Ware liegt im Lager oder ist auf dem Rückweg.',
+      `        cites: ${c(6)}`,
+      '    handovers:',
+      '      - from: Lagerleitung',
+      '        to: Spedition',
+      '        text: Beschädigte Paletten gehen zurück.',
+      `        cites: ${c(6)}`,
+      '    systems:',
+      '      - name: ERP',
+      `        cites: ${c(12)}`,
+      '    open:',
+      '      - text: Keine festgelegte Freigabe für hohe Abschreibungen.',
+      `        cites: ${c(12)}`,
+      'answers:',
+      ...ids.flatMap((id, i) => [
+        `  - id: ${id}`,
+        `    text: ${ANSWERS[i]}`,
+        `    cites: ${cites[i]}`,
+      ]),
+      '',
+    ].join('\n');
+  }
+
+  interface FactsOut {
+    written: boolean;
+    sheet: { path: string; sha256: string };
+    answersCsv: { path: string; sha256: string; rows: number } | null;
+    errors: { path: string; code: string; message: string }[];
+  }
+  const errorCodes = (r: { stdout: string }) => json<FactsOut>(r).errors.map((e) => e.code);
+
+  // skill steps 0 and 1 of interview-guide: a fresh project, the workspace, the CLI's open
+  // questions and a guide of its largest contact group; then the interview's files below
+  // transcripts/ as the consultant puts them there (the synthetic transcript fixtures with
+  // their role file and key)
+  beforeAll(async () => {
+    const seeded = await analyzr(['seed', 'nordwind-handel', '--project', P, '--value-chains']);
+    expect(seeded.code).toBe(0);
+    for (const d of ['interviews/questions', 'reports']) await mkdir(inWs(d), { recursive: true });
+    await writeFile(
+      inWs('analyzr-workspace.json'),
+      JSON.stringify({
+        format: 'analyzr-workspace/1',
+        project: { key: P, name: 'Nordwind Handel GmbH' },
+        analyzrUrl: server.url,
+        cli: 'plugin',
+        systems: [],
+      }),
+    );
+    const questions = inWs('interviews/questions/2026-10-27.questions.json');
+    const listed = await analyzr([
+      'questions',
+      'list',
+      '-p',
+      P,
+      '--state',
+      'open',
+      '--group',
+      'ask',
+      '--group',
+      'agent',
+      '--format',
+      'json',
+      '-o',
+      questions,
+    ]);
+    expect(listed).toMatchObject({ code: 0, err: '' });
+    const groups = await plugin('analyzr-interview.mjs', [
+      'groups',
+      questions,
+      '--workspace',
+      ws(),
+    ]);
+    expect(groups, groups.stderr).toMatchObject({ code: 0, stderr: '' });
+    // the largest contact groups, as many as give a question per answer
+    const chosen: string[] = [];
+    let count = 0;
+    for (const g of json<{ groups: { slug: string; count: number }[] }>(groups)
+      .groups.filter((x) => x.slug !== 'ohne-ansprechpartner')
+      .sort((a, b) => b.count - a.count)) {
+      if (count >= ANSWERS.length) break;
+      chosen.push(g.slug);
+      count += g.count;
+    }
+    guide.name = `2026-10-27-${chosen[0] ?? 'keine'}`;
+    const written = await plugin('analyzr-interview.mjs', [
+      'guide',
+      questions,
+      '--workspace',
+      ws(),
+      ...chosen.flatMap((slug) => ['--group', slug]),
+      '--out',
+      inWs('interviews/guides', `${guide.name}.md`),
+    ]);
+    expect(written, written.stderr).toMatchObject({ code: 0, stderr: '' });
+    guide = { ...guide, ids: json<{ ids: string[] }>(written).ids.slice(0, ANSWERS.length) };
+    expect(guide.ids).toHaveLength(ANSWERS.length);
+    await cp(
+      path.join(REPO_ROOT, 'tools/integrate/test/fixtures/transcript/transcripts'),
+      inWs('transcripts'),
+      {
+        recursive: true,
+      },
+    );
+  }, 120_000);
+
+  it('sets up the read lock the skill writes and prepares the conversation and the minutes (steps 0 and 1)', async () => {
+    type Guard = {
+      guard: string;
+      written: boolean;
+      keyWritten: boolean;
+      denyRule: { present: boolean; files: string[] };
+      editDenyRule: { present: boolean; files: string[] };
+    };
+    const first = await plugin('transcript-prep.mjs', ['guard', '--workspace', ws()]);
+    expect(first, first.stderr).toMatchObject({ code: 0, stderr: '' });
+    expect(json<Guard>(first)).toMatchObject({
+      guard: 'transcripts/.analyzr-guard',
+      written: true,
+      // the fixtures' fixed key stays
+      keyWritten: false,
+      denyRule: { present: false },
+      editDenyRule: { present: false },
+    });
+    expect(await readFile(inWs('transcripts/.analyzr-guard'), 'utf8')).toMatch(
+      /^analyzr-guard\/1\n/,
+    );
+    // the deny rules exactly as the skill's step 0 writes them after the consultant's „ja“
+    const skill = await readFile(
+      path.join(REPO_ROOT, 'plugins/analyzr-integrate/skills/interview-facts/SKILL.md'),
+      'utf8',
+    );
+    const block = /^( *)```json\n([\s\S]*?)\n\1```$/m.exec(skill);
+    const indent = block?.[1] ?? '';
+    const rules = JSON.parse(
+      (block?.[2] ?? '')
+        .split('\n')
+        .map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l))
+        .join('\n'),
+    ) as { permissions: { deny: string[] } };
+    expect(rules.permissions.deny).toContain('Read(./transcripts/**)');
+    await mkdir(inWs('.claude'));
+    await writeFile(inWs('.claude/settings.json'), `${JSON.stringify(rules, null, 2)}\n`);
+    const again = await plugin('transcript-prep.mjs', ['guard', '--workspace', ws()]);
+    expect(json<Guard>(again)).toMatchObject({
+      written: false,
+      denyRule: { present: true, files: ['.claude/settings.json'] },
+      editDenyRule: { present: true, files: ['.claude/settings.json'] },
+    });
+
+    // the files the consultant names, each prepared below interviews/<sourceId>/
+    for (const [key, file] of [
+      ['lager', '2026-10-27-lager.vtt'],
+      ['controlling', 'notes/2026-10-28-controlling.txt'],
+    ] as const) {
+      const r = await plugin('transcript-prep.mjs', [
+        'prep',
+        inWs('transcripts', file),
+        '--workspace',
+        ws(),
+      ]);
+      expect(r, r.stderr).toMatchObject({ code: 0, stderr: '' });
+      const out = json<{ sourceId: string; segments: number; omitted: number }>(r);
+      expect(out.sourceId, file).toMatch(/^src-[0-9a-f]{12}$/);
+      src[key] = out.sourceId;
+      const md = await readFile(inWs('interviews', out.sourceId, 'transcript.md'), 'utf8');
+      expect(md.split('\n')[0]).toBe(
+        `<!-- analyzr-transcript/1 · ${out.sourceId} · ${out.segments} Abschnitte -->`,
+      );
+    }
+    expect(src.lager).not.toBe(src.controlling);
+  });
+
+  it('checks the facts and writes the summary and the answers CSV, whose dry run with the bundled CLI records every row and stores nothing (D3)', async () => {
+    await mkdir(inWs('interviews/facts'), { recursive: true });
+    await writeFile(inWs(FACTS), facts(guide.ids));
+    const scan = await plugin('transcript-prep.mjs', ['scan', '--workspace', ws(), inWs(FACTS)]);
+    expect(scan, scan.stdout).toMatchObject({ code: 0, stderr: '' });
+    // (the facts file, the workspace file, whose project's name the sheet writes: round 8, and
+    // the guide's record, whose questions it writes: round 9)
+    expect(json<{ clean: boolean; files: number }>(scan)).toMatchObject({ clean: true, files: 3 });
+    const r = await plugin('analyzr-interview.mjs', ['facts', inWs(FACTS), '--workspace', ws()]);
+    expect(r, r.stdout + r.stderr).toMatchObject({ code: 0, stderr: '' });
+    const out = json<FactsOut>(r);
+    expect(out).toMatchObject({
+      written: true,
+      errors: [],
+      sheet: { path: 'interviews/sheets/2026-10-27-lagerleitung.md' },
+      answersCsv: {
+        path: 'interviews/answers/2026-10-27-lagerleitung.csv',
+        rows: guide.ids.length,
+      },
+    });
+    // the files the hand-over names, by the sha256 the script printed
+    const sheet = await readFile(inWs(out.sheet.path), 'utf8');
+    expect(sha256(sheet)).toBe(out.sheet.sha256);
+    expect(sheet.startsWith('# Zusammenfassung zum Gegenlesen\n')).toBe(true);
+    expect(sheet).not.toMatch(/src[:-]|#T\d|q-[0-9a-f]{16}/);
+    const csvFile = inWs(out.answersCsv?.path ?? '');
+    const csv = await readFile(csvFile, 'utf8');
+    expect(sha256(csv)).toBe(out.answersCsv?.sha256);
+    // it reads back as the CLI and the web read an answer sheet
+    expect(readAnswerSheet(csv).map((row) => [row.id, row.text])).toEqual(
+      guide.ids.map((id, i) => [id, ANSWERS[i]]),
+    );
+
+    // the consultant's dry run, with the plugin's CLI, as the hand-over prints it
+    const dry = await plugin('analyzr.mjs', [
+      '--url',
+      server.url,
+      'questions',
+      'answer',
+      '-p',
+      P,
+      '--from',
+      csvFile,
+      '--dry-run',
+      '--json',
+    ]);
+    expect(dry, dry.stderr).toMatchObject({ code: 0, stderr: '' });
+    const outcome = json<{
+      dryRun: boolean;
+      counts: Record<string, number>;
+      rows: { id: string; outcome: string }[];
+    }>(dry);
+    expect(outcome.dryRun).toBe(true);
+    expect(outcome.counts).toMatchObject({
+      recorded: guide.ids.length,
+      unchanged: 0,
+      unknown: 0,
+      invalid: 0,
+    });
+    expect(outcome.rows.map((row) => [row.id, row.outcome])).toEqual(
+      guide.ids.map((id) => [id, 'recorded']),
+    );
+    // nothing stored
+    const listed = await analyzr(['questions', 'list', '-p', P, '--format', 'json']);
+    const items = JSON.parse(listed.out) as { id: string; answers: unknown[] }[];
+    for (const id of guide.ids) expect(items.find((q) => q.id === id)?.answers, id).toEqual([]);
+  });
+
+  it('refuses a facts file changed after its scan and a segment the transcript lacks, never writing (D3)', async () => {
+    const sheet = await readFile(inWs('interviews/sheets/2026-10-27-lagerleitung.md'), 'utf8');
+    const text = facts(guide.ids);
+    await writeFile(inWs(FACTS), `${text}# geändert\n`);
+    const unscanned = await plugin('analyzr-interview.mjs', [
+      'facts',
+      inWs(FACTS),
+      '--workspace',
+      ws(),
+      '--replace',
+    ]);
+    expect(unscanned.code).toBe(1);
+    expect(errorCodes(unscanned)).toEqual(['not-scanned']);
+    await writeFile(inWs(FACTS), text.replace(`${src.lager}#T5]`, `${src.lager}#T999]`));
+    expect(
+      (await plugin('transcript-prep.mjs', ['scan', '--workspace', ws(), inWs(FACTS)])).code,
+    ).toBe(0);
+    const unknown = await plugin('analyzr-interview.mjs', [
+      'facts',
+      inWs(FACTS),
+      '--workspace',
+      ws(),
+      '--replace',
+    ]);
+    expect(unknown.code).toBe(1);
+    expect(json<FactsOut>(unknown).errors.map((e) => [e.path, e.code])).toEqual([
+      ['processes[0].steps[0].cites[0]', 'unknown-segment'],
+    ]);
+    expect(await readFile(inWs('interviews/sheets/2026-10-27-lagerleitung.md'), 'utf8')).toBe(
+      sheet,
+    );
+    // back to the checked facts
+    await writeFile(inWs(FACTS), text);
+  });
+
+  it('plans the drafts as told to interview/<process>, bundles them derived as-told, previews read-only and imports them as derived as-told; a second interview updates its draft (D4)', async () => {
+    const folder = (day: string) => inWs('specs', `${day}-interview`);
+    const reports = (day: string, kind: string) => inWs('reports', `${day}-interview.${kind}.json`);
+    const bundleOf = (day: string) => inWs('bundles', `${day}-interview`);
+    await mkdir(folder('2026-10-27'), { recursive: true });
+    await writeFile(
+      path.join(folder('2026-10-27'), 'wareneingang.spec.yaml'),
+      draft('Wareneingang', [src.lager]),
+    );
+    await writeFile(
+      path.join(folder('2026-10-27'), 'inventur.spec.yaml'),
+      draft('Inventur', [src.lager]),
+    );
+    await mkdir(folder('2026-10-28'), { recursive: true });
+    await writeFile(
+      path.join(folder('2026-10-28'), 'inventur.spec.yaml'),
+      draft('Inventur', [src.lager, src.controlling], true),
+    );
+
+    type Plan = {
+      firstImport: boolean;
+      examples: { key: string }[];
+      attention: { items: { key: string; status: string; flags: string[] }[] };
+      absent: { items: { key: string }[] };
+    };
+    type Imported = {
+      counts: Record<string, number>;
+      files: { modelKey: string; trust?: { class: string; reasons: string[] } }[];
+    };
+    /**
+     * Steps 6.3 and 6.4 for one interview's folder: validate, plan, plan --write, scan (the drafts
+     * and the keys plan --write wrote, round 9), bundle, preview.
+     */
+    const draftsOf = async (day: string, first: boolean) => {
+      const specs = folder(day);
+      const valid = await plugin('analyzr-spec.mjs', ['validate', specs]);
+      expect(valid, valid.stdout).toMatchObject({ code: 0, stderr: '' });
+      const plan = [
+        'plan',
+        specs,
+        '--workspace',
+        ws(),
+        '--system',
+        'interview',
+        ...(first ? ['--prefix', 'interview'] : []),
+      ];
+      const shown = await plugin('analyzr-spec.mjs', [...plan, '--json-out', reports(day, 'plan')]);
+      expect(shown, shown.stderr).toMatchObject({ code: 0, stderr: '' });
+      // after the consultant's yes to the keys
+      const confirmed = await plugin('analyzr-spec.mjs', [...plan, '--write']);
+      expect(confirmed, confirmed.stderr).toMatchObject({ code: 0, stderr: '' });
+      const scan = await plugin('transcript-prep.mjs', ['scan', '--workspace', ws(), specs]);
+      expect(json<{ clean: boolean }>(scan).clean, scan.stdout).toBe(true);
+      const bundled = await plugin('analyzr-spec.mjs', [
+        'bundle',
+        specs,
+        '--workspace',
+        ws(),
+        '--system',
+        'interview',
+        '--out',
+        bundleOf(day),
+        '--exported-at',
+        day,
+        '--json-out',
+        reports(day, 'bundle'),
+      ]);
+      expect(bundled, bundled.stdout + bundled.stderr).toMatchObject({ code: 0, stderr: '' });
+      const manifest = await readFile(path.join(bundleOf(day), 'analyzr-import.json'), 'utf8');
+      expect(json<{ manifestSha256: string }>(bundled).manifestSha256).toBe(sha256(manifest));
+      const parsed = ImportManifest.safeParse(JSON.parse(manifest));
+      expect(parsed.success, JSON.stringify(parsed.error)).toBe(true);
+      const preview = await plugin('analyzr-read.mjs', [
+        'preview',
+        bundleOf(day),
+        '-p',
+        P,
+        '--url',
+        server.url,
+        '--json-out',
+        reports(day, 'preview'),
+      ]);
+      expect(preview, preview.stdout + preview.stderr).toMatchObject({ code: 0, stderr: '' });
+      return {
+        plan: json<Plan>(shown),
+        bundle: json<{ counts: Record<string, number> }>(bundled),
+        manifest: JSON.parse(manifest) as {
+          source: { system: string };
+          files: { key: string; externalPath: string; derived: unknown; externalId?: string }[];
+        },
+        preview: json<{ counts: Record<string, number> }>(preview),
+      };
+    };
+    /** The consultant's import with the plugin's CLI (the agent never runs it). */
+    const imported = async (day: string): Promise<Imported> => {
+      const r = await plugin('analyzr.mjs', [
+        '--url',
+        server.url,
+        'import',
+        bundleOf(day),
+        '-p',
+        P,
+        '--json',
+      ]);
+      expect(r, r.stderr).toMatchObject({ code: 0, stderr: '' });
+      return json<Imported>(r);
+    };
+
+    // the first interview: both processes, keys of their own below interview/
+    const one = await draftsOf('2026-10-27', true);
+    expect(one.plan.firstImport).toBe(true);
+    expect(one.plan.examples.map((e) => e.key)).toEqual([
+      'interview/inventur',
+      'interview/wareneingang',
+    ]);
+    expect(one.plan.attention.items).toEqual([]);
+    expect(one.bundle.counts).toMatchObject({
+      models: 2,
+      asTold: 2,
+      reconstructed: 0,
+      converted: 0,
+      failed: 0,
+    });
+    expect(one.manifest.source.system).toBe('interview');
+    const asTold = (from: string[]) => ({ kind: 'as-told', converter: null, llmModel: LLM, from });
+    expect(one.manifest.files.map((f) => [f.key, f.externalPath, f.derived])).toEqual([
+      ['interview/inventur', 'Inventur', asTold([src.lager])],
+      ['interview/wareneingang', 'Wareneingang', asTold([src.lager])],
+    ]);
+    for (const f of one.manifest.files) expect(f, f.key).not.toHaveProperty('externalId');
+    expect(one.preview.counts).toMatchObject({ created: 2, revised: 0, failed: 0 });
+    const first = await imported('2026-10-27');
+    expect(first.counts).toEqual({ created: 2, revised: 0, unchanged: 0, failed: 0 });
+    expect(first.files.map((f) => [f.modelKey, f.trust])).toEqual([
+      ['interview/inventur', derivedAsTold],
+      ['interview/wareneingang', derivedAsTold],
+    ]);
+
+    // the second interview about Inventur: the same key, the merged draft replaces the first,
+    // Wareneingang is absent here but not missing
+    const two = await draftsOf('2026-10-28', false);
+    expect(two.plan.firstImport).toBe(false);
+    expect(two.plan.attention.items).toEqual([
+      expect.objectContaining({
+        key: 'interview/inventur',
+        status: 'known',
+        flags: ['replaces-known-model'],
+      }),
+    ]);
+    expect(two.plan.absent.items.map((e) => e.key)).toEqual(['interview/wareneingang']);
+    expect(two.manifest.files.map((f) => [f.key, f.derived])).toEqual([
+      ['interview/inventur', asTold([src.lager, src.controlling])],
+    ]);
+    expect(two.preview.counts).toMatchObject({ created: 0, revised: 1, failed: 0 });
+    const second = await imported('2026-10-28');
+    expect(second.counts).toEqual({ created: 0, revised: 1, unchanged: 0, failed: 0 });
+    expect(second.files.map((f) => [f.modelKey, f.trust])).toEqual([
+      ['interview/inventur', derivedAsTold],
+    ]);
+
+    const models = await plugin('analyzr.mjs', [
+      '--url',
+      server.url,
+      'models',
+      'list',
+      '-p',
+      P,
+      '--json',
+    ]);
+    const listed = JSON.parse(models.stdout) as {
+      key: string;
+      trust: { derivedKind: string } | null;
+    }[];
+    expect(
+      listed
+        .filter((m) => m.key.startsWith('interview/'))
+        .map((m) => [m.key, m.trust?.derivedKind]),
+    ).toEqual([
+      ['interview/inventur', 'as-told'],
+      ['interview/wareneingang', 'as-told'],
+    ]);
+  });
+
+  it('names nobody: no name, contact data or line of the fixtures in any script output or in what leaves the workspace', async () => {
+    // the fixtures' people and their contact data (tools/integrate/test/transcript-support.ts
+    // SECRETS; numbers as whole words, so an id or a hash never counts)
+    const people = [
+      /\bErika\b/iu,
+      /\bMustermann/iu,
+      /\bMax\b/u,
+      /\bMAX\b/u,
+      /\bJana\b/iu,
+      /\bBeispiel\b(?<!zum Beispiel)/u,
+      /\bEri\b/u,
+      /\bKowalski\b/iu,
+      /lager@nordwind-handel\.example/iu,
+      /erika punkt mustermann/iu,
+      /030 23125 00\d/u,
+      /Durchwahl 215/u,
+      /DE89 3704/u,
+      /DE12 3704/u,
+      /Speicherstraße/u,
+      /\b26721\b/u,
+      /\b8000123456\b/u,
+      /\b4711\b/u,
+      /Projekt Falke/iu,
+    ];
+    const words = (text: string) => text.replace(/\s+/gu, ' ').trim();
+    /** Each run of `n` words of every kept segment of both prepared transcripts. */
+    const runs = async (n: number): Promise<string[]> => {
+      const out: string[] = [];
+      for (const id of [src.lager, src.controlling]) {
+        const t = JSON.parse(await readFile(inWs('interviews', id, 'transcript.json'), 'utf8')) as {
+          segments: { text: string; omitted?: boolean }[];
+        };
+        for (const s of t.segments.filter((x) => x.omitted !== true)) {
+          const w = words(s.text).split(' ');
+          for (let i = 0; i + n <= w.length; i++) out.push(w.slice(i, i + n).join(' '));
+        }
+      }
+      return out;
+    };
+    expect(said.length).toBeGreaterThan(20);
+    const six = await runs(6);
+    expect(six.length).toBeGreaterThan(100);
+    for (const { what, text } of said) {
+      expect(people.filter((re) => re.test(text)).map(String), what).toEqual([]);
+      const flat = words(text);
+      expect(
+        six.filter((run) => flat.includes(run)),
+        what,
+      ).toEqual([]);
+    }
+    // what goes to the interviewee and to analyzr
+    const eight = await runs(8);
+    const leaving = [
+      'interviews/sheets/2026-10-27-lagerleitung.md',
+      'interviews/answers/2026-10-27-lagerleitung.csv',
+      'bundles/2026-10-27-interview/analyzr-import.json',
+      'bundles/2026-10-27-interview/interview/inventur.bpmn',
+      'bundles/2026-10-27-interview/interview/wareneingang.bpmn',
+      'bundles/2026-10-28-interview/interview/inventur.bpmn',
+    ];
+    for (const file of leaving) {
+      const text = await readFile(inWs(file), 'utf8');
+      expect(people.filter((re) => re.test(text)).map(String), file).toEqual([]);
+      const flat = words(text);
+      expect(
+        eight.filter((run) => flat.includes(run)),
+        file,
+      ).toEqual([]);
+    }
   });
 });
 

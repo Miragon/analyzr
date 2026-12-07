@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 
 import { labelNames } from '../src/transcript/labels.ts';
-import { roleNameProblems } from '../src/transcript/mask.ts';
+import { Masker, roleNameProblems } from '../src/transcript/mask.ts';
 import {
   buildTerms,
   isNumberWord,
@@ -22,7 +22,7 @@ import {
 } from '../src/transcript/names.ts';
 import { commentNamesIn, nameCheck, namesIn } from '../src/transcript/scan.ts';
 
-import { tempDir } from './support.ts';
+import { tempDir, within } from './support.ts';
 import {
   FIXTURE_ROLES,
   masked,
@@ -253,7 +253,7 @@ names:
     }
   });
 
-  it('compares ł, ı, ø, æ, œ, đ, ð and þ as German writes them (B2-fold), one way only', () => {
+  it('compares ł, ı, ø, æ, œ, đ, ð and þ as German writes them (B2-fold), and without the diacritics (round 8)', () => {
     const yaml = `format: analyzr-roles/1
 speakers:
   "Łukasz Wróbel":
@@ -278,9 +278,17 @@ names:
       expect(masked(text, yaml), text).toBe(expected);
       expect(scanHolds(yaml, text), text).toBe(true);
     }
-    // the limit: a spelling that drops the umlaut or the transliteration („Soren“, „Dorde“)
-    for (const text of ['Soren Bjornsen kommt.', 'Dorde Dukic kommt.']) {
-      expect(masked(text, yaml), text).toBe(text);
+    // round 8 of the review of step 4 (R7-NAME-DIACRITICS): a spelling that drops the umlaut or
+    // the stroke („Soren“, „Dorde“) is the same name by the second key (`plainKey`); before, the
+    // documented limit of a one-way fold
+    for (const [text, expected] of [
+      ['Soren Bjornsen kommt.', '[Einkauf Nord] kommt.'],
+      ['Dorde Dukic kommt.', '[Disponent] kommt.'],
+      ['Agidius Kroll.', '[Fahrer].'],
+      ['Herr Kroll kommt.', '[Fahrer] kommt.'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+      expect(scanHolds(yaml, text), text).toBe(true);
     }
   });
 });
@@ -467,7 +475,7 @@ describe('names in file names, ids and scanned paths', () => {
       'format: analyzr-interview-facts/1\nsource: src-0101\nnotes: [Der Wareneingang prüft die Lieferscheine, Interviews]\n',
     );
     const scan = await transcriptPrep(['scan', '--workspace', w.ws, file]);
-    expect(scan, scan.stdout).toMatchObject({ code: 0, json: { clean: true, files: 1 } });
+    expect(scan, scan.stdout).toMatchObject({ code: 0, json: { clean: true, files: 2 } });
   });
 });
 
@@ -517,7 +525,7 @@ describe('the scan is a gate, no oracle (R17, R24)', () => {
     ];
     expect(a.json).toEqual({
       clean: false,
-      files: 1,
+      files: 2,
       findings: [{ file: 'interviews/facts/a/guess.facts.yaml', code: 'name' }],
     });
     expect(a.stdout.replace('/a/', '/b/')).toBe(b.stdout);
@@ -657,13 +665,19 @@ describe('the cost of the names (linear in the text)', () => {
     ['genitives and capitals', 'ERIKAS Janas Beispiels '],
     ['one long word', 'Erikaaaaa'],
   ];
-  it.each(hostile)('finds names in 1 MB of %s within 3 s', (_, unit) => {
-    const text = fill(unit);
-    const started = performance.now();
-    buildTerms(r, text);
-    index.find(text);
-    expect(performance.now() - started).toBeLessThan(3_000);
-  });
+  // within about ten times the slowest alone (1 s), by `stopwatch`, the fastest of up to three
+  // tries: the load of the suites beside it fails nothing (S6 step 4 round 4, P4-flaky-2)
+  it.each(hostile)(
+    'finds names in 1 MB of %s within 10 s',
+    async (_, unit) => {
+      const text = fill(unit);
+      await within(10_000, () => {
+        buildTerms(r, text);
+        index.find(text);
+      });
+    },
+    60_000,
+  );
 
   // a role file of 1,000 names (letters only: „Vornameab Nachnameab“)
   const tag = (i: number) =>
@@ -692,11 +706,13 @@ describe('the cost of the names (linear in the text)', () => {
     ['comments', () => commentNamesIn(`${fill('# Vorname Nachname task_lager\n')}a: 1\n`, holds)],
     ['a file name', () => namedCheck(big)(fill('lagers-Lagerx-'))],
   ];
-  it.each(scans)('checks 1 MB of %s against a role file of 1,000 names within 3 s', (_, check) => {
-    const started = performance.now();
-    expect(check()).toBe(false);
-    expect(performance.now() - started).toBeLessThan(3_000);
-  });
+  it.each(scans)(
+    'checks 1 MB of %s against a role file of 1,000 names within 10 s',
+    async (_, check) => {
+      expect(await within(10_000, check)).toBe(false);
+    },
+    60_000,
+  );
 });
 
 describe('review round 2, near-variations', () => {
@@ -1142,4 +1158,328 @@ speakers:
       });
     }
   });
+});
+
+describe('the second key in prep only in a strong name position (round 9, P1-PLAINKEY-OVERMASK)', () => {
+  const yaml = `format: analyzr-roles/1
+speakers:
+  "Jürgen Müller":
+    role: Versand
+  "Tobias Schütz":
+    role: Lager
+names:
+  - { name: Petra Schön, role: Einkauf }
+  - { name: Kai Bär, role: Pforte }
+  - { name: Uwe Gräf, role: Fuhrpark }
+`;
+
+  it('keeps an ordinary word that matches a listed part by plainKey only (t20, t20b)', () => {
+    for (const text of [
+      'Der Schutz der Ware geht vor.',
+      'Schon am Vortag kommt das Avis.',
+      'An der Bar im Pausenraum wird nicht gezählt.',
+      // (round 10: a noun position; without an article „Graf“ is replaced, see below)
+      'Der Graf und die Gräfin sind nur Spitznamen der Stapler.',
+    ]) {
+      expect(masked(text, yaml), text).toBe(text);
+    }
+  });
+
+  it('replaces the same word in a strong position: after a title, or next to a part of the same name', () => {
+    for (const [text, expected] of [
+      ['Jurgen Muller kommt.', '[Versand] kommt.'],
+      ['Tobias Schutz kommt.', '[Lager] kommt.'],
+      ['Herr Schutz kommt.', '[Lager] kommt.'],
+      ['Frau Dr. Schon kommt.', '[Einkauf] kommt.'],
+      ['Schutz Tobias kommt.', '[Lager] kommt.'],
+      ['Kai Bar kommt.', '[Pforte] kommt.'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+    }
+    // by the exact key a part is replaced as before
+    expect(masked('Der Schütz kommt.', yaml)).toBe('Der [Lager] kommt.');
+    expect(masked('Bär bestellt.', yaml)).toBe('[Pforte] bestellt.');
+  });
+
+  it('leaves the scan on both keys: it fails closed on agent text', () => {
+    for (const text of ['Der Schutz der Ware geht vor.', 'An der Bar.', 'Jurgen Muller kommt.']) {
+      expect(scanHolds(yaml, text), text).toBe(true);
+    }
+  });
+
+  it('reads å as aa in prep as well (RING-A-FOLD)', () => {
+    const nordic = `format: analyzr-roles/1
+speakers:
+  "Åsa Ångström":
+    role: Versand
+`;
+    for (const [text, expected] of [
+      ['Aasa Aangstrom kommt.', '[Versand] kommt.'],
+      ['Frau Aangström kommt.', '[Versand] kommt.'],
+      ['Åsa Ångström kommt.', '[Versand] kommt.'],
+    ] as const) {
+      expect(masked(text, nordic), text).toBe(expected);
+    }
+  });
+});
+
+describe('a name written without its diacritics in prep (round 10, R9-PREP-PLAIN-REGRESSION)', () => {
+  const yaml = `format: analyzr-roles/1
+speakers:
+  "Petra Schön":
+    role: Einkaufsleitung
+  "Tobias Schütz":
+    role: Lager
+  "Kai Bär":
+    role: Pforte
+names:
+  - { name: René Müller, role: Technik }
+  - { name: Björn Öztürk, role: Fuhrpark }
+  - { name: Jürgen Mäder, role: Versand }
+  - { name: Grete Weiß, role: Buchhaltung }
+`;
+
+  it('replaces a listed name written without its umlaut or accent, standing alone', () => {
+    for (const [text, expected] of [
+      [
+        'Muller hat gestern angerufen, Bjorn auch. Morgen kommt Mader vorbei, sagt Ozturk.',
+        '[Technik] hat gestern angerufen, [Fuhrpark] auch. Morgen kommt [Versand] vorbei, sagt [Fuhrpark].',
+      ],
+      ['Laut Mader ist alles da. Frag Bjorn.', 'Laut [Versand] ist alles da. Frag [Fuhrpark].'],
+      ['Das klärt Jurgen.', 'Das klärt [Versand].'],
+      ['Rene hat Urlaub.', '[Technik] hat Urlaub.'],
+      // a given name in a noun position is a person's, as by the exact key („der Max“)
+      ['Das hat der Bjorn gesagt.', 'Das hat der [Fuhrpark] gesagt.'],
+      // before an e-mail address, the plain spelling is taken into it as the exact one
+      ['Schreib an rene muller rene.mueller@nordwind.example.', 'Schreib an [E-Mail].'],
+    ] as const) {
+      expect(masked(text, yaml), text).toBe(expected);
+    }
+  });
+
+  it('keeps an ordinary word and a noun after an article, and replaces a noun without one (closed rule)', () => {
+    for (const text of [
+      'Der Schutz der Ware geht vor.',
+      'Das ist schon erledigt. Schon am Vortag kommt das Avis.',
+      'An der Bar im Pausenraum wird nicht gezählt.',
+      'Die Muller-Halle ist voll, dieser Graf auch.',
+    ]) {
+      expect(masked(text, yaml), text).toBe(text);
+    }
+    // before an address an ordinary word stays outside it
+    expect(masked('Ich hab schon info@nordwind.example angeschrieben.', yaml)).toBe(
+      'Ich hab schon [E-Mail] angeschrieben.',
+    );
+    // a noun position keeps a name that is no given name; prep warns part-common (below)
+    expect(masked('Wir treffen uns in der Muller-Halle.', yaml)).toBe(
+      'Wir treffen uns in der Muller-Halle.',
+    );
+    // (fail closed: a noun without an article reads as the name; the limit names it)
+    expect(masked('Schutz geht vor.', yaml)).toBe('[Lager] geht vor.');
+  });
+
+  it('names the entry of each word it keeps in prep.json as part-common, never the word', async () => {
+    const w = await workspaceWith(yaml);
+    await writeFile(
+      w.input('notes/2026-11-06-technik.txt'),
+      'Notizen Technik\n\nMuller hat angerufen. Der Schutz der Ware geht vor, sagt der Mader im Dach. Schon erledigt.\n',
+    );
+    const prep = await transcriptPrep([
+      'prep',
+      w.input('notes/2026-11-06-technik.txt'),
+      '--workspace',
+      w.ws,
+      '--source-id',
+      'src-1106-01',
+    ]);
+    expect(prep, prep.stdout).toMatchObject({ code: 0 });
+    const md = await readFile(path.join(w.interviews, 'src-1106-01', 'transcript.md'), 'utf8');
+    expect(md).toContain('[Technik] hat angerufen.');
+    expect(md).toContain('Der Schutz der Ware geht vor, sagt der Mader im Dach. Schon erledigt.');
+    // (prep.json, which the consultant's question in interview-facts step 2 reads)
+    const written = JSON.parse(
+      await readFile(path.join(w.interviews, 'src-1106-01', 'prep.json'), 'utf8'),
+    ) as { warnings: { code: string; entry?: string }[] };
+    const warned = written.warnings
+      .filter((x) => x.code === 'part-common')
+      .map((x) => x.entry)
+      .sort();
+    // Schütz (speakers[1]) and Mäder (names[2]) kept in a noun position, Schön (speakers[0]) as a word
+    expect(warned).toEqual(['names[2]', 'speakers[0]', 'speakers[1]']);
+    expect(prep.stdout).not.toMatch(/Schutz|Mader|Schon/u);
+  });
+});
+
+describe('round 11 of the review: the plain spelling in prep (R10-PREP-COMMON-PLAIN, R10-PREP-PLAIN-OVERMASK-SILENT)', () => {
+  const adjectives = `format: analyzr-roles/1
+speakers:
+  "Interview":
+    role: Moderation
+    parts: false
+  "Lena Fröhlich":
+    role: Lagerleitung
+  "Paul Dürr":
+    role: Disposition
+names:
+  - { name: Kim Böse, role: Einkauf }
+  - { name: Ali Grün, role: Technik }
+  - { name: Uwe Kühn, role: Fuhrpark }
+  - { name: Eva Hübsch, role: Buchhaltung }
+  - { name: Tom Süß, role: Vertrieb }
+`;
+  const nouns = `format: analyzr-roles/1
+speakers:
+  "Petra Schön":
+    role: Lagerleitung
+  "Tobias Schütz":
+    role: Disposition
+  "Kai Bär":
+    role: Versand
+names:
+  - { name: Uwe Gräf, role: Einkauf }
+  - { name: René Müller, role: Technik }
+  - { name: Heinz Röhr, role: Instandhaltung }
+  - { name: Lisa Böck, role: Buchhaltung }
+  - { name: Ute Söll, role: Controlling }
+  - { name: Olaf Mäurer, role: Bau }
+  - { name: Nina Gröber, role: Qualität }
+  - { name: Timo Höhn, role: Vertrieb }
+`;
+  /** `nouns` with `plain: false` on „Tobias Schütz“ (speakers[1]). */
+  const own = nouns.replace('    role: Disposition\n', '    role: Disposition\n    plain: false\n');
+
+  it('replaces a listed surname without its umlaut whose exact form is an ordinary adjective: the word is read as written (R10-PREP-COMMON-PLAIN)', () => {
+    for (const [text, expected] of [
+      [
+        'Frohlich hat das Avis. Durr auch. Bose kommt morgen, sagt Grun.',
+        '[Lagerleitung] hat das Avis. [Disposition] auch. [Einkauf] kommt morgen, sagt [Technik].',
+      ],
+      [
+        'Kuhn fragt nach. Hubsch ist im Urlaub. Frag Suss.',
+        '[Fuhrpark] fragt nach. [Buchhaltung] ist im Urlaub. Frag [Vertrieb].',
+      ],
+      // and right before an e-mail address (`emailNames`)
+      ['Schreib an frohlich lena.froehlich@nordwind.example.', 'Schreib an [E-Mail].'],
+    ] as const) {
+      expect(masked(text, adjectives), text).toBe(expected);
+    }
+    // the adjectives themselves, in lower case, stay
+    const words = 'Schon gut, wir sind fröhlich und das Holz ist dürr.';
+    expect(masked(words, adjectives)).toBe(words);
+  });
+
+  it('keeps the words of the list as written and a noun after an article, and replaces a plain spelling standing alone (pins)', () => {
+    for (const text of [
+      'Der Schutz der Ware geht vor.',
+      'Schon am Vortag kommt das Avis.',
+      'Wir treffen uns an der Bar.',
+    ]) {
+      expect(masked(text, nouns), text).toBe(text);
+    }
+    expect(masked('Muller hat angerufen.', nouns)).toBe('[Technik] hat angerufen.');
+    expect(masked('Ich hab schon info@nordwind.example angeschrieben.', nouns)).toBe(
+      'Ich hab schon [E-Mail] angeschrieben.',
+    );
+  });
+
+  it('names each entry whose plain spelling it replaced outside a strong position as plain-masked in prep.json, never the word, and `plain: false` keeps the words (R10-PREP-PLAIN-OVERMASK-SILENT)', async () => {
+    const notes =
+      'Notizen Lager\n\nOhne Schutz geht da nichts. Der beste Schutz ist eine gute Planung.\n\nRohr verstopft. Unser Maurer kommt. Soll und Ist vergleichen wir. Ihr Schutz ist uns wichtig.\n\nMuller hat angerufen. Herr Schutz kommt, Tobias Schutz auch. Der Schutz der Ware geht vor.\n';
+    const run = async (yaml: string) => {
+      const w = await workspaceWith(yaml);
+      await writeFile(w.input('notes/2026-11-07-lager.txt'), notes);
+      const prep = await transcriptPrep([
+        'prep',
+        w.input('notes/2026-11-07-lager.txt'),
+        '--workspace',
+        w.ws,
+        '--source-id',
+        'src-1107-01',
+      ]);
+      expect(prep, prep.stdout).toMatchObject({ code: 0 });
+      expect(prep.stdout).not.toMatch(/Schutz|Rohr|Maurer|Soll|Muller/u);
+      const md = await readFile(path.join(w.interviews, 'src-1107-01', 'transcript.md'), 'utf8');
+      const written = JSON.parse(
+        await readFile(path.join(w.interviews, 'src-1107-01', 'prep.json'), 'utf8'),
+      ) as { warnings: Record<string, unknown>[] };
+      const entries = (code: string) =>
+        written.warnings
+          .filter((x) => x.code === code)
+          .map((x) => x['entry'])
+          .sort();
+      // (the entry only: no word, no count)
+      for (const x of written.warnings.filter((x) => x.code === 'plain-masked')) {
+        expect(Object.keys(x)).toEqual(['code', 'entry']);
+      }
+      return { md, entries };
+    };
+    // fail closed: each such word replaced, and its entry named
+    const masked1 = await run(nouns);
+    expect(masked1.md).toContain('Ohne [Disposition] geht da nichts.');
+    expect(masked1.md).toContain(
+      '[Instandhaltung] verstopft. Unser [Bau] kommt. [Controlling] und Ist',
+    );
+    expect(masked1.md).toContain(
+      '[Technik] hat angerufen. [Disposition] kommt, [Disposition] auch.',
+    );
+    expect(masked1.md).toContain('Der Schutz der Ware geht vor.');
+    expect(masked1.entries('plain-masked')).toEqual([
+      'names[1]',
+      'names[2]',
+      'names[4]',
+      'names[5]',
+      'speakers[1]',
+    ]);
+    // the remedy the warning names: `plain: false` on speakers[1] keeps its words standing alone,
+    // a title or the given name next to it still masks them
+    const kept = await run(own);
+    expect(kept.md).toContain(
+      'Ohne Schutz geht da nichts. Der beste Schutz ist eine gute Planung.',
+    );
+    expect(kept.md).toContain('Ihr Schutz ist uns wichtig.');
+    expect(kept.md).toContain('[Disposition] kommt, [Disposition] auch.');
+    expect(kept.entries('plain-masked')).toEqual(['names[1]', 'names[2]', 'names[4]', 'names[5]']);
+    expect(kept.entries('part-common')).toContain('speakers[1]');
+  });
+
+  it('keeps the plain spellings of an entry with `plain: false` standing alone, and replaces them after a title, next to the name and written exactly', () => {
+    for (const text of [
+      'Ohne Schutz geht da nichts.',
+      'Der beste Schutz ist eine gute Planung.',
+      'Ihr Schutz ist uns wichtig.',
+      'Der Schutz der Ware geht vor.',
+    ]) {
+      expect(masked(text, own), text).toBe(text);
+    }
+    for (const [text, expected] of [
+      ['Herr Schutz kommt.', '[Disposition] kommt.'],
+      ['Tobias Schutz kommt.', '[Disposition] kommt.'],
+      ['Schutz Tobias kommt.', '[Disposition] kommt.'],
+      ['Ohne Schütz geht da nichts.', 'Ohne [Disposition] geht da nichts.'],
+      ['Rohr verstopft.', '[Instandhaltung] verstopft.'],
+    ] as const) {
+      expect(masked(text, own), text).toBe(expected);
+    }
+    // a word several entries share keeps the safe side unless each says `plain: false`
+    const shared = `${own}  - { name: Anna Schütz, role: Lager }\n`;
+    expect(masked('Ohne Schutz geht da nichts.', shared)).toBe('Ohne [Person] geht da nichts.');
+    expect(
+      masked(
+        'Ohne Schutz geht da nichts.',
+        shared.replace('role: Lager }', 'role: Lager, plain: false }'),
+      ),
+    ).toBe('Ohne Schutz geht da nichts.');
+  });
+
+  it('stays linear on 2 MB of plain spellings, replaced, kept or next to a title (P3)', async () => {
+    for (const [what, yaml, unit] of [
+      ['replaced', nouns, 'Ohne Schutz geht Rohr, Soll und Muller. '],
+      ['kept', own, 'Ohne Schutz geht der Schutz. '],
+      ['next to a title or the name', own, 'Herr Schutz und Tobias Schutz. '],
+    ] as const) {
+      const text = unit.repeat(Math.ceil(2_000_000 / unit.length));
+      const masker = new Masker(buildTerms(roles(yaml), text).terms, { plainStrong: true });
+      await within(10_000, () => masker.mask(text), what);
+    }
+  }, 120_000);
 });

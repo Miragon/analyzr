@@ -6,7 +6,7 @@
 import { EventEmitter } from "node:events";
 import childProcess from "node:child_process";
 import path from "node:path";
-import fs from "node:fs";
+import fs, { createReadStream } from "node:fs";
 import process$1 from "node:process";
 import { stripVTControlCharacters } from "node:util";
 import { readFile, readdir, stat, writeFile } from "node:fs/promises";
@@ -14,6 +14,74 @@ import { createHash } from "node:crypto";
 import os from "node:os";
 //#region \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/paths.ts
+const MODEL_KEY_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*";
+const MODEL_KEY_RE$1 = new RegExp(`^${MODEL_KEY_PATTERN}$`);
+function isModelKey(value) {
+	return value.length <= 200 && MODEL_KEY_RE$1.test(value);
+}
+const BPMN_FILE_SUFFIXES = [
+	".bpmn20.xml",
+	".bpmn2",
+	".bpmn",
+	".xml"
+];
+function bpmnSuffixOf(path) {
+	const lower = path.toLowerCase();
+	return BPMN_FILE_SUFFIXES.find((suffix) => lower.endsWith(suffix)) ?? null;
+}
+function isHiddenPath(path) {
+	return path.split(/[/\\]/).some((segment) => segment.startsWith("."));
+}
+function isImportPath(path) {
+	return bpmnSuffixOf(path) !== null && !isHiddenPath(path);
+}
+const TRANSLITERATION = {
+	ä: "ae",
+	ö: "oe",
+	ü: "ue",
+	ß: "ss"
+};
+function slugSegment(segment) {
+	return segment.normalize("NFKC").toLowerCase().replace(/[äöüß]/g, (c) => TRANSLITERATION[c] ?? c).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function modelKeyFromPath(path) {
+	let p = path.replaceAll("\\", "/");
+	const lower = p.toLowerCase();
+	const ext = BPMN_FILE_SUFFIXES.find((e) => lower.endsWith(e));
+	if (ext) p = p.slice(0, -ext.length);
+	const key = p.split("/").filter((s) => s !== "" && s !== "." && s !== "..").map(slugSegment).filter((s) => s !== "").join("/");
+	return key !== "" && isModelKey(key) ? key : null;
+}
+function comparePaths(a, b) {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+function modelKeyOwners(paths, keyOf = modelKeyFromPath) {
+	const sorted = [...paths].sort(comparePaths);
+	const owners = new Map();
+	for (const plainXml of [false, true]) for (const path of sorted) {
+		if (bpmnSuffixOf(path) === ".xml" !== plainXml) continue;
+		const key = keyOf(path);
+		if (key !== null && !owners.has(key)) owners.set(key, path);
+	}
+	return owners;
+}
+function keyTakenBy(path, owners, keyOf = modelKeyFromPath) {
+	if (bpmnSuffixOf(path) !== ".xml") return null;
+	const key = keyOf(path);
+	const owner = key === null ? void 0 : owners.get(key);
+	return owner !== void 0 && bpmnSuffixOf(owner) !== ".xml" ? owner : null;
+}
+function stripTrailingSlashes(value, backslashes = false) {
+	let end = value.length;
+	while (end > 0) {
+		const c = value.charCodeAt(end - 1);
+		if (c !== 47 && !(backslashes && c === 92)) break;
+		end--;
+	}
+	return value.slice(0, end);
+}
 //#endregion
 //#region @analyzr/client@0.0.0/src/generated/core/bodySerializer.gen.ts
 const serializeFormDataPair = (data, key, value) => {
@@ -1046,13 +1114,13 @@ const reviewPreTrustCalls = (options) => (options.client ?? client).post({
 const DEFAULT_ANALYZR_URL = "http://127.0.0.1:7400";
 function createAnalyzrClient(options = {}) {
 	return createClient(createConfig({
-		baseUrl: (options.baseUrl ?? "http://127.0.0.1:7400").replace(/\/+$/, ""),
+		baseUrl: stripTrailingSlashes(options.baseUrl ?? "http://127.0.0.1:7400"),
 		...options.token === void 0 ? {} : { auth: options.token },
 		...options.fetch === void 0 ? {} : { fetch: options.fetch }
 	}));
 }
 //#endregion
-//#region zod@4.6.5/v4/core/util.js
+//#region zod@4.6.6/v4/core/util.js
 function getEnumValues(entries) {
 	const numericValues = Object.values(entries).filter((v) => typeof v === "number");
 	return Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -1349,6 +1417,16 @@ function prefixIssues(path, issues) {
 function unwrapMessage(message) {
 	return typeof message === "string" ? message : message?.message;
 }
+function sizeCaps(defChecks) {
+	const caps = [];
+	for (const ch of defChecks ?? []) {
+		const d = ch._zod.def;
+		if (!/_(length|size)$|_equals$/.test(d.check)) break;
+		const max = d.maximum ?? d.length ?? d.size;
+		if (max >= 0) caps.push([max, ch]);
+	}
+	return caps;
+}
 function attachSchema(issues, start, inst) {
 	var _a;
 	for (let i = start; i < issues.length; i++) (_a = issues[i]).schema ?? (_a.schema = inst);
@@ -1544,7 +1622,7 @@ function constantCatch(value) {
 	return fn;
 }
 //#endregion
-//#region zod@4.6.5/v4/core/core.js
+//#region zod@4.6.6/v4/core/core.js
 var _a$1;
 const _zodDesc = {
 	value: void 0,
@@ -1650,7 +1728,7 @@ function config(newConfig) {
 	return globalConfig;
 }
 //#endregion
-//#region zod@4.6.5/v4/core/errors.js
+//#region zod@4.6.6/v4/core/errors.js
 function _getMessage() {
 	const internals = this._zod;
 	internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -1763,7 +1841,7 @@ function formatError(error, mapper = (issue) => issue.message) {
 	return fieldErrors;
 }
 //#endregion
-//#region zod@4.6.5/v4/core/parse.js
+//#region zod@4.6.6/v4/core/parse.js
 function finalizeParams(callee, params) {
 	return {
 		callee: params?.callee ?? callee,
@@ -1966,7 +2044,7 @@ const _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 	return _safeParseAsync(_Err)(schema, value, _ctx);
 };
 //#endregion
-//#region zod@4.6.5/v4/core/regexes.js
+//#region zod@4.6.6/v4/core/regexes.js
 const cuid = /^[cC][0-9a-z]{6,}$/;
 const cuid2 = /^[0-9a-z]+$/;
 const ulid = /^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$/;
@@ -2025,7 +2103,7 @@ const _null$2 = /^null$/i;
 const lowercase = /^[^A-Z]*$/;
 const uppercase = /^[^a-z]*$/;
 //#endregion
-//#region zod@4.6.5/v4/core/checks.js
+//#region zod@4.6.6/v4/core/checks.js
 const $ZodCheck = $constructor("$ZodCheck", (inst, def) => {
 	var _a;
 	inst._zod ?? (inst._zod = {});
@@ -2320,7 +2398,7 @@ const $ZodCheckOverwrite = $constructor("$ZodCheckOverwrite", (inst, def) => {
 	};
 });
 //#endregion
-//#region zod@4.6.5/v4/core/doc.js
+//#region zod@4.6.6/v4/core/doc.js
 var Doc = class {
 	constructor(args = [], closed = {}) {
 		this.content = [];
@@ -2354,14 +2432,14 @@ var Doc = class {
 	}
 };
 //#endregion
-//#region zod@4.6.5/v4/core/versions.js
+//#region zod@4.6.6/v4/core/versions.js
 const version$3 = {
 	major: 4,
 	minor: 6,
-	patch: 5
+	patch: 6
 };
 //#endregion
-//#region zod@4.6.5/v4/core/schemas.js
+//#region zod@4.6.6/v4/core/schemas.js
 const $ZodType = $constructor("$ZodType", (inst, def) => {
 	var _a;
 	inst ?? (inst = {});
@@ -2865,6 +2943,26 @@ const $ZodNever = $constructor("$ZodNever", (inst, def) => {
 		return payload;
 	};
 });
+function capSize(inst, size) {
+	const caps = sizeCaps(inst._zod.def.checks);
+	if (!caps.length) return;
+	const cap = Math.min(...caps.map((c) => c[0]));
+	const parse = inst._zod.parse;
+	inst._zod.parse = (payload, ctx) => {
+		const n = size(payload.value);
+		if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
+			for (const [max, ch] of sizeCaps(inst._zod.def.checks)) if (n > max && ch._zod.def.when(payload)) {
+				const start = payload.issues.length;
+				ch._zod.check(payload);
+				payload.issues[start].continue = false;
+				attachSchema(payload.issues, start, inst);
+				return payload;
+			}
+		}
+		return parse(payload, ctx);
+	};
+}
+const arraySize = (input) => Array.isArray(input) ? input.length : -1;
 function handleArrayResult(result, final, index) {
 	if (result.issues.length) final.issues.push(...prefixIssues(index, result.issues));
 	final.value[index] = result.value;
@@ -2902,6 +3000,7 @@ const $ZodArray = $constructor("$ZodArray", (inst, def) => {
 		if (proms.length) return Promise.all(proms).then(() => payload);
 		return payload;
 	};
+	capSize(inst, arraySize);
 });
 function handlePropertyResult(result, final, key, input, optin, optout) {
 	const isPresent = key in input;
@@ -3010,7 +3109,7 @@ const $ZodObject = $constructor("$ZodObject", (inst, def) => {
 		}
 		return propValues;
 	});
-	const isObject$2 = isObject;
+	const isObject$1 = isObject;
 	const catchall = def.catchall;
 	let value;
 	const memo = globalConfig.memoizer;
@@ -3018,7 +3117,7 @@ const $ZodObject = $constructor("$ZodObject", (inst, def) => {
 	inst._zod.parse = (payload, ctx) => {
 		value ?? (value = _normalized.value);
 		const input = payload.value;
-		if (!isObject$2(input)) {
+		if (!isObject$1(input)) {
 			payload.issues.push({
 				expected: "object",
 				code: "invalid_type",
@@ -3148,7 +3247,7 @@ const $ZodObjectJIT = $constructor("$ZodObjectJIT", (inst, def) => {
 		return doc.compile();
 	};
 	let fastpass;
-	const isObject$1 = isObject;
+	const isObject$2 = isObject;
 	const jit = !globalConfig.jitless;
 	const fastEnabled = jit && allowsEval.value;
 	const catchall = def.catchall;
@@ -3156,7 +3255,7 @@ const $ZodObjectJIT = $constructor("$ZodObjectJIT", (inst, def) => {
 	inst._zod.parse = (payload, ctx) => {
 		value ?? (value = _normalized.value);
 		const input = payload.value;
-		if (!isObject$1(input)) {
+		if (!isObject$2(input)) {
 			payload.issues.push({
 				expected: "object",
 				code: "invalid_type",
@@ -3910,7 +4009,7 @@ function handleRefineResult(result, payload, input, inst) {
 	}
 }
 //#endregion
-//#region zod@4.6.5/v4/core/memoizer.js
+//#region zod@4.6.6/v4/core/memoizer.js
 var $ZodCyclicError = class extends Error {
 	constructor() {
 		super(`Cannot parse a reference cycle that closes through a transform`);
@@ -4157,7 +4256,7 @@ function isBackEdge(ctx, value) {
 	return backEdges !== void 0 && isRef$1(value) && backEdges.has(value);
 }
 //#endregion
-//#region zod@4.6.5/v4/locales/en.js
+//#region zod@4.6.6/v4/locales/en.js
 const error = () => {
 	const Sizable = {
 		string: {
@@ -4265,7 +4364,7 @@ function en_default() {
 	return { localeError: error() };
 }
 //#endregion
-//#region zod@4.6.5/v4/core/registries.js
+//#region zod@4.6.6/v4/core/registries.js
 var _a;
 var $ZodRegistry = class {
 	constructor() {
@@ -4312,7 +4411,7 @@ function registry() {
 (_a = globalThis).__zod_globalRegistry ?? (_a.__zod_globalRegistry = registry());
 const globalRegistry = globalThis.__zod_globalRegistry;
 //#endregion
-//#region zod@4.6.5/v4/core/api.js
+//#region zod@4.6.6/v4/core/api.js
 function snapshotChecks(def) {
 	if (def.checks) def.checks = [...def.checks];
 	return def;
@@ -4774,7 +4873,7 @@ function _check(fn, params) {
 	return ch;
 }
 //#endregion
-//#region zod@4.6.5/v4/core/to-json-schema.js
+//#region zod@4.6.6/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
 	for (const source of sources) for (const key of Reflect.ownKeys(source)) if (Object.prototype.propertyIsEnumerable.call(source, key)) assignProp(target, key, source[key]);
 	return target;
@@ -5194,7 +5293,7 @@ const createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params)
 	return finalize(ctx, schema);
 };
 //#endregion
-//#region zod@4.6.5/v4/core/json-schema-processors.js
+//#region zod@4.6.6/v4/core/json-schema-processors.js
 const narrowMin = (agg, key, value) => {
 	if (agg[key] === void 0 || value > agg[key]) agg[key] = value;
 };
@@ -5688,7 +5787,7 @@ const optionalProcessor = (schema, ctx, _json, params) => {
 	seen.ref = def.innerType;
 };
 //#endregion
-//#region zod@4.6.5/v4/classic/errors.js
+//#region zod@4.6.6/v4/classic/errors.js
 const _installedErrorProtos = new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key, make) {
 	Object.defineProperty(proto, key, {
@@ -5738,7 +5837,7 @@ const initializer = (inst, issues) => {
 };
 const ZodRealError = $constructor("ZodError", initializer, void 0, { Parent: Error });
 //#endregion
-//#region zod@4.6.5/v4/classic/parse.js
+//#region zod@4.6.6/v4/classic/parse.js
 const parse = _parse(ZodRealError);
 const parseAsync = _parseAsync(ZodRealError);
 const safeParse = _safeParse(ZodRealError);
@@ -5752,7 +5851,7 @@ const safeDecode = _safeDecode(ZodRealError);
 const safeEncodeAsync = _safeEncodeAsync(ZodRealError);
 const safeDecodeAsync = _safeDecodeAsync(ZodRealError);
 //#endregion
-//#region zod@4.6.5/v4/classic/schemas.js
+//#region zod@4.6.6/v4/classic/schemas.js
 function _ensureDefaultLocale() {
 	if (!globalConfig.localeError) config(en_default());
 }
@@ -6702,12 +6801,12 @@ function preprocess(fn, schema) {
 	});
 }
 //#endregion
-//#region zod@4.6.5/v4/classic/iso.js
+//#region zod@4.6.6/v4/classic/iso.js
 function datetime(params) {
 	return _isoDateTime(ZodISODateTime, params);
 }
 //#endregion
-//#region zod@4.6.5/v4/classic/coerce.js
+//#region zod@4.6.6/v4/classic/coerce.js
 function number(params) {
 	return _coercedNumber(ZodNumber, params);
 }
@@ -6738,65 +6837,6 @@ const PlacementAssertionId = typedId("pas", "PlacementAssertionId", "Placement a
 const AutoAcceptRuleId = typedId("aar", "AutoAcceptRuleId", "Auto-accept rule id (`aar_` + ULID).");
 const OpenQuestionAnswerId = typedId("oqa", "OpenQuestionAnswerId", "Answer to an open question (`oqa_` + ULID).");
 const ModelAmendmentId = typedId("mam", "ModelAmendmentId", "Model amendment id (`mam_` + ULID).");
-//#endregion
-//#region @analyzr/contracts@0.0.0/src/paths.ts
-const MODEL_KEY_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*";
-const MODEL_KEY_RE$1 = new RegExp(`^${MODEL_KEY_PATTERN}$`);
-function isModelKey(value) {
-	return value.length <= 200 && MODEL_KEY_RE$1.test(value);
-}
-const BPMN_FILE_SUFFIXES = [
-	".bpmn20.xml",
-	".bpmn2",
-	".bpmn",
-	".xml"
-];
-function bpmnSuffixOf(path) {
-	const lower = path.toLowerCase();
-	return BPMN_FILE_SUFFIXES.find((suffix) => lower.endsWith(suffix)) ?? null;
-}
-function isHiddenPath(path) {
-	return path.split(/[/\\]/).some((segment) => segment.startsWith("."));
-}
-function isImportPath(path) {
-	return bpmnSuffixOf(path) !== null && !isHiddenPath(path);
-}
-const TRANSLITERATION = {
-	ä: "ae",
-	ö: "oe",
-	ü: "ue",
-	ß: "ss"
-};
-function slugSegment(segment) {
-	return segment.normalize("NFKC").toLowerCase().replace(/[äöüß]/g, (c) => TRANSLITERATION[c] ?? c).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-function modelKeyFromPath(path) {
-	let p = path.replaceAll("\\", "/");
-	const lower = p.toLowerCase();
-	const ext = BPMN_FILE_SUFFIXES.find((e) => lower.endsWith(e));
-	if (ext) p = p.slice(0, -ext.length);
-	const key = p.split("/").filter((s) => s !== "" && s !== "." && s !== "..").map(slugSegment).filter((s) => s !== "").join("/");
-	return key !== "" && isModelKey(key) ? key : null;
-}
-function comparePaths(a, b) {
-	return a < b ? -1 : a > b ? 1 : 0;
-}
-function modelKeyOwners(paths, keyOf = modelKeyFromPath) {
-	const sorted = [...paths].sort(comparePaths);
-	const owners = new Map();
-	for (const plainXml of [false, true]) for (const path of sorted) {
-		if (bpmnSuffixOf(path) === ".xml" !== plainXml) continue;
-		const key = keyOf(path);
-		if (key !== null && !owners.has(key)) owners.set(key, path);
-	}
-	return owners;
-}
-function keyTakenBy(path, owners, keyOf = modelKeyFromPath) {
-	if (bpmnSuffixOf(path) !== ".xml") return null;
-	const key = keyOf(path);
-	const owner = key === null ? void 0 : owners.get(key);
-	return owner !== void 0 && bpmnSuffixOf(owner) !== ".xml" ? owner : null;
-}
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/refs.ts
 const NCNAME_START = "A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD";
@@ -9454,7 +9494,7 @@ const OWNER_KEY_PATTERN = /^analyzr_ok_[A-Za-z0-9_-]{43}$/;
 const OWNER_KEY_FILE_ENV = "ANALYZR_OWNER_KEY_FILE";
 function defaultOwnerKeyFile(env, home) {
 	const xdg = env["XDG_STATE_HOME"];
-	return `${(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${home.replace(/[\\/]+$/, "")}/.local/state`).replace(/[\\/]+$/, "")}/analyzr/owner-key`;
+	return `${stripTrailingSlashes(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${stripTrailingSlashes(home, true)}/.local/state`, true)}/analyzr/owner-key`;
 }
 const DemoLink = url({ protocol: /^https$/ }).max(2048);
 const Health = object({
@@ -11021,6 +11061,9 @@ const AMENDMENT_STATE_LABELS = {
 	superseded: "ersetzt"
 };
 AMENDMENT_STATE_LABELS.applied, AMENDMENT_STATE_LABELS["in-source"], AMENDMENT_STATE_LABELS.conflict;
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/open-question-csv.ts
+const MAX_ANSWER_SHEET_FILE_BYTES = 16777216;
 const PROTECTED = /^'+[=+\-@\t\r＝＋－＠]/;
 function unprotectCell(value) {
 	return PROTECTED.test(value) ? value.slice(1) : value;
@@ -14964,15 +15007,31 @@ function formatAnswer(project, r) {
 	if (r.warnings.length > 0) lines.push(`  warning: the note probably contains ${describePersonalData(r.warnings)}`, `  ${PERSONAL_DATA_NOTE}`);
 	return `${lines.join("\n")}\n`;
 }
+async function readAtMost(resolved, limit) {
+	const chunks = [];
+	for await (const chunk of createReadStream(resolved, { end: limit })) chunks.push(chunk);
+	const bytes = Buffer.concat(chunks);
+	return bytes.length > limit ? null : bytes;
+}
 async function readSheet(io, file) {
 	const resolved = path.resolve(io.cwd, file);
-	if (!(await stat(resolved).catch(() => null))?.isFile()) throw new CliError(`${file} is not a file`);
+	const info = await stat(resolved).catch(() => null);
+	if (!info?.isFile()) throw new CliError(`${file} is not a file`);
+	const tooLarge = (bytes) => new CliError(`${file} has ${bytes} bytes; an answer sheet may have at most ${MAX_ANSWER_SHEET_FILE_BYTES} (16 MiB): export it with fewer questions or split it`);
+	if (info.size > 16777216) throw tooLarge(String(info.size));
+	let bytes;
+	try {
+		bytes = await readAtMost(resolved, MAX_ANSWER_SHEET_FILE_BYTES);
+	} catch {
+		throw new CliError(`${file} cannot be read`);
+	}
+	if (bytes === null) throw tooLarge(`more than ${MAX_ANSWER_SHEET_FILE_BYTES}`);
 	let text;
 	try {
 		text = new TextDecoder("utf-8", {
 			fatal: true,
 			ignoreBOM: true
-		}).decode(await readFile(resolved));
+		}).decode(bytes);
 	} catch {
 		throw new CliError(`${file} is not UTF-8 text; save it as "CSV UTF-8" in your spreadsheet program`);
 	}
@@ -15920,16 +15979,18 @@ const SKIPPED_DIRS = new Set(["node_modules", ".git"]);
 const BPMN_FILE_PATTERNS = [...BPMN_FILE_SUFFIXES].sort().map((suffix) => `*${suffix}`).join(", ");
 async function findBpmnFiles(dir) {
 	const found = (await walkFiles(dir, isImportPath)).sort(comparePaths);
+	const root = path.resolve(dir);
 	return Promise.all(found.map(async (p) => ({
 		path: p,
-		bytes: new Uint8Array(await readFile(path.join(dir, p)))
+		bytes: new Uint8Array(await readFile(path.join(root, p)))
 	})));
 }
 async function walkFiles(dir, accept) {
 	if (!(await stat(dir).catch(() => null))?.isDirectory()) throw new CliError(`${dir} is not a directory`);
+	const root = path.resolve(dir);
 	const found = [];
 	async function walk(rel) {
-		const entries = await readdir(path.join(dir, rel), { withFileTypes: true });
+		const entries = await readdir(path.join(root, rel), { withFileTypes: true });
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
 			if (e.isDirectory()) {
@@ -16004,7 +16065,7 @@ function planImport(files, keyOf = modelKeyFromPath) {
 async function readManifest(dir) {
 	let text;
 	try {
-		text = await readFile(path.join(dir, IMPORT_MANIFEST_FILE), "utf8");
+		text = await readFile(path.resolve(dir, IMPORT_MANIFEST_FILE), "utf8");
 	} catch (err) {
 		if (err.code === "ENOENT") return null;
 		throw new CliError(`cannot read ${IMPORT_MANIFEST_FILE}: ${err instanceof Error ? err.message : String(err)}`);
@@ -16464,7 +16525,7 @@ function trustSteps(summary, calls, url, rule = null) {
 	const n = derived.length;
 	return [
 		`next: ${n === 0 ? "" : `${n === 1 ? "1 model is" : `${n} models are`} derived${reasons.length > 0 ? ` (${reasons.join(", ")})` : ""}; `}${calls === 1 ? `1 unique call${n === 0 ? " from derived models" : ""} is a proposal: accept it` : `${calls} unique calls${n === 0 ? " from derived models" : ""} are proposals: accept them`} in the web review before the agent runs:`,
-		`  ${url.replace(/\/+$/, "")}${reviewPath(summary.project)}?bulk=calls`,
+		`  ${stripTrailingSlashes(url)}${reviewPath(summary.project)}?bulk=calls`,
 		...rule ? [rule] : []
 	];
 }
@@ -16596,7 +16657,7 @@ function derivedOf(flags, base) {
 	};
 }
 function parseConfidence(value) {
-	const m = /^\s*(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%?)\s*$/.exec(value);
+	const m = /^(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%?)$/.exec(value.trim());
 	const raw = m?.[1] ? Number(m[1].replace(",", ".")) : NaN;
 	const percent = m?.[2] === "%";
 	if (!Number.isFinite(raw) || !percent && raw > 1) throw new CliError(`invalid minimum confidence ${JSON.stringify(value)}: use a fraction such as 0.9 or a percentage such as 90%`);
@@ -16812,7 +16873,7 @@ function formatPreTrustReview(r, project, url) {
 	return [
 		`${r.dryRun ? "dry run: " : ""}${callsText(r.count)} of ${models} in ${project} ${r.dryRun ? "would go" : "went"} back to review: ${r.toProposed} ${r.dryRun ? "would become" : "became"} proposals of the rule tier`,
 		...auto.count > 0 ? [`  your rules for derived calls ${r.dryRun ? "would accept" : "accepted"} ${auto.ofProposed} of them again${besides > 0 ? ` (and ${besides} other ${besides === 1 ? "proposal" : "proposals"})` : ""}: ${auto.byRule.map((b) => `${JSON.stringify(b.ruleName)} ${b.count}`).join(", ")}`] : [],
-		...!r.dryRun && r.toProposed - auto.ofProposed > 0 ? ["next: accept them in the web review („Gesammelt annehmen“):", `  ${url.replace(/\/+$/, "")}${reviewPath(project)}?bulk=calls`] : []
+		...!r.dryRun && r.toProposed - auto.ofProposed > 0 ? ["next: accept them in the web review („Gesammelt annehmen“):", `  ${stripTrailingSlashes(url)}${reviewPath(project)}?bulk=calls`] : []
 	];
 }
 function subjectText(i) {
@@ -17271,7 +17332,7 @@ async function statusCommand(io, opts) {
 //#endregion
 //#region @analyzr/cli@0.0.0/src/mcp-config.ts
 function claudeCodeCommand(t) {
-	return `claude mcp add --transport http analyzr ${t.url.replace(/\/+$/, "")}/mcp --header "Authorization: Bearer ${t.token}"`;
+	return `claude mcp add --transport http analyzr ${stripTrailingSlashes(t.url)}/mcp --header "Authorization: Bearer ${t.token}"`;
 }
 function claudeDesktopServer(t) {
 	if (t.container) return {
@@ -17315,7 +17376,7 @@ function parseScopes(values) {
 	return AgentScope.options.filter((s) => scopes.has(s));
 }
 function parseExpiry(value) {
-	const m = /^\s*(\d{1,4})\s*([dw]?)\s*$/i.exec(value);
+	const m = /^(\d{1,4})\s*([dw]?)$/i.exec(value.trim());
 	const days = m?.[1] ? Number(m[1]) * (m[2]?.toLowerCase() === "w" ? 7 : 1) : NaN;
 	if (!Number.isInteger(days) || days < 1 || days > 365) throw new CliError(`invalid expiry ${JSON.stringify(value)}: use days such as 90d (1–365 days) or weeks such as 12w`);
 	return days;
@@ -17590,7 +17651,7 @@ var version = "0.1.0-alpha.0";
 function globalOptions(program, io) {
 	const o = program.opts();
 	return {
-		url: (o.url ?? io.env["ANALYZR_URL"] ?? "http://127.0.0.1:7400").replace(/\/+$/, ""),
+		url: stripTrailingSlashes(o.url ?? io.env["ANALYZR_URL"] ?? "http://127.0.0.1:7400"),
 		token: o.token,
 		ownerKeyFile: o.ownerKeyFile
 	};
