@@ -51,10 +51,11 @@ parse guard, and the integrate plugin 0.1.4 that bundles them with the converter
 owner decision 30 (2) with the integrate plugin 0.1.5 (no owner's rule on reconstructed or as-told
 models, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28)) and S6 steps 1–2
 (the skill text generator and the interview guide `/analyzr-integrate:interview-guide` with the
-integrate plugin 0.1.6, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)) and S6 step 4 (the fact
-sheet and the as-told drafts `/analyzr-integrate:interview-facts` with `transcript-prep.mjs`
-bundled and the integrate plugin 0.1.7, built on step 3's branch,
-[M6 S6 step 4](#m6-s6-step-4-2026-12-06)) are in. The public
+integrate plugin 0.1.6, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)), S6 step 3 (the
+transcript pre-processor and its privacy and security review,
+[M6 S6 step 3](#m6-s6-step-3-2026-12-07)) and S6 step 4 (the fact sheet and the as-told drafts
+`/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate plugin
+0.1.7, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)) are in. The public
 read-only demo of owner decision 20 runs at https://analyzr-demo.fly.dev after the first deploy
 ([Demo deployment (Fly.io)](#demo-deployment-flyio)).
 
@@ -9599,6 +9600,5 @@ only the per-command approval stops; a scan record forged on purpose passes (it 
 while a hand-written or renamed one is refused; a role or answer holding an unlisted first name
 is the name scan's known limit, which the consultant's confirmation before the read covers;
 `examples/agents/claude-code/README.md` and `examples/agents/codex/README.md` name neither
-interview skill; [HANDOFF.md](HANDOFF.md) gets its "Taken during M6 S6 step 4" once [PR #20
-docs(handoff): rules on main, public repository, PR #16 and S6 step 3](https://github.com/Miragon/analyzr/pull/20)
-is merged.
+interview skill. The readings the owner may overrule are in [HANDOFF.md](HANDOFF.md) §4 "Taken
+during M6 S6 step 4".

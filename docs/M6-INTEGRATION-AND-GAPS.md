@@ -18,13 +18,14 @@ bundles them with the converter and picture paths, §8 "S3c step 1 as delivered"
 delivered" and "S3c as delivered") and the safeguard of decision 30 (2) with the integrate plugin
 0.1.5 (§8 "Decision-30 (2) safeguard as delivered") and S6 steps 1–2 (the skill text generator
 and the interview guide `/analyzr-integrate:interview-guide` with the integrate plugin 0.1.6, §8
-"S6 steps 1–2 as delivered") and S6 step 4 (the fact sheet and the as-told drafts,
-`/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate plugin
-0.1.7, §8 "S6 step 4 as delivered"; built on step 3's branch, PR #22) done, the „erste Anfänge“
-await the owner's review, and the integrate skills await the owner's live session (HANDOFF §8);
-next the rest of S6 step 3 (the transcript pre-processor: the check against the owner's sample
-transcripts, decision 31 (4), and its own §8 section, which comes with PR #22), then step 5; after
-the owner's live runs S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps` · Spec:
+"S6 steps 1–2 as delivered"), S6 step 3 (the transcript pre-processor and its privacy and
+security review, §8 "S6 step 3 as delivered") and S6 step 4 (the fact sheet and the as-told
+drafts, `/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate
+plugin 0.1.7, §8 "S6 step 4 as delivered") done, the „erste Anfänge“ await the owner's review,
+and the integrate skills await the owner's live session (HANDOFF §8); next S6 step 5
+(integrate-landscape and interviews, with the check against the owner's sample transcripts,
+decision 31 (4), plugin 0.1.8, the owner's decision of 2026-12-07); after the owner's live runs
+S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps` · Spec:
 [CONCEPT.md](CONCEPT.md) §1–§7 · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) · Paused:
 the process network map (decision 22, issue [#2](https://github.com/Miragon/analyzr/issues/2)),
 which keeps the name M5. M6 goes ahead of it; that amends decision 22's "next milestone" (decision
@@ -6688,8 +6689,11 @@ notices). No new dependency, no Docker beyond the tests' Testcontainers. Open:
 Left: step 4 (plugin 0.1.7) and step 5 with the check against the sample transcripts (0.1.8);
 after the owner's live runs S5b, S7 and facts v2.
 
-**S6 step 4 as delivered** (2026-12-06, on the branch `dominikhorn93/s6-step4`, stacked on step
-3's [PR #22](https://github.com/Miragon/analyzr/pull/22) at `65e9d48`, every gate green;
+**S6 step 4 as delivered** (2026-12-06 to 2026-12-07,
+[PR #26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26),
+stacked on step 3's
+[PR #22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)
+at `65e9d48`, every gate green;
 [DEVELOPMENT.md](DEVELOPMENT.md) "M6 S6 step 4 (2026-12-06)" and "The integrate plugin and
 `tools/integrate`"; owner decision 31 (1), (3), §2, and the owner's answers of 2026-12-06 below):
 the fact sheet and the drafts as told, released as the integrate plugin 0.1.7 with
@@ -6908,8 +6912,7 @@ PR #22 squash-merges, this branch rebases with `git rebase --onto main <final #2
 `TRANSCRIPT_PREP_VERSION`), 13 and 14 (below and the e2e). On 13: `main` takes squash merges
 only, so the extras' commits of their own survive only as a PR of their own; X-A and X-B touch
 `apps/` and `packages/`, so their merge redeploys the public demo (`demo-deploy.yml`), while X-C
-is toolkit-only. The readings the owner may overrule (HANDOFF §4 "Taken during M6 S6 step 4"
-follows once [PR #20](https://github.com/Miragon/analyzr/pull/20) is merged): the `--scope-specs`
+is toolkit-only. The readings the owner may overrule (HANDOFF §4 "Taken during M6 S6 step 4"): the `--scope-specs`
 reading; one draft per process with the name as its path; `facts` in `analyzr-interview.mjs`
 (the plugin tree names no further script) instead of a new script; `llmModel` required by `bundle`
 only; the excerpt and token checks over every prepared transcript, not only the cited ones; the
@@ -7865,8 +7868,8 @@ time, the scan boolean per file, less over-masking only by closed rules.
   moved constants, the SKILL.md of interview-facts 29,446 (28,705), `reference/interviews.md`
   17,872 (17,582), the plugin 22 files and 2,847,571 bytes (2,836,786).
 
-Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
-owner's live runs S5b, S7 and facts v2.
+Left: step 5 with the check against the owner's sample transcripts (plugin 0.1.8, the owner's
+decision of 2026-12-07); after the owner's live runs S5b, S7 and facts v2.
 
 **S7 "Gap release"** (after the live runs). Scope: §4.6, §4.7. Done when: `nordwind-gaps` is
 scored by `eval:replay` for the sim agent; the owner's live gate passes for both procedures
