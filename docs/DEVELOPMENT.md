@@ -6390,7 +6390,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   scan and `keys-not-scanned` in the bundle, a picture's spec scanned, a converter's code read,
   spaced phone and e-mail spellings, and the skill sentences (M6 §8 "Round 9 of the review");
   the bundle tests now scan the keys (`scanKeys`, `scanFiles` in `test/as-told-support.ts`), and
-  the two `runScan` pins of `long-arguments.test.ts` measure against a shallow baseline. Round 10
+  the two `runScan` pins of `long-arguments.test.ts` measure against a shallow baseline (the
+  chain's pin within 15 s since the step's last gates: the pinned walk into 400 folders takes 3.4
+  to 7.1 s on the dev VM, the old code about 27 s). Round 10
   adds 8 tests, 7 of them failing on the round-9 code: a listed name without its diacritics
   masked by `prep` outside a noun position and the `part-common` it gives where kept, the keys
   and the system of a folder of a converter's specs alone scanned and checked, a guide's notes

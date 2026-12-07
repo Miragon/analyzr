@@ -7325,8 +7325,10 @@ agent's text is now closed, and the checked text is the written text:
   (`resolvedBelow` in `guards.ts`: one `lstat` per folder between, `resolvedPath` itself on a link
   or any failed lookup, so the same result). The same 500 now take 6.4 s through the script (100
   of them 26.4 s before, 1.7 s now); the rest is the pinned walk into each folder. Tests in
-  `long-arguments.test.ts`: 400 targets at levels 601 to 1,000 in process within 5 s (about 0.5 s
-  alone; the old code 16.9 s), `resolvedBelow` equal to `resolvedPath` through links, missing
+  `long-arguments.test.ts`: 400 targets at levels 601 to 1,000 in process within 15 s beyond a
+  shallow scan (since the step's last gates: 3.4 to 6.6 s alone and 7.1 s under the full suite's
+  load, mostly the pinned walk into each folder; the old code 26.5 to 28.2 s alone; the first
+  budget of 5 s missed under load), `resolvedBelow` equal to `resolvedPath` through links, missing
   folders and a file on the way, and a link on the chain still refused (`scan-outside`, `link`).
 - **One refusal each** (`interview-facts.test.ts`, through `facts`, each `character` with its
   position and code point; on the old code each passed or was another code):

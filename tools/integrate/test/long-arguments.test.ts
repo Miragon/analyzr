@@ -967,11 +967,16 @@ describe('scan targets in the distinct folders of one deep chain cost one lookup
 
   it('in process: 400 targets at levels 601 to 1,000 of one chain (the old code about half a minute)', async () => {
     const chain = await chainWorkspace(1_000, 400);
-    // alone about half a second: the roots resolved once, each folder from the one above it; what
-    // the chain adds, against 400 targets in interviews/facts/ itself (round 9, G)
+    // the roots resolved once, each folder from the one above it; what the chain adds, against 400
+    // targets in interviews/facts/ itself (round 9, G), is then mostly the pinned walk into each of
+    // the 400 folders (an lstat, a stat and a chdir per level). Measured on the dev VM: 3.4 to 6.6 s
+    // alone and 7.1 s under the full suite's load at the step's head (5.2 s at round 8); the old
+    // code 26.5 to 28.2 s alone, its 400 targets each resolving the whole depth (the same 400 in the
+    // chain's deepest folder about 1 s on every version). The budget sits between the two; at
+    // 5,000 ms it missed under load in three full runs of the gates.
     const shallow = await deepWorkspace(0, 400, 'format: analyzr-interview-facts/1\n');
     const scanned = await beyondBaseline(
-      5_000,
+      15_000,
       () => runScan(chain.ws, chain.targets, holds),
       () => runScan(shallow.ws, shallow.targets, holds),
       'runScan',
