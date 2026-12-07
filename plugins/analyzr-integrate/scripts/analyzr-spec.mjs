@@ -14054,21 +14054,24 @@ function plainCharacter(c) {
 const NON_ASCII = /[^\p{ASCII}]/gu;
 const SPELLED = /ae|oe|ue/g;
 function plainFold(text) {
-	return text.toLowerCase().replace(NON_ASCII, plainCharacter).replace(SPELLED, (m) => m.charAt(0));
+	return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
+}
+function unaccented(text) {
+	return text.toLowerCase().replace(NON_ASCII, plainCharacter);
 }
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/personal-data.ts
 const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}_%+-](?:[\p{L}\p{N}._%+-]*[\p{L}\p{N}_%+-])?@[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)*\.\p{L}{2,}(?![\p{L}\p{N}_-])/gu;
 const PHONE_CANDIDATE$1 = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
-const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+const LEADING_DATE$1 = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
 const LAST_WORD = /(\p{L}[\p{L}\p{N}-]*)[\s.:#]*$/u;
 const ID_LABEL = /^(?:(?:sach)?konto|kostenstelle|rechnung|beleg|buchung|auftrag|bestell|liefer|material|artikel|vertrag|dokument|vorgang|ticket|kennung)|(?:^|-)id$/;
 function idLabelBefore(text, start) {
 	const word = LAST_WORD.exec(text.slice(Math.max(0, start - 40), start))?.[1];
 	return word !== void 0 && ID_LABEL.test(word.toLocaleLowerCase("de"));
 }
-function isPhone(candidate) {
-	if (LEADING_DATE.test(candidate)) return false;
+function isPhone$1(candidate) {
+	if (LEADING_DATE$1.test(candidate)) return false;
 	const digits = candidate.replace(/\D/g, "");
 	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
 	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
@@ -14149,7 +14152,7 @@ function personalDataWarnings(text) {
 	}
 	for (const m of text.matchAll(PHONE_CANDIDATE$1)) {
 		const end = m.index + m[0].length;
-		if (isPhone(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) claim({
+		if (isPhone$1(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) claim({
 			kind: "phone",
 			start: m.index,
 			end
@@ -14173,65 +14176,120 @@ const TOKENS = {
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 const compared = (text, blank = "") => plainFold(folded(text, blank));
+const JOIN = /(?<=[\p{L}\p{M}\p{N}])(?:[^\p{L}\p{M}\p{N}\s]+|-[^\S\n]*\n\s*)(?=[\p{L}\p{N}])|(?<=\p{N}) (?=\p{N}{3}(?!\p{N}))/gu;
+function joined(foldedText) {
+	const out = foldedText.replace(JOIN, "");
+	return out === foldedText ? null : out;
+}
 const tokenKey = (bracketed) => `[${bracketed.slice(1, -1).replace(/\s+/gu, " ").trim()}]`;
+const looseKey = (bracketed) => bracketed.replace(/[^\p{L}\p{N}]/gu, "");
 const FIXED_TOKENS = Object.values(TOKENS).map((t) => tokenKey(compared(t)));
 function wordsOf(text) {
 	return compared(text).match(WORD) ?? [];
 }
-function segmentWordsOf(text, tokens, blank = "") {
-	return compared(text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m), blank).match(WORD) ?? [];
+function joinedWordsOf(text) {
+	const read = joined(compared(text));
+	return read === null ? null : read.match(WORD) ?? [];
+}
+const readingsOf = (text) => {
+	const second = joinedWordsOf(text);
+	return second === null ? [wordsOf(text)] : [wordsOf(text), second];
+};
+function segmentWordsOf(text, tokens, blank = "", join = false) {
+	const read = compared(text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m), blank);
+	return ((join ? joined(read) : null) ?? read).match(WORD) ?? [];
 }
 const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+function isPhone(candidate) {
+	if (LEADING_DATE.test(candidate)) return false;
+	const digits = candidate.replace(/\D/g, "");
+	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
+	if (/^\(?00/.test(candidate)) return digits[2] !== "0" && digits.length - 2 >= 8 && digits.length - 2 <= 15;
+	if (/^\(?0/.test(candidate)) {
+		if (digits[1] === "1" && ![
+			"5",
+			"6",
+			"7"
+		].includes(digits[2] ?? "")) return false;
+		return digits[1] !== "0" && digits.length >= 9 && digits.length <= 14;
+	}
+	return false;
+}
 const DIGIT_GROUP = /\d+/gu;
 const MIN_PHONE_DIGITS = 8;
 const MAX_PHONE_DIGITS = 17;
-const LABEL_CONTEXT = 40;
-function phoneAmongGroups(text, claimed) {
+function phoneStart(a, b, c) {
+	if (a !== "0") return false;
+	if (b === "0") return c !== "0";
+	return b !== "1" || c === "" || c === "5" || c === "6" || c === "7";
+}
+function phoneIn(text, claimed) {
 	for (const m of text.matchAll(PHONE_CANDIDATE)) {
+		const free = (from, to) => !claimed.subarray(m.index + from, m.index + to).includes(1);
+		if (free(0, m[0].length) && isPhone(m[0])) return true;
 		const groups = [...m[0].matchAll(DIGIT_GROUP)].map((g) => ({
-			start: m.index + g.index,
-			end: m.index + g.index + g[0].length
+			start: g.index,
+			digits: g[0]
 		}));
 		if (groups.length < 2) continue;
 		for (let i = 0; i < groups.length; i++) {
 			const first = groups[i];
+			const from = i === 0 ? 0 : m[0].charAt(first.start - 1) === "(" ? first.start - 1 : first.start;
+			const plus = i === 0 && m[0].startsWith("+");
+			let head = "";
+			for (let j = i; j < groups.length && head.length < 3; j++) head += groups[j]?.digits ?? "";
+			if (!plus && !phoneStart(head.charAt(0), head.charAt(1), head.charAt(2))) continue;
 			let digits = 0;
 			for (let j = i; j < groups.length; j++) {
 				const last = groups[j];
-				digits += last.end - last.start;
+				digits += last.digits.length;
 				if (digits > MAX_PHONE_DIGITS) break;
 				if (digits < MIN_PHONE_DIGITS || i === 0 && j === groups.length - 1) continue;
-				if (claimed.subarray(first.start, last.end).includes(1)) continue;
-				if (i === 0) {
-					const from = Math.max(0, m.index - LABEL_CONTEXT);
-					if (personalDataWarnings(text.slice(from, last.end)).some((w) => w.kind === "phone" && w.start === m.index - from)) return true;
-				} else {
-					const open = text.charAt(first.start - 1) === "(" ? first.start - 1 : first.start;
-					if (personalDataWarnings(` ${text.slice(open, last.end)}`).some((w) => w.kind === "phone")) return true;
-				}
+				const to = last.start + last.digits.length;
+				if (free(from, to) && isPhone(m[0].slice(from, to))) return true;
 			}
 		}
 	}
 	return false;
 }
+const TYPED = `._'’‘\`:,;[\\]{}`;
+const TYPED_BETWEEN = new RegExp(`(?<=\\d)[${TYPED}]+(?=\\d)`, "gu");
+const TYPED_NEAR = new RegExp(`(?<![${TYPED}])[${TYPED}]+(?=\\d)|(?<=\\d)[${TYPED}]+`, "gu");
+function emailReading(spaced) {
+	return spaced.replace(/ ?[([{] ?(?:at) ?[)\]}] ?| at /giu, "@").replace(/ ?[([{] ?(?:dot|punkt) ?[)\]}] ?| dot /giu, ".").replace(/ ?@ ?/gu, "@").replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, ".");
+}
 function contactReadings(text) {
 	const spaced = text.replace(/\s+/gu, " ");
-	return [...new Set([
+	const collapse = (t) => t.replace(/ {2,}/gu, " ");
+	const out = new Map();
+	const add = (t, kinds) => {
+		if (out.get(t) === void 0 || kinds === "all") out.set(t, kinds);
+	};
+	for (const t of [
 		text,
 		spaced,
 		spaced.replace(/[–—]/gu, "-"),
-		spaced.replace(/[-–—/·]/gu, " ").replace(/ {2,}/gu, " ")
-	])];
+		collapse(spaced.replace(/[-–—/·]/gu, " ")),
+		collapse(spaced.replace(TYPED_BETWEEN, "-").replace(TYPED_NEAR, " "))
+	]) add(t, "all");
+	add(collapse(spaced.replace(TYPED_NEAR, " ").replace(/[-–—/·]/gu, " ")), "iban");
+	add(emailReading(spaced), "email");
+	return [...out].map(([t, kinds]) => ({
+		text: t,
+		kinds
+	}));
 }
 function contactDataIn(text) {
 	const kinds = new Set();
 	for (const reading of contactReadings(text)) {
-		const found = personalDataWarnings(reading);
-		for (const w of found) kinds.add(w.kind);
-		if (kinds.has("phone")) continue;
-		const claimed = new Uint8Array(reading.length);
+		const found = personalDataWarnings(reading.text);
+		for (const w of found) if (reading.kinds === "all" || reading.kinds === w.kind) kinds.add(w.kind);
+		if (reading.kinds !== "all" || kinds.has("phone")) continue;
+		const claimed = new Uint8Array(reading.text.length);
 		for (const w of found) claimed.fill(1, w.start, w.end);
-		if (phoneAmongGroups(reading, claimed)) kinds.add("phone");
+		if (phoneIn(reading.text, claimed)) kinds.add("phone");
 	}
 	return [...kinds].sort();
 }
@@ -14241,10 +14299,16 @@ function maskTokens(sources) {
 	return out;
 }
 const BRACKETS = /\[[^[\]]*\]/gu;
+const LOOSE = new WeakMap();
 function holdsMaskToken(text, tokens) {
 	const f = compared(text);
 	if (!f.includes("[")) return false;
-	for (const m of f.matchAll(BRACKETS)) if (tokens.has(tokenKey(m[0]))) return true;
+	let loose = LOOSE.get(tokens);
+	if (loose === void 0) {
+		loose = new Set([...tokens].map(looseKey));
+		LOOSE.set(tokens, loose);
+	}
+	for (const m of f.matchAll(BRACKETS)) if (loose.has(looseKey(m[0]))) return true;
 	return false;
 }
 const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
@@ -14265,21 +14329,27 @@ var ExcerptCheck = class {
 		};
 		for (const t of texts) {
 			citing(t.path);
-			const words = wordsOf(t.text);
-			for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
+			for (const words of readingsOf(t.text)) for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
 		}
-		for (const stream of streams) this.indexStream(stream, citing);
+		for (const stream of streams) {
+			this.indexStream(stream, citing, false);
+			this.indexStream(stream, citing, true);
+		}
 	}
-	indexStream(stream, citing) {
+	indexStream(stream, citing, join) {
 		const words = [];
 		const owners = [];
+		let differs = false;
 		for (const piece of stream) {
 			if (piece.path !== null) citing(piece.path);
-			for (const w of wordsOf(piece.text)) {
+			const second = join ? joinedWordsOf(piece.text) : null;
+			if (second !== null) differs = true;
+			for (const w of second ?? wordsOf(piece.text)) {
 				words.push(w);
 				owners.push(piece.path);
 			}
 		}
+		if (join && !differs) return;
 		const next = new Array(words.length + 1).fill(words.length);
 		for (let i = words.length - 1; i >= 0; i--) next[i] = owners[i] === null ? next[i + 1] ?? words.length : i;
 		for (let i = 0; i + 8 <= words.length; i++) {
@@ -14302,10 +14372,15 @@ var ExcerptCheck = class {
 		const tokens = maskTokens([source]);
 		const walked = new Set();
 		let twoWays = false;
-		for (const s of source.segments.values()) if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
-		for (const blank of twoWays ? ["", " "] : [""]) if (this.walk(source, tokens, cited, walked, blank)) return;
+		let joins = false;
+		for (const s of source.segments.values()) {
+			if (s.omitted) continue;
+			if (holdsIgnored(s.text)) twoWays = true;
+			if (!joins && joined(compared(s.text)) !== null) joins = true;
+		}
+		for (const blank of twoWays ? ["", " "] : [""]) for (const join of joins ? [false, true] : [false]) if (this.walk(source, tokens, cited, walked, blank, join)) return;
 	}
-	walk(source, tokens, cited, walked, blank) {
+	walk(source, tokens, cited, walked, blank, join) {
 		let carried = [];
 		let carriedAt = [];
 		for (const segment of source.segments.values()) {
@@ -14314,7 +14389,7 @@ var ExcerptCheck = class {
 				carriedAt = [];
 				continue;
 			}
-			const own = segmentWordsOf(segment.text, tokens, blank);
+			const own = segmentWordsOf(segment.text, tokens, blank, join);
 			const words = carried.length === 0 ? own : [...carried, ...own];
 			const before = carriedAt;
 			const atOf = (i) => before[i] ?? segment.id;
@@ -14615,6 +14690,18 @@ const LOCAL_SOURCES = {
 		return files.map((f) => listed.has(scannedKey(f.file, f.sha256)));
 	}
 };
+function optionProblems(options) {
+	return [
+		...options.scope != null ? ["--scope"] : [],
+		...options.rule !== void 0 && options.rule.strip !== null ? ["--strip"] : [],
+		...options.exclude !== void 0 && options.exclude.length > 0 ? ["--exclude"] : [],
+		...options.inventory === true ? ["--inventory"] : []
+	].map((at) => ({
+		spec: null,
+		path: at,
+		code: "option"
+	}));
+}
 const isAsTold = (f) => f.spec?.derived?.kind === "as-told";
 function isInterviewKey(key) {
 	if (!key.startsWith(`interview/`)) return false;
@@ -14654,10 +14741,14 @@ function keyProblems(f, keys) {
 		code: "key"
 	}];
 }
-function asToldPlanProblems(files, system, planned) {
+function asToldPlanProblems(files, system, planned, options = {}) {
 	if (!isInterviewFolder(files, system, planned)) return [];
 	const keys = new Map(planned.map((p) => [p.spec, p.key]));
-	return [...folderProblems(files, system, keys), ...files.filter(isAsTold).flatMap((f) => keyProblems(f, keys))];
+	return [
+		...folderProblems(files, system, keys),
+		...optionProblems(options),
+		...files.filter(isAsTold).flatMap((f) => keyProblems(f, keys))
+	];
 }
 function stringsOf(value, at = "") {
 	if (typeof value === "string") return [[at, value]];
@@ -14755,10 +14846,78 @@ function idTexts(spec, key) {
 	for (const [semantic, di] of ids.di) add(pathOfId.get(semantic) ?? "", di);
 	return out;
 }
+const MAX_CHAIN_FLOWS = 16;
+function draftStreams(spec, piece) {
+	const streams = [];
+	const stream = (paths) => {
+		const pieces = paths.flatMap((at) => {
+			const p = piece(at);
+			return p === null ? [] : [p];
+		});
+		if (pieces.length > 1) streams.push(pieces);
+	};
+	const words = (at) => {
+		const p = piece(at);
+		return p === null ? 0 : wordsOf(p.text).length;
+	};
+	const labels = new Map();
+	spec.processes.forEach((proc, i) => {
+		labels.set(proc.source, `processes[${i}].${proc.pool === null ? "name" : "pool"}`);
+		proc.nodes.forEach((n, j) => labels.set(n.source, `processes[${i}].nodes[${j}].name`));
+	});
+	spec.participants.forEach((pt, i) => labels.set(pt.source, `participants[${i}].name`));
+	const label = (source) => {
+		const at = labels.get(source);
+		return at === void 0 ? [] : [at];
+	};
+	spec.processes.forEach((proc, i) => {
+		stream([`processes[${i}].name`, `processes[${i}].documentation`]);
+		proc.nodes.forEach((_, j) => {
+			stream([`processes[${i}].nodes[${j}].name`, `processes[${i}].nodes[${j}].documentation`]);
+		});
+		const out = new Map();
+		proc.flows.forEach((f, j) => {
+			const list = out.get(f.from);
+			if (list === void 0) out.set(f.from, [j]);
+			else list.push(j);
+		});
+		const flowAt = (j) => `processes[${i}].flows[${j}].name`;
+		proc.flows.forEach((first, start) => {
+			const paths = [
+				...label(first.from),
+				flowAt(start),
+				...label(first.to)
+			];
+			const budget = words(flowAt(start)) + 8 - 1;
+			let read = words(flowAt(start)) + label(first.to).reduce((n, at) => n + words(at), 0);
+			const taken = new Set([start]);
+			let at = first.to;
+			while (read < budget && taken.size <= MAX_CHAIN_FLOWS) {
+				const next = (out.get(at) ?? []).find((j) => !taken.has(j));
+				if (next === void 0) break;
+				const f = proc.flows[next];
+				if (f === void 0) break;
+				taken.add(next);
+				paths.push(flowAt(next), ...label(f.to));
+				read += words(flowAt(next)) + label(f.to).reduce((n, l) => n + words(l), 0);
+				at = f.to;
+			}
+			stream(paths);
+		});
+	});
+	spec.messageFlows.forEach((f, k) => {
+		stream([
+			...label(f.from),
+			`messageFlows[${k}].name`,
+			...label(f.to)
+		]);
+	});
+	return streams;
+}
 const below = (workspace, absolute) => path.relative(workspace, resolvedPath(absolute)).split(path.sep).join("/");
 async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
 	const keys = new Map(options.planned.map((p) => [p.spec, p.key]));
-	const folder = folderProblems(files, options.system, keys);
+	const folder = [...folderProblems(files, options.system, keys), ...optionProblems(options.plan ?? {})];
 	if (options.workspace === void 0) folder.push({
 		spec: null,
 		path: "",
@@ -14864,13 +15023,39 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 			});
 		}
 	}
+	for (const a of options.args ?? []) {
+		const closed = closedText(a.text);
+		texts.push(closed.text === null ? {
+			spec: "",
+			path: a.path,
+			text: null,
+			outside: closed.outside
+		} : {
+			spec: "",
+			path: a.path,
+			text: closed.text
+		});
+	}
 	const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
 	const none = new Set();
 	const checked = (t) => t.text !== null && t.truncated !== true;
+	const keyOf = new Map();
+	texts.forEach((t, i) => {
+		const key = `${t.spec}\u0000${t.path}`;
+		if (!keyOf.has(key)) keyOf.set(key, i);
+	});
+	const streams = specs.flatMap((d) => draftStreams(d.spec, (at) => {
+		const i = keyOf.get(`${d.file}\u0000${at}`);
+		const t = i === void 0 ? void 0 : texts[i];
+		return i === void 0 || t === void 0 || !checked(t) ? null : {
+			path: String(i),
+			text: t.text
+		};
+	}));
 	const excerpts = new ExcerptCheck(texts.flatMap((t, i) => checked(t) ? [{
 		path: String(i),
 		text: t.text
-	}] : []), (p) => fromOf.get(texts[Number(p)]?.spec ?? "") ?? none);
+	}] : []), (p) => fromOf.get(texts[Number(p)]?.spec ?? "") ?? none, streams);
 	const tokenLists = [];
 	const compare = (source) => {
 		tokenLists.push({ tokens: source.tokens });
@@ -14906,7 +15091,10 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 		const key = `${p.spec}\u0000${p.path}\u0000${p.code}`;
 		if (seen.has(key)) return;
 		seen.add(key);
-		problems.push(p);
+		problems.push(p.spec === "" ? {
+			...p,
+			spec: null
+		} : p);
 	};
 	texts.forEach((t, i) => {
 		if (t.outside !== void 0) {
@@ -14927,7 +15115,7 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 			return;
 		}
 		if (t.text === null) return;
-		if (options.contactData && contactDataIn(t.text).length > 0) add({
+		if ((options.contactData || t.spec === "") && contactDataIn(t.text).length > 0) add({
 			spec: t.spec,
 			path: t.path,
 			code: "contact-data"
@@ -14953,7 +15141,7 @@ async function compareWithTranscripts(specs, workspace, sources, options) {
 		unreadable
 	};
 }
-async function transcriptLeakProblems(files, workspace, sources = LOCAL_SOURCES, planned = []) {
+async function transcriptLeakProblems(files, workspace, sources = LOCAL_SOURCES, planned = [], args = {}) {
 	const specs = files.flatMap((f) => f.spec === null ? [] : [{
 		file: f.file,
 		spec: f.spec,
@@ -14971,7 +15159,14 @@ async function transcriptLeakProblems(files, workspace, sources = LOCAL_SOURCES,
 	};
 	const compared = await compareWithTranscripts(specs, resolved, sources, {
 		contactData: false,
-		keys: new Map(planned.map((p) => [p.spec, p.key]))
+		keys: new Map(planned.map((p) => [p.spec, p.key])),
+		args: [...args.system === void 0 ? [] : [{
+			path: "--system",
+			text: args.system.replace(/-/gu, " ")
+		}], ...(args.scope ?? []).map((text, i) => ({
+			path: `--scope[${i}]`,
+			text
+		}))]
 	});
 	return {
 		problems: [...compared.problems, ...compared.unreadable],
@@ -14989,6 +15184,7 @@ const HINTS = {
 	"from-id": () => "not a source id transcript-prep writes (src-<hex>)",
 	"unknown-source": (p) => `${INTERVIEWS}/${p.at ?? ""}/ holds no prepared transcript of that id (transcript.json and prep.json of transcript-prep, no link)`,
 	"not-as-told": () => `the system ${AS_TOLD_SYSTEM} and the keys ${AS_TOLD_PREFIX}/… take as-told drafts only (derived.kind as-told with from, checked against the prepared transcripts): plan any other spec in another system`,
+	option: (p) => `as-told drafts are planned and bundled without ${p.path} (no scope, strip or folders left out, given or stored for the system ${AS_TOLD_SYSTEM}, and no inventory): plan again with --whole-system and --no-exclude (--reset for a stored --strip, while nothing of ${AS_TOLD_SYSTEM} is imported) and bundle without it`,
 	"not-scanned": () => "no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it (again after every change of the spec or the role file), then bundle again",
 	character: (p) => p.outside === void 0 ? "a character outside the closed alphabet" : characterMessage(p.outside, FREE.has(fieldOf(p.path))),
 	"text-truncated": () => "longer than the bundle writes it (a name or label 200 characters, a documentation 2,000, a note 500): shorten it, never let the renderer cut it",
@@ -16789,7 +16985,7 @@ async function planSpecFolder(keymap, target, options, folder, workspace) {
 	const scanned = await scanSpecs(target);
 	await assertPlannable(scanned, target, workspace);
 	const planned = planSpecs(keymap, scanned, options, folder);
-	assertAsTold(asToldPlanProblems(scanned.specs, options.system, planned.specs));
+	assertAsTold(asToldPlanProblems(scanned.specs, options.system, planned.specs, planned.plan));
 	return {
 		...planned,
 		scanned
@@ -16825,11 +17021,18 @@ async function writeSpecBundle(options) {
 		assertAsTold(await asToldBundleProblems(scanned.specs, {
 			workspace: options.workspace,
 			system: options.system,
-			planned: specs
+			planned: specs,
+			plan: {
+				...plan,
+				inventory: options.inventory != null
+			}
 		}));
 		closed = true;
 	} else if (options.workspace !== void 0) {
-		const leaks = await transcriptLeakProblems(scanned.specs.filter((s) => s.recorded === null), options.workspace, void 0, specs);
+		const leaks = await transcriptLeakProblems(scanned.specs.filter((s) => s.recorded === null), options.workspace, void 0, specs, {
+			system: options.system,
+			scope: plan.scope
+		});
 		if (leaks.problems.length > 0) throw new SpecBundleError("transcript-leak", asToldMessage(leaks.problems, 8, "the transcript checks of the specs you wrote"), leaks.problems);
 		closed = leaks.checked;
 	}

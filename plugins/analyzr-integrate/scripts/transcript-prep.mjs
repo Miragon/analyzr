@@ -41,12 +41,12 @@ function formatCompactJson(value) {
 const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
 const HOLDS_IGNORED = new RegExp(IGNORED.source, "u");
 const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
-const LETTERS$1 = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const LETTERS$2 = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
 const RUNS = [
-	[127312, LETTERS$1],
-	[127344, LETTERS$1],
-	[127462, LETTERS$1],
+	[127312, LETTERS$2],
+	[127344, LETTERS$2],
+	[127462, LETTERS$2],
 	[9451, numbers(11, 20)],
 	[9461, numbers(1, 10)],
 	[9471, ["0"]],
@@ -98,6 +98,7 @@ function visibles(text, form = "NFKC") {
 //#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
+const MAX_WORKSPACE_FILE_BYTES = 1048576;
 const TRANSCRIPTS_FOLDER = "transcripts";
 function foldedName(name) {
 	const f = folded(name);
@@ -181,6 +182,15 @@ function nearestFolder(p, holds) {
 	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
 		if (holds(dir)) return dir;
 		if (path.dirname(dir) === dir) return null;
+	}
+}
+function projectNameOf(bytes) {
+	try {
+		const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+		const name = JSON.parse(text)?.project?.name;
+		return typeof name === "string" ? name : null;
+	} catch {
+		return null;
 	}
 }
 function checkoutOf(p) {
@@ -6846,6 +6856,44 @@ async function runGuard(workspace) {
 	};
 }
 //#endregion
+//#region src/alphabet.ts
+const LETTERS$1 = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝßàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŁłŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžẞ";
+const PUNCTUATION = "„“”‚‘’«»‹›–—…·°€§";
+new RegExp(`[^\\x20-\\x7e${LETTERS$1}${PUNCTUATION}]`, "u");
+new RegExp(`[^\\n\\x20-\\x7e${LETTERS$1}${PUNCTUATION}]`, "u");
+const LETTER_FOLD = {
+	ß: "ss",
+	đ: "d",
+	ħ: "h",
+	ł: "l",
+	ŧ: "t",
+	æ: "ae",
+	œ: "oe",
+	ĳ: "ij",
+	ŉ: "n",
+	ð: "d",
+	ø: "o",
+	þ: "th",
+	ı: "i",
+	ĸ: "k",
+	ſ: "s",
+	ŀ: "l",
+	ŋ: "n"
+};
+function plainCharacter(c) {
+	const mapped = LETTER_FOLD[c];
+	if (mapped !== void 0) return mapped;
+	return c.normalize("NFD").replace(/\p{M}/gu, "");
+}
+const NON_ASCII = /[^\p{ASCII}]/gu;
+const SPELLED = /ae|oe|ue/g;
+function plainFold(text) {
+	return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
+}
+function unaccented(text) {
+	return text.toLowerCase().replace(NON_ASCII, plainCharacter);
+}
+//#endregion
 //#region src/transcript/labels.ts
 const WORD = /[\p{L}\p{M}\p{N}_]+(?:['’‘`´][\p{L}\p{M}]+)*/gu;
 function wordsOf(text) {
@@ -6864,6 +6912,9 @@ function nameKey(word) {
 	const plain = lower(word);
 	if (/^[a-z0-9_']*$/u.test(plain)) return plain;
 	return lower(word.normalize("NFC")).replace(/[’ʼ‘`´]/gu, "'").replace(/ä|æ/gu, "ae").replace(/ö|ø|œ/gu, "oe").replace(/ü/gu, "ue").replace(/ß/gu, "ss").replace(/ł/gu, "l").replace(/ı/gu, "i").replace(/đ/gu, "dj").replace(/ð/gu, "d").replace(/þ/gu, "th").normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC");
+}
+function plainKey(word) {
+	return plainFold(word.normalize("NFC").replace(/[’ʼ‘`´]/gu, "'"));
 }
 const nameCased = (word) => /^\p{Lu}/u.test(word);
 const allCaps = (word) => [...word.replace(/[^\p{L}]/gu, "")].length > 1 && word === word.toLocaleUpperCase("de") && word !== lower(word);
@@ -7456,6 +7507,7 @@ function fullTerm(text, token, kind, entry) {
 	const tail = /^[)\]]*/u.exec(text.slice(words.at(-1).end))?.[0] ?? "";
 	return {
 		words: words.map((w) => nameKey(w.value)),
+		plain: words.map((w) => plainKey(w.value)),
 		gaps,
 		mode: "ci",
 		tail,
@@ -7475,6 +7527,7 @@ const signature = (t) => [
 ].join("");
 const partTerm = (part, given, token, entry) => ({
 	words: [nameKey(part)],
+	plain: [plainKey(part)],
 	gaps: [],
 	mode: "cs",
 	tail: "",
@@ -7575,13 +7628,20 @@ function buildTerms(roles, text = "") {
 		}
 	}
 	const textWords = text === "" ? [] : wordsOf(text);
+	const byPlain = new Map();
+	for (const [key, t] of byWord) {
+		const plain = t.plain[0] ?? "";
+		byPlain.set(plain, [...byPlain.get(plain) ?? [], key]);
+	}
 	const byKey = new Map();
 	textWords.forEach((w, i) => {
-		const key = nameKey(w.value);
-		if (!byWord.has(key)) return;
-		const list = byKey.get(key) ?? [];
-		list.push(i);
-		byKey.set(key, list);
+		const own = nameKey(w.value);
+		for (const key of new Set([own, ...byPlain.get(plainKey(w.value)) ?? []])) {
+			if (!byWord.has(key)) continue;
+			const list = byKey.get(key) ?? [];
+			list.push(i);
+			byKey.set(key, list);
+		}
 	});
 	for (const [key, t] of byWord) {
 		terms.push(t);
@@ -7841,6 +7901,22 @@ function partIsCommon(t, text, words, at) {
 		return isLowerWord(w.value) || allCaps(w.value) || inNounPosition(text, words, i) || ABBREVIATIONS.includes(key) && text.charAt(w.end) === ".";
 	});
 }
+function memo(fn) {
+	let cache = new Map();
+	return (word) => {
+		let key = cache.get(word);
+		if (key === void 0) {
+			key = fn(word);
+			if (cache.size >= MEMO_SIZE) cache = new Map();
+			cache.set(word, key);
+		}
+		return key;
+	};
+}
+const MEMO_SIZE = 65536;
+const nameKeyOf = memo(nameKey);
+const plainKeyOf = memo(plainKey);
+const unaccentedOf = memo(unaccented);
 function withoutGenitive(key) {
 	if (key.endsWith("'s")) return key.slice(0, -2);
 	if (key.length > 1 && key.endsWith("s")) return key.slice(0, -1);
@@ -7855,8 +7931,7 @@ var TermIndex = class {
 		this.terms = terms;
 		this.anyCase = options.anyCase === true;
 		terms.forEach((t, i) => this.order.set(t, i));
-		for (const t of terms) {
-			const key = t.words[0] ?? "";
+		for (const t of terms) for (const key of new Set([t.words[0] ?? "", t.plain[0] ?? ""])) {
 			const list = this.byFirst.get(key) ?? [];
 			list.push(t);
 			this.byFirst.set(key, list);
@@ -7867,11 +7942,23 @@ var TermIndex = class {
 		const words = wordsOf(text);
 		const candidates = [];
 		words.forEach((w, i) => {
-			const key = nameKey(w.value);
-			const keys = [key];
-			const base = withoutGenitive(key);
-			if (base !== null) keys.push(base);
-			for (const k of keys) for (const t of this.byFirst.get(k) ?? []) {
+			const own = nameKeyOf(w.value);
+			const plain = plainKeyOf(w.value);
+			const lists = [];
+			for (const key of [
+				own,
+				withoutGenitive(own),
+				plain,
+				withoutGenitive(plain)
+			]) {
+				const list = key === null ? void 0 : this.byFirst.get(key);
+				if (list !== void 0 && !lists.includes(list)) lists.push(list);
+			}
+			if (lists.length === 0) return;
+			const tried = new Set();
+			for (const list of lists) for (const t of list) {
+				if (tried.has(t)) continue;
+				tried.add(t);
 				const end = this.matchAt(t, text, words, i);
 				if (end === null) continue;
 				if (t.part && nounAt(t, text, words, i)) continue;
@@ -7894,8 +7981,9 @@ var TermIndex = class {
 		return out.sort((a, b) => a.start - b.start);
 	}
 	wordMatches(t, k, value, last) {
-		const key = nameKey(value);
-		return (key === t.words[k] || last && withoutGenitive(key) === t.words[k]) && (t.mode === "ci" || this.anyCase || nameCased(value));
+		const key = nameKeyOf(value);
+		const plain = plainKeyOf(value);
+		return (key === t.words[k] || plain === t.plain[k] || last && (withoutGenitive(key) === t.words[k] || withoutGenitive(plain) === t.plain[k])) && (t.mode === "ci" || this.anyCase || nameCased(value));
 	}
 	matchAt(t, text, words, i) {
 		const n = t.words.length;
@@ -7913,7 +8001,7 @@ var TermIndex = class {
 		return t.tail !== "" && text.startsWith(t.tail, end) ? end + t.tail.length : end;
 	}
 };
-const letterRuns = (text) => [...cleanLabel(text).matchAll(/[\p{L}\p{M}]+/gu)].map((m) => nameKey(m[0]));
+const rawRuns = (text) => [...cleanLabel(text).matchAll(/[\p{L}\p{M}]+/gu)].map((m) => m[0]);
 const NO_NAME_KEYS = new Set([
 	...TITLE_WORDS,
 	...PARTICLES,
@@ -7922,39 +8010,108 @@ const NO_NAME_KEYS = new Set([
 	...ROOM_WORDS,
 	...PLACE_WORDS
 ].map((w) => nameKey(w)));
-function namedCheck(roles) {
+var JoinedNames = class {
+	byKey = {
+		next: new Map(),
+		end: false
+	};
+	byPlain = {
+		next: new Map(),
+		end: false
+	};
+	add(runs) {
+		const insert = (root, letters) => {
+			for (const word of [letters, `${letters}s`]) {
+				let node = root;
+				for (const c of word) {
+					let next = node.next.get(c);
+					if (next === void 0) {
+						next = {
+							next: new Map(),
+							end: false
+						};
+						node.next.set(c, next);
+					}
+					node = next;
+				}
+				node.end = true;
+			}
+		};
+		insert(this.byKey, runs.map((r) => nameKey(r)).join(""));
+		insert(this.byPlain, plainKey(runs.join("")));
+	}
+	holds(runs, keys) {
+		if (this.byKey.next.size === 0) return false;
+		const plain = runs.map(unaccentedOf);
+		for (let i = 0; i < runs.length; i++) if (this.walk(this.byKey, keys, i, false) || this.walk(this.byPlain, plain, i, true)) return true;
+		return false;
+	}
+	walk(root, runs, i, spelled) {
+		let node = root;
+		let previous = "";
+		for (let j = i; j < runs.length; j++) {
+			for (const c of runs[j]) {
+				const dropped = spelled && c === "e" && (previous === "a" || previous === "o" || previous === "u");
+				previous = c;
+				if (dropped) continue;
+				node = node.next.get(c);
+				if (node === void 0) return false;
+			}
+			if (node.end) return true;
+		}
+		return false;
+	}
+};
+function namedCheck(roles, options = {}) {
 	const roleWords = roleWordsOf(roles);
 	const byFirst = new Map();
-	const push = (runs, explicit) => {
+	const byFirstPlain = new Map();
+	const joined = options.joined === true ? new JoinedNames() : null;
+	const index = (map, runs) => {
 		const head = runs[0];
-		if (head === void 0) return;
-		if (!explicit && runs.every((r) => r.length < 2 || NO_NAME_KEYS.has(r))) return;
-		const list = byFirst.get(head) ?? [];
+		const list = map.get(head) ?? [];
 		list.push(runs);
-		byFirst.set(head, list);
+		map.set(head, list);
+	};
+	const push = (raw, explicit) => {
+		if (raw.length === 0) return;
+		const runs = raw.map((r) => nameKey(r));
+		if (!explicit && runs.every((r) => r.length < 2 || NO_NAME_KEYS.has(r))) return;
+		index(byFirst, runs);
+		index(byFirstPlain, raw.map((r) => plainKey(r)));
+		joined?.add(raw);
 	};
 	const add = (name, parts) => {
 		const found = labelNames(name, roleWords);
 		for (const n of found.names) for (const form of new Set([n.text, n.spoken])) {
-			const runs = letterRuns(form);
+			const runs = rawRuns(form);
 			if (runs.length >= 2) push(runs, false);
 		}
-		if (parts) for (const p of found.parts) push(letterRuns(p.part), false);
+		if (parts) for (const p of found.parts) push(rawRuns(p.part), false);
 	};
 	for (const s of roles.speakers) {
 		if (wordsOf(s.label).length > 1) {
-			push(letterRuns(s.label), false);
+			push(rawRuns(s.label), false);
 			add(s.label, s.parts);
-		} else if (s.parts && isOneWordName(s.label)) push(letterRuns(s.label), false);
-		for (const n of s.names) push(letterRuns(n), true);
+		} else if (s.parts && isOneWordName(s.label)) push(rawRuns(s.label), false);
+		for (const n of s.names) push(rawRuns(n), true);
 	}
 	for (const n of roles.names) {
-		push(letterRuns(n.name), true);
+		push(rawRuns(n.name), true);
 		if (wordsOf(n.name).length > 1) add(n.name, n.parts);
 	}
-	for (const m of roles.mask) push(letterRuns(m.text), true);
-	const holds = (runs) => runs.some((r, i) => (r.length > 1 && r.endsWith("s") ? [r, r.slice(0, -1)] : [r]).some((key) => (byFirst.get(key) ?? []).some((seq) => seq.every((w, k) => runs[i + k] === w || runs[i + k] === `${w}s`))));
-	return (text) => byFirst.size > 0 && (holds(letterRuns(text)) || holds(letterRuns(text.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2"))));
+	for (const m of roles.mask) push(rawRuns(m.text), true);
+	const holdsIn = (map, runs) => runs.some((r, i) => (r.length > 1 && r.endsWith("s") ? [r, r.slice(0, -1)] : [r]).some((key) => (map.get(key) ?? []).some((seq) => seq.every((w, k) => runs[i + k] === w || runs[i + k] === `${w}s`))));
+	const holds = (raw) => {
+		const keys = raw.map(nameKeyOf);
+		return holdsIn(byFirst, keys) || holdsIn(byFirstPlain, raw.map(plainKeyOf)) || joined !== null && joined.holds(raw, keys);
+	};
+	return (text) => {
+		if (byFirst.size === 0) return false;
+		if (holds(rawRuns(text))) return true;
+		const split = text.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2");
+		return split !== text && holds(rawRuns(split));
+	};
 }
 function namedIn(text, roles) {
 	return namedCheck(roles)(text);
@@ -8839,11 +8996,13 @@ var Masker = class {
 	literals;
 	names;
 	nameWords;
+	plainWords;
 	constructor(terms, options = {}) {
 		this.literals = new TermIndex(terms.filter((t) => t.kind === "literal"), options);
 		const names = terms.filter((t) => t.kind === "names");
 		this.names = new TermIndex(names, options);
 		this.nameWords = new Set(names.flatMap((t) => t.words));
+		this.plainWords = new Set(names.flatMap((t) => t.plain));
 	}
 	mask(text) {
 		const covered = new Uint8Array(text.length);
@@ -8901,7 +9060,8 @@ var Masker = class {
 				while (begin > 0 && /[\p{L}\p{M}'’‘`´]/u.test(text.charAt(begin - 1))) begin--;
 				if (begin === end || /[\p{N}_]/u.test(text.charAt(begin - 1))) break;
 				if (covered.subarray(begin, end).includes(1)) break;
-				if (!this.nameWords.has(nameKey(text.slice(begin, end)))) break;
+				const word = text.slice(begin, end);
+				if (!this.nameWords.has(nameKey(word)) && !this.plainWords.has(plainKey(word))) break;
 				covered.fill(1, begin, email.start);
 				email.start = begin;
 			}
@@ -10799,14 +10959,19 @@ function identifiers(text) {
 	return tokens.filter((t) => JOINED.test(t) || CAMEL.test(t));
 }
 const OWN_IDS = /(?<![\p{L}\p{N}])src-[0-9a-f]{12}(?![\p{L}\p{N}])|#T[1-9]\d{0,4}(?![\p{L}\p{N}])/gu;
+const SPLIT = /(?<=[\p{L}\p{M}])[-\u2010-\u2015\u00b7\u2027'’‘`´ʼ_.]+(?=\p{L})/gu;
 function nameCheck(index, roles) {
-	const named = namedCheck(roles);
+	const named = namedCheck(roles, { joined: true });
 	const holds = (reading) => {
 		const s = reading.replace(OWN_IDS, " ");
 		return index.find(s).length > 0 || identifiers(s).some(named);
 	};
 	return (text) => {
-		for (const reading of new Set([...visibles(text), ...visibles(text, "NFC")])) if (holds(reading)) return true;
+		for (const reading of new Set([...visibles(text), ...visibles(text, "NFC")])) {
+			if (holds(reading)) return true;
+			const joined = reading.replace(SPLIT, "");
+			if (joined !== reading && index.find(joined.replace(OWN_IDS, " ")).length > 0) return true;
+		}
 		return false;
 	};
 }
@@ -10936,10 +11101,26 @@ async function runScan(workspace, targets, holds) {
 			return true;
 		}) === null) throw new Refusal("not-found", `${run[0]?.rel ?? ""} does not exist`);
 	}
+	if (list.some((f) => f.folder[0] === "interviews" && f.folder[1] === "facts")) scanWorkspaceFile(await readOwnFile(workspace, [], WORKSPACE_FILE, MAX_WORKSPACE_FILE_BYTES, WORKSPACE_FILE, false), holds, files, findings);
 	return {
 		files,
 		findings
 	};
+}
+function scanWorkspaceFile(read, holds, files, findings) {
+	files.push({
+		path: WORKSPACE_FILE,
+		sha256: read.sha256
+	});
+	const name = projectNameOf(read.bytes);
+	if (name === null) findings.push({
+		file: WORKSPACE_FILE,
+		code: "unreadable"
+	});
+	else if (holds(name)) findings.push({
+		file: WORKSPACE_FILE,
+		code: "name"
+	});
 }
 function scanFile(file, read, holds, files, findings) {
 	files.push({

@@ -31,15 +31,15 @@ const PLURAL = {
 };
 const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}_%+-](?:[\p{L}\p{N}._%+-]*[\p{L}\p{N}_%+-])?@[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)*\.\p{L}{2,}(?![\p{L}\p{N}_-])/gu;
 const PHONE_CANDIDATE$1 = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
-const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+const LEADING_DATE$1 = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
 const LAST_WORD = /(\p{L}[\p{L}\p{N}-]*)[\s.:#]*$/u;
 const ID_LABEL = /^(?:(?:sach)?konto|kostenstelle|rechnung|beleg|buchung|auftrag|bestell|liefer|material|artikel|vertrag|dokument|vorgang|ticket|kennung)|(?:^|-)id$/;
 function idLabelBefore(text, start) {
 	const word = LAST_WORD.exec(text.slice(Math.max(0, start - 40), start))?.[1];
 	return word !== void 0 && ID_LABEL.test(word.toLocaleLowerCase("de"));
 }
-function isPhone(candidate) {
-	if (LEADING_DATE.test(candidate)) return false;
+function isPhone$1(candidate) {
+	if (LEADING_DATE$1.test(candidate)) return false;
 	const digits = candidate.replace(/\D/g, "");
 	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
 	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
@@ -120,7 +120,7 @@ function personalDataWarnings(text) {
 	}
 	for (const m of text.matchAll(PHONE_CANDIDATE$1)) {
 		const end = m.index + m[0].length;
-		if (isPhone(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) claim({
+		if (isPhone$1(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) claim({
 			kind: "phone",
 			start: m.index,
 			end
@@ -138,17 +138,97 @@ function personalDataList(warnings) {
 	return parts.length === 1 ? parts[0] ?? null : `${parts.slice(0, -1).join(", ")} und ${parts.at(-1) ?? ""}`;
 }
 //#endregion
+//#region src/alphabet.ts
+const LETTERS$1 = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝßàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŁłŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžẞ";
+const PUNCTUATION = "„“”‚‘’«»‹›–—…·°€§";
+const WRITE_MAP = [[/\p{Zs}/gu, " "], [/[‐‑‒−]/gu, "-"]];
+const OUTSIDE_LINE = new RegExp(`[^\\x20-\\x7e${LETTERS$1}${PUNCTUATION}]`, "u");
+const OUTSIDE_BLOCK = new RegExp(`[^\\n\\x20-\\x7e${LETTERS$1}${PUNCTUATION}]`, "u");
+const SECOND_MARK = /\p{M}(?=\p{M})/u;
+const codePointName = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
+function writeMapped(text) {
+	let out = text;
+	for (const [from, to] of WRITE_MAP) out = out.replace(from, to);
+	return out;
+}
+function outsideOf(text, lineBreaks) {
+	const m = (lineBreaks ? OUTSIDE_BLOCK : OUTSIDE_LINE).exec(text);
+	if (m === null) return null;
+	return {
+		position: [...text.slice(0, m.index)].length + 1,
+		codePoint: codePointName(text.codePointAt(m.index) ?? 0)
+	};
+}
+function closedText(raw, lineBreaks = false) {
+	const second = SECOND_MARK.exec(raw);
+	const text = writeMapped((second === null ? raw : raw.slice(0, second.index + second[0].length)).normalize("NFC"));
+	const outside = outsideOf(text, lineBreaks);
+	if (outside !== null) return {
+		text: null,
+		outside
+	};
+	if (second !== null) {
+		const at = second.index + second[0].length;
+		return {
+			text: null,
+			outside: {
+				position: [...text].length + 1,
+				codePoint: codePointName(raw.codePointAt(at) ?? 0)
+			}
+		};
+	}
+	return {
+		text,
+		outside: null
+	};
+}
+function characterMessage(outside, lineBreaks = false) {
+	return `${outside.codePoint} at character ${outside.position} is not written: write only letters of the Latin alphabet (with umlauts and common accents), digits, spaces and ordinary punctuation (also „ “ ‚ ‘ ’ « » – — … · ° € §)${lineBreaks ? "" : ", on one line"}`;
+}
+const LETTER_FOLD = {
+	ß: "ss",
+	đ: "d",
+	ħ: "h",
+	ł: "l",
+	ŧ: "t",
+	æ: "ae",
+	œ: "oe",
+	ĳ: "ij",
+	ŉ: "n",
+	ð: "d",
+	ø: "o",
+	þ: "th",
+	ı: "i",
+	ĸ: "k",
+	ſ: "s",
+	ŀ: "l",
+	ŋ: "n"
+};
+function plainCharacter(c) {
+	const mapped = LETTER_FOLD[c];
+	if (mapped !== void 0) return mapped;
+	return c.normalize("NFD").replace(/\p{M}/gu, "");
+}
+const NON_ASCII = /[^\p{ASCII}]/gu;
+const SPELLED = /ae|oe|ue/g;
+function plainFold(text) {
+	return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
+}
+function unaccented(text) {
+	return text.toLowerCase().replace(NON_ASCII, plainCharacter);
+}
+//#endregion
 //#region src/fold.ts
 const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
 const HOLDS_IGNORED = new RegExp(IGNORED.source, "u");
 const holdsIgnored = (text) => HOLDS_IGNORED.test(text);
 const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
-const LETTERS$1 = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
 const RUNS = [
-	[127312, LETTERS$1],
-	[127344, LETTERS$1],
-	[127462, LETTERS$1],
+	[127312, LETTERS],
+	[127344, LETTERS],
+	[127462, LETTERS],
 	[9451, numbers(11, 20)],
 	[9461, numbers(1, 10)],
 	[9471, ["0"]],
@@ -213,6 +293,7 @@ function contactReadings$1(text) {
 //#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
+const MAX_WORKSPACE_FILE_BYTES = 1048576;
 function appended(dir, below) {
 	if (below === "") return dir;
 	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
@@ -269,6 +350,15 @@ function nearestFolder(p, holds) {
 	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
 		if (holds(dir)) return dir;
 		if (path.dirname(dir) === dir) return null;
+	}
+}
+function projectNameOf(bytes) {
+	try {
+		const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+		const name = JSON.parse(text)?.project?.name;
+		return typeof name === "string" ? name : null;
+	} catch {
+		return null;
 	}
 }
 function checkoutOf(p) {
@@ -398,83 +488,6 @@ function renderAnswersCsv(rows) {
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
 	return value.length <= 200 && MODEL_KEY_RE.test(value);
-}
-//#endregion
-//#region src/alphabet.ts
-const LETTERS = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝßàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŁłŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžẞ";
-const PUNCTUATION = "„“”‚‘’«»‹›–—…·°€§";
-const WRITE_MAP = [[/\p{Zs}/gu, " "], [/[‐‑‒−]/gu, "-"]];
-const OUTSIDE_LINE = new RegExp(`[^\\x20-\\x7e${LETTERS}${PUNCTUATION}]`, "u");
-const OUTSIDE_BLOCK = new RegExp(`[^\\n\\x20-\\x7e${LETTERS}${PUNCTUATION}]`, "u");
-const SECOND_MARK = /\p{M}(?=\p{M})/u;
-const codePointName = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
-function writeMapped(text) {
-	let out = text;
-	for (const [from, to] of WRITE_MAP) out = out.replace(from, to);
-	return out;
-}
-function outsideOf(text, lineBreaks) {
-	const m = (lineBreaks ? OUTSIDE_BLOCK : OUTSIDE_LINE).exec(text);
-	if (m === null) return null;
-	return {
-		position: [...text.slice(0, m.index)].length + 1,
-		codePoint: codePointName(text.codePointAt(m.index) ?? 0)
-	};
-}
-function closedText(raw, lineBreaks = false) {
-	const second = SECOND_MARK.exec(raw);
-	const text = writeMapped((second === null ? raw : raw.slice(0, second.index + second[0].length)).normalize("NFC"));
-	const outside = outsideOf(text, lineBreaks);
-	if (outside !== null) return {
-		text: null,
-		outside
-	};
-	if (second !== null) {
-		const at = second.index + second[0].length;
-		return {
-			text: null,
-			outside: {
-				position: [...text].length + 1,
-				codePoint: codePointName(raw.codePointAt(at) ?? 0)
-			}
-		};
-	}
-	return {
-		text,
-		outside: null
-	};
-}
-function characterMessage(outside, lineBreaks = false) {
-	return `${outside.codePoint} at character ${outside.position} is not written: write only letters of the Latin alphabet (with umlauts and common accents), digits, spaces and ordinary punctuation (also „ “ ‚ ‘ ’ « » – — … · ° € §)${lineBreaks ? "" : ", on one line"}`;
-}
-const LETTER_FOLD = {
-	ß: "ss",
-	đ: "d",
-	ħ: "h",
-	ł: "l",
-	ŧ: "t",
-	æ: "ae",
-	œ: "oe",
-	ĳ: "ij",
-	ŉ: "n",
-	ð: "d",
-	ø: "o",
-	þ: "th",
-	ı: "i",
-	ĸ: "k",
-	ſ: "s",
-	ŀ: "l",
-	ŋ: "n"
-};
-function plainCharacter(c) {
-	const mapped = LETTER_FOLD[c];
-	if (mapped !== void 0) return mapped;
-	return c.normalize("NFD").replace(/\p{M}/gu, "");
-}
-const NON_ASCII = /[^\p{ASCII}]/gu;
-const SPELLED = /ae|oe|ue/g;
-function plainFold(text) {
-	return text.toLowerCase().replace(NON_ASCII, plainCharacter).replace(SPELLED, (m) => m.charAt(0));
 }
 //#endregion
 //#region yaml@2.9.1/dist/nodes/identity.js
@@ -7753,65 +7766,120 @@ function readGuideRecord(text) {
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
 const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
 const compared = (text, blank = "") => plainFold(folded(text, blank));
+const JOIN = /(?<=[\p{L}\p{M}\p{N}])(?:[^\p{L}\p{M}\p{N}\s]+|-[^\S\n]*\n\s*)(?=[\p{L}\p{N}])|(?<=\p{N}) (?=\p{N}{3}(?!\p{N}))/gu;
+function joined(foldedText) {
+	const out = foldedText.replace(JOIN, "");
+	return out === foldedText ? null : out;
+}
 const tokenKey = (bracketed) => `[${bracketed.slice(1, -1).replace(/\s+/gu, " ").trim()}]`;
+const looseKey = (bracketed) => bracketed.replace(/[^\p{L}\p{N}]/gu, "");
 const FIXED_TOKENS = Object.values(TOKENS).map((t) => tokenKey(compared(t)));
 function wordsOf(text) {
 	return compared(text).match(WORD) ?? [];
 }
-function segmentWordsOf(text, tokens, blank = "") {
-	return compared(text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m), blank).match(WORD) ?? [];
+function joinedWordsOf(text) {
+	const read = joined(compared(text));
+	return read === null ? null : read.match(WORD) ?? [];
+}
+const readingsOf = (text) => {
+	const second = joinedWordsOf(text);
+	return second === null ? [wordsOf(text)] : [wordsOf(text), second];
+};
+function segmentWordsOf(text, tokens, blank = "", join = false) {
+	const read = compared(text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m), blank);
+	return ((join ? joined(read) : null) ?? read).match(WORD) ?? [];
 }
 const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+function isPhone(candidate) {
+	if (LEADING_DATE.test(candidate)) return false;
+	const digits = candidate.replace(/\D/g, "");
+	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
+	if (/^\(?00/.test(candidate)) return digits[2] !== "0" && digits.length - 2 >= 8 && digits.length - 2 <= 15;
+	if (/^\(?0/.test(candidate)) {
+		if (digits[1] === "1" && ![
+			"5",
+			"6",
+			"7"
+		].includes(digits[2] ?? "")) return false;
+		return digits[1] !== "0" && digits.length >= 9 && digits.length <= 14;
+	}
+	return false;
+}
 const DIGIT_GROUP = /\d+/gu;
 const MIN_PHONE_DIGITS = 8;
 const MAX_PHONE_DIGITS = 17;
-const LABEL_CONTEXT = 40;
-function phoneAmongGroups(text, claimed) {
+function phoneStart(a, b, c) {
+	if (a !== "0") return false;
+	if (b === "0") return c !== "0";
+	return b !== "1" || c === "" || c === "5" || c === "6" || c === "7";
+}
+function phoneIn(text, claimed) {
 	for (const m of text.matchAll(PHONE_CANDIDATE)) {
+		const free = (from, to) => !claimed.subarray(m.index + from, m.index + to).includes(1);
+		if (free(0, m[0].length) && isPhone(m[0])) return true;
 		const groups = [...m[0].matchAll(DIGIT_GROUP)].map((g) => ({
-			start: m.index + g.index,
-			end: m.index + g.index + g[0].length
+			start: g.index,
+			digits: g[0]
 		}));
 		if (groups.length < 2) continue;
 		for (let i = 0; i < groups.length; i++) {
 			const first = groups[i];
+			const from = i === 0 ? 0 : m[0].charAt(first.start - 1) === "(" ? first.start - 1 : first.start;
+			const plus = i === 0 && m[0].startsWith("+");
+			let head = "";
+			for (let j = i; j < groups.length && head.length < 3; j++) head += groups[j]?.digits ?? "";
+			if (!plus && !phoneStart(head.charAt(0), head.charAt(1), head.charAt(2))) continue;
 			let digits = 0;
 			for (let j = i; j < groups.length; j++) {
 				const last = groups[j];
-				digits += last.end - last.start;
+				digits += last.digits.length;
 				if (digits > MAX_PHONE_DIGITS) break;
 				if (digits < MIN_PHONE_DIGITS || i === 0 && j === groups.length - 1) continue;
-				if (claimed.subarray(first.start, last.end).includes(1)) continue;
-				if (i === 0) {
-					const from = Math.max(0, m.index - LABEL_CONTEXT);
-					if (personalDataWarnings(text.slice(from, last.end)).some((w) => w.kind === "phone" && w.start === m.index - from)) return true;
-				} else {
-					const open = text.charAt(first.start - 1) === "(" ? first.start - 1 : first.start;
-					if (personalDataWarnings(` ${text.slice(open, last.end)}`).some((w) => w.kind === "phone")) return true;
-				}
+				const to = last.start + last.digits.length;
+				if (free(from, to) && isPhone(m[0].slice(from, to))) return true;
 			}
 		}
 	}
 	return false;
 }
+const TYPED = `._'’‘\`:,;[\\]{}`;
+const TYPED_BETWEEN = new RegExp(`(?<=\\d)[${TYPED}]+(?=\\d)`, "gu");
+const TYPED_NEAR = new RegExp(`(?<![${TYPED}])[${TYPED}]+(?=\\d)|(?<=\\d)[${TYPED}]+`, "gu");
+function emailReading(spaced) {
+	return spaced.replace(/ ?[([{] ?(?:at) ?[)\]}] ?| at /giu, "@").replace(/ ?[([{] ?(?:dot|punkt) ?[)\]}] ?| dot /giu, ".").replace(/ ?@ ?/gu, "@").replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, ".");
+}
 function contactReadings(text) {
 	const spaced = text.replace(/\s+/gu, " ");
-	return [...new Set([
+	const collapse = (t) => t.replace(/ {2,}/gu, " ");
+	const out = new Map();
+	const add = (t, kinds) => {
+		if (out.get(t) === void 0 || kinds === "all") out.set(t, kinds);
+	};
+	for (const t of [
 		text,
 		spaced,
 		spaced.replace(/[–—]/gu, "-"),
-		spaced.replace(/[-–—/·]/gu, " ").replace(/ {2,}/gu, " ")
-	])];
+		collapse(spaced.replace(/[-–—/·]/gu, " ")),
+		collapse(spaced.replace(TYPED_BETWEEN, "-").replace(TYPED_NEAR, " "))
+	]) add(t, "all");
+	add(collapse(spaced.replace(TYPED_NEAR, " ").replace(/[-–—/·]/gu, " ")), "iban");
+	add(emailReading(spaced), "email");
+	return [...out].map(([t, kinds]) => ({
+		text: t,
+		kinds
+	}));
 }
 function contactDataIn(text) {
 	const kinds = new Set();
 	for (const reading of contactReadings(text)) {
-		const found = personalDataWarnings(reading);
-		for (const w of found) kinds.add(w.kind);
-		if (kinds.has("phone")) continue;
-		const claimed = new Uint8Array(reading.length);
+		const found = personalDataWarnings(reading.text);
+		for (const w of found) if (reading.kinds === "all" || reading.kinds === w.kind) kinds.add(w.kind);
+		if (reading.kinds !== "all" || kinds.has("phone")) continue;
+		const claimed = new Uint8Array(reading.text.length);
 		for (const w of found) claimed.fill(1, w.start, w.end);
-		if (phoneAmongGroups(reading, claimed)) kinds.add("phone");
+		if (phoneIn(reading.text, claimed)) kinds.add("phone");
 	}
 	return [...kinds].sort();
 }
@@ -7821,10 +7889,16 @@ function maskTokens(sources) {
 	return out;
 }
 const BRACKETS = /\[[^[\]]*\]/gu;
+const LOOSE = new WeakMap();
 function holdsMaskToken(text, tokens) {
 	const f = compared(text);
 	if (!f.includes("[")) return false;
-	for (const m of f.matchAll(BRACKETS)) if (tokens.has(tokenKey(m[0]))) return true;
+	let loose = LOOSE.get(tokens);
+	if (loose === void 0) {
+		loose = new Set([...tokens].map(looseKey));
+		LOOSE.set(tokens, loose);
+	}
+	for (const m of f.matchAll(BRACKETS)) if (loose.has(looseKey(m[0]))) return true;
 	return false;
 }
 const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
@@ -7845,21 +7919,27 @@ var ExcerptCheck = class {
 		};
 		for (const t of texts) {
 			citing(t.path);
-			const words = wordsOf(t.text);
-			for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
+			for (const words of readingsOf(t.text)) for (let i = 0; i + 8 <= words.length; i++) this.index(words.slice(i, i + 8).join(" "), t.path);
 		}
-		for (const stream of streams) this.indexStream(stream, citing);
+		for (const stream of streams) {
+			this.indexStream(stream, citing, false);
+			this.indexStream(stream, citing, true);
+		}
 	}
-	indexStream(stream, citing) {
+	indexStream(stream, citing, join) {
 		const words = [];
 		const owners = [];
+		let differs = false;
 		for (const piece of stream) {
 			if (piece.path !== null) citing(piece.path);
-			for (const w of wordsOf(piece.text)) {
+			const second = join ? joinedWordsOf(piece.text) : null;
+			if (second !== null) differs = true;
+			for (const w of second ?? wordsOf(piece.text)) {
 				words.push(w);
 				owners.push(piece.path);
 			}
 		}
+		if (join && !differs) return;
 		const next = new Array(words.length + 1).fill(words.length);
 		for (let i = words.length - 1; i >= 0; i--) next[i] = owners[i] === null ? next[i + 1] ?? words.length : i;
 		for (let i = 0; i + 8 <= words.length; i++) {
@@ -7882,10 +7962,15 @@ var ExcerptCheck = class {
 		const tokens = maskTokens([source]);
 		const walked = new Set();
 		let twoWays = false;
-		for (const s of source.segments.values()) if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
-		for (const blank of twoWays ? ["", " "] : [""]) if (this.walk(source, tokens, cited, walked, blank)) return;
+		let joins = false;
+		for (const s of source.segments.values()) {
+			if (s.omitted) continue;
+			if (holdsIgnored(s.text)) twoWays = true;
+			if (!joins && joined(compared(s.text)) !== null) joins = true;
+		}
+		for (const blank of twoWays ? ["", " "] : [""]) for (const join of joins ? [false, true] : [false]) if (this.walk(source, tokens, cited, walked, blank, join)) return;
 	}
-	walk(source, tokens, cited, walked, blank) {
+	walk(source, tokens, cited, walked, blank, join) {
 		let carried = [];
 		let carriedAt = [];
 		for (const segment of source.segments.values()) {
@@ -7894,7 +7979,7 @@ var ExcerptCheck = class {
 				carriedAt = [];
 				continue;
 			}
-			const own = segmentWordsOf(segment.text, tokens, blank);
+			const own = segmentWordsOf(segment.text, tokens, blank, join);
 			const words = carried.length === 0 ? own : [...carried, ...own];
 			const before = carriedAt;
 			const atOf = (i) => before[i] ?? segment.id;
@@ -8651,7 +8736,8 @@ facts   checks your facts file <dir>/interviews/facts/<name>.facts.yaml
         interviews/answers/<name>.csv for „Antworten aus CSV übernehmen …“ and
         "analyzr questions answer --from" (both never overwritten without --replace).
         It needs a record of a clean "transcript-prep.mjs scan" of the file's current
-        bytes; every citation src:<sourceId>#T<n> names a segment, not omitted, of a
+        bytes and of analyzr-workspace.json (the project's name on the sheet, which the
+        scan of a facts file scans and facts checks as one of its texts); every citation src:<sourceId>#T<n> names a segment, not omitted, of a
         prepared transcript interviews/<sourceId>/; sources lists exactly the sources
         cited; every answer id is a question of the guide's record; no text holds
         contact data, a mask token or eight words of a prepared transcript. It prints
@@ -8930,9 +9016,10 @@ async function guideCommand(argv) {
 	});
 }
 const FACTS_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.facts\.yaml$/u;
+const FILE_NAME_PATH = "(file name)";
 const MAX_GUIDE_RECORD_BYTES = MAX_QUESTIONS_BYTES;
 const MAX_FACTS_ERRORS = 100;
-async function checkAgainstWorkspace(ws, facts) {
+async function checkAgainstWorkspace(ws, facts, more = []) {
 	const errors = [];
 	let questions = [];
 	if (facts.guide !== null) {
@@ -8971,7 +9058,7 @@ async function checkAgainstWorkspace(ws, facts) {
 	}
 	const citations = citationsOf(facts);
 	const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
-	const texts = textsOf(facts);
+	const texts = [...textsOf(facts), ...more];
 	const excerpts = new ExcerptCheck(texts, () => wanted, sheetStreams(facts));
 	const tokenLists = [];
 	const cited = new Map();
@@ -9068,6 +9155,16 @@ async function factsCommand(argv) {
 			}]);
 			return;
 		}
+		const workspaceFile = await readPinnedFile(ws.dir, [], WORKSPACE_FILE, MAX_WORKSPACE_FILE_BYTES, WORKSPACE_FILE);
+		const projectName = projectNameOf(workspaceFile.bytes);
+		if (projectName === null || !await scannedFor(ws.dir, "analyzr-workspace.json", workspaceFile.sha256)) {
+			failed([{
+				path: "project.name",
+				code: "not-scanned",
+				message: `the project's name in ${WORKSPACE_FILE} stands on the sheet, and no record of a clean scan lists that file's current bytes: run transcript-prep.mjs scan on the facts file again (it scans the project's name with it)`
+			}]);
+			return;
+		}
 		const text = decodeUtf8(read.bytes);
 		if (text === null) {
 			failed([{
@@ -9078,16 +9175,28 @@ async function factsCommand(argv) {
 			return;
 		}
 		const { facts, errors } = readFacts(text);
-		if (facts === null) {
+		const project = closedText(projectName.trim());
+		if (project.text === null) errors.push({
+			path: "project.name",
+			code: "character",
+			message: characterMessage(project.outside)
+		});
+		if (facts === null || project.text === null) {
 			failed(errors);
 			return;
 		}
-		const checked = await checkAgainstWorkspace(ws, facts);
+		const base = name.slice(0, -11);
+		const checked = await checkAgainstWorkspace(ws, facts, [{
+			path: "project.name",
+			text: project.text
+		}, {
+			path: FILE_NAME_PATH,
+			text: base.replace(/[-_]+/gu, " ")
+		}]);
 		if (checked.errors.length > 0) {
 			failed(checked.errors);
 			return;
 		}
-		const base = name.slice(0, -11);
 		const answered = new Map(facts.answers.map((a) => [a.id, a.text]));
 		const rows = checked.questions.flatMap((question) => {
 			const answer = answered.get(question.id);
@@ -9096,7 +9205,7 @@ async function factsCommand(argv) {
 				answer
 			}];
 		});
-		const sheet = renderSheet(facts, ws.project, checked.questions);
+		const sheet = renderSheet(facts, { name: project.text }, checked.questions);
 		const files = [{
 			folder: "sheets",
 			file: `${base}.md`,

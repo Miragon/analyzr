@@ -6723,8 +6723,8 @@ root `THIRD-PARTY-NOTICES.md` are untouched.
   fix's test fails on the reverted code, with the old regex or check as the oracle.
 - **The release**: `plugin.json` 0.1.7 with a description naming interview-facts and that no
   interview skill writes to analyzr; `RELEASES['0.1.7']`
-  `d853c9bd33eca21c48473e2b3524e127ad2aacedb8c597d95dcad4d3cc1ca4e0` (since round 7 of the review; the release commit, the first review fixes, round 2
-  with zod 4.6.6, rounds 3, 4, 5 and 6 had their own) with a comment, the older rows
+  `9652df016f6c7851e13bcea85e5c14971f950b8b18dcef5e8ed662f4d8907cb8` (since round 8 of the review; the release commit, the first review fixes, round 2
+  with zod 4.6.6, rounds 3, 4, 5, 6 and 7 had their own) with a comment, the older rows
   untouched; the marketplace entry names the converter path, pictures, the interview guide
   and interview-facts, with its pin; `claude plugin validate --strict` "✔ Validation passed" for
   the plugin and the marketplace (Claude Code 2.1.337, the informational `ICON_MISSING`). Sizes in

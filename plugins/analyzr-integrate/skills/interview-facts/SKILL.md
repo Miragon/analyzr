@@ -271,7 +271,10 @@ It looks for the role file's names in the file and, when clean, records the scan
 (`clean: true`, `record`). A finding names the file and a code, never the word: for `name`
 say „In `interviews/facts/<name>.facts.yaml` steht ein Wort aus der Namensliste; welches, sagt
 das Skript nicht. Schau bitte in die Datei und sag mir, was ich ändern soll.“ and end the turn;
-for `name-in-file-name` give the file another name. The scan's `warnings` (`part-short`,
+for `name-in-file-name` give the file another name. With a facts file it also scans the
+project's name in `analyzr-workspace.json`, which the summary names: for `name` there say „Im
+Projektnamen in `analyzr-workspace.json` steht ein Wort aus der Namensliste. Ändere ihn bitte
+und sag mir Bescheid.“ and end the turn. The scan's `warnings` (`part-short`,
 `label-name-unclear`, each naming an entry of the role file) are names it cannot find alone:
 `clean: true` then holds only for the names it could see. Before `facts`, say „Der Scan ist
 sauber, aber diese Einträge in `transcripts/roles.yaml` findet er nicht sicher: <entries>. Schau
@@ -283,18 +286,22 @@ as they say, then scan again). Then:
 node SCRIPTS/analyzr-interview.mjs facts "<workspace>/interviews/facts/<name>.facts.yaml" --workspace "<workspace>"
 ```
 
-It needs the record of a clean scan of the file's current bytes, checks every citation against
-the prepared transcripts, every answer id against the guide's record and every text for contact
-data, mask tokens and excerpts of eight or more words of any prepared transcript, and writes
+It needs the record of a clean scan of the file's current bytes and of `analyzr-workspace.json`,
+checks every citation against the prepared transcripts, every answer id against the guide's
+record and every text, the project's name (`project.name`) and the file's name (`(file name)`)
+for contact data, mask tokens and excerpts of eight or more words of any prepared transcript,
+and writes
 `interviews/sheets/<name>.md` and, with `guide`, `interviews/answers/<name>.csv`. It prints
 `written`, `sheet` and `answersCsv` (each `path` and `sha256`; `rows`), the counts, `removed`
 and `errors` (a field path and a code each, never a value). With `errors` nothing is written: fix
 your facts file, then `scan` and `facts` again (every change needs a new scan). The codes:
-`not-scanned` (scan first), `unknown-source`, `unknown-segment`, `omitted-segment` (cite only
+`not-scanned` (scan first; for `project.name`, scan the facts file again), `unknown-source`, `unknown-segment`, `omitted-segment` (cite only
 segments the prepared transcript holds and kept), `unlisted-source`, `uncited-source` (`sources`
 lists exactly the sources cited), `unknown-question` (only the guide's questions),
 `character` (write that character as a plain letter or leave it out; every text on one line),
-`contact-data`, `mask-token`, `excerpt` (rewrite that text in your own words), and the format's
+`contact-data`, `mask-token`, `excerpt` (rewrite that text in your own words: a word split by a
+hyphen, dot, apostrophe or underscore, a name without its umlauts and contact data with other
+separators or `(at)` count as what they are), and the format's
 own (`facts-…`, `answers-without-guide`). An existing summary or answer sheet is never
 overwritten (`exists`): pass `--replace` only when the consultant asks for it. With `--replace`
 and no answer left, the answer sheet of the earlier run goes too: `removed` names it (step 7).
@@ -348,10 +355,14 @@ Modell eines Werkzeugs.“ End the turn; without a yes, go on with step 7.
    ```
    `bundle` checks the drafts as `facts` checks the facts (a clean scan of each spec's current
    bytes, `from` naming prepared transcripts, keys `interview/…`, step 4's letters, no contact
-   data, mask token or excerpt) and refuses with the spec and a code: fix the spec, then
+   data, mask token or excerpt, also across a process's or node's name and documentation and
+   the labels along a flow, read as one text) and refuses with the spec and a code: fix the
+   spec, then
    `validate`, `scan` and `bundle` again, into a new folder. `text-truncated` is a text longer
    than the bundle writes (a name 200 characters, a documentation 2,000, a note 500): shorten
-   it. Done, it prints `manifestSha256`, the sha256 of the
+   it. `option`: plan and bundle the drafts without `--scope`, `--strip`, `--exclude` and
+   `--inventory` (a stored scope or exclusion goes with `plan --whole-system --no-exclude
+   --write`). Done, it prints `manifestSha256`, the sha256 of the
    bundle's `analyzr-import.json`, which lists each draft's sha256. The preview imports nothing;
    a draft changed since `bundle` shows there as `manifest-sha-mismatch`: then bundle again into
    a new folder, never edit a bundle. When analyzr cannot be reached, leave the preview out and

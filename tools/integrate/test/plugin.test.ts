@@ -125,8 +125,13 @@ const RELEASES: Readonly<Record<string, string>> = {
   // checks read the strings and ids as the bundle writes them (a cut is `text-truncated`), one
   // plain fold for comparisons; a phone number among digit groups, ` /` spacings and padded mask
   // tokens found; scan resolves deep folders from the nearest resolved one; the rule in both
-  // skills and the start prompt.
-  '0.1.7': 'd853c9bd33eca21c48473e2b3524e127ad2aacedb8c597d95dcad4d3cc1ca4e0',
+  // skills and the start prompt. Round 8: names also by their plain fold (masker and scan), words
+  // split by a mark read joined (excerpts, mask tokens, the scan), a draft's name and
+  // documentation and its flow labels read as one, the project's and the facts file's name
+  // checked, contact data in closed readings of typed separators without the label exemption,
+  // --scope, --strip, --exclude and --inventory refused for drafts, a picture bundle's system and
+  // scope checked beside prepared transcripts.
+  '0.1.7': '9652df016f6c7851e13bcea85e5c14971f950b8b18dcef5e8ed662f4d8907cb8',
 };
 
 async function pluginFiles(): Promise<string[]> {
