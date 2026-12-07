@@ -4401,7 +4401,21 @@ GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
 schema-model 0.7 and renderer 0.11, [PR #25 fix(deps): npm minor and patch updates (Dependabot #15
 without bundled packages)](https://github.com/Miragon/analyzr/pull/25)), and the server's `hono`
-and `@hono/node-server`. Some updates wait for a plugin version: `plugins/analyzr-integrate`
+and `@hono/node-server`. Since 2026-12-07 the `overrides` also lift six transitive packages past
+the advisories `pnpm audit` reported: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, testcontainers, shadcn's CLI,
+@hey-api/openapi-ts), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
+10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI) and
+`'seroval@1': 1.6.12` (@tanstack/router-core's SSR serializer, not in the web bundle). Each is the newest patch, at
+least three days old, of the first release line with the fix, keyed by major so a parent's next
+major is not held back; the advisories and the parents' ranges are in the comments of
+`pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own.
+`pnpm audit` still reports five moderate advisories, all in test or build tooling, whose fix
+needs a major the parent does not accept: esbuild 0.18.20 (GHSA-67mh-4wv8-2f99, esbuild's dev
+server; `@esbuild-kit/core-utils` takes `~0.18.20`, and drizzle-kit 0.31.11 declares
+`@esbuild-kit/esm-loader` but its code never loads it), and minimatch 9.0.9 and glob 10.5.0
+(GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g; fixed
+only in minimatch 11 and glob 13/14, while testcontainers' `archiver-utils` 5.0.2, the latest,
+takes glob `^10.0.0` and glob 10 takes minimatch `^9.0.4`). Some updates wait for a plugin version: `plugins/analyzr-integrate`
 bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts), and
 `tools/integrate`'s rolldown writes the bundles, so a bump of any of them changes plugin bytes and
 lands only with the next plugin version, never in a dependency update on its own: after one, both
