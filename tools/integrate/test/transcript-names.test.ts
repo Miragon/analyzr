@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 
 import { labelNames } from '../src/transcript/labels.ts';
-import { roleNameProblems } from '../src/transcript/mask.ts';
+import { Masker, roleNameProblems } from '../src/transcript/mask.ts';
 import {
   buildTerms,
   isNumberWord,
@@ -1308,4 +1308,178 @@ names:
     expect(warned).toEqual(['names[2]', 'speakers[0]', 'speakers[1]']);
     expect(prep.stdout).not.toMatch(/Schutz|Mader|Schon/u);
   });
+});
+
+describe('round 11 of the review: the plain spelling in prep (R10-PREP-COMMON-PLAIN, R10-PREP-PLAIN-OVERMASK-SILENT)', () => {
+  const adjectives = `format: analyzr-roles/1
+speakers:
+  "Interview":
+    role: Moderation
+    parts: false
+  "Lena Fröhlich":
+    role: Lagerleitung
+  "Paul Dürr":
+    role: Disposition
+names:
+  - { name: Kim Böse, role: Einkauf }
+  - { name: Ali Grün, role: Technik }
+  - { name: Uwe Kühn, role: Fuhrpark }
+  - { name: Eva Hübsch, role: Buchhaltung }
+  - { name: Tom Süß, role: Vertrieb }
+`;
+  const nouns = `format: analyzr-roles/1
+speakers:
+  "Petra Schön":
+    role: Lagerleitung
+  "Tobias Schütz":
+    role: Disposition
+  "Kai Bär":
+    role: Versand
+names:
+  - { name: Uwe Gräf, role: Einkauf }
+  - { name: René Müller, role: Technik }
+  - { name: Heinz Röhr, role: Instandhaltung }
+  - { name: Lisa Böck, role: Buchhaltung }
+  - { name: Ute Söll, role: Controlling }
+  - { name: Olaf Mäurer, role: Bau }
+  - { name: Nina Gröber, role: Qualität }
+  - { name: Timo Höhn, role: Vertrieb }
+`;
+  /** `nouns` with `plain: false` on „Tobias Schütz“ (speakers[1]). */
+  const own = nouns.replace('    role: Disposition\n', '    role: Disposition\n    plain: false\n');
+
+  it('replaces a listed surname without its umlaut whose exact form is an ordinary adjective: the word is read as written (R10-PREP-COMMON-PLAIN)', () => {
+    for (const [text, expected] of [
+      [
+        'Frohlich hat das Avis. Durr auch. Bose kommt morgen, sagt Grun.',
+        '[Lagerleitung] hat das Avis. [Disposition] auch. [Einkauf] kommt morgen, sagt [Technik].',
+      ],
+      [
+        'Kuhn fragt nach. Hubsch ist im Urlaub. Frag Suss.',
+        '[Fuhrpark] fragt nach. [Buchhaltung] ist im Urlaub. Frag [Vertrieb].',
+      ],
+      // and right before an e-mail address (`emailNames`)
+      ['Schreib an frohlich lena.froehlich@nordwind.example.', 'Schreib an [E-Mail].'],
+    ] as const) {
+      expect(masked(text, adjectives), text).toBe(expected);
+    }
+    // the adjectives themselves, in lower case, stay
+    const words = 'Schon gut, wir sind fröhlich und das Holz ist dürr.';
+    expect(masked(words, adjectives)).toBe(words);
+  });
+
+  it('keeps the words of the list as written and a noun after an article, and replaces a plain spelling standing alone (pins)', () => {
+    for (const text of [
+      'Der Schutz der Ware geht vor.',
+      'Schon am Vortag kommt das Avis.',
+      'Wir treffen uns an der Bar.',
+    ]) {
+      expect(masked(text, nouns), text).toBe(text);
+    }
+    expect(masked('Muller hat angerufen.', nouns)).toBe('[Technik] hat angerufen.');
+    expect(masked('Ich hab schon info@nordwind.example angeschrieben.', nouns)).toBe(
+      'Ich hab schon [E-Mail] angeschrieben.',
+    );
+  });
+
+  it('names each entry whose plain spelling it replaced outside a strong position as plain-masked in prep.json, never the word, and `plain: false` keeps the words (R10-PREP-PLAIN-OVERMASK-SILENT)', async () => {
+    const notes =
+      'Notizen Lager\n\nOhne Schutz geht da nichts. Der beste Schutz ist eine gute Planung.\n\nRohr verstopft. Unser Maurer kommt. Soll und Ist vergleichen wir. Ihr Schutz ist uns wichtig.\n\nMuller hat angerufen. Herr Schutz kommt, Tobias Schutz auch. Der Schutz der Ware geht vor.\n';
+    const run = async (yaml: string) => {
+      const w = await workspaceWith(yaml);
+      await writeFile(w.input('notes/2026-11-07-lager.txt'), notes);
+      const prep = await transcriptPrep([
+        'prep',
+        w.input('notes/2026-11-07-lager.txt'),
+        '--workspace',
+        w.ws,
+        '--source-id',
+        'src-1107-01',
+      ]);
+      expect(prep, prep.stdout).toMatchObject({ code: 0 });
+      expect(prep.stdout).not.toMatch(/Schutz|Rohr|Maurer|Soll|Muller/u);
+      const md = await readFile(path.join(w.interviews, 'src-1107-01', 'transcript.md'), 'utf8');
+      const written = JSON.parse(
+        await readFile(path.join(w.interviews, 'src-1107-01', 'prep.json'), 'utf8'),
+      ) as { warnings: Record<string, unknown>[] };
+      const entries = (code: string) =>
+        written.warnings
+          .filter((x) => x.code === code)
+          .map((x) => x['entry'])
+          .sort();
+      // (the entry only: no word, no count)
+      for (const x of written.warnings.filter((x) => x.code === 'plain-masked')) {
+        expect(Object.keys(x)).toEqual(['code', 'entry']);
+      }
+      return { md, entries };
+    };
+    // fail closed: each such word replaced, and its entry named
+    const masked1 = await run(nouns);
+    expect(masked1.md).toContain('Ohne [Disposition] geht da nichts.');
+    expect(masked1.md).toContain(
+      '[Instandhaltung] verstopft. Unser [Bau] kommt. [Controlling] und Ist',
+    );
+    expect(masked1.md).toContain(
+      '[Technik] hat angerufen. [Disposition] kommt, [Disposition] auch.',
+    );
+    expect(masked1.md).toContain('Der Schutz der Ware geht vor.');
+    expect(masked1.entries('plain-masked')).toEqual([
+      'names[1]',
+      'names[2]',
+      'names[4]',
+      'names[5]',
+      'speakers[1]',
+    ]);
+    // the remedy the warning names: `plain: false` on speakers[1] keeps its words standing alone,
+    // a title or the given name next to it still masks them
+    const kept = await run(own);
+    expect(kept.md).toContain(
+      'Ohne Schutz geht da nichts. Der beste Schutz ist eine gute Planung.',
+    );
+    expect(kept.md).toContain('Ihr Schutz ist uns wichtig.');
+    expect(kept.md).toContain('[Disposition] kommt, [Disposition] auch.');
+    expect(kept.entries('plain-masked')).toEqual(['names[1]', 'names[2]', 'names[4]', 'names[5]']);
+    expect(kept.entries('part-common')).toContain('speakers[1]');
+  });
+
+  it('keeps the plain spellings of an entry with `plain: false` standing alone, and replaces them after a title, next to the name and written exactly', () => {
+    for (const text of [
+      'Ohne Schutz geht da nichts.',
+      'Der beste Schutz ist eine gute Planung.',
+      'Ihr Schutz ist uns wichtig.',
+      'Der Schutz der Ware geht vor.',
+    ]) {
+      expect(masked(text, own), text).toBe(text);
+    }
+    for (const [text, expected] of [
+      ['Herr Schutz kommt.', '[Disposition] kommt.'],
+      ['Tobias Schutz kommt.', '[Disposition] kommt.'],
+      ['Schutz Tobias kommt.', '[Disposition] kommt.'],
+      ['Ohne Schütz geht da nichts.', 'Ohne [Disposition] geht da nichts.'],
+      ['Rohr verstopft.', '[Instandhaltung] verstopft.'],
+    ] as const) {
+      expect(masked(text, own), text).toBe(expected);
+    }
+    // a word several entries share keeps the safe side unless each says `plain: false`
+    const shared = `${own}  - { name: Anna Schütz, role: Lager }\n`;
+    expect(masked('Ohne Schutz geht da nichts.', shared)).toBe('Ohne [Person] geht da nichts.');
+    expect(
+      masked(
+        'Ohne Schutz geht da nichts.',
+        shared.replace('role: Lager }', 'role: Lager, plain: false }'),
+      ),
+    ).toBe('Ohne Schutz geht da nichts.');
+  });
+
+  it('stays linear on 2 MB of plain spellings, replaced, kept or next to a title (P3)', async () => {
+    for (const [what, yaml, unit] of [
+      ['replaced', nouns, 'Ohne Schutz geht Rohr, Soll und Muller. '],
+      ['kept', own, 'Ohne Schutz geht der Schutz. '],
+      ['next to a title or the name', own, 'Herr Schutz und Tobias Schutz. '],
+    ] as const) {
+      const text = unit.repeat(Math.ceil(2_000_000 / unit.length));
+      const masker = new Masker(buildTerms(roles(yaml), text).terms, { plainStrong: true });
+      await within(10_000, () => masker.mask(text), what);
+    }
+  }, 120_000);
 });

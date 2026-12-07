@@ -12,7 +12,7 @@ import path from 'node:path';
 import { bpmnSuffixOf } from '@analyzr/contracts/paths';
 
 import { isBpmnRoot } from './bpmn-scan.ts';
-import { tidyDeclared } from './declared.ts';
+import { MAX_SYSTEM_VERSION_CHARS, tidyDeclared } from './declared.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { listExport } from './files.ts';
 import { planKeys, type ExportModel, type Keymap, type KeyPlan } from './keymap.ts';
@@ -49,8 +49,8 @@ export interface ScannedExport {
   symlinks: number;
 }
 
-/** Most characters of the manifest's `source.systemVersion` (analyzr refuses a longer one). */
-export const MAX_SYSTEM_VERSION_CHARS = 100;
+/** Most characters of the manifest's `source.systemVersion` (`declared.ts`). */
+export { MAX_SYSTEM_VERSION_CHARS } from './declared.ts';
 
 /** The tool path of an export file: its path without a BPMN file ending. */
 export function externalPathOf(filePath: string): string {

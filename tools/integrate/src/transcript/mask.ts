@@ -70,7 +70,7 @@
 import { personalDataWarnings, type PersonalDataKind } from '@analyzr/contracts/personal-data';
 
 import { TOKENS } from './format.ts';
-import { isCommonWord, nameKey, plainKey } from './labels.ts';
+import { isCommonSpelling, nameKey, plainKey } from './labels.ts';
 import { TermIndex, type Term, type TermIndexOptions } from './names.ts';
 import type { Roles, RolesProblem } from './roles.ts';
 
@@ -1238,16 +1238,23 @@ export class Masker {
   private readonly names: TermIndex;
   /** The words of every name (`nameKey`): taken into an e-mail address right after them. */
   private readonly nameWords: ReadonlySet<string>;
-  /** The same by their second key (`labels.ts` `plainKey`, round 8 of the review of step 4). */
-  private readonly plainWords: ReadonlySet<string>;
+  /**
+   * The same by their second key (`labels.ts` `plainKey`, round 8 of the review of step 4), each
+   * with the entries of its names and whether one of them replaces a plain spelling standing
+   * alone (`Term.plainAnywhere`, round 11).
+   */
+  private readonly plainWords: ReadonlyMap<string, { entries: Set<string>; anywhere: boolean }>;
   /** `prep`'s masker (`plainStrong`): an ordinary word takes no address by its second key. */
   private readonly plainStrong: boolean;
+  /** The entries of the words taken into an address by their plain spelling alone (round 11). */
+  private readonly plainTaken = new Set<string>();
 
   /**
    * `anyCase`: name parts match in any case (the role check, {@link roleNameProblems});
    * `plainStrong`: `prep`'s masker (rounds 9 and 10 of the review of step 4, `names.ts`
    * `TermIndexOptions`): a word that matches a name of one word by `plainKey` only stays where it
-   * is an ordinary word or stands in a noun position, outside a strong name position.
+   * is an ordinary word or stands in a noun position, outside a strong name position (round 11:
+   * or its entries say `plain: false`; replaced, it gives `plain-masked`).
    */
   constructor(terms: readonly Term[], options: TermIndexOptions = {}) {
     this.literals = new TermIndex(
@@ -1257,7 +1264,16 @@ export class Masker {
     const names = terms.filter((t) => t.kind === 'names');
     this.names = new TermIndex(names, options);
     this.nameWords = new Set(names.flatMap((t) => t.words));
-    this.plainWords = new Set(names.flatMap((t) => t.plain));
+    const plainWords = new Map<string, { entries: Set<string>; anywhere: boolean }>();
+    for (const t of names) {
+      for (const key of t.plain) {
+        const known = plainWords.get(key) ?? { entries: new Set<string>(), anywhere: false };
+        for (const e of t.entries) known.entries.add(e);
+        known.anywhere ||= t.plainAnywhere;
+        plainWords.set(key, known);
+      }
+    }
+    this.plainWords = plainWords;
     this.plainStrong = options.plainStrong === true;
   }
 
@@ -1267,6 +1283,16 @@ export class Masker {
    */
   plainKept(): Set<string> {
     return new Set([...this.literals.plainKept, ...this.names.plainKept]);
+  }
+
+  /**
+   * The entries a word matched by `plainKey` only and was replaced for outside a strong name
+   * position (`plainStrong`, round 11 of the review of step 4, R10-PREP-PLAIN-OVERMASK-SILENT),
+   * also taken into an e-mail address, over every {@link mask} so far: `prep` warns
+   * `plain-masked` for each.
+   */
+  plainMasked(): Set<string> {
+    return new Set([...this.literals.plainMasked, ...this.names.plainMasked, ...this.plainTaken]);
   }
 
   /** The replacements of `text` (a turn's raw text), ordered by position, non-overlapping. */
@@ -1322,7 +1348,10 @@ export class Masker {
    * After step 1: the words of listed names right before an e-mail address (only spaces between,
    * up to four, in any case) are taken into it, so no name stays before `[E-Mail]` („erika
    * mustermann at …“, „erika m at …“, „mustermann erika at …“). Each address looks only at the
-   * words before it, so this is linear in the text.
+   * words before it, so this is linear in the text. In `prep` (`plainStrong`) a word that is a
+   * name's only by its second key is taken unless it is an ordinary word as written
+   * (`labels.ts` `isCommonSpelling`, round 11: „schon“, never „frohlich“) or its entries say
+   * `plain: false`, and gives its entries `plain-masked` (round 11).
    */
   private emailNames(text: string, spans: readonly Span[], covered: Uint8Array): void {
     if (this.nameWords.size === 0) return;
@@ -1337,10 +1366,16 @@ export class Masker {
         if (begin === end || /[\p{N}_]/u.test(text.charAt(begin - 1))) break;
         if (covered.subarray(begin, end).includes(1)) break;
         const word = text.slice(begin, end);
-        // (`prep`: an ordinary word, „schon“ for a listed „Schön“, only by the exact key)
-        const plain =
-          this.plainWords.has(plainKey(word)) && !(this.plainStrong && isCommonWord(word));
-        if (!this.nameWords.has(nameKey(word)) && !plain) break;
+        if (!this.nameWords.has(nameKey(word))) {
+          const plain = this.plainWords.get(plainKey(word));
+          if (plain === undefined) break;
+          if (this.plainStrong) {
+            // (`prep`: an ordinary word as written, „schon“ for a listed „Schön“, only by the
+            // exact key; an entry with `plain: false` only by its exact spellings; round 11)
+            if (isCommonSpelling(word) || !plain.anywhere) break;
+            for (const e of plain.entries) this.plainTaken.add(e);
+          }
+        }
         covered.fill(1, begin, email.start);
         email.start = begin;
       }

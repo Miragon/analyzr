@@ -42,7 +42,7 @@ import { compactSpecBundle, compactSpecPlan } from '../src/spec/compact.ts';
 import { assertSpecOutput, workspaceOf } from '../src/spec/guards.ts';
 import { asToldBundleProblems, type InterviewSources, LOCAL_SOURCES } from '../src/spec/as-told.ts';
 import { renderSpec } from '../src/spec/render.ts';
-import { scanRecord } from '../src/transcript/scan.ts';
+import { MAX_SCAN_FILES, scanRecord } from '../src/transcript/scan.ts';
 
 import {
   AS_TOLD_LLM,
@@ -2442,6 +2442,103 @@ describe('as-told bundles (M6 S6 step 4)', () => {
         ],
       });
     }, 60_000);
+  });
+
+  describe('round 11 of the review: a converter’s run record in the scan', () => {
+    const visioPlain = (documentation: string) =>
+      `function convert(input, helpers) {\n  return { models: [{ source: { externalPath: 'Lager/Wareneingang', file: 'a.txt' }, processes: [{ source: 'p', name: 'Wareneingang', documentation: ${JSON.stringify(documentation)}, nodes: [{ source: 's', type: 'start', name: 'Avis' }, { source: 'e', type: 'end', name: 'Eingelagert' }], flows: [{ from: 's', to: 'e' }] }] }] };\n}\n`;
+    const many = (n: number) =>
+      `function convert(input, helpers) {\n  const models = [];\n  for (let i = 0; i < ${n}; i++) models.push({ source: { externalPath: 'Bereich/Prozess ' + i, file: 'a.txt' }, processes: [{ source: 'p' + i, name: 'Prozess ' + i, documentation: 'Ablauf ' + i + '.', nodes: [{ source: 's', type: 'start', name: 'Start' }, { source: 'e', type: 'end', name: 'Ende' }], flows: [{ from: 's', to: 'e' }] }] });\n  return { models };\n}\n`;
+
+    it(`counts only the files it reads toward ${MAX_SCAN_FILES}: a converter’s ${MAX_SCAN_FILES + 20} specs as their run wrote them are scanned and bundled (R10-SCAN-500-CONVERTER)`, async () => {
+      const w = await asToldWorkspace({ transcripts: true });
+      for (const dir of ['exports', 'converters']) await mkdir(path.join(w.ws, dir));
+      const exported = await plainExport(w.ws, { 'a.txt': 'x' }, '2026-10-27-viele');
+      const conv = await converter(w.ws, 'viele.js', many(MAX_SCAN_FILES + 20));
+      const specs = w.folder('2026-10-27-viele');
+      await convertWith(w.ws, exported, conv, { out: specs });
+      const common = [specs, '--workspace', w.ws];
+      expect(await spec(['plan', ...common, '--system', 'viele', '--write']), 'plan').toMatchObject(
+        { code: 0 },
+      );
+      const scan = () => transcriptPrep(['scan', '--workspace', w.ws, specs]);
+      const bundle = (out: string) =>
+        spec(['bundle', ...common, '--system', 'viele', '--out', path.join(w.ws, 'bundles', out)]);
+      // read: the key map's system alone
+      const clean = await scan();
+      expect(clean.json, clean.stdout + clean.stderr).toMatchObject({ clean: true, files: 1 });
+      expect(await bundle('a'), 'bundle').toMatchObject({ code: 0, stderr: '' });
+      // one changed since its run counts, as each spec beside them: up to the limit, not past it
+      const changed = path.join(specs, 'bereich', 'prozess-7.spec.yaml');
+      await writeFile(
+        changed,
+        (await readFile(changed, 'utf8')).replace('Ablauf 7.', 'Ablauf 7 neu.'),
+      );
+      const hand = path.join(specs, 'hand');
+      await mkdir(hand);
+      for (let i = 0; i < MAX_SCAN_FILES - 1; i++) {
+        await writeFile(
+          path.join(hand, `h${String(i).padStart(3, '0')}.spec.yaml`),
+          'format: analyzr-spec/1\nname: Inventur\nprocesses: []\n',
+        );
+      }
+      expect((await scan()).json).toMatchObject({ clean: true, files: MAX_SCAN_FILES + 1 });
+      await writeFile(
+        path.join(hand, 'h999.spec.yaml'),
+        'format: analyzr-spec/1\nname: Inventur\nprocesses: []\n',
+      );
+      expect((await scan()).json).toMatchObject({ refused: 'too-large' });
+    }, 180_000);
+
+    it('reads a converter’s run record in a spec folder below another as the bundle does: through the folder, its parent or a spec, and bundled (R10-SCAN-NESTED-RECORD)', async () => {
+      const w = await asToldWorkspace({ transcripts: true });
+      for (const dir of ['exports', 'converters']) await mkdir(path.join(w.ws, dir));
+      const exported = await plainExport(w.ws, { 'a.txt': 'x' }, '2026-10-27-visio');
+      // the customer's export names a listed person: a converter's output, never scanned
+      const conv = await converter(
+        w.ws,
+        'visio-plain.js',
+        visioPlain('Avis prüfen, Freigabe durch Erika Mustermann.'),
+      );
+      await mkdir(w.folder('2026'), { recursive: true });
+      const specs = w.folder('2026/2026-10-27-nested');
+      await convertWith(w.ws, exported, conv, { out: specs });
+      const common = [specs, '--workspace', w.ws];
+      expect(await spec(['plan', ...common, '--system', 'visio', '--write']), 'plan').toMatchObject(
+        { code: 0 },
+      );
+      const written = path.join(specs, 'lager', 'wareneingang.spec.yaml');
+      for (const target of [specs, w.folder('2026'), w.folder(''), written]) {
+        const r = await transcriptPrep(['scan', '--workspace', w.ws, target]);
+        expect(r.json, target + r.stdout + r.stderr).toMatchObject({ clean: true });
+      }
+      const bundled = await spec([
+        'bundle',
+        ...common,
+        '--system',
+        'visio',
+        '--out',
+        path.join(w.ws, 'bundles', 'visio'),
+      ]);
+      expect(bundled, 'bundle').toMatchObject({ code: 0, stderr: '' });
+      // changed after its run: the agent's, and the scan finds the name through each target
+      await writeFile(
+        written,
+        (await readFile(written, 'utf8')).replace(
+          'Avis prüfen,',
+          'Avis prüfen, sagt Jana Beispiel,',
+        ),
+      );
+      for (const target of [specs, w.folder('2026'), written]) {
+        const r = await transcriptPrep(['scan', '--workspace', w.ws, target]);
+        expect(r.json, target).toMatchObject({
+          clean: false,
+          findings: [
+            { file: 'specs/2026/2026-10-27-nested/lager/wareneingang.spec.yaml', code: 'name' },
+          ],
+        });
+      }
+    }, 90_000);
   });
 });
 

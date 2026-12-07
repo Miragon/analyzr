@@ -36,7 +36,13 @@ describe('the role file', () => {
       ['Max Mustermann', 'Disposition', [], true, 'speakers[2]'],
     ]);
     expect(r.names).toEqual([
-      { name: 'Jana Beispiel', role: 'Inventurleitung', parts: true, entry: 'names[0]' },
+      {
+        name: 'Jana Beispiel',
+        role: 'Inventurleitung',
+        parts: true,
+        plain: true,
+        entry: 'names[0]',
+      },
     ]);
     expect(r.notSpeakers.map((n) => n.key)).toEqual(['wichtig']);
     expect(r.mask).toEqual([{ text: 'Projekt Falke', entry: 'mask[0]' }]);
@@ -57,6 +63,7 @@ describe('the role file', () => {
       name: 'Klaus',
       role: null,
       parts: true,
+      plain: true,
       entry: 'names[0]',
     });
     expect(roles('format: analyzr-roles/1\n').speakers).toEqual([]);
@@ -104,6 +111,51 @@ describe('the role file', () => {
       'omit[1][0] omit-id',
       'omit[1][1] omit-id',
     ]);
+  });
+
+  it('reads `plain: false` on a speaker and a name, refuses another kind, and the template names it (round 11, R10-PREP-PLAIN-OVERMASK-SILENT)', () => {
+    const r = roles(
+      [
+        'format: analyzr-roles/1',
+        'speakers:',
+        '  "Tobias Schütz":',
+        '    role: Disposition',
+        '    plain: false',
+        '  "Kai Bär":',
+        '    role: Versand',
+        'names:',
+        '  - { name: Heinz Röhr, role: Instandhaltung, plain: false }',
+        '  - { name: Nina Gröber, role: Qualität, plain: true }',
+        '  - Uwe Gräf',
+      ].join('\n'),
+    );
+    expect(r.speakers.map((s) => [s.entry, s.plain])).toEqual([
+      ['speakers[0]', false],
+      ['speakers[1]', true],
+    ]);
+    expect(r.names.map((n) => [n.entry, n.plain])).toEqual([
+      ['names[0]', false],
+      ['names[1]', true],
+      ['names[2]', true],
+    ]);
+    // checked like `parts`: a switch, by its entry, never the value
+    expect(
+      codes(
+        [
+          'format: analyzr-roles/1',
+          'speakers:',
+          '  "Tobias Schütz":',
+          '    role: Disposition',
+          '    plain: nein',
+          'names:',
+          '  - { name: Heinz Röhr, plain: 0 }',
+          '  - { name: Nina Gröber, plane: false }',
+        ].join('\n'),
+      ),
+    ).toEqual(['speakers[0].plain roles-type', 'names[0].plain roles-type', 'names[1] roles-key']);
+    expect(ROLES_HEADER.join('\n')).toContain(
+      '# plain:       false bei einem Sprecher oder unter names',
+    );
   });
 
   it('checks roles: length, one line, no brackets, no personal data, no reserved token', () => {

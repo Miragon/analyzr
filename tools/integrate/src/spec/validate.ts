@@ -10,7 +10,7 @@
  * invented. Field names are looked up with `Object.hasOwn` against known
  * names; `__proto__`, `constructor` and `prototype` are refused by name.
  */
-import { externalIdProblem, UNSTORABLE, urlProblem } from './declared.ts';
+import { externalIdProblem, MAX_LLM_MODEL_LENGTH, UNSTORABLE, urlProblem } from './declared.ts';
 import { idFor, PREFIX } from './ids.ts';
 import {
   cleanBlock,
@@ -44,8 +44,8 @@ export type { SpecProblem } from './yaml.ts';
 export const MAX_SOURCE_LENGTH = 200;
 /** Longest tool path. */
 export const MAX_PATH_LENGTH = 1024;
-/** Longest `derived.llmModel` (as the manifest's). */
-export const MAX_LLM_MODEL_LENGTH = 120;
+/** Longest `derived.llmModel` (as the manifest's, `declared.ts`). */
+export { MAX_LLM_MODEL_LENGTH } from './declared.ts';
 /** Most `derived.from` ids (as the manifest's). */
 export const MAX_FROM = 100;
 /**

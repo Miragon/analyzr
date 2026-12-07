@@ -930,3 +930,41 @@ speakers:
     expect(found('Rückfrage bei Muster\u0301*mann.')).toBe(true);
   });
 });
+
+describe('letter spacing around lone marks (round 11, R10-SPELLED-SPACED-MARKS)', () => {
+  const found = (text: string) => namesIn({ steps: [{ text }] }, holds);
+  const spaced = (sep: string) => [...'Mustermann'].join(sep);
+
+  it('measures the spacing between single letters without the runs of lone marks in it, and reads a letter with its marks as one letter', () => {
+    // (a mark right after a letter is the letter's: „M\u0301  u\u0301  s\u0301 …“)
+    for (const sep of [
+      '  \u0301  ',
+      ' \u0301 ',
+      ' \u0301\u0301 ',
+      '-\u0301-',
+      '\u0301  ',
+      '  \u0301',
+      '\u0301 \u0301',
+    ]) {
+      const text = `Rückfrage bei ${spaced(sep)}.`;
+      expect(found(text), JSON.stringify(text)).toBe(true);
+    }
+    // more than three characters on either side of a mark: no letter spacing, as without one
+    for (const sep of ['    ', '    \u0301 ', ' \u0301    ', '\u0301    ']) {
+      const text = `Rückfrage bei ${spaced(sep)}.`;
+      expect(found(text), JSON.stringify(text)).toBe(false);
+    }
+  });
+
+  it('stays linear on hostile text of 2 MB with lone marks between spaced letters', async () => {
+    for (const [what, text] of [
+      ['spaced near misses with marks', `${spaced('  \u0301  ').slice(0, -1)} `.repeat(45_000)],
+      ['spaced a with marks', 'a  \u0301  '.repeat(330_000)],
+      ['marks and blanks', '  \u0301'.repeat(700_000)],
+      ['spaced letters with marks', 'a\u0301 '.repeat(700_000)],
+      ['a letter with a run of marks', `a${'\u0301'.repeat(1_000_000)} b`],
+    ] as const) {
+      await within(5_000, () => found(text), what);
+    }
+  });
+});

@@ -280,13 +280,24 @@ describe('the skill interview-facts', () => {
 
   it('names the role file entries the masking and the scan cannot see alone, and waits (SPEC-1)', () => {
     const step1 = flat(section('Step 1: Prepare the transcript'));
-    for (const code of ['part-short', 'part-common', 'part-shared', 'label-name-unclear']) {
+    for (const code of [
+      'part-short',
+      'part-common',
+      'part-shared',
+      'label-name-unclear',
+      'plain-masked',
+    ]) {
       expect(step1, code).toContain(`\`${code}\``);
     }
     expect(step1).toContain("Step 2's question names these entries");
     const step2 = flat(section('Step 2: Before you read (confirmation)'));
     expect(step2).toContain(
       '„Besonders diese Einträge in `transcripts/roles.yaml` ersetzt das Skript nicht sicher: <entries>.',
+    );
+    // a plain spelling replaced as a name: the entries, and the remedy (round 11,
+    // R10-PREP-PLAIN-OVERMASK-SILENT)
+    expect(step2).toContain(
+      'Fehlt dir dadurch ein Wort, trag bei dem Eintrag `plain: false` ein (bei einem Sprecher oder unter `names`); dann ersetzt das Skript diese Schreibweise nur noch nach „Herr“ oder „Frau“ oder neben einem anderen Teil des Namens',
     );
     // the question still comes first and ends the turn before the one Read
     expect(step2.indexOf('Besonders diese Einträge')).toBeLessThan(

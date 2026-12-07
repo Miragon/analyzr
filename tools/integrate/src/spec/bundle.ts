@@ -57,8 +57,8 @@ import {
   converterCopyProblem,
   MAX_CONVERTER_BYTES,
   MAX_RECORD_BYTES,
-  readRunRecord,
   RUN_RECORD_FILE,
+  runRecordOf,
   sumLosses,
   type RecordedSpec,
   type RunRecord,
@@ -204,13 +204,8 @@ async function readRecord(absolute: string): Promise<RunRecord | string> {
       ? `${RUN_RECORD_FILE}: larger than ${MAX_RECORD_BYTES} bytes, which analyzr-convert never writes`
       : `${RUN_RECORD_FILE}: ${bytes.message}`;
   }
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    return `${RUN_RECORD_FILE}: not valid JSON in UTF-8`;
-  }
-  const record = readRunRecord(value);
+  // (the lookup the scan shares: round 11 of the review of M6 S6 step 4, R10-SCAN-NESTED-RECORD)
+  const record = runRecordOf(bytes);
   return typeof record === 'string' ? `${RUN_RECORD_FILE}: ${record}` : record;
 }
 

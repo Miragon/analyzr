@@ -16,8 +16,14 @@
  *   "Interview (Miragon)":
  *     role: Moderation
  *     parts: false              # optional: the label's words are no name on their own
+ *   "Tobias Schütz":
+ *     role: Disposition
+ *     plain: false              # optional (round 11): a word of its name written without its
+ *                               # umlaut or accent („Schutz“) is replaced only after a title or
+ *                               # next to another word of the name, never standing alone
  * names:                        # people the conversation mentions who are no speakers
- *   - { name: Jana Beispiel, role: Inventurleitung }   # role optional: else „[Person]“
+ *   - { name: Jana Beispiel, role: Inventurleitung }   # role optional: else „[Person]“; parts
+ *                               # and plain as under speakers
  * notSpeakers: [Wichtig]        # labels that are text („Wichtig: …“)
  * mask: [Projekt Falke]         # further words replaced by „[geschwärzt]“
  * omit:                         # segments left out, per prepared transcript
@@ -80,6 +86,12 @@ export interface Speaker {
   names: string[];
   /** Whether the label's name parts are replaced on their own (default true). */
   parts: boolean;
+  /**
+   * Whether a word of its names matched by its plain spelling alone („Schutz“ for „Schütz“) is
+   * replaced standing alone too (default true); `plain: false` keeps it there, and only a title
+   * or another word of the name next to it masks it (round 11 of the review of M6 S6 step 4).
+   */
+  plain: boolean;
   /** `speakers[<index>]`. */
   entry: string;
 }
@@ -88,6 +100,8 @@ export interface MentionedName {
   name: string;
   role: string | null;
   parts: boolean;
+  /** As {@link Speaker.plain}. */
+  plain: boolean;
   /** `names[<index>]`. */
   entry: string;
 }
@@ -227,6 +241,7 @@ export function readRoles(text: string): ReadRoles {
     if (v.length > max) add(path, 'roles-too-many');
     return v.slice(0, max);
   };
+  /** A switch (`parts`, `plain`): `true` when absent. */
   const partsAt = (v: unknown, path: string): boolean => {
     if (v === undefined || v === null) return true;
     if (typeof v !== 'boolean') {
@@ -254,7 +269,7 @@ export function readRoles(text: string): ReadRoles {
     }
     const fields = isRecord(v) ? v : {};
     for (const k of Object.keys(fields)) {
-      if (!['role', 'names', 'parts'].includes(k)) add(entry, 'roles-key');
+      if (!['role', 'names', 'parts', 'plain'].includes(k)) add(entry, 'roles-key');
     }
     const names = listAt(fields['names'], `${entry}.names`, ROLE_LIMITS.spellings).flatMap(
       (n, j) => textAt(n, `${entry}.names[${j}]`, ROLE_LIMITS.nameChars, 'name-length') ?? [],
@@ -265,6 +280,7 @@ export function readRoles(text: string): ReadRoles {
       role: roleAt(fields['role'], `${entry}.role`),
       names,
       parts: partsAt(fields['parts'], `${entry}.parts`),
+      plain: partsAt(fields['plain'], `${entry}.plain`),
       entry,
     });
   });
@@ -274,7 +290,7 @@ export function readRoles(text: string): ReadRoles {
     const entry = `names[${i}]`;
     if (typeof v === 'string') {
       const name = textAt(v, entry, ROLE_LIMITS.nameChars, 'name-length');
-      if (name !== null) names.push({ name, role: null, parts: true, entry });
+      if (name !== null) names.push({ name, role: null, parts: true, plain: true, entry });
       return;
     }
     if (!isRecord(v)) {
@@ -282,12 +298,13 @@ export function readRoles(text: string): ReadRoles {
       return;
     }
     for (const k of Object.keys(v)) {
-      if (!['name', 'role', 'parts'].includes(k)) add(entry, 'roles-key');
+      if (!['name', 'role', 'parts', 'plain'].includes(k)) add(entry, 'roles-key');
     }
     const name = textAt(v['name'], `${entry}.name`, ROLE_LIMITS.nameChars, 'name-length');
     const role = roleAt(v['role'], `${entry}.role`);
     const parts = partsAt(v['parts'], `${entry}.parts`);
-    if (name !== null) names.push({ name, role, parts, entry });
+    const plain = partsAt(v['plain'], `${entry}.plain`);
+    if (name !== null) names.push({ name, role, parts, plain, entry });
   });
 
   const notSpeakers = listAt(value['notSpeakers'], 'notSpeakers', ROLE_LIMITS.notSpeakers).flatMap(
@@ -359,6 +376,9 @@ export const ROLES_HEADER = [
   '#              allein kein Name sind (ein Raum, ein Team, „Interview (Miragon)“).',
   '# names:       Personen, über die gesprochen wird: - { name: Vorname Nachname, role: Rolle }',
   '#              (role optional, sonst „[Person]“).',
+  '# plain:       false bei einem Sprecher oder unter names: die Schreibweise ohne Umlaut oder',
+  '#              Akzent („Schutz“ bei „Schütz“) ersetzt das Skript dann nur nach „Herr“,',
+  '#              „Frau“ oder neben einem anderen Teil des Namens, nicht allein.',
   '# notSpeakers: Wörter vor einem Doppelpunkt, die kein Sprecher sind (z. B. Wichtig).',
   '# mask:        weitere Wörter, die geschwärzt werden (z. B. ein Projektname).',
   '# omit:        Abschnitte, die wegfallen, je vorbereitetem Transkript: src-…: [T17]',

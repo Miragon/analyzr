@@ -5,7 +5,9 @@
  * a guide's `*.notes.yaml` below `interviews/guides/` (round 10 of the review of step 4:
  * `guide` writes them into a guide beside prepared transcripts) and `*.spec.yaml`, `*.spec.yml`,
  * `*.spec.json` below `specs/` (files or folders; anything else is refused; a spec a converter
- * run's record lists as written is the customer's export and left out, round 10): every string
+ * run's record lists as written is the customer's export and left out, round 10, the record read
+ * as `analyzr-spec` reads it in any spec folder above the spec and not counted toward
+ * {@link MAX_SCAN_FILES}, round 11): every string
  * value and key, every YAML comment, and the file's own path below its folder. Prose is matched
  * as the masker matches it; identifiers (a string or word without spaces that joins words with
  * `_`, `.`, `/`, `@`, `:` or a change of
@@ -51,6 +53,7 @@ import {
   scanRecordOf,
   type ScanRecord,
 } from '../scan-record.ts';
+import { MAX_RECORD_BYTES, RUN_RECORD_FILE, runRecordOf } from '../spec/record.ts';
 import { decodeUtf8, parseStrictYaml } from '../yaml.ts';
 
 import { SCAN_FORMAT } from './format.ts';
@@ -71,7 +74,11 @@ export { SCAN_FORMAT };
 
 /** Largest file scanned (bytes), as a spec file. */
 export const MAX_SCAN_BYTES = 2 * 1024 * 1024;
-/** Most files one scan reads. */
+/**
+ * Most files one scan reads: the specs a converter run's record lists as written are left out of
+ * the count (round 11 of the review of step 4, R10-SCAN-500-CONVERTER), so a run of more specs
+ * scans as its spec folder (each is still read once for its sha256).
+ */
 export const MAX_SCAN_FILES = 500;
 
 /** The folders scanned and the files read there. */
@@ -200,19 +207,77 @@ interface ScanFile {
  * walks into each distinct folder (the pinned walk from the workspace, depth lookups each) and
  * targets in folders of distinct deep chains, each resolved on its own; {@link MAX_SCAN_FILES}
  * bounds their number.
+ *
+ * Round 11 (R10-SCAN-500-CONVERTER, R10-SCAN-NESTED-RECORD): the run records of the spec folders
+ * on the way are read first, as `analyzr-spec` reads them (`../spec/record.ts` `runRecordOf`: a
+ * record at a spec folder's root lists specs by their path below it), each folder's once: those
+ * of the folders above a target (from `specs/` itself down) before the target, the one of a
+ * folder the walk enters from its listing before its files; so `recorded` (a spec's path below
+ * the workspace → the sha256s recorded for it) holds every record that may list a file when the
+ * file is listed, and only the other files count toward {@link MAX_SCAN_FILES} (`counted`).
  */
-async function filesOf(workspace: string, targets: readonly string[]): Promise<ScanFile[]> {
+async function filesOf(
+  workspace: string,
+  targets: readonly string[],
+): Promise<{
+  files: ScanFile[];
+  recorded: ReadonlyMap<string, ReadonlySet<string>>;
+  counted: number;
+}> {
   const out = new Map<string, ScanFile>();
+  const recorded = new Map<string, Set<string>>();
+  /** The spec folders (`/`-joined) whose record was looked for. */
+  const looked = new Set<string>();
+  let counted = 0;
   const add = (segments: readonly string[], root: readonly string[]) => {
     const rel = segments.join('/');
+    if (out.has(rel)) return;
     out.set(rel, {
       folder: segments.slice(0, -1),
       name: segments.at(-1) as string,
       rel,
       below: segments.slice(root.length).join('/'),
     });
-    if (out.size > MAX_SCAN_FILES) {
-      throw new Refusal('too-large', `more than ${MAX_SCAN_FILES} files to scan at once`);
+    if (!recorded.has(rel) && ++counted > MAX_SCAN_FILES) throw tooManyFiles();
+  };
+  /** The specs the record `bytes` of the spec folder `folder` lists, into `recorded`. */
+  const takeRecord = (folder: readonly string[], bytes: Uint8Array) => {
+    // (one the checks cannot read lists nothing: its specs are scanned as the agent's, and the
+    // bundle refuses the folder)
+    const record = runRecordOf(bytes);
+    if (typeof record === 'string') return;
+    const prefix = folder.join('/');
+    for (const spec of record.specs) {
+      const rel = `${prefix}/${spec.file}`;
+      const shas = recorded.get(rel) ?? new Set<string>();
+      shas.add(spec.sha256);
+      recorded.set(rel, shas);
+    }
+  };
+  /** The record of a spec folder above a target, once (a cheap look first; the read pinned). */
+  const recordAbove = async (folder: readonly string[]) => {
+    const key = folder.join('/');
+    if (looked.has(key)) return;
+    looked.add(key);
+    if (lstatOrUndefined(path.join(workspace, ...folder, RUN_RECORD_FILE))?.isFile() !== true) {
+      return;
+    }
+    try {
+      takeRecord(
+        folder,
+        (
+          await readOwnFile(
+            workspace,
+            folder,
+            RUN_RECORD_FILE,
+            MAX_RECORD_BYTES,
+            `${key}/${RUN_RECORD_FILE}`,
+            false,
+          )
+        ).bytes,
+      );
+    } catch (err) {
+      if (!(err instanceof Refusal)) throw err;
     }
   };
   const outside = () =>
@@ -274,6 +339,12 @@ async function filesOf(workspace: string, targets: readonly string[]): Promise<S
     const below = folder.below;
     const segments = below === null || base === '' ? null : [...below, base];
     if (segments === null || !root.folder.every((s, i) => segments[i] === s)) throw linked();
+    // the run records of the spec folders above it, from `specs/` itself (round 11)
+    if (root.folder[0] === 'specs') {
+      for (let k = root.folder.length; k < segments.length; k++) {
+        await recordAbove(segments.slice(0, k));
+      }
+    }
     const name = segments.at(-1) as string;
     if (folder.stats === undefined) {
       // (every target in this folder, looked up in one walk)
@@ -297,11 +368,32 @@ async function filesOf(workspace: string, targets: readonly string[]): Promise<S
     }
     if (!stat.isDirectory()) throw outside();
     // (links and hidden entries inside a scanned folder are left out)
+    const records = root.folder[0] === 'specs';
     const walk = async (folder: string[]): Promise<void> => {
-      const entries: Dirent[] =
-        (await inFolder(workspace, folder, false, () => readdir('.', { withFileTypes: true }))) ??
-        [];
-      for (const e of entries) {
+      const key = folder.join('/');
+      const listed = await inFolder(workspace, folder, false, async () => {
+        const entries: Dirent[] = await readdir('.', { withFileTypes: true });
+        // a spec folder's run record, read before its specs are listed (round 11)
+        if (!records || looked.has(key)) return { entries, record: null };
+        looked.add(key);
+        if (!entries.some((e) => e.isFile() && e.name === RUN_RECORD_FILE)) {
+          return { entries, record: null };
+        }
+        try {
+          const read = await readHere(
+            RUN_RECORD_FILE,
+            MAX_RECORD_BYTES,
+            `${key}/${RUN_RECORD_FILE}`,
+            false,
+          );
+          return { entries, record: read.bytes };
+        } catch (err) {
+          if (err instanceof Refusal) return { entries, record: null };
+          throw err;
+        }
+      });
+      if (listed?.record != null) takeRecord(folder, listed.record);
+      for (const e of listed?.entries ?? []) {
         if (e.name.startsWith('.')) continue;
         if (e.isDirectory()) await walk([...folder, e.name]);
         else if (e.isFile() && root.file.test(e.name)) add([...folder, e.name], root.folder);
@@ -310,8 +402,12 @@ async function filesOf(workspace: string, targets: readonly string[]): Promise<S
     await walk(segments);
   }
   const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  return [...out.values()].sort((a, b) => compare(a.rel, b.rel));
+  return { files: [...out.values()].sort((a, b) => compare(a.rel, b.rel)), recorded, counted };
 }
+
+/** The refusal of a scan of more than {@link MAX_SCAN_FILES} files. */
+const tooManyFiles = (): Refusal =>
+  new Refusal('too-large', `more than ${MAX_SCAN_FILES} files to scan at once`);
 
 /** The lstat of an absolute path, `undefined` when it cannot be looked up. */
 function lstatOrUndefined(absolute: string): Stats | undefined {
@@ -333,9 +429,10 @@ export async function runScan(
 ): Promise<ScanResult> {
   const files: ScanResult['files'] = [];
   const findings: Finding[] = [];
-  const list = await filesOf(workspace, targets);
-  // the specs a converter run wrote, as the run record of their spec folder lists them (round 10)
-  const converted = await convertedSpecs(workspace, list);
+  // the specs a converter run wrote, as the run records of their spec folders list them (round 10;
+  // round 11: every spec folder above them, the files counted without them)
+  const { files: list, recorded, counted } = await filesOf(workspace, targets);
+  let scanned = counted;
   /** Per guide's record a facts file names: the ids of the questions the facts answer (round 9). */
   const guides = new Map<string, Set<string>>();
   /** The folders below `specs/` of the spec files, and each folder above them (round 9). */
@@ -355,8 +452,13 @@ export async function runScan(
           for (let k = 2; k <= file.folder.length; k++)
             marks.add(specFolderMark(file.folder.slice(0, k)));
           // a converter's spec as its run wrote it: the customer's export, which the bundle
-          // writes as the run record says (never listed: no check may take it as scanned)
-          if (converted.has(`${file.rel}\u0000${read.sha256}`)) continue;
+          // writes as the run record says (never listed: no check may take it as scanned); one
+          // changed since is the agent's and counts (round 11)
+          const shas = recorded.get(file.rel);
+          if (shas !== undefined) {
+            if (shas.has(read.sha256)) continue;
+            if (++scanned > MAX_SCAN_FILES) throw tooManyFiles();
+          }
         }
         const value = scanFile(file, read, holds, files, findings);
         if (file.folder[0] === INTERVIEWS && file.folder[1] === 'facts')
@@ -391,64 +493,6 @@ export async function runScan(
   }
   if (marks.size > 0) await scanKeymap(workspace, marks, holds, files, findings);
   return { files, findings };
-}
-
-/** A converter run's record in its spec folder (`../spec/record.ts`), and the most of it read. */
-const RUN_RECORD_FILE = 'analyzr-specs.json';
-const RUN_RECORD_FORMAT = 'analyzr-specs/1';
-const MAX_RUN_RECORD_BYTES = 16 * 1024 * 1024;
-const SHA256 = /^[0-9a-f]{64}$/u;
-
-/**
- * The spec files of `list` a converter run wrote (round 10 of the review of step 4,
- * R9-CONVERTER-KEYS-SYSTEM), as `<path>\u0000<sha256>`: the entries of the run record
- * `analyzr-specs.json` in each spec folder right below `specs/` (where `analyzr-convert` writes
- * one, and the folder the bundle plans). The bundle writes such a spec as the customer's export,
- * unchecked, so the scan leaves it out too: neither read nor listed, so its file is never taken as
- * scanned; the folder's key map system is scanned all the same. The record is read once per
- * folder; one the scan cannot read (none, a link, no JSON, another format) lists nothing, and its
- * specs are scanned as the agent's. The bundle checks the record against the converter's copy.
- */
-async function convertedSpecs(workspace: string, list: readonly ScanFile[]): Promise<Set<string>> {
-  const out = new Set<string>();
-  const folders = new Set<string>();
-  for (const f of list) {
-    if (f.folder[0] !== INTERVIEWS && f.folder.length >= 2) folders.add(f.folder[1] as string);
-  }
-  for (const folder of [...folders].sort()) {
-    let bytes: Uint8Array;
-    try {
-      bytes = (
-        await readOwnFile(
-          workspace,
-          ['specs', folder],
-          RUN_RECORD_FILE,
-          MAX_RUN_RECORD_BYTES,
-          RUN_RECORD_FILE,
-          false,
-        )
-      ).bytes;
-    } catch (err) {
-      if (err instanceof Refusal) continue;
-      throw err;
-    }
-    let value: unknown;
-    try {
-      value = JSON.parse(decodeUtf8(bytes) ?? '');
-    } catch {
-      continue;
-    }
-    const v = value as { format?: unknown; specs?: unknown } | null;
-    if (v === null || typeof v !== 'object' || v.format !== RUN_RECORD_FORMAT) continue;
-    if (!Array.isArray(v.specs)) continue;
-    for (const e of v.specs as unknown[]) {
-      const entry = e as { file?: unknown; sha256?: unknown } | null;
-      if (typeof entry?.file !== 'string' || typeof entry.sha256 !== 'string') continue;
-      if (!SHA256.test(entry.sha256)) continue;
-      out.add(`specs/${folder}/${entry.file}\u0000${entry.sha256}`);
-    }
-  }
-  return out;
 }
 
 /** The mark `analyzr-spec plan --write` writes as a system's `lastExport` for a spec folder. */

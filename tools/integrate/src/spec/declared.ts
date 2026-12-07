@@ -13,6 +13,12 @@
 /** Control characters and lone UTF-16 surrogates, which analyzr's store cannot hold. */
 export const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
 
+/**
+ * Longest `derived.llmModel` (as the manifest's). Here, so the run record's reader
+ * (`record.ts`) needs no validator (round 11 of the review of M6 S6 step 4).
+ */
+export const MAX_LLM_MODEL_LENGTH = 120;
+
 /** Longest tool id a manifest declares. */
 export const MAX_EXTERNAL_ID_LENGTH = 255;
 /** Longest link a manifest declares. */

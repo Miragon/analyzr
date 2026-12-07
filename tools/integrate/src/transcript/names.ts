@@ -46,9 +46,13 @@
  * name stands right after an article or a determiner („Der Schutz der Ware“, „der Graf“:
  * `plainNounAt`), and always in a strong name position (`plainStrong`: after a title such as
  * „Herr“ or „Dr.“, or next to a word of the same entry: „Herr Schutz“, „Kai Bar“); a word so kept
- * gives its entry `part-common` (P1); the exact key masks as before. `scan` keeps both keys
- * everywhere and reads parts in lower case too unless they are common words (`lowerParts`,
- * `labels.ts` `isCommonWord`), and
+ * gives its entry `part-common` (P1); the exact key masks as before. Round 11
+ * (R10-PREP-COMMON-PLAIN, R10-PREP-PLAIN-OVERMASK-SILENT): the ordinary word is read as written,
+ * by its exact key only (`labels.ts` `isCommonSpelling`: „Schon“, never „Frohlich“ for
+ * „fröhlich“); every such word replaced outside a strong position gives its entry `plain-masked`
+ * ({@link TermIndex.plainMasked}), and an entry with `plain: false` keeps its words there
+ * (`part-common`), so no word is lost silently. `scan` keeps both keys everywhere and reads parts
+ * in lower case too unless they are common words (`lowerParts`, `labels.ts` `isCommonWord`), and
  * {@link SpelledNames} reads a name across any run of non-letters, hyphenated before a break or
  * spaced letter by letter („Muster- mann“, „Muster*mann“, „M u s t e r m a n n“). `aa` folds as
  * `a` beside the umlauts' spellings (`../alphabet.ts`), so „Aangstrom“ is „Ångström“.
@@ -61,6 +65,7 @@ import {
   allCaps,
   cleanLabel,
   GENERIC_WORDS,
+  isCommonSpelling,
   isCommonWord,
   isFunctionWord,
   isOneWordName,
@@ -108,6 +113,12 @@ export interface Term {
    * „Schön“): `scan` matches it with a capital only, as `prep` does every part (round 9).
    */
   common: boolean;
+  /**
+   * Whether `prep` replaces a match of this term of one word by `plainKey` alone outside a strong
+   * name position (round 11 of the review of step 4): `false` when every entry it comes from says
+   * `plain: false` (`roles.ts`), so a word several entries share keeps the safe side.
+   */
+  plainAnywhere: boolean;
   /** Characters, for the longest-first order. */
   length: number;
 }
@@ -124,8 +135,14 @@ export const roleToken = (role: string | null): string =>
 /** Separators between two words that join one name („Hans-Peter“, „Hans Peter“). */
 const LIGHT = /^[\s\-‐‑–—]+$/u;
 
-/** A full term from `text`, or `null` when it holds no word. */
-function fullTerm(text: string, token: string, kind: TermKind, entry: string): Term | null {
+/** A full term from `text`, or `null` when it holds no word (`plain`: its entry's `plain`). */
+function fullTerm(
+  text: string,
+  token: string,
+  kind: TermKind,
+  entry: string,
+  plain = true,
+): Term | null {
   const words = wordsOf(text);
   if (words.length === 0) return null;
   const gaps = words.slice(1).map((w, i) => {
@@ -145,6 +162,7 @@ function fullTerm(text: string, token: string, kind: TermKind, entry: string): T
     part: false,
     given: false,
     common: false,
+    plainAnywhere: plain,
     length: text.length,
   };
 }
@@ -153,7 +171,13 @@ function fullTerm(text: string, token: string, kind: TermKind, entry: string): T
 const signature = (t: Term): string =>
   [t.mode, t.tail, t.words.join('\u0000'), t.gaps.join('\u0000')].join('\u0001');
 
-const partTerm = (part: string, given: boolean, token: string, entry: string): Term => ({
+const partTerm = (
+  part: string,
+  given: boolean,
+  token: string,
+  entry: string,
+  plain: boolean,
+): Term => ({
   words: [nameKey(part)],
   plain: [plainKey(part)],
   gaps: [],
@@ -165,6 +189,7 @@ const partTerm = (part: string, given: boolean, token: string, entry: string): T
   part: true,
   given,
   common: isCommonWord(part),
+  plainAnywhere: plain,
   length: part.length,
 });
 
@@ -207,25 +232,32 @@ export function buildTerms(roles: Roles, text = ''): { terms: Term[]; warnings: 
     terms.push(t);
     seen.add(signature(t));
   };
-  const full = (form: string, token: string, entry: string) => {
-    const t = fullTerm(form, token, 'names', entry);
+  const full = (form: string, token: string, entry: string, plain: boolean) => {
+    const t = fullTerm(form, token, 'names', entry, plain);
     if (t !== null && !seen.has(signature(t))) push(t);
   };
   /** Single words written as names (a spelling, an entry): a part equal to one of them yields. */
   const explicitWords = new Set<string>();
-  const parts: { part: string; given: boolean; token: string; entry: string }[] = [];
+  const parts: { part: string; given: boolean; token: string; entry: string; plain: boolean }[] =
+    [];
   /** The full terms, parts and warnings of one entry's label or name; its names. */
-  const nameEntry = (name: string, token: string, entry: string, withParts: boolean) => {
+  const nameEntry = (
+    name: string,
+    token: string,
+    entry: string,
+    withParts: boolean,
+    plain: boolean,
+  ) => {
     const found = labelNames(name, roleWords);
     // its names as people say them: „Erika Mustermann“ of „Erika Mustermann (Nordwind Handel
     // GmbH)“, of „Mustermann, Erika“ and of „Gast (Erika Mustermann)“
     for (const n of found.names) {
       for (const form of new Set([n.text, n.spoken])) {
-        if (wordsOf(form).length >= 2) full(form, token, entry);
+        if (wordsOf(form).length >= 2) full(form, token, entry, plain);
       }
     }
     if (withParts) {
-      for (const p of found.parts) parts.push({ ...p, token, entry });
+      for (const p of found.parts) parts.push({ ...p, token, entry, plain });
       if (found.short) warn('part-short', entry);
       if (found.unclear) warn('label-name-unclear', entry);
     }
@@ -237,8 +269,8 @@ export function buildTerms(roles: Roles, text = ''): { terms: Term[]; warnings: 
     const words = wordsOf(s.label);
     if (words.length > 1) {
       // the label as written, and its names
-      full(s.label, token, s.entry);
-      const found = nameEntry(s.label, token, s.entry, s.parts);
+      full(s.label, token, s.entry, s.plain);
+      const found = nameEntry(s.label, token, s.entry, s.parts, s.plain);
       // the person's name of one word („Lager (Nordwind)“, a room) may be a noun: worth a look
       if (s.parts && found.parts.length > 0 && wordsOf(found.names[0]?.text ?? '').length === 1) {
         warn('part-common', s.entry);
@@ -250,7 +282,7 @@ export function buildTerms(roles: Roles, text = ''): { terms: Term[]; warnings: 
       // (or when listed under names), and worth a look too
       const word = words[0]?.value ?? '';
       if (isOneWordName(word)) {
-        parts.push({ part: word, given: true, token, entry: s.entry });
+        parts.push({ part: word, given: true, token, entry: s.entry, plain: s.plain });
         warn('part-common', s.entry);
       } else if (isPlace(word)) {
         warn('label-name-unclear', s.entry);
@@ -260,33 +292,35 @@ export function buildTerms(roles: Roles, text = ''): { terms: Term[]; warnings: 
     // `parts: false` (a label that holds its role's word lists its person here: „Erika“ alone
     // is replaced then)
     for (const n of s.names) {
-      const t = fullTerm(n, token, 'names', s.entry);
+      const t = fullTerm(n, token, 'names', s.entry, s.plain);
       if (t === null) continue;
       push(t);
       if (t.words.length === 1) explicitWords.add(t.words[0] as string);
-      else nameEntry(n, token, s.entry, true);
+      else nameEntry(n, token, s.entry, true, s.plain);
     }
   }
   for (const n of roles.names) {
     const token = roleToken(n.role);
-    const t = fullTerm(n.name, token, 'names', n.entry);
+    const t = fullTerm(n.name, token, 'names', n.entry, n.plain);
     if (t === null) continue;
     push(t);
     if (t.words.length === 1) explicitWords.add(t.words[0] as string);
-    else nameEntry(n.name, token, n.entry, n.parts);
+    else nameEntry(n.name, token, n.entry, n.parts, n.plain);
   }
 
   // parts: one term per word; a word of several roles is „[Person]“
   const byWord = new Map<string, Term>();
-  for (const { part, given, token, entry } of parts) {
+  for (const { part, given, token, entry, plain } of parts) {
     const key = nameKey(part);
     if (explicitWords.has(key)) continue;
     const known = byWord.get(key);
     if (known === undefined) {
-      byWord.set(key, partTerm(part, given, token, entry));
+      byWord.set(key, partTerm(part, given, token, entry, plain));
       continue;
     }
     known.given ||= given;
+    // (kept by its plain spelling only when every entry that shares it says `plain: false`)
+    known.plainAnywhere ||= plain;
     if (!known.entries.includes(entry)) known.entries.push(entry);
     if (known.token !== token) {
       known.token = '[Person]';
@@ -791,7 +825,12 @@ export interface TermIndexOptions {
    * ordinary German word (`labels.ts` `isCommonWord`: „Schon“, „Bar“) or stands in a noun position
    * ({@link plainNounAt}: „Der Schutz“, „der Graf“), and in a strong name position
    * ({@link TermIndex.strongAt}: „Herr Schutz“, „Kai Bar“) always; each word so kept names its
-   * entries in {@link TermIndex.plainKept}. By `nameKey` it matches as before.
+   * entries in {@link TermIndex.plainKept}. By `nameKey` it matches as before. Round 11
+   * (R10-PREP-COMMON-PLAIN, R10-PREP-PLAIN-OVERMASK-SILENT): the ordinary word is the word as
+   * written (`labels.ts` `isCommonSpelling`, by its exact key: „Schon“, not „Frohlich“); a term
+   * whose entries all say `plain: false` (`Term.plainAnywhere`) keeps the word outside a strong
+   * position too; each word replaced by `plainKey` alone outside a strong position names its
+   * entries in {@link TermIndex.plainMasked}.
    */
   plainStrong?: boolean;
   /**
@@ -818,6 +857,12 @@ export class TermIndex {
    * `prep`'s warning `part-common`; never the word.
    */
   readonly plainKept = new Set<string>();
+  /**
+   * With `plainStrong`: the entries of the terms a word matched by `plainKey` only and was
+   * replaced for outside a strong name position (round 11, R10-PREP-PLAIN-OVERMASK-SILENT), over
+   * every call of {@link find}, for `prep`'s warning `plain-masked`; never the word.
+   */
+  readonly plainMasked = new Set<string>();
 
   constructor(terms: readonly Term[], options: TermIndexOptions = {}) {
     this.terms = terms;
@@ -851,6 +896,8 @@ export class TermIndex {
     const candidates: Found[] = [];
     /** Words kept by `plainKey` only (round 10): their entries count unless a term takes the word. */
     const kept: Found[] = [];
+    /** The candidates replaced by `plainKey` alone outside a strong position (round 11). */
+    const plainOnly = new Set<Found>();
     words.forEach((w, i) => {
       const own = nameKeyOf(w.value);
       const plain = plainKeyOf(w.value);
@@ -870,17 +917,23 @@ export class TermIndex {
           if (match === null) continue;
           if (t.part && nounAt(t, text, words, i)) continue;
           if (t.part && abbreviationAt(text, words, i)) continue;
+          const found: Found = { start: w.start, end: match.end, term: t };
           if (
             this.plainStrong &&
             match.plainOnly &&
             t.words.length === 1 &&
-            (isCommonWord(w.value) || plainNounAt(t, text, words, i)) &&
             !this.strongAt(t, text, words, i)
           ) {
-            kept.push({ start: w.start, end: match.end, term: t });
-            continue;
+            // an ordinary word as written, a noun after an article, or an entry whose plain
+            // spellings stand alone (`plain: false`): kept, `part-common`; else replaced,
+            // `plain-masked` (round 11)
+            if (isCommonSpelling(w.value) || plainNounAt(t, text, words, i) || !t.plainAnywhere) {
+              kept.push(found);
+              continue;
+            }
+            plainOnly.add(found);
           }
-          candidates.push({ start: w.start, end: match.end, term: t });
+          candidates.push(found);
         }
       }
     });
@@ -897,6 +950,7 @@ export class TermIndex {
       if (!free(c.start, c.end) || taken.subarray(c.start, c.end).includes(1)) continue;
       taken.fill(1, c.start, c.end);
       out.push(c);
+      if (plainOnly.has(c)) for (const e of c.term.entries) this.plainMasked.add(e);
     }
     for (const k of kept) {
       if (!free(k.start, k.end) || taken.subarray(k.start, k.end).includes(1)) continue;
@@ -1083,6 +1137,8 @@ const DASH_RUN =
 const LETTER_RUN = /[\p{L}\p{M}]+/gu;
 /** Most characters between two single letters that letter spacing puts there („M u s“, „M - u“). */
 const SPACING_CHARS = 3;
+/** A run of one letter, with the combining marks around it (round 11, R10-SPELLED-SPACED-MARKS). */
+const ONE_LETTER = /^\p{M}*\p{L}\p{M}*$/u;
 
 /**
  * The terms of a role file read across the separators a writer puts into a word (round 9 of the
@@ -1094,11 +1150,13 @@ const SPACING_CHARS = 3;
  * blanks with a hyphen or dash in it (a word hyphenated before a line break or a space,
  * „Muster-\nmann“, „Muster- mann“), or, between two runs of one letter each, up to
  * {@link SPACING_CHARS} characters of any kind (letter spacing: „M u s t e r m a n n“,
- * „M-u-s-t-e-r-m-a-n-n“). A name part matches written with a capital only when it is an ordinary
- * German word (`Term.common`), else in any case, as `scan`'s prose (`TermIndexOptions`
- * `lowerParts`); a term of one run is the prose matcher's ({@link TermIndex.find}), with its
- * rules for nouns and „Max.“. Boolean; linear in the text for a role file: from each run the walk
- * follows a trie, at most the longest term's letters.
+ * „M-u-s-t-e-r-m-a-n-n“), counted between the runs of lone marks the separator holds, and a
+ * letter with its combining marks one letter (round 11, R10-SPELLED-SPACED-MARKS:
+ * „M  \u0301  u  \u0301  s …“, „M\u0301  u\u0301  s\u0301 …“). A name part matches written with a
+ * capital only when it is an ordinary German word (`Term.common`), else in any case, as `scan`'s
+ * prose (`TermIndexOptions` `lowerParts`); a term of one run is the prose matcher's
+ * ({@link TermIndex.find}), with its rules for nouns and „Max.“. Boolean; linear in the text for
+ * a role file: from each run the walk follows a trie, at most the longest term's letters.
  */
 export class SpelledNames {
   private readonly byKey: SpellNode = { next: new Map(), terms: [] };
@@ -1130,23 +1188,35 @@ export class SpelledNames {
   /** Whether `text` (prose) holds a term spelled across two or more of its runs. */
   holds(text: string): boolean {
     if (this.byKey.next.size === 0) return false;
-    const runs: { start: number; end: number; value: string }[] = [];
+    /** The letter runs; `spacing`: the widest piece of the separator before it (between marks). */
+    const runs: { start: number; end: number; value: string; spacing: number }[] = [];
+    // (the end of the last run, a skipped one too, and the widest piece since the last kept one)
+    let from = 0;
+    let widest = 0;
     for (const m of text.matchAll(LETTER_RUN)) {
+      const end = m.index + m[0].length;
       // a run whose keys are empty (a combining mark after no letter, „*\u0301“) is part of the
       // separator: walked as a run it would join on without a letter, from every start (round 10,
-      // R9-SPELLED-QUADRATIC)
-      if (nameKeyOf(m[0]) === '' && plainKeyOf(m[0]) === '') continue;
-      runs.push({ start: m.index, end: m.index + m[0].length, value: m[0] });
+      // R9-SPELLED-QUADRATIC); the letter spacing is counted between such runs, as it was while
+      // they were runs of their own (round 11, R10-SPELLED-SPACED-MARKS: „M  \u0301  u“)
+      if (nameKeyOf(m[0]) === '' && plainKeyOf(m[0]) === '') {
+        widest = Math.max(widest, m.index - from);
+        from = end;
+        continue;
+      }
+      runs.push({ start: m.index, end, value: m[0], spacing: Math.max(widest, m.index - from) });
+      from = end;
+      widest = 0;
     }
     // (per gap after run i: whether a reader reads the word on across it)
     const joins = new Uint8Array(runs.length);
     for (let i = 0; i + 1 < runs.length; i++) {
       const a = runs[i] as { end: number; value: string };
-      const b = runs[i + 1] as { start: number; value: string };
+      const b = runs[i + 1] as { start: number; value: string; spacing: number };
       const sep = text.slice(a.end, b.start);
-      const single = [...a.value].length === 1 && [...b.value].length === 1;
+      const single = ONE_LETTER.test(a.value) && ONE_LETTER.test(b.value);
       joins[i] =
-        !/\s/u.test(sep) || DASH_RUN.test(sep) || (single && sep.length <= SPACING_CHARS) ? 1 : 0;
+        !/\s/u.test(sep) || DASH_RUN.test(sep) || (single && b.spacing <= SPACING_CHARS) ? 1 : 0;
     }
     const keys = runs.map((r) => nameKeyOf(r.value));
     const plains = runs.map((r) => plainKeyOf(r.value));

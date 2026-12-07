@@ -117,8 +117,11 @@ name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` 
   editing there. What counts is that the agent's one Read of the canary is refused.
 - `prep '<workspace>/transcripts/<file>'` makes the speakers the roles of `transcripts/roles.yaml`
   (the consultant fills them in; a speaker without a role stops it), replaces the names listed
-  there (written without their umlauts or accents too, unless such a word is an ordinary word or
-  stands right after an article, „der Mader“: the warning `part-common` names its entry),
+  there (written without their umlauts or accents too, unless the word as written is an
+  ordinary word or stands right after an article, „der Mader“: the warning `part-common` names
+  its entry; where it replaced such a spelling that may be an ordinary word, „Schutz“ for
+  „Schütz“, the warning `plain-masked` names its entry, and `plain: false` at the entry replaces
+  it only after a title or next to another part of the name),
   address titles, e-mail addresses, phone numbers, IBANs, street addresses and long
   numbers, leaves out the segments the role file omits, and writes `interviews/<sourceId>/`:
   `transcript.md` (first line `<!-- analyzr-transcript/1 · <sourceId> · <n> Abschnitte -->`, a
@@ -128,7 +131,8 @@ name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` 
   to an evaluation with an AI assistant).
 - `scan` looks for the role file's names in a facts file, a guide's notes file or a spec folder
   (values, keys, comments, the path; a name also across any non-letters, spaced letter by letter
-  or in lower case; the specs a converter run's record lists are the export's and left out) and,
+  or in lower case; the specs a converter run's record lists are the export's, left out and not
+  counted toward its 500 files) and,
   when clean, records the file's current sha256 in
   `interviews/scans/<12 hex>.scan.json`, with the role file it scanned against. With a facts
   or notes file it also scans the project's name in `analyzr-workspace.json`, with a facts file

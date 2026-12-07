@@ -19,13 +19,11 @@ import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 
-import { MAX_SYSTEM_VERSION_CHARS } from '../bundle.ts';
-import { tidyDeclared } from '../declared.ts';
+import { MAX_SYSTEM_VERSION_CHARS, tidyDeclared } from '../declared.ts';
 
-import { UNSTORABLE } from './declared.ts';
+import { MAX_LLM_MODEL_LENGTH, UNSTORABLE } from './declared.ts';
 import type { SpecLoss } from './render.ts';
 import type { ChildReads } from './sandbox.ts';
-import { MAX_LLM_MODEL_LENGTH } from './validate.ts';
 
 /** The record's name in a spec folder. */
 export const RUN_RECORD_FILE = 'analyzr-specs.json';
@@ -305,6 +303,26 @@ export function readRunRecord(value: unknown): RunRecord | string {
     symlinksSkipped: whole(own(value, 'symlinksSkipped')),
     hiddenSkipped: whole(own(value, 'hiddenSkipped')),
   };
+}
+
+/**
+ * The run record of a spec folder from the bytes of its {@link RUN_RECORD_FILE} (UTF-8 JSON,
+ * checked by {@link readRunRecord}), or why it cannot be read. The one record lookup: a spec
+ * folder's record lies at its root and lists each spec a converter wrote by its path below that
+ * folder (`file`) with its sha256; `analyzr-spec plan` and `bundle` read the folder they are
+ * given through it (`bundle.ts` `scanSpecs`), and `transcript-prep scan` reads every spec folder
+ * above a scanned spec through it (round 11 of the review of M6 S6 step 4,
+ * R10-SCAN-NESTED-RECORD: `../transcript/scan.ts`), so the scan and the bundle agree on which
+ * specs a run wrote, `--out specs/2026/2026-10-27-nested` included.
+ */
+export function runRecordOf(bytes: Uint8Array): RunRecord | string {
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return 'not valid JSON in UTF-8';
+  }
+  return readRunRecord(value);
 }
 
 /** The sha256 of a regular file's bytes, read without following a link, at most `max` bytes. */

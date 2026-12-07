@@ -267,6 +267,22 @@ export function isCommonWord(word: string): boolean {
   return commonWords.has(nameKey(word)) || commonWords.has(plainKey(word));
 }
 
+/** {@link COMMON_WORD_LIST} by the exact key of each word ({@link nameKey}) only. */
+let commonSpellings: ReadonlySet<string> | null = null;
+
+/**
+ * Whether `word` as written is an ordinary German word of {@link COMMON_WORD_LIST}: its exact key
+ * ({@link nameKey}) is a listed word's, never by a listed word's plain spelling (round 11 of the
+ * review of M6 S6 step 4, R10-PREP-COMMON-PLAIN): „Schon“, „Bar“; not „Frohlich“, „Durr“, „Bose“,
+ * „Grun“, „Kuhn“, „Hubsch“, „Suss“, which are no German words, only the plain spellings of
+ * „fröhlich“, „dürr“, „böse“ …. `prep` keeps a word that matches a name by `plainKey` alone when
+ * this holds (`names.ts` `TermIndex`, option `plainStrong`, and `mask.ts` `emailNames`).
+ */
+export function isCommonSpelling(word: string): boolean {
+  commonSpellings ??= new Set(COMMON_WORD_LIST.map((w) => nameKey(w)));
+  return commonSpellings.has(nameKey(word));
+}
+
 /** Name particles: never a name part on their own (`von`, `van`, `de` …). */
 export const PARTICLES: readonly string[] = [
   'von',

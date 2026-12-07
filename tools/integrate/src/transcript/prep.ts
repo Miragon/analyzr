@@ -569,6 +569,10 @@ export function prepare(input: PrepInput): PrepOutcome {
       warnings.push({ code: 'part-common', entry });
     }
   }
+  // a name written without its diacritics replaced where it may be an ordinary word („Ohne
+  // [Lager] geht da nichts“ for a listed „Schütz“): its entry is named, never the word, and
+  // `plain: false` on it keeps such words (round 11, R10-PREP-PLAIN-OVERMASK-SILENT)
+  for (const entry of masker.plainMasked()) warnings.push({ code: 'plain-masked', entry });
   const masked = noCounts();
   const byEntry = new Map<string, number>();
   for (const s of segments) {

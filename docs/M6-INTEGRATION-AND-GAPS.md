@@ -7580,7 +7580,8 @@ the end.
   - contact data split across fields a reader does not read in a row (two notes, two processes);
   - a name part that is a common German word, written in lower case („klein“, „lang“, „max“);
   - mixed obfuscation inside a name („Mu s ter“, „Mus-ter mann“: a space and another separator
-    mixed inside one word, or letters spaced by more than three characters);
+    mixed inside one word, or letters spaced by more than three characters, counted between the
+    lone marks of the separator since round 11);
   - a run of 8 words whose stream holds fewer than 8 characters (single letters or digits);
   - a word split by a space alone („Zweier teams“) is two words for the scan's names (the excerpt
     check reads it joined);
@@ -7599,11 +7600,20 @@ the end.
     steps' fixed numbering puts a digit between them in the stream (R9-SHEET-STEP-DIGITS);
   - (round 10) uncommon e-mail disguises (`/at/`, `|at|`, `*at*`, ` bei `, `(Klammeraffe)`, a
     middle dot as the domain's dot); the common ones are read (R9-EMAIL-RARE-WRAPPERS);
-  - (round 10) in `prep`, a listed name written without its umlaut or accent stays where it is an
-    ordinary German word („Schon“, „Bar“) or, no given name, right after an article or a
-    determiner („der Mader“, „die Muller-Halle“): `prep.json` names its entry as `part-common`
-    and the scan still finds it in the agent's text; without an article such a noun is replaced
-    („[Fuhrpark] und Gräfin“ for „Graf und Gräfin“);
+  - (round 10, as round 11 left it) in `prep`, a listed name written without its umlaut or
+    accent stays where it is, as written, an ordinary German word („Schon“, „Bar“; „Frohlich“,
+    „Kuhn“ are replaced) or, no given name, right after an article or a determiner („der Mader“,
+    „die Muller-Halle“): `prep.json` names its entry as `part-common` and the scan still finds it
+    in the agent's text; without an article such a noun is replaced („[Fuhrpark] und Gräfin“ for
+    „Graf und Gräfin“, „Ohne [Disposition] geht da nichts“ for „Schütz“), and `prep.json` names
+    its entry as `plain-masked`; `plain: false` on a speaker or a name keeps such words standing
+    alone;
+  - (round 11) a `mask` word of one word written without its diacritics is replaced likewise
+    (`plain-masked` names `mask[<i>]`) but takes no `plain: false` (a `mask` word is a string):
+    the consultant reads the prepared transcript before the agent does;
+  - (round 11) the scan still reads and hashes every spec a run record lists, as the bundle does,
+    and counts only the others toward its 500 files: a run writes at most 10,000 models
+    (`MAX_MODELS`), a forged record is the limit above;
   - (round 10) a run record or a converter's copy forged outside the `Edit` and `Write` tools (a
     Bash command the consultant approves), or a converter whose code builds a transcript's text
     at run time, passes as the export's output: guarded by the deny rules of interview-facts
@@ -7661,6 +7671,67 @@ remains is the limits above.
   name without its diacritics after an article), integrate-landscape's `transcript-leak`
   paragraph (a converter's folder's keys), `reference/interviews.md`; `RELEASES['0.1.7']` moves,
   no output pin moves.
+
+**Round 11 of the review** (commits "fix(integrate): S6 step 4 review round 11" and
+"chore(integrate): plugin 0.1.7 after review round 11", still 0.1.7; 10 new tests, 8 of them
+failing on the round-10 code `01d4282` (each regression test, and the 2 MB pin of `prep` for want
+of `plain: false`), the two pins passing there (the words kept as written with „Muller hat
+angerufen“ replaced, 2 MB of spaced marks); integrate 1,037 (1,027) plus 1 skipped, 41 files),
+the final narrow fix, in the owner's order: no silent loss of speech in `prep`, no leak, linear
+time, the scan boolean per file, less over-masking only by closed rules.
+
+- **R10-PREP-COMMON-PLAIN**: round 10 kept a spelling without diacritics whose plain fold is an
+  ordinary word, so „Frohlich“, „Durr“, „Bose“, „Grun“, „Kuhn“, „Hubsch“ and „Suss“ (for a listed
+  „Fröhlich“ …) stayed. Now `prep` (the matcher and the e-mail rule) tests the word as written
+  against the exact keys (`nameKey`) of the list of ordinary words (`labels.ts`
+  `isCommonSpelling`): „Schon“ and „Bar“ stay, the seven are replaced. Old code: all seven left.
+  Tests: `transcript-names.test.ts`.
+- **R10-PREP-PLAIN-OVERMASK-SILENT**: a spelling without diacritics replaced where it may be an
+  ordinary word („Ohne [Disposition] geht da nichts“ for a listed „Schütz“) lost the word without
+  a warning. Replacing stays the default; `prep.json` warns `plain-masked` with the entry
+  (`speakers[<i>]`, `names[<i>]`, `mask[<i>]`), never the word, no count, for every entry with
+  a one-word match by `plainKey` alone replaced outside a strong position
+  (`TermIndex.plainMasked`, the e-mail rule's too). A speaker or a name takes `plain: false`
+  (checked like `parts`, `roles-type` for anything but a boolean, named in the role file's
+  header): its spellings without diacritics stay standing alone (`part-common`), while a title,
+  another part of the same name next to them and every exact spelling still replace them; a
+  word several entries share stays replaced unless each says `plain: false`. interview-facts
+  step 1 names the code and step 2 the remedy („Fehlt dir dadurch ein Wort, trag bei dem Eintrag
+  `plain: false` ein …“). Old code: no warning, `plain` refused as `roles-key`. Tests:
+  `transcript-names.test.ts` (2 MB of such spellings, replaced, kept or after a title, within
+  10 s), `transcript-roles.test.ts`, `interview-facts-skill.test.ts`.
+- **R10-SCAN-500-CONVERTER**: the scan counted every spec it listed toward `MAX_SCAN_FILES`, a
+  run's recorded ones too, so the folder of a run of 520 models was refused `too-large` and could
+  not be bundled. Now `filesOf` reads the run records first and counts only what the scan reads
+  for names: a spec no record lists when listed, a recorded one changed since its run when read.
+  Old code: `refused: too-large`. Test: `spec-bundle.test.ts` (520 models scanned and bundled;
+  499 further specs and one changed recorded spec pass, one more is refused).
+- **R10-SCAN-NESTED-RECORD**: the scan read only the record right below `specs/`, so a run
+  written to `specs/2026/2026-10-27-nested` whose export names a listed person was a finding of
+  the scan while the bundle took it as the export's. Now the scan reads the record of every spec
+  folder from `specs/` down to a scanned spec (those above a target before it, the walked ones
+  from their listing) through the reader of `plan` and `bundle` (`spec/record.ts`
+  `runRecordOf`); so that transcript-prep's sources import neither the bundle nor the validator,
+  `MAX_SYSTEM_VERSION_CHARS` moved to `declared.ts` and `MAX_LLM_MODEL_LENGTH` to
+  `spec/declared.ts`, re-exported where they were. Old code: the folder and its parent gave a
+  `name` finding. Test: `spec-bundle.test.ts` (the folder, its parent, `specs/` and the spec
+  scanned clean and bundled; changed after its run, found through each).
+- **R10-SPELLED-SPACED-MARKS**: letter spacing was measured across the lone marks a separator
+  holds, so `M  \u0301  u  \u0301  s …` was not read as a name. Now the spacing is the widest piece
+  between such marks, and a letter with its combining marks counts as one letter (`ONE_LETTER`:
+  `M\u0301  u\u0301  s\u0301 …`); four blanks on either side of a mark still part the letters. Old
+  code: both not found. 2 MB of spaced marks, marks and blanks, spaced letters with marks and a
+  letter with a million marks each within 5 s. Tests: `transcript-scan.test.ts`.
+- **Skill texts and the release**: interview-facts steps 1 and 2, `reference/interviews.md` (the
+  rule as written, `plain-masked`, `plain: false`, the recorded specs not counted), the role
+  file's header; `RELEASES['0.1.7']` moves; no output pin moves (`PREP_OUTPUTS`: no golden
+  transcript holds a one-word name without its diacritics that round 11 treats otherwise, its
+  `prep.json` files carry no `plain-masked`; `FACTS_OUTPUTS`, `GUIDE_OUTPUTS`,
+  `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`, `INSPECT_VERSION`). Sizes in bytes (round 10 in
+  brackets): `transcript-prep.mjs` 406,431, gzip -9 105,129 (396,705, 102,351),
+  `analyzr-spec.mjs` 564,694 (564,652) and `analyzr-convert.mjs` 346,029 (346,043) from the
+  moved constants, the SKILL.md of interview-facts 29,446 (28,705), `reference/interviews.md`
+  17,872 (17,582), the plugin 22 files and 2,847,571 bytes (2,836,786).
 
 Left: the rest of S6 step 3 (the sample check and its docs, PR #22), then step 5; after the
 owner's live runs S5b, S7 and facts v2.
