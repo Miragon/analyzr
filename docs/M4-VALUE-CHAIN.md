@@ -572,9 +572,10 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   `--drilldown-*`. Without a counter-measure, bpmn-js' NavigatedViewer in the review screen and
   the model view took CD colours after a visit to the chain page, for the rest of the session,
   measured in Chromium on 2026-12-06: `--bio-canvas-accent` and `--bio-primary` (the drill-down
-  button, the breadcrumbs' link, and the selection outline's variable, although the
-  NavigatedViewer draws no outline: bpmn-js' outline module comes with its Modeler) from `#07c` to
-  `#335de5`, `--bio-focus` to `#2b50d4`, `--bio-border` from `#b9bcc6` to `#e6e2e2`,
+  button and the selection outline's variable, although the NavigatedViewer draws no outline:
+  bpmn-js' outline module comes with its Modeler) from `#07c` to `#335de5`, `--bio-focus` and the
+  breadcrumbs' link (`--breadcrumbs-item-color`, mapped to the CD link colour) to `#2b50d4`,
+  `--bio-border` from `#b9bcc6` to `#e6e2e2`,
   `--bio-surface-subtle` (the breadcrumbs) from `#f7f7f8` to `#fff`, the radii from 2, 3 and 4 px
   to 6, 12 and 16 px. **Owner decision 2026-12-07: scoped back** („Zurück eingrenzen“, rather than
   accepting the shift or giving bpmn-js the CD look from the first page on): the review screen
