@@ -9541,7 +9541,8 @@ and the processes nobody modelled arrive as drafts that say they were told, not 
    procedures 37, demo 27, notices 9, client 6 (4); `pnpm eval:candidates`, `pnpm eval:replay`,
    `pnpm eval:placements`, `pnpm eval:descriptive`); `git diff --exit-code eval/reports
    apps/server/test/integration/__snapshots__` clean; `pnpm notices` left the root
-   `THIRD-PARTY-NOTICES.md` unchanged (no dependency changed, the lockfile untouched); `pnpm
+   `THIRD-PARTY-NOTICES.md` unchanged at first delivery (zod 4.6.6, review round 2, then moved the
+   lockfile and the notices); `pnpm
    --filter @analyzr/integrate generate` run twice, the second without a diff, and again on the
    final tree, leaving it clean. The plugin changes, by design, to exactly 0.1.7: `plugin.json`, the
    new `scripts/transcript-prep.mjs` and `skills/interview-facts/SKILL.md`, the regenerated
@@ -9580,15 +9581,15 @@ and the processes nobody modelled arrive as drafts that say they were told, not 
    13 packages), the `SKILL.md` of interview-facts 26,447, interview-guide 17,543 (17,028) and
    integrate-landscape 72,703 (72,383), the start prompt `start-prompt-interview-facts.de.md`
    3,933, the plugin 22 files and 2,706,621 bytes (20 and 2,221,360).
-3. Merge order: after PR #22 squash-merges into `main`, this branch rebases with `git rebase --onto
-   main <final #22 head>` (not `65e9d48`), runs `generate` again and, if `src/transcript/` or a
-   bundled dependency moved (Dependabot's [#15 fix(deps): bump the npm-minor-patch group across 1
-   directory with 36 updates](https://github.com/Miragon/analyzr/pull/15) and [#19 fix(deps): bump
-   the npm-security group across 1 directory with 4 updates](https://github.com/Miragon/analyzr/pull/19)
-   pin zod and commander in the drift test), moves the goldens and the `RELEASES['0.1.7']` hash
-   before the merge. `main` takes squash merges only, so the extras' commits of their own survive
-   only as a PR of their own; X-A and X-B touch `apps/` and `packages/`, so merging them redeploys
-   the public demo.
+3. Merge order (2026-12-07): no rebase. This branch took PR #22's final head by a merge and, after
+   #22's squash merge, `main` (whose tree then equalled #22's final head, so that merge keeps this
+   branch's tree); `generate` ran again and `RELEASES['0.1.7']` was checked ⟦CHECK⟧. The bundled
+   zod and commander stay as pinned in the drift test ([PR #25 fix(deps): npm minor and patch
+   updates (Dependabot #15 without bundled packages)](https://github.com/Miragon/analyzr/pull/25)
+   left the bundled packages out). The owner's sample transcripts are checked after the merge, with
+   0.1.8 (the owner's decision of 2026-12-07). `main` takes squash merges only, so the extras'
+   commits of their own survive only as a PR of their own; X-A, X-B and zod touch `apps/` and
+   `packages/`, so merging them redeploys the public demo.
 
 Not checked: the skill in a Claude Code or Codex session (no LLM call was made), so neither the
 deny rules' spellings nor the canary's refusal in a real session (plan O-A), the prompts before

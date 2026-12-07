@@ -6709,14 +6709,18 @@ regenerated `SKILL.md` of the other two skills, the rebuilt bundles, `reference/
 start prompt and the README), `.claude-plugin/marketplace.json` with its pin in
 `packages/procedures/test/plugin.test.ts`, one e2e block in `apps/cli/test` and, by the owner's
 answer to OQ2, the extras in `packages/contracts`, `packages/client`, `apps/cli` and `apps/web`
-(below); the server, MCP and its snapshots, the procedures (`RELEASED`, `PLUGIN_RELEASES`), the
-migrations, the claim inputs, `plugins/analyzr`, the eval tools and reports, the lockfile and the
-root `THIRD-PARTY-NOTICES.md` are untouched.
+(below); the server's code, MCP and its snapshots, the procedures (`RELEASED`,
+`PLUGIN_RELEASES`), the migrations, the claim inputs, `plugins/analyzr` and the eval tools and
+reports are untouched. zod 4.6.6 (review round 2, the owner's decision of 2026-12-06) changes
+versions only: the `package.json` of `apps/server`, `apps/agent-sim`, `eval/tools` and
+`packages/contracts`, the server's runtime pin test, the override in `pnpm-workspace.yaml`, the
+lockfile and the root `THIRD-PARTY-NOTICES.md`.
 
 - **The owner's answers** (2026-12-06): OQ1 yes, step 4 is built stacked on PR #22 before step 3's
   check against the sample transcripts (if the samples move `TRANSCRIPT_PREP_VERSION`, step 4
-  rebases its prepared goldens and regenerates, and the `RELEASES['0.1.7']` hash moves with it);
-  OQ2 yes, the extras X-A, X-B and X-C ride in 0.1.7 as commits of their own; OQ3 yes, the
+  rebases its prepared goldens and regenerates, and the `RELEASES['0.1.7']` hash moves with it;
+  by the owner's decision of 2026-12-07, „Nach dem Merge, mit 0.1.8“, the check comes after the
+  merge, with 0.1.8 and step 5, so 0.1.7 does not wait for it); OQ2 yes, the extras X-A, X-B and X-C ride in 0.1.7 as commits of their own; OQ3 yes, the
   interviewee's sheet is titled „Zusammenfassung zum Gegenlesen“ („du“, roles only), and a
   verbatim excerpt is any run of 8 or more words that also stands in a segment that is not
   omitted, refused in the sheet, the answers CSV and the as-told specs. Dependabot's
@@ -6927,11 +6931,12 @@ deny rules beyond `transcripts/`; `answers` without `guide` refused. Open:
   purpose (the record carries no key) passes, while a hand-written or renamed one is refused; a
   role or answer holding an unlisted first name is the known limit of the name scan, which the
   consultant's confirmation in step 2 covers.
-- **Step 3's sample check** (decision 31 (4)): if the owner's sample transcripts move
-  `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens, `FACTS_OUTPUTS` and the 0.1.7 hash move
-  with them before the merge.
+- **Step 3's sample check** (decision 31 (4)): after the merge, with 0.1.8 and step 5 (the
+  owner's decision of 2026-12-07); if the owner's sample transcripts move
+  `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens and `FACTS_OUTPUTS` move with them there.
 - **Outside `docs/`**: `examples/agents/claude-code/README.md` and `examples/agents/codex/README.md`
-  still name neither interview skill (nor `analyzr-lesen`); HANDOFF waits for PR #20.
+  still name neither interview skill (nor `analyzr-lesen`); HANDOFF §1, §4 ("Taken during M6 S6
+  step 4"), §7 and §8 record the step.
 
 **The review fixes** (commit "fix(integrate): S6 step 4 review fixes", still 0.1.7; each with a
 regression test that fails on the reviewed code, or does not finish there in a minute; every gate
@@ -7597,10 +7602,11 @@ split by a mark) and the texts that went unchecked.
 **Round 9 of the review** (commits "fix(integrate): S6 step 4 review round 9" and "chore(integrate):
 plugin 0.1.7 after review round 9", still 0.1.7; each regression test fails on the round-8 code
 `f90aedb`, the non-regression pins named below pass there; integrate 1,019 (991) plus 1
-skipped, 41 files). The last full round. Its threat model (the lead's decision of 2026-12-07):
-structural comparisons that close a whole class in linear time with negligible over-refusal
-replace readings of single spellings; every string that leaves the workspace in the interview
-context is read by the checks; the natural forms are always caught (verbatim, case, `ä`/`ae`/`a`,
+skipped, 41 files). The last full round. Its threat model (the lead's decision of 2026-12-07,
+which the owner confirmed the same day, „So lassen“): structural comparisons that close a whole
+class in linear time with negligible over-refusal replace readings of single spellings; every
+string that leaves the workspace in the interview context is read by the checks; the natural
+forms are always caught (verbatim, case, `ä`/`ae`/`a`,
 `ö`/`oe`/`o`, `ü`/`ue`/`u`, `ß`/`ss`, accents, `å`/`aa`, hyphenation, also before a line break or
 a space, the common phone, e-mail and IBAN spellings, also with spaced separators such as `0171 /
 1234567`, and natural keys, slugs and file names such as `interview/erika-mustermann`); no
