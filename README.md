@@ -6,7 +6,7 @@ chain, each with its review state. Any MCP agent the operator chooses analyses t
 **proposes** relations and value chain placements; **humans decide**. analyzr holds no LLM
 credentials: whoever runs the agent brings model, credentials and compute.
 
-**Status:** early, `0.1.0-alpha.0`. The repository is private for now, and no package or image is
+**Status:** early, `0.1.0-alpha.0`. The repository is public, but no package or image is
 published (every workspace package is `private: true`). What is decided and what comes next is in
 [docs/HANDOFF.md](docs/HANDOFF.md).
 
@@ -63,8 +63,8 @@ export ANALYZR_TOKEN=analyzr_at_…
 claude mcp add --transport http analyzr http://127.0.0.1:7400/mcp --header "Authorization: Bearer ${ANALYZR_TOKEN}"
 ```
 
-**Install the plugin** from your checkout (from GitHub, `Miragon/analyzr` needs repository access
-while it is private) and let the agent work the pipeline:
+**Install the plugin** from your checkout (or from GitHub with `claude plugin marketplace add
+Miragon/analyzr`) and let the agent work the pipeline:
 
 ```sh
 claude plugin marketplace add "$PWD"   # from the root of your checkout

@@ -6361,8 +6361,9 @@ unchanged) and D7 (the privacy guards: no network, environment or clock in the n
    CLI's JSON and the web's Markdown and CSV, `analyzr-interview.mjs` (`groups`, `guide`), the
    shared strict YAML reader, the skill `interview-guide`, the `transcripts/` rule in both skills,
    `reference/interviews.md`, the guide and picture start prompts and the Desktop README.
-3. **The transcript pre-processor** (2 d; waits for the owner's sample transcripts, decision 31
-   (4)): WebVTT from Teams, Zoom and Webex, plain text and the consultant's own notes, speakers
+3. **The transcript pre-processor** (2 d; delivered with its review in PR #22, "S6 step 3 as
+   delivered" below; the check against the owner's sample transcripts, decision 31 (4), comes with
+   0.1.8): WebVTT from Teams, Zoom and Webex, plain text and the consultant's own notes, speakers
    replaced by roles from the role file, masking of listed names, address titles, e-mail
    addresses, phone numbers, IBANs, addresses and long numbers, segments `T1…Tn` whose ids never
    move with the name lists, the read lock's check and a name scan of agent-written files; from
@@ -6557,6 +6558,135 @@ overrule: HANDOFF §4 ("Taken during M6 S6 steps 1–2"). Open:
 
 Left: S6 step 3 once the sample transcripts are in, then steps 4 and 5; after the owner's live runs
 S5b, S7 and facts v2.
+
+**S6 step 3 as delivered** (2026-12-03 to 2026-12-07: the code with
+[PR #16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16),
+its privacy and security review with the fixes and these docs in
+[PR #22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22),
+every gate green; [DEVELOPMENT.md](DEVELOPMENT.md) "M6 S6 step 3 (2026-12-07)"; owner decision 31
+(4), §2, and the owner's decision of 2026-12-07 under "Open" below): the transcript pre-processor
+`transcript-prep` (`guard`, `prep`, `scan`), run from source, `TRANSCRIPT_PREP_VERSION` 0.2.0; the
+integrate plugin stays 0.1.6, and `scripts/transcript-prep.mjs` is bundled with 0.1.7 (step 4).
+For the first analysis: a consultant's meeting transcript becomes segments `T1…Tn` with roles
+instead of speakers and the names and contact data masked before any agent reads it, and a file an
+agent writes is checked for the role file's names before it goes anywhere. What changes: only
+`tools/integrate` (`src/transcript/` with the new `cues.ts`, `key.ts` and `seal.ts`, the entry
+`src/cli/transcript-prep.ts`, `src/version.ts`, the fixtures in `test/fixtures/transcript/` and the
+`transcript-*` tests) and the docs; the plugin (`generate` leaves `plugins/` byte-identical), the
+server, contracts, client, web, CLI, MCP and its snapshots, the procedures, the migrations, the
+claim inputs, the eval tools and reports, the lockfile and the notices are untouched.
+
+- **The review** (step 3 (b)): two rounds on 2026-12-05 and 2026-12-06, each in parallel lanes
+  (masking, formats, names and `scan`, security), found leaks, silent loss of speech, quadratic
+  time and oracles; each finding was fixed with a regression test on invented data. Blind
+  verifiers re-checked every round against the previous commit and against the first round's merge
+  `2a2f9a0`, through the CLI and at module level. The fixes follow five priorities, in this order:
+  **P1** no silent loss of speech; **P2** no leak (a listed name never passes `prep` unmasked or
+  `scan` clean; rules fail closed: a label in a strong position must be mapped, and refusing or
+  over-masking is the accepted price); **P3** linear time (every pass with a timing test at 1 MB or
+  more); **P4** `scan` answers clean or not clean per file and gives no counts; **P5** less
+  over-masking only through closed, precise rules (privacy wins ties).
+- **Formats and speaker labels** (`labels.ts`, `speakers.ts`, `text.ts`, `vtt.ts`, `cues.ts`,
+  `decode.ts`): the strong label positions (a cue's first line, a stamped prefix, `Name
+  (hh:mm:ss):`, a Zoom VTT first line, Teams' Word lines, the line after a timing, a voice span, a
+  Webex id) take any non-empty label; one the role file does not map stops `prep`
+  (`unmapped-speakers`), one over 200 characters gives `label-too-long`. Newly read: Teams' older
+  `-->` export (the fixture `2026-10-27-lager-teams-old.txt`), a name line followed by a time line,
+  Google Meet (its header with the participant list dropped) and Webex names with quotes. Speech is
+  kept as text: Teams' system lines are dropped only when no speaker stands in them, and numbers,
+  times and schedule lines alone on a line stay text. Notes that hold a transcript are refused
+  (`speakers-in-notes`: Teams blocks, recurring full-name labels, single-word labels shaped like a
+  dialogue), while topic notes such as `Ist:`/`Soll:`, `Vorteil:`/`Nachteil:` and
+  `Problem:`/`Lösung:` (up to about eight pairs) pass, and the refusal names `notSpeakers` as the
+  way out for other recurring topic words.
+- **Masking** (`mask.ts`, `names.ts`): titles with degrees and faculties (`Dr. med.`,
+  `Dipl.-Ing.`), without a dot or spelled out, particles in any case after a title (`Herr Zur
+  Mühlen`, `HERR VON BERGEN`, `der Herr van De Velde`) and up to four capitalised words after a
+  title; `Fr.` is Friday only before a day's time or task. Listed names match by a fold key (case,
+  umlauts, ß, accents, apostrophes) in every written form (capitals, genitive, camel case); a
+  listed given name after `im`/`ins` and a lower-case word is masked, kept only after a closed list
+  of adjectives of time and order (`im kommenden Mai`). Further: spoken and written e-mail
+  addresses, phone numbers and IBANs with any separators, streets (also hyphenated and spoken) and
+  a postal code with its town (also `15838 In der Aue`), personnel and identity numbers, and dates
+  of birth near `geboren`. Process words stay (aisles, quantities, standards, counts after an id):
+  in the 60-line test interview the masks drop from 36 to 21 against `2a2f9a0`; the accepted
+  over-masking (such as `Herr Zum Glück`) is listed in the fixtures' README.
+- **The role file** (`roles.ts`, `names.ts`): the role check runs through the masker, so a role
+  holding a name part, in any case and also of the speaker's own label, is refused (`role-name`),
+  and the message recommends the top-level `names: - { name: …, role: … }` form; a name under a
+  speaker's own `names` masks its given name and surname alone, also with `parts: false`. A
+  name-shaped side of a label is never dropped silently (`Thomas Halle` beside the role
+  `Schichtleitung Halle 2`); a clear person's department is accepted only by precise rules (an
+  adjective with a role word, an abbreviation or a separator: `(Zentraler Einkauf)`,
+  `(NWH-Einkauf)`, `(Nordwind/Einkauf)`). No documented remedy leaks.
+- **`scan`**: one code per file that is not clean, never a count (`name-in-file-name`,
+  `unreadable` or `name`); it checks values, keys, comments, identifiers and file paths, and the
+  file cap applies to single files too.
+- **Security** (`workspace.ts`, `seal.ts`, `key.ts`, `guard.ts`, the entry): a pinned folder walk
+  (`chdir` with a device and inode check, then `O_NOFOLLOW|O_NONBLOCK` opens; a file is replaced
+  without `O_TRUNC` after an `fstat` identity check; links below `transcripts/` are refused); a
+  sealed process (an empty environment and a silenced console from the start, an unexpected error
+  printed by its kind and code only; a test walks the transitive import graph for D7: no network,
+  environment or clock); a key per workspace, `transcripts/.analyzr-key`, under which `inputHmac`,
+  `segmentation` and the default source id are HMAC-SHA256, so no plain hash of a customer
+  transcript leaves the machine; `--source-id` checked by its shape alone, so a refusal tells
+  nothing about the role file, and `prep` reads the transcript before any name test runs.
+- **Linear time**: the header scan, the VTT line joins, the title chains and the spoken-address
+  passes, quadratic before, are linear, each pinned by a timing test at 1 MB or more. CodeQL on
+  PR #22 found one more: `NUMBER_WORD` in `names.ts`, a regex of overlapping parts, backtracked
+  exponentially on a long „einhalbeinhalb…x“ word; `isNumberWord` replaces it with a linear pass
+  (no difference from the old regex over 588,583 words, plus a 1 MB timing test). The contracts'
+  shared `personal-data` check, quadratic in `overlaps`, runs here on bounded 4 KB windows; its own
+  fix needs a plugin release (step 4, 0.1.7).
+- **`TRANSCRIPT_PREP_VERSION` 0.2.0** (0.1.0 came with PR #16; `PREP_OUTPUTS['0.2.0']`
+  `53275f94…c10a` pins the new goldens): `transcript.json` holds `inputHmac` instead of
+  `inputSha256`; `segmentation` and the default source id are keyed (HMAC-SHA256); the fixtures'
+  source ids are `src-2026-10-27-01` and `src-2026-10-28-01`; `scan` prints clean or not clean per
+  file, without counts; `--source-id` takes the hex shape only (`^src-[0-9a-f]+(?:-[0-9a-f]+)*$`, at
+  most 40 characters), so a speaking id such as `src-nordwind-lager-01` is refused.
+- **Known limits**: `tools/integrate/test/fixtures/transcript/README.md` lists every known limit,
+  every accepted over-masking and every valid input refused anyway, each pinned by a test. The main
+  ones: unlisted first names stay (`Klaus`), as do misspelled names and lower-case particles after
+  a title (`Herr zur Mühlen`); after an article, a title with `Zur`/`Vom` stays read as process
+  content (`der Herr Zur Mühlen`), and `Fr. Zur Mühlen` is read as Friday; some first-name
+  dialogues in `notes/` still pass as notes (two unlisted first names taking turns fewer than five
+  times each, with no split turn); some valid labels are refused with a remedy that does not leak
+  (`Erika Mustermann (Nordwind Einkauf)` with the role `Einkauf`, and the old way out `names:
+  [Thomas Halle]`: rename the role); and no format is verified against a real export yet (below).
+- **Tests**: integrate 747 plus 1 skipped (559 at PR #16; 33 files), of them 268 in the nine
+  `transcript-*` files (79 at PR #16; `transcript-names.test.ts` and `transcript-workspace.test.ts`
+  are new; the skipped one needs a case-insensitive temp folder). The final blind re-check, differential against
+  `2a2f9a0`: fuzzing found no listed name that `2a2f9a0` masked and this branch leaks (title and
+  particle 4 × 4,000 cases, `im`/`ins` 3 × 4,000, label sides 4 × 4,000, remedies 2 × 2,000); 144
+  accepted notes give byte-identical `transcript.md`; a crash fuzz gave 0 exceptions in 40,000
+  cases; every hostile input is linear from 256 KB to 2 MB.
+
+What it costs and leaves open. Every gate green on the merge of `main` into the branch (`pnpm
+format:check`, `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test` with Testcontainers, the four
+eval gates; `git diff --exit-code eval/reports` clean, so the step is live-run neutral; `pnpm
+--filter @analyzr/integrate generate` leaves `plugins/` unchanged and `pnpm notices` the root
+notices). No new dependency, no Docker beyond the tests' Testcontainers. Open:
+
+- **The owner's sample transcripts** (step 3 (a), decision 31 (4)): none of the formats is
+  verified against a real export. By the owner's decision of 2026-12-07 („Nach dem Merge, mit
+  0.1.8“) the check comes after PR #22's merge, with the integrate plugin 0.1.8 together with step
+  5: each sample becomes a fixture `transcripts/<tool>-<shape>.<ext>` with a golden of its own
+  (adding one changes no segment of the existing fixtures), and every assumption marked "to
+  verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` is checked against it. The README's
+  section "The owner's samples: what each should show" lists what each sample should show. A
+  reader change the samples call for that changes what `prep` writes moves
+  `TRANSCRIPT_PREP_VERSION` (with the privacy review `src/version.ts` asks for) and ships with
+  0.1.8.
+- **CodeQL `js/shell-command-constructed-from-input`** in `tools/integrate/test/transcript-names.test.ts`
+  (medium), to dismiss as "used in tests": the test starts `transcript-prep` from a deleted working
+  folder through `/bin/sh -c 'cd "$1" && rmdir "$1" && shift && exec "$@"'`; the temp path is the
+  positional parameter `$1` and never part of the script text.
+- **Bundling and the shared check**: `scripts/transcript-prep.mjs`, the linear `overlaps` in
+  `packages/contracts/src/personal-data.ts` and the bundled CodeQL fixes come with step 4 (plugin
+  0.1.7).
+
+Left: step 4 (plugin 0.1.7) and step 5 with the check against the sample transcripts (0.1.8);
+after the owner's live runs S5b, S7 and facts v2.
 
 **S6 step 4 as delivered** (2026-12-06, on the branch `dominikhorn93/s6-step4`, stacked on step
 3's [PR #22](https://github.com/Miragon/analyzr/pull/22) at `65e9d48`, every gate green;
@@ -7842,6 +7972,9 @@ specs (S3c, §3.7 step 2); only an automated vision pipeline stays out.
    unverified? Customer exports never enter the repository. For transcripts it is answered by
    decision 31 (4) (§2): the owner supplies short test conversations from Teams, Zoom and, if
    possible, Webex, as VTT and text with invented names, before S6 step 3's formats are finalized.
+   Step 3 was delivered without them (§8 "S6 step 3 as delivered"); by the owner's decision of
+   2026-12-07 („Nach dem Merge, mit 0.1.8“) the check against them comes after PR #22's merge,
+   with the integrate plugin 0.1.8 together with step 5.
 5. **S5b: answers that re-queue.** S5b widens the relations judgement basis by the pair's last
    human note and lets notes queue relations and placement tasks; that amends CONCEPT §2, §3 and
    §11 and the M3 and M4 S5 records (§4.5 "Recorded rules"). It also relies on notes blocking

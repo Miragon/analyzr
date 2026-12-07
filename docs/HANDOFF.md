@@ -1,4 +1,4 @@
-# analyzr – Handoff (status as of 2026-10-28)
+# analyzr – Handoff (status as of 2026-12-05)
 
 This file lets another person or AI agent continue analyzr without the original
 conversation. It records **where we stand, what the owner decided, what is open and what comes
@@ -12,9 +12,25 @@ and code are in English.
 ## 1. TL;DR
 
 - analyzr is a **headless TypeScript store for BPMN process landscapes** in its own repository
-  **`Miragon/analyzr`** (private at first, branch `main`, MIT; owner decision 23). Agents (any MCP
+  **`Miragon/analyzr`** (public since 2026-11-25 at the latest, branch `main` behind a ruleset, MIT;
+  owner decisions 23 and 32). Agents (any MCP
   client the operator chooses) analyse models and **propose** relations and value chain
   placements; **humans decide**. analyzr itself holds **no LLM credentials**.
+- **Status 2026-12-05:** `main` is `be31501`, the squash merge of PR
+  [#16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16)
+  (2026-12-03): the whole branch `feat/integration-and-gaps` (M6 S0 to S6 step 2, the UI
+  simplification UX1–UX9, decisions 24–31) plus S6 step 3's pre-processor, whose review followed
+  in PR
+  [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)
+  (below, "M6 S6 step 3").
+  Before the merge `origin/main` was merged into the branch (`6a71b22`): where PR
+  [#7 fix(web): keep success and warning out of text colours](https://github.com/Miragon/analyzr/pull/7)
+  met the UI simplification's rewrites, the branch's version was kept and #7's rule applied to
+  every place the UI simplification rewrote or added (15: `text-foreground` with the icon or a
+  dot in the status colour; `apps/web/test/theme.test.ts`; §9 "Colour rule"). GitHub deleted the
+  branch at the merge; it was restored at `6a71b22` on 2026-12-05 and is kept. Repository, rules
+  and CI: §3 and decision 32. Dependabot's pull requests wait for the owner's OK (the majors
+  bpmnlint 12, jsdom 31 and PostgreSQL 18 among them).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -59,8 +75,8 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the remaining owner actions of decision 23 (§7 "Migration owner actions": the rules
-  on `main`, the MCP clients), then the **owner's live runs** of `analyzr-relations@0.2.0` and `analyzr-placements@0.1.0`, only in
+- **Next:** the remaining owner actions of decision 23 (§7 "Migration owner actions": the MCP
+  clients; the rules on `main` are set, decision 32), then the **owner's live runs** of `analyzr-relations@0.2.0` and `analyzr-placements@0.1.0`, only in
   analyzr (`docs/M3-LIVE-RUNS.md`, steps 1–6 and 6a: 3 runs per landscape and model incl. the
   holdout), a chain drafted in Claude Desktop and rated, the holdout import check. After the live
   runs the owner chooses auto-accept thresholds from the what-if (§7 "Auto-accept rules"). The
@@ -640,10 +656,33 @@ and code are in English.
   two Desktop prompts. For the first analysis: the open questions analyzr finds turn into a ready
   interview guide per contact group in one step, the questions that unlock the most first, and
   every answer maps back by its question id.
-  **Next:** S6 step 3, the transcript pre-processor, once the owner's sample transcripts are in
-  (decision 31 (4)); then step 4 (the fact sheet, as-told bundles, the marketplace description,
-  plugin 0.1.7) and step 5 (integrate-landscape and interviews, 0.1.8); after the owner's live runs
-  S5b, S7 and facts v2 as recommended (§7 "M6"; M6 §8 "After S2a").
+  **M6 S6 step 3 "the transcript pre-processor"** (the code on `main` since PR #16, 2026-12-03;
+  its privacy and security review with the fixes and the docs in PR
+  [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22),
+  done 2026-12-07 apart from the check against the sample transcripts, every gate green; M6 §8 "S6
+  step 3 as delivered"; DEVELOPMENT.md "M6 S6 step 3 (2026-12-07)"): `transcript-prep`
+  (`tools/integrate/src/cli/transcript-prep.ts`, `src/transcript/`) runs from source with `guard`,
+  `prep` and `scan`. `prep` turns one transcript below the workspace's `transcripts/` (Teams, Zoom
+  and Webex WebVTT, plain text, Teams' speaker-line text and its older `-->` export, Google Meet,
+  own notes) into a prepared transcript below `interviews/<sourceId>/` (segments `T1…Tn`, roles
+  from `transcripts/roles.yaml` instead of speakers; the listed names, address titles, e-mail
+  addresses, phone numbers, IBANs, street addresses and long numbers masked); `guard` sets up the
+  read lock's canary and the workspace's key; `scan` checks files the agent wrote for the names of
+  the roles file and answers clean or not clean per file. The review (two rounds, blind verifiers
+  against the first round's merge `2a2f9a0`) fixed leaks, silent loss of speech, quadratic time and
+  oracles under the priorities P1 no silent loss of speech, P2 no leak (rules fail closed), P3
+  linear time, P4 no counts from `scan` and P5 less over-masking only through closed rules;
+  `TRANSCRIPT_PREP_VERSION` 0.2.0 (`inputHmac`, `segmentation` and the default source id keyed with
+  the workspace's key, `--source-id` hex only), integrate 747 tests plus 1 skipped (559), the known
+  limits in `tools/integrate/test/fixtures/transcript/README.md`. Open: the formats are not
+  verified against real exports; the owner's sample transcripts (decision 31 (4)) are checked after
+  PR #22's merge with the integrate plugin 0.1.8, together with step 5 (the owner's decision of
+  2026-12-07, „Nach dem Merge, mit 0.1.8“; §8). The integrate plugin stays 0.1.6;
+  `scripts/transcript-prep.mjs` is bundled with 0.1.7 (step 4).
+  **Next:** S6 step 4 (the fact sheet, as-told bundles, the marketplace description, plugin 0.1.7)
+  and step 5 (integrate-landscape and interviews with the check against the sample transcripts,
+  0.1.8); after the owner's live runs S5b, S7 and facts v2 as recommended (§7 "M6"; M6 §8 "After
+  S2a").
 
 ## 2. Read in this order
 
@@ -664,8 +703,11 @@ and code are in English.
 
 | Item | State |
 |---|---|
-| Repository | `Miragon/analyzr`, **private** at first, default branch `main`, one initial commit (decision 23). Developed until 2026-10-11 on branch `claude/proa-2` of `Miragon/ProA` (draft PR #2, HEAD `61ee5ea`); commit hashes and CI run ids in these docs refer to that repository. |
-| CI | `.github/workflows/ci.yml` (workflow "CI": typecheck, lint, tests, eval gates, client drift, build; the product image with a compose live check; the demo image) on every pull request and push to `main`, no path filters. Its three jobs "Typecheck, lint, test", "Docker image and compose stack" and "Read-only demo image" become the required status checks once the owner sets the ruleset for `main` (§7 "Migration owner actions", step 2). |
+| Repository | `Miragon/analyzr`, **public** (since 2026-11-25 at the latest; decision 32 (3)), default branch `main`, MIT (decision 23). Developed until 2026-10-11 on branch `claude/proa-2` of `Miragon/ProA` (draft PR #2, HEAD `61ee5ea`); commit hashes and CI run ids from before the migration refer to that repository. Since PR [#16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16) (2026-12-03) `main` holds M6 and the UI simplification as one squash commit, `be31501`; the branch `feat/integration-and-gaps` keeps their history (head `6a71b22`). |
+| Rules on `main` | The ruleset `main` (2026-11-24; decision 32 (1)): pull requests only, squash as the only merge method, linear history, signed commits, no force push or deletion; required checks "Typecheck, lint, test", "Docker image and compose stack" and "Read-only demo image" (a branch need not be up to date); repository admins may bypass. The repository allows squash merges only and deletes a merged branch. `.github/CODEOWNERS` names the owner for every file. |
+| CI | `.github/workflows/ci.yml` (workflow "CI": the brand checksum, typecheck, lint, tests, eval gates, client drift, build; the product image with a compose live check; the demo image) on every pull request and push to `main`, no path filters; its three jobs are the required checks. "Pin check" (`pin-check.yml`, `Miragon/pin-npm-dependencies`: exact versions) on pull requests that change a `package.json` or the lockfile, and on `main`. CodeQL's default setup (JavaScript/TypeScript and Actions, default query suite) on pull requests, `main` and weekly. "Dependabot auto-merge" (`dependabot-automerge.yml`, decision 32 (2)) and "Deploy the read-only demo" (`demo-deploy.yml`). **Quirk:** when a large pull request is opened, CI sometimes does not start (only CodeQL appears): close the pull request and reopen it; a `workflow_dispatch` run does not count as the pull request's required check. |
+| Dependencies | Dependabot (`.github/dependabot.yml`; decision 32 (2)). Its pull requests that do not merge themselves (majors, and anything beyond manifests, the lockfile, compose files and workflows) wait for the owner's OK. |
+| Brand tokens | `apps/web/src/theme/cd-tokens.generated.css` is a copy from the plugin `miragon-brand` (1.32.0), listed in `.miragon/brand-assets.yaml` with its sha256 in `.miragon/brand-assets.sha256`, which CI checks (PR [#6 chore(brand): track token copy in .miragon/brand-assets.yaml](https://github.com/Miragon/analyzr/pull/6)): never edit either by hand; copy anew with the plugin's `brand-assets.mjs`. |
 | Version | `0.1.0-alpha.0`; every package `private: true`, no tags or releases yet (CONCEPT §9). |
 
 ## 4. Owner decisions (binding)
@@ -698,9 +740,10 @@ and code are in English.
 10. **"Vormerken" (hold)** = note + optional question/label, no assignee in v1.
 11. **License:** superseded by decision 23 (MIT). All packages stay `private: true`; nothing is
     published to npm before a first release.
-12. **Commits and merges** (amended by decision 23): until the owner sets the rules for `main`
-    (§8), agents commit on feature branches; **nothing lands on `main` without the owner's
-    explicit OK**.
+12. **Commits and merges** (amended by decisions 23 and 32 (1)): `main` takes changes only
+    through pull requests, merged as a squash once the three CI jobs pass (decision 32 (1)).
+    Agents work on feature branches and open pull requests; **nothing lands on `main` without the
+    owner's explicit OK**.
 13. **Live LLM runs (M3) are done by the owner personally** with Claude Desktop/Code on the
     owner's subscription; no API key is provided. Prepare everything so the owner only has to
     follow a guide.
@@ -970,6 +1013,27 @@ and code are in English.
     of "Taken during M6 S6 steps 1–2" (b) below; the question before a transcript is read comes
     with step 4, (1) with steps 4 and 5 (the `interview` keys with the as-told bundles, the hint
     to delete a draft with 0.1.8), and (4) is open (§8).
+
+32. **The rules on `main`, Dependabot and the public repository** (2026-11-24/25; answers §8
+    "Rules on `main`", "Dependabot" and "Going public" of decision 23): (1) **Ruleset `main`**
+    (2026-11-24): pull requests only, squash as the only merge method, linear history, signed
+    commits, no force push or deletion; required checks "Typecheck, lint, test", "Docker image
+    and compose stack" and "Read-only demo image" (a branch need not be up to date); admins may
+    bypass. A merged branch is deleted automatically. (2) **Dependabot**
+    ([#8 ci: set up Dependabot with auto-merge](https://github.com/Miragon/analyzr/pull/8),
+    2026-11-24): weekly npm, Docker Compose and GitHub Actions updates, minor and patch grouped,
+    security updates grouped, cool-downs; patch and minor updates that touch only manifests, the
+    lockfile, compose files or workflows merge themselves once the required checks pass, majors
+    never; the workflow "Pin check" keeps every version exact. (3) **Public** (since 2026-11-25 at
+    the latest): CodeQL's default setup, secret scanning and push protection run; CODEOWNERS names
+    the owner for every file ([#5 chore: add CODEOWNERS](https://github.com/Miragon/analyzr/pull/5)).
+33. **The holdout in the relations reports** (2026-12-05; answers §8 "Holdout per-item lists" of
+    decision 23, the recommended option „Auf Aggregate“): `eval/reports/candidates.*` and
+    `replay.*` show the holdout as aggregate numbers only, as `placements.*` and `descriptive.*`
+    already do (no item lists, no group under 5). The holdout's ground truth stays in the public
+    repository and its history, so this serves the hygiene of whoever reads the reports, not
+    secrecy; a truly unseen holdout would need a new landscape outside the public repository
+    (not planned). Delivered in its own pull request after the one that records this decision.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -2143,8 +2207,8 @@ optional links fails it alone, the read walk still runs), and M4 §5 names the n
   browser works only within 30 days and only on the newest run that deployed the current head (it
   repeats commit and inputs).
 - Optional: a custom domain (`fly certs add`, DNS, `FLY_DEMO_PUBLIC_ORIGIN`) and the open question in §8 (no-links in the
-  review). While the repository is private, the banner's link „analyzr auf GitHub“ answers 404
-  for visitors (§8).
+  review). Since the repository is public (decision 32 (3)), the banner's link „analyzr auf
+  GitHub“ reaches visitors.
 
 ### M6 – landscape integration and gap analysis (in progress since 2026-10-15, decision 24)
 
@@ -2747,7 +2811,8 @@ shippable with every gate green: 1. the skill text generator (integrate-landscap
 byte for byte, 0.1.5 stays); 2. the interview guide with `analyzr-interview.mjs` and the
 `transcripts/` rule in every skill (**0.1.6**); 3. the transcript pre-processor
 `transcript-prep.mjs` from source (formats, masking, segments, the read lock's check; 0.1.6 stays),
-once the owner's sample transcripts are in (decision 31 (4)); 4. the fact sheet with citations, the
+delivered 2026-12-07 without the owner's sample transcripts, whose check comes with 0.1.8
+(decision 31 (4), decided 2026-12-07); 4. the fact sheet with citations, the
 answers CSV, as-told drafts with their bundle checks, the skill interview-facts with its start
 prompt, the marketplace description and its pin (**0.1.7**); 5. integrate-landscape and interviews
 (a later tool model's hint to delete the draft, decision 31 (1); a transcript in an export named by
@@ -2774,9 +2839,18 @@ owner: the readings (§4; (b) adds to decision 31 (3)'s
 checklist, (c) is about transcripts before the read lock), the sample transcripts and the checks
 before the first real interview (§8). For the first analysis: the open questions analyzr finds
 become a ready interview guide per contact group in one step, and every answer maps back by its
-question id. **Next:** S6 step 3, the transcript pre-processor, once the owner's sample transcripts
-are in (decision 31 (4)); then step 4 (the fact sheet, as-told bundles, the marketplace description,
-0.1.7) and step 5 (0.1.8); after the owner's live runs S5b, S7 and facts v2. Queued for a later
+question id. **S6 step 3 "the transcript pre-processor"** (**done 2026-12-07** apart from the check
+against the sample transcripts: the code on `main` since PR #16, the privacy and security review
+with its fixes and the docs in PR
+[#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22);
+M6 §8 "S6 step 3 as delivered"; DEVELOPMENT.md "M6 S6 step 3 (2026-12-07)"; §1 "M6 S6 step 3"):
+`transcript-prep` from source, `TRANSCRIPT_PREP_VERSION` 0.2.0, two review rounds under the
+priorities P1 to P5 (no silent loss of speech, no leak, linear time, `scan` without counts, less
+over-masking only through closed rules), integrate 747 tests plus 1 skipped (559); the plugin stays
+0.1.6. The check against the owner's sample transcripts (decision 31 (4)) comes after PR #22's merge
+with the integrate plugin 0.1.8, together with step 5 (the owner's decision of 2026-12-07, §8).
+**Next:** step 4 (the fact sheet, as-told bundles, the marketplace description, 0.1.7) and step 5
+with the sample check (0.1.8); after the owner's live runs S5b, S7 and facts v2. Queued for a later
 step: the root `THIRD-PARTY-NOTICES.md` does not name `@hey-api/openapi-ts`, whose runtime the
 client also carries into the web bundle and the CLI (`tools/notices` could take the plugin's
 `GENERATED_RUNTIMES`); the analyzr-integrate description in `.claude-plugin/marketplace.json`, which
@@ -2815,10 +2889,10 @@ Git/bpmiq.yml import, MCP App widget.
    (`grep -ric proa eval/corpus/stadtwerke-auental eval/value-chains/stadtwerke-auental`).
 1. **Done 2026-10-12:** the private repository `Miragon/analyzr` with the initial commit on
    `main` (`f83ce07`); CI green (all three jobs).
-2. Set a ruleset for `main` (the owner): the three CI jobs of `ci.yml` as required status checks,
-   "Typecheck, lint, test", "Docker image and compose stack" and "Read-only demo image" (rulesets
-   require checks by job name, not by workflow; they appear in the picker only after CI has run
-   once, so after the push of step 1), and the commit and merge rules of §8.
+2. **Done 2026-11-24:** the ruleset for `main` (decision 32 (1)): the three CI jobs of `ci.yml` as
+   required status checks, "Typecheck, lint, test", "Docker image and compose stack" and "Read-only
+   demo image" (rulesets require checks by job name, not by workflow), pull requests only, squash
+   only, linear history and signed commits.
 3. **Done 2026-10-12:** the Fly app `analyzr-demo` (organization `miragon`), an app-scoped deploy
    token as the secret `FLY_API_TOKEN` (**expires 2027-10-12**; renew with `fly tokens create
    deploy --app analyzr-demo --expiry 8760h | gh secret set FLY_API_TOKEN --repo
@@ -2839,11 +2913,7 @@ Git/bpmiq.yml import, MCP App widget.
 
 | Topic | Question | Source |
 |---|---|---|
-| Rules on `main` | Which rules apply on `main` (pull requests only, squash merges, signed commits, the three CI jobs as required checks, §7 "Migration owner actions", step 2)? Until you decide: agents commit on feature branches, and nothing lands on `main` without your explicit OK (decision 12). | Decision 23 |
-| Going public | When does the repository go public? While it is private, the demo banner's link „analyzr auf GitHub“ answers 404 for visitors, a marketplace install from `Miragon/analyzr` needs repository access, and GitHub Actions minutes are billed. | Decision 23 |
 | Logo and trademark | The web UI shows the Miragon mark next to the analyzr wordmark; the README says the Miragon name and logo are not licensed under MIT. Should analyzr get a logo of its own? A trademark check of the name (and of the npm scope `@analyzr`) before a first release? | Decision 23 |
-| Dependabot | Set up Dependabot for the pnpm workspace (exact versions, grouped updates)? Until then dependency bumps are manual. | Decision 23 |
-| Holdout per-item lists | `eval/reports/candidates.md` and `replay.md` list the holdout's misses and wrong pairs per item (`placements.md` shows aggregates only). Fine while the repository is private; switch them to aggregates before it goes public? | Decision 23 |
 | First users | UI upload or Git/bpmiq.yml repos? Decides whether folder/bpmiq.yml import moves earlier. | CONCEPT §12 |
 | Shared-name flag | The bulk dialog flags 20–22 of 33 key-tier pairs (names used by >2 processes), incl. legitimate broadcasts. Keep, or flag only names with several senders? Since UX5 the flagged pairs sit under „Genauer ansehen“ (no checkbox, decided one by one) and the button names the unflagged ones („11 unauffällige annehmen …“), so the flag decides what the bulk leaves out; an auto-accept rule shows the flagged count and is not blocked (Q8, decision 26 (7)); whether it should block is decided after the live runs with the what-if. | M2 web stage |
 | `correct` on a typed pair | Correcting towards a pair that already has a key-tier proposal creates a second, manual relation. Offer "accept the existing proposal instead"? | M2 e2e |
@@ -2861,7 +2931,7 @@ Git/bpmiq.yml import, MCP App widget.
 | Auto-accept: marks for editors | Editors see which acceptances a rule made (the ledger names rule, revision, agent and confidence, never the criteria); only owners see the rules, apply and revoke. Keep, or show the marks to viewers too? | Decision 19 review |
 | Auto-accept: take-over | A rule whose author lost the owner role matches nothing until an owner saves it; saving it, also unchanged, makes that owner its author (its later acceptances are recorded under them). Since UX9 the rule's „Aktiv“ switch (off for such a rule) and its dialog say so before saving („Du wirst damit die entscheidende Person dieser Regel“), also when another owner wrote it. Keep, or add an explicit „Übernehmen“ action? | Decision 19 review |
 | M6: sample exports | Sandbox instances or anonymized exports of ARIS, Signavio, ADONIS, Bizagi, Visio? | M6 §10.4 |
-| M6: sample transcripts | By decision 31 (4) you supply short test conversations before S6 step 3's transcript formats are finalized: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. Step 3 starts once they are in: its formats (M6 §5 item 2: speaker tags in Teams VTT and the like) are unverified, and the synthetic fixtures only stand in for them. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4 |
+| M6: sample transcripts | Being supplied since 2026-12-05. By decision 31 (4) you supply short test conversations: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. **Decided 2026-12-07** („Nach dem Merge, mit 0.1.8“): S6 step 3 goes to `main` without them (PR [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)), and the check comes after its merge with the integrate plugin 0.1.8, together with step 5: each sample becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` (M6 §5 item 2: speaker tags in Teams VTT and the like) is checked against it. What each sample should show is listed in `tools/integrate/test/fixtures/transcript/README.md` ("The owner's samples: what each should show"); until then the synthetic fixtures only stand in for real exports. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4, M6 §8 "S6 step 3 as delivered" |
 | M6: before the first real interview | An owner action, not a decision, and it does not block S6: before a guide of S6 step 2 is used with a customer's employees and a transcript is evaluated with an AI assistant (step 4), please make sure that the customer contract names the operator's LLM vendor as a sub-processor, that the account in use runs on commercial terms without training on the content, and that the customer's rules on recording are clear (a works agreement, who records, whether a VTT may be downloaded to the consultant's machine). Decision 24 (5) covers the transfer on Miragon's side, not these; the guide's consent checklist (decision 31 (3)) asks the interviewee, not the customer. | The S6 plan O-B, decision 31 (3), M6 §7 "Privacy" |
 | M6: answers re-queue | May S5b widen the relations judgement basis by human notes and queue tasks (after the live runs), and from S7 on also by subject notes and outside marks? | M6 §10.5 |
 | M6: erasure | One database per customer engagement for now, a purge use case with server mode? | M6 §10.6 |
@@ -2937,7 +3007,13 @@ Git/bpmiq.yml import, MCP App widget.
 - **Verify before claiming:** every milestone so far ran all gates (format, typecheck, lint, tests
   against real PostgreSQL, eval gates, docker build) plus adversarial reviews; keep that standard.
 - **Commits** end with the attribution line the owner asks for; nothing lands on `main` without
-  the owner's explicit OK (decision 12).
+  the owner's explicit OK (decision 12), and then only as a pull request merged as a squash
+  (decision 32 (1)). Dependabot's pull requests that do not merge themselves wait for that OK too.
+- **Colour rule** (PR [#7 fix(web): keep success and warning out of text colours](https://github.com/Miragon/analyzr/pull/7)):
+  the status colours success and warning are never a text colour; text stays `text-foreground`
+  and the status shows as an icon or a dot in the status colour (`apps/web/test/theme.test.ts`).
+- **Brand tokens:** never edit `.miragon/` or `apps/web/src/theme/cd-tokens.generated.css` by
+  hand (§3 "Brand tokens").
 - **The value chain modeler** (`modelers/value-chain` in `Miragon/modeler-suite`, until 2026-10-24
   `Miragon/value-chain-modeler`) is a separate product (VS Code extension, web app). Consume it
   from npm; changes to it go through `Miragon/modeler-suite`.

@@ -16,6 +16,9 @@ allowBuilds:
   ssh2: false
 
 # One vite for the whole workspace (vitest would otherwise pull its own).
+# One hono and @hono/node-server: the server's patched versions also replace
+# the copies shadcn's CLI pulls in through @modelcontextprotocol/sdk 1.x
+# (security advisories fixed in hono 4.13.16 and @hono/node-server 2.1.6).
 # One zod v4, and the patched one: @miragon/value-chain-schema-model 0.3.0
 # depends on zod 4.6.5 exactly, and the server stores what that schema-model
 # serializes, so both share one zod (M4 §5); 4.6.5 has GHSA-mrhx-c7xc-m3w5
@@ -25,7 +28,9 @@ allowBuilds:
 # CLI) stays 3.25.76; pnpm writes 4.6.6 into the zod-3-or-4 peer ranges of its
 # MCP SDK and zod-to-json-schema too, so `pnpm install` warns about that peer.
 overrides:
-  vite: 8.3.2
+  vite: 8.3.3
+  hono: 4.13.16
+  '@hono/node-server': 2.1.6
   'zod@4': 4.6.6
 
 # Exact versions only: `pnpm add` writes "1.2.3", never "^1.2.3".
