@@ -30,9 +30,11 @@ and code are in English.
   [#21 fix: CodeQL alerts outside the plugin bundles, and a root-tag ReDoS](https://github.com/Miragon/analyzr/pull/21),
   PR
   [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)
-  (below, "M6 S6 step 3") and PR
+  (below, "M6 S6 step 3"), PR
   [#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26)
-  (below, "M6 S6 step 4"). Before #16's merge `origin/main` was merged into the branch (`6a71b22`): where PR
+  (below, "M6 S6 step 4") and PR
+  [#24 feat(eval): holdout shows only gate status, runs and bucketed headline ratios](https://github.com/Miragon/analyzr/pull/24)
+  (decision 33, §9 "Holdout hygiene"). Before #16's merge `origin/main` was merged into the branch (`6a71b22`): where PR
   [#7 fix(web): keep success and warning out of text colours](https://github.com/Miragon/analyzr/pull/7)
   met the UI simplification's rewrites, the branch's version was kept and #7's rule applied to
   every place the UI simplification rewrote or added (15: `text-foreground` with the icon or a
@@ -1101,13 +1103,28 @@ and code are in English.
     never; the workflow "Pin check" keeps every version exact. (3) **Public** (since 2026-11-25 at
     the latest): CodeQL's default setup, secret scanning and push protection run; CODEOWNERS names
     the owner for every file ([#5 chore: add CODEOWNERS](https://github.com/Miragon/analyzr/pull/5)).
-33. **The holdout in the relations reports** (2026-12-05; answers §8 "Holdout per-item lists" of
-    decision 23, the recommended option „Auf Aggregate“): `eval/reports/candidates.*` and
-    `replay.*` show the holdout as aggregate numbers only, as `placements.*` and `descriptive.*`
-    already do (no item lists, no group under 5). The holdout's ground truth stays in the public
-    repository and its history, so this serves the hygiene of whoever reads the reports, not
-    secrecy; a truly unseen holdout would need a new landscape outside the public repository
-    (not planned). Delivered in its own pull request after the one that records this decision.
+33. **The holdout in the eval reports** (2026-12-05, refined 2026-12-06; answers §8 "Holdout
+    per-item lists" of decision 23): first the recommended option „Auf Aggregate“ (the holdout as
+    aggregate numbers only in every report, no item lists, no group under 5). An implementation
+    with per-type, per-tag and per-class rows and suppressed small counts was tried and replaced:
+    blind verification kept finding synthetic landscapes where a count of 1 to 4 followed from
+    several shown numbers. On 2026-12-06 the owner refined the decision to **„Nur Kennzahlen“**:
+    the holdout `stadtwerke-auental` and every recording on it show only **gate status, runs and
+    bucketed headline ratios**, in `eval/reports/{candidates,replay,placements,descriptive}.*` and
+    in the consoles of eval:candidates, eval:replay, eval:placements, eval:descriptive and
+    eval:live, and eval:live's `--json`. A gate shows pass, fail or incomplete without value,
+    target, baseline or reasons; a live gate its number of runs; each report a fixed list of
+    headline ratios, each rounded down to a range of five points (`80–85 %`) and shown only when
+    every denominator it is computed over counts at least 40 items, else „–“. Nothing else: no other
+    count, no per-type, per-tag, per-class or per-item detail, no what-if rows, no live-gate or
+    baseline numbers. Gates and exit codes are still decided on the full scores; dev landscapes
+    render as before. Delivered by PR
+    [#24 feat(eval): holdout shows only gate status, runs and bucketed headline ratios](https://github.com/Miragon/analyzr/pull/24)
+    (`eval/tools/src/holdout.ts`; eval/README.md "Holdout headline view" lists the ratios per
+    report). Docs quote the holdout's eval results the same way (§9 "Holdout hygiene"). The
+    holdout's ground truth stays in the public repository and its history, so this serves the
+    hygiene of whoever reads the reports, not secrecy; a truly unseen holdout would need a new
+    landscape outside the public repository (not planned).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -1219,7 +1236,9 @@ accepted a competitor of it; the `eval:replay` what-if is report-only and replay
 recording order (an acceptance stays, later competitors are blocked), the holdout as `all` rows
 without the tier split and with rows hidden when a difference between thresholds would reveal fewer
 than 5 items, relations per tier (offline pair assessor), placements
-overall, the holdout aggregate only with „< 5“ and a secondary suppression of the tier split.
+overall, the holdout aggregate only with „< 5“ and a secondary suppression of the tier split
+(since decision 33's headline view the what-if has no holdout rows: a holdout recording appears
+there by its label only).
 
 **Taken during M6 S2c-3 by the implementing agent (the owner may overrule; details in M6 §8
 "S2c-3 as delivered" and DEVELOPMENT.md "Auto-accept rules (owner decision 19)"):** (a) decision
@@ -2066,8 +2085,8 @@ recorded decisions: none.
 | `apps/agent-sim` | LLM-free reference agent that works the pipeline over MCP, both task kinds since M4 S5 |
 | `apps/demo` | `analyzr-demo seed\|serve\|check` (owner decision 20): seeds the read-only demo while its image is built, supervises PostgreSQL and the server in the container, checks a running demo from outside |
 | `eval/corpus` | test landscapes `nordwind-handel` (dev, 31 models, 17 C7/14 C8) and `stadtwerke-auental` (holdout, 26 models, 10 C7/16 C8) + `_sample`; every model deploys on Camunda 7.24.0 and 8.9.22 |
-| `eval/tools` | spec format, BPMN generator with DI, validator, deploy check (`engines.compose.yaml`), `eval:candidates`, `eval:replay`, `eval:live` and the live gate, `eval:placements` (M4 S4: the golden value chains, the rule tier and `baseline-prefix/1`), the „Auto-accept what-if“ of `eval:replay` (decision 19), `eval:descriptive` (M6 S3a: how much of the LLM-free relation finding survives descriptive, tool-style models; report only; its model variants also as `@analyzr/eval-tools/descriptive`, on which the server's test checks the gap signals of M6 S4) |
-| `eval/recordings`, `eval/reports` | recorded submissions (today the sim agent under `analyzr-relations@0.2.0` and `analyzr-placements@0.1.0`; the owner's live runs go here too) and generated reports incl. both live gates, pairs judged twice and uncovered pairs |
+| `eval/tools` | spec format, BPMN generator with DI, validator, deploy check (`engines.compose.yaml`), `eval:candidates`, `eval:replay`, `eval:live` and the live gate, `eval:placements` (M4 S4: the golden value chains, the rule tier and `baseline-prefix/1`), the „Auto-accept what-if“ of `eval:replay` (decision 19), `eval:descriptive` (M6 S3a: how much of the LLM-free relation finding survives descriptive, tool-style models; report only; its model variants also as `@analyzr/eval-tools/descriptive`, on which the server's test checks the gap signals of M6 S4), and the holdout headline view (`src/holdout.ts`, decision 33) through which every report and console shows the holdout |
+| `eval/recordings`, `eval/reports` | recorded submissions (today the sim agent under `analyzr-relations@0.2.0` and `analyzr-placements@0.1.0`; the owner's live runs go here too) and generated reports incl. both live gates, pairs judged twice and uncovered pairs (the holdout as its headline view only, decision 33) |
 | `eval/value-chains` | golden value chains + expected placements for both landscapes (M4); `validate-value-chains.mjs` checks them with `@miragon/value-chain-schema-model` 0.3.0 from npm (pinned in `eval/tools`) and its built-in cross-check, run by `pnpm test` |
 | `docker/` | `compose.yaml` (project `analyzr`: PostgreSQL 17 on 127.0.0.1:55432, analyzr on 127.0.0.1:7400) and `Dockerfile`; the read-only demo (owner decision 20): `Dockerfile.demo` with its `.dockerignore`, `compose.demo.yaml` (project `analyzr-demo`, 127.0.0.1:7480), `fly.demo.toml` |
 | `tools/notices` | `@analyzr/notices`: `pnpm notices` writes `THIRD-PARTY-NOTICES.md` from `pnpm licenses list --prod --json` plus the build tools whose code the web bundle contains (`BUNDLED_BUILD_TOOLS`: rolldown, tailwindcss, vite); its test (in `pnpm test`) fails while the file is stale |
@@ -2080,7 +2099,11 @@ recorded decisions: none.
 | Landscape | Rule-tier precision | must_link among rules ∪ candidates | baseline-label/1 recall / precision | Sim agent (proposals) P / R / F1 |
 |---|---|---|---|---|
 | nordwind-handel (dev) | 100 % (9/9) | 100 % (42/42) | 33.3 % / 66.7 % | 73.3 % / 78.6 % / 75.9 % |
-| stadtwerke-auental (holdout) | 100 % (3/3) | 100 % (40/40) | 42.5 % / 65.4 % | 64.0 % / 80.0 % / 71.1 % |
+| stadtwerke-auental (holdout) | – | gates pass; range in `candidates.md` | range in `candidates.md` / – | 60–65 % / 80–85 % / 70–75 % |
+
+The holdout row shows the headline view only (decision 33): gate status, and each headline ratio
+as a range of five points, shown only over at least 40 items per denominator, else „–“
+([eval/README.md, holdout headline view](../eval/README.md#holdout-headline-view)).
 
 **LLM dev validation of `analyzr-relations@0.1.0` (2026-10-08, dev landscape only, run under the
 earlier procedure ids, §3):** three runs on
@@ -2241,8 +2264,8 @@ on the validator, on the golden placements naming exactly the process facts and 
 key-tier rule proposal of the golden chain being a must or may, and scores the rule tier and
 `baseline-prefix/1` with and without votes (dev: 4 rule proposals, all hits; baseline recall@1
 43.8 %, precision@1 53.8 %, recall@3 65.6 %, area recall@1 59.4 %; without votes 46.9 %,
-57.7 %, 62.5 %, 56.3 %; the holdout passes, as aggregate numbers only, none over fewer than 5
-processes). The rule derivation moved into
+57.7 %, 62.5 %, 56.3 %; the holdout passes; it was shown as aggregate numbers only then, and
+since decision 33 through its headline view). The rule derivation moved into
 `@analyzr/relations` (`derivePlacementRules`), so the gate checks what the server runs. `analyzr seed
 --value-chains` creates each golden chain after the import (created, revived, unchanged, or
 differs and left unchanged); the image ships the chain files only, guarded in CI. The rule
@@ -2254,7 +2277,8 @@ implementing agent (M4 §9 lists all deviations): the analyzr rules check of the
 server unit test (`value-chain-golden.test.ts`), not part of eval:placements, because eval/tools
 must not import from an app; no numeric baseline gate (the committed report pins the numbers);
 the report and console show numbers only for the holdout, unlike `candidates.md` and
-`replay.md`; neighbours for the votes are the `must_link` relations of `expected.yaml`, known
+`replay.md` then (since decision 33 every report shows the holdout as its headline view);
+neighbours for the votes are the `must_link` relations of `expected.yaml`, known
 steps the golden musts (leave-one-out), plus a row without votes; the image ships
 `eval/value-chains/*/value-chain.vc.json` (no ground truth: the document an agent reads over MCP)
 so the container quickstart and M4b live runs can seed; seed never overwrites an edited chain
@@ -2365,8 +2389,9 @@ rule accepts anything on a model declared reconstructed or as-told (`reconstruct
 **Owner actions:**
 - After the live runs (M3 and placements): read the „Auto-accept what-if“ sections of
   `eval/reports/replay.md` and choose a threshold per tier from the dev runs of the model in use
-  (no traps, precision at the target), then check the holdout aggregate; the simulation agent's
-  rows are only a smoke test (its key-tier relation proposals hold 3 traps at every threshold).
+  (no traps, precision at the target), then check the holdout's headline ranges in the
+  recordings' summary (the what-if lists a holdout recording by its label only); the simulation
+  agent's rows are only a smoke test (its key-tier relation proposals hold 3 traps at every threshold).
 - In a working project (never a live-run project): create the first rule off, read its preview
   (the project's empirical precision on decisions you already made), enable it, and apply it to the
   open proposals only after reading the dry run list.
@@ -3220,19 +3245,24 @@ Git/bpmiq.yml import, MCP App widget.
 - **Holdout hygiene:** `stadtwerke-auental` is the holdout. Whoever writes or tunes a procedure
   never reads `eval/corpus/stadtwerke-auental/{expected.yaml,README.md,spec/}` (ground truth and
   traps), `eval/recordings/**/stadtwerke-auental.jsonl`, `eval/value-chains/stadtwerke-auental/`,
-  or the stadtwerke sections of `eval/reports/*` (they list missed and wrong pairs). Live agents
+  or the stadtwerke sections of `eval/reports/*`. Live agents
   start outside the checkout with MCP tools only (Claude Code `--tools ""`; Codex keeps its shell
   and its sandbox allows reads, so a working directory alone does not isolate it: on the holdout
   it runs only in an environment without read access to the checkout); the Docker image ships
   none of these files (`docker/Dockerfile.dockerignore`) except, since M4 S4, the golden chain
   files `eval/value-chains/*/value-chain.vc.json` for `analyzr seed --value-chains`: steps without
   links, the document an agent reads over MCP in a seeded project anyway; the expected
-  placements stay out (CI checks it). The placement report `eval/reports/placements.*` shows
-  the holdout as aggregate numbers only, none over fewer than 5 processes (no rule tier split,
-  no per-tag numbers of small tags). The descriptive report `eval/reports/descriptive.*` (M6 S3a)
-  shows it as whole-landscape numbers only, „< 5“ for 1 to 4 items and „hidden“ where nested
-  numbers would differ by 1 to 4 (`eval/README.md`, holdout hygiene); its transforms read the
-  holdout's models, never its `expected.yaml` (partners come from the unchanged models' facts).
+  placements stay out (CI checks it). Every eval report
+  (`eval/reports/{candidates,replay,placements,descriptive}.*`), the consoles of eval:candidates,
+  eval:replay, eval:placements, eval:descriptive and eval:live, and eval:live's `--json` show
+  the holdout and its recordings through the headline view only (decision 33,
+  `eval/tools/src/holdout.ts`, `eval/README.md` "Holdout headline view"): gate status, run
+  counts and fixed headline ratios rounded down to ranges of five points, each only over at
+  least 40 items per denominator, else „–“. Docs, commit messages, pull requests and reports to
+  the owner quote the holdout's eval results the same way, never an exact count or ratio (the
+  golden files' sizes excepted); the ranges are still the holdout's, so tune nothing against them. The
+  descriptive transforms (M6 S3a) read the holdout's models, never its `expected.yaml` (partners
+  come from the unchanged models' facts).
 - **Procedure releases are immutable:** recordings are keyed by `<id>@<version>`, and Git-hosted
   plugin installs stay at their version. A change to `relations.md`, to the wrapper
   (`packages/procedures/src/wrappers.ts`) or to the skill frontmatter needs a new version: bump it,

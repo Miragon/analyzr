@@ -14,9 +14,9 @@
 // invalid items, next to `baseline-prefix/1` with and without votes on the
 // same landscape.
 //
-// Holdout hygiene: for a landscape of split `holdout` only aggregate numbers
-// leave this module (redactSystemScore: no items, per-tag numbers only for
-// tags with at least HOLDOUT_MIN_GROUP processes, no per-item lists).
+// Holdout hygiene: the reports and consoles show a recording on a holdout
+// landscape as its headline view only (holdout.ts), and no baseline rows of
+// a holdout landscape; the scores here are full, for the live gate.
 import path from 'node:path';
 
 import { isPlacementLine, type PlacementRecordingLine } from '@analyzr/contracts';
@@ -25,9 +25,7 @@ import { placementWhatIf, type PlacementWhatIf } from './auto-accept-whatif.ts';
 import { CORPUS_DIR } from './corpus.ts';
 import { VALUE_CHAINS_DIR, loadPlacementRun } from './placements-load.ts';
 import {
-  HOLDOUT_MIN_GROUP,
   OUTSIDE,
-  redactSystemScore,
   scorePlacementProposals,
   scorePlacementRun,
   type PlacementClass,
@@ -42,11 +40,6 @@ import { landscapeDir, type RecordingFile } from './recordings.ts';
 export class NotComparableError extends Error {
   override readonly name = 'NotComparableError';
 }
-
-/** What the report says instead of the per-item lists of a holdout recording. */
-export const PLACEMENT_HOLDOUT_NOTE =
-  'holdout: aggregate numbers only, no per-item lists, per-tag numbers only for tags with at least ' +
-  `${HOLDOUT_MIN_GROUP} processes (eval/README.md, holdout hygiene)`;
 
 /** The numbers of a placement run or a baseline row. */
 export interface PlacementNumbers {
@@ -108,7 +101,7 @@ export function placementBaselines(landscape: string, run: PlacementRun): Placem
   };
 }
 
-/** A process the run did not place on its must (dev lists only). */
+/** A process the run did not place on its must. */
 export interface MissedProcess {
   process: string;
   /** The run's top-ranked step, `null` without a placement. */
@@ -142,17 +135,15 @@ export interface PlacementReplayScore {
   /** Invalid placement and unsure items. */
   invalid: number;
   numbers: PlacementNumbers;
-  /** The scorer's view of the run; for the holdout without items and small tags. */
+  /** The scorer's view of the run. */
   system: SystemScore;
-  /** Dev only: per-item lists. */
-  lists?: {
+  /** Per-item lists. */
+  lists: {
     traps: ScoredItem[];
     wrongAt1: ScoredItem[];
     missed: MissedProcess[];
     unsure: string[];
   };
-  /** Set for the holdout: what the score leaves out. */
-  note?: string;
 }
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -165,16 +156,18 @@ const sorted = (r: Record<string, number>): Record<string, number> =>
   Object.fromEntries(Object.entries(r).sort(([a], [b]) => byCodePoint(a, b)));
 
 /**
- * The placement lines of a recording file.
+ * The placement lines of a recording file. On a holdout landscape the error
+ * names no line (holdout.ts: no position in a holdout recording is printed).
  *
  * @throws {NotComparableError} if a line worked on another chain than the golden one
  */
-function placementLines(file: RecordingFile, contentHash: string): PlacementRecordingLine[] {
+function placementLines(file: RecordingFile, contentHash: string, split: 'dev' | 'holdout'): PlacementRecordingLine[] {
   const lines = file.lines.filter(isPlacementLine);
   for (const [i, line] of lines.entries()) {
     if (line.valueChain.contentHash !== contentHash) {
+      const which = split === 'holdout' ? 'a line' : `line ${i + 1}`;
       throw new NotComparableError(
-        `${file.path}: not comparable (edited chain): line ${i + 1} worked on r${line.valueChain.rev} with content ` +
+        `${file.path}: not comparable (edited chain): ${which} worked on r${line.valueChain.rev} with content ` +
           `hash ${line.valueChain.contentHash.slice(0, 12)}…, the golden chain has ${contentHash.slice(0, 12)}…`,
       );
     }
@@ -221,7 +214,7 @@ export function scorePlacementRecording(
   file: RecordingFile,
   run: PlacementRun,
 ): PlacementReplayScore {
-  const lines = placementLines(file, run.golden.contentHash);
+  const lines = placementLines(file, run.golden.contentHash, run.split);
   const outcomes: Record<string, number> = {};
   const invalid: Record<string, number> = {};
   let total = 0;
@@ -256,7 +249,7 @@ export function scorePlacementRecording(
   const proposals = rankedPlacements(lines);
   const system = scorePlacementProposals(run.golden, proposals);
   const revs = [...new Set(lines.map((l) => l.valueChain.rev))].sort((a, b) => a - b);
-  const score: PlacementReplayScore = {
+  const score: Omit<PlacementReplayScore, 'lists'> = {
     file: file.path,
     procedure: file.procedure,
     agent: file.agent,
@@ -281,10 +274,7 @@ export function scorePlacementRecording(
     numbers: numbersOf(system),
     system,
   };
-  if (run.split === 'holdout') {
-    return { ...score, system: redactSystemScore(system), note: PLACEMENT_HOLDOUT_NOTE };
-  }
-  const items = system.items ?? [];
+  const items = system.items;
   const found = new Set(items.filter((i) => i.class === 'hit').map((i) => i.process));
   const top = new Map(items.filter((i) => i.rank === 1).map((i) => [i.process, i]));
   return {

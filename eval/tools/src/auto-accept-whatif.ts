@@ -44,13 +44,9 @@
 // qualifying proposal but were never accepted, by the safeguard that held the
 // first one back.
 //
-// Holdout hygiene: a holdout recording gets aggregate rows only (relations:
-// the `all` tier only, no tier split), no item lists, and no number over
-// fewer than HOLDOUT_MIN_GROUP items: a row under it is redacted („< 5“), and
-// so is a row whose difference to the row of the next lower threshold shown
-// would reveal a group of 1 to 4 items („hidden“); exclusion counts under it
-// likewise („< 5“). Dev recordings also list their wrong and trap items at
-// the lowest threshold.
+// Dev recordings also list their wrong and trap items at the lowest
+// threshold. Holdout hygiene: the report shows a holdout recording's label
+// only, no what-if rows (holdout.ts).
 import {
   isPlacementLine,
   type PlacementRecordingLine,
@@ -59,9 +55,9 @@ import {
 } from '@analyzr/contracts';
 import { createPairAssessor, type LinkType, type ProposalTier } from '@analyzr/relations';
 
+import { WHAT_IF_HOLDOUT_NOTE, isHoldout, type WhatIfHoldoutView } from './holdout.ts';
 import type { LandscapeRun } from './landscape.ts';
 import {
-  HOLDOUT_MIN_GROUP,
   OUTSIDE,
   classifyPlacement,
   rulePlacements,
@@ -95,27 +91,20 @@ export interface WhatIfCounts {
 export interface WhatIfRow {
   threshold: number;
   tier: WhatIfTier;
-  /** `null`: redacted on a holdout recording (see `redacted`). */
-  counts: WhatIfCounts | null;
-  /**
-   * Why a holdout row is redacted: fewer than HOLDOUT_MIN_GROUP would-accept
-   * items (`small`), or its difference to the row of the next lower threshold
-   * shown would reveal such a group (`difference`). Absent on shown rows.
-   */
-  redacted?: 'small' | 'difference';
+  counts: WhatIfCounts;
 }
 
-/** Items a safeguard kept from being accepted, at the lowest threshold (`null`: redacted). */
+/** Items a safeguard kept from being accepted, at the lowest threshold. */
 export interface RelationExclusions {
-  competingCall: number | null;
-  question: number | null;
-  noLink: number | null;
+  competingCall: number;
+  question: number;
+  noLink: number;
 }
 
 export interface PlacementExclusions {
-  outside: number | null;
-  competingStep: number | null;
-  question: number | null;
+  outside: number;
+  competingStep: number;
+  question: number;
 }
 
 export type WhatIfClass = 'correct' | 'acceptable' | 'wrong' | 'trap' | 'unknown';
@@ -149,28 +138,19 @@ interface WhatIfBase {
   landscape: string;
   split: 'dev' | 'holdout';
   rows: WhatIfRow[];
-  /** Set for the holdout: what the section leaves out. */
-  note?: string;
 }
 
 export interface RelationWhatIf extends WhatIfBase {
   excluded: RelationExclusions;
-  /** Dev only: the wrong and trap pairs at the lowest threshold, every tier. */
-  items?: RelationWhatIfItem[];
+  /** The wrong and trap pairs at the lowest threshold, every tier. */
+  items: RelationWhatIfItem[];
 }
 
 export interface PlacementWhatIf extends WhatIfBase {
   excluded: PlacementExclusions;
-  /** Dev only: the wrong and trap placements at the lowest threshold. */
-  items?: PlacementWhatIfItem[];
+  /** The wrong and trap placements at the lowest threshold. */
+  items: PlacementWhatIfItem[];
 }
-
-/** What the report says instead of the item lists of a holdout recording. */
-export const WHAT_IF_HOLDOUT_NOTE =
-  'holdout: aggregate rows only (relations without the tier split), no item lists; a row with fewer than ' +
-  `${HOLDOUT_MIN_GROUP} would-accept items is shown as „< ${HOLDOUT_MIN_GROUP}“, a row whose difference to ` +
-  `the next lower threshold shown would reveal fewer than ${HOLDOUT_MIN_GROUP} items as „hidden“ ` +
-  '(eval/README.md, holdout hygiene)';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const LOWEST = WHAT_IF_THRESHOLDS[0];
@@ -194,34 +174,6 @@ function countsOf(classes: readonly WhatIfClass[]): WhatIfCounts {
   const d = c.correct + c.wrong + c.traps;
   return { ...c, precision: d === 0 ? null : c.correct / d };
 }
-
-/**
- * The holdout rows of one tier, thresholds ascending (counts never grow with
- * the threshold): a row under HOLDOUT_MIN_GROUP would-accept items is
- * redacted (`small`), and so is a row whose difference to the row of the next
- * lower threshold shown is 1 to HOLDOUT_MIN_GROUP − 1 items (`difference`),
- * so that no two shown rows differ by a small group (the differences between
- * any two shown rows are sums of such steps: 0 or at least HOLDOUT_MIN_GROUP).
- */
-export function redactSeries(rows: readonly WhatIfRow[]): WhatIfRow[] {
-  let shown: number | null = null;
-  return [...rows]
-    .sort((a, b) => a.threshold - b.threshold)
-    .map((row): WhatIfRow => {
-      const n = row.counts?.wouldAccept ?? 0;
-      if (row.counts === null || n < HOLDOUT_MIN_GROUP) {
-        return { threshold: row.threshold, tier: row.tier, counts: null, redacted: 'small' };
-      }
-      if (shown !== null && shown - n > 0 && shown - n < HOLDOUT_MIN_GROUP) {
-        return { threshold: row.threshold, tier: row.tier, counts: null, redacted: 'difference' };
-      }
-      shown = n;
-      return row;
-    });
-}
-
-const redactCount = (n: number, holdout: boolean): number | null =>
-  holdout && n < HOLDOUT_MIN_GROUP ? null : n;
 
 // ---------------------------------------------------------------- relations
 
@@ -381,7 +333,6 @@ function replayRelationRun(
  */
 export function relationWhatIf(rec: RecordingFile, run: LandscapeRun): RelationWhatIf {
   const lines = rec.lines.filter((l): l is RelationRecordingLine => !isPlacementLine(l));
-  const holdout = run.meta.split === 'holdout';
   const assess = createPairAssessor(run.facts);
   const processOf = new Map<string, string>();
   for (const m of run.facts.models) {
@@ -455,7 +406,7 @@ export function relationWhatIf(rec: RecordingFile, run: LandscapeRun): RelationW
 
   const rows: WhatIfRow[] = [];
   for (const t of WHAT_IF_THRESHOLDS) {
-    for (const tier of holdout ? (['all'] as const) : WHAT_IF_TIERS) {
+    for (const tier of WHAT_IF_TIERS) {
       const { accepted } = replayRelationRun(steps, ruleCalls, t, tier);
       const classes = [...accepted.values()].map((e) => classOf(expectOf(e.from, e.to)));
       rows.push({ threshold: t, tier, counts: countsOf(classes) });
@@ -497,18 +448,6 @@ export function relationWhatIf(rec: RecordingFile, run: LandscapeRun): RelationW
     landscape: rec.landscape,
     split: run.meta.split,
   };
-  if (holdout) {
-    return {
-      ...base,
-      rows: redactSeries(rows),
-      excluded: {
-        competingCall: redactCount(excluded.competingCall, true),
-        question: redactCount(excluded.question, true),
-        noLink: redactCount(excluded.noLink, true),
-      },
-      note: WHAT_IF_HOLDOUT_NOTE,
-    };
-  }
   return { ...base, rows, excluded, items };
 }
 
@@ -587,7 +526,6 @@ function replayPlacementRun(
 /** The placement what-if of one recording (pure): rows per threshold, exclusions, (dev) wrong and trap items. */
 export function placementWhatIf(rec: RecordingFile, run: PlacementRun): PlacementWhatIf {
   const lines = rec.lines.filter((l): l is PlacementRecordingLine => isPlacementLine(l));
-  const holdout = run.split === 'holdout';
   const steps: { items: PlacementEvent[]; verdicts: Set<string> }[] = [];
   for (const line of lines) {
     if (line.outcome !== 'submitted' || !line.result) continue;
@@ -657,26 +595,21 @@ export function placementWhatIf(rec: RecordingFile, run: PlacementRun): Placemen
     landscape: rec.landscape,
     split: run.split,
   };
-  if (holdout) {
-    return {
-      ...base,
-      rows: redactSeries(rows),
-      excluded: {
-        outside: redactCount(excluded.outside, true),
-        competingStep: redactCount(excluded.competingStep, true),
-        question: redactCount(excluded.question, true),
-      },
-      note: WHAT_IF_HOLDOUT_NOTE,
-    };
-  }
   return { ...base, rows, excluded, items };
 }
 
-/** The `autoAcceptWhatIf` key of replay.json. */
+/** The full what-if of every recording (eval:replay). */
 export interface AutoAcceptWhatIf {
   thresholds: readonly number[];
   relations: RelationWhatIf[];
   placements: PlacementWhatIf[];
+}
+
+/** The `autoAcceptWhatIf` key of replay.json: a holdout recording as its label only. */
+export interface AutoAcceptWhatIfView {
+  thresholds: readonly number[];
+  relations: Array<RelationWhatIf | WhatIfHoldoutView>;
+  placements: Array<PlacementWhatIf | WhatIfHoldoutView>;
 }
 
 // ------------------------------------------------------------------ report
@@ -692,23 +625,25 @@ function table(header: string[], rows: Array<Array<string | number>>): string {
 }
 
 const percent = (v: number | null): string => (v === null ? 'n/a' : `${(v * 100).toFixed(1)} %`);
-const SMALL = `< ${HOLDOUT_MIN_GROUP}`;
-const HIDDEN = 'hidden';
-const countCell = (n: number | null): string | number => (n === null ? SMALL : n);
 
 function rowCells(row: WhatIfRow): Array<string | number> {
   const c = row.counts;
-  if (c === null) return [row.redacted === 'difference' ? HIDDEN : SMALL, '–', '–', '–', '–', '–'];
   return [c.wouldAccept, c.correct, c.acceptable, c.wrong, c.traps, percent(c.precision)];
 }
 
 const ROW_HEADER = ['would accept', 'correct', 'acceptable', 'wrong', 'traps', 'precision'];
 
-const title = (w: WhatIfBase): string =>
+const title = (w: Pick<WhatIfBase, 'procedure' | 'agent' | 'llmModel' | 'landscape'>): string =>
   `${w.procedure} / ${w.agent} / ${w.llmModel} / ${w.landscape}`;
 
-/** The relations section of replay.md (after the relation recordings). */
-export function renderRelationWhatIf(list: readonly RelationWhatIf[]): string {
+/** A holdout recording's what-if: its label and why there are no rows. */
+const holdoutLines = (w: WhatIfHoldoutView): string[] => [
+  `### ${title(w)}`,
+  `\`${w.file}\` · ${w.split} · ${WHAT_IF_HOLDOUT_NOTE}.`,
+];
+
+/** The relations section of replay.md (after the relation recordings); a holdout recording from its view only. */
+export function renderRelationWhatIf(list: ReadonlyArray<RelationWhatIf | WhatIfHoldoutView>): string {
   const parts: string[] = [];
   parts.push('## Auto-accept what-if (relations)');
   parts.push(
@@ -731,11 +666,15 @@ export function renderRelationWhatIf(list: readonly RelationWhatIf[]): string {
     return parts.join('\n\n');
   }
   for (const w of list) {
+    if (isHoldout(w)) {
+      parts.push(...holdoutLines(w));
+      continue;
+    }
     parts.push(`### ${title(w)}`);
     const e = w.excluded;
     parts.push(
-      `\`${w.file}\` · ${w.split} · excluded at ≥ ${LOWEST}: ${countCell(e.competingCall)} competing calls, ` +
-        `${countCell(e.question)} with a question, ${countCell(e.noLink)} with a no-link.`,
+      `\`${w.file}\` · ${w.split} · excluded at ≥ ${LOWEST}: ${e.competingCall} competing calls, ` +
+        `${e.question} with a question, ${e.noLink} with a no-link.`,
     );
     parts.push(
       table(
@@ -743,15 +682,11 @@ export function renderRelationWhatIf(list: readonly RelationWhatIf[]): string {
         w.rows.map((r) => [r.threshold, r.tier, ...rowCells(r)]),
       ),
     );
-    if (w.note !== undefined) {
-      parts.push(`_${w.note}._`);
-      continue;
-    }
     parts.push(`Wrong and trap pairs at ≥ ${LOWEST}:`);
     parts.push(
-      (w.items ?? []).length === 0
+      w.items.length === 0
         ? '_none_'
-        : (w.items ?? [])
+        : w.items
             .map(
               (i) =>
                 `- \`${i.type}\` ${i.from} → ${i.to} (${i.class}: ${i.expect}; ${i.tier}, confidence ${i.confidence.toFixed(2)})`,
@@ -762,8 +697,8 @@ export function renderRelationWhatIf(list: readonly RelationWhatIf[]): string {
   return parts.join('\n\n');
 }
 
-/** The placements section of replay.md (after the placement recordings). */
-export function renderPlacementWhatIf(list: readonly PlacementWhatIf[]): string {
+/** The placements section of replay.md (after the placement recordings); a holdout recording from its view only. */
+export function renderPlacementWhatIf(list: ReadonlyArray<PlacementWhatIf | WhatIfHoldoutView>): string {
   const parts: string[] = [];
   parts.push('## Auto-accept what-if (placements)');
   parts.push(
@@ -781,11 +716,15 @@ export function renderPlacementWhatIf(list: readonly PlacementWhatIf[]): string 
     return parts.join('\n\n');
   }
   for (const w of list) {
+    if (isHoldout(w)) {
+      parts.push(...holdoutLines(w));
+      continue;
+    }
     parts.push(`### ${title(w)}`);
     const e = w.excluded;
     parts.push(
-      `\`${w.file}\` · ${w.split} · excluded at ≥ ${LOWEST}: ${countCell(e.outside)} on \`@outside\`, ` +
-        `${countCell(e.competingStep)} with a competing step, ${countCell(e.question)} with a question.`,
+      `\`${w.file}\` · ${w.split} · excluded at ≥ ${LOWEST}: ${e.outside} on \`@outside\`, ` +
+        `${e.competingStep} with a competing step, ${e.question} with a question.`,
     );
     parts.push(
       table(
@@ -793,15 +732,11 @@ export function renderPlacementWhatIf(list: readonly PlacementWhatIf[]): string 
         w.rows.map((r) => [r.threshold, r.tier, ...rowCells(r)]),
       ),
     );
-    if (w.note !== undefined) {
-      parts.push(`_${w.note}._`);
-      continue;
-    }
     parts.push(`Wrong and trap placements at ≥ ${LOWEST}:`);
     parts.push(
-      (w.items ?? []).length === 0
+      w.items.length === 0
         ? '_none_'
-        : (w.items ?? [])
+        : w.items
             .map(
               (i) =>
                 `- ${i.process} → \`${i.step}\` (${i.class}: ${i.placement}; confidence ${i.confidence.toFixed(2)})`,

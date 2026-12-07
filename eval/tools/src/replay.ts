@@ -16,8 +16,11 @@
 // (auto-accept-whatif.ts, owner decision 19) adds what owner auto-accept
 // rules at 0.8 / 0.9 / 0.95 would have accepted, after the relations and
 // after the placement sections. Writes eval/reports/replay.{md,json}, the
-// placement sections after the relations sections. Relative paths resolve against INIT_CWD, the repository root for
-// `pnpm eval:replay`, as eval:live's do. It only reports (eval:live enforces
+// placement sections after the relations sections. The live gates are decided
+// on the full scores; the report and the console show a recording on a
+// holdout landscape, its live gate and its what-if as their headline views
+// only (holdout.ts). Relative paths resolve against INIT_CWD, the repository
+// root for `pnpm eval:replay`, as eval:live's do. It only reports (eval:live enforces
 // the live gates): exit 1 only if a recording cannot be read, names a
 // landscape the corpus (or eval/value-chains) does not have, mixes task kinds
 // or worked on an edited chain ("not comparable"); 2 on a usage error (an
@@ -38,10 +41,14 @@ import { VALUE_CHAINS_DIR } from './placements-load.ts';
 import { placementScoreLine } from './placements-replay-report.ts';
 import { replayPlacements } from './placements-replay.ts';
 import { RECORDINGS_DIR, landscapeDir, loadRecordings, recordingKind } from './recordings.ts';
-import { renderReplayMarkdown, scoreLine, type ReplayReport } from './replay-report.ts';
+import { renderReplayMarkdown, replayView, scoreLine, type ReplayReport } from './replay-report.ts';
 import { scoreRecording } from './replay-score.ts';
 
-/** Scores every recording below `recordingsDir`, sorted by path, relations and placement files apart. */
+/**
+ * Scores every recording below `recordingsDir`, sorted by path, relations and
+ * placement files apart: the full scores and gates (render them with
+ * renderReplayMarkdown and replayView, which show the holdout as its views).
+ */
 export async function replay(
   recordingsDir: string = RECORDINGS_DIR,
   corpusDir: string = CORPUS_DIR,
@@ -161,12 +168,13 @@ async function replayCommand(argv: readonly string[], io: ReplayIo): Promise<num
     throw new UsageError(`no recordings directory ${recordingsDir}`);
   }
   const report = await replay(recordingsDir, corpusDir);
-  for (const s of report.recordings) io.stdout(`${scoreLine(s)}\n`);
-  if (report.recordings.length === 0 && !report.placements) io.stdout('no recordings\n');
-  for (const g of report.liveGate) io.stdout(`${formatLiveGate(g)}\n`);
-  if (report.liveGate.length === 0) io.stdout('live gate: no live runs yet\n');
-  if (report.placements) {
-    const { recordings, baselines, liveGate } = report.placements;
+  const view = replayView(report);
+  for (const s of view.recordings) io.stdout(`${scoreLine(s)}\n`);
+  if (view.recordings.length === 0 && !view.placements) io.stdout('no recordings\n');
+  for (const g of view.liveGate) io.stdout(`${formatLiveGate(g)}\n`);
+  if (view.liveGate.length === 0) io.stdout('live gate: no live runs yet\n');
+  if (view.placements) {
+    const { recordings, baselines, liveGate } = view.placements;
     for (const s of recordings) {
       io.stdout(
         `${placementScoreLine(
@@ -181,7 +189,7 @@ async function replayCommand(argv: readonly string[], io: ReplayIo): Promise<num
   if (!values['no-write']) {
     await mkdir(out, { recursive: true });
     await writeFile(path.join(out, 'replay.md'), renderReplayMarkdown(report));
-    await writeFile(path.join(out, 'replay.json'), `${JSON.stringify(report, null, 2)}\n`);
+    await writeFile(path.join(out, 'replay.json'), `${JSON.stringify(view, null, 2)}\n`);
     io.stdout(`report: ${path.relative(io.cwd, path.join(out, 'replay.md'))}\n`);
   }
   return 0;

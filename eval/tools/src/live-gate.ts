@@ -15,7 +15,10 @@
 // version (x.y.z) of the same procedure on that landscape with the same
 // `llmModel`, else the `agent-sim` recordings of the same version on that
 // landscape (whatever their model). Recall is `overall.recall`: the agent's
-// proposals, without the rule tier's acceptances.
+// proposals, without the rule tier's acceptances. The status is decided on the
+// full scores; a gate on a holdout landscape is shown with its status and
+// runs only (holdout.ts).
+import { isHoldout, liveGateHoldoutLine, type LiveGateHoldoutView } from './holdout.ts';
 import { HIGH_CONFIDENCE, type ReplayScore } from './replay-score.ts';
 import { formatRatio } from './score.ts';
 
@@ -246,8 +249,9 @@ export function baselineLabel(b: LiveBaseline): string {
     : `${b.runs} live ${b.runs === 1 ? 'run' : 'runs'} of ${b.procedure}`;
 }
 
-/** One console line per gate, plus its reasons. */
-export function formatLiveGate(g: LiveGate): string {
+/** One console line per gate, plus its reasons; a holdout gate with its status and runs only. */
+export function formatLiveGate(g: LiveGate | LiveGateHoldoutView): string {
+  if (isHoldout(g)) return liveGateHoldoutLine('live gate', g);
   const baseline =
     g.baseline.source === 'none'
       ? 'no baseline'

@@ -275,7 +275,7 @@ The owner's requirement (2026-10-08): models are evaluated through MCP with loca
 work may happen twice, also with several agents. Under `0.1.0` every cross-model pair was judged in
 the tasks of both its models, because a submission withdrew every unrepeated pipeline proposal
 touching its model: a dev run made 78 proposals on 39 pairs, and the simulation agent judged 154
-pairs on `nordwind-handel` and 121 on `stadtwerke-auental` twice.
+pairs on `nordwind-handel` twice.
 
 Scope:
 

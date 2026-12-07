@@ -11,7 +11,8 @@
 // eval/reports/placements.{md,json}. Gates per landscape: the validator exits
 // 0, the golden placements name exactly the process facts, every rule
 // proposal is a must or a may. The baselines are a floor, not a gate. The
-// console and, for the holdout, the report show numbers only.
+// gates and the exit code are decided on the full scores; the report and the
+// console show a holdout landscape as its headline view only (holdout.ts).
 // Exit codes: 0 pass; 1 a gate failed or the data cannot be read; 2 a usage
 // error, or the validator could not run (exit 2).
 import { mkdir, stat, writeFile } from 'node:fs/promises';
@@ -22,8 +23,14 @@ import { parseArgs } from 'node:util';
 import { REPORTS_DIR } from './candidates.ts';
 import { CORPUS_DIR, listScoredLandscapes } from './corpus.ts';
 import { PlacementDataError, VALIDATOR_FILE, loadPlacementRun, type PlacementDirs } from './placements-load.ts';
-import { renderPlacementsMarkdown, type PlacementsReport } from './placements-report.ts';
-import { redactHoldout, scorePlacementRun, type PlacementScore } from './placements-score.ts';
+import { PLACEMENTS_HEADLINES, gateConsoleLines, isHoldout } from './holdout.ts';
+import {
+  placementsView,
+  renderPlacementsMarkdown,
+  type PlacementsReport,
+  type PlacementsReportView,
+} from './placements-report.ts';
+import { scorePlacementRun, type PlacementScore } from './placements-score.ts';
 import { formatRatio } from './score.ts';
 
 export const USAGE = 'usage: pnpm eval:placements [--out <dir>] [--no-write] [landscape ...]\n';
@@ -43,7 +50,8 @@ async function isDirectory(dir: string): Promise<boolean> {
 
 /**
  * Scores the given landscapes (default: every scored landscape of the
- * corpus); holdout scores come back redacted (numbers only).
+ * corpus): the full scores (render them with renderPlacementsMarkdown and
+ * placementsView, which show a holdout landscape as its headline view).
  *
  * @throws {PlacementUsageError} for a landscape the corpus does not have
  * @throws {PlacementDataError} for a scored landscape without readable golden data
@@ -57,12 +65,19 @@ export async function evaluatePlacements(names?: readonly string[], dirs: Placem
     }
   }
   const scores: PlacementScore[] = [];
-  for (const name of landscapes) scores.push(redactHoldout(scorePlacementRun(await loadPlacementRun(name, dirs))));
+  for (const name of landscapes) scores.push(scorePlacementRun(await loadPlacementRun(name, dirs)));
   return { pass: scores.every((s) => s.pass), landscapes: scores };
 }
 
-/** The console lines of one landscape: gates and numbers, never items. */
-export function consoleLines(s: PlacementScore): string[] {
+/** The console lines of one landscape: gates and numbers, never items; a holdout landscape's gate status and headline ranges only. */
+export function consoleLines(s: PlacementsReportView['landscapes'][number]): string[] {
+  if (isHoldout(s)) {
+    const lines = gateConsoleLines(s, PLACEMENTS_HEADLINES);
+    if (s.gates.some((g) => g.id === 'validator' && g.status !== 'pass')) {
+      lines.push(`       run node eval/value-chains/${VALIDATOR_FILE} ${s.name} for details (holdout: the owner does, eval/README.md)`);
+    }
+    return lines;
+  }
   const lines = [`${s.name} (${s.split}): ${s.pass ? 'pass' : 'FAIL'}`];
   for (const g of s.gates) lines.push(`  ${g.pass ? 'ok  ' : 'FAIL'} ${g.title}: ${g.value} (target ${g.target})`);
   const b = s.systems.baseline;
@@ -73,12 +88,7 @@ export function consoleLines(s: PlacementScore): string[] {
       `area recall@1 ${formatRatio(b.area.at1?.recall ?? null)}; without votes: recall@1 ` +
       `${formatRatio(nv.leaf.at1?.recall ?? null)}, recall@3 ${formatRatio(nv.leaf.at3?.recall ?? null)}`,
   );
-  if (s.validatorExit !== 0) {
-    lines.push(
-      `       run node eval/value-chains/${VALIDATOR_FILE} ${s.name} for details` +
-        (s.split === 'holdout' ? ' (holdout: the owner does, eval/README.md)' : ''),
-    );
-  }
+  if (s.validatorExit !== 0) lines.push(`       run node eval/value-chains/${VALIDATOR_FILE} ${s.name} for details`);
   return lines;
 }
 
@@ -113,12 +123,13 @@ function parseOptions(argv: readonly string[]) {
 async function placementsCommand(argv: readonly string[], io: PlacementsIo, dirs: PlacementDirs): Promise<number> {
   const { values, positionals } = parseOptions(argv);
   const report = await evaluatePlacements(positionals, dirs);
-  for (const s of report.landscapes) io.stdout(`${consoleLines(s).join('\n')}\n`);
+  const view = placementsView(report);
+  for (const s of view.landscapes) io.stdout(`${consoleLines(s).join('\n')}\n`);
   if (!values['no-write']) {
     const out = path.resolve(io.cwd, values.out ?? REPORTS_DIR);
     await mkdir(out, { recursive: true });
     await writeFile(path.join(out, 'placements.md'), renderPlacementsMarkdown(report));
-    await writeFile(path.join(out, 'placements.json'), `${JSON.stringify(report, null, 2)}\n`);
+    await writeFile(path.join(out, 'placements.json'), `${JSON.stringify(view, null, 2)}\n`);
     io.stdout(`report: ${path.relative(io.cwd, path.join(out, 'placements.md'))}\n`);
   }
   const environment = report.landscapes.some((s) => s.validatorExit === 2);

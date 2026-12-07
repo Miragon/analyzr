@@ -59,6 +59,7 @@ import { startTestApp, type TestApp } from '../support/app.ts';
 import {
   candidatesReport,
   corpusFiles,
+  expectedImport,
   importAll,
   type CandidatesReport,
 } from '../support/corpus.ts';
@@ -416,8 +417,8 @@ describe('the simulation agent over MCP', () => {
       const relations = await allRelations(project);
       const counts: Record<string, number> = {};
       for (const r of relations) counts[r.status] = (counts[r.status] ?? 0) + 1;
-      const expected = report.landscapes.find((l) => l.name === project);
-      expect(counts['accepted']).toBe(expected?.counts.rules.accepted);
+      const expected = await expectedImport(report, project);
+      expect(counts['accepted']).toBe(expected.counts.rules.accepted);
       expect(counts['rejected'] ?? 0).toBe(0);
       expect(counts['held'] ?? 0).toBe(0);
       for (const r of relations.filter((x) => x.status === 'accepted')) {

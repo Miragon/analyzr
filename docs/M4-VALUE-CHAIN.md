@@ -761,14 +761,14 @@ baseline never reads a process's own known steps). A second row without votes (n
 nothing known) is what a fresh project's hints show and the fair comparison for M4b live runs.
 The baselines are a floor, not a gate: the committed report and CI's drift check pin their
 numbers. The holdout does not exercise prefix bias (README), so prefix bias is read from the dev
-landscape. **Holdout hygiene:** for a landscape of split `holdout`, the report (Markdown and
-JSON) and the console show aggregate numbers only, none over fewer than 5 processes
-(`HOLDOUT_MIN_GROUP`): no per-item lists (traps, wrong top-1, misses, the steps that attract wrong
-proposals, the rule proposals); the rule tier as its gate and proposal count only (its proposals
-follow from the public chain file and model names, so even a hit/may split of them would name
-classes of identifiable processes); per-tag numbers only for tags with at least 5 processes (a
-tag row over one process is that process's result). Whoever works on a procedure can open the
-report; `candidates.md` and `replay.md` still list holdout pairs.
+landscape. **Holdout hygiene** (since 2026-12-06, owner decision 33 refined „Nur Kennzahlen“;
+it replaces the aggregate rendering with per-tag rows for tags of at least 5 processes): for a
+landscape of split `holdout`, the report (Markdown and JSON) and the console show the landscape
+id, each gate's status (no value or target) and five headline ratios rounded down to ranges of
+five points, each only over at least 40 items (else „–“): `baseline-prefix/1` recall@1, recall@3,
+precision@1 and area recall@1 with votes, and recall@1 without votes. No count, no per-item list, no rule-tier numbers, no per-tag rows
+([eval/README.md, holdout headline view](../eval/README.md#holdout-headline-view)); the gates
+still decide on the full score.
 
 **`eval:replay`** scores recorded placement submissions (M4b) with the same scorer;
 recordings keep the path `<procedure>@<version>/<agent>/<llmModel>/<landscape>.jsonl`, and their
@@ -784,8 +784,10 @@ duplicate, suppressed, reopened; `@outside` included), one per (process, step) w
 confidence, ranked per process by confidence (ties by step id), so recall@1 is the most confident
 step's. Per recording: precision, recall, recall@1 and @3, area recall@1, F1, trap rate, traps at
 ≥ 0.8, unsure, skipped and invalid items, next to both `baseline-prefix/1` rows; the dev
-landscape adds traps, wrong top-1 and the musts missed, the holdout shows aggregates only
-(`redactSystemScore`, `HOLDOUT_MIN_GROUP`). The sections follow the relations sections of
+landscape adds traps, wrong top-1 and the musts missed; a holdout recording shows its headline
+ratios as ranges of five points only, and the holdout no baseline rows (since 2026-12-06,
+[holdout headline view](../eval/README.md#holdout-headline-view); before, aggregates with
+`HOLDOUT_MIN_GROUP`). The sections follow the relations sections of
 `replay.md`/`replay.json` (key `placements`), which stay byte for byte as before. **Live gate**
 per procedure, landscape and `llmModel` over the live runs (any agent but `agent-sim`): fail if a
 run has a trap at confidence ≥ 0.8 or the mean recall@1 is below the higher recall@1 of the two
@@ -1287,7 +1289,8 @@ for the rule tier; no schema, route or MCP change.
   hint and lift level-0 recall, but cost one leaf hit (votes for the area of the neighbours'
   steps outweigh the process's own step). Level 0 can trap only the 3 processes with a top-level
   `must_not` (24 have one on some step): the top-1 lands in their trapped area for 3 of 3 with
-  votes, 2 of 3 without. The holdout passes all three gates; its numbers are in the report.
+  votes, 2 of 3 without. The holdout passes all three gates; the report shows it through its
+  headline view (decision 33).
 - **One rule derivation.** `derivePlacementRules(steps {id, nameNorm, link}, processes {ref,
   label})` in `@analyzr/relations` (`placement.ts`) is the logic of S2's `derivedRulePlacements`
   without the texts; the server maps its steps, calls it and adds rationale and evidence, so the
@@ -1383,7 +1386,8 @@ for the rule tier; no schema, route or MCP change.
 - The placement sections of `replay.md` show numbers only for the holdout, as `placements.md`
   does: no per-item lists and no number over fewer than `HOLDOUT_MIN_GROUP` (5) processes, so
   per-tag numbers only for large tags and nothing split over a handful of identifiable
-  proposals.
+  proposals. (Superseded on 2026-12-06 by the [holdout headline view](../eval/README.md#holdout-headline-view):
+  headline ranges only, no per-tag rows.)
 - Seed fresh projects for live runs with `analyzr seed <landscape> --project <key> --value-chains
   --issue-tokens --token-name <run>`.
 
@@ -1495,15 +1499,17 @@ recordings, `eval/reports` relations sections and the released relations skill u
 - **eval** (§6 "As delivered (S5)"): `recordings.ts` parses the union and refuses a file that mixes
   kinds; `replay.ts` splits by kind; `placements-replay.ts` (`loadPlacementRun` from
   `placements-load.ts`), `placements-replay-report.ts`, `placement-live-gate.ts`;
-  `redactSystemScore` exported from `placements-score.ts`. `eval:live` fetches both kinds (for
+  `redactSystemScore` exported from `placements-score.ts` (removed on 2026-12-06 with the holdout
+  headline view). `eval:live` fetches both kinds (for
   chain tasks the revision number and content hash through `valueChainRevisionId` and the
   revision listing), refuses a run on an edited chain, prints the placement gates and exits 1 on
   a failing one; `--value-chains <dir>` names other golden chains.
 - **Numbers** (`eval/reports/replay.md`): `sim-policy-1` on `nordwind-handel` (dev): 29
   placements and 3 unsure for 32 processes, precision 57.7 %, recall = recall@1 46.9 % (the
   baseline without votes: 46.9 %, with votes 43.8 %), area recall@1 56.3 %, F1 51.7 %, trap rate
-  29.2 %, 6 traps at ≥ 0.8; the holdout passes as aggregates in the report. A weak floor, as
-  expected (D16): live runs are gated against `baseline-prefix/1`, not against the simulation agent.
+  29.2 %, 6 traps at ≥ 0.8; the holdout passes (the report shows it through its headline view
+  since decision 33). A weak floor, as expected (D16): live runs are gated against
+  `baseline-prefix/1`, not against the simulation agent.
 - **Examples:** `run-headless.sh --skill placements` (claims `/analyzr:placements`, counts
   `pending?…&kinds=placement`; a batch also made progress when the chain's latest placement task
   changed or its due count fell, since a follow-up keeps the pending count at 1),
@@ -1587,7 +1593,7 @@ recordings, `eval/reports` relations sections and the released relations skill u
 |---|---|---|
 | The simulation agent works placement tasks over MCP (supersession, unsure memory, follow-up only on truncation, no cancellation by saves) | done | `agent-sim.test.ts` (both landscapes over MCP, one task each, done, nothing decided, the recordings reproduced); `placement-pipeline.test.ts` covers supersession, the unsure memory, a follow-up only on truncation (60 synthetic processes) and saves during a lease, over REST and MCP |
 | A chain drafted with `draft_value_chain` in Claude Desktop is imported, edited and saved | code done; owner action open | the Import flow and `e2e/value-chain-draft.spec.ts` (an invented draft into a new chain, saved r1 with the layouter's waypoints); a draft from Claude Desktop rated by the owner is pending |
-| `eval:replay` scores the recorded runs | done | the placement sections of `eval/reports/replay.md` (both simulation agent recordings; the holdout as aggregates) |
+| `eval:replay` scores the recorded runs | done | the placement sections of `eval/reports/replay.md` (both simulation agent recordings; the holdout through its headline view since decision 33) |
 
 **S6 checklist** (from S5):
 - OKF extension (§7) once the R1 export exists: `value-chains/main.{vc.json,md}`,

@@ -1,6 +1,28 @@
 // Renders eval:replay scores as Markdown (eval/reports/replay.md).
-// Deterministic: no timestamps, stable order.
-import { renderRelationWhatIf, type AutoAcceptWhatIf } from './auto-accept-whatif.ts';
+// Deterministic: no timestamps, stable order. A recording on a holdout
+// landscape, its live gate and its what-if are rendered from their headline
+// views only (holdout.ts; replayView).
+import {
+  renderRelationWhatIf,
+  type AutoAcceptWhatIf,
+  type AutoAcceptWhatIfView,
+} from './auto-accept-whatif.ts';
+import {
+  HOLDOUT_ROWS_NOTE,
+  LIVE_GATE_HOLDOUT_NOTE,
+  RATIOS_HOLDOUT_NOTE,
+  REPLAY_HEADLINES,
+  formatBucket,
+  headlineTable,
+  headlineText,
+  isHoldout,
+  liveGateHoldoutView,
+  replayHoldoutView,
+  viewOf,
+  whatIfHoldoutView,
+  type LiveGateHoldoutView,
+  type ReplayHoldoutView,
+} from './holdout.ts';
 import type { ExpectedRelation } from './landscape.ts';
 import {
   MAX_RECALL_DROP,
@@ -11,8 +33,10 @@ import {
   type LiveGate,
 } from './live-gate.ts';
 import {
+  placementReplayView,
   renderPlacementReplaySections,
   type PlacementReplayReport,
+  type PlacementReplayReportView,
 } from './placements-replay-report.ts';
 import { formatRatio } from './score.ts';
 import {
@@ -23,6 +47,7 @@ import {
   type ReplayScore,
 } from './replay-score.ts';
 
+/** The full scores and gates. */
 export interface ReplayReport {
   /** The relations recordings. */
   recordings: ReplayScore[];
@@ -34,8 +59,35 @@ export interface ReplayReport {
   autoAcceptWhatIf?: AutoAcceptWhatIf;
 }
 
-/** One console line per scored recording (eval:replay, eval:live). */
-export function scoreLine(s: ReplayScore): string {
+/** The report as written (replay.json) and printed: holdout recordings, gates and what-ifs as their views. */
+export interface ReplayReportView {
+  recordings: Array<ReplayScore | ReplayHoldoutView>;
+  liveGate: Array<LiveGate | LiveGateHoldoutView>;
+  placements?: PlacementReplayReportView;
+  autoAcceptWhatIf?: AutoAcceptWhatIfView;
+}
+
+/** The report as written and printed ({@link ReplayReportView}). */
+export function replayView(report: ReplayReport): ReplayReportView {
+  const view: ReplayReportView = {
+    recordings: report.recordings.map((s) => viewOf(s, replayHoldoutView)),
+    liveGate: report.liveGate.map((g) => viewOf(g, liveGateHoldoutView)),
+  };
+  if (report.placements) view.placements = placementReplayView(report.placements);
+  if (report.autoAcceptWhatIf) {
+    const w = report.autoAcceptWhatIf;
+    view.autoAcceptWhatIf = {
+      thresholds: w.thresholds,
+      relations: w.relations.map((x) => viewOf(x, whatIfHoldoutView)),
+      placements: w.placements.map((x) => viewOf(x, whatIfHoldoutView)),
+    };
+  }
+  return view;
+}
+
+/** One console line per scored recording (eval:replay, eval:live); a holdout recording's headline ranges only. */
+export function scoreLine(s: ReplayScore | ReplayHoldoutView): string {
+  if (isHoldout(s)) return `${s.file}: ${s.split}; ${headlineText(REPLAY_HEADLINES, s.headline)}`;
   return (
     `${s.file}: ${s.tasks.lines} tasks, ${s.pairs} pairs; precision ${formatRatio(s.overall.precision)}, ` +
     `recall ${formatRatio(s.overall.recall)} (∪ rules ${formatRatio(s.withRules.recall)}), ` +
@@ -111,7 +163,7 @@ const counts = (r: Record<string, number>): string =>
     .map(([k, v]) => `${k} ${v}`)
     .join(', ') || 'none';
 
-function title(s: ReplayScore): string {
+function title(s: Pick<ReplayScore, 'procedure' | 'agent' | 'llmModel' | 'landscape'>): string {
   return `${s.procedure} / ${s.agent} / ${s.llmModel} / ${s.landscape}`;
 }
 
@@ -181,7 +233,36 @@ function section(s: ReplayScore): string {
   return parts.join('\n\n');
 }
 
-function liveGateSection(gates: readonly LiveGate[]): string {
+function holdoutSection(v: ReplayHoldoutView): string {
+  return [
+    `## ${title(v)}`,
+    `\`${v.file}\` · ${v.split}`,
+    `_${RATIOS_HOLDOUT_NOTE}._`,
+    headlineTable(REPLAY_HEADLINES, v.headline),
+  ].join('\n\n');
+}
+
+function holdoutRow(v: ReplayHoldoutView): Array<string | number> {
+  const h = v.headline;
+  return [
+    title(v),
+    v.split,
+    '–',
+    '–',
+    formatBucket(h.precision),
+    formatBucket(h.recall),
+    formatBucket(h.f1),
+    formatBucket(h.recallWithRules),
+    '–',
+    '–',
+    '–',
+    '–',
+    '–',
+    '–',
+  ];
+}
+
+function liveGateSection(gates: ReadonlyArray<LiveGate | LiveGateHoldoutView>): string {
   const parts: string[] = [];
   parts.push('## Live gate');
   parts.push(
@@ -211,28 +292,36 @@ function liveGateSection(gates: readonly LiveGate[]): string {
         'baseline',
         `must_not_link ≥ ${HIGH_CONFIDENCE}`,
       ],
-      gates.map((g) => [
-        gateLabel(g),
-        g.split,
-        g.status,
-        g.runs,
-        formatRatio(g.precision),
-        formatRatio(g.recall),
-        formatRatio(g.f1),
-        formatRatio(g.baseline.recall),
-        baselineLabel(g.baseline),
-        g.mustNotLinkHighConfidence,
-      ]),
+      gates.map((g) =>
+        isHoldout(g)
+          ? [gateLabel(g), g.split, g.status, g.runs, '–', '–', '–', '–', '–', '–']
+          : [
+              gateLabel(g),
+              g.split,
+              g.status,
+              g.runs,
+              formatRatio(g.precision),
+              formatRatio(g.recall),
+              formatRatio(g.f1),
+              formatRatio(g.baseline.recall),
+              baselineLabel(g.baseline),
+              g.mustNotLinkHighConfidence,
+            ],
+      ),
     ),
   );
+  if (gates.some(isHoldout)) parts.push(LIVE_GATE_HOLDOUT_NOTE);
   const reasons = gates
+    .filter((g): g is LiveGate => !isHoldout(g))
     .filter((g) => g.reasons.length > 0)
     .map((g) => `- ${gateLabel(g)}: ${g.status}: ${g.reasons.join('; ')}`);
   if (reasons.length > 0) parts.push(reasons.join('\n'));
   return parts.join('\n\n');
 }
 
-export function renderReplayMarkdown(report: ReplayReport): string {
+/** replay.md from the full scores; holdout recordings, gates and what-ifs only through their views. */
+export function renderReplayMarkdown(full: ReplayReport): string {
+  const report = replayView(full);
   const parts: string[] = [];
   parts.push('# eval:replay');
   parts.push(
@@ -272,26 +361,31 @@ export function renderReplayMarkdown(report: ReplayReport): string {
         'judged twice',
         'uncovered',
       ],
-      report.recordings.map((s) => [
-        title(s),
-        s.split,
-        s.tasks.lines,
-        s.pairs,
-        formatRatio(s.overall.precision),
-        formatRatio(s.overall.recall),
-        formatRatio(s.overall.f1),
-        formatRatio(s.withRules.recall),
-        `${s.mustNotLinkHits.length} (${s.mustNotLinkHighConfidence})`,
-        s.questions.pairs,
-        s.noLinks.pairs,
-        Object.values(s.items.invalid).reduce((a, b) => a + b, 0),
-        s.pairsJudgedTwice,
-        uncoveredCell(s),
-      ]),
+      report.recordings.map((s) =>
+        isHoldout(s)
+          ? holdoutRow(s)
+          : [
+              title(s),
+              s.split,
+              s.tasks.lines,
+              s.pairs,
+              formatRatio(s.overall.precision),
+              formatRatio(s.overall.recall),
+              formatRatio(s.overall.f1),
+              formatRatio(s.withRules.recall),
+              `${s.mustNotLinkHits.length} (${s.mustNotLinkHighConfidence})`,
+              s.questions.pairs,
+              s.noLinks.pairs,
+              Object.values(s.items.invalid).reduce((a, b) => a + b, 0),
+              s.pairsJudgedTwice,
+              uncoveredCell(s),
+            ],
+      ),
     ),
   );
+  if (report.recordings.some(isHoldout)) parts.push(HOLDOUT_ROWS_NOTE);
   parts.push(liveGateSection(report.liveGate));
-  for (const s of report.recordings) parts.push(section(s));
+  for (const s of report.recordings) parts.push(isHoldout(s) ? holdoutSection(s) : section(s));
   if (report.autoAcceptWhatIf) parts.push(renderRelationWhatIf(report.autoAcceptWhatIf.relations));
   parts.push(...placements);
   return `${parts.join('\n\n')}\n`;

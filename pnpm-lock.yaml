@@ -85,6 +85,12 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
     devDependencies:
+      '@analyzr/bpmn-facts':
+        specifier: workspace:0.0.0
+        version: link:../../packages/bpmn-facts
+      '@analyzr/relations':
+        specifier: workspace:0.0.0
+        version: link:../../packages/relations
       '@testcontainers/postgresql':
         specifier: 12.2.2
         version: 12.2.2
