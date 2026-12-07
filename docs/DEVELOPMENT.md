@@ -11,7 +11,7 @@ released procedure `analyzr-relations@0.2.0`, which judges each pair once
 ([below](#judge-each-pair-once)), the Claude Code plugin, the agent reference setups in
 `examples/agents`, `eval:live` and the live gate; the owner's guide to live runs is
 [M3-LIVE-RUNS.md](M3-LIVE-RUNS.md)). Of [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md), slices S0
-to S4 are in, which completes M4a: the `@miragon/value-chain-*` 0.3.0 packages are dependencies and the golden
+to S4 are in, which completes M4a: the `@miragon/value-chain-*` packages (0.3.0 then; renderer 0.11.1 and schema-model 0.7.3 since 2026-12-06) are dependencies and the golden
 value chains are validated with the npm schema-model ([M4 S0](#m4-s0-2026-10-08)); the value
 chain tables, the placement lifecycle and `recomputeStatus` generalised over the subject
 ([M4 S1](#m4-s1-2026-10-09)); the value chain and placements over REST, MCP and
@@ -96,7 +96,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout in aggregate only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
 | `docker/compose.yaml`, `docker/Dockerfile` | working; `up -d --build --wait` starts PostgreSQL and analyzr (migrations at start, owner key in the `analyzr-state` volume); CI builds it, seeds it and runs the live check against it; an M1 stack upgrades in place (migrations 0002/0003 on its data, the engine backfill equal to `@analyzr/bpmn-facts` on all 57 corpus models) |
-| Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.3.0 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.3.0 in `apps/web`; `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
+| Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.7.3 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.11.1 in `apps/web` (both 0.3.0 until 2026-12-06); `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
 | Value chain storage and placements (M4 S1, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §2, §9): tables `value_chain`, `value_chain_revision`, `value_chain_step`, `placement`, `placement_assertion` (migrations 0006/0007), `status.ts` generalised over the subject, `src/domain/value-chain/` (step generations, the revision write path, the placement lifecycle) | working, behind S2's use cases; unit tests (golden relation digest, relation ↔ placement equivalence, generations, tiers) and real-PostgreSQL tests (lifecycle, revisions, deletion and revival, triggers, checks, composite foreign keys) |
 | Value chain in the web UI (M4 S3, [below](#value-chain-in-the-web-ui-m4)): the page `/projects/{key}/value-chain` (NavigatedViewer, Modeler in edit mode, lazy chunk), collision-free ids, overlays, side panel with placement review (A/R/H/C, J/K, bulk re-confirm, manual placements), save with dry run, conflict and drafts, link editing, drill-down, the step view; since S5 Import of a `.vc.json` (re-laid out) and the agent's stage and unsure list | working; component tests with a stand-in canvas, the bundle guard, the import harness and the value chain flow in Playwright (Chromium) against a throwaway stack incl. the CSS check, the screenshots `m4-*.png` |
 | The `placement` pipeline kind (M4 S5, [below](#the-placement-pipeline-and-analyzr-placements-m4-s5)): task kinds and subjects (migration 0008), judge each process once (input hashes, `placement_input`, one open task per chain, follow-ups at submit), the claim input `analyzr-claim-placement/1`, placement submissions with supersession and unsure verdicts, the chain's stage, the procedure, prompts and skill, the placement live gate | working over REST and MCP; unit and real-PostgreSQL tests (`placement-pipeline.test.ts`: every trigger and stage, supersession, the unsure memory, truncation with one follow-up, saves during a lease), the simulation agent on both landscapes, the procedure drift test, Playwright for the Import; no LLM run yet |
@@ -301,7 +301,7 @@ claude plugin install analyzr@analyzr
 
 `--plugin-dir` and a marketplace added from a local checkout load the plugin's current files at
 every session start. An install from a Git-hosted marketplace (`claude plugin marketplace add
-Miragon/analyzr`, which needs access to the repository while it is private) is a cached copy that stays at its version until a new procedure
+Miragon/analyzr`) is a cached copy that stays at its version until a new procedure
 version is released; then `claude plugin marketplace update analyzr && claude plugin update
 analyzr@analyzr` (and a new session).
 
@@ -755,11 +755,13 @@ drift test keeps zod and every other third-party module out of `analyzr-read.mjs
 the root `package.json`'s version, by a relative entry path and without a package dependency (one on
 `@analyzr/cli` would link its bin at every install): no package graph shows that a change there
 changes the plugin, so a filtered test run after one must include `@analyzr/integrate`. Workspace
-dependencies use `workspace:0.0.0`. The value chain packages (M4) come from npm at exactly 0.3.0:
-`@miragon/value-chain-schema-model` in `server` (DOM-free), `web` and `eval-tools` (for
+dependencies use `workspace:0.0.0`. The value chain packages (M4) come from npm at exact versions,
+one release workspace-wide (`runtime-pins.test.ts`): `@miragon/value-chain-schema-model` 0.7.3 in
+`server` (DOM-free), `web` and `eval-tools` (for
 `eval/value-chains/validate-value-chains.mjs`, which lives outside any package and resolves its
-dependencies from `eval/tools`), `@miragon/value-chain-renderer` in `web` only (it needs a DOM;
-Node cannot load it).
+dependencies from `eval/tools`), `@miragon/value-chain-renderer` 0.11.1 in `web` only (it needs a
+DOM; Node cannot load it). The renderer takes `diagram-js`, `didi`, `tiny-svg` and zod as peers and
+brings `@miragon/modeler-api` 2.0.0; schema-model takes zod as a peer (M4 §5).
 
 ### Commands (repository root)
 
@@ -1553,17 +1555,27 @@ step 2 `model-impact.ts`, the chain's part of a dry run) and the use cases
 
 - **Documents.** `prepareRevision` (outside the write transaction, like fact extraction): not an
   object (`not-an-object`), a newer `schemaVersion` (`value-chain-unsupported-version`, before
-  `migrate()`), schema-model's zod schema (`schema`, issues read by duck typing), analyzr's copies of
-  the cross-field rules (`duplicate-id`, `unknown-endpoint`, `self-connection`,
-  `connection-not-allowed`, so each names its element), `loadDocument` as the authority, then
-  `serializeDocument` (the canonical bytes; `document-too-large` above 1 MiB) and the analyzr rules
+  `migrate()`), schema-model's zod schema (`schema`, issues read by duck typing; since
+  schema-model 0.7 it refuses coordinates and sizes beyond ±1e9 itself, so it checks a copy with
+  such values moved to that limit, `withinSchemaModelRange`, and they stay
+  `geometry-out-of-range`), analyzr's copies of the cross-field rules (`duplicate-id`,
+  `unknown-endpoint`, `self-connection`, `connection-not-allowed`, so each names its element),
+  `loadDocument` as the authority (since 0.7 it also refuses the ids it reserves, `__proto__`
+  keys and nesting deeper than 100 levels: reserved ids alone go on to the `reserved-id` rule
+  below, any other finding of `documentIssues` is `schema` with its path), then
+  `serializeDocument` (the canonical bytes, since 0.7 with the keys schema-model does not define
+  on the document, its meta, elements and connections, sorted and unrounded; unknown keys on
+  bounds and waypoints are `schema`; `document-too-large` above 1 MiB) and the analyzr rules
   (≤ 500 elements, ≤ 1,000 connections, checked first: a document beyond a limit gets only
   those violations, so the graph rules never see an oversized one; then a non-empty `meta.name`, names ≤ 200 characters
   without control (tab and line breaks aside) or bidi characters, ids ≤ 128 without control,
-  bidi or whitespace characters, never `vc-root` or starting with `@`, links ≤ 2,000 without
+  bidi or whitespace characters, never `vc-root` or starting with `@` (`reserved-id`, since
+  schema-model 0.7 also its other reserved ids: starting with `__implicitroot`, or a property
+  name of `Object.prototype` such as `constructor`), links ≤ 2,000 without
   control or bidi characters, bounds and waypoints within ±10,000,000 and widths and heights
-  ≤ 1,000,000 (`geometry-out-of-range`: schema-model takes any finite number, but rounding to 3
-  decimals turns one above about 1.8e305 into `Infinity`, stored as `null`), one `hierarchy`
+  ≤ 1,000,000 (`geometry-out-of-range`: schema-model 0.3 took any finite number, and rounding
+  to 3 decimals turned one above about 1.8e305 into `Infinity`, stored as `null`; 0.7 stops at
+  ±1e9 itself), one `hierarchy`
   parent, no hierarchy cycle, depth ≤ 2 (one memoized walk, linear), no duplicate connection of
   a type and pair in either direction, no `sequence` cycle), each violation with `elementId`,
   `connectionId` and `path` (≤ 100 listed). The canonical text is then loaded again with
@@ -3551,7 +3563,7 @@ run; no budget constant changed.
 | Projects list (UX9) | 24 controls, 179 words; „Offen für dich“ equals the sum of the project's three badges | „Zuletzt geändert“ as a line under the key | „Angelegt“, no open work | – |
 | Model view `vertrieb/order-handling` (UX3) | 18, 196, 3 badges; the panel 10 controls, 75 words, the first question ends inside it | `finanzen/gutschrift`: the name in the top bar, the sheet collapsed, the canvas 86 % of the screen | 35, 555; the panel 37, 515, the first question 1,275 px down | the panel ≤ 25 controls, ≤ 300 words, the first question without scrolling; ≤ 3 chips and „Mehr“; ≥ 55 % canvas at 390 |
 | Review screen, an agent proposal (UX5) | the panel 93 words with „Verlauf“ closed | the sheet collapsed to „Von → Nach · Konfidenz“, the way back and ‹ › on top | 201 words | ≤ 110 words; the way back and ‹ › answer `elementFromPoint` at 390 |
-| Entry chunk (gzip) | 228.1 KB in 1 chunk (218.1 before UX3, 219.8 after it, 220.7 after UX4, 221.3 after UX5 step 1, 221.9 after step 2, 222.1 after UX6, 223.4 after UX9, 224.1 after M6 S2c-1, 225.1 after S2c-2, 226.0 after S2c-3, 226.1 after S2c-4, 226.3 after S2b's follow-up step 1, 226.6 after step 2, 227.6 after step 3, 227.9 after step 3b and step 4) | | 211.0 KB in 7 | < 240 KB, each slice ≤ +3 KB |
+| Entry chunk (gzip) | 228.7 KB in 1 chunk (218.1 before UX3, 219.8 after it, 220.7 after UX4, 221.3 after UX5 step 1, 221.9 after step 2, 222.1 after UX6, 223.4 after UX9, 224.1 after M6 S2c-1, 225.1 after S2c-2, 226.0 after S2c-3, 226.1 after S2c-4, 226.3 after S2b's follow-up step 1, 226.6 after step 2, 227.6 after step 3, 227.9 after step 3b and step 4, 228.1 at M6's merge, 228.3 after the security bumps of hono and vite, 228.7 after the npm minor and patch updates of 2026-12-06) | | 211.0 KB in 7 | < 240 KB, each slice ≤ +3 KB |
 
 How it talks to the server: only through `@analyzr/client` (generated from the contracts) with
 `baseUrl` = the page's origin. `src/lib/api.ts` wraps `fetch`: on a 401 it calls
@@ -3895,7 +3907,10 @@ manual placements, notes), `drafts.ts`, `ulid.ts`, `zod-csp.ts`, `download.ts`.
   and undo/redo, the fit leaving the palette's column free; "Fertig" leaves edit mode (asking before
   unsaved changes are discarded). Viewers get the page read-only. The canvas stays light and sits
   on the dotted paper like the model view; the palette and context-pad tooltips are the renderer's
-  (English).
+  (English). The palette is a column below the header (`src/index.css`: renderer 0.11 lays it out
+  as a bar centred at the top, under the header card, M4 §5); the context pad's colour picker is
+  analyzr's (`canvas/color-picker.ts`: „Ohne Farbe“, „Management (lila)“, „Unterstützung (grün)“,
+  the kind colours, which renderer 0.11's own picker no longer offers, M4 §2).
 - **Layout** (UX6 step 2, the canvas pages' `CanvasPanel` and `useCanvasSheet`): from 1024 px the
   panel is an aside of 440 px that „Details ausblenden“ in the zoom group hides (the canvas takes
   its room, „Details zeigen“ brings it back); below 1024 px the header is a top bar („‹ <Projekt>“,
@@ -4004,8 +4019,14 @@ manual placements, notes), `drafts.ts`, `ulid.ts`, `zod-csp.ts`, `download.ts`.
   view names a process by name and model path (the row's name links to its card on the chain), a
   kind only on a top-level step, owners and link only when set.
 - **CSS.** The renderer's stylesheet (with diagram-js' own) comes with the chunk; analyzr's rules
-  are scoped under `.analyzr-vc`. The Playwright CSS check proves the bpmn-js review screen looks
-  the same after the chain page and the other way round.
+  are scoped under `.analyzr-vc`. Since renderer 0.11 that stylesheet also maps bpmn-io's tokens
+  onto the Miragon CD roles on every page; by owner decision of 2026-12-07 bpmn-js keeps bpmn-io's
+  look: `src/components/bpmn-canvas.css` sets bpmn-js' own values back under `.analyzr-canvas`, one
+  class deeper than the renderer's rules, and `test/bpmn-io-look.test.ts` compares the copy with
+  the installed renderer and bpmn-js (M4 §5). The Playwright CSS check proves the bpmn-js review
+  screen and model view look the same after the chain page (computed styles, screenshots and
+  bpmn-js' colours: selection outline, drill-down button, breadcrumbs, focus) and the chain page
+  the same after the review screen.
 
 Design: `miragon-brand:modeler-tool-design`. `src/theme/cd-tokens.generated.css` is vendored
 unchanged from the skill (re-copy it to update, never edit it); `src/index.css` maps the shadcn
@@ -4550,8 +4571,10 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   such files came, the extractor's `too-many-warnings` entry after „… und 81 weitere“),
   `api.test.ts` (session on 401, one session for parallel 401s, problems), `lib.test.ts` (upload
   planning, snippets, slugs, refs, filters, provenance fallback), `app.test.tsx` (routes rendered
-  on the server, incl. the inbox and the review screen), `theme.test.ts` (token drift) and
-  `limits.test.ts` (constants and label maps against the contracts). Review (M2):
+  on the server, incl. the inbox and the review screen), `theme.test.ts` (token drift),
+  `bpmn-io-look.test.ts` (bpmn-js' reset of the renderer's CD mapping against the installed
+  renderer, `diagram-js.css` and `bpmn-js.css`, M4 §5) and `limits.test.ts` (constants and label
+  maps against the contracts). Review (M2):
   `decision-panel.test.tsx` (accept with the seen version, A/R/H/C shortcuts, required reason and
   note, question and label only when given, shortcuts ignored while typing, Escape, the correction
   dialog with compatible candidates, search and the exact `correct` body, the 409 conflict message
@@ -4611,8 +4634,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   counted like the badges, own, subtree and reached-by-call with their links, one `h1`, the active
   tab, 404), `bundle.test.ts` (node environment, two production builds in memory with
   `NODE_ENV=production`, as `pnpm build` makes them: one `diagram-js`, one zod v4, one renderer
-  and schema-model, the entry chunk free of them and of the chain page and step view, the entry
-  ≤ 240 KB gzip (the owner raised the ceiling from 200 KB on 2026-10-10 at 199.8 KB used), no
+  and schema-model, each at the version `package.json` pins, the entry chunk free of them and of
+  the chain page and step view, the entry ≤ 240 KB gzip (the owner raised the ceiling from 200 KB on 2026-10-10 at 199.8 KB used), no
   renderer rule in the main CSS, the chain-only code ≤ 40 KB gzip beyond the
   shared diagram-js chunk, with a printed breakdown), plus `app.test.tsx` (both routes)
   and `limits.test.ts` (every `MAX_VALUE_CHAIN_*`, the value chain constants and label maps). The
@@ -4671,8 +4694,13 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   and its 39 stored waypoint lists equal `layouter.layoutConnection` (rounded to 3 decimals like
   `serializeDocument`), that synthetic chains drawn with the modeling API (a row of sub-steps, a
   rake, a centred sub-step, a sequence with a bendpoint, assignments) round-trip the same way, and
-  that analyzr's element factory never repeats an id while the renderer's own hands out `shape_1`
-  again in a new session. `ANALYZR_E2E_VC_EXTRA=<path>` checks another chain with counts-only output
+  that analyzr's element factory never repeats an id, a pasted step included (the renderer copies
+  and pastes since 0.9), while the renderer's own, which handed out `shape_1` again in a new session
+  up to 0.3.0, now gives ids that differ across sessions too; and that the colour picker the popup
+  menu shows with analyzr's modules offers exactly no colour and the two kind colours and stores
+  them, where the renderer's own offers "Default" and seven colours, none of them a kind colour.
+  `ANALYZR_E2E_VC_EXTRA=<path>` checks
+  another chain with counts-only output
   (the owner's way to run the holdout chain, which S3 never reads); a relative path resolves against
   the directory pnpm was started in (`INIT_CWD`, `e2e/user-path.ts`), not `apps/web`.
 - `apps/web/e2e/spec-render-import.spec.ts` (Playwright, M6 S3c step 1, no analyzr server; D2 (b) of
@@ -4688,7 +4716,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   `vc-<time>` from `eval/corpus/nordwind-handel` with an agent token and `vc-empty-<time>`. The
   empty state with the CLI command, then a chain drawn in the browser and saved as r1 (nothing
   stored before); the golden chain pushed over REST (`If-None-Match: *`) with 34 steps, the rule
-  tier's four badges, finding labels and 0 import warnings; agent proposals over REST reviewed in
+  tier's four badges, finding labels and 0 import warnings; in edit mode at 1280×800 and 1100×720,
+  the palette a column below the header whose six entries all answer `elementFromPoint`, and a fit
+  that leaves its column free; agent proposals over REST reviewed in
   the panel (A, R with Ctrl+Enter, H with a question, C to another step; statuses over REST; an HTML
   rationale as text; `@outside` in the overview); a rename whose dry run lists the re-confirm, then
   the bulk re-confirm; a save over r3 saved meanwhile (412, the local copy downloads and parses, the
@@ -4706,7 +4736,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   (Shift+Arrow in the modeler, same `structureHash`; its PUT delayed by 1.5 s shows no impact
   dialog) keeping every placement's status and endpoint state; an agent's `decide_placement` over
   REST (403 with the `reviewUrl` that opens the page with the card active), and an `@outside` card
-  scrolled into view; and the CSS check in both directions (computed styles and screenshots equal).
+  scrolled into view; and the CSS check in both directions (computed styles and screenshots equal;
+  since 2026-12-07 also bpmn-js' colours in the review screen and in the model view of a collapsed
+  subprocess, before and after drilling in).
   Every page is checked for CSP violations. With `ANALYZR_SCREENSHOTS_DIR` it writes `m4-01` … `m4-08`.
 - `packages/bpmn-facts/test/hostile.test.ts` also appends NUL, a right-to-left override and SOH
   to every text attribute of every corpus model and requires the same facts as for the clean
@@ -5940,9 +5972,11 @@ decision 20): builds and starts `docker/compose.demo.yaml` (the seed runs in the
 fails here first), checks that the runtime image has no `eval/`, CLI or agent and only the seed
 in `/opt/analyzr-demo`, runs `analyzr-demo check`, restarts the container and checks again. Actions are
 pinned to commit SHAs. Its three jobs, "Typecheck, lint, test", "Docker image and compose
-stack" and "Read-only demo image", become the required status checks once the owner sets the
-ruleset for `main` (CONCEPT §9; rulesets require checks by job name, and a job appears in the
-ruleset's picker only after it has run once).
+stack" and "Read-only demo image", are the required status checks of the ruleset `main` (HANDOFF
+decision 32 (1); rulesets require checks by job name, and a job appears in the ruleset's picker
+only after it has run once). When a large pull request is opened and CI does not start (only
+CodeQL appears), close the pull request and reopen it; a `workflow_dispatch` run does not count
+as the pull request's required check.
 
 `.github/workflows/demo-deploy.yml` deploys the demo to Fly.io on pushes to `main` that
 touch `apps/`, `packages/`, `eval/corpus/`, `eval/value-chains/`, `docker/`, the root package

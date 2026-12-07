@@ -15,10 +15,11 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * reload, a deleted and re-added step getting a fresh id, link set, undo and
  * clear with the rule tier's proposal, the drill-down, a re-import plus a
  * layout-only save that keeps decided placements, the agent's `reviewUrl`,
- * and the CSS check of the bpmn-js review screen around the chain page
- * (M4 §5). With ANALYZR_SCREENSHOTS_DIR set it writes m4-*.png there. Uses
- * eval/corpus/nordwind-handel and its golden chain only. Skips itself when no
- * server answers.
+ * and the CSS check of the bpmn-js review screen and model view around the
+ * chain page (M4 §5). With ANALYZR_SCREENSHOTS_DIR set it writes m4-*.png
+ * there. Uses eval/corpus/nordwind-handel and its golden chain only, plus one
+ * small inline model with a collapsed subprocess for the drill-down colours.
+ * Skips itself when no server answers.
  */
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -152,6 +153,16 @@ async function finishEdit(page: Page): Promise<void> {
 /** The diagram element on the canvas (its hit area selects it). */
 const shape = (page: Page, elementId: string): Locator =>
   page.locator(`[data-testid=vc-canvas] .djs-element[data-element-id="${elementId}"]`);
+
+/**
+ * Focuses the diagram's own SVG, where diagram-js listens for keys. Not the first `svg` in the
+ * canvas: since renderer 0.11 the palette entries carry SVG icons, which take no focus.
+ */
+async function focusDiagram(page: Page): Promise<void> {
+  const svg = page.locator('[data-testid=vc-canvas] .djs-container > svg');
+  await svg.focus();
+  await expect(svg).toBeFocused();
+}
 
 async function selectOnCanvas(page: Page, elementId: string): Promise<void> {
   // A click on the selected element deselects it (diagram-js), so click only when needed.
@@ -337,6 +348,67 @@ test('the golden dev chain pushed over REST renders with badges and findings', a
   await expect(page.getByTestId('review-placements')).toHaveText(/^Platzierungen prüfen \(4\)/);
   await expect(page.getByTestId('unplaced-chip')).toBeVisible();
   await shot(page, 'm4-01-chain-view');
+});
+
+test('at laptop widths the palette is a column below the header, every entry reachable', async ({
+  page,
+}) => {
+  // Renderer 0.11 centres its palette as a bar at the top of the canvas, under the header card;
+  // analyzr's CSS keeps it a column below the header (UX6, M4 §5), the fit leaves it free.
+  for (const [width, height] of [
+    [1280, 800],
+    [1100, 720],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await chainPage(page);
+    await enterEdit(page);
+    // edit mode keeps the view's viewbox; a fit in edit mode leaves the palette's column free
+    await page.getByRole('button', { name: 'Ganze Kette zeigen' }).click();
+    const layout = await page.evaluate(() => {
+      const box = (el: Element | null) => {
+        const b = el?.getBoundingClientRect();
+        return b ? { left: b.left, top: b.top, right: b.right, bottom: b.bottom } : null;
+      };
+      const entries = [
+        ...document.querySelectorAll('[data-testid=vc-canvas] .djs-palette [data-action]'),
+      ];
+      const shapes = [
+        ...document.querySelectorAll('[data-testid=vc-canvas] .djs-shape > .djs-visual'),
+      ];
+      return {
+        palette: box(document.querySelector('[data-testid=vc-canvas] .djs-palette')),
+        header: box(document.querySelector('[data-testid=chain-header]')),
+        entries: entries.map((e) => {
+          const b = e.getBoundingClientRect();
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return {
+            action: e.getAttribute('data-action'),
+            reachable: hit !== null && (hit === e || e.contains(hit)),
+          };
+        }),
+        shapesLeft: Math.min(...shapes.map((s) => s.getBoundingClientRect().left)),
+      };
+    });
+    const where = `${width}×${height}`;
+    expect(layout.entries.map((e) => e.action).sort(), where).toEqual([
+      'create.org-unit',
+      'create.step',
+      'global-connect-tool',
+      'hand-tool',
+      'lasso-tool',
+      'space-tool',
+    ]);
+    expect(
+      layout.entries.filter((e) => !e.reachable),
+      where,
+    ).toEqual([]);
+    expect(layout.palette!.top, where).toBeGreaterThanOrEqual(layout.header!.bottom);
+    expect(layout.palette!.bottom - layout.palette!.top, where).toBeGreaterThan(
+      layout.palette!.right - layout.palette!.left,
+    );
+    expect(layout.shapesLeft, where).toBeGreaterThan(layout.palette!.right);
+    await finishEdit(page);
+  }
 });
 
 test('agent proposals over REST are reviewed in the panel: A, R, H, C, HTML as text', async ({
@@ -745,7 +817,7 @@ test('link: set via the process picker, undo, set again; the rule proposal; clea
   await expect(canvas(page)).toHaveAttribute('data-dirty', 'true');
 
   // Ctrl+Z on the canvas undoes the link in one step
-  await page.locator('[data-testid=vc-canvas] svg').first().focus();
+  await focusDiagram(page);
   await page.keyboard.press('Control+z');
   await expect(canvas(page)).toHaveAttribute('data-dirty', 'false');
   await expect(
@@ -875,7 +947,7 @@ test('re-import and a layout-only save keep decided placements decided and ok', 
   const head = await content();
   await enterEdit(page);
   await selectOnCanvas(page, 'step-kundenservice');
-  await page.locator('[data-testid=vc-canvas] svg').first().focus();
+  await focusDiagram(page);
   await page.keyboard.press('Shift+ArrowDown');
   await expect(canvas(page)).toHaveAttribute('data-dirty', 'true');
   // a save nobody has to confirm shows no impact dialog, even when the request takes a while
@@ -1016,15 +1088,169 @@ async function reviewReady(page: Page): Promise<void> {
   await page.mouse.move(0, 0);
 }
 
-async function paneShots(page: Page): Promise<Buffer[]> {
-  const panes = page.getByTestId('review-pane');
-  const out: Buffer[] = [];
-  for (let i = 0; i < (await panes.count()); i += 1)
-    out.push(await panes.nth(i).screenshot({ animations: 'disabled' }));
-  return out;
+/**
+ * A model whose collapsed subprocess has a diagram of its own, so bpmn-js shows its drill-down
+ * button and, inside, the breadcrumbs.
+ */
+const DRILL = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Defs_Drill" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_Drill" name="Bestellung prüfen" isExecutable="false">
+    <bpmn:startEvent id="Start_D" name="Bestellung eingegangen" />
+    <bpmn:subProcess id="Sub_Pruefung" name="Prüfung">
+      <bpmn:task id="Task_Bestand" name="Bestand prüfen" />
+    </bpmn:subProcess>
+    <bpmn:endEvent id="End_D" name="Bestellung geprüft" />
+    <bpmn:sequenceFlow id="Flow_D1" sourceRef="Start_D" targetRef="Sub_Pruefung" />
+    <bpmn:sequenceFlow id="Flow_D2" sourceRef="Sub_Pruefung" targetRef="End_D" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram_Drill">
+    <bpmndi:BPMNPlane id="Plane_Drill" bpmnElement="Process_Drill">
+      <bpmndi:BPMNShape id="Start_D_di" bpmnElement="Start_D"><dc:Bounds x="100" y="100" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sub_Pruefung_di" bpmnElement="Sub_Pruefung" isExpanded="false"><dc:Bounds x="200" y="78" width="100" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_D_di" bpmnElement="End_D"><dc:Bounds x="360" y="100" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_D1_di" bpmnElement="Flow_D1"><di:waypoint x="136" y="118" /><di:waypoint x="200" y="118" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_D2_di" bpmnElement="Flow_D2"><di:waypoint x="300" y="118" /><di:waypoint x="360" y="118" /></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+  <bpmndi:BPMNDiagram id="Diagram_Pruefung">
+    <bpmndi:BPMNPlane id="Plane_Pruefung" bpmnElement="Sub_Pruefung">
+      <bpmndi:BPMNShape id="Task_Bestand_di" bpmnElement="Task_Bestand"><dc:Bounds x="100" y="80" width="100" height="80" /></bpmndi:BPMNShape>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>`;
+
+/**
+ * bpmn-io's tokens and the bpmn-js variables built on them that renderer 0.11.1's global CD theme
+ * would change (M4 §5, owner decision 2026-12-07: kept to the chain page), read where bpmn-js
+ * reads them: on its container (`.bjs-container`) and on the canvas (`.djs-container`).
+ */
+const BPMN_TOKENS = [
+  '--bio-primary',
+  '--bio-focus',
+  '--bio-canvas-accent',
+  '--bio-border',
+  '--bio-surface',
+  '--bio-surface-subtle',
+  '--bio-text-on-primary',
+  '--bio-radius-md',
+  '--bio-radius-lg',
+  '--accent-color',
+  '--breadcrumbs-item-color',
+  '--breadcrumbs-background-color',
+  '--breadcrumbs-border-color',
+  '--breadcrumbs-focus-outline-color',
+  '--drilldown-background-color',
+  '--drilldown-fill-color',
+  '--drilldown-focus-outline-color',
+  '--canvas-fill-color',
+  '--element-selected-outline-stroke-color',
+  '--popup-font-family',
+];
+
+/**
+ * The computed colours of a bpmn-js canvas under `scope`: the selection outline, the drill-down
+ * button, the breadcrumbs (background, border, link) and the tokens behind them, focus included.
+ */
+async function probeBpmnColours(scope: Locator): Promise<Probe> {
+  return scope.evaluate((root, tokens) => {
+    const out: Record<string, string> = {};
+    const style = (selector: string, props: string[]) => {
+      const el = root.querySelector(selector);
+      if (!el) {
+        out['missing'] = selector;
+        return;
+      }
+      const css = getComputedStyle(el);
+      for (const p of props) out[`${selector} ${p}`] = css.getPropertyValue(p).trim();
+    };
+    // The NavigatedViewer draws no outline (bpmn-js' outline module comes with the Modeler): a
+    // probe rect in the selected element reads what `.djs-element.selected .djs-outline` paints.
+    const selected = root.querySelector('.djs-element.selected');
+    if (selected) {
+      const probe = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      probe.setAttribute('class', 'djs-outline');
+      selected.append(probe);
+      out['selection outline stroke'] = getComputedStyle(probe).stroke;
+      probe.remove();
+    } else out['missing'] = '.djs-element.selected';
+    style('.bjs-breadcrumbs', [
+      'background-color',
+      'border-top-color',
+      'border-top-left-radius',
+      'font-family',
+    ]);
+    style('.bjs-container', tokens);
+    style('.djs-container', tokens);
+    if (root.querySelector('.bjs-drilldown'))
+      style('.bjs-drilldown', ['background-color', 'fill', 'border-top-left-radius']);
+    if (root.querySelector('.bjs-breadcrumbs-shown')) style('.bjs-crumb', ['color']);
+    return out;
+  }, BPMN_TOKENS);
 }
 
-test('CSS check: the bpmn-js review screen is unchanged after the chain page', async ({ page }) => {
+/** Selects the first endpoint on the review screen's first pane and probes that pane. */
+async function reviewColours(page: Page): Promise<Probe> {
+  const pane = page.getByTestId('review-pane').first();
+  const endpoint = pane.locator('.djs-element.analyzr-endpoint').first();
+  await endpoint.click();
+  await expect(endpoint).toHaveClass(/\bselected\b/);
+  return probeBpmnColours(pane);
+}
+
+/**
+ * The model view of DRILL: the collapsed subprocess selected (its outline and drill-down button),
+ * then opened with its task selected (the breadcrumbs with their link).
+ */
+async function modelColours(page: Page): Promise<{ top: Probe; inside: Probe }> {
+  const host = page.getByTestId('model-canvas');
+  await expect(host.getByTestId('bpmn-canvas')).toHaveAttribute('data-imported', 'true');
+  const sub = host.locator('.djs-element[data-element-id="Sub_Pruefung"]');
+  await sub.click();
+  await expect(sub).toHaveClass(/\bselected\b/);
+  const drill = host.locator('.bjs-drilldown');
+  await expect(drill).toBeVisible();
+  await page.mouse.move(0, 0);
+  const top = await probeBpmnColours(host);
+  await drill.click();
+  await expect(host.locator('.bjs-breadcrumbs')).toBeVisible();
+  // the subprocess' plane opens at its own viewbox, the task under the header card: a click event
+  // on the element itself, as diagram-js' delegated listener receives it
+  const task = host.locator('.djs-element[data-element-id="Task_Bestand"]');
+  await task.dispatchEvent('click');
+  await expect(task).toHaveClass(/\bselected\b/);
+  await page.mouse.move(0, 0);
+  const inside = await probeBpmnColours(host);
+  return { top, inside };
+}
+
+const sameShots = (a: Buffer[], b: Buffer[]) =>
+  a.length === b.length && a.every((shot, i) => shot.equals(b[i]!));
+
+/**
+ * Screenshots of the review panes, once two in a row are equal: a canvas shows `data-imported`
+ * in the render whose effects only then add the markers, overlays and focus, so a first shot can
+ * come too early.
+ */
+async function paneShots(page: Page): Promise<Buffer[]> {
+  const panes = page.getByTestId('review-pane');
+  const take = async () => {
+    const out: Buffer[] = [];
+    for (let i = 0; i < (await panes.count()); i += 1)
+      out.push(await panes.nth(i).screenshot({ animations: 'disabled' }));
+    return out;
+  };
+  let last = await take();
+  for (let i = 0; i < 10; i += 1) {
+    const next = await take();
+    if (sameShots(next, last)) return next;
+    last = next;
+  }
+  return last;
+}
+
+test('CSS check: the bpmn-js review screen and model view are unchanged after the chain page', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   const landscape = (await (await owner.get(`/api/v1/projects/${PROJECT}/landscape`)).json()) as {
     relations: { id: string; from: string; to: string }[];
@@ -1032,14 +1258,44 @@ test('CSS check: the bpmn-js review screen is unchanged after the chain page', a
   const relation = landscape.relations.find((r) => r.from.split('#')[0] !== r.to.split('#')[0]);
   expect(relation).toBeDefined();
   const reviewPath = `/projects/${PROJECT}/review/${relation!.id}`;
+  // the model view of a collapsed subprocess with its own diagram, in a project of its own
+  const drillProject = `vc-drill-${STAMP}`;
+  expect(
+    (
+      await owner.post('/api/v1/projects', { data: { key: drillProject, name: 'Drill-down' } })
+    ).status(),
+  ).toBe(201);
+  const drillForm = new FormData();
+  drillForm.append(
+    'files',
+    new File([DRILL], 'drill/bestellung.bpmn', { type: 'application/xml' }),
+  );
+  expect(
+    (await owner.post(`/api/v1/projects/${drillProject}/imports`, { multipart: drillForm })).ok(),
+  ).toBe(true);
+  const modelPath = `/projects/${drillProject}/models/drill/bestellung`;
 
+  // without the chain page: the review screen, then the model view
   await page.goto(reviewPath);
   await reviewReady(page);
   const before = await probeReview(page);
   expect(Object.keys(before)).not.toContain('missing');
   const shotsBefore = await paneShots(page);
+  const coloursBefore = await reviewColours(page);
+  expect(Object.keys(coloursBefore)).not.toContain('missing');
+  await spaNavigate(page, modelPath);
+  const modelBefore = await modelColours(page);
+  expect(Object.keys(modelBefore.top)).not.toContain('missing');
+  expect(Object.keys(modelBefore.inside)).not.toContain('missing');
+  // bpmn-io's own look (owner decision 2026-12-07): its accent, border and subtle surface
+  expect(modelBefore.top['selection outline stroke']).toBe('rgb(0, 119, 204)');
+  expect(modelBefore.top['.bjs-drilldown background-color']).toBe('rgb(0, 119, 204)');
+  expect(modelBefore.inside['.bjs-breadcrumbs background-color']).toBe('rgb(247, 247, 248)');
+  expect(modelBefore.inside['.bjs-breadcrumbs border-top-color']).toBe('rgb(185, 188, 198)');
 
   // to the chain page through the project tabs, view and edit mode, and back
+  await spaNavigate(page, reviewPath);
+  await reviewReady(page);
   await page.getByTestId('review-back').click();
   await page.getByRole('link', { name: /^Wertschöpfungskette/ }).click();
   await expect(canvas(page)).toHaveAttribute('data-imported', 'true');
@@ -1048,7 +1304,11 @@ test('CSS check: the bpmn-js review screen is unchanged after the chain page', a
   await spaNavigate(page, reviewPath);
   await reviewReady(page);
   expect(await probeReview(page)).toEqual(before);
-  expect(await paneShots(page)).toEqual(shotsBefore);
+  // compared as a boolean: a byte-by-byte diff of two PNGs takes minutes to print
+  expect(sameShots(await paneShots(page), shotsBefore), 'the panes look as before').toBe(true);
+  expect(await reviewColours(page)).toEqual(coloursBefore);
+  await spaNavigate(page, modelPath);
+  expect(await modelColours(page)).toEqual(modelBefore);
 });
 
 test('CSS check: the chain page is unchanged after the review screen', async ({ page }) => {

@@ -1,4 +1,4 @@
-import * as React from 'react';
+import type * as React from 'react';
 import { cn } from 'cn';
 
 /** A keyboard key, e.g. a shortcut hint next to a button; hidden on touch (UX-SIMPLIFICATION.md §3.13 item 3). */
