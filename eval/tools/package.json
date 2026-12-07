@@ -37,13 +37,13 @@
     "@analyzr/contracts": "workspace:0.0.0",
     "@analyzr/procedures": "workspace:0.0.0",
     "@analyzr/relations": "workspace:0.0.0",
-    "bpmn-moddle": "10.3.1",
+    "bpmn-moddle": "10.4.0",
     "bpmnlint": "11.14.0",
-    "bpmnlint-plugin-camunda-compat": "2.63.1",
+    "bpmnlint-plugin-camunda-compat": "2.63.2",
     "camunda-bpmn-moddle": "8.0.2",
     "modeler-moddle": "0.2.0",
     "yaml": "2.9.1",
-    "zeebe-bpmn-moddle": "2.0.0",
-    "zod": "4.6.6"
+    "zeebe-bpmn-moddle": "2.0.1",
+    "zod": "4.6.7"
   }
 }
