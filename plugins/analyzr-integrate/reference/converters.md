@@ -124,6 +124,11 @@ and `bundle` on that folder; `bundle` checks the record against the copy, so a s
 the run is refused. Keep the converter: the next export of the same tool runs the same bytes, and
 unchanged models stay unchanged.
 
+An export holding a BPMN file that `analyzr-spec.mjs` rendered (`exporter="analyzr-spec"`, in any
+case) is refused before the converter runs or anything is written (`spec-render`, naming up to
+three files): a render is no tool's export. Bundle its spec folder with `analyzr-spec.mjs`, which
+checks it against the prepared transcripts; never copy a render into `exports/`.
+
 ## Skeleton: VSDX pages drawn with the BPMN stencil
 
 A starting point, one model per page: tasks, events, gateways, collapsed subprocesses and calls

@@ -13,6 +13,8 @@
 export const MAX_LABEL_LENGTH = 200;
 /** Maximum documentation length in UTF-16 code units (CONCEPT §6). */
 export const MAX_DOCUMENTATION_LENGTH = 2000;
+/** Longest note kept for the bundle's report (a line, `cleanLine`), in UTF-16 code units. */
+export const MAX_NOTE_LENGTH = 500;
 
 /** Bidirectional formatting characters: LRM, RLM, ALM, U+202A–U+202E, U+2066–U+2069. */
 const BIDI = /[؜‎‏‪-‮⁦-⁩]/gu;

@@ -8,6 +8,14 @@
  */
 
 /**
+ * Most characters of the manifest's `source.systemVersion` (analyzr refuses a longer one). Here,
+ * beside `tidyDeclared`, so the run record's reader (`spec/record.ts`) needs neither the bundle
+ * nor the validator: `transcript-prep scan` reads run records through it (round 11 of the review
+ * of M6 S6 step 4).
+ */
+export const MAX_SYSTEM_VERSION_CHARS = 100;
+
+/**
  * An informational value as the manifest declares it and analyzr stores it:
  * lone surrogates become U+FFFD, control characters spaces, the ends
  * trimmed; `null` for nothing left, for `null`, and for more than `max`

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { extractFacts } from '@analyzr/bpmn-facts';
 import { describe, expect, it } from 'vitest';
 
+import { readFacts } from '../src/interview/facts.ts';
 import { checkNotes } from '../src/interview/notes.ts';
 import { readQuestionsJson } from '../src/interview/questions.ts';
 import { scanSpecs } from '../src/spec/bundle.ts';
@@ -71,6 +72,82 @@ const RELEASES: Readonly<Record<string, string>> = {
   // analyzr-convert.mjs rebuilt (shared YAML reader), rendered bytes unchanged; allowed-tools
   // unchanged (interview-guide pre-approves nothing).
   '0.1.6': '5dc34ec06a1dbb5a6cf9e699647209a78a384198d569dad84c3f2afc574cacf1',
+  // M6 S6 step 4: the skill interview-facts with its start prompt (step 0 runs transcript-prep's
+  // guard, asks before writing the read lock's deny rules and makes one canary Read that must be
+  // refused; the consultant names the transcript, which only transcript-prep opens; one question,
+  // „ja“ before the agent reads the prepared transcript; the facts per process citing
+  // src:<sourceId>#T<n>), the bundled transcript-prep.mjs (0.2.0, never pre-approved),
+  // analyzr-interview.mjs 0.2.0 with `facts` (a clean scan of the file's bytes, every citation a
+  // kept segment of a prepared transcript, the guide's question ids, no contact data, mask token
+  // or run of eight words of any prepared transcript; writes the interviewee's „Zusammenfassung
+  // zum Gegenlesen“ and the answers as the server's answer sheet, each with its sha256, which the
+  // hand-over repeats with the bundle manifest's; guides unchanged),
+  // analyzr-spec.mjs bundling as-told drafts behind the same checks (one draft per process at
+  // interview/<process>, --system interview --prefix interview, derived as-told with llmModel and
+  // every source in from); interview-guide's hand-over names interview-facts; the shared fragments
+  // keep every skill out of interviews/src-*/ before the „ja“; reference/interviews.md
+  // (transcripts, facts) and analyzr-spec.md (as-told). The extras: the export listers skip a
+  // workspace's transcripts/ and refuse a path below it (R57, inspect counts them in totals);
+  // the contracts' linear personal-data check (R25/B4; analyzr-interview.mjs, transcript-prep.mjs)
+  // and trailing-slash helper (CodeQL 4, 5, 7, 11, 13, 15, 17; analyzr.mjs, analyzr-read.mjs), and
+  // in analyzr.mjs the CLI's linear --expires and --min (CodeQL 14, 16) and its answer-sheet cap
+  // of 16 MiB; rendered model bytes unchanged; allowed-tools unchanged. The review fixes: scan
+  // records name the role file (`roles`) and prep and scan delete stale ones; bracketed excerpts
+  // found and the excerpt check linear; not-as-told and transcript-leak in analyzr-spec.mjs;
+  // foldedName, oneLine and the guide record linear; `removed` after facts --replace; the
+  // skill's name warnings, prefix sentence and the prompt's guide as pasted text. Round 2 of the
+  // review: the path guards and every path join linear, the argument list and short-option groups
+  // capped before parseArgs (every script but analyzr.mjs, whose joins changed too); the excerpt
+  // check names a cited source's segment first; plan and bundle refuse a spec folder outside
+  // --workspace; integrate-landscape names transcript-leak, not-as-told and workspace. zod 4.6.6
+  // in analyzr.mjs (GHSA-mrhx-c7xc-m3w5) and its notice. Round 3 of the review: the excerpt check
+  // reads a transcript's segments as one stream and the sheet's texts as the sheet joins them;
+  // normalize-bpmn refuses renders of analyzr-spec and an export of a workspace outside its
+  // exports/; plan and bundle refuse a workspace inside another and a foreign workspace file;
+  // prep and scan delete every scan record while the role file fails its check; render writes
+  // below no workspace's exports/; integrate-landscape names the two refusals. Round 4 of the
+  // review: the excerpt check folds both sides alike (variation selectors, keycaps, the
+  // combining grapheme joiner and Hangul fillers dropped before NFC, no mark a word of its own);
+  // contact data found with an invisible character inside (facts, as-told, the guide's notes);
+  // the scan's name check drops Hangul fillers; the export and output guards walk once for any
+  // number of nested workspace files; analyzr-convert refuses renders of analyzr-spec
+  // (spec-render), which integrate-landscape and converters.md name. Round 5 of the review: one
+  // fold for every comparison (src/fold.ts: ignorables dropped, NFKC, a full case fold, so `ẞ`,
+  // `ß`, `SS` and `ss` and fullwidth forms compare alike, linear by the Stream-Safe Text Format)
+  // in the excerpt, contact-data, mask-token and name checks and foldedName; the path walk below
+  // a workspace once with one stat per level (dev/ino); prep's own output unchanged. Round 6:
+  // what the fold drops (since then also controls, U+FFFE, U+FFFF and lone surrogates, as the
+  // renderer drops them) read both as nothing and as a space, the Latin lookalikes NFKC keeps
+  // (small capitals, negative squared letters) as their letters, a number's other dashes, slashes
+  // and blanks, an over-long answer refused before NFC, scan's walks once per folder. Round 7: a
+  // closed alphabet for agent text (src/alphabet.ts; facts, as-told drafts and specs beside
+  // prepared transcripts written as map(NFC(text)), anything else refused as `character`), the
+  // checks read the strings and ids as the bundle writes them (a cut is `text-truncated`), one
+  // plain fold for comparisons; a phone number among digit groups, ` /` spacings and padded mask
+  // tokens found; scan resolves deep folders from the nearest resolved one; the rule in both
+  // skills and the start prompt. Round 8: names also by their plain fold (masker and scan), words
+  // split by a mark read joined (excerpts, mask tokens, the scan), a draft's name and
+  // documentation and its flow labels read as one, the project's and the facts file's name
+  // checked, contact data in closed readings of typed separators without the label exemption,
+  // --scope, --strip, --exclude and --inventory refused for drafts, a picture bundle's system and
+  // scope checked beside prepared transcripts. Round 9: prep's second key only in a strong name
+  // position; the excerpt check over letter-and-digit streams in a suffix automaton (the joined
+  // readings gone); a draft read as the renderer draws it, contact data and mask tokens across
+  // its strings and the sheet's; the scan reads names across any non-letters, in lower case and
+  // with å as aa; the guide's record checked and scanned with the facts; the key map's system
+  // scanned (keymap.json#<system>) and required by the bundle with the keys checked; a picture's
+  // spec scanned beside prepared transcripts; a converter's code read for excerpts and exact mask
+  // tokens; spaced phone and e-mail spellings; the skills scan after plan --write and deny
+  // writing interviews/questions/. Round 10: prep masks a plain spelling outside an ordinary
+  // word or a noun after an article and warns part-common for the words it keeps; the key map's
+  // scan required whenever the checks apply, a converter's keys too, the specs its run record
+  // lists left to the export; a guide's notes beside prepared transcripts scanned and checked
+  // with the project's name; empty-key runs end the spelled walk; the skills deny editing a run
+  // record and a converter copy. Round 11: prep reads a plain spelling as written against the
+  // ordinary words, warns plain-masked for each entry it replaced so, and the role file takes
+  // plain: false; the scan counts only the files it reads for names and reads every run record
+  // above a spec as the bundle does; letter spacing counted between lone marks.
+  '0.1.7': 'd31fd92e0eb051e7ccec35acffa33366c98ff137aab600b7e9de7c88d416a57b',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -120,7 +197,7 @@ async function skill(
 }
 
 describe('plugins/analyzr-integrate', () => {
-  it('ships exactly the files of S3b, analyzr-read.mjs, those of S3c and the interview guide', async () => {
+  it('ships exactly the files of S3b, analyzr-read.mjs, those of S3c, the interview guide and interview-facts', async () => {
     expect(await pluginFiles()).toEqual([
       '.claude-plugin/plugin.json',
       'THIRD-PARTY-NOTICES.md',
@@ -140,7 +217,9 @@ describe('plugins/analyzr-integrate', () => {
       'scripts/analyzr.mjs',
       'scripts/inspect.mjs',
       'scripts/normalize-bpmn.mjs',
+      'scripts/transcript-prep.mjs',
       'skills/integrate-landscape/SKILL.md',
+      'skills/interview-facts/SKILL.md',
       'skills/interview-guide/SKILL.md',
     ]);
   });
@@ -221,6 +300,8 @@ describe('the skill integrate-landscape', () => {
         'analyzr-spec.mjs',
         'analyzr-convert.mjs',
         'analyzr.mjs',
+        // the scan of the specs and keys beside prepared transcripts (round 9 of the review)
+        'transcript-prep.mjs',
       ]),
     );
     for (const tool of ['signavio', 'aris', 'visio', 'adonis', 'bizagi', 'images']) {
@@ -608,7 +689,9 @@ describe('the skill interview-guide', () => {
   it('names only the scripts and reference notes the plugin ships, and no skill to come', async () => {
     const { body } = await skill('interview-guide');
     const scripts = [...body.matchAll(/SCRIPTS\/([a-z-]+\.mjs)/g)].map((m) => m[1]);
-    expect(new Set(scripts)).toEqual(new Set(['analyzr-interview.mjs']));
+    // transcript-prep.mjs for the scan of the notes after an interview (round 10 of the review
+    // of S6 step 4, R9-GUIDE-NOTES-UNCHECKED)
+    expect(new Set(scripts)).toEqual(new Set(['analyzr-interview.mjs', 'transcript-prep.mjs']));
     // and the bundled CLI for `cli` "plugin", by its file name
     expect(body).toContain('/analyzr.mjs"`');
     scripts.push('analyzr.mjs');
@@ -732,10 +815,12 @@ describe('the skill interview-guide', () => {
 });
 
 describe('the plugin’s texts', () => {
-  it('name no skill or script that does not ship yet', async () => {
+  it('name no skill or script that does not ship', async () => {
     const shipped = await pluginFiles();
     const skills = shipped.flatMap((f) => /^skills\/([a-z-]+)\/SKILL\.md$/.exec(f)?.[1] ?? []);
-    expect(skills).toEqual(['integrate-landscape', 'interview-guide']);
+    // M6 S6 step 4 (0.1.7): interview-facts, with transcript-prep.mjs
+    expect(skills).toEqual(['integrate-landscape', 'interview-facts', 'interview-guide']);
+    expect(shipped).toContain('scripts/transcript-prep.mjs');
     for (const file of shipped.filter(
       (f) => /\.(md|json)$/.test(f) && f !== 'THIRD-PARTY-NOTICES.md',
     )) {
@@ -745,7 +830,8 @@ describe('the plugin’s texts', () => {
       for (const m of text.matchAll(/(?:SCRIPTS\/|scripts\/)([a-z-]+\.mjs)/g)) {
         expect(shipped, file).toContain(`scripts/${m[1]}`);
       }
-      expect(text, file).not.toMatch(/interview-facts|transcript-prep|Faktenblatt/);
+      // the sheet's name is „Zusammenfassung zum Gegenlesen“ (owner decision OQ3)
+      expect(text, file).not.toMatch(/Faktenblatt/);
     }
   });
 });
@@ -823,7 +909,7 @@ describe('the reference notes', () => {
     await checkExample(fromPicture, 'hand', 'service/reklamation');
   });
 
-  it('interviews.md has the status line, the sections and a notes example that passes the check', async () => {
+  it('interviews.md has the status line, the sections, and a notes and a facts example that pass the checks', async () => {
     const text = await readFile(path.join(PLUGIN, 'reference/interviews.md'), 'utf8');
     expect(text).toMatch(/^Status: the three inputs are analyzr's own outputs/m);
     expect([...text.matchAll(/^## (.+)$/gm)].map((m) => m[1])).toEqual([
@@ -831,9 +917,17 @@ describe('the reference notes', () => {
       'The guide',
       'Guide notes',
       'Example',
+      // M6 S6 step 4 (0.1.7)
+      'Transcripts',
+      'Facts',
+      'Facts example',
     ]);
-    const [example = '', ...rest] = await blocks('interviews.md', 'yaml');
+    const [example = '', facts = '', ...rest] = await blocks('interviews.md', 'yaml');
     expect(rest).toEqual([]);
+    // the facts example reads (test/interview-facts-skill.test.ts runs the whole check on it)
+    const read = readFacts(facts);
+    expect(read.errors).toEqual([]);
+    expect(read.facts?.guide).toBe('2026-10-27-organisationseinheit-lager');
     // the ids of the synthetic fixture's group `lager`
     const file = readQuestionsJson(await readFile(questionsFixture('json'), 'utf8'));
     const ids = new Set(
@@ -843,6 +937,7 @@ describe('the reference notes', () => {
     expect(checked.errors).toEqual([]);
     expect(checked.warnings).toEqual([]);
     expect(checked.notes?.questions.size).toBe(2);
+    for (const answer of read.facts?.answers ?? []) expect([...ids]).toContain(answer.id);
   });
 
   it('converters.md: the skeleton converts the synthetic Visio export, and its specs validate', async () => {

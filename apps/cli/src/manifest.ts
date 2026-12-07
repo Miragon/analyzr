@@ -36,7 +36,7 @@ export interface LoadedManifest {
 export async function readManifest(dir: string): Promise<LoadedManifest | null> {
   let text: string;
   try {
-    text = await readFile(path.join(dir, IMPORT_MANIFEST_FILE), 'utf8');
+    text = await readFile(path.resolve(dir, IMPORT_MANIFEST_FILE), 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new CliError(

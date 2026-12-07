@@ -13,7 +13,9 @@ import { build, type Plugin, type UserConfig } from 'vite';
  * reading the module ids of every chunk.
  *
  * 1. One copy each of diagram-js, zod v4 (no zod v3), the renderer and
- *    schema-model in the web chunks.
+ *    schema-model in the web chunks, the renderer and schema-model at the
+ *    versions `package.json` pins (runtime-pins.test.ts in the server keeps
+ *    those one release workspace-wide).
  * 2. The entry chunk and its static imports hold none of them, nor the chain
  *    page, its components or the step view: those load with their routes;
  *    nor the open-questions page, its components and libs (M6 S4, S5a and
@@ -48,6 +50,12 @@ import { build, type Plugin, type UserConfig } from 'vite';
  */
 
 const WEB = resolve(import.meta.dirname, '..');
+/** The web's dependency pins (`package.json`). */
+const PINS = (
+  JSON.parse(readFileSync(join(WEB, 'package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+  }
+).dependencies;
 const BUDGET = 40 * 1024;
 /**
  * The entry chunk with its static imports, gzip (Node's default level): 192.9 KB
@@ -274,6 +282,8 @@ const CHAIN_PACKAGES = [
   'zod',
   '@miragon/value-chain-renderer',
   '@miragon/value-chain-schema-model',
+  // the renderer's since 0.5: the modelers' common contract
+  '@miragon/modeler-api',
   'diagram-js',
 ];
 const isChainModule = (id: string) =>
@@ -320,8 +330,9 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     const zod = [...versionsOf(ids, 'zod')];
     expect(zod).toHaveLength(1);
     expect(zod[0]).toMatch(/^4\./);
-    expect([...versionsOf(ids, '@miragon/value-chain-renderer')]).toEqual(['0.3.0']);
-    expect([...versionsOf(ids, '@miragon/value-chain-schema-model')]).toEqual(['0.3.0']);
+    for (const name of ['@miragon/value-chain-renderer', '@miragon/value-chain-schema-model']) {
+      expect([...versionsOf(ids, name)], name).toEqual([PINS[name]]);
+    }
 
     const entry = chunks.find((c) => c.isEntry);
     expect(entry).toBeDefined();

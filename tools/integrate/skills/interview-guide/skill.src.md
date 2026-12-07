@@ -21,7 +21,8 @@ Arguments (`[<questions file>] [--workspace <dir>]`): $ARGUMENTS
 folder of this file, so these are the folders `scripts/` and `reference/` of
 `plugins/analyzr-integrate` in an analyzr checkout). `SCRIPTS/analyzr-interview.mjs` needs
 Node 24 and no network: it reads only the questions file below the workspace's
-`interviews/questions/` and your notes file below `interviews/guides/`, and writes only the
+`interviews/questions/` and your notes file below `interviews/guides/` (after an interview also
+the prepared transcripts and the scan records below `interviews/`, step 4), and writes only the
 guide and its record into `interviews/guides/`. It prints short JSON on stdout; exit 0 when
 done, 1 when the work fails, 2 on a usage error; `--help` after any command prints the usage.
 Pass every path absolute and in quotes, and a group only as the slug the script printed (never a
@@ -187,6 +188,24 @@ it). With `errors` (your notes file: an unknown key or id, a text too long or wi
 a question id, personal data), nothing is written: fix the notes file and run it again until
 `errors` is empty. Rewrite every follow-up the warning `address-form` names in `du`.
 
+After an interview (the workspace's `interviews/` holds a prepared transcript, a folder `src-…`),
+the guide carries your notes out of the workspace like a summary: then scan the notes file
+against the role file's names before you render the guide, and again after every change of it
+(it scans the project's name in `analyzr-workspace.json` with it; Claude Code asks the
+consultant; never pre-approve it):
+
+```
+node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<notes file>"
+```
+
+A finding names the file and the code `name`, never the word: say „In `<file>` steht ein Wort
+aus der Namensliste; welches, sagt das Skript nicht. Schau bitte nach und sag mir, was ich
+ändern soll.“ and end the turn. `guide` then refuses `not-scanned` (scan again), `notes-character`
+(write only letters of the Latin alphabet, digits and ordinary punctuation), `mask-token` (a
+placeholder in square brackets such as „[Person]“: say the role) and `excerpt` (8 or more words
+in a row of a transcript, also across a question's landscape and follow-ups): write the note in
+your own words, never from the transcript.
+
 ## Step 5: Hand over
 
 Say what the guide holds, from the script's output, for example: „Der Leitfaden liegt in
@@ -195,8 +214,11 @@ Wirkung zuerst, jede mit ihrer ID (`q-…`), damit die Antworten später zur Fra
 Vorn steht eine Checkliste zum Einverständnis der Gesprächspartner. Nach dem Gespräch: Leg das
 Transkript oder deine Mitschrift im Workspace unter `transcripts/` ab, ohne Namen im
 Dateinamen; ich lese diesen Ordner nie. Gib das Transkript keinem KI-Assistenten, solange Namen
-darin stehen. Die Antworten trägst du in analyzr ein: In „Offene Fragen“ findest du jede Frage
-über ihren Text und „Betrifft“; gesammelt über die ID exportierst du
+darin stehen: `/analyzr-integrate:interview-facts` bereitet es vor (Rollen statt Namen), fragt
+dich, bevor es gelesen wird, und schreibt daraus die {{text:sheet-title}} für die
+Gesprächspartner und die Antworten als CSV. Ohne diese Auswertung trägst du die
+Antworten selbst in analyzr ein: In „Offene Fragen“ findest du jede Frage über ihren Text und
+„Betrifft“; gesammelt über die ID exportierst du
 {{text:web-csv-export}},
 trägst jede Antwort in die Zeile mit derselben `id` ein und liest die Datei mit
 {{text:web-answers-button}} ein.“ (with `--max`: „die ersten 15 von 31 Fragen“). Then stop.

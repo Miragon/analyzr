@@ -2,6 +2,8 @@
  * Ready-made MCP client configurations for an agent token (CONCEPT §6):
  * Claude Code over HTTP, Claude Desktop through the `analyzr mcp` stdio bridge.
  */
+import { stripTrailingSlashes } from '@analyzr/contracts';
+
 export interface McpConfigTarget {
   /** Server origin as the MCP client reaches it, e.g. `http://127.0.0.1:7400`. */
   url: string;
@@ -21,7 +23,7 @@ export interface McpConfigTarget {
 }
 
 export function claudeCodeCommand(t: McpConfigTarget): string {
-  return `claude mcp add --transport http analyzr ${t.url.replace(/\/+$/, '')}/mcp --header "Authorization: Bearer ${t.token}"`;
+  return `claude mcp add --transport http analyzr ${stripTrailingSlashes(t.url)}/mcp --header "Authorization: Bearer ${t.token}"`;
 }
 
 /** The `mcpServers.analyzr` entry of `claude_desktop_config.json`. */

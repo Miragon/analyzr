@@ -503,7 +503,8 @@ export const VALUE_CHAIN_VIOLATION_TEXTS: Record<ValueChainViolationReason, stri
   'name-characters': 'Der Name enthält Steuer- oder Richtungszeichen.',
   'id-too-long': 'Die ID ist zu lang (höchstens 128 Zeichen).',
   'id-characters': 'Die ID enthält Leer-, Steuer- oder Richtungszeichen.',
-  'reserved-id': 'Die ID ist reserviert („vc-root“ oder beginnt mit „@“).',
+  'reserved-id':
+    'Die ID ist reserviert („vc-root“, Namen eingebauter Eigenschaften wie „constructor“ und IDs, die mit „@“ oder „__implicitroot“ beginnen).',
   'link-too-long': 'Der Link ist zu lang (höchstens 2.000 Zeichen).',
   'link-characters': 'Der Link enthält Steuer- oder Richtungszeichen.',
   'geometry-out-of-range': 'Das Element liegt zu weit außen oder ist zu groß.',

@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { lstat, mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { constants, existsSync, realpathSync } from "node:fs";
+import { constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 //#region \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
@@ -356,6 +356,264 @@ function storedPath(externalPath) {
 	return tidyDeclared(externalPath, Number.POSITIVE_INFINITY) ?? "";
 }
 //#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+const HOLDS_IGNORED = new RegExp(IGNORED.source, "u");
+const holdsIgnored = (text) => HOLDS_IGNORED.test(text);
+const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
+const LETTERS$1 = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS$1],
+	[127344, LETTERS$1],
+	[127462, LETTERS$1],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+const LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
+}
+const FINAL_SIGMA = /ς/gu;
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
+}
+//#endregion
+//#region src/guards.ts
+const WORKSPACE_FILE = "analyzr-workspace.json";
+const WORKSPACE_FORMAT = "analyzr-workspace/1";
+const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+function foldedName(name) {
+	const f = folded(name);
+	const colon = f.indexOf(":");
+	const stem = colon === -1 ? f : f.slice(0, colon);
+	let end = stem.length;
+	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
+	return stem.slice(0, end);
+}
+function partsOf(absolute) {
+	const { root } = path.parse(absolute);
+	const tail = absolute.slice(root.length);
+	const segments = tail === "" ? [] : tail.split(path.sep);
+	const ends = [root.length];
+	let end = root.length;
+	for (let i = 0; i < segments.length; i++) {
+		end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+		ends.push(end);
+	}
+	return {
+		absolute,
+		root,
+		segments,
+		ends
+	};
+}
+const prefixOf = (parts, i) => parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
+	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
+}
+function isInside(child, parent) {
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
+	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+function nearestFolder(p, holds) {
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) return dir;
+		if (path.dirname(dir) === dir) return null;
+	}
+}
+function foldersAbove(p, holds) {
+	const out = [];
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) out.push(dir);
+		if (path.dirname(dir) === dir) return out;
+	}
+}
+function workspacesAbove(p) {
+	return foldersAbove(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
+}
+function identityOf$1(p) {
+	try {
+		const info = statSync(p, { bigint: true });
+		return `${info.dev}:${info.ino}`;
+	} catch {
+		return null;
+	}
+}
+function exportsPlace(p) {
+	const { existing, missing } = resolvedParts(p);
+	const resolved = appended(existing, missing);
+	const workspaces = [];
+	const onTheWay = new Set();
+	let own = null;
+	for (let dir = existing;; dir = path.dirname(dir)) {
+		const id = identityOf$1(dir);
+		if (id !== null) {
+			onTheWay.add(id);
+			if (dir === existing && missing === "") own = id;
+		}
+		if (existsSync(path.join(dir, "analyzr-workspace.json"))) workspaces.push(dir);
+		if (path.dirname(dir) === dir) break;
+	}
+	return {
+		resolved,
+		workspaces,
+		inExports(workspace, strictly) {
+			const exports = path.join(workspace, "exports");
+			const id = identityOf$1(exports);
+			if (id === null) {
+				const rel = path.relative(exports, resolved);
+				return rel === "" ? !strictly : rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+			}
+			return onTheWay.has(id) && !(strictly && id === own);
+		}
+	};
+}
+function workspaceProject(dir) {
+	const file = path.join(dir, WORKSPACE_FILE);
+	try {
+		const info = statSync(file);
+		if (!info.isFile() || info.size > 1048576) return null;
+		const value = JSON.parse(readFileSync(file, "utf8"));
+		const project = value?.project;
+		if (value?.format !== "analyzr-workspace/1" || typeof project?.key !== "string" || typeof project.name !== "string") return null;
+		return {
+			key: project.key,
+			name: project.name
+		};
+	} catch {
+		return null;
+	}
+}
+function checkoutOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
+}
+var PathGuardError = class extends Error {
+	constructor(message) {
+		super(message);
+		this.name = "PathGuardError";
+	}
+};
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	const parts = partsOf(p);
+	const named = new Set();
+	let last = -1;
+	for (const [i, segment] of parts.segments.entries()) if (foldedName(segment) === "transcripts") {
+		named.add(i);
+		last = i;
+	}
+	for (let i = 0; i <= last; i++) {
+		if (named.has(i)) {
+			if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+			if (i === last) return false;
+		}
+		try {
+			statSync(prefixOf(parts, i + 1));
+		} catch (err) {
+			return lookupFailure(err) === "unknown";
+		}
+	}
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+function assertOutsideTranscripts(target, option) {
+	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+//#endregion
 //#region src/files.ts
 var ExportPathError = class extends Error {
 	constructor(message) {
@@ -364,6 +622,7 @@ var ExportPathError = class extends Error {
 	}
 };
 async function listExport(target) {
+	if (inTranscripts(target)) throw new ExportPathError(`the path ${TRANSCRIPTS_REFUSAL}`);
 	const absolute = path.resolve(target);
 	const info = await lstat(absolute).catch(() => null);
 	if (info === null) throw new ExportPathError(`${target} does not exist`);
@@ -375,17 +634,21 @@ async function listExport(target) {
 			size: info.size
 		}],
 		hidden: 0,
-		symlinks: 0
+		symlinks: 0,
+		transcripts: 0
 	};
 	if (!info.isDirectory()) throw new ExportPathError(`${target} is neither a file nor a folder`);
 	const files = [];
 	let hidden = 0;
 	let symlinks = 0;
+	let transcripts = 0;
 	async function walk(rel) {
 		const entries = await readdir(path.join(absolute, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
-			if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
+			if (workspace && foldedName(e.name) === "transcripts") transcripts++;
+			else if (isHiddenPath(e.name) || e.name === "__MACOSX") hidden++;
 			else if (e.isSymbolicLink()) symlinks++;
 			else if (e.isDirectory()) await walk(child);
 			else if (e.isFile()) {
@@ -403,7 +666,8 @@ async function listExport(target) {
 	return {
 		files,
 		hidden,
-		symlinks
+		symlinks,
+		transcripts
 	};
 }
 //#endregion
@@ -5957,7 +6221,9 @@ function SimpleBpmnModdle(additionalPackages, options) {
 }
 const ANALYZR_SPEC_VERSION = "0.1.0";
 const SPEC_FORMAT = "analyzr-spec/1";
+const SPEC_EXPORTER = "analyzr-spec";
 const SPEC_IMPORTER = "analyzr-integrate/analyzr-spec";
+const TRANSCRIPT_PREP_VERSION = "0.2.0";
 //#endregion
 //#region src/bundle.ts
 const MANIFEST_FILE = "analyzr-import.json";
@@ -6126,7 +6392,8 @@ function archiveLike(paths) {
 //#region src/plan-args.ts
 const KEYMAP_FILE = "keymap.json";
 async function readKeymap(workspace) {
-	const file = path.join(workspace, KEYMAP_FILE);
+	assertOutsideTranscripts(workspace, "--workspace");
+	const file = path.resolve(workspace, KEYMAP_FILE);
 	let text;
 	try {
 		text = await readFile(file, "utf8");
@@ -6149,6 +6416,7 @@ async function readKeymap(workspace) {
 	};
 }
 async function readJson(file) {
+	assertOutsideTranscripts(file, "the file");
 	try {
 		return JSON.parse(await readFile(file, "utf8"));
 	} catch (err) {
@@ -6193,306 +6461,19 @@ async function writeDetails(file, value) {
 	await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
 	return file;
 }
-//#endregion
-//#region src/spec/declared.ts
-const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
-const MAX_URL_LENGTH = 2048;
-function externalIdProblem(value) {
-	if (value.length === 0) return "must not be empty";
-	if (value.length > 255) return `longer than 255 characters`;
-	if (UNSTORABLE.test(value)) return "contains control characters or lone surrogates";
-	return null;
-}
-function urlProblem(value) {
-	if (UNSTORABLE.test(value)) return "contains control characters or lone surrogates";
-	if (value !== value.trim()) return "starts or ends with spaces";
-	if (value.length > 2048) return `longer than ${MAX_URL_LENGTH} characters`;
-	const url = /^https?:\/\//i.test(value) ? URL.parse(value) : null;
-	if (url === null || !/^https?:$/.test(url.protocol)) return "not an http(s) link such as https://tool.example.com/model/4711";
-	if (url.username !== "" || url.password !== "") return "contains a user name or password";
-	return null;
-}
-//#endregion
-//#region src/spec/ids.ts
-const PREFIX = {
-	process: "Process",
-	participant: "Participant",
-	lane: "Lane",
-	laneSet: "LaneSet",
-	event: "Event",
-	activity: "Activity",
-	gateway: "Gateway",
-	dataStore: "DataStoreReference",
-	flow: "Flow",
-	messageFlow: "MessageFlow",
-	message: "Message",
-	signal: "Signal",
-	dataInput: "DataInputAssociation",
-	dataOutput: "DataOutputAssociation",
-	property: "Property",
-	definitions: "Definitions",
-	collaboration: "Collaboration"
+const SCAN_FORMAT = "analyzr-scan/1";
+const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
+const isOwnSourceId = (id) => OWN_SOURCE_ID.test(id) && id.length <= 40;
+const TOKENS = {
+	email: "[E-Mail]",
+	phone: "[Telefon]",
+	iban: "[IBAN]",
+	number: "[Nummer]",
+	address: "[Adresse]",
+	literal: "[geschwärzt]",
+	person: "[Person]",
+	omitted: "[ausgelassen]"
 };
-const DIAGRAM_ID = "BPMNDiagram_1";
-const PLANE_ID = "BPMNPlane_1";
-const BPMNJS_SUFFIXES = ["_label", "_plane"];
-function isRenderedId(id) {
-	return id.length <= 255 && SAFE_ID_PATTERN.test(id);
-}
-function idFor(prefix, raw) {
-	return SAFE_ID_PATTERN.test(raw) ? capped$1(`${prefix}_${raw}`, raw) : sanitizeId(raw, prefix);
-}
-function withHash(id, raw) {
-	return capped$1(`${id}_${shortHash(raw)}`, raw);
-}
-function bodyOf(id, prefix) {
-	return id.slice(prefix.length + 1);
-}
-function nodePrefix(node) {
-	switch (node.type) {
-		case "start":
-		case "end":
-		case "event": return PREFIX.event;
-		case "gateway": return PREFIX.gateway;
-		case "task":
-		case "subprocess":
-		case "call": return PREFIX.activity;
-	}
-}
-const pairKey = (nodeId, storeId) => `${nodeId} ${storeId}`;
-const PREFIX_ORDER = Object.values(PREFIX);
-const compare$3 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-const byPrefixAndRaw = (a, b) => PREFIX_ORDER.indexOf(a.prefix) - PREFIX_ORDER.indexOf(b.prefix) || compare$3(a.raw, b.raw);
-function separate(entries, all) {
-	const groups = new Map();
-	for (const e of entries) {
-		const group = groups.get(e.id);
-		if (group === void 0) groups.set(e.id, [e]);
-		else group.push(e);
-	}
-	for (const group of groups.values()) {
-		if (group.length < 2) continue;
-		for (const e of group) if (all || !SAFE_ID_PATTERN.test(e.raw)) e.id = withHash(e.id, e.raw);
-	}
-}
-function assignIds(spec, options) {
-	const ids = {
-		definitions: "",
-		collaboration: "",
-		processes: new Map(),
-		participants: new Map(),
-		lanes: new Map(),
-		dataStores: new Map(),
-		nodes: new Map(),
-		properties: new Map(),
-		flows: new Map(),
-		messageFlows: new Map(),
-		inputs: new Map(),
-		outputs: new Map(),
-		messages: new Map(),
-		signals: new Map(),
-		di: new Map(),
-		rewritten: 0
-	};
-	const storesBySource = new Map();
-	const sourced = [];
-	const add = (list, prefix, raw, assign) => {
-		list.push({
-			prefix,
-			raw,
-			id: idFor(prefix, raw),
-			assign
-		});
-	};
-	for (const p of spec.processes) {
-		const entry = {
-			process: "",
-			participant: "",
-			laneSet: ""
-		};
-		ids.processes.set(p, entry);
-		add(sourced, PREFIX.process, p.source, (id) => entry.process = id);
-		for (const l of p.lanes) add(sourced, PREFIX.lane, l.source, (id) => ids.lanes.set(l, id));
-		for (const d of p.dataStores) add(sourced, PREFIX.dataStore, d.source, (id) => ids.dataStores.set(d, id));
-		for (const n of p.nodes) add(sourced, nodePrefix(n), n.source, (id) => ids.nodes.set(n, id));
-		for (const f of p.flows) if (f.source !== null) add(sourced, PREFIX.flow, f.source, (id) => ids.flows.set(f, id));
-	}
-	for (const pt of spec.participants) add(sourced, PREFIX.participant, pt.source, (id) => ids.participants.set(pt, id));
-	for (const mf of spec.messageFlows) if (mf.source !== null) add(sourced, PREFIX.messageFlow, mf.source, (id) => ids.messageFlows.set(mf, id));
-	separate(sourced, false);
-	for (const e of sourced) if (e.id !== `${e.prefix}_${e.raw}`) ids.rewritten++;
-	const derived = [];
-	const bodies = new Map();
-	for (const e of sourced) bodies.set(`${e.prefix}:${e.raw}`, bodyOf(e.id, e.prefix));
-	const body = (prefix, source) => bodies.get(`${prefix}:${source}`) ?? "";
-	const derive = (prefix, b, raw, assign) => {
-		derived.push({
-			prefix,
-			raw,
-			id: capped$1(`${prefix}_${b}`, raw),
-			assign
-		});
-	};
-	const nodeBody = new Map();
-	const endpointBody = new Map();
-	for (const p of spec.processes) {
-		const pb = body(PREFIX.process, p.source);
-		const entry = ids.processes.get(p) ?? {
-			process: "",
-			participant: "",
-			laneSet: ""
-		};
-		derive(PREFIX.participant, pb, p.source, (id) => entry.participant = id);
-		derive(PREFIX.laneSet, pb, p.source, (id) => entry.laneSet = id);
-		endpointBody.set(p.source, pb);
-		for (const n of p.nodes) {
-			const nb = body(nodePrefix(n), n.source);
-			nodeBody.set(n.source, nb);
-			endpointBody.set(n.source, nb);
-			if (n.reads.length > 0) derive(PREFIX.property, nb, n.source, (id) => ids.properties.set(n, id));
-		}
-		for (const n of p.nodes) {
-			const nb = nodeBody.get(n.source) ?? "";
-			for (const [list, prefix, map] of [[
-				n.reads,
-				PREFIX.dataInput,
-				ids.inputs
-			], [
-				n.writes,
-				PREFIX.dataOutput,
-				ids.outputs
-			]]) for (const ds of list) derive(prefix, `${nb}_${body(PREFIX.dataStore, ds)}`, `${n.source}\u0000${ds}`, (id) => map.set(pairKey(nodeIdOf(n), dataStoreIdOf(p, ds)), id));
-		}
-		for (const f of p.flows) {
-			if (f.source !== null) continue;
-			const b = `${nodeBody.get(f.from) ?? ""}_${nodeBody.get(f.to) ?? ""}`;
-			derive(PREFIX.flow, b, `${f.from}\u0000${f.to}`, (id) => ids.flows.set(f, id));
-		}
-	}
-	for (const pt of spec.participants) endpointBody.set(pt.source, body(PREFIX.participant, pt.source));
-	for (const mf of spec.messageFlows) {
-		if (mf.source !== null) continue;
-		const b = `${endpointBody.get(mf.from) ?? ""}_${endpointBody.get(mf.to) ?? ""}`;
-		derive(PREFIX.messageFlow, b, `${mf.from}\u0000${mf.to}`, (id) => ids.messageFlows.set(mf, id));
-	}
-	const named = [];
-	for (const [names, prefix, map] of [[
-		options.messages,
-		PREFIX.message,
-		ids.messages
-	], [
-		options.signals,
-		PREFIX.signal,
-		ids.signals
-	]]) for (const name of new Set(names)) add(named, prefix, name, (id) => map.set(name, id));
-	separate(named, true);
-	const keyBody = options.key.replace(/[/-]/g, "_");
-	const containers = [{
-		prefix: PREFIX.definitions,
-		raw: options.key,
-		id: idFor(PREFIX.definitions, keyBody),
-		assign: (id) => ids.definitions = id
-	}, {
-		prefix: PREFIX.collaboration,
-		raw: options.key,
-		id: idFor(PREFIX.collaboration, keyBody),
-		assign: (id) => ids.collaboration = id
-	}];
-	const taken = new Set([DIAGRAM_ID, PLANE_ID]);
-	const elementIds = new Set();
-	const blocked = (id, element) => {
-		if (taken.has(id)) return true;
-		if (!element) return false;
-		return BPMNJS_SUFFIXES.some((suffix) => elementIds.has(`${id}${suffix}`) || id.endsWith(suffix) && elementIds.has(id.slice(0, -suffix.length)));
-	};
-	const settle = (e, element = true) => {
-		let id = e.id;
-		if (blocked(id, element) || !isRenderedId(id)) {
-			id = withHash(id, e.raw);
-			id = uniqueId(id, (x) => blocked(x, element));
-			ids.rewritten++;
-		}
-		taken.add(id);
-		if (element) elementIds.add(id);
-		e.id = id;
-		e.assign(id);
-	};
-	for (const e of containers) settle(e);
-	for (const e of [...sourced].sort(byPrefixAndRaw)) settle(e);
-	for (const e of [...derived, ...named].sort(byPrefixAndRaw)) settle(e);
-	const drawn = [];
-	for (const p of spec.processes) {
-		const entry = ids.processes.get(p);
-		if (options.collaboration && entry !== void 0) drawn.push(entry.participant);
-		for (const l of p.lanes) drawn.push(ids.lanes.get(l) ?? "");
-		for (const d of p.dataStores) drawn.push(ids.dataStores.get(d) ?? "");
-		for (const n of p.nodes) drawn.push(ids.nodes.get(n) ?? "");
-		for (const f of p.flows) drawn.push(ids.flows.get(f) ?? "");
-	}
-	if (options.collaboration) for (const pt of spec.participants) drawn.push(ids.participants.get(pt) ?? "");
-	for (const mf of spec.messageFlows) drawn.push(ids.messageFlows.get(mf) ?? "");
-	drawn.push(...ids.inputs.values(), ...ids.outputs.values());
-	for (const semantic of drawn.sort(compare$3)) settle({
-		prefix: "",
-		raw: semantic,
-		id: `${semantic}_di`,
-		assign: (id) => ids.di.set(semantic, id)
-	}, false);
-	return ids;
-	function nodeIdOf(n) {
-		return ids.nodes.get(n) ?? "";
-	}
-	function dataStoreIdOf(p, source) {
-		let stores = storesBySource.get(p);
-		if (stores === void 0) {
-			stores = new Map(p.dataStores.map((d) => [d.source, d]));
-			storesBySource.set(p, stores);
-		}
-		const ds = stores.get(source);
-		return ds === void 0 ? "" : ids.dataStores.get(ds) ?? "";
-	}
-}
-const MAX_DOCUMENTATION_LENGTH = 2e3;
-const BIDI = /[؜‎‏‪-‮⁦-⁩]/gu;
-const CONTROL = /\p{Cc}/gu;
-const CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n]/gu;
-const UNWRITABLE = /[￾￿]|\p{Cs}/gu;
-function truncate(text, max) {
-	if (text.length <= max) return {
-		text,
-		truncated: false
-	};
-	let cut = max;
-	const last = text.charCodeAt(cut - 1);
-	if (last >= 55296 && last <= 56319) cut--;
-	return {
-		text: text.slice(0, cut).trimEnd(),
-		truncated: true
-	};
-}
-function sanitizeLine(raw, max) {
-	return truncate(raw.replace(/\s+/gu, " ").replace(CONTROL, "").replace(BIDI, "").replace(/ {2,}/g, " ").trim(), max);
-}
-function sanitizeBlock(raw, max) {
-	return truncate(raw.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/gu, " ").replace(CONTROL_EXCEPT_NEWLINE, "").replace(BIDI, "").replace(/ {2,}/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), max);
-}
-function cleanLine(raw, max = 200) {
-	return sanitizeLine(raw.replace(UNWRITABLE, ""), max);
-}
-function cleanBlock(raw, max = MAX_DOCUMENTATION_LENGTH) {
-	return sanitizeBlock(raw.replace(UNWRITABLE, ""), max);
-}
-//#endregion
-//#region src/spec/types.ts
-const NODE_TYPES = [
-	"start",
-	"end",
-	"task",
-	"subprocess",
-	"call",
-	"event",
-	"gateway"
-];
 //#endregion
 //#region yaml@2.9.1/dist/nodes/identity.js
 var require_identity = __commonJSMin(((exports) => {
@@ -12696,828 +12677,80 @@ function decodeUtf8(bytes) {
 	}
 }
 //#endregion
-//#region src/spec/yaml.ts
-const MAX_SPEC_BYTES = 2097152;
-const MAX_PROBLEMS = 100;
-function tooLargeProblem(bytes) {
+//#region src/scan-record.ts
+const SCAN_RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
+const ROLES_HMAC = /^[0-9a-f]{64}$/u;
+const SHA256$1 = /^[0-9a-f]{64}$/u;
+function scanRecordOf(files, roles) {
+	const content = `${JSON.stringify({
+		format: SCAN_FORMAT,
+		prepVersion: TRANSCRIPT_PREP_VERSION,
+		roles,
+		files: files.map((f) => ({
+			path: f.path,
+			sha256: f.sha256
+		}))
+	}, null, 2)}\n`;
 	return {
-		path: "",
-		code: "too-large",
-		message: `${bytes} bytes; a spec holds one model in at most ${MAX_SPEC_BYTES} bytes`
+		name: `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.scan.json`,
+		content
 	};
 }
-function parseSpecBytes(bytes) {
-	if (bytes.length > 2097152) return {
-		value: void 0,
-		errors: [tooLargeProblem(bytes.length)]
-	};
+const isRecord$3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function readScanRecord(name, bytes) {
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	if (`${sha256.slice(0, 12)}.scan.json` !== name) return null;
 	const text = decodeUtf8(bytes);
-	if (text === null) return {
-		value: void 0,
-		errors: [{
-			path: "",
-			code: "encoding",
-			message: "not UTF-8: save the spec as UTF-8"
-		}]
-	};
-	return parseSpecText(text);
-}
-function parseSpecText(text) {
-	return parseStrictYaml(text, {
-		maxBytes: MAX_SPEC_BYTES,
-		tooLarge: tooLargeProblem,
-		multipleDocs: "more than one YAML document: write one spec per file",
-		parserMessages: true
-	});
-}
-const MAX_PATH_LENGTH = 1024;
-const MAX_NODES = 5e3;
-const MAX_FLOWS = 1e4;
-const MAX_PARTS = 1e3;
-const SOURCE_ID = /^[A-Za-z0-9._:-]{1,64}$/;
-const REFUSED_NAMES = new Set([
-	"__proto__",
-	"constructor",
-	"prototype"
-]);
-const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-const quoted = (s) => JSON.stringify(s);
-const SHOWN_LENGTH = 80;
-function cut(s) {
-	return s.length <= SHOWN_LENGTH ? s : `${s.slice(0, SHOWN_LENGTH).replace(/[\ud800-\udbff]$/, "")}…`;
-}
-function shown(v) {
-	return typeof v === "string" ? quoted(cut(v)) : cut(JSON.stringify(v) ?? String(v));
-}
-const FIELD_HINTS = {
-	calledElement: "a call names its target with \"target\"; analyzr never writes calledElement from a spec",
-	id: "the BPMN id derives from \"source\"; a spec contains no BPMN id",
-	key: "model keys come from keymap.json through plan, never from a spec",
-	x: "analyzr lays the model out itself; a spec has no coordinates",
-	y: "analyzr lays the model out itself; a spec has no coordinates",
-	condition: "a spec carries nothing executable: put the condition into the flow name"
-};
-const ROOT_FIELDS = [
-	"format",
-	"source",
-	"derived",
-	"participants",
-	"processes",
-	"messageFlows",
-	"notes"
-];
-const SOURCE_FIELDS = [
-	"externalId",
-	"externalPath",
-	"url",
-	"file"
-];
-const DERIVED_FIELDS = [
-	"kind",
-	"llmModel",
-	"from"
-];
-const NAMED_FIELDS = ["source", "name"];
-const PROCESS_FIELDS = [
-	"source",
-	"name",
-	"documentation",
-	"pool",
-	"lanes",
-	"dataStores",
-	"nodes",
-	"flows"
-];
-const FLOW_FIELDS = [
-	"from",
-	"to",
-	"name",
-	"source"
-];
-const COMMON_NODE_FIELDS = [
-	"source",
-	"type",
-	"name",
-	"documentation",
-	"lane",
-	"note"
-];
-const NODE_FIELDS = {
-	start: [
-		...COMMON_NODE_FIELDS,
-		"trigger",
-		"message",
-		"signal"
-	],
-	end: [
-		...COMMON_NODE_FIELDS,
-		"trigger",
-		"message",
-		"signal"
-	],
-	event: [
-		...COMMON_NODE_FIELDS,
-		"direction",
-		"trigger",
-		"message",
-		"signal"
-	],
-	task: [
-		...COMMON_NODE_FIELDS,
-		"kind",
-		"message",
-		"reads",
-		"writes"
-	],
-	subprocess: [
-		...COMMON_NODE_FIELDS,
-		"reads",
-		"writes"
-	],
-	call: [
-		"source",
-		"type",
-		"target",
-		"documentation",
-		"lane",
-		"note"
-	],
-	gateway: [...COMMON_NODE_FIELDS, "kind"]
-};
-const TRIGGERS = {
-	start: [
-		"none",
-		"message",
-		"signal",
-		"timer"
-	],
-	end: [
-		"none",
-		"message",
-		"signal",
-		"terminate"
-	],
-	catch: [
-		"message",
-		"signal",
-		"timer"
-	],
-	throw: [
-		"none",
-		"message",
-		"signal"
-	]
-};
-const TASK_KINDS = [
-	"none",
-	"user",
-	"manual",
-	"service",
-	"send",
-	"receive"
-];
-const GATEWAY_KINDS = [
-	"exclusive",
-	"parallel",
-	"inclusive",
-	"event-based"
-];
-var Problems = class {
-	errors = [];
-	warnings = [];
-	omittedErrors = 0;
-	omittedWarnings = 0;
-	error(path, code, message) {
-		if (this.errors.length >= MAX_PROBLEMS) this.omittedErrors++;
-		else this.errors.push({
-			path,
-			code,
-			message
-		});
-	}
-	warn(path, code, message) {
-		if (this.warnings.length >= MAX_PROBLEMS) this.omittedWarnings++;
-		else this.warnings.push({
-			path,
-			code,
-			message
-		});
-	}
-	finish() {
-		if (this.omittedErrors > 0) this.errors.push({
-			path: "",
-			code: "too-many-problems",
-			message: `${this.omittedErrors} more errors`
-		});
-		if (this.omittedWarnings > 0) this.warnings.push({
-			path: "",
-			code: "too-many-problems",
-			message: `${this.omittedWarnings} more warnings`
-		});
-	}
-};
-const join = (path, key) => path === "" ? key : `${path}.${key}`;
-var Reader = class {
-	p;
-	path;
-	o;
-	constructor(p, path, o) {
-		this.p = p;
-		this.path = path;
-		this.o = o;
-	}
-	has(key) {
-		return Object.hasOwn(this.o, key) && this.o[key] !== null && this.o[key] !== void 0;
-	}
-	raw(key) {
-		return Object.hasOwn(this.o, key) ? this.o[key] : void 0;
-	}
-	string(key, options = {}) {
-		const path = join(this.path, key);
-		const v = this.raw(key);
-		if (v === void 0 || v === null) {
-			if (options.required !== void 0) {
-				const hint = options.required === true ? "" : ` (${options.required})`;
-				this.p.error(path, "required", `required${hint}`);
-			}
-			return null;
-		}
-		if (typeof v !== "string") {
-			const got = Array.isArray(v) ? "a list" : typeof v === "object" ? "a mapping" : `${typeof v} ${JSON.stringify(v)}`;
-			const hint = typeof v === "number" || typeof v === "boolean" ? options.idLike === true ? " (quote ids: an unquoted 0012 or 1.10 is a number in YAML)" : " (quote it)" : "";
-			this.p.error(path, "type", `expected a string, got ${got}${hint}`);
-			return null;
-		}
-		if (options.required !== void 0 && v.trim() === "") {
-			this.p.error(path, "empty", "must not be empty");
-			return null;
-		}
-		return v;
-	}
-	list(key, options = {}) {
-		const path = join(this.path, key);
-		const v = this.raw(key);
-		if (v === void 0 || v === null) {
-			if (options.required !== void 0) this.p.error(path, "required", `required (${options.required})`);
-			return [];
-		}
-		if (!Array.isArray(v)) {
-			this.p.error(path, "type", "expected a list");
-			return null;
-		}
-		if (options.required !== void 0 && v.length === 0) this.p.error(path, "empty", `must not be empty (${options.required})`);
-		return v;
-	}
-	strings(key) {
-		const items = this.list(key);
-		if (items === null) return [];
-		const out = [];
-		items.forEach((item, i) => {
-			const path = `${join(this.path, key)}[${i}]`;
-			if (typeof item !== "string") this.p.error(path, "type", `expected a string${typeof item === "number" ? " (quote ids: an unquoted 0012 or 1.10 is a number in YAML)" : ""}`);
-			else out.push(item);
-		});
-		return out;
-	}
-};
-function open$1(p, path, value, allowed, otherHint) {
-	if (!isRecord$1(value)) {
-		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
+	if (text === null) return null;
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
 		return null;
 	}
-	for (const key of Object.keys(value)) if (REFUSED_NAMES.has(key)) p.error(join(path, key), "refused-field", `${quoted(key)} is no field name`);
-	else if (!allowed.includes(key)) {
-		const other = otherHint?.(key);
-		if (other === null) continue;
-		const hint = other ?? (Object.hasOwn(FIELD_HINTS, key) ? FIELD_HINTS[key] : void 0);
-		p.error(join(path, cut(key)), "unknown-field", `unknown field${hint === void 0 ? "" : ` (${hint})`}`);
+	if (!isRecord$3(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
+	const files = [];
+	for (const f of value["files"]) {
+		if (!isRecord$3(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256$1.test(f["sha256"])) return null;
+		files.push({
+			path: f["path"],
+			sha256: f["sha256"]
+		});
 	}
-	return new Reader(p, path, value);
+	const canonical = scanRecordOf(files, value["roles"]).content;
+	return createHash("sha256").update(canonical, "utf8").digest("hex") === sha256 ? {
+		roles: value["roles"],
+		files
+	} : null;
 }
-function sourceProblem(source) {
-	if (source.length > 200) return `longer than 200 characters`;
-	if (UNSTORABLE.test(source)) return "contains control characters or lone surrogates";
+const KEYMAP = "keymap.json";
+const keymapEntryPath = (system) => `${KEYMAP}#${system}`;
+function keymapSystemValueDigest(system, value) {
+	return createHash("sha256").update(canonical([system, value]), "utf8").digest("hex");
+}
+function canonical(value) {
+	if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(",")}]`;
+	if (typeof value === "object" && value !== null) return `{${Object.entries(value).filter(([, v]) => v !== void 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+	return JSON.stringify(value) ?? "null";
+}
+//#endregion
+//#region src/spec/declared.ts
+const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
+const MAX_URL_LENGTH = 2048;
+function externalIdProblem(value) {
+	if (value.length === 0) return "must not be empty";
+	if (value.length > 255) return `longer than 255 characters`;
+	if (UNSTORABLE.test(value)) return "contains control characters or lone surrogates";
 	return null;
 }
-function validateSpec(value, options) {
-	const p = new Problems();
-	const spec = check(p, value, options.origin);
-	p.finish();
-	return {
-		spec: p.errors.length === 0 ? spec : null,
-		errors: p.errors,
-		warnings: p.warnings
-	};
-}
-function check(p, value, origin) {
-	const root = open$1(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
-	if (root === null) return null;
-	const format = root.raw("format");
-	if (format === void 0 || format === null) p.error("format", "required", `required (${quoted(SPEC_FORMAT)})`);
-	else if (format !== "analyzr-spec/1") p.error("format", "format", `expected ${quoted(SPEC_FORMAT)}, got ${shown(format)}`);
-	const source = readSource(p, root, origin);
-	const derived = readDerived(p, root, origin);
-	const at = new Map();
-	const places = new Map();
-	const placeSource = (r, kind, process) => {
-		const s = r.string("source", {
-			required: true,
-			idLike: true
-		});
-		if (s === null) return null;
-		const path = join(r.path, "source");
-		const problem = sourceProblem(s);
-		if (problem !== null) {
-			p.error(path, "source", problem);
-			return null;
-		}
-		const other = places.get(s);
-		if (other !== void 0) {
-			p.error(path, "duplicate-source", `${quoted(s)} is used twice (also ${other.path})`);
-			return null;
-		}
-		places.set(s, {
-			path: r.path,
-			kind,
-			process
-		});
-		return s;
-	};
-	const named = (r, kind, process) => {
-		const s = placeSource(r, kind, process);
-		const name = r.string("name");
-		if (name !== null) truncation(p, join(r.path, "name"), name);
-		return s === null ? null : {
-			source: s,
-			name
-		};
-	};
-	const participants = [];
-	(root.list("participants") ?? []).forEach((item, i) => {
-		const r = open$1(p, `participants[${i}]`, item, NAMED_FIELDS);
-		const n = r === null ? null : named(r, "participant", null);
-		if (n !== null) participants.push(n);
-	});
-	const processes = [];
-	const unreadable = new Set();
-	let nodeCount = 0;
-	let flowCount = 0;
-	const processItems = root.list("processes", { required: "at least one process" }) ?? [];
-	processItems.forEach((item, i) => {
-		const path = `processes[${i}]`;
-		const r = open$1(p, path, item, PROCESS_FIELDS);
-		if (r === null) return;
-		const s = placeSource(r, "process", null);
-		const name = r.string("name");
-		if (name !== null) truncation(p, join(path, "name"), name);
-		const documentation = r.string("documentation");
-		if (documentation !== null) truncation(p, join(path, "documentation"), documentation, true);
-		const pool = r.string("pool");
-		if (pool !== null) truncation(p, join(path, "pool"), pool);
-		const owner = s ?? `#${i}`;
-		const lanes = [];
-		(r.list("lanes") ?? []).forEach((l, j) => {
-			const lr = open$1(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
-			const n = lr === null ? null : named(lr, "lane", owner);
-			if (n === null) return;
-			lanes.push(n);
-			at.set(n, `${path}.lanes[${j}]`);
-		});
-		const dataStores = [];
-		(r.list("dataStores") ?? []).forEach((d, j) => {
-			const dr = open$1(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
-			const n = dr === null ? null : named(dr, "dataStore", owner);
-			if (n !== null) dataStores.push(n);
-		});
-		const nodes = [];
-		const nodeList = r.list("nodes", { required: "at least one node" });
-		if (nodeList === null && s !== null) unreadable.add(s);
-		const nodeItems = nodeList ?? [];
-		nodeCount += nodeItems.length;
-		nodeItems.forEach((n, j) => {
-			const node = readNode(p, `${path}.nodes[${j}]`, n, (nr) => placeSource(nr, "node", owner));
-			if (node === null) return;
-			nodes.push(node);
-			at.set(node, `${path}.nodes[${j}]`);
-		});
-		const flows = [];
-		const flowItems = r.list("flows") ?? [];
-		flowCount += flowItems.length;
-		flowItems.forEach((f, j) => {
-			const flow = readFlow(p, `${path}.flows[${j}]`, f, (fr) => placeSource(fr, "flow", owner));
-			if (flow === null) return;
-			flows.push(flow);
-			at.set(flow, `${path}.flows[${j}]`);
-		});
-		if (s !== null) processes.push({
-			source: s,
-			name,
-			documentation,
-			pool,
-			lanes,
-			dataStores,
-			nodes,
-			flows
-		});
-	});
-	const messageFlows = [];
-	const messageFlowItems = root.list("messageFlows") ?? [];
-	flowCount += messageFlowItems.length;
-	messageFlowItems.forEach((f, j) => {
-		const flow = readFlow(p, `messageFlows[${j}]`, f, (fr) => placeSource(fr, "messageFlow", null));
-		if (flow === null) return;
-		messageFlows.push(flow);
-		at.set(flow, `messageFlows[${j}]`);
-	});
-	const notes = [];
-	root.strings("notes").forEach((note, i) => {
-		if (cleanLine(note, 500).truncated) p.warn(`notes[${i}]`, "note-truncated", `cut to 500 characters in the report`);
-		notes.push(note);
-	});
-	for (const proc of processes) for (const n of proc.nodes) flowCount += n.reads.length + n.writes.length;
-	const partCount = processItems.length + participants.length + processes.reduce((sum, proc) => sum + proc.lanes.length + proc.dataStores.length, 0);
-	const tooLarge = [
-		{
-			count: nodeCount,
-			max: MAX_NODES,
-			code: "too-many-nodes",
-			what: "nodes"
-		},
-		{
-			count: flowCount,
-			max: MAX_FLOWS,
-			code: "too-many-flows",
-			what: "flows, message flows and data associations (reads, writes)"
-		},
-		{
-			count: partCount,
-			max: MAX_PARTS,
-			code: "too-many-parts",
-			what: "processes, participants, lanes and data stores"
-		}
-	].filter((limit) => limit.count > limit.max);
-	for (const { count, max, code, what } of tooLarge) p.error("processes", code, `${count} ${what}; a spec holds one model of at most ${max}`);
-	if (tooLarge.length === 0) {
-		const nodesByProcess = new Map();
-		for (const [s, at] of places) {
-			if (at.kind !== "node" || at.process === null) continue;
-			const set = nodesByProcess.get(at.process);
-			if (set === void 0) nodesByProcess.set(at.process, new Set([s]));
-			else set.add(s);
-		}
-		for (const [i, proc] of processes.entries()) {
-			if (unreadable.has(proc.source)) continue;
-			const placed = nodesByProcess.get(proc.source) ?? new Set();
-			checkProcess(p, `processes[${i}]`, proc, {
-				placed,
-				places,
-				at,
-				origin
-			});
-		}
-		checkMessageFlows(p, processes, participants, messageFlows, {
-			places,
-			at
-		});
-		modelName(p, processes);
-	}
-	if (source === null || p.errors.length > 0) return null;
-	return {
-		format: SPEC_FORMAT,
-		source,
-		derived,
-		participants,
-		processes,
-		messageFlows,
-		notes
-	};
-}
-function truncation(p, path, text, block = false) {
-	if (block ? cleanBlock(text).truncated : cleanLine(text).truncated) {
-		const max = block ? MAX_DOCUMENTATION_LENGTH : 200;
-		p.warn(path, "text-truncated", `cut to ${max} characters (loss text-truncated)`);
-	}
-}
-function readSource(p, root, origin) {
-	if (!root.has("source")) {
-		p.error("source", "required", "required (externalPath: where the model lives in the tool)");
-		return null;
-	}
-	const r = open$1(p, "source", root.raw("source"), SOURCE_FIELDS);
-	if (r === null) return null;
-	const handNote = "a spec you write has no tool id or link: a picture shows none";
-	let externalId = r.string("externalId", { idLike: true });
-	if (externalId !== null) {
-		const problem = origin === "hand" ? handNote : externalIdProblem(externalId);
-		if (problem !== null) {
-			p.error("source.externalId", origin === "hand" ? "hand-tool-id" : "external-id", problem);
-			externalId = null;
-		}
-	}
-	let url = r.string("url");
-	if (url !== null) {
-		const problem = origin === "hand" ? handNote : urlProblem(url);
-		if (problem !== null) {
-			p.error("source.url", origin === "hand" ? "hand-tool-id" : "url", problem);
-			url = null;
-		}
-	}
-	const externalPath = r.string("externalPath", { required: "tool folder and model name, \"/\"-separated, e.g. Vertrieb/Prozesse/Auftrag" });
-	if (externalPath !== null) {
-		if (externalPath.length > 1024) p.error("source.externalPath", "too-long", `longer than ${MAX_PATH_LENGTH} characters`);
-		else if (UNSTORABLE.test(externalPath)) p.error("source.externalPath", "external-path", "contains control characters or lone surrogates");
-		else if (externalPath.split("/").some((segment) => segment.trim() === "")) p.error("source.externalPath", "external-path", "tool folders and the model name, \"/\"-separated, without empty parts (e.g. Vertrieb/Prozesse/Auftrag)");
-	}
-	const file = r.string("file");
-	if (file !== null && (file.length > 1024 || UNSTORABLE.test(file))) p.error("source.file", "file", `a path below the export of at most ${MAX_PATH_LENGTH} characters without control characters`);
-	if (externalPath === null) return null;
-	return {
-		externalId,
-		externalPath,
-		url,
-		file
-	};
-}
-function readDerived(p, root, origin) {
-	if (!root.has("derived")) {
-		if (origin === "hand") p.error("derived", "derived-required", "required in a spec you write: reconstructed (from a picture or PDF, with llmModel)");
-		return null;
-	}
-	if (origin === "converter") {
-		p.error("derived", "converter-derived", "set by analyzr-convert --derived; a converter does not declare its derivation");
-		return null;
-	}
-	const r = open$1(p, "derived", root.raw("derived"), DERIVED_FIELDS);
-	if (r === null) return null;
-	const kind = r.string("kind", { required: "reconstructed (from a picture or PDF)" });
-	let derivedKind = null;
-	if (kind === "reconstructed" || kind === "as-told") derivedKind = kind;
-	else if (kind === "converted") p.error("derived.kind", "derived-kind", "\"converted\" is set by analyzr-convert; a spec you write is \"reconstructed\"");
-	else if (kind === "export") p.error("derived.kind", "derived-kind", "\"export\" is a tool's own BPMN; a spec you write is \"reconstructed\"");
-	else if (kind !== null) p.error("derived.kind", "derived-kind", `unknown kind ${shown(kind)} (reconstructed, as-told)`);
-	let llmModel = r.string("llmModel");
-	if (llmModel !== null) {
-		if (llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel)) {
-			p.error("derived.llmModel", "llm-model", `the model id you run as: 1 to 120 characters without control characters`);
-			llmModel = null;
-		}
-	} else if (derivedKind === "reconstructed") p.error("derived.llmModel", "required", "required for reconstructed (the model you run as)");
-	const from = r.strings("from");
-	if (from.length > 0 && derivedKind === "reconstructed") p.error("derived.from", "derived-from", "only for as-told (the interviews it comes from)");
-	if (from.length > 100) p.error("derived.from", "derived-from", `at most 100 source ids`);
-	from.forEach((id, i) => {
-		if (!SOURCE_ID.test(id)) p.error(`derived.from[${i}]`, "derived-from", "an opaque source id ([A-Za-z0-9._:-], at most 64), never a name");
-	});
-	if (derivedKind === null) return null;
-	return {
-		kind: derivedKind,
-		llmModel,
-		from
-	};
-}
-function oneOf(p, path, value, allowed, what) {
-	if (value === null) return null;
-	if (allowed.includes(value)) return value;
-	p.error(path, "value", `${what(shown(value))} (${allowed.join(", ")})`);
+function urlProblem(value) {
+	if (UNSTORABLE.test(value)) return "contains control characters or lone surrogates";
+	if (value !== value.trim()) return "starts or ends with spaces";
+	if (value.length > 2048) return `longer than ${MAX_URL_LENGTH} characters`;
+	const url = /^https?:\/\//i.test(value) ? URL.parse(value) : null;
+	if (url === null || !/^https?:$/.test(url.protocol)) return "not an http(s) link such as https://tool.example.com/model/4711";
+	if (url.username !== "" || url.password !== "") return "contains a user name or password";
 	return null;
-}
-function readNode(p, path, value, placeSource) {
-	if (!isRecord$1(value)) {
-		p.error(path, "type", "expected a mapping");
-		return null;
-	}
-	const typeValue = Object.hasOwn(value, "type") ? value["type"] : void 0;
-	const type = typeof typeValue === "string" && NODE_TYPES.includes(typeValue) ? typeValue : null;
-	const r = open$1(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
-		if (type === "call" && key === "name") return "a call is named after its target; put a differing label into documentation";
-		if (Object.hasOwn(FIELD_HINTS, key)) return void 0;
-		const elsewhere = NODE_TYPES.filter((t) => NODE_FIELDS[t].includes(key));
-		if (type === null) return elsewhere.length > 0 ? null : void 0;
-		return elsewhere.length > 0 ? `not a field of a ${type} node; ${quoted(key)} belongs to ${elsewhere.join(", ")}` : void 0;
-	});
-	if (r === null) return null;
-	if (type === null) {
-		if (typeValue === void 0 || typeValue === null) p.error(join(path, "type"), "required", `required (${NODE_TYPES.join(", ")})`);
-		else p.error(join(path, "type"), "type", `unknown type ${shown(typeValue)} (${NODE_TYPES.join(", ")})`);
-	}
-	const source = placeSource(r);
-	const name = type === "call" ? null : r.string("name");
-	if (name !== null) truncation(p, join(path, "name"), name);
-	const documentation = r.string("documentation");
-	if (documentation !== null) truncation(p, join(path, "documentation"), documentation, true);
-	const lane = r.string("lane", { idLike: true });
-	const note = r.string("note");
-	if (note !== null && cleanLine(note, 500).truncated) p.warn(join(path, "note"), "note-truncated", `cut to 500 characters in the report`);
-	if (type === null || source === null) return null;
-	const node = {
-		source,
-		type,
-		name,
-		documentation,
-		lane,
-		note,
-		trigger: null,
-		direction: null,
-		taskKind: null,
-		gatewayKind: null,
-		target: null,
-		message: null,
-		signal: null,
-		reads: [],
-		writes: []
-	};
-	const has = (key) => NODE_FIELDS[type].includes(key);
-	if (type === "event") node.direction = oneOf(p, join(path, "direction"), r.string("direction", { required: "catch or throw" }), ["catch", "throw"], (v) => `unknown direction ${v}`);
-	if (type === "start" || type === "end" || type === "event") {
-		const raw = r.string("trigger", type === "event" ? { required: true } : {});
-		const table = type !== "event" ? TRIGGERS[type] : node.direction === null ? null : TRIGGERS[node.direction];
-		if (raw === null) {
-			if (type !== "event") node.trigger = "none";
-		} else if (table !== null) {
-			const where = type === "event" ? `a ${node.direction ?? ""} event` : type === "end" ? "an end" : "a start";
-			node.trigger = oneOf(p, join(path, "trigger"), raw, table, (v) => `${v} is no trigger of ${where}`);
-		}
-	}
-	if (type === "task") {
-		const kind = r.string("kind");
-		node.taskKind = kind === null ? "none" : oneOf(p, join(path, "kind"), kind, TASK_KINDS, (v) => `unknown task kind ${v}`);
-	}
-	if (type === "gateway") node.gatewayKind = oneOf(p, join(path, "kind"), r.string("kind", { required: GATEWAY_KINDS.join(", ") }), GATEWAY_KINDS, (v) => `unknown gateway kind ${v}`);
-	if (type === "call") {
-		const target = r.string("target", { required: "the callee as the source names it" });
-		if (target !== null) {
-			if (cleanLine(target).text === "") p.error(join(path, "target"), "empty", "must not be empty");
-			else {
-				truncation(p, join(path, "target"), target);
-				node.target = target;
-			}
-		}
-	}
-	if (has("message")) {
-		const message = r.string("message");
-		if (message !== null) {
-			if (!(node.trigger === "message" || node.taskKind === "send" || node.taskKind === "receive")) p.error(join(path, "message"), "message", "only on a message trigger or a send or receive task");
-			else {
-				truncation(p, join(path, "message"), message);
-				node.message = message;
-			}
-		}
-	}
-	if (has("signal")) {
-		const signal = r.string("signal");
-		if (signal !== null) {
-			if (node.trigger !== "signal") p.error(join(path, "signal"), "signal", "only on a signal trigger");
-			else {
-				truncation(p, join(path, "signal"), signal);
-				node.signal = signal;
-			}
-		}
-	}
-	if (has("reads")) {
-		node.reads = r.strings("reads");
-		node.writes = r.strings("writes");
-	}
-	return node;
-}
-function readFlow(p, path, value, placeSource) {
-	const r = open$1(p, path, value, FLOW_FIELDS);
-	if (r === null) return null;
-	const from = r.string("from", {
-		required: "the source of the element it leaves",
-		idLike: true
-	});
-	const to = r.string("to", {
-		required: "the source of the element it enters",
-		idLike: true
-	});
-	const name = r.string("name");
-	if (name !== null) truncation(p, join(path, "name"), name);
-	let source = null;
-	if (r.has("source")) {
-		source = placeSource(r);
-		if (source === null) return null;
-	}
-	if (from === null || to === null) return null;
-	return {
-		from,
-		to,
-		name,
-		source
-	};
-}
-function checkProcess(p, path, proc, context) {
-	const { placed, places, origin } = context;
-	const pathOf = (element) => context.at.get(element) ?? path;
-	const where = `process ${quoted(proc.source)}`;
-	const nodes = new Map(proc.nodes.map((n) => [n.source, n]));
-	const lanes = new Set(proc.lanes.map((l) => l.source));
-	const stores = new Set(proc.dataStores.map((d) => d.source));
-	const elsewhere = (source) => {
-		const placed = places.get(source);
-		return placed?.kind === "node" && placed.process !== null ? ` (it lies in process ${quoted(placed.process)}; a flow stays inside its process, a message flow connects pools)` : "";
-	};
-	for (const n of proc.nodes) {
-		const np = pathOf(n);
-		if (n.lane !== null && !lanes.has(n.lane)) p.error(`${np}.lane`, "reference", `no lane ${shown(n.lane)} in ${where}`);
-		else if (n.lane === null && lanes.size > 0) {
-			if (origin === "hand") p.error(`${np}.lane`, "lane-required", "required, since the process has lanes");
-			else p.warn(`${np}.lane`, "no-lane", "none in a process with lanes: drawn below the lanes, no lane invented");
-		}
-		for (const key of ["reads", "writes"]) {
-			const seen = new Set();
-			n[key].forEach((ds, k) => {
-				if (!stores.has(ds)) p.error(`${np}.${key}[${k}]`, "reference", `no data store ${shown(ds)} in ${where}`);
-				else if (seen.has(ds)) p.error(`${np}.${key}[${k}]`, "duplicate", `${shown(ds)} is listed twice`);
-				seen.add(ds);
-			});
-		}
-	}
-	const incoming = new Map();
-	const outgoing = new Map();
-	const pairs = new Map();
-	for (const f of proc.flows) {
-		const fp = pathOf(f);
-		let ok = true;
-		for (const [key, end] of [["from", f.from], ["to", f.to]]) if (!placed.has(end)) {
-			p.error(`${fp}.${key}`, "reference", `no node ${shown(end)} in ${where}${elsewhere(end)}`);
-			ok = false;
-		}
-		if (!ok) continue;
-		outgoing.set(f.from, (outgoing.get(f.from) ?? 0) + 1);
-		incoming.set(f.to, (incoming.get(f.to) ?? 0) + 1);
-		const pair = `${f.from}\u0000${f.to}`;
-		const group = pairs.get(pair);
-		if (group === void 0) pairs.set(pair, [f]);
-		else group.push(f);
-		const loose = (code, message) => {
-			if (origin === "hand") p.error(fp, code, message);
-			else p.warn(fp, code, `${message} (rendered as given)`);
-		};
-		if (nodes.get(f.to)?.type === "start") loose("start-incoming", `flows into start ${quoted(f.to)}; a start has no incoming flow`);
-		if (nodes.get(f.from)?.type === "end") loose("end-outgoing", `flows out of end ${quoted(f.from)}; an end has no outgoing flow`);
-	}
-	for (const group of pairs.values()) {
-		if (group.length < 2 || group.every((f) => f.source !== null)) continue;
-		for (const f of group.slice(1)) p.error(pathOf(f), "duplicate-flow", `a second flow from ${quoted(f.from)} to ${quoted(f.to)}: give each flow between the same nodes its own source`);
-	}
-	for (const n of proc.nodes) if ((incoming.get(n.source) ?? 0) + (outgoing.get(n.source) ?? 0) === 0 && proc.nodes.length > 1) p.warn(pathOf(n), "no-flow", "no flow in or out");
-	if (!proc.nodes.some((n) => n.type === "start")) p.warn(path, "no-start", "no start");
-	if (!proc.nodes.some((n) => n.type === "end")) p.warn(path, "no-end", "no end");
-	const laned = new Set(proc.nodes.map((n) => n.lane));
-	for (const l of proc.lanes) if (!laned.has(l.source)) p.warn(pathOf(l), "empty-lane", "no node in this lane");
-}
-function checkMessageFlows(p, processes, participants, flows, context) {
-	const { places } = context;
-	const pathOf = (f) => context.at.get(f) ?? "messageFlows";
-	const nodes = new Map();
-	for (const proc of processes) for (const n of proc.nodes) nodes.set(n.source, n);
-	const black = new Set(participants.map((pt) => pt.source));
-	const procs = new Set(processes.map((proc) => proc.source));
-	const poolOf = (source) => {
-		const placed = places.get(source);
-		if (placed?.kind === "node" && placed.process !== null) return `process:${placed.process}`;
-		if (procs.has(source)) return `process:${source}`;
-		if (black.has(source)) return `participant:${source}`;
-		return null;
-	};
-	const pairs = new Map();
-	for (const f of flows) {
-		const fp = pathOf(f);
-		const pools = [];
-		for (const [key, end] of [["from", f.from], ["to", f.to]]) {
-			const pool = poolOf(end);
-			pools.push(pool);
-			if (pool === null) p.error(`${fp}.${key}`, "reference", `no node, process or participant ${shown(end)}`);
-			else if (nodes.get(end)?.type === "gateway") p.error(`${fp}.${key}`, "message-flow-end", `gateway ${quoted(end)} sends and receives no messages: connect the task or event`);
-		}
-		const [a, b] = pools;
-		if (a == null || b == null) continue;
-		if (a === b) {
-			const [kind, source] = [a.slice(0, a.indexOf(":")), a.slice(a.indexOf(":") + 1)];
-			p.error(fp, "message-flow-pool", kind === "process" ? `both ends lie in process ${quoted(source)}; a message flow connects two pools` : `both ends are participant ${quoted(source)}; a message flow connects two pools`);
-			continue;
-		}
-		const pair = `${f.from}\u0000${f.to}`;
-		const group = pairs.get(pair);
-		if (group === void 0) pairs.set(pair, [f]);
-		else group.push(f);
-	}
-	for (const group of pairs.values()) {
-		if (group.length < 2 || group.every((f) => f.source !== null)) continue;
-		for (const f of group.slice(1)) p.error(pathOf(f), "duplicate-flow", `a second message flow from ${quoted(f.from)} to ${quoted(f.to)}: give each message flow between the same ends its own source`);
-	}
-}
-function modelName(p, processes) {
-	if (processes.length < 2) return;
-	const byId = processes.map((proc) => ({
-		proc,
-		id: idFor(PREFIX.process, proc.source)
-	}));
-	byId.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-	const first = byId[0]?.proc;
-	if (first === void 0) return;
-	const name = [first.pool, first.name].map((t) => t === null ? "" : cleanLine(t).text).find((t) => t !== "");
-	p.warn("processes", "model-name", name === void 0 ? `analyzr shows the model without a name: its first process by id (${quoted(first.source)}) has neither pool nor name` : `analyzr names the model ${quoted(name)} after its first process by id (${quoted(first.source)})`);
 }
 //#endregion
 //#region src/spec/record.ts
@@ -13531,7 +12764,7 @@ const MAX_LOSS_COUNT = 1e9;
 const converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
 const converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
 const SHA256 = /^[0-9a-f]{64}$/;
-const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
 const textOf = (v) => typeof v === "string" ? v : "";
 const whole = (v) => typeof v === "number" && Number.isInteger(v) ? v : 0;
@@ -13543,9 +12776,9 @@ function readLosses(value) {
 	const seen = new Set();
 	const losses = [];
 	for (const [i, item] of value.entries()) {
-		const code = isRecord(item) ? own(item, "code") : void 0;
-		const count = isRecord(item) ? own(item, "count") : void 0;
-		if (!isRecord(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
+		const code = isRecord$2(item) ? own(item, "code") : void 0;
+		const count = isRecord$2(item) ? own(item, "count") : void 0;
+		if (!isRecord$2(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
 		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
 		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
 		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
@@ -13567,18 +12800,18 @@ function sumLosses(...lists) {
 	}));
 }
 function readRunRecord(value) {
-	if (!isRecord(value)) return "not a run record (expected a JSON object)";
+	if (!isRecord$2(value)) return "not a run record (expected a JSON object)";
 	if (own(value, "format") !== "analyzr-specs/1") return `format: expected ${JSON.stringify(RUN_RECORD_FORMAT)}`;
 	const converter = own(value, "converter");
-	if (!isRecord(converter)) return "converter: expected {id, sha256, file, workingCopy}";
+	if (!isRecord$2(converter)) return "converter: expected {id, sha256, file, workingCopy}";
 	const sha256 = own(converter, "sha256");
 	if (typeof sha256 !== "string" || !SHA256.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
 	if (own(converter, "id") !== converterId(sha256)) return `converter.id: expected ${converterId(sha256)}, the first 12 hex characters of converter.sha256`;
 	if (own(converter, "file") !== converterCopy(sha256)) return `converter.file: expected ${converterCopy(sha256)}`;
 	const workingCopy = own(converter, "workingCopy");
 	const derived = own(value, "derived");
-	const kind = isRecord(derived) ? own(derived, "kind") : void 0;
-	const llmModel = isRecord(derived) ? own(derived, "llmModel") : void 0;
+	const kind = isRecord$2(derived) ? own(derived, "kind") : void 0;
+	const llmModel = isRecord$2(derived) ? own(derived, "llmModel") : void 0;
 	if (kind !== "converted" && kind !== "reconstructed") return "derived.kind: expected converted or reconstructed";
 	if (kind === "converted" && llmModel !== null) return "derived.llmModel: null for converted";
 	if (kind === "reconstructed" && (typeof llmModel !== "string" || llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel))) return `derived.llmModel: the model the agent runs as, 1 to 120 characters without control characters`;
@@ -13589,9 +12822,9 @@ function readRunRecord(value) {
 	const recorded = [];
 	const files = new Set();
 	for (const [i, s] of specs.entries()) {
-		const file = isRecord(s) ? own(s, "file") : void 0;
-		const sha = isRecord(s) ? own(s, "sha256") : void 0;
-		if (!isRecord(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
+		const file = isRecord$2(s) ? own(s, "file") : void 0;
+		const sha = isRecord$2(s) ? own(s, "sha256") : void 0;
+		if (!isRecord$2(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
 		if (typeof sha !== "string" || !SHA256.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
 		const losses = readLosses(own(s, "losses"));
 		if ("problem" in losses) return `specs[${i}].${losses.problem}`;
@@ -13610,7 +12843,7 @@ function readRunRecord(value) {
 		});
 	}
 	const reads = own(value, "reads");
-	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord).map((p) => ({
+	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$2).map((p) => ({
 		path: textOf(own(p, "path")),
 		reason: textOf(own(p, "reason"))
 	})) : [];
@@ -13629,7 +12862,7 @@ function readRunRecord(value) {
 		runner: textOf(own(value, "runner")),
 		export: textOf(own(value, "export")),
 		systemVersion,
-		reads: isRecord(reads) ? {
+		reads: isRecord$2(reads) ? {
 			files: whole(own(reads, "files")),
 			of: whole(own(reads, "of")),
 			entries: whole(own(reads, "entries"))
@@ -13639,7 +12872,7 @@ function readRunRecord(value) {
 			entries: 0
 		},
 		specs: recorded,
-		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord).map((f) => {
+		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$2).map((f) => {
 			const errors = lineList(own(f, "errors"));
 			return {
 				model: whole(own(f, "model")),
@@ -13648,7 +12881,7 @@ function readRunRecord(value) {
 				errorCount: Math.max(whole(own(f, "errorCount")), errors.length)
 			};
 		}) : [],
-		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord).map((d) => ({
+		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$2).map((d) => ({
 			model: whole(own(d, "model")),
 			of: whole(own(d, "of"))
 		})) : [],
@@ -13658,6 +12891,15 @@ function readRunRecord(value) {
 		symlinksSkipped: whole(own(value, "symlinksSkipped")),
 		hiddenSkipped: whole(own(value, "hiddenSkipped"))
 	};
+}
+function runRecordOf(bytes) {
+	let value;
+	try {
+		value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+	} catch {
+		return "not valid JSON in UTF-8";
+	}
+	return readRunRecord(value);
 }
 async function hashRegularFile(absolute, max) {
 	const info = await lstat(absolute).catch(() => null);
@@ -13687,10 +12929,1786 @@ async function hashRegularFile(absolute, max) {
 	}
 }
 async function converterCopyProblem(workspace, record) {
-	const hashed = await hashRegularFile(path.join(workspace, ...record.converter.file.split("/")), MAX_CONVERTER_BYTES);
+	const hashed = await hashRegularFile(path.resolve(workspace, ...record.converter.file.split("/")), MAX_CONVERTER_BYTES);
 	if ("problem" in hashed) return `${RUN_RECORD_FILE}: converter ${record.converter.id} not found in ${CONVERTERS_DIR}/ (${record.converter.file}: ${hashed.problem}); run analyzr-convert again`;
 	if (hashed.sha256 !== record.converter.sha256) return `${RUN_RECORD_FILE}: converter ${record.converter.id} changed in ${CONVERTERS_DIR}/ (${record.converter.file} has other bytes than the run); run analyzr-convert again`;
 	return null;
+}
+//#endregion
+//#region src/alphabet.ts
+const LETTERS = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝßàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŁłŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžẞ";
+const PUNCTUATION = "„“”‚‘’«»‹›–—…·°€§";
+const WRITE_MAP = [[/\p{Zs}/gu, " "], [/[‐‑‒−]/gu, "-"]];
+const OUTSIDE_LINE = new RegExp(`[^\\x20-\\x7e${LETTERS}${PUNCTUATION}]`, "u");
+const OUTSIDE_BLOCK = new RegExp(`[^\\n\\x20-\\x7e${LETTERS}${PUNCTUATION}]`, "u");
+const SECOND_MARK = /\p{M}(?=\p{M})/u;
+const codePointName = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
+function writeMapped(text) {
+	let out = text;
+	for (const [from, to] of WRITE_MAP) out = out.replace(from, to);
+	return out;
+}
+function outsideOf(text, lineBreaks) {
+	const m = (lineBreaks ? OUTSIDE_BLOCK : OUTSIDE_LINE).exec(text);
+	if (m === null) return null;
+	return {
+		position: [...text.slice(0, m.index)].length + 1,
+		codePoint: codePointName(text.codePointAt(m.index) ?? 0)
+	};
+}
+function closedText(raw, lineBreaks = false) {
+	const second = SECOND_MARK.exec(raw);
+	const text = writeMapped((second === null ? raw : raw.slice(0, second.index + second[0].length)).normalize("NFC"));
+	const outside = outsideOf(text, lineBreaks);
+	if (outside !== null) return {
+		text: null,
+		outside
+	};
+	if (second !== null) {
+		const at = second.index + second[0].length;
+		return {
+			text: null,
+			outside: {
+				position: [...text].length + 1,
+				codePoint: codePointName(raw.codePointAt(at) ?? 0)
+			}
+		};
+	}
+	return {
+		text,
+		outside: null
+	};
+}
+function characterMessage(outside, lineBreaks = false) {
+	return `${outside.codePoint} at character ${outside.position} is not written: write only letters of the Latin alphabet (with umlauts and common accents), digits, spaces and ordinary punctuation (also „ “ ‚ ‘ ’ « » – — … · ° € §)${lineBreaks ? "" : ", on one line"}`;
+}
+const LETTER_FOLD = {
+	ß: "ss",
+	đ: "d",
+	ħ: "h",
+	ł: "l",
+	ŧ: "t",
+	æ: "ae",
+	œ: "oe",
+	ĳ: "ij",
+	ŉ: "n",
+	ð: "d",
+	ø: "o",
+	þ: "th",
+	ı: "i",
+	ĸ: "k",
+	ſ: "s",
+	ŀ: "l",
+	ŋ: "n"
+};
+function plainCharacter(c) {
+	const mapped = LETTER_FOLD[c];
+	if (mapped !== void 0) return mapped;
+	return c.normalize("NFD").replace(/\p{M}/gu, "");
+}
+const NON_ASCII = /[^\p{ASCII}]/gu;
+const SPELLED = /aa|ae|oe|ue/g;
+function plainFold(text) {
+	return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
+}
+function unaccented(text) {
+	return text.toLowerCase().replace(NON_ASCII, plainCharacter);
+}
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/personal-data.ts
+const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}_%+-](?:[\p{L}\p{N}._%+-]*[\p{L}\p{N}_%+-])?@[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)*\.\p{L}{2,}(?![\p{L}\p{N}_-])/gu;
+const PHONE_CANDIDATE$1 = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+const LEADING_DATE$1 = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+const LAST_WORD = /(\p{L}[\p{L}\p{N}-]*)[\s.:#]*$/u;
+const ID_LABEL = /^(?:(?:sach)?konto|kostenstelle|rechnung|beleg|buchung|auftrag|bestell|liefer|material|artikel|vertrag|dokument|vorgang|ticket|kennung)|(?:^|-)id$/;
+function idLabelBefore(text, start) {
+	const word = LAST_WORD.exec(text.slice(Math.max(0, start - 40), start))?.[1];
+	return word !== void 0 && ID_LABEL.test(word.toLocaleLowerCase("de"));
+}
+function isPhone$1(candidate) {
+	if (LEADING_DATE$1.test(candidate)) return false;
+	const digits = candidate.replace(/\D/g, "");
+	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
+	if (/^\(?00/.test(candidate)) return digits[2] !== "0" && digits.length - 2 >= 8 && digits.length - 2 <= 15;
+	if (/^\(?0/.test(candidate)) {
+		if (digits[1] === "1" && ![
+			"5",
+			"6",
+			"7"
+		].includes(digits[2] ?? "")) return false;
+		return digits[1] !== "0" && digits.length >= 9 && digits.length <= 14;
+	}
+	return false;
+}
+const IBAN_START = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}/gu;
+const ALNUM = /[A-Za-z0-9]/;
+function ibanChecksumHolds(iban) {
+	const moved = `${iban.slice(4)}${iban.slice(0, 4)}`.toUpperCase();
+	let rest = 0;
+	for (const ch of moved) {
+		const value = ch >= "A" && ch <= "Z" ? ch.charCodeAt(0) - 55 : Number(ch);
+		rest = (value >= 10 ? rest * 100 + value : rest * 10 + value) % 97;
+	}
+	return rest === 1;
+}
+function ibanAt(text, start) {
+	let chars = "";
+	const ends = [];
+	let i = start;
+	while (i < text.length && chars.length < 34) {
+		const ch = text.charAt(i);
+		if (ALNUM.test(ch)) {
+			chars += ch;
+			i++;
+			const next = text.charAt(i);
+			if (!ALNUM.test(next) && !/[\p{L}\p{N}_]/u.test(next)) ends.push({
+				length: chars.length,
+				end: i
+			});
+			continue;
+		}
+		if (ch === " " && ALNUM.test(text.charAt(i + 1)) && chars.length > 0) {
+			i++;
+			continue;
+		}
+		break;
+	}
+	for (const { length, end } of ends.reverse()) {
+		if (length < 15) break;
+		if (ibanChecksumHolds(chars.slice(0, length))) return end;
+	}
+	return null;
+}
+function personalDataWarnings(text) {
+	const out = [];
+	const claimed = new Uint8Array(text.length);
+	const free = (start, end) => !claimed.subarray(start, end).includes(1);
+	const claim = (match) => {
+		out.push(match);
+		claimed.fill(1, match.start, match.end);
+	};
+	for (const m of text.matchAll(IBAN_START)) {
+		if (!free(m.index, m.index + 1)) continue;
+		const end = ibanAt(text, m.index);
+		if (end !== null) claim({
+			kind: "iban",
+			start: m.index,
+			end
+		});
+	}
+	for (const m of text.matchAll(EMAIL)) {
+		const end = m.index + m[0].length;
+		if (free(m.index, end)) claim({
+			kind: "email",
+			start: m.index,
+			end
+		});
+	}
+	for (const m of text.matchAll(PHONE_CANDIDATE$1)) {
+		const end = m.index + m[0].length;
+		if (isPhone$1(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) claim({
+			kind: "phone",
+			start: m.index,
+			end
+		});
+	}
+	return out.sort((a, b) => a.start - b.start);
+}
+//#endregion
+//#region src/interview/automaton.ts
+const SEPARATOR = 1114112;
+const ROOT_SIZE = 65536;
+var Ints = class {
+	data;
+	size = 0;
+	constructor(capacity) {
+		this.data = new Int32Array(Math.max(16, capacity));
+	}
+	push(value) {
+		if (this.size === this.data.length) {
+			const next = new Int32Array(this.data.length * 2);
+			next.set(this.data);
+			this.data = next;
+		}
+		this.data[this.size] = value;
+		return this.size++;
+	}
+};
+var SuffixAutomaton = class {
+	lens;
+	links;
+	heads;
+	ends;
+	nexts;
+	chars;
+	targets;
+	last = 0;
+	root = new Int32Array(ROOT_SIZE).fill(-1);
+	length = 0;
+	childStart = null;
+	children = null;
+	constructor(expected = 0) {
+		this.lens = new Ints(expected + 1);
+		this.links = new Ints(expected + 1);
+		this.heads = new Ints(expected + 1);
+		this.ends = new Ints(expected + 1);
+		this.nexts = new Ints(expected + 1);
+		this.chars = new Ints(expected + 1);
+		this.targets = new Ints(expected + 1);
+		this.state(0, -1, -1);
+	}
+	get states() {
+		return this.lens.size;
+	}
+	state(len, link, end) {
+		this.links.push(link);
+		this.heads.push(-1);
+		this.ends.push(end);
+		return this.lens.push(len);
+	}
+	next(state, c) {
+		if (state === 0 && c < ROOT_SIZE) return this.root[c];
+		const chars = this.chars.data;
+		const nexts = this.nexts.data;
+		for (let e = this.heads.data[state]; e !== -1; e = nexts[e]) if (chars[e] === c) return this.targets.data[e];
+		return -1;
+	}
+	edge(state, c, target) {
+		if (state === 0 && c < ROOT_SIZE) this.root[c] = target;
+		this.chars.push(c);
+		this.targets.push(target);
+		const e = this.nexts.push(this.heads.data[state]);
+		this.heads.data[state] = e;
+	}
+	redirect(state, c, target) {
+		if (state === 0 && c < ROOT_SIZE) this.root[c] = target;
+		const chars = this.chars.data;
+		const nexts = this.nexts.data;
+		for (let e = this.heads.data[state]; e !== -1; e = nexts[e]) if (chars[e] === c) {
+			this.targets.data[e] = target;
+			return;
+		}
+	}
+	append(c) {
+		const end = this.length++;
+		const cur = this.state(this.lens.data[this.last] + 1, -1, end);
+		let p = this.last;
+		while (p !== -1 && this.next(p, c) === -1) {
+			this.edge(p, c, cur);
+			p = this.links.data[p];
+		}
+		if (p === -1) this.links.data[cur] = 0;
+		else {
+			const q = this.next(p, c);
+			if (this.lens.data[p] + 1 === this.lens.data[q]) this.links.data[cur] = q;
+			else {
+				const clone = this.state(this.lens.data[p] + 1, this.links.data[q], -1);
+				const nexts = this.nexts.data;
+				for (let e = this.heads.data[q]; e !== -1; e = nexts[e]) this.edge(clone, this.chars.data[e], this.targets.data[e]);
+				while (p !== -1 && this.next(p, c) === q) {
+					this.redirect(p, c, clone);
+					p = this.links.data[p];
+				}
+				this.links.data[q] = clone;
+				this.links.data[cur] = clone;
+			}
+		}
+		this.last = cur;
+	}
+	seal() {
+		const n = this.states;
+		const start = new Int32Array(n + 1);
+		const links = this.links.data;
+		for (let s = 1; s < n; s++) {
+			const parent = links[s];
+			start[parent + 1] = start[parent + 1] + 1;
+		}
+		for (let s = 0; s < n; s++) start[s + 1] = start[s + 1] + start[s];
+		const fill = start.slice(0, n);
+		const children = new Int32Array(Math.max(0, n - 1));
+		for (let s = 1; s < n; s++) {
+			const parent = links[s];
+			children[fill[parent]] = s;
+			fill[parent] = fill[parent] + 1;
+		}
+		this.childStart = start;
+		this.children = children;
+	}
+	len(state) {
+		return this.lens.data[state];
+	}
+	link(state) {
+		return this.links.data[state];
+	}
+	endsOf(state, covered, epoch, stack, visit) {
+		const start = this.childStart;
+		const children = this.children;
+		const ends = this.ends.data;
+		let top = 0;
+		if (covered[state] === epoch) return;
+		covered[state] = epoch;
+		stack[top++] = state;
+		while (top > 0) {
+			const s = stack[--top];
+			const end = ends[s];
+			if (end >= 0) visit(end);
+			for (let k = start[s]; k < start[s + 1]; k++) {
+				const child = children[k];
+				if (covered[child] === epoch) continue;
+				covered[child] = epoch;
+				stack[top++] = child;
+			}
+		}
+	}
+};
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
+const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
+const compared = (text, blank = "") => plainFold(folded(text, blank));
+const tokenKey = (bracketed) => `[${bracketed.slice(1, -1).replace(/\s+/gu, " ").trim()}]`;
+const looseKey = (bracketed) => bracketed.replace(/[^\p{L}\p{N}]/gu, "");
+const FIXED_TOKENS = Object.values(TOKENS).map((t) => tokenKey(compared(t)));
+function wordsOf(text) {
+	return compared(text).match(WORD) ?? [];
+}
+const withoutTokens = (text, tokens) => text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m);
+const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+function isPhone(candidate) {
+	if (LEADING_DATE.test(candidate)) return false;
+	const digits = candidate.replace(/\D/g, "");
+	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
+	if (/^\(?00/.test(candidate)) return digits[2] !== "0" && digits.length - 2 >= 8 && digits.length - 2 <= 15;
+	if (/^\(?0/.test(candidate)) {
+		if (digits[1] === "1" && ![
+			"5",
+			"6",
+			"7"
+		].includes(digits[2] ?? "")) return false;
+		return digits[1] !== "0" && digits.length >= 9 && digits.length <= 14;
+	}
+	return false;
+}
+const DIGIT_GROUP = /\d+/gu;
+const MIN_PHONE_DIGITS = 8;
+const MAX_PHONE_DIGITS = 17;
+function phoneStart(a, b, c) {
+	if (a !== "0") return false;
+	if (b === "0") return c !== "0";
+	return b !== "1" || c === "" || c === "5" || c === "6" || c === "7";
+}
+function phoneIn(text, claimed) {
+	for (const m of text.matchAll(PHONE_CANDIDATE)) {
+		const free = (from, to) => !claimed.subarray(m.index + from, m.index + to).includes(1);
+		if (free(0, m[0].length) && isPhone(m[0])) return true;
+		const groups = [...m[0].matchAll(DIGIT_GROUP)].map((g) => ({
+			start: g.index,
+			digits: g[0]
+		}));
+		if (groups.length < 2) continue;
+		for (let i = 0; i < groups.length; i++) {
+			const first = groups[i];
+			const from = i === 0 ? 0 : m[0].charAt(first.start - 1) === "(" ? first.start - 1 : first.start;
+			const plus = i === 0 && m[0].startsWith("+");
+			let head = "";
+			for (let j = i; j < groups.length && head.length < 3; j++) head += groups[j]?.digits ?? "";
+			if (!plus && !phoneStart(head.charAt(0), head.charAt(1), head.charAt(2))) continue;
+			let digits = 0;
+			for (let j = i; j < groups.length; j++) {
+				const last = groups[j];
+				digits += last.digits.length;
+				if (digits > MAX_PHONE_DIGITS) break;
+				if (digits < MIN_PHONE_DIGITS || i === 0 && j === groups.length - 1) continue;
+				const to = last.start + last.digits.length;
+				if (free(from, to) && isPhone(m[0].slice(from, to))) return true;
+			}
+		}
+	}
+	return false;
+}
+const TYPED = `._'’‘\`:,;[\\]{}`;
+const TYPED_BETWEEN = new RegExp(`(?<=\\d)[${TYPED}]+(?=\\d)`, "gu");
+const TYPED_NEAR = new RegExp(`(?<![${TYPED}])[${TYPED}]+(?=\\d)|(?<=\\d)[${TYPED}]+`, "gu");
+const OPEN = `[([{<"'„“‚‘«_\\-]`;
+const CLOSE = `[)\\]}>"'“”‘’»_\\-]`;
+const DISGUISED_AT = new RegExp(` ?${OPEN} ?(?:at|ät|@) ?${CLOSE} ?| (?:at|ät) `, "giu");
+const DISGUISED_DOT = new RegExp(` ?${OPEN} ?(?:dot|punkt|\\.) ?${CLOSE} ?| dot `, "giu");
+function emailReading(spaced) {
+	return spaced.replace(DISGUISED_AT, "@").replace(DISGUISED_DOT, ".").replace(/(?<=\p{L}) punkt (?=\p{L})/giu, ".").replace(/ ?@ ?/gu, "@").replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, ".");
+}
+const BETWEEN_DIGITS = /(?<=\d)[^\p{L}\p{N}+]+(?=\d)/gu;
+function contactReadings(text) {
+	const spaced = text.replace(/\s+/gu, " ");
+	const collapse = (t) => t.replace(/ {2,}/gu, " ");
+	const out = new Map();
+	const add = (t, kinds) => {
+		if (out.get(t) === void 0 || kinds === "all") out.set(t, kinds);
+	};
+	for (const t of [
+		text,
+		spaced,
+		spaced.replace(/[–—]/gu, "-"),
+		collapse(spaced.replace(/[-–—/·]/gu, " ")),
+		collapse(spaced.replace(TYPED_BETWEEN, "-").replace(TYPED_NEAR, " "))
+	]) add(t, "all");
+	add(spaced.replace(BETWEEN_DIGITS, "-"), "phone");
+	add(collapse(spaced.replace(TYPED_NEAR, " ").replace(/[-–—/·]/gu, " ")), "iban");
+	add(collapse(spaced.replace(BETWEEN_DIGITS, " ")), "iban");
+	add(emailReading(spaced), "email");
+	return [...out].map(([t, kinds]) => ({
+		text: t,
+		kinds
+	}));
+}
+function contactDataIn(text) {
+	const kinds = new Set();
+	for (const reading of contactReadings(text)) {
+		const found = personalDataWarnings(reading.text);
+		for (const w of found) if (reading.kinds === "all" || reading.kinds === w.kind) kinds.add(w.kind);
+		if (reading.kinds !== "all" && reading.kinds !== "phone" || kinds.has("phone")) continue;
+		const claimed = new Uint8Array(reading.text.length);
+		for (const w of found) claimed.fill(1, w.start, w.end);
+		if (phoneIn(reading.text, claimed)) kinds.add("phone");
+	}
+	return [...kinds].sort();
+}
+function maskTokens(sources) {
+	const out = new Set(FIXED_TOKENS);
+	for (const s of sources) for (const t of s.tokens) out.add(tokenKey(compared(t)));
+	return out;
+}
+const BRACKETS = /\[[^[\]]*\]/gu;
+const LOOSE = new WeakMap();
+function holdsMaskToken(text, tokens) {
+	const f = compared(text);
+	if (!f.includes("[")) return false;
+	let loose = LOOSE.get(tokens);
+	if (loose === void 0) {
+		loose = new Set([...tokens].map(looseKey));
+		LOOSE.set(tokens, loose);
+	}
+	for (const m of f.matchAll(BRACKETS)) if (loose.has(looseKey(m[0]))) return true;
+	return false;
+}
+function holdsExactMaskToken(text, tokens) {
+	const f = compared(text);
+	if (!f.includes("[")) return false;
+	for (const m of f.matchAll(BRACKETS)) if (tokens.has(tokenKey(m[0]))) return true;
+	return false;
+}
+const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
+const NONE = new Set();
+const FOLDED_CHARS = new Map();
+function streamChars(c) {
+	const code = c.charCodeAt(0);
+	if (code < 128) return code >= 97 && code <= 122 && code !== 101 || code >= 48 && code <= 57 ? c : "";
+	let out = FOLDED_CHARS.get(c);
+	if (out === void 0) {
+		out = /^[\p{L}\p{N}]$/u.test(c) ? unaccented(c).replace(/[^\p{L}\p{N}]|e/gu, "") : "";
+		if (FOLDED_CHARS.size >= 65536) FOLDED_CHARS.clear();
+		FOLDED_CHARS.set(c, out);
+	}
+	return out;
+}
+var Stream = class {
+	last = -1;
+	length = 0;
+	write;
+	constructor(write) {
+		this.write = write;
+	}
+	add(text) {
+		for (let i = 0; i < text.length; i++) {
+			const code = text.charCodeAt(i);
+			if (code < 128) {
+				if (code === 101 || !(code >= 97 && code <= 122 || code >= 48 && code <= 57)) continue;
+				this.put(code);
+				continue;
+			}
+			const point = text.codePointAt(i);
+			if (point > 65535) i++;
+			const chars = streamChars(String.fromCodePoint(point));
+			for (let k = 0; k < chars.length; k++) this.put(chars.charCodeAt(k));
+		}
+	}
+	put(code) {
+		if (code === this.last) return;
+		this.last = code;
+		this.length++;
+		this.write(code);
+	}
+	break() {
+		this.last = -1;
+	}
+};
+var ExcerptCheck = class {
+	found = new Map();
+	cited = new Map();
+	citedIds = new Set();
+	settled = new Set();
+	uncitedVisited = false;
+	paths = [];
+	sam;
+	owners;
+	owned;
+	covered;
+	stack;
+	epoch = 1;
+	constructor(texts, cites = () => NONE, streams = []) {
+		const index = new Map();
+		const pathIndex = (path) => {
+			let i = index.get(path);
+			if (i === void 0) {
+				i = this.paths.length;
+				this.paths.push(path);
+				index.set(path, i);
+				const ids = cites(path);
+				this.cited.set(path, ids);
+				for (const id of ids) this.citedIds.add(id);
+			}
+			return i;
+		};
+		const chars = new Ints(1024);
+		const owners = new Ints(1024);
+		let owner = -1;
+		const stream = new Stream((c) => {
+			chars.push(c);
+			owners.push(owner);
+		});
+		const separate = () => {
+			if (chars.size > 0 && chars.data[chars.size - 1] !== 1114112) {
+				chars.push(SEPARATOR);
+				owners.push(-1);
+			}
+			stream.break();
+		};
+		for (const t of texts) {
+			owner = pathIndex(t.path);
+			stream.add(folded(t.text));
+			separate();
+		}
+		for (const pieces of streams) {
+			for (const piece of pieces) {
+				owner = piece.path === null ? -1 : pathIndex(piece.path);
+				stream.add(folded(piece.text));
+			}
+			separate();
+		}
+		const n = chars.size;
+		this.owners = owners.data.subarray(0, n);
+		this.owned = new Int32Array(n + 1);
+		this.owned[n] = n;
+		for (let q = n - 1; q >= 0; q--) this.owned[q] = this.owners[q] >= 0 ? q : this.owned[q + 1];
+		if (n < 8) {
+			this.sam = null;
+			this.covered = new Int32Array(0);
+			this.stack = new Int32Array(0);
+			return;
+		}
+		const sam = new SuffixAutomaton(n);
+		for (let q = 0; q < n; q++) sam.append(chars.data[q]);
+		sam.seal();
+		this.sam = sam;
+		this.covered = new Int32Array(sam.states);
+		this.stack = new Int32Array(sam.states);
+	}
+	visit(source) {
+		const cited = this.citedIds.has(source.sourceId);
+		if (cited && this.uncitedVisited) throw new Error("ExcerptCheck: visit the sources the texts cite before any other");
+		if (!cited) this.uncitedVisited = true;
+		if (this.sam === null || this.done(cited)) return;
+		if (cited) this.epoch++;
+		else if (this.epoch > 0) this.epoch = -1;
+		const tokens = maskTokens([source]);
+		let twoWays = false;
+		for (const s of source.segments.values()) if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
+		for (const blank of twoWays ? ["", " "] : [""]) if (this.walk(this.sam, source, tokens, cited, blank)) return;
+	}
+	done(cited) {
+		return this.settled.size === this.paths.length || !cited && this.found.size === this.paths.length;
+	}
+	walk(sam, source, tokens, cited, blank) {
+		let state = 0;
+		let length = 0;
+		const stream = new Stream((c) => {
+			let to = sam.next(state, c);
+			while (to === -1 && state !== 0) {
+				state = sam.link(state);
+				length = sam.len(state);
+				to = sam.next(state, c);
+			}
+			if (to === -1) {
+				state = 0;
+				length = 0;
+			} else {
+				state = to;
+				length++;
+			}
+		});
+		const starts = new Int32Array(8);
+		const at = new Array(8).fill("");
+		let words = 0;
+		for (const segment of source.segments.values()) {
+			if (segment.omitted) {
+				state = 0;
+				length = 0;
+				words = 0;
+				stream.break();
+				continue;
+			}
+			for (const m of folded(withoutTokens(segment.text, tokens), blank).matchAll(WORD)) {
+				const slot = words % 8;
+				starts[slot] = stream.length;
+				at[slot] = segment.id;
+				words++;
+				stream.add(m[0]);
+				if (words < 8) continue;
+				const first = words % 8;
+				const key = stream.length - starts[first] - 1;
+				if (key < 8 || length < key) continue;
+				while (sam.len(sam.link(state)) >= key) state = sam.link(state);
+				length = key;
+				this.hit(sam, state, key, `${source.sourceId}#${at[first]}`, cited, source);
+				if (this.done(cited)) return true;
+			}
+		}
+		return false;
+	}
+	hit(sam, state, key, at, cited, source) {
+		sam.endsOf(state, this.covered, this.epoch, this.stack, (end) => {
+			const q = this.owned[end - key + 1];
+			if (q > end) return;
+			const path = this.paths[this.owners[q]];
+			if (this.settled.has(path)) return;
+			if (cited && this.cited.get(path)?.has(source.sourceId) === true) {
+				this.found.set(path, at);
+				this.settled.add(path);
+				return;
+			}
+			if (!this.found.has(path)) this.found.set(path, at);
+		});
+	}
+};
+//#endregion
+//#region src/transcript/refusal.ts
+var Refusal = class extends Error {
+	code;
+	details;
+	constructor(code, message, details = {}) {
+		super(message);
+		this.name = "Refusal";
+		this.code = code;
+		this.details = details;
+	}
+};
+//#endregion
+//#region src/pinned.ts
+function linkedFolder(segments, index) {
+	const folder = segments.slice(0, index + 1).join("/");
+	return new Refusal("link", `${folder}/ is a symbolic link or no folder: make it a folder of its own`, { folder });
+}
+async function inPinnedFolder(workspace, segments, create, fn, options = {}) {
+	const refuse = options.notAFolder ?? linkedFolder;
+	let home;
+	try {
+		home = process.cwd();
+	} catch {
+		home = path.parse(workspace).root;
+	}
+	try {
+		process.chdir(workspace);
+		for (const [i, s] of segments.entries()) {
+			let stat = lstatSync(s, { throwIfNoEntry: false });
+			if (stat === void 0) {
+				if (!create) return null;
+				try {
+					await mkdir(s, { mode: 448 });
+				} catch (err) {
+					if (err.code !== "EEXIST") throw err;
+				}
+				stat = lstatSync(s, { throwIfNoEntry: false });
+			}
+			if (stat === void 0 || !stat.isDirectory()) throw refuse(segments, i);
+			await options.hook?.({
+				kind: "folder",
+				name: s
+			});
+			try {
+				process.chdir(s);
+			} catch (err) {
+				const code = err.code;
+				if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") throw refuse(segments, i);
+				if (code === "EACCES" || code === "EPERM") {
+					const denied = options.denied?.(code);
+					if (denied != null) throw denied;
+				}
+				throw err;
+			}
+			const here = statSync(".");
+			if (here.dev !== stat.dev || here.ino !== stat.ino) throw refuse(segments, i);
+		}
+		return await fn();
+	} finally {
+		process.chdir(home);
+	}
+}
+async function readPinned(name, max, what, options = {}) {
+	await options.hook?.({
+		kind: "open",
+		name
+	});
+	let handle;
+	try {
+		handle = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	} catch (err) {
+		const code = err.code;
+		if (code === "ELOOP" || code === "EMLINK") throw new Refusal("link", `${what} is a symbolic link: name the file itself`);
+		if (code === "ENOENT") throw new Refusal("not-found", `${what} does not exist`);
+		if (code === "EACCES" || code === "EPERM") {
+			const denied = options.denied?.(code);
+			if (denied != null) throw denied;
+		}
+		throw new Refusal("read-failed", `${what} could not be opened (${code ?? "error"})`);
+	}
+	try {
+		const info = await handle.stat();
+		if (!info.isFile() || info.nlink > 1) throw new Refusal("link", `${what} is a hard link or no regular file: name a file of its own`);
+		options.check?.(info);
+		if (info.size > max) throw new Refusal("too-large", `${what} has ${info.size} bytes; at most ${max} are read`, { bytes: info.size });
+		const chunks = [];
+		let length = 0;
+		for (;;) {
+			const chunk = new Uint8Array(65536);
+			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+			if (bytesRead === 0) break;
+			chunks.push(chunk.subarray(0, bytesRead));
+			length += bytesRead;
+			if (length > max) throw new Refusal("too-large", `${what} has more than ${max} bytes`, { bytes: length });
+		}
+		const bytes = new Uint8Array(length);
+		let at = 0;
+		for (const c of chunks) {
+			bytes.set(c, at);
+			at += c.length;
+		}
+		return {
+			bytes,
+			sha256: createHash("sha256").update(bytes).digest("hex")
+		};
+	} finally {
+		await handle.close();
+	}
+}
+//#endregion
+//#region src/interview/sources.ts
+const INTERVIEWS = "interviews";
+const SCANS = "scans";
+const MAX_PREP_BYTES = 1048576;
+const MAX_TRANSCRIPT_BYTES = 67108864;
+const MAX_SCAN_RECORD_BYTES = 1048576;
+const MAX_SCAN_RECORDS = 1e4;
+const MAX_SOURCES = 1e3;
+const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function jsonOf(bytes) {
+	const text = decodeUtf8(bytes);
+	if (text === null) return void 0;
+	try {
+		return JSON.parse(text);
+	} catch {
+		return;
+	}
+}
+const folderOf = (sourceId) => `${INTERVIEWS}/${sourceId}/`;
+const unknownSource = (sourceId) => new Refusal("unknown-source", `${folderOf(sourceId)} holds no prepared transcript: prepare the transcript with transcript-prep.mjs prep first`, { sourceId });
+const invalidSource = (sourceId) => new Refusal("source-invalid", `${folderOf(sourceId)} holds no prepared transcript transcript-prep.mjs wrote (prep.json and transcript.json): prepare it again`, { sourceId });
+async function readFiles(sourceId) {
+	const one = async (name, max) => {
+		try {
+			return await readPinned(name, max, `${folderOf(sourceId)}${name}`);
+		} catch (err) {
+			if (err instanceof Refusal && err.code === "not-found") return null;
+			throw err;
+		}
+	};
+	return {
+		prep: await one("prep.json", MAX_PREP_BYTES),
+		transcript: await one("transcript.json", MAX_TRANSCRIPT_BYTES)
+	};
+}
+function preparedOf(sourceId, prep, transcript) {
+	const counts = jsonOf(prep.bytes);
+	const value = jsonOf(transcript.bytes);
+	if (!isRecord$1(counts) || !isRecord$1(value) || counts["format"] !== "analyzr-transcript-prep/1" || counts["sourceId"] !== sourceId || value["format"] !== "analyzr-transcript/1" || value["sourceId"] !== sourceId || !Array.isArray(value["segments"]) || !Array.isArray(value["tokens"]) || counts["segments"] !== value["segments"].length) throw invalidSource(sourceId);
+	const segments = new Map();
+	for (const [i, s] of value["segments"].entries()) {
+		if (!isRecord$1(s) || s["id"] !== `T${i + 1}` || typeof s["text"] !== "string" || s["omitted"] !== void 0 && s["omitted"] !== true) throw invalidSource(sourceId);
+		segments.set(s["id"], {
+			id: s["id"],
+			omitted: s["omitted"] === true,
+			text: s["text"]
+		});
+	}
+	const tokens = value["tokens"];
+	if (!tokens.every((t) => typeof t === "string")) throw invalidSource(sourceId);
+	return {
+		sourceId,
+		segments,
+		tokens
+	};
+}
+async function readPrepared(workspace, sourceId) {
+	if (!isOwnSourceId(sourceId)) throw unknownSource(sourceId);
+	const files = await inPinnedFolder(workspace, [INTERVIEWS, sourceId], false, () => readFiles(sourceId));
+	if (files === null || files.prep === null && files.transcript === null) throw unknownSource(sourceId);
+	if (files.prep === null || files.transcript === null) throw invalidSource(sourceId);
+	return preparedOf(sourceId, files.prep, files.transcript);
+}
+async function entriesOf(workspace, folder) {
+	const entries = await inPinnedFolder(workspace, folder, false, () => readdir(".", { withFileTypes: true }));
+	return entries === null ? null : entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+async function preparedSourceIds(workspace) {
+	const ids = (await entriesOf(workspace, ["interviews"]) ?? []).map((e) => e.name).filter(isOwnSourceId);
+	if (ids.length > 1e3) throw new Refusal("too-large", `more than ${MAX_SOURCES} prepared transcripts below interviews/`);
+	return ids;
+}
+const scannedKey = (file, sha256) => `${file}\u0000${sha256}`;
+async function scannedFiles(workspace) {
+	const out = new Set();
+	await eachScanRecord(workspace, (files) => {
+		for (const f of files) out.add(scannedKey(f.path, f.sha256));
+	});
+	return out;
+}
+async function eachScanRecord(workspace, each) {
+	await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
+		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name)).map((e) => e.name).sort();
+		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
+		for (const name of names) {
+			let read;
+			try {
+				read = await readPinned(name, MAX_SCAN_RECORD_BYTES, `${INTERVIEWS}/${SCANS}/${name}`);
+			} catch (err) {
+				if (err instanceof Refusal) continue;
+				throw err;
+			}
+			each(readScanRecord(name, read.bytes)?.files ?? []);
+		}
+	});
+}
+const MAX_DOCUMENTATION_LENGTH = 2e3;
+const BIDI = /[؜‎‏‪-‮⁦-⁩]/gu;
+const CONTROL = /\p{Cc}/gu;
+const CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n]/gu;
+const UNWRITABLE = /[￾￿]|\p{Cs}/gu;
+function truncate(text, max) {
+	if (text.length <= max) return {
+		text,
+		truncated: false
+	};
+	let cut = max;
+	const last = text.charCodeAt(cut - 1);
+	if (last >= 55296 && last <= 56319) cut--;
+	return {
+		text: text.slice(0, cut).trimEnd(),
+		truncated: true
+	};
+}
+function sanitizeLine(raw, max) {
+	return truncate(raw.replace(/\s+/gu, " ").replace(CONTROL, "").replace(BIDI, "").replace(/ {2,}/g, " ").trim(), max);
+}
+function sanitizeBlock(raw, max) {
+	return truncate(raw.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/gu, " ").replace(CONTROL_EXCEPT_NEWLINE, "").replace(BIDI, "").replace(/ {2,}/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), max);
+}
+function cleanLine(raw, max = 200) {
+	return sanitizeLine(raw.replace(UNWRITABLE, ""), max);
+}
+function cleanBlock(raw, max = MAX_DOCUMENTATION_LENGTH) {
+	return sanitizeBlock(raw.replace(UNWRITABLE, ""), max);
+}
+//#endregion
+//#region src/spec/ids.ts
+const PREFIX = {
+	process: "Process",
+	participant: "Participant",
+	lane: "Lane",
+	laneSet: "LaneSet",
+	event: "Event",
+	activity: "Activity",
+	gateway: "Gateway",
+	dataStore: "DataStoreReference",
+	flow: "Flow",
+	messageFlow: "MessageFlow",
+	message: "Message",
+	signal: "Signal",
+	dataInput: "DataInputAssociation",
+	dataOutput: "DataOutputAssociation",
+	property: "Property",
+	definitions: "Definitions",
+	collaboration: "Collaboration"
+};
+const DIAGRAM_ID = "BPMNDiagram_1";
+const PLANE_ID = "BPMNPlane_1";
+const BPMNJS_SUFFIXES = ["_label", "_plane"];
+function isRenderedId(id) {
+	return id.length <= 255 && SAFE_ID_PATTERN.test(id);
+}
+function idFor(prefix, raw) {
+	return SAFE_ID_PATTERN.test(raw) ? capped$1(`${prefix}_${raw}`, raw) : sanitizeId(raw, prefix);
+}
+function withHash(id, raw) {
+	return capped$1(`${id}_${shortHash(raw)}`, raw);
+}
+function bodyOf(id, prefix) {
+	return id.slice(prefix.length + 1);
+}
+function nodePrefix(node) {
+	switch (node.type) {
+		case "start":
+		case "end":
+		case "event": return PREFIX.event;
+		case "gateway": return PREFIX.gateway;
+		case "task":
+		case "subprocess":
+		case "call": return PREFIX.activity;
+	}
+}
+const pairKey = (nodeId, storeId) => `${nodeId} ${storeId}`;
+const PREFIX_ORDER = Object.values(PREFIX);
+const compare$3 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const byPrefixAndRaw = (a, b) => PREFIX_ORDER.indexOf(a.prefix) - PREFIX_ORDER.indexOf(b.prefix) || compare$3(a.raw, b.raw);
+function separate(entries, all) {
+	const groups = new Map();
+	for (const e of entries) {
+		const group = groups.get(e.id);
+		if (group === void 0) groups.set(e.id, [e]);
+		else group.push(e);
+	}
+	for (const group of groups.values()) {
+		if (group.length < 2) continue;
+		for (const e of group) if (all || !SAFE_ID_PATTERN.test(e.raw)) e.id = withHash(e.id, e.raw);
+	}
+}
+function assignIds(spec, options) {
+	const ids = {
+		definitions: "",
+		collaboration: "",
+		processes: new Map(),
+		participants: new Map(),
+		lanes: new Map(),
+		dataStores: new Map(),
+		nodes: new Map(),
+		properties: new Map(),
+		flows: new Map(),
+		messageFlows: new Map(),
+		inputs: new Map(),
+		outputs: new Map(),
+		messages: new Map(),
+		signals: new Map(),
+		di: new Map(),
+		rewritten: 0
+	};
+	const storesBySource = new Map();
+	const sourced = [];
+	const add = (list, prefix, raw, assign) => {
+		list.push({
+			prefix,
+			raw,
+			id: idFor(prefix, raw),
+			assign
+		});
+	};
+	for (const p of spec.processes) {
+		const entry = {
+			process: "",
+			participant: "",
+			laneSet: ""
+		};
+		ids.processes.set(p, entry);
+		add(sourced, PREFIX.process, p.source, (id) => entry.process = id);
+		for (const l of p.lanes) add(sourced, PREFIX.lane, l.source, (id) => ids.lanes.set(l, id));
+		for (const d of p.dataStores) add(sourced, PREFIX.dataStore, d.source, (id) => ids.dataStores.set(d, id));
+		for (const n of p.nodes) add(sourced, nodePrefix(n), n.source, (id) => ids.nodes.set(n, id));
+		for (const f of p.flows) if (f.source !== null) add(sourced, PREFIX.flow, f.source, (id) => ids.flows.set(f, id));
+	}
+	for (const pt of spec.participants) add(sourced, PREFIX.participant, pt.source, (id) => ids.participants.set(pt, id));
+	for (const mf of spec.messageFlows) if (mf.source !== null) add(sourced, PREFIX.messageFlow, mf.source, (id) => ids.messageFlows.set(mf, id));
+	separate(sourced, false);
+	for (const e of sourced) if (e.id !== `${e.prefix}_${e.raw}`) ids.rewritten++;
+	const derived = [];
+	const bodies = new Map();
+	for (const e of sourced) bodies.set(`${e.prefix}:${e.raw}`, bodyOf(e.id, e.prefix));
+	const body = (prefix, source) => bodies.get(`${prefix}:${source}`) ?? "";
+	const derive = (prefix, b, raw, assign) => {
+		derived.push({
+			prefix,
+			raw,
+			id: capped$1(`${prefix}_${b}`, raw),
+			assign
+		});
+	};
+	const nodeBody = new Map();
+	const endpointBody = new Map();
+	for (const p of spec.processes) {
+		const pb = body(PREFIX.process, p.source);
+		const entry = ids.processes.get(p) ?? {
+			process: "",
+			participant: "",
+			laneSet: ""
+		};
+		derive(PREFIX.participant, pb, p.source, (id) => entry.participant = id);
+		derive(PREFIX.laneSet, pb, p.source, (id) => entry.laneSet = id);
+		endpointBody.set(p.source, pb);
+		for (const n of p.nodes) {
+			const nb = body(nodePrefix(n), n.source);
+			nodeBody.set(n.source, nb);
+			endpointBody.set(n.source, nb);
+			if (n.reads.length > 0) derive(PREFIX.property, nb, n.source, (id) => ids.properties.set(n, id));
+		}
+		for (const n of p.nodes) {
+			const nb = nodeBody.get(n.source) ?? "";
+			for (const [list, prefix, map] of [[
+				n.reads,
+				PREFIX.dataInput,
+				ids.inputs
+			], [
+				n.writes,
+				PREFIX.dataOutput,
+				ids.outputs
+			]]) for (const ds of list) derive(prefix, `${nb}_${body(PREFIX.dataStore, ds)}`, `${n.source}\u0000${ds}`, (id) => map.set(pairKey(nodeIdOf(n), dataStoreIdOf(p, ds)), id));
+		}
+		for (const f of p.flows) {
+			if (f.source !== null) continue;
+			const b = `${nodeBody.get(f.from) ?? ""}_${nodeBody.get(f.to) ?? ""}`;
+			derive(PREFIX.flow, b, `${f.from}\u0000${f.to}`, (id) => ids.flows.set(f, id));
+		}
+	}
+	for (const pt of spec.participants) endpointBody.set(pt.source, body(PREFIX.participant, pt.source));
+	for (const mf of spec.messageFlows) {
+		if (mf.source !== null) continue;
+		const b = `${endpointBody.get(mf.from) ?? ""}_${endpointBody.get(mf.to) ?? ""}`;
+		derive(PREFIX.messageFlow, b, `${mf.from}\u0000${mf.to}`, (id) => ids.messageFlows.set(mf, id));
+	}
+	const named = [];
+	for (const [names, prefix, map] of [[
+		options.messages,
+		PREFIX.message,
+		ids.messages
+	], [
+		options.signals,
+		PREFIX.signal,
+		ids.signals
+	]]) for (const name of new Set(names)) add(named, prefix, name, (id) => map.set(name, id));
+	separate(named, true);
+	const keyBody = options.key.replace(/[/-]/g, "_");
+	const containers = [{
+		prefix: PREFIX.definitions,
+		raw: options.key,
+		id: idFor(PREFIX.definitions, keyBody),
+		assign: (id) => ids.definitions = id
+	}, {
+		prefix: PREFIX.collaboration,
+		raw: options.key,
+		id: idFor(PREFIX.collaboration, keyBody),
+		assign: (id) => ids.collaboration = id
+	}];
+	const taken = new Set([DIAGRAM_ID, PLANE_ID]);
+	const elementIds = new Set();
+	const blocked = (id, element) => {
+		if (taken.has(id)) return true;
+		if (!element) return false;
+		return BPMNJS_SUFFIXES.some((suffix) => elementIds.has(`${id}${suffix}`) || id.endsWith(suffix) && elementIds.has(id.slice(0, -suffix.length)));
+	};
+	const settle = (e, element = true) => {
+		let id = e.id;
+		if (blocked(id, element) || !isRenderedId(id)) {
+			id = withHash(id, e.raw);
+			id = uniqueId(id, (x) => blocked(x, element));
+			ids.rewritten++;
+		}
+		taken.add(id);
+		if (element) elementIds.add(id);
+		e.id = id;
+		e.assign(id);
+	};
+	for (const e of containers) settle(e);
+	for (const e of [...sourced].sort(byPrefixAndRaw)) settle(e);
+	for (const e of [...derived, ...named].sort(byPrefixAndRaw)) settle(e);
+	const drawn = [];
+	for (const p of spec.processes) {
+		const entry = ids.processes.get(p);
+		if (options.collaboration && entry !== void 0) drawn.push(entry.participant);
+		for (const l of p.lanes) drawn.push(ids.lanes.get(l) ?? "");
+		for (const d of p.dataStores) drawn.push(ids.dataStores.get(d) ?? "");
+		for (const n of p.nodes) drawn.push(ids.nodes.get(n) ?? "");
+		for (const f of p.flows) drawn.push(ids.flows.get(f) ?? "");
+	}
+	if (options.collaboration) for (const pt of spec.participants) drawn.push(ids.participants.get(pt) ?? "");
+	for (const mf of spec.messageFlows) drawn.push(ids.messageFlows.get(mf) ?? "");
+	drawn.push(...ids.inputs.values(), ...ids.outputs.values());
+	for (const semantic of drawn.sort(compare$3)) settle({
+		prefix: "",
+		raw: semantic,
+		id: `${semantic}_di`,
+		assign: (id) => ids.di.set(semantic, id)
+	}, false);
+	return ids;
+	function nodeIdOf(n) {
+		return ids.nodes.get(n) ?? "";
+	}
+	function dataStoreIdOf(p, source) {
+		let stores = storesBySource.get(p);
+		if (stores === void 0) {
+			stores = new Map(p.dataStores.map((d) => [d.source, d]));
+			storesBySource.set(p, stores);
+		}
+		const ds = stores.get(source);
+		return ds === void 0 ? "" : ids.dataStores.get(ds) ?? "";
+	}
+}
+function isCollaboration(spec) {
+	return spec.processes.length > 1 || spec.processes.some((p) => p.lanes.length > 0) || spec.participants.length > 0 || spec.messageFlows.length > 0;
+}
+function renderedIds(spec, key) {
+	const messages = new Set();
+	const signals = new Set();
+	for (const p of spec.processes) for (const n of p.nodes) {
+		const message = n.message === null ? "" : cleanLine(n.message).text;
+		const signal = n.signal === null ? "" : cleanLine(n.signal).text;
+		if (message !== "") messages.add(message);
+		if (signal !== "") signals.add(signal);
+	}
+	return assignIds(spec, {
+		key,
+		messages: [...messages],
+		signals: [...signals],
+		collaboration: isCollaboration(spec)
+	});
+}
+//#endregion
+//#region src/spec/as-told.ts
+const AS_TOLD_SYSTEM = "interview";
+const AS_TOLD_PREFIX = "interview";
+function notPrepared(err) {
+	if (err instanceof Refusal && err.code === "unknown-source") return "missing";
+	return err instanceof Refusal && err.code === "link" ? "link" : "unreadable";
+}
+const LOCAL_SOURCES = {
+	prepared: (workspace, sourceId) => readPrepared(workspace, sourceId).catch(notPrepared),
+	preparedIds: (workspace) => preparedSourceIds(workspace).catch(() => "unreadable"),
+	scanned: async (workspace, files) => {
+		const listed = await scannedFiles(workspace).catch(() => new Set());
+		return files.map((f) => listed.has(scannedKey(f.file, f.sha256)));
+	}
+};
+function optionProblems(options) {
+	return [
+		...options.scope != null ? ["--scope"] : [],
+		...options.rule !== void 0 && options.rule.strip !== null ? ["--strip"] : [],
+		...options.exclude !== void 0 && options.exclude.length > 0 ? ["--exclude"] : [],
+		...options.inventory === true ? ["--inventory"] : []
+	].map((at) => ({
+		spec: null,
+		path: at,
+		code: "option"
+	}));
+}
+const isAsTold = (f) => f.spec?.derived?.kind === "as-told";
+function isInterviewKey(key) {
+	if (!key.startsWith(`interview/`)) return false;
+	const rest = key.slice(10);
+	return rest !== "" && !rest.includes("/");
+}
+const belowInterview = (key) => key.startsWith(`${AS_TOLD_PREFIX}/`);
+function isInterviewFolder(files, system, planned) {
+	return files.some(isAsTold) || system === "interview" || planned.some((p) => belowInterview(p.key));
+}
+function folderProblems(files, system, keys) {
+	const drafts = files.some(isAsTold);
+	const others = files.filter((f) => !isAsTold(f));
+	return [
+		...drafts && others.length > 0 ? [{
+			spec: null,
+			path: "",
+			code: "mixed"
+		}] : [],
+		...drafts && system !== "interview" ? [{
+			spec: null,
+			path: "",
+			code: "system"
+		}] : [],
+		...others.filter((f) => system === "interview" || belowInterview(keys.get(f.file) ?? "")).map((f) => ({
+			spec: f.file,
+			path: "derived.kind",
+			code: "not-as-told"
+		}))
+	];
+}
+function keyProblems(f, keys) {
+	const key = keys.get(f.file);
+	return key === void 0 || isInterviewKey(key) ? [] : [{
+		spec: f.file,
+		path: "source.externalPath",
+		code: "key"
+	}];
+}
+function asToldPlanProblems(files, system, planned, options = {}) {
+	if (!isInterviewFolder(files, system, planned)) return [];
+	const keys = new Map(planned.map((p) => [p.spec, p.key]));
+	return [
+		...folderProblems(files, system, keys),
+		...optionProblems(options),
+		...files.filter(isAsTold).flatMap((f) => keyProblems(f, keys))
+	];
+}
+function stringsOf(value, at = "") {
+	if (typeof value === "string") return [[at, value]];
+	if (Array.isArray(value)) return value.flatMap((v, i) => stringsOf(v, `${at}[${i}]`));
+	if (typeof value === "object" && value !== null) return Object.entries(value).flatMap(([k, v]) => stringsOf(v, at === "" ? k : `${at}.${k}`));
+	return [];
+}
+const fieldOf = (at) => at.slice(at.lastIndexOf(".") + 1).replace(/\[\d+\]$/u, "");
+const LINES = new Set([
+	"name",
+	"pool",
+	"target",
+	"message",
+	"signal"
+]);
+const BLOCKS = new Set(["documentation"]);
+const NOTES = new Set(["note", "notes"]);
+const FREE = new Set([...BLOCKS, ...NOTES]);
+function rendered(field, text) {
+	if (BLOCKS.has(field)) return cleanBlock(text);
+	if (NOTES.has(field)) return cleanLine(text, 500);
+	if (LINES.has(field)) return cleanLine(text);
+	return {
+		text,
+		truncated: false
+	};
+}
+function writtenStrings(spec) {
+	return stringsOf(spec).map(([at, raw]) => {
+		const field = fieldOf(at);
+		const closed = closedText(raw, FREE.has(field));
+		if (closed.text === null) return {
+			path: at,
+			text: null,
+			outside: closed.outside
+		};
+		const written = rendered(field, closed.text);
+		return {
+			path: at,
+			text: written.text,
+			truncated: written.truncated
+		};
+	});
+}
+function closedValue(value, at) {
+	if (typeof value === "string") return closedText(value, FREE.has(fieldOf(at))).text ?? value;
+	if (Array.isArray(value)) return value.map((v, i) => closedValue(v, `${at}[${i}]`));
+	if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, closedValue(v, at === "" ? k : `${at}.${k}`)]));
+	return value;
+}
+function closedSpec(spec) {
+	return closedValue(spec, "");
+}
+function idTexts(spec, key) {
+	const ids = renderedIds(spec, key);
+	const out = [];
+	const pathOfId = new Map();
+	const add = (at, id) => {
+		if (id === void 0 || id === "") return;
+		out.push({
+			path: at,
+			text: id.replace(/[_.]/gu, " ")
+		});
+		if (!pathOfId.has(id)) pathOfId.set(id, at);
+	};
+	add("source.externalPath", ids.definitions);
+	add("source.externalPath", ids.collaboration);
+	const nodePaths = new Map();
+	const messagePaths = new Map();
+	spec.processes.forEach((p, i) => {
+		const at = `processes[${i}]`;
+		const own = ids.processes.get(p);
+		add(at, own?.process);
+		add(at, own?.participant);
+		add(at, own?.laneSet);
+		p.lanes.forEach((l, j) => add(`${at}.lanes[${j}]`, ids.lanes.get(l)));
+		p.dataStores.forEach((d, j) => add(`${at}.dataStores[${j}]`, ids.dataStores.get(d)));
+		p.nodes.forEach((n, j) => {
+			const nodeAt = `${at}.nodes[${j}]`;
+			const id = ids.nodes.get(n);
+			add(nodeAt, id);
+			add(nodeAt, ids.properties.get(n));
+			if (id !== void 0) nodePaths.set(id, nodeAt);
+			for (const name of [n.message, n.signal]) {
+				const line = name === null ? "" : cleanLine(name).text;
+				if (line !== "" && !messagePaths.has(line)) messagePaths.set(line, nodeAt);
+			}
+		});
+		p.flows.forEach((f, j) => add(`${at}.flows[${j}]`, ids.flows.get(f)));
+	});
+	spec.participants.forEach((pt, i) => add(`participants[${i}]`, ids.participants.get(pt)));
+	spec.messageFlows.forEach((f, i) => add(`messageFlows[${i}]`, ids.messageFlows.get(f)));
+	for (const pairs of [ids.inputs, ids.outputs]) for (const [pair, id] of pairs) add(nodePaths.get(pair.slice(0, pair.indexOf(" "))) ?? "", id);
+	for (const names of [ids.messages, ids.signals]) for (const [name, id] of names) add(messagePaths.get(name) ?? "", id);
+	for (const [semantic, di] of ids.di) add(pathOfId.get(semantic) ?? "", di);
+	return out;
+}
+const MAX_CHAIN_FLOWS = 16;
+function draftStreams(spec, piece) {
+	const streams = [];
+	const stream = (paths) => {
+		const pieces = paths.flatMap((at) => {
+			const p = piece(at);
+			return p === null ? [] : [p];
+		});
+		if (pieces.length > 1) streams.push(pieces);
+	};
+	const words = (at) => {
+		const p = piece(at);
+		return p === null ? 0 : wordsOf(p.text).length;
+	};
+	const labels = new Map();
+	spec.processes.forEach((proc, i) => {
+		labels.set(proc.source, `processes[${i}].${proc.pool === null ? "name" : "pool"}`);
+		proc.nodes.forEach((n, j) => {
+			labels.set(n.source, `processes[${i}].nodes[${j}].${n.type === "call" ? "target" : "name"}`);
+		});
+	});
+	spec.participants.forEach((pt, i) => labels.set(pt.source, `participants[${i}].name`));
+	const label = (source) => {
+		const at = labels.get(source);
+		return at === void 0 ? [] : [at];
+	};
+	spec.processes.forEach((proc, i) => {
+		const at = `processes[${i}]`;
+		stream([
+			...proc.pool === null ? [] : [`${at}.pool`],
+			`${at}.name`,
+			`${at}.documentation`
+		]);
+		const stores = new Map(proc.dataStores.map((d, k) => [d.source, `${at}.dataStores[${k}].name`]));
+		const firstInLane = new Map();
+		proc.nodes.forEach((n, j) => {
+			const own = label(n.source);
+			stream([...own, `${at}.nodes[${j}].documentation`]);
+			for (const store of [...n.reads, ...n.writes]) {
+				const name = stores.get(store);
+				if (name !== void 0) stream([...own, name]);
+			}
+			if (n.message !== null) stream([...own, `${at}.nodes[${j}].message`]);
+			if (n.signal !== null) stream([...own, `${at}.nodes[${j}].signal`]);
+			if (n.lane !== null && !firstInLane.has(n.lane)) firstInLane.set(n.lane, own[0] ?? "");
+		});
+		proc.lanes.forEach((l, k) => {
+			const first = firstInLane.get(l.source);
+			stream([`${at}.lanes[${k}].name`, ...first === void 0 || first === "" ? [] : [first]]);
+		});
+		const out = new Map();
+		proc.flows.forEach((f, j) => {
+			const list = out.get(f.from);
+			if (list === void 0) out.set(f.from, [j]);
+			else list.push(j);
+		});
+		const flowAt = (j) => `${at}.flows[${j}].name`;
+		proc.flows.forEach((first, start) => {
+			const paths = [
+				...label(first.from),
+				flowAt(start),
+				...label(first.to)
+			];
+			const budget = words(flowAt(start)) + 8 - 1;
+			let read = words(flowAt(start)) + label(first.to).reduce((n, l) => n + words(l), 0);
+			const taken = new Set([start]);
+			let node = first.to;
+			while (read < budget && taken.size <= MAX_CHAIN_FLOWS) {
+				const next = (out.get(node) ?? []).find((j) => !taken.has(j));
+				if (next === void 0) break;
+				const f = proc.flows[next];
+				if (f === void 0) break;
+				taken.add(next);
+				paths.push(flowAt(next), ...label(f.to));
+				read += words(flowAt(next)) + label(f.to).reduce((n, l) => n + words(l), 0);
+				node = f.to;
+			}
+			stream(paths);
+		});
+	});
+	spec.messageFlows.forEach((f, k) => {
+		stream([
+			...label(f.from),
+			`messageFlows[${k}].name`,
+			...label(f.to)
+		]);
+	});
+	return streams;
+}
+async function keymapProblems(workspace, keymap, sources) {
+	if (keymap === void 0) return [];
+	return keymap.sha256 !== null && (await sources.scanned(workspace, [{
+		file: keymapEntryPath(keymap.system),
+		sha256: keymap.sha256
+	}]))[0] === true ? [] : [{
+		spec: null,
+		path: "keymap.json",
+		code: "keys-not-scanned"
+	}];
+}
+const below = (workspace, absolute) => path.relative(workspace, resolvedPath(absolute)).split(path.sep).join("/");
+async function asToldBundleProblems(files, options, sources = LOCAL_SOURCES) {
+	const keys = new Map(options.planned.map((p) => [p.spec, p.key]));
+	const folder = [...folderProblems(files, options.system, keys), ...optionProblems(options.plan ?? {})];
+	if (options.workspace === void 0) folder.push({
+		spec: null,
+		path: "",
+		code: "workspace"
+	});
+	const drafts = files.flatMap((f) => f.spec !== null && f.spec.derived !== null && isAsTold(f) ? [{
+		...f,
+		spec: f.spec,
+		derived: f.spec.derived
+	}] : []);
+	const own = new Map(drafts.map((d) => [d.file, []]));
+	const add = (p) => own.get(p.spec)?.push(p);
+	const result = (rest = []) => [
+		...folder,
+		...drafts.flatMap((d) => own.get(d.file) ?? []),
+		...rest
+	];
+	for (const d of drafts) {
+		for (const p of keyProblems(d, keys)) add({
+			...p,
+			spec: d.file
+		});
+		if (d.spec.source.externalId !== null) add({
+			spec: d.file,
+			path: "source.externalId",
+			code: "external-id"
+		});
+		if (d.spec.source.url !== null) add({
+			spec: d.file,
+			path: "source.url",
+			code: "external-id"
+		});
+		if (d.derived.llmModel === null) add({
+			spec: d.file,
+			path: "derived.llmModel",
+			code: "llm-model"
+		});
+		if (d.derived.from.length === 0) add({
+			spec: d.file,
+			path: "derived.from",
+			code: "from-empty"
+		});
+		d.derived.from.forEach((id, i) => {
+			if (!isOwnSourceId(id)) add({
+				spec: d.file,
+				path: `derived.from[${i}]`,
+				code: "from-id"
+			});
+		});
+	}
+	if (options.workspace === void 0) return result();
+	const workspace = resolvedPath(options.workspace);
+	const named = new Map();
+	for (const id of drafts.flatMap((d) => d.derived.from)) if (isOwnSourceId(id) && !named.has(id)) named.set(id, await sources.prepared(workspace, id));
+	for (const d of drafts) d.derived.from.forEach((id, i) => {
+		if (typeof named.get(id) === "string") add({
+			spec: d.file,
+			path: `derived.from[${i}]`,
+			code: "unknown-source",
+			at: id
+		});
+	});
+	const listed = await sources.scanned(workspace, drafts.map((d) => ({
+		file: below(workspace, d.absolute),
+		sha256: d.sha256 ?? ""
+	})));
+	drafts.forEach((d, i) => {
+		if (d.sha256 === null || listed[i] !== true) add({
+			spec: d.file,
+			path: "",
+			code: "not-scanned"
+		});
+	});
+	folder.push(...await keymapProblems(workspace, options.keymap, sources));
+	const compared = await compareWithTranscripts(drafts.map((d) => ({
+		file: d.file,
+		spec: d.spec,
+		from: d.derived.from
+	})), workspace, sources, {
+		named,
+		contactData: true,
+		keys,
+		args: options.planned.map((p) => ({
+			path: `key[${p.spec}]`,
+			text: p.key
+		}))
+	});
+	for (const p of compared.problems) if (p.spec !== null) add({
+		...p,
+		spec: p.spec
+	});
+	else folder.push(p);
+	return result(compared.unreadable);
+}
+async function compareWithTranscripts(specs, workspace, sources, options) {
+	const named = options.named ?? new Map();
+	const texts = [];
+	for (const d of specs) {
+		const written = writtenStrings(d.spec).map((w) => ({
+			...w,
+			spec: d.file
+		}));
+		texts.push(...written);
+		if (written.every((w) => w.text !== null)) {
+			const key = options.keys.get(d.file) ?? "spec";
+			for (const t of idTexts(closedSpec(d.spec), key)) texts.push({
+				...t,
+				spec: d.file
+			});
+		}
+	}
+	for (const a of options.args ?? []) {
+		const closed = closedText(a.text);
+		texts.push(closed.text === null ? {
+			spec: "",
+			path: a.path,
+			text: null,
+			outside: closed.outside
+		} : {
+			spec: "",
+			path: a.path,
+			text: closed.text
+		});
+	}
+	for (const c of options.code ?? []) texts.push({
+		spec: "",
+		path: c.path,
+		text: c.text,
+		code: true
+	});
+	const fromOf = new Map(specs.map((d) => [d.file, new Set(d.from)]));
+	const none = new Set();
+	const checked = (t) => t.text !== null && t.truncated !== true;
+	const keyOf = new Map();
+	texts.forEach((t, i) => {
+		const key = `${t.spec}\u0000${t.path}`;
+		if (!keyOf.has(key)) keyOf.set(key, i);
+	});
+	const streams = specs.flatMap((d) => draftStreams(d.spec, (at) => {
+		const i = keyOf.get(`${d.file}\u0000${at}`);
+		const t = i === void 0 ? void 0 : texts[i];
+		return i === void 0 || t === void 0 || !checked(t) ? null : {
+			path: String(i),
+			text: t.text
+		};
+	}));
+	const excerpts = new ExcerptCheck(texts.flatMap((t, i) => checked(t) ? [{
+		path: String(i),
+		text: t.text
+	}] : []), (p) => fromOf.get(texts[Number(p)]?.spec ?? "") ?? none, streams);
+	const tokenLists = [];
+	const compare = (source) => {
+		tokenLists.push({ tokens: source.tokens });
+		excerpts.visit(source);
+	};
+	const byId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+	for (const id of [...named.keys()].sort(byId)) {
+		const source = named.get(id);
+		if (source !== void 0 && typeof source !== "string") compare(source);
+	}
+	const unreadable = [];
+	const ids = await sources.preparedIds(workspace);
+	if (ids === "unreadable") unreadable.push({
+		spec: null,
+		path: "",
+		code: "source-unreadable"
+	});
+	else for (const id of ids) {
+		if (named.has(id)) continue;
+		const source = await sources.prepared(workspace, id);
+		if (typeof source !== "string") compare(source);
+		else if (source !== "missing") unreadable.push({
+			spec: null,
+			path: "",
+			code: "source-unreadable",
+			at: id
+		});
+	}
+	const tokens = maskTokens(tokenLists);
+	const problems = [];
+	const seen = new Set();
+	const add = (p) => {
+		const key = `${p.spec}\u0000${p.path}\u0000${p.code}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		problems.push(p.spec === "" ? {
+			...p,
+			spec: null
+		} : p);
+	};
+	const joinedProblems = [];
+	for (const pieces of streams) {
+		const t = texts[Number(pieces[0]?.path)];
+		if (t === void 0) continue;
+		const joined = pieces.map((p) => p.text).join(" ");
+		if (options.contactData && contactDataIn(joined).length > 0 && !pieces.some((p) => contactDataIn(p.text).length > 0)) joinedProblems.push({
+			spec: t.spec,
+			path: t.path,
+			code: "contact-data"
+		});
+		if (holdsMaskToken(joined, tokens) && !pieces.some((p) => holdsMaskToken(p.text, tokens))) joinedProblems.push({
+			spec: t.spec,
+			path: t.path,
+			code: "mask-token"
+		});
+	}
+	texts.forEach((t, i) => {
+		if (t.outside !== void 0) {
+			add({
+				spec: t.spec,
+				path: t.path,
+				code: "character",
+				outside: t.outside
+			});
+			return;
+		}
+		if (t.truncated === true) {
+			add({
+				spec: t.spec,
+				path: t.path,
+				code: "text-truncated"
+			});
+			return;
+		}
+		if (t.text === null) return;
+		if (t.code === true) {
+			if (holdsExactMaskToken(t.text, tokens)) add({
+				spec: "",
+				path: t.path,
+				code: "mask-token"
+			});
+		} else {
+			if ((options.contactData || t.spec === "") && contactDataIn(t.text).length > 0) add({
+				spec: t.spec,
+				path: t.path,
+				code: "contact-data"
+			});
+			if (holdsMaskToken(t.text, tokens)) add({
+				spec: t.spec,
+				path: t.path,
+				code: "mask-token"
+			});
+		}
+		const at = excerpts.found.get(String(i));
+		if (at !== void 0) {
+			const cited = fromOf.get(t.spec)?.has(sourceOf(at)) === true;
+			add({
+				spec: t.spec,
+				path: t.path,
+				code: "excerpt",
+				...cited ? { at } : {}
+			});
+		}
+	});
+	for (const p of joinedProblems) add(p);
+	return {
+		problems,
+		unreadable
+	};
+}
+async function transcriptLeakProblems(files, workspace, sources = LOCAL_SOURCES, planned = [], args = {}) {
+	const specs = files.flatMap((f) => f.spec === null ? [] : [{
+		file: f.file,
+		spec: f.spec,
+		from: []
+	}]);
+	const converter = args.converter ?? null;
+	if (specs.length === 0 && converter === null) return {
+		problems: [],
+		checked: false
+	};
+	const resolved = resolvedPath(workspace);
+	const ids = await sources.preparedIds(resolved);
+	if (ids !== "unreadable" && ids.length === 0) return {
+		problems: [],
+		checked: false
+	};
+	const scans = [];
+	const withBytes = files.filter((f) => f.spec !== null);
+	const listed = await sources.scanned(resolved, withBytes.map((f) => ({
+		file: below(resolved, f.absolute),
+		sha256: f.sha256 ?? ""
+	})));
+	withBytes.forEach((f, i) => {
+		if (f.sha256 === null || listed[i] !== true) scans.push({
+			spec: f.file,
+			path: "",
+			code: "not-scanned"
+		});
+	});
+	scans.push(...await keymapProblems(resolved, args.keymap, sources));
+	const compared = await compareWithTranscripts(specs, resolved, sources, {
+		contactData: false,
+		keys: new Map(planned.map((p) => [p.spec, p.key])),
+		args: [
+			...args.system === void 0 ? [] : [{
+				path: "--system",
+				text: args.system.replace(/-/gu, " ")
+			}],
+			...(args.scope ?? []).map((text, i) => ({
+				path: `--scope[${i}]`,
+				text
+			})),
+			...planned.map((p) => ({
+				path: `key[${p.spec}]`,
+				text: p.key
+			}))
+		],
+		code: converter === null ? [] : [converter]
+	});
+	return {
+		problems: [
+			...scans,
+			...compared.problems,
+			...compared.unreadable
+		],
+		checked: true
+	};
+}
+const HINTS = {
+	mixed: () => "the folder holds as-told drafts and other specs: write the drafts of an interview into a spec folder of their own",
+	system: () => `as-told drafts are planned and bundled in the system ${AS_TOLD_SYSTEM} (plan --system ${AS_TOLD_SYSTEM} --prefix ${AS_TOLD_PREFIX})`,
+	workspace: () => "as-told drafts are checked against the workspace’s interviews/: name the workspace",
+	key: () => `not at a key ${AS_TOLD_PREFIX}/<process>: one draft per process, source.externalPath names the process alone (no folder, no date), planned with --system ${AS_TOLD_SYSTEM} --prefix ${AS_TOLD_PREFIX}`,
+	"external-id": () => "an as-told draft has no tool id or link (decision 31 (1))",
+	"llm-model": () => "required to bundle as-told: the model you run as",
+	"from-empty": () => "name the prepared transcripts the draft comes from (their source ids)",
+	"from-id": () => "not a source id transcript-prep writes (src-<hex>)",
+	"unknown-source": (p) => `${INTERVIEWS}/${p.at ?? ""}/ holds no prepared transcript of that id (transcript.json and prep.json of transcript-prep, no link)`,
+	"not-as-told": () => `the system ${AS_TOLD_SYSTEM} and the keys ${AS_TOLD_PREFIX}/… take as-told drafts only (derived.kind as-told with from, checked against the prepared transcripts): plan any other spec in another system`,
+	option: (p) => `as-told drafts are planned and bundled without ${p.path} (no scope, strip or folders left out, given or stored for the system ${AS_TOLD_SYSTEM}, and no inventory): plan again with --whole-system and --no-exclude (--reset for a stored --strip, while nothing of ${AS_TOLD_SYSTEM} is imported) and bundle without it`,
+	"not-scanned": () => "no record of a clean scan lists its current bytes: run transcript-prep.mjs scan on it (again after every change of the spec or the role file), then bundle again",
+	"keys-not-scanned": () => "the manifest writes the system, its keys and its scope from keymap.json, and no record of a clean scan lists them as they stand: run transcript-prep.mjs scan on the spec folder after plan --write (again after every change of the key map or the role file), then bundle again",
+	character: (p) => p.outside === void 0 ? "a character outside the closed alphabet" : characterMessage(p.outside, FREE.has(fieldOf(p.path))),
+	"text-truncated": () => "longer than the bundle writes it (a name or label 200 characters, a documentation 2,000, a note 500): shorten it, never let the renderer cut it",
+	"contact-data": () => "holds contact data (an e-mail address, a phone number or an IBAN)",
+	"mask-token": () => "holds a mask token of a prepared transcript ([Person], [Telefon], a role in brackets): write roles, in your own words",
+	excerpt: (p) => `8 or more words in a row as in ${p.at ?? "a prepared transcript it does not name in derived.from"}: summarise in your own words, never quote a transcript`,
+	"source-unreadable": (p) => `${INTERVIEWS}/${p.at === void 0 ? "" : `${p.at}/`} cannot be read as transcript-prep wrote it (a link, too large, or no analyzr-transcript/1 of its id), so nothing can be compared with it: prepare that transcript again or remove the folder`
+};
+function problemLine$1(p) {
+	const where = [p.spec ?? "", p.path].filter((part) => part !== "").join(": ");
+	return `${where === "" ? "" : `${where}: `}${p.code} (${HINTS[p.code](p)})`;
+}
+function asToldMessage(problems, max = 8, checks = "the as-told checks") {
+	const n = problems.length;
+	return `${checks} refused ${n === 1 ? "1 problem" : `${n} problems`}: ${problems.slice(0, max).map(problemLine$1).join("; ")}${n > max ? "; …" : ""}`;
 }
 //#endregion
 //#region src/spec/moddle.ts
@@ -14689,7 +15707,7 @@ function layoutSpec(input) {
 //#region src/spec/render.ts
 const MAX_RENDERED_BYTES = 5242880;
 const MAX_RENDERED_ELEMENTS = 5e4;
-const EXPORTER = "analyzr-spec";
+const EXPORTER = SPEC_EXPORTER;
 var RenderError = class extends Error {
 	code;
 	problems;
@@ -14773,7 +15791,7 @@ async function renderSpec(spec, options) {
 		if (nt.message !== null) messages.add(nt.message);
 		if (nt.signal !== null) signals.add(nt.signal);
 	}
-	const collaboration = spec.processes.length > 1 || spec.processes.some((p) => p.lanes.length > 0) || spec.participants.length > 0 || spec.messageFlows.length > 0;
+	const collaboration = isCollaboration(spec);
 	const ids = assignIds(spec, {
 		key: options.key,
 		messages: [...messages],
@@ -15226,6 +16244,841 @@ function modelNameOf(spec, ids, texts, participants) {
 	return participants.get(first) ?? texts.get(first)?.name ?? null;
 }
 //#endregion
+//#region src/spec/types.ts
+const NODE_TYPES = [
+	"start",
+	"end",
+	"task",
+	"subprocess",
+	"call",
+	"event",
+	"gateway"
+];
+//#endregion
+//#region src/spec/yaml.ts
+const MAX_SPEC_BYTES = 2097152;
+const MAX_PROBLEMS = 100;
+function tooLargeProblem(bytes) {
+	return {
+		path: "",
+		code: "too-large",
+		message: `${bytes} bytes; a spec holds one model in at most ${MAX_SPEC_BYTES} bytes`
+	};
+}
+function parseSpecBytes(bytes) {
+	if (bytes.length > 2097152) return {
+		value: void 0,
+		errors: [tooLargeProblem(bytes.length)]
+	};
+	const text = decodeUtf8(bytes);
+	if (text === null) return {
+		value: void 0,
+		errors: [{
+			path: "",
+			code: "encoding",
+			message: "not UTF-8: save the spec as UTF-8"
+		}]
+	};
+	return parseSpecText(text);
+}
+function parseSpecText(text) {
+	return parseStrictYaml(text, {
+		maxBytes: MAX_SPEC_BYTES,
+		tooLarge: tooLargeProblem,
+		multipleDocs: "more than one YAML document: write one spec per file",
+		parserMessages: true
+	});
+}
+const MAX_PATH_LENGTH = 1024;
+const MAX_NODES = 5e3;
+const MAX_FLOWS = 1e4;
+const MAX_PARTS = 1e3;
+const SOURCE_ID = /^[A-Za-z0-9._:-]{1,64}$/;
+const REFUSED_NAMES = new Set([
+	"__proto__",
+	"constructor",
+	"prototype"
+]);
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const quoted = (s) => JSON.stringify(s);
+const SHOWN_LENGTH = 80;
+function cut(s) {
+	return s.length <= SHOWN_LENGTH ? s : `${s.slice(0, SHOWN_LENGTH).replace(/[\ud800-\udbff]$/, "")}…`;
+}
+function shown(v) {
+	return typeof v === "string" ? quoted(cut(v)) : cut(JSON.stringify(v) ?? String(v));
+}
+const FIELD_HINTS = {
+	calledElement: "a call names its target with \"target\"; analyzr never writes calledElement from a spec",
+	id: "the BPMN id derives from \"source\"; a spec contains no BPMN id",
+	key: "model keys come from keymap.json through plan, never from a spec",
+	x: "analyzr lays the model out itself; a spec has no coordinates",
+	y: "analyzr lays the model out itself; a spec has no coordinates",
+	condition: "a spec carries nothing executable: put the condition into the flow name"
+};
+const ROOT_FIELDS = [
+	"format",
+	"source",
+	"derived",
+	"participants",
+	"processes",
+	"messageFlows",
+	"notes"
+];
+const SOURCE_FIELDS = [
+	"externalId",
+	"externalPath",
+	"url",
+	"file"
+];
+const DERIVED_FIELDS = [
+	"kind",
+	"llmModel",
+	"from"
+];
+const NAMED_FIELDS = ["source", "name"];
+const PROCESS_FIELDS = [
+	"source",
+	"name",
+	"documentation",
+	"pool",
+	"lanes",
+	"dataStores",
+	"nodes",
+	"flows"
+];
+const FLOW_FIELDS = [
+	"from",
+	"to",
+	"name",
+	"source"
+];
+const COMMON_NODE_FIELDS = [
+	"source",
+	"type",
+	"name",
+	"documentation",
+	"lane",
+	"note"
+];
+const NODE_FIELDS = {
+	start: [
+		...COMMON_NODE_FIELDS,
+		"trigger",
+		"message",
+		"signal"
+	],
+	end: [
+		...COMMON_NODE_FIELDS,
+		"trigger",
+		"message",
+		"signal"
+	],
+	event: [
+		...COMMON_NODE_FIELDS,
+		"direction",
+		"trigger",
+		"message",
+		"signal"
+	],
+	task: [
+		...COMMON_NODE_FIELDS,
+		"kind",
+		"message",
+		"reads",
+		"writes"
+	],
+	subprocess: [
+		...COMMON_NODE_FIELDS,
+		"reads",
+		"writes"
+	],
+	call: [
+		"source",
+		"type",
+		"target",
+		"documentation",
+		"lane",
+		"note"
+	],
+	gateway: [...COMMON_NODE_FIELDS, "kind"]
+};
+const TRIGGERS = {
+	start: [
+		"none",
+		"message",
+		"signal",
+		"timer"
+	],
+	end: [
+		"none",
+		"message",
+		"signal",
+		"terminate"
+	],
+	catch: [
+		"message",
+		"signal",
+		"timer"
+	],
+	throw: [
+		"none",
+		"message",
+		"signal"
+	]
+};
+const TASK_KINDS = [
+	"none",
+	"user",
+	"manual",
+	"service",
+	"send",
+	"receive"
+];
+const GATEWAY_KINDS = [
+	"exclusive",
+	"parallel",
+	"inclusive",
+	"event-based"
+];
+var Problems = class {
+	errors = [];
+	warnings = [];
+	omittedErrors = 0;
+	omittedWarnings = 0;
+	error(path, code, message) {
+		if (this.errors.length >= MAX_PROBLEMS) this.omittedErrors++;
+		else this.errors.push({
+			path,
+			code,
+			message
+		});
+	}
+	warn(path, code, message) {
+		if (this.warnings.length >= MAX_PROBLEMS) this.omittedWarnings++;
+		else this.warnings.push({
+			path,
+			code,
+			message
+		});
+	}
+	finish() {
+		if (this.omittedErrors > 0) this.errors.push({
+			path: "",
+			code: "too-many-problems",
+			message: `${this.omittedErrors} more errors`
+		});
+		if (this.omittedWarnings > 0) this.warnings.push({
+			path: "",
+			code: "too-many-problems",
+			message: `${this.omittedWarnings} more warnings`
+		});
+	}
+};
+const join = (path, key) => path === "" ? key : `${path}.${key}`;
+var Reader = class {
+	p;
+	path;
+	o;
+	constructor(p, path, o) {
+		this.p = p;
+		this.path = path;
+		this.o = o;
+	}
+	has(key) {
+		return Object.hasOwn(this.o, key) && this.o[key] !== null && this.o[key] !== void 0;
+	}
+	raw(key) {
+		return Object.hasOwn(this.o, key) ? this.o[key] : void 0;
+	}
+	string(key, options = {}) {
+		const path = join(this.path, key);
+		const v = this.raw(key);
+		if (v === void 0 || v === null) {
+			if (options.required !== void 0) {
+				const hint = options.required === true ? "" : ` (${options.required})`;
+				this.p.error(path, "required", `required${hint}`);
+			}
+			return null;
+		}
+		if (typeof v !== "string") {
+			const got = Array.isArray(v) ? "a list" : typeof v === "object" ? "a mapping" : `${typeof v} ${JSON.stringify(v)}`;
+			const hint = typeof v === "number" || typeof v === "boolean" ? options.idLike === true ? " (quote ids: an unquoted 0012 or 1.10 is a number in YAML)" : " (quote it)" : "";
+			this.p.error(path, "type", `expected a string, got ${got}${hint}`);
+			return null;
+		}
+		if (options.required !== void 0 && v.trim() === "") {
+			this.p.error(path, "empty", "must not be empty");
+			return null;
+		}
+		return v;
+	}
+	list(key, options = {}) {
+		const path = join(this.path, key);
+		const v = this.raw(key);
+		if (v === void 0 || v === null) {
+			if (options.required !== void 0) this.p.error(path, "required", `required (${options.required})`);
+			return [];
+		}
+		if (!Array.isArray(v)) {
+			this.p.error(path, "type", "expected a list");
+			return null;
+		}
+		if (options.required !== void 0 && v.length === 0) this.p.error(path, "empty", `must not be empty (${options.required})`);
+		return v;
+	}
+	strings(key) {
+		const items = this.list(key);
+		if (items === null) return [];
+		const out = [];
+		items.forEach((item, i) => {
+			const path = `${join(this.path, key)}[${i}]`;
+			if (typeof item !== "string") this.p.error(path, "type", `expected a string${typeof item === "number" ? " (quote ids: an unquoted 0012 or 1.10 is a number in YAML)" : ""}`);
+			else out.push(item);
+		});
+		return out;
+	}
+};
+function open$1(p, path, value, allowed, otherHint) {
+	if (!isRecord(value)) {
+		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
+		return null;
+	}
+	for (const key of Object.keys(value)) if (REFUSED_NAMES.has(key)) p.error(join(path, key), "refused-field", `${quoted(key)} is no field name`);
+	else if (!allowed.includes(key)) {
+		const other = otherHint?.(key);
+		if (other === null) continue;
+		const hint = other ?? (Object.hasOwn(FIELD_HINTS, key) ? FIELD_HINTS[key] : void 0);
+		p.error(join(path, cut(key)), "unknown-field", `unknown field${hint === void 0 ? "" : ` (${hint})`}`);
+	}
+	return new Reader(p, path, value);
+}
+function sourceProblem(source) {
+	if (source.length > 200) return `longer than 200 characters`;
+	if (UNSTORABLE.test(source)) return "contains control characters or lone surrogates";
+	return null;
+}
+function validateSpec(value, options) {
+	const p = new Problems();
+	const spec = check(p, value, options.origin);
+	p.finish();
+	return {
+		spec: p.errors.length === 0 ? spec : null,
+		errors: p.errors,
+		warnings: p.warnings
+	};
+}
+function check(p, value, origin) {
+	const root = open$1(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
+	if (root === null) return null;
+	const format = root.raw("format");
+	if (format === void 0 || format === null) p.error("format", "required", `required (${quoted(SPEC_FORMAT)})`);
+	else if (format !== "analyzr-spec/1") p.error("format", "format", `expected ${quoted(SPEC_FORMAT)}, got ${shown(format)}`);
+	const source = readSource(p, root, origin);
+	const derived = readDerived(p, root, origin);
+	const at = new Map();
+	const places = new Map();
+	const placeSource = (r, kind, process) => {
+		const s = r.string("source", {
+			required: true,
+			idLike: true
+		});
+		if (s === null) return null;
+		const path = join(r.path, "source");
+		const problem = sourceProblem(s);
+		if (problem !== null) {
+			p.error(path, "source", problem);
+			return null;
+		}
+		const other = places.get(s);
+		if (other !== void 0) {
+			p.error(path, "duplicate-source", `${quoted(s)} is used twice (also ${other.path})`);
+			return null;
+		}
+		places.set(s, {
+			path: r.path,
+			kind,
+			process
+		});
+		return s;
+	};
+	const named = (r, kind, process) => {
+		const s = placeSource(r, kind, process);
+		const name = r.string("name");
+		if (name !== null) truncation(p, join(r.path, "name"), name);
+		return s === null ? null : {
+			source: s,
+			name
+		};
+	};
+	const participants = [];
+	(root.list("participants") ?? []).forEach((item, i) => {
+		const r = open$1(p, `participants[${i}]`, item, NAMED_FIELDS);
+		const n = r === null ? null : named(r, "participant", null);
+		if (n !== null) participants.push(n);
+	});
+	const processes = [];
+	const unreadable = new Set();
+	let nodeCount = 0;
+	let flowCount = 0;
+	const processItems = root.list("processes", { required: "at least one process" }) ?? [];
+	processItems.forEach((item, i) => {
+		const path = `processes[${i}]`;
+		const r = open$1(p, path, item, PROCESS_FIELDS);
+		if (r === null) return;
+		const s = placeSource(r, "process", null);
+		const name = r.string("name");
+		if (name !== null) truncation(p, join(path, "name"), name);
+		const documentation = r.string("documentation");
+		if (documentation !== null) truncation(p, join(path, "documentation"), documentation, true);
+		const pool = r.string("pool");
+		if (pool !== null) truncation(p, join(path, "pool"), pool);
+		const owner = s ?? `#${i}`;
+		const lanes = [];
+		(r.list("lanes") ?? []).forEach((l, j) => {
+			const lr = open$1(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
+			const n = lr === null ? null : named(lr, "lane", owner);
+			if (n === null) return;
+			lanes.push(n);
+			at.set(n, `${path}.lanes[${j}]`);
+		});
+		const dataStores = [];
+		(r.list("dataStores") ?? []).forEach((d, j) => {
+			const dr = open$1(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
+			const n = dr === null ? null : named(dr, "dataStore", owner);
+			if (n !== null) dataStores.push(n);
+		});
+		const nodes = [];
+		const nodeList = r.list("nodes", { required: "at least one node" });
+		if (nodeList === null && s !== null) unreadable.add(s);
+		const nodeItems = nodeList ?? [];
+		nodeCount += nodeItems.length;
+		nodeItems.forEach((n, j) => {
+			const node = readNode(p, `${path}.nodes[${j}]`, n, (nr) => placeSource(nr, "node", owner));
+			if (node === null) return;
+			nodes.push(node);
+			at.set(node, `${path}.nodes[${j}]`);
+		});
+		const flows = [];
+		const flowItems = r.list("flows") ?? [];
+		flowCount += flowItems.length;
+		flowItems.forEach((f, j) => {
+			const flow = readFlow(p, `${path}.flows[${j}]`, f, (fr) => placeSource(fr, "flow", owner));
+			if (flow === null) return;
+			flows.push(flow);
+			at.set(flow, `${path}.flows[${j}]`);
+		});
+		if (s !== null) processes.push({
+			source: s,
+			name,
+			documentation,
+			pool,
+			lanes,
+			dataStores,
+			nodes,
+			flows
+		});
+	});
+	const messageFlows = [];
+	const messageFlowItems = root.list("messageFlows") ?? [];
+	flowCount += messageFlowItems.length;
+	messageFlowItems.forEach((f, j) => {
+		const flow = readFlow(p, `messageFlows[${j}]`, f, (fr) => placeSource(fr, "messageFlow", null));
+		if (flow === null) return;
+		messageFlows.push(flow);
+		at.set(flow, `messageFlows[${j}]`);
+	});
+	const notes = [];
+	root.strings("notes").forEach((note, i) => {
+		if (cleanLine(note, 500).truncated) p.warn(`notes[${i}]`, "note-truncated", `cut to 500 characters in the report`);
+		notes.push(note);
+	});
+	for (const proc of processes) for (const n of proc.nodes) flowCount += n.reads.length + n.writes.length;
+	const partCount = processItems.length + participants.length + processes.reduce((sum, proc) => sum + proc.lanes.length + proc.dataStores.length, 0);
+	const tooLarge = [
+		{
+			count: nodeCount,
+			max: MAX_NODES,
+			code: "too-many-nodes",
+			what: "nodes"
+		},
+		{
+			count: flowCount,
+			max: MAX_FLOWS,
+			code: "too-many-flows",
+			what: "flows, message flows and data associations (reads, writes)"
+		},
+		{
+			count: partCount,
+			max: MAX_PARTS,
+			code: "too-many-parts",
+			what: "processes, participants, lanes and data stores"
+		}
+	].filter((limit) => limit.count > limit.max);
+	for (const { count, max, code, what } of tooLarge) p.error("processes", code, `${count} ${what}; a spec holds one model of at most ${max}`);
+	if (tooLarge.length === 0) {
+		const nodesByProcess = new Map();
+		for (const [s, at] of places) {
+			if (at.kind !== "node" || at.process === null) continue;
+			const set = nodesByProcess.get(at.process);
+			if (set === void 0) nodesByProcess.set(at.process, new Set([s]));
+			else set.add(s);
+		}
+		for (const [i, proc] of processes.entries()) {
+			if (unreadable.has(proc.source)) continue;
+			const placed = nodesByProcess.get(proc.source) ?? new Set();
+			checkProcess(p, `processes[${i}]`, proc, {
+				placed,
+				places,
+				at,
+				origin
+			});
+		}
+		checkMessageFlows(p, processes, participants, messageFlows, {
+			places,
+			at
+		});
+		modelName(p, processes);
+	}
+	if (source === null || p.errors.length > 0) return null;
+	return {
+		format: SPEC_FORMAT,
+		source,
+		derived,
+		participants,
+		processes,
+		messageFlows,
+		notes
+	};
+}
+function truncation(p, path, text, block = false) {
+	if (block ? cleanBlock(text).truncated : cleanLine(text).truncated) {
+		const max = block ? MAX_DOCUMENTATION_LENGTH : 200;
+		p.warn(path, "text-truncated", `cut to ${max} characters (loss text-truncated)`);
+	}
+}
+function readSource(p, root, origin) {
+	if (!root.has("source")) {
+		p.error("source", "required", "required (externalPath: where the model lives in the tool)");
+		return null;
+	}
+	const r = open$1(p, "source", root.raw("source"), SOURCE_FIELDS);
+	if (r === null) return null;
+	const handNote = "a spec you write has no tool id or link: a picture shows none";
+	let externalId = r.string("externalId", { idLike: true });
+	if (externalId !== null) {
+		const problem = origin === "hand" ? handNote : externalIdProblem(externalId);
+		if (problem !== null) {
+			p.error("source.externalId", origin === "hand" ? "hand-tool-id" : "external-id", problem);
+			externalId = null;
+		}
+	}
+	let url = r.string("url");
+	if (url !== null) {
+		const problem = origin === "hand" ? handNote : urlProblem(url);
+		if (problem !== null) {
+			p.error("source.url", origin === "hand" ? "hand-tool-id" : "url", problem);
+			url = null;
+		}
+	}
+	const externalPath = r.string("externalPath", { required: "tool folder and model name, \"/\"-separated, e.g. Vertrieb/Prozesse/Auftrag" });
+	if (externalPath !== null) {
+		if (externalPath.length > 1024) p.error("source.externalPath", "too-long", `longer than ${MAX_PATH_LENGTH} characters`);
+		else if (UNSTORABLE.test(externalPath)) p.error("source.externalPath", "external-path", "contains control characters or lone surrogates");
+		else if (externalPath.split("/").some((segment) => segment.trim() === "")) p.error("source.externalPath", "external-path", "tool folders and the model name, \"/\"-separated, without empty parts (e.g. Vertrieb/Prozesse/Auftrag)");
+	}
+	const file = r.string("file");
+	if (file !== null && (file.length > 1024 || UNSTORABLE.test(file))) p.error("source.file", "file", `a path below the export of at most ${MAX_PATH_LENGTH} characters without control characters`);
+	if (externalPath === null) return null;
+	return {
+		externalId,
+		externalPath,
+		url,
+		file
+	};
+}
+function readDerived(p, root, origin) {
+	if (!root.has("derived")) {
+		if (origin === "hand") p.error("derived", "derived-required", "required in a spec you write: reconstructed (from a picture or PDF, with llmModel)");
+		return null;
+	}
+	if (origin === "converter") {
+		p.error("derived", "converter-derived", "set by analyzr-convert --derived; a converter does not declare its derivation");
+		return null;
+	}
+	const r = open$1(p, "derived", root.raw("derived"), DERIVED_FIELDS);
+	if (r === null) return null;
+	const kind = r.string("kind", { required: "reconstructed (from a picture or PDF)" });
+	let derivedKind = null;
+	if (kind === "reconstructed" || kind === "as-told") derivedKind = kind;
+	else if (kind === "converted") p.error("derived.kind", "derived-kind", "\"converted\" is set by analyzr-convert; a spec you write is \"reconstructed\"");
+	else if (kind === "export") p.error("derived.kind", "derived-kind", "\"export\" is a tool's own BPMN; a spec you write is \"reconstructed\"");
+	else if (kind !== null) p.error("derived.kind", "derived-kind", `unknown kind ${shown(kind)} (reconstructed, as-told)`);
+	let llmModel = r.string("llmModel");
+	if (llmModel !== null) {
+		if (llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel)) {
+			p.error("derived.llmModel", "llm-model", `the model id you run as: 1 to 120 characters without control characters`);
+			llmModel = null;
+		}
+	} else if (derivedKind === "reconstructed") p.error("derived.llmModel", "required", "required for reconstructed (the model you run as)");
+	const from = r.strings("from");
+	if (from.length > 0 && derivedKind === "reconstructed") p.error("derived.from", "derived-from", "only for as-told (the interviews it comes from)");
+	if (from.length > 100) p.error("derived.from", "derived-from", `at most 100 source ids`);
+	from.forEach((id, i) => {
+		if (!SOURCE_ID.test(id)) p.error(`derived.from[${i}]`, "derived-from", "an opaque source id ([A-Za-z0-9._:-], at most 64), never a name");
+	});
+	if (derivedKind === null) return null;
+	return {
+		kind: derivedKind,
+		llmModel,
+		from
+	};
+}
+function oneOf(p, path, value, allowed, what) {
+	if (value === null) return null;
+	if (allowed.includes(value)) return value;
+	p.error(path, "value", `${what(shown(value))} (${allowed.join(", ")})`);
+	return null;
+}
+function readNode(p, path, value, placeSource) {
+	if (!isRecord(value)) {
+		p.error(path, "type", "expected a mapping");
+		return null;
+	}
+	const typeValue = Object.hasOwn(value, "type") ? value["type"] : void 0;
+	const type = typeof typeValue === "string" && NODE_TYPES.includes(typeValue) ? typeValue : null;
+	const r = open$1(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
+		if (type === "call" && key === "name") return "a call is named after its target; put a differing label into documentation";
+		if (Object.hasOwn(FIELD_HINTS, key)) return void 0;
+		const elsewhere = NODE_TYPES.filter((t) => NODE_FIELDS[t].includes(key));
+		if (type === null) return elsewhere.length > 0 ? null : void 0;
+		return elsewhere.length > 0 ? `not a field of a ${type} node; ${quoted(key)} belongs to ${elsewhere.join(", ")}` : void 0;
+	});
+	if (r === null) return null;
+	if (type === null) {
+		if (typeValue === void 0 || typeValue === null) p.error(join(path, "type"), "required", `required (${NODE_TYPES.join(", ")})`);
+		else p.error(join(path, "type"), "type", `unknown type ${shown(typeValue)} (${NODE_TYPES.join(", ")})`);
+	}
+	const source = placeSource(r);
+	const name = type === "call" ? null : r.string("name");
+	if (name !== null) truncation(p, join(path, "name"), name);
+	const documentation = r.string("documentation");
+	if (documentation !== null) truncation(p, join(path, "documentation"), documentation, true);
+	const lane = r.string("lane", { idLike: true });
+	const note = r.string("note");
+	if (note !== null && cleanLine(note, 500).truncated) p.warn(join(path, "note"), "note-truncated", `cut to 500 characters in the report`);
+	if (type === null || source === null) return null;
+	const node = {
+		source,
+		type,
+		name,
+		documentation,
+		lane,
+		note,
+		trigger: null,
+		direction: null,
+		taskKind: null,
+		gatewayKind: null,
+		target: null,
+		message: null,
+		signal: null,
+		reads: [],
+		writes: []
+	};
+	const has = (key) => NODE_FIELDS[type].includes(key);
+	if (type === "event") node.direction = oneOf(p, join(path, "direction"), r.string("direction", { required: "catch or throw" }), ["catch", "throw"], (v) => `unknown direction ${v}`);
+	if (type === "start" || type === "end" || type === "event") {
+		const raw = r.string("trigger", type === "event" ? { required: true } : {});
+		const table = type !== "event" ? TRIGGERS[type] : node.direction === null ? null : TRIGGERS[node.direction];
+		if (raw === null) {
+			if (type !== "event") node.trigger = "none";
+		} else if (table !== null) {
+			const where = type === "event" ? `a ${node.direction ?? ""} event` : type === "end" ? "an end" : "a start";
+			node.trigger = oneOf(p, join(path, "trigger"), raw, table, (v) => `${v} is no trigger of ${where}`);
+		}
+	}
+	if (type === "task") {
+		const kind = r.string("kind");
+		node.taskKind = kind === null ? "none" : oneOf(p, join(path, "kind"), kind, TASK_KINDS, (v) => `unknown task kind ${v}`);
+	}
+	if (type === "gateway") node.gatewayKind = oneOf(p, join(path, "kind"), r.string("kind", { required: GATEWAY_KINDS.join(", ") }), GATEWAY_KINDS, (v) => `unknown gateway kind ${v}`);
+	if (type === "call") {
+		const target = r.string("target", { required: "the callee as the source names it" });
+		if (target !== null) {
+			if (cleanLine(target).text === "") p.error(join(path, "target"), "empty", "must not be empty");
+			else {
+				truncation(p, join(path, "target"), target);
+				node.target = target;
+			}
+		}
+	}
+	if (has("message")) {
+		const message = r.string("message");
+		if (message !== null) {
+			if (!(node.trigger === "message" || node.taskKind === "send" || node.taskKind === "receive")) p.error(join(path, "message"), "message", "only on a message trigger or a send or receive task");
+			else {
+				truncation(p, join(path, "message"), message);
+				node.message = message;
+			}
+		}
+	}
+	if (has("signal")) {
+		const signal = r.string("signal");
+		if (signal !== null) {
+			if (node.trigger !== "signal") p.error(join(path, "signal"), "signal", "only on a signal trigger");
+			else {
+				truncation(p, join(path, "signal"), signal);
+				node.signal = signal;
+			}
+		}
+	}
+	if (has("reads")) {
+		node.reads = r.strings("reads");
+		node.writes = r.strings("writes");
+	}
+	return node;
+}
+function readFlow(p, path, value, placeSource) {
+	const r = open$1(p, path, value, FLOW_FIELDS);
+	if (r === null) return null;
+	const from = r.string("from", {
+		required: "the source of the element it leaves",
+		idLike: true
+	});
+	const to = r.string("to", {
+		required: "the source of the element it enters",
+		idLike: true
+	});
+	const name = r.string("name");
+	if (name !== null) truncation(p, join(path, "name"), name);
+	let source = null;
+	if (r.has("source")) {
+		source = placeSource(r);
+		if (source === null) return null;
+	}
+	if (from === null || to === null) return null;
+	return {
+		from,
+		to,
+		name,
+		source
+	};
+}
+function checkProcess(p, path, proc, context) {
+	const { placed, places, origin } = context;
+	const pathOf = (element) => context.at.get(element) ?? path;
+	const where = `process ${quoted(proc.source)}`;
+	const nodes = new Map(proc.nodes.map((n) => [n.source, n]));
+	const lanes = new Set(proc.lanes.map((l) => l.source));
+	const stores = new Set(proc.dataStores.map((d) => d.source));
+	const elsewhere = (source) => {
+		const placed = places.get(source);
+		return placed?.kind === "node" && placed.process !== null ? ` (it lies in process ${quoted(placed.process)}; a flow stays inside its process, a message flow connects pools)` : "";
+	};
+	for (const n of proc.nodes) {
+		const np = pathOf(n);
+		if (n.lane !== null && !lanes.has(n.lane)) p.error(`${np}.lane`, "reference", `no lane ${shown(n.lane)} in ${where}`);
+		else if (n.lane === null && lanes.size > 0) {
+			if (origin === "hand") p.error(`${np}.lane`, "lane-required", "required, since the process has lanes");
+			else p.warn(`${np}.lane`, "no-lane", "none in a process with lanes: drawn below the lanes, no lane invented");
+		}
+		for (const key of ["reads", "writes"]) {
+			const seen = new Set();
+			n[key].forEach((ds, k) => {
+				if (!stores.has(ds)) p.error(`${np}.${key}[${k}]`, "reference", `no data store ${shown(ds)} in ${where}`);
+				else if (seen.has(ds)) p.error(`${np}.${key}[${k}]`, "duplicate", `${shown(ds)} is listed twice`);
+				seen.add(ds);
+			});
+		}
+	}
+	const incoming = new Map();
+	const outgoing = new Map();
+	const pairs = new Map();
+	for (const f of proc.flows) {
+		const fp = pathOf(f);
+		let ok = true;
+		for (const [key, end] of [["from", f.from], ["to", f.to]]) if (!placed.has(end)) {
+			p.error(`${fp}.${key}`, "reference", `no node ${shown(end)} in ${where}${elsewhere(end)}`);
+			ok = false;
+		}
+		if (!ok) continue;
+		outgoing.set(f.from, (outgoing.get(f.from) ?? 0) + 1);
+		incoming.set(f.to, (incoming.get(f.to) ?? 0) + 1);
+		const pair = `${f.from}\u0000${f.to}`;
+		const group = pairs.get(pair);
+		if (group === void 0) pairs.set(pair, [f]);
+		else group.push(f);
+		const loose = (code, message) => {
+			if (origin === "hand") p.error(fp, code, message);
+			else p.warn(fp, code, `${message} (rendered as given)`);
+		};
+		if (nodes.get(f.to)?.type === "start") loose("start-incoming", `flows into start ${quoted(f.to)}; a start has no incoming flow`);
+		if (nodes.get(f.from)?.type === "end") loose("end-outgoing", `flows out of end ${quoted(f.from)}; an end has no outgoing flow`);
+	}
+	for (const group of pairs.values()) {
+		if (group.length < 2 || group.every((f) => f.source !== null)) continue;
+		for (const f of group.slice(1)) p.error(pathOf(f), "duplicate-flow", `a second flow from ${quoted(f.from)} to ${quoted(f.to)}: give each flow between the same nodes its own source`);
+	}
+	for (const n of proc.nodes) if ((incoming.get(n.source) ?? 0) + (outgoing.get(n.source) ?? 0) === 0 && proc.nodes.length > 1) p.warn(pathOf(n), "no-flow", "no flow in or out");
+	if (!proc.nodes.some((n) => n.type === "start")) p.warn(path, "no-start", "no start");
+	if (!proc.nodes.some((n) => n.type === "end")) p.warn(path, "no-end", "no end");
+	const laned = new Set(proc.nodes.map((n) => n.lane));
+	for (const l of proc.lanes) if (!laned.has(l.source)) p.warn(pathOf(l), "empty-lane", "no node in this lane");
+}
+function checkMessageFlows(p, processes, participants, flows, context) {
+	const { places } = context;
+	const pathOf = (f) => context.at.get(f) ?? "messageFlows";
+	const nodes = new Map();
+	for (const proc of processes) for (const n of proc.nodes) nodes.set(n.source, n);
+	const black = new Set(participants.map((pt) => pt.source));
+	const procs = new Set(processes.map((proc) => proc.source));
+	const poolOf = (source) => {
+		const placed = places.get(source);
+		if (placed?.kind === "node" && placed.process !== null) return `process:${placed.process}`;
+		if (procs.has(source)) return `process:${source}`;
+		if (black.has(source)) return `participant:${source}`;
+		return null;
+	};
+	const pairs = new Map();
+	for (const f of flows) {
+		const fp = pathOf(f);
+		const pools = [];
+		for (const [key, end] of [["from", f.from], ["to", f.to]]) {
+			const pool = poolOf(end);
+			pools.push(pool);
+			if (pool === null) p.error(`${fp}.${key}`, "reference", `no node, process or participant ${shown(end)}`);
+			else if (nodes.get(end)?.type === "gateway") p.error(`${fp}.${key}`, "message-flow-end", `gateway ${quoted(end)} sends and receives no messages: connect the task or event`);
+		}
+		const [a, b] = pools;
+		if (a == null || b == null) continue;
+		if (a === b) {
+			const [kind, source] = [a.slice(0, a.indexOf(":")), a.slice(a.indexOf(":") + 1)];
+			p.error(fp, "message-flow-pool", kind === "process" ? `both ends lie in process ${quoted(source)}; a message flow connects two pools` : `both ends are participant ${quoted(source)}; a message flow connects two pools`);
+			continue;
+		}
+		const pair = `${f.from}\u0000${f.to}`;
+		const group = pairs.get(pair);
+		if (group === void 0) pairs.set(pair, [f]);
+		else group.push(f);
+	}
+	for (const group of pairs.values()) {
+		if (group.length < 2 || group.every((f) => f.source !== null)) continue;
+		for (const f of group.slice(1)) p.error(pathOf(f), "duplicate-flow", `a second message flow from ${quoted(f.from)} to ${quoted(f.to)}: give each message flow between the same ends its own source`);
+	}
+}
+function modelName(p, processes) {
+	if (processes.length < 2) return;
+	const byId = processes.map((proc) => ({
+		proc,
+		id: idFor(PREFIX.process, proc.source)
+	}));
+	byId.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+	const first = byId[0]?.proc;
+	if (first === void 0) return;
+	const name = [first.pool, first.name].map((t) => t === null ? "" : cleanLine(t).text).find((t) => t !== "");
+	p.warn("processes", "model-name", name === void 0 ? `analyzr shows the model without a name: its first process by id (${quoted(first.source)}) has neither pool nor name` : `analyzr names the model ${quoted(name)} after its first process by id (${quoted(first.source)})`);
+}
+//#endregion
 //#region src/spec/bundle.ts
 const SPEC_FILE = /\.spec\.(?:ya?ml|json)$/i;
 async function readBounded(absolute, file, max = MAX_SPEC_BYTES) {
@@ -15307,13 +17160,7 @@ async function readSpecFile(absolute, file, origin, recorded = null) {
 async function readRecord(absolute) {
 	const bytes = await readBounded(absolute, RUN_RECORD_FILE, MAX_RECORD_BYTES);
 	if (!(bytes instanceof Uint8Array)) return bytes.code === "too-large" ? `${RUN_RECORD_FILE}: larger than ${MAX_RECORD_BYTES} bytes, which analyzr-convert never writes` : `${RUN_RECORD_FILE}: ${bytes.message}`;
-	let value;
-	try {
-		value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-	} catch {
-		return `${RUN_RECORD_FILE}: not valid JSON in UTF-8`;
-	}
-	const record = readRunRecord(value);
+	const record = runRecordOf(bytes);
 	return typeof record === "string" ? `${RUN_RECORD_FILE}: ${record}` : record;
 }
 async function scanSpecs(target) {
@@ -15399,12 +17246,33 @@ function specModels(specs) {
 }
 var SpecBundleError = class extends Error {
 	code;
-	constructor(code, message) {
+	problems;
+	constructor(code, message, problems = []) {
 		super(message);
 		this.name = "SpecBundleError";
 		this.code = code;
+		this.problems = problems;
 	}
 };
+function assertAsTold(problems) {
+	if (problems.length > 0) throw new SpecBundleError("as-told", asToldMessage(problems), problems);
+}
+function assertInWorkspace(specDir, workspace) {
+	const refused = (why) => new SpecBundleError("workspace", `${why}: plan and bundle a spec folder below <workspace>/specs/ with that workspace as --workspace (the folder with ${WORKSPACE_FILE}), whose interviews/ and converters/ the checks read`);
+	const all = workspacesAbove(specDir);
+	const own = all[0] ?? null;
+	const named = statSync(workspace, {
+		bigint: true,
+		throwIfNoEntry: false
+	});
+	const found = own === null ? void 0 : statSync(own, {
+		bigint: true,
+		throwIfNoEntry: false
+	});
+	if (named === void 0 || found === void 0 || named.dev !== found.dev || named.ino !== found.ino) throw refused(`the spec folder lies ${own === null ? "in no workspace" : "in another workspace than --workspace"}`);
+	if (all.length > 1) throw refused(`the workspace lies inside another workspace (a folder above it holds ${WORKSPACE_FILE}; remove the inner one)`);
+	if (own === null || workspaceProject(own) === null) throw refused(`the workspace's ${WORKSPACE_FILE} is none the skills write (${WORKSPACE_FORMAT} with the project's key and name)`);
+}
 async function assertPlannable(scanned, target, workspace) {
 	if (scanned.recordProblem !== null) throw new SpecBundleError("run-record", `${scanned.recordProblem}: the specs a converter wrote are read with their run's record only; run analyzr-convert again`);
 	if (scanned.record !== null) {
@@ -15451,10 +17319,13 @@ function planSpecs(keymap, scanned, options, folder) {
 	};
 }
 async function planSpecFolder(keymap, target, options, folder, workspace) {
+	if (workspace !== void 0) assertInWorkspace(target, workspace);
 	const scanned = await scanSpecs(target);
 	await assertPlannable(scanned, target, workspace);
+	const planned = planSpecs(keymap, scanned, options, folder);
+	assertAsTold(asToldPlanProblems(scanned.specs, options.system, planned.specs, planned.plan));
 	return {
-		...planSpecs(keymap, scanned, options, folder),
+		...planned,
 		scanned
 	};
 }
@@ -15475,16 +17346,50 @@ function notesOf(spec) {
 		text: cut(text)
 	}))].filter((n) => n.text !== "");
 }
+async function converterSourceOf(workspace, file) {
+	const bytes = await readFile(path.resolve(workspace, ...file.split("/")));
+	return {
+		path: file,
+		text: new TextDecoder().decode(bytes.subarray(0, MAX_CONVERTER_BYTES))
+	};
+}
 async function writeSpecBundle(options) {
+	if (options.workspace !== void 0) assertInWorkspace(options.specDir, options.workspace);
 	const exportedAt = options.exportedAt === void 0 || options.exportedAt === null ? null : normalizeExportedAt(options.exportedAt);
 	const scanned = await scanSpecs(options.specDir);
 	await assertPlannable(scanned, options.specDir, options.workspace);
-	const asTold = scanned.specs.filter((s) => s.spec?.derived?.kind === "as-told");
-	if (asTold.length > 0) throw new SpecBundleError("as-told", `${asTold.map((s) => s.file).join(", ")}: as-told needs an interview source (S6); analyzr-spec ${ANALYZR_SPEC_VERSION} bundles reconstructed specs`);
 	const { plan, specs } = planSpecs(options.keymap, scanned, { system: options.system });
 	const unconfirmed = plan.files.filter((f) => f.status !== "known");
 	if (unconfirmed.length > 0) throw new SpecBundleError("keys-unconfirmed", `${unconfirmed.length} models without a confirmed key (${unconfirmed.slice(0, 5).map((f) => `${f.path}: ${f.status}`).join(", ")}${unconfirmed.length > 5 ? ", …" : ""}): run plan, confirm it with the consultant, then plan --write`);
+	let closed = false;
+	const keymap = options.workspace === void 0 ? void 0 : {
+		system: options.system,
+		sha256: options.keymap.systems[options.system] === void 0 ? null : keymapSystemValueDigest(options.system, options.keymap.systems[options.system])
+	};
+	if (isInterviewFolder(scanned.specs, options.system, specs)) {
+		assertAsTold(await asToldBundleProblems(scanned.specs, {
+			workspace: options.workspace,
+			system: options.system,
+			planned: specs,
+			plan: {
+				...plan,
+				inventory: options.inventory != null
+			},
+			...keymap === void 0 ? {} : { keymap }
+		}));
+		closed = true;
+	} else if (options.workspace !== void 0) {
+		const leaks = await transcriptLeakProblems(scanned.specs.filter((s) => s.recorded === null), options.workspace, void 0, specs, {
+			system: options.system,
+			scope: plan.scope,
+			...keymap === void 0 ? {} : { keymap },
+			converter: scanned.record === null ? null : await converterSourceOf(options.workspace, scanned.record.converter.file)
+		});
+		if (leaks.problems.length > 0) throw new SpecBundleError("transcript-leak", asToldMessage(leaks.problems, 8, "the transcript checks of the specs you wrote"), leaks.problems);
+		closed = leaks.checked;
+	}
 	await assertEmpty(options.outDir);
+	const outDir = path.resolve(options.outDir);
 	const byFile = new Map(scanned.specs.map((s) => [s.file, s]));
 	const files = [];
 	const manifestFiles = [];
@@ -15493,17 +17398,25 @@ async function writeSpecBundle(options) {
 	const record = scanned.record;
 	for (const planned of specs) {
 		const file = byFile.get(planned.spec);
-		const spec = file?.spec;
-		if (spec === null || spec === void 0) continue;
+		const read = file?.spec;
+		if (read === null || read === void 0) continue;
+		const spec = closed && file?.recorded === null ? closedSpec(read) : read;
 		const recorded = file?.recorded ?? null;
 		const derived = recorded !== null && record !== null ? {
 			kind: record.derived.kind,
 			converter: record.converter.id,
-			llmModel: record.derived.llmModel
-		} : spec.derived === null ? null : {
+			llmModel: record.derived.llmModel,
+			from: []
+		} : spec.derived === null ? null : spec.derived.kind === "as-told" ? {
+			kind: "as-told",
+			converter: null,
+			llmModel: spec.derived.llmModel,
+			from: [...spec.derived.from]
+		} : {
 			kind: "reconstructed",
 			converter: null,
-			llmModel: spec.derived.llmModel
+			llmModel: spec.derived.llmModel,
+			from: []
 		};
 		if (derived === null) continue;
 		let rendered;
@@ -15521,7 +17434,7 @@ async function writeSpecBundle(options) {
 			continue;
 		}
 		const target = `${planned.key}.bpmn`;
-		const absolute = path.join(options.outDir, ...target.split("/"));
+		const absolute = path.join(outDir, ...target.split("/"));
 		await mkdir(path.dirname(absolute), { recursive: true });
 		await writeFile(absolute, rendered.bytes);
 		const { source } = spec;
@@ -15535,6 +17448,7 @@ async function writeSpecBundle(options) {
 			kind: derived.kind,
 			converter: derived.converter,
 			llmModel: derived.llmModel,
+			from: derived.from,
 			losses,
 			calls: rendered.summary.calls,
 			notes: notesOf(spec),
@@ -15555,8 +17469,10 @@ async function writeSpecBundle(options) {
 			externalPath: source.externalPath,
 			...source.url === null ? {} : { url: source.url },
 			derived: {
-				...derived,
-				from: []
+				kind: derived.kind,
+				converter: derived.converter,
+				llmModel: derived.llmModel,
+				from: [...derived.from]
 			},
 			...losses.length === 0 ? {} : { losses },
 			sha256: rendered.sha256
@@ -15587,13 +17503,15 @@ async function writeSpecBundle(options) {
 	let coverage = null;
 	if (options.inventory) {
 		manifest.inventory = { path: INVENTORY_FILE };
-		await writeFile(path.join(options.outDir, INVENTORY_FILE), formatJson(options.inventory));
+		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
 		coverage = coverageOf(options.inventory, names);
 	}
-	await writeFile(path.join(options.outDir, MANIFEST_FILE), formatJson(manifest));
+	const written = formatJson(manifest);
+	await writeFile(path.join(outDir, MANIFEST_FILE), written);
 	return {
 		bundle: options.outDir,
 		manifest,
+		manifestSha256: createHash("sha256").update(written).digest("hex"),
 		files,
 		failed,
 		skipped: scanned.skipped,
@@ -15649,10 +17567,12 @@ function compactSpecBundle(result) {
 	const coverage = result.coverage;
 	return {
 		bundle: result.bundle,
+		manifestSha256: result.manifestSha256,
 		counts: {
 			models: result.files.length,
 			reconstructed: result.files.filter((f) => f.kind === "reconstructed").length,
 			converted: result.files.filter((f) => f.kind === "converted").length,
+			asTold: result.files.filter((f) => f.kind === "as-told").length,
 			failed: result.failed.length,
 			excluded: result.excluded.length,
 			absent: result.absent.length
@@ -15691,49 +17611,23 @@ function compactSpecBundle(result) {
 		}
 	};
 }
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
-	}
-}
-function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
-	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
-		if (path.dirname(dir) === dir) return null;
-	}
-}
-var PathGuardError = class extends Error {
-	constructor(message) {
-		super(message);
-		this.name = "PathGuardError";
-	}
-};
 //#endregion
 //#region src/spec/guards.ts
 function workspaceOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "analyzr-workspace.json"))) return dir;
-		if (path.dirname(dir) === dir) return null;
-	}
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
 }
 function assertSpecOutput(target, option, places) {
+	assertOutsideTranscripts(target, option);
 	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
-	for (const workspace of new Set([places.workspace, workspaceOf(target)])) {
-		if (workspace === void 0 || workspace === null) continue;
-		const exports = path.join(workspace, "exports");
-		if (isInside(target, exports)) throw new PathGuardError(`${option} ${target} lies below ${exports}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
-	}
+	const place = exportsPlace(target);
+	const named = places.workspace === void 0 ? [] : [{
+		real: resolvedPath(places.workspace),
+		shown: path.resolve(places.workspace)
+	}];
+	for (const { real, shown } of [...named, ...place.workspaces.map((w) => ({
+		real: w,
+		shown: w
+	}))]) if (place.inExports(real, false)) throw new PathGuardError(`${option} ${target} lies below ${path.join(shown, "exports")}: the customer's exports stay untouched; write into the workspace (bundles/, reports/)`);
 	const checkout = checkoutOf(target);
 	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
 }
@@ -15748,7 +17642,17 @@ var UsageError = class extends Error {
 function printJson(value) {
 	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],
@@ -15803,14 +17707,24 @@ plan       plans the model key of every spec of the folder against <dir>/keymap.
            replaces-known-model when it takes the key of a model with a tool id, of
            one without unless this folder wrote the system's last plan, or a key
            analyzr has (--existing). --write (only after the consultant confirmed
-           it) records the plan in keymap.json.
+           it) records the plan in keymap.json. A folder of as-told drafts is
+           refused beside other specs, outside --system interview and at keys other
+           than interview/<process> (--prefix interview on the system's first plan).
 bundle     writes the import bundle (analyzr-import/1) into the empty folder <dir>:
            every spec rendered at its key's path, analyzr-import.json, and
            inventory.json with --inventory. Every spec needs a confirmed key. A spec
            a converter run wrote is converted or reconstructed with adhoc:<12 hex>
            only while the run record checks out: the copy converters/adhoc-<12 hex>.js
-           in the workspace holds the recorded bytes and the spec is unchanged. Exit 1
-           when models failed: the bundle holds all others.
+           in the workspace holds the recorded bytes and the spec is unchanged.
+           As-told drafts (from interviews) bundle as derived as-told with llmModel
+           and from only when every check holds: one draft per process at
+           interview/<process>, no tool id, llmModel and the source ids of prepared
+           transcripts (interviews/<id>/ of transcript-prep) in derived.from, a record
+           of a clean transcript-prep scan of each draft's current bytes, and no
+           contact data, no mask token and no 8 or more words in a row of a segment
+           of any prepared transcript; a refusal names the spec, the path, the check
+           and the segment, never a text. Exit 1 when models failed: the bundle holds
+           all others.
 
 plan and bundle print a short summary on stdout and, with --json-out, the complete
 result into <file>. Nothing is written into the spec folder, below the workspace's
@@ -15842,6 +17756,7 @@ async function renderCommand(argv) {
 	const origin = values.origin ?? "hand";
 	if (origin !== "hand" && origin !== "converter") throw new UsageError("--origin is hand or converter");
 	if (!/\.bpmn$/i.test(output)) throw new UsageError("<out.bpmn> names a new .bpmn file");
+	assertOutsideTranscripts(input, "<spec file>");
 	const workspace = workspaceOf(input);
 	assertSpecOutput(output, "<out.bpmn>", {
 		specs: path.dirname(path.resolve(input)),
@@ -15990,7 +17905,7 @@ async function bundleCommand(argv) {
 	const details = await writeDetails(values["json-out"], result);
 	process.stdout.write(formatCompactJson({
 		...compactSpecBundle(result),
-		manifest: path.join(result.bundle, "analyzr-import.json"),
+		manifest: path.resolve(result.bundle, "analyzr-import.json"),
 		details
 	}));
 	if (result.failed.length > 0) process.exitCode = 1;

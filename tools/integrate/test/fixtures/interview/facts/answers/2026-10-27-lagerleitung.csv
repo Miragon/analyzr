@@ -1,0 +1,7 @@
+﻿"id";"Art";"Frage";"Ansprechpartner";"Antwort"
+"q-3f2a9c41d07be815";"Pool ohne Prozess";"Externer Partner oder fehlendes Modell? Nachrichten: „Lieferavis“. Der Pool hat im Modell keinen Prozess: ein externer Partner, oder ein Prozess, dessen Modell fehlt. Nachrichtenflüsse: „Lieferavis“ an „Ware angekündigt“.
+
+Betrifft: Pool in „Nordwind Handel – Wareneingang“";"Lager, Wareneingang";"Die Spedition ist ein externer Partner. Ihr Avis kommt am Vortag per E-Mail bei der Disposition an."
+"q-1e5f7a3c9d2b4086";"Prozess ohne Dokumentation";"Was leistet „Wareneingang“? Der Prozess hat im Modell keine Dokumentation.
+
+Betrifft: „Wareneingang“";"Lager, Wareneingang, Qualitätsprüfung";"Er nimmt angekündigte Lieferungen an der Rampe an, prüft Menge und Zustand, schickt beschädigte Ware zurück und lagert den Rest ein."

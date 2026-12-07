@@ -107,7 +107,9 @@ three decimals), so they open in the modeler and diff cleanly.
   pseudo-steps) are reserved.
 - **Kinds.** Core steps carry no color; management steps are purple
   (`hsl(287, 65%, 44%)`) and support steps green (`hsl(150, 86%, 34%)`), both
-  from the modeler's color picker. The kind of a step follows from that: the
+  from the color picker of renderer 0.3.0; since renderer 0.11, whose picker
+  offers neither, analyzr's modeler brings its own picker with exactly these two
+  (M4 §2). The kind of a step follows from that: the
   top-level sequence chain and its sub-steps are core, every other top-level step
   takes its kind from its color, and sub-steps inherit it. The schema has no kind
   field, so M4 derives the kind the same way (M4 §2) until the modeler offers an
@@ -257,7 +259,7 @@ node eval/value-chains/validate-value-chains.mjs --help
 
 Node 24, after `pnpm install` at the repository root: this directory is no
 workspace package, so the script resolves its dependencies from `eval/tools`,
-whose `package.json` pins `@miragon/value-chain-schema-model` (0.3.0) and `yaml`
+whose `package.json` pins `@miragon/value-chain-schema-model` (0.7.3) and `yaml`
 exactly. The script reads only. Exit code 1 means a finding in the data, 2 that
 the check could not run as configured. `pnpm test` runs it in both modes
 (`eval/tools/test/value-chains.test.mjs`) and round-trips both chains through the
@@ -269,14 +271,18 @@ package the way the server will store them
   (its ESM build), resolved as `eval/tools` resolves it, and prints the package
   version next to the pin. A failed import, an installed version other than the
   pin (a stale `node_modules`), or a version outside `VERIFIED_SCHEMA_MODEL`
-  (`0.1.0` and `0.3.0`; 0.2.0 and 0.3.0 publish the same files as 0.1.0) exits 2.
+  (`0.7.3`; the built-in copy followed 0.1.0–0.3.0, whose files were identical,
+  until the bump to 0.7.3) exits 2.
   `pnpm test` keeps the `eval/tools` pin equal to the server's and the web's
   (`apps/server/test/unit/runtime-pins.test.ts`), so this gate covers the release
   the server stores with. The built-in re-implementation of the same schema, migration check, cross-field
-  rules (unique ids, endpoints, type matrix) and canonical serialization runs
-  alongside: both must accept or reject each document alike and serialize it to
-  the same bytes, and the output ends with `cross-check: the built-in
-  re-implementation agrees with … on N of N documents`. `--builtin` uses the
+  rules (reserved and unique ids, endpoints, type matrix; since 0.7.3 also the
+  range of ±1e9, strict bounds and waypoints, kept unknown keys, no `__proto__`
+  key, nesting at most 100 levels) and canonical serialization runs alongside:
+  both must accept or reject each document alike and serialize it to the same
+  bytes, and the output ends with `cross-check: the built-in re-implementation
+  agrees with … on N of N documents`. `eval/tools/test/value-chains.test.mjs`
+  also compares both on synthetic documents at and beyond each of these rules. `--builtin` uses the
   built-in copy alone, without the package (for diagnosis). Until M4 S0 the
   script imported the TypeScript source of a sibling `value-chain-modeler`
   checkout instead; that mode is gone.
@@ -288,8 +294,10 @@ package the way the server will store them
 - **Layout.** Sizes at least the editor minimum, shapes at least 10px apart,
   waypoints equal to the renderer route (row arrangements are reported as not
   covered), no edge through a foreign shape, labels laid out like diagram-js
-  with Arial metrics: no cut word, lines fit the height and keep clear of the
-  notch.
+  with the advance widths of the renderer's label font (Geist at 12px since
+  renderer 0.11, Arial before; read from `@fontsource-variable/geist`, kerning
+  left out): no cut word, lines fit the height and keep clear of the notch.
+  Both golden chains pass with either font's widths.
 - **Placements.** Steps list equals the document (name, kind, level, parent);
   every process ref exists in `eval/corpus/<landscape>/models` (XML scan) with
   that name, and every process is listed exactly once; must is a leaf step or

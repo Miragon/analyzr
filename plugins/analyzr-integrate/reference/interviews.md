@@ -1,8 +1,9 @@
 # Interviews
 
 Status: the three inputs are analyzr's own outputs (the CLI's JSON list, the web's Markdown and
-CSV exports), read by `analyzr-interview.mjs` as analyzr writes them; the example below is checked
-by `tools/integrate/test/plugin.test.ts`.
+CSV exports), read by `analyzr-interview.mjs` as analyzr writes them; the two examples below are
+checked by `tools/integrate/test/plugin.test.ts` (the facts example also by the whole check, in
+`tools/integrate/test/interview-facts-skill.test.ts`).
 
 ## Questions input
 
@@ -80,7 +81,13 @@ Every text is one line, without e-mail addresses, phone numbers, IBANs or questi
 guide shows each id once, at its question), and names no person. An unknown key, an id that is
 none of the chosen groups' questions, a text too long or with a line break, a question id or
 personal data is an error, and nothing is written; a follow-up with „Sie“, „Ihnen“ or, inside a
-sentence, „Ihr…“ is the warning `address-form`.
+sentence, „Ihr…“ is the warning `address-form`. After an interview (a prepared transcript below
+`interviews/`) the guide carries the notes out of the workspace like a summary: `guide` then
+needs a record of a clean `transcript-prep.mjs scan` of the notes file's current bytes and of
+the project's name in `analyzr-workspace.json`, which that scan reads with it (`not-scanned`),
+and refuses in a note or the project's name a character outside the closed alphabet
+(`notes-character`), a mask token (`mask-token`) and 8 words in a row of a prepared transcript
+(`excerpt`), also across a question's landscape and follow-ups.
 
 ## Example
 
@@ -96,4 +103,158 @@ questions:
   q-1e5f7a3c9d2b4086:
     followUps:
       - Womit beginnt der Wareneingang bei dir, und wann ist er abgeschlossen?
+```
+
+## Transcripts
+
+After the interview the consultant puts the transcript (WebVTT of Teams, Zoom or Webex, a text
+export) or their own minutes into the workspace's `transcripts/`, without a name in the file
+name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` reads it, and
+`/analyzr-integrate:interview-facts` runs it, each run approved by the consultant.
+
+- `guard` creates `transcripts/` with the canary `.analyzr-guard` and the workspace's key
+  `.analyzr-key`, and reports whether the workspace's `.claude/settings.json` denies reading and
+  editing there. What counts is that the agent's one Read of the canary is refused.
+- `prep '<workspace>/transcripts/<file>'` makes the speakers the roles of `transcripts/roles.yaml`
+  (the consultant fills them in; a speaker without a role stops it), replaces the names listed
+  there (written without their umlauts or accents too, unless the word as written is an
+  ordinary word or stands right after an article, „der Mader“: the warning `part-common` names
+  its entry; where it replaced such a spelling that may be an ordinary word, „Schutz“ for
+  „Schütz“, the warning `plain-masked` names its entry, and `plain: false` at the entry replaces
+  it only after a title or next to another part of the name),
+  address titles, e-mail addresses, phone numbers, IBANs, street addresses and long
+  numbers, leaves out the segments the role file omits, and writes `interviews/<sourceId>/`:
+  `transcript.md` (first line `<!-- analyzr-transcript/1 · <sourceId> · <n> Abschnitte -->`, a
+  heading `## T<n> · <role> · <time>` per segment), `transcript.json` and `prep.json`. The source
+  id is `src-<12 hex>` of the file under the workspace's key. The agent reads `transcript.md`
+  only after the consultant looked at it and said „ja“ (no name left, the interviewee agreed
+  to an evaluation with an AI assistant).
+- `scan` looks for the role file's names in a facts file, a guide's notes file or a spec folder
+  (values, keys, comments, the path; a name also across any non-letters, spaced letter by letter
+  or in lower case; the specs a converter run's record lists are the export's, left out and not
+  counted toward its 500 files) and,
+  when clean, records the file's current sha256 in
+  `interviews/scans/<12 hex>.scan.json`, with the role file it scanned against. With a facts
+  or notes file it also scans the project's name in `analyzr-workspace.json`, with a facts file
+  the record of the guide the facts answer; with a spec folder the systems of `keymap.json` whose last plan was that
+  folder (their slug, keys and scope, listed as `keymap.json#<system>`; a converter's folder's
+  too): scan a spec folder after `plan --write`. A finding names
+  the file and a code, never the word. After a change of the role file, `prep` and `scan` delete
+  the earlier records: scan again before `facts` and `bundle`. Its `warnings` (`part-short`,
+  `label-name-unclear`, each an entry of the role file) name names it cannot find alone.
+
+## Facts
+
+`interviews/facts/<YYYY-MM-DD>-<role>.facts.yaml`, written by the agent from one prepared
+transcript (or several), directly in `interviews/facts/`. Format `analyzr-interview-facts/1`,
+YAML read strictly (one document, no tags, anchors or aliases, every key known):
+
+- `date` (the conversation's day), `interviewee` (a role), `guide` (optional: the guide's record
+  `interviews/guides/<guide>.guide.json`, named without `.guide.json`; required with `answers`),
+  `sources` (every source id cited, and no other);
+- `processes` (at most 50): `name`, and lists (at most 100 entries each) of `trigger`, `steps`
+  (with `role`), `outcomes`, `handovers` (`from` and `to`: roles), `systems` (`name`), `open`
+  and `contradictions` (with `landscape`: the model key or `<key>#<process id>` analyzr's
+  read-only MCP tools returned);
+- `answers` (at most 1000): per question of the guide, `id` (`q-…`) and `text` (at most 2000
+  characters, as analyzr takes an answer).
+
+Every entry has `cites`, 1 to 20 segments `src:<sourceId>#T<n>`. Every text is one line (500
+characters; a name 200, a role 80) in the closed alphabet: letters of the Latin alphabet (ASCII,
+the umlauts and `ß`, `ẞ`, the accented letters of Latin-1 and Latin Extended-A but `æ`, `œ`, `ø`,
+`ð`, `þ`, `ı` and a few others), digits, spaces and ordinary punctuation (ASCII and
+`„ “ ” ‚ ‘ ’ « » ‹ › – — … · ° € §`). The text is kept and checked as NFC with every space
+separator written as a space and the hyphens U+2010, U+2011, U+2012 and U+2212 as `-`; any other
+character is refused as `character`, with its position and code point. `analyzr-interview.mjs
+facts` then checks, and refuses with a field path and a code, never a value:
+
+- a record of a clean `scan` of the file's current bytes and of `analyzr-workspace.json`, whose
+  project's name the summary names and the scan of a facts file scans (`not-scanned`, for the
+  workspace file at `project.name`; checked first), and with `guide` one record listing both the
+  file and the guide's record (`guide` `not-scanned`);
+- every citation: a prepared transcript `interviews/<sourceId>/` (`unknown-source`), a segment
+  it has (`unknown-segment`) and did not omit (`omitted-segment`); `sources` lists exactly the
+  sources cited (`unlisted-source`, `uncited-source`);
+- every answer id among the questions of the guide's record, of the workspace's project
+  (`unknown-question`, `guide-not-found`, `guide-other-project`), and the strings of the record
+  the summary and the answer sheet write for the answered questions
+  (`guide.questions[<id>].<field>`), in the closed alphabet and checked like a text below;
+- every text, the roles and names included, the project's name (`project.name`, in the closed
+  alphabet too) and the file's name (`(file name)`): no e-mail address, phone number or IBAN, also
+  with the separators people type (`0171_1234567`, `0171 / 1234567`, `lager(at)…`, `<at>`, `ät`,
+  `punkt`, dots in an IBAN; `contact-data`), no mask token of the prepared transcripts
+  (`[Person]`, `[Telefon]`, a role in brackets, also `[Per-son]` or `[Per son]`: `mask-token`),
+  both also across the texts the summary writes in a row, and no eight or more words in a row of
+  a segment of any prepared transcript that was not omitted, compared as streams of letters and
+  digits (case, diacritics, punctuation, spaces and every `e` dropped, a letter written twice as
+  one, so `ä`, `ae` and `a`, `ß` and `ss`, `å` and `aa` alike, however the words are split,
+  joined, hyphenated or bracketed; a segment's own mask tokens are no words), as `excerpt`,
+  naming the segment of a source the file cites.
+
+It writes `interviews/sheets/<name>.md`, the interviewee's „Zusammenfassung zum Gegenlesen“
+(German, „du“, roles only: per process „Auslöser“, „Schritte“, „Ergebnisse“, „Übergaben“,
+„Systeme“ and „Offene Punkte“, then the answers under the guide's questions; no citation, id
+or contradiction, every text Markdown-escaped), and, with `guide`, `interviews/answers/<name>.csv`:
+the export's answer sheet (`id;Art;Frage;Ansprechpartner;Antwort`, UTF-8 with a byte order
+mark, `;`, CRLF, every cell quoted, a cell a spreadsheet would run as a formula protected with a
+leading `'`), one row per answer in the guide's order, for „Antworten aus CSV übernehmen …“ in
+the web or `analyzr questions answer -p <project> --from <csv>` (with `--dry-run` first). The
+consultant imports it, after the interviewee checked the summary; a question analyzr computed
+anew since the guide shows as `unknown` in the dry run. It prints both files with their sha256
+and never overwrites one without `--replace`; with `--replace` and no answer left, it removes the
+earlier answer sheet and names it in `removed`.
+
+Drafts of the processes as told are `analyzr-spec/1` specs (`analyzr-spec.md`) with
+`derived: {kind: as-told, llmModel, from: [<source ids>]}`, written from the facts file, in
+`specs/<YYYY-MM-DD>-interview/`, one per process (`source.externalPath` the process's name, so a
+second interview about it revises the same draft, merged), planned in the system `interview`
+with the prefix `interview` (keys `interview/…`). `analyzr-spec.mjs bundle` checks them as
+`facts` checks the facts (a clean scan of every spec and of the system's keys as they stand in
+`keymap.json`, `keys-not-scanned` otherwise, `from` naming prepared transcripts, every string in
+the closed alphabet and within what the bundle writes, `text-truncated` otherwise, no contact
+data, mask token or excerpt in a string, a key or an id of its BPMN, nor across the strings the
+BPMN draws next to each other: a process's or node's name and documentation, a call's target,
+the labels along a flow) and declares them
+`as-told` in the manifest; in the system `interview` and at keys `interview/…` it takes nothing
+else (`not-as-told`), and the drafts take no `--scope`, `--strip`, `--exclude` or `--inventory`
+(`option`). Any other spec the agent wrote is compared with the prepared transcripts as well
+(`transcript-leak`: a clean scan of each spec and of the system's keys, the closed alphabet, no
+cut text, no mask token or excerpt; the system's words, the scope and the keys also for contact
+data; every key the manifest writes and the system's scan, a converter's folder's too; a
+converter's code for excerpts and mask tokens as the transcripts write them, its output
+unchecked); the bundle writes every such spec as checked.
+
+## Facts example
+
+```yaml
+format: analyzr-interview-facts/1
+date: 2026-10-27
+interviewee: Lagerleitung
+guide: 2026-10-27-organisationseinheit-lager
+sources: [src-2026-10-27-01]
+processes:
+  - name: Wareneingang
+    trigger:
+      - text: Die Spedition kündigt jede Lieferung am Vortag mit einem Avis an.
+        cites: [src:src-2026-10-27-01#T4]
+    steps:
+      - role: Disposition
+        text: Plant mit dem Avis die Belegung der Rampe.
+        cites: [src:src-2026-10-27-01#T5]
+      - role: Lagerleitung
+        text: Prüft Menge und Zustand an der Rampe, bevor eingelagert wird.
+        cites: [src:src-2026-10-27-01#T6, src:src-2026-10-27-01#T10]
+    handovers:
+      - from: Lagerleitung
+        to: Spedition
+        text: Beschädigte Ware geht gleich zurück.
+        cites: [src:src-2026-10-27-01#T6]
+    contradictions:
+      - text: Das Avis kommt laut Gespräch per E-Mail, laut der Notiz in analyzr über ein Portal.
+        landscape: lager/wareneingang
+        cites: [src:src-2026-10-27-01#T5]
+answers:
+  - id: q-3f2a9c41d07be815
+    text: Die Spedition ist ein externer Partner; ihr Avis kommt am Vortag per E-Mail.
+    cites: [src:src-2026-10-27-01#T4, src:src-2026-10-27-01#T5]
 ```

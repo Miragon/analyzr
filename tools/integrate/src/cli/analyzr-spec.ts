@@ -9,6 +9,7 @@ import { isModelKey } from '@analyzr/contracts/paths';
 
 import { parseInventory } from '../bundle.ts';
 import { formatCompactJson } from '../compact.ts';
+import { assertOutsideTranscripts } from '../guards.ts';
 import {
   applyPlan,
   formatKeymap,
@@ -61,14 +62,24 @@ plan       plans the model key of every spec of the folder against <dir>/keymap.
            replaces-known-model when it takes the key of a model with a tool id, of
            one without unless this folder wrote the system's last plan, or a key
            analyzr has (--existing). --write (only after the consultant confirmed
-           it) records the plan in keymap.json.
+           it) records the plan in keymap.json. A folder of as-told drafts is
+           refused beside other specs, outside --system interview and at keys other
+           than interview/<process> (--prefix interview on the system's first plan).
 bundle     writes the import bundle (analyzr-import/1) into the empty folder <dir>:
            every spec rendered at its key's path, analyzr-import.json, and
            inventory.json with --inventory. Every spec needs a confirmed key. A spec
            a converter run wrote is converted or reconstructed with adhoc:<12 hex>
            only while the run record checks out: the copy converters/adhoc-<12 hex>.js
-           in the workspace holds the recorded bytes and the spec is unchanged. Exit 1
-           when models failed: the bundle holds all others.
+           in the workspace holds the recorded bytes and the spec is unchanged.
+           As-told drafts (from interviews) bundle as derived as-told with llmModel
+           and from only when every check holds: one draft per process at
+           interview/<process>, no tool id, llmModel and the source ids of prepared
+           transcripts (interviews/<id>/ of transcript-prep) in derived.from, a record
+           of a clean transcript-prep scan of each draft's current bytes, and no
+           contact data, no mask token and no 8 or more words in a row of a segment
+           of any prepared transcript; a refusal names the spec, the path, the check
+           and the segment, never a text. Exit 1 when models failed: the bundle holds
+           all others.
 
 plan and bundle print a short summary on stdout and, with --json-out, the complete
 result into <file>. Nothing is written into the spec folder, below the workspace's
@@ -113,6 +124,7 @@ async function renderCommand(argv: readonly string[]): Promise<void> {
     throw new UsageError('--origin is hand or converter');
   }
   if (!/\.bpmn$/i.test(output)) throw new UsageError('<out.bpmn> names a new .bpmn file');
+  assertOutsideTranscripts(input, '<spec file>');
   // a render below exports/ would pass as the tool's own export
   const workspace = workspaceOf(input);
   assertSpecOutput(output, '<out.bpmn>', {
@@ -267,7 +279,7 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
   process.stdout.write(
     formatCompactJson({
       ...compactSpecBundle(result),
-      manifest: path.join(result.bundle, 'analyzr-import.json'),
+      manifest: path.resolve(result.bundle, 'analyzr-import.json'),
       details,
     }),
   );

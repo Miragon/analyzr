@@ -5,8 +5,8 @@
 // Run: node analyzr-interview.mjs --help
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { constants, existsSync, lstatSync, realpathSync, statSync, unlinkSync } from "node:fs";
+import { mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 //#region \0rolldown/runtime.js
@@ -30,16 +30,16 @@ const PLURAL = {
 	iban: "IBANs"
 };
 const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}_%+-](?:[\p{L}\p{N}._%+-]*[\p{L}\p{N}_%+-])?@[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)*\.\p{L}{2,}(?![\p{L}\p{N}_-])/gu;
-const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
-const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+const PHONE_CANDIDATE$1 = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+const LEADING_DATE$1 = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
 const LAST_WORD = /(\p{L}[\p{L}\p{N}-]*)[\s.:#]*$/u;
 const ID_LABEL = /^(?:(?:sach)?konto|kostenstelle|rechnung|beleg|buchung|auftrag|bestell|liefer|material|artikel|vertrag|dokument|vorgang|ticket|kennung)|(?:^|-)id$/;
 function idLabelBefore(text, start) {
 	const word = LAST_WORD.exec(text.slice(Math.max(0, start - 40), start))?.[1];
 	return word !== void 0 && ID_LABEL.test(word.toLocaleLowerCase("de"));
 }
-function isPhone(candidate) {
-	if (LEADING_DATE.test(candidate)) return false;
+function isPhone$1(candidate) {
+	if (LEADING_DATE$1.test(candidate)) return false;
 	const digits = candidate.replace(/\D/g, "");
 	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
 	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
@@ -95,11 +95,16 @@ function ibanAt(text, start) {
 }
 function personalDataWarnings(text) {
 	const out = [];
-	const overlaps = (start, end) => out.some((w) => start < w.end && w.start < end);
+	const claimed = new Uint8Array(text.length);
+	const free = (start, end) => !claimed.subarray(start, end).includes(1);
+	const claim = (match) => {
+		out.push(match);
+		claimed.fill(1, match.start, match.end);
+	};
 	for (const m of text.matchAll(IBAN_START)) {
-		if (overlaps(m.index, m.index + 1)) continue;
+		if (!free(m.index, m.index + 1)) continue;
 		const end = ibanAt(text, m.index);
-		if (end !== null) out.push({
+		if (end !== null) claim({
 			kind: "iban",
 			start: m.index,
 			end
@@ -107,15 +112,15 @@ function personalDataWarnings(text) {
 	}
 	for (const m of text.matchAll(EMAIL)) {
 		const end = m.index + m[0].length;
-		if (!overlaps(m.index, end)) out.push({
+		if (free(m.index, end)) claim({
 			kind: "email",
 			start: m.index,
 			end
 		});
 	}
-	for (const m of text.matchAll(PHONE_CANDIDATE)) {
+	for (const m of text.matchAll(PHONE_CANDIDATE$1)) {
 		const end = m.index + m[0].length;
-		if (isPhone(m[0]) && !idLabelBefore(text, m.index) && !overlaps(m.index, end)) out.push({
+		if (isPhone$1(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) claim({
 			kind: "phone",
 			start: m.index,
 			end
@@ -133,29 +138,231 @@ function personalDataList(warnings) {
 	return parts.length === 1 ? parts[0] ?? null : `${parts.slice(0, -1).join(", ")} und ${parts.at(-1) ?? ""}`;
 }
 //#endregion
+//#region src/alphabet.ts
+const LETTERS$1 = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝßàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŁłŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžẞ";
+const PUNCTUATION = "„“”‚‘’«»‹›–—…·°€§";
+const WRITE_MAP = [[/\p{Zs}/gu, " "], [/[‐‑‒−]/gu, "-"]];
+const OUTSIDE_LINE = new RegExp(`[^\\x20-\\x7e${LETTERS$1}${PUNCTUATION}]`, "u");
+const OUTSIDE_BLOCK = new RegExp(`[^\\n\\x20-\\x7e${LETTERS$1}${PUNCTUATION}]`, "u");
+const SECOND_MARK = /\p{M}(?=\p{M})/u;
+const codePointName = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
+function writeMapped(text) {
+	let out = text;
+	for (const [from, to] of WRITE_MAP) out = out.replace(from, to);
+	return out;
+}
+function outsideOf(text, lineBreaks) {
+	const m = (lineBreaks ? OUTSIDE_BLOCK : OUTSIDE_LINE).exec(text);
+	if (m === null) return null;
+	return {
+		position: [...text.slice(0, m.index)].length + 1,
+		codePoint: codePointName(text.codePointAt(m.index) ?? 0)
+	};
+}
+function closedText(raw, lineBreaks = false) {
+	const second = SECOND_MARK.exec(raw);
+	const text = writeMapped((second === null ? raw : raw.slice(0, second.index + second[0].length)).normalize("NFC"));
+	const outside = outsideOf(text, lineBreaks);
+	if (outside !== null) return {
+		text: null,
+		outside
+	};
+	if (second !== null) {
+		const at = second.index + second[0].length;
+		return {
+			text: null,
+			outside: {
+				position: [...text].length + 1,
+				codePoint: codePointName(raw.codePointAt(at) ?? 0)
+			}
+		};
+	}
+	return {
+		text,
+		outside: null
+	};
+}
+function characterMessage(outside, lineBreaks = false) {
+	return `${outside.codePoint} at character ${outside.position} is not written: write only letters of the Latin alphabet (with umlauts and common accents), digits, spaces and ordinary punctuation (also „ “ ‚ ‘ ’ « » – — … · ° € §)${lineBreaks ? "" : ", on one line"}`;
+}
+const LETTER_FOLD = {
+	ß: "ss",
+	đ: "d",
+	ħ: "h",
+	ł: "l",
+	ŧ: "t",
+	æ: "ae",
+	œ: "oe",
+	ĳ: "ij",
+	ŉ: "n",
+	ð: "d",
+	ø: "o",
+	þ: "th",
+	ı: "i",
+	ĸ: "k",
+	ſ: "s",
+	ŀ: "l",
+	ŋ: "n"
+};
+function plainCharacter(c) {
+	const mapped = LETTER_FOLD[c];
+	if (mapped !== void 0) return mapped;
+	return c.normalize("NFD").replace(/\p{M}/gu, "");
+}
+const NON_ASCII = /[^\p{ASCII}]/gu;
+const SPELLED = /aa|ae|oe|ue/g;
+function plainFold(text) {
+	return unaccented(text).replace(SPELLED, (m) => m.charAt(0));
+}
+function unaccented(text) {
+	return text.toLowerCase().replace(NON_ASCII, plainCharacter);
+}
+//#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+const HOLDS_IGNORED = new RegExp(IGNORED.source, "u");
+const holdsIgnored = (text) => HOLDS_IGNORED.test(text);
+const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
+const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS],
+	[127344, LETTERS],
+	[127462, LETTERS],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+const LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
+}
+const FINAL_SIGMA = /ς/gu;
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
+}
+function visibles(text, form = "NFKC") {
+	const joined = visible(text, form);
+	if (!HOLDS_IGNORED.test(text)) return [joined];
+	const spaced = visible(text, form, " ");
+	return spaced === joined ? [joined] : [joined, spaced];
+}
+const DASHES = /[\p{Dash}\u02d7\u06d4\u2043\u2796]/gu;
+const SLASHES = /[\u1735\u2041\u2044\u2215\u2571\u27cb\u29f8\u31d3\u{1d23a}]/gu;
+const BLANKS = /[\s\u2800]+/gu;
+function contactReadings$1(text) {
+	const out = new Set([text]);
+	for (const form of ["NFC", "NFKC"]) for (const v of visibles(text, form)) {
+		out.add(v);
+		const spaced = v.replace(BLANKS, " ").replace(SLASHES, "/");
+		out.add(spaced.replace(DASHES, "-"));
+		out.add(spaced.replace(DASHES, " ").replace(BLANKS, " "));
+	}
+	return out;
+}
+//#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
+const MAX_WORKSPACE_FILE_BYTES = 1048576;
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
 	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
 }
 function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
+function nearestFolder(p, holds) {
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) return dir;
 		if (path.dirname(dir) === dir) return null;
 	}
+}
+function projectNameOf(bytes) {
+	try {
+		const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+		const name = JSON.parse(text)?.project?.name;
+		return typeof name === "string" ? name : null;
+	} catch {
+		return null;
+	}
+}
+function checkoutOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
 }
 var PathGuardError = class extends Error {
 	constructor(message) {
@@ -164,250 +371,123 @@ var PathGuardError = class extends Error {
 	}
 };
 //#endregion
-//#region @analyzr/contracts@0.0.0/src/open-question-labels.ts
-const OPEN_QUESTION_KIND_LABELS = {
-	"call-target-unknown": "Aufrufziel unbekannt",
-	"call-target-dynamic": "Ziel wird erst beim Ausführen bestimmt",
-	"duplicate-process-id": "Prozess-ID mehrfach vergeben",
-	"message-partner-missing": "Partner der Nachricht fehlt",
-	held: "Vorgemerkt",
-	"agent-question": "Frage eines Agenten",
-	"placement-unsure": "Einordnung unsicher",
-	"process-without-step": "Prozess ohne Schritt",
-	"step-without-process": "Schritt ohne Prozess",
-	"unresolved-link": "Link nicht auflösbar",
-	"external-partner": "Externer Partner?",
-	"summary-note": "Zusammenfassung eines Agenten",
-	unjudged: "Paare ohne Urteil",
-	"black-box-partner": "Pool ohne Prozess",
-	"unlabelled-boundary": "Start oder Ende ohne Namen",
-	"message-without-name": "Nachricht ohne Namen",
-	"undocumented-process": "Prozess ohne Dokumentation",
-	"isolated-process": "Prozess ohne Verbindung",
-	"descriptive-model": "Beschreibendes Modell",
-	"amendment-conflict": "Ergänzung nicht mehr anwendbar",
-	"extractor-loss": "Elemente beim Import verloren"
+//#region @analyzr/contracts@0.0.0/src/open-question-csv.ts
+const CONTACT_COLUMNS = ["Ansprechpartner", "Ansprechpartner-Hinweis"];
+const FORMULA = /^'*[=+\-@\t\r＝＋－＠]/;
+const PROTECTED = /^'+[=+\-@\t\r＝＋－＠]/;
+function protectCell(value) {
+	return FORMULA.test(value) ? `'${value}` : value;
+}
+function unprotectCell(value) {
+	return PROTECTED.test(value) ? value.slice(1) : value;
+}
+var CsvError = class extends Error {
+	name = "CsvError";
+	code;
+	line;
+	constructor(message, code, line = null) {
+		super(message);
+		this.code = code;
+		this.line = line;
+	}
 };
-const INFORMATIONAL_OPEN_QUESTION_KINDS = ["summary-note", "descriptive-model"];
-function isInformationalKind(kind) {
-	return INFORMATIONAL_OPEN_QUESTION_KINDS.includes(kind);
-}
-const OPEN_QUESTION_ANSWER_ROLE_LABELS = {
-	note: "Notiz",
-	"outside-mark": "Liegt außerhalb der Landschaft"
-};
-const HOLD_ANSWER_LABEL = "Antwort";
-const VERBATIM_OPEN_QUESTION_SOURCES = [
-	"hold",
-	"agent-question",
-	"unsure",
-	"no-link",
-	"summary"
-];
-function isVerbatimSource(source) {
-	return VERBATIM_OPEN_QUESTION_SOURCES.includes(source);
-}
-const AGENT_WORDS = "Laut Agent";
-//#endregion
-//#region src/interview/server-rules.ts
-function ownersText(owners) {
-	return `${owners.length === 1 ? "Organisationseinheit" : "Organisationseinheiten"} ${owners.join(", ")}`;
-}
-function contactText(askWho) {
-	return [...new Set([...askWho.stepOwners, ...askWho.lanes])].join(", ");
-}
-function askWhoGroup(askWho) {
-	if (askWho.stepOwners.length > 0) return ownersText(askWho.stepOwners);
-	if (askWho.lanes.length > 0) return `Lanes ${askWho.lanes.join(", ")}`;
-	return null;
-}
-function detailText(q) {
-	if (q.detail === null) return null;
-	return isVerbatimSource(q.source) ? `${AGENT_WORDS}: ${q.detail}` : q.detail;
-}
-const DATE$1 = new Intl.DateTimeFormat("de-DE", {
-	timeZone: "Europe/Berlin",
-	day: "2-digit",
-	month: "2-digit",
-	year: "numeric"
-});
-function formatDateDe(at) {
-	return DATE$1.format(typeof at === "string" ? new Date(at) : at);
-}
-function escapeMarkdown(text) {
-	return text.split(/\r\n|\r|\n/).map((line) => line.replace(/[\\`*[\]<|~]/g, (ch) => `\\${ch}`).replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_").replace(/&(?=#?[A-Za-z0-9]+;)/g, "\\&").replace(/:(?=\/\/)/g, "\\:").replace(/(?<![\p{L}\p{N}])(www)\./giu, "$1\\.").replace(/(?<=[\p{L}\p{N}._%+-])@(?=[\p{L}\p{N}])/gu, "\\@").replace(/^(\s*)([#>+=-])/, "$1\\$2").replace(/^(\s*\d+)([.)])/, "$1\\$2")).join("  \n");
-}
-function slug(text) {
-	return text.replace(/[äÄ]/g, "ae").replace(/[öÖ]/g, "oe").replace(/[üÜ]/g, "ue").replace(/ß/g, "ss").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-const ESCAPED = /\\([\\`*[\]<|~_&:.@#>+=\-)])/g;
-function unescapeMarkdown(lines) {
-	return lines.map((line, i) => i < lines.length - 1 && line.endsWith("  ") ? line.slice(0, -2) : line).join("\n").replace(ESCAPED, "$1");
-}
-//#endregion
-//#region src/interview/texts.ts
-const GUIDE_TEXTS = {
-	title: "Interviewleitfaden",
-	before: "Vor dem Gespräch",
-	intro: "Einstieg",
-	questions: "Fragen",
-	unmodelled: "Abläufe ohne Modell",
-	closing: "Abschluss",
-	why: "Warum wir fragen",
-	concerns: "Betrifft",
-	holdNote: "Notiz zur Vormerkung",
-	hold: "Vormerkung",
-	landscape: "Was die Landkarte schon sagt",
-	noted: "Bisher notiert",
-	next: "In „Offene Fragen“ danach",
-	nextEither: "In „Offene Fragen“ danach, je nach Antwort",
-	or: "oder",
-	contact: "Ansprechpartner",
-	followUps: "Nachfragen",
-	notes: "Notizen",
-	model: "Modell",
-	models: "Modelle",
-	known: "Die Landkarte kennt in diesem Bereich",
-	source: "offene Fragen aus analyzr vom",
-	question: "Frage",
-	questionsCount: "Fragen",
-	order: "in der Reihenfolge von „Offene Fragen“ (die mit der größten Wirkung zuerst)",
-	orderByGroup: "je Ansprechpartner in der Reihenfolge von „Offene Fragen“ (die mit der größten Wirkung zuerst)",
-	fromCsv: "aus der CSV: Frage und Begründung stehen zusammen, die Gruppen folgen der Spalte „Ansprechpartner“"
-};
-const CONSENT_CHECKLIST = ["Einverständnis eingeholt: Aufzeichnung oder Mitschrift, Auswertung mit einem KI-Assistenten (Namen vorher ersetzt), Ergebnis in analyzr ohne Namen", "Gesprächspartner nur mit ihrer Rolle notiert, ohne Namen"];
-const CONSENT_WITHOUT = "Ohne Einverständnis zur Aufzeichnung: nur eine Mitschrift. Ohne Einverständnis zur Auswertung mit einem KI-Assistenten: Transkript und Mitschrift nicht unter `transcripts/` ablegen und keinem KI-Assistenten geben; die Antworten dann von Hand in analyzr eintragen.";
-const AFTER_INTERVIEW = "Nach dem Gespräch: Transkript (VTT oder Text) oder Mitschrift im Workspace unter `transcripts/` ablegen, ohne Namen im Dateinamen; die Aufnahme selbst bleibt in Teams, Zoom oder Webex. Solange Namen darin stehen, geht es an keinen KI-Assistenten.";
-const GUIDE_QUOTES = {
-	intro: "Danke, dass du dir die Zeit nimmst. Wir möchten verstehen, wie die Abläufe in deinem Bereich heute tatsächlich laufen, auch dort, wo noch nichts aufgeschrieben ist. Es gibt keine falschen Antworten.",
-	unmodelled: "Welche Abläufe in deinem Bereich haben wir noch nicht angesprochen? Wie beginnen sie, wer ist beteiligt, und wie enden sie?",
-	closing: "Dürfen wir uns melden, wenn beim Zusammenfassen noch etwas offen ist? Wir schicken dir die Zusammenfassung zum Gegenlesen."
-};
-const CONSENT_MARKDOWN = CONSENT_CHECKLIST.map((line) => `- [ ] ${line}`).join("\n");
-const MD_WITHDRAWN = "zurückgenommen";
-const MD_OUTSIDE_MARK = OPEN_QUESTION_ANSWER_ROLE_LABELS["outside-mark"];
-const TECHNICAL_KINDS = [
-	"extractor-loss",
-	"unjudged",
-	"amendment-conflict"
-];
-const quotedList = (labels) => {
-	const q = labels.map((l) => `„${l}“`);
-	return q.length < 2 ? q[0] ?? "" : `${q.slice(0, -1).join(", ")} und ${q.at(-1)}`;
-};
-`${MD_OUTSIDE_MARK}`, quotedList(TECHNICAL_KINDS.map((k) => OPEN_QUESTION_KIND_LABELS[k]));
-//#endregion
-//#region src/interview/guide.ts
-const GUIDE_FORMAT = "analyzr-guide/1";
-const germanDate = (date) => {
-	const [y, m, d] = date.split("-");
-	return `${d}.${m}.${y}`;
-};
-const plural = (n) => `${n} ${n === 1 ? GUIDE_TEXTS.question : GUIDE_TEXTS.questionsCount}`;
-const bullet = (label, value) => `- ${label}: ${value.replace(/\n/g, "\n  ")}`;
-const oneLine = (text) => text.replace(/\s*[\r\n]+\s*/g, " ").trim();
-const quote = (name) => /^„.*“$/.test(name) ? name : `„${name}“`;
-function renderGuide(g) {
-	const count = g.items.length === g.total ? plural(g.items.length) : `${g.items.length === 1 ? "die erste" : `die ersten ${g.items.length}`} von ${plural(g.total)}`;
-	return render(g, escapeMarkdown, {
-		date: germanDate(g.date),
-		count
-	});
-}
-function render(g, escape, head) {
-	const title = g.groups.map((x) => x.label).join("; ");
-	const several = g.groups.length > 1;
-	const order = several && g.input === "md" ? GUIDE_TEXTS.orderByGroup : GUIDE_TEXTS.order;
-	const parts = [
-		escape(g.project.name),
-		`${GUIDE_TEXTS.source} ${head.date}`,
-		`${head.count} ${order}`
-	];
-	if (g.input === "csv") parts.push(GUIDE_TEXTS.fromCsv);
-	const lines = [
-		`# ${GUIDE_TEXTS.title}: ${escape(title)}`,
-		"",
-		parts.join(" · "),
-		"",
-		`## ${GUIDE_TEXTS.before}`,
-		"",
-		CONSENT_MARKDOWN,
-		"",
-		CONSENT_WITHOUT,
-		"",
-		`## ${GUIDE_TEXTS.intro}`,
-		"",
-		`„${GUIDE_QUOTES.intro}“`,
-		"",
-		`## ${GUIDE_TEXTS.questions}`
-	];
-	g.items.forEach((q, i) => {
-		const notes = g.notes?.questions.get(q.id);
-		const meta = [`\`${q.id}\``];
-		if (q.kindLabel !== "") meta.push(escape(q.kindLabel));
-		if (q.modelKeys.length > 0) meta.push(`${q.modelKeys.length === 1 ? GUIDE_TEXTS.model : GUIDE_TEXTS.models} ${q.modelKeys.map((k) => `\`${k}\``).join(", ")}`);
-		lines.push("", `### F${i + 1}. ${escape(oneLine(q.text))}`, "", meta.join(" · "), "");
-		if (q.detail !== null) lines.push(bullet(GUIDE_TEXTS.why, escape(q.detail)));
-		if (q.subjectLabel !== "") lines.push(bullet(GUIDE_TEXTS.concerns, escape(q.subjectLabel)));
-		if (several && q.contact !== "") lines.push(bullet(GUIDE_TEXTS.contact, escape(q.contact)));
-		if (q.context !== null) lines.push(bullet(GUIDE_TEXTS.holdNote, escape(q.context)));
-		if (q.label !== null) lines.push(bullet(GUIDE_TEXTS.hold, escape(q.label)));
-		if (notes?.landscape != null) lines.push(bullet(GUIDE_TEXTS.landscape, escape(notes.landscape)));
-		if (q.latestNote !== null) {
-			const when = q.latestNote.date === null ? "" : ` (${q.latestNote.date})`;
-			lines.push(bullet(`${GUIDE_TEXTS.noted}${when}`, escape(q.latestNote.text)));
-		}
-		if (q.actions.length > 0) {
-			const label = q.actions.length === 1 ? GUIDE_TEXTS.next : GUIDE_TEXTS.nextEither;
-			const quoted = q.actions.map((a) => `„${escape(a)}“`);
-			const choices = quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} ${GUIDE_TEXTS.or} ${quoted.at(-1) ?? ""}`;
-			lines.push(bullet(label, choices));
-		}
-		if (notes !== void 0 && notes.followUps.length > 0) lines.push(`- ${GUIDE_TEXTS.followUps}:`, ...notes.followUps.map((f) => `  - ${escape(f)}`));
-		lines.push(`- ${GUIDE_TEXTS.notes}:`);
-	});
-	const known = g.notes?.known ?? [];
-	lines.push("", `## ${GUIDE_TEXTS.unmodelled}`, "", `„${GUIDE_QUOTES.unmodelled}“`);
-	if (known.length > 0) lines.push("", `${GUIDE_TEXTS.known}: ${known.map((k) => escape(quote(k))).join(", ")}`);
-	lines.push("", `## ${GUIDE_TEXTS.closing}`, "", `„${GUIDE_QUOTES.closing}“`, "", AFTER_INTERVIEW);
-	return `${lines.join("\n")}\n`;
-}
-function guideRecord(g, files) {
-	const slugOf = new Map(g.groups.map((x) => [x.key, x.slug]));
-	const record = {
-		format: GUIDE_FORMAT,
-		project: g.project,
-		date: g.date,
-		address: "du",
-		input: g.input,
-		questionsFile: files.questionsFile,
-		sha256: files.sha256,
-		guide: files.guide,
-		notes: files.notes,
-		groups: g.groups.map((x) => ({
-			slug: x.slug,
-			label: x.label
-		})),
-		total: g.total,
-		max: files.max,
-		questions: g.items.map((q, i) => ({
-			n: i + 1,
-			id: q.id,
-			kind: q.kind,
-			kindLabel: q.kindLabel,
-			text: q.text,
-			detail: q.detail,
-			subjectLabel: q.subjectLabel,
-			contact: q.contact,
-			group: slugOf.get(q.groupLabel) ?? null,
-			modelKeys: q.modelKeys,
-			unlocks: q.unlocks,
-			primaryAction: q.primaryAction,
-			actions: q.actions,
-			latestNote: q.latestNote
-		}))
+function parseOpenQuestionsCsv(text) {
+	const body = text.startsWith("﻿") ? text.slice(1) : text;
+	const unquoted = (/^.*[^\s;,].*$/m.exec(body)?.[0] ?? "").replace(/"[^"]*"/g, "");
+	const separator = [
+		";",
+		",",
+		"	"
+	].reduce((best, s) => unquoted.split(s).length > unquoted.split(best).length ? s : best);
+	const rows = [];
+	const records = [];
+	let record = 0;
+	let row = [];
+	let cell = "";
+	let i = 0;
+	const endCell = () => {
+		row.push(unprotectCell(cell));
+		cell = "";
 	};
-	return `${JSON.stringify(record, null, 2)}\n`;
+	const endRow = () => {
+		endCell();
+		record++;
+		if (row.some((c) => c !== "")) {
+			rows.push(row);
+			records.push(record);
+		}
+		row = [];
+	};
+	while (i < body.length) {
+		const ch = body[i];
+		if (ch === "\"" && cell === "") {
+			let j = i + 1;
+			for (;;) {
+				if (j >= body.length) throw new CsvError(`unterminated quoted field from row ${record + 1}`, "unterminated-quote", record + 1);
+				if (body[j] === "\"") {
+					if (body[j + 1] === "\"") {
+						cell += "\"";
+						j += 2;
+						continue;
+					}
+					break;
+				}
+				cell += body[j];
+				j++;
+			}
+			i = j + 1;
+			const next = body[i];
+			if (next !== void 0 && next !== separator && next !== "\r" && next !== "\n") throw new CsvError(`text after a closing quote in row ${record + 1}`, "text-after-quote", record + 1);
+			continue;
+		}
+		if (ch === separator) {
+			endCell();
+			i++;
+		} else if (ch === "\r" || ch === "\n") {
+			endRow();
+			i += ch === "\r" && body[i + 1] === "\n" ? 2 : 1;
+		} else {
+			cell += ch;
+			i++;
+		}
+	}
+	if (cell !== "" || row.length > 0) endRow();
+	const [header = [], ...rest] = rows;
+	return {
+		header,
+		rows: rest,
+		lines: records.slice(1)
+	};
+}
+//#endregion
+//#region src/interview/answers-csv.ts
+const ANSWER_SHEET_COLUMNS = [
+	"id",
+	"Art",
+	"Frage",
+	"Ansprechpartner",
+	"Antwort"
+];
+const MAX_ANSWER_CHARS = 2e3;
+function normalizeAnswer(text) {
+	return text.replace(/\r\n?/g, "\n").normalize("NFC").trim();
+}
+const quoteCell = (value) => `"${protectCell(value).replaceAll("\"", "\"\"")}"`;
+function questionCell(q) {
+	return `${q.detail === null ? q.text : `${q.text} ${q.detail}`}\n\nBetrifft: ${q.subjectLabel}`;
+}
+function renderAnswersCsv(rows) {
+	return `﻿${[[...ANSWER_SHEET_COLUMNS], ...rows.map(({ question: q, answer }) => [
+		q.id,
+		q.kindLabel,
+		questionCell(q),
+		q.contact,
+		normalizeAnswer(answer)
+	])].map((r) => r.map(quoteCell).join(";")).join("\r\n")}\r\n`;
+}
+const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
+function isModelKey(value) {
+	return value.length <= 200 && MODEL_KEY_RE.test(value);
 }
 //#endregion
 //#region yaml@2.9.1/dist/nodes/identity.js
@@ -6612,6 +6692,1614 @@ function decodeUtf8(bytes) {
 	}
 }
 //#endregion
+//#region src/transcript/refusal.ts
+var Refusal = class extends Error {
+	code;
+	details;
+	constructor(code, message, details = {}) {
+		super(message);
+		this.name = "Refusal";
+		this.code = code;
+		this.details = details;
+	}
+};
+function unexpected(err) {
+	const code = err?.code;
+	const kind = err instanceof Error ? err.name : "error";
+	const shown = typeof code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/u.test(code) ? ` (${code})` : "";
+	return {
+		refused: "failed",
+		message: `unexpected ${/^\w{1,40}$/u.test(kind) ? kind : "error"}${shown}`
+	};
+}
+//#endregion
+//#region src/pinned.ts
+function linkedFolder(segments, index) {
+	const folder = segments.slice(0, index + 1).join("/");
+	return new Refusal("link", `${folder}/ is a symbolic link or no folder: make it a folder of its own`, { folder });
+}
+async function inPinnedFolder(workspace, segments, create, fn, options = {}) {
+	const refuse = options.notAFolder ?? linkedFolder;
+	let home;
+	try {
+		home = process.cwd();
+	} catch {
+		home = path.parse(workspace).root;
+	}
+	try {
+		process.chdir(workspace);
+		for (const [i, s] of segments.entries()) {
+			let stat = lstatSync(s, { throwIfNoEntry: false });
+			if (stat === void 0) {
+				if (!create) return null;
+				try {
+					await mkdir(s, { mode: 448 });
+				} catch (err) {
+					if (err.code !== "EEXIST") throw err;
+				}
+				stat = lstatSync(s, { throwIfNoEntry: false });
+			}
+			if (stat === void 0 || !stat.isDirectory()) throw refuse(segments, i);
+			await options.hook?.({
+				kind: "folder",
+				name: s
+			});
+			try {
+				process.chdir(s);
+			} catch (err) {
+				const code = err.code;
+				if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") throw refuse(segments, i);
+				if (code === "EACCES" || code === "EPERM") {
+					const denied = options.denied?.(code);
+					if (denied != null) throw denied;
+				}
+				throw err;
+			}
+			const here = statSync(".");
+			if (here.dev !== stat.dev || here.ino !== stat.ino) throw refuse(segments, i);
+		}
+		return await fn();
+	} finally {
+		process.chdir(home);
+	}
+}
+async function readPinned(name, max, what, options = {}) {
+	await options.hook?.({
+		kind: "open",
+		name
+	});
+	let handle;
+	try {
+		handle = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	} catch (err) {
+		const code = err.code;
+		if (code === "ELOOP" || code === "EMLINK") throw new Refusal("link", `${what} is a symbolic link: name the file itself`);
+		if (code === "ENOENT") throw new Refusal("not-found", `${what} does not exist`);
+		if (code === "EACCES" || code === "EPERM") {
+			const denied = options.denied?.(code);
+			if (denied != null) throw denied;
+		}
+		throw new Refusal("read-failed", `${what} could not be opened (${code ?? "error"})`);
+	}
+	try {
+		const info = await handle.stat();
+		if (!info.isFile() || info.nlink > 1) throw new Refusal("link", `${what} is a hard link or no regular file: name a file of its own`);
+		options.check?.(info);
+		if (info.size > max) throw new Refusal("too-large", `${what} has ${info.size} bytes; at most ${max} are read`, { bytes: info.size });
+		const chunks = [];
+		let length = 0;
+		for (;;) {
+			const chunk = new Uint8Array(65536);
+			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+			if (bytesRead === 0) break;
+			chunks.push(chunk.subarray(0, bytesRead));
+			length += bytesRead;
+			if (length > max) throw new Refusal("too-large", `${what} has more than ${max} bytes`, { bytes: length });
+		}
+		const bytes = new Uint8Array(length);
+		let at = 0;
+		for (const c of chunks) {
+			bytes.set(c, at);
+			at += c.length;
+		}
+		return {
+			bytes,
+			sha256: createHash("sha256").update(bytes).digest("hex")
+		};
+	} finally {
+		await handle.close();
+	}
+}
+async function readPinnedFile(workspace, folder, name, max, what, options = {}) {
+	const read = await inPinnedFolder(workspace, folder, false, () => readPinned(name, max, what, options), options);
+	if (read === null) throw new Refusal("not-found", `${what} does not exist`);
+	return read;
+}
+const notOwnFile = (what) => new Refusal("link", `${what} is a symbolic link, a hard link or no regular file`);
+function assertWritableHere(name, what) {
+	const existing = lstatSync(name, { throwIfNoEntry: false });
+	if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw notOwnFile(what);
+}
+async function writeHere(name, content, mode, what, hook) {
+	const existing = lstatSync(name, { throwIfNoEntry: false });
+	if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw notOwnFile(what);
+	if (existing !== void 0 && mode === "new") throw new Refusal("exists", `${what} exists already: it is never overwritten`);
+	await hook?.({
+		kind: "open",
+		name
+	});
+	const flags = constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | (existing === void 0 ? constants.O_CREAT | constants.O_EXCL : 0);
+	let handle;
+	try {
+		handle = await open(name, flags, 384);
+	} catch (err) {
+		const code = err.code;
+		if (code === "EEXIST") throw new Refusal("exists", `${what} appeared meanwhile: run again`);
+		if (code === "ELOOP") throw new Refusal("link", `${what} is a symbolic link`);
+		throw new Refusal("write-failed", `${what} could not be written (${code ?? "error"})`);
+	}
+	try {
+		if (existing !== void 0) {
+			const info = await handle.stat();
+			if (!info.isFile() || info.nlink !== 1 || info.dev !== existing.dev || info.ino !== existing.ino) throw notOwnFile(what);
+			await handle.truncate(0);
+		}
+		await handle.writeFile(content, "utf8");
+	} finally {
+		await handle.close();
+	}
+}
+function lexicalBelow(workspace, input) {
+	let ws;
+	try {
+		ws = statSync(workspace, { bigint: true });
+	} catch {
+		return null;
+	}
+	const absolute = path.resolve(input);
+	const { root } = path.parse(absolute);
+	for (let end = root.length;;) {
+		let here;
+		try {
+			here = statSync(absolute.slice(0, end), { bigint: true });
+		} catch {
+			return null;
+		}
+		if (here.dev === ws.dev && here.ino === ws.ino) return absolute.slice(end).split(path.sep).filter((p) => p !== "");
+		if (end >= absolute.length) return null;
+		const sep = absolute.indexOf(path.sep, end === root.length ? end : end + 1);
+		end = sep === -1 ? absolute.length : sep;
+	}
+}
+const SCAN_FORMAT = "analyzr-scan/1";
+const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
+const SEGMENT_ID = /^T[1-9]\d{0,4}$/u;
+const isOwnSourceId = (id) => OWN_SOURCE_ID.test(id) && id.length <= 40;
+const TOKENS = {
+	email: "[E-Mail]",
+	phone: "[Telefon]",
+	iban: "[IBAN]",
+	number: "[Nummer]",
+	address: "[Adresse]",
+	literal: "[geschwärzt]",
+	person: "[Person]",
+	omitted: "[ausgelassen]"
+};
+const ANALYZR_INTERVIEW_VERSION = "0.2.0";
+const TRANSCRIPT_PREP_VERSION = "0.2.0";
+//#endregion
+//#region src/scan-record.ts
+const SCAN_RECORD_NAME = /^[0-9a-f]{12}\.scan\.json$/u;
+const ROLES_HMAC = /^[0-9a-f]{64}$/u;
+const SHA256 = /^[0-9a-f]{64}$/u;
+function scanRecordOf(files, roles) {
+	const content = `${JSON.stringify({
+		format: SCAN_FORMAT,
+		prepVersion: TRANSCRIPT_PREP_VERSION,
+		roles,
+		files: files.map((f) => ({
+			path: f.path,
+			sha256: f.sha256
+		}))
+	}, null, 2)}\n`;
+	return {
+		name: `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.scan.json`,
+		content
+	};
+}
+const isRecord$4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function readScanRecord(name, bytes) {
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	if (`${sha256.slice(0, 12)}.scan.json` !== name) return null;
+	const text = decodeUtf8(bytes);
+	if (text === null) return null;
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!isRecord$4(value) || value["format"] !== "analyzr-scan/1" || value["prepVersion"] !== "0.2.0" || typeof value["roles"] !== "string" || !ROLES_HMAC.test(value["roles"]) || !Array.isArray(value["files"])) return null;
+	const files = [];
+	for (const f of value["files"]) {
+		if (!isRecord$4(f) || typeof f["path"] !== "string" || typeof f["sha256"] !== "string" || !SHA256.test(f["sha256"])) return null;
+		files.push({
+			path: f["path"],
+			sha256: f["sha256"]
+		});
+	}
+	const canonical = scanRecordOf(files, value["roles"]).content;
+	return createHash("sha256").update(canonical, "utf8").digest("hex") === sha256 ? {
+		roles: value["roles"],
+		files
+	} : null;
+}
+//#endregion
+//#region src/interview/sources.ts
+const INTERVIEWS = "interviews";
+const SCANS = "scans";
+const MAX_PREP_BYTES = 1048576;
+const MAX_TRANSCRIPT_BYTES = 67108864;
+const MAX_SCAN_RECORD_BYTES = 1048576;
+const MAX_SCAN_RECORDS = 1e4;
+const MAX_SOURCES = 1e3;
+const CITATION = /^src:([^#\s]{1,64})#([^#\s]{1,8})$/u;
+function parseCitation(text) {
+	if (typeof text !== "string") return null;
+	const m = CITATION.exec(text);
+	const [sourceId = "", segment = ""] = m === null ? [] : [m[1], m[2]];
+	if (!isOwnSourceId(sourceId) || !SEGMENT_ID.test(segment)) return null;
+	return {
+		sourceId,
+		segment
+	};
+}
+const citationText = (c) => `src:${c.sourceId}#${c.segment}`;
+const isRecord$3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function jsonOf(bytes) {
+	const text = decodeUtf8(bytes);
+	if (text === null) return void 0;
+	try {
+		return JSON.parse(text);
+	} catch {
+		return;
+	}
+}
+const folderOf = (sourceId) => `${INTERVIEWS}/${sourceId}/`;
+const unknownSource = (sourceId) => new Refusal("unknown-source", `${folderOf(sourceId)} holds no prepared transcript: prepare the transcript with transcript-prep.mjs prep first`, { sourceId });
+const invalidSource = (sourceId) => new Refusal("source-invalid", `${folderOf(sourceId)} holds no prepared transcript transcript-prep.mjs wrote (prep.json and transcript.json): prepare it again`, { sourceId });
+async function readFiles(sourceId) {
+	const one = async (name, max) => {
+		try {
+			return await readPinned(name, max, `${folderOf(sourceId)}${name}`);
+		} catch (err) {
+			if (err instanceof Refusal && err.code === "not-found") return null;
+			throw err;
+		}
+	};
+	return {
+		prep: await one("prep.json", MAX_PREP_BYTES),
+		transcript: await one("transcript.json", MAX_TRANSCRIPT_BYTES)
+	};
+}
+function preparedOf(sourceId, prep, transcript) {
+	const counts = jsonOf(prep.bytes);
+	const value = jsonOf(transcript.bytes);
+	if (!isRecord$3(counts) || !isRecord$3(value) || counts["format"] !== "analyzr-transcript-prep/1" || counts["sourceId"] !== sourceId || value["format"] !== "analyzr-transcript/1" || value["sourceId"] !== sourceId || !Array.isArray(value["segments"]) || !Array.isArray(value["tokens"]) || counts["segments"] !== value["segments"].length) throw invalidSource(sourceId);
+	const segments = new Map();
+	for (const [i, s] of value["segments"].entries()) {
+		if (!isRecord$3(s) || s["id"] !== `T${i + 1}` || typeof s["text"] !== "string" || s["omitted"] !== void 0 && s["omitted"] !== true) throw invalidSource(sourceId);
+		segments.set(s["id"], {
+			id: s["id"],
+			omitted: s["omitted"] === true,
+			text: s["text"]
+		});
+	}
+	const tokens = value["tokens"];
+	if (!tokens.every((t) => typeof t === "string")) throw invalidSource(sourceId);
+	return {
+		sourceId,
+		segments,
+		tokens
+	};
+}
+async function readPrepared(workspace, sourceId) {
+	if (!isOwnSourceId(sourceId)) throw unknownSource(sourceId);
+	const files = await inPinnedFolder(workspace, [INTERVIEWS, sourceId], false, () => readFiles(sourceId));
+	if (files === null || files.prep === null && files.transcript === null) throw unknownSource(sourceId);
+	if (files.prep === null || files.transcript === null) throw invalidSource(sourceId);
+	return preparedOf(sourceId, files.prep, files.transcript);
+}
+async function entriesOf(workspace, folder) {
+	const entries = await inPinnedFolder(workspace, folder, false, () => readdir(".", { withFileTypes: true }));
+	return entries === null ? null : entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+async function preparedSourceIds(workspace) {
+	const ids = (await entriesOf(workspace, ["interviews"]) ?? []).map((e) => e.name).filter(isOwnSourceId);
+	if (ids.length > 1e3) throw new Refusal("too-large", `more than ${MAX_SOURCES} prepared transcripts below interviews/`);
+	return ids;
+}
+async function eachPreparedSource(workspace, visit, first = new Set()) {
+	const all = await preparedSourceIds(workspace);
+	const ids = [...all.filter((id) => first.has(id)), ...all.filter((id) => !first.has(id))];
+	let n = 0;
+	for (const id of ids) {
+		let source;
+		try {
+			source = await readPrepared(workspace, id);
+		} catch (err) {
+			if (err instanceof Refusal && err.code === "unknown-source") continue;
+			throw err;
+		}
+		visit(source);
+		n++;
+	}
+	return n;
+}
+const scannedKey = (file, sha256) => `${file}\u0000${sha256}`;
+async function scannedFiles(workspace) {
+	const out = new Set();
+	await eachScanRecord(workspace, (files) => {
+		for (const f of files) out.add(scannedKey(f.path, f.sha256));
+	});
+	return out;
+}
+async function scannedTogether(workspace, files) {
+	let found = false;
+	await eachScanRecord(workspace, (listed) => {
+		if (found) return;
+		const keys = new Set(listed.map((f) => scannedKey(f.path, f.sha256)));
+		found = files.every((f) => keys.has(scannedKey(f.path, f.sha256)));
+	});
+	return found;
+}
+async function eachScanRecord(workspace, each) {
+	await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
+		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name)).map((e) => e.name).sort();
+		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
+		for (const name of names) {
+			let read;
+			try {
+				read = await readPinned(name, MAX_SCAN_RECORD_BYTES, `${INTERVIEWS}/${SCANS}/${name}`);
+			} catch (err) {
+				if (err instanceof Refusal) continue;
+				throw err;
+			}
+			each(readScanRecord(name, read.bytes)?.files ?? []);
+		}
+	});
+}
+async function scannedFor(workspace, file, sha256) {
+	return (await scannedFiles(workspace)).has(scannedKey(file, sha256));
+}
+const sha256Of = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+//#endregion
+//#region src/interview/facts.ts
+const FACTS_FORMAT = "analyzr-interview-facts/1";
+const MAX_FACTS_BYTES = 1048576;
+const FACTS_LIMITS = {
+	processes: 50,
+	entries: 100,
+	answers: 1e3,
+	sources: 50,
+	cites: 20,
+	textChars: 500,
+	nameChars: 200,
+	roleChars: 80
+};
+const QUESTION_ID$1 = /^q-[0-9a-f]{16}$/u;
+const GUIDE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u;
+const DATE$2 = /^(\d{4})-(\d{2})-(\d{2})$/u;
+const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function isDate(date) {
+	const m = DATE$2.exec(date);
+	if (m === null) return false;
+	const [year, month, day] = [
+		Number(m[1]),
+		Number(m[2]),
+		Number(m[3])
+	];
+	const days = [
+		31,
+		year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28,
+		31,
+		30,
+		31,
+		30,
+		31,
+		31,
+		30,
+		31,
+		30,
+		31
+	][month - 1] ?? 0;
+	return day >= 1 && day <= days;
+}
+function isLandscapeRef(value) {
+	const hash = value.indexOf("#");
+	if (hash < 0) return isModelKey(value);
+	return isModelKey(value.slice(0, hash)) && /^[A-Za-z0-9_.:-]{1,200}$/u.test(value.slice(hash + 1));
+}
+const KEYS = {
+	top: [
+		"format",
+		"date",
+		"interviewee",
+		"guide",
+		"sources",
+		"processes",
+		"answers"
+	],
+	process: [
+		"name",
+		"trigger",
+		"steps",
+		"outcomes",
+		"handovers",
+		"systems",
+		"open",
+		"contradictions"
+	],
+	statement: ["text", "cites"],
+	step: [
+		"text",
+		"role",
+		"cites"
+	],
+	handover: [
+		"from",
+		"to",
+		"text",
+		"cites"
+	],
+	system: ["name", "cites"],
+	contradiction: [
+		"text",
+		"landscape",
+		"cites"
+	],
+	answer: [
+		"id",
+		"text",
+		"cites"
+	]
+};
+function readFacts(text) {
+	const parsed = parseStrictYaml(text, {
+		maxBytes: MAX_FACTS_BYTES,
+		tooLarge: (bytes) => ({
+			path: "",
+			code: "facts-too-large",
+			message: `${bytes} bytes; a facts file holds at most ${MAX_FACTS_BYTES}`
+		}),
+		multipleDocs: "more than one YAML document: write the facts as one document",
+		parserMessages: false
+	});
+	if (parsed.errors.length > 0) return {
+		facts: null,
+		errors: parsed.errors
+	};
+	const errors = [];
+	const error = (path, code, message) => {
+		errors.push({
+			path,
+			code,
+			message
+		});
+	};
+	const value = parsed.value;
+	if (!isRecord$2(value)) {
+		error("", "facts-format", `not a mapping: start with "format: ${FACTS_FORMAT}"`);
+		return {
+			facts: null,
+			errors
+		};
+	}
+	const onlyKeys = (entry, path, known) => {
+		if (Object.keys(entry).some((k) => !known.includes(k))) error(path, "facts-key", `holds an unknown key: here the keys are ${known.join(", ")}`);
+	};
+	const textAt = (v, path, max) => {
+		if (typeof v !== "string") {
+			error(path, "facts-type", "must be a text");
+			return null;
+		}
+		const trimmed = v.trim();
+		if (trimmed.length > 4 * max) {
+			error(path, "facts-too-long", `at most ${max} characters`);
+			return null;
+		}
+		const closed = closedText(trimmed);
+		if (closed.text === null) error(path, "character", characterMessage(closed.outside));
+		else if (closed.text === "") error(path, "facts-empty", "must not be empty");
+		else if ([...closed.text].length > max) error(path, "facts-too-long", `at most ${max} characters`);
+		else return closed.text;
+		return null;
+	};
+	const listAt = (v, path, max, required) => {
+		if (v === void 0 || v === null) {
+			if (required) error(path, "facts-missing", "is required");
+			return required ? null : [];
+		}
+		if (!Array.isArray(v)) {
+			error(path, "facts-type", "must be a list");
+			return null;
+		}
+		if (v.length > max) {
+			error(path, "facts-too-many", `at most ${max} entries`);
+			return null;
+		}
+		return v;
+	};
+	const citesAt = (v, path) => {
+		const list = listAt(v, path, FACTS_LIMITS.cites, true);
+		if (list === null) return [];
+		if (list.length === 0) error(path, "facts-empty", "cites at least one segment");
+		const out = [];
+		list.forEach((c, i) => {
+			const citation = parseCitation(c);
+			if (citation === null) error(`${path}[${i}]`, "citation-invalid", "is no citation src:<sourceId>#T<n> (a source id prep printed, a segment T1…)");
+			else if (out.some((o) => o.sourceId === citation.sourceId && o.segment === citation.segment)) error(`${path}[${i}]`, "facts-duplicate", "cites the same segment twice");
+			else out.push(citation);
+		});
+		return out;
+	};
+	const entryAt = (v, path, keys) => {
+		if (!isRecord$2(v)) {
+			error(path, "facts-type", `must be a mapping with ${keys.join(", ")}`);
+			return null;
+		}
+		onlyKeys(v, path, keys);
+		return v;
+	};
+	onlyKeys(value, "", KEYS.top);
+	if (value["format"] !== "analyzr-interview-facts/1") error("format", "facts-format", `must be ${FACTS_FORMAT}`);
+	let date = "";
+	if (typeof value["date"] !== "string" || !isDate(value["date"])) error("date", "facts-date", "is the conversation's day, YYYY-MM-DD");
+	else date = value["date"];
+	const interviewee = textAt(value["interviewee"], "interviewee", FACTS_LIMITS.roleChars) ?? "";
+	let guide = null;
+	if (value["guide"] !== void 0 && value["guide"] !== null) {
+		if (typeof value["guide"] !== "string" || !GUIDE_NAME.test(value["guide"])) error("guide", "facts-guide", "names the guide's record interviews/guides/<guide>.guide.json by <guide> alone");
+		else guide = value["guide"];
+	}
+	const sources = [];
+	const sourceList = listAt(value["sources"], "sources", FACTS_LIMITS.sources, true);
+	if (sourceList !== null && sourceList.length === 0) error("sources", "facts-empty", "lists every source the facts cite");
+	sourceList?.forEach((s, i) => {
+		const citation = typeof s === "string" ? parseCitation(`src:${s}#T1`) : null;
+		if (citation === null) error(`sources[${i}]`, "source-id-invalid", "is no source id prep printed (src-…)");
+		else if (sources.includes(citation.sourceId)) error(`sources[${i}]`, "facts-duplicate", "lists a source twice");
+		else sources.push(citation.sourceId);
+	});
+	const statementAt = (v, path) => {
+		const e = entryAt(v, path, KEYS.statement);
+		if (e === null) return null;
+		const text = textAt(e["text"], `${path}.text`, FACTS_LIMITS.textChars);
+		const cites = citesAt(e["cites"], `${path}.cites`);
+		return text === null ? null : {
+			path,
+			text,
+			cites
+		};
+	};
+	const listOf = (v, path, read) => {
+		return (listAt(v, path, FACTS_LIMITS.entries, false) ?? []).flatMap((entry, i) => read(entry, `${path}[${i}]`) ?? []);
+	};
+	const processes = [];
+	listAt(value["processes"], "processes", FACTS_LIMITS.processes, false)?.forEach((p, i) => {
+		const path = `processes[${i}]`;
+		const e = entryAt(p, path, KEYS.process);
+		if (e === null) return;
+		const name = textAt(e["name"], `${path}.name`, FACTS_LIMITS.nameChars);
+		if (name !== null && processes.some((x) => x.name === name)) error(`${path}.name`, "facts-duplicate", "names a process a second time: one entry per process");
+		const steps = listOf(e["steps"], `${path}.steps`, (v, at) => {
+			const s = entryAt(v, at, KEYS.step);
+			if (s === null) return null;
+			const text = textAt(s["text"], `${at}.text`, FACTS_LIMITS.textChars);
+			const role = textAt(s["role"], `${at}.role`, FACTS_LIMITS.roleChars);
+			const cites = citesAt(s["cites"], `${at}.cites`);
+			return text === null || role === null ? null : {
+				path: at,
+				text,
+				role,
+				cites
+			};
+		});
+		const handovers = listOf(e["handovers"], `${path}.handovers`, (v, at) => {
+			const h = entryAt(v, at, KEYS.handover);
+			if (h === null) return null;
+			const from = textAt(h["from"], `${at}.from`, FACTS_LIMITS.roleChars);
+			const to = textAt(h["to"], `${at}.to`, FACTS_LIMITS.roleChars);
+			const text = textAt(h["text"], `${at}.text`, FACTS_LIMITS.textChars);
+			const cites = citesAt(h["cites"], `${at}.cites`);
+			return from === null || to === null || text === null ? null : {
+				path: at,
+				from,
+				to,
+				text,
+				cites
+			};
+		});
+		const systems = listOf(e["systems"], `${path}.systems`, (v, at) => {
+			const s = entryAt(v, at, KEYS.system);
+			if (s === null) return null;
+			const sname = textAt(s["name"], `${at}.name`, FACTS_LIMITS.nameChars);
+			const cites = citesAt(s["cites"], `${at}.cites`);
+			return sname === null ? null : {
+				path: at,
+				name: sname,
+				cites
+			};
+		});
+		const contradictions = listOf(e["contradictions"], `${path}.contradictions`, (v, at) => {
+			const c = entryAt(v, at, KEYS.contradiction);
+			if (c === null) return null;
+			const text = textAt(c["text"], `${at}.text`, FACTS_LIMITS.textChars);
+			const landscape = c["landscape"];
+			if (typeof landscape !== "string" || !isLandscapeRef(landscape)) error(`${at}.landscape`, "facts-landscape", "names the model analyzr-lesen returned: its key (lager/wareneingang) or ref (<key>#<id>)");
+			const cites = citesAt(c["cites"], `${at}.cites`);
+			return text === null || typeof landscape !== "string" ? null : {
+				path: at,
+				text,
+				landscape,
+				cites
+			};
+		});
+		const entry = {
+			path,
+			name: name ?? "",
+			trigger: listOf(e["trigger"], `${path}.trigger`, statementAt),
+			steps,
+			outcomes: listOf(e["outcomes"], `${path}.outcomes`, statementAt),
+			handovers,
+			systems,
+			open: listOf(e["open"], `${path}.open`, statementAt),
+			contradictions
+		};
+		processes.push(entry);
+	});
+	const answers = [];
+	const answerList = listAt(value["answers"], "answers", FACTS_LIMITS.answers, false) ?? [];
+	answerList.forEach((a, i) => {
+		const path = `answers[${i}]`;
+		const e = entryAt(a, path, KEYS.answer);
+		if (e === null) return;
+		const id = e["id"];
+		if (typeof id !== "string" || !QUESTION_ID$1.test(id)) error(`${path}.id`, "facts-question-id", "is a question id of the guide's record (q-…)");
+		else if (answers.some((x) => x.id === id)) error(`${path}.id`, "facts-duplicate", "answers a question a second time: one answer per id");
+		let text = null;
+		const tooLong = () => error(`${path}.text`, "answer-too-long", `at most ${MAX_ANSWER_CHARS} characters, as analyzr takes an answer`);
+		if (typeof e["text"] !== "string") error(`${path}.text`, "facts-type", "must be a text");
+		else if (e["text"].trim().length > 8e3) tooLong();
+		else {
+			const closed = closedText(e["text"].trim());
+			if (closed.text === null) error(`${path}.text`, "character", characterMessage(closed.outside));
+			else if (closed.text === "") error(`${path}.text`, "facts-empty", "must not be empty");
+			else if (closed.text.length > 2e3) tooLong();
+			else text = closed.text;
+		}
+		const cites = citesAt(e["cites"], `${path}.cites`);
+		if (typeof id === "string" && QUESTION_ID$1.test(id) && text !== null) answers.push({
+			path,
+			id,
+			text,
+			cites
+		});
+	});
+	if (answerList.length > 0 && (value["guide"] === void 0 || value["guide"] === null)) error("answers", "answers-without-guide", "answers questions of a guide: name its record as guide (the CSV maps every answer back by the guide's ids)");
+	if (processes.length === 0 && answerList.length === 0) error("", "facts-empty", "holds no process and no answer");
+	if (errors.length > 0) return {
+		facts: null,
+		errors
+	};
+	return {
+		facts: {
+			date,
+			interviewee,
+			guide,
+			sources,
+			processes,
+			answers
+		},
+		errors
+	};
+}
+function citationsOf(facts) {
+	const out = [];
+	const add = (entry) => entry.cites.forEach((citation, i) => out.push({
+		path: `${entry.path}.cites[${i}]`,
+		citation
+	}));
+	for (const p of facts.processes) {
+		for (const list of [
+			p.trigger,
+			p.steps,
+			p.outcomes,
+			p.handovers,
+			p.systems,
+			p.open
+		]) list.forEach(add);
+		p.contradictions.forEach(add);
+	}
+	facts.answers.forEach(add);
+	return out;
+}
+function textsOf(facts) {
+	const out = [{
+		path: "interviewee",
+		text: facts.interviewee
+	}];
+	for (const p of facts.processes) {
+		out.push({
+			path: `${p.path}.name`,
+			text: p.name
+		});
+		for (const s of [
+			...p.trigger,
+			...p.outcomes,
+			...p.open
+		]) out.push({
+			path: `${s.path}.text`,
+			text: s.text
+		});
+		for (const s of p.steps) out.push({
+			path: `${s.path}.role`,
+			text: s.role
+		}, {
+			path: `${s.path}.text`,
+			text: s.text
+		});
+		for (const h of p.handovers) out.push({
+			path: `${h.path}.from`,
+			text: h.from
+		}, {
+			path: `${h.path}.to`,
+			text: h.to
+		}, {
+			path: `${h.path}.text`,
+			text: h.text
+		});
+		for (const s of p.systems) out.push({
+			path: `${s.path}.name`,
+			text: s.name
+		});
+		for (const c of p.contradictions) out.push({
+			path: `${c.path}.text`,
+			text: c.text
+		});
+	}
+	for (const a of facts.answers) out.push({
+		path: `${a.path}.text`,
+		text: a.text
+	});
+	return out;
+}
+function statementCount(facts) {
+	return facts.processes.reduce((n, p) => n + p.trigger.length + p.steps.length + p.outcomes.length + p.handovers.length + p.systems.length + p.open.length + p.contradictions.length, 0);
+}
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/open-question-labels.ts
+const OPEN_QUESTION_KIND_LABELS = {
+	"call-target-unknown": "Aufrufziel unbekannt",
+	"call-target-dynamic": "Ziel wird erst beim Ausführen bestimmt",
+	"duplicate-process-id": "Prozess-ID mehrfach vergeben",
+	"message-partner-missing": "Partner der Nachricht fehlt",
+	held: "Vorgemerkt",
+	"agent-question": "Frage eines Agenten",
+	"placement-unsure": "Einordnung unsicher",
+	"process-without-step": "Prozess ohne Schritt",
+	"step-without-process": "Schritt ohne Prozess",
+	"unresolved-link": "Link nicht auflösbar",
+	"external-partner": "Externer Partner?",
+	"summary-note": "Zusammenfassung eines Agenten",
+	unjudged: "Paare ohne Urteil",
+	"black-box-partner": "Pool ohne Prozess",
+	"unlabelled-boundary": "Start oder Ende ohne Namen",
+	"message-without-name": "Nachricht ohne Namen",
+	"undocumented-process": "Prozess ohne Dokumentation",
+	"isolated-process": "Prozess ohne Verbindung",
+	"descriptive-model": "Beschreibendes Modell",
+	"amendment-conflict": "Ergänzung nicht mehr anwendbar",
+	"extractor-loss": "Elemente beim Import verloren"
+};
+const INFORMATIONAL_OPEN_QUESTION_KINDS = ["summary-note", "descriptive-model"];
+function isInformationalKind(kind) {
+	return INFORMATIONAL_OPEN_QUESTION_KINDS.includes(kind);
+}
+const OPEN_QUESTION_ANSWER_ROLE_LABELS = {
+	note: "Notiz",
+	"outside-mark": "Liegt außerhalb der Landschaft"
+};
+const HOLD_ANSWER_LABEL = "Antwort";
+const VERBATIM_OPEN_QUESTION_SOURCES = [
+	"hold",
+	"agent-question",
+	"unsure",
+	"no-link",
+	"summary"
+];
+function isVerbatimSource(source) {
+	return VERBATIM_OPEN_QUESTION_SOURCES.includes(source);
+}
+const AGENT_WORDS = "Laut Agent";
+//#endregion
+//#region src/interview/server-rules.ts
+function ownersText(owners) {
+	return `${owners.length === 1 ? "Organisationseinheit" : "Organisationseinheiten"} ${owners.join(", ")}`;
+}
+function contactText(askWho) {
+	return [...new Set([...askWho.stepOwners, ...askWho.lanes])].join(", ");
+}
+function askWhoGroup(askWho) {
+	if (askWho.stepOwners.length > 0) return ownersText(askWho.stepOwners);
+	if (askWho.lanes.length > 0) return `Lanes ${askWho.lanes.join(", ")}`;
+	return null;
+}
+function detailText(q) {
+	if (q.detail === null) return null;
+	return isVerbatimSource(q.source) ? `${AGENT_WORDS}: ${q.detail}` : q.detail;
+}
+const DATE$1 = new Intl.DateTimeFormat("de-DE", {
+	timeZone: "Europe/Berlin",
+	day: "2-digit",
+	month: "2-digit",
+	year: "numeric"
+});
+function formatDateDe(at) {
+	return DATE$1.format(typeof at === "string" ? new Date(at) : at);
+}
+function escapeMarkdown(text) {
+	return text.split(/\r\n|\r|\n/).map((line) => line.replace(/[\\`*[\]<|~]/g, (ch) => `\\${ch}`).replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_").replace(/&(?=#?[A-Za-z0-9]+;)/g, "\\&").replace(/:(?=\/\/)/g, "\\:").replace(/(?<![\p{L}\p{N}])(www)\./giu, "$1\\.").replace(/(?<=[\p{L}\p{N}._%+-])@(?=[\p{L}\p{N}])/gu, "\\@").replace(/^(\s*)([#>+=-])/, "$1\\$2").replace(/^(\s*\d+)([.)])/, "$1\\$2")).join("  \n");
+}
+function slug(text) {
+	return text.replace(/[äÄ]/g, "ae").replace(/[öÖ]/g, "oe").replace(/[üÜ]/g, "ue").replace(/ß/g, "ss").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+const ESCAPED = /\\([\\`*[\]<|~_&:.@#>+=\-)])/g;
+function unescapeMarkdown(lines) {
+	return lines.map((line, i) => i < lines.length - 1 && line.endsWith("  ") ? line.slice(0, -2) : line).join("\n").replace(ESCAPED, "$1");
+}
+//#endregion
+//#region src/interview/texts.ts
+const GUIDE_TEXTS = {
+	title: "Interviewleitfaden",
+	before: "Vor dem Gespräch",
+	intro: "Einstieg",
+	questions: "Fragen",
+	unmodelled: "Abläufe ohne Modell",
+	closing: "Abschluss",
+	why: "Warum wir fragen",
+	concerns: "Betrifft",
+	holdNote: "Notiz zur Vormerkung",
+	hold: "Vormerkung",
+	landscape: "Was die Landkarte schon sagt",
+	noted: "Bisher notiert",
+	next: "In „Offene Fragen“ danach",
+	nextEither: "In „Offene Fragen“ danach, je nach Antwort",
+	or: "oder",
+	contact: "Ansprechpartner",
+	followUps: "Nachfragen",
+	notes: "Notizen",
+	model: "Modell",
+	models: "Modelle",
+	known: "Die Landkarte kennt in diesem Bereich",
+	source: "offene Fragen aus analyzr vom",
+	question: "Frage",
+	questionsCount: "Fragen",
+	order: "in der Reihenfolge von „Offene Fragen“ (die mit der größten Wirkung zuerst)",
+	orderByGroup: "je Ansprechpartner in der Reihenfolge von „Offene Fragen“ (die mit der größten Wirkung zuerst)",
+	fromCsv: "aus der CSV: Frage und Begründung stehen zusammen, die Gruppen folgen der Spalte „Ansprechpartner“"
+};
+const CONSENT_CHECKLIST = ["Einverständnis eingeholt: Aufzeichnung oder Mitschrift, Auswertung mit einem KI-Assistenten (Namen vorher ersetzt), Ergebnis in analyzr ohne Namen", "Gesprächspartner nur mit ihrer Rolle notiert, ohne Namen"];
+const CONSENT_WITHOUT = "Ohne Einverständnis zur Aufzeichnung: nur eine Mitschrift. Ohne Einverständnis zur Auswertung mit einem KI-Assistenten: Transkript und Mitschrift nicht unter `transcripts/` ablegen und keinem KI-Assistenten geben; die Antworten dann von Hand in analyzr eintragen.";
+const AFTER_INTERVIEW = "Nach dem Gespräch: Transkript (VTT oder Text) oder Mitschrift im Workspace unter `transcripts/` ablegen, ohne Namen im Dateinamen; die Aufnahme selbst bleibt in Teams, Zoom oder Webex. Solange Namen darin stehen, geht es an keinen KI-Assistenten.";
+const GUIDE_QUOTES = {
+	intro: "Danke, dass du dir die Zeit nimmst. Wir möchten verstehen, wie die Abläufe in deinem Bereich heute tatsächlich laufen, auch dort, wo noch nichts aufgeschrieben ist. Es gibt keine falschen Antworten.",
+	unmodelled: "Welche Abläufe in deinem Bereich haben wir noch nicht angesprochen? Wie beginnen sie, wer ist beteiligt, und wie enden sie?",
+	closing: "Dürfen wir uns melden, wenn beim Zusammenfassen noch etwas offen ist? Wir schicken dir die Zusammenfassung zum Gegenlesen."
+};
+const SHEET_TEXTS = {
+	title: "Zusammenfassung zum Gegenlesen",
+	conversation: "Gespräch vom",
+	role: "Rolle",
+	intro: "Das haben wir aus unserem Gespräch mitgenommen, mit Rollen statt Namen. Bitte lies es durch: Stimmt alles so? Fehlt etwas, oder haben wir etwas falsch verstanden? Schreib deine Korrekturen einfach dazu.",
+	trigger: "Auslöser",
+	steps: "Schritte",
+	outcomes: "Ergebnisse",
+	handovers: "Übergaben",
+	to: "an",
+	systems: "Systeme",
+	open: "Offene Punkte",
+	answers: "Deine Antworten auf unsere Fragen"
+};
+const CONSENT_MARKDOWN = CONSENT_CHECKLIST.map((line) => `- [ ] ${line}`).join("\n");
+const MD_WITHDRAWN = "zurückgenommen";
+const MD_OUTSIDE_MARK = OPEN_QUESTION_ANSWER_ROLE_LABELS["outside-mark"];
+const TECHNICAL_KINDS = [
+	"extractor-loss",
+	"unjudged",
+	"amendment-conflict"
+];
+const quotedList = (labels) => {
+	const q = labels.map((l) => `„${l}“`);
+	return q.length < 2 ? q[0] ?? "" : `${q.slice(0, -1).join(", ")} und ${q.at(-1)}`;
+};
+`${MD_OUTSIDE_MARK}`, quotedList(TECHNICAL_KINDS.map((k) => OPEN_QUESTION_KIND_LABELS[k])), `${SHEET_TEXTS.title}`;
+//#endregion
+//#region src/interview/guide-record.ts
+const GUIDE_FORMAT = "analyzr-guide/1";
+const QUESTION_FIELDS = [
+	"kindLabel",
+	"text",
+	"detail",
+	"subjectLabel",
+	"contact"
+];
+const isRecordValue = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const GUIDE_RECORD_LIMITS = {
+	questions: 9999,
+	textChars: 2e4
+};
+function readGuideRecord(text) {
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!isRecordValue(value) || value["format"] !== "analyzr-guide/1") return null;
+	const project = value["project"];
+	if (!isRecordValue(project) || typeof project["key"] !== "string" || typeof project["name"] !== "string" || !Array.isArray(value["questions"])) return null;
+	const listed = value["questions"];
+	if (listed.length > GUIDE_RECORD_LIMITS.questions) return null;
+	const questions = [];
+	const ids = new Set();
+	const short = (v) => typeof v === "string" && v.length <= GUIDE_RECORD_LIMITS.textChars;
+	for (const q of listed) {
+		if (!isRecordValue(q) || typeof q["id"] !== "string" || !/^q-[0-9a-f]{16}$/u.test(q["id"]) || ids.has(q["id"]) || !short(q["kindLabel"]) || !short(q["text"]) || q["detail"] !== null && !short(q["detail"]) || !short(q["subjectLabel"]) || !short(q["contact"])) return null;
+		ids.add(q["id"]);
+		questions.push({
+			id: q["id"],
+			kindLabel: q["kindLabel"],
+			text: q["text"],
+			detail: q["detail"],
+			subjectLabel: q["subjectLabel"],
+			contact: q["contact"]
+		});
+	}
+	return {
+		project: {
+			key: project["key"],
+			name: project["name"]
+		},
+		questions
+	};
+}
+const germanDate = (date) => {
+	const [y, m, d] = date.split("-");
+	return `${d}.${m}.${y}`;
+};
+const plural = (n) => `${n} ${n === 1 ? GUIDE_TEXTS.question : GUIDE_TEXTS.questionsCount}`;
+const bullet = (label, value) => `- ${label}: ${value.replace(/\n/g, "\n  ")}`;
+const oneLine$1 = (text) => text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+const quote = (name) => /^„.*“$/.test(name) ? name : `„${name}“`;
+function renderGuide(g) {
+	const count = g.items.length === g.total ? plural(g.items.length) : `${g.items.length === 1 ? "die erste" : `die ersten ${g.items.length}`} von ${plural(g.total)}`;
+	return render(g, escapeMarkdown, {
+		date: germanDate(g.date),
+		count
+	});
+}
+function render(g, escape, head) {
+	const title = g.groups.map((x) => x.label).join("; ");
+	const several = g.groups.length > 1;
+	const order = several && g.input === "md" ? GUIDE_TEXTS.orderByGroup : GUIDE_TEXTS.order;
+	const parts = [
+		escape(g.project.name),
+		`${GUIDE_TEXTS.source} ${head.date}`,
+		`${head.count} ${order}`
+	];
+	if (g.input === "csv") parts.push(GUIDE_TEXTS.fromCsv);
+	const lines = [
+		`# ${GUIDE_TEXTS.title}: ${escape(title)}`,
+		"",
+		parts.join(" · "),
+		"",
+		`## ${GUIDE_TEXTS.before}`,
+		"",
+		CONSENT_MARKDOWN,
+		"",
+		CONSENT_WITHOUT,
+		"",
+		`## ${GUIDE_TEXTS.intro}`,
+		"",
+		`„${GUIDE_QUOTES.intro}“`,
+		"",
+		`## ${GUIDE_TEXTS.questions}`
+	];
+	g.items.forEach((q, i) => {
+		const notes = g.notes?.questions.get(q.id);
+		const meta = [`\`${q.id}\``];
+		if (q.kindLabel !== "") meta.push(escape(q.kindLabel));
+		if (q.modelKeys.length > 0) meta.push(`${q.modelKeys.length === 1 ? GUIDE_TEXTS.model : GUIDE_TEXTS.models} ${q.modelKeys.map((k) => `\`${k}\``).join(", ")}`);
+		lines.push("", `### F${i + 1}. ${escape(oneLine$1(q.text))}`, "", meta.join(" · "), "");
+		if (q.detail !== null) lines.push(bullet(GUIDE_TEXTS.why, escape(q.detail)));
+		if (q.subjectLabel !== "") lines.push(bullet(GUIDE_TEXTS.concerns, escape(q.subjectLabel)));
+		if (several && q.contact !== "") lines.push(bullet(GUIDE_TEXTS.contact, escape(q.contact)));
+		if (q.context !== null) lines.push(bullet(GUIDE_TEXTS.holdNote, escape(q.context)));
+		if (q.label !== null) lines.push(bullet(GUIDE_TEXTS.hold, escape(q.label)));
+		if (notes?.landscape != null) lines.push(bullet(GUIDE_TEXTS.landscape, escape(notes.landscape)));
+		if (q.latestNote !== null) {
+			const when = q.latestNote.date === null ? "" : ` (${q.latestNote.date})`;
+			lines.push(bullet(`${GUIDE_TEXTS.noted}${when}`, escape(q.latestNote.text)));
+		}
+		if (q.actions.length > 0) {
+			const label = q.actions.length === 1 ? GUIDE_TEXTS.next : GUIDE_TEXTS.nextEither;
+			const quoted = q.actions.map((a) => `„${escape(a)}“`);
+			const choices = quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} ${GUIDE_TEXTS.or} ${quoted.at(-1) ?? ""}`;
+			lines.push(bullet(label, choices));
+		}
+		if (notes !== void 0 && notes.followUps.length > 0) lines.push(`- ${GUIDE_TEXTS.followUps}:`, ...notes.followUps.map((f) => `  - ${escape(f)}`));
+		lines.push(`- ${GUIDE_TEXTS.notes}:`);
+	});
+	const known = g.notes?.known ?? [];
+	lines.push("", `## ${GUIDE_TEXTS.unmodelled}`, "", `„${GUIDE_QUOTES.unmodelled}“`);
+	if (known.length > 0) lines.push("", `${GUIDE_TEXTS.known}: ${known.map((k) => escape(quote(k))).join(", ")}`);
+	lines.push("", `## ${GUIDE_TEXTS.closing}`, "", `„${GUIDE_QUOTES.closing}“`, "", AFTER_INTERVIEW);
+	return `${lines.join("\n")}\n`;
+}
+function guideRecord(g, files) {
+	const slugOf = new Map(g.groups.map((x) => [x.key, x.slug]));
+	const record = {
+		format: GUIDE_FORMAT,
+		project: g.project,
+		date: g.date,
+		address: "du",
+		input: g.input,
+		questionsFile: files.questionsFile,
+		sha256: files.sha256,
+		guide: files.guide,
+		notes: files.notes,
+		groups: g.groups.map((x) => ({
+			slug: x.slug,
+			label: x.label
+		})),
+		total: g.total,
+		max: files.max,
+		questions: g.items.map((q, i) => ({
+			n: i + 1,
+			id: q.id,
+			kind: q.kind,
+			kindLabel: q.kindLabel,
+			text: q.text,
+			detail: q.detail,
+			subjectLabel: q.subjectLabel,
+			contact: q.contact,
+			group: slugOf.get(q.groupLabel) ?? null,
+			modelKeys: q.modelKeys,
+			unlocks: q.unlocks,
+			primaryAction: q.primaryAction,
+			actions: q.actions,
+			latestNote: q.latestNote
+		}))
+	};
+	return `${JSON.stringify(record, null, 2)}\n`;
+}
+//#endregion
+//#region src/interview/automaton.ts
+const SEPARATOR = 1114112;
+const ROOT_SIZE = 65536;
+var Ints = class {
+	data;
+	size = 0;
+	constructor(capacity) {
+		this.data = new Int32Array(Math.max(16, capacity));
+	}
+	push(value) {
+		if (this.size === this.data.length) {
+			const next = new Int32Array(this.data.length * 2);
+			next.set(this.data);
+			this.data = next;
+		}
+		this.data[this.size] = value;
+		return this.size++;
+	}
+};
+var SuffixAutomaton = class {
+	lens;
+	links;
+	heads;
+	ends;
+	nexts;
+	chars;
+	targets;
+	last = 0;
+	root = new Int32Array(ROOT_SIZE).fill(-1);
+	length = 0;
+	childStart = null;
+	children = null;
+	constructor(expected = 0) {
+		this.lens = new Ints(expected + 1);
+		this.links = new Ints(expected + 1);
+		this.heads = new Ints(expected + 1);
+		this.ends = new Ints(expected + 1);
+		this.nexts = new Ints(expected + 1);
+		this.chars = new Ints(expected + 1);
+		this.targets = new Ints(expected + 1);
+		this.state(0, -1, -1);
+	}
+	get states() {
+		return this.lens.size;
+	}
+	state(len, link, end) {
+		this.links.push(link);
+		this.heads.push(-1);
+		this.ends.push(end);
+		return this.lens.push(len);
+	}
+	next(state, c) {
+		if (state === 0 && c < ROOT_SIZE) return this.root[c];
+		const chars = this.chars.data;
+		const nexts = this.nexts.data;
+		for (let e = this.heads.data[state]; e !== -1; e = nexts[e]) if (chars[e] === c) return this.targets.data[e];
+		return -1;
+	}
+	edge(state, c, target) {
+		if (state === 0 && c < ROOT_SIZE) this.root[c] = target;
+		this.chars.push(c);
+		this.targets.push(target);
+		const e = this.nexts.push(this.heads.data[state]);
+		this.heads.data[state] = e;
+	}
+	redirect(state, c, target) {
+		if (state === 0 && c < ROOT_SIZE) this.root[c] = target;
+		const chars = this.chars.data;
+		const nexts = this.nexts.data;
+		for (let e = this.heads.data[state]; e !== -1; e = nexts[e]) if (chars[e] === c) {
+			this.targets.data[e] = target;
+			return;
+		}
+	}
+	append(c) {
+		const end = this.length++;
+		const cur = this.state(this.lens.data[this.last] + 1, -1, end);
+		let p = this.last;
+		while (p !== -1 && this.next(p, c) === -1) {
+			this.edge(p, c, cur);
+			p = this.links.data[p];
+		}
+		if (p === -1) this.links.data[cur] = 0;
+		else {
+			const q = this.next(p, c);
+			if (this.lens.data[p] + 1 === this.lens.data[q]) this.links.data[cur] = q;
+			else {
+				const clone = this.state(this.lens.data[p] + 1, this.links.data[q], -1);
+				const nexts = this.nexts.data;
+				for (let e = this.heads.data[q]; e !== -1; e = nexts[e]) this.edge(clone, this.chars.data[e], this.targets.data[e]);
+				while (p !== -1 && this.next(p, c) === q) {
+					this.redirect(p, c, clone);
+					p = this.links.data[p];
+				}
+				this.links.data[q] = clone;
+				this.links.data[cur] = clone;
+			}
+		}
+		this.last = cur;
+	}
+	seal() {
+		const n = this.states;
+		const start = new Int32Array(n + 1);
+		const links = this.links.data;
+		for (let s = 1; s < n; s++) {
+			const parent = links[s];
+			start[parent + 1] = start[parent + 1] + 1;
+		}
+		for (let s = 0; s < n; s++) start[s + 1] = start[s + 1] + start[s];
+		const fill = start.slice(0, n);
+		const children = new Int32Array(Math.max(0, n - 1));
+		for (let s = 1; s < n; s++) {
+			const parent = links[s];
+			children[fill[parent]] = s;
+			fill[parent] = fill[parent] + 1;
+		}
+		this.childStart = start;
+		this.children = children;
+	}
+	len(state) {
+		return this.lens.data[state];
+	}
+	link(state) {
+		return this.links.data[state];
+	}
+	endsOf(state, covered, epoch, stack, visit) {
+		const start = this.childStart;
+		const children = this.children;
+		const ends = this.ends.data;
+		let top = 0;
+		if (covered[state] === epoch) return;
+		covered[state] = epoch;
+		stack[top++] = state;
+		while (top > 0) {
+			const s = stack[--top];
+			const end = ends[s];
+			if (end >= 0) visit(end);
+			for (let k = start[s]; k < start[s + 1]; k++) {
+				const child = children[k];
+				if (covered[child] === epoch) continue;
+				covered[child] = epoch;
+				stack[top++] = child;
+			}
+		}
+	}
+};
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
+const BRACKETED = /\[[^[\]\n]{0,120}\]/gu;
+const compared = (text, blank = "") => plainFold(folded(text, blank));
+const tokenKey = (bracketed) => `[${bracketed.slice(1, -1).replace(/\s+/gu, " ").trim()}]`;
+const looseKey = (bracketed) => bracketed.replace(/[^\p{L}\p{N}]/gu, "");
+const FIXED_TOKENS = Object.values(TOKENS).map((t) => tokenKey(compared(t)));
+const withoutTokens = (text, tokens) => text.replace(BRACKETED, (m) => tokens.has(tokenKey(compared(m))) ? " " : m);
+const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+function isPhone(candidate) {
+	if (LEADING_DATE.test(candidate)) return false;
+	const digits = candidate.replace(/\D/g, "");
+	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
+	if (/^\(?00/.test(candidate)) return digits[2] !== "0" && digits.length - 2 >= 8 && digits.length - 2 <= 15;
+	if (/^\(?0/.test(candidate)) {
+		if (digits[1] === "1" && ![
+			"5",
+			"6",
+			"7"
+		].includes(digits[2] ?? "")) return false;
+		return digits[1] !== "0" && digits.length >= 9 && digits.length <= 14;
+	}
+	return false;
+}
+const DIGIT_GROUP = /\d+/gu;
+const MIN_PHONE_DIGITS = 8;
+const MAX_PHONE_DIGITS = 17;
+function phoneStart(a, b, c) {
+	if (a !== "0") return false;
+	if (b === "0") return c !== "0";
+	return b !== "1" || c === "" || c === "5" || c === "6" || c === "7";
+}
+function phoneIn(text, claimed) {
+	for (const m of text.matchAll(PHONE_CANDIDATE)) {
+		const free = (from, to) => !claimed.subarray(m.index + from, m.index + to).includes(1);
+		if (free(0, m[0].length) && isPhone(m[0])) return true;
+		const groups = [...m[0].matchAll(DIGIT_GROUP)].map((g) => ({
+			start: g.index,
+			digits: g[0]
+		}));
+		if (groups.length < 2) continue;
+		for (let i = 0; i < groups.length; i++) {
+			const first = groups[i];
+			const from = i === 0 ? 0 : m[0].charAt(first.start - 1) === "(" ? first.start - 1 : first.start;
+			const plus = i === 0 && m[0].startsWith("+");
+			let head = "";
+			for (let j = i; j < groups.length && head.length < 3; j++) head += groups[j]?.digits ?? "";
+			if (!plus && !phoneStart(head.charAt(0), head.charAt(1), head.charAt(2))) continue;
+			let digits = 0;
+			for (let j = i; j < groups.length; j++) {
+				const last = groups[j];
+				digits += last.digits.length;
+				if (digits > MAX_PHONE_DIGITS) break;
+				if (digits < MIN_PHONE_DIGITS || i === 0 && j === groups.length - 1) continue;
+				const to = last.start + last.digits.length;
+				if (free(from, to) && isPhone(m[0].slice(from, to))) return true;
+			}
+		}
+	}
+	return false;
+}
+const TYPED = `._'’‘\`:,;[\\]{}`;
+const TYPED_BETWEEN = new RegExp(`(?<=\\d)[${TYPED}]+(?=\\d)`, "gu");
+const TYPED_NEAR = new RegExp(`(?<![${TYPED}])[${TYPED}]+(?=\\d)|(?<=\\d)[${TYPED}]+`, "gu");
+const OPEN = `[([{<"'„“‚‘«_\\-]`;
+const CLOSE = `[)\\]}>"'“”‘’»_\\-]`;
+const DISGUISED_AT = new RegExp(` ?${OPEN} ?(?:at|ät|@) ?${CLOSE} ?| (?:at|ät) `, "giu");
+const DISGUISED_DOT = new RegExp(` ?${OPEN} ?(?:dot|punkt|\\.) ?${CLOSE} ?| dot `, "giu");
+function emailReading(spaced) {
+	return spaced.replace(DISGUISED_AT, "@").replace(DISGUISED_DOT, ".").replace(/(?<=\p{L}) punkt (?=\p{L})/giu, ".").replace(/ ?@ ?/gu, "@").replace(/(?<=[\p{L}\p{N}]) ?\. ?(?=[\p{L}\p{N}])/gu, ".");
+}
+const BETWEEN_DIGITS = /(?<=\d)[^\p{L}\p{N}+]+(?=\d)/gu;
+function contactReadings(text) {
+	const spaced = text.replace(/\s+/gu, " ");
+	const collapse = (t) => t.replace(/ {2,}/gu, " ");
+	const out = new Map();
+	const add = (t, kinds) => {
+		if (out.get(t) === void 0 || kinds === "all") out.set(t, kinds);
+	};
+	for (const t of [
+		text,
+		spaced,
+		spaced.replace(/[–—]/gu, "-"),
+		collapse(spaced.replace(/[-–—/·]/gu, " ")),
+		collapse(spaced.replace(TYPED_BETWEEN, "-").replace(TYPED_NEAR, " "))
+	]) add(t, "all");
+	add(spaced.replace(BETWEEN_DIGITS, "-"), "phone");
+	add(collapse(spaced.replace(TYPED_NEAR, " ").replace(/[-–—/·]/gu, " ")), "iban");
+	add(collapse(spaced.replace(BETWEEN_DIGITS, " ")), "iban");
+	add(emailReading(spaced), "email");
+	return [...out].map(([t, kinds]) => ({
+		text: t,
+		kinds
+	}));
+}
+function contactDataIn(text) {
+	const kinds = new Set();
+	for (const reading of contactReadings(text)) {
+		const found = personalDataWarnings(reading.text);
+		for (const w of found) if (reading.kinds === "all" || reading.kinds === w.kind) kinds.add(w.kind);
+		if (reading.kinds !== "all" && reading.kinds !== "phone" || kinds.has("phone")) continue;
+		const claimed = new Uint8Array(reading.text.length);
+		for (const w of found) claimed.fill(1, w.start, w.end);
+		if (phoneIn(reading.text, claimed)) kinds.add("phone");
+	}
+	return [...kinds].sort();
+}
+function maskTokens(sources) {
+	const out = new Set(FIXED_TOKENS);
+	for (const s of sources) for (const t of s.tokens) out.add(tokenKey(compared(t)));
+	return out;
+}
+const BRACKETS = /\[[^[\]]*\]/gu;
+const LOOSE = new WeakMap();
+function holdsMaskToken(text, tokens) {
+	const f = compared(text);
+	if (!f.includes("[")) return false;
+	let loose = LOOSE.get(tokens);
+	if (loose === void 0) {
+		loose = new Set([...tokens].map(looseKey));
+		LOOSE.set(tokens, loose);
+	}
+	for (const m of f.matchAll(BRACKETS)) if (loose.has(looseKey(m[0]))) return true;
+	return false;
+}
+const sourceOf = (segment) => segment.slice(0, segment.indexOf("#"));
+const NONE = new Set();
+const FOLDED_CHARS = new Map();
+function streamChars(c) {
+	const code = c.charCodeAt(0);
+	if (code < 128) return code >= 97 && code <= 122 && code !== 101 || code >= 48 && code <= 57 ? c : "";
+	let out = FOLDED_CHARS.get(c);
+	if (out === void 0) {
+		out = /^[\p{L}\p{N}]$/u.test(c) ? unaccented(c).replace(/[^\p{L}\p{N}]|e/gu, "") : "";
+		if (FOLDED_CHARS.size >= 65536) FOLDED_CHARS.clear();
+		FOLDED_CHARS.set(c, out);
+	}
+	return out;
+}
+var Stream = class {
+	last = -1;
+	length = 0;
+	write;
+	constructor(write) {
+		this.write = write;
+	}
+	add(text) {
+		for (let i = 0; i < text.length; i++) {
+			const code = text.charCodeAt(i);
+			if (code < 128) {
+				if (code === 101 || !(code >= 97 && code <= 122 || code >= 48 && code <= 57)) continue;
+				this.put(code);
+				continue;
+			}
+			const point = text.codePointAt(i);
+			if (point > 65535) i++;
+			const chars = streamChars(String.fromCodePoint(point));
+			for (let k = 0; k < chars.length; k++) this.put(chars.charCodeAt(k));
+		}
+	}
+	put(code) {
+		if (code === this.last) return;
+		this.last = code;
+		this.length++;
+		this.write(code);
+	}
+	break() {
+		this.last = -1;
+	}
+};
+var ExcerptCheck = class {
+	found = new Map();
+	cited = new Map();
+	citedIds = new Set();
+	settled = new Set();
+	uncitedVisited = false;
+	paths = [];
+	sam;
+	owners;
+	owned;
+	covered;
+	stack;
+	epoch = 1;
+	constructor(texts, cites = () => NONE, streams = []) {
+		const index = new Map();
+		const pathIndex = (path) => {
+			let i = index.get(path);
+			if (i === void 0) {
+				i = this.paths.length;
+				this.paths.push(path);
+				index.set(path, i);
+				const ids = cites(path);
+				this.cited.set(path, ids);
+				for (const id of ids) this.citedIds.add(id);
+			}
+			return i;
+		};
+		const chars = new Ints(1024);
+		const owners = new Ints(1024);
+		let owner = -1;
+		const stream = new Stream((c) => {
+			chars.push(c);
+			owners.push(owner);
+		});
+		const separate = () => {
+			if (chars.size > 0 && chars.data[chars.size - 1] !== 1114112) {
+				chars.push(SEPARATOR);
+				owners.push(-1);
+			}
+			stream.break();
+		};
+		for (const t of texts) {
+			owner = pathIndex(t.path);
+			stream.add(folded(t.text));
+			separate();
+		}
+		for (const pieces of streams) {
+			for (const piece of pieces) {
+				owner = piece.path === null ? -1 : pathIndex(piece.path);
+				stream.add(folded(piece.text));
+			}
+			separate();
+		}
+		const n = chars.size;
+		this.owners = owners.data.subarray(0, n);
+		this.owned = new Int32Array(n + 1);
+		this.owned[n] = n;
+		for (let q = n - 1; q >= 0; q--) this.owned[q] = this.owners[q] >= 0 ? q : this.owned[q + 1];
+		if (n < 8) {
+			this.sam = null;
+			this.covered = new Int32Array(0);
+			this.stack = new Int32Array(0);
+			return;
+		}
+		const sam = new SuffixAutomaton(n);
+		for (let q = 0; q < n; q++) sam.append(chars.data[q]);
+		sam.seal();
+		this.sam = sam;
+		this.covered = new Int32Array(sam.states);
+		this.stack = new Int32Array(sam.states);
+	}
+	visit(source) {
+		const cited = this.citedIds.has(source.sourceId);
+		if (cited && this.uncitedVisited) throw new Error("ExcerptCheck: visit the sources the texts cite before any other");
+		if (!cited) this.uncitedVisited = true;
+		if (this.sam === null || this.done(cited)) return;
+		if (cited) this.epoch++;
+		else if (this.epoch > 0) this.epoch = -1;
+		const tokens = maskTokens([source]);
+		let twoWays = false;
+		for (const s of source.segments.values()) if (!s.omitted && holdsIgnored(s.text)) twoWays = true;
+		for (const blank of twoWays ? ["", " "] : [""]) if (this.walk(this.sam, source, tokens, cited, blank)) return;
+	}
+	done(cited) {
+		return this.settled.size === this.paths.length || !cited && this.found.size === this.paths.length;
+	}
+	walk(sam, source, tokens, cited, blank) {
+		let state = 0;
+		let length = 0;
+		const stream = new Stream((c) => {
+			let to = sam.next(state, c);
+			while (to === -1 && state !== 0) {
+				state = sam.link(state);
+				length = sam.len(state);
+				to = sam.next(state, c);
+			}
+			if (to === -1) {
+				state = 0;
+				length = 0;
+			} else {
+				state = to;
+				length++;
+			}
+		});
+		const starts = new Int32Array(8);
+		const at = new Array(8).fill("");
+		let words = 0;
+		for (const segment of source.segments.values()) {
+			if (segment.omitted) {
+				state = 0;
+				length = 0;
+				words = 0;
+				stream.break();
+				continue;
+			}
+			for (const m of folded(withoutTokens(segment.text, tokens), blank).matchAll(WORD)) {
+				const slot = words % 8;
+				starts[slot] = stream.length;
+				at[slot] = segment.id;
+				words++;
+				stream.add(m[0]);
+				if (words < 8) continue;
+				const first = words % 8;
+				const key = stream.length - starts[first] - 1;
+				if (key < 8 || length < key) continue;
+				while (sam.len(sam.link(state)) >= key) state = sam.link(state);
+				length = key;
+				this.hit(sam, state, key, `${source.sourceId}#${at[first]}`, cited, source);
+				if (this.done(cited)) return true;
+			}
+		}
+		return false;
+	}
+	hit(sam, state, key, at, cited, source) {
+		sam.endsOf(state, this.covered, this.epoch, this.stack, (end) => {
+			const q = this.owned[end - key + 1];
+			if (q > end) return;
+			const path = this.paths[this.owners[q]];
+			if (this.settled.has(path)) return;
+			if (cited && this.cited.get(path)?.has(source.sourceId) === true) {
+				this.found.set(path, at);
+				this.settled.add(path);
+				return;
+			}
+			if (!this.found.has(path)) this.found.set(path, at);
+		});
+	}
+};
+function excerptMessage(segment, cited) {
+	return `repeats 8 or more words of ${cited.has(sourceOf(segment)) ? segment : "a prepared transcript this file does not cite"} word for word: summarise it in your own words`;
+}
+function leakProblems(texts, tokens, excerpts, cited, streams = []) {
+	const out = [];
+	const seen = new Set();
+	const push = (p) => {
+		const key = `${p.path}\u0000${p.code}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		out.push(p);
+	};
+	for (const t of texts) {
+		const kinds = contactDataIn(t.text);
+		if (kinds.length > 0) push({
+			path: t.path,
+			code: "contact-data",
+			message: `holds contact data (${kinds.join(", ")}): leave it out`
+		});
+		if (holdsMaskToken(t.text, tokens)) push({
+			path: t.path,
+			code: "mask-token",
+			message: "holds a mask token of the prepared transcripts ([Person], [Telefon], a role in brackets …): say it as a role, or leave it out"
+		});
+		const segment = excerpts.found.get(t.path);
+		if (segment !== void 0) push({
+			path: t.path,
+			code: "excerpt",
+			message: excerptMessage(segment, cited)
+		});
+	}
+	for (const pieces of streams) {
+		const owner = pieces.find((p) => p.path !== null)?.path;
+		if (owner === void 0 || owner === null) continue;
+		const joined = pieces.map((p) => p.text).join(" ");
+		const kinds = contactDataIn(joined);
+		if (kinds.length > 0 && !pieces.some((p) => contactDataIn(p.text).length > 0)) push({
+			path: owner,
+			code: "contact-data",
+			message: `holds contact data (${kinds.join(", ")}) together with the texts written after it: leave it out`
+		});
+		if (holdsMaskToken(joined, tokens) && !pieces.some((p) => holdsMaskToken(p.text, tokens))) push({
+			path: owner,
+			code: "mask-token",
+			message: "holds a mask token of the prepared transcripts together with the texts written after it ([Person], [Telefon], a role in brackets …): say it as a role, or leave it out"
+		});
+	}
+	return out;
+}
+//#endregion
 //#region src/interview/notes.ts
 const NOTES_FORMAT = "analyzr-guide-notes/1";
 const MAX_NOTES_BYTES = 262144;
@@ -6684,7 +8372,12 @@ function checkNotes(text, questionIds) {
 		else if ([...t].length > max) error(path, "notes-too-long", `at most ${max} characters`);
 		else if (QUESTION_ID.test(t)) error(path, "notes-question-id", "names a question id: the guide shows each id at its question");
 		else {
-			const found = personalDataList(personalDataWarnings(t));
+			let warnings = personalDataWarnings(t);
+			for (const reading of contactReadings$1(t)) {
+				if (warnings.length > 0) break;
+				warnings = personalDataWarnings(reading);
+			}
+			const found = personalDataList(warnings);
 			if (found !== null) error(path, "notes-personal-data", `holds personal data (${found}): leave it out`);
 			else return t;
 		}
@@ -6756,94 +8449,71 @@ function checkNotes(text, questionIds) {
 		warnings
 	};
 }
-//#endregion
-//#region @analyzr/contracts@0.0.0/src/open-question-csv.ts
-const CONTACT_COLUMNS = ["Ansprechpartner", "Ansprechpartner-Hinweis"];
-const PROTECTED = /^'+[=+\-@\t\r＝＋－＠]/;
-function unprotectCell(value) {
-	return PROTECTED.test(value) ? value.slice(1) : value;
-}
-var CsvError = class extends Error {
-	name = "CsvError";
-	code;
-	line;
-	constructor(message, code, line = null) {
-		super(message);
-		this.code = code;
-		this.line = line;
+function notesTexts(notes) {
+	const out = [];
+	(notes.known ?? []).forEach((text, i) => out.push({
+		path: `known[${i}]`,
+		text
+	}));
+	for (const [id, q] of notes.questions) {
+		if (q.landscape !== null) out.push({
+			path: `questions.${id}.landscape`,
+			text: q.landscape
+		});
+		q.followUps.forEach((text, i) => out.push({
+			path: `questions.${id}.followUps[${i}]`,
+			text
+		}));
 	}
-};
-function parseOpenQuestionsCsv(text) {
-	const body = text.startsWith("﻿") ? text.slice(1) : text;
-	const unquoted = (/^.*[^\s;,].*$/m.exec(body)?.[0] ?? "").replace(/"[^"]*"/g, "");
-	const separator = [
-		";",
-		",",
-		"	"
-	].reduce((best, s) => unquoted.split(s).length > unquoted.split(best).length ? s : best);
-	const rows = [];
-	const records = [];
-	let record = 0;
-	let row = [];
-	let cell = "";
-	let i = 0;
-	const endCell = () => {
-		row.push(unprotectCell(cell));
-		cell = "";
-	};
-	const endRow = () => {
-		endCell();
-		record++;
-		if (row.some((c) => c !== "")) {
-			rows.push(row);
-			records.push(record);
-		}
-		row = [];
-	};
-	while (i < body.length) {
-		const ch = body[i];
-		if (ch === "\"" && cell === "") {
-			let j = i + 1;
-			for (;;) {
-				if (j >= body.length) throw new CsvError(`unterminated quoted field from row ${record + 1}`, "unterminated-quote", record + 1);
-				if (body[j] === "\"") {
-					if (body[j + 1] === "\"") {
-						cell += "\"";
-						j += 2;
-						continue;
-					}
-					break;
-				}
-				cell += body[j];
-				j++;
-			}
-			i = j + 1;
-			const next = body[i];
-			if (next !== void 0 && next !== separator && next !== "\r" && next !== "\n") throw new CsvError(`text after a closing quote in row ${record + 1}`, "text-after-quote", record + 1);
-			continue;
-		}
-		if (ch === separator) {
-			endCell();
-			i++;
-		} else if (ch === "\r" || ch === "\n") {
-			endRow();
-			i += ch === "\r" && body[i + 1] === "\n" ? 2 : 1;
-		} else {
-			cell += ch;
-			i++;
-		}
-	}
-	if (cell !== "" || row.length > 0) endRow();
-	const [header = [], ...rest] = rows;
-	return {
-		header,
-		rows: rest,
-		lines: records.slice(1)
-	};
+	return out;
 }
-const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
-function isModelKey(value) {
-	return value.length <= 200 && MODEL_KEY_RE.test(value);
+function notesStreams(notes) {
+	const out = [];
+	const known = (notes.known ?? []).map((text, i) => ({
+		path: `known[${i}]`,
+		text
+	}));
+	if (known.length > 1) out.push(known);
+	for (const [id, q] of notes.questions) {
+		const pieces = [...q.landscape === null ? [] : [{
+			path: `questions.${id}.landscape`,
+			text: q.landscape
+		}], ...q.followUps.map((text, i) => ({
+			path: `questions.${id}.followUps[${i}]`,
+			text
+		}))];
+		if (pieces.length > 1) out.push(pieces);
+	}
+	return out;
+}
+function closedNotes(notes) {
+	const errors = [];
+	const closed = (text, path) => {
+		const c = closedText(text);
+		if (c.text !== null) return c.text;
+		errors.push({
+			path,
+			code: "notes-character",
+			message: characterMessage(c.outside)
+		});
+		return text;
+	};
+	const known = notes.known === null ? null : notes.known.map((t, i) => closed(t, `known[${i}]`));
+	const questions = new Map();
+	for (const [id, q] of notes.questions) questions.set(id, {
+		landscape: q.landscape === null ? null : closed(q.landscape, `questions.${id}.landscape`),
+		followUps: q.followUps.map((t, i) => closed(t, `questions.${id}.followUps[${i}]`))
+	});
+	return errors.length > 0 ? {
+		notes: null,
+		errors
+	} : {
+		notes: {
+			known,
+			questions
+		},
+		errors
+	};
 }
 //#endregion
 //#region src/interview/questions.ts
@@ -7214,7 +8884,101 @@ function selectQuestions(file, slugs, options = {}) {
 		items: file.items.filter((q) => keys.has(q.groupLabel) && leftOutReason(q, options) === null)
 	};
 }
-const ANALYZR_INTERVIEW_VERSION = "0.1.0";
+//#endregion
+//#region src/interview/sheet.ts
+const oneLine = (text) => text.split(/[\r\n]+/u).map((line) => line.trim()).filter((line) => line !== "").join(" ");
+const fixed = (text) => ({
+	path: null,
+	text
+});
+function processLists(p) {
+	const item = (path, text) => [fixed("- "), {
+		path,
+		text
+	}];
+	return [
+		{
+			title: SHEET_TEXTS.trigger,
+			lines: p.trigger.map((s) => item(`${s.path}.text`, s.text))
+		},
+		{
+			title: SHEET_TEXTS.steps,
+			lines: p.steps.map((s, i) => [
+				fixed(`${i + 1}. `),
+				{
+					path: `${s.path}.role`,
+					text: s.role
+				},
+				fixed(": "),
+				{
+					path: `${s.path}.text`,
+					text: s.text
+				}
+			])
+		},
+		{
+			title: SHEET_TEXTS.outcomes,
+			lines: p.outcomes.map((s) => item(`${s.path}.text`, s.text))
+		},
+		{
+			title: SHEET_TEXTS.handovers,
+			lines: p.handovers.map((h) => [
+				fixed("- "),
+				{
+					path: `${h.path}.from`,
+					text: h.from
+				},
+				fixed(` ${SHEET_TEXTS.to} `),
+				{
+					path: `${h.path}.to`,
+					text: h.to
+				},
+				fixed(": "),
+				{
+					path: `${h.path}.text`,
+					text: h.text
+				}
+			])
+		},
+		{
+			title: SHEET_TEXTS.systems,
+			lines: p.systems.map((s) => item(`${s.path}.name`, s.name))
+		},
+		{
+			title: SHEET_TEXTS.open,
+			lines: p.open.map((s) => item(`${s.path}.text`, s.text))
+		}
+	];
+}
+function sheetStreams(facts) {
+	return facts.processes.flatMap((p) => processLists(p).map((list) => list.lines.flat()).filter((stream) => stream.length > 0));
+}
+function renderSheet(facts, project, questions) {
+	const e = escapeMarkdown;
+	const lines = [
+		`# ${SHEET_TEXTS.title}`,
+		"",
+		[
+			e(project.name),
+			`${SHEET_TEXTS.conversation} ${germanDate(facts.date)}`,
+			`${SHEET_TEXTS.role}: ${e(facts.interviewee)}`
+		].join(" · "),
+		"",
+		SHEET_TEXTS.intro
+	];
+	const written = (pieces) => pieces.map((piece) => piece.path === null ? piece.text : e(piece.text)).join("");
+	for (const p of facts.processes) {
+		lines.push("", `## ${e(p.name)}`);
+		for (const list of processLists(p)) if (list.lines.length > 0) lines.push("", `### ${list.title}`, "", ...list.lines.map(written));
+	}
+	const answered = new Map(facts.answers.map((a) => [a.id, a.text]));
+	const asked = questions.filter((q) => answered.has(q.id));
+	if (asked.length > 0) {
+		lines.push("", `## ${SHEET_TEXTS.answers}`);
+		for (const q of asked) lines.push("", `### ${e(oneLine(q.text))}`, "", e(answered.get(q.id) ?? ""));
+	}
+	return `${lines.join("\n")}\n`;
+}
 //#endregion
 //#region src/cli/common.ts
 var UsageError = class extends Error {
@@ -7226,7 +8990,17 @@ var UsageError = class extends Error {
 function printJson(value) {
 	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],
@@ -7258,6 +9032,7 @@ const USAGE = `Usage:
   node analyzr-interview.mjs guide <questions file> --workspace <dir> --group <slug>...
       [--date <YYYY-MM-DD>] [--max <n>] [--include-agent] [--notes <notes.yaml>]
       [--out <guide.md>] [--replace]
+  node analyzr-interview.mjs facts <facts file> --workspace <dir> [--replace]
 
 <questions file> lies below <dir>/interviews/questions/ (the folder of the workspace with
 analyzr-workspace.json): the CLI's "analyzr questions list -p <project> --state open
@@ -7276,8 +9051,30 @@ guide   writes the German interview guide of the groups --group names by slug (r
         groups (the warning group-cut names a group --max leaves empty). --date is the
         questions file's date (default: the YYYY-MM-DD its name starts with); --max keeps
         the first n questions; --notes adds the checked analyzr-guide-notes/1 file (in
-        <dir>/interviews/guides/); an existing guide is replaced only with --replace.
-        Exit 1 with "errors" when the notes do not pass: nothing is written.
+        <dir>/interviews/guides/); beside prepared transcripts it needs a record of a
+        clean "transcript-prep.mjs scan" of the notes file's current bytes and of
+        analyzr-workspace.json (the project's name, which the scan of a notes file
+        scans with it), and neither a note nor the project's name may hold a
+        character outside the closed alphabet, contact data, a mask token or eight
+        words of a prepared transcript; an existing guide is replaced
+        only with --replace. Exit 1 with "errors" when the notes do not pass: nothing
+        is written.
+facts   checks your facts file <dir>/interviews/facts/<name>.facts.yaml
+        (analyzr-interview-facts/1) and writes the interviewee's sheet
+        interviews/sheets/<name>.md („Zusammenfassung zum Gegenlesen“, roles only, no
+        citation) and, when it names its guide, the answers as an answer sheet
+        interviews/answers/<name>.csv for „Antworten aus CSV übernehmen …“ and
+        "analyzr questions answer --from" (both never overwritten without --replace).
+        It needs a record of a clean "transcript-prep.mjs scan" of the file's current
+        bytes and of analyzr-workspace.json (the project's name on the sheet, which the
+        scan of a facts file scans and facts checks as one of its texts); every citation src:<sourceId>#T<n> names a segment, not omitted, of a
+        prepared transcript interviews/<sourceId>/; sources lists exactly the sources
+        cited; every answer id is a question of the guide's record; no text holds
+        contact data, a mask token or eight words of a prepared transcript. It prints
+        the files written (relative to <dir>) with their sha256, and in "removed" an
+        answer sheet of an earlier run that --replace removed because the facts no
+        longer hold answers. Exit 1 with "errors" (a field path and a code each, never
+        a value): nothing is written.
 
 Exit 0, 1 when the work fails, 2 on a usage error.
 analyzr-integrate analyzr-interview ${ANALYZR_INTERVIEW_VERSION}
@@ -7481,7 +9278,8 @@ async function guideCommand(argv) {
 			});
 			return;
 		}
-		const text = decodeUtf8(await readFile(resolved));
+		const bytes = await readFile(resolved);
+		const text = decodeUtf8(bytes);
 		if (text === null) {
 			failed({
 				path: "",
@@ -7503,6 +9301,19 @@ async function guideCommand(argv) {
 		}
 		notes = checked.notes;
 		notesFile = posix(path.relative(ws.dir, resolved));
+		if ((await preparedSourceIds(ws.dir)).length > 0) {
+			const errors = await notesLeakProblems(ws, notesFile, bytes, notes);
+			if (errors.problems.length > 0) {
+				printJson({
+					written: false,
+					errors: errors.problems,
+					warnings
+				});
+				process.exitCode = 1;
+				return;
+			}
+			notes = errors.notes;
+		}
 	}
 	warnings.push(...personalDataOf(items));
 	const guide = {
@@ -7548,6 +9359,370 @@ async function guideCommand(argv) {
 		warnings
 	});
 }
+async function notesLeakProblems(ws, rel, bytes, notes) {
+	const workspace = ws.dir;
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	const workspaceFile = await readPinnedFile(workspace, [], WORKSPACE_FILE, MAX_WORKSPACE_FILE_BYTES, WORKSPACE_FILE);
+	if (!await scannedTogether(workspace, [{
+		path: rel,
+		sha256
+	}, {
+		path: "analyzr-workspace.json",
+		sha256: workspaceFile.sha256
+	}]) || projectNameOf(workspaceFile.bytes) !== ws.project.name) return {
+		problems: [{
+			path: "",
+			code: "not-scanned",
+			message: `the guide writes the notes and the project's name, and the workspace holds prepared transcripts: no record of a clean scan lists ${rel} and ${WORKSPACE_FILE} as they stand; run transcript-prep.mjs scan on the notes file (it scans the project's name with it; again after every change of either or of the role file)`
+		}],
+		notes
+	};
+	const project = closedText(ws.project.name.trim());
+	const closed = closedNotes(notes);
+	const outside = project.text === null ? [{
+		path: "project.name",
+		code: "notes-character",
+		message: characterMessage(project.outside)
+	}] : [];
+	if (closed.notes === null || project.text === null) return {
+		problems: [...outside, ...closed.errors],
+		notes
+	};
+	const texts = [{
+		path: "project.name",
+		text: project.text
+	}, ...notesTexts(closed.notes)];
+	const streams = notesStreams(closed.notes);
+	const none = new Set();
+	const excerpts = new ExcerptCheck(texts, () => none, streams);
+	const tokenLists = [];
+	await eachPreparedSource(workspace, (source) => {
+		excerpts.visit(source);
+		tokenLists.push({ tokens: source.tokens });
+	});
+	return {
+		problems: leakProblems(texts, maskTokens(tokenLists), excerpts, none, streams),
+		notes: closed.notes
+	};
+}
+const FACTS_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.facts\.yaml$/u;
+const FILE_NAME_PATH = "(file name)";
+const MAX_GUIDE_RECORD_BYTES = MAX_QUESTIONS_BYTES;
+const MAX_FACTS_ERRORS = 100;
+async function checkAgainstWorkspace(ws, facts, more = [], scanned = null) {
+	const errors = [];
+	let questions = [];
+	const guideTexts = [];
+	if (facts.guide !== null) {
+		const name = `${facts.guide}.guide.json`;
+		let text = null;
+		let sha256 = "";
+		try {
+			const read = await readPinnedFile(ws.dir, [INTERVIEWS, "guides"], name, MAX_GUIDE_RECORD_BYTES, `${INTERVIEWS}/guides/<guide>.guide.json`);
+			text = decodeUtf8(read.bytes) ?? "";
+			sha256 = read.sha256;
+		} catch (err) {
+			if (!(err instanceof Refusal && err.code === "not-found")) throw err;
+			errors.push({
+				path: "guide",
+				code: "guide-not-found",
+				message: "interviews/guides/<guide>.guide.json does not exist: name the record analyzr-interview.mjs guide wrote, without .guide.json"
+			});
+		}
+		const record = text === null ? null : readGuideRecord(text);
+		if (text !== null && record === null) errors.push({
+			path: "guide",
+			code: "guide-invalid",
+			message: "interviews/guides/<guide>.guide.json is no record analyzr-interview.mjs guide wrote"
+		});
+		else if (record !== null && record.project.key !== ws.project.key) errors.push({
+			path: "guide",
+			code: "guide-other-project",
+			message: "the guide's record is of another project than the workspace's"
+		});
+		else if (record !== null) {
+			const relRecord = `${INTERVIEWS}/guides/${name}`;
+			if (scanned !== null && !await scannedTogether(ws.dir, [scanned, {
+				path: relRecord,
+				sha256
+			}])) errors.push({
+				path: "guide",
+				code: "not-scanned",
+				message: `the sheets write the questions of ${relRecord} that the facts answer, and no record of a clean scan lists it with the facts file's current bytes: run transcript-prep.mjs scan on the facts file again (it scans the guide's record with it)`
+			});
+			const answeredIds = new Set(facts.answers.map((a) => a.id));
+			questions = record.questions.map((q) => {
+				if (!answeredIds.has(q.id)) return q;
+				const closed = { ...q };
+				for (const field of QUESTION_FIELDS) {
+					const raw = q[field];
+					if (raw === null) continue;
+					const at = `guide.questions[${q.id}].${field}`;
+					const parts = raw.split("→").map((part) => closedText(part, true));
+					const outside = parts.find((part) => part.text === null)?.outside;
+					if (outside !== void 0) {
+						errors.push({
+							path: at,
+							code: "character",
+							message: characterMessage(outside, true)
+						});
+						continue;
+					}
+					const written = parts.map((part) => part.text ?? "").join("→");
+					closed[field] = written;
+					guideTexts.push({
+						path: at,
+						text: written.replace(/→/gu, " ")
+					});
+				}
+				return closed;
+			});
+			const asked = new Set(questions.map((q) => q.id));
+			for (const a of facts.answers) if (!asked.has(a.id)) errors.push({
+				path: `${a.path}.id`,
+				code: "unknown-question",
+				message: `${a.id} is no question of the guide's record: answer only the questions it asked`
+			});
+		}
+	}
+	const citations = citationsOf(facts);
+	const wanted = new Set([...facts.sources, ...citations.map((c) => c.citation.sourceId)]);
+	const texts = [
+		...textsOf(facts),
+		...more,
+		...guideTexts
+	];
+	const streams = sheetStreams(facts);
+	const excerpts = new ExcerptCheck(texts, () => wanted, streams);
+	const tokenLists = [];
+	const cited = new Map();
+	await eachPreparedSource(ws.dir, (source) => {
+		excerpts.visit(source);
+		tokenLists.push({ tokens: source.tokens });
+		if (wanted.has(source.sourceId)) cited.set(source.sourceId, new Map([...source.segments.values()].map((s) => [s.id, s.omitted])));
+	}, wanted);
+	const unlisted = new Set();
+	for (const { path, citation } of citations) {
+		const shown = citationText(citation);
+		const segments = cited.get(citation.sourceId);
+		if (segments === void 0) errors.push({
+			path,
+			code: "unknown-source",
+			message: `${shown}: interviews/${citation.sourceId}/ holds no prepared transcript`
+		});
+		else if (!segments.has(citation.segment)) errors.push({
+			path,
+			code: "unknown-segment",
+			message: `${shown}: the prepared transcript has the segments T1 to T${segments.size}`
+		});
+		else if (segments.get(citation.segment) === true) errors.push({
+			path,
+			code: "omitted-segment",
+			message: `${shown}: the segment is left out (omit: in the role file); cite only what was kept`
+		});
+		if (!facts.sources.includes(citation.sourceId) && !unlisted.has(citation.sourceId)) {
+			unlisted.add(citation.sourceId);
+			errors.push({
+				path,
+				code: "unlisted-source",
+				message: `${shown}: sources does not list ${citation.sourceId}; list every source cited`
+			});
+		}
+	}
+	facts.sources.forEach((id, i) => {
+		if (!cited.has(id)) errors.push({
+			path: `sources[${i}]`,
+			code: "unknown-source",
+			message: `interviews/${id}/ holds no prepared transcript`
+		});
+		else if (!citations.some((c) => c.citation.sourceId === id)) errors.push({
+			path: `sources[${i}]`,
+			code: "uncited-source",
+			message: `nothing cites ${id}: list only the sources the statements and answers cite`
+		});
+	});
+	errors.push(...leakProblems(texts, maskTokens(tokenLists), excerpts, wanted, streams));
+	return {
+		errors,
+		questions
+	};
+}
+async function factsCommand(argv) {
+	const { values, positionals } = parse(argv, {
+		workspace: { type: "string" },
+		replace: { type: "boolean" }
+	});
+	if (positionals.length !== 1) throw new UsageError("facts expects one <facts file>");
+	const ws = await openWorkspace(values.workspace);
+	const failed = (errors) => {
+		const shown = errors.slice(0, MAX_FACTS_ERRORS);
+		if (errors.length > MAX_FACTS_ERRORS) shown.push({
+			path: "",
+			code: "too-many-problems",
+			message: `${errors.length - MAX_FACTS_ERRORS} more errors`
+		});
+		printJson({
+			written: false,
+			errors: shown,
+			warnings: []
+		});
+		process.exitCode = 1;
+	};
+	try {
+		const segments = lexicalBelow(ws.dir, path.resolve(positionals[0] ?? ""));
+		const name = segments?.[2] ?? "";
+		if (segments?.length !== 3 || segments[0] !== "interviews" || segments[1] !== "facts" || !FACTS_FILE.test(name)) {
+			failed([{
+				path: "",
+				code: "facts-outside",
+				message: "the facts file lies directly in the workspace's interviews/facts/, named <name>.facts.yaml (ASCII letters a-z and A-Z, digits, ., _ and -: no umlaut, no space, e.g. 2026-10-27-geschaeftsfuehrung.facts.yaml), by its own path"
+			}]);
+			return;
+		}
+		const rel = `${INTERVIEWS}/facts/${name}`;
+		const read = await readPinnedFile(ws.dir, [INTERVIEWS, "facts"], name, MAX_FACTS_BYTES, rel);
+		if (!await scannedFor(ws.dir, rel, read.sha256)) {
+			failed([{
+				path: "",
+				code: "not-scanned",
+				message: `${rel} has no record of a clean scan of its current bytes: run transcript-prep.mjs scan on it (again after every change of it, and after every change of the role file, which deletes the earlier records)`
+			}]);
+			return;
+		}
+		const workspaceFile = await readPinnedFile(ws.dir, [], WORKSPACE_FILE, MAX_WORKSPACE_FILE_BYTES, WORKSPACE_FILE);
+		const projectName = projectNameOf(workspaceFile.bytes);
+		if (projectName === null || !await scannedFor(ws.dir, "analyzr-workspace.json", workspaceFile.sha256)) {
+			failed([{
+				path: "project.name",
+				code: "not-scanned",
+				message: `the project's name in ${WORKSPACE_FILE} stands on the sheet, and no record of a clean scan lists that file's current bytes: run transcript-prep.mjs scan on the facts file again (it scans the project's name with it)`
+			}]);
+			return;
+		}
+		const text = decodeUtf8(read.bytes);
+		if (text === null) {
+			failed([{
+				path: "",
+				code: "facts-encoding",
+				message: "not UTF-8: save the facts as UTF-8"
+			}]);
+			return;
+		}
+		const { facts, errors } = readFacts(text);
+		const project = closedText(projectName.trim());
+		if (project.text === null) errors.push({
+			path: "project.name",
+			code: "character",
+			message: characterMessage(project.outside)
+		});
+		if (facts === null || project.text === null) {
+			failed(errors);
+			return;
+		}
+		const base = name.slice(0, -11);
+		const checked = await checkAgainstWorkspace(ws, facts, [{
+			path: "project.name",
+			text: project.text
+		}, {
+			path: FILE_NAME_PATH,
+			text: base.replace(/[-_]+/gu, " ")
+		}], {
+			path: rel,
+			sha256: read.sha256
+		});
+		if (checked.errors.length > 0) {
+			failed(checked.errors);
+			return;
+		}
+		const answered = new Map(facts.answers.map((a) => [a.id, a.text]));
+		const rows = checked.questions.flatMap((question) => {
+			const answer = answered.get(question.id);
+			return answer === void 0 ? [] : [{
+				question,
+				answer
+			}];
+		});
+		const sheet = renderSheet(facts, { name: project.text }, checked.questions);
+		const files = [{
+			folder: "sheets",
+			file: `${base}.md`,
+			content: sheet
+		}];
+		if (rows.length > 0) files.push({
+			folder: "answers",
+			file: `${base}.csv`,
+			content: renderAnswersCsv(rows)
+		});
+		const mode = values.replace === true ? "replace" : "new";
+		for (const f of files) {
+			const what = `${INTERVIEWS}/${f.folder}/${f.file}`;
+			await inPinnedFolder(ws.dir, [INTERVIEWS, f.folder], false, () => {
+				assertWritableHere(f.file, what);
+				if (mode === "new" && lstatSync(f.file, { throwIfNoEntry: false }) !== void 0) throw new Refusal("exists", `${what} exists (the consultant may have written into it): pass --replace to write it again`);
+			});
+		}
+		const stale = rows.length === 0 ? `${base}.csv` : null;
+		const staleWhat = `${INTERVIEWS}/answers/${stale ?? ""}`;
+		const staleFound = stale !== null && await inPinnedFolder(ws.dir, ["interviews", "answers"], false, () => {
+			if (lstatSync(stale, { throwIfNoEntry: false }) === void 0) return false;
+			assertWritableHere(stale, staleWhat);
+			if (mode === "new") throw new Refusal("exists", `${staleWhat} exists from an earlier run, with answers these facts no longer hold: pass --replace to write the summary again and remove it`);
+			return true;
+		}) === true;
+		for (const f of files) {
+			const what = `${INTERVIEWS}/${f.folder}/${f.file}`;
+			await inPinnedFolder(ws.dir, [INTERVIEWS, f.folder], true, () => writeHere(f.file, f.content, mode, what));
+		}
+		const removed = [];
+		if (stale !== null && staleFound) {
+			await inPinnedFolder(ws.dir, [INTERVIEWS, "answers"], false, () => {
+				assertWritableHere(stale, staleWhat);
+				unlinkSync(stale);
+			});
+			removed.push(staleWhat);
+		}
+		const written = (folder) => {
+			const f = files.find((x) => x.folder === folder);
+			return f === void 0 ? null : {
+				path: `${INTERVIEWS}/${f.folder}/${f.file}`,
+				sha256: sha256Of(f.content)
+			};
+		};
+		printJson({
+			written: true,
+			facts: rel,
+			sha256: read.sha256,
+			sources: facts.sources,
+			processes: facts.processes.length,
+			statements: statementCount(facts),
+			contradictions: facts.processes.reduce((n, p) => n + p.contradictions.length, 0),
+			answers: rows.length,
+			sheet: written("sheets"),
+			answersCsv: rows.length === 0 ? null : {
+				...written("answers"),
+				rows: rows.length
+			},
+			removed,
+			errors: [],
+			warnings: []
+		});
+	} catch (err) {
+		if (err instanceof Refusal) {
+			failed([{
+				path: "",
+				code: err.code,
+				message: err.message,
+				...err.details
+			}]);
+			return;
+		}
+		failed([{
+			path: "",
+			code: "failed",
+			message: unexpected(err).message
+		}]);
+	}
+}
 run("analyzr-interview", USAGE, async () => {
 	const [command, ...rest] = process.argv.slice(2);
 	if (command === "--help" || command === "-h" || command !== void 0 && wantsHelp(rest)) {
@@ -7557,6 +9732,7 @@ run("analyzr-interview", USAGE, async () => {
 	switch (command) {
 		case "groups": return groupsCommand(rest);
 		case "guide": return guideCommand(rest);
+		case "facts": return factsCommand(rest);
 		default: throw new UsageError(command === void 0 ? "a command is required" : `unknown command ${command}`);
 	}
 });

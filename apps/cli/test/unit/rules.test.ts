@@ -266,6 +266,28 @@ describe('parseConfidence', () => {
       expect(() => parseConfidence(low), low).toThrow(/between 50% and 100%/);
     }
   });
+
+  it('allows whitespace around the number and the sign, and names the value as given', () => {
+    expect(parseConfidence('\t90\t%\n')).toBe(0.9);
+    expect(parseConfidence(' .95\u3000')).toBe(0.95);
+    expect(parseConfidence('\u00a0,95')).toBe(0.95);
+    for (const bad of [' ', '9 0%', '0. 9', '%', ' 90 % % ']) {
+      expect(() => parseConfidence(bad), JSON.stringify(bad)).toThrow(/invalid minimum confidence/);
+    }
+    expect(() => parseConfidence(' hoch\t')).toThrow('invalid minimum confidence " hoch\\t":');
+  });
+
+  // `/^\s*(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%?)\s*$/` took about 8 s on a digit and 100,000 tabs
+  // followed by another character (CodeQL js/polynomial-redos)
+  it('refuses a long run of whitespace in linear time', () => {
+    const started = performance.now();
+    expect(() => parseConfidence(`0${'\t'.repeat(100_000)}x`)).toThrow(
+      /invalid minimum confidence/,
+    );
+    expect(() => parseConfidence(`${'9'.repeat(100_000)}x`)).toThrow(/invalid minimum confidence/);
+    expect(parseConfidence(`0.9${' '.repeat(100_000)}`)).toBe(0.9);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
 
 describe('resolveAgent', () => {
@@ -1360,6 +1382,32 @@ describe('analyzr rules pre-trust (M6 S2c-4)', () => {
       'dry run: 2 calls of 1 model in p would go back to review: 2 would become proposals of the rule tier',
       '  your rules for derived calls would accept 1 of them again (and 2 other proposals): "Export" 3',
     ]);
+  });
+
+  it('links the review without the URL’s trailing slashes', () => {
+    const result = {
+      dryRun: false,
+      verdict: 'derived',
+      revisions: 1,
+      count: 2,
+      toProposed: 2,
+      autoAcceptedCalls: NONE,
+    } as const;
+    const lines = [
+      '2 calls of 1 model in p went back to review: 2 became proposals of the rule tier',
+      'next: accept them in the web review („Gesammelt annehmen“):',
+      '  http://127.0.0.1:7400/projects/p/review?bulk=calls',
+    ];
+    expect(formatPreTrustReview(result, 'p', 'http://127.0.0.1:7400')).toEqual(lines);
+    expect(formatPreTrustReview(result, 'p', 'http://127.0.0.1:7400//')).toEqual(lines);
+    // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character
+    const run = '/'.repeat(100_000);
+    const started = performance.now();
+    const kept = formatPreTrustReview(result, 'p', `http://127.0.0.1:7400${run}x`);
+    const stripped = formatPreTrustReview(result, 'p', `http://127.0.0.1:7400${run}`);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(kept[2]).toBe(`  http://127.0.0.1:7400${run}x/projects/p/review?bulk=calls`);
+    expect(stripped).toEqual(lines);
   });
 
   it('--json with nothing listed answers in the review’s shape', async () => {

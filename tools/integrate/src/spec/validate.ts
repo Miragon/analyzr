@@ -10,9 +10,15 @@
  * invented. Field names are looked up with `Object.hasOwn` against known
  * names; `__proto__`, `constructor` and `prototype` are refused by name.
  */
-import { externalIdProblem, UNSTORABLE, urlProblem } from './declared.ts';
+import { externalIdProblem, MAX_LLM_MODEL_LENGTH, UNSTORABLE, urlProblem } from './declared.ts';
 import { idFor, PREFIX } from './ids.ts';
-import { cleanBlock, cleanLine, MAX_DOCUMENTATION_LENGTH, MAX_LABEL_LENGTH } from './text.ts';
+import {
+  cleanBlock,
+  cleanLine,
+  MAX_DOCUMENTATION_LENGTH,
+  MAX_LABEL_LENGTH,
+  MAX_NOTE_LENGTH,
+} from './text.ts';
 import {
   NODE_TYPES,
   type DerivedKind,
@@ -38,8 +44,8 @@ export type { SpecProblem } from './yaml.ts';
 export const MAX_SOURCE_LENGTH = 200;
 /** Longest tool path. */
 export const MAX_PATH_LENGTH = 1024;
-/** Longest `derived.llmModel` (as the manifest's). */
-export const MAX_LLM_MODEL_LENGTH = 120;
+/** Longest `derived.llmModel` (as the manifest's, `declared.ts`). */
+export { MAX_LLM_MODEL_LENGTH } from './declared.ts';
 /** Most `derived.from` ids (as the manifest's). */
 export const MAX_FROM = 100;
 /**
@@ -51,8 +57,8 @@ export const MAX_FROM = 100;
 export const MAX_NODES = 5000;
 export const MAX_FLOWS = 10_000;
 export const MAX_PARTS = 1000;
-/** Longest note kept for the report. */
-export const MAX_NOTE_LENGTH = 500;
+/** Longest note kept for the report (`text.ts`, beside the renderer's limits). */
+export { MAX_NOTE_LENGTH } from './text.ts';
 
 const SOURCE_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const REFUSED_NAMES = new Set(['__proto__', 'constructor', 'prototype']);

@@ -23,7 +23,14 @@ import {
   GUIDE_TEXTS as T,
 } from './texts.ts';
 
-export const GUIDE_FORMAT = 'analyzr-guide/1';
+import { GUIDE_FORMAT } from './guide-record.ts';
+
+export {
+  GUIDE_FORMAT,
+  GUIDE_RECORD_LIMITS,
+  readGuideRecord,
+  type GuideRecordRead,
+} from './guide-record.ts';
 
 /** The interviewee's address form: always „du“ (owner decision 31 (2), 2026-10-28). */
 export const GUIDE_ADDRESS = 'du';
@@ -186,6 +193,8 @@ export function guideRecord(g: GuideInput, files: GuideFiles): string {
   };
   return `${JSON.stringify(record, null, 2)}\n`;
 }
+
+/** What the facts check reads of a guide's record (plugin 0.1.7): the project and the questions. */
 
 /**
  * The guide's structure with placeholders, for a Desktop chat that writes the guide itself from

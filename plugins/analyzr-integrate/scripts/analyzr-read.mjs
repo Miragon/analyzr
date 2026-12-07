@@ -8,6 +8,72 @@ import { open, readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
+function isModelKey(value) {
+	return value.length <= 200 && MODEL_KEY_RE.test(value);
+}
+const BPMN_FILE_SUFFIXES = [
+	".bpmn20.xml",
+	".bpmn2",
+	".bpmn",
+	".xml"
+];
+function bpmnSuffixOf(path) {
+	const lower = path.toLowerCase();
+	return BPMN_FILE_SUFFIXES.find((suffix) => lower.endsWith(suffix)) ?? null;
+}
+function isHiddenPath(path) {
+	return path.split(/[/\\]/).some((segment) => segment.startsWith("."));
+}
+function isImportPath(path) {
+	return bpmnSuffixOf(path) !== null && !isHiddenPath(path);
+}
+const TRANSLITERATION = {
+	ä: "ae",
+	ö: "oe",
+	ü: "ue",
+	ß: "ss"
+};
+function slugSegment(segment) {
+	return segment.normalize("NFKC").toLowerCase().replace(/[äöüß]/g, (c) => TRANSLITERATION[c] ?? c).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function modelKeyFromPath(path) {
+	let p = path.replaceAll("\\", "/");
+	const lower = p.toLowerCase();
+	const ext = BPMN_FILE_SUFFIXES.find((e) => lower.endsWith(e));
+	if (ext) p = p.slice(0, -ext.length);
+	const key = p.split("/").filter((s) => s !== "" && s !== "." && s !== "..").map(slugSegment).filter((s) => s !== "").join("/");
+	return key !== "" && isModelKey(key) ? key : null;
+}
+function comparePaths(a, b) {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+function modelKeyOwners(paths, keyOf = modelKeyFromPath) {
+	const sorted = [...paths].sort(comparePaths);
+	const owners = new Map();
+	for (const plainXml of [false, true]) for (const path of sorted) {
+		if (bpmnSuffixOf(path) === ".xml" !== plainXml) continue;
+		const key = keyOf(path);
+		if (key !== null && !owners.has(key)) owners.set(key, path);
+	}
+	return owners;
+}
+function keyTakenBy(path, owners, keyOf = modelKeyFromPath) {
+	if (bpmnSuffixOf(path) !== ".xml") return null;
+	const key = keyOf(path);
+	const owner = key === null ? void 0 : owners.get(key);
+	return owner !== void 0 && bpmnSuffixOf(owner) !== ".xml" ? owner : null;
+}
+function stripTrailingSlashes(value, backslashes = false) {
+	let end = value.length;
+	while (end > 0) {
+		const c = value.charCodeAt(end - 1);
+		if (c !== 47 && !(backslashes && c === 92)) break;
+		end--;
+	}
+	return value.slice(0, end);
+}
+//#endregion
 //#region src/analyzr.ts
 const API_PREFIX = "/api/v1";
 const OWNER_KEY_PATTERN = /^analyzr_ok_[A-Za-z0-9_-]{43}$/;
@@ -79,7 +145,7 @@ function assertNoProxy(env, execArgv) {
 }
 function defaultOwnerKeyFile(env, home) {
 	const xdg = env["XDG_STATE_HOME"];
-	return `${(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${home.replace(/[\\/]+$/, "")}/.local/state`).replace(/[\\/]+$/, "")}/analyzr/owner-key`;
+	return `${stripTrailingSlashes(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${stripTrailingSlashes(home, true)}/.local/state`, true)}/analyzr/owner-key`;
 }
 async function readCredential(env, home, cwd) {
 	const token = env[AGENT_TOKEN_ENV];
@@ -264,30 +330,96 @@ function formatCompactJson(value) {
 	};
 	return `${render(value, "")}\n`;
 }
+new RegExp(/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu.source, "u");
+const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS],
+	[127344, LETTERS],
+	[127462, LETTERS],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
 //#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
-function resolvedPath(p) {
-	let current = path.resolve(p);
-	const rest = [];
-	for (;;) try {
-		return path.join(realpathSync(current), ...rest.reverse());
-	} catch {
-		const parent = path.dirname(current);
-		if (parent === current) return path.resolve(p);
-		rest.push(path.basename(current));
-		current = parent;
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
 	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
 }
 function isInside(child, parent) {
-	const rel = path.relative(resolvedPath(parent), resolvedPath(child));
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
-function checkoutOf(p) {
-	for (let dir = resolvedPath(p);; dir = path.dirname(dir)) {
-		if (existsSync(path.join(dir, "packages", "bpmn-facts"))) return dir;
+function nearestFolder(p, holds) {
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) return dir;
 		if (path.dirname(dir) === dir) return null;
 	}
+}
+function checkoutOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
 }
 var PathGuardError = class extends Error {
 	constructor(message) {
@@ -427,69 +559,13 @@ function mergeImpacts(impacts) {
 		...mergePlacements(impacts)
 	};
 }
-const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
-function isModelKey(value) {
-	return value.length <= 200 && MODEL_KEY_RE.test(value);
-}
-const BPMN_FILE_SUFFIXES = [
-	".bpmn20.xml",
-	".bpmn2",
-	".bpmn",
-	".xml"
-];
-function bpmnSuffixOf(path) {
-	const lower = path.toLowerCase();
-	return BPMN_FILE_SUFFIXES.find((suffix) => lower.endsWith(suffix)) ?? null;
-}
-function isHiddenPath(path) {
-	return path.split(/[/\\]/).some((segment) => segment.startsWith("."));
-}
-function isImportPath(path) {
-	return bpmnSuffixOf(path) !== null && !isHiddenPath(path);
-}
-const TRANSLITERATION = {
-	ä: "ae",
-	ö: "oe",
-	ü: "ue",
-	ß: "ss"
-};
-function slugSegment(segment) {
-	return segment.normalize("NFKC").toLowerCase().replace(/[äöüß]/g, (c) => TRANSLITERATION[c] ?? c).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-function modelKeyFromPath(path) {
-	let p = path.replaceAll("\\", "/");
-	const lower = p.toLowerCase();
-	const ext = BPMN_FILE_SUFFIXES.find((e) => lower.endsWith(e));
-	if (ext) p = p.slice(0, -ext.length);
-	const key = p.split("/").filter((s) => s !== "" && s !== "." && s !== "..").map(slugSegment).filter((s) => s !== "").join("/");
-	return key !== "" && isModelKey(key) ? key : null;
-}
-function comparePaths(a, b) {
-	return a < b ? -1 : a > b ? 1 : 0;
-}
-function modelKeyOwners(paths, keyOf = modelKeyFromPath) {
-	const sorted = [...paths].sort(comparePaths);
-	const owners = new Map();
-	for (const plainXml of [false, true]) for (const path of sorted) {
-		if (bpmnSuffixOf(path) === ".xml" !== plainXml) continue;
-		const key = keyOf(path);
-		if (key !== null && !owners.has(key)) owners.set(key, path);
-	}
-	return owners;
-}
-function keyTakenBy(path, owners, keyOf = modelKeyFromPath) {
-	if (bpmnSuffixOf(path) !== ".xml") return null;
-	const key = keyOf(path);
-	const owner = key === null ? void 0 : owners.get(key);
-	return owner !== void 0 && bpmnSuffixOf(owner) !== ".xml" ? owner : null;
-}
 const MAX_MODEL_BYTES = 5242880;
 const IMPORT_MANIFEST_FILE = "analyzr-import.json";
 const IMPORT_MANIFEST_FORMAT = "analyzr-import/1";
 const SKIPPED_DIRS = new Set(["node_modules", ".git"]);
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 async function readBundleManifest(dir) {
-	const file = path.join(dir, IMPORT_MANIFEST_FILE);
+	const file = path.resolve(dir, IMPORT_MANIFEST_FILE);
 	let text;
 	try {
 		text = await readFile(file, "utf8");
@@ -518,9 +594,10 @@ async function readBundleManifest(dir) {
 }
 async function findBpmnFiles(dir) {
 	if (!(await stat(dir).catch(() => null))?.isDirectory()) throw new Error(`${dir} is not a directory`);
+	const root = path.resolve(dir);
 	const found = [];
 	async function walk(rel) {
-		const entries = await readdir(path.join(dir, rel), { withFileTypes: true });
+		const entries = await readdir(path.join(root, rel), { withFileTypes: true });
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
 			if (e.isDirectory()) {
@@ -532,7 +609,7 @@ async function findBpmnFiles(dir) {
 	found.sort(comparePaths);
 	return Promise.all(found.map(async (p) => ({
 		path: p,
-		bytes: new Uint8Array(await readFile(path.join(dir, p)))
+		bytes: new Uint8Array(await readFile(path.join(root, p)))
 	})));
 }
 function batches(files) {
@@ -767,7 +844,17 @@ var UsageError = class extends Error {
 		this.name = "UsageError";
 	}
 };
+const MAX_ARGS = 1e3;
+function assertArgsShape(argv, options = {}) {
+	if (argv.length > 1e3) throw new UsageError(`at most ${MAX_ARGS} arguments`);
+	const valued = new Set(Object.values(options ?? {}).flatMap((o) => o.type === "string" && o.short !== void 0 ? [o.short] : []));
+	for (const arg of argv) {
+		if (arg === "--") return;
+		if (arg.length > 17 && arg.startsWith("-") && !arg.startsWith("--") && !valued.has(arg.charAt(1))) throw new UsageError(`${arg.slice(0, 2)}…: a group holds at most 16 short options`);
+	}
+}
 function parse(argv, options) {
+	assertArgsShape(argv, options);
 	try {
 		return parseArgs({
 			args: [...argv],

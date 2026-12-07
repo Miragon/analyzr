@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach } from 'vitest';
+import { afterEach, expect } from 'vitest';
 
 export const PACKAGE_ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -24,7 +24,89 @@ export const SIGNAVIO_EXPORTED_AT = '2026-10-14';
 
 export const BPMN_NS = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
 
+/**
+ * A workspace file as the skills write it (`analyzr-workspace/1` with the project's key and name),
+ * which `analyzr-spec plan` and `bundle` require of `--workspace` since round 3 of the review of
+ * S6 step 4.
+ */
+export const WORKSPACE_JSON = `${JSON.stringify({
+  format: 'analyzr-workspace/1',
+  project: { key: 'kunde', name: 'Kunde GmbH' },
+})}\n`;
+
 const temps: string[] = [];
+
+/**
+ * A stopwatch for the linear-time pins in process: on reading, the smaller of the wall time and
+ * the CPU time this process spent since it started (ms). Under the load of the suites running
+ * beside it a run waits for a core, which the wall time counts and the CPU time does not; the
+ * helper threads (garbage collection, the file system's pool) count in the CPU time and not in
+ * the wall time. A quadratic run is over the budget on both clocks, and by far.
+ */
+export function stopwatch(): () => number {
+  const wall = performance.now();
+  const cpu = process.cpuUsage();
+  return () => {
+    const used = process.cpuUsage(cpu);
+    return Math.min(performance.now() - wall, (used.user + used.system) / 1000);
+  };
+}
+
+/**
+ * Runs `run` up to three times while it misses `budget` (ms, by {@link stopwatch}) and returns
+ * the fastest time and the last result: a timing test that missed its budget under the load of
+ * the suites running beside it is tried again, while a quadratic run misses it every time, and by
+ * far (a run four budgets over is final). `run` starts from scratch each time.
+ */
+export async function fastest<T>(
+  budget: number,
+  run: () => T | Promise<T>,
+): Promise<{ ms: number; result: T }> {
+  let ms = Number.POSITIVE_INFINITY;
+  let result: T | undefined;
+  for (let i = 0; i < 3 && ms >= budget; i++) {
+    const read = stopwatch();
+    result = await run();
+    const took = read();
+    ms = Math.min(ms, took);
+    if (took >= 4 * budget) break;
+  }
+  return { ms, result: result as T };
+}
+
+/**
+ * Expects `run` done within `budget` ms ({@link fastest}: by {@link stopwatch}, the fastest of up
+ * to three tries) and returns its result: the linear-time pins in process. A budget is about ten
+ * times what the run takes alone (round 4, P4-flaky-2): the gate runs two packages' suites at
+ * once, each on every core, and under that load a run took up to three times as long on both
+ * clocks (two threads share a core, the clock slows down), while a quadratic run on a mebibyte
+ * takes minutes and misses any such budget by far.
+ */
+export async function within<T>(
+  budget: number,
+  run: () => T | Promise<T>,
+  what?: string,
+): Promise<T> {
+  const { ms, result } = await fastest(budget, run);
+  expect(ms, what).toBeLessThan(budget);
+  return result;
+}
+
+/**
+ * A module for `node --import` that writes the CPU time the process spent (ms, user and system,
+ * all its threads) to the file descriptor 3 as it exits: a script started with it and a pipe as
+ * its fourth stdio entry reports its own CPU time ({@link childMs}), as {@link stopwatch} reads
+ * the test's own.
+ */
+export const CPU_REPORT = `data:text/javascript,${encodeURIComponent(
+  "import { writeSync } from 'node:fs'; process.on('exit', () => { const u = process.cpuUsage(); try { writeSync(3, `${(u.user + u.system) / 1000}\\n`); } catch {} });",
+)}`;
+
+/** The smaller of a child's wall time and the CPU time it reported on fd 3 ({@link CPU_REPORT}). */
+export function childMs(wall: number, reported: string): number {
+  const cpu = Number.parseFloat(reported.trim());
+  return Number.isFinite(cpu) ? Math.min(wall, cpu) : wall;
+}
 
 /** A fresh temporary folder, removed after the test. */
 export async function tempDir(): Promise<string> {
@@ -71,3 +153,17 @@ export const edge = (id: string, edgeId = `${id}_di`): string =>
 
 export const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 export const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+/** The Latin letters with a small capital (all but x), and those capitals in the same order. */
+const PLAIN = 'abcdefghijklmnopqrstuvwyz';
+const SMALL_CAPITALS = [...'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡʏᴢ'];
+
+/** `text` with every Latin letter that has one as its small capital (round 6, LATIN-LOOKALIKE). */
+export const smallCapitals = (text: string): string =>
+  [...text].map((c) => SMALL_CAPITALS[PLAIN.indexOf(c.toLowerCase())] ?? c).join('');
+
+/** `text` in capitals, each Latin one as its negative squared form (U+1F170 …). */
+export const negativeSquared = (text: string): string =>
+  [...text.toUpperCase()]
+    .map((c) => (c >= 'A' && c <= 'Z' ? String.fromCodePoint(0x1f170 + c.charCodeAt(0) - 65) : c))
+    .join('');

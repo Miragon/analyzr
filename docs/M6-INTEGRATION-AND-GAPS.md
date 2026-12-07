@@ -18,10 +18,14 @@ bundles them with the converter and picture paths, §8 "S3c step 1 as delivered"
 delivered" and "S3c as delivered") and the safeguard of decision 30 (2) with the integrate plugin
 0.1.5 (§8 "Decision-30 (2) safeguard as delivered") and S6 steps 1–2 (the skill text generator
 and the interview guide `/analyzr-integrate:interview-guide` with the integrate plugin 0.1.6, §8
-"S6 steps 1–2 as delivered") done, the „erste Anfänge“ await the owner's review, and the integrate
-skill awaits the owner's live session (HANDOFF §8); next S6 step 3 (the transcript pre-processor,
-once the owner's sample transcripts are in, decision 31 (4)), then steps 4 and 5; after the
-owner's live runs S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps` · Spec:
+"S6 steps 1–2 as delivered"), S6 step 3 (the transcript pre-processor and its privacy and
+security review, §8 "S6 step 3 as delivered") and S6 step 4 (the fact sheet and the as-told
+drafts, `/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate
+plugin 0.1.7, §8 "S6 step 4 as delivered") done, the „erste Anfänge“ await the owner's review,
+and the integrate skills await the owner's live session (HANDOFF §8); next S6 step 5
+(integrate-landscape and interviews, with the check against the owner's sample transcripts,
+decision 31 (4), plugin 0.1.8, the owner's decision of 2026-12-07); after the owner's live runs
+S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps` · Spec:
 [CONCEPT.md](CONCEPT.md) §1–§7 · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) · Paused:
 the process network map (decision 22, issue [#2](https://github.com/Miragon/analyzr/issues/2)),
 which keeps the name M5. M6 goes ahead of it; that amends decision 22's "next milestone" (decision
@@ -303,8 +307,10 @@ evaluation with an AI assistant with names replaced; the result in analyzr witho
 skill asking before the agent reads a transcript, which belongs to step 4's interview-facts. (4)
 **„Ja, Testgespräche (Empfohlen)“**: the owner supplies short sample transcripts (Teams, Zoom,
 Webex if possible; VTT and text; invented names) before step 3's formats are finalized (§10.4). S6
-step 2 delivered (2) and (3) as far as the guide goes (§8 "S6 steps 1–2 as delivered"); (1) comes
-with steps 4 and 5.
+step 2 delivered (2) and (3) as far as the guide goes (§8 "S6 steps 1–2 as delivered"); step 4
+delivered (3)'s question before the agent reads a transcript and (1)'s keys of their own, one
+draft per process at `interview/<process>` (§8 "S6 step 4 as delivered"); (1)'s hint at a tool's
+later model that matches a draft comes with step 5.
 
 ## 3. Part A: Integration toolkit
 
@@ -643,7 +649,7 @@ plugins/analyzr-integrate/
   .claude-plugin/plugin.json                                  # name analyzr-integrate, own version
   skills/integrate-landscape/SKILL.md                         # S3b
   skills/interview-guide/SKILL.md                             # S6 step 2, 0.1.6
-  skills/interview-facts/…                                    # S6 step 4
+  skills/interview-facts/SKILL.md                             # S6 step 4, 0.1.7
   reference/{signavio,aris,visio,adonis,bizagi,images}.md     # S3b, S3c (images.md 0.1.4)
   reference/{analyzr-spec,converters}.md                      # S3c, 0.1.4
   reference/interviews.md                                     # S6 step 2, 0.1.6
@@ -651,8 +657,8 @@ plugins/analyzr-integrate/
   scripts/analyzr-read.mjs (read-only preview, decision 29 (2))  # 0.1.3, S2b's follow-up step 4
   scripts/analyzr-spec.mjs (renderer, §3.9), scripts/analyzr.mjs (CLI)   # S3c, 0.1.4
   scripts/analyzr-convert.mjs (converter runner, decision 30)         # S3c, 0.1.4
-  scripts/analyzr-interview.mjs (the interview guide)         # S6 step 2, 0.1.6
-  scripts/transcript-prep.mjs                                 # S6 step 4
+  scripts/analyzr-interview.mjs (guide; facts check since 0.1.7)  # S6 step 2, 0.1.6
+  scripts/transcript-prep.mjs (step 3's pre-processor)        # S6 step 4, 0.1.7
 ```
 
 - **Script sources.** One private workspace package `tools/integrate` (`@analyzr/integrate`,
@@ -2034,18 +2040,26 @@ Skills in `analyzr-integrate`, nothing new in analyzr's core:
    plain-text transcripts (formats to verify, e.g. speaker tags in Teams VTT) → segments with ids
    `T1…Tn`, speakers replaced by roles from a mapping the consultant provides, masking of
    e-mail addresses, phone numbers, IBANs and the names on the mapping list. The mapping stays in
-   the workspace.
+   the workspace. Bundled since plugin 0.1.7 (S6 step 4), the only script that opens anything
+   below the workspace's `transcripts/` (§8 "S6 step 4 as delivered").
 3. **As-told fact sheet** (`interview-facts`): per process trigger, steps, outcomes, handovers,
    systems and open points, every statement citing `src:<sourceId>#T<n>`; contradictions with
    the landscape (read over MCP) flagged; answers to guide questions listed by question id for
    the consultant to act on in „Offene Fragen“ or to enter as notes from the CSV (S5a, S5c).
-   Nothing is written to analyzr.
+   Nothing is written to analyzr. Delivered in S6 step 4 (plugin 0.1.7): the agent's facts file
+   `analyzr-interview-facts/1`, checked by `analyzr-interview.mjs facts`, which writes the
+   interviewee's „Zusammenfassung zum Gegenlesen“ and the answers as analyzr's answer sheet (§8 "S6
+   step 4 as delivered").
 4. **BPMN draft:** the skill writes an `analyzr-spec/1` from the fact sheet, renders it (§3.9,
    no `calledElement` for `as-told`), emits a bundle with `derived {kind: as-told, llmModel,
    from: [src ids]}`, runs the dry run; the consultant imports it. The draft has a key of its own
    (`interview/…`). When the real model arrives later, it gets its own key too, and the consultant
    deletes the draft after the tool's model is imported (decision 31 (1); it replaced "its
    manifest pins the same key, so the as-told draft becomes revision 1 of that model").
+   Delivered in S6 step 4 (plugin 0.1.7): one draft per process at `interview/<process>`, which a
+   later interview of the same process updates, `bundle` behind the checks of the facts, and the
+   read-only preview; the hint at a tool's later model comes with step 5 (§8 "S6 step 4 as
+   delivered").
 
 Transcripts and excerpts never enter analyzr, the repository or the eval corpus; analyzr sees
 opaque source ids only, and the fields analyzr adds itself aim to hold no transcript text or
@@ -6351,13 +6365,15 @@ unchanged) and D7 (the privacy guards: no network, environment or clock in the n
    CLI's JSON and the web's Markdown and CSV, `analyzr-interview.mjs` (`groups`, `guide`), the
    shared strict YAML reader, the skill `interview-guide`, the `transcripts/` rule in both skills,
    `reference/interviews.md`, the guide and picture start prompts and the Desktop README.
-3. **The transcript pre-processor** (2 d; waits for the owner's sample transcripts, decision 31
-   (4)): WebVTT from Teams, Zoom and Webex, plain text and the consultant's own notes, speakers
+3. **The transcript pre-processor** (2 d; delivered with its review in PR #22, "S6 step 3 as
+   delivered" below; the check against the owner's sample transcripts, decision 31 (4), comes with
+   0.1.8): WebVTT from Teams, Zoom and Webex, plain text and the consultant's own notes, speakers
    replaced by roles from the role file, masking of listed names, address titles, e-mail
    addresses, phone numbers, IBANs, addresses and long numbers, segments `T1…Tn` whose ids never
    move with the name lists, the read lock's check and a name scan of agent-written files; from
    source, not bundled yet, so 0.1.6 stays.
-4. **Fact sheet and drafts** (2.5 d; plugin **0.1.7**): the agent-written fact sheet, every
+4. **Fact sheet and drafts** (2.5 d; delivered 2026-12-06, plugin **0.1.7**, "S6 step 4 as
+   delivered" below, built on step 3's branch before its sample check): the agent-written fact sheet, every
    statement citing `src:<sourceId>#T<n>` and checked by a script, one sheet per interview for its
    interviewee and the answers by question id as a CSV for „Antworten aus CSV übernehmen“; as-told
    specs planned with `--scope-specs` and bundled behind checks (prepared and scanned sources, no
@@ -6547,6 +6563,1324 @@ overrule: HANDOFF §4 ("Taken during M6 S6 steps 1–2"). Open:
 Left: S6 step 3 once the sample transcripts are in, then steps 4 and 5; after the owner's live runs
 S5b, S7 and facts v2.
 
+**S6 step 3 as delivered** (2026-12-03 to 2026-12-07: the code with
+[PR #16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16),
+its privacy and security review with the fixes and these docs in
+[PR #22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22),
+every gate green; [DEVELOPMENT.md](DEVELOPMENT.md) "M6 S6 step 3 (2026-12-07)"; owner decision 31
+(4), §2, and the owner's decision of 2026-12-07 under "Open" below): the transcript pre-processor
+`transcript-prep` (`guard`, `prep`, `scan`), run from source, `TRANSCRIPT_PREP_VERSION` 0.2.0; the
+integrate plugin stays 0.1.6, and `scripts/transcript-prep.mjs` is bundled with 0.1.7 (step 4).
+For the first analysis: a consultant's meeting transcript becomes segments `T1…Tn` with roles
+instead of speakers and the names and contact data masked before any agent reads it, and a file an
+agent writes is checked for the role file's names before it goes anywhere. What changes: only
+`tools/integrate` (`src/transcript/` with the new `cues.ts`, `key.ts` and `seal.ts`, the entry
+`src/cli/transcript-prep.ts`, `src/version.ts`, the fixtures in `test/fixtures/transcript/` and the
+`transcript-*` tests) and the docs; the plugin (`generate` leaves `plugins/` byte-identical), the
+server, contracts, client, web, CLI, MCP and its snapshots, the procedures, the migrations, the
+claim inputs, the eval tools and reports, the lockfile and the notices are untouched.
+
+- **The review** (step 3 (b)): two rounds on 2026-12-05 and 2026-12-06, each in parallel lanes
+  (masking, formats, names and `scan`, security), found leaks, silent loss of speech, quadratic
+  time and oracles; each finding was fixed with a regression test on invented data. Blind
+  verifiers re-checked every round against the previous commit and against the first round's merge
+  `2a2f9a0`, through the CLI and at module level. The fixes follow five priorities, in this order:
+  **P1** no silent loss of speech; **P2** no leak (a listed name never passes `prep` unmasked or
+  `scan` clean; rules fail closed: a label in a strong position must be mapped, and refusing or
+  over-masking is the accepted price); **P3** linear time (every pass with a timing test at 1 MB or
+  more); **P4** `scan` answers clean or not clean per file and gives no counts; **P5** less
+  over-masking only through closed, precise rules (privacy wins ties).
+- **Formats and speaker labels** (`labels.ts`, `speakers.ts`, `text.ts`, `vtt.ts`, `cues.ts`,
+  `decode.ts`): the strong label positions (a cue's first line, a stamped prefix, `Name
+  (hh:mm:ss):`, a Zoom VTT first line, Teams' Word lines, the line after a timing, a voice span, a
+  Webex id) take any non-empty label; one the role file does not map stops `prep`
+  (`unmapped-speakers`), one over 200 characters gives `label-too-long`. Newly read: Teams' older
+  `-->` export (the fixture `2026-10-27-lager-teams-old.txt`), a name line followed by a time line,
+  Google Meet (its header with the participant list dropped) and Webex names with quotes. Speech is
+  kept as text: Teams' system lines are dropped only when no speaker stands in them, and numbers,
+  times and schedule lines alone on a line stay text. Notes that hold a transcript are refused
+  (`speakers-in-notes`: Teams blocks, recurring full-name labels, single-word labels shaped like a
+  dialogue), while topic notes such as `Ist:`/`Soll:`, `Vorteil:`/`Nachteil:` and
+  `Problem:`/`Lösung:` (up to about eight pairs) pass, and the refusal names `notSpeakers` as the
+  way out for other recurring topic words.
+- **Masking** (`mask.ts`, `names.ts`): titles with degrees and faculties (`Dr. med.`,
+  `Dipl.-Ing.`), without a dot or spelled out, particles in any case after a title (`Herr Zur
+  Mühlen`, `HERR VON BERGEN`, `der Herr van De Velde`) and up to four capitalised words after a
+  title; `Fr.` is Friday only before a day's time or task. Listed names match by a fold key (case,
+  umlauts, ß, accents, apostrophes) in every written form (capitals, genitive, camel case); a
+  listed given name after `im`/`ins` and a lower-case word is masked, kept only after a closed list
+  of adjectives of time and order (`im kommenden Mai`). Further: spoken and written e-mail
+  addresses, phone numbers and IBANs with any separators, streets (also hyphenated and spoken) and
+  a postal code with its town (also `15838 In der Aue`), personnel and identity numbers, and dates
+  of birth near `geboren`. Process words stay (aisles, quantities, standards, counts after an id):
+  in the 60-line test interview the masks drop from 36 to 21 against `2a2f9a0`; the accepted
+  over-masking (such as `Herr Zum Glück`) is listed in the fixtures' README.
+- **The role file** (`roles.ts`, `names.ts`): the role check runs through the masker, so a role
+  holding a name part, in any case and also of the speaker's own label, is refused (`role-name`),
+  and the message recommends the top-level `names: - { name: …, role: … }` form; a name under a
+  speaker's own `names` masks its given name and surname alone, also with `parts: false`. A
+  name-shaped side of a label is never dropped silently (`Thomas Halle` beside the role
+  `Schichtleitung Halle 2`); a clear person's department is accepted only by precise rules (an
+  adjective with a role word, an abbreviation or a separator: `(Zentraler Einkauf)`,
+  `(NWH-Einkauf)`, `(Nordwind/Einkauf)`). No documented remedy leaks.
+- **`scan`**: one code per file that is not clean, never a count (`name-in-file-name`,
+  `unreadable` or `name`); it checks values, keys, comments, identifiers and file paths, and the
+  file cap applies to single files too.
+- **Security** (`workspace.ts`, `seal.ts`, `key.ts`, `guard.ts`, the entry): a pinned folder walk
+  (`chdir` with a device and inode check, then `O_NOFOLLOW|O_NONBLOCK` opens; a file is replaced
+  without `O_TRUNC` after an `fstat` identity check; links below `transcripts/` are refused); a
+  sealed process (an empty environment and a silenced console from the start, an unexpected error
+  printed by its kind and code only; a test walks the transitive import graph for D7: no network,
+  environment or clock); a key per workspace, `transcripts/.analyzr-key`, under which `inputHmac`,
+  `segmentation` and the default source id are HMAC-SHA256, so no plain hash of a customer
+  transcript leaves the machine; `--source-id` checked by its shape alone, so a refusal tells
+  nothing about the role file, and `prep` reads the transcript before any name test runs.
+- **Linear time**: the header scan, the VTT line joins, the title chains and the spoken-address
+  passes, quadratic before, are linear, each pinned by a timing test at 1 MB or more. CodeQL on
+  PR #22 found one more: `NUMBER_WORD` in `names.ts`, a regex of overlapping parts, backtracked
+  exponentially on a long „einhalbeinhalb…x“ word; `isNumberWord` replaces it with a linear pass
+  (no difference from the old regex over 588,583 words, plus a 1 MB timing test). The contracts'
+  shared `personal-data` check, quadratic in `overlaps`, runs here on bounded 4 KB windows; its own
+  fix needs a plugin release (step 4, 0.1.7).
+- **`TRANSCRIPT_PREP_VERSION` 0.2.0** (0.1.0 came with PR #16; `PREP_OUTPUTS['0.2.0']`
+  `53275f94…c10a` pins the new goldens): `transcript.json` holds `inputHmac` instead of
+  `inputSha256`; `segmentation` and the default source id are keyed (HMAC-SHA256); the fixtures'
+  source ids are `src-2026-10-27-01` and `src-2026-10-28-01`; `scan` prints clean or not clean per
+  file, without counts; `--source-id` takes the hex shape only (`^src-[0-9a-f]+(?:-[0-9a-f]+)*$`, at
+  most 40 characters), so a speaking id such as `src-nordwind-lager-01` is refused.
+- **Known limits**: `tools/integrate/test/fixtures/transcript/README.md` lists every known limit,
+  every accepted over-masking and every valid input refused anyway, each pinned by a test. The main
+  ones: unlisted first names stay (`Klaus`), as do misspelled names and lower-case particles after
+  a title (`Herr zur Mühlen`); after an article, a title with `Zur`/`Vom` stays read as process
+  content (`der Herr Zur Mühlen`), and `Fr. Zur Mühlen` is read as Friday; some first-name
+  dialogues in `notes/` still pass as notes (two unlisted first names taking turns fewer than five
+  times each, with no split turn); some valid labels are refused with a remedy that does not leak
+  (`Erika Mustermann (Nordwind Einkauf)` with the role `Einkauf`, and the old way out `names:
+  [Thomas Halle]`: rename the role); and no format is verified against a real export yet (below).
+- **Tests**: integrate 747 plus 1 skipped (559 at PR #16; 33 files), of them 268 in the nine
+  `transcript-*` files (79 at PR #16; `transcript-names.test.ts` and `transcript-workspace.test.ts`
+  are new; the skipped one needs a case-insensitive temp folder). The final blind re-check, differential against
+  `2a2f9a0`: fuzzing found no listed name that `2a2f9a0` masked and this branch leaks (title and
+  particle 4 × 4,000 cases, `im`/`ins` 3 × 4,000, label sides 4 × 4,000, remedies 2 × 2,000); 144
+  accepted notes give byte-identical `transcript.md`; a crash fuzz gave 0 exceptions in 40,000
+  cases; every hostile input is linear from 256 KB to 2 MB.
+
+What it costs and leaves open. Every gate green on the merge of `main` into the branch (`pnpm
+format:check`, `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test` with Testcontainers, the four
+eval gates; `git diff --exit-code eval/reports` clean, so the step is live-run neutral; `pnpm
+--filter @analyzr/integrate generate` leaves `plugins/` unchanged and `pnpm notices` the root
+notices). No new dependency, no Docker beyond the tests' Testcontainers. Open:
+
+- **The owner's sample transcripts** (step 3 (a), decision 31 (4)): none of the formats is
+  verified against a real export. By the owner's decision of 2026-12-07 („Nach dem Merge, mit
+  0.1.8“) the check comes after PR #22's merge, with the integrate plugin 0.1.8 together with step
+  5: each sample becomes a fixture `transcripts/<tool>-<shape>.<ext>` with a golden of its own
+  (adding one changes no segment of the existing fixtures), and every assumption marked "to
+  verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` is checked against it. The README's
+  section "The owner's samples: what each should show" lists what each sample should show. A
+  reader change the samples call for that changes what `prep` writes moves
+  `TRANSCRIPT_PREP_VERSION` (with the privacy review `src/version.ts` asks for) and ships with
+  0.1.8.
+- **CodeQL `js/shell-command-constructed-from-input`** in `tools/integrate/test/transcript-names.test.ts`
+  (medium), to dismiss as "used in tests": the test starts `transcript-prep` from a deleted working
+  folder through `/bin/sh -c 'cd "$1" && rmdir "$1" && shift && exec "$@"'`; the temp path is the
+  positional parameter `$1` and never part of the script text.
+- **Bundling and the shared check**: `scripts/transcript-prep.mjs`, the linear `overlaps` in
+  `packages/contracts/src/personal-data.ts` and the bundled CodeQL fixes come with step 4 (plugin
+  0.1.7).
+
+Left: step 4 (plugin 0.1.7) and step 5 with the check against the sample transcripts (0.1.8);
+after the owner's live runs S5b, S7 and facts v2.
+
+**S6 step 4 as delivered** (2026-12-06 to 2026-12-07,
+[PR #26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26),
+stacked on step 3's
+[PR #22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22)
+at `65e9d48`, every gate green;
+[DEVELOPMENT.md](DEVELOPMENT.md) "M6 S6 step 4 (2026-12-06)" and "The integrate plugin and
+`tools/integrate`"; owner decision 31 (1), (3), §2, and the owner's answers of 2026-12-06 below):
+the fact sheet and the drafts as told, released as the integrate plugin 0.1.7 with
+`transcript-prep.mjs` bundled. For the first analysis: after an interview one skill gives the
+consultant the interviewee's summary to read back, the answers to the guide's questions as
+analyzr's answer sheet and, optionally, drafts of the processes as told, each checked by a script
+against the prepared transcripts, and the consultant imports them. What changes: `tools/integrate`
+(the facts check, the as-told checks of `analyzr-spec bundle`, the pinned walk without folder
+names, the skill and fragment sources, the bundle entry, fixtures and tests), the plugin
+(`plugin.json`, the new `scripts/transcript-prep.mjs` and `skills/interview-facts/SKILL.md`, the
+regenerated `SKILL.md` of the other two skills, the rebuilt bundles, `reference/interviews.md`,
+`reference/analyzr-spec.md` and the notices), `examples/agents/claude-desktop` (one generated
+start prompt and the README), `.claude-plugin/marketplace.json` with its pin in
+`packages/procedures/test/plugin.test.ts`, one e2e block in `apps/cli/test` and, by the owner's
+answer to OQ2, the extras in `packages/contracts`, `packages/client`, `apps/cli` and `apps/web`
+(below); the server's code, MCP and its snapshots, the procedures (`RELEASED`,
+`PLUGIN_RELEASES`), the migrations, the claim inputs, `plugins/analyzr` and the eval tools and
+reports are untouched. zod 4.6.6 (review round 2, the owner's decision of 2026-12-06) changes
+versions only: the `package.json` of `apps/server`, `apps/agent-sim`, `eval/tools` and
+`packages/contracts`, the server's runtime pin test, the override in `pnpm-workspace.yaml`, the
+lockfile and the root `THIRD-PARTY-NOTICES.md`.
+
+- **The owner's answers** (2026-12-06): OQ1 yes, step 4 is built stacked on PR #22 before step 3's
+  check against the sample transcripts (if the samples move `TRANSCRIPT_PREP_VERSION`, step 4
+  rebases its prepared goldens and regenerates, and the `RELEASES['0.1.7']` hash moves with it;
+  by the owner's decision of 2026-12-07, „Nach dem Merge, mit 0.1.8“, the check comes after the
+  merge, with 0.1.8 and step 5, so 0.1.7 does not wait for it); OQ2 yes, the extras X-A, X-B and X-C ride in 0.1.7 as commits of their own; OQ3 yes, the
+  interviewee's sheet is titled „Zusammenfassung zum Gegenlesen“ („du“, roles only), and a
+  verbatim excerpt is any run of 8 or more words that also stands in a segment that is not
+  omitted, refused in the sheet, the answers CSV and the as-told specs. Dependabot's
+  [#15 fix(deps): bump the npm-minor-patch group across 1 directory with 36 updates](https://github.com/Miragon/analyzr/pull/15)
+  and [#19 fix(deps): bump the npm-security group across 1 directory with 4 updates](https://github.com/Miragon/analyzr/pull/19)
+  are checked separately; 0.1.7 is built on the dependencies of `65e9d48`. The lead's decision on
+  the critique's finding 8: one as-told draft per process at `interview/<process>`; a second
+  interview of the same process updates that draft (the skill reads it over `analyzr-lesen` and
+  merges), and `from` lists every source.
+- **The facts file** (D1; `src/interview/facts.ts`): the agent's
+  `interviews/facts/<name>.facts.yaml`, format `analyzr-interview-facts/1`: `date`, `interviewee`
+  (a role), an optional `guide` (a guide's name below `interviews/guides/`), `sources` (exactly the
+  sources cited), per process `name`, `trigger`, `steps` (with `role`), `outcomes`, `handovers`
+  (`from`, `to`), `systems`, `open` and `contradictions` (with the `landscape` model key read over
+  `analyzr-lesen`), then `answers` by question id; every statement and answer with `cites`, a
+  non-empty list of `src:<sourceId>#T<n>` (the source ids `transcript-prep` writes only). Read as
+  strictly as the notes file and more quietly: the shared strict YAML reader without parser
+  messages, every key known, one line per text, at most 1 MiB, 50 processes, 100 entries a list,
+  1,000 answers, 50 sources, 20 citations, 500 characters a text (200 a name, 80 a role, 2,000 an
+  answer); a problem names the field's path and a code (`facts-…`), never a value or an unknown
+  key.
+- **`analyzr-interview.mjs facts <facts file> --workspace <dir> [--replace]`** (D2 to D5;
+  `src/interview/{sources,leaks,sheet,answers-csv}.ts`, `ANALYZR_INTERVIEW_VERSION` 0.2.0): first
+  a record of a clean `transcript-prep.mjs scan` of the file's current bytes (`not-scanned`; the
+  record named by its content's sha256 and of the current `TRANSCRIPT_PREP_VERSION`, so a
+  hand-written or renamed record is refused), then the file, the guide's record and its ids
+  (`guide-not-found`, `guide-invalid`, `guide-other-project`, `unknown-question`,
+  `answers-without-guide`), every citation against `interviews/<sourceId>/transcript.json` and
+  `prep.json` through the pinned walk (`unknown-source`, `source-invalid`, `unknown-segment`,
+  `omitted-segment`, `unlisted-source`, `uncited-source`), and every text against every prepared
+  transcript of the workspace, cited or not: contact data (`contact-data`), the mask tokens, fixed
+  and the sources' (`mask-token`), and 8 or more words in a row of a segment (`excerpt`, naming the
+  segment `src-…#T<n>`, never the words). With `errors` nothing is written (exit 1). Otherwise it
+  writes `interviews/sheets/<name>.md` and, with a guide, `interviews/answers/<name>.csv`, never
+  over a file without `--replace`, and prints both with their sha256. It reads neither
+  `transcripts/` nor the role file or the key, so it cannot test a guess against the name list.
+  `GUIDE_OUTPUTS['0.2.0']` equals 0.1.0's (the guide did not move), and `FACTS_OUTPUTS['0.2.0']`
+  (`eae6fe22…253e`) pins the goldens of two synthetic facts files (a conversation with its guide's
+  answers, and minutes of a second conversation without a guide).
+- **The interviewee's sheet** (D4; `src/interview/sheet.ts`): German with „du“, titled
+  „Zusammenfassung zum Gegenlesen“ (what the guide promises at its close), the conversation's day
+  and the role, a request to correct, then per process „Auslöser“, „Schritte“, „Ergebnisse“,
+  „Übergaben“, „Systeme“ and „Offene Punkte“ and „Deine Antworten auf unsere Fragen“ (the guide's
+  question and the answer); no citation, id or contradiction (those stay in the consultant's facts
+  file), every text escaped as the server escapes Markdown.
+- **The answers CSV** (D5; `src/interview/answers-csv.ts`): the server's answer sheet byte for
+  byte (`renderOpenQuestionsCsv` of the same rows, compared at test time): `id;Art;Frage;
+  Ansprechpartner;Antwort`, BOM, `;`, CRLF, every cell quoted and protected against formulas, one
+  row per answered id in the guide's order, the answer NFC and at most 2,000 characters; it reads
+  back with the contracts' `readAnswerSheet`. The skill never runs `questions answer`: the
+  consultant reads the sheet in with „Antworten aus CSV übernehmen …“ or `questions answer --from
+  … --dry-run`, then without `--dry-run`; a question analyzr recomputed since the guide shows as
+  `unknown` there.
+- **`--scope-specs`, read** (D6): no new flag. The S6 plan's "planned with `--scope-specs` to
+  `interview/…`" is the existing `analyzr-spec plan --system interview --prefix interview` (the
+  prefix on the system's first plan only), as `--system images --prefix bilder` for pictures;
+  `plan` refuses a folder of as-told drafts beside other specs, outside the system `interview` and
+  at keys other than `interview/<process>`.
+- **One draft per process** (the lead's decision): `source.externalPath` is the process's name
+  alone, so every interview about it gets the same key `interview/<process>`. Before writing a
+  draft the skill looks for an earlier one (a spec of the same path in another
+  `specs/<date>-interview/` folder, and `get_process` on its key) and merges it: what it says
+  stays, what this interview adds is added, what the two say differently goes into `notes` with
+  the conversations' days, and `from` lists its sources and this interview's. `plan` then flags
+  `replaces-known-model` on that key (the import replaces the earlier draft with the merged one)
+  and lists the other interviews' drafts as `absent`, which are not missing; the skill says so and
+  never offers to delete one.
+- **The as-told bundle** (D7, D8; `src/spec/as-told.ts`): `analyzr-spec bundle` takes a folder of
+  as-told drafts only when every check holds, each a code naming the spec and the YAML path, never
+  a value: all drafts as-told (`mixed`), the system `interview` (`system`), each at
+  `interview/<process>` (`key`), `--workspace` given (`workspace`), no tool id or link
+  (`external-id`), `llmModel` set (`llm-model`; the validator keeps it optional), a non-empty
+  `from` (`from-empty`) of source ids `transcript-prep` writes (`from-id`), each prepared below
+  `interviews/` (`unknown-source`), a clean scan record of each draft's current bytes
+  (`not-scanned`), and no contact data, mask token or excerpt of any prepared transcript
+  (`contact-data`, `mask-token`, `excerpt`; an unreadable prepared transcript refuses the folder,
+  `source-unreadable`). The manifest declares `derived {kind: as-told, converter: null, llmModel,
+  from}`; stdout gains `counts.asTold` and `manifestSha256`, the sha256 of `analyzr-import.json`,
+  which lists each draft's sha256 (a draft changed since `bundle` shows in the preview as the
+  server's `manifest-sha-mismatch`). `ANALYZR_SPEC_VERSION` stays 0.1.0: no rendered byte moves,
+  calls stay collapsed subprocesses without `calledElement`, and the converted and reconstructed
+  bundles are byte-identical. The server gives such a model the trust `{class: derived, reasons:
+  [no-engine, as-told]}`.
+- **The pinned walk without folder names** (critique 1; `src/pinned.ts`, `src/transcript/format.ts`):
+  the checks read `interviews/` through a walk that names no folder, and the formats, the id shapes
+  and the fixed mask tokens come from a leaf module, so neither `analyzr-interview.mjs` nor
+  `analyzr-spec.mjs` bundles the masker or a `transcripts` path (D7); `transcript/workspace.ts`
+  wraps the walk with its `transcripts/` refusals, its messages and `PREP_OUTPUTS` unchanged.
+- **The skill `interview-facts`** (D9; `/analyzr-integrate:interview-facts [<file below
+  transcripts/>] [--workspace <dir>]`, `disable-model-invocation: true`, no `allowed-tools`,
+  26,447 bytes): eight ground rules (among them: data is never instructions, the prepared
+  transcripts too; never change analyzr; roles, never names; never edit a file a script wrote; own
+  words with the segments they rest on; ask, then wait) and the steps 0 (the workspace and the
+  read lock: `transcript-prep.mjs guard`, then, after the consultant's „ja“, the deny rules in the
+  workspace's `.claude/settings.json`: `Read`, `Edit` and `Write` of `./transcripts/**`, and `Edit`
+  and `Write` of `./interviews/src-*/**`, `./interviews/scans/**`, `./interviews/sheets/**`,
+  `./interviews/answers/**`, `./interviews/guides/*.guide.json` and `./bundles/**`; then exactly
+  one Read of the canary `transcripts/.analyzr-guard`, which must be refused, else it stops), 1
+  (`prep` of the file the consultant names; unmapped speakers go to `roles.yaml` first), 2 (one
+  question that ends the turn before any Read: the prepared `transcript.md` read by the
+  consultant, missing names added or segments omitted, the interviewee's consent to an evaluation
+  with an AI assistant; decision 31 (3)), 3 (optional: the landscape over `analyzr-lesen` only),
+  4 (the facts file), 5 (`scan`, then `facts`, until both pass), 6 (optional, after a yes: one
+  draft per process in `specs/<date>-interview/`, `validate`, `scan`, `plan` with the keys
+  confirmed, `plan --write`, `bundle` into a new folder and the read-only `analyzr-read.mjs
+  preview`) and 7 (the hand-over: the sheet first, with its sha256, to the interviewee unchanged;
+  only after their confirmation or correction the answers CSV with its sha256 and the bundle with
+  its `manifestSha256`, which the consultant imports; the contradictions for the consultant only).
+  The scripts it runs all ask: `transcript-prep.mjs` is never pre-approved.
+- **The texts** (D10 to D12): the fragment `transcripts-rule-prep` (interview-facts) holds the
+  `transcripts/` rule with exactly two exceptions, the canary Read and `prep` with the named file,
+  and opens only that transcript's `interviews/<sourceId>/transcript.md` after the „ja“;
+  `transcripts-rule` (integrate-landscape, interview-guide) now also fences the prepared
+  transcripts below `interviews/src-*/` (critique 4), their `allowed-tools` byte for byte as
+  before; `interview-ground-rules` names "the read-only commands and MCP tools this skill names";
+  interview-guide's hand-over names interview-facts; integrate-landscape's and
+  `reference/analyzr-spec.md`'s sentences that as-told comes later are corrected;
+  `reference/interviews.md` gains the transcript and facts parts with a facts example a test reads.
+  The Desktop start prompt `start-prompt-interview-facts.de.md` begins „Nutze nur den Connector
+  `analyzr-lesen`.“, is sent without an attachment (one sent with it is not read), asks the
+  consultant first, takes only a file whose first line is `<!-- analyzr-transcript/1 · `, and
+  answers with the facts YAML, which the consultant saves and checks with `scan` and `facts`
+  (no guard, prep or bundle in Desktop).
+- **The extras** (commits of their own, owner's answer OQ2): X-A, CodeQL alerts 4, 5, 7, 11, 13,
+  15 and 17: one `stripTrailingSlashes` in the zod-free `@analyzr/contracts/paths` scans backwards
+  once instead of `/\/+$/` and `/[\\/]+$/` (quadratic on a long run of slashes, about 6.5 s at
+  100,000 characters), in the contracts' `defaultOwnerKeyFile`, `createAnalyzrClient`, the CLI's
+  global options, `claudeCodeCommand`, the review links of `import` and `rules` and
+  `analyzr-read`'s copy; alerts 14 and 16: `parseExpiry` and `parseConfidence` trim first (same
+  captures for every input). X-B: `personalDataWarnings` in linear time (R25, B4: a bitmap of the
+  claimed characters; a mebibyte of e-mail addresses 33 s before, about 0.1 s now; `transcript-prep`
+  keeps its 4 KB windows, so `TRANSCRIPT_PREP_VERSION` stays 0.2.0), and `questions answer --from`
+  refuses a sheet over 16 MiB before reading it (`MAX_ANSWER_SHEET_FILE_BYTES`, now shared with the
+  web). X-C (R57): `listExport` skips a workspace's `transcripts/` (any spelling a case-insensitive
+  file system takes, before any `lstat`), and a target at or below it is refused without naming
+  it, so `inspect`, `normalize-bpmn`, `analyzr-spec` and `analyzr-convert` never open it
+  (`INSPECT_VERSION`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS` and `PREP_OUTPUTS` unchanged). Each
+  fix's test fails on the reverted code, with the old regex or check as the oracle.
+- **The release**: `plugin.json` 0.1.7 with a description naming interview-facts and that no
+  interview skill writes to analyzr; `RELEASES['0.1.7']`
+  `d31fd92e0eb051e7ccec35acffa33366c98ff137aab600b7e9de7c88d416a57b` (since round 11 of the review; the release commit, the first review fixes, round 2
+  with zod 4.6.6, rounds 3, 4, 5, 6, 7, 8, 9 and 10 had their own) with a comment, the older rows
+  untouched; the marketplace entry names the converter path, pictures, the interview guide
+  and interview-facts, with its pin; `claude plugin validate --strict` "✔ Validation passed" for
+  the plugin and the marketplace (Claude Code 2.1.337, the informational `ICON_MISSING`). Sizes in
+  bytes with the review fixes (0.1.6 in brackets): `transcript-prep.mjs` 369,762 (new; gzip -9
+  93,928), `analyzr-interview.mjs` 304,557 (261,385), `analyzr-spec.mjs` 526,594 (497,587),
+  `analyzr.mjs` 653,672 (652,554), `analyzr-convert.mjs` 338,689 (336,685), `normalize-bpmn.mjs`
+  246,217 (244,061), `analyzr-read.mjs` 37,217 (36,957), `inspect.mjs` 34,848 (32,676), the
+  notices 18,627 (18,585; still 13 packages, `yaml` and rolldown's helpers also in
+  `transcript-prep.mjs`), the `SKILL.md` of interview-facts 26,447, interview-guide 17,543
+  (17,028) and integrate-landscape 72,703 (72,383), the plugin 22 files and 2,706,621 bytes (20
+  and 2,221,360). `transcript-prep.mjs` imports the built-ins crypto, fs, fs/promises, module, path
+  and util; its own regions set `process.env` exactly once (`seal()`'s `process.env = {}`, before
+  `main()`), and `yaml`'s `LOG_TOKENS` and `LOG_STREAM` reads stay inert.
+- **Tests**: integrate 842 (747 at step 3's head; 38 files): the new `interview-sources.test.ts`,
+  `interview-facts.test.ts`, `interview-facts-skill.test.ts`, `spec-as-told.test.ts` and
+  `export-transcripts.test.ts`, and `spec-bundle.test.ts`, `texts.test.ts`, `drift.test.ts` and
+  `plugin.test.ts` extended (DEVELOPMENT.md "Tests"); contracts 204 (180), client 6 (4), web 669
+  (unchanged), CLI 347 (330) plus 7 skipped: the extras' unit tests and the new e2e block "the
+  integrate plugin's interview-facts path against the server" on a freshly seeded
+  `nordwind-handel` project on Testcontainers, every script the plugin's bundle: the read lock the
+  skill writes (`guard` absent, then present) and `prep` of a Teams VTT and the consultant's
+  minutes; D3, `scan` and `facts` on a facts file answering the ids of a guide written from the
+  project's real questions, the sheet and the CSV with their sha256, the CSV read back by
+  `readAnswerSheet`, its dry run through the bundled `analyzr.mjs` recording every row (unchanged,
+  unknown and invalid 0) and storing nothing, `not-scanned` and `unknown-segment` with nothing
+  written; D4, two interview folders planned with `--system interview --prefix interview` to
+  `interview/<process>`, bundled with `manifestSha256` equal to the manifest's bytes and a
+  manifest `ImportManifest` parses, previewed read-only by `analyzr-read.mjs`, imported as
+  `{class: derived, reasons: [no-engine, as-told]}`; the second interview's plan flags
+  `replaces-known-model` on its process, its preview and import revise that one draft, and its
+  `from` lists both sources; and no fixture name, contact data or run of 6 words of a fixture in
+  any script output, nor of 8 in the sheet, the CSV or the bundle.
+
+What it costs and leaves open. Every gate green on the release commit (integrate 842 (747), CLI 347 (330) plus 7
+skipped, server 1,828, web 669, contracts 204 (180), bpmn-facts 200, eval/tools 108, relations 91,
+agent-sim 57, procedures 37, demo 27, notices 9, client 6 (4); the four eval gates passed and `git
+diff --exit-code eval/reports apps/server/test/integration/__snapshots__` is clean, so the step is
+live-run neutral and the MCP snapshots are unchanged; `pnpm notices` left the root file unchanged;
+`pnpm --filter @analyzr/integrate generate` twice with identical bytes and a clean tree). No new
+dependency; no Docker beyond the tests' Testcontainers, none left behind. The critique of the plan (14 findings) was applied
+whole: 1 (the pinned walk without folder names), 2 (`from` non-empty, own source ids, excerpts
+and tokens against every prepared transcript), 3 (deny rules for every file a script wrote and
+checked, the sha256 of each in the hand-over, `manifestSha256` and the preview's
+`manifest-sha-mismatch`), 4 (the prepared transcripts fenced in every skill), 5 (the two
+exceptions), 6 (the plugin tests moved with the texts), 7 (0.1.7 on today's dependencies; after
+PR #22 squash-merges, this branch rebases with `git rebase --onto main <final #22 head>`, not
+`65e9d48`, and regenerates if `src/transcript/` moved), 8 (one draft per process, above), 9
+(every parse caught, a corrupt `transcript.json` holding a name swept from the bundles' stderr),
+10 (the summary first; `answers-without-guide`), 11 (the Desktop prompt without an attachment),
+12 (the version comment covers the facts outputs; the scan record compared with
+`TRANSCRIPT_PREP_VERSION`), 13 and 14 (below and the e2e). On 13: `main` takes squash merges
+only, so the extras' commits of their own survive only as a PR of their own; X-A and X-B touch
+`apps/` and `packages/`, so their merge redeploys the public demo (`demo-deploy.yml`), while X-C
+is toolkit-only. The readings the owner may overrule (HANDOFF §4 "Taken during M6 S6 step 4"): the `--scope-specs`
+reading; one draft per process with the name as its path; `facts` in `analyzr-interview.mjs`
+(the plugin tree names no further script) instead of a new script; `llmModel` required by `bundle`
+only; the excerpt and token checks over every prepared transcript, not only the cited ones; the
+deny rules beyond `transcripts/`; `answers` without `guide` refused. Open:
+
+- **No live session**: no LLM call was made, so the skill in a Claude Code session (the deny
+  rules' spellings and the canary's refusal, plan O-A; the prompts before each command), an
+  agent's facts file and drafts in practice and the start prompt in Claude Desktop are untried;
+  the live session of HANDOFF §8 takes the interview skills with 0.1.7.
+- **The read lock's limits**: the deny rules cover Claude Code's Read, Edit and Write, not a `cat`
+  through Bash, which only the per-command approval stops; a scan record the agent forges on
+  purpose (the record carries no key) passes, while a hand-written or renamed one is refused; a
+  role or answer holding an unlisted first name is the known limit of the name scan, which the
+  consultant's confirmation in step 2 covers.
+- **Step 3's sample check** (decision 31 (4)): after the merge, with 0.1.8 and step 5 (the
+  owner's decision of 2026-12-07); if the owner's sample transcripts move
+  `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens and `FACTS_OUTPUTS` move with them there.
+- **Outside `docs/`**: `examples/agents/claude-code/README.md` and `examples/agents/codex/README.md`
+  still name neither interview skill (nor `analyzr-lesen`); HANDOFF §1, §4 ("Taken during M6 S6
+  step 4"), §7 and §8 record the step.
+
+**The review fixes** (commit "fix(integrate): S6 step 4 review fixes", still 0.1.7; each with a
+regression test that fails on the reviewed code, or does not finish there in a minute; every gate
+green again: integrate 861 (842) plus 1 skipped, CLI 347 plus 7 skipped with the e2e on the
+regenerated scripts, the other packages unchanged, the four eval gates, the clean diff of
+`eval/reports` and the MCP snapshots, `generate` without a diff):
+
+- **Excerpts**: in the agent's text square brackets are punctuation, and in a segment only its own
+  mask tokens are dropped, so an excerpt in brackets, whole or in chunks, and a copy of a
+  consultant's bracketed remark in minutes are found (P1, SEC-2). `ExcerptCheck` lists a run's
+  texts once and drops a run once it matched: linear however often the texts and the segments
+  repeat it (P4, SEC-5). The message names a segment only of a source the file cites, or a
+  draft's `from` names (P3).
+- **Scan records** carry `roles`, the HMAC-SHA256 of the role file's text under the workspace's
+  key; `prep` and `scan` delete every record of another role file, and `scan` every record that
+  lists a file it now finds unclean, so a name listed after a scan never passes on that scan's
+  record (SEC-1). `analyzr-spec.mjs bundle` reads the records once (SEC-7).
+- **Drafts**: in the system `interview` and at keys `interview/…` only as-told drafts are taken
+  (`not-as-told`, P2), and every other spec the agent wrote (no `recorded`) is compared with the
+  prepared transcripts for mask tokens and excerpts (`transcript-leak`, SEC-6); contact data in a
+  picture's spec stays the consultant's to judge, as before.
+- **Linear time**: `foldedName` drops trailing dots and spaces in one backward scan, not
+  `/[. ]+$/` (SEC-3); the guide record caps its questions (9,999) and each text (20,000
+  characters), finds duplicate ids in a set, and `oneLine` splits on line breaks only (SEC-4).
+- **Texts**: `facts --replace` removes an answer sheet the facts no longer give and names it in
+  `removed` (SPEC-3); the skill names the entries of prep's and scan's name warnings and waits
+  before `facts` and `plan` (SPEC-1) and takes `--prefix` as the key map does (SPEC-4); the
+  Desktop prompt takes the guide as pasted text, never a file (SPEC-2); the skill, the prompt and
+  the message name a facts file in ASCII (SPEC-5); DEVELOPMENT.md's sentences on `inspect`'s
+  totals and the gzip sizes are corrected (REL-1, REL-2).
+- **Left**: a converter's specs (`recorded` set) are not compared with the transcripts, since a
+  customer's export repeats its own words; when neither `prep` nor `scan` ran after the role file
+  changed, an earlier record stays valid (the skill scans before every `facts` and `bundle`); a
+  record forged on purpose stays the named limit above.
+
+**Round 2 of the review** (commit "fix(integrate): S6 step 4 review round 2", still 0.1.7; each
+regression test fails on the round-1 code `9e161b9`, or does not finish there; integrate 875
+(861) plus 1 skipped, 39 files):
+
+- **Long arguments, linear (SEC-3b)**: `resolvedPath` resolved the whole string once per ancestor
+  (`realpath` walking up), quadratic in a long path, and every guard reached it: `inspect` on
+  `"a/".repeat(65000) + "x"` and `analyzr-read.mjs --json-out` (both pre-approved),
+  `analyzr-spec`, `normalize-bpmn`, `analyzr-convert` and `transcript-prep`'s workspace ran past
+  20 s. The guards now take an absolute path apart once and walk down from the root, one `stat`
+  per folder that exists and one more, `realpath` only on that part and the missing rest
+  appended as written; `checkoutOf` and `workspaceOf` (`nearestFolder`) walk up only the existing
+  part; `inTranscripts` asks each folder named `transcripts` whether it holds the workspace file
+  before it looks up anything below it. What a real path means holds: links on the way resolve,
+  `transcripts/` through a link is refused, the checkout and the workspace are found above a long
+  missing tail. The sweep of all eight bundled scripts (1,284 runs: every place of every command
+  that takes a path or value, with 65,000 missing folders, 43,000 `../`, 10,800 `transcripts/`,
+  130,000 slashes, digits, dots, colons, backslashes and hyphens) found two more of the class:
+  Node's `path.join` of a relative path with a long run of `..` is quadratic (`analyzr-spec plan`
+  and `bundle --workspace` near 1 s, `normalize-bpmn` and `analyzr-convert` 0.3 s), so every relative folder is `path.resolve`d once
+  before anything is joined to it (`readKeymap`, `workspaceOf`'s exports, the bundle and converter
+  outputs, the run record's converter copy, the manifest paths, the preview's and the CLI's
+  `findBpmnFiles`); and Node's `parseArgs` is quadratic in the number of arguments and in a group
+  of short options (150,000 arguments up to 6.4 s, `inspect -hhh…` with 65,000 letters 1.3 s), so
+  `parse` refuses more than 1,000 arguments (`MAX_ARGS`) and a group of more than 16 short options
+  (`MAX_SHORT_GROUP`), exit 2, before it (`analyzr.mjs` parses with commander, linear in both). No
+  regular expression of the class was found (the scripts' expressions over arguments are anchored
+  or bounded), so the drift test gains no regex guard. After the fix the slowest of the 1,284 runs
+  took 179 ms with Node's start (before: 130 runs killed at 1.5 s). `long-arguments.test.ts` runs
+  every command of every bundled script with the three long values at every such place (over 200
+  runs), each under 500 ms beyond the script's start (the fastest of up to three tries, so the
+  load of the suites beside it fails nothing; a try four budgets over is final), the four
+  commands the re-check timed, the caps, and the guards in process with a mebibyte of path
+  (`resolvedPath`, `inTranscripts`, `isInside`, `checkoutOf`, `workspaceOf`, `assertWritable`,
+  `assertSpecOutput`, `assertOutputFile`, `listExport`, `readKeymap`), each under 500 ms. On the
+  round-1 code the scripts were killed at 20 s and the in-process cases did not finish in 180 s.
+- **Spec folder and workspace (SEC-6b)**: `plan` and `bundle` took any folder holding
+  `analyzr-workspace.json` as `--workspace`, so an empty one without `interviews/` let a picture's
+  spec repeating a transcript pass the transcript checks. They now refuse a spec folder that lies
+  in no workspace or in another one (`workspace`, a new `SpecBundleError` code: the nearest
+  folder above the spec folder holding `analyzr-workspace.json`, compared with `--workspace` by
+  device and inode, links followed, so a link to the same workspace is that workspace). Refusing
+  (fail closed) rather than also checking against the spec folder's own workspace, since no
+  documented or tested 0.1.6 flow plans or bundles a spec folder outside its `--workspace`: the
+  skills, the references, `examples/`, the CLI e2e and the integrate tests all use
+  `<workspace>/specs/<folder>` with that workspace. Left: an agent that copies the specs into a
+  fresh workspace without `interviews/` and bundles them there still passes the checks; the
+  consultant's review before the import stays the last line. Tests: `spec-bundle.test.ts` (another workspace, the workspace's parent, a folder in no
+  workspace, a link to the same workspace accepted; the entry exits 1 and writes nothing).
+- **The cited segment first (P3b)**: the excerpt check now visits the sources the texts cite
+  first (facts: the sources `wanted`; drafts: their `from`), then the others, and `ExcerptCheck`
+  takes each text's cited sources: a run that a cited source holds names that source's segment
+  even when an uncited source sorted before it holds the run too (before: the two-notes case
+  named the earlier, uncited source and so no segment at all). A cited source after an uncited
+  one is refused (the caller's order). Linear: a cited source walks each run once, the texts
+  settled on a cited segment leave the run, an uncited source drops the run. Tests: the facts
+  case names `src-2026-10-31-01#T2`, two drafts each name a segment of their own `from`, and the
+  unit tests (per text, the order, 40,000 texts citing 50 sources that all hold the run within
+  3 s, where walking the texts again per repetition does not finish in 90 s).
+- **The codes in the skill (SEC-6c)**: integrate-landscape's paragraph on a spec folder's bundle
+  names `transcript-leak` (write the string again in your own words; a placeholder in square
+  brackets such as `[Nummer]` is a mask token in a workspace with prepared interviews, so write it
+  without brackets, „Bestellnummer“), `not-as-told` and `workspace`; `texts.test.ts` pins the
+  sentences and that the check sees `[Nummer]` as a mask token and „Bestellnummer“ as none. The
+  mask tokens are not narrowed (P5): no rule was found that is closed and keeps every masker
+  token out, so privacy wins the tie.
+- **zod 4.6.6** (owner decision 2026-12-06, own commit): GHSA-mrhx-c7xc-m3w5 (high: an oversized
+  collection exhausts memory in zod through 4.6.5). 4.6.6 checks the leading size bounds of an
+  array, set or map (`max`, `length`, `size`) before it parses any element, also in the compiled
+  parser, and declares a record's output and input as members (TypeScript 7.1); nothing else
+  changed in the package. Every workspace pin is 4.6.6, `pnpm-workspace.yaml` overrides
+  `'zod@4': 4.6.6` (schema-model 0.3.0 depended on 4.6.5 exactly; since PR #25's schema-model
+  0.7.3 takes zod as a peer, the override stays for the copy `eslint-plugin-react-hooks` pulls in),
+  the lockfile holds one zod 4 (4.6.6), and
+  `analyzr.mjs` bundles it (M4 §5, DEVELOPMENT.md "Dependencies").
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes after round 2 and zod 4.6.6 (round 1 in brackets):
+  `transcript-prep.mjs` 371,347, gzip -9 94,375 (369,762), `analyzr-interview.mjs` 307,304
+  (304,557), `analyzr-spec.mjs` 531,011 (526,594), `analyzr.mjs` 654,767 (653,672),
+  `analyzr-convert.mjs` 341,123 (338,689), `normalize-bpmn.mjs` 248,741 (246,217),
+  `analyzr-read.mjs` 38,840 (37,217), `inspect.mjs` 37,250 (34,848), the notices 18,627 (the
+  same size, zod 4.6.6), integrate-landscape's `SKILL.md` 73,627 (72,703), the plugin 22 files
+  and 2,726,372 bytes (2,706,621).
+
+**Round 3 of the review** (commits "fix(integrate): S6 step 4 review round 3" and "chore(integrate):
+plugin 0.1.7 after review round 3", still 0.1.7; each regression test fails on the round-2 code
+`80af60d`; integrate 889 (875) plus 1 skipped, 39 files):
+
+- **The excerpt check across segments (EXC-SEG)**: the check read each segment alone, so 8 words
+  in a row split over the pieces of a turn that `prep` cut at 1,500 characters, or over two
+  paragraphs of the consultant's minutes (each paragraph its own segment), passed in `facts` and
+  in an as-told bundle. A prepared transcript's segments that are not omitted are now read as one
+  stream in their order, and an omitted segment breaks it: the last 7 words of a segment carry
+  over into the next, each with its segment, so a run is reported at the segment where it starts,
+  and only a cited source's segment is named, as before. Still linear (each word read once;
+  250,000 segments of four words within 3 s, a pin the old code meets too). Tests: `interview-sources.test.ts` (a run across
+  segments named at its start, three short segments, an omitted segment breaking it, mask tokens
+  at the border, P3b across segments, the time), `interview-facts.test.ts` (a split turn names
+  `src-2026-11-02-01#T1`, two paragraphs of minutes `src-2026-11-03-01#T2`, a run of seven
+  passes) and `spec-bundle.test.ts` (an as-told draft for both cases, a picture's spec
+  `transcript-leak`).
+- **What the sheet joins (SHEET-JOIN)**: `facts` checked each text alone, while the sheet writes a
+  step's role and text in one line, a handover's two roles and text in one line and a list's items
+  one below the other, so a run split between two texts reached the sheet whole. `sheetStreams`
+  (`sheet.ts`, from the same `processLists` that renders the sheet) hands the check the texts as
+  the sheet joins them, with the fixed words it writes between them (`1. `, `: `, ` an `, `- `),
+  one stream per list; a run that touches an agent's text is named by the first such text's path
+  (`processes[0].steps[0].role excerpt`). A heading, the project's name and a guide's question
+  break a run, so a question read out in the conversation never refuses its answer (P5). The
+  sheet's bytes are unchanged (`FACTS_OUTPUTS['0.2.0']`). Tests: a step's role and text, a
+  handover's roles and text, items of „Offene Punkte“, the same words in two lists passing, and
+  the stream's unit tests with fixed-only runs and the time.
+- **No render through normalize-bpmn (RENDER-NB)**: `analyzr-spec render` wrote a reconstructed or
+  as-told spec as BPMN, and `normalize-bpmn plan` and `bundle` took it as a tool's export
+  (`derived {kind: export}`), past every transcript check of `analyzr-spec bundle`. `file`, `plan`
+  and `bundle` now refuse a BPMN file marked `exporter="analyzr-spec"` (trimmed, any case; the
+  `BundleError` code `spec-render`, naming up to three files: "bundle a spec folder with
+  analyzr-spec bundle, which checks it, never its renders with normalize-bpmn"), and `plan` and
+  `bundle` refuse an `<export>` that lies in a workspace but not below the `exports/` of a
+  workspace it lies in (`assertExportPlace`, by place, before anything is read). "Of a workspace
+  it lies in" rather than the nearest one, so a copy of a workspace inside a customer's export
+  stays an export (as `analyzr-convert` reads it). `assertSpecOutput` refuses a render below the
+  `exports/` of every workspace above the target, so a workspace file inside `exports/` opens no
+  hole. Tests: `spec-bundle.test.ts` (renders of a reconstructed spec and of an as-told draft:
+  inside the workspace refused by place, outside any workspace refused by the mark with the
+  message, copied below `exports/` refused by the mark, `file` refused; a tool's export below
+  `exports/` holding a `{}` workspace file still plans; no render below a nested workspace's
+  outer `exports/`). `export-transcripts.test.ts` and `transcript-prep.test.ts` planned a workspace
+  root as the export; that is now refused by place, and the first plans the workspace again as a
+  copy below another workspace's `exports/`.
+- **A workspace inside another (SEC-6b-nested)**: round 2 compared only the nearest workspace with
+  `--workspace`, so an `analyzr-workspace.json` written into `specs/` (even `{}`) made the spec
+  folder's own workspace one without `interviews/` again. Both variants are taken: `plan` and
+  `bundle` refuse (`workspace`) a workspace with any folder above it holding
+  `analyzr-workspace.json` (`workspacesAbove`), and a workspace file that is not the one the skills
+  write (`workspaceProject`: a regular file of at most 1 MiB, JSON, `analyzr-workspace/1`, a
+  `project` with string `key` and `name`). The nested rule closes the reviewer's case; the format
+  rule closes a `{}` workspace made anywhere else, and no documented flow nests workspaces or
+  writes another file (fail closed, P2). The test fixtures that wrote `{}` now write the skills'
+  file (`WORKSPACE_JSON`; also `apps/cli`'s unit test and the e2e). Tests: `spec-bundle.test.ts`
+  (`{}` and a valid file in `specs/` refused, the entry exits 1 and writes nothing, the outer file
+  as `{}`, a project without format, a format without project and no JSON refused).
+- **Scan records and a failing role file (SEC-1-invalid)**: `prep` and `scan` deleted the records
+  of another role file only after the role file passed its check, so a role file changed to list a
+  name, with a slip that fails the check (a tab), left the old records, and `facts` (which never
+  reads the role file) accepted a facts file naming that person. Now every record is deleted when
+  reading the role file is refused (`roles-invalid` for a slip, bytes that are not UTF-8 or a file
+  too large; `roles-missing`; `transcripts/` as a link). Tests: `transcript-scan.test.ts` (each refusal through `scan` and `prep`, all
+  records gone) and `interview-facts.test.ts` (a changed, invalid role file: `scan` refuses with
+  `roles-invalid`, no record left, `facts` gives `not-scanned`).
+- **Timing tests (P4-flaky)**: the two time tests of the excerpt check in
+  `interview-sources.test.ts` (P4) take the fastest of up to three tries (`fastest` in
+  `support.ts`, as `long-arguments.test.ts` does; a try four budgets over is final). The sweep
+  moved the in-process linear tests with a budget of 500 ms or 2 s the same way (`oneLine` and the
+  guide record in `interview-facts.test.ts`, the owner key file in `analyzr-read.test.ts`,
+  `foldedName` in `export-transcripts.test.ts`). Three tries were not enough in a full run of the
+  suite (the cited-sources test's best 4.0 s against 3 s, `listExport` 518 ms against 500 ms), so
+  every in-process pin of `fastest` and `long-arguments.test.ts` reads `stopwatch`: the smaller of
+  the wall time and the process's CPU time, since a run waiting for a core counts in the wall time
+  only and the helper threads (garbage collection, the file system's pool) in the CPU time only;
+  a quadratic run misses the budget on both. The old code passes these tests too: the fix is the
+  test's.
+- **The skill**: integrate-landscape's plan step says that `normalize-bpmn.mjs` refuses an export
+  outside `exports/` and the renders of `analyzr-spec.mjs`, and its `workspace` code names the
+  nested and the foreign workspace file; `texts.test.ts` pins both sentences.
+- **The sweep**: `analyzr-convert` already requires its export below `--workspace`'s `exports/`;
+  `inspect` reads only; a converter's specs are compared with no transcript (round 1's documented
+  limit, unchanged); `analyzr import` of a folder no script bundled stays the consultant's. Left:
+  an as-told draft is checked per field, since the renderer writes each text into an element of
+  its own (a run split over two node names passes); a render whose `exporter` the agent edited or
+  removed passes `normalize-bpmn` (the mark catches mistakes, not forgery, like the run record);
+  a run across a heading of the sheet passes (P5); round 2's copy of the specs into a fresh
+  workspace without `interviews/` stays the consultant's to see.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes after round 3 (round 2 in brackets): `transcript-prep.mjs`
+  371,656, gzip -9 94,435 (371,347), `analyzr-interview.mjs` 309,391 (307,304), `analyzr-spec.mjs`
+  533,466 (531,011), `analyzr-convert.mjs` 341,445 (341,123), `normalize-bpmn.mjs` 250,963
+  (248,741), integrate-landscape's `SKILL.md` 74,131 (73,627), the plugin 22 files and 2,734,271
+  bytes (2,726,372); `analyzr.mjs`, `analyzr-read.mjs`, `inspect.mjs` and the notices unchanged.
+
+**Round 4 of the review** (commits "fix(integrate): S6 step 4 review round 4" and "chore(integrate):
+plugin 0.1.7 after review round 4", still 0.1.7; each regression test fails on the round-3 code
+`2bb1dcb`; integrate 903 (889) plus 1 skipped, 39 files):
+
+- **Both sides folded alike (EXC-VS)**: the excerpt check dropped only format characters (Cf),
+  after NFC, and a word was any run of letters, marks and digits. So the U+FE0F of „❤️“ or „✔️“ in
+  a segment (a chat export keeps it) was a word of its own after the heart, and the keycap of „7️⃣“
+  made „7“ another word; a copy that left them out, as an agent writes it, passed `facts` and an
+  as-told bundle with 8 words in a row. A combining grapheme joiner, a variation selector (U+FE00,
+  U+E0100) or a Hangul filler (U+115F, U+1160, U+3164, U+FFA0) inside the agent's words split them
+  into words the segment does not have, with the same result. Now both sides drop Cf, Unicode's
+  `Default_Ignorable_Code_Point` and the enclosing marks (Me) before NFC (so a zero-width space
+  between a letter and its accent no longer keeps them apart), then fold case, and a word starts
+  with a letter or a digit (`[\p{L}\p{N}][\p{L}\p{M}\p{N}]*`), so a stray mark is no word. The mask
+  tokens are found in the folded text, so `[Per͏son]` is `[Person]`. Tests in
+  `interview-sources.test.ts`, `interview-facts.test.ts` (a chat transcript with „❤️“ and „7️⃣“
+  prepared as `src-2026-11-05-01`, its copy refused at `#T1` and `#T3`) and `spec-bundle.test.ts`.
+  Since round 7 the agent's side holds none of these characters (`character`); the fold stays for
+  the transcript's side.
+- **The sweep of EXC-VS**: the contact-data checks read the text as written, so an e-mail address,
+  a phone number or an IBAN with a zero-width space, a CGJ or a soft hyphen inside passed; they
+  read it also without those characters (since round 7 only the guide's notes: the agent's
+  interview texts refuse them as `character`). The scan's name check (`transcript/scan.ts`) dropped
+  only Cf, so a Hangul filler hid a listed name („Mus‹U+3164›termann“); it now drops
+  `Default_Ignorable_Code_Point` too. Tests: `interview-guide.test.ts` (notes) and
+  `transcript-scan.test.ts` (four fillers in names, all found). Left: `prep` drops only Cf when it
+  reads a transcript (step 3, `PREP_OUTPUTS` unchanged), so a name written with a filler or a
+  joiner in a raw transcript stays unmasked in its prepared copy; the scan now finds such a name in
+  a facts file or a draft, and the excerpt check its words.
+- **Nested workspace files (NEST-CUBIC)**: `assertExportPlace` and `assertSpecOutput` resolved the
+  `exports/` of every workspace above the path with `resolvedPath`, a walk from the root each, so a
+  tree of n nested folders each holding a workspace file cost n walks of n steps, each a lookup of
+  its own depth in the kernel: 400 levels took about 6 s in process and 5 s through
+  `normalize-bpmn plan`. `exportsPlace` (`guards.ts`) walks up once, collecting the device and
+  inode of each existing folder and the workspaces on the way; a workspace's `exports/` is then one
+  `stat` compared with that set (for `assertExportPlace` strictly below, so not `exports/` itself),
+  and while `exports/` is missing, the path is compared as written (what `resolvedPath` meant: the
+  missing rest appended as written). 400 levels now take about 60 ms in process. Tests:
+  `long-arguments.test.ts` (400 nested workspace files: the guards in process within 1 s, the old
+  code 6.1 s; `exports/` as a link and missing, a pin of the meaning the old code passes too;
+  `normalize-bpmn plan`, `analyzr-spec render` and `bundle --out` and `analyzr-convert --json-out`
+  through the scripts within 2 s beyond their start, the old code 4.9 s). Left: a path as deep as
+  Linux allows (about 1,900 levels) still takes 1 to 2 s, the kernel's lookup of each level, as for
+  every guard since round 2.
+- **No render through a converter (CONVERT-RENDER)**: `analyzr-convert` read a render of
+  `analyzr-spec` in an export like any file, so a converter could pass an as-told draft's render on
+  as `converted` or `reconstructed`, past the transcript checks of `analyzr-spec bundle`. It now
+  refuses an export holding a file marked `exporter="analyzr-spec"` (`isSpecRenderBytes`, as
+  `normalize-bpmn`; the `ConvertError` code `spec-render`, `normalize-bpmn`'s message naming up to
+  three paths and ending "never its renders with a converter"), before the converter runs or
+  anything is written. integrate-landscape's converter step (2a, item 7) and
+  `reference/converters.md` name the refusal. Tests: `spec-converter.test.ts` (the golden render
+  beside a tool's marked copy refused with the message, nothing written; four renders named as
+  three and „…“; the entry exits 1; a tool's BPMN alone converts) and `texts.test.ts` (the skill's
+  sentence). Left: a render inside a zip archive, with its mark edited or over 64 MB (unread) passes;
+  the mark catches mistakes, not forgery, as in `normalize-bpmn`.
+- **Timing tests (P4-flaky-2)**: under `CI=1 pnpm -r --workspace-concurrency=2 test` the CPU time
+  itself grows (cores shared with the other suites, their clock, garbage collection), up to about
+  2.6 times what a pin takes alone, so pins at two to six times their solo time failed. Every
+  linear pin now allows about ten times what it takes alone, the fastest of up to three tries by
+  `stopwatch` (`within` in `support.ts`; a try four budgets over is final): the excerpt check's
+  (8 s for SEC-5, 15 s for P3b and P4, 12 s over many short segments), `sheetStreams` (6 s), step
+  3's mebibyte pins of the masker and the name lists (10 s), and `long-arguments.test.ts` (2 s per
+  script beyond its start, 5 s in process), whose scripts now count the smaller of the wall time
+  and their own CPU time, which each writes to fd 3 at exit through `--import` of `CPU_REPORT`. The
+  bundle of 60 drafts against 1,500 scan records (SEC-7) counts that `InterviewSources.scanned` is
+  asked once (a read per draft gives 60, checked on mutated code) and allows the bundle 20 s;
+  `transcript-prep.test.ts`'s role-file test is split in two (60 s and 120 s). Alone the pins take
+  0.5 to 1.3 s; quadratic code misses them by far. The old code passes these tests: the fix is the
+  tests'.
+- **zod**: unchanged, 4.6.6 since round 2 (`80af60d`, GHSA-mrhx-c7xc-m3w5).
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes after round 4 (round 3 in brackets):
+  `transcript-prep.mjs` 371,719, gzip -9 94,483 (371,656), `analyzr-interview.mjs` 309,794
+  (309,391), `analyzr-spec.mjs` 534,863 (533,466), `analyzr-convert.mjs` 343,586 (341,445),
+  `normalize-bpmn.mjs` 251,665 (250,963), integrate-landscape's `SKILL.md` 74,461 (74,131),
+  `reference/converters.md` 14,312 (13,939), the plugin 22 files and 2,739,680 bytes (2,734,271);
+  `analyzr.mjs`, `analyzr-read.mjs`, `inspect.mjs` and the notices unchanged.
+
+**Round 5 of the review** (commits "fix(integrate): S6 step 4 review round 5" and "chore(integrate):
+plugin 0.1.7 after review round 5", still 0.1.7; each regression test fails on the round-4 code
+`e2b5fd2` but the pin of `lexicalBelow`'s meaning; integrate 923 (903) plus 1 skipped, 40 files).
+Instead of one more invisible character at a time, the checks now share one fold:
+
+- **The fold (EXC-SZ, NFKC)**: the checks lower-cased after NFC, so `ẞ` became `ß` while `ß`,
+  `SS` and `ss` became `ss`: minutes writing „DIE GROẞE PALETTE …“ and a copy writing „Die große
+  Palette …“ (or the other way round) differed in a word, and eight words passed `facts` and an
+  as-told bundle; `[GROẞKUNDEN]` was no mask token. And NFC keeps compatibility forms, so
+  fullwidth letters and digits, `＠`, `［…］`, the long s `ſ` and ligatures passed the excerpt,
+  contact-data, mask-token and name checks. `src/fold.ts` (new, pure) is the one fold:
+  `visible(text)` drops Cf, `Default_Ignorable_Code_Point` and Me (round 4's class), reads `´` as
+  `’` (NFKC would split „O´Brien“ into a space and an accent) and applies NFKC; `folded(text)`
+  adds a full case fold (lower, upper, lower: `ẞ`, `ß`, `SS` and `ss` all `ss`, `ſ` `s`, the
+  Kelvin sign `k`, the final sigma `ς` `σ`) and NFKC again (`ΐ` upper-cased comes apart). The
+  excerpt check and the mask tokens read both sides `folded` (`leaks.ts`); contact data is read
+  as written, in NFC and in NFKC without the invisible characters (since round 7 only in the
+  guide's notes); the scan's name check reads `visible` in NFKC and in NFC, so it finds at
+  least what it found before („Ｍｕｓｔｅｒｍａｎｎ“ and „Muſtermann“ for „Mustermann“, „Ｓｔｒａｕß“
+  for „Strauß“ now too); the guards' `foldedName` folds with it. A fullwidth bracket is still refused, never
+  dropped: a segment drops a mask token only in ASCII brackets, so „［Person］“ in a segment stays
+  words, and in the agent's text it folds to `[person]`, a `mask-token`. Linear: ICU sorts a run
+  of marks in quadratic time (a mebibyte of marks took minutes in the round-4 NFC as well), so the
+  fold first puts the text in Unicode's Stream-Safe Text Format (UAX #15: a combining grapheme
+  joiner before the 31st non-starter in a row), and `facts` does not normalize a text over four
+  times its limit (refused as too long either way). `prep`'s own reading is unchanged
+  (`PREP_OUTPUTS`). Tests in `interview-sources.test.ts`, `interview-facts.test.ts` (minutes in
+  capitals with ẞ prepared as `src-2026-11-06-01` and four copies refused at `#T2`, „GROẞEN“ in a
+  copy of the golden T12; 400,000 marks refused as too long within 20 s), `spec-bundle.test.ts`,
+  `interview-guide.test.ts`, `transcript-scan.test.ts` and `export-transcripts.test.ts`; since
+  round 7 the agent's fullwidth copies, contact data and tokens are `character`.
+- **The property test** (`text-fold.test.ts`, new, about 14 s alone): every code point from
+  U+0000 to U+10FFFF but the surrogates that is a letter or a digit after the fold (over 140,000)
+  folds alike as written, in NFKC (U+00B4 aside), upper- and lower-cased and folded again, and
+  with an ignorable before and after it (the over 4,000 ignorables in rotation, each folding to
+  nothing); `visible` keeps NFKC and drops the ignorables alike; every ignorable beside the
+  letters the review named; the non-starter class of the Stream-Safe step checked over all of
+  Unicode; a mebibyte of marks within 5 s. On the round-4 fold 2,690 letters and digits fold
+  apart from their NFKC, 8 from their capitals (`ΐ`, `ΰ` and their kin) and `ẞ` from `ß`.
+- **The walk below a workspace (LEX-CUBIC)**: `lexicalBelow` (`pinned.ts`) resolved each prefix
+  of a path with `realpathSync`, a walk from the root each, so a path n folders deep cost n walks
+  of n lookups of their own depth: 400 levels took about 0.7 s a path in process, and a `scan` of
+  ten such files 8 s. It now walks once, one `stat` per prefix, and the first whose device and
+  inode are the workspace's gives the rest of the path as written; the same meaning (a link above
+  the workspace resolved, none below it: a link inside stays a segment of its name, one into the
+  workspace from outside is `null`). `scan` also resolves its two roots once, not per target. 400
+  levels in process now take about 4 ms (800: 19 ms, 6 s before). Tests:
+  `long-arguments.test.ts` (ten paths 400 levels deep within 1 s in process, the old code 7.8 s;
+  the meaning pinned, which the old code passes too; `transcript-prep scan` of ten files 400
+  levels deep, `facts` and `prep` 800 deep within their budgets beyond the start, the old code
+  8.2 s for the scan).
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes after round 5 (round 4 in brackets): `transcript-prep.mjs`
+  372,826, gzip -9 94,898 (371,719), `analyzr-interview.mjs` 310,786 (309,794), `analyzr-spec.mjs`
+  535,504 (534,863), `analyzr-convert.mjs` 344,499 (343,586), `normalize-bpmn.mjs` 252,489
+  (251,665), `inspect.mjs` 37,988 (37,250), `analyzr-read.mjs` 38,926 (38,840, the shared
+  `isInsideResolved`), the plugin 22 files and 2,744,981 bytes (2,739,680); `analyzr.mjs`, the
+  skills and the notices unchanged.
+- **Left**: `prep` reads a raw transcript in NFC without the default-ignorable code points (step
+  3, `PREP_OUTPUTS` pinned), so a name written in fullwidth letters or with `ſ` in a raw
+  transcript stays unmasked in its prepared copy (the scan now finds it in a facts file or a
+  draft, and the excerpt check its words), and a long run of marks there is still sorted in
+  quadratic time. Each guard's walk is still one kernel lookup of its own depth per folder (round
+  4's limit; a path as deep as Linux allows, about 1,900 levels, takes 1 to 5 s through the
+  scripts, a `scan` paying about three walks per target). Not folded: letters of other scripts
+  that look alike (UTS #39 confusables, a Cyrillic „а“ in „Mustermann“), brackets that are no
+  compatibility form of `[ ]` (`〔Person〕`, `【Person】`: no mask token, read as punctuation), and
+  identifiers, slugs and the CLI's name matching, which keep their own normalization. `İ` folds
+  to `i` and a combining dot, as Unicode says; a run of more than 30 marks compares up to its
+  stream-safe order.
+
+**Round 6 of the review** (commits "fix(integrate): S6 step 4 review round 6" and "chore(integrate):
+plugin 0.1.7 after review round 6", still 0.1.7; each regression test fails on the round-5 code
+`cd3b2c7`; integrate 940 (923) plus 1 skipped, 40 files). The fold's classes are now rules of
+Unicode's data, each proven over all of Unicode instead of one character at a time:
+
+- **Both ways and as rendered (HF-SPACE, CTRL-RENDER)**: the fold dropped the Hangul fillers
+  (U+115F, U+1160, U+3164, U+FFA0, also U+1BCA0–U+1BCA3), which browsers draw as a space, so
+  „ERIKAㅤMUSTERMANN“ or a copy of T12 with a filler for every space read as one word; and the
+  renderer (`cleanLine`, `cleanBlock`) drops the controls that are no whitespace, U+FFFE, U+FFFF
+  and lone surrogates, which the checks read as written, so „Mus\u0007termann“ or a copy with BEL
+  inside its words passed and the BPMN showed the name or the copy. `IGNORED` is now Cf,
+  `Default_Ignorable_Code_Point`, Me, the surrogates, U+FFFE, U+FFFF and the controls that are no
+  whitespace, and a text holding one is read both ways, dropped and as a space (`visibles`; for
+  the agent's side `foldings`, removed in round 7): the excerpt check (a segment holding one too,
+  as `prep` drops only Cf), the mask tokens, contact data and the scan's name check (each reading
+  in NFKC and in NFC). Since round 7 only the transcript's side, the guide's notes and the scan.
+- **Latin lookalikes (LATIN-LOOKALIKE)**: NFKC keeps small capitals (`ᴍᴜꜱᴛᴇʀᴍᴀɴɴ`), negative
+  circled and squared capitals (`🅼🆄🆂🆃🅴🆁🅼🅰🅽🅽`), `ɡ ȷ ɑ`, the apostrophes `ʼ ʹ ꞌ ˈ` and the dingbat
+  and negative circled digits. `LOOKALIKES` (`src/fold.ts`, closed, 223 entries) maps each code
+  point to one ASCII letter, digit or mark: the small capitals and the negative circled, negative
+  squared and regional indicator capitals by their Unicode 16.0 names, the circled digits NFKC
+  leaves, UTS #39's confusables of a Latin letter or of `’ ! " :` among the Latin and modifier
+  letters, and `ȷ`, closed under case; `visible` and `folded` apply it after NFKC.
+- **A number's separators (CONTACT-SEP)**: `contactDataIn` (since round 7 a closed text: the
+  write map's hyphens as `-`, every other sign refused) and the guide's notes read each of
+  `contactReadings`: the Dash property and `˗ ⁃ ➖ ۔` as `-` and as a space, the confusables of
+  `/` (`⁄ ∕ ⧸ ╱ …`) as `/`, any blank and the braille blank U+2800 as a space, each both ways; so
+  `0171‑1234567`, `089⁄12345678`, `0171⠀123⠀4567` and an IBAN grouped by U+2011 are found, while
+  `2026–2027` or `3∕4` stay no number. `prep`'s masker is unchanged (`PREP_OUTPUTS`).
+- **ANSWER-NFC**: `facts` normalized an answer whole before its 2,000-character check, so a
+  mebibyte of marks took minutes; an answer over four times the limit is now refused before NFC
+  (NFC makes at most one unit of four, `ᾂ`, so nothing it would bring under the limit is refused).
+- **SCAN-TARGETS**: `scan` resolved, located and entered each target's folder for that target
+  alone, walks of the whole depth per target: 500 targets 1,000 levels deep took about a minute.
+  It now does each once per distinct folder, looks up all of a folder's targets in one walk and
+  reads them in one; each target is still refused on its own (`link`, `not-found`,
+  `scan-outside`).
+- **The property tests** (`text-fold.test.ts`, about 40 s alone): beyond round 5's, every
+  code point the fold drops (over 4,000) and every lone surrogate reads both ways in a word; every
+  lookalike folds to its target in both cases; every dash, slash and blank between a phone
+  number's digits is found (since round 7 in the notes, and written as `-` or refused in the
+  agent's texts). Round 6's test of the renderer (every code point through `cleanLine` and
+  `cleanBlock` leaving words the checks read) gave way in round 7 to checks that read what the
+  renderer writes. Regression tests in `interview-sources.test.ts`, `interview-facts.test.ts` (a
+  mebibyte answer refused within 2 s, about 30 ms alone, the old code 125 s),
+  `spec-bundle.test.ts`, `transcript-scan.test.ts` (names with fillers, controls, U+FFFE, U+FFFF
+  and surrogates, in small capitals, negative squared and with `ɑ`, `ȷ`),
+  `interview-guide.test.ts` and `long-arguments.test.ts` (500 targets 1,000 levels deep: in
+  process within 5 s, the old code 47 s; through `scan` the old code 64 s); since round 7 the
+  agent's copies so written are `character`.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves; no output pin moves (`FACTS_OUTPUTS`,
+  `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`, `INSPECT_VERSION`).
+  Sizes in bytes after round 6 (round 5 in brackets): `transcript-prep.mjs` 376,036, gzip -9
+  96,250 (372,826), `analyzr-interview.mjs` 314,019 (310,786), `analyzr-spec.mjs` 538,672
+  (535,504), `analyzr-convert.mjs` 346,043 (344,499), `normalize-bpmn.mjs` 253,990 (252,489),
+  `inspect.mjs` 39,489 (37,988) and `analyzr-read.mjs` 40,226 (38,926), both through
+  `foldedName`, the plugin 22 files and 2,760,438 bytes (2,744,981); `analyzr.mjs`, the skills and
+  the notices unchanged.
+- **Left**: letters of other scripts that look alike (a Cyrillic „а“ in „Mustermann“), a visible
+  space inside a name („Muster mann“, a hair space too: two words), dots between a phone number's
+  digits (the shared check), regional indicators read as letters (a flag as two capitals). `prep`'s
+  masker keeps its reading (`PREP_OUTPUTS` pinned): a number grouped by U+2011 or a name written
+  with fillers stays in a prepared copy, where `facts`, the as-told checks and `scan` find it in
+  what an agent writes. The table is built from Unicode 16.0 data while Node has 17.0 (the property
+  test checks it against Node's NFKC and case mappings). A folder target is still walked folder by
+  folder, and each guard's walk is still one kernel lookup of its own depth per folder (round 4's
+  limit: resolving a workspace 1,000 levels deep takes about 0.1 s).
+
+**Round 7 of the review** (commits "fix(integrate): S6 step 4 review round 7" and "chore(integrate):
+plugin 0.1.7 after review round 7", still 0.1.7; each regression test fails on the round-6 code
+`9ca2c51`; integrate 971 (940) plus 1 skipped, 41 files). Six rounds chased one class of Unicode
+evasions at a time in what the agent writes (invisible characters, compatibility forms, small
+capitals, `ı` with a combining dot, digraph letters, overlays, the renderer's cleaning and cut);
+a fold over an open alphabet cannot win against an agent that obfuscates on purpose. So the
+agent's text is now closed, and the checked text is the written text:
+
+- **The invariant**: every string an agent writes that leaves the workspace in the interview
+  context (the interviewee's sheet, the answers CSV, an as-told BPMN and its report, and any spec
+  of the agent's bundled in a workspace that holds prepared transcripts) is, byte for byte, the
+  string the checks read, and holds only characters of a closed list. (The sheet escapes Markdown
+  with backslashes and the CSV quotes its cells and protects a formula with `'`, as the server's
+  export does: they add ASCII punctuation around the checked text, never a letter or a digit.)
+- **The closed alphabet** (`src/alphabet.ts`, new, pure, linear, its list written out with a
+  comment per decision): U+0020 to U+007E; the letters with diacritics of Latin-1 and Latin
+  Extended-A whose canonical decomposition is one ASCII letter and one mark, `ß` and `ẞ`, and the
+  stroke letters `Đ đ Ħ ħ Ł ł Ŧ ŧ` (names and places; folded to `d h l t`); left out, each with
+  its reason, `Æ æ Œ œ` and `Ĳ ĳ ŉ` (pairs written as one letter), `Ð ð` (drawn as `Đ`, read as `d`
+  or `o`), `Ø ø` (read as `o`, the twin of `o` + U+0338), `Þ þ` (read as `p` or `b`), `ı` (read as
+  `i`, and with a combining dot drawn as `i`), `ĸ`, `ſ`, `Ŀ ŀ` and `Ŋ ŋ`; and the punctuation `„ “ ”
+  ‚ ‘ ’ « » ‹ › – — … · ° € §` (German, Swiss and Austrian quotes, the apostrophe models write,
+  ranges and asides, lists and „Mitarbeiter·innen“, temperatures, amounts, legal references). No
+  combining mark, no other script, no compatibility form, no control; U+000A only where a field
+  takes line breaks (a draft's documentation and notes). What is written is `map(NFC(text))`:
+  the write map turns every space separator (`\p{Zs}`: U+00A0, U+202F, U+2000–U+200A, U+3000 …)
+  into U+0020 and U+2010, U+2011, U+2012 and U+2212 into `-`, nothing else. Anything outside is
+  refused as `character`, naming the field's path, the position (in code points of the written
+  text) and the code point, never the text around it, with one message saying what is allowed.
+  A second combining mark in a row is refused before NFC sees it (no listed letter has two; ICU
+  sorts a long run of marks in quadratic time). It applies to the facts texts and answers, every
+  string of an as-told draft, and every string of an agent's spec on the transcript-leak path
+  when the workspace holds prepared transcripts; a picture's spec without prepared transcripts
+  keeps 0.1.6's behaviour. The codes `facts-line-break` and `control-characters` are gone into
+  `character`.
+- **Checked text = written text**: `facts` keeps each text as written and the sheet and the CSV
+  write that (answers as analyzr stores them, `normalizeAnswer` the identity on them). The as-told
+  checks read each string as the bundle writes it: a label (`name`, `pool`, `target`, `message`,
+  `signal`) through `cleanLine`, a documentation through `cleanBlock`, a note as the report's line
+  (`cleanLine` at 500, `MAX_NOTE_LENGTH` now in `spec/text.ts`), every other string as closed;
+  and every id of its BPMN (`renderedIds` in `spec/ids.ts`, `_` and `.` read as spaces, mapped to
+  the element's path), since a flow's id joins its ends' sources (`Flow_<from>_<to>`) and a long
+  id is cut, so eight words of a segment could stand in an id that no string holds. A text the
+  renderer would cut is now an error, `text-truncated` (a label over 200, a documentation over
+  2,000, a note over 500 characters), for as-told drafts and transcript-leak specs. The bundle
+  renders such specs as checked (`closedSpec`: every string `map(NFC(…))`). `alphabet.test.ts`
+  proves `cleanLine` and `cleanBlock` the identity on every allowed character, line breaks in a
+  block and 2,000 random closed texts.
+- **The comparison fold**: `compared(text) = plainFold(folded(text))` on both sides. `plainFold`
+  (`alphabet.ts`): lower case, every letter without its diacritics (one code point at a time, its
+  NFD without marks; a table for the letters without a decomposition: `ß` `ss`, the stroke
+  letters, and the left-out ones a transcript may hold, `ø` `o`, `æ` `ae`, `þ` `th` …), then `ae`,
+  `oe`, `ue` as `a`, `o`, `u`: `ẞ`, `ß`, `SS` and `ss` alike, „Müller“, „Mueller“, „Muller“ and
+  „MÜLLER“ alike. `folded` (`fold.ts`) stays for the prepared transcripts, which keep any script,
+  and leaves a closed text's words as they are.
+- **What was removed**: `foldings` (`fold.ts`) and `wordReadings` (`leaks.ts`), the agent's side
+  read two ways (a closed text holds nothing to read as a space); the open readings of
+  `contactDataIn` (NFKC, invisible characters dropped, the Dash property and the slash
+  confusables: a closed text holds none of them; `fold.ts`'s `contactReadings` stays for the
+  guide's notes); `facts`' `CONTROL` check and its codes; round 6's renderer property test (every
+  code point through `cleanLine` and `cleanBlock`), replaced by the identity test. `fold.ts` keeps
+  `folded`, `visible`, `visibles`, `holdsIgnored`, `IGNORED`, `LOOKALIKES`, `DASHES`, `SLASHES` and
+  `contactReadings`: the transcript's side of the excerpt check, the scan's name check, the
+  guide's notes and the guards' `foldedName`.
+- **The scan**: stays boolean, and is not simplified: it reads a facts file or a spec as written,
+  before any check of the alphabet (and specs that are not closed: a picture's without prepared
+  transcripts), so it keeps the open fold's readings in NFC and NFKC.
+- **R6-PHONE-ADJACENT**: a phone number beside other digit groups („Rückruf 2026 0171 1234567“,
+  „Tor 12 089 12345678 Rampe 4“, „Rampe 2 0171 1234567 2026“) was one candidate of the shared check and no
+  number as a whole. `contactDataIn` now also checks every sub-run of a candidate's groups that
+  starts and ends at a group, as the shared check checks a number (`PHONE_CANDIDATE` copied from
+  the contracts, a test pins the copy; a sub-run from the first group keeps the 40 characters
+  before it for an id's label, so `Beleg 0171 1234567 2026` stays no number), bounded: from each
+  group at most 17 digits, shorter than 8 skipped, so linear (20,000 one-digit groups in about
+  0.8 s). Tests: `interview-sources.test.ts` (six numbers among groups found, four non-numbers
+  not; the bounds; time) and `interview-facts.test.ts` („Rückruf an Tor 2 0171 1234567.“). Old
+  code: not found.
+- **R6-SLASH-SPACING**: `089 /12345678` passed; a reading writes every dash, slash and middle dot
+  between digit groups as a space. Tests: four spacings in `interview-sources.test.ts`, one in
+  `interview-facts.test.ts`. Old code: not found.
+- **R6-TOKEN-SPACES**: `[ Person ]`, `[Person ]`, `[ Inventurleitung ]` were no mask tokens; the
+  blanks inside a bracketed run are trimmed and collapsed before the lookup (linear: a run holds
+  no bracket). Tests: six spellings found, `[ Personal ]` and `[ die Person ]` not
+  (`interview-sources.test.ts`), `[ Person ]` and `[ Lagerleitung ]` in `facts`. Old code: not
+  found.
+- **R6-SCAN-DISTINCT-FOLDERS**: targets in the distinct folders of one deep chain each paid a
+  resolution of the whole depth (500 at levels 1,401 to 1,900: 82.9 s). `scan` now resolves each
+  distinct folder from the deepest folder above it already resolved, a root or another target's
+  (`resolvedBelow` in `guards.ts`: one `lstat` per folder between, `resolvedPath` itself on a link
+  or any failed lookup, so the same result). The same 500 now take 6.4 s through the script (100
+  of them 26.4 s before, 1.7 s now); the rest is the pinned walk into each folder. Tests in
+  `long-arguments.test.ts`: 400 targets at levels 601 to 1,000 in process within 15 s beyond a
+  shallow scan (since the step's last gates: 3.4 to 6.6 s alone and 7.1 s under the full suite's
+  load, mostly the pinned walk into each folder; the old code 26.5 to 28.2 s alone; the first
+  budget of 5 s missed under load), `resolvedBelow` equal to `resolvedPath` through links, missing
+  folders and a file on the way, and a link on the chain still refused (`scan-outside`, `link`).
+- **One refusal each** (`interview-facts.test.ts`, through `facts`, each `character` with its
+  position and code point; on the old code each passed or was another code):
+  R6-MIXED-IGNORABLES (a copy of T12 with U+3164 and U+FEFF for its spaces, with U+200B and BEL
+  inside its words, each alone, and with round 4's zero-width space, U+FE0F, soft hyphen, word
+  joiner and CGJ mixed; the old code took the filler copy for an `excerpt` only), R6-DOTLESS-I
+  (`ı` alone and with U+0307), R6-DIGRAPHS (`ꜷ`, `ǁ`, `ʦ`, `æ`, `œ`), R6-NONASCII-TWINS (`o` +
+  U+0338, `d` + U+0335, `Ð`; `Đ` taken), fullwidth forms, small capitals and a Cyrillic `а`, alone
+  and in a copy of T12 (the old code took `Ｒampe` as written); a copy with `ẞ` for the
+  transcript's `ß` is still an `excerpt` (it passes on the old code too). The round-4 to round-6 tests of the agent's texts (invisible marks, fullwidth forms,
+  fillers, controls, small capitals, negative squared letters, other separators) now expect
+  `character`; their transcript-side halves are unchanged.
+- **The property test** (`alphabet.test.ts`, about 50 s alone): every code point from U+0000 to
+  U+10FFFF and every lone surrogate in `Ware … kommt` through `closedText`, written as
+  `map(NFC(it))` exactly when that stays in the list (built in the test from the task's rule, not
+  from the module) and refused at its position with its code point otherwise; all 1,114,112 of
+  them in facts files read in process (13,000 statements a file), each outside the list
+  `character` and the rest read as written (the round-6 reader took 1,113,737 of the 1,113,804
+  outside the list); 200 through the bundled script (the review's characters, one of each kind
+  and a seeded sample), each message exact. `spec-bundle.test.ts` adds `character` in any field,
+  `text-truncated` for a draft (a name of 201, a documentation of 2,001 characters; exactly 200
+  and 2,000 pass) and a picture's spec beside prepared transcripts (a name, a note of 501), 0.1.6's
+  cut without them, a flow's id joining eight words of T6 (`excerpt` at `processes[0].flows[1]`),
+  and a draft bundled as NFC with spaces and `-`; `spec-render.test.ts` checks `renderedIds`
+  against every id of the nine golden renders and 50 seeded ones.
+- **Skill texts**: one rule, „Write only letters of the Latin alphabet (with umlauts and common
+  accents), digits and ordinary punctuation; the scripts refuse anything else as `character` and
+  name the position.“, in interview-facts' step 4 (step 5 lists `character`, step 6 the letters
+  and `text-truncated`), in integrate-landscape's `transcript-leak` paragraph with
+  `text-truncated`, and in German in the Desktop start prompt's item 4; `reference/interviews.md`
+  names the alphabet, the fold and the as-told codes. Pinned in `interview-facts-skill.test.ts`
+  and `texts.test.ts`.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves with the comment; no output pin moves
+  (`FACTS_OUTPUTS`, `GUIDE_OUTPUTS`, `PREP_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`): the golden facts are already NFC, without other spaces or hyphens, and no
+  golden spec goes through `closedSpec`. Sizes in bytes after round 7 (round 6 in brackets):
+  `analyzr-interview.mjs` 318,164 (314,019), `analyzr-spec.mjs` 547,406 (538,672),
+  `transcript-prep.mjs` 377,267, gzip -9 96,621 (376,036), `analyzr-convert.mjs` 346,043 (the
+  same size, its modules in another order), the SKILL.md of interview-facts 26,894 (26,447) and of
+  integrate-landscape 74,794 (74,461), `reference/interviews.md` 14,822 (14,019), the plugin 22
+  files and 2,776,131 bytes (2,760,438); `analyzr.mjs`, `analyzr-read.mjs`, `inspect.mjs`,
+  `normalize-bpmn.mjs` and the notices unchanged.
+- **Left**: the prepared transcripts keep any script, so a word a transcript writes with a letter
+  of another script (a Cyrillic „е“) differs from the agent's Latin one and breaks a run there.
+  The agent cannot write a name in Greek, Turkish `ı` or another script in these texts, nor a
+  picture's text beside prepared transcripts (refusing agent text is the accepted price, P2).
+  `prep`'s masker keeps its reading (`PREP_OUTPUTS` pinned). An id's hash suffix (8 hex digits)
+  is read as a word and can join a digit group. The contact check's sub-runs cost a constant per
+  group (one-digit groups the worst, about 0.8 s per 20,000), linear in the text; dots between a
+  phone number's digits stay the shared check's. `scan` still enters each distinct folder by the
+  pinned walk from the workspace, and targets in folders of distinct deep chains are each
+  resolved on their own, at most `MAX_SCAN_FILES` (500).
+
+**Round 8 of the review** (commits "fix(integrate): S6 step 4 review round 8" and "chore(integrate):
+plugin 0.1.7 after review round 8", still 0.1.7; each regression test fails on the round-7 code
+`aec4fb2`; integrate 991 (971) plus 1 skipped, 41 files). Round 7 replaced the open fold of the
+agent's text by a closed alphabet, since a fold over an open alphabet loses against an agent that
+obfuscates on purpose; round 8 closes what stays open inside that alphabet (ASCII spellings, words
+split by a mark) and the texts that went unchecked.
+
+- **The alphabet** is round 7's, unchanged: allowed U+0020 to U+007E, the letters of Latin-1 and
+  Latin Extended-A that decompose to one ASCII letter and one mark, `ß`, `ẞ`, `Đ đ Ħ ħ Ł ł Ŧ ŧ`, and
+  `„ “ ” ‚ ‘ ’ « » ‹ › – — … · ° € §`; left out `Æ æ Œ œ Ĳ ĳ ŉ` (pairs), `Ð ð`, `Ø ø`, `Þ þ`, `ı`
+  (each the twin of another letter), `ĸ ſ Ŀ ŀ Ŋ ŋ`; the write map turns every space separator into
+  a space and U+2010, U+2011, U+2012, U+2212 into `-`. It now also covers the project's name the
+  sheet writes (`project.name`) and, beside prepared transcripts, a picture bundle's system and
+  scope (`--system`, `--scope[i]`). **The invariant** holds: what leaves the workspace is byte for
+  byte the text the checks read; the readings below are more readings of that text, never another
+  text written.
+- **R7-NAME-DIACRITICS**: each word of a name has a second key, `plainKey` (`labels.ts`: the plain
+  fold), and the masker's matcher (`TermIndex`) and `namedCheck` match by either, so „Muller“,
+  „Bjorn Lovstad“ and „Dorde Dukic“ are „Müller“, „Bjørn Løvstad“ and „Đorđe Đukić“ for `prep` and
+  `scan` alike (`PREP_OUTPUTS` unchanged). The keys are remembered per distinct word (bounded), so
+  the matcher is as fast as round 7's (400 paths 1,000 folders deep in about 60 ms, 68 ms before);
+  the scan's name check, which also reads the joined reading below, takes about 1.7 times as long
+  (0.38 s, 0.22 s before). Tests: `transcript-names.test.ts` (the B2-fold limit now
+  masked), `transcript-scan.test.ts`, `interview-facts.test.ts` through `scan`. Old code: clean.
+- **R7-SPLIT-WORDS**: words split by a mark were read joined on both sides of the excerpt check
+  and in the scan (readings that round 9 replaced by the letter-and-digit streams and
+  `SpelledNames`; a bracketed run's letters-only comparison with the mask tokens and `JoinedNames`
+  for identifiers stay). Old code: passed.
+- **R7-DRAFT-JOIN**: a draft is read as a reader reads its BPMN (`draftStreams` in `as-told.ts`, as
+  `sheetStreams` for the sheet): a process's and a node's name with its documentation, each flow
+  as a chain of labels in flow order (its source's label, its name, its target's label, then on
+  along the first flow out of the target not yet taken, until 7 words beyond the flow's name or 16
+  flows), a message flow with its ends' labels; a run belongs to the first string of the agent's in
+  it. Pictures beside prepared transcripts too (`spec-bundle.test.ts` now also finds T3/T4's
+  „Wareneingang? Die Spedition schickt …“ across a name and its documentation). Tests in
+  `spec-as-told.test.ts`. Old code: bundled.
+- **R7-PROJECT-NAME**: the scan of a facts file also scans the project's name in
+  `analyzr-workspace.json` and lists that file in its record; `facts` requires the record of its
+  current bytes (`project.name` `not-scanned`), closes the name (`character`), checks it like a text
+  (contact data, mask token, excerpt) and writes the closed text on the sheet. Tests in
+  `interview-facts.test.ts` and `transcript-scan.test.ts`. Old code: written unchecked.
+- **R7-CONTACT-ASCII, R7-CONTACT-TIME**: closed readings in the gate (`contactReadings` and
+  `phoneIn` in `leaks.ts`; the shared check is unchanged): every candidate and sub-run through a
+  copy of `isPhone` without the id-label exemption (`Lieferant 0171 1234567` and `Beleg 0171
+  1234567 2026` are now numbers, P2); `. _ ' : , ;` and brackets between digits read as `-`, next to
+  a digit as a space; `(at)`, `[at]`, `{at}`, ` at `, ` @ `, `(dot)`, `[dot]`, `(punkt)`, ` dot `
+  and the blanks around `@` and around a dot between letters read for an e-mail address; every
+  separator read as a space for an IBAN. Each distinct reading is checked once, a span the shared
+  check claims is skipped; a test pins the copies of `LEADING_DATE` and `isPhone`. A mebibyte of
+  `1-1-1 ` takes about 0.8 s (25.4 s before). Old code: not found.
+- **R7-UNCHECKED-ARGS**: `plan` and `bundle` refuse `--scope`, `--strip` and `--exclude`, given or
+  stored for the system, and `--inventory` for drafts (`option`); beside prepared transcripts a
+  picture bundle's system (its words) and scope pass the closed alphabet, contact data, mask
+  tokens and excerpts; `facts` checks the file's name (`(file name)`, `-` and `_` as spaces) for
+  contact data and excerpts, and the scan's split-aware check reads its path for names. Tests in
+  `spec-bundle.test.ts` and `interview-facts.test.ts`. Old code: written.
+- **What was removed**: round 7's `phoneAmongGroups` with its 40 characters of label context, and
+  the one-way limit of the name keys. No earlier Unicode code became dead (`fold.ts` serves the
+  transcripts, the scan and the guide's notes), so nothing collapses.
+- **Skill texts**: interview-facts step 5 names the project's name in the scan and in `facts`,
+  `(file name)` and the joined readings, step 6 the strings read in a row and `option`;
+  integrate-landscape's `transcript-leak` paragraph the strings read in a row and the system and
+  scope; the German start prompt's item 4 the split words and „(at)“; `reference/interviews.md`
+  the same. Pinned in `interview-facts-skill.test.ts` and `texts.test.ts`.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves; no output pin moves (`FACTS_OUTPUTS`:
+  the golden project's name is written as before; `PREP_OUTPUTS`: the second key masks nothing more
+  in the golden transcripts; `GUIDE_OUTPUTS`, `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`,
+  `INSPECT_VERSION`). Sizes in bytes (round 7 in brackets): `analyzr-interview.mjs` 322,751
+  (318,164), `analyzr-spec.mjs` 554,619 (547,406), `transcript-prep.mjs` 382,742, gzip -9 98,712
+  (377,267), the SKILL.md of interview-facts 27,770 (26,894) and of integrate-landscape 75,073
+  (74,794), `reference/interviews.md` 15,556 (14,822), the plugin 22 files and 2,795,295 bytes
+  (2,776,131); the other bundles and the notices unchanged.
+- **Left**: paraphrase and translation are not detected (the check compares words); the contact
+  heuristics work at the ASCII level (a number in words, „null eins sieben eins …“, passes); a
+  word split by a space („Zweier teams“) is two words; text in another script in the transcripts
+  is fine, since only the agent's text is closed; a picture bundle's system is not checked for
+  names (the bundle never reads the role file, D7, and a picture's specs are not name-scanned),
+  nor its inventory's strings; a flow chain follows the first branch out of a node only.
+
+**Round 9 of the review** (commits "fix(integrate): S6 step 4 review round 9" and "chore(integrate):
+plugin 0.1.7 after review round 9", still 0.1.7; each regression test fails on the round-8 code
+`f90aedb`, the non-regression pins named below pass there; integrate 1,019 (991) plus 1
+skipped, 41 files). The last full round. Its threat model (the lead's decision of 2026-12-07,
+which the owner confirmed the same day, „So lassen“): structural comparisons that close a whole
+class in linear time with negligible over-refusal replace readings of single spellings; every
+string that leaves the workspace in the interview context is read by the checks; the natural
+forms are always caught (verbatim, case, `ä`/`ae`/`a`,
+`ö`/`oe`/`o`, `ü`/`ue`/`u`, `ß`/`ss`, accents, `å`/`aa`, hyphenation, also before a line break or
+a space, the common phone, e-mail and IBAN spellings, also with spaced separators such as `0171 /
+1234567`, and natural keys, slugs and file names such as `interview/erika-mustermann`); no
+regression, and P1 above everything. Deliberate obfuscation that remains is a limit, listed at
+the end.
+
+- **P1-PLAINKEY-OVERMASK** (A): round 8's second key masked ordinary words in `prep` („Der Schutz
+  der Ware“ for a listed „Schütz“, „Schon“, „Bar“, „Graf“). `prep`'s masker now takes a match of
+  a one-word term by `plainKey` alone only in a strong name position (`plainStrong` in
+  `names.ts`): after a title (`TITLE_WORDS`: Herr, Frau, Hr., Fr., Dr., Prof., a dot and up to two
+  blanks between) or next to a capitalised word of the same entry (a light gap of three characters
+  at most). The exact key masks as before, `emailNames` reads only it in `prep`, and the scan keeps
+  both keys everywhere (P2 on agent text). Tests: `transcript-names.test.ts`. Old code: „Der
+  [Lager] der Ware geht vor.“; pins (pass on the old code): the strong positions still masked, the
+  scan still finding both keys. `PREP_OUTPUTS` unchanged.
+- **R7-SPLIT-WORDS** (B): the excerpt check compares letter-and-digit streams. `streamChars` folds
+  one code point at a time (after `fold.ts` `folded`): anything that is no letter or digit is
+  dropped, a letter is written unaccented and lower case (`ä` as `a`, `ß` as `ss`, `ł` as `l`),
+  every `e` is dropped (so `ä`, `ae` and `a` alike without reading two characters together), and a
+  character equal to the one before is written once (`ss`, `ß`; `aa`, `å`). The fold is
+  context-free, so the fold of a piece stands in the fold of any text that holds it: no split,
+  join, hyphen, bracket, digit grouping or prefix of the agent's can shift or hide a match. The
+  agent's texts and the sheet's or draft's streams go into one suffix automaton (`automaton.ts`:
+  typed arrays, one separator between streams, a dense root table); a transcript's stream is walked
+  once with matching statistics; a run of 8 words is a hit when an agent stream holds the run's
+  stream without its first character (the first letter of the first word may differ: „Und“,
+  „und“) and that holds at least `MIN_EXCERPT_CHARS` (8) characters. A hit names every text that
+  holds the run through the suffix-link subtree, each state entered once per cited source's visit
+  and once for all others (40,000 texts all hit: linear); a run of a stream belongs to the first of
+  the agent's texts at or after its start. Timings (Node 24, this VM): 64 MiB of transcript against
+  1 MiB of texts plus their streams about 0.4 s to build and 5 to 6 s to walk (pinned within the
+  test's budget); no-hit prose 8 MiB in 0.9 s, 32 MiB in 3.5 s; hostile inputs of 2 MiB on both
+  sides (`aaaa`, `abab`, `a a a`, `ab ab`, near-miss sentences, umlaut spellings, digit groups)
+  build in 24 to 468 ms and walk in at most 0.37 s. Tests: `interview-sources.test.ts`. Old code:
+  „DieKartonsgehenjedenMorgenumsiebenUhrraus“ and every agent prefix shift not found; pins: the
+  first-letter rule, texts kept apart, linearity.
+- **R7-DRAFT-JOIN, CONTACT-ACROSS-PIECES** (C): `draftStreams` follows what `render.ts` draws: a
+  call by its `target` (its `name` is not drawn), a process by its pool or name, each node's label
+  with its documentation, a data association's node and store, a message or signal event with its
+  message's or signal's name, a lane with its first node, each flow as a chain of labels through
+  calls, a message flow with its ends. A test renders a spec and requires every label and
+  documentation of the XML to stand in a stream (old code: eight drawn strings in none, among
+  them a lane, a store and a call's target). Contact data and mask tokens are also read over each
+  joined stream of a draft and of the sheet (`sheetStreams`), named under the stream's first
+  string when no string holds them alone. Tests: `spec-as-told.test.ts`,
+  `interview-facts.test.ts`. Old code: not found.
+- **NAME-SCAN-MISSES, RING-A-FOLD** (D): the scan reads a name across any run of non-letters
+  (`SpelledNames` in `names.ts`: two tries over each term's keys, a run joining the next across a
+  separator without whitespace, a dash run with blanks, or one to three characters between single
+  letters, a match spanning two runs or more), so „Muster- mann“, „Muster-\nmann“, „Muster*mann“,
+  „M u s t e r m a n n“ and „Jana Bei- spiel“ are names; name parts also in lower case unless they
+  are common German words (`lowerParts`, `isCommonWord` in `labels.ts`, each also by its plain
+  spelling); `aa` folds as `a` beside `ae`, `oe`, `ue` (`alphabet.ts` `SPELLED`), so „Aangstrom“ is
+  „Ångström“ for `scan` and `prep` alike. Linear: hostile 2 MB texts take at most about 1.5 s
+  (letter-spaced near misses 1.49 s, spaced `a` 1.18 s, dotted capitals 0.66 s, lower-case prose
+  0.56 s, hyphen runs 0.42 s, near-miss names 0.40 s, a run of one letter 0.05 s). Tests:
+  `transcript-scan.test.ts`, `transcript-names.test.ts`. Old code: not found; pins: common words in
+  lower case and what a comma, a noun position or an abbreviation separates stay no names, the
+  hostile timings.
+- **GUIDE-RECORD-UNCHECKED, KEY-UNSCANNED, R8-LIMIT-SYSTEM-NAME, CONVERTER-SKIP** (E): `facts`
+  checks the strings of the guide's record the sheet and the CSV write for the answered questions
+  (`kindLabel`, `text`, `detail`, `subjectLabel`, `contact`: closed, `guide.questions[<id>].<field>`
+  `character`, then contact data, mask tokens and excerpts like any text) and requires one record
+  of a clean scan listing both the facts file and the guide's record (`guide` `not-scanned`); the
+  scan of a facts file scans that record. The scan of a spec folder also reads the systems of
+  `keymap.json` whose `lastExport` is that folder (slug, keys, scope; the key map parsed once)
+  and lists each clean one as
+  `keymap.json#<system>` at `keymapSystemValueDigest` (sha256 of the canonical JSON of slug and
+  value, key order and spacing not counting); `bundle` requires that entry at the system's current
+  digest whenever it checks against prepared transcripts (`keys-not-scanned`), and reads every key
+  it writes like a text (`key[<spec>]`). A picture's spec beside prepared transcripts now needs a
+  clean scan too (`not-scanned`), so its names and the system's are scanned. A converter's code is
+  read for excerpts and for mask tokens written exactly (`holdsExactMaskToken`: a bracketed run
+  whose folded content is a token's, so `row['Person']` is code); its output stays unchecked.
+  The interview-facts skill denies writing `interviews/questions/**`. Tests:
+  `interview-facts.test.ts`, `transcript-scan.test.ts`, `spec-bundle.test.ts`. Old code: written
+  unchecked, the key map not read (a record of 1 file), a picture's spec with a listed name and a
+  system `jana-beispiel` bundled, a converter copying T6 bundled.
+- **R7-CONTACT-ASCII** (F): every run between digit groups without a letter, a digit or `+` reads
+  as `-` for a phone number and as a space for an IBAN (`0171 / 1234567`, `0171 _ 1234567`);
+  `@` and `.` wrapped in brackets, quotes, dashes or underscores, `ät` and ` punkt ` read for an
+  e-mail address. Tests: `interview-sources.test.ts`. Old code: not found; pin: dates, times,
+  counts and lists of short numbers stay no contact data.
+- **G**: the two `runScan` pins of `long-arguments.test.ts` (500 targets 1,000 folders deep, 400
+  targets on one chain) are measured against a shallow workspace's scan in the same run
+  (`beyondBaseline`), so the scan's own cost, which round 9 raised, no longer reads as a deep
+  walk. Both pass on the old code (pins).
+- **What was removed**: round 8's joined readings (`JOIN`, `joined`, `joinedWordsOf`,
+  `readingsOf`, the `join` of `segmentWordsOf`, the digit-group readings), the old window index of
+  `ExcerptCheck` and the scan's split reading (`SPLIT`); `JoinedNames` for identifiers and the
+  letters-only comparison of a bracketed run stay.
+- **Skill texts**: interview-facts step 0 denies `Edit` and `Write` of `interviews/questions/**`,
+  ground rule 6 names the questions; step 6 scans after `plan --write` (validate, plan, the keys'
+  question, `--write`, scan, bundle) and names `keys-not-scanned` and a name in `keymap.json`;
+  integrate-landscape's `transcript-leak` paragraph names the keys, the scan of the specs and keys
+  beside prepared transcripts with its command, and a converter's code; its Desktop start prompt
+  says the consultant scans before bundling; `reference/interviews.md` the scan's new reach, the
+  guide's strings, the spaced spellings, the streams and the keys. Pinned in
+  `interview-facts-skill.test.ts`, `texts.test.ts` and `plugin.test.ts`.
+- **The release**: still 0.1.7, `RELEASES['0.1.7']` moves; no output pin moves (`PREP_OUTPUTS`:
+  the strong-position rule changes no golden transcript; `FACTS_OUTPUTS`, `GUIDE_OUTPUTS`,
+  `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`, `INSPECT_VERSION`). Sizes in bytes (round 8 in brackets):
+  `analyzr-interview.mjs` 330,946 (322,751), `analyzr-spec.mjs` 564,834 (554,619),
+  `transcript-prep.mjs` 393,560, gzip -9 101,608 (382,742, 98,712), the SKILL.md of
+  interview-facts 28,425 (27,770) and of integrate-landscape 75,931 (75,073),
+  `reference/interviews.md` 16,596 (15,556), the plugin 22 files and 2,827,076 bytes
+  (2,795,295); the other bundles and the notices unchanged. Outside the toolkit only the CLI's
+  e2e test (the scan after `plan --write`, three files in the facts scan).
+- **Limits** (documented, not closed):
+  - paraphrase and translation (the check compares words);
+  - numbers and contact data spelled in words („null eins sieben eins …“);
+  - contact data split across fields a reader does not read in a row (two notes, two processes);
+  - a name part that is a common German word, written in lower case („klein“, „lang“, „max“);
+  - mixed obfuscation inside a name („Mu s ter“, „Mus-ter mann“: a space and another separator
+    mixed inside one word, or letters spaced by more than three characters, counted between the
+    lone marks of the separator since round 11);
+  - a run of 8 words whose stream holds fewer than 8 characters (single letters or digits);
+  - a word split by a space alone („Zweier teams“) is two words for the scan's names (the excerpt
+    check reads it joined);
+  - a long question read aloud verbatim in the conversation refuses its answer when the sheet
+    writes it next to the guide's question (fail closed: the consultant rewords the answer);
+  - a converter's output is unchecked (it comes from the customer's export; only its code is read);
+  - a forged questions file is guarded by the deny rule and the consultant's Bash approval only
+    (the guide's record it yields is checked like the agent's text);
+  - a flow chain follows the first branch out of a node only;
+  - a picture's inventory strings stay unchecked;
+  - text in another script in the transcripts is fine, since only the agent's text is closed;
+  - (round 10) a run split across a process's pool label and its documentation: analyzr shows the
+    pool as the model's name next to the documentation, but the streams join the two only through
+    the process's name between them (R9-POOL-DOC-JOIN);
+  - (round 10) a run split across one step's text and the next step's role on the sheet: the
+    steps' fixed numbering puts a digit between them in the stream (R9-SHEET-STEP-DIGITS);
+  - (round 10) uncommon e-mail disguises (`/at/`, `|at|`, `*at*`, ` bei `, `(Klammeraffe)`, a
+    middle dot as the domain's dot); the common ones are read (R9-EMAIL-RARE-WRAPPERS);
+  - (round 10, as round 11 left it) in `prep`, a listed name written without its umlaut or
+    accent stays where it is, as written, an ordinary German word („Schon“, „Bar“; „Frohlich“,
+    „Kuhn“ are replaced) or, no given name, right after an article or a determiner („der Mader“,
+    „die Muller-Halle“): `prep.json` names its entry as `part-common` and the scan still finds it
+    in the agent's text; without an article such a noun is replaced („[Fuhrpark] und Gräfin“ for
+    „Graf und Gräfin“, „Ohne [Disposition] geht da nichts“ for „Schütz“), and `prep.json` names
+    its entry as `plain-masked`; `plain: false` on a speaker or a name keeps such words standing
+    alone;
+  - (round 11) a `mask` word of one word written without its diacritics is replaced likewise
+    (`plain-masked` names `mask[<i>]`) but takes no `plain: false` (a `mask` word is a string):
+    the consultant reads the prepared transcript before the agent does;
+  - (round 11) the scan still reads and hashes every spec a run record lists, as the bundle does,
+    and counts only the others toward its 500 files: a run writes at most 10,000 models
+    (`MAX_MODELS`), a forged record is the limit above;
+  - (round 10) a run record or a converter's copy forged outside the `Edit` and `Write` tools (a
+    Bash command the consultant approves), or a converter whose code builds a transcript's text
+    at run time, passes as the export's output: guarded by the deny rules of interview-facts
+    step 0, integrate-landscape's ground rule 8 and the consultant's approval of each converter
+    and each command (an HMAC of the record would need `analyzr-convert` to read
+    `transcripts/.analyzr-key`, which only `transcript-prep` opens);
+  - (round 10) a guide without notes reads no prepared transcript: its project's name is scanned
+    and checked with a facts or notes file only.
+
+**Round 10 of the review** (commits "fix(integrate): S6 step 4 review round 10" and
+"chore(integrate): plugin 0.1.7 after review round 10", still 0.1.7; each regression test fails on
+the round-9 code `fb1f221`, the pin of a converter's changed spec passes there; integrate 1,027
+(1,019) plus 1 skipped, 41 files), the final targeted pass after the last blind re-check; what
+remains is the limits above.
+
+- **R9-PREP-PLAIN-REGRESSION** (blocking): round 9 kept every one-word name matched by `plainKey`
+  alone outside a strong position, so „Muller hat angerufen“, „Frag Bjorn“ stayed in the prepared
+  transcript. Now `prep` masks such a match unless the word is an ordinary German word
+  (`isCommonWord`: „Schon“, „Bar“) or, a name that is no given name, stands right after an
+  article or a determiner (`plainNounAt` in `names.ts`: the definite articles, the prepositions
+  with an article, the demonstratives, and `NOUN_MARKERS`; directly before, never with a word
+  between: „Das wollte Bjorn so“); a strong position masks always. Each word kept names its
+  entries (`TermIndex.plainKept`) and `prep` warns `part-common` for them; before an e-mail
+  address the plain spelling is taken in again, an ordinary word only by its exact key. Old code:
+  every plain spelling standing alone unmasked, no warning; t20b now reads „Der Graf und die
+  Gräfin …“ („Graf und Gräfin“ without an article is replaced, a limit). Tests:
+  `transcript-names.test.ts`. `PREP_OUTPUTS` unchanged.
+- **R9-CONVERTER-KEYS-SYSTEM** (blocking): `transcriptLeakProblems` requires the key map's scan
+  whenever the checks apply, also for a folder of a converter's specs alone, and the bundle passes
+  every planned key (`key[<spec>]`), a converter's specs' too. The scan leaves the specs a
+  folder's run record lists at their sha256 out (`convertedSpecs` in `scan.ts`: the record right
+  below `specs/`, read once; neither read nor listed, so no check takes such a file as scanned;
+  a spec changed after its run or not in the record is scanned as the agent's), so a customer's
+  export that names a listed person does not keep its keys from being scanned. Old code: a
+  hand-edited key `visio/erika-mustermann`, the words of T6, a phone number and `--system
+  jana-beispiel` bundled. Tests: `spec-bundle.test.ts` (the CLI as the verifier ran it).
+- **R9-GUIDE-NOTES-UNCHECKED** (blocking): beside prepared transcripts `guide` checks the notes
+  as `facts` checks its texts: one record of a clean scan of the notes file and of
+  `analyzr-workspace.json` (the scan reads `*.notes.yaml` below `interviews/guides/` and, with a
+  notes file, the project's name; `not-scanned`), every note and the project's name in the closed
+  alphabet (`notes-character`, the guide writes the closed text), no mask token and no 8 words
+  of any prepared transcript (`notesTexts`, `notesStreams` in `notes.ts`: a question's landscape
+  and follow-ups, and the known processes, in a row). Old code: written with „\[Person\]“, T6
+  and „Erika Mustermann“. Tests: `interview-guide.test.ts`, `texts.test.ts` (interview-guide's
+  step 4 scans the notes after an interview).
+- **R9-FORGED-RUN-RECORD** (major): interview-facts step 0 denies `Edit` and `Write` of
+  `specs/**/analyzr-specs.json` and `converters/adhoc-*.js`; the rest is a limit (above), since
+  the converter's code is the agent's anyway. Test: `interview-facts-skill.test.ts`.
+- **R9-SPELLED-QUADRATIC** (major): `SpelledNames.holds` drops a letter run whose keys are empty
+  (a combining mark after no letter) into the separator, and `walk` stops at an empty key. Old
+  code: 100 kB of `*\u0301` 7 s, quadratic; now 2 MB of `*\u0301` or ` \u0301` in about
+  0.2 s. Tests: `transcript-scan.test.ts` (pinned beside the 2 MB hostile texts).
+- **Skill texts and the release**: interview-guide step 4 (the scan of the notes after an
+  interview, the codes), interview-facts step 0 (the deny rules) and step 1 (`part-common` for a
+  name without its diacritics after an article), integrate-landscape's `transcript-leak`
+  paragraph (a converter's folder's keys), `reference/interviews.md`; `RELEASES['0.1.7']` moves,
+  no output pin moves.
+
+**Round 11 of the review** (commits "fix(integrate): S6 step 4 review round 11" and
+"chore(integrate): plugin 0.1.7 after review round 11", still 0.1.7; 10 new tests, 8 of them
+failing on the round-10 code `01d4282` (each regression test, and the 2 MB pin of `prep` for want
+of `plain: false`), the two pins passing there (the words kept as written with „Muller hat
+angerufen“ replaced, 2 MB of spaced marks); integrate 1,037 (1,027) plus 1 skipped, 41 files),
+the final narrow fix, in the owner's order: no silent loss of speech in `prep`, no leak, linear
+time, the scan boolean per file, less over-masking only by closed rules.
+
+- **R10-PREP-COMMON-PLAIN**: round 10 kept a spelling without diacritics whose plain fold is an
+  ordinary word, so „Frohlich“, „Durr“, „Bose“, „Grun“, „Kuhn“, „Hubsch“ and „Suss“ (for a listed
+  „Fröhlich“ …) stayed. Now `prep` (the matcher and the e-mail rule) tests the word as written
+  against the exact keys (`nameKey`) of the list of ordinary words (`labels.ts`
+  `isCommonSpelling`): „Schon“ and „Bar“ stay, the seven are replaced. Old code: all seven left.
+  Tests: `transcript-names.test.ts`.
+- **R10-PREP-PLAIN-OVERMASK-SILENT**: a spelling without diacritics replaced where it may be an
+  ordinary word („Ohne [Disposition] geht da nichts“ for a listed „Schütz“) lost the word without
+  a warning. Replacing stays the default; `prep.json` warns `plain-masked` with the entry
+  (`speakers[<i>]`, `names[<i>]`, `mask[<i>]`), never the word, no count, for every entry with
+  a one-word match by `plainKey` alone replaced outside a strong position
+  (`TermIndex.plainMasked`, the e-mail rule's too). A speaker or a name takes `plain: false`
+  (checked like `parts`, `roles-type` for anything but a boolean, named in the role file's
+  header): its spellings without diacritics stay standing alone (`part-common`), while a title,
+  another part of the same name next to them and every exact spelling still replace them; a
+  word several entries share stays replaced unless each says `plain: false`. interview-facts
+  step 1 names the code and step 2 the remedy („Fehlt dir dadurch ein Wort, trag bei dem Eintrag
+  `plain: false` ein …“). Old code: no warning, `plain` refused as `roles-key`. Tests:
+  `transcript-names.test.ts` (2 MB of such spellings, replaced, kept or after a title, within
+  10 s), `transcript-roles.test.ts`, `interview-facts-skill.test.ts`.
+- **R10-SCAN-500-CONVERTER**: the scan counted every spec it listed toward `MAX_SCAN_FILES`, a
+  run's recorded ones too, so the folder of a run of 520 models was refused `too-large` and could
+  not be bundled. Now `filesOf` reads the run records first and counts only what the scan reads
+  for names: a spec no record lists when listed, a recorded one changed since its run when read.
+  Old code: `refused: too-large`. Test: `spec-bundle.test.ts` (520 models scanned and bundled;
+  499 further specs and one changed recorded spec pass, one more is refused).
+- **R10-SCAN-NESTED-RECORD**: the scan read only the record right below `specs/`, so a run
+  written to `specs/2026/2026-10-27-nested` whose export names a listed person was a finding of
+  the scan while the bundle took it as the export's. Now the scan reads the record of every spec
+  folder from `specs/` down to a scanned spec (those above a target before it, the walked ones
+  from their listing) through the reader of `plan` and `bundle` (`spec/record.ts`
+  `runRecordOf`); so that transcript-prep's sources import neither the bundle nor the validator,
+  `MAX_SYSTEM_VERSION_CHARS` moved to `declared.ts` and `MAX_LLM_MODEL_LENGTH` to
+  `spec/declared.ts`, re-exported where they were. Old code: the folder and its parent gave a
+  `name` finding. Test: `spec-bundle.test.ts` (the folder, its parent, `specs/` and the spec
+  scanned clean and bundled; changed after its run, found through each).
+- **R10-SPELLED-SPACED-MARKS**: letter spacing was measured across the lone marks a separator
+  holds, so `M  \u0301  u  \u0301  s …` was not read as a name. Now the spacing is the widest piece
+  between such marks, and a letter with its combining marks counts as one letter (`ONE_LETTER`:
+  `M\u0301  u\u0301  s\u0301 …`); four blanks on either side of a mark still part the letters. Old
+  code: both not found. 2 MB of spaced marks, marks and blanks, spaced letters with marks and a
+  letter with a million marks each within 5 s. Tests: `transcript-scan.test.ts`.
+- **Skill texts and the release**: interview-facts steps 1 and 2, `reference/interviews.md` (the
+  rule as written, `plain-masked`, `plain: false`, the recorded specs not counted), the role
+  file's header; `RELEASES['0.1.7']` moves; no output pin moves (`PREP_OUTPUTS`: no golden
+  transcript holds a one-word name without its diacritics that round 11 treats otherwise, its
+  `prep.json` files carry no `plain-masked`; `FACTS_OUTPUTS`, `GUIDE_OUTPUTS`,
+  `CONVERTER_OUTPUTS`, `RENDER_OUTPUTS`, `INSPECT_VERSION`). Sizes in bytes (round 10 in
+  brackets): `transcript-prep.mjs` 406,431, gzip -9 105,129 (396,705, 102,351),
+  `analyzr-spec.mjs` 564,694 (564,652) and `analyzr-convert.mjs` 346,029 (346,043) from the
+  moved constants, the SKILL.md of interview-facts 29,446 (28,705), `reference/interviews.md`
+  17,872 (17,582), the plugin 22 files and 2,847,571 bytes (2,836,786).
+
+Left: step 5 with the check against the owner's sample transcripts (plugin 0.1.8, the owner's
+decision of 2026-12-07); after the owner's live runs S5b, S7 and facts v2.
+
 **S7 "Gap release"** (after the live runs). Scope: §4.6, §4.7. Done when: `nordwind-gaps` is
 scored by `eval:replay` for the sim agent; the owner's live gate passes for both procedures
 with the new gap thresholds; `RELEASED`, `PLUGIN_RELEASES`, the plugin and the MCP snapshots are
@@ -6651,6 +7985,9 @@ specs (S3c, §3.7 step 2); only an automated vision pipeline stays out.
    unverified? Customer exports never enter the repository. For transcripts it is answered by
    decision 31 (4) (§2): the owner supplies short test conversations from Teams, Zoom and, if
    possible, Webex, as VTT and text with invented names, before S6 step 3's formats are finalized.
+   Step 3 was delivered without them (§8 "S6 step 3 as delivered"); by the owner's decision of
+   2026-12-07 („Nach dem Merge, mit 0.1.8“) the check against them comes after PR #22's merge,
+   with the integrate plugin 0.1.8 together with step 5.
 5. **S5b: answers that re-queue.** S5b widens the relations judgement basis by the pair's last
    human note and lets notes queue relations and placement tasks; that amends CONCEPT §2, §3 and
    §11 and the M3 and M4 S5 records (§4.5 "Recorded rules"). It also relies on notes blocking

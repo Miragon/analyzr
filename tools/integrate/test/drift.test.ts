@@ -4,7 +4,9 @@
 // (since plugin 0.1.4 also analyzr-spec.mjs, analyzr-convert.mjs with its child in bundle mode, and
 // analyzr.mjs, whose parity with the checkout's CLI apps/cli/test/unit/plugin-main.test.ts checks
 // on the bundle too; since 0.1.6 analyzr-interview.mjs, which also needs no network, environment
-// or clock).
+// or clock; since 0.1.7 transcript-prep.mjs, the one script that opens anything below a
+// workspace's transcripts/ (D7), analyzr-interview.mjs's facts check and analyzr-spec.mjs's
+// as-told bundle, each run from a copy with the privacy sweep over its stdout and stderr).
 import { execFile } from 'node:child_process';
 import { chmod, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -25,12 +27,17 @@ import { inspectExport } from '../src/inspect.ts';
 
 import { CONVERT_ENTRY, fixtureConverter, visioExport, workspace } from './converter-support.ts';
 import { fakeAnalyzr, type FakeAnalyzr } from './fake-analyzr.ts';
+import { AS_TOLD_LLM, asToldSpec, asToldWorkspace, CONTROLLING, LAGER } from './as-told-support.ts';
 import {
+  FACTS_GOLDENS,
+  factsWorkspace,
+  GOLDEN_FACTS,
   GOLDEN_GUIDES,
   GUIDE_GOLDENS,
   interview,
   interviewWorkspace,
   NOTES_FIXTURE,
+  placeFacts,
 } from './interview-support.ts';
 import { GOLDENS, goldenKey, SPEC_FIXTURES } from './spec-support.ts';
 import {
@@ -40,6 +47,13 @@ import {
   SIGNAVIO_EXPORTED_AT,
   tempDir,
 } from './support.ts';
+import {
+  GOLDEN_PREPS,
+  PREPARED_GOLDENS,
+  secretsIn,
+  transcriptPrep,
+  transcriptWorkspace,
+} from './transcript-support.ts';
 
 const run = promisify(execFile);
 const STALE = 'stale: run `pnpm --filter @analyzr/integrate generate` and commit the result';
@@ -85,13 +99,32 @@ const BUILTINS: Readonly<Record<string, readonly string[]>> = {
   ],
   'inspect.mjs': ['crypto', 'fs', 'fs/promises', 'path', 'util'],
   'normalize-bpmn.mjs': ['crypto', 'fs', 'fs/promises', 'path', 'util'],
+  // module: rolldown's shim for yaml's CommonJS build (as in analyzr-interview.mjs)
+  'transcript-prep.mjs': ['crypto', 'fs', 'fs/promises', 'module', 'path', 'util'],
 };
+
+/** The scripts that list an export (`src/files.ts` `listExport`), so skip a workspace's transcripts/ (R57). */
+const EXPORT_LISTERS = [
+  'analyzr-convert.mjs',
+  'analyzr-spec.mjs',
+  'inspect.mjs',
+  'normalize-bpmn.mjs',
+] as const;
+
+/** A path literal naming the folder transcripts/ (a text saying `` `transcripts/` `` is none). */
+const TRANSCRIPTS_PATH = /["']transcripts["'/]/g;
+
+/** Network, environment and clock: none in the own regions of a script that needs none (D7). */
+const NO_NETWORK_ENV_CLOCK =
+  /\bfetch\(|WebSocket|EventSource|XMLHttpRequest|process\.env|Date\.now|new Date\(\s*\)|performance\.now/;
 
 /** The generated texts (scripts/texts.ts): the skills and Desktop start prompts that ship now. */
 const TEXTS = [
   skillFile('integrate-landscape'),
+  skillFile('interview-facts'),
   skillFile('interview-guide'),
   startPromptFile('integrate-landscape'),
+  startPromptFile('interview-facts'),
   startPromptFile('interview-guide'),
 ];
 
@@ -100,6 +133,25 @@ function ownRegions(code: string): string {
   return [...code.matchAll(/^\/\/#region (src\/|@analyzr\/)[^\n]*\n([\s\S]*?)^\/\/#endregion$/gm)]
     .map((m) => m[2] ?? '')
     .join('\n');
+}
+
+/** A bundle's regions: the name of each (`src/…`, `<package>@<version>/…`) with its code. */
+function regionsOf(code: string): { region: string; code: string }[] {
+  return [...code.matchAll(/^\/\/#region ([^\n]*)\n([\s\S]*?)^\/\/#endregion$/gm)].map((m) => ({
+    region: m[1] ?? '',
+    code: m[2] ?? '',
+  }));
+}
+
+/** Each match of `re` (global) in `code`'s regions, as `<region>: <the line around it>`. */
+function linesMatching(code: string, re: RegExp): string[] {
+  return regionsOf(code).flatMap(({ region, code: c }) =>
+    [...c.matchAll(re)].map((m) => {
+      const start = c.lastIndexOf('\n', m.index) + 1;
+      const end = c.indexOf('\n', m.index);
+      return `${region}: ${c.slice(start, end < 0 ? undefined : end).trim()}`;
+    }),
+  );
 }
 
 /** Runs `script` with Node, giving its exit code instead of throwing. */
@@ -235,11 +287,11 @@ describe('plugins/analyzr-integrate generated files', () => {
       'moddle@8.2.1 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'moddle-xml@12.3.1 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       // its runtime helpers (`\0rolldown/runtime.js`)
-      'rolldown@1.2.12 MIT analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,analyzr.mjs',
+      'rolldown@1.2.12 MIT analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,analyzr.mjs,transcript-prep.mjs',
       'saxen@11.2.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
-      'yaml@2.9.1 ISC analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs',
+      'yaml@2.9.1 ISC analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,transcript-prep.mjs',
       'zeebe-bpmn-moddle@2.0.0 MIT normalize-bpmn.mjs',
-      'zod@4.6.5 MIT analyzr.mjs',
+      'zod@4.6.6 MIT analyzr.mjs',
     ]);
     for (const p of fresh.packages) expect(p.texts.length, p.name).toBeGreaterThan(0);
     expect(fresh.files.get(`${PLUGIN_DIR}/${NOTICES_FILE}`)).toContain(
@@ -280,14 +332,20 @@ describe('plugins/analyzr-integrate generated files', () => {
       'function renderGuide(',
       'function parseOpenQuestionsCsv(',
       'function personalDataWarnings(',
+      // the facts check (0.1.7): the reader, the sheet, the answers CSV with the contracts'
+      // cell guard, and the source and leak checks it shares with analyzr-spec's as-told bundle
+      'function readFacts(',
+      'function renderSheet(',
+      'function renderAnswersCsv(',
+      'function protectCell(',
+      'function readPrepared(',
+      'function scannedFor(',
     ]) {
       expect(code, fn).toContain(fn);
     }
     const own = ownRegions(code);
     expect(own.length).toBeGreaterThan(10_000);
-    expect(own).not.toMatch(
-      /\bfetch\(|WebSocket|EventSource|XMLHttpRequest|process\.env|Date\.now|new Date\(\s*\)|performance\.now/,
-    );
+    expect(own).not.toMatch(NO_NETWORK_ENV_CLOCK);
     expect(BUILTINS['analyzr-interview.mjs']).not.toEqual(
       expect.arrayContaining([
         expect.stringMatching(/^(http|https|net|tls|dgram|dns|child_process|worker_threads|os)$/),
@@ -296,6 +354,106 @@ describe('plugins/analyzr-integrate generated files', () => {
     // it opens nothing below transcripts/: no path of its own names the folder (its texts do)
     expect(own).not.toMatch(/["']transcripts["'/]/);
     expect(own).toContain('`transcripts/`');
+  });
+
+  it('keep analyzr-spec.mjs without network, environment or clock, its as-told checks the facts check’s (D7)', () => {
+    const code = fresh.files.get(`${PLUGIN_DIR}/scripts/analyzr-spec.mjs`) ?? '';
+    const own = ownRegions(code);
+    expect(own.length).toBeGreaterThan(10_000);
+    expect(own).not.toMatch(NO_NETWORK_ENV_CLOCK);
+    expect(BUILTINS['analyzr-spec.mjs']).not.toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^(http|https|net|tls|dgram|dns|child_process|worker_threads|os)$/),
+      ]),
+    );
+    // one rule for facts and drafts: the same readers of the prepared transcripts and leak checks
+    for (const fn of [
+      'function readPrepared(',
+      'function scannedFiles(',
+      'function readScanRecord(',
+      'function personalDataWarnings(',
+    ]) {
+      expect(code, fn).toContain(fn);
+    }
+  });
+
+  it('keep transcript-prep.mjs zod-free and without network or clock, its environment emptied first (seal)', () => {
+    const code = fresh.files.get(`${PLUGIN_DIR}/scripts/transcript-prep.mjs`) ?? '';
+    expect(code).not.toMatch(/\bzod\b|commander|bpmn-moddle|saxen/);
+    // the contracts' shared check, the linear one (R25/B4), not a copy
+    expect(code).toContain('function personalDataWarnings(');
+    expect(code).toContain('new Uint8Array(text.length)');
+    const own = ownRegions(code);
+    expect(own.length).toBeGreaterThan(10_000);
+    // exactly one use of the environment of its own: seal's emptying it, called first
+    expect(
+      linesMatching(code, /process\.env/g).filter((l) => /^(src\/|@analyzr\/)/.test(l)),
+    ).toEqual(['src/transcript/seal.ts: process.env = {};']);
+    expect(own.replace('process.env = {};', '')).not.toMatch(NO_NETWORK_ENV_CLOCK);
+    // sealed before main() runs, the entry's last statements
+    expect(own).toMatch(/^seal\(\);\nmain\(\)\.then\(/m);
+    // the third-party reads of the environment are yaml's debug switches, inert once sealed
+    expect(
+      linesMatching(code, /process\.env/g)
+        .filter((l) => !/^(src\/|@analyzr\/)/.test(l))
+        .map((l) => l.slice(0, l.indexOf(':'))),
+    ).toEqual(expect.arrayContaining([expect.stringMatching(/^yaml@2\.9\.1\//)]));
+    for (const l of linesMatching(code, /process\.env/g).filter(
+      (x) => !/^(src\/|@analyzr\/)/.test(x),
+    )) {
+      expect(l).toMatch(/^yaml@2\.9\.1\/.*process\.env\.LOG_(TOKENS|STREAM)/);
+    }
+    expect(BUILTINS['transcript-prep.mjs']).not.toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^(http|https|net|tls|dgram|dns|child_process|worker_threads|os)$/),
+      ]),
+    );
+  });
+
+  it('let only transcript-prep.mjs name transcripts/ in a path; the export listers only in the shared fence (D7, R57)', () => {
+    const code = (script: string): string =>
+      fresh.files.get(`${PLUGIN_DIR}/scripts/${script}`) ?? '';
+    // no path naming the folder at all, in any region
+    for (const script of ['analyzr-interview.mjs', 'analyzr-read.mjs', 'analyzr.mjs']) {
+      expect(code(script).match(TRANSCRIPTS_PATH), script).toBeNull();
+    }
+    // the scripts that list an export: the fence's folder name (src/guards.ts' one constant,
+    // inlined), compared with a folded name where the path is decided and where the walk skips
+    for (const script of EXPORT_LISTERS) {
+      const fence = linesMatching(code(script), TRANSCRIPTS_PATH).map((l) =>
+        l.replace(/^(src\/[a-z]+\.ts): .*?(foldedName\([^"]*\) === "transcripts").*$/s, '$1: $2'),
+      );
+      expect(fence, script).toEqual([
+        'src/guards.ts: foldedName(segment) === "transcripts"',
+        'src/files.ts: foldedName(e.name) === "transcripts"',
+      ]);
+    }
+    // every other script of the plugin is one of these or transcript-prep, which opens the folder
+    expect(
+      Object.keys(ENTRIES).filter(
+        (s) =>
+          !(EXPORT_LISTERS as readonly string[]).includes(s) &&
+          !['analyzr-interview.mjs', 'analyzr-read.mjs', 'analyzr.mjs'].includes(s),
+      ),
+    ).toEqual(['transcript-prep.mjs']);
+    expect(code('transcript-prep.mjs').match(TRANSCRIPTS_PATH)?.length).toBeGreaterThan(0);
+  });
+
+  it('strip trailing slashes in one backward scan, never with the quadratic regex (CodeQL 4, 5, 7, 11, 13, 15, 17)', () => {
+    for (const script of ['analyzr.mjs', 'analyzr-read.mjs']) {
+      const code = fresh.files.get(`${PLUGIN_DIR}/scripts/${script}`) ?? '';
+      expect(code, script).not.toContain('replace(/\\/+$/');
+      expect(code, script).not.toContain('replace(/[\\\\/]+$/');
+      expect(code, script).toContain('function stripTrailingSlashes(');
+    }
+  });
+
+  it('fold a name’s trailing dots and spaces in one backward scan, never with the quadratic regex (SEC-3)', () => {
+    for (const script of [...EXPORT_LISTERS, 'transcript-prep.mjs']) {
+      const code = fresh.files.get(`${PLUGIN_DIR}/scripts/${script}`) ?? '';
+      expect(code, script).toContain('function foldedName(');
+      expect(code, script).not.toContain('[. ]+$/');
+    }
   });
 
   it('bundle the CLI’s own code into analyzr.mjs, without seed and mcp', () => {
@@ -517,6 +675,227 @@ describe('the bundled scripts, copied away from node_modules', () => {
     const groups = ['groups', w.questions('md'), '--workspace', w.ws];
     expect((await interview(groups, { script })).stdout).toBe((await interview(groups)).stdout);
   }, 60_000);
+
+  it('transcript-prep prepares every golden byte for byte, and guards, scans and refuses as its sources do, naming nobody', async () => {
+    const {
+      paths: [script = ''],
+    } = await copied('transcript-prep.mjs');
+    /** Both runs alike, and nothing of the fixtures' people on stdout or stderr. */
+    type Out = { code: number; stdout: string; stderr: string };
+    /** A run with its workspace written as `<ws>` (prep prints the files it wrote). */
+    const at = (r: Out, ws: string): Out => ({
+      code: r.code,
+      stdout: r.stdout.replaceAll(ws, '<ws>'),
+      stderr: r.stderr.replaceAll(ws, '<ws>'),
+    });
+    const alike = (bundled: Out, source: Out, what: string, ws: readonly [string, string]) => {
+      expect(at(bundled, ws[0]), what).toEqual(at(source, ws[1]));
+      expect(secretsIn(bundled.stdout + bundled.stderr), what).toEqual([]);
+    };
+    for (const golden of GOLDEN_PREPS) {
+      const [b, s] = [await transcriptWorkspace(), await transcriptWorkspace()];
+      const args = (ws: string, input: string) => [
+        'prep',
+        path.join(ws, 'transcripts', input),
+        '--workspace',
+        ws,
+        ...golden.args,
+      ];
+      const bundled = await transcriptPrep(args(b.ws, golden.input), { script });
+      expect(bundled, bundled.stderr).toMatchObject({ code: 0, stderr: '' });
+      alike(bundled, await transcriptPrep(args(s.ws, golden.input)), golden.name, [b.ws, s.ws]);
+      for (const f of ['transcript.md', 'transcript.json', 'prep.json']) {
+        expect(await readFile(path.join(b.interviews, golden.name, f), 'utf8'), f).toBe(
+          await readFile(path.join(PREPARED_GOLDENS, golden.name, f), 'utf8'),
+        );
+      }
+    }
+    // guard: the canary, the key kept, the rules reported
+    const [b, s] = [await transcriptWorkspace(), await transcriptWorkspace()];
+    const guard = await transcriptPrep(['guard', '--workspace', b.ws], { script });
+    expect(guard.json).toMatchObject({
+      guard: 'transcripts/.analyzr-guard',
+      written: true,
+      keyWritten: false,
+      denyRule: { present: false },
+    });
+    alike(guard, await transcriptPrep(['guard', '--workspace', s.ws]), 'guard', [b.ws, s.ws]);
+    // scan of a facts file and a refusal: alike, also with yaml's debug switches set
+    const env = { LOG_TOKENS: '1', LOG_STREAM: '1' };
+    for (const w of [b, s]) {
+      await mkdir(path.join(w.interviews, 'facts'), { recursive: true });
+      await copyFile(
+        path.join(FACTS_GOLDENS, `${GOLDEN_FACTS[0]?.name}.facts.yaml`),
+        path.join(w.interviews, 'facts', 'a.facts.yaml'),
+      );
+      await writeFile(path.join(w.interviews, 'facts', 'b.facts.yaml'), 'notes: [Erika]\n');
+    }
+    for (const file of ['a.facts.yaml', 'b.facts.yaml']) {
+      const scan = (ws: string) => [
+        'scan',
+        '--workspace',
+        ws,
+        path.join(ws, 'interviews', 'facts', file),
+      ];
+      const bundled = await transcriptPrep(scan(b.ws), { script, env });
+      expect(bundled.code, file).toBe(file === 'a.facts.yaml' ? 0 : 1);
+      alike(bundled, await transcriptPrep(scan(s.ws), { env }), file, [b.ws, s.ws]);
+    }
+    // unmapped speakers: no role file, so the labels are added to it and nothing is prepared
+    const [rb, rs] = [
+      await transcriptWorkspace({ roles: false }),
+      await transcriptWorkspace({ roles: false }),
+    ];
+    const prep = (ws: string) => [
+      'prep',
+      path.join(ws, 'transcripts', '2026-10-27-lager.vtt'),
+      '--workspace',
+      ws,
+    ];
+    const refused = await transcriptPrep(prep(rb.ws), { script });
+    expect(refused.json).toMatchObject({ refused: 'unmapped-speakers' });
+    alike(refused, await transcriptPrep(prep(rs.ws)), 'unmapped-speakers', [rb.ws, rs.ws]);
+    expect(await readFile(path.join(rb.transcripts, 'roles.yaml'), 'utf8')).toBe(
+      await readFile(path.join(rs.transcripts, 'roles.yaml'), 'utf8'),
+    );
+    expect((await transcriptPrep(['--help'], { script })).stdout).toMatch(
+      /analyzr-integrate transcript-prep 0\.2\.0\n$/,
+    );
+  }, 120_000);
+
+  it('analyzr-interview checks every golden facts file and writes its sheet and answers CSV byte for byte, refusing as its sources do', async () => {
+    const {
+      paths: [script = ''],
+    } = await copied('analyzr-interview.mjs');
+    const swept = (r: { stdout: string; stderr: string }, what: string) =>
+      expect(secretsIn(r.stdout + r.stderr), what).toEqual([]);
+    for (const golden of GOLDEN_FACTS) {
+      const [b, s] = [await factsWorkspace(), await factsWorkspace()];
+      const fb = await placeFacts(b.ws, golden.name);
+      const fs = await placeFacts(s.ws, golden.name);
+      const bundled = await interview(['facts', fb, '--workspace', b.ws], { script });
+      expect(bundled, bundled.stderr).toMatchObject({ code: 0, stderr: '' });
+      expect(bundled).toEqual(await interview(['facts', fs, '--workspace', s.ws]));
+      swept(bundled, golden.name);
+      const written = [
+        `sheets/${golden.name}.md`,
+        ...(golden.guide ? [`answers/${golden.name}.csv`] : []),
+      ];
+      const listed = (await readdir(b.interviews, { recursive: true }))
+        .map((f) => f.split(path.sep).join('/'))
+        .filter((f) => /^(sheets|answers)\/./.test(f))
+        .sort();
+      expect(listed).toEqual([...written].sort());
+      for (const rel of written) {
+        expect(await readFile(path.join(b.interviews, rel), 'utf8'), rel).toBe(
+          await readFile(path.join(FACTS_GOLDENS, rel), 'utf8'),
+        );
+      }
+    }
+    // refusals: an unscanned change, a segment no transcript holds, a corrupt prepared
+    // transcript holding a name: alike, by code and path, never a value or a parser's message
+    const golden = GOLDEN_FACTS[0]?.name ?? '';
+    const text = await readFile(path.join(FACTS_GOLDENS, `${golden}.facts.yaml`), 'utf8');
+    const cases: {
+      what: string;
+      prepare: (ws: string, file: string) => Promise<void>;
+      code: string;
+    }[] = [
+      {
+        what: 'changed after its scan',
+        prepare: (_ws, file) => writeFile(file, `${text}# geändert\n`),
+        code: 'not-scanned',
+      },
+      {
+        what: 'T999',
+        prepare: async (ws) => {
+          await placeFacts(ws, golden, { text: text.replace('#T5]', '#T999]') });
+        },
+        code: 'unknown-segment',
+      },
+      {
+        what: 'corrupt transcript.json',
+        prepare: (ws) =>
+          writeFile(
+            path.join(ws, 'interviews', LAGER, 'transcript.json'),
+            '{"format": "analyzr-transcript/1", "segments": [{"id": "T1", "text": "Erika Mustermann"',
+          ),
+        code: 'source-invalid',
+      },
+    ];
+    for (const c of cases) {
+      const [b, s] = [await factsWorkspace(), await factsWorkspace()];
+      const fb = await placeFacts(b.ws, golden);
+      const fs = await placeFacts(s.ws, golden);
+      await c.prepare(b.ws, fb);
+      await c.prepare(s.ws, fs);
+      const bundled = await interview(['facts', fb, '--workspace', b.ws], { script });
+      expect(bundled.code, c.what).toBe(1);
+      expect(
+        (JSON.parse(bundled.stdout) as { errors: { code: string }[] }).errors.map((e) => e.code),
+        c.what,
+      ).toContain(c.code);
+      expect(bundled, c.what).toEqual(await interview(['facts', fs, '--workspace', s.ws]));
+      swept(bundled, c.what);
+      expect(bundled.stdout, c.what).not.toMatch(/Unexpected|position \d/);
+    }
+  }, 120_000);
+
+  it('analyzr-spec plans and bundles an as-told folder as its sources do: interview/ keys, derived as-told with llmModel and from', async () => {
+    const {
+      paths: [spec = '', prep = ''],
+    } = await copied('analyzr-spec.mjs', 'transcript-prep.mjs');
+    const source = path.join(PACKAGE_ROOT, 'src/cli/analyzr-spec.ts');
+    const w = await asToldWorkspace({ transcripts: true });
+    const folder = w.folder('2026-10-27-interview');
+    await w.write('2026-10-27-interview', 'inventur.spec.yaml', asToldSpec('Inventur'));
+    await w.write('2026-10-27-interview', 'wareneingang.spec.yaml', asToldSpec('Wareneingang'));
+    const sweep = (r: { stdout: string; stderr: string }, what: string) =>
+      expect(secretsIn(r.stdout + r.stderr), what).toEqual([]);
+    // not scanned yet: refused alike
+    const common = ['--workspace', w.ws, '--system', 'interview'];
+    const plan = ['plan', folder, ...common, '--prefix', 'interview', '--write'];
+    expect(await node(spec, plan, { cwd: w.ws }), 'plan').toMatchObject({ code: 0, stderr: '' });
+    const bundle = (out: string) => [
+      'bundle',
+      folder,
+      ...common,
+      '--out',
+      path.join(w.ws, 'bundles', out),
+      '--exported-at',
+      '2026-10-27',
+    ];
+    const unscanned = await node(spec, bundle('unscanned'), { cwd: w.ws });
+    expect(unscanned.code).toBe(1);
+    expect(unscanned.stdout + unscanned.stderr).toContain('not-scanned');
+    expect(unscanned).toEqual(await node(source, bundle('unscanned'), { cwd: w.ws }));
+    sweep(unscanned, 'unscanned');
+    // the real scan with the bundled transcript-prep, then the bundle
+    // (the drafts and the system's keys plan --write wrote: keymap.json#interview, round 9)
+    const scan = await transcriptPrep(['scan', '--workspace', w.ws, folder], { script: prep });
+    expect(scan.json, scan.stdout).toMatchObject({ clean: true, files: 3 });
+    const a = await node(spec, bundle('bundled'), { cwd: w.ws });
+    expect(a, a.stderr).toMatchObject({ code: 0, stderr: '' });
+    const b = await node(source, bundle('source'), { cwd: w.ws });
+    expect(b).toMatchObject({ code: 0, stderr: '' });
+    sweep(a, 'bundle');
+    expect(JSON.parse(a.stdout)).toMatchObject({
+      counts: { models: 2, reconstructed: 0, converted: 0, asTold: 2, failed: 0 },
+    });
+    const files = await filesOf(path.join(w.ws, 'bundles', 'bundled'));
+    expect(files).toEqual(await filesOf(path.join(w.ws, 'bundles', 'source')));
+    const manifest = JSON.parse(files['analyzr-import.json'] ?? '{}') as {
+      source: { system: string };
+      files: { key: string; derived: unknown }[];
+    };
+    expect(manifest.source.system).toBe('interview');
+    const derived = { kind: 'as-told', converter: null, llmModel: AS_TOLD_LLM, from: [LAGER] };
+    expect(manifest.files.map((f) => [f.key, f.derived])).toEqual([
+      ['interview/inventur', derived],
+      ['interview/wareneingang', derived],
+    ]);
+    expect(JSON.stringify(manifest)).not.toContain(CONTROLLING);
+  }, 120_000);
 
   it('analyzr.mjs prints the root package’s version and a help without seed and mcp', async () => {
     const {

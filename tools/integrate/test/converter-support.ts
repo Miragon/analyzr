@@ -13,7 +13,7 @@ import {
 } from '../src/spec/converter.ts';
 import type { RunDerivedKind } from '../src/spec/record.ts';
 
-import { PACKAGE_ROOT, tempDir } from './support.ts';
+import { PACKAGE_ROOT, tempDir, WORKSPACE_JSON } from './support.ts';
 import { zipFolder } from './zip-writer.ts';
 
 const execFileAsync = promisify(execFile);
@@ -36,7 +36,7 @@ export const sha256 = (bytes: Uint8Array | string): string =>
 /** A fresh workspace: `analyzr-workspace.json`, `exports/`, `converters/`, `reports/`. */
 export async function workspace(): Promise<string> {
   const ws = await tempDir();
-  await writeFile(path.join(ws, 'analyzr-workspace.json'), '{}\n');
+  await writeFile(path.join(ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
   for (const dir of ['exports', 'converters', 'reports']) await mkdir(path.join(ws, dir));
   return ws;
 }

@@ -21,6 +21,7 @@ import {
   TextsError,
 } from '../scripts/texts.ts';
 import { guideSkeleton } from '../src/interview/guide.ts';
+import { holdsMaskToken, maskTokens } from '../src/interview/leaks.ts';
 import {
   CONSENT_CHECKLIST,
   CONSENT_WITHOUT,
@@ -84,8 +85,10 @@ describe('the generated texts', () => {
     expect([...texts.keys()].sort()).toEqual(
       [
         skillFile('integrate-landscape'),
+        skillFile('interview-facts'),
         skillFile('interview-guide'),
         startPromptFile('integrate-landscape'),
+        startPromptFile('interview-facts'),
         startPromptFile('interview-guide'),
       ].sort(),
     );
@@ -116,10 +119,39 @@ describe('the generated texts', () => {
       for (const file of files)
         expect(flat(text(file)), `${fragment} in ${file}`).toContain(flat(withConstants(source)));
     }
-    // the transcripts rule in every skill, and the interview rules in every interview skill
+    // the transcripts rule in every skill (for interview-facts, which prepares and reads them,
+    // only its variant), and the interview rules in every interview skill
     for (const file of [...texts.keys()].filter((f) => f.endsWith('/SKILL.md'))) {
-      expect(REQUIRED_FRAGMENTS['transcripts-rule'], file).toContain(file);
+      const variant = file === skillFile('interview-facts');
+      expect(REQUIRED_FRAGMENTS['transcripts-rule']?.includes(file), file).toBe(!variant);
+      expect(REQUIRED_FRAGMENTS['transcripts-rule-prep']?.includes(file), file).toBe(variant);
+      if (file.includes('/interview-')) {
+        expect(REQUIRED_FRAGMENTS['interview-ground-rules'], file).toContain(file);
+        expect(REQUIRED_FRAGMENTS['mcp-read-tools'], file).toContain(file);
+      }
     }
+  });
+
+  it('give interview-facts the transcripts rule with exactly its two exceptions', async () => {
+    const fragment = async (name: string) =>
+      flat(await readFile(path.join(REPO_ROOT, SKILLS_DIR, '_shared', `${name}.md`), 'utf8'));
+    const [rule, variant] = [
+      await fragment('transcripts-rule'),
+      await fragment('transcripts-rule-prep'),
+    ];
+    // the rule for every other skill: prepared transcripts are interview-facts' alone
+    const prepared =
+      "Never open, list or search the prepared transcripts below `interviews/src-*/` either: only `/analyzr-integrate:interview-facts` reads one, after the consultant's „ja“.";
+    expect(rule).toContain(prepared);
+    // the variant: the two exceptions, and which prepared transcript it opens when
+    const exceptions =
+      'Two exceptions, and no other: the one Read of the canary `transcripts/.analyzr-guard` in step 0, and `transcript-prep.mjs prep` with the file below `transcripts/` the consultant names in step 1.';
+    const own =
+      "Of the prepared transcripts below `interviews/src-*/`, open only `interviews/<sourceId>/transcript.md` of the transcript step 1 prepared, after the consultant's „ja“ in step 2; never its `transcript.json` or `prep.json`, and never list or search them.";
+    expect(variant).toContain(exceptions);
+    expect(variant).toContain(own);
+    // every other sentence of the rule, word for word
+    expect(variant.replace(` ${exceptions}`, '').replace(own, prepared)).toBe(rule);
   });
 
   it('start every Desktop prompt with the read-only connector', () => {
@@ -133,6 +165,20 @@ describe('the generated texts', () => {
         /\b(Sie|Ihnen|Ihr)\b/,
       );
     }
+  });
+
+  it('have interview-guide scan its notes after an interview, before the guide (round 10, R9-GUIDE-NOTES-UNCHECKED)', () => {
+    const skill = flat(text(skillFile('interview-guide')));
+    const scan = 'node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<notes file>"';
+    expect(skill).toContain(
+      "After an interview (the workspace's `interviews/` holds a prepared transcript, a folder `src-…`), the guide carries your notes out of the workspace like a summary",
+    );
+    expect(skill).toContain(scan);
+    expect(skill.indexOf(scan)).toBeGreaterThan(skill.indexOf('## Step 4: Render the guide'));
+    for (const code of ['`not-scanned`', '`notes-character`', '`mask-token`', '`excerpt`']) {
+      expect(skill, code).toContain(code);
+    }
+    expect(skill).toContain('never pre-approve it');
   });
 
   it('give the Desktop chat the guide’s skeleton from the guide’s own renderer', () => {
@@ -168,6 +214,70 @@ describe('the generated texts', () => {
     expect(skeleton).not.toMatch(/\d\d\.\d\d\.\d{4}|\d+ Fragen?\b/);
     expect(prompt).toContain('Sprich die Gesprächspartner mit „du“ an');
     expect(prompt).not.toMatch(/„Sie“/);
+  });
+
+  it('name the spec bundle’s refusals of the specs the agent wrote and what to do about them (SEC-6c)', () => {
+    const skill = flat(text(skillFile('integrate-landscape')));
+    const from = skill.indexOf("**A spec folder's bundle** (steps 2a and 2b)");
+    const paragraph = skill.slice(from, skill.indexOf('## Step 5', from));
+    expect(from).toBeGreaterThan(0);
+    for (const code of ['transcript-leak', 'not-as-told', 'workspace']) {
+      expect(paragraph, code).toContain(`- \`${code}\`: `);
+    }
+    expect(paragraph).toContain('Write that string again in your own words.');
+    // the closed alphabet of round 7, where the transcript-leak checks apply
+    expect(paragraph).toContain(
+      'There, write only letters of the Latin alphabet (with umlauts and common accents), digits and ordinary punctuation; the scripts refuse anything else as `character` and name the position.',
+    );
+    expect(paragraph).toContain(
+      'A text longer than the bundle writes (a name 200 characters, a documentation 2,000, a note 500) is refused as `text-truncated`: shorten it.',
+    );
+    // round 8: the strings read in a row, the system and the scope checked; round 9: the keys,
+    // the scan of the specs and the keys, a converter's code
+    expect(paragraph).toContain(
+      "A process's or task's name and documentation and the labels along a flow are read as one text; the system's name, the scope and the keys (`--system`, `--scope[0]`, `key[<spec>]`) are checked the same way and for contact data",
+    );
+    expect(paragraph).toContain(
+      // (round 10, R9-CONVERTER-KEYS-SYSTEM: a converter's folder's keys too)
+      'There, the specs you wrote and the system\'s keys in `keymap.json` also need a clean scan against the role file\'s names (`not-scanned`, `keys-not-scanned`), the keys of a converter\'s folder too (the scan leaves the specs its run record lists to the export): after `plan --write`, and again after every change of a spec or the key map, run `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.',
+    );
+    expect(paragraph).toContain(
+      'Schau bitte nach und sag mir, was ich ändern soll.“ and end the turn.',
+    );
+    expect(paragraph).toContain(
+      "A converter's code is read as well: a literal in it that holds 8 or more words in a row of a transcript, or a mask token as the transcript writes it, is refused",
+    );
+    expect(text(startPromptFile('integrate-landscape'))).toContain(
+      '(liegen im Workspace vorbereitete Interviews, scanne ich sie und die Schlüssel vorher mit `transcript-prep.mjs scan`)',
+    );
+    expect(paragraph).toContain(
+      'A placeholder in square brackets such as `[Nummer]` is a mask token there, even when the picture shows it: write it without brackets („Bestellnummer“).',
+    );
+    // as the check sees them: the placeholder is a mask token, the word without brackets is none
+    const tokens = maskTokens([]);
+    expect(holdsMaskToken('Bestellung [Nummer] prüfen', tokens)).toBe(true);
+    expect(holdsMaskToken('Bestellnummer prüfen', tokens)).toBe(false);
+  });
+
+  it('name the refusals of round 3: no render through normalize-bpmn, no workspace inside another (RENDER-NB, SEC-6b)', () => {
+    const skill = flat(text(skillFile('integrate-landscape')));
+    expect(skill).toContain(
+      '`normalize-bpmn.mjs` plan and bundle refuse an `<export>` that lies in a workspace but not below its `exports/` (copy it there first, step 0.6) and a BPMN file that `analyzr-spec.mjs` rendered (`exporter="analyzr-spec"`): plan and bundle the spec folder with `analyzr-spec.mjs`, never its renders.',
+    );
+    const from = skill.indexOf('- `workspace`: the spec folder lies outside `--workspace`');
+    expect(from).toBeGreaterThan(0);
+    expect(skill.slice(from, skill.indexOf('## Step 5', from))).toContain(
+      'The same code comes for a workspace inside another one and for an `analyzr-workspace.json` other than the one step 0 writes: never write a second `analyzr-workspace.json` below a workspace.',
+    );
+  });
+
+  it('name the refusal of round 4: no render through a converter (CONVERT-RENDER)', () => {
+    const skill = flat(text(skillFile('integrate-landscape')));
+    const from = skill.indexOf('## Step 2a: Ad-hoc converter');
+    expect(from).toBeGreaterThan(0);
+    expect(skill.slice(from, skill.indexOf('## Step 2b', from))).toContain(
+      '`analyzr-convert.mjs` also refuses an export holding a BPMN file that `analyzr-spec.mjs` rendered (`exporter="analyzr-spec"`, the code `spec-render`, before anything runs or is written): a render is no tool\'s export, so never copy one into `exports/`; plan and bundle its spec folder with `analyzr-spec.mjs` (step 3).',
+    );
   });
 
   it('give the Desktop chat a picture spec example that validates and renders', async () => {
