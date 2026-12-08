@@ -1242,6 +1242,23 @@ and code are in English.
     its first write, and then any writer, an agent token too, triggers the bulk transition
     (DEVELOPMENT.md "Upgrading across owner decision 35"); no installation but the owner's local
     stacks exists, and the demo is seeded at build.
+    **Second review and the owner's choices of 2026-12-08** (the branch at `45d810a`; DEVELOPMENT.md
+    "Second review follow-up"): (1) „Batchen, Grenze bleibt“: a model of 100 processes can flip
+    which step names the overall bound keeps, 10,000 rule placements withdrawn and 10,000
+    proposed, which were written one statement per row (129 s, 47 s CPU); they are now written in
+    multi-row statements like the relations (14 s, 8.5 s CPU; the same events, versions and
+    order), and the bound stays: per request at most 2 × `KEY_PAIRS_TOTAL` transitions per kind,
+    reachable from about 100 elements. (2) „Doku jetzt, Limit später“: each such flip writes about
+    40,000 history rows and every later recompute reads the whole history, so toggling a model
+    slows the project's writes without bound; documented (CONCEPT §2, DEVELOPMENT.md), and the
+    per-caller write limit of the planned „Anfragegrenzen“ is to bound its rate (§7). (3) „Kappen
+    mit Anzahl“: an answer lists at most 100 refs of a finding with `refCount` (the findings, the
+    landscape and `get_landscape`, a dry run's impact, an amendment's effect; 434 KB → 2 KB for a
+    finding of 24,001 refs, 869 KB → 5 KB for the dry run that resolves and adds it); stored
+    findings and claims keep their refs. The rest fixed as asked: a claim-estimate fixture with a
+    `name-fan-out` across three models, the call tier's random test (more targets, every pair
+    compared), `batch-writes.test.ts` across chunk boundaries per group, two more upgrade notes,
+    UTF-16 code units instead of code points in the docs.
 37. **Timing tests that hold on a loaded machine** (2026-12-08; „Eigener kleiner PR“; 34 merged in
     PR #40, 35 and 36 on their branches): the gates of several agents at once put a load of 10 to 40 on the dev VM's
     12 cores, and tests that bounded the wall clock failed there while the code was linear (the
@@ -3320,7 +3337,14 @@ HANDOFF's decision list and the integrate plugin's version with the parse pool's
 34 there; the parse pool merges first with plugin 0.1.8, this branch is renumbered to 0.1.9 at its
 merge); then the two remaining questions of §8 („Decision 35: …“). After the merge a project keeps
 its old mass proposals until its first write (DEVELOPMENT.md "Upgrading across owner decision
-35"); only the owner's local stacks hold data, so nothing to do there but to know it. The
+35"; until then any dry run reports the whole transition as its model's, and a value chain above
+the bound keeps its rule placements until the chain is saved or a model is written); only the
+owner's local stacks hold data, so nothing to do there but to know it. A model that flips which
+names the overall bound keeps writes up to about 40,000 history rows per flip, and every recompute
+reads the whole history, so toggling it again and again slows the project's writes without bound
+(second review, „Doku jetzt, Limit später“): the per-caller write limit (429) of the planned pull
+request „Anfragegrenzen“ bounds its rate, so that pull request should cover model writes (PUT,
+import, deletion) and value chain saves. The
 candidates (`generateCandidates`, `projectCandidates`) still score every compatible pair of a
 type, so a dry run, a claim or the open questions of one file of 2,000 throws and 2,000 catches
 hold the event loop for about 15 s: bounding that scoring is being built on its own branch,

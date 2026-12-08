@@ -1061,7 +1061,9 @@ inputs still parse and the format stays `analyzr-claim/1`:
   out without partners.
 - `findings`: the project's findings as `GET …/findings` lists them (`visibleFindings`, so
   answered `dangling-throw`/`unmatched-catch` are hidden) with at least one ref in the model,
-  sorted by kind, refs and detail; left out when there are none. The claim loads them once per
+  sorted by kind, refs and detail; left out when there are none. Unlike that answer, which lists
+  at most `MAX_FINDING_REFS` (100) refs of a finding, a claim lists every ref it carries: all of a
+  finding's, of a `name-fan-out` only the model's own (owner decision 35, review follow-ups). The claim loads them once per
   project inside its transaction; `renderClaimInput` stays pure.
 - `judged` (0.2.0): every current agent judgement on a pair touching the model, any origin and
   principal, the claimant's own included: a link verdict as `{relation, origin, by, mine?}`
@@ -3808,7 +3810,7 @@ the server); after `pnpm build` the server serves it at http://127.0.0.1:7400.
 | `/projects/{key}/review` | **Relationen** (the tab since UX1 is M2's inbox; its badge counts open proposals and accepted relations with a changed endpoint). Since UX5 ([UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.6, owner decision 26 (6)) the tab's views (`components/review/relation-views.tsx`, links with `aria-current`): **Zu prüfen (n)** and **Vorgemerkt** here, **Gilt**, **Abgelehnt**, **Automatisch angenommen** (only above 0, with the ledger) and **Alle** on `/relations`; the model filter stays across them. „Zu prüfen“: one status line only when something needs an action („2 Modelle warten auf den Agenten · Agent starten“ for owners, „1 Analyse gescheitert · Nochmal versuchen“, „Bei 1 Modell ist die Reservierung abgelaufen · Nochmal versuchen“; `lib/pipeline-state.ts`, shared with „Übersicht“); one row with „Vorschläge prüfen (n)“ at the queue's first item, „n unauffällige annehmen …“ beside it (reviewers; the key tier only, shown once every model's facts loaded, its count the dialog's default selection; since M6 S2c-2 `?bulk=calls`, the target of the „Gesammelt annehmen“ links and of the system rule card's count, opens the same dialog with the unique calls of derived models selected, [The trust rule](#the-trust-rule-m6-s2c-1)) and the filters „Grundlage“ and „Modell“ at the right (while there is something to filter, or one to lift); the queue (`QueueList`: the processes first, „Gutschrift erstellen → Reklamationsbearbeitung“, the key only where two models share a name, below the message or call name once and both where they differ beyond spelling, the type icon and the confidence; at the right „Angenommen, Endpunkt geändert“, „widerrufen“, „Frage“, „Einwand“, „schließt 1 Modell ab“ and the agent only when several propose; one link per row, a click anywhere on the row for the mouse; on a phone the same row as a card); the foot link **„Kein Zusammenhang laut Agent (n)“** to `?view=no-links` (the agents' live, current no-links with their reasons, also on pairs without a relation, grouped by model and closed, read-only, filtered by model and stage; „‹ Zu prüfen“ back). The placements callout went (the chain's badge counts them). **Vorgemerkt** (`?view=held`): one sentence „Die Antwort ist eine Notiz an der Relation; entschieden wird, sobald sie feststeht.“, read-only rows with „Antwort geben“ (the note dialog of „Offene Fragen“, UX2b) and „Jetzt entscheiden“ (the review screen). Filters `?stage=&tier=&model=` stay in the URL and travel to the review screen ([below](#review-in-the-web-ui-m2)); an active `?stage=` shows as the removable chip „Phase: …“ |
 | `/projects/{key}/review/{relation}` | **Review screen** of one relation, also the relation detail and the `reviewUrl` of `human-decision-required` ([below](#review-in-the-web-ui-m2)) |
 | `/projects/{key}/relations` | the results of **Relationen** (a tab of its own until UX1; since UX5 its views „Gilt“ `?status=accepted`, „Abgelehnt“ `?status=rejected`, „Automatisch angenommen“ `?auto=any` and „Alle“, the quick filters gone): filters status/tier („Grundlage“)/type/model in the URL (`?status=&tier=&type=&model=`), for reviewers also the filter `?auto=any|aar_…` (owner decision 19). Since UX9 ([UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.10): „Status“ (only in „Alle“) and „Modell“ visible, „Grundlage“, „Typ“ and „Annahmeregel“ (not in „Abgelehnt“) behind „Weitere Filter (n)“; rows of type, from → to (names wrapped, not cut, no ref tooltip), „Grundlage“, status, confidence, „Entschieden von“ (a human's handle, „analyzr“ for the rule tier, „Regel „…““ for an acceptance in force, never procedure or model ids) and one „Öffnen“, 40 rows a page (`?shown=`), which the review screen keeps (`?from=relations`: J/K walk the result list, a decision stays, the back link returns to the view and page); without any relation the empty state „Noch keine Relationen. …“ with „Agent starten“, here and on `/review`. |
-| `/projects/{key}/findings` | **Befunde** grouped by kind, each ref with a link into the model view (since owner decision 35 at most 12 refs per finding, then „und n weitere“: a `name-fan-out`, „Name zu oft verwendet“, names every end of its name); no tab since UX1 (owner decision 26, Q2): „Alle Befunde der Modelle als Liste (n)“ at the foot of „Offene Fragen“ leads here, the crumb names it |
+| `/projects/{key}/findings` | **Befunde** grouped by kind, each ref with a link into the model view (since owner decision 35 at most 12 refs per finding, then „und n weitere“, counted from `refCount` when the answer lists only the first 100: a `name-fan-out`, „Name zu oft verwendet“, names every end of its name); no tab since UX1 (owner decision 26, Q2): „Alle Befunde der Modelle als Liste (n)“ at the foot of „Offene Fragen“ leads here, the crumb names it |
 | `/projects/{key}/open-questions` | **Offene Fragen** (M6 S4; reworked in UX2b, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.3; the last of the four tabs, its badge counts „Zu klären“, `totals.ask` of `GET …/open-questions?state=open&group=ask&limit=1`, the call that also gives „Offene Punkte“ their `askByModel`; every role and the read-only demo): one intro line („Was in der Landschaft noch fehlt. Zu jeder Frage gibt es eine Aktion, mit der du sie erledigst.“, the second sentence for reviewers only) with „So funktioniert es“ closed; three filters „Art“, „Modell oder Ordner“ (folders and models) and „Ansprechpartner“ (step owners and lanes) in the URL (`?kind=&model=&askWho=`), counted under the other filters, on a phone behind „Filter (n)“; a link's `?source=` shows as the removable chip „Quelle: …“; the count line „21 zu klären“ (filtered „3 von 21 zu klären“; the badge's number); „Für den Kunden exportieren …“ opens a dialog: „Zum Lesen (Markdown)“ (default) or „Zum Ausfüllen (CSV)“ and „Auch Fragen der Agenten (n)“ (off, shown with agents' questions under the filters), downloading the export route's file for the list's filters with `group` (`ask`, so the old name `offene-fragen-<project>[-<filters>].md\|csv`; with the agents' questions `-ask-agent`) and `state=open` (the open items, as the list shows them: a marked item is not asked again; `open` adds nothing to the file name), every opening from the defaults, the focus back on the button that opened it. The cards are the open items of `group=ask` in the server's order (questions by open decisions, then the value chain's findings, the owner's answer of 2026-10-16): the kind badge, the subject's name with the process an element lies in and, since the owner's walkthrough (2026-10-18), a labelled button into the diagram at the header's end („Im Modell zeigen“, in the model view „Im Diagramm zeigen“, „Modell öffnen“, „In der Kette zeigen“, „Relation ansehen“: the model view at the element, the review screen, the chain at `?step=` or `?placement=`; left out where a visible „Jetzt entscheiden“, „Vorschlag öffnen“ or „Auf der Kette prüfen“ opens the same place, `viewLink`), „Betrifft N offene Entscheidungen“ from two on; the question with „Warum?“ closed (the reason, an agent's verbatim reason after „Laut Agent“, a hold's note); a hold's label; „Ansprechpartner: …“; the latest note and, with more, „Verlauf (n)“ (notes and withdrawn marks); no ids, event numbers or source labels (the id under „Kennung kopieren“ in „Weitere Aktionen“). „Art“ „Frage eines Agenten“ lists the agents' questions instead (their `decide` the link „Vorschlag öffnen“ to the proposal); the chain's `proposal` items are never listed (the chain's badge counts them). Below the cards the closed groups „Zur Information (n)“ (agents' summaries one line each with „Zusammenfassung des Agenten anzeigen“, descriptive models one line when two or more share their reason) and „Erledigte zeigen (n)“ (one line per marked item, „Außerhalb der Landschaft · <Notiz>“, with „Markierung zurücknehmen“; a link with `?state=answered` opens it), then „Alle Befunde der Modelle als Liste (n)“. For editors and owners (permission `review`; not on the read-only demo) at most three actions per card: the primary action as a button, one beside it where needed, the rest under „Weitere Aktionen“, a menu of the note alone the ghost button „Notiz“ (UX4); `link`, `place` and `choose-copy` open a picker with „Vorgeschlagen“ first, then up to three best fits by name under „Passt vermutlich“ (UX4: the call's label and unresolved value, the endpoint's name, `bestFits` in `lib/generic-names.ts`), then the rest by name, rows „Name – Modell“ (the ref in the tooltip), the copies of a duplicated id by their model's path (the id behind „Technische Angaben“), the note behind „+ Notiz“, each naming what it will write or accept before it does; the outside mark, „Gehört zu keinem Schritt“ and „Erneut einplanen“ run in one click; „Link korrigieren“ opens the chain page at the step; a hold answers with „Antwort geben“ in the note dialog (also from its „Vorgemerkt“ row and the review screen, one place to answer a hold; „Antwort“ throughout the dialog, the card's „Antwort vom …“; a hold without an open item, an end missing, answers on the relation itself) and is decided with „Jetzt entscheiden“, which leads once the hold has its answer („Antwort ergänzen“ beside it) (the review screen at `?view=held`, or the chain at the placement; owner decision 26, Q4: no inline decision panels since UX2b); a toast names what an action did, with „Rückgängig“ when it wrote manual relations or a placement (rejected in one bulk decision) or an outside mark (withdrawn), and the way to the decision when it decided existing proposals; „Notiz hinzufügen“ records a note that leaves the item open (the dialog says what ends it). „Antworten aus CSV übernehmen …“ reads the filled-in CSV (a German file picker, UTF-8 only, also an S5a sheet with `Antwortart`), previews it through the dry run (stored, unchanged, unknown ids and invalid rows with their spreadsheet rows and texts, the personal-data alert), stores it with „N Antworten speichern“ and stays open listing the rows left out. Since M6 S5c-2 (model amendments, [above](#model-amendments-m6-s5c-2)): `amend` opens the amend form for the question's fields (a process picker with „Vorgeschlagen“ and „Passt vermutlich“ first for a call target, the landscape's names with their endpoints for a message name (a picked partner is accepted with it), labels elsewhere for a start or end name, documentation; the live personal-data warning, the value as it will be stored). Since UX4 ([UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.4, owner decision 26 Q5) a call's or an endpoint's link and its amendment are one entry, „Ziel wählen …“ or „Partner wählen …“ (`linkWithAmend`; the API keeps both actions and their labels): after the pick, editors and owners choose with „Im Modell eintragen (statt nur zu verknüpfen)“, checked where the amendment was the primary action (no key or name yet); checked sends only the amendment (a call target the landscape offers, or a partner whose name the endpoint can take), unchecked only the link, never both. The dry run runs by itself once the values settle (`useAmendDraft`, 400 ms, `If-Match` of the head the form read; its key outside the project's, so a save's refresh does not run it again), „Danach: …“ and the cost („Die Agenten beurteilen 15 mögliche Relationen neu, sobald du den Agenten startest.“) stand above the one „Speichern“, which asks a second time („Trotzdem speichern“) only when an agent holds the model's task; the hint that the next import keeps the amendment sits behind „Und beim nächsten Import?“; after the save the toast offers the owner „Agent starten“ (the root's `AgentStartHost`) or „Agent verbinden“. „Sammeln“ and its bar are gone; an `amendment-conflict` shows the source tool's value and analyzr's side by side, with „Wert aus dem Quellsystem übernehmen“ and, where offered, „Meine Ergänzung behalten“; every withdrawal asks first with its dry run's cost and sends `If-Match` with the head it showed. A lazy route chunk; the labels come from the zod-free `@analyzr/contracts/open-question-labels` and `…/amendment-labels`, the sheet reader from `…/open-question-csv` and the warning check from `…/personal-data` |
 | `/projects/{key}/upload` | **Hochladen** (since UX1 the button pinned right of the tab row, an icon with `aria-label` on a phone; editors and owners; the crumb „<Projekt> › Hochladen“): drag and drop files or a whole folder, or pick them; `POST …/imports` in batches of ≤ 50 files / 25 MB; the shared file rule of `@analyzr/contracts/paths` decides (M6 S1, as `analyzr import`: `.bpmn`, `.bpmn2`, `.bpmn20.xml`, `.xml`; the picker's `accept` and the text „Erlaubt sind …“ come from `BPMN_FILE_SUFFIXES`): hidden files are dropped silently; models > 5 MB, other files, a plain `.xml` whose key a `.bpmn…` file has (a tool's sidecar, never sent, `keyTakenBy`, as `analyzr import`) and a plain `.xml` the server refuses as no BPMN are skipped and named in one line, up to three with their reason („1 Datei übersprungen: Prozesslandkarte.pdf (kein BPMN)“; „größer als 5,0 MB“, „gleicher Kurzname wie Prozess.bpmn“), the rest counted with the whole list behind a disclosure (UX7); every model key is derived before sending, in code-point order as `analyzr import` (`comparePaths`, `modelKeyOwners`: a `.bpmn…` file gets a key before a plain `.xml`), so a path without a valid key or with the key another file gets (other than such a sidecar) fails without being sent, naming that file; when every file is a plain `.xml` that is no BPMN, the warning toast „Keine BPMN-Dateien gefunden“ replaces the success toast; a dropped or picked folder is the import root, so `models/vertrieb/a.bpmn` becomes `vertrieb/a`, like `analyzr import models`. Since M6 S2b a drop shows the dry run first (`?dryRun=true`, each batch with the whole manifest), in the result's own layout: „Vorschau: 5 Modelle neu · 1 Fehler · 1 übersprungen“, the outcome column „Wird neu“, „Neue Revision“, „Unverändert“, „Fehler“, at most three lines of what would change („Danach: 2 Aufrufe automatisch verknüpft · 1 angenommene Relation mit geändertem oder fehlendem Endpunkt · 3 Modelle des Quellsystems nicht im Bundle (bleiben erhalten)“, `impactLines`; since M6 S2c-1 a line right after the linked calls, „12 Aufrufe nur vorgeschlagen (ohne Camunda-Engine) – nach dem Import gesammelt annehmen“, for the unique calls of derived models, naming the most common reason of `callsProposed.byReason`, which can push the last line out of the three; since M6 S2c-3, in an owner's preview with an enabled rule for derived calls, what the rules take at once, `autoAcceptedText`: „12 Aufrufe nur vorgeschlagen (ohne Camunda-Engine) · deine Regel „Aufrufe: Export ohne Engine“ nimmt 12 davon gleich an“, „… und 3 bereits vorgeschlagene“ for calls proposed before that the import proposes again (`ofProposed` tells them apart), „deine Regeln nehmen“ for several rules, „– nach dem Import gesammelt annehmen“ only while calls proposed anew are left, and without calls proposed anew a line of its own, „1 bereits vorgeschlagener Aufruf – deine Regel „…“ nimmt ihn gleich an“; since M6 S2b's follow-up step 3, with a live value chain, „1 angenommene Platzierung mit geändertem oder fehlendem Prozess“ right after the endpoints line, and the agent work the import sets off always in the last of the three, on a first import too, so it can push the endpoints or placements line into the list: „Danach: 3 Aufrufe automatisch verknüpft · 2 angenommene Relationen mit geändertem oder fehlendem Endpunkt · 214 mögliche Relationen zu beurteilen (56 davon erneut), 7 Prozesse zu platzieren“ (`agentCostText` in `lib/agent-cost.ts`); the relations part only when `pairs` is above 0, „1 mögliche Relation zu beurteilen“, „(N davon erneut)“ for the pairs judged again; the placement part when the import triggers the chain's placement task and it has processes to place (`processesToPlace`: for a task the import queues every process due, also those due before, for one waiting or held by an agent the newly due ones), „(N davon erneut)“ for those an agent had placed; „etwa“ in front for more than one batch; every count of the lines in de-DE („1.234“); an unchanged re-import has no cost line and keeps „Danach: keine Änderung an Relationen und Befunden.“; since step 5, when no file would be created or revised and unchanged files would record a new place in the tool, the part „Ort im Quellsystem für 6 Modelle aktualisiert“ („für 1 Modell“, `identityUpdateText`) instead, after the absent-keys line if there is one; beside a created or revised file the places go along unnamed), the capped lists behind „Was ändert sich?“, shown only when one has items (since M6 S2c-1 also „Aufrufe als Vorschlag“, „(bisher angenommen)“ after a call whose acceptance would end; since step 3 „Angenommene Platzierungen mit geändertem oder fehlendem Prozess“ after the endpoints' list, „lager/versand#Process_1 → „Versand“ (fehlt)“, „Außerhalb der Kette“ for `@outside`, a step without a name by its id, and last „Mögliche Relationen, die erneut beurteilt werden“, „Nachricht a#Send → b#Catch“; the pairs to judge and the processes to place are counts without a list), the hint when every key starts with one folder („Alle Kurznamen beginnen mit „x/“ – leg den Unterordner ab, …“; keys are fixed for good), for more than one batch „Vorschau je 50 Dateien; Aufrufe zwischen den Teilen erscheinen hier als unaufgelöst.“ (since step 3 `batchNoteText`; when new models lie in two batches or more, a first import in parts, „… als unaufgelöst, mögliche Relationen zwischen neuen Modellen verschiedener Teile fehlen in der Zahl.“, since step 3b „…; die ganze Zahl steht nach dem Import unter „Als Nächstes“.“), since step 3, when the import cancels relations tasks an agent holds, the destructive alert `preview-claimed` above the buttons (one model: „Ein Agent bearbeitet „vertrieb/auftrag“ gerade; seine Arbeit geht verloren.“ and „Der Import bricht seine Analyse ab; sie wird danach neu eingeplant.“; several: „Agenten bearbeiten gerade 5 dieser Modelle; ihre Arbeit geht verloren.“ and „„a“, „b“, „c“ und 2 weitere. Der Import bricht ihre Analysen ab; sie werden danach neu eingeplant.“, at most three named; no handle, no lease; a placement task an agent holds keeps its work and gets none; the „keine Änderung“ line hidden beside it), then „Importieren“ (only when a file would be created or revised, since M6 S2b's follow-up step 5 also when an unchanged file would record a new place in the tool, `identityUpdated`; it sends the same plan; while that alert shows, the first click sends nothing and turns the button into the destructive „Trotzdem importieren“, described by the alert through `aria-describedby`, and the second click imports; „Abbrechen“ closes the preview and so disarms, a new preview asks again, and a double click arms only: `useSecondClick`, which the amend form's „Trotzdem speichern“ and the action panel's submit share) and „Abbrechen“; after „Importieren“ the panel turns into the result below. Since UX7 ([UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.9) the dropzone says „BPMN-Dateien oder einen Ordner hierher ziehen.“ („… auswählen.“ on touch), „Der Ordnerpfad wird zum Kurznamen, z. B. finanzen/mahnwesen.“ and the converter for tool exports with a copy button (the limits only in a skip or an error); the result's headline counts what happened („5 Modelle importiert · 1 Fehler · 1 übersprungen“; while it runs „Importiere … 3 von 6 Dateien“); „Als Nächstes“ below it, the web twin of `analyzr import`'s `formatNextSteps`, names first (since M6 S2c-2, reviewers) the unique calls of derived models that wait, „12 eindeutige Aufrufe warten auf deine Bestätigung · Gesammelt annehmen“ (`upload-next-calls`, to `/review?bulk=calls`), then what waits for the agent („5 Modelle warten auf den Agenten“, the models in `waiting_for_agent`, and the chain's queued placement task; since M6 S2b's follow-up step 3b with the size of the agents' next run, „5 Modelle und die Platzierungen warten auf den Agenten · etwa 7.300 mögliche Relationen“, from the summary's `pairsToJudge` read once the import's refresh is done and only while models wait, shown only from a read after the import that succeeded, so no number from before it, `isSuccess && isFetchedAfterMount`; none when that read fails) with „Agent starten“ (owners; „Agent verbinden“ without a token), „9 offene Fragen gibt es schon jetzt · Offene Fragen ansehen“ and „Zur Übersicht“, a placeholder until the project's queries have refreshed; one row per file „Modell | Ergebnis | Hinweis“ (the model link with the file's path below); a failed file says why in German by the problem's code, `reason` and `encoding` (`fileProblemText`: „Die Datei ist UTF-16-kodiert; analyzr liest nur UTF-8. Speichere sie als UTF-8 oder wandle den Export mit /analyzr-integrate:integrate-landscape um.“), the server's words behind „Technische Details“; the extractor's warnings as „2 Hinweise“ in a disclosure (`groupWarnings`): the elements bpmn-moddle or the extractor skipped for an invalid or a used id in one entry per cause („2 Elemente übersprungen, weil ihre ID ungültig ist: Aufgabe „Aufgabe_Bonität_prüfen“, Datenspeicher „4711“. Sie fehlen im Diagramm und in den Verbindungen. Mit /analyzr-integrate:integrate-landscape bereinigen und erneut hochladen.“; their diagram shapes and the references to them fold in, every skipped element one „Hinweis“), every other warning with its German label per code and the element id (an unknown code shows the code), the English messages behind „Technische Details“; beyond the extractor's 100, „100 Hinweise“ and its `too-many-warnings` entry „Weitere Hinweise ausgelassen“ after „… und 81 weitere“. Since UX8 a folder with `analyzr-import.json` at its root is read as `analyzr import` reads it (`lib/upload-manifest.ts`: checked with the contracts' own `ImportManifest`, a dynamic import of `@analyzr/contracts/import-manifest`, so zod stays out of the entry): its pinned keys plan the upload (`planUpload`'s `keyOf`), each batch sends its subset as the part `manifest`, the manifest, the bundle's chain and inventory are neither sent nor listed as skipped; one line says „Bundle erkannt: Signavio, exportiert am 14.10.2026 · 6 von 6 Dateien gelistet · Kurznamen aus dem Bundle“ (and „2 Dateien stehen nicht im Bundle; sie bekommen ihren Pfad als Kurznamen.“); an invalid manifest, or one only in a subfolder, stops before anything is sent with a German reason; the identity warnings show in German in the file's disclosure (`importWarningText`, „Im Quellsystem umbenannt oder verschoben? „sid-K“ gehörte bisher zu „lager/alt“; …“; since M6 S2c-1 also `trust-kept`: „Unverändert: analyzr behält, ob es die Aufrufe des Modells annimmt oder nur vorschlägt. Eine neue Einstufung braucht geänderte Dateien.“; since M6 S2b's follow-up step 5 `provenance-kept` as „Unverändert: analyzr behält die bisherige Angabe, wie die Datei entstanden ist. Eine Korrektur braucht geänderte Dateien.“) and `external-id-moved`/`-changed` count in the headline („1 Hinweis zur Identität“); a bundle with a value chain adds „Das Bundle enthält eine Wertschöpfungskette · Auf der Kette importieren“ to „Als Nächstes“; since M6 S5c-2, for a model with live amendments, what became of them („2 Ergänzungen angewendet, 1 im Quellsystem übernommen, 1 Konflikt“), conflicts with the link „in „Offene Fragen“ entscheiden“ (the tab filtered by `amendment-conflict` and the model) |
 | `/projects/{key}/agents` | **Agent verbinden** (since UX1 in the owners' menu „Einstellungen“, the gear right of the tab row; the crumb names it): create an agent token (since UX7 the name and „Token erstellen“; „Erweitert: Rechte und Gültigkeit“ closed with today's defaults; that agents only propose said once, in step 1's description), secret shown once with a copy button, then ready-to-paste configurations: Claude Code (`claude mcp add --transport http …`), Claude Desktop (`analyzr mcp` from the checkout with Node 24, or `docker exec -i … analyzr-server-1 analyzr mcp`; the Node or Docker path you enter becomes `command`), any other MCP client (URL + bearer header, `.mcp.json`); step 3 „Agent starten“ with the popover's commands inline (`StartCommands`); list and revoke tokens (the token's prefix below its name; revoking says in two sentences what stops at once and that decisions stay, the rest under „Was passiert genau?“) |
@@ -4496,7 +4498,18 @@ the columns a patch sets) and `assertions.insertMany` of up to 1,000 rows; the r
 events are those one statement per row wrote (`recompute-golden.test.ts`). A batch hands out its
 new relation and assertion ids in ascending order: ids made in one millisecond are random among
 themselves, and rows read in id order must keep the plan's order (without it the placement claim
-of `claim-golden.test.ts` changed from run to run). Since M6 S2c-3 the owner's enabled rules for derived
+of `claim-golden.test.ts` changed from run to run). The rule tier's placements are written the same
+way since the second review of owner decision 35 (2026-12-08): `planRulePlacementWrites`
+(`value-chain/rules.ts`) plans, pure, what `applyPlacementProposal` and `withdrawPlacementStance`
+wrote one row at a time (each assertion with its event, a new placement's row or an existing one's
+refreshed state with its `placement.endpoint_changed`, seqs provisional after every stored one), and
+`recomputeRulePlacements` writes it with one `events.appendMany`, `placements.insertMany`,
+`placementAssertions.insertMany` and `placements.updateMany` (`relations.updateMany` and
+`placements.updateMany` share `updateManyById`); `rule-placement-writes.test.ts` compares the
+events, placements and assertions with the row-by-row loop after every run of a scenario. One
+write moves at most 2 × `KEY_PAIRS_TOTAL` rule pairs per kind, relations and placements apart
+(10,000 withdrawn and 10,000 proposed), and a model of about 100 elements can reach it ([Second
+review](#second-review-follow-up-2026-12-08)). Since M6 S2c-3 the owner's enabled rules for derived
 calls evaluate the derived-call proposals that recompute recorded right after it, in the same
 transaction (`autoAcceptDerivedCalls`, never for a write made with an agent token; [Auto-accept
 rules](#auto-accept-rules-owner-decision-19)).
@@ -4909,7 +4922,7 @@ German detail naming the message, signal or call target, the counts and the boun
 count as linked, so none is `dangling-throw` or `unmatched-catch`, while a duplicated id keeps
 its `duplicate-process-id` and an unresolved call its `unresolved-call`. When the names within the
 bound per name would give more than `KEY_PAIRS_TOTAL` (10,000), `capNames` caps the names with the
-most pairs, one at a time, ties in code point order of the group's key (its kind, `call-id`,
+most pairs, one at a time, ties in UTF-16 code unit order of the group's key (its kind, `call-id`,
 `call-target`, `message` or `signal`, then `:` and its matching form), until the rest fit („Größte
 Namen zuerst“, 2026-12-08), and their findings' detail says so: one pair more costs at most one
 name's pairs and may bring back at most one name, and the caps depend only on the names and their
@@ -10064,7 +10077,7 @@ row counts are exact.
    name for the whole landscape and treated every name of one count alike, so one pair more in a
    full landscape capped all of them. `capNames` (`src/fan-out.ts`) replaces it in `runRules` and
    `derivePlacementRules`: every name above `KEY_PAIRS_PER_NAME`; then, while the rest would give
-   more than `KEY_PAIRS_TOTAL`, the name with the most pairs, ties in code point order of the
+   more than `KEY_PAIRS_TOTAL`, the name with the most pairs, ties in UTF-16 code unit order of the
    name's key (kind, then matching form), one name at a time. The finding of a name capped by the
    landscape says „Mit allen Namen hätte die Landschaft mehr als 10.000 solcher Paare; darum
    schlagen die Regeln für die Namen mit den meisten Paaren keine vor, für diesen Namen auch
@@ -10123,7 +10136,7 @@ the bound) less the pairs of the capped names, the caps those of the rule's word
 apart, each capped name's finding naming every end of its pairs with its reason, the bounded run
 equal to the unbounded run (`Infinity`) less the capped names, every other end without partner
 and flow dangling or unmatched, order independent, and the assessor's tier of every rule pair the
-rule tier's; 60 rounds under small bounds (12 per name, 70 in all; each kind kept, capped by name
+rule tier's; 60 rounds (150 since the second review) under small bounds (12 per name, 70 in all; each kind kept, capped by name
 and by the landscape at least once) and 4 at the real bounds (under and over 10,000), both fail
 there. The other 13 (among them the within-bound case of the call tier test) pass on both.
 `apps/server/test/unit/pipeline.test.ts`: a `name-fan-out` in a claim with the model's own refs
@@ -10138,9 +10151,10 @@ pairs through PUT, one accepted pair of N000, then one pair of a new name: accep
 nothing; removed, added, removed: each crossing under 210 events (103 to 105 here) (fails on
 `53bf4d6`: 10,003 events).
 `apps/server/test/integration/batch-writes.test.ts` (4, real PostgreSQL): `events.appendMany`,
-`relations.insertMany` and `assertions.insertMany` of 2,500 rows (three chunks), dense seqs in
-order and `last_seq` moved by 2,500, every row as given; `relations.updateMany` of 2,500 patches
-in three interleaved groups of fields (nulls, JSON with quotes, an undefined field), each row
+`relations.insertMany` and `assertions.insertMany` of 2,500 rows (three chunks; 3,500 and four
+since the second review), dense seqs in order and `last_seq` moved by as many, every row as given;
+`relations.updateMany` of as many patches in three interleaved groups of fields (each group above
+1,000 patches since the second review, so each crosses a chunk) (nulls, JSON with quotes, an undefined field), each row
 once with version + 1, a patch without fields moving only the version, none writing nothing; an
 id twice refused before any write; an unknown id and another project's id in the second chunk
 refused with the whole transaction rolled back. These close test gaps and pass on `53bf4d6` too.
@@ -10148,6 +10162,114 @@ refused with the whole transaction rolled back. These close test gaps and pass o
 Eval reports byte for byte unchanged; `runRules` and `projectCandidates` give the same output as
 `main` on the three corpus landscapes (compared by digest, the holdout's printed by none of its
 names).
+
+#### Second review follow-up (2026-12-08)
+
+A second, targeted review of the branch at `45d810a` (its own scripts, servers of its own) found
+eight points; the owner chose „Batchen, Grenze bleibt“, „Doku jetzt, Limit später“ and „Kappen mit
+Anzahl“ for the first three and had the rest fixed. Same shared machine as above (other agents
+running), so wall times are indicative; event, row and byte counts are exact.
+
+1. **The placements' flip was written row by row („Batchen, Grenze bleibt“).** The overall bound
+   decides which names keep their pairs, so a model can flip it: 200 step names of 100 processes
+   each (20,000 matches, the 100 names with the first keys capped), then a model with one more
+   process for each of the other 100 names (100 processes) caps those per name and lets the first
+   100 fit: 10,000 rule placements withdrawn and 10,000 proposed in one PUT, which
+   `recomputeRulePlacements` wrote one statement per row (about 60,000). It now writes them in
+   multi-row statements like the relations ([Conventions](#conventions):
+   `planRulePlacementWrites`, `placements.insertMany`, `placements.updateMany`,
+   `placementAssertions.insertMany`); events, versions, statuses and their order are those the
+   row-by-row path wrote. The bound stays. Per request the rule tier moves at most 2 ×
+   `KEY_PAIRS_TOTAL` pairs per kind (10,000 withdrawn and 10,000 proposed for relations, and as many
+   for placements), each with one event and one assertion; a model of about 100 elements reaches it
+   (the relations' flip: 200 message names of 10 throws × 10 catches and a model with one more catch
+   for each of the 100 kept names). The review's `pswap.mjs` (one toggle on and off), on one
+   PostgreSQL 17.11 in a compose project of its own, against a server of `45d810a` and then one of
+   this follow-up, each on a fresh database:
+
+   | step | `45d810a`: PUT (main-thread CPU) | follow-up: PUT (CPU) | events after, both |
+   |---|---|---|---|
+   | the chain of 200 steps: 10,000 proposed | 86.6 s (28.7 s) | 8.9 s (5.8 s) | 10,007 |
+   | toggle on: 10,000 withdrawn, 10,000 proposed | 128.8 s (47.4 s) | 13.7 s (8.5 s) | 30,009 |
+   | toggle off: the same back | 139.3 s (53.2 s) | 14.8 s (9.3 s) | 50,012 |
+
+   Both databases end with the same events by type and the same placements by status, endpoint
+   state, tier and version.
+2. **The history of a flip grows without bound („Doku jetzt, Limit später“).** The relations' flip
+   is batched since the first follow-up (about 13 s), but each flip still writes about 40,000
+   history rows (20,000 events and 20,000 assertions), and the placements' flip as many. The
+   history is append-only, and every later recompute reads all of it: `recomputeProject` the
+   project's relation assertions (`assertions.listForProject`), `recomputeRulePlacements` the
+   chain's placement assertions (`placementAssertions.listForChain`). So a writer who toggles such a
+   model makes every later write of the project slower, without limit. Nothing bounds that yet; the
+   per-caller write limit (429) of the planned pull request „Anfragegrenzen“ will bound its rate
+   ([HANDOFF.md](HANDOFF.md) §7). CONCEPT §2 ("Bound on pairs by a shared name") says so too.
+3. **A finding's refs in an answer („Kappen mit Anzahl“).** A `name-fan-out` names every end of its
+   name. An answer now lists at most `MAX_FINDING_REFS` (100) refs of a finding, the first in the
+   finding's own order (sorted by UTF-16 code units), and counts all of them in `refCount`
+   (`capFindingRefs` of `@analyzr/contracts`, present only above the bound): `GET …/findings`,
+   `GET …/landscape` (so the MCP tool `get_landscape`, whose description says so), the impact of a
+   dry run of an import, a PUT or a deletion (`findingsAdded`, `findingsResolved`) and an
+   amendment's effect. They compare findings by all their refs before listing them. The stored
+   finding keeps every ref (`findings.replace` is unchanged), and a claim input still lists every
+   ref of its model (of a `name-fan-out` only the model's own, `claimFinding`). „Befunde“ counts
+   „und n weitere“ from `refCount`; `analyzr models amend` prints „… n more“ after the refs; the
+   model view marks the elements among the listed refs only. The review's `bigfinding.mjs` (one
+   model of 12,000 throws and 12,000 catches of one message, then a model with one more throw):
+
+   | answer | `45d810a` | follow-up |
+   |---|---|---|
+   | `GET …/findings` | 434,139 bytes (24,001 refs) | 2,241 bytes (100 refs, `refCount` 24,001) |
+   | `GET …/landscape` | 434,737 bytes | 2,839 bytes |
+   | the other model's dry run (the finding resolved and added) | 869,044 bytes | 5,261 bytes |
+
+   The stored finding has 24,001 refs on both.
+4. **The claim estimate's fixture.** `claim-estimate.test.ts` gains a `name-fan-out` across three
+   models (one sender model of 11 throws, two receiver models of 6 and 5 catches of „Bestellung“:
+   121 pairs, one finding of 22 refs): each model's claim carries its own 11, 6 or 5 refs and the
+   whole detail, on the server and in the eval's estimate alike.
+5. **The call tier's random test.** The random landscapes of `fan-out.test.ts` now also have call
+   targets `'${rechnung}'`, `'#{versand}'`, `'E-Rechnung'`, `'ERechnung'` and `'Lager-Haltung'` and a
+   stem `e-rechnung`, and compare `callPairTier` with the unbounded rule tier on every call × process
+   pair (150 rounds under small bounds, so each kind is kept and capped by name and by the
+   landscape at least once). The review's mutants of `callPairTier` that survived (a dynamic target
+   not left out; the target matched by `normalizeKey` instead of its compact form) now fail it, as
+   does one giving a duplicated id `rule`.
+6. **The upgrade**: two more points, in [Upgrading across owner decision
+   35](#upgrading-across-owner-decision-35).
+7. **`batch-writes.test.ts`** writes 3,500 rows, so each of the three groups of `updateMany`
+   (1,167, 1,167 and 1,166 patches) crosses the chunk of 1,000; a store that wrote only a group's
+   first chunk now fails the success test, not only the refusal.
+8. **Wording**: ties among the largest names are broken in the order of UTF-16 code units
+   (`compareStrings`, JavaScript's `<`), not code points (`capNames`, `placement.ts`, above).
+
+**Tests**, each failing without its fix (the fix reverted or mutated in the working tree):
+`apps/server/test/unit/rule-placement-writes.test.ts` (new): one scenario (new placements by name
+and by link; a human's accept, reject and hold suppressing the rule's proposals; changed
+fingerprints reopening the rejection; a renamed step's proposals withdrawn, the accepted one
+`changed`; a process gone and back in a chain save whose `endpoint_changed` names the human; the
+old name back) through the batched writer and the row-by-row loop it replaced, each into a memory
+of its own (`test/support/placement-memory.ts`), events, placements and assertions compared after
+every run, the new ids ascending, each multi-row write called once and no one-row write (fails
+with an endpoint event left out, with the cause ignored and with unsorted ids);
+`placement-bound.test.ts` (one more): the largest flip, 200 names × 100 processes and 100 more,
+10,000 each way in four multi-row writes (fails with the row-by-row loop: 60,000 write calls);
+`batch-writes.test.ts` (3 more, real PostgreSQL): `placements.insertMany` and
+`placementAssertions.insertMany` of 3,500 rows, `placements.updateMany` in two groups of 1,750,
+an id twice, an unknown id in the second chunk and another project's id refused with the
+transaction rolled back. `apps/server/test/integration/name-fan-out.test.ts` (one more): the 2,000
+× 2,000 finding listed with 100 refs and `refCount` 4,000 in the findings and the landscape, stored
+with 4,000; a dry run of a model with one more throw resolving it (100 of 4,000) and adding it (100
+of 4,001), the answer under 20,000 bytes. `amendments.test.ts` (an effect resolving a finding of
+150 refs), `findings-view.test.tsx` („und 23.989 weitere“), the CLI's `amend.test.ts`
+(`effectLines`), `contracts.test.ts` (`capFindingRefs`, the schema's bound on `refCount`).
+`claim-estimate.test.ts` (fails with all refs in either the claim or the estimate) and
+`fan-out.test.ts` (above). Not killed: a `callPairTier` that does not leave out a process without
+a process fact (`endpoint === null`); the random landscapes have none, and the assessor reaches only
+processes with one.
+
+Eval reports byte for byte unchanged; `runRules` gives the same output as `main` on `_sample` and
+`nordwind-handel`, and on the holdout it is identical too.
 
 #### Upgrading across owner decision 35
 
@@ -10164,3 +10286,18 @@ relations turn `obsolete`; human decisions stay), which for 10,000 of one name t
 data, and the public demo (owner decision 20) is seeded while its image is built, so none needs a
 step; an installation with real data and a hostile model would want to make that first write itself,
 at a quiet time, rather than leave it to whichever writer comes next.
+
+Two more points (the second review, 2026-12-08):
+
+- **The first dry run after the upgrade names the whole transition.** A dry run plans the recompute
+  over the would-be head against the stored relations, so until the first write any dry run, of
+  any model, reports the transition the bound makes as its own: the review's dry run of an
+  unrelated model of one task (a project of 200 names of 100 pairs from `main`) answered
+  `proposalsWithdrawn` 10,000 and `findingsAdded` 100, which the write of that model then made.
+  Read such a preview as the upgrade's, not the model's; the next one is as usual.
+- **A value chain above the bound keeps its rule placements until it is recomputed.** The rule
+  tier's placements are derived again only when the chain is saved (the web's editor, `analyzr
+  value-chain push`) or a model is written (a revision stored or a model deleted); until then a
+  chain whose step names give more than the bounds keeps its mass placements by name. The first
+  such write withdraws them like the relations' (one `placement.withdrawn` event and one
+  assertion each, in multi-row statements since this review).

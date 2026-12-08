@@ -812,7 +812,7 @@ describe('derivePlacementRules: a step name above the bound', () => {
   it('past KEY_PAIRS_TOTAL the step names with the most matches give way first', () => {
     // 100 step names of 100 processes each: 10,000 matches, all kept; one more
     // name with one process (the cliff of 2026-12-08, which kept 1 match) costs
-    // the first of the largest names in code point order, „schritt 0“.
+    // the first of the largest names in UTF-16 code unit order, „schritt 0“.
     const steps = Array.from({ length: 100 }, (_, i) => step(`s${i}`, `Schritt ${i}`));
     const processes = Array.from({ length: 100 }, (_, i) =>
       Array.from({ length: 100 }, (_, j) => ({ ref: `m${i}/p${j}#P`, label: `Schritt ${i}` })),

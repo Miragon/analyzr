@@ -62,7 +62,8 @@ export type CapReason = 'name' | 'landscape';
  * „Größte Namen zuerst“), each with its reason: every name above
  * `bounds.perName`; then, while the names within it would together give
  * more than `bounds.total`, the name with the most pairs among them, ties
- * in code point order of `key`, one name at a time until the sum fits.
+ * by `key` in the order of its UTF-16 code units (`compareStrings`, not
+ * code points), one name at a time until the sum fits.
  * The result depends only on the names and their counts, never on their
  * order or on an earlier run, and one more pair costs at most one name's
  * pairs (a single name of up to `bounds.perName`), never the landscape's.

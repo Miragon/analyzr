@@ -137,7 +137,7 @@ const FOLDER_SEPARATOR = ' ';
  *   ancestor's name + per neighbour q ≠ p: 1 if q is known on the step, else
  *   0.5 if q is known on a descendant of it.
  * - Order: score descending, then depth descending (the more specific step),
- *   then step id in code point order. `@outside` (and any id starting with
+ *   then step id in UTF-16 code unit order. `@outside` (and any id starting with
  *   `@`) is never a candidate.
  * - Leave-one-out by construction: `known(p)` is never read for `p` itself.
  */
@@ -302,15 +302,15 @@ export interface PlacementRuleMatch {
  * processes, yields one match per (step, process), with both reasons when
  * both hold. A link naming no known process, a malformed link and an empty
  * name yield nothing; a pasted step keeps its link, so a duplicated link
- * yields one match per step. Order: step id, then process ref, in code point
- * order. Pure; the server adds rationale and evidence, `eval:placements`
+ * yields one match per step. Order: step id, then process ref, in UTF-16
+ * code unit order (`compareStrings`). Pure; the server adds rationale and evidence, `eval:placements`
  * gates the result against the golden placements.
  *
  * A name gives its matches only within the bounds (owner decision 35,
  * {@link capNames}): steps × processes of one name above
  * `KEY_PAIRS_PER_NAME` give no match by name, and when the names within it
  * would together give more than `KEY_PAIRS_TOTAL`, the names with the most
- * matches give none, one at a time (ties in code point order of the name)
+ * matches give none, one at a time (ties in UTF-16 code unit order of the name)
  * until the rest fit („Größte Namen zuerst“, 2026-12-08). Those processes
  * and steps stay unplaced (`process-without-step`, `step-without-process`)
  * for a human or an agent to place. A link names one process per step and
