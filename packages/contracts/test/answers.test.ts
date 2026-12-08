@@ -38,6 +38,7 @@ import {
   personalDataWarnings,
 } from '../src/personal-data.ts';
 
+import { expectLinearTime, GROWTH } from './linear-time.ts';
 import { quadraticPersonalDataWarnings } from './personal-data-quadratic.ts';
 
 /** The kinds and matched texts the check finds in `text`. */
@@ -170,7 +171,7 @@ describe('the personal-data check', () => {
     expect(compared).toBe(22_621);
     // (where an earlier match may claim a later one's characters)
     expect(withMatches).toBeGreaterThan(1500);
-  });
+  }, 30_000);
 
   it('finds what the quadratic check found, on longer strings drawn at random (seeded)', () => {
     const atoms = [
@@ -191,22 +192,25 @@ describe('the personal-data check', () => {
       if (matches.length > 1) withMatches++;
     }
     expect(withMatches).toBeGreaterThan(500);
-  });
+  }, 30_000);
 
   // Comparing each match with every one before it took 33 s on a mebibyte of e-mail
-  // addresses, 4 s on one of phone numbers and 6 s on the mixed one (R25, B4); linear, each
-  // takes about 100 ms, and the bound leaves room for a busy machine.
+  // addresses, 4 s on one of phone numbers and 6 s on the mixed one (R25, B4), 70 to 150 times
+  // what it took on 128 KiB; linear, each takes about 100 ms and 8 times what 128 KiB take. A
+  // bound of 500 ms failed under the load of several gates at once (803 ms), so the pin compares
+  // the two sizes, and caps the CPU time of the mebibyte at 3 s (expectLinearTime).
   it.each([
     ['e-mail addresses', 'x@a.de ', 1],
     ['phone numbers', '+49 30 2312500 ', 1],
     ['e-mail addresses, phone numbers and IBANs', 'a@b.de 0171 1234567 DE89370400440532013000 ', 3],
-  ])('reads a mebibyte of %s in linear time', (_name, unit, perUnit) => {
-    const units = Math.ceil(2 ** 20 / unit.length);
-    const text = unit.repeat(units);
-    const started = performance.now();
-    const matches = personalDataWarnings(text);
-    expect(performance.now() - started).toBeLessThan(500);
-    expect(matches).toHaveLength(units * perUnit);
+  ])('reads a mebibyte of %s in linear time', (what, unit, perUnit) => {
+    const units = (bytes: number) => Math.ceil(bytes / unit.length);
+    const matches = expectLinearTime(
+      (bytes) => unit.repeat(units(bytes)),
+      (text) => personalDataWarnings(text),
+      { n: 2 ** 20 / GROWTH, what, capMs: 3000 },
+    );
+    expect(matches).toHaveLength(units(2 ** 20) * perUnit);
   });
 
   it('says in German what it found, once', () => {

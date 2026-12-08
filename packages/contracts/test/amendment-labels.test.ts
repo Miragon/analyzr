@@ -90,7 +90,7 @@ describe('articleOf', () => {
       strings = strings.flatMap((s) => tokens.map((t) => s + t));
     }
     expect(compared).toBe(66_430);
-  });
+  }, 30_000);
 
   // The regex took 7 to 9 s on each of these; linear, each takes a few ms, and
   // the bound leaves room for a busy machine.
