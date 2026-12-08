@@ -263,6 +263,17 @@ describe('parse pool', { timeout: 60_000 }, () => {
     },
   );
 
+  it("charges a task answered its thread's whole CPU time, serialising the answer included", async () => {
+    // the worker measures its task before it serialises the answer (here 0.3 s of a getter)
+    const p = pool({ size: 1 });
+    const budget = new ParseBudget(60_000);
+    const answer = ran(await p.run(task('serialize-300'), budget));
+    expect(answer).toMatchObject({ modelKey: 't/serialize-300', serialized: true });
+    expect(charged(budget)).toBeGreaterThanOrEqual(300);
+    // and the worker takes its next task after the charge, in the same thread
+    expect(ran(await p.run(task('a'))).threadId).toBe(answer.threadId);
+  });
+
   it('charges a task refused at its CPU time at least that CPU time', async () => {
     const p = pool({ size: 1, taskCpuMs: 500 });
     const budget = new ParseBudget(60_000);

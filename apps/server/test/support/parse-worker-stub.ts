@@ -9,7 +9,9 @@
  * in that operation only (lowercase: `extract`, `amend`, `readamendable`).
  * `cpu-<ms>-then-<end>` spins first, says so on the broadcast channel
  * {@link STUB_SPUN} (its model key), then ends as `<end>` says: `wait-<ms>`,
- * `crash` (throws), `exit` (`process.exit`) or `oom`.
+ * `crash` (throws), `exit` (`process.exit`) or `oom`. `serialize-<ms>`
+ * answers at once, and serialising its answer spins that long (a getter,
+ * which `postMessage` reads after the task's own CPU time was measured).
  * A task with empty bytes is answered with its model key and the worker's
  * thread id instead of a result.
  */
@@ -66,12 +68,18 @@ if (!isMainThread) {
     if (what === 'oom') for (;;) kept.push(Array.from({ length: 1 << 20 }, (_, i) => i * 1.5));
     if (what === 'crash') throw new Error('a bug in the parser');
     if (task.xml.length === 0) {
-      return {
-        id,
-        ok: true,
-        op: task.op,
-        value: { modelKey: task.modelKey, threadId },
-      } as unknown as ParseReply;
+      const serialize = /^serialize-(\d+)$/.exec(what);
+      const value = { modelKey: task.modelKey, threadId };
+      if (serialize) {
+        Object.defineProperty(value, 'serialized', {
+          enumerable: true,
+          get: () => {
+            spin(Number(serialize[1]));
+            return true;
+          },
+        });
+      }
+      return { id, ok: true, op: task.op, value } as unknown as ParseReply;
     }
     return runParseTask(id, task);
   });

@@ -9,11 +9,13 @@
  * hardly runs at all; past either the worker is terminated and the next task
  * gets a new one. V8's heap limits (`resourceLimits`) end a worker out of
  * memory. A {@link ParseBudget} bounds the CPU time one request spends in
- * all: a task is charged its worker thread's CPU time however it ends (its
- * own answer, else `worker.cpuUsage()` read before the worker is ended, else
- * the wall time since it was handed over), and a request with none left is
- * refused before a worker is taken. Pure infrastructure: the domain gets the
- * parser through `AnalysisPort` (`src/analysis.ts`).
+ * all: a task is charged its worker thread's CPU time however it ends,
+ * `worker.cpuUsage()` read before the worker takes another task or is ended
+ * (an answered task at least the time the worker measured, which leaves out
+ * serialising the answer), else the wall time since it was handed over; a
+ * request with none left is refused before a worker is taken. Pure
+ * infrastructure: the domain gets the parser through `AnalysisPort`
+ * (`src/analysis.ts`).
  */
 import { availableParallelism } from 'node:os';
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
@@ -133,6 +135,8 @@ interface Slot {
   handedAt: number;
   /** The task's CPU time at the last look, in ms. */
   cpuUsedMs: number;
+  /** Its task answered and the CPU time it took is being read: the worker takes no other task yet. */
+  settling: boolean;
   /** Ended or being ended: never handed another task. */
   gone: boolean;
 }
@@ -143,9 +147,9 @@ const WORKER_URL = new URL('./worker.ts', import.meta.url);
 const MIN_POLL_MS = 10;
 
 /**
- * How long the final look at a refused task's CPU time may take before the
- * wall time is charged instead, in ms (the look runs on the worker's thread
- * at its next interrupt check, a few ms).
+ * How long the final look at a task's CPU time may take before the wall
+ * time is charged instead, in ms (the look runs on the worker's thread at
+ * its next interrupt check, a few ms).
  */
 const FINAL_LOOK_MS = 1_000;
 
@@ -216,7 +220,7 @@ export class ParsePool {
         next.reject(budgetSpent(next.budget));
         continue;
       }
-      let slot = [...this.slots].find((s) => s.job === undefined && !s.gone);
+      let slot = [...this.slots].find((s) => s.job === undefined && !s.settling && !s.gone);
       if (slot === undefined) {
         if (this.slots.size >= this.options.size) return;
         slot = this.spawn();
@@ -250,6 +254,7 @@ export class ParsePool {
       cpuBase: undefined,
       handedAt: 0,
       cpuUsedMs: 0,
+      settling: false,
       gone: false,
     };
     port.on('message', (message: ParseAnswer | 'ready') => {
@@ -377,14 +382,26 @@ export class ParsePool {
     if (slot.job === job) void this.fail(slot, err, 'alive');
   }
 
-  /** The worker answered: charge the CPU time it measured, hand the reply over and take the next task. */
+  /**
+   * The worker answered: charge the task its thread's CPU time, the larger
+   * of what {@link finalCpuMs} reads (serialising the answer included, which
+   * the worker's own measure leaves out) and what the worker measured, then
+   * hand the reply over and let the worker take the next task, not before.
+   */
   private finish(slot: Slot, answer: ParseAnswer): void {
     const job = slot.job;
     if (job === undefined || !slot.running || slot.gone) return;
+    const used = this.finalCpuMs(slot, 'alive');
     this.stopClocks(slot);
-    job.budget?.charge(answer.cpuMs);
-    job.resolve(answer.reply);
-    this.release(slot);
+    // the answer stands whatever happens to the worker meanwhile
+    slot.job = undefined;
+    slot.settling = true;
+    void used.then((ms) => {
+      slot.settling = false;
+      job.budget?.charge(Math.max(ms, answer.cpuMs));
+      job.resolve(answer.reply);
+      this.release(slot);
+    });
   }
 
   /**
@@ -414,11 +431,11 @@ export class ParsePool {
   }
 
   /**
-   * The CPU time a refused task took, in ms: read from its worker's thread
-   * while it still runs (`worker.cpuUsage()`, before the worker is ended);
-   * where that is impossible (the thread ended: out of memory, a crash, an
-   * exit) or takes longer than {@link FINAL_LOOK_MS}, the wall time since
-   * the task was handed over, which a thread's CPU time never exceeds.
+   * The CPU time a task took, in ms: read from its worker's thread while it
+   * still runs (`worker.cpuUsage()`, before the worker takes another task or
+   * is ended); where that is impossible (the thread ended: out of memory, a
+   * crash, an exit) or takes longer than {@link FINAL_LOOK_MS}, the wall time
+   * since the task was handed over, which a thread's CPU time never exceeds.
    * Never less than the last look.
    */
   private finalCpuMs(slot: Slot, thread: 'alive' | 'ended'): Promise<number> {
