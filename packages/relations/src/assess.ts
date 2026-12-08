@@ -13,7 +13,7 @@ import {
 } from './endpoints.ts';
 import { round4 } from './order.ts';
 import { callPairTier, nameKey } from './rules.ts';
-import { bestSimilarity, hasLexicalEvidence, textForm, type TextForm } from './text.ts';
+import { bestSimilarity, hasLexicalEvidence, wholeTextForm, type TextForm } from './text.ts';
 
 /** Why a pair can never be a relation of its type. */
 export type PairRejection = 'unknown-ref' | 'type-mismatch' | 'same-process' | 'message-flow';
@@ -41,7 +41,8 @@ export interface PairQuery {
  *   joined by a message flow inside their file (a fact, not a relation);
  * - otherwise the tier: `key` for the rule tier's own pairs and identical
  *   names from real refs, `lexical` with lexical evidence (shared concept or
- *   relative Levenshtein ≥ 0.75), else `semantic`.
+ *   relative Levenshtein ≥ 0.75), else `semantic`, rated on the endpoints'
+ *   whole texts (`wholeTextForm`), not the candidates' bounded forms.
  *
  * A call's rule tier is judged on the pair itself (`callPairTier`), not
  * looked up among the rule tier's relations: above the bounds of owner
@@ -70,7 +71,9 @@ export function createPairAssessor(
     const key = `${e.type}|${e.side}|${e.ref}`;
     let f = forms.get(key);
     if (f === undefined) {
-      f = textsOf(index, e).map(textForm);
+      // The whole texts, not the candidates' bounded forms (owner decision 36, „Alle beheben“):
+      // one pair costs little, and a shared word late in a long label still counts.
+      f = textsOf(index, e).map(wholeTextForm);
       forms.set(key, f);
     }
     return f;
