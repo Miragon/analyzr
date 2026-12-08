@@ -4812,16 +4812,26 @@ The problem's detail names the step and whether the stored or the uploaded bytes
 member `step` (`BPMN_REFUSAL_STEPS` in `@analyzr/contracts`) names the step for the web:
 `read-upload` (reading an upload), `read-stored` (reading a model's stored bytes for amendments:
 the amendable fields, an amendment, a withdrawal and its dry run) or `apply-amendments` (applying
-the live amendments). The web words `too-complex` and `budget-exhausted` per step
+the live amendments). The web words `too-complex` per step
 (`apps/web/src/lib/problem-texts.ts`: export again or split the file; import a corrected version;
-withdraw all of the model's amendments at once), `server-busy` as „try again later“; no text of a
-file's limits or a request's budget advises a later attempt, the same work is refused again. Next
-to a refusal at `apply-amendments` (but `server-busy`) the web offers „Alle Ergänzungen dieses
-Modells zurücknehmen“ with the withdrawal's dry run and `If-Match` (decision 34, „Knopf beim
-Fehler“; `WithdrawAllOffer` in `apps/web/src/components/amendments/withdraw-confirm.tsx`): at an
-amendment's dry run and save, a single withdrawal and an import's file, to a human with `review`
-and `write`, where the model is known; the problem's detail names the route and
-`analyzr amendments withdraw --model <key>` for the CLI and agents. Withdrawing a model's last
+withdraw all of the model's amendments at once), `budget-exhausted` as less work in one request at
+every step (the tasks of one file cannot spend a request's budget under these limits, an import of
+many files can), `server-busy` as „try again later“; no text of a file's limits or a request's
+budget advises a later attempt, the same work is refused again. Next to a refusal at
+`apply-amendments`, and at a single withdrawal's (or its dry run's) `read-stored`, where the stored
+bytes were read for the amendments that stay, the web offers „Alle Ergänzungen dieses Modells
+zurücknehmen“ with the withdrawal's dry run and `If-Match` (decision 34, „Knopf beim Fehler“;
+`WithdrawAllOffer` in `apps/web/src/components/amendments/withdraw-confirm.tsx`), but for
+`server-busy` and `budget-exhausted`: at an amendment's dry run and save, a single withdrawal and an
+import's file, to a human with `review` and `write`, where the model is known. Once done it says
+so where it stood, with the focus (the amendment form keeps that line above its check on the new
+head; a preview's file says to preview again, an import's to import again). The problem's detail
+names the route and `analyzr amendments withdraw --model <key> -p <project>` for the CLI and
+agents in the same cases (the server's `derivationRefused`, a withdrawal's derivation marked as
+such); a withdrawal of all refused at `read-stored` (its facts extracted again, see below) does
+not. A single withdrawal of a model's last amendment that is refused there is the withdrawal of
+all, which the web still offers (it cannot tell the cases apart); that offer's dry run is refused
+the same way. Withdrawing a model's last
 amendment, and its dry run, parse nothing: the head goes back to the uploaded revision's stored
 facts, so a model whose stored bytes the library refuses now can still be freed of its
 amendments. Those facts are loaded only once nothing is left to apply, and taken only while they

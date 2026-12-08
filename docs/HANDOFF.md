@@ -1178,6 +1178,16 @@ and code are in English.
     action, the problem's detail and the contracts the route and the CLI's command for clients
     without it) and **„Genau abrechnen“** (an answered task is charged its thread's whole CPU time
     too, serialising the answer included: every end of a task is charged the thread's CPU time).
+    A short review of both found, fixed on the branch: a single withdrawal refused at
+    `read-stored` (the stored bytes read for the amendments that stay, which withdrawing all of
+    them does not need) got neither the action nor the detail's remedy; at `budget-exhausted`
+    both advised withdrawing all amendments, though only an import of many files spends a
+    request's budget (now less work at once, as `server-busy` gets „later“); no test pinned that
+    a task arriving while an answer is charged waits for that charge; an answered task whose
+    final look ran out was charged the 1 s wait on top of its wall time; after a withdrawal from
+    the offer the focus was lost, and the amendment form's outcome line went with the refusal;
+    `close()`'s comment, the 412 text, the preview's after-text and the CLI command without
+    `-p <project>` in the contracts and DEVELOPMENT.md said too much or too little.
     Limits, calibration and what stays open: DEVELOPMENT.md "Facts".
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
