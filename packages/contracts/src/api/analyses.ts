@@ -413,7 +413,8 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
  *   for missing partners;
  * - `findings`: the project's deterministic findings (as `GET …/findings`
  *   lists them) with at least one ref in the model, sorted by kind and
- *   refs; left out when there are none.
+ *   refs; a `name-fan-out` with the model's own refs only, its detail
+ *   counting every end (owner decision 35); left out when there are none.
  *
  * `partnerProcesses`, `judged`, `skip` and `findings` came later in
  * `analyzr-claim/1`, so they are optional. The XML comes only through

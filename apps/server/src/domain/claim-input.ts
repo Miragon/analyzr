@@ -115,6 +115,24 @@ function compactJudgement(j: Judgement, claimant: PrincipalId | undefined): Clai
 }
 
 /**
+ * A finding as the claim of the model whose refs start with `prefix` shows
+ * it: a `name-fan-out` (owner decision 35) with only the model's own refs,
+ * its detail still counting every sender, receiver and pair; any other kind
+ * with all its refs. A name a partner shares reaches the partner's ends only
+ * in the partner's task (`analyzr-relations` §4: a finding about a
+ * partner's name appears only in the partner's task), and a claim never
+ * carries the thousands of ends other models give one name (review of
+ * 2026-12-08, „4 fixen“).
+ */
+function claimFinding(f: Finding, prefix: string): Finding {
+  return {
+    kind: f.kind,
+    refs: f.kind === 'name-fan-out' ? f.refs.filter((ref) => ref.startsWith(prefix)) : [...f.refs],
+    detail: f.detail,
+  };
+}
+
+/**
  * Renders the input of a `relations` task: the model's head facts, the
  * candidates as tuples, the partner endpoints they name and their
  * processes, the existing relations with human decisions, questions and
@@ -227,13 +245,13 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
 
   const findings = src.findings
     .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))
+    .map((f) => claimFinding(f, prefix))
     .sort(
       (a, b) =>
         compareStrings(a.kind, b.kind) ||
         compareStrings(a.refs.join(' '), b.refs.join(' ')) ||
         compareStrings(a.detail, b.detail),
-    )
-    .map((f) => ({ kind: f.kind, refs: [...f.refs], detail: f.detail }));
+    );
 
   const judged = sortJudgements(src.judged ?? []).map((j) => compactJudgement(j, src.claimant));
   const skip = [...(src.skip ?? [])];
