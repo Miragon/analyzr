@@ -200,6 +200,22 @@ const AMENDMENT_WRITE_PROBLEMS = [
   'insufficient-scope',
 ] as const;
 
+/**
+ * What the amendment routes answer where the server's parser refuses the
+ * model's stored bytes now (owner decision 34): 422 `bpmn-invalid` with the
+ * refusal's code as `reason` and the step as `step` (`BPMN_REFUSAL_STEPS`).
+ */
+const STORED_BYTES_REFUSED =
+  'Where the server refuses to read the stored bytes of the model now (a limit stricter than ' +
+  "when they were stored, the parse pool's CPU time or memory of one file, the request's " +
+  "budget of CPU time for parsing, the parse pool's wall-clock backstop on a busy server), " +
+  "the answer is 422 `bpmn-invalid` with the refusal's code as `reason` (`too-complex`, " +
+  '`budget-exhausted`, `server-busy`, `too-many-elements`, `not-xml`, …) and the refused ' +
+  'step as `step`: `read-stored` (reading the stored bytes for amendments) or ' +
+  '`apply-amendments` (applying the live amendments to them). A corrected import of the ' +
+  'model is the remedy, for `server-busy` trying again later; withdrawing every amendment ' +
+  'of the model reads nothing.';
+
 function jsonBody<T extends z.ZodType>(schema: T) {
   return { required: true, content: { [JSON_TYPE]: { schema } } };
 }
@@ -675,14 +691,15 @@ export const apiRoutes = withDemoReadOnly({
       'amendment history. An endpoint that references a message or signal yields the field of ' +
       'that message or signal (every endpoint referencing it changes with it); a pool resolves ' +
       'to its process. `ETag: "r<headRev>"` is what the save sends as `If-Match`. A deleted ' +
-      'model, or an element the head has no fact and no amendable field for, is 404 `not-found`.',
+      'model, or an element the head has no fact and no amendable field for, is 404 ' +
+      `\`not-found\`. ${STORED_BYTES_REFUSED}`,
     request: { params: elementParams },
     responses: {
       200: {
         ...json(AmendableElement, 'The amendable fields'),
         headers: z.object({ ETag: z.string().meta({ description: '`"r<headRev>"`' }) }),
       },
-      ...problems(...READ_PROBLEMS),
+      ...problems(...READ_PROBLEMS, 'bpmn-invalid'),
     },
   },
   amendModel: {
@@ -711,7 +728,7 @@ export const apiRoutes = withDemoReadOnly({
       '"r<headRev>"` is required (428 `precondition-required`) and checked under the lock (412 ' +
       '`revision-conflict` with `headRev`). Humans only and both permissions `review` and ' +
       '`write`: agent tokens get 403 `human-decision-required` with `reviewUrl`, a scope ' +
-      'without both 403 `insufficient-scope`. A deleted model is 404 `not-found`.',
+      `without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED}`,
     request: {
       params: modelParams,
       query: AmendModelQuery,
@@ -727,6 +744,7 @@ export const apiRoutes = withDemoReadOnly({
         'conflict',
         'revision-conflict',
         'precondition-required',
+        'bpmn-invalid',
       ),
     },
   },
@@ -746,7 +764,7 @@ export const apiRoutes = withDemoReadOnly({
       'checked under the project lock (412 `revision-conflict` with `headRev`), so an amendment ' +
       'recorded meanwhile is not withdrawn unseen. `dryRun=true` answers what would be ' +
       'withdrawn and the `cost` of the new head (pairs to re-judge, a claimed relations task) ' +
-      'and writes nothing. Permissions `review` and `write`, humans only.',
+      `and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED}`,
     request: {
       params: modelParams,
       query: WithdrawAmendmentsQuery,
@@ -755,7 +773,12 @@ export const apiRoutes = withDemoReadOnly({
     responses: {
       200: json(WithdrawAmendmentsResult, 'A dry run, or nothing was live (`unchanged`)'),
       201: json(WithdrawAmendmentsResult, 'The amendments were withdrawn'),
-      ...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, 'revision-conflict'),
+      ...problems(
+        ...READ_PROBLEMS,
+        ...AMENDMENT_WRITE_PROBLEMS,
+        'revision-conflict',
+        'bpmn-invalid',
+      ),
     },
   },
   listAmendments: {
@@ -823,7 +846,7 @@ export const apiRoutes = withDemoReadOnly({
       "head of the amendment's model the human saw and is checked under the project lock (412 " +
       '`revision-conflict` with `headRev`). `dryRun=true` answers the `cost` of the new head ' +
       '(pairs to re-judge, a claimed relations task) and writes nothing. Permissions `review` ' +
-      'and `write`, humans only.',
+      `and \`write\`, humans only. ${STORED_BYTES_REFUSED}`,
     request: {
       params: amendmentParams,
       query: WithdrawAmendmentsQuery,
@@ -835,7 +858,12 @@ export const apiRoutes = withDemoReadOnly({
         'A dry run, or the amendment had ended before (`unchanged`)',
       ),
       201: json(WithdrawAmendmentsResult, 'The amendment was withdrawn'),
-      ...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, 'revision-conflict'),
+      ...problems(
+        ...READ_PROBLEMS,
+        ...AMENDMENT_WRITE_PROBLEMS,
+        'revision-conflict',
+        'bpmn-invalid',
+      ),
     },
   },
 

@@ -11201,6 +11201,7 @@ const AMENDMENT_WRITE_PROBLEMS = [
 	"forbidden",
 	"insufficient-scope"
 ];
+const STORED_BYTES_REFUSED = "Where the server refuses to read the stored bytes of the model now (a limit stricter than when they were stored, the parse pool's CPU time or memory of one file, the request's budget of CPU time for parsing, the parse pool's wall-clock backstop on a busy server), the answer is 422 `bpmn-invalid` with the refusal's code as `reason` (`too-complex`, `budget-exhausted`, `server-busy`, `too-many-elements`, `not-xml`, …) and the refused step as `step`: `read-stored` (reading the stored bytes for amendments) or `apply-amendments` (applying the live amendments to them). A corrected import of the model is the remedy, for `server-busy` trying again later; withdrawing every amendment of the model reads nothing.";
 function jsonBody(schema) {
 	return {
 		required: true,
@@ -11551,14 +11552,14 @@ withDemoReadOnly({
 		operationId: "getAmendable",
 		tags: ["amendments"],
 		summary: "The fields of an element a model amendment can set (ETag `\"r<headRev>\"`)",
-		description: "M6 §4.8 c: per field the element allows (call target, message or signal name, start or end name, process documentation), the value on the head and on the uploaded revision, whether it can be set and why not (`only-open-questions`: no open question names it, it is neither empty nor unresolved and no live amendment set it; `expression`, `cmmn-call`, …), its live amendment, the elements reading a message name and the suggestions (processes, names with their endpoints, labels), plus the element's amendment history. An endpoint that references a message or signal yields the field of that message or signal (every endpoint referencing it changes with it); a pool resolves to its process. `ETag: \"r<headRev>\"` is what the save sends as `If-Match`. A deleted model, or an element the head has no fact and no amendable field for, is 404 `not-found`.",
+		description: `M6 §4.8 c: per field the element allows (call target, message or signal name, start or end name, process documentation), the value on the head and on the uploaded revision, whether it can be set and why not (\`only-open-questions\`: no open question names it, it is neither empty nor unresolved and no live amendment set it; \`expression\`, \`cmmn-call\`, …), its live amendment, the elements reading a message name and the suggestions (processes, names with their endpoints, labels), plus the element's amendment history. An endpoint that references a message or signal yields the field of that message or signal (every endpoint referencing it changes with it); a pool resolves to its process. \`ETag: "r<headRev>"\` is what the save sends as \`If-Match\`. A deleted model, or an element the head has no fact and no amendable field for, is 404 \`not-found\`. ${STORED_BYTES_REFUSED}`,
 		request: { params: elementParams },
 		responses: {
 			200: {
 				...json$1(AmendableElement, "The amendable fields"),
 				headers: object({ ETag: string().meta({ description: "`\"r<headRev>\"`" }) })
 			},
-			...problems(...READ_PROBLEMS)
+			...problems(...READ_PROBLEMS, "bpmn-invalid")
 		}
 	},
 	amendModel: {
@@ -11567,7 +11568,7 @@ withDemoReadOnly({
 		operationId: "amendModel",
 		tags: ["amendments"],
 		summary: "Amend fields of a model: a new amended head (`If-Match: \"r<headRev>\"`; `?dryRun=true` first)",
-		description: `Records up to 20 amendments of one model (M6 §4.8 c) in one transaction under the project lock: the uploaded revision stays as it came, and analyzr writes an amended revision computed from its bytes by byte-preserving splices (never a bpmn-moddle round trip), checked by extracting it again; it becomes the head, with \`source.kind: amendment\`, its \`upstream\` and the plan of every live amendment. A new amendment of an element and op supersedes the live one. Events: \`model.amended\` (ids, elements and ops, no values), then the amended revision's \`model.revised\`. The new head sets off what any change from the tool does (rules, endpoint states, the relations task, the placement input); a manual link from the call to the target it now calls, and one to a \`partner\` whose key-tier proposal the amendment accepts, is retired by a human rejection. Each item is \`recorded\`, \`unchanged\` (identical to its live amendment) or \`not-applicable\` with the reason; a request with a \`not-applicable\` item writes nothing (422 \`validation-failed\`, \`reason: 'amendment-not-applicable'\`, the items in \`items\`). The answer carries the effect at the element and the cost (pairs to re-judge, a claimed relations task); \`dryRun=true\` computes the same and writes nothing. \`If-Match: "r<headRev>"\` is required (428 \`precondition-required\`) and checked under the lock (412 \`revision-conflict\` with \`headRev\`). Humans only and both permissions \`review\` and \`write\`: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`, a scope without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`.`,
+		description: `Records up to 20 amendments of one model (M6 §4.8 c) in one transaction under the project lock: the uploaded revision stays as it came, and analyzr writes an amended revision computed from its bytes by byte-preserving splices (never a bpmn-moddle round trip), checked by extracting it again; it becomes the head, with \`source.kind: amendment\`, its \`upstream\` and the plan of every live amendment. A new amendment of an element and op supersedes the live one. Events: \`model.amended\` (ids, elements and ops, no values), then the amended revision's \`model.revised\`. The new head sets off what any change from the tool does (rules, endpoint states, the relations task, the placement input); a manual link from the call to the target it now calls, and one to a \`partner\` whose key-tier proposal the amendment accepts, is retired by a human rejection. Each item is \`recorded\`, \`unchanged\` (identical to its live amendment) or \`not-applicable\` with the reason; a request with a \`not-applicable\` item writes nothing (422 \`validation-failed\`, \`reason: 'amendment-not-applicable'\`, the items in \`items\`). The answer carries the effect at the element and the cost (pairs to re-judge, a claimed relations task); \`dryRun=true\` computes the same and writes nothing. \`If-Match: "r<headRev>"\` is required (428 \`precondition-required\`) and checked under the lock (412 \`revision-conflict\` with \`headRev\`). Humans only and both permissions \`review\` and \`write\`: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`, a scope without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED}`,
 		request: {
 			params: modelParams,
 			query: AmendModelQuery,
@@ -11577,7 +11578,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(AmendModelResult, "A dry run, or `unchanged`"),
 			201: json$1(AmendModelResult, "The amendments were recorded"),
-			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "conflict", "revision-conflict", "precondition-required")
+			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "conflict", "revision-conflict", "precondition-required", "bpmn-invalid")
 		}
 	},
 	withdrawModelAmendments: {
@@ -11586,7 +11587,7 @@ withDemoReadOnly({
 		operationId: "withdrawModelAmendments",
 		tags: ["amendments"],
 		summary: "Withdraw every live amendment of a model in one step (humans only)",
-		description: "„Alle Ergänzungen dieses Modells zurücknehmen“ (M6 §4.8 c): one withdrawal row per live amendment (reason `withdrawn`, a `model.amendment_withdrawn` event each) and one re-derivation from the uploaded revision, a new revision whose bytes equal the uploaded revision's. A deleted model keeps its amendments live until withdrawn; a withdrawal there records its rows only and writes no revision. Nothing live answers 200 `unchanged`. `If-Match: \"r<headRev>\"` (optional) names the head the human saw and is checked under the project lock (412 `revision-conflict` with `headRev`), so an amendment recorded meanwhile is not withdrawn unseen. `dryRun=true` answers what would be withdrawn and the `cost` of the new head (pairs to re-judge, a claimed relations task) and writes nothing. Permissions `review` and `write`, humans only.",
+		description: `„Alle Ergänzungen dieses Modells zurücknehmen“ (M6 §4.8 c): one withdrawal row per live amendment (reason \`withdrawn\`, a \`model.amendment_withdrawn\` event each) and one re-derivation from the uploaded revision, a new revision whose bytes equal the uploaded revision's. A deleted model keeps its amendments live until withdrawn; a withdrawal there records its rows only and writes no revision. Nothing live answers 200 \`unchanged\`. \`If-Match: "r<headRev>"\` (optional) names the head the human saw and is checked under the project lock (412 \`revision-conflict\` with \`headRev\`), so an amendment recorded meanwhile is not withdrawn unseen. \`dryRun=true\` answers what would be withdrawn and the \`cost\` of the new head (pairs to re-judge, a claimed relations task) and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED}`,
 		request: {
 			params: modelParams,
 			query: WithdrawAmendmentsQuery,
@@ -11595,7 +11596,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(WithdrawAmendmentsResult, "A dry run, or nothing was live (`unchanged`)"),
 			201: json$1(WithdrawAmendmentsResult, "The amendments were withdrawn"),
-			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "revision-conflict")
+			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "revision-conflict", "bpmn-invalid")
 		}
 	},
 	listAmendments: {
@@ -11643,7 +11644,7 @@ withDemoReadOnly({
 		operationId: "withdrawAmendment",
 		tags: ["amendments"],
 		summary: "Withdraw one amendment („Ergänzung zurücknehmen“; humans only)",
-		description: "Records the withdrawal (reason `withdrawn`, a `model.amendment_withdrawn` event naming the id and op) and re-derives the head from the uploaded revision with the remaining live amendments: a new revision, with none left one whose bytes equal the uploaded revision's. On a deleted model only the row is recorded, no revision. An amendment that ended before answers 200 `unchanged`. `If-Match: \"r<headRev>\"` (optional) names the head of the amendment's model the human saw and is checked under the project lock (412 `revision-conflict` with `headRev`). `dryRun=true` answers the `cost` of the new head (pairs to re-judge, a claimed relations task) and writes nothing. Permissions `review` and `write`, humans only.",
+		description: `Records the withdrawal (reason \`withdrawn\`, a \`model.amendment_withdrawn\` event naming the id and op) and re-derives the head from the uploaded revision with the remaining live amendments: a new revision, with none left one whose bytes equal the uploaded revision's. On a deleted model only the row is recorded, no revision. An amendment that ended before answers 200 \`unchanged\`. \`If-Match: "r<headRev>"\` (optional) names the head of the amendment's model the human saw and is checked under the project lock (412 \`revision-conflict\` with \`headRev\`). \`dryRun=true\` answers the \`cost\` of the new head (pairs to re-judge, a claimed relations task) and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED}`,
 		request: {
 			params: amendmentParams,
 			query: WithdrawAmendmentsQuery,
@@ -11652,7 +11653,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(WithdrawAmendmentsResult, "A dry run, or the amendment had ended before (`unchanged`)"),
 			201: json$1(WithdrawAmendmentsResult, "The amendment was withdrawn"),
-			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "revision-conflict")
+			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "revision-conflict", "bpmn-invalid")
 		}
 	},
 	getLandscape: {
