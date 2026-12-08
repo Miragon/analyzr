@@ -38,8 +38,17 @@ export interface Derivation {
   extracted: Extracted;
   /** How many amendments were spliced. */
   applied: number;
-  /** What `readAmendable` read from the uploaded bytes. */
-  uploaded: AmendableDocument;
+}
+
+/**
+ * What the caller already has of the bytes a head is derived from, so they
+ * are not parsed again: their facts (`extracted`: extracted in this request,
+ * or the uploaded revision's stored facts) and what `readAmendable` read of
+ * them (`uploaded`).
+ */
+export interface KnownOfBytes {
+  extracted?: Extracted | undefined;
+  uploaded?: AmendableDocument | undefined;
 }
 
 /** Where the bytes a head is derived from are: stored (a model's uploaded revision) or uploaded in this request. */
@@ -83,10 +92,14 @@ export function derivationRefused(
 
 /**
  * Derives the head of a model from its uploaded revision's bytes with the
- * live amendments (in seq order). `extracted` (the uploaded bytes' facts)
- * saves an extraction when nothing applies. A refusal of the bytes is an
- * outcome ({@link derivationRefused}): an import reports its file `failed`,
- * the amendment use cases answer it ({@link deriveHead}).
+ * live amendments (in seq order). What the caller already has of the bytes
+ * ({@link KnownOfBytes}) is not parsed again: with no live amendment and
+ * their facts known nothing is parsed (a withdrawal of the last amendment
+ * stores the uploaded revision's bytes and facts again, whatever the library
+ * would say of the bytes now); the facts save an extraction where nothing
+ * applies, the amendable document the reading for amendments. A refusal of
+ * the bytes is an outcome ({@link derivationRefused}): an import reports its
+ * file `failed`, the amendment use cases answer it ({@link deriveHead}).
  */
 export async function deriveHeadOutcome(
   analysis: Pick<AnalysisPort, 'readAmendable' | 'amend' | 'extract'>,
@@ -94,34 +107,29 @@ export async function deriveHeadOutcome(
   modelKey: string,
   live: readonly LiveAmendment[],
   from: DerivedFrom,
-  extracted?: Extracted,
+  known: KnownOfBytes = {},
 ): Promise<DeriveOutcome> {
   const refused = (step: DerivationStep, failure: ExtractFailure): DeriveOutcome => ({
     ok: false,
     error: derivationRefused(step, modelKey, from, failure),
   });
-  const doc = await analysis.readAmendable(bytes, modelKey);
-  if (!doc.ok) return refused('readAmendable', doc.error);
-  const planned = planAmendments(live, doc.value);
+  const unchanged = (plan: AmendmentPlanEntry[], extracted: Extracted): DeriveOutcome => ({
+    ok: true,
+    value: { plan, refusals: new Map(), xml: bytes, extracted, applied: 0 },
+  });
+  if (live.length === 0 && known.extracted !== undefined) return unchanged([], known.extracted);
+  let uploaded = known.uploaded;
+  if (uploaded === undefined) {
+    const doc = await analysis.readAmendable(bytes, modelKey);
+    if (!doc.ok) return refused('readAmendable', doc.error);
+    uploaded = doc.value;
+  }
+  const planned = planAmendments(live, uploaded);
   const toApply = live.filter((_, i) => planned[i]?.outcome === 'applied');
   if (toApply.length === 0) {
-    let facts = extracted;
-    if (facts === undefined) {
-      const out = await analysis.extract(bytes, modelKey);
-      if (!out.ok) return refused('extract', out.error);
-      facts = out.value;
-    }
-    return {
-      ok: true,
-      value: {
-        plan: planned,
-        refusals: new Map(),
-        xml: bytes,
-        extracted: facts,
-        applied: 0,
-        uploaded: doc.value,
-      },
-    };
+    if (known.extracted !== undefined) return unchanged(planned, known.extracted);
+    const out = await analysis.extract(bytes, modelKey);
+    return out.ok ? unchanged(planned, out.value) : refused('extract', out.error);
   }
   const amended = await analysis.amend(
     bytes,
@@ -144,7 +152,6 @@ export async function deriveHeadOutcome(
       xml: amended.value.xml,
       extracted: amended.value.extracted,
       applied: toApply.length - refusals.size,
-      uploaded: doc.value,
     },
   };
 }
@@ -160,8 +167,9 @@ export async function deriveHead(
   bytes: Uint8Array,
   modelKey: string,
   live: readonly LiveAmendment[],
+  known: KnownOfBytes = {},
 ): Promise<Derivation> {
-  const derived = await deriveHeadOutcome(analysis, bytes, modelKey, live, 'stored');
+  const derived = await deriveHeadOutcome(analysis, bytes, modelKey, live, 'stored', known);
   if (!derived.ok) throw derived.error;
   return derived.value;
 }

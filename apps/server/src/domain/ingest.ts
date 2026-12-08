@@ -238,7 +238,9 @@ export async function ingest(
         if (derived?.token !== token) {
           derived = {
             token,
-            result: deriveHeadOutcome(deps.analysis, f.bytes, f.key, live, 'uploaded', extracted),
+            result: deriveHeadOutcome(deps.analysis, f.bytes, f.key, live, 'uploaded', {
+              extracted,
+            }),
           };
         }
         return derived.result;
@@ -1176,14 +1178,9 @@ export async function previewIngest(
     }
     const derived =
       s.live.length > 0
-        ? await deriveHeadOutcome(
-            deps.analysis,
-            f.bytes,
-            f.key,
-            s.live,
-            'uploaded',
-            extracted.value,
-          )
+        ? await deriveHeadOutcome(deps.analysis, f.bytes, f.key, s.live, 'uploaded', {
+            extracted: extracted.value,
+          })
         : null;
     if (derived && !derived.ok) {
       results.push({ outcome: 'failed', error: derived.error });

@@ -1082,6 +1082,19 @@ function repos(db: Conn): Tx {
           );
         return rows[0]?.xml ?? null;
       },
+      async warnings(projectId, modelId, id) {
+        const rows = await db
+          .select({ warnings: s.modelRevision.extractWarnings })
+          .from(s.modelRevision)
+          .where(
+            and(
+              eq(s.modelRevision.projectId, projectId),
+              eq(s.modelRevision.modelId, modelId),
+              eq(s.modelRevision.id, id),
+            ),
+          );
+        return rows[0]?.warnings ?? null;
+      },
       async facts(projectId, modelId, id) {
         const rows = await db
           .select({

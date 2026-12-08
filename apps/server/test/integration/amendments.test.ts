@@ -99,36 +99,54 @@ const ids = new Map<string, string>();
 let gate: { key: string; started: () => void; release: Promise<void> } | null = null;
 
 /**
- * Models whose stored bytes `readAmendable` refuses now, as where reading
- * them runs past the parse pool's CPU time of one file or a limit
- * stricter than when they were stored.
+ * Models whose bytes every parse refuses now (`extract`, `readAmendable`,
+ * `amend`), as where reading them runs past the parse pool's CPU time of
+ * one file or a limit stricter than when they were stored.
  */
 const refusedNow = new Set<string>();
+
+/** Every parse of BPMN, as `<op> <model key>`, in order. */
+const parses: string[] = [];
+
+const tooComplex = {
+  ok: false,
+  error: {
+    code: 'too-complex',
+    message: 'reading the BPMN took more than the 20 s of CPU time one file may take',
+  },
+} as const;
 
 const gated: AnalysisPort = {
   ...libraryAnalysis,
   async extract(xml, modelKey) {
+    parses.push(`extract ${modelKey}`);
     if (gate?.key === modelKey) {
       const g = gate;
       gate = null;
       g.started();
       await g.release;
     }
+    if (refusedNow.has(modelKey)) return tooComplex;
     return libraryAnalysis.extract(xml, modelKey);
   },
   async readAmendable(xml, modelKey) {
-    if (refusedNow.has(modelKey)) {
-      return {
-        ok: false,
-        error: {
-          code: 'too-complex',
-          message: 'reading the BPMN took more than the 20 s of CPU time one file may take',
-        },
-      };
-    }
+    parses.push(`readAmendable ${modelKey}`);
+    if (refusedNow.has(modelKey)) return tooComplex;
     return libraryAnalysis.readAmendable(xml, modelKey);
   },
+  async amend(xml, amendments, modelKey) {
+    parses.push(`amend ${modelKey}`);
+    if (refusedNow.has(modelKey)) return tooComplex;
+    return libraryAnalysis.amend(xml, amendments, modelKey);
+  },
 };
+
+/** The parses `fn` makes. */
+async function parsesOf(fn: () => Promise<unknown>): Promise<string[]> {
+  const from = parses.length;
+  await fn();
+  return parses.slice(from);
+}
 
 const owner = (path: string, init?: RequestInit) => t.asOwner(path, init);
 const modelId = (key: string): string => {
@@ -636,21 +654,37 @@ describe('amendments at the open questions', () => {
   });
 
   it('names an unnamed start and documents a process', async () => {
-    const start = await amended(AUFTRAG_KEY, [
-      { elementId: 'Start_Auftrag', op: 'event-name', after: 'Auftrag eingegangen' },
+    let start: AmendModelResult | undefined;
+    // the uploaded and the amended head's bytes read for amendments once each, then amended
+    expect(
+      await parsesOf(async () => {
+        start = await amended(AUFTRAG_KEY, [
+          { elementId: 'Start_Auftrag', op: 'event-name', after: 'Auftrag eingegangen' },
+        ]);
+      }),
+    ).toEqual([
+      `readAmendable ${AUFTRAG_KEY}`,
+      `readAmendable ${AUFTRAG_KEY}`,
+      `amend ${AUFTRAG_KEY}`,
     ]);
-    expect(start.items[0]).toMatchObject({ outcome: 'recorded' });
+    expect(start?.items[0]).toMatchObject({ outcome: 'recorded' });
     expect((await headFact(AUFTRAG_KEY, 'Start_Auftrag', 'evt_start'))?.label).toBe(
       'Auftrag eingegangen',
     );
-    const doc = await amended(LAGER_KEY, [
-      {
-        elementId: 'Process_Lager',
-        op: 'process-documentation',
-        after: 'Lagert Ware ein. Kontakt: lager@example.org',
-      },
-    ]);
-    expect(doc.items[0]?.warnings).toEqual([expect.objectContaining({ kind: 'email' })]);
+    let doc: AmendModelResult | undefined;
+    // a model's first amendment: its uploaded bytes are its head, read once
+    expect(
+      await parsesOf(async () => {
+        doc = await amended(LAGER_KEY, [
+          {
+            elementId: 'Process_Lager',
+            op: 'process-documentation',
+            after: 'Lagert Ware ein. Kontakt: lager@example.org',
+          },
+        ]);
+      }),
+    ).toEqual([`readAmendable ${LAGER_KEY}`, `amend ${LAGER_KEY}`]);
+    expect(doc?.items[0]?.warnings).toEqual([expect.objectContaining({ kind: 'email' })]);
     expect((await headFact(LAGER_KEY, 'Process_Lager', 'process'))?.attrs.documentation).toBe(
       'Lagert Ware ein. Kontakt: lager@example.org',
     );
@@ -1077,16 +1111,40 @@ describe('withdrawals, deletion and the change list', () => {
     expect((await withdraw(`${API}/amendments/${one?.id}/withdrawal`, 200)).result).toBe(
       'unchanged',
     );
-    // All of the model: one revision, the uploaded bytes.
-    const all = await withdraw(`${API}/models/${modelId(AUFTRAG_KEY)}/amendments/withdrawal`);
-    expect(all.amendments.length).toBe(live.length - 1);
-    expect(all.amendments.every((a) => a.state === 'withdrawn')).toBe(true);
+    // All of the model: one revision, the uploaded bytes with their stored facts; with no
+    // amendment left neither the dry run nor the withdrawal parses them, so it works also
+    // where the library refuses them now.
+    const allPath = `${API}/models/${modelId(AUFTRAG_KEY)}/amendments/withdrawal`;
+    refusedNow.add(AUFTRAG_KEY);
+    let all: WithdrawAmendmentsResult | undefined;
+    try {
+      const dry = await parsesOf(async () => {
+        const res = await post(owner, `${allPath}?dryRun=true`, {});
+        const text = await res.text();
+        expect(res.status, text.slice(0, 600)).toBe(200);
+        expect(WithdrawAmendmentsResult.parse(JSON.parse(text))).toMatchObject({
+          result: 'withdrawn',
+          dryRun: true,
+          cost: { factsChange: true },
+        });
+      });
+      expect(dry.filter((p) => p.endsWith(` ${AUFTRAG_KEY}`))).toEqual([]);
+      const done = await parsesOf(async () => {
+        all = await withdraw(allPath);
+      });
+      expect(done.filter((p) => p.endsWith(` ${AUFTRAG_KEY}`))).toEqual([]);
+    } finally {
+      refusedNow.delete(AUFTRAG_KEY);
+    }
+    expect(all?.amendments.length).toBe(live.length - 1);
+    expect(all?.amendments.every((a) => a.state === 'withdrawn')).toBe(true);
     const revs = await revisions(AUFTRAG_KEY);
     expect(revs.length).toBe(before + 2);
     const [newest] = revs;
     const upstream = newest?.source.upstream;
     expect(newest?.source.amendments).toEqual([]);
     expect(newest?.contentHash).toBe(upstream?.contentHash);
+    expect(newest?.factsHash).toBe(revs.find((r) => r.id === upstream?.revisionId)?.factsHash);
     expect(await content(AUFTRAG_KEY, newest?.id ?? '')).toBe(
       await content(AUFTRAG_KEY, upstream?.revisionId ?? ''),
     );

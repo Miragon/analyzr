@@ -37,6 +37,7 @@ import {
   type PrincipalId,
   type ProcessInfo,
   type ProjectId,
+  type RevisionId,
   type RevisionUpstream,
   type WithdrawAmendmentsResult,
 } from '@analyzr/contracts';
@@ -103,6 +104,7 @@ import { buildOpenQuestions } from '../open-questions/read-model.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type {
   AmendableDocument,
+  Extracted,
   ModelRecord,
   ProjectRecord,
   RelationRecord,
@@ -168,8 +170,8 @@ async function requireAmending(tx: Tx, actor: Actor, projectRef: string): Promis
   return access;
 }
 
-/** A model whose head and uploaded revision were read, with everything the checks need. */
-interface Loaded {
+/** A live model's head, uploaded revision, amendments and the project's input, read without parsing. */
+interface LoadedBase {
   model: ModelRecord;
   head: RevisionRecord;
   headRev: number;
@@ -178,7 +180,40 @@ interface Loaded {
   stored: StoredModelAmendment[];
   live: LiveAmendment[];
   input: OpenQuestionInput;
+}
+
+/** {@link LoadedBase} with everything the checks need, the stored bytes read for amendments. */
+interface Loaded extends LoadedBase {
+  /** What `readAmendable` read of the uploaded bytes: a derivation takes it instead of reading them again. */
+  uploaded: AmendableDocument;
   ctx: AmendContext;
+}
+
+/**
+ * The facts of a model's uploaded revision as stored (with its engine and
+ * stored warnings; `[]` for a revision stored before M6 S2a): a derivation
+ * that applies nothing takes them instead of parsing the stored bytes again,
+ * as an upload of identical bytes keeps them, so a withdrawal of the last
+ * amendment works whatever the library would say of the bytes now (owner
+ * decision 34).
+ */
+async function storedExtracted(
+  tx: Tx,
+  projectId: ProjectId,
+  modelId: ModelId,
+  revisionId: RevisionId,
+): Promise<Extracted> {
+  const revision = await tx.revisions.findInProject(projectId, modelId, revisionId);
+  const stored = await tx.revisions.facts(projectId, modelId, revisionId);
+  if (!revision || !stored) throw new Error(`uploaded revision ${revisionId} missing`);
+  return {
+    factsVersion: stored.factsVersion,
+    engine: revision.engine,
+    processes: stored.processes,
+    facts: stored.facts,
+    messageFlows: stored.messageFlows,
+    warnings: (await tx.revisions.warnings(projectId, modelId, revisionId)) ?? [],
+  };
 }
 
 /**
@@ -320,22 +355,44 @@ function acceptPartners(
 export function amendmentUseCases(deps: AmendmentDeps) {
   const candidateCache = new CandidateCache();
 
-  /** Reads a live model's head, uploaded revision, amendments and the checks' context. */
-  async function load(tx: Tx, project: ProjectRecord, model: ModelRecord): Promise<Loaded> {
+  /** Reads a live model's head, uploaded revision, amendments and the project's input; parses nothing. */
+  async function loadBase(tx: Tx, project: ProjectRecord, model: ModelRecord): Promise<LoadedBase> {
     if (!model.headRevisionId) throw new DomainError('not-found', 'model not found');
     const head = await tx.revisions.findInProject(project.id, model.id, model.headRevisionId);
     const view = await tx.models.view(project.id, model.id);
     if (!head || !view) throw new DomainError('not-found', 'model not found');
     const upstream = uploadedOf(head);
     const uploadedBytes = await tx.revisions.content(project.id, model.id, upstream.revisionId);
-    const headBytes = await tx.revisions.content(project.id, model.id, head.id);
-    if (!uploadedBytes || !headBytes) throw new Error(`revision bytes of ${model.key} missing`);
-    const uploaded = await amendableOf(deps, uploadedBytes, model.key);
-    const headDoc =
-      head.id === upstream.revisionId ? uploaded : await amendableOf(deps, headBytes, model.key);
+    if (!uploadedBytes) throw new Error(`revision bytes of ${model.key} missing`);
     const stored = await tx.amendments.list(project.id, { modelId: model.id });
-    const live = liveAmendments(stored);
-    const input = await loadOpenQuestionInput(tx, deps, project.id, candidateCache);
+    return {
+      model,
+      head,
+      headRev: view.headRev,
+      upstream,
+      uploadedBytes,
+      stored,
+      live: liveAmendments(stored),
+      input: await loadOpenQuestionInput(tx, deps, project.id, candidateCache),
+    };
+  }
+
+  /**
+   * {@link loadBase} and the checks' context: the uploaded bytes and an
+   * amended head's bytes read for amendments.
+   *
+   * @throws {DomainError} `bpmn-invalid` when the library refuses the stored bytes now
+   */
+  async function load(tx: Tx, project: ProjectRecord, model: ModelRecord): Promise<Loaded> {
+    const l = await loadBase(tx, project, model);
+    const { head, upstream, input, live } = l;
+    const uploaded = await amendableOf(deps, l.uploadedBytes, model.key);
+    let headDoc = uploaded;
+    if (head.id !== upstream.revisionId) {
+      const headBytes = await tx.revisions.content(project.id, model.id, head.id);
+      if (!headBytes) throw new Error(`revision bytes of ${model.key} missing`);
+      headDoc = await amendableOf(deps, headBytes, model.key);
+    }
     const { items } = buildOpenQuestions(input);
     const base = {
       modelKey: model.key,
@@ -351,17 +408,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       ),
       modelNames: new Map([...input.models].map(([k, m]) => [k, m.name])),
     };
-    return {
-      model,
-      head,
-      headRev: view.headRev,
-      upstream,
-      uploadedBytes,
-      stored,
-      live,
-      input,
-      ctx: { ...base, named: namedFields(base, items) },
-    };
+    return { ...l, uploaded, ctx: { ...base, named: namedFields(base, items) } };
   }
 
   /** A live model by id, or 404 (a deleted model has no amendable head). */
@@ -386,7 +433,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     tx: Tx,
     actor: Actor,
     project: ProjectRecord,
-    l: Loaded,
+    l: LoadedBase,
     derivation: Derivation | null,
     candidates: readonly EffectCandidate[] = [],
   ): Promise<AmendmentCost> {
@@ -450,7 +497,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
   /**
    * Re-derives a live model's head from its uploaded revision with the
    * remaining live amendments (a withdrawal): always a new revision, with
-   * none left one whose bytes equal the uploaded revision's.
+   * none left one whose bytes and facts equal the uploaded revision's, which
+   * parses nothing ({@link storedExtracted}).
    */
   async function rederive(
     tx: Tx,
@@ -466,7 +514,9 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     const bytes = await tx.revisions.content(project.id, model.id, upstream.revisionId);
     if (!bytes) throw new Error(`uploaded revision of ${model.key} missing`);
     const live = liveAmendments(await tx.amendments.list(project.id, { modelId: model.id }));
-    const derivation = await deriveHead(deps.analysis, bytes, model.key, live);
+    const derivation = await deriveHead(deps.analysis, bytes, model.key, live, {
+      extracted: await storedExtracted(tx, project.id, model.id, upstream.revisionId),
+    });
     const revision = await storeHead(tx, deps.analysis, actor, project.id, {
       modelId: model.id,
       modelKey: model.key,
@@ -509,7 +559,9 @@ export function amendmentUseCases(deps: AmendmentDeps) {
 
   /**
    * A withdrawal's dry run: what would end and the cost of the new head
-   * (none on a deleted model, which gets no revision); writes nothing.
+   * (none on a deleted model, which gets no revision); writes nothing. It
+   * parses the stored bytes only to apply the amendments that stay, so a dry
+   * run of withdrawing the last amendment parses nothing.
    */
   async function withdrawalDryRun(
     tx: Tx,
@@ -529,7 +581,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
         dryRun: true,
       };
     }
-    const l = await load(tx, project, model);
+    const l = await loadBase(tx, project, model);
     const ending = new Set(live.map((a) => a.id as string));
     const derivation =
       live.length > 0
@@ -538,6 +590,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
             l.uploadedBytes,
             model.key,
             l.live.filter((a) => !ending.has(a.id)),
+            { extracted: await storedExtracted(tx, project.id, model.id, l.upstream.revisionId) },
           )
         : null;
     const view = await tx.models.view(project.id, model.id);
@@ -851,6 +904,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
                 l.uploadedBytes,
                 model.key,
                 nextLive(l.live, candidates),
+                { uploaded: l.uploaded },
               )
             : null;
         // Every new amendment must apply to the uploaded revision.
