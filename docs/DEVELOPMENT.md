@@ -4940,6 +4940,25 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 
 - Unit tests live in each package's `test/`. The server has two vitest projects:
   `pnpm --filter @analyzr/server test:unit` (no Docker) and `test:integration` (real PostgreSQL).
+- Timing assertions survive a loaded machine. The gates of several agents at once put a load of
+  10 to 40 on the dev VM's 12 cores, and a test then takes three to five times as long as on an
+  idle machine, now and then ten times (owner decision of 2026-12-08). So:
+  - A linear-time pin whose linear run takes tens of milliseconds or more compares two sizes
+    instead of bounding milliseconds: on an input eight times as large the work may take at most
+    8^1.5 ≈ 23 times as long (a linear run grows by about 8, a quadratic one by about 64;
+    `expectLinearTime` in `packages/contracts/test/linear-time.ts`, the fastest of up to three
+    tries of each size). A load that comes and goes can blur the ratio, so a generous cap on the
+    large run's CPU time (`capMs`) backs it up.
+  - A fixed bound stays only with ten times the idle time as headroom, the regression at least ten
+    times over it, and on a clock without the waits for a core: `stopwatch` and `within` (the
+    fastest of up to three tries) in `tools/integrate/test/support.ts` and
+    `apps/server/test/support/timing.ts`, a child's CPU time by `CPU_REPORT` and `timedNode`.
+  - A test whose duration on an idle machine, its package's suite running, is more than a sixth
+    of its timeout, or under load more than half of it, gets an explicit timeout: eight times the
+    idle duration or twice the longest seen under load, whichever is more. Or it is split into
+    tests that stay below. The package defaults stay as they are.
+  - Before such a pin lands, inject the regression it guards against locally (the quadratic
+    variant, the old regex) and see it fail.
 - Integration tests get one PostgreSQL 17.11 per run from Testcontainers (`test/global-setup.ts`);
   each test file calls `createTestDatabase()` (`test/support/db.ts`) for its own migrated database
   and `drop()`s it afterwards, so files run in parallel. Testcontainers removes its containers
