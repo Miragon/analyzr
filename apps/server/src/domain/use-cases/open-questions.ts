@@ -46,7 +46,6 @@ import {
   type ValueChainRevisionId,
   type WithdrawOpenQuestionAnswerResult,
 } from '@analyzr/contracts';
-import type { ProjectCandidates } from '@analyzr/relations';
 
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { readModelAmendments } from '../amendments/state.ts';
@@ -86,16 +85,19 @@ import {
   openQuestionPage,
 } from '../open-questions/read-model.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
-import type {
-  DoneChainTask,
-  DoneModelTask,
-  OpenQuestionAnswerRecord,
-  PlacementRecord,
-  ProjectRecord,
-  RelationRecord,
-  StoredAssertion,
-  StoredSubmission,
-  Tx,
+import {
+  landscapeVersion,
+  type CandidatesUnavailable,
+  type DoneChainTask,
+  type DoneModelTask,
+  type OpenQuestionAnswerRecord,
+  type PassBounds,
+  type PlacementRecord,
+  type ProjectRecord,
+  type RelationRecord,
+  type StoredAssertion,
+  type StoredSubmission,
+  type Tx,
 } from '../ports.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { sameProcedure } from '../status.ts';
@@ -238,75 +240,45 @@ async function loadSubmissions(
   return out.sort((a, b) => (a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : 0));
 }
 
-/** Projects whose candidates a use-case instance keeps (least recently used first out). */
-const CANDIDATE_CACHE_PROJECTS = 8;
-
-interface CandidateEntry {
-  key: string;
-  candidates: ProjectCandidates;
-}
-
-/**
- * Every model's candidates, memoized per project on the head facts: the key
- * is the sorted `modelKey=facts_hash` of the live models, and
- * `generateCandidates` is a pure function of the head facts, so a hit is
- * exact. Whole-project candidates grow quadratically with the landscape
- * (about 2.2 s at 310 models), while the read model itself takes
- * milliseconds; the list's pages, the tab's count, the model view's section
- * and the export then pay it once per ingest, not per request. Each entry
- * also holds what every focus model's own candidates give of a basis other
- * than `compatible` (`AnalysisPort.projectCandidates`, from the same pass),
- * which the summary's pairs to judge read (M6 S2b follow-up step 3b) through
- * {@link loadOpenQuestionInput}, with no lookup of their own.
- */
-export class CandidateCache {
-  private readonly entries = new Map<ProjectId, CandidateEntry>();
-  private readonly size: number;
-
-  constructor(size = CANDIDATE_CACHE_PROJECTS) {
-    this.size = size;
-  }
-
-  get(
-    projectId: ProjectId,
-    projectFacts: ProjectFacts,
-    hashes: ReadonlyMap<string, string>,
-    compute: (facts: ProjectFacts) => ProjectCandidates,
-  ): ProjectCandidates {
-    const parts = projectFacts.models.map((m) => [m.modelKey, hashes.get(m.modelKey)] as const);
-    // A model without a known head hash: no exact key, so no cache.
-    if (parts.some(([, hash]) => hash === undefined)) return compute(projectFacts);
-    const key = parts
-      .map(([k, hash]) => `${k}=${hash ?? ''}`)
-      .sort()
-      .join('\n');
-    const hit = this.entries.get(projectId);
-    if (hit?.key === key) {
-      this.entries.delete(projectId);
-      this.entries.set(projectId, hit);
-      return hit.candidates;
-    }
-    const candidates = compute(projectFacts);
-    this.entries.delete(projectId);
-    this.entries.set(projectId, { key, candidates });
-    while (this.entries.size > this.size) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest === undefined) break;
-      this.entries.delete(oldest);
-    }
-    return candidates;
-  }
-}
-
 /**
  * What {@link loadOpenQuestionInput} reads: the read model's input and, from
- * the same candidate pass (one {@link CandidateCache} lookup), per model key
- * the candidates of a basis other than `compatible` that
- * `generateCandidates` around that model gives (`ProjectCandidates.byFocus`;
- * the summary's pairs to judge, M6 S2b follow-up step 3b).
+ * the same candidate pass (`AnalysisPort.candidatePass`, once per landscape
+ * version), per model key the candidates of a basis other than `compatible`
+ * that `generateCandidates` around that model gives (the summary's pairs to
+ * judge, M6 S2b follow-up step 3b), and the pass's state: what its partner
+ * bound left out, or why there is none (owner decision 36; the input then
+ * has no candidates, and the summary says so).
  */
 export interface LoadedOpenQuestionInput extends OpenQuestionInput {
-  ownCandidates: ReadonlyMap<string, readonly Candidate[]>;
+  ownCandidates: (modelKey: string) => readonly Candidate[];
+  pass: { ok: true; bounds: PassBounds } | { ok: false; reason: CandidatesUnavailable };
+}
+
+/**
+ * The head's landscape version and its candidate pass, outside a
+ * transaction: a pass not yet computed takes up to minutes in its worker,
+ * and a claim's transaction holds the project's lock. The read in the
+ * transaction then finds the pass computed, unless a write moved the head
+ * meanwhile.
+ */
+export async function warmCandidatePass(deps: UseCaseDeps, projectId: ProjectId): Promise<void> {
+  const { projectFacts, version } = await deps.store.read(async (tx) => {
+    const facts = await tx.facts.headProjectFacts(projectId);
+    const hashes = await tx.revisions.headHashes(projectId);
+    return { projectFacts: facts, version: headVersion(facts, hashes) };
+  });
+  await deps.analysis.candidatePass(projectFacts, version);
+}
+
+/** {@link landscapeVersion} of head facts with their models' head hashes. */
+export function headVersion(
+  projectFacts: ProjectFacts,
+  hashes: ReadonlyMap<string, string>,
+): string | null {
+  return landscapeVersion(
+    projectFacts.models.map((m) => m.modelKey),
+    hashes,
+  );
 }
 
 /** Everything the read model reads, in the caller's read snapshot. */
@@ -314,7 +286,6 @@ export async function loadOpenQuestionInput(
   tx: Tx,
   deps: UseCaseDeps,
   projectId: ProjectId,
-  cache: CandidateCache = new CandidateCache(0),
 ): Promise<LoadedOpenQuestionInput> {
   const procedure = deps.expectedProcedure();
   const projectFacts = await tx.facts.headProjectFacts(projectId);
@@ -346,9 +317,11 @@ export async function loadOpenQuestionInput(
   ]);
   const chain = await loadChain(tx, deps, projectId);
   const amendments = await readModelAmendments(tx, projectId);
-  const pass = cache.get(projectId, projectFacts, hashes, (facts) =>
-    deps.analysis.projectCandidates(facts),
+  const outcome = await deps.analysis.candidatePass(
+    projectFacts,
+    headVersion(projectFacts, hashes),
   );
+  const pass = outcome.ok ? outcome.pass : null;
   return {
     projectFacts,
     models,
@@ -357,8 +330,9 @@ export async function loadOpenQuestionInput(
     histories,
     judged,
     noLinks,
-    candidates: pass.candidates,
-    ownCandidates: pass.byFocus,
+    candidates: pass?.all() ?? [],
+    ownCandidates: (modelKey) => pass?.own(modelKey) ?? [],
+    pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),
     answers: await tx.openQuestionAnswers.list(projectId),
@@ -493,11 +467,7 @@ interface ActionWrites {
   answer: OpenQuestionAnswer | null;
 }
 
-/**
- * @param candidates the whole-project candidates, memoized; shared with the
- *   project summary ({@link CandidateCache})
- */
-export function openQuestionUseCases(deps: UseCaseDeps, candidates = new CandidateCache()) {
+export function openQuestionUseCases(deps: UseCaseDeps) {
   /** The project and every open question, in list order. */
   async function all(
     tx: Tx,
@@ -513,7 +483,7 @@ export function openQuestionUseCases(deps: UseCaseDeps, candidates = new Candida
     tx: Tx,
     projectId: ProjectId,
   ): Promise<{ input: OpenQuestionInput; index: OpenQuestionIndex; items: OpenQuestion[] }> {
-    const input = await loadOpenQuestionInput(tx, deps, projectId, candidates);
+    const input = await loadOpenQuestionInput(tx, deps, projectId);
     return { input, ...buildOpenQuestions(input) };
   }
 

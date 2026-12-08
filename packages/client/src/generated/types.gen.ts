@@ -397,7 +397,33 @@ export type ProjectSummary = {
   openPlacements: number;
   ask: number;
   pairsToJudge: number;
+  candidates?: CandidatePassState;
 };
+
+/**
+ * The candidate pass of a landscape: complete, bounded (how much the partner bound left unranked) or unavailable (why).
+ */
+export type CandidatePassState =
+  | {
+      state: 'complete';
+      partnersPerEndpoint: number;
+    }
+  | {
+      state: 'bounded';
+      partnersPerEndpoint: number;
+      endpoints: number;
+      models: number;
+      partners: number;
+    }
+  | {
+      state: 'unavailable';
+      reason: CandidatesUnavailable;
+    };
+
+/**
+ * Why a landscape has no candidate pass.
+ */
+export type CandidatesUnavailable = 'too-complex' | 'server-busy';
 
 /**
  * A page of Model items.
@@ -705,6 +731,10 @@ export type ImpactRelationsTasks = {
     count: number;
     items: Array<ImpactRelation>;
   };
+  /**
+   * Why the candidate pass of the landscape after the write is unavailable (owner decision 36): then `pairs` and `rejudged` count the relations’ pairs only. Left out when the pass is there or no task is queued.
+   */
+  candidatesUnavailable?: 'too-complex' | 'server-busy';
 };
 
 /**
@@ -1252,6 +1282,7 @@ export type AmendmentCost = {
   factsChange: boolean;
   pairsToRejudge: number;
   taskClaimed: boolean;
+  candidatesUnavailable?: CandidatesUnavailable;
 };
 
 /**
@@ -2796,6 +2827,7 @@ export type ClaimInput = {
   judged?: Array<ClaimJudged>;
   skip?: Array<ClaimSkip>;
   findings?: Array<Finding>;
+  bounds?: ClaimBounds;
 };
 
 /**
@@ -2916,6 +2948,14 @@ export type ClaimSkip = {
   to: Ref;
   model: ModelKey;
   reason: 'claimed' | 'queued';
+};
+
+/**
+ * What bounds left out of a claim input.
+ */
+export type ClaimBounds = {
+  candidates?: CandidatePassState;
+  compatibleOmitted?: number;
 };
 
 /**

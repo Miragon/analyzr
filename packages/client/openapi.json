@@ -891,6 +891,9 @@
           "pairsToJudge": {
             "type": "integer",
             "minimum": 0
+          },
+          "candidates": {
+            "$ref": "#/components/schemas/CandidatePassState"
           }
         },
         "required": [
@@ -901,6 +904,90 @@
           "pairsToJudge"
         ],
         "description": "A project's open work and the time of its latest change."
+      },
+      "CandidatePassState": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "complete"
+                ]
+              },
+              "partnersPerEndpoint": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "state",
+              "partnersPerEndpoint"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "bounded"
+                ]
+              },
+              "partnersPerEndpoint": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "endpoints": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "models": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "partners": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "state",
+              "partnersPerEndpoint",
+              "endpoints",
+              "models",
+              "partners"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unavailable"
+                ]
+              },
+              "reason": {
+                "$ref": "#/components/schemas/CandidatesUnavailable"
+              }
+            },
+            "required": [
+              "state",
+              "reason"
+            ]
+          }
+        ],
+        "description": "The candidate pass of a landscape: complete, bounded (how much the partner bound left unranked) or unavailable (why)."
+      },
+      "CandidatesUnavailable": {
+        "type": "string",
+        "enum": [
+          "too-complex",
+          "server-busy"
+        ],
+        "description": "Why a landscape has no candidate pass."
       },
       "ModelPage": {
         "type": "object",
@@ -1782,6 +1869,14 @@
               "items"
             ],
             "description": "Of those pairs, the ones whose current agent judgement the write makes non-current (judged again), sorted by type, from and to."
+          },
+          "candidatesUnavailable": {
+            "type": "string",
+            "enum": [
+              "too-complex",
+              "server-busy"
+            ],
+            "description": "Why the candidate pass of the landscape after the write is unavailable (owner decision 36): then `pairs` and `rejudged` count the relations’ pairs only. Left out when the pass is there or no task is queued."
           }
         },
         "required": [
@@ -3404,6 +3499,9 @@
           },
           "taskClaimed": {
             "type": "boolean"
+          },
+          "candidatesUnavailable": {
+            "$ref": "#/components/schemas/CandidatesUnavailable"
           }
         },
         "required": [
@@ -8272,6 +8370,9 @@
             "items": {
               "$ref": "#/components/schemas/Finding"
             }
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/ClaimBounds"
           }
         },
         "required": [
@@ -8624,6 +8725,19 @@
           "reason"
         ],
         "description": "A candidate pair a partner analysis judges."
+      },
+      "ClaimBounds": {
+        "type": "object",
+        "properties": {
+          "candidates": {
+            "$ref": "#/components/schemas/CandidatePassState"
+          },
+          "compatibleOmitted": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "description": "What bounds left out of a claim input."
       },
       "ClaimedPlacementAnalysis": {
         "type": "object",

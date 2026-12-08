@@ -340,6 +340,9 @@
                 "items": {
                   "$ref": "#/$defs/Finding"
                 }
+              },
+              "bounds": {
+                "$ref": "#/$defs/ClaimBounds"
               }
             },
             "required": [
@@ -890,6 +893,107 @@
               "name-fan-out"
             ],
             "description": "Kind of a deterministic finding."
+          },
+          "ClaimBounds": {
+            "type": "object",
+            "properties": {
+              "candidates": {
+                "$ref": "#/$defs/CandidatePassState"
+              },
+              "compatibleOmitted": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false,
+            "description": "What bounds left out of a claim input."
+          },
+          "CandidatePassState": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "complete"
+                  },
+                  "partnersPerEndpoint": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "state",
+                  "partnersPerEndpoint"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "bounded"
+                  },
+                  "partnersPerEndpoint": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "endpoints": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "models": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "partners": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "state",
+                  "partnersPerEndpoint",
+                  "endpoints",
+                  "models",
+                  "partners"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "unavailable"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/CandidatesUnavailable"
+                  }
+                },
+                "required": [
+                  "state",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "The candidate pass of a landscape: complete, bounded (how much the partner bound left unranked) or unavailable (why)."
+          },
+          "CandidatesUnavailable": {
+            "type": "string",
+            "enum": [
+              "too-complex",
+              "server-busy"
+            ],
+            "description": "Why a landscape has no candidate pass."
           },
           "ClaimedPlacementAnalysis": {
             "type": "object",

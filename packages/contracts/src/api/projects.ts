@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { CandidatePassState } from '../candidates.ts';
 import { ProjectId } from '../ids.ts';
 import { plainName } from '../zod-utils.ts';
 import { Role } from './auth.ts';
@@ -71,6 +72,13 @@ export const ProjectSummary = z
      * are assigned. 0 when no such task waits.
      */
     pairsToJudge: count(),
+    /**
+     * The head's candidate pass (owner decision 36): complete, bounded (how
+     * much the partner bound left unranked) or unavailable (why; then the
+     * candidate-derived open questions and `pairsToJudge`'s candidate pairs
+     * are missing). Optional: servers before decision 36 send none.
+     */
+    candidates: CandidatePassState.optional(),
   })
   .meta({
     id: 'ProjectSummary',

@@ -33,7 +33,6 @@ import {
   isInformationalKind,
   readAnswerSheet,
   type OpenQuestionAnswerId,
-  type ProjectId,
 } from '@analyzr/contracts';
 import { landscapeVariants } from '@analyzr/eval-tools/descriptive';
 import { describe, expect, it } from 'vitest';
@@ -79,7 +78,6 @@ import {
 } from '../../src/domain/open-questions/signals.ts';
 import { noLinkCode } from '../../src/domain/open-questions/sources.ts';
 import {
-  CandidateCache,
   currentPlacementBatches,
   recordAnswers,
 } from '../../src/domain/use-cases/open-questions.ts';
@@ -105,13 +103,11 @@ import {
   A,
   AGENT,
   AGENT_2,
-  AUFTRAG,
   CALL,
   DEFS,
   HUMAN,
   N,
   R,
-  RECHNUNG,
   START_RECHNUNG,
   STORNO,
   TASK_NOTIZ,
@@ -1085,36 +1081,6 @@ describe('the review fixes', () => {
     ).toEqual([40, 20]);
     expect(currentPlacementBatches([t(5, null), t(4, null)]).map((b) => b.seq)).toEqual([5]);
     expect(currentPlacementBatches([])).toEqual([]);
-  });
-
-  it('computes candidates once per head facts', async () => {
-    const input = await libraryInput([
-      { key: 'vertrieb/auftrag', bytes: AUFTRAG },
-      { key: 'finanzen/rechnung', bytes: RECHNUNG },
-    ]);
-    const hashes = new Map([...input.models].map(([k, m]) => [k, m.factsHash]));
-    let computed = 0;
-    const compute = () => {
-      computed++;
-      return { candidates: [...input.candidates], byFocus: new Map() };
-    };
-    const cache = new CandidateCache(1);
-    const first = cache.get(PROJECT, input.projectFacts, hashes, compute);
-    expect(cache.get(PROJECT, input.projectFacts, hashes, compute)).toBe(first);
-    expect(computed).toBe(1);
-    // A model's new head: computed again.
-    const changed = new Map(hashes).set('finanzen/rechnung', 'x'.repeat(64));
-    cache.get(PROJECT, input.projectFacts, changed, compute);
-    expect(computed).toBe(2);
-    // One project per cache of size 1: another project evicts it.
-    const other: ProjectId = `prj_${'1'.repeat(26)}`;
-    cache.get(other, input.projectFacts, hashes, compute);
-    cache.get(PROJECT, input.projectFacts, changed, compute);
-    expect(computed).toBe(4);
-    // Without a head hash for a model there is no exact key.
-    cache.get(PROJECT, input.projectFacts, new Map(), compute);
-    cache.get(PROJECT, input.projectFacts, new Map(), compute);
-    expect(computed).toBe(6);
   });
 });
 

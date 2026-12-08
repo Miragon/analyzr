@@ -7,7 +7,7 @@ import {
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 
-import { poolAnalysis } from './analysis.ts';
+import { poolAnalysis, sharedWorkerPasses } from './analysis.ts';
 import { authenticate, requireAuthentication } from './auth/authenticate.ts';
 import { localRequestGuard } from './auth/local-guard.ts';
 import { publicRequestGuard } from './auth/public-guard.ts';
@@ -50,8 +50,8 @@ export interface AppDeps {
   version?: string;
   /**
    * Fact extraction and rules; defaults to the libraries, with every parse of
-   * BPMN in the process's parse pool (`poolAnalysis`, `parse/pool.ts`). Tests
-   * inject doubles.
+   * BPMN in the process's parse pool and every candidate pass in its
+   * candidate pool (`poolAnalysis`, `parse/pool.ts`). Tests inject doubles.
    */
   analysis?: AnalysisPort;
   /**
@@ -113,7 +113,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
   const version = deps.version ?? ANALYZR_VERSION;
   const useCases = createUseCases({
     store: createStore(deps.database.db),
-    analysis: deps.analysis ?? poolAnalysis(sharedParsePool()),
+    analysis: deps.analysis ?? poolAnalysis(sharedParsePool(), sharedWorkerPasses()),
     clock: deps.clock ?? { now: () => new Date() },
     notifier: deps.notifier ?? deps.database.notifier,
     expectedProcedure: deps.expectedProcedure ?? relationsProcedure,

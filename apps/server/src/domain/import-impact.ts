@@ -49,7 +49,7 @@ import {
   type AutoAcceptRuleRev,
 } from './auto-accept/evaluate.ts';
 import { currentPairs, judgementShift, pairsToJudge, type JudgementBasis } from './judgements.ts';
-import type { ModelTaskDetail, RelationRecord } from './ports.ts';
+import type { CandidatesUnavailable, ModelTaskDetail, RelationRecord } from './ports.ts';
 import { planQueue } from './queue-plan.ts';
 import { planRecompute, type RecomputeInput, type RecomputePlan } from './recompute.ts';
 import { naturalKey } from './relation-state.ts';
@@ -461,8 +461,13 @@ export interface TaskInput {
    * (no open task and possibly a layout-only change); `null` otherwise.
    */
   doneFactsHash: (modelKey: string) => string | null;
-  /** A model's candidates over the would-be head facts (`AnalysisPort.candidates`). */
+  /**
+   * A model's candidates of an assigned basis over the would-be head facts
+   * (`AnalysisPort.candidatePass`); none where the pass is unavailable.
+   */
   candidatesOf: (modelKey: string) => readonly Candidate[];
+  /** Why the would-be landscape's candidate pass is unavailable (owner decision 36). */
+  candidatesUnavailable?: CandidatesUnavailable;
   /** The deleted model's key (the deletion impact): its task is cancelled, nothing queued. */
   deleted?: string;
 }
@@ -542,6 +547,9 @@ function relationsTasks(
     claimed: cancelled.filter((t) => t.state === 'claimed').length,
     pairs: pairs.size,
     rejudged: capped(rejudged),
+    ...(tasks.candidatesUnavailable !== undefined && queued.length > 0
+      ? { candidatesUnavailable: tasks.candidatesUnavailable }
+      : {}),
   };
 }
 

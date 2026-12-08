@@ -72,7 +72,7 @@ import type {
   ValueChainRevisionId,
   Verdict,
 } from '@analyzr/contracts';
-import type { PairAssessment, PairQuery, ProjectCandidates } from '@analyzr/relations';
+import type { PairAssessment, PairQuery } from '@analyzr/relations';
 
 // ---------------------------------------------------------------- records
 
@@ -1585,23 +1585,16 @@ export interface AnalysisPort {
   factsHash(facts: readonly Fact[]): string;
   runRules(projectFacts: ProjectFacts): RuleOutput;
   /**
-   * Candidate pairs around one model, both directions (claim input, CONCEPT
-   * §3); without a focus model, every model's.
+   * The candidate pass over a landscape version (owner decision 36, „Budget
+   * + Worker“): candidate pairs in both directions (claim input, CONCEPT §3)
+   * without a focus model and around each one, and what the partner bound
+   * left out. Off the event loop within CPU-time and memory limits, once per
+   * version (`version`: {@link landscapeVersion}; `null`: none known, so
+   * computed for this call only) however many reads wait for it, and kept
+   * within a byte bound. A pass past its limits is `unavailable`, never an
+   * error: the reads that need it say so.
    */
-  candidates(projectFacts: ProjectFacts, focusModelKey?: string): Candidate[];
-  /**
-   * {@link candidates} around one focus model after another over the same
-   * facts, the landscape indexed once (the dry runs' pairs to judge, M6 S2b
-   * follow-up): the same candidates, cheaper for many focus models.
-   */
-  candidateSource(projectFacts: ProjectFacts): (focusModelKey: string) => Candidate[];
-  /**
-   * {@link candidates} without a focus model and, from the same pass, per
-   * model what {@link candidates} around it gives of a basis other than
-   * `compatible` (the open questions' read model, and with it the summary's
-   * pairs to judge, M6 S2b follow-up step 3b): no call per model.
-   */
-  projectCandidates(projectFacts: ProjectFacts): ProjectCandidates;
+  candidatePass(projectFacts: ProjectFacts, version: string | null): Promise<CandidatePassOutcome>;
   /** Validates proposed pairs against the head facts and computes their tier. */
   pairAssessor(projectFacts: ProjectFacts): (pair: PairQuery) => PairAssessment;
   /**
@@ -1622,6 +1615,59 @@ export interface AnalysisPort {
 }
 
 export type { PairAssessment, PairQuery };
+
+/** What the partner bound left out of a pass (owner decision 36, „Nach Ähnlichkeit, ausweisen“). */
+export interface PassBounds {
+  /** The landscape's partner bound: partners per endpoint besides its rule-tier ones. */
+  readonly partnersPerEndpoint: number;
+  /** The endpoints the landscape ranks (the pass budget is spread over them). */
+  readonly perspectives: number;
+  /**
+   * Per model key, its endpoints ranked against fewer partners than they are
+   * compatible with, and the compatible partners they were not ranked
+   * against in all; a model without any is missing.
+   */
+  readonly byModel: ReadonlyMap<string, { endpoints: number; partners: number }>;
+}
+
+/** One candidate pass over a landscape version ({@link AnalysisPort.candidatePass}). */
+export interface CandidatePass {
+  /** `generateCandidates` without a focus model, in its order. */
+  all(): readonly Candidate[];
+  /** `generateCandidates` around the model, every basis, in its order (a claim's, a dry run's). */
+  around(modelKey: string): readonly Candidate[];
+  /** Of {@link around}, those of a basis other than `compatible` (the summary's pairs to judge). */
+  own(modelKey: string): readonly Candidate[];
+  readonly bounds: PassBounds;
+}
+
+/**
+ * Why a landscape version has no candidate pass: it took more CPU time or
+ * memory than one pass may (`too-complex`, for this version for good), or
+ * its thread hardly got the CPU (`server-busy`, try again later).
+ */
+export type CandidatesUnavailable = 'too-complex' | 'server-busy';
+
+export type CandidatePassOutcome =
+  { ok: true; pass: CandidatePass } | { ok: false; reason: CandidatesUnavailable };
+
+/**
+ * A landscape version's name for {@link AnalysisPort.candidatePass}: the
+ * sorted `modelKey=factsHash` of its models; `null` where a model's hash is
+ * unknown.
+ */
+export function landscapeVersion(
+  models: Iterable<string>,
+  hashes: ReadonlyMap<string, string>,
+): string | null {
+  const parts: string[] = [];
+  for (const key of models) {
+    const hash = hashes.get(key);
+    if (hash === undefined) return null;
+    parts.push(`${key}=${hash}`);
+  }
+  return parts.sort().join('\n');
+}
 
 /** A subscription to "work was queued" in some projects (LISTEN/NOTIFY). */
 export interface WorkSubscription {

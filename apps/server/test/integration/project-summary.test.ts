@@ -89,11 +89,19 @@ async function summary(key = P, call: Call = owner): Promise<ProjectSummary> {
 const waits = (item: { status: string; endpointState: string }) =>
   item.status === 'proposed' || (item.status === 'accepted' && item.endpointState !== 'ok');
 
-/** The summary without its pairs to judge (`pairs-to-judge.test.ts` checks those). */
-const counts = ({ pairsToJudge: _pairs, ...rest }: ProjectSummary) => rest;
+/**
+ * The summary without its pairs to judge (`pairs-to-judge.test.ts` checks those) and its
+ * candidate pass (every landscape here lies within the partner bound).
+ */
+const counts = ({ pairsToJudge: _pairs, candidates, ...rest }: ProjectSummary) => {
+  expect(candidates).toEqual({ state: 'complete', partnersPerEndpoint: 100 });
+  return rest;
+};
 
 /** The counts as the web's badges compute them from the lists they load. */
-async function badges(): Promise<Omit<ProjectSummary, 'lastEventAt' | 'pairsToJudge'>> {
+async function badges(): Promise<
+  Omit<ProjectSummary, 'lastEventAt' | 'pairsToJudge' | 'candidates'>
+> {
   const landscape = await json<Landscape>(await t.asOwner(`${API}/landscape`));
   const chainRes = await t.asOwner(chainPath(P));
   const detail = chainRes.status === 404 ? null : await json<ValueChainDetail>(chainRes);
@@ -148,6 +156,7 @@ describe('GET /projects/{project}/summary', () => {
       openPlacements: 0,
       ask: 0,
       pairsToJudge: 0,
+      candidates: { state: 'complete', partnersPerEndpoint: 100 },
     });
   });
 

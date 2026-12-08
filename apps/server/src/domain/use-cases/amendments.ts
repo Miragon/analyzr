@@ -119,7 +119,7 @@ import { byNaturalKey, byRelation } from '../relation-state.ts';
 import { callTargets, trustByModel, type ModelTrust } from '../trust.ts';
 import { toModel, toRevision } from '../views.ts';
 import type { UseCaseDeps } from './deps.ts';
-import { CandidateCache, loadOpenQuestionInput } from './open-questions.ts';
+import { headVersion, loadOpenQuestionInput } from './open-questions.ts';
 import { recordDecision } from './review.ts';
 
 /** What the amendment use cases get injected. */
@@ -358,8 +358,6 @@ function acceptPartners(
 }
 
 export function amendmentUseCases(deps: AmendmentDeps) {
-  const candidateCache = new CandidateCache();
-
   /** Reads a live model's head, uploaded revision, amendments and the project's input; parses nothing. */
   async function loadBase(tx: Tx, project: ProjectRecord, model: ModelRecord): Promise<LoadedBase> {
     if (!model.headRevisionId) throw new DomainError('not-found', 'model not found');
@@ -378,7 +376,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       uploadedBytes,
       stored,
       live: liveAmendments(stored),
-      input: await loadOpenQuestionInput(tx, deps, project.id, candidateCache),
+      input: await loadOpenQuestionInput(tx, deps, project.id),
     };
   }
 
@@ -485,9 +483,11 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       (await derivedCallRulesFor(tx, actor, project)) ?? undefined,
     );
     acceptPartners(relations, l.model.key, candidates);
+    // The new head is a landscape version of its own (owner decision 36), its pass computed once.
+    const pass = await deps.analysis.candidatePass(afterFacts, headVersion(afterFacts, after));
     const pairs = pairsToJudge({
       models: [l.model.key],
-      candidatesOf: (key) => deps.analysis.candidates(afterFacts, key),
+      candidatesOf: (key) => (pass.ok ? pass.pass.own(key) : []),
       relations: relations.values(),
       judged: currentPairs(judgements, after, procedure),
     });
@@ -496,6 +496,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       factsChange,
       pairsToRejudge: [...pairs.keys()].filter((key) => lost.has(key)).length,
       taskClaimed,
+      ...(pass.ok ? {} : { candidatesUnavailable: pass.reason }),
     };
   }
 

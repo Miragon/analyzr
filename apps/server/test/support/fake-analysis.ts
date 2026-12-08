@@ -17,12 +17,7 @@ import {
   type Amendment,
   type AmendmentOutcome,
 } from '@analyzr/bpmn-facts';
-import {
-  createPairAssessor,
-  generateCandidates,
-  indexCandidates,
-  projectCandidates,
-} from '@analyzr/relations';
+import { createPairAssessor } from '@analyzr/relations';
 import {
   formatRef,
   type DerivedRelation,
@@ -35,6 +30,7 @@ import {
   type ProjectFacts,
 } from '@analyzr/contracts';
 
+import { libraryAnalysis } from '../../src/analysis.ts';
 import type { AnalysisPort, Extracted } from '../../src/domain/ports.ts';
 
 export interface FakeElement {
@@ -493,14 +489,8 @@ export function fakeAnalysis(): AnalysisPort & { extractCalls: number } {
     factsVersion: 'test-1',
     factsHash: fakeFactsHash,
     runRules: fakeRules,
-    candidates: (projectFacts: ProjectFacts, focusModelKey?: string) =>
-      generateCandidates(projectFacts, focusModelKey),
-    candidateSource: (projectFacts: ProjectFacts) => {
-      const prepared = indexCandidates(projectFacts);
-      return (focusModelKey: string) =>
-        generateCandidates(projectFacts, focusModelKey, undefined, prepared);
-    },
-    projectCandidates: (projectFacts: ProjectFacts) => projectCandidates(projectFacts),
+    candidatePass: (projectFacts: ProjectFacts, version: string | null) =>
+      libraryAnalysis.candidatePass(projectFacts, version),
     pairAssessor: (projectFacts: ProjectFacts) => createPairAssessor(projectFacts),
     readAmendable(xml: Uint8Array, _modelKey: string) {
       try {

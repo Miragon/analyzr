@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { CandidatesUnavailable } from '../candidates.ts';
 import { MessageFlowInfo, Fact, ProcessInfo } from '../facts.ts';
 import { Finding } from '../findings.ts';
 import { AutoAcceptRuleId, ModelId, ProjectId, RevisionId } from '../ids.ts';
@@ -621,6 +622,10 @@ export const ImpactRelationsTasks = z
     rejudged: impactList(ImpactRelation).meta({
       description:
         'Of those pairs, the ones whose current agent judgement the write makes non-current (judged again), sorted by type, from and to.',
+    }),
+    candidatesUnavailable: CandidatesUnavailable.optional().meta({
+      description:
+        'Why the candidate pass of the landscape after the write is unavailable (owner decision 36): then `pairs` and `rejudged` count the relations’ pairs only. Left out when the pass is there or no task is queued.',
     }),
   })
   .meta({

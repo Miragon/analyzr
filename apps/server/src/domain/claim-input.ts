@@ -5,6 +5,7 @@
  * corpus model.
  */
 import {
+  type ClaimBounds,
   CLAIM_DOC_CHARS,
   CLAIM_INPUT_FORMAT,
   CLAIM_REASON_CHARS,
@@ -64,6 +65,8 @@ export interface ClaimInputSource {
   skip?: readonly ClaimSkip[];
   /** The claiming principal (`mine` on its own judgements). */
   claimant?: PrincipalId;
+  /** What bounds left out (owner decision 36); listed only where it is not empty. */
+  bounds?: ClaimBounds;
 }
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -278,6 +281,9 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
     ...(judged.length > 0 ? { judged } : {}),
     ...(skip.length > 0 ? { skip } : {}),
     ...(findings.length > 0 ? { findings } : {}),
+    ...(src.bounds !== undefined && Object.keys(src.bounds).length > 0
+      ? { bounds: src.bounds }
+      : {}),
   };
 }
 

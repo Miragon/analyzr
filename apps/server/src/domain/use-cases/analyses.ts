@@ -9,6 +9,7 @@
 import {
   LEASE_MINUTES,
   MAX_ATTEMPTS,
+  type CandidatePassState,
   MAX_SUBMISSION_BYTES,
   MAX_UNCOVERED_PAIRS,
   VALUE_CHAIN_KEY,
@@ -69,6 +70,7 @@ import { jsonBytes, storablePayload } from '../payload.ts';
 import { effectiveScopes, evaluate, policy } from '../policy.ts';
 import type {
   AssertionRecord,
+  CandidatePassOutcome,
   ChainTaskDetail,
   ModelTaskDetail,
   NoLinkRecord,
@@ -94,6 +96,7 @@ import {
 import { loadChainState } from '../value-chain/chain-state.ts';
 import { toAnalysisTask } from '../views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
+import { headVersion, warmCandidatePass } from './open-questions.ts';
 import { renderPlacementClaim, submitPlacementAnalysis } from './placement-tasks.ts';
 
 const MINUTE = 60_000;
@@ -200,18 +203,68 @@ function taskSubject(task: TaskDetail): { subjectRef: string; payload: Record<st
 /**
  * `compatible` candidates a claim input lists at most (owner decision 36):
  * nobody's assignment, only the search space for missing partners, so beyond
- * this the lowest-ranked are left out. The candidates of every other basis
- * stay complete (the assignment, judged, skipped and settled pairs). The
- * largest claim on `nordwind-handel` lists 251 candidates of all bases.
+ * this the lowest-ranked of each endpoint are left out. The candidates of
+ * every other basis stay complete (the assignment, judged, skipped and
+ * settled pairs). The largest claim on `nordwind-handel` lists 251
+ * candidates of all bases.
  */
 export const CLAIM_COMPATIBLE_CANDIDATES = 1000;
 
-/** The candidates in their order, the `compatible` ones after the first {@link CLAIM_COMPATIBLE_CANDIDATES} left out. */
-export function boundCompatible<T extends { basis: string }>(candidates: readonly T[]): T[] {
-  let compatible = 0;
-  return candidates.filter(
-    (c) => c.basis !== 'compatible' || ++compatible <= CLAIM_COMPATIBLE_CANDIDATES,
-  );
+/**
+ * The candidates in their order, of the `compatible` ones at most
+ * {@link CLAIM_COMPATIBLE_CANDIDATES} (owner decision 36, „Alle beheben“):
+ * shared out over the model's endpoints, a quota each, the best of each
+ * first (round by round, each endpoint with compatible candidates left gets
+ * its next best, endpoints by ref), so one endpoint with many partners does
+ * not crowd out the others. `omitted`: how many were left out.
+ *
+ * @param modelKey the claimed model: a pair's endpoint in it (its `from`
+ *   where both are) is the one whose quota the pair takes
+ */
+export function boundCompatible<T extends { basis: string; from: string; to: string }>(
+  candidates: readonly T[],
+  modelKey: string,
+): { candidates: T[]; omitted: number } {
+  const compatible = candidates.filter((c) => c.basis === 'compatible');
+  if (compatible.length <= CLAIM_COMPATIBLE_CANDIDATES) {
+    return { candidates: [...candidates], omitted: 0 };
+  }
+  const byEndpoint = new Map<string, T[]>();
+  for (const c of compatible) {
+    const own = modelOf(c.from) === modelKey ? c.from : c.to;
+    const list = byEndpoint.get(own);
+    if (list === undefined) byEndpoint.set(own, [c]);
+    else list.push(c);
+  }
+  const queues = [...byEndpoint]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, list]) => list);
+  const kept = new Set<T>();
+  for (let round = 0; kept.size < CLAIM_COMPATIBLE_CANDIDATES; round++) {
+    let any = false;
+    for (const list of queues) {
+      const next = list[round];
+      if (next === undefined) continue;
+      any = true;
+      kept.add(next);
+      if (kept.size === CLAIM_COMPATIBLE_CANDIDATES) break;
+    }
+    if (!any) break;
+  }
+  return {
+    candidates: candidates.filter((c) => c.basis !== 'compatible' || kept.has(c)),
+    omitted: compatible.length - kept.size,
+  };
+}
+
+/** `ClaimBounds.candidates` of one model: the pass as its endpoints saw it. */
+function modelPassState(pass: CandidatePassOutcome, modelKey: string): CandidatePassState {
+  if (!pass.ok) return { state: 'unavailable', reason: pass.reason };
+  const { partnersPerEndpoint, byModel } = pass.pass.bounds;
+  const left = byModel.get(modelKey);
+  return left === undefined
+    ? { state: 'complete', partnersPerEndpoint }
+    : { state: 'bounded', partnersPerEndpoint, models: 1, ...left };
 }
 
 /** Normalizes `kinds` of the pending query (one value or a list). */
@@ -272,11 +325,12 @@ async function renderClaims(
         if (t.subjectKind === 'model') open.set(t.modelKey, t);
       }
     }
-    // The landscape indexed once for the claimed models and their partners (the same
-    // candidates as one call each).
-    let source: ((modelKey: string) => Candidate[]) | undefined;
-    const around = (modelKey: string) =>
-      (source ??= deps.analysis.candidateSource(projectFacts))(modelKey);
+    // The landscape's candidate pass, once per version (owner decision 36): computed before
+    // this transaction by `warmCandidatePass` unless a write moved the head meanwhile. Without
+    // it the claims list no candidates and say why.
+    const pass = await deps.analysis.candidatePass(projectFacts, headVersion(projectFacts, heads));
+    const around = (modelKey: string): readonly Candidate[] =>
+      pass.ok ? pass.pass.around(modelKey) : [];
     // What a partner's claim would assign (rule 2 stays symmetric).
     const partnerCandidates = new Map<string, ReadonlySet<string>>();
     const candidatesOf = (modelKey: string) => {
@@ -340,10 +394,19 @@ async function renderClaims(
       // so `candidates` holds what is left to judge (the assignment, the `compatible`
       // search space, bounded, and settled pairs) and a late claim stays small.
       const listed = new Set([...plan.judged, ...plan.skip].map(pairKey));
+      const bounded = boundCompatible(
+        candidates.filter((c) => !listed.has(pairKey(c))),
+        task.modelKey,
+      );
+      const passState = modelPassState(pass, task.modelKey);
       const input = renderClaimInput({
         model,
         projectFacts,
-        candidates: boundCompatible(candidates.filter((c) => !listed.has(pairKey(c)))),
+        candidates: bounded.candidates,
+        bounds: {
+          ...(passState.state === 'complete' ? {} : { candidates: passState }),
+          ...(bounded.omitted > 0 ? { compatibleOmitted: bounded.omitted } : {}),
+        },
         relations: relations.filter((r) => touches(r, task.modelKey)),
         histories,
         findings,
@@ -509,6 +572,22 @@ export function analysisUseCases(deps: UseCaseDeps) {
     async claimAnalyses(actor: Actor, body: ClaimAnalysisBody): Promise<ClaimResult> {
       const now = deps.clock.now();
       const leaseUntil = new Date(now.getTime() + LEASE_MINUTES * MINUTE);
+      // The candidate passes of the projects with a relations task to claim, before the
+      // claim's transaction locks them (owner decision 36): a pass not computed yet may take
+      // minutes in its worker.
+      if (body.kinds.includes('relations')) {
+        const waiting = await deps.store.read(async (tx) => {
+          const projects = await eligibleProjects(tx, actor, body.projectId);
+          const counts = await tx.tasks.countClaimable(
+            projects.map((p) => p.id),
+            now,
+            MAX_ATTEMPTS,
+            ['relations'],
+          );
+          return projects.filter((p) => (counts.get(p.id) ?? 0) > 0).map((p) => p.id);
+        });
+        for (const projectId of waiting) await warmCandidatePass(deps, projectId);
+      }
       const outcome = await deps.store.write(async (tx) => {
         const projects = await eligibleProjects(tx, actor, body.projectId);
         if (projects.length === 0) return { items: [] };

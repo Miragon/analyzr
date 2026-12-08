@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CandidateBasis } from '../candidates.ts';
+import { CandidateBasis, CandidatePassState } from '../candidates.ts';
 import { EventDef, FactKind, FactScope } from '../facts.ts';
 import { Finding } from '../findings.ts';
 import {
@@ -375,6 +375,24 @@ export const ClaimSkip = z
 export type ClaimSkip = z.infer<typeof ClaimSkip>;
 
 /**
+ * What bounds left out of a claim input (owner decision 36): `candidates`,
+ * the landscape's candidate pass as the model's endpoints saw it (`bounded`:
+ * `endpoints` of the model were ranked against fewer partners than they are
+ * compatible with, `partners` partners in all; `unavailable`: why, and the
+ * input lists no candidates, so the assignment is the relations' pairs);
+ * `compatibleOmitted`, the `compatible` candidates left out beyond the
+ * input's 1,000 (shared out per endpoint of the model, the best of each
+ * first). Each member is left out when it left nothing out.
+ */
+export const ClaimBounds = z
+  .object({
+    candidates: CandidatePassState.optional(),
+    compatibleOmitted: z.number().int().min(1).optional(),
+  })
+  .meta({ id: 'ClaimBounds', description: 'What bounds left out of a claim input.' });
+export type ClaimBounds = z.infer<typeof ClaimBounds>;
+
+/**
  * The input of a claimed `relations` task (CONCEPT §3), rendered compactly
  * (`analyzr-claim/1`; on the eval corpus at most 82 KB, mean 41–49 KB, measured
  * for every model of both scored landscapes by the server's
@@ -416,8 +434,11 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
  *   refs; a `name-fan-out` with the model's own refs only, its detail
  *   counting every end (owner decision 35); left out when there are none.
  *
- * `partnerProcesses`, `judged`, `skip` and `findings` came later in
- * `analyzr-claim/1`, so they are optional. The XML comes only through
+ * - `bounds`: what bounds left out ({@link ClaimBounds}); left out when
+ *   nothing was.
+ *
+ * `partnerProcesses`, `judged`, `skip`, `findings` and `bounds` came later
+ * in `analyzr-claim/1`, so they are optional. The XML comes only through
  * `get_model_xml`.
  */
 export const ClaimInput = z
@@ -449,6 +470,8 @@ export const ClaimInput = z
     skip: z.array(ClaimSkip).optional(),
     /** Findings of the project with a ref in the model (unresolved or dynamic calls, dangling throws, …). */
     findings: z.array(Finding).optional(),
+    /** What bounds left out of this input (owner decision 36); left out when nothing was. */
+    bounds: ClaimBounds.optional(),
   })
   .meta({ id: 'ClaimInput', description: 'Input of a claimed relations task (compact).' });
 export type ClaimInput = z.infer<typeof ClaimInput>;

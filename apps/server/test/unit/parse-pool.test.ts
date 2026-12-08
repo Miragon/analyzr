@@ -62,7 +62,7 @@ afterEach(async () => {
 });
 
 /** A task for the stub: its model key says what it does, no bytes. */
-const task = (what: string): ParseTask => ({
+const task = (what: string): Extract<ParseTask, { op: 'extract' }> => ({
   op: 'extract',
   xml: new Uint8Array(),
   modelKey: `t/${what}`,
