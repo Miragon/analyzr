@@ -4630,43 +4630,82 @@ beyond 100 the first 19 and the `too-many-warnings` entry) and `warningCount` (�
 without warnings; they are not stored). It parses with
 bpmn-moddle plus the camunda (C7) or the zeebe (C8) extension, chosen from
 `modeler:executionPlatform` or the declared namespace (the two extensions cannot be loaded
-together). extractFacts runs on the server's event loop, so it bounds what bpmn-moddle's reader
-(moddle-xml with saxen) may spend on one document, each part to about a second: measured before
-parsing by one linear pass that follows saxen's tokenizer (`markup-warnings.ts`, `not-xml`), or
-counted while parsing (`moddle.ts`). It follows saxen 11.2.0 and moddle-xml 12.3.1
-(`FOLLOWED_READER`); only bpmn-moddle is pinned, and `hostile.test.ts` fails on another release
-of either and runs its tables through the installed reader.
+together). bpmn-moddle's reader (moddle-xml with saxen) can be made to spend minutes and
+gigabytes on a few MiB, and it is synchronous. The server bounds it from outside, the library what
+it can cheaply from inside (owner decisions 2026-12-07 and 2026-12-08, „Worker jetzt, Vorprüfung
+abspecken“):
 
-- **Located warnings.** The reader locates every warning by matching every line break from the
-  start of the document (280 ms per warning at the end of 5 MiB of line feeds), so a document may
-  give only as many as fit into one budget of 2^24 line breaks matched, about 0.9 s
-  (`locate-budget.ts`: 3 in 5 MiB of line feeds, about 300 in 5 MiB without one, thousands in a
-  model of a few hundred KiB): malformed attributes and text outside the root element are counted
-  before parsing (`not-xml`), elements, texts and ids moddle-xml cannot read while parsing, where
-  the reader stops locating them once over the budget (`not-bpmn`; a document that fails to parse
-  stays `not-xml`).
-- **Quoted start tags.** Every warning about an attribute quotes its start tag, up to the first
-  space or whole without one (320 duplicate attributes in a 5 MiB tag without a space took 2 to 4
-  minutes and 3.7 GiB): a document's warnings may quote 2^20 characters in all (`QUOTE_BUDGET`),
-  and extractFacts reads only the messages of the warnings it reports, the first 100.
-- **Namespace copies.** saxen copies every namespace in scope for the first start tag after a
-  change (225,000 declarations on the root and 100 elements declaring one each took 79 to 140 s):
-  at most 1,000 declarations in scope at once (`MAX_NAMESPACES_IN_SCOPE`) and 2^21 entries copied
-  per document (`NAMESPACE_COPY_BUDGET`, about 0.9 s). Bizagi Modeler declares namespaces on most
-  elements: about 19 entries per element, 0.9 million at 50,000 elements.
+- **Parse pool** (`apps/server/src/parse/`). Every parse of an untrusted document in the server
+  runs in a worker thread: `poolAnalysis` binds `AnalysisPort.extract`, `readAmendable` and
+  `amend`, so uploads, imports and their dry runs, amendments, every re-derivation of a head and
+  the change list's export go through it. At most 4 workers (one CPU left to the event loop), one
+  task each at a time, the rest queued. A task past 10 s is ended (`worker.terminate()`; the next
+  task gets a new worker), a worker past 512 MB of heap is ended by V8 (`resourceLimits`,
+  `ERR_WORKER_OUT_OF_MEMORY`): 422 `bpmn-invalid` with reason `too-complex`. A request may parse
+  for 60 s in all (`parse/budget.ts`, an `AsyncLocalStorage` the HTTP layer opens per request; a
+  task gets what is left, the wait for a worker is not counted): past it `budget-exhausted`. Work
+  outside a request (the demo's seed) has the task limits only. An idle worker ends after 60 s and
+  keeps the process alive only while busy. The CLI uploads to the server; the eval tools, the
+  integrate plugin's scripts and the tests read files of the repository or the user's own export
+  in-process (`libraryAnalysis`, `extractFacts`).
+- **Calibration** (Node 24 on 12 cores; `apps/server/src/parse/pool.ts` `PARSE_LIMITS`). A model
+  as a modeler exports it, as large as the file limits allow (one process with service tasks, user
+  tasks and message events, documentation, extension elements, a lane and the diagram; 50,000 XML
+  elements, 3.5 MB; C7 and C8), takes 0.7 s and 59 MB of heap to extract, 0.9 s to read for
+  amendments and 1.6 s and 96 MB to amend; OMNITRACKER's export at 2,380 tasks 0.4 s and 43 MB;
+  the largest MIWG file (ADONIS B.2.0, 0.9 MB) 29 MB; no MIWG or corpus file more than 0.06 s. The
+  time limit is 6 times the slowest task, the heap limit 5 times the largest, for a slower machine;
+  the request's budget is 6 time limits: a PUT of the largest model with live amendments parses
+  for 3.3 s, an import of 25 MiB of such models would for about 23 s. The young generation (32 MB)
+  does not change the speed between 8 and 64 MB. Documents no tool writes that the library still
+  accepts stay within the limits too: 588,000 attributes on one element 2.5 s and 188 MB, a
+  million unknown attributes on 19,000 tasks 1.9 s and 220 MB.
+- **Refused before parsing** (`markup-warnings.ts`, `not-xml`): only what no export writes,
+  measured by one linear pass that follows saxen's tokenizer. It follows saxen 11.2.0 and
+  moddle-xml 12.3.1 (`FOLLOWED_READER`); only bpmn-moddle is pinned, and `hostile.test.ts` fails
+  on another release of either and runs its tables through the installed reader.
+  - *Quoted start tags.* Every warning about an attribute quotes its start tag, up to the first
+    space or whole without one (320 duplicate attributes in a 5 MiB tag without a space took 2 to
+    4 minutes and 3.7 GiB): a document's warnings may quote 2^20 characters in all
+    (`QUOTE_BUDGET`), and extractFacts reads only the messages of the warnings it reports, the
+    first 100.
+  - *Namespace copies.* saxen copies every namespace in scope for the first start tag after a
+    change (225,000 declarations on the root and 100 elements declaring one each took 79 to
+    140 s): at most 1,000 declarations in scope at once (`MAX_NAMESPACES_IN_SCOPE`) and 2^21
+    entries copied per document (`NAMESPACE_COPY_BUDGET`, about 0.9 s). Bizagi Modeler declares
+    namespaces on most elements: about 19 entries per element, 0.9 million at 50,000 elements.
+  - *A declaration `xmlns:` without a prefix.* saxen takes it for a declaration of the empty
+    prefix, which it treats as unbound, so it was never counted (49,000 of them took 30 s); no
+    export writes it, and XML namespaces forbid it.
+- **Counted or skipped while parsing** (`moddle.ts`). References listed in an attribute (a
+  reference list such as `flowNodeRef`, `incoming` or `outgoing` written as an attribute, which
+  moddle-xml splits at every space) count as elements: every space in an attribute named as a
+  many-valued reference property of the loaded packages adds one to the XML elements, and
+  past `maxElements` (50,000) the document is refused as `too-many-elements` before moddle-xml
+  splits them (its `resolveReferences` is quadratic: 320,000 references took 14 s, 5 MiB of
+  spaces 1.6 GB). Elements, texts and ids moddle-xml cannot read are warned about without line and
+  column, their content skipped: moddle-xml located each by matching every line break from the
+  start of the document (280 ms per warning at the end of 5 MiB of line feeds; OMNITRACKER's
+  export at 2,380 tasks took 4.8 s).
+- **Read once** (`extract.ts`). What many elements reference (a message's or signal's name and
+  key, a message's Zeebe subscription, a data store's name) is read once per referenced element
+  (a `WeakMap`), not per referencing element (1,000 receive tasks of one message whose name fills
+  the 5 MiB took 19 s, 24,000 receive tasks of one message with 25,900 extension values
+  2.3 minutes).
 
-No real export comes near them: the 1,008 BPMN files of 37 tool versions in the BPMN MIWG test
-suite, the corpus and every fixture read exactly as before. Known limits the bound does not close:
+No real export comes near the limits: the 1,010 BPMN files of the BPMN MIWG test suite (37 tool
+versions and the reference models), the corpus, every fixture and OMNITRACKER-style exports of 540,
+1,600 and 2,380 tasks read as before, except that warnings about elements bpmn-moddle cannot read
+no longer name a line and column. Known limits:
 
-- It holds per `extractFacts` call, and its parts add up (about 2 s for a document at the located
-  and the namespace budget at once). A request can call it more than once: a PUT with an active
-  amendment parses up to 4 times, an import of 50 files 50 times (in the worst case about 2 s
-  each).
-- Work the reader does per attribute or reference is not counted: 487,000 attributes on one
-  element take about 2.5 s, 50,000 unresolved `flowNodeRef`s about 2 s (moddle-xml's
-  `resolveReferences` is quadratic).
-- The structural answer is to run the extraction in a worker thread (owner decision 2026-12-07,
-  a step of its own).
+- The heap limit holds per worker: 4 workers under attack can hold 4 × 512 MB at once, plus their
+  young generation and code.
+- The time limit and the budget count wall-clock time: a machine much slower than the calibration
+  or busy with other work refuses the largest real models sooner (`too-complex`).
+- The change list's export reads every amended model's stored bytes on every GET; past the
+  request's budget it names a shared message's readers less precisely, as for bytes refused later.
+- A process outside the server (CLI, eval tools, plugin scripts) has only the library's own
+  bounds: trusted files only.
 
 The server answers 422 `bpmn-invalid` (not 500) where a stored model's bytes are refused that way
 later; the change list then leaves out the other readers of a shared message in that model.

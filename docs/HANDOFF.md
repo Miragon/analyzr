@@ -1125,6 +1125,18 @@ and code are in English.
     holdout's ground truth stays in the public repository and its history, so this serves the
     hygiene of whoever reads the reports, not secrecy; a truly unseen holdout would need a new
     landscape outside the public repository (not planned).
+34. **A hard bound on parsing BPMN** (2026-12-07 and 2026-12-08, on the branch
+    `dominikhorn93/moddle-warning-budget`, after reviews found documents of a few MiB on which
+    bpmn-moddle's reader spends minutes or gigabytes). On 2026-12-07 the owner had the branch bound
+    the reader from inside `@analyzr/bpmn-facts` and moved running it in a worker thread to a step
+    of its own. On 2026-12-08, after a review found that bound bypassed in several ways and
+    refusing real exports (OMNITRACKER's at 540 tasks), the owner decided **„Worker jetzt,
+    Vorprüfung abspecken“**: the server parses every untrusted BPMN in a worker thread with a fixed
+    time and memory limit per file and a budget per request, a document past one is refused 422
+    `bpmn-invalid` (`too-complex`, `budget-exhausted`); of the library's pre-pass only what never
+    refuses a real export stays (the budget of warnings it would locate goes); cheap fixes go into
+    `extract.ts`; then a blind check, then the PR. Limits, calibration and what stays open:
+    DEVELOPMENT.md "Facts".
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
