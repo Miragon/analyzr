@@ -9,7 +9,9 @@
 // tasks are claimed in: every candidate is listed. Ids are fixed
 // placeholders of the real length. The server's unit test
 // `claim-estimate.test.ts` requires the same input from `renderClaimInput`
-// for every model of nordwind-handel, so the two cannot drift apart.
+// for every model of nordwind-handel and of a small landscape whose
+// `name-fan-out` spans three models (each claim with its own refs only), so
+// the two cannot drift apart.
 import {
   CLAIM_DOC_CHARS,
   CLAIM_INPUT_FORMAT,
