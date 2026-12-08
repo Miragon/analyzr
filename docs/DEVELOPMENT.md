@@ -76,7 +76,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `packages/contracts`: schemas, types, REST route configs, OpenAPI 3.1 | working |
 | `packages/client`: hey-api client generated from the contracts | working |
 | `packages/bpmn-facts`: `extractFacts` (C7 and C8, CONCEPT §2), `assertSafeXml` (DOCTYPE/ENTITY, UTF-8, 5 MB), 50k-element limit, `factFingerprint`, `factsHash`, `normalizeKey`; since M6 S5c-2 `applyAmendments` and `readAmendable` (byte-preserving splices of model amendments, checked by extracting again, [Conventions](#conventions)) | working; tested per construct, against hostile XML and on every eval/corpus model (the amendments on every Modeler-written dev corpus model, holdout excluded) |
-| `packages/relations`: `runRules` (rule tier + findings, German details since M4 S4; since owner decision 35 at most `KEY_PAIRS_PER_NAME` = 100 pairs per shared name and `KEY_PAIRS_TOTAL` = 10,000 in all, `pairLimit`, a name above it gives the finding `name-fan-out` instead), `generateCandidates` (key, lexical, compatible; both directions; since M6 S2b's follow-up step 1 an optional prepared `indexCandidates` for many focus models over one landscape, the same candidates; since step 3b `projectCandidates`, the whole-project candidates and from the same pass each focus model's own of a basis other than `compatible`, for the summary's pairs to judge), `labelBaseline` (`baseline-label/1`, plain label matching), endpoint semantics, DE/EN text similarity; for M4 `derivePlacementRules` (the rule tier's key placements, bounded per name the same way since owner decision 35), `baselinePrefix` (`baseline-prefix/1`), `sharesNameStem`, `quoteDe` | working; unit-tested, gated by `eval:candidates` and `eval:placements` |
+| `packages/relations`: `runRules` (rule tier + findings, German details since M4 S4; since owner decision 35 at most `KEY_PAIRS_PER_NAME` = 100 pairs per shared name and `KEY_PAIRS_TOTAL` = 10,000 in all, `capNames`: a name above the first, or one of the names with the most pairs past the second, gives the finding `name-fan-out` instead), `generateCandidates` (key, lexical, compatible; both directions; since M6 S2b's follow-up step 1 an optional prepared `indexCandidates` for many focus models over one landscape, the same candidates; since step 3b `projectCandidates`, the whole-project candidates and from the same pass each focus model's own of a basis other than `compatible`, for the summary's pairs to judge), `labelBaseline` (`baseline-label/1`, plain label matching), endpoint semantics, DE/EN text similarity; for M4 `derivePlacementRules` (the rule tier's key placements, bounded per name the same way since owner decision 35), `baselinePrefix` (`baseline-prefix/1`), `sharesNameStem`, `quoteDe` | working; unit-tested, gated by `eval:candidates` and `eval:placements` |
 | `apps/server`: full CONCEPT §2 schema, domain use cases with `policy.require`, ingest/import/delete as one transaction (facts, rule tier, assertions, endpoint state, analysis tasks, events) with the real `@analyzr/bpmn-facts` and `@analyzr/relations`, every REST route of the contracts, local mode (Host/Origin guard, owner session cookie, owner key for the CLI, agent tokens), MCP `/mcp` with the eight read tools, the built web UI at `/` | working; importing `nordwind-handel` and `stadtwerke-auental` reproduces the rule relations and findings of `eval:candidates` exactly (integration test); MCP contract test with the SDK client |
 | `packages/procedures`: the procedures `analyzr-relations@0.2.0` (`relations.md`, status `released`, M3; judge each pair once) and `analyzr-placements@0.1.0` (`placements.md`, `released`, `kind: placement`, M4 S5), the loader for MCP `get_procedure`, the wrappers for the MCP prompts `work_pipeline` and `place_processes` and the Claude Code skills (`renderPipelineWrapper`, `renderAdHocWrapper`, `renderSkill`, `pnpm --filter @analyzr/procedures generate`), the `draft_value_chain` prompt text (`prompts/`) ([below](#the-relations-procedure-m3), [placements](#the-placement-pipeline-and-analyzr-placements-m4-s5)) | working; unit tests (frontmatter, wrappers, the guard against skill expansion), the drift test of the generated skill and plugin version, a sha256 guard that keeps a released version's skill from changing, and a server test that keeps the procedure's limits, invalid reasons (relations and no-links), tool names and tool arguments in line with the contracts and the MCP tools; three LLM dev runs of `0.1.0` on `nordwind-handel` (Sonnet 5.5: precision 100 %, recall 78.6 %, 0 must_not_link; [M3](#m3-2026-10-08)) |
 | `plugins/analyzr`: Claude Code plugin `analyzr` (0.3.0, its own version since S5) with the generated skills `/analyzr:relations [project] [max-tasks]` and `/analyzr:placements [project] [max-tasks]` and no MCP server; `.claude-plugin/marketplace.json`: the repository as marketplace `analyzr` (`claude plugin install analyzr@analyzr`) | working; `claude plugin validate --strict` passes for both manifests (Claude Code 2.1.295 for 0.3.0); drift tests and the per-release sha256 table in `@analyzr/procedures`; not yet run with a model |
@@ -1105,7 +1105,10 @@ fingerprints; nothing is recorded; a pipeline proposal under a human hold is the
 the agent's judgement on the held pair, recorded as `applied` unless it repeats its own on the same
 basis, `duplicate`, while the hold stays in force) or `reopened` (recorded, and a rejection becomes
 `proposed` because an endpoint changed). The server computes the tier (`createPairAssessor` of
-`@analyzr/relations`: `key`, `lexical`, `semantic`); `source_kind`, principal and client come from the
+`@analyzr/relations`: `key`, `lexical`, `semantic`; a call's rule tier judged on the pair itself,
+`callPairTier`, so it stays `key` for a file stem match, `lexical` for a process name match, whether
+or not the rule tier proposes the pair under owner decision 35's bounds); `source_kind`, principal
+and client come from the
 credential, procedure and LLM model are only declared; a recorded pipeline proposal stores its
 basis (`relation_assertion.from_hash`, `to_hash`, [judge each pair once](#judge-each-pair-once)).
 
@@ -4904,12 +4907,17 @@ name above `KEY_PAIRS_PER_NAME` (100) gives no pair and one `name-fan-out` findi
 end with a partner by that name (senders and receivers, callers and targeted processes), its
 German detail naming the message, signal or call target, the counts and the bound; those ends
 count as linked, so none is `dangling-throw` or `unmatched-catch`, while a duplicated id keeps
-its `duplicate-process-id` and an unresolved call its `unresolved-call`. `pairLimit` lowers the
-bound per name for the whole landscape when the names within it would give more than
-`KEY_PAIRS_TOTAL` (10,000): to the largest count whose names, with all names of fewer pairs,
-still fit (names of one count fare alike, 0 when even the smallest do not fit), and the finding's
-detail says so. `derivePlacementRules` bounds step names × processes of one name the same way
-(no finding; the steps and processes stay unplaced, a link is never bounded). So `runRules` makes
+its `duplicate-process-id` and an unresolved call its `unresolved-call`. When the names within the
+bound per name would give more than `KEY_PAIRS_TOTAL` (10,000), `capNames` caps the names with the
+most pairs, one at a time, ties in code point order of the group's key (its kind, `call-id`,
+`call-target`, `message` or `signal`, then `:` and its matching form), until the rest fit („Größte
+Namen zuerst“, 2026-12-08), and their findings' detail says so: one pair more costs at most one
+name's pairs and may bring back at most one name, and the caps depend only on the names and their
+counts. `derivePlacementRules` bounds step names × processes of one name the same way, ties by the
+step name (no finding; the steps and processes stay unplaced, a link is never bounded). `runRules`,
+`rulesFromIndex` and `derivePlacementRules` take the bounds as an optional last argument
+(`PairBounds`, default `PAIR_BOUNDS`) so tests can use small ones or `Infinity`; the server and the
+eval pass none. So `runRules` makes
 at most 10,000 proposals by name plus one accepted call per call activity, in time linear in the
 facts; `keyPairs` still returns every pair, for callers that want them on landscapes they trust
 (the tests). The corpus stays far below: the most message or signal pairs of one name are 3 in
@@ -10010,7 +10018,9 @@ transaction, so one 400 KB model with 2,000 throws and 2,000 catches of one mess
    and 22 ms (124 to 153 MB). The branch's largest event-loop delay in the PUT of n = 2,000 is
    0.47 s, the parse on the main thread. Its dry run (`?dryRun=true`) takes 15.3 s and holds the
    event loop 15.2 s: the candidates of item 1.
-4. **Tests.** `packages/relations/test/fan-out.test.ts` (16): `pairLimit`; a name of exactly 100
+4. **Tests** (as first delivered; the review follow-up below replaced `pairLimit`, the landscape
+   bound's test and the random test). `packages/relations/test/fan-out.test.ts` (16):
+   `pairLimit`; a name of exactly 100
    pairs kept, of 101 a finding with its refs and German detail; 2,000 × 2,000 counted in German
    notation; no end of a capped name dangling or unmatched, one without partner still; the exact
    count (pairs in one process and those a message flow joins left out: 121 naive, 91 kept);
@@ -10041,3 +10051,116 @@ procedure `analyzr-relations@0.2.0` lists the finding kinds of the claim input w
 `name-fan-out` (a released text, so a later version names it); `name-fan-out` raises no open
 question, and placements above the bound give no value chain finding ([HANDOFF.md](HANDOFF.md)
 §8). The parse still runs on the main thread here (the parse pool is on its own branch).
+
+#### Review follow-up (2026-12-08)
+
+An independent review of the branch at `53bf4d6` (its own scripts against servers of its own)
+found four problems; the owner chose „Größte Namen zuerst“ and „4 und 5 fixen, 3 dokumentieren“
+([HANDOFF.md](HANDOFF.md) §4 decision 35). Same machine, under heavy load from other work (load
+average about 50 on 12 cores, a third of it steal time), so wall times are inflated; event and
+row counts are exact.
+
+1. **The overall bound was a cliff („Größte Namen zuerst“).** `pairLimit` lowered the bound per
+   name for the whole landscape and treated every name of one count alike, so one pair more in a
+   full landscape capped all of them. `capNames` (`src/fan-out.ts`) replaces it in `runRules` and
+   `derivePlacementRules`: every name above `KEY_PAIRS_PER_NAME`; then, while the rest would give
+   more than `KEY_PAIRS_TOTAL`, the name with the most pairs, ties in code point order of the
+   name's key (kind, then matching form), one name at a time. The finding of a name capped by the
+   landscape says „Mit allen Namen hätte die Landschaft mehr als 10.000 solcher Paare; darum
+   schlagen die Regeln für die Namen mit den meisten Paaren keine vor, für diesen Namen auch
+   nicht; …“. One pair more or less changes at most one name kept and one capped (when a kept
+   name of c pairs grows past the bound per name, the c pairs it frees can bring back at most one
+   capped name, since each has at least c), and the caps depend only on the names and their
+   counts. The review's `e3-cliff.mjs` (one model of 100 names of 10 throws × 10 catches, then a
+   model with one pair of a new name, the same bytes again, an unrelated model, the pair
+   removed, added, removed), run on one PostgreSQL 17.11 in a compose project of its own against
+   a server of `53bf4d6` and one of this follow-up side by side:
+
+   | step | `53bf4d6`: relations | events | PUT (main-thread CPU) | follow-up: relations | events | PUT (CPU) |
+   |---|---|---|---|---|---|---|
+   | 10,000 pairs | 10,000 proposed | 10,003 | 16.5 s (6.1 s) | 10,000 proposed | 10,003 | 29.1 s (7.3 s) |
+   | one pair more | 1 proposed, 10,000 obsolete | 20,006 | 11.2 s (5.3 s) | 9,901 proposed, 100 obsolete | 10,106 | 1.5 s (0.5 s) |
+   | the same bytes, an unrelated model | unchanged | 20,008 | 0.3 s, 1.4 s | unchanged | 10,108 | 0.1 s, 3.6 s |
+   | the pair removed | 10,000 proposed, 1 obsolete | 30,012 | 13.3 s (5.2 s) | 10,000 proposed, 1 obsolete | 10,212 | 2.2 s (0.7 s) |
+   | added again | 1 proposed, 10,000 obsolete | 40,017 | 11.1 s (5.7 s) | 9,901 proposed, 100 obsolete | 10,317 | 2.0 s (0.5 s) |
+   | removed again | 10,000 proposed, 1 obsolete | 50,021 | 13.8 s (6.4 s) | 10,000 proposed, 1 obsolete | 10,421 | 2.9 s (0.7 s) |
+
+   The first PUT does the same work on both (its time is the load's). Placements
+   (`placement-cliff.ts`: 100 step names of 100 processes each, then one more name with one
+   process): 10,000 matches, then 1 on `53bf4d6`, 9,901 now.
+2. **The claim input („4 fixen“).** A claim carried a `name-fan-out` with every ref, other
+   models' included, against `analyzr-relations` §4 („a finding about a partner's call or name
+   appears only in the partner's task“). `renderClaimInput` (`claimFinding`) and the eval's
+   estimate (`eval/tools/src/claim-estimate.ts`, kept equal by `claim-estimate.test.ts`) now give
+   a `name-fan-out` only the model's own refs; its detail still counts every sender, receiver and
+   pair. Other kinds keep every ref (a `duplicate-process-id` names each copy). The released
+   procedure text needs no change (it promises no refs of other models); a later version should
+   name the kind and say this.
+3. **The agents' call tier („5 fixen“).** `createPairAssessor` took a call's tier from the rule
+   tier's relations, which a capped call target no longer has, so with 10 calls × 11 targets an
+   agent's proposal of a file stem match got `lexical` instead of `key` (`assess-tier.ts`:
+   `lexical` on `53bf4d6`, `key` now). `callPairTier` (`src/rules.ts`) judges the pair itself
+   with the rule tier's own matches (`rule` for the only process with the id, `key` for one of
+   several or a file stem match, `lexical` for a process name match), and the assessor no longer
+   runs the rule tier at all. On every candidate and rule pair of the three corpus landscapes
+   (3,805, the holdout's counted only) it answers exactly as `53bf4d6`'s assessor.
+4. **The upgrade („3 dokumentieren“)**: below.
+
+**Tests**, and whether they fail on `53bf4d6` (the new files copied onto its sources; the
+`capNames` tests with a stub, as it has no such function):
+`packages/relations/test/fan-out.test.ts` (22): `capNames` (4: the bounds; the largest first,
+ties by key, names without pairs never capped, a key twice refused; any order the same caps; 400
+random count vectors where one pair more changes at most one name kept and one capped), all four
+new on `53bf4d6`; past `KEY_PAIRS_TOTAL` for relations (100 names of 100 pairs all kept; one more
+pair caps N001 only, its 20 refs and the landscape's reason; 101 names cap N000; one more name of
+2 pairs caps N001 too) and for placements (10,000, then 9,901; smaller bounds), both fail there;
+an agent's call proposal above the bound (10 calls × 11 targets for a file stem, a process name
+and a duplicated id: `key`, `lexical`, `key`), fails there on the file stem; random landscapes of
+messages, signals (by `nameKey` in three spellings) and calls (duplicated ids, file stems,
+process names, unknown, dynamic and empty targets) over 2 to 5 models, compared by identity: the
+proposals are exactly every pair by a shared name (`keyPairs` and the call rule as it stood before
+the bound) less the pairs of the capped names, the caps those of the rule's wording computed
+apart, each capped name's finding naming every end of its pairs with its reason, the bounded run
+equal to the unbounded run (`Infinity`) less the capped names, every other end without partner
+and flow dangling or unmatched, order independent, and the assessor's tier of every rule pair the
+rule tier's; 60 rounds under small bounds (12 per name, 70 in all; each kind kept, capped by name
+and by the landscape at least once) and 4 at the real bounds (under and over 10,000), both fail
+there. The other 13 (among them the within-bound case of the call tier test) pass on both.
+`apps/server/test/unit/pipeline.test.ts`: a `name-fan-out` in a claim with the model's own refs
+only, other kinds with all (fails on `53bf4d6`).
+`apps/server/test/unit/placement-bound.test.ts`: the real `recomputeRulePlacements` writing into
+memory across the overall bound, 10,000 proposals, then each crossing 100 withdrawn and 1
+proposed or back (101 or 102 events), 10,405 events after four crossings (fails on `53bf4d6`:
+10,000 withdrawn).
+`apps/server/test/integration/name-fan-out.test.ts` (one more, real PostgreSQL): 100 names of 100
+pairs through PUT, one accepted pair of N000, then one pair of a new name: accepted 1, obsolete
+99, proposed 9,901, the finding with 20 refs and the landscape's reason; the same bytes write
+nothing; removed, added, removed: each crossing under 210 events (103 to 105 here) (fails on
+`53bf4d6`: 10,003 events).
+`apps/server/test/integration/batch-writes.test.ts` (4, real PostgreSQL): `events.appendMany`,
+`relations.insertMany` and `assertions.insertMany` of 2,500 rows (three chunks), dense seqs in
+order and `last_seq` moved by 2,500, every row as given; `relations.updateMany` of 2,500 patches
+in three interleaved groups of fields (nulls, JSON with quotes, an undefined field), each row
+once with version + 1, a patch without fields moving only the version, none writing nothing; an
+id twice refused before any write; an unknown id and another project's id in the second chunk
+refused with the whole transaction rolled back. These close test gaps and pass on `53bf4d6` too.
+
+Eval reports byte for byte unchanged; `runRules` and `projectCandidates` give the same output as
+`main` on the three corpus landscapes (compared by digest, the holdout's printed by none of its
+names).
+
+#### Upgrading across owner decision 35
+
+The bound takes effect at a project's next recompute, not at the upgrade: the migration
+(`0023_finding_name_fan_out.sql`) only widens a check, and nothing recomputes on start. So a project
+that holds mass proposals of one name (the old rule tier's n × m) keeps them, with their findings,
+until the first write that recomputes the project (an upload or import of changed bytes, a model
+deletion and the like; unchanged bytes recompute nothing), by any writer, an agent token with
+`analyzr:write` too. That write then makes the whole transition at once: every undecided rule
+proposal of a capped name is withdrawn (one `relation.withdrawn` event and one assertion each, the
+relations turn `obsolete`; human decisions stay), which for 10,000 of one name took the review
+14.0 s and 10,002 events in one write transaction (`e4-legacy.mjs`, a server of `53bf4d6` started on
+`main`'s data); later writes are as usual. Today no installation but the owner's local stacks holds
+data, and the public demo (owner decision 20) is seeded while its image is built, so none needs a
+step; an installation with real data and a hostile model would want to make that first write itself,
+at a quiet time, rather than leave it to whichever writer comes next.

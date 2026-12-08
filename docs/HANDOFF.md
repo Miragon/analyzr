@@ -1201,20 +1201,47 @@ and code are in English.
     name, owner decision 35"): `KEY_PAIRS_PER_NAME` = 100; the finding `name-fan-out` („Name zu
     oft verwendet“ in „Befunde“), whose ends are never `dangling-throw` or `unmatched-catch`; the
     same bound for calls to a duplicated id or matched by file stem or process name, and for
-    placements by step name; the overall bound `KEY_PAIRS_TOTAL` = 10,000 pairs per landscape;
+    placements by step name; the overall bound `KEY_PAIRS_TOTAL` = 10,000 pairs per landscape,
+    over which the names with the most pairs give theirs up first, one at a time (below);
     crossing the bound behaves like any recompute (upwards the undecided proposals turn obsolete,
     decisions stay; downwards they are proposed again); the recompute writes in multi-row
     statements. A PUT of the 2,000 × 2,000 file takes 1.5 s instead of running out of heap, one of
     100 × 100 0.4 s instead of 30 s. **Taken by the implementing agent (the owner may
     overrule):** (a) the overall bound lowers the bound per name for the whole landscape, to the
     largest count whose names still fit together (names of one count alike, possibly 0), instead
-    of cutting names in an arbitrary order; (b) calls and placements are bounded the same way,
-    placements without a finding of their own (their steps and processes stay unplaced, which the
-    value chain findings already list); (c) `name-fan-out` raises no open question (§8); (d)
+    of cutting names in an arbitrary order (overruled on 2026-12-08, below); (b) calls and
+    placements are bounded the same way, placements without a finding of their own (their steps
+    and processes stay unplaced, which the value chain findings already list); (c)
+    `name-fan-out` raises no open question (§8); (d)
     „Befunde“ shows 12 refs per finding, then „und n weitere“; (e) the contracts change rebuilds
     the integrate plugin's bundled CLI, so the plugin takes 0.1.8, the number S6 step 5's release
     was planned under („Nach dem Merge, mit 0.1.8“): whichever lands second takes the next version
-    (regenerate, bump, new hash in `RELEASES`).
+    (regenerate, bump, new hash in `RELEASES`); the owner settled it on 2026-12-08: version
+    numbers follow the merge order, the parse pool's branch merges first with 0.1.8, and this
+    branch is renumbered to 0.1.9 at its merge.
+    **Review and the owner's choices of 2026-12-08** („Größte Namen zuerst“; „4 und 5 fixen, 3
+    dokumentieren“): an independent review of the branch at `53bf4d6` measured, against a server
+    of its own: (1) the overall bound was a cliff. Lowering the bound per name for the whole
+    landscape treats all names of one count alike, so 100 names of 100 pairs (exactly 10,000)
+    plus one model with a single pair of a new name turned all 10,000 proposals `obsolete` (9.9 s,
+    10,003 events), removing the pair brought them back, and four such crossings left 50,021
+    events; placements fell from 10,000 matches to 1 the same way. The owner chose „Größte Namen
+    zuerst“: over the overall bound only the names with the most pairs give theirs up, one name at
+    a time in a fixed order (kind, then name key), until the rest fit, so one pair more costs at
+    most one name's pairs, and the result depends only on the models, never on history or order
+    (`capNames` replaces `pairLimit`, for relations and placements alike). The same measurement
+    after the change: one crossing writes 103 to 105 events, four leave 10,421 (2026-12-08,
+    DEVELOPMENT.md "Review follow-up"). The review's findings 4 and 5 are fixed: (4) a claim
+    carried a `name-fan-out` with every ref, other models' included, which contradicts
+    `analyzr-relations` §4 („a finding about a partner's … name appears only in the partner's
+    task“); a claim now names only the model's own refs, and the detail keeps the counts of all;
+    (5) an agent's proposal of a call matched by file stem got `lexical` instead of `key` once
+    its target name was above the bound (10 calls × 11 targets), because the assessor looked the
+    tier up among the rule tier's relations; it now judges the pair itself (`callPairTier`).
+    Finding 3 is documented only: after the upgrade a project keeps its old mass proposals until
+    its first write, and then any writer, an agent token too, triggers the bulk transition
+    (DEVELOPMENT.md "Upgrading across owner decision 35"); no installation but the owner's local
+    stacks exists, and the demo is seeded at build.
 37. **Timing tests that hold on a loaded machine** (2026-12-08; „Eigener kleiner PR“; 34 merged in
     PR #40, 35 and 36 on their branches): the gates of several agents at once put a load of 10 to 40 on the dev VM's
     12 cores, and tests that bounded the wall clock failed there while the code was linear (the
@@ -3287,15 +3314,19 @@ the owner. Two gaps stay open, each for a PR of its own, then later work:
 ### Bound on pairs by a shared name (owner decision 35, delivered 2026-12-08 on its branch)
 
 On `dominikhorn93/key-pair-cap`, not merged (§4 decision 35; DEVELOPMENT.md "Bound on pairs by a
-shared name, owner decision 35"). Next: the owner's review and merge (it shares HANDOFF's decision
-list and possibly the integrate plugin's version with the parse pool's branch, decision 34 there;
-whichever lands second resolves both by hand); then the three questions of §8 („Decision 35: …“).
-A follow-up the owner may want before large customer landscapes: the candidates
-(`generateCandidates`, `projectCandidates`) still score every compatible pair of a type, so a dry
-run, a claim or the open questions of one file of 2,000 throws and 2,000 catches hold the event
-loop for about 15 s; bounding or indexing that scoring changes `eval:candidates` and needs its own
-decision. A later version of `analyzr-relations` should name `name-fan-out` among the claim
-input's findings (0.2.0 is released and stays).
+shared name, owner decision 35"), with the review's follow-up of 2026-12-08 („Größte Namen zuerst“,
+the claim's own refs, the assessor's call tier; §4 decision 35). Next: the owner's merge (it shares
+HANDOFF's decision list and the integrate plugin's version with the parse pool's branch, decision
+34 there; the parse pool merges first with plugin 0.1.8, this branch is renumbered to 0.1.9 at its
+merge); then the two remaining questions of §8 („Decision 35: …“). After the merge a project keeps
+its old mass proposals until its first write (DEVELOPMENT.md "Upgrading across owner decision
+35"); only the owner's local stacks hold data, so nothing to do there but to know it. The
+candidates (`generateCandidates`, `projectCandidates`) still score every compatible pair of a
+type, so a dry run, a claim or the open questions of one file of 2,000 throws and 2,000 catches
+hold the event loop for about 15 s: bounding that scoring is being built on its own branch,
+`dominikhorn93/candidate-bounds`, by another agent (it changes `eval:candidates`). A later version
+of `analyzr-relations` should name `name-fan-out` among the claim input's findings and say that it
+carries only the model's own refs (0.2.0 is released and stays).
 
 ### Load-proof timing tests (owner decision 37)
 
@@ -3383,7 +3414,7 @@ Git/bpmiq.yml import, MCP App widget.
 | M6: calls from ad-hoc converters, later | No spec yields a `calledElement` in S3c, whatever its derivation: a call is rendered as a collapsed subprocess named after its target, with the loss `link-unresolved`, which the consultant links with „Verknüpfen mit …“ (M6 §3.9). M6 §3.9 meant to revisit this with S2c, which is delivered, so a rendered call would now be a 90 % proposal anyway. Should calls from ad-hoc converters whose target is a model of the same export, resolved by that model's tool id and never by a name, later be written as real calls: only as proposals (tier `key`, 0.9) that you accept in bulk? Recommendation: yes, as a later step once a sandbox AML or Visio export (M6 §10.4) shows how process interfaces and off-page links look; the renderer, not the converter's free text, resolves the target. Decision 30 left it open. | Decision 30 (Q2 of the S3c plan), M6 §3.9 and §10.12 |
 | Decision 35: open question for `name-fan-out` | A name above the bound gives one finding in „Befunde“ and no question in „Offene Fragen“ (its ends are not `message-partner-missing` either): which elements belong together is a question about the models for the consultant, not one an interviewee answers. Keep it out of „Offene Fragen“, or raise one per name (say „Welche Elemente mit der Nachricht „X“ gehören zusammen?“)? Until you decide: out. | Decision 35 (c) |
 | Decision 35: placements above the bound | A step name that more than 100 step × process pairs share places nothing by name; those steps and processes stay in `step-without-process` and `process-without-step`, without saying why. Add a value chain finding of its own („Schrittname zu oft verwendet“)? Until you decide: no. | Decision 35 (b) |
-| Decision 35: candidate scoring | The candidates still compare every compatible pair (about 15 s on the event loop for a dry run of 2,000 × 2,000 endpoints in one file). Bound or index the scoring (changes `eval:candidates`), or keep it until real landscapes come near? | Decision 35, DEVELOPMENT.md "Bound on pairs by a shared name" |
+| Decision 35: candidate scoring | The candidates still compare every compatible pair (about 15 s on the event loop for a dry run of 2,000 × 2,000 endpoints in one file). Bound or index the scoring (changes `eval:candidates`), or keep it until real landscapes come near? Since 2026-12-08 the bound is being built on its own branch `dominikhorn93/candidate-bounds` (§7). | Decision 35, DEVELOPMENT.md "Bound on pairs by a shared name" |
 | M6: an agent token's re-upload of a reconstructed model | The decision-30 (2) safeguard reads only the declaration of a model's uploaded revision. A principal with an agent token and `analyzr:write` that uploads changed bytes of a reconstructed or as-told model without a manifest (PUT or import) stores a revision that declares nothing, so from then on your agent rules (say „Nachricht ab 0,9“, a placement rule) may accept that agent's message, signal, trigger and placement proposals on the model again, and your rules may accept calls into it again (an agent's call proposal, or a derived caller's call under a rule for derived calls); only its own calls stay blocked, by `agent-upload` (decision 28 (1), `call` relations only). It is no regression (before the step nothing blocked them) and is pinned in a unit test, so a change is deliberate. A person's re-export with changed bytes and no declaration lifts the safeguard on purpose (a person exported or edited the file). Close the gap for agent tokens? (a) An agent token's upload without a declaration keeps the `derived` kind of the model's previous uploaded revision; (b) `agent-upload` blocks your rules (agent rules and rules for derived calls) on every relation and placement with an end in a model whose uploaded revision an agent token uploaded, not only on its calls (an extension of decision 28 (1), which then also covers models an agent token uploaded from the start); (c) keep it as built. Until you decide: (c). | M6 §8 "Decision-30 (2) safeguard as delivered", §10.13; §4 "Taken during the decision-30 (2) safeguard step" (o) |
 
 ## 9. Working agreements and pitfalls

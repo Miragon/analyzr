@@ -13,11 +13,13 @@ import { Ref } from './refs.ts';
  *   name (a message or signal name by `nameKey`, or a call target matched by
  *   a duplicated process id, a file stem or a process name) that would give
  *   more pairs than the rule tier proposes for one name
- *   (`KEY_PAIRS_PER_NAME` of `@analyzr/relations`, or the lower bound that
- *   keeps the landscape within `KEY_PAIRS_TOTAL`): the rule tier proposes
- *   none of its pairs and names it once, with the number of senders and
- *   receivers (callers and processes); refs are every end that has a
- *   partner by that name. A human decides which pairs belong together.
+ *   (`KEY_PAIRS_PER_NAME` of `@analyzr/relations`), or one of the names with
+ *   the most pairs that give theirs up to keep the landscape within
+ *   `KEY_PAIRS_TOTAL`: the rule tier proposes none of its pairs and names
+ *   it once, with the number of senders and receivers (callers and
+ *   processes); refs are every end that has a partner by that name (a claim
+ *   input shows only the model's own). A human decides which pairs belong
+ *   together.
  */
 export const FindingKind = z
   .enum([
