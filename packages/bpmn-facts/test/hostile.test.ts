@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { BpmnModdle } from 'bpmn-moddle';
 import type { ParseWarning } from 'bpmn-moddle';
 import camunda from 'camunda-bpmn-moddle/resources/camunda.json' with { type: 'json' };
+import zeebe from 'zeebe-bpmn-moddle/resources/zeebe.json' with { type: 'json' };
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { FactKind } from '@analyzr/contracts';
@@ -19,8 +20,10 @@ import {
   MAX_KEY_LENGTH,
   MAX_LABEL_LENGTH,
   MAX_WARNINGS,
+  applyAmendments,
   assertSafeXml,
   extractFacts,
+  readAmendable,
 } from '../src/index.ts';
 import type { BpmnInputErrorCode, ExtractOptions, ExtractResult } from '../src/index.ts';
 import {
@@ -383,7 +386,7 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
   // attribute name of 128k illegal characters took 1.8 s, 5 MiB would take
   // about 40 minutes. Every warning about an attribute also quotes its start
   // tag, so the quote budget below refuses most of them before parsing; the
-  // rest are counted, and the server bounds what they cost by its time limit
+  // rest are counted, and the server bounds what they cost by its CPU-time limit
   // (apps/server src/parse/).
   const MIB = 1024 * 1024;
   const call = (attributes: string) =>
@@ -889,17 +892,18 @@ ${body}
 });
 
 describe('references written in attributes (counted as elements)', () => {
-  // moddle-xml splits an attribute that names a many-valued reference
-  // property (`flowNodeRef`, `incoming`, …) at every space and resolves the
-  // references of an element in quadratic time: 320,000 in one lane took 14
-  // to 56 s, 5 MiB more than 15 minutes, and 5 MiB of spaces made 5.2
-  // million empty references (1.1 GB). Every space adds a reference, which
-  // counts against the element limit.
+  // moddle-xml splits an attribute that is a many-valued reference property
+  // of the element it creates (`flowNodeRef` of a lane, `incoming` of a flow
+  // node, …) at every space and resolves the references of an element in
+  // quadratic time: 320,000 in one lane took 14 to 56 s, 5 MiB more than 15
+  // minutes, and 5 MiB of spaces made 5.2 million empty references (1.1 GB).
+  // Every space it splits at adds a reference, which counts against the
+  // element limit; an attribute it reads as a string counts nothing.
   const MIB = 1024 * 1024;
-  const lane = (references: string) =>
+  const lane = (references: string, attribute = 'flowNodeRef', declarations = '') =>
     model(
       'c7',
-      `<bpmn:task id="T" /><bpmn:laneSet id="S"><bpmn:lane id="L" flowNodeRef="${references}" /></bpmn:laneSet>`,
+      `<bpmn:task id="T" /><bpmn:laneSet id="S"><bpmn:lane id="L"${declarations} ${attribute}="${references}" /></bpmn:laneSet>`,
     );
   const ids = (n: number, separator = ' ') => Array.from({ length: n }, () => 'T').join(separator);
 
@@ -911,12 +915,18 @@ describe('references written in attributes (counted as elements)', () => {
       'references to incoming flows of a task',
       () => model('c7', `<bpmn:task id="T" incoming="${ids(60_000)}" />`),
     ],
+    ['references in a prefixed attribute', () => lane(ids(60_000), 'bpmn:flowNodeRef')],
     [
-      'references in an element of an unknown namespace',
+      'references in an attribute of another prefix of the BPMN namespace',
+      () => lane(ids(60_000), 'b:flowNodeRef', ` xmlns:b="${BPMN_NS}"`),
+    ],
+    [
+      'references to the sources of a relationship',
       () =>
         model(
           'c7',
-          `<bpmn:task id="T"><bpmn:extensionElements><x:y xmlns:x="urn:x" x:flowNodeRef="${ids(60_000)}" /></bpmn:extensionElements></bpmn:task>`,
+          '<bpmn:task id="T" />',
+          `<bpmn:relationship id="R" type="t" source="${ids(60_000)}" target="T" />`,
         ),
     ],
   ])(
@@ -954,6 +964,157 @@ describe('references written in attributes (counted as elements)', () => {
     const lanes = await extract(written(20_000));
     expect(factOf(lanes, 'lane', 'L').attrs.flowNodeRefs).toHaveLength(20_000);
   }, 30_000);
+
+  // Attributes that share the local name of a many-valued reference
+  // property somewhere in the loaded packages, but which moddle-xml reads as
+  // a string: a property of another type (`source` and `target` of
+  // `bpmn:Relationship` are references, of `zeebe:Input` or `camunda:In`
+  // FEEL and variable names), an attribute of another namespace, an
+  // attribute the element's type does not have, an element of an unknown
+  // namespace. Camunda 8 models carry FEEL with spaces in every mapping.
+  const value = ids(1_000);
+  const mappings = (engine: 'c7' | 'c8') =>
+    engine === 'c8'
+      ? `<bpmn:serviceTask id="T"><bpmn:extensionElements><zeebe:ioMapping><zeebe:input source="= ${value}" target="${value}" /><zeebe:output source="= ${value}" target="${value}" /></zeebe:ioMapping></bpmn:extensionElements></bpmn:serviceTask>`
+      : `<bpmn:callActivity id="T" calledElement="billing"><bpmn:extensionElements><camunda:in source="${value}" target="${value}" /><camunda:out source="${value}" target="${value}" /></bpmn:extensionElements></bpmn:callActivity>`;
+  const SPLIT_CASES: Array<[name: string, engine: 'c7' | 'c8', xml: string, split: number]> = [
+    ['the flow nodes of a lane', 'c7', lane(value), 999],
+    ['the prefixed flow nodes of a lane', 'c7', lane(value, 'bpmn:flowNodeRef'), 999],
+    [
+      'the incoming flows of a task',
+      'c7',
+      model('c7', `<bpmn:task id="T" incoming="${value}" />`),
+      999,
+    ],
+    [
+      'the sources and targets of a relationship',
+      'c7',
+      model(
+        'c7',
+        '<bpmn:task id="T" />',
+        `<bpmn:relationship id="R" type="t" source="${value}" target="${value}" />`,
+      ),
+      2 * 999,
+    ],
+    ['the FEEL of Zeebe input and output mappings', 'c8', model('c8', mappings('c8')), 0],
+    ['the variables of Camunda 7 call mappings', 'c7', model('c7', mappings('c7')), 0],
+    [
+      'an attribute of another namespace on a lane',
+      'c7',
+      lane(value, 'x:flowNodeRef', ' xmlns:x="urn:x"'),
+      0,
+    ],
+    [
+      'an attribute a task does not have',
+      'c7',
+      model('c7', `<bpmn:task id="T" flowNodeRef="${value}" />`),
+      0,
+    ],
+    [
+      'an element of an unknown namespace',
+      'c7',
+      model(
+        'c7',
+        `<bpmn:task id="T"><bpmn:extensionElements><x:y xmlns:x="urn:x" x:flowNodeRef="${value}" incoming="${value}" /></bpmn:extensionElements></bpmn:task>`,
+      ),
+      0,
+    ],
+  ];
+
+  it.each(SPLIT_CASES)(
+    'counts in %s what moddle-xml splits off, nothing else',
+    async (_name, engine, xml, split) => {
+      const extension = engine === 'c8' ? 'zeebe' : 'camunda';
+      const plain = new BpmnModdle(engine === 'c8' ? { zeebe } : { camunda });
+      const { references } = await plain.fromXML(xml, 'bpmn:Definitions');
+      const made = (references as Array<{ id?: unknown }>).filter((r) => r.id === 'T').length;
+      // every split attribute makes one reference per space and one more
+      expect(made).toBe(split === 0 ? 0 : split + split / 999);
+      const guard = new ParseGuard();
+      await parseBpmn(xml, extension, guard);
+      expect(guard.references).toBe(split);
+      // at an allowance of none, read exactly as without a limit when nothing is split
+      const { elements } = scanXml(xml, DEFAULT_PARSE_LIMITS.maxElements);
+      if (split === 0) {
+        expect(await extract(xml, { limits: { maxElements: elements } })).toEqual(
+          await extract(xml),
+        );
+      } else {
+        await expectRejected(xml, 'too-many-elements', { limits: { maxElements: elements } });
+      }
+    },
+  );
+
+  it('reads and amends a Camunda 8 export as large as the element limit allows, FEEL mappings included', async () => {
+    // a Camunda Modeler export of a chain of service tasks, each with a job
+    // type and FEEL input and output mappings, with the diagram (the branch
+    // counted every space of the FEEL as a reference and refused it)
+    const feel = [
+      '=if order.total &gt; 100 then &#34;gold&#34; else &#34;standard&#34;',
+      '={ &#34;id&#34;: order.id, &#34;items&#34;: order.items, &#34;customer&#34;: customer.id }',
+      '=count(order.items) &gt; 0 and order.status = &#34;open&#34;',
+    ];
+    const tasks = 3_100;
+    const body: string[] = [
+      '<bpmn:startEvent id="Start" name="Auftrag eingegangen"><bpmn:outgoing>Flow_0</bpmn:outgoing></bpmn:startEvent>',
+    ];
+    const shapes: string[] = [];
+    for (let i = 0; i < tasks; i++) {
+      body.push(
+        `<bpmn:serviceTask id="Task_${i}" name="Schritt ${i} prüfen">`,
+        '  <bpmn:extensionElements>',
+        `    <zeebe:taskDefinition type="order-step-${i % 50}" retries="3" />`,
+        '    <zeebe:ioMapping>',
+        ...feel.map((source, k) => `      <zeebe:input source="${source}" target="in${k}" />`),
+        `      <zeebe:output source="=result.items[item.status = &#34;open&#34;]" target="out${i}" />`,
+        '    </zeebe:ioMapping>',
+        '  </bpmn:extensionElements>',
+        `  <bpmn:incoming>Flow_${i}</bpmn:incoming>`,
+        `  <bpmn:outgoing>Flow_${i + 1}</bpmn:outgoing>`,
+        '</bpmn:serviceTask>',
+        `<bpmn:sequenceFlow id="Flow_${i}" sourceRef="${i === 0 ? 'Start' : `Task_${i - 1}`}" targetRef="Task_${i}" />`,
+      );
+      shapes.push(
+        `<bpmndi:BPMNShape id="Task_${i}_di" bpmnElement="Task_${i}"><dc:Bounds x="${240 + i * 160}" y="80" width="100" height="80" /></bpmndi:BPMNShape>`,
+        `<bpmndi:BPMNEdge id="Flow_${i}_di" bpmnElement="Flow_${i}"><di:waypoint x="${188 + i * 160}" y="120" /><di:waypoint x="${240 + i * 160}" y="120" /></bpmndi:BPMNEdge>`,
+      );
+    }
+    body.push(
+      `<bpmn:sequenceFlow id="Flow_${tasks}" sourceRef="Task_${tasks - 1}" targetRef="End" />`,
+      `<bpmn:endEvent id="End" name="Auftrag erledigt"><bpmn:incoming>Flow_${tasks}</bpmn:incoming><bpmn:messageEventDefinition id="End_med" messageRef="Done" /></bpmn:endEvent>`,
+    );
+    const xml = model(
+      'c8',
+      body.join('\n'),
+      `<bpmn:message id="Done" name="Auftrag erledigt" />
+<bpmndi:BPMNDiagram id="Diagram" xmlns:di="http://www.omg.org/spec/DD/20100524/DI"><bpmndi:BPMNPlane id="Plane" bpmnElement="Process_1">
+${shapes.join('\n')}
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>`,
+    );
+    const { elements } = scanXml(xml, DEFAULT_PARSE_LIMITS.maxElements);
+    expect(elements).toBeGreaterThan(0.95 * DEFAULT_PARSE_LIMITS.maxElements);
+    expect(Buffer.byteLength(xml)).toBeLessThan(DEFAULT_PARSE_LIMITS.maxBytes);
+    // more spaces in attributes that share a reference's local name than the allowance
+    const spaces = [...xml.matchAll(/ (?:source|target)="([^"]*)"/g)].reduce(
+      (n, [, v]) => n + (v ?? '').split(' ').length - 1,
+      0,
+    );
+    expect(spaces).toBeGreaterThan(DEFAULT_PARSE_LIMITS.maxElements - elements);
+
+    const result = await extract(xml);
+    expect(result.engine).toBe('c8');
+    expect(result.warnings).toEqual([]);
+    expect(result.facts.filter((f) => f.kind === 'task')).toHaveLength(tasks);
+    const amendable = await readAmendable(xml, { modelKey: MODEL_KEY });
+    expect(amendable.fields.map((f) => f.elementId)).toContain('Start');
+    const amended = await applyAmendments(
+      xml,
+      [{ id: 'mam_start', elementId: 'Start', op: 'event-name', after: 'Auftrag angenommen' }],
+      { modelKey: MODEL_KEY },
+    );
+    expect(amended.outcomes.map((o) => o.status)).toEqual(['applied']);
+    expect(factOf(amended.extraction, 'evt_start', 'Start').label).toBe('Auftrag angenommen');
+  }, 60_000);
 });
 
 describe('names that many elements reference (read once)', () => {

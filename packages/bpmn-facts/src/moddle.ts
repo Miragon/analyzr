@@ -45,7 +45,27 @@ interface ElementHandler {
 interface ReaderNode {
   /** The name as written. */
   originalName?: string;
+  /** By name, the prefix mapped to the package's own (`bpmn:flowNodeRef` for `b:flowNodeRef`). */
   attributes?: Readonly<Record<string, string>>;
+}
+
+/** The part of a property descriptor moddle-xml's `createElement` reads for an attribute. */
+interface ReaderProperty {
+  isMany?: boolean;
+  isReference?: boolean;
+}
+
+/**
+ * The parts of moddle-xml's `ElementHandler` (and `RootElementHandler`) the
+ * guard counts with: the type whose element it creates from its start tag,
+ * that element once created, and the factory of the handlers of its
+ * children. Other handlers (generic elements of foreign namespaces, values,
+ * references written as elements) create no references from attributes.
+ */
+interface CreatingHandler extends ElementHandler {
+  type?: { $descriptor?: { propertiesByName?: Readonly<Record<string, ReaderProperty>> } };
+  createElement?: (node: ReaderNode) => unknown;
+  handler?: (type: string) => ElementHandler;
 }
 
 /** The part of moddle-xml's parse context the guard uses (`Context` in moddle-xml). */
@@ -67,14 +87,19 @@ interface ReaderContext {
  *   warning without the position, and the reader reads on as it would: past
  *   an element it cannot read, nothing below it.
  * - **References in attributes.** moddle-xml splits the value of an
- *   attribute that names a many-valued reference property (`flowNodeRef`,
- *   `incoming`, …) at every space into one reference each, and resolves the
- *   references of an element in a time that grows with the square of their
- *   number. Every space in such an attribute (by its local name, on any
- *   element) adds a reference, which counts as an element: past `allowance`
- *   the rest of the document is not read and {@link exceeded} is set.
- *   Exports write these references as elements, each counted by the element
- *   limit.
+ *   attribute that is a many-valued reference property of the element it
+ *   creates (`flowNodeRef` of a lane, `incoming` of a flow node, …) at every
+ *   space into one reference each, and resolves the references of an element
+ *   in a time that grows with the square of their number. Every space in
+ *   such an attribute adds a reference, which counts as an element. The
+ *   guard counts them where moddle-xml splits them, in the handler's
+ *   `createElement`, by the same property descriptor and before the split:
+ *   past `allowance` the rest of the document is not read and
+ *   {@link exceeded} is set. Any other attribute, such as the FEEL in
+ *   `<zeebe:input source="= a + b"/>` (`source` names a reference of
+ *   `bpmn:Relationship`, not of `zeebe:Input`), is a string moddle-xml
+ *   splits nothing of. Exports write these references as elements, each
+ *   counted by the element limit.
  */
 export class ParseGuard {
   /** Element warnings recorded without a position. */
@@ -141,40 +166,58 @@ function spaces(value: string): number {
   return n;
 }
 
-function local(name: string): string {
-  return name.slice(name.indexOf(':') + 1);
+/** Thrown out of a `createElement` past the allowance; the guarded `handleNode` above it reads no more. */
+const EXCEEDED = new Error('references listed in attributes exceed the allowance');
+
+/**
+ * Counts, before `handler` creates its element, the references moddle-xml's
+ * `ElementHandler.prototype.createElement` will split off its attributes:
+ * those whose property of the handler's type (by the attribute's name as
+ * the reader hands it) is many-valued and a reference.
+ */
+function counted<H extends ElementHandler | undefined>(handler: H, state: ParseGuard): H {
+  const h: CreatingHandler | undefined = handler;
+  const byName = h?.type?.$descriptor?.propertiesByName;
+  const create = h?.createElement;
+  if (h === undefined || byName === undefined || typeof create !== 'function') return handler;
+  h.createElement = (node) => {
+    for (const [name, value] of Object.entries(node.attributes ?? {})) {
+      const property = byName[name];
+      if (property?.isMany && property.isReference) state.references += spaces(value);
+    }
+    if (state.exceeded) throw EXCEEDED;
+    return create.call(h, node);
+  };
+  return handler;
 }
 
 const guarded = new WeakSet<ElementHandler>();
 
 /**
- * Guards `handler` and every handler it returns ({@link ParseGuard}). Every
- * start tag passes the `handleNode` of a guarded handler before moddle-xml
- * creates its element, so its references are counted before they are split.
+ * Guards `handler` and every handler it returns or creates
+ * ({@link ParseGuard}). The handlers of a guarded handler's children count
+ * their references ({@link counted}) as moddle-xml creates them, before
+ * their `createElement`.
  */
-function guard(
-  handler: ElementHandler | undefined,
-  state: ParseGuard,
-  manyReferences: ReadonlySet<string>,
-): ElementHandler {
-  const h = handler ?? nothing();
+function guard(handler: ElementHandler | undefined, state: ParseGuard): ElementHandler {
+  const h: CreatingHandler = handler ?? nothing();
   if (guarded.has(h)) return h;
   guarded.add(h);
-  const { handleNode, handleText } = h;
+  const { handleNode, handleText, handler: make } = h;
+  if (typeof make === 'function') {
+    h.handler = (type) => counted(make.call(h, type), state);
+  }
   h.handleNode = (node) => {
     if (state.exceeded) return IGNORE;
     state.context ??= (h as { context?: ReaderContext }).context;
-    for (const [name, value] of Object.entries(node.attributes ?? {})) {
-      if (manyReferences.has(local(name))) state.references += spaces(value);
-    }
-    if (state.exceeded) {
-      // nothing more is read, and the references collected so far are not resolved
-      if (state.context) state.context.references.length = 0;
-      return IGNORE;
-    }
     try {
-      return guard(handleNode.call(h, node), state, manyReferences);
+      return guard(handleNode.call(h, node), state);
     } catch (err) {
+      if (err === EXCEEDED) {
+        // nothing more is read, and the references collected so far are not resolved
+        if (state.context) state.context.references.length = 0;
+        return IGNORE;
+      }
       state.warn(
         `unparsable content <${node.originalName ?? ''}> detected\n\tnested error: ${messageOf(err)}`,
         err,
@@ -194,26 +237,6 @@ function guard(
   return h;
 }
 
-const references = new Map<ModdleExtension, ReadonlySet<string>>();
-
-/** The local names of the many-valued reference properties of a moddle's packages (`flowNodeRef`, …). */
-function manyReferencesOf(extension: ModdleExtension): ReadonlySet<string> {
-  let names = references.get(extension);
-  if (!names) {
-    const found = new Set<string>();
-    for (const p of moddleFor(extension).getPackages()) {
-      for (const type of p.types ?? []) {
-        for (const property of type.properties ?? []) {
-          if (property.isMany && property.isReference) found.add(local(property.name));
-        }
-      }
-    }
-    names = found;
-    references.set(extension, names);
-  }
-  return names;
-}
-
 /**
  * Parses BPMN 2.0 XML (lax: unknown content becomes warnings, never an
  * exception) under `state` ({@link ParseGuard}): element warnings without a
@@ -225,7 +248,6 @@ export function parseBpmn(
   extension: ModdleExtension,
   state = new ParseGuard(),
 ): Promise<ParseResult> {
-  const manyReferences = manyReferencesOf(extension);
   // bpmn-moddle passes the options on to moddle-xml's Reader, which takes
   // them as its own properties: this `handler` makes its root handler.
   return moddleFor(extension).fromXML(xml, 'bpmn:Definitions', {
@@ -233,7 +255,7 @@ export function parseBpmn(
       const reader = Object.getPrototypeOf(this) as {
         handler: (this: object, name: string) => ElementHandler;
       };
-      return guard(reader.handler.call(this, name), state, manyReferences);
+      return guard(counted(reader.handler.call(this, name), state), state);
     },
   });
 }

@@ -46,13 +46,5 @@ declare module 'bpmn-moddle' {
   interface ModdlePackage {
     readonly prefix: string;
     readonly uri: string;
-    readonly types?: ReadonlyArray<{
-      readonly name: string;
-      readonly properties?: ReadonlyArray<{
-        readonly name: string;
-        readonly isMany?: boolean;
-        readonly isReference?: boolean;
-      }>;
-    }>;
   }
 }
