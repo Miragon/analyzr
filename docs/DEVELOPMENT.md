@@ -4654,13 +4654,19 @@ abspecken“):
   refusing the task. A request may spend 120 s of CPU time on parsing in all (`parse/budget.ts`, an
   `AsyncLocalStorage` the HTTP layer opens per request): a task gets what is left as its limit
   where that is less than 20 s and is charged the CPU time its worker thread took, not its wait for
-  a worker or for the CPU; past it `budget-exhausted`. What is charged: a task answered, the CPU
-  time the worker measured; a task refused at a limit or still running when the pool closes, what
-  `worker.cpuUsage()` reads before the worker is ended (the pool waits at most 1 s for that read,
-  then charges the wall time since it handed the task over); a task whose thread ended by itself
-  (out of memory, a crash, an exit), whose CPU time can no longer be read, the wall time since it
-  handed the task over, which is at least that CPU time. The charge comes before the task's
-  promise settles and before the next task is handed out, so the request's next parse sees it. A
+  a worker or for the CPU; past it `budget-exhausted`. Every end of a task is charged its thread's
+  CPU time: a task answered, what `worker.cpuUsage()` reads after the answer arrived and before the
+  worker takes its next task, at least the time the worker measured around the task (which leaves
+  out receiving the request and serialising the answer: about 1 ms per task, up to 4 % of a 3.5 MB
+  extraction, decision 34 „Genau abrechnen“); a task refused at a limit or still running when the
+  pool closes, what `worker.cpuUsage()` reads before the worker is ended; for either the pool
+  waits at most 1 s for that read, then charges the wall time since it handed the task over; a
+  task whose thread ended by itself (out of memory, a crash, an exit), whose CPU time can no
+  longer be read, the wall time since it handed the task over, which is at least that CPU time.
+  The read after an answer moved neither the latency of 300 small extracts in a row nor the time
+  of 16 concurrent extracts of 1 to 3.5 MB beyond the noise of a loaded machine. The charge comes
+  before the task's promise settles and before the next task is handed out, so the request's next
+  parse sees it. A
   request with nothing left is refused `budget-exhausted` before it takes or starts a worker (the
   fourth review measured 0.4 s for a worker started only to refuse). Work outside a request (the
   demo's seed) has the task limits only. An idle worker ends after 60 s and keeps the
@@ -4771,6 +4777,9 @@ column. Known limits:
   (`server-busy`; the request is charged the CPU time the thread took).
 - The limits count the worker thread's CPU time, not the helper threads beside it ("Threads
   beside the worker" above): a task can cost the machine about twice what it is charged.
+- A main thread held up for a second or more right after a task ended (answered, refused or
+  closed) lets the 1 s wait for the final `worker.cpuUsage()` run out: the task is charged the
+  wall time since it was handed over, more than its CPU time.
 - An amendment, a withdrawal and a PUT's derivation parse inside the request's database
   transaction and under the project lock, so the project's writes wait for the parse, and a
   request waiting for a worker holds its database connection (a dry run too). A document past the
@@ -4798,14 +4807,25 @@ applying the live amendments is refused, the pool's limits and the request's bud
 nothing of the file is written and the other files are imported; a PUT of one file answers 422.
 The problem's detail names the step and whether the stored or the uploaded bytes were refused; its
 member `step` (`BPMN_REFUSAL_STEPS` in `@analyzr/contracts`) names the step for the web:
-`read-upload` (reading an upload), `read-stored` (reading a model's stored bytes for amendments)
-or `apply-amendments` (applying the live amendments). The web words `too-complex` and
-`budget-exhausted` per step (`apps/web/src/lib/problem-texts.ts`: export again or split the file;
-import a corrected version; withdraw all of the model's amendments at once), `server-busy` as „try
-again later“. Withdrawing a model's last amendment, and its dry run, parse nothing: the head goes
-back to the uploaded revision's stored facts, so a model whose stored bytes the library refuses
-now can still be freed of its amendments. An amendment reads the uploaded bytes for amendments
-once and hands that reading to the derivation.
+`read-upload` (reading an upload), `read-stored` (reading a model's stored bytes for amendments:
+the amendable fields, an amendment, a withdrawal and its dry run) or `apply-amendments` (applying
+the live amendments). The web words `too-complex` and `budget-exhausted` per step
+(`apps/web/src/lib/problem-texts.ts`: export again or split the file; import a corrected version;
+withdraw all of the model's amendments at once), `server-busy` as „try again later“; no text of a
+file's limits or a request's budget advises a later attempt, the same work is refused again. Next
+to a refusal at `apply-amendments` (but `server-busy`) the web offers „Alle Ergänzungen dieses
+Modells zurücknehmen“ with the withdrawal's dry run and `If-Match` (decision 34, „Knopf beim
+Fehler“; `WithdrawAllOffer` in `apps/web/src/components/amendments/withdraw-confirm.tsx`): at an
+amendment's dry run and save, a single withdrawal and an import's file, to a human with `review`
+and `write`, where the model is known; the problem's detail names the route and
+`analyzr amendments withdraw --model <key>` for the CLI and agents. Withdrawing a model's last
+amendment, and its dry run, parse nothing: the head goes back to the uploaded revision's stored
+facts, so a model whose stored bytes the library refuses now can still be freed of its
+amendments. Those facts are loaded only once nothing is left to apply, and taken only while they
+are of the facts version the server writes (`AnalysisPort.factsVersion`): `storeHead` hashes a
+head's facts under the current `FACTS_VERSION`, so facts of an earlier version are extracted
+again from the uploaded bytes (and refused where the library refuses them now). An amendment
+reads the uploaded bytes for amendments once and hands that reading to the derivation.
 Facts follow CONCEPT §2; `attrs` keys are declared in `FactAttrs` (`@analyzr/contracts`):
 `messageName`/`signalName` only when the key comes from a real message/signal ref (rules never
 match labels), `dynamic` for expressions (C7 `${…}`/`#{…}`, C8 `=…`), call binding/version/tenant,

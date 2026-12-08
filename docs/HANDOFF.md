@@ -1166,7 +1166,19 @@ and code are in English.
     Merge-Reihenfolge“**, which replaces the 2026-12-07 reservation of 0.1.8 for S6 step 5): this
     branch takes **0.1.8** (the amendment routes' 422 in the bundled contracts; skills and the
     other scripts as in 0.1.7), the key-pair cap's PR after it **0.1.9**, S6 step 5 the next free
-    number. Limits, calibration and what stays open: DEVELOPMENT.md "Facts".
+    number. On 2026-12-08 the targeted review found, fixed on the branch: no unit test pinned the
+    charge of a task refused at its CPU time or open at close, nor the 1 s wait for the final
+    `cpuUsage()` read; a withdrawal of the last amendment took stored facts of whatever facts
+    version (a later `FACTS_VERSION` would have stored old facts under a new hash) and loaded them
+    even where amendments stayed to be applied; the generic `budget-exhausted` text advised a
+    later attempt; `read-stored` and CONCEPT §2 described what a withdrawal reads wrongly. Of its
+    two further findings the owner decided **„Knopf beim Fehler“** (the web offers „Alle
+    Ergänzungen dieses Modells zurücknehmen“ next to every refusal at `apply-amendments`, with the
+    withdrawal's dry run and `If-Match`, to humans with `review` and `write`; the hints name that
+    action, the problem's detail and the contracts the route and the CLI's command for clients
+    without it) and **„Genau abrechnen“** (an answered task is charged its thread's whole CPU time
+    too, serialising the answer included: every end of a task is charged the thread's CPU time).
+    Limits, calibration and what stays open: DEVELOPMENT.md "Facts".
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
