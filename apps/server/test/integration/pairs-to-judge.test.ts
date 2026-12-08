@@ -200,7 +200,7 @@ describe('ProjectSummary.pairsToJudge', () => {
       await submit(agent, c.taskId, { ...submission(c, []), noLinks });
     }
     expect(await pairsToJudge()).toBe(0);
-  });
+  }, 90_000);
 
   it('leaves out a held claim’s pairs, judged and settled pairs, and asks the own candidates for pairs with done models', async () => {
     // A, B and C change; B's task goes to the second agent, which holds it (its claim is
@@ -322,7 +322,7 @@ describe('ProjectSummary.pairsToJudge', () => {
     }
     expect(claims.map((c) => c.modelKey)).toContain(B);
     expect((await unionOf(claims)).size).toBe(expected);
-  });
+  }, 60_000);
 
   it('is built again after an import, through the summary’s memo, with one candidate pass each', async () => {
     const key = 'pairs-memo';

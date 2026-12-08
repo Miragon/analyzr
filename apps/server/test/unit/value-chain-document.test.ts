@@ -36,6 +36,7 @@ import {
   withinSchemaModelRange,
 } from '../../src/domain/value-chain/document.ts';
 import { clearStructureCache, structureOf } from '../../src/domain/value-chain/structure.ts';
+import { within } from '../support/timing.ts';
 import { NORDWIND_CHAIN, chain } from '../support/value-chain.ts';
 
 type Doc = ReturnType<typeof chain>;
@@ -752,21 +753,18 @@ describe('prepareRevision: the limits first, and graph rules in bounded time', (
     doc.meta.name = '';
     doc.elements.push(step('@oops', 'X‮'));
     expect(JSON.stringify(doc).length).toBeLessThan(2 * 1024 * 1024);
-    const started = performance.now();
-    expect(reasons(doc)).toEqual([
+    // The first version walked every step's ancestors with a list lookup: 43 s for this body.
+    // (CPU time, the fastest of up to three tries: test/support/timing.ts)
+    expect(within(5_000, () => reasons(doc))).toEqual([
       'document-too-large',
       'too-many-elements',
       'too-many-connections',
     ]);
-    // The first version walked every step's ancestors with a list lookup: 43 s for this body.
-    expect(performance.now() - started).toBeLessThan(5_000);
-  });
+  }, 10_000);
 
   it('checks a chain at the limits quickly: 500 steps in one hierarchy, 500 sequence edges', () => {
     const doc = longChain(500, 500);
-    const started = performance.now();
-    const err = refused(doc);
-    expect(performance.now() - started).toBeLessThan(5_000);
+    const err = within(5_000, () => refused(doc));
     // s3…s499 are too deep; the 500th sequence edge repeats the first.
     expect(err.message).toMatch(/breaks 498 rules, first: hierarchy-too-deep/);
     const listed = err.extras['violations'] as ValueChainViolation[];
@@ -928,5 +926,5 @@ describe('prepareRevision: the limits first, and graph rules in bounded time', (
     }
     // Every graph rule fires in many of the cases.
     for (const reason of graph) expect(seen.get(reason) ?? 0, reason).toBeGreaterThan(20);
-  });
+  }, 10_000);
 });

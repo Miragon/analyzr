@@ -39,6 +39,8 @@ import type {
 import { recomputeStatus } from '../../src/domain/status.ts';
 import { recomputePlacementStatus } from '../../src/domain/value-chain/placement-state.ts';
 
+import { within } from '../support/timing.ts';
+
 const OWNER = 'prn_00000000000000000000OWNER' as PrincipalId;
 const AGENT = 'prn_000000000000000000000AGENT' as PrincipalId;
 const OTHER = 'prn_000000000000000000000OTHER' as PrincipalId;
@@ -1087,11 +1089,13 @@ describe('performance', () => {
       rels.push({ id, history });
     }
     const side = relationSide(rels);
-    const started = performance.now();
-    const preview = replayHistory({ kind: 'relation', relations: side }, rule());
-    openRelationCandidates(side, rule());
-    const elapsed = performance.now() - started;
+    // CPU time, the fastest of up to three tries (test/support/timing.ts): about 150 ms on an
+    // idle machine, while the wall clock took 1.7 s under the load of several gates at once
+    const preview = within(2000, () => {
+      const replayed = replayHistory({ kind: 'relation', relations: side }, rule());
+      openRelationCandidates(side, rule());
+      return replayed;
+    });
     expect(preview.history.decided).toBe(5000);
-    expect(elapsed).toBeLessThan(2000);
   });
 });

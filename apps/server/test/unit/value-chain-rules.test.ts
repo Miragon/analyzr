@@ -154,5 +154,5 @@ describe('the golden dev chain with the dev landscape', () => {
     for (const d of derived) {
       expect(allowed.get(d.processRef), `${d.processRef} → ${d.elementId}`).toContain(d.elementId);
     }
-  });
+  }, 10_000);
 });

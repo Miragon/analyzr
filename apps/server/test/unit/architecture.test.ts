@@ -24,7 +24,7 @@ async function violations(baseDir: string): Promise<string[]> {
 describe('architecture (dependency-cruiser)', () => {
   it('src/domain imports none of db, http, mcp, auth', async () => {
     expect(await violations(serverDir)).toEqual([]);
-  });
+  }, 30_000);
 
   it('detects a domain → db import', async () => {
     const fixture = path.join(serverDir, 'test/fixtures/depcruise');

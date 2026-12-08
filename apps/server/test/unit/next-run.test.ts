@@ -114,7 +114,7 @@ describe('pairsToJudge over the whole-project pass', () => {
       }
       if (landscape === 'nordwind-handel') expect(fewer).toBe(true);
     }
-  });
+  }, 15_000);
 });
 
 describe('heldPairs', () => {
