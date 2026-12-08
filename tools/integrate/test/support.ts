@@ -41,8 +41,11 @@ const temps: string[] = [];
  * A stopwatch for the linear-time pins in process: on reading, the smaller of the wall time and
  * the CPU time this process spent since it started (ms). Under the load of the suites running
  * beside it a run waits for a core, which the wall time counts and the CPU time does not; the
- * helper threads (garbage collection, the file system's pool) count in the CPU time and not in
- * the wall time. A quadratic run is over the budget on both clocks, and by far.
+ * helper threads (garbage collection, the file system's pool, which some of these runs use) count
+ * in the CPU time and not in the wall time. Neither clock leaves out the time the hypervisor
+ * steals from the virtual machine: a kernel without paravirtual steal accounting (the dev VM's)
+ * counts it as the process's own, so on a busy host both grow, and a pin holds by its margin (a
+ * budget about ten times the run's idle time, a quadratic run far over it), not by its clock.
  */
 export function stopwatch(): () => number {
   const wall = performance.now();
@@ -112,7 +115,8 @@ export function childMs(wall: number, reported: string): number {
 /**
  * Runs Node with `args` and {@link CPU_REPORT}, killed after `kill` ms (exit code -1): its output
  * and `ms`, the smaller of its wall time and its CPU time ({@link childMs}), for a time bound on a
- * script that the waits for a core on a loaded machine do not break.
+ * script that the waits for a core on a loaded machine do not break (steal time still counts, see
+ * {@link stopwatch}). A killed run reports no CPU time, so its wall time, the kill, counts.
  */
 export function timedNode(
   args: readonly string[],

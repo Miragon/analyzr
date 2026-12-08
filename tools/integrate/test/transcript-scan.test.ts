@@ -196,7 +196,7 @@ describe('every form of a name the masker replaces', () => {
     // alone well under a second; ICU sorting the run whole takes minutes
     await within(10_000, () => expect(holds(marks)).toBe(true));
     await within(10_000, () => expect(holds(marks.replace('Mustermann', 'Lager'))).toBe(false));
-  });
+  }, 60_000);
 });
 
 describe('scan (the CLI)', () => {

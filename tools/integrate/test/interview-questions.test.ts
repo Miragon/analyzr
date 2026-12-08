@@ -23,7 +23,7 @@ import {
 import { askWhoGroup, escapeMarkdown, unescapeMarkdown } from '../src/interview/server-rules.ts';
 
 import { questionsFixture } from './interview-support.ts';
-import { PACKAGE_ROOT, REPO_ROOT } from './support.ts';
+import { PACKAGE_ROOT, REPO_ROOT, within } from './support.ts';
 
 const UPDATE = process.env['ANALYZR_UPDATE_GOLDEN'] === '1';
 const SERVER_EXPORT = path.join(REPO_ROOT, 'apps/server/src/domain/open-questions/export.ts');
@@ -294,14 +294,14 @@ describe('groups, slugs and selection', () => {
       'lanes-a-4',
     ]);
     for (const g of odd) expect(g.slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-    // many groups of one slug stay fast (a counter per slug, not a search from 2)
+    // many groups of one slug stay fast (a counter per slug, not a search from 2; about 40 ms,
+    // CPU time, the fastest of up to three tries: within)
     const many = Array.from(
       { length: 20_000 },
       (_, i) => ({ groupLabel: String.fromCodePoint(0x4e00 + i) }) as QuestionItem,
     );
-    const started = performance.now();
-    expect(groupsOf(many).at(-1)?.slug).toBe('gruppe-20000');
-    expect(performance.now() - started).toBeLessThan(2_000);
+    const groups = await within(2_000, () => groupsOf(many));
+    expect(groups.at(-1)?.slug).toBe('gruppe-20000');
   });
 
   it('counts per group only what a guide asks', async () => {

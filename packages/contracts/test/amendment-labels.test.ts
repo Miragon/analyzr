@@ -7,6 +7,8 @@ import {
   endpointTypeLabel,
 } from '../src/amendment-labels.ts';
 
+import { within } from './linear-time.ts';
+
 /** articleOf as it was, with the regex that backtracks quadratically: the oracle. */
 function regexArticleOf(type: string): { acc: string; dat: string } {
   const last =
@@ -92,8 +94,8 @@ describe('articleOf', () => {
     expect(compared).toBe(66_430);
   }, 30_000);
 
-  // The regex took 7 to 9 s on each of these; linear, each takes a few ms, and
-  // the bound leaves room for a busy machine.
+  // The regex took 7 to 9 s on each of these; linear, each takes a few ms (CPU time, the fastest
+  // of up to three tries: test/linear-time.ts).
   it.each([
     ['tabs', '\t'.repeat(100_000)],
     ['opening parentheses', '('.repeat(100_000)],
@@ -101,8 +103,6 @@ describe('articleOf', () => {
     ['spaces before a word', `${' '.repeat(100_000)}x`],
     ['parentheses before a closing line', `${'('.repeat(100_000)}\n)`],
   ])('reads 100,000 characters of %s in linear time', (_name, type) => {
-    const started = performance.now();
-    articleOf(type);
-    expect(performance.now() - started).toBeLessThan(500);
+    within(500, () => articleOf(type));
   });
 });

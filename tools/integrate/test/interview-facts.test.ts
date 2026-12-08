@@ -981,7 +981,7 @@ describe('the review of S6 step 4', () => {
     });
     expect(r.ms).toBeLessThan(5000);
     expect(codes(JSON.parse(r.stdout) as FactsOut)).toEqual(['guide guide-invalid']);
-  });
+  }, 60_000);
 });
 
 describe('round 2 of the review of S6 step 4', () => {
@@ -1470,14 +1470,25 @@ describe('round 5 of the review of S6 step 4', () => {
 
   it('reads a long text of marks in linear time and refuses it as too long (P3)', async () => {
     // a text far over its limit is refused before NFC, which sorts a long run of marks in
-    // quadratic time (alone about a second for the whole run; the old code took minutes)
+    // quadratic time (NFC alone takes about a minute on this run; the check about 0.3 s)
     const marks = `a${'\u0301\u0316'.repeat(200_000)}`;
-    const begun = performance.now();
-    const r = await check(
-      swap('text: Zählt zu zweit, eine Person zählt und eine notiert.', `text: ${marks}`),
+    const w = await factsWorkspace({ transcripts: false });
+    const edit = swap(
+      'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+      `text: ${marks}`,
     );
-    expect(codes(r.out)).toEqual(['processes[1].steps[1].text facts-too-long']);
-    expect(performance.now() - begun).toBeLessThan(20_000);
+    const file = await placeFacts(w.ws, GOLDEN, { text: edit(await goldenText(GOLDEN)) });
+    // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode; a run
+    // killed after 20 s reports its wall time)
+    const r = await timedNode([INTERVIEW_ENTRY, 'facts', file, '--workspace', w.ws], {
+      cwd: PACKAGE_ROOT,
+      env: { PATH: process.env['PATH'] ?? '' },
+      kill: 20_000,
+    });
+    expect(r.ms).toBeLessThan(5000);
+    expect(codes(JSON.parse(r.stdout) as FactsOut)).toEqual([
+      'processes[1].steps[1].text facts-too-long',
+    ]);
   }, 60_000);
 });
 

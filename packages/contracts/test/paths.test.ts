@@ -15,6 +15,8 @@ import {
   stripTrailingSlashes,
 } from '../src/paths.ts';
 
+import { within } from './linear-time.ts';
+
 describe('the BPMN file rule (M6 S1)', () => {
   it('knows four suffixes, longest first', () => {
     expect(BPMN_FILE_SUFFIXES).toEqual(['.bpmn20.xml', '.bpmn2', '.bpmn', '.xml']);
@@ -206,18 +208,18 @@ describe('stripTrailingSlashes (CodeQL js/polynomial-redos)', () => {
   });
 
   // `/\/+$/` took about 6.5 s on 100,000 slashes followed by another character; linear, a
-  // megabyte takes a few ms, and the bound leaves room for a busy machine
+  // megabyte takes a few ms (CPU time, the fastest of up to three tries: test/linear-time.ts)
   it.each([
     ['/', false],
     ['\\', true],
     ['/\\', true],
   ] as const)('strips a megabyte of %j in linear time', (unit, backslashes) => {
     const run = unit.repeat((1024 * 1024) / unit.length);
-    const started = performance.now();
-    const kept = stripTrailingSlashes(`a${run}x`, backslashes);
-    const stripped = stripTrailingSlashes(`a${run}`, backslashes);
-    const all = stripTrailingSlashes(run, backslashes);
-    expect(performance.now() - started).toBeLessThan(500);
+    const [kept, stripped, all] = within(500, () => [
+      stripTrailingSlashes(`a${run}x`, backslashes),
+      stripTrailingSlashes(`a${run}`, backslashes),
+      stripTrailingSlashes(run, backslashes),
+    ]);
     expect(kept).toBe(`a${run}x`);
     expect(stripped).toBe('a');
     expect(all).toBe('');

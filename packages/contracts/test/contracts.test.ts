@@ -104,6 +104,8 @@ import {
   isUnseenDerivation,
 } from '../src/index.ts';
 
+import { within } from './linear-time.ts';
+
 describe('refs', () => {
   it('formats and parses refs', () => {
     const ref = formatRef('finanzen/rechnungsstellung', 'Event_RechnungVersendet');
@@ -533,14 +535,15 @@ describe('local owner key', () => {
   });
 
   // `/[\\/]+$/` took about 6.5 s per pass on a run of 100,000 slashes that does not end the
-  // value (CodeQL js/polynomial-redos); HOME and XDG_STATE_HOME are the caller's to set.
+  // value (CodeQL js/polynomial-redos); HOME and XDG_STATE_HOME are the caller's to set. (CPU
+  // time, the fastest of up to three tries: test/linear-time.ts; a few milliseconds alone)
   it('reads a long run of slashes in linear time', () => {
     const run = '/'.repeat(100_000);
-    const started = performance.now();
-    const home = defaultOwnerKeyFile({}, `${run}x`);
-    const xdg = defaultOwnerKeyFile({ XDG_STATE_HOME: `/${run}x` }, '/home/ada');
-    const both = defaultOwnerKeyFile({}, `${run}\\x${run}`);
-    expect(performance.now() - started).toBeLessThan(500);
+    const [home, xdg, both] = within(500, () => [
+      defaultOwnerKeyFile({}, `${run}x`),
+      defaultOwnerKeyFile({ XDG_STATE_HOME: `/${run}x` }, '/home/ada'),
+      defaultOwnerKeyFile({}, `${run}\\x${run}`),
+    ]);
     expect(home).toBe(`${run}x/.local/state/analyzr/owner-key`);
     expect(xdg).toBe(`/${run}x/analyzr/owner-key`);
     expect(both).toBe(`${run}\\x/.local/state/analyzr/owner-key`);
