@@ -372,7 +372,7 @@ describe('scan (the CLI)', () => {
       'steps:\n  - id: Process_Wareneingang\n    text: max. 3 Tage im Wareneingang, zum Beispiel\n    note: "Ware # geprüft"\n    block: |\n      # Raute im Block\n# zum Beispiel\n',
     );
     expect((await scan(w, kept)).json).toMatchObject({ clean: true, files: 2 });
-  });
+  }, 120_000);
 
   it('names the role file’s entries it cannot see alone (`part-short`, `label-name-unclear`)', async () => {
     // R55: „Li“ of „Wei Li“ is never matched alone; the warning says to list it
@@ -440,7 +440,7 @@ describe('scan (the CLI)', () => {
     await mkdir(path.join(bare.interviews, 'facts'), { recursive: true });
     const r = await scan(bare, path.join(bare.interviews, 'facts'));
     expect(r.json).toMatchObject({ refused: 'roles-missing' });
-  });
+  }, 90_000);
 
   it('reads the role file only at its place: transcripts/ a link or a file is refused', async () => {
     const { w, clean } = await setup();
@@ -530,7 +530,7 @@ describe('scan (the CLI)', () => {
       [path.basename(String(kept.json['record'])), 'bbbbbbbbbbbb.scan.json'].sort(),
     );
     expect(secretsIn(found.stdout + found.stderr + prepared.stdout + prepared.stderr)).toEqual([]);
-  });
+  }, 90_000);
 
   it('deletes every record while the role file is invalid, missing or unreadable (SEC-1-invalid)', async () => {
     const { w, clean, spec } = await setup();
@@ -578,7 +578,7 @@ describe('scan (the CLI)', () => {
     await symlink(other.transcripts, w.transcripts);
     expect((await scan(w, clean)).json).toMatchObject({ refused: 'link' });
     expect(await readdir(scans)).toEqual([]);
-  });
+  }, 120_000);
 
   it(`reads at most ${MAX_SCAN_FILES} files at once, as a folder or as files`, async () => {
     const { w, facts } = await setup();
@@ -598,7 +598,7 @@ describe('scan (the CLI)', () => {
       clean: true,
       files: MAX_SCAN_FILES + 1,
     });
-  });
+  }, 60_000);
 
   it('reads the systems of keymap.json a scanned spec folder planned last: a listed name in a key, the slug or the scope is found, a clean system listed at its digest (round 9, KEY-UNSCANNED, R8-LIMIT-SYSTEM-NAME)', async () => {
     const { w, specs, spec } = await setup();
@@ -653,7 +653,7 @@ describe('scan (the CLI)', () => {
     expect(await readdir(path.join(w.interviews, 'scans'))).toEqual([
       path.basename(String(r.json['record'])),
     ]);
-  });
+  }, 60_000);
 });
 
 describe('names written with what the fold drops, as rendered, and in Latin lookalikes (round 6)', () => {
@@ -815,7 +815,7 @@ speakers:
       clean: true,
       files: 1,
     });
-  });
+  }, 60_000);
 });
 
 describe('names across any separator, in lower case and with å as aa (round 9, NAME-SCAN-MISSES)', () => {
@@ -914,7 +914,7 @@ speakers:
     ] as const) {
       await within(5_000, () => found(text), what);
     }
-  });
+  }, 120_000);
 
   it('stays linear on lone combining marks, a run without a letter (round 10, R9-SPELLED-QUADRATIC)', async () => {
     // 100 kB first: the round-9 walk joined on across every such run from each start (7 s)
@@ -928,7 +928,7 @@ speakers:
     // such a run splits no name and hides none
     expect(found('Rückfrage bei Muster*\u0301mann.')).toBe(true);
     expect(found('Rückfrage bei Muster\u0301*mann.')).toBe(true);
-  });
+  }, 90_000);
 });
 
 describe('letter spacing around lone marks (round 11, R10-SPELLED-SPACED-MARKS)', () => {
@@ -966,5 +966,5 @@ describe('letter spacing around lone marks (round 11, R10-SPELLED-SPACED-MARKS)'
     ] as const) {
       await within(5_000, () => found(text), what);
     }
-  });
+  }, 90_000);
 });

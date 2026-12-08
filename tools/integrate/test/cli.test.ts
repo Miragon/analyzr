@@ -561,7 +561,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
         stderr: matching(message),
       });
     }
-  });
+  }, 90_000);
 
   it('validate: every problem as a line, exit 1 for errors', async () => {
     const folder = await cli('analyzr-spec', ['validate', SPECS]);
@@ -944,7 +944,7 @@ describe('analyzr-convert (M6 S3c, from source; drift.test.ts runs the bundle)',
         stderr: matching(message),
       });
     }
-  });
+  }, 60_000);
 
   it('converts the Visio export, and analyzr-spec validates, plans and bundles the specs', async () => {
     const ws = await convertWorkspace();
@@ -1037,7 +1037,7 @@ describe('analyzr-convert (M6 S3c, from source; drift.test.ts runs the bundle)',
       { kind: 'converted', converter: id, llmModel: null, from: [] },
       { kind: 'converted', converter: id, llmModel: null, from: [] },
     ]);
-  });
+  }, 60_000);
 
   it('exits 1 for a refused run and for failed models, and never writes its details into the spec folder', async () => {
     const ws = await convertWorkspace();

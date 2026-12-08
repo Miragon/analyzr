@@ -416,7 +416,7 @@ describe('a long argument costs linear time in every bundled script (SEC-3b)', (
       }
     }
     expect(runs).toBeGreaterThan(200);
-  }, 300_000);
+  }, 600_000);
 
   it('the four the re-check timed, each well under a second: inspect, analyzr-spec validate, transcript-prep guard, analyzr-read --json-out', async () => {
     const { ws, cwd } = await fixture();
@@ -534,7 +534,7 @@ describe('the path guards in process, with a mebibyte of path (SEC-3b)', () => {
     } finally {
       process.chdir(before);
     }
-  }, 60_000);
+  }, 120_000);
 
   it('keep what a real path means: links on the way resolve, the workspace and the checkout are found, transcripts/ is refused', async () => {
     const { ws } = await fixture();

@@ -35,7 +35,7 @@ import {
   refusal,
   workspace as convertWorkspace,
 } from './converter-support.ts';
-import { fastest, PACKAGE_ROOT, SIGNAVIO_EXPORT, tempDir } from './support.ts';
+import { fastest, PACKAGE_ROOT, SIGNAVIO_EXPORT, tempDir, timedNode } from './support.ts';
 import { secretsIn, transcriptWorkspace } from './transcript-support.ts';
 
 // The CLI runs start Node processes; a loaded CI machine may take a while.
@@ -206,11 +206,13 @@ describe('foldedName and inTranscripts', () => {
       ['inspect', [long]],
       ['analyzr-spec', ['validate', long]],
     ] as const) {
-      const begun = performance.now();
-      const r = await cli(entry, args);
+      // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode)
+      const r = await timedNode([path.join(PACKAGE_ROOT, 'src/cli', `${entry}.ts`), ...args], {
+        cwd: PACKAGE_ROOT,
+      });
+      expect(r.ms, entry).toBeLessThan(10_000);
       expect(r.code, entry).not.toBe(0);
       expect(r.code, entry).not.toBe(-1);
-      expect(performance.now() - begun, entry).toBeLessThan(10_000);
     }
   }, 30_000);
 

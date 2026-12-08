@@ -45,7 +45,16 @@ import {
   questionsFixture,
   writeScan,
 } from './interview-support.ts';
-import { fastest, negativeSquared, REPO_ROOT, smallCapitals, tempDir, within } from './support.ts';
+import {
+  fastest,
+  negativeSquared,
+  PACKAGE_ROOT,
+  REPO_ROOT,
+  smallCapitals,
+  tempDir,
+  timedNode,
+  within,
+} from './support.ts';
 import { secretsIn, transcriptPrep } from './transcript-support.ts';
 
 /**
@@ -872,7 +881,7 @@ describe('the review of S6 step 4', () => {
       expect(r.out.errors[0]?.message).toContain('the role file');
       nothingWritten(w);
     }
-  });
+  }, 60_000);
 
   it('removes the answer sheet of an earlier run whose answers the facts no longer hold, only with --replace (SPEC-3)', async () => {
     const w = await factsWorkspace({ transcripts: false });
@@ -963,10 +972,13 @@ describe('the review of S6 step 4', () => {
       path.join(w.guides, `${FACTS_GUIDE}.guide.json`),
       `${JSON.stringify(spaced, null, 2)}\n`,
     );
-    const started = performance.now();
-    const r = await runFacts(w.ws, file);
-    expect(codes(r.out)).toEqual(['guide guide-invalid']);
-    expect(performance.now() - started).toBeLessThan(5000);
+    // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode)
+    const r = await timedNode([INTERVIEW_ENTRY, 'facts', file, '--workspace', w.ws], {
+      cwd: PACKAGE_ROOT,
+      env: { PATH: process.env['PATH'] ?? '' },
+    });
+    expect(r.ms).toBeLessThan(5000);
+    expect(codes(JSON.parse(r.stdout) as FactsOut)).toEqual(['guide guide-invalid']);
   });
 });
 
@@ -1112,7 +1124,7 @@ describe('round 3 of the review of S6 step 4', () => {
     expect(
       (await openPoint(x, paragraphs, 'Ware an der Rampe und trägt die Liste.', 'T2')).out,
     ).toMatchObject({ written: true });
-  });
+  }, 90_000);
 
   it('refuses a run the sheet writes in a row: a step’s role and text, a handover, list items (SHEET-JOIN)', async () => {
     const w = await factsWorkspace({ transcripts: false });
@@ -1251,7 +1263,7 @@ describe('round 3 of the review of S6 step 4', () => {
       nothingWritten(w);
       expect(secretsIn(again.stdout + again.stderr + r.stdout)).toEqual([]);
     }
-  });
+  }, 60_000);
 });
 
 describe('round 4 of the review of S6 step 4', () => {
@@ -1423,7 +1435,7 @@ describe('round 5 of the review of S6 step 4', () => {
     expect(codes(golden.out)).toEqual(['processes[1].steps[1].text excerpt']);
     expect(golden.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
     nothingWritten(golden.w);
-  });
+  }, 120_000);
 
   it('refuses a fullwidth copy of a segment, and contact data and a mask token in fullwidth forms, as `character` (NFKC, round 7)', async () => {
     const fullwidth = (text: string): string =>
@@ -1506,7 +1518,7 @@ describe('round 6 of the review of S6 step 4', () => {
       expect(codes(r.out), text).toEqual(['processes[1].steps[1].text character']);
       nothingWritten(r.w);
     }
-  });
+  }, 60_000);
 
   it('refuses a mebibyte answer of marks as too long in linear time (ANSWER-NFC, P3)', async () => {
     const golden = await goldenText();

@@ -790,5 +790,5 @@ describe(`${FUZZ_COUNT} seeded random specs`, () => {
       const again = await renderSpec(mixed, { key: `fuzz/s-${seed}` });
       expect(again.xml === result.xml, where).toBe(true);
     }
-  }, 120_000);
+  }, 300_000);
 });

@@ -1,4 +1,5 @@
 // Shared paths and helpers of the @analyzr/integrate tests.
+import { spawn } from 'node:child_process';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -106,6 +107,37 @@ export const CPU_REPORT = `data:text/javascript,${encodeURIComponent(
 export function childMs(wall: number, reported: string): number {
   const cpu = Number.parseFloat(reported.trim());
   return Number.isFinite(cpu) ? Math.min(wall, cpu) : wall;
+}
+
+/**
+ * Runs Node with `args` and {@link CPU_REPORT}, killed after `kill` ms (exit code -1): its output
+ * and `ms`, the smaller of its wall time and its CPU time ({@link childMs}), for a time bound on a
+ * script that the waits for a core on a loaded machine do not break.
+ */
+export function timedNode(
+  args: readonly string[],
+  options: { cwd: string; env?: NodeJS.ProcessEnv; kill?: number },
+): Promise<{ code: number; stdout: string; stderr: string; ms: number }> {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    const child = spawn(process.execPath, ['--import', CPU_REPORT, ...args], {
+      cwd: options.cwd,
+      env: options.env ?? process.env,
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    let cpu = '';
+    child.stdout?.on('data', (d: Buffer) => (stdout += d.toString('utf8')));
+    child.stderr?.on('data', (d: Buffer) => (stderr += d.toString('utf8')));
+    child.stdio[3]?.on('data', (d: Buffer) => (cpu += d.toString('utf8')));
+    const timer = setTimeout(() => child.kill('SIGKILL'), options.kill ?? 30_000);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const ms = childMs(performance.now() - started, cpu);
+      resolve({ code: code ?? -1, stdout, stderr, ms });
+    });
+  });
 }
 
 /** A fresh temporary folder, removed after the test. */

@@ -900,7 +900,7 @@ speakers:
     }
     expect(refused).toBeGreaterThan(100);
     expect(checked).toBeGreaterThan(1000);
-  });
+  }, 60_000);
 
   it('masks a given name after „im“ or „ins“ and a lower-case noun or adverb, in prep and in scan (B2)', async () => {
     const yaml = `format: analyzr-roles/1

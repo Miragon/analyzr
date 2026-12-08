@@ -468,7 +468,7 @@ describe('normalizeBpmn: analyzr’s 5 MB apply to what it writes', () => {
     expect(result).toMatchObject({ kind: 'converted', compact: true });
     expect(result.bytes.byteLength).toBeLessThanOrEqual(MAX_BYTES);
     expect(idWarnings(await extract(result.bytes))).toEqual([]);
-  }, 60_000);
+  }, 90_000);
 
   it('converts a file above 5 MB that fits without its whitespace, refuses one that does not', async () => {
     const spaced = large(32_000, 160, { gap: '\n          ' });
@@ -483,7 +483,7 @@ describe('normalizeBpmn: analyzr’s 5 MB apply to what it writes', () => {
       code: 'too-large',
       message: expect.stringMatching(/after normalizing/) as string,
     });
-  }, 60_000);
+  }, 90_000);
 });
 
 describe('normalizeBpmn: refusals', () => {

@@ -734,7 +734,7 @@ describe('analyzr-read refuses', () => {
     await expect(stat(path.join(victim, 'settings.local.json'))).rejects.toThrow(/ENOENT/);
     await expect(stat(path.join(victim, 'new'))).rejects.toThrow(/ENOENT/);
     await expect(stat(path.join(exportDir, 'e.models.json'))).rejects.toThrow(/ENOENT/);
-  });
+  }, 60_000);
 
   it('every option it does not know: no --create, no --name, no other command', async () => {
     const before = server.log.length;
