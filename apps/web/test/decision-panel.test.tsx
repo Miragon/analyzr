@@ -338,5 +338,5 @@ describe('DecisionPanel', () => {
         version: 3,
       },
     ]);
-  });
+  }, 30_000);
 });

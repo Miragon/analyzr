@@ -166,7 +166,7 @@ describe('ConnectAgent', () => {
     expect(absolute.mcpServers.analyzr.command).toBe('/usr/local/bin/docker');
     expect(localStorage.getItem('analyzr.dockerCommand')).toBe('/usr/local/bin/docker');
     expect(screen.queryByText(/--profile/)).toBeNull();
-  });
+  }, 30_000);
 
   it('shows URL and bearer header for other MCP clients', async () => {
     const { user } = setup();

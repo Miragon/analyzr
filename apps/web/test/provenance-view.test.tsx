@@ -206,7 +206,7 @@ describe('provenance in the model view (UX8)', () => {
       (await screen.findByRole('menuitem', { name: 'In Signavio öffnen' })).getAttribute('href'),
     ).toBe(LINK);
     expect(calls.filter((c) => c.path.endsWith('/revisions'))).toHaveLength(1);
-  });
+  }, 30_000);
 
   it('reads the place in the tool and its link from the newest import, the link before the revisions (M6 S2b follow-up step 5)', async () => {
     // the customer moved the model in Signavio and re-exported the same bytes

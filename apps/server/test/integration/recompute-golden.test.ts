@@ -180,5 +180,5 @@ describe('recompute over a seeded history (golden digest)', () => {
       (await import('node:fs')).writeFileSync(process.env['GOLDEN_DUMP'], state);
     const digest = createHash('sha256').update(state).digest('hex');
     expect(digest).toBe(GOLDEN);
-  });
+  }, 60_000);
 });

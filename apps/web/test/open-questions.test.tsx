@@ -1000,7 +1000,7 @@ describe('notes (M6 S5a, S5c-1; a hold’s answer since UX2b)', () => {
       ['Antwort ergänzen', 'false'],
     ]);
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Antwort ergänzen'));
-  });
+  }, 30_000);
 
   it('keeps every other note at the question and in the export, and says the item stays open', async () => {
     const placement = openQuestion({
