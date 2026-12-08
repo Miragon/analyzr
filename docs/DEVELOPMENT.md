@@ -55,8 +55,10 @@ integrate plugin 0.1.6, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)), S6 ste
 transcript pre-processor and its privacy and security review,
 [M6 S6 step 3](#m6-s6-step-3-2026-12-07)) and S6 step 4 (the fact sheet and the as-told drafts
 `/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate plugin
-0.1.7, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)) and the bound on pairs by a shared name (owner
-decision 35 with the integrate plugin 0.1.9, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08)) are in. The public
+0.1.7, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)), the bound on pairs by a shared name (owner
+decision 35 with the integrate plugin 0.1.9, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08))
+and the bounded candidate scoring (owner decision 36, [Bounded candidate
+scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) are in. The public
 read-only demo of owner decision 20 runs at https://analyzr-demo.fly.dev after the first deploy
 ([Demo deployment (Fly.io)](#demo-deployment-flyio)).
 
@@ -1046,7 +1048,9 @@ revision, engine, processes), its head facts with default fields left out and do
 to 300 characters (`CLAIM_DOC_CHARS`), the candidates of `generateCandidates` around the model as
 `[type, from, to, basis, score]` tuples (since 0.2.0 without the pairs listed in `judged` or
 `skip`, so they are the pairs left to judge, the `compatible` search space and the pairs a
-decision settles), the partner endpoints they name (keyed by ref), and the non-obsolete relations
+decision settles; since owner decision 36 at most 1,000 `compatible` ones,
+`CLAIM_COMPATIBLE_CANDIDATES`, the first in the candidates' order, while every other basis stays
+complete), the partner endpoints they name (keyed by ref), and the non-obsolete relations
 touching the model with the human decision (reason, hold note, question, label), an agent's open
 question and the notes, sorted by type, `from` and `to` since owner decision 27 (before, they came
 in the database's physical row order, which updates and vacuum move). M3 added four optional parts and judge each pair once two more, so older
@@ -4970,7 +4974,37 @@ offers per endpoint the rule/key pairs, the top 5 lexical matches (score
 `0.6 · concept Jaccard + 0.4 · relative Levenshtein`; camelCase split, DE/EN stopwords, a short
 generic DE/EN synonym list with inflection, `ge…` participle and compound-head handling) and up
 to 30 further compatible endpoints; calls only while their target is open. With a focus model it
-returns that model's perspectives (a subset of the unfocused run). `labelBaseline` (`baseline-label/1`) is plain
+returns that model's perspectives (a subset of the unfocused run). **Bounded scoring** (owner
+decision 36, `src/text.ts`, `src/candidates.ts`): a text is scored by its first 12 content words
+(`MAX_SCORED_WORDS`) joined and cut after 64 UTF-16 code units (`MAX_SCORED_LENGTH`); that string
+is the Levenshtein input and its words give the concepts (a word the cut divides counts with its
+first part). `levenshtein` is Myers' bit-parallel algorithm in Hyyrö's block form, exact for every
+length in ⌈m/32⌉ · n word steps (m the shorter string). An endpoint with at most
+`partnersPerEndpoint` (`DEFAULT_PARTNERS_PER_ENDPOINT`, 100) compatible partners is ranked against
+all of them, as before; one with more against its rule-tier partners and at most 100 partners that
+share a concept bucket with it, found through an inverted index per type and side. A concept's
+bucket (`conceptBucket`) is `=` plus the concept below 5 code units and `~` plus its first four
+from 5 on, so two concepts that `conceptsMatch` always share one and every partner with a Jaccard
+signal above zero shares a bucket (a few without one do too). The endpoint visits its buckets from
+the rarest, at most 8 entries per admitted partner (`INDEX_ENTRIES_PER_PARTNER`, entries of its own
+process and repeats included), each in constant time, and keeps the partners sharing the most
+buckets, the first met first. The compatible count comes from per-process counts less the message
+flows inside a file (precomputed once per type), so no endpoint scans the other side, and
+`textsOf` finds a process endpoint's process through a map by ref (it scanned every process).
+**Worst case per endpoint:** its text forms once (linear in its texts), at most 800 index entries,
+and (100 + its rule-tier partners) comparisons, each over its pairs of texts (at most 4 for a
+message or signal, 1 for a trigger, 10 for a call: 2 texts of the call activity against 5 of a
+process), each pair at most 2 · 64 word steps of Levenshtein and 12 × 12 concept checks that read
+at most 12 · 64 code units together; so a pass is linear in the endpoints and the rule-tier pairs,
+which decision 35 bounds per name (100) and per landscape (10,000) on its branch. Output is the
+unbounded generation's wherever the bounds do not bind (every endpoint at most 100 compatible
+partners, every text at most 12 content words and 64 code units joined), which every corpus
+landscape satisfies; `candidate-golden.test.ts` pins it. Beyond them it changes: a text's later
+words are not scored, and an endpoint above the bound loses the `compatible` candidates that share
+no bucket with it (they would rank after every partner with a shared concept anyway, by Jaccard
+0), the `lexical` ones that only Levenshtein ≥ 0.75 carries without a shared bucket, and sharing
+partners beyond the visits or the 100.
+`labelBaseline` (`baseline-label/1`) is plain
 label matching: a search label (lowercase, non-ASCII-alphanumerics → space, words sorted and joined),
 Levenshtein ≤ 4 between every end/intermediate throw and every start/intermediate catch
 (whatever the event definition, scope or process), call activities by label to process-model
@@ -5462,8 +5496,29 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 - `packages/relations/test`: endpoint rules, the rule tier, candidates, text similarity and the
   baseline on hand-built facts (`test/support/facts.ts`), plus `_sample` end to end through
   `extractFacts`; since M6 S2b's follow-up step 1 the prepared index (`indexCandidates`) giving the
-  same candidates as without it, on a synthetic landscape and for every focus model of `_sample`
-  and `nordwind-handel` (the holdout left out).
+  same candidates as without it, on a synthetic landscape and for every focus model of `_sample` and
+  `nordwind-handel` (the holdout left out). Since owner decision 36 the bounds on scoring ([Bounded
+  candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)):
+  `test/support/reference.ts` is the unbounded generation of `main` before them (`29628bc`: the
+  plain Levenshtein programme, whole texts, every compatible partner), against which `text.test.ts`
+  checks `levenshtein` on block-edge lengths and 3,000 random pairs both ways (surrogate pairs, lone
+  surrogates, NUL, U+FFFF), `conceptJaccard` on 2,000 random concept lists, that matching concepts
+  share a bucket, and that the bounded text forms equal the whole text's within the bounds;
+  `candidate-bounds.test.ts` checks eight random landscapes whole and per focus model, the partner
+  bound at 100 and 101 partners (all partners, then the rule-tier and concept-sharing ones, the
+  output still the reference's), the choice among sharing partners under a bound of 4, random
+  landscapes under a bound of 3 (at most 3 partners beyond the rule-tier ones, every one compatible,
+  every rule-tier pair kept, the one-pass and focus runs alike), the similarity computations of four
+  pathological landscapes at 400 and 800 throws and catches (at most 2n · 100 and below 2n²/3,
+  against 2n² unbounded), the process lookup by reads, and three files at the limits within a minute
+  (2,200 + 2,200 endpoints with 1,000-character names; 2,200 + 2,200 whose 12-word names share their
+  first 72 letters; 2,000 + 2,000 with a name of their own each, exactly 2,000 `lexical`
+  candidates); `candidate-golden.test.ts` pins the sha256 of every corpus landscape's candidates
+  (whole, per focus model and the one-pass `projectCandidates`, the holdout by digest only) and
+  `nordwind-handel`'s 1,806. `apps/server/test/integration/claim-bounds.test.ts` (PostgreSQL, the
+  fake analysis): 60 throws and 60 catches with a name of their own each give 1,800 `compatible`
+  candidates around the sender, whose claim lists exactly the first 1,000 by score and all 60
+  `lexical` ones.
 - `pnpm eval:candidates` (`eval/tools/src/candidates.ts`, `landscape.ts`, `score.ts`,
   `report.ts`) scores every landscape in `eval/corpus` not starting with `_`. Gates per
   landscape: rule-tier precision 1.0 (unlisted pairs count as wrong in a closed world), no
@@ -10530,3 +10585,115 @@ Two more points (the second review, 2026-12-08):
   chain whose step names give more than the bounds keeps its mass placements by name. The first
   such write withdraws them like the relations' (one `placement.withdrawn` event and one
   assertion each, in multi-row statements since this review).
+### Bounded candidate scoring, owner decision 36 (2026-12-08)
+
+Same machine (12 cores, 23 GB), shared and heavily loaded throughout (load 20 to 56, about 30 %
+steal), so wall times are noisy and the server's main-thread CPU time is the figure to compare;
+branch `dominikhorn93/candidate-bounds` from `main` (`29628bc`); PostgreSQL 17.11 in a compose
+project of its own. The problem: `generateCandidates` ranked every endpoint against every
+compatible endpoint of its type and compared whole texts with the plain Levenshtein programme
+(labels up to 200, keys up to 1,000 characters), synchronously on the main thread, wherever
+candidates are read: `GET …/summary` and the open questions (memoized per project, at most 8),
+the claim (for the claimed model and each partner model, unmemoized) and the dry runs. The owner
+chose „Eigener PR, jetzt parallel“ ([HANDOFF.md](HANDOFF.md) §4 decision 36; CONCEPT §7
+"Bounded candidate scoring"; [Relations](#conventions) for the code, its bounds and the worst
+case per endpoint).
+
+1. **What changed** (five code commits): `levenshtein` is Myers' bit-parallel algorithm (exact); a
+   text is scored by its first 12 content words cut after 64 code units, for the Levenshtein input
+   and the concepts alike; an endpoint with more than 100 compatible partners is ranked against its
+   rule-tier partners and at most 100 that share a concept bucket, through an inverted index visited
+   in constant time per entry (at most 800 entries); the compatible count and the partners come from
+   per-process lists, a process endpoint's texts from a map by ref; the claim lists at most 1,000
+   `compatible` candidates (`CLAIM_COMPATIBLE_CANDIDATES` in
+   `apps/server/src/domain/use-cases/analyses.ts`) and indexes the landscape once for the claimed
+   model and its partner models (`candidateSource`) instead of once per model. No contracts,
+   procedure or plugin change; no code file of decision 34's or 35's branches.
+2. **Equivalence where nothing binds.** (a) Myers' algorithm computes the same edit distance as
+   the plain programme for every pair of strings (tested on 3,000 random and the block-edge
+   pairs); (b) a text with at most 12 content words and at most 64 code units joined is not cut,
+   so its form (words and concepts) is the whole text's, and `conceptJaccard` matches greedily
+   as before (its two shortcuts, the first code unit and the bit set, only skip comparisons that
+   fail); (c) an endpoint with at most 100 compatible partners is ranked against exactly the
+   partners `main` ranked it against (`canLink`), and the ranking (score, Jaccard, ref) is a total
+   order, so the order of scoring is irrelevant and the emitted candidates are the same; (d)
+   every corpus landscape satisfies (b) and (c) for every endpoint and text (the holdout checked
+   by a yes/no aggregate only), and `candidate-golden.test.ts` pins the sha256 of the whole-project
+   candidates, every focus model's and the one-pass `projectCandidates` to those of `main`, for
+   `_sample`, `nordwind-handel` (1,806 candidates) and the holdout. Beyond the bounds the output
+   changes (the list in [Relations](#conventions)); on the files below, `distinct2000` gives
+   2,000 candidates instead of 64,494 (each throw's catch with its number, all `lexical`; the
+   62,494 `compatible` ones had Jaccard 0), `long50` 1,831 instead of 2,100.
+3. **Measured in process** (`projectCandidates` of one file, what the summary computes; main-
+   thread CPU, wall, peak RSS, candidates; one file with n throws in one process and n catches in
+   another, each with a message of its own unless said; the bench scripts are not in the
+   repository):
+
+   | file | `main` | branch |
+   |---|---|---|
+   | `long50`: n = 50, 1,000-character names | 43.2 s, 44.2 s, 144 MB, 2,100 | 0.09 s, 0.24 s, 141 MB, 1,831 |
+   | `long100`: n = 100, likewise | stopped after 300 s (decision 35's branch, with `main`'s scoring: 187.6 s, 4,861) | 0.24 s, 1.1 s, 144 MB, 4,061 |
+   | `long2200`: n = 2,200, likewise (4.8 MB) | stopped after 300 s | 7.4 s, 23.0 s, 349 MB, 100,263 |
+   | `distinct2000`: n = 2,000, short names of their own | 50.8 s, 52.1 s, 284 MB, 64,494 | 0.21 s, 0.58 s, 191 MB, 2,000 |
+   | `prefix2200`: n = 2,200, 12 words of 78 letters sharing their first 72 | not run (whole-text Levenshtein, as `long2200`) | 2.3 s, 6.5 s, 340 MB, 152,775 (before the fifth commit: 41 s for n = 400) |
+   | `procs20000`: 20,000 processes and one open call | 4.4 s, 14.7 s, 306 MB, 20,000 | 1.0 s, 2.2 s, 317 MB, 20,000 |
+   | `fan2000`: n = 2,000 of one message | 109.0 s, 146 s, 3.0 GB, 4,000,000 (decision 35's branch: 19.3 s, 21.9 s, 303 MB, 138,775) | alone the rule tier's 4,000,000 pairs as on `main` (136 s, 3.2 GB); merged with decision 35's branch: 1.6 s, 3.5 s, 303 MB, 138,775 |
+
+4. **Measured over HTTP** (a server of each tree on a fresh database per file: the PUT, a cold
+   `GET …/summary`, a dry-run PUT of the file with one process added, and an agent's claim of the
+   relations task; main-thread CPU, wall, peak RSS; for the claim its candidates by basis and
+   size):
+
+   | file | route | `main` | branch |
+   |---|---|---|---|
+   | `long50` | summary | 51.4 s, 52.5 s, 303 MB | 0.13 s, 0.34 s, 295 MB |
+   | | dry run | 50.2 s, 50.4 s, 164 MB | 0.12 s, 0.52 s, 299 MB |
+   | | claim | 65.7 s, 133.7 s, 174 MB; 395 `lexical` + 1,705 `compatible`, 340 KB | 0.11 s, 0.44 s, 303 MB; 215 + 1,000, 293 KB |
+   | `long100` | summary | no answer after 300 s (113 s CPU by then), server stopped | 0.59 s, 2.3 s, 299 MB |
+   | | dry run, claim | – | 0.56 s and 0.45 s; claim 514 + 1,000, 537 KB |
+   | `long2200` | PUT | 6.2 s (the write itself, unchanged) | 8.7 s |
+   | | summary | no answer after 300 s (106 s CPU by then), server stopped | 7.2 s, 15.3 s, 477 MB |
+   | | dry run | – | 8.4 s, 17.0 s, 526 MB |
+   | | claim | – | 8.2 s, 19.0 s, 606 MB; 1,200 `key` + 16,823 + 1,000, 8.4 MB |
+   | `distinct2000` | summary | 44.2 s, 45.3 s, 556 MB | 0.83 s, 2.8 s, 312 MB |
+   | | dry run | 57.7 s, 87.1 s, 626 MB | 1.2 s, 3.2 s, 338 MB |
+   | | claim | 46.0 s, 52.0 s, 652 MB; 2,000 + 62,494, 4.9 MB | 0.33 s, 0.83 s, 354 MB; 2,000 + 0, 1.3 MB |
+   | `prefix2200` | summary, dry run, claim | not run | 3.5 s, 4.4 s, 3.3 s; claim 21,975 + 1,000, 10.7 MB |
+   | `procs20000` | summary, dry run, claim | not run | 2.4 s, 2.6 s, 1.5 s; claim 0 + 1,000, 3.3 MB |
+   | `fan2000` | PUT | out of heap (decision 35) | alone likewise (out of heap after 141 s); merged with decision 35's branch 1.5 s |
+   | | summary, dry run, claim | decision 35's branch alone: summary 14.5 s, claim 33.9 s (138,775, 8.2 MB) | merged: 2.6 s, 2.3 s, 2.1 s (5.0 s, 5.5 s, 3.8 s wall); claim 19,975 + 1,000, 1.5 MB |
+
+   A cached summary costs at most 20 ms of CPU on both. The PUT's main-thread time on `long2200`
+   and `procs20000` (6 to 9 s) is the write itself (ingest, rule tier, recompute), the same on
+   `main`, not the candidates.
+5. **Tests** (which fail on `main`, run there with the new test files copied in): of the 42
+   relations tests in `text.test.ts`, `candidate-bounds.test.ts` and `candidate-golden.test.ts` at
+   the third commit, 18 fail on `main`: the bucket property and the bounded forms beyond the
+   bounds (`conceptsMatch` and `conceptBucket` are not exported there, the forms not cut), every
+   test that reads `rankedPartners` (the random landscapes, the partner bound, the op counts of the
+   pathological landscapes) and `distinct2000` within a minute (64,494 candidates instead of
+   2,000, after 99.8 s); `long2200` within a minute was skipped there (hours). The rest pass on
+   `main` by design: the Levenshtein, Jaccard and bounded-form equivalences and the corpus
+   digests pin `main`'s output. Added since: the process lookup by reads (2,003,001 reads of the
+   process list on the scan, at most 4,002 now) and `prefix2200` within a minute (no result after
+   ten minutes on the code before the fifth commit). `claim-bounds.test.ts` fails on `main`: the
+   claim lists 1,800 `compatible` candidates.
+6. **Gates**, on the code of `ee29dcb` (the branch before this paragraph): `pnpm format:check`,
+   `pnpm -r typecheck`, `pnpm -r lint`, `eval:candidates`, `eval:replay`, `eval:placements` and
+   `eval:descriptive` with every report unchanged byte for byte (`git diff eval/reports` empty),
+   the generators (integrate, procedures, client) and `pnpm notices` without a change, the
+   integrate plugin's validation; `pnpm -r test` failed once on the known flaky web test of the
+   bulk-accept dialog and passed on the rerun: server 1,839, integrate 1,037 (1 skipped), web
+   687, CLI 347 (7 skipped), contracts 232, bpmn-facts 209, relations 120, eval/tools 120,
+   agent-sim 57, procedures 37, demo 27, notices 9, client 6. Earlier runs at a load up to 62 on
+   12 cores failed by timeouts, also in packages the branch does not touch, and one found the
+   pipeline test whose failing port (`candidates`) the claim no longer calls: it now fails
+   `candidateSource` (in the claim's commit).
+
+Not checked or open: the candidates still run on the main thread, so a file at the limits holds a
+cold summary, a dry run or a claim for 7 to 9 s of CPU (`long2200`), bounded but not short (a
+worker thread or one memoized pass per landscape version for the summary, the dry run and the
+claim would free it); a claim's assignment (`rule`, `key` and `lexical`) is not bounded, so a
+model with thousands of endpoints gives a claim of megabytes (`prefix2200` 10.7 MB, mostly 21,975
+`lexical` candidates and its own facts), far above the ~100 KB the procedure is written for; the
+numbers of the bounds are the implementing agent's (HANDOFF §4 decision 36 (a)).

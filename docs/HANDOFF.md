@@ -1290,6 +1290,39 @@ and code are in English.
     eigener Befund“: a step name that more than 100 step × process pairs share places nothing by
     name and gets no value chain finding of its own; its steps and processes stay in
     `step-without-process` and `process-without-step`. (3) and (4) were open questions in §8.
+36. **Bounded candidate scoring** (2026-12-08; „Eigener PR, jetzt parallel“; 34 and 35 are on their
+    branches): `generateCandidates` ranked every endpoint against every compatible endpoint of its
+    type and compared whole texts with the plain Levenshtein programme, on the server's main thread,
+    wherever candidates are read (`GET …/summary` and the open questions, the claim, the dry runs).
+    One file within the upload limits held a read for minutes to hours: 50 throws and 50 catches
+    with 1,000-character names about a minute, 100 and 100 more than five minutes, 2,000 and 2,000
+    with a name of their own each about 50 s; with decision 35's bound alone, 2,000 throws and 2,000
+    catches of one message still cost 14.5 s for the summary and 33.9 s for the claim (8.2 MB,
+    138,775 candidates). The owner chose a pull request of its own, in parallel to decisions 34 and
+    35: the Levenshtein distance on bounded input or banded with an early exit, scoring only pairs
+    that share a concept through an inverted index, a bound on the partners per endpoint, and every
+    eval report byte for byte unchanged (the candidates of real landscapes must not change).
+    Delivered on `dominikhorn93/candidate-bounds` (CONCEPT §7 "Bounded candidate scoring",
+    DEVELOPMENT.md "Bounded candidate scoring, owner decision 36"): Myers' bit-parallel Levenshtein
+    (exact) over a text's first 12 content words and 64 code units; an endpoint with more than 100
+    compatible partners is ranked against its rule-tier partners and at most 100 that share a
+    concept, found through an inverted index of concept buckets; a claim lists at most 1,000
+    `compatible` candidates. **Taken by the implementing agent (the owner may overrule):** (a) the
+    numbers: 100 partners (about twice the most an endpoint of `nordwind-handel` has, 48), 12 words
+    and 64 code units (at most 5 and 37 there), 8 index entries visited per admitted partner, 1,000
+    `compatible` candidates per claim (251 candidates of all bases in `nordwind-handel`'s largest
+    claim); every corpus landscape lies within all of them; (b) bit-parallel rather than banded:
+    exact for every length, so within the bounds nothing changes, and ⌈m/32⌉ · n word steps instead
+    of m · n cells; (c) up to 100 compatible partners every one is ranked, as before; above, only
+    partners that share a concept bucket (the concept below five letters, else its first four) are,
+    checked in constant time rather than by comparing concepts, so a few without a shared concept
+    are ranked too, while those without a shared bucket rank after every sharing one anyway (Jaccard
+    0; a `lexical` match by spelling alone is lost there); the concepts too come from a text's first
+    64 code units, so comparing two texts reads at most 12 · 64 of them; (d) the claim's bound cuts
+    only `compatible` candidates, the search space; its assignment (`rule`, `key`, `lexical`) stays
+    complete, so a claim of a model with thousands of endpoints still exceeds 100 KB (§7); (e) an
+    endpoint's rule-tier partners are not bounded here but by decision 35; (f) no change to the
+    contracts, the procedures or a plugin; the candidates still run on the main thread (§7).
 37. **Timing tests that hold on a loaded machine** (2026-12-08; „Eigener kleiner PR“; 34 merged in
     PR #40, 35 and 36 on their branches): the gates of several agents at once put a load of 10 to 40 on the dev VM's
     12 cores, and tests that bounded the wall clock failed there while the code was linear (the
@@ -3454,6 +3487,25 @@ Next: the owner's review and merge. Then the per-row write paths of decision 38'
 (the auto-accept rules' apply and revocation for placements and relations, a token's revocation
 on the relation side), in a small pull request of their own after the candidate bounds
 (decision 36).
+
+### Bounded candidate scoring (owner decision 36, delivered 2026-12-08 on its branch)
+
+On `dominikhorn93/candidate-bounds`, not merged (§4 decision 36; DEVELOPMENT.md "Bounded candidate
+scoring, owner decision 36"). Next: the owner's review and merge. It touches no file of decision
+34's or 35's branches but HANDOFF's decision list, §7 and DEVELOPMENT.md, which whichever lands
+later merges by hand; with decision 35's branch it answers that branch's §8 row "Decision 35:
+candidate scoring" (drop the row). Measured on 2,000 throws and 2,000 catches of one message needs
+both branches: alone, this branch leaves the rule tier's 4,000,000 pairs (the PUT runs out of heap,
+as on `main`). Open follow-ups: (1) the candidates still run on the server's main thread: a file at
+the limits (2,200 throws and 2,200 catches with 1,000-character names) holds a cold summary, a dry
+run or a claim for 7 to 9 s of CPU, bounded but not short; a worker thread like the parse pool's
+(decision 34), or one candidate pass per project and landscape version shared by the summary, the
+dry run and the claim, would free it; (2) a claim's assignment is not bounded, so a model with
+thousands of endpoints gives a claim far above the procedure's ~100 KB (1.5 MB for the 2,000 × 2,000
+file of one message, mostly its 19,975 `lexical` candidates; 8.4 and 10.7 MB for 2,200 × 2,200 long
+names, their own facts and up to 21,975 `lexical` candidates): bounding the assignment means
+deciding which pairs an agent judges; (3) a text's first 12 words and 64 code units: a real
+landscape with longer labels (none so far) would score less of them.
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
