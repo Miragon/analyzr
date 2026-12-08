@@ -47,12 +47,14 @@ export interface Derivation {
 
 /**
  * What the caller already has of the bytes a head is derived from, so they
- * are not parsed again: their facts (`extracted`: extracted in this request,
- * or the uploaded revision's stored facts) and what `readAmendable` read of
- * them (`uploaded`).
+ * are not parsed again: their facts (`extracted`, extracted in this
+ * request; else `stored`, which loads the uploaded revision's stored facts
+ * where nothing applies, `undefined` where they cannot stand for the bytes)
+ * and what `readAmendable` read of them (`uploaded`).
  */
 export interface KnownOfBytes {
   extracted?: Extracted | undefined;
+  stored?: (() => Promise<Extracted | undefined>) | undefined;
   uploaded?: AmendableDocument | undefined;
 }
 
@@ -110,13 +112,15 @@ function refusalStep(step: DerivationStep, from: DerivedFrom): BpmnRefusalStep {
 /**
  * Derives the head of a model from its uploaded revision's bytes with the
  * live amendments (in seq order). What the caller already has of the bytes
- * ({@link KnownOfBytes}) is not parsed again: with no live amendment and
- * their facts known nothing is parsed (a withdrawal of the last amendment
- * stores the uploaded revision's bytes and facts again, whatever the library
- * would say of the bytes now); the facts save an extraction where nothing
- * applies, the amendable document the reading for amendments. A refusal of
- * the bytes is an outcome ({@link derivationRefused}): an import reports its
- * file `failed`, the amendment use cases answer it ({@link deriveHead}).
+ * ({@link KnownOfBytes}) is not parsed again: with no live amendment nothing
+ * is read for amendments, and with their facts known nothing is parsed (a
+ * withdrawal of the last amendment stores the uploaded revision's bytes and
+ * stored facts again, whatever the library would say of the bytes now); the
+ * facts save an extraction where nothing applies, and stored facts are
+ * loaded only then; the amendable document saves the reading for
+ * amendments. A refusal of the bytes is an outcome ({@link
+ * derivationRefused}): an import reports its file `failed`, the amendment
+ * use cases answer it ({@link deriveHead}).
  */
 export async function deriveHeadOutcome(
   analysis: Pick<AnalysisPort, 'readAmendable' | 'amend' | 'extract'>,
@@ -130,11 +134,17 @@ export async function deriveHeadOutcome(
     ok: false,
     error: derivationRefused(step, modelKey, from, failure),
   });
-  const unchanged = (plan: AmendmentPlanEntry[], extracted: Extracted): DeriveOutcome => ({
-    ok: true,
-    value: { plan, refusals: new Map(), xml: bytes, extracted, applied: 0 },
-  });
-  if (live.length === 0 && known.extracted !== undefined) return unchanged([], known.extracted);
+  /** Nothing applies: the bytes as they are, with their facts known, else stored, else extracted. */
+  const unchanged = async (plan: AmendmentPlanEntry[]): Promise<DeriveOutcome> => {
+    let extracted = known.extracted ?? (await known.stored?.());
+    if (extracted === undefined) {
+      const out = await analysis.extract(bytes, modelKey);
+      if (!out.ok) return refused('extract', out.error);
+      extracted = out.value;
+    }
+    return { ok: true, value: { plan, refusals: new Map(), xml: bytes, extracted, applied: 0 } };
+  };
+  if (live.length === 0) return unchanged([]);
   let uploaded = known.uploaded;
   if (uploaded === undefined) {
     const doc = await analysis.readAmendable(bytes, modelKey);
@@ -143,11 +153,7 @@ export async function deriveHeadOutcome(
   }
   const planned = planAmendments(live, uploaded);
   const toApply = live.filter((_, i) => planned[i]?.outcome === 'applied');
-  if (toApply.length === 0) {
-    if (known.extracted !== undefined) return unchanged(planned, known.extracted);
-    const out = await analysis.extract(bytes, modelKey);
-    return out.ok ? unchanged(planned, out.value) : refused('extract', out.error);
-  }
+  if (toApply.length === 0) return unchanged(planned);
   const amended = await analysis.amend(
     bytes,
     toApply.map((a) => ({ id: a.id, elementId: a.elementId, op: a.op, after: a.after })),

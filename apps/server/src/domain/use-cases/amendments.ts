@@ -104,6 +104,7 @@ import { buildOpenQuestions } from '../open-questions/read-model.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type {
   AmendableDocument,
+  AnalysisPort,
   Extracted,
   ModelRecord,
   ProjectRecord,
@@ -195,17 +196,21 @@ interface Loaded extends LoadedBase {
  * that applies nothing takes them instead of parsing the stored bytes again,
  * as an upload of identical bytes keeps them, so a withdrawal of the last
  * amendment works whatever the library would say of the bytes now (owner
- * decision 34).
+ * decision 34). `undefined` (the bytes are extracted again) for facts of
+ * another facts version than the analysis writes, which `storeHead` would
+ * store under a `facts_hash` of its own version, or for none stored.
  */
 async function storedExtracted(
   tx: Tx,
+  analysis: Pick<AnalysisPort, 'factsVersion'>,
   projectId: ProjectId,
   modelId: ModelId,
   revisionId: RevisionId,
-): Promise<Extracted> {
+): Promise<Extracted | undefined> {
   const revision = await tx.revisions.findInProject(projectId, modelId, revisionId);
+  if (!revision || revision.factsVersion !== analysis.factsVersion) return undefined;
   const stored = await tx.revisions.facts(projectId, modelId, revisionId);
-  if (!revision || !stored) throw new Error(`uploaded revision ${revisionId} missing`);
+  if (!stored) return undefined;
   return {
     factsVersion: stored.factsVersion,
     engine: revision.engine,
@@ -498,7 +503,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
    * Re-derives a live model's head from its uploaded revision with the
    * remaining live amendments (a withdrawal): always a new revision, with
    * none left one whose bytes and facts equal the uploaded revision's, which
-   * parses nothing ({@link storedExtracted}).
+   * parses nothing where its stored facts are of the current facts version
+   * ({@link storedExtracted}, loaded only where nothing applies).
    */
   async function rederive(
     tx: Tx,
@@ -515,7 +521,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     if (!bytes) throw new Error(`uploaded revision of ${model.key} missing`);
     const live = liveAmendments(await tx.amendments.list(project.id, { modelId: model.id }));
     const derivation = await deriveHead(deps.analysis, bytes, model.key, live, {
-      extracted: await storedExtracted(tx, project.id, model.id, upstream.revisionId),
+      stored: () => storedExtracted(tx, deps.analysis, project.id, model.id, upstream.revisionId),
     });
     const revision = await storeHead(tx, deps.analysis, actor, project.id, {
       modelId: model.id,
@@ -561,7 +567,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
    * A withdrawal's dry run: what would end and the cost of the new head
    * (none on a deleted model, which gets no revision); writes nothing. It
    * parses the stored bytes only to apply the amendments that stay, so a dry
-   * run of withdrawing the last amendment parses nothing.
+   * run of withdrawing the last amendment parses nothing where the uploaded
+   * revision's stored facts are of the current facts version.
    */
   async function withdrawalDryRun(
     tx: Tx,
@@ -590,7 +597,10 @@ export function amendmentUseCases(deps: AmendmentDeps) {
             l.uploadedBytes,
             model.key,
             l.live.filter((a) => !ending.has(a.id)),
-            { extracted: await storedExtracted(tx, project.id, model.id, l.upstream.revisionId) },
+            {
+              stored: () =>
+                storedExtracted(tx, deps.analysis, project.id, model.id, l.upstream.revisionId),
+            },
           )
         : null;
     const view = await tx.models.view(project.id, model.id);

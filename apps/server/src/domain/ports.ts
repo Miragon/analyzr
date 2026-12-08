@@ -1538,6 +1538,12 @@ export interface RuleOutput {
  */
 export interface AnalysisPort {
   extract(xml: Uint8Array, modelKey: string): Promise<ExtractOutcome>;
+  /**
+   * The facts version {@link extract} writes (`FACTS_VERSION`), over which
+   * {@link factsHash} hashes: stored facts of another version are extracted
+   * again before they stand for their bytes in a new revision.
+   */
+  readonly factsVersion: string;
   factsHash(facts: readonly Fact[]): string;
   runRules(projectFacts: ProjectFacts): RuleOutput;
   /**

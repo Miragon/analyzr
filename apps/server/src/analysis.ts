@@ -14,6 +14,7 @@
 import {
   BpmnInputError,
   DEFAULT_PARSE_LIMITS,
+  FACTS_VERSION,
   applyAmendments,
   extractFacts,
   factsHash,
@@ -69,6 +70,7 @@ export const libraryAnalysis: AnalysisPort = {
       return rejected(err);
     }
   },
+  factsVersion: FACTS_VERSION,
   factsHash: (facts) => factsHash(facts),
   runRules: (projectFacts) => runRules(projectFacts),
   candidates: (projectFacts, focusModelKey) => generateCandidates(projectFacts, focusModelKey),
