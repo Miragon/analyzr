@@ -10102,8 +10102,8 @@ row counts are exact.
    `lexical` on `53bf4d6`, `key` now). `callPairTier` (`src/rules.ts`) judges the pair itself
    with the rule tier's own matches (`rule` for the only process with the id, `key` for one of
    several or a file stem match, `lexical` for a process name match), and the assessor no longer
-   runs the rule tier at all. On every candidate and rule pair of the three corpus landscapes
-   (3,805, the holdout's counted only) it answers exactly as `53bf4d6`'s assessor.
+   runs the rule tier at all. On every candidate and rule pair of the three corpus landscapes it
+   answers exactly as `53bf4d6`'s assessor.
 4. **The upgrade („3 dokumentieren“)**: below.
 
 **Tests**, and whether they fail on `53bf4d6` (the new files copied onto its sources; the
