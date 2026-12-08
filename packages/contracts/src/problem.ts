@@ -51,10 +51,13 @@ export type ProblemCode = z.infer<typeof ProblemCode>;
  * member of a 422 `bpmn-invalid` next to its `reason`, so a client can name
  * the remedy. `read-upload`: reading a file uploaded or imported in this
  * request; `read-stored`: reading a model's stored file again for its
- * amendments (its amendable fields, an amendment, a withdrawal's dry run);
+ * amendments (its amendable fields, an amendment, a withdrawal or its dry
+ * run that leaves amendments; one that leaves none only where the stored
+ * facts are of an earlier facts version, else it reads nothing);
  * `apply-amendments`: applying a model's amendments to its file (an
  * amendment, a withdrawal that leaves amendments, an upload or import of a
- * model with live amendments, the uploaded file read for them included).
+ * model with live amendments, the uploaded file read for them included),
+ * which withdrawing all of the model's amendments at once ends.
  */
 export const BPMN_REFUSAL_STEPS = ['read-upload', 'read-stored', 'apply-amendments'] as const;
 export type BpmnRefusalStep = (typeof BPMN_REFUSAL_STEPS)[number];

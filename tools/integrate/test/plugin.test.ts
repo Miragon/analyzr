@@ -148,8 +148,10 @@ const RELEASES: Readonly<Record<string, string>> = {
   // plain: false; the scan counts only the files it reads for names and reads every run record
   // above a spec as the bundle does; letter spacing counted between lone marks.
   '0.1.7': 'd31fd92e0eb051e7ccec35acffa33366c98ff137aab600b7e9de7c88d416a57b',
-  // Decision 34: analyzr.mjs bundles the amendment routes' 422 bpmn-invalid; nothing else changed.
-  '0.1.8': '5fffe346da89d0b41d9153781c2922ca5ba99c39d53ea4cf5c5fe2ceb6b4026a',
+  // Decision 34: analyzr.mjs bundles the amendment routes' 422 bpmn-invalid with the remedy
+  // at `apply-amendments` (withdrawing all of a model's amendments); nothing else changed.
+  // Not released yet: it ships with the branch of decision 34.
+  '0.1.8': 'b0cd01ee51c5272d3e79908acc532011bcd66a0bf2db2064420c6907766578d0',
 };
 
 async function pluginFiles(): Promise<string[]> {

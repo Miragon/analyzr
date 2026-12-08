@@ -213,8 +213,12 @@ const STORED_BYTES_REFUSED =
   '`budget-exhausted`, `server-busy`, `too-many-elements`, `not-xml`, …) and the refused ' +
   'step as `step`: `read-stored` (reading the stored bytes for amendments) or ' +
   '`apply-amendments` (applying the live amendments to them). A corrected import of the ' +
-  'model is the remedy, for `server-busy` trying again later; withdrawing every amendment ' +
-  'of the model reads nothing.';
+  'model is the remedy, for `server-busy` trying again later; at `apply-amendments` also ' +
+  'withdrawing every amendment of the model at once (a human: ' +
+  '`POST …/models/{model}/amendments/withdrawal`, `analyzr amendments withdraw --model <key>`, ' +
+  'or „Alle Ergänzungen dieses Modells zurücknehmen“ in the web), which applies none and ' +
+  "takes the uploaded revision's stored facts (it reads the stored bytes only where those " +
+  'facts are of an earlier facts version).';
 
 function jsonBody<T extends z.ZodType>(schema: T) {
   return { required: true, content: { [JSON_TYPE]: { schema } } };

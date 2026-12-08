@@ -85,6 +85,10 @@ afterAll(async () => {
 
 const text = (s: string) => new TextEncoder().encode(s);
 
+/** The remedy the detail of a refusal at `apply-amendments` names: a path without the web's action. */
+const withdrawAll = (key: string, then = '') =>
+  `withdraw all amendments of ${key} at once, which applies none (a human: POST …/models/{model}/amendments/withdrawal, \`analyzr amendments withdraw --model ${key} -p <project>\`, or „Alle Ergänzungen dieses Modells zurücknehmen“ in the web)${then}`;
+
 /** 5 MiB of distinct attributes on one task: bpmn-moddle reads them one by one, for seconds. */
 function manyAttributes(): string {
   const head =
@@ -270,6 +274,10 @@ describe('a parse past a limit', () => {
       code: 'bpmn-invalid',
       reason: 'too-complex',
       step: 'apply-amendments',
+      detail:
+        'applying the live amendments of amend/stall-on-amend to its stored bytes was refused: ' +
+        'reading the BPMN took more than the 0.5 s of CPU time one file may take; ' +
+        withdrawAll('amend/stall-on-amend'),
     });
   });
 
@@ -292,11 +300,14 @@ describe('a parse past a limit', () => {
       { elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
     ]);
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({
+    const problem = (await res.json()) as { detail: string };
+    expect(problem).toMatchObject({
       code: 'bpmn-invalid',
       reason: 'server-busy',
       step: 'apply-amendments',
     });
+    // a busy server refuses nothing for good: no withdrawal advised
+    expect(problem.detail).not.toContain('withdraw');
   });
 
   it("refuses a PUT that re-derives a model's amendments 422 budget-exhausted past the request's budget", async () => {
@@ -317,7 +328,8 @@ describe('a parse past a limit', () => {
       step: 'apply-amendments',
       detail:
         'applying the live amendments of derive/cpu-170 to its uploaded bytes was refused: ' +
-        'this request has spent the 0.5 s of CPU time it may take to read BPMN',
+        'this request has spent the 0.5 s of CPU time it may take to read BPMN; ' +
+        withdrawAll('derive/cpu-170', ', then import the file again'),
     });
     // with the server's budget the same PUT goes through
     const again = await put(stub, 'derive/cpu-170', auftrag({ taskName: 'Auftrag genau prüfen' }));
@@ -364,7 +376,7 @@ describe('a parse past a limit', () => {
         status: 422,
         reason: 'too-complex',
         step: 'apply-amendments',
-        detail: `applying the live amendments of ${key} to its uploaded bytes was refused: reading the BPMN took more than the 0.5 s of CPU time one file may take`,
+        detail: `applying the live amendments of ${key} to its uploaded bytes was refused: reading the BPMN took more than the 0.5 s of CPU time one file may take; ${withdrawAll(key, ', then import the file again')}`,
       });
       // nothing of the refused file is written
       expect(await headRev(stub, model.id)).toBe(model.headRev);
@@ -397,7 +409,7 @@ describe('a parse past a limit', () => {
         status: 422,
         reason: 'budget-exhausted',
         step: 'apply-amendments',
-        detail: `applying the live amendments of ${key} to its uploaded bytes was refused: this request has spent the 0.5 s of CPU time it may take to read BPMN`,
+        detail: `applying the live amendments of ${key} to its uploaded bytes was refused: this request has spent the 0.5 s of CPU time it may take to read BPMN; ${withdrawAll(key, ', then import the file again')}`,
       });
       expect(await headRev(stub, model.id)).toBe(model.headRev);
     },

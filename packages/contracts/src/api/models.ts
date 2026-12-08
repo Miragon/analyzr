@@ -428,7 +428,11 @@ export const ImportFileOutcome = z
      * the same problem; the other files are imported all the same. The
      * member `step` names what was refused (`BPMN_REFUSAL_STEPS`):
      * `read-upload` for the file itself, `apply-amendments` for its model's
-     * amendments. `PUT …/models/by-key/{key}` answers the same problem.
+     * amendments, where withdrawing all of them at once (a human: `POST
+     * …/models/{model}/amendments/withdrawal`, `analyzr amendments withdraw
+     * --model <key>`) and importing the file again is the remedy, which the
+     * problem's `detail` names. `PUT …/models/by-key/{key}` answers the same
+     * problem.
      */
     problem: orNull(ApiProblem),
     ...resultWarnings,

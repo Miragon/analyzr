@@ -76,7 +76,9 @@ export type DeriveOutcome = { ok: true; value: Derivation } | { ok: false; error
  * `budget-exhausted`, `server-busy`, `src/parse/pool.ts`): 422
  * `bpmn-invalid` with the refusal's code as `reason`, as for an upload, not
  * an internal error, and the step as `step` ({@link refusalStep}), by which
- * the web names the remedy.
+ * the web names the remedy. Where the model's live amendments were to be
+ * applied (`apply-amendments`) the detail names the remedy for a client
+ * without the web's action ({@link withdrawAllRemedy}).
  */
 export function derivationRefused(
   step: DerivationStep,
@@ -91,11 +93,32 @@ export function derivationRefused(
       : step === 'amend'
         ? `applying the live amendments of ${modelKey} to its ${from} bytes`
         : `extracting the ${from} bytes of ${modelKey}`;
-  return new DomainError('bpmn-invalid', `${what} was refused: ${message}`, {
+  const refused = refusalStep(step, from);
+  const remedy =
+    refused === 'apply-amendments' && code !== 'server-busy'
+      ? withdrawAllRemedy(modelKey, from)
+      : '';
+  return new DomainError('bpmn-invalid', `${what} was refused: ${message}${remedy}`, {
     reason: code,
-    step: refusalStep(step, from),
+    step: refused,
     ...(encoding === undefined ? {} : { encoding }),
   });
+}
+
+/**
+ * How a human ends a refusal of applying a model's live amendments
+ * (`apply-amendments`): withdrawing all of them at once applies none (owner
+ * decision 34, „Knopf beim Fehler“), through the route, the CLI or the
+ * web's action of that name; an import's file can be imported again then.
+ */
+function withdrawAllRemedy(modelKey: string, from: DerivedFrom): string {
+  const then = from === 'uploaded' ? ', then import the file again' : '';
+  return (
+    `; withdraw all amendments of ${modelKey} at once, which applies none` +
+    ` (a human: POST …/models/{model}/amendments/withdrawal,` +
+    ` \`analyzr amendments withdraw --model ${modelKey} -p <project>\`,` +
+    ` or „Alle Ergänzungen dieses Modells zurücknehmen“ in the web)${then}`
+  );
 }
 
 /**
