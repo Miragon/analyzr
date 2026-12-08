@@ -14,10 +14,9 @@ import { BpmnInputError } from './errors.ts';
 import { factFingerprint } from './fingerprint.ts';
 import { assertSafeXml, resolveLimits } from './input.ts';
 import type { ParseLimits } from './input.ts';
-import { locateAllowance } from './locate-budget.ts';
-import { assertFewMarkupWarnings } from './markup-warnings.ts';
+import { assertReadableMarkup } from './markup-warnings.ts';
 import {
-  ElementWarnings,
+  ParseGuard,
   child,
   children,
   extensionValues,
@@ -39,6 +38,7 @@ import {
   sanitizeBlock,
   sanitizeLine,
 } from './sanitize.ts';
+import type { Sanitized } from './sanitize.ts';
 import { FACTS_VERSION } from './version.ts';
 import {
   declaredNamespaces,
@@ -116,12 +116,15 @@ interface Ctx {
 
 interface FactFields {
   eventDef?: EventDef | null;
-  /** Raw label; default: the element's name. */
-  label?: string | undefined;
-  /** Raw key; default: the sanitized label. */
-  keyRaw?: string | undefined;
-  /** Raw referenced name for the fingerprint (message, signal, call target). */
-  refName?: string | null;
+  /** Raw label, or one sanitized to `MAX_LABEL_LENGTH` already; default: the element's name. */
+  label?: string | Sanitized | undefined;
+  /** Raw key, or one sanitized to `MAX_KEY_LENGTH` already; default: the sanitized label. */
+  keyRaw?: string | Sanitized | undefined;
+  /**
+   * Referenced name for the fingerprint (message, signal, call target), raw
+   * or sanitized to `MAX_KEY_LENGTH` already.
+   */
+  refName?: string | Sanitized | null;
   attrs?: FactAttrs;
 }
 
@@ -197,6 +200,52 @@ function zeebeExtension(
   );
 }
 
+/**
+ * What facts read of a message, a signal or a data store, computed once per
+ * element ({@link Extraction.referenced}): any number of elements may
+ * reference the same one, and its name may be as long as the document.
+ */
+class Referenced {
+  /** The name, unless it is missing or holds nothing but white space, control and bidi characters. */
+  readonly name: string | undefined;
+  /** {@link name} sanitized to `MAX_KEY_LENGTH`. */
+  readonly key: Sanitized | undefined;
+  /** {@link name} is an expression in the engine's dialects. */
+  readonly dynamic: boolean;
+  private readonly el: ModdleElement;
+  private labelLine: Sanitized | undefined;
+  private subscription: { correlationKey: string | undefined } | undefined;
+
+  constructor(el: ModdleElement, dialects: readonly Dialect[]) {
+    this.el = el;
+    const raw = str(el, 'name');
+    const key = raw === undefined ? undefined : sanitizeLine(raw, MAX_KEY_LENGTH);
+    // empty whatever the limit: the same test as `nonEmpty`
+    this.name = key === undefined || key.text === '' ? undefined : raw;
+    this.key = this.name === undefined ? undefined : key;
+    this.dynamic = this.name !== undefined && isExpression(this.name, dialects);
+  }
+
+  /** The name as written, blank or not, sanitized to `MAX_LABEL_LENGTH`; `undefined` without one. */
+  get label(): Sanitized | undefined {
+    const raw = str(this.el, 'name');
+    if (raw === undefined) return undefined;
+    this.labelLine ??= sanitizeLine(raw, MAX_LABEL_LENGTH);
+    return this.labelLine;
+  }
+
+  /** The correlation key of a message's zeebe subscription. */
+  get correlationKey(): string | undefined {
+    if (this.subscription === undefined) {
+      const subscription = zeebeExtension(this.el, 'Subscription');
+      this.subscription = {
+        correlationKey: subscription ? attrText(ownStr(subscription, 'correlationKey')) : undefined,
+      };
+    }
+    return this.subscription.correlationKey;
+  }
+}
+
 function detectEngine(root: RootTag): { engine: Engine | null; extension: ModdleExtension } {
   const platform = rootAttributeNS(root, MODELER_NAMESPACE, 'executionPlatform');
   const namespaces = declaredNamespaces(root);
@@ -218,6 +267,7 @@ class Extraction {
   readonly engine: Engine | null;
   /** Expression syntax of message and signal names: by engine, both if unknown. */
   private readonly nameDialects: readonly Dialect[];
+  private readonly references = new WeakMap<ModdleElement, Referenced>();
 
   constructor(modelKey: string, engine: Engine | null) {
     this.modelKey = modelKey;
@@ -280,8 +330,22 @@ class Extraction {
     }
   }
 
-  line(raw: string | undefined, max: number, code: string, elementId: string): string {
-    const { text, truncated } = sanitizeLine(raw ?? '', max);
+  /**
+   * What facts read of a message, signal or data store `el`, computed once
+   * however many elements reference it.
+   */
+  referenced(el: ModdleElement): Referenced {
+    let referenced = this.references.get(el);
+    if (referenced === undefined) {
+      referenced = new Referenced(el, this.nameDialects);
+      this.references.set(el, referenced);
+    }
+    return referenced;
+  }
+
+  /** `raw` sanitized to `max`, unless it is sanitized to `max` already; a warning `code` where it was cut. */
+  line(raw: string | Sanitized | undefined, max: number, code: string, elementId: string): string {
+    const { text, truncated } = typeof raw === 'object' ? raw : sanitizeLine(raw ?? '', max);
     if (truncated) this.warn(code, `cut to ${max} characters`, elementId);
     return text;
   }
@@ -343,7 +407,9 @@ class Extraction {
         refName:
           fields.refName === undefined
             ? null
-            : sanitizeLine(fields.refName ?? '', MAX_KEY_LENGTH).text,
+            : typeof fields.refName === 'object' && fields.refName !== null
+              ? fields.refName.text
+              : sanitizeLine(fields.refName ?? '', MAX_KEY_LENGTH).text,
       }),
       attrs: compact({
         elementType: el.$type,
@@ -501,17 +567,16 @@ class Extraction {
     message: ModdleElement | undefined,
     attrs: FactAttrs = {},
   ): void {
-    const name = message ? nonEmpty(str(message, 'name')) : undefined;
-    const subscription = message ? zeebeExtension(message, 'Subscription') : undefined;
+    const shared = message ? this.referenced(message) : undefined;
     this.add(kind, el, ctx, {
       eventDef,
-      keyRaw: name,
-      refName: name ?? null,
+      keyRaw: shared?.key,
+      refName: shared?.key ?? null,
       attrs: {
         ...attrs,
-        messageName: name === undefined ? undefined : oneLine(name, MAX_KEY_LENGTH),
-        dynamic: name !== undefined && isExpression(name, this.nameDialects),
-        correlationKey: subscription ? attrText(ownStr(subscription, 'correlationKey')) : undefined,
+        messageName: shared?.key?.text,
+        dynamic: shared?.dynamic ?? false,
+        correlationKey: shared?.correlationKey,
       },
     });
   }
@@ -525,15 +590,15 @@ class Extraction {
     signal: ModdleElement | undefined,
     attrs: FactAttrs,
   ): void {
-    const name = signal ? nonEmpty(str(signal, 'name')) : undefined;
+    const shared = signal ? this.referenced(signal) : undefined;
     this.add(kind, el, ctx, {
       eventDef,
-      keyRaw: name,
-      refName: name ?? null,
+      keyRaw: shared?.key,
+      refName: shared?.key ?? null,
       attrs: {
         ...attrs,
-        signalName: name === undefined ? undefined : oneLine(name, MAX_KEY_LENGTH),
-        dynamic: name !== undefined && isExpression(name, this.nameDialects),
+        signalName: shared?.key?.text,
+        dynamic: shared?.dynamic ?? false,
       },
     });
   }
@@ -629,7 +694,7 @@ class Extraction {
     for (const { el, ctx } of stores) {
       const store = child(el, 'dataStoreRef');
       this.add('data_store', el, ctx, {
-        label: nonEmpty(str(el, 'name')) ?? (store ? str(store, 'name') : undefined),
+        label: nonEmpty(str(el, 'name')) ?? (store ? this.referenced(store).label : undefined),
         attrs: {
           readBy: [...(readBy.get(el) ?? [])].sort(compareStrings),
           writtenBy: [...(writtenBy.get(el) ?? [])].sort(compareStrings),
@@ -654,7 +719,7 @@ class Extraction {
       return null;
     }
     const message = child(flow, 'messageRef');
-    const messageName = message ? nonEmpty(str(message, 'name')) : undefined;
+    const messageName = message ? this.referenced(message).key : undefined;
     const fact = this.add(
       'message_flow',
       flow,
@@ -662,11 +727,7 @@ class Extraction {
       {
         keyRaw: nonEmpty(str(flow, 'name')) ?? messageName ?? '',
         refName: messageName ?? null,
-        attrs: {
-          sourceRef: from,
-          targetRef: to,
-          messageName: messageName === undefined ? undefined : oneLine(messageName, MAX_KEY_LENGTH),
-        },
+        attrs: { sourceRef: from, targetRef: to, messageName: messageName?.text },
       },
     );
     if (fact === null) return null;
@@ -676,7 +737,7 @@ class Extraction {
       name: fact.label === '' ? null : fact.label,
       from,
       to,
-      messageName: messageName === undefined ? null : oneLine(messageName, MAX_KEY_LENGTH),
+      messageName: messageName?.text ?? null,
     };
   }
 
@@ -696,39 +757,42 @@ function warningElementId(warning: ParseWarning): string | undefined {
 }
 
 /**
- * Parses `text` within the warnings bpmn-moddle may locate in it
- * (locate-budget.ts), the characters its warnings may quote and the
- * namespace entries its reader may copy (markup-warnings.ts): its markup is
- * measured before parsing, its element warnings are counted while parsing.
+ * Parses `text` once its markup passed `assertReadableMarkup`
+ * (markup-warnings.ts: the characters bpmn-moddle's warnings may quote and
+ * the namespace entries its reader may copy), with the element warnings of
+ * moddle-xml's handlers recorded without a position and the references
+ * written in attributes counted as elements (moddle.ts): at most
+ * `maxElements` in all, of which the document's start tags are `elements`.
  *
- * @throws {BpmnInputError} `not-xml` for markup over a limit or a parse error, `not-bpmn` for too many element warnings
+ * @throws {BpmnInputError} `not-xml` for markup over a limit or a parse error, `too-many-elements`
  */
-async function parse(text: string, extension: ModdleExtension): Promise<ParseResult> {
-  const allowance = locateAllowance(text);
-  const markup = assertFewMarkupWarnings(text, readerNamespaces(extension), allowance);
-  const elements = new ElementWarnings(allowance - markup);
+async function parse(
+  text: string,
+  extension: ModdleExtension,
+  elements: number,
+  maxElements: number,
+): Promise<ParseResult> {
+  assertReadableMarkup(text, readerNamespaces(extension));
+  const guard = new ParseGuard(maxElements - elements);
   let parsed: ParseResult | undefined;
   let failure: unknown;
   try {
-    parsed = await parseBpmn(text, extension, elements);
+    parsed = await parseBpmn(text, extension, guard);
   } catch (err) {
     failure = err;
   }
   // A parse error is the document's own: past the allowance the handlers
-  // only read less (moddle.ts), they never make the parse fail. So a
-  // truncated document stays `not-xml`, as without the allowance.
+  // only read less (moddle.ts), they never make the parse fail.
   if (parsed === undefined) {
     throw new BpmnInputError(
       'not-xml',
       `BPMN could not be parsed: ${oneLine(failure instanceof Error ? failure.message : String(failure))}`,
     );
   }
-  if (elements.exceeded) {
-    const after =
-      markup > 0 ? `, after ${markup} malformed attributes or texts outside the root element` : '';
+  if (guard.exceeded) {
     throw new BpmnInputError(
-      'not-bpmn',
-      `BPMN has more than ${elements.allowance} elements, texts or ids bpmn-moddle cannot read (as many as it may locate in a document of this size and line count${after}); the first: ${oneLine(elements.first ?? '')}`,
+      'too-many-elements',
+      `BPMN file has more than ${maxElements} XML elements and references listed in attributes (${elements} elements and more than ${guard.allowance} references)`,
     );
   }
   return parsed;
@@ -744,9 +808,9 @@ async function parse(text: string, extension: ModdleExtension): Promise<ParseRes
  * compensation events that are neither starts nor ends of the listed kinds
  * produce no facts (out of v1).
  *
- * Runs `assertSafeXml` first, counts elements and the reader's markup
- * warnings before parsing, and parses with bpmn-moddle plus the camunda (C7)
- * or zeebe (C8) extension, within the warnings it may locate (`parse`).
+ * Runs `assertSafeXml` first, counts elements and measures the reader's
+ * work on the markup before parsing, and parses with bpmn-moddle plus the
+ * camunda (C7) or zeebe (C8) extension (`parse`).
  *
  * @throws {BpmnInputError} for hostile, oversized or malformed input, or an invalid model key
  */
@@ -763,7 +827,7 @@ export async function extractFacts(
   }
   const limits = resolveLimits(opts.limits);
   const text = assertSafeXml(xml, limits);
-  const { root } = scanXml(text, limits.maxElements);
+  const { root, elements } = scanXml(text, limits.maxElements);
   if (
     localName(root.name) !== 'definitions' ||
     namespaceOf(root, root.name) !== BPMN_MODEL_NAMESPACE
@@ -774,7 +838,12 @@ export async function extractFacts(
     );
   }
   const { engine, extension } = detectEngine(root);
-  const { rootElement: definitions, warnings: parseWarnings } = await parse(text, extension);
+  const { rootElement: definitions, warnings: parseWarnings } = await parse(
+    text,
+    extension,
+    elements,
+    limits.maxElements,
+  );
   if (!definitions || !isA(definitions, 'bpmn:Definitions')) {
     throw new BpmnInputError('not-bpmn', 'the document is not a BPMN 2.0 <definitions>');
   }

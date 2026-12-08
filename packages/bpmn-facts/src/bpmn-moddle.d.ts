@@ -36,6 +36,23 @@ declare module 'bpmn-moddle' {
       options?: Record<string, unknown>,
     ): Promise<ParseResult>;
     /** The registered packages (moddle). */
-    getPackages(): ReadonlyArray<{ readonly prefix: string; readonly uri: string }>;
+    getPackages(): readonly ModdlePackage[];
+  }
+
+  /**
+   * A registered package: its schema as given (an interface, so that
+   * tools/integrate's declaration merges into it).
+   */
+  interface ModdlePackage {
+    readonly prefix: string;
+    readonly uri: string;
+    readonly types?: ReadonlyArray<{
+      readonly name: string;
+      readonly properties?: ReadonlyArray<{
+        readonly name: string;
+        readonly isMany?: boolean;
+        readonly isReference?: boolean;
+      }>;
+    }>;
   }
 }

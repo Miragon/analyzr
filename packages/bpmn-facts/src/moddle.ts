@@ -7,7 +7,7 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- see above
 /// <reference path="./bpmn-moddle.d.ts" />
 import { BpmnModdle } from 'bpmn-moddle';
-import type { ModdleElement, ParseResult } from 'bpmn-moddle';
+import type { ModdleElement, ParseResult, ParseWarning } from 'bpmn-moddle';
 import camunda from 'camunda-bpmn-moddle/resources/camunda.json' with { type: 'json' };
 import zeebe from 'zeebe-bpmn-moddle/resources/zeebe.json' with { type: 'json' };
 
@@ -36,45 +36,84 @@ function moddleFor(extension: ModdleExtension): BpmnModdle {
  * returns.
  */
 interface ElementHandler {
-  handleNode: (node: unknown) => ElementHandler | undefined;
+  handleNode: (node: ReaderNode) => ElementHandler | undefined;
   handleText: (text: string) => void;
   handleEnd: () => void;
 }
 
-/**
- * The element warnings of one parse: what moddle-xml's element handlers
- * refuse (an element the schema does not know where it stands, text in an
- * element that takes none, an illegal or a duplicate id), which its reader
- * turns into warnings and locates by rescanning the document
- * (locate-budget.ts). Past `allowance` the handlers stop reading, so that
- * nothing more is located; the caller refuses the document then.
- */
-export class ElementWarnings {
-  count = 0;
-  /** The first one's error message. */
-  first: string | undefined = undefined;
-  readonly allowance: number;
+/** What moddle-xml's reader hands a handler for a start tag (attribute values decoded). */
+interface ReaderNode {
+  /** The name as written. */
+  originalName?: string;
+  attributes?: Readonly<Record<string, string>>;
+}
 
-  constructor(allowance: number) {
+/** The part of moddle-xml's parse context the guard uses (`Context` in moddle-xml). */
+interface ReaderContext {
+  references: unknown[];
+  addWarning(warning: ParseWarning): void;
+}
+
+/**
+ * The guard of one parse ({@link parseBpmn}).
+ *
+ * - **Element warnings.** What moddle-xml's element handlers refuse (an
+ *   element the schema does not know where it stands, text in an element
+ *   that takes none, an illegal or a duplicate id) its reader turns into a
+ *   warning with a line and a column, which saxen finds by matching every
+ *   line break from the start of the document (280 ms per warning at the
+ *   end of 5 MiB of line feeds; OMNITRACKER and other tools put an unknown
+ *   element into every element's documentation). The guard records the same
+ *   warning without the position, and the reader reads on as it would: past
+ *   an element it cannot read, nothing below it.
+ * - **References in attributes.** moddle-xml splits the value of an
+ *   attribute that names a many-valued reference property (`flowNodeRef`,
+ *   `incoming`, …) at every space into one reference each, and resolves the
+ *   references of an element in a time that grows with the square of their
+ *   number. Every space in such an attribute (by its local name, on any
+ *   element) adds a reference, which counts as an element: past `allowance`
+ *   the rest of the document is not read and {@link exceeded} is set.
+ *   Exports write these references as elements, each counted by the element
+ *   limit.
+ */
+export class ParseGuard {
+  /** Element warnings recorded without a position. */
+  elementWarnings = 0;
+  /** The references beyond the first that moddle-xml splits off attribute values. */
+  references = 0;
+  readonly allowance: number;
+  context: ReaderContext | undefined = undefined;
+
+  constructor(allowance = Number.POSITIVE_INFINITY) {
     this.allowance = allowance;
   }
 
   get exceeded(): boolean {
-    return this.count > this.allowance;
+    return this.references > this.allowance;
   }
 
-  add(err: unknown): void {
-    if (this.count === 0) this.first = err instanceof Error ? err.message : String(err);
-    this.count++;
+  warn(message: string, error: unknown): void {
+    this.elementWarnings++;
+    this.context?.addWarning({ message, error });
   }
 }
 
-/** Reads nothing: what the handlers return once the allowance is exceeded. */
+/** Reads nothing: what the handlers return past the allowance. */
 const IGNORE: ElementHandler = {
   handleNode: () => IGNORE,
   handleText: () => undefined,
   handleEnd: () => undefined,
 };
+
+/** What moddle-xml's reader pushes for an element it cannot read: nothing below it is read. */
+function skipped(): ElementHandler {
+  const handler: ElementHandler = {
+    handleNode: () => handler,
+    handleText: () => undefined,
+    handleEnd: () => undefined,
+  };
+  return handler;
+}
 
 /**
  * What moddle-xml pushes for an element inside a value element, whose
@@ -91,49 +130,102 @@ function nothing(): ElementHandler {
   };
 }
 
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** The references beyond the first that moddle-xml makes of `value` (`value.split(' ')`). */
+function spaces(value: string): number {
+  let n = 0;
+  for (let i = value.indexOf(' '); i >= 0; i = value.indexOf(' ', i + 1)) n++;
+  return n;
+}
+
+function local(name: string): string {
+  return name.slice(name.indexOf(':') + 1);
+}
+
 const guarded = new WeakSet<ElementHandler>();
 
 /**
- * Counts what `handler` and every handler it returns refuse into
- * `warnings`; past the allowance they read nothing instead.
+ * Guards `handler` and every handler it returns ({@link ParseGuard}). Every
+ * start tag passes the `handleNode` of a guarded handler before moddle-xml
+ * creates its element, so its references are counted before they are split.
  */
-function guard(handler: ElementHandler | undefined, warnings: ElementWarnings): ElementHandler {
+function guard(
+  handler: ElementHandler | undefined,
+  state: ParseGuard,
+  manyReferences: ReadonlySet<string>,
+): ElementHandler {
   const h = handler ?? nothing();
   if (guarded.has(h)) return h;
   guarded.add(h);
   const { handleNode, handleText } = h;
   h.handleNode = (node) => {
-    if (warnings.exceeded) return IGNORE;
+    if (state.exceeded) return IGNORE;
+    state.context ??= (h as { context?: ReaderContext }).context;
+    for (const [name, value] of Object.entries(node.attributes ?? {})) {
+      if (manyReferences.has(local(name))) state.references += spaces(value);
+    }
+    if (state.exceeded) {
+      // nothing more is read, and the references collected so far are not resolved
+      if (state.context) state.context.references.length = 0;
+      return IGNORE;
+    }
     try {
-      return guard(handleNode.call(h, node), warnings);
+      return guard(handleNode.call(h, node), state, manyReferences);
     } catch (err) {
-      warnings.add(err);
-      if (warnings.exceeded) return IGNORE;
-      throw err;
+      state.warn(
+        `unparsable content <${node.originalName ?? ''}> detected\n\tnested error: ${messageOf(err)}`,
+        err,
+      );
+      return skipped();
     }
   };
   h.handleText = (text) => {
-    if (warnings.exceeded) return;
+    if (state.exceeded) return;
+    state.context ??= (h as { context?: ReaderContext }).context;
     try {
       handleText.call(h, text);
     } catch (err) {
-      warnings.add(err);
-      if (!warnings.exceeded) throw err;
+      state.warn(`unparsable content detected\n\tnested error: ${messageOf(err)}`, err);
     }
   };
   return h;
 }
 
+const references = new Map<ModdleExtension, ReadonlySet<string>>();
+
+/** The local names of the many-valued reference properties of a moddle's packages (`flowNodeRef`, …). */
+function manyReferencesOf(extension: ModdleExtension): ReadonlySet<string> {
+  let names = references.get(extension);
+  if (!names) {
+    const found = new Set<string>();
+    for (const p of moddleFor(extension).getPackages()) {
+      for (const type of p.types ?? []) {
+        for (const property of type.properties ?? []) {
+          if (property.isMany && property.isReference) found.add(local(property.name));
+        }
+      }
+    }
+    names = found;
+    references.set(extension, names);
+  }
+  return names;
+}
+
 /**
  * Parses BPMN 2.0 XML (lax: unknown content becomes warnings, never an
- * exception), counting its element warnings into `warnings`: past their
- * allowance, the rest of the document is read without them.
+ * exception) under `state` ({@link ParseGuard}): element warnings without a
+ * position, and past its allowance of references written in attributes the
+ * rest of the document is read without them.
  */
 export function parseBpmn(
   xml: string,
   extension: ModdleExtension,
-  warnings = new ElementWarnings(Number.POSITIVE_INFINITY),
+  state = new ParseGuard(),
 ): Promise<ParseResult> {
+  const manyReferences = manyReferencesOf(extension);
   // bpmn-moddle passes the options on to moddle-xml's Reader, which takes
   // them as its own properties: this `handler` makes its root handler.
   return moddleFor(extension).fromXML(xml, 'bpmn:Definitions', {
@@ -141,7 +233,7 @@ export function parseBpmn(
       const reader = Object.getPrototypeOf(this) as {
         handler: (this: object, name: string) => ElementHandler;
       };
-      return guard(reader.handler.call(this, name), warnings);
+      return guard(reader.handler.call(this, name), state, manyReferences);
     },
   });
 }

@@ -4,13 +4,13 @@
  * checked against `eval/corpus/_sample/expected.yaml`. The scored landscapes
  * are covered by corpus.test.ts.
  */
-import type {
-  FindingList,
-  ImportResult,
-  ModelPage,
+import {
   PutModelResult,
-  RelationPage,
-  RevisionFacts,
+  type FindingList,
+  type ImportResult,
+  type ModelPage,
+  type RelationPage,
+  type RevisionFacts,
 } from '@analyzr/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -126,15 +126,19 @@ describe('real @analyzr/bpmn-facts and @analyzr/relations on eval/corpus/_sample
     expect(await res.json()).toMatchObject({ code: 'bpmn-invalid', reason: 'not-xml' });
   });
 
-  it('rejects 50,000 unknown elements after 4.4 MiB of line feeds with 422 bpmn-invalid, quickly', async () => {
-    // bpmn-moddle would locate each one by matching every line break before it (hours)
+  it('reads 50,000 unknown elements after 4.4 MiB of line feeds quickly, their warnings without a position', async () => {
+    // bpmn-moddle would locate each one by matching every line break before it
+    // (hours); the extractor records them without line and column
     const xml = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D"><bpmn:process id="P">${'\n'.repeat(4.4 * 1024 * 1024)}${'<bpmn:foo/>'.repeat(49_990)}</bpmn:process></bpmn:definitions>`;
     const started = performance.now();
     const res = await t.putModel('sample', 'evil/unknown-elements', xml);
-    // about a second here, the budget of warnings bpmn-moddle may locate
-    expect(performance.now() - started).toBeLessThan(20_000);
-    expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ code: 'bpmn-invalid', reason: 'not-bpmn' });
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(res.status).toBe(201);
+    const result = PutModelResult.parse(await res.json());
+    expect(result.warningCount).toBe(101);
+    expect(result.warnings?.[0]?.message).toBe(
+      'unparsable content <bpmn:foo> detected nested error: unknown type <bpmn:Foo>',
+    );
   }, 60_000);
 
   it('names the encoding when it is why a file is no XML (UX7: the web names the remedy)', async () => {

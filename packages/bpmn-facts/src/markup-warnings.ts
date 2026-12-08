@@ -4,24 +4,22 @@
 // saxen (the reader inside moddle-xml) warns once per offending character
 // of an attribute name, once per malformed or duplicate attribute, once per
 // attribute whose prefix is not bound and once per piece of text outside the
-// root element. For every warning moddle-xml asks saxen for the line and
-// column, and saxen finds them by rescanning the document from its start
-// (locate-budget.ts). Every warning about an attribute also quotes its start
-// tag: saxen hands moddle-xml the whole tag, which moddle-xml cuts only at its
-// first space (U+0020), and reading such a message copies it whole. And saxen
+// root element. Every warning about an attribute quotes its start tag: saxen
+// hands moddle-xml the whole tag, which moddle-xml cuts only at its first
+// space (U+0020), and reading such a message copies it whole. And saxen
 // copies its namespace matrix, every prefix in scope, for the first element
 // after each change to it, so for every element that declares a namespace
-// anew. A few MiB of crafted markup keep the event loop busy for minutes to
-// hours each way.
+// anew. A few MiB of crafted markup keep a parse busy for minutes each way.
 //
 // This pass follows saxen's tokenizer (saxen 11.2.0, dist/index.js: `parse`
-// and `getAttrs`) once, in linear time, and measures all three without doing
-// them, so that extractFacts can refuse such a document first.
-//
-// What moddle-xml's element handlers refuse (unknown elements, text in an
-// element that takes none, illegal and duplicate ids) needs the schema:
-// moddle.ts counts that while parsing. Both share one allowance of located
-// warnings (locate-budget.ts).
+// and `getAttrs`) once, in linear time, and measures both without doing
+// them, so that extractFacts can refuse such a document first. It refuses
+// only what no export writes; what it lets through, the server bounds by
+// parsing in a worker thread with a time and a memory limit (apps/server
+// src/parse/). moddle-xml locates every warning by rescanning the document
+// from its start; the warnings of saxen's that this pass counts are left to
+// that bound, those of moddle-xml's element handlers are recorded without a
+// position (moddle.ts).
 
 import { BpmnInputError } from './errors.ts';
 
@@ -101,8 +99,6 @@ function hasText(text: string, from: number, to: number): boolean {
 
 /** Limits of {@link countMarkupWarnings}; the pass stops once one is exceeded. */
 export interface MarkupLimits {
-  /** Warnings bpmn-moddle may locate (`locateAllowance`). */
-  warnings: number;
   /** Characters the warnings about attributes may quote ({@link QUOTE_BUDGET}). */
   quoted: number;
   /** Namespace declarations in scope at once ({@link MAX_NAMESPACES_IN_SCOPE}). */
@@ -122,8 +118,12 @@ export interface MarkupWarnings {
   namespaceCopies: number;
   /** Offset in the text and saxen's reason of the first warning. */
   first: { offset: number; reason: string } | undefined;
-  /** The limit the pass stopped at, if any, and the offset of the start tag where. */
-  exceeded: { limit: keyof MarkupLimits; offset: number } | undefined;
+  /**
+   * The limit the pass stopped at, if any, and the offset of the start tag
+   * where; `emptyPrefix` for a namespace declaration `xmlns:` without a
+   * local part, which no namespace-well-formed document has.
+   */
+  exceeded: { limit: keyof MarkupLimits | 'emptyPrefix'; offset: number } | undefined;
 }
 
 class Count implements MarkupWarnings {
@@ -132,7 +132,7 @@ class Count implements MarkupWarnings {
   namespaces = 0;
   namespaceCopies = 0;
   first: { offset: number; reason: string } | undefined = undefined;
-  exceeded: { limit: keyof MarkupLimits; offset: number } | undefined = undefined;
+  exceeded: { limit: keyof MarkupLimits | 'emptyPrefix'; offset: number } | undefined = undefined;
   readonly limits: MarkupLimits;
   /** The start tag being read (without `<`, `/` and `>`), its offset and what a warning about it quotes. */
   private tag = '';
@@ -146,16 +146,19 @@ class Count implements MarkupWarnings {
 
   private check(): void {
     const limit =
-      this.count > this.limits.warnings
-        ? 'warnings'
-        : this.quoted > this.limits.quoted
-          ? 'quoted'
-          : this.namespaces > this.limits.namespaces
-            ? 'namespaces'
-            : this.namespaceCopies > this.limits.namespaceCopies
-              ? 'namespaceCopies'
-              : undefined;
+      this.quoted > this.limits.quoted
+        ? 'quoted'
+        : this.namespaces > this.limits.namespaces
+          ? 'namespaces'
+          : this.namespaceCopies > this.limits.namespaceCopies
+            ? 'namespaceCopies'
+            : undefined;
     if (limit !== undefined) this.exceeded = { limit, offset: this.at };
+  }
+
+  /** A declaration `xmlns:` without a local part in the current start tag. */
+  emptyPrefix(): void {
+    this.exceeded = { limit: 'emptyPrefix', offset: this.at };
   }
 
   warn(offset: number, reason: string): void {
@@ -318,7 +321,8 @@ interface Scope {
  *   the reader binds without a declaration, with their URIs) and gains two
  *   per declaration in scope, three for the default namespace. A
  *   declaration of a prefix to the URI it has in scope, as written, changes
- *   nothing in saxen and is not counted.
+ *   nothing in saxen and is not counted;
+ * - a declaration `xmlns:` without a local part, where the pass stops.
  *
  * Where the reader stops with an error, the pass goes on: such a document
  * is refused either way.
@@ -419,6 +423,12 @@ export function countMarkupWarnings(
     let scope: Scope | undefined;
     for (const [name, uri] of declarations) {
       const prefix = name === 'xmlns' ? name : name.slice(XMLNS.length);
+      if (prefix === '') {
+        // saxen takes the alias '' for unset and changes its matrix on each
+        // such declaration, also to a URI in scope: never counted right
+        count.emptyPrefix();
+        break;
+      }
       const before = bindings.get(prefix);
       if (before === uri) continue;
       scope ??= { restore: [], entries: 0 };
@@ -426,6 +436,7 @@ export function countMarkupWarnings(
       scope.entries += prefix === 'xmlns' ? 3 : 2;
       bindings.set(prefix, uri);
     }
+    if (count.exceeded !== undefined) break;
     if (scope !== undefined) {
       matrix += scope.entries;
       inScope += scope.restore.length;
@@ -435,9 +446,7 @@ export function countMarkupWarnings(
       count.copy(inScope, matrix);
       stale = false;
     }
-    // `xmlns:` declares the empty prefix, but saxen binds it to the empty
-    // string, which counts as unbound, unless the URI is one it knows: count
-    // it as unbound always (more, never fewer warnings)
+    // the empty prefix is never bound (a declaration of it is refused above)
     for (const name of names) {
       if (count.exceeded !== undefined) break;
       const colon = name.indexOf(':');
@@ -461,32 +470,28 @@ export function countMarkupWarnings(
 }
 
 /**
- * Refuses markup on which bpmn-moddle's reader would warn more than
- * `allowance` times (`locateAllowance`), whose warnings about attributes
- * would quote more than {@link QUOTE_BUDGET} characters of their tags, or
- * which declares more than {@link MAX_NAMESPACES_IN_SCOPE} namespaces in
- * scope at once or would make saxen copy more than
- * {@link NAMESPACE_COPY_BUDGET} entries of its namespace matrix
+ * Refuses markup whose warnings about attributes would quote more than
+ * {@link QUOTE_BUDGET} characters of their tags, which declares more than
+ * {@link MAX_NAMESPACES_IN_SCOPE} namespaces in scope at once or would make
+ * saxen copy more than {@link NAMESPACE_COPY_BUDGET} entries of its
+ * namespace matrix, or which declares `xmlns:` without a local part
  * ({@link countMarkupWarnings}). A document within them parses as before,
- * its warnings included. Returns how many warnings there are.
+ * its warnings included.
  *
  * @throws {BpmnInputError} `not-xml`
  */
-export function assertFewMarkupWarnings(
-  text: string,
-  namespaces: ReadonlyMap<string, string>,
-  allowance: number,
-): number {
-  const measured = countMarkupWarnings(text, namespaces, {
-    warnings: allowance,
+export function assertReadableMarkup(text: string, namespaces: ReadonlyMap<string, string>): void {
+  const { exceeded, first } = countMarkupWarnings(text, namespaces, {
     quoted: QUOTE_BUDGET,
     namespaces: MAX_NAMESPACES_IN_SCOPE,
     namespaceCopies: NAMESPACE_COPY_BUDGET,
   });
-  const { exceeded, first } = measured;
-  if (exceeded === undefined) return measured.count;
+  if (exceeded === undefined) return;
   let what: string;
   switch (exceeded.limit) {
+    case 'emptyPrefix':
+      what = 'a namespace declaration xmlns: without a prefix';
+      break;
     case 'namespaces':
       what = `more than ${MAX_NAMESPACES_IN_SCOPE} namespace declarations in scope at once`;
       break;
@@ -494,14 +499,11 @@ export function assertFewMarkupWarnings(
       what = `namespace declarations in too many elements (bpmn-moddle would copy more than ${NAMESPACE_COPY_BUDGET} entries of the namespaces in scope)`;
       break;
     case 'quoted':
-      what = `malformed attributes in long start tags (bpmn-moddle's warnings would quote more than ${QUOTE_BUDGET} characters of the tags)`;
-      break;
-    case 'warnings':
-      what = `more than ${allowance} malformed attributes or texts outside the root element (as many as bpmn-moddle may locate in a document of this size and line count)`;
+      what = `malformed attributes (bpmn-moddle's warnings would quote more than ${QUOTE_BUDGET} characters of their start tags)`;
       break;
   }
   const where =
-    exceeded.limit === 'namespaces' || exceeded.limit === 'namespaceCopies' || first === undefined
+    exceeded.limit !== 'quoted' || first === undefined
       ? `at offset ${exceeded.offset}`
       : `the first at offset ${first.offset}: ${first.reason}`;
   throw new BpmnInputError('not-xml', `BPMN markup has ${what}; ${where}`);
