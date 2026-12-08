@@ -1135,7 +1135,17 @@ and code are in English.
     time and memory limit per file and a budget per request, a document past one is refused 422
     `bpmn-invalid` (`too-complex`, `budget-exhausted`); of the library's pre-pass only what never
     refuses a real export stays (the budget of warnings it would locate goes); cheap fixes go into
-    `extract.ts`; then a blind check, then the PR. Limits, calibration and what stays open:
+    `extract.ts`; then a blind check, then the PR. On 2026-12-08 a third, blind review found the
+    branch's own regressions: its count of references written in attributes counted every
+    attribute that shares a reference property's local name, so Camunda 8 models with FEEL
+    mappings were refused (`too-many-elements`) that `main` reads; an import failed as a whole
+    (422) where one file's amended head could not be derived; the wall-clock limit refused real
+    models on a busy machine; the amendment routes did not declare the 422 they answer. The owner
+    decided **„Eigene Fehler beheben“** (fix them on the branch now; fairness, the queue and abort,
+    and multipart counting become the PR „Anfragegrenzen“, the quadratic key relations go on their
+    own branch) and **„CPU-Zeit 20 s“**: a task may take **20 s of its worker thread's CPU time**
+    (`worker.cpuUsage()`), with a **60 s wall-clock backstop**, and a request **120 s of CPU time**
+    for parsing in all; the heap limit stays 512 MB. Limits, calibration and what stays open:
     DEVELOPMENT.md "Facts".
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
@@ -3158,6 +3168,28 @@ ideally on a sandbox or anonymized export (M6 §10.4), can run alongside. Nothin
 released procedures, claim inputs or the MCP surface before the owner's live runs for the Camunda
 landscapes a human imports (since S2c-1 a derived landscape's unique calls reach agents' claims as
 unsettled rule proposals, M6 §8 "S7").
+
+### Bounds on parsing BPMN (decision 34)
+
+The branch `dominikhorn93/moddle-warning-budget` bounds parsing (the parse pool, CPU time per task
+and per request, the library's pre-checks; DEVELOPMENT.md "Facts"); its PR waits for the owner.
+Two gaps stay open, each for a PR of its own, and one change waits for a plugin version:
+
+1. **PR „Anfragegrenzen“**: fairness per caller (one caller can keep every worker busy, others
+   wait), a bounded queue (it has no bound now), abort on disconnect (a request whose client is
+   gone still parses), a deadline that includes the wait for a worker (only parsing counts now),
+   and the parts of a multipart import counted while streaming (now after the whole body is
+   read).
+2. **The key-pair cap**: the relations of many endpoints sharing one key grow with the square of
+   their number, and what the server does after a parse runs on the main thread; another agent
+   fixes it on its own branch.
+3. **The 422 on the amendment routes in the contract**: `getAmendable`, `amendModel` and both
+   withdrawals answer 422 `bpmn-invalid` where the stored bytes are refused now, but do not
+   declare it. Declaring it changes `packages/contracts/src/api/routes.ts`, which the integrate
+   plugin's `scripts/analyzr.mjs` bundles, so it needs a new plugin version and its `RELEASES`
+   row, and 0.1.8 is S6 step 5's (the owner's decision of 2026-12-07). The change is small (the
+   four routes' problems and descriptions, the client regenerated, a contract test); for the
+   owner: with 0.1.8 and step 5, or a plugin version of its own before it.
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
