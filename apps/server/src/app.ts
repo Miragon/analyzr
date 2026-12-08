@@ -55,8 +55,8 @@ export interface AppDeps {
    */
   analysis?: AnalysisPort;
   /**
-   * What one request may spend parsing BPMN in all, in ms; defaults to
-   * `PARSE_LIMITS.requestBudgetMs`.
+   * The CPU time one request may spend parsing BPMN in all, in ms; defaults
+   * to `PARSE_LIMITS.requestBudgetMs`.
    */
   parseBudgetMs?: number;
   clock?: Clock;

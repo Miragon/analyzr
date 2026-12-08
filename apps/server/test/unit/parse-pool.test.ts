@@ -1,10 +1,13 @@
 /**
  * The parse pool (`src/parse/pool.ts`): every parse of untrusted BPMN in the
- * server runs in one of its workers, under a time limit, a heap limit and
- * the request's budget (owner decision of 2026-12-08). The stub worker
- * (`test/support/parse-worker-stub.ts`) stalls, runs out of memory or
- * crashes on demand; the real one reads BPMN as the libraries do and
- * refuses a document past a limit as `too-complex`.
+ * server runs in one of its workers, under a limit of CPU time, a
+ * wall-clock backstop, a heap limit and the request's budget of CPU time
+ * (owner decisions of 2026-12-08, „CPU-Zeit 20 s“). The stub worker
+ * (`test/support/parse-worker-stub.ts`) spends CPU time, holds its thread
+ * without it, stalls, runs out of memory or crashes on demand; the real one
+ * reads BPMN as the libraries do and refuses a document past a limit as
+ * `too-complex`. Nothing here depends on an idle machine: the stub counts
+ * CPU time, not the clock.
  */
 import { readFile } from 'node:fs/promises';
 
@@ -36,7 +39,8 @@ function pool(options: Partial<ParsePoolOptions> = {}): ParsePool {
   return track(
     new ParsePool({
       size: 2,
-      taskTimeoutMs: 5_000,
+      taskCpuMs: 5_000,
+      taskWallMs: 30_000,
       maxOldGenerationSizeMb: 128,
       maxYoungGenerationSizeMb: 16,
       idleTimeoutMs: 60_000,
@@ -57,6 +61,14 @@ const task = (what: string): ParseTask => ({
   modelKey: `t/${what}`,
 });
 
+/** Holds the main thread for `ms`, as a long synchronous computation would. */
+function holdMainThread(ms: number): void {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    // nothing else runs meanwhile
+  }
+}
+
 /** The stub's answer: the model key and the thread that ran it. */
 function ran(reply: ParseReply): { modelKey: string; threadId: number } {
   if (!reply.ok) throw new Error(`refused: ${reply.refusal.message}`);
@@ -72,20 +84,56 @@ describe('parse pool', () => {
     expect(p.workers).toBe(1);
   });
 
-  it('refuses a task past its time limit, ends its worker and runs the next task in a new one', async () => {
-    const p = pool({ size: 1, taskTimeoutMs: 300 });
+  it('refuses a task past its CPU time, ends its worker and runs the next task in a new one', async () => {
+    const p = pool({ size: 1, taskCpuMs: 300 });
     const first = ran(await p.run(task('a'))).threadId;
-    const started = performance.now();
     await expect(p.run(task('stall'))).rejects.toMatchObject({
+      name: 'ParseLimitExceeded',
+      limit: 'time',
+      value: 300,
+      message: 'reading the BPMN took more than the 0.3 s of CPU time one file may take',
+    });
+    const next = ran(await p.run(task('b')));
+    expect(next.modelKey).toBe('t/b');
+    expect(next.threadId).not.toBe(first);
+    expect(p.workers).toBe(1);
+  });
+
+  it('answers a task within its CPU time however long its thread waits for the CPU', async () => {
+    // a busy machine gives the worker's thread less of the CPU: the clock
+    // runs on, its CPU time does not
+    const p = pool({ size: 1, taskCpuMs: 300 });
+    expect(ran(await p.run(task('wait-1000'))).modelKey).toBe('t/wait-1000');
+    expect(ran(await p.run(task('cpu-200'))).modelKey).toBe('t/cpu-200');
+  });
+
+  it('refuses a task past its wall-clock backstop, whatever its CPU time, and goes on', async () => {
+    const p = pool({ size: 1, taskWallMs: 300 });
+    const first = ran(await p.run(task('a'))).threadId;
+    await expect(p.run(task('wait-60000'))).rejects.toMatchObject({
       name: 'ParseLimitExceeded',
       limit: 'time',
       value: 300,
       message: 'reading the BPMN took longer than the 0.3 s one file may take',
     });
-    expect(performance.now() - started).toBeLessThan(3_000);
     const next = ran(await p.run(task('b')));
-    expect(next.modelKey).toBe('t/b');
     expect(next.threadId).not.toBe(first);
+  });
+
+  it('takes an answer that came before its limit, where the event loop looks only after the limit', async () => {
+    // the task answers after 0.3 s; the main thread is held from before
+    // that until after the backstop (1 s) and finds both due at once
+    const p = pool({ size: 1, taskWallMs: 1_000 });
+    ran(await p.run(task('a')));
+    const reply = p.run(task('wait-300'));
+    await vi.waitFor(() => expect(p.running).toBe(1), { timeout: 10_000, interval: 5 });
+    await new Promise<void>((resolve) =>
+      setImmediate(() => {
+        holdMainThread(2_500);
+        resolve();
+      }),
+    );
+    expect(ran(await reply).modelKey).toBe('t/wait-300');
     expect(p.workers).toBe(1);
   });
 
@@ -114,23 +162,19 @@ describe('parse pool', () => {
 
   it('runs tasks concurrently in at most `size` workers and queues the rest', async () => {
     const p = pool({ size: 2 });
-    const runs = ['sleep-200', 'sleep-200', 'a', 'b', 'c'].map((what) => p.run(task(what)));
+    const runs = ['cpu-200', 'cpu-200', 'a', 'b', 'c'].map((what) => p.run(task(what)));
     expect(p.workers).toBe(2);
     expect(p.waiting).toBe(3);
     const answers = (await Promise.all(runs)).map(ran);
-    expect(answers.map((a) => a.modelKey)).toEqual([
-      't/sleep-200',
-      't/sleep-200',
-      't/a',
-      't/b',
-      't/c',
-    ]);
+    expect(answers.map((a) => a.modelKey)).toEqual(['t/cpu-200', 't/cpu-200', 't/a', 't/b', 't/c']);
     expect(new Set(answers.map((a) => a.threadId)).size).toBe(2);
     expect(p.waiting).toBe(0);
   });
 
   it('keeps serving other tasks while one stalls until its limit', async () => {
-    const p = pool({ size: 2, taskTimeoutMs: 2_000 });
+    const p = pool({ size: 2, taskCpuMs: 2_000 });
+    // Both workers up first, so starting one does not race the stall on a busy machine.
+    await Promise.all([p.run(task('warm-a')), p.run(task('warm-b'))]);
     const settled: string[] = [];
     const stalled = p.run(task('stall')).then(
       () => settled.push('stall answered'),
@@ -143,17 +187,17 @@ describe('parse pool', () => {
     expect(settled).toEqual(['t/a', 't/b', 't/c', 'stall time']);
   });
 
-  it("gives a task what is left of its request's budget and charges what it took", async () => {
+  it("gives a task what is left of its request's budget of CPU time and charges what it took", async () => {
     const p = pool({ size: 1 });
     const budget = new ParseBudget(500);
-    ran(await p.run(task('sleep-300'), budget));
+    ran(await p.run(task('cpu-300'), budget));
     expect(budget.remainingMs).toBeLessThanOrEqual(200);
-    expect(budget.remainingMs).toBeGreaterThan(0);
+    expect(budget.remainingMs).toBeGreaterThan(100);
     // the next task may run only what is left, then the request's budget is spent
-    await expect(p.run(task('sleep-1000'), budget)).rejects.toMatchObject({
+    await expect(p.run(task('cpu-1000'), budget)).rejects.toMatchObject({
       limit: 'budget',
       value: 500,
-      message: 'this request has spent the 0.5 s it may take to read BPMN',
+      message: 'this request has spent the 0.5 s of CPU time it may take to read BPMN',
     });
     expect(budget.remainingMs).toBeLessThanOrEqual(0);
     await expect(p.run(task('a'), budget)).rejects.toMatchObject({ limit: 'budget' });
@@ -161,11 +205,12 @@ describe('parse pool', () => {
     expect(ran(await p.run(task('a'), new ParseBudget(500))).modelKey).toBe('t/a');
   });
 
-  it('charges a request only the time its tasks run, not their wait for a worker', async () => {
+  it('charges a request the CPU time its tasks take, not the time they wait', async () => {
     const p = pool({ size: 1 });
     const budget = new ParseBudget(1_000);
-    const other = p.run(task('sleep-500'));
-    const mine = p.run(task('a'), budget);
+    // another request's task holds the only worker first
+    const other = p.run(task('cpu-500'));
+    const mine = p.run(task('wait-800'), budget);
     await Promise.all([other, mine]);
     expect(budget.remainingMs).toBeGreaterThan(900);
   });
@@ -195,7 +240,8 @@ describe("the server's parse worker", () => {
     track(
       new ParsePool({
         size: 2,
-        taskTimeoutMs: PARSE_LIMITS.taskTimeoutMs,
+        taskCpuMs: PARSE_LIMITS.taskCpuMs,
+        taskWallMs: PARSE_LIMITS.taskWallMs,
         maxOldGenerationSizeMb: PARSE_LIMITS.maxOldGenerationSizeMb,
         maxYoungGenerationSizeMb: PARSE_LIMITS.maxYoungGenerationSizeMb,
         idleTimeoutMs: PARSE_LIMITS.idleTimeoutMs,
@@ -268,13 +314,13 @@ describe("the server's parse worker", () => {
     }
   });
 
-  it('refuses a document past the time limit as too-complex, then reads the next', async () => {
-    const analysis = poolAnalysis(real({ size: 1, taskTimeoutMs: 300 }));
+  it('refuses a document past the CPU time of one file as too-complex, then reads the next', async () => {
+    const analysis = poolAnalysis(real({ size: 1, taskCpuMs: 300 }));
     expect(await analysis.extract(manyAttributes(), 'x/y')).toEqual({
       ok: false,
       error: {
         code: 'too-complex',
-        message: 'reading the BPMN took longer than the 0.3 s one file may take',
+        message: 'reading the BPMN took more than the 0.3 s of CPU time one file may take',
       },
     });
     const [file] = await corpusFiles('nordwind-handel');
@@ -310,7 +356,7 @@ describe("the server's parse worker", () => {
       ok: false,
       error: {
         code: 'budget-exhausted',
-        message: 'this request has spent the 0.3 s it may take to read BPMN',
+        message: 'this request has spent the 0.3 s of CPU time it may take to read BPMN',
       },
     });
   });

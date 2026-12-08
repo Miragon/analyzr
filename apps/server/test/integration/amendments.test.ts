@@ -100,7 +100,7 @@ let gate: { key: string; started: () => void; release: Promise<void> } | null = 
 
 /**
  * Models whose stored bytes `readAmendable` refuses now, as where reading
- * them runs past the parse pool's time limit (a slower machine) or a limit
+ * them runs past the parse pool's CPU time of one file or a limit
  * stricter than when they were stored.
  */
 const refusedNow = new Set<string>();
@@ -122,7 +122,7 @@ const gated: AnalysisPort = {
         ok: false,
         error: {
           code: 'too-complex',
-          message: 'reading the BPMN took longer than the 10 s one file may take',
+          message: 'reading the BPMN took more than the 20 s of CPU time one file may take',
         },
       };
     }

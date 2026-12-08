@@ -1,38 +1,59 @@
 /**
  * A stand-in for `src/parse/worker.ts` in the parse pool's tests: the last
  * segment of a task's model key says what it does before (or instead of)
- * the real task (`src/parse/tasks.ts`): `stall` never answers, `oom`
- * allocates until V8 ends the worker, `crash` throws, `sleep-<ms>` blocks
- * the thread that long; `stall-on-<op>` stalls in that operation only
- * (lowercase: `extract`, `amend`, `readamendable`). A task with empty bytes
- * is answered with its model key and the worker's thread id instead of a
- * result.
+ * the real task (`src/parse/tasks.ts`): `stall` never answers and spins the
+ * CPU, `oom` allocates until V8 ends the worker, `crash` throws, `cpu-<ms>`
+ * spins until its thread has spent that much CPU time, `wait-<ms>` holds
+ * its thread that long without the CPU (as a machine too busy to run it
+ * would). `stall`, `cpu-<ms>` and `wait-<ms>` followed by `-on-<op>` do so
+ * in that operation only (lowercase: `extract`, `amend`, `readamendable`).
+ * A task with empty bytes is answered with its model key and the worker's
+ * thread id instead of a result.
  */
-import { isMainThread, parentPort, threadId } from 'node:worker_threads';
+import { isMainThread, threadId, workerData } from 'node:worker_threads';
 
-import { runParseTask, type ParseRequest } from '../../src/parse/tasks.ts';
+import {
+  runParseTask,
+  serveParseRequests,
+  type ParseReply,
+  type ParseWorkerData,
+} from '../../src/parse/tasks.ts';
 
-function block(ms: number): void {
-  const end = performance.now() + ms;
-  while (performance.now() < end) {
-    // the parser is synchronous: a task holds its thread
+function cpuMs(): number {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
+}
+
+/** Spins until the thread has spent `ms` more CPU time: the parser is synchronous. */
+function spin(ms: number): void {
+  const end = cpuMs() + ms;
+  while (cpuMs() < end) {
+    // a task holds its thread
   }
 }
 
-if (!isMainThread && parentPort) {
-  const port = parentPort;
+if (!isMainThread) {
+  const { port } = workerData as ParseWorkerData;
   const kept: number[][] = [];
-  port.on('message', ({ id, task }: ParseRequest) => {
+  const held = new Int32Array(new SharedArrayBuffer(4));
+  serveParseRequests(port, async ({ id, task }) => {
     const what = task.modelKey.split('/').pop() ?? '';
-    if (what === 'stall' || what === `stall-on-${task.op.toLowerCase()}`) for (;;) block(1000);
+    const delay = /^(stall|cpu-(\d+)|wait-(\d+))(?:-on-([a-z]+))?$/.exec(what);
+    if (delay && (delay[4] === undefined || delay[4] === task.op.toLowerCase())) {
+      if (delay[1] === 'stall') for (;;) spin(1000);
+      if (delay[2] !== undefined) spin(Number(delay[2]));
+      if (delay[3] !== undefined) Atomics.wait(held, 0, 0, Number(delay[3]));
+    }
     if (what === 'oom') for (;;) kept.push(Array.from({ length: 1 << 20 }, (_, i) => i * 1.5));
     if (what === 'crash') throw new Error('a bug in the parser');
-    if (what.startsWith('sleep-')) block(Number(what.slice('sleep-'.length)));
     if (task.xml.length === 0) {
-      port.postMessage({ id, ok: true, op: task.op, value: { modelKey: task.modelKey, threadId } });
-      return;
+      return {
+        id,
+        ok: true,
+        op: task.op,
+        value: { modelKey: task.modelKey, threadId },
+      } as unknown as ParseReply;
     }
-    void runParseTask(id, task).then((reply) => port.postMessage(reply));
+    return runParseTask(id, task);
   });
-  port.postMessage('ready');
 }

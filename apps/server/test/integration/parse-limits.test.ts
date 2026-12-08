@@ -1,13 +1,13 @@
 /**
- * The parse pool's limits over HTTP (owner decision of 2026-12-08): a
- * document whose parse runs past the time or memory limit of one file is
+ * The parse pool's limits over HTTP (owner decisions of 2026-12-08): a
+ * document whose parse runs past the CPU time or memory limit of one file is
  * refused 422 `bpmn-invalid` with reason `too-complex`, one the request has
- * no parse time left for with `budget-exhausted`, on an upload, an import
- * (also as a dry run), an amendment and a PUT that re-derives a model's
- * amendments; the server goes on. One app parses with the server's own
- * workers (a real document past the time limit), the others with the stub
+ * no CPU time for parsing left for with `budget-exhausted`, on an upload, an
+ * import (also as a dry run), an amendment and a PUT that re-derives a
+ * model's amendments; the server goes on. One app parses with the server's
+ * own workers (a real document past the CPU time), the others with the stub
  * worker (`test/support/parse-worker-stub.ts`), whose model keys say which
- * operation stalls or how long each takes.
+ * operation stalls or how much CPU time each takes.
  */
 import { ImportResult, PutModelResult } from '@analyzr/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,16 +25,19 @@ const STUB = new URL('../support/parse-worker-stub.ts', import.meta.url);
 
 let database: TestDatabase;
 let pools: ParsePool[];
-/** The server's workers, with a time limit of 0.5 s. */
+/** The server's workers, with 0.5 s of CPU time per task. */
 let real: TestApp;
-/** Stub workers (0.5 s per task), the server's budget per request. */
+/** Stub workers (0.5 s of CPU time per task), the server's budget per request. */
 let stub: TestApp;
-/** The same stub workers, 0.5 s of parsing per request. */
+/** The same stub workers, 0.5 s of CPU time for parsing per request. */
 let tight: TestApp;
+/** The server's workers with the server's limits. */
+let server: TestApp;
 
-function newPool(options: { taskTimeoutMs: number; workerUrl?: URL }): ParsePool {
+function newPool(options: { taskCpuMs: number; workerUrl?: URL }): ParsePool {
   const pool = new ParsePool({
     size: 2,
+    taskWallMs: PARSE_LIMITS.taskWallMs,
     maxOldGenerationSizeMb: PARSE_LIMITS.maxOldGenerationSizeMb,
     maxYoungGenerationSizeMb: PARSE_LIMITS.maxYoungGenerationSizeMb,
     idleTimeoutMs: PARSE_LIMITS.idleTimeoutMs,
@@ -47,10 +50,13 @@ function newPool(options: { taskTimeoutMs: number; workerUrl?: URL }): ParsePool
 beforeAll(async () => {
   database = await createTestDatabase();
   pools = [];
-  real = startTestApp(database, { analysis: poolAnalysis(newPool({ taskTimeoutMs: 500 })) });
-  const stubPool = newPool({ taskTimeoutMs: 500, workerUrl: STUB });
+  real = startTestApp(database, { analysis: poolAnalysis(newPool({ taskCpuMs: 500 })) });
+  const stubPool = newPool({ taskCpuMs: 500, workerUrl: STUB });
   stub = startTestApp(database, { analysis: poolAnalysis(stubPool) });
   tight = startTestApp(database, { analysis: poolAnalysis(stubPool), parseBudgetMs: 500 });
+  server = startTestApp(database, {
+    analysis: poolAnalysis(newPool({ taskCpuMs: PARSE_LIMITS.taskCpuMs })),
+  });
   await real.createProject(P);
 });
 
@@ -75,6 +81,58 @@ function manyAttributes(): string {
     len += a.length;
   }
   return head + names.join('') + tail;
+}
+
+/**
+ * A Camunda Modeler export of a Camunda 8 process as large as the element
+ * limit allows: a chain of service tasks, each with a job type and FEEL
+ * input and output mappings (spaces in `source`, which names a reference
+ * only of `bpmn:Relationship`), the diagram, and a call activity without a
+ * target. `taskName` changes bytes elsewhere.
+ */
+function c8Export(taskName = 'prüfen'): string {
+  const feel = [
+    '=if order.total &gt; 100 then &#34;gold&#34; else &#34;standard&#34;',
+    '={ &#34;id&#34;: order.id, &#34;items&#34;: order.items }',
+    '=count(order.items) &gt; 0 and order.status = &#34;open&#34;',
+  ];
+  const tasks = 3_050;
+  const body: string[] = [];
+  const shapes: string[] = [];
+  for (let i = 0; i < tasks; i++) {
+    const from = i === 0 ? 'Start' : `Task_${i - 1}`;
+    body.push(
+      `<bpmn:serviceTask id="Task_${i}" name="Schritt ${i} ${taskName}">`,
+      '  <bpmn:extensionElements>',
+      `    <zeebe:taskDefinition type="order-step-${i % 50}" retries="3" />`,
+      '    <zeebe:ioMapping>',
+      ...feel.map((source, k) => `      <zeebe:input source="${source}" target="in${k}" />`),
+      `      <zeebe:output source="=result.items[item.status = &#34;open&#34;]" target="out${i}" />`,
+      '    </zeebe:ioMapping>',
+      '  </bpmn:extensionElements>',
+      `  <bpmn:incoming>Flow_${i}</bpmn:incoming>`,
+      `  <bpmn:outgoing>Flow_${i + 1}</bpmn:outgoing>`,
+      '</bpmn:serviceTask>',
+      `<bpmn:sequenceFlow id="Flow_${i}" sourceRef="${from}" targetRef="Task_${i}" />`,
+    );
+    shapes.push(
+      `<bpmndi:BPMNShape id="Task_${i}_di" bpmnElement="Task_${i}"><dc:Bounds x="${240 + i * 160}" y="80" width="100" height="80" /></bpmndi:BPMNShape>`,
+      `<bpmndi:BPMNEdge id="Flow_${i}_di" bpmnElement="Flow_${i}"><di:waypoint x="${188 + i * 160}" y="120" /><di:waypoint x="${240 + i * 160}" y="120" /></bpmndi:BPMNEdge>`,
+    );
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn" exporter="Camunda Modeler" exporterVersion="5.30.0" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.6.0">
+  <bpmn:process id="Process_Order" name="Auftrag" isExecutable="true">
+    <bpmn:startEvent id="Start" name="Auftrag eingegangen"><bpmn:outgoing>Flow_0</bpmn:outgoing></bpmn:startEvent>
+${body.join('\n')}
+    <bpmn:sequenceFlow id="Flow_${tasks}" sourceRef="Task_${tasks - 1}" targetRef="Call_Rechnung" />
+    <bpmn:callActivity id="Call_Rechnung" name="Rechnung stellen"><bpmn:incoming>Flow_${tasks}</bpmn:incoming></bpmn:callActivity>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram"><bpmndi:BPMNPlane id="Plane" bpmnElement="Process_Order">
+${shapes.join('\n')}
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>
+`;
 }
 
 async function put(app: TestApp, key: string, xml: string): Promise<Response> {
@@ -112,7 +170,7 @@ async function imported(
   return ImportResult.parse(await res.json()).files;
 }
 
-describe("the server's workers past the time limit of one file", () => {
+describe("the server's workers past the CPU time of one file", () => {
   it('refuse an upload 422 bpmn-invalid too-complex, and read the next one', async () => {
     const started = performance.now();
     const res = await put(real, 'evil/many-attributes', manyAttributes());
@@ -121,7 +179,7 @@ describe("the server's workers past the time limit of one file", () => {
     expect(await res.json()).toMatchObject({
       code: 'bpmn-invalid',
       reason: 'too-complex',
-      detail: 'reading the BPMN took longer than the 0.5 s one file may take',
+      detail: 'reading the BPMN took more than the 0.5 s of CPU time one file may take',
     });
     const [file] = await corpusFiles('nordwind-handel');
     const ok = await put(real, 'fine/first', new TextDecoder().decode(file!.bytes));
@@ -143,8 +201,26 @@ describe("the server's workers past the time limit of one file", () => {
   });
 });
 
+describe("the server's workers with the server's limits", () => {
+  it('read, amend and re-derive a Camunda 8 export as large as the element limit allows, FEEL mappings included', async () => {
+    const xml = c8Export();
+    expect(new TextEncoder().encode(xml).length).toBeLessThan(5 * 1024 * 1024);
+    expect((xml.match(/<[A-Za-z]/g) ?? []).length).toBeGreaterThan(48_000);
+    const model = await created(server, 'c8/feel', xml);
+    expect(model.outcome).toBe('created');
+    const added = await amend(server, model.model.id, [
+      { elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
+    ]);
+    expect(added.status, (await added.clone().text()).slice(0, 600)).toBe(201);
+    // a change elsewhere re-derives the amended head from the uploaded bytes
+    const again = await created(server, 'c8/feel', c8Export('genau prüfen'));
+    expect(again.outcome).toBe('revised');
+    expect(again.amendments).toMatchObject({ applied: { count: 1 } });
+  }, 120_000);
+});
+
 describe('a parse past a limit', () => {
-  it('refuses an amendment 422 too-complex where applying it runs past the time limit', async () => {
+  it('refuses an amendment 422 too-complex where applying it runs past the CPU time of one file', async () => {
     const model = await created(stub, 'amend/stall-on-amend', auftrag());
     const res = await amend(stub, model.model.id, [
       { elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
@@ -154,24 +230,23 @@ describe('a parse past a limit', () => {
   });
 
   it("refuses a PUT that re-derives a model's amendments 422 budget-exhausted past the request's budget", async () => {
-    // each parse takes 0.2 s: the PUT extracts, reads the amendable document
-    // and applies the amendment, the third past the 0.5 s of the request
-    const model = await created(stub, 'derive/sleep-200', auftrag());
+    // each parse takes 0.2 s of CPU time: the PUT extracts, reads the
+    // amendable document and applies the amendment, the third past the 0.5 s
+    // of the request
+    const model = await created(stub, 'derive/cpu-200', auftrag());
     const added = await amend(stub, model.model.id, [
       { elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
     ]);
     expect(added.status, await added.clone().text()).toBe(201);
-    const res = await put(tight, 'derive/sleep-200', auftrag({ taskName: 'Auftrag genau prüfen' }));
+    const res = await put(tight, 'derive/cpu-200', auftrag({ taskName: 'Auftrag genau prüfen' }));
     expect(res.status).toBe(422);
     const problem = (await res.json()) as { code: string; reason: string; detail: string };
     expect(problem).toMatchObject({ code: 'bpmn-invalid', reason: 'budget-exhausted' });
-    expect(problem.detail).toContain('this request has spent the 0.5 s it may take to read BPMN');
-    // with the server's budget the same PUT goes through
-    const again = await put(
-      stub,
-      'derive/sleep-200',
-      auftrag({ taskName: 'Auftrag genau prüfen' }),
+    expect(problem.detail).toContain(
+      'this request has spent the 0.5 s of CPU time it may take to read BPMN',
     );
+    // with the server's budget the same PUT goes through
+    const again = await put(stub, 'derive/cpu-200', auftrag({ taskName: 'Auftrag genau prüfen' }));
     expect(again.status, await again.clone().text()).toBe(200);
   });
 
@@ -179,12 +254,12 @@ describe('a parse past a limit', () => {
     "refuses the files of an import past the request's budget 422 budget-exhausted (dry run %s)",
     async (dryRun) => {
       const files = ['a', 'b', 'c', 'd'].map((dir) => ({
-        path: `budget-${String(dryRun)}/${dir}/sleep-200.bpmn`,
+        path: `budget-${String(dryRun)}/${dir}/cpu-200.bpmn`,
         bytes: text(auftrag()),
       }));
       const outcomes = await imported(tight, files, dryRun);
       const refused = outcomes.filter((o) => o.outcome === 'failed');
-      // 0.2 s each, 0.5 s in all: two files at most
+      // 0.2 s of CPU time each, 0.5 s in all: two files at most
       expect(refused.length).toBeGreaterThanOrEqual(2);
       for (const o of refused)
         expect(o.problem).toMatchObject({ code: 'bpmn-invalid', reason: 'budget-exhausted' });
