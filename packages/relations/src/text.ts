@@ -127,8 +127,28 @@ const STEMS: ReadonlyArray<readonly [stem: string, concept: string]> = Object.en
   .flatMap(([concept, stems]) => stems.map((stem) => [stem, concept] as const))
   .sort((a, b) => b[0].length - a[0].length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 
+/**
+ * {@link STEMS} by their first and by their last code unit, in their order: a
+ * stem a token equals or starts with shares its first, one it ends with its
+ * last, so each lookup reads only those (owner decision 36: a file at the
+ * limits has hundreds of thousands of distinct words).
+ */
+function stemsBy(at: (stem: string) => string): ReadonlyMap<string, typeof STEMS> {
+  const out = new Map<string, Array<(typeof STEMS)[number]>>();
+  for (const entry of STEMS) {
+    const key = at(entry[0]);
+    const list = out.get(key);
+    if (list === undefined) out.set(key, [entry]);
+    else list.push(entry);
+  }
+  return out;
+}
+const STEMS_BY_FIRST = stemsBy((stem) => stem.charAt(0));
+const STEMS_BY_LAST = stemsBy((stem) => stem.charAt(stem.length - 1));
+const NO_STEMS: typeof STEMS = [];
+
 function conceptOfWord(token: string): string | undefined {
-  for (const [stem, concept] of STEMS) {
+  for (const [stem, concept] of STEMS_BY_FIRST.get(token.charAt(0)) ?? NO_STEMS) {
     if (token === stem) return concept;
     if (
       stem.length >= MIN_PREFIX_STEM &&
@@ -143,7 +163,7 @@ function conceptOfWord(token: string): string | undefined {
 
 /** German compounds take the meaning of their last part: `eilzahlung` → `pay`. */
 function conceptOfCompoundHead(token: string): string | undefined {
-  for (const [stem, concept] of STEMS) {
+  for (const [stem, concept] of STEMS_BY_LAST.get(token.charAt(token.length - 1)) ?? NO_STEMS) {
     if (
       stem.length >= MIN_COMPOUND_HEAD &&
       token.length >= stem.length + 3 &&
@@ -218,12 +238,26 @@ export interface TextForm {
  * a Levenshtein distance over at most `MAX_SCORED_LENGTH` code units each and
  * at most `MAX_SCORED_WORDS²` concept comparisons, which read at most
  * `MAX_SCORED_WORDS · MAX_SCORED_LENGTH` code units together. Within both
- * bounds the form is the whole text's (all content words, joined).
+ * bounds the form is the whole text's ({@link wholeTextForm}).
  */
 export function textForm(raw: string): TextForm {
   const all = contentWords(raw);
   const joined = (all.length > MAX_SCORED_WORDS ? all.slice(0, MAX_SCORED_WORDS) : all).join(' ');
   const words = joined.length > MAX_SCORED_LENGTH ? joined.slice(0, MAX_SCORED_LENGTH) : joined;
+  return formOf(words);
+}
+
+/**
+ * A whole text prepared for comparison: every content word, joined (owner
+ * decision 36, „Alle beheben“: what the pair assessor rates one proposed
+ * pair by, where the bit-parallel Levenshtein keeps even 1,000-character
+ * keys cheap). Equal to {@link textForm} within its bounds.
+ */
+export function wholeTextForm(raw: string): TextForm {
+  return formOf(contentWords(raw).join(' '));
+}
+
+function formOf(words: string): TextForm {
   return {
     words,
     concepts: [
@@ -415,6 +449,55 @@ export function similarity(a: TextForm, b: TextForm): Similarity {
     levenshtein: lev,
     score: round4(JACCARD_WEIGHT * jaccard + (1 - JACCARD_WEIGHT) * lev),
   };
+}
+
+/**
+ * The most {@link similarity} can score two forms, and their Jaccard signal
+ * (owner decision 36, „Nach Ähnlichkeit, ausweisen“): the exact concept
+ * Jaccard, and for the Levenshtein signal the most two strings of these
+ * lengths can reach (`shorter / longer`: their distance is at least the
+ * difference of their lengths), weighted and rounded as the score is, so
+ * `bound ≥ similarity(a, b).score`. Costs the Jaccard only.
+ */
+export function similarityBound(a: TextForm, b: TextForm): SimilarityBound {
+  const jaccard = round4(conceptJaccard(a.concepts, b.concepts));
+  const la = a.words.length;
+  const lb = b.words.length;
+  const lengths = la === 0 || lb === 0 ? 0 : round4(Math.min(la, lb) / Math.max(la, lb));
+  return { jaccard, bound: round4(JACCARD_WEIGHT * jaccard + (1 - JACCARD_WEIGHT) * lengths) };
+}
+
+/** What {@link similarityBound} gives: an upper bound of the score and the exact Jaccard. */
+export interface SimilarityBound {
+  /** At least the score of the two forms. */
+  bound: number;
+  jaccard: number;
+}
+
+/**
+ * {@link similarityBound} over all pairs of texts of two endpoints: the
+ * largest bound and the largest Jaccard, so `bound` is at least
+ * {@link bestSimilarity}'s score.
+ */
+export function bestSimilarityBound(
+  a: readonly TextForm[],
+  b: readonly TextForm[],
+): SimilarityBound {
+  let bound = 0;
+  let jaccard = 0;
+  for (const x of a) {
+    const lx = x.words.length;
+    for (const y of b) {
+      // `similarityBound(x, y)`, without an object per pair of texts.
+      const j = round4(conceptJaccard(x.concepts, y.concepts));
+      const ly = y.words.length;
+      const lengths = lx === 0 || ly === 0 ? 0 : round4(Math.min(lx, ly) / Math.max(lx, ly));
+      const s = round4(JACCARD_WEIGHT * j + (1 - JACCARD_WEIGHT) * lengths);
+      if (s > bound) bound = s;
+      if (j > jaccard) jaccard = j;
+    }
+  }
+  return { bound, jaccard };
 }
 
 /** The best similarity over all pairs of texts of two endpoints. */

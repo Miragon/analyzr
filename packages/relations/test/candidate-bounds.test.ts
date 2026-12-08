@@ -7,15 +7,21 @@ import type { Fact, ModelFacts, ProjectFacts } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  CANDIDATE_PASS_BUDGET,
   DEFAULT_PARTNERS_PER_ENDPOINT,
+  INDEX_ENTRIES_PER_PARTNER,
+  candidatePass,
   generateCandidates,
   indexCandidates,
+  partnerBound,
   projectCandidates,
   rankedPartners,
   textsOf,
 } from '../src/candidates.ts';
-import { canLink, indexLandscape } from '../src/endpoints.ts';
+import { canLink, indexLandscape, type Endpoint } from '../src/endpoints.ts';
+import { compareStrings } from '../src/order.ts';
 import { runRules } from '../src/rules.ts';
+import { bestSimilarity, conceptBucket, textForm } from '../src/text.ts';
 import {
   call,
   end,
@@ -198,18 +204,19 @@ describe('the partner bound', () => {
     expect(generateCandidates(facts)).toEqual(generateCandidatesReference(facts));
   });
 
-  it('keeps at most the bound of sharing partners, those sharing most concepts first', () => {
+  it('keeps the bound of partners it meets that rank first, by score, Jaccard and ref', () => {
     const facts = fanOut(30);
     const options = { partnersPerEndpoint: 4 };
     const partners = rankedPartners(indexCandidates(facts), options).get('message|from|send/m#T');
-    // m000 is the rule-tier partner (beyond the bound); m003… share one concept each.
-    expect(partners).toEqual([
-      'recv/m000#C',
-      'recv/m003#C',
-      'recv/m006#C',
-      'recv/m009#C',
-      'recv/m012#C',
-    ]);
+    // m000 is the rule-tier partner (beyond the bound). Of the nine sharing „Rechnung“, „Rechnung
+    // Kopie 3“ … „Kopie 9“ score highest (the shortest names), then m012 before m015 … by score.
+    const reference = generateCandidatesReference(facts, 'send/m')
+      .filter((c) => c.from === 'send/m#T' && c.to !== 'recv/m000#C')
+      .slice(0, 4)
+      .map((c) => c.to);
+    expect(partners).toEqual(['recv/m000#C', ...reference].sort());
+    expect(reference).toEqual(['recv/m003#C', 'recv/m006#C', 'recv/m009#C', 'recv/m012#C']);
+    // A partner sharing more concepts outranks them all, though last by ref.
     const twoConcepts = project(
       ...fanOut(30).models,
       model('recv/zz', {
@@ -219,8 +226,155 @@ describe('the partner bound', () => {
     );
     expect(
       rankedPartners(indexCandidates(twoConcepts), options).get('message|from|send/m#T'),
-    ).toContain('recv/zz#C');
+    ).toEqual(['recv/m000#C', 'recv/m003#C', 'recv/m006#C', 'recv/m009#C', 'recv/zz#C']);
   });
+
+  /**
+   * One throw `send/m#T` named `name` and 60 receivers „Blimp 0“ … „Blimp 59“,
+   * which share only its concept `blimp`, and last by ref the receivers
+   * labelled `best` (of other message names: no key pair).
+   */
+  const blimps = (name: string, ...best: string[]): ProjectFacts =>
+    project(
+      model('send/m', {
+        processes: [{ id: 'Process_Send' }],
+        facts: [msgThrow('T', name, { label: name })],
+      }),
+      ...Array.from({ length: 60 }, (_, i) =>
+        model(`recv/m${String(i).padStart(2, '0')}`, {
+          processes: [{ id: `Process_${i}` }],
+          facts: [msgCatch('C', `Blimp ${i}`, { label: `Blimp ${i}` })],
+        }),
+      ),
+      ...best.map((text, i) =>
+        model(`zz/m${i}`, {
+          processes: [{ id: `Process_zz${i}` }],
+          facts: [msgCatch('C', `Ziel ${i}`, { label: text })],
+        }),
+      ),
+    );
+
+  it('reads the rarest bucket first, so a common one does not use up its visits', () => {
+    // 4 partners admit 32 entries; „Blimp“'s bucket holds 61, „Quorx“'s one: the best partner.
+    const options = { partnersPerEndpoint: 4 };
+    expect(4 * INDEX_ENTRIES_PER_PARTNER).toBeLessThan(61);
+    const facts = blimps('Quorx Blimp', 'Quorx Blimp Zeta');
+    const partners = rankedPartners(indexCandidates(facts), options).get('message|from|send/m#T');
+    expect(partners).toContain('zz/m0#C');
+    expect(partners).toHaveLength(4);
+    const best = generateCandidates(facts, 'send/m', options).find((c) => c.from === 'send/m#T');
+    expect(best).toMatchObject({ to: 'zz/m0#C', basis: 'lexical' });
+  });
+
+  it('reads the partners with a text of the same words first: they score 1', () => {
+    // „Blimp“ has one bucket, of 62 entries; the receiver named „Blimp“ is the last by ref.
+    const options = { partnersPerEndpoint: 4 };
+    const facts = blimps('Blimp', 'Lager', 'Blimp');
+    const partners = rankedPartners(indexCandidates(facts), options).get('message|from|send/m#T');
+    expect(partners).toContain('zz/m1#C');
+    const best = generateCandidates(facts, 'send/m', options).find((c) => c.from === 'send/m#T');
+    expect(best).toMatchObject({ to: 'zz/m1#C', basis: 'lexical', score: 1 });
+  });
+
+  it('scores a partner whose bound ties the last one kept: it may rank first by ref', () => {
+    // „Quorx“ (rarest bucket, met first) and „Blimp“ score the same against „Quorx Blimp“, and the
+    // most either can (the length bound is exact); „Blimp“ of `a/m` ranks first by ref.
+    const receiver = (key: string, label: string) =>
+      model(key, {
+        processes: [{ id: `Process_${key}` }],
+        facts: [msgCatch('C', `Ziel ${key}`, { label })],
+      });
+    const facts = project(
+      model('send/m', {
+        processes: [{ id: 'Process_Send' }],
+        facts: [msgThrow('T', 'Quorx Blimp', { label: 'Quorx Blimp' })],
+      }),
+      receiver('a/m', 'Blimp'),
+      receiver('b/m', 'Quorx'),
+      ...Array.from({ length: 3 }, (_, i) => receiver(`c/m${i}`, `Blimp ${i}`)),
+    );
+    const reference = generateCandidatesReference(facts, 'send/m').filter(
+      (c) => c.from === 'send/m#T',
+    );
+    expect(reference.slice(0, 2).map((c) => [c.to, c.score])).toEqual([
+      ['a/m#C', reference[1]?.score],
+      ['b/m#C', reference[0]?.score],
+    ]);
+    const partners = rankedPartners(indexCandidates(facts), { partnersPerEndpoint: 1 });
+    expect(partners.get('message|from|send/m#T')).toEqual(['a/m#C']);
+  });
+
+  it('keeps for random landscapes the best partners of all it meets, as the unbounded ranking orders them', () => {
+    let exact = 0;
+    for (const seed of [21, 22, 23, 24]) {
+      const facts = landscape(seed, 40);
+      const cap = 3;
+      const index = indexLandscape(facts);
+      const ranked = rankedPartners(indexCandidates(facts), { partnersPerEndpoint: cap });
+      const rules = new Set(runRules(facts).relations.map((r) => `${r.type}|${r.from}|${r.to}`));
+      const formsOf = (e: Endpoint) => textsOf(index, e).map(textForm);
+      const bucketsOf = (e: Endpoint) =>
+        new Set(formsOf(e).flatMap((f) => f.concepts.map(conceptBucket)));
+      for (const type of ['message', 'signal', 'trigger'] as const) {
+        for (const side of ['from', 'to'] as const) {
+          const own = index.endpoints[type][side];
+          const others = index.endpoints[type][side === 'from' ? 'to' : 'from'];
+          for (const self of own) {
+            const oriented = (p: Endpoint): [Endpoint, Endpoint] =>
+              side === 'from' ? [self, p] : [p, self];
+            const linked = others.filter((p) => {
+              const [f, t] = oriented(p);
+              return p.process !== self.process && canLink(index, f, t);
+            });
+            const got = ranked.get(`${type}|${side}|${self.ref}`) ?? [];
+            if (linked.length <= cap) {
+              expect(got).toEqual(linked.map((p) => p.ref).sort(compareStrings));
+              continue;
+            }
+            const isRule = (p: Endpoint) => {
+              const [f, t] = oriented(p);
+              return rules.has(`${type}|${f.ref}|${t.ref}`);
+            };
+            // The entries it would read: those of its same-words lists and of its buckets.
+            const mine = bucketsOf(self);
+            const words = new Set(formsOf(self).map((f) => f.words));
+            const entries =
+              others.filter((p) => formsOf(p).some((f) => f.words !== '' && words.has(f.words)))
+                .length +
+              others.reduce((n, p) => n + [...bucketsOf(p)].filter((b) => mine.has(b)).length, 0);
+            if (entries > cap * INDEX_ENTRIES_PER_PARTNER) continue;
+            exact++;
+            const sharing = linked.filter(
+              (p) => !isRule(p) && [...bucketsOf(p)].some((b) => mine.has(b)),
+            );
+            const best = sharing
+              .map((p) => {
+                const [f, t] = oriented(p);
+                return { p, sim: bestSimilarity(formsOf(f), formsOf(t)) };
+              })
+              .sort(
+                (a, b) =>
+                  b.sim.score - a.sim.score ||
+                  b.sim.jaccard - a.sim.jaccard ||
+                  compareStrings(a.p.ref, b.p.ref),
+              )
+              .slice(0, cap)
+              .map((x) => x.p.ref);
+            const fixed = got.filter((ref) => {
+              const p = others.find((o) => o.ref === ref);
+              return p !== undefined && isRule(p);
+            });
+            expect(
+              got.filter((ref) => !fixed.includes(ref)).sort(compareStrings),
+              self.ref,
+            ).toEqual(best.sort(compareStrings));
+          }
+        }
+      }
+    }
+    // Enough endpoints above the bound that read all their entries to mean something.
+    expect(exact).toBeGreaterThan(20);
+  }, 60_000);
 
   it('holds for random landscapes with a small bound: compatible pairs, rule-tier pairs kept, one pass', () => {
     for (const seed of [11, 12, 13]) {
@@ -266,6 +420,65 @@ describe('the partner bound', () => {
       }
     }
   }, 60_000);
+});
+
+describe('the pass budget', () => {
+  it('lets every corpus-sized landscape keep the default bound and shrinks it with the weight', () => {
+    expect(partnerBound(0)).toBe(DEFAULT_PARTNERS_PER_ENDPOINT);
+    expect(partnerBound(CANDIDATE_PASS_BUDGET / DEFAULT_PARTNERS_PER_ENDPOINT)).toBe(
+      DEFAULT_PARTNERS_PER_ENDPOINT,
+    );
+    // A file at the element limit, 49,980 endpoints of one text each (tasks-24990).
+    expect(partnerBound(49_980)).toBe(6);
+    // Five of them, the most one import holds.
+    expect(partnerBound(5 * 49_980)).toBe(1);
+    expect(partnerBound(CANDIDATE_PASS_BUDGET + 1)).toBe(0);
+    expect(partnerBound(1_000, { passBudget: 4_500, partnersPerEndpoint: 3 })).toBe(3);
+    expect(partnerBound(1_000, { passBudget: 4_500 })).toBe(4);
+  });
+
+  it('weighs a landscape by its texts: each one times the most an endpoint of the other side has', () => {
+    const facts = fanOut(30);
+    const { index, weight } = indexCandidates(facts);
+    const texts = (side: 'from' | 'to') =>
+      index.endpoints.message[side].map((e) => textsOf(index, e).length);
+    const [from, to] = [texts('from'), texts('to')];
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+    expect(weight).toBe(sum(from) * Math.max(...to) + sum(to) * Math.max(...from));
+    expect(weight).toBeGreaterThan(0);
+  });
+
+  it('ranks each endpoint against at most the budget’s bound and reports what it left out per model', () => {
+    const facts = fanOut(30);
+    const prepared = indexCandidates(facts);
+    const options = { passBudget: 4 * prepared.weight + 1 };
+    const pass = candidatePass(facts, options, prepared);
+    expect(pass.bounds.partnersPerEndpoint).toBe(4);
+    // Every endpoint (no calls here) of every relation type ranks.
+    const endpoints = Object.values(prepared.index.endpoints);
+    expect(pass.bounds.perspectives).toBe(
+      endpoints.reduce((n, { from, to }) => n + from.length + to.length, 0),
+    );
+    // The throw: its rule-tier partner and 4 of the 30 it is compatible with ranked, 25 left out;
+    // each receiver has one partner.
+    expect([...pass.bounds.byModel]).toEqual([['send/m', { endpoints: 1, partners: 25 }]]);
+    expect(rankedPartners(prepared, options).get('message|from|send/m#T')).toHaveLength(5);
+    // The pass's views: the whole landscape's candidates, each focus model's of every basis and
+    // of a basis other than `compatible`.
+    expect(pass.candidates).toEqual(generateCandidates(facts, undefined, options));
+    for (const { modelKey } of facts.models) {
+      const own = generateCandidates(facts, modelKey, options);
+      expect(pass.around.get(modelKey) ?? [], modelKey).toEqual(own);
+      expect(pass.byFocus.get(modelKey) ?? [], modelKey).toEqual(
+        own.filter((c) => c.basis !== 'compatible'),
+      );
+    }
+  });
+
+  it('reports nothing left out within the bound', () => {
+    const facts = landscape(3, 17);
+    expect([...candidatePass(facts).bounds.byModel]).toEqual([]);
+  });
 });
 
 // Long random names: words of 1–9 letters, 1,000 characters (the key limit).
@@ -369,6 +582,59 @@ describe('pathological landscapes within the file limits', () => {
     // Every process is the open call's partner: from its own side, ranked against one.
     expect(projectCandidates(facts).candidates).toHaveLength(n);
   });
+
+  /**
+   * The densest file within the limits, `n` throws and `n` catches of 66
+   * characters each (about 100 bytes per element of the 5 MB file at the
+   * 50,000-element limit): random words after one shared concept,
+   * „Rechnung“, so every endpoint has `n` compatible partners, all in one
+   * bucket, and none of them scores high.
+   */
+  function dense(n: number, modelKey: string, seed: number) {
+    const r = random(seed);
+    const word = () =>
+      Array.from({ length: 5 + Math.floor(r.next() * 5) }, () =>
+        r.pick([...'abcdefghijklmnopqrstuvwxyz']),
+      ).join('');
+    const name = () => {
+      let s = 'Rechnung';
+      while (s.length < 66) s += ` ${word()}`;
+      return s.slice(0, 66);
+    };
+    return model(modelKey, {
+      processes: [{ id: 'P_Send' }, { id: 'P_Recv' }],
+      facts: [
+        ...Array.from({ length: n }, (_, i) =>
+          msgThrow(`T_${i}`, null, { label: name(), processId: 'P_Send' }),
+        ),
+        ...Array.from({ length: n }, (_, i) =>
+          msgCatch(`C_${i}`, null, { label: name(), processId: 'P_Recv' }),
+        ),
+      ],
+    });
+  }
+
+  // About 20 s on an idle machine (owner decision 36: the server runs it in a worker).
+  it('a file at the element limit, 25,000 + 25,000 endpoints: bound 6, at most 6 candidates each', () => {
+    const facts = project(dense(25_000, 'dense/m', 1));
+    const pass = candidatePass(facts);
+    expect(pass.bounds.partnersPerEndpoint).toBe(6);
+    expect(pass.bounds.byModel.get('dense/m')?.endpoints).toBe(50_000);
+    expect(pass.candidates.length).toBeLessThanOrEqual(50_000 * 6);
+  }, 240_000);
+
+  // The whole pass over five such files takes about a minute and 1.3 GB (DEVELOPMENT.md); one
+  // focus model's part of it is what a claim of that model reads.
+  it('a landscape of five such files, the most one import holds: bound 1 for each focus model', () => {
+    const facts = project(
+      ...Array.from({ length: 5 }, (_, i) => dense(25_000, `dense/m${i}`, i + 1)),
+    );
+    const prepared = indexCandidates(facts);
+    expect(partnerBound(prepared.weight)).toBe(1);
+    const focused = generateCandidates(facts, 'dense/m2', undefined, prepared);
+    expect(focused.length).toBeGreaterThan(0);
+    expect(focused.length).toBeLessThanOrEqual(50_000);
+  }, 240_000);
 
   // Unbounded these take hours (2,200 × 2,200 pairs of 1,000-character names, each
   // Levenshtein a million cells) and minutes; the bound is generous for a loaded machine.

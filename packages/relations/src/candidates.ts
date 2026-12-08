@@ -24,6 +24,7 @@ import { compareStrings, compareTriples } from './order.ts';
 import { nameKey, rulesFromIndex } from './rules.ts';
 import {
   bestSimilarity,
+  bestSimilarityBound,
   conceptBucket,
   hasLexicalEvidence,
   textForm,
@@ -38,11 +39,18 @@ export interface CandidateOptions {
   compatiblePerEndpoint?: number;
   /**
    * The partner bound (default 100, owner decision 36): an endpoint with at
-   * most this many compatible partners is ranked against all of them; one
-   * with more only against its rule-tier partners and at most this many
-   * partners that share a concept with it.
+   * most as many compatible partners as the landscape's bound
+   * ({@link partnerBound}) is ranked against all of them; one with more
+   * only against its rule-tier partners and the bound's number of partners
+   * that share a concept with it, the most similar first.
    */
   partnersPerEndpoint?: number;
+  /**
+   * The pass budget (default {@link CANDIDATE_PASS_BUDGET}, owner decision
+   * 36, „Budget + Worker“): a landscape's partner bound shrinks with its
+   * weight so that the texts one pass compares stay within it.
+   */
+  passBudget?: number;
 }
 
 export const DEFAULT_LEXICAL_PER_ENDPOINT = 5;
@@ -53,11 +61,39 @@ export const DEFAULT_COMPATIBLE_PER_ENDPOINT = 30;
  */
 export const DEFAULT_PARTNERS_PER_ENDPOINT = 100;
 /**
+ * What one candidate pass may spend on finding partners above the partner
+ * bound (owner decision 36, „Budget + Worker“): the landscape's partner
+ * bound is this over its weight ({@link partnerBound},
+ * {@link CandidateIndex.weight}), at most
+ * {@link DEFAULT_PARTNERS_PER_ENDPOINT}, so the texts a pass compares
+ * besides the rule tier's pairs stay below this times
+ * {@link INDEX_ENTRIES_PER_PARTNER} for every landscape. Every corpus
+ * landscape keeps 100 (`nordwind-handel` weighs 589); a file at the element
+ * limit, 49,982 endpoints of one text each, gets 6; five such files, the
+ * most one import holds, 1. Measured in DEVELOPMENT.md "Bounded candidate
+ * scoring".
+ */
+export const CANDIDATE_PASS_BUDGET = 300_000;
+/**
  * Inverted-index entries an endpoint above the partner bound visits at most,
  * per partner the bound admits; entries of its own process, of its rule-tier
- * partners and repeats count too.
+ * partners and repeats count too. Every partner met is compared exactly, but
+ * one whose score cannot beat the last of those kept only by its Jaccard
+ * ({@link bestSimilarityBound}).
  */
 export const INDEX_ENTRIES_PER_PARTNER = 8;
+
+/**
+ * The partners one endpoint of a landscape is ranked against at most,
+ * besides its rule-tier partners (owner decision 36): the partner bound, as
+ * far as the pass budget lets every endpoint the landscape ranks have that
+ * many, `⌊passBudget / weight⌋` ({@link CandidateIndex.weight}).
+ */
+export function partnerBound(weight: number, options?: CandidateOptions): number {
+  const cap = options?.partnersPerEndpoint ?? DEFAULT_PARTNERS_PER_ENDPOINT;
+  const budget = options?.passBudget ?? CANDIDATE_PASS_BUDGET;
+  return weight === 0 ? cap : Math.min(cap, Math.floor(budget / weight));
+}
 
 const BASIS_RANK: Readonly<Record<CandidateBasis, number>> = {
   rule: 0,
@@ -115,6 +151,18 @@ export interface CandidateIndex {
   /** The facts it indexes: {@link generateCandidates} refuses other facts. */
   readonly projectFacts: ProjectFacts;
   readonly index: LandscapeIndex;
+  /**
+   * The endpoints the landscape ranks: every `to` endpoint; every `from`
+   * endpoint but calls whose target is settled.
+   */
+  readonly perspectives: number;
+  /**
+   * The comparisons of two texts one partner more per endpoint costs a pass
+   * at most: over the endpoints it ranks, each one's texts times the most
+   * texts an endpoint of the other side of its type has (the pass budget's
+   * divisor, {@link partnerBound}).
+   */
+  readonly weight: number;
   readonly ruleRelations: readonly DerivedRelation[];
   /** Pairs fixed by the rule tier, with their basis and score. */
   readonly fixed: ReadonlyMap<string, { basis: CandidateBasis; score: number }>;
@@ -132,6 +180,8 @@ export interface CandidateIndex {
 interface PartnerSide {
   /** Every `to` endpoint; every `from` endpoint but calls whose target is settled. Ordered by ref. */
   readonly all: readonly Endpoint[];
+  /** Each endpoint's place in {@link all}: its ref's order, compared as a number. */
+  readonly rank: ReadonlyMap<Endpoint, number>;
   readonly byRef: ReadonlyMap<Ref, Endpoint>;
   /** By owning process; an endpoint is never the partner of one in its own process. */
   readonly byProcess: ReadonlyMap<Ref, readonly Endpoint[]>;
@@ -141,6 +191,11 @@ interface PartnerSide {
    * partners than the bound.
    */
   postings?: ReadonlyMap<string, readonly Endpoint[]>;
+  /**
+   * Text form words → the endpoints with a text of these words, ordered by
+   * ref: the partners a perspective scores 1. Built with {@link postings}.
+   */
+  same?: ReadonlyMap<string, readonly Endpoint[]>;
 }
 
 interface TypePartners {
@@ -163,9 +218,26 @@ export function indexCandidates(projectFacts: ProjectFacts): CandidateIndex {
   for (const r of ruleRelations) {
     fixed.set(pairKey(r.type, r.from, r.to), { basis: basisOf(r), score: r.confidence });
   }
+  // What one partner more per endpoint costs the pass: per side, its texts times the most
+  // texts an endpoint of the other side has (each comparison is one of every pair of texts).
+  let perspectives = 0;
+  let weight = 0;
+  for (const type of LINK_TYPES) {
+    const { from: froms, to } = index.endpoints[type];
+    const from = type === 'call' ? froms.filter((c) => isOpenCall(index, c)) : froms;
+    const texts = (list: readonly Endpoint[]) => list.map((e) => textsOf(index, e).length);
+    const fromTexts = texts(from);
+    const toTexts = texts(to);
+    const most = (counts: readonly number[]) => counts.reduce((m, n) => (n > m ? n : m), 0);
+    const sum = (counts: readonly number[]) => counts.reduce((a, n) => a + n, 0);
+    perspectives += from.length + to.length;
+    weight += sum(fromTexts) * most(toTexts) + sum(toTexts) * most(fromTexts);
+  }
   return {
     projectFacts,
     index,
+    perspectives,
+    weight,
     ruleRelations,
     fixed,
     forms: new Map(),
@@ -190,8 +262,16 @@ interface Context {
    * basis other than `compatible` its own perspectives emit, by pair.
    */
   readonly byFocus?: Map<string, Map<string, Candidate>>;
+  /**
+   * {@link candidatePass} only: per focus model the best candidate of every
+   * basis its own perspectives emit, by pair (its `generateCandidates`).
+   */
+  readonly around?: Map<string, Map<string, Candidate>>;
+  /** Per model key, its endpoints with compatible partners left unranked and how many. */
+  readonly leftOut: Map<string, { endpoints: number; partners: number }>;
   readonly lexicalN: number;
   readonly compatibleN: number;
+  /** The landscape's partner bound ({@link partnerBound}). */
   readonly partnersN: number;
 }
 
@@ -230,7 +310,12 @@ function partnerSide(endpoints: readonly Endpoint[]): PartnerSide {
     if (list === undefined) byProcess.set(e.process, [e]);
     else list.push(e);
   }
-  return { all: endpoints, byRef: new Map(endpoints.map((e) => [e.ref, e])), byProcess };
+  return {
+    all: endpoints,
+    rank: new Map(endpoints.map((e, i) => [e, i])),
+    byRef: new Map(endpoints.map((e) => [e.ref, e])),
+    byProcess,
+  };
 }
 
 /** The partner sides of a relation type and its rule-tier partners, built once per index. */
@@ -300,24 +385,74 @@ function postingsOf(ctx: Context, side: PartnerSide): ReadonlyMap<string, readon
       else list.push(e);
     }
   }
+  const same = new Map<string, Endpoint[]>();
+  for (const e of side.all) {
+    for (const words of new Set(formsOf(ctx, e).map((form) => form.words))) {
+      if (words === '') continue;
+      const list = same.get(words);
+      if (list === undefined) same.set(words, [e]);
+      else list.push(e);
+    }
+  }
   side.postings = postings;
+  side.same = same;
   return postings;
 }
 
+/** A partner met in the inverted index and its similarity to the endpoint ranking it. */
+interface Scored {
+  partner: Endpoint;
+  sim: Similarity;
+  /** Its place by ref ({@link PartnerSide.rank}). */
+  rank: number;
+}
+
+/** The ranking's order ({@link perspective}): score, then Jaccard, both descending, then by ref. */
+const ranksBefore = (a: Scored, b: Scored): boolean =>
+  a.sim.score !== b.sim.score
+    ? a.sim.score > b.sim.score
+    : a.sim.jaccard !== b.sim.jaccard
+      ? a.sim.jaccard > b.sim.jaccard
+      : a.rank < b.rank;
+
+/** Adds `s` to `kept` (at most `cap`, in the ranking's order) when it belongs among them. */
+function keep(kept: Scored[], s: Scored, cap: number): void {
+  if (kept.length === cap) {
+    const last = kept[cap - 1];
+    if (last === undefined || !ranksBefore(s, last)) return;
+    kept.pop();
+  }
+  let at = kept.length;
+  while (at > 0 && ranksBefore(s, kept[at - 1] as Scored)) at--;
+  kept.splice(at, 0, s);
+}
+
 /**
- * The partners one endpoint is ranked against (owner decision 36). With at
- * most {@link CandidateOptions.partnersPerEndpoint} compatible partners: all
- * of them, as before the bound. With more: its rule-tier partners, and at
- * most the bound of the partners that share a concept bucket with it, found
- * through the inverted index ({@link conceptBucket}: a concept that
- * `conceptsMatch` one of the partner's shares its bucket, so every
- * partner with a Jaccard signal above zero is among them, and a few without).
- * It visits its buckets from the rarest, each bucket's endpoints by ref, at
- * most {@link INDEX_ENTRIES_PER_PARTNER} entries per partner the bound admits,
- * each in constant time, and keeps the partners sharing the most of its
- * buckets, then those met first.
+ * The partners one endpoint is ranked against (owner decision 36), and how
+ * many partners it is compatible with. With at most the landscape's bound
+ * ({@link partnerBound}) of compatible partners: all of them, as before the
+ * bound. With more: its rule-tier partners, and the bound's number of those
+ * it meets in the inverted index, the most similar first („Nach
+ * Ähnlichkeit“): it reads first the partners with a text of the same words
+ * as one of its own (they score 1), then its concept buckets from the
+ * rarest, each bucket's entries by ref, at most
+ * {@link INDEX_ENTRIES_PER_PARTNER} entries per partner the bound admits;
+ * it scores every partner met that can still be among the best
+ * ({@link bestSimilarityBound}) and keeps the bound's number in the
+ * ranking's own order: score, then Jaccard, then ref. A concept that
+ * `conceptsMatch` one of the partner's shares its bucket
+ * ({@link conceptBucket}), so every partner with a Jaccard signal above zero
+ * is among those met while the entries last.
  */
-function partnersOf(ctx: Context, self: Endpoint): readonly Endpoint[] {
+function partnersOf(
+  ctx: Context,
+  self: Endpoint,
+): {
+  partners: readonly Endpoint[];
+  compatible: number;
+  /** The similarities of the partners it scored to select them. */
+  scored?: ReadonlyMap<Endpoint, Similarity>;
+} {
   const t = typePartners(ctx, self.type);
   const side = self.side === 'from' ? t.to : t.from;
   const cap = ctx.partnersN;
@@ -326,44 +461,52 @@ function partnersOf(ctx: Context, self: Endpoint): readonly Endpoint[] {
   const linked = (p: Endpoint): boolean =>
     p.process !== self.process &&
     (!flows || (self.side === 'from' ? canLink(ctx.index, self, p) : canLink(ctx.index, p, self)));
-  if (compatibleCount(self, side, t) <= cap) {
+  const compatible = compatibleCount(self, side, t);
+  if (compatible <= cap) {
     const all: Endpoint[] = [];
     for (const [process, members] of side.byProcess) {
       if (process === self.process) continue;
       for (const p of members) if (linked(p)) all.push(p);
     }
-    return all;
+    return { partners: all, compatible };
   }
   const fixed = t.fixedPartners.get(`${self.side}|${self.ref}`) ?? [];
-  const pool = new Set<Endpoint>(fixed);
+  if (cap === 0) return { partners: fixed, compatible };
+  const met = new Set<Endpoint>(fixed);
   const postings = postingsOf(ctx, side);
-  const buckets = [...bucketsOf(ctx, self)]
-    .map((bucket) => ({ bucket, entries: postings.get(bucket) ?? [] }))
-    .filter((b) => b.entries.length > 0)
-    .sort((a, b) => a.entries.length - b.entries.length || compareStrings(a.bucket, b.bucket));
-  // Shared buckets per partner met (in the order met).
-  const shared = new Map<Endpoint, number>();
+  const own = formsOf(ctx, self);
+  const same = [...new Set(own.map((form) => form.words))]
+    .map((words) => ({ bucket: '', entries: side.same?.get(words) ?? [] }))
+    .filter((b) => b.entries.length > 0);
+  const buckets = [
+    ...same,
+    ...[...bucketsOf(ctx, self)]
+      .map((bucket) => ({ bucket, entries: postings.get(bucket) ?? [] }))
+      .filter((b) => b.entries.length > 0)
+      .sort((a, b) => a.entries.length - b.entries.length || compareStrings(a.bucket, b.bucket)),
+  ];
+  const kept: Scored[] = [];
   let visits = cap * INDEX_ENTRIES_PER_PARTNER;
   scan: for (const { entries } of buckets) {
     for (const p of entries) {
       if (visits <= 0) break scan;
       visits--;
-      if (pool.has(p) || !linked(p)) continue;
-      shared.set(p, (shared.get(p) ?? 0) + 1);
+      if (met.has(p)) continue;
+      met.add(p);
+      if (!linked(p)) continue;
+      const [from, to] = self.side === 'from' ? [own, formsOf(ctx, p)] : [formsOf(ctx, p), own];
+      // A partner whose score cannot reach the last one kept is not scored: the bound costs
+      // the Jaccard only, the score a Levenshtein besides (the bound is ≥ the score).
+      const last = kept.length === cap ? kept[cap - 1] : undefined;
+      if (last !== undefined && bestSimilarityBound(from, to).bound < last.sim.score) continue;
+      keep(kept, { partner: p, sim: bestSimilarity(from, to), rank: side.rank.get(p) ?? 0 }, cap);
     }
   }
-  if (shared.size <= cap) return [...fixed, ...shared.keys()];
-  const byCount: Endpoint[][] = [];
-  for (const [p, count] of shared) (byCount[count] ??= []).push(p);
-  const out = [...fixed];
-  const limit = fixed.length + cap;
-  for (let count = byCount.length - 1; count > 0 && out.length < limit; count--) {
-    for (const p of byCount[count] ?? []) {
-      if (out.length >= limit) break;
-      out.push(p);
-    }
-  }
-  return out;
+  return {
+    partners: [...fixed, ...kept.map((s) => s.partner)],
+    compatible,
+    scored: new Map(kept.map((s) => [s.partner, s.sim])),
+  };
 }
 
 function signalsOf(ctx: Context, from: Endpoint, to: Endpoint, sim: Similarity): CandidateSignals {
@@ -394,8 +537,8 @@ const candidateOf = (
 /**
  * Keeps the candidate of a pair with the better basis (the first on a tie;
  * candidates of one pair and basis are equal whichever perspective emits
- * them) and, for {@link projectCandidates}, notes it for the focus models
- * whose perspectives emit it (`owners`).
+ * them) and, for {@link projectCandidates} and {@link candidatePass}, notes
+ * it for the focus models whose perspectives emit it (`owners`).
  */
 function emit(
   ctx: Context,
@@ -414,17 +557,19 @@ function emit(
     made = candidateOf(ctx, from, to, basis, score, sim);
     ctx.out.set(key, made);
   }
-  if (ctx.byFocus === undefined || basis === 'compatible') return;
-  for (const owner of owners) {
-    let pairs = ctx.byFocus.get(owner);
-    if (pairs === undefined) {
-      pairs = new Map();
-      ctx.byFocus.set(owner, pairs);
+  for (const focus of [ctx.around, basis === 'compatible' ? undefined : ctx.byFocus]) {
+    if (focus === undefined) continue;
+    for (const owner of owners) {
+      let pairs = focus.get(owner);
+      if (pairs === undefined) {
+        pairs = new Map();
+        focus.set(owner, pairs);
+      }
+      const known = pairs.get(key);
+      if (known !== undefined && BASIS_RANK[known.basis] <= rank) continue;
+      made ??= candidateOf(ctx, from, to, basis, score, sim);
+      pairs.set(key, made);
     }
-    const known = pairs.get(key);
-    if (known !== undefined && BASIS_RANK[known.basis] <= rank) continue;
-    made ??= candidateOf(ctx, from, to, basis, score, sim);
-    pairs.set(key, made);
   }
 }
 
@@ -438,11 +583,17 @@ function isOpenCall(index: LandscapeIndex, e: Endpoint): boolean {
 }
 
 /** Ranks the partners of one endpoint and emits its candidates. */
-function perspective(ctx: Context, self: Endpoint, partners: readonly Endpoint[]): void {
+function perspective(
+  ctx: Context,
+  self: Endpoint,
+  partners: readonly Endpoint[],
+  scored?: ReadonlyMap<Endpoint, Similarity>,
+): void {
   const ranked = partners
     .map((p) => {
       const [from, to] = self.side === 'from' ? [self, p] : [p, self];
-      return { partner: p, from, to, sim: bestSimilarity(formsOf(ctx, from), formsOf(ctx, to)) };
+      const sim = scored?.get(p) ?? bestSimilarity(formsOf(ctx, from), formsOf(ctx, to));
+      return { partner: p, from, to, sim };
     })
     .sort(
       (a, b) =>
@@ -481,7 +632,9 @@ function perspective(ctx: Context, self: Endpoint, partners: readonly Endpoint[]
  * Only compatible pairs appear (`EVENT_DEF_COMPATIBILITY`, endpoints in
  * different processes, scope rules, no message flow inside the file between
  * them). Calls get lexical and compatible partners only while their target is
- * open (expression, missing, or matching no process id).
+ * open (expression, missing, or matching no process id). An endpoint is
+ * ranked against at most the landscape's partner bound of partners besides
+ * its rule-tier ones ({@link partnerBound}, owner decision 36).
  *
  * With `focusModelKey`, the perspectives of that model's endpoints only:
  * its throws, ends and calls towards every other process, and every other
@@ -500,7 +653,7 @@ export function generateCandidates(
   options?: CandidateOptions,
   prepared?: CandidateIndex,
 ): Candidate[] {
-  return run(projectFacts, focusModelKey, options, prepared);
+  return run(projectFacts, focusModelKey, options, prepared).candidates;
 }
 
 /** What {@link projectCandidates} returns. */
@@ -513,6 +666,34 @@ export interface ProjectCandidates {
    * its order; a model without any is missing.
    */
   byFocus: Map<string, Candidate[]>;
+}
+
+/**
+ * What the partner bound left out of a pass (owner decision 36, „Nach
+ * Ähnlichkeit, ausweisen“): an endpoint above the bound is ranked against
+ * fewer partners than it is compatible with.
+ */
+export interface CandidateBounds {
+  /** The landscape's partner bound ({@link partnerBound}). */
+  partnersPerEndpoint: number;
+  /** The endpoints the landscape ranks (the pass budget's divisor). */
+  perspectives: number;
+  /**
+   * Per model key, its endpoints ranked against fewer partners than they are
+   * compatible with, and how many compatible partners they were not ranked
+   * against in all; a model without any is missing.
+   */
+  byModel: Map<string, { endpoints: number; partners: number }>;
+}
+
+/** What {@link candidatePass} returns: one pass, every view of it the server reads. */
+export interface CandidatePass extends ProjectCandidates {
+  /**
+   * Per model key, {@link generateCandidates} with that focus model, every
+   * basis, in its order; a model without any is missing.
+   */
+  around: Map<string, Candidate[]>;
+  bounds: CandidateBounds;
 }
 
 /**
@@ -531,14 +712,34 @@ export function projectCandidates(
   prepared?: CandidateIndex,
 ): ProjectCandidates {
   const byFocus = new Map<string, Map<string, Candidate>>();
-  const candidates = run(projectFacts, undefined, options, prepared, byFocus);
-  return {
-    candidates,
-    byFocus: new Map(
-      [...byFocus].map(([modelKey, pairs]) => [modelKey, sortCandidates([...pairs.values()])]),
-    ),
-  };
+  const { candidates } = run(projectFacts, undefined, options, prepared, { byFocus });
+  return { candidates, byFocus: sortedFocus(byFocus) };
 }
+
+/**
+ * The whole candidate pass the server runs once per landscape version (owner
+ * decision 36, „Budget + Worker“): {@link projectCandidates}, every focus
+ * model's {@link generateCandidates} (`around`, for the claim) and what the
+ * partner bound left out (`bounds`), from one pass.
+ *
+ * @throws {Error} when `prepared` indexes other facts
+ */
+export function candidatePass(
+  projectFacts: ProjectFacts,
+  options?: CandidateOptions,
+  prepared?: CandidateIndex,
+): CandidatePass {
+  const byFocus = new Map<string, Map<string, Candidate>>();
+  const around = new Map<string, Map<string, Candidate>>();
+  const { candidates, bounds } = run(projectFacts, undefined, options, prepared, {
+    byFocus,
+    around,
+  });
+  return { candidates, byFocus: sortedFocus(byFocus), around: sortedFocus(around), bounds };
+}
+
+const sortedFocus = (focus: Map<string, Map<string, Candidate>>): Map<string, Candidate[]> =>
+  new Map([...focus].map(([modelKey, pairs]) => [modelKey, sortCandidates([...pairs.values()])]));
 
 const sortCandidates = (list: Candidate[]): Candidate[] =>
   list.sort((a, b) => b.score - a.score || compareTriples(a, b));
@@ -546,7 +747,10 @@ const sortCandidates = (list: Candidate[]): Candidate[] =>
 function contextOf(
   prepared: CandidateIndex,
   options: CandidateOptions | undefined,
-  byFocus?: Map<string, Map<string, Candidate>>,
+  focus: {
+    byFocus?: Map<string, Map<string, Candidate>>;
+    around?: Map<string, Map<string, Candidate>>;
+  } = {},
 ): Context {
   return {
     index: prepared.index,
@@ -557,10 +761,12 @@ function contextOf(
     fixed: prepared.fixed,
     ruleRelations: prepared.ruleRelations,
     out: new Map(),
-    ...(byFocus === undefined ? {} : { byFocus }),
+    ...(focus.byFocus === undefined ? {} : { byFocus: focus.byFocus }),
+    ...(focus.around === undefined ? {} : { around: focus.around }),
+    leftOut: new Map(),
     lexicalN: options?.lexicalPerEndpoint ?? DEFAULT_LEXICAL_PER_ENDPOINT,
     compatibleN: options?.compatiblePerEndpoint ?? DEFAULT_COMPATIBLE_PER_ENDPOINT,
-    partnersN: options?.partnersPerEndpoint ?? DEFAULT_PARTNERS_PER_ENDPOINT,
+    partnersN: partnerBound(prepared.weight, options),
   };
 }
 
@@ -581,7 +787,7 @@ export function rankedPartners(
       out.set(
         `${type}|${self.side}|${self.ref}`,
         partnersOf(ctx, self)
-          .map((p) => p.ref)
+          .partners.map((p) => p.ref)
           .sort(compareStrings),
       );
     }
@@ -594,12 +800,16 @@ function run(
   focusModelKey: string | undefined,
   options: CandidateOptions | undefined,
   prepared: CandidateIndex | undefined,
-  byFocus?: Map<string, Map<string, Candidate>>,
-): Candidate[] {
+  focus?: {
+    byFocus?: Map<string, Map<string, Candidate>>;
+    around?: Map<string, Map<string, Candidate>>;
+  },
+): { candidates: Candidate[]; bounds: CandidateBounds } {
   if (prepared !== undefined && prepared.projectFacts !== projectFacts) {
     throw new Error('generateCandidates: the prepared index is of other facts');
   }
-  const ctx = contextOf(prepared ?? indexCandidates(projectFacts), options, byFocus);
+  const indexed = prepared ?? indexCandidates(projectFacts);
+  const ctx = contextOf(indexed, options, focus);
   const { index, ruleRelations } = ctx;
   const inFocus = (e: Endpoint): boolean =>
     focusModelKey === undefined || e.modelKey === focusModelKey;
@@ -609,7 +819,15 @@ function run(
     const tos = index.endpoints[type].to;
     const sides = typePartners(ctx, type);
     for (const self of [...sides.from.all, ...sides.to.all]) {
-      if (inFocus(self)) perspective(ctx, self, partnersOf(ctx, self));
+      if (!inFocus(self)) continue;
+      const { partners, compatible, scored } = partnersOf(ctx, self);
+      if (partners.length < compatible) {
+        const left = ctx.leftOut.get(self.modelKey) ?? { endpoints: 0, partners: 0 };
+        left.endpoints++;
+        left.partners += compatible - partners.length;
+        ctx.leftOut.set(self.modelKey, left);
+      }
+      perspective(ctx, self, partners, scored);
     }
     // Pairs of settled calls (accepted, or ambiguous ids) are not ranked above; add them directly.
     if (type === 'call') {
@@ -636,5 +854,12 @@ function run(
     }
   }
 
-  return sortCandidates([...ctx.out.values()]);
+  return {
+    candidates: sortCandidates([...ctx.out.values()]),
+    bounds: {
+      partnersPerEndpoint: ctx.partnersN,
+      perspectives: indexed.perspectives,
+      byModel: new Map([...ctx.leftOut].sort(([a], [b]) => compareStrings(a, b))),
+    },
+  };
 }

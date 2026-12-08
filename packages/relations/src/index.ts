@@ -9,7 +9,8 @@
  * - {@link generateCandidates}: candidate pairs for agents (key, lexical,
  *   compatible), in both directions around a focus model;
  *   {@link indexCandidates} computes its landscape-wide part once for many
- *   focus models;
+ *   focus models; {@link candidatePass} every view of one pass, with what
+ *   the partner bound left out (owner decision 36);
  * - {@link labelBaseline} (`baseline-label/1`): label matching, for comparison in the eval;
  * - {@link derivePlacementRules} (the rule tier's key placements),
  *   {@link baselinePrefix} (`baseline-prefix/1`) and {@link sharesNameStem}:
@@ -34,13 +35,23 @@ export type { RuleResult } from './rules.ts';
 export { KEY_PAIRS_PER_NAME, KEY_PAIRS_TOTAL, PAIR_BOUNDS, capNames } from './fan-out.ts';
 export type { CapReason, NamePairs, PairBounds } from './fan-out.ts';
 export {
+  CANDIDATE_PASS_BUDGET,
   DEFAULT_COMPATIBLE_PER_ENDPOINT,
   DEFAULT_LEXICAL_PER_ENDPOINT,
+  DEFAULT_PARTNERS_PER_ENDPOINT,
+  candidatePass,
   generateCandidates,
   indexCandidates,
+  partnerBound,
   projectCandidates,
 } from './candidates.ts';
-export type { CandidateIndex, CandidateOptions, ProjectCandidates } from './candidates.ts';
+export type {
+  CandidateBounds,
+  CandidateIndex,
+  CandidateOptions,
+  CandidatePass,
+  ProjectCandidates,
+} from './candidates.ts';
 export { createPairAssessor } from './assess.ts';
 export type { PairAssessment, PairQuery, PairRejection, ProposalTier } from './assess.ts';
 export {
@@ -104,6 +115,7 @@ export {
   similarity,
   splitCamelCase,
   textForm,
+  wholeTextForm,
 } from './text.ts';
 export type { Similarity, TextForm } from './text.ts';
 
