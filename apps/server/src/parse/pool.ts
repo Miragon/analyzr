@@ -9,8 +9,11 @@
  * hardly runs at all; past either the worker is terminated and the next task
  * gets a new one. V8's heap limits (`resourceLimits`) end a worker out of
  * memory. A {@link ParseBudget} bounds the CPU time one request spends in
- * all. Pure infrastructure: the domain gets the parser through
- * `AnalysisPort` (`src/analysis.ts`).
+ * all: a task is charged its worker thread's CPU time however it ends (its
+ * own answer, else `worker.cpuUsage()` read before the worker is ended, else
+ * the wall time since it was handed over), and a request with none left is
+ * refused before a worker is taken. Pure infrastructure: the domain gets the
+ * parser through `AnalysisPort` (`src/analysis.ts`).
  */
 import { availableParallelism } from 'node:os';
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
@@ -75,14 +78,18 @@ export function defaultPoolSize(): number {
   return Math.max(1, Math.min(4, availableParallelism() - 1));
 }
 
-/** Why a task was refused: its time, its memory, or the request's budget ran out. */
-export type ParseLimit = 'time' | 'memory' | 'budget';
+/**
+ * Why a task was refused: its CPU time (`time`), its wall-clock backstop
+ * (`wall`: the thread hardly got the CPU, the server is busy), its memory,
+ * or the request's budget ran out.
+ */
+export type ParseLimit = 'time' | 'wall' | 'memory' | 'budget';
 
 /** A task that exceeded a limit: the document is refused (422), the pool goes on. */
 export class ParseLimitExceeded extends Error {
   override readonly name = 'ParseLimitExceeded';
   readonly limit: ParseLimit;
-  /** The limit in ms (`time`, `budget`) or MB (`memory`). */
+  /** The limit in ms (`time`, `wall`, `budget`) or MB (`memory`). */
   readonly value: number;
 
   constructor(limit: ParseLimit, value: number, message: string) {
@@ -122,6 +129,8 @@ interface Slot {
   cpu: CpuLimit;
   /** The worker thread's CPU time when the task was handed over, in µs. */
   cpuBase: NodeJS.CpuUsage | undefined;
+  /** When the task was handed over (`performance.now()`). */
+  handedAt: number;
   /** The task's CPU time at the last look, in ms. */
   cpuUsedMs: number;
   /** Ended or being ended: never handed another task. */
@@ -132,6 +141,13 @@ const WORKER_URL = new URL('./worker.ts', import.meta.url);
 
 /** The shortest wait between two looks at a task's CPU time, in ms. */
 const MIN_POLL_MS = 10;
+
+/**
+ * How long the final look at a refused task's CPU time may take before the
+ * wall time is charged instead, in ms (the look runs on the worker's thread
+ * at its next interrupt check, a few ms).
+ */
+const FINAL_LOOK_MS = 1_000;
 
 const ms = (usage: NodeJS.CpuUsage): number => (usage.user + usage.system) / 1000;
 
@@ -171,6 +187,8 @@ export class ParsePool {
    */
   run(task: ParseTask, budget?: ParseBudget): Promise<ParseReply> {
     if (this.closed) return Promise.reject(new Error('the parse pool is closed'));
+    // a request with nothing left waits for no worker
+    if (spent(budget)) return Promise.reject(budgetSpent(budget));
     return new Promise<ParseReply>((resolve, reject) => {
       this.queue.push({ task, budget, resolve, reject });
       this.dispatch();
@@ -183,7 +201,7 @@ export class ParsePool {
     for (const job of this.queue.splice(0)) job.reject(new Error('the parse pool is closed'));
     await Promise.all(
       [...this.slots].map(async (slot) => {
-        this.fail(slot, new Error('the parse pool is closed'));
+        await this.fail(slot, new Error('the parse pool is closed'), 'alive');
         await slot.worker.terminate();
       }),
     );
@@ -191,6 +209,13 @@ export class ParsePool {
 
   private dispatch(): void {
     while (this.queue.length > 0) {
+      // a request that spent its budget meanwhile takes no worker
+      const next = this.queue[0];
+      if (next !== undefined && spent(next.budget)) {
+        this.queue.shift();
+        next.reject(budgetSpent(next.budget));
+        continue;
+      }
       let slot = [...this.slots].find((s) => s.job === undefined && !s.gone);
       if (slot === undefined) {
         if (this.slots.size >= this.options.size) return;
@@ -223,6 +248,7 @@ export class ParsePool {
       idle: undefined,
       cpu: { kind: 'time', ms: this.options.taskCpuMs },
       cpuBase: undefined,
+      handedAt: 0,
       cpuUsedMs: 0,
       gone: false,
     };
@@ -232,8 +258,9 @@ export class ParsePool {
     });
     // the port follows the worker: it keeps the process alive only while the worker does
     port.unref();
+    // Node emits both once the worker's thread has ended: its CPU time can no longer be read
     worker.on('error', (err: Error & { code?: string }) => {
-      this.fail(
+      void this.fail(
         slot,
         err.code === 'ERR_WORKER_OUT_OF_MEMORY'
           ? new ParseLimitExceeded(
@@ -242,10 +269,11 @@ export class ParsePool {
               `reading the BPMN needed more than the ${maxOldGenerationSizeMb} MB of memory one file may take`,
             )
           : err,
+        'ended',
       );
     });
     worker.on('exit', (code) => {
-      this.fail(slot, new Error(`a parse worker ended (exit code ${code})`));
+      void this.fail(slot, new Error(`a parse worker ended (exit code ${code})`), 'ended');
     });
     this.slots.add(slot);
     return slot;
@@ -261,6 +289,7 @@ export class ParsePool {
       .then(
         (base) => {
           if (base === undefined || slot.job !== job || slot.gone) return;
+          // another task of the request may have spent the rest while this worker started
           const remaining = job.budget?.remainingMs ?? Number.POSITIVE_INFINITY;
           if (remaining <= 0) {
             slot.job = undefined;
@@ -273,6 +302,7 @@ export class ParsePool {
               ? { kind: 'budget', ms: remaining }
               : { kind: 'time', ms: this.options.taskCpuMs };
           slot.cpuBase = base;
+          slot.handedAt = performance.now();
           slot.cpuUsedMs = 0;
           slot.running = true;
           const request: ParseRequest = { id: this.nextId++, task: job.task };
@@ -324,9 +354,9 @@ export class ParsePool {
       slot,
       job,
       new ParseLimitExceeded(
-        'time',
+        'wall',
         limit,
-        `reading the BPMN took longer than the ${limit / 1000} s one file may take`,
+        `the server was too busy to read the BPMN within the ${limit / 1000} s of wall-clock time one file may take`,
       ),
     );
   }
@@ -335,7 +365,7 @@ export class ParsePool {
    * A limit of the running task was reached. Where its answer is already
    * waiting (the event loop was held up and looked late), it is taken;
    * otherwise the worker is ended and the task refused, charged with the CPU
-   * time last seen.
+   * time its thread took up to then.
    */
   private limitReached(slot: Slot, job: Job, err: ParseLimitExceeded): void {
     const waiting = receiveMessageOnPort(slot.port);
@@ -344,43 +374,79 @@ export class ParsePool {
       this.finish(slot, message);
       return;
     }
-    if (slot.job === job) this.fail(slot, err);
+    if (slot.job === job) void this.fail(slot, err, 'alive');
   }
 
-  /** The worker answered: hand the reply over and take the next task. */
+  /** The worker answered: charge the CPU time it measured, hand the reply over and take the next task. */
   private finish(slot: Slot, answer: ParseAnswer): void {
     const job = slot.job;
-    if (job === undefined || !slot.running) return;
-    slot.cpuUsedMs = answer.cpuMs;
-    this.settle(slot, job);
+    if (job === undefined || !slot.running || slot.gone) return;
+    this.stopClocks(slot);
+    job.budget?.charge(answer.cpuMs);
     job.resolve(answer.reply);
     this.release(slot);
   }
 
-  /** The worker is unusable (error, exit, limit, close): fail its task and drop it. */
-  private fail(slot: Slot, err: unknown): void {
-    if (slot.gone) return;
+  /**
+   * The worker is unusable (a limit, close, error, exit): drop it, charge
+   * its task the CPU time it took ({@link finalCpuMs}), then fail the task,
+   * end the worker and hand out the next task. Nothing waiting is handed out
+   * before the charge, so a task of the same request sees what is left.
+   */
+  private fail(slot: Slot, err: unknown, thread: 'alive' | 'ended'): Promise<void> {
+    if (slot.gone) return Promise.resolve();
     slot.gone = true;
     this.slots.delete(slot);
     if (slot.idle) clearTimeout(slot.idle);
     const job = slot.job;
-    if (job !== undefined) {
-      this.settle(slot, job);
-      job.reject(err);
-    }
     slot.job = undefined;
+    const used = job !== undefined && slot.running ? this.finalCpuMs(slot, thread) : undefined;
+    this.stopClocks(slot);
     slot.port.close();
-    void slot.worker.terminate();
-    this.dispatch();
+    return (used ?? Promise.resolve(0)).then((ms) => {
+      if (job !== undefined) {
+        if (used !== undefined) job.budget?.charge(ms);
+        job.reject(err);
+      }
+      void slot.worker.terminate();
+      this.dispatch();
+    });
   }
 
-  /** Stops the task's clocks and charges its CPU time to the request's budget. */
-  private settle(slot: Slot, job: Job): void {
+  /**
+   * The CPU time a refused task took, in ms: read from its worker's thread
+   * while it still runs (`worker.cpuUsage()`, before the worker is ended);
+   * where that is impossible (the thread ended: out of memory, a crash, an
+   * exit) or takes longer than {@link FINAL_LOOK_MS}, the wall time since
+   * the task was handed over, which a thread's CPU time never exceeds.
+   * Never less than the last look.
+   */
+  private finalCpuMs(slot: Slot, thread: 'alive' | 'ended'): Promise<number> {
+    const { cpuBase: base, handedAt, cpuUsedMs: seen, worker } = slot;
+    const elapsed = () => Math.max(seen, performance.now() - handedAt);
+    if (thread === 'ended' || base === undefined) return Promise.resolve(elapsed());
+    return new Promise<number>((resolve) => {
+      const late = setTimeout(() => resolve(elapsed()), FINAL_LOOK_MS);
+      late.unref();
+      worker.cpuUsage(base).then(
+        (usage) => {
+          clearTimeout(late);
+          resolve(Math.max(seen, ms(usage)));
+        },
+        () => {
+          clearTimeout(late);
+          resolve(elapsed());
+        },
+      );
+    });
+  }
+
+  /** Stops the task's clocks: it is no longer running. */
+  private stopClocks(slot: Slot): void {
     if (slot.poll) clearTimeout(slot.poll);
     if (slot.wall) clearTimeout(slot.wall);
     slot.poll = undefined;
     slot.wall = undefined;
-    if (slot.running) job.budget?.charge(slot.cpuUsedMs);
     slot.running = false;
     slot.cpuBase = undefined;
     slot.cpuUsedMs = 0;
@@ -393,10 +459,15 @@ export class ParsePool {
     // an idle worker does not keep the process alive, and ends after a while
     slot.worker.unref();
     slot.idle = setTimeout(() => {
-      if (slot.job === undefined) this.fail(slot, undefined);
+      if (slot.job === undefined) void this.fail(slot, undefined, 'alive');
     }, this.options.idleTimeoutMs);
     slot.idle.unref();
   }
+}
+
+/** The request has no CPU time for parsing left. */
+function spent(budget: ParseBudget | undefined): boolean {
+  return budget !== undefined && budget.remainingMs <= 0;
 }
 
 function budgetSpent(budget: ParseBudget | undefined): ParseLimitExceeded {

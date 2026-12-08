@@ -7,6 +7,8 @@
  * its thread that long without the CPU (as a machine too busy to run it
  * would). `stall`, `cpu-<ms>` and `wait-<ms>` followed by `-on-<op>` do so
  * in that operation only (lowercase: `extract`, `amend`, `readamendable`).
+ * `cpu-<ms>-then-<end>` spins first, then ends as `<end>` says: `wait-<ms>`,
+ * `crash` (throws), `exit` (`process.exit`) or `oom`.
  * A task with empty bytes is answered with its model key and the worker's
  * thread id instead of a result.
  */
@@ -37,7 +39,11 @@ if (!isMainThread) {
   const kept: number[][] = [];
   const held = new Int32Array(new SharedArrayBuffer(4));
   serveParseRequests(port, async ({ id, task }) => {
-    const what = task.modelKey.split('/').pop() ?? '';
+    const last = task.modelKey.split('/').pop() ?? '';
+    const then = /^cpu-(\d+)-then-(.+)$/.exec(last);
+    if (then) spin(Number(then[1]));
+    const what = then?.[2] ?? last;
+    if (what === 'exit') process.exit(3);
     const delay = /^(stall|cpu-(\d+)|wait-(\d+))(?:-on-([a-z]+))?$/.exec(what);
     if (delay && (delay[4] === undefined || delay[4] === task.op.toLowerCase())) {
       if (delay[1] === 'stall') for (;;) spin(1000);

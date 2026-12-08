@@ -4,9 +4,11 @@
  * wall-clock backstop, a heap limit and the request's budget of CPU time
  * (owner decisions of 2026-12-08, „CPU-Zeit 20 s“). The stub worker
  * (`test/support/parse-worker-stub.ts`) spends CPU time, holds its thread
- * without it, stalls, runs out of memory or crashes on demand; the real one
- * reads BPMN as the libraries do and refuses a document past a limit as
- * `too-complex`. Nothing here depends on an idle machine: the stub counts
+ * without it, stalls, runs out of memory, crashes or exits on demand; the
+ * real one reads BPMN as the libraries do and refuses a document past a
+ * limit as `too-complex`, `budget-exhausted` or `server-busy`. A request is
+ * charged the CPU time its tasks took however they end. Nothing here
+ * depends on an idle machine: the stub counts
  * CPU time, not the clock, and a test gets a minute of wall-clock time (the
  * real workers read the corpus or run into a limit, which on a busy machine
  * takes longer than vitest's default 5 s).
@@ -114,9 +116,10 @@ describe('parse pool', { timeout: 60_000 }, () => {
     const first = ran(await p.run(task('a'))).threadId;
     await expect(p.run(task('wait-60000'))).rejects.toMatchObject({
       name: 'ParseLimitExceeded',
-      limit: 'time',
+      limit: 'wall',
       value: 300,
-      message: 'reading the BPMN took longer than the 0.3 s one file may take',
+      message:
+        'the server was too busy to read the BPMN within the 0.3 s of wall-clock time one file may take',
     });
     const next = ran(await p.run(task('b')));
     expect(next.threadId).not.toBe(first);
@@ -205,6 +208,53 @@ describe('parse pool', { timeout: 60_000 }, () => {
     await expect(p.run(task('a'), budget)).rejects.toMatchObject({ limit: 'budget' });
     // another request has a budget of its own
     expect(ran(await p.run(task('a'), new ParseBudget(500))).modelKey).toBe('t/a');
+  });
+
+  it('charges a task refused at its wall-clock backstop the CPU time its thread took, read before the worker ends', async () => {
+    // the CPU time is first looked at when the task's limit (5 s) could
+    // have passed; the backstop (4 s) comes earlier
+    const p = pool({ size: 1, taskWallMs: 4_000 });
+    const budget = new ParseBudget(60_000);
+    const refused = await p
+      .run(task('cpu-200-then-wait-60000'), budget)
+      .catch((err: unknown) => err);
+    const charged = budget.totalMs - budget.remainingMs;
+    expect(charged).toBeGreaterThanOrEqual(200);
+    // its thread's CPU time, not the 4 s of wall clock
+    expect(charged).toBeLessThan(2_000);
+    expect(refused).toMatchObject({ limit: 'wall' });
+  });
+
+  it.each<[string, Partial<ParsePoolOptions>, object]>([
+    ['crashes', {}, { message: 'a bug in the parser' }],
+    ['exit', {}, { message: 'a parse worker ended (exit code 3)' }],
+    ['oom', { maxOldGenerationSizeMb: 32 }, { limit: 'memory' }],
+  ])(
+    'charges a task whose worker thread ends by itself (cpu-200-then-%s) the wall time since it was handed over',
+    async (end, options, refusal) => {
+      // the thread is gone before its CPU time can be read: its wall time is at least as much
+      const p = pool({ size: 1, ...options });
+      const budget = new ParseBudget(60_000);
+      const what = `cpu-200-then-${end === 'crashes' ? 'crash' : end}`;
+      expect(await p.run(task(what), budget).catch((err: unknown) => err)).toMatchObject(refusal);
+      expect(budget.totalMs - budget.remainingMs).toBeGreaterThanOrEqual(200);
+      expect(ran(await p.run(task('b'))).modelKey).toBe('t/b');
+    },
+  );
+
+  it('refuses a task of a request with no budget left before it takes or starts a worker', async () => {
+    const p = pool({ size: 1 });
+    const budget = new ParseBudget(300);
+    // the second waits behind the first, which spends the request's budget
+    const first = p.run(task('stall'), budget).catch((err: unknown) => err);
+    const second = p.run(task('a'), budget).catch((err: unknown) => err);
+    expect(await first).toMatchObject({ limit: 'budget' });
+    expect(await second).toMatchObject({ limit: 'budget', value: 300 });
+    expect(p.workers).toBe(0);
+    // and one that comes later is refused at once: it starts no worker
+    await expect(p.run(task('b'), budget)).rejects.toMatchObject({ limit: 'budget' });
+    expect(p.workers).toBe(0);
+    expect(p.waiting).toBe(0);
   });
 
   it('charges a request the CPU time its tasks take, not the time they wait', async () => {
@@ -347,6 +397,26 @@ describe("the server's parse worker", { timeout: 60_000 }, () => {
     });
     const [file] = await corpusFiles('nordwind-handel');
     expect((await analysis.extract(file!.bytes, file!.key)).ok).toBe(true);
+  });
+
+  it('refuses a document past the wall-clock backstop as server-busy, then reads the next', async () => {
+    // the file is not to blame: its thread did not get the CPU in time. A
+    // backstop of 1 s, which the attributes' seconds of CPU time pass on any
+    // machine and a task of one element does not come near even under load
+    // (0.3 s and a corpus model did not hold there)
+    const analysis = poolAnalysis(real({ size: 1, taskWallMs: 1_000 }));
+    expect(await analysis.extract(manyAttributes(), 'x/y')).toEqual({
+      ok: false,
+      error: {
+        code: 'server-busy',
+        message:
+          'the server was too busy to read the BPMN within the 1 s of wall-clock time one file may take',
+      },
+    });
+    const small = text(
+      '<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d"><process id="p"><task id="t" name="Prüfen"/></process></definitions>',
+    );
+    expect((await analysis.extract(small, 'x/y')).ok).toBe(true);
   });
 
   it("refuses a parse past the request's budget as budget-exhausted", async () => {

@@ -6,9 +6,10 @@
  *
  * {@link poolAnalysis}, the server's binding, parses BPMN in a worker of a
  * {@link ParsePool} under its time and memory limits and the request's
- * budget; a document past one is refused as `too-complex` (or
- * `budget-exhausted`), 422 `bpmn-invalid`. {@link libraryAnalysis} parses
- * on the calling thread: for tests and tools that read their own files.
+ * budget; a document past one is refused as `too-complex`,
+ * `budget-exhausted` or `server-busy`, 422 `bpmn-invalid`.
+ * {@link libraryAnalysis} parses on the calling thread: for tests and tools
+ * that read their own files.
  */
 import {
   BpmnInputError,
@@ -108,21 +109,25 @@ export const libraryAnalysis: AnalysisPort = {
   normalizeAmendmentValue: (op, raw) => normalizeAmendmentValue(op, raw),
 };
 
+/** The refusal code of each limit of the parse pool. */
+const LIMIT_CODES = {
+  time: 'too-complex',
+  memory: 'too-complex',
+  budget: 'budget-exhausted',
+  wall: 'server-busy',
+} as const satisfies Record<ParseLimitExceeded['limit'], string>;
+
 /**
  * Why a parse past a limit refuses the document (422 `bpmn-invalid`, the
- * code as `reason`): `too-complex` where the file itself took more time or
- * memory than one file may, `budget-exhausted` where the request had spent
- * what it may on parsing (an import of many files, a PUT that parses
- * several times).
+ * code as `reason`): `too-complex` where the file itself took more CPU time
+ * or memory than one file may, `budget-exhausted` where the request had
+ * spent what it may on parsing (an import of many files, a PUT that parses
+ * several times), `server-busy` where the parse ran past the wall-clock
+ * backstop because its thread hardly got the CPU (try again later; the file
+ * is not to blame).
  */
 function limitFailure(err: ParseLimitExceeded): { ok: false; error: ExtractFailure } {
-  return {
-    ok: false,
-    error: {
-      code: err.limit === 'budget' ? 'budget-exhausted' : 'too-complex',
-      message: err.message,
-    },
-  };
+  return { ok: false, error: { code: LIMIT_CODES[err.limit], message: err.message } };
 }
 
 /**
