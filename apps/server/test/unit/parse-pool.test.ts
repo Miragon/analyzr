@@ -14,6 +14,7 @@
  * takes longer than vitest's default 5 s).
  */
 import { readFile } from 'node:fs/promises';
+import { BroadcastChannel } from 'node:worker_threads';
 
 import type { Amendment } from '@analyzr/bpmn-facts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -28,6 +29,7 @@ import {
 } from '../../src/parse/pool.ts';
 import type { ParseReply, ParseTask } from '../../src/parse/tasks.ts';
 import { corpusFiles } from '../support/corpus.ts';
+import { STUB_SPUN } from '../support/parse-worker-stub.ts';
 
 const STUB = new URL('../support/parse-worker-stub.ts', import.meta.url);
 
@@ -72,6 +74,25 @@ function holdMainThread(ms: number): void {
     // nothing else runs meanwhile
   }
 }
+
+/**
+ * Resolves once the stub's task `what` (`…/cpu-<ms>-then-<end>`) has spent
+ * its CPU time and goes on to `<end>`: listen before the task is run.
+ */
+function spun(what: string): Promise<void> {
+  const channel = new BroadcastChannel(STUB_SPUN);
+  channel.unref();
+  return new Promise<void>((resolve) => {
+    channel.onmessage = (event) => {
+      if (event.data !== task(what).modelKey) return;
+      channel.close();
+      resolve();
+    };
+  });
+}
+
+/** What `budget` was charged. */
+const charged = (budget: ParseBudget): number => budget.totalMs - budget.remainingMs;
 
 /** The stub's answer: the model key and the thread that ran it. */
 function ran(reply: ParseReply): { modelKey: string; threadId: number } {
@@ -241,6 +262,68 @@ describe('parse pool', { timeout: 60_000 }, () => {
       expect(ran(await p.run(task('b'))).modelKey).toBe('t/b');
     },
   );
+
+  it('charges a task refused at its CPU time at least that CPU time', async () => {
+    const p = pool({ size: 1, taskCpuMs: 500 });
+    const budget = new ParseBudget(60_000);
+    await expect(p.run(task('cpu-1500'), budget)).rejects.toMatchObject({
+      limit: 'time',
+      value: 500,
+    });
+    expect(charged(budget)).toBeGreaterThanOrEqual(500);
+  });
+
+  it('charges a task open when the pool closes the CPU time its thread took', async () => {
+    const p = pool({ size: 1 });
+    const budget = new ParseBudget(60_000);
+    const what = 'close/cpu-300-then-wait-60000';
+    const ready = spun(what);
+    const running = p.run(task(what), budget).catch((err: unknown) => err);
+    await ready;
+    await p.close();
+    expect(await running).toMatchObject({ message: 'the parse pool is closed' });
+    expect(charged(budget)).toBeGreaterThanOrEqual(300);
+  });
+
+  /**
+   * Closes a pool once its task `what` (`…/cpu-300-then-wait-60000`) has
+   * spent 300 ms of CPU time, and holds the main thread for `holdMs` right
+   * after the pool asked for the final look at that CPU time; resolves to
+   * what the request was charged. Closed from an immediate, so the event
+   * loop's next round looks at its timers (the pool's wait for the look)
+   * before it takes the look's answer.
+   */
+  async function chargedAtLateClose(what: string, holdMs: number): Promise<number> {
+    const p = pool({ size: 1 });
+    const budget = new ParseBudget(60_000);
+    const ready = spun(what);
+    const running = p.run(task(what), budget).catch((err: unknown) => err);
+    await ready;
+    let closing: Promise<void> | undefined;
+    await new Promise<void>((resolve) =>
+      setImmediate(() => {
+        closing = p.close();
+        holdMainThread(holdMs);
+        resolve();
+      }),
+    );
+    await closing;
+    expect(await running).toMatchObject({ message: 'the parse pool is closed' });
+    return charged(budget);
+  }
+
+  it('charges the CPU time its thread took where the event loop takes the final look late but within 1 s', async () => {
+    const late = await chargedAtLateClose('late/cpu-300-then-wait-60000', 500);
+    expect(late).toBeGreaterThanOrEqual(300);
+    // not the wall time since the task was handed over: at least 0.3 s spun and 0.5 s held
+    expect(late).toBeLessThan(500);
+  });
+
+  it('charges the wall time since the task was handed over where the final look takes longer than 1 s', async () => {
+    expect(await chargedAtLateClose('slow/cpu-300-then-wait-60000', 1_500)).toBeGreaterThanOrEqual(
+      1_800,
+    );
+  });
 
   it('refuses a task of a request with no budget left before it takes or starts a worker', async () => {
     const p = pool({ size: 1 });

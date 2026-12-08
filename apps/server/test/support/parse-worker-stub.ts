@@ -7,12 +7,13 @@
  * its thread that long without the CPU (as a machine too busy to run it
  * would). `stall`, `cpu-<ms>` and `wait-<ms>` followed by `-on-<op>` do so
  * in that operation only (lowercase: `extract`, `amend`, `readamendable`).
- * `cpu-<ms>-then-<end>` spins first, then ends as `<end>` says: `wait-<ms>`,
+ * `cpu-<ms>-then-<end>` spins first, says so on the broadcast channel
+ * {@link STUB_SPUN} (its model key), then ends as `<end>` says: `wait-<ms>`,
  * `crash` (throws), `exit` (`process.exit`) or `oom`.
  * A task with empty bytes is answered with its model key and the worker's
  * thread id instead of a result.
  */
-import { isMainThread, threadId, workerData } from 'node:worker_threads';
+import { BroadcastChannel, isMainThread, threadId, workerData } from 'node:worker_threads';
 
 import {
   runParseTask,
@@ -20,6 +21,13 @@ import {
   type ParseReply,
   type ParseWorkerData,
 } from '../../src/parse/tasks.ts';
+
+/**
+ * The broadcast channel on which a `cpu-<ms>-then-<end>` task says that it
+ * has spent its CPU time, with its model key: a test acts on a task in
+ * exactly that state, however long a busy machine took to get there.
+ */
+export const STUB_SPUN = 'analyzr-parse-worker-stub-spun';
 
 function cpuMs(): number {
   const { user, system } = process.threadCpuUsage();
@@ -38,10 +46,15 @@ if (!isMainThread) {
   const { port } = workerData as ParseWorkerData;
   const kept: number[][] = [];
   const held = new Int32Array(new SharedArrayBuffer(4));
+  const spun = new BroadcastChannel(STUB_SPUN);
+  spun.unref();
   serveParseRequests(port, async ({ id, task }) => {
     const last = task.modelKey.split('/').pop() ?? '';
     const then = /^cpu-(\d+)-then-(.+)$/.exec(last);
-    if (then) spin(Number(then[1]));
+    if (then) {
+      spin(Number(then[1]));
+      spun.postMessage(task.modelKey);
+    }
     const what = then?.[2] ?? last;
     if (what === 'exit') process.exit(3);
     const delay = /^(stall|cpu-(\d+)|wait-(\d+))(?:-on-([a-z]+))?$/.exec(what);
