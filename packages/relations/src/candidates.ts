@@ -18,6 +18,7 @@ import {
   type Endpoint,
   type LandscapeIndex,
   type LinkType,
+  type ProcessEntry,
 } from './endpoints.ts';
 import { compareStrings, compareTriples } from './order.ts';
 import { nameKey, rulesFromIndex } from './rules.ts';
@@ -75,12 +76,26 @@ function pairKey(type: string, from: string, to: string): string {
   return `${type}|${from}|${to}`;
 }
 
+const processesByRef = new WeakMap<LandscapeIndex, ReadonlyMap<string, ProcessEntry>>();
+
+/** The landscape's first process of a ref, through a map built once per index. */
+function processOf(index: LandscapeIndex, ref: string): ProcessEntry | undefined {
+  let byRef = processesByRef.get(index);
+  if (byRef === undefined) {
+    const map = new Map<string, ProcessEntry>();
+    for (const p of index.processes) if (!map.has(p.ref)) map.set(p.ref, p);
+    processesByRef.set(index, map);
+    byRef = map;
+  }
+  return byRef.get(ref);
+}
+
 /** The texts an endpoint is known by: label and names from refs (and, for processes, ids and the file stem). */
 export function textsOf(index: LandscapeIndex, e: Endpoint): string[] {
   const f = e.fact;
   const texts = [f.label];
   if (e.type === 'call' && f.kind === 'process') {
-    const p = index.processes.find((x) => x.ref === e.ref);
+    const p = processOf(index, e.ref);
     texts.push(p?.name ?? '', p?.participantName ?? '', f.keyRaw, fileStem(e.modelKey));
   } else if (e.type !== 'trigger') {
     texts.push(e.name ?? f.keyRaw);

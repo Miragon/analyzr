@@ -12,6 +12,7 @@ import {
   indexCandidates,
   projectCandidates,
   rankedPartners,
+  textsOf,
 } from '../src/candidates.ts';
 import { canLink, indexLandscape } from '../src/endpoints.ts';
 import { runRules } from '../src/rules.ts';
@@ -323,6 +324,35 @@ describe('pathological landscapes within the file limits', () => {
       }
     },
   );
+
+  it('looks a process up by its ref, not by scanning every process per endpoint', () => {
+    const n = 2000;
+    const facts = project(
+      model('callers/m', {
+        processes: [{ id: 'Caller' }],
+        facts: [call('Call_1', 'missing-target', { label: 'Prüfung' })],
+      }),
+      model('big/m', {
+        processes: Array.from({ length: n }, (_, i) => ({ id: `P_${i}`, name: `Ablauf ${i}` })),
+      }),
+    );
+    const index = indexLandscape(facts);
+    let reads = 0;
+    const processes = new Proxy(index.processes, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    const counted = { ...index, processes };
+    const targets = index.endpoints.call.to;
+    expect(targets).toHaveLength(n + 1);
+    for (const e of targets) expect(textsOf(counted, e)).toContain(e.fact.keyRaw);
+    // A scan per endpoint reads about n²/2 entries.
+    expect(reads).toBeLessThanOrEqual(2 * (n + 1));
+    // Every process is the open call's partner: from its own side, ranked against one.
+    expect(projectCandidates(facts).candidates).toHaveLength(n);
+  });
 
   // Unbounded these take hours (2,200 × 2,200 pairs of 1,000-character names, each
   // Levenshtein a million cells) and minutes; the bound is generous for a loaded machine.
