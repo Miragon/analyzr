@@ -68,6 +68,16 @@ export type DerivationStep = 'readAmendable' | 'amend' | 'extract';
 export type DeriveOutcome = { ok: true; value: Derivation } | { ok: false; error: DomainError };
 
 /**
+ * What a derivation is for, where it changes the remedy a refusal names:
+ * `withdrawal`, a withdrawal (or its dry run) that leaves amendments, whose
+ * reading of the stored bytes for them withdrawing all of the model's
+ * amendments at once does not need either ({@link derivationRefused}).
+ */
+export interface DerivationPurpose {
+  withdrawal?: boolean | undefined;
+}
+
+/**
  * Bytes the library refuses while a head is derived from them. Stored bytes
  * passed extraction when they were stored, uploaded bytes just now, but a
  * limit can be stricter since (a markup check of `@analyzr/bpmn-facts`), and
@@ -76,15 +86,16 @@ export type DeriveOutcome = { ok: true; value: Derivation } | { ok: false; error
  * `budget-exhausted`, `server-busy`, `src/parse/pool.ts`): 422
  * `bpmn-invalid` with the refusal's code as `reason`, as for an upload, not
  * an internal error, and the step as `step` ({@link refusalStep}), by which
- * the web names the remedy. Where the model's live amendments were to be
- * applied (`apply-amendments`) the detail names the remedy for a client
- * without the web's action ({@link withdrawAllRemedy}).
+ * the web names the remedy. Where withdrawing all of the model's amendments
+ * at once ends the refusal ({@link withdrawingAllEnds}) the detail names it
+ * for a client without the web's action ({@link withdrawAllRemedy}).
  */
 export function derivationRefused(
   step: DerivationStep,
   modelKey: string,
   from: DerivedFrom,
   failure: ExtractFailure,
+  purpose: DerivationPurpose = {},
 ): DomainError {
   const { code, message, encoding } = failure;
   const what =
@@ -94,10 +105,9 @@ export function derivationRefused(
         ? `applying the live amendments of ${modelKey} to its ${from} bytes`
         : `extracting the ${from} bytes of ${modelKey}`;
   const refused = refusalStep(step, from);
-  const remedy =
-    refused === 'apply-amendments' && code !== 'server-busy'
-      ? withdrawAllRemedy(modelKey, from)
-      : '';
+  const remedy = withdrawingAllEnds(step, refused, code, purpose)
+    ? withdrawAllRemedy(modelKey, from)
+    : '';
   return new DomainError('bpmn-invalid', `${what} was refused: ${message}${remedy}`, {
     reason: code,
     step: refused,
@@ -106,10 +116,33 @@ export function derivationRefused(
 }
 
 /**
- * How a human ends a refusal of applying a model's live amendments
- * (`apply-amendments`): withdrawing all of them at once applies none (owner
- * decision 34, „Knopf beim Fehler“), through the route, the CLI or the
- * web's action of that name; an import's file can be imported again then.
+ * Whether withdrawing all of the model's amendments at once ends a refused
+ * derivation: that applies none and takes the uploaded revision's stored
+ * facts, so it reads the bytes neither to apply amendments
+ * (`apply-amendments`) nor, unlike a withdrawal that leaves amendments
+ * ({@link DerivationPurpose}), to read them for those (`read-stored`). It
+ * extracts the bytes again where those facts are of an earlier facts
+ * version, so a refused extraction stays refused. Nor does it end a
+ * refusal past the request's budget (`budget-exhausted`: the tasks of one
+ * file cannot spend it under the server's limits, an import of many files
+ * can, and fewer at once end it) or on a busy server (`server-busy`:
+ * later).
+ */
+function withdrawingAllEnds(
+  step: DerivationStep,
+  refused: BpmnRefusalStep,
+  code: ExtractFailure['code'],
+  { withdrawal = false }: DerivationPurpose,
+): boolean {
+  if (code === 'server-busy' || code === 'budget-exhausted') return false;
+  return refused === 'apply-amendments' || (withdrawal && step === 'readAmendable');
+}
+
+/**
+ * How a human ends a refusal that withdrawing all of a model's amendments
+ * at once ends ({@link withdrawingAllEnds}; owner decision 34, „Knopf beim
+ * Fehler“): through the route, the CLI or the web's action of that name; an
+ * import's file can be imported again then.
  */
 function withdrawAllRemedy(modelKey: string, from: DerivedFrom): string {
   const then = from === 'uploaded' ? ', then import the file again' : '';
@@ -152,10 +185,11 @@ export async function deriveHeadOutcome(
   live: readonly LiveAmendment[],
   from: DerivedFrom,
   known: KnownOfBytes = {},
+  purpose: DerivationPurpose = {},
 ): Promise<DeriveOutcome> {
   const refused = (step: DerivationStep, failure: ExtractFailure): DeriveOutcome => ({
     ok: false,
-    error: derivationRefused(step, modelKey, from, failure),
+    error: derivationRefused(step, modelKey, from, failure, purpose),
   });
   /** Nothing applies: the bytes as they are, with their facts known, else stored, else extracted. */
   const unchanged = async (plan: AmendmentPlanEntry[]): Promise<DeriveOutcome> => {
@@ -214,8 +248,17 @@ export async function deriveHead(
   modelKey: string,
   live: readonly LiveAmendment[],
   known: KnownOfBytes = {},
+  purpose: DerivationPurpose = {},
 ): Promise<Derivation> {
-  const derived = await deriveHeadOutcome(analysis, bytes, modelKey, live, 'stored', known);
+  const derived = await deriveHeadOutcome(
+    analysis,
+    bytes,
+    modelKey,
+    live,
+    'stored',
+    known,
+    purpose,
+  );
   if (!derived.ok) throw derived.error;
   return derived.value;
 }

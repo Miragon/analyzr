@@ -213,12 +213,15 @@ const STORED_BYTES_REFUSED =
   '`budget-exhausted`, `server-busy`, `too-many-elements`, `not-xml`, …) and the refused ' +
   'step as `step`: `read-stored` (reading the stored bytes for amendments) or ' +
   '`apply-amendments` (applying the live amendments to them). A corrected import of the ' +
-  'model is the remedy, for `server-busy` trying again later; at `apply-amendments` also ' +
-  'withdrawing every amendment of the model at once (a human: ' +
-  '`POST …/models/{model}/amendments/withdrawal`, `analyzr amendments withdraw --model <key>`, ' +
-  'or „Alle Ergänzungen dieses Modells zurücknehmen“ in the web), which applies none and ' +
-  "takes the uploaded revision's stored facts (it reads the stored bytes only where those " +
-  'facts are of an earlier facts version).';
+  'model is the remedy, for `server-busy` trying again later, for `budget-exhausted` less ' +
+  'work in one request. Withdrawing every amendment of the model at once (a human: ' +
+  '`POST …/models/{model}/amendments/withdrawal`, ' +
+  '`analyzr amendments withdraw --model <key> -p <project>`, or „Alle Ergänzungen dieses ' +
+  "Modells zurücknehmen“ in the web) applies none and takes the uploaded revision's stored " +
+  'facts (it reads the stored bytes only where those facts are of an earlier facts version), ' +
+  'so it also ends a refusal at `apply-amendments` and one at `read-stored` of a withdrawal ' +
+  "that leaves amendments, but for `server-busy` and `budget-exhausted`; the problem's " +
+  '`detail` names it there.';
 
 function jsonBody<T extends z.ZodType>(schema: T) {
   return { required: true, content: { [JSON_TYPE]: { schema } } };

@@ -1080,17 +1080,36 @@ describe('withdrawals, deletion and the change list', () => {
         `${API}/models/${modelId(AUFTRAG_KEY)}/elements/Call_Rechnung/amendable`,
       );
       expect(fields.status).toBe(422);
-      expect(await fields.json()).toMatchObject(refused);
+      const fieldsProblem = (await fields.json()) as { detail: string };
+      expect(fieldsProblem).toMatchObject(refused);
       const dryRun = await amend(
         AUFTRAG_KEY,
         [{ elementId: 'Call_Versand', op: 'call-target', after: 'Process_Versand' }],
         { dryRun: true, status: 422 },
       );
       expect(dryRun.body).toMatchObject(refused);
-      // re-deriving the head reads the uploaded bytes: refused, nothing written
-      const withdrawal = await post(owner, `${API}/amendments/${one?.id}/withdrawal`, {});
-      expect(withdrawal.status).toBe(422);
-      expect(await withdrawal.json()).toMatchObject(refused);
+      // an amendment needs the stored bytes read whatever is withdrawn: no withdrawal advised
+      for (const detail of [fieldsProblem.detail, (dryRun.body as { detail: string }).detail])
+        expect(detail).not.toContain('withdraw');
+      // re-deriving the head reads the uploaded bytes for the amendments that stay: refused,
+      // nothing written; withdrawing all of them at once reads nothing, which the detail names
+      for (const path of [
+        `${API}/amendments/${one?.id}/withdrawal?dryRun=true`,
+        `${API}/amendments/${one?.id}/withdrawal`,
+      ]) {
+        const withdrawal = await post(owner, path, {});
+        expect(withdrawal.status, path).toBe(422);
+        expect(await withdrawal.json(), path).toMatchObject({
+          ...refused,
+          detail:
+            `reading the stored bytes of ${AUFTRAG_KEY} for amendments was refused: ` +
+            'reading the BPMN took more than the 20 s of CPU time one file may take; ' +
+            `withdraw all amendments of ${AUFTRAG_KEY} at once, which applies none (a human: ` +
+            'POST …/models/{model}/amendments/withdrawal, ' +
+            `\`analyzr amendments withdraw --model ${AUFTRAG_KEY} -p <project>\`, ` +
+            'or „Alle Ergänzungen dieses Modells zurücknehmen“ in the web)',
+        });
+      }
       expect((await revisions(AUFTRAG_KEY)).length).toBe(before);
       expect(
         (await amendments(`?modelKey=${AUFTRAG_KEY}`)).filter((a) => a.withdrawal === null),
@@ -1660,7 +1679,10 @@ describe("the uploaded revision's stored facts", () => {
       for (const path of [`${all}?dryRun=true`, all]) {
         const res = await post(owner, path, {});
         expect(res.status, path).toBe(422);
-        expect(await res.json()).toMatchObject(refused);
+        const problem = (await res.json()) as { detail: string };
+        expect(problem).toMatchObject(refused);
+        // this is the withdrawal of all: it cannot name itself as the remedy
+        expect(problem.detail, path).not.toContain('withdraw');
       }
       refusedNow.delete(LAGER_KEY);
       expect(

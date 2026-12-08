@@ -681,6 +681,10 @@ describe('pipeline and review contracts (M2)', () => {
       expect(op?.description, op?.operationId).toMatch(/`server-busy`/);
       for (const step of ['read-stored', 'apply-amendments'])
         expect(op?.description, op?.operationId).toContain(`\`${step}\``);
+      // the CLI's withdrawal of all, as it runs (its project is required)
+      expect(op?.description, op?.operationId).toContain(
+        '`analyzr amendments withdraw --model <key> -p <project>`',
+      );
     }
     expect(BPMN_REFUSAL_STEPS).toEqual(['read-upload', 'read-stored', 'apply-amendments']);
   });

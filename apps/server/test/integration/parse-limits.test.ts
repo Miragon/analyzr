@@ -326,10 +326,10 @@ describe('a parse past a limit', () => {
       code: 'bpmn-invalid',
       reason: 'budget-exhausted',
       step: 'apply-amendments',
+      // the request's budget, not the amendments: no withdrawal advised (a smaller import ends it)
       detail:
         'applying the live amendments of derive/cpu-170 to its uploaded bytes was refused: ' +
-        'this request has spent the 0.5 s of CPU time it may take to read BPMN; ' +
-        withdrawAll('derive/cpu-170', ', then import the file again'),
+        'this request has spent the 0.5 s of CPU time it may take to read BPMN',
     });
     // with the server's budget the same PUT goes through
     const again = await put(stub, 'derive/cpu-170', auftrag({ taskName: 'Auftrag genau prüfen' }));
@@ -409,7 +409,8 @@ describe('a parse past a limit', () => {
         status: 422,
         reason: 'budget-exhausted',
         step: 'apply-amendments',
-        detail: `applying the live amendments of ${key} to its uploaded bytes was refused: this request has spent the 0.5 s of CPU time it may take to read BPMN; ${withdrawAll(key, ', then import the file again')}`,
+        // fewer files at once end it, not withdrawing the amendments: no withdrawal advised
+        detail: `applying the live amendments of ${key} to its uploaded bytes was refused: this request has spent the 0.5 s of CPU time it may take to read BPMN`,
       });
       expect(await headRev(stub, model.id)).toBe(model.headRev);
     },

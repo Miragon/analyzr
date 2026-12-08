@@ -504,7 +504,9 @@ export function amendmentUseCases(deps: AmendmentDeps) {
    * remaining live amendments (a withdrawal): always a new revision, with
    * none left one whose bytes and facts equal the uploaded revision's, which
    * parses nothing where its stored facts are of the current facts version
-   * ({@link storedExtracted}, loaded only where nothing applies).
+   * ({@link storedExtracted}, loaded only where nothing applies). Where the
+   * stored bytes are refused for the amendments that stay, the problem's
+   * detail names withdrawing all of them at once, which reads nothing.
    */
   async function rederive(
     tx: Tx,
@@ -520,9 +522,16 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     const bytes = await tx.revisions.content(project.id, model.id, upstream.revisionId);
     if (!bytes) throw new Error(`uploaded revision of ${model.key} missing`);
     const live = liveAmendments(await tx.amendments.list(project.id, { modelId: model.id }));
-    const derivation = await deriveHead(deps.analysis, bytes, model.key, live, {
-      stored: () => storedExtracted(tx, deps.analysis, project.id, model.id, upstream.revisionId),
-    });
+    const derivation = await deriveHead(
+      deps.analysis,
+      bytes,
+      model.key,
+      live,
+      {
+        stored: () => storedExtracted(tx, deps.analysis, project.id, model.id, upstream.revisionId),
+      },
+      { withdrawal: true },
+    );
     const revision = await storeHead(tx, deps.analysis, actor, project.id, {
       modelId: model.id,
       modelKey: model.key,
@@ -568,7 +577,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
    * (none on a deleted model, which gets no revision); writes nothing. It
    * parses the stored bytes only to apply the amendments that stay, so a dry
    * run of withdrawing the last amendment parses nothing where the uploaded
-   * revision's stored facts are of the current facts version.
+   * revision's stored facts are of the current facts version. Refused as
+   * the withdrawal would be ({@link rederive}).
    */
   async function withdrawalDryRun(
     tx: Tx,
@@ -601,6 +611,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
               stored: () =>
                 storedExtracted(tx, deps.analysis, project.id, model.id, l.upstream.revisionId),
             },
+            { withdrawal: true },
           )
         : null;
     const view = await tx.models.view(project.id, model.id);

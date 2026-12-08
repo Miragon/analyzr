@@ -430,9 +430,10 @@ export const ImportFileOutcome = z
      * `read-upload` for the file itself, `apply-amendments` for its model's
      * amendments, where withdrawing all of them at once (a human: `POST
      * …/models/{model}/amendments/withdrawal`, `analyzr amendments withdraw
-     * --model <key>`) and importing the file again is the remedy, which the
-     * problem's `detail` names. `PUT …/models/by-key/{key}` answers the same
-     * problem.
+     * --model <key> -p <project>`) and importing the file again is the
+     * remedy, which the problem's `detail` names; not for `server-busy`
+     * (later) or `budget-exhausted` (fewer files in one import). `PUT
+     * …/models/by-key/{key}` answers the same problem.
      */
     problem: orNull(ApiProblem),
     ...resultWarnings,

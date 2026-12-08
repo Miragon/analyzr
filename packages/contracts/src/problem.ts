@@ -56,8 +56,10 @@ export type ProblemCode = z.infer<typeof ProblemCode>;
  * facts are of an earlier facts version, else it reads nothing);
  * `apply-amendments`: applying a model's amendments to its file (an
  * amendment, a withdrawal that leaves amendments, an upload or import of a
- * model with live amendments, the uploaded file read for them included),
- * which withdrawing all of the model's amendments at once ends.
+ * model with live amendments, the uploaded file read for them included).
+ * Withdrawing all of the model's amendments at once ends a refusal at
+ * `apply-amendments`, and one at `read-stored` of a withdrawal that leaves
+ * amendments, unless it is `server-busy` or `budget-exhausted`.
  */
 export const BPMN_REFUSAL_STEPS = ['read-upload', 'read-stored', 'apply-amendments'] as const;
 export type BpmnRefusalStep = (typeof BPMN_REFUSAL_STEPS)[number];
