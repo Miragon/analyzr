@@ -4921,8 +4921,8 @@ eval pass none. So `runRules` makes
 at most 10,000 proposals by name plus one accepted call per call activity, in time linear in the
 facts; `keyPairs` still returns every pair, for callers that want them on landscapes they trust
 (the tests). The corpus stays far below: the most message or signal pairs of one name are 3 in
-`nordwind-handel` and 2 in `_sample` (31 and 3 in all), the holdout's in single digits, and the
-rule output there is byte for byte the same (2026-12-08). Endpoints follow
+`nordwind-handel` and 2 in `_sample` (31 and 3 in all), and the rule output on all three corpus
+landscapes is byte for byte the same (2026-12-08). Endpoints follow
 `endpointRole` and `EVENT_DEF_COMPATIBILITY` (starts/ends in embedded subprocesses and ends in
 event subprocesses never; the typed event-subprocess start yes; timer/conditional starts and
 terminate ends never; `trigger` = labelled none end → labelled none start). `generateCandidates`

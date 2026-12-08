@@ -13,7 +13,7 @@ import { compareStrings } from './order.ts';
  * and the rule tier reports it once (`name-fan-out`; placements: the
  * processes and steps stay unplaced). Real landscapes stay far below: the
  * most message or signal pairs of one name are 3 in `nordwind-handel` and 2
- * in `_sample`, the holdout's are in single digits as well (2026-12-08).
+ * in `_sample` (2026-12-08).
  * Without it a 400 KB model of 2,000 throws and 2,000 catches of one
  * message gave 4,000,000 relations, and its PUT ran the server out of heap.
  */
@@ -29,8 +29,7 @@ export const KEY_PAIRS_PER_NAME = 100;
  * names within the per-name bound would together give more, the names with
  * the most pairs give none, one at a time, until the rest fit
  * ({@link capNames}). Real landscapes give a few dozen message and signal
- * pairs at most (`nordwind-handel` 31, `_sample` 3, the holdout as few,
- * 2026-12-08).
+ * pairs at most (`nordwind-handel` 31, `_sample` 3, 2026-12-08).
  */
 export const KEY_PAIRS_TOTAL = 10_000;
 
