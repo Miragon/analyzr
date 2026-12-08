@@ -23,6 +23,7 @@ import { useProjectPermissions } from '@/lib/permissions';
 import { WITHDRAW_ALL_LABEL } from '@/lib/problem-texts';
 import { modelsQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 
 /**
  * The confirmation before a withdrawal (M6 §4.8 c): a withdrawal writes a new
@@ -171,7 +172,7 @@ export function WithdrawConfirm({
           <AlertTitle>Das Modell hat sich inzwischen geändert</AlertTitle>
           <AlertDescription>
             {stale !== null ? `Es ist jetzt r${stale}. ` : ''}
-            Prüf die Ergänzungen oben noch einmal; nichts zurückgenommen.
+            Prüf die Wirkung oben noch einmal; nichts zurückgenommen.
           </AlertDescription>
         </Alert>
       ) : withdraw.isError ? (
@@ -204,17 +205,51 @@ export function WithdrawConfirm({
 }
 
 /**
+ * „Alle Ergänzungen von „…“ sind zurückgenommen.“, with what to do next
+ * (`after`): it takes the focus as it appears, since the button that had it
+ * is gone, so a screen reader reads it and the keyboard goes on from there.
+ */
+export function WithdrawnAllStatus({
+  modelKey,
+  after,
+  className,
+}: {
+  modelKey: string;
+  after?: string | undefined;
+  className?: string | undefined;
+}) {
+  const status = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    status.current?.focus();
+  }, []);
+  return (
+    <p
+      ref={status}
+      role="status"
+      tabIndex={-1}
+      className={cn('text-sm text-foreground outline-none', className)}
+      data-testid="withdraw-all-done"
+    >
+      Alle Ergänzungen von „{modelKey}“ sind zurückgenommen.{after ? ` ${after}` : ''}
+    </p>
+  );
+}
+
+/**
  * „Alle Ergänzungen dieses Modells zurücknehmen“ right next to a refusal it
  * ends (owner decision „Knopf beim Fehler“, `offersWithdrawAll`: the server
  * could not apply the model's amendments to its file at an amendment, a
  * withdrawal or an import, or read it for the amendments a withdrawal
- * leaves): the button opens {@link WithdrawConfirm} for
- * every amendment of the model, with the dry run's effect and `If-Match`
- * like the open question's action. Humans only, with `review` and `write`
- * (the route's rules): nothing for a viewer, on the read-only demo or while
- * the role loads, nor where the model cannot be identified (an import's
- * file names its key, which the project's models resolve). Once done it
- * says so, with what to do next (`after`).
+ * leaves): the button opens {@link WithdrawConfirm} for every amendment of
+ * the model, with the dry run's effect and `If-Match` like the open
+ * question's action. Humans only, with `review` and `write` (the route's
+ * rules): nothing for a viewer, on the read-only demo or while the role
+ * loads, nor where the model cannot be identified (an import's file names
+ * its key, which the project's models resolve). Once done it says so in
+ * its place, with what to do next (`after`), and takes the focus
+ * ({@link WithdrawnAllStatus}); with `onDone` the caller does both, where
+ * it stays (the refusal that offered it goes once the caller checks
+ * again).
  */
 export function WithdrawAllOffer({
   project,
@@ -229,6 +264,7 @@ export function WithdrawAllOffer({
   modelKey: string;
   /** What to do once withdrawn, after the sentence that says so („Importier die Datei jetzt erneut.“). */
   after?: string;
+  /** Every amendment was withdrawn: the caller says so and moves the focus. */
   onDone?: () => void;
 }) {
   const can = useProjectPermissions(project);
@@ -238,13 +274,12 @@ export function WithdrawAllOffer({
   const panelId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const id = modelId ?? models.data?.find((m) => m.key === modelKey)?.id;
-  if (!can.canReview || !can.canWrite || id === undefined) return null;
+  // Before the role and the models, which the withdrawal's refresh loads again.
   if (done)
-    return (
-      <p role="status" className="mt-2 text-sm text-foreground" data-testid="withdraw-all-done">
-        Alle Ergänzungen von „{modelKey}“ sind zurückgenommen.{after ? ` ${after}` : ''}
-      </p>
+    return onDone ? null : (
+      <WithdrawnAllStatus modelKey={modelKey} after={after} className="mt-2" />
     );
+  if (!can.canReview || !can.canWrite || id === undefined) return null;
   return (
     <div className="mt-2 flex flex-col gap-2" data-testid="withdraw-all-offer">
       <div>
@@ -255,7 +290,8 @@ export function WithdrawAllOffer({
           size="sm"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          aria-controls={panelId}
+          // only while the panel is there to point at
+          aria-controls={open ? panelId : undefined}
           data-testid="withdraw-all-offer-button"
         >
           <Undo2Icon data-icon="inline-start" />

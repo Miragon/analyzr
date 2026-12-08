@@ -1277,6 +1277,9 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal
   it('stands next to a save the model’s amendments refused, with the withdrawal’s dry run and If-Match', async () => {
     const list = fixtures();
     const dryRuns = amendRoute(list);
+    // the withdrawal makes r4 the head, which the form's fields load again
+    const head = { rev: 3 };
+    const withdrawAll = withdrawAllRoute({ head: 3 });
     const { calls, user } = setup('/projects/demo/open-questions', {
       list,
       routes: {
@@ -1284,7 +1287,25 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal
           call.search === '?dryRun=false'
             ? parseRefusal('too-complex', 'apply-amendments')
             : dryRuns(call),
-        [`POST ${M}/amendments/withdrawal`]: withdrawAllRoute({ head: 3 }),
+        [`POST ${M}/amendments/withdrawal`]: (call) => {
+          if (!call.search.includes('dryRun=true')) head.rev = 4;
+          return withdrawAll(call);
+        },
+        [`GET ${M}/elements/Process_Order/amendable`]: () =>
+          json(
+            element(
+              'Process_Order',
+              [
+                field({
+                  op: 'process-documentation',
+                  elementId: 'Process_Order',
+                  element: 'process',
+                }),
+              ],
+              [],
+              head.rev,
+            ),
+          ),
       },
     });
     const item = await row('q-00000000000000d2');
@@ -1301,9 +1322,12 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal
     const offer = within(error).getByTestId('withdraw-all-offer-button');
     expect(offer.textContent).toBe('Alle Ergänzungen dieses Modells zurücknehmen …');
     expect(withdrawAllPosts(calls)).toHaveLength(0);
+    // it controls its panel only while there is one
+    expect(offer.hasAttribute('aria-controls')).toBe(false);
     // its cost first, from the withdrawal's dry run, as at the open question
     await user.click(offer);
     expect(offer.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(offer.getAttribute('aria-controls')!)).not.toBeNull();
     const confirm = await within(error).findByTestId('withdraw-confirm');
     expect((await within(confirm).findByTestId('withdraw-effect')).textContent).toBe(
       `${WITHDRAW_ALL_INTRO} Das Modell bekommt eine neue Revision ohne diese 2 Ergänzungen; sonst ändert sich nichts.`,
@@ -1321,9 +1345,20 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal
       ['?dryRun=true', undefined],
       ['?dryRun=false', '"r3"'],
     ]);
-    expect(within(form).getByTestId('withdraw-all-done').textContent).toBe(
-      'Alle Ergänzungen von „a/order“ sind zurückgenommen.',
+    // the form checks the values again on the new head, and the refusal that offered it goes;
+    // what was done stays, and has the focus the button had
+    await waitFor(() =>
+      expect(
+        amendPosts(calls)
+          .filter((c) => c.search === '?dryRun=true')
+          .map((c) => c.headers['if-match']),
+      ).toContain('"r4"'),
     );
+    await within(form).findByTestId('amend-effect', {}, { timeout: 4_000 });
+    expect(within(form).queryByTestId('amend-error')).toBeNull();
+    const done = within(form).getByTestId('withdraw-all-done');
+    expect(done.textContent).toBe('Alle Ergänzungen von „a/order“ sind zurückgenommen.');
+    expect(document.activeElement).toBe(done);
     // the amendment itself stays unsaved, nothing else was sent
     expect(amendPosts(calls).filter((c) => c.search === '?dryRun=false')).toHaveLength(1);
     expect(actionPosts(calls, 'q-00000000000000d2')).toHaveLength(0);
@@ -1528,9 +1563,10 @@ describe('the model view’s „Ergänzen“, badge and downloads (M6 S5c-2)', (
     );
     const button = within(confirm).getByTestId<HTMLButtonElement>('withdraw-confirm-button');
     await user.click(button);
-    // 412: an amendment recorded meanwhile is never withdrawn unseen; the dry run runs again
+    // 412: an amendment recorded meanwhile is never withdrawn unseen; the dry run runs again,
+    // and its effect stands right above (no list of amendments does at every place)
     expect((await within(confirm).findByTestId('withdraw-stale')).textContent).toContain(
-      'Es ist jetzt r4.',
+      'Es ist jetzt r4. Prüf die Wirkung oben noch einmal; nichts zurückgenommen.',
     );
     await waitFor(() =>
       expect(withdrawAllPosts(calls).map((c) => c.search)).toEqual([

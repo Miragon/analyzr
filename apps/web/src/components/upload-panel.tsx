@@ -326,13 +326,27 @@ function WarningsDisclosure({
   );
 }
 
+/** What to do once a file's model is free of its amendments: a preview imported nothing yet. */
+const AFTER_WITHDRAWN: Record<UploadRun['mode'], string> = {
+  preview: 'Für eine neue Vorschau wähl die Dateien jetzt erneut aus.',
+  import: 'Importier die Datei jetzt erneut.',
+};
+
 /**
  * Why a file failed, in German, the server's words behind „Technische
  * Details“; where its model's amendments did not apply to it, „Alle
  * Ergänzungen dieses Modells zurücknehmen“ right next to it (the model by
- * the file's key).
+ * the file's key), then what to do in this run's `mode`.
  */
-function FailedText({ project, outcome }: { project: string; outcome: RowOutcome }) {
+function FailedText({
+  project,
+  outcome,
+  mode,
+}: {
+  project: string;
+  outcome: RowOutcome;
+  mode: UploadRun['mode'];
+}) {
   if (!outcome.problem) return null;
   // A file of a batch that failed as a whole: the German sentence is the problem's title.
   if (outcome.technical !== undefined)
@@ -353,7 +367,7 @@ function FailedText({ project, outcome }: { project: string; outcome: RowOutcome
           <WithdrawAllOffer
             project={project}
             modelKey={outcome.modelKey}
-            after="Importier die Datei jetzt erneut."
+            after={AFTER_WITHDRAWN[mode]}
           />
         </Suspense>
       ) : null}
@@ -1050,7 +1064,7 @@ export function UploadPanel({
                           </ToneBadge>
                         </TableCell>
                         <TableCell className="align-top whitespace-normal text-muted-foreground">
-                          <FailedText project={project} outcome={o} />
+                          <FailedText project={project} outcome={o} mode={run.mode} />
                           {amendmentCountsText(o.amendments) ? (
                             <span
                               className={cn(

@@ -1293,20 +1293,20 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ at a file whose m
         ],
       },
     });
-  const rows = async () => {
+  const rows = async (n = 5) => {
     const table = await screen.findByRole('table', { name: 'Import je Datei' });
-    await waitFor(() => expect(within(table).getAllByTestId('import-outcome')).toHaveLength(5));
+    await waitFor(() => expect(within(table).getAllByTestId('import-outcome')).toHaveLength(n));
     return within(table).getAllByTestId('import-outcome');
   };
 
-  it('offers it at that file only, with the withdrawal’s dry run and If-Match, then says to import again', async () => {
+  it('offers it at that file only, with the withdrawal’s dry run and If-Match, then says to preview again', async () => {
     const calls = stubApi(routes('editor'));
     await render();
     drop();
     const [order, ...others] = await rows();
     // the hint names the action by the label of the button right next to it
     expect(within(order!).getByTestId('import-problem').textContent).toBe(
-      'Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells mit „Alle Ergänzungen dieses Modells zurücknehmen“ zurück und importier die Datei dann erneut.',
+      'Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells mit „Alle Ergänzungen dieses Modells zurücknehmen“ zurück; danach lässt sich die Datei importieren.',
     );
     const offer = await within(order!).findByTestId('withdraw-all-offer-button');
     expect(offer.textContent).toBe('Alle Ergänzungen dieses Modells zurücknehmen …');
@@ -1317,7 +1317,10 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ at a file whose m
     );
     const posts = () => calls.filter((c) => c.method === 'POST' && c.path === WITHDRAWAL);
     expect(posts()).toHaveLength(0);
+    // it controls its panel only while there is one
+    expect(offer.hasAttribute('aria-controls')).toBe(false);
     fireEvent.click(offer);
+    expect(document.getElementById(offer.getAttribute('aria-controls')!)).not.toBeNull();
     const confirm = await within(order!).findByTestId('withdraw-confirm');
     expect((await within(confirm).findByTestId('withdraw-effect')).textContent).toBe(
       'Nimmt jede Ergänzung von „a/order“ zurück: Das Modell entspricht danach wieder der Datei aus dem Quellsystem, und die Fragen, die die Ergänzungen beantwortet haben, kommen zurück. Das Modell bekommt eine neue Revision ohne diese 2 Ergänzungen; sonst ändert sich nichts.',
@@ -1334,10 +1337,47 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ at a file whose m
       ['?dryRun=true', undefined],
       ['?dryRun=false', '"r3"'],
     ]);
-    expect((await within(order!).findByTestId('withdraw-all-done')).textContent).toBe(
-      'Alle Ergänzungen von „a/order“ sind zurückgenommen. Importier die Datei jetzt erneut.',
+    // a preview imported nothing yet: a new one; the focus the button had goes to the sentence
+    const done = await within(order!).findByTestId('withdraw-all-done');
+    expect(done.textContent).toBe(
+      'Alle Ergänzungen von „a/order“ sind zurückgenommen. Für eine neue Vorschau wähl die Dateien jetzt erneut aus.',
     );
     expect(within(order!).queryByTestId('withdraw-all-offer-button')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(done));
+  });
+
+  it('says to import the file again after an import', async () => {
+    stubApi({
+      ...routes('owner'),
+      // a file to import, so the preview offers „Importieren“, and the order model's file
+      [`POST ${IMPORT_PATH}`]: () =>
+        json({
+          files: [
+            failed('a/order.bpmn', 'too-complex', 'apply-amendments'),
+            { path: 'b.bpmn', modelKey: 'b', outcome: 'created', problem: null },
+          ],
+        }),
+    });
+    await render();
+    fireEvent.change(screen.getByTestId('file-input'), {
+      target: {
+        files: [
+          withRelativePath('order.bpmn', 'models/a/order.bpmn'),
+          withRelativePath('b.bpmn', 'models/b.bpmn'),
+        ],
+      },
+    });
+    await importNow();
+    const [order] = await rows(2);
+    fireEvent.click(await within(order!).findByTestId('withdraw-all-offer-button'));
+    const confirm = await within(order!).findByTestId('withdraw-confirm');
+    await within(confirm).findByTestId('withdraw-effect');
+    fireEvent.click(within(confirm).getByTestId('withdraw-confirm-button'));
+    const done = await within(order!).findByTestId('withdraw-all-done');
+    expect(done.textContent).toBe(
+      'Alle Ergänzungen von „a/order“ sind zurückgenommen. Importier die Datei jetzt erneut.',
+    );
+    await waitFor(() => expect(document.activeElement).toBe(done));
   });
 
   it('offers nothing to a viewer, who may not withdraw', async () => {

@@ -512,7 +512,7 @@ export function fileProblemText(problem: NonNullable<ImportFileOutcome['problem'
       case 'too-complex':
         // the file itself, or applying its model's amendments to it (`step`)
         if (refusalStep(problem['step']) === 'apply-amendments')
-          return `Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells mit „${WITHDRAW_ALL_LABEL}“ zurück und importier die Datei dann erneut.`;
+          return `Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells mit „${WITHDRAW_ALL_LABEL}“ zurück; danach lässt sich die Datei importieren.`;
         return 'Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt; das kommt bei Exporten echter Modelle nicht vor. Exportier das Modell erneut oder teile es auf mehrere Dateien auf.';
       case 'budget-exhausted':
         return 'Dieser Import hat die Rechenzeit aufgebraucht, die analyzr einer Anfrage zum Lesen von BPMN gibt. Importier die übrigen Dateien in einem weiteren Import.';
