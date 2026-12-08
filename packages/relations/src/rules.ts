@@ -144,6 +144,34 @@ function indirectTargets(index: LandscapeIndex): Map<string, IndirectTarget[]> {
 }
 
 /**
+ * The tier the rule tier gives the pair of a call and a process, judged on
+ * this pair alone and so whatever the bounds of owner decision 35 (the
+ * agents' tier, `createPairAssessor`, must not change when a name crosses
+ * them): `rule` for the only process with the constant `calledElement` as
+ * id, `key` for one of two or more, or, when no process has it as id, for
+ * a process whose file stem matches it (by {@link compact}), `lexical` for
+ * one whose name matches it, `null` for every other pair, a dynamic or
+ * empty target and the caller's own process. The same matches as
+ * {@link callRules}.
+ */
+export function callPairTier(
+  index: LandscapeIndex,
+  call: Endpoint,
+  process: ProcessEntry,
+): 'rule' | 'key' | 'lexical' | null {
+  const target = call.fact.keyRaw;
+  if (call.fact.attrs.dynamic === true || target.trim() === '') return null;
+  if (process.ref === call.process || process.endpoint === null) return null;
+  const matches = index.processesById.get(target) ?? [];
+  if (matches.length === 1) return matches[0]?.ref === process.ref ? 'rule' : null;
+  if (matches.length > 1) return matches.some((p) => p.ref === process.ref) ? 'key' : null;
+  const key = compact(target);
+  if (key === '') return null;
+  if (compact(fileStem(process.modelKey)) === key) return 'key';
+  return process.name !== null && compact(process.name) === key ? 'lexical' : null;
+}
+
+/**
  * Calls whose target several processes may be, grouped by name: a constant
  * `calledElement` that two or more processes have as id (one group per id,
  * proposals at 1/n), or that no process has as id but processes match by

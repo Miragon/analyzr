@@ -380,6 +380,50 @@ describe('runRules: call targets above the bound', () => {
   });
 });
 
+describe('runRules: an agent proposal of a call keeps its tier above the bound', () => {
+  // The assessor judges a call on its pair, not by the rule tier's relations, which
+  // a capped name no longer has (review of 2026-12-08, „5 fixen“).
+  const caller = model('ops/caller', {
+    processes: [{ id: 'Process_Caller' }],
+    facts: [
+      ...many(10, (i) => call(`Call_${i}`, 'Rechnung')),
+      ...many(10, (i) => call(`Name_${i}`, 'Abrechnung')),
+      ...many(10, (i) => call(`Dup_${i}`, 'Process_Shared')),
+    ],
+  });
+  const stems = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      model(`stems/x${i}/rechnung`, { processes: [{ id: `Process_${i}`, name: 'Abrechnung' }] }),
+    );
+  const shared = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      model(`shared/s${i}`, { processes: [{ id: 'Process_Shared', name: 'Gemeinsam' }] }),
+    );
+
+  it.each([
+    [10, 'within'],
+    [11, 'above'],
+  ])(
+    '%i targets each (%s the bound): file stem key, process name lexical, duplicate id key',
+    (n) => {
+      const pf = project(caller, ...stems(n), ...shared(n));
+      const fanOut = runRules(pf).findings.filter((f) => f.kind === 'name-fan-out');
+      // 10 × 11 = 110 pairs per target name above the bound: all three capped.
+      expect(fanOut).toHaveLength(n > 10 ? 3 : 0);
+      const assess = createPairAssessor(pf);
+      const tier = (from: Ref, to: Ref) => {
+        const a = assess({ type: 'call', from, to });
+        return a.ok ? a.tier : a.reason;
+      };
+      expect(tier('ops/caller#Call_0', 'stems/x0/rechnung#Process_0')).toBe('key');
+      expect(tier('ops/caller#Name_0', 'stems/x0/rechnung#Process_0')).toBe('lexical');
+      expect(tier('ops/caller#Dup_0', 'shared/s0#Process_Shared')).toBe('key');
+      // A process neither by id nor by stem nor by name: by text only.
+      expect(tier('ops/caller#Call_0', 'shared/s0#Process_Shared')).toBe('semantic');
+    },
+  );
+});
+
 /** The kinds of names a random landscape uses for messages and signals. */
 const EVENT_NAMES = ['Auftrag', 'Rechnung', 'Mahnung', 'Lieferung', 'Storno', 'Retoure'];
 
