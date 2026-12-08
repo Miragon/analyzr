@@ -831,8 +831,10 @@ brings `@miragon/modeler-api` 2.0.0; schema-model takes zod as a peer (M4 §5).
 | `ANALYZR_DEMO_IMPRINT_URL`, `ANALYZR_DEMO_PRIVACY_URL` | unset | optional, demo only: the operator's legal notice and privacy policy, absolute `https://` URLs (no user name or password, at most 2048 characters, normalized); `/health` reports them as `imprintUrl` and `privacyUrl` and the banner links them; refused without `ANALYZR_DEMO` and when malformed |
 
 `docker/compose.yaml` reads `ANALYZR_HOST_PORT` (default `7400`) and `ANALYZR_DB_PORT` (default
-`55432`) for the published ports, and sets `ANALYZR_CONTAINER=analyzr-server-1`, so `analyzr token create`
-in the container prints the `docker exec` entry for Claude Desktop.
+`55432`) for the published ports, and sets `ANALYZR_CONTAINER` to the project's server container
+(`analyzr-server-1`; `analyzr-<x>-server-1` in a compose project `analyzr-<x>`, from
+`COMPOSE_PROJECT_NAME`), so `analyzr token create` in the container prints the `docker exec` entry
+for Claude Desktop.
 
 Local mode rejects any request whose `Host` is not `localhost`, `127.0.0.1` or `[::1]`, or whose
 `Origin` is not one of those hosts on a `ANALYZR_ORIGIN_PORTS` port (403 `forbidden`), on REST, MCP
@@ -2386,7 +2388,8 @@ plan's header and before the counts.
 
 `tools/integrate` (`@analyzr/integrate`, private) holds the sources (`src/`, the entries in
 `src/cli/`) and the tests. `pnpm --filter @analyzr/integrate generate` (`scripts/generate.ts`,
-`scripts/bundle.ts`) bundles each entry with rolldown 1.2.12, the version Vite locks, into one
+`scripts/bundle.ts`) bundles each entry with rolldown 1.2.12 (`tools/integrate`'s own exact pin;
+Vite, 8.4.1 since 2026-12-07, brings its own rolldown, 1.3.4, for the web build), into one
 unminified ES module that imports Node built-ins only (a marketplace install has no
 `node_modules`), its region comments naming `src/…` or `<package>@<version>/<file>`, and writes
 the plugin's `THIRD-PARTY-NOTICES.md` from the modules each bundle contains (bpmn-moddle,
@@ -4390,17 +4393,41 @@ requires:
   properties;
 - `import type` for types (`verbatimModuleSyntax`).
 
-TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.71 supports `<6.1`.
+TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.74 supports `<6.1`.
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
-than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` and,
-since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
+than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.1
+since 2026-12-07) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
 GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and the copy
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
 schema-model 0.7 and renderer 0.11, [PR #25 fix(deps): npm minor and patch updates (Dependabot #15
 without bundled packages)](https://github.com/Miragon/analyzr/pull/25)), and the server's `hono`
-and `@hono/node-server`. A version pinned on purpose before it is a day old goes under
+and `@hono/node-server`. Since 2026-12-07 the `overrides` also lift six transitive packages past
+the advisories `pnpm audit` reported: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, testcontainers, shadcn's CLI,
+@hey-api/openapi-ts), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
+10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI) and
+`'seroval@1': 1.6.12` (@tanstack/router-core's SSR serializer, not in the web bundle). Each is the newest patch, at
+least three days old, of the first release line with the fix, keyed by major so a parent's next
+major is not held back; the advisories and the parents' ranges are in the comments of
+`pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own.
+`pnpm audit` still reports five moderate advisories, all in test or build tooling, whose fix
+needs a major the parent does not accept: esbuild 0.18.20 (GHSA-67mh-4wv8-2f99, esbuild's dev
+server; `@esbuild-kit/core-utils` takes `~0.18.20`, and drizzle-kit 0.31.11 declares
+`@esbuild-kit/esm-loader` but its code never loads it), and minimatch 9.0.9 and glob 10.5.0
+(GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g; fixed
+only in minimatch 11 and glob 13/14, while testcontainers' `archiver-utils` 5.0.2, the latest,
+takes glob `^10.0.0` and glob 10 takes minimatch `^9.0.4`). Some updates wait for a plugin version: `plugins/analyzr-integrate`
+bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts), and
+`tools/integrate`'s rolldown writes the bundles, so a bump of any of them changes plugin bytes and
+lands only with the next plugin version, never in a dependency update on its own: after one, both
+generate commands (`pnpm --filter @analyzr/integrate generate`, `pnpm --filter @analyzr/procedures
+generate`) must leave `plugins/` byte-identical. Held back on 2026-12-07 from Dependabot's
+[#31 fix(deps): bump the npm-minor-patch group across 1 directory with 16 updates](https://github.com/Miragon/analyzr/pull/31)
+for plugin 0.1.8 (M6 S6 step 5): zod 4.6.7 (with the override), commander 15.1.0, bpmn-moddle
+10.4.0, zeebe-bpmn-moddle 2.0.1 and rolldown 1.4.0. radix-ui stays at 1.6.7: 1.8.1 makes the web
+tests that close a dialog with Escape flaky (the close is lost; seen on 2026-12-06 and again on
+2026-12-07, cause not found). A version pinned on purpose before it is a day old goes under
 `minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add <name>@<version>` adds the entry
 itself; today there is none); the entry is harmless once the release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may report "Already up
 to date"; touching `package.json` makes it re-resolve. `apps/server/test/unit/runtime-pins.test.ts`

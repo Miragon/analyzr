@@ -547,7 +547,10 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   2026-12-06 every zod 4 is 4.6.6 (`'zod@4': 4.6.6` in `pnpm-workspace.yaml`; 4.6.5 has
   GHSA-mrhx-c7xc-m3w5, an oversized collection exhausts memory, and 4.6.6 checks an array's, set's
   or map's size bounds before it parses the elements), which also lifts the copy
-  `eslint-plugin-react-hooks` pulls in. `@miragon/modeler-api` 2.0.0 (MIT, no dependencies) is the
+  `eslint-plugin-react-hooks` pulls in. The other overrides (one `vite`, the server's Hono
+  packages, and since 2026-12-07 the `pnpm audit` fixes for cross-spawn, js-yaml, ip-address,
+  fast-uri, systeminformation and seroval, DEVELOPMENT.md "Dependencies") reach none of the
+  three packages. `@miragon/modeler-api` 2.0.0 (MIT, no dependencies) is the
   modelers' common contract; the renderer imports three names from it
   (`MODELER_API_VERSION`, `MergeConflictError`, `mergeRecord`), so it lands in the chain code
   only, and it is listed in `THIRD-PARTY-NOTICES.md`. None of the three packages has an install

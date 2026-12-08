@@ -53,8 +53,9 @@ services:
       # Browsers send the published port in Origin; 7401 is the Vite dev server.
       ANALYZR_ORIGIN_PORTS: '${ANALYZR_HOST_PORT:-7400},7401'
       # Lets `analyzr token create` in the container print a Claude Desktop entry
-      # that starts the bridge with `docker exec -i analyzr-server-1 analyzr mcp`.
-      ANALYZR_CONTAINER: analyzr-server-1
+      # that starts the bridge with `docker exec -i analyzr-server-1 analyzr mcp`,
+      # or `analyzr-<x>-server-1` in a project of its own (`-p analyzr-<x>`).
+      ANALYZR_CONTAINER: ${COMPOSE_PROJECT_NAME:-analyzr}-server-1
     ports:
       - '127.0.0.1:${ANALYZR_HOST_PORT:-7400}:7400'
     volumes:

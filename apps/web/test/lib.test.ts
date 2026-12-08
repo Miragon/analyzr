@@ -945,8 +945,11 @@ describe('agent configuration', () => {
     expect(project).toBe('analyzr');
     expect(compose).toMatch(/^ {2}server:$/m);
     expect(DOCKER_CONTAINER).toBe(`${project ?? ''}-server-1`);
-    // The CLI's `analyzr token create` prints the same container (ANALYZR_CONTAINER).
-    expect(/^ +ANALYZR_CONTAINER: (\S+)$/m.exec(compose)?.[1]).toBe(DOCKER_CONTAINER);
+    // The CLI's `analyzr token create` prints the same container (ANALYZR_CONTAINER), from
+    // the compose project's name, whose default is the file's `name`.
+    const container =
+      /^ +ANALYZR_CONTAINER: \$\{COMPOSE_PROJECT_NAME:-([a-z0-9-]+)\}-server-1$/m.exec(compose);
+    expect(container?.[1]).toBe(project);
   });
 });
 
