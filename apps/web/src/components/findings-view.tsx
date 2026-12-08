@@ -14,6 +14,13 @@ import { groupFindings } from '@/lib/findings';
 import { FINDING_KINDS } from '@/lib/labels';
 import type { RefResolver } from '@/lib/refs';
 
+/**
+ * The refs a finding shows; a `name-fan-out` finding names every end of a
+ * name with too many pairs, thousands in a hostile model, so the rest is a
+ * count (owner decision 35).
+ */
+const FINDING_REFS_SHOWN = 12;
+
 /** Deterministic findings of the project head, grouped by kind. */
 export function FindingsView({
   findings,
@@ -61,12 +68,17 @@ export function FindingsView({
                 data-testid="finding"
               >
                 <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
-                  {f.refs.map((ref) => (
+                  {f.refs.slice(0, FINDING_REFS_SHOWN).map((ref) => (
                     <div key={ref} className="flex min-w-0 items-center gap-2">
                       <Endpoint label={resolve(ref)} />
                       {renderRefAction?.(ref)}
                     </div>
                   ))}
+                  {f.refs.length > FINDING_REFS_SHOWN ? (
+                    <p className="self-center text-sm text-muted-foreground">
+                      und {(f.refs.length - FINDING_REFS_SHOWN).toLocaleString('de-DE')} weitere
+                    </p>
+                  ) : null}
                 </div>
                 {f.detail ? <p className="text-sm text-muted-foreground">{f.detail}</p> : null}
               </li>
