@@ -403,6 +403,15 @@ describe('upload result (UX7)', () => {
     ).toBe(
       'Der Server ist gerade ausgelastet und hat die Datei nicht rechtzeitig gelesen. Importier sie später noch einmal.',
     );
+    // a file's limits and the request's budget refuse the same file again: never „später“
+    for (const reason of ['too-complex', 'budget-exhausted']) {
+      for (const step of [undefined, 'read-upload', 'read-stored', 'apply-amendments']) {
+        expect(
+          fileProblemText(problem('bpmn-invalid', { reason, ...(step ? { step } : {}) })),
+          `${reason} ${step}`,
+        ).not.toMatch(/später|noch einmal/);
+      }
+    }
     expect(fileProblemText(problem('payload-too-large'))).toBe('Die Datei ist größer als 5,0 MB.');
     expect(fileProblemText(problem('validation-failed', { reason: 'no-model-key' }))).toBe(
       'Aus dem Pfad ergibt sich kein gültiger Kurzname.',

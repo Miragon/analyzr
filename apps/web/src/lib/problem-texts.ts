@@ -56,11 +56,12 @@ export const PROBLEM_REASON_TEXTS: Readonly<Record<string, string>> = {
   // 422 `bpmn-invalid`: why `@analyzr/bpmn-facts` or the server's parse pool refuses a model's
   // file, at an upload or where an amendment reads the stored file again; `too-complex` and
   // `budget-exhausted` by the step that was refused in `PARSE_LIMIT_STEP_TEXTS`, these where a
-  // problem names none
+  // problem names none. Only `server-busy` passes by itself: a file's limits and a request's
+  // budget refuse the same work again, so their remedy is less work, never „später“
   'too-complex':
     'Das Modell braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
   'budget-exhausted':
-    'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Versuch es später noch einmal.',
+    'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Verteil die Arbeit auf mehrere Anfragen, etwa die Dateien auf mehrere Importe.',
   'server-busy':
     'Der Server ist gerade ausgelastet und hat das Modell nicht rechtzeitig gelesen. Versuch es später noch einmal.',
   'too-many-elements':

@@ -58,7 +58,7 @@ describe('German problem texts', () => {
       'Das Modell braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
     );
     expect(errorMessage(problem('bpmn-invalid', { reason: 'budget-exhausted' }))).toBe(
-      PROBLEM_REASON_TEXTS['budget-exhausted'],
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Verteil die Arbeit auf mehrere Anfragen, etwa die Dateien auf mehrere Importe.',
     );
   });
 
@@ -118,6 +118,10 @@ describe('German problem texts', () => {
       // no step, or one this web does not know: the reason's own sentence
       expect(say(reason)).toBe(PROBLEM_REASON_TEXTS[reason]);
       expect(say(reason, 'something-new')).toBe(PROBLEM_REASON_TEXTS[reason]);
+      // the same work is refused again however late: never „später“, at any step or none
+      for (const step of [undefined, 'something-new', ...Object.keys(texts)]) {
+        expect(say(reason, step), `${reason} ${step}`).not.toMatch(/später|noch einmal/);
+      }
     }
     expect(say('budget-exhausted', 'apply-amendments')).toMatch(/„Alle zurücknehmen“/);
     // the step picks nothing for another reason
