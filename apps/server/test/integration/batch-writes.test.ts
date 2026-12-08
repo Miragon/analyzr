@@ -5,16 +5,36 @@
  * up to 1,000), each row as the one-row statement wrote it; `updateMany`
  * with patches of different fields in one call (one statement per group of
  * fields), and its refusals: an id twice, an id that is no relation of the
- * project, in a later chunk too, roll the whole transaction back.
+ * project, in a later chunk too, roll the whole transaction back. The same
+ * for the rule tier's placements (review of 2026-12-08, „Batchen, Grenze
+ * bleibt“): `placements.insertMany`, `placements.updateMany` and
+ * `placementAssertions.insertMany`.
  */
-import { newId, type PrincipalId, type ProjectId, type RelationId } from '@analyzr/contracts';
+import {
+  newId,
+  type PlacementId,
+  type PrincipalId,
+  type ProjectId,
+  type Ref,
+  type RelationId,
+  type ValueChainId,
+} from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createStore } from '../../src/db/store.ts';
-import type { AssertionRecord, EventInput, RelationRecord, Tx } from '../../src/domain/ports.ts';
+import type {
+  AssertionRecord,
+  EventInput,
+  PlacementAssertionRecord,
+  PlacementPatch,
+  PlacementRecord,
+  RelationRecord,
+  Tx,
+} from '../../src/domain/ports.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import { chainDoc } from '../support/value-chain.ts';
 
 let database: TestDatabase;
 let t: TestApp;
@@ -248,5 +268,160 @@ describe('multi-row writes across chunk boundaries (3,500 rows)', () => {
     expect(
       (await write((tx) => tx.relations.findInProject(otherProjectId, foreign.id)))?.version,
     ).toBe(1);
+  });
+});
+
+describe('the rule tier’s placements in multi-row writes (3,500 rows)', () => {
+  let chainId: ValueChainId;
+  let placements: Omit<PlacementRecord, 'createdAt' | 'updatedAt'>[];
+
+  beforeAll(async () => {
+    // A placement needs its step generation (`placement_step_fk`): one step, 3,500 processes.
+    const res = await t.asOwner('/api/v1/projects/batch/value-chains', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'main', content: chainDoc('Kette', [['s1', 'Schritt']]) }),
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const [chain] = await rows<{ id: ValueChainId }>(
+      sql`SELECT id FROM value_chain WHERE project_id = ${projectId}`,
+    );
+    if (!chain) throw new Error('chain');
+    chainId = chain.id;
+    const ids = Array.from({ length: N }, () => newId('placement')).sort();
+    placements = ids.map((id, i) => ({
+      id,
+      projectId,
+      valueChainId: chainId,
+      elementId: 's1',
+      generation: 1,
+      processRef: `p${String(i).padStart(4, '0')}/modell#P` as Ref,
+      status: 'proposed',
+      endpointState: 'ok',
+      tier: 'key',
+      confidence: 1,
+      version: 1,
+      stepFp: `s${i}`,
+      processFp: `p${i}'`,
+    }));
+  });
+
+  it('inserts placements and their assertions with the events’ seqs', async () => {
+    const seqs = await write(async (tx) => {
+      const seqs = await tx.events.appendMany(
+        projectId,
+        placements.map((p, i) => event(i, p.id)),
+      );
+      await tx.placements.insertMany(placements);
+      const ids = Array.from({ length: N }, () => newId('placementAssertion')).sort();
+      await tx.placementAssertions.insertMany(
+        placements.map((p, i): PlacementAssertionRecord => ({
+          id: ids[i]!,
+          projectId,
+          placementId: p.id,
+          seq: seqs[i]!,
+          kind: 'proposal',
+          verdict: null,
+          sourceKind: 'rule',
+          principalId,
+          clientId: null,
+          declared: null,
+          submissionId: null,
+          tier: 'key',
+          confidence: 1,
+          rationale: `Schlüsselregel ${i}: „x“`,
+          evidence: [p.processRef, 'step:s1'],
+          question: null,
+          label: null,
+          linkedPlacementId: null,
+          stepFp: p.stepFp,
+          processFp: p.processFp,
+          stepHash: null,
+          processHash: null,
+        })),
+      );
+      return seqs;
+    });
+    const stored = await write((tx) => tx.placements.forChain(projectId, chainId));
+    expect(stored).toHaveLength(N);
+    const byId = new Map(stored.map((p) => [p.id, p]));
+    for (const p of placements) expect(byId.get(p.id)).toMatchObject(p);
+    const assertions = await write((tx) => tx.placementAssertions.listForChain(projectId, chainId));
+    expect(assertions.map((a) => [a.placementId, a.seq, a.evidence])).toEqual(
+      placements.map((p, i) => [p.id, seqs[i], [p.processRef, 'step:s1']]),
+    );
+  });
+
+  it('updates in groups of the same fields across chunks, each row once, version + 1', async () => {
+    // As the rule tier's refresh writes them: every field; and a group with one field.
+    // 1,750 patches each, so both cross a chunk boundary.
+    const patches = placements.map(({ id }, i): { id: PlacementId; patch: PlacementPatch } =>
+      i % 2 === 0
+        ? {
+            id,
+            patch: {
+              status: 'obsolete',
+              endpointState: 'changed',
+              tier: 'lexical',
+              confidence: null,
+              stepFp: null,
+              processFp: `neu ${i}'`,
+            },
+          }
+        : { id, patch: { status: 'accepted', tier: undefined } },
+    );
+    await write((tx) => tx.placements.updateMany(projectId, patches));
+    const byId = new Map(
+      (await write((tx) => tx.placements.forChain(projectId, chainId))).map((p) => [p.id, p]),
+    );
+    placements.forEach((p, i) => {
+      expect(byId.get(p.id)).toMatchObject(
+        i % 2 === 0
+          ? {
+              version: 2,
+              status: 'obsolete',
+              endpointState: 'changed',
+              tier: 'lexical',
+              confidence: null,
+              stepFp: null,
+              processFp: `neu ${i}'`,
+            }
+          : { ...p, version: 2, status: 'accepted' },
+      );
+    });
+  });
+
+  it('refuses an id twice, and an id of no placement in a later chunk, rolling back', async () => {
+    const versions = async () =>
+      new Map(
+        (await write((tx) => tx.placements.forChain(projectId, chainId))).map((p) => [
+          p.id,
+          p.version,
+        ]),
+      );
+    const before = await versions();
+    const [a, b] = placements;
+    if (!a || !b) throw new Error('two placements');
+    await expect(
+      write((tx) =>
+        tx.placements.updateMany(projectId, [
+          { id: a.id, patch: { status: 'held' } },
+          { id: b.id, patch: { status: 'held' } },
+          { id: a.id, patch: { confidence: 0.5 } },
+        ]),
+      ),
+    ).rejects.toThrow('placements.updateMany: an id more than once');
+    const patches = [
+      ...placements.slice(0, 1999).map(({ id }) => ({ id, patch: { status: 'held' as const } })),
+      { id: newId('placement'), patch: { status: 'held' as const } },
+    ];
+    await expect(write((tx) => tx.placements.updateMany(projectId, patches))).rejects.toThrow(
+      'placements.updateMany: 999 of 1000 placements found',
+    );
+    // Another project's id is no placement of this project either.
+    await expect(
+      write((tx) => tx.placements.updateMany(otherProjectId, [{ id: a.id, patch: {} }])),
+    ).rejects.toThrow('placements.updateMany: 0 of 1 placements found');
+    expect(await versions()).toEqual(before);
   });
 });

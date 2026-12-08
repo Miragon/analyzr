@@ -23,21 +23,31 @@ import {
 import { derivePlacementRules, quoteDe } from '@analyzr/relations';
 
 import type { Actor } from '../actor.ts';
-import type { HeadFact, PlacementAssertionRecord, PlacementRecord, Tx } from '../ports.ts';
+import { ascendingIds } from '../ids.ts';
+import type {
+  EventInput,
+  HeadFact,
+  PlacementAssertionRecord,
+  PlacementPatch,
+  PlacementRecord,
+  Tx,
+} from '../ports.ts';
 import { currentStances } from '../status.ts';
 import type { ChainState } from './chain-state.ts';
 import {
   byPlacement,
   classifyPlacementProposal,
+  derivedPlacementState,
+  endpointsOf,
+  placementAssertionEvent,
+  placementEndpointChangedEvent,
   placementKey,
+  placementRefresh,
   type ClassifiedPlacementAssertion,
+  type PlacementAssertionInput,
+  type PlacementAssertionView,
   type PlacementEndpoints,
 } from './placement-state.ts';
-import {
-  applyPlacementProposal,
-  withdrawPlacementStance,
-  type PlacementContext,
-} from './placements.ts';
 import type { ChainStep } from './structure.ts';
 
 /** Confidence of a rule proposal. */
@@ -241,19 +251,205 @@ export interface RuleRecompute {
 }
 
 /**
+ * The writes of the rule tier's run on a chain ({@link planRulePlacementWrites}):
+ * exactly the rows and events that `applyPlacementProposal` for every
+ * recorded proposal and then `withdrawPlacementStance` for every withdrawal
+ * wrote one statement each, in their order.
+ */
+export interface RulePlacementWrites extends RuleRecompute {
+  /**
+   * Every event in order: each recorded proposal's `placement.proposed`,
+   * then each withdrawal's `placement.withdrawn`, each followed by its
+   * `placement.endpoint_changed` when the endpoint state of a placement that
+   * stays open changes.
+   */
+  events: EventInput[];
+  /** The new placements (a proposal on a pair without one), in proposal order. */
+  inserts: Omit<PlacementRecord, 'createdAt' | 'updatedAt'>[];
+  /** The existing placements' derived states (each placement once; its version moves). */
+  updates: { id: PlacementRecord['id']; patch: Required<PlacementPatch> }[];
+  /** The assertions, each with the index of its event in {@link events}, whose seq it takes. */
+  assertions: { assertion: Omit<PlacementAssertionRecord, 'seq'>; event: number }[];
+}
+
+/**
+ * What {@link recomputeRulePlacements} writes, pure: for each recorded
+ * proposal of the plan the assertion `applyPlacementProposal` records (its
+ * event, the new placement's row or the existing one's refreshed state and
+ * `placement.endpoint_changed`), then for each withdrawal what
+ * `withdrawPlacementStance` records. The new assertions get provisional
+ * seqs after every stored one, in the order they will be written, so the
+ * states computed here are the ones the writer stores (status reads only
+ * the order of a placement's history). New placements and assertions get
+ * ids in ascending order, in the order they are written.
+ *
+ * @param input.histories the stored assertions per placement, in seq order (as planned)
+ * @param input.endpointCause whom an `endpoint_changed` names; default the proposer or the
+ *   withdrawn stance's principal, as the row-by-row writes did
+ * @throws {Error} when a placement would be written twice (a derivation is unique per pair)
+ */
+export function planRulePlacementWrites(input: {
+  projectId: PlacementRecord['projectId'];
+  valueChainId: ValueChainId;
+  plan: RulePlacementPlan<PlacementRecord, PlacementAssertionRecord>;
+  endpoints: PlacementEndpoints;
+  histories: ReadonlyMap<PlacementId, readonly PlacementAssertionRecord[]>;
+  rulesPrincipalId: PrincipalId;
+  endpointCause?: { principalId: PrincipalId; clientId: string | null };
+}): RulePlacementWrites {
+  const { projectId, valueChainId, plan, endpoints, histories, rulesPrincipalId } = input;
+  const recorded = plan.proposals.filter((p) => p.records);
+  const placementIds = ascendingIds('placement', recorded.filter((p) => !p.existing).length);
+  const assertionIds = ascendingIds(
+    'placementAssertion',
+    recorded.length + plan.withdrawals.length,
+  );
+  let seq = 0;
+  for (const history of histories.values()) for (const a of history) seq = Math.max(seq, a.seq);
+  const out: RulePlacementWrites = {
+    events: [],
+    inserts: [],
+    updates: [],
+    assertions: [],
+    proposed: 0,
+    withdrawn: 0,
+  };
+  const written = new Set<string>();
+  /** Records the assertion and its event; returns the history with it (a provisional seq). */
+  const assert = (
+    target: Pick<
+      PlacementRecord,
+      'id' | 'valueChainId' | 'elementId' | 'generation' | 'processRef'
+    >,
+    assertion: PlacementAssertionInput,
+  ): PlacementAssertionView[] => {
+    const key = placementKey(valueChainId, target.elementId, target.generation, target.processRef);
+    if (written.has(key)) throw new Error(`rule placements: ${key} written twice`);
+    written.add(key);
+    const record = {
+      ...assertion,
+      id: assertionIds[out.assertions.length]!,
+      projectId,
+      placementId: target.id,
+    };
+    out.assertions.push({
+      assertion: record,
+      event: out.events.push(placementAssertionEvent(target, assertion)) - 1,
+    });
+    return [...(histories.get(target.id) ?? []), { ...record, seq: ++seq }];
+  };
+  /** An existing placement's state after its new assertion: always written, the version moves. */
+  const refresh = (
+    placement: PlacementRecord,
+    history: readonly PlacementAssertionView[],
+    cause: { principalId: PrincipalId; clientId: string | null },
+  ) => {
+    const { patch, endpointChanged } = placementRefresh(
+      placement,
+      history,
+      endpointsOf(endpoints, placement),
+    );
+    out.updates.push({ id: placement.id, patch });
+    if (endpointChanged) out.events.push(placementEndpointChangedEvent(placement, patch, cause));
+  };
+
+  // `applyPlacementProposal` under the rule tier: proposer `analyzr-rules`, no client.
+  const proposer = input.endpointCause ?? { principalId: rulesPrincipalId, clientId: null };
+  let nextId = 0;
+  for (const { derived: d, generation, existing, stepFp, processFp } of recorded) {
+    if (stepFp === null) throw new Error(`rule placements: step ${d.elementId} has no fingerprint`);
+    const target = existing ?? {
+      id: placementIds[nextId++]!,
+      valueChainId,
+      elementId: d.elementId,
+      generation,
+      processRef: d.processRef,
+    };
+    const history = assert(target, {
+      kind: 'proposal',
+      verdict: null,
+      sourceKind: 'rule',
+      principalId: rulesPrincipalId,
+      clientId: null,
+      declared: null,
+      submissionId: null,
+      tier: 'key',
+      confidence: RULE_CONFIDENCE,
+      rationale: d.rationale,
+      evidence: d.evidence,
+      question: null,
+      label: null,
+      linkedPlacementId: null,
+      stepFp,
+      processFp,
+      stepHash: null,
+      processHash: null,
+    });
+    if (existing) refresh(existing, history, proposer);
+    else {
+      out.inserts.push({
+        ...target,
+        projectId,
+        ...derivedPlacementState({ tier: 'key' }, history, endpointsOf(endpoints, target)),
+        version: 1,
+      });
+    }
+    out.proposed++;
+  }
+  // `withdrawPlacementStance` of each live rule proposal the rules no longer derive.
+  for (const { placement, stance } of plan.withdrawals) {
+    const current = endpointsOf(endpoints, placement);
+    const history = assert(placement, {
+      kind: 'withdrawal',
+      verdict: null,
+      sourceKind: stance.sourceKind,
+      principalId: stance.principalId,
+      clientId: stance.clientId,
+      declared: null,
+      submissionId: null,
+      tier: null,
+      confidence: null,
+      rationale: RULE_WITHDRAWAL,
+      evidence: null,
+      question: null,
+      label: null,
+      linkedPlacementId: null,
+      stepFp: current.step ?? null,
+      processFp: current.process ?? null,
+      stepHash: null,
+      processHash: null,
+    });
+    refresh(
+      placement,
+      history,
+      input.endpointCause ?? { principalId: stance.principalId, clientId: stance.clientId },
+    );
+    out.withdrawn++;
+  }
+  return out;
+}
+
+/**
  * Derives the rule tier's placements for the chain's head and records them
- * with `applyPlacementProposal` (`proposer` = the rule tier, tier `key`,
+ * as `applyPlacementProposal` would (`proposer` = the rule tier, tier `key`,
  * confidence 1.0, evidence `[process ref, step:<id>]`): a proposal the rule
  * principal already holds on the same fingerprints is a `duplicate` and a
  * human decision on them suppresses it, so a run without changes writes
  * nothing. Then it withdraws every live rule proposal the rules no longer
- * derive (a renamed or re-linked step, a deleted process). Proposals and
- * withdrawals are recorded under `analyzr-rules` without a client. Reads,
- * plans ({@link planRulePlacements}), then writes. Callers run
- * it before `refreshPlacements` (after a model change in `sync.ts`, inside a
- * chain save before S1's refresh), so a re-asserted proposal keeps `ok` and a
- * withdrawn one turns obsolete without an `endpoint_changed`. The caller holds
- * the project lock.
+ * derive (a renamed or re-linked step, a deleted process), as
+ * `withdrawPlacementStance` would. Proposals and withdrawals are recorded
+ * under `analyzr-rules` without a client. Reads, plans
+ * ({@link planRulePlacements}, {@link planRulePlacementWrites}), then writes
+ * in multi-row statements (owner decision 35): the events in one
+ * `events.appendMany` (one seq allocation, in the order one statement per
+ * row appended them), the new placements, the assertions and the existing
+ * placements' states in statements of up to 1,000 rows. A run makes at most
+ * 2 × `KEY_PAIRS_TOTAL` rule transitions by name (the names that give way
+ * and those that fit again), plus those by link. Callers run it before
+ * `refreshPlacements` (after a model change in `sync.ts`, inside a chain
+ * save before S1's refresh), so a re-asserted proposal keeps `ok` and a
+ * withdrawn one turns obsolete without an `endpoint_changed`. The caller
+ * holds the project lock.
  *
  * @param state the chain's state after the change (head, generations, head processes)
  * @param options.endpointCause whom an `endpoint_changed` of these writes
@@ -281,40 +477,21 @@ export async function recomputeRulePlacements(
     histories,
     rulesPrincipalId,
   });
-  const ctx: PlacementContext = {
-    tx,
+  const writes = planRulePlacementWrites({
     projectId,
-    actor: rulesActor(rulesPrincipalId),
     valueChainId: chain.id,
+    plan,
     endpoints: state.endpoints,
-    placements: new Map(
-      placements.map((p) => [placementKey(chain.id, p.elementId, p.generation, p.processRef), p]),
-    ),
     histories,
-    declared: null,
-    submissionId: null,
-    proposer: { sourceKind: 'rule', principalId: rulesPrincipalId },
+    rulesPrincipalId,
     ...(options.endpointCause ? { endpointCause: options.endpointCause } : {}),
-  };
-
-  const result: RuleRecompute = { proposed: 0, withdrawn: 0 };
-  for (const { derived: d, generation } of plan.proposals) {
-    const { effect } = await applyPlacementProposal(ctx, {
-      elementId: d.elementId,
-      generation,
-      processRef: d.processRef,
-      tier: 'key',
-      confidence: RULE_CONFIDENCE,
-      rationale: d.rationale,
-      evidence: d.evidence,
-      question: null,
-    });
-    if (effect === 'applied' || effect === 'reopened') result.proposed++;
-  }
-  // The proposals touched only derived placements: a stale one is as read.
-  for (const { placement, stance } of plan.withdrawals) {
-    await withdrawPlacementStance(ctx, placement, stance, RULE_WITHDRAWAL);
-    result.withdrawn++;
-  }
-  return result;
+  });
+  // Placements before their assertions (foreign key); the seqs from the one allocation.
+  const seqs = await tx.events.appendMany(projectId, writes.events);
+  await tx.placements.insertMany(writes.inserts);
+  await tx.placementAssertions.insertMany(
+    writes.assertions.map(({ assertion, event }) => ({ ...assertion, seq: seqs[event]! })),
+  );
+  await tx.placements.updateMany(projectId, writes.updates);
+  return { proposed: writes.proposed, withdrawn: writes.withdrawn };
 }

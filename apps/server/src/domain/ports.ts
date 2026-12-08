@@ -1190,6 +1190,11 @@ export interface ValueChainStepRepo {
   ): Promise<number>;
 }
 
+/** The fields a placement update may change. */
+export type PlacementPatch = Partial<
+  Pick<PlacementRecord, 'status' | 'endpointState' | 'tier' | 'confidence' | 'stepFp' | 'processFp'>
+>;
+
 export interface PlacementRepo {
   /** Every placement of the chain, obsolete ones included. */
   forChain(projectId: ProjectId, valueChainId: ValueChainId): Promise<PlacementRecord[]>;
@@ -1203,17 +1208,22 @@ export interface PlacementRepo {
   ): Promise<PlacementRecord | null>;
   /** Inserts and returns the stored row (timestamps from the database). */
   insert(p: Omit<PlacementRecord, 'createdAt' | 'updatedAt'>): Promise<PlacementRecord>;
+  /**
+   * Inserts the rows as {@link insert} does, a multi-row INSERT per chunk of
+   * rows (the rule tier's new placements, owner decision 35); returns nothing.
+   */
+  insertMany(rows: readonly Omit<PlacementRecord, 'createdAt' | 'updatedAt'>[]): Promise<void>;
   /** Applies the patch, increments `version`, sets `updated_at`; returns the stored row. */
-  update(
+  update(projectId: ProjectId, id: PlacementId, patch: PlacementPatch): Promise<PlacementRecord>;
+  /**
+   * Applies each patch as {@link update} does (`version` + 1, `updated_at`),
+   * a multi-row UPDATE per chunk of rows with the same fields; each id once,
+   * and every id must be a placement of the project.
+   */
+  updateMany(
     projectId: ProjectId,
-    id: PlacementId,
-    patch: Partial<
-      Pick<
-        PlacementRecord,
-        'status' | 'endpointState' | 'tier' | 'confidence' | 'stepFp' | 'processFp'
-      >
-    >,
-  ): Promise<PlacementRecord>;
+    patches: readonly { id: PlacementId; patch: PlacementPatch }[],
+  ): Promise<void>;
   /** Ordered by `(element_id, generation, process_ref)`. */
   list(
     projectId: ProjectId,
@@ -1224,6 +1234,8 @@ export interface PlacementRepo {
 
 export interface PlacementAssertionRepo {
   insert(a: PlacementAssertionRecord): Promise<void>;
+  /** Inserts the rows as {@link insert} does, a multi-row INSERT per chunk of rows. */
+  insertMany(rows: readonly PlacementAssertionRecord[]): Promise<void>;
   /** The assertions of every placement of the chain, ordered by seq. */
   listForChain(
     projectId: ProjectId,

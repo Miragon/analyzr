@@ -15,7 +15,6 @@ import {
   DERIVED_CALLER_MATCH,
   newId,
   type AssertionId,
-  type IdKind,
   type Finding,
   type PrincipalId,
   type ProjectFacts,
@@ -25,6 +24,7 @@ import {
 } from '@analyzr/contracts';
 
 import { headFingerprints } from './fingerprints.ts';
+import { ascendingIds } from './ids.ts';
 import type { AnalysisPort, AssertionRecord, RelationRecord, RuleOutput, Tx } from './ports.ts';
 import {
   assertionEvent,
@@ -396,17 +396,6 @@ type StepOf<K extends RecomputeStep['kind']> = Extract<RecomputeStep, { kind: K 
 type StepRun = {
   [K in RecomputeStep['kind']]: { kind: K; steps: StepOf<K>[] };
 }[RecomputeStep['kind']];
-
-/**
- * `n` new ids of one kind in ascending order. Ids made in the same
- * millisecond are random among themselves, and a batch makes many in one;
- * handed out in this order they sort as they were handed out, as the ids of
- * one statement per row did (rows listed by id, such as relations, keep the
- * plan's order).
- */
-function ascendingIds<K extends IdKind>(kind: K, n: number): ReturnType<typeof newId<K>>[] {
-  return Array.from({ length: n }, () => newId(kind)).sort();
-}
 
 /** The plan's steps as runs of one kind, in order (a plan has one run of each kind). */
 function runsOf(steps: readonly RecomputeStep[]): StepRun[] {

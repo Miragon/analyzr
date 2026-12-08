@@ -21,7 +21,9 @@ import {
 
 import type {
   AssertionKind,
+  EventInput,
   PlacementAssertionRecord,
+  PlacementPatch,
   PlacementRecord,
   PlacementTier,
   Tx,
@@ -260,7 +262,29 @@ export async function preparePlacementAssertion(
   input: PlacementAssertionInput,
   by?: { principalId: PrincipalId; clientId: string | null },
 ): Promise<PlacementAssertionRecord> {
-  const seq = await tx.events.append(projectId, {
+  const seq = await tx.events.append(projectId, placementAssertionEvent(placement, input, by));
+  return {
+    ...input,
+    id: newId('placementAssertion'),
+    projectId,
+    placementId: placement.id,
+    seq,
+  };
+}
+
+/**
+ * The event of a new placement assertion (`placement.proposed`,
+ * `withdrawn`, `decided`, `noted`), as {@link preparePlacementAssertion}
+ * appends it; the rule tier's run appends many at once (`events.appendMany`).
+ *
+ * @param by who caused it, if not the assertion's principal
+ */
+export function placementAssertionEvent(
+  placement: PlacementSubjectRef,
+  input: PlacementAssertionInput,
+  by?: { principalId: PrincipalId; clientId: string | null },
+): EventInput {
+  return {
     type: EVENT_TYPE[input.kind],
     principalId: by?.principalId ?? input.principalId,
     clientId: by ? by.clientId : input.clientId,
@@ -279,13 +303,6 @@ export async function preparePlacementAssertion(
       ...(input.linkedPlacementId ? { linkedPlacementId: input.linkedPlacementId } : {}),
       ...autoAcceptPayload(input),
     },
-  });
-  return {
-    ...input,
-    id: newId('placementAssertion'),
-    projectId,
-    placementId: placement.id,
-    seq,
   };
 }
 
@@ -327,32 +344,59 @@ export async function refreshPlacement(
   current: { step: string | undefined; process: string | undefined },
   options: { touched: boolean; principalId: PrincipalId; clientId: string | null },
 ): Promise<{ placement: PlacementRecord; endpointChanged: boolean }> {
+  const { patch, changed, endpointChanged } = placementRefresh(placement, history, current);
+  if (!changed && !options.touched) return { placement, endpointChanged: false };
+  const stored = await tx.placements.update(projectId, placement.id, patch);
+  if (endpointChanged) {
+    await tx.events.append(projectId, placementEndpointChangedEvent(placement, patch, options));
+  }
+  return { placement: stored, endpointChanged };
+}
+
+/**
+ * What {@link refreshPlacement} writes, pure: the derived state from the
+ * history, whether it differs from the stored one, and whether the endpoint
+ * state of a placement that is not obsolete changes (its event).
+ */
+export function placementRefresh(
+  placement: PlacementRecord,
+  history: readonly PlacementAssertionView[],
+  current: { step: string | undefined; process: string | undefined },
+): { patch: Required<PlacementPatch>; changed: boolean; endpointChanged: boolean } {
   const patch = derivedPlacementState(placement, history, current);
   const changed = (Object.keys(patch) as (keyof typeof patch)[]).some(
     (k) => patch[k] !== placement[k],
   );
-  if (!changed && !options.touched) return { placement, endpointChanged: false };
-  const stored = await tx.placements.update(projectId, placement.id, patch);
   const endpointChanged =
     patch.endpointState !== placement.endpointState && patch.status !== 'obsolete';
-  if (endpointChanged) {
-    await tx.events.append(projectId, {
-      type: 'placement.endpoint_changed',
-      principalId: options.principalId,
-      clientId: options.clientId,
-      subjectRef: placement.id,
-      payload: {
-        placementId: placement.id,
-        valueChainId: placement.valueChainId,
-        elementId: placement.elementId,
-        generation: placement.generation,
-        process: placement.processRef,
-        previous: placement.endpointState,
-        endpointState: patch.endpointState,
-      },
-    });
-  }
-  return { placement: stored, endpointChanged };
+  return { patch, changed, endpointChanged };
+}
+
+/**
+ * The `placement.endpoint_changed` event of a refresh, as
+ * {@link refreshPlacement} appends it; the rule tier's run appends many at
+ * once (`events.appendMany`).
+ */
+export function placementEndpointChangedEvent(
+  placement: PlacementRecord,
+  patch: Pick<PlacementRecord, 'endpointState'>,
+  cause: { principalId: PrincipalId; clientId: string | null },
+): EventInput {
+  return {
+    type: 'placement.endpoint_changed',
+    principalId: cause.principalId,
+    clientId: cause.clientId,
+    subjectRef: placement.id,
+    payload: {
+      placementId: placement.id,
+      valueChainId: placement.valueChainId,
+      elementId: placement.elementId,
+      generation: placement.generation,
+      process: placement.processRef,
+      previous: placement.endpointState,
+      endpointState: patch.endpointState,
+    },
+  };
 }
 
 /**

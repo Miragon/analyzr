@@ -6,105 +6,39 @@
  * of 100 processes each give 10,000 rule proposals; one more step name with
  * one process costs the 100 placements of one name (withdrawn, so obsolete),
  * not all of them (before, 10,000 matches fell to 1); removing it again
- * proposes those 100 again. A crossing writes 101 or 102 events.
+ * proposes those 100 again. A crossing writes 101 or 102 events. The most a
+ * run can move, 10,000 placements withdrawn and 10,000 proposed (a model of
+ * 100 processes flips which step names the bound keeps), is written in four
+ * multi-row writes (review of 2026-12-08, „Batchen, Grenze bleibt“; one
+ * statement per row before, about 40,000).
  */
-import { KEY_PAIRS_PER_NAME, normalizeLabel } from '@analyzr/relations';
-import type { PlacementId, Ref, ValueChainId } from '@analyzr/contracts';
+import { KEY_PAIRS_PER_NAME } from '@analyzr/relations';
 import { describe, expect, it } from 'vitest';
 
-import type {
-  PlacementAssertionRecord,
-  PlacementRecord,
-  StoredPlacementAssertion,
-  Tx,
-} from '../../src/domain/ports.ts';
-import type { ChainState } from '../../src/domain/value-chain/chain-state.ts';
 import { recomputeRulePlacements } from '../../src/domain/value-chain/rules.ts';
-import { AT, PROJECT, RULES } from '../support/open-questions.ts';
+import { RULES } from '../support/open-questions.ts';
+import { placementMemory, type MemoryStep } from '../support/placement-memory.ts';
 
-const CHAIN: ValueChainId = `vch_${'0'.repeat(26)}`;
-
-/** A chain's placements in memory: the writes of a recompute land here, the next reads them. */
+/** The chain's placements in memory, and the rule tier's run over a head of steps and processes. */
 function memory() {
-  let seq = 0;
-  const events: string[] = [];
-  const placements = new Map<PlacementId, PlacementRecord>();
-  const assertions: PlacementAssertionRecord[] = [];
-  const tx = {
-    events: {
-      append: (_p: unknown, event: { type: string }) => {
-        events.push(event.type);
-        return Promise.resolve(++seq);
-      },
-    },
-    placements: {
-      forChain: () => Promise.resolve([...placements.values()]),
-      insert: (p: Omit<PlacementRecord, 'createdAt' | 'updatedAt'>) => {
-        const stored = { ...p, createdAt: AT, updatedAt: AT };
-        placements.set(p.id, stored);
-        return Promise.resolve(stored);
-      },
-      update: (_p: unknown, id: PlacementId, patch: Partial<PlacementRecord>) => {
-        const before = placements.get(id);
-        if (!before) throw new Error(`no placement ${id}`);
-        const stored = { ...before, ...patch, version: before.version + 1 };
-        placements.set(id, stored);
-        return Promise.resolve(stored);
-      },
-    },
-    placementAssertions: {
-      insert: (a: PlacementAssertionRecord) => {
-        assertions.push(a);
-        return Promise.resolve();
-      },
-      listForChain: () =>
-        Promise.resolve(
-          [...assertions]
-            .sort((a, b) => a.seq - b.seq)
-            .map((a): StoredPlacementAssertion => ({
-              ...a,
-              handle: 'analyzr-rules',
-              createdAt: AT,
-            })),
-        ),
-    },
-  } as unknown as Tx;
-
+  const m = placementMemory();
   return {
-    events,
+    ...m,
     statuses() {
       const out: Record<string, number> = {};
-      for (const p of placements.values()) out[p.status] = (out[p.status] ?? 0) + 1;
+      for (const p of m.placements.values()) out[p.status] = (out[p.status] ?? 0) + 1;
       return out;
     },
     /** The rule tier's run over these steps (`[id, name]`) and processes (`[ref, label]`). */
-    async run(steps: readonly [string, string][], processes: readonly [string, string][]) {
-      const known = new Set(processes.map(([ref]) => ref));
-      const live = new Map(steps.map(([id]) => [id, 1]));
-      const state = {
-        chain: { id: CHAIN, projectId: PROJECT },
-        structure: {
-          steps: steps.map(([elementId, name]) => ({
-            elementId,
-            nameNorm: normalizeLabel(name),
-            link: null,
-          })),
-        },
-        processFacts: processes.map(([ref, label]) => ({
-          kind: 'process',
-          ref: ref as Ref,
-          label,
-        })),
-        live,
-        endpoints: {
-          step: (id: string, generation: number) =>
-            live.get(id) === generation ? `fp-${id}` : undefined,
-          process: (ref: string) => (known.has(ref) ? `fp-${ref}` : undefined),
-        },
-      } as unknown as ChainState;
-      const before = events.length;
-      const result = await recomputeRulePlacements(tx, state, RULES);
-      return { ...result, events: events.slice(before) };
+    async run(steps: readonly MemoryStep[], processes: readonly (readonly [string, string])[]) {
+      const before = m.events.length;
+      const statements = m.statements.length;
+      const result = await recomputeRulePlacements(m.tx, m.state({ steps, processes }), RULES);
+      return {
+        ...result,
+        events: m.events.slice(before).map((e) => e.type),
+        statements: m.statements.slice(statements),
+      };
     },
   };
 }
@@ -123,7 +57,12 @@ describe('the rule tier’s placements across KEY_PAIRS_TOTAL', () => {
     expect(full).toMatchObject({ proposed: 10_000, withdrawn: 0 });
     expect(full.events).toHaveLength(10_000);
     expect(m.statuses()).toEqual({ proposed: 10_000 });
-    expect(await m.run(steps, processes)).toEqual({ proposed: 0, withdrawn: 0, events: [] });
+    expect(await m.run(steps, processes)).toEqual({
+      proposed: 0,
+      withdrawn: 0,
+      events: [],
+      statements: [],
+    });
 
     // One more step name with one process: the first of the largest names in
     // code point order („schritt 0“) gives way, its 100 placements turn obsolete.
@@ -136,6 +75,7 @@ describe('the rule tier’s placements across KEY_PAIRS_TOTAL', () => {
       proposed: 0,
       withdrawn: 0,
       events: [],
+      statements: [],
     });
 
     // Removed again: those 100 are proposed again, the extra one is withdrawn.
@@ -162,5 +102,43 @@ describe('the rule tier’s placements across KEY_PAIRS_TOTAL', () => {
     });
     // Four crossings: 405 events after the first 10,000, where the cliff wrote 40,000.
     expect(m.events).toHaveLength(10_405);
+  }, 120_000);
+
+  it('writes the largest flip, 10,000 placements each way, in four multi-row writes', async () => {
+    // 200 step names of 100 processes each: 20,000 matches, the 100 names with the first
+    // keys give way. 100 processes more, one for each of the other names, cap those by
+    // name, so the first 100 fit again: 10,000 withdrawn and 10,000 proposed per toggle.
+    const names = Array.from({ length: 200 }, (_, i) => `S${String(i).padStart(3, '0')}`);
+    const chain = names.map((name, i): [string, string] => [`step-${i}`, name]);
+    const base = names.flatMap((name, i) =>
+      Array.from({ length: 100 }, (_, j): [string, string] => [`p/${i}-${j}#P`, name]),
+    );
+    const toggled = [
+      ...base,
+      ...names.slice(100).map((name, i): [string, string] => [`x/${i}#P`, name]),
+    ];
+    const m = memory();
+    const first = await m.run(chain, base);
+    expect(first).toMatchObject({ proposed: 10_000, withdrawn: 0 });
+    for (let round = 0; round < 2; round++) {
+      const on = await m.run(chain, toggled);
+      expect(on).toMatchObject({ proposed: 10_000, withdrawn: 10_000 });
+      expect(on.events).toHaveLength(20_000);
+      // New placements on the first toggle only; afterwards both halves exist.
+      expect(on.statements).toEqual([
+        'events.appendMany',
+        ...(round === 0 ? ['placements.insertMany'] : []),
+        'placementAssertions.insertMany',
+        'placements.updateMany',
+      ]);
+      expect(m.statuses()).toEqual({ proposed: 10_000, obsolete: 10_000 });
+      const off = await m.run(chain, base);
+      expect(off).toMatchObject({ proposed: 10_000, withdrawn: 10_000 });
+      expect(off.statements).toEqual([
+        'events.appendMany',
+        'placementAssertions.insertMany',
+        'placements.updateMany',
+      ]);
+    }
   }, 120_000);
 });
