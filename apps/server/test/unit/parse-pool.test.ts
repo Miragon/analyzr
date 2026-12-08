@@ -7,7 +7,9 @@
  * without it, stalls, runs out of memory or crashes on demand; the real one
  * reads BPMN as the libraries do and refuses a document past a limit as
  * `too-complex`. Nothing here depends on an idle machine: the stub counts
- * CPU time, not the clock.
+ * CPU time, not the clock, and a test gets a minute of wall-clock time (the
+ * real workers read the corpus or run into a limit, which on a busy machine
+ * takes longer than vitest's default 5 s).
  */
 import { readFile } from 'node:fs/promises';
 
@@ -75,7 +77,7 @@ function ran(reply: ParseReply): { modelKey: string; threadId: number } {
   return reply.value as unknown as { modelKey: string; threadId: number };
 }
 
-describe('parse pool', () => {
+describe('parse pool', { timeout: 60_000 }, () => {
   it('runs a task in a worker thread and answers', async () => {
     const p = pool();
     const answer = ran(await p.run(task('a')));
@@ -234,7 +236,7 @@ describe('parse pool', () => {
   });
 });
 
-describe("the server's parse worker", () => {
+describe("the server's parse worker", { timeout: 60_000 }, () => {
   /** A pool of the server's workers, with the server's limits unless `options` says otherwise. */
   const real = (options: Partial<Omit<ParsePoolOptions, 'workerUrl'>> = {}) =>
     track(
