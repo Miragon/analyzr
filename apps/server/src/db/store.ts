@@ -71,6 +71,7 @@ import type {
   PrincipalKind,
   PrincipalRecord,
   ProjectRecord,
+  RelationPatch,
   RelationRecord,
   RevisionRecord,
   StoredAssertion,
@@ -100,6 +101,19 @@ type Conn = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 /** Rows per INSERT statement (PostgreSQL allows 65,535 bind parameters). */
 const INSERT_CHUNK = 1000;
+/** Rows per multi-row UPDATE of relations: at most 8 parameters each. */
+const UPDATE_CHUNK = 1000;
+
+/** Column and type of each field a relation update may set (`relations.updateMany`). */
+const PATCH_COLUMNS: Readonly<Record<keyof RelationPatch, { column: string; cast: string }>> = {
+  status: { column: 'status', cast: 'text' },
+  endpointState: { column: 'endpoint_state', cast: 'text' },
+  tier: { column: 'tier', cast: 'text' },
+  confidence: { column: 'confidence', cast: 'double precision' },
+  attrs: { column: 'attrs', cast: 'jsonb' },
+  fromFp: { column: 'from_fp', cast: 'text' },
+  toFp: { column: 'to_fp', cast: 'text' },
+};
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -1395,6 +1409,63 @@ function repos(db: Conn): Tx {
         if (!rows[0]) throw new Error(`relation ${r.id} not inserted`);
         return toRelation(rows[0]);
       },
+      async insertMany(rows) {
+        for (const chunk of chunks(rows, INSERT_CHUNK)) await db.insert(s.relation).values(chunk);
+      },
+      async updateMany(projectId, patches) {
+        if (new Set(patches.map((p) => p.id)).size !== patches.length) {
+          throw new Error('relations.updateMany: an id more than once');
+        }
+        // One UPDATE … FROM (VALUES …) per chunk of patches with the same fields.
+        const byFields = new Map<string, { id: RelationId; patch: RelationPatch }[]>();
+        for (const p of patches) {
+          const fields = (Object.keys(p.patch) as (keyof RelationPatch)[])
+            .filter((k) => p.patch[k] !== undefined)
+            .sort()
+            .join(',');
+          const group = byFields.get(fields);
+          if (group === undefined) byFields.set(fields, [p]);
+          else group.push(p);
+        }
+        for (const [fields, group] of byFields) {
+          const keys = (fields === '' ? [] : fields.split(',')) as (keyof RelationPatch)[];
+          for (const chunk of chunks(group, UPDATE_CHUNK)) {
+            const values = sql.join(
+              chunk.map(
+                ({ id, patch }) =>
+                  sql`(${sql.join(
+                    [
+                      sql`${id}::text`,
+                      ...keys.map((k) => {
+                        const value = k === 'attrs' ? JSON.stringify(patch[k]) : patch[k];
+                        return sql`${value}::${sql.raw(PATCH_COLUMNS[k].cast)}`;
+                      }),
+                    ],
+                    sql`, `,
+                  )})`,
+              ),
+              sql`, `,
+            );
+            const columns = sql.raw(['id', ...keys.map((k) => PATCH_COLUMNS[k].column)].join(', '));
+            const set = sql.raw(
+              [
+                ...keys.map((k) => `${PATCH_COLUMNS[k].column} = v.${PATCH_COLUMNS[k].column}`),
+                'version = r.version + 1',
+                'updated_at = now()',
+              ].join(', '),
+            );
+            const result = await db.execute(sql`
+              update ${s.relation} r set ${set}
+              from (values ${values}) as v(${columns})
+              where r.project_id = ${projectId} and r.id = v.id`);
+            if (result.rowCount !== chunk.length) {
+              throw new Error(
+                `relations.updateMany: ${String(result.rowCount)} of ${chunk.length} relations found`,
+              );
+            }
+          }
+        }
+      },
       async update(projectId, id, patch) {
         const rows = await db
           .update(s.relation)
@@ -1463,6 +1534,11 @@ function repos(db: Conn): Tx {
     assertions: {
       async insert(a) {
         await db.insert(s.relationAssertion).values(a);
+      },
+      async insertMany(rows) {
+        for (const chunk of chunks(rows, INSERT_CHUNK)) {
+          await db.insert(s.relationAssertion).values(chunk);
+        }
       },
       async listForProject(projectId) {
         const rows = await db
@@ -2689,6 +2765,20 @@ function repos(db: Conn): Tx {
         if (seq === undefined) throw new Error(`project ${projectId} not found`);
         await db.insert(s.event).values({ projectId, seq, ...event });
         return seq;
+      },
+      async appendMany(projectId, events) {
+        if (events.length === 0) return [];
+        const rows = await db
+          .update(s.project)
+          .set({ lastSeq: sql`${s.project.lastSeq} + ${events.length}` })
+          .where(eq(s.project.id, projectId))
+          .returning({ seq: s.project.lastSeq });
+        const last = rows[0]?.seq;
+        if (last === undefined) throw new Error(`project ${projectId} not found`);
+        const seqs = events.map((_, i) => last - events.length + 1 + i);
+        const stored = events.map((event, i) => ({ projectId, seq: seqs[i] as number, ...event }));
+        for (const chunk of chunks(stored, INSERT_CHUNK)) await db.insert(s.event).values(chunk);
+        return seqs;
       },
       async list(projectId, page) {
         const rows = await db

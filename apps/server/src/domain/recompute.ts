@@ -15,6 +15,7 @@ import {
   DERIVED_CALLER_MATCH,
   newId,
   type AssertionId,
+  type IdKind,
   type Finding,
   type PrincipalId,
   type ProjectFacts,
@@ -26,12 +27,13 @@ import {
 import { headFingerprints } from './fingerprints.ts';
 import type { AnalysisPort, AssertionRecord, RelationRecord, RuleOutput, Tx } from './ports.ts';
 import {
+  assertionEvent,
+  assertionRecord,
   byRelation,
   derivedState,
+  endpointChangedEvent,
   naturalKey,
-  prepareAssertion,
   refreshPatch,
-  writeRefresh,
   type AssertionInput,
   type DerivedState,
 } from './relation-state.ts';
@@ -355,6 +357,13 @@ export interface DerivedProposal {
  * the assertion after it), the withdrawals, the refreshes (each with its
  * `relation.endpoint_changed`), then the findings.
  *
+ * Each run of consecutive steps of one kind is written in a few statements
+ * (owner decision 35): its events in one `events.appendMany` (one seq
+ * allocation, the seqs in the plan's order, so the states the plan computed
+ * hold), its new relations, attribute and state updates and assertions in
+ * multi-row statements of up to 1,000 rows. The rows, seqs and events are
+ * those one statement per row wrote (`recompute-golden.test.ts`).
+ *
  * @returns the rule proposals of unique calls from derived models it recorded
  */
 export async function writeRecompute(
@@ -364,49 +373,153 @@ export async function writeRecompute(
   rulesPrincipalId: PrincipalId,
 ): Promise<DerivedProposal[]> {
   const derivedProposals: DerivedProposal[] = [];
-  for (const step of plan.steps) {
-    switch (step.kind) {
-      case 'derive': {
-        const target = step.before ? step.target : { ...step.target, id: newId('relation') };
-        const assertion = step.assertion
-          ? await prepareAssertion(tx, projectId, target, step.assertion)
-          : null;
-        if (step.insert) {
-          await tx.relations.insert({
-            ...target,
-            projectId,
-            ...step.insert.state,
-            version: 1,
-            attrs: step.insert.attrs,
-          });
-        } else if (step.attrs) {
-          await tx.relations.update(projectId, target.id, { attrs: step.attrs });
-        }
-        if (assertion) {
-          await tx.assertions.insert(assertion);
-          if (step.derivedCaller && assertion.kind === 'proposal') {
-            derivedProposals.push({ relationId: target.id, assertionId: assertion.id });
-          }
-        }
+  for (const run of runsOf(plan.steps)) {
+    switch (run.kind) {
+      case 'derive':
+        derivedProposals.push(...(await writeDerived(tx, projectId, run.steps)));
         break;
-      }
-      case 'withdraw': {
-        const assertion = await prepareAssertion(tx, projectId, step.relation, step.assertion);
-        if (step.attrs)
-          await tx.relations.update(projectId, step.relation.id, { attrs: step.attrs });
-        await tx.assertions.insert(assertion);
+      case 'withdraw':
+        await writeWithdrawals(tx, projectId, run.steps);
         break;
-      }
       case 'refresh':
-        await writeRefresh(tx, projectId, step.relation, step.patch, step.endpointChanged, {
-          principalId: rulesPrincipalId,
-          clientId: null,
-        });
+        await writeRefreshes(tx, projectId, run.steps, rulesPrincipalId);
         break;
     }
   }
   await tx.findings.replace(projectId, plan.findings);
   return derivedProposals;
+}
+
+type StepOf<K extends RecomputeStep['kind']> = Extract<RecomputeStep, { kind: K }>;
+
+/** A run of consecutive steps of one kind. */
+type StepRun = {
+  [K in RecomputeStep['kind']]: { kind: K; steps: StepOf<K>[] };
+}[RecomputeStep['kind']];
+
+/**
+ * `n` new ids of one kind in ascending order. Ids made in the same
+ * millisecond are random among themselves, and a batch makes many in one;
+ * handed out in this order they sort as they were handed out, as the ids of
+ * one statement per row did (rows listed by id, such as relations, keep the
+ * plan's order).
+ */
+function ascendingIds<K extends IdKind>(kind: K, n: number): ReturnType<typeof newId<K>>[] {
+  return Array.from({ length: n }, () => newId(kind)).sort();
+}
+
+/** The plan's steps as runs of one kind, in order (a plan has one run of each kind). */
+function runsOf(steps: readonly RecomputeStep[]): StepRun[] {
+  const runs: { kind: RecomputeStep['kind']; steps: RecomputeStep[] }[] = [];
+  for (const step of steps) {
+    const last = runs.at(-1);
+    if (last?.kind === step.kind) last.steps.push(step);
+    else runs.push({ kind: step.kind, steps: [step] });
+  }
+  return runs as StepRun[];
+}
+
+/**
+ * Derived relations: the assertions' events, the new relations' rows, the
+ * changed attributes, then the assertions.
+ */
+async function writeDerived(
+  tx: Pick<Tx, 'events' | 'relations' | 'assertions'>,
+  projectId: ProjectId,
+  steps: readonly StepOf<'derive'>[],
+): Promise<DerivedProposal[]> {
+  // A new relation's id comes from the writer, in the plan's order, as it always did.
+  const ids = ascendingIds('relation', steps.filter((step) => !step.before).length);
+  let next = 0;
+  const targets = steps.map((step) =>
+    step.before ? step.target : { ...step.target, id: ids[next++]! },
+  );
+  const asserted = steps.flatMap((step, i) =>
+    step.assertion ? [{ step, target: targets[i]!, input: step.assertion }] : [],
+  );
+  const seqs = await tx.events.appendMany(
+    projectId,
+    asserted.map((a) => assertionEvent(a.target, a.input)),
+  );
+  const assertionIds = ascendingIds('assertion', asserted.length);
+  const assertions = asserted.map((a, i) =>
+    assertionRecord(projectId, a.target, a.input, seqs[i]!, assertionIds[i]),
+  );
+  await tx.relations.insertMany(
+    steps.flatMap((step, i) =>
+      step.insert
+        ? [
+            {
+              ...targets[i]!,
+              projectId,
+              ...step.insert.state,
+              version: 1,
+              attrs: step.insert.attrs,
+            },
+          ]
+        : [],
+    ),
+  );
+  await tx.relations.updateMany(
+    projectId,
+    steps.flatMap((step, i) =>
+      !step.insert && step.attrs ? [{ id: targets[i]!.id, patch: { attrs: step.attrs } }] : [],
+    ),
+  );
+  await tx.assertions.insertMany(assertions);
+  return asserted.flatMap((a, i) =>
+    a.step.derivedCaller && a.input.kind === 'proposal'
+      ? [{ relationId: a.target.id, assertionId: assertions[i]!.id }]
+      : [],
+  );
+}
+
+/** Withdrawals: their events, the attributes without the trust rule's marker, the assertions. */
+async function writeWithdrawals(
+  tx: Pick<Tx, 'events' | 'relations' | 'assertions'>,
+  projectId: ProjectId,
+  steps: readonly StepOf<'withdraw'>[],
+): Promise<void> {
+  const seqs = await tx.events.appendMany(
+    projectId,
+    steps.map((step) => assertionEvent(step.relation, step.assertion)),
+  );
+  await tx.relations.updateMany(
+    projectId,
+    steps.flatMap((step) =>
+      step.attrs ? [{ id: step.relation.id, patch: { attrs: step.attrs } }] : [],
+    ),
+  );
+  const assertionIds = ascendingIds('assertion', steps.length);
+  await tx.assertions.insertMany(
+    steps.map((step, i) =>
+      assertionRecord(projectId, step.relation, step.assertion, seqs[i]!, assertionIds[i]),
+    ),
+  );
+}
+
+/** Refreshes: the derived states, then each changed endpoint state's event. */
+async function writeRefreshes(
+  tx: Pick<Tx, 'events' | 'relations'>,
+  projectId: ProjectId,
+  steps: readonly StepOf<'refresh'>[],
+  rulesPrincipalId: PrincipalId,
+): Promise<void> {
+  await tx.relations.updateMany(
+    projectId,
+    steps.map((step) => ({ id: step.relation.id, patch: step.patch })),
+  );
+  await tx.events.appendMany(
+    projectId,
+    steps
+      .filter((step) => step.endpointChanged)
+      .map((step) =>
+        endpointChangedEvent(step.relation, step.patch, {
+          principalId: rulesPrincipalId,
+          clientId: null,
+        }),
+      ),
+  );
 }
 
 /**

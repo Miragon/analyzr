@@ -865,22 +865,35 @@ export interface FactRepo {
   headProjectFacts(projectId: ProjectId): Promise<ProjectFacts>;
 }
 
+/** The fields a relation update may change. */
+export type RelationPatch = Partial<
+  Pick<
+    RelationRecord,
+    'status' | 'endpointState' | 'tier' | 'confidence' | 'attrs' | 'fromFp' | 'toFp'
+  >
+>;
+
 export interface RelationRepo {
   all(projectId: ProjectId): Promise<RelationRecord[]>;
   findInProject(projectId: ProjectId, id: RelationId): Promise<RelationRecord | null>;
   /** Inserts and returns the stored row (timestamps from the database). */
   insert(r: Omit<RelationRecord, 'createdAt' | 'updatedAt'>): Promise<RelationRecord>;
+  /**
+   * Inserts the rows as {@link insert} does, a multi-row INSERT per chunk of
+   * rows (a recompute's new relations, owner decision 35); returns nothing.
+   */
+  insertMany(rows: readonly Omit<RelationRecord, 'createdAt' | 'updatedAt'>[]): Promise<void>;
   /** Applies the patch, increments `version`, sets `updated_at`; returns the stored row. */
-  update(
+  update(projectId: ProjectId, id: RelationId, patch: RelationPatch): Promise<RelationRecord>;
+  /**
+   * Applies each patch as {@link update} does (`version` + 1, `updated_at`),
+   * a multi-row UPDATE per chunk of rows with the same fields; each id once,
+   * and every id must be a relation of the project.
+   */
+  updateMany(
     projectId: ProjectId,
-    id: RelationId,
-    patch: Partial<
-      Pick<
-        RelationRecord,
-        'status' | 'endpointState' | 'tier' | 'confidence' | 'attrs' | 'fromFp' | 'toFp'
-      >
-    >,
-  ): Promise<RelationRecord>;
+    patches: readonly { id: RelationId; patch: RelationPatch }[],
+  ): Promise<void>;
   /** `SELECT … FOR UPDATE` of one relation in the project. */
   lock(projectId: ProjectId, id: RelationId): Promise<RelationRecord | null>;
   findByNaturalKey(
@@ -899,6 +912,8 @@ export interface RelationRepo {
 
 export interface AssertionRepo {
   insert(a: AssertionRecord): Promise<void>;
+  /** Inserts the rows as {@link insert} does, a multi-row INSERT per chunk of rows. */
+  insertMany(rows: readonly AssertionRecord[]): Promise<void>;
   /** All assertions of the project, ordered by seq. */
   listForProject(projectId: ProjectId): Promise<StoredAssertion[]>;
   /** The assertions of these relations, ordered by seq. */
@@ -1441,6 +1456,12 @@ export interface FindingRepo {
 export interface EventRepo {
   /** Allocates the next seq (`UPDATE project SET last_seq = last_seq + 1 RETURNING`) and appends. */
   append(projectId: ProjectId, event: EventInput): Promise<number>;
+  /**
+   * Appends the events in order, as many {@link append} calls would: one
+   * `UPDATE project SET last_seq = last_seq + n` allocates their dense seqs,
+   * a multi-row INSERT per chunk writes them; returns the seqs in order.
+   */
+  appendMany(projectId: ProjectId, events: readonly EventInput[]): Promise<number[]>;
   list(projectId: ProjectId, page: { afterSeq: number; limit: number }): Promise<EventRecord[]>;
 }
 
