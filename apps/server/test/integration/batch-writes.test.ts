@@ -1,7 +1,7 @@
 /**
  * The recompute's multi-row writes on a real PostgreSQL (owner decision 35):
  * `events.appendMany`, `relations.insertMany`, `relations.updateMany` and
- * `assertions.insertMany` across chunk boundaries (2,500 rows, statements of
+ * `assertions.insertMany` across chunk boundaries (3,500 rows, statements of
  * up to 1,000), each row as the one-row statement wrote it; `updateMany`
  * with patches of different fields in one call (one statement per group of
  * fields), and its refusals: an id twice, an id that is no relation of the
@@ -40,7 +40,8 @@ afterAll(async () => {
   await database.drop();
 });
 
-const N = 2500;
+/** Rows per test: four chunks of inserts, and each of `updateMany`'s three groups crosses one. */
+const N = 3500;
 const write = <T>(fn: (tx: Tx) => Promise<T>) => createStore(database.db).write(fn);
 
 /** `n` new relations of the project, ids in ascending order, as a recompute inserts them. */
@@ -75,7 +76,7 @@ async function rows<T extends Record<string, unknown>>(query: ReturnType<typeof 
   return (await database.db.execute<T>(query)).rows;
 }
 
-describe('multi-row writes across chunk boundaries (2,500 rows)', () => {
+describe('multi-row writes across chunk boundaries (3,500 rows)', () => {
   const inserted = relations(N, '' as ProjectId, 'chunk');
 
   it('appends events with dense seqs in order, and inserts relations and assertions', async () => {
@@ -150,8 +151,8 @@ describe('multi-row writes across chunk boundaries (2,500 rows)', () => {
 
   it('updates in groups of the same fields, each row once, version + 1', async () => {
     const own = inserted.map((r) => ({ ...r, projectId }));
-    // Three groups of fields, interleaved, so each group crosses a chunk boundary
-    // of its own; values with nulls, JSON and quotes.
+    // Three groups of fields, interleaved, of 1,167, 1,167 and 1,166 patches: each group
+    // crosses a chunk boundary (1,000) of its own; values with nulls, JSON and quotes.
     const patches = own.map((r, i) => {
       switch (i % 3) {
         case 0:
@@ -174,6 +175,10 @@ describe('multi-row writes across chunk boundaries (2,500 rows)', () => {
           };
       }
     });
+    // Each group is larger than one statement's chunk (`UPDATE_CHUNK`, 1,000 rows).
+    for (const group of [0, 1, 2]) {
+      expect(patches.filter((_, i) => i % 3 === group).length).toBeGreaterThan(1000);
+    }
     await write((tx) => tx.relations.updateMany(projectId, patches));
     const byId = new Map((await write((tx) => tx.relations.all(projectId))).map((r) => [r.id, r]));
     own.forEach((r, i) => {
