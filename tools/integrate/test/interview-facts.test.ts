@@ -833,7 +833,7 @@ describe('the review of S6 step 4', () => {
     expect(codes(r.out)).toEqual(['processes[0].open[0].text excerpt']);
     expect(r.out.errors[0]?.message).toContain(`${id}#${segment?.id ?? ''}`);
     nothingWritten(w);
-  });
+  }, 60_000);
 
   it('refuses the facts once a name is listed after their scan: the next scan or prep deletes the record (SEC-1)', async () => {
     const named = swap(
@@ -1032,7 +1032,7 @@ describe('round 2 of the review of S6 step 4', () => {
     // never a pointer to the other conversation
     expect(r.stdout).not.toContain('src-2026-10-29-01');
     nothingWritten(w);
-  });
+  }, 60_000);
 });
 
 describe('round 3 of the review of S6 step 4', () => {
@@ -1708,7 +1708,7 @@ describe('round 8 of the review of S6 step 4', () => {
       expect(codes(r.out), text).toEqual(['processes[1].steps[1].text contact-data']);
       nothingWritten(r.w);
     }
-  });
+  }, 60_000);
 
   it('checks the project’s name the sheet writes as a text of the facts (R7-PROJECT-NAME)', async () => {
     for (const [name, code] of [

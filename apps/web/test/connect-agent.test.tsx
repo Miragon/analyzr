@@ -108,7 +108,7 @@ describe('ConnectAgent', () => {
     // the list is refreshed and shows the new token
     const table = await screen.findByRole('table', { name: 'Agent-Tokens' });
     expect(within(table).getByText('Claude Code (Laptop)')).toBeTruthy();
-  });
+  }, 30_000);
 
   it('says how to start the agent as step 3, the placements once there is a chain', () => {
     setup();

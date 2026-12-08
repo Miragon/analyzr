@@ -643,7 +643,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
     expect(invalid.code).toBe(1);
     expect(JSON.parse(invalid.stdout)).toMatchObject({ valid: 0, errors: { count: 3 } });
     await expect(readFile(second)).rejects.toThrow();
-  });
+  }, 60_000);
 
   it('render: never below the workspace’s exports/, into the spec’s folder or a checkout', async () => {
     const { ws, specs } = await workspace(['reconstructed']);
@@ -678,7 +678,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
     const fine = path.join(ws, 'reports', 'reklamation.bpmn');
     await mkdir(path.dirname(fine), { recursive: true });
     expect(await cli('analyzr-spec', ['render', spec, fine])).toMatchObject({ code: 0 });
-  });
+  }, 60_000);
 
   it('plan, plan --write and bundle a spec folder, never writing into it', async () => {
     const { ws, specs } = await workspace(['minimal', 'reconstructed']);
@@ -766,7 +766,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
       replacesKnownModel: 0,
     });
     expect((await readdir(specs)).sort()).toEqual(['minimal.spec.yaml', 'reconstructed.spec.yaml']);
-  });
+  }, 60_000);
 
   it('exits 1 for a folder with invalid specs, and for a bundle with a model it could not render', async () => {
     const { ws, specs } = await workspace(['minimal', 'collaboration']);

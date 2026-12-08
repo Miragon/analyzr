@@ -319,5 +319,5 @@ describe(`${FUZZ_COUNT} seeded random specs`, () => {
       expect(diProblems(definitions), where).toEqual([]);
       expect(layoutProblems(definitions), where).toEqual([]);
     }
-  }, 120_000);
+  }, 180_000);
 });

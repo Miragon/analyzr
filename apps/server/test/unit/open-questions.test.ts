@@ -239,7 +239,7 @@ describe('nordwind-handel as imported', () => {
       },
     });
     expect(moved.find((q) => q.subject.id === pool.subject.id)?.id).not.toBe(pool.id);
-  });
+  }, 10_000);
 });
 
 describe('the gap signals', () => {

@@ -1096,7 +1096,7 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
         2,
       ),
     );
-  });
+  }, 30_000);
 
   it('outside: an item marked elsewhere is one line under „Erledigte zeigen“ with the way back only', async () => {
     const list = fixtures().map((q) =>

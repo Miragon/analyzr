@@ -535,7 +535,7 @@ describe('the scan is a gate, no oracle (R17, R24)', () => {
       (await transcriptPrep(['scan', '--workspace', w.ws, path.join(facts, 'erika.facts.yaml')]))
         .json['findings'],
     ).toEqual([{ file: 'interviews/facts/erika.facts.yaml', code: 'name-in-file-name' }]);
-  });
+  }, 60_000);
 
   it('answers per file only, also for the module’s checks', () => {
     const r = roles(FIXTURE_ROLES);

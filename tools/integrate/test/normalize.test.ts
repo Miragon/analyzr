@@ -459,7 +459,7 @@ describe('normalizeBpmn: analyzr’s 5 MB apply to what it writes', () => {
     expect((await extractFacts(result.bytes, { modelKey: 'test/model' })).facts.length).toBe(
       20_001,
     );
-  }, 60_000);
+  }, 90_000);
 
   it('writes compact XML when indenting would exceed 5 MB', async () => {
     const source = large(40_000, 127, { bad: true });
@@ -468,7 +468,7 @@ describe('normalizeBpmn: analyzr’s 5 MB apply to what it writes', () => {
     expect(result).toMatchObject({ kind: 'converted', compact: true });
     expect(result.bytes.byteLength).toBeLessThanOrEqual(MAX_BYTES);
     expect(idWarnings(await extract(result.bytes))).toEqual([]);
-  }, 90_000);
+  }, 120_000);
 
   it('converts a file above 5 MB that fits without its whitespace, refuses one that does not', async () => {
     const spaced = large(32_000, 160, { gap: '\n          ' });

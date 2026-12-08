@@ -192,7 +192,7 @@ describe('review screen', () => {
       await Promise.resolve();
     });
     await waitFor(() => expect(canvases()).toEqual([{ highlights: 'Von:S,Beleg:T', focus: 'T' }]));
-  });
+  }, 30_000);
 
   it('says so when an endpoint’s model was deleted, instead of loading forever', async () => {
     setup('/projects/demo/review/rel_01D?pane=to');

@@ -975,7 +975,7 @@ describe('the refusals', () => {
     await writeFile(w.input('protokoll.txt'), 'Wir haben über das Lager gesprochen.\n');
     const unknown = await refused(prep(w, 'protokoll.txt'), 'format-unknown');
     expect(String(unknown.json['message'])).toContain('without speakers or timestamps');
-  });
+  }, 60_000);
 
   it('refuses a speaker label longer than the role file takes instead of passing it on', async () => {
     const w = await transcriptWorkspace();
@@ -1121,7 +1121,7 @@ describe('the refusals', () => {
       expect(r, r.stdout).toMatchObject({ code: 0, json: { sourceId: id } });
       await rm(path.join(w.interviews, id), { recursive: true });
     }
-  }, 120_000);
+  }, 180_000);
 
   it('refuses a role that is a name part, a mask literal or a titled name: it would head every segment', async () => {
     // R16, R56

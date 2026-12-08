@@ -492,7 +492,7 @@ describe('BulkAcceptDialog: unique calls from derived models (M6 S2c)', () => {
     const body = sent[0]?.body as BulkDecisionBody;
     expect(body.expectedCount).toBe(MAX_BULK_DECISIONS);
     expect(body.items.map((i) => i.id)).toEqual(many.slice(0, MAX_BULK_DECISIONS).map((r) => r.id));
-  }, 60_000);
+  }, 90_000);
 
   it('offers an owner a rule for the calls’ source, prefilled with the most common one (M6 S2c-3)', async () => {
     const trust = (

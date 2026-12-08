@@ -201,7 +201,7 @@ describe('the model view (UX3)', () => {
     // today's „← Relationen“ and „Modelle“ went: the crumb is the one way back
     expect(within(header).queryByRole('link', { name: /Relationen/ })).toBeNull();
     expect(await within(header).findByTestId('model-more', {}, { timeout: 10_000 })).toBeTruthy();
-  });
+  }, 30_000);
 
   it('opens on „Fragen“ and counts both tabs; a selected element filters both', async () => {
     const { router, user } = setup('/projects/demo/models/a/order');

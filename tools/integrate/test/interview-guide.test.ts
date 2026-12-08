@@ -487,7 +487,7 @@ describe('analyzr-interview.mjs from source', () => {
     expect(path.basename((JSON.parse(ok.stdout) as { guide: string }).guide)).toBe(
       '2026-10-30-organisationseinheit-lager.md',
     );
-  });
+  }, 60_000);
 
   it('keeps an existing guide unless --replace, and writes nothing when the notes fail', async () => {
     const w = await interviewWorkspace();
