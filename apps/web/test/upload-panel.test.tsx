@@ -1193,3 +1193,161 @@ describe('UploadPanel', () => {
     expect(imports(calls)).toHaveLength(0);
   });
 });
+
+describe('„Alle Ergänzungen dieses Modells zurücknehmen“ at a file whose model’s amendments did not apply (Knopf beim Fehler)', () => {
+  const NOW = '2026-10-07T09:00:00.000Z';
+  const ORDER = model({ key: 'a/order', headRev: 3 });
+  const WITHDRAWAL = `/api/v1/projects/demo/models/${ORDER.id}/amendments/withdrawal`;
+  const failed = (path: string, reason: string, step: string) => ({
+    path,
+    modelKey: path.replace(/\.bpmn$/, ''),
+    outcome: 'failed',
+    problem: {
+      type: 'urn:analyzr:problem:bpmn-invalid',
+      title: 'BPMN invalid',
+      status: 422,
+      code: 'bpmn-invalid',
+      detail: `refused: ${reason}`,
+      reason,
+      step,
+    },
+  });
+  const project = (role: 'owner' | 'editor' | 'viewer') => ({
+    id: 'prj_01DEMO',
+    key: 'demo',
+    name: 'Demo',
+    role,
+    lastSeq: 3,
+    createdAt: NOW,
+  });
+  const live = (id: string) => ({
+    id,
+    modelId: ORDER.id,
+    modelKey: 'a/order',
+    elementId: 'Call_1',
+    viaElementId: null,
+    op: 'call-target',
+    before: '',
+    after: 'Process_Billing',
+    baseRevisionId: 'rev_UPLOADED',
+    supersedesId: null,
+    by: 'owner',
+    sourceKind: 'human',
+    seq: 30,
+    at: NOW,
+    state: 'applied',
+    conflict: null,
+    modelDeleted: false,
+    withdrawal: null,
+  });
+  const routes = (role: 'owner' | 'editor' | 'viewer') => ({
+    // the preview: every file failed, each for another reason or step
+    [`POST ${IMPORT_PATH}`]: () =>
+      json({
+        files: [
+          // the model's amendments did not apply to the file: withdrawing them all ends it
+          failed('a/order.bpmn', 'too-complex', 'apply-amendments'),
+          // the file itself, a busy server, a model this project does not have: no offer
+          failed('b.bpmn', 'too-complex', 'read-upload'),
+          failed('c.bpmn', 'server-busy', 'apply-amendments'),
+          failed('x/gone.bpmn', 'too-complex', 'apply-amendments'),
+        ],
+      }),
+    'GET /api/v1/projects/demo': () => json(project(role)),
+    'GET /api/v1/projects/demo/models': () =>
+      json({ items: [ORDER, model({ key: 'b' }), model({ key: 'c' })], nextCursor: null }),
+    [`POST ${WITHDRAWAL}`]: (call: Call) =>
+      call.search.includes('dryRun=true')
+        ? json({
+            result: 'withdrawn',
+            amendments: [live('mam_01A'), live('mam_01B')],
+            model: ORDER,
+            revision: null,
+            dryRun: true,
+            cost: { factsChange: true, pairsToRejudge: 0, taskClaimed: false },
+          })
+        : json(
+            {
+              result: 'withdrawn',
+              amendments: [],
+              model: { ...ORDER, headRev: 4 },
+              revision: { id: 'rev_4', rev: 4 },
+            },
+            201,
+          ),
+  });
+  const drop = () =>
+    fireEvent.change(screen.getByTestId('file-input'), {
+      target: {
+        files: [
+          withRelativePath('order.bpmn', 'models/a/order.bpmn'),
+          withRelativePath('b.bpmn', 'models/b.bpmn'),
+          withRelativePath('c.bpmn', 'models/c.bpmn'),
+          withRelativePath('gone.bpmn', 'models/x/gone.bpmn'),
+        ],
+      },
+    });
+  const rows = async () => {
+    const table = await screen.findByRole('table', { name: 'Import je Datei' });
+    await waitFor(() => expect(within(table).getAllByTestId('import-outcome')).toHaveLength(4));
+    return within(table).getAllByTestId('import-outcome');
+  };
+
+  it('offers it at that file only, with the withdrawal’s dry run and If-Match, then says to import again', async () => {
+    const calls = stubApi(routes('editor'));
+    await render();
+    drop();
+    const [order, ...others] = await rows();
+    // the hint names the action by the label of the button right next to it
+    expect(within(order!).getByTestId('import-problem').textContent).toBe(
+      'Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells mit „Alle Ergänzungen dieses Modells zurücknehmen“ zurück und importier die Datei dann erneut.',
+    );
+    const offer = await within(order!).findByTestId('withdraw-all-offer-button');
+    expect(offer.textContent).toBe('Alle Ergänzungen dieses Modells zurücknehmen …');
+    for (const row of others) expect(within(row).queryByTestId('withdraw-all-offer')).toBeNull();
+    const posts = () => calls.filter((c) => c.method === 'POST' && c.path === WITHDRAWAL);
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(offer);
+    const confirm = await within(order!).findByTestId('withdraw-confirm');
+    expect((await within(confirm).findByTestId('withdraw-effect')).textContent).toBe(
+      'Nimmt jede Ergänzung von „a/order“ zurück: Das Modell entspricht danach wieder der Datei aus dem Quellsystem, und die Fragen, die die Ergänzungen beantwortet haben, kommen zurück. Das Modell bekommt eine neue Revision ohne diese 2 Ergänzungen; sonst ändert sich nichts.',
+    );
+    expect(posts().map((c) => c.search)).toEqual(['?dryRun=true']);
+    const button = within(confirm).getByTestId('withdraw-confirm-button');
+    expect(button.textContent).toBe('Alle Ergänzungen dieses Modells zurücknehmen');
+    fireEvent.click(button);
+    const toast = await findToast('Alle Ergänzungen zurückgenommen');
+    expect(toast.textContent).toContain(
+      '„a/order“ ist jetzt r4, wieder so, wie das Quellsystem es geliefert hat.',
+    );
+    expect(posts().map((c) => [c.search, c.headers['if-match']])).toEqual([
+      ['?dryRun=true', undefined],
+      ['?dryRun=false', '"r3"'],
+    ]);
+    expect((await within(order!).findByTestId('withdraw-all-done')).textContent).toBe(
+      'Alle Ergänzungen von „a/order“ sind zurückgenommen. Importier die Datei jetzt erneut.',
+    );
+    expect(within(order!).queryByTestId('withdraw-all-offer-button')).toBeNull();
+  });
+
+  it('offers nothing to a viewer, who may not withdraw', async () => {
+    // the offer's module is loaded already, so its absence is the role's
+    await import('../src/components/amendments/withdraw-confirm');
+    stubApi(routes('viewer'));
+    const { queryClient } = await render();
+    queryClient.setQueryData(keys.project('demo'), project('viewer'));
+    drop();
+    const [order] = await rows();
+    await waitFor(() =>
+      expect(queryClient.getQueryData<unknown[]>(keys.models('demo'))).toHaveLength(3),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(within(order!).getByTestId('import-problem').textContent).toContain(
+      '„Alle Ergänzungen dieses Modells zurücknehmen“',
+    );
+    expect(within(order!).queryByTestId('withdraw-all-offer')).toBeNull();
+    // the same row offers it to someone who may
+    queryClient.setQueryData(keys.project('demo'), project('owner'));
+    expect(await within(order!).findByTestId('withdraw-all-offer-button')).toBeTruthy();
+  });
+});

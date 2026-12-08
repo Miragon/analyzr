@@ -745,6 +745,11 @@ export function LinkPanel(props: PanelProps) {
         <>
           <AmendEffect
             project={project}
+            model={
+              amend?.action.amend
+                ? { id: amend.action.amend.modelId, key: amend.action.amend.modelKey }
+                : undefined
+            }
             check={draft.check}
             pending={items?.map((item) => ({ item, label: q.subjectLabel, display: '' })) ?? []}
             effectId={effectId}

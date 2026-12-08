@@ -167,6 +167,7 @@ function HistoryItem({
           <WithdrawConfirm
             project={project}
             target={{ amendment: a.id }}
+            model={{ id: a.modelId, key: a.modelKey }}
             confirmLabel="Zurücknehmen"
             onCancel={() => {
               setConfirming(false);
@@ -175,6 +176,10 @@ function HistoryItem({
             onDone={(result) => {
               setConfirming(false);
               toast(withdrawnToast(result));
+              onWithdrawn();
+            }}
+            onAllWithdrawn={() => {
+              setConfirming(false);
               onWithdrawn();
             }}
           />

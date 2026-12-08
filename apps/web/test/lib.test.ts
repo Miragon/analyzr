@@ -392,7 +392,7 @@ describe('upload result (UX7)', () => {
     expect(
       fileProblemText(problem('bpmn-invalid', { reason: 'too-complex', step: 'apply-amendments' })),
     ).toBe(
-      'Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells zurück („Alle zurücknehmen“) und importier die Datei dann erneut.',
+      'Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells mit „Alle Ergänzungen dieses Modells zurücknehmen“ zurück und importier die Datei dann erneut.',
     );
     expect(
       fileProblemText(problem('bpmn-invalid', { reason: 'too-complex', step: 'read-upload' })),

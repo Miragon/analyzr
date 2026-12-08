@@ -2,7 +2,7 @@ import { createAnalyzrClient } from '@analyzr/client';
 import type { ApiProblem } from '@analyzr/client';
 
 import { PROBLEM_TYPE_BASE } from './limits';
-import { PROBLEM_TEXTS, problemText } from './problem-texts';
+import { PROBLEM_TEXTS, offersWithdrawAll, problemText } from './problem-texts';
 
 /**
  * REST client of the web UI (CONCEPT §6, local mode).
@@ -176,6 +176,14 @@ export function errorMessage(error: unknown): string {
   }
   if (error instanceof Error) return error.message;
   return 'Unbekannter Fehler';
+}
+
+/**
+ * Whether withdrawing every amendment of the model ends the problem of an
+ * error thrown by {@link unwrap} ({@link offersWithdrawAll}).
+ */
+export function errorOffersWithdrawAll(error: unknown): boolean {
+  return error instanceof ApiError && offersWithdrawAll(error.problem);
 }
 
 /**

@@ -77,13 +77,22 @@ export const PROBLEM_REASON_TEXTS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The action that withdraws every live amendment of a model at once (route
+ * `withdrawModelAmendments`, which parses nothing): the label of the
+ * open question's action (`OPEN_QUESTION_ACTION_LABELS.withdrawAllAmendments`
+ * in the contracts, which this module of the entry does not load; a test
+ * keeps both the same), of the button next to a refusal it ends
+ * (`WithdrawAllOffer`) and of its confirmation, and what the hints name.
+ */
+export const WITHDRAW_ALL_LABEL = 'Alle Ergänzungen dieses Modells zurücknehmen';
+
+/**
  * The remedy for a parse past a limit depends on what the server was reading
  * (the problem's `step`, `BPMN_REFUSAL_STEPS`): an upload is exported again
  * or split, a stored file a corrected import replaces, and amendments that
  * no longer fit can all be withdrawn at once, which reads nothing.
  */
-const ALL_WITHDRAWN =
-  'Importier eine korrigierte Fassung des Modells, oder nimm alle seine Ergänzungen auf einmal zurück („Alle zurücknehmen“); dafür muss analyzr die Datei nicht lesen.';
+const ALL_WITHDRAWN = `Importier eine korrigierte Fassung des Modells, oder nimm seine Ergänzungen mit „${WITHDRAW_ALL_LABEL}“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.`;
 
 export const PARSE_LIMIT_STEP_TEXTS: Readonly<
   Record<'too-complex' | 'budget-exhausted', Readonly<Record<BpmnRefusalStep, string>>>
@@ -107,6 +116,23 @@ export const PARSE_LIMIT_STEP_TEXTS: Readonly<
 /** The problem's `step` member, where it names one analyzr knows. */
 export function refusalStep(step: unknown): BpmnRefusalStep | undefined {
   return BPMN_REFUSAL_STEPS.find((s) => s === step);
+}
+
+/**
+ * Whether withdrawing every amendment of the model ends a refusal (owner
+ * decision „Knopf beim Fehler“), so the web offers {@link WITHDRAW_ALL_LABEL}
+ * next to it: a 422 `bpmn-invalid` where the server refused to apply the
+ * model's live amendments to its file (`step` `apply-amendments`: an
+ * amendment, a withdrawal that leaves amendments, an import's file), which
+ * that withdrawal does not need. Not `server-busy`: a busy server refuses
+ * nothing for good, its remedy is a later attempt.
+ */
+export function offersWithdrawAll(problem: unknown): boolean {
+  if (typeof problem !== 'object' || problem === null) return false;
+  const { code, reason, step } = problem as Record<string, unknown>;
+  return (
+    code === 'bpmn-invalid' && refusalStep(step) === 'apply-amendments' && reason !== 'server-busy'
+  );
 }
 
 /**

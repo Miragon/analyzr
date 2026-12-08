@@ -14,6 +14,8 @@ import {
   type PendingAmendment,
 } from '@/lib/amendments';
 
+import { WithdrawAllOffer } from './withdraw-confirm';
+
 /**
  * The inline dry run above „Speichern“ (M6 §4.8 c "Web", UX4,
  * UX-SIMPLIFICATION.md §3.4 item 4): while the values settle „Wirkung wird
@@ -21,7 +23,8 @@ import {
  * Aufruf angenommen. Die Agenten beurteilen 15 mögliche Relationen neu, …“),
  * the personal-data check's findings per value, the warning when an agent
  * holds the model's task (its save asks a second time), or why it would not
- * go through (not applicable, changed meanwhile, refused).
+ * go through (not applicable, changed meanwhile, refused; next to a refusal
+ * of the model's amendments „Alle Ergänzungen dieses Modells zurücknehmen“).
  */
 
 /** The pending amendment a result item belongs to (by element and op). */
@@ -50,12 +53,15 @@ function fieldOf(
 
 export function AmendEffect({
   project,
+  model,
   check,
   pending,
   effectId,
   claimedId,
 }: {
   project: string;
+  /** The amended model, for „Alle Ergänzungen dieses Modells zurücknehmen“ at a refusal. */
+  model?: { id: string; key: string } | undefined;
   check: AmendCheck;
   pending: readonly PendingAmendment[];
   /** The effect sentence's id, which „Speichern“ is described by. */
@@ -86,7 +92,8 @@ export function AmendEffect({
         Steht schon so im Modell; nichts zu speichern.
       </p>
     );
-  if (check.phase !== 'ready') return <AmendSaveProblem check={check} pending={pending} />;
+  if (check.phase !== 'ready')
+    return <AmendSaveProblem project={project} model={model} check={check} pending={pending} />;
   const { dry } = check;
   const warnings = dry.items.flatMap((item) => {
     const warning = itemWarning(item);
@@ -140,11 +147,19 @@ export function AmendEffect({
   );
 }
 
-/** Why the dry run or the save refused, changed meanwhile, or failed. */
+/**
+ * Why the dry run or the save refused, changed meanwhile, or failed; where
+ * the server could not apply the model's amendments to its file, with
+ * „Alle Ergänzungen dieses Modells zurücknehmen“ right next to it.
+ */
 export function AmendSaveProblem({
+  project,
+  model,
   check,
   pending,
 }: {
+  project: string;
+  model?: { id: string; key: string } | undefined;
   check: Extract<AmendCheck, { phase: 'refused' | 'conflict' | 'error' }>;
   pending: readonly PendingAmendment[];
 }) {
@@ -184,7 +199,12 @@ export function AmendSaveProblem({
   return (
     <Alert variant="destructive" data-testid="amend-error">
       <AlertTitle>Nicht gespeichert</AlertTitle>
-      <AlertDescription>{check.message}</AlertDescription>
+      <AlertDescription>
+        <p>{check.message}</p>
+        {check.withdrawAll && model ? (
+          <WithdrawAllOffer project={project} modelId={model.id} modelKey={model.key} />
+        ) : null}
+      </AlertDescription>
     </Alert>
   );
 }

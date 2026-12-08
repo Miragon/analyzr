@@ -5,17 +5,26 @@
  * server's detail stay behind „Technische Details“ in toasts and alerts.
  */
 import { PROBLEMS, ProblemCode } from '@analyzr/contracts';
+import { OPEN_QUESTION_ACTION_LABELS } from '@analyzr/contracts/open-question-labels';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { ErrorText } from '../src/components/error-text';
 import { Toaster } from '../src/components/toaster';
-import { ApiError, DEMO_READONLY_MESSAGE, errorDetail, errorMessage } from '../src/lib/api';
+import {
+  ApiError,
+  DEMO_READONLY_MESSAGE,
+  errorDetail,
+  errorMessage,
+  errorOffersWithdrawAll,
+} from '../src/lib/api';
 import {
   PARSE_LIMIT_STEP_TEXTS,
   PROBLEM_REASON_TEXTS,
   PROBLEM_TEXTS,
+  WITHDRAW_ALL_LABEL,
+  offersWithdrawAll,
 } from '../src/lib/problem-texts';
 import { toast } from '../src/lib/toast';
 
@@ -102,7 +111,7 @@ describe('German problem texts', () => {
       'Die gespeicherte Datei dieses Modells lässt sich nicht mehr für Ergänzungen lesen: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
     );
     expect(say('too-complex', 'apply-amendments')).toBe(
-      'Die Ergänzungen dieses Modells lassen sich nicht auf seine Datei anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells, oder nimm alle seine Ergänzungen auf einmal zurück („Alle zurücknehmen“); dafür muss analyzr die Datei nicht lesen.',
+      'Die Ergänzungen dieses Modells lassen sich nicht auf seine Datei anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells, oder nimm seine Ergänzungen mit „Alle Ergänzungen dieses Modells zurücknehmen“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.',
     );
     for (const reason of ['too-complex', 'budget-exhausted'] as const) {
       const texts = PARSE_LIMIT_STEP_TEXTS[reason];
@@ -123,9 +132,50 @@ describe('German problem texts', () => {
         expect(say(reason, step), `${reason} ${step}`).not.toMatch(/später|noch einmal/);
       }
     }
-    expect(say('budget-exhausted', 'apply-amendments')).toMatch(/„Alle zurücknehmen“/);
+    // the remedy by the label of the action the web offers next to it („Knopf beim Fehler“)
+    expect(say('budget-exhausted', 'apply-amendments')).toBe(
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Anwenden der Ergänzungen dieses Modells gibt. Importier eine korrigierte Fassung des Modells, oder nimm seine Ergänzungen mit „Alle Ergänzungen dieses Modells zurücknehmen“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.',
+    );
     // the step picks nothing for another reason
     expect(say('not-xml', 'read-stored')).toBe(PROBLEM_REASON_TEXTS['not-xml']);
+  });
+
+  it('offers „Alle Ergänzungen dieses Modells zurücknehmen“ only where the model’s amendments did not apply (Knopf beim Fehler)', () => {
+    // the label the hints name is the open question's action, which the button repeats
+    expect(WITHDRAW_ALL_LABEL).toBe(OPEN_QUESTION_ACTION_LABELS.withdrawAllAmendments);
+    const p = (reason: string, step?: string) => ({
+      type: 'urn:analyzr:problem:bpmn-invalid',
+      title: 'BPMN invalid',
+      status: 422,
+      code: 'bpmn-invalid',
+      reason,
+      ...(step ? { step } : {}),
+    });
+    for (const reason of ['too-complex', 'budget-exhausted', 'too-many-elements', 'not-xml']) {
+      expect(offersWithdrawAll(p(reason, 'apply-amendments')), reason).toBe(true);
+      expect(errorOffersWithdrawAll(problem('bpmn-invalid', p(reason, 'apply-amendments')))).toBe(
+        true,
+      );
+      // the file itself, or the stored file: withdrawing the amendments does not help
+      for (const step of [undefined, 'read-upload', 'read-stored', 'something-new']) {
+        expect(offersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
+      }
+    }
+    // a busy server refuses nothing for good: later, not the amendments
+    expect(offersWithdrawAll(p('server-busy', 'apply-amendments'))).toBe(false);
+    expect(offersWithdrawAll({ ...p('too-complex', 'apply-amendments'), code: 'internal' })).toBe(
+      false,
+    );
+    expect(offersWithdrawAll(null)).toBe(false);
+    expect(errorOffersWithdrawAll(new Error('Der analyzr-Server ist nicht erreichbar.'))).toBe(
+      false,
+    );
+    // every step text that names the action names it by its label
+    for (const reason of ['too-complex', 'budget-exhausted'] as const) {
+      expect(PARSE_LIMIT_STEP_TEXTS[reason]['apply-amendments']).toContain(
+        `„${WITHDRAW_ALL_LABEL}“`,
+      );
+    }
   });
 
   it('keeps the plan’s sentences for 409 and 412 and the demo’s refusal', () => {

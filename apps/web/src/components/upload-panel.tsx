@@ -22,7 +22,16 @@ import {
   TriangleAlertIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { useId, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import {
+  Suspense,
+  lazy,
+  useId,
+  useRef,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 
 import { AgentStart } from '@/components/agent-start';
 import { ToneBadge } from '@/components/badges';
@@ -44,6 +53,7 @@ import {
 } from '@/components/ui/table';
 import { api, errorDetail, errorMessage, unwrap } from '@/lib/api';
 import type { Tone } from '@/lib/labels';
+import { offersWithdrawAll } from '@/lib/problem-texts';
 import { importWarningText } from '@/lib/provenance';
 import { useProjectPermissions } from '@/lib/permissions';
 import {
@@ -101,6 +111,17 @@ import {
   type LoadedManifest,
   type ManifestRead,
 } from '@/lib/upload-manifest';
+
+/**
+ * „Alle Ergänzungen dieses Modells zurücknehmen“ next to a file whose model's
+ * amendments did not apply to it: with the amendments' module, loaded only
+ * for such a file (the bundle guard, decision 21).
+ */
+const WithdrawAllOffer = lazy(() =>
+  import('@/components/amendments/withdraw-confirm').then((m) => ({
+    default: m.WithdrawAllOffer,
+  })),
+);
 
 const OUTCOMES: Record<
   ImportFileOutcome['outcome'],
@@ -305,8 +326,13 @@ function WarningsDisclosure({
   );
 }
 
-/** Why a file failed, in German, the server's words behind „Technische Details“. */
-function FailedText({ outcome }: { outcome: RowOutcome }) {
+/**
+ * Why a file failed, in German, the server's words behind „Technische
+ * Details“; where its model's amendments did not apply to it, „Alle
+ * Ergänzungen dieses Modells zurücknehmen“ right next to it (the model by
+ * the file's key).
+ */
+function FailedText({ project, outcome }: { project: string; outcome: RowOutcome }) {
   if (!outcome.problem) return null;
   // A file of a batch that failed as a whole: the German sentence is the problem's title.
   if (outcome.technical !== undefined)
@@ -322,6 +348,15 @@ function FailedText({ outcome }: { outcome: RowOutcome }) {
         {fileProblemText(outcome.problem)}
       </span>
       <TechnicalDetails detail={problemDetail(outcome.problem)} />
+      {outcome.modelKey && offersWithdrawAll(outcome.problem) ? (
+        <Suspense fallback={null}>
+          <WithdrawAllOffer
+            project={project}
+            modelKey={outcome.modelKey}
+            after="Importier die Datei jetzt erneut."
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }
@@ -1015,7 +1050,7 @@ export function UploadPanel({
                           </ToneBadge>
                         </TableCell>
                         <TableCell className="align-top whitespace-normal text-muted-foreground">
-                          <FailedText outcome={o} />
+                          <FailedText project={project} outcome={o} />
                           {amendmentCountsText(o.amendments) ? (
                             <span
                               className={cn(
