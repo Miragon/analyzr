@@ -206,9 +206,11 @@ describe('foldedName and inTranscripts', () => {
       ['inspect', [long]],
       ['analyzr-spec', ['validate', long]],
     ] as const) {
-      // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode)
+      // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode; a
+      // run killed after 20 s reports its wall time)
       const r = await timedNode([path.join(PACKAGE_ROOT, 'src/cli', `${entry}.ts`), ...args], {
         cwd: PACKAGE_ROOT,
+        kill: 20_000,
       });
       expect(r.ms, entry).toBeLessThan(10_000);
       expect(r.code, entry).not.toBe(0);

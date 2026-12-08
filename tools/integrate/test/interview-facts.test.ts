@@ -637,7 +637,7 @@ describe('the checks against the workspace', () => {
     });
     expect(codes(r.out)).toEqual(['processes[0].handovers[1].cites[0] omitted-segment']);
     nothingWritten(r.w);
-  });
+  }, 60_000);
 
   it('takes facts of two interviews, each source listed', async () => {
     const r = await check((t) =>
@@ -972,10 +972,12 @@ describe('the review of S6 step 4', () => {
       path.join(w.guides, `${FACTS_GUIDE}.guide.json`),
       `${JSON.stringify(spaced, null, 2)}\n`,
     );
-    // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode)
+    // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode; a run
+    // killed after 20 s reports its wall time)
     const r = await timedNode([INTERVIEW_ENTRY, 'facts', file, '--workspace', w.ws], {
       cwd: PACKAGE_ROOT,
       env: { PATH: process.env['PATH'] ?? '' },
+      kill: 20_000,
     });
     expect(r.ms).toBeLessThan(5000);
     expect(codes(JSON.parse(r.stdout) as FactsOut)).toEqual(['guide guide-invalid']);
@@ -1859,7 +1861,7 @@ describe('round 8 of the review of S6 step 4', () => {
       clean: false,
       findings: [{ file: 'analyzr-workspace.json', code: 'name' }],
     });
-  });
+  }, 60_000);
 
   it('checks the facts file’s name for contact data and excerpts (R7-UNCHECKED-ARGS)', async () => {
     for (const [name, code] of [

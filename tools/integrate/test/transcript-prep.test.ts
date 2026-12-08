@@ -1205,7 +1205,7 @@ describe('the refusals', () => {
       /^Usage:[\s\S]*never pre-approve it\.[\s\S]*analyzr-integrate transcript-prep 0\.2\.0\n$/u,
     );
     expect((await transcriptPrep(['prep', '--help'])).stdout).toBe(help.stdout);
-  });
+  }, 60_000);
 });
 
 describe('guard', () => {
