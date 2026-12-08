@@ -2,7 +2,14 @@ import { createAnalyzrClient } from '@analyzr/client';
 import type { ApiProblem } from '@analyzr/client';
 
 import { PROBLEM_TYPE_BASE } from './limits';
-import { PROBLEM_TEXTS, offersWithdrawAll, problemText } from './problem-texts';
+import {
+  PROBLEM_TEXTS,
+  WITHDRAW_ALL_INSTEAD,
+  offersWithdrawAll,
+  problemText,
+  refusalStep,
+  withdrawalOffersWithdrawAll,
+} from './problem-texts';
 
 /**
  * REST client of the web UI (CONCEPT §6, local mode).
@@ -180,10 +187,28 @@ export function errorMessage(error: unknown): string {
 
 /**
  * Whether withdrawing every amendment of the model ends the problem of an
- * error thrown by {@link unwrap} ({@link offersWithdrawAll}).
+ * error thrown by {@link unwrap} ({@link offersWithdrawAll}; for a refusal
+ * of one amendment's withdrawal, `withdrawal`, {@link withdrawalOffersWithdrawAll}).
  */
-export function errorOffersWithdrawAll(error: unknown): boolean {
-  return error instanceof ApiError && offersWithdrawAll(error.problem);
+export function errorOffersWithdrawAll(
+  error: unknown,
+  { withdrawal = false }: { withdrawal?: boolean } = {},
+): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return withdrawal ? withdrawalOffersWithdrawAll(error.problem) : offersWithdrawAll(error.problem);
+}
+
+/**
+ * What a refusal of one amendment's withdrawal adds to its sentence where
+ * withdrawing all of the model's amendments ends it but the step's text
+ * does not say so (`read-stored`, {@link WITHDRAW_ALL_INSTEAD}).
+ */
+export function withdrawalRemedy(error: unknown): string | undefined {
+  return errorOffersWithdrawAll(error, { withdrawal: true }) &&
+    error instanceof ApiError &&
+    refusalStep(error.problem['step']) === 'read-stored'
+    ? WITHDRAW_ALL_INSTEAD
+    : undefined;
 }
 
 /**

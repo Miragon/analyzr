@@ -90,9 +90,20 @@ export const WITHDRAW_ALL_LABEL = 'Alle Ergänzungen dieses Modells zurücknehme
  * The remedy for a parse past a limit depends on what the server was reading
  * (the problem's `step`, `BPMN_REFUSAL_STEPS`): an upload is exported again
  * or split, a stored file a corrected import replaces, and amendments that
- * no longer fit can all be withdrawn at once, which reads nothing.
+ * no longer fit can all be withdrawn at once, which reads nothing. A
+ * request's budget is spent by many files at once, never by one (the
+ * server's limits of one file are far below it): less at once is its
+ * remedy at every step.
  */
 const ALL_WITHDRAWN = `Importier eine korrigierte Fassung des Modells, oder nimm seine Ergänzungen mit „${WITHDRAW_ALL_LABEL}“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.`;
+
+/**
+ * What a refusal of one amendment's withdrawal at `read-stored` adds where
+ * {@link withdrawalOffersWithdrawAll}: the stored file was read for the
+ * amendments that stay, which withdrawing all of them at once does not
+ * need; the step's own text names a corrected import only.
+ */
+export const WITHDRAW_ALL_INSTEAD = `Oder nimm alle Ergänzungen dieses Modells mit „${WITHDRAW_ALL_LABEL}“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.`;
 
 export const PARSE_LIMIT_STEP_TEXTS: Readonly<
   Record<'too-complex' | 'budget-exhausted', Readonly<Record<BpmnRefusalStep, string>>>
@@ -108,8 +119,9 @@ export const PARSE_LIMIT_STEP_TEXTS: Readonly<
     'read-upload':
       'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Verteil die Dateien auf mehrere Importe.',
     'read-stored':
-      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen der gespeicherten Datei dieses Modells gibt. Importier eine korrigierte Fassung des Modells.',
-    'apply-amendments': `Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Anwenden der Ergänzungen dieses Modells gibt. ${ALL_WITHDRAWN}`,
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt, bevor die gespeicherte Datei dieses Modells gelesen war. Verteil die Arbeit auf mehrere Anfragen.',
+    'apply-amendments':
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt, bevor die Ergänzungen dieses Modells angewendet waren. Verteil die Arbeit auf mehrere Anfragen, etwa die Dateien auf mehrere Importe.',
   },
 };
 
@@ -124,14 +136,37 @@ export function refusalStep(step: unknown): BpmnRefusalStep | undefined {
  * next to it: a 422 `bpmn-invalid` where the server refused to apply the
  * model's live amendments to its file (`step` `apply-amendments`: an
  * amendment, a withdrawal that leaves amendments, an import's file), which
- * that withdrawal does not need. Not `server-busy`: a busy server refuses
- * nothing for good, its remedy is a later attempt.
+ * that withdrawal does not need. Not `server-busy` (a busy server refuses
+ * nothing for good, its remedy is a later attempt) nor `budget-exhausted`
+ * (a request's budget is spent by many files at once, never by one: fewer
+ * files in one import end it).
  */
 export function offersWithdrawAll(problem: unknown): boolean {
+  return refusalWithdrawingAllEnds(problem, ['apply-amendments']);
+}
+
+/**
+ * {@link offersWithdrawAll} for a refusal of one amendment's withdrawal or
+ * its dry run: at `read-stored` too, where the server read the stored file
+ * for the amendments that stay, which withdrawing all of them at once does
+ * not need either (it reads the file only where the model's stored facts
+ * are of an earlier facts version, which is rare). Not in the amendment
+ * form: an amendment needs the stored file read whatever is withdrawn.
+ */
+export function withdrawalOffersWithdrawAll(problem: unknown): boolean {
+  return refusalWithdrawingAllEnds(problem, ['apply-amendments', 'read-stored']);
+}
+
+function refusalWithdrawingAllEnds(problem: unknown, steps: readonly BpmnRefusalStep[]): boolean {
   if (typeof problem !== 'object' || problem === null) return false;
   const { code, reason, step } = problem as Record<string, unknown>;
+  const known = refusalStep(step);
   return (
-    code === 'bpmn-invalid' && refusalStep(step) === 'apply-amendments' && reason !== 'server-busy'
+    code === 'bpmn-invalid' &&
+    known !== undefined &&
+    steps.includes(known) &&
+    reason !== 'server-busy' &&
+    reason !== 'budget-exhausted'
   );
 }
 

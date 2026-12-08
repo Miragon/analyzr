@@ -18,7 +18,7 @@ import {
   withdrawnAllToast,
   type WithdrawTarget,
 } from '@/lib/amendments';
-import { errorOffersWithdrawAll } from '@/lib/api';
+import { errorOffersWithdrawAll, withdrawalRemedy } from '@/lib/api';
 import { useProjectPermissions } from '@/lib/permissions';
 import { WITHDRAW_ALL_LABEL } from '@/lib/problem-texts';
 import { modelsQuery } from '@/lib/queries';
@@ -33,7 +33,8 @@ import { toast } from '@/lib/toast';
  * run read, so an amendment recorded meanwhile is never withdrawn unseen; a
  * 412 offers to check again. Escape or „Abbrechen“ closes it. Where the
  * server refuses one amendment's withdrawal because the model's other
- * amendments no longer apply to its file, {@link WithdrawAllOffer} stands
+ * amendments no longer apply to its file, or their reading of it is
+ * refused (`withdrawalOffersWithdrawAll`), {@link WithdrawAllOffer} stands
  * next to the refusal.
  */
 export function WithdrawConfirm({
@@ -115,16 +116,22 @@ export function WithdrawConfirm({
 
   const live = dry.data?.amendments.filter((a) => a.withdrawal === null).length ?? 0;
   const claimed = dry.data?.cost?.taskClaimed === true;
-  // One amendment's withdrawal applies the others again; all of them at once parses nothing.
-  const offer = (error: unknown) =>
-    model && 'amendment' in target && errorOffersWithdrawAll(error) ? (
-      <WithdrawAllOffer
-        project={project}
-        modelId={model.id}
-        modelKey={model.key}
-        onDone={onAllWithdrawn ?? onCancel}
-      />
-    ) : null;
+  // One amendment's withdrawal reads the file for the others and applies them again; all of
+  // them at once reads nothing.
+  const refusal = (error: unknown) =>
+    model && 'amendment' in target && errorOffersWithdrawAll(error, { withdrawal: true }) ? (
+      <>
+        <ErrorText error={error} more={withdrawalRemedy(error)} />
+        <WithdrawAllOffer
+          project={project}
+          modelId={model.id}
+          modelKey={model.key}
+          onDone={onAllWithdrawn ?? onCancel}
+        />
+      </>
+    ) : (
+      <ErrorText error={error} />
+    );
   return (
     <div
       ref={panel}
@@ -138,10 +145,7 @@ export function WithdrawConfirm({
       ) : dry.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Nicht geprüft</AlertTitle>
-          <AlertDescription>
-            <ErrorText error={dry.error} />
-            {offer(dry.error)}
-          </AlertDescription>
+          <AlertDescription>{refusal(dry.error)}</AlertDescription>
         </Alert>
       ) : (
         <>
@@ -173,10 +177,7 @@ export function WithdrawConfirm({
       ) : withdraw.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Nicht zurückgenommen</AlertTitle>
-          <AlertDescription>
-            <ErrorText error={withdraw.error} />
-            {offer(withdraw.error)}
-          </AlertDescription>
+          <AlertDescription>{refusal(withdraw.error)}</AlertDescription>
         </Alert>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
@@ -206,7 +207,8 @@ export function WithdrawConfirm({
  * „Alle Ergänzungen dieses Modells zurücknehmen“ right next to a refusal it
  * ends (owner decision „Knopf beim Fehler“, `offersWithdrawAll`: the server
  * could not apply the model's amendments to its file at an amendment, a
- * withdrawal or an import): the button opens {@link WithdrawConfirm} for
+ * withdrawal or an import, or read it for the amendments a withdrawal
+ * leaves): the button opens {@link WithdrawConfirm} for
  * every amendment of the model, with the dry run's effect and `If-Match`
  * like the open question's action. Humans only, with `review` and `write`
  * (the route's rules): nothing for a viewer, on the read-only demo or while

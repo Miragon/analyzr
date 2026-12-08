@@ -1247,15 +1247,20 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ at a file whose m
         files: [
           // the model's amendments did not apply to the file: withdrawing them all ends it
           failed('a/order.bpmn', 'too-complex', 'apply-amendments'),
-          // the file itself, a busy server, a model this project does not have: no offer
+          // the file itself, a busy server, the request's budget (fewer files at once end it), a
+          // model this project does not have: no offer
           failed('b.bpmn', 'too-complex', 'read-upload'),
           failed('c.bpmn', 'server-busy', 'apply-amendments'),
+          failed('d.bpmn', 'budget-exhausted', 'apply-amendments'),
           failed('x/gone.bpmn', 'too-complex', 'apply-amendments'),
         ],
       }),
     'GET /api/v1/projects/demo': () => json(project(role)),
     'GET /api/v1/projects/demo/models': () =>
-      json({ items: [ORDER, model({ key: 'b' }), model({ key: 'c' })], nextCursor: null }),
+      json({
+        items: [ORDER, model({ key: 'b' }), model({ key: 'c' }), model({ key: 'd' })],
+        nextCursor: null,
+      }),
     [`POST ${WITHDRAWAL}`]: (call: Call) =>
       call.search.includes('dryRun=true')
         ? json({
@@ -1283,13 +1288,14 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ at a file whose m
           withRelativePath('order.bpmn', 'models/a/order.bpmn'),
           withRelativePath('b.bpmn', 'models/b.bpmn'),
           withRelativePath('c.bpmn', 'models/c.bpmn'),
+          withRelativePath('d.bpmn', 'models/d.bpmn'),
           withRelativePath('gone.bpmn', 'models/x/gone.bpmn'),
         ],
       },
     });
   const rows = async () => {
     const table = await screen.findByRole('table', { name: 'Import je Datei' });
-    await waitFor(() => expect(within(table).getAllByTestId('import-outcome')).toHaveLength(4));
+    await waitFor(() => expect(within(table).getAllByTestId('import-outcome')).toHaveLength(5));
     return within(table).getAllByTestId('import-outcome');
   };
 
@@ -1305,6 +1311,10 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ at a file whose m
     const offer = await within(order!).findByTestId('withdraw-all-offer-button');
     expect(offer.textContent).toBe('Alle Ergänzungen dieses Modells zurücknehmen …');
     for (const row of others) expect(within(row).queryByTestId('withdraw-all-offer')).toBeNull();
+    // the request's budget: fewer files at once, not the amendments
+    expect(within(others[2]!).getByTestId('import-problem').textContent).toBe(
+      'Dieser Import hat die Rechenzeit aufgebraucht, die analyzr einer Anfrage zum Lesen von BPMN gibt. Importier die übrigen Dateien in einem weiteren Import.',
+    );
     const posts = () => calls.filter((c) => c.method === 'POST' && c.path === WITHDRAWAL);
     expect(posts()).toHaveLength(0);
     fireEvent.click(offer);
@@ -1339,7 +1349,7 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ at a file whose m
     drop();
     const [order] = await rows();
     await waitFor(() =>
-      expect(queryClient.getQueryData<unknown[]>(keys.models('demo'))).toHaveLength(3),
+      expect(queryClient.getQueryData<unknown[]>(keys.models('demo'))).toHaveLength(4),
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(within(order!).getByTestId('import-problem').textContent).toContain(

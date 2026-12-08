@@ -18,13 +18,16 @@ import {
   errorDetail,
   errorMessage,
   errorOffersWithdrawAll,
+  withdrawalRemedy,
 } from '../src/lib/api';
 import {
   PARSE_LIMIT_STEP_TEXTS,
   PROBLEM_REASON_TEXTS,
   PROBLEM_TEXTS,
+  WITHDRAW_ALL_INSTEAD,
   WITHDRAW_ALL_LABEL,
   offersWithdrawAll,
+  withdrawalOffersWithdrawAll,
 } from '../src/lib/problem-texts';
 import { toast } from '../src/lib/toast';
 
@@ -132,10 +135,15 @@ describe('German problem texts', () => {
         expect(say(reason, step), `${reason} ${step}`).not.toMatch(/später|noch einmal/);
       }
     }
-    // the remedy by the label of the action the web offers next to it („Knopf beim Fehler“)
+    // a request's budget is spent by many files at once, never by one: less at once, at every
+    // step, neither a corrected import nor withdrawing the amendments
     expect(say('budget-exhausted', 'apply-amendments')).toBe(
-      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Anwenden der Ergänzungen dieses Modells gibt. Importier eine korrigierte Fassung des Modells, oder nimm seine Ergänzungen mit „Alle Ergänzungen dieses Modells zurücknehmen“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.',
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt, bevor die Ergänzungen dieses Modells angewendet waren. Verteil die Arbeit auf mehrere Anfragen, etwa die Dateien auf mehrere Importe.',
     );
+    for (const text of Object.values(PARSE_LIMIT_STEP_TEXTS['budget-exhausted'])) {
+      expect(text).toMatch(/Verteil die (Arbeit|Dateien) auf mehrere/);
+      expect(text).not.toMatch(/Ergänzungen dieses Modells zurücknehmen|korrigierte Fassung/);
+    }
     // the step picks nothing for another reason
     expect(say('not-xml', 'read-stored')).toBe(PROBLEM_REASON_TEXTS['not-xml']);
   });
@@ -151,7 +159,7 @@ describe('German problem texts', () => {
       reason,
       ...(step ? { step } : {}),
     });
-    for (const reason of ['too-complex', 'budget-exhausted', 'too-many-elements', 'not-xml']) {
+    for (const reason of ['too-complex', 'too-many-elements', 'not-xml']) {
       expect(offersWithdrawAll(p(reason, 'apply-amendments')), reason).toBe(true);
       expect(errorOffersWithdrawAll(problem('bpmn-invalid', p(reason, 'apply-amendments')))).toBe(
         true,
@@ -160,9 +168,29 @@ describe('German problem texts', () => {
       for (const step of [undefined, 'read-upload', 'read-stored', 'something-new']) {
         expect(offersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
       }
+      // one amendment's withdrawal read the stored file for the others: withdrawing all of
+      // them at once does not read it, so there it helps (the withdrawal's own text names it)
+      for (const step of ['apply-amendments', 'read-stored']) {
+        expect(withdrawalOffersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(true);
+        const error = problem('bpmn-invalid', p(reason, step));
+        expect(errorOffersWithdrawAll(error, { withdrawal: true }), `${reason} ${step}`).toBe(true);
+        expect(withdrawalRemedy(error), `${reason} ${step}`).toBe(
+          step === 'read-stored' ? WITHDRAW_ALL_INSTEAD : undefined,
+        );
+      }
+      for (const step of [undefined, 'read-upload', 'something-new']) {
+        expect(withdrawalOffersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
+      }
     }
-    // a busy server refuses nothing for good: later, not the amendments
-    expect(offersWithdrawAll(p('server-busy', 'apply-amendments'))).toBe(false);
+    // a busy server refuses nothing for good: later, not the amendments; a request's budget is
+    // spent by many files at once, never by one: fewer files in one import
+    for (const reason of ['server-busy', 'budget-exhausted']) {
+      for (const step of ['apply-amendments', 'read-stored']) {
+        expect(offersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
+        expect(withdrawalOffersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
+        expect(withdrawalRemedy(problem('bpmn-invalid', p(reason, step)))).toBeUndefined();
+      }
+    }
     expect(offersWithdrawAll({ ...p('too-complex', 'apply-amendments'), code: 'internal' })).toBe(
       false,
     );
@@ -170,12 +198,12 @@ describe('German problem texts', () => {
     expect(errorOffersWithdrawAll(new Error('Der analyzr-Server ist nicht erreichbar.'))).toBe(
       false,
     );
-    // every step text that names the action names it by its label
-    for (const reason of ['too-complex', 'budget-exhausted'] as const) {
-      expect(PARSE_LIMIT_STEP_TEXTS[reason]['apply-amendments']).toContain(
-        `„${WITHDRAW_ALL_LABEL}“`,
-      );
-    }
+    // every text that names the action names it by its label
+    for (const text of [
+      PARSE_LIMIT_STEP_TEXTS['too-complex']['apply-amendments'],
+      WITHDRAW_ALL_INSTEAD,
+    ])
+      expect(text).toContain(`„${WITHDRAW_ALL_LABEL}“`);
   });
 
   it('keeps the plan’s sentences for 409 and 412 and the demo’s refusal', () => {

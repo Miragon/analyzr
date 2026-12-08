@@ -1335,7 +1335,7 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal
       list,
       routes: {
         [`POST ${M}/amendments`]: amendRoute(list, {
-          dry: () => parseRefusal('budget-exhausted', 'apply-amendments'),
+          dry: () => parseRefusal('too-complex', 'apply-amendments'),
         }),
       },
     });
@@ -1375,7 +1375,9 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal
     for (const [reason, step] of [
       // a busy server: later, not the amendments
       ['server-busy', 'apply-amendments'],
-      // the stored file itself: a corrected import
+      // a request's budget, which one model's amendments cannot spend: less at once
+      ['budget-exhausted', 'apply-amendments'],
+      // the stored file itself, which an amendment needs whatever is withdrawn: a corrected import
       ['too-complex', 'read-stored'],
     ] as const) {
       const list = fixtures();
@@ -1509,7 +1511,7 @@ describe('the model view’s „Ergänzen“, badge and downloads (M6 S5c-2)', (
         ...routes({ n: 0 }),
         // the remaining amendment does not apply any more: the dry run of this one is refused
         [`POST ${PROJECT}/amendments/mam_01LIVE/withdrawal`]: () =>
-          parseRefusal('budget-exhausted', 'apply-amendments'),
+          parseRefusal('too-complex', 'apply-amendments'),
         [`POST ${M}/amendments/withdrawal`]: withdrawAllRoute(state),
       },
     });
@@ -1549,6 +1551,41 @@ describe('the model view’s „Ergänzen“, badge and downloads (M6 S5c-2)', (
     // the one amendment's confirmation closes with it, the focus moves to the heading
     await waitFor(() => expect(within(item!).queryByTestId('withdraw-confirm')).toBeNull());
     await waitFor(() => expect(document.activeElement?.id).toBe('model-amend'));
+  });
+
+  it('offers it where one’s withdrawal is refused reading the file for the others, and says why', async () => {
+    for (const [reason, offered] of [
+      ['too-complex', true],
+      ['too-many-elements', true],
+      // later, or less at once: withdrawing the amendments does not end these
+      ['server-busy', false],
+      ['budget-exhausted', false],
+    ] as const) {
+      const { user } = setup('/projects/demo/models/a/order?element=Call_1', {
+        routes: {
+          ...routes({ n: 0 }),
+          [`POST ${PROJECT}/amendments/mam_01LIVE/withdrawal`]: () =>
+            parseRefusal(reason, 'read-stored'),
+          [`POST ${M}/amendments/withdrawal`]: withdrawAllRoute({ head: 3 }),
+        },
+      });
+      const section = await screen.findByTestId('amend-section');
+      const [item] = await within(section).findAllByTestId('amend-history-item');
+      await user.click(within(item!).getByTestId('amend-withdraw'));
+      const alert = (await within(item!).findByText('Nicht geprüft', {}, { timeout: 4_000 }))
+        .parentElement!;
+      if (offered) {
+        await within(item!).findByTestId('withdraw-all-offer-button');
+        // the step's sentence names a corrected import; here withdrawing all ends it too
+        expect(alert.textContent, reason).toContain(
+          ' Oder nimm alle Ergänzungen dieses Modells mit „Alle Ergänzungen dieses Modells zurücknehmen“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.',
+        );
+      } else {
+        expect(within(item!).queryByTestId('withdraw-all-offer'), reason).toBeNull();
+        expect(alert.textContent, reason).not.toContain('Alle Ergänzungen dieses Modells');
+      }
+      cleanup();
+    }
   });
 
   it('shows the badge naming the uploaded revision and downloads the original', async () => {

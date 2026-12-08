@@ -15,11 +15,18 @@ export function TechnicalDetails({ detail }: { detail: string | undefined }) {
   );
 }
 
-/** A failure in German, its technical detail behind a disclosure (alerts, inline errors). */
-export function ErrorText({ error }: { error: unknown }) {
+/**
+ * A failure in German, its technical detail behind a disclosure (alerts,
+ * inline errors); `more` goes on the sentence where the place knows more
+ * of the remedy.
+ */
+export function ErrorText({ error, more }: { error: unknown; more?: string | undefined }) {
   return (
     <>
-      <p>{errorMessage(error)}</p>
+      <p>
+        {errorMessage(error)}
+        {more ? ` ${more}` : ''}
+      </p>
       <TechnicalDetails detail={errorDetail(error)} />
     </>
   );
