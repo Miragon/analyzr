@@ -234,14 +234,17 @@ describe('bounded text forms (owner decision 36)', () => {
     }
   });
 
-  it('read the first 12 content words and the first 64 code units of them', () => {
+  it('read the first 12 content words, cut together after 64 code units', () => {
     const many = Array.from({ length: 30 }, (_, i) => `wort${String.fromCharCode(97 + (i % 26))}`);
     const form = textForm(many.join(' '));
-    expect(form.concepts).toEqual([...new Set(many.slice(0, MAX_SCORED_WORDS))].sort());
-    expect(form.words).toBe(many.slice(0, MAX_SCORED_WORDS).join(' ').slice(0, MAX_SCORED_LENGTH));
+    const scored = many.slice(0, MAX_SCORED_WORDS).join(' ').slice(0, MAX_SCORED_LENGTH);
+    expect(form.words).toBe(scored);
+    // Concepts too come from the cut text: the eleventh word counts with its first part.
+    expect(form.concepts).toEqual([...new Set(scored.split(' '))].sort());
+    expect(form.concepts).toContain('wort');
     const long = textForm('a'.repeat(1000));
     expect(long.words).toBe('a'.repeat(MAX_SCORED_LENGTH));
-    expect(long.concepts).toEqual(['a'.repeat(1000)]);
+    expect(long.concepts).toEqual(['a'.repeat(MAX_SCORED_LENGTH)]);
     // A key of 1,000 characters: at most 12 concepts and 64 code units, whatever the text.
     const r = random(3);
     for (let i = 0; i < 50; i++) {

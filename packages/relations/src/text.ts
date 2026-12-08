@@ -189,14 +189,15 @@ export function contentWords(raw: string): string[] {
 
 /**
  * Content words of a text that candidate scoring reads (owner decision 36):
- * the first 12, for the concepts and the Levenshtein input. The texts of
- * `nordwind-handel` have at most 5; every corpus landscape lies within.
+ * the first 12. The texts of `nordwind-handel` have at most 5; every corpus
+ * landscape lies within.
  */
 export const MAX_SCORED_WORDS = 12;
 /**
- * UTF-16 code units of the Levenshtein input (owner decision 36): the scored
- * words joined by spaces, cut after 64. The longest in `nordwind-handel` is
- * 37; every corpus landscape lies within.
+ * UTF-16 code units that candidate scoring reads of a text (owner decision
+ * 36): its scored words joined by spaces, cut after 64, are both the
+ * Levenshtein input and the words whose concepts are compared. The longest
+ * in `nordwind-handel` is 37; every corpus landscape lies within.
  */
 export const MAX_SCORED_LENGTH = 64;
 
@@ -205,7 +206,7 @@ export interface TextForm {
   /**
    * The first {@link MAX_SCORED_WORDS} content words in order, joined by
    * spaces and cut after {@link MAX_SCORED_LENGTH} code units (the
-   * Levenshtein input).
+   * Levenshtein input; a word the cut divides counts with its first part).
    */
   readonly words: string;
   /** Distinct concepts of those words, sorted (the Jaccard input). */
@@ -214,17 +215,25 @@ export interface TextForm {
 
 /**
  * A text prepared for comparison, bounded so that comparing two forms costs
- * at most `MAX_SCORED_WORDS²` concept comparisons and a Levenshtein distance
- * over at most `MAX_SCORED_LENGTH` code units each. Within both bounds the
- * form is the whole text's (all content words, joined).
+ * a Levenshtein distance over at most `MAX_SCORED_LENGTH` code units each and
+ * at most `MAX_SCORED_WORDS²` concept comparisons, which read at most
+ * `MAX_SCORED_WORDS · MAX_SCORED_LENGTH` code units together. Within both
+ * bounds the form is the whole text's (all content words, joined).
  */
 export function textForm(raw: string): TextForm {
   const all = contentWords(raw);
-  const words = all.length > MAX_SCORED_WORDS ? all.slice(0, MAX_SCORED_WORDS) : all;
-  const joined = words.join(' ');
+  const joined = (all.length > MAX_SCORED_WORDS ? all.slice(0, MAX_SCORED_WORDS) : all).join(' ');
+  const words = joined.length > MAX_SCORED_LENGTH ? joined.slice(0, MAX_SCORED_LENGTH) : joined;
   return {
-    words: joined.length > MAX_SCORED_LENGTH ? joined.slice(0, MAX_SCORED_LENGTH) : joined,
-    concepts: [...new Set(words.map(conceptOf))].sort(),
+    words,
+    concepts: [
+      ...new Set(
+        words
+          .split(' ')
+          .filter((w) => w !== '')
+          .map(conceptOf),
+      ),
+    ].sort(),
   };
 }
 

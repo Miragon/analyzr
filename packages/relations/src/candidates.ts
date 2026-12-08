@@ -25,7 +25,6 @@ import { nameKey, rulesFromIndex } from './rules.ts';
 import {
   bestSimilarity,
   conceptBucket,
-  conceptsMatch,
   hasLexicalEvidence,
   textForm,
   type Similarity,
@@ -121,8 +120,8 @@ export interface CandidateIndex {
   readonly fixed: ReadonlyMap<string, { basis: CandidateBasis; score: number }>;
   /** Text forms by endpoint (of {@link index}); they depend on the index only. */
   readonly forms: Map<Endpoint, readonly TextForm[]>;
-  /** Concepts by bucket ({@link conceptBucket}) per endpoint, filled as needed. */
-  readonly buckets: Map<Endpoint, ReadonlyMap<string, readonly string[]>>;
+  /** The concept buckets ({@link conceptBucket}) per endpoint, filled as needed. */
+  readonly buckets: Map<Endpoint, ReadonlySet<string>>;
   /** {@link nameKey} of each endpoint's key, filled as needed (the `keyEqual` signal). */
   readonly nameKeys: Map<Endpoint, string>;
   /** Per relation type, the endpoints the perspectives rank as partners; built when first needed. */
@@ -179,7 +178,7 @@ export function indexCandidates(projectFacts: ProjectFacts): CandidateIndex {
 interface Context {
   readonly index: LandscapeIndex;
   readonly forms: Map<Endpoint, readonly TextForm[]>;
-  readonly buckets: Map<Endpoint, ReadonlyMap<string, readonly string[]>>;
+  readonly buckets: Map<Endpoint, ReadonlySet<string>>;
   readonly nameKeys: Map<Endpoint, string>;
   readonly partners: Map<LinkType, TypePartners>;
   /** Pairs fixed by the rule tier, with their basis and score. */
@@ -214,20 +213,11 @@ function nameKeyOf(ctx: Context, e: Endpoint): string {
   return key;
 }
 
-/** An endpoint's concepts by bucket ({@link conceptBucket}), over all its texts. */
-function bucketsOf(ctx: Context, e: Endpoint): ReadonlyMap<string, readonly string[]> {
+/** An endpoint's concept buckets ({@link conceptBucket}), over all its texts, in order met. */
+function bucketsOf(ctx: Context, e: Endpoint): ReadonlySet<string> {
   let buckets = ctx.buckets.get(e);
   if (buckets === undefined) {
-    const made = new Map<string, string[]>();
-    for (const form of formsOf(ctx, e)) {
-      for (const concept of form.concepts) {
-        const bucket = conceptBucket(concept);
-        const list = made.get(bucket);
-        if (list === undefined) made.set(bucket, [concept]);
-        else if (!list.includes(concept)) list.push(concept);
-      }
-    }
-    buckets = made;
+    buckets = new Set(formsOf(ctx, e).flatMap((form) => form.concepts.map(conceptBucket)));
     ctx.buckets.set(e, buckets);
   }
   return buckets;
@@ -304,7 +294,7 @@ function postingsOf(ctx: Context, side: PartnerSide): ReadonlyMap<string, readon
   if (side.postings !== undefined) return side.postings;
   const postings = new Map<string, Endpoint[]>();
   for (const e of side.all) {
-    for (const bucket of bucketsOf(ctx, e).keys()) {
+    for (const bucket of bucketsOf(ctx, e)) {
       const list = postings.get(bucket);
       if (list === undefined) postings.set(bucket, [e]);
       else list.push(e);
@@ -318,12 +308,13 @@ function postingsOf(ctx: Context, side: PartnerSide): ReadonlyMap<string, readon
  * The partners one endpoint is ranked against (owner decision 36). With at
  * most {@link CandidateOptions.partnersPerEndpoint} compatible partners: all
  * of them, as before the bound. With more: its rule-tier partners, and at
- * most the bound of the partners that share a concept with it (a concept of
- * one of its texts {@link conceptsMatch} one of the partner's, so the Jaccard
- * signal of that pair of texts is above zero), found through the inverted
- * index. It visits its concept buckets from the rarest, each bucket's
- * endpoints by ref, at most {@link INDEX_ENTRIES_PER_PARTNER} entries per
- * partner the bound admits, and keeps the partners sharing the most of its
+ * most the bound of the partners that share a concept bucket with it, found
+ * through the inverted index ({@link conceptBucket}: a concept that
+ * `conceptsMatch` one of the partner's shares its bucket, so every
+ * partner with a Jaccard signal above zero is among them, and a few without).
+ * It visits its buckets from the rarest, each bucket's endpoints by ref, at
+ * most {@link INDEX_ENTRIES_PER_PARTNER} entries per partner the bound admits,
+ * each in constant time, and keeps the partners sharing the most of its
  * buckets, then those met first.
  */
 function partnersOf(ctx: Context, self: Endpoint): readonly Endpoint[] {
@@ -346,26 +337,18 @@ function partnersOf(ctx: Context, self: Endpoint): readonly Endpoint[] {
   const fixed = t.fixedPartners.get(`${self.side}|${self.ref}`) ?? [];
   const pool = new Set<Endpoint>(fixed);
   const postings = postingsOf(ctx, side);
-  const mine = bucketsOf(ctx, self);
-  const buckets = [...mine.keys()]
+  const buckets = [...bucketsOf(ctx, self)]
     .map((bucket) => ({ bucket, entries: postings.get(bucket) ?? [] }))
     .filter((b) => b.entries.length > 0)
     .sort((a, b) => a.entries.length - b.entries.length || compareStrings(a.bucket, b.bucket));
   // Shared buckets per partner met (in the order met).
   const shared = new Map<Endpoint, number>();
   let visits = cap * INDEX_ENTRIES_PER_PARTNER;
-  scan: for (const { bucket, entries } of buckets) {
-    // A bucket of a short concept holds that concept only; a longer one needs a match.
-    const exact = bucket.startsWith('=');
-    const concepts = mine.get(bucket) ?? [];
+  scan: for (const { entries } of buckets) {
     for (const p of entries) {
       if (visits <= 0) break scan;
       visits--;
       if (pool.has(p) || !linked(p)) continue;
-      if (!exact) {
-        const theirs = bucketsOf(ctx, p).get(bucket) ?? [];
-        if (!concepts.some((x) => theirs.some((y) => conceptsMatch(x, y)))) continue;
-      }
       shared.set(p, (shared.get(p) ?? 0) + 1);
     }
   }

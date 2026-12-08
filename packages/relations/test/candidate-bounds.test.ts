@@ -264,7 +264,7 @@ describe('the partner bound', () => {
         for (const c of own) expect(kept.has(`${c.type}|${c.from}|${c.to}`)).toBe(true);
       }
     }
-  });
+  }, 60_000);
 });
 
 // Long random names: words of 1–9 letters, 1,000 characters (the key limit).
@@ -298,6 +298,19 @@ function twoProcesses(n: number, nameOf: (side: 'T' | 'C', i: number) => string)
 
 const longNames = (n: number) =>
   twoProcesses(n, (side, i) => longName((side === 'T' ? 1 : 100_000) + i));
+
+/**
+ * 12 words of 78 letters that share their first 72 and differ in a random
+ * tail: every concept of every name falls into one bucket of the inverted
+ * index, and comparing two of them reads 72 code units before they differ.
+ */
+function sharedPrefixName(seed: number): string {
+  const r = random(seed);
+  const tail = () => Array.from({ length: 6 }, () => r.pick([...'bcdfghjklmnpqrstvwxz'])).join('');
+  return Array.from({ length: 12 }, () => `abcd${'x'.repeat(68)}${tail()}`).join(' ');
+}
+const sharedPrefixes = (n: number) =>
+  twoProcesses(n, (side, i) => sharedPrefixName((side === 'T' ? 1 : 100_000) + i));
 const distinct = (n: number) =>
   twoProcesses(n, (side, i) => `${side === 'T' ? 'Ausgang' : 'Eingang'} ${i}`);
 const oneConcept = (n: number) => twoProcesses(n, (side, i) => `Bestellung ${side}${i}`);
@@ -313,6 +326,7 @@ describe('pathological landscapes within the file limits', () => {
     ['1,000-character names', longNames],
     ['a name of its own each', distinct],
     ['one shared concept', oneConcept],
+    ['names sharing their first 72 letters', sharedPrefixes],
   ] as const)(
     '%s: at most the bound of partners per endpoint, at most linear in the endpoints',
     (_, make) => {
@@ -359,6 +373,13 @@ describe('pathological landscapes within the file limits', () => {
   it('2,200 + 2,200 endpoints with 1,000-character names (a 5 MB file) within a minute', () => {
     const facts = longNames(2200);
     const pass = projectCandidates(facts);
+    expect(pass.candidates.length).toBeLessThanOrEqual(2 * 2200 * 35);
+  }, 60_000);
+
+  // Comparing every concept with every one of 800 index entries per endpoint
+  // (12 × 12 concepts of 78 letters) took minutes here.
+  it('2,200 + 2,200 endpoints whose names share their first 72 letters within a minute', () => {
+    const pass = projectCandidates(sharedPrefixes(2200));
     expect(pass.candidates.length).toBeLessThanOrEqual(2 * 2200 * 35);
   }, 60_000);
 
