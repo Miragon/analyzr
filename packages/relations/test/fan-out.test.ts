@@ -28,6 +28,7 @@ import {
   type NamePairs,
   type PairBounds,
 } from '../src/index.ts';
+import { callPairTier } from '../src/rules.ts';
 import {
   call,
   model,
@@ -440,7 +441,7 @@ function randomLandscape(
   o: { names: number; ends: number; calls: number },
 ): ProjectFacts {
   const ids = ['Process_A', 'Process_B', 'Process_C', 'Process_D', 'Process_E'];
-  const stems = ['rechnung', 'mahnung', 'versand', 'lager'];
+  const stems = ['rechnung', 'mahnung', 'versand', 'lager', 'e-rechnung'];
   const processNames = ['Versand', 'Rechnung', 'Lagerhaltung'];
   const shapes = Array.from({ length: 2 + rand(4) }, (_, m) => {
     const pool = [...ids];
@@ -501,6 +502,14 @@ function randomLandscape(
     'Nirgends',
     '${x}',
     '',
+    // Dynamic targets whose text would match a file stem or a process name.
+    '${rechnung}',
+    '#{versand}',
+    // Word separators: the file stem `e-rechnung` and the process name `Lagerhaltung`
+    // match by `nameKey` only (`normalizeKey` keeps a space).
+    'E-Rechnung',
+    'ERechnung',
+    'Lager-Haltung',
   ];
   for (let i = 0; i < o.calls; i++) {
     const target = targets[rand(targets.length)] ?? '';
@@ -701,6 +710,22 @@ describe('runRules on random landscapes of messages, signals and calls', () => {
     ).toEqual(lonely.sort());
     expect(runRules(shuffled(pf), bounds)).toEqual(result);
 
+    // The agents' call tier (`callPairTier`) is the unbounded rule tier's on every pair of a
+    // call and a process: its relation's tier, and none where the rules give no relation (a
+    // dynamic or empty target, the caller's own process, no match).
+    const callTiers = new Map(
+      unbounded.relations
+        .filter((r) => r.type === 'call')
+        .map((r) => [`${r.from} ${r.to}`, r.tier]),
+    );
+    for (const c of index.endpoints.call.from) {
+      for (const p of index.processes) {
+        expect(callPairTier(index, c, p), `${c.fact.keyRaw}: ${c.ref} ${p.ref}`).toBe(
+          (p.endpoint === null ? undefined : callTiers.get(`${c.ref} ${p.endpoint.ref}`)) ?? null,
+        );
+      }
+    }
+
     const count = (key: string) => (seen[key] = (seen[key] ?? 0) + 1);
     const within = [...counts].filter(([, n]) => n <= bounds.perName);
     count(within.reduce((sum, [, n]) => sum + n, 0) > bounds.total ? 'over' : 'under');
@@ -714,7 +739,7 @@ describe('runRules on random landscapes of messages, signals and calls', () => {
     const rand = random(7);
     const bounds = { perName: 12, total: 70 };
     const seen: Record<string, number> = {};
-    for (let round = 0; round < 60; round++) {
+    for (let round = 0; round < 150; round++) {
       const pf = randomLandscape(rand, { names: 2 + rand(12), ends: 5, calls: rand(40) });
       const unbounded = check(pf, bounds, seen);
       // The tier an agent's proposal gets is the rule tier's, bound or not.
