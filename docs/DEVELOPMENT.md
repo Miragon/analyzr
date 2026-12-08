@@ -4660,7 +4660,8 @@ abspecken“):
   out receiving the request and serialising the answer: about 1 ms per task, up to 4 % of a 3.5 MB
   extraction, decision 34 „Genau abrechnen“); a task refused at a limit or still running when the
   pool closes, what `worker.cpuUsage()` reads before the worker is ended; for either the pool
-  waits at most 1 s for that read, then charges the wall time since it handed the task over; a
+  waits at most 1 s for that read, then charges the wall time since it handed the task over (an
+  answered task's until its answer came, not the wait for the read); a
   task whose thread ended by itself (out of memory, a crash, an exit), whose CPU time can no
   longer be read, the wall time since it handed the task over, which is at least that CPU time.
   The read after an answer moved neither the latency of 300 small extracts in a row nor the time
@@ -4777,9 +4778,11 @@ column. Known limits:
   (`server-busy`; the request is charged the CPU time the thread took).
 - The limits count the worker thread's CPU time, not the helper threads beside it ("Threads
   beside the worker" above): a task can cost the machine about twice what it is charged.
-- A main thread held up for a second or more right after a task ended (answered, refused or
-  closed) lets the 1 s wait for the final `worker.cpuUsage()` run out: the task is charged the
-  wall time since it was handed over, more than its CPU time.
+- The final `worker.cpuUsage()` is answered on the worker's thread and taken on the main thread:
+  where either is held up for a second or more right after a task ended (answered, refused or
+  closed), say the main thread by a long computation or the worker's thread by a machine too busy
+  to give it the CPU, the 1 s wait runs out and the task is charged the wall time since it was
+  handed over, more than its CPU time (an answered task's until its answer came).
 - An amendment, a withdrawal and a PUT's derivation parse inside the request's database
   transaction and under the project lock, so the project's writes wait for the parse, and a
   request waiting for a worker holds its database connection (a dry run too). A document past the

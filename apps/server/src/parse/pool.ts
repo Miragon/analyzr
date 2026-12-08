@@ -12,8 +12,9 @@
  * all: a task is charged its worker thread's CPU time however it ends,
  * `worker.cpuUsage()` read before the worker takes another task or is ended
  * (an answered task at least the time the worker measured, which leaves out
- * serialising the answer), else the wall time since it was handed over; a
- * request with none left is refused before a worker is taken. Pure
+ * serialising the answer), else the wall time since it was handed over (for
+ * an answered task until its answer came); a request with none left is
+ * refused before a worker is taken. Pure
  * infrastructure: the domain gets the parser through `AnalysisPort`
  * (`src/analysis.ts`).
  */
@@ -391,7 +392,8 @@ export class ParsePool {
   private finish(slot: Slot, answer: ParseAnswer): void {
     const job = slot.job;
     if (job === undefined || !slot.running || slot.gone) return;
-    const used = this.finalCpuMs(slot, 'alive');
+    // past the wait for the look, the task took no more than the time until its answer came
+    const used = this.finalCpuMs(slot, 'alive', performance.now());
     this.stopClocks(slot);
     // the answer stands whatever happens to the worker meanwhile
     slot.job = undefined;
@@ -434,13 +436,16 @@ export class ParsePool {
    * The CPU time a task took, in ms: read from its worker's thread while it
    * still runs (`worker.cpuUsage()`, before the worker takes another task or
    * is ended); where that is impossible (the thread ended: out of memory, a
-   * crash, an exit) or takes longer than {@link FINAL_LOOK_MS}, the wall time
-   * since the task was handed over, which a thread's CPU time never exceeds.
-   * Never less than the last look.
+   * crash, an exit) or takes longer than {@link FINAL_LOOK_MS} (the main
+   * thread held up, or the worker's thread, which answers the look, getting
+   * no CPU), the wall time since the task was handed over, which a thread's
+   * CPU time never exceeds: until its answer came for a task that answered
+   * (`answeredAt`; the wait for the look is not the task's), else until the
+   * wall time is taken. Never less than the last look.
    */
-  private finalCpuMs(slot: Slot, thread: 'alive' | 'ended'): Promise<number> {
+  private finalCpuMs(slot: Slot, thread: 'alive' | 'ended', answeredAt?: number): Promise<number> {
     const { cpuBase: base, handedAt, cpuUsedMs: seen, worker } = slot;
-    const elapsed = () => Math.max(seen, performance.now() - handedAt);
+    const elapsed = () => Math.max(seen, (answeredAt ?? performance.now()) - handedAt);
     if (thread === 'ended' || base === undefined) return Promise.resolve(elapsed());
     return new Promise<number>((resolve) => {
       const late = setTimeout(() => resolve(elapsed()), FINAL_LOOK_MS);

@@ -14,7 +14,7 @@
  * takes longer than vitest's default 5 s).
  */
 import { readFile } from 'node:fs/promises';
-import { BroadcastChannel } from 'node:worker_threads';
+import { BroadcastChannel, Worker } from 'node:worker_threads';
 
 import type { Amendment } from '@analyzr/bpmn-facts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -58,6 +58,7 @@ function pool(options: Partial<ParsePoolOptions> = {}): ParsePool {
 
 afterEach(async () => {
   await Promise.all(pools.splice(0).map((p) => p.close()));
+  vi.restoreAllMocks();
 });
 
 /** A task for the stub: its model key says what it does, no bytes. */
@@ -88,6 +89,28 @@ function spun(what: string): Promise<void> {
       channel.close();
       resolve();
     };
+  });
+}
+
+/**
+ * Delays every look at a worker thread's CPU time since its task was handed
+ * over (`worker.cpuUsage(prev)`: the looks at the limit and the final look
+ * after an answer) by `delayMs`, or never answers it, as a held-up worker
+ * thread would answer it late; `onLook` runs as each is asked. Restored
+ * after each test.
+ */
+function delayLooks(delayMs: number | 'never', onLook: () => void = () => undefined): void {
+  const original = Reflect.get<Worker, 'cpuUsage'>(Worker.prototype, 'cpuUsage');
+  vi.spyOn(Worker.prototype, 'cpuUsage').mockImplementation(function (
+    this: Worker,
+    prev?: NodeJS.CpuUsage,
+  ) {
+    if (prev === undefined) return original.call(this);
+    onLook();
+    if (delayMs === 'never') return new Promise<NodeJS.CpuUsage>(() => undefined);
+    return new Promise<NodeJS.CpuUsage>((resolve) =>
+      setTimeout(() => resolve(original.call(this, prev)), delayMs),
+    );
   });
 }
 
@@ -334,6 +357,24 @@ describe('parse pool', { timeout: 60_000 }, () => {
     expect(await chargedAtLateClose('slow/cpu-300-then-wait-60000', 1_500)).toBeGreaterThanOrEqual(
       1_800,
     );
+  });
+
+  it('charges an answered task whose final look takes longer than 1 s the wall time until its answer came, not the wait', async () => {
+    const p = pool({ size: 1 });
+    ran(await p.run(task('warm')));
+    const budget = new ParseBudget(60_000);
+    let askedAt = 0;
+    // the worker's thread never answers the final look (it gets no CPU): only the 1 s wait
+    // running out answers the task
+    delayLooks('never', () => (askedAt = performance.now()));
+    const runAt = performance.now();
+    const answer = ran(await p.run(task('cpu-200'), budget));
+    expect(answer.modelKey).toBe('t/cpu-200');
+    // the look is asked as the answer comes: the task took no more wall time than until then,
+    // not the 1 s it waited for the look on top
+    expect(askedAt).toBeGreaterThan(0);
+    expect(charged(budget)).toBeGreaterThanOrEqual(200);
+    expect(charged(budget)).toBeLessThanOrEqual(askedAt - runAt);
   });
 
   it('refuses a task of a request with no budget left before it takes or starts a worker', async () => {
