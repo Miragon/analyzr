@@ -760,12 +760,12 @@ describe('the refusals', () => {
 
     it('reads no role file, canary, key or hidden file as a transcript, nor the role file under another spelling', async () => {
       const w = await transcriptWorkspace();
+      const rolesText = await readFile(w.input('roles.yaml'));
       await writeFile(w.input('.analyzr-guard'), CANARY_TEXT);
       for (const file of ['roles.yaml', '.analyzr-guard', '.analyzr-key']) {
         await refused(run(w, w.input(file)), 'not-a-transcript');
       }
       // … nor the role file under a name a case-insensitive file system resolves to it
-      const rolesText = await readFile(w.input('roles.yaml'));
       for (const alias of [
         'Roles.yaml',
         'ROLES.YAML',
@@ -789,20 +789,27 @@ describe('the refusals', () => {
       await promisify(execFile)('mkfifo', [w.input('2026-11-06-pipe.vtt')]);
       await refused(run(w, w.input('2026-11-06-pipe.vtt')), 'link');
       await nothingWritten(w, rolesText);
-      // transcripts/ itself a link
+      // transcripts/ itself a link (to w's, so its role file is w's)
       const other = await transcriptWorkspace();
       await rm(other.transcripts, { recursive: true });
       await symlink(w.transcripts, other.transcripts);
       await refused(run(other, other.input('2026-10-27-lager.vtt')), 'link');
-      // the role file only at its place, never a link
+      await nothingWritten(other, rolesText);
+      // the role file only at its place, never a link (to w's) …
       const third = await transcriptWorkspace();
       const roles = path.join(third.transcripts, 'roles.yaml');
       await rm(roles);
       await symlink(path.join(w.transcripts, 'roles.yaml'), roles);
       await refused(prep(third, '2026-10-27-lager.vtt'), 'link');
+      await nothingWritten(third, rolesText);
+      // … nor a pipe (still one afterwards; reading it here would block)
       await rm(roles);
       await promisify(execFile)('mkfifo', [roles]);
       await refused(prep(third, '2026-10-27-lager.vtt'), 'link');
+      await expect(readdir(third.interviews)).rejects.toThrow();
+      expect((await stat(roles)).isFIFO()).toBe(true);
+      // and nothing reached w's workspace through the links
+      await nothingWritten(w, rolesText);
     });
   });
 
