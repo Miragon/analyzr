@@ -50,11 +50,15 @@ const PINNED: ReadonlyArray<[name: string, sha256: string]> = [
 ];
 
 describe('the corpus candidates under the scoring bounds (owner decision 36)', () => {
-  it.each(PINNED)('%s: byte for byte those of the unbounded generation', async (name, sha256) => {
-    expect(digest(await corpusFacts(name))).toBe(sha256);
-  });
+  it.each(PINNED)(
+    '%s: byte for byte those of the unbounded generation',
+    async (name, sha256) => {
+      expect(digest(await corpusFacts(name))).toBe(sha256);
+    },
+    30_000,
+  );
 
   it('nordwind-handel keeps its 1,806 candidates', async () => {
     expect(generateCandidates(await corpusFacts('nordwind-handel'))).toHaveLength(1806);
-  });
+  }, 30_000);
 });

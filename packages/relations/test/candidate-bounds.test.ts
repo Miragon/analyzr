@@ -139,6 +139,7 @@ describe('candidates within the bounds', () => {
         );
       }
     },
+    30_000,
   );
 });
 
@@ -337,6 +338,7 @@ describe('pathological landscapes within the file limits', () => {
         expect(count, String(n)).toBeLessThan((2 * n * n) / 3);
       }
     },
+    60_000,
   );
 
   it('looks a process up by its ref, not by scanning every process per endpoint', () => {

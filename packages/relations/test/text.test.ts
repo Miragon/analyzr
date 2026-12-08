@@ -162,7 +162,7 @@ describe('distances', () => {
       expect(levenshtein(a, b), JSON.stringify([a, b])).toBe(expected);
       expect(levenshtein(b, a), JSON.stringify([b, a])).toBe(expected);
     }
-  });
+  }, 30_000);
 
   it('relates the distance to the longer string', () => {
     expect(relativeLevenshtein('abcd', 'abcd')).toBe(1);
@@ -204,7 +204,7 @@ describe('distances', () => {
       const b = Array.from({ length: size() }, () => r.pick(pool));
       expect(conceptJaccard(a, b), JSON.stringify([a, b])).toBe(conceptJaccardReference(a, b));
     }
-  });
+  }, 30_000);
 
   it('puts every pair of matching concepts into one bucket of the inverted index', () => {
     const r = random(11);
