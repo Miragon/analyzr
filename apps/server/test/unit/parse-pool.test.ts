@@ -377,6 +377,61 @@ describe('parse pool', { timeout: 60_000 }, () => {
     expect(charged(budget)).toBeLessThanOrEqual(askedAt - runAt);
   });
 
+  it('hands a task that comes while an answer is being charged the worker only after the charge', async () => {
+    // A pool of one worker: the second task waits for the first's final look (0.3 s), then
+    // runs. Taken before, it would still be running when the first's charge frees the worker.
+    const p = pool({ size: 1 });
+    ran(await p.run(task('warm')));
+    const budget = new ParseBudget(60_000);
+    let second: Promise<ParseReply> | undefined;
+    let chargedWhenSecondCame = -1;
+    delayLooks(300, () => {
+      if (second !== undefined) return;
+      setImmediate(() => {
+        second = p.run(task('cpu-600'), budget);
+        chargedWhenSecondCame = charged(budget);
+      });
+    });
+    const first = ran(await p.run(task('serialize-50'), budget));
+    expect(first.modelKey).toBe('t/serialize-50');
+    // the second came while the first was being charged …
+    expect(second).toBeDefined();
+    expect(chargedWhenSecondCame).toBe(0);
+    // … and is answered, in the same worker, not left behind on a worker taken under it
+    const outcome = await Promise.race([
+      second!.then(ran),
+      new Promise<'hangs'>((resolve) => setTimeout(() => resolve('hangs'), 20_000)),
+    ]);
+    expect(outcome).toMatchObject({ modelKey: 't/cpu-600', threadId: first.threadId });
+    expect(charged(budget)).toBeGreaterThanOrEqual(650);
+  });
+
+  it('answers a task whose final look is still out when the pool closes, after close() returns', async () => {
+    const p = pool({ size: 1 });
+    ran(await p.run(task('warm')));
+    const budget = new ParseBudget(60_000);
+    let closing: Promise<void> | undefined;
+    let asked = false;
+    delayLooks(300, () => {
+      if (asked) return;
+      asked = true;
+      // once the answer is taken and its look asked, as a request ending the server would
+      setImmediate(() => {
+        closing = p.close();
+      });
+    });
+    const order: string[] = [];
+    const answered = p.run(task('serialize-50'), budget).then((reply) => {
+      order.push('answered');
+      return ran(reply);
+    });
+    await vi.waitFor(() => expect(closing).toBeDefined(), { timeout: 10_000, interval: 5 });
+    await closing!.then(() => order.push('closed'));
+    expect((await answered).modelKey).toBe('t/serialize-50');
+    expect(order).toEqual(['closed', 'answered']);
+    expect(charged(budget)).toBeGreaterThanOrEqual(50);
+  });
+
   it('refuses a task of a request with no budget left before it takes or starts a worker', async () => {
     const p = pool({ size: 1 });
     const budget = new ParseBudget(300);

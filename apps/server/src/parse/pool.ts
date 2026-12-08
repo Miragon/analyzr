@@ -200,7 +200,15 @@ export class ParsePool {
     });
   }
 
-  /** Ends every worker; waiting and running tasks fail. */
+  /**
+   * Ends every worker: waiting and running tasks fail, a running one charged
+   * as {@link fail} says. A task already answered whose final look at its CPU
+   * time ({@link finish}) is still out does not fail: it resolves after
+   * `close()` returns, with its answer, charged as {@link finalCpuMs} says
+   * (the look asked before the worker ends still answers, else after at
+   * most {@link FINAL_LOOK_MS} the wall time until the answer came, on a
+   * timer that keeps no process alive).
+   */
   async close(): Promise<void> {
     this.closed = true;
     for (const job of this.queue.splice(0)) job.reject(new Error('the parse pool is closed'));
