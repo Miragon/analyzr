@@ -4646,14 +4646,24 @@ abspecken“):
   wall-clock backstop of 60 s from handing the task over ends a thread that hardly runs at all.
   Past either the worker is ended (`worker.terminate()`; the next task gets a new one), a worker
   past 512 MB of old-generation heap is ended by V8 (`resourceLimits`,
-  `ERR_WORKER_OUT_OF_MEMORY`): 422 `bpmn-invalid` with reason `too-complex`. A worker answers on a
-  `MessagePort` of its own with the CPU time the task took (`process.threadCpuUsage()`); a limit
-  that fires after the answer arrived but before the event loop read it takes the answer
-  (`receiveMessageOnPort`) instead of refusing the task. A request may spend 120 s of CPU time on
-  parsing in all (`parse/budget.ts`, an `AsyncLocalStorage` the HTTP layer opens per request): a
-  task gets what is left as its limit where that is less than 20 s and is charged the CPU time it
-  took, not its wait for a worker or for the CPU; past it `budget-exhausted`. Work outside a
-  request (the demo's seed) has the task limits only. An idle worker ends after 60 s and keeps the
+  `ERR_WORKER_OUT_OF_MEMORY`): 422 `bpmn-invalid` with reason `too-complex` past the CPU time or
+  the heap, `server-busy` past the wall-clock backstop (the document may be fine, the machine was
+  too busy; the web asks to try again later). A worker answers on a `MessagePort` of its own with
+  the CPU time the task took (`process.threadCpuUsage()`); a limit that fires after the answer
+  arrived but before the event loop read it takes the answer (`receiveMessageOnPort`) instead of
+  refusing the task. A request may spend 120 s of CPU time on parsing in all (`parse/budget.ts`, an
+  `AsyncLocalStorage` the HTTP layer opens per request): a task gets what is left as its limit
+  where that is less than 20 s and is charged the CPU time its worker thread took, not its wait for
+  a worker or for the CPU; past it `budget-exhausted`. What is charged: a task answered, the CPU
+  time the worker measured; a task refused at a limit or still running when the pool closes, what
+  `worker.cpuUsage()` reads before the worker is ended (the pool waits at most 1 s for that read,
+  then charges the wall time since it handed the task over); a task whose thread ended by itself
+  (out of memory, a crash, an exit), whose CPU time can no longer be read, the wall time since it
+  handed the task over, which is at least that CPU time. The charge comes before the task's
+  promise settles and before the next task is handed out, so the request's next parse sees it. A
+  request with nothing left is refused `budget-exhausted` before it takes or starts a worker (the
+  fourth review measured 0.4 s for a worker started only to refuse). Work outside a request (the
+  demo's seed) has the task limits only. An idle worker ends after 60 s and keeps the
   process alive only while busy. The CLI uploads to the server; the eval tools, the integrate
   plugin's scripts and the tests read files of the repository or the user's own export in-process
   (`libraryAnalysis`, `extractFacts`).
@@ -4686,6 +4696,23 @@ abspecken“):
   200 KB on; content after the root's end, from 1 MB on; 5 MiB of malformed attributes) are refused
   after 20 s of CPU time, 20 to 32 s of wall clock on that machine (after 10 s of wall clock
   before).
+- **Threads beside the worker** (decision 34: documented, the limits kept). The CPU time a task is
+  limited to and charged is its worker thread's. V8's helper threads, which the process shares
+  (parallel and concurrent garbage collection, concurrent compilation), and the start of a new
+  worker after a refused task (about 0.5 s) are neither. Measured through the server's pool (one
+  worker, one task at a time; `process.cpuUsage()` less the main thread's and the charged CPU time;
+  Node 24.23 on 12 cores, load 13 to 38): beside the charged CPU time the process spent 0.10 to 1.12
+  times as much on the 40 scaled shapes to extract (0.40 in all), 0.25 to 0.91 to read for
+  amendments (0.45), 0.40 to 1.09 to amend (0.68); 0.55 to 1.16 times on the Camunda 8 Modeler's
+  exports of 500 to 2,500 tasks, the deep nestings and the shared keys of 500 to 12,000 endpoints
+  (more on the smallest, at 26 to 35 ms charged); 0.27 for 24,000 events throwing one message, 0.28
+  and 0.34 for the million attributes, 0.07 for 1 MB after the root's end (passed at 12.7 s). The
+  documents refused at 20 s spend it in the tokenizer and allocate little: 0.01 to 0.04 (0.1 to
+  0.9 s, a new worker's start included). So an answered task can cost the machine up to about twice
+  the CPU time it is charged, a request's 120 s up to about 240 s, and 4 busy workers can keep more
+  than 4 cores busy, the one meant for the event loop included. The limits stay as calibrated: they
+  were calibrated on the worker's CPU time, and how much of the machine parsing may take at once is
+  the PR „Anfragegrenzen“'s (HANDOFF §7).
 - **Refused before parsing** (`markup-warnings.ts`, `not-xml`): only what no export writes,
   measured by one linear pass that follows saxen's tokenizer. It follows saxen 11.2.0 and
   moddle-xml 12.3.1 (`FOLLOWED_READER`); only bpmn-moddle is pinned, and `hostile.test.ts` fails
@@ -4717,7 +4744,10 @@ abspecken“):
   texts and ids moddle-xml cannot read are warned about without line and column, their content
   skipped: moddle-xml located each by matching every line break from the start of the document
   (280 ms per warning at the end of 5 MiB of line feeds; OMNITRACKER's export at 2,380 tasks took
-  4.8 s).
+  4.8 s). References on the root element count too (`extensionDefinitions`, which every
+  `bpmn:BaseElement` has, `bpmn:Definitions` included): past the limit moddle-xml creates no root
+  element, and the document is refused as `too-many-elements`, not as `not-xml`, since the
+  guard's verdict is looked at before the missing root.
 - **Read once** (`extract.ts`). What many elements reference (a message's or signal's name and
   key, a message's Zeebe subscription, a data store's name) is read once per referenced element
   (a `WeakMap`), not per referencing element (1,000 receive tasks of one message whose name fills
@@ -4733,30 +4763,49 @@ column. Known limits:
 
 - The heap limit holds per worker: 4 workers under attack can hold 4 × 512 MB at once, plus their
   young generation and code.
-- The CPU time a task takes grows somewhat on a busy machine too (3.1 s alone, up to 4.0 s with 4
-  workers on 2 cores), and a machine so busy that a worker gets a third of a CPU or less refuses a
-  task at the 60 s wall-clock backstop (`too-complex`).
-- A document past the limits costs a worker 20 s of CPU time (up to 60 s of wall clock), a
-  request up to 120 s: one caller can keep every worker busy while the others wait, the queue has
-  no bound, a request whose client is gone still parses, the wait for a worker is not limited, and
-  an import's parts are counted after its whole body is read. That is the PR „Anfragegrenzen“
+- The CPU time a task takes grows on a busy machine too (3.1 s alone, up to 4.0 s with 4 workers on
+  2 cores; 1 MB of content after the root's end took 12.7 s through the pool and 28 s in-process
+  with the machine busier, the same before and after decision 34's fixes), so a document near the
+  limit can pass on a quiet machine and be refused `too-complex` on a busy one; a machine so busy
+  that a worker gets a third of a CPU or less refuses a task at the 60 s wall-clock backstop
+  (`server-busy`; the request is charged the CPU time the thread took).
+- The limits count the worker thread's CPU time, not the helper threads beside it ("Threads
+  beside the worker" above): a task can cost the machine about twice what it is charged.
+- An amendment, a withdrawal and a PUT's derivation parse inside the request's database
+  transaction and under the project lock, so the project's writes wait for the parse, and a
+  request waiting for a worker holds its database connection (a dry run too). A document past the
+  limits costs a worker 20 s of CPU time (up to 60 s of wall clock), a request up to 120 s: one
+  caller can keep every worker busy while the others wait, the queue has no bound, a request whose
+  client is gone still parses, the wait for a worker is not limited, and an import's parts are
+  counted after its whole body is read. That is the PR „Anfragegrenzen“, directly after this one
   (HANDOFF §7 "Bounds on parsing BPMN").
 - The relations of many endpoints sharing one key grow with the square of their number, on the
   main thread after the parse: on a branch of its own (HANDOFF §7).
+- The main thread's work after a parse has no bound of its own: `factsHash`, inserting the facts
+  and recomputing a large model's relations, and the facts a worker returns are bounded only by
+  the element limit (HANDOFF §7, later work).
 - The change list's export reads every amended model's stored bytes on every GET; past the
   request's budget it names a shared message's readers less precisely, as for bytes refused later.
 - A process outside the server (CLI, eval tools, plugin scripts) has only the library's own
   bounds: trusted files only.
 
 The server answers 422 `bpmn-invalid` (not 500) where a stored model's bytes are refused that way
-later (the amendment routes do not declare it yet: the integrate plugin bundles the contracts, so
-that waits for a plugin version, HANDOFF §7); the change list then leaves out the other readers of a
-shared message in that model. An import and its dry run report a file `failed` with that problem
-where its model's amended head cannot be derived from its uploaded bytes (reading them for
-amendments or applying the live amendments is refused, the pool's limits and the request's budget
-included): nothing of the file is written and the other files are imported; a PUT of one file
-answers 422. The problem's detail names the step and whether the stored or the uploaded bytes were
-refused.
+later (the amendment routes declare it since integrate plugin 0.1.8, whose `analyzr.mjs` bundles
+the contracts; decision 34); the change list then leaves out the other readers of a shared message
+in that model. An import and its dry run report a file `failed` with that problem where its
+model's amended head cannot be derived from its uploaded bytes (reading them for amendments or
+applying the live amendments is refused, the pool's limits and the request's budget included):
+nothing of the file is written and the other files are imported; a PUT of one file answers 422.
+The problem's detail names the step and whether the stored or the uploaded bytes were refused; its
+member `step` (`BPMN_REFUSAL_STEPS` in `@analyzr/contracts`) names the step for the web:
+`read-upload` (reading an upload), `read-stored` (reading a model's stored bytes for amendments)
+or `apply-amendments` (applying the live amendments). The web words `too-complex` and
+`budget-exhausted` per step (`apps/web/src/lib/problem-texts.ts`: export again or split the file;
+import a corrected version; withdraw all of the model's amendments at once), `server-busy` as „try
+again later“. Withdrawing a model's last amendment, and its dry run, parse nothing: the head goes
+back to the uploaded revision's stored facts, so a model whose stored bytes the library refuses
+now can still be freed of its amendments. An amendment reads the uploaded bytes for amendments
+once and hands that reading to the derivation.
 Facts follow CONCEPT §2; `attrs` keys are declared in `FactAttrs` (`@analyzr/contracts`):
 `messageName`/`signalName` only when the key comes from a real message/signal ref (rules never
 match labels), `dynamic` for expressions (C7 `${…}`/`#{…}`, C8 `=…`), call binding/version/tenant,
