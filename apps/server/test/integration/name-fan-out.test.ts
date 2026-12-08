@@ -12,9 +12,17 @@
  *   below the bound (110 → 100), the rule tier proposes the same pairs
  *   again: the obsolete rows become `proposed`, the decided ones keep their
  *   status, and the finding is gone. A `name-fan-out` finding raises no open
- *   question.
+ *   question;
+ * - at the overall bound („Größte Namen zuerst“, 2026-12-08), 100 names of
+ *   100 pairs (exactly 10,000) and one model with one pair of a new name:
+ *   only the first of the largest names gives way, its 100 undecided
+ *   proposals turn obsolete and an accepted one stays; without the pair
+ *   they are proposed again. Each crossing writes about 100 events, where
+ *   the earlier rule (the bound per name lowered for the landscape) turned
+ *   all 10,000 obsolete and wrote 10,003.
  */
 import type { FindingList, OpenQuestionPage, Relation, RelationPage } from '@analyzr/contracts';
+import { KEY_PAIRS_PER_NAME } from '@analyzr/relations';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -200,4 +208,109 @@ describe('a message name crossing the bound', () => {
     expect(await count('relation', projectId)).toBe(100);
     expect(await findingKinds()).toEqual([]);
   });
+});
+
+describe('the overall bound crossed by one pair', () => {
+  const P = 'landscape-bound';
+  let projectId: string;
+
+  /** `names` message names of 10 throws (one process) and 10 catches (another) each. */
+  function namesModel(names: number): string {
+    const ids = Array.from({ length: names }, (_, i) => String(i).padStart(3, '0'));
+    const event = (element: string, id: string, n: string) =>
+      `    <bpmn:${element} id="${id}"><bpmn:messageEventDefinition messageRef="M_${n}" /></bpmn:${element}>`;
+    return `<?xml version="1.0" encoding="UTF-8"?>
+${DEFINITIONS}
+${ids.map((n) => `  <bpmn:message id="M_${n}" name="N${n}" />`).join('\n')}
+  <bpmn:process id="Process_Names_Send" isExecutable="false">
+${ids.flatMap((n) => Array.from({ length: 10 }, (_, j) => event('intermediateThrowEvent', `T_${n}_${j}`, n))).join('\n')}
+  </bpmn:process>
+  <bpmn:process id="Process_Names_Receive" isExecutable="false">
+${ids.flatMap((n) => Array.from({ length: 10 }, (_, j) => event('startEvent', `C_${n}_${j}`, n))).join('\n')}
+  </bpmn:process>
+</bpmn:definitions>
+`;
+  }
+
+  /** One throw of „Klein“ in one process and, with `pair`, one catch in another. */
+  function smallModel(pair: boolean): string {
+    return `<?xml version="1.0" encoding="UTF-8"?>
+${DEFINITIONS}
+  <bpmn:message id="M_Klein" name="Klein" />
+  <bpmn:process id="Process_Klein_Send" isExecutable="false">
+    <bpmn:intermediateThrowEvent id="T_Klein"><bpmn:messageEventDefinition messageRef="M_Klein" /></bpmn:intermediateThrowEvent>
+  </bpmn:process>
+  <bpmn:process id="Process_Klein_Receive" isExecutable="false">
+${pair ? '    <bpmn:startEvent id="C_Klein"><bpmn:messageEventDefinition messageRef="M_Klein" /></bpmn:startEvent>' : '    <bpmn:task id="Task_Klein" />'}
+  </bpmn:process>
+</bpmn:definitions>
+`;
+  }
+
+  const statuses = async () => {
+    const rows = await database.db.execute<{ status: string; n: number }>(
+      sql`SELECT status, count(*)::int AS n FROM relation WHERE project_id = ${projectId} GROUP BY status ORDER BY status`,
+    );
+    return Object.fromEntries(rows.rows.map((r) => [r.status, r.n]));
+  };
+  const events = () => count('event', projectId);
+
+  /** A PUT, its wall time logged; returns the events it wrote. */
+  async function put(key: string, xml: string, status: number): Promise<number> {
+    const before = await events();
+    const started = performance.now();
+    const res = await t.putModel(P, key, xml);
+    expect(res.status, (await res.clone().text()).slice(0, 400)).toBe(status);
+    const written = (await events()) - before;
+    console.info(
+      `landscape bound: PUT ${key} ${Math.round(performance.now() - started)} ms, ${written} events`,
+    );
+    return written;
+  }
+
+  it('costs one name per crossing, never the landscape, in about 100 events each', async () => {
+    projectId = (await t.createProject(P)).id;
+    expect(await put('n/names', namesModel(100), 201)).toBeGreaterThan(10_000);
+    expect(await statuses()).toEqual({ proposed: 10_000 });
+
+    // Accept one pair of „N000“, the name that gives way below.
+    const [first] = (
+      await database.db.execute<{ id: string; version: number }>(
+        sql`SELECT id, version FROM relation WHERE project_id = ${projectId}
+            AND from_ref = 'n/names#T_000_0' ORDER BY to_ref LIMIT 1`,
+      )
+    ).rows;
+    if (!first) throw new Error('a relation of N000');
+    await json(`/api/v1/projects/${P}/relations/${first.id}/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ verdict: 'accept', version: first.version }),
+    });
+
+    // 10,001 pairs: N000 gives way (the first of the largest names by key).
+    const bound = 2 * KEY_PAIRS_PER_NAME + 10;
+    expect(await put('k/klein', smallModel(true), 201)).toBeLessThan(bound);
+    expect(await statuses()).toEqual({ accepted: 1, obsolete: 99, proposed: 9_901 });
+    const findings = (await json<FindingList>(`/api/v1/projects/${P}/findings`)).items;
+    expect(findings.map((f) => f.kind)).toEqual(['name-fan-out']);
+    expect(findings[0]?.refs).toHaveLength(20);
+    expect(findings[0]?.refs[0]).toBe('n/names#C_000_0');
+    expect(findings[0]?.detail).toContain(
+      'Mit allen Namen hätte die Landschaft mehr als 10.000 solcher Paare; darum schlagen die ' +
+        'Regeln für die Namen mit den meisten Paaren keine vor, für diesen Namen auch nicht;',
+    );
+    expect(await put('k/klein', smallModel(true), 200)).toBe(0);
+
+    // The pair removed: N000's proposals come back, the acceptance stayed.
+    expect(await put('k/klein', smallModel(false), 200)).toBeLessThan(bound);
+    expect(await statuses()).toEqual({ accepted: 1, obsolete: 1, proposed: 9_999 });
+    expect(
+      (await json<FindingList>(`/api/v1/projects/${P}/findings`)).items.map((f) => f.kind),
+    ).toEqual(['dangling-throw']);
+
+    // Two more crossings: each again about one name's events.
+    expect(await put('k/klein', smallModel(true), 200)).toBeLessThan(bound);
+    expect(await put('k/klein', smallModel(false), 200)).toBeLessThan(bound);
+    expect(await statuses()).toEqual({ accepted: 1, obsolete: 1, proposed: 9_999 });
+  }, 300_000);
 });
