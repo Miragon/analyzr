@@ -86,6 +86,10 @@ describe('constants copied from @analyzr/contracts', () => {
     expect(limits.AUTO_ACCEPT_CURVE).toEqual(contracts.AUTO_ACCEPT_CURVE);
   });
 
+  it('match the steps a refused parse names (decision 34)', () => {
+    expect(limits.BPMN_REFUSAL_STEPS).toEqual(contracts.BPMN_REFUSAL_STEPS);
+  });
+
   it('label maps cover every enum value of the contracts', async () => {
     const labels = await import('../src/lib/labels');
     expect(Object.keys(labels.STAGES).sort()).toEqual([...contracts.ModelStage.options].sort());

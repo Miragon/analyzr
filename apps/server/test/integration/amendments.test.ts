@@ -1062,7 +1062,7 @@ describe('withdrawals, deletion and the change list', () => {
     const before = (await revisions(AUFTRAG_KEY)).length;
     refusedNow.add(AUFTRAG_KEY);
     try {
-      const refused = { code: 'bpmn-invalid', reason: 'too-complex' };
+      const refused = { code: 'bpmn-invalid', reason: 'too-complex', step: 'read-stored' };
       const fields = await owner(
         `${API}/models/${modelId(AUFTRAG_KEY)}/elements/Call_Rechnung/amendable`,
       );

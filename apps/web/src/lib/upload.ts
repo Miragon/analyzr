@@ -26,7 +26,7 @@ import {
   OUTSIDE_STEP,
   PROBLEM_TYPE_BASE,
 } from './limits';
-import { problemText } from './problem-texts';
+import { problemText, refusalStep } from './problem-texts';
 import { trustReasonLabel } from './provenance';
 
 /** A file picked or dropped for import, with its path below the import root. */
@@ -510,9 +510,14 @@ export function fileProblemText(problem: NonNullable<ImportFileOutcome['problem'
       case 'too-many-elements':
         return 'Das Modell hat mehr als 50.000 XML-Elemente (Verweise in Attributen mitgezählt); teile es auf mehrere Dateien auf.';
       case 'too-complex':
+        // the file itself, or applying its model's amendments to it (`step`)
+        if (refusalStep(problem['step']) === 'apply-amendments')
+          return 'Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells zurück („Alle zurücknehmen“) und importier die Datei dann erneut.';
         return 'Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt; das kommt bei Exporten echter Modelle nicht vor. Exportier das Modell erneut oder teile es auf mehrere Dateien auf.';
       case 'budget-exhausted':
         return 'Dieser Import hat die Rechenzeit aufgebraucht, die analyzr einer Anfrage zum Lesen von BPMN gibt. Importier die übrigen Dateien in einem weiteren Import.';
+      case 'server-busy':
+        return 'Der Server ist gerade ausgelastet und hat die Datei nicht rechtzeitig gelesen. Importier sie später noch einmal.';
       case 'invalid-model-key':
         return 'Aus dem Pfad ergibt sich kein gültiger Kurzname.';
     }
@@ -524,7 +529,7 @@ export function fileProblemText(problem: NonNullable<ImportFileOutcome['problem'
     if (reason === 'duplicate-key' && typeof problem['owner'] === 'string')
       return `Eine andere Datei dieses Imports bekommt denselben Kurznamen: ${problem['owner']}.`;
   }
-  return problemText(problem.code, reason);
+  return problemText(problem.code, reason, problem['step']);
 }
 
 /** A file's warnings as the result lists them, split for display. */

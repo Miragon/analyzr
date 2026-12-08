@@ -1,4 +1,7 @@
 import type { ProblemCode } from '@analyzr/client';
+import type { BpmnRefusalStep } from '@analyzr/contracts';
+
+import { BPMN_REFUSAL_STEPS } from './limits';
 
 /**
  * Failed writes in German (UX-SIMPLIFICATION.md §3.13 item 7): the problems'
@@ -51,11 +54,15 @@ export const PROBLEM_REASON_TEXTS: Readonly<Record<string, string>> = {
   'invalid-manifest': 'Die Datei analyzr-import.json passt nicht zum Import.',
   'amendment-not-applicable': 'Die Ergänzung passt nicht mehr zum aktuellen Stand des Modells.',
   // 422 `bpmn-invalid`: why `@analyzr/bpmn-facts` or the server's parse pool refuses a model's
-  // file, at an upload or where an amendment reads the stored file again
+  // file, at an upload or where an amendment reads the stored file again; `too-complex` and
+  // `budget-exhausted` by the step that was refused in `PARSE_LIMIT_STEP_TEXTS`, these where a
+  // problem names none
   'too-complex':
     'Das Modell braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
   'budget-exhausted':
-    'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Versuch es mit weniger auf einmal.',
+    'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Versuch es später noch einmal.',
+  'server-busy':
+    'Der Server ist gerade ausgelastet und hat das Modell nicht rechtzeitig gelesen. Versuch es später noch einmal.',
   'too-many-elements':
     'Das Modell hat mehr als 50.000 XML-Elemente (Verweise in Attributen mitgezählt). Teile es auf mehrere Dateien auf und importier sie.',
   'not-xml':
@@ -68,9 +75,50 @@ export const PROBLEM_REASON_TEXTS: Readonly<Record<string, string>> = {
   'invalid-model-key': 'Aus dem Pfad ergibt sich kein gültiger Kurzname.',
 };
 
-/** The German sentence for a problem: its reason's, else its code's. */
-export function problemText(code: ProblemCode, reason?: unknown): string {
+/**
+ * The remedy for a parse past a limit depends on what the server was reading
+ * (the problem's `step`, `BPMN_REFUSAL_STEPS`): an upload is exported again
+ * or split, a stored file a corrected import replaces, and amendments that
+ * no longer fit can all be withdrawn at once, which reads nothing.
+ */
+const ALL_WITHDRAWN =
+  'Importier eine korrigierte Fassung des Modells, oder nimm alle seine Ergänzungen auf einmal zurück („Alle zurücknehmen“); dafür muss analyzr die Datei nicht lesen.';
+
+export const PARSE_LIMIT_STEP_TEXTS: Readonly<
+  Record<'too-complex' | 'budget-exhausted', Readonly<Record<BpmnRefusalStep, string>>>
+> = {
+  'too-complex': {
+    'read-upload':
+      'Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Exportier das Modell erneut oder teile es auf mehrere Dateien auf.',
+    'read-stored':
+      'Die gespeicherte Datei dieses Modells lässt sich nicht mehr für Ergänzungen lesen: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
+    'apply-amendments': `Die Ergänzungen dieses Modells lassen sich nicht auf seine Datei anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. ${ALL_WITHDRAWN}`,
+  },
+  'budget-exhausted': {
+    'read-upload':
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Verteil die Dateien auf mehrere Importe.',
+    'read-stored':
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen der gespeicherten Datei dieses Modells gibt. Importier eine korrigierte Fassung des Modells.',
+    'apply-amendments': `Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Anwenden der Ergänzungen dieses Modells gibt. ${ALL_WITHDRAWN}`,
+  },
+};
+
+/** The problem's `step` member, where it names one analyzr knows. */
+export function refusalStep(step: unknown): BpmnRefusalStep | undefined {
+  return BPMN_REFUSAL_STEPS.find((s) => s === step);
+}
+
+/**
+ * The German sentence for a problem: by its reason and the step the server
+ * refused (`too-complex`, `budget-exhausted`), else its reason's, else its
+ * code's.
+ */
+export function problemText(code: ProblemCode, reason?: unknown, step?: unknown): string {
   if (typeof reason === 'string') {
+    const known = refusalStep(step);
+    if (known !== undefined && (reason === 'too-complex' || reason === 'budget-exhausted')) {
+      return PARSE_LIMIT_STEP_TEXTS[reason][known];
+    }
     const text = PROBLEM_REASON_TEXTS[reason];
     if (text !== undefined) return text;
   }

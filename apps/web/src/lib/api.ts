@@ -171,7 +171,9 @@ export const DEMO_READONLY_MESSAGE = PROBLEM_TEXTS['demo-readonly'];
  * the server's detail are {@link errorDetail}.
  */
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return problemText(error.problem.code, error.problem['reason']);
+  if (error instanceof ApiError) {
+    return problemText(error.problem.code, error.problem['reason'], error.problem['step']);
+  }
   if (error instanceof Error) return error.message;
   return 'Unbekannter Fehler';
 }

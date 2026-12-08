@@ -38,6 +38,7 @@ import { createHash } from 'node:crypto';
 import {
   newId,
   type AmendmentCounts,
+  type BpmnRefusalStep,
   type Candidate,
   type DeclaredProcedure,
   type ExtractWarning,
@@ -166,9 +167,10 @@ export function contentHash(bytes: Uint8Array): string {
 
 /**
  * Problem for a rejected file: 413 for oversize input, 422 `bpmn-invalid`
- * otherwise, with the rejection's code as `reason` and, where the cause is
- * the encoding, `encoding` (`utf-16`, `not-utf-8`; UX-SIMPLIFICATION.md §3.9
- * item 5: the web names the remedy).
+ * otherwise, with the rejection's code as `reason`, `step` `read-upload`
+ * (owner decision 34) and, where the cause is the encoding, `encoding`
+ * (`utf-16`, `not-utf-8`; UX-SIMPLIFICATION.md §3.9 item 5: the web names
+ * the remedy).
  */
 export function extractError(failure: ExtractFailure): DomainError {
   const { code, message, encoding } = failure;
@@ -176,6 +178,7 @@ export function extractError(failure: ExtractFailure): DomainError {
     ? new DomainError('payload-too-large', message)
     : new DomainError('bpmn-invalid', message, {
         reason: code,
+        step: 'read-upload' satisfies BpmnRefusalStep,
         ...(encoding === undefined ? {} : { encoding }),
       });
 }

@@ -8,7 +8,12 @@
  * list, and an amendment in conflict is never forced onto bytes it no longer
  * fits. Pure but for the port.
  */
-import type { AmendmentPlanEntry, ModelAmendmentId, RevisionUpstream } from '@analyzr/contracts';
+import type {
+  AmendmentPlanEntry,
+  BpmnRefusalStep,
+  ModelAmendmentId,
+  RevisionUpstream,
+} from '@analyzr/contracts';
 
 import { DomainError } from '../errors.ts';
 import type {
@@ -66,10 +71,10 @@ export type DeriveOutcome = { ok: true; value: Derivation } | { ok: false; error
  * limit can be stricter since (a markup check of `@analyzr/bpmn-facts`), and
  * a parse that reads them together with amendments can pass the parse
  * pool's limits of one file or the request's budget (`too-complex`,
- * `budget-exhausted`, `src/parse/pool.ts`): 422 `bpmn-invalid` with the
- * refusal's code as `reason`, as for an upload, not an internal error. The
- * remedy is a corrected import of the model, or for the budget a smaller
- * request.
+ * `budget-exhausted`, `server-busy`, `src/parse/pool.ts`): 422
+ * `bpmn-invalid` with the refusal's code as `reason`, as for an upload, not
+ * an internal error, and the step as `step` ({@link refusalStep}), by which
+ * the web names the remedy.
  */
 export function derivationRefused(
   step: DerivationStep,
@@ -86,8 +91,20 @@ export function derivationRefused(
         : `extracting the ${from} bytes of ${modelKey}`;
   return new DomainError('bpmn-invalid', `${what} was refused: ${message}`, {
     reason: code,
+    step: refusalStep(step, from),
     ...(encoding === undefined ? {} : { encoding }),
   });
+}
+
+/**
+ * The problem's `step` (`BPMN_REFUSAL_STEPS`) of a refused derivation:
+ * reading stored bytes (for amendments, or their facts where nothing
+ * applies) is `read-stored`; applying amendments, and anything of bytes
+ * uploaded in this request, which were extracted already, is
+ * `apply-amendments`.
+ */
+function refusalStep(step: DerivationStep, from: DerivedFrom): BpmnRefusalStep {
+  return from === 'stored' && step !== 'amend' ? 'read-stored' : 'apply-amendments';
 }
 
 /**

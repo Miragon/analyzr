@@ -420,12 +420,15 @@ export const ImportFileOutcome = z
      * cause is the encoding, `encoding` (`utf-16`, `not-utf-8`); a file whose
      * parse runs past the server's CPU time or memory limit for one file is
      * `too-complex`, one the request has no CPU time for parsing left for
-     * `budget-exhausted`; a file above 5 MB is 413 `payload-too-large`. A
-     * file whose model's amended head cannot be derived from it (reading it
-     * for amendments or applying the live amendments is refused, for the
-     * same reasons) is `failed` with the same problem; the other files are
-     * imported all the same. `PUT …/models/by-key/{key}` answers the same
-     * problem.
+     * `budget-exhausted`, one whose parse runs past the wall-clock backstop
+     * because the server is busy `server-busy` (try again later); a file
+     * above 5 MB is 413 `payload-too-large`. A file whose model's amended
+     * head cannot be derived from it (reading it for amendments or applying
+     * the live amendments is refused, for the same reasons) is `failed` with
+     * the same problem; the other files are imported all the same. The
+     * member `step` names what was refused (`BPMN_REFUSAL_STEPS`):
+     * `read-upload` for the file itself, `apply-amendments` for its model's
+     * amendments. `PUT …/models/by-key/{key}` answers the same problem.
      */
     problem: orNull(ApiProblem),
     ...resultWarnings,

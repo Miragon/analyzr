@@ -12,7 +12,11 @@ import { describe, expect, it } from 'vitest';
 import { ErrorText } from '../src/components/error-text';
 import { Toaster } from '../src/components/toaster';
 import { ApiError, DEMO_READONLY_MESSAGE, errorDetail, errorMessage } from '../src/lib/api';
-import { PROBLEM_REASON_TEXTS, PROBLEM_TEXTS } from '../src/lib/problem-texts';
+import {
+  PARSE_LIMIT_STEP_TEXTS,
+  PROBLEM_REASON_TEXTS,
+  PROBLEM_TEXTS,
+} from '../src/lib/problem-texts';
 import { toast } from '../src/lib/toast';
 
 const problem = (code: ProblemCode, extra: Record<string, unknown> = {}) =>
@@ -64,6 +68,7 @@ describe('German problem texts', () => {
     for (const reason of [
       'too-complex',
       'budget-exhausted',
+      'server-busy',
       'too-many-elements',
       'not-xml',
       'not-bpmn',
@@ -79,6 +84,44 @@ describe('German problem texts', () => {
     expect(errorMessage(problem('bpmn-invalid', { reason: 'too-many-elements' }))).toBe(
       'Das Modell hat mehr als 50.000 XML-Elemente (Verweise in Attributen mitgezählt). Teile es auf mehrere Dateien auf und importier sie.',
     );
+  });
+
+  it('names the remedy for a parse past a limit by the step the server refused', () => {
+    const say = (reason: string, step?: string) =>
+      errorMessage(problem('bpmn-invalid', { reason, ...(step ? { step } : {}) }));
+    // a busy server: try again later, whatever was being read
+    for (const step of [undefined, 'read-upload', 'read-stored', 'apply-amendments']) {
+      expect(say('server-busy', step), step).toBe(
+        'Der Server ist gerade ausgelastet und hat das Modell nicht rechtzeitig gelesen. Versuch es später noch einmal.',
+      );
+    }
+    expect(say('too-complex', 'read-upload')).toBe(
+      'Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Exportier das Modell erneut oder teile es auf mehrere Dateien auf.',
+    );
+    expect(say('too-complex', 'read-stored')).toBe(
+      'Die gespeicherte Datei dieses Modells lässt sich nicht mehr für Ergänzungen lesen: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
+    );
+    expect(say('too-complex', 'apply-amendments')).toBe(
+      'Die Ergänzungen dieses Modells lassen sich nicht auf seine Datei anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells, oder nimm alle seine Ergänzungen auf einmal zurück („Alle zurücknehmen“); dafür muss analyzr die Datei nicht lesen.',
+    );
+    for (const reason of ['too-complex', 'budget-exhausted'] as const) {
+      const texts = PARSE_LIMIT_STEP_TEXTS[reason];
+      expect(new Set(Object.values(texts)).size, reason).toBe(3);
+      for (const [step, text] of Object.entries(texts)) {
+        expect(say(reason, step), `${reason} ${step}`).toBe(text);
+        expect(text, `${reason} ${step}`).toMatch(/^[A-ZÄÖÜ].*\.$/);
+        // one amendment of one model: fewer at once does not help
+        expect(text, `${reason} ${step}`).not.toMatch(/weniger auf einmal/);
+        // „…“ quotes only
+        expect(text, `${reason} ${step}`).not.toMatch(/["']/);
+      }
+      // no step, or one this web does not know: the reason's own sentence
+      expect(say(reason)).toBe(PROBLEM_REASON_TEXTS[reason]);
+      expect(say(reason, 'something-new')).toBe(PROBLEM_REASON_TEXTS[reason]);
+    }
+    expect(say('budget-exhausted', 'apply-amendments')).toMatch(/„Alle zurücknehmen“/);
+    // the step picks nothing for another reason
+    expect(say('not-xml', 'read-stored')).toBe(PROBLEM_REASON_TEXTS['not-xml']);
   });
 
   it('keeps the plan’s sentences for 409 and 412 and the demo’s refusal', () => {

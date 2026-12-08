@@ -2,9 +2,11 @@
  * The parse pool's limits over HTTP (owner decisions of 2026-12-08): a
  * document whose parse runs past the CPU time or memory limit of one file is
  * refused 422 `bpmn-invalid` with reason `too-complex`, one the request has
- * no CPU time for parsing left for with `budget-exhausted`, on an upload, an
- * import (also as a dry run), an amendment and a PUT that re-derives a
- * model's amendments; the server goes on. An import or its dry run reports
+ * no CPU time for parsing left for with `budget-exhausted`, one whose parse
+ * runs past the wall-clock backstop (its thread hardly got the CPU) with
+ * `server-busy`, each with the step that was refused as `step`, on an
+ * upload, an import (also as a dry run), an amendment and a PUT that
+ * re-derives a model's amendments; the server goes on. An import or its dry run reports
  * a file whose amended head cannot be derived that way `failed`, as one
  * whose extraction is refused, and imports the others. One app parses with
  * the server's own workers (a real document past the CPU time), the others
@@ -35,10 +37,16 @@ let stub: TestApp;
 let tight: TestApp;
 /** Stub workers with 5 s of CPU time per task: sets up what the others then refuse. */
 let roomy: TestApp;
+/**
+ * Stub workers with a wall-clock backstop of 5 s, as on a machine too busy to
+ * run them: a stub that waits a minute runs past it, a real parse of a small
+ * model stays far below it even on a machine under load (0.3 s did not).
+ */
+let busy: TestApp;
 /** The server's workers with the server's limits. */
 let server: TestApp;
 
-function newPool(options: { taskCpuMs: number; workerUrl?: URL }): ParsePool {
+function newPool(options: { taskCpuMs: number; taskWallMs?: number; workerUrl?: URL }): ParsePool {
   const pool = new ParsePool({
     size: 2,
     taskWallMs: PARSE_LIMITS.taskWallMs,
@@ -63,6 +71,9 @@ beforeAll(async () => {
   });
   server = startTestApp(database, {
     analysis: poolAnalysis(newPool({ taskCpuMs: PARSE_LIMITS.taskCpuMs })),
+  });
+  busy = startTestApp(database, {
+    analysis: poolAnalysis(newPool({ taskCpuMs: 5_000, taskWallMs: 5_000, workerUrl: STUB })),
   });
   await real.createProject(P);
 });
@@ -203,6 +214,7 @@ describe("the server's workers past the CPU time of one file", () => {
     expect(await res.json()).toMatchObject({
       code: 'bpmn-invalid',
       reason: 'too-complex',
+      step: 'read-upload',
       detail: 'reading the BPMN took more than the 0.5 s of CPU time one file may take',
     });
     const [file] = await corpusFiles('nordwind-handel');
@@ -221,7 +233,11 @@ describe("the server's workers past the CPU time of one file", () => {
       [`imported/${files[0]!.key}`, 'created', null],
       [`imported/${files[1]!.key}`, 'created', null],
     ]);
-    expect(outcomes[0]?.problem).toMatchObject({ code: 'bpmn-invalid', status: 422 });
+    expect(outcomes[0]?.problem).toMatchObject({
+      code: 'bpmn-invalid',
+      status: 422,
+      step: 'read-upload',
+    });
   });
 });
 
@@ -250,29 +266,61 @@ describe('a parse past a limit', () => {
       { elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
     ]);
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ code: 'bpmn-invalid', reason: 'too-complex' });
+    expect(await res.json()).toMatchObject({
+      code: 'bpmn-invalid',
+      reason: 'too-complex',
+      step: 'apply-amendments',
+    });
+  });
+
+  it('refuses an upload 422 server-busy where its parse runs past the wall-clock backstop, and reads the next one', async () => {
+    const res = await put(busy, 'busy/wait-60000', auftrag());
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: 'bpmn-invalid',
+      reason: 'server-busy',
+      step: 'read-upload',
+      detail:
+        'the server was too busy to read the BPMN within the 5 s of wall-clock time one file may take',
+    });
+    expect((await put(busy, 'busy/fine', auftrag())).status).toBe(201);
+  });
+
+  it('refuses an amendment 422 server-busy where applying it runs past the wall-clock backstop', async () => {
+    const model = await created(stub, 'amend/wait-60000-on-amend', auftrag());
+    const res = await amend(busy, model.model.id, [
+      { elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
+    ]);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: 'bpmn-invalid',
+      reason: 'server-busy',
+      step: 'apply-amendments',
+    });
   });
 
   it("refuses a PUT that re-derives a model's amendments 422 budget-exhausted past the request's budget", async () => {
-    // each parse takes 0.2 s of CPU time: the PUT extracts, reads the
-    // amendable document and applies the amendment, the third past the 0.5 s
-    // of the request
-    const model = await created(stub, 'derive/cpu-200', auftrag());
+    // each parse takes 0.17 s of CPU time and a little more: the PUT
+    // extracts, reads the amendable document and applies the amendment, the
+    // third past the 0.5 s of the request (with 0.15 s to spare for a
+    // worker's first parse)
+    const model = await created(stub, 'derive/cpu-170', auftrag());
     const added = await amend(stub, model.model.id, [
       { elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
     ]);
     expect(added.status, await added.clone().text()).toBe(201);
-    const res = await put(tight, 'derive/cpu-200', auftrag({ taskName: 'Auftrag genau prüfen' }));
+    const res = await put(tight, 'derive/cpu-170', auftrag({ taskName: 'Auftrag genau prüfen' }));
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({
       code: 'bpmn-invalid',
       reason: 'budget-exhausted',
+      step: 'apply-amendments',
       detail:
-        'applying the live amendments of derive/cpu-200 to its uploaded bytes was refused: ' +
+        'applying the live amendments of derive/cpu-170 to its uploaded bytes was refused: ' +
         'this request has spent the 0.5 s of CPU time it may take to read BPMN',
     });
     // with the server's budget the same PUT goes through
-    const again = await put(stub, 'derive/cpu-200', auftrag({ taskName: 'Auftrag genau prüfen' }));
+    const again = await put(stub, 'derive/cpu-170', auftrag({ taskName: 'Auftrag genau prüfen' }));
     expect(again.status, await again.clone().text()).toBe(200);
   });
 
@@ -315,6 +363,7 @@ describe('a parse past a limit', () => {
         code: 'bpmn-invalid',
         status: 422,
         reason: 'too-complex',
+        step: 'apply-amendments',
         detail: `applying the live amendments of ${key} to its uploaded bytes was refused: reading the BPMN took more than the 0.5 s of CPU time one file may take`,
       });
       // nothing of the refused file is written
@@ -325,9 +374,11 @@ describe('a parse past a limit', () => {
   it.each([false, true])(
     "reports an imported file failed budget-exhausted where deriving its model's amended head runs past the request's budget, and imports the others (dry run %s)",
     async (dryRun) => {
-      // each parse of the file takes 0.2 s of CPU time: extracting it and
-      // reading it for amendments leave less than applying them takes
-      const key = `derive-budget-${String(dryRun)}/cpu-200`;
+      // each parse of the file takes 0.17 s of CPU time and a little more:
+      // extracting it and reading it for amendments leave less than applying
+      // them takes, with 0.15 s to spare for a worker's first parses, which
+      // take longer while it compiles (up to 0.1 s on a busy machine)
+      const key = `derive-budget-${String(dryRun)}/cpu-170`;
       const model = await amendedModel(key);
       const outcomes = await imported(
         tight,
@@ -345,6 +396,7 @@ describe('a parse past a limit', () => {
         code: 'bpmn-invalid',
         status: 422,
         reason: 'budget-exhausted',
+        step: 'apply-amendments',
         detail: `applying the live amendments of ${key} to its uploaded bytes was refused: this request has spent the 0.5 s of CPU time it may take to read BPMN`,
       });
       expect(await headRev(stub, model.id)).toBe(model.headRev);

@@ -46,6 +46,19 @@ export const ProblemCode = z
   .meta({ id: 'ProblemCode', description: 'Machine-readable problem code.' });
 export type ProblemCode = z.infer<typeof ProblemCode>;
 
+/**
+ * Where the server refused a model's BPMN (owner decision 34): the `step`
+ * member of a 422 `bpmn-invalid` next to its `reason`, so a client can name
+ * the remedy. `read-upload`: reading a file uploaded or imported in this
+ * request; `read-stored`: reading a model's stored file again for its
+ * amendments (its amendable fields, an amendment, a withdrawal's dry run);
+ * `apply-amendments`: applying a model's amendments to its file (an
+ * amendment, a withdrawal that leaves amendments, an upload or import of a
+ * model with live amendments, the uploaded file read for them included).
+ */
+export const BPMN_REFUSAL_STEPS = ['read-upload', 'read-stored', 'apply-amendments'] as const;
+export type BpmnRefusalStep = (typeof BPMN_REFUSAL_STEPS)[number];
+
 /** HTTP status and title per problem code. */
 export const PROBLEMS = {
   'validation-failed': { status: 422, title: 'Validation failed' },
