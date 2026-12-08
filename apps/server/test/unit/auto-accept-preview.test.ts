@@ -39,7 +39,7 @@ import type {
 import { recomputeStatus } from '../../src/domain/status.ts';
 import { recomputePlacementStatus } from '../../src/domain/value-chain/placement-state.ts';
 
-import { within } from '../support/timing.ts';
+import { expectLinearTime } from '../support/timing.ts';
 
 const OWNER = 'prn_00000000000000000000OWNER' as PrincipalId;
 const AGENT = 'prn_000000000000000000000AGENT' as PrincipalId;
@@ -1074,28 +1074,38 @@ describe('models no person has seen in a tool (owner decision 30 (2))', () => {
 });
 
 describe('performance', () => {
-  it('replays 5,000 relations with 30,000 assertions within 2 s', () => {
-    const rels: { id: string; history: StoredAssertion[] }[] = [];
-    for (let i = 0; i < 5000; i++) {
-      const id = `r${i}`;
-      const history = [
-        ra(id, AGENT, 'proposal', { confidence: 0.85 + (i % 3) * 0.05 }),
-        ra(id, OTHER, 'proposal'),
-        ra(id, AGENT, 'withdrawal'),
-        ra(id, AGENT, 'proposal'),
-        ra(id, OTHER, 'withdrawal'),
-        ra(id, OWNER, 'decision', { verdict: i % 5 === 0 ? 'reject' : 'accept' }),
-      ];
-      rels.push({ id, history });
-    }
-    const side = relationSide(rels);
-    // CPU time, the fastest of up to three tries (test/support/timing.ts): about 150 ms on an
-    // idle machine, while the wall clock took 1.7 s under the load of several gates at once
-    const preview = within(2000, () => {
-      const replayed = replayHistory({ kind: 'relation', relations: side }, rule());
-      openRelationCandidates(side, rule());
-      return replayed;
-    });
+  // Picking each relation's history out of the project's assertions took 4 to 6 s on 5,000
+  // relations, replaying the project's statuses for every relation a minute, more than 100 times
+  // what 625 relations take; linear, 5,000 take about 100 ms and 10 to 16 times what 625 take. A
+  // budget of 2 s caught the first by only 1.5 to 1.9 times, so the pin compares the two sizes
+  // (expectLinearTime, test/support/timing.ts) and caps the large one at about ten times its idle
+  // CPU time.
+  it('replays 5,000 relations with 30,000 assertions in linear time', () => {
+    const side = (n: number) => {
+      const rels: { id: string; history: StoredAssertion[] }[] = [];
+      for (let i = 0; i < n; i++) {
+        const id = `r${i}`;
+        const history = [
+          ra(id, AGENT, 'proposal', { confidence: 0.85 + (i % 3) * 0.05 }),
+          ra(id, OTHER, 'proposal'),
+          ra(id, AGENT, 'withdrawal'),
+          ra(id, AGENT, 'proposal'),
+          ra(id, OTHER, 'withdrawal'),
+          ra(id, OWNER, 'decision', { verdict: i % 5 === 0 ? 'reject' : 'accept' }),
+        ];
+        rels.push({ id, history });
+      }
+      return relationSide(rels);
+    };
+    const preview = expectLinearTime(
+      side,
+      (relations) => {
+        const replayed = replayHistory({ kind: 'relation', relations }, rule());
+        openRelationCandidates(relations, rule());
+        return replayed;
+      },
+      { n: 625, capMs: 1000, what: 'the replay' },
+    );
     expect(preview.history.decided).toBe(5000);
-  });
+  }, 30_000);
 });
