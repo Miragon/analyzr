@@ -4,10 +4,12 @@
  * refused 422 `bpmn-invalid` with reason `too-complex`, one the request has
  * no CPU time for parsing left for with `budget-exhausted`, on an upload, an
  * import (also as a dry run), an amendment and a PUT that re-derives a
- * model's amendments; the server goes on. One app parses with the server's
- * own workers (a real document past the CPU time), the others with the stub
- * worker (`test/support/parse-worker-stub.ts`), whose model keys say which
- * operation stalls or how much CPU time each takes.
+ * model's amendments; the server goes on. An import or its dry run reports
+ * a file whose amended head cannot be derived that way `failed`, as one
+ * whose extraction is refused, and imports the others. One app parses with
+ * the server's own workers (a real document past the CPU time), the others
+ * with the stub worker (`test/support/parse-worker-stub.ts`), whose model
+ * keys say which operation stalls or how much CPU time each takes.
  */
 import { ImportResult, PutModelResult } from '@analyzr/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,6 +33,8 @@ let real: TestApp;
 let stub: TestApp;
 /** The same stub workers, 0.5 s of CPU time for parsing per request. */
 let tight: TestApp;
+/** Stub workers with 5 s of CPU time per task: sets up what the others then refuse. */
+let roomy: TestApp;
 /** The server's workers with the server's limits. */
 let server: TestApp;
 
@@ -54,6 +58,9 @@ beforeAll(async () => {
   const stubPool = newPool({ taskCpuMs: 500, workerUrl: STUB });
   stub = startTestApp(database, { analysis: poolAnalysis(stubPool) });
   tight = startTestApp(database, { analysis: poolAnalysis(stubPool), parseBudgetMs: 500 });
+  roomy = startTestApp(database, {
+    analysis: poolAnalysis(newPool({ taskCpuMs: 5_000, workerUrl: STUB })),
+  });
   server = startTestApp(database, {
     analysis: poolAnalysis(newPool({ taskCpuMs: PARSE_LIMITS.taskCpuMs })),
   });
@@ -157,6 +164,23 @@ async function amend(app: TestApp, modelId: string, items: unknown[]): Promise<R
   });
 }
 
+async function headRev(app: TestApp, modelId: string): Promise<number> {
+  const model = (await (await app.asOwner(`${API}/models/${modelId}`)).json()) as {
+    headRev: number;
+  };
+  return model.headRev;
+}
+
+/** A model with a live amendment, set up where the stub's delays stay within the limits. */
+async function amendedModel(key: string): Promise<{ id: string; headRev: number }> {
+  const model = await created(roomy, key, auftrag());
+  const added = await amend(roomy, model.model.id, [
+    { elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
+  ]);
+  expect(added.status, await added.clone().text()).toBe(201);
+  return { id: model.model.id, headRev: await headRev(roomy, model.model.id) };
+}
+
 async function imported(
   app: TestApp,
   files: { path: string; bytes: Uint8Array }[],
@@ -240,11 +264,13 @@ describe('a parse past a limit', () => {
     expect(added.status, await added.clone().text()).toBe(201);
     const res = await put(tight, 'derive/cpu-200', auftrag({ taskName: 'Auftrag genau prüfen' }));
     expect(res.status).toBe(422);
-    const problem = (await res.json()) as { code: string; reason: string; detail: string };
-    expect(problem).toMatchObject({ code: 'bpmn-invalid', reason: 'budget-exhausted' });
-    expect(problem.detail).toContain(
-      'this request has spent the 0.5 s of CPU time it may take to read BPMN',
-    );
+    expect(await res.json()).toMatchObject({
+      code: 'bpmn-invalid',
+      reason: 'budget-exhausted',
+      detail:
+        'applying the live amendments of derive/cpu-200 to its uploaded bytes was refused: ' +
+        'this request has spent the 0.5 s of CPU time it may take to read BPMN',
+    });
     // with the server's budget the same PUT goes through
     const again = await put(stub, 'derive/cpu-200', auftrag({ taskName: 'Auftrag genau prüfen' }));
     expect(again.status, await again.clone().text()).toBe(200);
@@ -264,6 +290,64 @@ describe('a parse past a limit', () => {
       for (const o of refused)
         expect(o.problem).toMatchObject({ code: 'bpmn-invalid', reason: 'budget-exhausted' });
       expect(outcomes.filter((o) => o.outcome === 'created')).toHaveLength(4 - refused.length);
+    },
+  );
+
+  it.each([false, true])(
+    "reports an imported file failed too-complex where deriving its model's amended head from it runs past the CPU time of one file, and imports the others (dry run %s)",
+    async (dryRun) => {
+      // extracting the file and reading it for amendments are quick, applying them is not
+      const key = `derive-import-${String(dryRun)}/cpu-700-on-amend`;
+      const model = await amendedModel(key);
+      const outcomes = await imported(
+        stub,
+        [
+          { path: `${key}.bpmn`, bytes: text(auftrag({ taskName: 'Auftrag genau prüfen' })) },
+          { path: `derive-import-${String(dryRun)}/fine.bpmn`, bytes: text(auftrag()) },
+        ],
+        dryRun,
+      );
+      expect(outcomes.map((o) => [o.modelKey, o.outcome])).toEqual([
+        [key, 'failed'],
+        [`derive-import-${String(dryRun)}/fine`, 'created'],
+      ]);
+      expect(outcomes[0]?.problem).toMatchObject({
+        code: 'bpmn-invalid',
+        status: 422,
+        reason: 'too-complex',
+        detail: `applying the live amendments of ${key} to its uploaded bytes was refused: reading the BPMN took more than the 0.5 s of CPU time one file may take`,
+      });
+      // nothing of the refused file is written
+      expect(await headRev(stub, model.id)).toBe(model.headRev);
+    },
+  );
+
+  it.each([false, true])(
+    "reports an imported file failed budget-exhausted where deriving its model's amended head runs past the request's budget, and imports the others (dry run %s)",
+    async (dryRun) => {
+      // each parse of the file takes 0.2 s of CPU time: extracting it and
+      // reading it for amendments leave less than applying them takes
+      const key = `derive-budget-${String(dryRun)}/cpu-200`;
+      const model = await amendedModel(key);
+      const outcomes = await imported(
+        tight,
+        [
+          { path: `derive-budget-${String(dryRun)}/fine.bpmn`, bytes: text(auftrag()) },
+          { path: `${key}.bpmn`, bytes: text(auftrag({ taskName: 'Auftrag genau prüfen' })) },
+        ],
+        dryRun,
+      );
+      expect(outcomes.map((o) => [o.modelKey, o.outcome])).toEqual([
+        [`derive-budget-${String(dryRun)}/fine`, 'created'],
+        [key, 'failed'],
+      ]);
+      expect(outcomes[1]?.problem).toMatchObject({
+        code: 'bpmn-invalid',
+        status: 422,
+        reason: 'budget-exhausted',
+        detail: `applying the live amendments of ${key} to its uploaded bytes was refused: this request has spent the 0.5 s of CPU time it may take to read BPMN`,
+      });
+      expect(await headRev(stub, model.id)).toBe(model.headRev);
     },
   );
 

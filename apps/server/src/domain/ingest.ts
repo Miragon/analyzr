@@ -52,7 +52,12 @@ import {
 } from '@analyzr/contracts';
 
 import { sourceKindOf, type Actor } from './actor.ts';
-import { deriveHead, planOf, type Derivation } from './amendments/derive.ts';
+import {
+  deriveHeadOutcome,
+  planOf,
+  type Derivation,
+  type DeriveOutcome,
+} from './amendments/derive.ts';
 import { autoAcceptDerivedCalls, enabledDerivedCallRules } from './auto-accept/apply.ts';
 import {
   amendmentToken,
@@ -186,10 +191,15 @@ interface Prepared extends IngestFile {
   contentHash: string;
   extract(): Promise<ExtractOutcome>;
   /**
-   * The head derived from these bytes with the model's live amendments,
-   * memoized per concurrency token: a changed amendment set derives again.
+   * The head derived from these bytes with the model's live amendments, or
+   * the library's refusal, memoized per concurrency token: a changed
+   * amendment set derives again.
    */
-  derive(live: readonly LiveAmendment[], token: string, extracted: Extracted): Promise<Derivation>;
+  derive(
+    live: readonly LiveAmendment[],
+    token: string,
+    extracted: Extracted,
+  ): Promise<DeriveOutcome>;
 }
 
 /** What the read before the transaction saw of a file's model. */
@@ -204,8 +214,10 @@ interface Seen {
  * Ingests `files` into the project. Files are processed in order; a file
  * whose bytes equal its model's head is `unchanged` (no revision; an event
  * only for a new declared identity, {@link recordIdentity}); a file the
- * extractor rejects is `failed` and does not affect the others. The rule
- * tier runs once for all changes.
+ * extractor rejects, or whose amended head the library refuses to derive
+ * (the parse pool's limits or the request's budget included), is `failed`
+ * with its problem, nothing of it is written, and it does not affect the
+ * others. The rule tier runs once for all changes.
  *
  * @throws {DomainError} from the policy (`write` on the project)
  */
@@ -217,14 +229,17 @@ export async function ingest(
 ): Promise<{ project: ProjectRecord; results: IngestResult[] }> {
   const prepared: Prepared[] = files.map((f) => {
     let memo: Promise<ExtractOutcome> | undefined;
-    let derived: { token: string; result: Promise<Derivation> } | undefined;
+    let derived: { token: string; result: Promise<DeriveOutcome> } | undefined;
     return {
       ...f,
       contentHash: contentHash(f.bytes),
       extract: () => (memo ??= deps.analysis.extract(f.bytes, f.key)),
       derive: (live, token, extracted) => {
         if (derived?.token !== token) {
-          derived = { token, result: deriveHead(deps.analysis, f.bytes, f.key, live, extracted) };
+          derived = {
+            token,
+            result: deriveHeadOutcome(deps.analysis, f.bytes, f.key, live, 'uploaded', extracted),
+          };
         }
         return derived.result;
       },
@@ -603,10 +618,15 @@ async function storeFile(
   const outcome = live ? 'revised' : 'created';
   const name = modelName(extracted);
   // Planned outside the transaction; planned again here if the set changed meanwhile.
-  const derivation =
+  const derived =
     amendments.length > 0
       ? await f.derive(amendments, amendmentToken(stored), extracted.value)
       : null;
+  // Refused before anything of the file is written: the others go on.
+  if (derived && !derived.ok) {
+    return { result: { outcome: 'failed', error: derived.error }, previousFactsHash };
+  }
+  const derivation = derived?.value ?? null;
 
   const modelId: ModelId = existing?.id ?? newId('model');
   if (!existing) await tx.models.insert({ id: modelId, projectId, key: f.key, name });
@@ -1154,10 +1174,22 @@ export async function previewIngest(
       results.push({ outcome: 'failed', error: extractError(extracted.error) });
       continue;
     }
-    const derivation =
+    const derived =
       s.live.length > 0
-        ? await deriveHead(deps.analysis, f.bytes, f.key, s.live, extracted.value)
+        ? await deriveHeadOutcome(
+            deps.analysis,
+            f.bytes,
+            f.key,
+            s.live,
+            'uploaded',
+            extracted.value,
+          )
         : null;
+    if (derived && !derived.ok) {
+      results.push({ outcome: 'failed', error: derived.error });
+      continue;
+    }
+    const derivation = derived?.value ?? null;
     const head = derivation && derivation.applied > 0 ? derivation.extracted : extracted.value;
     const classOf = trustOf(extracted.value.engine, f.source);
     trust.set(f.key, incomingTrust(classOf, f.source, extracted.value, derivation?.plan));

@@ -45,8 +45,8 @@ import { quoteDe } from '@analyzr/relations';
 import { sourceKindOf, type Actor } from '../actor.ts';
 import {
   deriveHead,
+  derivationRefused,
   planOf,
-  storedBytesRefused,
   uploadedOf,
   type Derivation,
 } from '../amendments/derive.ts';
@@ -184,7 +184,7 @@ interface Loaded {
 /**
  * `readAmendable` of stored bytes.
  *
- * @throws {DomainError} `bpmn-invalid` when the library refuses them now ({@link storedBytesRefused})
+ * @throws {DomainError} `bpmn-invalid` when the library refuses them now ({@link derivationRefused})
  */
 async function amendableOf(
   deps: UseCaseDeps,
@@ -192,7 +192,7 @@ async function amendableOf(
   modelKey: string,
 ): Promise<AmendableDocument> {
   const doc = await deps.analysis.readAmendable(bytes, modelKey);
-  if (!doc.ok) throw storedBytesRefused('readAmendable', modelKey, doc.error);
+  if (!doc.ok) throw derivationRefused('readAmendable', modelKey, 'stored', doc.error);
   return doc.value;
 }
 
