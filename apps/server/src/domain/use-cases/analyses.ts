@@ -21,6 +21,7 @@ import {
   type AnalysisSubmissionResult,
   type AnalysisTaskId,
   type AnalysisTaskPage,
+  type Candidate,
   type ClaimAnalysisBody,
   type ClaimResult,
   type ClaimedRelationsAnalysis,
@@ -196,6 +197,23 @@ function taskSubject(task: TaskDetail): { subjectRef: string; payload: Record<st
       };
 }
 
+/**
+ * `compatible` candidates a claim input lists at most (owner decision 36):
+ * nobody's assignment, only the search space for missing partners, so beyond
+ * this the lowest-ranked are left out. The candidates of every other basis
+ * stay complete (the assignment, judged, skipped and settled pairs). The
+ * largest claim on `nordwind-handel` lists 251 candidates of all bases.
+ */
+export const CLAIM_COMPATIBLE_CANDIDATES = 1000;
+
+/** The candidates in their order, the `compatible` ones after the first {@link CLAIM_COMPATIBLE_CANDIDATES} left out. */
+export function boundCompatible<T extends { basis: string }>(candidates: readonly T[]): T[] {
+  let compatible = 0;
+  return candidates.filter(
+    (c) => c.basis !== 'compatible' || ++compatible <= CLAIM_COMPATIBLE_CANDIDATES,
+  );
+}
+
 /** Normalizes `kinds` of the pending query (one value or a list). */
 function kindsOf(kinds: PendingQuery['kinds']): AnalysisKind[] {
   return Array.isArray(kinds) ? kinds : [kinds];
@@ -254,13 +272,18 @@ async function renderClaims(
         if (t.subjectKind === 'model') open.set(t.modelKey, t);
       }
     }
+    // The landscape indexed once for the claimed models and their partners (the same
+    // candidates as one call each).
+    let source: ((modelKey: string) => Candidate[]) | undefined;
+    const around = (modelKey: string) =>
+      (source ??= deps.analysis.candidateSource(projectFacts))(modelKey);
     // What a partner's claim would assign (rule 2 stays symmetric).
     const partnerCandidates = new Map<string, ReadonlySet<string>>();
     const candidatesOf = (modelKey: string) => {
       let keys = partnerCandidates.get(modelKey);
       if (!keys) {
         keys = new Set([
-          ...deps.analysis.candidates(projectFacts, modelKey).filter(isAssigned).map(pairKey),
+          ...around(modelKey).filter(isAssigned).map(pairKey),
           ...relationPairsOf(modelKey).map(pairKey),
         ]);
         partnerCandidates.set(modelKey, keys);
@@ -293,7 +316,7 @@ async function renderClaims(
             live && assignment.size > 0 && (await sawModel(tx, projectId, t, task, head?.seq)),
         });
       }
-      const candidates = deps.analysis.candidates(projectFacts, task.modelKey);
+      const candidates = around(task.modelKey);
       const noLinks = await tx.noLinks.listLive(
         projectId,
         { touchingModelKey: task.modelKey },
@@ -315,12 +338,12 @@ async function renderClaims(
       open.set(task.modelKey, { ...task, assignment: plan.assignment });
       // Each pair is listed once: a judged or skipped pair only in `judged` or `skip`,
       // so `candidates` holds what is left to judge (the assignment, the `compatible`
-      // search space and settled pairs) and a late claim stays small.
+      // search space, bounded, and settled pairs) and a late claim stays small.
       const listed = new Set([...plan.judged, ...plan.skip].map(pairKey));
       const input = renderClaimInput({
         model,
         projectFacts,
-        candidates: candidates.filter((c) => !listed.has(pairKey(c))),
+        candidates: boundCompatible(candidates.filter((c) => !listed.has(pairKey(c)))),
         relations: relations.filter((r) => touches(r, task.modelKey)),
         histories,
         findings,

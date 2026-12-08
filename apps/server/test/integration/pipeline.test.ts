@@ -810,7 +810,8 @@ describe('a claim whose input cannot be built', () => {
       clock,
       analysis: {
         ...fakeAnalysis(),
-        candidates: () => {
+        // The claim indexes the landscape once (`candidateSource`, owner decision 36).
+        candidateSource: () => {
           throw new Error('candidate generation failed');
         },
       },
