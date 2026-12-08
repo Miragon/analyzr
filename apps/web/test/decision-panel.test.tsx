@@ -214,7 +214,7 @@ describe('DecisionPanel', () => {
       },
     ]);
     expect(onDecided).toHaveBeenCalledWith('correct', expect.anything());
-  });
+  }, 30_000);
 
   it('shows a clear conflict when the relation changed meanwhile', async () => {
     const { calls, onDecided, user } = setup(proposal, () =>

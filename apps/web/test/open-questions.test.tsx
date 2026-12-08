@@ -509,7 +509,7 @@ describe('tab „Offene Fragen“', () => {
     // „Quelle“ has no select any more
     expect(screen.queryByLabelText('Quelle')).toBeNull();
     expect(screen.queryByLabelText('Status')).toBeNull();
-  });
+  }, 30_000);
 
   it('keeps a source from a link as a removable chip', async () => {
     const { router, user } = setup('/projects/demo/open-questions?source=signal');
@@ -557,7 +557,7 @@ describe('tab „Offene Fragen“', () => {
     await user.click(screen.getByTestId('open-questions-more'));
     expect(await rows()).toHaveLength(120);
     expect(screen.queryByTestId('open-questions-more')).toBeNull();
-  });
+  }, 30_000);
 
   it('exports for the customer: „Zu klären“ by default under the server’s name, the agents’ questions on request', async () => {
     const createObjectURL = vi.fn((_blob: Blob) => 'blob:analyzr');

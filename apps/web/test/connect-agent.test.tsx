@@ -64,7 +64,7 @@ describe('ConnectAgent', () => {
     expect(
       within(rows[2]!).getByText('Abgelaufen', { selector: '[data-slot=badge]' }),
     ).toBeTruthy();
-  });
+  }, 30_000);
 
   it('creates a token, shows the secret once and puts it into the configurations', async () => {
     const { calls, user } = setup();

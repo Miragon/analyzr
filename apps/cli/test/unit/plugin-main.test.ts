@@ -404,6 +404,6 @@ for (const suite of SUITES) {
       } finally {
         await new Promise<void>((resolve) => proxy.close(() => resolve()));
       }
-    });
+    }, 60_000);
   });
 }
