@@ -17,6 +17,7 @@ import { normalizeKey } from '@analyzr/bpmn-facts';
 import { ANALYZR_PROCESS_LINK_PREFIX } from '@analyzr/contracts';
 
 import { fileStem } from './endpoints.ts';
+import { pairLimit } from './fan-out.ts';
 import { compareStrings } from './order.ts';
 import { conceptOf, contentWords } from './text.ts';
 
@@ -304,6 +305,14 @@ export interface PlacementRuleMatch {
  * yields one match per step. Order: step id, then process ref, in code point
  * order. Pure; the server adds rationale and evidence, `eval:placements`
  * gates the result against the golden placements.
+ *
+ * A name gives its matches only within the bound per name (owner decision
+ * 35, `KEY_PAIRS_PER_NAME`; lowered by {@link pairLimit} when the
+ * names together would give more than `KEY_PAIRS_TOTAL`): steps × processes
+ * of one name above it give no match by name, so those processes and steps
+ * stay unplaced (`process-without-step`, `step-without-process`) for a human
+ * or an agent to place. A link names one process per step and is never
+ * bounded. Linear in steps, processes and matches.
  */
 export function derivePlacementRules(
   steps: readonly RuleStep[],
@@ -315,15 +324,30 @@ export function derivePlacementRules(
     known.add(p.ref);
     const norm = normalizeKey(p.label);
     if (norm === '') continue;
-    byName.set(norm, [...(byName.get(norm) ?? []), p.ref]);
+    const list = byName.get(norm);
+    if (list === undefined) byName.set(norm, [p.ref]);
+    else list.push(p.ref);
   }
+  const stepsByName = new Map<string, number>();
+  for (const step of steps) {
+    if (step.nameNorm !== '' && byName.has(step.nameNorm)) {
+      stepsByName.set(step.nameNorm, (stepsByName.get(step.nameNorm) ?? 0) + 1);
+    }
+  }
+  const pairs = new Map(
+    [...stepsByName].map(([norm, n]) => [norm, n * (byName.get(norm)?.length ?? 0)]),
+  );
+  const limit = pairLimit([...pairs.values()]);
   const out: PlacementRuleMatch[] = [];
   for (const step of [...steps].sort((a, b) => compareStrings(a.id, b.id))) {
     const linked =
       step.link?.startsWith(ANALYZR_PROCESS_LINK_PREFIX) === true
         ? step.link.slice(ANALYZR_PROCESS_LINK_PREFIX.length)
         : null;
-    const named = step.nameNorm === '' ? [] : (byName.get(step.nameNorm) ?? []);
+    const named =
+      step.nameNorm === '' || (pairs.get(step.nameNorm) ?? 0) > limit
+        ? new Set<string>()
+        : new Set(byName.get(step.nameNorm) ?? []);
     const refs = new Set<string>(named);
     if (linked !== null && known.has(linked)) refs.add(linked);
     for (const ref of [...refs].sort(compareStrings)) {
@@ -331,7 +355,7 @@ export function derivePlacementRules(
         stepId: step.id,
         processRef: ref,
         byLink: ref === linked,
-        byName: named.includes(ref),
+        byName: named.has(ref),
         nameNorm: step.nameNorm,
       });
     }
