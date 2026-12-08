@@ -50,6 +50,10 @@ export const PROBLEM_REASON_TEXTS: Readonly<Record<string, string>> = {
   'same-process': 'Beide Enden liegen im selben Prozess.',
   'invalid-manifest': 'Die Datei analyzr-import.json passt nicht zum Import.',
   'amendment-not-applicable': 'Die Ergänzung passt nicht mehr zum aktuellen Stand des Modells.',
+  'too-complex':
+    'Das Modell braucht zum Lesen mehr Zeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
+  'budget-exhausted':
+    'Diese Anfrage hat die Zeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Versuch es mit weniger auf einmal.',
 };
 
 /** The German sentence for a problem: its reason's, else its code's. */

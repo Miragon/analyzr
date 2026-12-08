@@ -1,0 +1,317 @@
+/**
+ * The parse pool (`src/parse/pool.ts`): every parse of untrusted BPMN in the
+ * server runs in one of its workers, under a time limit, a heap limit and
+ * the request's budget (owner decision of 2026-12-08). The stub worker
+ * (`test/support/parse-worker-stub.ts`) stalls, runs out of memory or
+ * crashes on demand; the real one reads BPMN as the libraries do and
+ * refuses a document past a limit as `too-complex`.
+ */
+import { readFile } from 'node:fs/promises';
+
+import type { Amendment } from '@analyzr/bpmn-facts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { libraryAnalysis, poolAnalysis } from '../../src/analysis.ts';
+import { ParseBudget, withParseBudget } from '../../src/parse/budget.ts';
+import {
+  PARSE_LIMITS,
+  ParseLimitExceeded,
+  ParsePool,
+  type ParsePoolOptions,
+} from '../../src/parse/pool.ts';
+import type { ParseReply, ParseTask } from '../../src/parse/tasks.ts';
+import { corpusFiles } from '../support/corpus.ts';
+
+const STUB = new URL('../support/parse-worker-stub.ts', import.meta.url);
+
+const pools: ParsePool[] = [];
+
+function track(created: ParsePool): ParsePool {
+  pools.push(created);
+  return created;
+}
+
+/** A pool of stub workers. */
+function pool(options: Partial<ParsePoolOptions> = {}): ParsePool {
+  return track(
+    new ParsePool({
+      size: 2,
+      taskTimeoutMs: 5_000,
+      maxOldGenerationSizeMb: 128,
+      maxYoungGenerationSizeMb: 16,
+      idleTimeoutMs: 60_000,
+      workerUrl: STUB,
+      ...options,
+    }),
+  );
+}
+
+afterEach(async () => {
+  await Promise.all(pools.splice(0).map((p) => p.close()));
+});
+
+/** A task for the stub: its model key says what it does, no bytes. */
+const task = (what: string): ParseTask => ({
+  op: 'extract',
+  xml: new Uint8Array(),
+  modelKey: `t/${what}`,
+});
+
+/** The stub's answer: the model key and the thread that ran it. */
+function ran(reply: ParseReply): { modelKey: string; threadId: number } {
+  if (!reply.ok) throw new Error(`refused: ${reply.refusal.message}`);
+  return reply.value as unknown as { modelKey: string; threadId: number };
+}
+
+describe('parse pool', () => {
+  it('runs a task in a worker thread and answers', async () => {
+    const p = pool();
+    const answer = ran(await p.run(task('a')));
+    expect(answer.modelKey).toBe('t/a');
+    expect(answer.threadId).toBeGreaterThan(0);
+    expect(p.workers).toBe(1);
+  });
+
+  it('refuses a task past its time limit, ends its worker and runs the next task in a new one', async () => {
+    const p = pool({ size: 1, taskTimeoutMs: 300 });
+    const first = ran(await p.run(task('a'))).threadId;
+    const started = performance.now();
+    await expect(p.run(task('stall'))).rejects.toMatchObject({
+      name: 'ParseLimitExceeded',
+      limit: 'time',
+      value: 300,
+      message: 'reading the BPMN took longer than the 0.3 s one file may take',
+    });
+    expect(performance.now() - started).toBeLessThan(3_000);
+    const next = ran(await p.run(task('b')));
+    expect(next.modelKey).toBe('t/b');
+    expect(next.threadId).not.toBe(first);
+    expect(p.workers).toBe(1);
+  });
+
+  it('refuses a task that runs out of memory (ERR_WORKER_OUT_OF_MEMORY) and goes on', async () => {
+    const p = pool({ size: 1, maxOldGenerationSizeMb: 32 });
+    const first = ran(await p.run(task('a'))).threadId;
+    const refused = await p.run(task('oom')).catch((err: unknown) => err);
+    expect(refused).toBeInstanceOf(ParseLimitExceeded);
+    expect(refused).toMatchObject({
+      limit: 'memory',
+      value: 32,
+      message: 'reading the BPMN needed more than the 32 MB of memory one file may take',
+    });
+    const next = ran(await p.run(task('b')));
+    expect(next.threadId).not.toBe(first);
+  });
+
+  it('fails a task whose worker crashes as an error, not a refusal, and goes on', async () => {
+    const p = pool({ size: 1 });
+    const failed = await p.run(task('crash')).catch((err: unknown) => err);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed).not.toBeInstanceOf(ParseLimitExceeded);
+    expect((failed as Error).message).toBe('a bug in the parser');
+    expect(ran(await p.run(task('b'))).modelKey).toBe('t/b');
+  });
+
+  it('runs tasks concurrently in at most `size` workers and queues the rest', async () => {
+    const p = pool({ size: 2 });
+    const runs = ['sleep-200', 'sleep-200', 'a', 'b', 'c'].map((what) => p.run(task(what)));
+    expect(p.workers).toBe(2);
+    expect(p.waiting).toBe(3);
+    const answers = (await Promise.all(runs)).map(ran);
+    expect(answers.map((a) => a.modelKey)).toEqual([
+      't/sleep-200',
+      't/sleep-200',
+      't/a',
+      't/b',
+      't/c',
+    ]);
+    expect(new Set(answers.map((a) => a.threadId)).size).toBe(2);
+    expect(p.waiting).toBe(0);
+  });
+
+  it('keeps serving other tasks while one stalls until its limit', async () => {
+    const p = pool({ size: 2, taskTimeoutMs: 2_000 });
+    const settled: string[] = [];
+    const stalled = p.run(task('stall')).then(
+      () => settled.push('stall answered'),
+      (err: unknown) => settled.push(`stall ${(err as ParseLimitExceeded).limit}`),
+    );
+    const others = ['a', 'b', 'c'].map((what) =>
+      p.run(task(what)).then((reply) => settled.push(ran(reply).modelKey)),
+    );
+    await Promise.all([stalled, ...others]);
+    expect(settled).toEqual(['t/a', 't/b', 't/c', 'stall time']);
+  });
+
+  it("gives a task what is left of its request's budget and charges what it took", async () => {
+    const p = pool({ size: 1 });
+    const budget = new ParseBudget(500);
+    ran(await p.run(task('sleep-300'), budget));
+    expect(budget.remainingMs).toBeLessThanOrEqual(200);
+    expect(budget.remainingMs).toBeGreaterThan(0);
+    // the next task may run only what is left, then the request's budget is spent
+    await expect(p.run(task('sleep-1000'), budget)).rejects.toMatchObject({
+      limit: 'budget',
+      value: 500,
+      message: 'this request has spent the 0.5 s it may take to read BPMN',
+    });
+    expect(budget.remainingMs).toBeLessThanOrEqual(0);
+    await expect(p.run(task('a'), budget)).rejects.toMatchObject({ limit: 'budget' });
+    // another request has a budget of its own
+    expect(ran(await p.run(task('a'), new ParseBudget(500))).modelKey).toBe('t/a');
+  });
+
+  it('charges a request only the time its tasks run, not their wait for a worker', async () => {
+    const p = pool({ size: 1 });
+    const budget = new ParseBudget(1_000);
+    const other = p.run(task('sleep-500'));
+    const mine = p.run(task('a'), budget);
+    await Promise.all([other, mine]);
+    expect(budget.remainingMs).toBeGreaterThan(900);
+  });
+
+  it('ends an idle worker after its idle time; the next task starts a new one', async () => {
+    const p = pool({ size: 1, idleTimeoutMs: 100 });
+    ran(await p.run(task('a')));
+    await vi.waitFor(() => expect(p.workers).toBe(0), { timeout: 3_000, interval: 20 });
+    expect(ran(await p.run(task('b'))).modelKey).toBe('t/b');
+  });
+
+  it('fails running and waiting tasks when closed, and takes none after', async () => {
+    const p = pool({ size: 1 });
+    const running = p.run(task('stall')).catch((err: unknown) => err);
+    const waiting = p.run(task('a')).catch((err: unknown) => err);
+    await p.close();
+    expect(await running).toMatchObject({ message: 'the parse pool is closed' });
+    expect(await waiting).toMatchObject({ message: 'the parse pool is closed' });
+    await expect(p.run(task('b'))).rejects.toThrow('the parse pool is closed');
+    expect(p.workers).toBe(0);
+  });
+});
+
+describe("the server's parse worker", () => {
+  /** A pool of the server's workers, with the server's limits unless `options` says otherwise. */
+  const real = (options: Partial<Omit<ParsePoolOptions, 'workerUrl'>> = {}) =>
+    track(
+      new ParsePool({
+        size: 2,
+        taskTimeoutMs: PARSE_LIMITS.taskTimeoutMs,
+        maxOldGenerationSizeMb: PARSE_LIMITS.maxOldGenerationSizeMb,
+        maxYoungGenerationSizeMb: PARSE_LIMITS.maxYoungGenerationSizeMb,
+        idleTimeoutMs: PARSE_LIMITS.idleTimeoutMs,
+        ...options,
+      }),
+    );
+  const text = (s: string) => new TextEncoder().encode(s);
+
+  /** 5 MiB of distinct attributes on one task: bpmn-moddle reads them one by one, for seconds. */
+  function manyAttributes(): Uint8Array {
+    const head =
+      '<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d"><process id="p"><task id="t"';
+    const tail = '/></process></definitions>';
+    const room = 5 * 1024 * 1024 - head.length - tail.length;
+    const names: string[] = [];
+    for (let k = 0, len = 0; ; k++) {
+      const a = ` _${k.toString(36)}=""`;
+      if (len + a.length > room) break;
+      names.push(a);
+      len += a.length;
+    }
+    return text(head + names.join('') + tail);
+  }
+
+  it('reads BPMN as the libraries do: facts, the amendable document and amendments', async () => {
+    const analysis = poolAnalysis(real());
+    const files = await corpusFiles('nordwind-handel');
+    expect(files.length).toBeGreaterThan(20);
+    for (const file of files) {
+      expect(await analysis.extract(file.bytes, file.key)).toEqual(
+        await libraryAnalysis.extract(file.bytes, file.key),
+      );
+      expect(await analysis.readAmendable(file.bytes, file.key)).toEqual(
+        await libraryAnalysis.readAmendable(file.bytes, file.key),
+      );
+    }
+    const modeler = new Uint8Array(
+      await readFile(
+        new URL(
+          '../../../../packages/bpmn-facts/test/fixtures/amend/c7-modeler.bpmn',
+          import.meta.url,
+        ),
+      ),
+    );
+    const amendments: Amendment[] = [
+      { id: 'mam_1', elementId: 'Call_Rechnung', op: 'call-target', after: 'Process_Rechnung' },
+      {
+        id: 'mam_2',
+        elementId: 'Event_Bestaetigung',
+        op: 'message-name',
+        after: 'Auftragsbestätigung',
+      },
+      { id: 'mam_3', elementId: 'Call_Fall', op: 'call-target', after: 'Process_X' },
+    ];
+    const amended = await analysis.amend(modeler, amendments, 'vertrieb/auftrag');
+    expect(amended).toEqual(await libraryAnalysis.amend(modeler, amendments, 'vertrieb/auftrag'));
+    expect(amended.ok && amended.value.outcomes.map((o) => o.status)).toEqual([
+      'applied',
+      'applied',
+      'refused',
+    ]);
+  });
+
+  it('answers a refusal of the input as the libraries do', async () => {
+    const analysis = poolAnalysis(real());
+    for (const xml of ['<a>', '<?xml version="1.0"?><!DOCTYPE x []><x/>', '<definitions/>']) {
+      expect(await analysis.extract(text(xml), 'x/y')).toEqual(
+        await libraryAnalysis.extract(text(xml), 'x/y'),
+      );
+    }
+  });
+
+  it('refuses a document past the time limit as too-complex, then reads the next', async () => {
+    const analysis = poolAnalysis(real({ size: 1, taskTimeoutMs: 300 }));
+    expect(await analysis.extract(manyAttributes(), 'x/y')).toEqual({
+      ok: false,
+      error: {
+        code: 'too-complex',
+        message: 'reading the BPMN took longer than the 0.3 s one file may take',
+      },
+    });
+    const [file] = await corpusFiles('nordwind-handel');
+    expect((await analysis.extract(file!.bytes, file!.key)).ok).toBe(true);
+  });
+
+  it('refuses a document past the memory limit as too-complex, then reads the next', async () => {
+    const analysis = poolAnalysis(real({ size: 1, maxOldGenerationSizeMb: 48 }));
+    const tasks = Array.from(
+      { length: 40_000 },
+      (_, i) => `<task id="t${i}" name="Auftrag ${i} prüfen und freigeben"/>`,
+    ).join('');
+    const big = text(
+      `<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d"><process id="p">${tasks}</process></definitions>`,
+    );
+    expect(await analysis.extract(big, 'x/y')).toEqual({
+      ok: false,
+      error: {
+        code: 'too-complex',
+        message: 'reading the BPMN needed more than the 48 MB of memory one file may take',
+      },
+    });
+    const [file] = await corpusFiles('nordwind-handel');
+    expect((await analysis.extract(file!.bytes, file!.key)).ok).toBe(true);
+  });
+
+  it("refuses a parse past the request's budget as budget-exhausted", async () => {
+    const analysis = poolAnalysis(real({ size: 1 }));
+    const outcome = await withParseBudget(new ParseBudget(300), () =>
+      analysis.extract(manyAttributes(), 'x/y'),
+    );
+    expect(outcome).toEqual({
+      ok: false,
+      error: {
+        code: 'budget-exhausted',
+        message: 'this request has spent the 0.3 s it may take to read BPMN',
+      },
+    });
+  });
+});

@@ -49,6 +49,13 @@ describe('German problem texts', () => {
     expect(errorMessage(problem('validation-failed', { reason: 'something-new' }))).toBe(
       PROBLEM_TEXTS['validation-failed'],
     );
+    // an amendment or a save past the server's parse limits
+    expect(errorMessage(problem('bpmn-invalid', { reason: 'too-complex' }))).toBe(
+      'Das Modell braucht zum Lesen mehr Zeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
+    );
+    expect(errorMessage(problem('bpmn-invalid', { reason: 'budget-exhausted' }))).toBe(
+      PROBLEM_REASON_TEXTS['budget-exhausted'],
+    );
   });
 
   it('keeps the plan’s sentences for 409 and 412 and the demo’s refusal', () => {

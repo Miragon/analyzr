@@ -99,8 +99,9 @@ const ids = new Map<string, string>();
 let gate: { key: string; started: () => void; release: Promise<void> } | null = null;
 
 /**
- * Models whose stored bytes `readAmendable` refuses now, as after a limit
- * stricter than when they were stored (the warnings bpmn-moddle may locate).
+ * Models whose stored bytes `readAmendable` refuses now, as where reading
+ * them runs past the parse pool's time limit (a slower machine) or a limit
+ * stricter than when they were stored.
  */
 const refusedNow = new Set<string>();
 
@@ -119,7 +120,10 @@ const gated: AnalysisPort = {
     if (refusedNow.has(modelKey)) {
       return {
         ok: false,
-        error: { code: 'not-bpmn', message: 'BPMN has more than 3 elements, texts or ids …' },
+        error: {
+          code: 'too-complex',
+          message: 'reading the BPMN took longer than the 10 s one file may take',
+        },
       };
     }
     return libraryAnalysis.readAmendable(xml, modelKey);
@@ -1024,7 +1028,7 @@ describe('withdrawals, deletion and the change list', () => {
     const before = (await revisions(AUFTRAG_KEY)).length;
     refusedNow.add(AUFTRAG_KEY);
     try {
-      const refused = { code: 'bpmn-invalid', reason: 'not-bpmn' };
+      const refused = { code: 'bpmn-invalid', reason: 'too-complex' };
       const fields = await owner(
         `${API}/models/${modelId(AUFTRAG_KEY)}/elements/Call_Rechnung/amendable`,
       );

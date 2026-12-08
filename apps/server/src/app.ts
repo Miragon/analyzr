@@ -7,7 +7,7 @@ import {
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 
-import { libraryAnalysis } from './analysis.ts';
+import { poolAnalysis } from './analysis.ts';
 import { authenticate, requireAuthentication } from './auth/authenticate.ts';
 import { localRequestGuard } from './auth/local-guard.ts';
 import { publicRequestGuard } from './auth/public-guard.ts';
@@ -38,6 +38,8 @@ import { registerValueChainRoutes } from './http/routes/value-chains.ts';
 import { securityHeaders } from './http/security-headers.ts';
 import { mountWebUi } from './http/web-ui.ts';
 import { MCP_PATH, mountMcp } from './mcp/http.ts';
+import { parseBudget } from './parse/budget.ts';
+import { PARSE_LIMITS, sharedParsePool } from './parse/pool.ts';
 import { ANALYZR_VERSION } from './version.ts';
 
 export interface AppDeps {
@@ -46,8 +48,17 @@ export interface AppDeps {
   database: Database;
   /** Defaults to {@link ANALYZR_VERSION}. */
   version?: string;
-  /** Fact extraction and rules; defaults to the libraries. Tests inject doubles. */
+  /**
+   * Fact extraction and rules; defaults to the libraries, with every parse of
+   * BPMN in the process's parse pool (`poolAnalysis`, `parse/pool.ts`). Tests
+   * inject doubles.
+   */
   analysis?: AnalysisPort;
+  /**
+   * What one request may spend parsing BPMN in all, in ms; defaults to
+   * `PARSE_LIMITS.requestBudgetMs`.
+   */
+  parseBudgetMs?: number;
   clock?: Clock;
   /** Wake-ups of the pending long-poll; defaults to the database's LISTEN connection. */
   notifier?: Notifier;
@@ -102,7 +113,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
   const version = deps.version ?? ANALYZR_VERSION;
   const useCases = createUseCases({
     store: createStore(deps.database.db),
-    analysis: deps.analysis ?? libraryAnalysis,
+    analysis: deps.analysis ?? poolAnalysis(sharedParsePool()),
     clock: deps.clock ?? { now: () => new Date() },
     notifier: deps.notifier ?? deps.database.notifier,
     expectedProcedure: deps.expectedProcedure ?? relationsProcedure,
@@ -112,6 +123,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
   const app = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
 
   const demo = deps.config.demo ?? null;
+  app.use('*', parseBudget(deps.parseBudgetMs ?? PARSE_LIMITS.requestBudgetMs));
   app.use('*', securityHeaders(demo ? { hsts: demo.publicOrigins.every(isHttps) } : {}));
   if (demo) {
     app.use('*', publicRequestGuard(demo.publicOrigins));

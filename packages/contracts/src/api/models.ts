@@ -417,9 +417,11 @@ export const ImportFileOutcome = z
      * 422 `bpmn-invalid` with the rejection's code as `reason` (`not-xml`,
      * `not-bpmn`, `doctype-forbidden`, `entity-forbidden`,
      * `too-many-elements`, `invalid-model-key`) and, for a `not-xml` whose
-     * cause is the encoding, `encoding` (`utf-16`, `not-utf-8`); a file above
-     * 5 MB is 413 `payload-too-large`. `PUT …/models/by-key/{key}` answers
-     * the same problem.
+     * cause is the encoding, `encoding` (`utf-16`, `not-utf-8`); a file whose
+     * parse runs past the server's time or memory limit for one file is
+     * `too-complex`, one the request has no parse time left for
+     * `budget-exhausted`; a file above 5 MB is 413 `payload-too-large`.
+     * `PUT …/models/by-key/{key}` answers the same problem.
      */
     problem: orNull(ApiProblem),
     ...resultWarnings,

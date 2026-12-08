@@ -44,10 +44,12 @@ export interface Derivation {
 
 /**
  * Stored bytes the library refuses now. They passed extraction when they were
- * stored, but a limit can be stricter since (the warnings bpmn-moddle may
- * locate in a document, `@analyzr/bpmn-facts` locate-budget.ts): 422
- * `bpmn-invalid` with the refusal's code as `reason`, as for an upload, not
- * an internal error. The remedy is a corrected import of the model.
+ * stored, but a limit can be stricter since (a markup check of
+ * `@analyzr/bpmn-facts`), and a parse that reads them together with
+ * amendments can pass the parse pool's time or memory limit or the
+ * request's budget (`too-complex`, `budget-exhausted`, `src/parse/pool.ts`):
+ * 422 `bpmn-invalid` with the refusal's code as `reason`, as for an upload,
+ * not an internal error. The remedy is a corrected import of the model.
  */
 export function storedBytesRefused(
   what: string,

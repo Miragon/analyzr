@@ -381,6 +381,13 @@ describe('upload result (UX7)', () => {
     expect(fileProblemText(problem('bpmn-invalid', { reason: 'not-xml' }))).toMatch(
       /^Die Datei ist kein vollständiges XML/,
     );
+    // past the server's parse limits (one file's time or memory, the request's budget)
+    expect(fileProblemText(problem('bpmn-invalid', { reason: 'too-complex' }))).toMatch(
+      /^Die Datei braucht zum Lesen mehr Zeit oder Speicher, als analyzr einer Datei gibt;/,
+    );
+    expect(fileProblemText(problem('bpmn-invalid', { reason: 'budget-exhausted' }))).toMatch(
+      /Importier die übrigen Dateien in einem weiteren Import\.$/,
+    );
     expect(fileProblemText(problem('payload-too-large'))).toBe('Die Datei ist größer als 5,0 MB.');
     expect(fileProblemText(problem('validation-failed', { reason: 'no-model-key' }))).toBe(
       'Aus dem Pfad ergibt sich kein gültiger Kurzname.',
