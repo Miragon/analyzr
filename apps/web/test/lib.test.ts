@@ -383,7 +383,7 @@ describe('upload result (UX7)', () => {
     );
     // past the server's parse limits (one file's time or memory, the request's budget)
     expect(fileProblemText(problem('bpmn-invalid', { reason: 'too-complex' }))).toMatch(
-      /^Die Datei braucht zum Lesen mehr Zeit oder Speicher, als analyzr einer Datei gibt;/,
+      /^Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt;/,
     );
     expect(fileProblemText(problem('bpmn-invalid', { reason: 'budget-exhausted' }))).toMatch(
       /Importier die übrigen Dateien in einem weiteren Import\.$/,

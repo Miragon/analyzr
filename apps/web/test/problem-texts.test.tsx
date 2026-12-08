@@ -51,10 +51,33 @@ describe('German problem texts', () => {
     );
     // an amendment or a save past the server's parse limits
     expect(errorMessage(problem('bpmn-invalid', { reason: 'too-complex' }))).toBe(
-      'Das Modell braucht zum Lesen mehr Zeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
+      'Das Modell braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
     );
     expect(errorMessage(problem('bpmn-invalid', { reason: 'budget-exhausted' }))).toBe(
       PROBLEM_REASON_TEXTS['budget-exhausted'],
+    );
+  });
+
+  it('says why the library refuses a model, wherever the server reads it, never just „kein gültiges BPMN“', () => {
+    // every code of `BpmnInputError` the server answers as 422 `bpmn-invalid` with `reason`
+    // (an upload, an import's file, an amendment reading the stored file again)
+    for (const reason of [
+      'too-complex',
+      'budget-exhausted',
+      'too-many-elements',
+      'not-xml',
+      'not-bpmn',
+      'doctype-forbidden',
+      'entity-forbidden',
+      'invalid-model-key',
+    ]) {
+      const text = errorMessage(problem('bpmn-invalid', { reason }));
+      expect(text, reason).toBe(PROBLEM_REASON_TEXTS[reason]);
+      expect(text, reason).toMatch(/^[A-ZÄÖÜ].*\.$/);
+      expect(text, reason).not.toBe(PROBLEM_TEXTS['bpmn-invalid']);
+    }
+    expect(errorMessage(problem('bpmn-invalid', { reason: 'too-many-elements' }))).toBe(
+      'Das Modell hat mehr als 50.000 XML-Elemente (Verweise in Attributen mitgezählt). Teile es auf mehrere Dateien auf und importier sie.',
     );
   });
 

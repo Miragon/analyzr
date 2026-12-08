@@ -510,9 +510,9 @@ export function fileProblemText(problem: NonNullable<ImportFileOutcome['problem'
       case 'too-many-elements':
         return 'Das Modell hat mehr als 50.000 XML-Elemente (Verweise in Attributen mitgezählt); teile es auf mehrere Dateien auf.';
       case 'too-complex':
-        return 'Die Datei braucht zum Lesen mehr Zeit oder Speicher, als analyzr einer Datei gibt; das kommt bei Exporten echter Modelle nicht vor. Exportier das Modell erneut oder teile es auf mehrere Dateien auf.';
+        return 'Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt; das kommt bei Exporten echter Modelle nicht vor. Exportier das Modell erneut oder teile es auf mehrere Dateien auf.';
       case 'budget-exhausted':
-        return 'Dieser Import hat die Zeit aufgebraucht, die analyzr einer Anfrage zum Lesen von BPMN gibt. Importier die übrigen Dateien in einem weiteren Import.';
+        return 'Dieser Import hat die Rechenzeit aufgebraucht, die analyzr einer Anfrage zum Lesen von BPMN gibt. Importier die übrigen Dateien in einem weiteren Import.';
       case 'invalid-model-key':
         return 'Aus dem Pfad ergibt sich kein gültiger Kurzname.';
     }

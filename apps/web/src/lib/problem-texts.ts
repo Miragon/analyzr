@@ -50,10 +50,22 @@ export const PROBLEM_REASON_TEXTS: Readonly<Record<string, string>> = {
   'same-process': 'Beide Enden liegen im selben Prozess.',
   'invalid-manifest': 'Die Datei analyzr-import.json passt nicht zum Import.',
   'amendment-not-applicable': 'Die Ergänzung passt nicht mehr zum aktuellen Stand des Modells.',
+  // 422 `bpmn-invalid`: why `@analyzr/bpmn-facts` or the server's parse pool refuses a model's
+  // file, at an upload or where an amendment reads the stored file again
   'too-complex':
-    'Das Modell braucht zum Lesen mehr Zeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
+    'Das Modell braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
   'budget-exhausted':
-    'Diese Anfrage hat die Zeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Versuch es mit weniger auf einmal.',
+    'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Versuch es mit weniger auf einmal.',
+  'too-many-elements':
+    'Das Modell hat mehr als 50.000 XML-Elemente (Verweise in Attributen mitgezählt). Teile es auf mehrere Dateien auf und importier sie.',
+  'not-xml':
+    'Die Datei des Modells ist kein XML, das analyzr lesen kann. Exportier das Modell erneut und importier es.',
+  'not-bpmn': 'Die Datei enthält kein BPMN-2.0-Modell.',
+  'doctype-forbidden':
+    'Die Datei enthält eine DOCTYPE- oder ENTITY-Angabe; solche Dateien liest analyzr aus Sicherheitsgründen nicht. Entferne die Angabe und importier die Datei erneut.',
+  'entity-forbidden':
+    'Die Datei enthält eine DOCTYPE- oder ENTITY-Angabe; solche Dateien liest analyzr aus Sicherheitsgründen nicht. Entferne die Angabe und importier die Datei erneut.',
+  'invalid-model-key': 'Aus dem Pfad ergibt sich kein gültiger Kurzname.',
 };
 
 /** The German sentence for a problem: its reason's, else its code's. */
