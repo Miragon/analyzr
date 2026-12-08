@@ -17,7 +17,7 @@ import { normalizeKey } from '@analyzr/bpmn-facts';
 import { ANALYZR_PROCESS_LINK_PREFIX } from '@analyzr/contracts';
 
 import { fileStem } from './endpoints.ts';
-import { pairLimit } from './fan-out.ts';
+import { PAIR_BOUNDS, capNames, type PairBounds } from './fan-out.ts';
 import { compareStrings } from './order.ts';
 import { conceptOf, contentWords } from './text.ts';
 
@@ -306,17 +306,22 @@ export interface PlacementRuleMatch {
  * order. Pure; the server adds rationale and evidence, `eval:placements`
  * gates the result against the golden placements.
  *
- * A name gives its matches only within the bound per name (owner decision
- * 35, `KEY_PAIRS_PER_NAME`; lowered by {@link pairLimit} when the
- * names together would give more than `KEY_PAIRS_TOTAL`): steps × processes
- * of one name above it give no match by name, so those processes and steps
- * stay unplaced (`process-without-step`, `step-without-process`) for a human
- * or an agent to place. A link names one process per step and is never
- * bounded. Linear in steps, processes and matches.
+ * A name gives its matches only within the bounds (owner decision 35,
+ * {@link capNames}): steps × processes of one name above
+ * `KEY_PAIRS_PER_NAME` give no match by name, and when the names within it
+ * would together give more than `KEY_PAIRS_TOTAL`, the names with the most
+ * matches give none, one at a time (ties in code point order of the name)
+ * until the rest fit („Größte Namen zuerst“, 2026-12-08). Those processes
+ * and steps stay unplaced (`process-without-step`, `step-without-process`)
+ * for a human or an agent to place. A link names one process per step and
+ * is never bounded. O(n log n) in steps and processes, linear in matches.
+ *
+ * @param bounds the bounds of owner decision 35; tests pass smaller ones
  */
 export function derivePlacementRules(
   steps: readonly RuleStep[],
   processes: readonly RuleProcess[],
+  bounds: PairBounds = PAIR_BOUNDS,
 ): PlacementRuleMatch[] {
   const known = new Set<string>();
   const byName = new Map<string, string[]>();
@@ -334,10 +339,13 @@ export function derivePlacementRules(
       stepsByName.set(step.nameNorm, (stepsByName.get(step.nameNorm) ?? 0) + 1);
     }
   }
-  const pairs = new Map(
-    [...stepsByName].map(([norm, n]) => [norm, n * (byName.get(norm)?.length ?? 0)]),
+  const capped = capNames(
+    [...stepsByName].map(([norm, n]) => ({
+      key: norm,
+      pairs: n * (byName.get(norm)?.length ?? 0),
+    })),
+    bounds,
   );
-  const limit = pairLimit([...pairs.values()]);
   const out: PlacementRuleMatch[] = [];
   for (const step of [...steps].sort((a, b) => compareStrings(a.id, b.id))) {
     const linked =
@@ -345,7 +353,7 @@ export function derivePlacementRules(
         ? step.link.slice(ANALYZR_PROCESS_LINK_PREFIX.length)
         : null;
     const named =
-      step.nameNorm === '' || (pairs.get(step.nameNorm) ?? 0) > limit
+      step.nameNorm === '' || capped.has(step.nameNorm)
         ? new Set<string>()
         : new Set(byName.get(step.nameNorm) ?? []);
     const refs = new Set<string>(named);

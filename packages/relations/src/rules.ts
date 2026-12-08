@@ -11,7 +11,14 @@ import {
   type LandscapeIndex,
   type ProcessEntry,
 } from './endpoints.ts';
-import { counted, fanOutReason, pairLimit } from './fan-out.ts';
+import {
+  PAIR_BOUNDS,
+  capNames,
+  counted,
+  fanOutReason,
+  type CapReason,
+  type PairBounds,
+} from './fan-out.ts';
 import { compareStrings, compareTriples, round4 } from './order.ts';
 import { quoteDe } from './text.ts';
 
@@ -58,19 +65,26 @@ export function nameKey(name: string): string {
 
 /**
  * The pairs one name would give the rule tier, counted before any pair is
- * made (owner decision 35): `KEY_PAIRS_PER_NAME` and
- * `KEY_PAIRS_TOTAL` decide whether the group gives its pairs
+ * made (owner decision 35): `capNames` decides by `KEY_PAIRS_PER_NAME` and
+ * `KEY_PAIRS_TOTAL` whether the group gives its pairs
  * ({@link NameGroup.emit}) or one `name-fan-out` finding
  * ({@link NameGroup.finding}). Counting is linear in the group's ends and
  * the message flows; making the pairs is linear in the pairs made.
  */
 interface NameGroup {
+  /**
+   * The name, unique in the landscape: its kind (`message`, `signal`,
+   * `call-id` for a duplicated process id, `call-target` for a match by
+   * file stem or process name), `:`, its matching form. `capNames` breaks
+   * ties of equal counts by it.
+   */
+  readonly key: string;
   /** The pairs the name would give. */
   readonly pairs: number;
-  /** Makes the name's pairs (within the bound). */
+  /** Makes the name's pairs (within the bounds). */
   emit(relations: DerivedRelation[]): void;
-  /** The finding that replaces the pairs (above the bound). */
-  finding(limit: number): Finding;
+  /** The finding that replaces the pairs (above the bounds), saying why. */
+  finding(reason: CapReason, bounds: PairBounds): Finding;
 }
 
 /** Counts of the values, by key. */
@@ -137,6 +151,7 @@ function indirectTargets(index: LandscapeIndex): Map<string, IndirectTarget[]> {
  * its own process.
  */
 function callGroup(
+  key: string,
   calls: readonly Endpoint[],
   processes: readonly ProcessEntry[],
   proposal: (call: Endpoint, process: ProcessEntry) => DerivedRelation,
@@ -147,6 +162,7 @@ function callGroup(
   let pairs = 0;
   for (const call of calls) pairs += processes.length - (own.has(call.process) ? 1 : 0);
   return {
+    key,
     pairs,
     emit(relations) {
       for (const call of calls) {
@@ -155,13 +171,13 @@ function callGroup(
         }
       }
     },
-    finding(limit) {
+    finding(reason, bounds) {
       const callers = calls.filter((c) => processes.length - (own.has(c.process) ? 1 : 0) > 0);
       const targets = processes.filter((p) => calls.length - (callsIn.get(p.ref) ?? 0) > 0);
       return {
         kind: 'name-fan-out',
         refs: sortedRefs([...callers, ...targets].map((e) => e.ref)),
-        detail: `${detail(callers.length, targets.length, pairs)} ${fanOutReason(limit)}`,
+        detail: `${detail(callers.length, targets.length, pairs)} ${fanOutReason(reason, bounds)}`,
       };
     },
   };
@@ -238,6 +254,7 @@ function callRules(
     const confidence = round4(1 / matches.length);
     groups.push(
       callGroup(
+        `call-id:${target}`,
         calls,
         matches.filter((p) => p.endpoint !== null),
         (call, process) => ({
@@ -261,6 +278,7 @@ function callRules(
     const shown = calls[0]?.fact.keyRaw ?? key;
     groups.push(
       callGroup(
+        `call-target:${key}`,
         calls,
         targets.map((t) => t.process),
         (call, process) => {
@@ -383,6 +401,7 @@ function describeKey(e: Endpoint, type: 'message' | 'signal'): string {
 function eventGroup(
   index: LandscapeIndex,
   type: 'message' | 'signal',
+  name: string,
   throws: readonly Endpoint[],
   catches: readonly Endpoint[],
   flows: ReadonlyMap<Ref, ReadonlySet<Ref>>,
@@ -412,6 +431,7 @@ function eventGroup(
   for (const c of receivers) linked.to.add(c.ref);
   const nameAttr = type === 'message' ? 'messageName' : 'signalName';
   return {
+    key: `${type}:${name}`,
     pairs,
     emit(relations) {
       const byProcess = groupBy(catches, (c) => c.process);
@@ -436,7 +456,7 @@ function eventGroup(
         }
       }
     },
-    finding(limit) {
+    finding(reason, bounds) {
       const first = senders[0] ?? throws[0];
       const subject = first === undefined ? '' : describeKey(first, type);
       return {
@@ -445,7 +465,7 @@ function eventGroup(
         detail:
           `${subject} wird von ${counted(senders.length, 'Element', 'Elementen')} geworfen und ` +
           `von ${counted(receivers.length, 'Element', 'Elementen')} in anderen Prozessen gefangen; ` +
-          `das sind ${counted(pairs, 'mögliches Paar', 'mögliche Paare')}. ${fanOutReason(limit)}`,
+          `das sind ${counted(pairs, 'mögliches Paar', 'mögliche Paare')}. ${fanOutReason(reason, bounds)}`,
       };
     },
   };
@@ -455,9 +475,9 @@ function eventRules(index: LandscapeIndex, findings: Finding[], groups: NameGrou
   const flows = flowTargets(index);
   for (const type of ['message', 'signal'] as const) {
     const linked = { from: new Set<Ref>(), to: new Set<Ref>() };
-    for (const { throws, catches } of nameGroups(index, type).values()) {
+    for (const [name, { throws, catches }] of nameGroups(index, type)) {
       if (throws.length === 0 || catches.length === 0) continue;
-      const group = eventGroup(index, type, throws, catches, flows, linked);
+      const group = eventGroup(index, type, name, throws, catches, flows, linked);
       if (group.pairs > 0) groups.push(group);
     }
     // A throw or catch nothing can reach by name and that no message flow in
@@ -516,30 +536,39 @@ function compareFindings(a: Finding, b: Finding): number {
  *   and one finding instead, naming it with its senders and receivers
  *   (callers and processes); its ends count as reached by name, so none of
  *   them is `dangling-throw` or `unmatched-catch`. When the names within
- *   that bound would together give more than `KEY_PAIRS_TOTAL`, the
- *   bound per name is lowered for the landscape ({@link pairLimit}). An
- *   accepted unique call is one per call and never counted.
+ *   that bound would together give more than `KEY_PAIRS_TOTAL`, the names
+ *   with the most pairs give none, one at a time (ties by kind, then name
+ *   key) until the rest fit ({@link capNames}, „Größte Namen zuerst“,
+ *   2026-12-08), and their findings say so. An accepted unique call is one
+ *   per call and never counted.
  *
  * Never matches on labels; endpoints follow {@link endpointRole}. Output is
  * sorted and independent of the order of the input. Time and memory are
  * linear in the facts and the pairs made, at most `KEY_PAIRS_TOTAL`
  * proposals by name plus one accepted call per call activity.
+ *
+ * @param bounds the bounds of owner decision 35; tests pass smaller ones
+ *   (or `Infinity` for every pair), the server and the eval the defaults
  */
-export function runRules(projectFacts: ProjectFacts): RuleResult {
-  return rulesFromIndex(indexLandscape(projectFacts));
+export function runRules(projectFacts: ProjectFacts, bounds: PairBounds = PAIR_BOUNDS): RuleResult {
+  return rulesFromIndex(indexLandscape(projectFacts), bounds);
 }
 
 /** {@link runRules} over an existing index. */
-export function rulesFromIndex(index: LandscapeIndex): RuleResult {
+export function rulesFromIndex(
+  index: LandscapeIndex,
+  bounds: PairBounds = PAIR_BOUNDS,
+): RuleResult {
   const relations: DerivedRelation[] = [];
   const findings: Finding[] = [];
   const groups: NameGroup[] = [];
   callRules(index, relations, findings, groups);
   eventRules(index, findings, groups);
-  const limit = pairLimit(groups.map((g) => g.pairs));
+  const capped = capNames(groups, bounds);
   for (const group of groups) {
-    if (group.pairs <= limit) group.emit(relations);
-    else findings.push(group.finding(limit));
+    const reason = capped.get(group.key);
+    if (reason === undefined) group.emit(relations);
+    else findings.push(group.finding(reason, bounds));
   }
   relations.sort(compareTriples);
   findings.sort(compareFindings);

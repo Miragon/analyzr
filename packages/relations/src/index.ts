@@ -31,7 +31,8 @@ export {
   runRules,
 } from './rules.ts';
 export type { RuleResult } from './rules.ts';
-export { KEY_PAIRS_PER_NAME, KEY_PAIRS_TOTAL, pairLimit } from './fan-out.ts';
+export { KEY_PAIRS_PER_NAME, KEY_PAIRS_TOTAL, PAIR_BOUNDS, capNames } from './fan-out.ts';
+export type { CapReason, NamePairs, PairBounds } from './fan-out.ts';
 export {
   DEFAULT_COMPATIBLE_PER_ENDPOINT,
   DEFAULT_LEXICAL_PER_ENDPOINT,
