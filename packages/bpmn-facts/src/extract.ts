@@ -781,18 +781,20 @@ async function parse(
   } catch (err) {
     failure = err;
   }
-  // A parse error is the document's own: past the allowance the handlers
-  // only read less (moddle.ts), they never make the parse fail.
-  if (parsed === undefined) {
-    throw new BpmnInputError(
-      'not-xml',
-      `BPMN could not be parsed: ${oneLine(failure instanceof Error ? failure.message : String(failure))}`,
-    );
-  }
+  // Past the allowance first: the handlers then read nothing more (moddle.ts),
+  // which fails the parse where the root element's own attributes ran past
+  // it (moddle-xml creates no root element). Any other parse error is the
+  // document's own.
   if (guard.exceeded) {
     throw new BpmnInputError(
       'too-many-elements',
       `BPMN file has more than ${maxElements} XML elements and references listed in attributes (${elements} elements and more than ${guard.allowance} references)`,
+    );
+  }
+  if (parsed === undefined) {
+    throw new BpmnInputError(
+      'not-xml',
+      `BPMN could not be parsed: ${oneLine(failure instanceof Error ? failure.message : String(failure))}`,
     );
   }
   return parsed;

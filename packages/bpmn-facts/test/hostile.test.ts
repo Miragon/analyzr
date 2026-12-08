@@ -906,6 +906,13 @@ describe('references written in attributes (counted as elements)', () => {
       `<bpmn:task id="T" /><bpmn:laneSet id="S"><bpmn:lane id="L"${declarations} ${attribute}="${references}" /></bpmn:laneSet>`,
     );
   const ids = (n: number, separator = ' ') => Array.from({ length: n }, () => 'T').join(separator);
+  /**
+   * References in an attribute of the root element: `extensionDefinitions`
+   * is a many-valued reference of every `bpmn:BaseElement`, `bpmn:Definitions`
+   * included, whose element moddle-xml then never creates.
+   */
+  const rootRefs = (references: string) =>
+    `${PROLOG}<bpmn:definitions xmlns:bpmn="${BPMN_NS}" id="d" targetNamespace="t" extensionDefinitions="${references}"><bpmn:process id="p" /></bpmn:definitions>`;
 
   it.each<[string, () => string]>([
     ['320,000 references in one lane', () => lane(ids(320_000))],
@@ -916,6 +923,8 @@ describe('references written in attributes (counted as elements)', () => {
       () => model('c7', `<bpmn:task id="T" incoming="${ids(60_000)}" />`),
     ],
     ['references in a prefixed attribute', () => lane(ids(60_000), 'bpmn:flowNodeRef')],
+    // the review's reproducer: refused as not-xml, as if the parse had failed
+    ['references in an attribute of the root element', () => rootRefs(ids(60_000))],
     [
       'references in an attribute of another prefix of the BPMN namespace',
       () => lane(ids(60_000), 'b:flowNodeRef', ` xmlns:b="${BPMN_NS}"`),
@@ -943,6 +952,25 @@ describe('references written in attributes (counted as elements)', () => {
     },
     30_000,
   );
+
+  it('reads references on the root element within the limit as without the count, and refuses them past it as too-many-elements', async () => {
+    const { elements } = scanXml(rootRefs('T'), DEFAULT_PARSE_LIMITS.maxElements);
+    const maxElements = elements + 100;
+    const within = rootRefs(ids(101));
+    const plain = new BpmnModdle({ camunda });
+    const { warnings } = await plain.fromXML(within, 'bpmn:Definitions');
+    // unresolved references are warnings, as on main
+    expect(warnings.length).toBeGreaterThan(0);
+    const result = await extract(within, { limits: { maxElements } });
+    expect(result.warnings.map((w) => w.code)).toContain('parse-warning');
+    expect(result).toEqual(await extract(within));
+    const err = await expectRejected(rootRefs(ids(102)), 'too-many-elements', {
+      limits: { maxElements },
+    });
+    expect(err.message).toBe(
+      `BPMN file has more than ${maxElements} XML elements and references listed in attributes (${elements} elements and more than 100 references)`,
+    );
+  });
 
   it('counts them with the elements, up to the element limit', async () => {
     const xml = (n: number) => lane(ids(n));
