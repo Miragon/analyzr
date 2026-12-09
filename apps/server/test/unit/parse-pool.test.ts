@@ -28,6 +28,7 @@ import {
   ParseLimitExceeded,
   ParsePool,
   ParseQueueFull,
+  sharedParsePool,
   type ParsePoolOptions,
 } from '../../src/parse/pool.ts';
 import type { ParseReply, ParseTask } from '../../src/parse/tasks.ts';
@@ -504,6 +505,13 @@ describe('parse pool: the bounds of owner decision 39', { timeout: 60_000 }, () 
       abort: () => controller.abort(new Error('Client connection prematurely closed.')),
     };
   }
+
+  it("bounds the server's queue at 2 tasks per worker", () => {
+    // created lazily: no worker starts before a task asks for one
+    const shared = sharedParsePool();
+    expect(PARSE_LIMITS.queuedPerWorker).toBe(2);
+    expect(shared.options.maxQueued).toBe(shared.options.size * 2);
+  });
 
   it('refuses a task at once where maxQueued tasks already wait, and runs those that wait', async () => {
     const p = await warm({ maxQueued: 2 });
