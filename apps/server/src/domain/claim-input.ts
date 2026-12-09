@@ -29,7 +29,7 @@ import {
   type ProjectFacts,
   type RevisionId,
 } from '@analyzr/contracts';
-import type { PairCost } from '@analyzr/relations';
+import type { ClaimPair, PairCost } from '@analyzr/relations';
 
 import { sortJudgements, type Judgement } from './judgements.ts';
 import type { RelationRecord, StoredAssertion } from './ports.ts';
@@ -169,20 +169,23 @@ export function candidateTuple(c: Candidate): ClaimCandidate {
 const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8');
 
 /**
- * What a candidate adds to the claim input of `modelKey`, for its pair bound
+ * What a pair adds to the claim input of `modelKey`, for its pair bound
  * (`CLAIM_PAIR_BYTES`, owner decision 36, „Kappen, Rest als Befund“), in
  * UTF-8 JSON bytes as {@link renderClaimInput} renders it, a separator each:
- * its tuple in `candidates`, and the first time a pair names them, the
+ * its candidate's tuple in `candidates` (none for a relation whose pair is no
+ * candidate of an assigned basis), and the first time a pair names them, the
  * partner endpoints in `partners` and their processes in `partnerProcesses`
- * (keys `partner <ref>` and `process <ref>` in `seen`).
+ * (keys `partner <ref>` and `process <ref>` in `seen`). A relation's entry
+ * in `relations` counts into no bound: the input lists every relation
+ * touching the model that a claim does not leave out, settled ones too.
  */
 export function claimPairCost(
   landscape: ClaimLandscape,
   modelKey: string,
-): (c: Candidate, seen: ReadonlySet<string>) => PairCost {
+): (c: ClaimPair<Candidate>, seen: ReadonlySet<string>) => PairCost {
   const prefix = `${modelKey}#`;
   return (c, seen) => {
-    let bytes = jsonBytes(candidateTuple(c)) + 1;
+    let bytes = c.candidate === null ? 0 : jsonBytes(candidateTuple(c.candidate)) + 1;
     const adds: string[] = [];
     const kinds = RELATION_ENDPOINT_KINDS[c.type];
     for (const [ref, allowed] of [

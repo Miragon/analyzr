@@ -281,10 +281,11 @@ function kindsOf(kinds: PendingQuery['kinds']): AnalysisKind[] {
  * current judgements and the skipped pairs, and stores the assignment, so a
  * later claim of a partner reads what this claim was told. Tasks of one
  * call are planned in order: a later one sees the earlier ones' assignments.
- * A model's candidates of an assigned basis beyond its pair bound
- * (`claimPairs`, „Kappen, Rest als Befund“) are no candidates here, so no
- * assignment and never `uncovered`; `bounds.pairsOmitted` counts them and the
- * model's finding `claim-bound` names them. Each project's candidate pass
+ * A model's assigned relations and candidates of an assigned basis beyond
+ * its pair bound (`claimPairs`, „Kappen, Rest als Befund“, the relations
+ * first) are no candidates here and no relations it lists (unless judged),
+ * so no assignment and never `uncovered`; `bounds.pairsOmitted` counts them
+ * and the model's finding `claim-bound` names them. Each project's candidate pass
  * is one at hand (`passes`, computed before the transaction): the claim
  * takes no relations task of a project without one.
  */
@@ -318,10 +319,6 @@ async function renderClaims(
     const settled = new Set(
       relations.filter(settles).map((r) => naturalKey(r.type, r.fromRef, r.toRef)),
     );
-    // Relations are assigned like systematic candidates, whatever their pair's basis.
-    const assignedRelations = relations.filter(isAssignedRelation);
-    const relationPairsOf = (modelKey: string) =>
-      assignedRelations.filter((r) => touches(r, modelKey)).map(relationPair);
     // Open relations tasks by model key; this call's tasks are claimed already, without
     // assignment. Placement tasks judge no pairs.
     const open = new Map<string, ModelTaskDetail>();
@@ -339,9 +336,11 @@ async function renderClaims(
     const pass = passes.get(projectId);
     if (pass === undefined)
       throw new Error(`claimed a relations task of ${projectId} without its pass`);
-    // The pairs a claim names („Kappen, Rest als Befund“): a model's candidates of an assigned
-    // basis beyond its bound are no candidate of its claim, as the pairs to judge count them.
-    const pairs = claimPairs(projectFacts, pass);
+    // The pairs a claim names („Kappen, Rest als Befund“): a model's assigned relations (assigned
+    // like systematic candidates, whatever their pair's basis) and candidates of an assigned
+    // basis, the relations first (blind review 14); those beyond its bound are no candidate and
+    // no assignment of its claim, as the pairs to judge count them.
+    const pairs = claimPairs(projectFacts, pass, relations);
     const around = (modelKey: string): readonly Candidate[] => {
       if (!pass.ok) return [];
       const beyond = pairs.beyond(modelKey);
@@ -353,10 +352,7 @@ async function renderClaims(
     const candidatesOf = (modelKey: string) => {
       let keys = partnerCandidates.get(modelKey);
       if (!keys) {
-        keys = new Set([
-          ...pairs.within(modelKey).map(pairKey),
-          ...relationPairsOf(modelKey).map(pairKey),
-        ]);
+        keys = new Set(pairs.named(modelKey).map(pairKey));
         partnerCandidates.set(modelKey, keys);
       }
       return keys;
@@ -396,7 +392,7 @@ async function renderClaims(
       const plan = planClaim({
         modelKey: task.modelKey,
         candidates,
-        relations: relationPairsOf(task.modelKey),
+        relations: pairs.relations(task.modelKey),
         judgements: [
           ...links.filter((j) => touchesPair(j, task.modelKey)),
           ...noLinks.map(noLinkJudgement),
@@ -416,7 +412,8 @@ async function renderClaims(
         task.modelKey,
       );
       const passState = modelPassState(pass, task.modelKey);
-      const pairsOmitted = pairs.beyond(task.modelKey).size;
+      const beyond = pairs.beyond(task.modelKey);
+      const pairsOmitted = beyond.size;
       const bound = pairs.finding(task.modelKey);
       const input = renderClaimInput({
         model,
@@ -428,7 +425,18 @@ async function renderClaims(
           ...(bounded.omitted > 0 ? { compatibleOmitted: bounded.omitted } : {}),
           ...(pairsOmitted > 0 ? { pairsOmitted } : {}),
         },
-        relations: relations.filter((r) => touches(r, task.modelKey)),
+        // Every relation touching the model but those its bound leaves out: the procedure judges
+        // each listed one in neither `judged` nor `skip` (blind review 14).
+        relations: relations.filter(
+          (r) =>
+            touches(r, task.modelKey) &&
+            !(
+              r.type !== 'manual' &&
+              isAssignedRelation(r) &&
+              beyond.has(pairKey(relationPair(r))) &&
+              !listed.has(pairKey(relationPair(r)))
+            ),
+        ),
         histories,
         // As `GET …/findings` lists them: the model's `claim-bound` too.
         findings: bound === null ? findings : [...findings, bound],

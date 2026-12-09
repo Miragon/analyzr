@@ -31,7 +31,7 @@ import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { visibleFindings } from '../findings.ts';
 import { policy } from '../policy.ts';
-import type { HeadFact, Tx } from '../ports.ts';
+import type { HeadFact, RelationRecord, Tx } from '../ports.ts';
 import { relationViews } from '../relation-state.ts';
 import { toNoLink } from '../views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
@@ -144,17 +144,19 @@ const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * The findings as clients see them: the rule tier's stored ones
- * (`visibleFindings`, in their order) and, from the head's candidate pass,
- * the finding `claim-bound` of every model whose claim leaves pairs out
- * (owner decision 36, „Kappen, Rest als Befund“; by model key, none while
- * the pass is unavailable). A claim input lists the same of its model.
+ * (`visibleFindings`, in their order) and, from the head's candidate pass
+ * and the relations, the finding `claim-bound` of every model whose claim
+ * leaves pairs out (owner decision 36, „Kappen, Rest als Befund“; by model
+ * key; with a pass too complex a claim's relations alone, none while the
+ * server is too busy for the pass). A claim input lists the same of its
+ * model.
  */
 async function listedFindings(
   tx: Tx,
   deps: UseCaseDeps,
   passes: PassLookup,
   projectId: ProjectId,
-  relations: Parameters<typeof visibleFindings>[1],
+  relations: readonly RelationRecord[],
 ): Promise<Finding[]> {
   const pass = await headPass(
     tx,
@@ -166,7 +168,8 @@ async function listedFindings(
   const projectFacts = await tx.facts.headProjectFacts(projectId);
   const stored = visibleFindings(await tx.findings.list(projectId), relations);
   const models = projectFacts.models.map((m) => m.modelKey).sort(compareStrings);
-  return [...stored, ...claimPairs(projectFacts, pass).findings(models)];
+  if (!pass.ok && pass.reason === 'server-busy') return stored;
+  return [...stored, ...claimPairs(projectFacts, pass, relations).findings(models)];
 }
 
 export function landscapeUseCases(deps: UseCaseDeps) {

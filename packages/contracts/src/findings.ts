@@ -22,12 +22,14 @@ import { Ref } from './refs.ts';
  *   together;
  * - `claim-bound` (owner decision 36, „Kappen, Rest als Befund“): a model
  *   with more pairs to judge than a claim names (`CLAIM_PAIRS`,
- *   `CLAIM_PAIR_BYTES`): its claim leaves out the model's candidates of
- *   basis `rule`, `key` and `lexical` beyond the bound, one finding per
- *   model, its refs the model's endpoints with such pairs, its German detail
- *   the pairs named and left out. Not stored by the rule tier: computed on
- *   read from the head's candidate pass (none while the pass is
- *   unavailable). Unlike the other kinds, a claim input lists at most
+ *   `CLAIM_PAIR_BYTES`): its claim leaves out the model's assigned relations
+ *   and candidates of basis `rule`, `key` and `lexical` beyond the bound
+ *   (the relations count first, blind review 14), one finding per model,
+ *   its refs the model's endpoints with such pairs, its German detail the
+ *   pairs named and left out. Not stored by the rule tier: computed on read
+ *   from the head's candidate pass and the relations (with a pass too
+ *   complex from the relations alone, as the claim then names them; none
+ *   while the server is too busy for the pass). Unlike the other kinds, a claim input lists at most
  *   {@link MAX_FINDING_REFS} of its refs and counts them all in `refCount`
  *   (blind review 12: a model of 24,800 endpoints gave a finding of 24,800
  *   refs). A human decides which of the pairs belong together.

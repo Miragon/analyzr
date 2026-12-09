@@ -104,20 +104,24 @@ export const CLAIM_REASON_CHARS = 120;
 export const MAX_UNCOVERED_PAIRS = 50;
 /**
  * The bytes of a claim input its pairs to judge may take (owner decision 36,
- * „Kappen, Rest als Befund“): of the model's candidates of basis `rule`,
- * `key` and `lexical`, in their order, a claim names at most as many as fit,
- * counted as UTF-8 JSON with a separator each: the candidate tuple, and the
- * partner endpoint and its process the first time a kept pair names them,
- * and at most {@link CLAIM_PAIRS} of them. The pairs are shared out over the
- * model's endpoints round by round (each endpoint of the model gets its next
- * best, the endpoints of a round in the order of those pairs: score
- * descending, then type, from and to; a pair within the model counts for its
- * `from`), and the first pair that would exceed either bound ends it. The
- * rest is left out of the claim and of what agents are assigned, and one
- * finding `claim-bound` per model names it for a human ({@link ClaimBounds}
- * `pairsOmitted`). Bounded by the landscape version alone (the facts and the
- * candidate pass), so the claim, the summary's and the dry runs' pairs to
- * judge read the same pairs. The largest claim on the eval corpus takes
+ * „Kappen, Rest als Befund“): of the model's assigned relations (not manual,
+ * not settled, both ends in the head) and its candidates of basis `rule`,
+ * `key` and `lexical`, the relations first (blind review 14: by their
+ * candidate's rank, those of no candidate by type, from and to), then the
+ * candidates in their order, a claim names at most as many as fit, counted
+ * as UTF-8 JSON with a separator each: the candidate tuple (a relation's own
+ * entry in `relations` counts not), and the partner endpoint and its process
+ * the first time a kept pair names them, and at most {@link CLAIM_PAIRS} of
+ * them. The pairs of each kind are shared out over the model's endpoints
+ * round by round (each endpoint of the model gets its next best, the
+ * endpoints of a round in the order of those pairs: score descending, then
+ * type, from and to; a pair within the model counts for its `from`), and the
+ * first pair that would exceed either bound ends it. The rest is left out of
+ * the claim (a relation of it is not listed unless judged) and of what
+ * agents are assigned, and one finding `claim-bound` per model names it for
+ * a human ({@link ClaimBounds} `pairsOmitted`). Bounded by the landscape
+ * version (the facts and the candidate pass) and the relations, so the
+ * claim, the summary's and the dry runs' pairs to judge read the same pairs. The largest claim on the eval corpus takes
  * 82 KB in all. A claim's own facts and findings are not bounded (the
  * owner's „So lassen“ of 2026-12-09).
  */
@@ -127,8 +131,8 @@ export const CLAIM_PAIR_BYTES = 400_000;
  * (the owner's „Zusätzlich ~500 Paare“ of 2026-12-09): as many as one
  * submission can answer, {@link MAX_SUBMISSION_NO_LINKS} no-links (of them
  * at most {@link MAX_SUBMISSION_RELATIONS} as relations instead). Counts the
- * candidates of basis `rule`, `key` and `lexical` a claim names, not the
- * relations it assigns besides.
+ * relations a claim assigns and the candidates of basis `rule`, `key` and
+ * `lexical` it names, the relations first (blind review 14).
  */
 export const CLAIM_PAIRS = MAX_SUBMISSION_NO_LINKS;
 
@@ -411,11 +415,12 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
  * input lists no candidates, so the assignment is the relations' pairs);
  * `compatibleOmitted`, the `compatible` candidates left out beyond the
  * input's 1,000 (shared out per endpoint of the model, the best of each
- * first); `pairsOmitted`, the model's candidates of basis `rule`, `key` and
- * `lexical` left out beyond {@link CLAIM_PAIRS} or {@link CLAIM_PAIR_BYTES}
- * („Kappen, Rest als Befund“): no candidate, no assignment, never `uncovered`; a relation of
- * such a pair stays assigned, and the partner model's claim may name the pair
- * within its own bound; the finding `claim-bound` in `findings` names the
+ * first); `pairsOmitted`, the model's assigned relations and candidates of
+ * basis `rule`, `key` and `lexical` left out beyond {@link CLAIM_PAIRS} or
+ * {@link CLAIM_PAIR_BYTES} („Kappen, Rest als Befund“, the relations first):
+ * no candidate, no relation in `relations` (unless judged), no assignment,
+ * never `uncovered`; the partner model's claim may name the pair within its
+ * own bound; the finding `claim-bound` in `findings` names the
  * model's endpoints with such pairs. Each member is left out when it left
  * nothing out.
  */
@@ -452,7 +457,8 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   process ref ({@link ClaimPartnerProcess}); left out without partners;
  * - `relations`: the non-obsolete relations touching the model, with their
  *   human decision (reasons, hold notes, questions) and notes
- *   ({@link ClaimRelation});
+ *   ({@link ClaimRelation}), but an assigned one its pair bound leaves out
+ *   and nobody judged (`bounds.pairsOmitted`);
  * - `judged`: every current agent judgement (live pipeline proposal or
  *   no-link whose basis equals both models' heads and the procedure claims
  *   name) on a pair touching the model, any origin and principal, the
@@ -974,7 +980,8 @@ export type TypedPair = z.infer<typeof TypedPair>;
 
 /**
  * The pairs the claim assigned to the task (its `rule`, `key` and `lexical`
- * candidates and the relations touching the model, minus `judged`, `skip`,
+ * candidates and the relations touching the model within its pair bound,
+ * {@link CLAIM_PAIRS}, minus `judged`, `skip`,
  * accepted pairs, rejections with unchanged endpoints and relations with a
  * missing end; never a `compatible` candidate that is no relation) that the
  * submission neither proposed nor no-linked and that have no current

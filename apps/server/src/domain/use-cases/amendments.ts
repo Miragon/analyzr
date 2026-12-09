@@ -530,11 +530,12 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     acceptPartners(relations, l.model.key, candidates);
     const lost = judgementShift({ judgements, before, after, procedure });
     const finish = (pass: CandidatePassOutcome): AmendmentCost => {
-      // What the model's next claim names („Kappen, Rest als Befund“).
-      const named = claimPairs(afterFacts, pass);
+      // What the model's next claim names („Kappen, Rest als Befund“), the relations after the
+      // amendment first (blind review 14).
+      const named = claimPairs(afterFacts, pass, relations.values());
       const pairs = pairsToJudge({
         models: [l.model.key],
-        candidatesOf: (key) => named.within(key),
+        namedOf: (key) => named.named(key),
         relations: relations.values(),
         judged: currentPairs(judgements, after, procedure),
       });

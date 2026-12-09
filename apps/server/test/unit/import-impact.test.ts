@@ -48,6 +48,7 @@ import {
 } from '../support/amend-fixtures.ts';
 import { PROJECT, RULES } from '../support/open-questions.ts';
 import { MODELLED, NO_ENGINE, trustOfModels } from '../support/trust.ts';
+import { unboundedNamed } from '../support/named.ts';
 
 const source = (system: string, externalPath?: string): RevisionSource => ({
   kind: 'import',
@@ -183,7 +184,7 @@ const tasksOf = (facts: ProjectFacts, extra: Partial<TaskInput> = {}): TaskInput
   procedure: PROCEDURE,
   open: new Map(),
   doneFactsHash: () => null,
-  candidatesOf: (key) => generateCandidates(facts, key),
+  namedAfter: unboundedNamed((key) => generateCandidates(facts, key)),
   ...extra,
 });
 
@@ -370,7 +371,7 @@ describe('the relations tasks of an impact (S2b follow-up)', () => {
       [...files, heads('z/same', 'h1', 'h1')],
       [],
       undefined,
-      tasksOf(facts, { open, candidatesOf: () => [] }),
+      tasksOf(facts, { open, namedAfter: () => () => [] }),
     );
     expect(relationsTasks.cancelled.count).toBe(MAX_IMPACT_ITEMS + 1);
     expect(relationsTasks.cancelled.items).toHaveLength(MAX_IMPACT_ITEMS);

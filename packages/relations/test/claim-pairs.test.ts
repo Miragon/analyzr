@@ -3,7 +3,13 @@
 // bound that counts a partner the first time a kept pair names it.
 import { describe, expect, it } from 'vitest';
 
-import { claimBoundFinding, claimPairQuota, quotaEndpoint, type PairCost } from '../src/index.ts';
+import {
+  claimBoundFinding,
+  claimPairItems,
+  claimPairQuota,
+  quotaEndpoint,
+  type PairCost,
+} from '../src/index.ts';
 
 interface Pair {
   from: string;
@@ -138,9 +144,63 @@ describe('claimPairQuota', () => {
     expect(claimPairQuota(list, 'm/a', cost, { pairs: 12, bytes: 1_000_000 }).beyond).toEqual([]);
   });
 
+  it('shares the bounds out over the first pairs before any other (blind review 14)', () => {
+    // Relations of A ranked below every candidate of B: they still come first.
+    const list = [
+      ...ranked([
+        { from: 'm/a#B', to: 'p/x#1', score: 0.9 },
+        { from: 'm/a#B', to: 'p/x#2', score: 0.8 },
+        { from: 'm/a#B', to: 'p/x#3', score: 0.7 },
+      ]),
+      { from: 'm/a#A', to: 'p/x#4', score: 0.2, relation: true },
+      { from: 'm/a#A', to: 'p/x#5', score: 0.1, relation: true },
+    ];
+    const flat = () => ({ bytes: 10, adds: [] });
+    const relation = (p: Pair & { relation?: boolean }) => p.relation === true;
+    const quota = claimPairQuota(list, 'm/a', flat, { pairs: 3, bytes: 1000 }, relation);
+    expect(quota.within.map((p) => p.score)).toEqual([0.9, 0.2, 0.1]);
+    expect(quota.beyond.map((p) => p.score)).toEqual([0.8, 0.7]);
+    // A first pair past the bounds ends the quota: no other pair is kept.
+    const one = claimPairQuota(list, 'm/a', flat, { pairs: 1, bytes: 1000 }, relation);
+    expect(one.within.map((p) => p.score)).toEqual([0.2]);
+    // Without `first`, one round robin over both endpoints.
+    expect(
+      claimPairQuota(list, 'm/a', flat, { pairs: 3, bytes: 1000 }).within.map((p) => p.score),
+    ).toEqual([0.9, 0.8, 0.2]);
+  });
+
   it('gives a pair within the model to its `from`', () => {
     expect(quotaEndpoint({ from: 'm/a#T', to: 'm/a#C' }, 'm/a')).toBe('m/a#T');
     expect(quotaEndpoint({ from: 'p/x#T', to: 'm/a#C' }, 'm/a')).toBe('m/a#C');
+  });
+});
+
+describe('claimPairItems', () => {
+  it('lists the relations first, by their candidate’s rank, those of no candidate by pair, then the other candidates', () => {
+    const c = (from: string, to: string, score: number) => ({ type: 'message', from, to, score });
+    const candidates = [
+      c('m/a#A', 'p/x#1', 0.9),
+      c('m/a#A', 'p/x#2', 0.8),
+      c('m/a#B', 'p/x#3', 0.7),
+      c('m/a#B', 'p/x#4', 0.6),
+    ];
+    const relations = [
+      { type: 'message', from: 'm/a#B', to: 'p/x#4' },
+      { type: 'call', from: 'm/a#Z', to: 'p/x#9' },
+      { type: 'message', from: 'm/a#A', to: 'p/x#2' },
+      { type: 'call', from: 'm/a#Y', to: 'p/x#9' },
+    ];
+    const items = claimPairItems(candidates, relations);
+    expect(items.map((i) => [i.from, i.to, i.candidate?.score ?? null, i.relation])).toEqual([
+      ['m/a#A', 'p/x#2', 0.8, true],
+      ['m/a#B', 'p/x#4', 0.6, true],
+      ['m/a#Y', 'p/x#9', null, true],
+      ['m/a#Z', 'p/x#9', null, true],
+      ['m/a#A', 'p/x#1', 0.9, false],
+      ['m/a#B', 'p/x#3', 0.7, false],
+    ]);
+    // Without relations, the candidates in their order.
+    expect(claimPairItems(candidates, []).map((i) => i.candidate)).toEqual(candidates);
   });
 });
 

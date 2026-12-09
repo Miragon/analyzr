@@ -21,7 +21,7 @@ import { claimPairs } from '../../src/domain/claim-pairs.ts';
 import { pairKey } from '../../src/domain/judgements.ts';
 import type { CandidatePassOutcome } from '../../src/domain/ports.ts';
 import { bandFanOut, RECEIVER, SENDER } from '../support/fan-out.ts';
-import { extractFake, fakeBpmn } from '../support/fake-analysis.ts';
+import { extractFake, fakeBpmn, fakeRules } from '../support/fake-analysis.ts';
 
 const N = 1000;
 
@@ -80,7 +80,7 @@ describe('the pairs a claim names', () => {
     expect(new Set(own.map((c) => c.basis))).toEqual(new Set(['lexical']));
 
     // The byte bound alone: the count bound would end the quota at 500.
-    const pairs = claimPairs(facts, pass, {
+    const pairs = claimPairs(facts, pass, [], {
       pairs: Number.POSITIVE_INFINITY,
       bytes: CLAIM_PAIR_BYTES,
     });
@@ -113,7 +113,9 @@ describe('the pairs a claim names', () => {
     const bytes = pairBytes(input);
     expect(bytes).toBeLessThanOrEqual(CLAIM_PAIR_BYTES);
     const cost = claimPairCost(claimLandscape(facts), SENDER);
-    const largest = Math.max(...own.map((c) => cost(c, new Set()).bytes));
+    const largest = Math.max(
+      ...own.map((c) => cost({ ...c, candidate: c, relation: false }, new Set()).bytes),
+    );
     expect(bytes).toBeGreaterThan(CLAIM_PAIR_BYTES - largest);
 
     // One finding for the rest: the throws with pairs left out, and the counts.
@@ -129,7 +131,7 @@ describe('the pairs a claim names', () => {
       SENDER,
       RECEIVER,
     ]);
-    const none = claimPairs(facts, { ok: false, reason: 'too-complex' });
+    const none = claimPairs(facts, { ok: false, reason: 'too-complex' }, []);
     expect(none.within(SENDER)).toEqual([]);
     expect(none.findings([SENDER, RECEIVER])).toEqual([]);
   }, 120_000);
@@ -138,7 +140,7 @@ describe('the pairs a claim names', () => {
     const pass = await passOf(facts);
     if (!pass.ok) throw new Error('no pass');
     const own = pass.pass.own(SENDER);
-    const pairs = claimPairs(facts, pass);
+    const pairs = claimPairs(facts, pass, []);
     const within = pairs.within(SENDER);
     // 500 of the 5,000, the throws' first pairs in rank order (the 1,000 throws' first round
     // is cut), each throw's best first; the bytes would allow more than 2,000.
@@ -191,9 +193,132 @@ describe('the pairs a claim names', () => {
     const small = factsOf(bandFanOut(20));
     const pass = await passOf(small);
     if (!pass.ok) throw new Error('no pass');
-    const pairs = claimPairs(small, pass);
+    const pairs = claimPairs(small, pass, []);
     expect(pairs.within(SENDER)).toEqual(pass.pass.own(SENDER));
     expect(pairs.beyond(SENDER).size).toBe(0);
     expect(pairs.findings([SENDER, RECEIVER])).toEqual([]);
+  });
+
+  it('count the assigned relations first, and name none beyond the bound (blind review 14)', async () => {
+    const pass = await passOf(facts);
+    if (!pass.ok) throw new Error('no pass');
+    const own = pass.pass.own(SENDER);
+    // 600 proposed relations on the sender's worst pairs, one of them on no candidate's pair, and
+    // relations a claim does not assign: accepted, manual, with a missing end.
+    const proposed = own.slice(-599).map((c) => ({
+      type: c.type,
+      fromRef: c.from,
+      toRef: c.to,
+      status: 'proposed' as const,
+      endpointState: 'ok' as const,
+    }));
+    const extra = {
+      type: 'call' as const,
+      fromRef: `${SENDER}#Event_0` as const,
+      toRef: `${RECEIVER}#Start_9` as const,
+      status: 'held' as const,
+      endpointState: 'ok' as const,
+    };
+    const best = own[0];
+    if (!best) throw new Error('no candidate');
+    const ignored = [
+      {
+        ...extra,
+        type: best.type,
+        fromRef: best.from,
+        toRef: best.to,
+        status: 'accepted' as const,
+      },
+      { ...extra, type: 'manual' as const, toRef: `${RECEIVER}#Start_8` as const },
+      { ...extra, endpointState: 'missing' as const, toRef: `${RECEIVER}#Start_7` as const },
+    ];
+    const pairs = claimPairs(facts, pass, [...proposed, extra, ...ignored]);
+    // The relations take the 500 places, ranked by their candidates, then the one of no candidate.
+    const relations = pairs.relations(SENDER);
+    expect(relations).toHaveLength(CLAIM_PAIRS);
+    expect(pairs.named(SENDER)).toEqual(relations);
+    const keys = new Set(
+      proposed.map((r) => pairKey({ type: r.type, from: r.fromRef, to: r.toRef })),
+    );
+    const extraKey = pairKey({ type: 'call', from: extra.fromRef, to: extra.toRef });
+    expect(relations.every((r) => keys.has(pairKey(r)) || pairKey(r) === extraKey)).toBe(true);
+    // No candidate that is no relation: every candidate within is a relation's.
+    const within = pairs.within(SENDER);
+    expect(within.every((c) => keys.has(pairKey(c)))).toBe(true);
+    expect(within).toHaveLength(relations.filter((r) => keys.has(pairKey(r))).length);
+    // Beyond: the relations past the bound, and every candidate that is no relation.
+    const beyond = pairs.beyond(SENDER);
+    expect(beyond.size).toBe(5 * N + 1 - CLAIM_PAIRS);
+    expect(own.filter((c) => !keys.has(pairKey(c))).every((c) => beyond.has(pairKey(c)))).toBe(
+      true,
+    );
+    expect(pairs.finding(SENDER)?.detail).toContain(
+      `nennt dem Agenten 500 von ${(5 * N + 1).toLocaleString('de-DE')} möglichen Paaren`,
+    );
+    // Without a pass, a claim names its relations alone, within the same bound.
+    const busy = claimPairs(facts, { ok: false, reason: 'server-busy' }, [...proposed, extra]);
+    expect(busy.within(SENDER)).toEqual([]);
+    expect(busy.relations(SENDER)).toHaveLength(CLAIM_PAIRS);
+    expect(busy.beyond(SENDER).size).toBe(600 - CLAIM_PAIRS);
+    // The receiver's claim counts the same relations into its own bound.
+    expect(pairs.relations(RECEIVER)).toHaveLength(CLAIM_PAIRS);
+  }, 120_000);
+
+  it('are the estimate’s of eval:descriptive where the rule tier proposes more than the bound', async () => {
+    // 30 names, each thrown five times in one model and caught five times in another: 750
+    // key-tier proposals around each model.
+    const side = (kind: 'msg_throw' | 'msg_catch', id: string) => ({
+      processes: [
+        {
+          id,
+          elements: Array.from({ length: 150 }, (_, k) => ({
+            kind,
+            id: `${kind === 'msg_throw' ? 'T' : 'C'}_${k}`,
+            name: `Nachricht ${Math.floor(k / 5)}`,
+          })),
+        },
+      ],
+    });
+    const hub = factsOf({ 'a/hub': side('msg_throw', 'P_hub'), 'b/rx': side('msg_catch', 'P_rx') });
+    // The test double's rule tier proposes every pair of an identical message name.
+    const rules = fakeRules(hub);
+    const pass = await passOf(hub);
+    const pairs = claimPairs(
+      hub,
+      pass,
+      rules.relations.map((r) => ({
+        type: r.type,
+        fromRef: r.from,
+        toRef: r.to,
+        status: r.status,
+        endpointState: 'ok' as const,
+      })),
+    );
+    expect(rules.relations.filter((r) => r.status === 'proposed')).toHaveLength(750);
+    const estimate = estimateClaimInput({
+      projectFacts: hub,
+      rules,
+      modelKey: 'a/hub',
+      engine: null,
+    });
+    const named = pairs.relations('a/hub');
+    expect(named).toHaveLength(CLAIM_PAIRS);
+    // The proposals it lists are those the claim names; it lists none it leaves out.
+    expect(
+      estimate.relations
+        .filter((r) => r.status === 'proposed')
+        .map((r) => pairKey(r))
+        .sort(),
+    ).toEqual(named.map(pairKey).sort());
+    expect(estimate.bounds).toEqual({ pairsOmitted: pairs.beyond('a/hub').size });
+    expect(estimate.findings?.find((f) => f.kind === 'claim-bound')?.detail).toBe(
+      pairs.finding('a/hub')?.detail,
+    );
+    const within = new Set(pairs.within('a/hub').map(pairKey));
+    expect(
+      estimate.candidates
+        .filter((c) => c[3] !== 'compatible')
+        .map(([type, from, to]) => pairKey({ type, from, to })),
+    ).toEqual([...within]);
   });
 });

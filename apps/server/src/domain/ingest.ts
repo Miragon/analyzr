@@ -75,7 +75,7 @@ import {
   type FileHeads,
   type TaskInput,
 } from './import-impact.ts';
-import { linkJudgements, noLinkJudgement } from './judgements.ts';
+import { linkJudgements, noLinkJudgement, type RelationState } from './judgements.ts';
 import { touchNoLinkRelations } from './no-links.ts';
 import { evaluate, policy, roleIn } from './policy.ts';
 import { declaredIdentity, identityUpdate, isDeclared } from './provenance.ts';
@@ -1017,7 +1017,10 @@ function taskInput(
   deps: Pick<IngestDeps, 'expectedProcedure'>,
   head: Awaited<ReturnType<typeof readHead>>,
   tasks: TaskReads | null,
-  pass: { outcome: CandidatePassOutcome; pairs: ClaimPairs } | null,
+  pass: {
+    outcome: CandidatePassOutcome;
+    pairs: (relations: Iterable<RelationState>) => ClaimPairs;
+  } | null,
   done: ReadonlyMap<string, string>,
   deleted?: string,
 ): TaskInput {
@@ -1039,8 +1042,13 @@ function taskInput(
     procedure,
     open: tasks?.open ?? new Map(),
     doneFactsHash: (key) => done.get(key) ?? null,
-    // What the queued models' claims will name („Kappen, Rest als Befund“).
-    candidatesOf: (key) => pass?.pairs.within(key) ?? [],
+    // What the queued models' claims will name („Kappen, Rest als Befund“), over the relations
+    // after the write (blind review 14: they count into the bound first).
+    namedAfter: (relations) => {
+      if (pass === null) return () => [];
+      const pairs = pass.pairs(relations);
+      return (key) => pairs.named(key);
+    },
     ...(pass !== null && !pass.outcome.ok ? { candidatesUnavailable: pass.outcome.reason } : {}),
     ...(deleted === undefined ? {} : { deleted }),
   };
@@ -1258,7 +1266,9 @@ export async function previewIngest(
       deps,
       read.head,
       read.tasks,
-      pass === null ? null : { outcome: pass, pairs: claimPairs(projectFacts, pass) },
+      pass === null
+        ? null
+        : { outcome: pass, pairs: (relations) => claimPairs(projectFacts, pass, relations) },
       read.done,
     ),
     chainInput(read.chain, read.head.projectFacts, {

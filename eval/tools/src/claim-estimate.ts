@@ -3,12 +3,15 @@
 // (apps/server/src/domain/claim-input.ts) renders it for a freshly imported
 // project, from the libraries alone: the model's head facts, the candidates
 // of `generateCandidates(facts, model)` (those of basis `rule`, `key` and
-// `lexical` within the claim's pair bounds, `CLAIM_PAIRS`, `CLAIM_PAIR_BYTES`
-// and `claimPairQuota` as the server's `claimPairs` reads them, owner decision
-// 36, „Kappen, Rest als Befund“; the `compatible` ones all), the partner endpoints
-// and processes they name, the rule tier's relations touching the model
-// (source `rule`, endpoints `ok`), the visible findings with a ref in the
-// model, the model's `claim-bound` among them, and `bounds.pairsOmitted`. It
+// `lexical` within the claim's pair bounds, `CLAIM_PAIRS`, `CLAIM_PAIR_BYTES`,
+// `claimPairItems` and `claimPairQuota` as the server's `claimPairs` reads
+// them, owner decision 36, „Kappen, Rest als Befund“, the rule tier's
+// proposed and held relations first, blind review 14; the `compatible` ones
+// all but a relation's pair beyond the bound), the partner endpoints and
+// processes they name, the rule tier's relations touching the model (source
+// `rule`, endpoints `ok`; not those the bound leaves out), the visible
+// findings with a ref in the model, the model's `claim-bound` among them,
+// and `bounds.pairsOmitted`. It
 // leaves out the judge-once lists (`judged`, `skip`), which depend on the
 // order tasks are claimed in, and the server's bound on `compatible`
 // candidates (no corpus model comes near it). Ids are fixed placeholders of
@@ -41,8 +44,10 @@ import {
 } from '@analyzr/contracts';
 import {
   claimBoundFinding,
+  claimPairItems,
   claimPairQuota,
   generateCandidates,
+  type ClaimPair,
   type PairCost,
   type RuleResult,
 } from '@analyzr/relations';
@@ -68,6 +73,11 @@ export function modelNameOf(processes: readonly ProcessInfo[]): string | null {
 }
 
 const LIVE = new Set(['proposed', 'accepted', 'held']);
+
+/** The statuses of a rule relation a claim assigns (all of a fresh import's endpoints are `ok`). */
+const ASSIGNED = new Set(['proposed', 'held']);
+
+const pairKeyOf = (p: { type: string; from: string; to: string }): string => `${p.type} ${p.from} ${p.to}`;
 
 /**
  * Findings as the server shows them (`visibleFindings`): `dangling-throw` and
@@ -168,8 +178,8 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
   };
 
   // The claim's pair bound, with the bytes this rendering gives (the server's `claimPairCost`).
-  const cost = (c: Candidate, seen: ReadonlySet<string>): PairCost => {
-    let bytes = jsonBytes(tupleOf(c)) + 1;
+  const cost = (c: ClaimPair<Candidate>, seen: ReadonlySet<string>): PairCost => {
+    let bytes = c.candidate === null ? 0 : jsonBytes(tupleOf(c.candidate)) + 1;
     const adds: string[] = [];
     const kinds = RELATION_ENDPOINT_KINDS[c.type];
     for (const [ref, allowed] of [
@@ -190,15 +200,23 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     return { bytes, adds };
   };
   const all = generateCandidates(projectFacts, modelKey);
+  // The relations a claim assigns (the server's `isAssignedRelation`): of a fresh import's rule
+  // tier, the proposed and held ones; they count into the bound first.
+  const touching = (r: { from: string; to: string }): boolean => r.from.startsWith(prefix) || r.to.startsWith(prefix);
+  const assigned = rules.relations.filter((r) => ASSIGNED.has(r.status) && touching(r));
   const quota = claimPairQuota(
-    all.filter((c) => c.basis !== 'compatible'),
+    claimPairItems(
+      all.filter((c) => c.basis !== 'compatible'),
+      assigned.map((r) => ({ type: r.type, from: r.from, to: r.to })),
+    ),
     modelKey,
     cost,
     PAIR_BUDGET,
+    (p) => p.relation,
   );
-  const beyond = new Set(quota.beyond);
+  const beyond = new Set(quota.beyond.map(pairKeyOf));
   const candidates: ClaimCandidate[] = all
-    .filter((c) => !beyond.has(c))
+    .filter((c) => !beyond.has(pairKeyOf(c)))
     .map((c) => {
       addPartner(c.from, RELATION_ENDPOINT_KINDS[c.type].from);
       addPartner(c.to, RELATION_ENDPOINT_KINDS[c.type].to);
@@ -207,7 +225,9 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
 
   const relations: ClaimRelation[] = [];
   rules.relations.forEach((r, i) => {
-    if (!r.from.startsWith(prefix) && !r.to.startsWith(prefix)) return;
+    if (!touching(r)) return;
+    // A relation its bound leaves out is not listed: the agent would judge it.
+    if (ASSIGNED.has(r.status) && beyond.has(pairKeyOf(r))) return;
     addPartner(r.from, RELATION_ENDPOINT_KINDS[r.type].from);
     addPartner(r.to, RELATION_ENDPOINT_KINDS[r.type].to);
     relations.push({

@@ -118,7 +118,7 @@ async function countPairsToJudge(
   });
   const pairs = pairsToJudge({
     models: next,
-    candidatesOf: input.ownCandidates,
+    namedOf: input.named,
     relations: input.relations,
     judged: held.size === 0 ? input.judged : new Set([...input.judged, ...held]),
   });

@@ -26,7 +26,6 @@ import {
   type AnswerOpenQuestionResult,
   type AnswerSheetBody,
   type AnswerSheetResult,
-  type Candidate,
   type OpenQuestion,
   type OpenQuestionActionBody,
   type OpenQuestionActionEffect,
@@ -41,6 +40,7 @@ import {
   type ProjectId,
   type Ref,
   type RelationId,
+  type TypedPair,
   type ValueChainId,
   type ValueChainRevisionId,
   type WithdrawOpenQuestionAnswerResult,
@@ -243,16 +243,16 @@ async function loadSubmissions(
 /**
  * What {@link loadOpenQuestionInput} reads: the read model's input and, from
  * the same candidate pass (`AnalysisPort.candidatePass`, once per landscape
- * version), per model key the candidates of a basis other than `compatible`
- * that `generateCandidates` around that model gives and its claim names
- * (`claimPairs`, „Kappen, Rest als Befund“: the summary's pairs to judge, M6
- * S2b follow-up step 3b), and the pass's state: what its partner bound left
+ * version) and the relations, per model key the pairs its claim names (its
+ * assigned relations and candidates of an assigned basis within its pair
+ * bound, `claimPairs`, „Kappen, Rest als Befund“: the summary's pairs to
+ * judge, M6 S2b follow-up step 3b), and the pass's state: what its partner bound left
  * out, or why there is none (owner decision 36; the input then has no
  * candidates, and the summary says so). The findings are the stored ones as
  * clients see them, without `claim-bound`, which raises no question.
  */
 export interface LoadedOpenQuestionInput extends OpenQuestionInput {
-  ownCandidates: (modelKey: string) => readonly Candidate[];
+  named: (modelKey: string) => readonly TypedPair[];
   pass: { ok: true; bounds: PassBounds } | { ok: false; reason: CandidatesUnavailable };
 }
 
@@ -306,7 +306,7 @@ export async function loadOpenQuestionInput(
   const chain = await loadChain(tx, deps, projectId);
   const amendments = await readModelAmendments(tx, projectId);
   const pass = outcome.ok ? outcome.pass : null;
-  const pairs = claimPairs(projectFacts, outcome);
+  const pairs = claimPairs(projectFacts, outcome, relations);
   return {
     projectFacts,
     models,
@@ -316,7 +316,7 @@ export async function loadOpenQuestionInput(
     judged,
     noLinks,
     candidates: pass?.all() ?? [],
-    ownCandidates: (modelKey) => pairs.within(modelKey),
+    named: (modelKey) => pairs.named(modelKey),
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),
