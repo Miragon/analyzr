@@ -15,8 +15,11 @@
  * relations with several stances (the rule tier's and two agents'), a
  * revoked token with proposals on 1,010 relations and 1,010 placements,
  * acceptances whose proposal is gone (obsolete, the models queued again).
- * Last, the project lock still serializes an "apply" with a human's
- * decision on one of its items.
+ * Which models are judged again (the use case's, shared by both writes):
+ * with every task done before, exactly the models of an item that lost its
+ * agent's proposal after a rule's revocation, and of a revoked token's
+ * pipeline proposals, not of its ad-hoc ones. Last, the project lock still
+ * serializes an "apply" with a human's decision on one of its items.
  */
 import type {
   ApplyAutoAcceptResult,
@@ -44,6 +47,7 @@ import {
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeBpmn } from '../support/fake-analysis.ts';
+import { asAgent, claim, item, submission, submit } from '../support/pipeline.ts';
 import { chain } from '../support/value-chain.ts';
 
 /** Whether the next write takes the per-row writes (the reference project). */
@@ -151,37 +155,50 @@ function agentActor(token: CreatedAgentToken): Actor {
   };
 }
 
-/** An agent's ad-hoc relation proposals, through the write path the ad-hoc route takes. */
-async function proposeRelations(side: Side, token: CreatedAgentToken, pairs: number[]) {
+/** An agent's ad-hoc message proposals, through the write path the ad-hoc route takes. */
+async function proposePairs(
+  projectId: string,
+  token: CreatedAgentToken,
+  pairs: readonly (readonly [from: Ref, to: Ref, rationale: string])[],
+) {
   await write(async (tx) => {
     const ctx: ProposalContext = {
       tx,
-      projectId: side.id as never,
+      projectId: projectId as never,
       actor: agentActor(token),
-      fps: headFingerprints(await tx.facts.headProjectFacts(side.id as never)),
+      fps: headFingerprints(await tx.facts.headProjectFacts(projectId as never)),
       relations: new Map(
-        (await tx.relations.all(side.id as never)).map((r) => [
+        (await tx.relations.all(projectId as never)).map((r) => [
           naturalKey(r.type, r.fromRef, r.toRef),
           r,
         ]),
       ),
-      histories: byRelation(await tx.assertions.listForProject(side.id as never)),
+      histories: byRelation(await tx.assertions.listForProject(projectId as never)),
       declared: null,
       submissionId: null,
     };
-    for (const i of pairs) {
+    for (const [from, to, rationale] of pairs) {
       await applyProposal(ctx, {
         type: 'message',
-        from: from(i),
-        to: to(i),
+        from,
+        to,
         tier: 'semantic',
         confidence: 0.95,
-        rationale: `Gleiche Nachricht ${i}`,
+        rationale,
         evidence: [],
         question: null,
       });
     }
   });
+}
+
+/** An agent's ad-hoc relation proposals on the side's pairs. */
+async function proposeRelations(side: Side, token: CreatedAgentToken, pairs: number[]) {
+  await proposePairs(
+    side.id,
+    token,
+    pairs.map((i) => [from(i), to(i), `Gleiche Nachricht ${i}`] as const),
+  );
 }
 
 /** An agent's ad-hoc placement proposals: process i on step i mod 10. */
@@ -645,4 +662,165 @@ describe('the project lock', () => {
       expect(accepted).toBe(0);
     }
   }, 180_000);
+});
+
+describe('which models are judged again', () => {
+  // Three pairs of models with one message each: K keeps X's ad-hoc proposal through the
+  // rule's revocation, L loses Y's (Y's token is revoked first), P carries X's pipeline
+  // proposal (below the rule's confidence). Every task is done before the revocations, so
+  // each model `requeueAfterLoss` queues again shows as a new task (an open task hides it).
+  const GROUPS = ['k', 'l', 'p'] as const;
+  const pairOf = (g: string) => [`${g}/send#T` as Ref, `${g}/recv#C` as Ref] as const;
+
+  /** The models queued since `seq`, with the reason, in code unit order. */
+  async function queuedSince(projectId: string, seq: number): Promise<string[]> {
+    const rows = await database.db.execute<{ task: string }>(
+      sql`select (payload->>'modelKey') || ' ' || (payload->>'reason') as task from event where project_id = ${projectId} and seq > ${seq} and type = 'analysis.queued'`,
+    );
+    return rows.rows.map((r) => r.task).sort(byCodeUnit);
+  }
+
+  async function lastSeq(projectId: string): Promise<number> {
+    return count(sql`select last_seq::int as n from project where id = ${projectId}`);
+  }
+
+  for (const rowByRow of [false, true]) {
+    it(`queues exactly the models whose judgement was lost${rowByRow ? ', with the per-row writes' : ''}`, async () => {
+      const key = rowByRow ? 'obw-judged-rows' : 'obw-judged';
+      const { id } = await t.createProject(key);
+      for (const g of GROUPS) {
+        const [send, recv] = pairOf(g);
+        await t.putModel(
+          key,
+          `${g}/send`,
+          fakeBpmn({
+            processes: [
+              {
+                id: 'Process_Send',
+                name: `Versand ${g}`,
+                elements: [{ kind: 'msg_throw', id: send.split('#')[1]!, name: `Bestellt ${g}` }],
+              },
+            ],
+          }),
+        );
+        await t.putModel(
+          key,
+          `${g}/recv`,
+          fakeBpmn({
+            processes: [
+              {
+                id: 'Process_Recv',
+                name: `Empfang ${g}`,
+                elements: [{ kind: 'msg_catch', id: recv.split('#')[1]!, name: `Eingang ${g}` }],
+              },
+            ],
+          }),
+        );
+      }
+      const x = await t.createToken(key, ['analyzr:read', 'analyzr:propose']);
+      const y = await t.createToken(key, ['analyzr:read', 'analyzr:propose']);
+      const agentX = asAgent(t, x.secret);
+      // X claims every model's task and submits it: its pipeline proposal on P, nothing else.
+      for (const g of GROUPS) {
+        for (const modelKey of [`${g}/send`, `${g}/recv`]) {
+          const [claimed] = await claim(agentX, { projectId: key, modelKey });
+          if (!claimed) throw new Error(`no task for ${modelKey}`);
+          const items =
+            modelKey === 'p/send' ? [item('message', ...pairOf('p'), { confidence: 0.8 })] : [];
+          await submit(agentX, claimed.taskId, submission(claimed, items));
+        }
+      }
+      expect(
+        await count(
+          sql`select count(*)::int as n from analysis_task where project_id = ${id} and state in ('queued', 'claimed')`,
+        ),
+      ).toBe(0);
+      await proposePairs(id, x, [[...pairOf('k'), 'Bestellung K']]);
+      await proposePairs(id, y, [[...pairOf('l'), 'Bestellung L']]);
+      const rule = (
+        await json<SaveAutoAcceptRuleResult>(
+          await send('POST', `/api/v1/projects/${key}/auto-accept-rules`, {
+            name: 'Nachrichten',
+            kind: 'relation',
+            tier: 'semantic',
+            minConfidence: 0.9,
+            enabled: true,
+            includeAdHoc: true,
+          }),
+          201,
+        )
+      ).rule.id;
+
+      mode.rowByRow = rowByRow;
+      try {
+        const dry = await json<ApplyAutoAcceptResult>(
+          await send(
+            'POST',
+            `/api/v1/projects/${key}/auto-accept-rules/${rule}/apply?dryRun=true`,
+            {},
+          ),
+        );
+        expect(dry.count).toBe(2);
+        await json<ApplyAutoAcceptResult>(
+          await send('POST', `/api/v1/projects/${key}/auto-accept-rules/${rule}/apply`, {
+            revision: dry.revision,
+            expectedCount: dry.count,
+          }),
+        );
+
+        // Y's token: its ad-hoc proposal on L is withdrawn, no judgement lost; L stays accepted.
+        let seq = await lastSeq(id);
+        const revokeToken = async (token: CreatedAgentToken) =>
+          expect(
+            (
+              await t.asOwner(`/api/v1/projects/${key}/agent-tokens/${token.id}`, {
+                method: 'DELETE',
+              })
+            ).status,
+          ).toBe(204);
+        await revokeToken(y);
+        expect(await queuedSince(id, seq)).toEqual([]);
+
+        // The rule's acceptances: K keeps X's proposal (proposed, nothing to judge again), L has
+        // no proposal left (obsolete): only L's models are judged again.
+        seq = await lastSeq(id);
+        const body = { ruleId: rule };
+        const dryRevocation = await json<AutoAcceptRevocationResult>(
+          await send('POST', `/api/v1/projects/${key}/auto-accept-revocations?dryRun=true`, body),
+        );
+        const revoked = await json<AutoAcceptRevocationResult>(
+          await send('POST', `/api/v1/projects/${key}/auto-accept-revocations`, {
+            ...body,
+            expectedCount: dryRevocation.count,
+          }),
+        );
+        expect(revoked.items.map((i) => [i.from, i.status, i.outcome])).toEqual([
+          ['k/send#T', 'proposed', 'proposed'],
+          ['l/send#T', 'obsolete', 'obsolete'],
+        ]);
+        expect(await queuedSince(id, seq)).toEqual([
+          'l/recv judgement withdrawn',
+          'l/send judgement withdrawn',
+        ]);
+
+        // X's token: its pipeline proposal on P is a lost judgement, its ad-hoc one on K is not.
+        seq = await lastSeq(id);
+        await revokeToken(x);
+        expect(await queuedSince(id, seq)).toEqual([
+          'p/recv judgement withdrawn',
+          'p/send judgement withdrawn',
+        ]);
+      } finally {
+        mode.rowByRow = false;
+      }
+      const relations = await database.db.execute<{ from: string; status: string }>(
+        sql`select from_ref as from, status from relation where project_id = ${id} order by from_ref collate "C"`,
+      );
+      expect(relations.rows.map((r) => `${r.from} ${r.status}`)).toEqual([
+        'k/send#T obsolete',
+        'l/send#T obsolete',
+        'p/send#T obsolete',
+      ]);
+    }, 120_000);
+  }
 });
