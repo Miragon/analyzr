@@ -49,6 +49,21 @@ describe('FindingsView: a name with too many pairs (name-fan-out)', () => {
     within(item).getByText('und 18 weitere');
   });
 
+  it('counts every end of a finding the answer lists only in part (refCount)', () => {
+    // 12,000 throws and 12,000 catches of one name and one more throw: the answer lists 100.
+    const capped: Finding = {
+      ...fanOut,
+      refs: Array.from({ length: 100 }, (_, i) => `fan/m#c${String(i).padStart(5, '0')}`),
+      refCount: 24_001,
+    };
+    render(<FindingsView findings={[capped]} resolve={bareResolver} />);
+    const [item] = screen.getAllByTestId('finding');
+    if (!item) throw new Error('no finding rendered');
+    within(item).getByText('c00011');
+    expect(within(item).queryByText('c00012')).toBeNull();
+    within(item).getByText('und 23.989 weitere');
+  });
+
   it('lists every ref of a finding with few ends', () => {
     render(<FindingsView findings={[dangling]} resolve={bareResolver} />);
     const [item] = screen.getAllByTestId('finding');

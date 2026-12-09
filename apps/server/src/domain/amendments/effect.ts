@@ -8,14 +8,15 @@
  * the amendments retire; and the current judgements a new `facts_hash`
  * makes non-current.
  */
-import type {
-  AmendmentEffect,
-  AmendmentEffectRelation,
-  DerivedRelation,
-  Finding,
-  ProjectFacts,
-  Ref,
-  RelationType,
+import {
+  capFindingRefs,
+  type AmendmentEffect,
+  type AmendmentEffectRelation,
+  type DerivedRelation,
+  type Finding,
+  type ProjectFacts,
+  type Ref,
+  type RelationType,
 } from '@analyzr/contracts';
 
 import { headFingerprints } from '../fingerprints.ts';
@@ -180,8 +181,13 @@ export function amendmentEffect(input: {
 
   return {
     effect: {
-      findingsResolved: before.findings.filter((f) => !afterFindings.has(findingKey(f))),
-      findingsAdded: after.findings.filter((f) => !beforeFindings.has(findingKey(f))),
+      // Each with at most MAX_FINDING_REFS refs, compared with all of them.
+      findingsResolved: before.findings
+        .filter((f) => !afterFindings.has(findingKey(f)))
+        .map(capFindingRefs),
+      findingsAdded: after.findings
+        .filter((f) => !beforeFindings.has(findingKey(f)))
+        .map(capFindingRefs),
       accepted: sortRelations(accepted),
       proposed: sortRelations(proposed),
       withdrawn: sortRelations(withdrawn),

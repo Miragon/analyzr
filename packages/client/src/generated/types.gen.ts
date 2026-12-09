@@ -654,6 +654,10 @@ export type ImpactEndpoint = {
 export type Finding = {
   kind: FindingKind;
   refs: Array<Ref>;
+  /**
+   * The number of all refs when refs lists only the first 100; absent when refs lists them all.
+   */
+  refCount?: number;
   detail: string;
 };
 

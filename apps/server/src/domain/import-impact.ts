@@ -17,6 +17,7 @@
 import {
   MAX_IMPACT_ITEMS,
   TrustReason,
+  capFindingRefs,
   parseRef,
   type AutoAcceptRuleId,
   type Candidate,
@@ -57,6 +58,17 @@ import { placementImpact, type ChainRead } from './value-chain/model-impact.ts';
 /** The first {@link MAX_IMPACT_ITEMS} with their count. */
 function capped<T>(items: readonly T[]): { count: number; items: T[] } {
   return { count: items.length, items: items.slice(0, MAX_IMPACT_ITEMS) };
+}
+
+/**
+ * The findings an impact lists: at most {@link MAX_IMPACT_ITEMS}, each with
+ * at most `MAX_FINDING_REFS` refs and their number (`capFindingRefs`), so a
+ * `name-fan-out` of thousands of ends, resolved and added again by a model
+ * with one end of its name, stays small.
+ */
+function cappedFindings(findings: readonly Finding[]): { count: number; items: Finding[] } {
+  const list = capped(findings);
+  return { count: list.count, items: list.items.map(capFindingRefs) };
 }
 
 const relationOf = (r: Pick<RelationRecord, 'type' | 'fromRef' | 'toRef'>): ImpactRelation => ({
@@ -322,8 +334,8 @@ function plannedRelationImpact(
     proposalsAdded: capped(added),
     proposalsWithdrawn: capped(withdrawn),
     endpointsChanged: capped(endpoints),
-    findingsAdded: capped(plan.findings.filter((f) => !was.has(findingKey(f)))),
-    findingsResolved: capped(findingsBefore.filter((f) => !will.has(findingKey(f)))),
+    findingsAdded: cappedFindings(plan.findings.filter((f) => !was.has(findingKey(f)))),
+    findingsResolved: cappedFindings(findingsBefore.filter((f) => !will.has(findingKey(f)))),
   };
 }
 

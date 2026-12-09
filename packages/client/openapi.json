@@ -1679,6 +1679,11 @@
             },
             "minItems": 1
           },
+          "refCount": {
+            "type": "integer",
+            "minimum": 101,
+            "description": "The number of all refs when refs lists only the first 100; absent when refs lists them all."
+          },
           "detail": {
             "type": "string"
           }

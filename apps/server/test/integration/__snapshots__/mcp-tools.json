@@ -861,6 +861,12 @@
                   "$ref": "#/$defs/Ref"
                 }
               },
+              "refCount": {
+                "description": "The number of all refs when refs lists only the first 100; absent when refs lists them all.",
+                "type": "integer",
+                "minimum": 101,
+                "maximum": 9007199254740991
+              },
               "detail": {
                 "type": "string"
               }
@@ -1745,7 +1751,7 @@
     {
       "name": "get_landscape",
       "title": "Get landscape",
-      "description": "The project head in one call: models with stage and processes, the live relations with status, tier and provenance, and the open findings.",
+      "description": "The project head in one call: models with stage and processes, the live relations with status, tier and provenance, and the open findings (each listing at most its first 100 refs; refCount counts them all when it has more).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2292,6 +2298,12 @@
                 "items": {
                   "$ref": "#/$defs/Ref"
                 }
+              },
+              "refCount": {
+                "description": "The number of all refs when refs lists only the first 100; absent when refs lists them all.",
+                "type": "integer",
+                "minimum": 101,
+                "maximum": 9007199254740991
               },
               "detail": {
                 "type": "string"

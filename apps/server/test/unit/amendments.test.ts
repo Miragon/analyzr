@@ -7,8 +7,10 @@
  */
 import { readAmendable, extractFacts } from '@analyzr/bpmn-facts';
 import {
+  MAX_FINDING_REFS,
   OpenQuestion,
   type AmendmentPlanEntry,
+  type Finding,
   type ModelAmendment,
   type ModelAmendmentId,
   type Ref,
@@ -512,6 +514,37 @@ describe('the fields an amendment can set', () => {
     expect(effect.retired.map((r) => r.relation)).toEqual([manual.id]);
     expect(effect.changed.map((r) => r.relation)).toEqual([other.id]);
     expect(effect.findingsAdded).toEqual([]);
+  });
+
+  it('lists at most 100 refs of a finding it resolves or adds, and counts them all', async () => {
+    const ctx = await context();
+    const amended = await extractFacts(auftrag({ callRechnung: 'Process_Rechnung' }), {
+      modelKey: AUFTRAG_KEY,
+    });
+    const ends = (n: number): Ref[] =>
+      Array.from({ length: n }, (_, i) => `${AUFTRAG_KEY}#E${String(i).padStart(4, '0')}` as Ref);
+    const fanOut = (n: number): Finding => ({
+      kind: 'name-fan-out',
+      refs: ends(n),
+      detail: `${n} Enden`,
+    });
+    // The rule tier before the amendment: a name with 150 ends; after it: the same name with 100.
+    const findings = [[fanOut(150)], [fanOut(MAX_FINDING_REFS)]];
+    const trust = trustOfModels(ctx.projectFacts);
+    const { effect } = amendmentEffect({
+      modelKey: AUFTRAG_KEY,
+      projectFacts: ctx.projectFacts,
+      amended,
+      relations: [],
+      runRules: () => ({ relations: [], findings: findings.shift() ?? [] }),
+      trust: { before: trust, after: trust },
+      candidates: [],
+    });
+    expect(findings).toEqual([]);
+    expect(effect.findingsResolved).toEqual([
+      { kind: 'name-fan-out', refs: ends(MAX_FINDING_REFS), refCount: 150, detail: '150 Enden' },
+    ]);
+    expect(effect.findingsAdded).toEqual([fanOut(MAX_FINDING_REFS)]);
   });
 
   it('accepts a call target set in analyzr on a derived caller (decision 25.2), else proposes it', async () => {

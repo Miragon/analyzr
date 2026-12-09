@@ -403,6 +403,8 @@ function ModelView() {
     [landscape.data, modelKey],
   );
   // The canvas marker „Befund“ stays (the section „Befunde“ went, Q2): elements with a finding.
+  // The landscape lists at most 100 refs of a finding (`MAX_FINDING_REFS`): a name-fan-out
+  // with more marks only those.
   const findingElements = useMemo(
     () =>
       new Set(

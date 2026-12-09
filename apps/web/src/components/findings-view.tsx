@@ -17,9 +17,13 @@ import type { RefResolver } from '@/lib/refs';
 /**
  * The refs a finding shows; a `name-fan-out` finding names every end of a
  * name with too many pairs, thousands in a hostile model, so the rest is a
- * count (owner decision 35).
+ * count (owner decision 35): of all its refs, `refCount` when the answer
+ * lists only the first 100 (`MAX_FINDING_REFS`), else as many as it lists.
  */
 const FINDING_REFS_SHOWN = 12;
+
+/** How many refs a finding has: its `refCount` when the answer cut its refs. */
+const refTotal = (f: Finding): number => f.refCount ?? f.refs.length;
 
 /** Deterministic findings of the project head, grouped by kind. */
 export function FindingsView({
@@ -74,9 +78,9 @@ export function FindingsView({
                       {renderRefAction?.(ref)}
                     </div>
                   ))}
-                  {f.refs.length > FINDING_REFS_SHOWN ? (
+                  {refTotal(f) > FINDING_REFS_SHOWN ? (
                     <p className="self-center text-sm text-muted-foreground">
-                      und {(f.refs.length - FINDING_REFS_SHOWN).toLocaleString('de-DE')} weitere
+                      und {(refTotal(f) - FINDING_REFS_SHOWN).toLocaleString('de-DE')} weitere
                     </p>
                   ) : null}
                 </div>

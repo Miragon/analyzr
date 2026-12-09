@@ -279,11 +279,17 @@ function relationText(r: AmendmentEffectRelation): string {
   return `${r.type} ${r.from} → ${r.to}${r.relation === null ? '' : ` (${r.relation})`}`;
 }
 
+/** A finding's kind and refs; the count of the rest when the answer lists only the first. */
+function findingText(f: AmendmentEffect['findingsAdded'][number]): string {
+  const more = f.refCount === undefined ? '' : ` … ${f.refCount - f.refs.length} more`;
+  return `${f.kind} ${f.refs.join(', ')}${more}`;
+}
+
 /** The effect at the element as lines, each group listing at most {@link EFFECT_LISTED}. */
 export function effectLines(e: AmendmentEffect): string[] {
   const groups: [string, string[]][] = [
-    ['finding resolved', e.findingsResolved.map((f) => `${f.kind} ${f.refs.join(', ')}`)],
-    ['new finding', e.findingsAdded.map((f) => `${f.kind} ${f.refs.join(', ')}`)],
+    ['finding resolved', e.findingsResolved.map(findingText)],
+    ['new finding', e.findingsAdded.map(findingText)],
     ['accepted by the rule tier', e.accepted.map(relationText)],
     ['proposed', e.proposed.map(relationText)],
     ['accepted as your decision', e.partnerAccepted.map(relationText)],

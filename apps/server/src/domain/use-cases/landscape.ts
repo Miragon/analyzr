@@ -1,5 +1,6 @@
 import { MAX_KEY_LENGTH, normalizeKey, sanitizeLine } from '@analyzr/bpmn-facts';
 import {
+  capFindingRefs,
   parseRef,
   type EventDef,
   type Fact,
@@ -134,7 +135,10 @@ function isEndpoint(f: Fact): boolean {
 
 export function landscapeUseCases(deps: UseCaseDeps) {
   return {
-    /** The project head: models with stage and processes, live relations, findings. */
+    /**
+     * The project head: models with stage and processes, live relations,
+     * findings (each with at most `MAX_FINDING_REFS` refs, `capFindingRefs`).
+     */
     async getLandscape(actor: Actor, projectRef: string): Promise<Landscape> {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
@@ -152,7 +156,7 @@ export function landscapeUseCases(deps: UseCaseDeps) {
             processes: m.processes,
           })),
           relations: await relationViews(tx, project.id, relations, deps.expectedProcedure()),
-          findings: visibleFindings(findings, relations),
+          findings: visibleFindings(findings, relations).map(capFindingRefs),
         };
       });
     },
@@ -212,13 +216,16 @@ export function landscapeUseCases(deps: UseCaseDeps) {
 
     /**
      * The rule tier's findings, without `dangling-throw`/`unmatched-catch`
-     * whose endpoint a live relation already connects.
+     * whose endpoint a live relation already connects; each with at most
+     * `MAX_FINDING_REFS` refs and their number (`capFindingRefs`).
      */
     async listFindings(actor: Actor, projectRef: string): Promise<FindingList> {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        return { items: visibleFindings(await tx.findings.list(project.id), relations) };
+        return {
+          items: visibleFindings(await tx.findings.list(project.id), relations).map(capFindingRefs),
+        };
       });
     },
 

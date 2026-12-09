@@ -46,7 +46,10 @@ import {
   CreateProjectBody,
   Fact,
   FactKind,
+  Finding,
   FindingKind,
+  MAX_FINDING_REFS,
+  capFindingRefs,
   ModelKey,
   OWNER_KEY_PATTERN,
   PROBLEMS,
@@ -233,6 +236,40 @@ describe('schemas', () => {
       false,
     );
     expect(CreateAgentTokenBody.safeParse({ name: 'x', expiresInDays: 366 }).success).toBe(false);
+  });
+});
+
+describe('finding refs in an answer (review of 2026-12-08, „Kappen mit Anzahl“)', () => {
+  const finding = (n: number): Finding => ({
+    kind: 'name-fan-out',
+    refs: Array.from({ length: n }, (_, i) => `m/k#E${String(i).padStart(5, '0')}` as const),
+    detail: 'zu viele Paare',
+  });
+
+  it('lists the first 100 refs in their order and counts them all', () => {
+    const all = finding(24_001);
+    const listed = capFindingRefs(all);
+    expect(listed).toEqual({
+      kind: 'name-fan-out',
+      refs: all.refs.slice(0, MAX_FINDING_REFS),
+      refCount: 24_001,
+      detail: 'zu viele Paare',
+    });
+    expect(Finding.parse(listed)).toEqual(listed);
+    expect(all.refs).toHaveLength(24_001);
+    // Listing a listed finding again keeps its count.
+    expect(capFindingRefs(listed)).toEqual(listed);
+  });
+
+  it('keeps a finding within the bound as it is, without a count', () => {
+    const within = finding(MAX_FINDING_REFS);
+    expect(capFindingRefs(within)).toBe(within);
+    expect(capFindingRefs(within)).not.toHaveProperty('refCount');
+  });
+
+  it('accepts a count only above the bound', () => {
+    expect(Finding.safeParse({ ...finding(1), refCount: MAX_FINDING_REFS }).success).toBe(false);
+    expect(Finding.safeParse({ ...finding(1), refCount: MAX_FINDING_REFS + 1 }).success).toBe(true);
   });
 });
 

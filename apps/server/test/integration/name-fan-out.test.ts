@@ -13,6 +13,11 @@
  *   again: the obsolete rows become `proposed`, the decided ones keep their
  *   status, and the finding is gone. A `name-fan-out` finding raises no open
  *   question;
+ * - an answer lists at most 100 refs of a finding and counts them all
+ *   („Kappen mit Anzahl“, review of 2026-12-08): the findings, the
+ *   landscape and the dry run of a model with one more end of the name
+ *   (the finding resolved and added) list the first 100 of the 4,000 ends
+ *   with `refCount` 4,000, while the stored finding keeps every end;
  * - at the overall bound („Größte Namen zuerst“, 2026-12-08), 100 names of
  *   100 pairs (exactly 10,000) and one model with one pair of a new name:
  *   only the first of the largest names gives way, its 100 undecided
@@ -21,7 +26,16 @@
  *   the earlier rule (the bound per name lowered for the landscape) turned
  *   all 10,000 obsolete and wrote 10,003.
  */
-import type { FindingList, OpenQuestionPage, Relation, RelationPage } from '@analyzr/contracts';
+import {
+  MAX_FINDING_REFS,
+  type Finding,
+  type FindingList,
+  type Landscape,
+  type OpenQuestionPage,
+  type PutModelDryRunResult,
+  type Relation,
+  type RelationPage,
+} from '@analyzr/contracts';
 import { KEY_PAIRS_PER_NAME } from '@analyzr/relations';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -119,13 +133,64 @@ describe('a message name shared by 2,000 throws and 2,000 catches', () => {
     const findings = await json<FindingList>('/api/v1/projects/fan-out/findings');
     expect(findings.items.map((f) => f.kind)).toEqual(['name-fan-out']);
     const [finding] = findings.items;
-    expect(finding?.refs).toHaveLength(4000);
+    expect(finding?.refs).toHaveLength(MAX_FINDING_REFS);
+    expect(finding?.refCount).toBe(4000);
     expect(finding?.detail).toBe(
       'Nachricht „Bestellung“ wird von 2.000 Elementen geworfen und von 2.000 Elementen in ' +
         'anderen Prozessen gefangen; das sind 4.000.000 mögliche Paare. Die Regeln schlagen je ' +
         'Name höchstens 100 Paare vor, für diesen Namen darum keines; welche zusammengehören, ' +
         'entscheidet ein Mensch.',
     );
+  }, 60_000);
+
+  it('is listed with its first 100 ends and their number, and stored with all of them', async () => {
+    const rows = await database.db.execute<{ refs: string[] }>(
+      sql`SELECT f.refs FROM finding f JOIN project p ON p.id = f.project_id WHERE p.key = 'fan-out'`,
+    );
+    const stored = rows.rows.map((r) => r.refs);
+    expect(stored.map((refs) => refs.length)).toEqual([4000]);
+    const all = stored[0] ?? [];
+    // The first 100 in the finding's order (UTF-16 code units: Catch_0, Catch_1, Catch_10, …).
+    const listed = {
+      kind: 'name-fan-out',
+      refs: all.slice(0, MAX_FINDING_REFS),
+      refCount: 4000,
+    };
+    expect(all.slice(0, 3)).toEqual([
+      'fan/bestellung#Catch_0',
+      'fan/bestellung#Catch_1',
+      'fan/bestellung#Catch_10',
+    ]);
+    const shape = (f: Finding | undefined) => ({
+      kind: f?.kind,
+      refs: f?.refs,
+      refCount: f?.refCount,
+    });
+    const findings = await json<FindingList>('/api/v1/projects/fan-out/findings');
+    expect(findings.items.map(shape)).toEqual([listed]);
+    const landscape = await json<Landscape>('/api/v1/projects/fan-out/landscape');
+    expect(landscape.findings.map(shape)).toEqual([listed]);
+
+    // A model with one more throw of the name resolves the finding and adds one of 4,001 ends.
+    const res = await t.asOwner(
+      `/api/v1/projects/fan-out/models/by-key/${encodeURIComponent('fan/noch-einer')}?dryRun=true`,
+      {
+        method: 'PUT',
+        headers: { 'content-type': 'application/xml' },
+        body: single('Process_More', events('intermediateThrowEvent', 'More', 1)),
+      },
+    );
+    const text = await res.text();
+    expect(res.status, text.slice(0, 400)).toBe(200);
+    const { impact } = JSON.parse(text) as PutModelDryRunResult;
+    expect(impact.findingsResolved.count).toBe(1);
+    expect(impact.findingsResolved.items.map(shape)).toEqual([listed]);
+    expect(impact.findingsAdded.count).toBe(1);
+    expect(impact.findingsAdded.items.map(shape)).toEqual([
+      { kind: 'name-fan-out', refs: all.slice(0, MAX_FINDING_REFS), refCount: 4001 },
+    ]);
+    // Without the cap the dry run carried all 8,001 refs, the findings and the landscape 4,000.
+    expect(text.length).toBeLessThan(20_000);
   }, 60_000);
 });
 

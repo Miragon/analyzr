@@ -7095,6 +7095,7 @@ const Finding = object({
 		description: "Kind of a deterministic finding."
 	}),
 	refs: array(Ref).min(1),
+	refCount: number$1().int().min(101).optional().meta({ description: `The number of all refs when refs lists only the first 100; absent when refs lists them all.` }),
 	detail: string()
 }).meta({
 	id: "Finding",
@@ -15542,10 +15543,14 @@ function itemLines(r, dryRun, element) {
 function relationText(r) {
 	return `${r.type} ${r.from} → ${r.to}${r.relation === null ? "" : ` (${r.relation})`}`;
 }
+function findingText(f) {
+	const more = f.refCount === void 0 ? "" : ` … ${f.refCount - f.refs.length} more`;
+	return `${f.kind} ${f.refs.join(", ")}${more}`;
+}
 function effectLines(e) {
 	const lines = [
-		["finding resolved", e.findingsResolved.map((f) => `${f.kind} ${f.refs.join(", ")}`)],
-		["new finding", e.findingsAdded.map((f) => `${f.kind} ${f.refs.join(", ")}`)],
+		["finding resolved", e.findingsResolved.map(findingText)],
+		["new finding", e.findingsAdded.map(findingText)],
 		["accepted by the rule tier", e.accepted.map(relationText)],
 		["proposed", e.proposed.map(relationText)],
 		["accepted as your decision", e.partnerAccepted.map(relationText)],
