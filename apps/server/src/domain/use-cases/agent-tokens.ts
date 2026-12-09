@@ -17,7 +17,7 @@ import { withdrawNoLinks } from '../no-links.ts';
 import { policy } from '../policy.ts';
 import type { AgentTokenRecord, AssertionRecord, ProjectRecord, Tx } from '../ports.ts';
 import { withdrawStance, type ProposalContext } from '../proposals.ts';
-import { byRelation, naturalKey } from '../relation-state.ts';
+import { byNaturalKey, byRelation, naturalKey } from '../relation-state.ts';
 import { currentStances } from '../status.ts';
 import { queuePlacementTasks } from '../value-chain/queue.ts';
 import { withdrawPlacementProposalsOf } from '../value-chain/revocation.ts';
@@ -38,7 +38,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * verdicts on processes are forgotten (the processes of its withdrawn
  * pipeline proposals and every `placement_input` row it wrote), its claimed
  * placement task is queued again, and the placement task is queued when a
- * process is due (M4b).
+ * process is due (M4b). The relations' withdrawals come in natural key
+ * order, as the placements' do (owner decision 38).
  *
  * @param seq the `agent_token.revoked` event (stamps the no-link withdrawals)
  * @param procedure the procedure relations claims name now
@@ -66,7 +67,8 @@ async function retractToken(
     );
   const all = await tx.relations.all(project.id);
   const relations = new Map(all.map((r) => [naturalKey(r.type, r.fromRef, r.toRef), r]));
-  const affected = all.filter((r) => own(histories.get(r.id) ?? []));
+  // In natural key order, whatever order the store reads them in (owner decision 38).
+  const affected = all.filter((r) => own(histories.get(r.id) ?? [])).sort(byNaturalKey);
   const lost = new Set<string>();
 
   let withdrawn = 0;

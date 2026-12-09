@@ -29,6 +29,7 @@ import type { AnalysisPort, AssertionRecord, RelationRecord, RuleOutput, Tx } fr
 import {
   assertionEvent,
   assertionRecord,
+  byNaturalKey,
   byRelation,
   derivedState,
   endpointChangedEvent,
@@ -338,17 +339,6 @@ export function planRecompute(input: RecomputeInput): RecomputePlan {
 
   summary.findings = rules.findings.length;
   return { steps, findings: rules.findings, summary, derivedCalls, histories: history };
-}
-
-const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-/** Natural key order (type, `from`, `to`), so the plan does not follow the store's order. */
-function byNaturalKey(a: RelationTarget, b: RelationTarget): number {
-  return (
-    byCodePoint(a.type, b.type) ||
-    byCodePoint(a.fromRef, b.fromRef) ||
-    byCodePoint(a.toRef, b.toRef)
-  );
 }
 
 /**

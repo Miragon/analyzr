@@ -4,7 +4,8 @@
  * validation and results, provenance, verbatim storage, replay and the 409
  * rules, release, lease expiry and failure after three lost leases, late
  * submits, cancellation by a new revision, supersession, requeue, the task
- * list and the events.
+ * list and the events; a revoked token's withdrawals in natural key order
+ * (owner decision 38).
  */
 import { createHash } from 'node:crypto';
 
@@ -23,7 +24,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { startTestApp, testClock, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
-import { fakeAnalysis, fakeBpmn, type FakeModelSpec } from '../support/fake-analysis.ts';
+import {
+  fakeAnalysis,
+  fakeBpmn,
+  type FakeElement,
+  type FakeModelSpec,
+} from '../support/fake-analysis.ts';
 import {
   asAgent,
   claim,
@@ -1121,5 +1127,52 @@ describe('revoking an agent token', () => {
     });
     expect(again.status).toBe(204);
     expect(await events('revoke', 'agent_token.revoked')).toEqual(['agent_token.revoked']);
+  });
+
+  // The store reads the relations in its own order (the rows' placement, its collation, where
+  // `Event_b` comes before `Event_C`); the withdrawals come in UTF-16 code unit order of the
+  // natural key, as the recompute's do (owner decision 38).
+  it('withdraws its proposals in natural key order', async () => {
+    await t.createProject('revoke-order');
+    const SENDER = 'vertrieb/sender';
+    const S = (id: string) => `${SENDER}#${id}`;
+    const throwing = (id: string): FakeElement => ({
+      kind: 'msg_throw',
+      id,
+      name: `Senden ${id}`,
+      ref: `Nachricht${id}`,
+    });
+    const sender: FakeModelSpec = {
+      processes: [
+        { id: 'Process_Sender', elements: ['b', 'a', 'C'].map((x) => throwing(`Event_${x}`)) },
+      ],
+    };
+    for (const [key, spec] of [
+      [SENDER, sender],
+      [BILLING, billing],
+    ] as const) {
+      expect((await t.putModel('revoke-order', key, fakeBpmn(spec))).status).toBe(201);
+    }
+    const token = await t.createToken('revoke-order', ['analyzr:read', 'analyzr:propose']);
+    const bot = asAgent(t, token.secret);
+    for (const id of ['Event_b', 'Event_a', 'Event_C']) {
+      const res = await post(bot, '/api/v1/projects/revoke-order/relations', {
+        type: 'message',
+        from: S(id),
+        to: B('Event_Paid'),
+        confidence: 0.9,
+        rationale: 'ad hoc',
+      });
+      expect(res.status).toBe(200);
+    }
+    const res = await t.asOwner(`/api/v1/projects/revoke-order/agent-tokens/${token.id}`, {
+      method: 'DELETE',
+    });
+    expect(res.status).toBe(204);
+    const withdrawn = await rows<{ from_ref: string }>(
+      `SELECT e.payload->>'from' AS from_ref FROM event e JOIN project p ON p.id = e.project_id
+       WHERE p.key = 'revoke-order' AND e.type = 'relation.withdrawn' ORDER BY e.seq`,
+    );
+    expect(withdrawn.map((w) => w.from_ref)).toEqual([S('Event_C'), S('Event_a'), S('Event_b')]);
   });
 });
