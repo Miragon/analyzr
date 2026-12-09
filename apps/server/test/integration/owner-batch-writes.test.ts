@@ -444,6 +444,28 @@ async function relationIdOf(s: Side, i: number): Promise<string> {
   return id;
 }
 
+/** A side's relations (by `from` and `to`) or placements (by step and process) as stored. */
+async function stored(
+  s: Side,
+  kind: 'relation' | 'placement',
+): Promise<Map<string, { id: string; status: string }>> {
+  const rows = await database.db.execute<{ id: string; status: string; key: string }>(
+    kind === 'relation'
+      ? sql`select id, status, from_ref || ' ' || to_ref as key from relation where project_id = ${s.id}`
+      : sql`select id, status, element_id || ' ' || process_ref as key from placement where project_id = ${s.id}`,
+  );
+  return new Map(rows.rows.map((r) => [r.key, { id: r.id, status: r.status }]));
+}
+
+/** Code unit order, as `byNaturalKey`. */
+const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The placements' natural key order (step, then process; all in generation 1). */
+const placementOrder = (indices: readonly number[]) =>
+  indices
+    .map((i) => ({ step: `step-${i % 10}`, process: proc(i) }))
+    .sort((a, b) => byCodeUnit(a.step, b.step) || byCodeUnit(a.process, b.process));
+
 async function count(query: ReturnType<typeof sql>): Promise<number> {
   const rows = await database.db.execute<{ n: number }>(query);
   return rows.rows[0]?.n ?? -1;
@@ -482,8 +504,15 @@ describe('the owner’s writes over many items, multi-row against per-row', () =
     expect(conflict).toMatchObject({ code: 'conflict', count: N - 1 });
     const result = await both((s) => applied(s, 'relation'));
     expect(result.count).toBe(N - 1);
-    expect(result.items).toHaveLength(1000);
     expect(result.truncated).toBe(true);
+    // The answer lists the first 1,000 in natural key order, each item its own relation as written.
+    const rows = await stored(batched, 'relation');
+    const listed = Array.from({ length: N }, (_, i) => i)
+      .filter((i) => i !== 8)
+      .slice(0, 1000);
+    expect(result.items.map((i) => [i.id, i.from, i.to, i.status])).toEqual(
+      listed.map((i) => [rows.get(`${from(i)} ${to(i)}`)?.id, from(i), to(i), 'accepted']),
+    );
     expect(
       await count(
         sql`select count(*)::int as n from relation where project_id = ${batched.id} and status = 'accepted'`,
@@ -501,6 +530,11 @@ describe('the owner’s writes over many items, multi-row against per-row', () =
       );
     });
     expect(result.count).toBe(N);
+    const rows = await stored(batched, 'placement');
+    const listed = placementOrder(Array.from({ length: N }, (_, i) => i)).slice(0, 1000);
+    expect(result.items.map((i) => [i.id, i.step, i.process, i.status])).toEqual(
+      listed.map((p) => [rows.get(`${p.step} ${p.process}`)?.id, p.step, p.process, 'accepted']),
+    );
   }, 180_000);
 
   it('revokes one acceptance by id', async () => {
@@ -549,6 +583,22 @@ describe('the owner’s writes over many items, multi-row against per-row', () =
       });
       expect(result.count).toBe(kind === 'relation' ? N - 2 : N);
       expect(result.toObsolete).toBeGreaterThan(N - 10);
+      // In the ledger's order (the acceptances', natural key order), each item its own subject.
+      const rows = await stored(batched, kind);
+      const keys =
+        kind === 'relation'
+          ? Array.from({ length: N }, (_, i) => i)
+              .filter((i) => i !== 4 && i !== 8)
+              .map((i) => `${from(i)} ${to(i)}`)
+          : placementOrder(Array.from({ length: N }, (_, i) => i)).map(
+              (p) => `${p.step} ${p.process}`,
+            );
+      expect(result.items.map((i) => [i.id, i.status, i.outcome])).toEqual(
+        keys.slice(0, 1000).map((key) => {
+          const row = rows.get(key);
+          return [row?.id, row?.status, row?.status === 'obsolete' ? 'obsolete' : 'proposed'];
+        }),
+      );
     }
     // Nothing in force: a revocation selects nothing and writes nothing but its event.
     const nothing = await both(async (s) => {
