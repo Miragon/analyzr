@@ -102,17 +102,28 @@ describe('the claim’s pair bound on a fan-out', () => {
     const bound = (items: Landscape['findings']) =>
       items
         .filter((f) => f.kind === 'claim-bound')
-        .map((f) => [new Set(f.refs.map((r) => r.split('#')[0])), f.refs.length]);
+        .map((f) => [
+          new Set(f.refs.map((r) => r.split('#')[0])),
+          f.refs.length,
+          f.refCount ?? f.refs.length,
+        ]);
     const { items } = await json<FindingList>(`/api/v1/projects/${P}/findings`);
-    // Every endpoint of each side has pairs left out.
+    // Every endpoint of each side has pairs left out: the answer lists the first
+    // MAX_FINDING_REFS of them and counts all (owner decision 35, „Kappen mit Anzahl“).
     expect(bound(items)).toEqual([
-      [new Set([SENDER]), N],
-      [new Set([RECEIVER]), N],
+      [new Set([SENDER]), MAX_FINDING_REFS, N],
+      [new Set([RECEIVER]), MAX_FINDING_REFS, N],
     ]);
     const landscape = await json<Landscape>(`/api/v1/projects/${P}/landscape`);
     expect(landscape.findings.filter((f) => f.kind === 'claim-bound')).toEqual(
       items.filter((f) => f.kind === 'claim-bound'),
     );
+    // The model's own findings list every ref of the model, so the model view marks all N.
+    const own = await json<FindingList>(
+      `/api/v1/projects/${P}/findings?modelKey=${encodeURIComponent(SENDER)}`,
+    );
+    expect(bound(own.items)).toEqual([[new Set([SENDER]), N, N]]);
+    expect(own.items.find((f) => f.kind === 'claim-bound')).not.toHaveProperty('refCount');
   });
 
   it('names the same pairs in the dry run, the summary and the claims, within the bound', async () => {
