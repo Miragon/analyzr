@@ -173,12 +173,14 @@ function setup(
     health = LOCAL,
     routes = {},
     findings = [],
+    claimBoundUnavailable,
   }: {
     list?: readonly OpenQuestion[];
     role?: Project['role'];
     health?: Health;
     routes?: Parameters<typeof stubApi>[0];
     findings?: Landscape['findings'];
+    claimBoundUnavailable?: Landscape['claimBoundUnavailable'];
   } = {},
 ) {
   const landscape: Landscape = {
@@ -187,6 +189,7 @@ function setup(
     models: [],
     relations: [],
     findings,
+    ...(claimBoundUnavailable === undefined ? {} : { claimBoundUnavailable }),
   };
   // A write refreshes the whole project (`keys.project`): its reads answer again.
   const calls = stubApi({
@@ -264,6 +267,20 @@ describe('tab „Offene Fragen“', () => {
     expect(screen.getByTestId('findings-link').textContent).toBe(
       'Alle Befunde der Modelle als Liste (1)',
     );
+  });
+
+  it('says in „Befunde“ when the findings „Zu viele Paare für eine Analyse“ are missing (blind review 14)', async () => {
+    const findings: Landscape['findings'] = [
+      { kind: 'unresolved-call', refs: ['a/order#Call_1'], detail: 'Pay' },
+    ];
+    setup('/projects/demo/findings', { findings, claimBoundUnavailable: 'server-busy' });
+    const missing = await screen.findByTestId('findings-claim-bound-missing');
+    expect(missing.textContent).toContain('Ein Befund fehlt gerade');
+    expect(missing.textContent).toContain('„Zu viele Paare für eine Analyse“');
+    cleanup();
+    setup('/projects/demo/findings', { findings });
+    expect(await screen.findByText(/Befunde berechnet analyzr ohne LLM/)).toBeTruthy();
+    expect(screen.queryByTestId('findings-claim-bound-missing')).toBeNull();
   });
 
   it('shows no link to „Befunde“ without findings', async () => {
@@ -543,6 +560,34 @@ describe('tab „Offene Fragen“', () => {
     expect(none.textContent).toContain('Nichts zu klären');
     expect(screen.getByTestId('open-questions-count').textContent).toBe('0 zu klären');
     expect(screen.getByTestId('open-questions-info')).toBeDefined();
+  });
+
+  it('says when candidates are missing and „Prozess ohne Verbindung“ is held back (blind review 14)', async () => {
+    setup('/projects/demo/open-questions', {
+      routes: {
+        [`GET ${BASE}`]: (call: Call) =>
+          json({ ...openQuestionPage(items, call.search), candidatesUnavailable: 'server-busy' }),
+      },
+    });
+    await rows();
+    const busy = screen.getByTestId('open-questions-candidates-missing');
+    expect(busy.textContent).toContain('Mögliche Verbindungen fehlen gerade');
+    expect(busy.textContent).toContain('Fragen nach Prozessen ohne Verbindung fehlen deshalb');
+    cleanup();
+    setup('/projects/demo/open-questions', {
+      list: [],
+      routes: {
+        [`GET ${BASE}`]: (call: Call) =>
+          json({ ...openQuestionPage([], call.search), candidatesUnavailable: 'too-complex' }),
+      },
+    });
+    const complex = await screen.findByTestId('open-questions-candidates-missing');
+    expect(complex.textContent).toContain('zu aufwendig zu berechnen');
+    expect(screen.getByTestId('open-questions-empty')).toBeTruthy();
+    cleanup();
+    setup('/projects/demo/open-questions');
+    await rows();
+    expect(screen.queryByTestId('open-questions-candidates-missing')).toBeNull();
   });
 
   it('shows 50 at first and more on request', async () => {

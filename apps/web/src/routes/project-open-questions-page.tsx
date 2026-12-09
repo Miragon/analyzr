@@ -1,3 +1,4 @@
+import type { CandidatesUnavailable } from '@analyzr/client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
@@ -99,6 +100,27 @@ function HowItWorks({ canReview }: { canReview: boolean }) {
 }
 
 /**
+ * Why the tab lacks „Prozess ohne Verbindung“ while the head's candidates are
+ * missing (owner decision 36, blind review 14): every process would look
+ * unconnected without them, so the server holds those questions back.
+ */
+const CANDIDATES_MISSING: Record<CandidatesUnavailable, { title: string; text: string }> = {
+  'server-busy': {
+    title: 'Mögliche Verbindungen fehlen gerade',
+    text:
+      'Der Server war zu beschäftigt, um mögliche Verbindungen zwischen den Modellen zu berechnen. ' +
+      'Fragen nach Prozessen ohne Verbindung fehlen deshalb, und Notizen und Aktionen nimmt der ' +
+      'Server so lange nicht an. Lade die Seite in ein paar Sekunden neu.',
+  },
+  'too-complex': {
+    title: 'Keine möglichen Verbindungen für diese Landschaft',
+    text:
+      'Mögliche Verbindungen zwischen den Modellen sind für diese Landschaft zu aufwendig zu ' +
+      'berechnen. Fragen nach Prozessen ohne Verbindung fehlen deshalb.',
+  },
+};
+
+/**
  * The tab „Offene Fragen“ (M6 §4.4; UX2b, UX-SIMPLIFICATION.md §2.4 and
  * §3.3): one intro line with „So funktioniert es“ closed; three filters
  * („Art“, „Modell oder Ordner“, „Ansprechpartner“; on a phone behind
@@ -133,7 +155,7 @@ export function OpenQuestionsPage() {
   const list = useRef<HTMLUListElement>(null);
 
   const filters = useMemo(() => parseOpenQuestionFilters({ ...search }), [search]);
-  const all = useMemo(() => questions.data ?? [], [questions.data]);
+  const all = useMemo(() => questions.data?.items ?? [], [questions.data]);
   const view = useMemo(() => questionView(all, filters), [all, filters]);
   const facets = useMemo(() => openQuestionFacets(all, filters), [all, filters]);
   const info = useMemo(
@@ -179,14 +201,23 @@ export function OpenQuestionsPage() {
       </Alert>
     );
 
+  const missing = questions.data.candidatesUnavailable;
   const intro = (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p className="text-sm leading-5 text-muted-foreground" data-testid="open-questions-intro">
-        Was in der Landschaft noch fehlt.
-        {canReview ? ' Zu jeder Frage gibt es eine Aktion, mit der du sie erledigst.' : ''}
-      </p>
-      <HowItWorks canReview={canReview} />
-    </div>
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="text-sm leading-5 text-muted-foreground" data-testid="open-questions-intro">
+          Was in der Landschaft noch fehlt.
+          {canReview ? ' Zu jeder Frage gibt es eine Aktion, mit der du sie erledigst.' : ''}
+        </p>
+        <HowItWorks canReview={canReview} />
+      </div>
+      {missing === undefined ? null : (
+        <Alert data-testid="open-questions-candidates-missing">
+          <AlertTitle>{CANDIDATES_MISSING[missing].title}</AlertTitle>
+          <AlertDescription>{CANDIDATES_MISSING[missing].text}</AlertDescription>
+        </Alert>
+      )}
+    </>
   );
 
   // The tab „Befunde“ is gone (owner decision 26, Q2): its list stays one link away, also

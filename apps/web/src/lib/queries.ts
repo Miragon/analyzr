@@ -35,6 +35,7 @@ import type {
   AutoAcceptRevocationResult,
   AutoAcceptLedgerEntry,
   AutoAcceptRuleList,
+  CandidatesUnavailable,
   Finding,
   Landscape,
   Model,
@@ -457,25 +458,38 @@ export const openQuestionSummaryQuery = (project: string) =>
     },
   });
 
+/** The open questions of the tab and why candidates are missing, if they are (blind review 14). */
+export interface OpenQuestionList {
+  items: OpenQuestion[];
+  candidatesUnavailable?: CandidatesUnavailable;
+}
+
 /**
  * Every open question with its answers (M6 S5a), in the server's order
  * (questions, then the value chain findings, then informational items, each
  * by `unlocks` descending); the tab filters them itself with the server's
- * rules, so its filters are instant and its options can count.
+ * rules, so its filters are instant and its options can count. Where a page
+ * says the candidates are missing (no „Prozess ohne Verbindung“ then), so
+ * does the list.
  */
 export const openQuestionsQuery = (project: string) =>
   queryOptions({
     queryKey: keys.openQuestions(project),
-    queryFn: (): Promise<OpenQuestion[]> =>
-      allPages((cursor) =>
-        unwrap(
+    queryFn: async (): Promise<OpenQuestionList> => {
+      let candidatesUnavailable: CandidatesUnavailable | undefined;
+      const items = await allPages(async (cursor) => {
+        const page = await unwrap(
           listOpenQuestions({
             client: api,
             path: { project },
             query: { limit: MAX_PAGE_LIMIT, cursor },
           }),
-        ),
-      ),
+        );
+        candidatesUnavailable ??= page.candidatesUnavailable;
+        return page;
+      });
+      return candidatesUnavailable === undefined ? { items } : { items, candidatesUnavailable };
+    },
   });
 
 /**

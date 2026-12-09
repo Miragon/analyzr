@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 
+import { FINDING_KINDS } from '@/lib/labels';
 import { landscapeQuery, modelsQuery } from '@/lib/queries';
 import { splitRef } from '@/lib/refs';
 import { useProjectFacts } from '@/lib/use-project-facts';
@@ -43,6 +44,16 @@ function FindingsTab() {
         Befunde berechnet analyzr ohne LLM aus den Fakten. Sie blockieren nichts, zeigen aber, wo
         eine Relation fehlt oder ein Modell mehrdeutig ist.
       </p>
+      {landscape.data.claimBoundUnavailable === undefined ? null : (
+        <Alert data-testid="findings-claim-bound-missing">
+          <AlertTitle>Ein Befund fehlt gerade</AlertTitle>
+          <AlertDescription>
+            Der Server war zu beschäftigt, um zu berechnen, ob eine Analyse nicht alle möglichen
+            Paare eines Modells nennt („{FINDING_KINDS['claim-bound'].label}“). Lade die Seite in
+            ein paar Sekunden neu.
+          </AlertDescription>
+        </Alert>
+      )}
       <FindingsView
         findings={landscape.data.findings}
         resolve={resolve}
