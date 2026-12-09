@@ -1283,8 +1283,9 @@ and code are in English.
     the rule tier (removing 100 steps with 9,900 open rule proposals: 43.5 s → 9.0 s, 20.3 s → 6.7 s
     of the server's main-thread CPU, the same placements, assertions and events), and so is a
     token revocation's withdrawal of its live placement proposals, the same pattern; the
-    auto-accept rules' apply and revocation and the relation side's revocation still write one
-    row at a time. (3) „Keine offene Frage“: a `name-fan-out` raises no question in „Offene
+    auto-accept rules' apply and revocation and the relation side's revocation still wrote one
+    row at a time (batched since decision 38's second choice, §7 "Owner writes over many items").
+    (3) „Keine offene Frage“: a `name-fan-out` raises no question in „Offene
     Fragen“ (its ends are not `message-partner-missing` either): which elements belong together is
     a question about the models for the consultant, not one an interviewee answers. (4) „Kein
     eigener Befund“: a step name that more than 100 step × process pairs share places nothing by
@@ -1519,7 +1520,8 @@ and code are in English.
     **The owner's choice of 2026-12-09 for the remaining per-row write paths** („Später eigener
     PR“): applying and revoking the auto-accept rules, for placements and relations, and a token's
     revocation on the relation side still write one row at a time; batching them is a small pull
-    request of its own after the candidate bounds (decision 36).
+    request of its own after the candidate bounds (decision 36). Delivered on
+    `dominikhorn93/batch-owner-paths`, not merged (§7 "Owner writes over many items").
     Merged on 2026-12-09 as PR
     [#43 fix(server): a recompute's events in natural key order, whatever the store's order (owner decision 38)](https://github.com/Miragon/analyzr/pull/43).
 
@@ -3640,9 +3642,10 @@ store's reads without `ORDER BY` whose order could reach events, seqs or answers
   `submissions.originModels`, `tasks.countClaimable`; `tasks.failExpired` reads by creation and
   seq.
 
-Next: the per-row write paths of decision 38's second choice (the auto-accept rules' apply and
+Then the per-row write paths of decision 38's second choice (the auto-accept rules' apply and
 revocation for placements and relations, a token's revocation on the relation side), in a small
-pull request of their own after the candidate bounds (decision 36).
+pull request of their own after the candidate bounds (decision 36): batched on
+`dominikhorn93/batch-owner-paths` ("Owner writes over many items" below).
 
 ### Bounded candidate scoring (owner decision 36, merged 2026-12-09 as PR #44)
 
@@ -3718,6 +3721,32 @@ DEVELOPMENT.md "Blind review 14", item 3); (8) import dry runs need only `read` 
 are never dropped as superseded, so four
 parallel dry runs of one reader fill the candidate queue: the per-caller limit of the planned PR
 „Anfragegrenzen“ is to bound this (its scope list above).
+
+### Owner writes over many items (owner decision 38's second choice, on its branch)
+
+On `dominikhorn93/batch-owner-paths`, not merged (from `main` at `ed501b2`, PR #44; §4 decision 38,
+the owner's „Später eigener PR“; DEVELOPMENT.md "Owner writes over many items, decision 38's
+second choice"). The auto-accept rules' apply and the revocation of their acceptances, for
+relations and placements, and a token revocation's withdrawals on the relation side wrote one row
+at a time, with no bound from the request; they are planned pure now (`planRelationAssertions`,
+`planPlacementAssertions`, decision 35's pattern) and written with one `events.appendMany` and
+multi-row `insertMany` and `updateMany` in chunks of 1,000, with the same end state, events
+(payloads, versions, order) and answers. No limit, contract, migration or policy changed; the
+project lock and apply's revision and count check stay as they were. Measured over REST with
+10,000 items per call (medians of three runs, wall time and the process's CPU time): the relations'
+apply 29.1 s (12.9 s) → 10.9 s (3.0 s), their revocation 27.2 s (12.9 s) → 11.1 s (4.1 s), the token
+revocation 25.5 s (11.5 s) → 6.9 s (3.1 s), the placements' apply 41.5 s (12.6 s) → 13.2 s (3.5 s),
+their revocation 26.0 s (11.6 s) → 7.9 s (3.2 s); the rest of the wall time is PostgreSQL's. The
+dumps after each step (events in order, relations, placements, both assertion tables, tasks, the
+answers) are byte for byte the same on `main` and the branch. `owner-batch-writes.test.ts`, in
+memory and on PostgreSQL over REST, compares the multi-row writes with the per-row writes kept in
+`test/support/row-by-row.ts` after every step (a rule accepting nothing, one item, more than one
+chunk, items touched after the dry run, several stances, a token with proposals on 1,010 relations
+and placements, the lock against a human's decision); all 16 targeted mutants are killed. Open:
+`autoAcceptDerivedCalls` and the pipeline's acceptances still write one row per acceptance, at most
+one per call a write's recompute proposed or per item of a submission (200); within one call the
+assertion inserts grew slower chunk by chunk on freshly written tables, so counts far above 10,000
+are untested. Next: the owner's review and merge.
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
