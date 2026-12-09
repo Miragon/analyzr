@@ -1,6 +1,7 @@
 import type { AmendModelItemResult } from '@analyzr/client';
 import { Link } from '@tanstack/react-router';
 import { InfoIcon, TriangleAlertIcon } from 'lucide-react';
+import { useState } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
@@ -14,6 +15,8 @@ import {
   type PendingAmendment,
 } from '@/lib/amendments';
 
+import { WithdrawAllOffer, WithdrawnAllStatus } from './withdraw-confirm';
+
 /**
  * The inline dry run above „Speichern“ (M6 §4.8 c "Web", UX4,
  * UX-SIMPLIFICATION.md §3.4 item 4): while the values settle „Wirkung wird
@@ -21,7 +24,9 @@ import {
  * Aufruf angenommen. Die Agenten beurteilen 15 mögliche Relationen neu, …“),
  * the personal-data check's findings per value, the warning when an agent
  * holds the model's task (its save asks a second time), or why it would not
- * go through (not applicable, changed meanwhile, refused).
+ * go through (not applicable, changed meanwhile, refused; next to a refusal
+ * of the model's amendments „Alle Ergänzungen dieses Modells zurücknehmen“,
+ * whose outcome stays above the check that follows on the new head).
  */
 
 /** The pending amendment a result item belongs to (by element and op). */
@@ -48,21 +53,40 @@ function fieldOf(
   return pendingOf(item, pending)?.field ?? fieldLabel(item.op);
 }
 
-export function AmendEffect({
-  project,
-  check,
-  pending,
-  effectId,
-  claimedId,
-}: {
+interface AmendEffectProps {
   project: string;
+  /** The amended model, for „Alle Ergänzungen dieses Modells zurücknehmen“ at a refusal. */
+  model?: { id: string; key: string } | undefined;
   check: AmendCheck;
   pending: readonly PendingAmendment[];
   /** The effect sentence's id, which „Speichern“ is described by. */
   effectId: string;
   /** The claimed warning's id. */
   claimedId: string;
-}) {
+}
+
+export function AmendEffect(props: AmendEffectProps) {
+  // Withdrawing every amendment from a refusal's offer changes the head, so the check runs
+  // again and the refusal goes: what was done stays above it while the form is open, focused.
+  // One shape whatever shows, so the check below is never mounted anew.
+  const [allWithdrawn, setAllWithdrawn] = useState(false);
+  return (
+    <>
+      {allWithdrawn && props.model ? <WithdrawnAllStatus modelKey={props.model.key} /> : null}
+      <EffectBody {...props} onAllWithdrawn={() => setAllWithdrawn(true)} />
+    </>
+  );
+}
+
+function EffectBody({
+  project,
+  model,
+  check,
+  pending,
+  effectId,
+  claimedId,
+  onAllWithdrawn,
+}: AmendEffectProps & { onAllWithdrawn: () => void }) {
   if (check.phase === 'idle') return null;
   if (check.phase === 'checking')
     return (
@@ -86,7 +110,16 @@ export function AmendEffect({
         Steht schon so im Modell; nichts zu speichern.
       </p>
     );
-  if (check.phase !== 'ready') return <AmendSaveProblem check={check} pending={pending} />;
+  if (check.phase !== 'ready')
+    return (
+      <AmendSaveProblem
+        project={project}
+        model={model}
+        check={check}
+        pending={pending}
+        onAllWithdrawn={onAllWithdrawn}
+      />
+    );
   const { dry } = check;
   const warnings = dry.items.flatMap((item) => {
     const warning = itemWarning(item);
@@ -140,13 +173,24 @@ export function AmendEffect({
   );
 }
 
-/** Why the dry run or the save refused, changed meanwhile, or failed. */
+/**
+ * Why the dry run or the save refused, changed meanwhile, or failed; where
+ * the server could not apply the model's amendments to its file, with
+ * „Alle Ergänzungen dieses Modells zurücknehmen“ right next to it, which
+ * says when done through `onAllWithdrawn`.
+ */
 export function AmendSaveProblem({
+  project,
+  model,
   check,
   pending,
+  onAllWithdrawn,
 }: {
+  project: string;
+  model?: { id: string; key: string } | undefined;
   check: Extract<AmendCheck, { phase: 'refused' | 'conflict' | 'error' }>;
   pending: readonly PendingAmendment[];
+  onAllWithdrawn: () => void;
 }) {
   if (check.phase === 'refused') {
     const refused = check.items.filter((i) => i.outcome === 'not-applicable');
@@ -184,7 +228,17 @@ export function AmendSaveProblem({
   return (
     <Alert variant="destructive" data-testid="amend-error">
       <AlertTitle>Nicht gespeichert</AlertTitle>
-      <AlertDescription>{check.message}</AlertDescription>
+      <AlertDescription>
+        <p>{check.message}</p>
+        {check.withdrawAll && model ? (
+          <WithdrawAllOffer
+            project={project}
+            modelId={model.id}
+            modelKey={model.key}
+            onDone={onAllWithdrawn}
+          />
+        ) : null}
+      </AlertDescription>
     </Alert>
   );
 }

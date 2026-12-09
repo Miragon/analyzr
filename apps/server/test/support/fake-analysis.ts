@@ -490,6 +490,7 @@ export function fakeAnalysis(): AnalysisPort & { extractCalls: number } {
         });
       }
     },
+    factsVersion: 'test-1',
     factsHash: fakeFactsHash,
     runRules: fakeRules,
     candidates: (projectFacts: ProjectFacts, focusModelKey?: string) =>

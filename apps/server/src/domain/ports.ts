@@ -785,6 +785,15 @@ export interface RevisionRepo {
     page: { beforeRev?: number | undefined; limit: number },
   ): Promise<RevisionRecord[]>;
   content(projectId: ProjectId, modelId: ModelId, id: RevisionId): Promise<Uint8Array | null>;
+  /**
+   * The extractor's warnings a revision stores (M6 S2a, cut); `null` for a
+   * revision stored before S2a or none of the model.
+   */
+  warnings(
+    projectId: ProjectId,
+    modelId: ModelId,
+    id: RevisionId,
+  ): Promise<ExtractWarning[] | null>;
   facts(
     projectId: ProjectId,
     modelId: ModelId,
@@ -1529,6 +1538,12 @@ export interface RuleOutput {
  */
 export interface AnalysisPort {
   extract(xml: Uint8Array, modelKey: string): Promise<ExtractOutcome>;
+  /**
+   * The facts version {@link extract} writes (`FACTS_VERSION`), over which
+   * {@link factsHash} hashes: stored facts of another version are extracted
+   * again before they stand for their bytes in a new revision.
+   */
+  readonly factsVersion: string;
   factsHash(facts: readonly Fact[]): string;
   runRules(projectFacts: ProjectFacts): RuleOutput;
   /**

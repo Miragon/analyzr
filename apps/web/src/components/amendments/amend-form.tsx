@@ -737,6 +737,7 @@ export function AmendForm({
       {settable ? (
         <AmendEffect
           project={project}
+          model={{ id: modelId, key: modelKey }}
           check={check}
           pending={pending}
           effectId={effectId}

@@ -5,14 +5,30 @@
  * server's detail stay behind „Technische Details“ in toasts and alerts.
  */
 import { PROBLEMS, ProblemCode } from '@analyzr/contracts';
+import { OPEN_QUESTION_ACTION_LABELS } from '@analyzr/contracts/open-question-labels';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { ErrorText } from '../src/components/error-text';
 import { Toaster } from '../src/components/toaster';
-import { ApiError, DEMO_READONLY_MESSAGE, errorDetail, errorMessage } from '../src/lib/api';
-import { PROBLEM_REASON_TEXTS, PROBLEM_TEXTS } from '../src/lib/problem-texts';
+import {
+  ApiError,
+  DEMO_READONLY_MESSAGE,
+  errorDetail,
+  errorMessage,
+  errorOffersWithdrawAll,
+  withdrawalRemedy,
+} from '../src/lib/api';
+import {
+  PARSE_LIMIT_STEP_TEXTS,
+  PROBLEM_REASON_TEXTS,
+  PROBLEM_TEXTS,
+  WITHDRAW_ALL_INSTEAD,
+  WITHDRAW_ALL_LABEL,
+  offersWithdrawAll,
+  withdrawalOffersWithdrawAll,
+} from '../src/lib/problem-texts';
 import { toast } from '../src/lib/toast';
 
 const problem = (code: ProblemCode, extra: Record<string, unknown> = {}) =>
@@ -49,6 +65,145 @@ describe('German problem texts', () => {
     expect(errorMessage(problem('validation-failed', { reason: 'something-new' }))).toBe(
       PROBLEM_TEXTS['validation-failed'],
     );
+    // an amendment or a save past the server's parse limits
+    expect(errorMessage(problem('bpmn-invalid', { reason: 'too-complex' }))).toBe(
+      'Das Modell braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
+    );
+    expect(errorMessage(problem('bpmn-invalid', { reason: 'budget-exhausted' }))).toBe(
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Verteil die Arbeit auf mehrere Anfragen, etwa die Dateien auf mehrere Importe.',
+    );
+  });
+
+  it('says why the library refuses a model, wherever the server reads it, never just „kein gültiges BPMN“', () => {
+    // every code of `BpmnInputError` the server answers as 422 `bpmn-invalid` with `reason`
+    // (an upload, an import's file, an amendment reading the stored file again)
+    for (const reason of [
+      'too-complex',
+      'budget-exhausted',
+      'server-busy',
+      'too-many-elements',
+      'not-xml',
+      'not-bpmn',
+      'doctype-forbidden',
+      'entity-forbidden',
+      'invalid-model-key',
+    ]) {
+      const text = errorMessage(problem('bpmn-invalid', { reason }));
+      expect(text, reason).toBe(PROBLEM_REASON_TEXTS[reason]);
+      expect(text, reason).toMatch(/^[A-ZÄÖÜ].*\.$/);
+      expect(text, reason).not.toBe(PROBLEM_TEXTS['bpmn-invalid']);
+    }
+    expect(errorMessage(problem('bpmn-invalid', { reason: 'too-many-elements' }))).toBe(
+      'Das Modell hat mehr als 50.000 XML-Elemente (Verweise in Attributen mitgezählt). Teile es auf mehrere Dateien auf und importier sie.',
+    );
+  });
+
+  it('names the remedy for a parse past a limit by the step the server refused', () => {
+    const say = (reason: string, step?: string) =>
+      errorMessage(problem('bpmn-invalid', { reason, ...(step ? { step } : {}) }));
+    // a busy server: try again later, whatever was being read
+    for (const step of [undefined, 'read-upload', 'read-stored', 'apply-amendments']) {
+      expect(say('server-busy', step), step).toBe(
+        'Der Server ist gerade ausgelastet und hat das Modell nicht rechtzeitig gelesen. Versuch es später noch einmal.',
+      );
+    }
+    expect(say('too-complex', 'read-upload')).toBe(
+      'Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Exportier das Modell erneut oder teile es auf mehrere Dateien auf.',
+    );
+    expect(say('too-complex', 'read-stored')).toBe(
+      'Die gespeicherte Datei dieses Modells lässt sich nicht mehr für Ergänzungen lesen: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells.',
+    );
+    expect(say('too-complex', 'apply-amendments')).toBe(
+      'Die Ergänzungen dieses Modells lassen sich nicht auf seine Datei anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Importier eine korrigierte Fassung des Modells, oder nimm seine Ergänzungen mit „Alle Ergänzungen dieses Modells zurücknehmen“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.',
+    );
+    for (const reason of ['too-complex', 'budget-exhausted'] as const) {
+      const texts = PARSE_LIMIT_STEP_TEXTS[reason];
+      expect(new Set(Object.values(texts)).size, reason).toBe(3);
+      for (const [step, text] of Object.entries(texts)) {
+        expect(say(reason, step), `${reason} ${step}`).toBe(text);
+        expect(text, `${reason} ${step}`).toMatch(/^[A-ZÄÖÜ].*\.$/);
+        // one amendment of one model: fewer at once does not help
+        expect(text, `${reason} ${step}`).not.toMatch(/weniger auf einmal/);
+        // „…“ quotes only
+        expect(text, `${reason} ${step}`).not.toMatch(/["']/);
+      }
+      // no step, or one this web does not know: the reason's own sentence
+      expect(say(reason)).toBe(PROBLEM_REASON_TEXTS[reason]);
+      expect(say(reason, 'something-new')).toBe(PROBLEM_REASON_TEXTS[reason]);
+      // the same work is refused again however late: never „später“, at any step or none
+      for (const step of [undefined, 'something-new', ...Object.keys(texts)]) {
+        expect(say(reason, step), `${reason} ${step}`).not.toMatch(/später|noch einmal/);
+      }
+    }
+    // a request's budget is spent by many files at once, never by one: less at once, at every
+    // step, neither a corrected import nor withdrawing the amendments
+    expect(say('budget-exhausted', 'apply-amendments')).toBe(
+      'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt, bevor die Ergänzungen dieses Modells angewendet waren. Verteil die Arbeit auf mehrere Anfragen, etwa die Dateien auf mehrere Importe.',
+    );
+    for (const text of Object.values(PARSE_LIMIT_STEP_TEXTS['budget-exhausted'])) {
+      expect(text).toMatch(/Verteil die (Arbeit|Dateien) auf mehrere/);
+      expect(text).not.toMatch(/Ergänzungen dieses Modells zurücknehmen|korrigierte Fassung/);
+    }
+    // the step picks nothing for another reason
+    expect(say('not-xml', 'read-stored')).toBe(PROBLEM_REASON_TEXTS['not-xml']);
+  });
+
+  it('offers „Alle Ergänzungen dieses Modells zurücknehmen“ only where the model’s amendments did not apply (Knopf beim Fehler)', () => {
+    // the label the hints name is the open question's action, which the button repeats
+    expect(WITHDRAW_ALL_LABEL).toBe(OPEN_QUESTION_ACTION_LABELS.withdrawAllAmendments);
+    const p = (reason: string, step?: string) => ({
+      type: 'urn:analyzr:problem:bpmn-invalid',
+      title: 'BPMN invalid',
+      status: 422,
+      code: 'bpmn-invalid',
+      reason,
+      ...(step ? { step } : {}),
+    });
+    for (const reason of ['too-complex', 'too-many-elements', 'not-xml']) {
+      expect(offersWithdrawAll(p(reason, 'apply-amendments')), reason).toBe(true);
+      expect(errorOffersWithdrawAll(problem('bpmn-invalid', p(reason, 'apply-amendments')))).toBe(
+        true,
+      );
+      // the file itself, or the stored file: withdrawing the amendments does not help
+      for (const step of [undefined, 'read-upload', 'read-stored', 'something-new']) {
+        expect(offersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
+      }
+      // one amendment's withdrawal read the stored file for the others: withdrawing all of
+      // them at once does not read it, so there it helps (the withdrawal's own text names it)
+      for (const step of ['apply-amendments', 'read-stored']) {
+        expect(withdrawalOffersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(true);
+        const error = problem('bpmn-invalid', p(reason, step));
+        expect(errorOffersWithdrawAll(error, { withdrawal: true }), `${reason} ${step}`).toBe(true);
+        expect(withdrawalRemedy(error), `${reason} ${step}`).toBe(
+          step === 'read-stored' ? WITHDRAW_ALL_INSTEAD : undefined,
+        );
+      }
+      for (const step of [undefined, 'read-upload', 'something-new']) {
+        expect(withdrawalOffersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
+      }
+    }
+    // a busy server refuses nothing for good: later, not the amendments; a request's budget is
+    // spent by many files at once, never by one: fewer files in one import
+    for (const reason of ['server-busy', 'budget-exhausted']) {
+      for (const step of ['apply-amendments', 'read-stored']) {
+        expect(offersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
+        expect(withdrawalOffersWithdrawAll(p(reason, step)), `${reason} ${step}`).toBe(false);
+        expect(withdrawalRemedy(problem('bpmn-invalid', p(reason, step)))).toBeUndefined();
+      }
+    }
+    expect(offersWithdrawAll({ ...p('too-complex', 'apply-amendments'), code: 'internal' })).toBe(
+      false,
+    );
+    expect(offersWithdrawAll(null)).toBe(false);
+    expect(errorOffersWithdrawAll(new Error('Der analyzr-Server ist nicht erreichbar.'))).toBe(
+      false,
+    );
+    // every text that names the action names it by its label
+    for (const text of [
+      PARSE_LIMIT_STEP_TEXTS['too-complex']['apply-amendments'],
+      WITHDRAW_ALL_INSTEAD,
+    ])
+      expect(text).toContain(`„${WITHDRAW_ALL_LABEL}“`);
   });
 
   it('keeps the plan’s sentences for 409 and 412 and the demo’s refusal', () => {

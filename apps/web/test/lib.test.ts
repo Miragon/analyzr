@@ -381,6 +381,37 @@ describe('upload result (UX7)', () => {
     expect(fileProblemText(problem('bpmn-invalid', { reason: 'not-xml' }))).toMatch(
       /^Die Datei ist kein vollständiges XML/,
     );
+    // past the server's parse limits (one file's time or memory, the request's budget)
+    expect(fileProblemText(problem('bpmn-invalid', { reason: 'too-complex' }))).toMatch(
+      /^Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt;/,
+    );
+    expect(fileProblemText(problem('bpmn-invalid', { reason: 'budget-exhausted' }))).toMatch(
+      /Importier die übrigen Dateien in einem weiteren Import\.$/,
+    );
+    // applying the model's amendments to the file, not the file itself
+    expect(
+      fileProblemText(problem('bpmn-invalid', { reason: 'too-complex', step: 'apply-amendments' })),
+    ).toBe(
+      'Die Datei lässt sich lesen, aber die Ergänzungen ihres Modells lassen sich nicht auf sie anwenden: Das braucht mehr Rechenzeit oder Speicher, als analyzr einer Datei gibt. Nimm die Ergänzungen des Modells mit „Alle Ergänzungen dieses Modells zurücknehmen“ zurück; danach lässt sich die Datei importieren.',
+    );
+    expect(
+      fileProblemText(problem('bpmn-invalid', { reason: 'too-complex', step: 'read-upload' })),
+    ).toMatch(/^Die Datei braucht zum Lesen mehr Rechenzeit oder Speicher/);
+    // a busy server at the wall-clock backstop: later, not another export
+    expect(
+      fileProblemText(problem('bpmn-invalid', { reason: 'server-busy', step: 'read-upload' })),
+    ).toBe(
+      'Der Server ist gerade ausgelastet und hat die Datei nicht rechtzeitig gelesen. Importier sie später noch einmal.',
+    );
+    // a file's limits and the request's budget refuse the same file again: never „später“
+    for (const reason of ['too-complex', 'budget-exhausted']) {
+      for (const step of [undefined, 'read-upload', 'read-stored', 'apply-amendments']) {
+        expect(
+          fileProblemText(problem('bpmn-invalid', { reason, ...(step ? { step } : {}) })),
+          `${reason} ${step}`,
+        ).not.toMatch(/später|noch einmal/);
+      }
+    }
     expect(fileProblemText(problem('payload-too-large'))).toBe('Die Datei ist größer als 5,0 MB.');
     expect(fileProblemText(problem('validation-failed', { reason: 'no-model-key' }))).toBe(
       'Aus dem Pfad ergibt sich kein gültiger Kurzname.',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ApiProblem,
+  BPMN_REFUSAL_STEPS,
   BulkDecisionBody,
   BulkPlacementDecisionBody,
   CreateValueChainBody,
@@ -664,6 +665,28 @@ describe('pipeline and review contracts (M2)', () => {
   it('builds review paths', () => {
     expect(reviewPath('nordwind-handel')).toBe('/projects/nordwind-handel/review');
     expect(reviewPath('p', 'rel_1')).toBe('/projects/p/review/rel_1');
+  });
+
+  it("documents 422 bpmn-invalid on the amendment routes, which read the model's stored bytes again", () => {
+    const paths = buildOpenApiDocument().paths ?? {};
+    for (const op of [
+      paths['/api/v1/projects/{project}/models/{model}/elements/{elementId}/amendable']?.get,
+      paths['/api/v1/projects/{project}/models/{model}/amendments']?.post,
+      paths['/api/v1/projects/{project}/models/{model}/amendments/withdrawal']?.post,
+      paths['/api/v1/projects/{project}/amendments/{amendment}/withdrawal']?.post,
+    ]) {
+      expect(JSON.stringify(op?.responses?.['422']), op?.operationId).toMatch(/`bpmn-invalid`/);
+      expect(op?.description, op?.operationId).toMatch(/422 `bpmn-invalid`.*`reason`/);
+      // the busy server's backstop and the refused step, by which a client names the remedy
+      expect(op?.description, op?.operationId).toMatch(/`server-busy`/);
+      for (const step of ['read-stored', 'apply-amendments'])
+        expect(op?.description, op?.operationId).toContain(`\`${step}\``);
+      // the CLI's withdrawal of all, as it runs (its project is required)
+      expect(op?.description, op?.operationId).toContain(
+        '`analyzr amendments withdraw --model <key> -p <project>`',
+      );
+    }
+    expect(BPMN_REFUSAL_STEPS).toEqual(['read-upload', 'read-stored', 'apply-amendments']);
   });
 
   it('documents the pipeline and review routes with their problems', () => {

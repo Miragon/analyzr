@@ -31,7 +31,9 @@
  *   head after the import; the import and PUT results carry `amendments`
  *   only for models with live amendments;
  * - withdrawal writes an amended revision without it, with none left the
- *   uploaded bytes; withdrawing all of a model writes one revision; on a
+ *   uploaded bytes with their stored facts (loaded only then; facts of
+ *   another facts version are extracted again); withdrawing all of a model
+ *   writes one revision; on a
  *   deleted model a withdrawal writes no revision and leaves `hashesAt`
  *   unchanged, and the amendment routes answer 404; revival re-derives; the
  *   change list (Markdown, CSV) lists every state, groups per model and
@@ -47,6 +49,8 @@ import {
   WithdrawAmendmentsResult,
   type CreatedAgentToken,
   type ModelAmendment,
+  type ModelAmendmentId,
+  type ModelId,
   type OpenQuestion,
   type ProjectId,
   type Relation,
@@ -60,10 +64,13 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
+import { placementsProcedure, relationsProcedure } from '../../src/app.ts';
 import { createStore } from '../../src/db/store.ts';
+import type { Actor } from '../../src/domain/actor.ts';
 import { DomainError } from '../../src/domain/errors.ts';
-import type { AnalysisPort } from '../../src/domain/ports.ts';
+import type { AnalysisPort, Tx } from '../../src/domain/ports.ts';
 import { PARTNER_RATIONALE, RETIRED_BY_CALL } from '../../src/domain/use-cases/amendments.ts';
+import { createUseCases, type UseCases } from '../../src/domain/use-cases/index.ts';
 import {
   AUFTRAG_KEY,
   LAGER_KEY,
@@ -98,18 +105,61 @@ const ids = new Map<string, string>();
 /** The extraction gate of the race test: the next extract of `key` waits for `release`. */
 let gate: { key: string; started: () => void; release: Promise<void> } | null = null;
 
+/**
+ * Models whose bytes every parse refuses now (`extract`, `readAmendable`,
+ * `amend`), as where reading them runs past the parse pool's CPU time of
+ * one file or a limit stricter than when they were stored.
+ */
+const refusedNow = new Set<string>();
+
+/** Every parse of BPMN, as `<op> <model key>`, in order. */
+const parses: string[] = [];
+
+const tooComplex = {
+  ok: false,
+  error: {
+    code: 'too-complex',
+    message: 'reading the BPMN took more than the 20 s of CPU time one file may take',
+  },
+} as const;
+
+/** The facts version the analysis writes: another than the stored one plays a new `FACTS_VERSION`. */
+let factsVersionNow = libraryAnalysis.factsVersion;
+
 const gated: AnalysisPort = {
   ...libraryAnalysis,
+  get factsVersion() {
+    return factsVersionNow;
+  },
   async extract(xml, modelKey) {
+    parses.push(`extract ${modelKey}`);
     if (gate?.key === modelKey) {
       const g = gate;
       gate = null;
       g.started();
       await g.release;
     }
+    if (refusedNow.has(modelKey)) return tooComplex;
     return libraryAnalysis.extract(xml, modelKey);
   },
+  async readAmendable(xml, modelKey) {
+    parses.push(`readAmendable ${modelKey}`);
+    if (refusedNow.has(modelKey)) return tooComplex;
+    return libraryAnalysis.readAmendable(xml, modelKey);
+  },
+  async amend(xml, amendments, modelKey) {
+    parses.push(`amend ${modelKey}`);
+    if (refusedNow.has(modelKey)) return tooComplex;
+    return libraryAnalysis.amend(xml, amendments, modelKey);
+  },
 };
+
+/** The parses `fn` makes. */
+async function parsesOf(fn: () => Promise<unknown>): Promise<string[]> {
+  const from = parses.length;
+  await fn();
+  return parses.slice(from);
+}
 
 const owner = (path: string, init?: RequestInit) => t.asOwner(path, init);
 const modelId = (key: string): string => {
@@ -617,21 +667,37 @@ describe('amendments at the open questions', () => {
   });
 
   it('names an unnamed start and documents a process', async () => {
-    const start = await amended(AUFTRAG_KEY, [
-      { elementId: 'Start_Auftrag', op: 'event-name', after: 'Auftrag eingegangen' },
+    let start: AmendModelResult | undefined;
+    // the uploaded and the amended head's bytes read for amendments once each, then amended
+    expect(
+      await parsesOf(async () => {
+        start = await amended(AUFTRAG_KEY, [
+          { elementId: 'Start_Auftrag', op: 'event-name', after: 'Auftrag eingegangen' },
+        ]);
+      }),
+    ).toEqual([
+      `readAmendable ${AUFTRAG_KEY}`,
+      `readAmendable ${AUFTRAG_KEY}`,
+      `amend ${AUFTRAG_KEY}`,
     ]);
-    expect(start.items[0]).toMatchObject({ outcome: 'recorded' });
+    expect(start?.items[0]).toMatchObject({ outcome: 'recorded' });
     expect((await headFact(AUFTRAG_KEY, 'Start_Auftrag', 'evt_start'))?.label).toBe(
       'Auftrag eingegangen',
     );
-    const doc = await amended(LAGER_KEY, [
-      {
-        elementId: 'Process_Lager',
-        op: 'process-documentation',
-        after: 'Lagert Ware ein. Kontakt: lager@example.org',
-      },
-    ]);
-    expect(doc.items[0]?.warnings).toEqual([expect.objectContaining({ kind: 'email' })]);
+    let doc: AmendModelResult | undefined;
+    // a model's first amendment: its uploaded bytes are its head, read once
+    expect(
+      await parsesOf(async () => {
+        doc = await amended(LAGER_KEY, [
+          {
+            elementId: 'Process_Lager',
+            op: 'process-documentation',
+            after: 'Lagert Ware ein. Kontakt: lager@example.org',
+          },
+        ]);
+      }),
+    ).toEqual([`readAmendable ${LAGER_KEY}`, `amend ${LAGER_KEY}`]);
+    expect(doc?.items[0]?.warnings).toEqual([expect.objectContaining({ kind: 'email' })]);
     expect((await headFact(LAGER_KEY, 'Process_Lager', 'process'))?.attrs.documentation).toBe(
       'Lagert Ware ein. Kontakt: lager@example.org',
     );
@@ -1001,6 +1067,64 @@ describe('withdrawals, deletion and the change list', () => {
     );
   });
 
+  it('answers 422 bpmn-invalid, not 500, where stored bytes are refused now, and still lists the changes', async () => {
+    const live = (await amendments(`?modelKey=${AUFTRAG_KEY}`)).filter(
+      (a) => a.withdrawal === null,
+    );
+    const one = live.find((a) => a.elementId === 'Call_Versand');
+    const before = (await revisions(AUFTRAG_KEY)).length;
+    refusedNow.add(AUFTRAG_KEY);
+    try {
+      const refused = { code: 'bpmn-invalid', reason: 'too-complex', step: 'read-stored' };
+      const fields = await owner(
+        `${API}/models/${modelId(AUFTRAG_KEY)}/elements/Call_Rechnung/amendable`,
+      );
+      expect(fields.status).toBe(422);
+      const fieldsProblem = (await fields.json()) as { detail: string };
+      expect(fieldsProblem).toMatchObject(refused);
+      const dryRun = await amend(
+        AUFTRAG_KEY,
+        [{ elementId: 'Call_Versand', op: 'call-target', after: 'Process_Versand' }],
+        { dryRun: true, status: 422 },
+      );
+      expect(dryRun.body).toMatchObject(refused);
+      // an amendment needs the stored bytes read whatever is withdrawn: no withdrawal advised
+      for (const detail of [fieldsProblem.detail, (dryRun.body as { detail: string }).detail])
+        expect(detail).not.toContain('withdraw');
+      // re-deriving the head reads the uploaded bytes for the amendments that stay: refused,
+      // nothing written; withdrawing all of them at once reads nothing, which the detail names
+      for (const path of [
+        `${API}/amendments/${one?.id}/withdrawal?dryRun=true`,
+        `${API}/amendments/${one?.id}/withdrawal`,
+      ]) {
+        const withdrawal = await post(owner, path, {});
+        expect(withdrawal.status, path).toBe(422);
+        expect(await withdrawal.json(), path).toMatchObject({
+          ...refused,
+          detail:
+            `reading the stored bytes of ${AUFTRAG_KEY} for amendments was refused: ` +
+            'reading the BPMN took more than the 20 s of CPU time one file may take; ' +
+            `withdraw all amendments of ${AUFTRAG_KEY} at once, which applies none (a human: ` +
+            'POST …/models/{model}/amendments/withdrawal, ' +
+            `\`analyzr amendments withdraw --model ${AUFTRAG_KEY} -p <project>\`, ` +
+            'or „Alle Ergänzungen dieses Modells zurücknehmen“ in the web)',
+        });
+      }
+      expect((await revisions(AUFTRAG_KEY)).length).toBe(before);
+      expect(
+        (await amendments(`?modelKey=${AUFTRAG_KEY}`)).filter((a) => a.withdrawal === null),
+      ).toHaveLength(live.length);
+      // The change list names a shared message's readers from the document; without it, less.
+      const md = await owner(`${API}/amendments/export?format=markdown`);
+      expect(md.status).toBe(200);
+      const text = await md.text();
+      expect(text).toContain(`(\`${AUFTRAG_KEY}\`)`);
+      expect(text).not.toContain('(ID Task_Mahnung); Empfangsaufgabe');
+    } finally {
+      refusedNow.delete(AUFTRAG_KEY);
+    }
+  });
+
   it('withdraws one amendment and then all of a model, re-deriving from the uploaded revision', async () => {
     const live = (await amendments(`?modelKey=${AUFTRAG_KEY}`)).filter(
       (a) => a.withdrawal === null,
@@ -1019,16 +1143,40 @@ describe('withdrawals, deletion and the change list', () => {
     expect((await withdraw(`${API}/amendments/${one?.id}/withdrawal`, 200)).result).toBe(
       'unchanged',
     );
-    // All of the model: one revision, the uploaded bytes.
-    const all = await withdraw(`${API}/models/${modelId(AUFTRAG_KEY)}/amendments/withdrawal`);
-    expect(all.amendments.length).toBe(live.length - 1);
-    expect(all.amendments.every((a) => a.state === 'withdrawn')).toBe(true);
+    // All of the model: one revision, the uploaded bytes with their stored facts; with no
+    // amendment left neither the dry run nor the withdrawal parses them, so it works also
+    // where the library refuses them now.
+    const allPath = `${API}/models/${modelId(AUFTRAG_KEY)}/amendments/withdrawal`;
+    refusedNow.add(AUFTRAG_KEY);
+    let all: WithdrawAmendmentsResult | undefined;
+    try {
+      const dry = await parsesOf(async () => {
+        const res = await post(owner, `${allPath}?dryRun=true`, {});
+        const text = await res.text();
+        expect(res.status, text.slice(0, 600)).toBe(200);
+        expect(WithdrawAmendmentsResult.parse(JSON.parse(text))).toMatchObject({
+          result: 'withdrawn',
+          dryRun: true,
+          cost: { factsChange: true },
+        });
+      });
+      expect(dry.filter((p) => p.endsWith(` ${AUFTRAG_KEY}`))).toEqual([]);
+      const done = await parsesOf(async () => {
+        all = await withdraw(allPath);
+      });
+      expect(done.filter((p) => p.endsWith(` ${AUFTRAG_KEY}`))).toEqual([]);
+    } finally {
+      refusedNow.delete(AUFTRAG_KEY);
+    }
+    expect(all?.amendments.length).toBe(live.length - 1);
+    expect(all?.amendments.every((a) => a.state === 'withdrawn')).toBe(true);
     const revs = await revisions(AUFTRAG_KEY);
     expect(revs.length).toBe(before + 2);
     const [newest] = revs;
     const upstream = newest?.source.upstream;
     expect(newest?.source.amendments).toEqual([]);
     expect(newest?.contentHash).toBe(upstream?.contentHash);
+    expect(newest?.factsHash).toBe(revs.find((r) => r.id === upstream?.revisionId)?.factsHash);
     expect(await content(AUFTRAG_KEY, newest?.id ?? '')).toBe(
       await content(AUFTRAG_KEY, upstream?.revisionId ?? ''),
     );
@@ -1409,5 +1557,153 @@ describe('the amendment tables (migrations 0015, 0016)', () => {
     expect(await failure(insert('mam_7ZZZZZZZZZZZZZZZZZZZZZZZZ2', own, 'agent'))).toMatch(
       /model_amendment_humans_only/,
     );
+  });
+});
+
+/**
+ * A withdrawal that leaves nothing to apply, and its dry run, take the
+ * uploaded revision's stored facts (owner decision 34) and load them only
+ * then; facts of another facts version than the analysis writes are
+ * extracted again from the uploaded bytes, since `storeHead` hashes a new
+ * head's facts under the current version.
+ */
+describe("the uploaded revision's stored facts", () => {
+  const P3 = 'amend-stored';
+  const API3 = `/api/v1/projects/${P3}`;
+  /** Bestellung without its process documentation: two empty fields to amend. */
+  const xml = bestellung().replace(
+    '\n    <bpmn:documentation>Bestellt Ware.</bpmn:documentation>',
+    '',
+  );
+  const items = [
+    { elementId: 'End_Bestellung', op: 'event-name', after: 'Bestellung abgeschlossen' },
+    { elementId: 'Process_Bestellung', op: 'process-documentation', after: 'Bestellt Ware.' },
+  ];
+  /** The model ids by key. */
+  const models3 = new Map<string, string>();
+  const model3 = (key: string): string => models3.get(key) ?? '';
+  let uploaded = '';
+  /** Loads of a revision's stored facts (`RevisionRepo.facts`) through {@link counted}, by revision id. */
+  const factLoads: string[] = [];
+  let counted: UseCases;
+  let actor: Actor;
+
+  const amend3 = async (key: string, amendItems: unknown[]) => {
+    const { headRev } = await getJson<{ headRev: number }>(`${API3}/models/${model3(key)}`);
+    const res = await owner(`${API3}/models/${model3(key)}/amendments`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'if-match': `"r${headRev}"` },
+      body: JSON.stringify({ items: amendItems }),
+    });
+    const text = await res.text();
+    expect(res.status, text.slice(0, 800)).toBe(201);
+    return AmendModelResult.parse(JSON.parse(text));
+  };
+
+  beforeAll(async () => {
+    await t.createProject(P3, 'Ergänzungen, gespeicherte Fakten');
+    for (const [key, bytes] of [
+      [BESTELLUNG_KEY, xml],
+      [LAGER_KEY, lager()],
+    ] as const) {
+      const res = await t.putModel(P3, key, bytes);
+      const text = await res.text();
+      expect(res.status, text.slice(0, 600)).toBe(201);
+      const put3 = PutModelResult.parse(JSON.parse(text));
+      models3.set(key, put3.model.id);
+      if (key === BESTELLUNG_KEY) uploaded = put3.revision.id;
+    }
+    // the app's use cases over a store that counts the loads of stored facts
+    const base = createStore(database.db);
+    const counting = (tx: Tx): Tx => ({
+      ...tx,
+      revisions: {
+        ...tx.revisions,
+        facts: (projectId, modelId, revisionId) => {
+          factLoads.push(revisionId);
+          return tx.revisions.facts(projectId, modelId, revisionId);
+        },
+      },
+    });
+    counted = createUseCases({
+      store: {
+        read: (fn) => base.read((tx) => fn(counting(tx))),
+        write: (fn) => base.write((tx) => fn(counting(tx))),
+      },
+      analysis: gated,
+      clock: { now: () => new Date() },
+      notifier: database.notifier,
+      expectedProcedure: relationsProcedure,
+      expectedPlacementProcedure: placementsProcedure,
+    });
+    actor = await t.useCases.localOwnerActor('analyzr-web');
+  }, 120_000);
+
+  it('loads them only where nothing is left to apply, for a withdrawal and its dry run', async () => {
+    const model = model3(BESTELLUNG_KEY);
+    const result = await amend3(BESTELLUNG_KEY, items);
+    expect(result.items.map((i) => i.outcome)).toEqual(['recorded', 'recorded']);
+    const live = ModelAmendmentList.parse(
+      await getJson(`${API3}/amendments?modelKey=${BESTELLUNG_KEY}`),
+    ).items.filter((a) => a.withdrawal === null);
+    expect(live).toHaveLength(2);
+    const one = live[0]?.id as ModelAmendmentId;
+    factLoads.length = 0;
+    // the other amendment stays and applies: its facts come from applying it
+    const dry = await parsesOf(() => counted.withdrawAmendment(actor, P3, one, { dryRun: true }));
+    expect(dry).toEqual([`readAmendable ${BESTELLUNG_KEY}`, `amend ${BESTELLUNG_KEY}`]);
+    await counted.withdrawAmendment(actor, P3, one);
+    expect(factLoads.filter((id) => id === uploaded)).toEqual([]);
+    // the last one: nothing applies, the stored facts stand for the bytes, nothing is parsed
+    const last = await parsesOf(async () => {
+      await counted.withdrawModelAmendments(actor, P3, model as ModelId, { dryRun: true });
+      await counted.withdrawModelAmendments(actor, P3, model as ModelId);
+    });
+    expect(last.filter((p) => p.endsWith(` ${BESTELLUNG_KEY}`))).toEqual([]);
+    expect(factLoads.filter((id) => id === uploaded)).toEqual([uploaded, uploaded]);
+  });
+
+  it('extracts the uploaded bytes again where their stored facts are of another facts version', async () => {
+    const model = model3(LAGER_KEY);
+    await amend3(LAGER_KEY, [
+      { elementId: 'Process_Lager', op: 'process-documentation', after: 'Lagert ein.' },
+    ]);
+    const all = `${API3}/models/${model}/amendments/withdrawal`;
+    const before = (await getJson<RevisionPage>(`${API3}/models/${model}/revisions?limit=200`))
+      .items.length;
+    factsVersionNow = 'next';
+    try {
+      // the bytes are read, so where the library refuses them now the withdrawal is refused
+      refusedNow.add(LAGER_KEY);
+      const refused = { code: 'bpmn-invalid', reason: 'too-complex', step: 'read-stored' };
+      for (const path of [`${all}?dryRun=true`, all]) {
+        const res = await post(owner, path, {});
+        expect(res.status, path).toBe(422);
+        const problem = (await res.json()) as { detail: string };
+        expect(problem).toMatchObject(refused);
+        // this is the withdrawal of all: it cannot name itself as the remedy
+        expect(problem.detail, path).not.toContain('withdraw');
+      }
+      refusedNow.delete(LAGER_KEY);
+      expect(
+        (await getJson<RevisionPage>(`${API3}/models/${model}/revisions?limit=200`)).items,
+      ).toHaveLength(before);
+      const done = await parsesOf(async () => {
+        const dry = await post(owner, `${all}?dryRun=true`, {});
+        expect(dry.status).toBe(200);
+        expect((await withdraw(all)).result).toBe('withdrawn');
+      });
+      expect(done.filter((p) => p.endsWith(` ${LAGER_KEY}`))).toEqual([
+        `extract ${LAGER_KEY}`,
+        `extract ${LAGER_KEY}`,
+      ]);
+    } finally {
+      factsVersionNow = libraryAnalysis.factsVersion;
+      refusedNow.delete(LAGER_KEY);
+    }
+    const [newest] = (await getJson<RevisionPage>(`${API3}/models/${model}/revisions?limit=200`))
+      .items;
+    expect(newest?.source.amendments).toEqual([]);
+    expect(newest?.contentHash).toBe(newest?.source.upstream?.contentHash);
   });
 });

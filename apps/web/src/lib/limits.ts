@@ -108,3 +108,9 @@ export const MAX_AUTO_ACCEPT_MODEL_CHARS = 100;
 export const MAX_AUTO_ACCEPT_REASON_CHARS = 500;
 export const AUTO_ACCEPT_PREVIEW_ITEMS = 50;
 export const AUTO_ACCEPT_CURVE = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1] as const;
+
+/**
+ * The steps a 422 `bpmn-invalid` of a parse names as `step` (owner decision
+ * 34; `packages/contracts/src/problem.ts`): the web words the remedy per step.
+ */
+export const BPMN_REFUSAL_STEPS = ['read-upload', 'read-stored', 'apply-amendments'] as const;

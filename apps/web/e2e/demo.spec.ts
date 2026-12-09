@@ -88,7 +88,8 @@ const WRITE_ACTIONS = [
   /^Sammeln$/,
   /^Zurücknehmen$/,
   /^Jetzt speichern$/,
-  /^Alle zurücknehmen$/,
+  // the open question's action, its confirmation and the offer next to a refusal it ends
+  /^Alle Ergänzungen dieses Modells zurücknehmen( …)?$/,
   // M6 S2c-2: the bulk accept of the unique calls from derived models
   /^Gesammelt annehmen$/,
 ];
@@ -119,6 +120,7 @@ const WRITE_TEST_IDS = [
   'amend-section-edit',
   'amend-withdraw',
   'withdraw-confirm',
+  'withdraw-all-offer',
   'collect-bar',
 ];
 

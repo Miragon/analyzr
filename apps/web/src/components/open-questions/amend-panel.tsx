@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 
 import { AmendForm } from '@/components/amendments/amend-form';
 import { WithdrawConfirm } from '@/components/amendments/withdraw-confirm';
-import { withdrawnToast } from '@/lib/amendments';
+import { withdrawAllIntro, withdrawnAllToast, withdrawnToast } from '@/lib/amendments';
+import { WITHDRAW_ALL_LABEL } from '@/lib/problem-texts';
 import { modelsQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 
@@ -47,21 +48,11 @@ export function WithdrawAllPanel({ action, project, onDone, onCancel }: PanelPro
     <WithdrawConfirm
       project={project}
       target={{ modelId: target.modelId }}
-      intro={`Nimmt jede Ergänzung von „${target.modelKey}“ zurück: Das Modell entspricht danach wieder der Datei aus dem Quellsystem, und die Fragen, die die Ergänzungen beantwortet haben, kommen zurück.`}
-      confirmLabel="Alle zurücknehmen"
+      intro={withdrawAllIntro(target.modelKey)}
+      confirmLabel={WITHDRAW_ALL_LABEL}
       onCancel={onCancel}
       onDone={(result) => {
-        toast(
-          result.result === 'unchanged'
-            ? withdrawnToast(result)
-            : {
-                tone: 'success',
-                title: 'Alle Ergänzungen zurückgenommen',
-                description: result.revision
-                  ? `„${target.modelKey}“ ist jetzt r${result.revision.rev}, wieder so, wie das Quellsystem es geliefert hat.`
-                  : `Die Ergänzungen von „${target.modelKey}“ sind zurückgenommen.`,
-              },
-        );
+        toast(withdrawnAllToast(result, target.modelKey));
         onDone();
       }}
     />
@@ -73,13 +64,16 @@ export function WithdrawAllPanel({ action, project, onDone, onCancel }: PanelPro
  * zurücknehmen“, after its cost (the withdrawal's dry run).
  */
 export function WithdrawOnePanel({ action, project, onDone, onCancel }: PanelProps) {
-  const amendment = action.withdraw?.amendment;
-  if (!amendment) return null;
+  const withdraw = action.withdraw;
+  const amendment = withdraw?.amendment;
+  if (!withdraw || !amendment) return null;
   const takes = action.label === OPEN_QUESTION_ACTION_LABELS.takeSourceValue;
   return (
     <WithdrawConfirm
       project={project}
       target={{ amendment }}
+      model={{ id: withdraw.modelId, key: withdraw.modelKey }}
+      onAllWithdrawn={onDone}
       {...(takes
         ? { intro: 'Der Wert aus dem Quellsystem gilt; analyzr nimmt seine Ergänzung zurück.' }
         : {})}

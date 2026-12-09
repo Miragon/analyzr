@@ -59,6 +59,7 @@ export function startTestApp(
     clock?: Clock;
     ownerKey?: string;
     expectedProcedure?: () => DeclaredProcedure;
+    parseBudgetMs?: number;
   } = {},
 ): TestApp {
   const analysis = options.analysis ?? fakeAnalysis();
@@ -70,6 +71,7 @@ export function startTestApp(
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.ownerKey ? { ownerKey: options.ownerKey } : {}),
     ...(options.expectedProcedure ? { expectedProcedure: options.expectedProcedure } : {}),
+    ...(options.parseBudgetMs === undefined ? {} : { parseBudgetMs: options.parseBudgetMs }),
   });
   const ownerCookie = `${SESSION_COOKIE}=${analyzr.sessions.issue('analyzr-web')}`;
   const request = async (path: string, init?: RequestInit) =>

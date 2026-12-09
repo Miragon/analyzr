@@ -4742,7 +4742,7 @@ export type GetAmendableErrors = {
    */
   404: ApiProblem;
   /**
-   * Problem: `validation-failed`
+   * Problem: `validation-failed`, `bpmn-invalid`
    */
   422: ApiProblem;
 };
@@ -4801,7 +4801,7 @@ export type AmendModelErrors = {
    */
   412: ApiProblem;
   /**
-   * Problem: `validation-failed`
+   * Problem: `validation-failed`, `bpmn-invalid`
    */
   422: ApiProblem;
   /**
@@ -4864,7 +4864,7 @@ export type WithdrawModelAmendmentsErrors = {
    */
   412: ApiProblem;
   /**
-   * Problem: `validation-failed`
+   * Problem: `validation-failed`, `bpmn-invalid`
    */
   422: ApiProblem;
 };
@@ -5032,7 +5032,7 @@ export type WithdrawAmendmentErrors = {
    */
   412: ApiProblem;
   /**
-   * Problem: `validation-failed`
+   * Problem: `validation-failed`, `bpmn-invalid`
    */
   422: ApiProblem;
 };

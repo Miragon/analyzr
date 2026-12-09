@@ -28,7 +28,7 @@ import type {
 } from '@analyzr/client';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -641,6 +641,69 @@ async function fromMenu(user: ReturnType<typeof userEvent.setup>, item: HTMLElem
   await user.click(await screen.findByRole('menuitem', { name }));
 }
 
+/** A 422 `bpmn-invalid` of the server's parse with the step it refused (owner decision 34). */
+const parseRefusal = (reason: string, step: string) =>
+  json(
+    {
+      type: 'urn:analyzr:problem:bpmn-invalid',
+      title: 'BPMN invalid',
+      status: 422,
+      code: 'bpmn-invalid',
+      detail: `applying the live amendments of a/order to its uploaded bytes was refused: ${reason}`,
+      reason,
+      step,
+    },
+    422,
+  );
+
+/**
+ * „Alle Ergänzungen dieses Modells zurücknehmen“ of the order model: the dry run names the head
+ * `state.head`; the withdrawal answers 412 once while `state.stale` names a newer head, else 201.
+ */
+function withdrawAllRoute(state: { head: number; stale?: number }) {
+  return (call: Call) => {
+    if (call.search.includes('dryRun=true'))
+      return json({
+        result: 'withdrawn',
+        amendments: [
+          amendment({ id: 'mam_01GONE', state: 'conflict' }),
+          amendment({ id: 'mam_01LIVE' }),
+        ],
+        model: { ...ORDER, headRev: state.head },
+        revision: null,
+        dryRun: true,
+        cost: { factsChange: true, pairsToRejudge: 0, taskClaimed: false },
+      });
+    if (state.stale !== undefined) {
+      state.head = state.stale;
+      delete state.stale;
+      return json(
+        {
+          type: 'urn:analyzr:problem:revision-conflict',
+          title: 'Revision conflict',
+          status: 412,
+          code: 'revision-conflict',
+          headRev: state.head,
+        },
+        412,
+      );
+    }
+    return json(
+      {
+        result: 'withdrawn',
+        amendments: [],
+        model: { ...ORDER, headRev: state.head + 1 },
+        revision: revision({ id: 'rev_NEW', rev: state.head + 1 }),
+      },
+      201,
+    );
+  };
+}
+const withdrawAllPosts = (calls: readonly Call[]) =>
+  calls.filter((c) => c.method === 'POST' && c.path === `${M}/amendments/withdrawal`);
+const WITHDRAW_ALL_INTRO =
+  'Nimmt jede Ergänzung von „a/order“ zurück: Das Modell entspricht danach wieder der Datei aus dem Quellsystem, und die Fragen, die die Ergänzungen beantwortet haben, kommen zurück.';
+
 // ------------------------------------------------------------------ the form at a question
 
 const actionPosts = (calls: readonly Call[], id: string) =>
@@ -1208,6 +1271,169 @@ describe('the amendment-conflict item’s actions (M6 S5c-2)', () => {
   });
 });
 
+// ------------------------------------------------------------------ a refusal's remedy
+
+describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal it ends (Knopf beim Fehler)', () => {
+  it('stands next to a save the model’s amendments refused, with the withdrawal’s dry run and If-Match', async () => {
+    const list = fixtures();
+    const dryRuns = amendRoute(list);
+    // the withdrawal makes r4 the head, which the form's fields load again
+    const head = { rev: 3 };
+    const withdrawAll = withdrawAllRoute({ head: 3 });
+    const { calls, user } = setup('/projects/demo/open-questions', {
+      list,
+      routes: {
+        [`POST ${M}/amendments`]: (call) =>
+          call.search === '?dryRun=false'
+            ? parseRefusal('too-complex', 'apply-amendments')
+            : dryRuns(call),
+        [`POST ${M}/amendments/withdrawal`]: (call) => {
+          if (!call.search.includes('dryRun=true')) head.rev = 4;
+          return withdrawAll(call);
+        },
+        [`GET ${M}/elements/Process_Order/amendable`]: () =>
+          json(
+            element(
+              'Process_Order',
+              [
+                field({
+                  op: 'process-documentation',
+                  elementId: 'Process_Order',
+                  element: 'process',
+                }),
+              ],
+              [],
+              head.rev,
+            ),
+          ),
+      },
+    });
+    const item = await row('q-00000000000000d2');
+    await user.click(primary(item));
+    const form = await within(item).findByTestId('amend-form');
+    await user.type(await within(form).findByTestId('amend-text'), 'Nimmt Aufträge an');
+    await within(form).findByTestId('amend-effect', {}, { timeout: 4_000 });
+    await user.click(within(form).getByTestId('amend-submit'));
+    const error = await within(form).findByTestId('amend-error');
+    // the hint names the action by the label of the button right next to it
+    expect(error.textContent).toContain(
+      'oder nimm seine Ergänzungen mit „Alle Ergänzungen dieses Modells zurücknehmen“ auf einmal zurück',
+    );
+    const offer = within(error).getByTestId('withdraw-all-offer-button');
+    expect(offer.textContent).toBe('Alle Ergänzungen dieses Modells zurücknehmen …');
+    expect(withdrawAllPosts(calls)).toHaveLength(0);
+    // it controls its panel only while there is one
+    expect(offer.hasAttribute('aria-controls')).toBe(false);
+    // its cost first, from the withdrawal's dry run, as at the open question
+    await user.click(offer);
+    expect(offer.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(offer.getAttribute('aria-controls')!)).not.toBeNull();
+    const confirm = await within(error).findByTestId('withdraw-confirm');
+    expect((await within(confirm).findByTestId('withdraw-effect')).textContent).toBe(
+      `${WITHDRAW_ALL_INTRO} Das Modell bekommt eine neue Revision ohne diese 2 Ergänzungen; sonst ändert sich nichts.`,
+    );
+    expect(withdrawAllPosts(calls).map((c) => c.search)).toEqual(['?dryRun=true']);
+    const button = within(confirm).getByTestId('withdraw-confirm-button');
+    expect(button.textContent).toBe('Alle Ergänzungen dieses Modells zurücknehmen');
+    await user.click(button);
+    const toast = await findToast('Alle Ergänzungen zurückgenommen');
+    expect(toast.textContent).toContain(
+      '„a/order“ ist jetzt r4, wieder so, wie das Quellsystem es geliefert hat.',
+    );
+    // with the head the dry run showed
+    expect(withdrawAllPosts(calls).map((c) => [c.search, c.headers['if-match']])).toEqual([
+      ['?dryRun=true', undefined],
+      ['?dryRun=false', '"r3"'],
+    ]);
+    // the form checks the values again on the new head, and the refusal that offered it goes;
+    // what was done stays, and has the focus the button had
+    await waitFor(() =>
+      expect(
+        amendPosts(calls)
+          .filter((c) => c.search === '?dryRun=true')
+          .map((c) => c.headers['if-match']),
+      ).toContain('"r4"'),
+    );
+    await within(form).findByTestId('amend-effect', {}, { timeout: 4_000 });
+    expect(within(form).queryByTestId('amend-error')).toBeNull();
+    const done = within(form).getByTestId('withdraw-all-done');
+    expect(done.textContent).toBe('Alle Ergänzungen von „a/order“ sind zurückgenommen.');
+    expect(document.activeElement).toBe(done);
+    // the amendment itself stays unsaved, nothing else was sent
+    expect(amendPosts(calls).filter((c) => c.search === '?dryRun=false')).toHaveLength(1);
+    expect(actionPosts(calls, 'q-00000000000000d2')).toHaveLength(0);
+  });
+
+  it('stands next to the dry run of „Im Modell eintragen“ the model’s amendments refused', async () => {
+    const list = fixtures();
+    const { user } = setup('/projects/demo/open-questions', {
+      list,
+      routes: {
+        [`POST ${M}/amendments`]: amendRoute(list, {
+          dry: () => parseRefusal('too-complex', 'apply-amendments'),
+        }),
+      },
+    });
+    const item = await row('q-00000000000000d1');
+    await user.click(primary(item));
+    const panel = await within(item).findByTestId('question-action-panel');
+    await waitFor(() => expect(options(panel)).toHaveLength(2));
+    await user.click(within(panel).getAllByTestId('action-option')[1]!);
+    const error = await within(panel).findByTestId('amend-error', {}, { timeout: 4_000 });
+    expect(within(error).getByTestId('withdraw-all-offer-button').textContent).toBe(
+      'Alle Ergänzungen dieses Modells zurücknehmen …',
+    );
+  });
+
+  it('stands next to a question’s single withdrawal the model’s other amendments refused', async () => {
+    const { calls, user } = setup('/projects/demo/open-questions', {
+      routes: {
+        [`POST ${PROJECT}/amendments/mam_01CONFLICT/withdrawal`]: () =>
+          parseRefusal('too-complex', 'apply-amendments'),
+        [`POST ${M}/amendments/withdrawal`]: withdrawAllRoute({ head: 3 }),
+      },
+    });
+    const item = await row('q-00000000000000d4');
+    await user.click(primary(item));
+    const offer = await within(item).findByTestId('withdraw-all-offer', {}, { timeout: 4_000 });
+    await user.click(within(offer).getByTestId('withdraw-all-offer-button'));
+    const confirm = await within(offer).findByTestId('withdraw-confirm');
+    await within(confirm).findByTestId('withdraw-effect');
+    await user.click(within(confirm).getByTestId('withdraw-confirm-button'));
+    expect(await findToast('Alle Ergänzungen zurückgenommen')).toBeDefined();
+    expect(withdrawAllPosts(calls).map((c) => c.headers['if-match'])).toEqual([undefined, '"r3"']);
+    // the question's panel closes as after its own action
+    await waitFor(() => expect(within(item).queryByTestId('question-action-panel')).toBeNull());
+  });
+
+  it('offers nothing where withdrawing the amendments does not end the refusal', async () => {
+    for (const [reason, step] of [
+      // a busy server: later, not the amendments
+      ['server-busy', 'apply-amendments'],
+      // a request's budget, which one model's amendments cannot spend: less at once
+      ['budget-exhausted', 'apply-amendments'],
+      // the stored file itself, which an amendment needs whatever is withdrawn: a corrected import
+      ['too-complex', 'read-stored'],
+    ] as const) {
+      const list = fixtures();
+      const { user } = setup('/projects/demo/open-questions', {
+        list,
+        routes: {
+          [`POST ${M}/amendments`]: amendRoute(list, { dry: () => parseRefusal(reason, step) }),
+        },
+      });
+      const item = await row('q-00000000000000d2');
+      await user.click(primary(item));
+      const form = await within(item).findByTestId('amend-form');
+      await user.type(await within(form).findByTestId('amend-text'), 'Nimmt Aufträge an');
+      const error = await within(form).findByTestId('amend-error', {}, { timeout: 4_000 });
+      expect(error.textContent, reason).not.toContain('Alle Ergänzungen dieses Modells');
+      expect(within(error).queryByTestId('withdraw-all-offer'), reason).toBeNull();
+      cleanup();
+    }
+  });
+});
+
 // ------------------------------------------------------------------ the model view
 
 describe('the model view’s „Ergänzen“, badge and downloads (M6 S5c-2)', () => {
@@ -1311,6 +1537,91 @@ describe('the model view’s „Ergänzen“, badge and downloads (M6 S5c-2)', (
     await user.keyboard('{Escape}');
     await waitFor(() => expect(within(section).queryByTestId('amend-form')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(edit));
+  });
+
+  it('offers withdrawing every amendment where one’s withdrawal is refused, checking again after a 412', async () => {
+    const state: { head: number; stale?: number } = { head: 3, stale: 4 };
+    const { calls, user } = setup('/projects/demo/models/a/order?element=Call_1', {
+      routes: {
+        ...routes({ n: 0 }),
+        // the remaining amendment does not apply any more: the dry run of this one is refused
+        [`POST ${PROJECT}/amendments/mam_01LIVE/withdrawal`]: () =>
+          parseRefusal('too-complex', 'apply-amendments'),
+        [`POST ${M}/amendments/withdrawal`]: withdrawAllRoute(state),
+      },
+    });
+    const section = await screen.findByTestId('amend-section');
+    const [item] = await within(section).findAllByTestId('amend-history-item');
+    await user.click(within(item!).getByTestId('amend-withdraw'));
+    const offer = await within(item!).findByTestId('withdraw-all-offer', {}, { timeout: 4_000 });
+    expect(within(item!).getByText('Nicht geprüft')).toBeDefined();
+    expect(item!.textContent).toContain('„Alle Ergänzungen dieses Modells zurücknehmen“');
+    await user.click(within(offer).getByTestId('withdraw-all-offer-button'));
+    const confirm = await within(offer).findByTestId('withdraw-confirm');
+    expect((await within(confirm).findByTestId('withdraw-effect')).textContent).toContain(
+      WITHDRAW_ALL_INTRO,
+    );
+    const button = within(confirm).getByTestId<HTMLButtonElement>('withdraw-confirm-button');
+    await user.click(button);
+    // 412: an amendment recorded meanwhile is never withdrawn unseen; the dry run runs again,
+    // and its effect stands right above (no list of amendments does at every place)
+    expect((await within(confirm).findByTestId('withdraw-stale')).textContent).toContain(
+      'Es ist jetzt r4. Prüf die Wirkung oben noch einmal; nichts zurückgenommen.',
+    );
+    await waitFor(() =>
+      expect(withdrawAllPosts(calls).map((c) => c.search)).toEqual([
+        '?dryRun=true',
+        '?dryRun=false',
+        '?dryRun=true',
+      ]),
+    );
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    expect(await findToast('Alle Ergänzungen zurückgenommen')).toBeDefined();
+    expect(withdrawAllPosts(calls).map((c) => c.headers['if-match'])).toEqual([
+      undefined,
+      '"r3"',
+      undefined,
+      '"r4"',
+    ]);
+    // the one amendment's confirmation closes with it, the focus moves to the heading
+    await waitFor(() => expect(within(item!).queryByTestId('withdraw-confirm')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe('model-amend'));
+  });
+
+  it('offers it where one’s withdrawal is refused reading the file for the others, and says why', async () => {
+    for (const [reason, offered] of [
+      ['too-complex', true],
+      ['too-many-elements', true],
+      // later, or less at once: withdrawing the amendments does not end these
+      ['server-busy', false],
+      ['budget-exhausted', false],
+    ] as const) {
+      const { user } = setup('/projects/demo/models/a/order?element=Call_1', {
+        routes: {
+          ...routes({ n: 0 }),
+          [`POST ${PROJECT}/amendments/mam_01LIVE/withdrawal`]: () =>
+            parseRefusal(reason, 'read-stored'),
+          [`POST ${M}/amendments/withdrawal`]: withdrawAllRoute({ head: 3 }),
+        },
+      });
+      const section = await screen.findByTestId('amend-section');
+      const [item] = await within(section).findAllByTestId('amend-history-item');
+      await user.click(within(item!).getByTestId('amend-withdraw'));
+      const alert = (await within(item!).findByText('Nicht geprüft', {}, { timeout: 4_000 }))
+        .parentElement!;
+      if (offered) {
+        await within(item!).findByTestId('withdraw-all-offer-button');
+        // the step's sentence names a corrected import; here withdrawing all ends it too
+        expect(alert.textContent, reason).toContain(
+          ' Oder nimm alle Ergänzungen dieses Modells mit „Alle Ergänzungen dieses Modells zurücknehmen“ auf einmal zurück; dafür muss analyzr die Datei nicht lesen.',
+        );
+      } else {
+        expect(within(item!).queryByTestId('withdraw-all-offer'), reason).toBeNull();
+        expect(alert.textContent, reason).not.toContain('Alle Ergänzungen dieses Modells');
+      }
+      cleanup();
+    }
   });
 
   it('shows the badge naming the uploaded revision and downloads the original', async () => {

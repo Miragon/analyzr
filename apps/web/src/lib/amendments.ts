@@ -39,7 +39,14 @@ import { useNavigate } from '@tanstack/react-router';
 import { CLAIMED_WARNING, possibleRelationsText, useSecondClick } from './agent-cost';
 import { requestAgentStart } from './agent-start-request';
 import { useAgentState } from './agent-state';
-import { ApiError, api, errorMessage, unwrap, unwrapWithResponse } from './api';
+import {
+  ApiError,
+  api,
+  errorMessage,
+  errorOffersWithdrawAll,
+  unwrap,
+  unwrapWithResponse,
+} from './api';
 import { downloadBlob } from './download';
 import { keys } from './queries';
 import { toast } from './toast';
@@ -391,7 +398,12 @@ export type AmendCheck =
   | { phase: 'refused'; items: AmendModelItemResult[] }
   /** 412 `revision-conflict`: the model changed since the form was read. */
   | { phase: 'conflict'; headRev: number | null }
-  | { phase: 'error'; message: string };
+  | {
+      phase: 'error';
+      message: string;
+      /** Withdrawing every amendment of the model ends the refusal (`offersWithdrawAll`). */
+      withdrawAll?: true;
+    };
 
 const precondition = (rev: number) => ({ 'if-match': `"r${rev}"` });
 
@@ -422,7 +434,11 @@ export function checkOfAmendError(error: unknown): AmendCheck {
   if (isNotFound(error)) {
     return { phase: 'error', message: 'Das Modell gibt es nicht mehr (gelöscht).' };
   }
-  return { phase: 'error', message: errorMessage(error) };
+  return {
+    phase: 'error',
+    message: errorMessage(error),
+    ...(errorOffersWithdrawAll(error) ? { withdrawAll: true as const } : {}),
+  };
 }
 
 /** What a dry run's answer means for the form. */
@@ -659,6 +675,30 @@ export function conflictHeadRev(error: unknown): number | null | undefined {
   if (!(error instanceof ApiError) || error.status !== 412) return undefined;
   const headRev = (error.problem as Record<string, unknown>)['headRev'];
   return typeof headRev === 'number' ? headRev : null;
+}
+
+/**
+ * What withdrawing every amendment of a model does, said before its effect
+ * („Alle Ergänzungen dieses Modells zurücknehmen“, at an open question and
+ * next to a refusal it ends).
+ */
+export function withdrawAllIntro(modelKey: string): string {
+  return `Nimmt jede Ergänzung von „${modelKey}“ zurück: Das Modell entspricht danach wieder der Datei aus dem Quellsystem, und die Fragen, die die Ergänzungen beantwortet haben, kommen zurück.`;
+}
+
+/** The toast after withdrawing every amendment of a model. */
+export function withdrawnAllToast(
+  result: WithdrawAmendmentsResult,
+  modelKey: string,
+): { tone: 'success' | 'info'; title: string; description: string } {
+  if (result.result === 'unchanged') return withdrawnToast(result);
+  return {
+    tone: 'success',
+    title: 'Alle Ergänzungen zurückgenommen',
+    description: result.revision
+      ? `„${modelKey}“ ist jetzt r${result.revision.rev}, wieder so, wie das Quellsystem es geliefert hat.`
+      : `Die Ergänzungen von „${modelKey}“ sind zurückgenommen.`,
+  };
 }
 
 /** The toast after a withdrawal. */
