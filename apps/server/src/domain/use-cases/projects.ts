@@ -1,6 +1,7 @@
 import {
   MAX_ATTEMPTS,
   newId,
+  type CandidatePassState,
   type CreateProjectBody,
   type PageQuery,
   type Project,
@@ -22,11 +23,8 @@ import { effectiveScopes, policy } from '../policy.ts';
 import type { ModelTaskDetail, RelationRecord, Tx } from '../ports.ts';
 import { toProject } from '../views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
-import {
-  CandidateCache,
-  loadOpenQuestionInput,
-  type LoadedOpenQuestionInput,
-} from './open-questions.ts';
+import { withPasses } from './head-passes.ts';
+import { loadOpenQuestionInput, type LoadedOpenQuestionInput } from './open-questions.ts';
 
 /**
  * An item waiting for a human decision, the rule of the project tabs'
@@ -58,8 +56,9 @@ const isModelTask = (t: { subjectKind: string }): t is ModelTaskDetail => t.subj
  * `claim_analysis` takes at `now` (`TaskRepo.claim`): the queued ones and the
  * claimed ones whose lease ran out with attempts left. A claim with a live
  * lease holds its pairs and its model counts not. {@link pairsToJudge} over
- * the claimable models' own candidates (`ownCandidates`, from the read
- * model's candidate pass: nothing generated, no second cache lookup), the
+ * the claimable models' own candidates their claims name (`ownCandidates`,
+ * from the read model's candidate pass within each claim's pair bound,
+ * „Kappen, Rest als Befund“: nothing generated, no second cache lookup), the
  * relations and current judgements the read model read, and the pairs live
  * claims hold for them ({@link heldPairs}, `planClaim`'s rule 1: a claim
  * saw a model as it is now when the model's head is not newer than the
@@ -119,11 +118,25 @@ async function countPairsToJudge(
   });
   const pairs = pairsToJudge({
     models: next,
-    candidatesOf: (modelKey) => input.ownCandidates.get(modelKey) ?? [],
+    namedOf: input.named,
     relations: input.relations,
     judged: held.size === 0 ? input.judged : new Set([...input.judged, ...held]),
   });
   return { pairs: pairs.size, validUntil };
+}
+
+/** `ProjectSummary.candidates`: the head's candidate pass, as the read model read it. */
+export function passState(pass: LoadedOpenQuestionInput['pass']): CandidatePassState {
+  if (!pass.ok) return { state: 'unavailable', reason: pass.reason };
+  const { partnersPerEndpoint, byModel } = pass.bounds;
+  if (byModel.size === 0) return { state: 'complete', partnersPerEndpoint };
+  let endpoints = 0;
+  let partners = 0;
+  for (const left of byModel.values()) {
+    endpoints += left.endpoints;
+    partners += left.partners;
+  }
+  return { state: 'bounded', partnersPerEndpoint, endpoints, models: byModel.size, partners };
 }
 
 /** Projects whose summary a use-case instance keeps (least recently used first out). */
@@ -139,8 +152,8 @@ const SUMMARY_MEMO_PROJECTS = 256;
  * holds until the earliest of them runs out ({@link NextRun}), and a hit is
  * exact. An unchanged project then costs the policy and the project read;
  * the projects list builds a project's read model once per change, not once
- * per visit, so its rows no longer push the candidates of the project in
- * work out of {@link CandidateCache}.
+ * per visit. A summary without its candidate pass because the server was
+ * busy (`server-busy`) is not kept: the next read tries again.
  */
 class SummaryMemo {
   private readonly entries = new Map<
@@ -172,11 +185,7 @@ class SummaryMemo {
   }
 }
 
-/**
- * @param candidates the whole-project candidates, memoized; shared with the
- *   open questions' use cases, so the summary and the list pay them once
- */
-export function projectUseCases(deps: UseCaseDeps, candidates = new CandidateCache()) {
+export function projectUseCases(deps: UseCaseDeps) {
   const summaries = new SummaryMemo();
   /** The memo key of a project state: its `lastSeq` and both procedures (tests play releases). */
   const summaryKey = (lastSeq: number): string => {
@@ -262,13 +271,14 @@ export function projectUseCases(deps: UseCaseDeps, candidates = new CandidateCac
      * @throws {DomainError} policy errors (`not-found` for an unknown or foreign project)
      */
     async getProjectSummary(actor: Actor, projectRef: string): Promise<ProjectSummary> {
-      return deps.store.read(async (tx) => {
+      const read = (fn: (tx: Tx) => Promise<ProjectSummary>) => deps.store.read(fn);
+      return withPasses(deps, read, async (tx, passes) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const now = deps.clock.now();
         const key = summaryKey(project.lastSeq);
         const memoized = summaries.get(project.id, key, now);
         if (memoized) return memoized;
-        const input = await loadOpenQuestionInput(tx, deps, project.id, candidates);
+        const input = await loadOpenQuestionInput(tx, deps, project.id, passes);
         const { items } = buildOpenQuestions(input);
         const next = await countPairsToJudge(tx, project.id, input, now);
         const [latest] = await tx.events.list(project.id, {
@@ -281,8 +291,11 @@ export function projectUseCases(deps: UseCaseDeps, candidates = new CandidateCac
           openPlacements: input.chain?.placements.filter(waitsForDecision).length ?? 0,
           ask: groupTotals(filterOpenQuestions(items, { state: 'open' })).ask,
           pairsToJudge: next.pairs,
+          candidates: passState(input.pass),
         };
-        summaries.set(project.id, key, summary, next.validUntil);
+        if (input.pass.ok || input.pass.reason !== 'server-busy') {
+          summaries.set(project.id, key, summary, next.validUntil);
+        }
         return summary;
       });
     },

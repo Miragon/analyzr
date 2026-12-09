@@ -38,9 +38,13 @@ const nonEmpty = (text: string | null | undefined): text is string =>
  * The finding kinds that raise a question. `name-fan-out` (owner decision
  * 35) raises none: it names a message, signal or call target so many ends
  * share that the rule tier proposes none of its pairs, a question about the
- * models rather than one for the customer; „Befunde“ lists it.
+ * models rather than one for the customer; „Befunde“ lists it. Nor does
+ * `claim-bound` (owner decision 36, „Kappen, Rest als Befund“): it names
+ * pairs a claim leaves out, likewise a question about the models; „Befunde“
+ * lists it (the read model's input never carries it: it is computed where
+ * findings are listed).
  */
-type QuestionFindingKind = Exclude<FindingKind, 'name-fan-out'>;
+type QuestionFindingKind = Exclude<FindingKind, 'name-fan-out' | 'claim-bound'>;
 
 const FINDING_KINDS: Readonly<Record<QuestionFindingKind, OpenQuestionKind>> = {
   'unresolved-call': 'call-target-unknown',
@@ -57,12 +61,13 @@ const FINDING_KINDS: Readonly<Record<QuestionFindingKind, OpenQuestionKind>> = {
  * facts), so a change elsewhere in the model keeps the id. The question is
  * short and names the element; the reason is the read model's own plain
  * German (UX2a), never the finding's `detail`, which is part of the claim
- * input and speaks of `calledElement` and refs. A `name-fan-out` finding
- * asks nothing here ({@link QuestionFindingKind}).
+ * input and speaks of `calledElement` and refs. A `name-fan-out` or
+ * `claim-bound` finding asks nothing here ({@link QuestionFindingKind}).
  */
 export function findingQuestions(ix: OpenQuestionIndex): Draft[] {
   const asking = ix.input.findings.filter(
-    (f): f is typeof f & { kind: QuestionFindingKind } => f.kind !== 'name-fan-out',
+    (f): f is typeof f & { kind: QuestionFindingKind } =>
+      f.kind !== 'name-fan-out' && f.kind !== 'claim-bound',
   );
   return asking.map((f): Draft => {
     const models = sorted(f.refs.map((r) => ix.modelOf(r)));

@@ -1,3 +1,4 @@
+import type { CandidatePassState } from '@analyzr/client';
 import { Link } from '@tanstack/react-router';
 import { ArrowRightIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -5,7 +6,7 @@ import type { ReactNode } from 'react';
 import { AgentStart, RetryAgent } from '@/components/agent-start';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { pairsToJudgeText } from '@/lib/agent-cost';
+import { candidatesNote, pairsToJudgeText } from '@/lib/agent-cost';
 import { useAgentState } from '@/lib/agent-state';
 import { modelCount, type NextLine, type NextPrimary, type NextStep } from '@/lib/next-step';
 
@@ -23,6 +24,7 @@ export function NextStepBlock({
   canReview,
   canWrite,
   hasChain,
+  candidates,
   aside,
 }: {
   project: string;
@@ -31,6 +33,11 @@ export function NextStepBlock({
   /** „Nochmal versuchen“ (permission `write`). */
   canWrite: boolean;
   hasChain: boolean;
+  /**
+   * The summary's candidate pass (`ProjectSummary.candidates`, owner decision
+   * 36), named beside the pairs to judge when it is not complete.
+   */
+  candidates?: CandidatePassState;
   /** At the block's right: the export hub. */
   aside?: ReactNode;
 }) {
@@ -70,6 +77,7 @@ export function NextStepBlock({
             primary={step.primary}
             canReview={canReview}
             hasChain={hasChain}
+            candidates={candidates}
           />
         ) : status ? null : (
           <p data-testid="next-step-done">Alles geprüft.</p>
@@ -84,6 +92,7 @@ export function NextStepBlock({
                   hasChain={hasChain}
                   canWrite={canWrite}
                   canReview={canReview}
+                  candidates={candidates}
                 />
               </li>
             ))}
@@ -129,16 +138,25 @@ function Primary({
   primary,
   canReview,
   hasChain,
+  candidates,
 }: {
   project: string;
   primary: NextPrimary;
   canReview: boolean;
   hasChain: boolean;
+  candidates: CandidatePassState | undefined;
 }) {
   switch (primary.kind) {
     case 'connect-agent':
     case 'start-agent':
-      return <AgentPrimary project={project} hasChain={hasChain} pairs={primary.pairs} />;
+      return (
+        <AgentPrimary
+          project={project}
+          hasChain={hasChain}
+          pairs={primary.pairs}
+          candidates={candidates}
+        />
+      );
     case 'retry':
       return (
         <RetryAgent
@@ -182,20 +200,23 @@ function Primary({
 /**
  * „Agent starten“ (or „Agent verbinden“) with the size of the agents' next
  * run beside it as plain text, „etwa 7.300 mögliche Relationen“ (M6 S2b
- * follow-up step 3b; no control). Only with the button, which shows once the
- * owner's tokens are known.
+ * follow-up step 3b; no control), and the candidate pass's note when it is
+ * not complete, its hint as the title (owner decision 36). Only with the
+ * button, which shows once the owner's tokens are known.
  */
 function AgentPrimary({
   project,
   hasChain,
   pairs,
+  candidates,
 }: {
   project: string;
   hasChain: boolean;
   pairs: number;
+  candidates: CandidatePassState | undefined;
 }) {
   const state = useAgentState(project);
-  const text = pairsToJudgeText(pairs);
+  const text = pairsToJudgeText(pairs, candidates);
   const button = (
     <AgentStart project={project} hasChain={hasChain} size="lg" testId="next-step-primary" />
   );
@@ -203,7 +224,11 @@ function AgentPrimary({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {button}
-      <span className="text-sm text-muted-foreground" data-testid="next-step-pairs">
+      <span
+        className="text-sm text-muted-foreground"
+        data-testid="next-step-pairs"
+        title={candidatesNote(candidates)?.hint}
+      >
         {text}
       </span>
     </div>
@@ -218,6 +243,7 @@ function Line({
   hasChain,
   canWrite,
   canReview,
+  candidates,
 }: {
   project: string;
   line: NextLine;
@@ -225,17 +251,18 @@ function Line({
   canWrite: boolean;
   /** „Gesammelt annehmen“ (permission `review`); viewers get the text. */
   canReview: boolean;
+  candidates: CandidatePassState | undefined;
 }) {
   switch (line.kind) {
     case 'working':
       return <>Agent arbeitet – {modelCount(line.count)} offen</>;
     case 'waiting': {
-      const pairs = pairsToJudgeText(line.pairs);
+      const pairs = pairsToJudgeText(line.pairs, candidates);
       return (
-        <>
+        <span title={candidatesNote(candidates)?.hint}>
           {line.count === 1 ? '1 Modell wartet' : `${line.count} Modelle warten`} auf den Agenten
           {pairs ? ` · ${pairs}` : ''}
-        </>
+        </span>
       );
     }
     case 'failed':

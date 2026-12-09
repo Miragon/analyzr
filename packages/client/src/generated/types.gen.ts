@@ -312,6 +312,7 @@ export type ProblemCode =
   | 'wrong-task-kind'
   | 'payload-too-large'
   | 'unsupported-media-type'
+  | 'server-busy'
   | 'internal'
   | 'not-implemented';
 
@@ -397,7 +398,33 @@ export type ProjectSummary = {
   openPlacements: number;
   ask: number;
   pairsToJudge: number;
+  candidates?: CandidatePassState;
 };
+
+/**
+ * The candidate pass of a landscape: complete, bounded (how much the partner bound left unranked) or unavailable (why).
+ */
+export type CandidatePassState =
+  | {
+      state: 'complete';
+      partnersPerEndpoint: number;
+    }
+  | {
+      state: 'bounded';
+      partnersPerEndpoint: number;
+      endpoints: number;
+      models: number;
+      partners: number;
+    }
+  | {
+      state: 'unavailable';
+      reason: CandidatesUnavailable;
+    };
+
+/**
+ * Why a landscape has no candidate pass.
+ */
+export type CandidatesUnavailable = 'too-complex' | 'server-busy';
 
 /**
  * A page of Model items.
@@ -670,7 +697,8 @@ export type FindingKind =
   | 'duplicate-process-id'
   | 'dangling-throw'
   | 'unmatched-catch'
-  | 'name-fan-out';
+  | 'name-fan-out'
+  | 'claim-bound';
 
 /**
  * The relations tasks the write would queue and cancel, and the pairs agents judge around the queued models.
@@ -695,7 +723,7 @@ export type ImpactRelationsTasks = {
    */
   claimed: number;
   /**
-   * Typed pairs around the queued models that agents judge after the write (assigned candidates and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway.
+   * Typed pairs around the queued models that agents judge after the write (assigned candidates within each claim’s pair bounds, CLAIM_PAIRS and CLAIM_PAIR_BYTES, and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway.
    */
   pairs: number;
   /**
@@ -705,6 +733,10 @@ export type ImpactRelationsTasks = {
     count: number;
     items: Array<ImpactRelation>;
   };
+  /**
+   * Why the candidate pass of the landscape after the write is unavailable (owner decision 36): then `pairs` and `rejudged` count the relations’ pairs only. Left out when the pass is there or no task is queued.
+   */
+  candidatesUnavailable?: 'too-complex' | 'server-busy';
 };
 
 /**
@@ -1252,6 +1284,7 @@ export type AmendmentCost = {
   factsChange: boolean;
   pairsToRejudge: number;
   taskClaimed: boolean;
+  candidatesUnavailable?: CandidatesUnavailable;
 };
 
 /**
@@ -1307,6 +1340,7 @@ export type Landscape = {
   models: Array<LandscapeModel>;
   relations: Array<Relation>;
   findings: Array<Finding>;
+  claimBoundUnavailable?: ClaimBoundUnavailable;
 };
 
 /**
@@ -1418,6 +1452,11 @@ export type RelationNoLink = {
 export type NoLinkId = string;
 
 /**
+ * Why the findings claim-bound are missing.
+ */
+export type ClaimBoundUnavailable = 'server-busy';
+
+/**
  * A page of Relation items.
  */
 export type RelationPage = {
@@ -1430,6 +1469,7 @@ export type RelationPage = {
  */
 export type FindingList = {
   items: Array<Finding>;
+  claimBoundUnavailable?: ClaimBoundUnavailable;
 };
 
 /**
@@ -1464,6 +1504,7 @@ export type OpenQuestionPage = {
   askByModel: {
     [key: string]: number;
   };
+  candidatesUnavailable?: CandidatesUnavailable;
 };
 
 /**
@@ -2732,10 +2773,11 @@ export type PlacementAssertionList = {
 };
 
 /**
- * Claimed tasks; empty when nothing is queued.
+ * Claimed tasks; empty when nothing is queued. `deferred` names projects whose relations tasks stayed queued because their candidates are not at hand yet.
  */
 export type ClaimResult = {
   items: Array<ClaimedAnalysis>;
+  deferred?: Array<DeferredClaim>;
 };
 
 /**
@@ -2796,6 +2838,7 @@ export type ClaimInput = {
   judged?: Array<ClaimJudged>;
   skip?: Array<ClaimSkip>;
   findings?: Array<Finding>;
+  bounds?: ClaimBounds;
 };
 
 /**
@@ -2916,6 +2959,15 @@ export type ClaimSkip = {
   to: Ref;
   model: ModelKey;
   reason: 'claimed' | 'queued';
+};
+
+/**
+ * What bounds left out of a claim input.
+ */
+export type ClaimBounds = {
+  candidates?: CandidatePassState;
+  compatibleOmitted?: number;
+  pairsOmitted?: number;
 };
 
 /**
@@ -3061,6 +3113,16 @@ export type ClaimPlacementDecision = {
   label?: string;
   at: Timestamp;
   notes?: Array<ClaimPlacementNote>;
+};
+
+/**
+ * A project whose relations tasks stayed queued because its candidates are not at hand yet; claim again in a minute.
+ */
+export type DeferredClaim = {
+  projectId: ProjectId;
+  projectKey: ProjectKey;
+  tasks: number;
+  reason: 'server-busy';
 };
 
 /**
@@ -4813,6 +4875,10 @@ export type AmendModelErrors = {
    * Problem: `precondition-required`
    */
   428: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type AmendModelError = AmendModelErrors[keyof AmendModelErrors];
@@ -5512,6 +5578,10 @@ export type AnswerOpenQuestionErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type AnswerOpenQuestionError = AnswerOpenQuestionErrors[keyof AnswerOpenQuestionErrors];
@@ -5565,6 +5635,10 @@ export type AnswerOpenQuestionsErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type AnswerOpenQuestionsError = AnswerOpenQuestionsErrors[keyof AnswerOpenQuestionsErrors];
@@ -5616,6 +5690,10 @@ export type ActOnOpenQuestionErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type ActOnOpenQuestionError = ActOnOpenQuestionErrors[keyof ActOnOpenQuestionErrors];
@@ -5671,6 +5749,10 @@ export type WithdrawOpenQuestionAnswerErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type WithdrawOpenQuestionAnswerError =

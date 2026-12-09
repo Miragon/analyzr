@@ -19,7 +19,20 @@ import { Ref } from './refs.ts';
  *   it once, with the number of senders and receivers (callers and
  *   processes); refs are every end that has a partner by that name (a claim
  *   input shows only the model's own). A human decides which pairs belong
- *   together.
+ *   together;
+ * - `claim-bound` (owner decision 36, „Kappen, Rest als Befund“): a model
+ *   with more pairs to judge than a claim names (`CLAIM_PAIRS`,
+ *   `CLAIM_PAIR_BYTES`): its claim leaves out the model's assigned relations
+ *   and candidates of basis `rule`, `key` and `lexical` beyond the bound
+ *   (the relations count first, blind review 14), one finding per model,
+ *   its refs the model's endpoints with such pairs, its German detail the
+ *   pairs named and left out. Not stored by the rule tier: computed on read
+ *   from the head's candidate pass and the relations (with a pass too
+ *   complex from the relations alone, as the claim then names them; none
+ *   while the server is too busy for the pass). Unlike the other kinds, a claim input lists at most
+ *   {@link MAX_FINDING_REFS} of its refs and counts them all in `refCount`
+ *   (blind review 12: a model of 24,800 endpoints gave a finding of 24,800
+ *   refs). A human decides which of the pairs belong together.
  */
 export const FindingKind = z
   .enum([
@@ -29,6 +42,7 @@ export const FindingKind = z
     'dangling-throw',
     'unmatched-catch',
     'name-fan-out',
+    'claim-bound',
   ])
   .meta({ id: 'FindingKind', description: 'Kind of a deterministic finding.' });
 export type FindingKind = z.infer<typeof FindingKind>;
@@ -52,7 +66,9 @@ export type FindingKind = z.infer<typeof FindingKind>;
  * decision of 2026-12-09: the model view marks every end of a finding in
  * its model). The stored finding keeps every ref, and a claim input lists
  * every ref of its model (of a `name-fan-out` only the model's own, as many
- * as the model has).
+ * as the model has) except of its `claim-bound`, of which it lists the first
+ * {@link MAX_FINDING_REFS} and counts all in `refCount` (owner decision 36,
+ * blind review 12).
  */
 export const MAX_FINDING_REFS = 100;
 
@@ -61,10 +77,11 @@ export const Finding = z
     kind: FindingKind,
     /**
      * Affected elements, sorted; one finding per call, per duplicated process id, per throw or
-     * catch, per name with too many pairs (`name-fan-out`: every end of its pairs). An answer
-     * lists at most {@link MAX_FINDING_REFS}, the first in this order (in an answer about some
-     * models, theirs first), and counts all in `refCount`; `GET …/findings?modelKey=` lists
-     * every ref of that model and the others' up to that bound
+     * catch, per name with too many pairs (`name-fan-out`: every end of its pairs), per model
+     * with pairs beyond a claim's bound (`claim-bound`: its endpoints with such pairs). An
+     * answer lists at most {@link MAX_FINDING_REFS}, the first in this order (in an answer about
+     * some models, theirs first), and counts all in `refCount`; `GET …/findings?modelKey=`
+     * lists every ref of that model and the others' up to that bound
      * ({@link capFindingRefsForModel}).
      */
     refs: z.array(Ref).min(1),
@@ -151,3 +168,15 @@ function theirsFirst(refs: readonly Ref[], models: ReadonlySet<string>): Ref[] {
   }
   return [...theirs, ...others].slice(0, MAX_FINDING_REFS);
 }
+
+/**
+ * Where a list of findings misses the findings `claim-bound` (owner decision
+ * 36, blind review 14): the server was too busy for the head's candidate
+ * pass, so whether claims leave pairs out could not be computed. Such an
+ * answer carries no `ETag` and `Cache-Control: no-store`; load it again later.
+ */
+export const ClaimBoundUnavailable = z.literal('server-busy').meta({
+  id: 'ClaimBoundUnavailable',
+  description: 'Why the findings claim-bound are missing.',
+});
+export type ClaimBoundUnavailable = z.infer<typeof ClaimBoundUnavailable>;

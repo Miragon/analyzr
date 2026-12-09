@@ -86,6 +86,31 @@ describe('createPairAssessor', () => {
     });
   });
 
+  it('rates a pair on the whole texts: a word shared after the first 64 code units counts', () => {
+    // The candidates' text forms keep 12 words of 64 code units; „Rechnung“ stands after both.
+    const sender =
+      'Kundenauftrag aus dem Webshop wurde vollständig erfasst und an das Lager übergeben, Rechnung';
+    const receiver =
+      'Eingang im zentralen Buchhaltungssystem nach erfolgter Plausibilitätsprüfung, Rechnung';
+    const facts = project(
+      model('a/send', {
+        processes: [{ id: 'PA' }],
+        facts: [msgThrow('S', null, { label: sender })],
+      }),
+      model('b/recv', {
+        processes: [{ id: 'PB' }],
+        facts: [msgCatch('R', null, { label: receiver })],
+      }),
+    );
+    const verdict = createPairAssessor(facts)({
+      type: 'message',
+      from: 'a/send#S',
+      to: 'b/recv#R',
+    });
+    expect(verdict).toMatchObject({ ok: true, tier: 'lexical' });
+    if (verdict.ok) expect(verdict.signals.jaccard).toBeGreaterThan(0);
+  });
+
   it('computes the tier: key for identical names and rule pairs, lexical, else semantic', () => {
     const key = assess({
       type: 'message',

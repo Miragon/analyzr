@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 
+import { CandidatesUnavailable } from '../candidates.ts';
 import { FactKind } from '../facts.ts';
 import { Finding } from '../findings.ts';
 import { ModelAmendmentId, ModelId, RelationId, RevisionId } from '../ids.ts';
@@ -438,6 +439,12 @@ export const AmendmentCost = z
     factsChange: z.boolean(),
     pairsToRejudge: z.number().int().min(0),
     taskClaimed: z.boolean(),
+    /**
+     * Why the new head's candidate pass is unavailable (owner decision 36):
+     * then `pairsToRejudge` counts the relations' pairs only. Left out when
+     * the pass is there.
+     */
+    candidatesUnavailable: CandidatesUnavailable.optional(),
   })
   .meta({ id: 'AmendmentCost', description: 'The cost of a new head.' });
 export type AmendmentCost = z.infer<typeof AmendmentCost>;

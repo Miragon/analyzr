@@ -286,8 +286,9 @@ const comparePairs = (a: TypedPair, b: TypedPair) =>
  * @param settled pair keys of relations a decision settles
  * @param partners open tasks of other models by model key
  * @param partnerCandidates pair keys a partner's claim would assign: the
- *   assigned candidates of `generateCandidates(facts, partner)` and the
- *   assigned relations touching the partner
+ *   assigned candidates of `generateCandidates(facts, partner)` within the
+ *   partner's pair bound (`claimPairs`) and the assigned relations touching
+ *   the partner
  */
 export function planClaim(src: {
   modelKey: string;
@@ -384,52 +385,48 @@ export type RelationState = Pick<
 
 /**
  * The typed pairs agents judge around `models` (the dry runs' cost, S2b
- * follow-up), as one set: per model its candidates of an assigned basis
- * ({@link isAssigned}) and its assigned relations
- * ({@link isAssignedRelation}), without a current agent judgement (`judged`)
- * or a settling decision ({@link settles}), what {@link planClaim} assigns
- * before its partner rules. Those rules only decide which claim judges a
- * pair, so among the claims of `models` the union stays; but they may give
- * a pair to an open task of a model outside `models` (a claimed one that
- * holds it, a queued one whose key sorts first), so this is an upper bound
- * of what the claims of `models` are assigned, and while such tasks wait it
- * counts pairs they would judge anyway. Telling them apart needs every such
- * partner's candidates, too slow for a preview. With every claimable task's
- * model in `models` and the pairs live claims hold for them in `judged`
+ * follow-up), as one set: per model the pairs its claim names (`namedOf`:
+ * its assigned relations, {@link isAssignedRelation}, and candidates of an
+ * assigned basis, {@link isAssigned}, within its pair bound), without a
+ * current agent judgement (`judged`) or a settling decision
+ * ({@link settles}), what {@link planClaim} assigns before its partner
+ * rules. Those rules only decide which claim judges a pair, so among the
+ * claims of `models` the union stays; but they may give a pair to an open
+ * task of a model outside `models` (a claimed one that holds it, a queued
+ * one whose key sorts first), so this is an upper bound of what the claims
+ * of `models` are assigned, and while such tasks wait it counts pairs they
+ * would judge anyway. Telling them apart needs every such partner's
+ * candidates, too slow for a preview. With every claimable task's model in
+ * `models` and the pairs live claims hold for them in `judged`
  * ({@link heldPairs}), it is exactly the union of their claims (the
  * summary's pairs to judge, M6 S2b follow-up step 3b).
  *
+ * @param namedOf the pairs a model's claim names (`claimPairs`' `named`,
+ *   owner decision 36, „Kappen, Rest als Befund“, over `relations`): a pair
+ *   beyond its bound is no pair to judge unless its partner's claim names it
+ *   (blind review 14: a relation too)
  * @param relations every relation as it will be when the claims run (after
- *   the write's recompute)
+ *   the write's recompute): those a decision settles
  * @param judged pair keys with a current agent judgement then
  */
 export function pairsToJudge(src: {
   models: Iterable<string>;
-  candidatesOf: (modelKey: string) => readonly Candidate[];
+  namedOf: (modelKey: string) => readonly TypedPair[];
   relations: Iterable<RelationState>;
   judged: ReadonlySet<string>;
 }): Map<string, TypedPair> {
-  const models = new Set(src.models);
-  const out = new Map<string, TypedPair>();
   const settled = new Set<string>();
-  const assigned: TypedPair[] = [];
   for (const r of src.relations) {
-    if (r.type === 'manual') continue;
-    const pair = { type: r.type, from: r.fromRef, to: r.toRef };
-    if (settles(r)) settled.add(pairKey(pair));
-    else if (isAssignedRelation(r)) assigned.push(pair);
-  }
-  const add = (pair: TypedPair) => {
-    const key = pairKey(pair);
-    if (!src.judged.has(key) && !settled.has(key)) out.set(key, pair);
-  };
-  for (const modelKey of [...models].sort(compareStrings)) {
-    for (const c of src.candidatesOf(modelKey)) {
-      if (isAssigned(c)) add({ type: c.type, from: c.from, to: c.to });
+    if (r.type !== 'manual' && settles(r)) {
+      settled.add(pairKey({ type: r.type, from: r.fromRef, to: r.toRef }));
     }
   }
-  for (const pair of assigned) {
-    if (models.has(modelOf(pair.from)) || models.has(modelOf(pair.to))) add(pair);
+  const out = new Map<string, TypedPair>();
+  for (const modelKey of [...new Set(src.models)].sort(compareStrings)) {
+    for (const pair of src.namedOf(modelKey)) {
+      const key = pairKey(pair);
+      if (!src.judged.has(key) && !settled.has(key)) out.set(key, pair);
+    }
   }
   return out;
 }

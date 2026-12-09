@@ -38,7 +38,7 @@ import { ToneBadge } from '@/components/badges';
 import { CopyButton } from '@/components/copy-button';
 import { TechnicalDetails } from '@/components/error-text';
 import { toast } from '@/lib/toast';
-import { claimedImportWarning, useSecondClick } from '@/lib/agent-cost';
+import { candidatesNote, claimedImportWarning, useSecondClick } from '@/lib/agent-cost';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -408,11 +408,14 @@ function NextSteps({
   // (a failed fetch counts as fetched after mount too, with the data from before it); an older
   // server's summary without the field leaves `waitingText`'s default, no pairs.
   const next = useQuery({ ...projectSummaryQuery(project), enabled: fresh && waitingModels > 0 });
+  const fetched = next.isSuccess && next.isFetchedAfterMount;
   const waiting = waitingText(
     waitingModels,
     chain.data?.pipeline.task?.state === 'queued',
-    next.isSuccess && next.isFetchedAfterMount ? next.data.pairsToJudge : 0,
+    fetched ? next.data.pairsToJudge : 0,
+    fetched ? next.data.candidates : undefined,
   );
+  const candidates = fetched ? candidatesNote(next.data.candidates) : null;
   const ask = askNowText(summary.data?.totals.ask ?? 0);
   return (
     <section
@@ -450,7 +453,7 @@ function NextSteps({
               className="flex flex-wrap items-center gap-x-2 gap-y-1"
               data-testid="upload-next-agent"
             >
-              <span>{waiting}</span>
+              <span title={candidates?.hint}>{waiting}</span>
               <AgentStart project={project} hasChain={chain.data != null} size="sm" />
             </li>
           ) : null}

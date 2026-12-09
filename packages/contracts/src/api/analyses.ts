@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CandidateBasis } from '../candidates.ts';
+import { CandidateBasis, CandidatePassState } from '../candidates.ts';
 import { EventDef, FactKind, FactScope } from '../facts.ts';
 import { Finding } from '../findings.ts';
 import {
@@ -102,6 +102,39 @@ export const CLAIM_INPUT_FORMAT = 'analyzr-claim/1';
 export const CLAIM_REASON_CHARS = 120;
 /** `uncovered.pairs` of a submission result lists at most this many pairs. */
 export const MAX_UNCOVERED_PAIRS = 50;
+/**
+ * The bytes of a claim input its pairs to judge may take (owner decision 36,
+ * „Kappen, Rest als Befund“): of the model's assigned relations (not manual,
+ * not settled, both ends in the head) and its candidates of basis `rule`,
+ * `key` and `lexical`, the relations first (blind review 14: by their
+ * candidate's rank, those of no candidate by type, from and to), then the
+ * candidates in their order, a claim names at most as many as fit, counted
+ * as UTF-8 JSON with a separator each: the candidate tuple (a relation's own
+ * entry in `relations` counts not), and the partner endpoint and its process
+ * the first time a kept pair names them, and at most {@link CLAIM_PAIRS} of
+ * them. The pairs of each kind are shared out over the model's endpoints
+ * round by round (each endpoint of the model gets its next best, the
+ * endpoints of a round in the order of those pairs: score descending, then
+ * type, from and to; a pair within the model counts for its `from`), and the
+ * first pair that would exceed either bound ends it. The rest is left out of
+ * the claim (a relation of it is not listed unless judged) and of what
+ * agents are assigned, and one finding `claim-bound` per model names it for
+ * a human ({@link ClaimBounds} `pairsOmitted`). Bounded by the landscape
+ * version (the facts and the candidate pass) and the relations, so the
+ * claim, the summary's and the dry runs' pairs to judge read the same pairs. The largest claim on the eval corpus takes
+ * 82 KB in all. A claim's own facts and findings are not bounded (the
+ * owner's „So lassen“ of 2026-12-09).
+ */
+export const CLAIM_PAIR_BYTES = 400_000;
+/**
+ * The pairs to judge a claim names at most, besides {@link CLAIM_PAIR_BYTES}
+ * (the owner's „Zusätzlich ~500 Paare“ of 2026-12-09): as many as one
+ * submission can answer, {@link MAX_SUBMISSION_NO_LINKS} no-links (of them
+ * at most {@link MAX_SUBMISSION_RELATIONS} as relations instead). Counts the
+ * relations a claim assigns and the candidates of basis `rule`, `key` and
+ * `lexical` it names, the relations first (blind review 14).
+ */
+export const CLAIM_PAIRS = MAX_SUBMISSION_NO_LINKS;
 
 /** Structural caps of submission items; the documented limits above are checked per item. */
 const LOOSE_TEXT = 20_000;
@@ -375,6 +408,32 @@ export const ClaimSkip = z
 export type ClaimSkip = z.infer<typeof ClaimSkip>;
 
 /**
+ * What bounds left out of a claim input (owner decision 36): `candidates`,
+ * the landscape's candidate pass as the model's endpoints saw it (`bounded`:
+ * `endpoints` of the model were ranked against fewer partners than they are
+ * compatible with, `partners` partners in all; `unavailable`: why, and the
+ * input lists no candidates, so the assignment is the relations' pairs);
+ * `compatibleOmitted`, the `compatible` candidates left out beyond the
+ * input's 1,000 (shared out per endpoint of the model, the best of each
+ * first); `pairsOmitted`, the model's assigned relations and candidates of
+ * basis `rule`, `key` and `lexical` left out beyond {@link CLAIM_PAIRS} or
+ * {@link CLAIM_PAIR_BYTES} („Kappen, Rest als Befund“, the relations first):
+ * no candidate, no relation in `relations` (unless judged), no assignment,
+ * never `uncovered`; the partner model's claim may name the pair within its
+ * own bound; the finding `claim-bound` in `findings` names the
+ * model's endpoints with such pairs. Each member is left out when it left
+ * nothing out.
+ */
+export const ClaimBounds = z
+  .object({
+    candidates: CandidatePassState.optional(),
+    compatibleOmitted: z.number().int().min(1).optional(),
+    pairsOmitted: z.number().int().min(1).optional(),
+  })
+  .meta({ id: 'ClaimBounds', description: 'What bounds left out of a claim input.' });
+export type ClaimBounds = z.infer<typeof ClaimBounds>;
+
+/**
  * The input of a claimed `relations` task (CONCEPT §3), rendered compactly
  * (`analyzr-claim/1`; on the eval corpus at most 82 KB, mean 41–49 KB, measured
  * for every model of both scored landscapes by the server's
@@ -389,14 +448,17 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
  *   as `[type, from, to, basis, score]` tuples ({@link ClaimCandidate}),
  *   sorted by score; a pair in `judged` or `skip` is listed there instead,
  *   so the candidates are the pairs left to judge, the `compatible` search
- *   space and the pairs a decision settles;
+ *   space and the pairs a decision settles; those of basis `rule`, `key`
+ *   and `lexical` at most {@link CLAIM_PAIRS} and {@link CLAIM_PAIR_BYTES}
+ *   with their partners (`bounds.pairsOmitted` counts the rest);
  * - `partners`: every endpoint of another model that a candidate or
  *   relation names, keyed by ref ({@link ClaimEndpoint});
  * - `partnerProcesses`: the process of every partner endpoint, keyed by
  *   process ref ({@link ClaimPartnerProcess}); left out without partners;
  * - `relations`: the non-obsolete relations touching the model, with their
  *   human decision (reasons, hold notes, questions) and notes
- *   ({@link ClaimRelation});
+ *   ({@link ClaimRelation}), but an assigned one its pair bound leaves out
+ *   and nobody judged (`bounds.pairsOmitted`);
  * - `judged`: every current agent judgement (live pipeline proposal or
  *   no-link whose basis equals both models' heads and the procedure claims
  *   name) on a pair touching the model, any origin and principal, the
@@ -412,12 +474,16 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
  *   `compatible` candidates are nobody's assignment but the search space
  *   for missing partners;
  * - `findings`: the project's deterministic findings (as `GET …/findings`
- *   lists them) with at least one ref in the model, sorted by kind and
- *   refs; a `name-fan-out` with the model's own refs only, its detail
- *   counting every end (owner decision 35); left out when there are none.
+ *   lists them, `claim-bound` included) with at least one ref in the model,
+ *   sorted by kind and refs; a `name-fan-out` with the model's own refs
+ *   only, its detail counting every end (owner decision 35); left out when
+ *   there are none.
  *
- * `partnerProcesses`, `judged`, `skip` and `findings` came later in
- * `analyzr-claim/1`, so they are optional. The XML comes only through
+ * - `bounds`: what bounds left out ({@link ClaimBounds}); left out when
+ *   nothing was.
+ *
+ * `partnerProcesses`, `judged`, `skip`, `findings` and `bounds` came later
+ * in `analyzr-claim/1`, so they are optional. The XML comes only through
  * `get_model_xml`.
  */
 export const ClaimInput = z
@@ -449,6 +515,8 @@ export const ClaimInput = z
     skip: z.array(ClaimSkip).optional(),
     /** Findings of the project with a ref in the model (unresolved or dynamic calls, dangling throws, …). */
     findings: z.array(Finding).optional(),
+    /** What bounds left out of this input (owner decision 36); left out when nothing was. */
+    bounds: ClaimBounds.optional(),
   })
   .meta({ id: 'ClaimInput', description: 'Input of a claimed relations task (compact).' });
 export type ClaimInput = z.infer<typeof ClaimInput>;
@@ -679,9 +747,43 @@ export const ClaimedAnalysis = z
   });
 export type ClaimedAnalysis = z.infer<typeof ClaimedAnalysis>;
 
+/**
+ * A project whose relations tasks a claim left queued (blind review 12):
+ * the candidates of its landscape are not at hand yet (`server-busy`: being
+ * computed, or the server has no room for them now), and a relations task
+ * is never handed out without them. Claim again in a minute.
+ */
+export const DeferredClaim = z
+  .object({
+    projectId: ProjectId,
+    projectKey: ProjectKey,
+    /** The project's relations tasks waiting to be claimed. */
+    tasks: z.number().int().min(1),
+    reason: z.literal('server-busy'),
+  })
+  .meta({
+    id: 'DeferredClaim',
+    description:
+      'A project whose relations tasks stayed queued because its candidates are not at hand yet; ' +
+      'claim again in a minute.',
+  });
+export type DeferredClaim = z.infer<typeof DeferredClaim>;
+
 export const ClaimResult = z
-  .object({ items: z.array(ClaimedAnalysis) })
-  .meta({ id: 'ClaimResult', description: 'Claimed tasks; empty when nothing is queued.' });
+  .object({
+    items: z.array(ClaimedAnalysis),
+    /**
+     * Only when the claim has fewer items than `max`: the projects whose
+     * relations tasks stayed queued for their candidates ({@link DeferredClaim}).
+     */
+    deferred: z.array(DeferredClaim).optional(),
+  })
+  .meta({
+    id: 'ClaimResult',
+    description:
+      'Claimed tasks; empty when nothing is queued. `deferred` names projects whose relations ' +
+      'tasks stayed queued because their candidates are not at hand yet.',
+  });
 export type ClaimResult = z.infer<typeof ClaimResult>;
 
 // ------------------------------------------------------------------ submit
@@ -878,7 +980,8 @@ export type TypedPair = z.infer<typeof TypedPair>;
 
 /**
  * The pairs the claim assigned to the task (its `rule`, `key` and `lexical`
- * candidates and the relations touching the model, minus `judged`, `skip`,
+ * candidates and the relations touching the model within its pair bound,
+ * {@link CLAIM_PAIRS}, minus `judged`, `skip`,
  * accepted pairs, rejections with unchanged endpoints and relations with a
  * missing end; never a `compatible` candidate that is no relation) that the
  * submission neither proposed nor no-linked and that have no current

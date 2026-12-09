@@ -46,7 +46,9 @@ import {
   isNull,
   lt,
   max,
+  ne,
   notExists,
+  notInArray,
   or,
   sql,
   type SQL,
@@ -57,6 +59,7 @@ import type {
   AgentTokenRecord,
   AutoAcceptRuleHead,
   ChainTaskRecord,
+  ClaimQuery,
   DoneChainTask,
   DoneModelTask,
   EventRecord,
@@ -635,6 +638,37 @@ function repos(db: Conn): Tx {
     eq(s.model.projectId, s.modelRevision.projectId),
     eq(s.model.headRevisionId, s.modelRevision.id),
   );
+  /** The tasks a claim takes: queued or with an expired lease and attempts left, in `q`'s scope. */
+  const claimableWhere = (q: ClaimQuery) => {
+    const projectIds = [...q.projectIds];
+    const t = s.analysisTask;
+    const skip = [...(q.skipRelationsIn ?? [])];
+    return and(
+      inArray(t.projectId, projectIds),
+      inArray(t.kind, [...q.kinds]),
+      or(
+        eq(t.state, 'queued'),
+        and(eq(t.state, 'claimed'), lt(t.leaseUntil, q.now), lt(t.attempts, q.maxAttempts)),
+      ),
+      skip.length === 0 ? undefined : or(ne(t.kind, 'relations'), notInArray(t.projectId, skip)),
+      // A model narrows to that model's tasks; a chain task has no model.
+      q.modelKey === undefined
+        ? undefined
+        : inArray(
+            t.modelId,
+            db
+              .select({ id: s.model.id })
+              .from(s.model)
+              .where(
+                and(
+                  inArray(s.model.projectId, projectIds),
+                  eq(s.model.key, q.modelKey),
+                  isNull(s.model.deletedSeq),
+                ),
+              ),
+          ),
+    );
+  };
   const newestIdentity = newestIdentityOf(db);
 
   // An amended head declares no provenance of its own: its uploaded revision `upstream` does.
@@ -1801,39 +1835,24 @@ function repos(db: Conn): Tx {
           ),
         );
       },
+      async upcoming(q) {
+        if (q.projectIds.length === 0 || q.limit < 1) return [];
+        const t = s.analysisTask;
+        const rows = await db
+          .select({ projectId: t.projectId, kind: t.kind })
+          .from(t)
+          .where(claimableWhere(q))
+          .orderBy(asc(t.createdAt), asc(t.seq))
+          .limit(q.limit);
+        return rows.map((r) => ({ projectId: r.projectId as ProjectId, kind: r.kind }));
+      },
       async claim(q) {
         if (q.projectIds.length === 0 || q.limit < 1) return [];
-        const projectIds = [...q.projectIds];
         const t = s.analysisTask;
         const claimable = db
           .select({ id: t.id })
           .from(t)
-          .where(
-            and(
-              inArray(t.projectId, projectIds),
-              inArray(t.kind, [...q.kinds]),
-              or(
-                eq(t.state, 'queued'),
-                and(eq(t.state, 'claimed'), lt(t.leaseUntil, q.now), lt(t.attempts, q.maxAttempts)),
-              ),
-              // A model narrows to that model's tasks; a chain task has no model.
-              q.modelKey === undefined
-                ? undefined
-                : inArray(
-                    t.modelId,
-                    db
-                      .select({ id: s.model.id })
-                      .from(s.model)
-                      .where(
-                        and(
-                          inArray(s.model.projectId, projectIds),
-                          eq(s.model.key, q.modelKey),
-                          isNull(s.model.deletedSeq),
-                        ),
-                      ),
-                  ),
-            ),
-          )
+          .where(claimableWhere(q))
           .orderBy(asc(t.createdAt), asc(t.seq))
           .limit(q.limit)
           .for('update', { skipLocked: true });
@@ -1907,6 +1926,18 @@ function repos(db: Conn): Tx {
             updatedAt: sql`now()`,
           })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
+      },
+      async countClaimableFor(q) {
+        const out = new Map<ProjectId, number>();
+        if (q.projectIds.length === 0 || q.kinds.length === 0) return out;
+        const t = s.analysisTask;
+        const rows = await db
+          .select({ projectId: t.projectId, n: count() })
+          .from(t)
+          .where(claimableWhere(q))
+          .groupBy(t.projectId);
+        for (const r of rows) out.set(r.projectId as ProjectId, r.n);
+        return out;
       },
       async countClaimable(projectIds, now, maxAttempts, kinds) {
         const out = new Map<ProjectId, number>();

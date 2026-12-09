@@ -8,6 +8,7 @@
 import type {
   AgentToken,
   AnalysisTask,
+  CandidatePassState,
   Health,
   Landscape,
   Model,
@@ -314,6 +315,8 @@ interface Setup {
   claimed?: AnalysisTask[];
   /** `ProjectSummary.pairsToJudge` (S2b follow-up step 3b); no summary without it. */
   pairs?: number;
+  /** `ProjectSummary.candidates` (owner decision 36). */
+  candidates?: CandidatePassState;
 }
 
 function setup(path: string, s: Setup = {}) {
@@ -349,6 +352,7 @@ function setup(path: string, s: Setup = {}) {
       openPlacements: 0,
       ask: 0,
       pairsToJudge: s.pairs,
+      ...(s.candidates === undefined ? {} : { candidates: s.candidates }),
     });
   const router = createAppRouter({
     queryClient,
@@ -430,6 +434,28 @@ describe('„Übersicht“', () => {
     const budget = measure(block);
     expect(budget.words).toBeLessThanOrEqual(40);
     expect(budget.controls).toBeLessThanOrEqual(5);
+  });
+
+  it('names a bounded candidate pass beside the pairs, its hint as the title (owner decision 36)', async () => {
+    setup('/projects/demo', {
+      models: [model({ key: 'a/wait', stage: 'waiting_for_agent', openItems: 0 })],
+      tokens: [TOKEN],
+      pairs: 7300,
+      candidates: {
+        state: 'bounded',
+        partnersPerEndpoint: 100,
+        endpoints: 1234,
+        models: 2,
+        partners: 5000,
+      },
+    });
+    const block = await screen.findByTestId('next-step');
+    const pairs = await within(block).findByTestId('next-step-pairs');
+    expect(pairs.textContent).toBe('etwa 7.300 mögliche Relationen · Kandidaten begrenzt');
+    expect(pairs.getAttribute('title')).toBe(
+      'Bei 1.234 Elementen in 2 Modellen hat analyzr nur die 100 ähnlichsten möglichen Partner verglichen. Ob weitere zusammengehören, entscheidest du.',
+    );
+    expect(measure(block).words).toBeLessThanOrEqual(40);
   });
 
   it('adds the pairs to the waiting line for editors; one pair without „etwa“, none for 0', async () => {

@@ -24,6 +24,7 @@ import {
   isInformationalKind,
   isVerbatimSource,
   protectCell,
+  type CandidatesUnavailable,
   type OpenQuestion,
   type OpenQuestionAskWho,
   type OpenQuestionExportFormat,
@@ -134,7 +135,24 @@ export interface MarkdownHeader {
    * „Betrifft“ line; an item without one says its subject label.
    */
   concerns?: ReadonlyMap<string, string>;
+  /**
+   * Why the head's candidate pass is missing (blind review 14): the export
+   * then has no „Prozess ohne Verbindung“ items and says so below its date.
+   */
+  candidatesUnavailable?: CandidatesUnavailable;
 }
+
+/** The export's note on missing candidates ({@link MarkdownHeader.candidatesUnavailable}). */
+const CANDIDATES_MISSING: Record<CandidatesUnavailable, string> = {
+  'server-busy':
+    'Hinweis: Der Server war gerade zu beschäftigt, um mögliche Verbindungen zwischen den ' +
+    'Modellen zu berechnen. Fragen nach Prozessen ohne Verbindung fehlen deshalb in dieser ' +
+    'Liste; exportiere sie später noch einmal.',
+  'too-complex':
+    'Hinweis: Mögliche Verbindungen zwischen den Modellen sind für diese Landschaft zu ' +
+    'aufwendig zu berechnen. Fragen nach Prozessen ohne Verbindung fehlen deshalb in dieser ' +
+    'Liste.',
+};
 
 /** Whether the export's groups are the default ones ({@link DEFAULT_EXPORT_GROUPS}). */
 function defaultGroups(groups: readonly OpenQuestionGroup[] | undefined): boolean {
@@ -205,6 +223,9 @@ export function renderOpenQuestionsMarkdown(
     '',
     `Stand ${formatDateDe(header.asOf)}: ${countText(items)}, nach Ansprechpartner gruppiert.`,
   ];
+  if (header.candidatesUnavailable !== undefined) {
+    lines.push('', CANDIDATES_MISSING[header.candidatesUnavailable]);
+  }
   const filter = filterText(header.filter);
   if (filter !== null) lines.push('', `Filter: ${filter}.`);
   if (items.length === 0) lines.push('', 'Keine offenen Fragen.');

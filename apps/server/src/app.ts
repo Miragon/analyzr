@@ -7,12 +7,13 @@ import {
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 
-import { poolAnalysis } from './analysis.ts';
+import { poolAnalysis, sharedWorkerPasses } from './analysis.ts';
 import { authenticate, requireAuthentication } from './auth/authenticate.ts';
 import { localRequestGuard } from './auth/local-guard.ts';
 import { publicRequestGuard } from './auth/public-guard.ts';
 import { ownerKeyVerifier } from './auth/owner-key.ts';
 import { createSessionCodec, type SessionCodec } from './auth/session.ts';
+import { CANDIDATE_WAIT_MS, candidateWait } from './candidate-passes.ts';
 import type { Config } from './config.ts';
 import type { Database } from './db/client.ts';
 import { createStore } from './db/store.ts';
@@ -50,8 +51,8 @@ export interface AppDeps {
   version?: string;
   /**
    * Fact extraction and rules; defaults to the libraries, with every parse of
-   * BPMN in the process's parse pool (`poolAnalysis`, `parse/pool.ts`). Tests
-   * inject doubles.
+   * BPMN in the process's parse pool and every candidate pass in its
+   * candidate pool (`poolAnalysis`, `parse/pool.ts`). Tests inject doubles.
    */
   analysis?: AnalysisPort;
   /**
@@ -59,6 +60,11 @@ export interface AppDeps {
    * to `PARSE_LIMITS.requestBudgetMs`.
    */
   parseBudgetMs?: number;
+  /**
+   * How long one request waits for candidate passes in all, in ms, from its
+   * first wait (`candidateWait`); defaults to `CANDIDATE_WAIT_MS`.
+   */
+  candidateWaitMs?: number;
   clock?: Clock;
   /** Wake-ups of the pending long-poll; defaults to the database's LISTEN connection. */
   notifier?: Notifier;
@@ -113,7 +119,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
   const version = deps.version ?? ANALYZR_VERSION;
   const useCases = createUseCases({
     store: createStore(deps.database.db),
-    analysis: deps.analysis ?? poolAnalysis(sharedParsePool()),
+    analysis: deps.analysis ?? poolAnalysis(sharedParsePool(), sharedWorkerPasses()),
     clock: deps.clock ?? { now: () => new Date() },
     notifier: deps.notifier ?? deps.database.notifier,
     expectedProcedure: deps.expectedProcedure ?? relationsProcedure,
@@ -124,6 +130,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
 
   const demo = deps.config.demo ?? null;
   app.use('*', parseBudget(deps.parseBudgetMs ?? PARSE_LIMITS.requestBudgetMs));
+  app.use('*', candidateWait(deps.candidateWaitMs ?? CANDIDATE_WAIT_MS));
   app.use('*', securityHeaders(demo ? { hsts: demo.publicOrigins.every(isHttps) } : {}));
   if (demo) {
     app.use('*', publicRequestGuard(demo.publicOrigins));

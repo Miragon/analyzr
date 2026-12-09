@@ -47,3 +47,43 @@ export const Candidate = z
   })
   .meta({ id: 'Candidate', description: 'A candidate relation for agents to judge.' });
 export type Candidate = z.infer<typeof Candidate>;
+
+const count = () => z.number().int().min(0);
+
+/**
+ * Why a landscape version has no candidate pass (owner decision 36,
+ * „Budget + Worker“): the pass took more CPU time or memory than one
+ * landscape may (`too-complex`, for this version for good), or its thread
+ * hardly got the CPU (`server-busy`, try again later).
+ */
+export const CandidatesUnavailable = z
+  .enum(['too-complex', 'server-busy'])
+  .meta({ id: 'CandidatesUnavailable', description: 'Why a landscape has no candidate pass.' });
+export type CandidatesUnavailable = z.infer<typeof CandidatesUnavailable>;
+
+/**
+ * The candidate pass of a landscape (owner decision 36): `complete` (every
+ * endpoint ranked against every partner it is compatible with), `bounded`
+ * (the partner bound, `partnersPerEndpoint` besides an endpoint's rule-tier
+ * partners, left `partners` compatible partners of `endpoints` endpoints in
+ * `models` models unranked: the most similar were ranked) or `unavailable`
+ * (`reason`; the candidates and every count from them are missing).
+ */
+export const CandidatePassState = z
+  .discriminatedUnion('state', [
+    z.object({ state: z.literal('complete'), partnersPerEndpoint: count() }),
+    z.object({
+      state: z.literal('bounded'),
+      partnersPerEndpoint: count(),
+      endpoints: count(),
+      models: count(),
+      partners: count(),
+    }),
+    z.object({ state: z.literal('unavailable'), reason: CandidatesUnavailable }),
+  ])
+  .meta({
+    id: 'CandidatePassState',
+    description:
+      'The candidate pass of a landscape: complete, bounded (how much the partner bound left unranked) or unavailable (why).',
+  });
+export type CandidatePassState = z.infer<typeof CandidatePassState>;

@@ -40,6 +40,7 @@ import {
   type RevisionId,
   type RevisionUpstream,
   type WithdrawAmendmentsResult,
+  type ProjectFacts,
 } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
@@ -81,6 +82,7 @@ import {
 } from '../amendments/fields.ts';
 import { liveAmendments, type LiveAmendment } from '../amendments/plan.ts';
 import { amendmentViews } from '../amendments/state.ts';
+import { claimPairs } from '../claim-pairs.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints } from '../fingerprints.ts';
 import { plannedRelations, type RelationAfter } from '../import-impact.ts';
@@ -105,6 +107,7 @@ import { policy, type ProjectAccess } from '../policy.ts';
 import type {
   AmendableDocument,
   AnalysisPort,
+  CandidatePassOutcome,
   Extracted,
   ModelRecord,
   ProjectRecord,
@@ -119,7 +122,8 @@ import { byNaturalKey, byRelation } from '../relation-state.ts';
 import { callTargets, trustByModel, type ModelTrust } from '../trust.ts';
 import { toModel, toRevision } from '../views.ts';
 import type { UseCaseDeps } from './deps.ts';
-import { CandidateCache, loadOpenQuestionInput } from './open-questions.ts';
+import { passVersion, withPasses, type PassLookup } from './head-passes.ts';
+import { loadOpenQuestionInput } from './open-questions.ts';
 import { recordDecision } from './review.ts';
 
 /** What the amendment use cases get injected. */
@@ -357,11 +361,41 @@ function acceptPartners(
   }
 }
 
-export function amendmentUseCases(deps: AmendmentDeps) {
-  const candidateCache = new CandidateCache();
+/**
+ * An amendment cost whose would-be candidate pass a transaction did not
+ * find kept (blind review 12): the transaction answers it `provisional`, and
+ * {@link amendmentUseCases}' `settle` replaces it with `finish` of the pass,
+ * computed after the transaction.
+ */
+interface PendingCosts {
+  pending: {
+    provisional: AmendmentCost;
+    version: string;
+    facts: ProjectFacts;
+    finish: (pass: CandidatePassOutcome) => AmendmentCost;
+  } | null;
+}
 
+export function amendmentUseCases(deps: AmendmentDeps) {
+  const read = <T>(fn: (tx: Tx) => Promise<T>) => deps.store.read(fn);
+  const write = <T>(fn: (tx: Tx) => Promise<T>) => deps.store.write(fn);
+  /** A write's or dry run's result with its cost finished outside the transaction ({@link PendingCosts}). */
+  async function settle<R extends { cost?: AmendmentCost | undefined }>(
+    result: R,
+    later: PendingCosts,
+  ): Promise<R> {
+    const p = later.pending;
+    if (p === null || result.cost !== p.provisional) return result;
+    const pass = await deps.analysis.candidatePass({ version: p.version, facts: p.facts });
+    return { ...result, cost: p.finish(pass) };
+  }
   /** Reads a live model's head, uploaded revision, amendments and the project's input; parses nothing. */
-  async function loadBase(tx: Tx, project: ProjectRecord, model: ModelRecord): Promise<LoadedBase> {
+  async function loadBase(
+    tx: Tx,
+    passes: PassLookup,
+    project: ProjectRecord,
+    model: ModelRecord,
+  ): Promise<LoadedBase> {
     if (!model.headRevisionId) throw new DomainError('not-found', 'model not found');
     const head = await tx.revisions.findInProject(project.id, model.id, model.headRevisionId);
     const view = await tx.models.view(project.id, model.id);
@@ -378,7 +412,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       uploadedBytes,
       stored,
       live: liveAmendments(stored),
-      input: await loadOpenQuestionInput(tx, deps, project.id, candidateCache),
+      input: await loadOpenQuestionInput(tx, deps, project.id, passes),
     };
   }
 
@@ -388,8 +422,13 @@ export function amendmentUseCases(deps: AmendmentDeps) {
    *
    * @throws {DomainError} `bpmn-invalid` when the library refuses the stored bytes now
    */
-  async function load(tx: Tx, project: ProjectRecord, model: ModelRecord): Promise<Loaded> {
-    const l = await loadBase(tx, project, model);
+  async function load(
+    tx: Tx,
+    passes: PassLookup,
+    project: ProjectRecord,
+    model: ModelRecord,
+  ): Promise<Loaded> {
+    const l = await loadBase(tx, passes, project, model);
     const { head, upstream, input, live } = l;
     const uploaded = await amendableOf(deps, l.uploadedBytes, model.key);
     let headDoc = uploaded;
@@ -433,9 +472,13 @@ export function amendmentUseCases(deps: AmendmentDeps) {
    * whose current judgement the new head makes non-current
    * (`judgementShift`); and whether the write cancels a claimed task
    * (`planQueue`, as `queueAnalysis` plans it: only when the facts change).
+   * The new head's candidate pass is never computed in the transaction
+   * (blind review 12): where it is not kept, the cost is finished after the
+   * transaction ({@link PendingCosts}).
    */
   async function costOf(
     tx: Tx,
+    later: PendingCosts,
     actor: Actor,
     project: ProjectRecord,
     l: LoadedBase,
@@ -485,18 +528,32 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       (await derivedCallRulesFor(tx, actor, project)) ?? undefined,
     );
     acceptPartners(relations, l.model.key, candidates);
-    const pairs = pairsToJudge({
-      models: [l.model.key],
-      candidatesOf: (key) => deps.analysis.candidates(afterFacts, key),
-      relations: relations.values(),
-      judged: currentPairs(judgements, after, procedure),
-    });
     const lost = judgementShift({ judgements, before, after, procedure });
-    return {
-      factsChange,
-      pairsToRejudge: [...pairs.keys()].filter((key) => lost.has(key)).length,
-      taskClaimed,
+    const finish = (pass: CandidatePassOutcome): AmendmentCost => {
+      // What the model's next claim names („Kappen, Rest als Befund“), the relations after the
+      // amendment first (blind review 14).
+      const named = claimPairs(afterFacts, pass, relations.values());
+      const pairs = pairsToJudge({
+        models: [l.model.key],
+        namedOf: (key) => named.named(key),
+        relations: relations.values(),
+        judged: currentPairs(judgements, after, procedure),
+      });
+      return {
+        factsChange,
+        pairsToRejudge: [...pairs.keys()].filter((key) => lost.has(key)).length,
+        taskClaimed,
+        ...(pass.ok ? {} : { candidatesUnavailable: pass.reason }),
+      };
     };
+    // The new head is a landscape version of its own (owner decision 36), its pass computed once:
+    // kept, or after this transaction.
+    const version = passVersion(deps, afterFacts, after);
+    const kept = deps.analysis.cachedCandidatePass(version);
+    if (kept !== undefined) return finish(kept);
+    const provisional = finish({ ok: false, reason: 'server-busy' });
+    later.pending = { provisional, version, facts: afterFacts, finish };
+    return provisional;
   }
 
   /**
@@ -582,6 +639,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
    */
   async function withdrawalDryRun(
     tx: Tx,
+    passes: PassLookup,
+    later: PendingCosts,
     actor: Actor,
     project: ProjectRecord,
     model: ModelRecord,
@@ -598,7 +657,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
         dryRun: true,
       };
     }
-    const l = await loadBase(tx, project, model);
+    const l = await loadBase(tx, passes, project, model);
     const ending = new Set(live.map((a) => a.id as string));
     const derivation =
       live.length > 0
@@ -621,7 +680,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       model: view ? toModel(view) : null,
       revision: null,
       dryRun: true,
-      cost: await costOf(tx, actor, project, l, derivation),
+      cost: await costOf(tx, later, actor, project, l, derivation),
     };
   }
 
@@ -785,10 +844,10 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       modelId: ModelId,
       elementId: string,
     ): Promise<AmendableElement> {
-      return deps.store.read(async (tx) => {
+      return withPasses(deps, read, async (tx, passes) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const model = await liveModelOf(tx, project.id, modelId);
-        const l = await load(tx, project, model);
+        const l = await load(tx, passes, project, model);
         const fields = fieldsOfElement(l.ctx, elementId);
         const known =
           fields.length > 0 ||
@@ -867,7 +926,9 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       options: { dryRun: boolean } = { dryRun: false },
     ): Promise<AmendModelResult> {
       const rulesPrincipalId = options.dryRun ? null : await deps.rulesPrincipal();
-      const run = async (tx: Tx): Promise<AmendModelResult> => {
+      const later: PendingCosts = { pending: null };
+      const run = async (tx: Tx, passes: PassLookup): Promise<AmendModelResult> => {
+        later.pending = null;
         const { project } = await requireAmending(tx, actor, projectRef);
         if (!options.dryRun) await tx.projects.lockForWrite(project.id);
         const model = await liveModelOf(tx, project.id, modelId);
@@ -886,7 +947,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
             { headRev: view.headRev, etag: `"r${view.headRev}"` },
           );
         }
-        const l = await load(tx, project, model);
+        const l = await load(tx, passes, project, model);
 
         // Check each item; two items that resolve to one field are refused.
         const checks: ItemCheck[] = body.items.map((item) => {
@@ -980,7 +1041,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
             };
           }
         }
-        const cost = await costOf(tx, actor, project, l, derivation, effectCandidates);
+        const cost = await costOf(tx, later, actor, project, l, derivation, effectCandidates);
         const idOf = new Map(candidates.map((c) => [c.index, c.id]));
         const views = new Map(
           (await amendmentViews(tx, project.id, l.stored)).map((v) => [v.id as string, v]),
@@ -1137,7 +1198,12 @@ export function amendmentUseCases(deps: AmendmentDeps) {
           cost,
         };
       };
-      return options.dryRun ? deps.store.read(run) : deps.store.write(run);
+      // The fields an amendment may set rest on the open questions: refused while the server is
+      // too busy for their candidates (blind review 14).
+      return settle(
+        await withPasses(deps, options.dryRun ? read : write, run, { busy: 'refuse' }),
+        later,
+      );
     },
 
     /**
@@ -1158,7 +1224,9 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     ): Promise<WithdrawAmendmentsResult> {
       const dryRun = options.dryRun === true;
       const rulesPrincipalId = dryRun ? null : await deps.rulesPrincipal();
-      const run = async (tx: Tx): Promise<WithdrawAmendmentsResult> => {
+      const later: PendingCosts = { pending: null };
+      const run = async (tx: Tx, passes: PassLookup): Promise<WithdrawAmendmentsResult> => {
+        later.pending = null;
         const { project } = await requireAmending(tx, actor, projectRef);
         if (!dryRun) await tx.projects.lockForWrite(project.id);
         const stored = await tx.amendments.list(project.id);
@@ -1167,11 +1235,11 @@ export function amendmentUseCases(deps: AmendmentDeps) {
         const model = await tx.models.findIncludingDeleted(project.id, amendment.modelId);
         if (!model) throw new Error(`model of ${amendmentId} missing`);
         await checkWithdrawalHead(tx, project, model, options.ifMatchRev);
-        if (dryRun) return withdrawalDryRun(tx, actor, project, model, [amendment]);
+        if (dryRun) return withdrawalDryRun(tx, passes, later, actor, project, model, [amendment]);
         if (rulesPrincipalId === null) throw new Error('rules principal missing');
         return withdraw(tx, actor, project, model, [amendment], rulesPrincipalId);
       };
-      return dryRun ? deps.store.read(run) : deps.store.write(run);
+      return settle(await withPasses(deps, dryRun ? read : write, run), later);
     },
 
     /**
@@ -1192,7 +1260,9 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     ): Promise<WithdrawAmendmentsResult> {
       const dryRun = options.dryRun === true;
       const rulesPrincipalId = dryRun ? null : await deps.rulesPrincipal();
-      const run = async (tx: Tx): Promise<WithdrawAmendmentsResult> => {
+      const later: PendingCosts = { pending: null };
+      const run = async (tx: Tx, passes: PassLookup): Promise<WithdrawAmendmentsResult> => {
+        later.pending = null;
         const { project } = await requireAmending(tx, actor, projectRef);
         if (!dryRun) await tx.projects.lockForWrite(project.id);
         const model = await tx.models.findIncludingDeleted(project.id, modelId);
@@ -1201,11 +1271,11 @@ export function amendmentUseCases(deps: AmendmentDeps) {
         const stored = (await tx.amendments.list(project.id, { modelId: model.id })).filter(
           (a) => a.withdrawal === null,
         );
-        if (dryRun) return withdrawalDryRun(tx, actor, project, model, stored);
+        if (dryRun) return withdrawalDryRun(tx, passes, later, actor, project, model, stored);
         if (rulesPrincipalId === null) throw new Error('rules principal missing');
         return withdraw(tx, actor, project, model, stored, rulesPrincipalId);
       };
-      return dryRun ? deps.store.read(run) : deps.store.write(run);
+      return settle(await withPasses(deps, dryRun ? read : write, run), later);
     },
 
     /** Every amendment of the project matching the filters, oldest first, with the seq read. */

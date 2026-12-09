@@ -51,11 +51,14 @@ if (!isMainThread) {
   const spun = new BroadcastChannel(STUB_SPUN);
   spun.unref();
   serveParseRequests(port, async ({ id, task }) => {
-    const last = task.modelKey.split('/').pop() ?? '';
+    // A candidate pass is named by its first model's key.
+    const key =
+      task.op === 'candidates' ? (task.projectFacts.models[0]?.modelKey ?? '') : task.modelKey;
+    const last = key.split('/').pop() ?? '';
     const then = /^cpu-(\d+)-then-(.+)$/.exec(last);
     if (then) {
       spin(Number(then[1]));
-      spun.postMessage(task.modelKey);
+      spun.postMessage(key);
     }
     const what = then?.[2] ?? last;
     if (what === 'exit') process.exit(3);
@@ -67,7 +70,7 @@ if (!isMainThread) {
     }
     if (what === 'oom') for (;;) kept.push(Array.from({ length: 1 << 20 }, (_, i) => i * 1.5));
     if (what === 'crash') throw new Error('a bug in the parser');
-    if (task.xml.length === 0) {
+    if (task.op !== 'candidates' && task.xml.length === 0) {
       const serialize = /^serialize-(\d+)$/.exec(what);
       const value = { modelKey: task.modelKey, threadId };
       if (serialize) {

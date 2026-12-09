@@ -1,11 +1,16 @@
 /**
  * What a parse worker (`worker.ts`) runs: one call of `@analyzr/bpmn-facts`
- * on untrusted bytes, and its answer with the CPU time it took. A refusal of
- * the input (`BpmnInputError`) is an answer; any other error is a bug and
- * rejects.
+ * on untrusted bytes, or one candidate pass of `@analyzr/relations` over a
+ * landscape (owner decision 36, „Budget + Worker“), and its answer with the
+ * CPU time it took. A refusal of the input (`BpmnInputError`) is an answer;
+ * any other error is a bug and rejects.
  */
 import type { MessagePort } from 'node:worker_threads';
 
+import type { ProjectFacts } from '@analyzr/contracts';
+import { candidatePass } from '@analyzr/relations';
+
+import { encodePass, transferables, type EncodedPass } from './candidate-codec.ts';
 import {
   BpmnInputError,
   DEFAULT_PARSE_LIMITS,
@@ -21,7 +26,8 @@ import {
 export type ParseTask =
   | { op: 'extract'; xml: Uint8Array; modelKey: string }
   | { op: 'amend'; xml: Uint8Array; amendments: readonly Amendment[]; modelKey: string }
-  | { op: 'readAmendable'; xml: Uint8Array; modelKey: string };
+  | { op: 'readAmendable'; xml: Uint8Array; modelKey: string }
+  | { op: 'candidates'; projectFacts: ProjectFacts };
 
 export interface ParseRequest {
   id: number;
@@ -39,6 +45,7 @@ export type ParseReply =
   | { id: number; ok: true; op: 'extract'; value: ExtractResult }
   | { id: number; ok: true; op: 'amend'; value: AmendResult }
   | { id: number; ok: true; op: 'readAmendable'; value: AmendableDocument }
+  | { id: number; ok: true; op: 'candidates'; value: EncodedPass }
   | { id: number; ok: false; refusal: ParseRefusal };
 
 /** What the pool hands a worker (`workerData`): the port it answers on. */
@@ -74,7 +81,11 @@ export function serveParseRequests(
     run(request).then(
       (reply) => {
         const answer: ParseAnswer = { reply, cpuMs: threadCpuMs() - started };
-        port.postMessage(answer);
+        // an encoded candidate pass moves its buffers instead of copying them
+        port.postMessage(
+          answer,
+          reply.ok && reply.op === 'candidates' ? transferables(reply.value) : [],
+        );
       },
       (err: unknown) => {
         // not the input's fault: end the worker with it, the pool fails the task
@@ -89,6 +100,9 @@ export function serveParseRequests(
 
 /** Runs `task` within `DEFAULT_PARSE_LIMITS`; rejects only on a bug. */
 export async function runParseTask(id: number, task: ParseTask): Promise<ParseReply> {
+  if (task.op === 'candidates') {
+    return { id, ok: true, op: task.op, value: encodePass(candidatePass(task.projectFacts)) };
+  }
   const opts = { modelKey: task.modelKey, limits: DEFAULT_PARSE_LIMITS };
   try {
     switch (task.op) {

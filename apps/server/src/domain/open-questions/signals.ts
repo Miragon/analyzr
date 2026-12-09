@@ -295,9 +295,12 @@ function undocumentedProcesses(ix: OpenQuestionIndex): Draft[] {
 /**
  * `isolated-process`: a process that no relation (in any status but
  * obsolete) and no candidate of tiers `rule`, `key` or `lexical` touches, and
- * that no message flow in its file connects to another process.
+ * that no message flow in its file connects to another process. None while
+ * the head's candidate pass is missing (blind review 14): without
+ * candidates, every process without a relation would look isolated.
  */
 function isolatedProcesses(ix: OpenQuestionIndex): Draft[] {
+  if (ix.input.candidatesUnavailable !== undefined) return [];
   const touched = new Set<string>();
   for (const r of ix.input.relations) {
     touched.add(r.fromRef);

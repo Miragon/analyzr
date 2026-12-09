@@ -39,7 +39,6 @@ import {
   newId,
   type AmendmentCounts,
   type BpmnRefusalStep,
-  type Candidate,
   type DeclaredProcedure,
   type ExtractWarning,
   type ImportImpact,
@@ -60,6 +59,7 @@ import {
   type DeriveOutcome,
 } from './amendments/derive.ts';
 import { autoAcceptDerivedCalls, enabledDerivedCallRules } from './auto-accept/apply.ts';
+import { claimPairs, type ClaimPairs } from './claim-pairs.ts';
 import {
   amendmentToken,
   liveAmendments,
@@ -75,26 +75,28 @@ import {
   type FileHeads,
   type TaskInput,
 } from './import-impact.ts';
-import { linkJudgements, noLinkJudgement } from './judgements.ts';
+import { linkJudgements, noLinkJudgement, type RelationState } from './judgements.ts';
 import { touchNoLinkRelations } from './no-links.ts';
 import { evaluate, policy, roleIn } from './policy.ts';
 import { declaredIdentity, identityUpdate, isDeclared } from './provenance.ts';
 import { needsDoneTask, planQueue } from './queue-plan.ts';
 import { byRelation, naturalKey } from './relation-state.ts';
-import type {
-  AnalysisPort,
-  ExtractFailure,
-  ExtractOutcome,
-  Extracted,
-  ModelRecord,
-  ModelTaskDetail,
-  ModelTaskRecord,
-  ProjectRecord,
-  RevisionRecord,
-  Store,
-  StoredAssertion,
-  StoredNoLink,
-  Tx,
+import {
+  landscapeVersion,
+  type AnalysisPort,
+  type CandidatePassOutcome,
+  type ExtractFailure,
+  type ExtractOutcome,
+  type Extracted,
+  type ModelRecord,
+  type ModelTaskDetail,
+  type ModelTaskRecord,
+  type ProjectRecord,
+  type RevisionRecord,
+  type Store,
+  type StoredAssertion,
+  type StoredNoLink,
+  type Tx,
 } from './ports.ts';
 import { recomputeProject } from './recompute.ts';
 import { callTargets, storedTrust, trustByModel, trustOf, type ModelTrust } from './trust.ts';
@@ -1009,18 +1011,20 @@ async function readChain(
  * that are not obsolete, as a claim reads them, and the live no-links of
  * the models it may change), the head hashes, the open tasks, and the
  * candidates over the would-be head (the landscape indexed once, when a
- * task is queued).
+ * task is queued) that the queued models' claims name (`claimPairs`).
  */
 function taskInput(
-  deps: Pick<IngestDeps, 'analysis' | 'expectedProcedure'>,
+  deps: Pick<IngestDeps, 'expectedProcedure'>,
   head: Awaited<ReturnType<typeof readHead>>,
   tasks: TaskReads | null,
-  projectFacts: ProjectFacts,
+  pass: {
+    outcome: CandidatePassOutcome;
+    pairs: (relations: Iterable<RelationState>) => ClaimPairs;
+  } | null,
   done: ReadonlyMap<string, string>,
   deleted?: string,
 ): TaskInput {
   const procedure = deps.expectedProcedure();
-  let around: ((modelKey: string) => Candidate[]) | undefined;
   return {
     judgements: tasks
       ? [
@@ -1038,7 +1042,14 @@ function taskInput(
     procedure,
     open: tasks?.open ?? new Map(),
     doneFactsHash: (key) => done.get(key) ?? null,
-    candidatesOf: (key) => (around ??= deps.analysis.candidateSource(projectFacts))(key),
+    // What the queued models' claims will name („Kappen, Rest als Befund“), over the relations
+    // after the write (blind review 14: they count into the bound first).
+    namedAfter: (relations) => {
+      if (pass === null) return () => [];
+      const pairs = pass.pairs(relations);
+      return (key) => pairs.named(key);
+    },
+    ...(pass !== null && !pass.outcome.ok ? { candidatesUnavailable: pass.outcome.reason } : {}),
     ...(deleted === undefined ? {} : { deleted }),
   };
 }
@@ -1223,6 +1234,20 @@ export async function previewIngest(
     models: [...wouldBe.values()].sort((a, b) => byCodePoint(a.modelKey, b.modelKey)),
   };
   const imported = new Set([...files.map((f) => f.key), ...(manifest?.keys ?? [])]);
+  // The would-be landscape is a version of its own (owner decision 36): its candidate pass runs
+  // once, outside the read, and only where a created or revised file may queue a task.
+  const after = new Map(read.tasks?.heads ?? []);
+  for (const h of heads) after.set(h.modelKey, h.factsHash);
+  const pass =
+    heads.length > 0
+      ? await deps.analysis.candidatePass({
+          version: landscapeVersion(
+            projectFacts.models.map((m) => m.modelKey),
+            after,
+          ),
+          facts: projectFacts,
+        })
+      : null;
   const impact = importImpact(
     {
       projectId: read.project.id,
@@ -1237,7 +1262,15 @@ export async function previewIngest(
     heads,
     absentKeys(read.sources, manifest, imported),
     read.auto ?? undefined,
-    taskInput(deps, read.head, read.tasks, projectFacts, read.done),
+    taskInput(
+      deps,
+      read.head,
+      read.tasks,
+      pass === null
+        ? null
+        : { outcome: pass, pairs: (relations) => claimPairs(projectFacts, pass, relations) },
+      read.done,
+    ),
     chainInput(read.chain, read.head.projectFacts, {
       // `afterHeadChange` runs for a created or revised file (the chain's sync with it) and
       // queues the placement task when a file changes facts.
@@ -1301,7 +1334,7 @@ export async function deletionImpact(
     [],
     [],
     read.auto ?? undefined,
-    taskInput(deps, read.head, read.tasks, projectFacts, new Map(), read.model.key),
+    taskInput(deps, read.head, read.tasks, null, new Map(), read.model.key),
     // `deleteModel` syncs the chain, but never queues the placement task (M4 §3.2).
     chainInput(read.chain, read.head.projectFacts, { headChange: true, triggered: false }),
     // A finding above MAX_FINDING_REFS lists the deleted model's refs first.

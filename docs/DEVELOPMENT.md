@@ -55,8 +55,10 @@ integrate plugin 0.1.6, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)), S6 ste
 transcript pre-processor and its privacy and security review,
 [M6 S6 step 3](#m6-s6-step-3-2026-12-07)) and S6 step 4 (the fact sheet and the as-told drafts
 `/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate plugin
-0.1.7, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)) and the bound on pairs by a shared name (owner
-decision 35 with the integrate plugin 0.1.9, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08)) are in. The public
+0.1.7, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)), the bound on pairs by a shared name (owner
+decision 35 with the integrate plugin 0.1.9, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08))
+and the bounded candidate scoring (owner decision 36 with the integrate plugin 0.1.10,
+[Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) are in. The public
 read-only demo of owner decision 20 runs at https://analyzr-demo.fly.dev after the first deploy
 ([Demo deployment (Fly.io)](#demo-deployment-flyio)).
 
@@ -76,11 +78,11 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `packages/contracts`: schemas, types, REST route configs, OpenAPI 3.1 | working |
 | `packages/client`: hey-api client generated from the contracts | working |
 | `packages/bpmn-facts`: `extractFacts` (C7 and C8, CONCEPT §2), `assertSafeXml` (DOCTYPE/ENTITY, UTF-8, 5 MB), 50k-element limit, `factFingerprint`, `factsHash`, `normalizeKey`; since M6 S5c-2 `applyAmendments` and `readAmendable` (byte-preserving splices of model amendments, checked by extracting again, [Conventions](#conventions)) | working; tested per construct, against hostile XML and on every eval/corpus model (the amendments on every Modeler-written dev corpus model, holdout excluded) |
-| `packages/relations`: `runRules` (rule tier + findings, German details since M4 S4; since owner decision 35 at most `KEY_PAIRS_PER_NAME` = 100 pairs per shared name and `KEY_PAIRS_TOTAL` = 10,000 in all, `capNames`: a name above the first, or one of the names with the most pairs past the second, gives the finding `name-fan-out` instead), `generateCandidates` (key, lexical, compatible; both directions; since M6 S2b's follow-up step 1 an optional prepared `indexCandidates` for many focus models over one landscape, the same candidates; since step 3b `projectCandidates`, the whole-project candidates and from the same pass each focus model's own of a basis other than `compatible`, for the summary's pairs to judge), `labelBaseline` (`baseline-label/1`, plain label matching), endpoint semantics, DE/EN text similarity; for M4 `derivePlacementRules` (the rule tier's key placements, bounded per name the same way since owner decision 35), `baselinePrefix` (`baseline-prefix/1`), `sharesNameStem`, `quoteDe` | working; unit-tested, gated by `eval:candidates` and `eval:placements` |
+| `packages/relations`: `runRules` (rule tier + findings, German details since M4 S4; since owner decision 35 at most `KEY_PAIRS_PER_NAME` = 100 pairs per shared name and `KEY_PAIRS_TOTAL` = 10,000 in all, `capNames`: a name above the first, or one of the names with the most pairs past the second, gives the finding `name-fan-out` instead), `generateCandidates` (key, lexical, compatible; both directions; since M6 S2b's follow-up step 1 an optional prepared `indexCandidates` for many focus models over one landscape, the same candidates; since step 3b `projectCandidates`, the whole-project candidates and from the same pass each focus model's own of a basis other than `compatible`, for the summary's pairs to judge; since owner decision 36 `candidatePass`, which adds every focus model's candidates and what the partner bound left out), `labelBaseline` (`baseline-label/1`, plain label matching), endpoint semantics, DE/EN text similarity; for M4 `derivePlacementRules` (the rule tier's key placements, bounded per name the same way since owner decision 35), `baselinePrefix` (`baseline-prefix/1`), `sharesNameStem`, `quoteDe` | working; unit-tested, gated by `eval:candidates` and `eval:placements` |
 | `apps/server`: full CONCEPT §2 schema, domain use cases with `policy.require`, ingest/import/delete as one transaction (facts, rule tier, assertions, endpoint state, analysis tasks, events) with the real `@analyzr/bpmn-facts` and `@analyzr/relations`, every REST route of the contracts, local mode (Host/Origin guard, owner session cookie, owner key for the CLI, agent tokens), MCP `/mcp` with the eight read tools, the built web UI at `/` | working; importing `nordwind-handel` and `stadtwerke-auental` reproduces the rule relations and findings of `eval:candidates` exactly (integration test); MCP contract test with the SDK client |
 | `packages/procedures`: the procedures `analyzr-relations@0.2.0` (`relations.md`, status `released`, M3; judge each pair once) and `analyzr-placements@0.1.0` (`placements.md`, `released`, `kind: placement`, M4 S5), the loader for MCP `get_procedure`, the wrappers for the MCP prompts `work_pipeline` and `place_processes` and the Claude Code skills (`renderPipelineWrapper`, `renderAdHocWrapper`, `renderSkill`, `pnpm --filter @analyzr/procedures generate`), the `draft_value_chain` prompt text (`prompts/`) ([below](#the-relations-procedure-m3), [placements](#the-placement-pipeline-and-analyzr-placements-m4-s5)) | working; unit tests (frontmatter, wrappers, the guard against skill expansion), the drift test of the generated skill and plugin version, a sha256 guard that keeps a released version's skill from changing, and a server test that keeps the procedure's limits, invalid reasons (relations and no-links), tool names and tool arguments in line with the contracts and the MCP tools; three LLM dev runs of `0.1.0` on `nordwind-handel` (Sonnet 5.5: precision 100 %, recall 78.6 %, 0 must_not_link; [M3](#m3-2026-10-08)) |
 | `plugins/analyzr`: Claude Code plugin `analyzr` (0.3.0, its own version since S5) with the generated skills `/analyzr:relations [project] [max-tasks]` and `/analyzr:placements [project] [max-tasks]` and no MCP server; `.claude-plugin/marketplace.json`: the repository as marketplace `analyzr` (`claude plugin install analyzr@analyzr`) | working; `claude plugin validate --strict` passes for both manifests (Claude Code 2.1.295 for 0.3.0); drift tests and the per-release sha256 table in `@analyzr/procedures`; not yet run with a model |
-| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.9; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 861 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 9 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; not yet invoked as a skill in a Claude Code or Codex session, its guard setup, the pre-approval of `analyzr-read.mjs`, the converter and picture paths, the interview guide and its read-only server `analyzr-lesen`, interview-facts with its read lock not tried live ([HANDOFF.md](HANDOFF.md) §8) |
+| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.10; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 861 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 9 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; not yet invoked as a skill in a Claude Code or Codex session, its guard setup, the pre-approval of `analyzr-read.mjs`, the converter and picture paths, the interview guide and its read-only server `analyzr-lesen`, interview-facts with its read lock not tried live ([HANDOFF.md](HANDOFF.md) §8) |
 | `examples/agents` (M3, placements since M4 S5): reference setups for Claude Code (interactive, headless `run-headless.sh [--skill placements]`), Claude Desktop (both bridge entries, German start prompts for relations, placements and drafting a chain; since M6 S6 step 2 two generated ones on the read-only connector `analyzr-lesen`, an interview guide from the Markdown export and specs from pictures and PDFs) and Codex; documentation, not workspace packages, not in the image; no Agent SDK setup for now (owner decision 16, [HANDOFF.md](HANDOFF.md) §4) | checked without a model ([M3](#m3-2026-10-08)): shellcheck and dry runs of `run-headless.sh` against fakes (incl. failed batches, a reused log directory and a trailing slash in `ANALYZR_URL`), the Codex TOML parses; since M6 S6 step 2 the two generated Desktop start prompts by `@analyzr/integrate`'s drift and texts tests (the picture prompt's example validated and rendered); no setup has run a model yet |
 | M2 backend: analysis pipeline (claim/submit/release, lease, long-poll), claim input (with the M3 additions: message-flow ends, partner and process documentation, findings, and `judged`/`skip`), submissions, ad-hoc proposals, review (accept/reject/hold/correct, bulk, notes, timeline), model engine, relation provenance, answered findings hidden ([below](#analysis-pipeline-and-review-m2)); judge each pair once (`analyzr-relations@0.2.0`: the basis of agent judgements, the assignment at the claim, stored no-links, `Relation.noLinks`, `uncovered`; [below](#judge-each-pair-once)) | working over REST and MCP; real-Postgres integration tests incl. concurrent claims, lease expiry, cancellation, decision memory across re-uploads, the claim-input size and additions on both corpus landscapes, judge each pair once (`judge-once.test.ts`); MCP contract test with the SDK client; reviewed in the web UI ([Review in the web UI](#review-in-the-web-ui-m2)); end to end against the Docker stack with the simulation agent (HTTP and the bridge in the container; before 0.2.0) and in the browser (`e2e/pipeline.spec.ts`: review, re-upload, `suppressed` vs. `reopened`) |
 | `apps/cli`: `analyzr seed` (M3: `--project`, `--token-name`; M4 S4: `--value-chains`), `import` (M6 S1: the shared file rule, keys derived before sending, skipped plain XML, extractor warnings, the waiting tasks and the next agent step), `models list/requeue/delete` (M6 S1; since S5c-2 `models amend|pull`), `questions` (M6 S4; since S5a `questions [list]` and `questions answer`; since S5c-1 `questions outside|link|place` and notes without kinds; since S5c-2 `questions amend`; since UX2a `questions --group` and the groups in its summary line), `amendments list|export|withdraw` (M6 S5c-2), the amendments in `import`'s output (M6 S5c-2), `import` reading the manifest `analyzr-import.json` (pinned keys, provenance, import warnings with `next:` lines) and `models external-ids` (M6 S2a), `import`'s `next:` line with the web link for the unique calls of derived models and its agent-token notice (M6 S2c-2), `rules add --derived` and, with the owner key, `import`'s dry-run line and `next:` step for owners' rules for derived calls (M6 S2c-3), `rules pre-trust` and the system line's count of acceptances from before the trust rule (M6 S2c-4), `import`'s owner-rule suggestion leaving out calls into this import's reconstructed or as-told files (owner decision 30 (2)), `token create/list/revoke`, `status`, `health`, and `analyzr mcp` (stdio bridge for Claude Desktop); since M6 S3c step 3 the commands both CLIs share in `src/core-program.ts` (every one but `seed` and `mcp`), the parse guard in both (a word that reads as a flag is no option value, exit 2) and `src/plugin-main.ts`, the entry of the integrate plugin's bundled CLI `analyzr.mjs` (bundled since 0.1.4: next steps naming `node <path> --url <url>`, the owner key for this machine only; [M6 S3c step 3](#m6-s3c-step-3-2026-10-21), [step 4](#m6-s3c-step-4-2026-10-21)) | working; unit tests, an e2e test against a real server, and a live check against the running Docker stack; since M6 S3c step 3 parity tests of the plugin's entry against the checkout's, from source and since step 4 on the bundle |
@@ -1042,15 +1044,25 @@ requeued"). A done task answers its own `submissionId` with the stored result
 (`deps.clock`), so tests advance leases without waiting.
 
 **Claim input** (`analyzr-claim/1`, schema `ClaimInput` in the contracts): the model (key, name,
-revision, engine, processes), its head facts with default fields left out and documentation cut
-to 300 characters (`CLAIM_DOC_CHARS`), the candidates of `generateCandidates` around the model as
-`[type, from, to, basis, score]` tuples (since 0.2.0 without the pairs listed in `judged` or
-`skip`, so they are the pairs left to judge, the `compatible` search space and the pairs a
-decision settles), the partner endpoints they name (keyed by ref), and the non-obsolete relations
-touching the model with the human decision (reason, hold note, question, label), an agent's open
-question and the notes, sorted by type, `from` and `to` since owner decision 27 (before, they came
-in the database's physical row order, which updates and vacuum move). M3 added four optional parts and judge each pair once two more, so older
-inputs still parse and the format stays `analyzr-claim/1`:
+revision, engine, processes), its head facts with default fields left out and documentation cut to
+300 characters (`CLAIM_DOC_CHARS`), the candidates of `generateCandidates` around the model as
+`[type, from, to, basis, score]` tuples (since 0.2.0 without the pairs listed in `judged` or `skip`,
+so they are the pairs left to judge, the `compatible` search space and the pairs a decision settles;
+since owner decision 36 at most 1,000 `compatible` ones, `CLAIM_COMPATIBLE_CANDIDATES`, shared out
+over the model's endpoints round by round, each endpoint's best first, endpoints by ref
+(`boundCompatible`; a pair counts for its end in the model, its `from` where both are); of the pairs
+to judge (basis `rule`, `key`, `lexical`) at most what fits in `CLAIM_PAIR_BYTES` (400,000) of the
+input, shared out the same way (`claimPairs` in `domain/claim-pairs.ts`, `claimPairQuota` of
+`@analyzr/relations`, the bytes of the tuples and of the partner and process entries as
+`renderClaimInput` writes them), the rest named by the model's finding `claim-bound`; the optional
+`bounds` says how many it left out (`compatibleOmitted`, `pairsOmitted`) and what the candidate
+pass's partner bound left out of the model (`candidates`: `bounded` with the endpoints and partners,
+or `unavailable` with its reason and no candidates at all)), the partner endpoints they name (keyed
+by ref), and the non-obsolete relations touching the model with the human decision (reason, hold
+note, question, label), an agent's open question and the notes, sorted by type, `from` and `to`
+since owner decision 27 (before, they came in the database's physical row order, which updates and
+vacuum move). M3 added four optional parts and judge each pair once two more, so older inputs still
+parse and the format stays `analyzr-claim/1`:
 
 - `message_flow` facts carry `from` and `to`: the refs of the element or pool (participant) at
   each end inside the file (`attrs.sourceRef`/`targetRef`). Such a pair is never a relation
@@ -2209,7 +2221,7 @@ keeps `Usage: analyzr …` with a description that says to run it as
 `plugins/analyzr-integrate` is a second Claude Code plugin, next to the pipeline plugin
 `plugins/analyzr`, for interactive, non-pipeline skills
 ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.7, "S3b as delivered" in §8). Its
-version lives in its own `.claude-plugin/plugin.json` (0.1.9, owner decision 35) and moves with
+version lives in its own `.claude-plugin/plugin.json` (0.1.10, owner decision 36) and moves with
 every change of any plugin file: `RELEASES` in `tools/integrate/test/plugin.test.ts` pins a
 sha256 over the plugin's files per version, and the failing test prints the new hash. Its skills are unversioned (no
 `RELEASED` or `PLUGIN_RELEASES` row); the marketplace entry is pinned in
@@ -3171,8 +3183,10 @@ CSV, the file name; since S5a `answers.ts`: where an answer's text lands, the AP
 answer, the check of a sheet's rows); the CSV parser `parseOpenQuestionsCsv` and the sheet reader
 `readAnswerSheet` live in the zod-free `@analyzr/contracts/open-question-csv` since S5a (the
 server's export re-exports them). `use-cases/open-questions.ts` loads one read snapshot under
-`policy.require(…, 'read', …)` and memoizes the whole-project candidates per project on the live
-models' `modelKey=facts_hash` (at most 8 projects per server); its answer use cases require
+`policy.require(…, 'read', …)` and reads the whole-project candidates from the landscape's
+candidate pass, one per landscape version (the live models' sorted `modelKey=facts_hash`), computed
+in a worker and kept in a cache bounded by bytes since owner decision 36 ([Bounded candidate
+scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer use cases require
 `review` (below).
 
 - **Sources:** relation findings (`call-target-unknown`, `call-target-dynamic`,
@@ -3430,7 +3444,12 @@ reads nothing more. The candidates come from the new port method
 `AnalysisPort.candidateSource(projectFacts)`, which indexes the would-be landscape once
 (`indexCandidates` of `@analyzr/relations`, passed as `generateCandidates`' fourth parameter) and
 is built only when a task is queued; on 496 models a 50-file batch adds 0.67 s of CPU ([M6 S2b
-follow-up step 1](#m6-s2b-follow-up-step-1-2026-10-20)). Batches are merged by the contracts'
+follow-up step 1](#m6-s2b-follow-up-step-1-2026-10-20)). Since owner decision 36 they are the
+candidate pass of the would-be landscape (`AnalysisPort.candidatePass({version, facts})`, a
+landscape version of its own, computed outside the dry run's read when a model has a head; [Bounded
+candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); a pass past its limits
+gives no candidates and `relationsTasks.candidatesUnavailable` its reason.
+Batches are merged by the contracts'
 zod-free `mergeImpacts` (`@analyzr/contracts/impact-merge`, with `MAX_IMPACT_ITEMS` and
 `TRUST_REASON_ORDER`), which the CLI and the web share: the queued tasks sorted by key, the
 cancelled ones claimed first, then by key, before the cap, `claimed` and `pairs` added up (a pair
@@ -3534,7 +3553,10 @@ whole-project candidates (`generateCandidates` without a focus, unchanged) and, 
 pass, per model what `generateCandidates` around it gives of a basis other than `compatible`;
 `CandidateCache` keeps both and `loadOpenQuestionInput` returns them
 (`LoadedOpenQuestionInput.ownCandidates`), so the summary makes no cache lookup of its own and
-generates no candidates. The whole-project candidates alone overcount once only some models wait
+generates no candidates. (Since owner decision 36 the pass is `AnalysisPort.candidatePass`, one per
+landscape version in a worker, and `CandidateCache` is gone: [Bounded candidate
+scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08).)
+The whole-project candidates alone overcount once only some models wait
 (a pair with a model that does not wait can have an assigned basis only from that model's side,
 which the waiting model's claim does not assign: 5,503 against the exact 2,940 for 50 of 496
 models), and generating the own candidates per waiting model cost 5.9–6.9 s on the first summary
@@ -3817,7 +3839,7 @@ the server); after `pnpm build` the server serves it at http://127.0.0.1:7400.
 | `/projects/{key}/rules` | **Annahmeregeln** (owner decision 19, owners only; the tab „Regeln“ until UX1, now in the menu „Einstellungen“, which other roles do not see; the crumb names it): the system rule in one line, the project's auto-accept rules (since UX9 a row of „Aktiv“, „Bearbeiten“ and „Mehr“), the create/edit dialog with the live preview (since M6 S2c-3 with the third „Art“ „Eindeutige Aufrufe aus abgeleiteten Modellen“), apply, revoke, revisions, since M6 S2c-4 the system rule's line „… vor der Vertrauensregel angenommen – prüfen…“ with its dialog ([below](#auto-accept-rules-in-the-web-ui-owner-decision-19)) |
 | `/projects/{key}/value-chain` | **Wertschöpfungskette** (M4 S3, the tab counts open placement items): the chain on a full-viewport canvas, the side panel (from 1024 px an aside the zoom group's toggle hides, below it a sheet; UX6), edit mode; `?step=` selects a step, `?placement=plc_…` (the `reviewUrl` of placement writes) a placement and its step, `?from=open-questions` (the tab's links) leads the way back and the end of a decision to „Offene Fragen“ ([below](#value-chain-in-the-web-ui-m4)) |
 | `/projects/{key}/value-chain/steps/{element-id}` | **Step view** (drill-down, in the project layout): breadcrumb, sub-steps with counts, the step's processes (own, in the sub-steps, reached by call) with links to the model view and back to the chain |
-| `/projects/{key}/models/{model-key}` | **Model view** (since UX3, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.5 and §3.13): borderless bpmn-js `NavigatedViewer` (lazy chunk) with the shared canvas header and panel. The header (`components/canvas-header.tsx`): from 1024 px a card with the crumb „<Projekt> › Übersicht“ as the one way back, the model's name with its key small below, at most three chips (stage, „In analyzr ergänzt (n) · aus r<rev>“ naming the uploaded revision, the derived chip of UX8) and „Mehr“; below 1024 px a top bar with „‹ Übersicht“, the name, „Mehr“ and the first chip; „Beim Import übersprungen: 2 Elemente – Details“ from the model's open `extractor-loss` question below it (its „Details“ shows the card in „Fragen“). „Mehr“ (`ModelMore`, in the amendments chunk, never in the entry): „Herkunft …“ (a dialog, `components/model-provenance.tsx` `ProvenanceDetails`: „Aus Signavio 19.6.0 · exportiert am 14.10.2026 (angegeben)“, the place in the tool (since M6 S2b's follow-up step 5 „Im Quellsystem“ from `Model.identity`, as the newest import declared it, „Signavio: …“ when the revision declares no system or another one, no line for an identity without a folder), how the file was derived, who uploaded it, the losses of a conversion; an amended head through `source.upstream`; since M6 S2c-1 for a derived revision the line „Aufrufe: nur als Vorschlag (ohne Camunda-Engine)“ with every reason, plus „· von dir gesetzte Aufrufziele gelten als modelliert“ when a call target was set in analyzr; none for a modelled revision or one stored before S2c), „In Signavio öffnen“ for an http(s) link (`noopener noreferrer`; since step 5 `Model.identity.url`, so it no longer waits for the revisions), „Revisionen (n) …“ (a dialog, uploaded and amended), „BPMN herunterladen“, „Original herunterladen“ (an amended head's uploaded bytes), „Fürs Quellsystem“ with the change list as Markdown or CSV, and the line „<Engine> · Kopfrevision rN“. The panel „Dieses Modell“ (`components/canvas-panel.tsx`; from 1024 px an aside at the right, below it a sheet collapsed to its handle „Fragen 3 · Relationen 7“, the content `inert` while collapsed, Escape collapses, the canvas container ends above the sheet in both states) with the tabs **„Fragen (n)“** and **„Relationen (n)“**: it opens on „Fragen“ when there are questions or the selected element offers „Ergänzen“ or „Verknüpfen mit …“, else (and for `?relation=`) on „Relationen“, settled once per selection. „Fragen“: the model's open questions „Zu klären“ (M6 S4, a lazy chunk; since UX2b `group=ask&state=open`, an agent's question sits on its relation) as the tab's compact cards with „Im Tab zeigen“ and, since M6 S5c-1, each item's actions for reviewers; the collection's bar; a selected element an amendment can write (a process, a call, a message or signal endpoint, a start or end event; M6 S5c-2, one lazy module) shows „Ergänzen“ with the fields no open question of the element covers („Eintragen …“ or „Ändern …“ open the amend form) and its history (who, when, before → after, state, „Zurücknehmen“ after the cost); a selected collapsed subprocess (no fact in facts v1) offers „Verknüpfen mit …“: an accepted manual relation from its process to the picked process through `POST …/relations`, with „Rückgängig“. „Relationen“: two-line cards (type icon, the element, the status; the arrow with the other end's name and key; the confidence on a proposal only; „Aufruf, ausgehend: …“ as the accessible name), the selected one with „Zu … wechseln“ and „Prüfen“. `?relation=rel_…` highlights its endpoints (marker plus „Von“/„Nach“ label); `?element=` (a click on the canvas, a question's „Im Diagramm zeigen“) highlights one element and filters both tabs, its label in the panel header with „Alle zeigen“; elements with a finding keep the marker „Befund“ (the section „Befunde“ went, Q2; since owner decision 35's third review read from `GET …/findings?modelKey=`, which lists every ref of the model in a capped finding, the others' after them up to 100; a failing request for them shows „Modell konnte nicht geladen werden“, as a failing landscape does); amended shapes get a small pen on their lower right corner; the legend „gewählter Endpunkt · hat Relationen · Klick auf ein Element filtert die Liste.“ until the first click on an element, then behind the info button next to the zoom controls |
+| `/projects/{key}/models/{model-key}` | **Model view** (since UX3, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.5 and §3.13): borderless bpmn-js `NavigatedViewer` (lazy chunk) with the shared canvas header and panel. The header (`components/canvas-header.tsx`): from 1024 px a card with the crumb „<Projekt> › Übersicht“ as the one way back, the model's name with its key small below, at most three chips (stage, „In analyzr ergänzt (n) · aus r<rev>“ naming the uploaded revision, the derived chip of UX8) and „Mehr“; below 1024 px a top bar with „‹ Übersicht“, the name, „Mehr“ and the first chip; „Beim Import übersprungen: 2 Elemente – Details“ from the model's open `extractor-loss` question below it (its „Details“ shows the card in „Fragen“). „Mehr“ (`ModelMore`, in the amendments chunk, never in the entry): „Herkunft …“ (a dialog, `components/model-provenance.tsx` `ProvenanceDetails`: „Aus Signavio 19.6.0 · exportiert am 14.10.2026 (angegeben)“, the place in the tool (since M6 S2b's follow-up step 5 „Im Quellsystem“ from `Model.identity`, as the newest import declared it, „Signavio: …“ when the revision declares no system or another one, no line for an identity without a folder), how the file was derived, who uploaded it, the losses of a conversion; an amended head through `source.upstream`; since M6 S2c-1 for a derived revision the line „Aufrufe: nur als Vorschlag (ohne Camunda-Engine)“ with every reason, plus „· von dir gesetzte Aufrufziele gelten als modelliert“ when a call target was set in analyzr; none for a modelled revision or one stored before S2c), „In Signavio öffnen“ for an http(s) link (`noopener noreferrer`; since step 5 `Model.identity.url`, so it no longer waits for the revisions), „Revisionen (n) …“ (a dialog, uploaded and amended), „BPMN herunterladen“, „Original herunterladen“ (an amended head's uploaded bytes), „Fürs Quellsystem“ with the change list as Markdown or CSV, and the line „<Engine> · Kopfrevision rN“. The panel „Dieses Modell“ (`components/canvas-panel.tsx`; from 1024 px an aside at the right, below it a sheet collapsed to its handle „Fragen 3 · Relationen 7“, the content `inert` while collapsed, Escape collapses, the canvas container ends above the sheet in both states) with the tabs **„Fragen (n)“** and **„Relationen (n)“**: it opens on „Fragen“ when there are questions or the selected element offers „Ergänzen“ or „Verknüpfen mit …“, else (and for `?relation=`) on „Relationen“, settled once per selection. „Fragen“: the model's open questions „Zu klären“ (M6 S4, a lazy chunk; since UX2b `group=ask&state=open`, an agent's question sits on its relation) as the tab's compact cards with „Im Tab zeigen“ and, since M6 S5c-1, each item's actions for reviewers; the collection's bar; a selected element an amendment can write (a process, a call, a message or signal endpoint, a start or end event; M6 S5c-2, one lazy module) shows „Ergänzen“ with the fields no open question of the element covers („Eintragen …“ or „Ändern …“ open the amend form) and its history (who, when, before → after, state, „Zurücknehmen“ after the cost); a selected collapsed subprocess (no fact in facts v1) offers „Verknüpfen mit …“: an accepted manual relation from its process to the picked process through `POST …/relations`, with „Rückgängig“. „Relationen“: two-line cards (type icon, the element, the status; the arrow with the other end's name and key; the confidence on a proposal only; „Aufruf, ausgehend: …“ as the accessible name), the selected one with „Zu … wechseln“ and „Prüfen“. `?relation=rel_…` highlights its endpoints (marker plus „Von“/„Nach“ label); `?element=` (a click on the canvas, a question's „Im Diagramm zeigen“) highlights one element and filters both tabs, its label in the panel header with „Alle zeigen“; elements with a finding keep the marker „Befund“ (the section „Befunde“ went, Q2; since owner decision 35's third review read from `GET …/findings?modelKey=`, which lists every ref of the model in a capped finding, the others' after them up to 100; a failing request for them shows „Modell konnte nicht geladen werden“, as a failing landscape does; since blind review 15 the header says „Ein Befund fehlt gerade: …“ when that answer carries `claimBoundUnavailable`, and „Fragen“ says that questions about processes without a connection are missing when its open questions carry `candidatesUnavailable`, with the texts of the tab „Offene Fragen“); amended shapes get a small pen on their lower right corner; the legend „gewählter Endpunkt · hat Relationen · Klick auf ein Element filtert die Liste.“ until the first click on an element, then behind the info button next to the zoom controls |
 
 **The project shell** (UX1, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §2.2, §3.1, owner decision
 26; `src/routes/project.tsx`, `components/page-shell.tsx`): the crumb „analyzr › <Projekt>“ (a page
@@ -3829,7 +3851,10 @@ tabs „Übersicht“, „Relationen“, „Wertschöpfungskette“, „Offene F
 scrolling row of 35 px on a phone), each badge its object's open work and never 0, all from
 `src/lib/project-counts.ts` `useProjectCounts` (the same numbers feed „Als Nächstes“ and „Offene
 Punkte“; the three badges never count one item: „Relationen“ `isReviewItem`, „Wertschöpfungskette“
-`isOpenPlacement`, „Offene Fragen“ `totals.ask`, holds only there). Pinned right of the row,
+`isOpenPlacement`, „Offene Fragen“ `totals.ask`, holds only there; while the head's candidates are
+missing, `candidatesUnavailable`, „Offene Fragen“ shows its count with „+“, also „0+“, and why as
+its title and to screen readers, since „Prozess ohne Verbindung“ is held back then, blind review
+15). Pinned right of the row,
 outside its scrolling part: the button „Hochladen“ (editors and owners) and the owners' menu
 „Einstellungen“ (a gear: „Agent verbinden“, „Annahmeregeln“). Menus and popovers in the entry chunk
 (the gear, „Exportieren“, „Agent starten“) are `components/light-popover.tsx`: a trigger with
@@ -4732,6 +4757,40 @@ abspecken“):
   process alive only while busy. The CLI uploads to the server; the eval tools, the integrate
   plugin's scripts and the tests read files of the repository or the user's own export in-process
   (`libraryAnalysis`, `extractFacts`).
+- **Candidate pool** (owner decision 36, „Budget + Worker“; `sharedCandidatePool`,
+  `CANDIDATE_LIMITS`). The landscape's candidate pass runs in a second pool of the same class: one
+  worker (a pass may hold gigabytes, and one pass serves every reader of a landscape version),
+  120 s of its thread's CPU time, a 360 s wall-clock backstop, 3,072 MB of old-generation heap.
+  The task (`op: 'candidates'`) carries the project's facts; the worker answers the pass encoded
+  in typed arrays and one string of refs (`parse/candidate-codec.ts`), moved, not copied, to the
+  main thread, which builds a model's candidates from it where they are read. No request budget is
+  charged: the pass is the landscape's, not the request's. `CandidatePasses`
+  (`src/candidate-passes.ts`) runs one pass per landscape version at a time (later readers of the
+  version join it) and keeps passes up to 128 MiB of their encodings' exact bytes, the least
+  recently used out first; a pass larger than that is handed to its waiters only, so the cache never
+  holds an old pass beyond the bound while a new one computes. Past a limit the pass is
+  `too-complex` (CPU time or heap; remembered for the version, 64 bytes) or `server-busy` (the
+  backstop; not remembered, the next read tries again). Its queue is bounded (blind review 12): as
+  many passes compute as the pool has workers, at most `CANDIDATE_QUEUE` (4) more wait, and a new
+  version beyond them is `server-busy` at once; a request waits for passes at most
+  `CANDIDATE_WAIT_MS` (30 s) in all, counted from its first wait (`candidateWait`, blind review 15:
+  its upload, parse and transactions before that wait spend none of it), then reads `server-busy`
+  while the pass goes on and is kept for the next read; a
+  waiting pass of a project's head is dropped (its readers `server-busy`) once a newer head of that
+  project is asked for, and a head's facts are read only when its pass starts (a head that moved
+  meanwhile ends it `server-busy` without computing). No transaction waits for a pass: a use case
+  asks for the head's pass through `withPasses` (`domain/use-cases/head-passes.ts`), whose lookup
+  inside the transaction takes only a pass at hand (`cachedCandidatePass`, by the version the stored
+  hashes give, before the facts are loaded) and otherwise ends the transaction; the pass is computed
+  outside and the transaction runs again (at most `PASS_ATTEMPTS`, 4, the last one reading
+  `server-busy` rather than waiting). An amendment's cost, whose landscape exists only inside its
+  write, is finished after the transaction when its pass is not at hand, so the derivation is not
+  parsed twice. A claim computes, at once and before its transaction, only the passes of the
+  projects whose tasks it will take (`TaskStore.upcoming`, the claim's query without the lock);
+  inside, a relations task whose pass is not at hand stays queued (`skipRelationsIn`); a claim with
+  fewer items than `max` computes the passes of those projects whose tasks would fill its room after
+  its transaction and claims again, round after round, until it is full, nothing is deferred or a
+  round gets none of its passes (blind review 15), and only then names a project in `deferred`.
 - **Calibration** (Node 24.23 on 12 cores busy with other work, load 3 to 10; the CPU time of the
   worker thread; `apps/server/src/parse/pool.ts` `PARSE_LIMITS`). The costliest real shapes are the
   MIWG exports scaled to the file limits (40 files: the largest export of each tool and the
@@ -4970,12 +5029,64 @@ offers per endpoint the rule/key pairs, the top 5 lexical matches (score
 `0.6 · concept Jaccard + 0.4 · relative Levenshtein`; camelCase split, DE/EN stopwords, a short
 generic DE/EN synonym list with inflection, `ge…` participle and compound-head handling) and up
 to 30 further compatible endpoints; calls only while their target is open. With a focus model it
-returns that model's perspectives (a subset of the unfocused run). `labelBaseline` (`baseline-label/1`) is plain
-label matching: a search label (lowercase, non-ASCII-alphanumerics → space, words sorted and joined),
-Levenshtein ≤ 4 between every end/intermediate throw and every start/intermediate catch
-(whatever the event definition, scope or process), call activities by label to process-model
-name (file stem, or process/pool name in collaborations). Facts lack timer/conditional/link and
-error/escalation events, so the eval passes them in as `extraEvents` from a full parse.
+returns that model's perspectives (a subset of the unfocused run). **Bounded scoring** (owner
+decision 36, `src/text.ts`, `src/candidates.ts`): a text is scored by its first 12 content words
+(`MAX_SCORED_WORDS`, normalised by `contentWords`: camelCase split, `normalizeKey`, stopwords out)
+joined by spaces and cut after 64 UTF-16 code units (`MAX_SCORED_LENGTH`); that string
+is the Levenshtein input and its words give the concepts (a word the cut divides counts with its
+first part). `levenshtein` is Myers' bit-parallel algorithm in Hyyrö's block form, exact for every
+length in ⌈m/32⌉ · n word steps (m the shorter string). The assessor of a proposed pair
+(`createPairAssessor`) rates it on the endpoints' whole texts (`wholeTextForm`), not the bounded
+forms, so beyond the bounds the two can differ either way: a word shared only after the twelfth
+content word or the 64th code unit makes a pair `lexical` there but no `lexical` candidate, and
+texts alike only in a long first word a `lexical` candidate but `semantic` there ("Bounded candidate
+scoring", second review, item 6). **The partner bound** of a landscape is `partnerBound(weight)` =
+min(100, ⌊`CANDIDATE_PASS_BUDGET` / weight⌋) (`DEFAULT_PARTNERS_PER_ENDPOINT` 100, the budget
+300,000); its weight (`CandidateIndex.weight`) is, per relation type, the texts of the endpoints it
+ranks on each side times the most texts an endpoint of the other side has, an endpoint without a
+text counted as one, added up: what one partner more per endpoint costs a pass in comparisons of two
+texts, and at least the endpoints with a partner, so the candidates a pass emits besides the rule
+tier's stay below the budget too. Every corpus landscape keeps 100 (`nordwind-handel` weighs 589); a
+file at the element limit (`tasks-24990`, 49,982 endpoints of one text each) gets 6; five such
+files, the most one import holds, 1; a heavier landscape (several imports) gets 0, its endpoints
+above the bound then ranked against their rule-tier partners only. An endpoint with at most the
+bound of compatible partners is ranked against all of them, as before; one with more against its
+rule-tier partners and the bound of partners it meets through an inverted index per type and side,
+chosen **by exact similarity**: it reads first the partners with a text of the same words (they
+score 1), then its concept buckets from the rarest, each bucket's entries ordered by ref, at most
+`INDEX_ENTRIES_PER_PARTNER` (8) entries per partner the bound admits (entries of its own process, of
+its rule-tier partners and repeats count), computes for every linked partner met its exact
+similarity and keeps the best by the ranking's own total order (score, then Jaccard, descending,
+then ref); once the bound of partners is kept, a partner whose upper bound (`bestSimilarityBound`:
+the exact Jaccard, and for the Levenshtein signal the shorter string's length over the longer's) is
+below the score of the last one kept gets no Levenshtein, since it cannot rank before it. A
+concept's bucket (`conceptBucket`) is `=` plus the concept below 5 code units and `~` plus its first
+four from 5 on, so two concepts that `conceptsMatch` always share one and every partner with a
+Jaccard signal above zero shares a bucket (a few without one do too). The compatible count comes
+from per-process counts less the message flows inside a file (precomputed once per type), so no
+endpoint scans the other side, and `textsOf` finds a process endpoint's process through a map by
+ref. **What a pass costs** (any landscape): linear work in its endpoints and texts (the index, the
+text forms of at most 12 words and 64 code units, the buckets), the rule tier's pairs (which
+decision 35 bounds per name and per landscape on its branch), and at most 8 · bound · weight ≤
+2,400,000 comparisons of two texts (bound · weight ≤ 300,000 below the bound), each at most 2 · 64
+word steps of Levenshtein and 12 × 12 concept checks that read at most 12 · 64 code units together.
+`candidatePass` gives from one pass the whole-project candidates, each focus model's candidates of
+every basis (`around`, the claim's) and of an assigned basis (`byFocus`, the summary's), and what
+the bound left out (`bounds`: the bound, the endpoints ranked, per model the endpoints above the
+bound and the compatible partners they were not ranked against). Output is the unbounded
+generation's wherever the bounds do not bind (every endpoint at most the bound of compatible
+partners, every text at most 12 content words and 64 code units joined), which every corpus
+landscape satisfies; `candidate-golden.test.ts` pins it. Beyond them it changes: a text's later
+words are not scored, and an endpoint above the bound is ranked only against the best partners among
+those it meets; a partner it does not meet shares no rare concept bucket with it (one sharing none
+ranks after every sharing one by Jaccard 0, except a `lexical` match by spelling alone) or lies
+beyond the visits in its buckets (common words, many partners of the same score). `labelBaseline`
+(`baseline-label/1`) is plain label matching: a search label (lowercase, non-ASCII-alphanumerics →
+space, words sorted and joined), Levenshtein ≤ 4 between every end/intermediate throw and every
+start/intermediate catch (whatever the event definition, scope or process), call activities by label
+to process-model name (file stem, or process/pool name in collaborations). Facts lack
+timer/conditional/link and error/escalation events, so the eval passes them in as `extraEvents` from
+a full parse.
 
 **Procedures** (`packages/procedures`). One Markdown file per procedure in the package root:
 frontmatter of `key: value` lines with `id`, `version` (`x.y.z`), `title`, `status`
@@ -5462,8 +5573,51 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 - `packages/relations/test`: endpoint rules, the rule tier, candidates, text similarity and the
   baseline on hand-built facts (`test/support/facts.ts`), plus `_sample` end to end through
   `extractFacts`; since M6 S2b's follow-up step 1 the prepared index (`indexCandidates`) giving the
-  same candidates as without it, on a synthetic landscape and for every focus model of `_sample`
-  and `nordwind-handel` (the holdout left out).
+  same candidates as without it, on a synthetic landscape and for every focus model of `_sample` and
+  `nordwind-handel` (the holdout left out). Since owner decision 36 the bounds on scoring ([Bounded
+  candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)):
+  `test/support/reference.ts` is the unbounded generation of `main` before them (`29628bc`: the
+  plain Levenshtein programme, whole texts, every compatible partner), against which `text.test.ts`
+  checks `levenshtein` on block-edge lengths and 3,000 random pairs both ways (surrogate pairs, lone
+  surrogates, NUL, U+FFFF), `conceptJaccard` on 2,000 random concept lists, that matching concepts
+  share a bucket, and that the bounded text forms equal the whole text's within the bounds;
+  `candidate-bounds.test.ts` checks eight random landscapes whole and per focus model, the partner
+  bound at 100 and 101 partners (all partners, then the rule-tier and concept-sharing ones, the
+  output still the reference's), the choice above the bound by score, Jaccard and ref (under a
+  bound of 4, the reference's first four; a partner whose bound ties the last one kept, first by
+  ref), the rarest bucket read first (a common bucket does not use up the visits) and the partners
+  of the same words before it, random landscapes under a bound of 3 (every kept partner among the
+  best of those met by the reference's order, at least 20 endpoints exactly the reference's best
+  three; every rule-tier pair kept, the one-pass and focus runs alike), the pass budget (the
+  default bound for corpus-sized landscapes, the weight by texts, at most the budget's bound per
+  endpoint and what it left out per model, nothing left out within the bound), the similarity
+  computations of four pathological landscapes at 400 and 800 throws and catches (at most 2n · 100
+  and below 2n²/3, against 2n² unbounded), the process lookup by reads, the densest files (25,000 +
+  25,000 endpoints in one file: bound 6, every endpoint reported; five such files: bound 1, a
+  focus model's candidates), and three files at the limits within a minute (2,200 + 2,200
+  endpoints with 1,000-character names; 2,200 + 2,200 whose 12-word names share their first 72
+  letters; 2,000 + 2,000 with a name of their own each, exactly 2,000 `lexical` candidates);
+  `assess.test.ts` rates a pair of long labels on their whole texts; `candidate-golden.test.ts`
+  pins the sha256 of every corpus landscape's candidates (whole, per focus model and the one-pass
+  `projectCandidates`, the holdout by digest only) and `nordwind-handel`'s 1,806. In
+  `apps/server`: `test/unit/candidate-passes.test.ts` (the codec gives `nordwind-handel`'s pass
+  back exactly; the cache's single flight, its bound in bytes with the least recently used out, a
+  pass above the bound not kept, a version-less pass not kept, `too-complex` kept, `server-busy`
+  not; a worker's pass equals the library's; 200 copies of a model under a 50 ms CPU limit give
+  `too-complex` while the event loop keeps ticking, under a 50 ms wall-clock backstop `server-busy`;
+  the queue's room, its wait limit, a superseded head dropped, facts read late, a peek that never
+  computes, the landscape version whatever the models' order),
+  `test/integration/candidate-pass-queue.test.ts` (no database transaction open while a read, a
+  claim or an amendment waits for its pass; a claim's passes only of the tasks it takes, a task left
+  queued and named in `deferred` while its pass waits), `test/unit/compatible-quota.test.ts` (the
+  1,000 `compatible` shared out per endpoint, each one's best kept, 16 or 17 for 60 endpoints of
+  30), `test/integration/claim-bounds.test.ts` (PostgreSQL, the fake analysis: 60 throws and 60
+  catches with a name of their own each give 1,800 `compatible` candidates around the sender, whose
+  claim lists 16 or 17 of each throw's best, by score, all 60 `lexical` ones and
+  `bounds.compatibleOmitted` 800; a pass `too-complex` gives the summary's `candidates`
+  `unavailable`, a dry run's `candidatesUnavailable` and a claim without candidates, the writes
+  standing; 110 partners of one throw give `bounded` with 1 endpoint and 10 partners in the summary
+  and the claim).
 - `pnpm eval:candidates` (`eval/tools/src/candidates.ts`, `landscape.ts`, `score.ts`,
   `report.ts`) scores every landscape in `eval/corpus` not starting with `_`. Gates per
   landscape: rule-tier precision 1.0 (unlisted pairs count as wrong in a closed world), no
@@ -10530,3 +10684,712 @@ Two more points (the second review, 2026-12-08):
   chain whose step names give more than the bounds keeps its mass placements by name. The first
   such write withdraws them like the relations' (one `placement.withdrawn` event and one
   assertion each, in multi-row statements since this review).
+### Bounded candidate scoring, owner decision 36 (2026-12-08)
+
+Same machine (12 cores, 23 GB), shared and heavily loaded throughout (load 20 to 56, about 30 %
+steal), so wall times are noisy and the server's main-thread CPU time is the figure to compare;
+branch `dominikhorn93/candidate-bounds` from `main` (`29628bc`); PostgreSQL 17.11 in a compose
+project of its own. The problem: `generateCandidates` ranked every endpoint against every
+compatible endpoint of its type and compared whole texts with the plain Levenshtein programme
+(labels up to 200, keys up to 1,000 characters), synchronously on the main thread, wherever
+candidates are read: `GET …/summary` and the open questions (memoized per project, at most 8),
+the claim (for the claimed model and each partner model, unmemoized) and the dry runs. The owner
+chose „Eigener PR, jetzt parallel“ ([HANDOFF.md](HANDOFF.md) §4 decision 36; CONCEPT §7
+"Bounded candidate scoring"; [Relations](#conventions) for the code, its bounds and the worst
+case per endpoint).
+
+1. **What changed** (five code commits): `levenshtein` is Myers' bit-parallel algorithm (exact); a
+   text is scored by its first 12 content words cut after 64 code units, for the Levenshtein input
+   and the concepts alike; an endpoint with more than 100 compatible partners is ranked against its
+   rule-tier partners and at most 100 that share a concept bucket, through an inverted index visited
+   in constant time per entry (at most 800 entries); the compatible count and the partners come from
+   per-process lists, a process endpoint's texts from a map by ref; the claim lists at most 1,000
+   `compatible` candidates (`CLAIM_COMPATIBLE_CANDIDATES` in
+   `apps/server/src/domain/use-cases/analyses.ts`) and indexes the landscape once for the claimed
+   model and its partner models (`candidateSource`) instead of once per model. No contracts,
+   procedure or plugin change; no code file of decision 34's or 35's branches.
+2. **Equivalence where nothing binds.** (a) Myers' algorithm computes the same edit distance as
+   the plain programme for every pair of strings (tested on 3,000 random and the block-edge
+   pairs); (b) a text with at most 12 content words and at most 64 code units joined is not cut,
+   so its form (words and concepts) is the whole text's, and `conceptJaccard` matches greedily
+   as before (its two shortcuts, the first code unit and the bit set, only skip comparisons that
+   fail); (c) an endpoint with at most 100 compatible partners is ranked against exactly the
+   partners `main` ranked it against (`canLink`), and the ranking (score, Jaccard, ref) is a total
+   order, so the order of scoring is irrelevant and the emitted candidates are the same; (d)
+   every corpus landscape satisfies (b) and (c) for every endpoint and text (the holdout checked
+   by a yes/no aggregate only), and `candidate-golden.test.ts` pins the sha256 of the whole-project
+   candidates, every focus model's and the one-pass `projectCandidates` to those of `main`, for
+   `_sample`, `nordwind-handel` (1,806 candidates) and the holdout. Beyond the bounds the output
+   changes (the list in [Relations](#conventions)); on the files below, `distinct2000` gives
+   2,000 candidates instead of 64,494 (each throw's catch with its number, all `lexical`; the
+   62,494 `compatible` ones had Jaccard 0), `long50` 1,831 instead of 2,100.
+3. **Measured in process** (`projectCandidates` of one file, what the summary computes; main-
+   thread CPU, wall, peak RSS, candidates; one file with n throws in one process and n catches in
+   another, each with a message of its own unless said; the bench scripts are not in the
+   repository):
+
+   | file | `main` | branch |
+   |---|---|---|
+   | `long50`: n = 50, 1,000-character names | 43.2 s, 44.2 s, 144 MB, 2,100 | 0.09 s, 0.24 s, 141 MB, 1,831 |
+   | `long100`: n = 100, likewise | stopped after 300 s (decision 35's branch, with `main`'s scoring: 187.6 s, 4,861) | 0.24 s, 1.1 s, 144 MB, 4,061 |
+   | `long2200`: n = 2,200, likewise (4.8 MB) | stopped after 300 s | 7.4 s, 23.0 s, 349 MB, 100,263 |
+   | `distinct2000`: n = 2,000, short names of their own | 50.8 s, 52.1 s, 284 MB, 64,494 | 0.21 s, 0.58 s, 191 MB, 2,000 |
+   | `prefix2200`: n = 2,200, 12 words of 78 letters sharing their first 72 | not run (whole-text Levenshtein, as `long2200`) | 2.3 s, 6.5 s, 340 MB, 152,775 (before the fifth commit: 41 s for n = 400) |
+   | `procs20000`: 20,000 processes and one open call | 4.4 s, 14.7 s, 306 MB, 20,000 | 1.0 s, 2.2 s, 317 MB, 20,000 |
+   | `fan2000`: n = 2,000 of one message | 109.0 s, 146 s, 3.0 GB, 4,000,000 (decision 35's branch: 19.3 s, 21.9 s, 303 MB, 138,775) | alone the rule tier's 4,000,000 pairs as on `main` (136 s, 3.2 GB); merged with decision 35's branch: 1.6 s, 3.5 s, 303 MB, 138,775 |
+
+4. **Measured over HTTP** (a server of each tree on a fresh database per file: the PUT, a cold
+   `GET …/summary`, a dry-run PUT of the file with one process added, and an agent's claim of the
+   relations task; main-thread CPU, wall, peak RSS; for the claim its candidates by basis and
+   size):
+
+   | file | route | `main` | branch |
+   |---|---|---|---|
+   | `long50` | summary | 51.4 s, 52.5 s, 303 MB | 0.13 s, 0.34 s, 295 MB |
+   | | dry run | 50.2 s, 50.4 s, 164 MB | 0.12 s, 0.52 s, 299 MB |
+   | | claim | 65.7 s, 133.7 s, 174 MB; 395 `lexical` + 1,705 `compatible`, 340 KB | 0.11 s, 0.44 s, 303 MB; 215 + 1,000, 293 KB |
+   | `long100` | summary | no answer after 300 s (113 s CPU by then), server stopped | 0.59 s, 2.3 s, 299 MB |
+   | | dry run, claim | – | 0.56 s and 0.45 s; claim 514 + 1,000, 537 KB |
+   | `long2200` | PUT | 6.2 s (the write itself, unchanged) | 8.7 s |
+   | | summary | no answer after 300 s (106 s CPU by then), server stopped | 7.2 s, 15.3 s, 477 MB |
+   | | dry run | – | 8.4 s, 17.0 s, 526 MB |
+   | | claim | – | 8.2 s, 19.0 s, 606 MB; 1,200 `key` + 16,823 + 1,000, 8.4 MB |
+   | `distinct2000` | summary | 44.2 s, 45.3 s, 556 MB | 0.83 s, 2.8 s, 312 MB |
+   | | dry run | 57.7 s, 87.1 s, 626 MB | 1.2 s, 3.2 s, 338 MB |
+   | | claim | 46.0 s, 52.0 s, 652 MB; 2,000 + 62,494, 4.9 MB | 0.33 s, 0.83 s, 354 MB; 2,000 + 0, 1.3 MB |
+   | `prefix2200` | summary, dry run, claim | not run | 3.5 s, 4.4 s, 3.3 s; claim 21,975 + 1,000, 10.7 MB |
+   | `procs20000` | summary, dry run, claim | not run | 2.4 s, 2.6 s, 1.5 s; claim 0 + 1,000, 3.3 MB |
+   | `fan2000` | PUT | out of heap (decision 35) | alone likewise (out of heap after 141 s); merged with decision 35's branch 1.5 s |
+   | | summary, dry run, claim | decision 35's branch alone: summary 14.5 s, claim 33.9 s (138,775, 8.2 MB) | merged: 2.6 s, 2.3 s, 2.1 s (5.0 s, 5.5 s, 3.8 s wall); claim 19,975 + 1,000, 1.5 MB |
+
+   A cached summary costs at most 20 ms of CPU on both. The PUT's main-thread time on `long2200`
+   and `procs20000` (6 to 9 s) is the write itself (ingest, rule tier, recompute), the same on
+   `main`, not the candidates.
+5. **Tests** (which fail on `main`, run there with the new test files copied in): of the 42
+   relations tests in `text.test.ts`, `candidate-bounds.test.ts` and `candidate-golden.test.ts` at
+   the third commit, 18 fail on `main`: the bucket property and the bounded forms beyond the
+   bounds (`conceptsMatch` and `conceptBucket` are not exported there, the forms not cut), every
+   test that reads `rankedPartners` (the random landscapes, the partner bound, the op counts of the
+   pathological landscapes) and `distinct2000` within a minute (64,494 candidates instead of
+   2,000, after 99.8 s); `long2200` within a minute was skipped there (hours). The rest pass on
+   `main` by design: the Levenshtein, Jaccard and bounded-form equivalences and the corpus
+   digests pin `main`'s output. Added since: the process lookup by reads (2,003,001 reads of the
+   process list on the scan, at most 4,002 now) and `prefix2200` within a minute (no result after
+   ten minutes on the code before the fifth commit). `claim-bounds.test.ts` fails on `main`: the
+   claim lists 1,800 `compatible` candidates.
+6. **Gates**, on the code of `ee29dcb` (the branch before this paragraph): `pnpm format:check`,
+   `pnpm -r typecheck`, `pnpm -r lint`, `eval:candidates`, `eval:replay`, `eval:placements` and
+   `eval:descriptive` with every report unchanged byte for byte (`git diff eval/reports` empty),
+   the generators (integrate, procedures, client) and `pnpm notices` without a change, the
+   integrate plugin's validation; `pnpm -r test` failed once on the known flaky web test of the
+   bulk-accept dialog and passed on the rerun: server 1,839, integrate 1,037 (1 skipped), web
+   687, CLI 347 (7 skipped), contracts 232, bpmn-facts 209, relations 120, eval/tools 120,
+   agent-sim 57, procedures 37, demo 27, notices 9, client 6. Earlier runs at a load up to 62 on
+   12 cores failed by timeouts, also in packages the branch does not touch, and one found the
+   pipeline test whose failing port (`candidates`) the claim no longer calls: it now fails
+   `candidateSource` (in the claim's commit).
+
+Not checked or open at the first delivery (the rework below answers each): the candidates still run
+on the main thread, so a file at the limits holds a cold summary, a dry run or a claim for 7 to 9 s
+of CPU (`long2200`), bounded but not short (a worker thread or one memoized pass per landscape
+version for the summary, the dry run and the claim would free it); a claim's assignment (`rule`,
+`key` and `lexical`) is not bounded, so a model with thousands of endpoints gives a claim of
+megabytes (`prefix2200` 10.7 MB, mostly 21,975 `lexical` candidates and its own facts), far above
+the ~100 KB the procedure is written for; the numbers of the bounds are the implementing agent's
+(HANDOFF §4 decision 36 (a)).
+
+**Rework after a blind review** (2026-12-08 and 09; base `f60108c` of decision 34's branch
+`dominikhorn93/moddle-warning-budget`, since the pass reuses its parse pool). The review
+found the first delivery bounded the work per endpoint, not per landscape: a file within the
+upload limits (`tasks-24990`: 24,990 tasks with a trigger each, 49,982 endpoints, 5 MB) cost 55 to
+94 s of main-thread CPU per summary, dry run and claim, and a cheap request waited 42 s meanwhile
+(the text above said 7 to 9 s); five such models ran the server out of heap, because the
+`CandidateCache` kept a previous pass (1.1 GB a model) while the next one computed; above 100
+compatible partners the partners were chosen by bucket counts and ref order, not by similarity, so
+`lexical` candidates were lost from about twice the size of `nordwind-handel` on (337 of 12,011 in
+a generated 500-model landscape, 105 of them of identical text), unreported; the pair assessor
+rated proposals on the bounded forms; a claim's size was unbounded (33 MB for one 5 MB model); the
+1,000 `compatible` of a claim were the best by global score, so the weakest endpoints lost their
+search space first; two mutants of the bucket order survived the tests, the claim test passed
+when the lowest 1,000 were kept, and the densest files were untested. Corrections to the text
+above: the worst case per endpoint was not a bound per landscape, "they would rank after every one
+that shares one anyway" held for `compatible` partners only, and the 64 characters are UTF-16 code
+units of the normalised content words. The owner decided (2026-12-08) „Budget + Worker“, „Nach
+Ähnlichkeit, ausweisen“, „Kappen, Rest als Befund“ and „Alle beheben“ (HANDOFF §4 decision 36).
+
+1. **What changed.** (a) `@analyzr/relations`: the pass budget and the partner bound per landscape
+   (`CANDIDATE_PASS_BUDGET`, `partnerBound`, `CandidateIndex.weight`), the partners above the bound
+   chosen by exact similarity in the ranking's own order, the same words and the rarest buckets
+   read first, a Jaccard bound sparing the Levenshtein of partners that cannot rank
+   ([Relations](#conventions)); `candidatePass` gives the whole-project candidates, every focus
+   model's (`around`) and what the bound left out (`bounds`); the assessor rates a pair on the
+   whole texts (`wholeTextForm`). (b) The server: `AnalysisPort.candidatePass(request)` (the
+   version, the facts or a loader of them, the project's head) replaces `candidates`,
+   `candidateSource` and `projectCandidates`; one pass per landscape version (the sorted
+   `modelKey=factsHash`, `landscapeVersion`), computed in a worker of a second parse pool
+   (`sharedCandidatePool`, `CANDIDATE_LIMITS`: one worker, 120 s of CPU time, a 360 s backstop,
+   3,072 MB of heap), moved to the main thread as typed arrays (`parse/candidate-codec.ts`), single
+   flight per version and cached up to 128 MiB of encoded bytes (`CandidatePasses`, the [Candidate
+   pool](#conventions)); the summary, the open questions, a claim, the import's dry run and an
+   amendment's cost read it; a claim warms the passes of its projects before its transaction takes
+   the project lock (since the second review only those of the tasks it will take, and no read or
+   write computes one inside its transaction: "Second blind review" below). (c) A pass past its
+   limits never fails a write and no read throws: the summary's `candidates` is `{state:
+   'unavailable', reason}`, a dry run's `relationsTasks.candidatesUnavailable` and an amendment
+   cost's `candidatesUnavailable` carry the reason, a claim lists no candidates and says why in
+   `bounds.candidates`; their pairs to judge are then the stored relations' pairs only. (d) What the
+   bound left out is reported: the summary's `candidates` `{state: 'bounded', partnersPerEndpoint,
+   endpoints, models, partners}` (else `complete` with the bound), the claim's `bounds.candidates`
+   for its model. (e) The claim's `compatible` candidates are shared out per endpoint
+   (`boundCompatible`) and `bounds.compatibleOmitted` counts the rest. (f) A claim's pairs to judge
+   (its model's candidates of basis `rule`, `key`, `lexical`, `CandidatePass.own`) are bounded by
+   `CLAIM_PAIR_BYTES` (400,000, in the contracts) and, since the second review, by `CLAIM_PAIRS`
+   (500): round by round each endpoint of the model (a pair within the model counts for its `from`;
+   within a round by the rank of the pair each takes, before the second review by ref) takes its
+   next best pair, each pair costing its candidate tuple and, the first time a kept pair names them,
+   its partner endpoint and that partner's process entry, exactly as `renderClaimInput` writes them
+   (`claimPairCost`), and the first pair that would exceed either bound ends the quota
+   (`claimPairQuota` and `claimBoundFinding` in `packages/relations/src/claim-pairs.ts`, pure;
+   `claimPairs(projectFacts, pass)` in `apps/server/src/domain/claim-pairs.ts`, per landscape
+   version). The pairs beyond are no candidate of the claim, no assignment and no pair to judge: the
+   claim (its candidates and `planClaim`'s partner rule), the summary's `pairsToJudge`, the import
+   dry run, the amendment cost and `eval:descriptive`'s claim estimate read the same `claimPairs`; a
+   submission's `uncovered` reads the stored assignment, and requeueing reads no candidates.
+   `bounds.pairsOmitted` counts them, and one finding `claim-bound` per model names them for a
+   human: its refs the model's endpoints with pairs left out, its German detail the pairs named and
+   left out („Die Analyse dieses Modells nennt dem Agenten X von Y möglichen Paaren …“); it is
+   computed on read from the head's candidate pass (`GET …/findings`, `GET …/landscape` and the
+   claim's `findings`; none while the pass is unavailable), never stored, raises no open question
+   („Befunde“ lists it), and migration `0024_finding_claim_bound` (0023 before the rebase onto
+   decision 35, whose `0023_finding_name_fan_out` comes first) only widens `finding_kind_check`.
+   The web names it „Zu viele Paare für eine Analyse“ and shows the summary's `candidates` beside
+   the pairs to judge („Kandidaten begrenzt“, „keine Kandidaten berechnet“, `candidatesNote`);
+   integrate plugin 0.1.10 bundles the contracts (0.1.9 before the rebase onto decision 35).
+2. **The bounds and the import limits.** A file holds at most 50,000 XML elements and 5 MB; an
+   import at most 50 files and 25 MB, so at most five files at the element limit (`MAX_IMPORT_BYTES`
+   over the 5 MB a file of 50,000 elements takes). An endpoint has at most a handful of texts (a
+   message or signal end 2, a call 2 against a process's 5) and, since the second review, counts as
+   at least one (before, an endpoint without a text weighed 0, so a file of thousands of them kept
+   bound 100), so the weight is at least the endpoints with a partner and a small multiple of them:
+   `nordwind-handel` 589 (bound 100), `tasks-24990` 49,980 (bound 6), the 18,100-call file 217,200
+   (bound 1), five copies of `tasks-24990` 249,900 (bound 1); a landscape built from several imports
+   may weigh more and gets bound 0 (rule-tier partners only). The comparisons a pass makes besides
+   the rule tier's pairs stay below 8 · 300,000 = 2,400,000 pairs of texts for every landscape, each
+   bounded by the text forms, and the candidates it emits besides them below 300,000 (an endpoint
+   with a partner emits at most the bound's); the rest of a pass is linear in the endpoints. Encoded
+   at about 51 bytes a candidate, a pass takes at most about 15 MB and its refs; the largest
+   measured is 15.13 MB (five copies of `tasks-24990`, item 4), a landscape of bound 100 at its
+   weight's limit (1,500 throws and 1,500 catches named by two shared words and a number, weight
+   3,000) 84,492 candidates and 4.22 MB (3.1 s of CPU time, 322 MB peak RSS). The worker's limits
+   are about four times the costliest landscape one import holds (below).
+3. **Measured over HTTP** (one server on a fresh database per scenario, PostgreSQL 17.11 in the
+   compose project `analyzr-cands2`; load 1.3 to 1.9 on 12 cores; main-thread CPU, the candidate
+   worker's CPU, wall clock, the process's peak RSS; before: the first delivery at `133a8db`, from
+   the reviewer's logs):
+
+   | input | route | before: wall, main CPU, peak RSS | after: wall, main, worker, peak RSS |
+   |---|---|---|---|
+   | `tasks-24990` | PUT | 15.3 s, 11.4 s, 490 MB | 11.6 s, 6.5 s, – (2.5 s parse), 586 MB |
+   | | cold summary | 55.8 s, 55.1 s, 1,278 MB | 22.3 s, 3.9 s, 18.4 s, 1,088 MB |
+   | | dry run | 55.3 s, 54.9 s, 1,864 MB | 19.2 s, 2.2 s, 15.2 s, 1,418 MB |
+   | | claim | 78.7 s, 75.0 s, 2,195 MB; 33.2 MB | 2.9 s, 2.7 s, –, 1.6 GB; 18.8 MB: pairs 475 KB (5,545 `lexical` + 1,000 `compatible`; `pairsOmitted` 211,626), facts 7.1 MB, findings 11.3 MB |
+   | four copies | cold summary | 223.0 s, 220.6 s, 3,536 MB | 29.4 s, 8.2 s, 20.4 s, 2,107 MB |
+   | five copies | cold summary | no answer after 301 s (276 s CPU, 4,419 MB) | 39.5 s, 12.4 s, 27.2 s, 2,350 MB |
+   | a fresh project of one copy beside them | cold summary | the server out of heap | 20.6 s, 3.9 s, 16.4 s, 1,169 MB; the server stays up |
+   | `tasks-1000` (2,000 endpoints) | cold summary, dry run | `main` in process 109.4 s | 9.6 s and 7.4 s wall, main 0.5 and 0.1 s, worker 9.2 and 7.2 s |
+   | | claim | – (without the pair bound 1.26 MB: 7,235 + 1,000) | 0.37 s, 0.31 s, –, 0.48 GB; 1.19 MB: pairs 470 KB (6,013 + 1,000; `pairsOmitted` 1,222), facts 286 KB, findings 433 KB |
+   | 18,100 calls (merged with decision 35's branch) | cold summary, dry run | in process 93.5 s, 963 MB, 1,162,852 candidates | 11.4 to 12.6 s and 11.8 to 14.0 s wall, main 1.9 to 2.3 s, worker 9.3 to 10.2 s, 1.16 GB |
+   | | claim | – (without the pair bound 21.2 MB: 31,107 `lexical`) | 2.6 s, 2.1 s, –, 0.95 GB; 17.2 MB: pairs 400 KB (2,189 `lexical`; `pairsOmitted` 28,918), facts 8.8 MB, findings 5.8 MB (18,100 `unresolved-call` 4.5 MB, `claim-bound` 1.3 MB with 16,515 refs), the model 2.2 MB |
+
+   The claims after the pair bound were measured in a second round (load 2.3 to 4.2, passes 15 to
+   40 % slower than in the first). The summary's `pairsToJudge` and the dry run's pairs equal the
+   claim's assignment: 5,545 on `tasks-24990` (217,171 without the pair bound), 6,013 on
+   `tasks-1000`, 2,189 on the 18,100 calls. **The largest claim** within the file limits: the
+   reviewer's partner-heavy landscape (`claimmax`: 2,000 receive tasks and 10,000 partners with
+   200-character labels, documentation and 1,000-character message names) gave 16.56 MB before
+   (partners 15.88 MB) and 0.97 MB now (243 pairs, partners 386 KB, findings 434 KB); one 5.12 MB
+   file made to maximise its own facts (24,990 send tasks of one message with a 1,000-character
+   name in a process with a 255-character id, the model key 200 characters) gives 76.5 MB, its
+   facts 42.0 MB and its 24,990 `dangling-throw` findings 34.5 MB (each quotes the name), no
+   candidates: the model's own facts and findings, which no bound limits, dominate every large
+   claim. `GET …/landscape` and `GET …/findings` right after a PUT wait for the pass: 23.0 and
+   19.3 s cold on `tasks-24990` (main 1.9 and 1.6 s), 1.2 to 2.0 s of main-thread CPU warm for
+   11.3 MB (computing the claims' pairs for `claim-bound` takes 0.6 s of it, per read); on
+   `tasks-1000` 9.5 s cold, 0.15 to 0.24 s warm.
+
+   A warm summary costs 5 ms. A cheap request (`GET /api/v1/projects`) 2 s into a cold summary of
+   `tasks-24990` answered in 4 ms (before 42,517 ms); requests every 500 ms during it had a median
+   of 4 ms and a maximum of 1,513 ms at the summary's end (the main thread's own 3.7 s: loading the
+   facts, the open questions over 49,984 questions, decoding the pass); during the cold summary of
+   five copies the maximum was 6,298 ms (main 12.0 s), and a tiny PUT into that project costs 11.9 s
+   of main-thread CPU itself (the rule tier and the recompute over 250,000 endpoints, not the
+   candidates). The summary's `candidates`: `tasks-24990` `bounded` with bound 6, 49,980 endpoints
+   and 1,248,700,320 partners left out; five copies bound 1, 249,900 endpoints, 31,224,755,100
+   partners; the 18,100 calls bound 1, 36,200 endpoints; `tasks-1000` bound 100, 2,000 endpoints,
+   1,800,000 partners.
+4. **Measured in process** (the pass alone, one thread; main-thread CPU, peak RSS, candidates):
+   `tasks-24990` 53.8 s, 1.72 GB, 1,625,268 before, 17.2 s, 699 MB, 263,151 after (12.99 MB
+   encoded in 0.35 s); five copies 266.3 s, 3.64 GB, 7,693,559 before, 28.4 s, 1.37 GB, 240,856
+   (15.13 MB encoded); `tasks-1000` (`main`) 109.4 s, 260 MB before, 6.7 s, 239 MB after; the 18,100
+   calls merged with decision 35's branch 93.5 s, 963 MB, 1,162,852 before, 9.0 s, 546 MB, 31,107
+   after; `fan2000` merged 1.5 s, 379 MB, 138,775 as before. Alone, this branch cannot take the
+   18,100 calls: the rule tier's `indirectCallTargets` compares every call with every process and
+   did not finish in 330 s (as on `main`; decision 35's branch bounds it).
+5. **Lost candidates** against `main` on the reviewer's generated landscapes (`l250`: 250 models,
+   1,411 endpoints, 892 above 100 compatible partners; `l500`: 500 models, 2,732 endpoints, 2,641
+   above): `lexical` lost on `l500` 337 before, 54 after (score ≥ 0.7: 105 before, 1 after; of
+   identical text: 0; 7 of the 54 were the best `lexical` match of one of their ends), on `l250` 65
+   before, 0 after; `compatible` lost and gained on `l500` 19,910 and 13,310 before, 23,250 and
+   2,129 after (above the bound the kept partners are the most similar, so fewer weak `compatible`
+   ones come in), on `l250` 2,866 and 3,791 before, 494 and 48 after.
+6. **Tests that fail without each fix** (mutants run against the relations suite, each reverted):
+   reading the most frequent bucket first, or ignoring bucket sizes, fails "reads the rarest bucket
+   first"; leaving out the same-words list fails "reads the partners with a text of the same words
+   first"; keeping the first met instead of the best fails the random-landscape test against the
+   reference; pruning ties (`≤` for `<`) fails "scores a partner whose bound ties the last one
+   kept"; no pass budget fails the pass-budget tests; no left-out count fails the report test; the
+   assessor on bounded forms fails `assess.test.ts`. Server mutants (in a scratch worktree, each
+   reverted): keeping a pass above the cache's bound, no eviction, no recency on a hit each fail
+   "keeps within its bytes, least recently used out first, and never one larger than all of
+   them"; remembering `server-busy` fails "remembers a pass too complex, not one the server was
+   too busy for"; no single flight fails "computes a version once however many wait for it"; the
+   first delivery's cap by global order fails `compatible-quota.test.ts` and `claim-bounds.test.ts`;
+   keeping each endpoint's lowest instead of its best fails `compatible-quota.test.ts` (A's best
+   900). The claim's pair bound: `packages/relations/test/claim-pairs.test.ts` (every pair within
+   the bound kept in order; round by round, each endpoint's best first, stopping at the first pair
+   past it; a partner counted once; a pair within the model goes to its `from`; the finding's refs
+   and counts), `apps/server/test/unit/claim-pairs.test.ts` (a band of 1,000 × 1,000 elements with
+   five `lexical` partners each through the real pass: the sender keeps 3,500 of 5,000 pairs, each
+   endpoint a prefix of its own, counts differing by at most one, the rendered bytes at most
+   400,000 and above 400,000 less the costliest pair; the eval estimate names the same pairs) and
+   `test/integration/claim-pair-bound.test.ts` (PostgreSQL: a 300 × 300 band with long texts; each
+   side's claim names fewer than 300 pairs, the sender 277 of 1,500, within 400 KB, with
+   `pairsOmitted`; `claim-bound` in the claim, `GET …/findings` and `GET …/landscape`; the dry
+   run's pairs equal to the claim's assignment, the summary's `pairsToJudge` equal to the union of
+   both claims' assignments; a no-link for every assigned pair leaves `uncovered` at 0). With the
+   bound set to infinity three fail (509,839 bytes; no `claim-bound`; the summary 1,500 against
+   fewer than 600), with only the dry run unbounded the consistency test (1,500 against 277).
+7. **Gates**, on the code of `8a28dfb` (the branch before this paragraph), all green on the first
+   run: `pnpm format:check`, `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test` (server 1,901,
+   integrate 1,037 (1 skipped), web 700, CLI 347 (7 skipped), bpmn-facts 327, contracts 233,
+   relations 136, eval/tools 120, agent-sim 57, procedures 37, demo 27, notices 9, client 6),
+   `eval:candidates`, `eval:replay`, `eval:placements` and `eval:descriptive` with every report
+   unchanged byte for byte (`git diff eval/reports` empty; the corpus candidates, the holdout's by
+   digest, pinned by `candidate-golden.test.ts`), the generators (integrate, procedures, client)
+   and `pnpm notices` without a change, the integrate plugin's validation.
+
+**Second blind review** (2026-12-09; "blind review 12" in the code; the branch rebased onto `main`
+after decision 34's merge, so its base is no longer `f60108c`). It found: an endpoint without a text
+weighed 0, so the bound stayed 100 for files of thousands of unnamed endpoints and item 2's "small
+multiple of the endpoints" did not hold (one 1.47 MB file of 24,800 unnamed send and receive tasks
+gave 1,488,000 candidates, 59.2 MB encoded; three files of 49,900 textless calls 4,491,000, 179 MB,
+more than the cache holds); the candidate pool's queue had no bound, and the summary, the open
+questions, the findings, the landscape, a claim and an amendment's cost waited for a cold pass
+inside their transaction (decision 36 (i) left out the queue's wait); a claim warmed the passes of
+every project with a claimable relations task, however few tasks it took (one claim of one task over
+15 projects: 174 s, 203 s of worker CPU), and computed a pass again inside its transaction when its
+warmed one was gone; a relations task whose pass was not at hand was handed out without candidates;
+the pair quota's rounds went by ref, so a round the bound cut kept the pairs of the endpoints first
+by ref, not its best; a claim's `claim-bound` listed every ref (24,800); mutants survived (no
+pre-warm in the claim, a busy answer memoised by the summary, an amendment's cost counting every
+pair rather than the claim's, its missing `candidatesUnavailable`, an unsorted landscape version,
+the backstop answered `too-complex`); the assessor and the candidate tier disagree beyond the text
+bounds; the web said „nur die 1 ähnlichsten“ and „die 0 ähnlichsten“. The owner decided „Zusätzlich
+~500 Paare“ (a claim names at most about 500 pairs besides the 400 KB) and „So lassen“ (a claim's
+own facts and findings stay unbounded; HANDOFF §4 decision 36, §8).
+
+1. **The weight** (`indexCandidates`): an endpoint counts as at least one text, and the other side's
+   most as at least one, so the weight is at least the endpoints with a partner, and a pass emits at
+   most 300,000 candidates besides the rule tier's (item 2). The textless file gets bound 6 and no
+   candidates (0.39 s in process, before 5.4 s and 1.48 GB), the three call files bound 1 and none
+   (1.5 s, before 20.7 s and 2.8 GB): none of their endpoints has a text to share. Every corpus
+   landscape keeps its weight and bound 100.
+2. **The pair quota's rounds by rank** (`claimPairQuota`): within a round the endpoints take their
+   turns in the order of the pair each takes, as the candidates rank them (score descending, then
+   type, `from` and `to`), so a round the bound cuts keeps its best pairs; every endpoint still
+   keeps a prefix of its own, and two endpoints' counts still differ by at most one while both have
+   pairs left.
+3. **At most 500 pairs** (`CLAIM_PAIRS` = `MAX_SUBMISSION_NO_LINKS`, in the contracts): the quota
+   ends at the first pair past either bound (`ClaimPairBudget`), so one submission can answer every
+   pair of a claim; the claim and its assignment, `planClaim`'s partner rule, the summary's
+   `pairsToJudge`, the dry runs, an amendment's cost, a submission's `uncovered` and the eval's
+   claim estimate read the same pairs, and `claim-bound`'s detail names both bounds („höchstens 500
+   und so viele, wie in 400.000 Bytes passen“). `tasks-24990`'s claim now names 500 `lexical` pairs
+   (before 5,545), the band of short labels 500 (before 3,500).
+4. **No pass inside a transaction, a bounded queue** (the [Candidate pool](#conventions)):
+   `CandidatePasses` lets as many passes compute as the pool has workers, at most four wait
+   (`CANDIDATE_QUEUE`), a reader waits at most 30 s (`CANDIDATE_WAIT_MS`), a superseded head's
+   queued pass is dropped, and a head's facts are read when its pass starts; `withPasses` ends a
+   transaction whose pass is not at hand, computes it outside and runs the transaction again; an
+   amendment's cost is finished after its transaction (`PendingCosts`, `settle`); a claim computes
+   only the passes of the tasks `TaskStore.upcoming` predicts, at once and before its transaction,
+   leaves a relations task whose pass is not at hand queued (`skipRelationsIn`) and, with fewer
+   items than `max`, names its project in `ClaimResult.deferred` (`DeferredClaim`: `projectId`,
+   `projectKey`, `tasks`, `reason: 'server-busy'`; the MCP tool `claim_analysis` too). A pass
+   `too-complex` still hands the task out, its reason in the input. The in-process port
+   (`libraryAnalysis`: the eval tools, the integrate plugin's scripts, the tests) keeps an unbounded
+   queue and no wait limit. The cost: a cold pass's head facts are read twice on the main thread,
+   once for the worker and once in the transaction that runs again.
+5. **`claim-bound`'s refs in the claim**: the claim input lists the first `MAX_FINDING_REFS` (100)
+   and counts all in `refCount` (`capFindingRefs`); `eval:descriptive`'s estimate does the same.
+   `MAX_FINDING_REFS`, `refCount` and `capFindingRefs` are decision 35's (PR #42, on `main`), which
+   caps every finding in `GET …/findings`, `GET …/landscape` and the dry runs; since the rebase onto
+   it a `claim-bound` in the first two too (the dry runs list none), and `GET …/findings?modelKey=`
+   lists every ref of its model ("Rebase onto decision 35" below).
+6. **The assessor and the candidate tier** (documented, not changed; owner decision 36 „Alle
+   beheben“ put the assessor on whole texts on purpose). Within both text bounds (12 content words,
+   64 code units after normalisation) the two agree, and every corpus text lies within them (at most
+   5 words and 37 code units), so neither the eval nor a real landscape so far sees a difference.
+   Beyond them, measured with `similarity` and `hasLexicalEvidence`: a word shared only after the
+   twelfth content word or after the 64th code unit makes a pair `lexical` for the assessor (stored
+   as a proposal's tier, which auto-accept rules match) but not for the candidates (a `compatible`
+   candidate at best, so no pair to judge); texts alike in their first 64 code units score 1.0 as
+   candidates against 0.65 for the assessor when they share words, and when the 64 code units fall
+   inside one long word (164 code units, alike in the first 64) the candidates rate the pair
+   `lexical` (1.0) and the assessor `semantic` (0.16: no shared concept, a relative Levenshtein of
+   0.39). Making them agree would put the bounded forms back into the assessor (losing what „Alle
+   beheben“ asked for) or whole texts into the pass (losing its bound).
+7. **The web** (`candidatesNote`): a bound of one says „nur den ähnlichsten möglichen Partner“, a
+   bound of none that analyzr compared no partners by similarity, only pairs of the same name or a
+   matching call target; the hint of „Zu viele Paare für eine Analyse“ names both bounds of a claim
+   („höchstens 500 mögliche Paare und nur so viele, wie in etwa 400 KB passen“, from copies of
+   `CLAIM_PAIRS` and `CLAIM_PAIR_BYTES` in `lib/limits.ts`).
+8. **Measured over HTTP** (one server on a fresh database per side, PostgreSQL 17 in the compose
+   project `analyzr-cands3`, on the shared 12-core VM; before: `40945ec`, the rework rebased; after:
+   this branch before the rebase onto decision 35, measured again after it in "Rebase onto decision
+   35" below; main-thread CPU, other threads' CPU (the workers'), wall clock, peak RSS):
+
+   | input | route | before: wall, main, other, peak RSS | after: wall, main, other, peak RSS | |---|---|---|---|
+   |---|---|---|---|
+   | `textless-24800` (24,800 unnamed send and receive tasks, 1.47 MB) | cold summary | 14.9 s, 3.7 s, 15.5 s, 1,593 MB | 3.8 s, 2.4 s, 2.8 s, 693 MB |
+   | | dry run | 13.6 s, 2.6 s, 16.6 s, 1,696 MB | 4.2 s, 1.8 s, 4.1 s, 1,137 MB |
+   | | claim | 5.9 s, 5.7 s, 2.1 s, 1,840 MB; 13.6 MB (1,000 `compatible`) | 1.1 s, 0.9 s, 0.4 s, 1,245 MB; 13.6 MB (no candidates; facts 3.3 MB, findings 10.3 MB) |
+   | three files of 49,900 textless calls | findings, landscape, open questions, summary (cold, in turn) | 56.4, 46.2, 58.7, 42.5 s; 48 to 50 s of worker CPU each; 3,430 MB | 6.5, 3.0, 6.5, 5.0 s; 0.9 to 2.8 s; 1,070 MB |
+   | | claim | 76.9 s, 12.2 s, 79.7 s, 3,702 MB | 2.4 s, 2.3 s, 1.4 s, 1,127 MB |
+   | ten files like `textless-24800` in ten projects | ten cold summaries at once, a probe meanwhile | the last after 75.2 s; health 3.0 s, a model list 12.0 s, a tiny project's findings 73.2 s; main 21.1 s, other 95.4 s, 2,593 MB | the last after 26.9 s (five `server-busy` at once, beyond the queue's room); health 2.4 s, the model list 6.0 s, the findings 23.7 s; main 25.5 s, other 18.2 s, 2,101 MB |
+   | 15 projects with a queued relations task (the call files', the ten, the `_sample` corpus, three more textless files) | one claim of one task, server just started | 174.4 s, 15.9 s, 202.9 s, 2,952 MB (every project's pass) | 7.5 s, 4.4 s, 5.6 s, 937 MB (one project's pass); health and a model list every second meanwhile at most 647 and 125 ms |
+   | `tasks-24990` | cold summary | 21.5 s, 4.0 s, 21.1 s, 1,354 MB | 19.5 s, 3.8 s, 18.8 s, 1,185 MB |
+   | | dry run | 24.7 s, 2.8 s, 25.7 s, 1,661 MB | 21.6 s, 2.4 s, 22.0 s, 1,764 MB |
+   | | claim | 3.6 s, 2.7 s, 1.3 s, 1,537 MB; 18.8 MB: pairs 475 KB (5,545 `lexical` + 1,000 `compatible`), findings 11.26 MB | 2.2 s, 1.9 s, 1.2 s, 1,130 MB; 17.9 MB: pairs 111 KB (500 + 1,000), findings 10.73 MB (`claim-bound` with 100 listed refs) |
+
+   The ten summaries: five passes computed (one at a time) or waited, five found the queue full and
+   answered `server-busy` without waiting for a worker, yet after 13 to 15 s, the main thread busy
+   loading ten landscapes of 49,800 endpoints (follow-up (1) in HANDOFF §7); the slowest read stayed
+   within the 30 s wait. A warm summary of `tasks-24990` costs 9 ms, its warm findings and landscape
+   1.3 to 1.5 s (11.26 MB, before the rebase onto decision 35, which caps the listed refs).
+9. **Tests that fail without each fix**: `packages/relations/test/candidate-bounds.test.ts` "the
+   pass budget bounds the candidates too" (a textless file's bound and textless open calls in three
+   files fail with a weight of 0; the candidates of random landscapes stay within the budget);
+   `claim-pairs.test.ts` "ends a round the bound cuts with its best pairs …" and "takes the turns of
+   a later round by the rank …" (fail by ref), "names at most the bound of pairs …" (fails without
+   `CLAIM_PAIRS`); `apps/server/test/unit/claim-pairs.test.ts` and
+   `test/integration/claim-pair-bound.test.ts` (500 pairs in the claim, the dry run, the summary and
+   a submission that answers them; an amendment's cost within the 500, which fails when the cost
+   counts every pair; `claim-bound` in the claim with 100 refs and `refCount`);
+   `test/unit/candidate-passes.test.ts` "the queue of candidate passes" (the room, the wait limit
+   under fake timers, dropping a superseded head, facts read late), "peeks at a kept pass …", "a
+   landscape version" (fails unsorted), "answers a pass past its wall-clock backstop as server-busy,
+   not too complex"; `test/integration/candidate-pass-queue.test.ts` (a gated pass and
+   `pg_stat_activity`: no transaction of the database open while the summary, the open questions,
+   the findings, the landscape, a claim or an amendment's dry run and write wait for their pass, a
+   PUT not held up meanwhile; a claim computes only the passes of the tasks it takes, each once,
+   which fails without the pre-warm or with every project warmed; a task left queued and named in
+   `deferred` while its pass waits, then handed out with its first attempt; the summary keeps no
+   busy answer; a full queue answers at once); `claim-bounds.test.ts` (an amendment's cost says
+   `too-complex`); `apps/web/test/lib.test.ts` (bounds 0 and 1, the hint's two bounds). Each mutant
+   of the review and a pass computed inside the claim's or an amendment's transaction were run
+   against them and fail.
+
+**Rebase onto decision 35** (2026-12-09; `main` at `9687620`, PR #42; the branch's 23 commits
+replayed one by one and signed, the composition's test expectations in one commit of their own and
+these docs in another). Decision 35's bound on pairs by a shared name and this branch's bounds now
+compose:
+
+1. **Conflicts and their resolutions.** The finding kinds' lists take both, `name-fan-out` first
+   (`FindingKind` and its test, the open questions' `QuestionFindingKind`, the web's `FINDING_KINDS`
+   and `FINDING_ORDER`, the client and the MCP snapshot); `findings.ts` keeps decision 35's
+   `MAX_FINDING_REFS`, `Finding.refCount`, `capFindingRefs` and `capFindingRefsForModel`, with
+   `claim-bound` in the kinds' doc and in `refs`' doc, and the sentence that a claim input lists
+   every ref of its model except of its `claim-bound` (the first 100, `refCount` all);
+   `listedFindings` (the stored findings and every model's `claim-bound`) runs inside this branch's
+   `withPasses` and under decision 35's caps and `modelKey` filter, so `GET …/findings`,
+   `GET …/landscape` and `get_landscape` list at most 100 refs of a `claim-bound` with `refCount`
+   and `GET …/findings?modelKey=` every ref of its model (a dry run's and an amendment's impact list
+   no `claim-bound`: they compare the rule tier's findings, so their caps meet only the stored
+   kinds); the claim keeps decision 35's `claimFinding` (a `name-fan-out` with the model's own refs)
+   and caps its `claim-bound` after it, the claim estimate does both; the assessor takes decision
+   35's `callPairTier` with this branch's `wholeTextForm` and both paragraphs of its doc. Migration
+   `0024_finding_claim_bound`, generated by drizzle-kit on top of decision 35's
+   `0023_finding_name_fan_out` (its check lists both kinds; journal and snapshot as drizzle-kit
+   wrote them), replaces this branch's `0023_finding_claim_bound`. Integrate plugin 0.1.10, main's
+   0.1.8 and 0.1.9 unchanged: the bundle regenerated where the bump lands and in each later commit
+   that changes the bundled contracts, `RELEASES['0.1.10']`
+   `634cfa011d4c940ec5ef44e5ef55f15e26168ba9f6404255b3d0138b288bf80e`; the client and the MCP
+   snapshot as the code gives them. The commit that caps a claim's `claim-bound` now only uses
+   decision 35's helpers (its copies went with the conflict).
+2. **Expectations the composition changes** (five tests): decision 35's fan-out fixtures have more
+   pairs to judge than a claim names (the candidates of a name above its bound are still pairs to
+   judge), so their models get a `claim-bound` too: in `name-fan-out.test.ts` the findings of the
+   2,000 × 2,000 file are `name-fan-out` and `claim-bound`, and "is listed with its first 100 ends
+   …", "lists its end first in its findings …" and "costs one name per crossing …" read the rule
+   tier's findings without `claim-bound`; `claim-pair-bound.test.ts` reads a `claim-bound`'s 300
+   refs from `refCount` beside its 100 listed ones, and now also asserts that
+   `GET …/findings?modelKey=` lists all 300 without `refCount`. Nothing else failed.
+3. **Checks.** Contracts 238 tests, relations 164, the server 1,945 in 107 files, the web 712,
+   integrate 1,040 (one skipped); the rule tier's output and the candidates of `_sample` (4
+   relations, 6 findings, 23 candidates) and `nordwind-handel` (42, 14, 1,806) byte for byte as on
+   `main` (sha256 of `runRules` and of the candidates of the landscape, per focus model and per
+   model), the holdout's identical by digest; migration 0024 applied on a fresh database (25
+   migrations, the check with both kinds); the gates on the rebased head (HANDOFF §7).
+4. **Measured again over HTTP** (one server on a fresh database, PostgreSQL 17.11 in the compose
+   project `analyzr-cands4`, the drivers of item 8 of the second review, in the same order on one
+   server; the machine less loaded than then; wall, main-thread CPU, other threads' CPU, peak RSS):
+
+   | input | route | second review, after | rebased onto decision 35 |
+   |---|---|---|---|
+   | `textless-24800` | cold summary | 3.8 s, 2.4 s, 2.8 s, 693 MB | 2.7 s, 1.9 s, 2.1 s, 668 MB |
+   | | dry run | 4.2 s, 1.8 s, 4.1 s, 1,137 MB | 3.0 s, 1.3 s, 2.9 s, 1,027 MB |
+   | | claim | 1.1 s, 0.9 s, 0.4 s, 1,245 MB; 13.6 MB | 0.9 s, 0.7 s, 0.3 s, 1,013 MB; 13.6 MB, the same bytes |
+   | three files of 49,900 textless calls | findings, landscape, open questions, summary (cold, in turn) | 6.5, 3.0, 6.5, 5.0 s; other 0.9 to 2.8 s; 1,070 MB | 6.3, 2.8, 6.2, 6.3 s; other 0.7 to 2.8 s; 1,545 MB |
+   | | dry run (a process added to one file) | not measured | 7.3 s, 3.4 s, 5.3 s, 2,562 MB |
+   | | claim | 2.4 s, 2.3 s, 1.4 s, 1,127 MB; 8.7 MB | 3.2 s, 2.2 s, 0.9 s, 1,832 MB; 8.7 MB, the same bytes |
+   | `tasks-24990` | cold summary | 19.5 s, 3.8 s, 18.8 s, 1,185 MB | 21.3 s, 4.0 s, 20.3 s, 1,215 MB |
+   | | dry run | 21.6 s, 2.4 s, 22.0 s, 1,764 MB | 23.6 s, 2.6 s, 24.6 s, 1,769 MB |
+   | | claim | 2.2 s, 1.9 s, 1.2 s, 1,130 MB; 17.9 MB | 1.6 s, 1.4 s, 0.5 s, 1,396 MB; 17.9 MB, the same bytes (500 `lexical` + 1,000 `compatible`, `claim-bound` with 100 refs) |
+   | | warm findings, landscape | 1.3 to 1.5 s; 11.26 MB (`claim-bound` with all 24,990 refs) | 1.3 to 1.5 s; 10.73 MB (`claim-bound` with 100 refs, `refCount` 24,990); `?modelKey=` 11.26 MB, all 24,990 |
+
+   The bounds hold as before the rebase: the same partner bounds (6 and 1), the same summaries
+   (`tasks-24990`: `pairsToJudge` 500, `pairsOmitted` 216,671) and claims to the byte; the
+   main-thread CPU within 0.6 s, the workers' CPU 8 to 12 % higher on `tasks-24990` and mostly lower
+   on the textless files; the peak RSS of the three call files higher, the process's peak after the
+   earlier runs on the same server. Decision 35's cap shows in `GET …/findings` and
+   `GET …/landscape` of `tasks-24990` (536 KB less); the rest of those answers, like the claims'
+   findings, are the findings per endpoint or call (`dangling-throw`, `unmatched-catch`,
+   `unresolved-call`) the owner's „So lassen“ leaves.
+
+**Blind review 14** (2026-12-09; the branch rebased onto `main` at `a5c44d3`, PR #43, decision
+38, whose code merged cleanly: only HANDOFF's decision list and §7 conflicted, kept in order 35 to
+38; the client, the MCP snapshot and the plugin bundle regenerated, `RELEASES['0.1.10']` now
+`0b4134d50b37e9b5d0788dc5a8de80c4a0aaeca0b83a71de09f29ba52dfbba27`, plugin and migration numbers
+unchanged). The review's findings and the
+owner's two answers, each fixed with a test that fails without it:
+
+1. **„Server wartet, versucht neu“** (the owner's answer to the review's main finding: three agents
+   claiming one task at once over two projects got the first project's task twice, as an empty
+   claim with `deferred` the third, since a claim left a task whose pass was not at hand queued and
+   the released procedures end a run on an empty claim). A claim that took fewer than `max` items
+   and has projects in `deferred` now computes those projects' passes after its transaction, at
+   most `max` of them, outside any transaction and within the request's deadline (item 6), and then
+   claims once more for the room left (since blind review 15 round after round, item 1 there);
+   `deferred` names only the projects whose pass is still missing. The released procedures need nothing new: a claim that can wait for a pass hands out its
+   task (`claim-deferred.test.ts`, "gives each of three agents claiming one task at once a task").
+2. **`deferred` with the claim's own filter.** `deferred` counted a project's claimable tasks
+   without the claim's `modelKey`, so a claim for one model named projects whose tasks it could not
+   take; `tasks.countClaimableFor` counts with the claim's filter (`claimableWhere`).
+3. **A claim's relations count into its 500 pairs, first.** The bound cut only candidates, so a
+   claim with 500 candidates within the bound named its assigned relations (proposed or held, the
+   ones an agent judges) beside them: in a model of 30 names × 5 (750 pairs) 500 candidates, 1,000
+   `compatible` and 750 relations to judge, the summary's 750 pairs to judge against the claim's
+   1,250 and `uncovered` 750. Now `claimPairItems` (`@analyzr/relations`) puts a model's assigned
+   relations first (by the rank of their candidate, then those without one by type, `from` and
+   `to`), then the other candidates, and `claimPairQuota` shares the 500 pairs and 400 KB over the
+   relations first, then the rest; a relation past the bound is not assigned, not listed in the
+   claim input unless it is listed for another reason, and no pair to judge. The claim, the summary,
+   the dry runs, an amendment's cost, a submission's `uncovered`, `bounds.pairsOmitted`,
+   `claim-bound` and `eval:descriptive`'s claim estimate read the same pairs (`claimPairs` with the
+   relations; the estimate's `ASSIGNED`); the 30 × 5 model now gives 500 assigned, 500 listed,
+   `pairsOmitted` 250, `claim-bound` „500 von 750 möglichen Paaren“, dry run and `uncovered` 500
+   (`claim-relations-bound.test.ts`). A submission takes at most 200 relation items
+   (`MAX_SUBMISSION_RELATIONS`, unchanged) beside 500 no-links, so of a claim's 500 pairs at most
+   200 can be proposed or confirmed in its one submission; the rest an agent can answer only as
+   no-links, else they stay `uncovered`. This was so before (the claim's candidates alone reached
+   500) and stays as it is for now.
+4. **Two surviving mutants killed.** `headFacts` without its check of the landscape version (N5)
+   and `drop` leaving the flight in `flights` (N16) now fail a test each
+   (`candidate-pass-heads.test.ts`, `candidate-passes.test.ts` "computes a version it dropped once
+   a head asks for it again").
+5. **A pass projects share.** Two projects whose heads are the same landscape version share one
+   flight; the first project's next write dropped it, so the second project's reads answered
+   `server-busy` though its pass was computing. A flight now keeps each project's head and is
+   dropped only once every project moved on; its facts come from the first request whose head is
+   still that version.
+6. **One deadline per request.** A transaction whose pass is not at hand runs again up to four
+   times, and each run waited up to 30 s (`CANDIDATE_WAIT_MS`), so a request could wait two
+   minutes; the claim's waits added to that. A middleware (`candidateWait`) now sets one deadline
+   per request, 30 s from its start, that every wait of the request shares
+   (`withCandidateDeadline`, an `AsyncLocalStorage`; since blind review 15 a budget counted from
+   the request's first wait, `withCandidateBudget`, item 3 there).
+7. **„Zurückhalten, Schreiben ablehnen“** (the owner's answer for reads without candidates):
+   without the head's candidates every process looked unconnected, so the open questions raised an
+   `isolated-process` for each (20 → 23 in `nordwind-handel` while the server was busy), and a
+   note or an action on one was written. Now, while the candidates are `unavailable` (`server-busy`
+   or `too-complex`), the open questions raise no `isolated-process`; the list's pages carry
+   `candidatesUnavailable`, the export the header `Analyzr-Candidates-Unavailable` and a German note
+   below its date (Markdown), and the web's „Offene Fragen“ says why those questions are missing.
+   The writes that rest on the open questions answer 503 `server-busy` and write nothing while the
+   server is too busy for the head's pass: a note, the answer sheet and its dry run, an action, a
+   withdrawal of an answer, an amendment and its dry run (`withPasses` with `busy: 'refuse'`); with
+   `too-complex` they go through, as before. The web says the 503 in German. `GET …/findings` and
+   `GET …/landscape` (and `get_landscape`) carry `claimBoundUnavailable` when the server was too
+   busy to compute `claim-bound`, and the web's „Befunde“ says so (since blind review 15 the model
+   view too, item 4 there).
+8. **No degraded answer kept.** The landscape's ETag (`"s<seq>"`) kept an answer without
+   `claim-bound` until the next event (a later `If-None-Match` got 304). An answer read without the
+   head's candidates for `server-busy` now has no ETag and `Cache-Control: no-store` (the
+   landscape), or `no-store` (the findings, the summary, the open questions' list); the amendable
+   view (`GET …/amendable`) is always `private, no-store`, its ETag being the head revision's for
+   `If-Match` and never answered with a 304 (`candidates-busy.test.ts`).
+
+The review's probes (temporary tests over the corpus and generated BPMN, and its mutants, run on
+the final head and removed again): in `nordwind-handel` the open questions while the server is busy
+are the 20 of the ready pass (before 23, three phantom `isolated-process`, a note on one answered
+201); the landscape read while busy has no ETag and is read in full (200) once the pass is ready
+(before 304); three agents claiming one task at once over two projects each get a task (before the
+third got `deferred`); a claim for a model without a claimable task names no project in `deferred`
+(before the project, three times and for an unknown model), and a project sharing a pass with
+another keeps waiting for it (`pending`, before `server-busy`); in the 30 × 5 model of `lexical`
+candidates the claim names 500 relations (before 750), `pairsOmitted` 250 and `claim-bound` „500
+von 750“ as before, an empty submission's `uncovered` 500 (before 750) and the summary 660 pairs to
+judge (before 750; the union of both models' claims, the receiving model's claim naming pairs the
+sending one's leaves out); with `key` relations the claim names 500 relations and `uncovered` is 500
+(before 750 each); the claims of `_sample` and `nordwind-handel` byte for byte as on `main`.
+Of the review's 30 mutants, re-expressed where the code moved, 29 now fail a test, N5 and N16
+among them; the one left, the pair quota's queues sorted by ref (N11), is equivalent, since every
+round sorts its turns by rank.
+
+
+**Blind review 15** (2026-12-09; the round `f9add5d..5301722`, the branch at `5301722`). Its
+findings, each fixed with a test that fails on `5301722` (or, item 6, kills its mutant):
+
+1. **A claim round after round** (high). The claim retried exactly once and computed only the
+   passes of the deferred projects whose next tasks fit its room, with `max: 1` the oldest
+   deferred project's, which other retrying claims could take first: five agents claiming one
+   task each over three projects of two tasks each (the first project's pass held until all five
+   asked, the second's until the three claims left retried, or 300 ms) left one of them with
+   `{"items":[],"deferred":["third:2"]}` every time, though the owner's „Server wartet, versucht neu“ is there so that agents whose released
+   procedure stops at an empty claim get a task while one is claimable. Now warm-and-claim
+   repeats, each round outside any transaction: a round computes the passes of the deferred
+   projects whose tasks a claim of the room left takes next (`TaskStore.upcoming` over those
+   projects' relations tasks; a project another claim emptied meanwhile is passed over, and the
+   next round warms the projects deferred then) and claims for that room. The rounds end when the
+   claim is full, nothing is deferred, the round's projects lost their tasks to other claims
+   meanwhile (`deferred` is then empty: nothing is left to come back for) or none of the round's
+   passes came (the request's wait budget spent, the queue full, their heads moved; they stay
+   deferred). Once the budget is spent every pass not kept reads `server-busy` at once, so the
+   rounds end within it. A pass that comes out `too-complex` in a later round counts as come, and
+   its project's task is handed out with `bounds.candidates` `unavailable`, as in the first round
+   (`claim-deferred.test.ts`: "gives each a task: a claim whose round found its tasks taken claims
+   again", the review's probe as a test; "computes the passes of every deferred project its room
+   needs in one round", `max: 3`; "hands out a deferred project's task once its pass came out too
+   complex"; "names no project deferred whose tasks other claims took while it waited").
+2. **A later round's failure keeps the tasks claimed before** (medium). Only a returned failure
+   (an input that could not be built) was answered with the first round's tasks; a thrown error
+   after the first transaction committed (the database, a lock, `policy.require` after a role
+   change) answered 500, and the first round's tasks stayed `claimed` with lease tokens the caller
+   never got, for the 15 minutes of `LEASE_MINUTES` and one attempt. Now any failure of a later
+   round, returned or thrown, its warm-up included, answers the tasks claimed so far with the last
+   round's `deferred`; only a claim that claimed nothing rethrows ("answers the tasks claimed
+   before when a later round fails, and the projects deferred", the review's probe with a
+   connection error at the later round's `BEGIN`).
+3. **The wait budget from the first wait** (low to medium; decided by the implementing agent as
+   the owner's delegate, HANDOFF §4 decision 36 (v)). The 30 s a request may wait for passes ran
+   from the request's start, so an import dry run whose upload and parse took longer answered
+   `candidatesUnavailable: "server-busy"` for a pass of milliseconds, and with the real 120 s parse
+   budget every dry run parsing over 30 s did. The 30 s are now a budget for waiting for passes
+   per request, started at its first wait and shared by all its waits, the transactions between
+   them included: `withCandidateBudget` (replacing `withCandidateDeadline`) sets the deadline at
+   the first wait, and `candidateWait` gives each request one (`candidate-passes.test.ts` "starts a
+   request's budget at its first wait, not at its start"; `candidate-pass-heads.test.ts` "leaves a
+   dry run whose parse took longer than the budget its pass of milliseconds", 800 ms of parse
+   against a 500 ms budget).
+4. **The web says it everywhere** (low). The model view's findings came from
+   `modelFindingsQuery`, which kept only the items, so a missing `claim-bound` vanished there
+   silently, and the model view's open questions and the badge summary dropped
+   `candidatesUnavailable`. Now the model view's header says „Ein Befund fehlt gerade: …“ (its
+   canvas marks may lack „Zu viele Paare für eine Analyse“), its „Fragen“ say that questions about
+   processes without a connection are missing (the tab's texts, now in `lib/open-questions.ts`),
+   and the badge „Offene Fragen“ shows its count with „+“, also „0+“, and why as its title and to
+   screen readers (`model-view-findings.test.tsx`, `open-questions.test.tsx`). The models table's
+   „Offene Punkte“ per model carry no mark: the badge above them says it.
+5. **Leases and the cache per claim transaction.** Each claim transaction takes its own `now` and
+   lease (a later round's leases were up to 30 s short: "takes only the room left, with leases
+   from its own transaction", the clock moved 20 s by the later round's pass) and reads a pass the
+   cache keeps before the warm-up's outcome, so a warm-up refused with `server-busy` no longer
+   masks a pass kept by now ("reads a pass kept by now over the warm-up's refusal, in one claim
+   transaction").
+6. **Surviving mutants.** Tests now kill B4 (a later round taking `max`, not the room left), B5 (a
+   failing later round dropping `deferred`), B6 (`deferred` beside a full claim: "names no
+   deferred project once the claim is full"), B7 (a refusing write reading `server-busy` on its
+   last attempt instead of answering 503: the new `head-passes.test.ts`), B8 (a queued pass a
+   reader without a head, a dry run, waits for dropped once the project moved on), B9 (an older
+   head never reading a pass under way: the review's flights probe as a test), B12 (a judged
+   relation beyond the bound not listed: the receiver's claim lists the relation the hub's agent
+   proposed, which the receiver's own bound leaves out, as its judgement in `judged` names
+   it), C4 (a reader of the newest head counted as older: the next read of a head whose pass the
+   server was too busy for computes it again) and C10 (a round's room capped at one). C5 (a
+   deferred project's tasks counted without the claim's filter), killed in the review, survived
+   this round's loop, whose clearing of deferred projects with no task left to warm hid the
+   project the mutant deferred; the count shows it now ("counts the deferred project's tasks under
+   the claim's own filter"). The review
+   called C3 (a flight keeping the oldest seq a project asked it for) equivalent; it is not
+   quite: the seq counts only once the queue forgot the project's newest head (after 4,096 other
+   projects asked) and a late older head of it arrives, which then dropped a queued pass the
+   project's current head still reads; a test covers that ("keeps the newest head a project asked
+   a pass for, so a late older head drops none it still reads").
+
+The review's probes on the final head (copied in for the run, never committed):
+`zz-blind15-claim-race` gives each of the five agents a task (`first`, `second` twice each,
+`third` once; before, one got an empty claim with `deferred` every time), also with `second`'s
+pass taking 300 ms; `zz-blind15-claim-lost` answers 200 with the first round's tasks (`first`'s
+two), and the next claim gets `second`'s two (before 500, with `first`'s tasks claimed for
+nobody); in `zz-blind15-deadline` the landscape, `get_landscape` and both claims end shortly after
+the 500 ms budget (540 to 650 ms) as before, and its dry run after a slow parse gets its pass when
+run alone or with a second worker (before `server-busy` either way), while in the file as written
+its earlier test's hanging pass holds the one worker, so there that dry run still reads
+`server-busy`, rightly; `zz-blind15-flights`,
+`zz-blind15-estimate` and `zz-blind15-too-complex` pass as before. The claims of `_sample` and
+`nordwind-handel` are byte for byte as on `main` (ids normalized). All 50 mutants are killed on
+the final head: the review's 27 (B1 to B17, C1 to C10), eight of this round's own changes (D1 to
+D8: the budget from the request's start again, a later round leasing from the request's start, a
+warm-up's refusal over the cache, `deferred` kept when its projects lost their tasks, no stop when
+no pass came, a `too-complex` pass ending the rounds, a failing later round losing the tasks
+claimed before, a later round looking ahead at placement tasks too) and the 15 of round three's
+that touch the files this round changed (R1, R2, R11, N1 to N5, N7 to N9, N14, N16, N17, N19). C5
+and D8 survived the first run; the test named in item 6 kills C5, and "foresees only relations
+tasks, so an older placement task queued meanwhile ends no round" D8 (an older placement task
+another agent gives back between two rounds made the mutant's look-ahead find no relations task
+and drop the deferred project).
+
+Still open (HANDOFF §7 and §8): a claim's own facts and
+findings are not bounded (76.5 MB at most within the file limits, while MCP clients cut answers at
+500,000 characters; the owner's „So lassen“ of 2026-12-09 leaves them until a real model comes near,
+the largest corpus claim being 82 KB); the main thread still does the landscape's other work (on
+five files at the element limit 12 s of CPU for a cold summary and for any PUT, the event loop
+stalling up to 6.3 s; ten cold summaries of files at the element limit at once 25.5 s, a cold pass's
+head facts read twice); `GET …/landscape` and `GET …/findings` compute the claims' pairs per read
+and list no `claim-bound` while the pass is not ready within 30 s or the queue is full (saying so
+with `claimBoundUnavailable`, kept by no cache); a dry run's `findingsAdded` and
+`findingsResolved` do not predict a `claim-bound`; import dry runs need only `read` and their passes
+are never dropped as superseded, so four parallel dry runs of one reader fill the candidate queue
+(the per-caller limit of the planned „Anfragegrenzen“ is to bound this, HANDOFF §7); a submission
+answers at most 200 pairs of a claim's 500 as relations (blind review 14, item 3);
+`eval:descriptive`'s claim estimate does not apply the `compatible` bound (no corpus model comes
+near it); the assessor and the candidate tier differ beyond the text bounds (second review, item 6);
+the numbers of the bounds are the implementing agent's (HANDOFF §4 decision 36 (g) to (m)). What a
+later version of the relations procedure should tell agents (released texts are immutable, so this
+needs a new version): a claim names at most 500 pairs to judge and only as many as fit in about 400
+KB, each element's best first, `bounds.pairsOmitted` counts the rest and the claim's `findings` hold
+the model's `claim-bound` (100 refs listed, `refCount` all); agents judge only the listed candidates
+and relations, do not search for or propose the pairs left out (they are never `uncovered`), and say
+in their report that pairs were left out for a human; the claim's relations come first in the 500
+pairs, and one submission proposes or confirms at most 200 of them, the rest answered as no-links
+or left `uncovered`; `bounds.candidates` `bounded` means the candidates were ranked against fewer partners than
+compatible, `unavailable` (`too-complex`) that there are none for this landscape (the relations'
+pairs only), and `bounds.compatibleOmitted` that the search space was cut; a claim with `deferred`
+(and fewer items than asked for) means the server waited for the candidates of those projects and
+claimed again, round after round, until no pass came within its 30 s of waiting, and they are still
+being computed: their tasks stay queued with
+their attempts untouched, so claim again in a minute rather than ending the run, and a claim with
+neither items nor `deferred` means there is nothing to do; a write that answers 503 `server-busy`
+(a note, an action or an amendment while the candidates are missing) wrote nothing and can be sent
+again in a few seconds.

@@ -1,6 +1,8 @@
 /**
  * A bounded pool of worker threads that parse untrusted BPMN (owner
- * decisions of 2026-12-07 and 2026-12-08, „Worker jetzt“, „CPU-Zeit 20 s“):
+ * decisions of 2026-12-07 and 2026-12-08, „Worker jetzt“, „CPU-Zeit 20 s“),
+ * and a second one, of the same class, that runs candidate passes (owner
+ * decision 36, „Budget + Worker“, {@link sharedCandidatePool}):
  * bpmn-moddle's reader can be made to spend minutes and gigabytes on a few
  * MiB, and it is synchronous, so it runs off the event loop, one task per
  * worker at a time. A task may take so much CPU time of its worker thread
@@ -46,6 +48,23 @@ export interface ParsePoolOptions {
   idleTimeoutMs: number;
   /** The worker's module (tests point it elsewhere); default `./worker.ts`. */
   workerUrl?: URL;
+  /**
+   * Why a task past a limit was refused, in words (default: reading BPMN,
+   * {@link parseLimitMessage}); the candidate pool names its pass.
+   */
+  describeLimit?: (limit: Exclude<ParseLimit, 'budget'>, value: number) => string;
+}
+
+/** {@link ParsePoolOptions.describeLimit} of the parse pool. */
+export function parseLimitMessage(limit: Exclude<ParseLimit, 'budget'>, value: number): string {
+  switch (limit) {
+    case 'time':
+      return `reading the BPMN took more than the ${value / 1000} s of CPU time one file may take`;
+    case 'wall':
+      return `the server was too busy to read the BPMN within the ${value / 1000} s of wall-clock time one file may take`;
+    case 'memory':
+      return `reading the BPMN needed more than the ${value} MB of memory one file may take`;
+  }
 }
 
 /**
@@ -168,6 +187,10 @@ export class ParsePool {
     this.options = Object.freeze({ ...options });
   }
 
+  private describe(limit: Exclude<ParseLimit, 'budget'>, value: number): string {
+    return (this.options.describeLimit ?? parseLimitMessage)(limit, value);
+  }
+
   /** Workers alive now (busy or idle). */
   get workers(): number {
     return this.slots.size;
@@ -280,7 +303,7 @@ export class ParsePool {
           ? new ParseLimitExceeded(
               'memory',
               maxOldGenerationSizeMb,
-              `reading the BPMN needed more than the ${maxOldGenerationSizeMb} MB of memory one file may take`,
+              this.describe('memory', maxOldGenerationSizeMb),
             )
           : err,
         'ended',
@@ -353,11 +376,7 @@ export class ParsePool {
     const { kind, ms: limit } = slot.cpu;
     return kind === 'budget'
       ? budgetSpent(slot.job?.budget)
-      : new ParseLimitExceeded(
-          'time',
-          limit,
-          `reading the BPMN took more than the ${limit / 1000} s of CPU time one file may take`,
-        );
+      : new ParseLimitExceeded('time', limit, this.describe('time', limit));
   }
 
   private wallReached(slot: Slot, job: Job): void {
@@ -367,11 +386,7 @@ export class ParsePool {
     this.limitReached(
       slot,
       job,
-      new ParseLimitExceeded(
-        'wall',
-        limit,
-        `the server was too busy to read the BPMN within the ${limit / 1000} s of wall-clock time one file may take`,
-      ),
+      new ParseLimitExceeded('wall', limit, this.describe('wall', limit)),
     );
   }
 
@@ -507,6 +522,45 @@ function budgetSpent(budget: ParseBudget | undefined): ParseLimitExceeded {
     total,
     `this request has spent the ${total / 1000} s of CPU time it may take to read BPMN`,
   );
+}
+
+/**
+ * The limits of a candidate pass (owner decision 36, „Budget + Worker“),
+ * calibrated in DEVELOPMENT.md "Bounded candidate scoring": the costliest
+ * landscape one import holds, five files of 50,000 endpoints, took 27 s of
+ * the worker's CPU time over HTTP (28 s and 1.4 GB in process, on a loaded
+ * machine); one such file 16 to 18 s.
+ */
+export const CANDIDATE_LIMITS = Object.freeze({
+  /** One worker: a pass may take gigabytes, and the cache shares one per landscape version. */
+  size: 1,
+  /** About four times the costliest landscape one import holds. */
+  taskCpuMs: 120_000,
+  /** 3 times its CPU time, for a thread that hardly gets the CPU. */
+  taskWallMs: 360_000,
+  maxOldGenerationSizeMb: 3_072,
+  maxYoungGenerationSizeMb: 64,
+  idleTimeoutMs: 60_000,
+});
+
+/** {@link ParsePoolOptions.describeLimit} of the candidate pool. */
+export function candidateLimitMessage(limit: Exclude<ParseLimit, 'budget'>, value: number): string {
+  switch (limit) {
+    case 'time':
+      return `the candidate pass took more than the ${value / 1000} s of CPU time one landscape may take`;
+    case 'wall':
+      return `the server was too busy to finish the candidate pass within ${value / 1000} s`;
+    case 'memory':
+      return `the candidate pass needed more than the ${value} MB of memory one landscape may take`;
+  }
+}
+
+let sharedCandidates: ParsePool | undefined;
+
+/** The process's pool of candidate passes with {@link CANDIDATE_LIMITS}, started on first use. */
+export function sharedCandidatePool(): ParsePool {
+  sharedCandidates ??= new ParsePool({ ...CANDIDATE_LIMITS, describeLimit: candidateLimitMessage });
+  return sharedCandidates;
 }
 
 let shared: ParsePool | undefined;

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Finding } from '../findings.ts';
+import { ClaimBoundUnavailable, Finding } from '../findings.ts';
 import { AssertionId, NoLinkId, PrincipalId, RelationId, SubmissionId } from '../ids.ts';
 import { ModelKey, Ref } from '../refs.ts';
 import {
@@ -190,8 +190,12 @@ export const FindingQuery = z.object({
 });
 export type FindingQuery = z.infer<typeof FindingQuery>;
 
+/**
+ * Findings of the project head; `claimBoundUnavailable` when the findings
+ * `claim-bound` are missing (the answer then carries `Cache-Control: no-store`).
+ */
 export const FindingList = z
-  .object({ items: z.array(Finding) })
+  .object({ items: z.array(Finding), claimBoundUnavailable: ClaimBoundUnavailable.optional() })
   .meta({ id: 'FindingList', description: 'Deterministic findings of the project head.' });
 export type FindingList = z.infer<typeof FindingList>;
 

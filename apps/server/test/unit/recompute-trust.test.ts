@@ -40,6 +40,7 @@ import { AUFTRAG_KEY, RECHNUNG_KEY, auftrag, rechnung } from '../support/amend-f
 import { AT, PROJECT, RULES, assertionId } from '../support/open-questions.ts';
 import { NO_ENGINE, trustOfModels } from '../support/trust.ts';
 import { chain } from '../support/value-chain.ts';
+import { unboundedNamed } from '../support/named.ts';
 
 const HUMAN = `prn_${'0'.repeat(21)}HUMAN` as PrincipalId;
 const AGENT = `prn_${'0'.repeat(21)}AGENT` as PrincipalId;
@@ -602,7 +603,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
           procedure: { id: 'analyzr-relations', version: '0.2.0' },
           open: new Map(),
           doneFactsHash: () => null,
-          candidatesOf: (key) => generateCandidates(facts, key),
+          namedAfter: unboundedNamed((key) => generateCandidates(facts, key)),
         },
       ).relationsTasks.pairs;
     // the rule accepts it in the write, so the claim after it leaves the pair alone
@@ -663,7 +664,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
           procedure: { id: 'analyzr-relations', version: '0.2.0' },
           open: new Map(),
           doneFactsHash: () => null,
-          candidatesOf: () => [],
+          namedAfter: () => () => [],
         },
         chainInput,
       ).placementTask;

@@ -81,6 +81,14 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return JSON.parse(text) as T;
 }
 
+/**
+ * The rule tier's findings of an answer, without `claim-bound` (owner decision 36): the
+ * candidates of a name above the bound are still pairs to judge, and a fan-out has more of
+ * them than a claim names, so its model gets a `claim-bound` too.
+ */
+const ruleFindings = (items: readonly Finding[]): Finding[] =>
+  items.filter((f) => f.kind !== 'claim-bound');
+
 const DEFINITIONS =
   '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" ' +
   'targetNamespace="http://example.org/bpmn" id="Defs_Fan">';
@@ -167,7 +175,8 @@ describe('a message name shared by 2,000 throws and 2,000 catches', () => {
     expect(await count('relation_assertion', project.id)).toBe(0);
     expect(await count('event', project.id)).toBeLessThan(10);
     const findings = await json<FindingList>('/api/v1/projects/fan-out/findings');
-    expect(findings.items.map((f) => f.kind)).toEqual(['name-fan-out']);
+    // Its 4,000,000 candidates of the name are more pairs than a claim names (decision 36).
+    expect(findings.items.map((f) => f.kind)).toEqual(['name-fan-out', 'claim-bound']);
     const [finding] = findings.items;
     expect(finding?.refs).toHaveLength(MAX_FINDING_REFS);
     expect(finding?.refCount).toBe(4000);
@@ -203,9 +212,9 @@ describe('a message name shared by 2,000 throws and 2,000 catches', () => {
       refCount: f?.refCount,
     });
     const findings = await json<FindingList>('/api/v1/projects/fan-out/findings');
-    expect(findings.items.map(shape)).toEqual([listed]);
+    expect(ruleFindings(findings.items).map(shape)).toEqual([listed]);
     const landscape = await json<Landscape>('/api/v1/projects/fan-out/landscape');
-    expect(landscape.findings.map(shape)).toEqual([listed]);
+    expect(ruleFindings(landscape.findings).map(shape)).toEqual([listed]);
 
     // A model with one more throw of the name resolves the finding and adds one of 4,001 ends.
     const res = await t.asOwner(
@@ -323,20 +332,20 @@ describe('a model with one end of a name that another model has 600 of', () => {
     expect(res.status, (await res.clone().text()).slice(0, 400)).toBe(201);
     // The project's findings and the landscape keep the finding's order: the first 100 of 601.
     const findings = await json<FindingList>(`/api/v1/projects/${P}/findings`);
-    expect(findings.items.map(shape)).toEqual([othersOnly(601)]);
+    expect(ruleFindings(findings.items).map(shape)).toEqual([othersOnly(601)]);
     const landscape = await json<Landscape>(`/api/v1/projects/${P}/landscape`);
-    expect(landscape.findings.map(shape)).toEqual([othersOnly(601)]);
+    expect(ruleFindings(landscape.findings).map(shape)).toEqual([othersOnly(601)]);
     // The model view's findings: the model's refs first.
     const own = await json<FindingList>(
       `/api/v1/projects/${P}/findings?modelKey=${encodeURIComponent(VICTIM)}`,
     );
-    expect(own.items.map(shape)).toEqual([ownFirst(601)]);
+    expect(ruleFindings(own.items).map(shape)).toEqual([ownFirst(601)]);
     // The model of 600 ends: every one of them (owner decision of 2026-12-09), none of
     // z/victim's, the count of all; the first 100 left the model view's marks on 100 of 600.
     const hostile = await json<FindingList>(
       `/api/v1/projects/${P}/findings?modelKey=${encodeURIComponent(HOSTILE)}`,
     );
-    expect(hostile.items.map(shape)).toEqual([
+    expect(ruleFindings(hostile.items).map(shape)).toEqual([
       { kind: 'name-fan-out', refs: hostileAll, refCount: 601 },
     ]);
     // Only findings with a ref in the model, also for a key that is a prefix of another.
@@ -522,7 +531,9 @@ ${pair ? '    <bpmn:startEvent id="C_Klein"><bpmn:messageEventDefinition message
     const bound = 2 * KEY_PAIRS_PER_NAME + 10;
     expect(await put('k/klein', smallModel(true), 201)).toBeLessThan(bound);
     expect(await statuses()).toEqual({ accepted: 1, obsolete: 99, proposed: 9_901 });
-    const findings = (await json<FindingList>(`/api/v1/projects/${P}/findings`)).items;
+    const findings = ruleFindings(
+      (await json<FindingList>(`/api/v1/projects/${P}/findings`)).items,
+    );
     expect(findings.map((f) => f.kind)).toEqual(['name-fan-out']);
     expect(findings[0]?.refs).toHaveLength(20);
     expect(findings[0]?.refs[0]).toBe('n/names#C_000_0');
@@ -536,7 +547,9 @@ ${pair ? '    <bpmn:startEvent id="C_Klein"><bpmn:messageEventDefinition message
     expect(await put('k/klein', smallModel(false), 200)).toBeLessThan(bound);
     expect(await statuses()).toEqual({ accepted: 1, obsolete: 1, proposed: 9_999 });
     expect(
-      (await json<FindingList>(`/api/v1/projects/${P}/findings`)).items.map((f) => f.kind),
+      ruleFindings((await json<FindingList>(`/api/v1/projects/${P}/findings`)).items).map(
+        (f) => f.kind,
+      ),
     ).toEqual(['dangling-throw']);
 
     // Two more crossings: each again about one name's events.

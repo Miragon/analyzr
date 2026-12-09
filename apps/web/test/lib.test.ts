@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   agentCostText,
+  candidatesNote,
   claimedImportWarning,
   pairsToJudgeText,
   possibleRelationsText,
@@ -18,7 +19,7 @@ import {
   claudeDesktopNodeConfig,
   serverOrigin,
 } from '../src/lib/agent-config';
-import { provenanceOf } from '../src/lib/labels';
+import { FINDING_KINDS, provenanceOf } from '../src/lib/labels';
 import { buildRefIndex, resolverOf, splitRef, stripTrailingSlashes } from '../src/lib/refs';
 import {
   compareRelations,
@@ -933,6 +934,49 @@ describe('upload result (UX7)', () => {
     expect(pairsToJudgeText(1234567)).toBe('etwa 1.234.567 mögliche Relationen');
   });
 
+  it('names a candidate pass that is not complete beside the pairs, with its hint (owner decision 36)', () => {
+    const bounded = {
+      state: 'bounded',
+      partnersPerEndpoint: 100,
+      endpoints: 1234,
+      models: 3,
+      partners: 56_789,
+    } as const;
+    const unavailable = { state: 'unavailable', reason: 'too-complex' } as const;
+    expect(candidatesNote(undefined)).toBeNull();
+    expect(candidatesNote({ state: 'complete', partnersPerEndpoint: 100 })).toBeNull();
+    expect(candidatesNote(bounded)).toEqual({
+      text: 'Kandidaten begrenzt',
+      hint: 'Bei 1.234 Elementen in 3 Modellen hat analyzr nur die 100 ähnlichsten möglichen Partner verglichen. Ob weitere zusammengehören, entscheidest du.',
+    });
+    // A bound of 1 or 0 in words of its own (blind review 12).
+    expect(candidatesNote({ ...bounded, partnersPerEndpoint: 1, endpoints: 1, models: 1 })).toEqual(
+      {
+        text: 'Kandidaten begrenzt',
+        hint: 'Bei 1 Element in 1 Modell hat analyzr nur den ähnlichsten möglichen Partner verglichen. Ob weitere zusammengehören, entscheidest du.',
+      },
+    );
+    expect(candidatesNote({ ...bounded, partnersPerEndpoint: 0 })?.hint).toBe(
+      'Bei 1.234 Elementen in 3 Modellen hat analyzr keine möglichen Partner nach Ähnlichkeit verglichen, nur Paare mit gleichem Namen oder passendem Aufrufziel. Welche zusammengehören, entscheidest du.',
+    );
+    expect(candidatesNote(unavailable)?.hint).toBe(
+      'Die Landschaft ist zu groß, um mögliche Paare zu berechnen: Agenten prüfen nur die bestehenden Relationen. Welche Elemente sonst zusammengehören, entscheidest du.',
+    );
+    expect(candidatesNote({ state: 'unavailable', reason: 'server-busy' })?.hint).toBe(
+      'Der Server war ausgelastet und hat keine möglichen Paare berechnet. Lade die Seite später neu.',
+    );
+    expect(pairsToJudgeText(7300, bounded)).toBe(
+      'etwa 7.300 mögliche Relationen · Kandidaten begrenzt',
+    );
+    expect(pairsToJudgeText(0, unavailable)).toBe('keine Kandidaten berechnet');
+    expect(pairsToJudgeText(7300, { state: 'complete', partnersPerEndpoint: 100 })).toBe(
+      'etwa 7.300 mögliche Relationen',
+    );
+    expect(waitingText(5, false, 12, unavailable)).toBe(
+      '5 Modelle warten auf den Agenten · etwa 12 mögliche Relationen · keine Kandidaten berechnet',
+    );
+  });
+
   it('says how many unique calls of derived models wait for a human (M6 S2c)', () => {
     expect(callsWaitingText(0)).toBeNull();
     expect(callsWaitingText(1)).toBe('1 eindeutiger Aufruf wartet auf deine Bestätigung');
@@ -1136,5 +1180,14 @@ describe('relation filters', () => {
     expect(
       provenanceOf({ tier: 'lexical', type: 'message', attrs: {}, provenance: null }).source,
     ).toBe('agent');
+  });
+});
+
+describe('the finding claim-bound', () => {
+  it('names both bounds of a claim („Zusätzlich ~500 Paare“)', () => {
+    const { hint } = FINDING_KINDS['claim-bound'];
+    expect(hint).toContain(
+      'höchstens 500 mögliche Paare und nur so viele, wie in etwa 400 KB passen',
+    );
   });
 });

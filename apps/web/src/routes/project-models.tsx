@@ -167,6 +167,7 @@ function OverviewTab() {
         canReview={can.canReview}
         canWrite={can.canWrite}
         hasChain={hasChain}
+        candidates={summary.data?.candidates}
         aside={
           <ExportHub
             project={project}

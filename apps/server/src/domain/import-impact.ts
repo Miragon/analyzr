@@ -20,7 +20,6 @@ import {
   capFindingRefs,
   parseRef,
   type AutoAcceptRuleId,
-  type Candidate,
   type DeclaredProcedure,
   type Finding,
   type ImpactAutoAcceptedCall,
@@ -38,6 +37,7 @@ import {
   type RelationStatus,
   type RevisionSource,
   type RevisionTrust,
+  type TypedPair,
 } from '@analyzr/contracts';
 
 import {
@@ -48,8 +48,14 @@ import {
   hasReconstructedEndpoint,
   type AutoAcceptRuleRev,
 } from './auto-accept/evaluate.ts';
-import { currentPairs, judgementShift, pairsToJudge, type JudgementBasis } from './judgements.ts';
-import type { ModelTaskDetail, RelationRecord } from './ports.ts';
+import {
+  currentPairs,
+  judgementShift,
+  pairsToJudge,
+  type JudgementBasis,
+  type RelationState,
+} from './judgements.ts';
+import type { CandidatesUnavailable, ModelTaskDetail, RelationRecord } from './ports.ts';
 import { planQueue } from './queue-plan.ts';
 import { planRecompute, type RecomputeInput, type RecomputePlan } from './recompute.ts';
 import { naturalKey } from './relation-state.ts';
@@ -461,8 +467,15 @@ export interface TaskInput {
    * (no open task and possibly a layout-only change); `null` otherwise.
    */
   doneFactsHash: (modelKey: string) => string | null;
-  /** A model's candidates over the would-be head facts (`AnalysisPort.candidates`). */
-  candidatesOf: (modelKey: string) => readonly Candidate[];
+  /**
+   * Given the relations after the write, the pairs a model's claim would
+   * name (`claimPairs` over the would-be head facts and their candidate
+   * pass, `AnalysisPort.candidatePass`; its relations alone where the pass is
+   * unavailable).
+   */
+  namedAfter: (relations: Iterable<RelationState>) => (modelKey: string) => readonly TypedPair[];
+  /** Why the would-be landscape's candidate pass is unavailable (owner decision 36). */
+  candidatesUnavailable?: CandidatesUnavailable;
   /** The deleted model's key (the deletion impact): its task is cancelled, nothing queued. */
   deleted?: string;
 }
@@ -482,9 +495,10 @@ function cancelledTask(modelKey: string, task: OpenRelationsTask): ImpactCancell
  * The relations tasks the write queues and cancels (`planQueue` per created
  * or revised file, as `queueAnalysis` plans it; a deletion cancels the
  * model's open task and queues nothing), the pairs agents judge around the
- * queued models (`pairsToJudge` over the would-be candidates and the
- * relations after the plan, without the judgements current after the
- * write; an upper bound of what the queued tasks' claims are assigned) and
+ * queued models (`pairsToJudge` over the pairs their claims would name with
+ * the would-be candidates and the relations after the plan, without the
+ * judgements current after the write; an upper bound of what the queued
+ * tasks' claims are assigned) and
  * those of them whose current judgement the write makes non-current
  * (`judgementShift`).
  */
@@ -513,7 +527,7 @@ function relationsTasks(
   if (tasks.deleted !== undefined && gone) cancelled.push(cancelledTask(tasks.deleted, gone));
   const pairs = pairsToJudge({
     models: queued,
-    candidatesOf: tasks.candidatesOf,
+    namedOf: queued.length === 0 ? () => [] : tasks.namedAfter(relations.values()),
     relations: relations.values(),
     judged: currentPairs(tasks.judgements, after, tasks.procedure),
   });
@@ -542,6 +556,9 @@ function relationsTasks(
     claimed: cancelled.filter((t) => t.state === 'claimed').length,
     pairs: pairs.size,
     rejudged: capped(rejudged),
+    ...(tasks.candidatesUnavailable !== undefined && queued.length > 0
+      ? { candidatesUnavailable: tasks.candidatesUnavailable }
+      : {}),
   };
 }
 

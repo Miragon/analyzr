@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 
+import { CandidatesUnavailable } from '../candidates.ts';
 import { ModelAmendmentId, ModelId, OpenQuestionAnswerId, RelationId } from '../ids.ts';
 import { PERSONAL_DATA_KINDS } from '../personal-data.ts';
 import { ModelKey, Ref } from '../refs.ts';
@@ -30,7 +31,8 @@ import { MAX_VALUE_CHAIN_ID_CHARS } from './value-chains.ts';
  * - `call-target-dynamic`: finding `dynamic-call`;
  * - `duplicate-process-id`: finding `duplicate-process-id`;
  * - `message-partner-missing`: findings `dangling-throw` and `unmatched-catch` (message and signal endpoints);
- *   a `name-fan-out` finding (owner decision 35) raises no question, „Befunde“ lists it;
+ *   a `name-fan-out` (owner decision 35) or `claim-bound` finding (owner decision 36) raises no
+ *   question, „Befunde“ lists it;
  * - `held`: a human hold on a relation or placement (note, question, label);
  * - `agent-question`: an agent's question on a live proposal of a relation or placement waiting for review;
  * - `placement-unsure`: an agent's current `unsure` verdict on an open process;
@@ -633,6 +635,11 @@ export type OpenQuestionTotals = z.infer<typeof OpenQuestionTotals>;
  * (those count where they are decided), over the same items as `totals`, an
  * item under each model it touches; only models with at least one are
  * listed (the models table's „Offene Punkte“, UX-SIMPLIFICATION §2.5).
+ * `candidatesUnavailable` says why the head's candidate pass is missing
+ * (owner decision 36, blind review 14): then no `isolated-process` item is
+ * listed (without candidates every process would look isolated), and with
+ * `server-busy` the answer carries `Cache-Control: no-store`; left out when
+ * the pass is there.
  */
 export const OpenQuestionPage = z
   .object({
@@ -641,6 +648,7 @@ export const OpenQuestionPage = z
     total: count(),
     totals: OpenQuestionTotals,
     askByModel: z.record(ModelKey, z.number().int().min(1)),
+    candidatesUnavailable: CandidatesUnavailable.optional(),
   })
   .meta({ id: 'OpenQuestionPage', description: 'A page of open questions.' });
 export type OpenQuestionPage = z.infer<typeof OpenQuestionPage>;

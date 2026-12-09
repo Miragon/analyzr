@@ -31,7 +31,6 @@ import { libraryAnalysis } from '../../src/analysis.ts';
 import { placementsProcedure, relationsProcedure } from '../../src/app.ts';
 import { createStore } from '../../src/db/store.ts';
 import type { AnalysisPort, Store } from '../../src/domain/ports.ts';
-import { CandidateCache } from '../../src/domain/use-cases/open-questions.ts';
 import { projectUseCases } from '../../src/domain/use-cases/projects.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importForm, type CorpusFile } from '../support/corpus.ts';
@@ -109,10 +108,12 @@ const relabelled = (key: string): CorpusFile => {
 
 /**
  * The project use cases over the test database with a clock of their own,
- * counting the head-facts loads (one per summary build) and the candidate
- * passes; `cache` as given (`CandidateCache(0)`: each build pays its pass).
+ * counting the head-facts loads (one per summary build, and one more when
+ * its candidate pass starts, outside the build's transaction) and the
+ * candidate passes asked for (`AnalysisPort.candidatePass`, one per build
+ * whose pass is not kept).
  */
-function countingUseCases(clock: () => Date, cache = new CandidateCache()) {
+function countingUseCases(clock: () => Date) {
   const stats = { loads: 0, passes: 0 };
   const base = createStore(database.db);
   const store: Store = {
@@ -133,22 +134,19 @@ function countingUseCases(clock: () => Date, cache = new CandidateCache()) {
   };
   const analysis: AnalysisPort = {
     ...libraryAnalysis,
-    projectCandidates: (facts) => {
+    candidatePass: (request) => {
       stats.passes++;
-      return libraryAnalysis.projectCandidates(facts);
+      return libraryAnalysis.candidatePass(request);
     },
   };
-  const useCases = projectUseCases(
-    {
-      store,
-      analysis,
-      clock: { now: clock },
-      notifier: database.notifier,
-      expectedProcedure: relationsProcedure,
-      expectedPlacementProcedure: placementsProcedure,
-    },
-    cache,
-  );
+  const useCases = projectUseCases({
+    store,
+    analysis,
+    clock: { now: clock },
+    notifier: database.notifier,
+    expectedProcedure: relationsProcedure,
+    expectedPlacementProcedure: placementsProcedure,
+  });
   return { useCases, stats };
 }
 
@@ -332,16 +330,16 @@ describe('ProjectSummary.pairsToJudge', () => {
     const two = files.find((f) => f.key === 'finanzen/e-rechnung-versand');
     if (!one || !two) throw new Error('two files');
     await json(`/api/v1/projects/${key}/imports`, { method: 'POST', body: importForm([one]) });
-    // No candidate cache: each build pays its pass, so a second lookup would show.
-    const { useCases, stats } = countingUseCases(() => new Date(), new CandidateCache(0));
+    // One candidate pass per build, its facts read when it starts: a second one would show.
+    const { useCases, stats } = countingUseCases(() => new Date());
     const actor = await t.useCases.localOwnerActor('analyzr-web');
     const before = await useCases.getProjectSummary(actor, key);
     expect(await useCases.getProjectSummary(actor, key)).toEqual(before);
-    expect(stats).toEqual({ loads: 1, passes: 1 });
+    expect(stats).toEqual({ loads: 2, passes: 1 });
 
     await json(`/api/v1/projects/${key}/imports`, { method: 'POST', body: importForm([two]) });
     const after = await useCases.getProjectSummary(actor, key);
-    expect(stats).toEqual({ loads: 2, passes: 2 });
+    expect(stats).toEqual({ loads: 4, passes: 2 });
     expect(after.pairsToJudge).toBeGreaterThan(before.pairsToJudge);
     const http = await json<ProjectSummary>(`/api/v1/projects/${key}/summary`);
     expect(after.pairsToJudge).toBe(http.pairsToJudge);

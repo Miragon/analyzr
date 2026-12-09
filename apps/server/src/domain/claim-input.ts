@@ -5,6 +5,7 @@
  * corpus model.
  */
 import {
+  type ClaimBounds,
   CLAIM_DOC_CHARS,
   CLAIM_INPUT_FORMAT,
   CLAIM_REASON_CHARS,
@@ -28,6 +29,7 @@ import {
   type ProjectFacts,
   type RevisionId,
 } from '@analyzr/contracts';
+import type { ClaimPair, PairCost } from '@analyzr/relations';
 
 import { sortJudgements, type Judgement } from './judgements.ts';
 import type { RelationRecord, StoredAssertion } from './ports.ts';
@@ -64,6 +66,10 @@ export interface ClaimInputSource {
   skip?: readonly ClaimSkip[];
   /** The claiming principal (`mine` on its own judgements). */
   claimant?: PrincipalId;
+  /** What bounds left out (owner decision 36); listed only where it is not empty. */
+  bounds?: ClaimBounds;
+  /** {@link claimLandscape} of `projectFacts`, when the caller has it already. */
+  landscape?: ClaimLandscape;
 }
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -94,6 +100,110 @@ function compactFact(f: Fact): ClaimFact {
     ...(f.kind === 'message_flow' && sourceRef !== undefined ? { from: sourceRef } : {}),
     ...(f.kind === 'message_flow' && targetRef !== undefined ? { to: targetRef } : {}),
     ...docOf(f),
+  };
+}
+
+/**
+ * The landscape as a claim input names other models' elements: the entries
+ * of `partners` and `partnerProcesses`. Indexes the facts once, for every
+ * model's claim and pair bound ({@link claimPairCost}).
+ */
+export interface ClaimLandscape {
+  /**
+   * The `partners` entry of an endpoint (any model's; the input lists only
+   * other models' ones): its fact of one of `kinds` (`null`: any), else its
+   * first; `undefined` without a fact or a process.
+   */
+  partner(ref: string, kinds: readonly FactKind[] | null): ClaimEndpoint | undefined;
+  /** The `partnerProcesses` entry of a process ref. */
+  process(ref: string): ClaimPartnerProcess;
+}
+
+export function claimLandscape(projectFacts: ProjectFacts): ClaimLandscape {
+  // Facts by ref (an element may carry several, e.g. a message and a signal definition).
+  const factsByRef = new Map<string, Fact[]>();
+  const processNames = new Map<string, string | null>();
+  for (const m of projectFacts.models) {
+    for (const f of m.facts) {
+      const list = factsByRef.get(f.ref) ?? [];
+      list.push(f);
+      factsByRef.set(f.ref, list);
+    }
+    for (const p of m.processes) processNames.set(p.ref, p.name ?? p.participantName);
+  }
+  return {
+    partner(ref, kinds) {
+      const facts = factsByRef.get(ref);
+      const fact = facts?.find((f) => kinds === null || kinds.includes(f.kind)) ?? facts?.[0];
+      if (!fact || fact.processId === null) return undefined;
+      const processRef = `${fact.modelKey}#${fact.processId}`;
+      const c = compactFact(fact);
+      const processName = processNames.get(processRef);
+      return {
+        kind: c.kind,
+        ...(c.eventDef === undefined ? {} : { eventDef: c.eventDef }),
+        label: c.label,
+        ...(c.key === undefined ? {} : { key: c.key }),
+        ...(c.scope === undefined ? {} : { scope: c.scope }),
+        process: processRef as ClaimEndpoint['process'],
+        ...(processName ? { processName } : {}),
+        ...(c.doc === undefined ? {} : { doc: c.doc }),
+      };
+    },
+    process(ref) {
+      const name = processNames.get(ref);
+      const fact = factsByRef.get(ref)?.find((f) => f.kind === 'process');
+      return {
+        ...(name ? { name } : {}),
+        ...(fact ? docOf(fact) : {}),
+      };
+    },
+  };
+}
+
+/** A candidate as the input's `candidates` list it. */
+export function candidateTuple(c: Candidate): ClaimCandidate {
+  return [c.type, c.from, c.to, c.basis, round4(c.score)];
+}
+
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8');
+
+/**
+ * What a pair adds to the claim input of `modelKey`, for its pair bound
+ * (`CLAIM_PAIR_BYTES`, owner decision 36, „Kappen, Rest als Befund“), in
+ * UTF-8 JSON bytes as {@link renderClaimInput} renders it, a separator each:
+ * its candidate's tuple in `candidates` (none for a relation whose pair is no
+ * candidate of an assigned basis), and the first time a pair names them, the
+ * partner endpoints in `partners` and their processes in `partnerProcesses`
+ * (keys `partner <ref>` and `process <ref>` in `seen`). A relation's entry
+ * in `relations` counts into no bound: the input lists every relation
+ * touching the model that a claim does not leave out, settled ones too.
+ */
+export function claimPairCost(
+  landscape: ClaimLandscape,
+  modelKey: string,
+): (c: ClaimPair<Candidate>, seen: ReadonlySet<string>) => PairCost {
+  const prefix = `${modelKey}#`;
+  return (c, seen) => {
+    let bytes = c.candidate === null ? 0 : jsonBytes(candidateTuple(c.candidate)) + 1;
+    const adds: string[] = [];
+    const kinds = RELATION_ENDPOINT_KINDS[c.type];
+    for (const [ref, allowed] of [
+      [c.from, kinds.from],
+      [c.to, kinds.to],
+    ] as const) {
+      const key = `partner ${ref}`;
+      if (ref.startsWith(prefix) || seen.has(key) || adds.includes(key)) continue;
+      const entry = landscape.partner(ref, allowed);
+      if (entry === undefined) continue;
+      adds.push(key);
+      bytes += jsonBytes(ref) + 1 + jsonBytes(entry) + 1;
+      const process = `process ${entry.process}`;
+      if (seen.has(process) || adds.includes(process)) continue;
+      adds.push(process);
+      bytes += jsonBytes(entry.process) + 1 + jsonBytes(landscape.process(entry.process)) + 1;
+    }
+    return { bytes, adds };
   };
 }
 
@@ -143,45 +253,19 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
   const { model } = src;
   const prefix = `${model.key}#`;
   const own = src.projectFacts.models.find((m) => m.modelKey === model.key);
-
-  // Facts by ref (an element may carry several, e.g. a message and a signal definition).
-  const factsByRef = new Map<string, Fact[]>();
-  const processNames = new Map<string, string | null>();
-  for (const m of src.projectFacts.models) {
-    for (const f of m.facts) {
-      const list = factsByRef.get(f.ref) ?? [];
-      list.push(f);
-      factsByRef.set(f.ref, list);
-    }
-    for (const p of m.processes) processNames.set(p.ref, p.name ?? p.participantName);
-  }
-  const processFact = (ref: string) => factsByRef.get(ref)?.find((f) => f.kind === 'process');
+  const landscape = src.landscape ?? claimLandscape(src.projectFacts);
 
   const partners: Record<string, ClaimEndpoint> = {};
   const addPartner = (ref: string, kinds: readonly FactKind[] | null) => {
     if (ref.startsWith(prefix) || partners[ref] !== undefined) return;
-    const facts = factsByRef.get(ref);
-    const fact = facts?.find((f) => kinds === null || kinds.includes(f.kind)) ?? facts?.[0];
-    if (!fact || fact.processId === null) return;
-    const processRef = `${fact.modelKey}#${fact.processId}`;
-    const c = compactFact(fact);
-    const processName = processNames.get(processRef);
-    partners[ref] = {
-      kind: c.kind,
-      ...(c.eventDef === undefined ? {} : { eventDef: c.eventDef }),
-      label: c.label,
-      ...(c.key === undefined ? {} : { key: c.key }),
-      ...(c.scope === undefined ? {} : { scope: c.scope }),
-      process: processRef as ClaimEndpoint['process'],
-      ...(processName ? { processName } : {}),
-      ...(c.doc === undefined ? {} : { doc: c.doc }),
-    };
+    const entry = landscape.partner(ref, kinds);
+    if (entry !== undefined) partners[ref] = entry;
   };
 
   const candidates: ClaimCandidate[] = src.candidates.map((c) => {
     addPartner(c.from, RELATION_ENDPOINT_KINDS[c.type].from);
     addPartner(c.to, RELATION_ENDPOINT_KINDS[c.type].to);
-    return [c.type, c.from, c.to, c.basis, round4(c.score)];
+    return candidateTuple(c);
   });
 
   // Sorted by type and both ends (owner decision 27): the store reads relations in physical row
@@ -235,12 +319,7 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
   const partnerProcesses: Record<string, ClaimPartnerProcess> = {};
   const processRefs = [...new Set(Object.values(partners).map((p) => p.process))];
   for (const ref of processRefs.sort(compareStrings)) {
-    const name = processNames.get(ref);
-    const fact = processFact(ref);
-    partnerProcesses[ref] = {
-      ...(name ? { name } : {}),
-      ...(fact ? docOf(fact) : {}),
-    };
+    partnerProcesses[ref] = landscape.process(ref);
   }
 
   const findings = src.findings
@@ -278,6 +357,9 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
     ...(judged.length > 0 ? { judged } : {}),
     ...(skip.length > 0 ? { skip } : {}),
     ...(findings.length > 0 ? { findings } : {}),
+    ...(src.bounds !== undefined && Object.keys(src.bounds).length > 0
+      ? { bounds: src.bounds }
+      : {}),
   };
 }
 

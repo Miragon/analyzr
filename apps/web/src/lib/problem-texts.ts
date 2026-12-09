@@ -36,6 +36,10 @@ export const PROBLEM_TEXTS: Record<ProblemCode, string> = {
   'wrong-task-kind': 'Das passt nicht zu dieser Art von Aufgabe.',
   'payload-too-large': 'Das ist zu groß für eine Anfrage.',
   'unsupported-media-type': 'Dieses Format nimmt analyzr nicht an.',
+  // 503 (blind review 14): the head's candidate pass, which the open questions and the claim
+  // inputs rest on, was not computed in time; nothing was written.
+  'server-busy':
+    'Der Server ist gerade ausgelastet und hat nicht rechtzeitig berechnet, welche Verbindungen zwischen den Modellen möglich sind; darauf beruht diese Änderung. Gespeichert ist nichts. Versuch es in ein paar Sekunden noch einmal.',
   internal: 'Auf dem Server ist etwas schiefgegangen. Versuch es später noch einmal.',
   'not-implemented': 'Das kann analyzr noch nicht.',
 };

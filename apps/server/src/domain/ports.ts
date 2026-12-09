@@ -72,7 +72,7 @@ import type {
   ValueChainRevisionId,
   Verdict,
 } from '@analyzr/contracts';
-import type { PairAssessment, PairQuery, ProjectCandidates } from '@analyzr/relations';
+import type { PairAssessment, PairQuery } from '@analyzr/relations';
 
 // ---------------------------------------------------------------- records
 
@@ -440,6 +440,18 @@ export interface ClaimQuery {
   leaseUntil: Date;
   maxAttempts: number;
   limit: number;
+  /**
+   * Projects whose relations tasks stay where they are: their landscape's
+   * candidate pass is not at hand (blind review 12), so a claim would hand
+   * them out without candidates.
+   */
+  skipRelationsIn?: readonly ProjectId[];
+}
+
+/** A task {@link TaskStore.upcoming} names: what a claim would take next. */
+export interface UpcomingTask {
+  projectId: ProjectId;
+  kind: TaskKind;
 }
 
 export interface SubmissionRecord {
@@ -995,6 +1007,12 @@ export interface TaskRepo {
    * per task afterwards ({@link setLeaseHash}).
    */
   claim(q: ClaimQuery): Promise<TaskDetail[]>;
+  /**
+   * The tasks {@link claim} would take now, in its order, without locking or
+   * claiming them: a claim computes their projects' candidate passes before
+   * its transaction (blind review 12). Ignores `principalId` and `leaseUntil`.
+   */
+  upcoming(q: ClaimQuery): Promise<UpcomingTask[]>;
   setLeaseHash(projectId: ProjectId, id: AnalysisTaskId, hash: string): Promise<void>;
   /** Stores the seq of the claim's `analysis.claimed` event. */
   setClaimedSeq(projectId: ProjectId, id: AnalysisTaskId, seq: number): Promise<void>;
@@ -1027,6 +1045,14 @@ export interface TaskRepo {
     maxAttempts: number,
     kinds: readonly TaskKind[],
   ): Promise<Map<ProjectId, number>>;
+  /**
+   * The tasks {@link claim} could take per project, without its limit and
+   * without locking: its filter (projects, kinds, model, the projects it
+   * skips), so a claim names a project in `deferred` only for tasks it
+   * would take (blind review 14). Ignores `principalId`, `leaseUntil` and
+   * `limit`.
+   */
+  countClaimableFor(q: ClaimQuery): Promise<Map<ProjectId, number>>;
 }
 
 export interface SubmissionRepo {
@@ -1585,23 +1611,26 @@ export interface AnalysisPort {
   factsHash(facts: readonly Fact[]): string;
   runRules(projectFacts: ProjectFacts): RuleOutput;
   /**
-   * Candidate pairs around one model, both directions (claim input, CONCEPT
-   * §3); without a focus model, every model's.
+   * The candidate pass over a landscape version (owner decision 36, „Budget
+   * + Worker“): candidate pairs in both directions (claim input, CONCEPT §3)
+   * without a focus model and around each one, and what the partner bound
+   * left out. Off the event loop within CPU-time and memory limits, once per
+   * version ({@link PassRequest}) however many reads wait for it, and kept
+   * within a byte bound. A pass past its limits is `unavailable`, never an
+   * error: the reads that need it say so. Passes wait for their worker in a
+   * bounded queue, and a request waits for all the passes it asks for within
+   * one budget from its first wait, else they are `server-busy` (blind
+   * reviews 12, 14 and 15). Never call it inside a transaction: a
+   * use case computes its passes before (`head-passes.ts`) and reads them in
+   * the transaction with {@link cachedCandidatePass}.
    */
-  candidates(projectFacts: ProjectFacts, focusModelKey?: string): Candidate[];
+  candidatePass(request: PassRequest): Promise<CandidatePassOutcome>;
   /**
-   * {@link candidates} around one focus model after another over the same
-   * facts, the landscape indexed once (the dry runs' pairs to judge, M6 S2b
-   * follow-up): the same candidates, cheaper for many focus models.
+   * The kept pass of `version` (or its refusal `too-complex`), `undefined`
+   * where none is kept: never computes, never waits, so a transaction may
+   * read it.
    */
-  candidateSource(projectFacts: ProjectFacts): (focusModelKey: string) => Candidate[];
-  /**
-   * {@link candidates} without a focus model and, from the same pass, per
-   * model what {@link candidates} around it gives of a basis other than
-   * `compatible` (the open questions' read model, and with it the summary's
-   * pairs to judge, M6 S2b follow-up step 3b): no call per model.
-   */
-  projectCandidates(projectFacts: ProjectFacts): ProjectCandidates;
+  cachedCandidatePass(version: string): CandidatePassOutcome | undefined;
   /** Validates proposed pairs against the head facts and computes their tier. */
   pairAssessor(projectFacts: ProjectFacts): (pair: PairQuery) => PairAssessment;
   /**
@@ -1622,6 +1651,87 @@ export interface AnalysisPort {
 }
 
 export type { PairAssessment, PairQuery };
+
+/** What the partner bound left out of a pass (owner decision 36, „Nach Ähnlichkeit, ausweisen“). */
+export interface PassBounds {
+  /** The landscape's partner bound: partners per endpoint besides its rule-tier ones. */
+  readonly partnersPerEndpoint: number;
+  /** The endpoints the landscape ranks (the pass budget is spread over them). */
+  readonly perspectives: number;
+  /**
+   * Per model key, its endpoints ranked against fewer partners than they are
+   * compatible with, and the compatible partners they were not ranked
+   * against in all; a model without any is missing.
+   */
+  readonly byModel: ReadonlyMap<string, { endpoints: number; partners: number }>;
+}
+
+/** One candidate pass over a landscape version ({@link AnalysisPort.candidatePass}). */
+export interface CandidatePass {
+  /** `generateCandidates` without a focus model, in its order. */
+  all(): readonly Candidate[];
+  /** `generateCandidates` around the model, every basis, in its order (a claim's, a dry run's). */
+  around(modelKey: string): readonly Candidate[];
+  /** Of {@link around}, those of a basis other than `compatible` (the summary's pairs to judge). */
+  own(modelKey: string): readonly Candidate[];
+  readonly bounds: PassBounds;
+}
+
+/**
+ * Why a landscape version has no candidate pass: it took more CPU time or
+ * memory than one pass may (`too-complex`, for this version for good), or
+ * the server could not give it one in time (`server-busy`, try again
+ * later): its thread hardly got the CPU, too many passes waited for the
+ * worker, the read waited longer than it may, or a newer head of the
+ * project was asked for.
+ */
+export type CandidatesUnavailable = 'too-complex' | 'server-busy';
+
+/** What a candidate pass is computed from ({@link AnalysisPort.candidatePass}). */
+export interface PassRequest {
+  /** {@link landscapeVersion}; `null`: none known, computed for this call only and not kept. */
+  readonly version: string | null;
+  /**
+   * The landscape's facts: at hand (a dry run's would-be landscape), or read
+   * when the pass starts (a project's head; `null` when the head is no
+   * longer `version`: the pass is then read from another reader's head, or
+   * not computed).
+   */
+  readonly facts: ProjectFacts | (() => Promise<ProjectFacts | null>);
+  /**
+   * A project's head as of its event `seq`: a queued pass of an older head is
+   * dropped once every project that asked for it (projects of one landscape
+   * version share its pass) asked for a newer head, and an older head than
+   * one already asked for is not computed (blind review 14).
+   */
+  readonly head?: { readonly project: ProjectId; readonly seq: number };
+}
+
+export type CandidatePassOutcome =
+  { ok: true; pass: CandidatePass } | { ok: false; reason: CandidatesUnavailable };
+
+/**
+ * A landscape version's name for {@link AnalysisPort.candidatePass}: the
+ * sorted `modelKey=factsHash` of its models, whatever their order; `null`
+ * where a model's hash is unknown.
+ */
+export function landscapeVersion(
+  models: Iterable<string>,
+  hashes: ReadonlyMap<string, string>,
+): string | null {
+  const parts: string[] = [];
+  for (const key of models) {
+    const hash = hashes.get(key);
+    if (hash === undefined) return null;
+    parts.push(`${key}=${hash}`);
+  }
+  return parts.sort().join('\n');
+}
+
+/** {@link landscapeVersion} of a project's head: every live model with its head's facts hash. */
+export function headLandscapeVersion(hashes: ReadonlyMap<string, string>): string {
+  return landscapeVersion(hashes.keys(), hashes) ?? '';
+}
 
 /** A subscription to "work was queued" in some projects (LISTEN/NOTIFY). */
 export interface WorkSubscription {

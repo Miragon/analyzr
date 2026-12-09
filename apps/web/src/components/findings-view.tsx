@@ -16,9 +16,11 @@ import type { RefResolver } from '@/lib/refs';
 
 /**
  * The refs a finding shows; a `name-fan-out` finding names every end of a
- * name with too many pairs, thousands in a hostile model, so the rest is a
- * count (owner decision 35): of all its refs, `refCount` when the answer
- * lists only the first 100 (`MAX_FINDING_REFS`), else as many as it lists.
+ * name with too many pairs, a `claim-bound` every endpoint of a model with
+ * pairs a claim leaves out (owner decision 36), thousands in a hostile
+ * model, so the rest is a count (owner decision 35): of all its refs,
+ * `refCount` when the answer lists only the first 100 (`MAX_FINDING_REFS`),
+ * else as many as it lists.
  */
 const FINDING_REFS_SHOWN = 12;
 

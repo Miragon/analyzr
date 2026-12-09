@@ -20,6 +20,8 @@ describe('constants copied from @analyzr/contracts', () => {
     expect(limits.MAX_BULK_DECISIONS).toBe(contracts.MAX_BULK_DECISIONS);
     expect(limits.DERIVED_CALL_CONFIDENCE).toBe(contracts.DERIVED_CALL_CONFIDENCE);
     expect(limits.DERIVED_CALLER_MATCH).toBe(contracts.DERIVED_CALLER_MATCH);
+    expect(limits.CLAIM_PAIRS).toBe(contracts.CLAIM_PAIRS);
+    expect(limits.CLAIM_PAIR_BYTES).toBe(contracts.CLAIM_PAIR_BYTES);
   });
 
   it('match the amendment limits (M6 S5c-2)', async () => {

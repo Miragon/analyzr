@@ -35,6 +35,8 @@ import type {
   AutoAcceptRevocationResult,
   AutoAcceptLedgerEntry,
   AutoAcceptRuleList,
+  CandidatesUnavailable,
+  ClaimBoundUnavailable,
   Finding,
   Landscape,
   Model,
@@ -185,16 +187,28 @@ export const landscapeQuery = (project: string) =>
     queryFn: (): Promise<Landscape> => unwrap(getLandscape({ client: api, path: { project } })),
   });
 
+/** A model's findings, and why its `claim-bound` is missing, if it is (blind review 15). */
+export interface ModelFindings {
+  items: Finding[];
+  claimBoundUnavailable?: ClaimBoundUnavailable;
+}
+
 /**
  * The findings with a ref in one model, each listing every ref of that model
  * first, then others' (`GET …/findings?modelKey=`): the landscape lists at
  * most the first 100 refs of a finding, which may name none of this model's.
+ * Where the server was too busy to compute `claim-bound`, the answer says so,
+ * and so does this (the model view says it, blind review 15).
  */
 export const modelFindingsQuery = (project: string, modelKey: string) =>
   queryOptions({
     queryKey: keys.modelFindings(project, modelKey),
-    queryFn: async (): Promise<Finding[]> =>
-      (await unwrap(listFindings({ client: api, path: { project }, query: { modelKey } }))).items,
+    queryFn: async (): Promise<ModelFindings> => {
+      const { items, claimBoundUnavailable } = await unwrap(
+        listFindings({ client: api, path: { project }, query: { modelKey } }),
+      );
+      return claimBoundUnavailable === undefined ? { items } : { items, claimBoundUnavailable };
+    },
   });
 
 /** Agents' live, current no-links, also on pairs without a relation (oldest first). */
@@ -434,13 +448,19 @@ export interface OpenQuestionSummary {
   totals: OpenQuestionTotals;
   /** „Zu klären“ per model whose subject is neither a relation nor a placement („Offene Punkte“). */
   askByModel: Readonly<Record<string, number>>;
+  /**
+   * Why the head's candidates are missing, if they are: the counts then lack
+   * „Prozess ohne Verbindung“ (blind review 15: the badge says so).
+   */
+  candidatesUnavailable?: CandidatesUnavailable;
 }
 
 /**
  * The counts of the open questions in one call (UX-SIMPLIFICATION.md §2.4,
  * §2.5): the first item of `group=ask` with `state=open`, whose page carries
- * `totals` (every group, under every filter but `group`) and `askByModel`;
- * the badge „Offene Fragen“ is `totals.ask`.
+ * `totals` (every group, under every filter but `group`), `askByModel` and,
+ * while the candidates are missing, `candidatesUnavailable`; the badge
+ * „Offene Fragen“ is `totals.ask`.
  */
 export const openQuestionSummaryQuery = (project: string) =>
   queryOptions({
@@ -453,29 +473,45 @@ export const openQuestionSummaryQuery = (project: string) =>
           query: { state: 'open', group: ['ask'], limit: 1 },
         }),
       );
-      return { totals: page.totals, askByModel: page.askByModel };
+      const { totals, askByModel, candidatesUnavailable } = page;
+      return candidatesUnavailable === undefined
+        ? { totals, askByModel }
+        : { totals, askByModel, candidatesUnavailable };
     },
   });
+
+/** The open questions of the tab and why candidates are missing, if they are (blind review 14). */
+export interface OpenQuestionList {
+  items: OpenQuestion[];
+  candidatesUnavailable?: CandidatesUnavailable;
+}
 
 /**
  * Every open question with its answers (M6 S5a), in the server's order
  * (questions, then the value chain findings, then informational items, each
  * by `unlocks` descending); the tab filters them itself with the server's
- * rules, so its filters are instant and its options can count.
+ * rules, so its filters are instant and its options can count. Where a page
+ * says the candidates are missing (no „Prozess ohne Verbindung“ then), so
+ * does the list.
  */
 export const openQuestionsQuery = (project: string) =>
   queryOptions({
     queryKey: keys.openQuestions(project),
-    queryFn: (): Promise<OpenQuestion[]> =>
-      allPages((cursor) =>
-        unwrap(
+    queryFn: async (): Promise<OpenQuestionList> => {
+      let candidatesUnavailable: CandidatesUnavailable | undefined;
+      const items = await allPages(async (cursor) => {
+        const page = await unwrap(
           listOpenQuestions({
             client: api,
             path: { project },
             query: { limit: MAX_PAGE_LIMIT, cursor },
           }),
-        ),
-      ),
+        );
+        candidatesUnavailable ??= page.candidatesUnavailable;
+        return page;
+      });
+      return candidatesUnavailable === undefined ? { items } : { items, candidatesUnavailable };
+    },
   });
 
 /**
@@ -484,14 +520,17 @@ export const openQuestionsQuery = (project: string) =>
  * cards (UX2b), the agents' questions for its one link to them (they sit on
  * their proposals) and the informational items for its closed „Zur
  * Information“ (decision 24.8: summaries read-only in the model view too);
- * the model view keeps those of the model itself.
+ * the model view keeps those of the model itself. Where a page says the
+ * candidates are missing (no „Prozess ohne Verbindung“ then), so does the
+ * list (blind review 15).
  */
 export const modelOpenQuestionsQuery = (project: string, modelKey: string) =>
   queryOptions({
     queryKey: keys.modelOpenQuestions(project, modelKey),
-    queryFn: (): Promise<OpenQuestion[]> =>
-      allPages((cursor) =>
-        unwrap(
+    queryFn: async (): Promise<OpenQuestionList> => {
+      let candidatesUnavailable: CandidatesUnavailable | undefined;
+      const items = await allPages(async (cursor) => {
+        const page = await unwrap(
           listOpenQuestions({
             client: api,
             path: { project },
@@ -503,8 +542,12 @@ export const modelOpenQuestionsQuery = (project: string, modelKey: string) =>
               cursor,
             },
           }),
-        ),
-      ),
+        );
+        candidatesUnavailable ??= page.candidatesUnavailable;
+        return page;
+      });
+      return candidatesUnavailable === undefined ? { items } : { items, candidatesUnavailable };
+    },
   });
 
 // ------------------------------------------------------------ model amendments (M6 S5c-2)

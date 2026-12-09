@@ -1,21 +1,32 @@
 // The claim input size estimate of eval:descriptive: a relations task's input
 // (`analyzr-claim/1`) as the server's `renderClaimInput`
 // (apps/server/src/domain/claim-input.ts) renders it for a freshly imported
-// project, from the libraries alone: the model's head facts, every candidate
-// of `generateCandidates(facts, model)`, the partner endpoints and processes
-// they name, the rule tier's relations touching the model (source `rule`,
-// endpoints `ok`) and the visible findings with a ref in the model. It leaves
-// out the judge-once lists (`judged`, `skip`), which depend on the order
-// tasks are claimed in: every candidate is listed. Ids are fixed
-// placeholders of the real length. The server's unit test
-// `claim-estimate.test.ts` requires the same input from `renderClaimInput`
-// for every model of nordwind-handel and of a small landscape whose
-// `name-fan-out` spans three models (each claim with its own refs only), so
-// the two cannot drift apart.
+// project, from the libraries alone: the model's head facts, the candidates
+// of `generateCandidates(facts, model)` (those of basis `rule`, `key` and
+// `lexical` within the claim's pair bounds, `CLAIM_PAIRS`, `CLAIM_PAIR_BYTES`,
+// `claimPairItems` and `claimPairQuota` as the server's `claimPairs` reads
+// them, owner decision 36, „Kappen, Rest als Befund“, the rule tier's
+// proposed and held relations first, blind review 14; the `compatible` ones
+// all but a relation's pair beyond the bound), the partner endpoints and
+// processes they name, the rule tier's relations touching the model (source
+// `rule`, endpoints `ok`; not those the bound leaves out), the visible
+// findings with a ref in the model, the model's `claim-bound` among them,
+// and `bounds.pairsOmitted`. It
+// leaves out the judge-once lists (`judged`, `skip`), which depend on the
+// order tasks are claimed in, and the server's bound on `compatible`
+// candidates (no corpus model comes near it). Ids are fixed placeholders of
+// the real length. The server's unit test `claim-estimate.test.ts` requires
+// the same input from `renderClaimInput` for every model of nordwind-handel
+// and of a small landscape whose `name-fan-out` spans three models (each
+// claim with its own refs only), so the two cannot drift apart.
 import {
   CLAIM_DOC_CHARS,
   CLAIM_INPUT_FORMAT,
+  CLAIM_PAIR_BYTES,
+  CLAIM_PAIRS,
   RELATION_ENDPOINT_KINDS,
+  type Candidate,
+  capFindingRefs,
   type ClaimCandidate,
   type ClaimEndpoint,
   type ClaimFact,
@@ -31,7 +42,18 @@ import {
   type RelationId,
   type RevisionId,
 } from '@analyzr/contracts';
-import { generateCandidates, type RuleResult } from '@analyzr/relations';
+import {
+  claimBoundFinding,
+  claimPairItems,
+  claimPairQuota,
+  generateCandidates,
+  type ClaimPair,
+  type PairCost,
+  type RuleResult,
+} from '@analyzr/relations';
+
+/** A claim's pair bounds, as the server's `claimPairs` applies them. */
+const PAIR_BUDGET = { pairs: CLAIM_PAIRS, bytes: CLAIM_PAIR_BYTES };
 
 /** The relations claim input budget (CONCEPT §3 "≤ ~100 KB"; the server's claim-input-size test). */
 export const CLAIM_BUDGET_BYTES = 100 * 1024;
@@ -52,6 +74,11 @@ export function modelNameOf(processes: readonly ProcessInfo[]): string | null {
 
 const LIVE = new Set(['proposed', 'accepted', 'held']);
 
+/** The statuses of a rule relation a claim assigns (all of a fresh import's endpoints are `ok`). */
+const ASSIGNED = new Set(['proposed', 'held']);
+
+const pairKeyOf = (p: { type: string; from: string; to: string }): string => `${p.type} ${p.from} ${p.to}`;
+
 /**
  * Findings as the server shows them (`visibleFindings`): `dangling-throw` and
  * `unmatched-catch` whose endpoints a live relation connects are hidden.
@@ -69,6 +96,8 @@ export function visibleRuleFindings(findings: readonly Finding[], relations: rea
 }
 
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
+const tupleOf = (c: Candidate): ClaimCandidate => [c.type, c.from, c.to, c.basis, round4(c.score)];
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8');
 const truncate = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -117,17 +146,14 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     for (const p of m.processes) processNames.set(p.ref, p.name ?? p.participantName);
   }
   const processFact = (ref: string): Fact | undefined => factsByRef.get(ref)?.find((f) => f.kind === 'process');
-
-  const partners: Record<string, ClaimEndpoint> = {};
-  const addPartner = (ref: string, kinds: readonly FactKind[] | null): void => {
-    if (ref.startsWith(prefix) || partners[ref] !== undefined) return;
+  const partnerEntry = (ref: string, kinds: readonly FactKind[] | null): ClaimEndpoint | undefined => {
     const facts = factsByRef.get(ref);
     const fact = facts?.find((f) => kinds === null || kinds.includes(f.kind)) ?? facts?.[0];
-    if (!fact || fact.processId === null) return;
+    if (!fact || fact.processId === null) return undefined;
     const processRef = `${fact.modelKey}#${fact.processId}`;
     const c = compactFact(fact);
     const processName = processNames.get(processRef);
-    partners[ref] = {
+    return {
       kind: c.kind,
       ...(c.eventDef === undefined ? {} : { eventDef: c.eventDef }),
       label: c.label,
@@ -138,16 +164,70 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
       ...(c.doc === undefined ? {} : { doc: c.doc }),
     };
   };
+  const processEntry = (ref: string): ClaimPartnerProcess => {
+    const name = processNames.get(ref);
+    const fact = processFact(ref);
+    return { ...(name ? { name } : {}), ...(fact ? docOf(fact) : {}) };
+  };
 
-  const candidates: ClaimCandidate[] = generateCandidates(projectFacts, modelKey).map((c) => {
-    addPartner(c.from, RELATION_ENDPOINT_KINDS[c.type].from);
-    addPartner(c.to, RELATION_ENDPOINT_KINDS[c.type].to);
-    return [c.type, c.from, c.to, c.basis, round4(c.score)];
-  });
+  const partners: Record<string, ClaimEndpoint> = {};
+  const addPartner = (ref: string, kinds: readonly FactKind[] | null): void => {
+    if (ref.startsWith(prefix) || partners[ref] !== undefined) return;
+    const entry = partnerEntry(ref, kinds);
+    if (entry !== undefined) partners[ref] = entry;
+  };
+
+  // The claim's pair bound, with the bytes this rendering gives (the server's `claimPairCost`).
+  const cost = (c: ClaimPair<Candidate>, seen: ReadonlySet<string>): PairCost => {
+    let bytes = c.candidate === null ? 0 : jsonBytes(tupleOf(c.candidate)) + 1;
+    const adds: string[] = [];
+    const kinds = RELATION_ENDPOINT_KINDS[c.type];
+    for (const [ref, allowed] of [
+      [c.from, kinds.from],
+      [c.to, kinds.to],
+    ] as const) {
+      const key = `partner ${ref}`;
+      if (ref.startsWith(prefix) || seen.has(key) || adds.includes(key)) continue;
+      const entry = partnerEntry(ref, allowed);
+      if (entry === undefined) continue;
+      adds.push(key);
+      bytes += jsonBytes(ref) + 1 + jsonBytes(entry) + 1;
+      const process = `process ${entry.process}`;
+      if (seen.has(process) || adds.includes(process)) continue;
+      adds.push(process);
+      bytes += jsonBytes(entry.process) + 1 + jsonBytes(processEntry(entry.process)) + 1;
+    }
+    return { bytes, adds };
+  };
+  const all = generateCandidates(projectFacts, modelKey);
+  // The relations a claim assigns (the server's `isAssignedRelation`): of a fresh import's rule
+  // tier, the proposed and held ones; they count into the bound first.
+  const touching = (r: { from: string; to: string }): boolean => r.from.startsWith(prefix) || r.to.startsWith(prefix);
+  const assigned = rules.relations.filter((r) => ASSIGNED.has(r.status) && touching(r));
+  const quota = claimPairQuota(
+    claimPairItems(
+      all.filter((c) => c.basis !== 'compatible'),
+      assigned.map((r) => ({ type: r.type, from: r.from, to: r.to })),
+    ),
+    modelKey,
+    cost,
+    PAIR_BUDGET,
+    (p) => p.relation,
+  );
+  const beyond = new Set(quota.beyond.map(pairKeyOf));
+  const candidates: ClaimCandidate[] = all
+    .filter((c) => !beyond.has(pairKeyOf(c)))
+    .map((c) => {
+      addPartner(c.from, RELATION_ENDPOINT_KINDS[c.type].from);
+      addPartner(c.to, RELATION_ENDPOINT_KINDS[c.type].to);
+      return tupleOf(c);
+    });
 
   const relations: ClaimRelation[] = [];
   rules.relations.forEach((r, i) => {
-    if (!r.from.startsWith(prefix) && !r.to.startsWith(prefix)) return;
+    if (!touching(r)) return;
+    // A relation its bound leaves out is not listed: the agent would judge it.
+    if (ASSIGNED.has(r.status) && beyond.has(pairKeyOf(r))) return;
     addPartner(r.from, RELATION_ENDPOINT_KINDS[r.type].from);
     addPartner(r.to, RELATION_ENDPOINT_KINDS[r.type].to);
     relations.push({
@@ -165,14 +245,11 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
 
   const partnerProcesses: Record<string, ClaimPartnerProcess> = {};
   const processRefs = [...new Set(Object.values(partners).map((p) => p.process))];
-  for (const ref of processRefs.sort(compareStrings)) {
-    const name = processNames.get(ref);
-    const fact = processFact(ref);
-    partnerProcesses[ref] = { ...(name ? { name } : {}), ...(fact ? docOf(fact) : {}) };
-  }
+  for (const ref of processRefs.sort(compareStrings)) partnerProcesses[ref] = processEntry(ref);
 
+  const bound = claimBoundFinding(quota, modelKey, PAIR_BUDGET);
   // A name-fan-out with the model's own refs only, as the server's claim input (owner decision 35).
-  const findings = visibleRuleFindings(rules.findings, rules.relations)
+  const findings = [...visibleRuleFindings(rules.findings, rules.relations), ...(bound === null ? [] : [bound])]
     .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))
     .map((f) => ({
       kind: f.kind,
@@ -202,7 +279,11 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     partners,
     ...(processRefs.length > 0 ? { partnerProcesses } : {}),
     relations,
-    ...(findings.length > 0 ? { findings } : {}),
+    // Its `claim-bound` with at most MAX_FINDING_REFS refs, as the server's claim (blind review 12).
+    ...(findings.length > 0
+      ? { findings: findings.map((f) => (f.kind === 'claim-bound' ? capFindingRefs(f) : f)) }
+      : {}),
+    ...(quota.beyond.length > 0 ? { bounds: { pairsOmitted: quota.beyond.length } } : {}),
   };
 }
 

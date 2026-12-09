@@ -14,10 +14,10 @@ import { toHonoPath } from './not-implemented.ts';
 export function registerOpenQuestionRoutes(app: App, useCases: UseCases): void {
   app.openapi(createRoute(apiRoutes.listOpenQuestions), async (c) => {
     const { project } = c.req.valid('param');
-    return c.json(
-      await useCases.listOpenQuestions(requireActor(c), project, c.req.valid('query')),
-      200,
-    );
+    const page = await useCases.listOpenQuestions(requireActor(c), project, c.req.valid('query'));
+    // Read without the candidates the server was too busy for: kept by no one (blind review 14).
+    if (page.candidatesUnavailable === 'server-busy') c.header('cache-control', 'no-store');
+    return c.json(page, 200);
   });
 
   app.openapi(createRoute(apiRoutes.exportOpenQuestions), async (c) => {
@@ -29,6 +29,9 @@ export function registerOpenQuestionRoutes(app: App, useCases: UseCases): void {
       'content-type': out.contentType,
       'content-disposition': `attachment; filename="${out.filename}"`,
       'cache-control': 'private, no-store',
+      ...(out.candidatesUnavailable === undefined
+        ? {}
+        : { 'analyzr-candidates-unavailable': out.candidatesUnavailable }),
     });
   });
 

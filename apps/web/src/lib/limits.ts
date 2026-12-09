@@ -114,3 +114,11 @@ export const AUTO_ACCEPT_CURVE = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1] 
  * 34; `packages/contracts/src/problem.ts`): the web words the remedy per step.
  */
 export const BPMN_REFUSAL_STEPS = ['read-upload', 'read-stored', 'apply-amendments'] as const;
+
+/**
+ * The pairs a claim names to judge at most, and the bytes they take at most
+ * (owner decision 36: „Kappen, Rest als Befund“, „Zusätzlich ~500 Paare“):
+ * the finding `claim-bound`'s hint names both.
+ */
+export const CLAIM_PAIRS = 500;
+export const CLAIM_PAIR_BYTES = 400_000;

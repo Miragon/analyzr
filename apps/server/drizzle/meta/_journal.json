@@ -169,6 +169,13 @@
       "when": 1796732268406,
       "tag": "0023_finding_name_fan_out",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796807568389,
+      "tag": "0024_finding_claim_bound",
+      "breakpoints": true
     }
   ]
 }

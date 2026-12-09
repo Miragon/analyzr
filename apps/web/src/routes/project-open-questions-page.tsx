@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
+  CANDIDATES_MISSING,
   OPEN_QUESTION_SOURCES,
   activeFilterCount,
   agentQuestionCount,
@@ -133,7 +134,7 @@ export function OpenQuestionsPage() {
   const list = useRef<HTMLUListElement>(null);
 
   const filters = useMemo(() => parseOpenQuestionFilters({ ...search }), [search]);
-  const all = useMemo(() => questions.data ?? [], [questions.data]);
+  const all = useMemo(() => questions.data?.items ?? [], [questions.data]);
   const view = useMemo(() => questionView(all, filters), [all, filters]);
   const facets = useMemo(() => openQuestionFacets(all, filters), [all, filters]);
   const info = useMemo(
@@ -179,14 +180,23 @@ export function OpenQuestionsPage() {
       </Alert>
     );
 
+  const missing = questions.data.candidatesUnavailable;
   const intro = (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p className="text-sm leading-5 text-muted-foreground" data-testid="open-questions-intro">
-        Was in der Landschaft noch fehlt.
-        {canReview ? ' Zu jeder Frage gibt es eine Aktion, mit der du sie erledigst.' : ''}
-      </p>
-      <HowItWorks canReview={canReview} />
-    </div>
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="text-sm leading-5 text-muted-foreground" data-testid="open-questions-intro">
+          Was in der Landschaft noch fehlt.
+          {canReview ? ' Zu jeder Frage gibt es eine Aktion, mit der du sie erledigst.' : ''}
+        </p>
+        <HowItWorks canReview={canReview} />
+      </div>
+      {missing === undefined ? null : (
+        <Alert data-testid="open-questions-candidates-missing">
+          <AlertTitle>{CANDIDATES_MISSING[missing].title}</AlertTitle>
+          <AlertDescription>{CANDIDATES_MISSING[missing].text}</AlertDescription>
+        </Alert>
+      )}
+    </>
   );
 
   // The tab „Befunde“ is gone (owner decision 26, Q2): its list stays one link away, also

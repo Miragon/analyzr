@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { CandidatesUnavailable } from '../candidates.ts';
 import { MessageFlowInfo, Fact, ProcessInfo } from '../facts.ts';
 import { Finding } from '../findings.ts';
 import { AutoAcceptRuleId, ModelId, ProjectId, RevisionId } from '../ids.ts';
@@ -616,11 +617,15 @@ export const ImpactRelationsTasks = z
     }),
     pairs: z.number().int().min(0).meta({
       description:
-        'Typed pairs around the queued models that agents judge after the write (assigned candidates and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway.',
+        'Typed pairs around the queued models that agents judge after the write (assigned candidates within each claim’s pair bounds, CLAIM_PAIRS and CLAIM_PAIR_BYTES, and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway.',
     }),
     rejudged: impactList(ImpactRelation).meta({
       description:
         'Of those pairs, the ones whose current agent judgement the write makes non-current (judged again), sorted by type, from and to.',
+    }),
+    candidatesUnavailable: CandidatesUnavailable.optional().meta({
+      description:
+        'Why the candidate pass of the landscape after the write is unavailable (owner decision 36): then `pairs` and `rejudged` count the relations’ pairs only. Left out when the pass is there or no task is queued.',
     }),
   })
   .meta({

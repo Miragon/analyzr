@@ -16,6 +16,31 @@ import {
   splitCamelCase,
   textForm,
 } from '../src/index.ts';
+import { MAX_SCORED_LENGTH, MAX_SCORED_WORDS, conceptBucket, conceptsMatch } from '../src/text.ts';
+import {
+  conceptJaccardReference,
+  levenshteinReference,
+  textFormReference,
+} from './support/reference.ts';
+
+/** A deterministic generator (Park–Miller), so a failure names a reproducible case. */
+function random(seed: number) {
+  let state = seed;
+  const next = () => (state = (state * 48271) % 2147483647) / 2147483647;
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)] as T;
+  const text = (length: number, alphabet: readonly string[]) =>
+    Array.from({ length }, () => pick(alphabet)).join('');
+  return { next, pick, text };
+}
+
+// Code units, not code points: `😀` is two, so surrogate halves are compared one by one.
+const ALPHABETS: ReadonlyArray<readonly string[]> = [
+  ['a', 'b'],
+  ['a', 'b', 'c', ' '],
+  [...'abcdefghijklmnopqrstuvwxyz '],
+  [...'aeiouäöüß-'],
+  ['a', 'é', '€', '中', '😀', '\ud800', '\u0000', '\uffff'],
+];
 
 const sim = (a: string, b: string) => similarity(textForm(a), textForm(b));
 
@@ -105,6 +130,40 @@ describe('distances', () => {
     expect(levenshtein('flaw', 'lawn')).toBe(2);
   });
 
+  it('gives the plain programme’s distance for random and edge-case strings (bit-parallel, owner decision 36)', () => {
+    const r = random(36);
+    const cases: Array<[string, string]> = [];
+    // Block edges: 31, 32, 33, 63, 64, 65, 95, 96 and 97 code units on either side.
+    const edges = [0, 1, 2, 31, 32, 33, 63, 64, 65, 95, 96, 97, 200];
+    for (const m of edges) {
+      for (const n of edges) {
+        for (const alphabet of ALPHABETS) cases.push([r.text(m, alphabet), r.text(n, alphabet)]);
+      }
+    }
+    for (let i = 0; i < 3000; i++) {
+      const alphabet = r.pick(ALPHABETS);
+      const a = r.text(Math.floor(r.next() * 140), alphabet);
+      // Half of the pairs are near misses of each other: a few edits apart.
+      let b = a;
+      if (i % 2 === 0) {
+        for (let k = Math.floor(r.next() * 6); k > 0; k--) {
+          const at = Math.floor(r.next() * (b.length + 1));
+          b = b.slice(0, at) + r.text(Math.floor(r.next() * 2), alphabet) + b.slice(at + 1);
+        }
+      } else {
+        b = r.text(Math.floor(r.next() * 140), alphabet);
+      }
+      cases.push([a, b]);
+    }
+    const x = 'x'.repeat(64);
+    cases.push([x, x], [x, `${x}y`], ['ab'.repeat(40), 'ba'.repeat(40)], [x, 'y'.repeat(64)]);
+    for (const [a, b] of cases) {
+      const expected = levenshteinReference(a, b);
+      expect(levenshtein(a, b), JSON.stringify([a, b])).toBe(expected);
+      expect(levenshtein(b, a), JSON.stringify([b, a])).toBe(expected);
+    }
+  }, 30_000);
+
   it('relates the distance to the longer string', () => {
     expect(relativeLevenshtein('abcd', 'abcd')).toBe(1);
     expect(relativeLevenshtein('abcd', 'abce')).toBe(0.75);
@@ -116,6 +175,83 @@ describe('distances', () => {
     expect(conceptJaccard(['a', 'b'], ['a', 'c'])).toBeCloseTo(1 / 3);
     expect(conceptJaccard(['kommissioniert'], ['kommissionierung'])).toBe(1);
     expect(conceptJaccard([], ['a'])).toBe(0);
+  });
+
+  it('matches concepts greedily as before, the first code unit checked first', () => {
+    const r = random(7);
+    // Stems with inflections, short words, and the empty concept.
+    const pool = [
+      '',
+      'a',
+      'ab',
+      'abcd',
+      'abcde',
+      'abcdef',
+      'abcdx',
+      'abcdefgh',
+      'kommission',
+      'kommissioniert',
+      'kommissionierung',
+      'rechnung',
+      'rechnungen',
+      'rechte',
+      'order',
+      'orders',
+    ];
+    for (let i = 0; i < 2000; i++) {
+      const size = () => Math.floor(r.next() * (i % 10 === 0 ? 40 : 8));
+      const a = Array.from({ length: size() }, () => r.pick(pool));
+      const b = Array.from({ length: size() }, () => r.pick(pool));
+      expect(conceptJaccard(a, b), JSON.stringify([a, b])).toBe(conceptJaccardReference(a, b));
+    }
+  }, 30_000);
+
+  it('puts every pair of matching concepts into one bucket of the inverted index', () => {
+    const r = random(11);
+    const words = [...'abcdefghij'];
+    for (let i = 0; i < 4000; i++) {
+      const x = r.text(1 + Math.floor(r.next() * 9), words.slice(0, 3));
+      const y = r.text(1 + Math.floor(r.next() * 9), words.slice(0, 3));
+      if (conceptsMatch(x, y)) expect(conceptBucket(x), `${x} ${y}`).toBe(conceptBucket(y));
+    }
+    expect(conceptBucket('neu')).toBe('=neu');
+    expect(conceptBucket('rechnung')).toBe('~rech');
+  });
+});
+
+describe('bounded text forms (owner decision 36)', () => {
+  it('equal the whole text’s form within the bounds', () => {
+    for (const raw of [
+      'Antrag prüfen',
+      'RechnungVersendet',
+      'Process_Kundenauftrag_Neu',
+      'Gutschrift für die Bestellung angefordert',
+      `${'wort '.repeat(MAX_SCORED_WORDS - 1)}ende`,
+      'x'.repeat(MAX_SCORED_LENGTH),
+      '',
+    ]) {
+      expect(textForm(raw), raw).toEqual(textFormReference(raw));
+    }
+  });
+
+  it('read the first 12 content words, cut together after 64 code units', () => {
+    const many = Array.from({ length: 30 }, (_, i) => `wort${String.fromCharCode(97 + (i % 26))}`);
+    const form = textForm(many.join(' '));
+    const scored = many.slice(0, MAX_SCORED_WORDS).join(' ').slice(0, MAX_SCORED_LENGTH);
+    expect(form.words).toBe(scored);
+    // Concepts too come from the cut text: the eleventh word counts with its first part.
+    expect(form.concepts).toEqual([...new Set(scored.split(' '))].sort());
+    expect(form.concepts).toContain('wort');
+    const long = textForm('a'.repeat(1000));
+    expect(long.words).toBe('a'.repeat(MAX_SCORED_LENGTH));
+    expect(long.concepts).toEqual(['a'.repeat(MAX_SCORED_LENGTH)]);
+    // A key of 1,000 characters: at most 12 concepts and 64 code units, whatever the text.
+    const r = random(3);
+    for (let i = 0; i < 50; i++) {
+      const f = textForm(r.text(1000, [...'abcdefghijklmnopqrstuvwxyz  ']));
+      expect(f.words.length).toBeLessThanOrEqual(MAX_SCORED_LENGTH);
+      expect(f.concepts.length).toBeLessThanOrEqual(MAX_SCORED_WORDS);
+    }
   });
 });
 

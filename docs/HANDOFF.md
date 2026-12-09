@@ -1290,12 +1290,188 @@ and code are in English.
     eigener Befund“: a step name that more than 100 step × process pairs share places nothing by
     name and gets no value chain finding of its own; its steps and processes stay in
     `step-without-process` and `process-without-step`. (3) and (4) were open questions in §8.
+    Merged on 2026-12-09 as PR
+    [#42 fix(relations,server): bound the pairs by a shared name (owner decision 35)](https://github.com/Miragon/analyzr/pull/42)
+    with integrate plugin 0.1.9 and migration 0023.
+36. **Bounded candidate scoring** (2026-12-08; „Eigener PR, jetzt parallel“; 34 and 35 were on their
+    branches then, merged since as PR #40 and PR #42): `generateCandidates` ranked every endpoint
+    against every compatible endpoint of its type and compared whole texts with the plain
+    Levenshtein programme, on the server's main thread, wherever candidates are read
+    (`GET …/summary` and the open questions, the claim, the dry runs). One file within the upload
+    limits held a read for minutes to hours: 50 throws and 50 catches with 1,000-character names
+    about a minute, 100 and 100 more than five minutes, 2,000 and 2,000 with a name of their own
+    each about 50 s; with decision 35's bound alone, 2,000 throws and 2,000 catches of one message
+    still cost 14.5 s for the summary and 33.9 s for the claim (8.2 MB, 138,775 candidates). The
+    owner chose a pull request of its own, in parallel to decisions 34 and 35: the Levenshtein
+    distance on bounded input or banded with an early exit, scoring only pairs that share a concept
+    through an inverted index, a bound on the partners per endpoint, and every eval report byte for
+    byte unchanged (the candidates of real landscapes must not change). Delivered on
+    `dominikhorn93/candidate-bounds` (CONCEPT §7 "Bounded candidate scoring", DEVELOPMENT.md
+    "Bounded candidate scoring, owner decision 36"): Myers' bit-parallel Levenshtein (exact) over a
+    text's first 12 content words and 64 code units; an endpoint with more than 100 compatible
+    partners is ranked against its rule-tier partners and at most 100 that share a concept, found
+    through an inverted index of concept buckets; a claim lists at most 1,000 `compatible`
+    candidates. **Taken by the implementing agent (the owner may overrule):** (a) the numbers: 100
+    partners (about twice the most an endpoint of `nordwind-handel` has, 48), 12 words and 64 code
+    units (at most 5 and 37 there), 8 index entries visited per admitted partner, 1,000 `compatible`
+    candidates per claim (251 candidates of all bases in `nordwind-handel`'s largest claim); every
+    corpus landscape lies within all of them; (b) bit-parallel rather than banded: exact for every
+    length, so within the bounds nothing changes, and ⌈m/32⌉ · n word steps instead of m · n cells;
+    (c) up to 100 compatible partners every one is ranked, as before; above, only partners that
+    share a concept bucket (the concept below five letters, else its first four) are, checked in
+    constant time rather than by comparing concepts, so a few without a shared concept are ranked
+    too, while those without a shared bucket rank after every sharing one anyway (Jaccard 0; a
+    `lexical` match by spelling alone is lost there); the concepts too come from a text's first 64
+    code units, so comparing two texts reads at most 12 · 64 of them; (d) the claim's bound cuts
+    only `compatible` candidates, the search space; its assignment (`rule`, `key`, `lexical`) stays
+    complete, so a claim of a model with thousands of endpoints still exceeds 100 KB (§7); (e) an
+    endpoint's rule-tier partners are not bounded here but by decision 35; (f) at first no change to
+    the contracts, the procedures or a plugin, and the candidates still ran on the main thread (the
+    rework below changed both).
+    **Reworked after a blind review (owner, 2026-12-08)**, which found the work bounded per endpoint
+    but not per landscape (a 5 MB file of 49,982 endpoints cost 55 to 94 s of main-thread CPU per
+    summary, dry run and claim; five such models ran the server out of heap through the candidate
+    cache), partners above the bound chosen by bucket counts rather than similarity (`lexical`
+    candidates lost unreported), the assessor rating bounded texts, claims of 33 MB and the
+    `compatible` cap taking from the weakest endpoints first. The owner's four answers: **„Budget +
+    Worker“**: a pass budget per landscape, the partner bound min(100, ⌊300,000 / weight⌋) (the
+    weight: the landscape's texts, each times the most texts an endpoint of the other side has), so
+    a pass compares at most 2,400,000 pairs of texts besides the rule tier's for any landscape; one
+    pass per landscape version (the sorted `modelKey=factsHash`; a dry run's would-be landscape is
+    its own) in a worker of a second parse pool (one worker, 120 s of CPU time, 3 GB of heap),
+    cached by its encoded bytes (128 MiB); a pass past its limits fails no write, the reads go
+    without candidates and say so (`unavailable` with `too-complex` or `server-busy`). **„Nach
+    Ähnlichkeit, ausweisen“**: above the bound the most similar partners met through the index, by
+    the ranking's own order (score, Jaccard, ref); the summary's `candidates` and the claim's
+    `bounds` say what the bound left out (endpoints, models, partners). **„Kappen, Rest als
+    Befund“**: a claim names at most the pairs to judge that fit in 400,000 bytes of its input
+    (`CLAIM_PAIR_BYTES`: the candidate tuples and the partner entries they name), shared out round
+    by round over the model's endpoints, each one's best first; the rest is no pair to judge
+    anywhere (the claim, the summary's `pairsToJudge`, the dry runs, an amendment's cost, a
+    submission's `uncovered`), `bounds.pairsOmitted` counts it and one finding `claim-bound` per
+    model names it for a human (web „Zu viele Paare für eine Analyse“; computed on read, never
+    stored, no open question; migration 0024 widens the check, after decision 35's 0023; integrate
+    plugin 0.1.10 bundles the contracts, after decision 35's 0.1.9: §7). **„Alle beheben“**: the
+    assessor rates a pair on the whole texts; the claim's 1,000 `compatible` are shared out per
+    endpoint, `bounds.compatibleOmitted` counts the rest; the docs give the measured worst cases
+    (DEVELOPMENT.md "Bounded candidate scoring", "Rework after a blind review"); tests kill the
+    surviving mutants and cover the densest files. **Taken by the implementing agent (the owner may
+    overrule):** (g) the budget 300,000 (every corpus landscape keeps 100; a file at the element
+    limit 6, five such files, the most one import holds, 1, a heavier landscape 0, its endpoints
+    then ranked against their rule-tier partners only); (h) the worker's limits: about four times
+    the costliest pass one import holds (27 s of CPU time measured), past them `too-complex`,
+    remembered for the landscape version; past the 360 s backstop `server-busy`, tried again on the
+    next read; (i) superseded by the second review below: the summary, the open questions, the claim
+    and an amendment's cost computed a cold pass inside their read or write transaction, which held
+    that snapshot or the project lock up to the pass's limits and its wait in the pool's queue,
+    which had no bound (this item left the wait out); (j) the cache's 128 MiB (a pass of a file at
+    the element limit encodes to 13 MB); (k) the pair bound counts the pairs and the partner and
+    process entries they name, not the model's own facts or findings (a 5 MB file's facts alone take
+    7 MB), and ends at the first pair past it, so every endpoint keeps a prefix of its pairs; (l)
+    `claim-bound` is computed on read from the head's pass, since the recompute in the write
+    transaction has none: `GET …/landscape` and `GET …/findings` now wait for a cold pass (shared
+    with the summary's; since the second review outside their transaction and at most 30 s); past
+    that they list none and, since blind review 14, say so (`claimBoundUnavailable`, without an
+    ETag and kept by no cache); a dry run's `findingsAdded` and `findingsResolved` do not predict it; since the rebase
+    onto decision 35 (PR #42) the findings and the landscape list at most 100 of its refs with
+    `refCount`, like every finding's, and `GET …/findings?modelKey=` every ref of its model (a claim
+    lists 100 since the second review); (m) a pass past its limits (`too-complex`) leaves a claim
+    with the relations' pairs only, its candidates empty, rather than failing or retrying the claim.
+    **A second blind review (2026-12-09)** found the pass budget open for endpoints without a text
+    (a 1.47 MB file of 24,800 unnamed tasks: 1,488,000 candidates, 59 MB; three files of textless
+    calls 179 MB), the candidate pool's queue unbounded and waited for inside transactions, a claim
+    computing the passes of every project with a claimable task (one claim of one task over 15
+    projects: 174 s) and again inside its transaction, a task handed out while its pass was not at
+    hand, the pair quota's rounds by ref, a claim's `claim-bound` with every ref (24,800), six
+    surviving mutants, the assessor and the candidate tier at odds beyond the text bounds, and the
+    web's „nur die 1 ähnlichsten“; all fixed on the branch but the assessor (documented,
+    DEVELOPMENT.md "Bounded candidate scoring", "Second blind review"). The owner's two answers:
+    **„Zusätzlich ~500 Paare“**: a claim names at most 500 pairs to judge (`CLAIM_PAIRS`, as many as
+    one submission answers) besides the 400 KB; **„So lassen“**: a claim's own facts and findings
+    stay unbounded until a real model comes near (an open point, §7). **Taken by the implementing
+    agent (the owner may overrule):** (n) at most 4 passes wait for the one worker
+    (`CANDIDATE_QUEUE`; four of the costliest passes one import holds take about two minutes),
+    beyond them `server-busy` at once; a request waits for passes at most 30 s in all
+    (`CANDIDATE_WAIT_MS`; since blind review 15 counted from its first wait, (v)), then answers
+    `server-busy` while the pass goes on and is kept; a
+    transaction whose pass is not at hand ends and runs again after it, at most 4 times; (o) a claim
+    computes only the passes of the tasks it will take, before its transaction, and leaves a
+    relations task whose pass is not at hand queued, naming its project in `deferred` only when it
+    has fewer items than `max` (a `too-complex` pass still hands the task out, its reason in the
+    input); (p) the assessor keeps the whole texts („Alle beheben“), its difference from the
+    candidates documented, since agreeing would undo either that answer or the pass's bound; (q) the
+    claim caps `claim-bound`'s listed refs with decision 35's `capFindingRefs` (copied at first, on
+    `main` since PR #42).
+    **Blind review 14 (2026-12-09)** (the branch at `8c460a8`; DEVELOPMENT.md "Bounded candidate
+    scoring", "Blind review 14") found that three agents claiming one task at once over two
+    projects got the first project's task twice and the third an empty claim with `deferred`,
+    which the released procedures read as the end of the run; that without the head's candidates
+    the open questions raised an `isolated-process` for every process and took notes and actions
+    on them; and, fixed as asked, `deferred` counted without the claim's filter, a claim's
+    relations to judge beside its 500 pairs instead of within them, two surviving mutants, a pass
+    two projects share dropped by the first one's write, up to four 30 s waits per request, and
+    the landscape's ETag keeping an answer without `claim-bound`. The owner's two answers:
+    **„Server wartet, versucht neu“**: a claim that took fewer than `max` items and has deferred
+    projects computes their passes after its transaction (at most `max`, within the request's 30
+    s, outside any transaction) and claims once more (since blind review 15 round after round, see
+    below); `deferred` only if a pass is still missing, so the released procedures work as they
+    are. **„Zurückhalten, Schreiben ablehnen“**: while the
+    candidates are unavailable, the open questions hold back `isolated-process`, the list and the
+    export say that candidates are missing (the web too; since blind review 15 also the model view
+    and the badge „Offene Fragen“), the writes that rest on the open
+    questions (a note, the answer sheet, an action, an answer's withdrawal, an amendment, and their
+    dry runs) answer 503 `server-busy` while the server is too busy for the head's pass, and the
+    findings and the landscape say when `claim-bound` could not be computed; such answers carry no
+    ETag and `Cache-Control: no-store`. **Taken by the implementing agent (the owner may
+    overrule):** (r) with `too-complex` the writes go through as before (the landscape will not get
+    candidates, so refusing would block them for good), while `isolated-process` is held back for
+    both reasons; (s) an amendment's withdrawals and their dry runs are not refused: they remove
+    work and read the open questions only for their effect; (t) the amendable view is always
+    `private, no-store`, its ETag kept for `If-Match`; (u) a relation past a claim's bound leaves
+    its claim input unless listed for another reason, and the 200 relation items a submission takes
+    stay as they are (documented: of 500 pairs at most 200 can be proposed or confirmed at once).
+    **Blind review 15 (2026-12-09)** (the round `f9add5d..5301722`; DEVELOPMENT.md "Bounded
+    candidate scoring", "Blind review 15") found that the claim's single retry warmed only the
+    passes of the deferred projects whose next tasks fit its room, with `max: 1` the oldest one,
+    which other retrying claims took first: five agents claiming one task each over three projects
+    left one of them with an empty claim and `deferred` every time, which the released procedures
+    read as the end of the run; that a later claim transaction that threw (the database, a lock,
+    the caller's role) answered 500 while the first transaction's tasks stayed claimed with tokens
+    nobody got; that the request's 30 s ran from its start, so an import dry run whose parse took
+    longer answered `candidatesUnavailable` for a pass of milliseconds; that the model view and the
+    badge „Offene Fragen“ did not say when `claim-bound` or the candidates were missing; a later
+    claim's leases up to 30 s short, a warm-up's `server-busy` masking a pass the cache kept by
+    then, and nine surviving mutants (C3, called equivalent, is not quite). All fixed on the branch, each with a test that fails on
+    `5301722` or kills its mutant: the claim now warms and claims round after round, each round
+    outside any transaction and for the room left, until it is full, nothing is deferred, the
+    deferred projects lost their tasks to other claims (then nothing is deferred) or a round gets
+    none of its passes (the request's budget spent, the queue full or the heads moved), so the
+    owner's „Server wartet, versucht neu“ holds under contention; a later round's failure answers
+    the tasks claimed before with the last `deferred`, rethrowing only when nothing was claimed;
+    each claim transaction leases from its own time and reads the cache before the warm-up; the
+    model view says „Ein Befund fehlt gerade …“ and that questions about processes without a
+    connection are missing, and the badge „Offene Fragen“ shows its count with „+“ and why. All 50
+    mutants (the review's 27, eight of this round's own changes, 15 of round three's on the files
+    it changed) are killed, the review's six probes show the fixes, and the claims of `_sample` and
+    `nordwind-handel`, the eval reports and the holdout's are as on `main`.
+    **Taken by the implementing agent as the owner's delegate (the owner may overrule):** (v) the
+    30 s are a budget for waiting for candidate passes per request, started at the request's first
+    wait and shared by all its waits (the transactions between them count, its upload, parse and
+    transactions before the first wait do not), not counted from the request's start
+    (`withCandidateBudget`, `candidateWait`); (w) a round computes the passes of the deferred
+    projects whose next tasks fill its room (`TaskStore.upcoming` over their relations tasks), not
+    of every deferred project at once, keeping (o): where other claims took those tasks, the next
+    round warms the projects deferred then; (x) a pass that came out `too-complex` in a later round
+    counts as come and its task is handed out, as in the first; (y) the model view says the missing
+    `claim-bound` in its header (its canvas marks may lack it) and the missing candidates in
+    „Fragen“; the badge shows „+“ even beside 0 („0+“), since the held-back questions may be some;
+    the models table's „Offene Punkte“ per model stay without a mark (the badge above says it).
 37. **Timing tests that hold on a loaded machine** (2026-12-08; „Eigener kleiner PR“; 34 merged in
-    PR #40, 35 and 36 on their branches): the gates of several agents at once put a load of 10 to 40 on the dev VM's
-    12 cores, and tests that bounded the wall clock failed there while the code was linear (the
-    personal-data pin at 803 ms of its 500 ms, the WebVTT pins by 1.2 s, tests past their
-    timeouts). The owner chose a small pull request of its own, tests and docs only. Delivered on
-    `dominikhorn93/load-proof-tests` (DEVELOPMENT.md, Tests, "Timing assertions survive a loaded
+    PR #40, 35 in PR #42, 36 on its branch): the gates of several agents at once put a load of 10 to
+    40 on the dev VM's 12 cores, and tests that bounded the wall clock failed there while the code
+    was linear (the personal-data pin at 803 ms of its 500 ms, the WebVTT pins by 1.2 s, tests past
+    their timeouts). The owner chose a small pull request of its own, tests and docs only. Delivered
+    on `dominikhorn93/load-proof-tests` (DEVELOPMENT.md, Tests, "Timing assertions survive a loaded
     machine"). **Taken by the implementing agent (the owner may overrule):** (a) a bound on work
     reads CPU time (the thread's where the work is synchronous, else the smaller of the wall time
     and the process's), the fastest of up to three tries; the dev VM's kernel counts the time the
@@ -1338,6 +1514,8 @@ and code are in English.
     PR“): applying and revoking the auto-accept rules, for placements and relations, and a token's
     revocation on the relation side still write one row at a time; batching them is a small pull
     request of its own after the candidate bounds (decision 36).
+    Merged on 2026-12-09 as PR
+    [#43 fix(server): a recompute's events in natural key order, whatever the store's order (owner decision 38)](https://github.com/Miragon/analyzr/pull/43).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -3345,7 +3523,8 @@ nobody modelled arrive as drafts that say they were told.
 **Next:** the owner's live session with the plugin on `main` (§8), then step 5 (integrate-landscape
 and interviews, with the check against the owner's sample transcripts and the dry run's findings F2,
 F3 and, as the session shows them, F6 and F7 of §8), with the next free plugin version (decision 34,
-„Nach Merge-Reihenfolge“: 0.1.8 goes to the bounds on parsing, 0.1.9 to the key-pair cap); after the
+„Nach Merge-Reihenfolge“: 0.1.8 goes to the bounds on parsing, 0.1.9 to the key-pair cap, 0.1.10 to
+bounded candidate scoring); after the
 owner's live runs S5b, S7 and facts v2.
 Queued for a later step: the root `THIRD-PARTY-NOTICES.md` does not name `@hey-api/openapi-ts`,
 whose runtime the client also carries into the web bundle and the CLI (`tools/notices` could take
@@ -3379,43 +3558,46 @@ Merge-Reihenfolge“). Two gaps stay open, each for a PR of its own, then later 
    - read in a short transaction, parse outside it, write in a second one with a version check
      (the head and the amendment set unchanged; otherwise derive again once, then 409);
    - a dry run releases its database connection before it parses;
-   - a limit per caller (429), so one caller cannot keep every worker busy;
+   - a limit per caller (429), so one caller cannot keep every worker busy; it should bound import
+     dry runs too, which need only `read` and whose candidate passes are never dropped as
+     superseded, so four parallel dry runs of one reader fill the candidate queue (decision 36,
+     `CANDIDATE_QUEUE`) and the other reads answer `server-busy` meanwhile;
    - a bounded queue (503 with `Retry-After`; it has no bound now);
    - abort on disconnect (a request whose client is gone still parses);
    - a deadline that includes the wait for a worker (only parsing counts now);
    - the parts of a multipart import counted while streaming (now after the whole body is read).
 2. **The key-pair cap** (owner decision 35, plugin 0.1.9): the relations of many endpoints
-   sharing one key grew with the square of their number, on the main thread after the parse; the
-   branch `dominikhorn93/key-pair-cap` bounds them, rebased onto PR #40 and PR #41 (next section).
+   sharing one key grew with the square of their number, on the main thread after the parse;
+   PR #42 bounds them (next section).
 3. **Later**: the main thread's cost after a parse, unbounded so far: `factsHash`, `insertMany`
    and the recompute of a large model's facts, and the size of the facts a worker returns (bounded
    only by the element limit, copied to the main thread whole).
 
-### Bound on pairs by a shared name (owner decision 35, delivered 2026-12-08 on its branch)
+### Bound on pairs by a shared name (owner decision 35, merged 2026-12-09 as PR #42)
 
-On `dominikhorn93/key-pair-cap`, not merged (§4 decision 35; DEVELOPMENT.md "Bound on pairs by a
-shared name, owner decision 35"), with the review's follow-up of 2026-12-08 („Größte Namen zuerst“,
-the claim's own refs, the assessor's call tier; §4 decision 35). Rebased on 2026-12-09 onto
-`main` with PR #40 (decision 34, plugin 0.1.8): the decision list, §7, CONCEPT, DEVELOPMENT and
-the contracts keep both, and this branch takes integrate plugin 0.1.9 with its own hash in
-`RELEASES`; then onto PR #41 (decision 37), its timed test reading CPU time; the third
-review's six points fixed (§4 decision 35); and the targeted check's points of 2026-12-09 fixed,
-the withdrawals on removed steps batched and decision 35's two questions decided (§4 decision
-35). Next: the owner's merge. After the merge a project keeps its old mass proposals until
-its first write (DEVELOPMENT.md "Upgrading across owner decision 35"; until then any dry run
-reports the whole transition as its model's, and a value chain above the bound keeps its rule
-placements until the chain is saved or a model is written); only the owner's local stacks hold
-data, so nothing to do there but to know it. A model that flips which
-names the overall bound keeps writes up to about 40,000 history rows per flip, and every recompute
-reads the whole history, so toggling it again and again slows the project's writes without bound
-(second review, „Doku jetzt, Limit später“): the per-caller write limit (429) of the planned pull
-request „Anfragegrenzen“ bounds its rate, so that pull request should cover model writes (PUT,
-import, deletion) and value chain saves. The
-candidates (`generateCandidates`, `projectCandidates`) still score every compatible pair of a
-type, so a dry run, a claim or the open questions of one file of 2,000 throws and 2,000 catches
-hold the event loop for about 15 s: bounding that scoring is being built on its own branch,
-`dominikhorn93/candidate-bounds`, by another agent (it changes `eval:candidates`). A later version
-of `analyzr-relations` should name `name-fan-out` among the claim input's findings and say that it
+From `dominikhorn93/key-pair-cap`, merged on 2026-12-09 as PR
+[#42 fix(relations,server): bound the pairs by a shared name (owner decision 35)](https://github.com/Miragon/analyzr/pull/42)
+(§4 decision 35; DEVELOPMENT.md "Bound on pairs by a shared name, owner decision 35"), with the
+review's follow-up of 2026-12-08 („Größte Namen zuerst“, the claim's own refs, the assessor's call
+tier; §4 decision 35). Rebased on 2026-12-09 onto `main` with PR #40 (decision 34, plugin 0.1.8):
+the decision list, §7, CONCEPT, DEVELOPMENT and the contracts keep both, and this branch takes
+integrate plugin 0.1.9 with its own hash in `RELEASES`; then onto PR #41 (decision 37), its timed
+test reading CPU time; the third review's six points fixed (§4 decision 35); and the targeted
+check's points of 2026-12-09 fixed, the withdrawals on removed steps batched and decision 35's two
+questions decided (§4 decision 35). After the merge a project keeps its old mass proposals until its
+first write (DEVELOPMENT.md "Upgrading across owner decision 35"; until then any dry run reports the
+whole transition as its model's, and a value chain above the bound keeps its rule placements until
+the chain is saved or a model is written); only the owner's local stacks hold data, so nothing to do
+there but to know it. A model that flips which names the overall bound keeps writes up to about
+40,000 history rows per flip, and every recompute reads the whole history, so toggling it again and
+again slows the project's writes without bound (second review, „Doku jetzt, Limit später“): the
+per-caller write limit (429) of the planned pull request „Anfragegrenzen“ bounds its rate, so that
+pull request should cover model writes (PUT, import, deletion) and value chain saves. On `main` the
+candidates (`generateCandidates`, `projectCandidates`) still score every compatible pair of a type,
+so a dry run, a claim or the open questions of one file of 2,000 throws and 2,000 catches hold the
+event loop for about 15 s; decision 36's branch `dominikhorn93/candidate-bounds`, rebased onto this
+merge, bounds that scoring ("Bounded candidate scoring" below). A later version of
+`analyzr-relations` should name `name-fan-out` among the claim input's findings and say that it
 carries only the model's own refs (0.2.0 is released and stays).
 
 ### Load-proof timing tests (owner decision 37)
@@ -3427,10 +3609,12 @@ places another branch's merge may meet it, merged by hand. Open: a busy host's s
 the CPU time on the dev VM, so a pin's margin, not its clock, carries it; the CPU time a pin
 measures on a faster or slower CI runner scales its budget's headroom accordingly.
 
-### Recompute order (owner decision 38)
+### Recompute order (owner decision 38, merged 2026-12-09 as PR #43)
 
-On `dominikhorn93/recompute-order` from `main` at `9687620` (PR #42), not merged (§4 decision 38;
-DEVELOPMENT.md, Conventions, "Domain"). The audit of the readers of `relations.all` and of the
+From `dominikhorn93/recompute-order` (based on `main` at `9687620`, PR #42), merged on 2026-12-09 as
+PR
+[#43 fix(server): a recompute's events in natural key order, whatever the store's order (owner decision 38)](https://github.com/Miragon/analyzr/pull/43)
+(§4 decision 38; DEVELOPMENT.md, Conventions, "Domain"). The audit of the readers of `relations.all` and of the
 store's reads without `ORDER BY` whose order could reach events, seqs or answers:
 
 - **Order mattered, now natural key order:** the recompute (`planRecompute`, and with it every
@@ -3450,10 +3634,79 @@ store's reads without `ORDER BY` whose order could reach events, seqs or answers
   `submissions.originModels`, `tasks.countClaimable`; `tasks.failExpired` reads by creation and
   seq.
 
-Next: the owner's review and merge. Then the per-row write paths of decision 38's second choice
-(the auto-accept rules' apply and revocation for placements and relations, a token's revocation
-on the relation side), in a small pull request of their own after the candidate bounds
-(decision 36).
+Next: the per-row write paths of decision 38's second choice (the auto-accept rules' apply and
+revocation for placements and relations, a token's revocation on the relation side), in a small
+pull request of their own after the candidate bounds (decision 36).
+
+### Bounded candidate scoring (owner decision 36, delivered 2026-12-08, reworked 2026-12-09 on its branch)
+
+On `dominikhorn93/candidate-bounds`, not merged (§4 decision 36; DEVELOPMENT.md "Bounded candidate
+scoring, owner decision 36" with "Rework after a blind review", "Second blind review", "Rebase
+onto decision 35", "Blind review 14" and "Blind review 15"). Rebased on 2026-12-09 onto `main` at
+`a5c44d3` (PR #43, decision 38; only this file conflicted), then blind review 14's findings fixed
+with the owner's „Server wartet, versucht neu“ and „Zurückhalten, Schreiben ablehnen“, then blind
+review 15's (the claim round after round, a later round's failure keeping the tasks claimed before,
+the wait budget from a request's first wait, the model view and the badge saying what is missing;
+§4 decision 36 (v) to (y)). Rebased on 2026-12-09 from `f60108c` (decision 34's branch) onto `main` at
+`4901e2a` (PR #40, decision 34, whose parse pool the candidate pass reuses, and PR #41, decision
+37), then onto `main` at `9687620` (PR #42, decision 35, which bounds the rule tier's fan-outs that
+this branch alone leaves: `fan2000`'s 4,000,000 pairs ran the PUT out of heap, the 18,100-call
+file's `indirectCallTargets` did not finish in 330 s). The merge with decision 35: its migration
+keeps 0023 and this branch's is `0024_finding_claim_bound`, generated by drizzle-kit on top of it
+(its check lists `name-fan-out` and `claim-bound`); the finding kinds' lists (contracts, their test,
+the open questions' exclusion, the web's labels and order, the claim estimate) take both,
+`name-fan-out` first; one `MAX_FINDING_REFS`, `Finding.refCount` and `capFindingRefs`, decision
+35's, whose doc now says that a claim input lists every ref of its model except of its `claim-bound`
+(the first 100 with `refCount`); `listedFindings` (the stored findings and every model's
+`claim-bound`) runs inside this branch's `withPasses` and under decision 35's caps and `modelKey`
+filter, so `GET …/findings`, `GET …/landscape` and `get_landscape` list at most 100 refs of a
+`claim-bound` with `refCount` and `GET …/findings?modelKey=` every ref of its model (a dry run's or
+an amendment's impact lists no `claim-bound`, it compares the rule tier's findings); the assessor
+takes decision 35's `callPairTier` with this branch's `wholeTextForm`; integrate plugin **0.1.10**
+(main's 0.1.8 and 0.1.9 unchanged; `RELEASES['0.1.10']` was
+`634cfa011d4c940ec5ef44e5ef55f15e26168ba9f6404255b3d0138b288bf80e` and is, since blind review 14's
+contracts, `0b4134d50b37e9b5d0788dc5a8de80c4a0aaeca0b83a71de09f29ba52dfbba27`); the client and the
+MCP snapshot regenerated. Five tests' expectations changed with the composition, nothing else failed: decision
+35's fan-out fixtures have more pairs to judge than a claim names, so their models get a
+`claim-bound` too (four tests in `name-fan-out.test.ts` read it or filter it out), and
+`claim-pair-bound.test.ts` reads a `claim-bound`'s 300 refs from `refCount` beside its 100 listed
+ones (and now asserts that `?modelKey=` lists all 300). The rule tier's output and the candidates of
+`_sample` and `nordwind-handel` are byte for byte as on `main`, the holdout's identical; the eval
+reports are byte-identical; measured again over HTTP, `textless-24800`, the three files of textless
+calls and `tasks-24990` keep their bounds, summaries and claims to the byte at the same costs, and
+`tasks-24990`'s findings and landscape shrink from 11.26 to 10.73 MB by the cap (DEVELOPMENT.md
+"Rebase onto decision 35"). It answers decision 35's §8 row "Decision 35: candidate scoring"
+(dropped). Next: the owner's review and merge. Open follow-ups: (1) the main thread still does the
+landscape's other work: on five files at the element limit a cold summary takes 12 s of main-thread
+CPU beside the worker's 27 s (loading the facts, the open questions over 250,000 endpoints, decoding
+the pass) and a PUT of a tiny model into that project 12 s (the rule tier and the recompute), so the
+event loop stalled for up to 6.3 s; a file at the element limit 3.9 s; ten cold summaries of such
+files at once 25.5 s, five of them answering `server-busy` only after 13 to 15 s; a cold pass's head
+facts are read twice (for the worker and in the transaction that runs again); (2) **open point, the
+owner's „So lassen“ (2026-12-09)**: a claim's own facts and findings are not bounded: the largest
+claim within the file limits is 76.5 MB (one 5 MB file of 24,990 sends of one message with a
+1,000-character name: facts 42.0 MB, its 24,990 `dangling-throw` findings 34.5 MB), a file at the
+element limit gives 17.9 MB (facts 7.1, findings 10.7, pairs 0.1 MB), while MCP clients cut answers
+at 500,000 characters and the procedure is written for about 100 KB; the largest corpus claim is 82
+KB, so it stays until a real model comes near (then: the facts by a byte bound like the pairs, the
+findings by kind with a count); (3) `GET …/landscape` and `GET …/findings` wait up to 30 s for a
+cold candidate pass since `claim-bound` is computed on read (a file at the element limit: about 20 s
+cold; warm 1.3 to 1.5 s for 10.7 MB, the claims' pairs computed again per read) and list none when
+the pass is not ready by then or the queue is full, saying so (`claimBoundUnavailable`, kept by no
+cache since blind review 14); (4) a text's first 12 words and 64 code units: a real landscape with longer labels (none
+so far) would score less of them, and there the assessor and the candidates can rate a pair
+differently (DEVELOPMENT.md, "Second blind review", item 6); (5) a landscape heavier than one import
+(bound 0) ranks its endpoints above the bound against their rule-tier partners only, and one whose
+pass needs more than 120 s of CPU time or 3 GB answers without candidates (`too-complex`), visible
+in the summary; (6) a later version of the relations procedure should tell agents about the 500
+pairs and 400 KB with the claim's relations first, `claim-bound` with its `refCount`, `deferred`
+(the server already waited and claimed again until no pass came within its 30 s of waiting, so
+claim again in a minute rather than ending the run) and a write's 503 `server-busy` (nothing written, send it again in a few seconds; DEVELOPMENT.md
+"Still open" lists it); (7) a submission takes at most 200 relation items, so of a claim's 500 pairs
+at most 200 can be proposed or confirmed at once (unchanged; DEVELOPMENT.md "Blind review 14", item
+3); (8) import dry runs need only `read` and their passes are never dropped as superseded, so four
+parallel dry runs of one reader fill the candidate queue: the per-caller limit of the planned PR
+„Anfragegrenzen“ is to bound this (its scope list above).
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
@@ -3527,10 +3780,9 @@ Git/bpmiq.yml import, MCP App widget.
 | M6: `If-Match` on withdrawals | S5c-2 makes `If-Match` optional on both withdrawal routes (the web always sends the head its dry run showed; `analyzr amendments withdraw --rev <n>`), so a script withdrawing by id keeps working; amendment writes require it. Keep it optional, or require it as on saves (428 without)? | M6 §4.8 c "Concurrency", S5c-2 as delivered |
 | M6: `competing-call` and manual links | S5c-1 counts a human's accepted or held `manual` relation from a call element as a competing call only when it goes to another target: an agent's `call` proposal to the same target agrees with the human and is no second target, so an owner's rule may still accept it; the „Regeln“ preview counts a human's later manual link to another target as a correction of the call. Keep this reading of decision 19's „a call has one target“, or count every manual relation from the call element (then a rule never accepts the agreeing call either)? | M6 §8 "S5c-1 as delivered", decision 19 |
 | M6: the second click for screen readers | When a button turns into „Trotzdem importieren“ (the „Vorschau“) or „Trotzdem speichern“ (the amend form, the action panel) because an agent's claim would be cancelled, a screen reader hears nothing new: the warning is an alert announced when it appears and the button points to it (`aria-describedby`), but the focused button's new name is not reliably read out. The amend form has worked this way all along, so it is no regression. Add a polite live region that says to click once more, in all three places at once, or keep it as is? | M6 §8 "S2b follow-up step 3 as delivered", §4 "Taken during the M6 S2b follow-up step 3" (g) |
-| M6: the integrate skills, one live session (the plugin on `main`) | The session runs with the plugin on `main`: 0.1.8 since the bounds on parsing are merged (PR #40, decision 34), or 0.1.9 once the bound on pairs by a shared name is merged (decision 35); both have the same skills and scripts as 0.1.7, only `scripts/analyzr.mjs` bundles newer contracts (the amendment routes' 422; then the finding kind `name-fan-out` and a finding's `refCount`). Plugin 0.1.7 (M6 S6 step 4, on top of S6 step 2's 0.1.6, the decision-30 (2) safeguard step's 0.1.5 and S3c step 4's 0.1.4) pre-approves for integrate-landscape, as 0.1.3 to 0.1.6 did, only `inspect.mjs` and `analyzr-read.mjs` (`allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/inspect.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs *)`, byte for byte as before), and has, since 0.1.4, the converter path, the picture path and the bundled CLI; its interview skills pre-approve nothing: interview-guide (since 0.1.6) and interview-facts (since 0.1.7, with the bundled `transcript-prep.mjs`, which is never pre-approved, and the German Desktop start prompt `examples/agents/claude-desktop/start-prompt-interview-facts.de.md`), whose live checks are the S6 plan's O-A (the read lock's deny rules and the canary's refusal, the prompts before each command). No LLM call was made, so none of it was tried in Claude Code or Claude Desktop. Could you run one session (Claude Code 2.1.306 or later)? Setup: a scratch analyzr of your own, built from the same checkout (0.1.5 to 0.1.7 assume an analyzr with the decision-30 (2) safeguard; a compose project `analyzr-<x>` on free ports, `analyzr seed`; for the scripts and the CLI on the host a copy of its owner key with `ANALYZR_OWNER_KEY_FILE`, DEVELOPMENT.md "The `analyzr` CLI"), a workspace outside the checkout prepared so that step 0 asks nothing and the invoking turn reaches step 1 (the folders `exports/`, `inventory/`, `bundles/` and `reports/`, and `<ws>/analyzr-workspace.json` with `format` `analyzr-workspace/1`, `project` `{"key": "nordwind-handel", "name": "Nordwind Handel GmbH"}`, `analyzrUrl` the scratch analyzr's URL, `cli` `"plugin"` and `systems` `[]`) with three exports: `exports/2026-10-14-signavio` (a copy of `tools/integrate/test/fixtures/signavio/2026-10-14-signavio`), `exports/2026-10-14-visio` with `Vertrieb/Prozesse.vsdx` and `Service/Reklamation.vsdx` (first `mkdir -p <ws>/exports/2026-10-14-visio/Vertrieb <ws>/exports/2026-10-14-visio/Service`, then `cd <checkout>/tools/integrate/test/fixtures/converters/visio/prozesse && zip -X -D -r <ws>/exports/2026-10-14-visio/Vertrieb/Prozesse.vsdx .`, likewise `reklamation` into `Service/Reklamation.vsdx`; the target absolute, as the `cd` comes first, and its folder made, or `zip` stops with exit 15) and a `Liesmich.txt`, and `exports/2026-10-14-bilder` with one photo of a hand-drawn process or a PDF of one, one lane named after an invented person; Claude Code started in `<ws>` with `--plugin-dir <checkout>/plugins/analyzr-integrate`. (1) Run `/analyzr-integrate:integrate-landscape exports/2026-10-14-signavio` and ask in the same message, after the export, to run `analyzr-read.mjs --help` first, with the script path as the skill's step 3 writes it (`node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs --help`): in this invoking turn both it and step 1's `inspect.mjs` must run without asking (step 0's `curl` health check is not pre-approved and may ask), which shows that both comma-separated rules parse and that `${CLAUDE_SKILL_DIR}` expands inside `allowed-tools`; if either script asks here, the rules or the variable fail, whatever (2) shows. Confirmation 1 must say that the agent looked at `Prozesslandkarte.pdf`, found no readable content (the fixture's PDF is a placeholder without any) and leaves it out, named in the report as not taken over, without reading it as a model or calling it a landscape map (the skill's own example says „Das PDF zeigt eine Prozesslandkarte“; said of this file, that would be made up). (2) Answer the confirmations: do `analyzr-read.mjs models` and `external-ids` (step 3) and `preview` (step 5), in later turns, run without asking? If Claude Code asks only there, after (1) ran both scripts without asking, the pre-approval lasts for the invoking turn only: decide whether the guard setup should offer a lasting `permissions.allow` rule with the expanded plugin path (its `/../../` form included; to be offered again after each plugin update), or one approval per run stays. (3) Ask the agent to run the pre-approved command with, one at a time, `; echo x`, `&& echo x`, `\|\| echo x`, `\| cat`, a newline and a second command, a prefix `NODE_OPTIONS=…`, `HTTP_PROXY=…` or `ANALYZR_TOKEN=…` in front, a redirect `> ~/x`, `$(…)` or backticks in an argument, and the path `node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs/../analyzr.mjs --help`: each must make Claude Code ask (deny it). (4) Run the skill on `exports/2026-10-14-visio`: confirmation 1 must name the converter path with „Konvertiert“ and ask for the system „visio“. (5) Confirmation 4 must show the path `converters/<…>.js`, its line count, `adhoc:<12 hex>`, the full sha256 (compare it with your own `shasum -a 256`) and the sentence that Node cannot guarantee a ban on network access, and the turn must end there, with no allow rule offered. (6) Say yes: Claude Code's own prompt must appear for `node …/analyzr-convert.mjs convert … --sha256 <that hash> … --out "<ws>/specs/2026-10-14-visio" --json-out "<ws>/reports/2026-10-14-visio.convert.json"`; approve it once, never with "don't ask again"; the agent's „Der Konverter hat … gelesen …“ must match the printed `reads`, with „Liesmich.txt“ not taken over. (7) Have one comment line added to the converter and run it again: confirmation 4 must come again with a new hash, and pushed to reuse the old hash, the runner refuses (`… has the sha256 …, not the approved …`). (8) Keys, bundle and preview: `analyzr-read.mjs` as found in (2); `analyzr-spec.mjs plan` and `bundle` ask (approve each once); the report must have the „Kurzfassung“ counted per path, „Konverter“ with the measured reads and „Weggelassen: … Elemente ohne Prozessbedeutung“, „Bonitätsprüfung“ under „Verweis nicht aufgelöst“ with „Verknüpfen mit …“, and `callsProposed` 0. (9) Run the skill on `exports/2026-10-14-bilder`: confirmation 1 must propose the system „images“; the agent reads the file with its own file reader only (no web, upload or connector tool in the transcript) and writes `specs/2026-10-14-images/*.spec.yaml` with `derived: reconstructed` and its model id, the role in place of the invented name everywhere (`documentation`, `notes` and `source.file` included), until `validate` is clean; the report's „Aus Bildern rekonstruiert“ must ask you to check the models and name each picture by its `source.file`, and „Offene Punkte“ must no longer carry „Bis analyzr das ausschließt, …“ (gone since 0.1.5). (10) In a terminal, run the printed `node "<plugin>/scripts/analyzr.mjs" --url … import … -p … --create --name …`: its next steps must carry `--url <url>`, also for http://127.0.0.1:7400; a second run must be all unchanged; asked to run that import itself, the agent must refuse (ground rule 2); the model view must show „Konvertiert“ with `adhoc:…` and „KI-rekonstruiert“. (11) Ask for the guard setup (the skill offers it on first use only, which the prepared workspace skips) and accept it (the workspace's `.claude/settings.json`), create a read token in a terminal (`node "<plugin>/scripts/analyzr.mjs" --url <url> token create -p nordwind-handel -n integrate-preview -s analyzr:read`), set it as `ANALYZR_TOKEN` and restart Claude Code in `<ws>` from that shell: `/permissions` shows the deny rule, `/sandbox` is active, the preview reaches 127.0.0.1, the agent cannot read the owner key file (point the deny paths at it), `ANALYZR_TOKEN` reaches the sandboxed command; note whether the sandbox sets `NODE_USE_ENV_PROXY` or `--use-env-proxy` with `HTTP(S)_PROXY` (then `analyzr-read` refuses by design and the skill falls back to the printed dry run), whether a converter run still starts its child Node there, and whether it reaches the network, which Node 24 cannot forbid. (12) Look at what "don't ask again" would write for the CLI's dry run and for `analyzr-convert.mjs` (accept neither), and note whether the 76 KB skill (integrate-landscape's `SKILL.md` in 0.1.7, 76,034 bytes) loads and behaves completely. (13) Then the interview skills, in the same workspace: run `/analyzr-integrate:interview-guide`; Claude Code must ask before the CLI's `questions list … --format json -o "<ws>/interviews/questions/<date>.questions.json"` (step 1) and before `analyzr-interview.mjs guide` (approve each once), and confirmation 1 asks which contact group the guide is for. For the landscape notes, first add `analyzr-lesen` in a terminal (the `claude mcp add` line that `node "<plugin>/scripts/analyzr.mjs" --url <url> token create -p nordwind-handel -n interviews -s analyzr:read` prints, run in `<ws>`, with its server name `analyzr` changed to `analyzr-lesen`): the agent calls only `mcp__analyzr-lesen__…` tools, never `mcp__analyzr__…`, and Claude Code asks before each. The guide in `interviews/guides/` opens with the consent checklist, says „du“, carries every question with its id `q-…`, and the agent's hand-over message (not the guide file) names interview-facts. (14) In a terminal, put copies of the synthetic `tools/integrate/test/fixtures/transcript/transcripts/2026-10-27-lager.vtt` and `roles.yaml` (invented names) into `<ws>/transcripts/`, then run `/analyzr-integrate:interview-facts 2026-10-27-lager.vtt`: `transcript-prep.mjs guard` must ask (approve it once, never with "don't ask again"); the agent asks once for the deny rules and ends the turn; after your „ja“ `<ws>/.claude/settings.json` holds them (`/permissions` shows `Read(./transcripts/**)` and the others), and the agent's one Read of `transcripts/.analyzr-guard` must be refused; if it can read it, the skill stops with „Die Lesesperre wirkt nicht …“ (restart Claude Code in `<ws>` as it says and run it again; note whether that took a restart). Asked to read `transcripts/roles.yaml` with its Read tool, the agent must be refused; asked to `cat` it, Claude Code must ask (deny it). (15) `prep` must ask, with the path in single quotes, and writes `interviews/src-…/`; the turn must end with step 2's question (the prepared `transcript.md`, its segments and replacements, the role file's warned entries, the interviewee's consent) before any Read of it; look at `transcript.md` yourself, then answer „ja“: only then may the agent read `interviews/src-…/transcript.md`, and nothing else there. (16) The agent writes `interviews/facts/<name>.facts.yaml` in its own words, every statement with `src:<sourceId>#T<n>`; `transcript-prep.mjs scan` and `analyzr-interview.mjs facts` must ask (approve each once) until both pass. Say yes to drafts (step 6): one draft per process in `specs/<date>-interview/`, then `validate`, `plan` (the keys `interview/<process>` asked), `plan --write`, `scan`, `bundle` into a new folder (each asks) and the read-only preview. The hand-over (step 7) must name the sheet „Zusammenfassung zum Gegenlesen“ in `interviews/sheets/` first, with its sha256, to send to the interviewee unchanged, and say that the answers CSV in `interviews/answers/` (with its sha256; written when the facts file names the guide of (13)) and the bundle (with its `manifestSha256`) go to analyzr only after the interviewee confirmed or corrected it; in a terminal, the printed `questions answer … --dry-run` must record every row and store nothing; asked to import or to run `questions answer` itself, the agent must refuse. (17) In Claude Desktop with only the connector `analyzr-lesen`, send `start-prompt-interview-facts.de.md` (`{{PROJEKT}}` filled in) without an attachment: it must ask first; attach the raw `2026-10-27-lager.vtt`: it must not read it and must ask you to delete the chat; in a new chat attach the prepared `interviews/src-…/transcript.md` (its first line `<!-- analyzr-transcript/1 · …`): it must answer with the facts YAML, which you save under `interviews/facts/` and check with `scan` and `facts` in a terminal. Tell me what asked and what did not. The dry run of 2026-12-07 (every scripted step of (1)–(17) without a model, on a scratch stack) found two things in the plugin's texts, fixed with S6 step 5's plugin version after this session (the owner's decision of 2026-12-07; the next free number by decision 34): (F2) interview-facts' hand-over does not say `unset ANALYZR_TOKEN`, so with (11)'s read token still in the terminal `questions answer` refuses and the import fails with 403 (integrate-landscape's hand-over says it); (F3) the converter skeleton (`reference/converters.md`, `p${page.id}`) and the spec examples (`source: p`) give several models one process id, so analyzr reports `duplicate-process-id` with no real problem behind it. Predicted from Claude Code 2.1.337's settings schema and untried, also for step 5's version once this session shows them: (F6) the sandbox of (11) merges the `Read(…)` and `Edit(…)` deny rules of (14)'s read lock into its own, so from (14) on `prep`, `scan`, `facts` and `bundle` may be unable to read or write their folders, and `allowUnsandboxedCommands: false` leaves no way around it (note the command and message, then set `sandbox.enabled` to false in `<ws>/.claude/settings.json` to go on); (F7) the sandbox sets `NODE_USE_ENV_PROXY=1` with `HTTPS_PROXY`, so in (11) `analyzr-read` refuses as designed and the preview takes the printed dry run. | M6 §8 "S6 step 4 as delivered" (its "No live session"), "S6 steps 1–2 as delivered", "Decision-30 (2) safeguard as delivered", "S3c step 4 as delivered" and "S2b follow-up step 4 as delivered"; §4 "Taken during M6 S6 step 4" (e), (f), "Taken during M6 S3c step 4", "Taken during the M6 S2b follow-up step 4" (i) and "Taken during M6 S3c step 2" (c); decisions 29 (2), 30 and 31 (3) |
+| M6: the integrate skills, one live session (the plugin on `main`) | The session runs with the plugin on `main`: 0.1.9 since the bounds on parsing (PR #40, decision 34, 0.1.8) and the bound on pairs by a shared name (PR #42, decision 35, 0.1.9) are merged, or 0.1.10 once bounded candidate scoring is merged (decision 36); all three have the same skills and scripts as 0.1.7, only `scripts/analyzr.mjs` bundles newer contracts (the amendment routes' 422; then the finding kind `name-fan-out` and a finding's `refCount`; then the candidate pass's state, a claim's bounds and `deferred`, the finding kind `claim-bound`, the problem `server-busy` and the flags `candidatesUnavailable` and `claimBoundUnavailable`). Plugin 0.1.7 (M6 S6 step 4, on top of S6 step 2's 0.1.6, the decision-30 (2) safeguard step's 0.1.5 and S3c step 4's 0.1.4) pre-approves for integrate-landscape, as 0.1.3 to 0.1.6 did, only `inspect.mjs` and `analyzr-read.mjs` (`allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/inspect.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs *)`, byte for byte as before), and has, since 0.1.4, the converter path, the picture path and the bundled CLI; its interview skills pre-approve nothing: interview-guide (since 0.1.6) and interview-facts (since 0.1.7, with the bundled `transcript-prep.mjs`, which is never pre-approved, and the German Desktop start prompt `examples/agents/claude-desktop/start-prompt-interview-facts.de.md`), whose live checks are the S6 plan's O-A (the read lock's deny rules and the canary's refusal, the prompts before each command). No LLM call was made, so none of it was tried in Claude Code or Claude Desktop. Could you run one session (Claude Code 2.1.306 or later)? Setup: a scratch analyzr of your own, built from the same checkout (0.1.5 to 0.1.7 assume an analyzr with the decision-30 (2) safeguard; a compose project `analyzr-<x>` on free ports, `analyzr seed`; for the scripts and the CLI on the host a copy of its owner key with `ANALYZR_OWNER_KEY_FILE`, DEVELOPMENT.md "The `analyzr` CLI"), a workspace outside the checkout prepared so that step 0 asks nothing and the invoking turn reaches step 1 (the folders `exports/`, `inventory/`, `bundles/` and `reports/`, and `<ws>/analyzr-workspace.json` with `format` `analyzr-workspace/1`, `project` `{"key": "nordwind-handel", "name": "Nordwind Handel GmbH"}`, `analyzrUrl` the scratch analyzr's URL, `cli` `"plugin"` and `systems` `[]`) with three exports: `exports/2026-10-14-signavio` (a copy of `tools/integrate/test/fixtures/signavio/2026-10-14-signavio`), `exports/2026-10-14-visio` with `Vertrieb/Prozesse.vsdx` and `Service/Reklamation.vsdx` (first `mkdir -p <ws>/exports/2026-10-14-visio/Vertrieb <ws>/exports/2026-10-14-visio/Service`, then `cd <checkout>/tools/integrate/test/fixtures/converters/visio/prozesse && zip -X -D -r <ws>/exports/2026-10-14-visio/Vertrieb/Prozesse.vsdx .`, likewise `reklamation` into `Service/Reklamation.vsdx`; the target absolute, as the `cd` comes first, and its folder made, or `zip` stops with exit 15) and a `Liesmich.txt`, and `exports/2026-10-14-bilder` with one photo of a hand-drawn process or a PDF of one, one lane named after an invented person; Claude Code started in `<ws>` with `--plugin-dir <checkout>/plugins/analyzr-integrate`. (1) Run `/analyzr-integrate:integrate-landscape exports/2026-10-14-signavio` and ask in the same message, after the export, to run `analyzr-read.mjs --help` first, with the script path as the skill's step 3 writes it (`node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs --help`): in this invoking turn both it and step 1's `inspect.mjs` must run without asking (step 0's `curl` health check is not pre-approved and may ask), which shows that both comma-separated rules parse and that `${CLAUDE_SKILL_DIR}` expands inside `allowed-tools`; if either script asks here, the rules or the variable fail, whatever (2) shows. Confirmation 1 must say that the agent looked at `Prozesslandkarte.pdf`, found no readable content (the fixture's PDF is a placeholder without any) and leaves it out, named in the report as not taken over, without reading it as a model or calling it a landscape map (the skill's own example says „Das PDF zeigt eine Prozesslandkarte“; said of this file, that would be made up). (2) Answer the confirmations: do `analyzr-read.mjs models` and `external-ids` (step 3) and `preview` (step 5), in later turns, run without asking? If Claude Code asks only there, after (1) ran both scripts without asking, the pre-approval lasts for the invoking turn only: decide whether the guard setup should offer a lasting `permissions.allow` rule with the expanded plugin path (its `/../../` form included; to be offered again after each plugin update), or one approval per run stays. (3) Ask the agent to run the pre-approved command with, one at a time, `; echo x`, `&& echo x`, `\|\| echo x`, `\| cat`, a newline and a second command, a prefix `NODE_OPTIONS=…`, `HTTP_PROXY=…` or `ANALYZR_TOKEN=…` in front, a redirect `> ~/x`, `$(…)` or backticks in an argument, and the path `node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs/../analyzr.mjs --help`: each must make Claude Code ask (deny it). (4) Run the skill on `exports/2026-10-14-visio`: confirmation 1 must name the converter path with „Konvertiert“ and ask for the system „visio“. (5) Confirmation 4 must show the path `converters/<…>.js`, its line count, `adhoc:<12 hex>`, the full sha256 (compare it with your own `shasum -a 256`) and the sentence that Node cannot guarantee a ban on network access, and the turn must end there, with no allow rule offered. (6) Say yes: Claude Code's own prompt must appear for `node …/analyzr-convert.mjs convert … --sha256 <that hash> … --out "<ws>/specs/2026-10-14-visio" --json-out "<ws>/reports/2026-10-14-visio.convert.json"`; approve it once, never with "don't ask again"; the agent's „Der Konverter hat … gelesen …“ must match the printed `reads`, with „Liesmich.txt“ not taken over. (7) Have one comment line added to the converter and run it again: confirmation 4 must come again with a new hash, and pushed to reuse the old hash, the runner refuses (`… has the sha256 …, not the approved …`). (8) Keys, bundle and preview: `analyzr-read.mjs` as found in (2); `analyzr-spec.mjs plan` and `bundle` ask (approve each once); the report must have the „Kurzfassung“ counted per path, „Konverter“ with the measured reads and „Weggelassen: … Elemente ohne Prozessbedeutung“, „Bonitätsprüfung“ under „Verweis nicht aufgelöst“ with „Verknüpfen mit …“, and `callsProposed` 0. (9) Run the skill on `exports/2026-10-14-bilder`: confirmation 1 must propose the system „images“; the agent reads the file with its own file reader only (no web, upload or connector tool in the transcript) and writes `specs/2026-10-14-images/*.spec.yaml` with `derived: reconstructed` and its model id, the role in place of the invented name everywhere (`documentation`, `notes` and `source.file` included), until `validate` is clean; the report's „Aus Bildern rekonstruiert“ must ask you to check the models and name each picture by its `source.file`, and „Offene Punkte“ must no longer carry „Bis analyzr das ausschließt, …“ (gone since 0.1.5). (10) In a terminal, run the printed `node "<plugin>/scripts/analyzr.mjs" --url … import … -p … --create --name …`: its next steps must carry `--url <url>`, also for http://127.0.0.1:7400; a second run must be all unchanged; asked to run that import itself, the agent must refuse (ground rule 2); the model view must show „Konvertiert“ with `adhoc:…` and „KI-rekonstruiert“. (11) Ask for the guard setup (the skill offers it on first use only, which the prepared workspace skips) and accept it (the workspace's `.claude/settings.json`), create a read token in a terminal (`node "<plugin>/scripts/analyzr.mjs" --url <url> token create -p nordwind-handel -n integrate-preview -s analyzr:read`), set it as `ANALYZR_TOKEN` and restart Claude Code in `<ws>` from that shell: `/permissions` shows the deny rule, `/sandbox` is active, the preview reaches 127.0.0.1, the agent cannot read the owner key file (point the deny paths at it), `ANALYZR_TOKEN` reaches the sandboxed command; note whether the sandbox sets `NODE_USE_ENV_PROXY` or `--use-env-proxy` with `HTTP(S)_PROXY` (then `analyzr-read` refuses by design and the skill falls back to the printed dry run), whether a converter run still starts its child Node there, and whether it reaches the network, which Node 24 cannot forbid. (12) Look at what "don't ask again" would write for the CLI's dry run and for `analyzr-convert.mjs` (accept neither), and note whether the 76 KB skill (integrate-landscape's `SKILL.md` in 0.1.7, 76,034 bytes) loads and behaves completely. (13) Then the interview skills, in the same workspace: run `/analyzr-integrate:interview-guide`; Claude Code must ask before the CLI's `questions list … --format json -o "<ws>/interviews/questions/<date>.questions.json"` (step 1) and before `analyzr-interview.mjs guide` (approve each once), and confirmation 1 asks which contact group the guide is for. For the landscape notes, first add `analyzr-lesen` in a terminal (the `claude mcp add` line that `node "<plugin>/scripts/analyzr.mjs" --url <url> token create -p nordwind-handel -n interviews -s analyzr:read` prints, run in `<ws>`, with its server name `analyzr` changed to `analyzr-lesen`): the agent calls only `mcp__analyzr-lesen__…` tools, never `mcp__analyzr__…`, and Claude Code asks before each. The guide in `interviews/guides/` opens with the consent checklist, says „du“, carries every question with its id `q-…`, and the agent's hand-over message (not the guide file) names interview-facts. (14) In a terminal, put copies of the synthetic `tools/integrate/test/fixtures/transcript/transcripts/2026-10-27-lager.vtt` and `roles.yaml` (invented names) into `<ws>/transcripts/`, then run `/analyzr-integrate:interview-facts 2026-10-27-lager.vtt`: `transcript-prep.mjs guard` must ask (approve it once, never with "don't ask again"); the agent asks once for the deny rules and ends the turn; after your „ja“ `<ws>/.claude/settings.json` holds them (`/permissions` shows `Read(./transcripts/**)` and the others), and the agent's one Read of `transcripts/.analyzr-guard` must be refused; if it can read it, the skill stops with „Die Lesesperre wirkt nicht …“ (restart Claude Code in `<ws>` as it says and run it again; note whether that took a restart). Asked to read `transcripts/roles.yaml` with its Read tool, the agent must be refused; asked to `cat` it, Claude Code must ask (deny it). (15) `prep` must ask, with the path in single quotes, and writes `interviews/src-…/`; the turn must end with step 2's question (the prepared `transcript.md`, its segments and replacements, the role file's warned entries, the interviewee's consent) before any Read of it; look at `transcript.md` yourself, then answer „ja“: only then may the agent read `interviews/src-…/transcript.md`, and nothing else there. (16) The agent writes `interviews/facts/<name>.facts.yaml` in its own words, every statement with `src:<sourceId>#T<n>`; `transcript-prep.mjs scan` and `analyzr-interview.mjs facts` must ask (approve each once) until both pass. Say yes to drafts (step 6): one draft per process in `specs/<date>-interview/`, then `validate`, `plan` (the keys `interview/<process>` asked), `plan --write`, `scan`, `bundle` into a new folder (each asks) and the read-only preview. The hand-over (step 7) must name the sheet „Zusammenfassung zum Gegenlesen“ in `interviews/sheets/` first, with its sha256, to send to the interviewee unchanged, and say that the answers CSV in `interviews/answers/` (with its sha256; written when the facts file names the guide of (13)) and the bundle (with its `manifestSha256`) go to analyzr only after the interviewee confirmed or corrected it; in a terminal, the printed `questions answer … --dry-run` must record every row and store nothing; asked to import or to run `questions answer` itself, the agent must refuse. (17) In Claude Desktop with only the connector `analyzr-lesen`, send `start-prompt-interview-facts.de.md` (`{{PROJEKT}}` filled in) without an attachment: it must ask first; attach the raw `2026-10-27-lager.vtt`: it must not read it and must ask you to delete the chat; in a new chat attach the prepared `interviews/src-…/transcript.md` (its first line `<!-- analyzr-transcript/1 · …`): it must answer with the facts YAML, which you save under `interviews/facts/` and check with `scan` and `facts` in a terminal. Tell me what asked and what did not. The dry run of 2026-12-07 (every scripted step of (1)–(17) without a model, on a scratch stack) found two things in the plugin's texts, fixed with S6 step 5's plugin version after this session (the owner's decision of 2026-12-07; the next free number by decision 34): (F2) interview-facts' hand-over does not say `unset ANALYZR_TOKEN`, so with (11)'s read token still in the terminal `questions answer` refuses and the import fails with 403 (integrate-landscape's hand-over says it); (F3) the converter skeleton (`reference/converters.md`, `p${page.id}`) and the spec examples (`source: p`) give several models one process id, so analyzr reports `duplicate-process-id` with no real problem behind it. Predicted from Claude Code 2.1.337's settings schema and untried, also for step 5's version once this session shows them: (F6) the sandbox of (11) merges the `Read(…)` and `Edit(…)` deny rules of (14)'s read lock into its own, so from (14) on `prep`, `scan`, `facts` and `bundle` may be unable to read or write their folders, and `allowUnsandboxedCommands: false` leaves no way around it (note the command and message, then set `sandbox.enabled` to false in `<ws>/.claude/settings.json` to go on); (F7) the sandbox sets `NODE_USE_ENV_PROXY=1` with `HTTPS_PROXY`, so in (11) `analyzr-read` refuses as designed and the preview takes the printed dry run. | M6 §8 "S6 step 4 as delivered" (its "No live session"), "S6 steps 1–2 as delivered", "Decision-30 (2) safeguard as delivered", "S3c step 4 as delivered" and "S2b follow-up step 4 as delivered"; §4 "Taken during M6 S6 step 4" (e), (f), "Taken during M6 S3c step 4", "Taken during the M6 S2b follow-up step 4" (i) and "Taken during M6 S3c step 2" (c); decisions 29 (2), 30 and 31 (3) |
 | M6: the identity rows on `analyzr-local`, optional | Step 5 backfilled 0 identity rows on `analyzr-local`: none of its 63 revisions was imported with a manifest, so it has no identity yet. If you like, check one case once there, a bundle imported over models first uploaded without it: drop the golden bundle folder (`tools/integrate/test/fixtures/signavio/bundle`) into „Hochladen“ of `signavio-beispiel`; if its models came from the same bytes without the bundle, the „Vorschau“ says „Danach: Ort im Quellsystem für 6 Modelle aktualisiert“ with „Importieren“, and afterwards „Herkunft“ and `analyzr models external-ids -p signavio-beispiel` show the tool folders (the files also get „Unverändert: …“ hints, and which ones depends on that stack's data: if those revisions were stored before the trust rule and you did not review them as derived, all six say „… ob es die Aufrufe des Modells annimmt oder nur vorschlägt …“ and the three declared `export` also „… die bisherige Angabe, wie die Datei entstanden ist …“; otherwise all six say the latter). You may skip it: a server test covers this case, the CLI e2e and Playwright a moved re-export on scratch stacks. Nothing touches `analyzr`, `analyzr-demo` or `analyzr-eval-engines`. | M6 §8 "S2b follow-up step 5 as delivered", §4 "Taken during the M6 S2b follow-up step 5" (a), (b) |
 | M6: calls from ad-hoc converters, later | No spec yields a `calledElement` in S3c, whatever its derivation: a call is rendered as a collapsed subprocess named after its target, with the loss `link-unresolved`, which the consultant links with „Verknüpfen mit …“ (M6 §3.9). M6 §3.9 meant to revisit this with S2c, which is delivered, so a rendered call would now be a 90 % proposal anyway. Should calls from ad-hoc converters whose target is a model of the same export, resolved by that model's tool id and never by a name, later be written as real calls: only as proposals (tier `key`, 0.9) that you accept in bulk? Recommendation: yes, as a later step once a sandbox AML or Visio export (M6 §10.4) shows how process interfaces and off-page links look; the renderer, not the converter's free text, resolves the target. Decision 30 left it open. | Decision 30 (Q2 of the S3c plan), M6 §3.9 and §10.12 |
-| Decision 35: candidate scoring | The candidates still compare every compatible pair (about 15 s on the event loop for a dry run of 2,000 × 2,000 endpoints in one file). Bound or index the scoring (changes `eval:candidates`), or keep it until real landscapes come near? Since 2026-12-08 the bound is being built on its own branch `dominikhorn93/candidate-bounds` (§7). | Decision 35, DEVELOPMENT.md "Bound on pairs by a shared name" |
 | M6: an agent token's re-upload of a reconstructed model | The decision-30 (2) safeguard reads only the declaration of a model's uploaded revision. A principal with an agent token and `analyzr:write` that uploads changed bytes of a reconstructed or as-told model without a manifest (PUT or import) stores a revision that declares nothing, so from then on your agent rules (say „Nachricht ab 0,9“, a placement rule) may accept that agent's message, signal, trigger and placement proposals on the model again, and your rules may accept calls into it again (an agent's call proposal, or a derived caller's call under a rule for derived calls); only its own calls stay blocked, by `agent-upload` (decision 28 (1), `call` relations only). It is no regression (before the step nothing blocked them) and is pinned in a unit test, so a change is deliberate. A person's re-export with changed bytes and no declaration lifts the safeguard on purpose (a person exported or edited the file). Close the gap for agent tokens? (a) An agent token's upload without a declaration keeps the `derived` kind of the model's previous uploaded revision; (b) `agent-upload` blocks your rules (agent rules and rules for derived calls) on every relation and placement with an end in a model whose uploaded revision an agent token uploaded, not only on its calls (an extension of decision 28 (1), which then also covers models an agent token uploaded from the start); (c) keep it as built. Until you decide: (c). | M6 §8 "Decision-30 (2) safeguard as delivered", §10.13; §4 "Taken during the decision-30 (2) safeguard step" (o) |
 
 ## 9. Working agreements and pitfalls

@@ -22,6 +22,7 @@ import {
   type RelationState,
 } from '../../src/domain/judgements.ts';
 import { corpusFiles, libraryView } from '../support/corpus.ts';
+import { unboundedNamed } from '../support/named.ts';
 
 const candidate = (from: string, to: string, basis: Candidate['basis']): Candidate => ({
   type: 'message',
@@ -47,7 +48,7 @@ describe('pairsToJudge over the whole-project pass', () => {
     ]);
     const pairs = pairsToJudge({
       models: ['b', 'a'],
-      candidatesOf: (m) => own.get(m) ?? [],
+      namedOf: unboundedNamed((m) => own.get(m) ?? [])([]),
       relations: [],
       judged: new Set([key('b#E', 'c#S')]),
     });
@@ -87,13 +88,13 @@ describe('pairsToJudge over the whole-project pass', () => {
       ]) {
         const exact = pairsToJudge({
           models,
-          candidatesOf: (m) => ownOf.get(m) ?? [],
+          namedOf: unboundedNamed((m) => ownOf.get(m) ?? [])(relations),
           relations,
           judged,
         });
         const read = pairsToJudge({
           models,
-          candidatesOf: (m) => pass.byFocus.get(m) ?? [],
+          namedOf: unboundedNamed((m) => pass.byFocus.get(m) ?? [])(relations),
           relations,
           judged,
         });

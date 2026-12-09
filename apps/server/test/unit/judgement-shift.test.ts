@@ -17,6 +17,7 @@ import {
   type JudgementBasis,
   type RelationState,
 } from '../../src/domain/judgements.ts';
+import { unboundedNamed } from '../support/named.ts';
 
 const V1: DeclaredProcedure = { id: 'analyzr-relations', version: '0.2.0' };
 const V0: DeclaredProcedure = { id: 'analyzr-relations', version: '0.1.0' };
@@ -156,7 +157,7 @@ describe('pairsToJudge', () => {
     const judged = new Set([key('a#E', 'c#S')]);
     const pairs = pairsToJudge({
       models: ['b', 'a'],
-      candidatesOf: (m) => candidates[m] ?? [],
+      namedOf: unboundedNamed((m) => candidates[m] ?? [])(relations),
       relations,
       judged,
     });
@@ -172,7 +173,7 @@ describe('pairsToJudge', () => {
     );
     expect(pairs.get(key('a#E', 'b#S1'))).toEqual({ type: 'message', from: 'a#E', to: 'b#S1' });
     // nothing queued, nothing to judge
-    expect(pairsToJudge({ models: [], candidatesOf: () => [], relations, judged }).size).toBe(0);
+    expect(pairsToJudge({ models: [], namedOf: () => [], relations, judged }).size).toBe(0);
   });
 
   it('equals the union of what planClaim assigns the queued models (no partner tasks)', () => {
@@ -205,7 +206,7 @@ describe('pairsToJudge', () => {
     }
     const pairs = pairsToJudge({
       models,
-      candidatesOf: (m) => candidates[m] ?? [],
+      namedOf: unboundedNamed((m) => candidates[m] ?? [])(relations),
       relations,
       judged,
     });
@@ -231,7 +232,7 @@ describe('pairsToJudge', () => {
     expect(plan.skip.map(pairKey)).toEqual([shared]);
     const pairs = pairsToJudge({
       models: ['b'],
-      candidatesOf: (m) => candidates[m] ?? [],
+      namedOf: unboundedNamed((m) => candidates[m] ?? [])([]),
       relations: [],
       judged: new Set(),
     });

@@ -9,9 +9,11 @@
 import {
   LEASE_MINUTES,
   MAX_ATTEMPTS,
+  type CandidatePassState,
   MAX_SUBMISSION_BYTES,
   MAX_UNCOVERED_PAIRS,
   VALUE_CHAIN_KEY,
+  capFindingRefs,
   isRef,
   newId,
   parseRef,
@@ -21,6 +23,7 @@ import {
   type AnalysisSubmissionResult,
   type AnalysisTaskId,
   type AnalysisTaskPage,
+  type Candidate,
   type ClaimAnalysisBody,
   type ClaimResult,
   type ClaimedRelationsAnalysis,
@@ -42,13 +45,13 @@ import {
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { autoAcceptRelations, type RelationTrigger } from '../auto-accept/apply.ts';
 import { renderClaimInput, type ClaimModel } from '../claim-input.ts';
+import { claimPairs } from '../claim-pairs.ts';
 import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { visibleFindings } from '../findings.ts';
 import { headFingerprints } from '../fingerprints.ts';
 import { cancelTask, queueTask } from '../ingest.ts';
 import {
-  isAssigned,
   isAssignedRelation,
   isCurrent,
   linkJudgements,
@@ -66,17 +69,19 @@ import { leaseTokenHash, newLeaseToken, sameLeaseHash } from '../lease.ts';
 import { touchRelations, validateNoLink } from '../no-links.ts';
 import { jsonBytes, storablePayload } from '../payload.ts';
 import { effectiveScopes, evaluate, policy } from '../policy.ts';
-import type {
-  AssertionRecord,
-  ChainTaskDetail,
-  ModelTaskDetail,
-  NoLinkRecord,
-  ProjectRecord,
-  RelationRecord,
-  StoredAssertion,
-  StoredNoLink,
-  TaskDetail,
-  Tx,
+import {
+  headLandscapeVersion,
+  type AssertionRecord,
+  type CandidatePassOutcome,
+  type ChainTaskDetail,
+  type ModelTaskDetail,
+  type NoLinkRecord,
+  type ProjectRecord,
+  type RelationRecord,
+  type StoredAssertion,
+  type StoredNoLink,
+  type TaskDetail,
+  type Tx,
 } from '../ports.ts';
 import {
   applyProposal,
@@ -93,6 +98,7 @@ import {
 import { loadChainState } from '../value-chain/chain-state.ts';
 import { toAnalysisTask } from '../views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
+import { warmHeadPass } from './head-passes.ts';
 import { renderPlacementClaim, submitPlacementAnalysis } from './placement-tasks.ts';
 
 const MINUTE = 60_000;
@@ -196,6 +202,73 @@ function taskSubject(task: TaskDetail): { subjectRef: string; payload: Record<st
       };
 }
 
+/**
+ * `compatible` candidates a claim input lists at most (owner decision 36):
+ * nobody's assignment, only the search space for missing partners, so beyond
+ * this the lowest-ranked of each endpoint are left out. The candidates of
+ * every other basis stay complete (the assignment, judged, skipped and
+ * settled pairs). The largest claim on `nordwind-handel` lists 251
+ * candidates of all bases.
+ */
+export const CLAIM_COMPATIBLE_CANDIDATES = 1000;
+
+/**
+ * The candidates in their order, of the `compatible` ones at most
+ * {@link CLAIM_COMPATIBLE_CANDIDATES} (owner decision 36, „Alle beheben“):
+ * shared out over the model's endpoints, a quota each, the best of each
+ * first (round by round, each endpoint with compatible candidates left gets
+ * its next best, endpoints by ref), so one endpoint with many partners does
+ * not crowd out the others. `omitted`: how many were left out.
+ *
+ * @param modelKey the claimed model: a pair's endpoint in it (its `from`
+ *   where both are) is the one whose quota the pair takes
+ */
+export function boundCompatible<T extends { basis: string; from: string; to: string }>(
+  candidates: readonly T[],
+  modelKey: string,
+): { candidates: T[]; omitted: number } {
+  const compatible = candidates.filter((c) => c.basis === 'compatible');
+  if (compatible.length <= CLAIM_COMPATIBLE_CANDIDATES) {
+    return { candidates: [...candidates], omitted: 0 };
+  }
+  const byEndpoint = new Map<string, T[]>();
+  for (const c of compatible) {
+    const own = modelOf(c.from) === modelKey ? c.from : c.to;
+    const list = byEndpoint.get(own);
+    if (list === undefined) byEndpoint.set(own, [c]);
+    else list.push(c);
+  }
+  const queues = [...byEndpoint]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, list]) => list);
+  const kept = new Set<T>();
+  for (let round = 0; kept.size < CLAIM_COMPATIBLE_CANDIDATES; round++) {
+    let any = false;
+    for (const list of queues) {
+      const next = list[round];
+      if (next === undefined) continue;
+      any = true;
+      kept.add(next);
+      if (kept.size === CLAIM_COMPATIBLE_CANDIDATES) break;
+    }
+    if (!any) break;
+  }
+  return {
+    candidates: candidates.filter((c) => c.basis !== 'compatible' || kept.has(c)),
+    omitted: compatible.length - kept.size,
+  };
+}
+
+/** `ClaimBounds.candidates` of one model: the pass as its endpoints saw it. */
+function modelPassState(pass: CandidatePassOutcome, modelKey: string): CandidatePassState {
+  if (!pass.ok) return { state: 'unavailable', reason: pass.reason };
+  const { partnersPerEndpoint, byModel } = pass.pass.bounds;
+  const left = byModel.get(modelKey);
+  return left === undefined
+    ? { state: 'complete', partnersPerEndpoint }
+    : { state: 'bounded', partnersPerEndpoint, models: 1, ...left };
+}
+
 /** Normalizes `kinds` of the pending query (one value or a list). */
 function kindsOf(kinds: PendingQuery['kinds']): AnalysisKind[] {
   return Array.isArray(kinds) ? kinds : [kinds];
@@ -208,12 +281,20 @@ function kindsOf(kinds: PendingQuery['kinds']): AnalysisKind[] {
  * current judgements and the skipped pairs, and stores the assignment, so a
  * later claim of a partner reads what this claim was told. Tasks of one
  * call are planned in order: a later one sees the earlier ones' assignments.
+ * A model's assigned relations and candidates of an assigned basis beyond
+ * its pair bound (`claimPairs`, „Kappen, Rest als Befund“, the relations
+ * first) are no candidates here and no relations it lists (unless judged),
+ * so no assignment and never `uncovered`; `bounds.pairsOmitted` counts them
+ * and the model's finding `claim-bound` names them. Each project's candidate pass
+ * is one at hand (`passes`, computed before the transaction): the claim
+ * takes no relations task of a project without one.
  */
 async function renderClaims(
   tx: Tx,
   deps: UseCaseDeps,
   actor: Actor,
   claimed: readonly Claimed<ModelTaskDetail>[],
+  passes: ReadonlyMap<ProjectId, CandidatePassOutcome>,
   now: Date,
   leaseUntil: Date,
 ): Promise<ClaimedRelationsAnalysis[]> {
@@ -238,10 +319,6 @@ async function renderClaims(
     const settled = new Set(
       relations.filter(settles).map((r) => naturalKey(r.type, r.fromRef, r.toRef)),
     );
-    // Relations are assigned like systematic candidates, whatever their pair's basis.
-    const assignedRelations = relations.filter(isAssignedRelation);
-    const relationPairsOf = (modelKey: string) =>
-      assignedRelations.filter((r) => touches(r, modelKey)).map(relationPair);
     // Open relations tasks by model key; this call's tasks are claimed already, without
     // assignment. Placement tasks judge no pairs.
     const open = new Map<string, ModelTaskDetail>();
@@ -254,15 +331,28 @@ async function renderClaims(
         if (t.subjectKind === 'model') open.set(t.modelKey, t);
       }
     }
-    // What a partner's claim would assign (rule 2 stays symmetric).
+    // The landscape's candidate pass, once per version (owner decision 36), computed before
+    // this transaction: at hand, or `too-complex` and the claims say so.
+    const pass = passes.get(projectId);
+    if (pass === undefined)
+      throw new Error(`claimed a relations task of ${projectId} without its pass`);
+    // The pairs a claim names („Kappen, Rest als Befund“): a model's assigned relations (assigned
+    // like systematic candidates, whatever their pair's basis) and candidates of an assigned
+    // basis, the relations first (blind review 14); those beyond its bound are no candidate and
+    // no assignment of its claim, as the pairs to judge count them.
+    const pairs = claimPairs(projectFacts, pass, relations);
+    const around = (modelKey: string): readonly Candidate[] => {
+      if (!pass.ok) return [];
+      const beyond = pairs.beyond(modelKey);
+      const all = pass.pass.around(modelKey);
+      return beyond.size === 0 ? all : all.filter((c) => !beyond.has(pairKey(c)));
+    };
+    // What a partner's claim would assign (rule 2 stays symmetric), within its bound.
     const partnerCandidates = new Map<string, ReadonlySet<string>>();
     const candidatesOf = (modelKey: string) => {
       let keys = partnerCandidates.get(modelKey);
       if (!keys) {
-        keys = new Set([
-          ...deps.analysis.candidates(projectFacts, modelKey).filter(isAssigned).map(pairKey),
-          ...relationPairsOf(modelKey).map(pairKey),
-        ]);
+        keys = new Set(pairs.named(modelKey).map(pairKey));
         partnerCandidates.set(modelKey, keys);
       }
       return keys;
@@ -293,7 +383,7 @@ async function renderClaims(
             live && assignment.size > 0 && (await sawModel(tx, projectId, t, task, head?.seq)),
         });
       }
-      const candidates = deps.analysis.candidates(projectFacts, task.modelKey);
+      const candidates = around(task.modelKey);
       const noLinks = await tx.noLinks.listLive(
         projectId,
         { touchingModelKey: task.modelKey },
@@ -302,7 +392,7 @@ async function renderClaims(
       const plan = planClaim({
         modelKey: task.modelKey,
         candidates,
-        relations: relationPairsOf(task.modelKey),
+        relations: pairs.relations(task.modelKey),
         judgements: [
           ...links.filter((j) => touchesPair(j, task.modelKey)),
           ...noLinks.map(noLinkJudgement),
@@ -315,19 +405,52 @@ async function renderClaims(
       open.set(task.modelKey, { ...task, assignment: plan.assignment });
       // Each pair is listed once: a judged or skipped pair only in `judged` or `skip`,
       // so `candidates` holds what is left to judge (the assignment, the `compatible`
-      // search space and settled pairs) and a late claim stays small.
+      // search space, bounded, and settled pairs) and a late claim stays small.
       const listed = new Set([...plan.judged, ...plan.skip].map(pairKey));
+      const bounded = boundCompatible(
+        candidates.filter((c) => !listed.has(pairKey(c))),
+        task.modelKey,
+      );
+      const passState = modelPassState(pass, task.modelKey);
+      const beyond = pairs.beyond(task.modelKey);
+      const pairsOmitted = beyond.size;
+      const bound = pairs.finding(task.modelKey);
       const input = renderClaimInput({
         model,
         projectFacts,
-        candidates: candidates.filter((c) => !listed.has(pairKey(c))),
-        relations: relations.filter((r) => touches(r, task.modelKey)),
+        landscape: pairs.landscape(),
+        candidates: bounded.candidates,
+        bounds: {
+          ...(passState.state === 'complete' ? {} : { candidates: passState }),
+          ...(bounded.omitted > 0 ? { compatibleOmitted: bounded.omitted } : {}),
+          ...(pairsOmitted > 0 ? { pairsOmitted } : {}),
+        },
+        // Every relation touching the model but those its bound leaves out: the procedure judges
+        // each listed one in neither `judged` nor `skip` (blind review 14).
+        relations: relations.filter(
+          (r) =>
+            touches(r, task.modelKey) &&
+            !(
+              r.type !== 'manual' &&
+              isAssignedRelation(r) &&
+              beyond.has(pairKey(relationPair(r))) &&
+              !listed.has(pairKey(relationPair(r)))
+            ),
+        ),
         histories,
-        findings,
+        // As `GET …/findings` lists them: the model's `claim-bound` too.
+        findings: bound === null ? findings : [...findings, bound],
         judged: plan.judged,
         skip: plan.skip,
         claimant: actor.principalId,
       });
+      // The model's `claim-bound` with at most MAX_FINDING_REFS refs, counting them all (blind
+      // review 12): a model of thousands of endpoints names thousands.
+      if (input.findings) {
+        input.findings = input.findings.map((f) =>
+          f.kind === 'claim-bound' ? capFindingRefs(f) : f,
+        );
+      }
       result.push({
         kind: 'relations',
         taskId: task.id,
@@ -480,125 +603,271 @@ export function analysisUseCases(deps: UseCaseDeps) {
      * placement task with nothing left to judge is cancelled, and the free
      * slots are claimed again (bounded). If an input cannot be built, the
      * tasks are handed back at once (the caller never sees their tokens).
+     * The candidate passes of the projects whose relations tasks it will
+     * take (`upcoming`) are computed before the transaction, and only
+     * theirs; a project whose pass is not at hand in it keeps its relations
+     * tasks queued (blind review 12). Where that left the claim with room,
+     * the passes of those projects whose tasks would fill the room are
+     * computed after the transaction, outside any transaction, and the claim
+     * runs again for the room left, round after round (the owner's „Server
+     * wartet, versucht neu“, blind review 14; repeated since blind review
+     * 15): until the claim is full, no project is deferred, or a round gets
+     * none of its passes (the request's wait for passes is spent, the queue
+     * is full or the heads moved); only a project whose pass is still
+     * missing then is named in `deferred`. Each claim transaction takes its
+     * own time for its leases. A later round that fails leaves the tasks of
+     * the rounds before with the caller: the claim answers them.
      *
      * @throws {DomainError} `insufficient-scope`, `forbidden`, `not-found`
      */
     async claimAnalyses(actor: Actor, body: ClaimAnalysisBody): Promise<ClaimResult> {
-      const now = deps.clock.now();
-      const leaseUntil = new Date(now.getTime() + LEASE_MINUTES * MINUTE);
-      const outcome = await deps.store.write(async (tx) => {
-        const projects = await eligibleProjects(tx, actor, body.projectId);
-        if (projects.length === 0) return { items: [] };
-        // Writers lock the project first (ingest does too): no lock-order deadlocks.
-        const ordered = [...projects].sort((a, b) => (a.id < b.id ? -1 : 1));
-        for (const p of ordered) await tx.projects.lockForWrite(p.id);
-        const ids = ordered.map((p) => p.id);
+      const leaseEnd = (now: Date) => new Date(now.getTime() + LEASE_MINUTES * MINUTE);
+      const query = (projectIds: readonly ProjectId[], limit: number, now: Date) => ({
+        projectIds,
+        kinds: body.kinds,
+        modelKey: body.modelKey,
+        principalId: actor.principalId,
+        now,
+        leaseUntil: leaseEnd(now),
+        maxAttempts: MAX_ATTEMPTS,
+        limit,
+      });
+      // The candidate passes of the projects whose relations tasks the claim will take, before
+      // its transaction locks them (owner decision 36, blind review 12): a pass not computed
+      // yet may take minutes in its worker. Only those projects', at once, each waiting in the
+      // passes' bounded queue.
+      const warmed = new Map<string, CandidatePassOutcome>();
+      /**
+       * Computes the head passes of the projects whose relations tasks a claim of `slots` takes
+       * next (of `only`, if given), and gives their outcomes.
+       */
+      const warm = async (
+        only: readonly ProjectId[] | null,
+        slots: number,
+      ): Promise<CandidatePassOutcome[]> => {
+        const upcoming = await deps.store.read(async (tx) => {
+          const projects = await eligibleProjects(tx, actor, body.projectId);
+          const ids = projects.map((p) => p.id).filter((id) => only === null || only.includes(id));
+          return tx.tasks.upcoming({
+            ...query(ids, slots, deps.clock.now()),
+            ...(only === null ? {} : { kinds: ['relations'] as const }),
+          });
+        });
+        const projectIds = new Set(
+          upcoming.filter((t) => t.kind === 'relations').map((t) => t.projectId),
+        );
+        const outcomes: CandidatePassOutcome[] = [];
+        for (const { version, outcome } of await Promise.all(
+          [...projectIds].map((id) => warmHeadPass(deps, id)),
+        )) {
+          warmed.set(version, outcome);
+          outcomes.push(outcome);
+        }
+        return outcomes;
+      };
+      if (body.kinds.includes('relations')) await warm(null, body.max);
+      const first = await claimOnce(body.max);
+      if ('failure' in first) throw first.failure;
+      const items = [...first.items];
+      let deferred = first.deferred;
+      // „Server wartet, versucht neu“ (blind review 14, repeated since blind review 15): a
+      // project whose pass was not at hand (the claims before took the tasks the warm-up foresaw,
+      // or its head moved) gets its pass now, outside any transaction, for as many tasks as the
+      // claim has room for, and the claim runs again for that room; where other claims took
+      // those tasks first, the next round computes the passes of the projects deferred then.
+      // Agents whose procedure stops at an empty claim get a task while one is claimable.
+      try {
+        while (items.length < body.max && deferred.length > 0) {
+          const room = body.max - items.length;
+          const outcomes = await warm(
+            deferred.map((d) => d.projectId),
+            room,
+          );
+          // Their tasks were taken meanwhile: nothing is deferred any more.
+          if (outcomes.length === 0) {
+            deferred = [];
+            break;
+          }
+          // None of their passes came (the request's wait for passes is spent, the queue is
+          // full, or their heads moved): they stay deferred.
+          if (!outcomes.some((o) => o.ok || o.reason === 'too-complex')) break;
+          const next = await claimOnce(room);
+          if ('failure' in next) throw next.failure;
+          items.push(...next.items);
+          deferred = next.deferred;
+        }
+      } catch (err) {
+        // The tasks of the rounds before are the caller's already (their transactions committed):
+        // a later round that fails, by an input that could not be built or a thrown error (the
+        // database, a lock, the caller's role), does not lose them.
+        if (items.length === 0) throw err;
+      }
+      return answer(items, deferred);
 
-        await failExpiredTasks(tx, actor, ids, now);
+      /** `deferred` only where the claim has room left for the tasks that stayed queued. */
+      function answer(
+        items: ClaimResult['items'],
+        deferred: NonNullable<ClaimResult['deferred']>,
+      ): ClaimResult {
+        return items.length < body.max && deferred.length > 0 ? { items, deferred } : { items };
+      }
 
-        const all: Claimed[] = [];
-        const items: ClaimResult['items'] = [];
-        let slots = body.max;
-        try {
-          // Each round claims, then renders; only a cancelled placement task frees a slot for
-          // another round, and a cancelled chain task leaves no open task behind.
-          for (let round = 0; round < CLAIM_ROUNDS && slots > 0; round++) {
-            const tasks = await tx.tasks.claim({
-              projectIds: ids,
-              kinds: body.kinds,
-              modelKey: body.modelKey,
-              principalId: actor.principalId,
-              now,
-              leaseUntil,
-              maxAttempts: MAX_ATTEMPTS,
-              limit: slots,
+      /**
+       * One claim transaction of up to `max` tasks, its leases from its own start: the passes at
+       * hand are those kept or `warmed`; a project whose pass is not keeps its relations tasks
+       * queued and is `deferred`.
+       */
+      async function claimOnce(
+        max: number,
+      ): Promise<
+        | { items: ClaimResult['items']; deferred: NonNullable<ClaimResult['deferred']> }
+        | { failure: unknown }
+      > {
+        return deps.store.write(async (tx) => {
+          // Each claim transaction's own time: a later round's leases run their full length.
+          const now = deps.clock.now();
+          const leaseUntil = leaseEnd(now);
+          const projects = await eligibleProjects(tx, actor, body.projectId);
+          if (projects.length === 0) return { items: [], deferred: [] };
+          // Writers lock the project first (ingest does too): no lock-order deadlocks.
+          const ordered = [...projects].sort((a, b) => (a.id < b.id ? -1 : 1));
+          for (const p of ordered) await tx.projects.lockForWrite(p.id);
+          const ids = ordered.map((p) => p.id);
+
+          await failExpiredTasks(tx, actor, ids, now);
+
+          // Per project with relations tasks this claim could take (its own filter: a model narrows
+          // them, blind review 14), its head's pass at hand: computed above or kept. Where it is not
+          // (or the server was too busy for it), its relations tasks stay queued, so no claim hands
+          // one out without its candidates; `too-complex` is final, and the claim says so in its
+          // input.
+          const passes = new Map<ProjectId, CandidatePassOutcome>();
+          const deferred: NonNullable<ClaimResult['deferred']> = [];
+          if (body.kinds.includes('relations')) {
+            const counts = await tx.tasks.countClaimableFor({
+              ...query(ids, max, now),
+              kinds: ['relations'],
             });
-            if (tasks.length === 0) break;
-            const batch: Claimed[] = [];
-            for (const task of tasks) {
-              const token = newLeaseToken();
-              await tx.tasks.setLeaseHash(
-                task.projectId,
-                task.id,
-                leaseTokenHash(task.id, actor.principalId, token),
-              );
+            for (const p of ordered) {
+              const tasks = counts.get(p.id) ?? 0;
+              if (tasks === 0) continue;
+              const version = headLandscapeVersion(await tx.revisions.headHashes(p.id));
+              // The cache first: a pass the warm-up was refused (`server-busy`) may be kept by now.
+              const pass = deps.analysis.cachedCandidatePass(version) ?? warmed.get(version);
+              if (pass === undefined || (!pass.ok && pass.reason === 'server-busy')) {
+                deferred.push({ projectId: p.id, projectKey: p.key, tasks, reason: 'server-busy' });
+              } else {
+                passes.set(p.id, pass);
+              }
+            }
+          }
+          const skipRelationsIn = deferred.map((d) => d.projectId);
+
+          const all: Claimed[] = [];
+          const items: ClaimResult['items'] = [];
+          let slots = max;
+          try {
+            // Each round claims, then renders; only a cancelled placement task frees a slot for
+            // another round, and a cancelled chain task leaves no open task behind.
+            for (let round = 0; round < CLAIM_ROUNDS && slots > 0; round++) {
+              const tasks = await tx.tasks.claim({ ...query(ids, slots, now), skipRelationsIn });
+              if (tasks.length === 0) break;
+              const batch: Claimed[] = [];
+              for (const task of tasks) {
+                const token = newLeaseToken();
+                await tx.tasks.setLeaseHash(
+                  task.projectId,
+                  task.id,
+                  leaseTokenHash(task.id, actor.principalId, token),
+                );
+                const subject = taskSubject(task);
+                const claimedSeq = await tx.events.append(task.projectId, {
+                  type: 'analysis.claimed',
+                  principalId: actor.principalId,
+                  clientId: actor.clientId,
+                  subjectRef: subject.subjectRef,
+                  payload: {
+                    ...subject.payload,
+                    ...(task.subjectKind === 'model' ? { revisionId: task.revisionId } : {}),
+                    attempt: task.attempts,
+                    leaseUntil: leaseUntil.toISOString(),
+                  },
+                });
+                await tx.tasks.setClaimedSeq(task.projectId, task.id, claimedSeq);
+                const project = projects.find((p) => p.id === task.projectId);
+                if (!project)
+                  throw new Error(`claimed a task of an unexpected project ${task.projectId}`);
+                batch.push({ task: { ...task, claimedSeq }, token, project });
+              }
+              all.push(...batch);
+              const rendered = new Map<string, ClaimResult['items'][number]>();
+              const relations = batch.filter(isModelTask);
+              if (relations.length > 0) {
+                for (const item of await renderClaims(
+                  tx,
+                  deps,
+                  actor,
+                  relations,
+                  passes,
+                  now,
+                  leaseUntil,
+                )) {
+                  rendered.set(item.taskId, item);
+                }
+              }
+              let cancelled = 0;
+              for (const c of batch.filter(isChainTask)) {
+                const item = await renderPlacementClaim(
+                  tx,
+                  deps.expectedPlacementProcedure(),
+                  actor,
+                  c,
+                  leaseUntil,
+                );
+                if (item) {
+                  rendered.set(item.taskId, item);
+                  continue;
+                }
+                await cancelPlacementTask(
+                  tx,
+                  actor,
+                  {
+                    id: c.task.valueChainId,
+                    key: c.task.valueChainKey,
+                    projectId: c.task.projectId,
+                  },
+                  c.task,
+                  'nothing left to judge',
+                );
+                all.splice(all.indexOf(c), 1);
+                cancelled++;
+              }
+              // In claim order.
+              for (const c of batch) {
+                const item = rendered.get(c.task.id);
+                if (item) items.push(item);
+              }
+              slots -= batch.length - cancelled;
+              if (cancelled === 0) break;
+            }
+            return { items, deferred };
+          } catch (failure) {
+            // The caller never sees the lease tokens: hand the tasks back at once.
+            for (const { task } of all) {
+              await tx.tasks.release(task.projectId, task.id, 'the claim input could not be built');
               const subject = taskSubject(task);
-              const claimedSeq = await tx.events.append(task.projectId, {
-                type: 'analysis.claimed',
+              await tx.events.append(task.projectId, {
+                type: 'analysis.released',
                 principalId: actor.principalId,
                 clientId: actor.clientId,
                 subjectRef: subject.subjectRef,
-                payload: {
-                  ...subject.payload,
-                  ...(task.subjectKind === 'model' ? { revisionId: task.revisionId } : {}),
-                  attempt: task.attempts,
-                  leaseUntil: leaseUntil.toISOString(),
-                },
+                payload: { ...subject.payload, reason: 'the claim input could not be built' },
               });
-              await tx.tasks.setClaimedSeq(task.projectId, task.id, claimedSeq);
-              const project = projects.find((p) => p.id === task.projectId);
-              if (!project)
-                throw new Error(`claimed a task of an unexpected project ${task.projectId}`);
-              batch.push({ task: { ...task, claimedSeq }, token, project });
             }
-            all.push(...batch);
-            const rendered = new Map<string, ClaimResult['items'][number]>();
-            const relations = batch.filter(isModelTask);
-            if (relations.length > 0) {
-              for (const item of await renderClaims(tx, deps, actor, relations, now, leaseUntil)) {
-                rendered.set(item.taskId, item);
-              }
-            }
-            let cancelled = 0;
-            for (const c of batch.filter(isChainTask)) {
-              const item = await renderPlacementClaim(
-                tx,
-                deps.expectedPlacementProcedure(),
-                actor,
-                c,
-                leaseUntil,
-              );
-              if (item) {
-                rendered.set(item.taskId, item);
-                continue;
-              }
-              await cancelPlacementTask(
-                tx,
-                actor,
-                { id: c.task.valueChainId, key: c.task.valueChainKey, projectId: c.task.projectId },
-                c.task,
-                'nothing left to judge',
-              );
-              all.splice(all.indexOf(c), 1);
-              cancelled++;
-            }
-            // In claim order.
-            for (const c of batch) {
-              const item = rendered.get(c.task.id);
-              if (item) items.push(item);
-            }
-            slots -= batch.length - cancelled;
-            if (cancelled === 0) break;
+            return { failure };
           }
-          return { items };
-        } catch (failure) {
-          // The caller never sees the lease tokens: hand the tasks back at once.
-          for (const { task } of all) {
-            await tx.tasks.release(task.projectId, task.id, 'the claim input could not be built');
-            const subject = taskSubject(task);
-            await tx.events.append(task.projectId, {
-              type: 'analysis.released',
-              principalId: actor.principalId,
-              clientId: actor.clientId,
-              subjectRef: subject.subjectRef,
-              payload: { ...subject.payload, reason: 'the claim input could not be built' },
-            });
-          }
-          return { failure };
-        }
-      });
-      if ('failure' in outcome) throw outcome.failure;
-      return outcome;
+        });
+      }
     },
 
     /**

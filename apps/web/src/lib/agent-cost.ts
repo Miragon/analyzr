@@ -1,4 +1,4 @@
-import type { ImportImpact } from '@analyzr/client';
+import type { CandidatePassState, ImportImpact } from '@analyzr/client';
 import { useState } from 'react';
 
 /**
@@ -18,17 +18,59 @@ export function possibleRelationsText(n: number): string {
 }
 
 /**
+ * The landscape's candidate pass beside the pairs to judge
+ * (`ProjectSummary.candidates`, owner decision 36): a short note, „Kandidaten
+ * begrenzt“ when the partner bound left partners out or „keine Kandidaten
+ * berechnet“ when there is no pass, and its hint for the title, what it
+ * means for you; `null` when the pass is complete or unknown (an older
+ * server).
+ */
+export function candidatesNote(
+  candidates: CandidatePassState | undefined,
+): { text: string; hint: string } | null {
+  if (candidates === undefined || candidates.state === 'complete') return null;
+  if (candidates.state === 'bounded') {
+    const { endpoints, models, partnersPerEndpoint: n } = candidates;
+    const where =
+      `Bei ${endpoints === 1 ? '1 Element' : `${de(endpoints)} Elementen`} in ` +
+      `${models === 1 ? '1 Modell' : `${de(models)} Modellen`}`;
+    // A bound of 0 or 1 reads as such (blind review 12), not „die 0 ähnlichsten“.
+    return {
+      text: 'Kandidaten begrenzt',
+      hint:
+        n === 0
+          ? `${where} hat analyzr keine möglichen Partner nach Ähnlichkeit verglichen, nur ` +
+            'Paare mit gleichem Namen oder passendem Aufrufziel. Welche zusammengehören, entscheidest du.'
+          : `${where} hat analyzr nur ${n === 1 ? 'den ähnlichsten möglichen Partner' : `die ${de(n)} ähnlichsten möglichen Partner`} ` +
+            'verglichen. Ob weitere zusammengehören, entscheidest du.',
+    };
+  }
+  return {
+    text: 'keine Kandidaten berechnet',
+    hint:
+      candidates.reason === 'too-complex'
+        ? 'Die Landschaft ist zu groß, um mögliche Paare zu berechnen: Agenten prüfen nur die bestehenden Relationen. Welche Elemente sonst zusammengehören, entscheidest du.'
+        : 'Der Server war ausgelastet und hat keine möglichen Paare berechnet. Lade die Seite später neu.',
+  };
+}
+
+/**
  * The size of the agents' next run beside the models waiting for them
  * (M6 S2b follow-up step 3b, „Als Nächstes“ on „Übersicht“ and after an
  * import): „etwa 7.300 mögliche Relationen“, the pairs the waiting
  * relations tasks will judge (`ProjectSummary.pairsToJudge`). „etwa“, as it
  * is the run as of now (decisions and imports before the claims change it,
  * agents may examine more pairs), except for one pair: „1 mögliche
- * Relation“. `null` for none.
+ * Relation“. With the summary's `candidates` not complete, its note
+ * follows ({@link candidatesNote}): „etwa 7.300 mögliche Relationen ·
+ * Kandidaten begrenzt“, the note alone without pairs. `null` for none.
  */
-export function pairsToJudgeText(n: number): string | null {
-  if (n <= 0) return null;
-  return n === 1 ? possibleRelationsText(1) : `etwa ${possibleRelationsText(n)}`;
+export function pairsToJudgeText(n: number, candidates?: CandidatePassState): string | null {
+  const pairs =
+    n <= 0 ? null : n === 1 ? possibleRelationsText(1) : `etwa ${possibleRelationsText(n)}`;
+  const note = candidatesNote(candidates);
+  if (note === null) return pairs;
+  return pairs === null ? note.text : `${pairs} · ${note.text}`;
 }
 
 /** The warning before a save that cancels a claimed relations task (M6 §4.8 c). */

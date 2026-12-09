@@ -15,7 +15,10 @@ export const PROBLEM_TYPE_BASE = 'urn:analyzr:problem:';
  * `precondition-required` (428, a content save without `If-Match`); M4b:
  * `wrong-task-kind` (422, a submission with items of the other task kind).
  * Owner decision 20: `demo-readonly` (403, any write to a read-only demo,
- * `ANALYZR_DEMO=readonly`).
+ * `ANALYZR_DEMO=readonly`). Owner decision 36 (blind review 14):
+ * `server-busy` (503, a write that rests on the open questions while the
+ * server is too busy for the head's candidate pass; nothing is written, try
+ * again later).
  */
 export const ProblemCode = z
   .enum([
@@ -40,6 +43,7 @@ export const ProblemCode = z
     'wrong-task-kind',
     'payload-too-large',
     'unsupported-media-type',
+    'server-busy',
     'internal',
     'not-implemented',
   ])
@@ -90,6 +94,7 @@ export const PROBLEMS = {
   'wrong-task-kind': { status: 422, title: 'Wrong task kind' },
   'payload-too-large': { status: 413, title: 'Payload too large' },
   'unsupported-media-type': { status: 415, title: 'Unsupported media type' },
+  'server-busy': { status: 503, title: 'Server busy' },
   internal: { status: 500, title: 'Internal server error' },
   'not-implemented': { status: 501, title: 'Not implemented' },
 } as const satisfies Record<ProblemCode, { status: number; title: string }>;

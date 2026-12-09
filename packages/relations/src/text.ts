@@ -127,8 +127,28 @@ const STEMS: ReadonlyArray<readonly [stem: string, concept: string]> = Object.en
   .flatMap(([concept, stems]) => stems.map((stem) => [stem, concept] as const))
   .sort((a, b) => b[0].length - a[0].length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 
+/**
+ * {@link STEMS} by their first and by their last code unit, in their order: a
+ * stem a token equals or starts with shares its first, one it ends with its
+ * last, so each lookup reads only those (owner decision 36: a file at the
+ * limits has hundreds of thousands of distinct words).
+ */
+function stemsBy(at: (stem: string) => string): ReadonlyMap<string, typeof STEMS> {
+  const out = new Map<string, Array<(typeof STEMS)[number]>>();
+  for (const entry of STEMS) {
+    const key = at(entry[0]);
+    const list = out.get(key);
+    if (list === undefined) out.set(key, [entry]);
+    else list.push(entry);
+  }
+  return out;
+}
+const STEMS_BY_FIRST = stemsBy((stem) => stem.charAt(0));
+const STEMS_BY_LAST = stemsBy((stem) => stem.charAt(stem.length - 1));
+const NO_STEMS: typeof STEMS = [];
+
 function conceptOfWord(token: string): string | undefined {
-  for (const [stem, concept] of STEMS) {
+  for (const [stem, concept] of STEMS_BY_FIRST.get(token.charAt(0)) ?? NO_STEMS) {
     if (token === stem) return concept;
     if (
       stem.length >= MIN_PREFIX_STEM &&
@@ -143,7 +163,7 @@ function conceptOfWord(token: string): string | undefined {
 
 /** German compounds take the meaning of their last part: `eilzahlung` → `pay`. */
 function conceptOfCompoundHead(token: string): string | undefined {
-  for (const [stem, concept] of STEMS) {
+  for (const [stem, concept] of STEMS_BY_LAST.get(token.charAt(token.length - 1)) ?? NO_STEMS) {
     if (
       stem.length >= MIN_COMPOUND_HEAD &&
       token.length >= stem.length + 3 &&
@@ -187,39 +207,169 @@ export function contentWords(raw: string): string[] {
   return text.split(' ').filter((w) => w !== '' && !STOPWORDS.has(w));
 }
 
+/**
+ * Content words of a text that candidate scoring reads (owner decision 36):
+ * the first 12. The texts of `nordwind-handel` have at most 5; every corpus
+ * landscape lies within.
+ */
+export const MAX_SCORED_WORDS = 12;
+/**
+ * UTF-16 code units that candidate scoring reads of a text (owner decision
+ * 36): its scored words joined by spaces, cut after 64, are both the
+ * Levenshtein input and the words whose concepts are compared. The longest
+ * in `nordwind-handel` is 37; every corpus landscape lies within.
+ */
+export const MAX_SCORED_LENGTH = 64;
+
 /** One text of an endpoint, prepared for comparison. */
 export interface TextForm {
-  /** Content words in order, joined by spaces (the Levenshtein input). */
+  /**
+   * The first {@link MAX_SCORED_WORDS} content words in order, joined by
+   * spaces and cut after {@link MAX_SCORED_LENGTH} code units (the
+   * Levenshtein input; a word the cut divides counts with its first part).
+   */
   readonly words: string;
-  /** Distinct concepts, sorted (the Jaccard input). */
+  /** Distinct concepts of those words, sorted (the Jaccard input). */
   readonly concepts: readonly string[];
 }
 
+/**
+ * A text prepared for comparison, bounded so that comparing two forms costs
+ * a Levenshtein distance over at most `MAX_SCORED_LENGTH` code units each and
+ * at most `MAX_SCORED_WORDS²` concept comparisons, which read at most
+ * `MAX_SCORED_WORDS · MAX_SCORED_LENGTH` code units together. Within both
+ * bounds the form is the whole text's ({@link wholeTextForm}).
+ */
 export function textForm(raw: string): TextForm {
-  const words = contentWords(raw);
+  const all = contentWords(raw);
+  const joined = (all.length > MAX_SCORED_WORDS ? all.slice(0, MAX_SCORED_WORDS) : all).join(' ');
+  const words = joined.length > MAX_SCORED_LENGTH ? joined.slice(0, MAX_SCORED_LENGTH) : joined;
+  return formOf(words);
+}
+
+/**
+ * A whole text prepared for comparison: every content word, joined (owner
+ * decision 36, „Alle beheben“: what the pair assessor rates one proposed
+ * pair by, where the bit-parallel Levenshtein keeps even 1,000-character
+ * keys cheap). Equal to {@link textForm} within its bounds.
+ */
+export function wholeTextForm(raw: string): TextForm {
+  return formOf(contentWords(raw).join(' '));
+}
+
+function formOf(words: string): TextForm {
   return {
-    words: words.join(' '),
-    concepts: [...new Set(words.map(conceptOf))].sort(),
+    words,
+    concepts: [
+      ...new Set(
+        words
+          .split(' ')
+          .filter((w) => w !== '')
+          .map(conceptOf),
+      ),
+    ].sort(),
   };
 }
 
-/** Levenshtein distance (insertions, deletions, substitutions cost 1), over UTF-16 code units. */
+// Scratch space of `levenshtein` (single-threaded, never re-entered): per code
+// unit its row in `peq` plus 1 (0: not in the pattern; reset after each call),
+// the pattern's match bits per row and block, and one column's vertical
+// deltas per block (`vp`: +1, `vn`: −1).
+const rowOf = new Int32Array(0x10000);
+let peq = new Int32Array(256);
+let vp = new Int32Array(8);
+let vn = new Int32Array(8);
+
+/**
+ * Levenshtein distance (insertions, deletions, substitutions cost 1), over
+ * UTF-16 code units. Exact for every length: Myers' bit-parallel algorithm
+ * in Hyyrö's block form, the shorter string as the pattern in blocks of 32
+ * bits, so it costs `⌈min / 32⌉ · max` word steps instead of `min · max`
+ * cells (G. Myers, J. ACM 46(3), 1999; H. Hyyrö, Nordic J. Computing 10(1),
+ * 2003; the block step as in Edlib). `test/text.test.ts` checks it against
+ * the plain dynamic programme on random and edge-case strings.
+ */
 export function levenshtein(a: string, b: string): number {
   if (a === b) return 0;
-  if (a.length === 0) return b.length;
-  if (b.length === 0) return a.length;
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  let curr = new Array<number>(b.length + 1).fill(0);
-  for (let i = 1; i <= a.length; i++) {
-    curr[0] = i;
-    const ca = a.charCodeAt(i - 1);
-    for (let j = 1; j <= b.length; j++) {
-      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
-      curr[j] = Math.min((prev[j] ?? 0) + 1, (curr[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
-    }
-    [prev, curr] = [curr, prev];
+  const swap = a.length > b.length;
+  const p = swap ? b : a;
+  const t = swap ? a : b;
+  const m = p.length;
+  const n = t.length;
+  if (m === 0) return n;
+  const blocks = (m + 31) >>> 5;
+  const slot = rowOf;
+  let rows = 0;
+  for (let i = 0; i < m; i++) {
+    const c = p.charCodeAt(i);
+    if (slot[c] === 0) slot[c] = ++rows;
   }
-  return prev[b.length] ?? 0;
+  if (peq.length < rows * blocks) peq = new Int32Array(rows * blocks);
+  if (vp.length < blocks) {
+    vp = new Int32Array(blocks);
+    vn = new Int32Array(blocks);
+  }
+  const eqs = peq;
+  const pvs = vp;
+  const mvs = vn;
+  eqs.fill(0, 0, rows * blocks);
+  for (let i = 0; i < m; i++) {
+    const at = ((slot[p.charCodeAt(i)] ?? 1) - 1) * blocks + (i >>> 5);
+    eqs[at] = (eqs[at] ?? 0) | (1 << (i & 31));
+  }
+  // The pattern's last row: its bit in the last block.
+  const lastBit = 1 << ((m - 1) & 31);
+  let score = m;
+  if (blocks === 1) {
+    // The block step below for one block (patterns up to 32 code units), unrolled.
+    let pv = -1;
+    let mv = 0;
+    for (let j = 0; j < n; j++) {
+      const row = (slot[t.charCodeAt(j)] ?? 0) - 1;
+      const eq = row < 0 ? 0 : (eqs[row] ?? 0);
+      const xv = eq | mv;
+      const xh = (((eq & pv) + pv) ^ pv) | eq;
+      let ph = mv | ~(xh | pv);
+      const mh = pv & xh;
+      if ((ph & lastBit) !== 0) score++;
+      else if ((mh & lastBit) !== 0) score--;
+      ph = (ph << 1) | 1;
+      pv = (mh << 1) | ~(xv | ph);
+      mv = ph & xv;
+    }
+  } else {
+    pvs.fill(-1, 0, blocks);
+    mvs.fill(0, 0, blocks);
+    const last = blocks - 1;
+    for (let j = 0; j < n; j++) {
+      const row = (slot[t.charCodeAt(j)] ?? 0) - 1;
+      const base = row * blocks;
+      // The horizontal delta entering the top block: row 0 grows by one per column.
+      let hin = 1;
+      for (let k = 0; k < blocks; k++) {
+        let eq = row < 0 ? 0 : (eqs[base + k] ?? 0);
+        const pv = pvs[k] ?? 0;
+        const mv = mvs[k] ?? 0;
+        const xv = eq | mv;
+        if (hin < 0) eq |= 1;
+        // The sum's carry out of bit 31 is dropped (`^` keeps the low 32 bits): blocks
+        // couple only through `hin`.
+        const xh = (((eq & pv) + pv) ^ pv) | eq;
+        let ph = mv | ~(xh | pv);
+        let mh = pv & xh;
+        const bottom = k === last ? lastBit : -0x80000000;
+        const hout = (ph & bottom) !== 0 ? 1 : (mh & bottom) !== 0 ? -1 : 0;
+        ph = (ph << 1) | (hin > 0 ? 1 : 0);
+        mh = (mh << 1) | (hin < 0 ? 1 : 0);
+        pvs[k] = mh | ~(xv | ph);
+        mvs[k] = ph & xv;
+        hin = hout;
+      }
+      score += hin;
+    }
+  }
+  for (let i = 0; i < m; i++) slot[p.charCodeAt(i)] = 0;
+  return score;
 }
 
 /** `1 − distance / length of the longer string`; 0 when either string is empty. */
@@ -235,8 +385,19 @@ function commonPrefix(a: string, b: string): number {
   return i;
 }
 
+/**
+ * The bucket of a concept in the candidates' inverted index: concepts that
+ * {@link conceptsMatch} share one. A concept shorter than five matches only
+ * itself; longer ones match only concepts of five or more with the same first
+ * four code units (their common prefix is at least the shorter's length less
+ * one).
+ */
+export function conceptBucket(concept: string): string {
+  return concept.length < MIN_PREFIX_STEM ? `=${concept}` : `~${concept.slice(0, 4)}`;
+}
+
 /** Concepts match if equal, or if they are inflections of one word (`kommissioniert` / `kommissionierung`). */
-function conceptsMatch(a: string, b: string): boolean {
+export function conceptsMatch(a: string, b: string): boolean {
   if (a === b) return true;
   const shorter = Math.min(a.length, b.length);
   if (shorter < MIN_PREFIX_STEM) return false;
@@ -247,12 +408,19 @@ function conceptsMatch(a: string, b: string): boolean {
 /** Token Jaccard over concepts, counting inflection variants as equal (greedy one-to-one matching). */
 export function conceptJaccard(a: readonly string[], b: readonly string[]): number {
   if (a.length === 0 || b.length === 0) return 0;
-  const used = new Array<boolean>(b.length).fill(false);
+  // Which of b are matched: bits of one integer while they fit (a text form has at most 12).
+  const used = b.length > 31 ? new Array<boolean>(b.length).fill(false) : null;
+  let bits = 0;
   let matched = 0;
   for (const x of a) {
+    // Unequal concepts that match share their first code unit (a common prefix of four or more).
+    const first = x.charCodeAt(0);
     for (let j = 0; j < b.length; j++) {
-      if (!used[j] && conceptsMatch(x, b[j] ?? '')) {
-        used[j] = true;
+      if (used === null ? (bits & (1 << j)) !== 0 : used[j]) continue;
+      const y = b[j] ?? '';
+      if (x === y || (y.charCodeAt(0) === first && conceptsMatch(x, y))) {
+        if (used === null) bits |= 1 << j;
+        else used[j] = true;
         matched++;
         break;
       }
@@ -281,6 +449,55 @@ export function similarity(a: TextForm, b: TextForm): Similarity {
     levenshtein: lev,
     score: round4(JACCARD_WEIGHT * jaccard + (1 - JACCARD_WEIGHT) * lev),
   };
+}
+
+/**
+ * The most {@link similarity} can score two forms, and their Jaccard signal
+ * (owner decision 36, „Nach Ähnlichkeit, ausweisen“): the exact concept
+ * Jaccard, and for the Levenshtein signal the most two strings of these
+ * lengths can reach (`shorter / longer`: their distance is at least the
+ * difference of their lengths), weighted and rounded as the score is, so
+ * `bound ≥ similarity(a, b).score`. Costs the Jaccard only.
+ */
+export function similarityBound(a: TextForm, b: TextForm): SimilarityBound {
+  const jaccard = round4(conceptJaccard(a.concepts, b.concepts));
+  const la = a.words.length;
+  const lb = b.words.length;
+  const lengths = la === 0 || lb === 0 ? 0 : round4(Math.min(la, lb) / Math.max(la, lb));
+  return { jaccard, bound: round4(JACCARD_WEIGHT * jaccard + (1 - JACCARD_WEIGHT) * lengths) };
+}
+
+/** What {@link similarityBound} gives: an upper bound of the score and the exact Jaccard. */
+export interface SimilarityBound {
+  /** At least the score of the two forms. */
+  bound: number;
+  jaccard: number;
+}
+
+/**
+ * {@link similarityBound} over all pairs of texts of two endpoints: the
+ * largest bound and the largest Jaccard, so `bound` is at least
+ * {@link bestSimilarity}'s score.
+ */
+export function bestSimilarityBound(
+  a: readonly TextForm[],
+  b: readonly TextForm[],
+): SimilarityBound {
+  let bound = 0;
+  let jaccard = 0;
+  for (const x of a) {
+    const lx = x.words.length;
+    for (const y of b) {
+      // `similarityBound(x, y)`, without an object per pair of texts.
+      const j = round4(conceptJaccard(x.concepts, y.concepts));
+      const ly = y.words.length;
+      const lengths = lx === 0 || ly === 0 ? 0 : round4(Math.min(lx, ly) / Math.max(lx, ly));
+      const s = round4(JACCARD_WEIGHT * j + (1 - JACCARD_WEIGHT) * lengths);
+      if (s > bound) bound = s;
+      if (j > jaccard) jaccard = j;
+    }
+  }
+  return { bound, jaccard };
 }
 
 /** The best similarity over all pairs of texts of two endpoints. */
