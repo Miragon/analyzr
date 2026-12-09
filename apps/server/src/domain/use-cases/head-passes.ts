@@ -51,8 +51,11 @@ class PassNotReady extends Error {
  * {@link PassLookup}: a pass computed for an earlier attempt of this call,
  * or one the cache keeps; else the transaction ends, the pass is computed
  * outside it and `body` runs again, at most {@link PASS_ATTEMPTS} times, the
- * last one with `server-busy` for a pass still not at hand. `body` must be
- * safe to run again (a transaction it ran in was rolled back).
+ * last one with `server-busy` for a pass still not at hand. Every pass it
+ * computes waits until the request's one deadline at most (the HTTP layer's
+ * `candidateWait`, blind review 14), so the attempts together wait no longer
+ * than one. `body` must be safe to run again (a transaction it ran in was
+ * rolled back).
  */
 export async function withPasses<T>(
   deps: UseCaseDeps,

@@ -13,6 +13,7 @@ import { localRequestGuard } from './auth/local-guard.ts';
 import { publicRequestGuard } from './auth/public-guard.ts';
 import { ownerKeyVerifier } from './auth/owner-key.ts';
 import { createSessionCodec, type SessionCodec } from './auth/session.ts';
+import { CANDIDATE_WAIT_MS, candidateWait } from './candidate-passes.ts';
 import type { Config } from './config.ts';
 import type { Database } from './db/client.ts';
 import { createStore } from './db/store.ts';
@@ -59,6 +60,11 @@ export interface AppDeps {
    * to `PARSE_LIMITS.requestBudgetMs`.
    */
   parseBudgetMs?: number;
+  /**
+   * How long one request waits for candidate passes in all, in ms
+   * (`candidateWait`); defaults to `CANDIDATE_WAIT_MS`.
+   */
+  candidateWaitMs?: number;
   clock?: Clock;
   /** Wake-ups of the pending long-poll; defaults to the database's LISTEN connection. */
   notifier?: Notifier;
@@ -124,6 +130,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
 
   const demo = deps.config.demo ?? null;
   app.use('*', parseBudget(deps.parseBudgetMs ?? PARSE_LIMITS.requestBudgetMs));
+  app.use('*', candidateWait(deps.candidateWaitMs ?? CANDIDATE_WAIT_MS));
   app.use('*', securityHeaders(demo ? { hsts: demo.publicOrigins.every(isHttps) } : {}));
   if (demo) {
     app.use('*', publicRequestGuard(demo.publicOrigins));

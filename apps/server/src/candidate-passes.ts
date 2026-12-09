@@ -15,9 +15,11 @@
  * most {@link CandidatePassOptions.concurrency} compute at once (the
  * worker pool's size), at most {@link CandidatePassOptions.maxQueued} wait,
  * and a version beyond them is answered `server-busy` at once. A reader
- * waits at most {@link CandidatePassOptions.waitMs} from its request, its
- * queue time included, and then reads without candidates (`server-busy`);
- * the pass goes on and is kept for the next read. Projects with the same landscape
+ * waits at most {@link CandidatePassOptions.waitMs}, and never past its
+ * request's deadline ({@link candidateWait}: one deadline for every pass a
+ * request asks for, its retries included, blind review 14), its queue time
+ * included, and then reads without candidates (`server-busy`); the pass
+ * goes on and is kept for the next read. Projects with the same landscape
  * version share its pass: a queued pass is dropped only once every project
  * that asked for it has asked for a newer head (blind review 14), and a
  * head's facts are read only when its pass starts, from the first of its
@@ -25,7 +27,10 @@
  * all moved meanwhile is not computed), so the queue holds no facts. Pure
  * infrastructure: the domain gets it through `AnalysisPort.candidatePass`.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { ProjectFacts } from '@analyzr/contracts';
+import type { MiddlewareHandler } from 'hono';
 
 import type { CandidatePassOutcome, PassRequest } from './domain/ports.ts';
 import type { DecodedPass } from './parse/candidate-codec.ts';
@@ -48,12 +53,36 @@ export const CANDIDATE_CACHE_BYTES = 128 * 1024 * 1024;
 export const CANDIDATE_QUEUE = 4;
 
 /**
- * How long a read waits for its pass at most, from its request, its queue
- * time included (blind review 12): then it reads without candidates
- * (`server-busy`) and the pass goes on for the next read. The costliest pass
- * one import holds takes 27 s of CPU time; a corpus landscape's, milliseconds.
+ * How long a request waits for candidate passes at most, from its start, its
+ * queue time and every pass it asks for included (blind review 12; one
+ * deadline per request since blind review 14, {@link candidateWait}): then
+ * it reads without candidates (`server-busy`) and the pass goes on for the
+ * next read. The costliest pass one import holds takes 27 s of CPU time; a
+ * corpus landscape's, milliseconds.
  */
 export const CANDIDATE_WAIT_MS = 30_000;
+
+const deadlines = new AsyncLocalStorage<number>();
+
+/**
+ * Runs `fn` with a deadline for every candidate pass it waits for, in ms of
+ * `Date.now()` (blind review 14): a request's reads, its transactions that
+ * run again for a pass, a claim's second try and an amendment's cost after
+ * its transaction all end by it.
+ */
+export function withCandidateDeadline<T>(deadline: number, fn: () => T): T {
+  return deadlines.run(deadline, fn);
+}
+
+/**
+ * Gives every request one deadline `waitMs` after its start for all the
+ * candidate passes it waits for ({@link withCandidateDeadline}), so a request
+ * whose head moves while it waits, or that waits for a pass in a transaction
+ * and another after it, still answers within `waitMs` of waiting.
+ */
+export function candidateWait(waitMs: number): MiddlewareHandler {
+  return (_c, next) => withCandidateDeadline(Date.now() + waitMs, next);
+}
 
 /** What computing a pass gives: the decoded pass, or why there is none. */
 export type ComputedPass =
@@ -66,7 +95,11 @@ export interface CandidatePassOptions {
   concurrency?: number;
   /** Passes waiting at most ({@link CANDIDATE_QUEUE}). */
   maxQueued?: number;
-  /** The longest a read waits for its pass, in ms ({@link CANDIDATE_WAIT_MS}). */
+  /**
+   * The longest a read waits for its pass, in ms ({@link CANDIDATE_WAIT_MS});
+   * finite, it also ends at the request's deadline ({@link candidateWait}).
+   * Infinite (the in-process port): no limit at all.
+   */
   waitMs?: number;
 }
 
@@ -156,7 +189,8 @@ export class CandidatePasses {
    * computing or queued for it, or a new one if the queue has room;
    * `server-busy` where it has none, where a newer head of the project was
    * asked for and no pass of its version is under way, or once the reader
-   * waited {@link CandidatePassOptions.waitMs}.
+   * waited {@link CandidatePassOptions.waitMs} or reached its request's
+   * deadline.
    */
   get(request: PassRequest): Promise<CandidatePassOutcome> {
     const { version, head } = request;
@@ -246,12 +280,18 @@ export class CandidatePasses {
     flight.settle(BUSY);
   }
 
-  /** The flight's outcome, or `server-busy` once the reader waited {@link waitMs}. */
+  /**
+   * The flight's outcome, or `server-busy` once the reader waited
+   * {@link waitMs} or reached its request's deadline ({@link candidateWait}).
+   */
   private waitFor(flight: Flight): Promise<CandidatePassOutcome> {
     if (!Number.isFinite(this.waitMs)) return flight.done;
+    const deadline = deadlines.getStore();
+    const ms = deadline === undefined ? this.waitMs : Math.min(this.waitMs, deadline - Date.now());
+    if (ms <= 0) return Promise.resolve(BUSY);
     let timer: NodeJS.Timeout | undefined;
     const limit = new Promise<CandidatePassOutcome>((resolve) => {
-      timer = setTimeout(() => resolve(BUSY), this.waitMs);
+      timer = setTimeout(() => resolve(BUSY), ms);
       timer.unref();
     });
     return Promise.race([flight.done, limit]).finally(() => clearTimeout(timer));

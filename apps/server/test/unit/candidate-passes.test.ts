@@ -11,10 +11,15 @@ import { libraryAnalysis, workerPasses } from '../../src/analysis.ts';
 import {
   CANDIDATE_WAIT_MS,
   CandidatePasses,
+  withCandidateDeadline,
   type CandidatePassOptions,
   type ComputedPass,
 } from '../../src/candidate-passes.ts';
-import { headLandscapeVersion, landscapeVersion } from '../../src/domain/ports.ts';
+import {
+  headLandscapeVersion,
+  landscapeVersion,
+  type CandidatePassOutcome,
+} from '../../src/domain/ports.ts';
 import { DecodedPass, encodePass } from '../../src/parse/candidate-codec.ts';
 import { ParsePool, candidateLimitMessage } from '../../src/parse/pool.ts';
 import { corpusFiles } from '../support/corpus.ts';
@@ -272,7 +277,7 @@ async function settledYet<T>(promise: Promise<T>): Promise<T | 'pending'> {
   return Promise.race([promise, Promise.resolve().then(() => 'pending' as const)]);
 }
 
-describe('passes projects share (blind review 14)', () => {
+describe('passes projects share and a request’s deadline (blind review 14)', () => {
   const p1 = 'prj_01J0000000000000000000000A' as ProjectId;
   const p2 = 'prj_01J0000000000000000000000B' as ProjectId;
 
@@ -334,6 +339,34 @@ describe('passes projects share (blind review 14)', () => {
     await vi.waitFor(() => expect(calls).toEqual(['x', 'p1']));
     pending.get('p1')?.(sized(10));
     expect((await back).ok).toBe(true);
+  });
+
+  it('ends every wait of one request at its deadline, however many passes it asks for', async () => {
+    const { passes, facts } = stubbed(1000, { waitMs: CANDIDATE_WAIT_MS });
+    vi.useFakeTimers();
+    try {
+      await withCandidateDeadline(Date.now() + 1000, async () => {
+        const a = passes.get({ facts: facts('a'), version: 'v-a' });
+        vi.advanceTimersByTime(600);
+        expect(await settledYet(a)).toBe('pending');
+        // The rest of the request's 1,000 ms, not the reader's whole limit.
+        vi.advanceTimersByTime(400);
+        expect(await a).toEqual(BUSY);
+        // A second pass of the same request (its head moved, or a write's cost after its
+        // transaction): the deadline has passed, so it waits no more.
+        const b: Promise<CandidatePassOutcome> = passes.get({ facts: facts('b'), version: 'v-b' });
+        expect(await settledYet(b)).toEqual(BUSY);
+      });
+      // Another request has a deadline of its own.
+      const c = withCandidateDeadline(Date.now() + 1000, () =>
+        passes.get({ facts: facts('b'), version: 'v-b' }),
+      );
+      expect(await settledYet(c)).toBe('pending');
+      vi.advanceTimersByTime(1000);
+      expect(await c).toEqual(BUSY);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

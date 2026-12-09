@@ -3,7 +3,8 @@
  * whose head moved before it started is computed from no other head's facts,
  * so a revert to that head reads its own pass; projects with the same
  * landscape version share one pass, which a newer head of one of them does
- * not take from the other.
+ * not take from the other; and a request waits for candidate passes until
+ * its own deadline, not its reader's limit.
  */
 import type { ProjectSummary } from '@analyzr/contracts';
 import { candidatePass } from '@analyzr/relations';
@@ -37,7 +38,7 @@ function side(kind: 'msg_throw' | 'msg_catch', word: string): FakeModelSpec {
  * `release()`, so the passes asked for meanwhile wait in the queue; every
  * computed pass's models are noted, and every request.
  */
-async function heldApp(options: CandidatePassOptions) {
+async function heldApp(options: CandidatePassOptions, app: { candidateWaitMs?: number } = {}) {
   const database = await createTestDatabase();
   const computed: string[][] = [];
   const requests: PassRequest[] = [];
@@ -56,7 +57,7 @@ async function heldApp(options: CandidatePassOptions) {
     },
     cachedCandidatePass: (version) => passes.peek(version),
   };
-  const t = startTestApp(database, { analysis });
+  const t = startTestApp(database, { analysis, ...app });
   const blocked = passes.get({ version: 'empty', facts: { models: [] } });
   return {
     database,
@@ -162,4 +163,24 @@ describe('projects with the same landscape version (blind review 14)', () => {
     expect((await newer).candidates).toEqual({ state: 'complete', partnersPerEndpoint: 100 });
     await first;
   }, 60_000);
+});
+
+describe('a request’s wait for candidate passes (blind review 14)', () => {
+  let database: TestDatabase;
+  afterAll(() => database.drop());
+
+  it('ends at the request’s deadline, not at its reader’s limit', async () => {
+    // Each reader may wait a minute; the request, 300 ms.
+    const h = await heldApp({ waitMs: 60_000 }, { candidateWaitMs: 300 });
+    database = h.database;
+    await h.t.createProject('late');
+    expect(
+      (await h.t.putModel('late', 'a/sender', fakeBpmn(side('msg_throw', 'Auftrag')))).status,
+    ).toBe(201);
+    expect((await summary(h.t, 'late')).candidates).toEqual({
+      state: 'unavailable',
+      reason: 'server-busy',
+    });
+    await h.release();
+  }, 20_000);
 });
