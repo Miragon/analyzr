@@ -61,6 +61,8 @@ export function startTestApp(
     expectedProcedure?: () => DeclaredProcedure;
     parseBudgetMs?: number;
     candidateWaitMs?: number;
+    /** The requests one caller may have in flight on the parse-heavy routes (owner decision 39). */
+    callerLimit?: number;
   } = {},
 ): TestApp {
   const analysis = options.analysis ?? fakeAnalysis();
@@ -74,6 +76,7 @@ export function startTestApp(
     ...(options.expectedProcedure ? { expectedProcedure: options.expectedProcedure } : {}),
     ...(options.parseBudgetMs === undefined ? {} : { parseBudgetMs: options.parseBudgetMs }),
     ...(options.candidateWaitMs === undefined ? {} : { candidateWaitMs: options.candidateWaitMs }),
+    ...(options.callerLimit === undefined ? {} : { callerLimit: options.callerLimit }),
   });
   const ownerCookie = `${SESSION_COOKIE}=${analyzr.sessions.issue('analyzr-web')}`;
   const request = async (path: string, init?: RequestInit) =>
