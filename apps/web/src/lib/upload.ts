@@ -1,5 +1,6 @@
 import type {
   AmendmentCounts,
+  CandidatePassState,
   ExtractWarning,
   ImportFileOutcome,
   ImportImpact,
@@ -672,13 +673,15 @@ export function skippedText(skipped: readonly SkippedFile[]): { text: string; mo
  * stage `waiting_for_agent`) and the chain's placement task when it is
  * queued, then the pairs those relations tasks will judge
  * (`ProjectSummary.pairsToJudge`, M6 S2b follow-up step 3b) as „ · etwa
- * 7.300 mögliche Relationen“ (`pairsToJudgeText`; nothing for 0); `null`
- * when nothing waits.
+ * 7.300 mögliche Relationen“ (`pairsToJudgeText`; nothing for 0), with the
+ * candidate pass's note when it is not complete (`ProjectSummary.candidates`,
+ * owner decision 36: „ · Kandidaten begrenzt“); `null` when nothing waits.
  */
 export function waitingText(
   waitingModels: number,
   placementQueued: boolean,
   pairs = 0,
+  candidates?: CandidatePassState,
 ): string | null {
   if (waitingModels === 0 && !placementQueued) return null;
   if (waitingModels === 0) return 'Die Platzierungen warten auf den Agenten';
@@ -688,7 +691,7 @@ export function waitingText(
     : waitingModels === 1
       ? '1 Modell wartet auf den Agenten'
       : `${models} warten auf den Agenten`;
-  const size = pairsToJudgeText(pairs);
+  const size = pairsToJudgeText(pairs, candidates);
   return size ? `${what} · ${size}` : what;
 }
 
