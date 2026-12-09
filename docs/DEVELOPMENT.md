@@ -11160,16 +11160,107 @@ compose:
    findings, are the findings per endpoint or call (`dangling-throw`, `unmatched-catch`,
    `unresolved-call`) the owner's „So lassen“ leaves.
 
+**Blind review 14** (2026-12-09; the branch rebased onto `main` at `a5c44d3`, PR #43, decision
+38, whose code merged cleanly: only HANDOFF's decision list and §7 conflicted, kept in order 35 to
+38; the client, the MCP snapshot and the plugin bundle regenerated, `RELEASES['0.1.10']` now
+`0b4134d50b37e9b5d0788dc5a8de80c4a0aaeca0b83a71de09f29ba52dfbba27`, plugin and migration numbers
+unchanged). The review's findings and the
+owner's two answers, each fixed with a test that fails without it:
+
+1. **„Server wartet, versucht neu“** (the owner's answer to the review's main finding: three agents
+   claiming one task at once over two projects got the first project's task twice, as an empty
+   claim with `deferred` the third, since a claim left a task whose pass was not at hand queued and
+   the released procedures end a run on an empty claim). A claim that took fewer than `max` items
+   and has projects in `deferred` now computes those projects' passes after its transaction, at
+   most `max` of them, outside any transaction and within the request's deadline (item 6), and then
+   claims once more for the room left; `deferred` names only the projects whose pass is still
+   missing. The released procedures need nothing new: a claim that can wait for a pass hands out its
+   task (`claim-deferred.test.ts`, "gives each of three agents claiming one task at once a task").
+2. **`deferred` with the claim's own filter.** `deferred` counted a project's claimable tasks
+   without the claim's `modelKey`, so a claim for one model named projects whose tasks it could not
+   take; `tasks.countClaimableFor` counts with the claim's filter (`claimableWhere`).
+3. **A claim's relations count into its 500 pairs, first.** The bound cut only candidates, so a
+   claim with 500 candidates within the bound named its assigned relations (proposed or held, the
+   ones an agent judges) beside them: in a model of 30 names × 5 (750 pairs) 500 candidates, 1,000
+   `compatible` and 750 relations to judge, the summary's 750 pairs to judge against the claim's
+   1,250 and `uncovered` 750. Now `claimPairItems` (`@analyzr/relations`) puts a model's assigned
+   relations first (by the rank of their candidate, then those without one by type, `from` and
+   `to`), then the other candidates, and `claimPairQuota` shares the 500 pairs and 400 KB over the
+   relations first, then the rest; a relation past the bound is not assigned, not listed in the
+   claim input unless it is listed for another reason, and no pair to judge. The claim, the summary,
+   the dry runs, an amendment's cost, a submission's `uncovered`, `bounds.pairsOmitted`,
+   `claim-bound` and `eval:descriptive`'s claim estimate read the same pairs (`claimPairs` with the
+   relations; the estimate's `ASSIGNED`); the 30 × 5 model now gives 500 assigned, 500 listed,
+   `pairsOmitted` 250, `claim-bound` „500 von 750 möglichen Paaren“, dry run and `uncovered` 500
+   (`claim-relations-bound.test.ts`). A submission takes at most 200 relation items
+   (`MAX_SUBMISSION_RELATIONS`, unchanged) beside 500 no-links, so of a claim's 500 pairs at most
+   200 can be proposed or confirmed in its one submission; the rest an agent can answer only as
+   no-links, else they stay `uncovered`. This was so before (the claim's candidates alone reached
+   500) and stays as it is for now.
+4. **Two surviving mutants killed.** `headFacts` without its check of the landscape version (N5)
+   and `drop` leaving the flight in `flights` (N16) now fail a test each
+   (`candidate-pass-heads.test.ts`, `candidate-passes.test.ts` "computes a version it dropped once
+   a head asks for it again").
+5. **A pass projects share.** Two projects whose heads are the same landscape version share one
+   flight; the first project's next write dropped it, so the second project's reads answered
+   `server-busy` though its pass was computing. A flight now keeps each project's head and is
+   dropped only once every project moved on; its facts come from the first request whose head is
+   still that version.
+6. **One deadline per request.** A transaction whose pass is not at hand runs again up to four
+   times, and each run waited up to 30 s (`CANDIDATE_WAIT_MS`), so a request could wait two
+   minutes; the claim's waits added to that. A middleware (`candidateWait`) now sets one deadline
+   per request, 30 s from its start, that every wait of the request shares
+   (`withCandidateDeadline`, an `AsyncLocalStorage`).
+7. **„Zurückhalten, Schreiben ablehnen“** (the owner's answer for reads without candidates):
+   without the head's candidates every process looked unconnected, so the open questions raised an
+   `isolated-process` for each (20 → 23 in `nordwind-handel` while the server was busy), and a
+   note or an action on one was written. Now, while the candidates are `unavailable` (`server-busy`
+   or `too-complex`), the open questions raise no `isolated-process`; the list's pages carry
+   `candidatesUnavailable`, the export the header `Analyzr-Candidates-Unavailable` and a German note
+   below its date (Markdown), and the web's „Offene Fragen“ says why those questions are missing.
+   The writes that rest on the open questions answer 503 `server-busy` and write nothing while the
+   server is too busy for the head's pass: a note, the answer sheet and its dry run, an action, a
+   withdrawal of an answer, an amendment and its dry run (`withPasses` with `busy: 'refuse'`); with
+   `too-complex` they go through, as before. The web says the 503 in German. `GET …/findings` and
+   `GET …/landscape` (and `get_landscape`) carry `claimBoundUnavailable` when the server was too
+   busy to compute `claim-bound`, and the web's „Befunde“ says so.
+8. **No degraded answer kept.** The landscape's ETag (`"s<seq>"`) kept an answer without
+   `claim-bound` until the next event (a later `If-None-Match` got 304). An answer read without the
+   head's candidates for `server-busy` now has no ETag and `Cache-Control: no-store` (the
+   landscape), or `no-store` (the findings, the summary, the open questions' list); the amendable
+   view (`GET …/amendable`) is always `private, no-store`, its ETag being the head revision's for
+   `If-Match` and never answered with a 304 (`candidates-busy.test.ts`).
+
+The review's probes (temporary tests over the corpus and generated BPMN, and its mutants, run on
+the final head and removed again): in `nordwind-handel` the open questions while the server is busy
+are the 20 of the ready pass (before 23, three phantom `isolated-process`, a note on one answered
+201); the landscape read while busy has no ETag and is read in full (200) once the pass is ready
+(before 304); three agents claiming one task at once over two projects each get a task (before the
+third got `deferred`); a claim for a model without a claimable task names no project in `deferred`
+(before the project, three times and for an unknown model), and a project sharing a pass with
+another keeps waiting for it (`pending`, before `server-busy`); in the 30 × 5 model of `lexical`
+candidates the claim names 500 relations (before 750), `pairsOmitted` 250 and `claim-bound` „500
+von 750“ as before, an empty submission's `uncovered` 500 (before 750) and the summary 660 pairs to
+judge (before 750; the union of both models' claims, the receiving model's claim naming pairs the
+sending one's leaves out); with `key` relations the claim names 500 relations and `uncovered` is 500
+(before 750 each); the claims of `_sample` and `nordwind-handel` byte for byte as on `main`.
+Of the review's 30 mutants, re-expressed where the code moved, 29 now fail a test, N5 and N16
+among them; the one left, the pair quota's queues sorted by ref (N11), is equivalent, since every
+round sorts its turns by rank.
+
 Still open (HANDOFF §7 and §8): a claim's own facts and
 findings are not bounded (76.5 MB at most within the file limits, while MCP clients cut answers at
 500,000 characters; the owner's „So lassen“ of 2026-12-09 leaves them until a real model comes near,
 the largest corpus claim being 82 KB); the main thread still does the landscape's other work (on
 five files at the element limit 12 s of CPU for a cold summary and for any PUT, the event loop
 stalling up to 6.3 s; ten cold summaries of files at the element limit at once 25.5 s, a cold pass's
-head facts read twice); `GET …/landscape` and `GET …/findings` compute the claims' pairs per read,
-list no `claim-bound` while the pass is not ready within 30 s or the queue is full, and may keep
-that answer under their ETag until the next event; a dry run's `findingsAdded` and
-`findingsResolved` do not predict a `claim-bound`;
+head facts read twice); `GET …/landscape` and `GET …/findings` compute the claims' pairs per read
+and list no `claim-bound` while the pass is not ready within 30 s or the queue is full (saying so
+with `claimBoundUnavailable`, kept by no cache); a dry run's `findingsAdded` and
+`findingsResolved` do not predict a `claim-bound`; import dry runs need only `read` and their passes
+are never dropped as superseded, so four parallel dry runs of one reader fill the candidate queue
+(the per-caller limit of the planned „Anfragegrenzen“ is to bound this, HANDOFF §7); a submission
+answers at most 200 pairs of a claim's 500 as relations (blind review 14, item 3);
 `eval:descriptive`'s claim estimate does not apply the `compatible` bound (no corpus model comes
 near it); the assessor and the candidate tier differ beyond the text bounds (second review, item 6);
 the numbers of the bounds are the implementing agent's (HANDOFF §4 decision 36 (g) to (m)). What a
@@ -11178,10 +11269,14 @@ needs a new version): a claim names at most 500 pairs to judge and only as many 
 KB, each element's best first, `bounds.pairsOmitted` counts the rest and the claim's `findings` hold
 the model's `claim-bound` (100 refs listed, `refCount` all); agents judge only the listed candidates
 and relations, do not search for or propose the pairs left out (they are never `uncovered`), and say
-in their report that pairs were left out for a human; one submission can answer every pair of a
-claim; `bounds.candidates` `bounded` means the candidates were ranked against fewer partners than
+in their report that pairs were left out for a human; the claim's relations come first in the 500
+pairs, and one submission proposes or confirms at most 200 of them, the rest answered as no-links
+or left `uncovered`; `bounds.candidates` `bounded` means the candidates were ranked against fewer partners than
 compatible, `unavailable` (`too-complex`) that there are none for this landscape (the relations'
 pairs only), and `bounds.compatibleOmitted` that the search space was cut; a claim with `deferred`
-(and fewer items than asked for) means the candidates of those projects are being computed: their
-tasks stay queued with their attempts untouched, so claim again in a minute rather than ending the
-run, and a claim with neither items nor `deferred` means there is nothing to do.
+(and fewer items than asked for) means the server waited for the candidates of those projects and
+claimed once more within 30 s, and they are still being computed: their tasks stay queued with
+their attempts untouched, so claim again in a minute rather than ending the run, and a claim with
+neither items nor `deferred` means there is nothing to do; a write that answers 503 `server-busy`
+(a note, an action or an amendment while the candidates are missing) wrote nothing and can be sent
+again in a few seconds.
