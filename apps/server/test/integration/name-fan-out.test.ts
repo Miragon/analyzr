@@ -25,11 +25,14 @@
  * - an answer about one model lists that model's refs first (third review
  *   of 2026-12-08): next to a model with 300 throws and 300 catches of one
  *   name, a model with one throw of it finds its end in the finding its
- *   PUT's and its import's dry run add, in `GET …/findings?modelKey=` and in
- *   the finding its deletion resolves, and never in the one resolved by its
- *   arrival; the first 100 of the 601 ends in order are all the other
- *   model's. `GET …/findings?modelKey=` of the model with 600 ends lists all
- *   600 (owner decision of 2026-12-09: the model view marks each);
+ *   PUT's and its import's dry run add (an import of two such files both
+ *   ends), in `GET …/findings?modelKey=` and in the finding its deletion
+ *   resolves, and never in the one resolved by its arrival; the first 100 of
+ *   the 601 ends in order are all the other model's. `GET
+ *   …/findings?modelKey=` of the model with 600 ends lists all 600 (owner
+ *   decision of 2026-12-09: the model view marks each), and a model whose
+ *   key is a prefix of that model's (`h/host` of `h/hostile`) has none of
+ *   its findings;
  * - at the overall bound („Größte Namen zuerst“, 2026-12-08), 100 names of
  *   100 pairs (exactly 10,000) and one model with one pair of a new name:
  *   only the first of the largest names gives way, its 100 undecided
@@ -292,6 +295,27 @@ describe('a model with one end of a name that another model has 600 of', () => {
     });
     expect(imported.impact?.findingsAdded.items.map(shape)).toEqual([ownFirst(601)]);
     expect(imported.impact?.findingsResolved.items.map(shape)).toEqual([othersOnly(600)]);
+
+    // An import of two such files lists the ends of both first, each after the 600 in order.
+    const two = new FormData();
+    two.append('files', new Blob([victim]), `${VICTIM}.bpmn`);
+    two.append(
+      'files',
+      new Blob([single('Process_Zweit', events('intermediateThrowEvent', 'W', 1))]),
+      'z/zweit.bpmn',
+    );
+    const both = await json<ImportResult>(`/api/v1/projects/${P}/imports?dryRun=true`, {
+      method: 'POST',
+      body: two,
+    });
+    expect(both.impact?.findingsAdded.items.map(shape)).toEqual([
+      {
+        kind: 'name-fan-out',
+        refs: [OWN, 'z/zweit#W_0', ...hostileFirst.slice(0, MAX_FINDING_REFS - 2)],
+        refCount: 602,
+      },
+    ]);
+    expect(both.impact?.findingsResolved.items.map(shape)).toEqual([othersOnly(600)]);
   });
 
   it('lists its end first in its findings, and its deletion resolves the finding with it', async () => {
@@ -315,9 +339,14 @@ describe('a model with one end of a name that another model has 600 of', () => {
     expect(hostile.items.map(shape)).toEqual([
       { kind: 'name-fan-out', refs: hostileAll, refCount: 601 },
     ]);
-    // Only findings with a ref in the model.
+    // Only findings with a ref in the model, also for a key that is a prefix of another.
     expect(
       (await json<FindingList>(`/api/v1/projects/${P}/findings?modelKey=a%2Fnone`)).items,
+    ).toEqual([]);
+    const host = await t.putModel(P, 'h/host', single('Process_Host', '    <bpmn:task id="T" />'));
+    expect(host.status, (await host.clone().text()).slice(0, 400)).toBe(201);
+    expect(
+      (await json<FindingList>(`/api/v1/projects/${P}/findings?modelKey=h%2Fhost`)).items,
     ).toEqual([]);
 
     const models = await json<ModelPage>(`/api/v1/projects/${P}/models`);

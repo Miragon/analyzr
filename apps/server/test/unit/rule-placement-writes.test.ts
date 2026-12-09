@@ -19,8 +19,11 @@
  * 2026-12-08) likewise writes what `refreshPlacement` wrote for each
  * placement one statement each, in natural key order whatever order the
  * store reads them in: a process gone, a step's fingerprint changed, a step
- * removed, obsolete placements whose ends change without an event, and a
- * refresh that changes nothing.
+ * removed, obsolete placements whose ends change without an event, a
+ * refresh that changes nothing, and (targeted check of 2026-12-09) a step
+ * whose id comes before another's while its process comes after, and a step
+ * in a new generation whose old generation keeps a human's placement, both
+ * generations changing in one refresh.
  */
 import type { PrincipalId, ProjectId, ValueChainId } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
@@ -36,6 +39,7 @@ import {
   type PlacementEndpoints,
 } from '../../src/domain/value-chain/placement-state.ts';
 import {
+  acceptManualPlacement,
   applyPlacementProposal,
   recordPlacementDecision,
   withdrawPlacementStance,
@@ -458,6 +462,69 @@ describe('S1’s refresh of a chain’s placements in multi-row writes', () => {
       's2 b/rechnung#P',
       's3 c/versand#P',
       's4 d/lager#P',
+    ]);
+
+    // A human places e/einkauf#P on s1 by hand (no rule stance on it). A chain save adds s0
+    // (its process z/zoll#P comes after every other in order, the step first) and moves s1 to
+    // generation 2, where the rule tier proposes its processes again. The refresh then
+    // finds s1's step changed again and z/zoll#P changed: the manual placement on s1's first
+    // generation turns missing (an obsolete one there too, without an event), those on its
+    // second and s0's turn changed, in natural key order (element id, then generation, then
+    // process).
+    const extra: [string, string][] = [
+      ['e/einkauf#P', 'Einkauf'],
+      ['z/zoll#P', 'Zoll'],
+    ];
+    const base: MemoryHead = { ...moved, processes: [...moved.processes, ...extra] };
+    const regenerated: MemoryHead = {
+      ...base,
+      steps: [['s0', 'Zoll'], ...base.steps],
+      generations: new Map([['s1', 2]]),
+    };
+    for (const m of [batched, reference]) {
+      await acceptManualPlacement(
+        m.tx,
+        PROJECT,
+        human,
+        CHAIN,
+        m.state(base).endpoints,
+        {
+          elementId: 's1',
+          generation: 1,
+          processRef: 'e/einkauf#P',
+          rationale: 'Gehört dazu',
+          confidence: null,
+        },
+        null,
+      );
+      await recomputeRulePlacements(m.tx, m.state(regenerated), RULES);
+    }
+    expect(batched.placement('s1', 'e/einkauf#P').endpointState).toBe('ok');
+    expect(batched.placement('s1', 'a/auftrag#P1', 2).status).toBe('proposed');
+    from = batched.events.length;
+    const after: MemoryHead = {
+      ...regenerated,
+      fingerprints: new Map([
+        ...(moved.fingerprints ?? []),
+        ['s1', 'fp-s1-gen2'],
+        ['z/zoll#P', 'fp-zoll-neu'],
+      ]),
+    };
+    expect(await both(after)).toEqual({ written: 5, endpointChanges: 4 });
+    expect(
+      batched.events
+        .slice(from)
+        .filter((e) => e.type === 'placement.endpoint_changed')
+        .map(
+          (e) =>
+            `${String(e.payload['elementId'])}/${String(e.payload['generation'])} ` +
+            `${String(e.payload['process'])} ${String(e.payload['endpointState'])}`,
+        ),
+    ).toEqual([
+      's0/1 z/zoll#P changed',
+      's1/1 e/einkauf#P missing',
+      's1/2 a/auftrag#P1 changed',
+      's1/2 a/auftrag#P2 changed',
     ]);
   });
 });

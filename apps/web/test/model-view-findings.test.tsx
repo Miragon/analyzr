@@ -4,13 +4,14 @@
  * another model's 600 ends and this model's one end lists only the other
  * model's. The view asks for its own findings (`GET …/findings?modelKey=`),
  * which list the model's refs first, and marks the selected element as a
- * finding, not as a mere selection. A failing request for them is a load
- * error, not a view without findings (targeted check of 2026-12-09).
+ * finding, not as a mere selection; an element of the model whose id only
+ * another model's end has stays a selection. A failing request for them is
+ * a load error, not a view without findings (targeted check of 2026-12-09).
  */
 import type { Finding, Landscape, Model, Project } from '@analyzr/client';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/app';
@@ -100,7 +101,16 @@ function setup({
       processes: [],
       facts:
         m.key === 'z/victim'
-          ? [fact({ modelKey: 'z/victim', elementId: 'V', kind: 'msg_throw', label: 'Bestellung' })]
+          ? [
+              fact({
+                modelKey: 'z/victim',
+                elementId: 'V',
+                kind: 'msg_throw',
+                label: 'Bestellung',
+              }),
+              // An element whose id an end of the other model has too.
+              fact({ modelKey: 'z/victim', elementId: 'E000', kind: 'task', label: 'Prüfen' }),
+            ]
           : [],
       messageFlows: [],
     });
@@ -111,7 +121,7 @@ function setup({
     history: createMemoryHistory({ initialEntries: ['/projects/demo/models/z/victim?element=V'] }),
   });
   render(<App queryClient={queryClient} router={router} />);
-  return { calls };
+  return { calls, router };
 }
 
 describe('the model view marks its own ends of a capped finding', () => {
@@ -121,6 +131,17 @@ describe('the model view marks its own ends of a capped finding', () => {
     await waitFor(() => expect(canvas.dataset['highlights']).toBe('Befund:V'));
     const asked = calls.filter((c) => c.path === '/api/v1/projects/demo/findings');
     expect(asked.map((c) => new URLSearchParams(c.search).get('modelKey'))).toEqual(['z/victim']);
+  }, 30_000);
+
+  it('marks an element whose id only an end of another model has as a selection', async () => {
+    // The answer lists h/hostile#E000; z/victim's own E000 is no end of the finding. The
+    // findings are there once V shows „Befund“ (before, every selection shows „Auswahl“).
+    const { router } = setup();
+    const canvas = await screen.findByTestId('canvas', {}, { timeout: 10_000 });
+    await waitFor(() => expect(canvas.dataset['highlights']).toBe('Befund:V'));
+    act(() => router.history.push('/projects/demo/models/z/victim?element=E000'));
+    await waitFor(() => expect(canvas.dataset['highlights']).toMatch(/:E000$/));
+    expect(canvas.dataset['highlights']).toBe('Auswahl:E000');
   }, 30_000);
 
   it('shows a failing request for the findings as a load error, not as no findings', async () => {

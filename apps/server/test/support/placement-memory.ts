@@ -39,6 +39,8 @@ export interface MemoryHead {
   processes: readonly (readonly [string, string])[];
   /** Fingerprints other than `fp-<id>` for steps and `fp-<ref>` for processes. */
   fingerprints?: ReadonlyMap<string, string>;
+  /** Live step generations other than 1, by element id (a step removed and added again). */
+  generations?: ReadonlyMap<string, number>;
 }
 
 export interface PlacementMemory {
@@ -50,9 +52,9 @@ export interface PlacementMemory {
   statements: string[];
   /** The assertions of one placement, in seq order. */
   history(id: PlacementId): StoredPlacementAssertion[];
-  /** The placement of a step (generation 1) and a process. */
-  placement(elementId: string, processRef: string): PlacementRecord;
-  /** The chain state of a head over these placements (every step in generation 1). */
+  /** The placement of a step (generation 1 unless given) and a process. */
+  placement(elementId: string, processRef: string, generation?: number): PlacementRecord;
+  /** The chain state of a head over these placements (every step in generation 1 unless given). */
   state(head: MemoryHead): ChainState;
 }
 
@@ -98,6 +100,21 @@ export function placementMemory(): PlacementMemory {
     },
     placements: {
       forChain: () => Promise.resolve([...placements.values()]),
+      findByNaturalKey: (
+        _p: unknown,
+        _chain: unknown,
+        elementId: string,
+        generation: number,
+        processRef: string,
+      ) =>
+        Promise.resolve(
+          [...placements.values()].find(
+            (p) =>
+              p.elementId === elementId &&
+              p.generation === generation &&
+              p.processRef === processRef,
+          ) ?? null,
+        ),
       insert: (p: Omit<PlacementRecord, 'createdAt' | 'updatedAt'>) => {
         statements.push('placements.insert');
         return Promise.resolve(insert(p));
@@ -151,16 +168,22 @@ export function placementMemory(): PlacementMemory {
       bySeq()
         .filter((a) => a.placementId === id)
         .map(stored),
-    placement(elementId, processRef) {
+    placement(elementId, processRef, generation = 1) {
       const found = [...placements.values()].find(
-        (p) => p.elementId === elementId && p.generation === 1 && p.processRef === processRef,
+        (p) =>
+          p.elementId === elementId && p.generation === generation && p.processRef === processRef,
       );
-      if (!found) throw new Error(`no placement ${elementId} ${processRef}`);
+      if (!found) throw new Error(`no placement ${elementId}/${generation} ${processRef}`);
       return found;
     },
-    state({ steps, processes, fingerprints = new Map<string, string>() }) {
+    state({
+      steps,
+      processes,
+      fingerprints = new Map<string, string>(),
+      generations = new Map<string, number>(),
+    }) {
       const known = new Set(processes.map(([ref]) => ref));
-      const live = new Map(steps.map(([id]) => [id, 1]));
+      const live = new Map(steps.map(([id]) => [id, generations.get(id) ?? 1]));
       return {
         chain: { id: CHAIN, projectId: PROJECT },
         structure: {
