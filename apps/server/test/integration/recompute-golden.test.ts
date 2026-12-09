@@ -11,63 +11,50 @@
  * class in `source.trust`, which the `model.revised` events repeat: it is
  * taken out before hashing and checked on its own (the corpus is Camunda,
  * imported by the owner, so every revision is modelled and the recompute
- * behaves as before).
+ * behaves as before). Since owner decision 38 the recompute withdraws and
+ * refreshes in natural key order instead of the order the database reads
+ * the relations in, which `ANALYZE` (autovacuum runs it at any time) and the
+ * rows' placement change: the same history with `ANALYZE relation` in
+ * between leaves the same end state, and the digest was taken once more
+ * (`a83c10ba…` before; only the order of two withdrawals and of four
+ * endpoint changes moved, with the withdrawals' seqs).
  */
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { Model, ModelPage, Relation, RelationPage } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 
-/** The digest of the seeded history's end state on the code before the split. */
-const GOLDEN = 'a83c10ba06fdda59821bbda646cced5448c01f60ccf009c7a70928fdf6c1795d';
+/** The digest of the seeded history's end state since the recompute plans in natural key order. */
+const GOLDEN = '3527a02d37325169f9a3803c126ff3df79ab90e30efe43f835ac68f340a2432d';
 
-let database: TestDatabase;
-let t: TestApp;
 const P = 'golden';
 
-beforeAll(async () => {
-  database = await createTestDatabase();
-  t = startTestApp(database, { analysis: libraryAnalysis });
+/** A database of its own with the project `golden`, and a server over it. */
+interface Landscape {
+  database: TestDatabase;
+  t: TestApp;
+}
+
+const landscapes: Landscape[] = [];
+
+async function landscape(): Promise<Landscape> {
+  const database = await createTestDatabase();
+  const t = startTestApp(database, { analysis: libraryAnalysis });
+  landscapes.push({ database, t });
   await t.createProject(P);
-});
+  return { database, t };
+}
 
 afterAll(async () => {
-  await database.drop();
+  for (const { database } of landscapes) await database.drop();
 });
-
-async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await t.asOwner(path, init);
-  if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
-  return (await res.json()) as T;
-}
-
-const relations = async (): Promise<Relation[]> =>
-  (await json<RelationPage>(`/api/v1/projects/${P}/relations?limit=200`)).items;
-const models = async (): Promise<Model[]> =>
-  (await json<ModelPage>(`/api/v1/projects/${P}/models?limit=200`)).items;
-
-function decide(relation: Relation, body: Record<string, unknown>) {
-  return json(`/api/v1/projects/${P}/relations/${relation.id}/decision`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-}
-
-function put(key: string, bytes: Uint8Array | string) {
-  return t.asOwner(`/api/v1/projects/${P}/models/by-key/${encodeURIComponent(key)}`, {
-    method: 'PUT',
-    headers: { 'content-type': 'application/xml' },
-    body: bytes,
-  });
-}
 
 const ULID = /^[a-z]{3}_[0-9A-HJKMNP-TV-Z]{26}$/;
 const VOLATILE = /(^at$|_at$|At$)/;
@@ -99,7 +86,7 @@ function normalizer() {
   return norm;
 }
 
-async function rows(query: ReturnType<typeof sql>): Promise<unknown[]> {
+async function rows(database: TestDatabase, query: ReturnType<typeof sql>): Promise<unknown[]> {
   return (await database.db.execute<{ r: unknown }>(query)).rows.map((x) => x.r);
 }
 
@@ -113,72 +100,128 @@ function withoutTrust(event: unknown, trusts: unknown[]): unknown {
 }
 
 /** The project's relations, assertions, events and findings, normalized; the revisions' trust apart. */
-async function endState(): Promise<{ state: unknown; trusts: unknown[] }> {
+async function endState(database: TestDatabase): Promise<{ state: unknown; trusts: unknown[] }> {
   const project = sql`(select id from project where key = ${P})`;
   const norm = normalizer();
   const trusts: unknown[] = [];
   // Events first: their order gives every id its placeholder.
   const events = (
     await rows(
+      database,
       sql`select row_to_json(e) as r from event e where e.project_id = ${project} order by e.seq`,
     )
   ).map((e) => withoutTrust(e, trusts));
   const assertions = await rows(
+    database,
     sql`select row_to_json(a) as r from relation_assertion a where a.project_id = ${project} order by a.seq`,
   );
   const rels = await rows(
+    database,
     sql`select row_to_json(x) as r from relation x where x.project_id = ${project} order by x.type, x.from_ref, x.to_ref`,
   );
   const findings = await rows(
+    database,
     sql`select row_to_json(f) as r from finding f where f.project_id = ${project} order by f.kind, f.refs::text`,
   );
   return { state: norm({ events, assertions, relations: rels, findings }), trusts };
 }
 
+/** The points of the history where {@link seedHistory} may run `ANALYZE relation`. */
+type Checkpoint = 'put' | 'deleted';
+
+/**
+ * The seeded history, then the end state as JSON; `ANALYZE relation` at each
+ * of `analyzeAt`, as autovacuum may at any time.
+ */
+async function seedHistory(
+  { database, t }: Landscape,
+  analyzeAt: ReadonlySet<Checkpoint> = new Set(),
+): Promise<{ state: string; trusts: unknown[] }> {
+  const json = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    const res = await t.asOwner(path, init);
+    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+    return (await res.json()) as T;
+  };
+  const relations = async (): Promise<Relation[]> =>
+    (await json<RelationPage>(`/api/v1/projects/${P}/relations?limit=200`)).items;
+  const models = async (): Promise<Model[]> =>
+    (await json<ModelPage>(`/api/v1/projects/${P}/models?limit=200`)).items;
+  const decide = (relation: Relation, body: Record<string, unknown>) =>
+    json(`/api/v1/projects/${P}/relations/${relation.id}/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const put = (key: string, bytes: Uint8Array | string) =>
+    t.asOwner(`/api/v1/projects/${P}/models/by-key/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/xml' },
+      body: bytes,
+    });
+  const checkpoint = async (at: Checkpoint) => {
+    if (analyzeAt.has(at)) await database.db.execute(sql`analyze relation`);
+  };
+
+  const files = await corpusFiles('nordwind-handel');
+  const imported = await importAll((path, init) => t.asOwner(path, init), P, files);
+  expect(imported.every((f) => f.outcome === 'created')).toBe(true);
+
+  // Human decisions: reject a rule-accepted call, accept and hold key-tier proposals.
+  const first = await relations();
+  const call = first.find((r) => r.type === 'call' && r.status === 'accepted');
+  const proposals = first.filter((r) => r.status === 'proposed');
+  if (!call || proposals.length < 2) throw new Error('the corpus lacks a call or proposals');
+  await decide(call, { verdict: 'reject', reason: 'Gehört nicht zusammen.' });
+  await decide(proposals[0]!, { verdict: 'accept' });
+  await decide(proposals[1]!, { verdict: 'hold', note: 'Fachbereich fragen.' });
+
+  // A changed call target: the rule withdraws one relation and derives another.
+  const caller = files.find((f) => f.key === 'finanzen/forderungsmanagement');
+  if (!caller) throw new Error('finanzen/forderungsmanagement missing');
+  const changed = new TextDecoder()
+    .decode(caller.bytes)
+    .replace(/calledElement="[^"]+"/, 'calledElement="Process_Gibt_Es_Nicht"');
+  expect((await put(caller.key, changed)).status).toBe(200);
+  await checkpoint('put');
+
+  // A model deleted and revived; an unchanged re-import changes nothing.
+  const shipping = (await models()).find((m) => m.key === 'logistik/shipping');
+  if (!shipping) throw new Error('logistik/shipping missing');
+  expect(
+    (await t.asOwner(`/api/v1/projects/${P}/models/${shipping.id}`, { method: 'DELETE' })).status,
+  ).toBe(204);
+  await checkpoint('deleted');
+  const revived = files.find((f) => f.key === 'logistik/shipping');
+  if (!revived) throw new Error('logistik/shipping missing in the corpus');
+  expect((await put(revived.key, revived.bytes)).status).toBe(201);
+  await importAll((path, init) => t.asOwner(path, init), P, files.slice(0, 5));
+
+  const end = await endState(database);
+  return { state: JSON.stringify(end.state, null, 1), trusts: end.trusts };
+}
+
+const digestOf = (state: string) => createHash('sha256').update(state).digest('hex');
+
 describe('recompute over a seeded history (golden digest)', () => {
   it('leaves the same relations, assertions, events and findings', async () => {
-    const files = await corpusFiles('nordwind-handel');
-    const imported = await importAll((path, init) => t.asOwner(path, init), P, files);
-    expect(imported.every((f) => f.outcome === 'created')).toBe(true);
-
-    // Human decisions: reject a rule-accepted call, accept and hold key-tier proposals.
-    const first = await relations();
-    const call = first.find((r) => r.type === 'call' && r.status === 'accepted');
-    const proposals = first.filter((r) => r.status === 'proposed');
-    if (!call || proposals.length < 2) throw new Error('the corpus lacks a call or proposals');
-    await decide(call, { verdict: 'reject', reason: 'Gehört nicht zusammen.' });
-    await decide(proposals[0]!, { verdict: 'accept' });
-    await decide(proposals[1]!, { verdict: 'hold', note: 'Fachbereich fragen.' });
-
-    // A changed call target: the rule withdraws one relation and derives another.
-    const caller = files.find((f) => f.key === 'finanzen/forderungsmanagement');
-    if (!caller) throw new Error('finanzen/forderungsmanagement missing');
-    const changed = new TextDecoder()
-      .decode(caller.bytes)
-      .replace(/calledElement="[^"]+"/, 'calledElement="Process_Gibt_Es_Nicht"');
-    expect((await put(caller.key, changed)).status).toBe(200);
-
-    // A model deleted and revived; an unchanged re-import changes nothing.
-    const shipping = (await models()).find((m) => m.key === 'logistik/shipping');
-    if (!shipping) throw new Error('logistik/shipping missing');
-    expect(
-      (await t.asOwner(`/api/v1/projects/${P}/models/${shipping.id}`, { method: 'DELETE' })).status,
-    ).toBe(204);
-    const revived = files.find((f) => f.key === 'logistik/shipping');
-    if (!revived) throw new Error('logistik/shipping missing in the corpus');
-    expect((await put(revived.key, revived.bytes)).status).toBe(201);
-    await importAll((path, init) => t.asOwner(path, init), P, files.slice(0, 5));
-
-    const end = await endState();
+    const end = await seedHistory(await landscape());
     // Every revision of the history is an owner's upload of a Camunda file: modelled.
     expect(end.trusts.length).toBeGreaterThan(0);
     expect(end.trusts.every((x) => isDeepStrictEqual(x, { class: 'modelled', reasons: [] }))).toBe(
       true,
     );
-    const state = JSON.stringify(end.state, null, 1);
     if (process.env['GOLDEN_DUMP'])
-      (await import('node:fs')).writeFileSync(process.env['GOLDEN_DUMP'], state);
-    const digest = createHash('sha256').update(state).digest('hex');
-    expect(digest).toBe(GOLDEN);
+      (await import('node:fs')).writeFileSync(process.env['GOLDEN_DUMP'], end.state);
+    expect(digestOf(end.state)).toBe(GOLDEN);
+  }, 60_000);
+
+  // `ANALYZE` switches the plan that reads a project's relations (on a fresh table an index scan
+  // on `relation_to_model_idx`, then a sequential scan), and with it the order the rows come in;
+  // the planner used to withdraw and refresh in that order (owner decision 38).
+  it('leaves the same end state whatever order the database reads the relations in', async () => {
+    const end = await seedHistory(await landscape(), new Set(['put', 'deleted']));
+    if (process.env['GOLDEN_DUMP'])
+      (await import('node:fs')).writeFileSync(`${process.env['GOLDEN_DUMP']}.analyzed`, end.state);
+    expect(digestOf(end.state)).toBe(GOLDEN);
   }, 60_000);
 });

@@ -1480,7 +1480,14 @@ function repos(db: Conn): Tx {
 
     relations: {
       async all(projectId) {
-        const rows = await db.select().from(s.relation).where(eq(s.relation.projectId, projectId));
+        // In natural key order, as `list` reads them (`relation_natural_key_unique` covers it):
+        // without an order the rows came in the plan's order, which statistics and the rows'
+        // placement change (owner decision 38).
+        const rows = await db
+          .select()
+          .from(s.relation)
+          .where(eq(s.relation.projectId, projectId))
+          .orderBy(asc(s.relation.type), asc(s.relation.fromRef), asc(s.relation.toRef));
         return rows.map(toRelation);
       },
       async findInProject(projectId, id) {

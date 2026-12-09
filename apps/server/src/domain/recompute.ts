@@ -176,7 +176,10 @@ export interface RecomputePlan {
  * the order they will be written, so the states computed here are the ones
  * the writer stores (status reads only the order of a relation's history).
  * A new relation has a placeholder id (`rel_planned…`) until the writer
- * inserts it.
+ * inserts it. The withdrawals and refreshes come in natural key order
+ * (type, `from`, `to`; UTF-16 code units), whatever order `relations` comes
+ * in (owner decision 38): the store's order changes with its statistics and
+ * the rows' placement, and the events and seqs must not.
  */
 export function planRecompute(input: RecomputeInput): RecomputePlan {
   const { projectId, rulesPrincipalId, projectFacts } = input;
@@ -193,7 +196,9 @@ export function planRecompute(input: RecomputeInput): RecomputePlan {
   });
 
   const relations = new Map<string, RelationRecord>();
-  for (const r of input.relations) relations.set(naturalKey(r.type, r.fromRef, r.toRef), r);
+  for (const r of [...input.relations].sort(byNaturalKey)) {
+    relations.set(naturalKey(r.type, r.fromRef, r.toRef), r);
+  }
   const history = byRelation<HistoryAssertion>(input.history);
   let seq = input.history.reduce((m, a) => Math.max(m, a.seq), 0);
   let planCount = 0;
@@ -333,6 +338,17 @@ export function planRecompute(input: RecomputeInput): RecomputePlan {
 
   summary.findings = rules.findings.length;
   return { steps, findings: rules.findings, summary, derivedCalls, histories: history };
+}
+
+const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Natural key order (type, `from`, `to`), so the plan does not follow the store's order. */
+function byNaturalKey(a: RelationTarget, b: RelationTarget): number {
+  return (
+    byCodePoint(a.type, b.type) ||
+    byCodePoint(a.fromRef, b.fromRef) ||
+    byCodePoint(a.toRef, b.toRef)
+  );
 }
 
 /**
