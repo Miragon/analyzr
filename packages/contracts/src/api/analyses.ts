@@ -107,18 +107,30 @@ export const MAX_UNCOVERED_PAIRS = 50;
  * „Kappen, Rest als Befund“): of the model's candidates of basis `rule`,
  * `key` and `lexical`, in their order, a claim names at most as many as fit,
  * counted as UTF-8 JSON with a separator each: the candidate tuple, and the
- * partner endpoint and its process the first time a kept pair names them.
- * The pairs are shared out over the model's endpoints round by round (each
- * endpoint of the model, by ref, gets its next best; a pair within the model
- * counts for its `from`), and the first pair that would exceed the bound ends
- * it. The rest is left out of the claim and of what agents are assigned, and
- * one finding `claim-bound` per model names it for a human
- * ({@link ClaimBounds} `pairsOmitted`). Bounded by the landscape version
- * alone (the facts and the candidate pass), so the claim, the summary's and
- * the dry runs' pairs to judge read the same pairs. The largest claim on the
- * eval corpus takes 82 KB in all.
+ * partner endpoint and its process the first time a kept pair names them,
+ * and at most {@link CLAIM_PAIRS} of them. The pairs are shared out over the
+ * model's endpoints round by round (each endpoint of the model gets its next
+ * best, the endpoints of a round in the order of those pairs: score
+ * descending, then type, from and to; a pair within the model counts for its
+ * `from`), and the first pair that would exceed either bound ends it. The
+ * rest is left out of the claim and of what agents are assigned, and one
+ * finding `claim-bound` per model names it for a human ({@link ClaimBounds}
+ * `pairsOmitted`). Bounded by the landscape version alone (the facts and the
+ * candidate pass), so the claim, the summary's and the dry runs' pairs to
+ * judge read the same pairs. The largest claim on the eval corpus takes
+ * 82 KB in all. A claim's own facts and findings are not bounded (the
+ * owner's „So lassen“ of 2026-12-09).
  */
 export const CLAIM_PAIR_BYTES = 400_000;
+/**
+ * The pairs to judge a claim names at most, besides {@link CLAIM_PAIR_BYTES}
+ * (the owner's „Zusätzlich ~500 Paare“ of 2026-12-09): as many as one
+ * submission can answer, {@link MAX_SUBMISSION_NO_LINKS} no-links (of them
+ * at most {@link MAX_SUBMISSION_RELATIONS} as relations instead). Counts the
+ * candidates of basis `rule`, `key` and `lexical` a claim names, not the
+ * relations it assigns besides.
+ */
+export const CLAIM_PAIRS = MAX_SUBMISSION_NO_LINKS;
 
 /** Structural caps of submission items; the documented limits above are checked per item. */
 const LOOSE_TEXT = 20_000;
@@ -400,8 +412,8 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
  * `compatibleOmitted`, the `compatible` candidates left out beyond the
  * input's 1,000 (shared out per endpoint of the model, the best of each
  * first); `pairsOmitted`, the model's candidates of basis `rule`, `key` and
- * `lexical` left out beyond {@link CLAIM_PAIR_BYTES} („Kappen, Rest als
- * Befund“): no candidate, no assignment, never `uncovered`; a relation of
+ * `lexical` left out beyond {@link CLAIM_PAIRS} or {@link CLAIM_PAIR_BYTES}
+ * („Kappen, Rest als Befund“): no candidate, no assignment, never `uncovered`; a relation of
  * such a pair stays assigned, and the partner model's claim may name the pair
  * within its own bound; the finding `claim-bound` in `findings` names the
  * model's endpoints with such pairs. Each member is left out when it left
@@ -432,8 +444,8 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   sorted by score; a pair in `judged` or `skip` is listed there instead,
  *   so the candidates are the pairs left to judge, the `compatible` search
  *   space and the pairs a decision settles; those of basis `rule`, `key`
- *   and `lexical` at most {@link CLAIM_PAIR_BYTES} with their partners
- *   (`bounds.pairsOmitted` counts the rest);
+ *   and `lexical` at most {@link CLAIM_PAIRS} and {@link CLAIM_PAIR_BYTES}
+ *   with their partners (`bounds.pairsOmitted` counts the rest);
  * - `partners`: every endpoint of another model that a candidate or
  *   relation names, keyed by ref ({@link ClaimEndpoint});
  * - `partnerProcesses`: the process of every partner endpoint, keyed by

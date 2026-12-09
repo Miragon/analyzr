@@ -18,6 +18,9 @@ function cost(pair: Pair, seen: ReadonlySet<string>): PairCost {
   return { bytes: 110, adds: [partner] };
 }
 
+/** A byte bound alone. */
+const bytes = (n: number) => ({ pairs: Number.POSITIVE_INFINITY, bytes: n });
+
 /** Best first, as `generateCandidates` orders them. */
 const ranked = (list: Pair[]) => [...list].sort((a, b) => b.score - a.score);
 
@@ -27,7 +30,7 @@ describe('claimPairQuota', () => {
       { from: 'm/a#A', to: 'p/x#C', score: 0.9 },
       { from: 'p/x#T', to: 'm/a#B', score: 0.5 },
     ]);
-    expect(claimPairQuota(list, 'm/a', cost, 220)).toEqual({
+    expect(claimPairQuota(list, 'm/a', cost, bytes(220))).toEqual({
       within: list,
       beyond: [],
       bytes: 220,
@@ -50,7 +53,7 @@ describe('claimPairQuota', () => {
     const list = ranked([...a, ...b]);
     // Four rounds of two new partners each (880 bytes), then A's fifth fits (990) and B's
     // fifth would not (1,100 > 1,000): it ends the quota, nothing after it is kept.
-    const quota = claimPairQuota(list, 'm/a', cost, 1000);
+    const quota = claimPairQuota(list, 'm/a', cost, bytes(1000));
     expect(quota.within).toEqual(
       list.filter((p) => a.slice(0, 5).includes(p) || b.slice(0, 4).includes(p)),
     );
@@ -69,7 +72,7 @@ describe('claimPairQuota', () => {
       })),
     );
     const flat = () => ({ bytes: 100, adds: [] });
-    const quota = claimPairQuota(list, 'm/a', flat, 100 * 100);
+    const quota = claimPairQuota(list, 'm/a', flat, bytes(100 * 100));
     expect(quota.within).toEqual(list.slice(0, 100));
     expect(quota.within.map((p) => p.score)).toContain(0.999);
     expect(Math.min(...quota.within.map((p) => p.score))).toBe(0.9);
@@ -88,10 +91,10 @@ describe('claimPairQuota', () => {
     const flat = () => ({ bytes: 10, adds: [] });
     // The first round takes C, A, B; the second B's 0.6, C's 0.5, A's 0.1 in this order, where
     // by ref A's 0.1 came first and took the last place.
-    expect(claimPairQuota(list, 'm/a', flat, 50).within.map((p) => p.score)).toEqual([
+    expect(claimPairQuota(list, 'm/a', flat, bytes(50)).within.map((p) => p.score)).toEqual([
       0.9, 0.8, 0.7, 0.6, 0.5,
     ]);
-    expect(claimPairQuota(list, 'm/a', flat, 40).within.map((p) => p.score)).toEqual([
+    expect(claimPairQuota(list, 'm/a', flat, bytes(40)).within.map((p) => p.score)).toEqual([
       0.9, 0.8, 0.7, 0.6,
     ]);
   });
@@ -105,8 +108,34 @@ describe('claimPairQuota', () => {
       })),
     );
     // Three partners (330 bytes) and 27 more pairs at 10 bytes each: 600 in all.
-    expect(claimPairQuota(list, 'm/a', cost, 600)).toMatchObject({ beyond: [], bytes: 600 });
-    expect(claimPairQuota(list, 'm/a', cost, 599).beyond).toHaveLength(1);
+    expect(claimPairQuota(list, 'm/a', cost, bytes(600))).toMatchObject({ beyond: [], bytes: 600 });
+    expect(claimPairQuota(list, 'm/a', cost, bytes(599)).beyond).toHaveLength(1);
+  });
+
+  it('names at most the bound of pairs, the best of each round first (owner, „Zusätzlich ~500 Paare“)', () => {
+    // Three endpoints with four pairs each, all within the bytes: the count ends the quota.
+    const list = ranked(
+      ['A', 'B', 'C'].flatMap((e, k) =>
+        Array.from({ length: 4 }, (_, i) => ({
+          from: `m/a#${e}`,
+          to: `p/x#${e}${i}`,
+          score: 0.9 - i / 10 - k / 100,
+        })),
+      ),
+    );
+    const quota = claimPairQuota(list, 'm/a', cost, { pairs: 5, bytes: 1_000_000 });
+    // Rounds of A, B, C, then A's and B's second.
+    expect(quota.within.map((p) => p.to)).toEqual([
+      'p/x#A0',
+      'p/x#B0',
+      'p/x#C0',
+      'p/x#A1',
+      'p/x#B1',
+    ]);
+    expect(quota.beyond).toHaveLength(7);
+    // Whichever bound comes first ends it: the bytes before the count.
+    expect(claimPairQuota(list, 'm/a', cost, { pairs: 5, bytes: 340 }).within).toHaveLength(3);
+    expect(claimPairQuota(list, 'm/a', cost, { pairs: 12, bytes: 1_000_000 }).beyond).toEqual([]);
   });
 
   it('gives a pair within the model to its `from`', () => {
@@ -123,14 +152,15 @@ describe('claimBoundFinding', () => {
       { from: 'q/y#T', to: 'm/a#A' },
       { from: 'm/a#B', to: 'p/x#D' },
     ];
-    expect(claimBoundFinding({ within, beyond: [] }, 'm/a', 400_000)).toBeNull();
-    expect(claimBoundFinding({ within, beyond }, 'm/a', 400_000)).toEqual({
+    const budget = { pairs: 500, bytes: 400_000 };
+    expect(claimBoundFinding({ within, beyond: [] }, 'm/a', budget)).toBeNull();
+    expect(claimBoundFinding({ within, beyond }, 'm/a', budget)).toEqual({
       kind: 'claim-bound',
       refs: ['m/a#A', 'm/a#B'],
       detail:
-        'Die Analyse dieses Modells nennt dem Agenten 1 von 4 möglichen Paaren, so viele, wie in ' +
-        '400.000 Bytes passen, je Element die besten zuerst; 3 mögliche Paare an 2 Elementen ' +
-        'nennt sie nicht. Was davon auch die Analyse des anderen Modells nicht nennt, prüft kein ' +
+        'Die Analyse dieses Modells nennt dem Agenten 1 von 4 möglichen Paaren, höchstens 500 und ' +
+        'so viele, wie in 400.000 Bytes passen, je Element die besten zuerst; 3 mögliche Paare an ' +
+        '2 Elementen nennt sie nicht. Was davon auch die Analyse des anderen Modells nicht nennt, prüft kein ' +
         'Agent; welche zusammengehören, entscheidet ein Mensch.',
     });
   });

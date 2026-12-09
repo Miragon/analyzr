@@ -3,9 +3,9 @@
 // (apps/server/src/domain/claim-input.ts) renders it for a freshly imported
 // project, from the libraries alone: the model's head facts, the candidates
 // of `generateCandidates(facts, model)` (those of basis `rule`, `key` and
-// `lexical` within the claim's pair bound, `CLAIM_PAIR_BYTES` and
-// `claimPairQuota` as the server's `claimPairs` reads them, owner decision 36,
-// „Kappen, Rest als Befund“; the `compatible` ones all), the partner endpoints
+// `lexical` within the claim's pair bounds, `CLAIM_PAIRS`, `CLAIM_PAIR_BYTES`
+// and `claimPairQuota` as the server's `claimPairs` reads them, owner decision
+// 36, „Kappen, Rest als Befund“; the `compatible` ones all), the partner endpoints
 // and processes they name, the rule tier's relations touching the model
 // (source `rule`, endpoints `ok`), the visible findings with a ref in the
 // model, the model's `claim-bound` among them, and `bounds.pairsOmitted`. It
@@ -20,6 +20,7 @@ import {
   CLAIM_DOC_CHARS,
   CLAIM_INPUT_FORMAT,
   CLAIM_PAIR_BYTES,
+  CLAIM_PAIRS,
   RELATION_ENDPOINT_KINDS,
   type Candidate,
   type ClaimCandidate,
@@ -44,6 +45,9 @@ import {
   type PairCost,
   type RuleResult,
 } from '@analyzr/relations';
+
+/** A claim's pair bounds, as the server's `claimPairs` applies them. */
+const PAIR_BUDGET = { pairs: CLAIM_PAIRS, bytes: CLAIM_PAIR_BYTES };
 
 /** The relations claim input budget (CONCEPT §3 "≤ ~100 KB"; the server's claim-input-size test). */
 export const CLAIM_BUDGET_BYTES = 100 * 1024;
@@ -189,7 +193,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     all.filter((c) => c.basis !== 'compatible'),
     modelKey,
     cost,
-    CLAIM_PAIR_BYTES,
+    PAIR_BUDGET,
   );
   const beyond = new Set(quota.beyond);
   const candidates: ClaimCandidate[] = all
@@ -222,7 +226,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
   const processRefs = [...new Set(Object.values(partners).map((p) => p.process))];
   for (const ref of processRefs.sort(compareStrings)) partnerProcesses[ref] = processEntry(ref);
 
-  const bound = claimBoundFinding(quota, modelKey, CLAIM_PAIR_BYTES);
+  const bound = claimBoundFinding(quota, modelKey, PAIR_BUDGET);
   // A name-fan-out with the model's own refs only, as the server's claim input (owner decision 35).
   const findings = [...visibleRuleFindings(rules.findings, rules.relations), ...(bound === null ? [] : [bound])]
     .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))

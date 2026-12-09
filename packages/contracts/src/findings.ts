@@ -21,7 +21,8 @@ import { Ref } from './refs.ts';
  *   input shows only the model's own). A human decides which pairs belong
  *   together;
  * - `claim-bound` (owner decision 36, „Kappen, Rest als Befund“): a model
- *   with more pairs to judge than a claim names (`CLAIM_PAIR_BYTES`): its
+ *   with more pairs to judge than a claim names (`CLAIM_PAIRS`,
+ *   `CLAIM_PAIR_BYTES`): its
  *   claim leaves out the model's candidates of basis `rule`, `key` and
  *   `lexical` beyond the bound, one finding per model, its refs the model's
  *   endpoints with such pairs, its German detail the pairs named and left

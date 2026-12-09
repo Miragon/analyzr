@@ -1,10 +1,15 @@
 // The pairs a claim names (owner decision 36, „Kappen, Rest als Befund“), on a
 // generated fan-out with the real candidate pass: 1,000 throws with five
 // lexical partners each, 5,000 pairs around the sender, more than 400 KB of
-// a claim input. Its claim names as many as fit, shared out per throw round
-// by round, the best of each first; the estimate of eval:descriptive names
-// the same.
-import { CLAIM_PAIR_BYTES, type Candidate, type ProjectFacts } from '@analyzr/contracts';
+// a claim input. Its claim names at most 500 of them and as many as fit,
+// shared out per throw round by round, the best of each first; the estimate
+// of eval:descriptive names the same.
+import {
+  CLAIM_PAIR_BYTES,
+  CLAIM_PAIRS,
+  type Candidate,
+  type ProjectFacts,
+} from '@analyzr/contracts';
 import { estimateClaimInput } from '@analyzr/eval-tools';
 import { runRules } from '@analyzr/relations';
 import { describe, expect, it } from 'vitest';
@@ -49,8 +54,23 @@ function pairBytes(input: ReturnType<typeof renderClaimInput>): number {
 
 const ownEndpoint = (c: Candidate) => (c.from.startsWith(`${SENDER}#`) ? c.from : c.to);
 
+/** Fair: every throw keeps a prefix of its own pairs, and the counts differ by one at most. */
+function expectFair(own: readonly Candidate[], within: readonly Candidate[]) {
+  const byThrow = new Map<string, Candidate[]>();
+  for (const c of own) byThrow.set(ownEndpoint(c), [...(byThrow.get(ownEndpoint(c)) ?? []), c]);
+  const kept = new Set(within);
+  const counts: number[] = [];
+  for (const list of byThrow.values()) {
+    const n = list.filter((c) => kept.has(c)).length;
+    expect(list.slice(0, n).every((c) => kept.has(c))).toBe(true);
+    counts.push(n);
+  }
+  expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+  return byThrow;
+}
+
 describe('the pairs a claim names', () => {
-  it('are as many as fit in the bound, shared out per endpoint, the best of each first', async () => {
+  it('are as many as fit in the byte bound, shared out per endpoint, the best of each first', async () => {
     const pass = await passOf(facts);
     if (!pass.ok) throw new Error('no pass');
     const own = pass.pass.own(SENDER);
@@ -58,7 +78,11 @@ describe('the pairs a claim names', () => {
     expect(own).toHaveLength(5 * N);
     expect(new Set(own.map((c) => c.basis))).toEqual(new Set(['lexical']));
 
-    const pairs = claimPairs(facts, pass);
+    // The byte bound alone: the count bound would end the quota at 500.
+    const pairs = claimPairs(facts, pass, {
+      pairs: Number.POSITIVE_INFINITY,
+      bytes: CLAIM_PAIR_BYTES,
+    });
     const within = pairs.within(SENDER);
     const beyond = pairs.beyond(SENDER);
     expect(within.length).toBeGreaterThan(2 * N);
@@ -66,17 +90,8 @@ describe('the pairs a claim names', () => {
     // In the candidates' order, none beyond among them.
     expect(within).toEqual(own.filter((c) => !beyond.has(pairKey(c))));
 
-    // Fair: every throw keeps a prefix of its own pairs, and the counts differ by one at most.
-    const byThrow = new Map<string, Candidate[]>();
-    for (const c of own) byThrow.set(ownEndpoint(c), [...(byThrow.get(ownEndpoint(c)) ?? []), c]);
+    const byThrow = expectFair(own, within);
     const kept = new Set(within);
-    const counts: number[] = [];
-    for (const list of byThrow.values()) {
-      const n = list.filter((c) => kept.has(c)).length;
-      expect(list.slice(0, n).every((c) => kept.has(c))).toBe(true);
-      counts.push(n);
-    }
-    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
 
     // Within the bound as the claim input renders them, and tight: one more pair would not fit.
     const input = renderClaimInput({
@@ -116,8 +131,46 @@ describe('the pairs a claim names', () => {
     const none = claimPairs(facts, { ok: false, reason: 'too-complex' });
     expect(none.within(SENDER)).toEqual([]);
     expect(none.findings([SENDER, RECEIVER])).toEqual([]);
+  }, 120_000);
+
+  it('are at most as many as one submission answers (owner, „Zusätzlich ~500 Paare“)', async () => {
+    const pass = await passOf(facts);
+    if (!pass.ok) throw new Error('no pass');
+    const own = pass.pass.own(SENDER);
+    const pairs = claimPairs(facts, pass);
+    const within = pairs.within(SENDER);
+    // 500 of the 5,000, the throws' first pairs in rank order (the 1,000 throws' first round
+    // is cut), each throw's best first; the bytes would allow more than 2,000.
+    expect(within).toHaveLength(CLAIM_PAIRS);
+    expect(pairs.beyond(SENDER).size).toBe(5 * N - CLAIM_PAIRS);
+    expectFair(own, within);
+    const firsts = [...expectFair(own, own).values()].map((list) => list[0] as Candidate);
+    const rank = new Map(own.map((c, i) => [c, i]));
+    const best = firsts
+      .sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0))
+      .slice(0, CLAIM_PAIRS);
+    expect(new Set(within)).toEqual(new Set(best));
+    const finding = pairs.finding(SENDER);
+    expect(finding?.detail).toContain(
+      'nennt dem Agenten 500 von 5.000 möglichen Paaren, höchstens 500 und so viele, wie in 400.000 Bytes passen',
+    );
 
     // eval:descriptive's estimate names the same pairs and says so the same way.
+    const input = renderClaimInput({
+      model: {
+        key: SENDER,
+        name: null,
+        revisionId: `rev_${'0'.repeat(26)}`,
+        rev: 1,
+        engine: null,
+        processes: [],
+      },
+      projectFacts: facts,
+      candidates: within,
+      relations: [],
+      histories: new Map(),
+      findings: [],
+    });
     const estimate = estimateClaimInput({
       projectFacts: facts,
       rules: runRules(facts),
@@ -125,7 +178,7 @@ describe('the pairs a claim names', () => {
       engine: null,
     });
     expect(estimate.candidates.filter((c) => c[3] !== 'compatible')).toEqual(input.candidates);
-    expect(estimate.bounds).toEqual({ pairsOmitted: beyond.size });
+    expect(estimate.bounds).toEqual({ pairsOmitted: 5 * N - CLAIM_PAIRS });
     expect(estimate.findings?.filter((f) => f.kind === 'claim-bound')).toEqual([finding]);
   }, 120_000);
 

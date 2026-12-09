@@ -722,7 +722,7 @@ export type ImpactRelationsTasks = {
    */
   claimed: number;
   /**
-   * Typed pairs around the queued models that agents judge after the write (assigned candidates within each claim’s pair bound, CLAIM_PAIR_BYTES, and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway.
+   * Typed pairs around the queued models that agents judge after the write (assigned candidates within each claim’s pair bounds, CLAIM_PAIRS and CLAIM_PAIR_BYTES, and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway.
    */
   pairs: number;
   /**

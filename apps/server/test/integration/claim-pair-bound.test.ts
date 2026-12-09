@@ -7,10 +7,13 @@
  * pairs to judge and the claims read the same pairs; one finding
  * `claim-bound` per model names the rest in `GET …/findings`,
  * `GET …/landscape` and the claim; a submission that judges every pair its
- * claim names leaves nothing uncovered.
+ * claim names leaves nothing uncovered. The same band with short names fits
+ * the bytes, and each claim names 500 pairs, as many as one submission
+ * answers (the owner's „Zusätzlich ~500 Paare“).
  */
 import {
   CLAIM_PAIR_BYTES,
+  CLAIM_PAIRS,
   type ClaimInput,
   type FindingList,
   type Landscape,
@@ -30,6 +33,9 @@ import { asAgent, claim, submission, submit, type Caller } from '../support/pipe
 const N = 300;
 const P = 'fan';
 const specs = bandFanOut(N, true);
+/** The band with short names: its pairs fit the bytes, not the count. */
+const SHORT = 'fan-short';
+const shortSpecs = bandFanOut(N);
 
 let database: TestDatabase;
 let t: TestApp;
@@ -70,11 +76,16 @@ function pairBytes(input: ClaimInput): number {
 beforeAll(async () => {
   database = await createTestDatabase();
   t = startTestApp(database);
-  await t.createProject(P);
-  for (const key of [SENDER, RECEIVER]) {
-    const spec = specs[key];
-    if (!spec) throw new Error(key);
-    expect((await t.putModel(P, key, fakeBpmn(spec))).status).toBe(201);
+  for (const [project, all] of [
+    [P, specs],
+    [SHORT, shortSpecs],
+  ] as const) {
+    await t.createProject(project);
+    for (const key of [SENDER, RECEIVER]) {
+      const spec = all[key];
+      if (!spec) throw new Error(key);
+      expect((await t.putModel(project, key, fakeBpmn(spec))).status).toBe(201);
+    }
   }
   agent = asAgent(t, (await t.createToken(P, ['analyzr:read', 'analyzr:propose'])).secret);
 }, 120_000);
@@ -154,6 +165,52 @@ describe('the claim’s pair bound on a fan-out', () => {
       noLinks: assignedA.map((p) => ({ ...p, reason: 'no-evidence: nicht verbunden' })),
     });
     expect(result.noLinks?.counts.stored).toBe(assignedA.length);
+    expect(result.uncovered).toEqual({ count: 0, pairs: [] });
+  });
+});
+
+describe('the claim’s pair count on a fan-out of short names', () => {
+  it('names 500 pairs per claim, the same in the dry run, the summary and the submission', async () => {
+    const short = asAgent(
+      t,
+      (await t.createToken(SHORT, ['analyzr:read', 'analyzr:propose'])).secret,
+    );
+    const changed = structuredClone(shortSpecs[SENDER]);
+    const first = changed?.processes[0];
+    if (!changed || !first) throw new Error('no sender');
+    first.doc = 'Geändert';
+    const dry = await json<PutModelDryRunResult>(
+      `/api/v1/projects/${SHORT}/models/by-key/${encodeURIComponent(SENDER)}?dryRun=true`,
+      {
+        method: 'PUT',
+        headers: { 'content-type': 'application/xml' },
+        body: fakeBpmn(changed),
+      },
+    );
+    const summary = await json<ProjectSummary>(`/api/v1/projects/${SHORT}/summary`);
+    const [a] = await claim(short, { projectId: SHORT, modelKey: SENDER });
+    if (!a) throw new Error('no task for the sender');
+    const lexical = a.input.candidates.filter((c) => c[3] === 'lexical');
+    // The bytes would allow all 1,500: the count ends the quota.
+    expect(lexical).toHaveLength(CLAIM_PAIRS);
+    expect(pairBytes(a.input)).toBeLessThan(CLAIM_PAIR_BYTES / 2);
+    expect(a.input.bounds?.pairsOmitted).toBe(5 * N - CLAIM_PAIRS);
+    expect(a.input.findings?.find((f) => f.kind === 'claim-bound')?.detail).toContain(
+      'nennt dem Agenten 500 von 1.500 möglichen Paaren, höchstens 500 und',
+    );
+    const assignedA = await assignmentOf(a.taskId);
+    expect(assignedA).toHaveLength(CLAIM_PAIRS);
+    expect(dry.impact.relationsTasks.pairs).toBe(CLAIM_PAIRS);
+    const [b] = await claim(short, { projectId: SHORT, modelKey: RECEIVER });
+    if (!b) throw new Error('no task for the receiver');
+    const union = new Set([...assignedA, ...(await assignmentOf(b.taskId))].map(keyOf));
+    expect(union.size).toBe(summary.pairsToJudge);
+    // One submission answers the whole assignment: nothing uncovered.
+    const result = await submit(short, a.taskId, {
+      ...submission(a, []),
+      noLinks: assignedA.map((p) => ({ ...p, reason: 'no-evidence: nicht verbunden' })),
+    });
+    expect(result.noLinks?.counts.stored).toBe(CLAIM_PAIRS);
     expect(result.uncovered).toEqual({ count: 0, pairs: [] });
   });
 });

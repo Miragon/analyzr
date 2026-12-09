@@ -1,8 +1,9 @@
 /**
- * The pairs a claim names (owner decision 36, „Kappen, Rest als Befund“):
- * per model, of its candidates of an assigned basis (`CandidatePass.own`,
- * best first), as many as fit in {@link CLAIM_PAIR_BYTES} of the claim
- * input, shared out fairly over the model's endpoints (`claimPairQuota` of
+ * The pairs a claim names (owner decision 36, „Kappen, Rest als Befund“, and
+ * the owner's „Zusätzlich ~500 Paare“): per model, of its candidates of an
+ * assigned basis (`CandidatePass.own`, best first), at most
+ * {@link CLAIM_PAIRS} and as many as fit in {@link CLAIM_PAIR_BYTES} of the
+ * claim input, shared out fairly over the model's endpoints (`claimPairQuota` of
  * `@analyzr/relations`, the bytes as `renderClaimInput` renders them); the
  * rest is no candidate of the claim, no assignment and no pair to judge, and
  * one finding `claim-bound` per model names it. A function of the landscape
@@ -13,11 +14,12 @@
  */
 import {
   CLAIM_PAIR_BYTES,
+  CLAIM_PAIRS,
   type Candidate,
   type Finding,
   type ProjectFacts,
 } from '@analyzr/contracts';
-import { claimBoundFinding, claimPairQuota } from '@analyzr/relations';
+import { claimBoundFinding, claimPairQuota, type ClaimPairBudget } from '@analyzr/relations';
 
 import { claimLandscape, claimPairCost, type ClaimLandscape } from './claim-input.ts';
 import { pairKey } from './judgements.ts';
@@ -55,12 +57,12 @@ export interface ClaimPairs {
  * finding). Each model is bounded once, when first read; the landscape's
  * facts are indexed once, when a model first needs them.
  *
- * @param budget the bytes the pairs may take (tests pass a smaller one)
+ * @param budget the pairs at most and the bytes they may take (tests pass smaller ones)
  */
 export function claimPairs(
   projectFacts: ProjectFacts,
   pass: CandidatePassOutcome,
-  budget: number = CLAIM_PAIR_BYTES,
+  budget: ClaimPairBudget = { pairs: CLAIM_PAIRS, bytes: CLAIM_PAIR_BYTES },
 ): ClaimPairs {
   let landscape: ClaimLandscape | undefined;
   const indexed = () => (landscape ??= claimLandscape(projectFacts));
