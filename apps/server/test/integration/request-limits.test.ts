@@ -334,6 +334,46 @@ describe('BPMN read outside the transaction (owner decision 39)', { timeout: 60_
     expect(await conflict.json()).toMatchObject({ code: 'conflict' });
     expect((await headLabels()).Task_1).toBe('Sorgfältig prüfen');
   });
+
+  it('reads the heads of a change list once each, before its transaction, however many models it names', async () => {
+    const L = 'liste';
+    await t.createProject(L, 'Liste');
+    const waits = (i: number) => `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${DEFS} id="Defs_N${i}">
+  <bpmn:message id="Message_${i}" />
+  <bpmn:process id="Process_N${i}" name="Nachricht ${i}" isExecutable="true">
+    <bpmn:documentation>Wartet.</bpmn:documentation>
+    <bpmn:startEvent id="Start_${i}" name="Begonnen" />
+    <bpmn:receiveTask id="Task_${i}" name="Warten" messageRef="Message_${i}" />
+    <bpmn:endEvent id="End_${i}" name="Beendet" />
+  </bpmn:process>
+</bpmn:definitions>
+`;
+    // more models than a transaction may run again (a parse inside it would end it each time)
+    const count = 14;
+    for (let i = 1; i <= count; i++) {
+      const put = await t.putModel(L, `liste/m${i}`, waits(i));
+      expect(put.status).toBe(201);
+      const { model } = (await put.json()) as { model: { id: string } };
+      const res = await t.asOwner(`/api/v1/projects/${L}/models/${model.id}/amendments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'if-match': '"r1"' },
+        body: JSON.stringify({
+          items: [{ elementId: `Task_${i}`, op: 'message-name', after: `Nachricht ${i}` }],
+        }),
+      });
+      expect(res.status).toBe(201);
+    }
+    parses.splice(0);
+    const res = await t.asOwner(`/api/v1/projects/${L}/amendments/export?format=markdown`);
+    expect(res.status).toBe(200);
+    const md = await res.text();
+    for (let i = 1; i <= count; i++) expect(md).toContain(`Nachricht ${i}`);
+    // each amended head read once, outside the transaction
+    expect(parses.filter((p) => p.startsWith('readAmendable ')).toSorted()).toEqual(
+      Array.from({ length: count }, (_, i) => `readAmendable liste/m${i + 1}`).toSorted(),
+    );
+  });
 });
 
 describe('the limit per caller (owner decision 39)', { timeout: 60_000 }, () => {
