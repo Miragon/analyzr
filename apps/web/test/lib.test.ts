@@ -19,7 +19,7 @@ import {
   claudeDesktopNodeConfig,
   serverOrigin,
 } from '../src/lib/agent-config';
-import { provenanceOf } from '../src/lib/labels';
+import { FINDING_KINDS, provenanceOf } from '../src/lib/labels';
 import { buildRefIndex, resolverOf, splitRef, stripTrailingSlashes } from '../src/lib/refs';
 import {
   compareRelations,
@@ -1180,5 +1180,14 @@ describe('relation filters', () => {
     expect(
       provenanceOf({ tier: 'lexical', type: 'message', attrs: {}, provenance: null }).source,
     ).toBe('agent');
+  });
+});
+
+describe('the finding claim-bound', () => {
+  it('names both bounds of a claim („Zusätzlich ~500 Paare“)', () => {
+    const { hint } = FINDING_KINDS['claim-bound'];
+    expect(hint).toContain(
+      'höchstens 500 mögliche Paare und nur so viele, wie in etwa 400 KB passen',
+    );
   });
 });

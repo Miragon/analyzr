@@ -18,6 +18,8 @@ import type {
   Verdict,
 } from '@analyzr/client';
 
+import { CLAIM_PAIR_BYTES, CLAIM_PAIRS } from './limits';
+
 /** Tone of a badge; maps onto the Miragon status colours (modeler-tool-design §3.3). */
 export type Tone = 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'primary';
 
@@ -231,7 +233,7 @@ export const FINDING_KINDS: Record<FindingKind, Presentation> = {
   'claim-bound': {
     label: 'Zu viele Paare für eine Analyse',
     tone: 'warning',
-    hint: 'Die Analyse dieses Modells nennt dem Agenten nur so viele mögliche Paare, wie in etwa 400 KB passen, je Element die besten zuerst. Die übrigen prüft kein Agent; welche davon zusammengehören, entscheidest du.',
+    hint: `Die Analyse dieses Modells nennt dem Agenten höchstens ${CLAIM_PAIRS} mögliche Paare und nur so viele, wie in etwa ${CLAIM_PAIR_BYTES / 1000} KB passen, je Element die besten zuerst. Die übrigen prüft kein Agent; welche davon zusammengehören, entscheidest du.`,
   },
 };
 
