@@ -30,14 +30,19 @@ export function candidatesNote(
 ): { text: string; hint: string } | null {
   if (candidates === undefined || candidates.state === 'complete') return null;
   if (candidates.state === 'bounded') {
-    const { endpoints, models, partnersPerEndpoint } = candidates;
+    const { endpoints, models, partnersPerEndpoint: n } = candidates;
+    const where =
+      `Bei ${endpoints === 1 ? '1 Element' : `${de(endpoints)} Elementen`} in ` +
+      `${models === 1 ? '1 Modell' : `${de(models)} Modellen`}`;
+    // A bound of 0 or 1 reads as such (blind review 12), not „die 0 ähnlichsten“.
     return {
       text: 'Kandidaten begrenzt',
       hint:
-        `Bei ${endpoints === 1 ? '1 Element' : `${de(endpoints)} Elementen`} in ` +
-        `${models === 1 ? '1 Modell' : `${de(models)} Modellen`} hat analyzr nur die ` +
-        `${de(partnersPerEndpoint)} ähnlichsten möglichen Partner verglichen. Ob weitere ` +
-        'zusammengehören, entscheidest du.',
+        n === 0
+          ? `${where} hat analyzr keine möglichen Partner nach Ähnlichkeit verglichen, nur ` +
+            'Paare mit gleichem Namen oder passendem Aufrufziel. Welche zusammengehören, entscheidest du.'
+          : `${where} hat analyzr nur ${n === 1 ? 'den ähnlichsten möglichen Partner' : `die ${de(n)} ähnlichsten möglichen Partner`} ` +
+            'verglichen. Ob weitere zusammengehören, entscheidest du.',
     };
   }
   return {

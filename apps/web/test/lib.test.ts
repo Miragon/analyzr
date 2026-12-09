@@ -949,6 +949,16 @@ describe('upload result (UX7)', () => {
       text: 'Kandidaten begrenzt',
       hint: 'Bei 1.234 Elementen in 3 Modellen hat analyzr nur die 100 ähnlichsten möglichen Partner verglichen. Ob weitere zusammengehören, entscheidest du.',
     });
+    // A bound of 1 or 0 in words of its own (blind review 12).
+    expect(candidatesNote({ ...bounded, partnersPerEndpoint: 1, endpoints: 1, models: 1 })).toEqual(
+      {
+        text: 'Kandidaten begrenzt',
+        hint: 'Bei 1 Element in 1 Modell hat analyzr nur den ähnlichsten möglichen Partner verglichen. Ob weitere zusammengehören, entscheidest du.',
+      },
+    );
+    expect(candidatesNote({ ...bounded, partnersPerEndpoint: 0 })?.hint).toBe(
+      'Bei 1.234 Elementen in 3 Modellen hat analyzr keine möglichen Partner nach Ähnlichkeit verglichen, nur Paare mit gleichem Namen oder passendem Aufrufziel. Welche zusammengehören, entscheidest du.',
+    );
     expect(candidatesNote(unavailable)?.hint).toBe(
       'Die Landschaft ist zu groß, um mögliche Paare zu berechnen: Agenten prüfen nur die bestehenden Relationen. Welche Elemente sonst zusammengehören, entscheidest du.',
     );
