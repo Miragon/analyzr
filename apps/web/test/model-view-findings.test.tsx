@@ -4,7 +4,8 @@
  * another model's 600 ends and this model's one end lists only the other
  * model's. The view asks for its own findings (`GET …/findings?modelKey=`),
  * which list the model's refs first, and marks the selected element as a
- * finding, not as a mere selection.
+ * finding, not as a mere selection. A failing request for them is a load
+ * error, not a view without findings (targeted check of 2026-12-09).
  */
 import type { Finding, Landscape, Model, Project } from '@analyzr/client';
 import { QueryClient } from '@tanstack/react-query';
@@ -24,7 +25,7 @@ import {
 } from '../src/lib/queries';
 import { createAppRouter } from '../src/router';
 import { fact, model } from './support/fixtures';
-import { json, stubApi } from './support/render';
+import { json, stubApi, type Call } from './support/render';
 
 // bpmn-js needs a real browser: the canvas shows what it was asked to highlight.
 vi.mock('@/components/bpmn-canvas', () => ({
@@ -65,7 +66,12 @@ const ownFirst: Finding = {
   detail: DETAIL,
 };
 
-function setup() {
+function setup({
+  findings = (c: Call) =>
+    json({
+      items: new URLSearchParams(c.search).get('modelKey') === 'z/victim' ? [ownFirst] : [listed],
+    }),
+}: { findings?: (c: Call) => Response } = {}) {
   const landscape: Landscape = {
     projectId: 'prj_01DEMO',
     seq: 3,
@@ -76,10 +82,7 @@ function setup() {
   const calls = stubApi({
     'GET /api/v1/projects/demo/open-questions': () =>
       json({ items: [], nextCursor: null, totals: {}, askByModel: {} }),
-    'GET /api/v1/projects/demo/findings': (c) =>
-      json({
-        items: new URLSearchParams(c.search).get('modelKey') === 'z/victim' ? [ownFirst] : [listed],
-      }),
+    'GET /api/v1/projects/demo/findings': findings,
   });
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
@@ -118,5 +121,18 @@ describe('the model view marks its own ends of a capped finding', () => {
     await waitFor(() => expect(canvas.dataset['highlights']).toBe('Befund:V'));
     const asked = calls.filter((c) => c.path === '/api/v1/projects/demo/findings');
     expect(asked.map((c) => new URLSearchParams(c.search).get('modelKey'))).toEqual(['z/victim']);
+  }, 30_000);
+
+  it('shows a failing request for the findings as a load error, not as no findings', async () => {
+    setup({
+      findings: () =>
+        json({ title: 'Interner Fehler', status: 500, code: 'internal', detail: 'kaputt' }, 500),
+    });
+    const title = await screen.findByText(
+      'Modell konnte nicht geladen werden',
+      {},
+      { timeout: 10_000 },
+    );
+    expect(title.closest('[role="alert"]')?.textContent).toContain('kaputt');
   }, 30_000);
 });

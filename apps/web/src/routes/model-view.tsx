@@ -407,7 +407,8 @@ function ModelView() {
   // An answer lists at most 100 refs of a finding (`MAX_FINDING_REFS`), the first 100 of a
   // name-fan-out of another model's 600 ends name none of this model's: the model's findings
   // list every ref of the model, then others' (`GET …/findings?modelKey=`), so a model with
-  // 600 ends of one name marks all of them.
+  // 600 ends of one name marks all of them. A failing request shows as a load error, as the
+  // landscape's does: no marks would read as no findings.
   const modelFindings = useQuery(modelFindingsQuery(project, modelKey));
   const findingElements = useMemo(
     () =>
@@ -464,7 +465,7 @@ function ModelView() {
   }, [selected, search.element, relations, findingElements, modelKey]);
 
   const focus = selected ? (highlights[0]?.elementId ?? null) : (search.element ?? null);
-  const loadError = models.error ?? landscape.error ?? content.error;
+  const loadError = models.error ?? landscape.error ?? modelFindings.error ?? content.error;
   const covered = useMemo(
     () =>
       search.element ? coveredFields(questions.data ?? [], search.element) : new Set<string>(),
