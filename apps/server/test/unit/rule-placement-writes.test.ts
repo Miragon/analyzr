@@ -12,12 +12,27 @@
  * names the saving human. Compared after every run: the events in seq order
  * with their payloads, every placement with its state and version, every
  * assertion with its seq, ids replaced by their natural keys and seqs.
+ *
+ * S1's refresh of a chain's placements (`refreshPlacements`, third review of
+ * 2026-12-08) likewise writes what `refreshPlacement` wrote for each
+ * placement one statement each, in natural key order whatever order the
+ * store reads them in: a process gone, a step's fingerprint changed, a step
+ * removed, obsolete placements whose ends change without an event, and a
+ * refresh that changes nothing.
  */
-import type { PrincipalId } from '@analyzr/contracts';
+import type { PrincipalId, ProjectId, ValueChainId } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { Actor } from '../../src/domain/actor.ts';
-import { byPlacement, placementKey } from '../../src/domain/value-chain/placement-state.ts';
+import type { Tx } from '../../src/domain/ports.ts';
+import {
+  byPlacement,
+  endpointsOf,
+  placementKey,
+  refreshPlacement,
+  refreshPlacements,
+  type PlacementEndpoints,
+} from '../../src/domain/value-chain/placement-state.ts';
 import {
   applyPlacementProposal,
   recordPlacementDecision,
@@ -32,7 +47,7 @@ import {
   rulesActor,
   type RuleRecompute,
 } from '../../src/domain/value-chain/rules.ts';
-import { RULES } from '../support/open-questions.ts';
+import { PROJECT, RULES } from '../support/open-questions.ts';
 import {
   CHAIN,
   HUMAN,
@@ -276,5 +291,142 @@ describe('the rule tier’s placements in multi-row writes', () => {
     expect(await both(changed)).toEqual({ proposed: 1, withdrawn: 0 });
     expect(batched.placements.size).toBe(5);
     expect([...batched.placements.values()].every((p) => p.valueChainId === CHAIN)).toBe(true);
+  });
+});
+
+/** S1's refresh as it was written before, one statement per placement, in natural key order. */
+async function refreshRowByRow(
+  tx: Tx,
+  projectId: ProjectId,
+  valueChainId: ValueChainId,
+  endpoints: PlacementEndpoints,
+  by: { principalId: PrincipalId; clientId: string | null },
+): Promise<{ written: number; endpointChanges: number }> {
+  const placements = (await tx.placements.forChain(projectId, valueChainId)).sort(
+    (a, b) =>
+      (a.elementId < b.elementId ? -1 : a.elementId > b.elementId ? 1 : 0) ||
+      a.generation - b.generation ||
+      (a.processRef < b.processRef ? -1 : a.processRef > b.processRef ? 1 : 0),
+  );
+  const histories = byPlacement(await tx.placementAssertions.listForChain(projectId, valueChainId));
+  let written = 0;
+  let endpointChanges = 0;
+  for (const p of placements) {
+    const { placement, endpointChanged } = await refreshPlacement(
+      tx,
+      projectId,
+      p,
+      histories.get(p.id) ?? [],
+      endpointsOf(endpoints, p),
+      { touched: false, ...by },
+    );
+    if (placement !== p) written++;
+    if (endpointChanged) endpointChanges++;
+  }
+  return { written, endpointChanges };
+}
+
+describe('S1’s refresh of a chain’s placements in multi-row writes', () => {
+  it('writes what one statement per placement wrote, in natural key order', async () => {
+    const batched = placementMemory();
+    const reference = placementMemory();
+    // The store reads a chain's placements in no particular order (PostgreSQL: as stored,
+    // which every update changes): here in reverse.
+    const reversed: Tx = {
+      ...batched.tx,
+      placements: {
+        ...batched.tx.placements,
+        forChain: async (projectId: ProjectId, valueChainId: ValueChainId) =>
+          (await batched.tx.placements.forChain(projectId, valueChainId)).reverse(),
+      },
+    };
+    const processes: [string, string][] = [
+      ['a/auftrag#P1', 'Auftrag'],
+      ['a/auftrag#P2', 'Auftrag'],
+      ['a/auftrag#P3', 'Auftrag'],
+      ['b/rechnung#P', 'Rechnung'],
+      ['c/versand#P', 'Versand'],
+      ['d/lager#P', 'Lager'],
+    ];
+    const steps: [string, string, string?][] = [
+      ['s1', 'Auftrag'],
+      ['s2', 'Rechnung'],
+      ['s3', 'Versand'],
+      ['s4', 'Verpacken', 'analyzr:process/d/lager#P'],
+    ];
+    const by = { principalId: HUMAN, clientId: 'analyzr-web' };
+    const head: MemoryHead = { steps, processes };
+    for (const m of [batched, reference]) {
+      await recomputeRulePlacements(m.tx, m.state(head), RULES);
+      await decide(m, head, 's1', 'a/auftrag#P1', 'accept');
+      await decide(m, head, 's2', 'b/rechnung#P', 'hold');
+    }
+    // Withdrawn by the rule tier (process renamed, its fingerprint kept): obsolete.
+    const withdrawn: MemoryHead = {
+      steps,
+      processes: processes.map(([ref, label]) => [ref, ref === 'a/auftrag#P3' ? 'Anders' : label]),
+    };
+    for (const m of [batched, reference])
+      await recomputeRulePlacements(m.tx, m.state(withdrawn), RULES);
+    expect(batched.placement('s1', 'a/auftrag#P3').status).toBe('obsolete');
+
+    const both = async (changed: MemoryHead) => {
+      const statements = batched.statements.length;
+      const result = await refreshPlacements(
+        reversed,
+        PROJECT,
+        CHAIN,
+        batched.state(changed).endpoints,
+        by,
+      );
+      expect(result).toEqual(
+        await refreshRowByRow(reference.tx, PROJECT, CHAIN, reference.state(changed).endpoints, by),
+      );
+      expect(normalized(batched)).toEqual(normalized(reference));
+      // At most one call of each multi-row write, none of the one-row writes.
+      const calls = batched.statements.slice(statements);
+      expect(calls.every((c) => c === 'events.appendMany' || c === 'placements.updateMany')).toBe(
+        true,
+      );
+      expect(new Set(calls).size).toBe(calls.length);
+      return result;
+    };
+    const changes = (from: number) =>
+      batched.events
+        .slice(from)
+        .filter((e) => e.type === 'placement.endpoint_changed')
+        .map((e) => `${String(e.payload['elementId'])} ${String(e.payload['process'])}`);
+
+    // Nothing changed: nothing written.
+    expect(await both(withdrawn)).toEqual({ written: 0, endpointChanges: 0 });
+    // Every process of a/auftrag gone and the step s1 changed: the accepted and the proposed
+    // placements turn missing (in natural key order), the obsolete one without an event.
+    let from = batched.events.length;
+    const gone: MemoryHead = {
+      steps,
+      processes: withdrawn.processes.filter(([ref]) => !ref.startsWith('a/auftrag#')),
+      fingerprints: new Map([['s1', 'fp-s1-neu']]),
+    };
+    expect(await both(gone)).toEqual({ written: 3, endpointChanges: 2 });
+    expect(changes(from)).toEqual(['s1 a/auftrag#P1', 's1 a/auftrag#P2']);
+    // They come back, s3 is removed from the chain and s2 and s4 change: every open
+    // placement's end moves, the events again in natural key order.
+    from = batched.events.length;
+    const moved: MemoryHead = {
+      steps: steps.filter(([id]) => id !== 's3'),
+      processes: withdrawn.processes,
+      fingerprints: new Map([
+        ['s2', 'fp-s2-neu'],
+        ['s4', 'fp-s4-neu'],
+      ]),
+    };
+    expect(await both(moved)).toEqual({ written: 6, endpointChanges: 5 });
+    expect(changes(from)).toEqual([
+      's1 a/auftrag#P1',
+      's1 a/auftrag#P2',
+      's2 b/rechnung#P',
+      's3 c/versand#P',
+      's4 d/lager#P',
+    ]);
   });
 });

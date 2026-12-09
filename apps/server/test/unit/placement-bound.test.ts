@@ -10,14 +10,19 @@
  * run can move, 10,000 placements withdrawn and 10,000 proposed (a model of
  * 100 processes flips which step names the bound keeps), is written in four
  * multi-row writes (review of 2026-12-08, „Batchen, Grenze bleibt“; one
- * statement per row before, about 40,000).
+ * write call per row before: an event, an assertion and the placement's row
+ * for each of the 20,000, 60,000 calls). The flip leaves 10,000 obsolete
+ * placements, whose ends S1's refresh (`refreshPlacements`) moves when their
+ * processes go: in one multi-row write (third review of 2026-12-08; one
+ * UPDATE per placement before, 10,000 more with every flip).
  */
 import { KEY_PAIRS_PER_NAME } from '@analyzr/relations';
 import { describe, expect, it } from 'vitest';
 
+import { refreshPlacements } from '../../src/domain/value-chain/placement-state.ts';
 import { recomputeRulePlacements } from '../../src/domain/value-chain/rules.ts';
-import { RULES } from '../support/open-questions.ts';
-import { placementMemory, type MemoryStep } from '../support/placement-memory.ts';
+import { PROJECT, RULES } from '../support/open-questions.ts';
+import { CHAIN, HUMAN, placementMemory, type MemoryStep } from '../support/placement-memory.ts';
 
 /** The chain's placements in memory, and the rule tier's run over a head of steps and processes. */
 function memory() {
@@ -140,5 +145,26 @@ describe('the rule tier’s placements across KEY_PAIRS_TOTAL', () => {
         'placements.updateMany',
       ]);
     }
+
+    // Toggled on, the 10,000 placements of S100..S199 are obsolete. Their processes gone
+    // (p/100-* … p/199-*, and x/*): S1's refresh turns every one of them missing, in one
+    // multi-row write and without an event (an obsolete placement's end raises none).
+    await m.run(chain, toggled);
+    const kept = base.filter(([ref]) => Number(/^p\/(\d+)-/.exec(ref)?.[1]) < 100);
+    const statements = m.statements.length;
+    const events = m.events.length;
+    const refreshed = await refreshPlacements(
+      m.tx,
+      PROJECT,
+      CHAIN,
+      m.state({ steps: chain, processes: kept }).endpoints,
+      { principalId: HUMAN, clientId: 'analyzr-web' },
+    );
+    expect(refreshed).toEqual({ written: 10_000, endpointChanges: 0 });
+    expect(m.statements.slice(statements)).toEqual(['placements.updateMany']);
+    expect(m.events).toHaveLength(events);
+    const missing = [...m.placements.values()].filter((p) => p.endpointState === 'missing');
+    expect(missing).toHaveLength(10_000);
+    expect(missing.every((p) => p.status === 'obsolete')).toBe(true);
   }, 120_000);
 });
