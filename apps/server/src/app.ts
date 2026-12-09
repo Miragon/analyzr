@@ -19,6 +19,7 @@ import type { Database } from './db/client.ts';
 import { createStore } from './db/store.ts';
 import type { AnalysisPort, Clock, Notifier } from './domain/ports.ts';
 import { createUseCases, type UseCases } from './domain/use-cases/index.ts';
+import { CallerLimiter, registerCallerLimit } from './http/caller-limit.ts';
 import type { AppEnv } from './http/context.ts';
 import { demoReadOnlyGuard } from './http/demo-guard.ts';
 import { problemFromError, problemResponse, validationHook } from './http/problem.ts';
@@ -65,6 +66,12 @@ export interface AppDeps {
    * first wait (`candidateWait`); defaults to `CANDIDATE_WAIT_MS`.
    */
   candidateWaitMs?: number;
+  /**
+   * The requests one caller may have in flight on the parse-heavy routes
+   * (owner decision 39, `CALLER_LIMITED_ROUTES`); defaults to
+   * `MAX_CALLER_REQUESTS` (3).
+   */
+  callerLimit?: number;
   clock?: Clock;
   /** Wake-ups of the pending long-poll; defaults to the database's LISTEN connection. */
   notifier?: Notifier;
@@ -164,6 +171,8 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
       [OPENAPI_PATH, apiRoutes.createSession.path, apiRoutes.deleteSession.path],
     ),
   );
+  // owner decision 39: before the routes and their body limits, so a refused request reads no body
+  registerCallerLimit(app, new CallerLimiter(deps.callerLimit));
 
   registerSystemRoutes(app, { database: deps.database, version, demo });
   registerSessionRoutes(app, {

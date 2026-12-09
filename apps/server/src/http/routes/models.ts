@@ -11,12 +11,18 @@ import { bodyLimit } from 'hono/body-limit';
 import { DomainError } from '../../domain/errors.ts';
 import type { UploadFile, UseCases } from '../../domain/use-cases/index.ts';
 import { requireActor, type App } from '../context.ts';
+import { readMultipart } from '../multipart.ts';
 import { problemResponse } from '../problem.ts';
 import { toHonoPath } from './not-implemented.ts';
 
 const XML_TYPES = ['application/xml', 'text/xml'];
 /** Multipart framing on top of the 25 MB of file content. */
 const MULTIPART_OVERHEAD = 1024 * 1024;
+/**
+ * Parts of an import at most (owner decision 39): its files, its manifest,
+ * and a few a client may add that are not read.
+ */
+const MAX_IMPORT_PARTS = MAX_IMPORT_FILES + 1 + 13;
 
 /** `finanzen/mahnwesen` + `rev_01…` → `finanzen-mahnwesen.rev_01….bpmn` (model keys are ASCII slugs). */
 export function downloadName(modelKey: string, revisionId: string): string {
@@ -110,17 +116,6 @@ export function registerModelRoutes(app: App, useCases: UseCases): void {
         problemResponse('payload-too-large', `a model may have at most ${MAX_MODEL_BYTES} bytes`),
     }),
   );
-  app.use(
-    toHonoPath(apiRoutes.importModels.path),
-    bodyLimit({
-      maxSize: MAX_IMPORT_BYTES + MULTIPART_OVERHEAD,
-      onError: () =>
-        problemResponse(
-          'payload-too-large',
-          `an import may have at most ${MAX_IMPORT_BYTES} bytes`,
-        ),
-    }),
-  );
 
   app.openapi(createRoute(apiRoutes.listModels), async (c) => {
     const { project } = c.req.valid('param');
@@ -192,8 +187,14 @@ export function registerModelRoutes(app: App, useCases: UseCases): void {
     if (mediaType(c.req.header('content-type')) !== 'multipart/form-data') {
       throw new DomainError('unsupported-media-type', 'send the files as multipart/form-data');
     }
-    const form = await c.req.parseBody({ all: true });
-    const parts = [form['files'], form['files[]']].flat().filter((p) => p !== undefined);
+    // owner decision 39: bytes and parts counted as the body arrives, the rest unread past a limit
+    const form = await readMultipart(c.req.raw, {
+      maxBytes: MAX_IMPORT_BYTES + MULTIPART_OVERHEAD,
+      maxFiles: MAX_IMPORT_FILES,
+      maxParts: MAX_IMPORT_PARTS,
+      tooLarge: `an import may have at most ${MAX_IMPORT_BYTES} bytes`,
+    });
+    const parts = [...form.getAll('files'), ...form.getAll('files[]')];
     if (parts.length > MAX_IMPORT_FILES) {
       throw new DomainError('validation-failed', `at most ${MAX_IMPORT_FILES} files per import`);
     }
@@ -204,7 +205,8 @@ export function registerModelRoutes(app: App, useCases: UseCases): void {
       }
       files.push({ path: part.name, bytes: new Uint8Array(await part.arrayBuffer()) });
     }
-    const manifest = await manifestPartBytes(form['manifest']);
+    const manifests = form.getAll('manifest');
+    const manifest = await manifestPartBytes(manifests.length === 0 ? undefined : manifests);
     return c.json(
       await useCases.importFiles(actor, project, files, {
         ...(manifest === undefined ? {} : { manifest }),
