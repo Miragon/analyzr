@@ -58,12 +58,14 @@ async function senderAndReceiver(t: TestApp, key: string, word: string): Promise
 /**
  * An app whose passes say, per landscape (by the word of its project), what
  * `behave` says for that word's `call`-th computation (from 1): `busy` (the
- * server too busy, not kept) or the pass, after `behave` resolves. Up to
- * four passes compute at once, so a pass asked for starts at once.
+ * server too busy, not kept), `too-complex` (kept) or the pass, after
+ * `behave` resolves. Up to four passes compute at once, so a pass asked for
+ * starts at once.
  */
+type Behaviour = 'busy' | 'too-complex' | 'ok';
 async function wordApp(
   words: readonly string[],
-  behave: (word: string, call: number) => 'busy' | 'ok' | Promise<'busy' | 'ok'>,
+  behave: (word: string, call: number) => Behaviour | Promise<Behaviour>,
   options: Parameters<typeof startTestApp>[1] = {},
 ) {
   const database = await createTestDatabase();
@@ -74,7 +76,9 @@ async function wordApp(
       const word = wordOf(JSON.stringify(facts));
       const call = (calls.get(word) ?? 0) + 1;
       calls.set(word, call);
-      if ((await behave(word, call)) === 'busy') return { ok: false, reason: 'server-busy' };
+      const behaviour = await behave(word, call);
+      if (behaviour === 'busy') return { ok: false, reason: 'server-busy' };
+      if (behaviour === 'too-complex') return { ok: false, reason: 'too-complex' };
       return { ok: true, pass: new DecodedPass(encodePass(candidatePass(facts))) };
     },
     { concurrency: 4 },
@@ -414,6 +418,55 @@ describe('a claim’s later rounds (blind review 15)', () => {
       expect(placed(await claim({ max: 5 }))).toEqual({
         items: ['later:a/sender', 'later:b/receiver'],
       });
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+
+  it('hands out a deferred project’s task once its pass came out too complex', async () => {
+    const h = await wordApp(['Auftrag'], (_word, call) => (call === 1 ? 'busy' : 'too-complex'));
+    try {
+      await senderAndReceiver(h.t, 'p', 'Auftrag');
+      const result = await claimAs(h.t)({ max: 1 });
+      expect(placed(result)).toEqual({ items: ['p:a/sender'] });
+      const [item] = result.items;
+      expect(item?.kind === 'relations' && item.input.bounds?.candidates).toEqual({
+        state: 'unavailable',
+        reason: 'too-complex',
+      });
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+
+  it('names no project deferred whose tasks other claims took while it waited', async () => {
+    const h = await wordApp(['Auftrag'], (_word, call) => (call === 1 ? 'busy' : 'ok'));
+    try {
+      await senderAndReceiver(h.t, 'p', 'Auftrag');
+      const db = h.database.db as unknown as { transaction: (...args: unknown[]) => unknown };
+      const transaction = db.transaction.bind(db);
+      // After the first claim's transaction, its next read (the next round's) waits until another
+      // claim took the project's tasks.
+      let stage: 'armed' | 'wrote' | 'held' = 'armed';
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let holding = () => {};
+      const held = new Promise<void>((resolve) => (holding = resolve));
+      db.transaction = (...args: unknown[]) => {
+        if (stage === 'armed' && args.length === 1) stage = 'wrote';
+        else if (stage === 'wrote' && args.length === 2) {
+          stage = 'held';
+          holding();
+          return released.then(() => transaction(...args));
+        }
+        return transaction(...args);
+      };
+      const claim = claimAs(h.t);
+      const first = claim({ max: 1 });
+      await held;
+      expect(placed(await claim({ max: 5 }))).toEqual({ items: ['p:a/sender', 'p:b/receiver'] });
+      release();
+      expect(placed(await first)).toEqual({ items: [] });
     } finally {
       await h.database.drop();
     }
