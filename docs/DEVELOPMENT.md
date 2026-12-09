@@ -11508,6 +11508,21 @@ relations and 1,010 placements; every acceptance of a rule revoked, nearly all o
 and their models queued again; nothing in force. Last, an apply racing a human's decision on one
 of its items is serialized by the project lock either way round.
 
+Since the review (below) three more. The unit test revokes two acceptances of one relation and of
+one placement (two owners' rules) the later first, so both revocations change the endpoint state
+and the second `endpoint_changed` names the first's result as `previous`. The integration test
+checks which models are judged again, with every task done first (claimed and submitted), the
+multi-row and the per-row writes alike (the use case decides): a revoked token's ad-hoc proposal
+queues nothing, a rule's revocation only the models of the item that lost its agent's proposal,
+a revoked token's pipeline proposal its models. `test/integration/owner-batch-plans.test.ts`
+runs the functions themselves against the per-row writes on one PostgreSQL project of 1,005
+message pairs and processes, each in a transaction rolled back afterwards, so both start from
+the same rows and seqs: an apply on changed endpoints (an `endpoint_changed` after each changed
+subject's decision, across the chunks; the use case blocks such items, the functions do not),
+and the revocation of every acceptance while every fifth subject has two in force (rule A's, then
+another owner's rule B's on newer fingerprints, on both sides of the chunk boundary), in the
+ledger's order and the later first, for relations and placements.
+
 **Mutants**, each run against both tests and reverted: all 16 killed. The plan's steps in reverse
 order (both tests); a subject's update only when its state changed, relations (both) and placements (unit); no
 `endpoint_changed`, relations and placements (unit); updates or assertions past the first chunk
@@ -11519,6 +11534,25 @@ from 0 (both); a token's withdrawals in the store's order (unit); revocation res
 with the items skipped (unit); every apply item from the first written relation, which survived
 the first run (both projects share the use case, so comparing them cannot see it) and is killed
 since the integration test pins each listed item to its own subject in natural key order.
+
+**Review** (blind review 16, on `4a03190`): no behaviour defect. The per-row reference is the code
+of `ed501b2`; 20 function-level probes on PostgreSQL (up to 2,001 items, each variant in a
+rolled-back transaction) and the REST test run against `main` and the branch, dumps compared,
+were identical. Two things the paths return are not what is stored, and no answer shows them (the
+contracts carry neither field), so a future caller must not rely on them: the returned records
+carry `updatedAt` as read, not as written, and the histories `revokeRelationAcceptances` returns
+carry provisional seqs for the new assertions (the use case reads only their order, through
+`currentStances`). Twelve of its mutants survived some of the branch's tests; rerun on this head
+against the unit tests (`owner-batch-writes`, `placement-withdrawals`, `rule-placement-writes`),
+the REST test (`owner-batch-writes`) and the function-level one (`owner-batch-plans`), each is
+killed: an assertion's seq taken by its own index instead of its event's, relations and
+placements (unit, function level); a subject's two rounds merged (its version moved once) or
+written in reverse (unit, function level); the returned version not moved (unit, function
+level); a second step refreshed against the read state, or its `endpoint_changed` naming the read
+state as `previous`, relations and placements (unit, function level); a revoked token's ad-hoc
+proposals counted as lost judgements (unit, REST); every revocation item from the first written
+relation, every model of a revocation queued again, none queued again (REST; the last also
+`auto-accept.test.ts`).
 
 **Still open.** The derived-call acceptances right after a recompute (`autoAcceptDerivedCalls`)
 and the pipeline's acceptances keep writing one row each: the pipeline's at most one per item of

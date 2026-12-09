@@ -3742,7 +3742,11 @@ answers) are byte for byte the same on `main` and the branch. `owner-batch-write
 memory and on PostgreSQL over REST, compares the multi-row writes with the per-row writes kept in
 `test/support/row-by-row.ts` after every step (a rule accepting nothing, one item, more than one
 chunk, items touched after the dry run, several stances, a token with proposals on 1,010 relations
-and placements, the lock against a human's decision); all 16 targeted mutants are killed. Open:
+and placements, the lock against a human's decision); all 16 targeted mutants are killed. An
+independent review (blind review 16) found no behaviour defect; the 12 of its mutants that survived
+some tests (which models are judged again after a revocation, endpoint changes between the
+assertions' events, subjects revoked twice) are killed by the tests added since, among them
+`owner-batch-plans.test.ts` (the functions on PostgreSQL against the per-row writes). Open:
 `autoAcceptDerivedCalls` and the pipeline's acceptances still write one row per acceptance: the
 pipeline's at most one per item of a submission (200), the derived calls' one per call a write's
 recompute proposed, which no request bounds (after a trust review, every one a project-wide
