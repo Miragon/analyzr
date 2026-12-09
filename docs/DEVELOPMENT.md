@@ -10465,7 +10465,9 @@ one model without `refCount`); `name-fan-out.test.ts`: the findings of `h/hostil
 its ends (100 with `capFindingRefs`), those of `h/host` next to it none (kills s3), an import of
 two files with one end each lists both first with `refCount` 602 (kills s4);
 `model-view-findings.test.tsx`: the findings answered with 500 show the load error (no alert
-before), and z/victim's own `E000`, whose id only `h/hostile`'s end in the answer has, is
+before; the web tests' `stubApi` answers that route with no findings unless a test gives a
+handler: without it, 62 renders of the model view in three other test files showed the load
+error over the canvas, unnoticed), and z/victim's own `E000`, whose id only `h/hostile`'s end in the answer has, is
 „Auswahl“ after V showed „Befund“ (kills w4); `rule-placement-writes.test.ts`: a manual placement
 on s1, then a chain save that adds s0 (its process after every other) and moves s1 to generation 2,
 then a refresh that changes both generations and s0: the events come s0/1, s1/1, s1/2 as the
