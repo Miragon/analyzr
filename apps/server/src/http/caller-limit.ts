@@ -69,12 +69,10 @@ export class CallerLimiter {
   }
 }
 
-/** `Retry-After` of a 429 `too-many-requests`, in seconds: most such requests take less. */
-export const CALLER_RETRY_AFTER_S = 2;
-
 /**
  * Takes a slot of the request's caller for the request, or answers 429
- * `too-many-requests` (`reason: caller-limit`) with `Retry-After`.
+ * `too-many-requests` (`reason: caller-limit`) with `Retry-After`
+ * (`RETRY_AFTER_S`, 2 s: most such requests take less).
  */
 export function limitCaller(limiter: CallerLimiter): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
@@ -86,7 +84,6 @@ export function limitCaller(limiter: CallerLimiter): MiddlewareHandler<AppEnv> {
         `you already have ${limiter.limit} requests in flight that read BPMN or write models or ` +
           'value chains; send this one again once one of them is answered',
         { reason: CALLER_LIMIT_REASON, limit: limiter.limit },
-        { 'retry-after': String(CALLER_RETRY_AFTER_S) },
       );
     }
     try {
