@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 
+import { CandidatesUnavailable } from '../candidates.ts';
 import { ModelAmendmentId, ModelId, OpenQuestionAnswerId, RelationId } from '../ids.ts';
 import { PERSONAL_DATA_KINDS } from '../personal-data.ts';
 import { ModelKey, Ref } from '../refs.ts';
@@ -634,6 +635,11 @@ export type OpenQuestionTotals = z.infer<typeof OpenQuestionTotals>;
  * (those count where they are decided), over the same items as `totals`, an
  * item under each model it touches; only models with at least one are
  * listed (the models table's „Offene Punkte“, UX-SIMPLIFICATION §2.5).
+ * `candidatesUnavailable` says why the head's candidate pass is missing
+ * (owner decision 36, blind review 14): then no `isolated-process` item is
+ * listed (without candidates every process would look isolated), and with
+ * `server-busy` the answer carries `Cache-Control: no-store`; left out when
+ * the pass is there.
  */
 export const OpenQuestionPage = z
   .object({
@@ -642,6 +648,7 @@ export const OpenQuestionPage = z
     total: count(),
     totals: OpenQuestionTotals,
     askByModel: z.record(ModelKey, z.number().int().min(1)),
+    candidatesUnavailable: CandidatesUnavailable.optional(),
   })
   .meta({ id: 'OpenQuestionPage', description: 'A page of open questions.' });
 export type OpenQuestionPage = z.infer<typeof OpenQuestionPage>;

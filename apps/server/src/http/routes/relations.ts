@@ -25,8 +25,14 @@ export function registerRelationRoutes(app: App, useCases: UseCases): void {
       }
     }
     const landscape = await useCases.getLandscape(actor, project);
-    c.header('etag', landscapeEtag(landscape.seq));
-    c.header('cache-control', 'no-cache');
+    if (landscape.claimBoundUnavailable === undefined) {
+      c.header('etag', landscapeEtag(landscape.seq));
+      c.header('cache-control', 'no-cache');
+    } else {
+      // Without the findings `claim-bound` (the server was too busy for the candidate pass):
+      // no validator and nothing kept, so the next read gets the whole landscape (blind review 14).
+      c.header('cache-control', 'no-store');
+    }
     return c.json(landscape, 200);
   });
 
@@ -48,7 +54,9 @@ export function registerRelationRoutes(app: App, useCases: UseCases): void {
 
   app.openapi(createRoute(apiRoutes.listFindings), async (c) => {
     const { project } = c.req.valid('param');
-    return c.json(await useCases.listFindings(requireActor(c), project, c.req.valid('query')), 200);
+    const findings = await useCases.listFindings(requireActor(c), project, c.req.valid('query'));
+    if (findings.claimBoundUnavailable !== undefined) c.header('cache-control', 'no-store');
+    return c.json(findings, 200);
   });
 
   app.openapi(createRoute(apiRoutes.listNoLinks), async (c) => {

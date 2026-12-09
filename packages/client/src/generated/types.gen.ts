@@ -312,6 +312,7 @@ export type ProblemCode =
   | 'wrong-task-kind'
   | 'payload-too-large'
   | 'unsupported-media-type'
+  | 'server-busy'
   | 'internal'
   | 'not-implemented';
 
@@ -1339,6 +1340,7 @@ export type Landscape = {
   models: Array<LandscapeModel>;
   relations: Array<Relation>;
   findings: Array<Finding>;
+  claimBoundUnavailable?: ClaimBoundUnavailable;
 };
 
 /**
@@ -1450,6 +1452,11 @@ export type RelationNoLink = {
 export type NoLinkId = string;
 
 /**
+ * Why the findings claim-bound are missing.
+ */
+export type ClaimBoundUnavailable = 'server-busy';
+
+/**
  * A page of Relation items.
  */
 export type RelationPage = {
@@ -1462,6 +1469,7 @@ export type RelationPage = {
  */
 export type FindingList = {
   items: Array<Finding>;
+  claimBoundUnavailable?: ClaimBoundUnavailable;
 };
 
 /**
@@ -1496,6 +1504,7 @@ export type OpenQuestionPage = {
   askByModel: {
     [key: string]: number;
   };
+  candidatesUnavailable?: CandidatesUnavailable;
 };
 
 /**
@@ -4866,6 +4875,10 @@ export type AmendModelErrors = {
    * Problem: `precondition-required`
    */
   428: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type AmendModelError = AmendModelErrors[keyof AmendModelErrors];
@@ -5565,6 +5578,10 @@ export type AnswerOpenQuestionErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type AnswerOpenQuestionError = AnswerOpenQuestionErrors[keyof AnswerOpenQuestionErrors];
@@ -5618,6 +5635,10 @@ export type AnswerOpenQuestionsErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type AnswerOpenQuestionsError = AnswerOpenQuestionsErrors[keyof AnswerOpenQuestionsErrors];
@@ -5669,6 +5690,10 @@ export type ActOnOpenQuestionErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type ActOnOpenQuestionError = ActOnOpenQuestionErrors[keyof ActOnOpenQuestionErrors];
@@ -5724,6 +5749,10 @@ export type WithdrawOpenQuestionAnswerErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type WithdrawOpenQuestionAnswerError =

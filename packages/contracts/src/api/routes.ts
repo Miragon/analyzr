@@ -202,6 +202,16 @@ const AMENDMENT_WRITE_PROBLEMS = [
 ] as const;
 
 /**
+ * The writes that rest on the open questions (owner decision 36, blind review
+ * 14): refused while the server is too busy for the head's candidate pass.
+ */
+const BUSY_REFUSED =
+  "While the server is too busy for the head's candidate pass, the answer is 503 " +
+  '`server-busy` and nothing is written (the open questions rest on the candidates: without ' +
+  'them, every process would look isolated); try again later. A landscape whose pass is too ' +
+  'complex is answered as usual, without `isolated-process` items.';
+
+/**
  * What the amendment routes answer where the server's parser refuses the
  * model's stored bytes now (owner decision 34): 422 `bpmn-invalid` with the
  * refusal's code as `reason` and the step as `step` (`BPMN_REFUSAL_STEPS`).
@@ -458,7 +468,8 @@ export const apiRoutes = withDemoReadOnly({
       'each pair once, without judged and settled pairs; tasks an agent holds count not). ' +
       'Readable by every member (permission `read`); the web UI shows the badge counts only to ' +
       'roles that may decide (editor, owner), and `pairsToJudge` to every member beside the ' +
-      'models waiting for an agent.',
+      'models waiting for an agent. An answer whose candidate pass was `server-busy` carries ' +
+      '`Cache-Control: no-store`.',
     request: { params: projectParams },
     responses: {
       200: json(ProjectSummary, 'The project summary'),
@@ -736,7 +747,8 @@ export const apiRoutes = withDemoReadOnly({
       '"r<headRev>"` is required (428 `precondition-required`) and checked under the lock (412 ' +
       '`revision-conflict` with `headRev`). Humans only and both permissions `review` and ' +
       '`write`: agent tokens get 403 `human-decision-required` with `reviewUrl`, a scope ' +
-      `without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED}`,
+      `without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED} ` +
+      `${BUSY_REFUSED} So is the dry run (the fields an amendment may set rest on them).`,
     request: {
       params: modelParams,
       query: AmendModelQuery,
@@ -753,6 +765,7 @@ export const apiRoutes = withDemoReadOnly({
         'revision-conflict',
         'precondition-required',
         'bpmn-invalid',
+        'server-busy',
       ),
     },
   },
@@ -881,11 +894,20 @@ export const apiRoutes = withDemoReadOnly({
     operationId: 'getLandscape',
     tags: ['relations'],
     summary: 'The project head: models, processes, relations, findings (ETag `"s<seq>"`)',
+    description:
+      "While the server is too busy for the head's candidate pass, the findings `claim-bound` " +
+      'are missing and `claimBoundUnavailable` says so; that answer carries no `ETag` and ' +
+      '`Cache-Control: no-store`, so no client keeps it (blind review 14).',
     request: { params: projectParams },
     responses: {
       200: {
         ...json(Landscape, 'The landscape'),
-        headers: z.object({ ETag: z.string().meta({ description: '`"s<seq>"`' }) }),
+        headers: z.object({
+          ETag: z
+            .string()
+            .optional()
+            .meta({ description: '`"s<seq>"`; none with `claimBoundUnavailable`' }),
+        }),
       },
       304: { description: 'Not modified (`If-None-Match` matched)' },
       ...problems(...READ_PROBLEMS),
@@ -919,7 +941,10 @@ export const apiRoutes = withDemoReadOnly({
       'Each finding lists at most its first 100 refs, with `refCount` counting them all when it ' +
       'has more. `modelKey` keeps the findings with a ref in that model, and a finding with more ' +
       'than 100 refs then lists every ref of that model (so possibly more than 100), then the ' +
-      "others' first refs up to 100 in all; `refCount` counts them all when some are left out.",
+      "others' first refs up to 100 in all; `refCount` counts them all when some are left out. " +
+      "While the server is too busy for the head's candidate pass, the findings `claim-bound` " +
+      'are missing, `claimBoundUnavailable` says so and the answer carries `Cache-Control: ' +
+      'no-store`.',
     request: { params: projectParams, query: FindingQuery },
     responses: { 200: json(FindingList, 'Findings'), ...problems(...READ_PROBLEMS) },
   },
@@ -969,7 +994,10 @@ export const apiRoutes = withDemoReadOnly({
       'the distinct subjects of the `ask` items per model that are neither a relation nor a ' +
       "placement. One question per process: a process with a held placement, an agent's " +
       'question on one of its placements or an unsure verdict has no `process-without-step` ' +
-      'item.',
+      "item. While the head's candidate pass is unavailable, `candidatesUnavailable` says why " +
+      'and no `isolated-process` item is listed (without candidates every process would look ' +
+      'isolated, owner decision 36, blind review 14); with `server-busy` the answer carries ' +
+      '`Cache-Control: no-store`.',
     request: { params: projectParams, query: OpenQuestionQuery },
     responses: {
       200: json(OpenQuestionPage, 'A page of open questions'),
@@ -1006,7 +1034,10 @@ export const apiRoutes = withDemoReadOnly({
       '`+`, `-`, `@`, a tab, a carriage return ' +
       "or their full-width forms (also after a run of `'`) gets a leading `'`, so spreadsheets " +
       'never run it as a formula. The file name carries the filters (`offene-fragen-<project ' +
-      'key>-<filters>.csv`; `state=open` adds nothing, the name says „offene“ already).',
+      'key>-<filters>.csv`; `state=open` adds nothing, the name says „offene“ already). While ' +
+      "the head's candidate pass is unavailable, the header `Analyzr-Candidates-Unavailable` " +
+      'names why, the Markdown says so below its date, and no `isolated-process` item is ' +
+      'exported (blind review 14).',
     request: { params: projectParams, query: OpenQuestionExportQuery },
     responses: {
       200: {
@@ -1018,6 +1049,14 @@ export const apiRoutes = withDemoReadOnly({
               'their values as an ASCII slug before the extension, e.g. ' +
               '`offene-fragen-p-finanzen-black-box-partner.csv`',
           }),
+          'Analyzr-Candidates-Unavailable': z
+            .enum(['too-complex', 'server-busy'])
+            .optional()
+            .meta({
+              description:
+                "Why the head's candidate pass is missing (no `isolated-process` items); none " +
+                'when it is there',
+            }),
         }),
         content: {
           'text/markdown': { schema: z.string() },
@@ -1052,12 +1091,12 @@ export const apiRoutes = withDemoReadOnly({
       'addresses, phone numbers and IBANs returns `warnings` and never blocks. Owner or editor ' +
       'on an interactive client: agent tokens get 403 `human-decision-required` with ' +
       '`reviewUrl`. An id that names no current open question (its source changed, which ' +
-      'changes the id) is 404 `not-found`.',
+      `changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
     request: { params: openQuestionParams, body: jsonBody(AnswerOpenQuestionBody) },
     responses: {
       200: json(AnswerOpenQuestionResult, 'An identical note was recorded earlier'),
       201: json(AnswerOpenQuestionResult, 'The note was recorded'),
-      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden'),
+      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden', 'server-busy'),
     },
   },
   answerOpenQuestions: {
@@ -1082,7 +1121,8 @@ export const apiRoutes = withDemoReadOnly({
       '`unchanged`. `row` is the position in `rows`. ' +
       '`dryRun=true` lists the same and ' +
       `stores nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ` +
-      `${MAX_ANSWER_SHEET_BODY_BYTES} bytes per call (413 \`payload-too-large\` above).`,
+      `${MAX_ANSWER_SHEET_BODY_BYTES} bytes per call (413 \`payload-too-large\` above). ` +
+      `${BUSY_REFUSED} So is the dry run.`,
     request: {
       params: projectParams,
       query: AnswerSheetQuery,
@@ -1090,7 +1130,13 @@ export const apiRoutes = withDemoReadOnly({
     },
     responses: {
       200: json(AnswerSheetResult, 'What the sheet stored or would store'),
-      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden', 'payload-too-large'),
+      ...problems(
+        ...READ_PROBLEMS,
+        'human-decision-required',
+        'forbidden',
+        'payload-too-large',
+        'server-busy',
+      ),
     },
   },
   actOnOpenQuestion: {
@@ -1116,12 +1162,19 @@ export const apiRoutes = withDemoReadOnly({
       'decided, and the item as the list now shows it (`null` when the action took it off). ' +
       'An id that names no current item is 404 `not-found`; an action the item does not offer ' +
       "is 422 `validation-failed` with `reason: 'action-not-offered'`. Owner or editor on an " +
-      'interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`.',
+      'interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`. ' +
+      BUSY_REFUSED,
     request: { params: openQuestionParams, body: jsonBody(OpenQuestionActionBody) },
     responses: {
       200: json(OpenQuestionActionResult, 'Nothing to write (`unchanged`)'),
       201: json(OpenQuestionActionResult, 'The action was applied'),
-      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden', 'conflict'),
+      ...problems(
+        ...READ_PROBLEMS,
+        'human-decision-required',
+        'forbidden',
+        'conflict',
+        'server-busy',
+      ),
     },
   },
   withdrawOpenQuestionAnswer: {
@@ -1138,12 +1191,12 @@ export const apiRoutes = withDemoReadOnly({
       'Only outside marks are withdrawn (a note is 422 `validation-failed` with `reason: ' +
       "'not-an-outside-mark'`); an id that names no current item, or an answer of another item, " +
       'is 404 `not-found`. Owner or editor on an interactive client: agent tokens get 403 ' +
-      '`human-decision-required` with `reviewUrl`.',
+      `\`human-decision-required\` with \`reviewUrl\`. ${BUSY_REFUSED}`,
     request: { params: openQuestionAnswerParams },
     responses: {
       200: json(WithdrawOpenQuestionAnswerResult, 'The mark was withdrawn before'),
       201: json(WithdrawOpenQuestionAnswerResult, 'The mark was withdrawn'),
-      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden'),
+      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden', 'server-busy'),
     },
   },
 

@@ -168,3 +168,15 @@ function theirsFirst(refs: readonly Ref[], models: ReadonlySet<string>): Ref[] {
   }
   return [...theirs, ...others].slice(0, MAX_FINDING_REFS);
 }
+
+/**
+ * Where a list of findings misses the findings `claim-bound` (owner decision
+ * 36, blind review 14): the server was too busy for the head's candidate
+ * pass, so whether claims leave pairs out could not be computed. Such an
+ * answer carries no `ETag` and `Cache-Control: no-store`; load it again later.
+ */
+export const ClaimBoundUnavailable = z.literal('server-busy').meta({
+  id: 'ClaimBoundUnavailable',
+  description: 'Why the findings claim-bound are missing.',
+});
+export type ClaimBoundUnavailable = z.infer<typeof ClaimBoundUnavailable>;

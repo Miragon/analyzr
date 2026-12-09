@@ -524,7 +524,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     {
       title: 'Get landscape',
       description:
-        'The project head in one call: models with stage and processes, the live relations with status, tier and provenance, and the open findings (each listing at most its first 100 refs; refCount counts them all when it has more).',
+        'The project head in one call: models with stage and processes, the live relations with status, tier and provenance, and the open findings (each listing at most its first 100 refs; refCount counts them all when it has more). claimBoundUnavailable says that the findings claim-bound are missing because the server was too busy; read again later.',
       inputSchema: z.object({ projectId }),
       outputSchema: z.object(Landscape.shape),
       annotations: READ_ONLY,

@@ -20,7 +20,13 @@ export function registerProjectRoutes(app: App, useCases: UseCases): void {
     c.json(await useCases.getProject(requireActor(c), c.req.valid('param').project), 200),
   );
 
-  app.openapi(createRoute(apiRoutes.getProjectSummary), async (c) =>
-    c.json(await useCases.getProjectSummary(requireActor(c), c.req.valid('param').project), 200),
-  );
+  app.openapi(createRoute(apiRoutes.getProjectSummary), async (c) => {
+    const summary = await useCases.getProjectSummary(requireActor(c), c.req.valid('param').project);
+    const { candidates } = summary;
+    // Counted without the candidates the server was too busy for: kept by no one (blind review 14).
+    if (candidates?.state === 'unavailable' && candidates.reason === 'server-busy') {
+      c.header('cache-control', 'no-store');
+    }
+    return c.json(summary, 200);
+  });
 }

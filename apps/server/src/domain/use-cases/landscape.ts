@@ -6,6 +6,7 @@ import {
   type EventDef,
   type Fact,
   type FactKind,
+  type ClaimBoundUnavailable,
   type Finding,
   type FindingList,
   type FindingQuery,
@@ -147,9 +148,9 @@ const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * (`visibleFindings`, in their order) and, from the head's candidate pass
  * and the relations, the finding `claim-bound` of every model whose claim
  * leaves pairs out (owner decision 36, „Kappen, Rest als Befund“; by model
- * key; with a pass too complex a claim's relations alone, none while the
- * server is too busy for the pass). A claim input lists the same of its
- * model.
+ * key; with a pass too complex a claim's relations alone). While the server
+ * is too busy for the pass there is none, and `claimBoundUnavailable` says
+ * so (blind review 14). A claim input lists the same of its model.
  */
 async function listedFindings(
   tx: Tx,
@@ -157,7 +158,7 @@ async function listedFindings(
   passes: PassLookup,
   projectId: ProjectId,
   relations: readonly RelationRecord[],
-): Promise<Finding[]> {
+): Promise<{ findings: Finding[]; claimBoundUnavailable?: ClaimBoundUnavailable }> {
   const pass = await headPass(
     tx,
     deps,
@@ -168,8 +169,10 @@ async function listedFindings(
   const projectFacts = await tx.facts.headProjectFacts(projectId);
   const stored = visibleFindings(await tx.findings.list(projectId), relations);
   const models = projectFacts.models.map((m) => m.modelKey).sort(compareStrings);
-  if (!pass.ok && pass.reason === 'server-busy') return stored;
-  return [...stored, ...claimPairs(projectFacts, pass, relations).findings(models)];
+  if (!pass.ok && pass.reason === 'server-busy') {
+    return { findings: stored, claimBoundUnavailable: 'server-busy' };
+  }
+  return { findings: [...stored, ...claimPairs(projectFacts, pass, relations).findings(models)] };
 }
 
 export function landscapeUseCases(deps: UseCaseDeps) {
@@ -185,7 +188,13 @@ export function landscapeUseCases(deps: UseCaseDeps) {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const models = await tx.models.list(project.id, { limit: ALL });
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        const findings = await listedFindings(tx, deps, passes, project.id, relations);
+        const { findings, claimBoundUnavailable } = await listedFindings(
+          tx,
+          deps,
+          passes,
+          project.id,
+          relations,
+        );
         return {
           projectId: project.id,
           seq: project.lastSeq,
@@ -198,6 +207,7 @@ export function landscapeUseCases(deps: UseCaseDeps) {
           })),
           relations: await relationViews(tx, project.id, relations, deps.expectedProcedure()),
           findings: findings.map((f) => capFindingRefs(f)),
+          ...(claimBoundUnavailable === undefined ? {} : { claimBoundUnavailable }),
         };
       });
     },
@@ -273,14 +283,19 @@ export function landscapeUseCases(deps: UseCaseDeps) {
       return withPasses(deps, read, async (tx, passes) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        const visible = await listedFindings(tx, deps, passes, project.id, relations);
+        const listed = await listedFindings(tx, deps, passes, project.id, relations);
+        const { findings: visible, claimBoundUnavailable } = listed;
+        const flag = claimBoundUnavailable === undefined ? {} : { claimBoundUnavailable };
         const { modelKey } = query;
-        if (modelKey === undefined) return { items: visible.map((f) => capFindingRefs(f)) };
+        if (modelKey === undefined) {
+          return { items: visible.map((f) => capFindingRefs(f)), ...flag };
+        }
         const prefix = `${modelKey}#`;
         return {
           items: visible
             .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))
             .map((f) => capFindingRefsForModel(f, modelKey)),
+          ...flag,
         };
       });
     },

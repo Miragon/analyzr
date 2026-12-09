@@ -1198,7 +1198,12 @@ export function amendmentUseCases(deps: AmendmentDeps) {
           cost,
         };
       };
-      return settle(await withPasses(deps, options.dryRun ? read : write, run), later);
+      // The fields an amendment may set rest on the open questions: refused while the server is
+      // too busy for their candidates (blind review 14).
+      return settle(
+        await withPasses(deps, options.dryRun ? read : write, run, { busy: 'refuse' }),
+        later,
+      );
     },
 
     /**

@@ -13,6 +13,7 @@ import {
   type AmendmentOp,
   type AmendmentPlanEntry,
   type Candidate,
+  type CandidatesUnavailable,
   type Engine,
   type ExtractWarning,
   type Fact,
@@ -152,6 +153,12 @@ export interface OpenQuestionInput {
   noLinks: readonly StoredNoLink[];
   /** Every model's candidates (`generateCandidates` without a focus model). */
   candidates: readonly Candidate[];
+  /**
+   * Why the head's candidate pass is missing (owner decision 36; `candidates`
+   * is then empty): no `isolated-process` item is raised, since every process
+   * would look isolated (the owner's „Zurückhalten“ of blind review 14).
+   */
+  candidatesUnavailable?: CandidatesUnavailable;
   /** The live value chain with a head, if any. */
   chain: ChainInput | null;
   submissions: readonly SubmissionNote[];

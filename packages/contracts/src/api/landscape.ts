@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ProcessInfo } from '../facts.ts';
-import { Finding } from '../findings.ts';
+import { ClaimBoundUnavailable, Finding } from '../findings.ts';
 import { ModelId, ProjectId } from '../ids.ts';
 import { ModelKey } from '../refs.ts';
 import { ModelStage } from './models.ts';
@@ -19,8 +19,9 @@ export const LandscapeModel = z
 export type LandscapeModel = z.infer<typeof LandscapeModel>;
 
 /**
- * The project head: models, processes, non-obsolete relations and findings.
- * Served with `ETag: "s<seq>"`.
+ * The project head: models, processes, non-obsolete relations and findings
+ * (`claimBoundUnavailable` when the findings `claim-bound` are missing).
+ * Served with `ETag: "s<seq>"`, unless `claimBoundUnavailable`.
  */
 export const Landscape = z
   .object({
@@ -30,6 +31,7 @@ export const Landscape = z
     models: z.array(LandscapeModel),
     relations: z.array(Relation),
     findings: z.array(Finding),
+    claimBoundUnavailable: ClaimBoundUnavailable.optional(),
   })
   .meta({ id: 'Landscape', description: 'The current process landscape of a project.' });
 export type Landscape = z.infer<typeof Landscape>;

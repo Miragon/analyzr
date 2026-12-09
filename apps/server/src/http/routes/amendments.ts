@@ -22,8 +22,11 @@ export function registerAmendmentRoutes(app: App, useCases: UseCases): void {
   app.openapi(createRoute(apiRoutes.getAmendable), async (c) => {
     const { project, model, elementId } = c.req.valid('param');
     const result = await useCases.getAmendable(requireActor(c), project, model, elementId);
+    // The ETag is the head's, for `If-Match` on the save; this route never answers 304. Its
+    // fields rest on the open questions, which may have been read without candidates, so no
+    // answer is kept (blind review 14).
     c.header('etag', revisionEtag(result.headRev));
-    c.header('cache-control', 'private, no-cache');
+    c.header('cache-control', 'private, no-store');
     return c.json(result, 200);
   });
 

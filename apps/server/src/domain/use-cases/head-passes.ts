@@ -10,6 +10,7 @@
  */
 import type { ProjectFacts, ProjectId } from '@analyzr/contracts';
 
+import { DomainError } from '../errors.ts';
 import {
   headLandscapeVersion,
   landscapeVersion,
@@ -55,20 +56,34 @@ class PassNotReady extends Error {
  * computes waits until the request's one deadline at most (the HTTP layer's
  * `candidateWait`, blind review 14), so the attempts together wait no longer
  * than one. `body` must be safe to run again (a transaction it ran in was
- * rolled back).
+ * rolled back). With `busy: 'refuse'` (a write that rests on the open
+ * questions, the owner's „Zurückhalten, Schreiben ablehnen“ of blind review
+ * 14) a pass the server is too busy for ends the call with 503
+ * `server-busy` instead, and nothing is written; `too-complex` is final and
+ * read as usual.
+ *
+ * @throws {DomainError} `server-busy` with `busy: 'refuse'`
  */
 export async function withPasses<T>(
   deps: UseCaseDeps,
   transaction: (fn: (tx: Tx) => Promise<T>) => Promise<T>,
   body: (tx: Tx, passes: PassLookup) => Promise<T>,
+  options: { busy?: 'read' | 'refuse' } = {},
 ): Promise<T> {
+  const refuse = options.busy === 'refuse';
   const computed = new Map<string, CandidatePassOutcome>();
   for (let attempt = 1; ; attempt++) {
     const last = attempt === PASS_ATTEMPTS;
     const passes: PassLookup = (need) => {
       const known = computed.get(need.version) ?? deps.analysis.cachedCandidatePass(need.version);
-      if (known !== undefined) return known;
-      if (last) return BUSY;
+      if (known !== undefined) {
+        if (refuse && !known.ok && known.reason === 'server-busy') throw busyRefusal();
+        return known;
+      }
+      if (last) {
+        if (refuse) throw busyRefusal();
+        return BUSY;
+      }
       throw new PassNotReady(need);
     };
     try {
@@ -82,6 +97,15 @@ export async function withPasses<T>(
       );
     }
   }
+}
+
+/** The 503 of a write that rests on a pass the server is too busy for ({@link withPasses}). */
+function busyRefusal(): DomainError {
+  return new DomainError(
+    'server-busy',
+    "the server is too busy for the head's candidate pass, which the open questions rest on; " +
+      'nothing was written, try again later',
+  );
 }
 
 /**

@@ -161,9 +161,11 @@ const RELEASES: Readonly<Record<string, string>> = {
   '0.1.9': '0d886f039a51ea876541f47ca8351dbe70cce6ac56092c5c74f1e770b66ce660',
   // Decision 36: analyzr.mjs bundles the contracts of bounded candidate scoring (the summary's
   // `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's
-  // `bounds` with `pairsOmitted`) and the finding kind claim-bound; skills and the other
-  // scripts unchanged. Not released yet: it ships with the branch of decision 36.
-  '0.1.10': '634cfa011d4c940ec5ef44e5ef55f15e26168ba9f6404255b3d0138b288bf80e',
+  // `bounds` with `pairsOmitted`), the finding kind claim-bound and, since blind review 14, the
+  // problem `server-busy`, the open questions' `candidatesUnavailable` and the findings'
+  // `claimBoundUnavailable`; skills and the other scripts unchanged. Not released yet: it ships
+  // with the branch of decision 36.
+  '0.1.10': '0b4134d50b37e9b5d0788dc5a8de80c4a0aaeca0b83a71de09f29ba52dfbba27',
 };
 
 async function pluginFiles(): Promise<string[]> {

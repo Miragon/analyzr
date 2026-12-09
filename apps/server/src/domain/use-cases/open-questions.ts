@@ -92,7 +92,6 @@ import type {
   OpenQuestionAnswerRecord,
   PassBounds,
   PlacementRecord,
-  ProjectRecord,
   RelationRecord,
   StoredAssertion,
   StoredSubmission,
@@ -116,6 +115,8 @@ export interface OpenQuestionExport {
   filename: string;
   contentType: string;
   body: string;
+  /** Why the head's candidate pass is missing (the header `Analyzr-Candidates-Unavailable`). */
+  candidatesUnavailable?: CandidatesUnavailable;
 }
 
 /** The live value chain `main` with its findings, open processes and current unsure verdicts. */
@@ -241,6 +242,13 @@ async function loadSubmissions(
 }
 
 /**
+ * The writes that rest on the open questions are refused while the server is
+ * too busy for the head's candidate pass (`withPasses`, the owner's
+ * „Zurückhalten, Schreiben ablehnen“ of blind review 14).
+ */
+const BUSY_REFUSED = { busy: 'refuse' } as const;
+
+/**
  * What {@link loadOpenQuestionInput} reads: the read model's input and, from
  * the same candidate pass (`AnalysisPort.candidatePass`, once per landscape
  * version) and the relations, per model key the pairs its claim names (its
@@ -316,6 +324,7 @@ export async function loadOpenQuestionInput(
     judged,
     noLinks,
     candidates: pass?.all() ?? [],
+    ...(outcome.ok ? {} : { candidatesUnavailable: outcome.reason }),
     named: (modelKey) => pairs.named(modelKey),
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
@@ -455,17 +464,6 @@ interface ActionWrites {
 export function openQuestionUseCases(deps: UseCaseDeps) {
   const read = <T>(fn: (tx: Tx) => Promise<T>) => deps.store.read(fn);
   const write = <T>(fn: (tx: Tx) => Promise<T>) => deps.store.write(fn);
-  /** The project and every open question, in list order. */
-  async function all(
-    tx: Tx,
-    passes: PassLookup,
-    actor: Actor,
-    projectRef: string,
-  ): Promise<{ project: ProjectRecord; items: OpenQuestion[] }> {
-    const { project } = await policy.require(tx, actor, 'read', projectRef);
-    return { project, items: await itemsOf(tx, passes, project.id) };
-  }
-
   /** The read model's input, its index and every open question, in list order. */
   async function built(
     tx: Tx,
@@ -768,9 +766,14 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
     ): Promise<OpenQuestionPage> {
       const after = query.cursor ? decodeCursor(query.cursor, POSITION_SHAPE) : undefined;
       return withPasses(deps, read, async (tx, passes) => {
-        const { items } = await all(tx, passes, actor, projectRef);
+        const { project } = await policy.require(tx, actor, 'read', projectRef);
+        const { input, items } = await built(tx, passes, project.id);
         const { cursor: _cursor, limit, ...filter } = query;
-        return openQuestionPage(items, filter, limit, after);
+        const page = openQuestionPage(items, filter, limit, after);
+        // Without candidates no `isolated-process` item is raised: the page says why.
+        return input.candidatesUnavailable === undefined
+          ? page
+          : { ...page, candidatesUnavailable: input.candidatesUnavailable };
       });
     },
 
@@ -787,7 +790,9 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
     ): Promise<OpenQuestionExport> {
       return withPasses(deps, read, async (tx, passes) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
-        const { index, items } = await built(tx, passes, project.id);
+        const { input, index, items } = await built(tx, passes, project.id);
+        const missing = input.candidatesUnavailable;
+        const unavailable = missing === undefined ? {} : { candidatesUnavailable: missing };
         const { format, ...given } = query;
         const groups = exportGroups(given);
         const filter = groups === undefined ? given : { ...given, group: [...groups] };
@@ -798,6 +803,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
             filename: exportFilename(project.key, filter, format),
             contentType: 'text/csv; charset=utf-8',
             body: renderOpenQuestionsCsv(matching, concerns),
+            ...unavailable,
           };
         }
         const [latest] = await tx.events.list(project.id, {
@@ -812,7 +818,9 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
             asOf: latest?.at ?? project.createdAt,
             filter,
             concerns,
+            ...unavailable,
           }),
+          ...unavailable,
         };
       });
     },
@@ -833,33 +841,38 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       questionId: string,
       body: AnswerOpenQuestionBody,
     ): Promise<AnswerOpenQuestionResult> {
-      return withPasses(deps, write, async (tx, passes) => {
-        const { project } = await requireAnswering(tx, actor, projectRef);
-        await tx.projects.lockForWrite(project.id);
-        const question = currentItem(await itemsOf(tx, passes, project.id), questionId);
-        const text = normalizeAnswerText(body.text);
-        // NFC can lengthen a few scripts' letters, so the limit holds for the stored text.
-        if (text.length > MAX_ANSWER_CHARS) {
-          throw new DomainError(
-            'validation-failed',
-            `text: at most ${MAX_ANSWER_CHARS} characters after normalization`,
-          );
-        }
-        const draft: AnswerDraft = { question, kind: 'answer', text };
-        const warnings = personalDataWarnings(text);
-        const same = sameAnswer(draft);
-        if (same) return { result: 'unchanged', answer: same, question, warnings };
-        const [answer] = await recordAnswers(tx, project.id, actor, [draft]);
-        if (!answer) throw new Error('the note was not recorded');
-        // A note changes neither the status nor the basis of its relation or placement,
-        // so the item keeps its id, its state and everything but its answers.
-        return {
-          result: 'recorded',
-          answer,
-          question: { ...question, answers: [...question.answers, answer] },
-          warnings,
-        };
-      });
+      return withPasses(
+        deps,
+        write,
+        async (tx, passes) => {
+          const { project } = await requireAnswering(tx, actor, projectRef);
+          await tx.projects.lockForWrite(project.id);
+          const question = currentItem(await itemsOf(tx, passes, project.id), questionId);
+          const text = normalizeAnswerText(body.text);
+          // NFC can lengthen a few scripts' letters, so the limit holds for the stored text.
+          if (text.length > MAX_ANSWER_CHARS) {
+            throw new DomainError(
+              'validation-failed',
+              `text: at most ${MAX_ANSWER_CHARS} characters after normalization`,
+            );
+          }
+          const draft: AnswerDraft = { question, kind: 'answer', text };
+          const warnings = personalDataWarnings(text);
+          const same = sameAnswer(draft);
+          if (same) return { result: 'unchanged', answer: same, question, warnings };
+          const [answer] = await recordAnswers(tx, project.id, actor, [draft]);
+          if (!answer) throw new Error('the note was not recorded');
+          // A note changes neither the status nor the basis of its relation or placement,
+          // so the item keeps its id, its state and everything but its answers.
+          return {
+            result: 'recorded',
+            answer,
+            question: { ...question, answers: [...question.answers, answer] },
+            warnings,
+          };
+        },
+        BUSY_REFUSED,
+      );
     },
 
     /**
@@ -897,7 +910,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
         }
         return { dryRun: options.dryRun, counts, rows };
       };
-      return withPasses(deps, options.dryRun ? read : write, run);
+      return withPasses(deps, options.dryRun ? read : write, run, BUSY_REFUSED);
     },
 
     /**
@@ -917,116 +930,125 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       questionId: string,
       body: OpenQuestionActionBody,
     ): Promise<OpenQuestionActionResult> {
-      return withPasses(deps, write, async (tx, passes) => {
-        const { project } = await requireAnswering(tx, actor, projectRef);
-        if (sourceKindOf(actor) !== 'human') {
-          throw new DomainError('human-decision-required', 'only a human acts on open questions', {
-            reviewUrl: openQuestionsPath(project.key),
-          });
-        }
-        await tx.projects.lockForWrite(project.id);
-        const { input, index, items } = await built(tx, passes, project.id);
-        const question = currentItem(items, questionId);
-        if (!question.actions.some((a) => a.type === body.type)) {
-          throw refuse('action-not-offered', `this open question does not offer ${body.type}`);
-        }
-        const note = actionNote(body.note);
-        const warnings: PersonalDataWarning[] = note === null ? [] : personalDataWarnings(note);
-        let writes: ActionWrites;
-        let state: ChainState | null = null;
-        switch (body.type) {
-          case 'outside': {
-            const live = liveMark(question);
-            if (live) {
+      return withPasses(
+        deps,
+        write,
+        async (tx, passes) => {
+          const { project } = await requireAnswering(tx, actor, projectRef);
+          if (sourceKindOf(actor) !== 'human') {
+            throw new DomainError(
+              'human-decision-required',
+              'only a human acts on open questions',
+              {
+                reviewUrl: openQuestionsPath(project.key),
+              },
+            );
+          }
+          await tx.projects.lockForWrite(project.id);
+          const { input, index, items } = await built(tx, passes, project.id);
+          const question = currentItem(items, questionId);
+          if (!question.actions.some((a) => a.type === body.type)) {
+            throw refuse('action-not-offered', `this open question does not offer ${body.type}`);
+          }
+          const note = actionNote(body.note);
+          const warnings: PersonalDataWarning[] = note === null ? [] : personalDataWarnings(note);
+          let writes: ActionWrites;
+          let state: ChainState | null = null;
+          switch (body.type) {
+            case 'outside': {
+              const live = liveMark(question);
+              if (live) {
+                return {
+                  result: 'unchanged',
+                  question,
+                  relations: [],
+                  placements: [],
+                  answer: live,
+                  warnings,
+                };
+              }
+              const [answer] = await recordAnswers(tx, project.id, actor, [
+                { question, kind: 'outside-landscape', text: note },
+              ]);
+              if (!answer) throw new Error('the outside mark was not recorded');
+              // A mark changes no fact, so the item keeps its id: now `answered`.
+              const answers = [...question.answers, answer];
               return {
-                result: 'unchanged',
-                question,
+                result: 'applied',
+                question: {
+                  ...question,
+                  answers,
+                  state: answers.some(isLiveMark) ? 'answered' : 'open',
+                },
                 relations: [],
                 placements: [],
-                answer: live,
+                answer,
                 warnings,
               };
             }
-            const [answer] = await recordAnswers(tx, project.id, actor, [
-              { question, kind: 'outside-landscape', text: note },
-            ]);
-            if (!answer) throw new Error('the outside mark was not recorded');
-            // A mark changes no fact, so the item keeps its id: now `answered`.
-            const answers = [...question.answers, answer];
-            return {
-              result: 'applied',
-              question: {
-                ...question,
-                answers,
-                state: answers.some(isLiveMark) ? 'answered' : 'open',
-              },
-              relations: [],
-              placements: [],
-              answer,
-              warnings,
-            };
-          }
-          case 'link':
-            writes = await link(tx, project.id, actor, { input, index, question }, body, note);
-            break;
-          case 'place': {
-            const placed = await place(tx, project.id, actor, question, body, note);
-            ({ state } = placed);
-            writes = placed;
-            break;
-          }
-          case 'choose-copy': {
-            const chosen = await chooseCopy(
-              tx,
-              project.id,
-              actor,
-              { input, index, question },
-              body,
-              note,
-            );
-            ({ state } = chosen);
-            writes = chosen;
-            break;
-          }
-        }
-        const applied =
-          writes.relations.length > 0 || writes.placements.length > 0 || writes.answer !== null;
-        const relationRecords = writes.relations.map((w) => w.record);
-        const relations = await relationViews(
-          tx,
-          project.id,
-          relationRecords,
-          deps.expectedProcedure(),
-        );
-        const placementRecords = writes.placements.map((w) => w.record);
-        const placements =
-          state === null || placementRecords.length === 0
-            ? []
-            : await placementViews(
-                (ids) => tx.placementAssertions.listForPlacements(project.id, ids),
-                placementRecords,
-                placementViewContext(state),
+            case 'link':
+              writes = await link(tx, project.id, actor, { input, index, question }, body, note);
+              break;
+            case 'place': {
+              const placed = await place(tx, project.id, actor, question, body, note);
+              ({ state } = placed);
+              writes = placed;
+              break;
+            }
+            case 'choose-copy': {
+              const chosen = await chooseCopy(
+                tx,
+                project.id,
+                actor,
+                { input, index, question },
+                body,
+                note,
               );
-        const after = applied
-          ? ((await itemsOf(tx, passes, project.id)).find((q) => q.id === question.id) ?? null)
-          : question;
-        return {
-          result: applied ? 'applied' : 'unchanged',
-          question: after,
-          relations: writes.relations.map((w, i) => {
-            const relation = relations[i];
-            if (!relation) throw new Error('relation view missing');
-            return { effect: w.effect, relation };
-          }),
-          placements: writes.placements.map((w, i) => {
-            const placement = placements[i];
-            if (!placement) throw new Error('placement view missing');
-            return { effect: w.effect, placement };
-          }),
-          answer: writes.answer,
-          warnings,
-        };
-      });
+              ({ state } = chosen);
+              writes = chosen;
+              break;
+            }
+          }
+          const applied =
+            writes.relations.length > 0 || writes.placements.length > 0 || writes.answer !== null;
+          const relationRecords = writes.relations.map((w) => w.record);
+          const relations = await relationViews(
+            tx,
+            project.id,
+            relationRecords,
+            deps.expectedProcedure(),
+          );
+          const placementRecords = writes.placements.map((w) => w.record);
+          const placements =
+            state === null || placementRecords.length === 0
+              ? []
+              : await placementViews(
+                  (ids) => tx.placementAssertions.listForPlacements(project.id, ids),
+                  placementRecords,
+                  placementViewContext(state),
+                );
+          const after = applied
+            ? ((await itemsOf(tx, passes, project.id)).find((q) => q.id === question.id) ?? null)
+            : question;
+          return {
+            result: applied ? 'applied' : 'unchanged',
+            question: after,
+            relations: writes.relations.map((w, i) => {
+              const relation = relations[i];
+              if (!relation) throw new Error('relation view missing');
+              return { effect: w.effect, relation };
+            }),
+            placements: writes.placements.map((w, i) => {
+              const placement = placements[i];
+              if (!placement) throw new Error('placement view missing');
+              return { effect: w.effect, placement };
+            }),
+            answer: writes.answer,
+            warnings,
+          };
+        },
+        BUSY_REFUSED,
+      );
     },
 
     /**
@@ -1046,55 +1068,60 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       questionId: string,
       answerId: OpenQuestionAnswerId,
     ): Promise<WithdrawOpenQuestionAnswerResult> {
-      return withPasses(deps, write, async (tx, passes) => {
-        const { project } = await requireAnswering(tx, actor, projectRef);
-        if (sourceKindOf(actor) !== 'human') {
-          throw new DomainError(
-            'human-decision-required',
-            'only a human withdraws an outside mark',
-            {
-              reviewUrl: openQuestionsPath(project.key),
-            },
+      return withPasses(
+        deps,
+        write,
+        async (tx, passes) => {
+          const { project } = await requireAnswering(tx, actor, projectRef);
+          if (sourceKindOf(actor) !== 'human') {
+            throw new DomainError(
+              'human-decision-required',
+              'only a human withdraws an outside mark',
+              {
+                reviewUrl: openQuestionsPath(project.key),
+              },
+            );
+          }
+          await tx.projects.lockForWrite(project.id);
+          const question = currentItem(await itemsOf(tx, passes, project.id), questionId);
+          const answer = question.answers.find((a) => a.id === answerId);
+          if (!answer) throw new DomainError('not-found', 'answer not found on this open question');
+          if (answer.role !== 'outside-mark') {
+            throw refuse('not-an-outside-mark', 'only an outside mark is withdrawn; a note stays');
+          }
+          if (answer.withdrawal !== null) return { result: 'unchanged', answer, question };
+          const seq = await tx.events.append(project.id, {
+            type: 'open_question.answer_withdrawn',
+            principalId: actor.principalId,
+            clientId: actor.clientId,
+            subjectRef: question.subject.id,
+            payload: { questionId: question.id, answerId: answer.id },
+          });
+          await tx.openQuestionAnswers.withdraw({
+            answerId: answer.id,
+            projectId: project.id,
+            principalId: actor.principalId,
+            sourceKind: 'human',
+            seq,
+          });
+          const stored = (await tx.openQuestionAnswers.list(project.id)).find(
+            (a) => a.id === answer.id,
           );
-        }
-        await tx.projects.lockForWrite(project.id);
-        const question = currentItem(await itemsOf(tx, passes, project.id), questionId);
-        const answer = question.answers.find((a) => a.id === answerId);
-        if (!answer) throw new DomainError('not-found', 'answer not found on this open question');
-        if (answer.role !== 'outside-mark') {
-          throw refuse('not-an-outside-mark', 'only an outside mark is withdrawn; a note stays');
-        }
-        if (answer.withdrawal !== null) return { result: 'unchanged', answer, question };
-        const seq = await tx.events.append(project.id, {
-          type: 'open_question.answer_withdrawn',
-          principalId: actor.principalId,
-          clientId: actor.clientId,
-          subjectRef: question.subject.id,
-          payload: { questionId: question.id, answerId: answer.id },
-        });
-        await tx.openQuestionAnswers.withdraw({
-          answerId: answer.id,
-          projectId: project.id,
-          principalId: actor.principalId,
-          sourceKind: 'human',
-          seq,
-        });
-        const stored = (await tx.openQuestionAnswers.list(project.id)).find(
-          (a) => a.id === answer.id,
-        );
-        if (!stored) throw new Error('an answer vanished inside its transaction');
-        const withdrawn = toOpenQuestionAnswer(stored);
-        const answers = question.answers.map((a) => (a.id === answer.id ? withdrawn : a));
-        return {
-          result: 'withdrawn',
-          answer: withdrawn,
-          question: {
-            ...question,
-            answers,
-            state: answers.some(isLiveMark) ? 'answered' : 'open',
-          },
-        };
-      });
+          if (!stored) throw new Error('an answer vanished inside its transaction');
+          const withdrawn = toOpenQuestionAnswer(stored);
+          const answers = question.answers.map((a) => (a.id === answer.id ? withdrawn : a));
+          return {
+            result: 'withdrawn',
+            answer: withdrawn,
+            question: {
+              ...question,
+              answers,
+              state: answers.some(isLiveMark) ? 'answered' : 'open',
+            },
+          };
+        },
+        BUSY_REFUSED,
+      );
     },
   };
 }

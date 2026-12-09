@@ -7102,6 +7102,10 @@ const Finding = object({
 	id: "Finding",
 	description: "A deterministic finding about the landscape."
 });
+const ClaimBoundUnavailable = literal("server-busy").meta({
+	id: "ClaimBoundUnavailable",
+	description: "Why the findings claim-bound are missing."
+});
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/candidates.ts
 const CandidateBasis = _enum([
@@ -7339,6 +7343,7 @@ const ProblemCode = _enum([
 	"wrong-task-kind",
 	"payload-too-large",
 	"unsupported-media-type",
+	"server-busy",
 	"internal",
 	"not-implemented"
 ]).meta({
@@ -7429,6 +7434,10 @@ const PROBLEMS = {
 	"unsupported-media-type": {
 		status: 415,
 		title: "Unsupported media type"
+	},
+	"server-busy": {
+		status: 503,
+		title: "Server busy"
 	},
 	internal: {
 		status: 500,
@@ -9642,7 +9651,10 @@ const NoLinkList = object({ items: array(NoLink) }).meta({
 	description: "Live, current agent no-links, oldest first."
 });
 const FindingQuery = object({ modelKey: ModelKey.optional() });
-const FindingList = object({ items: array(Finding) }).meta({
+const FindingList = object({
+	items: array(Finding),
+	claimBoundUnavailable: ClaimBoundUnavailable.optional()
+}).meta({
 	id: "FindingList",
 	description: "Deterministic findings of the project head."
 });
@@ -9693,7 +9705,8 @@ const Landscape = object({
 	seq: number$1().int().min(0),
 	models: array(LandscapeModel),
 	relations: array(Relation),
-	findings: array(Finding)
+	findings: array(Finding),
+	claimBoundUnavailable: ClaimBoundUnavailable.optional()
 }).meta({
 	id: "Landscape",
 	description: "The current process landscape of a project."
@@ -10626,7 +10639,8 @@ const OpenQuestionPage = object({
 	nextCursor: union([Cursor, _null()]),
 	total: count(),
 	totals: OpenQuestionTotals,
-	askByModel: record(ModelKey, number$1().int().min(1))
+	askByModel: record(ModelKey, number$1().int().min(1)),
+	candidatesUnavailable: CandidatesUnavailable.optional()
 }).meta({
 	id: "OpenQuestionPage",
 	description: "A page of open questions."
@@ -11255,6 +11269,7 @@ const AMENDMENT_WRITE_PROBLEMS = [
 	"forbidden",
 	"insufficient-scope"
 ];
+const BUSY_REFUSED = "While the server is too busy for the head's candidate pass, the answer is 503 `server-busy` and nothing is written (the open questions rest on the candidates: without them, every process would look isolated); try again later. A landscape whose pass is too complex is answered as usual, without `isolated-process` items.";
 const STORED_BYTES_REFUSED = "Where the server refuses to read the stored bytes of the model now (a limit stricter than when they were stored, the parse pool's CPU time or memory of one file, the request's budget of CPU time for parsing, the parse pool's wall-clock backstop on a busy server), the answer is 422 `bpmn-invalid` with the refusal's code as `reason` (`too-complex`, `budget-exhausted`, `server-busy`, `too-many-elements`, `not-xml`, …) and the refused step as `step`: `read-stored` (reading the stored bytes for amendments) or `apply-amendments` (applying the live amendments to them). A corrected import of the model is the remedy, for `server-busy` trying again later, for `budget-exhausted` less work in one request. Withdrawing every amendment of the model at once (a human: `POST …/models/{model}/amendments/withdrawal`, `analyzr amendments withdraw --model <key> -p <project>`, or „Alle Ergänzungen dieses Modells zurücknehmen“ in the web) applies none and takes the uploaded revision's stored facts (it reads the stored bytes only where those facts are of an earlier facts version), so it also ends a refusal at `apply-amendments` and one at `read-stored` of a withdrawal that leaves amendments, but for `server-busy` and `budget-exhausted`; the problem's `detail` names it there.";
 function jsonBody(schema) {
 	return {
@@ -11435,7 +11450,7 @@ withDemoReadOnly({
 		operationId: "getProjectSummary",
 		tags: ["projects"],
 		summary: "A project's open work and the time of its latest change (the projects list)",
-		description: "The counts of the project tabs’ badges in one call: `reviewItems` (relations proposed, or accepted with an endpoint that changed or is missing), `openPlacements` (the same rule on the value chain, 0 without one) and `ask` (the open questions’ `totals.ask` of `state=open`), plus `lastEventAt` and `pairsToJudge` (about how many possible relations the agents’ next run will judge: those of the relations tasks an agent may claim now, each pair once, without judged and settled pairs; tasks an agent holds count not). Readable by every member (permission `read`); the web UI shows the badge counts only to roles that may decide (editor, owner), and `pairsToJudge` to every member beside the models waiting for an agent.",
+		description: "The counts of the project tabs’ badges in one call: `reviewItems` (relations proposed, or accepted with an endpoint that changed or is missing), `openPlacements` (the same rule on the value chain, 0 without one) and `ask` (the open questions’ `totals.ask` of `state=open`), plus `lastEventAt` and `pairsToJudge` (about how many possible relations the agents’ next run will judge: those of the relations tasks an agent may claim now, each pair once, without judged and settled pairs; tasks an agent holds count not). Readable by every member (permission `read`); the web UI shows the badge counts only to roles that may decide (editor, owner), and `pairsToJudge` to every member beside the models waiting for an agent. An answer whose candidate pass was `server-busy` carries `Cache-Control: no-store`.",
 		request: { params: projectParams },
 		responses: {
 			200: json$1(ProjectSummary, "The project summary"),
@@ -11622,7 +11637,7 @@ withDemoReadOnly({
 		operationId: "amendModel",
 		tags: ["amendments"],
 		summary: "Amend fields of a model: a new amended head (`If-Match: \"r<headRev>\"`; `?dryRun=true` first)",
-		description: `Records up to 20 amendments of one model (M6 §4.8 c) in one transaction under the project lock: the uploaded revision stays as it came, and analyzr writes an amended revision computed from its bytes by byte-preserving splices (never a bpmn-moddle round trip), checked by extracting it again; it becomes the head, with \`source.kind: amendment\`, its \`upstream\` and the plan of every live amendment. A new amendment of an element and op supersedes the live one. Events: \`model.amended\` (ids, elements and ops, no values), then the amended revision's \`model.revised\`. The new head sets off what any change from the tool does (rules, endpoint states, the relations task, the placement input); a manual link from the call to the target it now calls, and one to a \`partner\` whose key-tier proposal the amendment accepts, is retired by a human rejection. Each item is \`recorded\`, \`unchanged\` (identical to its live amendment) or \`not-applicable\` with the reason; a request with a \`not-applicable\` item writes nothing (422 \`validation-failed\`, \`reason: 'amendment-not-applicable'\`, the items in \`items\`). The answer carries the effect at the element and the cost (pairs to re-judge, a claimed relations task); \`dryRun=true\` computes the same and writes nothing. \`If-Match: "r<headRev>"\` is required (428 \`precondition-required\`) and checked under the lock (412 \`revision-conflict\` with \`headRev\`). Humans only and both permissions \`review\` and \`write\`: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`, a scope without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED}`,
+		description: `Records up to 20 amendments of one model (M6 §4.8 c) in one transaction under the project lock: the uploaded revision stays as it came, and analyzr writes an amended revision computed from its bytes by byte-preserving splices (never a bpmn-moddle round trip), checked by extracting it again; it becomes the head, with \`source.kind: amendment\`, its \`upstream\` and the plan of every live amendment. A new amendment of an element and op supersedes the live one. Events: \`model.amended\` (ids, elements and ops, no values), then the amended revision's \`model.revised\`. The new head sets off what any change from the tool does (rules, endpoint states, the relations task, the placement input); a manual link from the call to the target it now calls, and one to a \`partner\` whose key-tier proposal the amendment accepts, is retired by a human rejection. Each item is \`recorded\`, \`unchanged\` (identical to its live amendment) or \`not-applicable\` with the reason; a request with a \`not-applicable\` item writes nothing (422 \`validation-failed\`, \`reason: 'amendment-not-applicable'\`, the items in \`items\`). The answer carries the effect at the element and the cost (pairs to re-judge, a claimed relations task); \`dryRun=true\` computes the same and writes nothing. \`If-Match: "r<headRev>"\` is required (428 \`precondition-required\`) and checked under the lock (412 \`revision-conflict\` with \`headRev\`). Humans only and both permissions \`review\` and \`write\`: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`, a scope without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED} ${BUSY_REFUSED} So is the dry run (the fields an amendment may set rest on them).`,
 		request: {
 			params: modelParams,
 			query: AmendModelQuery,
@@ -11632,7 +11647,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(AmendModelResult, "A dry run, or `unchanged`"),
 			201: json$1(AmendModelResult, "The amendments were recorded"),
-			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "conflict", "revision-conflict", "precondition-required", "bpmn-invalid")
+			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "conflict", "revision-conflict", "precondition-required", "bpmn-invalid", "server-busy")
 		}
 	},
 	withdrawModelAmendments: {
@@ -11716,11 +11731,12 @@ withDemoReadOnly({
 		operationId: "getLandscape",
 		tags: ["relations"],
 		summary: "The project head: models, processes, relations, findings (ETag `\"s<seq>\"`)",
+		description: "While the server is too busy for the head's candidate pass, the findings `claim-bound` are missing and `claimBoundUnavailable` says so; that answer carries no `ETag` and `Cache-Control: no-store`, so no client keeps it (blind review 14).",
 		request: { params: projectParams },
 		responses: {
 			200: {
 				...json$1(Landscape, "The landscape"),
-				headers: object({ ETag: string().meta({ description: "`\"s<seq>\"`" }) })
+				headers: object({ ETag: string().optional().meta({ description: "`\"s<seq>\"`; none with `claimBoundUnavailable`" }) })
 			},
 			304: { description: "Not modified (`If-None-Match` matched)" },
 			...problems(...READ_PROBLEMS)
@@ -11759,7 +11775,7 @@ withDemoReadOnly({
 		operationId: "listFindings",
 		tags: ["relations"],
 		summary: "Deterministic findings of the project head",
-		description: "Each finding lists at most its first 100 refs, with `refCount` counting them all when it has more. `modelKey` keeps the findings with a ref in that model, and a finding with more than 100 refs then lists every ref of that model (so possibly more than 100), then the others' first refs up to 100 in all; `refCount` counts them all when some are left out.",
+		description: "Each finding lists at most its first 100 refs, with `refCount` counting them all when it has more. `modelKey` keeps the findings with a ref in that model, and a finding with more than 100 refs then lists every ref of that model (so possibly more than 100), then the others' first refs up to 100 in all; `refCount` counts them all when some are left out. While the server is too busy for the head's candidate pass, the findings `claim-bound` are missing, `claimBoundUnavailable` says so and the answer carries `Cache-Control: no-store`.",
 		request: {
 			params: projectParams,
 			query: FindingQuery
@@ -11791,7 +11807,7 @@ withDemoReadOnly({
 		operationId: "listOpenQuestions",
 		tags: ["open-questions"],
 		summary: "Open questions: the gaps that block links and placements, from every source and the gap signals",
-		description: "Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, question, label), agents' questions on proposals waiting for review, current unsure placement verdicts, no-links coded `call-target` or `collaboration`, the summaries of current submissions and the pairs they left unjudged, and the gap signals over the head facts. Questions first, then the value chain findings (`process-without-step`, `step-without-process`, `unresolved-link`), then informational items (`summary-note`, `descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind and id. `modelKey` matches a model or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most one primary, German labels from code) and its `answers` (notes and outside marks); it is `answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. An item whose call, coded end or pool flows a human, an owner's rule or the rule tier linked by an accepted relation to another process leaves the list (R1), and so does a duplicated process id while no call towards its copies waits for a decision (R1b); `listFindings` keeps listing their findings. Since UX2a each item carries its `group` (`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, `info` „Zur Information“; a label and a filter, never a sort key) and its question first (`text`) with the reason apart (`detail`); `group` filters (repeat it for several), `totals` counts the items per group under every filter but `group`, and `askByModel` the distinct subjects of the `ask` items per model that are neither a relation nor a placement. One question per process: a process with a held placement, an agent's question on one of its placements or an unsure verdict has no `process-without-step` item.",
+		description: "Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, question, label), agents' questions on proposals waiting for review, current unsure placement verdicts, no-links coded `call-target` or `collaboration`, the summaries of current submissions and the pairs they left unjudged, and the gap signals over the head facts. Questions first, then the value chain findings (`process-without-step`, `step-without-process`, `unresolved-link`), then informational items (`summary-note`, `descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind and id. `modelKey` matches a model or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most one primary, German labels from code) and its `answers` (notes and outside marks); it is `answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. An item whose call, coded end or pool flows a human, an owner's rule or the rule tier linked by an accepted relation to another process leaves the list (R1), and so does a duplicated process id while no call towards its copies waits for a decision (R1b); `listFindings` keeps listing their findings. Since UX2a each item carries its `group` (`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, `info` „Zur Information“; a label and a filter, never a sort key) and its question first (`text`) with the reason apart (`detail`); `group` filters (repeat it for several), `totals` counts the items per group under every filter but `group`, and `askByModel` the distinct subjects of the `ask` items per model that are neither a relation nor a placement. One question per process: a process with a held placement, an agent's question on one of its placements or an unsure verdict has no `process-without-step` item. While the head's candidate pass is unavailable, `candidatesUnavailable` says why and no `isolated-process` item is listed (without candidates every process would look isolated, owner decision 36, blind review 14); with `server-busy` the answer carries `Cache-Control: no-store`.",
 		request: {
 			params: projectParams,
 			query: OpenQuestionQuery
@@ -11807,7 +11823,7 @@ withDemoReadOnly({
 		operationId: "exportOpenQuestions",
 		tags: ["open-questions"],
 		summary: "The open questions as a Markdown or CSV download, with the filters of the list",
-		description: `Every open question matching the filters, in list order, as an attachment. Without \`group\`, only the \`ask\` items („Zu klären“, UX2a: the customer is asked what needs clarifying, not the agents' questions on proposals), unless \`kind\` or \`source\` names what to export (then every group); the file name stays \`offene-fragen-<project key>\` for that default. \`markdown\` (default): for the customer, in plain German: the date of the project's latest event („Stand 17.10.2026“) with the count of open and settled items, grouped by the contact hint (step owners, else lanes, else „Ohne Ansprechpartner“; never the folder), per item its question and reason (an agent's verbatim reason after „Laut Agent:“), „Betrifft“ with the element and the model by name, the contact hint (lanes and step owners), notes (a hold's as „Antwort“) and outside marks with their dates; the id only as an HTML comment after the heading (\`<!-- q-… -->\`, invisible when rendered, the way back to \`analyzr questions answer\`); no refs, seqs, sources or handles. \`csv\`: the questions without the informational items (\`summary-note\`, \`descriptive-model\`, which ask nothing), UTF-8 with a byte order mark, \`;\`-separated (what German spreadsheet programs open directly), CRLF, every field quoted, the columns ${OPEN_QUESTION_CSV_COLUMNS.map((c) => `\`${c}\``).join(", ")}; \`Frage\` holds the question, its reason as the second sentence and „Betrifft: …“; \`Antwort\` is empty for the customer to fill in, or holds the item's latest note (M6 S5c-1; read back, it is \`unchanged\`); a sheet exported before UX2a names the contact column \`Ansprechpartner-Hinweis\` and reads all the same. A cell starting with \`=\`, \`+\`, \`-\`, \`@\`, a tab, a carriage return or their full-width forms (also after a run of \`'\`) gets a leading \`'\`, so spreadsheets never run it as a formula. The file name carries the filters (\`offene-fragen-<project key>-<filters>.csv\`; \`state=open\` adds nothing, the name says „offene“ already).`,
+		description: `Every open question matching the filters, in list order, as an attachment. Without \`group\`, only the \`ask\` items („Zu klären“, UX2a: the customer is asked what needs clarifying, not the agents' questions on proposals), unless \`kind\` or \`source\` names what to export (then every group); the file name stays \`offene-fragen-<project key>\` for that default. \`markdown\` (default): for the customer, in plain German: the date of the project's latest event („Stand 17.10.2026“) with the count of open and settled items, grouped by the contact hint (step owners, else lanes, else „Ohne Ansprechpartner“; never the folder), per item its question and reason (an agent's verbatim reason after „Laut Agent:“), „Betrifft“ with the element and the model by name, the contact hint (lanes and step owners), notes (a hold's as „Antwort“) and outside marks with their dates; the id only as an HTML comment after the heading (\`<!-- q-… -->\`, invisible when rendered, the way back to \`analyzr questions answer\`); no refs, seqs, sources or handles. \`csv\`: the questions without the informational items (\`summary-note\`, \`descriptive-model\`, which ask nothing), UTF-8 with a byte order mark, \`;\`-separated (what German spreadsheet programs open directly), CRLF, every field quoted, the columns ${OPEN_QUESTION_CSV_COLUMNS.map((c) => `\`${c}\``).join(", ")}; \`Frage\` holds the question, its reason as the second sentence and „Betrifft: …“; \`Antwort\` is empty for the customer to fill in, or holds the item's latest note (M6 S5c-1; read back, it is \`unchanged\`); a sheet exported before UX2a names the contact column \`Ansprechpartner-Hinweis\` and reads all the same. A cell starting with \`=\`, \`+\`, \`-\`, \`@\`, a tab, a carriage return or their full-width forms (also after a run of \`'\`) gets a leading \`'\`, so spreadsheets never run it as a formula. The file name carries the filters (\`offene-fragen-<project key>-<filters>.csv\`; \`state=open\` adds nothing, the name says „offene“ already). While the head's candidate pass is unavailable, the header \`Analyzr-Candidates-Unavailable\` names why, the Markdown says so below its date, and no \`isolated-process\` item is exported (blind review 14).`,
 		request: {
 			params: projectParams,
 			query: OpenQuestionExportQuery
@@ -11815,7 +11831,10 @@ withDemoReadOnly({
 		responses: {
 			200: {
 				description: "The export",
-				headers: object({ "Content-Disposition": string().meta({ description: "`attachment; filename=\"offene-fragen-<project key>.md\"` (or `.csv`); with filters, their values as an ASCII slug before the extension, e.g. `offene-fragen-p-finanzen-black-box-partner.csv`" }) }),
+				headers: object({
+					"Content-Disposition": string().meta({ description: "`attachment; filename=\"offene-fragen-<project key>.md\"` (or `.csv`); with filters, their values as an ASCII slug before the extension, e.g. `offene-fragen-p-finanzen-black-box-partner.csv`" }),
+					"Analyzr-Candidates-Unavailable": _enum(["too-complex", "server-busy"]).optional().meta({ description: "Why the head's candidate pass is missing (no `isolated-process` items); none when it is there" })
+				}),
 				content: {
 					"text/markdown": { schema: string() },
 					"text/csv": { schema: string() }
@@ -11830,7 +11849,7 @@ withDemoReadOnly({
 		operationId: "answerOpenQuestion",
 		tags: ["open-questions"],
 		summary: "Add a note to an open question (humans only)",
-		description: `Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only \`open_question_answer\`; a note informs and leaves the item \`open\` (only an outside mark makes it \`answered\`, \`actOnOpenQuestion\`). The body is \`{text}\` only: S5a's \`kind\` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note through the note use case, so the next claim of either model shows it (a hold stays until a human decides it); on a placement a human note through the placement note use case (on an agent's question the process becomes due, nothing is queued; a held placement keeps homing its process, so it is not due until a human decides the hold); anything else stays with the answer (shown and exported, it reaches no agent before M6 S7). A note identical to the id's latest note answers 200 \`unchanged\` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns \`warnings\` and never blocks. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. An id that names no current open question (its source changed, which changes the id) is 404 \`not-found\`.`,
+		description: `Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only \`open_question_answer\`; a note informs and leaves the item \`open\` (only an outside mark makes it \`answered\`, \`actOnOpenQuestion\`). The body is \`{text}\` only: S5a's \`kind\` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note through the note use case, so the next claim of either model shows it (a hold stays until a human decides it); on a placement a human note through the placement note use case (on an agent's question the process becomes due, nothing is queued; a held placement keeps homing its process, so it is not due until a human decides the hold); anything else stays with the answer (shown and exported, it reaches no agent before M6 S7). A note identical to the id's latest note answers 200 \`unchanged\` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns \`warnings\` and never blocks. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. An id that names no current open question (its source changed, which changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
 		request: {
 			params: openQuestionParams,
 			body: jsonBody(AnswerOpenQuestionBody)
@@ -11838,7 +11857,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(AnswerOpenQuestionResult, "An identical note was recorded earlier"),
 			201: json$1(AnswerOpenQuestionResult, "The note was recorded"),
-			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden")
+			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden", "server-busy")
 		}
 	},
 	answerOpenQuestions: {
@@ -11847,7 +11866,7 @@ withDemoReadOnly({
 		operationId: "answerOpenQuestions",
 		tags: ["open-questions"],
 		summary: "Record the answers of a filled-in sheet (`?dryRun=true` first; humans only)",
-		description: `The rows of the CSV the export wrote (\`id\`, \`Antwort\`; \`readAnswerSheet\` in \`@analyzr/contracts/open-question-csv\` reads them), each filled \`Antwort\` recorded as a note as by \`answerOpenQuestion\`, all in one transaction. A sheet exported before M6 S5c-1 still reads: its \`Antwortart\` „Liegt außerhalb der Landschaft“ (\`outside-landscape\`) records an outside mark with the text as its note, except on a relation or placement item (a note); „Antwort“, „Wird im Modell ergänzt“ and an empty cell record a note. Rows with an empty answer are ignored (counted only); an id that names no current open question (also one whose source changed since the export) is listed \`unknown\` and never stored; a row with a text over ${MAX_ANSWER_CHARS} characters, control characters, an unknown \`Antwortart\` or an id an earlier row answers is listed \`invalid\` and never stored; a note identical to the item's latest note, or a mark on an item a live mark marks, is \`unchanged\`. \`row\` is the position in \`rows\`. \`dryRun=true\` lists the same and stores nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ${MAX_ANSWER_SHEET_BODY_BYTES} bytes per call (413 \`payload-too-large\` above).`,
+		description: `The rows of the CSV the export wrote (\`id\`, \`Antwort\`; \`readAnswerSheet\` in \`@analyzr/contracts/open-question-csv\` reads them), each filled \`Antwort\` recorded as a note as by \`answerOpenQuestion\`, all in one transaction. A sheet exported before M6 S5c-1 still reads: its \`Antwortart\` „Liegt außerhalb der Landschaft“ (\`outside-landscape\`) records an outside mark with the text as its note, except on a relation or placement item (a note); „Antwort“, „Wird im Modell ergänzt“ and an empty cell record a note. Rows with an empty answer are ignored (counted only); an id that names no current open question (also one whose source changed since the export) is listed \`unknown\` and never stored; a row with a text over ${MAX_ANSWER_CHARS} characters, control characters, an unknown \`Antwortart\` or an id an earlier row answers is listed \`invalid\` and never stored; a note identical to the item's latest note, or a mark on an item a live mark marks, is \`unchanged\`. \`row\` is the position in \`rows\`. \`dryRun=true\` lists the same and stores nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ${MAX_ANSWER_SHEET_BODY_BYTES} bytes per call (413 \`payload-too-large\` above). ${BUSY_REFUSED} So is the dry run.`,
 		request: {
 			params: projectParams,
 			query: AnswerSheetQuery,
@@ -11855,7 +11874,7 @@ withDemoReadOnly({
 		},
 		responses: {
 			200: json$1(AnswerSheetResult, "What the sheet stored or would store"),
-			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden", "payload-too-large")
+			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden", "payload-too-large", "server-busy")
 		}
 	},
 	actOnOpenQuestion: {
@@ -11864,7 +11883,7 @@ withDemoReadOnly({
 		operationId: "actOnOpenQuestion",
 		tags: ["open-questions"],
 		summary: "Act on an open question: link, place, choose the valid copy, mark outside (humans)",
-		description: "Runs one of the item's `actions` (M6 §4.8 a) in one transaction under the project lock, through the use cases that exist. `link`: per target a live typed relation between the anchor and the target (proposed or held: a rule-tier or key-tier proposal, an agent's) is accepted as the human's decision, else an accepted `manual` relation is written (a pool's flows: one per anchor, directed like its flow); the rationale is German and from code („Aus „Offene Fragen“: …“) plus the note. `place`: a manual placement, accepted at once. `choose-copy`: the calls towards the copies are accepted towards the valid copy and rejected towards the others, all or nothing with their versions (409 `conflict` otherwise); with `placeOthersOutside` the other copies without a home step go to `@outside`; the note is a note on the item. `outside`: an outside mark (an `open_question_answer` of kind `outside-landscape`, its text the note or null); while a live mark exists, 200 `unchanged`. The answer names the relations and placements written (`manual`: „Rückgängig“ rejects them through the decision routes) or decided, and the item as the list now shows it (`null` when the action took it off). An id that names no current item is 404 `not-found`; an action the item does not offer is 422 `validation-failed` with `reason: 'action-not-offered'`. Owner or editor on an interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`.",
+		description: "Runs one of the item's `actions` (M6 §4.8 a) in one transaction under the project lock, through the use cases that exist. `link`: per target a live typed relation between the anchor and the target (proposed or held: a rule-tier or key-tier proposal, an agent's) is accepted as the human's decision, else an accepted `manual` relation is written (a pool's flows: one per anchor, directed like its flow); the rationale is German and from code („Aus „Offene Fragen“: …“) plus the note. `place`: a manual placement, accepted at once. `choose-copy`: the calls towards the copies are accepted towards the valid copy and rejected towards the others, all or nothing with their versions (409 `conflict` otherwise); with `placeOthersOutside` the other copies without a home step go to `@outside`; the note is a note on the item. `outside`: an outside mark (an `open_question_answer` of kind `outside-landscape`, its text the note or null); while a live mark exists, 200 `unchanged`. The answer names the relations and placements written (`manual`: „Rückgängig“ rejects them through the decision routes) or decided, and the item as the list now shows it (`null` when the action took it off). An id that names no current item is 404 `not-found`; an action the item does not offer is 422 `validation-failed` with `reason: 'action-not-offered'`. Owner or editor on an interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`. " + BUSY_REFUSED,
 		request: {
 			params: openQuestionParams,
 			body: jsonBody(OpenQuestionActionBody)
@@ -11872,7 +11891,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(OpenQuestionActionResult, "Nothing to write (`unchanged`)"),
 			201: json$1(OpenQuestionActionResult, "The action was applied"),
-			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden", "conflict")
+			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden", "conflict", "server-busy")
 		}
 	},
 	withdrawOpenQuestionAnswer: {
@@ -11881,12 +11900,12 @@ withDemoReadOnly({
 		operationId: "withdrawOpenQuestionAnswer",
 		tags: ["open-questions"],
 		summary: "Withdraw an outside mark („Rückgängig“; humans only)",
-		description: "Ends an outside mark of the item (M6 §4.8 b) with a row in the append-only `open_question_answer_withdrawal` and an `open_question.answer_withdrawn` event; the mark no longer counts, so the item is `open` again unless another live mark names it, and marking again records a new mark. A mark withdrawn before answers 200 `unchanged`. Only outside marks are withdrawn (a note is 422 `validation-failed` with `reason: 'not-an-outside-mark'`); an id that names no current item, or an answer of another item, is 404 `not-found`. Owner or editor on an interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`.",
+		description: `Ends an outside mark of the item (M6 §4.8 b) with a row in the append-only \`open_question_answer_withdrawal\` and an \`open_question.answer_withdrawn\` event; the mark no longer counts, so the item is \`open\` again unless another live mark names it, and marking again records a new mark. A mark withdrawn before answers 200 \`unchanged\`. Only outside marks are withdrawn (a note is 422 \`validation-failed\` with \`reason: 'not-an-outside-mark'\`); an id that names no current item, or an answer of another item, is 404 \`not-found\`. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. ${BUSY_REFUSED}`,
 		request: { params: openQuestionAnswerParams },
 		responses: {
 			200: json$1(WithdrawOpenQuestionAnswerResult, "The mark was withdrawn before"),
 			201: json$1(WithdrawOpenQuestionAnswerResult, "The mark was withdrawn"),
-			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden")
+			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden", "server-busy")
 		}
 	},
 	getRelationAssertions: {
