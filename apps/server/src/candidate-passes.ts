@@ -17,10 +17,12 @@
  * and a version beyond them is answered `server-busy` at once. A reader
  * waits at most {@link CandidatePassOptions.waitMs} from its request, its
  * queue time included, and then reads without candidates (`server-busy`);
- * the pass goes on and is kept for the next read. A queued pass of a
- * project's head is dropped once a newer head of that project is asked for,
- * and a head's facts are read only when its pass starts (a pass whose head
- * moved meanwhile is not computed), so the queue holds no facts. Pure
+ * the pass goes on and is kept for the next read. Projects with the same landscape
+ * version share its pass: a queued pass is dropped only once every project
+ * that asked for it has asked for a newer head (blind review 14), and a
+ * head's facts are read only when its pass starts, from the first of its
+ * readers' projects whose head still is that version (a pass whose heads
+ * all moved meanwhile is not computed), so the queue holds no facts. Pure
  * infrastructure: the domain gets it through `AnalysisPort.candidatePass`.
  */
 import type { ProjectFacts } from '@analyzr/contracts';
@@ -76,11 +78,19 @@ interface Entry {
 /** A pass asked for: queued or computing, with the readers waiting for it. */
 interface Flight {
   readonly version: string | null;
-  readonly request: PassRequest;
+  /**
+   * The requests of its readers, first first, of projects whose head it
+   * still is: when it starts, their facts are read in turn until one gives
+   * the landscape.
+   */
+  requests: PassRequest[];
+  /** Per project that asked for it, the newest head seq it was asked for. */
+  readonly heads: Map<string, number>;
+  /** A reader asked without a head (a would-be landscape): never dropped. */
+  headless: boolean;
   readonly done: Promise<CandidatePassOutcome>;
   settle: (outcome: CandidatePassOutcome) => void;
   fail: (err: unknown) => void;
-  queued: boolean;
 }
 
 /** The bytes a remembered refusal counts. */
@@ -145,18 +155,27 @@ export class CandidatePasses {
    * The pass of a landscape version ({@link PassRequest}): kept, or the one
    * computing or queued for it, or a new one if the queue has room;
    * `server-busy` where it has none, where a newer head of the project was
-   * asked for, or once the reader waited {@link CandidatePassOptions.waitMs}.
+   * asked for and no pass of its version is under way, or once the reader
+   * waited {@link CandidatePassOptions.waitMs}.
    */
   get(request: PassRequest): Promise<CandidatePassOutcome> {
     const { version, head } = request;
     if (version !== null) {
       const hit = this.peek(version);
       if (hit !== undefined) return Promise.resolve(hit);
-      const known = this.flights.get(version);
-      if (known !== undefined) return this.waitFor(known);
     }
-    if (head !== undefined && !this.newestHead(head.project, head.seq)) {
-      return Promise.resolve(BUSY);
+    const known = version === null ? undefined : this.flights.get(version);
+    if (head !== undefined) {
+      const newest = this.heads.get(head.project);
+      // An older head than one asked for: it reads a pass already under way, else none.
+      if (newest !== undefined && head.seq < newest) {
+        return known === undefined ? Promise.resolve(BUSY) : this.waitFor(known);
+      }
+      this.newestHead(head.project, head.seq, version);
+    }
+    if (known !== undefined) {
+      this.join(known, request);
+      return this.waitFor(known);
     }
     if (this.active >= this.concurrency && this.queue.length >= this.maxQueued) {
       return Promise.resolve(BUSY);
@@ -167,33 +186,57 @@ export class CandidatePasses {
       settle = resolve;
       fail = reject;
     });
-    const flight: Flight = { version, request, done, settle, fail, queued: true };
+    const flight: Flight = {
+      version,
+      requests: [],
+      heads: new Map(),
+      headless: false,
+      done,
+      settle,
+      fail,
+    };
+    this.join(flight, request);
     if (version !== null) this.flights.set(version, flight);
     this.queue.push(flight);
     this.dispatch();
     return this.waitFor(flight);
   }
 
+  /** `request` reads `flight`: its facts are one more source, its head one more to supersede. */
+  private join(flight: Flight, request: PassRequest): void {
+    flight.requests.push(request);
+    const { head } = request;
+    if (head === undefined) {
+      flight.headless = true;
+      return;
+    }
+    const seq = flight.heads.get(head.project);
+    if (seq === undefined || seq < head.seq) flight.heads.set(head.project, head.seq);
+  }
+
   /**
-   * Notes `seq` as the project's newest head and drops the queued passes of
-   * older heads; `false` when a newer head of the project was asked for.
+   * Notes `seq` as the project's newest head; a queued pass of another
+   * version that the project asked for with an older head no longer counts
+   * it, and is dropped once no project it was asked for still has it as its
+   * head (and no reader asked without one).
    */
-  private newestHead(project: string, seq: number): boolean {
+  private newestHead(project: string, seq: number, version: string | null): void {
     const newest = this.heads.get(project);
-    if (newest !== undefined && seq < newest) return false;
     this.heads.delete(project);
     this.heads.set(project, seq);
     if (this.heads.size > HEADS_KEPT) {
       const oldest = this.heads.keys().next().value;
       if (oldest !== undefined) this.heads.delete(oldest);
     }
-    if (newest !== undefined && seq > newest) {
-      for (const flight of [...this.queue]) {
-        const h = flight.request.head;
-        if (h?.project === project && h.seq < seq) this.drop(flight);
-      }
+    if (newest === undefined || seq <= newest) return;
+    for (const flight of [...this.queue]) {
+      if (flight.version !== null && flight.version === version) continue;
+      const asked = flight.heads.get(project);
+      if (asked === undefined || asked >= seq) continue;
+      flight.heads.delete(project);
+      flight.requests = flight.requests.filter((r) => r.head?.project !== project);
+      if (flight.heads.size === 0 && !flight.headless) this.drop(flight);
     }
-    return true;
   }
 
   /** A queued pass no longer current: its readers go without it. */
@@ -218,17 +261,29 @@ export class CandidatePasses {
     while (this.active < this.concurrency) {
       const flight = this.queue.shift();
       if (flight === undefined) return;
-      flight.queued = false;
       this.active++;
       void this.run(flight);
     }
   }
 
+  /**
+   * The landscape of `flight`, from the first of its readers (from `from` on)
+   * whose head still is its version; at hand at once where that reader gave
+   * the facts themselves.
+   */
+  private factsOf(flight: Flight, from = 0): ProjectFacts | null | Promise<ProjectFacts | null> {
+    const request = flight.requests[from];
+    if (request === undefined) return null;
+    const { facts } = request;
+    if (typeof facts !== 'function') return facts;
+    return facts().then((projectFacts) => projectFacts ?? this.factsOf(flight, from + 1));
+  }
+
   private async run(flight: Flight): Promise<void> {
     try {
-      const { facts } = flight.request;
-      const projectFacts = typeof facts === 'function' ? await facts() : facts;
-      // The head moved before its pass started: nobody reads this version any more.
+      const got = this.factsOf(flight);
+      const projectFacts = got instanceof Promise ? await got : got;
+      // Every head moved before its pass started: nobody reads this version any more.
       const computed: ComputedPass =
         projectFacts === null
           ? { ok: false, reason: 'server-busy' }

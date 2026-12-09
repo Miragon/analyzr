@@ -1685,13 +1685,15 @@ export interface PassRequest {
   /**
    * The landscape's facts: at hand (a dry run's would-be landscape), or read
    * when the pass starts (a project's head; `null` when the head is no
-   * longer `version`, and then the pass is not computed).
+   * longer `version`: the pass is then read from another reader's head, or
+   * not computed).
    */
   readonly facts: ProjectFacts | (() => Promise<ProjectFacts | null>);
   /**
-   * A project's head as of its event `seq`: a request of a newer head of the
-   * project drops a queued pass of an older one, and an older head than one
-   * already asked for is not computed.
+   * A project's head as of its event `seq`: a queued pass of an older head is
+   * dropped once every project that asked for it (projects of one landscape
+   * version share its pass) asked for a newer head, and an older head than
+   * one already asked for is not computed (blind review 14).
    */
   readonly head?: { readonly project: ProjectId; readonly seq: number };
 }

@@ -4,7 +4,7 @@
 // past its limits as unavailable; in a real worker a pass past its CPU time is
 // `too-complex`, and the event loop stays free meanwhile.
 import { candidatePass, type CandidatePass } from '@analyzr/relations';
-import type { ProjectFacts } from '@analyzr/contracts';
+import type { ProjectFacts, ProjectId } from '@analyzr/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { libraryAnalysis, workerPasses } from '../../src/analysis.ts';
@@ -264,6 +264,76 @@ describe('the queue of candidate passes (blind review 12)', () => {
     expect((await kept).ok).toBe(true);
     expect(reads).toBe(2);
     expect(passes.peek('p@1')).toBeUndefined();
+  });
+});
+
+/** Whether `promise` has settled once the microtasks queued so far ran: its value, else `pending`. */
+async function settledYet<T>(promise: Promise<T>): Promise<T | 'pending'> {
+  return Promise.race([promise, Promise.resolve().then(() => 'pending' as const)]);
+}
+
+describe('passes projects share (blind review 14)', () => {
+  const p1 = 'prj_01J0000000000000000000000A' as ProjectId;
+  const p2 = 'prj_01J0000000000000000000000B' as ProjectId;
+
+  it('keeps a queued pass two projects share until both asked for a newer head, reading the facts of one whose head it still is', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000);
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    // Both projects hold landscape version V (identical files); P1 asks first.
+    let movedReads = 0;
+    const one = passes.get({
+      version: 'V',
+      head: { project: p1, seq: 3 },
+      facts: () => {
+        movedReads++;
+        return Promise.resolve(null);
+      },
+    });
+    const two = passes.get({
+      version: 'V',
+      head: { project: p2, seq: 9 },
+      facts: () => Promise.resolve(facts('v')),
+    });
+    // P1's head moves on: P2 still reads V, so its pass stays queued.
+    const w = passes.get({ facts: facts('w'), version: 'W', head: { project: p1, seq: 4 } });
+    expect(await settledYet(two)).toBe('pending');
+    expect(passes.waiting).toBe(2);
+    pending.get('x')?.(sized(10));
+    await x;
+    // Computed from P2's head, the one still at V; P1's facts are not read any more.
+    await vi.waitFor(() => expect(calls).toEqual(['x', 'v']));
+    expect(movedReads).toBe(0);
+    pending.get('v')?.(sized(10));
+    expect((await two).ok && (await one).ok).toBe(true);
+    pending.get('w')?.(sized(10));
+    expect((await w).ok).toBe(true);
+
+    // Only once every project that asked for a queued pass asked for a newer head is it dropped.
+    const y = passes.get({ facts: facts('y'), version: 'v-y' });
+    const shared = passes.get({ facts: facts('u'), version: 'U', head: { project: p1, seq: 5 } });
+    void passes.get({ facts: facts('u'), version: 'U', head: { project: p2, seq: 10 } });
+    void passes.get({ facts: facts('n1'), version: 'N1', head: { project: p1, seq: 6 } });
+    expect(await settledYet(shared)).toBe('pending');
+    void passes.get({ facts: facts('n2'), version: 'N2', head: { project: p2, seq: 11 } });
+    expect(await shared).toEqual(BUSY);
+    pending.get('y')?.(sized(10));
+    await y;
+    await vi.waitFor(() => expect(calls).toEqual(['x', 'v', 'w', 'y', 'n1']));
+  });
+
+  it('computes a version it dropped once a head asks for it again', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000);
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    const old = passes.get({ facts: facts('p1'), version: 'p@1', head: { project: p1, seq: 1 } });
+    void passes.get({ facts: facts('p2'), version: 'p@2', head: { project: p1, seq: 2 } });
+    expect(await old).toEqual(BUSY);
+    // The model is reverted: the head is version p@1 again, under a newer seq.
+    const back = passes.get({ facts: facts('p1'), version: 'p@1', head: { project: p1, seq: 3 } });
+    pending.get('x')?.(sized(10));
+    await x;
+    await vi.waitFor(() => expect(calls).toEqual(['x', 'p1']));
+    pending.get('p1')?.(sized(10));
+    expect((await back).ok).toBe(true);
   });
 });
 
