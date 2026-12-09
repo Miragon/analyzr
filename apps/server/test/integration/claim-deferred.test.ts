@@ -160,6 +160,24 @@ describe('a claim narrowed to a model (blind review 14)', () => {
   });
 });
 
+describe('a claim narrowed to a model whose project’s pass is missing (blind review 15)', () => {
+  it('counts the deferred project’s tasks under the claim’s own filter', async () => {
+    const h = await wordApp(['Auftrag'], () => 'busy');
+    try {
+      await senderAndReceiver(h.t, 'p', 'Auftrag');
+      const claim = claimAs(h.t);
+      // The server is too busy for the head's pass every time: one task is the receiver's own.
+      expect(shown(await claim({ projectId: 'p', modelKey: 'b/receiver' }))).toEqual({
+        items: [],
+        deferred: ['p:1'],
+      });
+      expect(shown(await claim({ projectId: 'p' }))).toEqual({ items: [], deferred: ['p:2'] });
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+});
+
 describe('claims racing for the tasks their warm-up foresaw (blind review 14)', () => {
   let database: TestDatabase;
   let t: TestApp;
