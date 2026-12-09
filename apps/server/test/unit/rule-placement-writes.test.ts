@@ -57,6 +57,7 @@ import { PROJECT, RULES } from '../support/open-questions.ts';
 import {
   CHAIN,
   HUMAN,
+  normalized,
   placementMemory,
   type MemoryHead,
   type PlacementMemory,
@@ -156,30 +157,6 @@ async function decide(
       confidence: null,
     },
   );
-}
-
-/** The memory with ids replaced by natural keys and seqs, so two runs compare as written. */
-function normalized(m: PlacementMemory) {
-  const keyOf = new Map<string, string>();
-  for (const p of m.placements.values()) {
-    keyOf.set(p.id, `placement ${p.elementId}/${p.generation} ${p.processRef}`);
-  }
-  for (const a of m.assertions) keyOf.set(a.id, `assertion ${a.seq}`);
-  const ids = (value: unknown): unknown =>
-    typeof value === 'string'
-      ? (keyOf.get(value) ?? value)
-      : Array.isArray(value)
-        ? value.map(ids)
-        : value !== null && typeof value === 'object'
-          ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ids(v)]))
-          : value;
-  return ids({
-    events: m.events,
-    placements: [...m.placements.values()]
-      .map(({ createdAt: _c, updatedAt: _u, ...p }) => p)
-      .sort((a, b) => (keyOf.get(a.id) ?? '').localeCompare(keyOf.get(b.id) ?? '')),
-    assertions: [...m.assertions].sort((a, b) => a.seq - b.seq),
-  });
 }
 
 /** Ids handed out by the batch: new placements and assertions in the order written. */

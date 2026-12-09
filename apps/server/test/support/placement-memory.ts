@@ -1,12 +1,14 @@
 /**
  * A chain's placements, their assertions and the project's events in
  * memory, behind the repositories the rule tier's placements use
- * (`recomputeRulePlacements`) and the row-by-row placement writes
- * (`applyPlacementProposal`, `withdrawPlacementStance`,
- * `recordPlacementDecision`): one-row and multi-row writes alike, so each
- * run reads what the previous one wrote. Counts every write call that
- * writes something, as a statement each (PostgreSQL makes one per chunk of
- * 1,000 rows of a multi-row write).
+ * (`recomputeRulePlacements`), S1's refresh (`refreshPlacements`), the
+ * withdrawals of many live proposals (`withdrawProposalsOnRemovedSteps`,
+ * `withdrawPlacementProposalsOf`) and the row-by-row placement writes
+ * (`applyPlacementProposal`, `acceptManualPlacement`,
+ * `withdrawPlacementStance`, `recordPlacementDecision`): one-row and
+ * multi-row writes alike, so each run reads what the previous one wrote.
+ * Counts every write call that writes something, as a statement each
+ * (PostgreSQL makes one per chunk of 1,000 rows of a multi-row write).
  */
 import type { PlacementId, PrincipalId, Ref, ValueChainId } from '@analyzr/contracts';
 import { normalizeLabel } from '@analyzr/relations';
@@ -212,3 +214,27 @@ export function placementMemory(): PlacementMemory {
 
 /** A human on the web UI, who decides placements. */
 export const HUMAN = `prn_${'0'.repeat(21)}HUMAN` as PrincipalId;
+
+/** The memory with ids replaced by natural keys and seqs, so two runs compare as written. */
+export function normalized(m: PlacementMemory) {
+  const keyOf = new Map<string, string>();
+  for (const p of m.placements.values()) {
+    keyOf.set(p.id, `placement ${p.elementId}/${p.generation} ${p.processRef}`);
+  }
+  for (const a of m.assertions) keyOf.set(a.id, `assertion ${a.seq}`);
+  const ids = (value: unknown): unknown =>
+    typeof value === 'string'
+      ? (keyOf.get(value) ?? value)
+      : Array.isArray(value)
+        ? value.map(ids)
+        : value !== null && typeof value === 'object'
+          ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ids(v)]))
+          : value;
+  return ids({
+    events: m.events,
+    placements: [...m.placements.values()]
+      .map(({ createdAt: _c, updatedAt: _u, ...p }) => p)
+      .sort((a, b) => (keyOf.get(a.id) ?? '').localeCompare(keyOf.get(b.id) ?? '')),
+    assertions: [...m.assertions].sort((a, b) => a.seq - b.seq),
+  });
+}
