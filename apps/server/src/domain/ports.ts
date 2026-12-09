@@ -1045,6 +1045,14 @@ export interface TaskRepo {
     maxAttempts: number,
     kinds: readonly TaskKind[],
   ): Promise<Map<ProjectId, number>>;
+  /**
+   * The tasks {@link claim} could take per project, without its limit and
+   * without locking: its filter (projects, kinds, model, the projects it
+   * skips), so a claim names a project in `deferred` only for tasks it
+   * would take (blind review 14). Ignores `principalId`, `leaseUntil` and
+   * `limit`.
+   */
+  countClaimableFor(q: ClaimQuery): Promise<Map<ProjectId, number>>;
 }
 
 export interface SubmissionRepo {

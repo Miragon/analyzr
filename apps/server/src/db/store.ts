@@ -1927,6 +1927,18 @@ function repos(db: Conn): Tx {
           })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
       },
+      async countClaimableFor(q) {
+        const out = new Map<ProjectId, number>();
+        if (q.projectIds.length === 0 || q.kinds.length === 0) return out;
+        const t = s.analysisTask;
+        const rows = await db
+          .select({ projectId: t.projectId, n: count() })
+          .from(t)
+          .where(claimableWhere(q))
+          .groupBy(t.projectId);
+        for (const r of rows) out.set(r.projectId as ProjectId, r.n);
+        return out;
+      },
       async countClaimable(projectIds, now, maxAttempts, kinds) {
         const out = new Map<ProjectId, number>();
         if (projectIds.length === 0 || kinds.length === 0) return out;

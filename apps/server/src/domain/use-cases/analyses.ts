@@ -650,14 +650,18 @@ export function analysisUseCases(deps: UseCaseDeps) {
 
         await failExpiredTasks(tx, actor, ids, now);
 
-        // Per project with relations tasks to claim, its head's pass at hand: computed above or
-        // kept. Where it is not (or the server was too busy for it), its relations tasks stay
-        // queued, so no claim hands one out without its candidates; `too-complex` is final, and
-        // the claim says so in its input.
+        // Per project with relations tasks this claim could take (its own filter: a model narrows
+        // them, blind review 14), its head's pass at hand: computed above or kept. Where it is not
+        // (or the server was too busy for it), its relations tasks stay queued, so no claim hands
+        // one out without its candidates; `too-complex` is final, and the claim says so in its
+        // input.
         const passes = new Map<ProjectId, CandidatePassOutcome>();
         const deferred: NonNullable<ClaimResult['deferred']> = [];
         if (body.kinds.includes('relations')) {
-          const counts = await tx.tasks.countClaimable(ids, now, MAX_ATTEMPTS, ['relations']);
+          const counts = await tx.tasks.countClaimableFor({
+            ...query(ids, body.max),
+            kinds: ['relations'],
+          });
           for (const p of ordered) {
             const tasks = counts.get(p.id) ?? 0;
             if (tasks === 0) continue;
