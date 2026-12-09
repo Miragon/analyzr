@@ -394,6 +394,93 @@ describe('passes projects share and a request’s deadline (blind review 14)', (
   });
 });
 
+describe('readers of older heads and readers without one (blind review 15)', () => {
+  const p1 = 'prj_01J0000000000000000000000A' as ProjectId;
+  const p2 = 'prj_01J0000000000000000000000B' as ProjectId;
+
+  it('keeps a queued pass a reader without a head waits for, after the project moved on', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000);
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    // A head of P1 at V, and a dry run's would-be landscape that is the same version.
+    const head = passes.get({ facts: facts('v'), version: 'V', head: { project: p1, seq: 1 } });
+    const dryRun = passes.get({ facts: facts('v'), version: 'V' });
+    // P1 moves on: its reader goes without V, the dry run still waits for it.
+    void passes.get({ facts: facts('w'), version: 'W', head: { project: p1, seq: 2 } });
+    expect(await settledYet(dryRun)).toBe('pending');
+    expect(passes.waiting).toBe(2);
+    pending.get('x')?.(sized(10));
+    await x;
+    await vi.waitFor(() => expect(calls).toEqual(['x', 'v']));
+    pending.get('v')?.(sized(10));
+    expect((await dryRun).ok).toBe(true);
+    expect((await head).ok).toBe(true);
+  });
+
+  it('lets a reader of an older head arriving late read a pass of its version under way', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000);
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    // P2 asks for V; P1 asks for W at seq 7, then a slow request of P1's seq 6 (V) arrives.
+    const two = passes.get({ facts: facts('v'), version: 'V', head: { project: p2, seq: 5 } });
+    void passes.get({ facts: facts('w'), version: 'W', head: { project: p1, seq: 7 } });
+    const late = passes.get({ facts: facts('v'), version: 'V', head: { project: p1, seq: 6 } });
+    pending.get('x')?.(sized(10));
+    await x;
+    await vi.waitFor(() => expect(calls).toEqual(['x', 'v']));
+    pending.get('v')?.(sized(10));
+    expect((await two).ok).toBe(true);
+    // It read P2's pass, not `server-busy`, and started no pass of its own.
+    expect((await late).ok).toBe(true);
+    await vi.waitFor(() => expect(calls).toEqual(['x', 'v', 'w']));
+    pending.get('w')?.(sized(10));
+    // An older head with no pass of its version under way reads none.
+    expect(
+      await passes.get({ facts: facts('u'), version: 'U', head: { project: p1, seq: 6 } }),
+    ).toEqual(BUSY);
+  });
+
+  it('computes again for the newest head after the server was too busy for its pass', async () => {
+    const { calls, pending, passes, facts, sized } = stubbed(1000);
+    const first = passes.get({ facts: facts('v'), version: 'V', head: { project: p1, seq: 3 } });
+    pending.get('v')?.(BUSY as ComputedPass);
+    expect(await first).toEqual(BUSY);
+    // The next read of the same head is no older head: it computes the pass again.
+    const again = passes.get({ facts: facts('v'), version: 'V', head: { project: p1, seq: 3 } });
+    await vi.waitFor(() => expect(calls).toEqual(['v', 'v']));
+    pending.get('v')?.(sized(10));
+    expect((await again).ok).toBe(true);
+  });
+
+  it('keeps the newest head a project asked a pass for, so a late older head drops none it still reads', async () => {
+    const { pending, passes, sized, facts } = stubbed(1000);
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    // P1 asks for V at seq 7 and again at seq 10 (an event that changed no model).
+    void passes.get({ facts: facts('v'), version: 'V', head: { project: p1, seq: 7 } });
+    const current = passes.get({
+      facts: facts('v'),
+      version: 'V',
+      head: { project: p1, seq: 10 },
+    });
+    // The queue forgets P1's newest head once 4,096 other projects asked after it …
+    for (let i = 0; i < 4096; i++) {
+      void passes.get({
+        facts: facts('o'),
+        version: 'O',
+        head: { project: `prj_other_${i}` as ProjectId, seq: 1 },
+      });
+    }
+    // … then two slow requests of P1 arrive, of seq 5 and seq 8: neither is P1's head of seq 10,
+    // which still reads V.
+    void passes.get({ facts: facts('u'), version: 'U', head: { project: p1, seq: 5 } });
+    void passes.get({ facts: facts('t'), version: 'T', head: { project: p1, seq: 8 } });
+    expect(await settledYet(current)).toBe('pending');
+    pending.get('x')?.(sized(10));
+    await x;
+    await vi.waitFor(() => expect(pending.has('v')).toBe(true));
+    pending.get('v')?.(sized(10));
+    expect((await current).ok).toBe(true);
+  });
+});
+
 describe('a candidate pass in a worker', () => {
   const pool = new ParsePool({
     size: 1,
