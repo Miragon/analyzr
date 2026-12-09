@@ -317,6 +317,7 @@ export class ParsePool {
         },
         reject: (err) => {
           done();
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a worker's failure as it came, as before
           reject(err);
         },
         slot: undefined,

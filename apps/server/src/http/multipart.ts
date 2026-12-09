@@ -7,6 +7,8 @@
  * the read body parsed as form data (undici's parser, which the part count
  * here does not replace: its count of the parts stays the authority).
  */
+import type { ReadableStreamDefaultReader } from 'node:stream/web';
+
 import { DomainError } from '../domain/errors.ts';
 
 /** The limits of {@link readMultipart}. */
@@ -164,7 +166,7 @@ export async function readMultipart(request: Request, limits: MultipartLimits): 
   const counter = new PartCounter(boundary, limits);
   const chunks: Uint8Array[] = [];
   let bytes = 0;
-  const reader = request.body?.getReader();
+  const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = request.body?.getReader();
   if (reader !== undefined) {
     try {
       for (;;) {

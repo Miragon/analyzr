@@ -193,7 +193,7 @@ describe('reading an import body', () => {
       body,
       headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
       duplex: 'half',
-    } as RequestInit);
+    });
     return { request, pulled: () => pulled };
   }
 
