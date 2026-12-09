@@ -15,6 +15,8 @@ import {
   type RelationType,
 } from '@analyzr/contracts';
 
+import type { HeadFingerprints } from './fingerprints.ts';
+import { ascendingIds, updateRounds } from './ids.ts';
 import type {
   AssertionKind,
   AssertionRecord,
@@ -257,6 +259,132 @@ export function endpointChangedEvent(
       endpointState: patch.endpointState,
     },
   };
+}
+
+/** Who caused a write: the events' principal and client. */
+type Cause = { principalId: PrincipalId; clientId: string | null };
+
+/**
+ * One relation's new assertions, then its refresh, as one step of
+ * {@link planRelationAssertions}.
+ */
+export interface RelationAssertionStep {
+  /**
+   * The relation as read before the write; a relation an earlier step of the
+   * same plan wrote continues from that write.
+   */
+  relation: RelationRecord;
+  /** Its new assertions in order, each anchored on the head's fingerprints of both ends. */
+  assertions: readonly Omit<AssertionInput, 'fromFp' | 'toFp'>[];
+  /** Who caused them: the principal and client of every event of the step. */
+  by: Cause;
+}
+
+/** What {@link writeRelationAssertions} writes ({@link planRelationAssertions}). */
+export interface RelationAssertionWrites {
+  /**
+   * Every event in order: per step each assertion's event, then its
+   * `relation.endpoint_changed` when the endpoint state of a relation that
+   * stays live changes.
+   */
+  events: EventInput[];
+  /** The assertions, each with the index of its event in {@link events}, whose seq it takes. */
+  assertions: { assertion: Omit<AssertionRecord, 'seq'>; event: number }[];
+  /** Each step's derived state in step order (its version moves); a relation of two steps comes twice. */
+  updates: { id: RelationId; patch: DerivedState }[];
+  /**
+   * Per step: the relation as written (derived state, version moved;
+   * `updatedAt` as read) and its history after the step, the new assertions
+   * with provisional seqs above every stored one, in write order (status
+   * reads only their order).
+   */
+  written: { relation: RelationRecord; history: AssertionRecord[] }[];
+}
+
+/**
+ * What these steps write, pure, as one statement per row wrote them (each
+ * assertion through `prepareAssertion` and `assertions.insert`, then
+ * `refreshRelation` with `touched`): per step, in the given order, each new
+ * assertion with its event caused `by` the step's principal (the payload
+ * names the assertion's principal) and anchored on the head's
+ * fingerprints, then the relation's derived state, always written (its
+ * version moves once per step), and `relation.endpoint_changed` when the
+ * endpoint state of a relation that stays live changes. The new assertions
+ * get ids in ascending order.
+ *
+ * @param histories the stored assertions per relation, in seq order
+ */
+export function planRelationAssertions(input: {
+  projectId: ProjectId;
+  steps: readonly RelationAssertionStep[];
+  fps: HeadFingerprints;
+  histories: ReadonlyMap<string, readonly AssertionRecord[]>;
+}): RelationAssertionWrites {
+  const { projectId, steps, fps, histories } = input;
+  const ids = ascendingIds(
+    'assertion',
+    steps.reduce((n, step) => n + step.assertions.length, 0),
+  );
+  let seq = 0;
+  for (const history of histories.values()) for (const a of history) seq = Math.max(seq, a.seq);
+  const out: RelationAssertionWrites = { events: [], assertions: [], updates: [], written: [] };
+  const latest = new Map<RelationId, RelationAssertionWrites['written'][number]>();
+  for (const step of steps) {
+    const before = latest.get(step.relation.id);
+    const relation = before?.relation ?? step.relation;
+    const history = [...(before?.history ?? histories.get(relation.id) ?? [])];
+    const current = {
+      from: fps.get(relation.type, 'from', relation.fromRef),
+      to: fps.get(relation.type, 'to', relation.toRef),
+    };
+    for (const a of step.assertions) {
+      const assertion: AssertionInput = {
+        ...a,
+        fromFp: current.from ?? null,
+        toFp: current.to ?? null,
+      };
+      const record = {
+        ...assertion,
+        id: ids[out.assertions.length]!,
+        projectId,
+        relationId: relation.id,
+      };
+      out.assertions.push({
+        assertion: record,
+        event: out.events.push(assertionEvent(relation, assertion, step.by)) - 1,
+      });
+      history.push({ ...record, seq: ++seq });
+    }
+    const { patch, endpointChanged } = refreshPatch(relation, history, current);
+    out.updates.push({ id: relation.id, patch });
+    if (endpointChanged) out.events.push(endpointChangedEvent(relation, patch, step.by));
+    const written = { relation: { ...relation, ...patch, version: relation.version + 1 }, history };
+    latest.set(relation.id, written);
+    out.written.push(written);
+  }
+  return out;
+}
+
+/**
+ * Writes {@link planRelationAssertions}' plan in multi-row statements, as
+ * the recompute writes its own: the events in one `events.appendMany` (one
+ * seq allocation, in the order one statement per row appended them), the
+ * assertions and the relations' states in statements of up to 1,000 rows
+ * (a relation of two steps in a second `relations.updateMany`). The caller
+ * holds the project lock.
+ */
+export async function writeRelationAssertions(
+  tx: Pick<Tx, 'events' | 'assertions' | 'relations'>,
+  projectId: ProjectId,
+  writes: RelationAssertionWrites,
+): Promise<void> {
+  const seqs = await tx.events.appendMany(projectId, writes.events);
+  await tx.assertions.insertMany(
+    writes.assertions.map(({ assertion, event }) => ({ ...assertion, seq: seqs[event]! })),
+  );
+  for (const round of updateRounds(writes.updates)) {
+    await tx.relations.updateMany(projectId, round);
+  }
 }
 
 /**

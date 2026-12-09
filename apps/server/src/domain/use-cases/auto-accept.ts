@@ -69,10 +69,10 @@ import {
   type RelationSide,
 } from '../auto-accept/preview.ts';
 import {
-  recordPlacementAutoAccept,
-  recordRelationAutoAccept,
-  revokePlacementAutoAccept,
-  revokeRelationAutoAccept,
+  acceptPlacements,
+  acceptRelations,
+  revokePlacementAcceptances,
+  revokeRelationAcceptances,
   type Cause,
 } from '../auto-accept/record.ts';
 import {
@@ -83,13 +83,11 @@ import {
   type RuleDraftProblem,
 } from '../auto-accept/rules.ts';
 import { DomainError } from '../errors.ts';
-import { headFingerprints } from '../fingerprints.ts';
 import { requeueAfterLoss } from '../ingest.ts';
 import { modelOf } from '../judgements.ts';
 import { policy } from '../policy.ts';
 import type {
   AutoAcceptRuleHead,
-  PlacementAssertionRecord,
   PlacementRecord,
   RelationRecord,
   StoredAssertion,
@@ -98,17 +96,11 @@ import type {
   Tx,
   ValueChainRecord,
 } from '../ports.ts';
-import type { ProposalContext } from '../proposals.ts';
-import { byRelation, naturalKey, relationViews } from '../relation-state.ts';
+import { byRelation, relationViews } from '../relation-state.ts';
 import { currentStances, recomputeStatus, type StanceView } from '../status.ts';
 import { isOpenDerivedCall, preTrustAcceptances, trustByModel } from '../trust.ts';
 import { loadChainState, type ChainState } from '../value-chain/chain-state.ts';
-import {
-  byPlacement,
-  placementKey,
-  recomputePlacementStatus,
-} from '../value-chain/placement-state.ts';
-import type { PlacementContext } from '../value-chain/placements.ts';
+import { byPlacement, recomputePlacementStatus } from '../value-chain/placement-state.ts';
 import { loadPipelineInputs, queuePlacementTasks } from '../value-chain/queue.ts';
 import { basisOf } from '../views.ts';
 import type { UseCaseDeps } from './deps.ts';
@@ -521,51 +513,6 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
     };
   }
 
-  /** A write context for the relation side (decisions and revocations). */
-  async function relationContext(
-    tx: Tx,
-    projectId: ProjectId,
-    actor: Actor,
-    loaded: Pick<LoadedRelations, 'records' | 'histories'>,
-  ): Promise<ProposalContext> {
-    return {
-      tx,
-      projectId,
-      actor,
-      fps: headFingerprints(await tx.facts.headProjectFacts(projectId)),
-      relations: new Map(loaded.records.map((r) => [naturalKey(r.type, r.fromRef, r.toRef), r])),
-      histories: new Map(loaded.histories),
-      declared: null,
-      submissionId: null,
-    };
-  }
-
-  /** A write context for one chain's placements. */
-  async function chainContext(
-    tx: Tx,
-    projectId: ProjectId,
-    actor: Actor,
-    chain: ValueChainRecord,
-  ): Promise<PlacementContext> {
-    const state = await loadChainState(tx, chain);
-    const placements = await tx.placements.forChain(projectId, chain.id);
-    return {
-      tx,
-      projectId,
-      actor,
-      valueChainId: chain.id,
-      endpoints: state.endpoints,
-      placements: new Map(
-        placements.map((p) => [placementKey(chain.id, p.elementId, p.generation, p.processRef), p]),
-      ),
-      histories: byPlacement<PlacementAssertionRecord>(
-        await tx.placementAssertions.listForChain(projectId, chain.id),
-      ),
-      declared: null,
-      submissionId: null,
-    };
-  }
-
   return {
     /** The rules in creation order with statistics and agents, and the system rule (decision 9). */
     async listAutoAcceptRules(actor: Actor, projectRef: string): Promise<AutoAcceptRuleList> {
@@ -890,38 +837,39 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
         const by: Cause = { principalId: actor.principalId, clientId: actor.clientId };
         const items: AutoAcceptItem[] = [];
         if (evaluated.kind === 'relation' && evaluated.loaded) {
-          const ctx = await relationContext(tx, project.id, actor, evaluated.loaded);
-          for (const o of evaluated.relations) {
-            const relation =
-              ctx.relations.get(
-                naturalKey(o.relation.type, o.relation.fromRef, o.relation.toRef),
-              ) ?? (o.relation as RelationRecord);
-            const stored = await recordRelationAutoAccept(ctx, relation, o.trigger.id, rule, by);
-            items.push(relationItem({ ...o, relation: stored }));
-          }
+          // In multi-row statements (owner decision 38's second choice): the count is not bounded.
+          const written = await acceptRelations(tx, project.id, {
+            open: evaluated.relations.map((o) => ({
+              relation: o.relation,
+              triggerId: o.trigger.id,
+            })),
+            records: evaluated.loaded.records,
+            histories: evaluated.loaded.histories,
+            rule,
+            by,
+          });
+          evaluated.relations.forEach((o, i) => {
+            items.push(relationItem({ ...o, relation: written[i]! }));
+          });
         } else {
-          const contexts = new Map<string, PlacementContext>();
+          // A project has one value chain (key `main`, `value-chains.ts`): its open placements in
+          // natural key order, one `acceptPlacements`. Grouped by chain as the preview lists them.
+          const byChain = new Map<string, { chain: LoadedChain; open: OpenPlacement[] }>();
           for (const { chain, open } of evaluated.placements) {
-            let ctx = contexts.get(chain.chain.id);
-            if (!ctx) {
-              ctx = await chainContext(tx, project.id, actor, chain.chain);
-              contexts.set(chain.chain.id, ctx);
-            }
-            const key = placementKey(
-              chain.chain.id,
-              open.placement.elementId,
-              open.placement.generation,
-              open.placement.processRef,
-            );
-            const placement = ctx.placements.get(key) ?? open.placement;
-            const stored = await recordPlacementAutoAccept(
-              ctx,
-              placement,
-              open.trigger.id,
+            const group = byChain.get(chain.chain.id);
+            if (group) group.open.push(open);
+            else byChain.set(chain.chain.id, { chain, open: [open] });
+          }
+          for (const { chain, open } of byChain.values()) {
+            const written = await acceptPlacements(tx, project.id, {
+              chain: chain.chain,
+              open: open.map((o) => ({ placement: o.placement, triggerId: o.trigger.id })),
               rule,
               by,
-            );
-            items.push(placementItem(chain.chain.key, { ...open, placement: stored }));
+            });
+            open.forEach((o, i) => {
+              items.push(placementItem(chain.chain.key, { ...o, placement: written[i]! }));
+            });
           }
         }
         await tx.events.append(project.id, {
@@ -1003,24 +951,28 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
         const done: AutoAcceptRevocationItem[] = [];
         const lostModels = new Set<string>();
         let placementsRevoked = false;
+        // In multi-row statements (owner decision 38's second choice): the count is not bounded.
         const relationItems = outcomes.filter((o) => o.item.entry.kind === 'relation');
         if (relationItems.length > 0) {
-          const ctx = await relationContext(tx, project.id, actor, {
+          const written = await revokeRelationAcceptances(tx, project.id, {
+            items: relationItems.map(({ item }) => ({
+              relationId: item.entry.id,
+              decision: item.decision,
+            })),
             records: relations,
             histories: relationHistories,
+            reason,
+            by,
           });
-          const byId = new Map(relations.map((r) => [r.id as string, r]));
-          for (const { item } of relationItems) {
-            const record = byId.get(item.entry.id);
-            if (!record) continue;
-            const relation =
-              ctx.relations.get(naturalKey(record.type, record.fromRef, record.toRef)) ?? record;
-            const stored = await revokeRelationAutoAccept(ctx, relation, item.decision, reason, by);
+          relationItems.forEach(({ item }, i) => {
+            const w = written[i];
+            if (!w) return;
+            const stored = w.relation;
             // The judgement that triggered the acceptance is kept while it is live: an agent's
             // proposal for an agent rule, the rule tier's proposal of the derived call for a rule
             // for derived calls (M6 S2c-3: revoking it loses nothing, so nothing is queued). Else
             // the agents judge the pair again, also when another proposal keeps it `proposed`.
-            const live = currentStances(ctx.histories.get(stored.id) ?? []);
+            const live = currentStances(w.history);
             const kept =
               item.entry.proposedBy === 'rule'
                 ? live.some((a) => isDerivedCallProposal(stored, a))
@@ -1032,34 +984,25 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
               endpointState: stored.endpointState,
               outcome: stored.status === 'obsolete' ? 'obsolete' : 'proposed',
             });
-          }
+          });
         }
         const placementItems = outcomes.filter((o) => o.item.entry.kind === 'placement');
         if (placementItems.length > 0) {
           for (const chain of await tx.valueChains.list(project.id)) {
             const mine = placementItems.filter((o) => o.item.entry.valueChainKey === chain.key);
             if (mine.length === 0 || chain.headRevisionId === null) continue;
-            const ctx = await chainContext(tx, project.id, actor, chain);
-            const byId = new Map([...ctx.placements.values()].map((p) => [p.id as string, p]));
-            for (const { item } of mine) {
-              const placement = byId.get(item.entry.id);
-              if (!placement) continue;
-              const current =
-                ctx.placements.get(
-                  placementKey(
-                    chain.id,
-                    placement.elementId,
-                    placement.generation,
-                    placement.processRef,
-                  ),
-                ) ?? placement;
-              const stored = await revokePlacementAutoAccept(
-                ctx,
-                current,
-                item.decision,
-                reason,
-                by,
-              );
+            const written = await revokePlacementAcceptances(tx, project.id, {
+              chain,
+              items: mine.map(({ item }) => ({
+                placementId: item.entry.id,
+                decision: item.decision,
+              })),
+              reason,
+              by,
+            });
+            mine.forEach(({ item }, i) => {
+              const stored = written[i];
+              if (!stored) return;
               placementsRevoked = true;
               done.push({
                 ...item.entry,
@@ -1067,7 +1010,7 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
                 endpointState: stored.endpointState,
                 outcome: stored.status === 'obsolete' ? 'obsolete' : 'proposed',
               });
-            }
+            });
           }
         }
         // A lost judgement is judged again (as a withdrawn pipeline proposal is).

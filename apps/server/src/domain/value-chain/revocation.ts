@@ -13,7 +13,7 @@ import type { PlacementAssertionRecord, Tx } from '../ports.ts';
 import { currentStances } from '../status.ts';
 import { loadChainState } from './chain-state.ts';
 import { byPlacement } from './placement-state.ts';
-import { planPlacementWithdrawals, writePlacementWithdrawals } from './placements.ts';
+import { planPlacementWithdrawals, writePlacementAssertions } from './placements.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -21,7 +21,7 @@ const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 
  * Withdraws the live placement proposals of `principalId` on every live
  * chain of the project (the caller holds the project lock). Planned pure in
  * natural key order and written in multi-row statements per chain
- * (`planPlacementWithdrawals`, `writePlacementWithdrawals`; targeted check
+ * (`planPlacementWithdrawals`, `writePlacementAssertions`; targeted check
  * of 2026-12-09), as one `withdrawPlacementStance` per placement wrote them:
  * an agent may hold a live proposal on up to three steps of every process.
  *
@@ -68,7 +68,7 @@ export async function withdrawPlacementProposalsOf(
       rationale: reason,
       by: { principalId: actor.principalId, clientId: actor.clientId },
     });
-    await writePlacementWithdrawals(tx, projectId, writes);
+    await writePlacementAssertions(tx, projectId, writes);
     withdrawn += writes.withdrawn;
     for (const placement of affected) {
       const stance = own(placement.id);

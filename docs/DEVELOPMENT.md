@@ -1926,7 +1926,7 @@ whether the head is `enabled` and its author still an owner (`authorIsOwner`; a 
 the head also while it is off); the real call needs `{revision, expectedCount}` equal to the head
 and the fresh count, an enabled head and an author who is still an owner, else 409 `conflict`
 with `{count, revision, reason}` (`rule-disabled`, `author-not-owner`, `revision-changed`,
-`count-changed`; 422 `expected-count-required` without them). It appends `auto_accept_rule.applied {ruleId, revision, count}`. A rule whose author lost
+`count-changed`; 422 `expected-count-required` without them). It appends `auto_accept_rule.applied {ruleId, revision, count}`. The acceptances, in the dry run's order (relations by natural key; placements by natural key, a project having one value chain, key `main`), are written in multi-row statements since owner decision 38's second choice (`acceptRelations`, `acceptPlacements` for the value chain, `record.ts`), with the rows, seqs and events one acceptance per row wrote ([Owner writes over many items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09)). A rule whose author lost
 the owner role matches nothing until an owner saves it again: a save by another owner takes it over
 also when nothing changed (a new revision authored by the caller, `If-Match` as always; the event
 carries `takenOverFrom`).
@@ -1950,7 +1950,10 @@ unless an agent's proposal is still live, also when the rule tier's proposal kee
 `proposed`; a rule for derived calls' acceptance queues nothing while the rule tier's
 derived-call proposal is live (nothing was lost). An item a human decided since is never touched and
 counted as `humanDecidedSince`; `alreadyRevoked` counts earlier revocations. Event
-`auto_accept.revoked {ruleId?, revision?, agentPrincipalId?, kind?, ids?, count}`.
+`auto_accept.revoked {ruleId?, revision?, agentPrincipalId?, kind?, ids?, count}`. The
+revocations, in the ledger's order (the decisions' seq), are written in multi-row statements since
+owner decision 38's second choice (`revokeRelationAcceptances`, `revokePlacementAcceptances` per
+chain), as one revocation per row wrote them.
 
 **Preview and ledger.** `POST …/auto-accept-rules/preview` takes criteria (also of an unsaved
 draft) and reads a snapshot: the history (each relation or placement walked in seq order; the rule
@@ -4551,17 +4554,34 @@ write moves at most 2 × `KEY_PAIRS_TOTAL` rule pairs per kind, relations and pl
 (10,000 withdrawn and 10,000 proposed), and a model of about 100 elements can reach it ([Second
 review](#second-review-follow-up-2026-12-08)). S1's refresh (`planPlacementRefresh`,
 `refreshPlacements`; third review) and the withdrawals of many live placement proposals at once
-(`planPlacementWithdrawals`, `writePlacementWithdrawals` in `value-chain/placements.ts`: those on
-the steps a chain save or deletion removes, `withdrawProposalsOnRemovedSteps`, and a revoked
-token's, `withdrawPlacementProposalsOf`; targeted check of 2026-12-09) are planned pure in natural
-key order (element id, generation, process ref) and written the same way, with the events,
-versions and states one statement per row wrote (`rule-placement-writes.test.ts`,
-`placement-withdrawals.test.ts`). Paths bounded by a request's own items still write one row at a
-time: an agent's submission or ad-hoc proposals (at most 200 items), its own withdrawals, a human's
-decisions (bulk at most 500), and the auto-accept rules' acceptances and their revocation (see
-[Fourth review follow-up](#fourth-review-follow-up-2026-12-09)); so does a revoked token's
-withdrawal of its relation proposals, in natural key order. Batching those is planned for a pull
-request of its own (owner decision 38, HANDOFF §7). Since M6 S2c-3 the owner's enabled rules for derived
+(`planPlacementWithdrawals` in `value-chain/placements.ts`: those on the steps a chain save or
+deletion removes, `withdrawProposalsOnRemovedSteps`, and a revoked token's,
+`withdrawPlacementProposalsOf`; targeted check of 2026-12-09) are planned pure in natural key order
+(element id, generation, process ref) and written the same way, with the events, versions and
+states one statement per row wrote (`rule-placement-writes.test.ts`,
+`placement-withdrawals.test.ts`). Since owner decision 38's second choice so are the owner's
+writes over many items ([Owner writes over many
+items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09)): the auto-accept
+rules' apply and the revocation of their acceptances, for relations and placements, and a revoked
+token's withdrawal of its relation proposals (`withdrawRelationProposalsOf` in `revocation.ts`, in
+natural key order). One step per subject (the subject, its new assertions in order, the cause)
+goes into a pure planner, `planRelationAssertions` (`relation-state.ts`) or
+`planPlacementAssertions` (`value-chain/placements.ts`, which `planPlacementWithdrawals` wraps),
+that plans what inserting each assertion and refreshing the subject wrote: the assertions with
+their events, the subject's refreshed state (always written, its version moves once per step)
+and its `endpoint_changed` where an open subject's endpoint state changes, seqs provisional after
+every stored one. `writeRelationAssertions` and `writePlacementAssertions` write a plan with one
+`events.appendMany`, a multi-row `insertMany` of the assertions and `updateMany` of the subjects;
+a subject with two steps in one plan (two in-force acceptances of it revoked at once) gets its
+second update in a second `updateMany` (`updateRounds` in `ids.ts`), so its version moves twice as
+before. Paths bounded by a request's own items still write one row at a time: an agent's
+submission or ad-hoc proposals (at most 200 items, their acceptances by the rules included), its
+own withdrawals, a human's decisions (bulk at most 500), notes and manual placements. One path no
+request bounds still writes one row at a time too: the derived-call acceptances right after a
+recompute (`autoAcceptDerivedCalls`, below), one per derived call that write's recompute
+proposed, which after a trust review (`trust-review.ts`) is every one a project-wide recompute
+proposes ("Still open" in [Owner writes over many
+items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09)). Since M6 S2c-3 the owner's enabled rules for derived
 calls evaluate the derived-call proposals that recompute recorded right after it, in the same
 transaction (`autoAcceptDerivedCalls`, never for a write made with an agent token; [Auto-accept
 rules](#auto-accept-rules-owner-decision-19)).
@@ -10620,12 +10640,13 @@ so wall times are indicative.
    planner now (not measured). Still one row at a time, bounded by the request's own items: an
    agent's submission (at most 200 items, its supersession within the claim's processes) and ad-hoc
    proposals, an agent's own withdrawals, a human's decisions (bulk at most 500), notes and manual
-   placements. Still one row at a time and not bounded by a request, unchanged: the auto-accept
-   rules' apply (one `recordPlacementAutoAccept` per placement the rule accepts, the count the
-   owner confirmed in the preview) and the revocation of their acceptances (one
-   `revokePlacementAutoAccept` each), owner actions over what agents proposed; on the relation side
-   a token revocation's withdrawals (`withdrawStance` per relation) and the same auto-accept paths.
-   Open.
+   placements. Not bounded by a request and batched since owner decision 38's second choice ([Owner
+   writes over many items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09); one
+   row at a time until then): the auto-accept rules' apply (one acceptance per relation or
+   placement the rule accepts, the count the owner confirmed in the preview) and the revocation of
+   their acceptances, owner actions over what agents proposed, for relations and placements, and a
+   token revocation's withdrawals on the relation side (one per relation with the principal's live
+   proposal). `writePlacementWithdrawals` is `writePlacementAssertions` since then.
 5. **Decision 35's two questions**, decided as built (2026-12-09): a `name-fan-out` raises no open
    question („Keine offene Frage“), and a step name above the bound gets no value chain finding of
    its own („Kein eigener Befund“).
@@ -11393,3 +11414,150 @@ their attempts untouched, so claim again in a minute rather than ending the run,
 neither items nor `deferred` means there is nothing to do; a write that answers 503 `server-busy`
 (a note, an action or an amendment while the candidates are missing) wrote nothing and can be sent
 again in a few seconds.
+
+### Owner writes over many items, decision 38's second choice (2026-12-09)
+
+Branch `dominikhorn93/batch-owner-paths` from `main` (`ed501b2`, PR #44). Owner decision 38's
+second choice („Später eigener PR“, [HANDOFF.md](HANDOFF.md) §4 decision 38 and §7): the owner's
+writes whose size no request bounds wrote one row at a time, an event, an assertion and an UPDATE
+(and maybe an `endpoint_changed`) per item: the auto-accept rules' apply (one
+`recordRelationAutoAccept` or `recordPlacementAutoAccept` per item the rule accepts) and the
+revocation of their acceptances (`revokeRelationAutoAccept`, `revokePlacementAutoAccept`), and a
+token revocation's withdrawals on the relation side (one `withdrawStance` per relation with the
+principal's live proposal). They follow decision 35's pattern now, a pure planner and multi-row
+writes, with the same end state, events and answers; no limit, contract or migration changed.
+
+- **Planners.** `planRelationAssertions` (`relation-state.ts`) and `planPlacementAssertions`
+  (`value-chain/placements.ts`) take one step per subject: the subject as read under the lock, its
+  new assertions in order (without fingerprints: the planner anchors them on the head's, as
+  `insertAndRefresh` did) and the cause. Per step they plan each assertion with its event
+  (`relation.proposed`/`decided`/`withdrawn` or the placement's, caused `by` the owner, the
+  payload's principal the assertion's), then the subject's refreshed state, always written (its
+  version moves once per step, as the per-row UPDATE moved it) and its `endpoint_changed` where an
+  open subject's endpoint state changes. Seqs are provisional after every stored one (status reads
+  only their order), new ids ascending (`ascendingIds`). A subject with two steps in one plan (two
+  in-force acceptances of it, under two rules' authors, revoked at once) starts its second step
+  from the first's result, as the per-row writes read their own write, and `updateRounds`
+  (`ids.ts`) puts its second update into a second `updateMany`, since `updateManyById` takes an id
+  once.
+  `planPlacementWithdrawals` (the removed steps' and a token's placement withdrawals, decision 35)
+  is now a wrapper of `planPlacementAssertions`, and `writePlacementWithdrawals` is
+  `writePlacementAssertions`.
+- **Writes.** `writeRelationAssertions` and `writePlacementAssertions`: one `events.appendMany`
+  (one `last_seq` update, the seqs in the plan's order), one `insertMany` of the assertions with
+  those seqs and `updateMany` of the subjects (chunks of 1,000 rows, `store.ts`).
+- **Paths.** `acceptRelations`, `acceptPlacements`, `revokeRelationAcceptances` and
+  `revokePlacementAcceptances` in `auto-accept/record.ts` (the placement ones take a value chain; a
+  project has one, key `main`) take the use case's items in its order (the preview's natural key
+  order for apply; the ledger's, by the decision's seq, for revocations); `withdrawRelationProposalsOf` (`revocation.ts`) plans a
+  revoked token's relation withdrawals in natural key order (decision 38) and returns the models
+  to queue again and the relations as written. The pipeline's acceptances (an agent's
+  submission, at most 200 items) and `autoAcceptDerivedCalls` keep `recordRelationAutoAccept` and
+  `recordPlacementAutoAccept`, one row each.
+- **Concurrency.** Unchanged: every path runs under the project lock in the use case's
+  transaction, reads what it writes from there, and apply still compares the dry run's revision
+  and count (409 `conflict` with `count-changed` when another write changed them).
+
+**Measured** on the dev VM (12 cores, shared with other agents' gates, so wall times are noisy),
+PostgreSQL 17.11 in a compose project of its own, over REST against the in-process app
+(`startTestApp`), one call each, the process's CPU time (user and system) beside the wall time; the
+same harness on `main` (`ed501b2`) and on the branch. The relation project: 10,000 message pairs,
+an agent's ad-hoc proposal on each, a semantic rule with `includeAdHoc`; the placement project:
+10,000 processes on a chain of 100 steps, an agent's proposal on each.
+
+| one call, 10,000 items | `main`: wall (CPU) | branch: wall (CPU) |
+|---|---|---|
+| relations: apply | 29.1 s (12.9 s) | 10.9 s (3.0 s) |
+| relations: revocation by rule | 27.2 s (12.9 s) | 11.1 s (4.1 s) |
+| relations: token revocation | 25.5 s (11.5 s) | 6.9 s (3.1 s) |
+| placements: apply | 41.5 s (12.6 s) | 13.2 s (3.5 s) |
+| placements: revocation by rule | 26.0 s (11.6 s) | 7.9 s (3.2 s) |
+
+Medians of three runs each, `main` and the branch interleaved; the ranges: on `main` 23.7 to
+45.8 s wall and 10.9 to 15.5 s CPU, on the branch 5.0 to 17.4 s wall and 2.9 to 5.5 s CPU. The
+dry runs, the same code on both, take 0.3 to 0.7 s, so nearly all of a call is its write. The
+CPU time is the whole test process's (the app, its PostgreSQL client, its worker threads), not
+PostgreSQL's: the rest of the wall time is the database's. PostgreSQL's statement log (one more
+run of the relation side on the branch, statements of 150 ms and more) shows almost only the
+multi-row assertion inserts, each chunk of 1,000 rows slower than the one before within a call
+(about 0.25 s up to 1.6 s), while a token revocation of 10,000 proposals on data seeded the same
+way, run after autovacuum had processed it, logged no statement of 150 ms and took a few seconds,
+also with the planner statistics removed; not pursued further ("Still open" below).
+
+The dumps after each step (events in seq order, relations, relation assertions, placements,
+placement assertions, tasks, the answer; ids by first appearance, timestamps and the token's
+prefix left out) are byte for byte the same on `main` and the branch: after the relations' apply
+26.0 MB, their revocation 37.6 MB, the token revocation 47.4 MB, the placements' apply 26.7 MB and
+their revocation 38.8 MB, the same in all six runs.
+
+**Tests.** `test/support/row-by-row.ts` keeps the per-row writes as they were, behind the batched
+functions' signatures. `test/unit/owner-batch-writes.test.ts` runs both on in-memory stores of the
+same content (relations read in reverse, so the paths' own order counts): apply, revocation of
+every acceptance and a token's withdrawals on relations (endpoint changes either way, a missing
+end, several stances, a relation with two in-force acceptances revoked at once, an item whose
+subject is gone), the same for placements (a process gone, a placement twice); results, events in
+seq order, subjects with states and versions and assertions are identical, and the writes are
+multi-row (one `appendMany`, one `insertMany`, `updateMany` per round); no steps, no statement.
+`test/integration/owner-batch-writes.test.ts` runs the REST calls on two projects of the same
+content in one PostgreSQL, one with the per-row writes swapped in (`vi.mock` of `record.ts` and
+`revocation.ts`), and compares the dumps and answers after every step: a rule accepting nothing;
+1,009 relations accepted across chunks after another agent's proposal and a human's rejection came
+between the dry run and the write (409, then the write from the newer state); 1,010 placements,
+one touched after the dry run; one revocation by id; a revoked token with proposals on 1,010
+relations and 1,010 placements; every acceptance of a rule revoked, nearly all of them obsolete
+and their models queued again; nothing in force. Last, an apply racing a human's decision on one
+of its items is serialized by the project lock either way round.
+
+Since the review (below) three more. The unit test revokes two acceptances of one relation and of
+one placement (two owners' rules) the later first, so both revocations change the endpoint state
+and the second `endpoint_changed` names the first's result as `previous`. The integration test
+checks which models are judged again, with every task done first (claimed and submitted), the
+multi-row and the per-row writes alike (the use case decides): a revoked token's ad-hoc proposal
+queues nothing, a rule's revocation only the models of the item that lost its agent's proposal,
+a revoked token's pipeline proposal its models. `test/integration/owner-batch-plans.test.ts`
+runs the functions themselves against the per-row writes on one PostgreSQL project of 1,005
+message pairs and processes, each in a transaction rolled back afterwards, so both start from
+the same rows and seqs: an apply on changed endpoints (an `endpoint_changed` after each changed
+subject's decision, across the chunks; the use case blocks such items, the functions do not),
+and the revocation of every acceptance while every fifth subject has two in force (rule A's, then
+another owner's rule B's on newer fingerprints, on both sides of the chunk boundary), in the
+ledger's order and the later first, for relations and placements.
+
+**Mutants**, each run against both tests and reverted: all 16 killed. The plan's steps in reverse
+order (both tests); a subject's update only when its state changed, relations (both) and placements (unit); no
+`endpoint_changed`, relations and placements (unit); updates or assertions past the first chunk
+of 1,000 dropped, relations and placements (integration); one `updateMany` for every update
+(unit); a subject of two steps starting from the read state twice, relations and placements
+(unit); the assertion's event caused by the assertion's principal instead of the owner (both);
+assertions anchored on the stored fingerprints instead of the head's (unit); provisional seqs
+from 0 (both); a token's withdrawals in the store's order (unit); revocation results not aligned
+with the items skipped (unit); every apply item from the first written relation, which survived
+the first run (both projects share the use case, so comparing them cannot see it) and is killed
+since the integration test pins each listed item to its own subject in natural key order.
+
+**Review** (blind review 16, on `4a03190`): no behaviour defect. The per-row reference is the code
+of `ed501b2`; 20 function-level probes on PostgreSQL (up to 2,001 items, each variant in a
+rolled-back transaction) and the REST test run against `main` and the branch, dumps compared,
+were identical. Two things the paths return are not what is stored, and no answer shows them (the
+contracts carry neither field), so a future caller must not rely on them: the returned records
+carry `updatedAt` as read, not as written, and the histories `revokeRelationAcceptances` returns
+carry provisional seqs for the new assertions (the use case reads only their order, through
+`currentStances`). Twelve of its mutants survived some of the branch's tests; rerun on this head
+against the unit tests (`owner-batch-writes`, `placement-withdrawals`, `rule-placement-writes`),
+the REST test (`owner-batch-writes`) and the function-level one (`owner-batch-plans`), each is
+killed: an assertion's seq taken by its own index instead of its event's, relations and
+placements (unit, function level); a subject's two rounds merged (its version moved once) or
+written in reverse (unit, function level); the returned version not moved (unit, function
+level); a second step refreshed against the read state, or its `endpoint_changed` naming the read
+state as `previous`, relations and placements (unit, function level); a revoked token's ad-hoc
+proposals counted as lost judgements (unit, REST); every revocation item from the first written
+relation, every model of a revocation queued again, none queued again (REST; the last also
+`auto-accept.test.ts`).
+
+**Still open.** The derived-call acceptances right after a recompute (`autoAcceptDerivedCalls`)
+and the pipeline's acceptances keep writing one row each: the pipeline's at most one per item of
+a submission (200), the derived calls' one per call the write's recompute proposed, which no
+request bounds (after a trust review, every derived call a project-wide recompute proposes,
+`trust-review.ts`). Within one call of the measurement the
+assertion inserts grew slower chunk by chunk on freshly written tables (above), so the cost per
+item may grow with the count; counts far above 10,000 are untested.
