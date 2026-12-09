@@ -153,6 +153,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // and at a withdrawal's `read-stored`, not past a budget; nothing else changed.
   // Not released yet: it ships with the branch of decision 34.
   '0.1.8': 'a253b476e528ffc61539cd964de1d397be669774314d1765905671c68b44aa68',
+  // Owner decision 35: the bundled CLI analyzr.mjs carries the contracts' finding kind
+  // name-fan-out; skills and the other scripts unchanged.
+  '0.1.9': '0c4f97b6227c913aef232a0a0ed14b877dc391e78607506722568bed2d4860ca',
 };
 
 async function pluginFiles(): Promise<string[]> {

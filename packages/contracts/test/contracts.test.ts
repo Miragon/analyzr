@@ -192,6 +192,7 @@ describe('enums', () => {
       'duplicate-process-id',
       'dangling-throw',
       'unmatched-catch',
+      'name-fan-out',
     ]);
   });
 });

@@ -665,7 +665,8 @@ export type FindingKind =
   | 'dynamic-call'
   | 'duplicate-process-id'
   | 'dangling-throw'
-  | 'unmatched-catch';
+  | 'unmatched-catch'
+  | 'name-fan-out';
 
 /**
  * The relations tasks the write would queue and cancel, and the pairs agents judge around the queued models.

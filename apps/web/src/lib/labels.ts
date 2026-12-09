@@ -223,12 +223,18 @@ export const FINDING_KINDS: Record<FindingKind, Presentation> = {
     tone: 'warning',
     hint: 'Kein Modell sendet diese Nachricht oder dieses Signal unter gleichem Namen.',
   },
+  'name-fan-out': {
+    label: 'Name zu oft verwendet',
+    tone: 'warning',
+    hint: 'So viele Elemente teilen einen Nachrichten-, Signal- oder Aufrufnamen, dass analyzr keine Paare vorschlägt. Welche zusammengehören, entscheidest du.',
+  },
 };
 
 export const FINDING_ORDER: readonly FindingKind[] = [
   'unresolved-call',
   'duplicate-process-id',
   'dynamic-call',
+  'name-fan-out',
   'dangling-throw',
   'unmatched-catch',
 ];

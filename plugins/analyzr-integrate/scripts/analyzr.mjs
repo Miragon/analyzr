@@ -7088,7 +7088,8 @@ const Finding = object({
 		"dynamic-call",
 		"duplicate-process-id",
 		"dangling-throw",
-		"unmatched-catch"
+		"unmatched-catch",
+		"name-fan-out"
 	]).meta({
 		id: "FindingKind",
 		description: "Kind of a deterministic finding."
