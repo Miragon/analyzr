@@ -852,7 +852,8 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
             items.push(relationItem({ ...o, relation: written[i]! }));
           });
         } else {
-          // The open placements come chain by chain, each chain's in natural key order.
+          // A project has one value chain (key `main`, `value-chains.ts`): its open placements in
+          // natural key order, one `acceptPlacements`. Grouped by chain as the preview lists them.
           const byChain = new Map<string, { chain: LoadedChain; open: OpenPlacement[] }>();
           for (const { chain, open } of evaluated.placements) {
             const group = byChain.get(chain.chain.id);

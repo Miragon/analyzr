@@ -1926,7 +1926,7 @@ whether the head is `enabled` and its author still an owner (`authorIsOwner`; a 
 the head also while it is off); the real call needs `{revision, expectedCount}` equal to the head
 and the fresh count, an enabled head and an author who is still an owner, else 409 `conflict`
 with `{count, revision, reason}` (`rule-disabled`, `author-not-owner`, `revision-changed`,
-`count-changed`; 422 `expected-count-required` without them). It appends `auto_accept_rule.applied {ruleId, revision, count}`. The acceptances, in the dry run's order (relations by natural key, placements chain by chain), are written in multi-row statements since owner decision 38's second choice (`acceptRelations`, `acceptPlacements` per chain, `record.ts`), with the rows, seqs and events one acceptance per row wrote ([Owner writes over many items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09)). A rule whose author lost
+`count-changed`; 422 `expected-count-required` without them). It appends `auto_accept_rule.applied {ruleId, revision, count}`. The acceptances, in the dry run's order (relations by natural key; placements by natural key, a project having one value chain, key `main`), are written in multi-row statements since owner decision 38's second choice (`acceptRelations`, `acceptPlacements` for the value chain, `record.ts`), with the rows, seqs and events one acceptance per row wrote ([Owner writes over many items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09)). A rule whose author lost
 the owner role matches nothing until an owner saves it again: a save by another owner takes it over
 also when nothing changed (a new revision authored by the caller, `If-Match` as always; the event
 carries `takenOverFrom`).
@@ -4576,9 +4576,12 @@ a subject with two steps in one plan (two in-force acceptances of it revoked at 
 second update in a second `updateMany` (`updateRounds` in `ids.ts`), so its version moves twice as
 before. Paths bounded by a request's own items still write one row at a time: an agent's
 submission or ad-hoc proposals (at most 200 items, their acceptances by the rules included), its
-own withdrawals, a human's decisions (bulk at most 500), notes and manual placements; so do the
-derived-call acceptances right after a recompute (`autoAcceptDerivedCalls`, below), at most one
-per call that write's recompute proposed. Since M6 S2c-3 the owner's enabled rules for derived
+own withdrawals, a human's decisions (bulk at most 500), notes and manual placements. One path no
+request bounds still writes one row at a time too: the derived-call acceptances right after a
+recompute (`autoAcceptDerivedCalls`, below), one per derived call that write's recompute
+proposed, which after a trust review (`trust-review.ts`) is every one a project-wide recompute
+proposes ("Still open" in [Owner writes over many
+items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09)). Since M6 S2c-3 the owner's enabled rules for derived
 calls evaluate the derived-call proposals that recompute recorded right after it, in the same
 transaction (`autoAcceptDerivedCalls`, never for a write made with an agent token; [Auto-accept
 rules](#auto-accept-rules-owner-decision-19)).
@@ -11443,10 +11446,10 @@ writes, with the same end state, events and answers; no limit, contract or migra
 - **Writes.** `writeRelationAssertions` and `writePlacementAssertions`: one `events.appendMany`
   (one `last_seq` update, the seqs in the plan's order), one `insertMany` of the assertions with
   those seqs and `updateMany` of the subjects (chunks of 1,000 rows, `store.ts`).
-- **Paths.** `acceptRelations`, `acceptPlacements` (per chain), `revokeRelationAcceptances` and
-  `revokePlacementAcceptances` (per chain) in `auto-accept/record.ts` take the use case's items in
-  its order (the preview's natural key order for apply, chain by chain; the ledger's, by the
-  decision's seq, for revocations); `withdrawRelationProposalsOf` (`revocation.ts`) plans a
+- **Paths.** `acceptRelations`, `acceptPlacements`, `revokeRelationAcceptances` and
+  `revokePlacementAcceptances` in `auto-accept/record.ts` (the placement ones take a value chain; a
+  project has one, key `main`) take the use case's items in its order (the preview's natural key
+  order for apply; the ledger's, by the decision's seq, for revocations); `withdrawRelationProposalsOf` (`revocation.ts`) plans a
   revoked token's relation withdrawals in natural key order (decision 38) and returns the models
   to queue again and the relations as written. The pipeline's acceptances (an agent's
   submission, at most 200 items) and `autoAcceptDerivedCalls` keep `recordRelationAutoAccept` and
@@ -11518,7 +11521,9 @@ the first run (both projects share the use case, so comparing them cannot see it
 since the integration test pins each listed item to its own subject in natural key order.
 
 **Still open.** The derived-call acceptances right after a recompute (`autoAcceptDerivedCalls`)
-and the pipeline's acceptances keep writing one row each, at most one per call the write's
-recompute proposed or per item of a submission (200). Within one call of the measurement the
+and the pipeline's acceptances keep writing one row each: the pipeline's at most one per item of
+a submission (200), the derived calls' one per call the write's recompute proposed, which no
+request bounds (after a trust review, every derived call a project-wide recompute proposes,
+`trust-review.ts`). Within one call of the measurement the
 assertion inserts grew slower chunk by chunk on freshly written tables (above), so the cost per
 item may grow with the count; counts far above 10,000 are untested.

@@ -3743,10 +3743,11 @@ memory and on PostgreSQL over REST, compares the multi-row writes with the per-r
 `test/support/row-by-row.ts` after every step (a rule accepting nothing, one item, more than one
 chunk, items touched after the dry run, several stances, a token with proposals on 1,010 relations
 and placements, the lock against a human's decision); all 16 targeted mutants are killed. Open:
-`autoAcceptDerivedCalls` and the pipeline's acceptances still write one row per acceptance, at most
-one per call a write's recompute proposed or per item of a submission (200); within one call the
-assertion inserts grew slower chunk by chunk on freshly written tables, so counts far above 10,000
-are untested. Next: the owner's review and merge.
+`autoAcceptDerivedCalls` and the pipeline's acceptances still write one row per acceptance: the
+pipeline's at most one per item of a submission (200), the derived calls' one per call a write's
+recompute proposed, which no request bounds (after a trust review, every one a project-wide
+recompute proposes); within one call the assertion inserts grew slower chunk by chunk on freshly
+written tables, so counts far above 10,000 are untested. Next: the owner's review and merge.
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
