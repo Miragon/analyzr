@@ -1,10 +1,13 @@
 import { MAX_KEY_LENGTH, normalizeKey, sanitizeLine } from '@analyzr/bpmn-facts';
 import {
+  capFindingRefs,
+  capFindingRefsForModel,
   parseRef,
   type EventDef,
   type Fact,
   type FactKind,
   type FindingList,
+  type FindingQuery,
   type Landscape,
   type ModelId,
   type ModelStage,
@@ -134,7 +137,10 @@ function isEndpoint(f: Fact): boolean {
 
 export function landscapeUseCases(deps: UseCaseDeps) {
   return {
-    /** The project head: models with stage and processes, live relations, findings. */
+    /**
+     * The project head: models with stage and processes, live relations,
+     * findings (each with at most `MAX_FINDING_REFS` refs, `capFindingRefs`).
+     */
     async getLandscape(actor: Actor, projectRef: string): Promise<Landscape> {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
@@ -152,7 +158,7 @@ export function landscapeUseCases(deps: UseCaseDeps) {
             processes: m.processes,
           })),
           relations: await relationViews(tx, project.id, relations, deps.expectedProcedure()),
-          findings: visibleFindings(findings, relations),
+          findings: visibleFindings(findings, relations).map((f) => capFindingRefs(f)),
         };
       });
     },
@@ -212,13 +218,29 @@ export function landscapeUseCases(deps: UseCaseDeps) {
 
     /**
      * The rule tier's findings, without `dangling-throw`/`unmatched-catch`
-     * whose endpoint a live relation already connects.
+     * whose endpoint a live relation already connects; each with at most
+     * `MAX_FINDING_REFS` refs and their number (`capFindingRefs`). With
+     * `modelKey` only those with a ref in that model, each listing every ref
+     * of that model, then the others' up to the bound
+     * (`capFindingRefsForModel`; the model view marks its elements so).
      */
-    async listFindings(actor: Actor, projectRef: string): Promise<FindingList> {
+    async listFindings(
+      actor: Actor,
+      projectRef: string,
+      query: FindingQuery = {},
+    ): Promise<FindingList> {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        return { items: visibleFindings(await tx.findings.list(project.id), relations) };
+        const visible = visibleFindings(await tx.findings.list(project.id), relations);
+        const { modelKey } = query;
+        if (modelKey === undefined) return { items: visible.map((f) => capFindingRefs(f)) };
+        const prefix = `${modelKey}#`;
+        return {
+          items: visible
+            .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))
+            .map((f) => capFindingRefsForModel(f, modelKey)),
+        };
       });
     },
 

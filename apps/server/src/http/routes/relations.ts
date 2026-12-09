@@ -48,7 +48,7 @@ export function registerRelationRoutes(app: App, useCases: UseCases): void {
 
   app.openapi(createRoute(apiRoutes.listFindings), async (c) => {
     const { project } = c.req.valid('param');
-    return c.json(await useCases.listFindings(requireActor(c), project), 200);
+    return c.json(await useCases.listFindings(requireActor(c), project, c.req.valid('query')), 200);
   });
 
   app.openapi(createRoute(apiRoutes.listNoLinks), async (c) => {

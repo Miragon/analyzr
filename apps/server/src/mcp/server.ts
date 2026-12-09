@@ -519,7 +519,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     {
       title: 'Get landscape',
       description:
-        'The project head in one call: models with stage and processes, the live relations with status, tier and provenance, and the open findings.',
+        'The project head in one call: models with stage and processes, the live relations with status, tier and provenance, and the open findings (each listing at most its first 100 refs; refCount counts them all when it has more).',
       inputSchema: z.object({ projectId }),
       outputSchema: z.object(Landscape.shape),
       annotations: READ_ONLY,

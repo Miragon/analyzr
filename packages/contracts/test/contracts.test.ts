@@ -46,7 +46,11 @@ import {
   CreateProjectBody,
   Fact,
   FactKind,
+  Finding,
   FindingKind,
+  MAX_FINDING_REFS,
+  capFindingRefs,
+  capFindingRefsForModel,
   ModelKey,
   OWNER_KEY_PATTERN,
   PROBLEMS,
@@ -192,6 +196,7 @@ describe('enums', () => {
       'duplicate-process-id',
       'dangling-throw',
       'unmatched-catch',
+      'name-fan-out',
     ]);
   });
 });
@@ -232,6 +237,108 @@ describe('schemas', () => {
       false,
     );
     expect(CreateAgentTokenBody.safeParse({ name: 'x', expiresInDays: 366 }).success).toBe(false);
+  });
+});
+
+describe('finding refs in an answer (review of 2026-12-08, „Kappen mit Anzahl“)', () => {
+  const finding = (n: number): Finding => ({
+    kind: 'name-fan-out',
+    refs: Array.from({ length: n }, (_, i) => `m/k#E${String(i).padStart(5, '0')}` as const),
+    detail: 'zu viele Paare',
+  });
+
+  it('lists the first 100 refs in their order and counts them all', () => {
+    const all = finding(24_001);
+    const listed = capFindingRefs(all);
+    expect(listed).toEqual({
+      kind: 'name-fan-out',
+      refs: all.refs.slice(0, MAX_FINDING_REFS),
+      refCount: 24_001,
+      detail: 'zu viele Paare',
+    });
+    expect(Finding.parse(listed)).toEqual(listed);
+    expect(all.refs).toHaveLength(24_001);
+    // Listing a listed finding again keeps its count.
+    expect(capFindingRefs(listed)).toEqual(listed);
+  });
+
+  it('keeps a finding within the bound as it is, without a count', () => {
+    const within = finding(MAX_FINDING_REFS);
+    expect(capFindingRefs(within)).toBe(within);
+    expect(capFindingRefs(within)).not.toHaveProperty('refCount');
+  });
+
+  it('lists the refs of the models an answer is about first, then the others in order', () => {
+    // 600 ends of m/k and, last in order, one of z/v and two of z/w.
+    const all: Finding = {
+      ...finding(600),
+      refs: [...finding(600).refs, 'z/v#V', 'z/w#W1', 'z/w#W2'],
+    };
+    const others = finding(600).refs;
+    expect(capFindingRefs(all, new Set(['z/v']))).toEqual({
+      kind: 'name-fan-out',
+      refs: ['z/v#V', ...others.slice(0, MAX_FINDING_REFS - 1)],
+      refCount: 603,
+      detail: 'zu viele Paare',
+    });
+    expect(capFindingRefs(all, new Set(['z/w', 'z/v'])).refs).toEqual([
+      'z/v#V',
+      'z/w#W1',
+      'z/w#W2',
+      ...others.slice(0, MAX_FINDING_REFS - 3),
+    ]);
+    // A model with more ends than the bound: its first 100.
+    expect(capFindingRefs(all, new Set(['m/k'])).refs).toEqual(others.slice(0, MAX_FINDING_REFS));
+    // No model, or none of the finding's: the first 100 in order.
+    expect(capFindingRefs(all, new Set()).refs).toEqual(others.slice(0, MAX_FINDING_REFS));
+    expect(capFindingRefs(all, new Set(['a/b'])).refs).toEqual(others.slice(0, MAX_FINDING_REFS));
+    // Within the bound the finding stays as it is, in its order.
+    const within: Finding = { ...finding(3), refs: ['m/k#A', 'z/v#V', 'z/w#W'] };
+    expect(capFindingRefs(within, new Set(['z/v']))).toBe(within);
+  });
+
+  it('lists every ref of the model of an answer about its findings, then the others', () => {
+    // Owner decision of 2026-12-09: 600 ends of m/k and one of z/v (last in order).
+    const all: Finding = { ...finding(600), refs: [...finding(600).refs, 'z/v#V'] };
+    const own = finding(600).refs;
+    // The model of 600 ends: all of them (capFindingRefs listed its first 100), no other.
+    expect(capFindingRefsForModel(all, 'm/k')).toEqual({
+      kind: 'name-fan-out',
+      refs: own,
+      refCount: 601,
+      detail: 'zu viele Paare',
+    });
+    expect(Finding.parse(capFindingRefsForModel(all, 'm/k'))).toEqual(
+      capFindingRefsForModel(all, 'm/k'),
+    );
+    // The model of one end: it, then the others' first refs up to the bound, as capFindingRefs.
+    expect(capFindingRefsForModel(all, 'z/v')).toEqual(capFindingRefs(all, new Set(['z/v'])));
+    expect(capFindingRefsForModel(all, 'z/v').refs).toEqual([
+      'z/v#V',
+      ...own.slice(0, MAX_FINDING_REFS - 1),
+    ]);
+    // A key that is a prefix of another (m/k of m/kk) takes only its own refs.
+    const prefixed: Finding = {
+      ...finding(150),
+      refs: [...finding(150).refs.map((r) => r.replace('m/k#', 'm/kk#') as typeof r), 'm/k#A'],
+    };
+    expect(capFindingRefsForModel(prefixed, 'm/k').refs).toEqual([
+      'm/k#A',
+      ...prefixed.refs.slice(0, MAX_FINDING_REFS - 1),
+    ]);
+    // Every ref the model's: all of them, without a count; none: the first 100.
+    const mine = finding(150);
+    expect(capFindingRefsForModel(mine, 'm/k')).toEqual(mine);
+    expect(capFindingRefsForModel(mine, 'm/k')).not.toHaveProperty('refCount');
+    expect(capFindingRefsForModel(all, 'a/b')).toEqual(capFindingRefs(all));
+    // Within the bound the finding stays as it is.
+    const within = finding(MAX_FINDING_REFS);
+    expect(capFindingRefsForModel(within, 'z/v')).toBe(within);
+  });
+
+  it('accepts a count only above the bound', () => {
+    expect(Finding.safeParse({ ...finding(1), refCount: MAX_FINDING_REFS }).success).toBe(false);
+    expect(Finding.safeParse({ ...finding(1), refCount: MAX_FINDING_REFS + 1 }).success).toBe(true);
   });
 });
 

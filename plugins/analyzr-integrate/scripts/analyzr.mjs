@@ -7088,12 +7088,14 @@ const Finding = object({
 		"dynamic-call",
 		"duplicate-process-id",
 		"dangling-throw",
-		"unmatched-catch"
+		"unmatched-catch",
+		"name-fan-out"
 	]).meta({
 		id: "FindingKind",
 		description: "Kind of a deterministic finding."
 	}),
 	refs: array(Ref).min(1),
+	refCount: number$1().int().min(101).optional().meta({ description: `The number of all refs when refs lists only the first 100; absent when refs lists them all.` }),
 	detail: string()
 }).meta({
 	id: "Finding",
@@ -9589,6 +9591,7 @@ const NoLinkList = object({ items: array(NoLink) }).meta({
 	id: "NoLinkList",
 	description: "Live, current agent no-links, oldest first."
 });
+const FindingQuery = object({ modelKey: ModelKey.optional() });
 const FindingList = object({ items: array(Finding) }).meta({
 	id: "FindingList",
 	description: "Deterministic findings of the project head."
@@ -11705,7 +11708,11 @@ withDemoReadOnly({
 		operationId: "listFindings",
 		tags: ["relations"],
 		summary: "Deterministic findings of the project head",
-		request: { params: projectParams },
+		description: "Each finding lists at most its first 100 refs, with `refCount` counting them all when it has more. `modelKey` keeps the findings with a ref in that model, and a finding with more than 100 refs then lists every ref of that model (so possibly more than 100), then the others' first refs up to 100 in all; `refCount` counts them all when some are left out.",
+		request: {
+			params: projectParams,
+			query: FindingQuery
+		},
 		responses: {
 			200: json$1(FindingList, "Findings"),
 			...problems(...READ_PROBLEMS)
@@ -15541,10 +15548,14 @@ function itemLines(r, dryRun, element) {
 function relationText(r) {
 	return `${r.type} ${r.from} → ${r.to}${r.relation === null ? "" : ` (${r.relation})`}`;
 }
+function findingText(f) {
+	const more = f.refCount === void 0 ? "" : ` … ${f.refCount - f.refs.length} more`;
+	return `${f.kind} ${f.refs.join(", ")}${more}`;
+}
 function effectLines(e) {
 	const lines = [
-		["finding resolved", e.findingsResolved.map((f) => `${f.kind} ${f.refs.join(", ")}`)],
-		["new finding", e.findingsAdded.map((f) => `${f.kind} ${f.refs.join(", ")}`)],
+		["finding resolved", e.findingsResolved.map(findingText)],
+		["new finding", e.findingsAdded.map(findingText)],
 		["accepted by the rule tier", e.accepted.map(relationText)],
 		["proposed", e.proposed.map(relationText)],
 		["accepted as your decision", e.partnerAccepted.map(relationText)],

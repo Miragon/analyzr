@@ -4,9 +4,15 @@
 import type { CandidateSignals, ProjectFacts, Ref, Tier } from '@analyzr/contracts';
 
 import { textsOf } from './candidates.ts';
-import { canLink, indexLandscape, type Endpoint, type LinkType } from './endpoints.ts';
+import {
+  canLink,
+  indexLandscape,
+  type Endpoint,
+  type LinkType,
+  type ProcessEntry,
+} from './endpoints.ts';
 import { round4 } from './order.ts';
-import { nameKey, rulesFromIndex } from './rules.ts';
+import { callPairTier, nameKey } from './rules.ts';
 import { bestSimilarity, hasLexicalEvidence, textForm, type TextForm } from './text.ts';
 
 /** Why a pair can never be a relation of its type. */
@@ -36,6 +42,13 @@ export interface PairQuery {
  * - otherwise the tier: `key` for the rule tier's own pairs and identical
  *   names from real refs, `lexical` with lexical evidence (shared concept or
  *   relative Levenshtein ≥ 0.75), else `semantic`.
+ *
+ * A call's rule tier is judged on the pair itself (`callPairTier`), not
+ * looked up among the rule tier's relations: above the bounds of owner
+ * decision 35 the rule tier proposes none of a name's pairs, and an agent's
+ * proposal of a call matched by file stem would fall from `key` to
+ * `lexical`. Message and signal pairs of the rule tier have equal names, so
+ * `keyEqual` already gives them `key`.
  */
 export function createPairAssessor(
   projectFacts: ProjectFacts,
@@ -49,9 +62,9 @@ export function createPairAssessor(
       for (const e of list) endpoints.set(`${type}|${side}|${e.ref}`, e);
     }
   }
-  const ruleTiers = new Map<string, Tier>();
-  for (const r of rulesFromIndex(index).relations)
-    ruleTiers.set(`${r.type}|${r.from}|${r.to}`, r.tier);
+  /** Processes by the ref of their endpoint (the `to` end of a call). */
+  const processes = new Map<string, ProcessEntry>();
+  for (const p of index.processes) if (p.endpoint !== null) processes.set(p.endpoint.ref, p);
   const forms = new Map<string, readonly TextForm[]>();
   const formsOf = (e: Endpoint): readonly TextForm[] => {
     const key = `${e.type}|${e.side}|${e.ref}`;
@@ -73,7 +86,8 @@ export function createPairAssessor(
 
     const sim = bestSimilarity(formsOf(f), formsOf(t));
     const keyEqual = f.name !== null && t.name !== null && nameKey(f.name) === nameKey(t.name);
-    const ruleTier = ruleTiers.get(`${type}|${from}|${to}`);
+    const callee = type === 'call' ? processes.get(t.ref) : undefined;
+    const ruleTier: Tier | null = callee === undefined ? null : callPairTier(index, f, callee);
     const tier: ProposalTier =
       ruleTier === 'rule' || ruleTier === 'key' || keyEqual
         ? 'key'

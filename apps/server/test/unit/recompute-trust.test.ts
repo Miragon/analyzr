@@ -83,25 +83,47 @@ function memory() {
   const relations = new Map<RelationId, RelationRecord>();
   const assertions: AssertionRecord[] = [];
   let findings: Finding[] = [];
+  const insert = (r: Omit<RelationRecord, 'createdAt' | 'updatedAt'>) => {
+    const stored = { ...r, createdAt: AT, updatedAt: AT };
+    relations.set(r.id, stored);
+    return stored;
+  };
+  const update = (id: RelationId, patch: Partial<RelationRecord>) => {
+    const r = relations.get(id);
+    if (!r) throw new Error(`no relation ${id}`);
+    const stored = { ...r, ...patch, version: r.version + 1 };
+    relations.set(id, stored);
+    return stored;
+  };
   const tx = {
-    events: { append: () => Promise.resolve(++seq) },
+    events: {
+      append: () => Promise.resolve(++seq),
+      appendMany: (_p: unknown, events: readonly unknown[]) =>
+        Promise.resolve(events.map(() => ++seq)),
+    },
     relations: {
-      insert: (r: Omit<RelationRecord, 'createdAt' | 'updatedAt'>) => {
-        const stored = { ...r, createdAt: AT, updatedAt: AT };
-        relations.set(r.id, stored);
-        return Promise.resolve(stored);
+      insert: (r: Omit<RelationRecord, 'createdAt' | 'updatedAt'>) => Promise.resolve(insert(r)),
+      insertMany: (rows: readonly Omit<RelationRecord, 'createdAt' | 'updatedAt'>[]) => {
+        for (const r of rows) insert(r);
+        return Promise.resolve();
       },
-      update: (_p: unknown, id: RelationId, patch: Partial<RelationRecord>) => {
-        const r = relations.get(id);
-        if (!r) throw new Error(`no relation ${id}`);
-        const stored = { ...r, ...patch, version: r.version + 1 };
-        relations.set(id, stored);
-        return Promise.resolve(stored);
+      update: (_p: unknown, id: RelationId, patch: Partial<RelationRecord>) =>
+        Promise.resolve(update(id, patch)),
+      updateMany: (
+        _p: unknown,
+        patches: readonly { id: RelationId; patch: Partial<RelationRecord> }[],
+      ) => {
+        for (const { id, patch } of patches) update(id, patch);
+        return Promise.resolve();
       },
     },
     assertions: {
       insert: (a: AssertionRecord) => {
         assertions.push(a);
+        return Promise.resolve();
+      },
+      insertMany: (rows: readonly AssertionRecord[]) => {
+        assertions.push(...rows);
         return Promise.resolve();
       },
     },

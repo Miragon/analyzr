@@ -153,6 +153,12 @@ const RELEASES: Readonly<Record<string, string>> = {
   // and at a withdrawal's `read-stored`, not past a budget; nothing else changed.
   // Not released yet: it ships with the branch of decision 34.
   '0.1.8': 'a253b476e528ffc61539cd964de1d397be669774314d1765905671c68b44aa68',
+  // Owner decision 35: the bundled CLI analyzr.mjs carries the contracts' finding kind
+  // name-fan-out and a finding's refCount (an answer lists at most 100 refs of a finding,
+  // `models amend` counts the rest) and GET …/findings's modelKey (whose description says that
+  // it lists every ref of that model, owner decision of 2026-12-09); skills and the other
+  // scripts unchanged.
+  '0.1.9': '0d886f039a51ea876541f47ca8351dbe70cce6ac56092c5c74f1e770b66ce660',
 };
 
 async function pluginFiles(): Promise<string[]> {

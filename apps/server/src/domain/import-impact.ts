@@ -17,6 +17,7 @@
 import {
   MAX_IMPACT_ITEMS,
   TrustReason,
+  capFindingRefs,
   parseRef,
   type AutoAcceptRuleId,
   type Candidate,
@@ -57,6 +58,22 @@ import { placementImpact, type ChainRead } from './value-chain/model-impact.ts';
 /** The first {@link MAX_IMPACT_ITEMS} with their count. */
 function capped<T>(items: readonly T[]): { count: number; items: T[] } {
   return { count: items.length, items: items.slice(0, MAX_IMPACT_ITEMS) };
+}
+
+/**
+ * The findings an impact lists: at most {@link MAX_IMPACT_ITEMS}, each with
+ * at most `MAX_FINDING_REFS` refs and their number (`capFindingRefs`), so a
+ * `name-fan-out` of thousands of ends, resolved and added again by a model
+ * with one end of its name, stays small; the refs of the models the impact
+ * is about (`about`: the files, the deleted model) first, so that model's
+ * end shows in the finding added and not in the one resolved.
+ */
+function cappedFindings(
+  findings: readonly Finding[],
+  about: ReadonlySet<string> | undefined,
+): { count: number; items: Finding[] } {
+  const list = capped(findings);
+  return { count: list.count, items: list.items.map((f) => capFindingRefs(f, about)) };
 }
 
 const relationOf = (r: Pick<RelationRecord, 'type' | 'fromRef' | 'toRef'>): ImpactRelation => ({
@@ -233,10 +250,14 @@ export function relationImpact(
     findingsBefore,
     auto,
     ofProposed,
+    undefined,
   );
 }
 
-/** {@link relationImpact} over a plan; `relations` gets the calls an owner’s rules accept. */
+/**
+ * {@link relationImpact} over a plan; `relations` gets the calls an owner’s
+ * rules accept; the findings list the refs of the models in `about` first.
+ */
 function plannedRelationImpact(
   input: RecomputeInput,
   plan: RecomputePlan,
@@ -244,6 +265,7 @@ function plannedRelationImpact(
   findingsBefore: readonly Finding[],
   auto: DerivedCallRules | undefined,
   ofProposed: 'proposed' | 'was-accepted',
+  about: ReadonlySet<string> | undefined,
 ): RelationImpact {
   const accepted: ImpactRelation[] = [];
   const callsProposed: ImpactProposedCall[] = [];
@@ -322,8 +344,14 @@ function plannedRelationImpact(
     proposalsAdded: capped(added),
     proposalsWithdrawn: capped(withdrawn),
     endpointsChanged: capped(endpoints),
-    findingsAdded: capped(plan.findings.filter((f) => !was.has(findingKey(f)))),
-    findingsResolved: capped(findingsBefore.filter((f) => !will.has(findingKey(f)))),
+    findingsAdded: cappedFindings(
+      plan.findings.filter((f) => !was.has(findingKey(f))),
+      about,
+    ),
+    findingsResolved: cappedFindings(
+      findingsBefore.filter((f) => !will.has(findingKey(f))),
+      about,
+    ),
   };
 }
 
@@ -533,7 +561,9 @@ export interface ChainInput extends ChainRead {
 /**
  * The whole impact (`ImportImpact`), from its parts, planning the recompute
  * once; `auto` only for an owner (M6 S2c-3); `chain` only for a project with
- * a live value chain (its fields are absent otherwise).
+ * a live value chain (its fields are absent otherwise); `about`, the models
+ * the impact is about (an import's files, the deleted model), whose refs
+ * the findings list first (`capFindingRefs`).
  */
 export function importImpact(
   input: RecomputeInput,
@@ -543,6 +573,7 @@ export function importImpact(
   auto: DerivedCallRules | undefined,
   tasks: TaskInput,
   chain?: ChainInput,
+  about?: ReadonlySet<string>,
 ): ImportImpact {
   const plan = planRecompute(input);
   const relations = relationsAfter(input, plan);
@@ -554,6 +585,7 @@ export function importImpact(
     findingsBefore,
     auto,
     'proposed',
+    about,
   );
   return {
     files: fileImpact(files),

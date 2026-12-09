@@ -3,7 +3,9 @@
  * - {@link runRules}: the rule tier (unambiguous calls accepted by
  *   `analyzr-rules/1.0.0`, `key`-tier proposals for identical message and
  *   signal names) and the findings `unresolved-call`, `dynamic-call`,
- *   `duplicate-process-id`, `dangling-throw`, `unmatched-catch`;
+ *   `duplicate-process-id`, `dangling-throw`, `unmatched-catch` and
+ *   `name-fan-out` (a name above {@link KEY_PAIRS_PER_NAME}, owner decision
+ *   35);
  * - {@link generateCandidates}: candidate pairs for agents (key, lexical,
  *   compatible), in both directions around a focus model;
  *   {@link indexCandidates} computes its landscape-wide part once for many
@@ -29,6 +31,8 @@ export {
   runRules,
 } from './rules.ts';
 export type { RuleResult } from './rules.ts';
+export { KEY_PAIRS_PER_NAME, KEY_PAIRS_TOTAL, PAIR_BOUNDS, capNames } from './fan-out.ts';
+export type { CapReason, NamePairs, PairBounds } from './fan-out.ts';
 export {
   DEFAULT_COMPATIBLE_PER_ENDPOINT,
   DEFAULT_LEXICAL_PER_ENDPOINT,

@@ -1029,4 +1029,18 @@ describe('the amendment text helpers', () => {
       '  cost: none, the facts stay as they are',
     ]);
   });
+
+  it('counts the refs a finding the answer lists only in part has beyond them (refCount)', () => {
+    const refs = Array.from({ length: 100 }, (_, i) => `${KEY}#T${i}` as const);
+    const lines = effectLines({
+      ...EFFECT,
+      findingsResolved: [],
+      accepted: [],
+      findingsAdded: [{ kind: 'name-fan-out', refs, refCount: 24_001, detail: 'zu viele' }],
+    });
+    expect(lines).toEqual([
+      '  effect at the element:',
+      `    new finding: name-fan-out ${refs.join(', ')} … 23901 more`,
+    ]);
+  });
 });

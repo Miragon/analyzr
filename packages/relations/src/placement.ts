@@ -17,6 +17,7 @@ import { normalizeKey } from '@analyzr/bpmn-facts';
 import { ANALYZR_PROCESS_LINK_PREFIX } from '@analyzr/contracts';
 
 import { fileStem } from './endpoints.ts';
+import { PAIR_BOUNDS, capNames, type PairBounds } from './fan-out.ts';
 import { compareStrings } from './order.ts';
 import { conceptOf, contentWords } from './text.ts';
 
@@ -136,7 +137,7 @@ const FOLDER_SEPARATOR = ' ';
  *   ancestor's name + per neighbour q ≠ p: 1 if q is known on the step, else
  *   0.5 if q is known on a descendant of it.
  * - Order: score descending, then depth descending (the more specific step),
- *   then step id in code point order. `@outside` (and any id starting with
+ *   then step id in UTF-16 code unit order. `@outside` (and any id starting with
  *   `@`) is never a candidate.
  * - Leave-one-out by construction: `known(p)` is never read for `p` itself.
  */
@@ -301,13 +302,26 @@ export interface PlacementRuleMatch {
  * processes, yields one match per (step, process), with both reasons when
  * both hold. A link naming no known process, a malformed link and an empty
  * name yield nothing; a pasted step keeps its link, so a duplicated link
- * yields one match per step. Order: step id, then process ref, in code point
- * order. Pure; the server adds rationale and evidence, `eval:placements`
+ * yields one match per step. Order: step id, then process ref, in UTF-16
+ * code unit order (`compareStrings`). Pure; the server adds rationale and evidence, `eval:placements`
  * gates the result against the golden placements.
+ *
+ * A name gives its matches only within the bounds (owner decision 35,
+ * {@link capNames}): steps × processes of one name above
+ * `KEY_PAIRS_PER_NAME` give no match by name, and when the names within it
+ * would together give more than `KEY_PAIRS_TOTAL`, the names with the most
+ * matches give none, one at a time (ties in UTF-16 code unit order of the name)
+ * until the rest fit („Größte Namen zuerst“, 2026-12-08). Those processes
+ * and steps stay unplaced (`process-without-step`, `step-without-process`)
+ * for a human or an agent to place. A link names one process per step and
+ * is never bounded. O(n log n) in steps and processes, linear in matches.
+ *
+ * @param bounds the bounds of owner decision 35; tests pass smaller ones
  */
 export function derivePlacementRules(
   steps: readonly RuleStep[],
   processes: readonly RuleProcess[],
+  bounds: PairBounds = PAIR_BOUNDS,
 ): PlacementRuleMatch[] {
   const known = new Set<string>();
   const byName = new Map<string, string[]>();
@@ -315,15 +329,33 @@ export function derivePlacementRules(
     known.add(p.ref);
     const norm = normalizeKey(p.label);
     if (norm === '') continue;
-    byName.set(norm, [...(byName.get(norm) ?? []), p.ref]);
+    const list = byName.get(norm);
+    if (list === undefined) byName.set(norm, [p.ref]);
+    else list.push(p.ref);
   }
+  const stepsByName = new Map<string, number>();
+  for (const step of steps) {
+    if (step.nameNorm !== '' && byName.has(step.nameNorm)) {
+      stepsByName.set(step.nameNorm, (stepsByName.get(step.nameNorm) ?? 0) + 1);
+    }
+  }
+  const capped = capNames(
+    [...stepsByName].map(([norm, n]) => ({
+      key: norm,
+      pairs: n * (byName.get(norm)?.length ?? 0),
+    })),
+    bounds,
+  );
   const out: PlacementRuleMatch[] = [];
   for (const step of [...steps].sort((a, b) => compareStrings(a.id, b.id))) {
     const linked =
       step.link?.startsWith(ANALYZR_PROCESS_LINK_PREFIX) === true
         ? step.link.slice(ANALYZR_PROCESS_LINK_PREFIX.length)
         : null;
-    const named = step.nameNorm === '' ? [] : (byName.get(step.nameNorm) ?? []);
+    const named =
+      step.nameNorm === '' || capped.has(step.nameNorm)
+        ? new Set<string>()
+        : new Set(byName.get(step.nameNorm) ?? []);
     const refs = new Set<string>(named);
     if (linked !== null && known.has(linked)) refs.add(linked);
     for (const ref of [...refs].sort(compareStrings)) {
@@ -331,7 +363,7 @@ export function derivePlacementRules(
         stepId: step.id,
         processRef: ref,
         byLink: ref === linked,
-        byName: named.includes(ref),
+        byName: named.has(ref),
         nameNorm: step.nameNorm,
       });
     }

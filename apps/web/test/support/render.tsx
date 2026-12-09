@@ -105,6 +105,15 @@ export function stubApi(routes: Record<string, Handler>): Call[] {
         return json({ principalId: 'prn_1', kind: 'user', handle: 'owner', authMode: 'local' });
       }
       calls.push(call);
+      // The model view marks its elements from its findings (`GET …/findings?modelKey=`) and
+      // shows a failing request as a load error: none unless a test cares.
+      if (
+        !handler &&
+        call.method === 'GET' &&
+        /^\/api\/v1\/projects\/[^/]+\/findings$/.test(call.path)
+      ) {
+        return json({ items: [] });
+      }
       if (!handler) return json({ title: 'Not Found', status: 404, code: 'not-found' }, 404);
       return handler(call);
     }),

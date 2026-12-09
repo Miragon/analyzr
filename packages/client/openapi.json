@@ -1679,6 +1679,11 @@
             },
             "minItems": 1
           },
+          "refCount": {
+            "type": "integer",
+            "minimum": 101,
+            "description": "The number of all refs when refs lists only the first 100; absent when refs lists them all."
+          },
           "detail": {
             "type": "string"
           }
@@ -1697,7 +1702,8 @@
           "dynamic-call",
           "duplicate-process-id",
           "dangling-throw",
-          "unmatched-catch"
+          "unmatched-catch",
+          "name-fan-out"
         ],
         "description": "Kind of a deterministic finding."
       },
@@ -15080,6 +15086,7 @@
           "relations"
         ],
         "summary": "Deterministic findings of the project head",
+        "description": "Each finding lists at most its first 100 refs, with `refCount` counting them all when it has more. `modelKey` keeps the findings with a ref in that model, and a finding with more than 100 refs then lists every ref of that model (so possibly more than 100), then the others' first refs up to 100 in all; `refCount` counts them all when some are left out.",
         "parameters": [
           {
             "schema": {
@@ -15094,6 +15101,15 @@
             "description": "Project id (`prj_…`) or project key.",
             "name": "project",
             "in": "path"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/ModelKey"
+            },
+            "required": false,
+            "description": "Immutable model key: lowercase slug segments separated by `/`.",
+            "name": "modelKey",
+            "in": "query"
           }
         ],
         "responses": {

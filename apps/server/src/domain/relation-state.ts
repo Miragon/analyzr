@@ -6,6 +6,7 @@
  */
 import {
   newId,
+  type AssertionId,
   type DeclaredProcedure,
   type PrincipalId,
   type ProjectId,
@@ -17,6 +18,7 @@ import {
 import type {
   AssertionKind,
   AssertionRecord,
+  EventInput,
   RelationRecord,
   StoredAssertion,
   StoredNoLink,
@@ -66,7 +68,35 @@ export async function prepareAssertion(
   input: AssertionInput,
   by?: { principalId: PrincipalId; clientId: string | null },
 ): Promise<AssertionRecord> {
-  const seq = await tx.events.append(projectId, {
+  const seq = await tx.events.append(projectId, assertionEvent(relation, input, by));
+  return assertionRecord(projectId, relation, input, seq);
+}
+
+/**
+ * The record of a new assertion whose event got `seq` ({@link prepareAssertion});
+ * `id` a new one unless given.
+ */
+export function assertionRecord(
+  projectId: ProjectId,
+  relation: Pick<RelationRecord, 'id'>,
+  input: AssertionInput,
+  seq: number,
+  id: AssertionId = newId('assertion'),
+): AssertionRecord {
+  return { ...input, id, projectId, relationId: relation.id, seq };
+}
+
+/**
+ * The event of a new assertion (`relation.proposed`, `withdrawn`,
+ * `decided`, `noted`), as {@link prepareAssertion} appends it; a recompute
+ * appends many at once (`events.appendMany`).
+ */
+export function assertionEvent(
+  relation: Pick<RelationRecord, 'id' | 'type' | 'fromRef' | 'toRef'>,
+  input: AssertionInput,
+  by?: { principalId: PrincipalId; clientId: string | null },
+): EventInput {
+  return {
     type: EVENT_TYPE[input.kind],
     principalId: by?.principalId ?? input.principalId,
     clientId: by ? by.clientId : input.clientId,
@@ -84,8 +114,7 @@ export async function prepareAssertion(
       ...(input.linkedRelationId ? { linkedRelationId: input.linkedRelationId } : {}),
       ...autoAcceptPayload(input),
     },
-  });
-  return { ...input, id: newId('assertion'), projectId, relationId: relation.id, seq };
+  };
 }
 
 /**
@@ -182,22 +211,34 @@ export async function writeRefresh(
 ): Promise<RelationRecord> {
   const stored = await tx.relations.update(projectId, relation.id, patch);
   if (endpointChanged) {
-    await tx.events.append(projectId, {
-      type: 'relation.endpoint_changed',
-      principalId: options.principalId,
-      clientId: options.clientId,
-      subjectRef: relation.id,
-      payload: {
-        relationId: relation.id,
-        type: relation.type,
-        from: relation.fromRef,
-        to: relation.toRef,
-        previous: relation.endpointState,
-        endpointState: patch.endpointState,
-      },
-    });
+    await tx.events.append(projectId, endpointChangedEvent(relation, patch, options));
   }
   return stored;
+}
+
+/**
+ * The `relation.endpoint_changed` event of a refresh, as {@link writeRefresh}
+ * appends it; a recompute appends many at once (`events.appendMany`).
+ */
+export function endpointChangedEvent(
+  relation: RelationRecord,
+  patch: DerivedState,
+  options: { principalId: PrincipalId; clientId: string | null },
+): EventInput {
+  return {
+    type: 'relation.endpoint_changed',
+    principalId: options.principalId,
+    clientId: options.clientId,
+    subjectRef: relation.id,
+    payload: {
+      relationId: relation.id,
+      type: relation.type,
+      from: relation.fromRef,
+      to: relation.toRef,
+      previous: relation.endpointState,
+      endpointState: patch.endpointState,
+    },
+  };
 }
 
 /**

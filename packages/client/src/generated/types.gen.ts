@@ -654,6 +654,10 @@ export type ImpactEndpoint = {
 export type Finding = {
   kind: FindingKind;
   refs: Array<Ref>;
+  /**
+   * The number of all refs when refs lists only the first 100; absent when refs lists them all.
+   */
+  refCount?: number;
   detail: string;
 };
 
@@ -665,7 +669,8 @@ export type FindingKind =
   | 'dynamic-call'
   | 'duplicate-process-id'
   | 'dangling-throw'
-  | 'unmatched-catch';
+  | 'unmatched-catch'
+  | 'name-fan-out';
 
 /**
  * The relations tasks the write would queue and cancel, and the pairs agents judge around the queued models.
@@ -5255,7 +5260,12 @@ export type ListFindingsData = {
      */
     project: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Immutable model key: lowercase slug segments separated by `/`.
+     */
+    modelKey?: ModelKey;
+  };
   url: '/api/v1/projects/{project}/findings';
 };
 

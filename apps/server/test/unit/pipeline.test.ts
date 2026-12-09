@@ -430,6 +430,44 @@ describe('renderClaimInput', () => {
     ]);
   });
 
+  it('shows a name-fan-out with the model’s own refs only, its detail counting all ends', () => {
+    // Owner decision 35, review of 2026-12-08 („4 fixen“): a name shared with
+    // partners reached every claim with every partner's ends (4,000 refs for
+    // one name of 2,000 × 2,000); a finding about a partner's name belongs to
+    // the partner's task (`analyzr-relations` §4).
+    const detail =
+      'Nachricht „Msg“ wird von 2 Elementen geworfen und von 3 Elementen in anderen Prozessen ' +
+      'gefangen; das sind 6 mögliche Paare.';
+    const fanOut: Finding = {
+      kind: 'name-fan-out',
+      refs: ['a/m#E', 'a/m#E2', 'a/m2#X', 'b/n#C', 'c/o#T'],
+      detail,
+    };
+    const elsewhere: Finding = { kind: 'name-fan-out', refs: ['b/n#C', 'c/o#T'], detail: 'x' };
+    const rendered = renderClaimInput({
+      model: {
+        key: 'a/m',
+        name: 'Alpha',
+        revisionId: 'rev_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
+        rev: 2,
+        engine: 'c8',
+        processes: projectFacts.models[0]?.processes ?? [],
+      },
+      projectFacts,
+      candidates: [],
+      relations: [],
+      histories: new Map(),
+      findings: [fanOut, elsewhere, finding('duplicate-process-id', 'c/o#P', 'a/m#P')],
+    });
+    expect(rendered.findings).toEqual([
+      // Other kinds keep every ref: a duplicated id names each copy.
+      finding('duplicate-process-id', 'c/o#P', 'a/m#P'),
+      { kind: 'name-fan-out', refs: ['a/m#E', 'a/m#E2'], detail },
+    ]);
+    expect(fanOut.refs).toHaveLength(5);
+    expect(ClaimInput.parse(rendered)).toEqual(rendered);
+  });
+
   it('leaves the additions out when there is nothing to say', () => {
     const bare = renderClaimInput({
       model: {

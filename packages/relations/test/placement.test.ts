@@ -91,7 +91,7 @@ describe('baseline-prefix/1', () => {
     expect(synonyms.get('f/freigabe#P')).toEqual([{ stepId: 'r', score: 3 }]);
   });
 
-  it('breaks ties by depth (deepest first), then by id in code point order', () => {
+  it('breaks ties by depth (deepest first), then by id in UTF-16 code unit order', () => {
     const tie: PrefixStep[] = [
       { id: 'b', name: 'Versand', parentId: null },
       { id: 'a', name: 'Versand', parentId: null },

@@ -9,7 +9,9 @@
 // tasks are claimed in: every candidate is listed. Ids are fixed
 // placeholders of the real length. The server's unit test
 // `claim-estimate.test.ts` requires the same input from `renderClaimInput`
-// for every model of nordwind-handel, so the two cannot drift apart.
+// for every model of nordwind-handel and of a small landscape whose
+// `name-fan-out` spans three models (each claim with its own refs only), so
+// the two cannot drift apart.
 import {
   CLAIM_DOC_CHARS,
   CLAIM_INPUT_FORMAT,
@@ -169,15 +171,20 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     partnerProcesses[ref] = { ...(name ? { name } : {}), ...(fact ? docOf(fact) : {}) };
   }
 
+  // A name-fan-out with the model's own refs only, as the server's claim input (owner decision 35).
   const findings = visibleRuleFindings(rules.findings, rules.relations)
     .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))
+    .map((f) => ({
+      kind: f.kind,
+      refs: f.kind === 'name-fan-out' ? f.refs.filter((ref) => ref.startsWith(prefix)) : [...f.refs],
+      detail: f.detail,
+    }))
     .sort(
       (a, b) =>
         compareStrings(a.kind, b.kind) ||
         compareStrings(a.refs.join(' '), b.refs.join(' ')) ||
         compareStrings(a.detail, b.detail),
-    )
-    .map((f) => ({ kind: f.kind, refs: [...f.refs], detail: f.detail }));
+    );
 
   const processes = own?.processes ?? [];
   return {

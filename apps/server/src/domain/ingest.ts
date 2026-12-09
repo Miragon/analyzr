@@ -1244,6 +1244,8 @@ export async function previewIngest(
       headChange: heads.length > 0,
       triggered: heads.some((h) => h.previousFactsHash !== h.factsHash),
     }),
+    // A finding above MAX_FINDING_REFS lists the files' refs first.
+    new Set(files.map((f) => f.key)),
   );
   return { project: read.project, results, impact };
 }
@@ -1302,5 +1304,7 @@ export async function deletionImpact(
     taskInput(deps, read.head, read.tasks, projectFacts, new Map(), read.model.key),
     // `deleteModel` syncs the chain, but never queues the placement task (M4 §3.2).
     chainInput(read.chain, read.head.projectFacts, { headChange: true, triggered: false }),
+    // A finding above MAX_FINDING_REFS lists the deleted model's refs first.
+    new Set([read.model.key]),
   );
 }

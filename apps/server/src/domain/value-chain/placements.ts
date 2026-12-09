@@ -26,9 +26,12 @@ import {
 
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { DomainError } from '../errors.ts';
+import { ascendingIds } from '../ids.ts';
 import type {
   Declared,
+  EventInput,
   PlacementAssertionRecord,
+  PlacementPatch,
   PlacementRecord,
   PlacementTier,
   StepKey,
@@ -41,10 +44,15 @@ import {
   classifyPlacementProposal,
   derivedPlacementState,
   endpointsOf,
+  placementAssertionEvent,
   placementBasisOf,
+  placementEndpointChangedEvent,
   placementKey,
+  placementRefresh,
   preparePlacementAssertion,
   refreshPlacement,
+  type PlacementAssertionInput,
+  type PlacementAssertionView,
   type PlacementEndpoints,
 } from './placement-state.ts';
 import { OUTSIDE } from './steps.ts';
@@ -337,6 +345,128 @@ function byNaturalKey(a: PlacementRecord, b: PlacementRecord): number {
   );
 }
 
+/** Live stances of one placement to withdraw, in this order ({@link planPlacementWithdrawals}). */
+export interface PlacementWithdrawal {
+  placement: PlacementRecord;
+  stances: readonly Stance[];
+}
+
+/** What {@link writePlacementWithdrawals} writes ({@link planPlacementWithdrawals}). */
+export interface PlacementWithdrawalWrites {
+  /**
+   * Every event in order: per placement each withdrawal's
+   * `placement.withdrawn`, then its `placement.endpoint_changed` when the
+   * endpoint state of a placement that stays open changes.
+   */
+  events: EventInput[];
+  /** The assertions, each with the index of its event in {@link events}, whose seq it takes. */
+  assertions: { assertion: Omit<PlacementAssertionRecord, 'seq'>; event: number }[];
+  /** The placements' derived states (each placement once; its version moves). */
+  updates: { id: PlacementId; patch: Required<PlacementPatch> }[];
+  /** The withdrawals. */
+  withdrawn: number;
+}
+
+/**
+ * What withdrawing these stances writes, pure, as one statement per row
+ * wrote it (each stance through `recordWithdrawal`, then one
+ * `refreshAfterWithdrawal` per placement, everything caused `by` one
+ * principal): per placement, in the given order, each stance's withdrawal
+ * (recorded under the stance's principal, its event and its client `by`'s,
+ * anchored on the head's fingerprints), then the placement's derived state,
+ * always written (its version moves once), and `placement.endpoint_changed`
+ * when the endpoint state of a placement that stays open changes. The new
+ * assertions get provisional seqs after every stored one, in the order they
+ * will be written (status reads only the order of a placement's history),
+ * and ids in ascending order.
+ *
+ * @param histories the stored assertions per placement, in seq order
+ * @throws {Error} when a placement comes twice
+ */
+export function planPlacementWithdrawals(input: {
+  projectId: ProjectId;
+  withdrawals: readonly PlacementWithdrawal[];
+  endpoints: PlacementEndpoints;
+  histories: ReadonlyMap<PlacementId, readonly PlacementAssertionRecord[]>;
+  rationale: string;
+  by: Cause;
+}): PlacementWithdrawalWrites {
+  const { projectId, withdrawals, endpoints, histories, rationale, by } = input;
+  const ids = ascendingIds(
+    'placementAssertion',
+    withdrawals.reduce((n, w) => n + w.stances.length, 0),
+  );
+  let seq = 0;
+  for (const history of histories.values()) for (const a of history) seq = Math.max(seq, a.seq);
+  const out: PlacementWithdrawalWrites = { events: [], assertions: [], updates: [], withdrawn: 0 };
+  const seen = new Set<PlacementId>();
+  for (const { placement, stances } of withdrawals) {
+    if (stances.length === 0) continue;
+    if (seen.has(placement.id)) throw new Error(`placement withdrawals: ${placement.id} twice`);
+    seen.add(placement.id);
+    const current = endpointsOf(endpoints, placement);
+    const history: PlacementAssertionView[] = [...(histories.get(placement.id) ?? [])];
+    for (const stance of stances) {
+      const assertion: PlacementAssertionInput = {
+        kind: 'withdrawal',
+        verdict: null,
+        sourceKind: stance.sourceKind,
+        principalId: stance.principalId,
+        clientId: by.clientId,
+        declared: null,
+        submissionId: null,
+        tier: null,
+        confidence: null,
+        rationale,
+        evidence: null,
+        question: null,
+        label: null,
+        linkedPlacementId: null,
+        stepFp: current.step ?? null,
+        processFp: current.process ?? null,
+        stepHash: null,
+        processHash: null,
+      };
+      const record = {
+        ...assertion,
+        id: ids[out.assertions.length]!,
+        projectId,
+        placementId: placement.id,
+      };
+      out.assertions.push({
+        assertion: record,
+        event: out.events.push(placementAssertionEvent(placement, assertion, by)) - 1,
+      });
+      history.push({ ...record, seq: ++seq });
+      out.withdrawn++;
+    }
+    // One refresh after all of them: no `endpoint_changed` for a placement that turns obsolete.
+    const { patch, endpointChanged } = placementRefresh(placement, history, current);
+    out.updates.push({ id: placement.id, patch });
+    if (endpointChanged) out.events.push(placementEndpointChangedEvent(placement, patch, by));
+  }
+  return out;
+}
+
+/**
+ * Writes {@link planPlacementWithdrawals}' plan in multi-row statements, as
+ * the rule tier and S1's refresh write theirs: the events in one
+ * `events.appendMany` (one seq allocation, in the order one statement per
+ * row appended them), the assertions and the placements' states in
+ * statements of up to 1,000 rows. The caller holds the project lock.
+ */
+export async function writePlacementWithdrawals(
+  tx: Tx,
+  projectId: ProjectId,
+  writes: PlacementWithdrawalWrites,
+): Promise<void> {
+  const seqs = await tx.events.appendMany(projectId, writes.events);
+  await tx.placementAssertions.insertMany(
+    writes.assertions.map(({ assertion, event }) => ({ ...assertion, seq: seqs[event]! })),
+  );
+  await tx.placements.updateMany(projectId, writes.updates);
+}
+
 /**
  * Withdraws every live proposal on step generations that a revision or the
  * chain's deletion has just tombstoned (M4 §2). A tombstone is final, so such
@@ -346,7 +476,11 @@ function byNaturalKey(a: PlacementRecord, b: PlacementRecord): number {
  * recorded under its proposer (agent, rule tier or human), `by` the saving
  * human, as supersession does. Decisions stay: an accepted or held placement
  * on a removed step remains an open item, a placement with proposals only
- * turns `obsolete`.
+ * turns `obsolete`. Planned pure in natural key order
+ * ({@link planPlacementWithdrawals}) and written in multi-row statements
+ * ({@link writePlacementWithdrawals}; targeted check of 2026-12-09): a save
+ * that removes 100 steps of 100 rule proposals each withdrew 9,900 of them
+ * one row at a time (32.7 s).
  *
  * @param endpoints the endpoints after the tombstones
  * @param removed the generations just tombstoned
@@ -368,40 +502,27 @@ export async function withdrawProposalsOnRemovedSteps(
     .filter((p) => gone.has(`${p.elementId}\u0000${p.generation}`))
     .sort(byNaturalKey);
   if (affected.length === 0) return 0;
-  const ctx: PlacementContext = {
-    tx,
+  const histories = byPlacement(
+    await tx.placementAssertions.listForPlacements(
+      projectId,
+      affected.map((p) => p.id),
+    ),
+  );
+  const writes = planPlacementWithdrawals({
     projectId,
-    actor,
-    valueChainId,
-    endpoints,
-    placements: new Map(
-      affected.map((p) => [placementKey(valueChainId, p.elementId, p.generation, p.processRef), p]),
-    ),
-    histories: byPlacement(
-      await tx.placementAssertions.listForPlacements(
-        projectId,
-        affected.map((p) => p.id),
+    withdrawals: affected.map((placement) => ({
+      placement,
+      stances: currentStances(histories.get(placement.id) ?? []).filter(
+        (a) => a.kind === 'proposal',
       ),
-    ),
-    declared: null,
-    submissionId: null,
-  };
-  const by: Cause = { principalId: actor.principalId, clientId: actor.clientId };
-  let withdrawn = 0;
-  for (const placement of affected) {
-    const live = currentStances(ctx.histories.get(placement.id) ?? []).filter(
-      (a) => a.kind === 'proposal',
-    );
-    if (live.length === 0) continue;
-    let history: PlacementAssertionRecord[] = [];
-    for (const stance of live) {
-      history = await recordWithdrawal(ctx, placement, stance, reason, by);
-    }
-    // One refresh after all of them: no `endpoint_changed` for a placement that turns obsolete.
-    await refreshAfterWithdrawal(ctx, placement, history, by);
-    withdrawn += live.length;
-  }
-  return withdrawn;
+    })),
+    endpoints,
+    histories,
+    rationale: reason,
+    by: { principalId: actor.principalId, clientId: actor.clientId },
+  });
+  await writePlacementWithdrawals(tx, projectId, writes);
+  return writes.withdrawn;
 }
 
 /** A human decision on a placement. */
