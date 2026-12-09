@@ -197,6 +197,7 @@ describe('enums', () => {
       'dangling-throw',
       'unmatched-catch',
       'name-fan-out',
+      'claim-bound',
     ]);
   });
 });

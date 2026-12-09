@@ -49,6 +49,7 @@ import {
 
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { readModelAmendments } from '../amendments/state.ts';
+import { claimPairs } from '../claim-pairs.ts';
 import { decodeCursor } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints } from '../fingerprints.ts';
@@ -244,10 +245,12 @@ async function loadSubmissions(
  * What {@link loadOpenQuestionInput} reads: the read model's input and, from
  * the same candidate pass (`AnalysisPort.candidatePass`, once per landscape
  * version), per model key the candidates of a basis other than `compatible`
- * that `generateCandidates` around that model gives (the summary's pairs to
- * judge, M6 S2b follow-up step 3b), and the pass's state: what its partner
- * bound left out, or why there is none (owner decision 36; the input then
- * has no candidates, and the summary says so).
+ * that `generateCandidates` around that model gives and its claim names
+ * (`claimPairs`, „Kappen, Rest als Befund“: the summary's pairs to judge, M6
+ * S2b follow-up step 3b), and the pass's state: what its partner bound left
+ * out, or why there is none (owner decision 36; the input then has no
+ * candidates, and the summary says so). The findings are the stored ones as
+ * clients see them, without `claim-bound`, which raises no question.
  */
 export interface LoadedOpenQuestionInput extends OpenQuestionInput {
   ownCandidates: (modelKey: string) => readonly Candidate[];
@@ -322,6 +325,7 @@ export async function loadOpenQuestionInput(
     headVersion(projectFacts, hashes),
   );
   const pass = outcome.ok ? outcome.pass : null;
+  const pairs = claimPairs(projectFacts, outcome);
   return {
     projectFacts,
     models,
@@ -331,7 +335,7 @@ export async function loadOpenQuestionInput(
     judged,
     noLinks,
     candidates: pass?.all() ?? [],
-    ownCandidates: (modelKey) => pass?.own(modelKey) ?? [],
+    ownCandidates: (modelKey) => pairs.within(modelKey),
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),

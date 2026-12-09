@@ -81,6 +81,7 @@ import {
 } from '../amendments/fields.ts';
 import { liveAmendments, type LiveAmendment } from '../amendments/plan.ts';
 import { amendmentViews } from '../amendments/state.ts';
+import { claimPairs } from '../claim-pairs.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints } from '../fingerprints.ts';
 import { plannedRelations, type RelationAfter } from '../import-impact.ts';
@@ -485,9 +486,11 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     acceptPartners(relations, l.model.key, candidates);
     // The new head is a landscape version of its own (owner decision 36), its pass computed once.
     const pass = await deps.analysis.candidatePass(afterFacts, headVersion(afterFacts, after));
+    // What the model's next claim names („Kappen, Rest als Befund“).
+    const named = claimPairs(afterFacts, pass);
     const pairs = pairsToJudge({
       models: [l.model.key],
-      candidatesOf: (key) => (pass.ok ? pass.pass.own(key) : []),
+      candidatesOf: (key) => named.within(key),
       relations: relations.values(),
       judged: currentPairs(judgements, after, procedure),
     });

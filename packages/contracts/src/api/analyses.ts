@@ -102,6 +102,23 @@ export const CLAIM_INPUT_FORMAT = 'analyzr-claim/1';
 export const CLAIM_REASON_CHARS = 120;
 /** `uncovered.pairs` of a submission result lists at most this many pairs. */
 export const MAX_UNCOVERED_PAIRS = 50;
+/**
+ * The bytes of a claim input its pairs to judge may take (owner decision 36,
+ * „Kappen, Rest als Befund“): of the model's candidates of basis `rule`,
+ * `key` and `lexical`, in their order, a claim names at most as many as fit,
+ * counted as UTF-8 JSON with a separator each: the candidate tuple, and the
+ * partner endpoint and its process the first time a kept pair names them.
+ * The pairs are shared out over the model's endpoints round by round (each
+ * endpoint of the model, by ref, gets its next best; a pair within the model
+ * counts for its `from`), and the first pair that would exceed the bound ends
+ * it. The rest is left out of the claim and of what agents are assigned, and
+ * one finding `claim-bound` per model names it for a human
+ * ({@link ClaimBounds} `pairsOmitted`). Bounded by the landscape version
+ * alone (the facts and the candidate pass), so the claim, the summary's and
+ * the dry runs' pairs to judge read the same pairs. The largest claim on the
+ * eval corpus takes 82 KB in all.
+ */
+export const CLAIM_PAIR_BYTES = 400_000;
 
 /** Structural caps of submission items; the documented limits above are checked per item. */
 const LOOSE_TEXT = 20_000;
@@ -382,12 +399,19 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
  * input lists no candidates, so the assignment is the relations' pairs);
  * `compatibleOmitted`, the `compatible` candidates left out beyond the
  * input's 1,000 (shared out per endpoint of the model, the best of each
- * first). Each member is left out when it left nothing out.
+ * first); `pairsOmitted`, the model's candidates of basis `rule`, `key` and
+ * `lexical` left out beyond {@link CLAIM_PAIR_BYTES} („Kappen, Rest als
+ * Befund“): no candidate, no assignment, never `uncovered`; a relation of
+ * such a pair stays assigned, and the partner model's claim may name the pair
+ * within its own bound; the finding `claim-bound` in `findings` names the
+ * model's endpoints with such pairs. Each member is left out when it left
+ * nothing out.
  */
 export const ClaimBounds = z
   .object({
     candidates: CandidatePassState.optional(),
     compatibleOmitted: z.number().int().min(1).optional(),
+    pairsOmitted: z.number().int().min(1).optional(),
   })
   .meta({ id: 'ClaimBounds', description: 'What bounds left out of a claim input.' });
 export type ClaimBounds = z.infer<typeof ClaimBounds>;
@@ -407,7 +431,9 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   as `[type, from, to, basis, score]` tuples ({@link ClaimCandidate}),
  *   sorted by score; a pair in `judged` or `skip` is listed there instead,
  *   so the candidates are the pairs left to judge, the `compatible` search
- *   space and the pairs a decision settles;
+ *   space and the pairs a decision settles; those of basis `rule`, `key`
+ *   and `lexical` at most {@link CLAIM_PAIR_BYTES} with their partners
+ *   (`bounds.pairsOmitted` counts the rest);
  * - `partners`: every endpoint of another model that a candidate or
  *   relation names, keyed by ref ({@link ClaimEndpoint});
  * - `partnerProcesses`: the process of every partner endpoint, keyed by
@@ -430,9 +456,10 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   `compatible` candidates are nobody's assignment but the search space
  *   for missing partners;
  * - `findings`: the project's deterministic findings (as `GET …/findings`
- *   lists them) with at least one ref in the model, sorted by kind and
- *   refs; a `name-fan-out` with the model's own refs only, its detail
- *   counting every end (owner decision 35); left out when there are none.
+ *   lists them, `claim-bound` included) with at least one ref in the model,
+ *   sorted by kind and refs; a `name-fan-out` with the model's own refs
+ *   only, its detail counting every end (owner decision 35); left out when
+ *   there are none.
  *
  * - `bounds`: what bounds left out ({@link ClaimBounds}); left out when
  *   nothing was.

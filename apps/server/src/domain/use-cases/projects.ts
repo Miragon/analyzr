@@ -55,8 +55,9 @@ const isModelTask = (t: { subjectKind: string }): t is ModelTaskDetail => t.subj
  * `claim_analysis` takes at `now` (`TaskRepo.claim`): the queued ones and the
  * claimed ones whose lease ran out with attempts left. A claim with a live
  * lease holds its pairs and its model counts not. {@link pairsToJudge} over
- * the claimable models' own candidates (`ownCandidates`, from the read
- * model's candidate pass: nothing generated, no second cache lookup), the
+ * the claimable models' own candidates their claims name (`ownCandidates`,
+ * from the read model's candidate pass within each claim's pair bound,
+ * „Kappen, Rest als Befund“: nothing generated, no second cache lookup), the
  * relations and current judgements the read model read, and the pairs live
  * claims hold for them ({@link heldPairs}, `planClaim`'s rule 1: a claim
  * saw a model as it is now when the model's head is not newer than the

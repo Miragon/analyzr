@@ -890,7 +890,8 @@
               "duplicate-process-id",
               "dangling-throw",
               "unmatched-catch",
-              "name-fan-out"
+              "name-fan-out",
+              "claim-bound"
             ],
             "description": "Kind of a deterministic finding."
           },
@@ -901,6 +902,11 @@
                 "$ref": "#/$defs/CandidatePassState"
               },
               "compatibleOmitted": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "pairsOmitted": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 9007199254740991
@@ -2429,7 +2435,8 @@
               "duplicate-process-id",
               "dangling-throw",
               "unmatched-catch",
-              "name-fan-out"
+              "name-fan-out",
+              "claim-bound"
             ],
             "description": "Kind of a deterministic finding."
           }

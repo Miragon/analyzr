@@ -19,7 +19,15 @@ import { Ref } from './refs.ts';
  *   it once, with the number of senders and receivers (callers and
  *   processes); refs are every end that has a partner by that name (a claim
  *   input shows only the model's own). A human decides which pairs belong
- *   together.
+ *   together;
+ * - `claim-bound` (owner decision 36, „Kappen, Rest als Befund“): a model
+ *   with more pairs to judge than a claim names (`CLAIM_PAIR_BYTES`): its
+ *   claim leaves out the model's candidates of basis `rule`, `key` and
+ *   `lexical` beyond the bound, one finding per model, its refs the model's
+ *   endpoints with such pairs, its German detail the pairs named and left
+ *   out. Not stored by the rule tier: computed on read from the head's
+ *   candidate pass (none while the pass is unavailable). A human decides
+ *   which of the pairs belong together.
  */
 export const FindingKind = z
   .enum([
@@ -29,6 +37,7 @@ export const FindingKind = z
     'dangling-throw',
     'unmatched-catch',
     'name-fan-out',
+    'claim-bound',
   ])
   .meta({ id: 'FindingKind', description: 'Kind of a deterministic finding.' });
 export type FindingKind = z.infer<typeof FindingKind>;
@@ -61,10 +70,11 @@ export const Finding = z
     kind: FindingKind,
     /**
      * Affected elements, sorted; one finding per call, per duplicated process id, per throw or
-     * catch, per name with too many pairs (`name-fan-out`: every end of its pairs). An answer
-     * lists at most {@link MAX_FINDING_REFS}, the first in this order (in an answer about some
-     * models, theirs first), and counts all in `refCount`; `GET …/findings?modelKey=` lists
-     * every ref of that model and the others' up to that bound
+     * catch, per name with too many pairs (`name-fan-out`: every end of its pairs), per model
+     * with pairs beyond a claim's bound (`claim-bound`: its endpoints with such pairs). An
+     * answer lists at most {@link MAX_FINDING_REFS}, the first in this order (in an answer about
+     * some models, theirs first), and counts all in `refCount`; `GET …/findings?modelKey=`
+     * lists every ref of that model and the others' up to that bound
      * ({@link capFindingRefsForModel}).
      */
     refs: z.array(Ref).min(1),

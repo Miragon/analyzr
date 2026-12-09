@@ -59,6 +59,7 @@ import {
   type DeriveOutcome,
 } from './amendments/derive.ts';
 import { autoAcceptDerivedCalls, enabledDerivedCallRules } from './auto-accept/apply.ts';
+import { claimPairs, type ClaimPairs } from './claim-pairs.ts';
 import {
   amendmentToken,
   liveAmendments,
@@ -1010,13 +1011,13 @@ async function readChain(
  * that are not obsolete, as a claim reads them, and the live no-links of
  * the models it may change), the head hashes, the open tasks, and the
  * candidates over the would-be head (the landscape indexed once, when a
- * task is queued).
+ * task is queued) that the queued models' claims name (`claimPairs`).
  */
 function taskInput(
   deps: Pick<IngestDeps, 'expectedProcedure'>,
   head: Awaited<ReturnType<typeof readHead>>,
   tasks: TaskReads | null,
-  pass: CandidatePassOutcome | null,
+  pass: { outcome: CandidatePassOutcome; pairs: ClaimPairs } | null,
   done: ReadonlyMap<string, string>,
   deleted?: string,
 ): TaskInput {
@@ -1038,8 +1039,9 @@ function taskInput(
     procedure,
     open: tasks?.open ?? new Map(),
     doneFactsHash: (key) => done.get(key) ?? null,
-    candidatesOf: (key) => (pass?.ok ? pass.pass.own(key) : []),
-    ...(pass !== null && !pass.ok ? { candidatesUnavailable: pass.reason } : {}),
+    // What the queued models' claims will name („Kappen, Rest als Befund“).
+    candidatesOf: (key) => pass?.pairs.within(key) ?? [],
+    ...(pass !== null && !pass.outcome.ok ? { candidatesUnavailable: pass.outcome.reason } : {}),
     ...(deleted === undefined ? {} : { deleted }),
   };
 }
@@ -1252,7 +1254,13 @@ export async function previewIngest(
     heads,
     absentKeys(read.sources, manifest, imported),
     read.auto ?? undefined,
-    taskInput(deps, read.head, read.tasks, pass, read.done),
+    taskInput(
+      deps,
+      read.head,
+      read.tasks,
+      pass === null ? null : { outcome: pass, pairs: claimPairs(projectFacts, pass) },
+      read.done,
+    ),
     chainInput(read.chain, read.head.projectFacts, {
       // `afterHeadChange` runs for a created or revised file (the chain's sync with it) and
       // queues the placement task when a file changes facts.

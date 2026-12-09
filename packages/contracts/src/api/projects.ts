@@ -66,7 +66,9 @@ export const ProjectSummary = z
      * judgement and those a decision settles, as the dry runs count them. A
      * task an agent holds right now (its lease runs) counts not: its pairs
      * are its claim's, and so is a pair of its assignment with a model above
-     * whose claim it saw as it is now, which that model's claim skips. Exact
+     * whose claim it saw as it is now, which that model's claim skips. A
+     * pair beyond both of its models' claim bounds (`CLAIM_PAIR_BYTES`,
+     * finding `claim-bound`) is no pair to judge. Exact
      * for the stored state when read; "about", as decisions and imports
      * before the claims change it and agents may examine more pairs than they
      * are assigned. 0 when no such task waits.

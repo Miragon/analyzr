@@ -286,8 +286,9 @@ const comparePairs = (a: TypedPair, b: TypedPair) =>
  * @param settled pair keys of relations a decision settles
  * @param partners open tasks of other models by model key
  * @param partnerCandidates pair keys a partner's claim would assign: the
- *   assigned candidates of `generateCandidates(facts, partner)` and the
- *   assigned relations touching the partner
+ *   assigned candidates of `generateCandidates(facts, partner)` within the
+ *   partner's pair bound (`claimPairs`) and the assigned relations touching
+ *   the partner
  */
 export function planClaim(src: {
   modelKey: string;
@@ -399,6 +400,10 @@ export type RelationState = Pick<
  * ({@link heldPairs}), it is exactly the union of their claims (the
  * summary's pairs to judge, M6 S2b follow-up step 3b).
  *
+ * @param candidatesOf a model's candidates its claim names: those of an
+ *   assigned basis within its pair bound (`claimPairs`, owner decision 36,
+ *   „Kappen, Rest als Befund“), as `renderClaims` gives `planClaim`; a pair
+ *   beyond is no pair to judge unless its partner's claim names it
  * @param relations every relation as it will be when the claims run (after
  *   the write's recompute)
  * @param judged pair keys with a current agent judgement then

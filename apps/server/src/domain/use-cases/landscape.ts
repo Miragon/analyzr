@@ -6,6 +6,7 @@ import {
   type EventDef,
   type Fact,
   type FactKind,
+  type Finding,
   type FindingList,
   type FindingQuery,
   type Landscape,
@@ -15,6 +16,7 @@ import {
   type NoLinkQuery,
   type PageQuery,
   type ProcessInfo,
+  type ProjectId,
   type Ref,
   type Relation,
   type RelationId,
@@ -24,14 +26,16 @@ import {
 import { nameKey } from '@analyzr/relations';
 
 import type { Actor } from '../actor.ts';
+import { claimPairs } from '../claim-pairs.ts';
 import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { visibleFindings } from '../findings.ts';
 import { policy } from '../policy.ts';
-import type { HeadFact } from '../ports.ts';
+import type { HeadFact, Tx } from '../ports.ts';
 import { relationViews } from '../relation-state.ts';
 import { toNoLink } from '../views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
+import { headVersion } from './open-questions.ts';
 
 /** What `whichProcessesUse` looks up (CONCEPT §4: "which processes throw message X"). */
 export const USAGE_KINDS = ['message', 'signal', 'call', 'data_store'] as const;
@@ -135,18 +139,43 @@ function isEndpoint(f: Fact): boolean {
   return true;
 }
 
+/** Deterministic, never `localeCompare`. */
+const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The findings as clients see them: the rule tier's stored ones
+ * (`visibleFindings`, in their order) and, from the head's candidate pass,
+ * the finding `claim-bound` of every model whose claim leaves pairs out
+ * (owner decision 36, „Kappen, Rest als Befund“; by model key, none while
+ * the pass is unavailable). A claim input lists the same of its model.
+ */
+async function listedFindings(
+  tx: Tx,
+  deps: UseCaseDeps,
+  projectId: ProjectId,
+  relations: Parameters<typeof visibleFindings>[1],
+): Promise<Finding[]> {
+  const stored = visibleFindings(await tx.findings.list(projectId), relations);
+  const projectFacts = await tx.facts.headProjectFacts(projectId);
+  const hashes = await tx.revisions.headHashes(projectId);
+  const pass = await deps.analysis.candidatePass(projectFacts, headVersion(projectFacts, hashes));
+  const models = projectFacts.models.map((m) => m.modelKey).sort(compareStrings);
+  return [...stored, ...claimPairs(projectFacts, pass).findings(models)];
+}
+
 export function landscapeUseCases(deps: UseCaseDeps) {
   return {
     /**
      * The project head: models with stage and processes, live relations,
-     * findings (each with at most `MAX_FINDING_REFS` refs, `capFindingRefs`).
+     * findings ({@link listedFindings}, `claim-bound` included), each with at
+     * most `MAX_FINDING_REFS` refs (`capFindingRefs`).
      */
     async getLandscape(actor: Actor, projectRef: string): Promise<Landscape> {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const models = await tx.models.list(project.id, { limit: ALL });
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        const findings = await tx.findings.list(project.id);
+        const findings = await listedFindings(tx, deps, project.id, relations);
         return {
           projectId: project.id,
           seq: project.lastSeq,
@@ -158,7 +187,7 @@ export function landscapeUseCases(deps: UseCaseDeps) {
             processes: m.processes,
           })),
           relations: await relationViews(tx, project.id, relations, deps.expectedProcedure()),
-          findings: visibleFindings(findings, relations).map((f) => capFindingRefs(f)),
+          findings: findings.map((f) => capFindingRefs(f)),
         };
       });
     },
@@ -218,7 +247,8 @@ export function landscapeUseCases(deps: UseCaseDeps) {
 
     /**
      * The rule tier's findings, without `dangling-throw`/`unmatched-catch`
-     * whose endpoint a live relation already connects; each with at most
+     * whose endpoint a live relation already connects, and every model's
+     * `claim-bound` ({@link listedFindings}); each with at most
      * `MAX_FINDING_REFS` refs and their number (`capFindingRefs`). With
      * `modelKey` only those with a ref in that model, each listing every ref
      * of that model, then the others' up to the bound
@@ -232,7 +262,7 @@ export function landscapeUseCases(deps: UseCaseDeps) {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        const visible = visibleFindings(await tx.findings.list(project.id), relations);
+        const visible = await listedFindings(tx, deps, project.id, relations);
         const { modelKey } = query;
         if (modelKey === undefined) return { items: visible.map((f) => capFindingRefs(f)) };
         const prefix = `${modelKey}#`;

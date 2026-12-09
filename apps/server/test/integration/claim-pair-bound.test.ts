@@ -1,0 +1,159 @@
+/**
+ * The claim's pair bound (owner decision 36, „Kappen, Rest als Befund“) end
+ * to end, on a generated fan-out: 300 throws and 300 catches in a band, each
+ * with five lexical partners, every endpoint with long texts in a process of
+ * its own, 1,500 pairs, far more than 400 KB of either side's claim. Each
+ * claim names fewer than 300 of them; the dry run of a PUT, the summary's
+ * pairs to judge and the claims read the same pairs; one finding
+ * `claim-bound` per model names the rest in `GET …/findings`,
+ * `GET …/landscape` and the claim; a submission that judges every pair its
+ * claim names leaves nothing uncovered.
+ */
+import {
+  CLAIM_PAIR_BYTES,
+  type ClaimInput,
+  type FindingList,
+  type Landscape,
+  type ProjectSummary,
+  type PutModelDryRunResult,
+  type TypedPair,
+} from '@analyzr/contracts';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { startTestApp, type TestApp } from '../support/app.ts';
+import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import { fakeBpmn } from '../support/fake-analysis.ts';
+import { bandFanOut, RECEIVER, SENDER } from '../support/fan-out.ts';
+import { asAgent, claim, submission, submit, type Caller } from '../support/pipeline.ts';
+
+const N = 300;
+const P = 'fan';
+const specs = bandFanOut(N, true);
+
+let database: TestDatabase;
+let t: TestApp;
+let agent: Caller;
+
+async function json<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await t.asOwner(path, init);
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${path}: ${res.status} ${text.slice(0, 400)}`);
+  return JSON.parse(text) as T;
+}
+
+async function assignmentOf(taskId: string): Promise<TypedPair[]> {
+  const r = await database.db.execute(
+    sql`SELECT assignment FROM analysis_task WHERE id = ${taskId}`,
+  );
+  const [row] = r.rows as { assignment: TypedPair[] | null }[];
+  return row?.assignment ?? [];
+}
+
+const keyOf = (p: { type: string; from: string; to: string }) => `${p.type} ${p.from} ${p.to}`;
+
+/** The bytes the pairs to judge take in a claim input: their tuples, the partners and processes they name. */
+function pairBytes(input: ClaimInput): number {
+  const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v), 'utf8');
+  const assigned = input.candidates.filter((c) => c[3] !== 'compatible');
+  const own = `${input.model.key}#`;
+  const partners = new Set(assigned.flatMap((c) => [c[1], c[2]]).filter((r) => !r.startsWith(own)));
+  const processes = new Set([...partners].map((r) => input.partners[r]?.process));
+  let total = assigned.reduce((sum, c) => sum + bytes(c) + 1, 0);
+  for (const r of partners) total += bytes(r) + 1 + bytes(input.partners[r]) + 1;
+  for (const p of processes) {
+    if (p !== undefined) total += bytes(p) + 1 + bytes(input.partnerProcesses?.[p]) + 1;
+  }
+  return total;
+}
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  t = startTestApp(database);
+  await t.createProject(P);
+  for (const key of [SENDER, RECEIVER]) {
+    const spec = specs[key];
+    if (!spec) throw new Error(key);
+    expect((await t.putModel(P, key, fakeBpmn(spec))).status).toBe(201);
+  }
+  agent = asAgent(t, (await t.createToken(P, ['analyzr:read', 'analyzr:propose'])).secret);
+}, 120_000);
+
+afterAll(async () => {
+  await database.drop();
+});
+
+describe('the claim’s pair bound on a fan-out', () => {
+  it('lists one finding claim-bound per model in the findings and the landscape', async () => {
+    const bound = (items: Landscape['findings']) =>
+      items
+        .filter((f) => f.kind === 'claim-bound')
+        .map((f) => [new Set(f.refs.map((r) => r.split('#')[0])), f.refs.length]);
+    const { items } = await json<FindingList>(`/api/v1/projects/${P}/findings`);
+    // Every endpoint of each side has pairs left out.
+    expect(bound(items)).toEqual([
+      [new Set([SENDER]), N],
+      [new Set([RECEIVER]), N],
+    ]);
+    const landscape = await json<Landscape>(`/api/v1/projects/${P}/landscape`);
+    expect(landscape.findings.filter((f) => f.kind === 'claim-bound')).toEqual(
+      items.filter((f) => f.kind === 'claim-bound'),
+    );
+  });
+
+  it('names the same pairs in the dry run, the summary and the claims, within the bound', async () => {
+    // A dry run of the sender with one documentation changed (new facts, its task queued again):
+    // its pairs to judge are those its claim will name.
+    const changed = structuredClone(specs[SENDER]);
+    const first = changed?.processes[0];
+    if (!changed || !first) throw new Error('no sender');
+    first.doc = 'Geändert';
+    const dry = await json<PutModelDryRunResult>(
+      `/api/v1/projects/${P}/models/by-key/${encodeURIComponent(SENDER)}?dryRun=true`,
+      {
+        method: 'PUT',
+        headers: { 'content-type': 'application/xml' },
+        body: fakeBpmn(changed),
+      },
+    );
+    expect(dry.impact.relationsTasks.queued.items).toEqual([SENDER]);
+
+    const summary = await json<ProjectSummary>(`/api/v1/projects/${P}/summary`);
+    expect(summary.pairsToJudge).toBeGreaterThan(0);
+    // Far fewer than the fan-out's 1,500: neither side's claim names all of its pairs.
+    expect(summary.pairsToJudge).toBeLessThan(2 * 300);
+
+    const [a] = await claim(agent, { projectId: P, modelKey: SENDER });
+    if (!a) throw new Error('no task for the sender');
+    const lexical = a.input.candidates.filter((c) => c[3] === 'lexical');
+    expect(lexical.length).toBeGreaterThan(0);
+    expect(lexical.length).toBeLessThan(N);
+    expect(pairBytes(a.input)).toBeLessThanOrEqual(CLAIM_PAIR_BYTES);
+    expect(a.input.bounds?.pairsOmitted).toBe(5 * N - lexical.length);
+    const finding = a.input.findings?.find((f) => f.kind === 'claim-bound');
+    expect(finding?.refs).toHaveLength(N);
+    expect(finding?.detail).toContain(`nennt dem Agenten ${lexical.length} von 1.500`);
+    // Nothing else waits on the sender's pairs: its claim is assigned every one it names, the
+    // count the dry run gave.
+    const assignedA = await assignmentOf(a.taskId);
+    expect(assignedA.map(keyOf).sort()).toEqual(
+      lexical.map(([type, from, to]) => keyOf({ type, from, to })).sort(),
+    );
+    expect(dry.impact.relationsTasks.pairs).toBe(assignedA.length);
+
+    const [b] = await claim(agent, { projectId: P, modelKey: RECEIVER });
+    if (!b) throw new Error('no task for the receiver');
+    expect(pairBytes(b.input)).toBeLessThanOrEqual(CLAIM_PAIR_BYTES);
+    expect(b.input.bounds?.pairsOmitted).toBeGreaterThan(0);
+    const union = new Set([...assignedA, ...(await assignmentOf(b.taskId))].map(keyOf));
+    expect(union.size).toBe(summary.pairsToJudge);
+
+    // A submission that judges every pair the claim named leaves nothing uncovered.
+    const result = await submit(agent, a.taskId, {
+      ...submission(a, []),
+      noLinks: assignedA.map((p) => ({ ...p, reason: 'no-evidence: nicht verbunden' })),
+    });
+    expect(result.noLinks?.counts.stored).toBe(assignedA.length);
+    expect(result.uncovered).toEqual({ count: 0, pairs: [] });
+  });
+});

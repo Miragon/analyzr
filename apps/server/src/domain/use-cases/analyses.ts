@@ -44,13 +44,13 @@ import {
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { autoAcceptRelations, type RelationTrigger } from '../auto-accept/apply.ts';
 import { renderClaimInput, type ClaimModel } from '../claim-input.ts';
+import { claimPairs } from '../claim-pairs.ts';
 import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { visibleFindings } from '../findings.ts';
 import { headFingerprints } from '../fingerprints.ts';
 import { cancelTask, queueTask } from '../ingest.ts';
 import {
-  isAssigned,
   isAssignedRelation,
   isCurrent,
   linkJudgements,
@@ -279,6 +279,10 @@ function kindsOf(kinds: PendingQuery['kinds']): AnalysisKind[] {
  * current judgements and the skipped pairs, and stores the assignment, so a
  * later claim of a partner reads what this claim was told. Tasks of one
  * call are planned in order: a later one sees the earlier ones' assignments.
+ * A model's candidates of an assigned basis beyond its pair bound
+ * (`claimPairs`, „Kappen, Rest als Befund“) are no candidates here, so no
+ * assignment and never `uncovered`; `bounds.pairsOmitted` counts them and the
+ * model's finding `claim-bound` names them.
  */
 async function renderClaims(
   tx: Tx,
@@ -329,15 +333,22 @@ async function renderClaims(
     // this transaction by `warmCandidatePass` unless a write moved the head meanwhile. Without
     // it the claims list no candidates and say why.
     const pass = await deps.analysis.candidatePass(projectFacts, headVersion(projectFacts, heads));
-    const around = (modelKey: string): readonly Candidate[] =>
-      pass.ok ? pass.pass.around(modelKey) : [];
-    // What a partner's claim would assign (rule 2 stays symmetric).
+    // The pairs a claim names („Kappen, Rest als Befund“): a model's candidates of an assigned
+    // basis beyond its bound are no candidate of its claim, as the pairs to judge count them.
+    const pairs = claimPairs(projectFacts, pass);
+    const around = (modelKey: string): readonly Candidate[] => {
+      if (!pass.ok) return [];
+      const beyond = pairs.beyond(modelKey);
+      const all = pass.pass.around(modelKey);
+      return beyond.size === 0 ? all : all.filter((c) => !beyond.has(pairKey(c)));
+    };
+    // What a partner's claim would assign (rule 2 stays symmetric), within its bound.
     const partnerCandidates = new Map<string, ReadonlySet<string>>();
     const candidatesOf = (modelKey: string) => {
       let keys = partnerCandidates.get(modelKey);
       if (!keys) {
         keys = new Set([
-          ...around(modelKey).filter(isAssigned).map(pairKey),
+          ...pairs.within(modelKey).map(pairKey),
           ...relationPairsOf(modelKey).map(pairKey),
         ]);
         partnerCandidates.set(modelKey, keys);
@@ -399,17 +410,22 @@ async function renderClaims(
         task.modelKey,
       );
       const passState = modelPassState(pass, task.modelKey);
+      const pairsOmitted = pairs.beyond(task.modelKey).size;
+      const bound = pairs.finding(task.modelKey);
       const input = renderClaimInput({
         model,
         projectFacts,
+        landscape: pairs.landscape(),
         candidates: bounded.candidates,
         bounds: {
           ...(passState.state === 'complete' ? {} : { candidates: passState }),
           ...(bounded.omitted > 0 ? { compatibleOmitted: bounded.omitted } : {}),
+          ...(pairsOmitted > 0 ? { pairsOmitted } : {}),
         },
         relations: relations.filter((r) => touches(r, task.modelKey)),
         histories,
-        findings,
+        // As `GET …/findings` lists them: the model's `claim-bound` too.
+        findings: bound === null ? findings : [...findings, bound],
         judged: plan.judged,
         skip: plan.skip,
         claimant: actor.principalId,

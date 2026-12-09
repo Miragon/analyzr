@@ -10,7 +10,9 @@
  *   compatible), in both directions around a focus model;
  *   {@link indexCandidates} computes its landscape-wide part once for many
  *   focus models; {@link candidatePass} every view of one pass, with what
- *   the partner bound left out (owner decision 36);
+ *   the partner bound left out (owner decision 36); {@link claimPairQuota}
+ *   the pairs a claim names within its byte bound and
+ *   {@link claimBoundFinding} the finding `claim-bound` for the rest;
  * - {@link labelBaseline} (`baseline-label/1`): label matching, for comparison in the eval;
  * - {@link derivePlacementRules} (the rule tier's key placements),
  *   {@link baselinePrefix} (`baseline-prefix/1`) and {@link sharesNameStem}:
@@ -52,6 +54,8 @@ export type {
   CandidatePass,
   ProjectCandidates,
 } from './candidates.ts';
+export { claimBoundFinding, claimPairQuota, quotaEndpoint } from './claim-pairs.ts';
+export type { ClaimPairQuota, PairCost } from './claim-pairs.ts';
 export { createPairAssessor } from './assess.ts';
 export type { PairAssessment, PairQuery, PairRejection, ProposalTier } from './assess.ts';
 export {

@@ -228,6 +228,11 @@ export const FINDING_KINDS: Record<FindingKind, Presentation> = {
     tone: 'warning',
     hint: 'So viele Elemente teilen einen Nachrichten-, Signal- oder Aufrufnamen, dass analyzr keine Paare vorschlägt. Welche zusammengehören, entscheidest du.',
   },
+  'claim-bound': {
+    label: 'Zu viele Paare für eine Analyse',
+    tone: 'warning',
+    hint: 'Die Analyse dieses Modells nennt dem Agenten nur so viele mögliche Paare, wie in etwa 400 KB passen, je Element die besten zuerst. Die übrigen prüft kein Agent; welche davon zusammengehören, entscheidest du.',
+  },
 };
 
 export const FINDING_ORDER: readonly FindingKind[] = [
@@ -235,6 +240,7 @@ export const FINDING_ORDER: readonly FindingKind[] = [
   'duplicate-process-id',
   'dynamic-call',
   'name-fan-out',
+  'claim-bound',
   'dangling-throw',
   'unmatched-catch',
 ];
