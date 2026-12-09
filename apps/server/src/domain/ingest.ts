@@ -238,15 +238,27 @@ export async function ingest(
     return {
       ...f,
       contentHash: contentHash(f.bytes),
-      extract: () => (memo ??= deps.analysis.extract(f.bytes, f.key)),
+      // A parse that failed is not kept: inside the write's transaction it fails where the
+      // transaction is to end and the BPMN to be read outside it (owner decision 39), and the
+      // transaction's next run asks again.
+      extract: () => {
+        if (memo !== undefined) return memo;
+        const result = deps.analysis.extract(f.bytes, f.key);
+        memo = result;
+        result.catch(() => {
+          if (memo === result) memo = undefined;
+        });
+        return result;
+      },
       derive: (live, token, extracted) => {
         if (derived?.token !== token) {
-          derived = {
-            token,
-            result: deriveHeadOutcome(deps.analysis, f.bytes, f.key, live, 'uploaded', {
-              extracted,
-            }),
-          };
+          const result = deriveHeadOutcome(deps.analysis, f.bytes, f.key, live, 'uploaded', {
+            extracted,
+          });
+          derived = { token, result };
+          result.catch(() => {
+            if (derived?.result === result) derived = undefined;
+          });
         }
         return derived.result;
       },

@@ -927,6 +927,10 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     ): Promise<AmendModelResult> {
       const rulesPrincipalId = options.dryRun ? null : await deps.rulesPrincipal();
       const later: PendingCosts = { pending: null };
+      // One id per item for every run of the transaction: it runs again after a candidate pass
+      // and after reading BPMN outside it (owner decision 39), and the head it derives must be
+      // the one it derived before, whose input names the new amendments by id.
+      const ids = body.items.map(() => newId('modelAmendment'));
       const run = async (tx: Tx, passes: PassLookup): Promise<AmendModelResult> => {
         later.pending = null;
         const { project } = await requireAmending(tx, actor, projectRef);
@@ -978,9 +982,11 @@ export function amendmentUseCases(deps: AmendmentDeps) {
           }
           seen.add(key);
         }
-        const candidates = checks.flatMap((check, index) =>
-          check.outcome === 'candidate' ? [{ index, check, id: newId('modelAmendment') }] : [],
-        );
+        const candidates = checks.flatMap((check, index) => {
+          const id = ids[index];
+          if (id === undefined) throw new Error('item vanished');
+          return check.outcome === 'candidate' ? [{ index, check, id }] : [];
+        });
         const derivation =
           candidates.length > 0
             ? await deriveHead(

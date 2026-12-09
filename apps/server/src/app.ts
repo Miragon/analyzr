@@ -41,6 +41,7 @@ import { securityHeaders } from './http/security-headers.ts';
 import { mountWebUi } from './http/web-ui.ts';
 import { MCP_PATH, mountMcp } from './mcp/http.ts';
 import { parseBudget } from './parse/budget.ts';
+import { parsesOutsideTransactions, requestParses } from './parse/outside.ts';
 import { PARSE_LIMITS, sharedParsePool } from './parse/pool.ts';
 import { ANALYZR_VERSION } from './version.ts';
 
@@ -126,7 +127,10 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
   const version = deps.version ?? ANALYZR_VERSION;
   const useCases = createUseCases({
     store: createStore(deps.database.db),
-    analysis: deps.analysis ?? poolAnalysis(sharedParsePool(), sharedWorkerPasses()),
+    // owner decision 39: BPMN is read outside transactions (`parse/outside.ts`)
+    analysis: parsesOutsideTransactions(
+      deps.analysis ?? poolAnalysis(sharedParsePool(), sharedWorkerPasses()),
+    ),
     clock: deps.clock ?? { now: () => new Date() },
     notifier: deps.notifier ?? deps.database.notifier,
     expectedProcedure: deps.expectedProcedure ?? relationsProcedure,
@@ -137,6 +141,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
 
   const demo = deps.config.demo ?? null;
   app.use('*', parseBudget(deps.parseBudgetMs ?? PARSE_LIMITS.requestBudgetMs));
+  app.use('*', requestParses());
   app.use('*', candidateWait(deps.candidateWaitMs ?? CANDIDATE_WAIT_MS));
   app.use('*', securityHeaders(demo ? { hsts: demo.publicOrigins.every(isHttps) } : {}));
   if (demo) {
