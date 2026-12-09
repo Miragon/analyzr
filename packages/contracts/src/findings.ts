@@ -22,13 +22,15 @@ import { Ref } from './refs.ts';
  *   together;
  * - `claim-bound` (owner decision 36, „Kappen, Rest als Befund“): a model
  *   with more pairs to judge than a claim names (`CLAIM_PAIRS`,
- *   `CLAIM_PAIR_BYTES`): its
- *   claim leaves out the model's candidates of basis `rule`, `key` and
- *   `lexical` beyond the bound, one finding per model, its refs the model's
- *   endpoints with such pairs, its German detail the pairs named and left
- *   out. Not stored by the rule tier: computed on read from the head's
- *   candidate pass (none while the pass is unavailable). A human decides
- *   which of the pairs belong together.
+ *   `CLAIM_PAIR_BYTES`): its claim leaves out the model's candidates of
+ *   basis `rule`, `key` and `lexical` beyond the bound, one finding per
+ *   model, its refs the model's endpoints with such pairs, its German detail
+ *   the pairs named and left out. Not stored by the rule tier: computed on
+ *   read from the head's candidate pass (none while the pass is
+ *   unavailable). Unlike the other kinds, a claim input lists at most
+ *   {@link MAX_FINDING_REFS} of its refs and counts them all in `refCount`
+ *   (blind review 12: a model of 24,800 endpoints gave a finding of 24,800
+ *   refs). A human decides which of the pairs belong together.
  */
 export const FindingKind = z
   .enum([
@@ -62,7 +64,9 @@ export type FindingKind = z.infer<typeof FindingKind>;
  * decision of 2026-12-09: the model view marks every end of a finding in
  * its model). The stored finding keeps every ref, and a claim input lists
  * every ref of its model (of a `name-fan-out` only the model's own, as many
- * as the model has).
+ * as the model has) except of its `claim-bound`, of which it lists the first
+ * {@link MAX_FINDING_REFS} and counts all in `refCount` (owner decision 36,
+ * blind review 12).
  */
 export const MAX_FINDING_REFS = 100;
 

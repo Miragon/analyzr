@@ -13,6 +13,7 @@ import {
   MAX_SUBMISSION_BYTES,
   MAX_UNCOVERED_PAIRS,
   VALUE_CHAIN_KEY,
+  capFindingRefs,
   isRef,
   newId,
   parseRef,
@@ -435,6 +436,13 @@ async function renderClaims(
         skip: plan.skip,
         claimant: actor.principalId,
       });
+      // The model's `claim-bound` with at most MAX_FINDING_REFS refs, counting them all (blind
+      // review 12): a model of thousands of endpoints names thousands.
+      if (input.findings) {
+        input.findings = input.findings.map((f) =>
+          f.kind === 'claim-bound' ? capFindingRefs(f) : f,
+        );
+      }
       result.push({
         kind: 'relations',
         taskId: task.id,

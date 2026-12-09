@@ -7,6 +7,7 @@
 import {
   CLAIM_PAIR_BYTES,
   CLAIM_PAIRS,
+  MAX_FINDING_REFS,
   type Candidate,
   type ProjectFacts,
 } from '@analyzr/contracts';
@@ -179,7 +180,11 @@ describe('the pairs a claim names', () => {
     });
     expect(estimate.candidates.filter((c) => c[3] !== 'compatible')).toEqual(input.candidates);
     expect(estimate.bounds).toEqual({ pairsOmitted: 5 * N - CLAIM_PAIRS });
-    expect(estimate.findings?.filter((f) => f.kind === 'claim-bound')).toEqual([finding]);
+    // Both list at most MAX_FINDING_REFS of its refs and count them all (blind review 12).
+    if (!finding) throw new Error('no claim-bound');
+    expect(estimate.findings?.filter((f) => f.kind === 'claim-bound')).toEqual([
+      { ...finding, refs: finding.refs.slice(0, MAX_FINDING_REFS), refCount: N },
+    ]);
   }, 120_000);
 
   it('keeps every pair of a landscape within the bound', async () => {

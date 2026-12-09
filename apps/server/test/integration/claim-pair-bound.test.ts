@@ -15,6 +15,7 @@ import {
   AmendModelResult,
   CLAIM_PAIR_BYTES,
   CLAIM_PAIRS,
+  MAX_FINDING_REFS,
   type PutModelResult,
   type ClaimInput,
   type FindingList,
@@ -143,8 +144,14 @@ describe('the claim’s pair bound on a fan-out', () => {
     expect(lexical.length).toBeLessThan(N);
     expect(pairBytes(a.input)).toBeLessThanOrEqual(CLAIM_PAIR_BYTES);
     expect(a.input.bounds?.pairsOmitted).toBe(5 * N - lexical.length);
+    // At most MAX_FINDING_REFS of its N endpoints, the first in order, all counted (blind review 12).
     const finding = a.input.findings?.find((f) => f.kind === 'claim-bound');
-    expect(finding?.refs).toHaveLength(N);
+    const { items } = await json<FindingList>(`/api/v1/projects/${P}/findings`);
+    const listed = items.find(
+      (f) => f.kind === 'claim-bound' && f.refs.every((r) => r.startsWith(`${SENDER}#`)),
+    );
+    expect(finding?.refs).toEqual(listed?.refs.slice(0, MAX_FINDING_REFS));
+    expect(finding?.refCount).toBe(N);
     expect(finding?.detail).toContain(`nennt dem Agenten ${lexical.length} von 1.500`);
     // Nothing else waits on the sender's pairs: its claim is assigned every one it names, the
     // count the dry run gave.

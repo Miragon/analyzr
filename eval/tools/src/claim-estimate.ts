@@ -23,6 +23,7 @@ import {
   CLAIM_PAIRS,
   RELATION_ENDPOINT_KINDS,
   type Candidate,
+  capFindingRefs,
   type ClaimCandidate,
   type ClaimEndpoint,
   type ClaimFact,
@@ -258,7 +259,10 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     partners,
     ...(processRefs.length > 0 ? { partnerProcesses } : {}),
     relations,
-    ...(findings.length > 0 ? { findings } : {}),
+    // Its `claim-bound` with at most MAX_FINDING_REFS refs, as the server's claim (blind review 12).
+    ...(findings.length > 0
+      ? { findings: findings.map((f) => (f.kind === 'claim-bound' ? capFindingRefs(f) : f)) }
+      : {}),
     ...(quota.beyond.length > 0 ? { bounds: { pairsOmitted: quota.beyond.length } } : {}),
   };
 }
