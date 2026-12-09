@@ -1262,6 +1262,13 @@ and code are in English.
     `name-fan-out` across three models, the call tier's random test (more targets, every pair
     compared), `batch-writes.test.ts` across chunk boundaries per group, two more upgrade notes,
     UTF-16 code units instead of code points in the docs.
+    **Third review of 2026-12-09** (the branch at `230b5ed`; DEVELOPMENT.md "Third review
+    follow-up"), fixed as asked: an answer about one model lists its refs of a capped finding
+    first (the dry runs, the deletion impact, an amendment's effect, the new
+    `GET …/findings?modelKey=` the model view reads); S1's refresh writes in multi-row statements
+    (the deletion of 10,000 processes' placements 14.6 s → 4.5 s, the same end state) and its
+    events in natural key order; three surviving mutants now fail; unique React keys in
+    „Befunde“; 60,000 write calls, not 40,000, in a test's wording.
 37. **Timing tests that hold on a loaded machine** (2026-12-08; „Eigener kleiner PR“; 34 merged in
     PR #40, 35 and 36 on their branches): the gates of several agents at once put a load of 10 to 40 on the dev VM's
     12 cores, and tests that bounded the wall clock failed there while the code was linear (the
@@ -3327,7 +3334,7 @@ Merge-Reihenfolge“). Two gaps stay open, each for a PR of its own, then later 
    - the parts of a multipart import counted while streaming (now after the whole body is read).
 2. **The key-pair cap** (owner decision 35, plugin 0.1.9): the relations of many endpoints
    sharing one key grew with the square of their number, on the main thread after the parse; the
-   branch `dominikhorn93/key-pair-cap` bounds them, rebased onto PR #40 (next section).
+   branch `dominikhorn93/key-pair-cap` bounds them, rebased onto PR #40 and PR #41 (next section).
 3. **Later**: the main thread's cost after a parse, unbounded so far: `factsHash`, `insertMany`
    and the recompute of a large model's facts, and the size of the facts a worker returns (bounded
    only by the element limit, copied to the main thread whole).
@@ -3339,11 +3346,13 @@ shared name, owner decision 35"), with the review's follow-up of 2026-12-08 („
 the claim's own refs, the assessor's call tier; §4 decision 35). Rebased on 2026-12-09 onto
 `main` with PR #40 (decision 34, plugin 0.1.8): the decision list, §7, CONCEPT, DEVELOPMENT and
 the contracts keep both, and this branch takes integrate plugin 0.1.9 with its own hash in
-`RELEASES`. Next: the owner's merge; then the two remaining questions of §8 („Decision 35: …“). After the merge a project keeps
-its old mass proposals until its first write (DEVELOPMENT.md "Upgrading across owner decision
-35"; until then any dry run reports the whole transition as its model's, and a value chain above
-the bound keeps its rule placements until the chain is saved or a model is written); only the
-owner's local stacks hold data, so nothing to do there but to know it. A model that flips which
+`RELEASES`; then onto PR #41 (decision 37), its timed test reading CPU time; and the third
+review's six points fixed (§4 decision 35). Next: the owner's merge; then the two remaining
+questions of §8 („Decision 35: …“). After the merge a project keeps its old mass proposals until
+its first write (DEVELOPMENT.md "Upgrading across owner decision 35"; until then any dry run
+reports the whole transition as its model's, and a value chain above the bound keeps its rule
+placements until the chain is saved or a model is written); only the owner's local stacks hold
+data, so nothing to do there but to know it. A model that flips which
 names the overall bound keeps writes up to about 40,000 history rows per flip, and every recompute
 reads the whole history, so toggling it again and again slows the project's writes without bound
 (second review, „Doku jetzt, Limit später“): the per-caller write limit (429) of the planned pull
