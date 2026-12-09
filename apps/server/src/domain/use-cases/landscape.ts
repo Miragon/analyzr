@@ -1,6 +1,7 @@
 import { MAX_KEY_LENGTH, normalizeKey, sanitizeLine } from '@analyzr/bpmn-facts';
 import {
   capFindingRefs,
+  capFindingRefsForModel,
   parseRef,
   type EventDef,
   type Fact,
@@ -219,8 +220,9 @@ export function landscapeUseCases(deps: UseCaseDeps) {
      * The rule tier's findings, without `dangling-throw`/`unmatched-catch`
      * whose endpoint a live relation already connects; each with at most
      * `MAX_FINDING_REFS` refs and their number (`capFindingRefs`). With
-     * `modelKey` only those with a ref in that model, each listing that
-     * model's refs first (the model view marks its own elements so).
+     * `modelKey` only those with a ref in that model, each listing every ref
+     * of that model, then the others' up to the bound
+     * (`capFindingRefsForModel`; the model view marks its elements so).
      */
     async listFindings(
       actor: Actor,
@@ -234,11 +236,10 @@ export function landscapeUseCases(deps: UseCaseDeps) {
         const { modelKey } = query;
         if (modelKey === undefined) return { items: visible.map((f) => capFindingRefs(f)) };
         const prefix = `${modelKey}#`;
-        const models = new Set([modelKey]);
         return {
           items: visible
             .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))
-            .map((f) => capFindingRefs(f, models)),
+            .map((f) => capFindingRefsForModel(f, modelKey)),
         };
       });
     },

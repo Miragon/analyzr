@@ -674,7 +674,7 @@ export const getRelation = <ThrowOnError extends boolean = false>(
 /**
  * Deterministic findings of the project head
  *
- * Each finding lists at most its first 100 refs, with `refCount` counting them all when it has more. `modelKey` keeps the findings with a ref in that model, and a finding with more than 100 refs then lists that model's refs first.
+ * Each finding lists at most its first 100 refs, with `refCount` counting them all when it has more. `modelKey` keeps the findings with a ref in that model, and a finding with more than 100 refs then lists every ref of that model (so possibly more than 100), then the others' first refs up to 100 in all; `refCount` counts them all when some are left out.
  */
 export const listFindings = <ThrowOnError extends boolean = false>(
   options: Options<ListFindingsData, ThrowOnError>,

@@ -186,9 +186,9 @@ export const landscapeQuery = (project: string) =>
   });
 
 /**
- * The findings with a ref in one model, each listing that model's refs first
- * (`GET …/findings?modelKey=`): the landscape lists at most the first 100
- * refs of a finding, which may name none of this model's.
+ * The findings with a ref in one model, each listing every ref of that model
+ * first, then others' (`GET …/findings?modelKey=`): the landscape lists at
+ * most the first 100 refs of a finding, which may name none of this model's.
  */
 export const modelFindingsQuery = (project: string, modelKey: string) =>
   queryOptions({

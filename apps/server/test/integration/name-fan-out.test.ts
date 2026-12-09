@@ -28,7 +28,8 @@
  *   PUT's and its import's dry run add, in `GET …/findings?modelKey=` and in
  *   the finding its deletion resolves, and never in the one resolved by its
  *   arrival; the first 100 of the 601 ends in order are all the other
- *   model's;
+ *   model's. `GET …/findings?modelKey=` of the model with 600 ends lists all
+ *   600 (owner decision of 2026-12-09: the model view marks each);
  * - at the overall bound („Größte Namen zuerst“, 2026-12-08), 100 names of
  *   100 pairs (exactly 10,000) and one model with one pair of a new name:
  *   only the first of the largest names gives way, its 100 undecided
@@ -237,7 +238,9 @@ describe('a model with one end of a name that another model has 600 of', () => {
   const VICTIM = 'z/victim';
   const OWN = `${VICTIM}#V_0`;
   const victim = single('Process_Victim', events('intermediateThrowEvent', 'V', 1));
-  /** The first 100 of the other model's 600 ends, in order (UTF-16 code units). */
+  /** All 600 ends of the other model, in order (UTF-16 code units). */
+  let hostileAll: string[];
+  /** The first 100 of them. */
   let hostileFirst: string[];
 
   const shape = (f: Finding | undefined) => ({
@@ -265,7 +268,8 @@ describe('a model with one end of a name that another model has 600 of', () => {
     );
     const [stored] = rows.rows.map((r) => r.refs);
     expect(stored).toHaveLength(600);
-    hostileFirst = (stored ?? []).slice(0, MAX_FINDING_REFS);
+    hostileAll = stored ?? [];
+    hostileFirst = hostileAll.slice(0, MAX_FINDING_REFS);
     expect(hostileFirst.every((ref) => ref.startsWith(`${HOSTILE}#`))).toBe(true);
   });
 
@@ -303,10 +307,14 @@ describe('a model with one end of a name that another model has 600 of', () => {
       `/api/v1/projects/${P}/findings?modelKey=${encodeURIComponent(VICTIM)}`,
     );
     expect(own.items.map(shape)).toEqual([ownFirst(601)]);
+    // The model of 600 ends: every one of them (owner decision of 2026-12-09), none of
+    // z/victim's, the count of all; the first 100 left the model view's marks on 100 of 600.
     const hostile = await json<FindingList>(
       `/api/v1/projects/${P}/findings?modelKey=${encodeURIComponent(HOSTILE)}`,
     );
-    expect(hostile.items.map(shape)).toEqual([othersOnly(601)]);
+    expect(hostile.items.map(shape)).toEqual([
+      { kind: 'name-fan-out', refs: hostileAll, refCount: 601 },
+    ]);
     // Only findings with a ref in the model.
     expect(
       (await json<FindingList>(`/api/v1/projects/${P}/findings?modelKey=a%2Fnone`)).items,

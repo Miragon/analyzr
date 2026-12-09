@@ -44,12 +44,15 @@ export type FindingKind = z.infer<typeof FindingKind>;
  * finding resolved and added). Beyond the bound a finding lists its first
  * refs in its own order (sorted by UTF-16 code units) and counts them all in
  * `refCount` ({@link capFindingRefs}); an answer about some models (the dry
- * run of a PUT or an import, a deletion's impact, an amendment's effect,
- * `GET …/findings?modelKey=`) lists their refs first (third review of
- * 2026-12-08: a model with one end of a name that 600 ends of another model
- * share never saw its own ref). The stored finding keeps every ref, and a
- * claim input lists every ref of its model (of a `name-fan-out` only the
- * model's own, as many as the model has).
+ * run of a PUT or an import, a deletion's impact, an amendment's effect)
+ * lists their refs first (third review of 2026-12-08: a model with one end
+ * of a name that 600 ends of another model share never saw its own ref).
+ * `GET …/findings?modelKey=` lists every ref of that model, however many,
+ * then the others' up to the bound ({@link capFindingRefsForModel}; owner
+ * decision of 2026-12-09: the model view marks every end of a finding in
+ * its model). The stored finding keeps every ref, and a claim input lists
+ * every ref of its model (of a `name-fan-out` only the model's own, as many
+ * as the model has).
  */
 export const MAX_FINDING_REFS = 100;
 
@@ -60,12 +63,16 @@ export const Finding = z
      * Affected elements, sorted; one finding per call, per duplicated process id, per throw or
      * catch, per name with too many pairs (`name-fan-out`: every end of its pairs). An answer
      * lists at most {@link MAX_FINDING_REFS}, the first in this order (in an answer about some
-     * models, theirs first), and counts all in `refCount`.
+     * models, theirs first), and counts all in `refCount`; `GET …/findings?modelKey=` lists
+     * every ref of that model and the others' up to that bound
+     * ({@link capFindingRefsForModel}).
      */
     refs: z.array(Ref).min(1),
     /**
      * The number of all refs, when `refs` lists only the first {@link MAX_FINDING_REFS} (an
-     * answer of the API, the MCP server or a dry run); absent when `refs` lists them all.
+     * answer of the API, the MCP server or a dry run), or, in `GET …/findings?modelKey=`,
+     * every ref of that model and fewer of the others' than it has; absent when `refs` lists
+     * them all.
      */
     refCount: z
       .number()
@@ -102,6 +109,34 @@ export function capFindingRefs(f: Finding, models?: ReadonlySet<string>): Findin
     refCount: f.refCount ?? f.refs.length,
     detail: f.detail,
   };
+}
+
+/**
+ * A finding as an answer about the findings of one model lists it
+ * (`GET …/findings?modelKey=`, the model view's marks; owner decision of
+ * 2026-12-09): above {@link MAX_FINDING_REFS} refs, every ref of that model,
+ * however many (a model has at most the parse limit's 50,000 elements, the
+ * bound a claim input's refs have too), then the others' first refs up to
+ * {@link MAX_FINDING_REFS} in all (none when the model has that many), each
+ * part in the finding's order, and `refCount` with the number of all when
+ * that leaves some out; a finding within the bound as it is. With
+ * {@link capFindingRefs} a model of 600 ends of a name that one end of
+ * another model shares found only its first 100 marked in the model view.
+ */
+export function capFindingRefsForModel(f: Finding, modelKey: string): Finding {
+  if (f.refs.length <= MAX_FINDING_REFS) return f;
+  const own: Ref[] = [];
+  const others: Ref[] = [];
+  for (const ref of f.refs) {
+    // A model key never contains `#` (MODEL_KEY_PATTERN).
+    if (ref.slice(0, ref.indexOf('#')) === modelKey) own.push(ref);
+    else if (own.length + others.length < MAX_FINDING_REFS) others.push(ref);
+  }
+  const refs = [...own, ...others.slice(0, Math.max(0, MAX_FINDING_REFS - own.length))];
+  const refCount = f.refCount ?? f.refs.length;
+  return refs.length === refCount
+    ? { kind: f.kind, refs, detail: f.detail }
+    : { kind: f.kind, refs, refCount, detail: f.detail };
 }
 
 /** The first {@link MAX_FINDING_REFS} refs with those of `models` first, each part in order. */

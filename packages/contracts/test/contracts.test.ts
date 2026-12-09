@@ -50,6 +50,7 @@ import {
   FindingKind,
   MAX_FINDING_REFS,
   capFindingRefs,
+  capFindingRefsForModel,
   ModelKey,
   OWNER_KEY_PATTERN,
   PROBLEMS,
@@ -294,6 +295,45 @@ describe('finding refs in an answer (review of 2026-12-08, â€žKappen mit Anzahlâ
     // Within the bound the finding stays as it is, in its order.
     const within: Finding = { ...finding(3), refs: ['m/k#A', 'z/v#V', 'z/w#W'] };
     expect(capFindingRefs(within, new Set(['z/v']))).toBe(within);
+  });
+
+  it('lists every ref of the model of an answer about its findings, then the others', () => {
+    // Owner decision of 2026-12-09: 600 ends of m/k and one of z/v (last in order).
+    const all: Finding = { ...finding(600), refs: [...finding(600).refs, 'z/v#V'] };
+    const own = finding(600).refs;
+    // The model of 600 ends: all of them (capFindingRefs listed its first 100), no other.
+    expect(capFindingRefsForModel(all, 'm/k')).toEqual({
+      kind: 'name-fan-out',
+      refs: own,
+      refCount: 601,
+      detail: 'zu viele Paare',
+    });
+    expect(Finding.parse(capFindingRefsForModel(all, 'm/k'))).toEqual(
+      capFindingRefsForModel(all, 'm/k'),
+    );
+    // The model of one end: it, then the others' first refs up to the bound, as capFindingRefs.
+    expect(capFindingRefsForModel(all, 'z/v')).toEqual(capFindingRefs(all, new Set(['z/v'])));
+    expect(capFindingRefsForModel(all, 'z/v').refs).toEqual([
+      'z/v#V',
+      ...own.slice(0, MAX_FINDING_REFS - 1),
+    ]);
+    // A key that is a prefix of another (m/k of m/kk) takes only its own refs.
+    const prefixed: Finding = {
+      ...finding(150),
+      refs: [...finding(150).refs.map((r) => r.replace('m/k#', 'm/kk#') as typeof r), 'm/k#A'],
+    };
+    expect(capFindingRefsForModel(prefixed, 'm/k').refs).toEqual([
+      'm/k#A',
+      ...prefixed.refs.slice(0, MAX_FINDING_REFS - 1),
+    ]);
+    // Every ref the model's: all of them, without a count; none: the first 100.
+    const mine = finding(150);
+    expect(capFindingRefsForModel(mine, 'm/k')).toEqual(mine);
+    expect(capFindingRefsForModel(mine, 'm/k')).not.toHaveProperty('refCount');
+    expect(capFindingRefsForModel(all, 'a/b')).toEqual(capFindingRefs(all));
+    // Within the bound the finding stays as it is.
+    const within = finding(MAX_FINDING_REFS);
+    expect(capFindingRefsForModel(within, 'z/v')).toBe(within);
   });
 
   it('accepts a count only above the bound', () => {

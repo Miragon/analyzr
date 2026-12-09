@@ -181,8 +181,10 @@ export type NoLinkList = z.infer<typeof NoLinkList>;
 export const FindingQuery = z.object({
   /**
    * Only findings with a ref in this model; one with more than
-   * `MAX_FINDING_REFS` refs lists this model's first (`capFindingRefs`), so
-   * the model view marks its own elements.
+   * `MAX_FINDING_REFS` refs lists every ref of this model, then the others'
+   * up to that bound in all, and `refCount` counts them all
+   * (`capFindingRefsForModel`), so the model view marks every element of
+   * its model a finding names.
    */
   modelKey: ModelKey.optional(),
 });

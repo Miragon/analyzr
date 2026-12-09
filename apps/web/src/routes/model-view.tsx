@@ -406,8 +406,8 @@ function ModelView() {
   // The canvas marker „Befund“ stays (the section „Befunde“ went, Q2): elements with a finding.
   // An answer lists at most 100 refs of a finding (`MAX_FINDING_REFS`), the first 100 of a
   // name-fan-out of another model's 600 ends name none of this model's: the model's findings
-  // list its refs first (`GET …/findings?modelKey=`), and a model with more than 100 ends of
-  // one name marks its first 100.
+  // list every ref of the model, then others' (`GET …/findings?modelKey=`), so a model with
+  // 600 ends of one name marks all of them.
   const modelFindings = useQuery(modelFindingsQuery(project, modelKey));
   const findingElements = useMemo(
     () =>
