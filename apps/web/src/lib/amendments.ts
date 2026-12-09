@@ -493,7 +493,12 @@ export function useAmendDraft({
   const request =
     items !== null && items.length > 0 && rev !== null ? JSON.stringify({ items, rev }) : null;
   const settled = useSettled(request, CHECK_DELAY_MS);
-  const post = (body: readonly AmendModelItem[], at: number, dryRun: boolean) =>
+  const post = (
+    body: readonly AmendModelItem[],
+    at: number,
+    dryRun: boolean,
+    signal?: AbortSignal,
+  ) =>
     unwrap(
       amendModel({
         client: api,
@@ -501,18 +506,21 @@ export function useAmendDraft({
         query: { dryRun: dryRun ? 'true' : 'false' },
         headers: precondition(at),
         body: { items: [...body] },
+        ...(signal === undefined ? {} : { signal }),
       }),
     );
   const dry = useQuery({
     // Outside the project's keys: a save's refresh must not run it again on the old head (the
     // fields reload instead, and their new head makes a new request).
     queryKey: ['amend-dry-run', project, modelId, settled] as const,
-    queryFn: () => {
+    // A dry run whose values changed meanwhile is cancelled: the server stops reading its BPMN
+    // and frees the caller's slot of the limit per caller (owner decision 39).
+    queryFn: ({ signal }) => {
       const { items: body, rev: at } = JSON.parse(settled ?? '{}') as {
         items: AmendModelItem[];
         rev: number;
       };
-      return post(body, at, true);
+      return post(body, at, true, signal);
     },
     enabled: settled !== null && settled === request,
     staleTime: 0,

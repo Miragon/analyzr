@@ -39,7 +39,7 @@ export const PROBLEM_TEXTS: Record<ProblemCode, string> = {
   // 429 (owner decision 39): the caller already has as many parse-heavy requests in flight as it
   // may (the owner's tabs and the CLI count together); nothing was done
   'too-many-requests':
-    'Du hast gerade schon mehrere Anfragen laufen, die Modelle lesen oder speichern, etwa in einem anderen Tab oder mit der CLI. Gespeichert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
+    'Du hast gerade schon mehrere Anfragen laufen, die Modelle oder die Wertschöpfungskette lesen oder speichern, etwa in einem anderen Tab oder mit der CLI. Gespeichert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
   // 503 (blind review 14): the head's candidate pass, which the open questions and the claim
   // inputs rest on, was not computed in time; nothing was written.
   'server-busy':

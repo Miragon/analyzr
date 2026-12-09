@@ -206,6 +206,19 @@ describe('German problem texts', () => {
       expect(text).toContain(`„${WITHDRAW_ALL_LABEL}“`);
   });
 
+  it('says the limit per caller and a full parse queue with „du“, and that nothing was saved (owner decision 39)', () => {
+    const tooMany = errorMessage(
+      problem('too-many-requests', { reason: 'caller-limit', limit: 3 }),
+    );
+    expect(tooMany).toBe(PROBLEM_TEXTS['too-many-requests']);
+    expect(tooMany).toMatch(/^Du hast gerade schon mehrere Anfragen laufen/);
+    const full = errorMessage(problem('server-busy', { reason: 'parse-queue-full' }));
+    expect(full).toBe(PROBLEM_REASON_TEXTS['parse-queue-full']);
+    for (const text of [tooMany, full]) expect(text).toContain('Gespeichert ist nichts.');
+    // the candidate pass's 503 keeps its own sentence
+    expect(errorMessage(problem('server-busy'))).toBe(PROBLEM_TEXTS['server-busy']);
+  });
+
   it('keeps the plan’s sentences for 409 and 412 and the demo’s refusal', () => {
     expect(errorMessage(problem('precondition-failed'))).toBe(
       'Inzwischen hat sich etwas geändert. Lade neu und prüf den neuen Stand.',

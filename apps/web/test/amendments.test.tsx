@@ -1434,6 +1434,88 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal
   });
 });
 
+describe('the request limits of owner decision 39 in the amend form', () => {
+  it('cancels a dry run whose values changed meanwhile, so the server stops reading for it', async () => {
+    const list = fixtures();
+    let first: Call | undefined;
+    const answer = amendRoute(list);
+    const { calls, user } = setup('/projects/demo/open-questions', {
+      list,
+      routes: {
+        [`POST ${M}/amendments`]: (call) => {
+          // the first dry run hangs until it is cancelled
+          if (first === undefined && call.search.includes('dryRun=true')) {
+            first = call;
+            return new Promise<Response>(() => undefined);
+          }
+          return answer(call);
+        },
+      },
+    });
+    const item = await row('q-00000000000000d2');
+    await user.click(primary(item));
+    const form = await within(item).findByTestId('amend-form');
+    const input = await within(form).findByTestId('amend-text');
+    await user.type(input, 'Nimmt');
+    await waitFor(() => expect(first).toBeDefined(), { timeout: 4_000 });
+    expect(first?.signal.aborted).toBe(false);
+    await user.type(input, ' Aufträge an');
+    await waitFor(
+      () =>
+        expect(amendPosts(calls).filter((c) => c.search.includes('dryRun=true'))).toHaveLength(2),
+      { timeout: 4_000 },
+    );
+    await waitFor(() => expect(first?.signal.aborted).toBe(true));
+  });
+
+  it('says in German when the dry run meets the limit per caller or a full parse queue', async () => {
+    const refusals = [
+      [
+        json(
+          {
+            type: 'urn:analyzr:problem:too-many-requests',
+            title: 'Too many requests',
+            status: 429,
+            code: 'too-many-requests',
+            reason: 'caller-limit',
+            limit: 3,
+          },
+          429,
+        ),
+        'Du hast gerade schon mehrere Anfragen laufen, die Modelle oder die Wertschöpfungskette lesen oder speichern, etwa in einem anderen Tab oder mit der CLI. Gespeichert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
+      ],
+      [
+        json(
+          {
+            type: 'urn:analyzr:problem:server-busy',
+            title: 'Server busy',
+            status: 503,
+            code: 'server-busy',
+            reason: 'parse-queue-full',
+          },
+          503,
+        ),
+        'Der Server liest gerade so viele Modelle, dass er keine weiteren annimmt. Gespeichert ist nichts. Versuch es in ein paar Sekunden noch einmal.',
+      ],
+    ] as const;
+    for (const [answer, text] of refusals) {
+      const list = fixtures();
+      const { user } = setup('/projects/demo/open-questions', {
+        list,
+        routes: { [`POST ${M}/amendments`]: amendRoute(list, { dry: () => answer.clone() }) },
+      });
+      const item = await row('q-00000000000000d2');
+      await user.click(primary(item));
+      const form = await within(item).findByTestId('amend-form');
+      await user.type(await within(form).findByTestId('amend-text'), 'Nimmt Aufträge an');
+      const error = await within(form).findByTestId('amend-error', {}, { timeout: 4_000 });
+      expect(error.textContent).toContain(text);
+      expect(within(error).queryByTestId('withdraw-all-offer')).toBeNull();
+      cleanup();
+    }
+  });
+});
+
 // ------------------------------------------------------------------ the model view
 
 describe('the model view’s „Ergänzen“, badge and downloads (M6 S5c-2)', () => {
