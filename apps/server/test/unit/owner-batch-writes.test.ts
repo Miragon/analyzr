@@ -11,8 +11,9 @@
  * its state and version, and every assertion with its seq; ids replaced by
  * natural keys and seqs. Covered: endpoint changes either way, a relation
  * with several stances, an endpoint missing, a subject written twice in one
- * write (two acceptances in force, revoked together), the store reading
- * relations in reverse, nothing to write. The pure planners
+ * write (two acceptances in force, revoked together; the later first, both
+ * revocations changing its endpoint state), the store reading relations in
+ * reverse, nothing to write. The pure planners
  * (`planRelationAssertions`, `planPlacementAssertions`) are pinned on their
  * own: order, a version move per step, the endpoint events, the rounds of a
  * subject written twice.
@@ -793,5 +794,225 @@ describe('the placement side in multi-row writes', () => {
     const quiet = batched.statements.length;
     expect(await apply(batched, acceptPlacements, RULE_A, [])).toEqual([]);
     expect(batched.statements.length).toBe(quiet);
+  });
+});
+
+// ------------------------------------------------------------------ one subject revoked twice
+
+/** A second owner: two acceptances of one subject stay in force only under two principals. */
+const OTHER_OWNER = `prn_${'0'.repeat(20)}OWNER2` as PrincipalId;
+const RULE_C: AutoAcceptRuleRev = { ...rule('Regel C', 3), authorId: OTHER_OWNER };
+
+/** Each event's type with the endpoint states an `endpoint_changed` names. */
+const endpointEvents = (events: readonly MemoryEvent[]) =>
+  events.map((e) => [e.type, e.payload['previous'] ?? null, e.payload['endpointState'] ?? null]);
+
+describe('two acceptances of one subject revoked in one write, the later first', () => {
+  // The use case revokes in the ledger's order (by the decision's seq), in which revoking the
+  // earlier acceptance changes nothing while the later one is in force. The writes take the
+  // items in any order: revoking the later first falls back to the earlier acceptance on old
+  // fingerprints (`changed`), then revoking that one to a proposal on the head's (`ok`). The
+  // second step starts from the first's state, so its `endpoint_changed` names `changed` as
+  // `previous`, as two writes one row each named it.
+
+  it('relations', async () => {
+    ids = 0;
+    const fromRef = 'a/send#T8' as Ref;
+    const toRef = 'b/recv#C8' as Ref;
+    const old = { fromFp: 'old-from', toFp: 'old-to' };
+    const current = { fromFp: `fp-${fromRef}`, toFp: `fp-${toRef}` };
+    // Accepted under C's acceptance, on the head's fingerprints: `ok`.
+    const r: RelationRecord = {
+      id: relationIdOf(8),
+      projectId: PROJECT,
+      type: 'message',
+      fromRef,
+      toRef,
+      status: 'accepted',
+      endpointState: 'ok',
+      tier: 'semantic',
+      confidence: 0.95,
+      version: 5,
+      attrs: {},
+      ...current,
+      createdAt: AT,
+      updatedAt: AT,
+    };
+    const proposal = (seq: number, by: Actor, fps: typeof old) =>
+      assertion({
+        id: assertionIdOf(),
+        relationId: r.id,
+        seq,
+        kind: 'proposal',
+        sourceKind: 'agent',
+        principalId: by.principalId,
+        clientId: by.clientId,
+        tier: 'semantic',
+        confidence: 0.95,
+        ...fps,
+      });
+    const acceptance = (
+      seq: number,
+      by: AutoAcceptRuleRev,
+      trigger: AssertionId,
+      fps: typeof old,
+    ) =>
+      assertion({
+        ...relationAcceptance(by, trigger),
+        id: assertionIdOf(),
+        relationId: r.id,
+        seq,
+        ...fps,
+      });
+    // X's proposal and rule A's acceptance on old fingerprints, Y's proposal and rule C's
+    // acceptance (another owner's) after the endpoints changed.
+    const x = proposal(1, X, old);
+    const a = acceptance(2, RULE_A, x.id, old);
+    const y = proposal(3, Y, current);
+    const c = acceptance(4, RULE_C, y.id, current);
+    const s: Seed = {
+      relations: [r],
+      assertions: [x, a, y, c],
+      facts: [
+        [fromRef, 'msg_throw', current.fromFp],
+        [toRef, 'msg_catch', current.toFp],
+      ],
+    };
+    const batched = relationMemory(s);
+    const reference = relationMemory(s);
+    const revoke = async (m: RelationMemory, write: typeof revokeRelationAcceptances) =>
+      (
+        await write(m.tx, PROJECT, {
+          items: [
+            { relationId: r.id, decision: c },
+            { relationId: r.id, decision: a },
+          ],
+          records: [...m.relations.values()],
+          histories: m.histories(),
+          reason: null,
+          by: OWNER,
+        })
+      ).map((w) =>
+        w ? { relation: withoutUpdatedAt(w.relation), read: readOf(w.history) } : null,
+      );
+    const revoked = await revoke(batched, revokeRelationAcceptances);
+    expect(revoked).toEqual(await revoke(reference, revokeRelationAcceptancesRowByRow));
+    expect(normalized(batched)).toEqual(normalized(reference));
+    multiRowOnly(batched.statements, 0, 2);
+    expect(
+      revoked.map(
+        (w) => w && `${w.relation.status} ${w.relation.endpointState} ${w.relation.version}`,
+      ),
+    ).toEqual(['accepted changed 6', 'proposed ok 7']);
+    expect(endpointEvents(batched.events)).toEqual([
+      ['relation.withdrawn', null, null],
+      ['relation.endpoint_changed', 'ok', 'changed'],
+      ['relation.withdrawn', null, null],
+      ['relation.endpoint_changed', 'changed', 'ok'],
+    ]);
+  });
+
+  it('placements', async () => {
+    const renamed: MemoryHead = {
+      ...head,
+      fingerprints: new Map([['b/rechnung#P', 'fp-renamed']]),
+    };
+    const propose = async (m: PlacementMemory, actor: Actor, at: MemoryHead) => {
+      const placements = [...m.placements.values()];
+      await applyPlacementProposal(
+        {
+          tx: m.tx,
+          projectId: PROJECT,
+          actor,
+          valueChainId: CHAIN,
+          endpoints: m.state(at).endpoints,
+          placements: new Map(
+            placements.map((p) => [
+              placementKey(CHAIN, p.elementId, p.generation, p.processRef),
+              p,
+            ]),
+          ),
+          histories: byPlacement<PlacementAssertionRecord>(
+            [...m.assertions].sort((p, q) => p.seq - q.seq),
+          ),
+          declared: null,
+          submissionId: null,
+        },
+        {
+          elementId: 's2',
+          generation: 1,
+          processRef: 'b/rechnung#P',
+          tier: 'semantic',
+          confidence: 0.95,
+          rationale: `${actor.handle}: s2`,
+          evidence: [],
+          question: null,
+        },
+      );
+    };
+    const accept = async (m: PlacementMemory, r: AutoAcceptRuleRev, by: Actor, at: MemoryHead) => {
+      vi.mocked(loadChainState).mockImplementation(() => Promise.resolve(m.state(at)));
+      const placement = m.placement('s2', 'b/rechnung#P');
+      const trigger = m
+        .history(placement.id)
+        .findLast((p) => p.kind === 'proposal' && p.principalId === by.principalId)!;
+      await acceptPlacements(m.tx, PROJECT, {
+        chain: chainRecord,
+        open: [{ placement, triggerId: trigger.id }],
+        rule: { ...r, kind: 'placement' },
+        by: OWNER,
+      });
+    };
+    // X's proposal and rule A's acceptance; the process changes; Y's proposal and rule C's
+    // acceptance (another owner's): accepted under C, `ok`.
+    const scenario = async () => {
+      const m = placementMemory();
+      await propose(m, X, head);
+      await accept(m, RULE_A, X, head);
+      await propose(m, Y, renamed);
+      await accept(m, RULE_C, Y, renamed);
+      return m;
+    };
+    const batched = await scenario();
+    const reference = await scenario();
+    expect(normalizedPlacements(batched)).toEqual(normalizedPlacements(reference));
+    expect(batched.placement('s2', 'b/rechnung#P')).toMatchObject({
+      status: 'accepted',
+      endpointState: 'ok',
+    });
+    vi.mocked(loadChainState).mockImplementation(() => Promise.resolve(batched.state(renamed)));
+    const revoke = async (m: PlacementMemory, write: typeof revokePlacementAcceptances) => {
+      const [a, c] = [...m.assertions]
+        .filter((p) => p.kind === 'decision' && p.autoAcceptRuleId)
+        .sort((p, q) => p.seq - q.seq);
+      return (
+        await write(reversed(m), PROJECT, {
+          chain: chainRecord,
+          items: [
+            { placementId: c!.placementId, decision: c! },
+            { placementId: a!.placementId, decision: a! },
+          ],
+          reason: null,
+          by: OWNER,
+        })
+      ).map((p) => p && placementIds(m, withoutUpdatedAt(p)));
+    };
+    const from = { events: batched.events.length, statements: batched.statements.length };
+    const revoked = await revoke(batched, revokePlacementAcceptances);
+    expect(revoked).toEqual(await revoke(reference, revokePlacementAcceptancesRowByRow));
+    expect(normalizedPlacements(batched)).toEqual(normalizedPlacements(reference));
+    multiRowOnly(batched.statements, from.statements, 2);
+    expect(
+      revoked.map((p) => {
+        const placement = p as Omit<PlacementRecord, 'updatedAt'> | null;
+        return placement && `${placement.status} ${placement.endpointState}`;
+      }),
+    ).toEqual(['accepted changed', 'proposed ok']);
+    expect(endpointEvents(batched.events.slice(from.events))).toEqual([
+      ['placement.withdrawn', null, null],
+      ['placement.endpoint_changed', 'ok', 'changed'],
+      ['placement.withdrawn', null, null],
+      ['placement.endpoint_changed', 'changed', 'ok'],
+    ]);
   });
 });
