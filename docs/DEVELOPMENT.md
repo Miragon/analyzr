@@ -3817,7 +3817,7 @@ the server); after `pnpm build` the server serves it at http://127.0.0.1:7400.
 | `/projects/{key}/rules` | **Annahmeregeln** (owner decision 19, owners only; the tab „Regeln“ until UX1, now in the menu „Einstellungen“, which other roles do not see; the crumb names it): the system rule in one line, the project's auto-accept rules (since UX9 a row of „Aktiv“, „Bearbeiten“ and „Mehr“), the create/edit dialog with the live preview (since M6 S2c-3 with the third „Art“ „Eindeutige Aufrufe aus abgeleiteten Modellen“), apply, revoke, revisions, since M6 S2c-4 the system rule's line „… vor der Vertrauensregel angenommen – prüfen…“ with its dialog ([below](#auto-accept-rules-in-the-web-ui-owner-decision-19)) |
 | `/projects/{key}/value-chain` | **Wertschöpfungskette** (M4 S3, the tab counts open placement items): the chain on a full-viewport canvas, the side panel (from 1024 px an aside the zoom group's toggle hides, below it a sheet; UX6), edit mode; `?step=` selects a step, `?placement=plc_…` (the `reviewUrl` of placement writes) a placement and its step, `?from=open-questions` (the tab's links) leads the way back and the end of a decision to „Offene Fragen“ ([below](#value-chain-in-the-web-ui-m4)) |
 | `/projects/{key}/value-chain/steps/{element-id}` | **Step view** (drill-down, in the project layout): breadcrumb, sub-steps with counts, the step's processes (own, in the sub-steps, reached by call) with links to the model view and back to the chain |
-| `/projects/{key}/models/{model-key}` | **Model view** (since UX3, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.5 and §3.13): borderless bpmn-js `NavigatedViewer` (lazy chunk) with the shared canvas header and panel. The header (`components/canvas-header.tsx`): from 1024 px a card with the crumb „<Projekt> › Übersicht“ as the one way back, the model's name with its key small below, at most three chips (stage, „In analyzr ergänzt (n) · aus r<rev>“ naming the uploaded revision, the derived chip of UX8) and „Mehr“; below 1024 px a top bar with „‹ Übersicht“, the name, „Mehr“ and the first chip; „Beim Import übersprungen: 2 Elemente – Details“ from the model's open `extractor-loss` question below it (its „Details“ shows the card in „Fragen“). „Mehr“ (`ModelMore`, in the amendments chunk, never in the entry): „Herkunft …“ (a dialog, `components/model-provenance.tsx` `ProvenanceDetails`: „Aus Signavio 19.6.0 · exportiert am 14.10.2026 (angegeben)“, the place in the tool (since M6 S2b's follow-up step 5 „Im Quellsystem“ from `Model.identity`, as the newest import declared it, „Signavio: …“ when the revision declares no system or another one, no line for an identity without a folder), how the file was derived, who uploaded it, the losses of a conversion; an amended head through `source.upstream`; since M6 S2c-1 for a derived revision the line „Aufrufe: nur als Vorschlag (ohne Camunda-Engine)“ with every reason, plus „· von dir gesetzte Aufrufziele gelten als modelliert“ when a call target was set in analyzr; none for a modelled revision or one stored before S2c), „In Signavio öffnen“ for an http(s) link (`noopener noreferrer`; since step 5 `Model.identity.url`, so it no longer waits for the revisions), „Revisionen (n) …“ (a dialog, uploaded and amended), „BPMN herunterladen“, „Original herunterladen“ (an amended head's uploaded bytes), „Fürs Quellsystem“ with the change list as Markdown or CSV, and the line „<Engine> · Kopfrevision rN“. The panel „Dieses Modell“ (`components/canvas-panel.tsx`; from 1024 px an aside at the right, below it a sheet collapsed to its handle „Fragen 3 · Relationen 7“, the content `inert` while collapsed, Escape collapses, the canvas container ends above the sheet in both states) with the tabs **„Fragen (n)“** and **„Relationen (n)“**: it opens on „Fragen“ when there are questions or the selected element offers „Ergänzen“ or „Verknüpfen mit …“, else (and for `?relation=`) on „Relationen“, settled once per selection. „Fragen“: the model's open questions „Zu klären“ (M6 S4, a lazy chunk; since UX2b `group=ask&state=open`, an agent's question sits on its relation) as the tab's compact cards with „Im Tab zeigen“ and, since M6 S5c-1, each item's actions for reviewers; the collection's bar; a selected element an amendment can write (a process, a call, a message or signal endpoint, a start or end event; M6 S5c-2, one lazy module) shows „Ergänzen“ with the fields no open question of the element covers („Eintragen …“ or „Ändern …“ open the amend form) and its history (who, when, before → after, state, „Zurücknehmen“ after the cost); a selected collapsed subprocess (no fact in facts v1) offers „Verknüpfen mit …“: an accepted manual relation from its process to the picked process through `POST …/relations`, with „Rückgängig“. „Relationen“: two-line cards (type icon, the element, the status; the arrow with the other end's name and key; the confidence on a proposal only; „Aufruf, ausgehend: …“ as the accessible name), the selected one with „Zu … wechseln“ and „Prüfen“. `?relation=rel_…` highlights its endpoints (marker plus „Von“/„Nach“ label); `?element=` (a click on the canvas, a question's „Im Diagramm zeigen“) highlights one element and filters both tabs, its label in the panel header with „Alle zeigen“; elements with a finding keep the marker „Befund“ (the section „Befunde“ went, Q2; since owner decision 35's third review read from `GET …/findings?modelKey=`, which lists the model's own refs of a capped finding first); amended shapes get a small pen on their lower right corner; the legend „gewählter Endpunkt · hat Relationen · Klick auf ein Element filtert die Liste.“ until the first click on an element, then behind the info button next to the zoom controls |
+| `/projects/{key}/models/{model-key}` | **Model view** (since UX3, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.5 and §3.13): borderless bpmn-js `NavigatedViewer` (lazy chunk) with the shared canvas header and panel. The header (`components/canvas-header.tsx`): from 1024 px a card with the crumb „<Projekt> › Übersicht“ as the one way back, the model's name with its key small below, at most three chips (stage, „In analyzr ergänzt (n) · aus r<rev>“ naming the uploaded revision, the derived chip of UX8) and „Mehr“; below 1024 px a top bar with „‹ Übersicht“, the name, „Mehr“ and the first chip; „Beim Import übersprungen: 2 Elemente – Details“ from the model's open `extractor-loss` question below it (its „Details“ shows the card in „Fragen“). „Mehr“ (`ModelMore`, in the amendments chunk, never in the entry): „Herkunft …“ (a dialog, `components/model-provenance.tsx` `ProvenanceDetails`: „Aus Signavio 19.6.0 · exportiert am 14.10.2026 (angegeben)“, the place in the tool (since M6 S2b's follow-up step 5 „Im Quellsystem“ from `Model.identity`, as the newest import declared it, „Signavio: …“ when the revision declares no system or another one, no line for an identity without a folder), how the file was derived, who uploaded it, the losses of a conversion; an amended head through `source.upstream`; since M6 S2c-1 for a derived revision the line „Aufrufe: nur als Vorschlag (ohne Camunda-Engine)“ with every reason, plus „· von dir gesetzte Aufrufziele gelten als modelliert“ when a call target was set in analyzr; none for a modelled revision or one stored before S2c), „In Signavio öffnen“ for an http(s) link (`noopener noreferrer`; since step 5 `Model.identity.url`, so it no longer waits for the revisions), „Revisionen (n) …“ (a dialog, uploaded and amended), „BPMN herunterladen“, „Original herunterladen“ (an amended head's uploaded bytes), „Fürs Quellsystem“ with the change list as Markdown or CSV, and the line „<Engine> · Kopfrevision rN“. The panel „Dieses Modell“ (`components/canvas-panel.tsx`; from 1024 px an aside at the right, below it a sheet collapsed to its handle „Fragen 3 · Relationen 7“, the content `inert` while collapsed, Escape collapses, the canvas container ends above the sheet in both states) with the tabs **„Fragen (n)“** and **„Relationen (n)“**: it opens on „Fragen“ when there are questions or the selected element offers „Ergänzen“ or „Verknüpfen mit …“, else (and for `?relation=`) on „Relationen“, settled once per selection. „Fragen“: the model's open questions „Zu klären“ (M6 S4, a lazy chunk; since UX2b `group=ask&state=open`, an agent's question sits on its relation) as the tab's compact cards with „Im Tab zeigen“ and, since M6 S5c-1, each item's actions for reviewers; the collection's bar; a selected element an amendment can write (a process, a call, a message or signal endpoint, a start or end event; M6 S5c-2, one lazy module) shows „Ergänzen“ with the fields no open question of the element covers („Eintragen …“ or „Ändern …“ open the amend form) and its history (who, when, before → after, state, „Zurücknehmen“ after the cost); a selected collapsed subprocess (no fact in facts v1) offers „Verknüpfen mit …“: an accepted manual relation from its process to the picked process through `POST …/relations`, with „Rückgängig“. „Relationen“: two-line cards (type icon, the element, the status; the arrow with the other end's name and key; the confidence on a proposal only; „Aufruf, ausgehend: …“ as the accessible name), the selected one with „Zu … wechseln“ and „Prüfen“. `?relation=rel_…` highlights its endpoints (marker plus „Von“/„Nach“ label); `?element=` (a click on the canvas, a question's „Im Diagramm zeigen“) highlights one element and filters both tabs, its label in the panel header with „Alle zeigen“; elements with a finding keep the marker „Befund“ (the section „Befunde“ went, Q2; since owner decision 35's third review read from `GET …/findings?modelKey=`, which lists every ref of the model in a capped finding, the others' after them up to 100; a failing request for them shows „Modell konnte nicht geladen werden“, as a failing landscape does); amended shapes get a small pen on their lower right corner; the legend „gewählter Endpunkt · hat Relationen · Klick auf ein Element filtert die Liste.“ until the first click on an element, then behind the info button next to the zoom controls |
 
 **The project shell** (UX1, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §2.2, §3.1, owner decision
 26; `src/routes/project.tsx`, `components/page-shell.tsx`): the crumb „analyzr › <Projekt>“ (a page
@@ -4509,7 +4509,17 @@ refreshed state with its `placement.endpoint_changed`, seqs provisional after ev
 events, placements and assertions with the row-by-row loop after every run of a scenario. One
 write moves at most 2 × `KEY_PAIRS_TOTAL` rule pairs per kind, relations and placements apart
 (10,000 withdrawn and 10,000 proposed), and a model of about 100 elements can reach it ([Second
-review](#second-review-follow-up-2026-12-08)). Since M6 S2c-3 the owner's enabled rules for derived
+review](#second-review-follow-up-2026-12-08)). S1's refresh (`planPlacementRefresh`,
+`refreshPlacements`; third review) and the withdrawals of many live placement proposals at once
+(`planPlacementWithdrawals`, `writePlacementWithdrawals` in `value-chain/placements.ts`: those on
+the steps a chain save or deletion removes, `withdrawProposalsOnRemovedSteps`, and a revoked
+token's, `withdrawPlacementProposalsOf`; targeted check of 2026-12-09) are planned pure in natural
+key order (element id, generation, process ref) and written the same way, with the events,
+versions and states one statement per row wrote (`rule-placement-writes.test.ts`,
+`placement-withdrawals.test.ts`). Paths bounded by a request's own items still write one row at a
+time: an agent's submission or ad-hoc proposals (at most 200 items), its own withdrawals, a human's
+decisions (bulk at most 500), and the auto-accept rules' acceptances and their revocation (see
+[Fourth review follow-up](#fourth-review-follow-up-2026-12-09)). Since M6 S2c-3 the owner's enabled rules for derived
 calls evaluate the derived-call proposals that recompute recorded right after it, in the same
 transaction (`autoAcceptDerivedCalls`, never for a write made with an agent token; [Auto-accept
 rules](#auto-accept-rules-owner-decision-19)).
@@ -10064,8 +10074,8 @@ Not checked or open: the candidates' quadratic scoring (item 1; a dry run, a cla
 questions of a file of a few thousand compatible endpoints holds the event loop for seconds); the
 procedure `analyzr-relations@0.2.0` lists the finding kinds of the claim input without
 `name-fan-out` (a released text, so a later version names it); `name-fan-out` raises no open
-question, and placements above the bound give no value chain finding ([HANDOFF.md](HANDOFF.md)
-§8). The parse still runs on the main thread here (the parse pool is on its own branch).
+question, and placements above the bound give no value chain finding (both the owner's choices of
+2026-12-09, [HANDOFF.md](HANDOFF.md) §4 decision 35). The parse still runs on the main thread here (the parse pool is on its own branch).
 
 #### Review follow-up (2026-12-08)
 
@@ -10216,7 +10226,9 @@ running), so wall times are indicative; event, row and byte counts are exact.
    finding keeps every ref (`findings.replace` is unchanged), and a claim input still lists every
    ref of its model (of a `name-fan-out` only the model's own, `claimFinding`). „Befunde“ counts
    „und n weitere“ from `refCount`; `analyzr models amend` prints „… n more“ after the refs; the
-   model view marks the elements among the listed refs only (until the third review, below). The review's `bigfinding.mjs` (one
+   model view marked the elements among the landscape's listed refs only (since the third review
+   it reads `GET …/findings?modelKey=`, which since the targeted check of 2026-12-09 lists every
+   ref of the model, below). The review's `bigfinding.mjs` (one
    model of 12,000 throws and 12,000 catches of one message, then a model with one more throw):
 
    | answer | `45d810a` | follow-up |
@@ -10291,9 +10303,10 @@ database; the same shared machine as above, so wall times are indicative.
    each in the finding's order; the uncapped order is unchanged): the dry run of a PUT and of an
    import (the models of its files), the deletion impact and an amendment's effect (the model).
    `GET …/findings?modelKey=` (contracts first: `FindingQuery`; the client regenerated, the MCP
-   snapshot unchanged) lists only the findings with a ref of that model, its refs first; the model
-   view reads it for its marks instead of the landscape's findings. The landscape and the plain
-   findings keep the finding's order, as does the trust review. `victim.mjs`:
+   snapshot unchanged) lists only the findings with a ref of that model, its refs first (up to
+   100 until the targeted check below, every one of them since); the model view reads it for its
+   marks instead of the landscape's findings. The landscape and the plain findings keep the
+   finding's order, as does the trust review. `victim.mjs`:
 
    | answer about `z/victim` (601 refs, 100 listed) | before | after |
    |---|---|---|
@@ -10367,6 +10380,103 @@ the process's CPU time (the parse pool's threads included), as `tools/integrate/
 `stopwatch` does (841 ms here, the budget about twenty-four times that; without the bound the test
 worker runs out of heap), with a timeout of six times the budget. `model-view-findings.test.tsx`
 waits up to 10 s for the canvas, as `model-view.test.tsx` does, and gets its 30 s timeout.
+
+Eval reports byte for byte unchanged; `runRules` and `generateCandidates` give the same output as
+`main` on `_sample` and `nordwind-handel`, and on the holdout they are identical too.
+
+#### Fourth review follow-up (2026-12-09)
+
+A targeted check of the third review's follow-up (the branch at `3e0d3ce`; its own probes, mutants
+and servers) left five points. The owner had them fixed before the merge („Vor dem Merge fixen“),
+bundled the withdrawals on removed steps into this pull request („In #42 mitbündeln“) and decided
+the two questions on decision 35 as built („Keine offene Frage“, „Kein eigener Befund“;
+[HANDOFF.md](HANDOFF.md) §4 decision 35). Measured with the check's scripts (`flip.mjs`,
+`refresh.mjs`, `chainprobe.mjs`, `dump.mjs`, `runs.mjs`, `compare.mjs`) on one PostgreSQL 17.11 in
+a compose project of its own, a server of the branch before the change (`0d98b9d`, whose withdrawals
+are `3e0d3ce`'s) and then one after it, each on a fresh database; the same shared machine as above,
+so wall times are indicative.
+
+1. **The model view marked at most 100 of its model's ends.** `GET …/findings?modelKey=h/hostile`
+   listed 100 of the 600 ends of the model that causes the `name-fan-out` (`refCount` 601), so the
+   model view showed 500 ends of that very model as „Auswahl“, not „Befund“. Contracts first:
+   `capFindingRefsForModel` lists, above `MAX_FINDING_REFS`, every ref of the model, however many
+   (a model has at most the parse limit's 50,000 elements, the bound a claim input's refs have too),
+   then the others' first refs up to 100 in all (none when the model has 100 or more), each part in
+   the finding's order, with `refCount` when that leaves some out; a model with fewer than 100 ends
+   gets the answer it got before. `GET …/findings?modelKey=` uses it; the dry runs, the deletion
+   impact and an amendment's effect keep `capFindingRefs` with their models first (at most 100),
+   the landscape and the plain findings the finding's order. `FindingQuery`, the route's description
+   and the doc comments say so; the client is regenerated. The `Finding` schema's description of
+   `refCount` is unchanged (it is part of the MCP tools' schemas, whose snapshot is unchanged; the
+   MCP tool `get_landscape` keeps the bound), so for this one route the route's description states
+   the exception. The integrate plugin's `analyzr.mjs` carries that description: 0.1.9 (unreleased)
+   has a new hash in `RELEASES`.
+2. **A failing `GET …/findings?modelKey=` hid the marks.** The model view's `loadError` left that
+   query out, so a failing request showed the model without any „Befund“, which reads as a model
+   without findings. It now counts like the models, the landscape and the content: „Modell konnte
+   nicht geladen werden“ with the problem's text.
+3. **Five mutants survived.** S1's refresh sorting generations in reverse (n1) or without the element
+   id (n2) passed, because the scenario's steps came in the order of their processes, all in
+   generation 1; listing findings by a key prefix without `#` (s3); an import's dry run preferring
+   only its first file's refs (s4); the model view marking other models' ends by element id (w4).
+   In a real save a placement on a tombstoned generation is `missing` for good, so two generations
+   of one step change in one refresh only in the unit test's memory (a step moved to a new
+   generation and changed again before the refresh); the test pins the plan's order all the same.
+4. **The withdrawals on removed steps were written row by row („In #42 mitbündeln“).** A chain save
+   or deletion withdrew every live proposal on the removed steps one row at a time (an event and an
+   assertion per withdrawal, an UPDATE and maybe a `placement.endpoint_changed` per placement):
+   `planPlacementWithdrawals` now plans them pure, per placement in natural key order each stance's
+   withdrawal (under its proposer; its event and client the saving human's), then the placement's
+   derived state, always written (its version moves once), and its `endpoint_changed` where a
+   placement that stays open moves; `writePlacementWithdrawals` writes them with one
+   `events.appendMany`, `placementAssertions.insertMany` and `placements.updateMany`. `chainprobe.mjs`
+   after `flip.mjs` and `refresh.mjs` (a chain save that removes step-0 to step-99, with 9,900 open
+   rule proposals on them):
+
+   | chain save | before | after |
+   |---|---|---|
+   | wall time (server main-thread CPU) | 43.5 s (20.3 s) | 9.0 s (6.7 s) |
+   | placements written, events | 10,101, 10,002 | 10,101, 10,002 |
+
+   The check measured 32.7 s (15.8 s) before. The end state is the same: `compare.mjs` finds
+   `flip.mjs`'s dumps identical, and `runs.mjs` the dumps after the chain save (placements with
+   statuses, endpoint states, fingerprints and versions, assertions, events in order, 80,154 of
+   them). **The other chain-save and placement paths:** the rule tier, S1's refresh, the steps'
+   tombstones (chunks of 1,000) and the steps' rows write in multi-row statements; a token
+   revocation's withdrawal of the principal's live placement proposals
+   (`withdrawPlacementProposalsOf`, one `withdrawPlacementStance` per placement, up to three live
+   steps per process and principal, so not bounded by a request) was the same pattern and uses the
+   planner now (not measured). Still one row at a time, bounded by the request's own items: an
+   agent's submission (at most 200 items, its supersession within the claim's processes) and ad-hoc
+   proposals, an agent's own withdrawals, a human's decisions (bulk at most 500), notes and manual
+   placements. Still one row at a time and not bounded by a request, unchanged: the auto-accept
+   rules' apply (one `recordPlacementAutoAccept` per placement the rule accepts, the count the
+   owner confirmed in the preview) and the revocation of their acceptances (one
+   `revokePlacementAutoAccept` each), owner actions over what agents proposed; on the relation side
+   a token revocation's withdrawals (`withdrawStance` per relation) and the same auto-accept paths.
+   Open.
+5. **Decision 35's two questions**, decided as built (2026-12-09): a `name-fan-out` raises no open
+   question („Keine offene Frage“), and a step name above the bound gets no value chain finding of
+   its own („Kein eigener Befund“).
+
+**Tests**, each failing without its fix: `contracts.test.ts` (`capFindingRefsForModel`: all 600 own
+refs and `refCount` 601, one own ref as before, a key that is a prefix of another, a finding all of
+one model without `refCount`); `name-fan-out.test.ts`: the findings of `h/hostile` list all 600 of
+its ends (100 with `capFindingRefs`), those of `h/host` next to it none (kills s3), an import of
+two files with one end each lists both first with `refCount` 602 (kills s4);
+`model-view-findings.test.tsx`: the findings answered with 500 show the load error (no alert
+before), and z/victim's own `E000`, whose id only `h/hostile`'s end in the answer has, is
+„Auswahl“ after V showed „Befund“ (kills w4); `rule-placement-writes.test.ts`: a manual placement
+on s1, then a chain save that adds s0 (its process after every other) and moves s1 to generation 2,
+then a refresh that changes both generations and s0: the events come s0/1, s1/1, s1/2 as the
+row-by-row loop wrote them (kills n1 and n2; the placement memory gains live generations);
+`placement-withdrawals.test.ts` (new): the withdrawals on removed steps and a token revocation
+against the loops they replaced, on memories of their own (rule proposals, an ad-hoc and a
+pipeline agent on the same placements, an acceptance and a hold under live proposals; the chain's
+placements read in reverse), the same result, events, placements and assertions and only
+multi-row writes (both fail with the old code), and five mutants of the planner each failing (the
+endpoint change named after the stance, the stance's client, no update without a state change, no
+sort, a refresh per stance).
 
 Eval reports byte for byte unchanged; `runRules` and `generateCandidates` give the same output as
 `main` on `_sample` and `nordwind-handel`, and on the holdout they are identical too.
