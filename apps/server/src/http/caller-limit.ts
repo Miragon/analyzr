@@ -6,10 +6,11 @@
  * chains ({@link CALLER_LIMITED_ROUTES}); one more answers 429
  * `too-many-requests` with `Retry-After` before its body is read, and nothing
  * is done. A request holds its slot until its answer is built, its waits
- * for a worker and for candidate passes included: one caller's dry runs fill
- * at most three of the candidate queue's places, and at most three of the
- * parse pool's workers. Counted per process, in memory: the server runs as
- * one process.
+ * for a worker and for candidate passes included: one caller's requests
+ * hold at most three of the parse pool's workers and wait for at most three
+ * candidate passes at once (a pass whose waiters gave up stays queued,
+ * owner decision 36). It bounds what one caller runs at once, not its rate.
+ * Counted per process, in memory: the server runs as one process.
  */
 import { CALLER_LIMIT_REASON, MAX_CALLER_REQUESTS, apiRoutes } from '@analyzr/contracts';
 import type { MiddlewareHandler } from 'hono';
