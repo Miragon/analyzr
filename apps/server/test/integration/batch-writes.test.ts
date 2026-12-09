@@ -4,7 +4,8 @@
  * `assertions.insertMany` across chunk boundaries (3,500 rows, statements of
  * up to 1,000), each row as the one-row statement wrote it; `updateMany`
  * with patches of different fields in one call (one statement per group of
- * fields), and its refusals: an id twice, an id that is no relation of the
+ * fields), each row's version and `updated_at` moved as the one-row update
+ * moves them, and its refusals: an id twice, an id that is no relation of the
  * project, in a later chunk too, roll the whole transaction back. The same
  * for the rule tier's placements (review of 2026-12-08, „Batchen, Grenze
  * bleibt“): `placements.insertMany`, `placements.updateMany` and
@@ -94,6 +95,24 @@ const event = (i: number, subjectRef: string): EventInput => ({
 
 async function rows<T extends Record<string, unknown>>(query: ReturnType<typeof sql>) {
   return (await database.db.execute<T>(query)).rows;
+}
+
+/** The latest `updated_at` of a table's rows of the project, to microseconds. */
+async function lastUpdate(table: 'relation' | 'placement'): Promise<string> {
+  const [row] = await rows<{ at: string }>(
+    sql`SELECT max(updated_at)::text AS at FROM ${sql.raw(table)} WHERE project_id = ${projectId}`,
+  );
+  if (!row) throw new Error(`no ${table}`);
+  return row.at;
+}
+
+/** How many of a table's rows of the project were not updated after `at`. */
+async function notUpdatedSince(table: 'relation' | 'placement', at: string): Promise<number> {
+  const [row] = await rows<{ n: number }>(
+    sql`SELECT count(*)::int AS n FROM ${sql.raw(table)}
+        WHERE project_id = ${projectId} AND updated_at <= ${at}::timestamptz`,
+  );
+  return row?.n ?? -1;
 }
 
 describe('multi-row writes across chunk boundaries (3,500 rows)', () => {
@@ -199,7 +218,10 @@ describe('multi-row writes across chunk boundaries (3,500 rows)', () => {
     for (const group of [0, 1, 2]) {
       expect(patches.filter((_, i) => i % 3 === group).length).toBeGreaterThan(1000);
     }
+    const insertedAt = await lastUpdate('relation');
     await write((tx) => tx.relations.updateMany(projectId, patches));
+    // Every row's updated_at moved, as relations.update moves it.
+    expect(await notUpdatedSince('relation', insertedAt)).toBe(0);
     const byId = new Map((await write((tx) => tx.relations.all(projectId))).map((r) => [r.id, r]));
     own.forEach((r, i) => {
       const stored = byId.get(r.id);
@@ -370,7 +392,10 @@ describe('the rule tier’s placements in multi-row writes (3,500 rows)', () => 
           }
         : { id, patch: { status: 'accepted', tier: undefined } },
     );
+    const insertedAt = await lastUpdate('placement');
     await write((tx) => tx.placements.updateMany(projectId, patches));
+    // Every row's updated_at moved, as placements.update moves it.
+    expect(await notUpdatedSince('placement', insertedAt)).toBe(0);
     const byId = new Map(
       (await write((tx) => tx.placements.forChain(projectId, chainId))).map((p) => [p.id, p]),
     );

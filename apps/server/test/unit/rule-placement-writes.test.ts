@@ -8,8 +8,10 @@
  * proposals a human decision suppresses, a rejection reopened, withdrawals
  * of a renamed step's placements (an accepted one turns `changed`, with its
  * `placement.endpoint_changed`), a process gone and back (obsolete, then
- * proposed again with its `endpoint_changed`), links, and a chain save that
- * names the saving human. Compared after every run: the events in seq order
+ * proposed again with its `endpoint_changed`), links, a chain save that
+ * names the saving human in the `endpoint_changed` of a proposal and of a
+ * withdrawal, and a withdrawal that changes no derived state but moves the
+ * placement's version. Compared after every run: the events in seq order
  * with their payloads, every placement with its state and version, every
  * assertion with its seq, ids replaced by their natural keys and seqs.
  *
@@ -290,6 +292,35 @@ describe('the rule tier’s placements in multi-row writes', () => {
     // fingerprints, the rejection made on the process's old fingerprint is reopened.
     expect(await both(changed)).toEqual({ proposed: 1, withdrawn: 0 });
     expect(batched.placements.size).toBe(5);
+
+    // A human accepts the placements of s3 (by name) and s4 (by link); then a chain save
+    // renames s3 (its fingerprint too) and drops s4's link (its fingerprint kept): the rule
+    // tier withdraws both proposals. s3's end turns `changed`, and its endpoint_changed
+    // names the saving human, as for a proposal; s4 keeps its derived state, and its
+    // version moves.
+    await decideBoth(changed, 's3', 'c/versand#P', 'accept');
+    await decideBoth(changed, 's4', 'd/lager#P', 'accept');
+    const linked = batched.placement('s4', 'd/lager#P');
+    const saved: MemoryHead = {
+      steps: [steps[0]!, steps[1]!, ['s3', 'Auslieferung'], ['s4', 'Verpacken']],
+      processes,
+      fingerprints: new Map([...(changed.fingerprints ?? []), ['s3', 'fp-s3-neu']]),
+    };
+    const beforeSave = batched.events.length;
+    expect(
+      await both(saved, { endpointCause: { principalId: HUMAN, clientId: 'analyzr-web' } }),
+    ).toEqual({ proposed: 0, withdrawn: 2 });
+    expect(
+      batched.events
+        .slice(beforeSave)
+        .filter((e) => e.type === 'placement.endpoint_changed')
+        .map((e) => [e.payload['elementId'], e.principalId, e.clientId]),
+    ).toEqual([['s3', HUMAN, 'analyzr-web']]);
+    const { version, ...state } = batched.placement('s4', 'd/lager#P');
+    const { version: versionBefore, ...stateBefore } = linked;
+    expect(state).toEqual(stateBefore);
+    expect(state.status).toBe('accepted');
+    expect(version).toBe(versionBefore + 1);
     expect([...batched.placements.values()].every((p) => p.valueChainId === CHAIN)).toBe(true);
   });
 });
