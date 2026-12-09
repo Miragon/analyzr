@@ -527,13 +527,14 @@ function budgetSpent(budget: ParseBudget | undefined): ParseLimitExceeded {
 /**
  * The limits of a candidate pass (owner decision 36, „Budget + Worker“),
  * calibrated in DEVELOPMENT.md "Bounded candidate scoring": the costliest
- * landscape within the import limits, five files of 50,000 endpoints, took
- * about a minute of CPU time and 1.3 GB.
+ * landscape one import holds, five files of 50,000 endpoints, took 27 s of
+ * the worker's CPU time over HTTP (28 s and 1.4 GB in process, on a loaded
+ * machine); one such file 16 to 18 s.
  */
 export const CANDIDATE_LIMITS = Object.freeze({
   /** One worker: a pass may take gigabytes, and the cache shares one per landscape version. */
   size: 1,
-  /** Twice the costliest landscape within the import limits. */
+  /** About four times the costliest landscape one import holds. */
   taskCpuMs: 120_000,
   /** 3 times its CPU time, for a thread that hardly gets the CPU. */
   taskWallMs: 360_000,
