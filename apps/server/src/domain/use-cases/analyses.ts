@@ -598,8 +598,12 @@ export function analysisUseCases(deps: UseCaseDeps) {
      * The candidate passes of the projects whose relations tasks it will
      * take (`upcoming`) are computed before the transaction, and only
      * theirs; a project whose pass is not at hand in it keeps its relations
-     * tasks queued, and a claim with room left names it in `deferred`
-     * (blind review 12).
+     * tasks queued (blind review 12). Where that left the claim with room,
+     * the passes of those projects (as many as it has room for) are
+     * computed after the transaction and the claim runs once more for the
+     * room left (the owner's „Server wartet, versucht neu“, blind review
+     * 14), all within the request's wait for passes; only a project whose
+     * pass is still missing then is named in `deferred`.
      *
      * @throws {DomainError} `insufficient-scope`, `forbidden`, `not-found`
      */
@@ -621,15 +625,12 @@ export function analysisUseCases(deps: UseCaseDeps) {
       // yet may take minutes in its worker. Only those projects', at once, each waiting in the
       // passes' bounded queue.
       const warmed = new Map<string, CandidatePassOutcome>();
-      if (body.kinds.includes('relations')) {
+      /** Computes the head passes of the projects whose relations tasks a claim of `slots` takes. */
+      const warm = async (only: readonly ProjectId[] | null, slots: number): Promise<void> => {
         const upcoming = await deps.store.read(async (tx) => {
           const projects = await eligibleProjects(tx, actor, body.projectId);
-          return tx.tasks.upcoming(
-            query(
-              projects.map((p) => p.id),
-              body.max,
-            ),
-          );
+          const ids = projects.map((p) => p.id).filter((id) => only === null || only.includes(id));
+          return tx.tasks.upcoming(query(ids, slots));
         });
         const projectIds = new Set(
           upcoming.filter((t) => t.kind === 'relations').map((t) => t.projectId),
@@ -639,146 +640,187 @@ export function analysisUseCases(deps: UseCaseDeps) {
         )) {
           warmed.set(version, outcome);
         }
+      };
+      if (body.kinds.includes('relations')) await warm(null, body.max);
+      const first = await claimOnce(body.max);
+      if ('failure' in first) throw first.failure;
+      const room = body.max - first.items.length;
+      if (room === 0 || first.deferred.length === 0) return answer(first.items, []);
+      // „Server wartet, versucht neu“ (blind review 14): a project whose pass was not at hand
+      // (the claims before took the tasks the warm-up foresaw, or its head moved) gets its pass
+      // now, outside any transaction, for as many tasks as the claim has room for, and the claim
+      // runs once more for that room. Agents whose procedure stops at an empty claim get a task.
+      await warm(
+        first.deferred.map((d) => d.projectId),
+        room,
+      );
+      const second = await claimOnce(room);
+      // The first claim's tasks are the caller's already: a failing second one does not lose them.
+      if ('failure' in second) {
+        if (first.items.length === 0) throw second.failure;
+        return answer(first.items, first.deferred);
       }
-      const outcome = await deps.store.write(async (tx) => {
-        const projects = await eligibleProjects(tx, actor, body.projectId);
-        if (projects.length === 0) return { items: [] };
-        // Writers lock the project first (ingest does too): no lock-order deadlocks.
-        const ordered = [...projects].sort((a, b) => (a.id < b.id ? -1 : 1));
-        for (const p of ordered) await tx.projects.lockForWrite(p.id);
-        const ids = ordered.map((p) => p.id);
+      return answer([...first.items, ...second.items], second.deferred);
 
-        await failExpiredTasks(tx, actor, ids, now);
+      /** `deferred` only where the claim has room left for the tasks that stayed queued. */
+      function answer(
+        items: ClaimResult['items'],
+        deferred: NonNullable<ClaimResult['deferred']>,
+      ): ClaimResult {
+        return items.length < body.max && deferred.length > 0 ? { items, deferred } : { items };
+      }
 
-        // Per project with relations tasks this claim could take (its own filter: a model narrows
-        // them, blind review 14), its head's pass at hand: computed above or kept. Where it is not
-        // (or the server was too busy for it), its relations tasks stay queued, so no claim hands
-        // one out without its candidates; `too-complex` is final, and the claim says so in its
-        // input.
-        const passes = new Map<ProjectId, CandidatePassOutcome>();
-        const deferred: NonNullable<ClaimResult['deferred']> = [];
-        if (body.kinds.includes('relations')) {
-          const counts = await tx.tasks.countClaimableFor({
-            ...query(ids, body.max),
-            kinds: ['relations'],
-          });
-          for (const p of ordered) {
-            const tasks = counts.get(p.id) ?? 0;
-            if (tasks === 0) continue;
-            const version = headLandscapeVersion(await tx.revisions.headHashes(p.id));
-            const pass = warmed.get(version) ?? deps.analysis.cachedCandidatePass(version);
-            if (pass === undefined || (!pass.ok && pass.reason === 'server-busy')) {
-              deferred.push({ projectId: p.id, projectKey: p.key, tasks, reason: 'server-busy' });
-            } else {
-              passes.set(p.id, pass);
+      /**
+       * One claim transaction of up to `max` tasks: the passes at hand are those `warmed` or
+       * kept; a project whose pass is not keeps its relations tasks queued and is `deferred`.
+       */
+      async function claimOnce(
+        max: number,
+      ): Promise<
+        | { items: ClaimResult['items']; deferred: NonNullable<ClaimResult['deferred']> }
+        | { failure: unknown }
+      > {
+        return deps.store.write(async (tx) => {
+          const projects = await eligibleProjects(tx, actor, body.projectId);
+          if (projects.length === 0) return { items: [], deferred: [] };
+          // Writers lock the project first (ingest does too): no lock-order deadlocks.
+          const ordered = [...projects].sort((a, b) => (a.id < b.id ? -1 : 1));
+          for (const p of ordered) await tx.projects.lockForWrite(p.id);
+          const ids = ordered.map((p) => p.id);
+
+          await failExpiredTasks(tx, actor, ids, now);
+
+          // Per project with relations tasks this claim could take (its own filter: a model narrows
+          // them, blind review 14), its head's pass at hand: computed above or kept. Where it is not
+          // (or the server was too busy for it), its relations tasks stay queued, so no claim hands
+          // one out without its candidates; `too-complex` is final, and the claim says so in its
+          // input.
+          const passes = new Map<ProjectId, CandidatePassOutcome>();
+          const deferred: NonNullable<ClaimResult['deferred']> = [];
+          if (body.kinds.includes('relations')) {
+            const counts = await tx.tasks.countClaimableFor({
+              ...query(ids, max),
+              kinds: ['relations'],
+            });
+            for (const p of ordered) {
+              const tasks = counts.get(p.id) ?? 0;
+              if (tasks === 0) continue;
+              const version = headLandscapeVersion(await tx.revisions.headHashes(p.id));
+              const pass = warmed.get(version) ?? deps.analysis.cachedCandidatePass(version);
+              if (pass === undefined || (!pass.ok && pass.reason === 'server-busy')) {
+                deferred.push({ projectId: p.id, projectKey: p.key, tasks, reason: 'server-busy' });
+              } else {
+                passes.set(p.id, pass);
+              }
             }
           }
-        }
-        const skipRelationsIn = deferred.map((d) => d.projectId);
+          const skipRelationsIn = deferred.map((d) => d.projectId);
 
-        const all: Claimed[] = [];
-        const items: ClaimResult['items'] = [];
-        let slots = body.max;
-        try {
-          // Each round claims, then renders; only a cancelled placement task frees a slot for
-          // another round, and a cancelled chain task leaves no open task behind.
-          for (let round = 0; round < CLAIM_ROUNDS && slots > 0; round++) {
-            const tasks = await tx.tasks.claim({ ...query(ids, slots), skipRelationsIn });
-            if (tasks.length === 0) break;
-            const batch: Claimed[] = [];
-            for (const task of tasks) {
-              const token = newLeaseToken();
-              await tx.tasks.setLeaseHash(
-                task.projectId,
-                task.id,
-                leaseTokenHash(task.id, actor.principalId, token),
-              );
+          const all: Claimed[] = [];
+          const items: ClaimResult['items'] = [];
+          let slots = max;
+          try {
+            // Each round claims, then renders; only a cancelled placement task frees a slot for
+            // another round, and a cancelled chain task leaves no open task behind.
+            for (let round = 0; round < CLAIM_ROUNDS && slots > 0; round++) {
+              const tasks = await tx.tasks.claim({ ...query(ids, slots), skipRelationsIn });
+              if (tasks.length === 0) break;
+              const batch: Claimed[] = [];
+              for (const task of tasks) {
+                const token = newLeaseToken();
+                await tx.tasks.setLeaseHash(
+                  task.projectId,
+                  task.id,
+                  leaseTokenHash(task.id, actor.principalId, token),
+                );
+                const subject = taskSubject(task);
+                const claimedSeq = await tx.events.append(task.projectId, {
+                  type: 'analysis.claimed',
+                  principalId: actor.principalId,
+                  clientId: actor.clientId,
+                  subjectRef: subject.subjectRef,
+                  payload: {
+                    ...subject.payload,
+                    ...(task.subjectKind === 'model' ? { revisionId: task.revisionId } : {}),
+                    attempt: task.attempts,
+                    leaseUntil: leaseUntil.toISOString(),
+                  },
+                });
+                await tx.tasks.setClaimedSeq(task.projectId, task.id, claimedSeq);
+                const project = projects.find((p) => p.id === task.projectId);
+                if (!project)
+                  throw new Error(`claimed a task of an unexpected project ${task.projectId}`);
+                batch.push({ task: { ...task, claimedSeq }, token, project });
+              }
+              all.push(...batch);
+              const rendered = new Map<string, ClaimResult['items'][number]>();
+              const relations = batch.filter(isModelTask);
+              if (relations.length > 0) {
+                for (const item of await renderClaims(
+                  tx,
+                  deps,
+                  actor,
+                  relations,
+                  passes,
+                  now,
+                  leaseUntil,
+                )) {
+                  rendered.set(item.taskId, item);
+                }
+              }
+              let cancelled = 0;
+              for (const c of batch.filter(isChainTask)) {
+                const item = await renderPlacementClaim(
+                  tx,
+                  deps.expectedPlacementProcedure(),
+                  actor,
+                  c,
+                  leaseUntil,
+                );
+                if (item) {
+                  rendered.set(item.taskId, item);
+                  continue;
+                }
+                await cancelPlacementTask(
+                  tx,
+                  actor,
+                  {
+                    id: c.task.valueChainId,
+                    key: c.task.valueChainKey,
+                    projectId: c.task.projectId,
+                  },
+                  c.task,
+                  'nothing left to judge',
+                );
+                all.splice(all.indexOf(c), 1);
+                cancelled++;
+              }
+              // In claim order.
+              for (const c of batch) {
+                const item = rendered.get(c.task.id);
+                if (item) items.push(item);
+              }
+              slots -= batch.length - cancelled;
+              if (cancelled === 0) break;
+            }
+            return { items, deferred };
+          } catch (failure) {
+            // The caller never sees the lease tokens: hand the tasks back at once.
+            for (const { task } of all) {
+              await tx.tasks.release(task.projectId, task.id, 'the claim input could not be built');
               const subject = taskSubject(task);
-              const claimedSeq = await tx.events.append(task.projectId, {
-                type: 'analysis.claimed',
+              await tx.events.append(task.projectId, {
+                type: 'analysis.released',
                 principalId: actor.principalId,
                 clientId: actor.clientId,
                 subjectRef: subject.subjectRef,
-                payload: {
-                  ...subject.payload,
-                  ...(task.subjectKind === 'model' ? { revisionId: task.revisionId } : {}),
-                  attempt: task.attempts,
-                  leaseUntil: leaseUntil.toISOString(),
-                },
+                payload: { ...subject.payload, reason: 'the claim input could not be built' },
               });
-              await tx.tasks.setClaimedSeq(task.projectId, task.id, claimedSeq);
-              const project = projects.find((p) => p.id === task.projectId);
-              if (!project)
-                throw new Error(`claimed a task of an unexpected project ${task.projectId}`);
-              batch.push({ task: { ...task, claimedSeq }, token, project });
             }
-            all.push(...batch);
-            const rendered = new Map<string, ClaimResult['items'][number]>();
-            const relations = batch.filter(isModelTask);
-            if (relations.length > 0) {
-              for (const item of await renderClaims(
-                tx,
-                deps,
-                actor,
-                relations,
-                passes,
-                now,
-                leaseUntil,
-              )) {
-                rendered.set(item.taskId, item);
-              }
-            }
-            let cancelled = 0;
-            for (const c of batch.filter(isChainTask)) {
-              const item = await renderPlacementClaim(
-                tx,
-                deps.expectedPlacementProcedure(),
-                actor,
-                c,
-                leaseUntil,
-              );
-              if (item) {
-                rendered.set(item.taskId, item);
-                continue;
-              }
-              await cancelPlacementTask(
-                tx,
-                actor,
-                { id: c.task.valueChainId, key: c.task.valueChainKey, projectId: c.task.projectId },
-                c.task,
-                'nothing left to judge',
-              );
-              all.splice(all.indexOf(c), 1);
-              cancelled++;
-            }
-            // In claim order.
-            for (const c of batch) {
-              const item = rendered.get(c.task.id);
-              if (item) items.push(item);
-            }
-            slots -= batch.length - cancelled;
-            if (cancelled === 0) break;
+            return { failure };
           }
-          // Only where the claim has room left for the tasks that stayed queued.
-          return items.length < body.max && deferred.length > 0 ? { items, deferred } : { items };
-        } catch (failure) {
-          // The caller never sees the lease tokens: hand the tasks back at once.
-          for (const { task } of all) {
-            await tx.tasks.release(task.projectId, task.id, 'the claim input could not be built');
-            const subject = taskSubject(task);
-            await tx.events.append(task.projectId, {
-              type: 'analysis.released',
-              principalId: actor.principalId,
-              clientId: actor.clientId,
-              subjectRef: subject.subjectRef,
-              payload: { ...subject.payload, reason: 'the claim input could not be built' },
-            });
-          }
-          return { failure };
-        }
-      });
-      if ('failure' in outcome) throw outcome.failure;
-      return outcome;
+        });
+      }
     },
 
     /**

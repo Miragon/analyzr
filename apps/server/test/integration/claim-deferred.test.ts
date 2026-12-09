@@ -2,7 +2,10 @@
  * A claim and the projects whose candidates are not at hand (blind review
  * 14): it names a project in `deferred` only for tasks it could take (a
  * model narrows them), so a claim for a model with nothing to do is told so
- * rather than to come back for ever.
+ * rather than to come back for ever; and where its warm-up foresaw tasks
+ * that other claims took first, it computes the passes of the projects it
+ * deferred and claims once more (the owner's „Server wartet, versucht
+ * neu“), so agents whose procedure stops at an empty claim get a task.
  */
 import type { ClaimResult } from '@analyzr/contracts';
 import { candidatePass } from '@analyzr/relations';
@@ -89,5 +92,64 @@ describe('a claim narrowed to a model (blind review 14)', () => {
     const [item] = (await claim({ projectId: 'p', modelKey: 'b/receiver' })).items;
     expect(item?.kind === 'relations' && item.modelKey).toBe('b/receiver');
     expect(computed).toBe(before + 1);
+  });
+});
+
+describe('claims racing for the tasks their warm-up foresaw (blind review 14)', () => {
+  let database: TestDatabase;
+  let t: TestApp;
+  /** Head pass requests per landscape (by its models), and the gate the first pass waits at. */
+  const asked: string[] = [];
+  let open = () => {};
+  beforeAll(async () => {
+    database = await createTestDatabase();
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const passes = new CandidatePasses(async (facts) => {
+      await gate;
+      return { ok: true, pass: new DecodedPass(encodePass(candidatePass(facts))) };
+    });
+    const analysis: AnalysisPort = {
+      ...fakeAnalysis(),
+      candidatePass: (request) => {
+        asked.push(request.version ?? '');
+        return passes.get(request);
+      },
+      cachedCandidatePass: (version) => passes.peek(version),
+    };
+    t = startTestApp(database, { analysis });
+    for (const [key, word] of [
+      ['first', 'Auftrag'],
+      ['second', 'Rechnung'],
+    ] as const) {
+      await t.createProject(key);
+      expect((await t.putModel(key, 'a/sender', fakeBpmn(side('msg_throw', word)))).status).toBe(
+        201,
+      );
+      expect((await t.putModel(key, 'b/receiver', fakeBpmn(side('msg_catch', word)))).status).toBe(
+        201,
+      );
+    }
+  }, 120_000);
+  afterAll(() => database.drop());
+
+  it('gives each of three agents claiming one task at once a task', async () => {
+    const one = async (): Promise<ClaimResult> => {
+      const res = await t.asOwner('/api/v1/analyses/claim', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ max: 1, kinds: ['relations'] }),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as ClaimResult;
+    };
+    const pending = [one(), one(), one()];
+    // Each claim's warm-up foresees the oldest task, `first`'s, and asks for its pass; only then
+    // the pass is computed, so the third claim finds `first`'s two tasks taken.
+    await expect.poll(() => asked.length).toBe(3);
+    expect(new Set(asked).size).toBe(1);
+    open();
+    const results = (await Promise.all(pending)).map(shown);
+    expect(results.map((r) => r.deferred)).toEqual([undefined, undefined, undefined]);
+    expect(results.flatMap((r) => r.items).sort()).toEqual(['a/sender', 'a/sender', 'b/receiver']);
   });
 });

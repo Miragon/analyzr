@@ -150,24 +150,18 @@ describe('candidate passes outside transactions (blind review 12)', () => {
     g.release();
     const res = await pending;
     expect(res.status).toBe(200);
-    // The head moved meanwhile: its tasks wait for the new head's pass, and the claim says so.
-    const body = (await res.json()) as ClaimResult;
-    expect(body).toEqual({
-      items: [],
-      deferred: [
-        {
-          projectId: expect.any(String) as unknown,
-          projectKey: 'reads',
-          tasks: expect.any(Number) as unknown,
-          reason: 'server-busy',
-        },
-      ],
-    });
-    // The next claim computes the new head's pass first and takes the task.
-    g.release();
-    const [item] = await claim(g.owner, { projectId: 'reads', max: 1 });
-    expect(item?.input.candidates.length).toBeGreaterThan(0);
-    expect(g.computes.map((c) => c.openTransactions)).toEqual([0, 0]);
+    // The head moved meanwhile, so its tasks stayed queued in the claim's transaction; the claim
+    // then computed the new head's pass, again outside any transaction, and took the task in its
+    // second try (the owner's „Server wartet, versucht neu“, blind review 14).
+    const { items, deferred } = (await res.json()) as ClaimResult;
+    expect(deferred).toBeUndefined();
+    expect(items).toHaveLength(1);
+    const [item] = items;
+    expect(item?.kind === 'relations' && item.input.candidates.length).toBeGreaterThan(0);
+    expect(g.computes).toEqual([
+      { models: ['a/sender', 'b/receiver'], openTransactions: 0 },
+      { models: ['a/sender', 'b/receiver', 'c/other'], openTransactions: 0 },
+    ]);
   });
   it('computes no pass in an amendment’s transaction: its dry run and its write finish the cost after it', async () => {
     const put = await g.t.putModel('reads', 'd/amend', fakeBpmn(side('msg_catch', 'Rest')));
