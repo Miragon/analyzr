@@ -38,6 +38,7 @@ import {
   personalDataWarnings,
 } from '../src/personal-data.ts';
 
+import { expectLinearTime, within } from './linear-time.ts';
 import { quadraticPersonalDataWarnings } from './personal-data-quadratic.ts';
 
 /** The kinds and matched texts the check finds in `text`. */
@@ -121,9 +122,8 @@ describe('the personal-data check', () => {
 
   it('stays fast on long texts', () => {
     const text = `${'0 1 2 3 4 5 6 7 8 9 '.repeat(100)}x ${'a.b-c_d%e+f'.repeat(150)}@`;
-    const started = performance.now();
-    personalDataWarnings(text);
-    expect(performance.now() - started).toBeLessThan(500);
+    // (CPU time, the fastest of up to three tries: test/linear-time.ts)
+    within(500, () => personalDataWarnings(text));
   });
 
   it('finds what the quadratic check found, on every text above', () => {
@@ -170,7 +170,7 @@ describe('the personal-data check', () => {
     expect(compared).toBe(22_621);
     // (where an earlier match may claim a later one's characters)
     expect(withMatches).toBeGreaterThan(1500);
-  });
+  }, 30_000);
 
   it('finds what the quadratic check found, on longer strings drawn at random (seeded)', () => {
     const atoms = [
@@ -191,23 +191,37 @@ describe('the personal-data check', () => {
       if (matches.length > 1) withMatches++;
     }
     expect(withMatches).toBeGreaterThan(500);
-  });
+  }, 30_000);
 
-  // Comparing each match with every one before it took 33 s on a mebibyte of e-mail
-  // addresses, 4 s on one of phone numbers and 6 s on the mixed one (R25, B4); linear, each
-  // takes about 100 ms, and the bound leaves room for a busy machine.
+  // Comparing each match with every one before it took 30 to 70 s on a mebibyte of e-mail
+  // addresses, 4 to 8 s on one of phone numbers and 4 to 35 s on the mixed one (R25, B4), 180 to
+  // 650 times what it takes on 64 KiB; linear, a mebibyte takes 60 to 220 ms and 11 to 42 times
+  // what 64 KiB take. A bound of 500 ms failed under the load of several gates at once (803 ms), so the
+  // pin compares the two sizes (expectLinearTime, growth 16: on 128 KiB the mixed quadratic run
+  // fell out of the processor's cache on a busy host and grew by only 7 to 10), and caps the
+  // mebibyte's CPU time at about ten times its idle time.
   it.each([
-    ['e-mail addresses', 'x@a.de ', 1],
-    ['phone numbers', '+49 30 2312500 ', 1],
-    ['e-mail addresses, phone numbers and IBANs', 'a@b.de 0171 1234567 DE89370400440532013000 ', 3],
-  ])('reads a mebibyte of %s in linear time', (_name, unit, perUnit) => {
-    const units = Math.ceil(2 ** 20 / unit.length);
-    const text = unit.repeat(units);
-    const started = performance.now();
-    const matches = personalDataWarnings(text);
-    expect(performance.now() - started).toBeLessThan(500);
-    expect(matches).toHaveLength(units * perUnit);
-  });
+    ['e-mail addresses', 'x@a.de ', 1, 1000],
+    ['phone numbers', '+49 30 2312500 ', 1, 1000],
+    [
+      'e-mail addresses, phone numbers and IBANs',
+      'a@b.de 0171 1234567 DE89370400440532013000 ',
+      3,
+      1500,
+    ],
+  ])(
+    'reads a mebibyte of %s in linear time',
+    (what, unit, perUnit, capMs) => {
+      const units = (bytes: number) => Math.ceil(bytes / unit.length);
+      const matches = expectLinearTime(
+        (bytes) => unit.repeat(units(bytes)),
+        (text) => personalDataWarnings(text),
+        { n: 2 ** 16, growth: 16, what, capMs },
+      );
+      expect(matches).toHaveLength(units(2 ** 20) * perUnit);
+    },
+    60_000,
+  );
 
   it('says in German what it found, once', () => {
     expect(personalDataHint([])).toBeNull();

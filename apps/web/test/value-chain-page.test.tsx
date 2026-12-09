@@ -314,7 +314,9 @@ describe('value chain page', () => {
         },
       },
     });
-    const empty = await screen.findByTestId('empty-chain');
+    // the file's first render loads the page's lazy chunks, which took longer than the 4 s of
+    // test/setup.ts under the load of several gates at once (the test: 3 s on an idle machine)
+    const empty = await screen.findByTestId('empty-chain', {}, { timeout: 15_000 });
     expect(within(empty).getByTestId('code-block').textContent).toBe(
       'analyzr value-chain push kette.vc.json -p demo',
     );
@@ -336,7 +338,7 @@ describe('value chain page', () => {
     // no POST: nothing stored before the first save, no empty revision 1
     expect(calls.filter((c) => c.method === 'POST' && c.path.includes('value-chains'))).toEqual([]);
     expect(screen.queryByTestId('unsaved')).toBeNull();
-  });
+  }, 30_000);
 
   it('shows the overview: coverage, „Platzierungen prüfen“, „Zu prüfen“, „Ohne Schritt“, the closed tree and @outside (UX6)', async () => {
     const { user } = setup('/projects/demo/value-chain');

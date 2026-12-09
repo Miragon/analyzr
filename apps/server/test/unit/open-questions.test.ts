@@ -200,7 +200,7 @@ describe('nordwind-handel as imported', () => {
     for (const q of items.filter((x) => x.kind === 'black-box-partner')) {
       expect(q.subjectLabel).toMatch(/^Pool in „[^_]+“$/);
     }
-  });
+  }, 15_000);
 
   it('versions items by what they ask about, not by the whole model (S5c-1)', async () => {
     const input = await libraryInput(await corpusFiles('nordwind-handel'));
@@ -239,7 +239,7 @@ describe('nordwind-handel as imported', () => {
       },
     });
     expect(moved.find((q) => q.subject.id === pool.subject.id)?.id).not.toBe(pool.id);
-  });
+  }, 10_000);
 });
 
 describe('the gap signals', () => {

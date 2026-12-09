@@ -142,7 +142,7 @@ describe('step view (drill-down)', () => {
     expect(called.getByTestId('via-relation').getAttribute('href')).toBe(
       '/projects/demo/review/rel_01CALL',
     );
-  });
+  }, 30_000);
 
   it('says so for a step that is not in the head', async () => {
     setup('/projects/demo/value-chain/steps/s-weg');

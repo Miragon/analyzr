@@ -561,7 +561,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
         stderr: matching(message),
       });
     }
-  });
+  }, 90_000);
 
   it('validate: every problem as a line, exit 1 for errors', async () => {
     const folder = await cli('analyzr-spec', ['validate', SPECS]);
@@ -643,7 +643,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
     expect(invalid.code).toBe(1);
     expect(JSON.parse(invalid.stdout)).toMatchObject({ valid: 0, errors: { count: 3 } });
     await expect(readFile(second)).rejects.toThrow();
-  });
+  }, 60_000);
 
   it('render: never below the workspace’s exports/, into the spec’s folder or a checkout', async () => {
     const { ws, specs } = await workspace(['reconstructed']);
@@ -678,7 +678,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
     const fine = path.join(ws, 'reports', 'reklamation.bpmn');
     await mkdir(path.dirname(fine), { recursive: true });
     expect(await cli('analyzr-spec', ['render', spec, fine])).toMatchObject({ code: 0 });
-  });
+  }, 60_000);
 
   it('plan, plan --write and bundle a spec folder, never writing into it', async () => {
     const { ws, specs } = await workspace(['minimal', 'reconstructed']);
@@ -766,7 +766,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
       replacesKnownModel: 0,
     });
     expect((await readdir(specs)).sort()).toEqual(['minimal.spec.yaml', 'reconstructed.spec.yaml']);
-  });
+  }, 60_000);
 
   it('exits 1 for a folder with invalid specs, and for a bundle with a model it could not render', async () => {
     const { ws, specs } = await workspace(['minimal', 'collaboration']);
@@ -944,7 +944,7 @@ describe('analyzr-convert (M6 S3c, from source; drift.test.ts runs the bundle)',
         stderr: matching(message),
       });
     }
-  });
+  }, 60_000);
 
   it('converts the Visio export, and analyzr-spec validates, plans and bundles the specs', async () => {
     const ws = await convertWorkspace();
@@ -1037,7 +1037,7 @@ describe('analyzr-convert (M6 S3c, from source; drift.test.ts runs the bundle)',
       { kind: 'converted', converter: id, llmModel: null, from: [] },
       { kind: 'converted', converter: id, llmModel: null, from: [] },
     ]);
-  });
+  }, 60_000);
 
   it('exits 1 for a refused run and for failed models, and never writes its details into the spec folder', async () => {
     const ws = await convertWorkspace();

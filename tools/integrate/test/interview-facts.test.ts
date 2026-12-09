@@ -45,7 +45,16 @@ import {
   questionsFixture,
   writeScan,
 } from './interview-support.ts';
-import { fastest, negativeSquared, REPO_ROOT, smallCapitals, tempDir, within } from './support.ts';
+import {
+  fastest,
+  negativeSquared,
+  PACKAGE_ROOT,
+  REPO_ROOT,
+  smallCapitals,
+  tempDir,
+  timedNode,
+  within,
+} from './support.ts';
 import { secretsIn, transcriptPrep } from './transcript-support.ts';
 
 /**
@@ -628,7 +637,7 @@ describe('the checks against the workspace', () => {
     });
     expect(codes(r.out)).toEqual(['processes[0].handovers[1].cites[0] omitted-segment']);
     nothingWritten(r.w);
-  });
+  }, 60_000);
 
   it('takes facts of two interviews, each source listed', async () => {
     const r = await check((t) =>
@@ -824,7 +833,7 @@ describe('the review of S6 step 4', () => {
     expect(codes(r.out)).toEqual(['processes[0].open[0].text excerpt']);
     expect(r.out.errors[0]?.message).toContain(`${id}#${segment?.id ?? ''}`);
     nothingWritten(w);
-  });
+  }, 60_000);
 
   it('refuses the facts once a name is listed after their scan: the next scan or prep deletes the record (SEC-1)', async () => {
     const named = swap(
@@ -872,7 +881,7 @@ describe('the review of S6 step 4', () => {
       expect(r.out.errors[0]?.message).toContain('the role file');
       nothingWritten(w);
     }
-  });
+  }, 60_000);
 
   it('removes the answer sheet of an earlier run whose answers the facts no longer hold, only with --replace (SPEC-3)', async () => {
     const w = await factsWorkspace({ transcripts: false });
@@ -963,11 +972,16 @@ describe('the review of S6 step 4', () => {
       path.join(w.guides, `${FACTS_GUIDE}.guide.json`),
       `${JSON.stringify(spaced, null, 2)}\n`,
     );
-    const started = performance.now();
-    const r = await runFacts(w.ws, file);
-    expect(codes(r.out)).toEqual(['guide guide-invalid']);
-    expect(performance.now() - started).toBeLessThan(5000);
-  });
+    // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode; a run
+    // killed after 20 s reports its wall time)
+    const r = await timedNode([INTERVIEW_ENTRY, 'facts', file, '--workspace', w.ws], {
+      cwd: PACKAGE_ROOT,
+      env: { PATH: process.env['PATH'] ?? '' },
+      kill: 20_000,
+    });
+    expect(r.ms).toBeLessThan(5000);
+    expect(codes(JSON.parse(r.stdout) as FactsOut)).toEqual(['guide guide-invalid']);
+  }, 60_000);
 });
 
 describe('round 2 of the review of S6 step 4', () => {
@@ -1018,7 +1032,7 @@ describe('round 2 of the review of S6 step 4', () => {
     // never a pointer to the other conversation
     expect(r.stdout).not.toContain('src-2026-10-29-01');
     nothingWritten(w);
-  });
+  }, 60_000);
 });
 
 describe('round 3 of the review of S6 step 4', () => {
@@ -1112,7 +1126,7 @@ describe('round 3 of the review of S6 step 4', () => {
     expect(
       (await openPoint(x, paragraphs, 'Ware an der Rampe und trägt die Liste.', 'T2')).out,
     ).toMatchObject({ written: true });
-  });
+  }, 90_000);
 
   it('refuses a run the sheet writes in a row: a step’s role and text, a handover, list items (SHEET-JOIN)', async () => {
     const w = await factsWorkspace({ transcripts: false });
@@ -1251,7 +1265,7 @@ describe('round 3 of the review of S6 step 4', () => {
       nothingWritten(w);
       expect(secretsIn(again.stdout + again.stderr + r.stdout)).toEqual([]);
     }
-  });
+  }, 60_000);
 });
 
 describe('round 4 of the review of S6 step 4', () => {
@@ -1423,7 +1437,7 @@ describe('round 5 of the review of S6 step 4', () => {
     expect(codes(golden.out)).toEqual(['processes[1].steps[1].text excerpt']);
     expect(golden.out.errors[0]?.message).toContain(`${SOURCE}#T12`);
     nothingWritten(golden.w);
-  });
+  }, 120_000);
 
   it('refuses a fullwidth copy of a segment, and contact data and a mask token in fullwidth forms, as `character` (NFKC, round 7)', async () => {
     const fullwidth = (text: string): string =>
@@ -1456,14 +1470,25 @@ describe('round 5 of the review of S6 step 4', () => {
 
   it('reads a long text of marks in linear time and refuses it as too long (P3)', async () => {
     // a text far over its limit is refused before NFC, which sorts a long run of marks in
-    // quadratic time (alone about a second for the whole run; the old code took minutes)
+    // quadratic time (NFC alone takes about a minute on this run; the check about 0.3 s)
     const marks = `a${'\u0301\u0316'.repeat(200_000)}`;
-    const begun = performance.now();
-    const r = await check(
-      swap('text: Zählt zu zweit, eine Person zählt und eine notiert.', `text: ${marks}`),
+    const w = await factsWorkspace({ transcripts: false });
+    const edit = swap(
+      'text: Zählt zu zweit, eine Person zählt und eine notiert.',
+      `text: ${marks}`,
     );
-    expect(codes(r.out)).toEqual(['processes[1].steps[1].text facts-too-long']);
-    expect(performance.now() - begun).toBeLessThan(20_000);
+    const file = await placeFacts(w.ws, GOLDEN, { text: edit(await goldenText(GOLDEN)) });
+    // (the script's CPU time, not the wall clock a loaded machine stretches: timedNode; a run
+    // killed after 20 s reports its wall time)
+    const r = await timedNode([INTERVIEW_ENTRY, 'facts', file, '--workspace', w.ws], {
+      cwd: PACKAGE_ROOT,
+      env: { PATH: process.env['PATH'] ?? '' },
+      kill: 20_000,
+    });
+    expect(r.ms).toBeLessThan(5000);
+    expect(codes(JSON.parse(r.stdout) as FactsOut)).toEqual([
+      'processes[1].steps[1].text facts-too-long',
+    ]);
   }, 60_000);
 });
 
@@ -1506,7 +1531,7 @@ describe('round 6 of the review of S6 step 4', () => {
       expect(codes(r.out), text).toEqual(['processes[1].steps[1].text character']);
       nothingWritten(r.w);
     }
-  });
+  }, 60_000);
 
   it('refuses a mebibyte answer of marks as too long in linear time (ANSWER-NFC, P3)', async () => {
     const golden = await goldenText();
@@ -1694,7 +1719,7 @@ describe('round 8 of the review of S6 step 4', () => {
       expect(codes(r.out), text).toEqual(['processes[1].steps[1].text contact-data']);
       nothingWritten(r.w);
     }
-  });
+  }, 60_000);
 
   it('checks the project’s name the sheet writes as a text of the facts (R7-PROJECT-NAME)', async () => {
     for (const [name, code] of [
@@ -1847,7 +1872,7 @@ describe('round 8 of the review of S6 step 4', () => {
       clean: false,
       findings: [{ file: 'analyzr-workspace.json', code: 'name' }],
     });
-  });
+  }, 60_000);
 
   it('checks the facts file’s name for contact data and excerpts (R7-UNCHECKED-ARGS)', async () => {
     for (const [name, code] of [

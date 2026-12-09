@@ -1189,6 +1189,23 @@ and code are in English.
     `close()`'s comment, the 412 text, the preview's after-text and the CLI command without
     `-p <project>` in the contracts and DEVELOPMENT.md said too much or too little.
     Limits, calibration and what stays open: DEVELOPMENT.md "Facts".
+37. **Timing tests that hold on a loaded machine** (2026-12-08; „Eigener kleiner PR“; 34 merged in
+    PR #40, 35 and 36 on their branches): the gates of several agents at once put a load of 10 to 40 on the dev VM's
+    12 cores, and tests that bounded the wall clock failed there while the code was linear (the
+    personal-data pin at 803 ms of its 500 ms, the WebVTT pins by 1.2 s, tests past their
+    timeouts). The owner chose a small pull request of its own, tests and docs only. Delivered on
+    `dominikhorn93/load-proof-tests` (DEVELOPMENT.md, Tests, "Timing assertions survive a loaded
+    machine"). **Taken by the implementing agent (the owner may overrule):** (a) a bound on work
+    reads CPU time (the thread's where the work is synchronous, else the smaller of the wall time
+    and the process's), the fastest of up to three tries; the dev VM's kernel counts the time the
+    hypervisor steals as the process's own, so the margins carry the pins, not the clock; (b) a
+    pin on a quadratic regression compares two input sizes where its run takes tens of
+    milliseconds (the personal-data check, the auto-accept replay), with a cap of about ten times
+    the idle CPU time; (c) a bound on the wall clock stays for a wait and where it is at least a
+    hundred times the idle time (the ReDoS pins of the CLI, the client and the web, the billion
+    laughs); (d) a value chain at the limits gets no time bound: within them even the first,
+    quadratic graph rules take about 100 ms; (e) explicit timeouts for tests that came near theirs
+    under load, and at least six times the largest budget for a timed test.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -3240,6 +3257,15 @@ the owner. Two gaps stay open, each for a PR of its own, then later work:
 3. **Later**: the main thread's cost after a parse, unbounded so far: `factsHash`, `insertMany`
    and the recompute of a large model's facts, and the size of the facts a worker returns (bounded
    only by the element limit, copied to the main thread whole).
+
+### Load-proof timing tests (owner decision 37)
+
+From `dominikhorn93/load-proof-tests`, merged after PR #40 by the owner's decision of 2026-12-09
+(„Ja, nach #40“; §4 decision 37; DEVELOPMENT.md, Tests, "Timing assertions survive a loaded
+machine"). It touches no production code; HANDOFF's decision list, §7 and DEVELOPMENT.md are the
+places another branch's merge may meet it, merged by hand. Open: a busy host's steal time counts in
+the CPU time on the dev VM, so a pin's margin, not its clock, carries it; the CPU time a pin
+measures on a faster or slower CI runner scales its budget's headroom accordingly.
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 

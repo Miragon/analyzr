@@ -99,7 +99,7 @@ describe('runAgent', () => {
     expect(lines[3]).toMatch(
       /^demo vertrieb\/orders \(ana_\w+, attempt 1\): 4 proposed, 1 with a question, 1 no-links; applied 4/,
     );
-  });
+  }, 10_000);
 
   it('narrows claims to a project and model and stops after maxTasks', async () => {
     const analyzr = fakeAnalyzr({ tasks: 3 });

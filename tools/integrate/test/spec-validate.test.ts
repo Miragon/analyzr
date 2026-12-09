@@ -11,6 +11,7 @@ import { validateSpec } from '../src/spec/validate.ts';
 import { formatSpec, MAX_SPEC_BYTES, parseSpecBytes, parseSpecText } from '../src/spec/yaml.ts';
 
 import { readFixture } from './spec-support.ts';
+import { within } from './support.ts';
 
 type Value = Record<string, unknown>;
 
@@ -423,16 +424,16 @@ describe('errors of both origins', () => {
     expect(lines.at(-1)).toBe(': 49 more errors');
   });
 
-  it('refuses a spec of 20000 processes for its size, without checking each against all', () => {
+  it('refuses a spec of 20000 processes for its size, without checking each against all', async () => {
     const v = hand();
     v['processes'] = Array.from({ length: 20_000 }, (_, i) => ({
       source: `p${i}`,
       nodes: [{ source: `n${i}`, type: 'task' }],
     }));
-    const started = performance.now();
-    expect(check(v).codes).toEqual(['too-many-nodes', 'too-many-parts']);
-    // a pass over every source per process took 80 s here; now it is linear and skipped
-    expect(performance.now() - started).toBeLessThan(5000);
+    // a pass over every source per process took 80 s here; now it is linear and skipped (about
+    // 0.1 s; CPU time, the fastest of up to three tries: within)
+    const { codes } = await within(5000, () => check(v));
+    expect(codes).toEqual(['too-many-nodes', 'too-many-parts']);
   });
 });
 

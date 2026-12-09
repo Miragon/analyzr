@@ -814,7 +814,7 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
       expectedCount: 1,
       items: [{ id: 'rel_01MAN1', version: 1 }],
     });
-  });
+  }, 30_000);
 
   it('link: accepting a live proposal has no „Rückgängig“; the toast leads to the decision', async () => {
     const { router, user } = setup('/projects/demo/open-questions');
@@ -940,7 +940,7 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
     expect(
       posts(calls, `${PROJECT}/value-chains/main/placements/plc_01MAN/decision`)[0]!.body,
     ).toEqual({ verdict: 'reject', reason: 'Rückgängig gemacht', version: 1 });
-  });
+  }, 30_000);
 
   it('place: „Gehört zu keinem Schritt“ in one click, with „Rückgängig“', async () => {
     const { calls, user } = setup('/projects/demo/open-questions');
@@ -1096,7 +1096,7 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
         2,
       ),
     );
-  });
+  }, 30_000);
 
   it('outside: an item marked elsewhere is one line under „Erledigte zeigen“ with the way back only', async () => {
     const list = fixtures().map((q) =>

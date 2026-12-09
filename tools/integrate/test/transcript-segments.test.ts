@@ -228,5 +228,5 @@ describe('a re-run (the CLI)', () => {
       yaml.replace('mask: [Projekt Falke]', 'mask: [Projekt Falke, Rampe]'),
     );
     expect(await transcriptPrep(args)).toMatchObject({ code: 0, json: { rewritten: true } });
-  });
+  }, 60_000);
 });

@@ -165,7 +165,7 @@ for (const suite of SUITES) {
         expect(help.stdout).toMatch(new RegExp(`^  ${cmd}\\b`, 'm'));
       }
       expect(help.stdout).not.toMatch(/^ {2}(seed|mcp)\b/m);
-    });
+    }, 60_000);
 
     // Every path's help is compared in process (core-program.test.ts); here one command per
     // group runs as a process, which is slow on CI (two Node starts each).
@@ -330,7 +330,7 @@ for (const suite of SUITES) {
         expect(r.checkout, args.join(' ')).toEqual(refused);
         expect([...r.servers[0].log, ...r.servers[1].log]).toEqual([]);
       }
-    });
+    }, 60_000);
 
     it('refuses the owner key for another host before any request; an agent token is sent', async () => {
       const remote = await run(PLUGIN_MAIN, [
@@ -404,6 +404,6 @@ for (const suite of SUITES) {
       } finally {
         await new Promise<void>((resolve) => proxy.close(() => resolve()));
       }
-    });
+    }, 60_000);
   });
 }

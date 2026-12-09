@@ -1602,5 +1602,5 @@ describe('migration 0017 on a database with revisions', () => {
       await admin(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
       await rm(before, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });

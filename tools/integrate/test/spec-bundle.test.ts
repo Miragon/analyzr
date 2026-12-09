@@ -356,7 +356,7 @@ describe('writeSpecBundle', () => {
       }),
     ]);
     expect(result.manifest.files).toHaveLength(1);
-  }, 60_000);
+  }, 90_000);
 
   it('matches an inventory to the bundled models by name', async () => {
     const { ws, specs } = await specFolder(['reconstructed']);
@@ -1734,7 +1734,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       await writeFile(path.join(tool, 'analyzr-workspace.json'), '{}\n');
       const planned = await normalize(['plan', tool, '--workspace', w.ws, '--system', 'signavio']);
       expect(planned, planned.stderr).toMatchObject({ code: 0 });
-    }, 60_000);
+    }, 90_000);
 
     it('refuses a workspace inside another and a workspace file the skills do not write (SEC-6b-nested)', async () => {
       const w = await asToldWorkspace();
@@ -2280,7 +2280,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       expect(refused).toMatchObject({ code: 1, stdout: '' });
       expect(refused.stderr).toMatch(/keymap\.json: keys-not-scanned \(/u);
       expect(existsSync(out('c'))).toBe(false);
-    }, 60_000);
+    }, 90_000);
 
     it('reads a converter’s code for excerpts and mask tokens written exactly beside prepared transcripts, its output unchecked (CONVERTER-SKIP)', async () => {
       const w = await asToldWorkspace();
@@ -2409,7 +2409,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       for (const out of ['a', 'c', 'd-excerpt', 'd-contact-data', 'e']) {
         expect(existsSync(path.join(w.ws, 'bundles', out)), out).toBe(false);
       }
-    }, 90_000);
+    }, 120_000);
 
     it('scans a converter’s spec changed after its run, or one its record does not list, as the agent’s', async () => {
       const w = await asToldWorkspace({ transcripts: true });

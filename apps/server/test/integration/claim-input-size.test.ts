@@ -129,7 +129,7 @@ describe('claim input after LLM-sized judgements', () => {
     expect(ClaimInput.parse(largest.input)).toEqual(largest.input);
     expect(judged.length).toBeGreaterThan(20);
     expect(bytes).toBeLessThan(LIMIT_BYTES);
-  }, 120_000);
+  }, 180_000);
 });
 
 describe.each(LANDSCAPES)('claim input of every model of %s', (landscape) => {

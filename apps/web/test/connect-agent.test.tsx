@@ -64,7 +64,7 @@ describe('ConnectAgent', () => {
     expect(
       within(rows[2]!).getByText('Abgelaufen', { selector: '[data-slot=badge]' }),
     ).toBeTruthy();
-  });
+  }, 30_000);
 
   it('creates a token, shows the secret once and puts it into the configurations', async () => {
     const { calls, user } = setup();
@@ -108,7 +108,7 @@ describe('ConnectAgent', () => {
     // the list is refreshed and shows the new token
     const table = await screen.findByRole('table', { name: 'Agent-Tokens' });
     expect(within(table).getByText('Claude Code (Laptop)')).toBeTruthy();
-  });
+  }, 30_000);
 
   it('says how to start the agent as step 3, the placements once there is a chain', () => {
     setup();
@@ -166,7 +166,7 @@ describe('ConnectAgent', () => {
     expect(absolute.mcpServers.analyzr.command).toBe('/usr/local/bin/docker');
     expect(localStorage.getItem('analyzr.dockerCommand')).toBe('/usr/local/bin/docker');
     expect(screen.queryByText(/--profile/)).toBeNull();
-  });
+  }, 30_000);
 
   it('shows URL and bearer header for other MCP clients', async () => {
     const { user } = setup();

@@ -4940,6 +4940,52 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 
 - Unit tests live in each package's `test/`. The server has two vitest projects:
   `pnpm --filter @analyzr/server test:unit` (no Docker) and `test:integration` (real PostgreSQL).
+- Timing assertions survive a loaded machine. The gates of several agents at once put a load of
+  10 to 40 on the dev VM's 12 cores, and a test then takes three to five times as long as on an
+  idle machine, now and then ten times (decision 37). So:
+  - A bound on work in process reads CPU time, not the wall clock. `stopwatch` in
+    `packages/contracts/test/linear-time.ts`, `apps/server/test/support/timing.ts` and
+    `packages/bpmn-facts/test/support/timing.ts` reads the thread's CPU time
+    (`process.threadCpuUsage()`, which advances by the kernel's tick, a millisecond on the dev VM);
+    the one of `tools/integrate/test/support.ts` the smaller of the wall time and the process's
+    CPU time, as some runs there use the file system's pool; a script reports its own by
+    `CPU_REPORT` (`timedNode`, which counts the wall time of a run it killed). CPU time leaves out
+    the waits for a core but not the time the hypervisor steals: the dev VM's kernel has no
+    paravirtual steal accounting and counts stolen time as the process's own (in its first three
+    days the hypervisor took about 30 % of the time its cores were busy). The pins hold by their
+    margins, below, not by the clock.
+  - A linear-time pin whose linear run takes tens of milliseconds or more compares two sizes
+    instead of bounding milliseconds: `expectLinearTime` (`packages/contracts/test/linear-time.ts`,
+    the same in `apps/server/test/support/timing.ts`) times an input `growth` times as large as
+    the small one (8 by default) once and then the small one three times, in up to three rounds
+    while a bound fails, and takes the fastest of each: the large run may take at most growth^1.5
+    times the small one (about 23 for 8, 64 for 16; a linear run grows by `growth`, a quadratic
+    one by its square, so each lies growth^0.5 from the limit), and at most `capMs`, about ten
+    times its idle CPU time. A large run four caps over ends the rounds. Where the regression's
+    small run is not quadratic yet, or its time per step differs between the sizes (the
+    processor's cache), a larger growth lets the regression show (16 for the personal-data
+    check).
+  - A fixed budget (`within` and `fastest`: the fastest of up to three tries, a try four budgets
+    over is final; `timedNode`) is at least ten times the idle CPU time, and the regression it
+    guards against at least ten times over it.
+  - A bound on the wall clock stays only for a wait, which CPU time does not see (a long poll or
+    the notifier that must answer at once instead of after its wait, or that did wait:
+    `apps/server/test/unit/pipeline.test.ts`, `apps/server/test/integration/pipeline-concurrency.test.ts`),
+    and where it is at least a hundred times the idle time with the regression at least ten times
+    over it: the ReDoS pins in `apps/cli/test/unit` and `packages/client/test` (100,000
+    characters in 1 to 3 ms, 500 ms, the old regex 6.5 to 8 s), the mebibyte of slashes in
+    `apps/web/test/lib.test.ts` (5 ms, 1 s, the old regex minutes) and the billion laughs in
+    `packages/bpmn-facts/test/hostile.test.ts` (under a millisecond, 1 s).
+  - A test whose duration on an idle machine, its package's suite running, is more than a sixth
+    of its timeout, or under load more than half of it, gets an explicit timeout: eight times the
+    idle duration or twice the longest seen under load, whichever is more. Or it is split into
+    tests that stay below. A test that times with `within`, `fastest` or `expectLinearTime` gets
+    at least six times its largest budget or cap (three tries, twice over), one with `timedNode`
+    more than the kill and the rest: vitest fails a test that outlasts its timeout even when its
+    assertions held (it checks the deadline when the test returns, also after synchronous work).
+    The package defaults stay as they are.
+  - Before such a pin lands, inject the regression it guards against locally (the quadratic
+    variant, the old regex) and see it fail on its bound (an exponential one may not end at all).
 - Integration tests get one PostgreSQL 17.11 per run from Testcontainers (`test/global-setup.ts`);
   each test file calls `createTestDatabase()` (`test/support/db.ts`) for its own migrated database
   and `drop()`s it afterwards, so files run in parallel. Testcontainers removes its containers

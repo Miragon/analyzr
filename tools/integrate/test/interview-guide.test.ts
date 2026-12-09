@@ -438,7 +438,7 @@ describe('analyzr-interview.mjs from source', () => {
       "the notes file lies in the workspace's interviews/guides/",
     );
     await expect(readdir(w.guides)).rejects.toThrow();
-  });
+  }, 60_000);
 
   it('refuses a workspace without its file or inside a checkout, and a date it cannot read', async () => {
     const w = await interviewWorkspace();
@@ -487,7 +487,7 @@ describe('analyzr-interview.mjs from source', () => {
     expect(path.basename((JSON.parse(ok.stdout) as { guide: string }).guide)).toBe(
       '2026-10-30-organisationseinheit-lager.md',
     );
-  });
+  }, 60_000);
 
   it('keeps an existing guide unless --replace, and writes nothing when the notes fail', async () => {
     const w = await interviewWorkspace();
@@ -803,5 +803,5 @@ describe('the notes of a guide beside prepared transcripts (round 10, R9-GUIDE-N
     const written = await guide();
     expect(written, written.stdout + written.stderr).toMatchObject({ code: 0 });
     expect(await readFile(out, 'utf8')).toContain('Wer prüft die Ware zuerst?');
-  }, 60_000);
+  }, 90_000);
 });

@@ -285,7 +285,7 @@ describe('with derived files (the trust rule, M6 S2c)', () => {
         tier: 'key',
       });
     }
-  });
+  }, 60_000);
 
   it('classifies a read-only token’s preview by its credential', async () => {
     await t.createProject('readonly');

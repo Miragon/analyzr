@@ -260,7 +260,7 @@ describe('every code point of Unicode', () => {
       kept.map((cp) => around(writeMapped(String.fromCodePoint(cp).normalize('NFC')))),
     );
     expect(refused.size + kept.length).toBe(0x110000);
-  }, 300_000);
+  }, 900_000);
 
   it('through the bundled script, gives `character` with the position and the code point for a representative sample, never the text around it', async () => {
     // the review's findings, a character of each kind, and a seeded sample of all of Unicode

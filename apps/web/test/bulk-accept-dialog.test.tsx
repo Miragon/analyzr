@@ -467,12 +467,14 @@ describe('BulkAcceptDialog: unique calls from derived models (M6 S2c)', () => {
     expect(checked()).toEqual(['rel_01CALL1', 'rel_01CALL2']);
   });
 
+  // Draws over 500 rows on jsdom: 3 to 5 s on an idle machine, and past the 15 s of
+  // vite.config.ts under the load of several gates at once, so the test and its waits get more.
   it(`selects at most ${MAX_BULK_DECISIONS} calls from „Gesammelt annehmen“ and says the rest follow`, async () => {
     const many = Array.from({ length: MAX_BULK_DECISIONS + 2 }, (_, i) =>
       call(`rel_01MANY${String(i).padStart(4, '0')}`, i + 1),
     );
     const { calls: sent, user } = await setup(undefined, [...pairs, ...many], false, 'calls');
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 30_000 });
     expect(
       within(dialog).getByText(`${MAX_BULK_DECISIONS} eindeutige Aufrufe annehmen?`),
     ).toBeTruthy();
@@ -486,11 +488,11 @@ describe('BulkAcceptDialog: unique calls from derived models (M6 S2c)', () => {
       `Höchstens ${MAX_BULK_DECISIONS} auf einmal; die übrigen 2 danach.`,
     );
     await user.click(screen.getByRole('button', { name: `${MAX_BULK_DECISIONS} annehmen` }));
-    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(sent).toHaveLength(1), { timeout: 30_000 });
     const body = sent[0]?.body as BulkDecisionBody;
     expect(body.expectedCount).toBe(MAX_BULK_DECISIONS);
     expect(body.items.map((i) => i.id)).toEqual(many.slice(0, MAX_BULK_DECISIONS).map((r) => r.id));
-  });
+  }, 90_000);
 
   it('offers an owner a rule for the calls’ source, prefilled with the most common one (M6 S2c-3)', async () => {
     const trust = (

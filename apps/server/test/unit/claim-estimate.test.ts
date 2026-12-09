@@ -111,5 +111,5 @@ describe('the claim estimate of eval:descriptive', () => {
     }
     // Every candidate listed, as before judge-once (DEVELOPMENT.md: 80.1 KB at most then).
     expect(largest).toBeLessThan(100 * 1024);
-  });
+  }, 30_000);
 });

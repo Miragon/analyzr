@@ -655,7 +655,7 @@ describe('the excerpt check reads a transcript and the texts a script joins as o
       return check;
     });
     expect(c.found.size).toBe(0);
-  }, 60_000);
+  }, 90_000);
 
   it('reads a stream of texts and fixed words as one, under the first text a run touches (SHEET-JOIN)', () => {
     const transcript = source(['der klaus aus dem versand hilft beim zählen wenn viel los ist']);
@@ -931,7 +931,7 @@ describe('the leak checks share one fold: ẞ, ß, SS and ss alike, compatibilit
       expect(contactDataIn(marks)).toEqual([]);
       expect(holdsMaskToken(`[${marks}]`, maskTokens([]))).toBe(false);
     });
-  });
+  }, 60_000);
 });
 
 describe('the sources (D7)', () => {
@@ -1423,7 +1423,7 @@ describe('the excerpt check over letter-and-digit streams (round 9, B)', () => {
       },
       'every window a hit',
     );
-  }, 300_000);
+  }, 360_000);
 });
 
 describe('contact data people type with spaced separators and disguised marks (round 9, F, R7-CONTACT-ASCII)', () => {

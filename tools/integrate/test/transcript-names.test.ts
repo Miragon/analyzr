@@ -372,7 +372,7 @@ describe('„Max.“ before a quantity', () => {
     expect(masked('Wer zählt? Max. 3 Leute.')).toBe('Wer zählt? Max. 3 Leute.');
   });
 
-  it('reads a number written as a word from its parts, in linear time (CodeQL js/redos)', () => {
+  it('reads a number written as a word from its parts, in linear time (CodeQL js/redos)', async () => {
     for (const word of [
       'drei',
       'zweihundert',
@@ -391,17 +391,16 @@ describe('„Max.“ before a quantity', () => {
       expect(isNumberWord(word), word).toBe(false);
     }
     // overlapping parts („ein“ + „halb“ or „einhalb“) made the old regex exponential: 24
-    // repetitions took 0.5 s, each one more doubled it
+    // repetitions took 0.5 s, each one more doubled it (now about 0.2 s; CPU time, the fastest of
+    // up to three tries: within)
     const hostile = `${'einhalb'.repeat(150_000)}x`;
-    let started = performance.now();
-    expect(isNumberWord(hostile)).toBe(false);
-    expect(isNumberWord(hostile.slice(0, -1))).toBe(true);
-    expect(performance.now() - started).toBeLessThan(3000);
-    started = performance.now();
-    expect(masked(`Wie lange? Max. 3 ${hostile} Tage.`)).toBe(
-      `Wie lange? [Disposition]. 3 ${hostile} Tage.`,
-    );
-    expect(performance.now() - started).toBeLessThan(9000);
+    const words = await within(3000, () => [
+      isNumberWord(hostile),
+      isNumberWord(hostile.slice(0, -1)),
+    ]);
+    expect(words).toEqual([false, true]);
+    const text = await within(9000, () => masked(`Wie lange? Max. 3 ${hostile} Tage.`));
+    expect(text).toBe(`Wie lange? [Disposition]. 3 ${hostile} Tage.`);
   }, 60_000);
 });
 
@@ -535,7 +534,7 @@ describe('the scan is a gate, no oracle (R17, R24)', () => {
       (await transcriptPrep(['scan', '--workspace', w.ws, path.join(facts, 'erika.facts.yaml')]))
         .json['findings'],
     ).toEqual([{ file: 'interviews/facts/erika.facts.yaml', code: 'name-in-file-name' }]);
-  });
+  }, 60_000);
 
   it('answers per file only, also for the module’s checks', () => {
     const r = roles(FIXTURE_ROLES);
@@ -900,7 +899,7 @@ speakers:
     }
     expect(refused).toBeGreaterThan(100);
     expect(checked).toBeGreaterThan(1000);
-  });
+  }, 60_000);
 
   it('masks a given name after „im“ or „ins“ and a lower-case noun or adverb, in prep and in scan (B2)', async () => {
     const yaml = `format: analyzr-roles/1

@@ -327,7 +327,7 @@ describe('RelationsView', () => {
     await user.selectOptions(screen.getByLabelText('Typ'), 'signal');
     expect(rows()).toHaveLength(40);
     expect(screen.getByTestId('relations-more').textContent).toBe('Weitere 5 anzeigen (5 übrig)');
-  });
+  }, 60_000);
 });
 
 describe('result view helpers (UX9)', () => {
@@ -648,7 +648,7 @@ describe('the result views of „Relationen“ (UX9)', () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ model: 'einkauf/prozess-00' }),
     );
-  });
+  }, 30_000);
 
   it('shows the rows down to a relation J reached beyond the first page on the way back', async () => {
     const { user } = setupRoute('/projects/demo/relations', nordwind());

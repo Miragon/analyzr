@@ -240,7 +240,7 @@ describe('prep', () => {
       keyText(new Uint8Array(32).fill(7)),
     );
     expect(await id(rekeyed)).not.toBe(idA);
-  });
+  }, 60_000);
 
   it('creates the key when the workspace has none, keeps it, and refuses a damaged one', async () => {
     const w = await transcriptWorkspace();
@@ -313,7 +313,7 @@ describe('prep', () => {
     // Teams' older text export: its `h:m:s.t --> …` lines are starts, never text
     expect(starts(all[4])).toEqual(starts(first));
     expect(JSON.stringify(all[4])).not.toContain('-->');
-  });
+  }, 60_000);
 
   it('reads a WebVTT file with blank lines or spaces before WEBVTT as WebVTT, also below notes/', async () => {
     const w = await transcriptWorkspace();
@@ -366,7 +366,7 @@ describe('prep', () => {
       '[00:00:01] Max Mustermann: Der Ablauf:\nWareneingang --> Kommissionierung\n',
     );
     expect(swept(await prep(w, 'pfeil.txt')).code).toBe(0);
-  });
+  }, 90_000);
 
   it('stops at a speaker the reader used to pass into the text: a one-off lower-case label, a long one, a phone number', async () => {
     const w = await transcriptWorkspace();
@@ -714,72 +714,103 @@ describe('the refusals', () => {
     return ran;
   };
 
-  it('reads input only below transcripts/, never through a link', async () => {
-    const w = await transcriptWorkspace();
-    const vtt = w.input('2026-10-27-lager.vtt');
-    const run = (file: string) => transcriptPrep(['prep', file, '--workspace', w.ws]);
-    await copyFile(vtt, path.join(w.ws, 'lager.vtt'));
-    await refused(run(path.join(w.ws, 'lager.vtt')), 'outside-transcripts');
-    await refused(run(path.join(w.ws, 'analyzr-workspace.json')), 'outside-transcripts');
-    await refused(run(w.transcripts), 'outside-transcripts');
-    const outside = path.join(await tempDir(), 'owner-key.txt');
-    await writeFile(outside, 'Erika Mustermann: geheim\n');
-    await symlink(outside, w.input('key.txt'));
-    await refused(run(w.input('key.txt')), 'outside-transcripts');
-    await symlink(vtt, w.input('inside-link.vtt'));
-    await refused(run(w.input('inside-link.vtt')), 'link');
-    await link(outside, w.input('hard.txt'));
-    await refused(run(w.input('hard.txt')), 'link');
-    await refused(run(w.input('missing.vtt')), 'not-found');
-    // a folder link below transcripts/: refused also when it stays inside
-    await symlink(path.join(w.transcripts, 'notes'), w.input('alias'));
-    await refused(run(w.input('alias/2026-10-28-controlling.txt')), 'link');
-    const away = await tempDir();
-    await writeFile(path.join(away, 'notiz.txt'), 'GEHEIM-AUSSERHALB: Erika Mustermann\n');
-    await symlink(away, w.input('away'));
-    await refused(run(w.input('away/notiz.txt')), 'outside-transcripts');
-    // the role file, the canary, the key and hidden files are no transcripts
-    await writeFile(w.input('.analyzr-guard'), CANARY_TEXT);
-    for (const file of ['roles.yaml', '.analyzr-guard', '.analyzr-key']) {
-      await refused(run(w.input(file)), 'not-a-transcript');
-    }
-    // … nor the role file under a name a case-insensitive file system resolves to it
-    const rolesText = await readFile(w.input('roles.yaml'));
-    for (const alias of [
-      'Roles.yaml',
-      'ROLES.YAML',
-      'roleſ.yaml',
-      'roles.yaml.',
-      'roles.yaml::$DATA',
-    ]) {
-      // (on a case-insensitive file system the alias may open the role file itself)
-      const own = !existsSync(w.input(alias));
-      if (own) await writeFile(w.input(alias), rolesText);
-      await refused(run(w.input(alias)), 'not-a-transcript');
-      if (own) await rm(w.input(alias));
-    }
-    await expect(readdir(w.interviews)).rejects.toThrow();
-    expect(await readFile(w.input('roles.yaml'))).toEqual(rolesText);
-    // a pipe is refused before it is read (opened without blocking)
-    await promisify(execFile)('mkfifo', [w.input('2026-11-06-pipe.vtt')]);
-    await refused(run(w.input('2026-11-06-pipe.vtt')), 'link');
-    // transcripts/ itself a link
-    const other = await transcriptWorkspace();
-    await rm(other.transcripts, { recursive: true });
-    await symlink(w.transcripts, other.transcripts);
-    await refused(
-      transcriptPrep(['prep', other.input('2026-10-27-lager.vtt'), '--workspace', other.ws]),
-      'link',
-    );
-    // the role file only at its place, never a link
-    const third = await transcriptWorkspace();
-    const roles = path.join(third.transcripts, 'roles.yaml');
-    await rm(roles);
-    await symlink(path.join(w.transcripts, 'roles.yaml'), roles);
-    await refused(prep(third, '2026-10-27-lager.vtt'), 'link');
-    await rm(roles);
-    await promisify(execFile)('mkfifo', [roles]);
-    await refused(prep(third, '2026-10-27-lager.vtt'), 'link');
+  // (four tests, each with its own workspace: as one, its 21 runs of the script took 14 to 17 s
+  // on an idle machine and more than the package's 30 s under the load of several gates at once;
+  // each of the four runs it up to eight times, so each gets a minute)
+  describe('reads input only below transcripts/, never through a link', { timeout: 60_000 }, () => {
+    const run = (w: TranscriptWorkspace, file: string) =>
+      transcriptPrep(['prep', file, '--workspace', w.ws]);
+    /** No refusal wrote anything: no interviews/, the role file as it was. */
+    const nothingWritten = async (w: TranscriptWorkspace, rolesText: Buffer) => {
+      await expect(readdir(w.interviews)).rejects.toThrow();
+      expect(await readFile(w.input('roles.yaml'))).toEqual(rolesText);
+    };
+
+    it('refuses a file outside, a link to a file inside or outside, and a missing file', async () => {
+      const w = await transcriptWorkspace();
+      const rolesText = await readFile(w.input('roles.yaml'));
+      const vtt = w.input('2026-10-27-lager.vtt');
+      await copyFile(vtt, path.join(w.ws, 'lager.vtt'));
+      await refused(run(w, path.join(w.ws, 'lager.vtt')), 'outside-transcripts');
+      await refused(run(w, path.join(w.ws, 'analyzr-workspace.json')), 'outside-transcripts');
+      await refused(run(w, w.transcripts), 'outside-transcripts');
+      const outside = path.join(await tempDir(), 'owner-key.txt');
+      await writeFile(outside, 'Erika Mustermann: geheim\n');
+      await symlink(outside, w.input('key.txt'));
+      await refused(run(w, w.input('key.txt')), 'outside-transcripts');
+      await symlink(vtt, w.input('inside-link.vtt'));
+      await refused(run(w, w.input('inside-link.vtt')), 'link');
+      await link(outside, w.input('hard.txt'));
+      await refused(run(w, w.input('hard.txt')), 'link');
+      await refused(run(w, w.input('missing.vtt')), 'not-found');
+      await nothingWritten(w, rolesText);
+    });
+
+    it('refuses a folder link below transcripts/, also one that stays inside', async () => {
+      const w = await transcriptWorkspace();
+      const rolesText = await readFile(w.input('roles.yaml'));
+      await symlink(path.join(w.transcripts, 'notes'), w.input('alias'));
+      await refused(run(w, w.input('alias/2026-10-28-controlling.txt')), 'link');
+      const away = await tempDir();
+      await writeFile(path.join(away, 'notiz.txt'), 'GEHEIM-AUSSERHALB: Erika Mustermann\n');
+      await symlink(away, w.input('away'));
+      await refused(run(w, w.input('away/notiz.txt')), 'outside-transcripts');
+      await nothingWritten(w, rolesText);
+    });
+
+    it('reads no role file, canary, key or hidden file as a transcript, nor the role file under another spelling', async () => {
+      const w = await transcriptWorkspace();
+      const rolesText = await readFile(w.input('roles.yaml'));
+      await writeFile(w.input('.analyzr-guard'), CANARY_TEXT);
+      for (const file of ['roles.yaml', '.analyzr-guard', '.analyzr-key']) {
+        await refused(run(w, w.input(file)), 'not-a-transcript');
+      }
+      // … nor the role file under a name a case-insensitive file system resolves to it
+      for (const alias of [
+        'Roles.yaml',
+        'ROLES.YAML',
+        'roleſ.yaml',
+        'roles.yaml.',
+        'roles.yaml::$DATA',
+      ]) {
+        // (on a case-insensitive file system the alias may open the role file itself)
+        const own = !existsSync(w.input(alias));
+        if (own) await writeFile(w.input(alias), rolesText);
+        await refused(run(w, w.input(alias)), 'not-a-transcript');
+        if (own) await rm(w.input(alias));
+      }
+      await nothingWritten(w, rolesText);
+    });
+
+    it('refuses a pipe, transcripts/ a link, and the role file a link or a pipe', async () => {
+      const w = await transcriptWorkspace();
+      const rolesText = await readFile(w.input('roles.yaml'));
+      // a pipe is refused before it is read (opened without blocking)
+      await promisify(execFile)('mkfifo', [w.input('2026-11-06-pipe.vtt')]);
+      await refused(run(w, w.input('2026-11-06-pipe.vtt')), 'link');
+      await nothingWritten(w, rolesText);
+      // transcripts/ itself a link (to w's, so its role file is w's)
+      const other = await transcriptWorkspace();
+      await rm(other.transcripts, { recursive: true });
+      await symlink(w.transcripts, other.transcripts);
+      await refused(run(other, other.input('2026-10-27-lager.vtt')), 'link');
+      await nothingWritten(other, rolesText);
+      // the role file only at its place, never a link (to w's) …
+      const third = await transcriptWorkspace();
+      const roles = path.join(third.transcripts, 'roles.yaml');
+      await rm(roles);
+      await symlink(path.join(w.transcripts, 'roles.yaml'), roles);
+      await refused(prep(third, '2026-10-27-lager.vtt'), 'link');
+      await nothingWritten(third, rolesText);
+      // … nor a pipe (still one afterwards; reading it here would block)
+      await rm(roles);
+      await promisify(execFile)('mkfifo', [roles]);
+      await refused(prep(third, '2026-10-27-lager.vtt'), 'link');
+      await expect(readdir(third.interviews)).rejects.toThrow();
+      expect((await stat(roles)).isFIFO()).toBe(true);
+      // and nothing reached w's workspace through the links
+      await nothingWritten(w, rolesText);
+    });
   });
 
   it.skipIf(!caseInsensitiveTemp())(
@@ -813,7 +844,7 @@ describe('the refusals', () => {
     await rm(md);
     await symlink(path.join(x.ws, 'analyzr-workspace.json'), md);
     await refused(prep(x, '2026-10-27-lager.vtt', '--source-id', 'src-a'), 'link');
-  });
+  }, 60_000);
 
   it('never writes through a hard link on a re-run, and refuses before it writes any file', async () => {
     const outputsBut = async (folder: string, name: string) => {
@@ -849,7 +880,7 @@ describe('the refusals', () => {
       await writeFile(target, kept);
       expect((await prep(w, '2026-10-27-lager.vtt', '--source-id', 'src-d')).code).toBe(0);
     }
-  });
+  }, 60_000);
 
   it('refuses audio, video, Word, SubRip, binary and wrongly encoded files with a hint', async () => {
     const w = await transcriptWorkspace();
@@ -878,7 +909,7 @@ describe('the refusals', () => {
       inputFormat: 'notes',
       segments: 2,
     });
-  });
+  }, 90_000);
 
   it('refuses a transcript read as own notes (below notes/ or with --format notes): its speakers would keep their labels', async () => {
     const w = await transcriptWorkspace();
@@ -951,7 +982,7 @@ describe('the refusals', () => {
     await writeFile(w.input('protokoll.txt'), 'Wir haben über das Lager gesprochen.\n');
     const unknown = await refused(prep(w, 'protokoll.txt'), 'format-unknown');
     expect(String(unknown.json['message'])).toContain('without speakers or timestamps');
-  });
+  }, 60_000);
 
   it('refuses a speaker label longer than the role file takes instead of passing it on', async () => {
     const w = await transcriptWorkspace();
@@ -1003,7 +1034,7 @@ describe('the refusals', () => {
     expect(existsSync(path.join(w.interviews, 'src-0006'))).toBe(false);
     await writeFile(w.input('genug.txt'), `${turns(5000)}\n`);
     expect((await prep(w, 'genug.txt')).json).toMatchObject({ segments: 5000 });
-  });
+  }, 120_000);
 
   // (two tests since round 4 of the S6 step 4 review, P4-flaky-2: some 45 runs of the script did
   // not finish within 30 s under the gate's load)
@@ -1043,7 +1074,7 @@ describe('the refusals', () => {
     // „Interview (Miragon)“ has parts: false, so its word in a file name is fine
     await copyFile(w.input('2026-10-27-lager.vtt'), w.input('2026-10-27-interview.vtt'));
     expect((await prep(w, '2026-10-27-interview.vtt')).code).toBe(0);
-  }, 60_000);
+  }, 90_000);
 
   it('refuses --source-id by its shape alone', async () => {
     const w = await transcriptWorkspace();
@@ -1097,7 +1128,7 @@ describe('the refusals', () => {
       expect(r, r.stdout).toMatchObject({ code: 0, json: { sourceId: id } });
       await rm(path.join(w.interviews, id), { recursive: true });
     }
-  }, 120_000);
+  }, 180_000);
 
   it('refuses a role that is a name part, a mask literal or a titled name: it would head every segment', async () => {
     // R16, R56
@@ -1181,7 +1212,7 @@ describe('the refusals', () => {
       /^Usage:[\s\S]*never pre-approve it\.[\s\S]*analyzr-integrate transcript-prep 0\.2\.0\n$/u,
     );
     expect((await transcriptPrep(['prep', '--help'])).stdout).toBe(help.stdout);
-  });
+  }, 60_000);
 });
 
 describe('guard', () => {

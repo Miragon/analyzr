@@ -12,6 +12,7 @@ import { buildTurns } from '../src/transcript/segments.ts';
 import { classify } from '../src/transcript/speakers.ts';
 import { cueStart, cueText, isVtt, parseVtt } from '../src/transcript/vtt.ts';
 
+import { within } from './support.ts';
 import { roles } from './transcript-support.ts';
 
 const units = (text: string) =>
@@ -455,8 +456,10 @@ describe('the WebVTT reader', () => {
     expect(cueText('Eri​ka Muster‎mann')).toBe('Erika Mustermann');
   });
 
-  it('reads tags and voice spans in linear time, a voice label of any length as the label', () => {
+  it('reads tags and voice spans in linear time, a voice label of any length as the label', async () => {
     // each took seconds to minutes before (quadratic): every `<` scanned the rest of the cue
+    // (by CPU time, the fastest of up to three tries: within; the wall clock took 4.2 s of 3 s
+    // under the load of several gates at once)
     const cue = (payload: string) => `WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${payload}\n`;
     const n = 66_000; // about 200 KB
     for (const [name, run] of [
@@ -465,10 +468,8 @@ describe('the WebVTT reader', () => {
       ['voices closed at the end', () => parseVtt(cue(`${'<v '.repeat(n)}>`))],
       ['unclosed tags', () => cueText('<i '.repeat(n))],
       ['unclosed classes', () => cueText(`${'<c.'.repeat(n)}\n>`)],
-    ] as const) {
-      const started = performance.now();
-      run();
-      expect(performance.now() - started, name).toBeLessThan(5_000);
+    ] as [string, () => unknown][]) {
+      await within(5_000, run, name);
     }
     // no bound on a label: a long one stays the label (and stops prep as unmapped), never text
     const label = `Erika Mustermann (Nordwind Handel GmbH, ${'Lager '.repeat(40)})`;
@@ -482,18 +483,14 @@ describe('the WebVTT reader', () => {
     ]);
     // a cue of many lines (F16: each line copied the text before it)
     const lines = `Erika Mustermann (Nordwind Handel GmbH): Hallo\n${'y\n'.repeat(512 * 1024)}`;
-    const many = performance.now();
-    const read = parseVtt(cue(lines));
-    expect(performance.now() - many).toBeLessThan(3_000);
+    const read = await within(3_000, () => parseVtt(cue(lines)), 'many lines');
     expect(read?.units[0]?.text.length).toBe(5 + 2 * 512 * 1024);
     // a first line of brackets and colons, and of words before a colon
     for (const [name, payload] of [
       ['brackets', `${'(a: '.repeat(260_000)}x`],
       ['words', `${'Erika '.repeat(180_000)}: Ja.`],
     ] as const) {
-      const started = performance.now();
-      parseVtt(cue(payload));
-      expect(performance.now() - started, name).toBeLessThan(3_000);
+      await within(3_000, () => parseVtt(cue(payload)), name);
     }
     // the tags as before: one with a class and an annotation, a class with no `<` in it
     expect(cueText('<c.a.b x y>eins</c> <v.loud Max>zwei</v> <c.a<b>drei')).toBe(

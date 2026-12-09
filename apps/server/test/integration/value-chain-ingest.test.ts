@@ -493,7 +493,7 @@ describe('no-ops', () => {
       expect(await placements()).toEqual(before);
       expect(await chainState()).toEqual(state);
     }
-  });
+  }, 60_000);
 
   it('a layout-only model revision moves no placement', async () => {
     const before = await placements();

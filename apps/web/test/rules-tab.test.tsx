@@ -418,7 +418,7 @@ describe('RuleDialog', () => {
       note: null,
     });
     expect(saved.map((r) => r.enabled)).toEqual([true]);
-  });
+  }, 30_000);
 
   it('the bulk accept’s draft: „Gleicher Name ab 100 %“, saved off unless switched on', async () => {
     const { calls, user } = open(

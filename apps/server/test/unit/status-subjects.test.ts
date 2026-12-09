@@ -158,7 +158,7 @@ describe('placements follow the relation lifecycle (equivalence)', () => {
         }
       }
     }
-  });
+  }, 10_000);
 
   it('keeps returning the input objects (decisionsInForce relies on identity)', () => {
     for (let i = 0; i < 200; i++) {

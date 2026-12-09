@@ -784,7 +784,7 @@ describe('one entry for a link or an amendment (UX4, M6 S5c-2)', () => {
     expect((await screen.findByTestId('agent-start-host')).textContent).toContain(
       '/analyzr:relations demo',
     );
-  });
+  }, 60_000);
 
   it('unchecked, only the link is sent; „+ Notiz“ opens the note', async () => {
     const list = fixtures();

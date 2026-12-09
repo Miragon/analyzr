@@ -45,7 +45,7 @@ describe('analyzr-agent-sim', () => {
       ].join('\n'),
     );
     expect(t.err()).toMatch(/^procedure analyzr-relations@0\.0\.1/);
-  });
+  }, 10_000);
 
   it('records relative to the invoking directory, with options for the policy and the declared model', async () => {
     const analyzr = fakeAnalyzr({ tasks: 1 });

@@ -716,5 +716,5 @@ describe('open questions on nordwind-handel', () => {
     expect(rehold.filter((q) => q.subject.id !== target.id).map((q) => q.id)).toEqual(
       after.filter((q) => q.subject.id !== target.id).map((q) => q.id),
     );
-  }, 120_000);
+  }, 180_000);
 });

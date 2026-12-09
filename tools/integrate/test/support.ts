@@ -1,4 +1,5 @@
 // Shared paths and helpers of the @analyzr/integrate tests.
+import { spawn } from 'node:child_process';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -40,8 +41,11 @@ const temps: string[] = [];
  * A stopwatch for the linear-time pins in process: on reading, the smaller of the wall time and
  * the CPU time this process spent since it started (ms). Under the load of the suites running
  * beside it a run waits for a core, which the wall time counts and the CPU time does not; the
- * helper threads (garbage collection, the file system's pool) count in the CPU time and not in
- * the wall time. A quadratic run is over the budget on both clocks, and by far.
+ * helper threads (garbage collection, the file system's pool, which some of these runs use) count
+ * in the CPU time and not in the wall time. Neither clock leaves out the time the hypervisor
+ * steals from the virtual machine: a kernel without paravirtual steal accounting (the dev VM's)
+ * counts it as the process's own, so on a busy host both grow, and a pin holds by its margin (a
+ * budget about ten times the run's idle time, a quadratic run far over it), not by its clock.
  */
 export function stopwatch(): () => number {
   const wall = performance.now();
@@ -106,6 +110,38 @@ export const CPU_REPORT = `data:text/javascript,${encodeURIComponent(
 export function childMs(wall: number, reported: string): number {
   const cpu = Number.parseFloat(reported.trim());
   return Number.isFinite(cpu) ? Math.min(wall, cpu) : wall;
+}
+
+/**
+ * Runs Node with `args` and {@link CPU_REPORT}, killed after `kill` ms (exit code -1): its output
+ * and `ms`, the smaller of its wall time and its CPU time ({@link childMs}), for a time bound on a
+ * script that the waits for a core on a loaded machine do not break (steal time still counts, see
+ * {@link stopwatch}). A killed run reports no CPU time, so its wall time, the kill, counts.
+ */
+export function timedNode(
+  args: readonly string[],
+  options: { cwd: string; env?: NodeJS.ProcessEnv; kill?: number },
+): Promise<{ code: number; stdout: string; stderr: string; ms: number }> {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    const child = spawn(process.execPath, ['--import', CPU_REPORT, ...args], {
+      cwd: options.cwd,
+      env: options.env ?? process.env,
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    let cpu = '';
+    child.stdout?.on('data', (d: Buffer) => (stdout += d.toString('utf8')));
+    child.stderr?.on('data', (d: Buffer) => (stderr += d.toString('utf8')));
+    child.stdio[3]?.on('data', (d: Buffer) => (cpu += d.toString('utf8')));
+    const timer = setTimeout(() => child.kill('SIGKILL'), options.kill ?? 30_000);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const ms = childMs(performance.now() - started, cpu);
+      resolve({ code: code ?? -1, stdout, stderr, ms });
+    });
+  });
 }
 
 /** A fresh temporary folder, removed after the test. */

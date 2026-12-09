@@ -98,7 +98,7 @@ describe('the fold over all of Unicode (round 5)', () => {
     // (round 6: the controls and the two noncharacters among them)
     expect(IGNORABLES).toEqual(expect.arrayContaining(['\u0007', '\u0085', '\ufffe', '\uffff']));
     expect(IGNORABLES).not.toEqual(expect.arrayContaining(['\t']));
-  }, 180_000);
+  }, 300_000);
 
   it('drops every ignorable beside a letter, a digit, an accent and the letters the review named', () => {
     const failures: string[] = [];
