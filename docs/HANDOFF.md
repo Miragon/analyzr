@@ -1391,8 +1391,9 @@ and code are in English.
     stay unbounded until a real model comes near (an open point, §7). **Taken by the implementing
     agent (the owner may overrule):** (n) at most 4 passes wait for the one worker
     (`CANDIDATE_QUEUE`; four of the costliest passes one import holds take about two minutes),
-    beyond them `server-busy` at once; a read waits at most 30 s from its request
-    (`CANDIDATE_WAIT_MS`), then answers `server-busy` while the pass goes on and is kept; a
+    beyond them `server-busy` at once; a request waits for passes at most 30 s in all
+    (`CANDIDATE_WAIT_MS`; since blind review 15 counted from its first wait, (v)), then answers
+    `server-busy` while the pass goes on and is kept; a
     transaction whose pass is not at hand ends and runs again after it, at most 4 times; (o) a claim
     computes only the passes of the tasks it will take, before its transaction, and leaves a
     relations task whose pass is not at hand queued, naming its project in `deferred` only when it
@@ -1412,10 +1413,12 @@ and code are in English.
     the landscape's ETag keeping an answer without `claim-bound`. The owner's two answers:
     **„Server wartet, versucht neu“**: a claim that took fewer than `max` items and has deferred
     projects computes their passes after its transaction (at most `max`, within the request's 30
-    s, outside any transaction) and claims once more; `deferred` only if a pass is still missing,
-    so the released procedures work as they are. **„Zurückhalten, Schreiben ablehnen“**: while the
+    s, outside any transaction) and claims once more (since blind review 15 round after round, see
+    below); `deferred` only if a pass is still missing, so the released procedures work as they
+    are. **„Zurückhalten, Schreiben ablehnen“**: while the
     candidates are unavailable, the open questions hold back `isolated-process`, the list and the
-    export say that candidates are missing (the web too), the writes that rest on the open
+    export say that candidates are missing (the web too; since blind review 15 also the model view
+    and the badge „Offene Fragen“), the writes that rest on the open
     questions (a note, the answer sheet, an action, an answer's withdrawal, an amendment, and their
     dry runs) answer 503 `server-busy` while the server is too busy for the head's pass, and the
     findings and the landscape say when `claim-bound` could not be computed; such answers carry no
@@ -1427,6 +1430,42 @@ and code are in English.
     `private, no-store`, its ETag kept for `If-Match`; (u) a relation past a claim's bound leaves
     its claim input unless listed for another reason, and the 200 relation items a submission takes
     stay as they are (documented: of 500 pairs at most 200 can be proposed or confirmed at once).
+    **Blind review 15 (2026-12-09)** (the round `f9add5d..5301722`; DEVELOPMENT.md "Bounded
+    candidate scoring", "Blind review 15") found that the claim's single retry warmed only the
+    passes of the deferred projects whose next tasks fit its room, with `max: 1` the oldest one,
+    which other retrying claims took first: five agents claiming one task each over three projects
+    left one of them with an empty claim and `deferred` every time, which the released procedures
+    read as the end of the run; that a later claim transaction that threw (the database, a lock,
+    the caller's role) answered 500 while the first transaction's tasks stayed claimed with tokens
+    nobody got; that the request's 30 s ran from its start, so an import dry run whose parse took
+    longer answered `candidatesUnavailable` for a pass of milliseconds; that the model view and the
+    badge „Offene Fragen“ did not say when `claim-bound` or the candidates were missing; a later
+    claim's leases up to 30 s short, a warm-up's `server-busy` masking a pass the cache kept by
+    then, and nine surviving mutants (C3, called equivalent, is not quite). All fixed on the branch, each with a test that fails on
+    `5301722` or kills its mutant: the claim now warms and claims round after round, each round
+    outside any transaction and for the room left, until it is full, nothing is deferred, the
+    deferred projects lost their tasks to other claims (then nothing is deferred) or a round gets
+    none of its passes (the request's budget spent, the queue full or the heads moved), so the
+    owner's „Server wartet, versucht neu“ holds under contention; a later round's failure answers
+    the tasks claimed before with the last `deferred`, rethrowing only when nothing was claimed;
+    each claim transaction leases from its own time and reads the cache before the warm-up; the
+    model view says „Ein Befund fehlt gerade …“ and that questions about processes without a
+    connection are missing, and the badge „Offene Fragen“ shows its count with „+“ and why. All 50
+    mutants (the review's 27, eight of this round's own changes, 15 of round three's on the files
+    it changed) are killed, the review's six probes show the fixes, and the claims of `_sample` and
+    `nordwind-handel`, the eval reports and the holdout's are as on `main`.
+    **Taken by the implementing agent as the owner's delegate (the owner may overrule):** (v) the
+    30 s are a budget for waiting for candidate passes per request, started at the request's first
+    wait and shared by all its waits (the transactions between them count, its upload, parse and
+    transactions before the first wait do not), not counted from the request's start
+    (`withCandidateBudget`, `candidateWait`); (w) a round computes the passes of the deferred
+    projects whose next tasks fill its room (`TaskStore.upcoming` over their relations tasks), not
+    of every deferred project at once, keeping (o): where other claims took those tasks, the next
+    round warms the projects deferred then; (x) a pass that came out `too-complex` in a later round
+    counts as come and its task is handed out, as in the first; (y) the model view says the missing
+    `claim-bound` in its header (its canvas marks may lack it) and the missing candidates in
+    „Fragen“; the badge shows „+“ even beside 0 („0+“), since the held-back questions may be some;
+    the models table's „Offene Punkte“ per model stay without a mark (the badge above says it).
 37. **Timing tests that hold on a loaded machine** (2026-12-08; „Eigener kleiner PR“; 34 merged in
     PR #40, 35 in PR #42, 36 on its branch): the gates of several agents at once put a load of 10 to
     40 on the dev VM's 12 cores, and tests that bounded the wall clock failed there while the code
@@ -3603,9 +3642,12 @@ pull request of their own after the candidate bounds (decision 36).
 
 On `dominikhorn93/candidate-bounds`, not merged (§4 decision 36; DEVELOPMENT.md "Bounded candidate
 scoring, owner decision 36" with "Rework after a blind review", "Second blind review", "Rebase
-onto decision 35" and "Blind review 14"). Rebased on 2026-12-09 onto `main` at `a5c44d3` (PR #43,
-decision 38; only this file conflicted), then blind review 14's findings fixed with the owner's
-„Server wartet, versucht neu“ and „Zurückhalten, Schreiben ablehnen“ (§4 decision 36). Rebased on 2026-12-09 from `f60108c` (decision 34's branch) onto `main` at
+onto decision 35", "Blind review 14" and "Blind review 15"). Rebased on 2026-12-09 onto `main` at
+`a5c44d3` (PR #43, decision 38; only this file conflicted), then blind review 14's findings fixed
+with the owner's „Server wartet, versucht neu“ and „Zurückhalten, Schreiben ablehnen“, then blind
+review 15's (the claim round after round, a later round's failure keeping the tasks claimed before,
+the wait budget from a request's first wait, the model view and the badge saying what is missing;
+§4 decision 36 (v) to (y)). Rebased on 2026-12-09 from `f60108c` (decision 34's branch) onto `main` at
 `4901e2a` (PR #40, decision 34, whose parse pool the candidate pass reuses, and PR #41, decision
 37), then onto `main` at `9687620` (PR #42, decision 35, which bounds the rule tier's fan-outs that
 this branch alone leaves: `fan2000`'s 4,000,000 pairs ran the PUT out of heap, the 18,100-call
@@ -3658,8 +3700,8 @@ differently (DEVELOPMENT.md, "Second blind review", item 6); (5) a landscape hea
 pass needs more than 120 s of CPU time or 3 GB answers without candidates (`too-complex`), visible
 in the summary; (6) a later version of the relations procedure should tell agents about the 500
 pairs and 400 KB with the claim's relations first, `claim-bound` with its `refCount`, `deferred`
-(the server already waited and claimed once more, so claim again in a minute rather than ending the
-run) and a write's 503 `server-busy` (nothing written, send it again in a few seconds; DEVELOPMENT.md
+(the server already waited and claimed again until no pass came within its 30 s of waiting, so
+claim again in a minute rather than ending the run) and a write's 503 `server-busy` (nothing written, send it again in a few seconds; DEVELOPMENT.md
 "Still open" lists it); (7) a submission takes at most 200 relation items, so of a claim's 500 pairs
 at most 200 can be proposed or confirmed at once (unchanged; DEVELOPMENT.md "Blind review 14", item
 3); (8) import dry runs need only `read` and their passes are never dropped as superseded, so four

@@ -3839,7 +3839,7 @@ the server); after `pnpm build` the server serves it at http://127.0.0.1:7400.
 | `/projects/{key}/rules` | **Annahmeregeln** (owner decision 19, owners only; the tab „Regeln“ until UX1, now in the menu „Einstellungen“, which other roles do not see; the crumb names it): the system rule in one line, the project's auto-accept rules (since UX9 a row of „Aktiv“, „Bearbeiten“ and „Mehr“), the create/edit dialog with the live preview (since M6 S2c-3 with the third „Art“ „Eindeutige Aufrufe aus abgeleiteten Modellen“), apply, revoke, revisions, since M6 S2c-4 the system rule's line „… vor der Vertrauensregel angenommen – prüfen…“ with its dialog ([below](#auto-accept-rules-in-the-web-ui-owner-decision-19)) |
 | `/projects/{key}/value-chain` | **Wertschöpfungskette** (M4 S3, the tab counts open placement items): the chain on a full-viewport canvas, the side panel (from 1024 px an aside the zoom group's toggle hides, below it a sheet; UX6), edit mode; `?step=` selects a step, `?placement=plc_…` (the `reviewUrl` of placement writes) a placement and its step, `?from=open-questions` (the tab's links) leads the way back and the end of a decision to „Offene Fragen“ ([below](#value-chain-in-the-web-ui-m4)) |
 | `/projects/{key}/value-chain/steps/{element-id}` | **Step view** (drill-down, in the project layout): breadcrumb, sub-steps with counts, the step's processes (own, in the sub-steps, reached by call) with links to the model view and back to the chain |
-| `/projects/{key}/models/{model-key}` | **Model view** (since UX3, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.5 and §3.13): borderless bpmn-js `NavigatedViewer` (lazy chunk) with the shared canvas header and panel. The header (`components/canvas-header.tsx`): from 1024 px a card with the crumb „<Projekt> › Übersicht“ as the one way back, the model's name with its key small below, at most three chips (stage, „In analyzr ergänzt (n) · aus r<rev>“ naming the uploaded revision, the derived chip of UX8) and „Mehr“; below 1024 px a top bar with „‹ Übersicht“, the name, „Mehr“ and the first chip; „Beim Import übersprungen: 2 Elemente – Details“ from the model's open `extractor-loss` question below it (its „Details“ shows the card in „Fragen“). „Mehr“ (`ModelMore`, in the amendments chunk, never in the entry): „Herkunft …“ (a dialog, `components/model-provenance.tsx` `ProvenanceDetails`: „Aus Signavio 19.6.0 · exportiert am 14.10.2026 (angegeben)“, the place in the tool (since M6 S2b's follow-up step 5 „Im Quellsystem“ from `Model.identity`, as the newest import declared it, „Signavio: …“ when the revision declares no system or another one, no line for an identity without a folder), how the file was derived, who uploaded it, the losses of a conversion; an amended head through `source.upstream`; since M6 S2c-1 for a derived revision the line „Aufrufe: nur als Vorschlag (ohne Camunda-Engine)“ with every reason, plus „· von dir gesetzte Aufrufziele gelten als modelliert“ when a call target was set in analyzr; none for a modelled revision or one stored before S2c), „In Signavio öffnen“ for an http(s) link (`noopener noreferrer`; since step 5 `Model.identity.url`, so it no longer waits for the revisions), „Revisionen (n) …“ (a dialog, uploaded and amended), „BPMN herunterladen“, „Original herunterladen“ (an amended head's uploaded bytes), „Fürs Quellsystem“ with the change list as Markdown or CSV, and the line „<Engine> · Kopfrevision rN“. The panel „Dieses Modell“ (`components/canvas-panel.tsx`; from 1024 px an aside at the right, below it a sheet collapsed to its handle „Fragen 3 · Relationen 7“, the content `inert` while collapsed, Escape collapses, the canvas container ends above the sheet in both states) with the tabs **„Fragen (n)“** and **„Relationen (n)“**: it opens on „Fragen“ when there are questions or the selected element offers „Ergänzen“ or „Verknüpfen mit …“, else (and for `?relation=`) on „Relationen“, settled once per selection. „Fragen“: the model's open questions „Zu klären“ (M6 S4, a lazy chunk; since UX2b `group=ask&state=open`, an agent's question sits on its relation) as the tab's compact cards with „Im Tab zeigen“ and, since M6 S5c-1, each item's actions for reviewers; the collection's bar; a selected element an amendment can write (a process, a call, a message or signal endpoint, a start or end event; M6 S5c-2, one lazy module) shows „Ergänzen“ with the fields no open question of the element covers („Eintragen …“ or „Ändern …“ open the amend form) and its history (who, when, before → after, state, „Zurücknehmen“ after the cost); a selected collapsed subprocess (no fact in facts v1) offers „Verknüpfen mit …“: an accepted manual relation from its process to the picked process through `POST …/relations`, with „Rückgängig“. „Relationen“: two-line cards (type icon, the element, the status; the arrow with the other end's name and key; the confidence on a proposal only; „Aufruf, ausgehend: …“ as the accessible name), the selected one with „Zu … wechseln“ and „Prüfen“. `?relation=rel_…` highlights its endpoints (marker plus „Von“/„Nach“ label); `?element=` (a click on the canvas, a question's „Im Diagramm zeigen“) highlights one element and filters both tabs, its label in the panel header with „Alle zeigen“; elements with a finding keep the marker „Befund“ (the section „Befunde“ went, Q2; since owner decision 35's third review read from `GET …/findings?modelKey=`, which lists every ref of the model in a capped finding, the others' after them up to 100; a failing request for them shows „Modell konnte nicht geladen werden“, as a failing landscape does); amended shapes get a small pen on their lower right corner; the legend „gewählter Endpunkt · hat Relationen · Klick auf ein Element filtert die Liste.“ until the first click on an element, then behind the info button next to the zoom controls |
+| `/projects/{key}/models/{model-key}` | **Model view** (since UX3, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §3.5 and §3.13): borderless bpmn-js `NavigatedViewer` (lazy chunk) with the shared canvas header and panel. The header (`components/canvas-header.tsx`): from 1024 px a card with the crumb „<Projekt> › Übersicht“ as the one way back, the model's name with its key small below, at most three chips (stage, „In analyzr ergänzt (n) · aus r<rev>“ naming the uploaded revision, the derived chip of UX8) and „Mehr“; below 1024 px a top bar with „‹ Übersicht“, the name, „Mehr“ and the first chip; „Beim Import übersprungen: 2 Elemente – Details“ from the model's open `extractor-loss` question below it (its „Details“ shows the card in „Fragen“). „Mehr“ (`ModelMore`, in the amendments chunk, never in the entry): „Herkunft …“ (a dialog, `components/model-provenance.tsx` `ProvenanceDetails`: „Aus Signavio 19.6.0 · exportiert am 14.10.2026 (angegeben)“, the place in the tool (since M6 S2b's follow-up step 5 „Im Quellsystem“ from `Model.identity`, as the newest import declared it, „Signavio: …“ when the revision declares no system or another one, no line for an identity without a folder), how the file was derived, who uploaded it, the losses of a conversion; an amended head through `source.upstream`; since M6 S2c-1 for a derived revision the line „Aufrufe: nur als Vorschlag (ohne Camunda-Engine)“ with every reason, plus „· von dir gesetzte Aufrufziele gelten als modelliert“ when a call target was set in analyzr; none for a modelled revision or one stored before S2c), „In Signavio öffnen“ for an http(s) link (`noopener noreferrer`; since step 5 `Model.identity.url`, so it no longer waits for the revisions), „Revisionen (n) …“ (a dialog, uploaded and amended), „BPMN herunterladen“, „Original herunterladen“ (an amended head's uploaded bytes), „Fürs Quellsystem“ with the change list as Markdown or CSV, and the line „<Engine> · Kopfrevision rN“. The panel „Dieses Modell“ (`components/canvas-panel.tsx`; from 1024 px an aside at the right, below it a sheet collapsed to its handle „Fragen 3 · Relationen 7“, the content `inert` while collapsed, Escape collapses, the canvas container ends above the sheet in both states) with the tabs **„Fragen (n)“** and **„Relationen (n)“**: it opens on „Fragen“ when there are questions or the selected element offers „Ergänzen“ or „Verknüpfen mit …“, else (and for `?relation=`) on „Relationen“, settled once per selection. „Fragen“: the model's open questions „Zu klären“ (M6 S4, a lazy chunk; since UX2b `group=ask&state=open`, an agent's question sits on its relation) as the tab's compact cards with „Im Tab zeigen“ and, since M6 S5c-1, each item's actions for reviewers; the collection's bar; a selected element an amendment can write (a process, a call, a message or signal endpoint, a start or end event; M6 S5c-2, one lazy module) shows „Ergänzen“ with the fields no open question of the element covers („Eintragen …“ or „Ändern …“ open the amend form) and its history (who, when, before → after, state, „Zurücknehmen“ after the cost); a selected collapsed subprocess (no fact in facts v1) offers „Verknüpfen mit …“: an accepted manual relation from its process to the picked process through `POST …/relations`, with „Rückgängig“. „Relationen“: two-line cards (type icon, the element, the status; the arrow with the other end's name and key; the confidence on a proposal only; „Aufruf, ausgehend: …“ as the accessible name), the selected one with „Zu … wechseln“ and „Prüfen“. `?relation=rel_…` highlights its endpoints (marker plus „Von“/„Nach“ label); `?element=` (a click on the canvas, a question's „Im Diagramm zeigen“) highlights one element and filters both tabs, its label in the panel header with „Alle zeigen“; elements with a finding keep the marker „Befund“ (the section „Befunde“ went, Q2; since owner decision 35's third review read from `GET …/findings?modelKey=`, which lists every ref of the model in a capped finding, the others' after them up to 100; a failing request for them shows „Modell konnte nicht geladen werden“, as a failing landscape does; since blind review 15 the header says „Ein Befund fehlt gerade: …“ when that answer carries `claimBoundUnavailable`, and „Fragen“ says that questions about processes without a connection are missing when its open questions carry `candidatesUnavailable`, with the texts of the tab „Offene Fragen“); amended shapes get a small pen on their lower right corner; the legend „gewählter Endpunkt · hat Relationen · Klick auf ein Element filtert die Liste.“ until the first click on an element, then behind the info button next to the zoom controls |
 
 **The project shell** (UX1, [UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md) §2.2, §3.1, owner decision
 26; `src/routes/project.tsx`, `components/page-shell.tsx`): the crumb „analyzr › <Projekt>“ (a page
@@ -3851,7 +3851,10 @@ tabs „Übersicht“, „Relationen“, „Wertschöpfungskette“, „Offene F
 scrolling row of 35 px on a phone), each badge its object's open work and never 0, all from
 `src/lib/project-counts.ts` `useProjectCounts` (the same numbers feed „Als Nächstes“ and „Offene
 Punkte“; the three badges never count one item: „Relationen“ `isReviewItem`, „Wertschöpfungskette“
-`isOpenPlacement`, „Offene Fragen“ `totals.ask`, holds only there). Pinned right of the row,
+`isOpenPlacement`, „Offene Fragen“ `totals.ask`, holds only there; while the head's candidates are
+missing, `candidatesUnavailable`, „Offene Fragen“ shows its count with „+“, also „0+“, and why as
+its title and to screen readers, since „Prozess ohne Verbindung“ is held back then, blind review
+15). Pinned right of the row,
 outside its scrolling part: the button „Hochladen“ (editors and owners) and the owners' menu
 „Einstellungen“ (a gear: „Agent verbinden“, „Annahmeregeln“). Menus and popovers in the entry chunk
 (the gear, „Exportieren“, „Agent starten“) are `components/light-popover.tsx`: a trigger with
@@ -4769,8 +4772,10 @@ abspecken“):
   `too-complex` (CPU time or heap; remembered for the version, 64 bytes) or `server-busy` (the
   backstop; not remembered, the next read tries again). Its queue is bounded (blind review 12): as
   many passes compute as the pool has workers, at most `CANDIDATE_QUEUE` (4) more wait, and a new
-  version beyond them is `server-busy` at once; a reader waits at most `CANDIDATE_WAIT_MS` (30 s)
-  from its request, then reads `server-busy` while the pass goes on and is kept for the next read; a
+  version beyond them is `server-busy` at once; a request waits for passes at most
+  `CANDIDATE_WAIT_MS` (30 s) in all, counted from its first wait (`candidateWait`, blind review 15:
+  its upload, parse and transactions before that wait spend none of it), then reads `server-busy`
+  while the pass goes on and is kept for the next read; a
   waiting pass of a project's head is dropped (its readers `server-busy`) once a newer head of that
   project is asked for, and a head's facts are read only when its pass starts (a head that moved
   meanwhile ends it `server-busy` without computing). No transaction waits for a pass: a use case
@@ -4782,8 +4787,10 @@ abspecken“):
   write, is finished after the transaction when its pass is not at hand, so the derivation is not
   parsed twice. A claim computes, at once and before its transaction, only the passes of the
   projects whose tasks it will take (`TaskStore.upcoming`, the claim's query without the lock);
-  inside, a relations task whose pass is not at hand stays queued (`skipRelationsIn`), and a claim
-  with fewer items than `max` names its project in `deferred`.
+  inside, a relations task whose pass is not at hand stays queued (`skipRelationsIn`); a claim with
+  fewer items than `max` computes the passes of those projects whose tasks would fill its room after
+  its transaction and claims again, round after round, until it is full, nothing is deferred or a
+  round gets none of its passes (blind review 15), and only then names a project in `deferred`.
 - **Calibration** (Node 24.23 on 12 cores busy with other work, load 3 to 10; the CPU time of the
   worker thread; `apps/server/src/parse/pool.ts` `PARSE_LIMITS`). The costliest real shapes are the
   MIWG exports scaled to the file limits (40 files: the largest export of each tool and the
@@ -11173,8 +11180,8 @@ owner's two answers, each fixed with a test that fails without it:
    the released procedures end a run on an empty claim). A claim that took fewer than `max` items
    and has projects in `deferred` now computes those projects' passes after its transaction, at
    most `max` of them, outside any transaction and within the request's deadline (item 6), and then
-   claims once more for the room left; `deferred` names only the projects whose pass is still
-   missing. The released procedures need nothing new: a claim that can wait for a pass hands out its
+   claims once more for the room left (since blind review 15 round after round, item 1 there);
+   `deferred` names only the projects whose pass is still missing. The released procedures need nothing new: a claim that can wait for a pass hands out its
    task (`claim-deferred.test.ts`, "gives each of three agents claiming one task at once a task").
 2. **`deferred` with the claim's own filter.** `deferred` counted a project's claimable tasks
    without the claim's `modelKey`, so a claim for one model named projects whose tasks it could not
@@ -11210,7 +11217,8 @@ owner's two answers, each fixed with a test that fails without it:
    times, and each run waited up to 30 s (`CANDIDATE_WAIT_MS`), so a request could wait two
    minutes; the claim's waits added to that. A middleware (`candidateWait`) now sets one deadline
    per request, 30 s from its start, that every wait of the request shares
-   (`withCandidateDeadline`, an `AsyncLocalStorage`).
+   (`withCandidateDeadline`, an `AsyncLocalStorage`; since blind review 15 a budget counted from
+   the request's first wait, `withCandidateBudget`, item 3 there).
 7. **„Zurückhalten, Schreiben ablehnen“** (the owner's answer for reads without candidates):
    without the head's candidates every process looked unconnected, so the open questions raised an
    `isolated-process` for each (20 → 23 in `nordwind-handel` while the server was busy), and a
@@ -11223,7 +11231,8 @@ owner's two answers, each fixed with a test that fails without it:
    withdrawal of an answer, an amendment and its dry run (`withPasses` with `busy: 'refuse'`); with
    `too-complex` they go through, as before. The web says the 503 in German. `GET …/findings` and
    `GET …/landscape` (and `get_landscape`) carry `claimBoundUnavailable` when the server was too
-   busy to compute `claim-bound`, and the web's „Befunde“ says so.
+   busy to compute `claim-bound`, and the web's „Befunde“ says so (since blind review 15 the model
+   view too, item 4 there).
 8. **No degraded answer kept.** The landscape's ETag (`"s<seq>"`) kept an answer without
    `claim-bound` until the next event (a later `If-None-Match` got 304). An answer read without the
    head's candidates for `server-busy` now has no ETag and `Cache-Control: no-store` (the
@@ -11247,6 +11256,109 @@ sending one's leaves out); with `key` relations the claim names 500 relations an
 Of the review's 30 mutants, re-expressed where the code moved, 29 now fail a test, N5 and N16
 among them; the one left, the pair quota's queues sorted by ref (N11), is equivalent, since every
 round sorts its turns by rank.
+
+
+**Blind review 15** (2026-12-09; the round `f9add5d..5301722`, the branch at `5301722`). Its
+findings, each fixed with a test that fails on `5301722` (or, item 6, kills its mutant):
+
+1. **A claim round after round** (high). The claim retried exactly once and computed only the
+   passes of the deferred projects whose next tasks fit its room, with `max: 1` the oldest
+   deferred project's, which other retrying claims could take first: five agents claiming one
+   task each over three projects of two tasks each (the first project's pass held until all five
+   asked, the second's until the three claims left retried, or 300 ms) left one of them with
+   `{"items":[],"deferred":["third:2"]}` every time, though the owner's „Server wartet, versucht neu“ is there so that agents whose released
+   procedure stops at an empty claim get a task while one is claimable. Now warm-and-claim
+   repeats, each round outside any transaction: a round computes the passes of the deferred
+   projects whose tasks a claim of the room left takes next (`TaskStore.upcoming` over those
+   projects' relations tasks; a project another claim emptied meanwhile is passed over, and the
+   next round warms the projects deferred then) and claims for that room. The rounds end when the
+   claim is full, nothing is deferred, the round's projects lost their tasks to other claims
+   meanwhile (`deferred` is then empty: nothing is left to come back for) or none of the round's
+   passes came (the request's wait budget spent, the queue full, their heads moved; they stay
+   deferred). Once the budget is spent every pass not kept reads `server-busy` at once, so the
+   rounds end within it. A pass that comes out `too-complex` in a later round counts as come, and
+   its project's task is handed out with `bounds.candidates` `unavailable`, as in the first round
+   (`claim-deferred.test.ts`: "gives each a task: a claim whose round found its tasks taken claims
+   again", the review's probe as a test; "computes the passes of every deferred project its room
+   needs in one round", `max: 3`; "hands out a deferred project's task once its pass came out too
+   complex"; "names no project deferred whose tasks other claims took while it waited").
+2. **A later round's failure keeps the tasks claimed before** (medium). Only a returned failure
+   (an input that could not be built) was answered with the first round's tasks; a thrown error
+   after the first transaction committed (the database, a lock, `policy.require` after a role
+   change) answered 500, and the first round's tasks stayed `claimed` with lease tokens the caller
+   never got, for the 15 minutes of `LEASE_MINUTES` and one attempt. Now any failure of a later
+   round, returned or thrown, its warm-up included, answers the tasks claimed so far with the last
+   round's `deferred`; only a claim that claimed nothing rethrows ("answers the tasks claimed
+   before when a later round fails, and the projects deferred", the review's probe with a
+   connection error at the later round's `BEGIN`).
+3. **The wait budget from the first wait** (low to medium; decided by the implementing agent as
+   the owner's delegate, HANDOFF §4 decision 36 (v)). The 30 s a request may wait for passes ran
+   from the request's start, so an import dry run whose upload and parse took longer answered
+   `candidatesUnavailable: "server-busy"` for a pass of milliseconds, and with the real 120 s parse
+   budget every dry run parsing over 30 s did. The 30 s are now a budget for waiting for passes
+   per request, started at its first wait and shared by all its waits, the transactions between
+   them included: `withCandidateBudget` (replacing `withCandidateDeadline`) sets the deadline at
+   the first wait, and `candidateWait` gives each request one (`candidate-passes.test.ts` "starts a
+   request's budget at its first wait, not at its start"; `candidate-pass-heads.test.ts` "leaves a
+   dry run whose parse took longer than the budget its pass of milliseconds", 800 ms of parse
+   against a 500 ms budget).
+4. **The web says it everywhere** (low). The model view's findings came from
+   `modelFindingsQuery`, which kept only the items, so a missing `claim-bound` vanished there
+   silently, and the model view's open questions and the badge summary dropped
+   `candidatesUnavailable`. Now the model view's header says „Ein Befund fehlt gerade: …“ (its
+   canvas marks may lack „Zu viele Paare für eine Analyse“), its „Fragen“ say that questions about
+   processes without a connection are missing (the tab's texts, now in `lib/open-questions.ts`),
+   and the badge „Offene Fragen“ shows its count with „+“, also „0+“, and why as its title and to
+   screen readers (`model-view-findings.test.tsx`, `open-questions.test.tsx`). The models table's
+   „Offene Punkte“ per model carry no mark: the badge above them says it.
+5. **Leases and the cache per claim transaction.** Each claim transaction takes its own `now` and
+   lease (a later round's leases were up to 30 s short: "takes only the room left, with leases
+   from its own transaction", the clock moved 20 s by the later round's pass) and reads a pass the
+   cache keeps before the warm-up's outcome, so a warm-up refused with `server-busy` no longer
+   masks a pass kept by now ("reads a pass kept by now over the warm-up's refusal, in one claim
+   transaction").
+6. **Surviving mutants.** Tests now kill B4 (a later round taking `max`, not the room left), B5 (a
+   failing later round dropping `deferred`), B6 (`deferred` beside a full claim: "names no
+   deferred project once the claim is full"), B7 (a refusing write reading `server-busy` on its
+   last attempt instead of answering 503: the new `head-passes.test.ts`), B8 (a queued pass a
+   reader without a head, a dry run, waits for dropped once the project moved on), B9 (an older
+   head never reading a pass under way: the review's flights probe as a test), B12 (a judged
+   relation beyond the bound not listed: the receiver's claim lists the relation the hub's agent
+   proposed, which the receiver's own bound leaves out, as its judgement in `judged` names
+   it), C4 (a reader of the newest head counted as older: the next read of a head whose pass the
+   server was too busy for computes it again) and C10 (a round's room capped at one). C5 (a
+   deferred project's tasks counted without the claim's filter), killed in the review, survived
+   this round's loop, whose clearing of deferred projects with no task left to warm hid the
+   project the mutant deferred; the count shows it now ("counts the deferred project's tasks under
+   the claim's own filter"). The review
+   called C3 (a flight keeping the oldest seq a project asked it for) equivalent; it is not
+   quite: the seq counts only once the queue forgot the project's newest head (after 4,096 other
+   projects asked) and a late older head of it arrives, which then dropped a queued pass the
+   project's current head still reads; a test covers that ("keeps the newest head a project asked
+   a pass for, so a late older head drops none it still reads").
+
+The review's probes on the final head (copied in for the run, never committed):
+`zz-blind15-claim-race` gives each of the five agents a task (`first`, `second` twice each,
+`third` once; before, one got an empty claim with `deferred` every time), also with `second`'s
+pass taking 300 ms; `zz-blind15-claim-lost` answers 200 with the first round's tasks (`first`'s
+two), and the next claim gets `second`'s two (before 500, with `first`'s tasks claimed for
+nobody); in `zz-blind15-deadline` the landscape, `get_landscape` and both claims end shortly after
+the 500 ms budget (540 to 650 ms) as before, and its dry run after a slow parse gets its pass when
+run alone or with a second worker (before `server-busy` either way), while in the file as written
+its earlier test's hanging pass holds the one worker, so there that dry run still reads
+`server-busy`, rightly; `zz-blind15-flights`,
+`zz-blind15-estimate` and `zz-blind15-too-complex` pass as before. The claims of `_sample` and
+`nordwind-handel` are byte for byte as on `main` (ids normalized). All 50 mutants are killed on
+the final head: the review's 27 (B1 to B17, C1 to C10), eight of this round's own changes (D1 to
+D8: the budget from the request's start again, a later round leasing from the request's start, a
+warm-up's refusal over the cache, `deferred` kept when its projects lost their tasks, no stop when
+no pass came, a `too-complex` pass ending the rounds, a failing later round losing the tasks
+claimed before, a later round looking ahead at placement tasks too) and the 15 of round three's
+that touch the files this round changed (R1, R2, R11, N1 to N5, N7 to N9, N14, N16, N17, N19). C5
+and D8 survived the first run; the test named in item 6 kills C5, and "foresees only relations
+tasks, so an older placement task queued meanwhile ends no round" D8 (an older placement task
+another agent gives back between two rounds made the mutant's look-ahead find no relations task
+and drop the deferred project).
 
 Still open (HANDOFF §7 and §8): a claim's own facts and
 findings are not bounded (76.5 MB at most within the file limits, while MCP clients cut answers at
@@ -11275,7 +11387,8 @@ or left `uncovered`; `bounds.candidates` `bounded` means the candidates were ran
 compatible, `unavailable` (`too-complex`) that there are none for this landscape (the relations'
 pairs only), and `bounds.compatibleOmitted` that the search space was cut; a claim with `deferred`
 (and fewer items than asked for) means the server waited for the candidates of those projects and
-claimed once more within 30 s, and they are still being computed: their tasks stay queued with
+claimed again, round after round, until no pass came within its 30 s of waiting, and they are still
+being computed: their tasks stay queued with
 their attempts untouched, so claim again in a minute rather than ending the run, and a claim with
 neither items nor `deferred` means there is nothing to do; a write that answers 503 `server-busy`
 (a note, an action or an amendment while the candidates are missing) wrote nothing and can be sent
