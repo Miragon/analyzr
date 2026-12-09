@@ -14,10 +14,18 @@
  *   status, and the finding is gone. A `name-fan-out` finding raises no open
  *   question;
  * - an answer lists at most 100 refs of a finding and counts them all
- *   („Kappen mit Anzahl“, review of 2026-12-08): the findings, the
- *   landscape and the dry run of a model with one more end of the name
- *   (the finding resolved and added) list the first 100 of the 4,000 ends
- *   with `refCount` 4,000, while the stored finding keeps every end;
+ *   („Kappen mit Anzahl“, review of 2026-12-08): the findings and the
+ *   landscape list the first 100 of the 4,000 ends with `refCount` 4,000,
+ *   while the stored finding keeps every end; the dry run of a model with
+ *   one more end of the name resolves that finding and adds one that lists
+ *   the new model's end first;
+ * - an answer about one model lists that model's refs first (third review
+ *   of 2026-12-08): next to a model with 300 throws and 300 catches of one
+ *   name, a model with one throw of it finds its end in the finding its
+ *   PUT's and its import's dry run add, in `GET …/findings?modelKey=` and in
+ *   the finding its deletion resolves, and never in the one resolved by its
+ *   arrival; the first 100 of the 601 ends in order are all the other
+ *   model's;
  * - at the overall bound („Größte Namen zuerst“, 2026-12-08), 100 names of
  *   100 pairs (exactly 10,000) and one model with one pair of a new name:
  *   only the first of the largest names gives way, its 100 undecided
@@ -30,7 +38,10 @@ import {
   MAX_FINDING_REFS,
   type Finding,
   type FindingList,
+  type ImportImpact,
+  type ImportResult,
   type Landscape,
+  type ModelPage,
   type OpenQuestionPage,
   type PutModelDryRunResult,
   type Relation,
@@ -186,12 +197,109 @@ describe('a message name shared by 2,000 throws and 2,000 catches', () => {
     expect(impact.findingsResolved.count).toBe(1);
     expect(impact.findingsResolved.items.map(shape)).toEqual([listed]);
     expect(impact.findingsAdded.count).toBe(1);
+    // The dry run is about fan/noch-einer: its one end first, then the first 99 of the others.
     expect(impact.findingsAdded.items.map(shape)).toEqual([
-      { kind: 'name-fan-out', refs: all.slice(0, MAX_FINDING_REFS), refCount: 4001 },
+      {
+        kind: 'name-fan-out',
+        refs: ['fan/noch-einer#More_0', ...all.slice(0, MAX_FINDING_REFS - 1)],
+        refCount: 4001,
+      },
     ]);
     // Without the cap the dry run carried all 8,001 refs, the findings and the landscape 4,000.
     expect(text.length).toBeLessThan(20_000);
   }, 60_000);
+});
+
+describe('a model with one end of a name that another model has 600 of', () => {
+  const P = 'own-refs';
+  const HOSTILE = 'h/hostile';
+  const VICTIM = 'z/victim';
+  const OWN = `${VICTIM}#V_0`;
+  const victim = single('Process_Victim', events('intermediateThrowEvent', 'V', 1));
+  /** The first 100 of the other model's 600 ends, in order (UTF-16 code units). */
+  let hostileFirst: string[];
+
+  const shape = (f: Finding | undefined) => ({
+    kind: f?.kind,
+    refs: f?.refs,
+    refCount: f?.refCount,
+  });
+  const ownFirst = (refCount: number) => ({
+    kind: 'name-fan-out',
+    refs: [OWN, ...hostileFirst.slice(0, MAX_FINDING_REFS - 1)],
+    refCount,
+  });
+  const othersOnly = (refCount: number) => ({
+    kind: 'name-fan-out',
+    refs: hostileFirst,
+    refCount,
+  });
+
+  beforeAll(async () => {
+    await t.createProject(P);
+    const res = await t.putModel(P, HOSTILE, fanModel(300, 300));
+    expect(res.status, (await res.clone().text()).slice(0, 400)).toBe(201);
+    const rows = await database.db.execute<{ refs: string[] }>(
+      sql`SELECT f.refs FROM finding f JOIN project p ON p.id = f.project_id WHERE p.key = ${P}`,
+    );
+    const [stored] = rows.rows.map((r) => r.refs);
+    expect(stored).toHaveLength(600);
+    hostileFirst = (stored ?? []).slice(0, MAX_FINDING_REFS);
+    expect(hostileFirst.every((ref) => ref.startsWith(`${HOSTILE}#`))).toBe(true);
+  });
+
+  it('finds its end in the finding its dry runs add, not in the one they resolve', async () => {
+    const res = await t.asOwner(
+      `/api/v1/projects/${P}/models/by-key/${encodeURIComponent(VICTIM)}?dryRun=true`,
+      { method: 'PUT', headers: { 'content-type': 'application/xml' }, body: victim },
+    );
+    const text = await res.text();
+    expect(res.status, text.slice(0, 400)).toBe(200);
+    const put = (JSON.parse(text) as PutModelDryRunResult).impact;
+    expect(put.findingsAdded.items.map(shape)).toEqual([ownFirst(601)]);
+    expect(put.findingsResolved.items.map(shape)).toEqual([othersOnly(600)]);
+
+    const form = new FormData();
+    form.append('files', new Blob([victim]), `${VICTIM}.bpmn`);
+    const imported = await json<ImportResult>(`/api/v1/projects/${P}/imports?dryRun=true`, {
+      method: 'POST',
+      body: form,
+    });
+    expect(imported.impact?.findingsAdded.items.map(shape)).toEqual([ownFirst(601)]);
+    expect(imported.impact?.findingsResolved.items.map(shape)).toEqual([othersOnly(600)]);
+  });
+
+  it('lists its end first in its findings, and its deletion resolves the finding with it', async () => {
+    const res = await t.putModel(P, VICTIM, victim);
+    expect(res.status, (await res.clone().text()).slice(0, 400)).toBe(201);
+    // The project's findings and the landscape keep the finding's order: the first 100 of 601.
+    const findings = await json<FindingList>(`/api/v1/projects/${P}/findings`);
+    expect(findings.items.map(shape)).toEqual([othersOnly(601)]);
+    const landscape = await json<Landscape>(`/api/v1/projects/${P}/landscape`);
+    expect(landscape.findings.map(shape)).toEqual([othersOnly(601)]);
+    // The model view's findings: the model's refs first.
+    const own = await json<FindingList>(
+      `/api/v1/projects/${P}/findings?modelKey=${encodeURIComponent(VICTIM)}`,
+    );
+    expect(own.items.map(shape)).toEqual([ownFirst(601)]);
+    const hostile = await json<FindingList>(
+      `/api/v1/projects/${P}/findings?modelKey=${encodeURIComponent(HOSTILE)}`,
+    );
+    expect(hostile.items.map(shape)).toEqual([othersOnly(601)]);
+    // Only findings with a ref in the model.
+    expect(
+      (await json<FindingList>(`/api/v1/projects/${P}/findings?modelKey=a%2Fnone`)).items,
+    ).toEqual([]);
+
+    const models = await json<ModelPage>(`/api/v1/projects/${P}/models`);
+    const victimId = models.items.find((m) => m.key === VICTIM)?.id;
+    if (!victimId) throw new Error(`${VICTIM} missing`);
+    const impact = await json<ImportImpact>(
+      `/api/v1/projects/${P}/models/${victimId}/deletion-impact`,
+    );
+    expect(impact.findingsResolved.items.map(shape)).toEqual([ownFirst(601)]);
+    expect(impact.findingsAdded.items.map(shape)).toEqual([othersOnly(600)]);
+  });
 });
 
 describe('a message name crossing the bound', () => {

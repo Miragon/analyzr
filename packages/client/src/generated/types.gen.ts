@@ -5260,7 +5260,12 @@ export type ListFindingsData = {
      */
     project: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Immutable model key: lowercase slug segments separated by `/`.
+     */
+    modelKey?: ModelKey;
+  };
   url: '/api/v1/projects/{project}/findings';
 };
 

@@ -177,6 +177,17 @@ export const NoLinkList = z
   .meta({ id: 'NoLinkList', description: 'Live, current agent no-links, oldest first.' });
 export type NoLinkList = z.infer<typeof NoLinkList>;
 
+/** Query parameters of `GET …/findings`. */
+export const FindingQuery = z.object({
+  /**
+   * Only findings with a ref in this model; one with more than
+   * `MAX_FINDING_REFS` refs lists this model's first (`capFindingRefs`), so
+   * the model view marks its own elements.
+   */
+  modelKey: ModelKey.optional(),
+});
+export type FindingQuery = z.infer<typeof FindingQuery>;
+
 export const FindingList = z
   .object({ items: z.array(Finding) })
   .meta({ id: 'FindingList', description: 'Deterministic findings of the project head.' });

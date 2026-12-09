@@ -179,15 +179,16 @@ export function amendmentEffect(input: {
       changed.push(view({ type: r.type, from: r.fromRef, to: r.toRef }));
   }
 
+  // Each with at most MAX_FINDING_REFS refs, the amended model's first, compared with all of them.
+  const ours = new Set([modelKey]);
   return {
     effect: {
-      // Each with at most MAX_FINDING_REFS refs, compared with all of them.
       findingsResolved: before.findings
         .filter((f) => !afterFindings.has(findingKey(f)))
-        .map(capFindingRefs),
+        .map((f) => capFindingRefs(f, ours)),
       findingsAdded: after.findings
         .filter((f) => !beforeFindings.has(findingKey(f)))
-        .map(capFindingRefs),
+        .map((f) => capFindingRefs(f, ours)),
       accepted: sortRelations(accepted),
       proposed: sortRelations(proposed),
       withdrawn: sortRelations(withdrawn),

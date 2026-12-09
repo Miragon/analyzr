@@ -155,8 +155,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   '0.1.8': 'a253b476e528ffc61539cd964de1d397be669774314d1765905671c68b44aa68',
   // Owner decision 35: the bundled CLI analyzr.mjs carries the contracts' finding kind
   // name-fan-out and a finding's refCount (an answer lists at most 100 refs of a finding,
-  // `models amend` counts the rest); skills and the other scripts unchanged.
-  '0.1.9': '1e06e4b1b4e4e2c5c0782370985b124b4b91cc9781f6ae62d96b58a2e913b27f',
+  // `models amend` counts the rest) and GET …/findings's modelKey; skills and the other
+  // scripts unchanged.
+  '0.1.9': '94b333858f4f7b0acd9252557f15aec5be1b87ee0c717b3f0ddcf2bdea406167',
 };
 
 async function pluginFiles(): Promise<string[]> {

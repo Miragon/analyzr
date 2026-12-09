@@ -119,6 +119,7 @@ import {
 import { CreateProjectBody, Project, ProjectPage, ProjectSummary } from './projects.ts';
 import {
   FindingList,
+  FindingQuery,
   NoLinkList,
   NoLinkQuery,
   Relation,
@@ -914,7 +915,11 @@ export const apiRoutes = withDemoReadOnly({
     operationId: 'listFindings',
     tags: ['relations'],
     summary: 'Deterministic findings of the project head',
-    request: { params: projectParams },
+    description:
+      'Each finding lists at most its first 100 refs, with `refCount` counting them all when it ' +
+      'has more. `modelKey` keeps the findings with a ref in that model, and a finding with more ' +
+      "than 100 refs then lists that model's refs first.",
+    request: { params: projectParams, query: FindingQuery },
     responses: { 200: json(FindingList, 'Findings'), ...problems(...READ_PROBLEMS) },
   },
   listNoLinks: {

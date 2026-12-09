@@ -9591,6 +9591,7 @@ const NoLinkList = object({ items: array(NoLink) }).meta({
 	id: "NoLinkList",
 	description: "Live, current agent no-links, oldest first."
 });
+const FindingQuery = object({ modelKey: ModelKey.optional() });
 const FindingList = object({ items: array(Finding) }).meta({
 	id: "FindingList",
 	description: "Deterministic findings of the project head."
@@ -11707,7 +11708,11 @@ withDemoReadOnly({
 		operationId: "listFindings",
 		tags: ["relations"],
 		summary: "Deterministic findings of the project head",
-		request: { params: projectParams },
+		description: "Each finding lists at most its first 100 refs, with `refCount` counting them all when it has more. `modelKey` keeps the findings with a ref in that model, and a finding with more than 100 refs then lists that model's refs first.",
+		request: {
+			params: projectParams,
+			query: FindingQuery
+		},
 		responses: {
 			200: json$1(FindingList, "Findings"),
 			...problems(...READ_PROBLEMS)

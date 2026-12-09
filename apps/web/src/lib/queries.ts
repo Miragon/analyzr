@@ -16,6 +16,7 @@ import {
   listAnalyses,
   listAutoAcceptRules,
   listAutoAccepted,
+  listFindings,
   listModels,
   listNoLinks,
   listOpenQuestions,
@@ -34,6 +35,7 @@ import type {
   AutoAcceptRevocationResult,
   AutoAcceptLedgerEntry,
   AutoAcceptRuleList,
+  Finding,
   Landscape,
   Model,
   ModelAmendment,
@@ -72,6 +74,8 @@ export const keys = {
   models: (project: string) => ['project', project, 'models'] as const,
   landscape: (project: string) => ['project', project, 'landscape'] as const,
   noLinks: (project: string) => ['project', project, 'no-links'] as const,
+  modelFindings: (project: string, modelKey: string) =>
+    ['project', project, 'findings', modelKey] as const,
   agentTokens: (project: string) => ['project', project, 'agent-tokens'] as const,
   relation: (project: string, id: string) => ['project', project, 'relation', id] as const,
   assertions: (project: string, id: string) =>
@@ -179,6 +183,18 @@ export const landscapeQuery = (project: string) =>
   queryOptions({
     queryKey: keys.landscape(project),
     queryFn: (): Promise<Landscape> => unwrap(getLandscape({ client: api, path: { project } })),
+  });
+
+/**
+ * The findings with a ref in one model, each listing that model's refs first
+ * (`GET …/findings?modelKey=`): the landscape lists at most the first 100
+ * refs of a finding, which may name none of this model's.
+ */
+export const modelFindingsQuery = (project: string, modelKey: string) =>
+  queryOptions({
+    queryKey: keys.modelFindings(project, modelKey),
+    queryFn: async (): Promise<Finding[]> =>
+      (await unwrap(listFindings({ client: api, path: { project }, query: { modelKey } }))).items,
   });
 
 /** Agents' live, current no-links, also on pairs without a relation (oldest first). */

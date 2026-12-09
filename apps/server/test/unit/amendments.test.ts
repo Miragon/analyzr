@@ -547,6 +547,52 @@ describe('the fields an amendment can set', () => {
     expect(effect.findingsAdded).toEqual([fanOut(MAX_FINDING_REFS)]);
   });
 
+  it("lists the amended model's refs of a finding first (third review of 2026-12-08)", async () => {
+    const ctx = await context();
+    const amended = await extractFacts(auftrag({ callRechnung: 'Process_Rechnung' }), {
+      modelKey: AUFTRAG_KEY,
+    });
+    // 300 ends of another model that sort before the amended model's one end.
+    const others = Array.from(
+      { length: 300 },
+      (_, i) => `a/andere#E${String(i).padStart(4, '0')}` as Ref,
+    );
+    const own = `${AUFTRAG_KEY}#Throw_Bestellung` as Ref;
+    const fanOut = (refs: Ref[]): Finding => ({
+      kind: 'name-fan-out',
+      refs,
+      detail: `${refs.length} Enden`,
+    });
+    // Before: the name with the model's end (301 ends); after the amendment: without it (300).
+    const findings = [[fanOut([...others, own])], [fanOut(others)]];
+    const trust = trustOfModels(ctx.projectFacts);
+    const { effect } = amendmentEffect({
+      modelKey: AUFTRAG_KEY,
+      projectFacts: ctx.projectFacts,
+      amended,
+      relations: [],
+      runRules: () => ({ relations: [], findings: findings.shift() ?? [] }),
+      trust: { before: trust, after: trust },
+      candidates: [],
+    });
+    expect(effect.findingsResolved).toEqual([
+      {
+        kind: 'name-fan-out',
+        refs: [own, ...others.slice(0, MAX_FINDING_REFS - 1)],
+        refCount: 301,
+        detail: '301 Enden',
+      },
+    ]);
+    expect(effect.findingsAdded).toEqual([
+      {
+        kind: 'name-fan-out',
+        refs: others.slice(0, MAX_FINDING_REFS),
+        refCount: 300,
+        detail: '300 Enden',
+      },
+    ]);
+  });
+
   it('accepts a call target set in analyzr on a derived caller (decision 25.2), else proposes it', async () => {
     const ctx = await context();
     const amended = await extractFacts(auftrag({ callRechnung: 'Process_Rechnung' }), {

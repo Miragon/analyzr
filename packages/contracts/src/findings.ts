@@ -43,9 +43,13 @@ export type FindingKind = z.infer<typeof FindingKind>;
  * twice that in the dry run of a model with one element of the name (the
  * finding resolved and added). Beyond the bound a finding lists its first
  * refs in its own order (sorted by UTF-16 code units) and counts them all in
- * `refCount` ({@link capFindingRefs}). The stored finding keeps every ref,
- * and a claim input lists every ref of its model (of a `name-fan-out` only
- * the model's own, as many as the model has).
+ * `refCount` ({@link capFindingRefs}); an answer about some models (the dry
+ * run of a PUT or an import, a deletion's impact, an amendment's effect,
+ * `GET …/findings?modelKey=`) lists their refs first (third review of
+ * 2026-12-08: a model with one end of a name that 600 ends of another model
+ * share never saw its own ref). The stored finding keeps every ref, and a
+ * claim input lists every ref of its model (of a `name-fan-out` only the
+ * model's own, as many as the model has).
  */
 export const MAX_FINDING_REFS = 100;
 
@@ -55,8 +59,8 @@ export const Finding = z
     /**
      * Affected elements, sorted; one finding per call, per duplicated process id, per throw or
      * catch, per name with too many pairs (`name-fan-out`: every end of its pairs). An answer
-     * lists at most {@link MAX_FINDING_REFS}, the first in this order, and counts all in
-     * `refCount`.
+     * lists at most {@link MAX_FINDING_REFS}, the first in this order (in an answer about some
+     * models, theirs first), and counts all in `refCount`.
      */
     refs: z.array(Ref).min(1),
     /**
@@ -80,14 +84,35 @@ export type Finding = z.infer<typeof Finding>;
 /**
  * A finding as an answer lists it: at most {@link MAX_FINDING_REFS} refs,
  * the first in the finding's order, and `refCount` with the number of all
- * when there are more; a finding within the bound as it is.
+ * when there are more; a finding within the bound as it is. With `models`
+ * (an answer about these models: the file of a PUT's dry run or the files of
+ * an import's, a deleted or amended model, the model view's), a finding
+ * above the bound lists their refs first, up to the bound, then the others,
+ * each part in the finding's order: the first 100 of 600 ends of one model
+ * never named the one end of the model the answer is about.
  */
-export function capFindingRefs(f: Finding): Finding {
+export function capFindingRefs(f: Finding, models?: ReadonlySet<string>): Finding {
   if (f.refs.length <= MAX_FINDING_REFS) return f;
   return {
     kind: f.kind,
-    refs: f.refs.slice(0, MAX_FINDING_REFS),
+    refs:
+      models === undefined || models.size === 0
+        ? f.refs.slice(0, MAX_FINDING_REFS)
+        : theirsFirst(f.refs, models),
     refCount: f.refCount ?? f.refs.length,
     detail: f.detail,
   };
+}
+
+/** The first {@link MAX_FINDING_REFS} refs with those of `models` first, each part in order. */
+function theirsFirst(refs: readonly Ref[], models: ReadonlySet<string>): Ref[] {
+  const theirs: Ref[] = [];
+  const others: Ref[] = [];
+  for (const ref of refs) {
+    // A model key never contains `#` (MODEL_KEY_PATTERN).
+    const list = models.has(ref.slice(0, ref.indexOf('#'))) ? theirs : others;
+    if (list.length < MAX_FINDING_REFS) list.push(ref);
+    if (theirs.length === MAX_FINDING_REFS) break;
+  }
+  return [...theirs, ...others].slice(0, MAX_FINDING_REFS);
 }

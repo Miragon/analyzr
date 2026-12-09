@@ -32,6 +32,7 @@ import { derivedChip, importLossOf } from '@/lib/provenance';
 import {
   contentQuery,
   landscapeQuery,
+  modelFindingsQuery,
   modelOpenQuestionsQuery,
   modelsQuery,
   projectQuery,
@@ -403,18 +404,21 @@ function ModelView() {
     [landscape.data, modelKey],
   );
   // The canvas marker „Befund“ stays (the section „Befunde“ went, Q2): elements with a finding.
-  // The landscape lists at most 100 refs of a finding (`MAX_FINDING_REFS`): a name-fan-out
-  // with more marks only those.
+  // An answer lists at most 100 refs of a finding (`MAX_FINDING_REFS`), the first 100 of a
+  // name-fan-out of another model's 600 ends name none of this model's: the model's findings
+  // list its refs first (`GET …/findings?modelKey=`), and a model with more than 100 ends of
+  // one name marks its first 100.
+  const modelFindings = useQuery(modelFindingsQuery(project, modelKey));
   const findingElements = useMemo(
     () =>
       new Set(
-        (landscape.data?.findings ?? []).flatMap((f) =>
+        (modelFindings.data ?? []).flatMap((f) =>
           f.refs
             .filter((ref) => splitRef(ref).modelKey === modelKey)
             .map((ref) => splitRef(ref).elementId),
         ),
       ),
-    [landscape.data, modelKey],
+    [modelFindings.data, modelKey],
   );
   const selected = relations.find((r) => r.id === search.relation);
   const listed = search.element

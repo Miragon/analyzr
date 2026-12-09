@@ -6,6 +6,7 @@ import {
   type Fact,
   type FactKind,
   type FindingList,
+  type FindingQuery,
   type Landscape,
   type ModelId,
   type ModelStage,
@@ -156,7 +157,7 @@ export function landscapeUseCases(deps: UseCaseDeps) {
             processes: m.processes,
           })),
           relations: await relationViews(tx, project.id, relations, deps.expectedProcedure()),
-          findings: visibleFindings(findings, relations).map(capFindingRefs),
+          findings: visibleFindings(findings, relations).map((f) => capFindingRefs(f)),
         };
       });
     },
@@ -217,14 +218,27 @@ export function landscapeUseCases(deps: UseCaseDeps) {
     /**
      * The rule tier's findings, without `dangling-throw`/`unmatched-catch`
      * whose endpoint a live relation already connects; each with at most
-     * `MAX_FINDING_REFS` refs and their number (`capFindingRefs`).
+     * `MAX_FINDING_REFS` refs and their number (`capFindingRefs`). With
+     * `modelKey` only those with a ref in that model, each listing that
+     * model's refs first (the model view marks its own elements so).
      */
-    async listFindings(actor: Actor, projectRef: string): Promise<FindingList> {
+    async listFindings(
+      actor: Actor,
+      projectRef: string,
+      query: FindingQuery = {},
+    ): Promise<FindingList> {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
+        const visible = visibleFindings(await tx.findings.list(project.id), relations);
+        const { modelKey } = query;
+        if (modelKey === undefined) return { items: visible.map((f) => capFindingRefs(f)) };
+        const prefix = `${modelKey}#`;
+        const models = new Set([modelKey]);
         return {
-          items: visibleFindings(await tx.findings.list(project.id), relations).map(capFindingRefs),
+          items: visible
+            .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))
+            .map((f) => capFindingRefs(f, models)),
         };
       });
     },
