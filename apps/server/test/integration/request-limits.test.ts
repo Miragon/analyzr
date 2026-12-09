@@ -1,11 +1,13 @@
 /**
  * The request limits of owner decision 39 („Anfragegrenzen“) end to end, with
- * a real PostgreSQL. Each test fails on the server before it:
+ * a real PostgreSQL. Each test but the change list's fails on the server before it:
  * - BPMN is read outside the transaction: a withdrawal reading BPMN holds no
  *   project lock (another write of the project goes through), dry runs
  *   waiting for their parse hold no database connection, and where the
  *   amendments change while a withdrawal or a PUT reads, it reads once more,
- *   and at a second change answers 409 `conflict` writing nothing;
+ *   and at a second change answers 409 `conflict` writing nothing; the change
+ *   list reads each head once, before its transaction (on `main` it read them
+ *   inside, the branch's first version ran its transaction once per model);
  * - one caller's fourth parse-heavy request answers 429 with `Retry-After`
  *   while a second caller is served;
  * - with the parse pool's workers (the stub worker): a full queue answers 503
