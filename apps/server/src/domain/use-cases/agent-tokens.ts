@@ -10,15 +10,11 @@ import {
 import { AGENT_TOKEN_ISSUER, type Actor } from '../actor.ts';
 import { generateAgentTokenSecret } from '../agent-token-secret.ts';
 import { DomainError } from '../errors.ts';
-import { headFingerprints } from '../fingerprints.ts';
 import { requeueAfterLoss } from '../ingest.ts';
-import { modelOf } from '../judgements.ts';
 import { withdrawNoLinks } from '../no-links.ts';
 import { policy } from '../policy.ts';
-import type { AgentTokenRecord, AssertionRecord, ProjectRecord, Tx } from '../ports.ts';
-import { withdrawStance, type ProposalContext } from '../proposals.ts';
-import { byNaturalKey, byRelation, naturalKey } from '../relation-state.ts';
-import { currentStances } from '../status.ts';
+import type { AgentTokenRecord, ProjectRecord, Tx } from '../ports.ts';
+import { withdrawRelationProposalsOf } from '../revocation.ts';
 import { queuePlacementTasks } from '../value-chain/queue.ts';
 import { withdrawPlacementProposalsOf } from '../value-chain/revocation.ts';
 import { toAgentToken } from '../views.ts';
@@ -39,7 +35,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * pipeline proposals and every `placement_input` row it wrote), its claimed
  * placement task is queued again, and the placement task is queued when a
  * process is due (M4b). The relations' withdrawals come in natural key
- * order, as the placements' do (owner decision 38).
+ * order, as the placements' do (owner decision 38), each side planned pure
+ * and written in multi-row statements (`withdrawRelationProposalsOf`,
+ * `withdrawPlacementProposalsOf`).
  *
  * @param seq the `agent_token.revoked` event (stamps the no-link withdrawals)
  * @param procedure the procedure relations claims name now
@@ -60,42 +58,13 @@ async function retractToken(
   released: number;
 }> {
   const reason = `agent token ${token.name} (${token.prefix}…) revoked`;
-  const histories = byRelation<AssertionRecord>(await tx.assertions.listForProject(project.id));
-  const own = (history: readonly AssertionRecord[]) =>
-    currentStances(history).find(
-      (a) => a.principalId === token.principalId && a.kind === 'proposal',
-    );
-  const all = await tx.relations.all(project.id);
-  const relations = new Map(all.map((r) => [naturalKey(r.type, r.fromRef, r.toRef), r]));
-  // In natural key order, whatever order the store reads them in (owner decision 38).
-  const affected = all.filter((r) => own(histories.get(r.id) ?? [])).sort(byNaturalKey);
-  const lost = new Set<string>();
-
-  let withdrawn = 0;
-  if (affected.length > 0) {
-    const ctx: ProposalContext = {
-      tx,
-      projectId: project.id,
-      actor,
-      fps: headFingerprints(await tx.facts.headProjectFacts(project.id)),
-      relations,
-      histories,
-      declared: null,
-      submissionId: null,
-    };
-    for (const relation of affected) {
-      const stance = own(ctx.histories.get(relation.id) ?? []);
-      if (!stance) continue;
-      await withdrawStance(ctx, relation, stance, reason, {
-        principalId: actor.principalId,
-        clientId: actor.clientId,
-      });
-      withdrawn++;
-      if (stance.submissionId !== null) {
-        lost.add(modelOf(relation.fromRef)).add(modelOf(relation.toRef));
-      }
-    }
-  }
+  const { withdrawn, lost, relations } = await withdrawRelationProposalsOf(
+    tx,
+    actor,
+    project.id,
+    token.principalId,
+    reason,
+  );
 
   const noLinks = await tx.noLinks.listLive(
     project.id,
