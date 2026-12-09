@@ -1255,7 +1255,8 @@ and code are in English.
     reachable from about 100 elements. (2) „Doku jetzt, Limit später“: each such flip writes about
     40,000 history rows and every later recompute reads the whole history, so toggling a model
     slows the project's writes without bound; documented (CONCEPT §2, DEVELOPMENT.md), and the
-    per-caller write limit of the planned „Anfragegrenzen“ is to bound its rate (§7). (3) „Kappen
+    per-caller write limit of the planned „Anfragegrenzen“ is to bound its rate (§7; decision 39
+    bounds the writes one caller has in flight, not their rate). (3) „Kappen
     mit Anzahl“: an answer lists at most 100 refs of a finding with `refCount` (the findings, the
     landscape and `get_landscape`, a dry run's impact, an amendment's effect; 434 KB → 2 KB for a
     finding of 24,001 refs, 869 KB → 5 KB for the dry run that resolves and adds it); stored
@@ -1524,6 +1525,69 @@ and code are in English.
     `dominikhorn93/batch-owner-paths`, not merged (§7 "Owner writes over many items").
     Merged on 2026-12-09 as PR
     [#43 fix(server): a recompute's events in natural key order, whatever the store's order (owner decision 38)](https://github.com/Miragon/analyzr/pull/43).
+39. **Request limits** (2026-12-09; „PR Anfragegrenzen“, decided on 2026-12-08 as „PR
+    Anfragegrenzen, direkt danach“ within decision 34, chosen on 2026-12-09 to be done now): the
+    fourth review of decision 34 found that an amendment, a withdrawal and a PUT's derivation parse
+    inside the request's database transaction and under the project lock, so the project's writes
+    wait for the parse, that a request waiting for a worker holds its database connection, a dry
+    run too, and that one caller can keep every worker busy while the queue has no bound, a request
+    whose client is gone still parses, the wait for a worker is not limited and an import's parts
+    are counted after its whole body is read. The owner's scope: parse outside the transaction and
+    the lock, with a version check (derive again once, then 409), every guarantee kept; a dry run
+    releases its connection before it parses; a limit per caller (429 with `Retry-After`) over at
+    least the model PUT, import and dry run, a model's deletion, amendments, withdrawals and their
+    dry runs, value chain saves and dry runs, and candidate-pass waits, measured so that a normal
+    corpus import never meets it; a bounded parse queue (503 `server-busy` with `Retry-After`);
+    abort on disconnect; a deadline including the wait for a worker; an import's parts counted
+    while streaming; the contracts first, the CLI and the plugin honouring or at least saying
+    `Retry-After`, the procedures unchanged, the web in German with „du“. Delivered on
+    `dominikhorn93/request-limits`, not merged (§7 "Request limits"; DEVELOPMENT.md "Request
+    limits, owner decision 39"), with integrate plugin **0.1.11** (the bundled contracts and the
+    German 429/503 sentence; S6 step 5's text fixes take the next number after it). Measured
+    against `main`: a PUT of the project while a withdrawal parses for 3 s took 2,619 ms and takes
+    453 ms; four amendment dry runs waiting for their parse held 4 connections throughout and hold
+    none while they wait; of one reader's 8 parallel import dry runs 3 are served and 5 answer 429
+    within 80 ms while a second caller's PUT takes 522 ms (4,471 ms before); a request whose client
+    went away while queued costs no parse and writes nothing (before: 1.5 s of CPU and a written
+    model); the CLI imported `_sample`, `nordwind-handel` and the plugin's golden bundle, dry run
+    first, against a limit of 1 without a 429. **Taken by the implementing agent (the owner may
+    overrule):** (a) BPMN outside transactions as decision 36's `withPasses` pattern, generic in
+    the infrastructure (`parse/outside.ts`): a transaction that asks for BPMN the request has not
+    read ends (rolled back), the BPMN is read outside it, and it runs again, finding the parse;
+    the domain is unchanged but for an amendment's ids made once per request and the change list
+    reading its heads before its transaction (else one run per model, 409 past 12; found during
+    this work); (b) the version check is the parse's exact input (the bytes' and the amendments'
+    sha256): a change is a run whose earlier parses differ from the next run's, or an amendment
+    derivation of a model from other amendments than the request used before; the first change
+    reads again, the second in the same request, of any model, answers 409 `conflict` and writes
+    nothing; (c) the limit is **3 requests in flight per principal**, fixed rather than tied to the
+    pool's size (one caller keeps one of the four workers free for the others), the owner one
+    principal on the web and the CLI together, the demo's visitors one, every agent token one,
+    counted in memory per process; (d) its routes: the model PUT and import with their dry runs, a
+    model's deletion, an element's amendable fields, an amendment, a withdrawal and the withdrawal
+    of all of a model's amendments with their dry runs, the change list, and a value chain's
+    creation, save and deletion with their dry runs; candidate-pass waits are covered by these
+    requests holding their slot through their waits; the reads that wait for a head's pass (open
+    questions, summary, claims) are not limited, since they parse no BPMN and their wait is
+    bounded by decision 36's 30 s and queue; (e) `Retry-After` 2 s on a 429 (most such requests
+    are answered within 2 s) and 5 s on every 503 (the candidate pass's too); (f) the parse queue
+    holds **2 tasks per worker** (8 with 4), and a task that finds a worker free or one more to
+    start is never refused; (g) the deadline is the 60 s wall-clock limit, now counted from asking
+    for a worker (its wait and a new worker's start count), a task still waiting at it refused
+    422 `bpmn-invalid` with reason `server-busy` as the backstop was; (h) a request whose client
+    went away leaves the queue at once and starts nothing; a **running parse is ended after 1 s**
+    (its answer dropped if it comes sooner: most parses take less, and ending a worker costs the
+    next one a new start), its candidate-pass wait ends while the pass goes on; such a request is
+    answered 503, which nobody reads; (i) an import is refused while streaming past 50 files, a
+    second manifest, 64 parts or 26 MiB, without reading the rest, and undici's form-data parse
+    stays the authority afterwards; (j) the CLI and the plugin retry nothing (a 429 means the
+    caller's own requests are still running, a 503 that the server is full, which a human or the
+    agent decides about) and say a 429 or 503 in German with its `Retry-After`; (k) the web names
+    the 429 and the new 503 with „du“ in the upload, the amend form, a chain save and the
+    withdrawal offer, and cancels an amendment dry run whose values changed; (l) the procedure
+    texts are unchanged: the pipeline's routes and the MCP tools are not limited, and the
+    integrate skill imports through the bundled CLI; a later version of a procedure or of the
+    integrate skill may name 429 and 503 (§7 "Request limits").
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -3559,21 +3623,11 @@ and declares the amendment routes' 422 with integrate plugin 0.1.8 (decision 34,
 Merge-Reihenfolge“). Two gaps stay open, each for a PR of its own, then later work:
 
 1. **PR „Anfragegrenzen“, directly after this one** (the owner's decision of 2026-12-08, „PR
-   Anfragegrenzen, direkt danach“; the fourth review's main finding: an amendment, a withdrawal
-   and a PUT's derivation parse inside the request's database transaction and under the project
-   lock, so the project's writes wait for the parse, and a request waiting for a worker holds its
-   database connection, a dry run too, so 4 waiting dry runs hold the server's connections):
-   - read in a short transaction, parse outside it, write in a second one with a version check
-     (the head and the amendment set unchanged; otherwise derive again once, then 409);
-   - a dry run releases its database connection before it parses;
-   - a limit per caller (429), so one caller cannot keep every worker busy; it should bound import
-     dry runs too, which need only `read` and whose candidate passes are never dropped as
-     superseded, so four parallel dry runs of one reader fill the candidate queue (decision 36,
-     `CANDIDATE_QUEUE`) and the other reads answer `server-busy` meanwhile;
-   - a bounded queue (503 with `Retry-After`; it has no bound now);
-   - abort on disconnect (a request whose client is gone still parses);
-   - a deadline that includes the wait for a worker (only parsing counts now);
-   - the parts of a multipart import counted while streaming (now after the whole body is read).
+   Anfragegrenzen, direkt danach“; the fourth review's main finding: parsing inside the request's
+   transaction and under the project lock, a waiting request holding its database connection, no
+   limit per caller, no bound on the queue, no abort, no deadline for the wait, an import's parts
+   counted after the whole body): owner decision 39, delivered on `dominikhorn93/request-limits`
+   ("Request limits" below).
 2. **The key-pair cap** (owner decision 35, plugin 0.1.9): the relations of many endpoints
    sharing one key grew with the square of their number, on the main thread after the parse;
    PR #42 bounds them (next section).
@@ -3598,9 +3652,10 @@ whole transition as its model's, and a value chain above the bound keeps its rul
 the chain is saved or a model is written); only the owner's local stacks hold data, so nothing to do
 there but to know it. A model that flips which names the overall bound keeps writes up to about
 40,000 history rows per flip, and every recompute reads the whole history, so toggling it again and
-again slows the project's writes without bound (second review, „Doku jetzt, Limit später“): the
-per-caller write limit (429) of the planned pull request „Anfragegrenzen“ bounds its rate, so that
-pull request should cover model writes (PUT, import, deletion) and value chain saves. Until PR #44
+again slows the project's writes without bound (second review, „Doku jetzt, Limit später“):
+decision 39's limit per caller covers model writes (PUT, import, deletion) and value chain saves,
+but it bounds the writes one caller has in flight (3), not their rate, so a writer who waits for
+each answer can still toggle on; a rate limit stays open ("Request limits" below). Until PR #44
 the candidates (`generateCandidates`, `projectCandidates`) scored every compatible pair of a type,
 so a dry run, a claim or the open questions of one file of 2,000 throws and 2,000 catches held the
 event loop for about 15 s; decision 36 (PR #44, merged 2026-12-09) bounds that scoring ("Bounded
@@ -3719,8 +3774,10 @@ claim again in a minute rather than ending the run) and a write's 503 `server-bu
 at most 200 can be proposed or confirmed at once (the owner's „So lassen“ of 2026-12-09;
 DEVELOPMENT.md "Blind review 14", item 3); (8) import dry runs need only `read` and their passes
 are never dropped as superseded, so four
-parallel dry runs of one reader fill the candidate queue: the per-caller limit of the planned PR
-„Anfragegrenzen“ is to bound this (its scope list above).
+parallel dry runs of one reader filled the candidate queue: decision 39's limit per caller lets one
+caller wait for at most three passes at once, but a pass whose waiters gave up stays queued, so a
+reader who sends dry runs of costly landscapes again and again can still fill it ("Request limits"
+below).
 
 ### Owner writes over many items (owner decision 38's second choice, on its branch)
 
@@ -3752,6 +3809,29 @@ pipeline's at most one per item of a submission (200), the derived calls' one pe
 recompute proposed, which no request bounds (after a trust review, every one a project-wide
 recompute proposes); within one call the assertion inserts grew slower chunk by chunk on freshly
 written tables, so counts far above 10,000 are untested. Next: the owner's review and merge.
+
+### Request limits (owner decision 39, on its branch)
+
+On `dominikhorn93/request-limits`, not merged (from `main` at `94b2d1f`, PR #45; §4 decision 39;
+DEVELOPMENT.md "Request limits, owner decision 39"). BPMN is read outside transactions: a
+transaction that needs a parse ends, the parse runs outside it, and the transaction runs again,
+finding the parse by its exact input, once more where the model changed meanwhile and 409
+`conflict` at a second change; so a parse holds neither the project lock nor a connection. A
+principal may have 3 requests in flight on the routes that read BPMN, write models or save value
+chains (429 `too-many-requests`, `Retry-After: 2`); the parse pool lets 2 tasks per worker wait
+(503 `server-busy`, reason `parse-queue-full`, `Retry-After: 5`); a parse's 60 s count from asking
+for a worker; a request whose client went away leaves the queue and starts nothing, its running
+parse ends after 1 s; an import is refused while streaming past its parts. The contracts declare
+429, 503 and `Retry-After`; the client, the integrate plugin's bundle (0.1.11) and the web's German
+texts follow; the CLI and the plugin say a 429 or 503 in German with its `Retry-After` and retry
+nothing. Measured, the limits' tests and the mutants: DEVELOPMENT.md. Open: (1) a rate limit (the
+limit counts requests in flight, so a writer who waits for each answer can still toggle a model
+over decision 35's overall bound again and again, and a reader can refill the candidate queue with
+passes whose waits ended); (2) the limit is in memory, per process; (3) a later version of the
+procedures and of the integrate skill may name 429 and 503 (the procedure texts are unchanged and
+their routes not limited; procedure releases are immutable, so that is a new version); (4) the
+main thread's cost after a parse ("Bounds on parsing BPMN", item 3, later). Next: the owner's
+review and merge.
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
