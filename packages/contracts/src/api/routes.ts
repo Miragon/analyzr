@@ -11,7 +11,16 @@ import {
   RelationId,
   RevisionId,
 } from '../ids.ts';
-import { ApiProblem, PROBLEMS, PROBLEM_CONTENT_TYPE, type ProblemCode } from '../problem.ts';
+import {
+  ApiProblem,
+  CALLER_LIMIT_REASON,
+  MAX_CALLER_REQUESTS,
+  PARSE_QUEUE_FULL_REASON,
+  PROBLEMS,
+  PROBLEM_CONTENT_TYPE,
+  RETRY_AFTER_CODES,
+  type ProblemCode,
+} from '../problem.ts';
 import { ModelKey } from '../refs.ts';
 import { AgentTokenList, CreateAgentTokenBody, CreatedAgentToken } from './agent-tokens.ts';
 import { MAX_AMENDMENT_ITEMS } from './amendment-core.ts';
@@ -155,11 +164,33 @@ function json<T extends z.ZodType>(schema: T, description: string) {
   return { description, content: { [JSON_TYPE]: { schema } } };
 }
 
-/** Problem responses for the given codes (duplicates ignored), grouped by HTTP status. */
+/**
+ * `Retry-After` of a 429 or 503 problem (owner decision 39): the seconds a
+ * client waits before it sends the request again; nothing was done.
+ */
+const RETRY_AFTER = z.object({
+  'Retry-After': z.string().meta({
+    description: 'Seconds to wait before sending the request again (nothing was done)',
+  }),
+});
+
+/** The statuses whose problems carry `Retry-After` (`RETRY_AFTER_CODES`). */
+const RETRY_AFTER_STATUSES: ReadonlySet<number> = new Set(
+  RETRY_AFTER_CODES.map((code) => PROBLEMS[code].status),
+);
+
+/**
+ * Problem responses for the given codes (duplicates ignored), grouped by
+ * HTTP status; 429 and 503 with their `Retry-After` header.
+ */
 function problems(...codes: ProblemCode[]) {
   const out: Record<
     number,
-    { description: string; content: Record<string, { schema: typeof ApiProblem }> }
+    {
+      description: string;
+      content: Record<string, { schema: typeof ApiProblem }>;
+      headers?: typeof RETRY_AFTER;
+    }
   > = {};
   for (const code of new Set(codes)) {
     const { status } = PROBLEMS[code];
@@ -167,6 +198,7 @@ function problems(...codes: ProblemCode[]) {
     out[status] = {
       description: prev ? `${prev.description}, \`${code}\`` : `Problem: \`${code}\``,
       content: { [PROBLEM_CONTENT_TYPE]: { schema: ApiProblem } },
+      ...(RETRY_AFTER_STATUSES.has(status) ? { headers: RETRY_AFTER } : {}),
     };
   }
   return out;
@@ -233,6 +265,47 @@ const STORED_BYTES_REFUSED =
   'so it also ends a refusal at `apply-amendments` and one at `read-stored` of a withdrawal ' +
   "that leaves amendments, but for `server-busy` and `budget-exhausted`; the problem's " +
   '`detail` names it there.';
+
+/**
+ * The limit per caller (owner decision 39, „Anfragegrenzen“) on the routes
+ * that parse BPMN, write models or save value chains: 429 beyond it.
+ */
+const CALLER_LIMITED =
+  'A caller (its principal: an agent token, or the owner on the web and the CLI alike) may ' +
+  `have at most ${MAX_CALLER_REQUESTS} parse-heavy requests in flight at once (one fewer than the ` +
+  'four parse workers a server has at most): the PUT and the import ' +
+  "of models and their dry runs, a model's deletion, amendments, withdrawals and their dry " +
+  'runs, the amendable fields, the change list, and the saves, dry runs and deletions of value ' +
+  'chains; beyond them the answer is 429 `too-many-requests` ' +
+  `(\`reason: ${CALLER_LIMIT_REASON}\`) with \`Retry-After\` and nothing is done (owner decision ` +
+  '39).';
+
+/**
+ * The parse queue's bound and the deadline of a parse (owner decision 39):
+ * 503 while the queue is full, `server-busy` past the deadline.
+ */
+const PARSE_QUEUE_LIMITED =
+  "While the server's queue of BPMN to read is full, the answer is 503 `server-busy` " +
+  `(\`reason: ${PARSE_QUEUE_FULL_REASON}\`) with \`Retry-After\` and nothing is written. A file ` +
+  'whose reading waited for a worker and ran longer than 60 s in all is refused as ' +
+  '`server-busy` (422 `bpmn-invalid`; try again later). A request whose client went away ' +
+  'starts no further parse.';
+
+/**
+ * Reading outside the write's transaction (owner decision 39): the write
+ * checks what the reading rests on, reads once more, then 409.
+ */
+const READ_AGAIN_ONCE =
+  'The BPMN is read outside the transaction; the write checks under the project lock that ' +
+  "the model's head and live amendments are still those it was read with. Where they changed, " +
+  'it is read once more, and where they changed again meanwhile, the answer is 409 `conflict` ' +
+  'and nothing is written (send it again).';
+
+/** {@link READ_AGAIN_ONCE} of an upload: only a model's live amendments count. */
+const UPLOAD_READ_AGAIN_ONCE =
+  "The files are read outside the transaction; where a model's live amendments change while " +
+  'its file is read, it is read once more with them, and where they changed again meanwhile, ' +
+  'the answer is 409 `conflict` and nothing is written (send it again).';
 
 function jsonBody<T extends z.ZodType>(schema: T) {
   return { required: true, content: { [JSON_TYPE]: { schema } } };
@@ -501,8 +574,12 @@ export const apiRoutes = withDemoReadOnly({
     operationId: 'deleteModel',
     tags: ['models'],
     summary: 'Delete a model; partner relations become `missing`',
+    description: CALLER_LIMITED,
     request: { params: modelParams },
-    responses: { 204: { description: 'Deleted' }, ...problems(...READ_PROBLEMS, 'forbidden') },
+    responses: {
+      204: { description: 'Deleted' },
+      ...problems(...READ_PROBLEMS, 'forbidden', 'too-many-requests'),
+    },
   },
   getModelDeletionImpact: {
     method: 'get',
@@ -542,7 +619,8 @@ export const apiRoutes = withDemoReadOnly({
       'with its warnings and the `impact` and writes nothing (permission `read`); it ' +
       'classifies the file by its own credential, so `impact.callsProposed` names the unique ' +
       'calls that would only be proposed, and for an owner on an interactive client ' +
-      '`impact.autoAcceptedCalls` those of them their auto-accept rules would accept (M6 S2c-3).',
+      '`impact.autoAcceptedCalls` those of them their auto-accept rules would accept (M6 S2c-3). ' +
+      `${UPLOAD_READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: projectParams.extend({ key: ModelKey }),
       query: ImportDryRunQuery,
@@ -569,10 +647,13 @@ export const apiRoutes = withDemoReadOnly({
       ...problems(
         ...READ_PROBLEMS,
         'forbidden',
+        'conflict',
         'payload-too-large',
         'unsupported-media-type',
         'bpmn-invalid',
         'validation-failed',
+        'too-many-requests',
+        'server-busy',
       ),
     },
   },
@@ -633,7 +714,10 @@ export const apiRoutes = withDemoReadOnly({
       'on an interactive client the impact also names the unique calls from derived models ' +
       'their auto-accept rules would accept in the same write (`autoAcceptedCalls`, M6 S2c-3); ' +
       'nobody else gets it. One dry run covers one request; a call into a later batch shows as ' +
-      'unresolved.',
+      'unresolved. The parts are counted while the body arrives: past 50 files, a second ' +
+      '`manifest` or 64 parts in all the answer is 422 `validation-failed`, past 26 MiB 413 ' +
+      '`payload-too-large`, before the rest is read. ' +
+      `${UPLOAD_READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: projectParams,
       query: ImportDryRunQuery,
@@ -667,9 +751,12 @@ export const apiRoutes = withDemoReadOnly({
       ...problems(
         ...READ_PROBLEMS,
         'forbidden',
+        'conflict',
         'payload-too-large',
         'unsupported-media-type',
         'validation-failed',
+        'too-many-requests',
+        'server-busy',
       ),
     },
   },
@@ -711,14 +798,14 @@ export const apiRoutes = withDemoReadOnly({
       'that message or signal (every endpoint referencing it changes with it); a pool resolves ' +
       'to its process. `ETag: "r<headRev>"` is what the save sends as `If-Match`. A deleted ' +
       'model, or an element the head has no fact and no amendable field for, is 404 ' +
-      `\`not-found\`. ${STORED_BYTES_REFUSED}`,
+      `\`not-found\`. ${STORED_BYTES_REFUSED} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: { params: elementParams },
     responses: {
       200: {
         ...json(AmendableElement, 'The amendable fields'),
         headers: z.object({ ETag: z.string().meta({ description: '`"r<headRev>"`' }) }),
       },
-      ...problems(...READ_PROBLEMS, 'bpmn-invalid'),
+      ...problems(...READ_PROBLEMS, 'bpmn-invalid', 'too-many-requests', 'server-busy'),
     },
   },
   amendModel: {
@@ -748,7 +835,8 @@ export const apiRoutes = withDemoReadOnly({
       '`revision-conflict` with `headRev`). Humans only and both permissions `review` and ' +
       '`write`: agent tokens get 403 `human-decision-required` with `reviewUrl`, a scope ' +
       `without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED} ` +
-      `${BUSY_REFUSED} So is the dry run (the fields an amendment may set rest on them).`,
+      `${BUSY_REFUSED} So is the dry run (the fields an amendment may set rest on them). ` +
+      `${READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: modelParams,
       query: AmendModelQuery,
@@ -765,6 +853,7 @@ export const apiRoutes = withDemoReadOnly({
         'revision-conflict',
         'precondition-required',
         'bpmn-invalid',
+        'too-many-requests',
         'server-busy',
       ),
     },
@@ -785,7 +874,8 @@ export const apiRoutes = withDemoReadOnly({
       'checked under the project lock (412 `revision-conflict` with `headRev`), so an amendment ' +
       'recorded meanwhile is not withdrawn unseen. `dryRun=true` answers what would be ' +
       'withdrawn and the `cost` of the new head (pairs to re-judge, a claimed relations task) ' +
-      `and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED}`,
+      `and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED} ` +
+      `${READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: modelParams,
       query: WithdrawAmendmentsQuery,
@@ -797,8 +887,11 @@ export const apiRoutes = withDemoReadOnly({
       ...problems(
         ...READ_PROBLEMS,
         ...AMENDMENT_WRITE_PROBLEMS,
+        'conflict',
         'revision-conflict',
         'bpmn-invalid',
+        'too-many-requests',
+        'server-busy',
       ),
     },
   },
@@ -832,7 +925,8 @@ export const apiRoutes = withDemoReadOnly({
       'lists every element referencing it. Every export names the seq it reflects („Stand: ' +
       'Ereignis …“), and `since` lists only what was recorded or ended after it. analyzr writes ' +
       'nothing back to the source tool (decision 7). CSV: UTF-8 with a byte order mark, ' +
-      '`;`-separated, CRLF, every field quoted, formula-like cells escaped.',
+      '`;`-separated, CRLF, every field quoted, formula-like cells escaped. ' +
+      `${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: { params: projectParams, query: AmendmentExportQuery },
     responses: {
       200: {
@@ -849,7 +943,7 @@ export const apiRoutes = withDemoReadOnly({
           'text/csv': { schema: z.string() },
         },
       },
-      ...problems(...READ_PROBLEMS),
+      ...problems(...READ_PROBLEMS, 'too-many-requests', 'server-busy'),
     },
   },
   withdrawAmendment: {
@@ -867,7 +961,8 @@ export const apiRoutes = withDemoReadOnly({
       "head of the amendment's model the human saw and is checked under the project lock (412 " +
       '`revision-conflict` with `headRev`). `dryRun=true` answers the `cost` of the new head ' +
       '(pairs to re-judge, a claimed relations task) and writes nothing. Permissions `review` ' +
-      `and \`write\`, humans only. ${STORED_BYTES_REFUSED}`,
+      `and \`write\`, humans only. ${STORED_BYTES_REFUSED} ` +
+      `${READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: amendmentParams,
       query: WithdrawAmendmentsQuery,
@@ -882,8 +977,11 @@ export const apiRoutes = withDemoReadOnly({
       ...problems(
         ...READ_PROBLEMS,
         ...AMENDMENT_WRITE_PROBLEMS,
+        'conflict',
         'revision-conflict',
         'bpmn-invalid',
+        'too-many-requests',
+        'server-busy',
       ),
     },
   },
@@ -1306,11 +1404,11 @@ export const apiRoutes = withDemoReadOnly({
       'Creates the chain `main` (the only key in M4) with its first revision: an empty document ' +
       'named `name`, or `content`, validated with schema-model and the analyzr rules. A deleted ' +
       'chain is revived (same id, `rev` continues, outcome `revived`). 409 `conflict` if a live ' +
-      'chain has the key.',
+      `chain has the key. ${CALLER_LIMITED}`,
     request: { params: projectParams, body: jsonBody(CreateValueChainBody) },
     responses: {
       201: { ...json(SaveValueChainResult, 'The new chain'), headers: REVISION_ETAG },
-      ...problems(...READ_PROBLEMS, ...CHAIN_WRITE_PROBLEMS, 'conflict'),
+      ...problems(...READ_PROBLEMS, ...CHAIN_WRITE_PROBLEMS, 'conflict', 'too-many-requests'),
     },
   },
   getValueChain: {
@@ -1331,10 +1429,11 @@ export const apiRoutes = withDemoReadOnly({
     operationId: 'deleteValueChain',
     tags: ['value-chains'],
     summary: 'Delete the value chain; its placements turn `missing` (humans only)',
+    description: CALLER_LIMITED,
     request: { params: chainParams },
     responses: {
       204: { description: 'Deleted' },
-      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden'),
+      ...problems(...READ_PROBLEMS, 'human-decision-required', 'forbidden', 'too-many-requests'),
     },
   },
   getValueChainContent: {
@@ -1368,7 +1467,7 @@ export const apiRoutes = withDemoReadOnly({
       'or 412 `revision-conflict` if it exists. `dryRun=true` checks the same and returns the ' +
       'impact (removed and changed steps with their placements) without writing anything. The ' +
       'body is the `.vc.json` document as `application/json`, at most 2 MiB; its canonical ' +
-      'form may have at most 1 MiB (`document-too-large`).',
+      `form may have at most 1 MiB (\`document-too-large\`). ${CALLER_LIMITED}`,
     request: {
       params: chainParams,
       query: SaveValueChainQuery,
@@ -1393,6 +1492,7 @@ export const apiRoutes = withDemoReadOnly({
         'revision-conflict',
         'precondition-required',
         'unsupported-media-type',
+        'too-many-requests',
       ),
     },
   },

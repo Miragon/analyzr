@@ -312,6 +312,7 @@ export type ProblemCode =
   | 'wrong-task-kind'
   | 'payload-too-large'
   | 'unsupported-media-type'
+  | 'too-many-requests'
   | 'server-busy'
   | 'internal'
   | 'not-implemented';
@@ -4353,6 +4354,10 @@ export type DeleteModelErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
 };
 
 export type DeleteModelError = DeleteModelErrors[keyof DeleteModelErrors];
@@ -4498,6 +4503,10 @@ export type PutModelByKeyErrors = {
    */
   404: ApiProblem;
   /**
+   * Problem: `conflict`
+   */
+  409: ApiProblem;
+  /**
    * Problem: `payload-too-large`
    */
   413: ApiProblem;
@@ -4509,6 +4518,14 @@ export type PutModelByKeyErrors = {
    * Problem: `validation-failed`, `bpmn-invalid`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type PutModelByKeyError = PutModelByKeyErrors[keyof PutModelByKeyErrors];
@@ -4707,6 +4724,10 @@ export type ImportModelsErrors = {
    */
   404: ApiProblem;
   /**
+   * Problem: `conflict`
+   */
+  409: ApiProblem;
+  /**
    * Problem: `payload-too-large`
    */
   413: ApiProblem;
@@ -4718,6 +4739,14 @@ export type ImportModelsErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type ImportModelsError = ImportModelsErrors[keyof ImportModelsErrors];
@@ -4812,6 +4841,14 @@ export type GetAmendableErrors = {
    * Problem: `validation-failed`, `bpmn-invalid`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type GetAmendableError = GetAmendableErrors[keyof GetAmendableErrors];
@@ -4876,6 +4913,10 @@ export type AmendModelErrors = {
    */
   428: ApiProblem;
   /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
+  /**
    * Problem: `server-busy`
    */
   503: ApiProblem;
@@ -4931,6 +4972,10 @@ export type WithdrawModelAmendmentsErrors = {
    */
   404: ApiProblem;
   /**
+   * Problem: `conflict`
+   */
+  409: ApiProblem;
+  /**
    * Problem: `revision-conflict`
    */
   412: ApiProblem;
@@ -4938,6 +4983,14 @@ export type WithdrawModelAmendmentsErrors = {
    * Problem: `validation-failed`, `bpmn-invalid`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type WithdrawModelAmendmentsError =
@@ -5051,6 +5104,14 @@ export type ExportAmendmentsErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type ExportAmendmentsError = ExportAmendmentsErrors[keyof ExportAmendmentsErrors];
@@ -5099,6 +5160,10 @@ export type WithdrawAmendmentErrors = {
    */
   404: ApiProblem;
   /**
+   * Problem: `conflict`
+   */
+  409: ApiProblem;
+  /**
    * Problem: `revision-conflict`
    */
   412: ApiProblem;
@@ -5106,6 +5171,14 @@ export type WithdrawAmendmentErrors = {
    * Problem: `validation-failed`, `bpmn-invalid`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
+  /**
+   * Problem: `server-busy`
+   */
+  503: ApiProblem;
 };
 
 export type WithdrawAmendmentError = WithdrawAmendmentErrors[keyof WithdrawAmendmentErrors];
@@ -6102,6 +6175,10 @@ export type CreateValueChainErrors = {
    * Problem: `validation-failed`, `value-chain-invalid`, `value-chain-unsupported-version`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
 };
 
 export type CreateValueChainError = CreateValueChainErrors[keyof CreateValueChainErrors];
@@ -6148,6 +6225,10 @@ export type DeleteValueChainErrors = {
    * Problem: `validation-failed`
    */
   422: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
 };
 
 export type DeleteValueChainError = DeleteValueChainErrors[keyof DeleteValueChainErrors];
@@ -6313,6 +6394,10 @@ export type PutValueChainContentErrors = {
    * Problem: `precondition-required`
    */
   428: ApiProblem;
+  /**
+   * Problem: `too-many-requests`
+   */
+  429: ApiProblem;
 };
 
 export type PutValueChainContentError =
