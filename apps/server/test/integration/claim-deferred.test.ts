@@ -12,6 +12,7 @@
  */
 import { LEASE_MINUTES, type ClaimResult } from '@analyzr/contracts';
 import { candidatePass } from '@analyzr/relations';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CandidatePasses } from '../../src/candidate-passes.ts';
@@ -20,6 +21,8 @@ import { DecodedPass, encodePass } from '../../src/parse/candidate-codec.ts';
 import { startTestApp, testClock, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeAnalysis, fakeBpmn, type FakeModelSpec } from '../support/fake-analysis.ts';
+import { claimKinds, release } from '../support/pipeline.ts';
+import { chain } from '../support/value-chain.ts';
 
 function side(kind: 'msg_throw' | 'msg_catch', word: string): FakeModelSpec {
   return {
@@ -485,6 +488,75 @@ describe('a claim’s later rounds (blind review 15)', () => {
       expect(placed(await claim({ max: 5 }))).toEqual({ items: ['p:a/sender', 'p:b/receiver'] });
       release();
       expect(placed(await first)).toEqual({ items: [] });
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+
+  it('foresees only relations tasks, so an older placement task queued meanwhile ends no round', async () => {
+    let busy = false;
+    const h = await wordApp(['Auftrag'], () => (busy ? 'busy' : 'ok'));
+    try {
+      await senderAndReceiver(h.t, 'p', 'Auftrag');
+      // The chain's placement task, then both models changed (their processes kept): their
+      // relations tasks queued again, after it.
+      const created = await h.t.asOwner('/api/v1/projects/p/value-chains', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          key: 'main',
+          content: chain({ steps: [{ id: 'step-vertrieb', name: 'Vertrieb' }] }),
+        }),
+      });
+      expect(created.status).toBe(201);
+      for (const [key, kind] of [
+        ['a/sender', 'msg_throw'],
+        ['b/receiver', 'msg_catch'],
+      ] as const) {
+        const changed = side(kind, 'Auftrag');
+        const processes = changed.processes.map((p) => ({
+          ...p,
+          elements: (p.elements ?? []).map((e) => ({ ...e, name: `${e.name} neu` })),
+        }));
+        expect((await h.t.putModel('p', key, fakeBpmn({ processes }))).status).toBe(200);
+      }
+      const order = await h.database.db.execute<{ kind: string }>(
+        sql`select kind from analysis_task where state = 'queued' order by created_at, seq`,
+      );
+      expect(order.rows.map((r) => r.kind)).toEqual(['placement', 'relations', 'relations']);
+      // Another agent holds the placement task while this claim's first round finds the head's
+      // pass refused, and gives it back before the next round looks ahead.
+      const [placement] = await claimKinds((path, init) => h.t.asOwner(path, init), {
+        projectId: 'p',
+        kinds: ['placement'],
+      });
+      if (!placement) throw new Error('no placement task');
+      const db = h.database.db as unknown as { transaction: (...args: unknown[]) => unknown };
+      const transaction = db.transaction.bind(db);
+      let stage: 'armed' | 'wrote' | 'held' = 'armed';
+      db.transaction = (...args: unknown[]) => {
+        if (stage === 'armed' && args.length === 1) stage = 'wrote';
+        else if (stage === 'wrote' && args.length === 2) {
+          stage = 'held';
+          busy = false;
+          return release(
+            (path, init) => h.t.asOwner(path, init),
+            placement.taskId,
+            placement.leaseToken,
+          ).then((res) => {
+            expect(res.status).toBe(200);
+            return transaction(...args);
+          });
+        }
+        return transaction(...args);
+      };
+      busy = true;
+      // The round looks ahead at the deferred project's relations tasks only: its pass comes, and
+      // the claim takes the oldest task, the placement task given back.
+      expect(
+        shown(await claimAs(h.t)({ projectId: 'p', kinds: ['relations', 'placement'] })),
+      ).toEqual({ items: ['placement'] });
+      expect(stage).toBe('held');
     } finally {
       await h.database.drop();
     }
