@@ -67,11 +67,12 @@ export const DEFAULT_PARTNERS_PER_ENDPOINT = 100;
  * {@link CandidateIndex.weight}), at most
  * {@link DEFAULT_PARTNERS_PER_ENDPOINT}, so the texts a pass compares
  * besides the rule tier's pairs stay below this times
- * {@link INDEX_ENTRIES_PER_PARTNER} for every landscape. Every corpus
- * landscape keeps 100 (`nordwind-handel` weighs 589); a file at the element
- * limit, 49,982 endpoints of one text each, gets 6; five such files, the
- * most one import holds, 1. Measured in DEVELOPMENT.md "Bounded candidate
- * scoring".
+ * {@link INDEX_ENTRIES_PER_PARTNER} for every landscape, and the candidates
+ * it emits besides them below this (an endpoint without a text weighs one,
+ * so a pass of thousands of them is bounded as well). Every corpus landscape
+ * keeps 100 (`nordwind-handel` weighs 589); a file at the element limit,
+ * 49,982 endpoints of one text each, gets 6; five such files, the most one
+ * import holds, 1. Measured in DEVELOPMENT.md "Bounded candidate scoring".
  */
 export const CANDIDATE_PASS_BUDGET = 300_000;
 /**
@@ -159,8 +160,11 @@ export interface CandidateIndex {
   /**
    * The comparisons of two texts one partner more per endpoint costs a pass
    * at most: over the endpoints it ranks, each one's texts times the most
-   * texts an endpoint of the other side of its type has (the pass budget's
-   * divisor, {@link partnerBound}).
+   * texts an endpoint of the other side of its type has, an endpoint without
+   * a text counted as one (the pass budget's divisor, {@link partnerBound}).
+   * At least the number of endpoints with a partner, so the candidates a
+   * pass emits besides the rule tier's pairs, at most the partner bound per
+   * endpoint, stay within the pass budget too.
    */
   readonly weight: number;
   readonly ruleRelations: readonly DerivedRelation[];
@@ -220,12 +224,15 @@ export function indexCandidates(projectFacts: ProjectFacts): CandidateIndex {
   }
   // What one partner more per endpoint costs the pass: per side, its texts times the most
   // texts an endpoint of the other side has (each comparison is one of every pair of texts).
+  // An endpoint without a text counts as one: ranking a partner and emitting its candidate
+  // cost the pass as much without a text, so the candidates too stay within the budget.
   let perspectives = 0;
   let weight = 0;
   for (const type of LINK_TYPES) {
     const { from: froms, to } = index.endpoints[type];
     const from = type === 'call' ? froms.filter((c) => isOpenCall(index, c)) : froms;
-    const texts = (list: readonly Endpoint[]) => list.map((e) => textsOf(index, e).length);
+    const texts = (list: readonly Endpoint[]) =>
+      list.map((e) => Math.max(1, textsOf(index, e).length));
     const fromTexts = texts(from);
     const toTexts = texts(to);
     const most = (counts: readonly number[]) => counts.reduce((m, n) => (n > m ? n : m), 0);

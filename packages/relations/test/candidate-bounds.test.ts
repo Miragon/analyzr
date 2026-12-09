@@ -3,6 +3,7 @@
 // 29628bc); above the partner bound an endpoint is ranked against its
 // rule-tier partners and at most the bound of the partners sharing a concept;
 // pathological landscapes within the file limits stay linear.
+import { FACTS_VERSION, extractFacts } from '@analyzr/bpmn-facts';
 import type { Fact, ModelFacts, ProjectFacts } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -479,6 +480,92 @@ describe('the pass budget', () => {
     const facts = landscape(3, 17);
     expect([...candidatePass(facts).bounds.byModel]).toEqual([]);
   });
+});
+
+/** One model of `body`'s processes, as the server reads an uploaded file. */
+async function fileFacts(modelKey: string, body: string): Promise<ModelFacts> {
+  const xml =
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" ' +
+    `targetNamespace="http://example.org/bpmn" id="D">${body}</bpmn:definitions>`;
+  const r = await extractFacts(xml, { modelKey });
+  return {
+    modelKey,
+    factsVersion: FACTS_VERSION,
+    processes: r.processes,
+    facts: r.facts,
+    messageFlows: r.messageFlows,
+  };
+}
+
+const repeat = (n: number, element: (i: number) => string) =>
+  Array.from({ length: n }, (_, i) => element(i)).join('');
+
+/**
+ * Send and receive tasks without a name or a message (blind review 12): process P with `n` of
+ * each, process Q with `q`; every endpoint of P has Q's `q` partners, none with a text.
+ */
+const textless = (n: number, q: number) =>
+  fileFacts(
+    'textless/m',
+    `<bpmn:process id="P">${repeat(n, (i) => `<bpmn:sendTask id="S${i}"/><bpmn:receiveTask id="R${i}"/>`)}</bpmn:process>` +
+      `<bpmn:process id="Q">${repeat(q, (i) => `<bpmn:sendTask id="QS${i}"/><bpmn:receiveTask id="QR${i}"/>`)}</bpmn:process>`,
+  );
+
+/** Call activities without a name or `calledElement` in process P of each file, and `k` empty processes. */
+const textlessCalls = (file: string, n: number, k: number) =>
+  fileFacts(
+    `calls/${file}`,
+    `<bpmn:process id="P_${file}">${repeat(n, (i) => `<bpmn:callActivity id="C${i}"/>`)}</bpmn:process>` +
+      repeat(k, (i) => `<bpmn:process id="E_${file}_${i}"/>`),
+  );
+
+/** The candidates of a pass that are not the rule tier's pairs. */
+const ranked = (
+  pass: ReturnType<typeof candidatePass>,
+  prepared: ReturnType<typeof indexCandidates>,
+) => pass.candidates.filter((c) => !prepared.fixed.has(`${c.type}|${c.from}|${c.to}`)).length;
+
+describe('the pass budget bounds the candidates too (blind review 12)', () => {
+  it('weighs an endpoint without a text as one: a textless file gets the bound of its endpoints', async () => {
+    const facts = project(await textless(2000, 50));
+    const prepared = indexCandidates(facts);
+    // 4,100 endpoints, each counted as one text, the other side's most one (the processes P
+    // and Q rank too, as call targets, but no call partners them).
+    expect(prepared.perspectives).toBe(4102);
+    expect(prepared.weight).toBe(4100);
+    const options = { passBudget: 20_000 };
+    expect(partnerBound(prepared.weight, options)).toBe(4);
+    const pass = candidatePass(facts, options, prepared);
+    // Weighed 0, every endpoint of P would rank Q's 50 partners and emit 30 of them: 120,000.
+    expect(ranked(pass, prepared)).toBeLessThanOrEqual(options.passBudget);
+    expect(pass.bounds.byModel.get('textless/m')?.endpoints).toBe(4100);
+  }, 60_000);
+
+  it('bounds the candidates of textless open calls in three files, each with empty processes', async () => {
+    const facts = project(
+      ...(await Promise.all(['a', 'b', 'c'].map((f) => textlessCalls(f, 1500, 32)))),
+    );
+    const prepared = indexCandidates(facts);
+    // 4,500 calls (no text, counted as one) times the processes' most texts, plus 99 processes.
+    expect(prepared.weight).toBeGreaterThanOrEqual(prepared.perspectives);
+    const options = { passBudget: 30_000 };
+    const pass = candidatePass(facts, options, prepared);
+    // Weighed 0, each call would rank its 98 processes and emit 30: 135,000.
+    expect(ranked(pass, prepared)).toBeLessThanOrEqual(options.passBudget);
+  }, 60_000);
+
+  it('keeps the candidates besides the rule tier’s within the budget for random landscapes', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const facts = landscape(seed, 40);
+      const prepared = indexCandidates(facts);
+      expect(prepared.weight, String(seed)).toBeGreaterThanOrEqual(prepared.perspectives);
+      for (const passBudget of [prepared.weight, 3 * prepared.weight, 10 * prepared.weight]) {
+        const pass = candidatePass(facts, { passBudget }, prepared);
+        expect(ranked(pass, prepared), `${seed} ${passBudget}`).toBeLessThanOrEqual(passBudget);
+      }
+    }
+  }, 60_000);
 });
 
 // Long random names: words of 1–9 letters, 1,000 characters (the key limit).
