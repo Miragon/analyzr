@@ -26,7 +26,7 @@ import {
 
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { DomainError } from '../errors.ts';
-import { ascendingIds } from '../ids.ts';
+import { ascendingIds, updateRounds } from '../ids.ts';
 import type {
   Declared,
   EventInput,
@@ -52,7 +52,6 @@ import {
   preparePlacementAssertion,
   refreshPlacement,
   type PlacementAssertionInput,
-  type PlacementAssertionView,
   type PlacementEndpoints,
 } from './placement-state.ts';
 import { OUTSIDE } from './steps.ts';
@@ -345,24 +344,138 @@ function byNaturalKey(a: PlacementRecord, b: PlacementRecord): number {
   );
 }
 
+/**
+ * One placement's new assertions, then its refresh, as one step of
+ * {@link planPlacementAssertions}.
+ */
+export interface PlacementAssertionStep {
+  /**
+   * The placement as read before the write; a placement an earlier step of
+   * the same plan wrote continues from that write.
+   */
+  placement: PlacementRecord;
+  /** Its new assertions in order, each anchored on the head's fingerprints of both ends. */
+  assertions: readonly Omit<PlacementAssertionInput, 'stepFp' | 'processFp'>[];
+  /** Who caused them: the principal and client of every event of the step. */
+  by: Cause;
+}
+
+/** What {@link writePlacementAssertions} writes ({@link planPlacementAssertions}). */
+export interface PlacementAssertionWrites {
+  /**
+   * Every event in order: per step each assertion's event, then its
+   * `placement.endpoint_changed` when the endpoint state of a placement that
+   * stays open changes.
+   */
+  events: EventInput[];
+  /** The assertions, each with the index of its event in {@link events}, whose seq it takes. */
+  assertions: { assertion: Omit<PlacementAssertionRecord, 'seq'>; event: number }[];
+  /** Each step's derived state in step order (its version moves); a placement of two steps comes twice. */
+  updates: { id: PlacementId; patch: Required<PlacementPatch> }[];
+  /**
+   * Per step: the placement as written (derived state, version moved;
+   * `updatedAt` as read) and its history after the step, the new assertions
+   * with provisional seqs above every stored one, in write order (status
+   * reads only their order).
+   */
+  written: { placement: PlacementRecord; history: PlacementAssertionRecord[] }[];
+}
+
+/**
+ * What these steps write, pure, as one statement per row wrote them (each
+ * assertion through `preparePlacementAssertion` and
+ * `placementAssertions.insert`, then `refreshPlacement` with `touched`): per
+ * step, in the given order, each new assertion with its event caused `by`
+ * the step's principal (the payload names the assertion's principal) and
+ * anchored on the head's fingerprints, then the placement's derived state,
+ * always written (its version moves once per step), and
+ * `placement.endpoint_changed` when the endpoint state of a placement that
+ * stays open changes. The new assertions get ids in ascending order.
+ *
+ * @param histories the stored assertions per placement, in seq order
+ */
+export function planPlacementAssertions(input: {
+  projectId: ProjectId;
+  steps: readonly PlacementAssertionStep[];
+  endpoints: PlacementEndpoints;
+  histories: ReadonlyMap<PlacementId, readonly PlacementAssertionRecord[]>;
+}): PlacementAssertionWrites {
+  const { projectId, steps, endpoints, histories } = input;
+  const ids = ascendingIds(
+    'placementAssertion',
+    steps.reduce((n, step) => n + step.assertions.length, 0),
+  );
+  let seq = 0;
+  for (const history of histories.values()) for (const a of history) seq = Math.max(seq, a.seq);
+  const out: PlacementAssertionWrites = { events: [], assertions: [], updates: [], written: [] };
+  const latest = new Map<PlacementId, PlacementAssertionWrites['written'][number]>();
+  for (const step of steps) {
+    const before = latest.get(step.placement.id);
+    const placement = before?.placement ?? step.placement;
+    const history = [...(before?.history ?? histories.get(placement.id) ?? [])];
+    const current = endpointsOf(endpoints, placement);
+    for (const a of step.assertions) {
+      const assertion: PlacementAssertionInput = {
+        ...a,
+        stepFp: current.step ?? null,
+        processFp: current.process ?? null,
+      };
+      const record = {
+        ...assertion,
+        id: ids[out.assertions.length]!,
+        projectId,
+        placementId: placement.id,
+      };
+      out.assertions.push({
+        assertion: record,
+        event: out.events.push(placementAssertionEvent(placement, assertion, step.by)) - 1,
+      });
+      history.push({ ...record, seq: ++seq });
+    }
+    // One refresh after all of them: no `endpoint_changed` for a placement that turns obsolete.
+    const { patch, endpointChanged } = placementRefresh(placement, history, current);
+    out.updates.push({ id: placement.id, patch });
+    if (endpointChanged) out.events.push(placementEndpointChangedEvent(placement, patch, step.by));
+    const written = {
+      placement: { ...placement, ...patch, version: placement.version + 1 },
+      history,
+    };
+    latest.set(placement.id, written);
+    out.written.push(written);
+  }
+  return out;
+}
+
+/**
+ * Writes {@link planPlacementAssertions}' plan in multi-row statements, as
+ * the rule tier and S1's refresh write theirs: the events in one
+ * `events.appendMany` (one seq allocation, in the order one statement per
+ * row appended them), the assertions and the placements' states in
+ * statements of up to 1,000 rows (a placement of two steps in a second
+ * `placements.updateMany`). The caller holds the project lock.
+ */
+export async function writePlacementAssertions(
+  tx: Pick<Tx, 'events' | 'placementAssertions' | 'placements'>,
+  projectId: ProjectId,
+  writes: Pick<PlacementAssertionWrites, 'events' | 'assertions' | 'updates'>,
+): Promise<void> {
+  const seqs = await tx.events.appendMany(projectId, writes.events);
+  await tx.placementAssertions.insertMany(
+    writes.assertions.map(({ assertion, event }) => ({ ...assertion, seq: seqs[event]! })),
+  );
+  for (const round of updateRounds(writes.updates)) {
+    await tx.placements.updateMany(projectId, round);
+  }
+}
+
 /** Live stances of one placement to withdraw, in this order ({@link planPlacementWithdrawals}). */
 export interface PlacementWithdrawal {
   placement: PlacementRecord;
   stances: readonly Stance[];
 }
 
-/** What {@link writePlacementWithdrawals} writes ({@link planPlacementWithdrawals}). */
-export interface PlacementWithdrawalWrites {
-  /**
-   * Every event in order: per placement each withdrawal's
-   * `placement.withdrawn`, then its `placement.endpoint_changed` when the
-   * endpoint state of a placement that stays open changes.
-   */
-  events: EventInput[];
-  /** The assertions, each with the index of its event in {@link events}, whose seq it takes. */
-  assertions: { assertion: Omit<PlacementAssertionRecord, 'seq'>; event: number }[];
-  /** The placements' derived states (each placement once; its version moves). */
-  updates: { id: PlacementId; patch: Required<PlacementPatch> }[];
+/** What {@link writePlacementAssertions} writes for {@link planPlacementWithdrawals}. */
+export interface PlacementWithdrawalWrites extends PlacementAssertionWrites {
   /** The withdrawals. */
   withdrawn: number;
 }
@@ -375,10 +488,9 @@ export interface PlacementWithdrawalWrites {
  * (recorded under the stance's principal, its event and its client `by`'s,
  * anchored on the head's fingerprints), then the placement's derived state,
  * always written (its version moves once), and `placement.endpoint_changed`
- * when the endpoint state of a placement that stays open changes. The new
- * assertions get provisional seqs after every stored one, in the order they
- * will be written (status reads only the order of a placement's history),
- * and ids in ascending order.
+ * when the endpoint state of a placement that stays open changes
+ * ({@link planPlacementAssertions}). A placement without stances writes
+ * nothing.
  *
  * @param histories the stored assertions per placement, in seq order
  * @throws {Error} when a placement comes twice
@@ -391,23 +503,17 @@ export function planPlacementWithdrawals(input: {
   rationale: string;
   by: Cause;
 }): PlacementWithdrawalWrites {
-  const { projectId, withdrawals, endpoints, histories, rationale, by } = input;
-  const ids = ascendingIds(
-    'placementAssertion',
-    withdrawals.reduce((n, w) => n + w.stances.length, 0),
-  );
-  let seq = 0;
-  for (const history of histories.values()) for (const a of history) seq = Math.max(seq, a.seq);
-  const out: PlacementWithdrawalWrites = { events: [], assertions: [], updates: [], withdrawn: 0 };
+  const { withdrawals, rationale, by } = input;
   const seen = new Set<PlacementId>();
+  const steps: PlacementAssertionStep[] = [];
   for (const { placement, stances } of withdrawals) {
     if (stances.length === 0) continue;
     if (seen.has(placement.id)) throw new Error(`placement withdrawals: ${placement.id} twice`);
     seen.add(placement.id);
-    const current = endpointsOf(endpoints, placement);
-    const history: PlacementAssertionView[] = [...(histories.get(placement.id) ?? [])];
-    for (const stance of stances) {
-      const assertion: PlacementAssertionInput = {
+    steps.push({
+      placement,
+      by,
+      assertions: stances.map((stance) => ({
         kind: 'withdrawal',
         verdict: null,
         sourceKind: stance.sourceKind,
@@ -422,49 +528,13 @@ export function planPlacementWithdrawals(input: {
         question: null,
         label: null,
         linkedPlacementId: null,
-        stepFp: current.step ?? null,
-        processFp: current.process ?? null,
         stepHash: null,
         processHash: null,
-      };
-      const record = {
-        ...assertion,
-        id: ids[out.assertions.length]!,
-        projectId,
-        placementId: placement.id,
-      };
-      out.assertions.push({
-        assertion: record,
-        event: out.events.push(placementAssertionEvent(placement, assertion, by)) - 1,
-      });
-      history.push({ ...record, seq: ++seq });
-      out.withdrawn++;
-    }
-    // One refresh after all of them: no `endpoint_changed` for a placement that turns obsolete.
-    const { patch, endpointChanged } = placementRefresh(placement, history, current);
-    out.updates.push({ id: placement.id, patch });
-    if (endpointChanged) out.events.push(placementEndpointChangedEvent(placement, patch, by));
+      })),
+    });
   }
-  return out;
-}
-
-/**
- * Writes {@link planPlacementWithdrawals}' plan in multi-row statements, as
- * the rule tier and S1's refresh write theirs: the events in one
- * `events.appendMany` (one seq allocation, in the order one statement per
- * row appended them), the assertions and the placements' states in
- * statements of up to 1,000 rows. The caller holds the project lock.
- */
-export async function writePlacementWithdrawals(
-  tx: Tx,
-  projectId: ProjectId,
-  writes: PlacementWithdrawalWrites,
-): Promise<void> {
-  const seqs = await tx.events.appendMany(projectId, writes.events);
-  await tx.placementAssertions.insertMany(
-    writes.assertions.map(({ assertion, event }) => ({ ...assertion, seq: seqs[event]! })),
-  );
-  await tx.placements.updateMany(projectId, writes.updates);
+  const writes = planPlacementAssertions({ ...input, steps });
+  return { ...writes, withdrawn: writes.assertions.length };
 }
 
 /**
@@ -478,7 +548,7 @@ export async function writePlacementWithdrawals(
  * on a removed step remains an open item, a placement with proposals only
  * turns `obsolete`. Planned pure in natural key order
  * ({@link planPlacementWithdrawals}) and written in multi-row statements
- * ({@link writePlacementWithdrawals}; targeted check of 2026-12-09): a save
+ * ({@link writePlacementAssertions}; targeted check of 2026-12-09): a save
  * that removes 100 steps of 100 rule proposals each withdrew 9,900 of them
  * one row at a time (32.7 s).
  *
@@ -521,7 +591,7 @@ export async function withdrawProposalsOnRemovedSteps(
     rationale: reason,
     by: { principalId: actor.principalId, clientId: actor.clientId },
   });
-  await writePlacementWithdrawals(tx, projectId, writes);
+  await writePlacementAssertions(tx, projectId, writes);
   return writes.withdrawn;
 }
 
