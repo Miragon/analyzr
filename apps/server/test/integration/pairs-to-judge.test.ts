@@ -108,8 +108,10 @@ const relabelled = (key: string): CorpusFile => {
 
 /**
  * The project use cases over the test database with a clock of their own,
- * counting the head-facts loads (one per summary build) and the lookups of
- * the candidate pass (`AnalysisPort.candidatePass`, one per build).
+ * counting the head-facts loads (one per summary build, and one more when
+ * its candidate pass starts, outside the build's transaction) and the
+ * candidate passes asked for (`AnalysisPort.candidatePass`, one per build
+ * whose pass is not kept).
  */
 function countingUseCases(clock: () => Date) {
   const stats = { loads: 0, passes: 0 };
@@ -132,9 +134,9 @@ function countingUseCases(clock: () => Date) {
   };
   const analysis: AnalysisPort = {
     ...libraryAnalysis,
-    candidatePass: (facts, version) => {
+    candidatePass: (request) => {
       stats.passes++;
-      return libraryAnalysis.candidatePass(facts, version);
+      return libraryAnalysis.candidatePass(request);
     },
   };
   const useCases = projectUseCases({
@@ -328,16 +330,16 @@ describe('ProjectSummary.pairsToJudge', () => {
     const two = files.find((f) => f.key === 'finanzen/e-rechnung-versand');
     if (!one || !two) throw new Error('two files');
     await json(`/api/v1/projects/${key}/imports`, { method: 'POST', body: importForm([one]) });
-    // One lookup of the candidate pass per build: a second one would show.
+    // One candidate pass per build, its facts read when it starts: a second one would show.
     const { useCases, stats } = countingUseCases(() => new Date());
     const actor = await t.useCases.localOwnerActor('analyzr-web');
     const before = await useCases.getProjectSummary(actor, key);
     expect(await useCases.getProjectSummary(actor, key)).toEqual(before);
-    expect(stats).toEqual({ loads: 1, passes: 1 });
+    expect(stats).toEqual({ loads: 2, passes: 1 });
 
     await json(`/api/v1/projects/${key}/imports`, { method: 'POST', body: importForm([two]) });
     const after = await useCases.getProjectSummary(actor, key);
-    expect(stats).toEqual({ loads: 2, passes: 2 });
+    expect(stats).toEqual({ loads: 4, passes: 2 });
     expect(after.pairsToJudge).toBeGreaterThan(before.pairsToJudge);
     const http = await json<ProjectSummary>(`/api/v1/projects/${key}/summary`);
     expect(after.pairsToJudge).toBe(http.pairsToJudge);

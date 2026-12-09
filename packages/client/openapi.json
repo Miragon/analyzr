@@ -8162,12 +8162,18 @@
             "items": {
               "$ref": "#/components/schemas/ClaimedAnalysis"
             }
+          },
+          "deferred": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeferredClaim"
+            }
           }
         },
         "required": [
           "items"
         ],
-        "description": "Claimed tasks; empty when nothing is queued."
+        "description": "Claimed tasks; empty when nothing is queued. `deferred` names projects whose relations tasks stayed queued because their candidates are not at hand yet."
       },
       "ClaimedAnalysis": {
         "oneOf": [
@@ -9294,6 +9300,34 @@
           "at"
         ],
         "description": "A human placement decision (compact)."
+      },
+      "DeferredClaim": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "$ref": "#/components/schemas/ProjectId"
+          },
+          "projectKey": {
+            "$ref": "#/components/schemas/ProjectKey"
+          },
+          "tasks": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "server-busy"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "projectKey",
+          "tasks",
+          "reason"
+        ],
+        "description": "A project whose relations tasks stayed queued because its candidates are not at hand yet; claim again in a minute."
       },
       "ClaimAnalysisBody": {
         "type": "object",

@@ -807,16 +807,20 @@ describe('scopes', () => {
 describe('a claim whose input cannot be built', () => {
   it('hands the tasks back at once (500 to the caller, the task queued again)', async () => {
     const analysis = fakeAnalysis();
-    let passes = 0;
     const failing = startTestApp(database, {
       clock,
       analysis: {
         ...analysis,
-        // The claim's warm-up before its transaction passes; the pass inside it fails.
-        candidatePass: (facts, version) => {
-          if (++passes > 1) throw new Error('candidate generation failed');
-          return analysis.candidatePass(facts, version);
+        // The pass computed before the claim's transaction fails to read inside it.
+        candidatePass: async (request) => {
+          const outcome = await analysis.candidatePass(request);
+          if (!outcome.ok) return outcome;
+          const around = () => {
+            throw new Error('candidate generation failed');
+          };
+          return { ok: true, pass: { ...outcome.pass, around } };
         },
+        cachedCandidatePass: () => undefined,
       },
     });
     await failing.createProject('broken');

@@ -35,7 +35,7 @@ import type { HeadFact, Tx } from '../ports.ts';
 import { relationViews } from '../relation-state.ts';
 import { toNoLink } from '../views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
-import { headVersion } from './open-questions.ts';
+import { headPass, withPasses, type PassLookup } from './head-passes.ts';
 
 /** What `whichProcessesUse` looks up (CONCEPT §4: "which processes throw message X"). */
 export const USAGE_KINDS = ['message', 'signal', 'call', 'data_store'] as const;
@@ -152,13 +152,19 @@ const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 async function listedFindings(
   tx: Tx,
   deps: UseCaseDeps,
+  passes: PassLookup,
   projectId: ProjectId,
   relations: Parameters<typeof visibleFindings>[1],
 ): Promise<Finding[]> {
-  const stored = visibleFindings(await tx.findings.list(projectId), relations);
+  const pass = await headPass(
+    tx,
+    deps,
+    passes,
+    projectId,
+    await tx.revisions.headHashes(projectId),
+  );
   const projectFacts = await tx.facts.headProjectFacts(projectId);
-  const hashes = await tx.revisions.headHashes(projectId);
-  const pass = await deps.analysis.candidatePass(projectFacts, headVersion(projectFacts, hashes));
+  const stored = visibleFindings(await tx.findings.list(projectId), relations);
   const models = projectFacts.models.map((m) => m.modelKey).sort(compareStrings);
   return [...stored, ...claimPairs(projectFacts, pass).findings(models)];
 }
@@ -171,11 +177,12 @@ export function landscapeUseCases(deps: UseCaseDeps) {
      * most `MAX_FINDING_REFS` refs (`capFindingRefs`).
      */
     async getLandscape(actor: Actor, projectRef: string): Promise<Landscape> {
-      return deps.store.read(async (tx) => {
+      const read = (fn: (tx: Tx) => Promise<Landscape>) => deps.store.read(fn);
+      return withPasses(deps, read, async (tx, passes) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const models = await tx.models.list(project.id, { limit: ALL });
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        const findings = await listedFindings(tx, deps, project.id, relations);
+        const findings = await listedFindings(tx, deps, passes, project.id, relations);
         return {
           projectId: project.id,
           seq: project.lastSeq,
@@ -259,10 +266,11 @@ export function landscapeUseCases(deps: UseCaseDeps) {
       projectRef: string,
       query: FindingQuery = {},
     ): Promise<FindingList> {
-      return deps.store.read(async (tx) => {
+      const read = (fn: (tx: Tx) => Promise<FindingList>) => deps.store.read(fn);
+      return withPasses(deps, read, async (tx, passes) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        const visible = await listedFindings(tx, deps, project.id, relations);
+        const visible = await listedFindings(tx, deps, passes, project.id, relations);
         const { modelKey } = query;
         if (modelKey === undefined) return { items: visible.map((f) => capFindingRefs(f)) };
         const prefix = `${modelKey}#`;

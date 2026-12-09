@@ -7954,7 +7954,7 @@ const ImpactRelationsTasks = object({
 	queued: impactList(ModelKey).meta({ description: "Models whose relations task the write queues, sorted by key." }),
 	cancelled: impactList(ImpactCancelledTask).meta({ description: "Open relations tasks the write cancels, the claimed ones first, then by key." }),
 	claimed: number$1().int().min(0).meta({ description: "How many of the cancelled tasks an agent holds (their work is lost), past the cap." }),
-	pairs: number$1().int().min(0).meta({ description: "Typed pairs around the queued models that agents judge after the write (assigned candidates within each claim’s pair bound, CLAIM_PAIR_BYTES, and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway." }),
+	pairs: number$1().int().min(0).meta({ description: "Typed pairs around the queued models that agents judge after the write (assigned candidates within each claim’s pair bounds, CLAIM_PAIRS and CLAIM_PAIR_BYTES, and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway." }),
 	rejudged: impactList(ImpactRelation).meta({ description: "Of those pairs, the ones whose current agent judgement the write makes non-current (judged again), sorted by type, from and to." }),
 	candidatesUnavailable: CandidatesUnavailable.optional().meta({ description: "Why the candidate pass of the landscape after the write is unavailable (owner decision 36): then `pairs` and `rejudged` count the relations’ pairs only. Left out when the pass is there or no task is queued." })
 }).meta({
@@ -9066,7 +9066,7 @@ const PlacementClaimInput = object({
 	id: "PlacementClaimInput",
 	description: "Input of a claimed placement task (compact)."
 });
-const ClaimResult = object({ items: array(discriminatedUnion("kind", [ClaimedRelationsAnalysis, object({
+const ClaimedAnalysis = discriminatedUnion("kind", [ClaimedRelationsAnalysis, object({
 	kind: literal("placement"),
 	taskId: AnalysisTaskId,
 	projectId: ProjectId,
@@ -9086,9 +9086,22 @@ const ClaimResult = object({ items: array(discriminatedUnion("kind", [ClaimedRel
 })]).meta({
 	id: "ClaimedAnalysis",
 	description: "A claimed analysis task with its lease and input, by kind."
-})) }).meta({
+});
+const DeferredClaim = object({
+	projectId: ProjectId,
+	projectKey: ProjectKey,
+	tasks: number$1().int().min(1),
+	reason: literal("server-busy")
+}).meta({
+	id: "DeferredClaim",
+	description: "A project whose relations tasks stayed queued because its candidates are not at hand yet; claim again in a minute."
+});
+const ClaimResult = object({
+	items: array(ClaimedAnalysis),
+	deferred: array(DeferredClaim).optional()
+}).meta({
 	id: "ClaimResult",
-	description: "Claimed tasks; empty when nothing is queued."
+	description: "Claimed tasks; empty when nothing is queued. `deferred` names projects whose relations tasks stayed queued because their candidates are not at hand yet."
 });
 const ProposalItem = object({
 	type: string().max(30),

@@ -23,6 +23,7 @@ import { effectiveScopes, policy } from '../policy.ts';
 import type { ModelTaskDetail, RelationRecord, Tx } from '../ports.ts';
 import { toProject } from '../views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
+import { withPasses } from './head-passes.ts';
 import { loadOpenQuestionInput, type LoadedOpenQuestionInput } from './open-questions.ts';
 
 /**
@@ -270,13 +271,14 @@ export function projectUseCases(deps: UseCaseDeps) {
      * @throws {DomainError} policy errors (`not-found` for an unknown or foreign project)
      */
     async getProjectSummary(actor: Actor, projectRef: string): Promise<ProjectSummary> {
-      return deps.store.read(async (tx) => {
+      const read = (fn: (tx: Tx) => Promise<ProjectSummary>) => deps.store.read(fn);
+      return withPasses(deps, read, async (tx, passes) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
         const now = deps.clock.now();
         const key = summaryKey(project.lastSeq);
         const memoized = summaries.get(project.id, key, now);
         if (memoized) return memoized;
-        const input = await loadOpenQuestionInput(tx, deps, project.id);
+        const input = await loadOpenQuestionInput(tx, deps, project.id, passes);
         const { items } = buildOpenQuestions(input);
         const next = await countPairsToJudge(tx, project.id, input, now);
         const [latest] = await tx.events.list(project.id, {

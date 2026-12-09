@@ -1232,13 +1232,13 @@ export async function previewIngest(
   for (const h of heads) after.set(h.modelKey, h.factsHash);
   const pass =
     heads.length > 0
-      ? await deps.analysis.candidatePass(
-          projectFacts,
-          landscapeVersion(
+      ? await deps.analysis.candidatePass({
+          version: landscapeVersion(
             projectFacts.models.map((m) => m.modelKey),
             after,
           ),
-        )
+          facts: projectFacts,
+        })
       : null;
   const impact = importImpact(
     {

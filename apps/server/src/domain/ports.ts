@@ -440,6 +440,18 @@ export interface ClaimQuery {
   leaseUntil: Date;
   maxAttempts: number;
   limit: number;
+  /**
+   * Projects whose relations tasks stay where they are: their landscape's
+   * candidate pass is not at hand (blind review 12), so a claim would hand
+   * them out without candidates.
+   */
+  skipRelationsIn?: readonly ProjectId[];
+}
+
+/** A task {@link TaskStore.upcoming} names: what a claim would take next. */
+export interface UpcomingTask {
+  projectId: ProjectId;
+  kind: TaskKind;
 }
 
 export interface SubmissionRecord {
@@ -995,6 +1007,12 @@ export interface TaskRepo {
    * per task afterwards ({@link setLeaseHash}).
    */
   claim(q: ClaimQuery): Promise<TaskDetail[]>;
+  /**
+   * The tasks {@link claim} would take now, in its order, without locking or
+   * claiming them: a claim computes their projects' candidate passes before
+   * its transaction (blind review 12). Ignores `principalId` and `leaseUntil`.
+   */
+  upcoming(q: ClaimQuery): Promise<UpcomingTask[]>;
   setLeaseHash(projectId: ProjectId, id: AnalysisTaskId, hash: string): Promise<void>;
   /** Stores the seq of the claim's `analysis.claimed` event. */
   setClaimedSeq(projectId: ProjectId, id: AnalysisTaskId, seq: number): Promise<void>;
@@ -1589,12 +1607,21 @@ export interface AnalysisPort {
    * + Worker“): candidate pairs in both directions (claim input, CONCEPT §3)
    * without a focus model and around each one, and what the partner bound
    * left out. Off the event loop within CPU-time and memory limits, once per
-   * version (`version`: {@link landscapeVersion}; `null`: none known, so
-   * computed for this call only) however many reads wait for it, and kept
+   * version ({@link PassRequest}) however many reads wait for it, and kept
    * within a byte bound. A pass past its limits is `unavailable`, never an
-   * error: the reads that need it say so.
+   * error: the reads that need it say so. Passes wait for their worker in a
+   * bounded queue, and a read waits a bounded time for its pass, else it is
+   * `server-busy` (blind review 12). Never call it inside a transaction: a
+   * use case computes its passes before (`head-passes.ts`) and reads them in
+   * the transaction with {@link cachedCandidatePass}.
    */
-  candidatePass(projectFacts: ProjectFacts, version: string | null): Promise<CandidatePassOutcome>;
+  candidatePass(request: PassRequest): Promise<CandidatePassOutcome>;
+  /**
+   * The kept pass of `version` (or its refusal `too-complex`), `undefined`
+   * where none is kept: never computes, never waits, so a transaction may
+   * read it.
+   */
+  cachedCandidatePass(version: string): CandidatePassOutcome | undefined;
   /** Validates proposed pairs against the head facts and computes their tier. */
   pairAssessor(projectFacts: ProjectFacts): (pair: PairQuery) => PairAssessment;
   /**
@@ -1644,17 +1671,38 @@ export interface CandidatePass {
 /**
  * Why a landscape version has no candidate pass: it took more CPU time or
  * memory than one pass may (`too-complex`, for this version for good), or
- * its thread hardly got the CPU (`server-busy`, try again later).
+ * the server could not give it one in time (`server-busy`, try again
+ * later): its thread hardly got the CPU, too many passes waited for the
+ * worker, the read waited longer than it may, or a newer head of the
+ * project was asked for.
  */
 export type CandidatesUnavailable = 'too-complex' | 'server-busy';
+
+/** What a candidate pass is computed from ({@link AnalysisPort.candidatePass}). */
+export interface PassRequest {
+  /** {@link landscapeVersion}; `null`: none known, computed for this call only and not kept. */
+  readonly version: string | null;
+  /**
+   * The landscape's facts: at hand (a dry run's would-be landscape), or read
+   * when the pass starts (a project's head; `null` when the head is no
+   * longer `version`, and then the pass is not computed).
+   */
+  readonly facts: ProjectFacts | (() => Promise<ProjectFacts | null>);
+  /**
+   * A project's head as of its event `seq`: a request of a newer head of the
+   * project drops a queued pass of an older one, and an older head than one
+   * already asked for is not computed.
+   */
+  readonly head?: { readonly project: ProjectId; readonly seq: number };
+}
 
 export type CandidatePassOutcome =
   { ok: true; pass: CandidatePass } | { ok: false; reason: CandidatesUnavailable };
 
 /**
  * A landscape version's name for {@link AnalysisPort.candidatePass}: the
- * sorted `modelKey=factsHash` of its models; `null` where a model's hash is
- * unknown.
+ * sorted `modelKey=factsHash` of its models, whatever their order; `null`
+ * where a model's hash is unknown.
  */
 export function landscapeVersion(
   models: Iterable<string>,
@@ -1667,6 +1715,11 @@ export function landscapeVersion(
     parts.push(`${key}=${hash}`);
   }
   return parts.sort().join('\n');
+}
+
+/** {@link landscapeVersion} of a project's head: every live model with its head's facts hash. */
+export function headLandscapeVersion(hashes: ReadonlyMap<string, string>): string {
+  return landscapeVersion(hashes.keys(), hashes) ?? '';
 }
 
 /** A subscription to "work was queued" in some projects (LISTEN/NOTIFY). */

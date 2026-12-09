@@ -5,7 +5,13 @@
  * 1,800 `compatible` candidates around the sender; its claim lists 1,000 of
  * them, 16 or 17 of each throw's best, and every lexical one.
  */
-import type { ClaimInput, ProjectSummary, PutModelDryRunResult } from '@analyzr/contracts';
+import type {
+  AmendModelResult,
+  ClaimInput,
+  ProjectSummary,
+  PutModelDryRunResult,
+  PutModelResult,
+} from '@analyzr/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CLAIM_COMPATIBLE_CANDIDATES } from '../../src/domain/use-cases/analyses.ts';
@@ -86,13 +92,17 @@ describe('a landscape whose candidate pass is unavailable or bounded (owner deci
       analysis: {
         ...analysis,
         candidatePass: () => Promise.resolve({ ok: false, reason: 'too-complex' }),
+        cachedCandidatePass: () => undefined,
       },
     });
     await busy.createProject('unavailable');
-    expect(
-      (await busy.putModel('unavailable', 'a/sender', fakeBpmn(side('msg_throw', 'Ausgang'))))
-        .status,
-    ).toBe(201);
+    const put = await busy.putModel(
+      'unavailable',
+      'a/sender',
+      fakeBpmn(side('msg_throw', 'Ausgang')),
+    );
+    expect(put.status).toBe(201);
+    const senderId = ((await put.json()) as PutModelResult).model.id;
     expect(
       (await busy.putModel('unavailable', 'b/receiver', fakeBpmn(side('msg_catch', 'Eingang'))))
         .status,
@@ -113,6 +123,27 @@ describe('a landscape whose candidate pass is unavailable or bounded (owner deci
     expect(dry.status).toBe(200);
     const { relationsTasks } = ((await dry.json()) as PutModelDryRunResult).impact;
     expect(relationsTasks.candidatesUnavailable).toBe('too-complex');
+    // So does an amendment's cost (blind review 12).
+    const sender = (await (
+      await busy.asOwner(`/api/v1/projects/unavailable/models/${senderId}`)
+    ).json()) as { headRev: number };
+    const amended = await busy.asOwner(
+      `/api/v1/projects/unavailable/models/${senderId}/amendments?dryRun=true`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'if-match': `"r${sender.headRev}"` },
+        body: JSON.stringify({
+          items: [{ elementId: 'Process_Ausgang', op: 'process-documentation', after: 'Neu' }],
+        }),
+      },
+    );
+    expect(amended.status, await amended.clone().text()).toBe(200);
+    expect(((await amended.json()) as AmendModelResult).cost).toEqual({
+      factsChange: true,
+      pairsToRejudge: 0,
+      taskClaimed: false,
+      candidatesUnavailable: 'too-complex',
+    });
     const [item] = await claim((path, init) => busy.asOwner(path, init), {
       projectId: 'unavailable',
       modelKey: 'a/sender',

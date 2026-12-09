@@ -31,7 +31,7 @@ import {
 } from '@analyzr/contracts';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
-import type { AnalysisPort, Extracted } from '../../src/domain/ports.ts';
+import type { AnalysisPort, Extracted, PassRequest } from '../../src/domain/ports.ts';
 
 export interface FakeElement {
   kind: Exclude<FactKind, 'process' | 'message_flow' | 'lane'>;
@@ -489,8 +489,8 @@ export function fakeAnalysis(): AnalysisPort & { extractCalls: number } {
     factsVersion: 'test-1',
     factsHash: fakeFactsHash,
     runRules: fakeRules,
-    candidatePass: (projectFacts: ProjectFacts, version: string | null) =>
-      libraryAnalysis.candidatePass(projectFacts, version),
+    candidatePass: (request: PassRequest) => libraryAnalysis.candidatePass(request),
+    cachedCandidatePass: (version: string) => libraryAnalysis.cachedCandidatePass(version),
     pairAssessor: (projectFacts: ProjectFacts) => createPairAssessor(projectFacts),
     readAmendable(xml: Uint8Array, _modelKey: string) {
       try {

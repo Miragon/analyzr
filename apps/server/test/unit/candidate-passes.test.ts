@@ -5,10 +5,16 @@
 // `too-complex`, and the event loop stays free meanwhile.
 import { candidatePass, type CandidatePass } from '@analyzr/relations';
 import type { ProjectFacts } from '@analyzr/contracts';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { libraryAnalysis, workerPasses } from '../../src/analysis.ts';
-import { CandidatePasses, type ComputedPass } from '../../src/candidate-passes.ts';
+import {
+  CANDIDATE_WAIT_MS,
+  CandidatePasses,
+  type CandidatePassOptions,
+  type ComputedPass,
+} from '../../src/candidate-passes.ts';
+import { headLandscapeVersion, landscapeVersion } from '../../src/domain/ports.ts';
 import { DecodedPass, encodePass } from '../../src/parse/candidate-codec.ts';
 import { ParsePool, candidateLimitMessage } from '../../src/parse/pool.ts';
 import { corpusFiles } from '../support/corpus.ts';
@@ -45,14 +51,17 @@ describe('the encoded pass', () => {
 });
 
 /** A cache over a stub computation: each version's pass resolves when the test says so. */
-function stubbed(maxBytes: number) {
+function stubbed(maxBytes: number, options: CandidatePassOptions = {}) {
   const calls: string[] = [];
   const pending = new Map<string, (computed: ComputedPass) => void>();
-  const passes = new CandidatePasses((facts) => {
-    const name = facts.models[0]?.modelKey ?? '';
-    calls.push(name);
-    return new Promise<ComputedPass>((resolve) => pending.set(name, resolve));
-  }, maxBytes);
+  const passes = new CandidatePasses(
+    (facts) => {
+      const name = facts.models[0]?.modelKey ?? '';
+      calls.push(name);
+      return new Promise<ComputedPass>((resolve) => pending.set(name, resolve));
+    },
+    { maxQueued: Number.POSITIVE_INFINITY, waitMs: Number.POSITIVE_INFINITY, ...options, maxBytes },
+  );
   const sized = (bytes: number): ComputedPass => ({
     ok: true,
     pass: Object.assign(new DecodedPass(encodePass(candidatePass({ models: [] }))), { bytes }),
@@ -66,13 +75,13 @@ function stubbed(maxBytes: number) {
 describe('the cache of candidate passes', () => {
   it('computes a version once however many wait for it, then answers from the cache', async () => {
     const { calls, pending, passes, sized, facts } = stubbed(1000);
-    const a = passes.get(facts('a'), 'v-a');
-    const b = passes.get(facts('a'), 'v-a');
+    const a = passes.get({ facts: facts('a'), version: 'v-a' });
+    const b = passes.get({ facts: facts('a'), version: 'v-a' });
     expect(passes.computing).toBe(1);
     pending.get('a')?.(sized(100));
     const [x, y] = await Promise.all([a, b]);
     expect(x.ok && y.ok).toBe(true);
-    expect(await passes.get(facts('a'), 'v-a')).toEqual(x);
+    expect(await passes.get({ facts: facts('a'), version: 'v-a' })).toEqual(x);
     expect(calls).toEqual(['a']);
     expect(passes.bytes).toBe(100);
   });
@@ -80,30 +89,30 @@ describe('the cache of candidate passes', () => {
   it('keeps within its bytes, least recently used out first, and never one larger than all of them', async () => {
     const { calls, pending, passes, sized, facts } = stubbed(250);
     for (const name of ['a', 'b']) {
-      const p = passes.get(facts(name), `v-${name}`);
+      const p = passes.get({ facts: facts(name), version: `v-${name}` });
       pending.get(name)?.(sized(100));
       await p;
     }
     // `a` read again: `b` is the least recently used.
-    await passes.get(facts('a'), 'v-a');
-    const c = passes.get(facts('c'), 'v-c');
+    await passes.get({ facts: facts('a'), version: 'v-a' });
+    const c = passes.get({ facts: facts('c'), version: 'v-c' });
     // While `c` computes, `a` and `b` stay; it is kept once it arrived, `b` out.
     expect(passes.bytes).toBe(200);
     pending.get('c')?.(sized(100));
     await c;
     expect(passes.bytes).toBe(200);
-    await passes.get(facts('a'), 'v-a');
-    const again = passes.get(facts('b'), 'v-b');
+    await passes.get({ facts: facts('a'), version: 'v-a' });
+    const again = passes.get({ facts: facts('b'), version: 'v-b' });
     expect(calls).toEqual(['a', 'b', 'c', 'b']);
     pending.get('b')?.(sized(100));
     await again;
     // Larger than the bound: handed to its waiters, not kept, nothing evicted for it.
-    const big = passes.get(facts('d'), 'v-d');
+    const big = passes.get({ facts: facts('d'), version: 'v-d' });
     pending.get('d')?.(sized(300));
     expect((await big).ok).toBe(true);
     expect(passes.bytes).toBe(200);
     // A version unknown (`null`): computed for the call, never kept.
-    const unknown = passes.get(facts('e'), null);
+    const unknown = passes.get({ facts: facts('e'), version: null });
     pending.get('e')?.(sized(10));
     await unknown;
     expect(passes.bytes).toBe(200);
@@ -111,15 +120,150 @@ describe('the cache of candidate passes', () => {
 
   it('remembers a pass too complex, not one the server was too busy for', async () => {
     const { calls, pending, passes, facts } = stubbed(1000);
-    const first = passes.get(facts('a'), 'v-a');
+    const first = passes.get({ facts: facts('a'), version: 'v-a' });
     pending.get('a')?.({ ok: false, reason: 'too-complex' });
     expect(await first).toEqual({ ok: false, reason: 'too-complex' });
-    expect(await passes.get(facts('a'), 'v-a')).toEqual({ ok: false, reason: 'too-complex' });
-    const busy = passes.get(facts('b'), 'v-b');
+    expect(await passes.get({ facts: facts('a'), version: 'v-a' })).toEqual({
+      ok: false,
+      reason: 'too-complex',
+    });
+    const busy = passes.get({ facts: facts('b'), version: 'v-b' });
     pending.get('b')?.({ ok: false, reason: 'server-busy' });
     expect(await busy).toEqual({ ok: false, reason: 'server-busy' });
-    void passes.get(facts('b'), 'v-b');
+    void passes.get({ facts: facts('b'), version: 'v-b' });
     expect(calls).toEqual(['a', 'b', 'b']);
+  });
+
+  it('peeks at a kept pass or refusal, never computing or waiting', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000);
+    expect(passes.peek('v-a')).toBeUndefined();
+    const a = passes.get({ facts: facts('a'), version: 'v-a' });
+    expect(passes.peek('v-a')).toBeUndefined();
+    pending.get('a')?.(sized(10));
+    expect(await a).toEqual(passes.peek('v-a'));
+    const b = passes.get({ facts: facts('b'), version: 'v-b' });
+    pending.get('b')?.({ ok: false, reason: 'server-busy' });
+    await b;
+    expect(passes.peek('v-b')).toBeUndefined();
+    expect(calls).toEqual(['a', 'b']);
+  });
+});
+
+describe('a landscape version', () => {
+  it('names its models with their facts hashes whatever their order, and none where a hash is unknown', () => {
+    const hashes = new Map([
+      ['vertrieb/b', 'h2'],
+      ['einkauf/a', 'h1'],
+      ['vertrieb/a', 'h3'],
+    ]);
+    const version = landscapeVersion(['vertrieb/b', 'einkauf/a', 'vertrieb/a'], hashes);
+    expect(version).toBe('einkauf/a=h1\nvertrieb/a=h3\nvertrieb/b=h2');
+    expect(landscapeVersion(['vertrieb/a', 'einkauf/a', 'vertrieb/b'], hashes)).toBe(version);
+    // A head's version from its hashes alone is the one its facts' models give.
+    expect(headLandscapeVersion(hashes)).toBe(version);
+    expect(landscapeVersion(['einkauf/a', 'unbekannt/x'], hashes)).toBeNull();
+  });
+});
+
+/** A pass the server had no room or time for (blind review 12). */
+const BUSY = { ok: false, reason: 'server-busy' };
+
+describe('the queue of candidate passes (blind review 12)', () => {
+  it('computes as many at once as it has workers; beyond its room a new version is server-busy at once', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000, { maxQueued: 2 });
+    const a = passes.get({ facts: facts('a'), version: 'v-a' });
+    const b = passes.get({ facts: facts('b'), version: 'v-b' });
+    const c = passes.get({ facts: facts('c'), version: 'v-c' });
+    expect([passes.computing, passes.waiting]).toEqual([1, 2]);
+    expect(await passes.get({ facts: facts('d'), version: 'v-d' })).toEqual(BUSY);
+    // A version already waiting is joined, room or not.
+    const again = passes.get({ facts: facts('b'), version: 'v-b' });
+    expect(calls).toEqual(['a']);
+    pending.get('a')?.(sized(10));
+    expect((await a).ok).toBe(true);
+    expect(calls).toEqual(['a', 'b']);
+    pending.get('b')?.(sized(10));
+    expect((await b).ok && (await again).ok).toBe(true);
+    pending.get('c')?.(sized(10));
+    expect((await c).ok).toBe(true);
+    // `d` was never queued: asked again with room, it is computed.
+    const d = passes.get({ facts: facts('d'), version: 'v-d' });
+    pending.get('d')?.(sized(10));
+    expect((await d).ok).toBe(true);
+    expect(calls).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('lets a reader wait its limit, then server-busy; the pass goes on and is kept', async () => {
+    const { pending, passes, sized, facts } = stubbed(1000, { waitMs: CANDIDATE_WAIT_MS });
+    vi.useFakeTimers();
+    try {
+      const a = passes.get({ facts: facts('a'), version: 'v-a' });
+      // Queued behind `a`, `b` waits from its request, its queue time included.
+      const b = passes.get({ facts: facts('b'), version: 'v-b' });
+      vi.advanceTimersByTime(CANDIDATE_WAIT_MS);
+      expect(await a).toEqual(BUSY);
+      expect(await b).toEqual(BUSY);
+      pending.get('a')?.(sized(10));
+      await vi.waitFor(() => expect(passes.peek('v-a')?.ok).toBe(true));
+      // `b` still computes for the next read, which joins it.
+      expect(passes.computing).toBe(1);
+      const next = passes.get({ facts: facts('b'), version: 'v-b' });
+      pending.get('b')?.(sized(10));
+      expect((await next).ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a queued pass of a head once a newer head of its project is asked for', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000);
+    const project = 'prj_01J0000000000000000000000A' as const;
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    const old = passes.get({ facts: facts('p1'), version: 'p@1', head: { project, seq: 1 } });
+    expect(passes.waiting).toBe(1);
+    const fresh = passes.get({ facts: facts('p2'), version: 'p@2', head: { project, seq: 2 } });
+    expect(await old).toEqual(BUSY);
+    expect(passes.waiting).toBe(1);
+    // A reader of an older snapshot gets no pass of an older head computed.
+    expect(
+      await passes.get({ facts: facts('p0'), version: 'p@0', head: { project, seq: 1 } }),
+    ).toEqual(BUSY);
+    // The same version under a newer seq is the same pass.
+    const same = passes.get({ facts: facts('p2'), version: 'p@2', head: { project, seq: 3 } });
+    pending.get('x')?.(sized(10));
+    await x;
+    pending.get('p2')?.(sized(10));
+    expect((await fresh).ok && (await same).ok).toBe(true);
+    expect(calls).toEqual(['x', 'p2']);
+  });
+
+  it('reads a head’s facts only when its pass starts, and computes none whose head moved', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000);
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    let reads = 0;
+    const moved = passes.get({
+      version: 'p@1',
+      facts: () => {
+        reads++;
+        return Promise.resolve(null);
+      },
+    });
+    const kept = passes.get({
+      version: 'q@1',
+      facts: () => {
+        reads++;
+        return Promise.resolve(facts('q'));
+      },
+    });
+    expect(reads).toBe(0);
+    pending.get('x')?.(sized(10));
+    await x;
+    expect(await moved).toEqual(BUSY);
+    await vi.waitFor(() => expect(calls).toEqual(['x', 'q']));
+    pending.get('q')?.(sized(10));
+    expect((await kept).ok).toBe(true);
+    expect(reads).toBe(2);
+    expect(passes.peek('p@1')).toBeUndefined();
   });
 });
 
@@ -137,9 +281,30 @@ describe('a candidate pass in a worker', () => {
 
   it('gives the library’s pass, its buffers moved', async () => {
     const facts = await nordwind;
-    const outcome = await workerPasses(pool).get(facts, 'nordwind');
+    const outcome = await workerPasses(pool).get({ facts, version: 'nordwind' });
     if (!outcome.ok) throw new Error(outcome.reason);
     expect(outcome.pass.all()).toEqual(candidatePass(facts).candidates);
+  }, 60_000);
+
+  it('answers a pass past its wall-clock backstop as server-busy, not too complex', async () => {
+    const backstop = new ParsePool({
+      ...pool.options,
+      taskWallMs: 50,
+      describeLimit: candidateLimitMessage,
+    });
+    try {
+      // Two hundred copies of the landscape take far longer than 50 ms, within their CPU time.
+      const facts = await nordwind;
+      const many: ProjectFacts = {
+        models: Array.from({ length: 200 }, (_, i) =>
+          facts.models.map((m) => ({ ...m, modelKey: `w${i}/${m.modelKey}` })),
+        ).flat(),
+      };
+      const outcome = await workerPasses(backstop).get({ facts: many, version: 'many' });
+      expect(outcome).toEqual({ ok: false, reason: 'server-busy' });
+    } finally {
+      await backstop.close();
+    }
   }, 60_000);
 
   it('answers a pass past its CPU time as too complex, the event loop free meanwhile', async () => {
@@ -158,7 +323,7 @@ describe('a candidate pass in a worker', () => {
       };
       let ticks = 0;
       const timer = setInterval(() => ticks++, 10);
-      const outcome = await workerPasses(tight).get(many, 'many');
+      const outcome = await workerPasses(tight).get({ facts: many, version: 'many' });
       clearInterval(timer);
       expect(outcome).toEqual({ ok: false, reason: 'too-complex' });
       expect(ticks).toBeGreaterThan(0);

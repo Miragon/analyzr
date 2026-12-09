@@ -38,7 +38,7 @@ function factsOf(specs: Record<string, Parameters<typeof fakeBpmn>[0]>): Project
 
 const facts = factsOf(bandFanOut(N));
 const passOf = (f: ProjectFacts): Promise<CandidatePassOutcome> =>
-  libraryAnalysis.candidatePass(f, null);
+  libraryAnalysis.candidatePass({ version: null, facts: f });
 
 /** The bytes of `candidates` and the partners and processes they name in a claim input. */
 function pairBytes(input: ReturnType<typeof renderClaimInput>): number {

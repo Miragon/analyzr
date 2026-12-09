@@ -22,9 +22,14 @@ import {
   readAmendable,
   type ExtractResult,
 } from '@analyzr/bpmn-facts';
+import type { ProjectFacts } from '@analyzr/contracts';
 import { candidatePass, createPairAssessor, runRules } from '@analyzr/relations';
 
-import { CandidatePasses, type ComputedPass } from './candidate-passes.ts';
+import {
+  CandidatePasses,
+  type CandidatePassOptions,
+  type ComputedPass,
+} from './candidate-passes.ts';
 import type { AnalysisPort, Extracted, ExtractFailure } from './domain/ports.ts';
 import { currentParseBudget } from './parse/budget.ts';
 import { DecodedPass, encodePass } from './parse/candidate-codec.ts';
@@ -59,13 +64,17 @@ function rejected(err: unknown): { ok: false; error: ExtractFailure } {
 
 /**
  * The candidate passes {@link libraryAnalysis} computes on the calling
- * thread, encoded and decoded as a worker's are (the same cache and codec).
+ * thread, encoded and decoded as a worker's are (the same cache and codec);
+ * a pass blocks the thread, so nothing waits long for one and the queue has
+ * no bound.
  */
-const libraryPasses = new CandidatePasses((projectFacts) =>
-  Promise.resolve<ComputedPass>({
-    ok: true,
-    pass: new DecodedPass(encodePass(candidatePass(projectFacts))),
-  }),
+const libraryPasses = new CandidatePasses(
+  (projectFacts) =>
+    Promise.resolve<ComputedPass>({
+      ok: true,
+      pass: new DecodedPass(encodePass(candidatePass(projectFacts))),
+    }),
+  { maxQueued: Number.POSITIVE_INFINITY, waitMs: Number.POSITIVE_INFINITY },
 );
 
 export const libraryAnalysis: AnalysisPort = {
@@ -80,7 +89,8 @@ export const libraryAnalysis: AnalysisPort = {
   factsVersion: FACTS_VERSION,
   factsHash: (facts) => factsHash(facts),
   runRules: (projectFacts) => runRules(projectFacts),
-  candidatePass: (projectFacts, version) => libraryPasses.get(projectFacts, version),
+  candidatePass: (request) => libraryPasses.get(request),
+  cachedCandidatePass: (version) => libraryPasses.peek(version),
   pairAssessor: (projectFacts) => createPairAssessor(projectFacts),
   async amend(xml, amendments, modelKey) {
     try {
@@ -137,10 +147,15 @@ function limitFailure(err: ParseLimitExceeded): { ok: false; error: ExtractFailu
 /**
  * The candidate passes of `pool`'s workers, within their limits (owner
  * decision 36, „Budget + Worker“): past its CPU time or memory a pass is
- * `too-complex`, past its wall-clock backstop `server-busy`.
+ * `too-complex`, past its wall-clock backstop `server-busy`. As many compute
+ * at once as the pool has workers; the others wait in the passes' bounded
+ * queue, not in the pool's (`CandidatePasses`).
  */
-export function workerPasses(pool: ParsePool, maxBytes?: number): CandidatePasses {
-  return new CandidatePasses(async (projectFacts): Promise<ComputedPass> => {
+export function workerPasses(
+  pool: ParsePool,
+  options: Omit<CandidatePassOptions, 'concurrency'> = {},
+): CandidatePasses {
+  const compute = async (projectFacts: ProjectFacts): Promise<ComputedPass> => {
     let reply: ParseReply;
     try {
       reply = await pool.run({ op: 'candidates', projectFacts });
@@ -153,7 +168,8 @@ export function workerPasses(pool: ParsePool, maxBytes?: number): CandidatePasse
     if (!reply.ok || reply.op !== 'candidates')
       throw new Error('a candidate pass without its pass');
     return { ok: true, pass: new DecodedPass(reply.value) };
-  }, maxBytes);
+  };
+  return new CandidatePasses(compute, { ...options, concurrency: pool.options.size });
 }
 
 let sharedPasses: CandidatePasses | undefined;
@@ -189,7 +205,8 @@ export function poolAnalysis(pool: ParsePool, candidates?: CandidatePasses): Ana
     ...(candidates === undefined
       ? {}
       : {
-          candidatePass: (projectFacts, version) => candidates.get(projectFacts, version),
+          candidatePass: (request) => candidates.get(request),
+          cachedCandidatePass: (version) => candidates.peek(version),
         }),
     extract: (xml, modelKey) =>
       run({ op: 'extract', xml, modelKey }, (reply) =>

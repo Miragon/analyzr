@@ -2764,10 +2764,11 @@ export type PlacementAssertionList = {
 };
 
 /**
- * Claimed tasks; empty when nothing is queued.
+ * Claimed tasks; empty when nothing is queued. `deferred` names projects whose relations tasks stayed queued because their candidates are not at hand yet.
  */
 export type ClaimResult = {
   items: Array<ClaimedAnalysis>;
+  deferred?: Array<DeferredClaim>;
 };
 
 /**
@@ -3103,6 +3104,16 @@ export type ClaimPlacementDecision = {
   label?: string;
   at: Timestamp;
   notes?: Array<ClaimPlacementNote>;
+};
+
+/**
+ * A project whose relations tasks stayed queued because its candidates are not at hand yet; claim again in a minute.
+ */
+export type DeferredClaim = {
+  projectId: ProjectId;
+  projectKey: ProjectKey;
+  tasks: number;
+  reason: 'server-busy';
 };
 
 /**

@@ -163,7 +163,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   // `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's
   // `bounds` with `pairsOmitted`) and the finding kind claim-bound; skills and the other
   // scripts unchanged. Not released yet: it ships with the branch of decision 36.
-  '0.1.10': '4e2a3b18170854070b33048401a7fe88ec44f3012640a687ee99b84814b4628a',
+  '0.1.10': '634cfa011d4c940ec5ef44e5ef55f15e26168ba9f6404255b3d0138b288bf80e',
 };
 
 async function pluginFiles(): Promise<string[]> {

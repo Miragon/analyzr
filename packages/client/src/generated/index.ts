@@ -290,6 +290,7 @@ export type {
   DecisionBody,
   DecisionResult,
   DeclaredProcedure,
+  DeferredClaim,
   DeleteModelData,
   DeleteModelError,
   DeleteModelErrors,

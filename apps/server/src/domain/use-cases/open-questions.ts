@@ -38,7 +38,6 @@ import {
   type OpenQuestionQuery,
   type PersonalDataWarning,
   type PlacementId,
-  type ProjectFacts,
   type ProjectId,
   type Ref,
   type RelationId,
@@ -86,19 +85,18 @@ import {
   openQuestionPage,
 } from '../open-questions/read-model.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
-import {
-  landscapeVersion,
-  type CandidatesUnavailable,
-  type DoneChainTask,
-  type DoneModelTask,
-  type OpenQuestionAnswerRecord,
-  type PassBounds,
-  type PlacementRecord,
-  type ProjectRecord,
-  type RelationRecord,
-  type StoredAssertion,
-  type StoredSubmission,
-  type Tx,
+import type {
+  CandidatesUnavailable,
+  DoneChainTask,
+  DoneModelTask,
+  OpenQuestionAnswerRecord,
+  PassBounds,
+  PlacementRecord,
+  ProjectRecord,
+  RelationRecord,
+  StoredAssertion,
+  StoredSubmission,
+  Tx,
 } from '../ports.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { sameProcedure } from '../status.ts';
@@ -108,6 +106,7 @@ import { acceptManualPlacement, addPlacementNote } from '../value-chain/placemen
 import { loadPipelineInputs } from '../value-chain/queue.ts';
 import { placementViews } from '../value-chain/views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
+import { headPass, withPasses, type PassLookup } from './head-passes.ts';
 import { liveStep } from './placements.ts';
 import { acceptManual, recordDecision, recordRelationNote } from './review.ts';
 import { chainFindings, placementViewContext } from './value-chains.ts';
@@ -258,41 +257,27 @@ export interface LoadedOpenQuestionInput extends OpenQuestionInput {
 }
 
 /**
- * The head's landscape version and its candidate pass, outside a
- * transaction: a pass not yet computed takes up to minutes in its worker,
- * and a claim's transaction holds the project's lock. The read in the
- * transaction then finds the pass computed, unless a write moved the head
- * meanwhile.
+ * Everything the read model reads, in the caller's read snapshot; the
+ * head's candidate pass from `passes` ({@link withPasses}), asked for before
+ * anything else is read, so a transaction that has to run again for it
+ * read little.
  */
-export async function warmCandidatePass(deps: UseCaseDeps, projectId: ProjectId): Promise<void> {
-  const { projectFacts, version } = await deps.store.read(async (tx) => {
-    const facts = await tx.facts.headProjectFacts(projectId);
-    const hashes = await tx.revisions.headHashes(projectId);
-    return { projectFacts: facts, version: headVersion(facts, hashes) };
-  });
-  await deps.analysis.candidatePass(projectFacts, version);
-}
-
-/** {@link landscapeVersion} of head facts with their models' head hashes. */
-export function headVersion(
-  projectFacts: ProjectFacts,
-  hashes: ReadonlyMap<string, string>,
-): string | null {
-  return landscapeVersion(
-    projectFacts.models.map((m) => m.modelKey),
-    hashes,
-  );
-}
-
-/** Everything the read model reads, in the caller's read snapshot. */
 export async function loadOpenQuestionInput(
   tx: Tx,
   deps: UseCaseDeps,
   projectId: ProjectId,
+  passes: PassLookup,
 ): Promise<LoadedOpenQuestionInput> {
   const procedure = deps.expectedProcedure();
-  const projectFacts = await tx.facts.headProjectFacts(projectId);
   const revisionHeads = await tx.revisions.heads(projectId);
+  const outcome = await headPass(
+    tx,
+    deps,
+    passes,
+    projectId,
+    new Map([...revisionHeads].map(([k, h]) => [k, h.factsHash])),
+  );
+  const projectFacts = await tx.facts.headProjectFacts(projectId);
   const warnings = await tx.revisions.headWarnings(projectId);
   const models = new Map<string, ModelHead>();
   for (const m of await tx.models.list(projectId, { limit: ALL })) {
@@ -320,10 +305,6 @@ export async function loadOpenQuestionInput(
   ]);
   const chain = await loadChain(tx, deps, projectId);
   const amendments = await readModelAmendments(tx, projectId);
-  const outcome = await deps.analysis.candidatePass(
-    projectFacts,
-    headVersion(projectFacts, hashes),
-  );
   const pass = outcome.ok ? outcome.pass : null;
   const pairs = claimPairs(projectFacts, outcome);
   return {
@@ -472,28 +453,36 @@ interface ActionWrites {
 }
 
 export function openQuestionUseCases(deps: UseCaseDeps) {
+  const read = <T>(fn: (tx: Tx) => Promise<T>) => deps.store.read(fn);
+  const write = <T>(fn: (tx: Tx) => Promise<T>) => deps.store.write(fn);
   /** The project and every open question, in list order. */
   async function all(
     tx: Tx,
+    passes: PassLookup,
     actor: Actor,
     projectRef: string,
   ): Promise<{ project: ProjectRecord; items: OpenQuestion[] }> {
     const { project } = await policy.require(tx, actor, 'read', projectRef);
-    return { project, items: await itemsOf(tx, project.id) };
+    return { project, items: await itemsOf(tx, passes, project.id) };
   }
 
   /** The read model's input, its index and every open question, in list order. */
   async function built(
     tx: Tx,
+    passes: PassLookup,
     projectId: ProjectId,
   ): Promise<{ input: OpenQuestionInput; index: OpenQuestionIndex; items: OpenQuestion[] }> {
-    const input = await loadOpenQuestionInput(tx, deps, projectId);
+    const input = await loadOpenQuestionInput(tx, deps, projectId, passes);
     return { input, ...buildOpenQuestions(input) };
   }
 
   /** Every open question of the project, in list order. */
-  async function itemsOf(tx: Tx, projectId: ProjectId): Promise<OpenQuestion[]> {
-    return (await built(tx, projectId)).items;
+  async function itemsOf(
+    tx: Tx,
+    passes: PassLookup,
+    projectId: ProjectId,
+  ): Promise<OpenQuestion[]> {
+    return (await built(tx, passes, projectId)).items;
   }
 
   /** The current item with this id, or 404 (its id changes when what it asks about changes). */
@@ -778,8 +767,8 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       query: OpenQuestionQuery,
     ): Promise<OpenQuestionPage> {
       const after = query.cursor ? decodeCursor(query.cursor, POSITION_SHAPE) : undefined;
-      return deps.store.read(async (tx) => {
-        const { items } = await all(tx, actor, projectRef);
+      return withPasses(deps, read, async (tx, passes) => {
+        const { items } = await all(tx, passes, actor, projectRef);
         const { cursor: _cursor, limit, ...filter } = query;
         return openQuestionPage(items, filter, limit, after);
       });
@@ -796,9 +785,9 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       projectRef: string,
       query: OpenQuestionExportQuery,
     ): Promise<OpenQuestionExport> {
-      return deps.store.read(async (tx) => {
+      return withPasses(deps, read, async (tx, passes) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
-        const { index, items } = await built(tx, project.id);
+        const { index, items } = await built(tx, passes, project.id);
         const { format, ...given } = query;
         const groups = exportGroups(given);
         const filter = groups === undefined ? given : { ...given, group: [...groups] };
@@ -844,10 +833,10 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       questionId: string,
       body: AnswerOpenQuestionBody,
     ): Promise<AnswerOpenQuestionResult> {
-      return deps.store.write(async (tx) => {
+      return withPasses(deps, write, async (tx, passes) => {
         const { project } = await requireAnswering(tx, actor, projectRef);
         await tx.projects.lockForWrite(project.id);
-        const question = currentItem(await itemsOf(tx, project.id), questionId);
+        const question = currentItem(await itemsOf(tx, passes, project.id), questionId);
         const text = normalizeAnswerText(body.text);
         // NFC can lengthen a few scripts' letters, so the limit holds for the stored text.
         if (text.length > MAX_ANSWER_CHARS) {
@@ -889,10 +878,10 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       body: AnswerSheetBody,
       options: { dryRun: boolean },
     ): Promise<AnswerSheetResult> {
-      const run = async (tx: Tx): Promise<AnswerSheetResult> => {
+      const run = async (tx: Tx, passes: PassLookup): Promise<AnswerSheetResult> => {
         const { project } = await requireAnswering(tx, actor, projectRef);
         if (!options.dryRun) await tx.projects.lockForWrite(project.id);
-        const items = new Map((await itemsOf(tx, project.id)).map((q) => [q.id, q]));
+        const items = new Map((await itemsOf(tx, passes, project.id)).map((q) => [q.id, q]));
         const { counts, rows, record } = checkSheet(body.rows, items);
         if (!options.dryRun) {
           const recorded = await recordAnswers(
@@ -908,7 +897,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
         }
         return { dryRun: options.dryRun, counts, rows };
       };
-      return options.dryRun ? deps.store.read(run) : deps.store.write(run);
+      return withPasses(deps, options.dryRun ? read : write, run);
     },
 
     /**
@@ -928,7 +917,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       questionId: string,
       body: OpenQuestionActionBody,
     ): Promise<OpenQuestionActionResult> {
-      return deps.store.write(async (tx) => {
+      return withPasses(deps, write, async (tx, passes) => {
         const { project } = await requireAnswering(tx, actor, projectRef);
         if (sourceKindOf(actor) !== 'human') {
           throw new DomainError('human-decision-required', 'only a human acts on open questions', {
@@ -936,7 +925,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
           });
         }
         await tx.projects.lockForWrite(project.id);
-        const { input, index, items } = await built(tx, project.id);
+        const { input, index, items } = await built(tx, passes, project.id);
         const question = currentItem(items, questionId);
         if (!question.actions.some((a) => a.type === body.type)) {
           throw refuse('action-not-offered', `this open question does not offer ${body.type}`);
@@ -1019,7 +1008,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
                 placementViewContext(state),
               );
         const after = applied
-          ? ((await itemsOf(tx, project.id)).find((q) => q.id === question.id) ?? null)
+          ? ((await itemsOf(tx, passes, project.id)).find((q) => q.id === question.id) ?? null)
           : question;
         return {
           result: applied ? 'applied' : 'unchanged',
@@ -1057,7 +1046,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       questionId: string,
       answerId: OpenQuestionAnswerId,
     ): Promise<WithdrawOpenQuestionAnswerResult> {
-      return deps.store.write(async (tx) => {
+      return withPasses(deps, write, async (tx, passes) => {
         const { project } = await requireAnswering(tx, actor, projectRef);
         if (sourceKindOf(actor) !== 'human') {
           throw new DomainError(
@@ -1069,7 +1058,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
           );
         }
         await tx.projects.lockForWrite(project.id);
-        const question = currentItem(await itemsOf(tx, project.id), questionId);
+        const question = currentItem(await itemsOf(tx, passes, project.id), questionId);
         const answer = question.answers.find((a) => a.id === answerId);
         if (!answer) throw new DomainError('not-found', 'answer not found on this open question');
         if (answer.role !== 'outside-mark') {

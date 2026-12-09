@@ -741,9 +741,43 @@ export const ClaimedAnalysis = z
   });
 export type ClaimedAnalysis = z.infer<typeof ClaimedAnalysis>;
 
+/**
+ * A project whose relations tasks a claim left queued (blind review 12):
+ * the candidates of its landscape are not at hand yet (`server-busy`: being
+ * computed, or the server has no room for them now), and a relations task
+ * is never handed out without them. Claim again in a minute.
+ */
+export const DeferredClaim = z
+  .object({
+    projectId: ProjectId,
+    projectKey: ProjectKey,
+    /** The project's relations tasks waiting to be claimed. */
+    tasks: z.number().int().min(1),
+    reason: z.literal('server-busy'),
+  })
+  .meta({
+    id: 'DeferredClaim',
+    description:
+      'A project whose relations tasks stayed queued because its candidates are not at hand yet; ' +
+      'claim again in a minute.',
+  });
+export type DeferredClaim = z.infer<typeof DeferredClaim>;
+
 export const ClaimResult = z
-  .object({ items: z.array(ClaimedAnalysis) })
-  .meta({ id: 'ClaimResult', description: 'Claimed tasks; empty when nothing is queued.' });
+  .object({
+    items: z.array(ClaimedAnalysis),
+    /**
+     * Only when the claim has fewer items than `max`: the projects whose
+     * relations tasks stayed queued for their candidates ({@link DeferredClaim}).
+     */
+    deferred: z.array(DeferredClaim).optional(),
+  })
+  .meta({
+    id: 'ClaimResult',
+    description:
+      'Claimed tasks; empty when nothing is queued. `deferred` names projects whose relations ' +
+      'tasks stayed queued because their candidates are not at hand yet.',
+  });
 export type ClaimResult = z.infer<typeof ClaimResult>;
 
 // ------------------------------------------------------------------ submit

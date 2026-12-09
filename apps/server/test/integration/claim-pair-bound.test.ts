@@ -12,8 +12,10 @@
  * answers (the owner's „Zusätzlich ~500 Paare“).
  */
 import {
+  AmendModelResult,
   CLAIM_PAIR_BYTES,
   CLAIM_PAIRS,
+  type PutModelResult,
   type ClaimInput,
   type FindingList,
   type Landscape,
@@ -212,5 +214,62 @@ describe('the claim’s pair count on a fan-out of short names', () => {
     });
     expect(result.noLinks?.counts.stored).toBe(CLAIM_PAIRS);
     expect(result.uncovered).toEqual({ count: 0, pairs: [] });
+  });
+});
+
+describe('an amendment’s cost on a fan-out of short names (blind review 12)', () => {
+  it('counts the pairs the model’s next claim judges again, within its 500, not every pair it has', async () => {
+    const key = 'fan-cost';
+    await t.createProject(key);
+    let senderId = '';
+    for (const modelKey of [SENDER, RECEIVER]) {
+      const spec = shortSpecs[modelKey];
+      if (!spec) throw new Error(modelKey);
+      const res = await t.putModel(key, modelKey, fakeBpmn(spec));
+      expect(res.status).toBe(201);
+      if (modelKey === SENDER) senderId = ((await res.json()) as PutModelResult).model.id;
+    }
+    const caller = asAgent(
+      t,
+      (await t.createToken(key, ['analyzr:read', 'analyzr:propose'])).secret,
+    );
+    // Each side judges what its claim names: together more pairs than one claim names.
+    const judged = new Set<string>();
+    for (const modelKey of [RECEIVER, SENDER]) {
+      const [task] = await claim(caller, { projectId: key, modelKey });
+      if (!task) throw new Error(`no task for ${modelKey}`);
+      const pairs = await assignmentOf(task.taskId);
+      await submit(caller, task.taskId, {
+        ...submission(task, []),
+        noLinks: pairs.map((p) => ({ ...p, reason: 'no-evidence: nicht verbunden' })),
+      });
+      for (const p of pairs) judged.add(keyOf(p));
+    }
+    expect(judged.size).toBeGreaterThan(CLAIM_PAIRS);
+    const amend = async (dryRun: boolean) => {
+      const model = await json<{ headRev: number }>(`/api/v1/projects/${key}/models/${senderId}`);
+      const res = await t.asOwner(
+        `/api/v1/projects/${key}/models/${senderId}/amendments${dryRun ? '?dryRun=true' : ''}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'if-match': `"r${model.headRev}"` },
+          body: JSON.stringify({
+            items: [{ elementId: 'Process_Sender', op: 'process-documentation', after: 'Neu' }],
+          }),
+        },
+      );
+      const text = await res.text();
+      expect(res.status, text.slice(0, 400)).toBe(dryRun ? 200 : 201);
+      return AmendModelResult.parse(JSON.parse(text));
+    };
+    const dry = await amend(true);
+    expect(dry.cost.factsChange).toBe(true);
+    await amend(false);
+    const [next] = await claim(caller, { projectId: key, modelKey: SENDER });
+    if (!next) throw new Error('no task for the sender after the amendment');
+    const again = (await assignmentOf(next.taskId)).filter((p) => judged.has(keyOf(p)));
+    expect(again.length).toBeGreaterThan(0);
+    expect(again.length).toBeLessThanOrEqual(CLAIM_PAIRS);
+    expect(dry.cost.pairsToRejudge).toBe(again.length);
   });
 });
