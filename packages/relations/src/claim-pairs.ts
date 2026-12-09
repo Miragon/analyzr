@@ -38,12 +38,16 @@ export function quotaEndpoint(pair: { from: string; to: string }, modelKey: stri
 /**
  * The pairs of `modelKey` a claim names (owner decision 36, „Kappen, Rest als
  * Befund“): `candidates` (the model's pairs of an assigned basis, best first)
- * round by round, each endpoint of the model ({@link quotaEndpoint}, by ref)
- * taking its next best, as long as the bytes stay within `budget`; the first
- * pair that would exceed it ends the quota, so every endpoint keeps a prefix
- * of its own pairs and two endpoints' counts differ by at most one while
- * both have pairs left. `cost` gives a pair's bytes given the entries kept
- * pairs added already (`seen`); the quota adds a kept pair's `adds` to it.
+ * round by round, each endpoint of the model ({@link quotaEndpoint}) taking
+ * its next best, as long as the bytes stay within `budget`; the first pair
+ * that would exceed it ends the quota, so every endpoint keeps a prefix of
+ * its own pairs and two endpoints' counts differ by at most one while both
+ * have pairs left. Within a round the endpoints take their turns in the
+ * order of the pairs they take, as `candidates` ranks them (score
+ * descending, then type, `from` and `to`), so a round the bound ends keeps
+ * its best pairs, not those of the endpoints first by ref. `cost` gives a
+ * pair's bytes given the entries kept pairs added already (`seen`); the
+ * quota adds a kept pair's `adds` to it.
  */
 export function claimPairQuota<T extends { from: string; to: string }>(
   candidates: readonly T[],
@@ -51,30 +55,33 @@ export function claimPairQuota<T extends { from: string; to: string }>(
   cost: (pair: T, seen: ReadonlySet<string>) => PairCost,
   budget: number,
 ): ClaimPairQuota<T> {
-  const byEndpoint = new Map<string, T[]>();
-  for (const c of candidates) {
-    const own = quotaEndpoint(c, modelKey);
+  // Each endpoint's pairs with their rank in `candidates`, best first.
+  const byEndpoint = new Map<string, Array<{ pair: T; rank: number }>>();
+  for (const [rank, pair] of candidates.entries()) {
+    const own = quotaEndpoint(pair, modelKey);
     const list = byEndpoint.get(own);
-    if (list === undefined) byEndpoint.set(own, [c]);
-    else list.push(c);
+    if (list === undefined) byEndpoint.set(own, [{ pair, rank }]);
+    else list.push({ pair, rank });
   }
-  let queues = [...byEndpoint].sort(([a], [b]) => compareStrings(a, b)).map(([, list]) => list);
+  let queues = [...byEndpoint.values()];
   const seen = new Set<string>();
   const kept = new Set<T>();
   let bytes = 0;
   let full = false;
   for (let round = 0; queues.length > 0 && !full; round++) {
-    for (const list of queues) {
-      const next = list[round];
-      if (next === undefined) continue;
-      const { bytes: more, adds } = cost(next, seen);
+    // Every queue has a pair this round; they take their turns by its rank.
+    const turns = queues
+      .map((list) => list[round] as { pair: T; rank: number })
+      .sort((a, b) => a.rank - b.rank);
+    for (const { pair } of turns) {
+      const { bytes: more, adds } = cost(pair, seen);
       if (bytes + more > budget) {
         full = true;
         break;
       }
       bytes += more;
       for (const key of adds) seen.add(key);
-      kept.add(next);
+      kept.add(pair);
     }
     queues = queues.filter((list) => list.length > round + 1);
   }

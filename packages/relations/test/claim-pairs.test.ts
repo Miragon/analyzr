@@ -58,6 +58,44 @@ describe('claimPairQuota', () => {
     expect(quota.bytes).toBe(990);
   });
 
+  it('ends a round the bound cuts with its best pairs, not those of the endpoints first by ref', () => {
+    // 1,000 endpoints with one pair each, the score rising with the endpoint's ref (blind
+    // review 12): the bound fits 100 pairs of the one round.
+    const list = ranked(
+      Array.from({ length: 1000 }, (_, i) => ({
+        from: `m/a#E${String(i).padStart(3, '0')}`,
+        to: `p/x#C${i}`,
+        score: i / 1000,
+      })),
+    );
+    const flat = () => ({ bytes: 100, adds: [] });
+    const quota = claimPairQuota(list, 'm/a', flat, 100 * 100);
+    expect(quota.within).toEqual(list.slice(0, 100));
+    expect(quota.within.map((p) => p.score)).toContain(0.999);
+    expect(Math.min(...quota.within.map((p) => p.score))).toBe(0.9);
+  });
+
+  it('takes the turns of a later round by the rank of each endpoint’s next pair', () => {
+    // A's second pair ranks below B's and C's second; C's first ranks first.
+    const list = ranked([
+      { from: 'm/a#A', to: 'p/x#1', score: 0.8 },
+      { from: 'm/a#A', to: 'p/x#2', score: 0.1 },
+      { from: 'm/a#B', to: 'p/x#3', score: 0.7 },
+      { from: 'm/a#B', to: 'p/x#4', score: 0.6 },
+      { from: 'm/a#C', to: 'p/x#5', score: 0.9 },
+      { from: 'm/a#C', to: 'p/x#6', score: 0.5 },
+    ]);
+    const flat = () => ({ bytes: 10, adds: [] });
+    // The first round takes C, A, B; the second B's 0.6, C's 0.5, A's 0.1 in this order, where
+    // by ref A's 0.1 came first and took the last place.
+    expect(claimPairQuota(list, 'm/a', flat, 50).within.map((p) => p.score)).toEqual([
+      0.9, 0.8, 0.7, 0.6, 0.5,
+    ]);
+    expect(claimPairQuota(list, 'm/a', flat, 40).within.map((p) => p.score)).toEqual([
+      0.9, 0.8, 0.7, 0.6,
+    ]);
+  });
+
   it('counts a partner once, so pairs sharing partners fit more', () => {
     const list = ranked(
       Array.from({ length: 30 }, (_, i) => ({
