@@ -74,6 +74,14 @@ function stripTrailingSlashes(value, backslashes = false) {
 	return value.slice(0, end);
 }
 //#endregion
+//#region @analyzr/contracts@0.0.0/src/retry-after.ts
+function retryAfterNotice(status, retryAfter) {
+	if (status !== 429 && status !== 503) return null;
+	const seconds = /^\d{1,6}$/.test(retryAfter?.trim() ?? "") ? Number(retryAfter) : null;
+	const again = seconds === null || seconds === 0 ? "Versuch es gleich noch einmal." : `Versuch es in ${seconds} s noch einmal (Retry-After).`;
+	return status === 429 ? `Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt; geändert wurde nichts. ${again}` : `analyzr ist gerade ausgelastet; geändert wurde nichts. ${again}`;
+}
+//#endregion
 //#region src/analyzr.ts
 const API_PREFIX = "/api/v1";
 const OWNER_KEY_PATTERN = /^analyzr_ok_[A-Za-z0-9_-]{43}$/;
@@ -267,7 +275,8 @@ async function send(api, request, what) {
 	}
 	if (!response.ok) {
 		const problem = await problemOf(response);
-		throw new AnalyzrError(`cannot ${what}: analyzr answered ${response.status}${problem.text === "" ? "" : ` ${problem.text}`}`, response.status, problem.code);
+		const notice = retryAfterNotice(response.status, response.headers.get("retry-after"));
+		throw new AnalyzrError(`cannot ${what}: analyzr answered ${response.status}${problem.text === "" ? "" : ` ${problem.text}`}${notice === null ? "" : `\n${notice}`}`, response.status, problem.code);
 	}
 	return await response.json();
 }

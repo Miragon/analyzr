@@ -13,7 +13,8 @@
     "./open-question-csv": "./src/open-question-csv.ts",
     "./personal-data": "./src/personal-data.ts",
     "./impact-merge": "./src/impact-merge.ts",
-    "./import-manifest": "./src/api/import-manifest.ts"
+    "./import-manifest": "./src/api/import-manifest.ts",
+    "./retry-after": "./src/retry-after.ts"
   },
   "scripts": {
     "typecheck": "tsc",

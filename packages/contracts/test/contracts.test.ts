@@ -7,6 +7,7 @@ import {
   MAX_CALLER_REQUESTS,
   PARSE_QUEUE_FULL_REASON,
   RETRY_AFTER_CODES,
+  retryAfterNotice,
   BulkDecisionBody,
   BulkPlacementDecisionBody,
   CreateValueChainBody,
@@ -843,6 +844,23 @@ describe('pipeline and review contracts (M2)', () => {
     }
     expect(PROBLEMS['too-many-requests']).toEqual({ status: 429, title: 'Too many requests' });
     expect(RETRY_AFTER_CODES).toEqual(['too-many-requests', 'server-busy']);
+  });
+
+  it('says a 429 or 503 in German with its Retry-After, and nothing for another status', () => {
+    expect(retryAfterNotice(429, '2')).toBe(
+      'Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt; geändert wurde nichts. Versuch es in 2 s noch einmal (Retry-After).',
+    );
+    expect(retryAfterNotice(503, ' 5 ')).toBe(
+      'analyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es in 5 s noch einmal (Retry-After).',
+    );
+    // no or an unreadable header (an HTTP date): no seconds
+    for (const header of [null, '', '0', 'Wed, 21 Oct 2026 07:28:00 GMT', '-1', '1.5']) {
+      expect(retryAfterNotice(503, header), String(header)).toBe(
+        'analyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es gleich noch einmal.',
+      );
+    }
+    for (const status of [400, 409, 422, 500, 502])
+      expect(retryAfterNotice(status, '2')).toBeNull();
   });
 
   it("documents 422 bpmn-invalid on the amendment routes, which read the model's stored bytes again", () => {

@@ -326,6 +326,44 @@ describe('analyzr import', () => {
     expect(t.out()).not.toContain('next:');
   });
 
+  it('says in German that nothing was done and when to send it again on a 429 or 503 (owner decision 39)', async () => {
+    const refused = (status: number, code: string, retryAfter: string | null) => () => {
+      const res = problem(status, code, `refused with ${status}`);
+      if (retryAfter !== null) res.headers.set('retry-after', retryAfter);
+      return res;
+    };
+    for (const [status, code, retryAfter, notice] of [
+      [
+        429,
+        'too-many-requests',
+        '2',
+        'Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt; geändert wurde nichts. Versuch es in 2 s noch einmal (Retry-After).',
+      ],
+      [
+        503,
+        'server-busy',
+        '5',
+        'analyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es in 5 s noch einmal (Retry-After).',
+      ],
+      [
+        503,
+        'server-busy',
+        null,
+        'analyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es gleich noch einmal.',
+      ],
+    ] as const) {
+      const api = fakeApi({
+        'GET /api/v1/projects/demo': () => json({ key: 'demo', name: 'Demo' }),
+        'POST /api/v1/projects/demo/imports': refused(status, code, retryAfter),
+      });
+      const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+      expect(await runCli(['import', 'models', '-p', 'demo'], t.io)).toBe(1);
+      expect(t.err()).toContain(`failed (${status} ${code}): refused with ${status}\n${notice}\n`);
+      // no retry by itself: one request
+      expect(api.seen.filter((s) => s.path === '/api/v1/projects/demo/imports')).toHaveLength(1);
+    }
+  });
+
   it('fails clearly for a missing project, an empty directory and an unreachable server', async () => {
     const api = fakeApi({});
     const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });

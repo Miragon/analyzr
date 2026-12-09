@@ -79,7 +79,14 @@ export async function callWithResponse<T>(
   }
   const { response } = result;
   if (!response) throw new CliError(`cannot reach analyzr at ${api.url}: ${reason(result.error)}`);
-  if (!response.ok) throw new ApiError(what, response.status, asProblem(result.error));
+  if (!response.ok) {
+    throw new ApiError(
+      what,
+      response.status,
+      asProblem(result.error),
+      response.headers.get('retry-after'),
+    );
+  }
   return { data: result.data as T, response };
 }
 
