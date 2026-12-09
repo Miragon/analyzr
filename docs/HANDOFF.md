@@ -1347,30 +1347,55 @@ and code are in English.
     submission's `uncovered`), `bounds.pairsOmitted` counts it and one finding `claim-bound` per
     model names it for a human (web „Zu viele Paare für eine Analyse“; computed on read, never
     stored, no open question; migration 0023 widens the check; integrate plugin 0.1.9 bundles the
-    contracts). **„Alle beheben“**: the assessor rates a pair on the whole texts; the claim's 1,000
-    `compatible` are shared out per endpoint, `bounds.compatibleOmitted` counts the rest; the docs
-    give the measured worst cases (DEVELOPMENT.md "Bounded candidate scoring", "Rework after a blind
-    review"); tests kill the surviving mutants and cover the densest files. **Taken by the
-    implementing agent (the owner may overrule):** (g) the budget 300,000 (every corpus landscape
-    keeps 100; a file at the element limit 6, five such files, the most one import holds, 1, a
-    heavier landscape 0, its endpoints then ranked against their rule-tier partners only); (h) the
-    worker's limits: about four times the costliest pass one import holds (27 s of CPU time
-    measured), past them `too-complex`, remembered for the landscape version; past the 360 s
-    backstop `server-busy`, tried again on the next read; (i) the summary, the open questions, the
-    claim and an amendment's cost compute a cold pass inside their read or write transaction (the
-    claim warms it before its transaction; an amendment's cost cannot, its landscape exists only
-    inside it): a cold pass holds that snapshot or the project lock up to its limits; (j) the
-    cache's 128 MiB (a pass of a file at the element limit encodes to 13 MB); (k) the pair bound
-    counts the pairs and the partner and process entries they name, not the model's own facts or
-    findings (a 5 MB file's facts alone take 7 MB), and ends at the first pair past it, so every
-    endpoint keeps a prefix of its pairs; (l) `claim-bound` is computed on read from the head's
-    pass, since the recompute in the write transaction has none: `GET …/landscape` and `GET
-    …/findings` now wait for a cold pass (shared with the summary's); past the 360 s backstop they
-    list none, and the landscape's ETag (`"s<seq>"`) can keep that answer until the next event; a
-    dry run's `findingsAdded` and `findingsResolved` do not predict it; its refs are not capped on
-    this base (decision 35's branch caps every finding's refs at 100); (m) a pass past its limits
-    leaves a claim with the relations' pairs only, its candidates empty, rather than failing or
-    retrying the claim.
+    contracts, renumbered at the merge: §7). **„Alle beheben“**: the assessor rates a pair on the
+    whole texts; the claim's 1,000 `compatible` are shared out per endpoint,
+    `bounds.compatibleOmitted` counts the rest; the docs give the measured worst cases
+    (DEVELOPMENT.md "Bounded candidate scoring", "Rework after a blind review"); tests kill the
+    surviving mutants and cover the densest files. **Taken by the implementing agent (the owner may
+    overrule):** (g) the budget 300,000 (every corpus landscape keeps 100; a file at the element
+    limit 6, five such files, the most one import holds, 1, a heavier landscape 0, its endpoints
+    then ranked against their rule-tier partners only); (h) the worker's limits: about four times
+    the costliest pass one import holds (27 s of CPU time measured), past them `too-complex`,
+    remembered for the landscape version; past the 360 s backstop `server-busy`, tried again on the
+    next read; (i) superseded by the second review below: the summary, the open questions, the claim
+    and an amendment's cost computed a cold pass inside their read or write transaction, which held
+    that snapshot or the project lock up to the pass's limits and its wait in the pool's queue,
+    which had no bound (this item left the wait out); (j) the cache's 128 MiB (a pass of a file at
+    the element limit encodes to 13 MB); (k) the pair bound counts the pairs and the partner and
+    process entries they name, not the model's own facts or findings (a 5 MB file's facts alone take
+    7 MB), and ends at the first pair past it, so every endpoint keeps a prefix of its pairs; (l)
+    `claim-bound` is computed on read from the head's pass, since the recompute in the write
+    transaction has none: `GET …/landscape` and `GET …/findings` now wait for a cold pass (shared
+    with the summary's; since the second review outside their transaction and at most 30 s); past
+    that they list none, and the landscape's ETag (`"s<seq>"`) can keep that answer until the next
+    event; a dry run's `findingsAdded` and `findingsResolved` do not predict it; its refs are not
+    capped there on this base (decision 35's branch caps every finding's refs at 100; a claim lists
+    100 since the second review); (m) a pass past its limits (`too-complex`) leaves a claim with the
+    relations' pairs only, its candidates empty, rather than failing or retrying the claim. **A
+    second blind review (2026-12-09)** found the pass budget open for endpoints without a text (a
+    1.47 MB file of 24,800 unnamed tasks: 1,488,000 candidates, 59 MB; three files of textless calls
+    179 MB), the candidate pool's queue unbounded and waited for inside transactions, a claim
+    computing the passes of every project with a claimable task (one claim of one task over 15
+    projects: 174 s) and again inside its transaction, a task handed out while its pass was not at
+    hand, the pair quota's rounds by ref, a claim's `claim-bound` with every ref (24,800), six
+    surviving mutants, the assessor and the candidate tier at odds beyond the text bounds, and the
+    web's „nur die 1 ähnlichsten“; all fixed on the branch but the assessor (documented,
+    DEVELOPMENT.md "Bounded candidate scoring", "Second blind review"). The owner's two answers:
+    **„Zusätzlich ~500 Paare“**: a claim names at most 500 pairs to judge (`CLAIM_PAIRS`, as many as
+    one submission answers) besides the 400 KB; **„So lassen“**: a claim's own facts and findings
+    stay unbounded until a real model comes near (an open point, §7). **Taken by the implementing
+    agent (the owner may overrule):** (n) at most 4 passes wait for the one worker
+    (`CANDIDATE_QUEUE`; four of the costliest passes one import holds take about two minutes),
+    beyond them `server-busy` at once; a read waits at most 30 s from its request
+    (`CANDIDATE_WAIT_MS`), then answers `server-busy` while the pass goes on and is kept; a
+    transaction whose pass is not at hand ends and runs again after it, at most 4 times; (o) a claim
+    computes only the passes of the tasks it will take, before its transaction, and leaves a
+    relations task whose pass is not at hand queued, naming its project in `deferred` only when it
+    has fewer items than `max` (a `too-complex` pass still hands the task out, its reason in the
+    input); (p) the assessor keeps the whole texts („Alle beheben“), its difference from the
+    candidates documented, since agreeing would undo either that answer or the pass's bound; (q) the
+    claim caps `claim-bound`'s listed refs with decision 35's `capFindingRefs`, copied verbatim so
+    the branches merge cleanly.
 37. **Timing tests that hold on a loaded machine** (2026-12-08; „Eigener kleiner PR“; 34 merged in
     PR #40, 35 and 36 on their branches): the gates of several agents at once put a load of 10 to 40 on the dev VM's
     12 cores, and tests that bounded the wall clock failed there while the code was linear (the
@@ -3539,43 +3564,58 @@ on the relation side), in a small pull request of their own after the candidate 
 ### Bounded candidate scoring (owner decision 36, delivered 2026-12-08, reworked 2026-12-09 on its branch)
 
 On `dominikhorn93/candidate-bounds`, not merged (§4 decision 36; DEVELOPMENT.md "Bounded candidate
-scoring, owner decision 36" with "Rework after a blind review"). The rework is based on `f60108c`,
-a commit of decision 34's branch `dominikhorn93/moddle-warning-budget`, whose parse pool the
-candidate pass reuses, so it lands after decision 34. It must also land after decision 35's branch
-`dominikhorn93/key-pair-cap`: alone it leaves the rule tier's fan-outs (`fan2000`'s 4,000,000 pairs
-run the PUT out of heap; the 18,100-call file's `indirectCallTargets` does not finish in 330 s, as
-on `main`). Merging both: decision 35's migration keeps 0023 and this branch's
+scoring, owner decision 36" with "Rework after a blind review" and "Second blind review"). Rebased
+on 2026-12-09 from `f60108c` (decision 34's branch) onto `main` at `4901e2a` (PR #40, decision 34,
+whose parse pool the candidate pass reuses, and PR #41, decision 37). It must land after decision
+35's branch `dominikhorn93/key-pair-cap`: alone it leaves the rule tier's fan-outs (`fan2000`'s
+4,000,000 pairs run the PUT out of heap; the 18,100-call file's `indirectCallTargets` does not
+finish in 330 s, as on `main`). Merging both: decision 35's migration keeps 0023 and this branch's
 `0023_finding_claim_bound` becomes 0024, regenerated by drizzle-kit so that its check lists
 `name-fan-out` and `claim-bound`; the finding kinds' lists (contracts, their test, the web's labels
-and order) take both, `name-fan-out` first; `listedFindings` caps the refs of the stored findings
-and of `claim-bound` with decision 35's `capFindingRefs`; the open questions exclude both kinds; the
-assessor takes decision 35's `callPairTier` with this branch's `wholeTextForm`; the claim estimate
-keeps both comments and applies both; the integrate plugin's 0.1.9 follows decision 35's 0.1.8
-(bundle rebuilt, its hash in `RELEASES`); the client and the MCP snapshot are regenerated. A scratch
-merge with these resolutions passed the relations tests (158), the contracts' (236) and the server's
-27 test files on claims, findings and candidates (312 tests, `fan2000` among them) once four
-expectations of the merge were adjusted: decision 35's fan-out files get a `claim-bound` too
-(`fan2000`'s 19,975 `lexical` pairs exceed a claim's bound), so three expectations in
-`name-fan-out.test.ts` filter by kind, and `claim-pair-bound.test.ts` reads a `claim-bound`'s 300
-refs from `refCount` (listed refs capped at 100). With decision 35's branch it answers that branch's
-§8 row "Decision 35: candidate scoring" (drop the row). Next: the owner's review and merge, and §8
-"Decision 36: pairs per submission". Open follow-ups: (1) the main thread still does the landscape's
-other work: on five files at the element limit a cold summary takes 12 s of main-thread CPU beside
-the worker's 27 s (loading the facts, the open questions over 250,000 endpoints, decoding the pass)
-and a PUT of a tiny model into that project 12 s (the rule tier and the recompute), so the event
-loop stalled for up to 6.3 s; a file at the element limit 3.9 s; (2) a claim's own facts and
-findings are not bounded: the largest claim within the file limits is 76.5 MB (one 5 MB file of
-24,990 sends of one message with a 1,000-character name: facts 42.0 MB, its 24,990 `dangling-throw`
-findings 34.5 MB), a file at the element limit gives 18.8 MB (facts 7.1, findings 11.3, pairs 0.5
-MB), while MCP clients cut answers at 500,000 characters (§8 "Decision 36: a claim's own size"); (3)
-`GET …/landscape` and `GET …/findings` wait for a cold candidate pass since `claim-bound` is
-computed on read (a file at the element limit: 19 to 23 s cold; warm 1.2 to 2.0 s of main-thread CPU
-for 11 MB, 0.6 s of it the claims' pairs, computed again per read), list none past the 360 s
-backstop and may keep that answer under their ETag until the next event; (4) a text's first 12 words
-and 64 code units: a real landscape with longer labels (none so far) would score less of them; (5) a
-landscape heavier than one import (bound 0) ranks its endpoints above the bound against their
-rule-tier partners only, and one whose pass needs more than 120 s of CPU time or 3 GB answers
-without candidates (`too-complex`), visible in the summary.
+and order) take both, `name-fan-out` first; `MAX_FINDING_REFS`, `Finding.refCount`, `capFindingRefs`
+and its helper are on both branches verbatim (this branch copied them for the claim's
+`claim-bound`), so one copy stays, with this branch's sentence in the `claim-bound` kind's doc;
+decision 35's doc of `MAX_FINDING_REFS` says a claim input lists every ref of its model, which
+`claim-bound` now contradicts (one sentence at the merge); `listedFindings` caps the refs of the
+stored findings and of `claim-bound` with `capFindingRefs`; the open questions exclude both kinds;
+the assessor takes decision 35's `callPairTier` with this branch's `wholeTextForm`; the claim
+estimate keeps both comments and applies both; the integrate plugin: decision 35 takes 0.1.9 and
+lands first, so this branch's bundle, 0.1.9 on its own, ships as the next free number (0.1.10 if
+nothing lands between), rebuilt with its hash in `RELEASES`; the client and the MCP snapshot are
+regenerated; `getLandscape` and `listFindings` keep this branch's `withPasses` around decision 35's
+caps and its `modelKey` filter. A scratch merge of this branch's code with `3e0d3ce` (decision 35's
+head) on these resolutions passed the relations tests (164), the contracts' (237), the server's 30
+test files on claims, findings, candidates, amendments and the MCP tools (388 tests, `fan2000` among
+them), the web's lib tests and the plugin test (0.1.10) once five tests' expectations were adjusted:
+decision 35's fan-out files get a `claim-bound` too (their `lexical` pairs exceed a claim's 500), so
+four tests in `name-fan-out.test.ts` filter by kind, and `claim-pair-bound.test.ts` reads a
+`claim-bound`'s 300 refs from `refCount` (listed refs capped at 100). With decision 35's branch it
+answers that branch's §8 row "Decision 35: candidate scoring" (drop the row). Next: the owner's
+review and merge. Open follow-ups: (1) the main thread still does the landscape's other work: on
+five files at the element limit a cold summary takes 12 s of main-thread CPU beside the worker's 27
+s (loading the facts, the open questions over 250,000 endpoints, decoding the pass) and a PUT of a
+tiny model into that project 12 s (the rule tier and the recompute), so the event loop stalled for
+up to 6.3 s; a file at the element limit 3.9 s; ten cold summaries of such files at once 25.5 s,
+five of them answering `server-busy` only after 13 to 15 s; a cold pass's head facts are read twice
+(for the worker and in the transaction that runs again); (2) **open point, the owner's „So lassen“
+(2026-12-09)**: a claim's own facts and findings are not bounded: the largest claim within the file
+limits is 76.5 MB (one 5 MB file of 24,990 sends of one message with a 1,000-character name: facts
+42.0 MB, its 24,990 `dangling-throw` findings 34.5 MB), a file at the element limit gives 17.9 MB
+(facts 7.1, findings 10.7, pairs 0.1 MB), while MCP clients cut answers at 500,000 characters and
+the procedure is written for about 100 KB; the largest corpus claim is 82 KB, so it stays until a
+real model comes near (then: the facts by a byte bound like the pairs, the findings by kind with a
+count); (3) `GET …/landscape` and `GET …/findings` wait up to 30 s for a cold candidate pass since
+`claim-bound` is computed on read (a file at the element limit: about 20 s cold; warm 1.3 to 1.5 s
+for 11 MB, the claims' pairs computed again per read), list none when the pass is not ready by then
+or the queue is full, and may keep that answer under their ETag until the next event; (4) a text's
+first 12 words and 64 code units: a real landscape with longer labels (none so far) would score less
+of them, and there the assessor and the candidates can rate a pair differently (DEVELOPMENT.md,
+"Second blind review", item 6); (5) a landscape heavier than one import (bound 0) ranks its
+endpoints above the bound against their rule-tier partners only, and one whose pass needs more than
+120 s of CPU time or 3 GB answers without candidates (`too-complex`), visible in the summary; (6) a
+later version of the relations procedure should tell agents about the 500 pairs and 400 KB,
+`claim-bound` with its `refCount`, and `deferred` (claim again in a minute rather than ending the
+run; DEVELOPMENT.md "Still open" lists it).
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
@@ -3654,8 +3694,6 @@ Git/bpmiq.yml import, MCP App widget.
 | M6: calls from ad-hoc converters, later | No spec yields a `calledElement` in S3c, whatever its derivation: a call is rendered as a collapsed subprocess named after its target, with the loss `link-unresolved`, which the consultant links with „Verknüpfen mit …“ (M6 §3.9). M6 §3.9 meant to revisit this with S2c, which is delivered, so a rendered call would now be a 90 % proposal anyway. Should calls from ad-hoc converters whose target is a model of the same export, resolved by that model's tool id and never by a name, later be written as real calls: only as proposals (tier `key`, 0.9) that you accept in bulk? Recommendation: yes, as a later step once a sandbox AML or Visio export (M6 §10.4) shows how process interfaces and off-page links look; the renderer, not the converter's free text, resolves the target. Decision 30 left it open. | Decision 30 (Q2 of the S3c plan), M6 §3.9 and §10.12 |
 | Decision 35: candidate scoring | The candidates still compare every compatible pair (about 15 s on the event loop for a dry run of 2,000 × 2,000 endpoints in one file). Bound or index the scoring (changes `eval:candidates`), or keep it until real landscapes come near? Since 2026-12-08 the bound is being built on its own branch `dominikhorn93/candidate-bounds` (§7). | Decision 35, DEVELOPMENT.md "Bound on pairs by a shared name" |
 | M6: an agent token's re-upload of a reconstructed model | The decision-30 (2) safeguard reads only the declaration of a model's uploaded revision. A principal with an agent token and `analyzr:write` that uploads changed bytes of a reconstructed or as-told model without a manifest (PUT or import) stores a revision that declares nothing, so from then on your agent rules (say „Nachricht ab 0,9“, a placement rule) may accept that agent's message, signal, trigger and placement proposals on the model again, and your rules may accept calls into it again (an agent's call proposal, or a derived caller's call under a rule for derived calls); only its own calls stay blocked, by `agent-upload` (decision 28 (1), `call` relations only). It is no regression (before the step nothing blocked them) and is pinned in a unit test, so a change is deliberate. A person's re-export with changed bytes and no declaration lifts the safeguard on purpose (a person exported or edited the file). Close the gap for agent tokens? (a) An agent token's upload without a declaration keeps the `derived` kind of the model's previous uploaded revision; (b) `agent-upload` blocks your rules (agent rules and rules for derived calls) on every relation and placement with an end in a model whose uploaded revision an agent token uploaded, not only on its calls (an extension of decision 28 (1), which then also covers models an agent token uploaded from the start); (c) keep it as built. Until you decide: (c). | M6 §8 "Decision-30 (2) safeguard as delivered", §10.13; §4 "Taken during the decision-30 (2) safeguard step" (o) |
-| Decision 36: pairs per submission | A claim now names as many pairs to judge as fit in about 400 KB („Kappen, Rest als Befund“): 1,600 to 5,700 pairs depending on the texts (3,500 in a fan-out of short labels). One submission takes at most 500 no-links and 200 relations (1 MiB), and the task is done with the first one: pairs left without a verdict are reported as `uncovered`, and nothing is queued for them. So a claim near the bound cannot be judged in one submission. Recommended: a second bound of about 500 pairs per claim beside the bytes (the rest named by `claim-bound` as now). Alternatives: raise the submission limits, or let a task take several submissions before it is done. | Decision 36 rework |
-| Decision 36: a claim's own size | The pair bound limits what a claim names of other models, not the claimed model itself: its facts and its findings come whole. The largest claim within the file limits is 76.5 MB (one 5 MB file: facts 42.0 MB, 24,990 `dangling-throw` findings quoting a 1,000-character name 34.5 MB); a file at the element limit 18.8 MB; MCP clients cut answers at 500,000 characters, and the procedure is written for about 100 KB. Bound the claim as a whole (for example the facts by a byte bound like the pairs, the findings by kind with a count), or leave it, since real models are far below (the largest corpus claim is 82 KB)? Recommended: leave it until a real model comes near, the import's own limits keep it finite. | Decision 36 rework |
 
 ## 9. Working agreements and pitfalls
 

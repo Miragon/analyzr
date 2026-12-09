@@ -44,6 +44,15 @@ export interface PairQuery {
  *   relative Levenshtein ≥ 0.75), else `semantic`, rated on the endpoints'
  *   whole texts (`wholeTextForm`), not the candidates' bounded forms.
  *
+ * Within the text bounds (`MAX_SCORED_WORDS` content words,
+ * `MAX_SCORED_LENGTH` code units), where every corpus text lies, this tier
+ * and the candidates' agree. Beyond them they can differ either way (blind
+ * review 12): a word shared only after the bounds makes a pair `lexical`
+ * here but no `lexical` candidate (`compatible` at best, so no pair to
+ * judge), and texts alike only in a long first word a `lexical` candidate
+ * but `semantic` here (their whole words share no concept). Documented in
+ * DEVELOPMENT.md "Bounded candidate scoring", second review, item 6.
+ *
  * A call's rule tier is judged on the pair itself (`callPairTier`), not
  * looked up among the rule tier's relations: above the bounds of owner
  * decision 35 the rule tier proposes none of a name's pairs, and an agent's

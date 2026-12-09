@@ -3445,7 +3445,7 @@ reads nothing more. The candidates come from the new port method
 (`indexCandidates` of `@analyzr/relations`, passed as `generateCandidates`' fourth parameter) and
 is built only when a task is queued; on 496 models a 50-file batch adds 0.67 s of CPU ([M6 S2b
 follow-up step 1](#m6-s2b-follow-up-step-1-2026-10-20)). Since owner decision 36 they are the
-candidate pass of the would-be landscape (`AnalysisPort.candidatePass(projectFacts, version)`, a
+candidate pass of the would-be landscape (`AnalysisPort.candidatePass({version, facts})`, a
 landscape version of its own, computed outside the dry run's read when a model has a head; [Bounded
 candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); a pass past its limits
 gives no candidates and `relationsTasks.candidatesUnavailable` its reason.
@@ -4762,12 +4762,29 @@ abspecken“):
   in typed arrays and one string of refs (`parse/candidate-codec.ts`), moved, not copied, to the
   main thread, which builds a model's candidates from it where they are read. No request budget is
   charged: the pass is the landscape's, not the request's. `CandidatePasses`
-  (`src/candidate-passes.ts`) runs one pass per landscape version at a time (later readers wait
-  for it) and keeps passes up to 128 MiB of their encodings' exact bytes, the least recently used
-  out first; a pass larger than that is handed to its waiters only, so the cache never holds an
-  old pass beyond the bound while a new one computes. Past a limit the pass is `too-complex`
-  (CPU time or heap; remembered for the version, 64 bytes) or `server-busy` (the backstop; not
-  remembered, the next read tries again).
+  (`src/candidate-passes.ts`) runs one pass per landscape version at a time (later readers of the
+  version join it) and keeps passes up to 128 MiB of their encodings' exact bytes, the least
+  recently used out first; a pass larger than that is handed to its waiters only, so the cache never
+  holds an old pass beyond the bound while a new one computes. Past a limit the pass is
+  `too-complex` (CPU time or heap; remembered for the version, 64 bytes) or `server-busy` (the
+  backstop; not remembered, the next read tries again). Its queue is bounded (blind review 12): as
+  many passes compute as the pool has workers, at most `CANDIDATE_QUEUE` (4) more wait, and a new
+  version beyond them is `server-busy` at once; a reader waits at most `CANDIDATE_WAIT_MS` (30 s)
+  from its request, then reads `server-busy` while the pass goes on and is kept for the next read; a
+  waiting pass of a project's head is dropped (its readers `server-busy`) once a newer head of that
+  project is asked for, and a head's facts are read only when its pass starts (a head that moved
+  meanwhile ends it `server-busy` without computing). No transaction waits for a pass: a use case
+  asks for the head's pass through `withPasses` (`domain/use-cases/head-passes.ts`), whose lookup
+  inside the transaction takes only a pass at hand (`cachedCandidatePass`, by the version the stored
+  hashes give, before the facts are loaded) and otherwise ends the transaction; the pass is computed
+  outside and the transaction runs again (at most `PASS_ATTEMPTS`, 4, the last one reading
+  `server-busy` rather than waiting). An amendment's cost, whose landscape exists only inside its
+  write, is finished after the transaction when its pass is not at hand, so the derivation is not
+  parsed twice. A claim computes, at once and before its transaction, only the passes of the
+  projects whose tasks it will take (`TaskStore.upcoming`, the claim's query without the lock);
+  inside, a relations task whose pass is not at hand stays queued (`skipRelationsIn`), and a claim
+  with fewer items than `max` names its project in `deferred`.
+- **Calibration** (Node 24.23 on 12 cores busy with other work, load 3 to 10; the CPU time of the
   worker thread; `apps/server/src/parse/pool.ts` `PARSE_LIMITS`). The costliest real shapes are the
   MIWG exports scaled to the file limits (40 files: the largest export of each tool and the
   reference models, copied up to 50,000 XML elements or 5 MB). One task takes at most 1.3 s to
@@ -5013,52 +5030,56 @@ is the Levenshtein input and its words give the concepts (a word the cut divides
 first part). `levenshtein` is Myers' bit-parallel algorithm in Hyyrö's block form, exact for every
 length in ⌈m/32⌉ · n word steps (m the shorter string). The assessor of a proposed pair
 (`createPairAssessor`) rates it on the endpoints' whole texts (`wholeTextForm`), not the bounded
-forms. **The partner bound** of a landscape is `partnerBound(weight)` = min(100,
-⌊`CANDIDATE_PASS_BUDGET` / weight⌋) (`DEFAULT_PARTNERS_PER_ENDPOINT` 100, the budget 300,000);
-its weight (`CandidateIndex.weight`) is, per relation type, the texts of the endpoints it ranks
-on each side times the most texts an endpoint of the other side has, added up: what one partner
-more per endpoint costs a pass in comparisons of two texts. Every corpus landscape keeps 100
-(`nordwind-handel` weighs 589); a file at the element limit (`tasks-24990`, 49,982 endpoints of
-one text each) gets 6; five such files, the most one import holds, 1; a heavier landscape (several
-imports) gets 0, its endpoints above the bound then ranked against their rule-tier partners only.
-An endpoint with at most the bound of compatible partners is ranked against all of them, as
-before; one with more against its rule-tier partners and the bound of partners it meets through
-an inverted index per type and side, chosen **by exact similarity**: it reads first the partners
-with a text of the same words (they score 1), then its concept buckets from the rarest, each
-bucket's entries ordered by ref, at most `INDEX_ENTRIES_PER_PARTNER` (8) entries per partner the
-bound admits (entries of its own process, of its rule-tier partners and repeats count), computes
-for every linked partner met its exact similarity and keeps the best by the ranking's own total
-order (score, then Jaccard, descending, then ref); once the bound of partners is kept, a partner
-whose upper bound (`bestSimilarityBound`: the exact Jaccard, and for the Levenshtein signal the
-shorter string's length over the longer's) is below the score of the last one kept gets no
-Levenshtein, since it cannot rank before it. A concept's bucket (`conceptBucket`) is
-`=` plus the concept below 5 code units and `~` plus its first four from 5 on, so two concepts that
-`conceptsMatch` always share one and every partner with a Jaccard signal above zero shares a bucket
-(a few without one do too). The compatible count comes from per-process counts less the message
-flows inside a file (precomputed once per type), so no endpoint scans the other side, and
-`textsOf` finds a process endpoint's process through a map by ref. **What a pass costs** (any
-landscape): linear work in its endpoints and texts (the index, the text forms of at most 12
-words and 64 code units, the buckets), the rule tier's pairs (which decision 35 bounds per name
-and per landscape on its branch), and at most 8 · bound · weight ≤ 2,400,000 comparisons of two
-texts (bound · weight ≤ 300,000 below the bound), each at most 2 · 64 word steps of Levenshtein and
-12 × 12 concept checks that read at most 12 · 64 code units together. `candidatePass` gives from
-one pass the whole-project candidates, each focus model's candidates of every basis (`around`,
-the claim's) and of an assigned basis (`byFocus`, the summary's), and what the bound left out
-(`bounds`: the bound, the endpoints ranked, per model the endpoints above the bound and the
-compatible partners they were not ranked against). Output is the unbounded generation's wherever
-the bounds do not bind (every endpoint at most the bound of compatible partners, every text at most
-12 content words and 64 code units joined), which every corpus landscape satisfies;
-`candidate-golden.test.ts` pins it. Beyond them it changes: a text's later words are not scored,
-and an endpoint above the bound is ranked only against the best partners among those it meets;
-a partner it does not meet shares no rare concept bucket with it (one sharing none ranks after
-every sharing one by Jaccard 0, except a `lexical` match by spelling alone) or lies beyond the
-visits in its buckets (common words, many partners of the same score).
-`labelBaseline` (`baseline-label/1`) is plain
-label matching: a search label (lowercase, non-ASCII-alphanumerics → space, words sorted and joined),
-Levenshtein ≤ 4 between every end/intermediate throw and every start/intermediate catch
-(whatever the event definition, scope or process), call activities by label to process-model
-name (file stem, or process/pool name in collaborations). Facts lack timer/conditional/link and
-error/escalation events, so the eval passes them in as `extraEvents` from a full parse.
+forms, so beyond the bounds the two can differ either way: a word shared only after the twelfth
+content word or the 64th code unit makes a pair `lexical` there but no `lexical` candidate, and
+texts alike only in a long first word a `lexical` candidate but `semantic` there ("Bounded candidate
+scoring", second review, item 6). **The partner bound** of a landscape is `partnerBound(weight)` =
+min(100, ⌊`CANDIDATE_PASS_BUDGET` / weight⌋) (`DEFAULT_PARTNERS_PER_ENDPOINT` 100, the budget
+300,000); its weight (`CandidateIndex.weight`) is, per relation type, the texts of the endpoints it
+ranks on each side times the most texts an endpoint of the other side has, an endpoint without a
+text counted as one, added up: what one partner more per endpoint costs a pass in comparisons of two
+texts, and at least the endpoints with a partner, so the candidates a pass emits besides the rule
+tier's stay below the budget too. Every corpus landscape keeps 100 (`nordwind-handel` weighs 589); a
+file at the element limit (`tasks-24990`, 49,982 endpoints of one text each) gets 6; five such
+files, the most one import holds, 1; a heavier landscape (several imports) gets 0, its endpoints
+above the bound then ranked against their rule-tier partners only. An endpoint with at most the
+bound of compatible partners is ranked against all of them, as before; one with more against its
+rule-tier partners and the bound of partners it meets through an inverted index per type and side,
+chosen **by exact similarity**: it reads first the partners with a text of the same words (they
+score 1), then its concept buckets from the rarest, each bucket's entries ordered by ref, at most
+`INDEX_ENTRIES_PER_PARTNER` (8) entries per partner the bound admits (entries of its own process, of
+its rule-tier partners and repeats count), computes for every linked partner met its exact
+similarity and keeps the best by the ranking's own total order (score, then Jaccard, descending,
+then ref); once the bound of partners is kept, a partner whose upper bound (`bestSimilarityBound`:
+the exact Jaccard, and for the Levenshtein signal the shorter string's length over the longer's) is
+below the score of the last one kept gets no Levenshtein, since it cannot rank before it. A
+concept's bucket (`conceptBucket`) is `=` plus the concept below 5 code units and `~` plus its first
+four from 5 on, so two concepts that `conceptsMatch` always share one and every partner with a
+Jaccard signal above zero shares a bucket (a few without one do too). The compatible count comes
+from per-process counts less the message flows inside a file (precomputed once per type), so no
+endpoint scans the other side, and `textsOf` finds a process endpoint's process through a map by
+ref. **What a pass costs** (any landscape): linear work in its endpoints and texts (the index, the
+text forms of at most 12 words and 64 code units, the buckets), the rule tier's pairs (which
+decision 35 bounds per name and per landscape on its branch), and at most 8 · bound · weight ≤
+2,400,000 comparisons of two texts (bound · weight ≤ 300,000 below the bound), each at most 2 · 64
+word steps of Levenshtein and 12 × 12 concept checks that read at most 12 · 64 code units together.
+`candidatePass` gives from one pass the whole-project candidates, each focus model's candidates of
+every basis (`around`, the claim's) and of an assigned basis (`byFocus`, the summary's), and what
+the bound left out (`bounds`: the bound, the endpoints ranked, per model the endpoints above the
+bound and the compatible partners they were not ranked against). Output is the unbounded
+generation's wherever the bounds do not bind (every endpoint at most the bound of compatible
+partners, every text at most 12 content words and 64 code units joined), which every corpus
+landscape satisfies; `candidate-golden.test.ts` pins it. Beyond them it changes: a text's later
+words are not scored, and an endpoint above the bound is ranked only against the best partners among
+those it meets; a partner it does not meet shares no rare concept bucket with it (one sharing none
+ranks after every sharing one by Jaccard 0, except a `lexical` match by spelling alone) or lies
+beyond the visits in its buckets (common words, many partners of the same score). `labelBaseline`
+(`baseline-label/1`) is plain label matching: a search label (lowercase, non-ASCII-alphanumerics →
+space, words sorted and joined), Levenshtein ≤ 4 between every end/intermediate throw and every
+start/intermediate catch (whatever the event definition, scope or process), call activities by label
+to process-model name (file stem, or process/pool name in collaborations). Facts lack
+timer/conditional/link and error/escalation events, so the eval passes them in as `extraEvents` from
+a full parse.
 
 **Procedures** (`packages/procedures`). One Markdown file per procedure in the package root:
 frontmatter of `key: value` lines with `id`, `version` (`x.y.z`), `title`, `status`
@@ -5576,11 +5597,16 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   back exactly; the cache's single flight, its bound in bytes with the least recently used out, a
   pass above the bound not kept, a version-less pass not kept, `too-complex` kept, `server-busy`
   not; a worker's pass equals the library's; 200 copies of a model under a 50 ms CPU limit give
-  `too-complex` while the event loop keeps ticking), `test/unit/compatible-quota.test.ts` (the
+  `too-complex` while the event loop keeps ticking, under a 50 ms wall-clock backstop `server-busy`;
+  the queue's room, its wait limit, a superseded head dropped, facts read late, a peek that never
+  computes, the landscape version whatever the models' order),
+  `test/integration/candidate-pass-queue.test.ts` (no database transaction open while a read, a
+  claim or an amendment waits for its pass; a claim's passes only of the tasks it takes, a task left
+  queued and named in `deferred` while its pass waits), `test/unit/compatible-quota.test.ts` (the
   1,000 `compatible` shared out per endpoint, each one's best kept, 16 or 17 for 60 endpoints of
   30), `test/integration/claim-bounds.test.ts` (PostgreSQL, the fake analysis: 60 throws and 60
-  catches with a name of their own each give 1,800 `compatible` candidates around the sender,
-  whose claim lists 16 or 17 of each throw's best, by score, all 60 `lexical` ones and
+  catches with a name of their own each give 1,800 `compatible` candidates around the sender, whose
+  claim lists 16 or 17 of each throw's best, by score, all 60 `lexical` ones and
   `bounds.compatibleOmitted` 800; a pass `too-complex` gives the summary's `candidates`
   `unavailable`, a dry run's `candidatesUnavailable` and a claim without candidates, the writes
   standing; 110 partners of one throw give `bounded` with 1 endpoint and 10 partners in the summary
@@ -10790,54 +10816,64 @@ units of the normalised content words. The owner decided (2026-12-08) „Budget 
    read first, a Jaccard bound sparing the Levenshtein of partners that cannot rank
    ([Relations](#conventions)); `candidatePass` gives the whole-project candidates, every focus
    model's (`around`) and what the bound left out (`bounds`); the assessor rates a pair on the
-   whole texts (`wholeTextForm`). (b) The server: `AnalysisPort.candidatePass(projectFacts,
-   version)` replaces `candidates`, `candidateSource` and `projectCandidates`; one pass per
-   landscape version (the sorted `modelKey=factsHash`, `landscapeVersion`), computed in a worker
-   of a second parse pool (`sharedCandidatePool`, `CANDIDATE_LIMITS`: one worker, 120 s of CPU
-   time, a 360 s backstop, 3,072 MB of heap), moved to the main thread as typed arrays
-   (`parse/candidate-codec.ts`), single flight per version and cached up to 128 MiB of encoded bytes
-   (`CandidatePasses`, the [Candidate pool](#conventions)); the summary, the open questions, a
-   claim, the import's dry run and an amendment's cost read it; a claim warms the passes of its
-   projects before its transaction takes the project lock. (c) A pass past its limits never fails a
-   write and no read throws: the summary's `candidates` is `{state: 'unavailable', reason}`, a dry
-   run's `relationsTasks.candidatesUnavailable` and an amendment cost's `candidatesUnavailable`
-   carry the reason, a claim lists no candidates and says why in `bounds.candidates`; their pairs
-   to judge are then the stored relations' pairs only. (d) What the bound left out is
-   reported: the summary's `candidates` `{state: 'bounded', partnersPerEndpoint, endpoints, models,
-   partners}` (else `complete` with the bound), the claim's `bounds.candidates` for its model.
-   (e) The claim's `compatible` candidates are shared out per endpoint (`boundCompatible`) and
-   `bounds.compatibleOmitted` counts the rest. (f) A claim's pairs to judge (its model's candidates
-   of basis `rule`, `key`, `lexical`, `CandidatePass.own`) are bounded by `CLAIM_PAIR_BYTES`
-   (400,000, in the contracts): round by round each endpoint of the model (by ref; a pair within
-   the model counts for its `from`) takes its next best pair, each pair costing its candidate
-   tuple and, the first time a kept pair names them, its partner endpoint and that partner's
-   process entry, exactly as `renderClaimInput` writes them (`claimPairCost`), and the first pair
-   that would exceed the bound ends the quota (`claimPairQuota` and `claimBoundFinding` in
-   `packages/relations/src/claim-pairs.ts`, pure; `claimPairs(projectFacts, pass)` in
-   `apps/server/src/domain/claim-pairs.ts`, per landscape version). The pairs beyond are no
-   candidate of the claim, no assignment and no pair to judge: the claim (its candidates and
-   `planClaim`'s partner rule), the summary's `pairsToJudge`, the import dry run, the amendment
-   cost and `eval:descriptive`'s claim estimate read the same `claimPairs`; a submission's
-   `uncovered` reads the stored assignment, and requeueing reads no candidates. `bounds.pairsOmitted`
-   counts them, and one finding `claim-bound` per model names them for a human: its refs the
-   model's endpoints with pairs left out, its German detail the pairs named and left out
-   („Die Analyse dieses Modells nennt dem Agenten X von Y möglichen Paaren …“); it is computed on
-   read from the head's candidate pass (`GET …/findings`, `GET …/landscape` and the claim's
-   `findings`; none while the pass is unavailable), never stored, raises no open question
-   („Befunde“ lists it), and migration `0023_finding_claim_bound` only widens
-   `finding_kind_check`. The web names it „Zu viele Paare für eine Analyse“ and shows the
-   summary's `candidates` beside the pairs to judge („Kandidaten begrenzt“, „keine Kandidaten
-   berechnet“, `candidatesNote`); integrate plugin 0.1.9 bundles the contracts.
+   whole texts (`wholeTextForm`). (b) The server: `AnalysisPort.candidatePass(request)` (the
+   version, the facts or a loader of them, the project's head) replaces `candidates`,
+   `candidateSource` and `projectCandidates`; one pass per landscape version (the sorted
+   `modelKey=factsHash`, `landscapeVersion`), computed in a worker of a second parse pool
+   (`sharedCandidatePool`, `CANDIDATE_LIMITS`: one worker, 120 s of CPU time, a 360 s backstop,
+   3,072 MB of heap), moved to the main thread as typed arrays (`parse/candidate-codec.ts`), single
+   flight per version and cached up to 128 MiB of encoded bytes (`CandidatePasses`, the [Candidate
+   pool](#conventions)); the summary, the open questions, a claim, the import's dry run and an
+   amendment's cost read it; a claim warms the passes of its projects before its transaction takes
+   the project lock (since the second review only those of the tasks it will take, and no read or
+   write computes one inside its transaction: "Second blind review" below). (c) A pass past its
+   limits never fails a write and no read throws: the summary's `candidates` is `{state:
+   'unavailable', reason}`, a dry run's `relationsTasks.candidatesUnavailable` and an amendment
+   cost's `candidatesUnavailable` carry the reason, a claim lists no candidates and says why in
+   `bounds.candidates`; their pairs to judge are then the stored relations' pairs only. (d) What the
+   bound left out is reported: the summary's `candidates` `{state: 'bounded', partnersPerEndpoint,
+   endpoints, models, partners}` (else `complete` with the bound), the claim's `bounds.candidates`
+   for its model. (e) The claim's `compatible` candidates are shared out per endpoint
+   (`boundCompatible`) and `bounds.compatibleOmitted` counts the rest. (f) A claim's pairs to judge
+   (its model's candidates of basis `rule`, `key`, `lexical`, `CandidatePass.own`) are bounded by
+   `CLAIM_PAIR_BYTES` (400,000, in the contracts) and, since the second review, by `CLAIM_PAIRS`
+   (500): round by round each endpoint of the model (a pair within the model counts for its `from`;
+   within a round by the rank of the pair each takes, before the second review by ref) takes its
+   next best pair, each pair costing its candidate tuple and, the first time a kept pair names them,
+   its partner endpoint and that partner's process entry, exactly as `renderClaimInput` writes them
+   (`claimPairCost`), and the first pair that would exceed either bound ends the quota
+   (`claimPairQuota` and `claimBoundFinding` in `packages/relations/src/claim-pairs.ts`, pure;
+   `claimPairs(projectFacts, pass)` in `apps/server/src/domain/claim-pairs.ts`, per landscape
+   version). The pairs beyond are no candidate of the claim, no assignment and no pair to judge: the
+   claim (its candidates and `planClaim`'s partner rule), the summary's `pairsToJudge`, the import
+   dry run, the amendment cost and `eval:descriptive`'s claim estimate read the same `claimPairs`; a
+   submission's `uncovered` reads the stored assignment, and requeueing reads no candidates.
+   `bounds.pairsOmitted` counts them, and one finding `claim-bound` per model names them for a
+   human: its refs the model's endpoints with pairs left out, its German detail the pairs named and
+   left out („Die Analyse dieses Modells nennt dem Agenten X von Y möglichen Paaren …“); it is
+   computed on read from the head's candidate pass (`GET …/findings`, `GET …/landscape` and the
+   claim's `findings`; none while the pass is unavailable), never stored, raises no open question
+   („Befunde“ lists it), and migration `0023_finding_claim_bound` only widens `finding_kind_check`.
+   The web names it „Zu viele Paare für eine Analyse“ and shows the summary's `candidates` beside
+   the pairs to judge („Kandidaten begrenzt“, „keine Kandidaten berechnet“, `candidatesNote`);
+   integrate plugin 0.1.9 bundles the contracts.
 2. **The bounds and the import limits.** A file holds at most 50,000 XML elements and 5 MB; an
    import at most 50 files and 25 MB, so at most five files at the element limit (`MAX_IMPORT_BYTES`
    over the 5 MB a file of 50,000 elements takes). An endpoint has at most a handful of texts (a
-   message or signal end 2, a call 2 against a process's 5), so the weight is a small multiple of
-   the endpoints: `nordwind-handel` 589 (bound 100), `tasks-24990` 49,980 (bound 6), the 18,100-call
-   file 217,200 (bound 1), five copies of `tasks-24990` 249,900 (bound 1); a landscape built from
-   several imports may weigh more and gets bound 0 (rule-tier partners only). The comparisons a
-   pass makes besides the rule tier's pairs stay below 8 · 300,000 = 2,400,000 pairs of texts for
-   every landscape, each bounded by the text forms; the rest of a pass is linear in the endpoints.
-   The worker's limits are about four times the costliest landscape one import holds (below).
+   message or signal end 2, a call 2 against a process's 5) and, since the second review, counts as
+   at least one (before, an endpoint without a text weighed 0, so a file of thousands of them kept
+   bound 100), so the weight is at least the endpoints with a partner and a small multiple of them:
+   `nordwind-handel` 589 (bound 100), `tasks-24990` 49,980 (bound 6), the 18,100-call file 217,200
+   (bound 1), five copies of `tasks-24990` 249,900 (bound 1); a landscape built from several imports
+   may weigh more and gets bound 0 (rule-tier partners only). The comparisons a pass makes besides
+   the rule tier's pairs stay below 8 · 300,000 = 2,400,000 pairs of texts for every landscape, each
+   bounded by the text forms, and the candidates it emits besides them below 300,000 (an endpoint
+   with a partner emits at most the bound's); the rest of a pass is linear in the endpoints. Encoded
+   at about 51 bytes a candidate, a pass takes at most about 15 MB and its refs; the largest
+   measured is 15.13 MB (five copies of `tasks-24990`, item 4), a landscape of bound 100 at its
+   weight's limit (1,500 throws and 1,500 catches named by two shared words and a number, weight
+   3,000) 84,492 candidates and 4.22 MB (3.1 s of CPU time, 322 MB peak RSS). The worker's limits
+   are about four times the costliest landscape one import holds (below).
 3. **Measured over HTTP** (one server on a fresh database per scenario, PostgreSQL 17.11 in the
    compose project `analyzr-cands2`; load 1.3 to 1.9 on 12 cores; main-thread CPU, the candidate
    worker's CPU, wall clock, the process's peak RSS; before: the first delivery at `133a8db`, from
@@ -10934,23 +10970,149 @@ units of the normalised content words. The owner decided (2026-12-08) „Budget 
    digest, pinned by `candidate-golden.test.ts`), the generators (integrate, procedures, client)
    and `pnpm notices` without a change, the integrate plugin's validation.
 
-Still open (HANDOFF §7 and §8): one submission takes at most 500 no-links and 200 relations, so a
-claim near the pair bound (1,600 to 5,700 pairs) cannot be judged at once; a claim's own facts and
-findings are not bounded (76.5 MB at most within the file limits); the main thread still does the
-landscape's other work (on five files at the element limit 12 s of CPU for a cold summary and for
-any PUT, the event loop stalling up to 6.3 s); `GET …/landscape` and `GET …/findings` wait for a
-cold pass and compute the claims' pairs per read, list no `claim-bound` past the 360 s backstop and
-may keep that answer under their ETag until the next event; a dry run's `findingsAdded` and
-`findingsResolved` do not predict a `claim-bound`; its refs are not capped on this base (decision
-35's branch caps listed refs at 100); `eval:descriptive`'s claim estimate does not apply the
-`compatible` bound (no corpus model comes near it); the numbers of the bounds are the implementing
-agent's (HANDOFF §4 decision 36 (g) to (m)). What a later version of the relations procedure
-should tell agents (released texts are immutable, so this needs a new version): a claim names
-only the pairs that fit in about 400 KB, each element's best first, `bounds.pairsOmitted` counts
-the rest and the claim's `findings` hold the model's `claim-bound`; agents judge only the listed
-candidates and relations, do not search for or propose the pairs left out (they are never
-`uncovered`), and say in their report that pairs were left out for a human; `bounds.candidates`
-`bounded` means the candidates were ranked against fewer partners than compatible, `unavailable`
-that there are none this time (the relations' pairs only), and `bounds.compatibleOmitted` that
-the search space was cut; and what to do with an assignment larger than one submission takes,
-once the owner has decided (§8).
+**Second blind review** (2026-12-09; "blind review 12" in the code; the branch rebased onto `main`
+after decision 34's merge, so its base is no longer `f60108c`). It found: an endpoint without a text
+weighed 0, so the bound stayed 100 for files of thousands of unnamed endpoints and item 2's "small
+multiple of the endpoints" did not hold (one 1.47 MB file of 24,800 unnamed send and receive tasks
+gave 1,488,000 candidates, 59.2 MB encoded; three files of 49,900 textless calls 4,491,000, 179 MB,
+more than the cache holds); the candidate pool's queue had no bound, and the summary, the open
+questions, the findings, the landscape, a claim and an amendment's cost waited for a cold pass
+inside their transaction (decision 36 (i) left out the queue's wait); a claim warmed the passes of
+every project with a claimable relations task, however few tasks it took (one claim of one task over
+15 projects: 174 s, 203 s of worker CPU), and computed a pass again inside its transaction when its
+warmed one was gone; a relations task whose pass was not at hand was handed out without candidates;
+the pair quota's rounds went by ref, so a round the bound cut kept the pairs of the endpoints first
+by ref, not its best; a claim's `claim-bound` listed every ref (24,800); mutants survived (no
+pre-warm in the claim, a busy answer memoised by the summary, an amendment's cost counting every
+pair rather than the claim's, its missing `candidatesUnavailable`, an unsorted landscape version,
+the backstop answered `too-complex`); the assessor and the candidate tier disagree beyond the text
+bounds; the web said „nur die 1 ähnlichsten“ and „die 0 ähnlichsten“. The owner decided „Zusätzlich
+~500 Paare“ (a claim names at most about 500 pairs besides the 400 KB) and „So lassen“ (a claim's
+own facts and findings stay unbounded; HANDOFF §4 decision 36, §8).
+
+1. **The weight** (`indexCandidates`): an endpoint counts as at least one text, and the other side's
+   most as at least one, so the weight is at least the endpoints with a partner, and a pass emits at
+   most 300,000 candidates besides the rule tier's (item 2). The textless file gets bound 6 and no
+   candidates (0.39 s in process, before 5.4 s and 1.48 GB), the three call files bound 1 and none
+   (1.5 s, before 20.7 s and 2.8 GB): none of their endpoints has a text to share. Every corpus
+   landscape keeps its weight and bound 100.
+2. **The pair quota's rounds by rank** (`claimPairQuota`): within a round the endpoints take their
+   turns in the order of the pair each takes, as the candidates rank them (score descending, then
+   type, `from` and `to`), so a round the bound cuts keeps its best pairs; every endpoint still
+   keeps a prefix of its own, and two endpoints' counts still differ by at most one while both have
+   pairs left.
+3. **At most 500 pairs** (`CLAIM_PAIRS` = `MAX_SUBMISSION_NO_LINKS`, in the contracts): the quota
+   ends at the first pair past either bound (`ClaimPairBudget`), so one submission can answer every
+   pair of a claim; the claim and its assignment, `planClaim`'s partner rule, the summary's
+   `pairsToJudge`, the dry runs, an amendment's cost, a submission's `uncovered` and the eval's
+   claim estimate read the same pairs, and `claim-bound`'s detail names both bounds („höchstens 500
+   und so viele, wie in 400.000 Bytes passen“). `tasks-24990`'s claim now names 500 `lexical` pairs
+   (before 5,545), the band of short labels 500 (before 3,500).
+4. **No pass inside a transaction, a bounded queue** (the [Candidate pool](#conventions)):
+   `CandidatePasses` lets as many passes compute as the pool has workers, at most four wait
+   (`CANDIDATE_QUEUE`), a reader waits at most 30 s (`CANDIDATE_WAIT_MS`), a superseded head's
+   queued pass is dropped, and a head's facts are read when its pass starts; `withPasses` ends a
+   transaction whose pass is not at hand, computes it outside and runs the transaction again; an
+   amendment's cost is finished after its transaction (`PendingCosts`, `settle`); a claim computes
+   only the passes of the tasks `TaskStore.upcoming` predicts, at once and before its transaction,
+   leaves a relations task whose pass is not at hand queued (`skipRelationsIn`) and, with fewer
+   items than `max`, names its project in `ClaimResult.deferred` (`DeferredClaim`: `projectId`,
+   `projectKey`, `tasks`, `reason: 'server-busy'`; the MCP tool `claim_analysis` too). A pass
+   `too-complex` still hands the task out, its reason in the input. The in-process port
+   (`libraryAnalysis`: the eval tools, the integrate plugin's scripts, the tests) keeps an unbounded
+   queue and no wait limit. The cost: a cold pass's head facts are read twice on the main thread,
+   once for the worker and once in the transaction that runs again.
+5. **`claim-bound`'s refs in the claim**: the claim input lists the first `MAX_FINDING_REFS` (100)
+   and counts all in `refCount` (`capFindingRefs`); `eval:descriptive`'s estimate does the same.
+   `MAX_FINDING_REFS`, `refCount`, `capFindingRefs` and its helper are copied verbatim from decision
+   35's branch, which also caps every finding in `GET …/findings`, `GET …/landscape` and the dry
+   runs, `claim-bound` then included; on this branch alone those routes still list every ref.
+6. **The assessor and the candidate tier** (documented, not changed; owner decision 36 „Alle
+   beheben“ put the assessor on whole texts on purpose). Within both text bounds (12 content words,
+   64 code units after normalisation) the two agree, and every corpus text lies within them (at most
+   5 words and 37 code units), so neither the eval nor a real landscape so far sees a difference.
+   Beyond them, measured with `similarity` and `hasLexicalEvidence`: a word shared only after the
+   twelfth content word or after the 64th code unit makes a pair `lexical` for the assessor (stored
+   as a proposal's tier, which auto-accept rules match) but not for the candidates (a `compatible`
+   candidate at best, so no pair to judge); texts alike in their first 64 code units score 1.0 as
+   candidates against 0.65 for the assessor when they share words, and when the 64 code units fall
+   inside one long word (164 code units, alike in the first 64) the candidates rate the pair
+   `lexical` (1.0) and the assessor `semantic` (0.16: no shared concept, a relative Levenshtein of
+   0.39). Making them agree would put the bounded forms back into the assessor (losing what „Alle
+   beheben“ asked for) or whole texts into the pass (losing its bound).
+7. **The web** (`candidatesNote`): a bound of one says „nur den ähnlichsten möglichen Partner“, a
+   bound of none that analyzr compared no partners by similarity, only pairs of the same name or a
+   matching call target; the hint of „Zu viele Paare für eine Analyse“ names both bounds of a claim
+   („höchstens 500 mögliche Paare und nur so viele, wie in etwa 400 KB passen“, from copies of
+   `CLAIM_PAIRS` and `CLAIM_PAIR_BYTES` in `lib/limits.ts`).
+8. **Measured over HTTP** (one server on a fresh database per side, PostgreSQL 17 in the compose
+   project `analyzr-cands3`, on the shared 12-core VM; before: `40945ec`, the rework rebased; after:
+   this branch; main-thread CPU, other threads' CPU (the workers'), wall clock, peak RSS):
+
+   | input | route | before: wall, main, other, peak RSS | after: wall, main, other, peak RSS | |---|---|---|---|
+   |---|---|---|---|
+   | `textless-24800` (24,800 unnamed send and receive tasks, 1.47 MB) | cold summary | 14.9 s, 3.7 s, 15.5 s, 1,593 MB | 3.8 s, 2.4 s, 2.8 s, 693 MB |
+   | | dry run | 13.6 s, 2.6 s, 16.6 s, 1,696 MB | 4.2 s, 1.8 s, 4.1 s, 1,137 MB |
+   | | claim | 5.9 s, 5.7 s, 2.1 s, 1,840 MB; 13.6 MB (1,000 `compatible`) | 1.1 s, 0.9 s, 0.4 s, 1,245 MB; 13.6 MB (no candidates; facts 3.3 MB, findings 10.3 MB) |
+   | three files of 49,900 textless calls | findings, landscape, open questions, summary (cold, in turn) | 56.4, 46.2, 58.7, 42.5 s; 48 to 50 s of worker CPU each; 3,430 MB | 6.5, 3.0, 6.5, 5.0 s; 0.9 to 2.8 s; 1,070 MB |
+   | | claim | 76.9 s, 12.2 s, 79.7 s, 3,702 MB | 2.4 s, 2.3 s, 1.4 s, 1,127 MB |
+   | ten files like `textless-24800` in ten projects | ten cold summaries at once, a probe meanwhile | the last after 75.2 s; health 3.0 s, a model list 12.0 s, a tiny project's findings 73.2 s; main 21.1 s, other 95.4 s, 2,593 MB | the last after 26.9 s (five `server-busy` at once, beyond the queue's room); health 2.4 s, the model list 6.0 s, the findings 23.7 s; main 25.5 s, other 18.2 s, 2,101 MB |
+   | 15 projects with a queued relations task (the call files', the ten, the `_sample` corpus, three more textless files) | one claim of one task, server just started | 174.4 s, 15.9 s, 202.9 s, 2,952 MB (every project's pass) | 7.5 s, 4.4 s, 5.6 s, 937 MB (one project's pass); health and a model list every second meanwhile at most 647 and 125 ms |
+   | `tasks-24990` | cold summary | 21.5 s, 4.0 s, 21.1 s, 1,354 MB | 19.5 s, 3.8 s, 18.8 s, 1,185 MB |
+   | | dry run | 24.7 s, 2.8 s, 25.7 s, 1,661 MB | 21.6 s, 2.4 s, 22.0 s, 1,764 MB |
+   | | claim | 3.6 s, 2.7 s, 1.3 s, 1,537 MB; 18.8 MB: pairs 475 KB (5,545 `lexical` + 1,000 `compatible`), findings 11.26 MB | 2.2 s, 1.9 s, 1.2 s, 1,130 MB; 17.9 MB: pairs 111 KB (500 + 1,000), findings 10.73 MB (`claim-bound` with 100 listed refs) |
+
+   The ten summaries: five passes computed (one at a time) or waited, five found the queue full and
+   answered `server-busy` without waiting for a worker, yet after 13 to 15 s, the main thread busy
+   loading ten landscapes of 49,800 endpoints (follow-up (1) in HANDOFF §7); the slowest read stayed
+   within the 30 s wait. A warm summary of `tasks-24990` costs 9 ms, its warm findings and landscape
+   1.3 to 1.5 s (11.26 MB, not capped on this branch).
+9. **Tests that fail without each fix**: `packages/relations/test/candidate-bounds.test.ts` "the
+   pass budget bounds the candidates too" (a textless file's bound and textless open calls in three
+   files fail with a weight of 0; the candidates of random landscapes stay within the budget);
+   `claim-pairs.test.ts` "ends a round the bound cuts with its best pairs …" and "takes the turns of
+   a later round by the rank …" (fail by ref), "names at most the bound of pairs …" (fails without
+   `CLAIM_PAIRS`); `apps/server/test/unit/claim-pairs.test.ts` and
+   `test/integration/claim-pair-bound.test.ts` (500 pairs in the claim, the dry run, the summary and
+   a submission that answers them; an amendment's cost within the 500, which fails when the cost
+   counts every pair; `claim-bound` in the claim with 100 refs and `refCount`);
+   `test/unit/candidate-passes.test.ts` "the queue of candidate passes" (the room, the wait limit
+   under fake timers, dropping a superseded head, facts read late), "peeks at a kept pass …", "a
+   landscape version" (fails unsorted), "answers a pass past its wall-clock backstop as server-busy,
+   not too complex"; `test/integration/candidate-pass-queue.test.ts` (a gated pass and
+   `pg_stat_activity`: no transaction of the database open while the summary, the open questions,
+   the findings, the landscape, a claim or an amendment's dry run and write wait for their pass, a
+   PUT not held up meanwhile; a claim computes only the passes of the tasks it takes, each once,
+   which fails without the pre-warm or with every project warmed; a task left queued and named in
+   `deferred` while its pass waits, then handed out with its first attempt; the summary keeps no
+   busy answer; a full queue answers at once); `claim-bounds.test.ts` (an amendment's cost says
+   `too-complex`); `apps/web/test/lib.test.ts` (bounds 0 and 1, the hint's two bounds). Each mutant
+   of the review and a pass computed inside the claim's or an amendment's transaction were run
+   against them and fail.
+
+Still open (HANDOFF §7 and §8): a claim's own facts and
+findings are not bounded (76.5 MB at most within the file limits, while MCP clients cut answers at
+500,000 characters; the owner's „So lassen“ of 2026-12-09 leaves them until a real model comes near,
+the largest corpus claim being 82 KB); the main thread still does the landscape's other work (on
+five files at the element limit 12 s of CPU for a cold summary and for any PUT, the event loop
+stalling up to 6.3 s; ten cold summaries of files at the element limit at once 25.5 s, a cold pass's
+head facts read twice); `GET …/landscape` and `GET …/findings` compute the claims' pairs per read,
+list no `claim-bound` while the pass is not ready within 30 s or the queue is full, and may keep
+that answer under their ETag until the next event; a dry run's `findingsAdded` and
+`findingsResolved` do not predict a `claim-bound`; those routes list all of its refs on this branch
+alone (decision 35's branch caps listed refs at 100; the claim caps them already);
+`eval:descriptive`'s claim estimate does not apply the `compatible` bound (no corpus model comes
+near it); the assessor and the candidate tier differ beyond the text bounds (second review, item 6);
+the numbers of the bounds are the implementing agent's (HANDOFF §4 decision 36 (g) to (m)). What a
+later version of the relations procedure should tell agents (released texts are immutable, so this
+needs a new version): a claim names at most 500 pairs to judge and only as many as fit in about 400
+KB, each element's best first, `bounds.pairsOmitted` counts the rest and the claim's `findings` hold
+the model's `claim-bound` (100 refs listed, `refCount` all); agents judge only the listed candidates
+and relations, do not search for or propose the pairs left out (they are never `uncovered`), and say
+in their report that pairs were left out for a human; one submission can answer every pair of a
+claim; `bounds.candidates` `bounded` means the candidates were ranked against fewer partners than
+compatible, `unavailable` (`too-complex`) that there are none for this landscape (the relations'
+pairs only), and `bounds.compatibleOmitted` that the search space was cut; a claim with `deferred`
+(and fewer items than asked for) means the candidates of those projects are being computed: their
+tasks stay queued with their attempts untouched, so claim again in a minute rather than ending the
+run, and a claim with neither items nor `deferred` means there is nothing to do.
