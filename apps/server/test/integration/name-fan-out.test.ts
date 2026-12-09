@@ -3,7 +3,10 @@
  * je Name, dann Befund“) with the real libraries and a real PostgreSQL:
  * - a model whose 2,000 throws and 2,000 catches share one message name
  *   (4,000,000 pairs before the bound, which ran the server out of memory)
- *   is stored quickly and in bounded memory, without a single relation row,
+ *   is stored within 20 s of CPU time (about 1 s on an idle machine; the
+ *   smaller of the wall time and this process's CPU time, its parse pool's
+ *   threads included, as decision 37 asks) and in bounded memory, without a
+ *   single relation row,
  *   and the rule tier reports the name as one `name-fan-out` finding;
  * - a name that crosses the bound upwards (100 → 110 pairs) gets its rule
  *   proposals withdrawn like a vanished pair: the undecided ones become
@@ -114,6 +117,23 @@ ${body}
 `;
 }
 
+/**
+ * A stopwatch for work that leaves this thread (the parse pool's workers, PostgreSQL): on
+ * reading, the smaller of the wall time and the CPU time this process spent since it started
+ * (ms), as `tools/integrate/test/support.ts`'s `stopwatch` (docs/DEVELOPMENT.md, Tests, "Timing
+ * assertions survive a loaded machine"). A loaded machine adds its waits for a core to the wall
+ * time and not to the CPU time; the workers' parse counts in the CPU time and not in this
+ * thread's.
+ */
+function stopwatch(): () => number {
+  const wall = performance.now();
+  const cpu = process.cpuUsage();
+  return () => {
+    const used = process.cpuUsage(cpu);
+    return Math.min(performance.now() - wall, (used.user + used.system) / 1000);
+  };
+}
+
 async function count(table: string, projectId: string): Promise<number> {
   const rows = await database.db.execute<{ n: number }>(
     sql.raw(`SELECT count(*)::int AS n FROM ${table} WHERE project_id = '${projectId}'`),
@@ -126,15 +146,16 @@ describe('a message name shared by 2,000 throws and 2,000 catches', () => {
     const project = await t.createProject('fan-out');
     const xml = fanModel(2000, 2000);
     const rssBefore = process.resourceUsage().maxRSS;
-    const started = performance.now();
+    const read = stopwatch();
     const res = await t.putModel('fan-out', 'fan/bestellung', xml);
-    const ms = performance.now() - started;
+    const ms = read();
     const grownMiB = (process.resourceUsage().maxRSS - rssBefore) / 1024;
     expect(res.status, (await res.clone().text()).slice(0, 400)).toBe(201);
     console.info(
-      `fan-out 2,000 × 2,000: PUT ${Math.round(ms)} ms, max RSS +${Math.round(grownMiB)} MiB`,
+      `fan-out 2,000 × 2,000: PUT ${Math.round(ms)} ms of CPU time, max RSS +${Math.round(grownMiB)} MiB`,
     );
-    // Without the bound: 4,000,000 relations in memory and one INSERT each.
+    // Without the bound: 4,000,000 relations in memory and one INSERT each, which ran the
+    // test worker out of heap. One try: the budget is about twenty times the idle time.
     expect(ms).toBeLessThan(20_000);
     expect(grownMiB).toBeLessThan(512);
 
@@ -152,7 +173,7 @@ describe('a message name shared by 2,000 throws and 2,000 catches', () => {
         'Name höchstens 100 Paare vor, für diesen Namen darum keines; welche zusammengehören, ' +
         'entscheidet ein Mensch.',
     );
-  }, 60_000);
+  }, 120_000);
 
   it('is listed with its first 100 ends and their number, and stored with all of them', async () => {
     const rows = await database.db.execute<{ refs: string[] }>(

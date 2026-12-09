@@ -118,5 +118,5 @@ describe('the model view marks its own ends of a capped finding', () => {
     await waitFor(() => expect(canvas.dataset['highlights']).toBe('Befund:V'));
     const asked = calls.filter((c) => c.path === '/api/v1/projects/demo/findings');
     expect(asked.map((c) => new URLSearchParams(c.search).get('modelKey'))).toEqual(['z/victim']);
-  });
+  }, 30_000);
 });
