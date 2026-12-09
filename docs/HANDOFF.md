@@ -1307,6 +1307,37 @@ and code are in English.
     laughs); (d) a value chain at the limits gets no time bound: within them even the first,
     quadratic graph rules take about 100 ms; (e) explicit timeouts for tests that came near theirs
     under load, and at least six times the largest budget for a timed test.
+38. **The recompute's event order** (2026-12-09; „Planer sortiert + ORDER BY“, „Eigener PR nach
+    #42“): `relations.all` read a project's relations without `ORDER BY`, and `planRecompute`
+    withdrew and refreshed them in that order, so the seqs of `relation.withdrawn`,
+    `relation.endpoint_changed` and the withdrawal assertions followed the database's plan and the
+    rows' placement: an `ANALYZE` (autovacuum runs one at any time) switches the read from an index
+    scan on `relation_to_model_idx` to a sequential scan, and HOT pruning held back by a concurrent
+    transaction moves rows. The states stayed right, but one history could give two event
+    sequences; `recompute-golden.test.ts` failed once in 13 loaded runs that way (two endpoint
+    events swapped). The owner chose both remedies in a small pull request of its own after PR #42:
+    the planner sorts its relations by natural key (type, `from`, `to`; UTF-16 code units, never
+    the locale), so the plan, the dry runs' included, depends on the relations alone, and
+    `relations.all` reads `ORDER BY type, from_ref, to_ref` as `relations.list` does. Delivered on
+    `dominikhorn93/recompute-order` (DEVELOPMENT.md, Conventions, "Domain"):
+    `recompute-golden.test.ts` runs the history a second time with `ANALYZE relation` after the PUT
+    and after the deletion and requires the same digest, the new
+    `3527a02d37325169f9a3803c126ff3df79ab90e30efe43f835ac68f340a2432d` (before `a83c10ba…`; the old
+    and the new code's dumps of the same history have the same relations, findings and assertion
+    contents, and differ only in the order of two `relation.withdrawn` and four
+    `relation.endpoint_changed`, with the two withdrawals' seqs); a unit test plans seven relations
+    in all 5,040 orders. **Taken by the implementing agent (the owner may overrule):** (a) the
+    store orders by the database's collation, which is not code unit order (`en_US.utf8` puts
+    `Event_b` before `Event_C` and reads past the hyphen of `vertrieb-z/…`), so a writer over many
+    relations sorts with `byNaturalKey` (`relation-state.ts`) itself; (b) the audit of the other
+    readers of `relations.all` and of the store's reads without `ORDER BY` found two more writers
+    in the store's order, fixed the same way with a test each: a revoked token's withdrawals of its
+    relation proposals and an amendment's `settleLinks` (the partner's acceptance and the manual
+    links it retires); the others keep their own order or need none (§7 "Recompute order").
+    **The owner's choice of 2026-12-09 for the remaining per-row write paths** („Später eigener
+    PR“): applying and revoking the auto-accept rules, for placements and relations, and a token's
+    revocation on the relation side still write one row at a time; batching them is a small pull
+    request of its own after the candidate bounds (decision 36).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -3395,6 +3426,34 @@ machine"). It touches no production code; HANDOFF's decision list, §7 and DEVEL
 places another branch's merge may meet it, merged by hand. Open: a busy host's steal time counts in
 the CPU time on the dev VM, so a pin's margin, not its clock, carries it; the CPU time a pin
 measures on a faster or slower CI runner scales its budget's headroom accordingly.
+
+### Recompute order (owner decision 38)
+
+On `dominikhorn93/recompute-order` from `main` at `9687620` (PR #42), not merged (§4 decision 38;
+DEVELOPMENT.md, Conventions, "Domain"). The audit of the readers of `relations.all` and of the
+store's reads without `ORDER BY` whose order could reach events, seqs or answers:
+
+- **Order mattered, now natural key order:** the recompute (`planRecompute`, and with it every
+  dry run and impact planned over it: the import's and the deletion's, the trust review's, an
+  amendment's effect and cost), a revoked token's withdrawals of its relation proposals
+  (`retractToken`) and an amendment's `settleLinks`.
+- **Sorted on their own:** the auto-accept rules' preview, apply and revocation (natural key; the
+  ledger by the decision's seq), `autoAcceptDerivedCalls`, the trust review's list
+  (`preTrustAcceptances`), the claim (`planClaim`, `renderClaimInput`, decision 27), the open
+  questions (by position, natural key inside), the value chain's unplaced processes; every
+  writer over `placements.forChain` (no `ORDER BY`) sorts by natural key since PR #42;
+  `placementInputs` come by process.
+- **No order needed** (keyed maps, sets or counts): the value chain queue's input hashes
+  (`acceptedNeighbours`), the no-links' version bumps (`touchRelations`, no events), the
+  submission's relations, the trust review's count after its write, `revisions.headHashes`,
+  `heads`, `headWarnings`, `uploadedSources`, `trustStates` and `amendedContentHashes`,
+  `submissions.originModels`, `tasks.countClaimable`; `tasks.failExpired` reads by creation and
+  seq.
+
+Next: the owner's review and merge. Then the per-row write paths of decision 38's second choice
+(the auto-accept rules' apply and revocation for placements and relations, a token's revocation
+on the relation side), in a small pull request of their own after the candidate bounds
+(decision 36).
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
