@@ -4495,7 +4495,22 @@ then `writeRecompute` writes each run of the plan's steps of one kind in a few s
 `events.appendMany` (one `last_seq` update for the run, the seqs in the plan's order), and
 multi-row `relations.insertMany`, `relations.updateMany` (`UPDATE … FROM (VALUES …)`, grouped by
 the columns a patch sets) and `assertions.insertMany` of up to 1,000 rows; the rows, seqs and
-events are those one statement per row wrote (`recompute-golden.test.ts`). A batch hands out its
+events are those one statement per row wrote (`recompute-golden.test.ts`). Since owner decision 38
+`planRecompute` sorts the relations by natural key (type, `from`, `to`; UTF-16 code units,
+`byNaturalKey` in `relation-state.ts`) before it plans, so its withdrawals and refreshes, and with
+them the seqs of `relation.withdrawn`, `relation.endpoint_changed` and the withdrawal assertions,
+depend on the relations alone, the dry runs' too. Before, they followed the order
+`relations.all` read the rows in, without `ORDER BY`: an `ANALYZE` (autovacuum runs one at any
+time) switched that read from an index scan on `relation_to_model_idx` to a sequential scan, and
+tuple placement moved rows, so one history could give two event sequences. `relations.all` now
+reads `ORDER BY type, from_ref, to_ref` as `relations.list` does (`relation_natural_key_unique`
+covers it), which is the database's collation, not code units (`en_US.utf8` puts `Event_b`
+before `Event_C`), so a writer over many relations sorts with `byNaturalKey` itself: the
+recompute, a revoked token's withdrawals of its relation proposals and an amendment's
+`settleLinks`. `recompute-golden.test.ts` runs the golden history a second time, in a database
+of its own with `ANALYZE relation` after the PUT and after the deletion, and requires the same
+digest (`3527a02d…`; before the sort the analysed run gave it and the plain run `a83c10ba…`);
+`test/unit/recompute-order.test.ts` plans seven relations in all 5,040 orders. A batch hands out its
 new relation and assertion ids in ascending order: ids made in one millisecond are random among
 themselves, and rows read in id order must keep the plan's order (without it the placement claim
 of `claim-golden.test.ts` changed from run to run). The rule tier's placements are written the same
@@ -4519,7 +4534,9 @@ versions and states one statement per row wrote (`rule-placement-writes.test.ts`
 `placement-withdrawals.test.ts`). Paths bounded by a request's own items still write one row at a
 time: an agent's submission or ad-hoc proposals (at most 200 items), its own withdrawals, a human's
 decisions (bulk at most 500), and the auto-accept rules' acceptances and their revocation (see
-[Fourth review follow-up](#fourth-review-follow-up-2026-12-09)). Since M6 S2c-3 the owner's enabled rules for derived
+[Fourth review follow-up](#fourth-review-follow-up-2026-12-09)); so does a revoked token's
+withdrawal of its relation proposals, in natural key order. Batching those is planned for a pull
+request of its own (owner decision 38, HANDOFF §7). Since M6 S2c-3 the owner's enabled rules for derived
 calls evaluate the derived-call proposals that recompute recorded right after it, in the same
 transaction (`autoAcceptDerivedCalls`, never for a write made with an agent token; [Auto-accept
 rules](#auto-accept-rules-owner-decision-19)).

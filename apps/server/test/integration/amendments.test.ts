@@ -10,9 +10,11 @@
  *   retired; a missing `If-Match` gives 428, a stale one 412; the dry run
  *   writes nothing and names the findings it would resolve, the pairs to
  *   re-judge and a claimed task; a name picked with `partner` accepts the
- *   key-tier proposal; two endpoints of one message hold one live
- *   amendment; a review-only scope gets 403 `insufficient-scope`, an agent
- *   `human-decision-required`; a field no question names is refused
+ *   key-tier proposal and retires the manual links between the two, in
+ *   natural key order (owner decision 38); two endpoints of one message
+ *   hold one live amendment; a review-only scope gets 403
+ *   `insufficient-scope`, an agent `human-decision-required`; a field no
+ *   question names is refused
  *   („Nur für offene Fragen“);
  * - re-import: the same bytes are `unchanged` (also the downloaded amended
  *   file, also one downloaded before later amendments); a change elsewhere
@@ -69,7 +71,11 @@ import { createStore } from '../../src/db/store.ts';
 import type { Actor } from '../../src/domain/actor.ts';
 import { DomainError } from '../../src/domain/errors.ts';
 import type { AnalysisPort, Tx } from '../../src/domain/ports.ts';
-import { PARTNER_RATIONALE, RETIRED_BY_CALL } from '../../src/domain/use-cases/amendments.ts';
+import {
+  PARTNER_RATIONALE,
+  RETIRED_BY_CALL,
+  RETIRED_BY_PARTNER,
+} from '../../src/domain/use-cases/amendments.ts';
 import { createUseCases, type UseCases } from '../../src/domain/use-cases/index.ts';
 import {
   AUFTRAG_KEY,
@@ -1705,5 +1711,64 @@ describe("the uploaded revision's stored facts", () => {
       .items;
     expect(newest?.source.amendments).toEqual([]);
     expect(newest?.contentHash).toBe(newest?.source.upstream?.contentHash);
+  });
+});
+
+describe('the links an amendment settles', () => {
+  // Each candidate's decisions come in natural key order, UTF-16 code units (owner decision 38),
+  // whatever order the store reads the relations in: the order the manual links were made in,
+  // the order of the index the plan scans, or a collation that reads past the hyphen of
+  // `vertrieb-z/…` and puts it after `vertrieb/…` (PostgreSQL's `en_US.utf8`).
+  it('rejects the manual links and accepts the partner in natural key order', async () => {
+    const P4 = 'amend-order';
+    const API4 = `/api/v1/projects/${P4}`;
+    const PARTNER_Z = 'vertrieb-z/rechnung#Task_Bestaetigung';
+    await t.createProject(P4);
+    const put4 = async (key: string, xml: string): Promise<PutModelResult> => {
+      const res = await t.putModel(P4, key, xml);
+      expect(res.status).toBe(201);
+      return PutModelResult.parse(await res.json());
+    };
+    const caller = await put4(AUFTRAG_KEY, auftrag());
+    await put4('vertrieb-z/rechnung', rechnung());
+    for (const [from, to] of [
+      [BESTAETIGUNG, PARTNER_Z],
+      [PARTNER_Z, BESTAETIGUNG],
+    ]) {
+      const res = await post(owner, `${API4}/relations`, {
+        type: 'manual',
+        from,
+        to,
+        confidence: 1,
+        rationale: 'Von Hand verknüpft',
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+    }
+    const res = await owner(`${API4}/models/${caller.model.id}/amendments`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'if-match': `"r${caller.model.headRev}"` },
+      body: JSON.stringify({
+        items: [
+          {
+            elementId: 'Event_Bestaetigung',
+            op: 'message-name',
+            after: 'Auftrag bestätigt',
+            partner: PARTNER_Z,
+          },
+        ],
+      }),
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const decided = await database.db.execute<{ type: string; from_ref: string; verdict: string }>(
+      sql`SELECT r.type, r.from_ref, a.verdict FROM relation_assertion a
+          JOIN relation r ON r.id = a.relation_id JOIN project p ON p.id = a.project_id
+          WHERE p.key = ${P4} AND a.rationale IN (${PARTNER_RATIONALE}, ${RETIRED_BY_PARTNER})
+          ORDER BY a.seq`,
+    );
+    expect(decided.rows.map((r) => `${r.type} ${r.from_ref} ${r.verdict}`)).toEqual([
+      `manual ${PARTNER_Z} reject`,
+      `manual ${BESTAETIGUNG} reject`,
+      `message ${BESTAETIGUNG} accept`,
+    ]);
   });
 });

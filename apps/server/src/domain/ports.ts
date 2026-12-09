@@ -874,6 +874,11 @@ export type RelationPatch = Partial<
 >;
 
 export interface RelationRepo {
+  /**
+   * Every relation of the project, in natural key order (type, `from`, `to`)
+   * by the database's collation, as {@link list} reads them (owner decision
+   * 38); a reader that needs UTF-16 code unit order sorts them itself.
+   */
   all(projectId: ProjectId): Promise<RelationRecord[]>;
   findInProject(projectId: ProjectId, id: RelationId): Promise<RelationRecord | null>;
   /** Inserts and returns the stored row (timestamps from the database). */

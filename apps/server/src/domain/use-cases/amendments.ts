@@ -115,7 +115,7 @@ import type {
   Tx,
 } from '../ports.ts';
 import { planQueue } from '../queue-plan.ts';
-import { byRelation } from '../relation-state.ts';
+import { byNaturalKey, byRelation } from '../relation-state.ts';
 import { callTargets, trustByModel, type ModelTrust } from '../trust.ts';
 import { toModel, toRevision } from '../views.ts';
 import type { UseCaseDeps } from './deps.ts';
@@ -693,7 +693,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
    * After an amendment write (inside its transaction, after the tail): the
    * key-tier proposals a `partner` accepts, as the human's decision, and the
    * manual links the call or the accepted partner replaces, retired by a
-   * human rejection (append-only).
+   * human rejection (append-only); each candidate's in natural key order
+   * (owner decision 38).
    */
   async function settleLinks(
     tx: Tx,
@@ -724,7 +725,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     for (const c of candidates) {
       if (c.call !== null) {
         const callRef = `${modelKey}#${c.call}`;
-        const all = await tx.relations.all(projectId);
+        // In natural key order, whatever order the store reads them in (owner decision 38).
+        const all = (await tx.relations.all(projectId)).sort(byNaturalKey);
         for (const call of all.filter(
           (r) => r.type === 'call' && r.fromRef === callRef && r.status === 'accepted',
         )) {
@@ -736,7 +738,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       }
       if (c.partner !== null) {
         const ends = new Set(c.endpoints.map((id) => `${modelKey}#${id}`));
-        for (const r of await tx.relations.all(projectId)) {
+        for (const r of (await tx.relations.all(projectId)).sort(byNaturalKey)) {
           const pair =
             (ends.has(r.fromRef) && r.toRef === c.partner) ||
             (ends.has(r.toRef) && r.fromRef === c.partner);

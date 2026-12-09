@@ -32,6 +32,24 @@ export function naturalKey(type: RelationType, from: string, to: string): string
   return `${type}\u0000${from}\u0000${to}`;
 }
 
+const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Natural key order (type, `from`, `to`; UTF-16 code units, never the
+ * locale): the order a write over many relations takes, so its events and
+ * seqs do not follow the order the store reads them in (owner decision 38).
+ */
+export function byNaturalKey(
+  a: Pick<RelationRecord, 'type' | 'fromRef' | 'toRef'>,
+  b: Pick<RelationRecord, 'type' | 'fromRef' | 'toRef'>,
+): number {
+  return (
+    byCodePoint(a.type, b.type) ||
+    byCodePoint(a.fromRef, b.fromRef) ||
+    byCodePoint(a.toRef, b.toRef)
+  );
+}
+
 /** Groups assertions by relation, keeping their order. */
 export function byRelation<T extends { relationId: RelationId }>(
   rows: readonly T[],
