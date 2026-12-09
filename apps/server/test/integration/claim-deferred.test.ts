@@ -4,17 +4,20 @@
  * model narrows them), so a claim for a model with nothing to do is told so
  * rather than to come back for ever; and where its warm-up foresaw tasks
  * that other claims took first, it computes the passes of the projects it
- * deferred and claims once more (the owner's „Server wartet, versucht
- * neu“), so agents whose procedure stops at an empty claim get a task.
+ * deferred and claims again (the owner's „Server wartet, versucht neu“),
+ * round after round until it is full, nothing is deferred or no pass comes
+ * (blind review 15), so agents whose procedure stops at an empty claim get a
+ * task; a later round takes only the room left, with leases from its own
+ * start, and when it fails the tasks claimed before reach the caller.
  */
-import type { ClaimResult } from '@analyzr/contracts';
+import { LEASE_MINUTES, type ClaimResult } from '@analyzr/contracts';
 import { candidatePass } from '@analyzr/relations';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CandidatePasses } from '../../src/candidate-passes.ts';
 import type { AnalysisPort } from '../../src/domain/ports.ts';
 import { DecodedPass, encodePass } from '../../src/parse/candidate-codec.ts';
-import { startTestApp, type TestApp } from '../support/app.ts';
+import { startTestApp, testClock, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeAnalysis, fakeBpmn, type FakeModelSpec } from '../support/fake-analysis.ts';
 
@@ -38,6 +41,64 @@ const shown = (r: ClaimResult) => ({
   items: r.items.map((i) => (i.kind === 'relations' ? i.modelKey : i.kind)),
   ...(r.deferred ? { deferred: r.deferred.map((d) => `${d.projectKey}:${d.tasks}`) } : {}),
 });
+
+/** Like {@link shown}, with each item's project. */
+const placed = (r: ClaimResult) => ({
+  items: r.items.map((i) => (i.kind === 'relations' ? `${i.projectKey}:${i.modelKey}` : i.kind)),
+  ...(r.deferred ? { deferred: r.deferred.map((d) => `${d.projectKey}:${d.tasks}`) } : {}),
+});
+
+/** A project of a sender and a receiver of `word`: two relations tasks, the sender's older. */
+async function senderAndReceiver(t: TestApp, key: string, word: string): Promise<void> {
+  await t.createProject(key);
+  expect((await t.putModel(key, 'a/sender', fakeBpmn(side('msg_throw', word)))).status).toBe(201);
+  expect((await t.putModel(key, 'b/receiver', fakeBpmn(side('msg_catch', word)))).status).toBe(201);
+}
+
+/**
+ * An app whose passes say, per landscape (by the word of its project), what
+ * `behave` says for that word's `call`-th computation (from 1): `busy` (the
+ * server too busy, not kept) or the pass, after `behave` resolves. Up to
+ * four passes compute at once, so a pass asked for starts at once.
+ */
+async function wordApp(
+  words: readonly string[],
+  behave: (word: string, call: number) => 'busy' | 'ok' | Promise<'busy' | 'ok'>,
+  options: Parameters<typeof startTestApp>[1] = {},
+) {
+  const database = await createTestDatabase();
+  const calls = new Map<string, number>();
+  const wordOf = (text: string) => words.find((w) => text.includes(w)) ?? '';
+  const passes = new CandidatePasses(
+    async (facts) => {
+      const word = wordOf(JSON.stringify(facts));
+      const call = (calls.get(word) ?? 0) + 1;
+      calls.set(word, call);
+      if ((await behave(word, call)) === 'busy') return { ok: false, reason: 'server-busy' };
+      return { ok: true, pass: new DecodedPass(encodePass(candidatePass(facts))) };
+    },
+    { concurrency: 4 },
+  );
+  const analysis: AnalysisPort = {
+    ...fakeAnalysis(),
+    candidatePass: (request) => passes.get(request),
+    cachedCandidatePass: (version) => passes.peek(version),
+  };
+  const t = startTestApp(database, { analysis, ...options });
+  return { database, t, calls, analysis, passes };
+}
+
+const claimAs =
+  (t: TestApp) =>
+  async (body: object): Promise<ClaimResult> => {
+    const res = await t.asOwner('/api/v1/analyses/claim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kinds: ['relations'], max: 1, ...body }),
+    });
+    expect(res.status).toBe(200);
+    return (await res.json()) as ClaimResult;
+  };
 
 describe('a claim narrowed to a model (blind review 14)', () => {
   let database: TestDatabase;
@@ -152,4 +213,209 @@ describe('claims racing for the tasks their warm-up foresaw (blind review 14)', 
     expect(results.map((r) => r.deferred)).toEqual([undefined, undefined, undefined]);
     expect(results.flatMap((r) => r.items).sort()).toEqual(['a/sender', 'a/sender', 'b/receiver']);
   });
+});
+
+describe('five agents claiming one task each over three projects (blind review 15)', () => {
+  let database: TestDatabase;
+  let t: TestApp;
+  const asked: string[] = [];
+  let open1 = () => {};
+  let open2 = () => {};
+  beforeAll(async () => {
+    database = await createTestDatabase();
+    const gate1 = new Promise<void>((resolve) => (open1 = resolve));
+    const gate2 = new Promise<void>((resolve) => (open2 = resolve));
+    const passes = new CandidatePasses(async (facts) => {
+      const text = JSON.stringify(facts);
+      if (text.includes('Auftrag')) await gate1;
+      if (text.includes('Rechnung')) await gate2;
+      return { ok: true, pass: new DecodedPass(encodePass(candidatePass(facts))) };
+    });
+    const analysis: AnalysisPort = {
+      ...fakeAnalysis(),
+      candidatePass: (request) => {
+        asked.push(request.version ?? '');
+        return passes.get(request);
+      },
+      cachedCandidatePass: (version) => passes.peek(version),
+    };
+    t = startTestApp(database, { analysis });
+    for (const [key, word] of [
+      ['first', 'Auftrag'],
+      ['second', 'Rechnung'],
+      ['third', 'Lieferung'],
+    ] as const) {
+      await senderAndReceiver(t, key, word);
+    }
+  }, 120_000);
+  afterAll(() => database.drop());
+
+  it('gives each a task: a claim whose round found its tasks taken claims again', async () => {
+    const claim = claimAs(t);
+    const pending = Array.from({ length: 5 }, () => claim({}));
+    // Each warm-up foresees `first`'s oldest task; then two claims take `first`'s tasks.
+    await expect.poll(() => asked.length).toBe(5);
+    expect(new Set(asked).size).toBe(1);
+    const firstVersion = asked[0];
+    open1();
+    // The three left with room compute the pass of the oldest deferred project, `second`'s …
+    await expect
+      .poll(() => asked.filter((v) => v !== firstVersion).length, { timeout: 15_000 })
+      .toBe(3);
+    open2();
+    // … two take its tasks, and the last one's next round computes `third`'s and takes one.
+    const results = (await Promise.all(pending)).map(placed);
+    expect(results.filter((r) => r.items.length !== 1 || r.deferred !== undefined)).toEqual([]);
+    expect(results.flatMap((r) => r.items).sort()).toEqual([
+      'first:a/sender',
+      'first:b/receiver',
+      'second:a/sender',
+      'second:b/receiver',
+      'third:a/sender',
+    ]);
+  }, 60_000);
+});
+
+describe('a claim with room for several tasks (blind review 15)', () => {
+  let h: Awaited<ReturnType<typeof wordApp>>;
+  let open = () => {};
+  beforeAll(async () => {
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    // The warm-up's passes are refused; the next round's wait at the gate.
+    h = await wordApp(['Auftrag', 'Rechnung'], async (_word, call) => {
+      if (call === 1) return 'busy';
+      await gate;
+      return 'ok';
+    });
+    await senderAndReceiver(h.t, 'one', 'Auftrag');
+    await senderAndReceiver(h.t, 'two', 'Rechnung');
+  }, 120_000);
+  afterAll(() => h.database.drop());
+
+  it('computes the passes of every deferred project its room needs in one round', async () => {
+    const pending = claimAs(h.t)({ max: 3 });
+    // Both projects' passes are asked for again, together, before either is at hand.
+    await expect
+      .poll(() => [h.calls.get('Auftrag'), h.calls.get('Rechnung')], { timeout: 15_000 })
+      .toEqual([2, 2]);
+    open();
+    expect(placed(await pending)).toEqual({
+      items: ['one:a/sender', 'one:b/receiver', 'two:a/sender'],
+    });
+  }, 60_000);
+});
+
+describe('a claim’s later rounds (blind review 15)', () => {
+  it('names no deferred project once the claim is full', async () => {
+    const h = await wordApp(['Auftrag', 'Rechnung'], () => 'ok');
+    try {
+      await senderAndReceiver(h.t, 'kept', 'Auftrag');
+      await senderAndReceiver(h.t, 'later', 'Rechnung');
+      // The warm-up foresees `kept`'s task and takes it; `later`'s pass is not at hand.
+      expect(placed(await claimAs(h.t)({ max: 1 }))).toEqual({ items: ['kept:a/sender'] });
+      expect(h.calls.get('Rechnung')).toBeUndefined();
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+
+  it('takes only the room left, with leases from its own transaction', async () => {
+    const clock = testClock(new Date('2026-12-09T10:00:00.000Z'));
+    const h = await wordApp(
+      ['Auftrag', 'Rechnung'],
+      (word, call) => {
+        if (word !== 'Rechnung') return 'ok';
+        if (call === 1) return 'busy';
+        // The later round's pass takes 20 s.
+        clock.advance(20_000);
+        return 'ok';
+      },
+      { clock },
+    );
+    try {
+      await senderAndReceiver(h.t, 'kept', 'Auftrag');
+      await senderAndReceiver(h.t, 'later', 'Rechnung');
+      const claim = claimAs(h.t);
+      // `kept` keeps one claimable task, its pass computed; `later` has two.
+      expect(placed(await claim({ projectId: 'kept', modelKey: 'a/sender' }))).toEqual({
+        items: ['kept:a/sender'],
+      });
+      const start = clock.now().getTime();
+      const result = await claim({ max: 2 });
+      // The first round takes `kept`'s task and defers `later`; the next one takes one of
+      // `later`'s two, as much as the claim has room for, not `max`.
+      expect(placed(result)).toEqual({ items: ['kept:b/receiver', 'later:a/sender'] });
+      const minutes = LEASE_MINUTES * 60_000;
+      expect(result.items.map((i) => i.leaseUntil)).toEqual([
+        new Date(start + minutes).toISOString(),
+        new Date(start + 20_000 + minutes).toISOString(),
+      ]);
+      expect(placed(await claim({ max: 5 }))).toEqual({ items: ['later:b/receiver'] });
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+
+  it('reads a pass kept by now over the warm-up’s refusal, in one claim transaction', async () => {
+    const h = await wordApp(['Auftrag'], () => 'ok');
+    try {
+      await senderAndReceiver(h.t, 'p', 'Auftrag');
+      // The warm-up's wait ends as the pass is kept (its reader refused at that moment).
+      let refused = false;
+      h.analysis.candidatePass = async (request) => {
+        const outcome = await h.passes.get(request);
+        if (refused) return outcome;
+        refused = true;
+        return { ok: false, reason: 'server-busy' };
+      };
+      const db = h.database.db as unknown as { transaction: (...args: unknown[]) => unknown };
+      const transaction = db.transaction.bind(db);
+      let writes = 0;
+      db.transaction = (...args: unknown[]) => {
+        if (args.length === 1) writes++;
+        return transaction(...args);
+      };
+      expect(placed(await claimAs(h.t)({ max: 1 }))).toEqual({ items: ['p:a/sender'] });
+      expect(refused).toBe(true);
+      expect(writes).toBe(1);
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+
+  it('answers the tasks claimed before when a later round fails, and the projects deferred', async () => {
+    let armed = false;
+    const h = await wordApp(['Auftrag', 'Rechnung'], (word, call) => {
+      if (word !== 'Rechnung') return 'ok';
+      if (call === 1) return 'busy';
+      // The next write transaction, the later round's claim, fails at its start.
+      armed = true;
+      return 'ok';
+    });
+    try {
+      await senderAndReceiver(h.t, 'kept', 'Auftrag');
+      await senderAndReceiver(h.t, 'later', 'Rechnung');
+      const claim = claimAs(h.t);
+      expect(placed(await claim({ projectId: 'kept', modelKey: 'a/sender' }))).toEqual({
+        items: ['kept:a/sender'],
+      });
+      const db = h.database.db as unknown as { transaction: (...args: unknown[]) => unknown };
+      const transaction = db.transaction.bind(db);
+      db.transaction = (...args: unknown[]) => {
+        if (armed && args.length === 1) {
+          armed = false;
+          return Promise.reject(new Error('injected: connection terminated unexpectedly'));
+        }
+        return transaction(...args);
+      };
+      const result = await claim({ max: 3 });
+      expect(placed(result)).toEqual({ items: ['kept:b/receiver'], deferred: ['later:2'] });
+      // The task answered is the caller's: nobody else gets it, and `later`'s two come next.
+      expect(placed(await claim({ max: 5 }))).toEqual({
+        items: ['later:a/sender', 'later:b/receiver'],
+      });
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
 });

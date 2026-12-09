@@ -607,24 +607,28 @@ export function analysisUseCases(deps: UseCaseDeps) {
      * take (`upcoming`) are computed before the transaction, and only
      * theirs; a project whose pass is not at hand in it keeps its relations
      * tasks queued (blind review 12). Where that left the claim with room,
-     * the passes of those projects (as many as it has room for) are
-     * computed after the transaction and the claim runs once more for the
-     * room left (the owner's „Server wartet, versucht neu“, blind review
-     * 14), all within the request's wait for passes; only a project whose
-     * pass is still missing then is named in `deferred`.
+     * the passes of those projects whose tasks would fill the room are
+     * computed after the transaction, outside any transaction, and the claim
+     * runs again for the room left, round after round (the owner's „Server
+     * wartet, versucht neu“, blind review 14; repeated since blind review
+     * 15): until the claim is full, no project is deferred, or a round gets
+     * none of its passes (the request's wait for passes is spent, the queue
+     * is full or the heads moved); only a project whose pass is still
+     * missing then is named in `deferred`. Each claim transaction takes its
+     * own time for its leases. A later round that fails leaves the tasks of
+     * the rounds before with the caller: the claim answers them.
      *
      * @throws {DomainError} `insufficient-scope`, `forbidden`, `not-found`
      */
     async claimAnalyses(actor: Actor, body: ClaimAnalysisBody): Promise<ClaimResult> {
-      const now = deps.clock.now();
-      const leaseUntil = new Date(now.getTime() + LEASE_MINUTES * MINUTE);
-      const query = (projectIds: readonly ProjectId[], limit: number) => ({
+      const leaseEnd = (now: Date) => new Date(now.getTime() + LEASE_MINUTES * MINUTE);
+      const query = (projectIds: readonly ProjectId[], limit: number, now: Date) => ({
         projectIds,
         kinds: body.kinds,
         modelKey: body.modelKey,
         principalId: actor.principalId,
         now,
-        leaseUntil,
+        leaseUntil: leaseEnd(now),
         maxAttempts: MAX_ATTEMPTS,
         limit,
       });
@@ -633,42 +637,72 @@ export function analysisUseCases(deps: UseCaseDeps) {
       // yet may take minutes in its worker. Only those projects', at once, each waiting in the
       // passes' bounded queue.
       const warmed = new Map<string, CandidatePassOutcome>();
-      /** Computes the head passes of the projects whose relations tasks a claim of `slots` takes. */
-      const warm = async (only: readonly ProjectId[] | null, slots: number): Promise<void> => {
+      /**
+       * Computes the head passes of the projects whose relations tasks a claim of `slots` takes
+       * next (of `only`, if given), and gives their outcomes.
+       */
+      const warm = async (
+        only: readonly ProjectId[] | null,
+        slots: number,
+      ): Promise<CandidatePassOutcome[]> => {
         const upcoming = await deps.store.read(async (tx) => {
           const projects = await eligibleProjects(tx, actor, body.projectId);
           const ids = projects.map((p) => p.id).filter((id) => only === null || only.includes(id));
-          return tx.tasks.upcoming(query(ids, slots));
+          return tx.tasks.upcoming({
+            ...query(ids, slots, deps.clock.now()),
+            ...(only === null ? {} : { kinds: ['relations'] as const }),
+          });
         });
         const projectIds = new Set(
           upcoming.filter((t) => t.kind === 'relations').map((t) => t.projectId),
         );
+        const outcomes: CandidatePassOutcome[] = [];
         for (const { version, outcome } of await Promise.all(
           [...projectIds].map((id) => warmHeadPass(deps, id)),
         )) {
           warmed.set(version, outcome);
+          outcomes.push(outcome);
         }
+        return outcomes;
       };
       if (body.kinds.includes('relations')) await warm(null, body.max);
       const first = await claimOnce(body.max);
       if ('failure' in first) throw first.failure;
-      const room = body.max - first.items.length;
-      if (room === 0 || first.deferred.length === 0) return answer(first.items, []);
-      // „Server wartet, versucht neu“ (blind review 14): a project whose pass was not at hand
-      // (the claims before took the tasks the warm-up foresaw, or its head moved) gets its pass
-      // now, outside any transaction, for as many tasks as the claim has room for, and the claim
-      // runs once more for that room. Agents whose procedure stops at an empty claim get a task.
-      await warm(
-        first.deferred.map((d) => d.projectId),
-        room,
-      );
-      const second = await claimOnce(room);
-      // The first claim's tasks are the caller's already: a failing second one does not lose them.
-      if ('failure' in second) {
-        if (first.items.length === 0) throw second.failure;
-        return answer(first.items, first.deferred);
+      const items = [...first.items];
+      let deferred = first.deferred;
+      // „Server wartet, versucht neu“ (blind review 14, repeated since blind review 15): a
+      // project whose pass was not at hand (the claims before took the tasks the warm-up foresaw,
+      // or its head moved) gets its pass now, outside any transaction, for as many tasks as the
+      // claim has room for, and the claim runs again for that room; where other claims took
+      // those tasks first, the next round computes the passes of the projects deferred then.
+      // Agents whose procedure stops at an empty claim get a task while one is claimable.
+      try {
+        while (items.length < body.max && deferred.length > 0) {
+          const room = body.max - items.length;
+          const outcomes = await warm(
+            deferred.map((d) => d.projectId),
+            room,
+          );
+          // Their tasks were taken meanwhile: nothing is deferred any more.
+          if (outcomes.length === 0) {
+            deferred = [];
+            break;
+          }
+          // None of their passes came (the request's wait for passes is spent, the queue is
+          // full, or their heads moved): they stay deferred.
+          if (!outcomes.some((o) => o.ok || o.reason === 'too-complex')) break;
+          const next = await claimOnce(room);
+          if ('failure' in next) throw next.failure;
+          items.push(...next.items);
+          deferred = next.deferred;
+        }
+      } catch (err) {
+        // The tasks of the rounds before are the caller's already (their transactions committed):
+        // a later round that fails, by an input that could not be built or a thrown error (the
+        // database, a lock, the caller's role), does not lose them.
+        if (items.length === 0) throw err;
       }
-      return answer([...first.items, ...second.items], second.deferred);
+      return answer(items, deferred);
 
       /** `deferred` only where the claim has room left for the tasks that stayed queued. */
       function answer(
@@ -679,8 +713,9 @@ export function analysisUseCases(deps: UseCaseDeps) {
       }
 
       /**
-       * One claim transaction of up to `max` tasks: the passes at hand are those `warmed` or
-       * kept; a project whose pass is not keeps its relations tasks queued and is `deferred`.
+       * One claim transaction of up to `max` tasks, its leases from its own start: the passes at
+       * hand are those kept or `warmed`; a project whose pass is not keeps its relations tasks
+       * queued and is `deferred`.
        */
       async function claimOnce(
         max: number,
@@ -689,6 +724,9 @@ export function analysisUseCases(deps: UseCaseDeps) {
         | { failure: unknown }
       > {
         return deps.store.write(async (tx) => {
+          // Each claim transaction's own time: a later round's leases run their full length.
+          const now = deps.clock.now();
+          const leaseUntil = leaseEnd(now);
           const projects = await eligibleProjects(tx, actor, body.projectId);
           if (projects.length === 0) return { items: [], deferred: [] };
           // Writers lock the project first (ingest does too): no lock-order deadlocks.
@@ -707,14 +745,15 @@ export function analysisUseCases(deps: UseCaseDeps) {
           const deferred: NonNullable<ClaimResult['deferred']> = [];
           if (body.kinds.includes('relations')) {
             const counts = await tx.tasks.countClaimableFor({
-              ...query(ids, max),
+              ...query(ids, max, now),
               kinds: ['relations'],
             });
             for (const p of ordered) {
               const tasks = counts.get(p.id) ?? 0;
               if (tasks === 0) continue;
               const version = headLandscapeVersion(await tx.revisions.headHashes(p.id));
-              const pass = warmed.get(version) ?? deps.analysis.cachedCandidatePass(version);
+              // The cache first: a pass the warm-up was refused (`server-busy`) may be kept by now.
+              const pass = deps.analysis.cachedCandidatePass(version) ?? warmed.get(version);
               if (pass === undefined || (!pass.ok && pass.reason === 'server-busy')) {
                 deferred.push({ projectId: p.id, projectKey: p.key, tasks, reason: 'server-busy' });
               } else {
@@ -731,7 +770,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
             // Each round claims, then renders; only a cancelled placement task frees a slot for
             // another round, and a cancelled chain task leaves no open task behind.
             for (let round = 0; round < CLAIM_ROUNDS && slots > 0; round++) {
-              const tasks = await tx.tasks.claim({ ...query(ids, slots), skipRelationsIn });
+              const tasks = await tx.tasks.claim({ ...query(ids, slots, now), skipRelationsIn });
               if (tasks.length === 0) break;
               const batch: Claimed[] = [];
               for (const task of tasks) {
