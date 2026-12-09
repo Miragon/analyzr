@@ -16,10 +16,11 @@
  * worker pool's size), at most {@link CandidatePassOptions.maxQueued} wait,
  * and a version beyond them is answered `server-busy` at once. A reader
  * waits at most {@link CandidatePassOptions.waitMs}, and never past its
- * request's deadline ({@link candidateWait}: one deadline for every pass a
- * request asks for, its retries included, blind review 14), its queue time
- * included, and then reads without candidates (`server-busy`); the pass
- * goes on and is kept for the next read. Projects with the same landscape
+ * request's budget for waiting ({@link candidateWait}: one budget for every
+ * pass a request waits for, its retries included, blind review 14, started
+ * at its first wait since blind review 15), its queue time included, and
+ * then reads without candidates (`server-busy`); the pass goes on and is
+ * kept for the next read. Projects with the same landscape
  * version share its pass: a queued pass is dropped only once every project
  * that asked for it has asked for a newer head (blind review 14), and a
  * head's facts are read only when its pass starts, from the first of its
@@ -53,35 +54,45 @@ export const CANDIDATE_CACHE_BYTES = 128 * 1024 * 1024;
 export const CANDIDATE_QUEUE = 4;
 
 /**
- * How long a request waits for candidate passes at most, from its start, its
- * queue time and every pass it asks for included (blind review 12; one
- * deadline per request since blind review 14, {@link candidateWait}): then
- * it reads without candidates (`server-busy`) and the pass goes on for the
- * next read. The costliest pass one import holds takes 27 s of CPU time; a
- * corpus landscape's, milliseconds.
+ * How long a request waits for candidate passes at most, its queue time and
+ * every pass it asks for included (blind review 12; one budget per request
+ * since blind review 14, {@link candidateWait}), counted from its first wait
+ * (blind review 15): then it reads without candidates (`server-busy`) and
+ * the pass goes on for the next read. The costliest pass one import holds
+ * takes 27 s of CPU time; a corpus landscape's, milliseconds.
  */
 export const CANDIDATE_WAIT_MS = 30_000;
 
-const deadlines = new AsyncLocalStorage<number>();
+/** A request's budget for waiting for passes: its length, and its end once it started. */
+interface WaitBudget {
+  readonly ms: number;
+  deadline: number | undefined;
+}
+
+const budgets = new AsyncLocalStorage<WaitBudget>();
 
 /**
- * Runs `fn` with a deadline for every candidate pass it waits for, in ms of
- * `Date.now()` (blind review 14): a request's reads, its transactions that
- * run again for a pass, a claim's second try and an amendment's cost after
- * its transaction all end by it.
+ * Runs `fn` with one budget of `ms` for every candidate pass it waits for
+ * (blind review 14): it starts at the first wait, not before (blind review
+ * 15: an upload's parse or a transaction before it spends none of it), and
+ * every later wait ends by the same deadline, `ms` after that first wait. A
+ * request's reads, its transactions that run again for a pass, a claim's
+ * later rounds and an amendment's cost after its transaction share it.
  */
-export function withCandidateDeadline<T>(deadline: number, fn: () => T): T {
-  return deadlines.run(deadline, fn);
+export function withCandidateBudget<T>(ms: number, fn: () => T): T {
+  return budgets.run({ ms, deadline: undefined }, fn);
 }
 
 /**
- * Gives every request one deadline `waitMs` after its start for all the
- * candidate passes it waits for ({@link withCandidateDeadline}), so a request
- * whose head moves while it waits, or that waits for a pass in a transaction
- * and another after it, still answers within `waitMs` of waiting.
+ * Gives every request one budget of `waitMs` for all the candidate passes
+ * it waits for ({@link withCandidateBudget}), from its first wait: a request
+ * whose head moves while it waits, that waits for a pass in a transaction
+ * and another after it, or a claim that waits round after round still ends
+ * its waiting `waitMs` after it began, while its parse and its
+ * transactions before that wait count nothing.
  */
 export function candidateWait(waitMs: number): MiddlewareHandler {
-  return (_c, next) => withCandidateDeadline(Date.now() + waitMs, next);
+  return (_c, next) => withCandidateBudget(waitMs, next);
 }
 
 /** What computing a pass gives: the decoded pass, or why there is none. */
@@ -97,7 +108,7 @@ export interface CandidatePassOptions {
   maxQueued?: number;
   /**
    * The longest a read waits for its pass, in ms ({@link CANDIDATE_WAIT_MS});
-   * finite, it also ends at the request's deadline ({@link candidateWait}).
+   * finite, it also ends with the request's budget ({@link candidateWait}).
    * Infinite (the in-process port): no limit at all.
    */
   waitMs?: number;
@@ -189,8 +200,8 @@ export class CandidatePasses {
    * computing or queued for it, or a new one if the queue has room;
    * `server-busy` where it has none, where a newer head of the project was
    * asked for and no pass of its version is under way, or once the reader
-   * waited {@link CandidatePassOptions.waitMs} or reached its request's
-   * deadline.
+   * waited {@link CandidatePassOptions.waitMs} or its request's budget for
+   * waiting is spent.
    */
   get(request: PassRequest): Promise<CandidatePassOutcome> {
     const { version, head } = request;
@@ -282,12 +293,17 @@ export class CandidatePasses {
 
   /**
    * The flight's outcome, or `server-busy` once the reader waited
-   * {@link waitMs} or reached its request's deadline ({@link candidateWait}).
+   * {@link waitMs} or its request's budget is spent ({@link candidateWait});
+   * the request's first wait starts that budget.
    */
   private waitFor(flight: Flight): Promise<CandidatePassOutcome> {
     if (!Number.isFinite(this.waitMs)) return flight.done;
-    const deadline = deadlines.getStore();
-    const ms = deadline === undefined ? this.waitMs : Math.min(this.waitMs, deadline - Date.now());
+    const budget = budgets.getStore();
+    let ms = this.waitMs;
+    if (budget !== undefined) {
+      budget.deadline ??= Date.now() + budget.ms;
+      ms = Math.min(ms, budget.deadline - Date.now());
+    }
     if (ms <= 0) return Promise.resolve(BUSY);
     let timer: NodeJS.Timeout | undefined;
     const limit = new Promise<CandidatePassOutcome>((resolve) => {

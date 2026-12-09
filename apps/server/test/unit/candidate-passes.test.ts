@@ -11,7 +11,7 @@ import { libraryAnalysis, workerPasses } from '../../src/analysis.ts';
 import {
   CANDIDATE_WAIT_MS,
   CandidatePasses,
-  withCandidateDeadline,
+  withCandidateBudget,
   type CandidatePassOptions,
   type ComputedPass,
 } from '../../src/candidate-passes.ts';
@@ -345,7 +345,7 @@ describe('passes projects share and a request’s deadline (blind review 14)', (
     const { passes, facts } = stubbed(1000, { waitMs: CANDIDATE_WAIT_MS });
     vi.useFakeTimers();
     try {
-      await withCandidateDeadline(Date.now() + 1000, async () => {
+      await withCandidateBudget(1000, async () => {
         const a = passes.get({ facts: facts('a'), version: 'v-a' });
         vi.advanceTimersByTime(600);
         expect(await settledYet(a)).toBe('pending');
@@ -358,12 +358,36 @@ describe('passes projects share and a request’s deadline (blind review 14)', (
         expect(await settledYet(b)).toEqual(BUSY);
       });
       // Another request has a deadline of its own.
-      const c = withCandidateDeadline(Date.now() + 1000, () =>
-        passes.get({ facts: facts('b'), version: 'v-b' }),
-      );
+      const c = withCandidateBudget(1000, () => passes.get({ facts: facts('b'), version: 'v-b' }));
       expect(await settledYet(c)).toBe('pending');
       vi.advanceTimersByTime(1000);
       expect(await c).toEqual(BUSY);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts a request’s budget at its first wait, not at its start (blind review 15)', async () => {
+    const { passes, pending, sized, facts } = stubbed(1000, { waitMs: CANDIDATE_WAIT_MS });
+    vi.useFakeTimers();
+    try {
+      await withCandidateBudget(1000, async () => {
+        // An upload's parse and a transaction before the first wait spend none of the budget.
+        vi.advanceTimersByTime(5000);
+        const kept = passes.get({ facts: facts('k'), version: 'v-k' });
+        pending.get('k')?.(sized(10));
+        expect((await kept).ok).toBe(true);
+        // The first wait started the budget: 400 ms more of the request's time between waits …
+        vi.advanceTimersByTime(400);
+        const a = passes.get({ facts: facts('a'), version: 'v-a' });
+        vi.advanceTimersByTime(500);
+        expect(await settledYet(a)).toBe('pending');
+        // … and the second wait ends 1,000 ms after the first began.
+        vi.advanceTimersByTime(100);
+        expect(await a).toEqual(BUSY);
+        // A pass kept meanwhile is still read at once.
+        expect((await passes.get({ facts: facts('k'), version: 'v-k' })).ok).toBe(true);
+      });
     } finally {
       vi.useRealTimers();
     }

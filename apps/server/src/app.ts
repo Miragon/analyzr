@@ -61,8 +61,8 @@ export interface AppDeps {
    */
   parseBudgetMs?: number;
   /**
-   * How long one request waits for candidate passes in all, in ms
-   * (`candidateWait`); defaults to `CANDIDATE_WAIT_MS`.
+   * How long one request waits for candidate passes in all, in ms, from its
+   * first wait (`candidateWait`); defaults to `CANDIDATE_WAIT_MS`.
    */
   candidateWaitMs?: number;
   clock?: Clock;

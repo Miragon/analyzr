@@ -4,9 +4,10 @@
  * so a revert to that head reads its own pass; projects with the same
  * landscape version share one pass, which a newer head of one of them does
  * not take from the other; and a request waits for candidate passes until
- * its own deadline, not its reader's limit.
+ * its own deadline, not its reader's limit, counted from its first wait
+ * (blind review 15), not from its start.
  */
-import type { ProjectSummary } from '@analyzr/contracts';
+import type { ProjectSummary, PutModelDryRunResult } from '@analyzr/contracts';
 import { candidatePass } from '@analyzr/relations';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -182,5 +183,49 @@ describe('a request’s wait for candidate passes (blind review 14)', () => {
       reason: 'server-busy',
     });
     await h.release();
+  }, 20_000);
+});
+
+describe('a request’s budget for waiting, from its first wait (blind review 15)', () => {
+  let database: TestDatabase;
+  afterAll(() => database.drop());
+
+  it('leaves a dry run whose parse took longer than the budget its pass of milliseconds', async () => {
+    database = await createTestDatabase();
+    let parseMs = 0;
+    const passes = new CandidatePasses(async (facts) => {
+      // A pass of milliseconds, computed after the parse.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { ok: true, pass: new DecodedPass(encodePass(candidatePass(facts))) };
+    });
+    const base = fakeAnalysis();
+    const analysis: AnalysisPort = {
+      ...base,
+      extract: async (xml, key) => {
+        if (parseMs > 0) await new Promise((resolve) => setTimeout(resolve, parseMs));
+        return base.extract(xml, key);
+      },
+      candidatePass: (request) => passes.get(request),
+      cachedCandidatePass: (version) => passes.peek(version),
+    };
+    // The request may wait 500 ms for passes; its parse takes 800 ms.
+    const t = startTestApp(database, { analysis, candidateWaitMs: 500 });
+    await t.createProject('slow');
+    for (const [key, kind] of [
+      ['a/sender', 'msg_throw'],
+      ['b/receiver', 'msg_catch'],
+    ] as const) {
+      expect((await t.putModel('slow', key, fakeBpmn(side(kind, 'Auftrag')))).status).toBe(201);
+    }
+    parseMs = 800;
+    const res = await t.asOwner(`/api/v1/projects/slow/models/by-key/a%2Fsender?dryRun=true`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/xml' },
+      body: fakeBpmn(side('msg_throw', 'Rechnung')),
+    });
+    parseMs = 0;
+    expect(res.status).toBe(200);
+    const dry = (await res.json()) as PutModelDryRunResult;
+    expect(dry.impact.relationsTasks.candidatesUnavailable).toBeUndefined();
   }, 20_000);
 });

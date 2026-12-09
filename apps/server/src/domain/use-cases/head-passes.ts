@@ -53,9 +53,10 @@ class PassNotReady extends Error {
  * or one the cache keeps; else the transaction ends, the pass is computed
  * outside it and `body` runs again, at most {@link PASS_ATTEMPTS} times, the
  * last one with `server-busy` for a pass still not at hand. Every pass it
- * computes waits until the request's one deadline at most (the HTTP layer's
- * `candidateWait`, blind review 14), so the attempts together wait no longer
- * than one. `body` must be safe to run again (a transaction it ran in was
+ * computes waits within the request's one budget for waiting at most (the
+ * HTTP layer's `candidateWait`, blind review 14, from the request's first
+ * wait), so the attempts together wait no longer than one. `body` must be
+ * safe to run again (a transaction it ran in was
  * rolled back). With `busy: 'refuse'` (a write that rests on the open
  * questions, the owner's „Zurückhalten, Schreiben ablehnen“ of blind review
  * 14) a pass the server is too busy for ends the call with 503

@@ -1618,9 +1618,9 @@ export interface AnalysisPort {
    * version ({@link PassRequest}) however many reads wait for it, and kept
    * within a byte bound. A pass past its limits is `unavailable`, never an
    * error: the reads that need it say so. Passes wait for their worker in a
-   * bounded queue, and a request waits for all the passes it asks for until
-   * one deadline from its start, else they are `server-busy` (blind reviews
-   * 12 and 14). Never call it inside a transaction: a
+   * bounded queue, and a request waits for all the passes it asks for within
+   * one budget from its first wait, else they are `server-busy` (blind
+   * reviews 12, 14 and 15). Never call it inside a transaction: a
    * use case computes its passes before (`head-passes.ts`) and reads them in
    * the transaction with {@link cachedCandidatePass}.
    */
