@@ -7089,7 +7089,8 @@ const Finding = object({
 		"duplicate-process-id",
 		"dangling-throw",
 		"unmatched-catch",
-		"name-fan-out"
+		"name-fan-out",
+		"claim-bound"
 	]).meta({
 		id: "FindingKind",
 		description: "Kind of a deterministic finding."
@@ -7131,6 +7132,31 @@ object({
 }).meta({
 	id: "Candidate",
 	description: "A candidate relation for agents to judge."
+});
+const count$2 = () => number$1().int().min(0);
+const CandidatesUnavailable = _enum(["too-complex", "server-busy"]).meta({
+	id: "CandidatesUnavailable",
+	description: "Why a landscape has no candidate pass."
+});
+const CandidatePassState = discriminatedUnion("state", [
+	object({
+		state: literal("complete"),
+		partnersPerEndpoint: count$2()
+	}),
+	object({
+		state: literal("bounded"),
+		partnersPerEndpoint: count$2(),
+		endpoints: count$2(),
+		models: count$2(),
+		partners: count$2()
+	}),
+	object({
+		state: literal("unavailable"),
+		reason: CandidatesUnavailable
+	})
+]).meta({
+	id: "CandidatePassState",
+	description: "The candidate pass of a landscape: complete, bounded (how much the partner bound left unranked) or unavailable (why)."
 });
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/api/common.ts
@@ -7928,8 +7954,9 @@ const ImpactRelationsTasks = object({
 	queued: impactList(ModelKey).meta({ description: "Models whose relations task the write queues, sorted by key." }),
 	cancelled: impactList(ImpactCancelledTask).meta({ description: "Open relations tasks the write cancels, the claimed ones first, then by key." }),
 	claimed: number$1().int().min(0).meta({ description: "How many of the cancelled tasks an agent holds (their work is lost), past the cap." }),
-	pairs: number$1().int().min(0).meta({ description: "Typed pairs around the queued models that agents judge after the write (assigned candidates and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway." }),
-	rejudged: impactList(ImpactRelation).meta({ description: "Of those pairs, the ones whose current agent judgement the write makes non-current (judged again), sorted by type, from and to." })
+	pairs: number$1().int().min(0).meta({ description: "Typed pairs around the queued models that agents judge after the write (assigned candidates within each claim’s pair bound, CLAIM_PAIR_BYTES, and relations without a current judgement or a settling decision): the agent work the write sets off. An upper bound of what the queued tasks’ claims are assigned: judge each pair once may give a pair to another model’s open task, which while it waits would judge it anyway." }),
+	rejudged: impactList(ImpactRelation).meta({ description: "Of those pairs, the ones whose current agent judgement the write makes non-current (judged again), sorted by type, from and to." }),
+	candidatesUnavailable: CandidatesUnavailable.optional().meta({ description: "Why the candidate pass of the landscape after the write is unavailable (owner decision 36): then `pairs` and `rejudged` count the relations’ pairs only. Left out when the pass is there or no task is queued." })
 }).meta({
 	id: "ImpactRelationsTasks",
 	description: "The relations tasks the write would queue and cancel, and the pairs agents judge around the queued models."
@@ -8723,7 +8750,8 @@ const ProjectSummary = object({
 	reviewItems: count$1(),
 	openPlacements: count$1(),
 	ask: count$1(),
-	pairsToJudge: count$1()
+	pairsToJudge: count$1(),
+	candidates: CandidatePassState.optional()
 }).meta({
 	id: "ProjectSummary",
 	description: "A project's open work and the time of its latest change."
@@ -8895,6 +8923,14 @@ const ClaimSkip = object({
 	id: "ClaimSkip",
 	description: "A candidate pair a partner analysis judges."
 });
+const ClaimBounds = object({
+	candidates: CandidatePassState.optional(),
+	compatibleOmitted: number$1().int().min(1).optional(),
+	pairsOmitted: number$1().int().min(1).optional()
+}).meta({
+	id: "ClaimBounds",
+	description: "What bounds left out of a claim input."
+});
 const ClaimInput = object({
 	format: literal(CLAIM_INPUT_FORMAT),
 	model: object({
@@ -8916,7 +8952,8 @@ const ClaimInput = object({
 	relations: array(ClaimRelation),
 	judged: array(ClaimJudged).optional(),
 	skip: array(ClaimSkip).optional(),
-	findings: array(Finding).optional()
+	findings: array(Finding).optional(),
+	bounds: ClaimBounds.optional()
 }).meta({
 	id: "ClaimInput",
 	description: "Input of a claimed relations task (compact)."
@@ -11025,7 +11062,8 @@ const AmendmentEffect = object({
 const AmendmentCost = object({
 	factsChange: boolean(),
 	pairsToRejudge: number$1().int().min(0),
-	taskClaimed: boolean()
+	taskClaimed: boolean(),
+	candidatesUnavailable: CandidatesUnavailable.optional()
 }).meta({
 	id: "AmendmentCost",
 	description: "The cost of a new head."

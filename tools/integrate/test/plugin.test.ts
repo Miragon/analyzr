@@ -159,6 +159,11 @@ const RELEASES: Readonly<Record<string, string>> = {
   // it lists every ref of that model, owner decision of 2026-12-09); skills and the other
   // scripts unchanged.
   '0.1.9': '0d886f039a51ea876541f47ca8351dbe70cce6ac56092c5c74f1e770b66ce660',
+  // Decision 36: analyzr.mjs bundles the contracts of bounded candidate scoring (the summary's
+  // `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's
+  // `bounds` with `pairsOmitted`) and the finding kind claim-bound; skills and the other
+  // scripts unchanged. Not released yet: it ships with the branch of decision 36.
+  '0.1.10': '4e2a3b18170854070b33048401a7fe88ec44f3012640a687ee99b84814b4628a',
 };
 
 async function pluginFiles(): Promise<string[]> {
