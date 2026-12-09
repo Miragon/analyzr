@@ -245,6 +245,43 @@ describe('tab „Offene Fragen“', () => {
     expect(query.getAll('group')).toEqual(['ask']);
   });
 
+  it('marks the count „+“ while candidates are missing and says why (blind review 15)', async () => {
+    setup('/projects/demo', {
+      routes: {
+        [`GET ${BASE}`]: (call: Call) =>
+          json({ ...openQuestionPage(items, call.search), candidatesUnavailable: 'server-busy' }),
+      },
+    });
+    const nav = await screen.findByRole('navigation', { name: 'Projektbereiche' });
+    const tab = within(nav).getByRole('link', { name: /Offene Fragen/ });
+    await waitFor(() =>
+      expect(tab.textContent).toBe(
+        'Offene Fragen4+ zu klären. Fragen nach Prozessen ohne Verbindung fehlen gerade: Der ' +
+          'Server war zu beschäftigt, um mögliche Verbindungen zwischen den Modellen zu ' +
+          'berechnen. Lade die Seite in ein paar Sekunden neu.',
+      ),
+    );
+    const badge = tab.querySelector('[data-incomplete]');
+    expect(badge?.getAttribute('title')).toContain('Fragen nach Prozessen ohne Verbindung fehlen');
+    cleanup();
+    // Without any question to clarify, too: „0+“, as the questions held back may be some.
+    setup('/projects/demo', {
+      list: [],
+      routes: {
+        [`GET ${BASE}`]: (call: Call) =>
+          json({ ...openQuestionPage([], call.search), candidatesUnavailable: 'too-complex' }),
+      },
+    });
+    const empty = within(
+      await screen.findByRole('navigation', { name: 'Projektbereiche' }),
+    ).getByRole('link', { name: /Offene Fragen/ });
+    await waitFor(() => expect(empty.querySelector('[data-incomplete]')).not.toBeNull());
+    expect(empty.querySelector('[data-incomplete]')?.getAttribute('title')).toContain(
+      'zu aufwendig zu berechnen',
+    );
+    expect(empty.textContent).toMatch(/^Offene Fragen0\+ zu klären\./);
+  });
+
   it('keeps the list „Befunde“ behind a link at its foot (Q2)', async () => {
     setup('/projects/demo/open-questions', {
       findings: [

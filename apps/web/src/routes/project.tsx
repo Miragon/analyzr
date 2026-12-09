@@ -40,6 +40,7 @@ function TabLink({
   children,
   count,
   hint,
+  incomplete,
   active,
 }: {
   to: TabPath;
@@ -47,6 +48,8 @@ function TabLink({
   count?: number | undefined;
   /** What the count counts, for screen readers. */
   hint?: string;
+  /** Why the count may be too low (blind review 15): shown as „+“ after it, said as its hint. */
+  incomplete?: string | undefined;
   active: boolean;
 }) {
   const { project } = projectRoute.useParams();
@@ -60,10 +63,16 @@ function TabLink({
       className="relative inline-flex shrink-0 items-center gap-1.5 rounded-md px-1 pt-1 pb-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[status=active]:text-foreground data-[status=active]:after:absolute data-[status=active]:after:inset-x-0 data-[status=active]:after:-bottom-px data-[status=active]:after:h-0.5 data-[status=active]:after:bg-primary"
     >
       {children}
-      {count === undefined || count === 0 ? null : (
-        <span className="rounded-sm bg-muted px-1.5 text-xs tabular-nums">
+      {count === undefined || (count === 0 && incomplete === undefined) ? null : (
+        <span
+          className="rounded-sm bg-muted px-1.5 text-xs tabular-nums"
+          title={incomplete}
+          data-incomplete={incomplete === undefined ? undefined : true}
+        >
           {count}
+          {incomplete === undefined ? null : <span aria-hidden>+</span>}
           {hint ? <span className="sr-only"> {hint}</span> : null}
+          {incomplete === undefined ? null : <span className="sr-only">. {incomplete}</span>}
         </span>
       )}
     </Link>
@@ -178,7 +187,7 @@ function ProjectLayout() {
   const origin = counts.models ? commonSourceLine(counts.models) : null;
   const [rowRef, moreTabs] = useTabRow(
     rest.split('/')[0] ?? '',
-    [counts.reviewItems, counts.openPlacements, counts.ask].join(),
+    [counts.reviewItems, counts.openPlacements, counts.ask, counts.askIncomplete].join(),
   );
 
   return (
@@ -276,6 +285,7 @@ function ProjectLayout() {
                 active={rest.startsWith('open-questions')}
                 count={counts.ask}
                 hint="zu klären"
+                incomplete={counts.askIncomplete}
               >
                 Offene Fragen
               </TabLink>

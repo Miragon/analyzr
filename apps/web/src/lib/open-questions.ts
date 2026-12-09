@@ -1,4 +1,5 @@
 import type {
+  CandidatesUnavailable,
   OpenQuestion,
   OpenQuestionAction,
   OpenQuestionAskWho,
@@ -28,6 +29,31 @@ import type { RefLabel } from './refs';
  * Pure. Loaded with the tab's page and the model view's section (both lazy),
  * never with the entry.
  */
+
+/**
+ * Why „Prozess ohne Verbindung“ is missing while the head's candidates are
+ * (owner decision 36, blind reviews 14 and 15): every process would look
+ * unconnected without them, so the server holds those questions back. The
+ * tab „Offene Fragen“ says it as an alert, the model view's „Fragen“ below
+ * its heading.
+ */
+export const CANDIDATES_MISSING: Readonly<
+  Record<CandidatesUnavailable, { title: string; text: string }>
+> = {
+  'server-busy': {
+    title: 'Mögliche Verbindungen fehlen gerade',
+    text:
+      'Der Server war zu beschäftigt, um mögliche Verbindungen zwischen den Modellen zu berechnen. ' +
+      'Fragen nach Prozessen ohne Verbindung fehlen deshalb, und Notizen und Aktionen nimmt der ' +
+      'Server so lange nicht an. Lade die Seite in ein paar Sekunden neu.',
+  },
+  'too-complex': {
+    title: 'Keine möglichen Verbindungen für diese Landschaft',
+    text:
+      'Mögliche Verbindungen zwischen den Modellen sind für diese Landschaft zu aufwendig zu ' +
+      'berechnen. Fragen nach Prozessen ohne Verbindung fehlen deshalb.',
+  },
+};
 
 /** An open question's kind, presented. `informational` items ask nothing themselves. */
 export interface KindPresentation extends Presentation {

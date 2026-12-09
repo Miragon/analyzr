@@ -27,7 +27,7 @@ import { Spinner } from '@/components/ui/spinner';
 import type { CanvasHighlight } from '@/lib/bpmn-elements';
 import { useCanvasSheet } from '@/lib/canvas-sheet';
 import { collapsedSubprocess } from '@/lib/collapsed-subprocess';
-import { RELATION_TYPES, formatConfidence } from '@/lib/labels';
+import { FINDING_KINDS, RELATION_TYPES, formatConfidence } from '@/lib/labels';
 import { derivedChip, importLossOf } from '@/lib/provenance';
 import {
   contentQuery,
@@ -312,7 +312,7 @@ function DerivedChip({ source }: { source: Model['source'] }) {
  */
 function ImportLoss({ project, modelKey }: { project: string; modelKey: string }) {
   const questions = useQuery(modelOpenQuestionsQuery(project, modelKey));
-  const loss = importLossOf(questions.data ?? [], modelKey);
+  const loss = importLossOf(questions.data?.items ?? [], modelKey);
   if (!loss) return null;
   return (
     <p className="text-xs text-foreground" data-testid="model-import-loss">
@@ -328,6 +328,25 @@ function ImportLoss({ project, modelKey }: { project: string; modelKey: string }
       >
         Details
       </button>
+    </p>
+  );
+}
+
+/**
+ * The model's findings lack „Zu viele Paare für eine Analyse“ (blind review
+ * 15): the server was too busy to compute `claim-bound`, so its canvas marks
+ * may be missing, as „Befunde“ says for the project.
+ */
+function ClaimBoundMissing() {
+  return (
+    <p className="text-xs text-foreground" data-testid="model-claim-bound-missing">
+      <span
+        aria-hidden
+        className="mr-1.5 inline-block size-1.5 rounded-full bg-warning align-middle"
+      />
+      Ein Befund fehlt gerade: Der Server war zu beschäftigt, um zu berechnen, ob eine Analyse nicht
+      alle möglichen Paare dieses Modells nennt („{FINDING_KINDS['claim-bound'].label}“). Lade die
+      Seite in ein paar Sekunden neu.
     </p>
   );
 }
@@ -413,7 +432,7 @@ function ModelView() {
   const findingElements = useMemo(
     () =>
       new Set(
-        (modelFindings.data ?? []).flatMap((f) =>
+        (modelFindings.data?.items ?? []).flatMap((f) =>
           f.refs
             .filter((ref) => splitRef(ref).modelKey === modelKey)
             .map((ref) => splitRef(ref).elementId),
@@ -468,7 +487,9 @@ function ModelView() {
   const loadError = models.error ?? landscape.error ?? modelFindings.error ?? content.error;
   const covered = useMemo(
     () =>
-      search.element ? coveredFields(questions.data ?? [], search.element) : new Set<string>(),
+      search.element
+        ? coveredFields(questions.data?.items ?? [], search.element)
+        : new Set<string>(),
     [questions.data, search.element],
   );
 
@@ -570,7 +591,16 @@ function ModelView() {
             </Suspense>
           ) : null
         }
-        below={model ? <ImportLoss project={project} modelKey={modelKey} /> : null}
+        below={
+          model ? (
+            <>
+              <ImportLoss project={project} modelKey={modelKey} />
+              {modelFindings.data?.claimBoundUnavailable === undefined ? null : (
+                <ClaimBoundMissing />
+              )}
+            </>
+          ) : null
+        }
         testId="model-header"
       />
 

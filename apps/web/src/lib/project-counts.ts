@@ -1,4 +1,5 @@
 import type {
+  CandidatesUnavailable,
   Model,
   PlacementSummary,
   ProjectSummary,
@@ -48,6 +49,12 @@ export interface ProjectWork {
   openPlacements: number | undefined;
   /** Badge „Offene Fragen“ (`totals.ask` of the open questions); `undefined` while loading. */
   ask: number | undefined;
+  /**
+   * Why the badge „Offene Fragen“ may count too few, if it may: the head's
+   * candidates are missing, so „Prozess ohne Verbindung“ is held back
+   * ({@link askIncompleteText}; blind review 15).
+   */
+  askIncomplete: string | undefined;
   /** The agents' open questions (`totals.agent`; no badge, the export's option); `undefined` while loading. */
   agent: number | undefined;
   /**
@@ -102,6 +109,18 @@ export function openPlacementsByModel(
   return out;
 }
 
+/**
+ * What the badge „Offene Fragen“ lacks while the head's candidates are
+ * missing (owner decision 36, blind reviews 14 and 15): the server holds
+ * „Prozess ohne Verbindung“ back, since every process would look
+ * unconnected; the badge shows its count with „+“ and this as its hint.
+ */
+export function askIncompleteText(reason: CandidatesUnavailable): string {
+  return reason === 'too-complex'
+    ? 'Fragen nach Prozessen ohne Verbindung fehlen: Mögliche Verbindungen zwischen den Modellen sind für diese Landschaft zu aufwendig zu berechnen.'
+    : 'Fragen nach Prozessen ohne Verbindung fehlen gerade: Der Server war zu beschäftigt, um mögliche Verbindungen zwischen den Modellen zu berechnen. Lade die Seite in ein paar Sekunden neu.';
+}
+
 /** The counts from what the shell loads anyway (pure; {@link useProjectCounts} feeds it). */
 export function projectWork({ relations, chain, summary, settled }: WorkInput): ProjectWork {
   const byModel = openPlacementsByModel(chain);
@@ -116,6 +135,10 @@ export function projectWork({ relations, chain, summary, settled }: WorkInput): 
           ? 0
           : chain.placements.filter(isOpenPlacement).length,
     ask: summary?.totals.ask,
+    askIncomplete:
+      summary?.candidatesUnavailable === undefined
+        ? undefined
+        : askIncompleteText(summary.candidatesUnavailable),
     agent: summary?.totals.agent,
     ready,
     openPoints: (model) => {

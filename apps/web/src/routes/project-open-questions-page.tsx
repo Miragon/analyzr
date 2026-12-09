@@ -1,4 +1,3 @@
-import type { CandidatesUnavailable } from '@analyzr/client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
@@ -44,6 +43,7 @@ import {
 } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
+  CANDIDATES_MISSING,
   OPEN_QUESTION_SOURCES,
   activeFilterCount,
   agentQuestionCount,
@@ -98,27 +98,6 @@ function HowItWorks({ canReview }: { canReview: boolean }) {
     </details>
   );
 }
-
-/**
- * Why the tab lacks „Prozess ohne Verbindung“ while the head's candidates are
- * missing (owner decision 36, blind review 14): every process would look
- * unconnected without them, so the server holds those questions back.
- */
-const CANDIDATES_MISSING: Record<CandidatesUnavailable, { title: string; text: string }> = {
-  'server-busy': {
-    title: 'Mögliche Verbindungen fehlen gerade',
-    text:
-      'Der Server war zu beschäftigt, um mögliche Verbindungen zwischen den Modellen zu berechnen. ' +
-      'Fragen nach Prozessen ohne Verbindung fehlen deshalb, und Notizen und Aktionen nimmt der ' +
-      'Server so lange nicht an. Lade die Seite in ein paar Sekunden neu.',
-  },
-  'too-complex': {
-    title: 'Keine möglichen Verbindungen für diese Landschaft',
-    text:
-      'Mögliche Verbindungen zwischen den Modellen sind für diese Landschaft zu aufwendig zu ' +
-      'berechnen. Fragen nach Prozessen ohne Verbindung fehlen deshalb.',
-  },
-};
 
 /**
  * The tab „Offene Fragen“ (M6 §4.4; UX2b, UX-SIMPLIFICATION.md §2.4 and

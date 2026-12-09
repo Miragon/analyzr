@@ -7,6 +7,9 @@
  * finding, not as a mere selection; an element of the model whose id only
  * another model's end has stays a selection. A failing request for them is
  * a load error, not a view without findings (targeted check of 2026-12-09).
+ * Where the server was too busy for the findings „Zu viele Paare für eine
+ * Analyse“ or for the candidates („Prozess ohne Verbindung“ held back), the
+ * view says so (blind review 15).
  */
 import type { Finding, Landscape, Model, Project } from '@analyzr/client';
 import { QueryClient } from '@tanstack/react-query';
@@ -72,7 +75,8 @@ function setup({
     json({
       items: new URLSearchParams(c.search).get('modelKey') === 'z/victim' ? [ownFirst] : [listed],
     }),
-}: { findings?: (c: Call) => Response } = {}) {
+  questions = () => json({ items: [], nextCursor: null, totals: {}, askByModel: {} }),
+}: { findings?: (c: Call) => Response; questions?: (c: Call) => Response } = {}) {
   const landscape: Landscape = {
     projectId: 'prj_01DEMO',
     seq: 3,
@@ -81,8 +85,7 @@ function setup({
     findings: [listed],
   };
   const calls = stubApi({
-    'GET /api/v1/projects/demo/open-questions': () =>
-      json({ items: [], nextCursor: null, totals: {}, askByModel: {} }),
+    'GET /api/v1/projects/demo/open-questions': questions,
     'GET /api/v1/projects/demo/findings': findings,
   });
   const queryClient = new QueryClient({
@@ -155,5 +158,40 @@ describe('the model view marks its own ends of a capped finding', () => {
       { timeout: 10_000 },
     );
     expect(title.closest('[role="alert"]')?.textContent).toContain('kaputt');
+  }, 30_000);
+
+  it('says when the server was too busy for the model’s „Zu viele Paare für eine Analyse“', async () => {
+    setup({ findings: () => json({ items: [ownFirst], claimBoundUnavailable: 'server-busy' }) });
+    const missing = await screen.findByTestId('model-claim-bound-missing', {}, { timeout: 10_000 });
+    expect(missing.textContent).toContain('Ein Befund fehlt gerade');
+    expect(missing.textContent).toContain('„Zu viele Paare für eine Analyse“');
+    // The findings it has are marked all the same.
+    const canvas = await screen.findByTestId('canvas');
+    await waitFor(() => expect(canvas.dataset['highlights']).toBe('Befund:V'));
+  }, 30_000);
+
+  it('says nothing missing where the findings and the candidates are there', async () => {
+    setup();
+    const canvas = await screen.findByTestId('canvas', {}, { timeout: 10_000 });
+    await waitFor(() => expect(canvas.dataset['highlights']).toBe('Befund:V'));
+    await screen.findByTestId('model-open-questions', {}, { timeout: 10_000 });
+    expect(screen.queryByTestId('model-claim-bound-missing')).toBeNull();
+    expect(screen.queryByTestId('model-candidates-missing')).toBeNull();
+  }, 30_000);
+
+  it('says in „Fragen“ when „Prozess ohne Verbindung“ is held back for missing candidates', async () => {
+    setup({
+      questions: () =>
+        json({
+          items: [],
+          nextCursor: null,
+          totals: {},
+          askByModel: {},
+          candidatesUnavailable: 'server-busy',
+        }),
+    });
+    const missing = await screen.findByTestId('model-candidates-missing', {}, { timeout: 10_000 });
+    expect(missing.textContent).toContain('Mögliche Verbindungen fehlen gerade');
+    expect(missing.textContent).toContain('Fragen nach Prozessen ohne Verbindung fehlen deshalb');
   }, 30_000);
 });

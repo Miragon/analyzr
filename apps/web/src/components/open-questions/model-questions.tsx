@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/api';
-import { infoGroup, questionsOfModel } from '@/lib/open-questions';
+import { CANDIDATES_MISSING, infoGroup, questionsOfModel } from '@/lib/open-questions';
 import { useProjectPermissions } from '@/lib/permissions';
 import { modelOpenQuestionsQuery } from '@/lib/queries';
 import type { RefResolver } from '@/lib/refs';
@@ -26,7 +26,9 @@ export { default as SubprocessLink } from './subprocess-link';
  * filtered by the model; below them one link to the agents' questions about
  * its proposals (until UX3 shows each on its relation card) and the closed
  * „Zur Information“ with the agent's summary (decision 24.8: read-only in the
- * model view too). Loaded lazily with the model view's panel, so the entry
+ * model view too). While the head's candidates are missing, it says that
+ * „Prozess ohne Verbindung“ is missing, as the tab does (blind review 15).
+ * Loaded lazily with the model view's panel, so the entry
  * chunk carries none of it; the model view takes `SubprocessLink` from this
  * module too, so both share one lazy chunk.
  */
@@ -47,7 +49,7 @@ export default function ModelQuestions({
 }) {
   const query = useQuery(modelOpenQuestionsQuery(project, modelKey));
   const own = useMemo(
-    () => questionsOfModel(query.data ?? [], modelKey).filter((q) => q.state === 'open'),
+    () => questionsOfModel(query.data?.items ?? [], modelKey).filter((q) => q.state === 'open'),
     [query.data, modelKey],
   );
   const items = useMemo(() => {
@@ -57,6 +59,7 @@ export default function ModelQuestions({
     return ask.filter((q) => q.subject.id === ref || q.refs.includes(ref));
   }, [own, element, modelKey]);
   const shown = query.data ? items.length : undefined;
+  const missing = query.data?.candidatesUnavailable;
   useEffect(() => {
     if (shown !== undefined) onCount?.(shown);
   }, [shown, onCount]);
@@ -100,6 +103,15 @@ export default function ModelQuestions({
           </Link>
         ) : null}
       </div>
+      {missing === undefined ? null : (
+        <p
+          className="px-2 pb-1.5 text-xs text-muted-foreground"
+          data-testid="model-candidates-missing"
+        >
+          <span className="font-medium text-foreground">{CANDIDATES_MISSING[missing].title}.</span>{' '}
+          {CANDIDATES_MISSING[missing].text}
+        </p>
+      )}
       {query.isPending ? (
         <Skeleton className="mx-2 h-16" />
       ) : query.isError ? (
