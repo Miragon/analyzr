@@ -490,11 +490,22 @@ describe('parse pool', { timeout: 60_000 }, () => {
  * the handing over, and it knew no abort.
  */
 describe('parse pool: the bounds of owner decision 39', { timeout: 60_000 }, () => {
-  /** A pool whose one worker has started (`run` of a task of no cost). */
+  /**
+   * A pool whose one worker has started (`run` of a task of no cost). On a
+   * loaded machine starting a worker can outlast a test's small wall limit
+   * (DEVELOPMENT.md, "Timing assertions survive a loaded machine"): the
+   * warm-up then asks again, and a worker still starting is kept for it.
+   */
   async function warm(options: Partial<ParsePoolOptions> = {}): Promise<ParsePool> {
     const p = pool({ size: 1, ...options });
-    ran(await p.run(task('warm')));
-    return p;
+    for (let tries = 1; ; tries++) {
+      try {
+        ran(await p.run(task('warm')));
+        return p;
+      } catch (err) {
+        if (!(err instanceof ParseLimitExceeded) || err.limit !== 'wall' || tries === 5) throw err;
+      }
+    }
   }
 
   /** A budget whose request's client goes away on `abort()`. */
