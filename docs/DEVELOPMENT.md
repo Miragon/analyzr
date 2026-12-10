@@ -11434,7 +11434,8 @@ again in a few seconds.
 
 ### Owner writes over many items, decision 38's second choice (2026-12-09)
 
-Branch `dominikhorn93/batch-owner-paths` from `main` (`ed501b2`, PR #44). Owner decision 38's
+Branch `dominikhorn93/batch-owner-paths` from `main` (`ed501b2`, PR #44), merged on 2026-12-09 as
+PR [#45](https://github.com/Miragon/analyzr/pull/45) (`94b2d1f`). Owner decision 38's
 second choice („Später eigener PR“, [HANDOFF.md](HANDOFF.md) §4 decision 38 and §7): the owner's
 writes whose size no request bounds wrote one row at a time, an event, an assertion and an UPDATE
 (and maybe an `endpoint_changed`) per item: the auto-accept rules' apply (one
@@ -11587,7 +11588,10 @@ decision 39 and §7): the fourth review of decision 34 found that an amendment, 
 PUT's derivation parse inside the request's database transaction and under the project lock, that
 a request waiting for a worker holds its database connection (a dry run too), and that nothing
 bounds what one caller asks of the parse pool. Every number and design choice below is the
-implementing agent's (HANDOFF §4 decision 39 lists them for the owner to overrule).
+implementing agent's (HANDOFF §4 decision 39 lists them for the owner to overrule), but for the
+owner's two answers to blind review 17 of 2026-12-10, „Nur echtes Parsen zählen“ (shared parses,
+a read route's slot only for a parse of its own) and „Limit nach Kapazität“ (the limit after the
+parse pool), and what follows from them ("Blind review 17" below).
 
 - **BPMN outside transactions** (`apps/server/src/parse/outside.ts`, the store's `read` and
   `write`, the middleware `requestParses`). `parsesOutsideTransactions` wraps the analysis port's
@@ -11611,26 +11615,61 @@ implementing agent's (HANDOFF §4 decision 39 lists them for the owner to overru
     a model from other amendments than the request derived that model from before (an import's
     derivation before its write, then a write in between). At the first change the transaction
     parses once more; at a second change in the same request it answers 409 `conflict` („the
-    model changed twice while its BPMN was read“) and writes nothing. A transaction runs at most
-    12 times, a safety net: it asks for at most three parses per model it derives (the uploaded
-    bytes' facts, the amendable document, the amended bytes).
+    model changed twice while its BPMN was read“) and writes nothing. One change is counted once:
+    a model that a later run of the same transaction derives again from other inputs counts only
+    where that run differs from the run before it (one replacement of the uploaded bytes during a
+    withdrawal was counted twice, at the new bytes' reading and at their derivation, and answered
+    409: blind review 17). A transaction runs at most 12 times (`MAX_ATTEMPTS`), a safety net: it
+    asks for at most three parses per model it derives (the uploaded bytes' facts, the amendable
+    document, the amended bytes).
+  - *Reads read again* (blind review 17). A read (a transaction of the store's `read`: the
+    amendable fields, the change list and every dry run) writes nothing it could have read stale,
+    so it never counts changes: it reads again until it has what it asked for, and only where what
+    it read changed at each of its 12 runs does it answer **503 `server-busy`** (`reason:
+    model-changing`, `Retry-After: 5`), which its contract declares; before, a read answered the
+    write's 409, which the read routes do not declare.
   - *Guarantees kept.* Every write still is one transaction, so an import stays all or nothing,
     and events and versions are written as before; a run that ended for a parse is rolled back
     and writes nothing; dry runs answer as before. The server's whole suite passes unchanged
     besides the messages of the wall-clock limit, and the eval reports are byte for byte the same.
+- **Shared parses** (`apps/server/src/parse/shared.ts`, `SharedParses`; the owner's „Nur echtes
+  Parsen zählen“ of 2026-12-10). Every parse of a request goes through one `SharedParses` per
+  server, found by the version check's key (the operation, the model key, the sha256 of the
+  bytes and of the amendments, and the facts version): requests that need the same parse at the
+  same time wait for one *flight*, and a parse that answered is *kept* for the requests after
+  them, the newest used first, at most **64 parses of 8 MiB of input** in all
+  (`SHARED_PARSE_LIMITS`; a parse of more input is not kept; a restart forgets them). Each
+  request gets its own copy (`structuredClone`), so none changes what another reads. A flight
+  runs on its starter's parse budget and is ended (its client gone) only once no request waits
+  for it any more. What is the starter's own is neither kept nor handed on (`parseShares`: its
+  budget spent, `budget-exhausted`, or the deadline of a busy server, `server-busy`), nor is a
+  flight that failed (a full queue, a client gone, a bug): whoever waited reads it itself. A
+  document's own refusal (the library's, `too-complex`) is kept like an answer. Twenty field
+  loads of one model are one parse; in the unchanging public demo only a model's first view
+  parses. `AnalyzrApp.sharedParses` exposes the counts for tests and measurements.
 - **Limit per caller** (`http/caller-limit.ts`, `CallerLimiter`). A principal may have
   `MAX_CALLER_REQUESTS` = **3** requests in flight on the routes that read BPMN, write models or
   save value chains (`CALLER_LIMITED_ROUTES`: the model PUT and import with their dry runs, a
   model's deletion, an element's amendable fields, an amendment, a withdrawal and the withdrawal of
   all of a model's amendments with their dry runs, the change list, and a value chain's creation,
   save and deletion with their dry runs); each declares 429 in the contracts, and a unit test
-  holds the list and the contracts together. One more answers **429 `too-many-requests`**
-  (`reason: caller-limit`, `limit: 3`) with **`Retry-After: 2`** before its body is read (the
-  middleware sits before the routes' body limits). The owner is one principal on the web and the
-  CLI alike, the read-only demo's visitors are one, every agent token is one. A request holds its
-  slot until its answer is built, its waits for a worker and for candidate passes included, so one
-  caller holds at most three of the four workers and waits for at most three candidate passes at
-  once. Counted in memory, per process (the server is one process). The reads that wait for a
+  holds the list and the contracts together. Where the parse pool has fewer workers and queue
+  places, a caller may have one fewer than they are together, at least 1 (`callerLimitFor`,
+  `max(1, min(3, workers + queued − 1))`: **2 with one worker** and its queue of two; the owner's
+  „Limit nach Kapazität“ of 2026-12-10), so one caller never fills a small server's worker and
+  queue (before, its three requests did, and every other caller got 503). A write or a dry run
+  takes its slot at its start; one more answers **429 `too-many-requests`** (`reason:
+  caller-limit`, `limit`) with **`Retry-After: 2`** before its body is read (the middleware sits
+  before the routes' body limits). A read route (the amendable fields, the change list) takes one
+  only when it starts a parse of its own (`admitParses`; the owner's „Nur echtes Parsen
+  zählen“): one that waits for another request's flight or finds the parse kept takes none, and
+  one refused there answers the same 429. It holds its slot until it is answered and every parse
+  it started has ended: a flight whose starter's client went away goes on while another request
+  waits for it, and keeps the slot (else a caller could run flights past its limit by leaving).
+  The owner is one principal on the web and the CLI alike, the read-only demo's visitors are one,
+  every agent token is one. A request holds its slot until its answer is built, its waits for a
+  worker and for candidate passes included, so one caller holds at most three of the four workers
+  and waits for at most three candidate passes at once. Counted in memory, per process (the server is one process). The reads that wait for a
   head's candidate pass (the open questions, the summary, a claim) are not limited: they parse no
   BPMN, and their wait is bounded by `CANDIDATE_WAIT_MS` and the candidate queue (decision 36).
 - **Bounded parse queue** (`ParseQueueFull`). At most `PARSE_LIMITS.queuedPerWorker` = **2** tasks
@@ -11644,15 +11683,18 @@ implementing agent's (HANDOFF §4 decision 39 lists them for the owner to overru
 - **Abort on disconnect.** `@hono/node-server` aborts the request's signal when the client closes
   the connection before the answer is sent; the parse budget carries it. A waiting task leaves the
   queue at once and starts no worker (`ParseAborted`, nothing charged); a request whose client is
-  gone before it asks starts nothing. A running task is ended once it has run `ABORT_GRACE_MS` =
-  **1 s** and charged as at a limit; an answer that comes sooner is dropped and the worker kept
+  gone before it asks starts nothing. A running task is ended `ABORT_GRACE_MS` = **1 s** after
+  its hand-over to the worker (at once where it has run that long already), and charged as at a
+  limit; an answer that comes sooner is dropped and the worker kept
   (most tasks take less than a second, and ending a worker costs the next task a new worker's
   start, about 0.5 s). A wait for a candidate pass ends the same way, and the pass goes on for the
   next read. Such a request is answered 503 `server-busy`, which nobody reads.
 - **Multipart counted while streaming** (`http/multipart.ts`, `readMultipart`, `PartCounter`). An
   import's body is read chunk by chunk; its bytes and its parts are counted as they arrive, and
-  past 50 files, a second `manifest`, `MAX_IMPORT_PARTS` = 64 parts or 26 MiB (25 MiB of files and
-  1 MiB of framing; a larger `Content-Length` before reading) the request is refused at once (422
+  past 50 files, a second `manifest`, `MAX_IMPORT_PARTS` = 64 parts, a part whose header block
+  has more than 16 KiB (`MAX_PART_HEADER_BYTES`, „the header of a part may have at most 16384
+  bytes“; the contract names it since blind review 17) or 26 MiB (25 MiB of files and 1 MiB of
+  framing; a larger `Content-Length` before reading) the request is refused at once (422
   `validation-failed`, 413 `payload-too-large`) and the reader is cancelled, so the rest is never
   read. Only then does undici parse the body as form data; its own parse stays the authority on
   the parts.
@@ -11662,10 +11704,22 @@ implementing agent's (HANDOFF §4 decision 39 lists them for the owner to overru
   means the server is full, which a human or the agent decides about. Both add one German
   sentence to the error that nothing was changed and when to send it again, from `Retry-After`
   (`retryAfterNotice`, `@analyzr/contracts/retry-after`, a module without imports that
-  `analyzr-read.mjs` bundles alone); integrate plugin 0.1.11. The web says the 429 and the new 503
-  with „du“ wherever such a request is refused (the upload's preview and import, the amend form,
-  a value chain save, the withdrawal offer), and cancels an amendment dry run whose values changed
-  meanwhile, so the server stops reading for it and the slot is free. The procedures are
+  `analyzr-read.mjs` bundles alone); integrate plugin 0.1.11. An import of several batches whose
+  later batch is refused (a 429, a 503 or any other error) did say „geändert wurde nichts“,
+  though the batches before it were imported: the CLI now lists what was imported (the usual
+  list, or `incomplete` with the refused batch and the files not imported in `--json`), says in
+  German which batches were imported and which not, from which file on, and to send the same
+  import again after `Retry-After` (the imported files come back `unchanged`), and exits 1
+  (`IncompleteImportError`, blind review 17; the plugin's bundled CLI follows, 0.1.11 unreleased).
+  The web says the 429 and the new 503 with „du“ wherever such a request is refused (the upload's
+  preview and import, the amend form, a value chain save, the withdrawal offer), and cancels an
+  amendment dry run whose values changed meanwhile, so the server stops reading for it and the
+  slot is free. Its 429 says that this page's requests count too („die dieser Seite zählen mit“),
+  no longer that another tab or the CLI holds them, and the 503 `model-changing` has a sentence
+  of its own. The amend form loads its fields at most **two at a time** per page
+  (`FIELD_LOADS_AT_ONCE`, per query client; „Namen eintragen …“ has up to 20): the shared parse
+  makes the limit hold without it, but one form then takes neither 20 of the server's 10 database
+  connections nor 20 requests' work at once, at about the same wall time (measured below). The procedures are
   unchanged: the pipeline's routes (claims, submissions, the MCP tools) are not limited, and the
   integrate skill's imports go through the bundled CLI.
 
@@ -11727,8 +11781,121 @@ its transaction, and BPMN parsed inside transactions again.
 answer can still send writes one after the other (decision 35's toggling writer, CONCEPT §2), and a
 pass whose waiters gave up stays in the candidate queue, so a reader who sends dry runs of costly
 landscapes again and again can still fill that queue over time; a rate limit would bound both. The
-limit is per process and in memory. A running parse whose client went away runs up to 1 s more. A
-transaction that needs a parse runs once more per parse it needs, reading again what it read before;
-the cost of those extra reads was not measured apart (the measurements above include it). The main thread's cost after a
-parse (`factsHash`, inserting the facts, the recompute of a large model) stays unbounded (HANDOFF
-§7 "Bounds on parsing BPMN", item 3, later).
+limit is per process and in memory. A running parse whose client went away runs up to 1 s after
+its hand-over to the worker. A request whose client went away while it waited for a candidate pass
+frees its slot while the pass goes on (the pass stays in the bounded candidate queue, decision 36),
+so a caller who leaves such waits can have more passes queued than its limit (blind review 17,
+kept open). The demo's visitors are one principal: their views of a model version share one parse,
+but three first views of three other models at once (the parses of their own) still refuse a
+fourth visitor's first view of yet another model with 429 until one of them is read (in the
+unchanging demo each model version is read once while it stays kept). A transaction that needs a
+parse runs once more per parse it needs, reading again what it read before; the cost of those
+extra reads was not measured apart (the measurements above include it). The kept parses hold up to
+8 MiB of input's answers in memory (a small multiple of it). The main thread's cost after a parse
+(`factsHash`, inserting the facts, the recompute of a large model) stays unbounded (HANDOFF §7
+"Bounds on parsing BPMN", item 3, later).
+
+**Blind review 17** (2026-12-10, of `bc09a33`). An independent review probed the branch (P1 to P9,
+the multipart counter, the web's amend form, the CLI's batches) and ran 12 mutants of its own. It
+found: (1) the amend form „Namen eintragen …“ loads all its fields at once (up to 20) and the
+fourth of one caller answered 429 (with the real parser, 15 of 30 loads over five rounds of six
+fields); (2) the demo's visitors are one principal, so one visitor's three element views made every
+other visitor's view and change list answer 429; (3) with one parse worker (two cores or fewer),
+one caller's three requests filled the worker and the whole queue, and every other caller got 503;
+(4) an import of several batches whose later batch met a 429 or 503 said „geändert wurde nichts“
+though the batches before it were imported; (5) a read route answered 409 `conflict`, which its
+contract does not declare, where the model was amended twice while it read; (6) two mutants
+survived (the version check's `diverged` never true; the ingest's memo keeping a failure); and
+(7) three doc points (HANDOFF (h)'s „ended after 1 s“ is 1 s from the hand-over to the worker,
+the 16 KiB part header's 422 was not in the contract, and PR #45 was called not merged). The
+owner answered on 2026-12-10: **„Nur echtes Parsen zählen“** for (1) and (2) (the read routes
+that parse take a slot only when they parse; identical parses of one model version are shared as
+one flight and kept in a bounded cache, which take no slot; writes and dry runs keep 3 per caller,
+taken before the body is read) and **„Limit nach Kapazität“** for (3) (a caller may hold
+`max(1, min(3, workers + queued − 1))` parse-heavy requests, 2 with one worker). Fixed: (1) and
+(2) by the shared parses and the slot on a parse of its own, the web's two field loads at a time
+and a 429 text that no longer blames „einem anderen Tab oder mit der CLI“; (3) by `callerLimitFor`;
+(4) by the CLI's partial import message; (5) by reads that read again (503 `model-changing` past 12
+readings, declared); and, found while fixing, a write counted one replacement of the uploaded
+bytes twice (at its reading and at its derivation) and answered 409 at the first change; (6) by
+tests that pin them; (7) in the docs. Kept open: a client that leaves while waiting for a candidate
+pass frees its slot while the pass goes on ("Still open" above).
+
+| measured (fix round against `bc09a33`, same harness, owner session, a model of 1,500 tasks and 20 unnamed end events, a real parse pool of 4 workers, one parse about 0.35 s) | `bc09a33` | fix round |
+|---|---|---|
+| 20 field loads of one model at once (what the form did), first time | 3 × 200, 17 × 429; 3 parses, 3 slots; 1,059 ms | 20 × 200; 1 parse, 1 slot; 1,290 ms |
+| the same again, the model unchanged | 3 × 200, 17 × 429; 3 parses, 3 slots; 309 ms | 20 × 200; no parse, no slot; 1,076 ms (the requests' own work) |
+| 20 field loads two at a time (what the form does now), a new model version | 20 × 200; 20 parses, 20 slots (2 at once); 2,467 ms | 20 × 200; 1 parse, 1 slot; 1,345 ms |
+| demo: visitor A views three elements, at once visitor B one element and the change list | A 200 (about 390 ms); B's view and change list 429 after 10 ms; 3 parses, 3 slots | all 200 (A and B's view after 381 to 384 ms, B's change list after 99 ms); 1 parse, 1 slot |
+
+The probes again on the fix round (the review's files, adapted only where one gate now holds a
+shared read): P1 30 × 200 over five rounds of six parallel loads (15 × 429 before); P2 the owner
+key and the owner session still share one slot, an agent token has its own; P3 every slot freed
+after 404, 415, 422, 500 and an abort (the aborted request now answers 503 `client-gone` as its
+wait ends at once); P4 the 429 and the 51st file's 422 reach a real socket, a queued request whose
+socket closed leaves the queue within 6 ms and writes nothing, a running one ends 1,002 ms after
+its hand-over; P5 the amendment while other models are written answers 201 (its uploaded bytes'
+reading now kept from the amendment before); P6 visitor B's view waits for visitor A's shared read
+and answers 200, so does B's change list (429 before); P7 the amendment that reads the held head
+waits for the shared read, and the read answers 200 (409 before; a read that finds the model
+changed reads again, pinned with withdrawals in `request-limits.test.ts`); P8 with one worker the
+caller's second or third request answers 429 and the owner's PUT 201 (503 before); P9 the import
+answers 200 with `revised`; the multipart probe answers exactly as before; the web's amend form
+loads its four fields with at most 2 in flight (the fourth failed before); the CLI says „Der Import
+ist nur zum Teil durchgelaufen: Importiert ist Stapel 1 von 2 …“ and lists the 50 files imported
+(„geändert wurde nichts“ before).
+
+Tests of the fix round, each failing on `bc09a33` (run there from the fix round's test files)
+unless said: `test/integration/request-limits.test.ts` "only real parses count" (20 fields at once
+with one parse and no 429; a read route's slot only for a parse of its own, once for a view that
+reads two documents; the slot of a view whose client left kept while its parse goes on for
+another; another demo visitor served while one visitor's views are read; with one worker and a
+queue of two a caller's third request 429 and the owner served; an element read again while its
+amendments change three times answers 200, passing on `bc09a33` too, whose read did not count those
+changes; an import's file changed between its reading and its write answers 200 `revised`, passing
+on `bc09a33` too: it pins mutant M08) and in "BPMN read outside the transaction" (a withdrawal whose
+uploaded bytes were replaced once derives once more and answers 201, and 409 at a second
+replacement, which pins M02; a dry run reads again where the amendments change twice);
+`test/unit/outside-reads.test.ts` (a read reads again and answers 503 `model-changing` past its
+runs; one change counted once); `test/unit/shared-parses.test.ts` (one flight for twenty, its
+copies, admission only for a starter and its end, the bounds and the LRU, the starter's own
+outcomes, the waits and the flight's end, the whole input as key; a new module, so it fails on
+`bc09a33` at its import); `callerLimitFor` in `test/unit/request-limits.test.ts`; the contracts'
+descriptions and `retryAfterReason`/`retryAfterSeconds`; the web's amend form with 20 targets under
+the limit, two at a time, and its problem texts; the CLI's partial import over three batches (503,
+429, 500, `--json`, and the first batch refused). `amendments.test.ts` forgets the kept parses
+where its analysis double starts refusing or answering otherwise (`SharedParses.clear`, as a
+restart would), and counts one extraction where the withdrawal now finds the dry run's.
+
+**Mutants of the fix round**, each applied alone to the fix round, run against the unit tests, the
+limits' PostgreSQL tests, the CLI's or the web's tests, and reverted: 70 runs of 69 mutants, 68
+killed, one equivalent. The branch's own 28 above: 27 still apply (the 28th, the limiter's own
+`Retry-After`, has no code left), all killed. Two needed a second run: the queue letting one more
+wait first ended in a crash of V8 itself and is killed by two pool tests on its second run; BPMN
+parsed inside transactions again made the whole file of the limits' PostgreSQL tests hang past
+20 minutes, and its run against the lock test alone fails that test in 5 s. Never releasing a slot
+is killed by the limiter's unit test and by 11 of the PostgreSQL tests. The review's 12: 11
+killed, among them the two that survived the review: M02 (`diverged` never true) by both tests of
+`outside-reads.test.ts`, and M08 (a failed extraction's memo kept) by the import whose file changed
+between its reading and its write (P9, 200 `revised`). M09 (the limiter's release outside a
+`finally`) survives as the review said: Hono's `compose` catches a handler's error and answers it
+through `onError`, so `await next()` does not throw and the `finally` changes nothing; it stays, in
+case that changes. The 30 new ones, all killed:
+
+| new mutant | killed by |
+|---|---|
+| a read route's slot taken at its start again | 4 tests of "only real parses count" (20 fields, the slot only for a parse of its own, the slot of a view whose client left, the demo) |
+| `admit` never called; called for joiners too | 3 tests of `shared-parses.test.ts` each (admission only for a starter, its end, request-level admission) |
+| a slot per parse instead of per request | 5 PostgreSQL tests (the change list's heads, the withdrawals that read again, the dry run read again, …) |
+| the slot kept after the answer; freed at the answer while its parse goes on | the slot only for a parse of its own; the slot of a view whose client left |
+| no joining of a flight; nothing kept; a kept or a starter's answer not copied | one flight for twenty with its copies (with 2 more for no joining, 4 more for nothing kept) |
+| the starter's own refusals kept; joiners handed the starter's own refusal | the starter's own outcomes neither kept nor handed on |
+| a flight ended when its first waiter leaves; never ended | the waits and the flight's end |
+| the key without the amendments; without the facts version | the whole input as key |
+| the bound in bytes ignored; the newest evicted first | the bounds and the LRU |
+| the limit after the pool ignored, without its minus one, without its floor of 1 | `callerLimitFor` |
+| the limit not computed from the app's pool | with one worker and a queue of two a caller's third request 429 |
+| a read counting changes like a write; a change counted on every rederivation; a read's last answer 409 | `outside-reads.test.ts` |
+| the store's read passed as a write | the dry run read again, never 409 |
+| the CLI's partial import also for a first batch; not printed; naming a wrong rest | the CLI's German 429/503 and partial-import tests |
+| the web loading 20 fields at once | the amend form with 20 targets, two at a time |

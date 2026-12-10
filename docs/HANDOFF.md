@@ -1522,7 +1522,9 @@ and code are in English.
     PR“): applying and revoking the auto-accept rules, for placements and relations, and a token's
     revocation on the relation side still write one row at a time; batching them is a small pull
     request of its own after the candidate bounds (decision 36). Delivered on
-    `dominikhorn93/batch-owner-paths`, not merged (§7 "Owner writes over many items").
+    `dominikhorn93/batch-owner-paths` and merged on 2026-12-09 as PR
+    [#45 perf(server): the owner's writes over many items in multi-row statements (owner decision 38's second choice)](https://github.com/Miragon/analyzr/pull/45)
+    (`94b2d1f`, the owner's „Ja, wenn CI grün“; §7 "Owner writes over many items").
     Merged on 2026-12-09 as PR
     [#43 fix(server): a recompute's events in natural key order, whatever the store's order (owner decision 38)](https://github.com/Miragon/analyzr/pull/43).
 39. **Request limits** (2026-12-09; „PR Anfragegrenzen“, decided on 2026-12-08 as „PR
@@ -1560,13 +1562,19 @@ and code are in English.
     sha256): a change is a run whose earlier parses differ from the next run's, or an amendment
     derivation of a model from other amendments than the request used before; the first change
     reads again, the second in the same request, of any model, answers 409 `conflict` and writes
-    nothing; (c) the limit is **3 requests in flight per principal**, fixed rather than tied to the
-    pool's size (one caller keeps one of the four workers free for the others), the owner one
+    nothing (since blind review 17 one change counts once, and a read or a dry run never counts:
+    it reads again, past 12 readings 503 `server-busy`, reason `model-changing`); (c) the limit is
+    **3 requests in flight per principal**, fixed rather than tied to the pool's size (one caller
+    keeps one of the four workers free for the others; the owner's „Limit nach Kapazität“ of
+    2026-12-10 makes it one fewer than a smaller pool's workers and queue places, 2 with one
+    worker, below), the owner one
     principal on the web and the CLI together, the demo's visitors one, every agent token one,
     counted in memory per process; (d) its routes: the model PUT and import with their dry runs, a
     model's deletion, an element's amendable fields, an amendment, a withdrawal and the withdrawal
     of all of a model's amendments with their dry runs, the change list, and a value chain's
-    creation, save and deletion with their dry runs; candidate-pass waits are covered by these
+    creation, save and deletion with their dry runs (the amendable fields and the change list
+    count only while they parse themselves since the owner's „Nur echtes Parsen zählen“ of
+    2026-12-10, below); candidate-pass waits are covered by these
     requests holding their slot through their waits; the reads that wait for a head's pass (open
     questions, summary, claims) are not limited, since they parse no BPMN and their wait is
     bounded by decision 36's 30 s and queue; (e) `Retry-After` 2 s on a 429 (most such requests
@@ -1575,8 +1583,9 @@ and code are in English.
     start is never refused; (g) the deadline is the 60 s wall-clock limit, now counted from asking
     for a worker (its wait and a new worker's start count), a task still waiting at it refused
     422 `bpmn-invalid` with reason `server-busy` as the backstop was; (h) a request whose client
-    went away leaves the queue at once and starts nothing; a **running parse is ended after 1 s**
-    (its answer dropped if it comes sooner: most parses take less, and ending a worker costs the
+    went away leaves the queue at once and starts nothing; a **running parse is ended 1 s after
+    its hand-over to the worker** (at once where it has run that long already; its answer dropped
+    if it comes sooner: most parses take less, and ending a worker costs the
     next one a new start), its candidate-pass wait ends while the pass goes on; such a request is
     answered 503, which nobody reads; (i) an import is refused while streaming past 50 files, a
     second manifest, 64 parts or 26 MiB, without reading the rest, and undici's form-data parse
@@ -1588,6 +1597,33 @@ and code are in English.
     texts are unchanged: the pipeline's routes and the MCP tools are not limited, and the
     integrate skill imports through the bundled CLI; a later version of a procedure or of the
     integrate skill may name 429 and 503 (§7 "Request limits").
+    **Blind review 17** (2026-12-10, of `bc09a33`; DEVELOPMENT.md "Request limits", "Blind review
+    17") found that the amend form „Namen eintragen …“ loads up to 20 fields at once and the
+    fourth of one caller answered 429; that the demo's visitors, one principal, blocked each
+    other (one visitor's three element views, every other visitor's view 429); that with one
+    parse worker one caller's three requests filled the worker and the queue (every other caller
+    503); that the CLI said „geändert wurde nichts“ after an import whose later batch was refused;
+    that a read route answered an undeclared 409; two surviving mutants; and three doc points.
+    **The owner's answers of 2026-12-10:** **„Nur echtes Parsen zählen“**: the read routes that
+    parse (the amendable fields, the change list) take a caller's slot only when they actually
+    parse; identical parses of one model version (the exact input: bytes, amendments, facts
+    version) are shared as one flight and kept in a bounded cache, and joining a flight or reading
+    the cache takes no slot; writes and dry runs keep 3 per caller, taken before the body is read.
+    **„Limit nach Kapazität“**: a caller may hold at most `max(1, min(3, workers + queued − 1))`
+    parse-heavy requests, 2 with one worker. Done on the branch: the shared parses
+    (`parse/shared.ts`: 64 parses of 8 MiB of input kept, each request its own copy, the
+    starter's own refusals and failed flights not shared; a read route's starter keeps its slot
+    until its parse ends, also where its client left and another request waits), the limit after
+    the pool (`callerLimitFor`), reads and dry runs that read again (503 `model-changing` past 12
+    readings, declared), a write counting one change once (one replacement of the uploaded bytes
+    during a withdrawal answered 409), the web loading fields two at a time with a 429 text that
+    no longer blames „einem anderen Tab oder mit der CLI“, the CLI saying what a partial import
+    imported, what not and how to go on (integrate plugin 0.1.11, unreleased, rebuilt), the 16 KiB
+    part header's 422 in the contract, and tests pinning both mutants. Measured against `bc09a33`:
+    20 field loads of one model at once 3 × 200 and 17 × 429 with 3 parses before, 20 × 200 with
+    1 parse and 1 slot now; in the demo, a second visitor's view and change list 429 before, 200
+    now with one parse for both visitors. Kept open: a client that leaves while waiting for a
+    candidate pass frees its slot while the pass goes on.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -3700,7 +3736,8 @@ store's reads without `ORDER BY` whose order could reach events, seqs or answers
 Then the per-row write paths of decision 38's second choice (the auto-accept rules' apply and
 revocation for placements and relations, a token's revocation on the relation side), in a small
 pull request of their own after the candidate bounds (decision 36): batched on
-`dominikhorn93/batch-owner-paths` ("Owner writes over many items" below).
+`dominikhorn93/batch-owner-paths`, merged on 2026-12-09 as PR #45 ("Owner writes over many items"
+below).
 
 ### Bounded candidate scoring (owner decision 36, merged 2026-12-09 as PR #44)
 
@@ -3779,13 +3816,16 @@ caller wait for at most three passes at once, but a pass whose waiters gave up s
 reader who sends dry runs of costly landscapes again and again can still fill it ("Request limits"
 below).
 
-### Owner writes over many items (owner decision 38's second choice, on its branch)
+### Owner writes over many items (owner decision 38's second choice, merged 2026-12-09 as PR #45)
 
-On `dominikhorn93/batch-owner-paths`, not merged (from `main` at `ed501b2`, PR #44; §4 decision 38,
-the owner's „Später eigener PR“; DEVELOPMENT.md "Owner writes over many items, decision 38's
-second choice"). The auto-accept rules' apply and the revocation of their acceptances, for
-relations and placements, and a token revocation's withdrawals on the relation side wrote one row
-at a time, with no bound from the request; they are planned pure now (`planRelationAssertions`,
+From `dominikhorn93/batch-owner-paths` (from `main` at `ed501b2`, PR #44), merged on 2026-12-09 as
+PR
+[#45 perf(server): the owner's writes over many items in multi-row statements (owner decision 38's second choice)](https://github.com/Miragon/analyzr/pull/45)
+(`94b2d1f`, the owner's „Ja, wenn CI grün“; §4 decision 38, the owner's „Später eigener PR“;
+DEVELOPMENT.md "Owner writes over many items, decision 38's second choice"). The auto-accept
+rules' apply and the revocation of their acceptances, for relations and placements, and a token
+revocation's withdrawals on the relation side wrote one row at a time, with no bound from the
+request; they are planned pure now (`planRelationAssertions`,
 `planPlacementAssertions`, decision 35's pattern) and written with one `events.appendMany` and
 multi-row `insertMany` and `updateMany` in chunks of 1,000, with the same end state, events
 (payloads, versions, order) and answers. No limit, contract, migration or policy changed; the
@@ -3808,30 +3848,40 @@ assertions' events, subjects revoked twice) are killed by the tests added since,
 pipeline's at most one per item of a submission (200), the derived calls' one per call a write's
 recompute proposed, which no request bounds (after a trust review, every one a project-wide
 recompute proposes); within one call the assertion inserts grew slower chunk by chunk on freshly
-written tables, so counts far above 10,000 are untested. Next: the owner's review and merge.
+written tables, so counts far above 10,000 are untested.
 
 ### Request limits (owner decision 39, on its branch)
 
-On `dominikhorn93/request-limits`, not merged (from `main` at `94b2d1f`, PR #45; §4 decision 39;
+On `dominikhorn93/request-limits`, not merged (from `main` at `94b2d1f`, after PR #45; §4 decision 39;
 DEVELOPMENT.md "Request limits, owner decision 39"). BPMN is read outside transactions: a
 transaction that needs a parse ends, the parse runs outside it, and the transaction runs again,
 finding the parse by its exact input, once more where the model changed meanwhile and 409
-`conflict` at a second change; so a parse holds neither the project lock nor a connection. A
-principal may have 3 requests in flight on the routes that read BPMN, write models or save value
-chains (429 `too-many-requests`, `Retry-After: 2`); the parse pool lets 2 tasks per worker wait
-(503 `server-busy`, reason `parse-queue-full`, `Retry-After: 5`); a parse's 60 s count from asking
-for a worker; a request whose client went away leaves the queue and starts nothing, its running
-parse ends after 1 s; an import is refused while streaming past its parts. The contracts declare
-429, 503 and `Retry-After`; the client, the integrate plugin's bundle (0.1.11) and the web's German
-texts follow; the CLI and the plugin say a 429 or 503 in German with its `Retry-After` and retry
-nothing. Measured, the limits' tests and the mutants: DEVELOPMENT.md. Open: (1) a rate limit (the
-limit counts requests in flight, so a writer who waits for each answer can still toggle a model
-over decision 35's overall bound again and again, and a reader can refill the candidate queue with
-passes whose waits ended); (2) the limit is in memory, per process; (3) a later version of the
-procedures and of the integrate skill may name 429 and 503 (the procedure texts are unchanged and
-their routes not limited; procedure releases are immutable, so that is a new version); (4) the
-main thread's cost after a parse ("Bounds on parsing BPMN", item 3, later). Next: the owner's
-review and merge.
+`conflict` at a second change (a read or a dry run reads again instead, past 12 readings 503
+`server-busy`, reason `model-changing`); so a parse holds neither the project lock nor a
+connection. Identical parses are shared between requests and kept a while (64 parses, 8 MiB of
+input). A principal may have 3 requests in flight on the routes that read BPMN, write models or
+save value chains, one fewer than a smaller parse pool's workers and queue places (2 with one
+worker; 429 `too-many-requests`, `Retry-After: 2`); writes and dry runs count from their start, the
+amendable fields and the change list only while they parse themselves (the owner's answers to
+blind review 17 of 2026-12-10, „Nur echtes Parsen zählen“ and „Limit nach Kapazität“). The parse
+pool lets 2 tasks per worker wait (503 `server-busy`, reason `parse-queue-full`, `Retry-After: 5`);
+a parse's 60 s count from asking for a worker; a request whose client went away leaves the queue
+and starts nothing, its running parse ends 1 s after its hand-over to the worker; an import is
+refused while streaming past its parts. The contracts declare 429, 503 and `Retry-After`; the
+client, the integrate plugin's bundle (0.1.11) and the web's German texts follow; the CLI and the
+plugin say a 429 or 503 in German with its `Retry-After` and retry nothing, and the CLI says what
+an import stopped at a later batch imported and how to go on; the amend form loads its fields two
+at a time. Measured, the limits' tests, blind review 17 and the mutants: DEVELOPMENT.md. Open: (1)
+a rate limit (the limit counts requests in flight, so a writer who waits for each answer can still
+toggle a model over decision 35's overall bound again and again, and a reader can refill the
+candidate queue with passes whose waits ended); (2) the limit is in memory, per process; (3) a
+later version of the procedures and of the integrate skill may name 429 and 503 (the procedure
+texts are unchanged and their routes not limited; procedure releases are immutable, so that is a
+new version); (4) the main thread's cost after a parse ("Bounds on parsing BPMN", item 3, later);
+(5) a client that leaves while waiting for a candidate pass frees its slot while the pass goes on
+(blind review 17); (6) the demo's visitors share one principal: three first views of other models
+at once still refuse a fourth visitor's first view of yet another one until one is read. Next:
+the owner's review and merge.
 
 ### Paused milestone: process network map, M5 (owner decisions 22 and 24)
 
