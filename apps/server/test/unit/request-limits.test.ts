@@ -4,6 +4,8 @@
  * limit answer (with `Retry-After`), the limiter itself, and the multipart
  * counter that refuses an import past its parts before reading the rest.
  */
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { MAX_CALLER_REQUESTS, MAX_IMPORT_FILES, apiRoutes } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -192,15 +194,19 @@ describe('the multipart counter of an import', () => {
 describe('reading an import body', () => {
   const limits = { maxBytes: 10_000, maxFiles: 3, maxParts: 6, tooLarge: 'too large' };
 
-  /** A request whose body streams `chunks`, counting how many were pulled. */
+  /** A request whose body streams `chunks`, counting how many were pulled and whether it was cancelled. */
   function streamed(boundary: string, chunks: string[]) {
     let pulled = 0;
+    let cancelled = false;
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         const next = chunks[pulled];
         pulled++;
         if (next === undefined) controller.close();
         else controller.enqueue(new TextEncoder().encode(next));
+      },
+      cancel() {
+        cancelled = true;
       },
     });
     const request = new Request('http://x/import', {
@@ -209,7 +215,7 @@ describe('reading an import body', () => {
       headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
       duplex: 'half',
     });
-    return { request, pulled: () => pulled };
+    return { request, pulled: () => pulled, cancelled: () => cancelled };
   }
 
   it('parses a body within its limits as form data', async () => {
@@ -230,6 +236,42 @@ describe('reading an import body', () => {
     });
     // the 4th file's chunk was the last one read
     expect(pulled()).toBeLessThanOrEqual(5);
+  });
+
+  it('leaves a refused body to its owner: its lock released, never cancelled', async () => {
+    const parts = files(10).map((p) => multipart('q', [p]).replace(/--q--\r\n$/, ''));
+    const { request, cancelled } = streamed('q', [...parts, '--q--\r\n']);
+    await expect(readMultipart(request, limits)).rejects.toMatchObject({
+      code: 'validation-failed',
+    });
+    // the server's adapter discards the rest or closes after the answer; a cancel stops
+    // nothing there and raced a FormData body in Node 24.21 (the next test)
+    expect(cancelled()).toBe(false);
+    expect(request.body?.locked).toBe(false);
+  });
+
+  it('refuses a body undici made from a FormData without an unhandled rejection (CI of PR #46)', async () => {
+    // The integration tests send such bodies in process. Node 24.21's undici fills them from
+    // a loop of its own that a cancel does not stop: its next enqueue threw „ReadableStream
+    // is already closed“ as an unhandled rejection. (Node 24.23's undici pulls instead;
+    // there the cancel was harmless.)
+    const seen: unknown[] = [];
+    const onRejection = (reason: unknown) => seen.push(reason);
+    process.on('unhandledRejection', onRejection);
+    try {
+      const form = new FormData();
+      for (let i = 0; i < 10; i++) form.append('files', new File([`<m${i}/>`], `m${i}.bpmn`));
+      form.append('pad', new File([new Uint8Array(4 * 1024 * 1024)], 'pad.bin'));
+      const request = new Request('http://x/import', { method: 'POST', body: form });
+      await expect(readMultipart(request, limits)).rejects.toMatchObject({
+        message: 'at most 3 files per import',
+      });
+      // the loop has long filled the 4 MiB in
+      await sleep(250);
+      expect(seen).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
   });
 
   it('refuses past its bytes while reading, and from Content-Length before', async () => {

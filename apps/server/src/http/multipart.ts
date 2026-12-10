@@ -147,7 +147,8 @@ export class PartCounter {
 /**
  * Reads a `multipart/form-data` request as it arrives, counting its bytes
  * and parts ({@link PartCounter}); past a limit it stops reading (the rest
- * of the body is never buffered) and throws. Then parses the body read.
+ * of the body is never buffered), releases the body without cancelling it,
+ * and throws. Then parses the body read.
  *
  * @throws {DomainError} `payload-too-large` past `maxBytes` (from `Content-Length` before
  *   reading, or while reading), `validation-failed` past a part limit or for a body that is
@@ -178,8 +179,12 @@ export async function readMultipart(request: Request, limits: MultipartLimits): 
         chunks.push(value);
       }
     } catch (err) {
-      // the rest is not read
-      void reader.cancel().catch(() => undefined);
+      // The rest is not read, and the body is left to its owner, never cancelled: the
+      // server's adapter (@hono/node-server) discards or closes after the answer, and a
+      // cancel stops nothing there (its body stream has no cancel), while a body undici
+      // made from a FormData (an in-process request) went on to enqueue after a cancel in
+      // Node 24.21 and threw an unhandled rejection (CI of PR #46).
+      reader.releaseLock();
       throw err;
     }
   }
