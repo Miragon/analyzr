@@ -22,7 +22,8 @@ export const PROBLEM_TYPE_BASE = 'urn:analyzr:problem:';
  * (429, a caller already has as many parse-heavy requests in flight as it
  * may, {@link CALLER_LIMIT_REASON}) and `server-busy` with
  * {@link PARSE_QUEUE_FULL_REASON} (503, the server's queue of BPMN to read is
- * full); both with `Retry-After` and nothing done.
+ * full) or {@link MODEL_CHANGING_REASON} (503, a read found the model changed
+ * every time); both with `Retry-After` and nothing done.
  */
 export const ProblemCode = z
   .enum([
@@ -87,9 +88,19 @@ export const CALLER_LIMIT_REASON = 'caller-limit';
 export const PARSE_QUEUE_FULL_REASON = 'parse-queue-full';
 
 /**
+ * The `reason` of a 503 `server-busy` where a read (a read route or a dry
+ * run) found the model changed every time it read its BPMN again (owner
+ * decision 39, blind review 17): nothing was written, send it again.
+ */
+export const MODEL_CHANGING_REASON = 'model-changing';
+
+/**
  * The parse-heavy requests one caller may have in flight at once (owner
  * decision 39): one fewer than the four parse workers a server has at most,
- * so one caller never holds them all there.
+ * so one caller never holds them all there. A server with fewer workers
+ * allows at most one fewer than its workers and its queue's places
+ * together (the owner's „Limit nach Kapazität“ of 2026-12-10: 2 with one
+ * worker and two places), so one place stays free for the others.
  */
 export const MAX_CALLER_REQUESTS = 3;
 

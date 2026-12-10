@@ -15,6 +15,7 @@ import {
   ApiProblem,
   CALLER_LIMIT_REASON,
   MAX_CALLER_REQUESTS,
+  MODEL_CHANGING_REASON,
   PARSE_QUEUE_FULL_REASON,
   PROBLEMS,
   PROBLEM_CONTENT_TYPE,
@@ -268,17 +269,23 @@ const STORED_BYTES_REFUSED =
 
 /**
  * The limit per caller (owner decision 39, „Anfragegrenzen“) on the routes
- * that parse BPMN, write models or save value chains: 429 beyond it.
+ * that parse BPMN, write models or save value chains: 429 beyond it. The
+ * read routes count only while they read BPMN themselves (the owner's
+ * „Nur echtes Parsen zählen“ of 2026-12-10), and a server with one parse
+ * worker allows one fewer („Limit nach Kapazität“).
  */
 const CALLER_LIMITED =
   'A caller (its principal: an agent token, or the owner on the web and the CLI alike) may ' +
   `have at most ${MAX_CALLER_REQUESTS} parse-heavy requests in flight at once (one fewer than the ` +
-  'four parse workers a server has at most): the PUT and the import ' +
-  "of models and their dry runs, a model's deletion, amendments, withdrawals and their dry " +
-  'runs, the amendable fields, the change list, and the saves, dry runs and deletions of value ' +
-  'chains; beyond them the answer is 429 `too-many-requests` ' +
-  `(\`reason: ${CALLER_LIMIT_REASON}\`) with \`Retry-After\` and nothing is done (owner decision ` +
-  '39).';
+  'four parse workers a server has at most; a server with fewer allows one fewer than its ' +
+  'workers and the places of its parse queue together, 2 with one worker): the PUT and the ' +
+  "import of models and their dry runs, a model's deletion, amendments, withdrawals and their " +
+  'dry runs, and the saves, dry runs and deletions of value chains count from their start; the ' +
+  'amendable fields and the change list only once they start reading BPMN themselves (the same ' +
+  'reading of a model version is shared between requests and kept a while: a request that ' +
+  'waits for it or finds it counts not). Beyond them the answer is 429 `too-many-requests` ' +
+  `(\`reason: ${CALLER_LIMIT_REASON}\`, \`limit\`) with \`Retry-After\` and nothing is done ` +
+  '(owner decision 39).';
 
 /**
  * The parse queue's bound and the deadline of a parse (owner decision 39):
@@ -300,6 +307,20 @@ const READ_AGAIN_ONCE =
   "the model's head and live amendments are still those it was read with. Where they changed, " +
   'it is read once more, and where they changed again meanwhile, the answer is 409 `conflict` ' +
   'and nothing is written (send it again).';
+
+/**
+ * A read outside the transaction (owner decision 39, blind review 17): a
+ * read writes nothing stale, so it reads again, and past 12 readings 503.
+ */
+const READ_AGAIN =
+  'The BPMN is read outside the transaction; where the model changes meanwhile, it is read ' +
+  'again, and where it changed at each of 12 readings, the answer is 503 `server-busy` ' +
+  `(\`reason: ${MODEL_CHANGING_REASON}\`) with \`Retry-After\`.`;
+
+/** {@link READ_AGAIN} of a dry run, after the write's {@link READ_AGAIN_ONCE}. */
+const DRY_RUN_READS_AGAIN =
+  'A dry run writes nothing and reads again instead of answering 409 (past 12 readings 503 ' +
+  `\`server-busy\`, \`reason: ${MODEL_CHANGING_REASON}\`).`;
 
 /** {@link READ_AGAIN_ONCE} of an upload: only a model's live amendments count. */
 const UPLOAD_READ_AGAIN_ONCE =
@@ -620,7 +641,7 @@ export const apiRoutes = withDemoReadOnly({
       'classifies the file by its own credential, so `impact.callsProposed` names the unique ' +
       'calls that would only be proposed, and for an owner on an interactive client ' +
       '`impact.autoAcceptedCalls` those of them their auto-accept rules would accept (M6 S2c-3). ' +
-      `${UPLOAD_READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
+      `${UPLOAD_READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: projectParams.extend({ key: ModelKey }),
       query: ImportDryRunQuery,
@@ -715,9 +736,10 @@ export const apiRoutes = withDemoReadOnly({
       'their auto-accept rules would accept in the same write (`autoAcceptedCalls`, M6 S2c-3); ' +
       'nobody else gets it. One dry run covers one request; a call into a later batch shows as ' +
       'unresolved. The parts are counted while the body arrives: past 50 files, a second ' +
-      '`manifest` or 64 parts in all the answer is 422 `validation-failed`, past 26 MiB 413 ' +
-      '`payload-too-large`, before the rest is read. ' +
-      `${UPLOAD_READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
+      '`manifest`, 64 parts in all or a part whose header block has more than 16 KiB the ' +
+      'answer is 422 `validation-failed`, past 26 MiB 413 `payload-too-large`, before the rest ' +
+      'is read. ' +
+      `${UPLOAD_READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: projectParams,
       query: ImportDryRunQuery,
@@ -798,7 +820,7 @@ export const apiRoutes = withDemoReadOnly({
       'that message or signal (every endpoint referencing it changes with it); a pool resolves ' +
       'to its process. `ETag: "r<headRev>"` is what the save sends as `If-Match`. A deleted ' +
       'model, or an element the head has no fact and no amendable field for, is 404 ' +
-      `\`not-found\`. ${STORED_BYTES_REFUSED} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
+      `\`not-found\`. ${STORED_BYTES_REFUSED} ${READ_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: { params: elementParams },
     responses: {
       200: {
@@ -836,7 +858,7 @@ export const apiRoutes = withDemoReadOnly({
       '`write`: agent tokens get 403 `human-decision-required` with `reviewUrl`, a scope ' +
       `without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED} ` +
       `${BUSY_REFUSED} So is the dry run (the fields an amendment may set rest on them). ` +
-      `${READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
+      `${READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: modelParams,
       query: AmendModelQuery,
@@ -875,7 +897,7 @@ export const apiRoutes = withDemoReadOnly({
       'recorded meanwhile is not withdrawn unseen. `dryRun=true` answers what would be ' +
       'withdrawn and the `cost` of the new head (pairs to re-judge, a claimed relations task) ' +
       `and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED} ` +
-      `${READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
+      `${READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: modelParams,
       query: WithdrawAmendmentsQuery,
@@ -926,7 +948,7 @@ export const apiRoutes = withDemoReadOnly({
       'Ereignis …“), and `since` lists only what was recorded or ended after it. analyzr writes ' +
       'nothing back to the source tool (decision 7). CSV: UTF-8 with a byte order mark, ' +
       '`;`-separated, CRLF, every field quoted, formula-like cells escaped. ' +
-      `${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
+      `${READ_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: { params: projectParams, query: AmendmentExportQuery },
     responses: {
       200: {
@@ -962,7 +984,7 @@ export const apiRoutes = withDemoReadOnly({
       '`revision-conflict` with `headRev`). `dryRun=true` answers the `cost` of the new head ' +
       '(pairs to re-judge, a claimed relations task) and writes nothing. Permissions `review` ' +
       `and \`write\`, humans only. ${STORED_BYTES_REFUSED} ` +
-      `${READ_AGAIN_ONCE} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
+      `${READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
     request: {
       params: amendmentParams,
       query: WithdrawAmendmentsQuery,
