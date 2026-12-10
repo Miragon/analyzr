@@ -1434,6 +1434,153 @@ describe('„Alle Ergänzungen dieses Modells zurücknehmen“ next to a refusal
   });
 });
 
+describe('the request limits of owner decision 39 in the amend form', () => {
+  it('cancels a dry run whose values changed meanwhile, so the server stops reading for it', async () => {
+    const list = fixtures();
+    let first: Call | undefined;
+    const answer = amendRoute(list);
+    const { calls, user } = setup('/projects/demo/open-questions', {
+      list,
+      routes: {
+        [`POST ${M}/amendments`]: (call) => {
+          // the first dry run hangs until it is cancelled
+          if (first === undefined && call.search.includes('dryRun=true')) {
+            first = call;
+            return new Promise<Response>(() => undefined);
+          }
+          return answer(call);
+        },
+      },
+    });
+    const item = await row('q-00000000000000d2');
+    await user.click(primary(item));
+    const form = await within(item).findByTestId('amend-form');
+    const input = await within(form).findByTestId('amend-text');
+    await user.type(input, 'Nimmt');
+    await waitFor(() => expect(first).toBeDefined(), { timeout: 4_000 });
+    expect(first?.signal.aborted).toBe(false);
+    await user.type(input, ' Aufträge an');
+    await waitFor(
+      () =>
+        expect(amendPosts(calls).filter((c) => c.search.includes('dryRun=true'))).toHaveLength(2),
+      { timeout: 4_000 },
+    );
+    await waitFor(() => expect(first?.signal.aborted).toBe(true));
+  });
+
+  it('loads every field of a question with 20 targets under the limit per caller, two at a time (blind review 17)', async () => {
+    const ends = Array.from({ length: 20 }, (_, i) => `EndEvent_${i + 1}`);
+    const list = fixtures().map((q) =>
+      q.id === 'q-00000000000000d3'
+        ? {
+            ...q,
+            actions: q.actions.map((a) =>
+              a.type === 'amend'
+                ? {
+                    ...a,
+                    amend: amendOf(
+                      ends.map((id) => ({
+                        elementId: id,
+                        op: 'event-name' as const,
+                        label: `Endereignis „${id}“`,
+                      })),
+                    ),
+                  }
+                : a,
+            ),
+          }
+        : q,
+    );
+    // the server's limit per caller (owner decision 39): 3 in flight, a 4th answers 429
+    let inFlight = 0;
+    let most = 0;
+    const limited = (id: string) => async () => {
+      if (inFlight >= 3) {
+        const res = json(
+          {
+            type: 'urn:analyzr:problem:too-many-requests',
+            title: 'Too many requests',
+            status: 429,
+            code: 'too-many-requests',
+            reason: 'caller-limit',
+            limit: 3,
+          },
+          429,
+        );
+        res.headers.set('retry-after', '2');
+        return res;
+      }
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inFlight--;
+      return json(element(id, [field({ op: 'event-name', elementId: id, element: 'end-event' })]));
+    };
+    const { calls, user } = setup('/projects/demo/open-questions', {
+      list,
+      routes: Object.fromEntries(
+        ends.map((id) => [`GET ${M}/elements/${id}/amendable`, limited(id)]),
+      ),
+    });
+    const item = await row('q-00000000000000d3');
+    await user.click(primary(item));
+    const form = await within(item).findByTestId('amend-form');
+    await waitFor(() => expect(within(form).getAllByTestId('amend-field')).toHaveLength(20), {
+      timeout: 4_000,
+    });
+    expect(within(form).queryByTestId('amend-error')).toBeNull();
+    expect(most).toBeLessThanOrEqual(2);
+    expect(calls.filter((c) => c.path.endsWith('/amendable'))).toHaveLength(20);
+  });
+
+  it('says in German when the dry run meets the limit per caller or a full parse queue', async () => {
+    const refusals = [
+      [
+        json(
+          {
+            type: 'urn:analyzr:problem:too-many-requests',
+            title: 'Too many requests',
+            status: 429,
+            code: 'too-many-requests',
+            reason: 'caller-limit',
+            limit: 3,
+          },
+          429,
+        ),
+        'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
+      ],
+      [
+        json(
+          {
+            type: 'urn:analyzr:problem:server-busy',
+            title: 'Server busy',
+            status: 503,
+            code: 'server-busy',
+            reason: 'parse-queue-full',
+          },
+          503,
+        ),
+        'Der Server liest gerade so viele Modelle, dass er keine weiteren annimmt. Gespeichert ist nichts. Versuch es in ein paar Sekunden noch einmal.',
+      ],
+    ] as const;
+    for (const [answer, text] of refusals) {
+      const list = fixtures();
+      const { user } = setup('/projects/demo/open-questions', {
+        list,
+        routes: { [`POST ${M}/amendments`]: amendRoute(list, { dry: () => answer.clone() }) },
+      });
+      const item = await row('q-00000000000000d2');
+      await user.click(primary(item));
+      const form = await within(item).findByTestId('amend-form');
+      await user.type(await within(form).findByTestId('amend-text'), 'Nimmt Aufträge an');
+      const error = await within(form).findByTestId('amend-error', {}, { timeout: 4_000 });
+      expect(error.textContent).toContain(text);
+      expect(within(error).queryByTestId('withdraw-all-offer')).toBeNull();
+      cleanup();
+    }
+  });
+});
+
 // ------------------------------------------------------------------ the model view
 
 describe('the model view’s „Ergänzen“, badge and downloads (M6 S5c-2)', () => {

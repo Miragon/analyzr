@@ -289,7 +289,7 @@ describe('a parse past a limit', () => {
       reason: 'server-busy',
       step: 'read-upload',
       detail:
-        'the server was too busy to read the BPMN within the 5 s of wall-clock time one file may take',
+        'the server was too busy to read the BPMN within the 5 s of wall-clock time one file may wait for a worker and take',
     });
     expect((await put(busy, 'busy/fine', auftrag())).status).toBe(201);
   });

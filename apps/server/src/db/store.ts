@@ -98,6 +98,7 @@ import type {
 import { compareStoredFacts } from '../domain/fact-order.ts';
 import { sourceSummary, withIdentity } from '../domain/provenance.ts';
 import { trustSummary } from '../domain/trust.ts';
+import { runOutsideParses } from '../parse/outside.ts';
 import type { Db } from './client.ts';
 import * as s from './schema.ts';
 
@@ -2897,12 +2898,20 @@ function repos(db: Conn): Tx {
 
 /** Creates the Drizzle-backed store. */
 export function createStore(db: Db): Store {
+  // owner decision 39: a transaction that asks for BPMN not read yet ends, it is read outside,
+  // and the transaction runs again (`parse/outside.ts`); a read reads again where it changed
   return {
     read: (fn) =>
-      db.transaction((tx) => fn(repos(tx)), {
-        isolationLevel: 'repeatable read',
-        accessMode: 'read only',
-      }),
-    write: (fn) => db.transaction((tx) => fn(repos(tx))),
+      runOutsideParses(
+        (body: (tx: Conn) => ReturnType<typeof fn>) =>
+          db.transaction(body, { isolationLevel: 'repeatable read', accessMode: 'read only' }),
+        (tx) => fn(repos(tx)),
+        'read',
+      ),
+    write: (fn) =>
+      runOutsideParses(
+        (body: (tx: Conn) => ReturnType<typeof fn>) => db.transaction(body),
+        (tx) => fn(repos(tx)),
+      ),
   };
 }

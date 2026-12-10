@@ -160,8 +160,9 @@ const gated: AnalysisPort = {
   },
 };
 
-/** The parses `fn` makes. */
+/** The parses `fn` makes, none kept from before (owner decision 39's shared parses). */
 async function parsesOf(fn: () => Promise<unknown>): Promise<string[]> {
+  t.sharedParses.clear();
   const from = parses.length;
   await fn();
   return parses.slice(from);
@@ -1080,6 +1081,7 @@ describe('withdrawals, deletion and the change list', () => {
     const one = live.find((a) => a.elementId === 'Call_Versand');
     const before = (await revisions(AUFTRAG_KEY)).length;
     refusedNow.add(AUFTRAG_KEY);
+    t.sharedParses.clear();
     try {
       const refused = { code: 'bpmn-invalid', reason: 'too-complex', step: 'read-stored' };
       const fields = await owner(
@@ -1128,6 +1130,7 @@ describe('withdrawals, deletion and the change list', () => {
       expect(text).not.toContain('(ID Task_Mahnung); Empfangsaufgabe');
     } finally {
       refusedNow.delete(AUFTRAG_KEY);
+      t.sharedParses.clear();
     }
   });
 
@@ -1154,6 +1157,7 @@ describe('withdrawals, deletion and the change list', () => {
     // where the library refuses them now.
     const allPath = `${API}/models/${modelId(AUFTRAG_KEY)}/amendments/withdrawal`;
     refusedNow.add(AUFTRAG_KEY);
+    t.sharedParses.clear();
     let all: WithdrawAmendmentsResult | undefined;
     try {
       const dry = await parsesOf(async () => {
@@ -1173,6 +1177,7 @@ describe('withdrawals, deletion and the change list', () => {
       expect(done.filter((p) => p.endsWith(` ${AUFTRAG_KEY}`))).toEqual([]);
     } finally {
       refusedNow.delete(AUFTRAG_KEY);
+      t.sharedParses.clear();
     }
     expect(all?.amendments.length).toBe(live.length - 1);
     expect(all?.amendments.every((a) => a.state === 'withdrawn')).toBe(true);
@@ -1681,6 +1686,7 @@ describe("the uploaded revision's stored facts", () => {
     try {
       // the bytes are read, so where the library refuses them now the withdrawal is refused
       refusedNow.add(LAGER_KEY);
+      t.sharedParses.clear();
       const refused = { code: 'bpmn-invalid', reason: 'too-complex', step: 'read-stored' };
       for (const path of [`${all}?dryRun=true`, all]) {
         const res = await post(owner, path, {});
@@ -1691,6 +1697,7 @@ describe("the uploaded revision's stored facts", () => {
         expect(problem.detail, path).not.toContain('withdraw');
       }
       refusedNow.delete(LAGER_KEY);
+      t.sharedParses.clear();
       expect(
         (await getJson<RevisionPage>(`${API3}/models/${model}/revisions?limit=200`)).items,
       ).toHaveLength(before);
@@ -1699,13 +1706,13 @@ describe("the uploaded revision's stored facts", () => {
         expect(dry.status).toBe(200);
         expect((await withdraw(all)).result).toBe('withdrawn');
       });
-      expect(done.filter((p) => p.endsWith(` ${LAGER_KEY}`))).toEqual([
-        `extract ${LAGER_KEY}`,
-        `extract ${LAGER_KEY}`,
-      ]);
+      // the dry run extracts the bytes; the withdrawal after it finds that reading kept (owner
+      // decision 39, „Nur echtes Parsen zählen“)
+      expect(done.filter((p) => p.endsWith(` ${LAGER_KEY}`))).toEqual([`extract ${LAGER_KEY}`]);
     } finally {
       factsVersionNow = libraryAnalysis.factsVersion;
       refusedNow.delete(LAGER_KEY);
+      t.sharedParses.clear();
     }
     const [newest] = (await getJson<RevisionPage>(`${API3}/models/${model}/revisions?limit=200`))
       .items;

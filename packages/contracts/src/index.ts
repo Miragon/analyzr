@@ -12,6 +12,7 @@ export * from './findings.ts';
 export * from './candidates.ts';
 export * from './recordings.ts';
 export * from './problem.ts';
+export * from './retry-after.ts';
 export * from './api/common.ts';
 export * from './api/auth.ts';
 export * from './api/session.ts';

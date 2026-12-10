@@ -326,6 +326,138 @@ describe('analyzr import', () => {
     expect(t.out()).not.toContain('next:');
   });
 
+  it('says in German that nothing was done and when to send it again on a 429 or 503 (owner decision 39)', async () => {
+    const refused = (status: number, code: string, retryAfter: string | null) => () => {
+      const res = problem(status, code, `refused with ${status}`);
+      if (retryAfter !== null) res.headers.set('retry-after', retryAfter);
+      return res;
+    };
+    for (const [status, code, retryAfter, notice] of [
+      [
+        429,
+        'too-many-requests',
+        '2',
+        'Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt; geändert wurde nichts. Versuch es in 2 s noch einmal (Retry-After).',
+      ],
+      [
+        503,
+        'server-busy',
+        '5',
+        'analyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es in 5 s noch einmal (Retry-After).',
+      ],
+      [
+        503,
+        'server-busy',
+        null,
+        'analyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es gleich noch einmal.',
+      ],
+    ] as const) {
+      const api = fakeApi({
+        'GET /api/v1/projects/demo': () => json({ key: 'demo', name: 'Demo' }),
+        'POST /api/v1/projects/demo/imports': refused(status, code, retryAfter),
+      });
+      const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+      expect(await runCli(['import', 'models', '-p', 'demo'], t.io)).toBe(1);
+      expect(t.err()).toContain(`failed (${status} ${code}): refused with ${status}\n${notice}\n`);
+      // no retry by itself: one request
+      expect(api.seen.filter((s) => s.path === '/api/v1/projects/demo/imports')).toHaveLength(1);
+    }
+  });
+
+  it('says in German what a later batch left unimported where it meets a 503 or 429, never „geändert wurde nichts“ (blind review 17)', async () => {
+    const many = path.join(dir, 'many-batches');
+    for (let i = 0; i < 101; i++) await put(`m${String(i).padStart(3, '0')}.bpmn`, '<bpmn/>', many);
+    for (const [stopAt, status, code, retryAfter, expected] of [
+      [
+        2,
+        503,
+        'server-busy',
+        '5',
+        [
+          'analyzr: import into demo failed (503 server-busy): full',
+          'Der Import ist nur zum Teil durchgelaufen: Importiert ist Stapel 1 von 3 (50 Dateien: 50 neu, 0 mit neuer Fassung, 0 unverändert, 0 fehlgeschlagen). Nicht importiert ist Stapel 2 bis 3 (51 Dateien, ab m050.bpmn).',
+          'analyzr ist gerade ausgelastet. Starte denselben Import in 5 s (Retry-After) noch einmal: Was schon importiert ist, bleibt unverändert, der Rest kommt dazu.',
+        ],
+      ],
+      [
+        3,
+        429,
+        'too-many-requests',
+        '2',
+        [
+          'analyzr: import into demo failed (429 too-many-requests): full',
+          'Der Import ist nur zum Teil durchgelaufen: Importiert ist Stapel 1 bis 2 von 3 (100 Dateien: 100 neu, 0 mit neuer Fassung, 0 unverändert, 0 fehlgeschlagen). Nicht importiert ist Stapel 3 (1 Datei, ab m100.bpmn).',
+          'Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt. Starte denselben Import in 2 s (Retry-After) noch einmal: Was schon importiert ist, bleibt unverändert, der Rest kommt dazu.',
+        ],
+      ],
+      [
+        2,
+        500,
+        'internal',
+        null,
+        [
+          'analyzr: import into demo failed (500 internal): full',
+          'Der Import ist nur zum Teil durchgelaufen: Importiert ist Stapel 1 von 3 (50 Dateien: 50 neu, 0 mit neuer Fassung, 0 unverändert, 0 fehlgeschlagen). Nicht importiert ist Stapel 2 bis 3 (51 Dateien, ab m050.bpmn).',
+          'Starte denselben Import noch einmal, sobald das behoben ist: Was schon importiert ist, bleibt unverändert, der Rest kommt dazu.',
+        ],
+      ],
+    ] as const) {
+      let sent = 0;
+      const api = fakeApi({
+        'GET /api/v1/projects/demo': () => json({ key: 'demo', name: 'Demo' }),
+        'POST /api/v1/projects/demo/imports': async (req: Request) => {
+          sent++;
+          if (sent < stopAt) return importRoute()(req);
+          const res = problem(status, code, 'full');
+          if (retryAfter !== null) res.headers.set('retry-after', retryAfter);
+          return res;
+        },
+        ...NOTHING_WAITING,
+      });
+      const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+      expect(await runCli(['import', 'many-batches', '-p', 'demo'], t.io)).toBe(1);
+      expect(t.err()).toBe(`${expected.join('\n')}\n`);
+      expect(t.err()).not.toContain('geändert wurde nichts');
+      // what was imported is listed as always
+      const imported = (stopAt - 1) * 50;
+      expect(t.out()).toContain(`demo: ${imported} files, ${imported} created, 0 revised`);
+      // no retry by itself
+      expect(sent).toBe(stopAt);
+    }
+    // --json: the summary of what was imported, and where it stopped
+    let sent = 0;
+    const api = fakeApi({
+      'GET /api/v1/projects/demo': () => json({ key: 'demo', name: 'Demo' }),
+      'POST /api/v1/projects/demo/imports': async (req: Request) => {
+        sent++;
+        return sent === 1 ? importRoute()(req) : problem(503, 'server-busy', 'full');
+      },
+      ...NOTHING_WAITING,
+    });
+    const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+    expect(await runCli(['import', 'many-batches', '-p', 'demo', '--json'], t.io)).toBe(1);
+    const summary = JSON.parse(t.out()) as {
+      counts: { created: number };
+      incomplete: { stoppedAt: number; batches: number; notImported: string[] };
+    };
+    expect(summary.counts.created).toBe(50);
+    expect(summary.incomplete).toMatchObject({ stoppedAt: 2, batches: 3 });
+    expect(summary.incomplete.notImported).toHaveLength(51);
+    // the first batch refused: nothing was imported, as said before
+    const first = fakeApi({
+      'GET /api/v1/projects/demo': () => json({ key: 'demo', name: 'Demo' }),
+      'POST /api/v1/projects/demo/imports': () => {
+        const res = problem(503, 'server-busy', 'full');
+        res.headers.set('retry-after', '5');
+        return res;
+      },
+    });
+    const t1 = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, first.fetch, { cwd: dir });
+    expect(await runCli(['import', 'many-batches', '-p', 'demo'], t1.io)).toBe(1);
+    expect(t1.err()).toContain('geändert wurde nichts');
+    expect(t1.out()).toBe('');
+  });
+
   it('fails clearly for a missing project, an empty directory and an unreachable server', async () => {
     const api = fakeApi({});
     const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });

@@ -22,9 +22,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { libraryAnalysis, poolAnalysis } from '../../src/analysis.ts';
 import { ParseBudget, withParseBudget } from '../../src/parse/budget.ts';
 import {
+  ABORT_GRACE_MS,
   PARSE_LIMITS,
+  ParseAborted,
   ParseLimitExceeded,
   ParsePool,
+  ParseQueueFull,
+  sharedParsePool,
   type ParsePoolOptions,
 } from '../../src/parse/pool.ts';
 import type { ParseReply, ParseTask } from '../../src/parse/tasks.ts';
@@ -156,14 +160,15 @@ describe('parse pool', { timeout: 60_000 }, () => {
   });
 
   it('refuses a task past its wall-clock backstop, whatever its CPU time, and goes on', async () => {
-    const p = pool({ size: 1, taskWallMs: 300 });
+    // the deadline counts from asking for a worker, its start included (owner decision 39)
+    const p = pool({ size: 1, taskWallMs: 2_000 });
     const first = ran(await p.run(task('a'))).threadId;
     await expect(p.run(task('wait-60000'))).rejects.toMatchObject({
       name: 'ParseLimitExceeded',
       limit: 'wall',
-      value: 300,
+      value: 2_000,
       message:
-        'the server was too busy to read the BPMN within the 0.3 s of wall-clock time one file may take',
+        'the server was too busy to read the BPMN within the 2 s of wall-clock time one file may wait for a worker and take',
     });
     const next = ran(await p.run(task('b')));
     expect(next.threadId).not.toBe(first);
@@ -476,6 +481,199 @@ describe('parse pool', { timeout: 60_000 }, () => {
   });
 });
 
+/**
+ * Owner decision 39 („Anfragegrenzen“): the queue is bounded, a task's
+ * wall-clock deadline counts from its asking for a worker, and a task whose
+ * request's client went away leaves the queue at once and is never started
+ * (a running one is ended once it has run `ABORT_GRACE_MS`). Each test fails
+ * on the pool before it: its queue had no bound, its backstop counted from
+ * the handing over, and it knew no abort.
+ */
+describe('parse pool: the bounds of owner decision 39', { timeout: 60_000 }, () => {
+  /**
+   * A pool whose one worker has started (`run` of a task of no cost). On a
+   * loaded machine starting a worker can outlast a test's small wall limit
+   * (DEVELOPMENT.md, "Timing assertions survive a loaded machine"): the
+   * warm-up then asks again, and a worker still starting is kept for it.
+   */
+  async function warm(options: Partial<ParsePoolOptions> = {}): Promise<ParsePool> {
+    const p = pool({ size: 1, ...options });
+    for (let tries = 1; ; tries++) {
+      try {
+        ran(await p.run(task('warm')));
+        return p;
+      } catch (err) {
+        if (!(err instanceof ParseLimitExceeded) || err.limit !== 'wall' || tries === 5) throw err;
+      }
+    }
+  }
+
+  /** A budget whose request's client goes away on `abort()`. */
+  function request(): { budget: ParseBudget; abort: () => void } {
+    const controller = new AbortController();
+    return {
+      budget: new ParseBudget(60_000, controller.signal),
+      abort: () => controller.abort(new Error('Client connection prematurely closed.')),
+    };
+  }
+
+  it("bounds the server's queue at 2 tasks per worker", () => {
+    // created lazily: no worker starts before a task asks for one
+    const shared = sharedParsePool();
+    expect(PARSE_LIMITS.queuedPerWorker).toBe(2);
+    expect(shared.options.maxQueued).toBe(shared.options.size * 2);
+  });
+
+  it('refuses a task at once where maxQueued tasks already wait, and runs those that wait', async () => {
+    const p = await warm({ maxQueued: 2 });
+    const running = p.run(task('wait-400'));
+    const queued = [p.run(task('q1')), p.run(task('q2'))];
+    expect(p.waiting).toBe(2);
+    const before = performance.now();
+    await expect(p.run(task('q3'))).rejects.toBeInstanceOf(ParseQueueFull);
+    await expect(p.run(task('q3'))).rejects.toMatchObject({
+      maxQueued: 2,
+      message: "the server's queue of BPMN to read is full (2 waiting)",
+    });
+    // refused without waiting for the running task
+    expect(performance.now() - before).toBeLessThan(200);
+    ran(await running);
+    expect((await Promise.all(queued)).map((r) => ran(r).modelKey)).toEqual(['t/q1', 't/q2']);
+    // room again once they ran
+    ran(await p.run(task('q4')));
+  });
+
+  it('queues no task while a worker is free or may still be started, whatever maxQueued', async () => {
+    const p = pool({ size: 2, maxQueued: 0 });
+    const both = [p.run(task('wait-200')), p.run(task('wait-200'))];
+    await expect(p.run(task('third'))).rejects.toBeInstanceOf(ParseQueueFull);
+    expect((await Promise.all(both)).length).toBe(2);
+  });
+
+  it("counts a task's wall-clock deadline from its asking for a worker: its wait counts", async () => {
+    const p = await warm({ taskWallMs: 1_500 });
+    const started = p.started;
+    const first = p.run(task('wait-1000'));
+    // asked now: it waits about 1 s, then would hold its thread another second
+    const second = p.run(task('wait-1000'));
+    // asked now too: its deadline passes while it still waits
+    const third = p.run(task('a'));
+    const refusal = {
+      name: 'ParseLimitExceeded',
+      limit: 'wall',
+      value: 1_500,
+      message:
+        'the server was too busy to read the BPMN within the 1.5 s of wall-clock time one file may wait for a worker and take',
+    };
+    const refused = [
+      expect(second).rejects.toMatchObject(refusal),
+      expect(third).rejects.toMatchObject(refusal),
+    ];
+    ran(await first);
+    await Promise.all(refused);
+    // the third never got a worker: the first two were handed over, it was not
+    expect(p.started - started).toBe(2);
+    // the pool goes on
+    ran(await p.run(task('b')));
+  });
+
+  it('refuses a task still waiting at its deadline without handing it to a worker', async () => {
+    const p = await warm({ taskWallMs: 800 });
+    const started = p.started;
+    const holding = p.run(task('wait-5000'));
+    const waiting = p.run(task('never-started'));
+    const at = performance.now();
+    await Promise.all([
+      expect(holding).rejects.toMatchObject({ limit: 'wall' }),
+      expect(waiting).rejects.toMatchObject({ limit: 'wall' }),
+    ]);
+    // at its deadline, not once a worker was free for it
+    expect(performance.now() - at).toBeLessThan(2_500);
+    expect(p.started - started).toBe(1);
+  });
+
+  it('takes a task whose client went away out of the queue at once and never starts it', async () => {
+    const p = await warm();
+    const started = p.started;
+    const holding = p.run(task('wait-800'));
+    const gone = request();
+    const queued = withParseBudget(gone.budget, () => p.run(task('queued'), gone.budget));
+    expect(p.waiting).toBe(1);
+    const at = performance.now();
+    gone.abort();
+    await expect(queued).rejects.toBeInstanceOf(ParseAborted);
+    expect(performance.now() - at).toBeLessThan(200);
+    expect(p.waiting).toBe(0);
+    ran(await holding);
+    // the queued task cost no parse
+    expect(p.started - started).toBe(1);
+    expect(charged(gone.budget)).toBe(0);
+  });
+
+  it('starts no task whose client is already gone and spawns no worker for it', async () => {
+    const p = pool({ size: 1 });
+    const gone = request();
+    gone.abort();
+    await expect(p.run(task('a'), gone.budget)).rejects.toMatchObject({
+      name: 'ParseAborted',
+      message: 'the request was aborted: its client went away before the BPMN was read',
+    });
+    expect(p.workers).toBe(0);
+    expect(p.started).toBe(0);
+  });
+
+  it('drops the answer of a running task whose client went away and keeps its worker', async () => {
+    const p = await warm();
+    const thread = ran(await p.run(task('a'))).threadId;
+    const gone = request();
+    const running = p.run(task('wait-300'), gone.budget);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    gone.abort();
+    await expect(running).rejects.toBeInstanceOf(ParseAborted);
+    // answered within the grace: the worker stays
+    expect(ran(await p.run(task('b'))).threadId).toBe(thread);
+  });
+
+  it(`ends a running task whose client went away once it has run ${ABORT_GRACE_MS} ms, and charges it`, async () => {
+    const p = await warm({ taskCpuMs: 30_000 });
+    const thread = ran(await p.run(task('a'))).threadId;
+    const gone = request();
+    const running = p.run(task('stall'), gone.budget);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const at = performance.now();
+    gone.abort();
+    await expect(running).rejects.toBeInstanceOf(ParseAborted);
+    const took = performance.now() - at;
+    // ended after the grace, not at its 30 s of CPU time
+    expect(took).toBeGreaterThanOrEqual(ABORT_GRACE_MS - 150);
+    expect(took).toBeLessThan(ABORT_GRACE_MS + 3_000);
+    expect(charged(gone.budget)).toBeGreaterThan(0);
+    expect(ran(await p.run(task('b'))).threadId).not.toBe(thread);
+  });
+
+  it('ends at once a running task whose client goes away after it has run its grace', async () => {
+    const p = await warm({ taskCpuMs: 30_000 });
+    const gone = request();
+    const running = p.run(task(`cpu-${ABORT_GRACE_MS + 300}-then-wait-20000`), gone.budget);
+    await spun(`cpu-${ABORT_GRACE_MS + 300}-then-wait-20000`);
+    const at = performance.now();
+    gone.abort();
+    await expect(running).rejects.toBeInstanceOf(ParseAborted);
+    expect(performance.now() - at).toBeLessThan(ABORT_GRACE_MS);
+  });
+
+  it('frees a worker still starting for the next task when its task leaves', async () => {
+    const p = pool({ size: 1 });
+    const gone = request();
+    // the worker starts for this task; it leaves before the worker is ready
+    const leaving = p.run(task('a'), gone.budget);
+    gone.abort();
+    await expect(leaving).rejects.toBeInstanceOf(ParseAborted);
+    expect(ran(await p.run(task('b'))).modelKey).toBe('t/b');
+    expect(p.started).toBe(1);
+  });
+});
+
 describe("the server's parse worker", { timeout: 60_000 }, () => {
   /** A pool of the server's workers, with the server's limits unless `options` says otherwise. */
   const real = (options: Partial<Omit<ParsePoolOptions, 'workerUrl'>> = {}) =>
@@ -600,7 +798,7 @@ describe("the server's parse worker", { timeout: 60_000 }, () => {
       error: {
         code: 'server-busy',
         message:
-          'the server was too busy to read the BPMN within the 1 s of wall-clock time one file may take',
+          'the server was too busy to read the BPMN within the 1 s of wall-clock time one file may wait for a worker and take',
       },
     });
     const small = text(

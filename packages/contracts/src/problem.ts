@@ -18,7 +18,12 @@ export const PROBLEM_TYPE_BASE = 'urn:analyzr:problem:';
  * `ANALYZR_DEMO=readonly`). Owner decision 36 (blind review 14):
  * `server-busy` (503, a write that rests on the open questions while the
  * server is too busy for the head's candidate pass; nothing is written, try
- * again later).
+ * again later). Owner decision 39 („Anfragegrenzen“): `too-many-requests`
+ * (429, a caller already has as many parse-heavy requests in flight as it
+ * may, {@link CALLER_LIMIT_REASON}) and `server-busy` with
+ * {@link PARSE_QUEUE_FULL_REASON} (503, the server's queue of BPMN to read is
+ * full) or {@link MODEL_CHANGING_REASON} (503, a read found the model changed
+ * every time); both with `Retry-After` and nothing done.
  */
 export const ProblemCode = z
   .enum([
@@ -43,6 +48,7 @@ export const ProblemCode = z
     'wrong-task-kind',
     'payload-too-large',
     'unsupported-media-type',
+    'too-many-requests',
     'server-busy',
     'internal',
     'not-implemented',
@@ -67,6 +73,42 @@ export type ProblemCode = z.infer<typeof ProblemCode>;
  */
 export const BPMN_REFUSAL_STEPS = ['read-upload', 'read-stored', 'apply-amendments'] as const;
 export type BpmnRefusalStep = (typeof BPMN_REFUSAL_STEPS)[number];
+
+/**
+ * The `reason` of a 429 `too-many-requests` (owner decision 39): the caller
+ * (its principal: an agent token, or the owner on the web and the CLI alike)
+ * has as many parse-heavy requests in flight as it may; nothing was done.
+ */
+export const CALLER_LIMIT_REASON = 'caller-limit';
+
+/**
+ * The `reason` of a 503 `server-busy` where the server's queue of BPMN to
+ * read is full (owner decision 39); nothing was written.
+ */
+export const PARSE_QUEUE_FULL_REASON = 'parse-queue-full';
+
+/**
+ * The `reason` of a 503 `server-busy` where a read (a read route or a dry
+ * run) found the model changed every time it read its BPMN again (owner
+ * decision 39, blind review 17): nothing was written, send it again.
+ */
+export const MODEL_CHANGING_REASON = 'model-changing';
+
+/**
+ * The parse-heavy requests one caller may have in flight at once (owner
+ * decision 39): one fewer than the four parse workers a server has at most,
+ * so one caller never holds them all there. A server with fewer workers
+ * allows at most one fewer than its workers and its queue's places
+ * together (the owner's „Limit nach Kapazität“ of 2026-12-10: 2 with one
+ * worker and two places), so one place stays free for the others.
+ */
+export const MAX_CALLER_REQUESTS = 3;
+
+/** The problem codes an answer may carry `Retry-After` with (seconds), owner decision 39. */
+export const RETRY_AFTER_CODES = [
+  'too-many-requests',
+  'server-busy',
+] as const satisfies readonly ProblemCode[];
 
 /** HTTP status and title per problem code. */
 export const PROBLEMS = {
@@ -94,6 +136,7 @@ export const PROBLEMS = {
   'wrong-task-kind': { status: 422, title: 'Wrong task kind' },
   'payload-too-large': { status: 413, title: 'Payload too large' },
   'unsupported-media-type': { status: 415, title: 'Unsupported media type' },
+  'too-many-requests': { status: 429, title: 'Too many requests' },
   'server-busy': { status: 503, title: 'Server busy' },
   internal: { status: 500, title: 'Internal server error' },
   'not-implemented': { status: 501, title: 'Not implemented' },

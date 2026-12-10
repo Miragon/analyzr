@@ -927,6 +927,10 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     ): Promise<AmendModelResult> {
       const rulesPrincipalId = options.dryRun ? null : await deps.rulesPrincipal();
       const later: PendingCosts = { pending: null };
+      // One id per item for every run of the transaction: it runs again after a candidate pass
+      // and after reading BPMN outside it (owner decision 39), and the head it derives must be
+      // the one it derived before, whose input names the new amendments by id.
+      const ids = body.items.map(() => newId('modelAmendment'));
       const run = async (tx: Tx, passes: PassLookup): Promise<AmendModelResult> => {
         later.pending = null;
         const { project } = await requireAmending(tx, actor, projectRef);
@@ -978,9 +982,11 @@ export function amendmentUseCases(deps: AmendmentDeps) {
           }
           seen.add(key);
         }
-        const candidates = checks.flatMap((check, index) =>
-          check.outcome === 'candidate' ? [{ index, check, id: newId('modelAmendment') }] : [],
-        );
+        const candidates = checks.flatMap((check, index) => {
+          const id = ids[index];
+          if (id === undefined) throw new Error('item vanished');
+          return check.outcome === 'candidate' ? [{ index, check, id }] : [];
+        });
         const derivation =
           candidates.length > 0
             ? await deriveHead(
@@ -1302,15 +1308,34 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       projectRef: string,
       query: AmendmentExportQuery,
     ): Promise<ChangeListExport> {
-      return deps.store.read(async (tx) => {
-        const { project } = await policy.require(tx, actor, 'read', projectRef);
-        const stored = await tx.amendments.list(project.id);
-        const since = query.since;
-        const views = (await amendmentViews(tx, project.id, stored)).filter(
+      const since = query.since;
+      const selected = async (tx: Tx, projectId: ProjectId) =>
+        (await amendmentViews(tx, projectId, await tx.amendments.list(projectId))).filter(
           (a) =>
             matches(a, query) &&
             (since === undefined || a.seq > since || (a.withdrawal?.seq ?? 0) > since),
         );
+      // The heads whose message names the list reads are read as BPMN before its transaction,
+      // one after the other (owner decision 39): a parse inside it would end it and run it again,
+      // once per model. Where a head moved meanwhile, the transaction reads that one itself.
+      const heads = await deps.store.read(async (tx) => {
+        const { project } = await policy.require(tx, actor, 'read', projectRef);
+        const views = await selected(tx, project.id);
+        const out: { key: string; bytes: Uint8Array }[] = [];
+        for (const modelId of new Set(
+          views.filter((a) => a.op === 'message-name').map((a) => a.modelId),
+        )) {
+          const model = await tx.models.findIncludingDeleted(project.id, modelId);
+          if (!model?.headRevisionId) continue;
+          const bytes = await tx.revisions.content(project.id, modelId, model.headRevisionId);
+          if (bytes) out.push({ key: model.key, bytes });
+        }
+        return out;
+      });
+      for (const head of heads) await amendableOrNull(deps, head.bytes, head.key);
+      return deps.store.read(async (tx) => {
+        const { project } = await policy.require(tx, actor, 'read', projectRef);
+        const views = await selected(tx, project.id);
         const headFacts = await tx.facts.headProjectFacts(project.id);
         const processesById = new Map<string, { info: ProcessInfo; modelKey: string }[]>();
         for (const m of headFacts.models) {

@@ -194,6 +194,19 @@ describe('useChainSave', () => {
     );
   });
 
+  it('says in German when a save meets the limit per caller (owner decision 39), and saves nothing', async () => {
+    const { hook, onSaved } = setup(() =>
+      problem(429, 'too-many-requests', { reason: 'caller-limit', limit: 3 }),
+    );
+    act(() => hook.result.current.save());
+    await waitFor(() => expect(lastToast()?.title).toBe('Nicht gespeichert'));
+    expect(lastToast()?.description).toBe(
+      'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
+    );
+    expect(hook.result.current.state.phase).toBe('idle');
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it('answers an unchanged dry run without saving, but moves the base', async () => {
     const { hook, puts, onSaved } = setup(() =>
       json(result({ dryRun: true, outcome: 'unchanged' })),

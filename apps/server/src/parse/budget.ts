@@ -6,7 +6,8 @@
  * ({@link parseBudget}); the parse pool gives each task what is left of it
  * and charges the CPU time the task's worker thread spent on it, not the time
  * it waited. Work outside a request has no budget, only each task's own
- * limits.
+ * limits. The budget also carries its request's abort signal (owner decision
+ * 39): once the client went away, the pool starts none of its tasks.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -14,18 +15,37 @@ import type { MiddlewareHandler } from 'hono';
 
 export class ParseBudget {
   readonly totalMs: number;
-  private spentMs = 0;
+  /** Aborts once the request's client went away (owner decision 39). */
+  readonly signal: AbortSignal | undefined;
+  /** What was spent, shared with every {@link withSignal} view of this budget. */
+  private readonly account: { spentMs: number };
 
-  constructor(totalMs: number) {
+  constructor(
+    totalMs: number,
+    signal?: AbortSignal,
+    account: { spentMs: number } = { spentMs: 0 },
+  ) {
     this.totalMs = totalMs;
+    this.signal = signal;
+    this.account = account;
   }
 
   get remainingMs(): number {
-    return this.totalMs - this.spentMs;
+    return this.totalMs - this.account.spentMs;
   }
 
   charge(ms: number): void {
-    this.spentMs += ms;
+    this.account.spentMs += ms;
+  }
+
+  /**
+   * This budget with another abort signal: what either spends, both have
+   * spent. A parse several requests wait for (`parse/shared.ts`) runs on
+   * its starter's budget, but ends only once every request waiting for it
+   * went away.
+   */
+  withSignal(signal: AbortSignal): ParseBudget {
+    return new ParseBudget(this.totalMs, signal, this.account);
   }
 }
 
@@ -41,7 +61,10 @@ export function withParseBudget<T>(budget: ParseBudget, fn: () => T): T {
   return current.run(budget, fn);
 }
 
-/** Gives every request a budget of `totalMs` for parsing BPMN. */
+/**
+ * Gives every request a budget of `totalMs` for parsing BPMN, with the
+ * request's abort signal (it aborts once the client went away).
+ */
 export function parseBudget(totalMs: number): MiddlewareHandler {
-  return (_c, next) => withParseBudget(new ParseBudget(totalMs), next);
+  return (c, next) => withParseBudget(new ParseBudget(totalMs, c.req.raw.signal), next);
 }

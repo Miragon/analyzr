@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   ApiProblem,
   BPMN_REFUSAL_STEPS,
+  CALLER_LIMIT_REASON,
+  MAX_CALLER_REQUESTS,
+  MODEL_CHANGING_REASON,
+  PARSE_QUEUE_FULL_REASON,
+  RETRY_AFTER_CODES,
+  retryAfterNotice,
+  retryAfterReason,
+  retryAfterSeconds,
   BulkDecisionBody,
   BulkPlacementDecisionBody,
   CreateValueChainBody,
@@ -778,6 +786,112 @@ describe('pipeline and review contracts (M2)', () => {
     expect(reviewPath('p', 'rel_1')).toBe('/projects/p/review/rel_1');
   });
 
+  it('documents the request limits of owner decision 39: 429 per caller, 503 for a full parse queue, both with Retry-After', () => {
+    const paths = buildOpenApiDocument().paths ?? {};
+    const limited = {
+      putModelByKey: paths['/api/v1/projects/{project}/models/by-key/{key}']?.put,
+      importModels: paths['/api/v1/projects/{project}/imports']?.post,
+      deleteModel: paths['/api/v1/projects/{project}/models/{model}']?.delete,
+      getAmendable:
+        paths['/api/v1/projects/{project}/models/{model}/elements/{elementId}/amendable']?.get,
+      amendModel: paths['/api/v1/projects/{project}/models/{model}/amendments']?.post,
+      withdrawModelAmendments:
+        paths['/api/v1/projects/{project}/models/{model}/amendments/withdrawal']?.post,
+      withdrawAmendment:
+        paths['/api/v1/projects/{project}/amendments/{amendment}/withdrawal']?.post,
+      exportAmendments: paths['/api/v1/projects/{project}/amendments/export']?.get,
+      createValueChain: paths['/api/v1/projects/{project}/value-chains']?.post,
+      putValueChainContent: paths['/api/v1/projects/{project}/value-chains/{key}/content']?.put,
+      deleteValueChain: paths['/api/v1/projects/{project}/value-chains/{key}']?.delete,
+    };
+    const parsing = new Set([
+      'putModelByKey',
+      'importModels',
+      'getAmendable',
+      'amendModel',
+      'withdrawModelAmendments',
+      'withdrawAmendment',
+      'exportAmendments',
+    ]);
+    for (const [name, op] of Object.entries(limited)) {
+      const r429 = op?.responses?.['429'] as { description?: string; headers?: object } | undefined;
+      expect(r429?.description, name).toMatch(/`too-many-requests`/);
+      expect(Object.keys(r429?.headers ?? {}), name).toEqual(['Retry-After']);
+      expect(op?.description, name).toContain(
+        `at most ${MAX_CALLER_REQUESTS} parse-heavy requests`,
+      );
+      expect(op?.description, name).toContain(`reason: ${CALLER_LIMIT_REASON}`);
+      if (!parsing.has(name)) {
+        expect(op?.responses?.['503'], name).toBeUndefined();
+        continue;
+      }
+      const r503 = op?.responses?.['503'] as { description?: string; headers?: object } | undefined;
+      expect(r503?.description, name).toMatch(/`server-busy`/);
+      expect(Object.keys(r503?.headers ?? {}), name).toEqual(['Retry-After']);
+      expect(op?.description, name).toContain(`reason: ${PARSE_QUEUE_FULL_REASON}`);
+    }
+    // every 503 the contracts declare says when to try again, the candidate pass's too
+    const answer = paths['/api/v1/projects/{project}/open-questions/{question}/answers']?.post;
+    expect(Object.keys((answer?.responses?.['503'] as { headers?: object }).headers ?? {})).toEqual(
+      ['Retry-After'],
+    );
+    // a write read twice with changed amendments answers 409
+    for (const name of [
+      'putModelByKey',
+      'importModels',
+      'withdrawModelAmendments',
+      'withdrawAmendment',
+    ] as const) {
+      expect(JSON.stringify(limited[name]?.responses?.['409']), name).toMatch(/`conflict`/);
+      expect(limited[name]?.description, name).toMatch(/read once more.*409 `conflict`/);
+      // a dry run reads again instead (blind review 17)
+      expect(limited[name]?.description, name).toContain(
+        'A dry run writes nothing and reads again instead of answering 409',
+      );
+    }
+    // the reads read again, never 409, and past their readings 503 (blind review 17)
+    for (const name of ['getAmendable', 'exportAmendments'] as const) {
+      expect(limited[name]?.responses?.['409'], name).toBeUndefined();
+      expect(limited[name]?.description, name).toContain('it is read again');
+      expect(limited[name]?.description, name).toContain(`reason: ${MODEL_CHANGING_REASON}`);
+      expect(limited[name]?.description, name).toContain(
+        'only once they start reading BPMN themselves',
+      );
+    }
+    // the limit after the capacity (the owner's „Limit nach Kapazität“)
+    expect(limited.putModelByKey?.description).toContain('2 with one worker');
+    // a part whose header block is past 16 KiB: 422 (blind review 17)
+    expect(limited.importModels?.description).toContain(
+      'a part whose header block has more than 16 KiB',
+    );
+    expect(JSON.stringify(limited.importModels?.responses?.['422'])).toMatch(/`validation-failed`/);
+    expect(PROBLEMS['too-many-requests']).toEqual({ status: 429, title: 'Too many requests' });
+    expect(RETRY_AFTER_CODES).toEqual(['too-many-requests', 'server-busy']);
+  });
+
+  it('says a 429 or 503 in German with its Retry-After, and nothing for another status', () => {
+    expect(retryAfterNotice(429, '2')).toBe(
+      'Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt; geändert wurde nichts. Versuch es in 2 s noch einmal (Retry-After).',
+    );
+    expect(retryAfterNotice(503, ' 5 ')).toBe(
+      'analyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es in 5 s noch einmal (Retry-After).',
+    );
+    // no or an unreadable header (an HTTP date): no seconds
+    for (const header of [null, '', '0', 'Wed, 21 Oct 2026 07:28:00 GMT', '-1', '1.5']) {
+      expect(retryAfterNotice(503, header), String(header)).toBe(
+        'analyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es gleich noch einmal.',
+      );
+    }
+    for (const status of [400, 409, 422, 500, 502])
+      expect(retryAfterNotice(status, '2')).toBeNull();
+    // its parts, for a message of its own (the CLI's partial import, blind review 17)
+    expect(retryAfterReason(503)).toBe('analyzr ist gerade ausgelastet');
+    expect(retryAfterReason(500)).toBeNull();
+    expect(retryAfterSeconds(' 7 ')).toBe(7);
+    expect(retryAfterSeconds('0')).toBeNull();
+    expect(retryAfterSeconds(null)).toBeNull();
+  });
+
   it("documents 422 bpmn-invalid on the amendment routes, which read the model's stored bytes again", () => {
     const paths = buildOpenApiDocument().paths ?? {};
     for (const op of [
@@ -1257,6 +1371,7 @@ describe('value chain and placement contracts (M4)', () => {
       '415',
       '422',
       '428',
+      '429',
     ]);
     expect(JSON.stringify(content?.put?.responses?.['412'])).toMatch(/revision-conflict/);
     expect(JSON.stringify(content?.put?.responses?.['422'])).toMatch(

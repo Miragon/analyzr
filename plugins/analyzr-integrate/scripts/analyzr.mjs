@@ -7137,7 +7137,7 @@ object({
 	id: "Candidate",
 	description: "A candidate relation for agents to judge."
 });
-const count$2 = () => number$1().int().min(0);
+const count$3 = () => number$1().int().min(0);
 const CandidatesUnavailable = _enum(["too-complex", "server-busy"]).meta({
 	id: "CandidatesUnavailable",
 	description: "Why a landscape has no candidate pass."
@@ -7145,14 +7145,14 @@ const CandidatesUnavailable = _enum(["too-complex", "server-busy"]).meta({
 const CandidatePassState = discriminatedUnion("state", [
 	object({
 		state: literal("complete"),
-		partnersPerEndpoint: count$2()
+		partnersPerEndpoint: count$3()
 	}),
 	object({
 		state: literal("bounded"),
-		partnersPerEndpoint: count$2(),
-		endpoints: count$2(),
-		models: count$2(),
-		partners: count$2()
+		partnersPerEndpoint: count$3(),
+		endpoints: count$3(),
+		models: count$3(),
+		partners: count$3()
 	}),
 	object({
 		state: literal("unavailable"),
@@ -7343,6 +7343,7 @@ const ProblemCode = _enum([
 	"wrong-task-kind",
 	"payload-too-large",
 	"unsupported-media-type",
+	"too-many-requests",
 	"server-busy",
 	"internal",
 	"not-implemented"
@@ -7350,6 +7351,10 @@ const ProblemCode = _enum([
 	id: "ProblemCode",
 	description: "Machine-readable problem code."
 });
+const CALLER_LIMIT_REASON = "caller-limit";
+const PARSE_QUEUE_FULL_REASON = "parse-queue-full";
+const MODEL_CHANGING_REASON = "model-changing";
+const RETRY_AFTER_CODES = ["too-many-requests", "server-busy"];
 const PROBLEMS = {
 	"validation-failed": {
 		status: 422,
@@ -7434,6 +7439,10 @@ const PROBLEMS = {
 	"unsupported-media-type": {
 		status: 415,
 		title: "Unsupported media type"
+	},
+	"too-many-requests": {
+		status: 429,
+		title: "Too many requests"
 	},
 	"server-busy": {
 		status: 503,
@@ -8753,13 +8762,13 @@ const Project = object({
 	id: "Project",
 	description: "A project: one process landscape."
 });
-const count$1 = () => number$1().int().min(0);
+const count$2 = () => number$1().int().min(0);
 const ProjectSummary = object({
 	lastEventAt: Timestamp,
-	reviewItems: count$1(),
-	openPlacements: count$1(),
-	ask: count$1(),
-	pairsToJudge: count$1(),
+	reviewItems: count$2(),
+	openPlacements: count$2(),
+	ask: count$2(),
+	pairsToJudge: count$2(),
 	candidates: CandidatePassState.optional()
 }).meta({
 	id: "ProjectSummary",
@@ -9539,6 +9548,25 @@ union([object({
 		detail: string().nullable()
 	}).optional()
 }), RelationRecordingLine]);
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/retry-after.ts
+function retryAfterNotice(status, retryAfter) {
+	const why = retryAfterReason(status);
+	if (why === null) return null;
+	const seconds = retryAfterSeconds(retryAfter);
+	return `${why}; geändert wurde nichts. ${seconds === null ? "Versuch es gleich noch einmal." : `Versuch es in ${seconds} s noch einmal (Retry-After).`}`;
+}
+function retryAfterReason(status) {
+	if (status === 429) return "Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt";
+	if (status === 503) return "analyzr ist gerade ausgelastet";
+	return null;
+}
+function retryAfterSeconds(retryAfter) {
+	const text = retryAfter?.trim() ?? "";
+	if (!/^\d{1,6}$/.test(text)) return null;
+	const seconds = Number(text);
+	return seconds === 0 ? null : seconds;
+}
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/api/session.ts
 const InteractiveClient = _enum(["analyzr-web", "analyzr-cli"]).meta({
@@ -10624,12 +10652,12 @@ const OpenQuestion = object({
 	id: "OpenQuestion",
 	description: "A gap in the landscape, as a question."
 });
-const count = () => number$1().int().min(0);
+const count$1 = () => number$1().int().min(0);
 const OpenQuestionTotals = object({
-	ask: count(),
-	agent: count(),
-	proposal: count(),
-	info: count()
+	ask: count$1(),
+	agent: count$1(),
+	proposal: count$1(),
+	info: count$1()
 }).meta({
 	id: "OpenQuestionTotals",
 	description: "Open questions per group."
@@ -10637,7 +10665,7 @@ const OpenQuestionTotals = object({
 const OpenQuestionPage = object({
 	items: array(OpenQuestion),
 	nextCursor: union([Cursor, _null()]),
-	total: count(),
+	total: count$1(),
 	totals: OpenQuestionTotals,
 	askByModel: record(ModelKey, number$1().int().min(1)),
 	candidatesUnavailable: CandidatesUnavailable.optional()
@@ -11237,6 +11265,8 @@ function json$1(schema, description) {
 		content: { [JSON_TYPE]: { schema } }
 	};
 }
+const RETRY_AFTER = object({ "Retry-After": string().meta({ description: "Seconds to wait before sending the request again (nothing was done)" }) });
+const RETRY_AFTER_STATUSES = new Set(RETRY_AFTER_CODES.map((code) => PROBLEMS[code].status));
 function problems(...codes) {
 	const out = {};
 	for (const code of new Set(codes)) {
@@ -11244,7 +11274,8 @@ function problems(...codes) {
 		const prev = out[status];
 		out[status] = {
 			description: prev ? `${prev.description}, \`${code}\`` : `Problem: \`${code}\``,
-			content: { [PROBLEM_CONTENT_TYPE]: { schema: ApiProblem } }
+			content: { [PROBLEM_CONTENT_TYPE]: { schema: ApiProblem } },
+			...RETRY_AFTER_STATUSES.has(status) ? { headers: RETRY_AFTER } : {}
 		};
 	}
 	return out;
@@ -11271,6 +11302,12 @@ const AMENDMENT_WRITE_PROBLEMS = [
 ];
 const BUSY_REFUSED = "While the server is too busy for the head's candidate pass, the answer is 503 `server-busy` and nothing is written (the open questions rest on the candidates: without them, every process would look isolated); try again later. A landscape whose pass is too complex is answered as usual, without `isolated-process` items.";
 const STORED_BYTES_REFUSED = "Where the server refuses to read the stored bytes of the model now (a limit stricter than when they were stored, the parse pool's CPU time or memory of one file, the request's budget of CPU time for parsing, the parse pool's wall-clock backstop on a busy server), the answer is 422 `bpmn-invalid` with the refusal's code as `reason` (`too-complex`, `budget-exhausted`, `server-busy`, `too-many-elements`, `not-xml`, …) and the refused step as `step`: `read-stored` (reading the stored bytes for amendments) or `apply-amendments` (applying the live amendments to them). A corrected import of the model is the remedy, for `server-busy` trying again later, for `budget-exhausted` less work in one request. Withdrawing every amendment of the model at once (a human: `POST …/models/{model}/amendments/withdrawal`, `analyzr amendments withdraw --model <key> -p <project>`, or „Alle Ergänzungen dieses Modells zurücknehmen“ in the web) applies none and takes the uploaded revision's stored facts (it reads the stored bytes only where those facts are of an earlier facts version), so it also ends a refusal at `apply-amendments` and one at `read-stored` of a withdrawal that leaves amendments, but for `server-busy` and `budget-exhausted`; the problem's `detail` names it there.";
+const CALLER_LIMITED = `A caller (its principal: an agent token, or the owner on the web and the CLI alike) may have at most 3 parse-heavy requests in flight at once (one fewer than the four parse workers a server has at most; a server with fewer allows one fewer than its workers and the places of its parse queue together, 2 with one worker): the PUT and the import of models and their dry runs, a model's deletion, amendments, withdrawals and their dry runs, and the saves, dry runs and deletions of value chains count from their start; the amendable fields and the change list only once they start reading BPMN themselves (the same reading of a model version is shared between requests and kept a while: a request that waits for it or finds it counts not). Beyond them the answer is 429 \`too-many-requests\` (\`reason: ${CALLER_LIMIT_REASON}\`, \`limit\`) with \`Retry-After\` and nothing is done (owner decision 39).`;
+const PARSE_QUEUE_LIMITED = `While the server's queue of BPMN to read is full, the answer is 503 \`server-busy\` (\`reason: ${PARSE_QUEUE_FULL_REASON}\`) with \`Retry-After\` and nothing is written. A file whose reading waited for a worker and ran longer than 60 s in all is refused as \`server-busy\` (422 \`bpmn-invalid\`; try again later). A request whose client went away starts no further parse.`;
+const READ_AGAIN_ONCE = "The BPMN is read outside the transaction; the write checks under the project lock that the model's head and live amendments are still those it was read with. Where they changed, it is read once more, and where they changed again meanwhile, the answer is 409 `conflict` and nothing is written (send it again).";
+const READ_AGAIN = `The BPMN is read outside the transaction; where the model changes meanwhile, it is read again, and where it changed at each of 12 readings, the answer is 503 \`server-busy\` (\`reason: ${MODEL_CHANGING_REASON}\`) with \`Retry-After\`.`;
+const DRY_RUN_READS_AGAIN = `A dry run writes nothing and reads again instead of answering 409 (past 12 readings 503 \`server-busy\`, \`reason: ${MODEL_CHANGING_REASON}\`).`;
+const UPLOAD_READ_AGAIN_ONCE = "The files are read outside the transaction; where a model's live amendments change while its file is read, it is read once more with them, and where they changed again meanwhile, the answer is 409 `conflict` and nothing is written (send it again).";
 function jsonBody(schema) {
 	return {
 		required: true,
@@ -11490,10 +11527,11 @@ withDemoReadOnly({
 		operationId: "deleteModel",
 		tags: ["models"],
 		summary: "Delete a model; partner relations become `missing`",
+		description: CALLER_LIMITED,
 		request: { params: modelParams },
 		responses: {
 			204: { description: "Deleted" },
-			...problems(...READ_PROBLEMS, "forbidden")
+			...problems(...READ_PROBLEMS, "forbidden", "too-many-requests")
 		}
 	},
 	getModelDeletionImpact: {
@@ -11515,7 +11553,7 @@ withDemoReadOnly({
 		operationId: "putModelByKey",
 		tags: ["models"],
 		summary: "Upload raw BPMN: 201 new model, 200 new revision or unchanged",
-		description: `The optional header \`Analyzr-Manifest\` declares the file's provenance (M6 §3.2, §3.3): the base64url of the UTF-8 JSON of an \`${IMPORT_MANIFEST_FORMAT}\` manifest that lists exactly this file (its \`key\`, if given, equal to \`{key}\`). The declared fields are stored on the uploaded revision; a checksum mismatch or a known tool id are \`importWarnings\`, the file is stored all the same. Identical bytes stay \`unchanged\` and keep the first revision's provenance and its trust class; the identity a manifest declares (system, tool id, tool folder, link) is recorded for them too when it differs from the model's (M6 S2b follow-up step 5; \`provenance-kept\` when the manifest declares another derivation, \`trust-kept\` when this request would classify the file differently, M6 S2c). \`dryRun=true\` (M6 §3.5) answers the would-be outcome with its warnings and the \`impact\` and writes nothing (permission \`read\`); it classifies the file by its own credential, so \`impact.callsProposed\` names the unique calls that would only be proposed, and for an owner on an interactive client \`impact.autoAcceptedCalls\` those of them their auto-accept rules would accept (M6 S2c-3).`,
+		description: `The optional header \`Analyzr-Manifest\` declares the file's provenance (M6 §3.2, §3.3): the base64url of the UTF-8 JSON of an \`${IMPORT_MANIFEST_FORMAT}\` manifest that lists exactly this file (its \`key\`, if given, equal to \`{key}\`). The declared fields are stored on the uploaded revision; a checksum mismatch or a known tool id are \`importWarnings\`, the file is stored all the same. Identical bytes stay \`unchanged\` and keep the first revision's provenance and its trust class; the identity a manifest declares (system, tool id, tool folder, link) is recorded for them too when it differs from the model's (M6 S2b follow-up step 5; \`provenance-kept\` when the manifest declares another derivation, \`trust-kept\` when this request would classify the file differently, M6 S2c). \`dryRun=true\` (M6 §3.5) answers the would-be outcome with its warnings and the \`impact\` and writes nothing (permission \`read\`); it classifies the file by its own credential, so \`impact.callsProposed\` names the unique calls that would only be proposed, and for an owner on an interactive client \`impact.autoAcceptedCalls\` those of them their auto-accept rules would accept (M6 S2c-3). ${UPLOAD_READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
 		request: {
 			params: projectParams.extend({ key: ModelKey }),
 			query: ImportDryRunQuery,
@@ -11531,7 +11569,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(union([PutModelResult, PutModelDryRunResult]), "New revision, `unchanged` for identical content, or a dry run"),
 			201: json$1(PutModelResult, "New model"),
-			...problems(...READ_PROBLEMS, "forbidden", "payload-too-large", "unsupported-media-type", "bpmn-invalid", "validation-failed")
+			...problems(...READ_PROBLEMS, "forbidden", "conflict", "payload-too-large", "unsupported-media-type", "bpmn-invalid", "validation-failed", "too-many-requests", "server-busy")
 		}
 	},
 	listRevisions: {
@@ -11582,7 +11620,7 @@ withDemoReadOnly({
 		operationId: "importModels",
 		tags: ["models"],
 		summary: "Import up to 50 BPMN files; the model key is the pinned or the slugified path",
-		description: `An optional part \`manifest\` holds the JSON of an \`${IMPORT_MANIFEST_FORMAT}\` manifest (M6 §3.2; the CLI sends each batch's subset): a listed file gets the key it pins (else its path decides) and the declared provenance on its uploaded revision. A checksum mismatch, a tool id another live key already has (\`external-id-moved\`) and a tool id that differs from the key's identity (its newest identity row, M6 S2b follow-up step 5; \`external-id-changed\`) are \`importWarnings\`, and so is an unchanged file whose manifest entry declares another derivation than its revision keeps (\`provenance-kept\`) or that this request would give another trust class than the one analyzr keeps (\`trust-kept\`, M6 S2c); the file is imported all the same. Identical bytes keep their first provenance, but the identity their manifest entry declares (system, tool id, tool folder, link) is recorded as the model's when it differs from it (M6 S2b follow-up step 5): \`identityUpdated\` marks such a file. An invalid manifest refuses the request (422 \`validation-failed\`, reason \`invalid-manifest\`). \`dryRun=true\` (M6 §3.5) answers the same outcomes and the \`impact\` and writes nothing: permission \`read\`, no project lock, so a read-only token can preview a bundle. A dry run classifies the files by its own credential (M6 S2c), so a read-only token previews them as agent uploads. For an owner on an interactive client the impact also names the unique calls from derived models their auto-accept rules would accept in the same write (\`autoAcceptedCalls\`, M6 S2c-3); nobody else gets it. One dry run covers one request; a call into a later batch shows as unresolved.`,
+		description: `An optional part \`manifest\` holds the JSON of an \`${IMPORT_MANIFEST_FORMAT}\` manifest (M6 §3.2; the CLI sends each batch's subset): a listed file gets the key it pins (else its path decides) and the declared provenance on its uploaded revision. A checksum mismatch, a tool id another live key already has (\`external-id-moved\`) and a tool id that differs from the key's identity (its newest identity row, M6 S2b follow-up step 5; \`external-id-changed\`) are \`importWarnings\`, and so is an unchanged file whose manifest entry declares another derivation than its revision keeps (\`provenance-kept\`) or that this request would give another trust class than the one analyzr keeps (\`trust-kept\`, M6 S2c); the file is imported all the same. Identical bytes keep their first provenance, but the identity their manifest entry declares (system, tool id, tool folder, link) is recorded as the model's when it differs from it (M6 S2b follow-up step 5): \`identityUpdated\` marks such a file. An invalid manifest refuses the request (422 \`validation-failed\`, reason \`invalid-manifest\`). \`dryRun=true\` (M6 §3.5) answers the same outcomes and the \`impact\` and writes nothing: permission \`read\`, no project lock, so a read-only token can preview a bundle. A dry run classifies the files by its own credential (M6 S2c), so a read-only token previews them as agent uploads. For an owner on an interactive client the impact also names the unique calls from derived models their auto-accept rules would accept in the same write (\`autoAcceptedCalls\`, M6 S2c-3); nobody else gets it. One dry run covers one request; a call into a later batch shows as unresolved. The parts are counted while the body arrives: past 50 files, a second \`manifest\`, 64 parts in all or a part whose header block has more than 16 KiB the answer is 422 \`validation-failed\`, past 26 MiB 413 \`payload-too-large\`, before the rest is read. ${UPLOAD_READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
 		request: {
 			params: projectParams,
 			query: ImportDryRunQuery,
@@ -11596,7 +11634,7 @@ withDemoReadOnly({
 		},
 		responses: {
 			200: json$1(ImportResult, "Outcome per file (with `impact` on a dry run)"),
-			...problems(...READ_PROBLEMS, "forbidden", "payload-too-large", "unsupported-media-type", "validation-failed")
+			...problems(...READ_PROBLEMS, "forbidden", "conflict", "payload-too-large", "unsupported-media-type", "validation-failed", "too-many-requests", "server-busy")
 		}
 	},
 	listExternalIds: {
@@ -11621,14 +11659,14 @@ withDemoReadOnly({
 		operationId: "getAmendable",
 		tags: ["amendments"],
 		summary: "The fields of an element a model amendment can set (ETag `\"r<headRev>\"`)",
-		description: `M6 §4.8 c: per field the element allows (call target, message or signal name, start or end name, process documentation), the value on the head and on the uploaded revision, whether it can be set and why not (\`only-open-questions\`: no open question names it, it is neither empty nor unresolved and no live amendment set it; \`expression\`, \`cmmn-call\`, …), its live amendment, the elements reading a message name and the suggestions (processes, names with their endpoints, labels), plus the element's amendment history. An endpoint that references a message or signal yields the field of that message or signal (every endpoint referencing it changes with it); a pool resolves to its process. \`ETag: "r<headRev>"\` is what the save sends as \`If-Match\`. A deleted model, or an element the head has no fact and no amendable field for, is 404 \`not-found\`. ${STORED_BYTES_REFUSED}`,
+		description: `M6 §4.8 c: per field the element allows (call target, message or signal name, start or end name, process documentation), the value on the head and on the uploaded revision, whether it can be set and why not (\`only-open-questions\`: no open question names it, it is neither empty nor unresolved and no live amendment set it; \`expression\`, \`cmmn-call\`, …), its live amendment, the elements reading a message name and the suggestions (processes, names with their endpoints, labels), plus the element's amendment history. An endpoint that references a message or signal yields the field of that message or signal (every endpoint referencing it changes with it); a pool resolves to its process. \`ETag: "r<headRev>"\` is what the save sends as \`If-Match\`. A deleted model, or an element the head has no fact and no amendable field for, is 404 \`not-found\`. ${STORED_BYTES_REFUSED} ${READ_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
 		request: { params: elementParams },
 		responses: {
 			200: {
 				...json$1(AmendableElement, "The amendable fields"),
 				headers: object({ ETag: string().meta({ description: "`\"r<headRev>\"`" }) })
 			},
-			...problems(...READ_PROBLEMS, "bpmn-invalid")
+			...problems(...READ_PROBLEMS, "bpmn-invalid", "too-many-requests", "server-busy")
 		}
 	},
 	amendModel: {
@@ -11637,7 +11675,7 @@ withDemoReadOnly({
 		operationId: "amendModel",
 		tags: ["amendments"],
 		summary: "Amend fields of a model: a new amended head (`If-Match: \"r<headRev>\"`; `?dryRun=true` first)",
-		description: `Records up to 20 amendments of one model (M6 §4.8 c) in one transaction under the project lock: the uploaded revision stays as it came, and analyzr writes an amended revision computed from its bytes by byte-preserving splices (never a bpmn-moddle round trip), checked by extracting it again; it becomes the head, with \`source.kind: amendment\`, its \`upstream\` and the plan of every live amendment. A new amendment of an element and op supersedes the live one. Events: \`model.amended\` (ids, elements and ops, no values), then the amended revision's \`model.revised\`. The new head sets off what any change from the tool does (rules, endpoint states, the relations task, the placement input); a manual link from the call to the target it now calls, and one to a \`partner\` whose key-tier proposal the amendment accepts, is retired by a human rejection. Each item is \`recorded\`, \`unchanged\` (identical to its live amendment) or \`not-applicable\` with the reason; a request with a \`not-applicable\` item writes nothing (422 \`validation-failed\`, \`reason: 'amendment-not-applicable'\`, the items in \`items\`). The answer carries the effect at the element and the cost (pairs to re-judge, a claimed relations task); \`dryRun=true\` computes the same and writes nothing. \`If-Match: "r<headRev>"\` is required (428 \`precondition-required\`) and checked under the lock (412 \`revision-conflict\` with \`headRev\`). Humans only and both permissions \`review\` and \`write\`: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`, a scope without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED} ${BUSY_REFUSED} So is the dry run (the fields an amendment may set rest on them).`,
+		description: `Records up to 20 amendments of one model (M6 §4.8 c) in one transaction under the project lock: the uploaded revision stays as it came, and analyzr writes an amended revision computed from its bytes by byte-preserving splices (never a bpmn-moddle round trip), checked by extracting it again; it becomes the head, with \`source.kind: amendment\`, its \`upstream\` and the plan of every live amendment. A new amendment of an element and op supersedes the live one. Events: \`model.amended\` (ids, elements and ops, no values), then the amended revision's \`model.revised\`. The new head sets off what any change from the tool does (rules, endpoint states, the relations task, the placement input); a manual link from the call to the target it now calls, and one to a \`partner\` whose key-tier proposal the amendment accepts, is retired by a human rejection. Each item is \`recorded\`, \`unchanged\` (identical to its live amendment) or \`not-applicable\` with the reason; a request with a \`not-applicable\` item writes nothing (422 \`validation-failed\`, \`reason: 'amendment-not-applicable'\`, the items in \`items\`). The answer carries the effect at the element and the cost (pairs to re-judge, a claimed relations task); \`dryRun=true\` computes the same and writes nothing. \`If-Match: "r<headRev>"\` is required (428 \`precondition-required\`) and checked under the lock (412 \`revision-conflict\` with \`headRev\`). Humans only and both permissions \`review\` and \`write\`: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`, a scope without both 403 \`insufficient-scope\`. A deleted model is 404 \`not-found\`. ${STORED_BYTES_REFUSED} ${BUSY_REFUSED} So is the dry run (the fields an amendment may set rest on them). ${READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
 		request: {
 			params: modelParams,
 			query: AmendModelQuery,
@@ -11647,7 +11685,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(AmendModelResult, "A dry run, or `unchanged`"),
 			201: json$1(AmendModelResult, "The amendments were recorded"),
-			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "conflict", "revision-conflict", "precondition-required", "bpmn-invalid", "server-busy")
+			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "conflict", "revision-conflict", "precondition-required", "bpmn-invalid", "too-many-requests", "server-busy")
 		}
 	},
 	withdrawModelAmendments: {
@@ -11656,7 +11694,7 @@ withDemoReadOnly({
 		operationId: "withdrawModelAmendments",
 		tags: ["amendments"],
 		summary: "Withdraw every live amendment of a model in one step (humans only)",
-		description: `„Alle Ergänzungen dieses Modells zurücknehmen“ (M6 §4.8 c): one withdrawal row per live amendment (reason \`withdrawn\`, a \`model.amendment_withdrawn\` event each) and one re-derivation from the uploaded revision, a new revision whose bytes equal the uploaded revision's. A deleted model keeps its amendments live until withdrawn; a withdrawal there records its rows only and writes no revision. Nothing live answers 200 \`unchanged\`. \`If-Match: "r<headRev>"\` (optional) names the head the human saw and is checked under the project lock (412 \`revision-conflict\` with \`headRev\`), so an amendment recorded meanwhile is not withdrawn unseen. \`dryRun=true\` answers what would be withdrawn and the \`cost\` of the new head (pairs to re-judge, a claimed relations task) and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED}`,
+		description: `„Alle Ergänzungen dieses Modells zurücknehmen“ (M6 §4.8 c): one withdrawal row per live amendment (reason \`withdrawn\`, a \`model.amendment_withdrawn\` event each) and one re-derivation from the uploaded revision, a new revision whose bytes equal the uploaded revision's. A deleted model keeps its amendments live until withdrawn; a withdrawal there records its rows only and writes no revision. Nothing live answers 200 \`unchanged\`. \`If-Match: "r<headRev>"\` (optional) names the head the human saw and is checked under the project lock (412 \`revision-conflict\` with \`headRev\`), so an amendment recorded meanwhile is not withdrawn unseen. \`dryRun=true\` answers what would be withdrawn and the \`cost\` of the new head (pairs to re-judge, a claimed relations task) and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED} ${READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
 		request: {
 			params: modelParams,
 			query: WithdrawAmendmentsQuery,
@@ -11665,7 +11703,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(WithdrawAmendmentsResult, "A dry run, or nothing was live (`unchanged`)"),
 			201: json$1(WithdrawAmendmentsResult, "The amendments were withdrawn"),
-			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "revision-conflict", "bpmn-invalid")
+			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "conflict", "revision-conflict", "bpmn-invalid", "too-many-requests", "server-busy")
 		}
 	},
 	listAmendments: {
@@ -11690,7 +11728,7 @@ withDemoReadOnly({
 		operationId: "exportAmendments",
 		tags: ["amendments"],
 		summary: "The change list for the source tool, as Markdown or CSV (`since=<seq>`)",
-		description: "The amendments matching the filters, grouped per model (name and key), each with the pool or process and lane, the element's German type and name, the field, before → after, who, when and the state; a call target names its process and model, marked „Ziel nicht mehr in der Landschaft“ when no head process has that id; a shared message lists every element referencing it. Every export names the seq it reflects („Stand: Ereignis …“), and `since` lists only what was recorded or ended after it. analyzr writes nothing back to the source tool (decision 7). CSV: UTF-8 with a byte order mark, `;`-separated, CRLF, every field quoted, formula-like cells escaped.",
+		description: `The amendments matching the filters, grouped per model (name and key), each with the pool or process and lane, the element's German type and name, the field, before → after, who, when and the state; a call target names its process and model, marked „Ziel nicht mehr in der Landschaft“ when no head process has that id; a shared message lists every element referencing it. Every export names the seq it reflects („Stand: Ereignis …“), and \`since\` lists only what was recorded or ended after it. analyzr writes nothing back to the source tool (decision 7). CSV: UTF-8 with a byte order mark, \`;\`-separated, CRLF, every field quoted, formula-like cells escaped. ${READ_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
 		request: {
 			params: projectParams,
 			query: AmendmentExportQuery
@@ -11704,7 +11742,7 @@ withDemoReadOnly({
 					"text/csv": { schema: string() }
 				}
 			},
-			...problems(...READ_PROBLEMS)
+			...problems(...READ_PROBLEMS, "too-many-requests", "server-busy")
 		}
 	},
 	withdrawAmendment: {
@@ -11713,7 +11751,7 @@ withDemoReadOnly({
 		operationId: "withdrawAmendment",
 		tags: ["amendments"],
 		summary: "Withdraw one amendment („Ergänzung zurücknehmen“; humans only)",
-		description: `Records the withdrawal (reason \`withdrawn\`, a \`model.amendment_withdrawn\` event naming the id and op) and re-derives the head from the uploaded revision with the remaining live amendments: a new revision, with none left one whose bytes equal the uploaded revision's. On a deleted model only the row is recorded, no revision. An amendment that ended before answers 200 \`unchanged\`. \`If-Match: "r<headRev>"\` (optional) names the head of the amendment's model the human saw and is checked under the project lock (412 \`revision-conflict\` with \`headRev\`). \`dryRun=true\` answers the \`cost\` of the new head (pairs to re-judge, a claimed relations task) and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED}`,
+		description: `Records the withdrawal (reason \`withdrawn\`, a \`model.amendment_withdrawn\` event naming the id and op) and re-derives the head from the uploaded revision with the remaining live amendments: a new revision, with none left one whose bytes equal the uploaded revision's. On a deleted model only the row is recorded, no revision. An amendment that ended before answers 200 \`unchanged\`. \`If-Match: "r<headRev>"\` (optional) names the head of the amendment's model the human saw and is checked under the project lock (412 \`revision-conflict\` with \`headRev\`). \`dryRun=true\` answers the \`cost\` of the new head (pairs to re-judge, a claimed relations task) and writes nothing. Permissions \`review\` and \`write\`, humans only. ${STORED_BYTES_REFUSED} ${READ_AGAIN_ONCE} ${DRY_RUN_READS_AGAIN} ${CALLER_LIMITED} ${PARSE_QUEUE_LIMITED}`,
 		request: {
 			params: amendmentParams,
 			query: WithdrawAmendmentsQuery,
@@ -11722,7 +11760,7 @@ withDemoReadOnly({
 		responses: {
 			200: json$1(WithdrawAmendmentsResult, "A dry run, or the amendment had ended before (`unchanged`)"),
 			201: json$1(WithdrawAmendmentsResult, "The amendment was withdrawn"),
-			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "revision-conflict", "bpmn-invalid")
+			...problems(...READ_PROBLEMS, ...AMENDMENT_WRITE_PROBLEMS, "conflict", "revision-conflict", "bpmn-invalid", "too-many-requests", "server-busy")
 		}
 	},
 	getLandscape: {
@@ -12013,7 +12051,7 @@ withDemoReadOnly({
 		operationId: "createValueChain",
 		tags: ["value-chains"],
 		summary: "Create the value chain from a name or a document (humans only)",
-		description: "Creates the chain `main` (the only key in M4) with its first revision: an empty document named `name`, or `content`, validated with schema-model and the analyzr rules. A deleted chain is revived (same id, `rev` continues, outcome `revived`). 409 `conflict` if a live chain has the key.",
+		description: `Creates the chain \`main\` (the only key in M4) with its first revision: an empty document named \`name\`, or \`content\`, validated with schema-model and the analyzr rules. A deleted chain is revived (same id, \`rev\` continues, outcome \`revived\`). 409 \`conflict\` if a live chain has the key. ${CALLER_LIMITED}`,
 		request: {
 			params: projectParams,
 			body: jsonBody(CreateValueChainBody)
@@ -12023,7 +12061,7 @@ withDemoReadOnly({
 				...json$1(SaveValueChainResult, "The new chain"),
 				headers: REVISION_ETAG
 			},
-			...problems(...READ_PROBLEMS, ...CHAIN_WRITE_PROBLEMS, "conflict")
+			...problems(...READ_PROBLEMS, ...CHAIN_WRITE_PROBLEMS, "conflict", "too-many-requests")
 		}
 	},
 	getValueChain: {
@@ -12044,10 +12082,11 @@ withDemoReadOnly({
 		operationId: "deleteValueChain",
 		tags: ["value-chains"],
 		summary: "Delete the value chain; its placements turn `missing` (humans only)",
+		description: CALLER_LIMITED,
 		request: { params: chainParams },
 		responses: {
 			204: { description: "Deleted" },
-			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden")
+			...problems(...READ_PROBLEMS, "human-decision-required", "forbidden", "too-many-requests")
 		}
 	},
 	getValueChainContent: {
@@ -12075,7 +12114,7 @@ withDemoReadOnly({
 		operationId: "putValueChainContent",
 		tags: ["value-chains"],
 		summary: "Save a revision: `If-Match: \"r<rev>\"` required; `?dryRun=true` returns the impact only",
-		description: "Saves the document as the next revision (humans only). `If-Match: \"r<rev>\"` must name the head revision: without it 428 `precondition-required`, a stale one 412 `revision-conflict` with `headRev`; content equal to the head answers 200 `unchanged` whatever the `If-Match`. `If-None-Match: *` creates (or revives) the chain instead: 201, or 412 `revision-conflict` if it exists. `dryRun=true` checks the same and returns the impact (removed and changed steps with their placements) without writing anything. The body is the `.vc.json` document as `application/json`, at most 2 MiB; its canonical form may have at most 1 MiB (`document-too-large`).",
+		description: `Saves the document as the next revision (humans only). \`If-Match: "r<rev>"\` must name the head revision: without it 428 \`precondition-required\`, a stale one 412 \`revision-conflict\` with \`headRev\`; content equal to the head answers 200 \`unchanged\` whatever the \`If-Match\`. \`If-None-Match: *\` creates (or revives) the chain instead: 201, or 412 \`revision-conflict\` if it exists. \`dryRun=true\` checks the same and returns the impact (removed and changed steps with their placements) without writing anything. The body is the \`.vc.json\` document as \`application/json\`, at most 2 MiB; its canonical form may have at most 1 MiB (\`document-too-large\`). ${CALLER_LIMITED}`,
 		request: {
 			params: chainParams,
 			query: SaveValueChainQuery,
@@ -12094,7 +12133,7 @@ withDemoReadOnly({
 				...json$1(SaveValueChainResult, "`created` or `revived` (`If-None-Match: *`)"),
 				headers: REVISION_ETAG
 			},
-			...problems(...READ_PROBLEMS, ...CHAIN_WRITE_PROBLEMS, "revision-conflict", "precondition-required", "unsupported-media-type")
+			...problems(...READ_PROBLEMS, ...CHAIN_WRITE_PROBLEMS, "revision-conflict", "precondition-required", "unsupported-media-type", "too-many-requests")
 		}
 	},
 	listValueChainRevisions: {
@@ -14360,12 +14399,18 @@ var ApiError = class extends CliError {
 	name = "ApiError";
 	status;
 	problem;
-	constructor(what, status, problem) {
+	failure;
+	retryAfter;
+	constructor(what, status, problem, retryAfter = null) {
 		const title = problem?.title ?? `HTTP ${status}`;
 		const detail = problem?.detail ? `: ${problem.detail}` : "";
-		super(`${what} failed (${status} ${title})${detail}`);
+		const notice = retryAfterNotice(status, retryAfter);
+		const failure = `${what} failed (${status} ${title})${detail}`;
+		super(`${failure}${notice === null ? "" : `\n${notice}`}`);
 		this.status = status;
 		this.problem = problem;
+		this.failure = failure;
+		this.retryAfter = retryAfter;
 	}
 };
 //#endregion
@@ -14485,7 +14530,7 @@ async function callWithResponse(api, what, request) {
 	}
 	const { response } = result;
 	if (!response) throw new CliError(`cannot reach analyzr at ${api.url}: ${reason(result.error)}`);
-	if (!response.ok) throw new ApiError(what, response.status, asProblem(result.error));
+	if (!response.ok) throw new ApiError(what, response.status, asProblem(result.error), response.headers.get("retry-after"));
 	return {
 		data: result.data,
 		response
@@ -16191,6 +16236,40 @@ function manifestSubset(loaded, paths) {
 //#endregion
 //#region @analyzr/cli@0.0.0/src/commands/import.ts
 const CLI_COMMAND = "analyzr";
+var IncompleteImportError = class extends CliError {
+	name = "IncompleteImportError";
+	summary;
+	constructor(message, summary) {
+		super(message);
+		this.summary = summary;
+	}
+};
+function count(n, one, many) {
+	return `${n} ${n === 1 ? one : many}`;
+}
+function incompleteImportMessage(err, imported, incomplete) {
+	const api = err instanceof ApiError ? err : null;
+	const failure = api?.failure ?? (err instanceof Error ? err.message : String(err));
+	const by = {
+		created: 0,
+		revised: 0,
+		unchanged: 0,
+		failed: 0
+	};
+	for (const f of imported) by[f.outcome]++;
+	const done = incomplete.stoppedAt - 1;
+	const batches = done === 1 ? `Stapel 1 von ${incomplete.batches}` : `Stapel 1 bis ${done} von ${incomplete.batches}`;
+	const [first] = incomplete.notImported;
+	const rest = incomplete.stoppedAt === incomplete.batches ? `Stapel ${incomplete.stoppedAt}` : `Stapel ${incomplete.stoppedAt} bis ${incomplete.batches}`;
+	const reason = api === null ? null : retryAfterReason(api.status);
+	const seconds = api === null ? null : retryAfterSeconds(api.retryAfter);
+	const again = reason === null ? "noch einmal, sobald das behoben ist" : seconds === null ? "gleich noch einmal" : `in ${seconds} s (Retry-After) noch einmal`;
+	return [
+		failure,
+		`Der Import ist nur zum Teil durchgelaufen: Importiert ist ${batches} (${count(imported.length, "Datei", "Dateien")}: ${by.created} neu, ${by.revised} mit neuer Fassung, ${by.unchanged} unverändert, ${by.failed} fehlgeschlagen). Nicht importiert ist ${rest} (${count(incomplete.notImported.length, "Datei", "Dateien")}${first === void 0 ? "" : `, ab ${first}`}).`,
+		`${reason === null ? "" : `${reason}. `}Starte denselben Import ${again}: Was schon importiert ist, bleibt unverändert, der Rest kommt dazu.`
+	].join("\n");
+}
 function isSkippedXml(f) {
 	return f.outcome === "failed" && f.problem?.code === "bpmn-invalid" && f.problem["reason"] === "not-bpmn" && bpmnSuffixOf(f.path) === ".xml";
 }
@@ -16218,17 +16297,43 @@ async function sendImport(api, project, prepared, options = {}) {
 	const files = [...plan.failed];
 	const skipped = [...plan.skipped];
 	const impacts = [];
-	for (const group of plan.batches) {
+	for (const [index, group] of plan.batches.entries()) {
 		const subset = manifest === null ? null : dryRun ? manifest.manifest : manifestSubset(manifest, group.map((f) => f.path));
-		const result = await call(api, `${dryRun ? "preview the import" : "import"} into ${project}`, importModels({
-			client: api.client,
-			path: { project },
-			...dryRun ? { query: { dryRun: "true" } } : {},
-			body: {
-				files: group.map((f) => new File([f.bytes], f.path)),
-				...subset !== null && subset.files.length > 0 ? { manifest: JSON.stringify(subset) } : {}
-			}
-		}));
+		const sent = files.length;
+		let result;
+		try {
+			result = await call(api, `${dryRun ? "preview the import" : "import"} into ${project}`, importModels({
+				client: api.client,
+				path: { project },
+				...dryRun ? { query: { dryRun: "true" } } : {},
+				body: {
+					files: group.map((f) => new File([f.bytes], f.path)),
+					...subset !== null && subset.files.length > 0 ? { manifest: JSON.stringify(subset) } : {}
+				}
+			}));
+		} catch (err) {
+			if (dryRun || index === 0) throw err;
+			const incomplete = {
+				stoppedAt: index + 1,
+				batches: plan.batches.length,
+				notImported: plan.batches.slice(index).flatMap((g) => g.map((f) => f.path))
+			};
+			const imported = files.slice(plan.failed.length, sent);
+			const counts = {
+				created: 0,
+				revised: 0,
+				unchanged: 0,
+				failed: 0
+			};
+			for (const f of files) counts[f.outcome]++;
+			throw new IncompleteImportError(incompleteImportMessage(err, imported, incomplete), {
+				project,
+				files,
+				counts,
+				...skipped.length > 0 ? { skipped } : {},
+				incomplete
+			});
+		}
 		for (const f of result.files) if (isSkippedXml(f)) skipped.push({
 			path: f.path,
 			reason: "not-bpmn"
@@ -16670,7 +16775,19 @@ async function importCommand(io, dir, opts) {
 		const { created } = await ensureProject(api, opts.project, opts.name ?? opts.project);
 		if (created && !opts.json) io.stdout(`created project ${opts.project}\n`);
 	}
-	const summary = await sendImport(api, opts.project, prepared, { dryRun: opts.dryRun === true });
+	let summary;
+	try {
+		summary = await sendImport(api, opts.project, prepared, { dryRun: opts.dryRun === true });
+	} catch (err) {
+		if (err instanceof IncompleteImportError) {
+			if (opts.json) io.stdout(`${JSON.stringify(err.summary, null, 2)}\n`);
+			else io.stdout(formatImport(err.summary, {
+				verbose: opts.verbose === true,
+				command
+			}));
+		}
+		throw err;
+	}
 	const nothing = summary.files.length === 0;
 	if (opts.json) io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
 	else io.stdout(formatImport(summary, {

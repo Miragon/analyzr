@@ -36,6 +36,10 @@ export const PROBLEM_TEXTS: Record<ProblemCode, string> = {
   'wrong-task-kind': 'Das passt nicht zu dieser Art von Aufgabe.',
   'payload-too-large': 'Das ist zu groß für eine Anfrage.',
   'unsupported-media-type': 'Dieses Format nimmt analyzr nicht an.',
+  // 429 (owner decision 39): the caller already has as many parse-heavy requests in flight as it
+  // may (this page's own, other tabs' and the CLI's count together); nothing was done
+  'too-many-requests':
+    'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
   // 503 (blind review 14): the head's candidate pass, which the open questions and the claim
   // inputs rest on, was not computed in time; nothing was written.
   'server-busy':
@@ -68,6 +72,13 @@ export const PROBLEM_REASON_TEXTS: Readonly<Record<string, string>> = {
     'Diese Anfrage hat die Rechenzeit aufgebraucht, die analyzr zum Lesen von BPMN gibt. Verteil die Arbeit auf mehrere Anfragen, etwa die Dateien auf mehrere Importe.',
   'server-busy':
     'Der Server ist gerade ausgelastet und hat das Modell nicht rechtzeitig gelesen. Versuch es später noch einmal.',
+  // 503 `server-busy` (owner decision 39): the server's queue of BPMN to read is full
+  'parse-queue-full':
+    'Der Server liest gerade so viele Modelle, dass er keine weiteren annimmt. Gespeichert ist nichts. Versuch es in ein paar Sekunden noch einmal.',
+  // 503 `server-busy` (owner decision 39, blind review 17): a read found the model changed every
+  // time it read it again
+  'model-changing':
+    'Das Modell wurde gerade immer wieder geändert, während analyzr es las. Geändert ist dadurch nichts. Versuch es in ein paar Sekunden noch einmal.',
   'too-many-elements':
     'Das Modell hat mehr als 50.000 XML-Elemente (Verweise in Attributen mitgezählt). Teile es auf mehrere Dateien auf und importier sie.',
   'not-xml':

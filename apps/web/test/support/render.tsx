@@ -68,6 +68,8 @@ export interface Call {
   headers: Record<string, string>;
   /** A multipart import's part `manifest` (UX8), when it has one. */
   manifest?: string;
+  /** The request's abort signal: aborted once the caller cancels it. */
+  signal: AbortSignal;
 }
 
 type Handler = (call: Call) => Response | Promise<Response>;
@@ -98,6 +100,7 @@ export function stubApi(routes: Record<string, Handler>): Call[] {
         search: url.search,
         headers: Object.fromEntries(request.headers.entries()),
         ...(manifest === undefined ? {} : { manifest }),
+        signal: request.signal,
       };
       const handler = routes[`${request.method} ${url.pathname}`];
       // The owner session is opened before the first API request; answer it unless a test cares.

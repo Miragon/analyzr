@@ -20,8 +20,9 @@ import {
   landscapeVersion,
   type CandidatePassOutcome,
 } from '../../src/domain/ports.ts';
+import { ParseBudget, withParseBudget } from '../../src/parse/budget.ts';
 import { DecodedPass, encodePass } from '../../src/parse/candidate-codec.ts';
-import { ParsePool, candidateLimitMessage } from '../../src/parse/pool.ts';
+import { ParseAborted, ParsePool, candidateLimitMessage } from '../../src/parse/pool.ts';
 import { corpusFiles } from '../support/corpus.ts';
 
 async function corpusFacts(name: string): Promise<ProjectFacts> {
@@ -365,6 +366,26 @@ describe('passes projects share and a request’s deadline (blind review 14)', (
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('ends the wait of a request whose client went away, and computes the pass for the next read (owner decision 39)', async () => {
+    const { passes, pending, sized, facts } = stubbed(1000, { waitMs: CANDIDATE_WAIT_MS });
+    const controller = new AbortController();
+    const budget = new ParseBudget(60_000, controller.signal);
+    const waiting = withParseBudget(budget, () =>
+      withCandidateBudget(10_000, () => passes.get({ facts: facts('a'), version: 'v-a' })),
+    );
+    expect(await settledYet(waiting)).toBe('pending');
+    controller.abort();
+    await expect(waiting).rejects.toBeInstanceOf(ParseAborted);
+    // a request whose client is already gone waits for nothing
+    await expect(
+      withParseBudget(budget, () => passes.get({ facts: facts('a'), version: 'v-a' })),
+    ).rejects.toBeInstanceOf(ParseAborted);
+    // the pass goes on and the next read takes it
+    const next = passes.get({ facts: facts('a'), version: 'v-a' });
+    pending.get('a')?.(sized(10));
+    expect((await next).ok).toBe(true);
   });
 
   it('starts a request’s budget at its first wait, not at its start (blind review 15)', async () => {

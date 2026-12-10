@@ -239,6 +239,33 @@ describe('analyzr-read models and external-ids', () => {
     expect(server.log.length).toBe(before);
   });
 
+  it('says in German that nothing was done and when to send it again on a 429 or 503 (owner decision 39)', async () => {
+    const api = (status: number, retryAfter: string) => ({
+      base: analyzrBase('http://127.0.0.1:7400'),
+      credential: { kind: 'agent-token' as const, secret: TOKEN },
+      fetch: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ code: status === 429 ? 'too-many-requests' : 'server-busy' }),
+            {
+              status,
+              headers: { 'content-type': 'application/problem+json', 'retry-after': retryAfter },
+            },
+          ),
+        ),
+    });
+    await expect(
+      send(api(429, '2'), { kind: 'models', project: 'p' }, 'list the models of p'),
+    ).rejects.toThrow(
+      'cannot list the models of p: analyzr answered 429 too-many-requests\nDu hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt; geändert wurde nichts. Versuch es in 2 s noch einmal (Retry-After).',
+    );
+    await expect(
+      send(api(503, '5'), { kind: 'models', project: 'p' }, 'list the models of p'),
+    ).rejects.toThrow(
+      'analyzr answered 503 server-busy\nanalyzr ist gerade ausgelastet; geändert wurde nichts. Versuch es in 5 s noch einmal (Retry-After).',
+    );
+  });
+
   it('names no credential when a request fails', async () => {
     const api = {
       base: analyzrBase('http://127.0.0.1:7400'),

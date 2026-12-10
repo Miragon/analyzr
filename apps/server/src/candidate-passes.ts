@@ -35,6 +35,8 @@ import type { MiddlewareHandler } from 'hono';
 
 import type { CandidatePassOutcome, PassRequest } from './domain/ports.ts';
 import type { DecodedPass } from './parse/candidate-codec.ts';
+import { currentParseBudget } from './parse/budget.ts';
+import { ParseAborted } from './parse/pool.ts';
 
 /**
  * The bytes the cache keeps (128 MiB). A pass emits at most 300,000
@@ -294,10 +296,15 @@ export class CandidatePasses {
   /**
    * The flight's outcome, or `server-busy` once the reader waited
    * {@link waitMs} or its request's budget is spent ({@link candidateWait});
-   * the request's first wait starts that budget.
+   * the request's first wait starts that budget. Where the request's client
+   * goes away meanwhile (owner decision 39, its parse budget's `signal`),
+   * the wait ends with {@link ParseAborted}; the pass goes on for the next
+   * read.
    */
   private waitFor(flight: Flight): Promise<CandidatePassOutcome> {
     if (!Number.isFinite(this.waitMs)) return flight.done;
+    const signal = currentParseBudget()?.signal;
+    if (signal?.aborted === true) return Promise.reject(new ParseAborted());
     const budget = budgets.getStore();
     let ms = this.waitMs;
     if (budget !== undefined) {
@@ -306,11 +313,18 @@ export class CandidatePasses {
     }
     if (ms <= 0) return Promise.resolve(BUSY);
     let timer: NodeJS.Timeout | undefined;
-    const limit = new Promise<CandidatePassOutcome>((resolve) => {
+    let onAbort: (() => void) | undefined;
+    const limit = new Promise<CandidatePassOutcome>((resolve, reject) => {
       timer = setTimeout(() => resolve(BUSY), ms);
       timer.unref();
+      if (signal === undefined) return;
+      onAbort = () => reject(new ParseAborted());
+      signal.addEventListener('abort', onAbort, { once: true });
     });
-    return Promise.race([flight.done, limit]).finally(() => clearTimeout(timer));
+    return Promise.race([flight.done, limit]).finally(() => {
+      clearTimeout(timer);
+      if (onAbort !== undefined) signal?.removeEventListener('abort', onAbort);
+    });
   }
 
   private dispatch(): void {

@@ -18,6 +18,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { stripTrailingSlashes } from '@analyzr/contracts/paths';
+import { retryAfterNotice } from '@analyzr/contracts/retry-after';
 
 /** The REST API's prefix (`API_PREFIX` of the contracts). */
 export const API_PREFIX = '/api/v1';
@@ -372,8 +373,10 @@ export async function send<T>(api: Analyzr, request: ReadRequest, what: string):
   }
   if (!response.ok) {
     const problem = await problemOf(response);
+    // a 429 or 503 (owner decision 39): in German, nothing was done and when to send it again
+    const notice = retryAfterNotice(response.status, response.headers.get('retry-after'));
     throw new AnalyzrError(
-      `cannot ${what}: analyzr answered ${response.status}${problem.text === '' ? '' : ` ${problem.text}`}`,
+      `cannot ${what}: analyzr answered ${response.status}${problem.text === '' ? '' : ` ${problem.text}`}${notice === null ? '' : `\n${notice}`}`,
       response.status,
       problem.code,
     );

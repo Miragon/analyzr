@@ -58,7 +58,9 @@ transcript pre-processor and its privacy and security review,
 0.1.7, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)), the bound on pairs by a shared name (owner
 decision 35 with the integrate plugin 0.1.9, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08))
 and the bounded candidate scoring (owner decision 36 with the integrate plugin 0.1.10,
-[Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) are in. The public
+[Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) are in; the
+request limits (owner decision 39 with the integrate plugin 0.1.11,
+[Request limits](#request-limits-owner-decision-39-2026-12-09)) are on their branch. The public
 read-only demo of owner decision 20 runs at https://analyzr-demo.fly.dev after the first deploy
 ([Demo deployment (Fly.io)](#demo-deployment-flyio)).
 
@@ -82,7 +84,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `apps/server`: full CONCEPT §2 schema, domain use cases with `policy.require`, ingest/import/delete as one transaction (facts, rule tier, assertions, endpoint state, analysis tasks, events) with the real `@analyzr/bpmn-facts` and `@analyzr/relations`, every REST route of the contracts, local mode (Host/Origin guard, owner session cookie, owner key for the CLI, agent tokens), MCP `/mcp` with the eight read tools, the built web UI at `/` | working; importing `nordwind-handel` and `stadtwerke-auental` reproduces the rule relations and findings of `eval:candidates` exactly (integration test); MCP contract test with the SDK client |
 | `packages/procedures`: the procedures `analyzr-relations@0.2.0` (`relations.md`, status `released`, M3; judge each pair once) and `analyzr-placements@0.1.0` (`placements.md`, `released`, `kind: placement`, M4 S5), the loader for MCP `get_procedure`, the wrappers for the MCP prompts `work_pipeline` and `place_processes` and the Claude Code skills (`renderPipelineWrapper`, `renderAdHocWrapper`, `renderSkill`, `pnpm --filter @analyzr/procedures generate`), the `draft_value_chain` prompt text (`prompts/`) ([below](#the-relations-procedure-m3), [placements](#the-placement-pipeline-and-analyzr-placements-m4-s5)) | working; unit tests (frontmatter, wrappers, the guard against skill expansion), the drift test of the generated skill and plugin version, a sha256 guard that keeps a released version's skill from changing, and a server test that keeps the procedure's limits, invalid reasons (relations and no-links), tool names and tool arguments in line with the contracts and the MCP tools; three LLM dev runs of `0.1.0` on `nordwind-handel` (Sonnet 5.5: precision 100 %, recall 78.6 %, 0 must_not_link; [M3](#m3-2026-10-08)) |
 | `plugins/analyzr`: Claude Code plugin `analyzr` (0.3.0, its own version since S5) with the generated skills `/analyzr:relations [project] [max-tasks]` and `/analyzr:placements [project] [max-tasks]` and no MCP server; `.claude-plugin/marketplace.json`: the repository as marketplace `analyzr` (`claude plugin install analyzr@analyzr`) | working; `claude plugin validate --strict` passes for both manifests (Claude Code 2.1.295 for 0.3.0); drift tests and the per-release sha256 table in `@analyzr/procedures`; not yet run with a model |
-| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.10; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 861 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 9 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; not yet invoked as a skill in a Claude Code or Codex session, its guard setup, the pre-approval of `analyzr-read.mjs`, the converter and picture paths, the interview guide and its read-only server `analyzr-lesen`, interview-facts with its read lock not tried live ([HANDOFF.md](HANDOFF.md) §8) |
+| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.11; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08); 0.1.11 for owner decision 39: the bundled `analyzr.mjs` with the contracts of the request limits (the problem `too-many-requests`, `Retry-After` on 429 and 503) and, with `analyzr-read.mjs`, a German sentence for a 429 or 503 naming its `Retry-After`, nothing else, [Request limits](#request-limits-owner-decision-39-2026-12-09)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 861 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 9 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; not yet invoked as a skill in a Claude Code or Codex session, its guard setup, the pre-approval of `analyzr-read.mjs`, the converter and picture paths, the interview guide and its read-only server `analyzr-lesen`, interview-facts with its read lock not tried live ([HANDOFF.md](HANDOFF.md) §8) |
 | `examples/agents` (M3, placements since M4 S5): reference setups for Claude Code (interactive, headless `run-headless.sh [--skill placements]`), Claude Desktop (both bridge entries, German start prompts for relations, placements and drafting a chain; since M6 S6 step 2 two generated ones on the read-only connector `analyzr-lesen`, an interview guide from the Markdown export and specs from pictures and PDFs) and Codex; documentation, not workspace packages, not in the image; no Agent SDK setup for now (owner decision 16, [HANDOFF.md](HANDOFF.md) §4) | checked without a model ([M3](#m3-2026-10-08)): shellcheck and dry runs of `run-headless.sh` against fakes (incl. failed batches, a reused log directory and a trailing slash in `ANALYZR_URL`), the Codex TOML parses; since M6 S6 step 2 the two generated Desktop start prompts by `@analyzr/integrate`'s drift and texts tests (the picture prompt's example validated and rendered); no setup has run a model yet |
 | M2 backend: analysis pipeline (claim/submit/release, lease, long-poll), claim input (with the M3 additions: message-flow ends, partner and process documentation, findings, and `judged`/`skip`), submissions, ad-hoc proposals, review (accept/reject/hold/correct, bulk, notes, timeline), model engine, relation provenance, answered findings hidden ([below](#analysis-pipeline-and-review-m2)); judge each pair once (`analyzr-relations@0.2.0`: the basis of agent judgements, the assignment at the claim, stored no-links, `Relation.noLinks`, `uncovered`; [below](#judge-each-pair-once)) | working over REST and MCP; real-Postgres integration tests incl. concurrent claims, lease expiry, cancellation, decision memory across re-uploads, the claim-input size and additions on both corpus landscapes, judge each pair once (`judge-once.test.ts`); MCP contract test with the SDK client; reviewed in the web UI ([Review in the web UI](#review-in-the-web-ui-m2)); end to end against the Docker stack with the simulation agent (HTTP and the bridge in the container; before 0.2.0) and in the browser (`e2e/pipeline.spec.ts`: review, re-upload, `suppressed` vs. `reopened`) |
 | `apps/cli`: `analyzr seed` (M3: `--project`, `--token-name`; M4 S4: `--value-chains`), `import` (M6 S1: the shared file rule, keys derived before sending, skipped plain XML, extractor warnings, the waiting tasks and the next agent step), `models list/requeue/delete` (M6 S1; since S5c-2 `models amend|pull`), `questions` (M6 S4; since S5a `questions [list]` and `questions answer`; since S5c-1 `questions outside|link|place` and notes without kinds; since S5c-2 `questions amend`; since UX2a `questions --group` and the groups in its summary line), `amendments list|export|withdraw` (M6 S5c-2), the amendments in `import`'s output (M6 S5c-2), `import` reading the manifest `analyzr-import.json` (pinned keys, provenance, import warnings with `next:` lines) and `models external-ids` (M6 S2a), `import`'s `next:` line with the web link for the unique calls of derived models and its agent-token notice (M6 S2c-2), `rules add --derived` and, with the owner key, `import`'s dry-run line and `next:` step for owners' rules for derived calls (M6 S2c-3), `rules pre-trust` and the system line's count of acceptances from before the trust rule (M6 S2c-4), `import`'s owner-rule suggestion leaving out calls into this import's reconstructed or as-told files (owner decision 30 (2)), `token create/list/revoke`, `status`, `health`, and `analyzr mcp` (stdio bridge for Claude Desktop); since M6 S3c step 3 the commands both CLIs share in `src/core-program.ts` (every one but `seed` and `mcp`), the parse guard in both (a word that reads as a flag is no option value, exit 2) and `src/plugin-main.ts`, the entry of the integrate plugin's bundled CLI `analyzr.mjs` (bundled since 0.1.4: next steps naming `node <path> --url <url>`, the owner key for this machine only; [M6 S3c step 3](#m6-s3c-step-3-2026-10-21), [step 4](#m6-s3c-step-4-2026-10-21)) | working; unit tests, an e2e test against a real server, and a live check against the running Docker stack; since M6 S3c step 3 parity tests of the plugin's entry against the checkout's, from source and since step 4 on the bundle |
@@ -2224,7 +2226,7 @@ keeps `Usage: analyzr …` with a description that says to run it as
 `plugins/analyzr-integrate` is a second Claude Code plugin, next to the pipeline plugin
 `plugins/analyzr`, for interactive, non-pipeline skills
 ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.7, "S3b as delivered" in §8). Its
-version lives in its own `.claude-plugin/plugin.json` (0.1.10, owner decision 36) and moves with
+version lives in its own `.claude-plugin/plugin.json` (0.1.11, owner decision 39) and moves with
 every change of any plugin file: `RELEASES` in `tools/integrate/test/plugin.test.ts` pins a
 sha256 over the plugin's files per version, and the failing test prints the new hash. Its skills are unversioned (no
 `RELEASED` or `PLUGIN_RELEASES` row); the marketplace entry is pinned in
@@ -4742,11 +4744,22 @@ abspecken“):
   runs in a worker thread: `poolAnalysis` binds `AnalysisPort.extract`, `readAmendable` and
   `amend`, so uploads, imports and their dry runs, amendments, every re-derivation of a head and
   the change list's export go through it. At most 4 workers (one CPU left to the event loop), one
-  task each at a time, the rest queued. A task may take 20 s of its worker thread's CPU time
+  task each at a time, the rest queued: at most 2 per worker wait (8 with 4 workers,
+  `PARSE_LIMITS.queuedPerWorker`), and one more is refused at once, `ParseQueueFull`, 503
+  `server-busy` with reason `parse-queue-full` and `Retry-After: 5` (owner decision 39; a task
+  that finds a worker free or one more to start waits for none and is never refused so). A task
+  may take 20 s of its worker thread's CPU time
   (owner decision „CPU-Zeit 20 s“): the pool reads it with `worker.cpuUsage()` when the rest of
   the limit could have passed at the earliest (a thread's CPU time grows no faster than the wall
   clock), so a busy machine that gives the thread less of the CPU does not refuse a task; a
-  wall-clock backstop of 60 s from handing the task over ends a thread that hardly runs at all.
+  wall-clock deadline of 60 s from asking for a worker (owner decision 39: the wait for a worker
+  and a new worker's start count; before, 60 s from handing the task over) ends a thread that
+  hardly runs at all, and a task still waiting at it is refused without a worker. A request whose
+  client went away (its parse budget carries the request's `AbortSignal`) takes its waiting task
+  out of the queue at once (`ParseAborted`, nothing parsed, nothing charged) and starts none; a
+  running task is ended once it has run `ABORT_GRACE_MS` (1 s) and charged as at a limit, and its
+  answer is dropped if it comes sooner (most tasks take less than a second, and ending a worker
+  costs the next task a new worker's start).
   Past either the worker is ended (`worker.terminate()`; the next task gets a new one), a worker
   past 512 MB of old-generation heap is ended by V8 (`resourceLimits`,
   `ERR_WORKER_OUT_OF_MEMORY`): 422 `bpmn-invalid` with reason `too-complex` past the CPU time or
@@ -4855,8 +4868,9 @@ abspecken“):
   0.9 s, a new worker's start included). So an answered task can cost the machine up to about twice
   the CPU time it is charged, a request's 120 s up to about 240 s, and 4 busy workers can keep more
   than 4 cores busy, the one meant for the event loop included. The limits stay as calibrated: they
-  were calibrated on the worker's CPU time, and how much of the machine parsing may take at once is
-  the PR „Anfragegrenzen“'s (HANDOFF §7).
+  were calibrated on the worker's CPU time. Owner decision 39 bounds how many workers one caller
+  holds (3 requests in flight) and how many tasks wait (2 per worker), not the share of the machine
+  parsing may take; that stays as it is.
 - **Refused before parsing** (`markup-warnings.ts`, `not-xml`): only what no export writes,
   measured by one linear pass that follows saxen's tokenizer. It follows saxen 11.2.0 and
   moddle-xml 12.3.1 (`FOLLOWED_READER`); only bpmn-moddle is pinned, and `hostile.test.ts` fails
@@ -4920,14 +4934,13 @@ column. Known limits:
   closed), say the main thread by a long computation or the worker's thread by a machine too busy
   to give it the CPU, the 1 s wait runs out and the task is charged the wall time since it was
   handed over, more than its CPU time (an answered task's until its answer came).
-- An amendment, a withdrawal and a PUT's derivation parse inside the request's database
-  transaction and under the project lock, so the project's writes wait for the parse, and a
-  request waiting for a worker holds its database connection (a dry run too). A document past the
-  limits costs a worker 20 s of CPU time (up to 60 s of wall clock), a request up to 120 s: one
-  caller can keep every worker busy while the others wait, the queue has no bound, a request whose
-  client is gone still parses, the wait for a worker is not limited, and an import's parts are
-  counted after its whole body is read. That is the PR „Anfragegrenzen“, directly after this one
-  (HANDOFF §7 "Bounds on parsing BPMN").
+- Until owner decision 39 an amendment, a withdrawal and a PUT's derivation parsed inside the
+  request's database transaction and under the project lock, one caller could keep every worker
+  busy, the queue had no bound, a request whose client was gone still parsed, the wait for a worker
+  was not limited, and an import's parts were counted after its whole body was read; decision 39
+  ([Request limits](#request-limits-owner-decision-39-2026-12-09)) ends each. A document past the
+  limits still costs a worker 20 s of CPU time (up to 60 s of wall clock) and a request up to
+  120 s, and three callers can each hold three workers' worth of requests (the pool has four).
 - The relations of many endpoints sharing one key grow with the square of their number, on the
   main thread after the parse: on a branch of its own (HANDOFF §7).
 - The main thread's work after a parse has no bound of its own: `factsHash`, inserting the facts
@@ -10404,9 +10417,11 @@ running), so wall times are indicative; event, row and byte counts are exact.
    history is append-only, and every later recompute reads all of it: `recomputeProject` the
    project's relation assertions (`assertions.listForProject`), `recomputeRulePlacements` the
    chain's placement assertions (`placementAssertions.listForChain`). So a writer who toggles such a
-   model makes every later write of the project slower, without limit. Nothing bounds that yet; the
-   per-caller write limit (429) of the planned pull request „Anfragegrenzen“ will bound its rate
-   ([HANDOFF.md](HANDOFF.md) §7). CONCEPT §2 ("Bound on pairs by a shared name") says so too.
+   model makes every later write of the project slower, without limit. Owner decision 39's limit
+   per caller ([Request limits](#request-limits-owner-decision-39-2026-12-09)) bounds how many such
+   writes one caller has in flight (3), not their rate: a writer who waits for each answer can
+   toggle on; a rate limit stays open ([HANDOFF.md](HANDOFF.md) §7). CONCEPT §2 ("Bound on pairs by
+   a shared name") says so too.
 3. **A finding's refs in an answer („Kappen mit Anzahl“).** A `name-fan-out` names every end of its
    name. An answer now lists at most `MAX_FINDING_REFS` (100) refs of a finding, the first in the
    finding's own order (sorted by UTF-16 code units), and counts all of them in `refCount`
@@ -11391,8 +11406,10 @@ head facts read twice); `GET …/landscape` and `GET …/findings` compute the c
 and list no `claim-bound` while the pass is not ready within 30 s or the queue is full (saying so
 with `claimBoundUnavailable`, kept by no cache); a dry run's `findingsAdded` and
 `findingsResolved` do not predict a `claim-bound`; import dry runs need only `read` and their passes
-are never dropped as superseded, so four parallel dry runs of one reader fill the candidate queue
-(the per-caller limit of the planned „Anfragegrenzen“ is to bound this, HANDOFF §7); a submission
+are never dropped as superseded, so four parallel dry runs of one reader filled the candidate
+queue: owner decision 39's limit per caller lets one caller's requests wait for at most three passes
+at once, but a pass whose waiters gave up (30 s, or the client went away) stays queued, so a reader
+who sends dry runs of costly landscapes again and again can still fill it over time (HANDOFF §7); a submission
 answers at most 200 pairs of a claim's 500 as relations (blind review 14, item 3);
 `eval:descriptive`'s claim estimate does not apply the `compatible` bound (no corpus model comes
 near it); the assessor and the candidate tier differ beyond the text bounds (second review, item 6);
@@ -11417,7 +11434,8 @@ again in a few seconds.
 
 ### Owner writes over many items, decision 38's second choice (2026-12-09)
 
-Branch `dominikhorn93/batch-owner-paths` from `main` (`ed501b2`, PR #44). Owner decision 38's
+Branch `dominikhorn93/batch-owner-paths` from `main` (`ed501b2`, PR #44), merged on 2026-12-09 as
+PR [#45](https://github.com/Miragon/analyzr/pull/45) (`94b2d1f`). Owner decision 38's
 second choice („Später eigener PR“, [HANDOFF.md](HANDOFF.md) §4 decision 38 and §7): the owner's
 writes whose size no request bounds wrote one row at a time, an event, an assertion and an UPDATE
 (and maybe an `endpoint_changed`) per item: the auto-accept rules' apply (one
@@ -11561,3 +11579,359 @@ request bounds (after a trust review, every derived call a project-wide recomput
 `trust-review.ts`). Within one call of the measurement the
 assertion inserts grew slower chunk by chunk on freshly written tables (above), so the cost per
 item may grow with the count; counts far above 10,000 are untested.
+
+### Request limits, owner decision 39 (2026-12-09)
+
+Branch `dominikhorn93/request-limits` from `main` (`94b2d1f`, PR #45). Owner decision 39 („PR
+Anfragegrenzen, direkt danach“ of 2026-12-08, done on 2026-12-09; [HANDOFF.md](HANDOFF.md) §4
+decision 39 and §7): the fourth review of decision 34 found that an amendment, a withdrawal and a
+PUT's derivation parse inside the request's database transaction and under the project lock, that
+a request waiting for a worker holds its database connection (a dry run too), and that nothing
+bounds what one caller asks of the parse pool. Every number and design choice below is the
+implementing agent's (HANDOFF §4 decision 39 lists them for the owner to overrule), but for the
+owner's two answers to blind review 17 of 2026-12-10, „Nur echtes Parsen zählen“ (shared parses,
+a read route's slot only for a parse of its own) and „Limit nach Kapazität“ (the limit after the
+parse pool), and what follows from them ("Blind review 17" below).
+
+- **BPMN outside transactions** (`apps/server/src/parse/outside.ts`, the store's `read` and
+  `write`, the middleware `requestParses`). `parsesOutsideTransactions` wraps the analysis port's
+  `extract`, `readAmendable` and `amend`. Inside a transaction of a request, a parse the request
+  has not read yet rejects with `ParseNeeded`; the transaction is rolled back (its connection and
+  the project lock are free), `runOutsideParses` runs the parse outside it and runs the
+  transaction again from its start, which now finds the result; a parse outside a transaction is
+  kept for the request too, so the ingest's derivations before its write and an amendment cost's
+  after it are found. This is decision 36's `withPasses` pattern (a transaction asks, ends, the
+  work runs outside, the transaction runs again), generic in the infrastructure: the domain keeps
+  its port and its store, and the use cases are unchanged but for two points: an amendment's new
+  ids are made once per request (each run derives the same head, whose input names them), and the
+  change list reads the heads whose message names it names before its transaction (it would
+  otherwise run once per such model, and past 12 runs answer 409: found while auditing the
+  transactions that parse, pinned by a test with 14 models). The ingest's memo of a file's parse
+  keeps no failed one.
+  - *Version check.* A parse is found only by its exact input: the operation, the model key, the
+    sha256 of the bytes and of the amendments' JSON. A run reads the head and the amendments anew,
+    so it never writes what was derived from another head or another set of amendments. A change
+    is a run whose parses before its last are no prefix of the next run's parses, or an `amend` of
+    a model from other amendments than the request derived that model from before (an import's
+    derivation before its write, then a write in between). At the first change the transaction
+    parses once more; at a second change in the same request it answers 409 `conflict` („the
+    model changed twice while its BPMN was read“) and writes nothing. One change is counted once:
+    a model that a later run of the same transaction derives again from other inputs counts only
+    where that run differs from the run before it (one replacement of the uploaded bytes during a
+    withdrawal was counted twice, at the new bytes' reading and at their derivation, and answered
+    409: blind review 17). A transaction runs at most 12 times (`MAX_ATTEMPTS`), a safety net: it
+    asks for at most three parses per model it derives (the uploaded bytes' facts, the amendable
+    document, the amended bytes).
+  - *Reads read again* (blind review 17). A read (a transaction of the store's `read`: the
+    amendable fields, the change list and every dry run) writes nothing it could have read stale,
+    so it never counts changes: it reads again until it has what it asked for, and only where what
+    it read changed at each of its 12 runs does it answer **503 `server-busy`** (`reason:
+    model-changing`, `Retry-After: 5`), which its contract declares; before, a read answered the
+    write's 409, which the read routes do not declare.
+  - *Guarantees kept.* Every write still is one transaction, so an import stays all or nothing,
+    and events and versions are written as before; a run that ended for a parse is rolled back
+    and writes nothing; dry runs answer as before. The server's whole suite passes unchanged
+    besides the messages of the wall-clock limit, and the eval reports are byte for byte the same.
+- **Shared parses** (`apps/server/src/parse/shared.ts`, `SharedParses`; the owner's „Nur echtes
+  Parsen zählen“ of 2026-12-10). Every parse of a request goes through one `SharedParses` per
+  server, found by the version check's key (the operation, the model key, the sha256 of the
+  bytes and of the amendments, and the facts version): requests that need the same parse at the
+  same time wait for one *flight*, and a parse that answered is *kept* for the requests after
+  them, the newest used first, at most **64 parses of 8 MiB of input** in all
+  (`SHARED_PARSE_LIMITS`; a parse of more input is not kept; a restart forgets them). Each
+  request gets its own copy (`structuredClone`), so none changes what another reads. A flight
+  runs on its starter's parse budget and is ended (its client gone) only once no request waits
+  for it any more. What is the starter's own is neither kept nor handed on (`parseShares`: its
+  budget spent, `budget-exhausted`, or the deadline of a busy server, `server-busy`), nor is a
+  flight that failed (a full queue, a client gone, a bug): whoever waited reads it itself. A
+  document's own refusal (the library's, `too-complex`) is kept like an answer. Twenty field
+  loads of one model are one parse; in the unchanging public demo only a model's first view
+  parses. `AnalyzrApp.sharedParses` exposes the counts for tests and measurements.
+- **Limit per caller** (`http/caller-limit.ts`, `CallerLimiter`). A principal may have
+  `MAX_CALLER_REQUESTS` = **3** requests in flight on the routes that read BPMN, write models or
+  save value chains (`CALLER_LIMITED_ROUTES`: the model PUT and import with their dry runs, a
+  model's deletion, an element's amendable fields, an amendment, a withdrawal and the withdrawal of
+  all of a model's amendments with their dry runs, the change list, and a value chain's creation,
+  save and deletion with their dry runs); each declares 429 in the contracts, and a unit test
+  holds the list and the contracts together. Where the parse pool has fewer workers and queue
+  places, a caller may have one fewer than they are together, at least 1 (`callerLimitFor`,
+  `max(1, min(3, workers + queued − 1))`: **2 with one worker** and its queue of two; the owner's
+  „Limit nach Kapazität“ of 2026-12-10), so one caller never fills a small server's worker and
+  queue (before, its three requests did, and every other caller got 503). A write or a dry run
+  takes its slot at its start; one more answers **429 `too-many-requests`** (`reason:
+  caller-limit`, `limit`) with **`Retry-After: 2`** before its body is read (the middleware sits
+  before the routes' body limits). A read route (the amendable fields, the change list) takes one
+  only when it starts a parse of its own (`admitParses`; the owner's „Nur echtes Parsen
+  zählen“): one that waits for another request's flight or finds the parse kept takes none, and
+  one refused there answers the same 429. It holds its slot until it is answered and every parse
+  it started has ended: a flight whose starter's client went away goes on while another request
+  waits for it, and keeps the slot (else a caller could run flights past its limit by leaving).
+  The owner is one principal on the web and the CLI alike, the read-only demo's visitors are one,
+  every agent token is one. A request holds its slot until its answer is built, its waits for a
+  worker and for candidate passes included, so one caller holds at most three of the four workers
+  and waits for at most three candidate passes at once. Counted in memory, per process (the server is one process). The reads that wait for a
+  head's candidate pass (the open questions, the summary, a claim) are not limited: they parse no
+  BPMN, and their wait is bounded by `CANDIDATE_WAIT_MS` and the candidate queue (decision 36).
+- **Bounded parse queue** (`ParseQueueFull`). At most `PARSE_LIMITS.queuedPerWorker` = **2** tasks
+  per worker wait (8 with 4 workers); a task past them is refused at once, **503 `server-busy`**
+  (`reason: parse-queue-full`, `maxQueued`) with **`Retry-After: 5`**, unless a worker is free or
+  one more may start. `RETRY_AFTER_S` (`http/problem.ts`) gives every 429 and 503 its
+  `Retry-After`, the candidate pass's 503 included (5 s).
+- **Deadline from asking.** A task's 60 s wall-clock limit counts from its asking for a worker:
+  its wait and a new worker's start count, and a task still waiting at it is refused without a
+  worker (422 `bpmn-invalid`, reason `server-busy`, as the backstop before).
+- **Abort on disconnect.** `@hono/node-server` aborts the request's signal when the client closes
+  the connection before the answer is sent; the parse budget carries it. A waiting task leaves the
+  queue at once and starts no worker (`ParseAborted`, nothing charged); a request whose client is
+  gone before it asks starts nothing. A running task is ended `ABORT_GRACE_MS` = **1 s** after
+  its hand-over to the worker (at once where it has run that long already), and charged as at a
+  limit; an answer that comes sooner is dropped and the worker kept
+  (most tasks take less than a second, and ending a worker costs the next task a new worker's
+  start, about 0.5 s). A wait for a candidate pass ends the same way, and the pass goes on for the
+  next read. Such a request is answered 503 `server-busy`, which nobody reads.
+- **Multipart counted while streaming** (`http/multipart.ts`, `readMultipart`, `PartCounter`). An
+  import's body is read chunk by chunk; its bytes and its parts are counted as they arrive, and
+  past 50 files, a second `manifest`, `MAX_IMPORT_PARTS` = 64 parts, a part whose header block
+  has more than 16 KiB (`MAX_PART_HEADER_BYTES`, „the header of a part may have at most 16384
+  bytes“; the contract names it since blind review 17) or 26 MiB (25 MiB of files and 1 MiB of
+  framing; a larger `Content-Length` before reading) the request is refused at once (422
+  `validation-failed`, 413 `payload-too-large`) and the rest is never read: the reader's lock is
+  released, the body not cancelled ("CI on PR #46" below). Only then does undici parse the body
+  as form data; its own parse stays the authority on the parts.
+- **Clients.** The CLI and the integrate plugin's scripts retried nothing before and retry nothing
+  now: a 429 means the caller's own requests are still running (the CLI's import sends one batch
+  at a time, so only another tab, tool or agent of the same principal makes it hit), and a 503
+  means the server is full, which a human or the agent decides about. Both add one German
+  sentence to the error that nothing was changed and when to send it again, from `Retry-After`
+  (`retryAfterNotice`, `@analyzr/contracts/retry-after`, a module without imports that
+  `analyzr-read.mjs` bundles alone); integrate plugin 0.1.11. An import of several batches whose
+  later batch is refused (a 429, a 503 or any other error) did say „geändert wurde nichts“,
+  though the batches before it were imported: the CLI now lists what was imported (the usual
+  list, or `incomplete` with the refused batch and the files not imported in `--json`), says in
+  German which batches were imported and which not, from which file on, and to send the same
+  import again after `Retry-After` (the imported files come back `unchanged`), and exits 1
+  (`IncompleteImportError`, blind review 17; the plugin's bundled CLI follows, 0.1.11 unreleased).
+  The web says the 429 and the new 503 with „du“ wherever such a request is refused (the upload's
+  preview and import, the amend form, a value chain save, the withdrawal offer), and cancels an
+  amendment dry run whose values changed meanwhile, so the server stops reading for it and the
+  slot is free. Its 429 says that this page's requests count too („die dieser Seite zählen mit“),
+  no longer that another tab or the CLI holds them, and the 503 `model-changing` has a sentence
+  of its own. The amend form loads its fields at most **two at a time** per page
+  (`FIELD_LOADS_AT_ONCE`, per query client; „Namen eintragen …“ has up to 20): the shared parse
+  makes the limit hold without it, but one form then takes neither 20 of the server's 10 database
+  connections nor 20 requests' work at once, at about the same wall time (measured below). The procedures are
+  unchanged: the pipeline's routes (claims, submissions, the MCP tools) are not limited, and the
+  integrate skill's imports go through the bundled CLI.
+
+**Measurements** (the branch against `main` at `94b2d1f`, the same harness on both, through the
+HTTP app on PostgreSQL 17.11 by Testcontainers with the server's pool of 10 connections and the parse
+pool's stub worker; Node 24.23 on 12 cores, load about 2; not committed):
+
+| what | `main` | branch |
+|---|---|---|
+| a PUT of another model of the project while a withdrawal parses for 3 s | 2,619 ms (waits for the lock) | 453 ms |
+| four amendment dry runs waiting for a 1.5 s parse each on one worker: connections held | 4 throughout (mean 3.99) | mean 0.15 (0 while they wait; 4 only for their short transactions) |
+| one reader sends 8 import dry runs of a 2 s parse at once (4 workers), a second caller one PUT | all 8 answered 200 after 2.6 to 4.7 s; the PUT 4,471 ms | 3 answered 200 after 2.6 s, 5 answered 429 within 80 ms; the PUT 522 ms |
+| a PUT whose client goes away while queued behind a 2 s parse, a next PUT sent at the abort | the gone PUT parsed 1.5 s of CPU and was written, answered 3,157 ms after the abort; the next PUT 3,194 ms | the gone PUT answered 1 ms after the abort, nothing parsed or written; the next PUT 1,702 ms (the holding parse's rest) |
+
+A normal corpus import never meets the limit: the CLI imported `_sample`, `nordwind-handel` and the
+integrate plugin's golden Signavio bundle (`tools/integrate/test/fixtures/signavio/bundle`, its
+manifest included), each a dry run first and then the import, against a server with a limit of
+**1** per caller: all six runs exited 0, all 17 requests answered 200, and never more than one
+request was in flight (the plugin's flow is the same: `analyzr-read.mjs preview` sends one dry run,
+the bundled CLI imports batch by batch).
+
+**Tests** (each failing on `main`, run there from the branch's test files): the server's
+`test/integration/request-limits.test.ts` on PostgreSQL (a withdrawal reading BPMN holds no
+project lock: another PUT of the project answers within 5 s; four dry runs waiting for their parse
+hold no connection; a withdrawal and an upload whose amendments change while they parse read once
+more, and answer 409 at a second change, writing nothing; a caller's fourth parse-heavy request
+answers 429 with `Retry-After: 2` while a second caller is served and the slots are free again
+afterwards; with the stub worker, a full queue answers 503 with `Retry-After: 5` and writes
+nothing, a file whose wait and parse ran past the deadline is refused, a request whose client went
+away while queued costs no parse and writes nothing; an import's 51st file is refused before the
+rest of the body is pulled; and, passing on `main` too but failing on this branch's first
+version, the change list of 14 models reads each head once, outside its transaction),
+`test/unit/request-limits.test.ts` (the problems and their `Retry-After`, the
+limiter, its routes against the contracts, the part counter however the body is cut, the reader
+stopping at the part past the limit), `test/unit/parse-pool.test.ts` ("the bounds of owner
+decision 39": the queue bound and a free worker, the deadline from asking, a task still waiting at
+its deadline, a waiting task's abort, a client gone before asking, a running task's dropped answer,
+its end after the grace, a worker still starting freed), `test/unit/candidate-passes.test.ts` (a
+gone client's wait ends, the pass goes on); the contracts' declarations and `retryAfterNotice`;
+the CLI's and the plugin's German sentences without a retry; the web's texts in the upload, the
+amend form, a chain save and the problem texts, and the cancelled dry run.
+
+**Mutants.** 28 targeted mutants, each applied alone and run against the unit tests and the
+PostgreSQL tests above: 26 killed at once. The limiter set its own `Retry-After`, the same 2 s
+`problemResponse` gives every 429, so dropping it survived as an equivalent mutant: the duplicate
+is gone, and dropping the table's 429 or 503 entry is killed by the problems' unit test. The
+server's pool without its queue bound survived: a test of `sharedParsePool`'s options kills it
+now. Killed: the limiter letting a fourth request in, never releasing a slot, releasing one twice,
+one slot set for every caller, a route missing from its list; the queue letting one more wait,
+refusing although a worker is free, unbounded in the server, its 503 answered as a 500; the
+deadline sparing a waiting task, or doubled; the abort leaving a waiting task queued, nobody
+listening to the signal, a task whose client is gone before it asks started anyway, a running task
+never ended or ended at once, its answer kept, the request's signal not handed to the budget, a
+candidate-pass wait not ending; a 51st file let through, the body read whole before counting; the
+409 only at a third change, a re-derivation not counted as a change, the change list parsed inside
+its transaction, and BPMN parsed inside transactions again.
+
+**Still open.** The limit counts requests in flight, not their rate: a caller who waits for each
+answer can still send writes one after the other (decision 35's toggling writer, CONCEPT §2), and a
+pass whose waiters gave up stays in the candidate queue, so a reader who sends dry runs of costly
+landscapes again and again can still fill that queue over time; a rate limit would bound both. The
+limit is per process and in memory. A running parse whose client went away runs up to 1 s after
+its hand-over to the worker. A request whose client went away while it waited for a candidate pass
+frees its slot while the pass goes on (the pass stays in the bounded candidate queue, decision 36),
+so a caller who leaves such waits can have more passes queued than its limit (blind review 17,
+kept open). The demo's visitors are one principal: their views of a model version share one parse,
+but three first views of three other models at once (the parses of their own) still refuse a
+fourth visitor's first view of yet another model with 429 until one of them is read (in the
+unchanging demo each model version is read once while it stays kept). A transaction that needs a
+parse runs once more per parse it needs, reading again what it read before; the cost of those
+extra reads was not measured apart (the measurements above include it). The kept parses hold up to
+8 MiB of input's answers in memory (a small multiple of it). The main thread's cost after a parse
+(`factsHash`, inserting the facts, the recompute of a large model) stays unbounded (HANDOFF §7
+"Bounds on parsing BPMN", item 3, later).
+
+**Blind review 17** (2026-12-10, of `bc09a33`). An independent review probed the branch (P1 to P9,
+the multipart counter, the web's amend form, the CLI's batches) and ran 12 mutants of its own. It
+found: (1) the amend form „Namen eintragen …“ loads all its fields at once (up to 20) and the
+fourth of one caller answered 429 (with the real parser, 15 of 30 loads over five rounds of six
+fields); (2) the demo's visitors are one principal, so one visitor's three element views made every
+other visitor's view and change list answer 429; (3) with one parse worker (two cores or fewer),
+one caller's three requests filled the worker and the whole queue, and every other caller got 503;
+(4) an import of several batches whose later batch met a 429 or 503 said „geändert wurde nichts“
+though the batches before it were imported; (5) a read route answered 409 `conflict`, which its
+contract does not declare, where the model was amended twice while it read; (6) two mutants
+survived (the version check's `diverged` never true; the ingest's memo keeping a failure); and
+(7) three doc points (HANDOFF (h)'s „ended after 1 s“ is 1 s from the hand-over to the worker,
+the 16 KiB part header's 422 was not in the contract, and PR #45 was called not merged). The
+owner answered on 2026-12-10: **„Nur echtes Parsen zählen“** for (1) and (2) (the read routes
+that parse take a slot only when they parse; identical parses of one model version are shared as
+one flight and kept in a bounded cache, which take no slot; writes and dry runs keep 3 per caller,
+taken before the body is read) and **„Limit nach Kapazität“** for (3) (a caller may hold
+`max(1, min(3, workers + queued − 1))` parse-heavy requests, 2 with one worker). Fixed: (1) and
+(2) by the shared parses and the slot on a parse of its own, the web's two field loads at a time
+and a 429 text that no longer blames „einem anderen Tab oder mit der CLI“; (3) by `callerLimitFor`;
+(4) by the CLI's partial import message; (5) by reads that read again (503 `model-changing` past 12
+readings, declared); and, found while fixing, a write counted one replacement of the uploaded
+bytes twice (at its reading and at its derivation) and answered 409 at the first change; (6) by
+tests that pin them; (7) in the docs. Kept open: a client that leaves while waiting for a candidate
+pass frees its slot while the pass goes on ("Still open" above).
+
+| measured (fix round against `bc09a33`, same harness, owner session, a model of 1,500 tasks and 20 unnamed end events, a real parse pool of 4 workers, one parse about 0.35 s) | `bc09a33` | fix round |
+|---|---|---|
+| 20 field loads of one model at once (what the form did), first time | 3 × 200, 17 × 429; 3 parses, 3 slots; 1,059 ms | 20 × 200; 1 parse, 1 slot; 1,290 ms |
+| the same again, the model unchanged | 3 × 200, 17 × 429; 3 parses, 3 slots; 309 ms | 20 × 200; no parse, no slot; 1,076 ms (the requests' own work) |
+| 20 field loads two at a time (what the form does now), a new model version | 20 × 200; 20 parses, 20 slots (2 at once); 2,467 ms | 20 × 200; 1 parse, 1 slot; 1,345 ms |
+| demo: visitor A views three elements, at once visitor B one element and the change list | A 200 (about 390 ms); B's view and change list 429 after 10 ms; 3 parses, 3 slots | all 200 (A and B's view after 381 to 384 ms, B's change list after 99 ms); 1 parse, 1 slot |
+
+The probes again on the fix round (the review's files, adapted only where one gate now holds a
+shared read): P1 30 × 200 over five rounds of six parallel loads (15 × 429 before); P2 the owner
+key and the owner session still share one slot, an agent token has its own; P3 every slot freed
+after 404, 415, 422, 500 and an abort (the aborted request now answers 503 `client-gone` as its
+wait ends at once); P4 the 429 and the 51st file's 422 reach a real socket, a queued request whose
+socket closed leaves the queue within 6 ms and writes nothing, a running one ends 1,002 ms after
+its hand-over; P5 the amendment while other models are written answers 201 (its uploaded bytes'
+reading now kept from the amendment before); P6 visitor B's view waits for visitor A's shared read
+and answers 200, so does B's change list (429 before); P7 the amendment that reads the held head
+waits for the shared read, and the read answers 200 (409 before; a read that finds the model
+changed reads again, pinned with withdrawals in `request-limits.test.ts`); P8 with one worker the
+caller's second or third request answers 429 and the owner's PUT 201 (503 before); P9 the import
+answers 200 with `revised`; the multipart probe answers exactly as before; the web's amend form
+loads its four fields with at most 2 in flight (the fourth failed before); the CLI says „Der Import
+ist nur zum Teil durchgelaufen: Importiert ist Stapel 1 von 2 …“ and lists the 50 files imported
+(„geändert wurde nichts“ before).
+
+Tests of the fix round, each failing on `bc09a33` (run there from the fix round's test files)
+unless said: `test/integration/request-limits.test.ts` "only real parses count" (20 fields at once
+with one parse and no 429; a read route's slot only for a parse of its own, once for a view that
+reads two documents; the slot of a view whose client left kept while its parse goes on for
+another; another demo visitor served while one visitor's views are read; with one worker and a
+queue of two a caller's third request 429 and the owner served; an element read again while its
+amendments change three times answers 200, passing on `bc09a33` too, whose read did not count those
+changes; an import's file changed between its reading and its write answers 200 `revised`, passing
+on `bc09a33` too: it pins mutant M08) and in "BPMN read outside the transaction" (a withdrawal whose
+uploaded bytes were replaced once derives once more and answers 201, and 409 at a second
+replacement, which pins M02; a dry run reads again where the amendments change twice);
+`test/unit/outside-reads.test.ts` (a read reads again and answers 503 `model-changing` past its
+runs; one change counted once); `test/unit/shared-parses.test.ts` (one flight for twenty, its
+copies, admission only for a starter and its end, the bounds and the LRU, the starter's own
+outcomes, the waits and the flight's end, the whole input as key; a new module, so it fails on
+`bc09a33` at its import); `callerLimitFor` in `test/unit/request-limits.test.ts`; the contracts'
+descriptions and `retryAfterReason`/`retryAfterSeconds`; the web's amend form with 20 targets under
+the limit, two at a time, and its problem texts; the CLI's partial import over three batches (503,
+429, 500, `--json`, and the first batch refused). `amendments.test.ts` forgets the kept parses
+where its analysis double starts refusing or answering otherwise (`SharedParses.clear`, as a
+restart would), and counts one extraction where the withdrawal now finds the dry run's.
+
+**Mutants of the fix round**, each applied alone to the fix round, run against the unit tests, the
+limits' PostgreSQL tests, the CLI's or the web's tests, and reverted: 70 runs of 69 mutants, 68
+killed, one equivalent. The branch's own 28 above: 27 still apply (the 28th, the limiter's own
+`Retry-After`, has no code left), all killed. Two needed a second run: the queue letting one more
+wait first ended in a crash of V8 itself and is killed by two pool tests on its second run; BPMN
+parsed inside transactions again made the whole file of the limits' PostgreSQL tests hang past
+20 minutes, and its run against the lock test alone fails that test in 5 s. Never releasing a slot
+is killed by the limiter's unit test and by 11 of the PostgreSQL tests. The review's 12: 11
+killed, among them the two that survived the review: M02 (`diverged` never true) by both tests of
+`outside-reads.test.ts`, and M08 (a failed extraction's memo kept) by the import whose file changed
+between its reading and its write (P9, 200 `revised`). M09 (the limiter's release outside a
+`finally`) survives as the review said: Hono's `compose` catches a handler's error and answers it
+through `onError`, so `await next()` does not throw and the `finally` changes nothing; it stays, in
+case that changes. The 30 new ones, all killed:
+
+| new mutant | killed by |
+|---|---|
+| a read route's slot taken at its start again | 4 tests of "only real parses count" (20 fields, the slot only for a parse of its own, the slot of a view whose client left, the demo) |
+| `admit` never called; called for joiners too | 3 tests of `shared-parses.test.ts` each (admission only for a starter, its end, request-level admission) |
+| a slot per parse instead of per request | 5 PostgreSQL tests (the change list's heads, the withdrawals that read again, the dry run read again, …) |
+| the slot kept after the answer; freed at the answer while its parse goes on | the slot only for a parse of its own; the slot of a view whose client left |
+| no joining of a flight; nothing kept; a kept or a starter's answer not copied | one flight for twenty with its copies (with 2 more for no joining, 4 more for nothing kept) |
+| the starter's own refusals kept; joiners handed the starter's own refusal | the starter's own outcomes neither kept nor handed on |
+| a flight ended when its first waiter leaves; never ended | the waits and the flight's end |
+| the key without the amendments; without the facts version | the whole input as key |
+| the bound in bytes ignored; the newest evicted first | the bounds and the LRU |
+| the limit after the pool ignored, without its minus one, without its floor of 1 | `callerLimitFor` |
+| the limit not computed from the app's pool | with one worker and a queue of two a caller's third request 429 |
+| a read counting changes like a write; a change counted on every rederivation; a read's last answer 409 | `outside-reads.test.ts` |
+| the store's read passed as a write | the dry run read again, never 409 |
+| the CLI's partial import also for a first batch; not printed; naming a wrong rest | the CLI's German 429/503 and partial-import tests |
+| the web loading 20 fields at once | the amend form with 20 targets, two at a time |
+
+**CI on PR #46** ([#46 fix(server,contracts,web,cli): limit parse-heavy requests per caller, share
+parses, and parse outside transactions (owner decision 39)](https://github.com/Miragon/analyzr/pull/46),
+run 48548418092 on `7aee92e`, 2026-12-10). All 2,060 server tests passed, but Vitest caught two
+unhandled rejections, `TypeError: Invalid state: ReadableStream is already closed` from undici's
+`ReadableByteStreamController.enqueue`, in `provenance.test.ts` („refuses an invalid manifest before
+importing anything“: two manifests) and `ingest.test.ts` („rejects more than 50 files“), and the step
+failed. The cause: `readMultipart` cancelled the body at a refusal, and these tests send a `FormData`
+in process. The undici of Node 24.21.0 (7.29.1; `.node-version`, so CI and the Docker image) fills
+such a body from a loop of its own that a cancel neither stops nor awaits, so its next enqueue into
+the cancelled stream threw where nobody caught it: in every run on 24.21.0, in none on 24.23.0
+(undici 7.30.2 pulls the body), where the local gates had run, nor on 22.23.5 or 26.14.0. The fix:
+`readMultipart` releases the reader's lock instead; it still neither reads nor buffers the rest.
+The deployed server was not affected. `@hono/node-server` hands the app a body stream without a
+cancel of its own, so a cancel stopped nothing there, and after the answer the adapter discards a
+body nobody read (up to 64 MiB within 500 ms) and ends a connection whose body was read in part
+500 ms after the answer (its drain resumes the request, which the body stream's own listener pauses
+again). Over a real socket, `node src/main.ts` on Node 24.21.0 answered every refused import with
+its problem, before the fix and after: a second manifest, 51 files, 65 parts and a 100 KiB part
+header (422, each followed by 20 MiB), 40 and 200 MiB sent chunked without `Content-Length` and
+30 MiB declared (413), to curl (also at 4 MiB/s), to Node's fetch with a `FormData` (as the CLI and
+the integrate plugin send) and with a stream, and to a raw client that keeps sending (the answer at
+once, the connection ended 0.5 s later); fetch and curl stop sending at the answer (curl at 4 MiB/s
+sent on until the connection ended, then printed the answer), the server logged nothing and no
+client saw an unhandled rejection. The CLI and the plugin never send a body that is refused while it
+streams: batches of at most 50 files and 25 MB with one manifest, as a `FormData` whose
+`Content-Length` is known (a dry run's whole manifest near its 1 MiB with a batch near 25 MB passes
+26 MiB and is answered 413 from its `Content-Length`, as on `main`). Tests:
+`test/unit/request-limits.test.ts` (a refused body released, never cancelled, failing before on
+every Node; a `FormData` body refused without an unhandled rejection, failing before on Node
+24.21.0) and `test/integration/import-socket.test.ts` (the answers over a real socket, from fetch
+with a `FormData`, a chunked stream stopped long before its 128 MiB, and a client that keeps sending;
+passing before too). `provenance.test.ts` with `ingest.test.ts` 30 times under `stress-ng` (a CPU
+hog per core): before the fix all 30 runs on Node 24.21.0 failed with the two errors and none on
+24.23.0, after it none on either; the whole server suite three times on Node 24.21.0 after it:
+2,066 tests passed, no error. The gates now run on Node 24.21.0, as CI does.

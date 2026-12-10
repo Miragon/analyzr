@@ -177,6 +177,73 @@ describe('UploadPanel', () => {
     expect(screen.queryByTestId('preview-import')).toBeNull();
   });
 
+  it('says in German when the server refuses the preview or the import for the limit per caller or a full parse queue (owner decision 39)', async () => {
+    const TOO_MANY =
+      'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.';
+    const QUEUE_FULL =
+      'Der Server liest gerade so viele Modelle, dass er keine weiteren annimmt. Gespeichert ist nichts. Versuch es in ein paar Sekunden noch einmal.';
+    const tooMany = () =>
+      json(
+        {
+          type: 'urn:analyzr:problem:too-many-requests',
+          title: 'Too many requests',
+          status: 429,
+          code: 'too-many-requests',
+          detail: 'you already have 3 requests in flight',
+          reason: 'caller-limit',
+          limit: 3,
+        },
+        429,
+      );
+    const queueFull = () =>
+      json(
+        {
+          type: 'urn:analyzr:problem:server-busy',
+          title: 'Server busy',
+          status: 503,
+          code: 'server-busy',
+          detail: "the server's queue of BPMN to read is full (8 waiting)",
+          reason: 'parse-queue-full',
+        },
+        503,
+      );
+    const rows = async () => {
+      const table = await screen.findByRole('table', { name: 'Import je Datei' });
+      await waitFor(() => expect(within(table).getAllByTestId('import-outcome')).toHaveLength(1));
+      return within(table).getAllByTestId('import-outcome');
+    };
+    const pick = () =>
+      fireEvent.change(screen.getByTestId('file-input'), {
+        target: { files: [withRelativePath('a.bpmn', 'models/a.bpmn')] },
+      });
+    // the preview: a full parse queue
+    stubApi({ [`POST ${IMPORT_PATH}`]: queueFull });
+    await render();
+    pick();
+    for (const row of await rows()) {
+      expect(row.dataset['outcome']).toBe('failed');
+      expect(row.textContent).toContain(QUEUE_FULL);
+    }
+    cleanup();
+    // the import after its preview: the caller's limit
+    stubApi({
+      [`POST ${IMPORT_PATH}`]: (call) =>
+        call.search === '?dryRun=true'
+          ? json({
+              files: [{ path: 'a.bpmn', modelKey: 'a', outcome: 'created', problem: null }],
+              impact: null,
+            })
+          : tooMany(),
+    });
+    await render();
+    pick();
+    await importNow();
+    for (const row of await rows()) {
+      expect(row.dataset['outcome']).toBe('failed');
+      expect(row.textContent).toContain(TOO_MANY);
+    }
+  });
+
   it('says so when nothing is a BPMN file, naming the suffixes of the file rule', async () => {
     const calls = stubApi({});
     await render();
