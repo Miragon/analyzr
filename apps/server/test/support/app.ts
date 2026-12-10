@@ -8,6 +8,7 @@ import {
 
 import { createAnalyzrApp, type AnalyzrApp } from '../../src/app.ts';
 import type { AnalysisPort, Clock } from '../../src/domain/ports.ts';
+import type { ParsePool } from '../../src/parse/pool.ts';
 import type { TestDatabase } from './db.ts';
 import { fakeAnalysis } from './fake-analysis.ts';
 
@@ -63,6 +64,8 @@ export function startTestApp(
     candidateWaitMs?: number;
     /** The requests one caller may have in flight on the parse-heavy routes (owner decision 39). */
     callerLimit?: number;
+    /** The parse pool behind `analysis`, whose capacity sets the limit per caller (owner decision 39). */
+    parsePool?: ParsePool;
   } = {},
 ): TestApp {
   const analysis = options.analysis ?? fakeAnalysis();
@@ -77,6 +80,7 @@ export function startTestApp(
     ...(options.parseBudgetMs === undefined ? {} : { parseBudgetMs: options.parseBudgetMs }),
     ...(options.candidateWaitMs === undefined ? {} : { candidateWaitMs: options.candidateWaitMs }),
     ...(options.callerLimit === undefined ? {} : { callerLimit: options.callerLimit }),
+    ...(options.parsePool === undefined ? {} : { parsePool: options.parsePool }),
   });
   const ownerCookie = `${SESSION_COOKIE}=${analyzr.sessions.issue('analyzr-web')}`;
   const request = async (path: string, init?: RequestInit) =>

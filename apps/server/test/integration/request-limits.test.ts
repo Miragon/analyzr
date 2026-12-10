@@ -14,7 +14,16 @@
  *   `server-busy` with `Retry-After`, a file whose wait and parse ran past the
  *   deadline is refused, and a request whose client went away while queued
  *   costs no parse and writes nothing;
- * - an import past 50 files is refused before the rest of its body is read.
+ * - an import past 50 files is refused before the rest of its body is read;
+ * - blind review 17 and the owner's answers of 2026-12-10 („Nur echtes
+ *   Parsen zählen“, „Limit nach Kapazität“), each failing on `bc09a33` but the
+ *   second replacement's 409 and the import's `revised` (they pin mutants M02
+ *   and M08): the 20 fields of one question load at once with one parse; a
+ *   read route takes a slot only where it parses itself; another demo visitor
+ *   is served while one visitor's views are read; a read and a dry run read
+ *   again where a write would answer 409; a withdrawal whose uploaded bytes
+ *   were replaced once is derived once more; with one worker and its queue of
+ *   two a caller's third request answers 429 and another caller is served.
  */
 import {
   AmendModelResult,
@@ -237,10 +246,12 @@ describe('BPMN read outside the transaction (owner decision 39)', { timeout: 60_
   });
 
   it('holds no database connection while dry runs wait for their parse', async () => {
-    const waiting = [1, 2, 3, 4].map(() =>
-      gate((op, key) => op === 'readAmendable' && key === KEY),
+    // each dry run derives a head of its own (the reading of the stored bytes they share)
+    const ids = ['End_1', 'End_2', 'End_3', 'End_4'];
+    const waiting = ids.map((id) =>
+      gate((op, key, _x, a) => op === 'amend' && key === KEY && elementsOf(a).includes(id)),
     );
-    const runs = ['End_1', 'End_2', 'End_3', 'End_4'].map((id) => amend(id, `Ende ${id}`, true));
+    const runs = ids.map((id) => amend(id, `Ende ${id}`, true));
     try {
       await Promise.all(waiting.map((w) => w.started));
       // four dry runs wait for BPMN to be read: none holds a connection meanwhile
@@ -269,8 +280,10 @@ describe('BPMN read outside the transaction (owner decision 39)', { timeout: 60_
       End_2: 'Zweites Ende',
       End_3: 'Drittes Ende',
     });
-    // twice: 409, and nothing of the withdrawal is written
+    // twice: 409, and nothing of the withdrawal is written (End_3 named anew after End_1: the
+    // set the withdrawal derives is one no request read before, so no parse of it is kept)
     await amend('End_1', 'Erstes Ende');
+    await amend('End_3', 'Drittes Ende, neu');
     const first = gate((op, key, _x, a) => op === 'amend' && key === KEY && withdrawn(a));
     const second = gate((op, key, _x, a) => op === 'amend' && key === KEY && withdrawn(a));
     const refused = withdraw(await idOf('End_1'));
@@ -297,7 +310,7 @@ describe('BPMN read outside the transaction (owner decision 39)', { timeout: 60_
     expect(await headLabels()).toMatchObject({
       End_1: 'Erstes Ende',
       End_2: '',
-      End_3: 'Drittes Ende',
+      End_3: 'Drittes Ende, neu',
       End_4: 'Viertes Ende',
     });
   });
@@ -375,6 +388,97 @@ describe('BPMN read outside the transaction (owner decision 39)', { timeout: 60_
     expect(parses.filter((p) => p.startsWith('readAmendable ')).toSorted()).toEqual(
       Array.from({ length: count }, (_, i) => `readAmendable liste/m${i + 1}`).toSorted(),
     );
+  });
+
+  it('derives a withdrawal once more where the uploaded bytes were replaced while it read, and answers 409 at a second replacement (blind review 17)', async () => {
+    const withdrawn = (amendments: unknown) => !elementsOf(amendments).includes('End_1');
+    const from = (task: string) => (xml: Uint8Array) => text(xml).includes(`name="${task}"`);
+    try {
+      // the bytes the model was uploaded with, and labels no test read before (what a request
+      // derived from them is kept: owner decision 39 of 2026-12-10)
+      expect((await t.putModel(P, KEY, ends())).status).toBe(200);
+      await amend('End_1', 'Erstes Ende, ersetzt');
+      await amend('End_2', 'Zweites Ende, ersetzt');
+      // once: one change, and one derivation from the new bytes (the server before counted it
+      // twice, at the new bytes' reading and at their derivation, and answered 409)
+      const once = gate(
+        (op, key, xml, a) => op === 'amend' && key === KEY && withdrawn(a) && from('Prüfen')(xml),
+      );
+      const withdrawing = withdraw(await idOf('End_1'));
+      await once.started;
+      expect((await t.putModel(P, KEY, ends('Neu prüfen'))).status).toBe(200);
+      const after = parses.length;
+      once.release();
+      const res = await withdrawing;
+      expect(res.status, (await res.clone().text()).slice(0, 300)).toBe(201);
+      expect(parses.slice(after).filter((x) => x === `amend ${KEY}`)).toHaveLength(1);
+      expect(await headLabels()).toMatchObject({
+        Task_1: 'Neu prüfen',
+        End_1: '',
+        End_2: 'Zweites Ende, ersetzt',
+      });
+      // twice: 409, nothing of the withdrawal written
+      await amend('End_1', 'Erstes Ende, neu');
+      await amend('End_3', 'Drittes Ende, ersetzt');
+      const first = gate(
+        (op, key, xml, a) =>
+          op === 'amend' && key === KEY && withdrawn(a) && from('Neu prüfen')(xml),
+      );
+      const second = gate(
+        (op, key, xml, a) =>
+          op === 'amend' && key === KEY && withdrawn(a) && from('Anders prüfen')(xml),
+      );
+      const refused = withdraw(await idOf('End_1'));
+      await first.started;
+      expect((await t.putModel(P, KEY, ends('Anders prüfen'))).status).toBe(200);
+      first.release();
+      await second.started;
+      expect((await t.putModel(P, KEY, ends('Zuletzt prüfen'))).status).toBe(200);
+      second.release();
+      const conflict = await refused;
+      expect(conflict.status).toBe(409);
+      expect(await conflict.json()).toMatchObject({ code: 'conflict' });
+      await expect(idOf('End_1')).resolves.toBeDefined();
+      expect(await headLabels()).toMatchObject({
+        Task_1: 'Zuletzt prüfen',
+        End_1: 'Erstes Ende, neu',
+        End_2: 'Zweites Ende, ersetzt',
+        End_3: 'Drittes Ende, ersetzt',
+      });
+    } finally {
+      gates.splice(0);
+      await withdrawAll();
+      expect((await t.putModel(P, KEY, ends())).status).toBe(200);
+    }
+  });
+
+  it('reads a dry run again where the amendments change twice while it reads, never 409 (blind review 17)', async () => {
+    await amend('End_1', 'Erstes Ende');
+    // a label no test read before: what the withdrawal derives is not kept yet
+    await amend('End_4', 'Viertes Ende, Probelauf');
+    const previewed = (amendments: unknown) =>
+      !elementsOf(amendments).includes('End_1') && elementsOf(amendments).includes('End_4');
+    const first = gate((op, key, _x, a) => op === 'amend' && key === KEY && previewed(a));
+    const second = gate((op, key, _x, a) => op === 'amend' && key === KEY && previewed(a));
+    const id = await idOf('End_1');
+    const dryRun = t.asOwner(`${API}/amendments/${id}/withdrawal?dryRun=true`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    await first.started;
+    await amend('End_2', 'Zweites Ende, Probelauf');
+    first.release();
+    await second.started;
+    await amend('End_3', 'Drittes Ende, Probelauf');
+    second.release();
+    // what it previews is the withdrawal from what is live at its last reading
+    const res = await dryRun;
+    const body = await res.text();
+    expect(res.status, body.slice(0, 300)).toBe(200);
+    expect(body).toContain('End_1');
+    // it wrote nothing
+    await expect(idOf('End_1')).resolves.toBe(id);
   });
 });
 
@@ -563,3 +667,326 @@ describe('an import past its parts (owner decision 39)', { timeout: 60_000 }, ()
     expect(pulled).toBeLessThanOrEqual(53);
   });
 });
+
+/** A process with `n` unnamed end events, `End_1` to `End_<n>`. */
+function manyEnds(n: number, task = 'Prüfen'): string {
+  const events = Array.from({ length: n }, (_, i) => `    <bpmn:endEvent id="End_${i + 1}" />`);
+  return ends(task).replace(
+    / {4}<bpmn:endEvent id="End_1" \/>[^]*<bpmn:endEvent id="End_4" \/>/,
+    events.join('\n'),
+  );
+}
+
+interface AmendAction {
+  type: string;
+  amend?: { modelId: string; targets: { elementId: string }[] };
+}
+
+describe(
+  'only real parses count, owner decision 39 of 2026-12-10 (blind review 17)',
+  { timeout: 60_000 },
+  () => {
+    it('loads every field of a question with 20 targets at once: one parse, no 429', async () => {
+      const t = startTestApp(database, { analysis: gated });
+      const P = 'felder';
+      const KEY = 'felder/zwanzig';
+      await t.createProject(P, 'Felder');
+      expect((await t.putModel(P, KEY, manyEnds(20))).status).toBe(201);
+      const page = (await (
+        await t.asOwner(`/api/v1/projects/${P}/open-questions?limit=100`)
+      ).json()) as {
+        items: { kind: string; actions: AmendAction[] }[];
+      };
+      const action = page.items
+        .find((q) => q.kind === 'unlabelled-boundary')
+        ?.actions.find((a) => a.type === 'amend')?.amend;
+      const ids = [...new Set(action?.targets.map((x) => x.elementId))];
+      expect(ids).toHaveLength(20);
+      parses.splice(0);
+      const answers = await Promise.all(
+        ids.map((id) =>
+          t.asOwner(`/api/v1/projects/${P}/models/${action?.modelId}/elements/${id}/amendable`),
+        ),
+      );
+      // all 20 at once, as the amend form loaded them (the server before answered 17 with 429)
+      expect(answers.map((r) => r.status)).toEqual(ids.map(() => 200));
+      expect(parses).toEqual([`readAmendable ${KEY}`]);
+      expect(t.sharedParses.stats.joined + t.sharedParses.stats.found).toBe(19);
+    });
+
+    it('takes a slot for a read route only where it parses itself, not where it waits for or finds a parse', async () => {
+      const t = startTestApp(database, { analysis: gated, callerLimit: 1 });
+      const P = 'lesen';
+      const KEY = 'lesen/ende';
+      await t.createProject(P, 'Lesen');
+      const put = await t.putModel(P, KEY, ends());
+      const modelId = ((await put.json()) as { model: { id: string } }).model.id;
+      const put2 = await t.putModel(P, 'lesen/anderes', other('L'));
+      const otherId = ((await put2.json()) as { model: { id: string } }).model.id;
+      const view = (model: string, element: string) =>
+        t.asOwner(`/api/v1/projects/${P}/models/${model}/elements/${element}/amendable`);
+      // the first view parses (the caller's one slot); a second of the same model waits for it
+      const held = gate((op, key) => op === 'readAmendable' && key === KEY);
+      const first = view(modelId, 'End_1');
+      await held.started;
+      const second = view(modelId, 'End_2');
+      // the server before answered it 429 at once
+      expect(await within(second, 300)).toBe('timeout');
+      // a view that needs a parse of its own: refused, with Retry-After
+      const third = await view(otherId, 'End_L');
+      expect(third.status).toBe(429);
+      expect(third.headers.get('retry-after')).toBe('2');
+      expect(await third.json()).toMatchObject({
+        code: 'too-many-requests',
+        reason: 'caller-limit',
+        limit: 1,
+      });
+      held.release();
+      expect((await first).status).toBe(200);
+      expect((await second).status).toBe(200);
+      // the slot is free again
+      expect((await view(otherId, 'End_L')).status).toBe(200);
+      // a view that reads two documents itself (the uploaded bytes and the amended head) takes
+      // its one slot once
+      const amended = await t.asOwner(`/api/v1/projects/${P}/models/${modelId}/amendments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'if-match': '"r1"' },
+        body: JSON.stringify({ items: [{ elementId: 'End_4', op: 'event-name', after: 'Ende' }] }),
+      });
+      expect(amended.status).toBe(201);
+      t.sharedParses.clear();
+      parses.splice(0);
+      expect((await view(modelId, 'End_4')).status).toBe(200);
+      expect(parses).toEqual([`readAmendable ${KEY}`, `readAmendable ${KEY}`]);
+      // the change list read its heads once; kept, it and the views take no slot
+      expect((await t.asOwner(`/api/v1/projects/${P}/amendments/export`)).status).toBe(200);
+      const dry = gate((op, key) => op === 'extract' && key === 'lesen/probe');
+      const form = new FormData();
+      form.append('files', new Blob([other('Probe')]), 'lesen/probe.bpmn');
+      const dryRun = t.asOwner(`/api/v1/projects/${P}/imports?dryRun=true`, {
+        method: 'POST',
+        body: form,
+      });
+      await dry.started;
+      try {
+        parses.splice(0);
+        expect((await view(modelId, 'End_3')).status).toBe(200);
+        expect((await t.asOwner(`/api/v1/projects/${P}/amendments/export`)).status).toBe(200);
+        expect(parses).toEqual([]);
+        // the write still counts from its start
+        const write = await t.putModel(P, 'lesen/zweites', other('Z'));
+        expect(write.status).toBe(429);
+      } finally {
+        dry.release();
+      }
+      expect((await dryRun).status).toBe(200);
+    });
+
+    it('keeps the slot of a view whose client went away while its parse goes on for another request', async () => {
+      const t = startTestApp(database, { analysis: gated, callerLimit: 1 });
+      const P = 'verlassen';
+      const KEY = 'verlassen/ende';
+      await t.createProject(P, 'Verlassen');
+      const put = await t.putModel(P, KEY, ends());
+      const modelId = ((await put.json()) as { model: { id: string } }).model.id;
+      const put2 = await t.putModel(P, 'verlassen/anderes', other('V'));
+      const otherId = ((await put2.json()) as { model: { id: string } }).model.id;
+      const view = (model: string, element: string, signal?: AbortSignal) =>
+        t.asOwner(`/api/v1/projects/${P}/models/${model}/elements/${element}/amendable`, {
+          ...(signal === undefined ? {} : { signal }),
+        });
+      const held = gate((op, key) => op === 'readAmendable' && key === KEY);
+      const leaving = new AbortController();
+      const first = view(modelId, 'End_1', leaving.signal);
+      await held.started;
+      const second = view(modelId, 'End_2');
+      expect(await within(second, 300)).toBe('timeout');
+      leaving.abort();
+      expect((await first).status).toBe(503);
+      // the parse goes on for the second view, and still holds the caller's one slot
+      const refused = await view(otherId, 'End_V');
+      expect(refused.status).toBe(429);
+      held.release();
+      expect((await second).status).toBe(200);
+      expect((await view(otherId, 'End_V')).status).toBe(200);
+    });
+
+    it("lets another demo visitor view while one visitor's three element views are read", async () => {
+      const { createAnalyzrApp } = await import('../../src/app.ts');
+      const { SESSION_COOKIE } = await import('@analyzr/contracts');
+      const t = startTestApp(database, { analysis: libraryAnalysis });
+      await t.createProject('schau', 'Schau');
+      const put = await t.putModel('schau', 'schau/ende', manyEnds(6));
+      const modelId = ((await put.json()) as { model: { id: string } }).model.id;
+      await t.useCases.grantDemoVisitor();
+      const ORIGIN = 'https://analyzr-demo.example';
+      const demo = createAnalyzrApp({
+        config: { authMode: 'local', webDist: null, demo: { publicOrigins: [ORIGIN] } },
+        database,
+        version: '0.0.0-test',
+        analysis: gated,
+      });
+      const request = async (path: string, init: RequestInit = {}) =>
+        demo.app.request(`${ORIGIN}${path}`, {
+          ...init,
+          headers: {
+            host: 'analyzr-demo.example',
+            origin: ORIGIN,
+            ...(init.headers as Record<string, string>),
+          },
+        });
+      const visitor = async () => {
+        const opened = await request('/api/v1/session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ client: 'analyzr-web' }),
+        });
+        const value = /analyzr_session=([^;]+)/.exec(opened.headers.get('set-cookie') ?? '')?.[1];
+        return `${SESSION_COOKIE}=${value}`;
+      };
+      const a = await visitor();
+      const b = await visitor();
+      const view = (cookie: string, element: string) =>
+        request(`/api/v1/projects/schau/models/${modelId}/elements/${element}/amendable`, {
+          headers: { cookie },
+        });
+      const held = gate((op, key) => op === 'readAmendable' && key === 'schau/ende');
+      const views = ['End_1', 'End_2', 'End_3'].map((element) => view(a, element));
+      await held.started;
+      // every visitor is one caller: the server before answered the second visitor 429 at once
+      const other = view(b, 'End_4');
+      expect(await within(other, 300)).toBe('timeout');
+      const list = request('/api/v1/projects/schau/amendments/export', { headers: { cookie: b } });
+      held.release();
+      expect((await other).status).toBe(200);
+      expect((await list).status).toBe(200);
+      expect((await Promise.all(views)).map((r) => r.status)).toEqual([200, 200, 200]);
+      // a later view finds the parse kept
+      parses.splice(0);
+      expect((await view(b, 'End_5')).status).toBe(200);
+      expect(parses).toEqual([]);
+    });
+
+    it('reads an element again where its amendments change three times while it is read: 200, no 409', async () => {
+      const t = startTestApp(database, { analysis: gated });
+      const P = 'wechsel';
+      const KEY = 'wechsel/ende';
+      const API = `/api/v1/projects/${P}`;
+      await t.createProject(P, 'Wechsel');
+      const put = await t.putModel(P, KEY, manyEnds(6));
+      const modelId = ((await put.json()) as { model: { id: string } }).model.id;
+      for (const [i, element] of ['End_1', 'End_2', 'End_3', 'End_4'].entries()) {
+        const res = await t.asOwner(`${API}/models/${modelId}/amendments`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'if-match': `"r${i + 1}"` },
+          body: JSON.stringify({
+            items: [{ elementId: element, op: 'event-name', after: element }],
+          }),
+        });
+        expect(res.status).toBe(201);
+      }
+      const list = (await (await t.asOwner(`${API}/amendments?modelKey=${KEY}`)).json()) as {
+        items: { id: string; elementId: string }[];
+      };
+      const idOf = (element: string) => list.items.find((a) => a.elementId === element)?.id;
+      const isRead = (op: ParseOp, key: string) => op === 'readAmendable' && key === KEY;
+      let held = gate(isRead);
+      const reading = t.asOwner(`${API}/models/${modelId}/elements/End_6/amendable`);
+
+      // three withdrawals, each while the element is read: each moves the head
+      for (const element of ['End_2', 'End_3', 'End_4']) {
+        await held.started;
+        const withdrawn = await within(
+          t.asOwner(`${API}/amendments/${idOf(element)}/withdrawal`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          }),
+          10_000,
+        );
+        expect(withdrawn === 'timeout' ? withdrawn : withdrawn.status).toBe(201);
+        const next = gate(isRead);
+        held.release();
+        held = next;
+      }
+      // the last withdrawal derives the head the first amendment did: kept, it is read no more
+      await Promise.race([held.started, reading]);
+      held.release();
+      gates.splice(0);
+      // the server before answered 409, which the route does not declare
+      const res = await reading;
+      const body = await res.text();
+      expect(res.status, body.slice(0, 300)).toBe(200);
+      expect(JSON.parse(body)).toMatchObject({ elementId: 'End_6', headRev: 8 });
+    });
+
+    it('limits a caller to one request fewer than one worker and its queue: the owner is still served', async () => {
+      const STUB = new URL('../support/parse-worker-stub.ts', import.meta.url);
+      // what sharedParsePool() builds where availableParallelism() is 2 or less
+      const pool = new ParsePool({
+        size: 1,
+        maxQueued: 2,
+        taskCpuMs: 20_000,
+        taskWallMs: 60_000,
+        maxOldGenerationSizeMb: 256,
+        maxYoungGenerationSizeMb: 32,
+        idleTimeoutMs: 60_000,
+        workerUrl: STUB,
+      });
+      try {
+        const t = startTestApp(database, { analysis: poolAnalysis(pool), parsePool: pool });
+        await t.createProject('kapazitaet', 'Kapazität');
+        const reader = await t.createToken('kapazitaet', ['analyzr:read']);
+        const dryRun = (key: string) => {
+          const form = new FormData();
+          form.append('files', new Blob([other(key.replace(/\W/g, ''))]), `kapazitaet/${key}.bpmn`);
+          return t.asToken(reader.secret, '/api/v1/projects/kapazitaet/imports?dryRun=true', {
+            method: 'POST',
+            body: form,
+          });
+        };
+        const held = ['a1/wait-1500', 'a2/wait-1500'].map((key) => dryRun(key));
+        await vi.waitFor(() => expect(pool.running + pool.waiting).toBe(2), {
+          timeout: 10_000,
+          interval: 5,
+        });
+        // the caller's third: 429 (the server before let it fill the queue)
+        const third = await dryRun('a3/wait-1500');
+        expect(third.status).toBe(429);
+        expect(await third.json()).toMatchObject({ reason: 'caller-limit', limit: 2 });
+        expect(t.callerLimiter.limit).toBe(2);
+        // another caller finds a place in the queue (the server before answered it 503)
+        const owner = await t.putModel('kapazitaet', 'kapazitaet/owner', other('O'));
+        expect(owner.status, (await owner.clone().text()).slice(0, 300)).toBe(201);
+        for (const res of await Promise.all(held)) expect(res.status).toBe(200);
+      } finally {
+        await pool.close();
+      }
+    });
+
+    it('imports a file whose model changed between the reading before the write and the write: 200, revised', async () => {
+      const t = startTestApp(database, { analysis: gated, callerLimit: 10 });
+      await t.createProject('zwischen', 'Zwischen');
+      expect((await t.putModel('zwischen', 'zwischen/b', other('B'))).status).toBe(201);
+      const held = gate((op, key) => op === 'extract' && key === 'zwischen/a');
+      const form = new FormData();
+      form.append('files', new Blob([other('A')]), 'zwischen/a.bpmn');
+      form.append('files', new Blob([other('B')]), 'zwischen/b.bpmn');
+      const importing = t.asOwner('/api/v1/projects/zwischen/imports', {
+        method: 'POST',
+        body: form,
+      });
+      await held.started;
+      // b changes after the import found it unchanged, before its write
+      expect((await t.putModel('zwischen', 'zwischen/b', other('B2'))).status).toBe(200);
+      held.release();
+      const res = await importing;
+      const body = (await res.json()) as { files: { path: string; outcome: string }[] };
+      expect(res.status, JSON.stringify(body).slice(0, 300)).toBe(200);
+      expect(body.files.map((f) => `${f.path} ${f.outcome}`)).toEqual([
+        'zwischen/a.bpmn created',
+        'zwischen/b.bpmn revised',
+      ]);
+    });
+  },
+);

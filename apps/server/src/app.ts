@@ -1,5 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import {
+  MAX_CALLER_REQUESTS,
   OPENAPI_PATH,
   apiRoutes,
   type DeclaredProcedure,
@@ -19,7 +20,7 @@ import type { Database } from './db/client.ts';
 import { createStore } from './db/store.ts';
 import type { AnalysisPort, Clock, Notifier } from './domain/ports.ts';
 import { createUseCases, type UseCases } from './domain/use-cases/index.ts';
-import { CallerLimiter, registerCallerLimit } from './http/caller-limit.ts';
+import { CallerLimiter, callerLimitFor, registerCallerLimit } from './http/caller-limit.ts';
 import type { AppEnv } from './http/context.ts';
 import { demoReadOnlyGuard } from './http/demo-guard.ts';
 import { problemFromError, problemResponse, validationHook } from './http/problem.ts';
@@ -41,8 +42,9 @@ import { securityHeaders } from './http/security-headers.ts';
 import { mountWebUi } from './http/web-ui.ts';
 import { MCP_PATH, mountMcp } from './mcp/http.ts';
 import { parseBudget } from './parse/budget.ts';
-import { parsesOutsideTransactions, requestParses } from './parse/outside.ts';
-import { PARSE_LIMITS, sharedParsePool } from './parse/pool.ts';
+import { parseShares, parsesOutsideTransactions, requestParses } from './parse/outside.ts';
+import { PARSE_LIMITS, sharedParsePool, type ParsePool } from './parse/pool.ts';
+import { SharedParses } from './parse/shared.ts';
 import { ANALYZR_VERSION } from './version.ts';
 
 export interface AppDeps {
@@ -68,9 +70,18 @@ export interface AppDeps {
    */
   candidateWaitMs?: number;
   /**
+   * The parse pool behind `analysis` (owner decision 39, „Limit nach
+   * Kapazität“): its workers and queue set the limit per caller
+   * (`callerLimitFor`). Defaults to the process's pool where `analysis` is
+   * not given (then `analysis` parses in it); with an injected `analysis`
+   * and no pool, the limit is `MAX_CALLER_REQUESTS`.
+   */
+  parsePool?: ParsePool;
+  /**
    * The requests one caller may have in flight on the parse-heavy routes
    * (owner decision 39, `CALLER_LIMITED_ROUTES`); defaults to
-   * `MAX_CALLER_REQUESTS` (3).
+   * `callerLimitFor` of the parse pool: `MAX_CALLER_REQUESTS` (3), 2 with
+   * one worker.
    */
   callerLimit?: number;
   clock?: Clock;
@@ -100,6 +111,14 @@ export interface AnalyzrApp {
   useCases: UseCases;
   sessions: SessionCodec;
   /**
+   * The parses shared between requests and kept a while (owner decision 39,
+   * „Nur echtes Parsen zählen“; `parse/shared.ts`): their counts, for tests
+   * and measurements.
+   */
+  sharedParses: SharedParses;
+  /** The limit per caller (owner decision 39): its slots, for tests and measurements. */
+  callerLimiter: CallerLimiter;
+  /**
    * Operation ids of contract routes without a handler, which answer 501
    * (`mountNotImplementedRoutes`, a safety net); empty when every route of
    * `@analyzr/contracts` is implemented.
@@ -125,11 +144,19 @@ export const DEMO_NO_CREDENTIALS =
  */
 export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
   const version = deps.version ?? ANALYZR_VERSION;
+  const parsePool = deps.parsePool ?? (deps.analysis === undefined ? sharedParsePool() : undefined);
+  // owner decision 39: the same parse is shared between requests and kept a while
+  const sharedParses = new SharedParses(parseShares);
+  const callerLimiter = new CallerLimiter(
+    deps.callerLimit ??
+      (parsePool === undefined ? MAX_CALLER_REQUESTS : callerLimitFor(parsePool.options)),
+  );
   const useCases = createUseCases({
     store: createStore(deps.database.db),
     // owner decision 39: BPMN is read outside transactions (`parse/outside.ts`)
     analysis: parsesOutsideTransactions(
-      deps.analysis ?? poolAnalysis(sharedParsePool(), sharedWorkerPasses()),
+      deps.analysis ?? poolAnalysis(parsePool ?? sharedParsePool(), sharedWorkerPasses()),
+      sharedParses,
     ),
     clock: deps.clock ?? { now: () => new Date() },
     notifier: deps.notifier ?? deps.database.notifier,
@@ -177,7 +204,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
     ),
   );
   // owner decision 39: before the routes and their body limits, so a refused request reads no body
-  registerCallerLimit(app, new CallerLimiter(deps.callerLimit));
+  registerCallerLimit(app, callerLimiter);
 
   registerSystemRoutes(app, { database: deps.database, version, demo });
   registerSessionRoutes(app, {
@@ -204,7 +231,7 @@ export function createAnalyzrApp(deps: AppDeps): AnalyzrApp {
 
   app.notFound((c) => problemResponse('not-found', `no route for ${c.req.method} ${c.req.path}`));
   app.onError((err, c) => problemFromError(err, new URL(c.req.url).origin));
-  return { app, useCases, sessions, placeholders };
+  return { app, useCases, sessions, sharedParses, callerLimiter, placeholders };
 }
 
 function isHttps(origin: string): boolean {

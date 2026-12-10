@@ -7,7 +7,11 @@
 import { MAX_CALLER_REQUESTS, MAX_IMPORT_FILES, apiRoutes } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { CALLER_LIMITED_ROUTES, CallerLimiter } from '../../src/http/caller-limit.ts';
+import {
+  CALLER_LIMITED_ROUTES,
+  CallerLimiter,
+  callerLimitFor,
+} from '../../src/http/caller-limit.ts';
 import { PartCounter, multipartBoundary, readMultipart } from '../../src/http/multipart.ts';
 import { problemFromError, problemResponse } from '../../src/http/problem.ts';
 import { ParseAborted, ParseQueueFull } from '../../src/parse/pool.ts';
@@ -68,6 +72,17 @@ describe('the limiter per caller', () => {
     for (const release of [...held.slice(1), again, other]) release?.();
     expect(limiter.inFlightOf('owner')).toBe(0);
     expect(limiter.inFlightOf('agent')).toBe(0);
+  });
+
+  it('allows one request fewer than the parse pool has workers and queue places, 3 at most and 1 at least („Limit nach Kapazität“)', () => {
+    // a server with one worker and its queue of two: 2 (blind review 17)
+    expect(callerLimitFor({ size: 1, maxQueued: 2 })).toBe(2);
+    expect(callerLimitFor({ size: 2, maxQueued: 4 })).toBe(MAX_CALLER_REQUESTS);
+    expect(callerLimitFor({ size: 4, maxQueued: 8 })).toBe(MAX_CALLER_REQUESTS);
+    // no bound on the queue: the default
+    expect(callerLimitFor({ size: 1 })).toBe(MAX_CALLER_REQUESTS);
+    expect(callerLimitFor({ size: 1, maxQueued: 1 })).toBe(1);
+    expect(callerLimitFor({ size: 1, maxQueued: 0 })).toBe(1);
   });
 
   it('refuses a limit below one', () => {

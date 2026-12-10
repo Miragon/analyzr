@@ -2899,13 +2899,14 @@ function repos(db: Conn): Tx {
 /** Creates the Drizzle-backed store. */
 export function createStore(db: Db): Store {
   // owner decision 39: a transaction that asks for BPMN not read yet ends, it is read outside,
-  // and the transaction runs again (`parse/outside.ts`)
+  // and the transaction runs again (`parse/outside.ts`); a read reads again where it changed
   return {
     read: (fn) =>
       runOutsideParses(
         (body: (tx: Conn) => ReturnType<typeof fn>) =>
           db.transaction(body, { isolationLevel: 'repeatable read', accessMode: 'read only' }),
         (tx) => fn(repos(tx)),
+        'read',
       ),
     write: (fn) =>
       runOutsideParses(

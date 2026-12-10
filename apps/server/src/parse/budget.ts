@@ -17,19 +17,35 @@ export class ParseBudget {
   readonly totalMs: number;
   /** Aborts once the request's client went away (owner decision 39). */
   readonly signal: AbortSignal | undefined;
-  private spentMs = 0;
+  /** What was spent, shared with every {@link withSignal} view of this budget. */
+  private readonly account: { spentMs: number };
 
-  constructor(totalMs: number, signal?: AbortSignal) {
+  constructor(
+    totalMs: number,
+    signal?: AbortSignal,
+    account: { spentMs: number } = { spentMs: 0 },
+  ) {
     this.totalMs = totalMs;
     this.signal = signal;
+    this.account = account;
   }
 
   get remainingMs(): number {
-    return this.totalMs - this.spentMs;
+    return this.totalMs - this.account.spentMs;
   }
 
   charge(ms: number): void {
-    this.spentMs += ms;
+    this.account.spentMs += ms;
+  }
+
+  /**
+   * This budget with another abort signal: what either spends, both have
+   * spent. A parse several requests wait for (`parse/shared.ts`) runs on
+   * its starter's budget, but ends only once every request waiting for it
+   * went away.
+   */
+  withSignal(signal: AbortSignal): ParseBudget {
+    return new ParseBudget(this.totalMs, signal, this.account);
   }
 }
 
