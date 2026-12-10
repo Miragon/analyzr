@@ -76,10 +76,21 @@ function stripTrailingSlashes(value, backslashes = false) {
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/retry-after.ts
 function retryAfterNotice(status, retryAfter) {
-	if (status !== 429 && status !== 503) return null;
-	const seconds = /^\d{1,6}$/.test(retryAfter?.trim() ?? "") ? Number(retryAfter) : null;
-	const again = seconds === null || seconds === 0 ? "Versuch es gleich noch einmal." : `Versuch es in ${seconds} s noch einmal (Retry-After).`;
-	return status === 429 ? `Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt; geändert wurde nichts. ${again}` : `analyzr ist gerade ausgelastet; geändert wurde nichts. ${again}`;
+	const why = retryAfterReason(status);
+	if (why === null) return null;
+	const seconds = retryAfterSeconds(retryAfter);
+	return `${why}; geändert wurde nichts. ${seconds === null ? "Versuch es gleich noch einmal." : `Versuch es in ${seconds} s noch einmal (Retry-After).`}`;
+}
+function retryAfterReason(status) {
+	if (status === 429) return "Du hast schon so viele Anfragen gleichzeitig an analyzr laufen, wie analyzr einem Aufrufer erlaubt";
+	if (status === 503) return "analyzr ist gerade ausgelastet";
+	return null;
+}
+function retryAfterSeconds(retryAfter) {
+	const text = retryAfter?.trim() ?? "";
+	if (!/^\d{1,6}$/.test(text)) return null;
+	const seconds = Number(text);
+	return seconds === 0 ? null : seconds;
 }
 //#endregion
 //#region src/analyzr.ts

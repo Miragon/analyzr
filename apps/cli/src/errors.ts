@@ -16,6 +16,10 @@ export class ApiError extends CliError {
   override readonly name = 'ApiError';
   readonly status: number;
   readonly problem: Partial<ApiProblem> | null;
+  /** What failed and why, without the German sentence of a 429 or 503. */
+  readonly failure: string;
+  /** The answer's `Retry-After`, `null` without one. */
+  readonly retryAfter: string | null;
 
   /**
    * @param retryAfter the answer's `Retry-After`: a 429 or 503 (owner decision 39) says in
@@ -30,8 +34,11 @@ export class ApiError extends CliError {
     const title = problem?.title ?? `HTTP ${status}`;
     const detail = problem?.detail ? `: ${problem.detail}` : '';
     const notice = retryAfterNotice(status, retryAfter);
-    super(`${what} failed (${status} ${title})${detail}${notice === null ? '' : `\n${notice}`}`);
+    const failure = `${what} failed (${status} ${title})${detail}`;
+    super(`${failure}${notice === null ? '' : `\n${notice}`}`);
     this.status = status;
     this.problem = problem;
+    this.failure = failure;
+    this.retryAfter = retryAfter;
   }
 }

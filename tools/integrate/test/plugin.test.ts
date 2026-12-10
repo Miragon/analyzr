@@ -168,9 +168,10 @@ const RELEASES: Readonly<Record<string, string>> = {
   '0.1.10': '0b4134d50b37e9b5d0788dc5a8de80c4a0aaeca0b83a71de09f29ba52dfbba27',
   // Decision 39 („Anfragegrenzen“): analyzr.mjs bundles the contracts of the request limits (the
   // problem `too-many-requests`, `Retry-After` on 429 and 503) and says a 429 or 503 in German
-  // with its Retry-After, as analyzr-read.mjs does; skills and the other scripts unchanged. Not
-  // released yet: it ships with the branch of decision 39.
-  '0.1.11': 'a32ae742d013bd66c18c17d9c0f4eadf06c90c20085107e0adb371501ca67cb7',
+  // with its Retry-After, as analyzr-read.mjs does, and since blind review 17 says what an import
+  // stopped at a later batch imported, what not and how to go on; skills and the other scripts
+  // unchanged. Not released yet: it ships with the branch of decision 39.
+  '0.1.11': '87559ceffcbd3dc5bbdf4446c79d6212e38b014c6c8f9aa92efe6448cce35598',
 };
 
 async function pluginFiles(): Promise<string[]> {

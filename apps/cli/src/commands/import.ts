@@ -21,6 +21,8 @@ import {
   isBulkDerivedCall,
   isUnseenDerivation,
   modelKeyFromPath,
+  retryAfterReason,
+  retryAfterSeconds,
   reviewPath,
   stripTrailingSlashes,
   tidyDeclared,
@@ -35,7 +37,7 @@ import { mergeImpacts } from '@analyzr/contracts/impact-merge';
 
 import { call, callOrNull, createApi, type Api } from '../api.ts';
 import { anyCredential, ownerCredential, type CredentialOptions } from '../credentials.ts';
-import { CliError } from '../errors.ts';
+import { ApiError, CliError } from '../errors.ts';
 import {
   BPMN_FILE_PATTERNS,
   findBpmnFiles,
@@ -71,6 +73,79 @@ export interface ImportSummary {
   impact?: ImportImpact;
   /** With `impact`: the requests it took (each previewed against the head). */
   batches?: number;
+  /**
+   * Only for an import that stopped at a later batch (blind review 17): the
+   * batches before it were imported and are in `files`, the rest was not.
+   */
+  incomplete?: IncompleteImport;
+}
+
+/** Where an import of several batches stopped ({@link IncompleteImportError}). */
+export interface IncompleteImport {
+  /** The batch that was refused (1-based); the ones before it were imported. */
+  stoppedAt: number;
+  batches: number;
+  /** The files of the refused batch and of those after it, never imported. */
+  notImported: string[];
+}
+
+/**
+ * An import of several batches whose later batch was refused (blind review
+ * 17): what the batches before it imported is in `summary`, and the message
+ * says in German what was imported, what not, and how to go on.
+ */
+export class IncompleteImportError extends CliError {
+  override readonly name = 'IncompleteImportError';
+  readonly summary: ImportSummary;
+
+  constructor(message: string, summary: ImportSummary) {
+    super(message);
+    this.summary = summary;
+  }
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
+ * The German lines of an import stopped at a later batch: the failure, what
+ * the batches before it imported, what was not imported, and that the same
+ * import sent again imports the rest (the files imported already come back
+ * `unchanged`), after `Retry-After` for a 429 or 503.
+ */
+export function incompleteImportMessage(
+  err: unknown,
+  imported: readonly ImportFileOutcome[],
+  incomplete: IncompleteImport,
+): string {
+  const api = err instanceof ApiError ? err : null;
+  const failure = api?.failure ?? (err instanceof Error ? err.message : String(err));
+  const by = { created: 0, revised: 0, unchanged: 0, failed: 0 };
+  for (const f of imported) by[f.outcome]++;
+  const done = incomplete.stoppedAt - 1;
+  const batches =
+    done === 1
+      ? `Stapel 1 von ${incomplete.batches}`
+      : `Stapel 1 bis ${done} von ${incomplete.batches}`;
+  const [first] = incomplete.notImported;
+  const rest =
+    incomplete.stoppedAt === incomplete.batches
+      ? `Stapel ${incomplete.stoppedAt}`
+      : `Stapel ${incomplete.stoppedAt} bis ${incomplete.batches}`;
+  const reason = api === null ? null : retryAfterReason(api.status);
+  const seconds = api === null ? null : retryAfterSeconds(api.retryAfter);
+  const again =
+    reason === null
+      ? 'noch einmal, sobald das behoben ist'
+      : seconds === null
+        ? 'gleich noch einmal'
+        : `in ${seconds} s (Retry-After) noch einmal`;
+  return [
+    failure,
+    `Der Import ist nur zum Teil durchgelaufen: Importiert ist ${batches} (${count(imported.length, 'Datei', 'Dateien')}: ${by.created} neu, ${by.revised} mit neuer Fassung, ${by.unchanged} unverändert, ${by.failed} fehlgeschlagen). Nicht importiert ist ${rest} (${count(incomplete.notImported.length, 'Datei', 'Dateien')}${first === undefined ? '' : `, ab ${first}`}).`,
+    `${reason === null ? '' : `${reason}. `}Starte denselben Import ${again}: Was schon importiert ist, bleibt unverändert, der Rest kommt dazu.`,
+  ].join('\n');
 }
 
 /** What the import read from the bundle's manifest (M6 S2a). */
@@ -176,7 +251,7 @@ export async function sendImport(
   const files: ImportFileOutcome[] = [...plan.failed];
   const skipped: SkippedFile[] = [...plan.skipped];
   const impacts: ImportImpact[] = [];
-  for (const group of plan.batches) {
+  for (const [index, group] of plan.batches.entries()) {
     // A dry run sends the whole manifest, so every batch knows which keys the bundle names
     // (its absent keys); the server reads only the entries of the batch's files.
     const subset =
@@ -188,21 +263,44 @@ export async function sendImport(
               manifest,
               group.map((f) => f.path),
             );
-    const result = await call(
-      api,
-      `${dryRun ? 'preview the import' : 'import'} into ${project}`,
-      importModels({
-        client: api.client,
-        path: { project },
-        ...(dryRun ? { query: { dryRun: 'true' as const } } : {}),
-        body: {
-          files: group.map((f) => new File([f.bytes], f.path)),
-          ...(subset !== null && subset.files.length > 0
-            ? { manifest: JSON.stringify(subset) }
-            : {}),
-        },
-      }),
-    );
+    const sent = files.length;
+    let result;
+    try {
+      result = await call(
+        api,
+        `${dryRun ? 'preview the import' : 'import'} into ${project}`,
+        importModels({
+          client: api.client,
+          path: { project },
+          ...(dryRun ? { query: { dryRun: 'true' as const } } : {}),
+          body: {
+            files: group.map((f) => new File([f.bytes], f.path)),
+            ...(subset !== null && subset.files.length > 0
+              ? { manifest: JSON.stringify(subset) }
+              : {}),
+          },
+        }),
+      );
+    } catch (err) {
+      // A later batch refused (blind review 17): the batches before it were imported, so the
+      // answer's „geändert wurde nichts“ would be wrong; a dry run imported nothing.
+      if (dryRun || index === 0) throw err;
+      const incomplete: IncompleteImport = {
+        stoppedAt: index + 1,
+        batches: plan.batches.length,
+        notImported: plan.batches.slice(index).flatMap((g) => g.map((f) => f.path)),
+      };
+      const imported = files.slice(plan.failed.length, sent);
+      const counts = { created: 0, revised: 0, unchanged: 0, failed: 0 };
+      for (const f of files) counts[f.outcome]++;
+      throw new IncompleteImportError(incompleteImportMessage(err, imported, incomplete), {
+        project,
+        files,
+        counts,
+        ...(skipped.length > 0 ? { skipped } : {}),
+        incomplete,
+      });
+    }
     // The generated client types typed ids (`mam_…` of `amendments`) as plain strings.
     for (const f of result.files as ImportFileOutcome[]) {
       if (isSkippedXml(f)) skipped.push({ path: f.path, reason: 'not-bpmn' });
@@ -1162,7 +1260,17 @@ export async function importCommand(io: CliIo, dir: string, opts: ImportOptions)
     const { created } = await ensureProject(api, opts.project, opts.name ?? opts.project);
     if (created && !opts.json) io.stdout(`created project ${opts.project}\n`);
   }
-  const summary = await sendImport(api, opts.project, prepared, { dryRun: opts.dryRun === true });
+  let summary: ImportSummary;
+  try {
+    summary = await sendImport(api, opts.project, prepared, { dryRun: opts.dryRun === true });
+  } catch (err) {
+    // the batches before the refused one were imported: say which, then fail (blind review 17)
+    if (err instanceof IncompleteImportError) {
+      if (opts.json) io.stdout(`${JSON.stringify(err.summary, null, 2)}\n`);
+      else io.stdout(formatImport(err.summary, { verbose: opts.verbose === true, command }));
+    }
+    throw err;
+  }
   // Every file picked up was a plain `.xml` that is no BPMN: nothing was imported. A file
   // skipped for its key never gets here alone: the `.bpmn…` file that has the key was sent.
   const nothing = summary.files.length === 0;
