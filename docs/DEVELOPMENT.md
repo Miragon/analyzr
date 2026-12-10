@@ -11695,9 +11695,9 @@ parse pool), and what follows from them ("Blind review 17" below).
   has more than 16 KiB (`MAX_PART_HEADER_BYTES`, „the header of a part may have at most 16384
   bytes“; the contract names it since blind review 17) or 26 MiB (25 MiB of files and 1 MiB of
   framing; a larger `Content-Length` before reading) the request is refused at once (422
-  `validation-failed`, 413 `payload-too-large`) and the reader is cancelled, so the rest is never
-  read. Only then does undici parse the body as form data; its own parse stays the authority on
-  the parts.
+  `validation-failed`, 413 `payload-too-large`) and the rest is never read: the reader's lock is
+  released, the body not cancelled ("CI on PR #46" below). Only then does undici parse the body
+  as form data; its own parse stays the authority on the parts.
 - **Clients.** The CLI and the integrate plugin's scripts retried nothing before and retry nothing
   now: a 429 means the caller's own requests are still running (the CLI's import sends one batch
   at a time, so only another tab, tool or agent of the same principal makes it hit), and a 503
@@ -11899,3 +11899,39 @@ case that changes. The 30 new ones, all killed:
 | the store's read passed as a write | the dry run read again, never 409 |
 | the CLI's partial import also for a first batch; not printed; naming a wrong rest | the CLI's German 429/503 and partial-import tests |
 | the web loading 20 fields at once | the amend form with 20 targets, two at a time |
+
+**CI on PR #46** ([#46 fix(server,contracts,web,cli): limit parse-heavy requests per caller, share
+parses, and parse outside transactions (owner decision 39)](https://github.com/Miragon/analyzr/pull/46),
+run 48548418092 on `7aee92e`, 2026-12-10). All 2,060 server tests passed, but Vitest caught two
+unhandled rejections, `TypeError: Invalid state: ReadableStream is already closed` from undici's
+`ReadableByteStreamController.enqueue`, in `provenance.test.ts` („refuses an invalid manifest before
+importing anything“: two manifests) and `ingest.test.ts` („rejects more than 50 files“), and the step
+failed. The cause: `readMultipart` cancelled the body at a refusal, and these tests send a `FormData`
+in process. The undici of Node 24.21.0 (7.29.1; `.node-version`, so CI and the Docker image) fills
+such a body from a loop of its own that a cancel neither stops nor awaits, so its next enqueue into
+the cancelled stream threw where nobody caught it: in every run on 24.21.0, in none on 24.23.0
+(undici 7.30.2 pulls the body), where the local gates had run, nor on 22.23.5 or 26.14.0. The fix:
+`readMultipart` releases the reader's lock instead; it still neither reads nor buffers the rest.
+The deployed server was not affected. `@hono/node-server` hands the app a body stream without a
+cancel of its own, so a cancel stopped nothing there, and after the answer the adapter discards a
+body nobody read (up to 64 MiB within 500 ms) and ends a connection whose body was read in part
+500 ms after the answer (its drain resumes the request, which the body stream's own listener pauses
+again). Over a real socket, `node src/main.ts` on Node 24.21.0 answered every refused import with
+its problem, before the fix and after: a second manifest, 51 files, 65 parts and a 100 KiB part
+header (422, each followed by 20 MiB), 40 and 200 MiB sent chunked without `Content-Length` and
+30 MiB declared (413), to curl (also at 4 MiB/s), to Node's fetch with a `FormData` (as the CLI and
+the integrate plugin send) and with a stream, and to a raw client that keeps sending (the answer at
+once, the connection ended 0.5 s later); fetch and curl stop sending at the answer (curl at 4 MiB/s
+sent on until the connection ended, then printed the answer), the server logged nothing and no
+client saw an unhandled rejection. The CLI and the plugin never send a body that is refused while it
+streams: batches of at most 50 files and 25 MB with one manifest, as a `FormData` whose
+`Content-Length` is known (a dry run's whole manifest near its 1 MiB with a batch near 25 MB passes
+26 MiB and is answered 413 from its `Content-Length`, as on `main`). Tests:
+`test/unit/request-limits.test.ts` (a refused body released, never cancelled, failing before on
+every Node; a `FormData` body refused without an unhandled rejection, failing before on Node
+24.21.0) and `test/integration/import-socket.test.ts` (the answers over a real socket, from fetch
+with a `FormData`, a chunked stream stopped long before its 128 MiB, and a client that keeps sending;
+passing before too). `provenance.test.ts` with `ingest.test.ts` 30 times under `stress-ng` (a CPU
+hog per core): before the fix all 30 runs on Node 24.21.0 failed with the two errors and none on
+24.23.0, after it none on either; the whole server suite three times on Node 24.21.0 after it:
+2,066 tests passed, no error. The gates now run on Node 24.21.0, as CI does.

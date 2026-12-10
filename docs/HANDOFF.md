@@ -1588,9 +1588,10 @@ and code are in English.
     if it comes sooner: most parses take less, and ending a worker costs the
     next one a new start), its candidate-pass wait ends while the pass goes on; such a request is
     answered 503, which nobody reads; (i) an import is refused while streaming past 50 files, a
-    second manifest, 64 parts or 26 MiB, without reading the rest, and undici's form-data parse
-    stays the authority afterwards; (j) the CLI and the plugin retry nothing (a 429 means the
-    caller's own requests are still running, a 503 that the server is full, which a human or the
+    second manifest, 64 parts or 26 MiB, without reading the rest (its body released, not
+    cancelled, since CI on PR #46, below), and undici's form-data parse stays the authority
+    afterwards; (j) the CLI and the plugin retry nothing (a 429 means the caller's own requests
+    are still running, a 503 that the server is full, which a human or the
     agent decides about) and say a 429 or 503 in German with its `Retry-After`; (k) the web names
     the 429 and the new 503 with „du“ in the upload, the amend form, a chain save and the
     withdrawal offer, and cancels an amendment dry run whose values changed; (l) the procedure
@@ -1624,6 +1625,19 @@ and code are in English.
     1 parse and 1 slot now; in the demo, a second visitor's view and change list 429 before, 200
     now with one parse for both visitors. Kept open: a client that leaves while waiting for a
     candidate pass frees its slot while the pass goes on.
+    **CI on [#46 fix(server,contracts,web,cli): limit parse-heavy requests per caller, share
+    parses, and parse outside transactions (owner decision 39)](https://github.com/Miragon/analyzr/pull/46)**
+    (2026-12-10, run 48548418092 on `7aee92e`): every server test passed, but two unhandled
+    rejections failed the run. The import's reader cancelled the body at a refusal, and the
+    in-process tests send a `FormData`, which the undici of Node 24.21.0 (`.node-version`, CI and
+    the Docker image) fills from a loop a cancel does not stop, so its next enqueue threw; the
+    local gates ran on Node 24.23.0, whose undici pulls the body. Fixed by releasing the body
+    instead (the rest still unread); the gates now run on Node 24.21.0. The deployed server was
+    not affected: over a real socket every refused import (a second manifest, 51 files, 65 parts,
+    a part header past 16 KiB, more than 26 MiB chunked) answered its problem to curl and to
+    Node's fetch with a `FormData`, before the fix and after, without an error on either side,
+    and the CLI and the plugin never send such a body (DEVELOPMENT.md "Request limits", "CI on
+    PR #46").
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
