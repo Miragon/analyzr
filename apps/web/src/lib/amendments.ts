@@ -343,12 +343,75 @@ export function revisionOrigin(revision: Pick<Revision, 'source'>): string {
 
 // ------------------------------------------------------------------ queries
 
-/** The amendable fields of one element and its history; `ETag` = the head the form saves on. */
+/**
+ * Field loads at once per query client (blind review 17): the amend form
+ * loads every field of a question at once (up to 20 targets) and an element
+ * view one per click. The server reads one model once for all of them and
+ * counts a load against the limit per caller only while it reads (owner
+ * decision 39, „Nur echtes Parsen zählen“), so two at a time lose nothing
+ * and never hold more than two of the caller's slots, leaving one for the
+ * dry run or the save the form sends.
+ */
+export const FIELD_LOADS_AT_ONCE = 2;
+
+interface Lanes {
+  busy: number;
+  waiting: (() => void)[];
+}
+
+const lanesOf = new WeakMap<QueryClient, Lanes>();
+
+/** Runs `load` once one of {@link FIELD_LOADS_AT_ONCE} lanes of `queries` is free; a cancelled load leaves its place in line. */
+async function inLane<T>(
+  queries: QueryClient,
+  signal: AbortSignal,
+  load: () => Promise<T>,
+): Promise<T> {
+  let lanes = lanesOf.get(queries);
+  if (lanes === undefined) {
+    lanes = { busy: 0, waiting: [] };
+    lanesOf.set(queries, lanes);
+  }
+  const own = lanes;
+  if (own.busy < FIELD_LOADS_AT_ONCE) {
+    own.busy++;
+  } else {
+    await new Promise<void>((resolve, reject) => {
+      const go = () => {
+        signal.removeEventListener('abort', gone);
+        resolve();
+      };
+      const gone = () => {
+        const at = own.waiting.indexOf(go);
+        if (at >= 0) own.waiting.splice(at, 1);
+        reject(signal.reason as Error);
+      };
+      own.waiting.push(go);
+      signal.addEventListener('abort', gone, { once: true });
+    });
+  }
+  try {
+    return await load();
+  } finally {
+    // the lane goes to the next load in line, else it is free
+    const next = own.waiting.shift();
+    if (next === undefined) own.busy--;
+    else next();
+  }
+}
+
+/**
+ * The amendable fields of one element and its history; `ETag` = the head
+ * the form saves on. At most {@link FIELD_LOADS_AT_ONCE} load at once; a
+ * load no longer needed is cancelled.
+ */
 export const amendableQuery = (project: string, modelId: string, elementId: string) =>
   queryOptions({
     queryKey: [...keys.project(project), 'amendable', modelId, elementId] as const,
-    queryFn: (): Promise<AmendableElement> =>
-      unwrap(getAmendable({ client: api, path: { project, model: modelId, elementId } })),
+    queryFn: ({ client: queries, signal }): Promise<AmendableElement> =>
+      inLane(queries, signal, () =>
+        unwrap(getAmendable({ client: api, path: { project, model: modelId, elementId }, signal })),
+      ),
     staleTime: 0,
     retry: false,
   });

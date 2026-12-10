@@ -201,7 +201,7 @@ describe('useChainSave', () => {
     act(() => hook.result.current.save());
     await waitFor(() => expect(lastToast()?.title).toBe('Nicht gespeichert'));
     expect(lastToast()?.description).toBe(
-      'Du hast gerade schon mehrere Anfragen laufen, die Modelle oder die Wertschöpfungskette lesen oder speichern, etwa in einem anderen Tab oder mit der CLI. Gespeichert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
+      'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
     );
     expect(hook.result.current.state.phase).toBe('idle');
     expect(onSaved).not.toHaveBeenCalled();

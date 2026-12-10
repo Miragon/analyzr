@@ -1468,6 +1468,71 @@ describe('the request limits of owner decision 39 in the amend form', () => {
     await waitFor(() => expect(first?.signal.aborted).toBe(true));
   });
 
+  it('loads every field of a question with 20 targets under the limit per caller, two at a time (blind review 17)', async () => {
+    const ends = Array.from({ length: 20 }, (_, i) => `EndEvent_${i + 1}`);
+    const list = fixtures().map((q) =>
+      q.id === 'q-00000000000000d3'
+        ? {
+            ...q,
+            actions: q.actions.map((a) =>
+              a.type === 'amend'
+                ? {
+                    ...a,
+                    amend: amendOf(
+                      ends.map((id) => ({
+                        elementId: id,
+                        op: 'event-name' as const,
+                        label: `Endereignis „${id}“`,
+                      })),
+                    ),
+                  }
+                : a,
+            ),
+          }
+        : q,
+    );
+    // the server's limit per caller (owner decision 39): 3 in flight, a 4th answers 429
+    let inFlight = 0;
+    let most = 0;
+    const limited = (id: string) => async () => {
+      if (inFlight >= 3) {
+        const res = json(
+          {
+            type: 'urn:analyzr:problem:too-many-requests',
+            title: 'Too many requests',
+            status: 429,
+            code: 'too-many-requests',
+            reason: 'caller-limit',
+            limit: 3,
+          },
+          429,
+        );
+        res.headers.set('retry-after', '2');
+        return res;
+      }
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inFlight--;
+      return json(element(id, [field({ op: 'event-name', elementId: id, element: 'end-event' })]));
+    };
+    const { calls, user } = setup('/projects/demo/open-questions', {
+      list,
+      routes: Object.fromEntries(
+        ends.map((id) => [`GET ${M}/elements/${id}/amendable`, limited(id)]),
+      ),
+    });
+    const item = await row('q-00000000000000d3');
+    await user.click(primary(item));
+    const form = await within(item).findByTestId('amend-form');
+    await waitFor(() => expect(within(form).getAllByTestId('amend-field')).toHaveLength(20), {
+      timeout: 4_000,
+    });
+    expect(within(form).queryByTestId('amend-error')).toBeNull();
+    expect(most).toBeLessThanOrEqual(2);
+    expect(calls.filter((c) => c.path.endsWith('/amendable'))).toHaveLength(20);
+  });
+
   it('says in German when the dry run meets the limit per caller or a full parse queue', async () => {
     const refusals = [
       [
@@ -1482,7 +1547,7 @@ describe('the request limits of owner decision 39 in the amend form', () => {
           },
           429,
         ),
-        'Du hast gerade schon mehrere Anfragen laufen, die Modelle oder die Wertschöpfungskette lesen oder speichern, etwa in einem anderen Tab oder mit der CLI. Gespeichert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
+        'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
       ],
       [
         json(

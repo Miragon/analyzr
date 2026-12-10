@@ -211,10 +211,19 @@ describe('German problem texts', () => {
       problem('too-many-requests', { reason: 'caller-limit', limit: 3 }),
     );
     expect(tooMany).toBe(PROBLEM_TEXTS['too-many-requests']);
-    expect(tooMany).toMatch(/^Du hast gerade schon mehrere Anfragen laufen/);
+    expect(tooMany).toMatch(/^Gerade laufen schon so viele Anfragen von dir/);
+    // blind review 17: the page's own requests count too (the amend form's field loads), so the
+    // sentence blames no other tab or the CLI alone
+    expect(tooMany).toContain('die dieser Seite zählen mit');
+    expect(tooMany).not.toMatch(/anderen Tab|CLI/);
     const full = errorMessage(problem('server-busy', { reason: 'parse-queue-full' }));
     expect(full).toBe(PROBLEM_REASON_TEXTS['parse-queue-full']);
-    for (const text of [tooMany, full]) expect(text).toContain('Gespeichert ist nichts.');
+    expect(full).toContain('Gespeichert ist nichts.');
+    expect(tooMany).toContain('Geändert ist nichts.');
+    // a read that found the model changed every time (blind review 17)
+    const changing = errorMessage(problem('server-busy', { reason: 'model-changing' }));
+    expect(changing).toBe(PROBLEM_REASON_TEXTS['model-changing']);
+    expect(changing).toMatch(/immer wieder geändert/);
     // the candidate pass's 503 keeps its own sentence
     expect(errorMessage(problem('server-busy'))).toBe(PROBLEM_TEXTS['server-busy']);
   });
