@@ -19,7 +19,7 @@ describe('procedures', () => {
     const p = getProcedure('analyzr-relations');
     expect(p).toMatchObject({
       id: 'analyzr-relations',
-      version: '0.2.0',
+      version: '0.2.1',
       status: 'released',
       name: 'relations',
     });

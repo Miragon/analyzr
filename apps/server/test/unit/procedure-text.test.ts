@@ -3,15 +3,25 @@
  * them. These checks keep the text and the code from drifting apart: each checked limit must
  * appear as a whole number in its own phrase, the `invalid:<reason>` list must equal the
  * server's, and every MCP tool the text names must exist with the arguments it names (the
- * snapshot the MCP contract test enforces). Not checked yet, as the contracts keep them inline:
- * the `llmModel`, procedure id and version, and evidence entry limits.
+ * snapshot the MCP contract test enforces). Since 0.2.1 also the claim's bounds (owner decisions
+ * 35 and 36), `deferred`, the finding kinds and the fields the text names. Not checked yet, as
+ * the contracts keep them inline: the `llmModel`, procedure id and version, and evidence entry
+ * limits.
  */
 import { readFileSync } from 'node:fs';
 
 import { MAX_DOCUMENTATION_LENGTH } from '@analyzr/bpmn-facts';
 import {
   CLAIM_DOC_CHARS,
+  CLAIM_PAIR_BYTES,
+  CLAIM_PAIRS,
+  CandidatePassState,
+  ClaimBounds,
+  DERIVED_CALL_CONFIDENCE,
+  DeferredClaim,
+  FindingKind,
   INVALID_REASONS,
+  MAX_FINDING_REFS,
   NO_LINK_INVALID_REASONS,
   LEASE_MINUTES,
   MAX_ATTEMPTS,
@@ -25,8 +35,16 @@ import {
   MAX_SUMMARY_CHARS,
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
-import { DEFAULT_COMPATIBLE_PER_ENDPOINT, DEFAULT_LEXICAL_PER_ENDPOINT } from '@analyzr/relations';
+import {
+  DEFAULT_COMPATIBLE_PER_ENDPOINT,
+  DEFAULT_LEXICAL_PER_ENDPOINT,
+  KEY_PAIRS_PER_NAME,
+  KEY_PAIRS_TOTAL,
+} from '@analyzr/relations';
 import { describe, expect, it } from 'vitest';
+
+import { CANDIDATE_WAIT_MS } from '../../src/candidate-passes.ts';
+import { CLAIM_COMPATIBLE_CANDIDATES } from '../../src/domain/use-cases/analyses.ts';
 
 const procedure = getProcedure('analyzr-relations');
 const text = procedure?.text ?? '';
@@ -85,6 +103,66 @@ describe('the relations procedure text', () => {
     expect(text).toMatch(phrase`the top ${DEFAULT_LEXICAL_PER_ENDPOINT} label matches`);
     expect(text).toMatch(phrase`up to ${DEFAULT_COMPATIBLE_PER_ENDPOINT} further type-compatible`);
     expect(text).toMatch(phrase`after the top ${DEFAULT_LEXICAL_PER_ENDPOINT} (`);
+  });
+
+  it('states the claim bounds and the room of one submission', () => {
+    expect(text).toMatch(phrase`A claim names at most ${CLAIM_PAIRS} pairs to judge`);
+    expect(text).toMatch(phrase`as fit in ${CLAIM_PAIR_BYTES} bytes of the input`);
+    expect(text).toMatch(
+      phrase`(some still share words), at most ${CLAIM_COMPATIBLE_CANDIDATES} in all`,
+    );
+    expect(text).toMatch(
+      phrase`candidates left out beyond ${CLAIM_COMPATIBLE_CANDIDATES}, each endpoint's best kept`,
+    );
+    expect(text).toMatch(phrase`list at most ${MAX_FINDING_REFS} of the model's endpoints`);
+    expect(text).toMatch(phrase`that would give more than ${KEY_PAIRS_PER_NAME} pairs`);
+    expect(text).toMatch(phrase`where all names together would give more than ${KEY_PAIRS_TOTAL},`);
+    expect(text).toMatch(
+      phrase`A submission takes at most ${MAX_SUBMISSION_RELATIONS} relations and ${MAX_SUBMISSION_NO_LINKS} no-links, and a claim may name ${CLAIM_PAIRS} pairs`,
+    );
+    expect(text).toMatch(phrase`If you support more than ${MAX_SUBMISSION_RELATIONS} pairs`);
+    expect(text).toMatch(phrase`Beyond ${MAX_SUBMISSION_NO_LINKS} no-links`);
+    expect(text).toContain(
+      `(tier \`key\`, ${DERIVED_CALL_CONFIDENCE}: the caller's model is derived`,
+    );
+  });
+
+  it('keeps a run going while a claim only defers', () => {
+    expect(text).toContain('Stop when a claim returns neither `items` nor `deferred`');
+    expect(text).toMatch(phrase`the server waited up to ${CANDIDATE_WAIT_MS / 1000} seconds`);
+    expect(text).toContain('`deferred`** without `items` does not end the run');
+  });
+
+  it('names exactly the finding kinds the server lists', () => {
+    const start = '- `findings` with a ref in the model';
+    const from = text.indexOf(start);
+    const list = text.slice(from, text.indexOf('Absent when none touches the model', from));
+    expect(from).toBeGreaterThan(0);
+    // Every kebab-case word in backticks there is a finding kind.
+    const listed = new Set([...list.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)].map((m) => m[1]));
+    expect([...listed].sort()).toEqual([...FindingKind.options].sort());
+  });
+
+  it('names only fields the claim answers have', () => {
+    for (const field of ['projectKey', 'tasks']) {
+      expect(text).toContain(`\`${field}\``);
+      expect(Object.keys(DeferredClaim.shape)).toContain(field);
+    }
+    for (const field of ['candidates', 'compatibleOmitted', 'pairsOmitted']) {
+      expect(text).toContain(field === 'candidates' ? '`bounds.candidates`' : `\`${field}\``);
+      expect(Object.keys(ClaimBounds.shape)).toContain(field);
+    }
+    const [, bounded, unavailable] = CandidatePassState.options;
+    expect(text).toContain('`candidates` with `state` `bounded`');
+    expect(bounded?.shape.state.value).toBe('bounded');
+    for (const field of ['endpoints', 'partnersPerEndpoint']) {
+      expect(text).toContain(`\`${field}\``);
+      expect(Object.keys(bounded?.shape ?? {})).toContain(field);
+    }
+    expect(text).toContain('or `unavailable` with `reason` `too-complex`');
+    expect(unavailable?.shape.state.value).toBe('unavailable');
+    expect(unavailable?.shape.reason.options).toContain('too-complex');
+    expect(text).toContain('`refCount` counts them all');
   });
 
   it('names exactly the invalid reasons the server answers', () => {

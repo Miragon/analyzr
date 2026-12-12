@@ -2615,7 +2615,7 @@
     {
       "name": "get_procedure",
       "title": "Get procedure",
-      "description": "The analysis instructions an agent follows, by id. Available: analyzr-placements@0.1.0, analyzr-relations@0.2.0.",
+      "description": "The analysis instructions an agent follows, by id. Available: analyzr-placements@0.1.0, analyzr-relations@0.2.1.",
       "inputSchema": {
         "type": "object",
         "properties": {

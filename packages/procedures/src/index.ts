@@ -8,8 +8,9 @@
  * (`wrappers.ts`); so do the skill `/analyzr:placements` and, for ad-hoc work,
  * the MCP prompt `place_processes`.
  *
- * Status: `analyzr-relations@0.2.0` (`relations.md`, judges each pair once)
- * and `analyzr-placements@0.1.0` (`placements.md`, M4b, frontmatter
+ * Status: `analyzr-relations@0.2.1` (`relations.md`, judges each pair once;
+ * 0.2.1 names the claim's bounds, `deferred`, `name-fan-out` and the 200
+ * relations of a submission) and `analyzr-placements@0.1.0` (`placements.md`, M4b, frontmatter
  * `kind: placement`: the claims name that task kind). The
  * interactive prompt `draft_value_chain` is no versioned procedure; its text
  * is in `prompts/` (`prompts.ts`), which {@link listProcedures} never reads.
