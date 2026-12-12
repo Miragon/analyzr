@@ -7,7 +7,7 @@ Was ich anhänge und was analyzr liefert (Fragen, Notizen, Namen, Beschriftungen
 1. Nur was das Bild zeigt: Eine Beschriftung, die du nicht lesen kannst, bekommt keinen `name`, sondern `note: "Beschriftung unleserlich"`; `documentation` nur für Text, den das Bild wörtlich zeigt; ein Ablauf (`flows`) nur, wo eine Linie oder ein Pfeil zu sehen ist; ergänze nichts aus allgemeinem Wissen.
 2. Rollen statt Namen: Nennt eine Bahn, ein Text oder ein Dateiname eine Person („Frau Meier prüft“), schreib die Rolle („Sachbearbeitung prüft“), auch in `notes` und `source.file`.
 3. Ein Aufruf eines anderen Prozesses ist ein Knoten `type: call` mit `target` (dem Namen des aufgerufenen Prozesses) und ohne `name`.
-4. Keine `externalId` und keine `url`. `source.externalPath` ist Bereich und Name des Prozesses („Service/Reklamation“), bei einem Bildschirmfoto aus einem Werkzeug dessen Ordner und Modellname; `source.file` der Dateiname des Bilds.
+4. Keine `externalId` und keine `url`. `source.externalPath` ist Bereich und Name des Prozesses („Service/Reklamation“), bei einem Bildschirmfoto aus einem Werkzeug dessen Ordner und Modellname; `source.file` der Dateiname des Bilds. Die `source` des Prozesses bildest du aus `source.externalPath`, nur mit Buchstaben ohne Umlaute, Ziffern und `-` („service-reklamation“), nie nur „p“: analyzr vergleicht die Prozess-IDs aller Modelle und meldet zwei gleiche als „Prozess-ID mehrfach vergeben“.
 5. Jede Spezifikation hat `derived: {kind: reconstructed, llmModel: {{MODELL_ID}}}`.
 6. Prüf mit list_processes, ob analyzr den Prozess schon kennt; sag mir jeden Treffer, statt ihn ein zweites Mal zu zeichnen.
 7. Aufbau wie in diesem Beispiel (ein Flipchart mit zwei Bahnen):
@@ -21,7 +21,7 @@ derived:
   kind: reconstructed
   llmModel: {{MODELL_ID}}
 processes:
-  - source: p
+  - source: einkauf-bestellanforderung
     name: Bestellanforderung
     lanes:
       - { source: fachbereich, name: Fachbereich }

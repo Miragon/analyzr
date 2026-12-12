@@ -53,7 +53,9 @@ describe('renderPipelineWrapper', () => {
   it('without scope: every project of the token, until no task is left', () => {
     const text = renderPipelineWrapper(procedure, { kind: 'fixed' });
     expect(text).toMatch(/^Work the analyzr analysis pipeline, following the procedure below\./);
-    expect(text).toContain('claim_analysis({max: 1}). Stop when it returns no items, then');
+    expect(text).toContain(
+      'claim_analysis({max: 1}). Stop when it returns neither items nor deferred projects, then',
+    );
     expect(text).not.toContain('at most');
     expect(renderPipelineWrapper(procedure, { kind: 'fixed', maxTasks: 1 })).toContain(
       'at most 1 task,',
@@ -95,16 +97,43 @@ describe('the task kind in the claims', () => {
     expect(renderSkill(placement)).toContain('kinds: ["placement"]');
   });
 
-  it('keeps the text of a procedure without a kind as it was', () => {
-    // Only the claim calls differ.
+  it('differs from a procedure without a kind only in the claim calls and when to stop', () => {
+    // A relations claim (the server's default kind) may name `deferred` projects, whose tasks
+    // wait for their candidates (owner decision 36); a placement claim never does, so the
+    // placement wrapper keeps its released text.
     const plain = renderPipelineWrapper(procedure, { kind: 'arguments' });
     expect(plain).not.toContain('kinds');
     expect(
-      renderPipelineWrapper(placement, { kind: 'arguments' }).replaceAll(
-        'kinds: ["placement"], ',
-        '',
-      ),
+      renderPipelineWrapper(placement, { kind: 'arguments' })
+        .replaceAll('kinds: ["placement"], ', '')
+        .replace(
+          'returns no items, whichever comes first; without it, stop when it returns no items. Then',
+          'returns neither items nor deferred projects, whichever comes first; without it, stop when it returns neither. While it returns only deferred projects, claim again as the procedure says. Then',
+        ),
     ).toBe(plain);
+  });
+
+  it('ends a relations run only at a claim with neither items nor deferred projects', () => {
+    // An empty claim with `deferred` is no end of the work (owner decision 36, „Server wartet,
+    // versucht neu“): the released 0.2.0 wrapper stopped at every claim without items.
+    for (const scope of [
+      { kind: 'fixed' } as const,
+      { kind: 'fixed', projectId: 'x', maxTasks: 2 } as const,
+      { kind: 'arguments' } as const,
+    ]) {
+      const text = renderPipelineWrapper(procedure, scope);
+      expect(text).not.toContain('returns no items');
+      expect(text).toContain('returns neither items nor deferred projects');
+      expect(text).toContain(
+        'While it returns only deferred projects, claim again as the procedure says.',
+      );
+      const placing = renderPipelineWrapper(placement, scope);
+      expect(placing).toContain('returns no items');
+      expect(placing).not.toContain('deferred');
+    }
+    expect(renderPipelineWrapper(procedure, { kind: 'fixed', maxTasks: 2 })).toContain(
+      'Stop when it returns neither items nor deferred projects or after 2 tasks (submitted or released), then report what you did. While it returns only deferred projects, claim again as the procedure says.',
+    );
   });
 
   it('claims placement tasks in the placements skill and relations tasks in the relations skill', () => {

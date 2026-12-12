@@ -198,7 +198,8 @@ or contradiction, every text Markdown-escaped), and, with `guide`, `interviews/a
 the export's answer sheet (`id;Art;Frage;Ansprechpartner;Antwort`, UTF-8 with a byte order
 mark, `;`, CRLF, every cell quoted, a cell a spreadsheet would run as a formula protected with a
 leading `'`), one row per answer in the guide's order, for „Antworten aus CSV übernehmen …“ in
-the web or `analyzr questions answer -p <project> --from <csv>` (with `--dry-run` first). The
+the web or `analyzr questions answer -p <project> --from <csv>` (with `--dry-run` first, and
+with the owner key: in a terminal without `ANALYZR_TOKEN`, as for the import). The
 consultant imports it, after the interviewee checked the summary; a question analyzr computed
 anew since the guide shows as `unknown` in the dry run. It prints both files with their sha256
 and never overwrites one without `--replace`; with `--replace` and no answer left, it removes the

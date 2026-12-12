@@ -58,4 +58,4 @@ model declaration and the reload rule, rendered by one helper in `@analyzr/proce
 [`plugins/analyzr/skills/placements/SKILL.md`](../../plugins/analyzr/skills/placements/SKILL.md) are
 generated (`pnpm --filter @analyzr/procedures generate`); a test fails when one lags behind its
 procedure, when a released skill changes, or when the skills change without a new plugin version
-(plugin 0.3.0 ships both).
+(plugin 0.3.1 ships both: `analyzr-relations@0.2.1` and `analyzr-placements@0.1.0`).

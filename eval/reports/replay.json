@@ -1,8 +1,8 @@
 {
   "recordings": [
     {
-      "file": "analyzr-relations@0.2.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
-      "procedure": "analyzr-relations@0.2.0",
+      "file": "analyzr-relations@0.2.1/agent-sim/sim-policy-1/nordwind-handel.jsonl",
+      "procedure": "analyzr-relations@0.2.1",
       "agent": "agent-sim",
       "llmModel": "sim-policy-1",
       "landscape": "nordwind-handel",
@@ -468,8 +468,8 @@
       "uncovered": 0
     },
     {
-      "file": "analyzr-relations@0.2.0/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
-      "procedure": "analyzr-relations@0.2.0",
+      "file": "analyzr-relations@0.2.1/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
+      "procedure": "analyzr-relations@0.2.1",
       "agent": "agent-sim",
       "llmModel": "sim-policy-1",
       "landscape": "stadtwerke-auental",
@@ -1838,8 +1838,8 @@
     ],
     "relations": [
       {
-        "file": "analyzr-relations@0.2.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
-        "procedure": "analyzr-relations@0.2.0",
+        "file": "analyzr-relations@0.2.1/agent-sim/sim-policy-1/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.2.1",
         "agent": "agent-sim",
         "llmModel": "sim-policy-1",
         "landscape": "nordwind-handel",
@@ -2038,8 +2038,8 @@
         ]
       },
       {
-        "file": "analyzr-relations@0.2.0/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
-        "procedure": "analyzr-relations@0.2.0",
+        "file": "analyzr-relations@0.2.1/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-relations@0.2.1",
         "agent": "agent-sim",
         "llmModel": "sim-policy-1",
         "landscape": "stadtwerke-auental",

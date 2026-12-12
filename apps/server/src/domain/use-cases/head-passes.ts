@@ -172,7 +172,10 @@ function headFacts(
  * Computes the pass of a project's head outside a transaction (a claim
  * does, for the projects of the tasks it will take): a short read names the
  * head's version; its facts are read only when its pass starts, and not at
- * all when the cache keeps it. Gives the version and its outcome.
+ * all when the cache keeps it. Where the passes' queue is full, it waits for
+ * room within the request's wait for passes (the owner's „Server wartet auch
+ * dann“, blind review 18), holding no connection, transaction or lock.
+ * Gives the version and its outcome.
  */
 export async function warmHeadPass(
   deps: UseCaseDeps,
@@ -188,6 +191,7 @@ export async function warmHeadPass(
     version: head.version,
     head: { project: projectId, seq: head.seq },
     facts: headFacts(deps, projectId, head.version),
+    whenFull: 'wait',
   });
   return { version: head.version, outcome };
 }

@@ -8,9 +8,13 @@
  * round after round until it is full, nothing is deferred or no pass comes
  * (blind review 15), so agents whose procedure stops at an empty claim get a
  * task; a later round takes only the room left, with leases from its own
- * start, and when it fails the tasks claimed before reach the caller.
+ * start, and when it fails the tasks claimed before reach the caller. While
+ * the passes' queue is full, a claim, over REST and MCP, waits for room
+ * within that wait (the owner's „Server wartet auch dann“, blind review 18),
+ * holding no transaction, and answers `deferred` only after it.
  */
 import { LEASE_MINUTES, type ClaimResult } from '@analyzr/contracts';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { candidatePass } from '@analyzr/relations';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,6 +25,7 @@ import { DecodedPass, encodePass } from '../../src/parse/candidate-codec.ts';
 import { startTestApp, testClock, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeAnalysis, fakeBpmn, type FakeModelSpec } from '../support/fake-analysis.ts';
+import { listen } from '../support/http.ts';
 import { claimKinds, release } from '../support/pipeline.ts';
 import { chain } from '../support/value-chain.ts';
 
@@ -557,6 +562,138 @@ describe('a claim’s later rounds (blind review 15)', () => {
         shown(await claimAs(h.t)({ projectId: 'p', kinds: ['relations', 'placement'] })),
       ).toEqual({ items: ['placement'] });
       expect(stage).toBe('held');
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+});
+
+/**
+ * An app whose candidate passes run in a real {@link CandidatePasses} with its
+ * defaults (one computes, four wait, 30 s): the passes of five other
+ * landscapes, `Blocka` to `Blocke`, are held at a gate; project `p` has a
+ * sender and a receiver of `Auftrag`, two relations tasks.
+ */
+async function fullQueueApp(options: Parameters<typeof startTestApp>[1] = {}) {
+  const database = await createTestDatabase();
+  let open = () => {};
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  const blockers = ['Blocka', 'Blockb', 'Blockc', 'Blockd', 'Blocke'];
+  const passes = new CandidatePasses(async (facts) => {
+    const text = JSON.stringify(facts);
+    if (blockers.some((w) => text.includes(w))) await gate;
+    return { ok: true, pass: new DecodedPass(encodePass(candidatePass(facts))) };
+  });
+  const analysis: AnalysisPort = {
+    ...fakeAnalysis(),
+    candidatePass: (request) => passes.get(request),
+    cachedCandidatePass: (version) => passes.peek(version),
+  };
+  const t = startTestApp(database, { analysis, ...options });
+  await senderAndReceiver(t, 'p', 'Auftrag');
+  for (const w of blockers) {
+    await t.createProject(w.toLowerCase());
+    expect(
+      (await t.putModel(w.toLowerCase(), 'x/one', fakeBpmn(side('msg_throw', w)))).status,
+    ).toBe(201);
+  }
+  // Five other landscapes' reads (a summary each): one pass computes, four wait; the queue is full.
+  const reads = blockers.map((w) => t.asOwner(`/api/v1/projects/${w.toLowerCase()}/summary`));
+  await expect.poll(() => [passes.computing, passes.waiting]).toEqual([1, 4]);
+  const openTransactions = async (): Promise<number> => {
+    const r = await database.db.execute<{ n: string }>(
+      sql`SELECT count(*) AS n FROM pg_stat_activity
+          WHERE datname = ${database.name} AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`,
+    );
+    return Number(r.rows[0]?.n);
+  };
+  return { database, t, passes, reads, openTransactions, release: () => open() };
+}
+
+describe('a claim while the passes’ queue is full (blind review 18: „Server wartet auch dann“)', () => {
+  it('waits for room, holding no transaction, and takes its task once a place frees', async () => {
+    const h = await fullQueueApp();
+    try {
+      const pending = claimAs(h.t)({ projectId: 'p' });
+      // The claim waits for room instead of answering `deferred` at once.
+      await expect.poll(() => h.passes.waitingForRoom).toBe(1);
+      expect(await h.openTransactions()).toBe(0);
+      expect([h.passes.computing, h.passes.waiting]).toEqual([1, 4]);
+      h.release();
+      const result = await pending;
+      expect(placed(result)).toEqual({ items: ['p:a/sender'] });
+      const [item] = result.items;
+      expect(item?.kind === 'relations' && item.input.candidates.length).toBeGreaterThan(0);
+      expect((await Promise.all(h.reads)).map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    } finally {
+      await h.database.drop();
+    }
+  }, 60_000);
+
+  it('answers deferred only once its wait is spent, over REST and MCP, and takes no room', async () => {
+    const waitMs = 1_500;
+    const h = await fullQueueApp({ candidateWaitMs: waitMs });
+    const server = await listen((req) => h.t.app.fetch(req));
+    const client = new Client({ name: 'claim-deferred-test', version: '0' });
+    try {
+      let start = Date.now();
+      expect(placed(await claimAs(h.t)({ projectId: 'p' }))).toEqual({
+        items: [],
+        deferred: ['p:2'],
+      });
+      // A lower bound only: a loaded machine makes it later, never earlier (before: 15 to 54 ms).
+      expect(Date.now() - start).toBeGreaterThanOrEqual(waitMs - 10);
+      expect([h.passes.waiting, h.passes.waitingForRoom]).toEqual([4, 0]);
+      const token = (await h.t.createToken('p', ['analyzr:read', 'analyzr:propose'])).secret;
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), {
+          requestInit: { headers: { authorization: `Bearer ${token}` } },
+        }),
+      );
+      start = Date.now();
+      const mcp = await client.callTool({ name: 'claim_analysis', arguments: { max: 1 } });
+      expect(Date.now() - start).toBeGreaterThanOrEqual(waitMs - 10);
+      expect(mcp.structuredContent).toMatchObject({
+        items: [],
+        deferred: [{ projectKey: 'p', tasks: 2, reason: 'server-busy' }],
+      });
+      expect([h.passes.waiting, h.passes.waitingForRoom]).toEqual([4, 0]);
+      // The tasks stayed queued with their attempts; once the queue drained, the next claim
+      // takes one.
+      h.release();
+      await Promise.all(h.reads);
+      const [item] = (await claimAs(h.t)({ projectId: 'p' })).items;
+      expect(item?.kind === 'relations' && item.attempt).toBe(1);
+    } finally {
+      await client.close();
+      await server.close();
+      await h.database.drop();
+    }
+  }, 60_000);
+
+  it('ends its wait when its client goes away', async () => {
+    const h = await fullQueueApp();
+    try {
+      const client = new AbortController();
+      const gone = h.t
+        .asOwner('/api/v1/analyses/claim', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ projectId: 'p', kinds: ['relations'], max: 1 }),
+          signal: client.signal,
+        })
+        .catch(() => 'aborted');
+      await expect.poll(() => h.passes.waitingForRoom).toBe(1);
+      client.abort();
+      await expect.poll(() => h.passes.waitingForRoom).toBe(0);
+      await gone;
+      expect(h.passes.waiting).toBe(4);
+      h.release();
+      await Promise.all(h.reads);
+      // Nothing was claimed for it: both tasks are still there.
+      expect(placed(await claimAs(h.t)({ projectId: 'p', max: 2 }))).toEqual({
+        items: ['p:a/sender', 'p:b/receiver'],
+      });
     } finally {
       await h.database.drop();
     }

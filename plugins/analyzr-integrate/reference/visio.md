@@ -27,6 +27,9 @@ sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does i
   analyzr's side), so a converter writes no coordinates.
 - **Shape ids are unique per page only:** a source id is page ID and shape ID together
   (`helpers.sourceId("p" + page ID, "s" + shape ID)`).
+- **Page ids repeat in every file** (page 0): a process's source is the file's path and the page
+  ID together (`m-Vertrieb-Prozesse-p0`, `converters.md`), or two files' first pages give one
+  process id (`duplicate-process-id`).
 - **Flows come from `Connects`**, never from geometry: a connector glued at both ends
   (`BeginX` and `EndX`) is a flow; one drawn near shapes without being glued is dropped
   (`element-dropped`).

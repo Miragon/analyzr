@@ -4,7 +4,7 @@
     {
       "name": "claim_analysis",
       "title": "Claim analysis tasks",
-      "description": "Claims up to 5 queued tasks (default 1) of the kinds you handle, oldest first, in the projects where this token may propose (analyzr:propose); projectId and modelKey (relations tasks only) narrow it. kinds: [\"relations\"] (default) for model tasks with the analyzr-relations procedure, [\"placement\"] for value chain tasks with the analyzr-placements procedure, or both. Each item has its kind, a leaseToken (keep it; shown once), a 15-minute lease without renewal, the procedure to follow and declare (load it with get_procedure), and the input. A relations item: the model's facts (message flows with their ends), candidates as [type, from, to, basis, score] tuples, the partner endpoints they name and their processes, the existing relations with human decisions (rejection reasons, hold notes and questions) and notes, and the project's findings touching the model. Judge each pair once: judged lists the current agent judgements on pairs touching the model (link verdicts by relation id, no-links with their reason; mine: your own), skip the pairs a partner analysis judges; neither is repeated in candidates: the rule, key and lexical ones and the relations in neither list are your assignment (except pairs a human decision or the rule tier settled, and relations with a missing end), the other compatible ones the search space for missing partners. A placement item (analyzr-claim-placement/1): the chain's steps (path, kind, rank, no geometry), up to 50 processes to place: open processes (no accepted or held placement) whose input changed since an agent last judged them, each with relation neighbours and their accepted steps, calls, lexical hints, live proposals, human decisions and an earlier unsure verdict; accepted placements as examples; truncated when more are due. Submit with submit_analysis, or hand the task back with release_analysis. deferred (only with fewer items than max): projects whose relations tasks stayed queued because their candidates are not computed yet (server-busy); claim again in a minute. No items and no deferred: nothing to do.",
+      "description": "Claims up to 5 queued tasks (default 1) of the kinds you handle, oldest first, in the projects where this token may propose (analyzr:propose); projectId and modelKey (relations tasks only) narrow it. kinds: [\"relations\"] (default) for model tasks with the analyzr-relations procedure, [\"placement\"] for value chain tasks with the analyzr-placements procedure, or both. Each item has its kind, a leaseToken (keep it; shown once), a 15-minute lease without renewal, the procedure to follow and declare (load it with get_procedure), and the input. A relations item: the model's facts (message flows with their ends), candidates as [type, from, to, basis, score] tuples, the partner endpoints they name and their processes, the existing relations with human decisions (rejection reasons, hold notes and questions) and notes, and the project's findings touching the model. Judge each pair once: judged lists the current agent judgements on pairs touching the model (link verdicts by relation id, no-links with their reason; mine: your own), skip the pairs a partner analysis judges; neither is repeated in candidates: the rule, key and lexical ones and the relations in neither list are your assignment (except pairs a human decision or the rule tier settled, and relations with a missing end), the other compatible ones the search space for missing partners. A placement item (analyzr-claim-placement/1): the chain's steps (path, kind, rank, no geometry), up to 50 processes to place: open processes (no accepted or held placement) whose input changed since an agent last judged them, each with relation neighbours and their accepted steps, calls, lexical hints, live proposals, human decisions and an earlier unsure verdict; accepted placements as examples; truncated when more are due. Submit with submit_analysis, or hand the task back with release_analysis. deferred (only with fewer items than max): projects whose relations tasks stayed queued because their candidates are not computed yet (server-busy), after the server waited for them; claim again at once. No items and no deferred: nothing to do.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1655,7 +1655,7 @@
               "reason"
             ],
             "additionalProperties": false,
-            "description": "A project whose relations tasks stayed queued because its candidates are not at hand yet; claim again in a minute."
+            "description": "A project whose relations tasks stayed queued because its candidates are not at hand yet, after the server waited for them; claim again at once."
           }
         }
       },
@@ -2615,7 +2615,7 @@
     {
       "name": "get_procedure",
       "title": "Get procedure",
-      "description": "The analysis instructions an agent follows, by id. Available: analyzr-placements@0.1.0, analyzr-relations@0.2.0.",
+      "description": "The analysis instructions an agent follows, by id. Available: analyzr-placements@0.1.0, analyzr-relations@0.2.1.",
       "inputSchema": {
         "type": "object",
         "properties": {

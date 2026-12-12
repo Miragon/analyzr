@@ -9112,7 +9112,7 @@ const DeferredClaim = object({
 	reason: literal("server-busy")
 }).meta({
 	id: "DeferredClaim",
-	description: "A project whose relations tasks stayed queued because its candidates are not at hand yet; claim again in a minute."
+	description: "A project whose relations tasks stayed queued because its candidates are not at hand yet, after the server waited for them; claim again at once."
 });
 const ClaimResult = object({
 	items: array(ClaimedAnalysis),

@@ -466,7 +466,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
         'Judge each pair once: judged lists the current agent judgements on pairs touching the model (link verdicts by relation id, no-links with their reason; mine: your own), skip the pairs a partner analysis judges; neither is repeated in candidates: the rule, key and lexical ones and the relations in neither list are your assignment (except pairs a human decision or the rule tier settled, and relations with a missing end), the other compatible ones the search space for missing partners.',
         "A placement item (analyzr-claim-placement/1): the chain's steps (path, kind, rank, no geometry), up to 50 processes to place: open processes (no accepted or held placement) whose input changed since an agent last judged them, each with relation neighbours and their accepted steps, calls, lexical hints, live proposals, human decisions and an earlier unsure verdict; accepted placements as examples; truncated when more are due.",
         'Submit with submit_analysis, or hand the task back with release_analysis.',
-        'deferred (only with fewer items than max): projects whose relations tasks stayed queued because their candidates are not computed yet (server-busy); claim again in a minute. No items and no deferred: nothing to do.',
+        'deferred (only with fewer items than max): projects whose relations tasks stayed queued because their candidates are not computed yet (server-busy), after the server waited for them; claim again at once. No items and no deferred: nothing to do.',
       ].join(' '),
       // A plain object at the root: the named schema would be a root `$ref`, which hides
       // `projectId`, `modelKey`, `max` and `kinds` from clients that read only `properties`.

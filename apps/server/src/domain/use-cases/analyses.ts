@@ -605,15 +605,19 @@ export function analysisUseCases(deps: UseCaseDeps) {
      * tasks are handed back at once (the caller never sees their tokens).
      * The candidate passes of the projects whose relations tasks it will
      * take (`upcoming`) are computed before the transaction, and only
-     * theirs; a project whose pass is not at hand in it keeps its relations
+     * theirs, each waiting for room where the passes' queue is full (the
+     * owner's „Server wartet auch dann“, blind review 18) within the
+     * request's one wait for passes (30 s from its first wait, holding no
+     * connection, transaction or lock meanwhile, and ended when its client
+     * goes away); a project whose pass is not at hand in it keeps its relations
      * tasks queued (blind review 12). Where that left the claim with room,
      * the passes of those projects whose tasks would fill the room are
      * computed after the transaction, outside any transaction, and the claim
      * runs again for the room left, round after round (the owner's „Server
      * wartet, versucht neu“, blind review 14; repeated since blind review
      * 15): until the claim is full, no project is deferred, or a round gets
-     * none of its passes (the request's wait for passes is spent, the queue
-     * is full or the heads moved); only a project whose pass is still
+     * none of its passes (the request's wait for passes is spent or the
+     * heads moved); only a project whose pass is still
      * missing then is named in `deferred`. Each claim transaction takes its
      * own time for its leases. A later round that fails leaves the tasks of
      * the rounds before with the caller: the claim answers them.
@@ -635,7 +639,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
       // The candidate passes of the projects whose relations tasks the claim will take, before
       // its transaction locks them (owner decision 36, blind review 12): a pass not computed
       // yet may take minutes in its worker. Only those projects', at once, each waiting in the
-      // passes' bounded queue.
+      // passes' bounded queue, and for room in it where it is full (blind review 18).
       const warmed = new Map<string, CandidatePassOutcome>();
       /**
        * Computes the head passes of the projects whose relations tasks a claim of `slots` takes
@@ -688,8 +692,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
             deferred = [];
             break;
           }
-          // None of their passes came (the request's wait for passes is spent, the queue is
-          // full, or their heads moved): they stay deferred.
+          // None of their passes came (the request's wait for passes is spent, also while it
+          // waited for room in the full queue, or their heads moved): they stay deferred.
           if (!outcomes.some((o) => o.ok || o.reason === 'too-complex')) break;
           const next = await claimOnce(room);
           if ('failure' in next) throw next.failure;

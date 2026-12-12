@@ -274,8 +274,9 @@ paths; the report lists the rest. After the yes, add each system to `systems` in
    without `--summary`, read XML with your file reader, and print one part of a zip with
    `unzip -p "<file>" "<part>"` (read only; never unpack the export anywhere).
 2. Write the converter as `<workspace>/converters/<system>-<purpose>.js` (for example
-   `visio-bpmn.js`, `aris-epk.js`): ids from the tool's ids, one spec per model, what it drops
-   counted, nothing invented. Never put the word `import` in it, also not in a comment.
+   `visio-bpmn.js`, `aris-epk.js`): ids from the tool's ids, a process's from the model's
+   file or tool id so that no two models share one (`converters.md`, „Rules“), one spec per
+   model, what it drops counted, nothing invented. Never put the word `import` in it, also not in a comment.
 3. Its sha256 and length, both read only: `shasum -a 256 "<workspace>/converters/<name>.js"`
    and `wc -l "<workspace>/converters/<name>.js"`. Its id is `adhoc:` and the first 12 hex.
 4. **Confirmation 4**, before a converter version runs on an export for the first time: its
@@ -347,6 +348,10 @@ paths; the report lists the rest. After the yes, add each system to `systems` in
      when the picture shows a tool's model (a screenshot), else the process's area and name
      („Service/Reklamation“); `source.file` the picture's path below the export (a person's
      name in it replaced by the role).
+   - The process's `source` names the model: `source.externalPath` in ASCII letters, digits and
+     `-` (`service-reklamation`), never a short one every spec repeats (`p`); analyzr compares
+     the process ids (`Process_<source>`) of all models and reports two alike as
+     `duplicate-process-id`.
    - The system as confirmed in step 2: the tool whose model the picture shows, else `images`.
 4. Check them, and fix every error in your spec, until `errors.count` is 0 (warnings may stay;
    the report names them):

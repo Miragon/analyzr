@@ -52,6 +52,10 @@ reading is yours, and the consultant checks it.
 - `source.externalPath`: the tool's folder and model name when the picture shows a tool's model,
   else the process's area and name („Service/Reklamation“); `source.file`: the picture's path
   below the export (a person's name in it replaced by the role).
+- The process's `source` names the model: `source.externalPath` in ASCII letters, digits and `-`
+  (`service-reklamation`), never a short one every spec repeats (`p`). analyzr compares the
+  process ids (`Process_<source>`) of all models and reports two alike as `duplicate-process-id`
+  (`analyzr-spec.md`, „What the renderer does“).
 - No `externalId`, no `url` (`validate` refuses both in a spec you write).
 - A call to another process is `type: call` with `target`; analyzr never links it on its own.
 - `documentation` only for text the picture shows word for word.
@@ -73,7 +77,7 @@ derived:
   kind: reconstructed
   llmModel: claude-opus-5-5
 processes:
-  - source: p
+  - source: einkauf-bestellanforderung
     name: Bestellanforderung
     lanes:
       - { source: fachbereich, name: Fachbereich }

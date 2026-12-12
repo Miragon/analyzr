@@ -46,7 +46,10 @@ the start prompt below tells it to (the procedure contains the whole loop).
 2. Claude Desktop asks before each tool call. Allowing the analyzr tools for the chat (or always)
    lets the loop run; the tools only read and propose, decisions stay with humans.
 3. When the batch is done, start the next one in a new chat until `claim_analysis` returns no
-   items.
+   items (since `analyzr-relations@0.2.1` an answer with only `deferred` projects, whose candidates
+   the server is still computing, does not end a batch: the server waits up to 30 s per claim, the
+   agent claims again at once, up to 10 times in a row, then reports them; start the next batch
+   later).
 
 For runs that count as evaluation, leave other connectors (file system, web) off in these
 chats, so the agent works from analyzr's tools only.

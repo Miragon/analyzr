@@ -35,6 +35,35 @@ export function claimKinds(procedure: Pick<Procedure, 'kind'>): readonly string[
   return procedure.kind === undefined ? undefined : [procedure.kind];
 }
 
+/**
+ * Whether a procedure's claims take relations tasks, the only kind a claim
+ * leaves queued and names in `deferred` (owner decision 36: its candidates are
+ * still being computed), so an empty claim with `deferred` does not end the run.
+ */
+function claimsRelations(kinds: readonly string[] | undefined): boolean {
+  return kinds === undefined || kinds.includes('relations');
+}
+
+/**
+ * What ends the run, as the wrapper says it: a claim with no items, and for
+ * relations claims none with `deferred` either; while a claim names only
+ * deferred projects, the procedure's loop says how often to claim again. The
+ * placement wrapper keeps its released text ({@link claimsRelations}).
+ */
+function stopRule(kinds: readonly string[] | undefined): {
+  empty: string;
+  again: string;
+  deferred: string;
+} {
+  return claimsRelations(kinds)
+    ? {
+        empty: 'neither items nor deferred projects',
+        again: 'neither',
+        deferred: ' While it returns only deferred projects, claim again as the procedure says.',
+      }
+    : { empty: 'no items', again: 'no items', deferred: '' };
+}
+
 /** `kinds: ["placement"], ` for a claim call, or nothing (the server's default). */
 function kindsArgument(kinds: readonly string[] | undefined): string {
   return kinds === undefined ? '' : `kinds: [${kinds.map((k) => `"${k}"`).join(', ')}], `;
@@ -66,21 +95,23 @@ function fixedScope(
 ): string[] {
   const tasks = maxTasks === undefined ? '' : `${maxTasks} task${maxTasks === 1 ? '' : 's'}`;
   const claim = `claim_analysis({${projectId ? `projectId: "${projectId}", ` : ''}${kindsArgument(kinds)}max: 1})`;
+  const stop = stopRule(kinds);
   return [
     `Work the analyzr analysis pipeline${projectId ? ` in project ${projectId}` : ''}${tasks ? `, at most ${tasks}` : ''}, following the procedure below.`,
     '',
-    `- Claim one task at a time with ${claim}. Stop when it returns no items${tasks ? ` or after ${tasks} (submitted or released)` : ''}, then report what you did.`,
+    `- Claim one task at a time with ${claim}. Stop when it returns ${stop.empty}${tasks ? ` or after ${tasks} (submitted or released)` : ''}, then report what you did.${stop.deferred}`,
   ];
 }
 
 function argumentScope(kinds: readonly string[] | undefined): string[] {
   const k = kindsArgument(kinds);
+  const stop = stopRule(kinds);
   return [
     'Work the analyzr analysis pipeline, following the procedure below.',
     '',
     `Arguments (\`${SKILL_ARGUMENT_HINT}\`, both optional): $ARGUMENTS`,
     `- project: the first argument, a project id (prj_…) or key. Claim one task at a time with claim_analysis({projectId: "<project>", ${k}max: 1}); without a project, with claim_analysis({${k}max: 1}) (an agent token is valid for one project).`,
-    `- max-tasks: the second argument, a whole number from 1 to ${MAX_PIPELINE_TASKS}. Stop after that many tasks (submitted or released) or when claim_analysis returns no items, whichever comes first; without it, stop when it returns no items. Then report what you did.`,
+    `- max-tasks: the second argument, a whole number from 1 to ${MAX_PIPELINE_TASKS}. Stop after that many tasks (submitted or released) or when claim_analysis returns ${stop.empty}, whichever comes first; without it, stop when it returns ${stop.again}.${stop.deferred} Then report what you did.`,
     '- If an argument is not valid, stop before claiming and say why.',
   ];
 }

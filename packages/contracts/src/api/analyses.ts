@@ -751,7 +751,8 @@ export type ClaimedAnalysis = z.infer<typeof ClaimedAnalysis>;
  * A project whose relations tasks a claim left queued (blind review 12):
  * the candidates of its landscape are not at hand yet (`server-busy`: being
  * computed, or the server has no room for them now), and a relations task
- * is never handed out without them. Claim again in a minute.
+ * is never handed out without them. The claim waited for them first, up to
+ * 30 s, also for room in a full queue (blind review 18): claim again at once.
  */
 export const DeferredClaim = z
   .object({
@@ -764,8 +765,8 @@ export const DeferredClaim = z
   .meta({
     id: 'DeferredClaim',
     description:
-      'A project whose relations tasks stayed queued because its candidates are not at hand yet; ' +
-      'claim again in a minute.',
+      'A project whose relations tasks stayed queued because its candidates are not at hand yet, ' +
+      'after the server waited for them; claim again at once.',
   });
 export type DeferredClaim = z.infer<typeof DeferredClaim>;
 

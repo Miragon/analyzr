@@ -261,6 +261,49 @@ describe('the skill interview-facts', () => {
     expect(step6).toContain('`manifest-sha-mismatch`');
   });
 
+  it('says to unset ANALYZR_TOKEN before the commands that need the owner key, as integrate-landscape does (F2)', async () => {
+    // F2 of the dry run of 2026-12-07: with a read token still set, `questions answer` refuses
+    // and the import fails with 403
+    const sentence =
+      'in einem Terminal ohne ANALYZR_TOKEN (vorher `unset ANALYZR_TOKEN`): Sonst nimmt die CLI das Token statt des Owner-Zugangs';
+    const said =
+      /„Die „Zusammenfassung zum Gegenlesen“ liegt[\s\S]*?alles neu\.“/.exec(
+        section('Step 7: Hand over'),
+      )?.[0] ?? '';
+    const flatSaid = flat(said);
+    // what each command does with the token, as the CLI and analyzr do it (blind review 18,
+    // F7): `questions answer` refuses an agent token, an import takes one that may write and
+    // counts as an agent's upload (the CLI only warns), a read token's import is refused
+    expect(flatSaid).toContain(
+      `Starte beide Befehle ${sentence}. Dann lehnt sie \`questions answer\` ab, und den Import nimmt analyzr nur mit einem Token an, das schreiben darf, als Upload eines Agenten.`,
+    );
+    expect(flatSaid).not.toContain('brauchen den Owner-Zugang');
+    // after both commands, before what the interviewee may still correct
+    expect(flatSaid.indexOf('unset ANALYZR_TOKEN')).toBeGreaterThan(
+      flatSaid.indexOf('import "<workspace>/bundles/2026-10-27-interview"'),
+    );
+    expect(flatSaid.indexOf('unset ANALYZR_TOKEN')).toBeLessThan(
+      flatSaid.indexOf('Korrigiert die Gesprächspartnerin'),
+    );
+    const step7 = flat(section('Step 7: Hand over'));
+    expect(step7).toContain(
+      `and with neither the paragraph on \`ANALYZR_TOKEN\`; with one of them, say it of that command only: for the answers „Starte den Befehl ${sentence} und lehnt \`questions answer\` ab.“, for the drafts „Starte den Import ${sentence}, und analyzr nimmt den Import nur mit einem Token an, das schreiben darf, als Upload eines Agenten.“)`,
+    );
+    // the same words as integrate-landscape's hand-over of the import
+    const landscape = flat(texts.get(skillFile('integrate-landscape')) ?? '');
+    expect(landscape).toContain(`„Starte den Import ${sentence}.“`);
+    // and the reference note says it of `questions answer` (with its dry run)
+    const note = flat(
+      await readFile(
+        path.join(REPO_ROOT, 'plugins/analyzr-integrate/reference/interviews.md'),
+        'utf8',
+      ),
+    );
+    expect(note).toContain(
+      'or `analyzr questions answer -p <project> --from <csv>` (with `--dry-run` first, and with the owner key: in a terminal without `ANALYZR_TOKEN`, as for the import).',
+    );
+  });
+
   it('keeps the drafts as told: one per process, interview keys, merged, never missing', () => {
     const step6 = flat(section('Step 6: Drafts as told (optional)'));
     expect(step6).toContain('`derived: {kind: as-told, llmModel: <the model you run as>, from:');
