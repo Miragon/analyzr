@@ -7894,9 +7894,12 @@ sample transcripts) stays after that session.
 - **F2**: interview-facts' hand-over (step 7) did not say that `questions answer` and the import
   of the drafts need analyzr's owner key, so with the guard setup's read token still in the
   terminal `questions answer` refused (the CLI: „only humans answer open questions … unset
-  ANALYZR_TOKEN“) and the import failed with 403. It now says, in integrate-landscape's words,
-  „Beide Befehle brauchen den Owner-Zugang: Starte sie in einem Terminal ohne ANALYZR_TOKEN
-  (vorher `unset ANALYZR_TOKEN`): Sonst nimmt die CLI das Token statt des Owner-Zugangs.“, of
+  ANALYZR_TOKEN“) and the import failed with 403. It now says, in integrate-landscape's words and,
+  since decision 40's blind review 18, with what the CLI does with a token (it refuses only
+  `questions answer`; an import with a token that may write goes in as an agent's upload),
+  „Starte beide Befehle in einem Terminal ohne ANALYZR_TOKEN (vorher `unset ANALYZR_TOKEN`): Sonst
+  nimmt die CLI das Token statt des Owner-Zugangs. Dann lehnt sie `questions answer` ab, und den
+  Import nimmt analyzr nur mit einem Token an, das schreiben darf, als Upload eines Agenten.“, of
   one command where only one file was written, and nothing where neither was;
   `reference/interviews.md` says it of `questions answer`. Test: `interview-facts-skill.test.ts`
   (the sentence after both commands, the same words as integrate-landscape's).
@@ -7906,7 +7909,10 @@ sample transcripts) stays after that session.
   p` (`page-1` in the converter example), so every picture spec written after them had
   `Process_p`: analyzr reported `duplicate-process-id` with no real problem behind it. Now a
   process's `source` names its model: the skeleton builds it from the file's path and the page ID
-  (`m-Vertrieb-Prozesse-p0`, ASCII letters, digits and `-`, so no `id-rewritten`), and the rules
+  (`m-Vertrieb-Prozesse-p0`, ASCII letters, digits and `-`, so no `id-rewritten`; since blind
+  review 18 with an 8-hex hash of the path where the path holds more than ASCII letters, digits
+  and `/`, as `a/b.vsdx`, `a-b.vsdx` and `a b.vsdx` gave one id, and a name in another script
+  `m-`), and the rules
   of `converters.md`, `visio.md`, `analyzr-spec.md` and `images.md`, the examples
   (`m-Vertrieb-Prozesse-p0`, `service-reklamation`, `einkauf-bestellanforderung`),
   integrate-landscape's steps 2a and 2b, its Desktop start prompt and interview-facts' drafts
@@ -7917,8 +7923,9 @@ sample transcripts) stays after that session.
   (`RENDER_OUTPUTS`); `analyzr-spec.md`'s picture example differs from it in that line only.
   Tests: `plugin.test.ts` (the skeleton over the synthetic Visio export gives three process ids,
   none rewritten; the examples' three models have pairwise different ones; the skills say it).
-- Scripts unchanged (no output pin moves); `RELEASES['0.1.12']`
-  `f569bf399d4ae0055ab401a439a3ff5c99ad5bd5539a5a7720d9ea9ac0308bfb`; the plugin's description
+- Of the scripts only `analyzr.mjs` changed, since blind review 18 with the contract's `deferred`
+  description (no output pin moves); `RELEASES['0.1.12']`
+  `d20698acdec480baab8dda2f224f344b4329380d3147f0b0f3fe8609fe6b4a9a`; the plugin's description
   unchanged; `claude plugin validate --strict` passed.
 
 **S7 "Gap release"** (after the live runs). Scope: §4.6, §4.7. Done when: `nordwind-gaps` is

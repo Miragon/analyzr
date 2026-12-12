@@ -356,23 +356,33 @@ procedure meets and how to act:
 1. **The claim's bound** (decision 36): at most 500 pairs to judge (`CLAIM_PAIRS`), the relations
    the claim would assign first, then `rule`, `key` and `lexical`, within 400,000 bytes
    (`CLAIM_PAIR_BYTES`), each endpoint's best first; the rest are no assignment, never `uncovered`,
-   named by the finding `claim-bound` (at most 100 refs, `refCount`) and `bounds.pairsOmitted`; at
-   most 1,000 `compatible` candidates (`bounds.compatibleOmitted`); `bounds.candidates` `bounded`
-   or `unavailable` (`too-complex`). The partner search (§7 step 4) is skipped when the claim left
-   pairs out or has no candidates.
+   counted by `bounds.pairsOmitted`, their endpoints named by the finding `claim-bound` (at most 100
+   refs, `refCount`); at most 1,000 `compatible` candidates (`bounds.compatibleOmitted`);
+   `bounds.candidates` `bounded` or `unavailable` (`too-complex`). The partner search (§7 step 4)
+   leaves out the ends `claim-bound` lists, and is skipped where it lists only some of them
+   (`refCount` above its refs) or the claim has no candidates (blind review 18, the owner's „Nur
+   genannte Enden auslassen“).
 2. **`deferred`** (decision 36): a claim without `items` but with `deferred` does not end the run;
-   the server already waited up to 30 s; claim again at once, and after 10 such answers in a row
-   stop and report the deferred projects. The wrapper of a relations run (MCP prompt, skill) says
+   the server already waited up to 30 s, since blind review 18 also for room in a full queue of
+   candidate passes (the owner's „Server wartet auch dann“), so ten such answers take minutes;
+   claim again at once, and after 10 such answers in a row stop and report the deferred projects.
+   `claim_analysis`'s description and the contract say to claim again at once as well. The wrapper of a relations run (MCP prompt, skill) says
    the same in its stop rule; the placements wrapper keeps its text (placement claims are never
    deferred).
 3. **`name-fan-out`** (decision 35): a name above 100 pairs (or among the largest above 10,000 in
    all) has no `key` candidates and no `dangling-throw` or `unmatched-catch` ends; its refs are the
-   model's own; a human decides; the partner search leaves its ends out.
+   model's own; a human decides; the partner search leaves its ends out. Its pairs a claim lists
+   are the agent's, but never 0.8 or more by the name: only context that singles out exactly that
+   pair (documentation, lanes, a reference to the other end) gives the band of that evidence,
+   otherwise the pair is proposed with a question which ends belong together, at 0.5–0.7 (blind
+   review 18, the owner's „Höchstens 0.79 mit Frage“).
 4. **The room of a submission** (decision 36's (7), the owner's „So lassen“): 200 relations and
    500 no-links; which supported pairs to send first, the rest left without a verdict and counted,
    never a no-link for a supported pair.
 5. **A derived caller's unique static call** (M6 S2c-1): proposed at tier `key`, 0.9, not accepted;
-   the agent judges it (0.85–0.94 when label or documentation fit, else no-link `call-target`).
+   the agent judges it (0.85–0.94 when label or documentation fit, 0.7 with a question whether the
+   call reaches that process when they say nothing about it, a no-link `call-target` only when they
+   contradict it; blind review 18, the owner's „Vorschlag ~0.7 mit Frage“).
 
 Not named, as the agent cannot meet them: the 429 and 503 of the request limits (decision 39 (l):
 the pipeline's routes and the MCP tools are not limited), a claim's 503 (it defers instead), the

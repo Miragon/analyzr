@@ -16,11 +16,14 @@ over three runs per landscape and model. analyzr holds no API key and runs no mo
 [HANDOFF.md](HANDOFF.md) §4; nothing in the run changes): the text tells the agent what it meets
 since the bounds of December: a claim names at most 500 pairs (the relations first) and says what
 it left out (`claim-bound`, `bounds.pairsOmitted`), which never counts as `uncovered`; a claim
-that answers only `deferred` (candidates still being computed) does not end the run, the agent
-claims again, up to 10 times in a row; a name with too many pairs comes as the finding
-`name-fan-out`, which a human decides; a submission takes at most 200 relations, so the agent sends
-the 200 with the strongest evidence and says how many it left; and a derived caller's unique static
-call is a `key` proposal the agent judges. `0.2.1` has not been run with a model yet (no LLM call
+that answers only `deferred` (candidates still being computed; the server waited up to 30 s for
+them first) does not end the run, the agent claims again at once, up to 10 times in a row, so a
+busy server can hold a run for about five minutes before the agent reports the deferred projects;
+a name with too many pairs comes as the finding `name-fan-out`, which a human decides, so the agent
+proposes its pairs with a question unless their context singles them out; a submission takes at
+most 200 relations, so the agent sends the 200 with the strongest evidence and says how many it
+left; and a derived caller's unique static call is a `key` proposal the agent judges, at 0.7 with a
+question where the call's label says nothing of its target. `0.2.1` has not been run with a model yet (no LLM call
 was possible when it was written), so its first live runs are yours; the simulation agent's scores
 are unchanged and are its gate's baseline.
 
@@ -275,7 +278,8 @@ headless script sets too. In the session:
 
 The agent claims, judges and submits one task at a time and reports after 5 tasks, or earlier
 when `claim_analysis` returns neither items nor `deferred` projects (candidates the server is
-still computing: the agent claims again, up to 10 times in a row). Then `/clear` (a fresh context)
+still computing: the server waits up to 30 s per claim, and the agent claims again at once, up to
+10 times in a row, then reports the deferred projects). Then `/clear` (a fresh context)
 and the same command again, until it reports that nothing is left. `/mcp` shows whether `analyzr` is connected. Do not
 switch the model during the run (`/model`): another declared model makes another recording file.
 
@@ -330,7 +334,9 @@ Use `claude-desktop-<n>` and `<landscape>-cd-<n>` in [step 2](#2-seed-a-run-proj
    lease lasts 15 minutes without renewal, and time spent waiting for approvals counts against
    it.
 5. **Next batches.** A new chat per batch, same model, same prompt, until the agent reports that
-   `claim_analysis` returned no items. Then [step 4](#4-watch-progress).
+   `claim_analysis` returned neither items nor `deferred` projects (one that reports deferred
+   projects after 10 claims in a row: start the next batch later). Then
+   [step 4](#4-watch-progress).
 
 **Check the declared model after the first batch** (from the checkout, `ANALYZR_TOKEN` set as in step
 2):

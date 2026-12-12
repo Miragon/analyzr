@@ -61,7 +61,9 @@ decision 35 with the integrate plugin 0.1.9, [Bound on pairs by a shared name](#
 and the bounded candidate scoring (owner decision 36 with the integrate plugin 0.1.10,
 [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) are in; the
 request limits (owner decision 39 with the integrate plugin 0.1.11,
-[Request limits](#request-limits-owner-decision-39-2026-12-09)) are in (PR #46), and the texts for
+[Request limits](#request-limits-owner-decision-39-2026-12-09)) are in (PR
+[#46 fix(server,contracts,web,cli): limit parse-heavy requests per caller, share parses, and parse outside transactions (owner decision 39)](https://github.com/Miragon/analyzr/pull/46)),
+and the texts for
 agents (owner decision 40: `analyzr-relations@0.2.1`, the plugin `analyzr` 0.3.1 and the integrate
 plugin 0.1.12, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12)) are on their
 branch. The public
@@ -1818,7 +1820,8 @@ German-output rule, no `x.y.z`).
 **Skill and plugin.** `pnpm --filter @analyzr/procedures generate` writes one skill per released
 pipeline procedure: `/analyzr:relations` and `/analyzr:placements [project] [max-tasks]`
 (`plugins/analyzr/skills/placements/SKILL.md`, `disable-model-invocation: true`), and the plugin
-version `PLUGIN_VERSION` (`src/plugin.ts`, now 0.3.0; it no longer equals a procedure version).
+version `PLUGIN_VERSION` (`src/plugin.ts`, 0.3.0 then, 0.3.1 since owner decision 40; it no longer
+equals a procedure version).
 `test/plugin.test.ts` pins `RELEASED` per procedure id (`analyzr-relations` 0.2.0,
 `analyzr-placements` 0.1.0) and `PLUGIN_RELEASES`, the sha256 of every skill per plugin release
 (one row, 0.3.0): a changed skill needs a new procedure version and a new plugin version with its
@@ -4810,8 +4813,9 @@ abspecken“):
   `too-complex` (CPU time or heap; remembered for the version, 64 bytes) or `server-busy` (the
   backstop; not remembered, the next read tries again). Its queue is bounded (blind review 12): as
   many passes compute as the pool has workers, at most `CANDIDATE_QUEUE` (4) more wait, and a new
-  version beyond them is `server-busy` at once; a request waits for passes at most
-  `CANDIDATE_WAIT_MS` (30 s) in all, counted from its first wait (`candidateWait`, blind review 15:
+  version beyond them is `server-busy` at once (but a claim's read, which waits for room within its
+  wait, `PassRequest.whenFull`, since decision 40's blind review 18, "Texts for agents"); a request
+  waits for passes at most `CANDIDATE_WAIT_MS` (30 s) in all, counted from its first wait (`candidateWait`, blind review 15:
   its upload, parse and transactions before that wait spend none of it), then reads `server-busy`
   while the pass goes on and is kept for the next read; a
   waiting pass of a project's head is dropped (its readers `server-busy`) once a newer head of that
@@ -11432,9 +11436,9 @@ or left `uncovered`; `bounds.candidates` `bounded` means the candidates were ran
 compatible, `unavailable` (`too-complex`) that there are none for this landscape (the relations'
 pairs only), and `bounds.compatibleOmitted` that the search space was cut; a claim with `deferred`
 (and fewer items than asked for) means the server waited for the candidates of those projects and
-claimed again, round after round, until no pass came within its 30 s of waiting, and they are still
-being computed: their tasks stay queued with
-their attempts untouched, so claim again in a minute rather than ending the run, and a claim with
+claimed again, round after round, until no pass came within its 30 s of waiting (since decision 40's
+blind review 18 also for room in a full queue), and they are still being computed: their tasks stay
+queued with their attempts untouched, so claim again at once rather than ending the run, and a claim with
 neither items nor `deferred` means there is nothing to do; a write that answers 503 `server-busy`
 (a note, an action or an amendment while the candidates are missing) wrote nothing and can be sent
 again in a few seconds.
@@ -11945,11 +11949,13 @@ hog per core): before the fix all 30 runs on Node 24.21.0 failed with the two er
 
 ### Texts for agents, owner decision 40 (2026-12-12)
 
-On `dominikhorn93/agent-texts`, from `main` at `44094d2` (PR #46); [HANDOFF.md](HANDOFF.md) §4
-decision 40. Owner decisions 34 to 39 changed what a claim can answer after
+On `dominikhorn93/agent-texts`, from `main` at `44094d2` (PR
+[#46 fix(server,contracts,web,cli): limit parse-heavy requests per caller, share parses, and parse outside transactions (owner decision 39)](https://github.com/Miragon/analyzr/pull/46));
+[HANDOFF.md](HANDOFF.md) §4 decision 40. Owner decisions 34 to 39 changed what a claim can answer after
 `analyzr-relations@0.2.0` was released, and the dry run of the integrate skills of 2026-12-07 found
 two text faults in the integrate plugin (F2, F3). Texts only: no route, contract, migration,
-claim input, MCP tool or prompt list changed.
+claim input, MCP tool or prompt list changed, until blind review 18 (below) let a claim wait for
+room in a full queue and changed the `deferred` descriptions of `claim_analysis` and the contract.
 
 **`analyzr-relations@0.2.1`** (`packages/procedures/relations.md`; `0.2.0` stays released, its
 hash in `RELEASED`, as `0.1.0`'s stayed when `0.2.0` replaced it before any live run). Each item
@@ -11958,11 +11964,11 @@ following it meets:
 
 | Item | The code | The text |
 |---|---|---|
-| The claim's bound | `CLAIM_PAIRS` 500 and `CLAIM_PAIR_BYTES` 400,000 (`packages/contracts/src/api/analyses.ts`), relations first (`apps/server/src/domain/claim-pairs.ts`); `claim-bound` with at most `MAX_FINDING_REFS` 100 refs and `refCount` (`packages/contracts/src/findings.ts`, `apps/server/src/domain/claim-input.ts`); `CLAIM_COMPATIBLE_CANDIDATES` 1,000 and `ClaimBounds` (`apps/server/src/domain/use-cases/analyses.ts`) | §4 "The claim's bound", the `bounds` and `claim-bound` bullets; the pairs left out are never `uncovered` and are not searched for; §7 step 4 skipped with `bounds.pairsOmitted` or `bounds.candidates` `unavailable` |
-| `deferred` | `claimAnalyses` defers only relations tasks whose project's candidate pass is missing, round after round within `CANDIDATE_WAIT_MS` 30 s, and answers `deferred` only with fewer items than `max` (`apps/server/src/domain/use-cases/analyses.ts`, `apps/server/src/candidate-passes.ts`); the claim never answers 503 | §3 item 2: a claim with only `deferred` does not end the run, claim again at once, after 10 such answers in a row stop and report the projects; the relations wrapper (`renderPipelineWrapper`, the MCP prompt and the skill) stops at neither items nor deferred projects and says to claim again; the placements wrapper is unchanged (a placement claim is never deferred), so `analyzr-placements@0.1.0`'s skill keeps its hash |
-| `name-fan-out` | `KEY_PAIRS_PER_NAME` 100 and `KEY_PAIRS_TOTAL` 10,000 (`packages/relations/src/fan-out.ts`): no key proposal, no `dangling-throw` or `unmatched-catch` for its ends; a claim lists only its model's refs | §4 findings; §7 step 4 leaves its ends out; its listed pairs are judged by name class |
+| The claim's bound | `CLAIM_PAIRS` 500 and `CLAIM_PAIR_BYTES` 400,000 (`packages/contracts/src/api/analyses.ts`), relations first (`apps/server/src/domain/claim-pairs.ts`); `claim-bound` with at most `MAX_FINDING_REFS` 100 refs and `refCount` (`packages/contracts/src/findings.ts`, `apps/server/src/domain/claim-input.ts`); `CLAIM_COMPATIBLE_CANDIDATES` 1,000 and `ClaimBounds` (`apps/server/src/domain/use-cases/analyses.ts`) | §4 "The claim's bound", the `bounds` and `claim-bound` bullets; the pairs left out are never `uncovered` and are not searched for; §7 step 4 leaves out the ends `claim-bound` lists and is skipped where it lists only some of them (`refCount` above its refs) or with `bounds.candidates` `unavailable` (blind review 18; before, skipped with any `bounds.pairsOmitted`) |
+| `deferred` | `claimAnalyses` defers only relations tasks whose project's candidate pass is missing, round after round within `CANDIDATE_WAIT_MS` 30 s (since blind review 18 waiting also for room in a full queue, `PassRequest.whenFull` `wait` from `warmHeadPass`), and answers `deferred` only with fewer items than `max` (`apps/server/src/domain/use-cases/analyses.ts`, `apps/server/src/candidate-passes.ts`); the claim never answers 503 | §3 item 2: a claim with only `deferred` does not end the run, claim again at once, after 10 such answers in a row stop and report the projects; the relations wrapper (`renderPipelineWrapper`, the MCP prompt and the skill) stops at neither items nor deferred projects and says to claim again; the placements wrapper is unchanged (a placement claim is never deferred), so `analyzr-placements@0.1.0`'s skill keeps its hash |
+| `name-fan-out` | `KEY_PAIRS_PER_NAME` 100 and `KEY_PAIRS_TOTAL` 10,000 (`packages/relations/src/fan-out.ts`): no key proposal, no `dangling-throw` or `unmatched-catch` for its ends; a claim lists only its model's refs | §4 findings; §7 step 4 leaves its ends out; its listed pairs are the agent's, at 0.8 or more only where the context singles out exactly that pair, otherwise with a question which ends belong together (blind review 18; 8.1, §9's hard caps and questions) |
 | The room of a submission | `MAX_SUBMISSION_RELATIONS` 200 and `MAX_SUBMISSION_NO_LINKS` 500; a submission above either is refused whole (`SubmitAnalysisBody`) | §11 "More verdicts than one submission takes": which 200 to send, the rest left without a verdict (counted in `uncovered`), never a no-link for a supported pair; §12 item 6 |
-| A derived caller's call | the trust rule proposes a unique static call of a derived caller at tier `key`, `DERIVED_CALL_CONFIDENCE` 0.9 (`apps/server/src/domain/trust.ts`, M6 S2c-1); the pair is assigned | §4 basis `rule`; §8.9 item 1: propose it at 0.85–0.94 when the call's label or documentation fits, else no-link `call-target` |
+| A derived caller's call | the trust rule proposes a unique static call of a derived caller at tier `key`, `DERIVED_CALL_CONFIDENCE` 0.9 (`apps/server/src/domain/trust.ts`, M6 S2c-1); the pair is assigned | §4 basis `rule`; §8.9 item 1: propose it at 0.85–0.94 when the call's label or documentation fits, at 0.7 with a question when they say nothing about the target, a no-link `call-target` only when they contradict it (blind review 18; before, a no-link whenever they did not fit) |
 
 Not named, as an agent following the procedure cannot meet them: the 429 `too-many-requests` and
 the 503 `parse-queue-full` and `model-changing` of the request limits (`CALLER_LIMITED_ROUTES` in
@@ -11975,11 +11981,14 @@ contract it reads changed, and a capped name's step-name rule placements need no
 
 The analyzr plugin is **0.3.1** (`PLUGIN_RELEASES`: relations `0.2.1`, placements `0.1.0`);
 `RELEASED['analyzr-relations']['0.2.1']` is
-`299e0acbfe1b1b192ad4ba0dc9d1f87c23e934f37d12b89be4da02860b600f93` (the skill's sha256). Pins:
+`6811639def79162759ef46c45934c1311ddc5128850dcfd886e70697a300daf5` (the skill's sha256; before blind
+review 18 `299e0acb…`, replaced in place, as `0.2.1` was never released). Pins:
 `apps/server/test/unit/procedure-text.test.ts` reads every number and name above from the code
 (the bounds, the wait, the finding kinds as a set, the fields of `DeferredClaim` and `ClaimBounds`,
-the confidence), `packages/procedures/test/wrappers.test.ts` the stop rule of each wrapper.
-The MCP snapshot changed in one line (`get_procedure`'s description lists `analyzr-relations@0.2.1`).
+the confidence) and, since blind review 18, each rule an agent acts on in its own words,
+`packages/procedures/test/wrappers.test.ts` the stop rule of each wrapper. The MCP snapshot changed
+in one line (`get_procedure`'s description lists `analyzr-relations@0.2.1`), and since blind
+review 18 in `claim_analysis`'s description and output schema (claim again at once).
 The Claude Desktop start prompt `examples/agents/claude-desktop/start-prompt.de.md` (hand-written)
 stops at neither items nor `deferred` as well.
 
@@ -11994,22 +12003,29 @@ not exercise `deferred` (in its recorded runs no claim ended a run early: the re
 unchanged). Their scores are the baseline of
 `0.2.1`'s live gate, which is open for the owner: no LLM call was possible.
 
-**Integrate plugin 0.1.12** (the owner's decision of 2026-12-12 for F2 and F3; scripts unchanged,
-so no output pin moves):
+**Integrate plugin 0.1.12** (the owner's decision of 2026-12-12 for F2 and F3; of the scripts only
+`analyzr.mjs` changed, since blind review 18 with the contract's `deferred` description, so no
+output pin moves):
 
-- **F2**: interview-facts' hand-over (step 7) now says that `questions answer` and the import of the
-  drafts need the owner key and to start them in a terminal without `ANALYZR_TOKEN` (`unset
-  ANALYZR_TOKEN`), in integrate-landscape's words (with one file written, of that command only);
-  `reference/interviews.md` says it of `questions answer`. Test: `interview-facts-skill.test.ts`.
+- **F2**: interview-facts' hand-over (step 7) now says to start `questions answer` and the import
+  of the drafts in a terminal without `ANALYZR_TOKEN` (`unset ANALYZR_TOKEN`), in
+  integrate-landscape's words (with one file written, of that command only), and since blind
+  review 18 what the CLI does with a token instead: it refuses `questions answer` (humans only),
+  and analyzr takes the import only with a token that may write, as an agent's upload (the CLI
+  only warns); `reference/interviews.md` says it of `questions answer`. Test:
+  `interview-facts-skill.test.ts`.
 - **F3**: a process's `source` names its model, so no two models share `Process_<source>`
   (`duplicate-process-id`): the converter skeleton builds it from the file's path and the page ID
-  (`m-Vertrieb-Prozesse-p0`, ASCII, so no `id-rewritten`); `converters.md`, `visio.md`,
+  (`m-Vertrieb-Prozesse-p0`, ASCII, so no `id-rewritten`; since blind review 18 with an 8-hex
+  FNV-1a hash of the path where the path holds more than ASCII letters, digits and `/`, so
+  `a/b.vsdx`, `a-b.vsdx`, `a b.vsdx` and a name in another script get ids of their own); `converters.md`, `visio.md`,
   `analyzr-spec.md` and `images.md` say why, their examples and the Desktop start prompt name
   their models, and integrate-landscape (steps 2a, 2b) and interview-facts (drafts as told,
   `interview-<name>`) say so. The validator is unchanged; the golden fixture `reconstructed`
   keeps `p` (its render is pinned for the released `analyzr-spec` 0.1.0). Tests: `plugin.test.ts`.
-- `RELEASES['0.1.12']` `f569bf399d4ae0055ab401a439a3ff5c99ad5bd5539a5a7720d9ea9ac0308bfb`
-  (the F2 commit alone had `6c2d2e83…`, replaced by the F3 commit before any release);
+- `RELEASES['0.1.12']` `d20698acdec480baab8dda2f224f344b4329380d3147f0b0f3fe8609fe6b4a9a`
+  (the F2 commit alone had `6c2d2e83…`, the F3 commit `f569bf39…`, replaced by blind review 18's
+  before any release);
   `claude plugin validate --strict` passes for both plugins.
 
 **Mutants** (each applied alone to the committed state, the named tests run, the file restored):
@@ -12023,8 +12039,90 @@ F3 (the skeleton's page id alone, without its prefix, with the raw path; each ex
 or `page-1`; each skill's rule and the spec note's). The new tests fail against `main`'s texts:
 `procedure-text.test.ts` (4 tests), `wrappers.test.ts` (3), the F2 test and both F3 tests.
 
-**Still open.** `claim_analysis`'s tool description says to claim again „in a minute“ after a
-`deferred`, the procedure says at once (the claim itself waited up to 30 s, and no MCP client has a
-way to wait); the simulation agent ends at a claim without items and does not follow `deferred`; a
+**Still open.** The simulation agent ends at a claim without items and does not follow `deferred`; a
 check of process ids across a spec folder (`analyzr-spec.mjs validate` or `plan`) would catch a
 repeated `source` within one folder only, not across the landscape.
+
+#### Blind review 18 (2026-12-12)
+
+The review of the branch at `311c2ef`; its seven findings and the owner's four answers („Server
+wartet auch dann“, „Höchstens 0.79 mit Frage“, „Vorschlag ~0.7 mit Frage“, „Nur genannte Enden
+auslassen“) are in [HANDOFF.md](HANDOFF.md) §4 decision 40.
+
+**F1: a claim waits for room in a full queue.** With one pass computing and `CANDIDATE_QUEUE` (4)
+waiting, `CandidatePasses.get` answered a new version `server-busy` at once, so a claim answered
+`deferred` in milliseconds and ten of them ended a run at once. `PassRequest.whenFull`
+(`apps/server/src/domain/ports.ts`) now says what a read does then: `busy`, the default, as
+before (reads, dry runs, the open questions' 503 writes); `wait`, passed only by `warmHeadPass`
+(`domain/use-cases/head-passes.ts`, the claim's warm-up before and between its transactions),
+waits for room. `apps/server/src/candidate-passes.ts` keeps such reads in `roomWaiters`, first come
+first in: `dispatch()` starts queued passes while a worker is free, lets a waiting read whose
+version is kept or under way read it without room, then hands the room left to the first waiting
+read (`place`: the kept pass, the flight of its version joined, or a new queued flight). The wait
+is bounded as the wait for a pass is (`bounded`: `CANDIDATE_WAIT_MS` and the request's one budget
+from its first wait, so a claim's wait for room and for its pass share 30 s; its client's going
+away ends it with `ParseAborted`), and a read that gives up leaves `roomWaiters` at once and takes
+no room. A waiting read of an older head is given up once a newer head of its project is asked
+for (it reads a pass of its version under way, else `server-busy`), as a queued pass of it is
+dropped, and the room a dropped pass leaves goes to the waiting reads. Nothing is held meanwhile:
+the head's version comes from a short read before, its facts are read only when its pass starts,
+and the claim warms outside its transactions. `claim_analysis`'s description and the contract's
+`DeferredClaim` say to claim again at once (so the client, the MCP snapshot and the integrate
+plugin's `analyzr.mjs` follow). Measured with the review's probe (Testcontainers, one pass held
+computing and four waiting, then ten claims in a row over REST and one over MCP):
+
+| | each REST claim | MCP claim | after the queue drained |
+|---|---|---|---|
+| `311c2ef` | 22–54 ms (`deferred`) | 101 ms (`deferred`) | the claim takes its task |
+| this branch | 30.06–30.09 s (`deferred`), ten in about five minutes | 30.07 s (`deferred`) | the claim takes its task |
+
+**F2 to F4 and F7 in `relations.md`** (`0.2.1`, hash replaced in place): a `name-fan-out` pair a
+claim lists is the agent's, but its name says nothing of which ends belong together: the context
+decides (documentation, lanes, a reference to the other end); only where it singles out exactly
+that pair does it get its evidence's band, otherwise a question which ends belong together, so
+0.5–0.7 (§4; 8.1 excludes fan-out names, §9's hard caps name the pair and its questions the
+ends); a derived caller's call is proposed at 0.7 with a question where its label and
+documentation say nothing of the target, a no-link `call-target` only where they contradict it
+(8.9 item 1, the `call-target` definition, §9's questions); the partner search leaves out the ends
+`claim-bound` lists and is skipped only where it lists some of them (`refCount` above its refs) or
+there are no candidates (§7 step 4, self-check 5); a relation past the bound is left out only
+where neither `judged` nor `skip` names its pair (`analyses.ts`), and `claim-bound` names
+endpoints. §3's `deferred` sentence is true as written since F1. **F5**: HANDOFF §5's plugin
+version, M3-LIVE-RUNS' Desktop step 5, the PR #46 mentions here, and the release comments of
+0.1.8, 0.1.10 and 0.1.11 in `tools/integrate/test/plugin.test.ts`. **F6**: the converter
+skeleton's `fileId` keeps `m-<path>` for a path of ASCII letters, digits and `/` alone, and
+otherwise adds an 8-hex FNV-1a hash of the whole path (`hash8`; the converter's sandbox has no
+`crypto`), so `a/b.vsdx`, `a-b.vsdx`, `a b.vsdx`, `見積.vsdx` and `Prüfung.vsdx` against
+`Prufung.vsdx` get ids of their own; the runner's fixture `visio-bpmn.js` keeps its ids (it tests
+the runner, not the skeleton). **F7** in interview-facts: no longer „Beide Befehle brauchen den
+Owner-Zugang“, but what the CLI does with a token: it refuses `questions answer`, and analyzr takes
+the import only with a token that may write, as an agent's upload.
+
+**Tests.** `candidate-passes.test.ts` (five: first come first in while other reads are busy,
+joining without room, the budget shared with the pass and no room taken after, a client gone, an
+older head given up), `claim-deferred.test.ts` (three, over a real server and database: a claim
+waits with no transaction open and takes its task once a place frees; it answers `deferred` only
+after its wait, over REST and MCP, and takes no room; it ends when its client goes away),
+`procedure-text.test.ts` (six that pin each rule in its own words, the MCP description and the
+contract's next to the procedure's `deferred`), the F2 test of `interview-facts-skill.test.ts`,
+and in `plugin.test.ts` the skeleton over eight files whose paths read alike or not in ASCII and
+the `source` rule of `converters.md`, `visio.md` and `images.md`. All but one fail against
+`311c2ef` (the one on the room of a submission pins text that was already right).
+
+**Mutants** (each applied alone to the committed state, the named tests run, the file restored;
+the review's script, its mutants of changed sentences rewritten for the new text): of the review's
+47, 46 are killed by a test that is no hash or drift pin (24 survived at `311c2ef`: R01 to R17,
+R22, R23 on `relations.md`, F2d, F3b and F3h to F3j on the integrate texts), and W01
+(`claimsRelations` true for an undefined `kinds` only) is equivalent: `claimKinds` gives a
+relations procedure no kinds and a placement procedure `["placement"]`, so no procedure reaches
+`includes('relations')`. Of 33 own ones all are killed: twenty on the new texts (each of F2's four
+places, F3's band, its no-link, the `call-target` definition and its question, F4's left-out ends,
+its skip condition and self-check 5, F7's two sentences in `relations.md` and two in
+interview-facts, F6's hash dropped, a `-` counted as clean, the hash of the slug, another FNV
+prime and the rule's sentence) and thirteen on the server change (a claim's read busy when full,
+the room to the last waiting read, a waiting read kept after its timeout, its client gone or its
+spent budget, no joining without room, an older head's read kept, room only with a free worker,
+the wait unbounded, every read waiting, the room of a dropped pass not handed on, the MCP and the
+contract descriptions reverted). Two of them (the room to the last waiting read, the room of a
+dropped pass) first survived and are killed since a fifth waiting read and a test of a dropped
+pass.
