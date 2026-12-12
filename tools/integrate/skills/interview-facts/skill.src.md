@@ -370,14 +370,19 @@ analyzr:
   `<cli> --url "<analyzrUrl>" import "<workspace>/bundles/2026-10-27-interview" -p <project> --dry-run`,
   dann ohne `--dry-run`, oder „Hochladen“ im Web.
 
-Beide Befehle brauchen den Owner-Zugang: Starte sie in einem Terminal ohne ANALYZR_TOKEN
-(vorher `unset ANALYZR_TOKEN`): Sonst nimmt die CLI das Token statt des Owner-Zugangs.
+Starte beide Befehle in einem Terminal ohne ANALYZR_TOKEN (vorher `unset ANALYZR_TOKEN`): Sonst
+nimmt die CLI das Token statt des Owner-Zugangs. Dann lehnt sie `questions answer` ab, und den
+Import nimmt analyzr nur mit einem Token an, das schreiben darf, als Upload eines Agenten.
 
 Korrigiert die Gesprächspartnerin oder der Gesprächspartner etwas, sag es mir: Ich passe die
 Fakten an, und die Skripte schreiben alles neu.“ Leave out what was not written (no answer
-sheet without a guide, no drafts without step 6, and with neither the paragraph on the owner
-key; with one of them, say it of that command: „Der Befehl braucht den Owner-Zugang: Starte ihn
-…“); when `removed` names an answer sheet, say „Die
+sheet without a guide, no drafts without step 6, and with neither the paragraph on
+`ANALYZR_TOKEN`; with one of them, say it of that command only: for the answers „Starte den
+Befehl in einem Terminal ohne ANALYZR_TOKEN (vorher `unset ANALYZR_TOKEN`): Sonst nimmt die CLI
+das Token statt des Owner-Zugangs und lehnt `questions answer` ab.“, for the drafts „Starte den
+Import in einem Terminal ohne ANALYZR_TOKEN (vorher `unset ANALYZR_TOKEN`): Sonst nimmt die CLI
+das Token statt des Owner-Zugangs, und analyzr nimmt den Import nur mit einem Token an, das
+schreiben darf, als Upload eines Agenten.“); when `removed` names an answer sheet, say „Die
 Antworten der früheren Fassung (`<removed>`) habe ich entfernt: Die Fakten beantworten keine
 Frage mehr. Lies sie nicht mehr ein.“; add the contradictions with the landscape
 (from your facts file, for the consultant only) and, without `analyzr-lesen`, that none were

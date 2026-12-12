@@ -3,7 +3,7 @@
 // installs update only when the version changes). Its marketplace entry is pinned in
 // packages/procedures/test/plugin.test.ts.
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { extractFacts } from '@analyzr/bpmn-facts';
@@ -19,10 +19,17 @@ import type { SpecOrigin } from '../src/spec/types.ts';
 import { validateSpec } from '../src/spec/validate.ts';
 import { parseSpecText } from '../src/spec/yaml.ts';
 
-import { convertWith, converter, visioExport, workspace } from './converter-support.ts';
+import {
+  CONVERTER_FIXTURES,
+  convertWith,
+  converter,
+  visioExport,
+  workspace,
+} from './converter-support.ts';
 import { questionsFixture } from './interview-support.ts';
 import { SPEC_FIXTURES } from './spec-support.ts';
 import { REPO_ROOT } from './support.ts';
+import { zipFolder } from './zip-writer.ts';
 
 const PLUGIN = path.join(REPO_ROOT, 'plugins/analyzr-integrate');
 
@@ -152,7 +159,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   // Decision 34: analyzr.mjs bundles the amendment routes' 422 bpmn-invalid with the remedy
   // (withdrawing all of a model's amendments, `-p <project>` included) at `apply-amendments`
   // and at a withdrawal's `read-stored`, not past a budget; nothing else changed.
-  // Not released yet: it ships with the branch of decision 34.
+  // Shipped with decision 34 (PR #40, merged 2026-12-09).
   '0.1.8': 'a253b476e528ffc61539cd964de1d397be669774314d1765905671c68b44aa68',
   // Owner decision 35: the bundled CLI analyzr.mjs carries the contracts' finding kind
   // name-fan-out and a finding's refCount (an answer lists at most 100 refs of a finding,
@@ -164,25 +171,29 @@ const RELEASES: Readonly<Record<string, string>> = {
   // `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's
   // `bounds` with `pairsOmitted`), the finding kind claim-bound and, since blind review 14, the
   // problem `server-busy`, the open questions' `candidatesUnavailable` and the findings'
-  // `claimBoundUnavailable`; skills and the other scripts unchanged. Not released yet: it ships
-  // with the branch of decision 36.
+  // `claimBoundUnavailable`; skills and the other scripts unchanged. Shipped with decision 36
+  // (PR #44, merged 2026-12-09).
   '0.1.10': '0b4134d50b37e9b5d0788dc5a8de80c4a0aaeca0b83a71de09f29ba52dfbba27',
   // Decision 39 („Anfragegrenzen“): analyzr.mjs bundles the contracts of the request limits (the
   // problem `too-many-requests`, `Retry-After` on 429 and 503) and says a 429 or 503 in German
   // with its Retry-After, as analyzr-read.mjs does, and since blind review 17 says what an import
   // stopped at a later batch imported, what not and how to go on; skills and the other scripts
-  // unchanged. Not released yet: it ships with the branch of decision 39.
+  // unchanged. Shipped with decision 39 (PR #46, merged 2026-12-10).
   '0.1.11': '87559ceffcbd3dc5bbdf4446c79d6212e38b014c6c8f9aa92efe6448cce35598',
   // F2 and F3 of the dry run of 2026-12-07 (the owner's decision of 2026-12-12, „Jetzt, als
-  // Plugin 0.1.12“). F2: interview-facts' hand-over says that both commands need the owner key
-  // and to start them in a terminal without ANALYZR_TOKEN (`unset ANALYZR_TOKEN`), as
-  // integrate-landscape's does, and reference/interviews.md says it of `questions answer`. F3: a
-  // process's `source` names its model, so no two models share a process id
-  // (duplicate-process-id): the converter skeleton (`m-<file path>-p<page ID>`), the rules of
-  // converters.md, visio.md, analyzr-spec.md and images.md, their spec examples,
-  // integrate-landscape's steps 2a and 2b and its Desktop start prompt, and interview-facts'
-  // drafts as told (`interview-<name>`). Scripts unchanged.
-  '0.1.12': 'f569bf399d4ae0055ab401a439a3ff5c99ad5bd5539a5a7720d9ea9ac0308bfb',
+  // Plugin 0.1.12“). F2: interview-facts' hand-over says to start both commands in a terminal
+  // without ANALYZR_TOKEN (`unset ANALYZR_TOKEN`), as integrate-landscape's does, and what the
+  // CLI does with a token instead (since blind review 18: it refuses `questions answer`, and
+  // analyzr takes the import only with a token that may write, as an agent's upload), and
+  // reference/interviews.md says it of `questions answer`. F3: a process's `source` names its
+  // model, so no two models share a process id (duplicate-process-id): the converter skeleton
+  // (`m-<file path>-p<page ID>`, since blind review 18 with a short hash of a path that has more
+  // than ASCII letters, digits and `/`), the rules of converters.md, visio.md, analyzr-spec.md
+  // and images.md, their spec examples, integrate-landscape's steps 2a and 2b and its Desktop
+  // start prompt, and interview-facts' drafts as told (`interview-<name>`). Since blind review
+  // 18 analyzr.mjs bundles the contracts' `deferred` of a claim (claim again at once, after the
+  // server waited); the other scripts unchanged.
+  '0.1.12': 'd20698acdec480baab8dda2f224f344b4329380d3147f0b0f3fe8609fe6b4a9a',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -1019,6 +1030,77 @@ describe('the reference notes', () => {
       'Process_m-Vertrieb-Prozesse-p1',
     ]);
   }, 60_000);
+
+  it('converters.md: the skeleton gives files whose paths read alike, or not at all in ASCII, process ids of their own (blind review 18, F6)', async () => {
+    const [skeleton = ''] = await blocks('converters.md', 'js');
+    const ws = await workspace();
+    const dir = path.join(ws, 'exports', '2026-10-14-visio');
+    const page = await zipFolder(path.join(CONVERTER_FIXTURES, 'visio', 'reklamation'));
+    const files = [
+      'a/b.vsdx',
+      'a-b.vsdx',
+      'a b.vsdx',
+      '見積.vsdx',
+      '見積/Ablauf.vsdx',
+      'Prüfung.vsdx',
+      'Prufung.vsdx',
+      'Service/Reklamation.vsdx',
+    ];
+    for (const file of files) {
+      await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+      await writeFile(path.join(dir, file), page);
+    }
+    const conv = await converter(ws, 'visio-bpmn.js', skeleton);
+    const out = path.join(ws, 'specs', '2026-10-14-visio');
+    const run = await convertWith(ws, dir, conv, { out });
+    expect(run.record.failed).toEqual([]);
+    const scanned = await scanSpecs(out);
+    expect(scanned.specs.flatMap((s) => s.errors)).toEqual([]);
+    const byFile = new Map<string, string>();
+    for (const s of scanned.specs) {
+      const rendered = await renderSpec(s.spec!, { key: 'beispiel/f6' });
+      expect(rendered.losses.map((l) => l.code)).not.toContain('id-rewritten');
+      const [processId = ''] = rendered.summary.processes.map((p) => p.id);
+      byFile.set(s.spec!.source.file ?? '', processId);
+    }
+    // FNV-1a over the path's UTF-16 code units, as the skeleton's hash8
+    const hash8 = (text: string): string => {
+      let h = 0x811c9dc5;
+      for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+      return h.toString(16).padStart(8, '0');
+    };
+    // a path of ASCII letters, digits and `/` alone keeps its readable id; any other gets the
+    // hash of its whole path: one with no ASCII letter at all too, and an umlaut read as its
+    // letter
+    expect(Object.fromEntries(byFile)).toEqual({
+      'a/b.vsdx': 'Process_m-a-b-p0',
+      'a-b.vsdx': `Process_m-a-b-${hash8('a-b.vsdx')}-p0`,
+      'a b.vsdx': `Process_m-a-b-${hash8('a b.vsdx')}-p0`,
+      '見積.vsdx': `Process_m-${hash8('見積.vsdx')}-p0`,
+      '見積/Ablauf.vsdx': `Process_m-Ablauf-${hash8('見積/Ablauf.vsdx')}-p0`,
+      'Prüfung.vsdx': `Process_m-Prufung-${hash8('Prüfung.vsdx')}-p0`,
+      'Prufung.vsdx': 'Process_m-Prufung-p0',
+      'Service/Reklamation.vsdx': 'Process_m-Service-Reklamation-p0',
+    });
+    expect(new Set(byFile.values()).size).toBe(files.length);
+  }, 60_000);
+
+  it('says in each reference note where a process gets its source that it names the model (F3)', async () => {
+    const note = async (name: string) =>
+      (await readFile(path.join(PLUGIN, 'reference', name), 'utf8')).replace(/\s+/g, ' ');
+    expect(await note('converters.md')).toContain(
+      "- **A process's `source` names its model.** Its BPMN id is `Process_<source>`, and analyzr compares process ids across every model of the project (a call names one): two models with one process id give `duplicate-process-id` with no real problem behind it. So build it from what identifies the model in the tool, unique over the landscape: the file's path and the page ID for Visio (the skeleton's `m-Vertrieb-Prozesse-p0`: page 0 is in every file; with a short hash of the path where the path has more than ASCII letters, digits and `/`",
+    );
+    expect(await note('converters.md')).toContain(
+      "`m-` and the model's GUID for ARIS; never a page or process id alone, a counter or a constant.",
+    );
+    expect(await note('visio.md')).toContain(
+      "- **Page ids repeat in every file** (page 0): a process's source is the file's path and the page ID together (`m-Vertrieb-Prozesse-p0`, `converters.md`), or two files' first pages give one process id (`duplicate-process-id`).",
+    );
+    expect(await note('images.md')).toContain(
+      "- The process's `source` names the model: `source.externalPath` in ASCII letters, digits and `-` (`service-reklamation`), never a short one every spec repeats (`p`). analyzr compares the process ids (`Process_<source>`) of all models and reports two alike as `duplicate-process-id`",
+    );
+  });
 
   it('gives every model of the spec examples a process id of its own (F3)', async () => {
     const examples = [

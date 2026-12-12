@@ -81,10 +81,12 @@ fix the converter (its new version needs a new yes) and run it into a new folder
 - **A process's `source` names its model.** Its BPMN id is `Process_<source>`, and analyzr
   compares process ids across every model of the project (a call names one): two models with one
   process id give `duplicate-process-id` with no real problem behind it. So build it from what
-  identifies the model in the tool, unique over the landscape: the file's path and the page ID
-  for Visio (the skeleton's `m-Vertrieb-Prozesse-p0`: page 0 is in every file), `m-` and the
-  model's GUID for ARIS; never a page or process id alone, a counter or a constant. Start it with
-  a letter and keep to ASCII letters, digits and `-`, or the renderer rewrites it
+  identifies the model in the tool, unique over the landscape: the file's path and the page ID for
+  Visio (the skeleton's `m-Vertrieb-Prozesse-p0`: page 0 is in every file; with a short hash of the
+  path where the path has more than ASCII letters, digits and `/`, as
+  `Einkauf/Bestell-Anforderung.vsdx` and `Einkauf/Bestell Anforderung.vsdx` read alike), `m-` and
+  the model's GUID for ARIS; never a page or process id alone, a counter or a constant. Start it
+  with a letter and keep to ASCII letters, digits and `-`, or the renderer rewrites it
   (`id-rewritten`). Every other source need only be unique within the spec.
 - **`externalId` identifies one model**: an ARIS model GUID; for a Visio page `null` unless the
   page itself carries a stable id; never the id of a file or document that holds several models.
@@ -157,10 +159,21 @@ const GATEWAYS = { Exclusive: 'exclusive', Parallel: 'parallel', Inclusive: 'inc
 const TRIGGERS = { None: 'none', Message: 'message', Signal: 'signal', Timer: 'timer', Terminate: 'terminate' };
 
 // a process's source names its model (a page ID alone repeats in every file): the file's path
-// in ASCII letters, digits and `-`, so its id needs no rewrite
-const fileId = (file) =>
-  'm-' + file.path.replace(/\.vsdx$/i, '').normalize('NFKD').replace(/\p{M}/gu, '')
-    .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+// in ASCII letters, digits and `-`, so its id needs no rewrite, and a short hash of the path
+// where that drops or merges a character (`a/b.vsdx`, `a-b.vsdx`, `a b.vsdx`, a name in
+// another script), so no two files share it
+const hash8 = (text) => {
+  let h = 0x811c9dc5; // FNV-1a over the UTF-16 code units
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
+};
+const fileId = (file) => {
+  const name = file.path.replace(/\.vsdx$/, '');
+  const slug = name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (/^[A-Za-z0-9]+(\/[A-Za-z0-9]+)*$/.test(name)) return `m-${slug}`;
+  return slug === '' ? `m-${hash8(file.path)}` : `m-${slug}-${hash8(file.path)}`;
+};
 const kids = (el, local) => (el === null ? [] : el.children.filter((c) => c.local === local));
 const kid = (el, local) => kids(el, local)[0] || null;
 // shape text in document order (it may hold <cp>, <fld>, …); two levels deep at most
