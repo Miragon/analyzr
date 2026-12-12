@@ -34,7 +34,7 @@ const RELEASED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     '0.2.0': '7b5fdf32a6c588d9517dd1bc9e2786e241d61578b2a699dd5bcae2e462f37069',
     // the claim's bounds, `deferred`, `name-fan-out`, the 200 relations of a submission and a
     // derived caller's proposed call (HANDOFF §4 decision 40)
-    '0.2.1': '299e0acbfe1b1b192ad4ba0dc9d1f87c23e934f37d12b89be4da02860b600f93',
+    '0.2.1': '6811639def79162759ef46c45934c1311ddc5128850dcfd886e70697a300daf5',
   },
   'analyzr-placements': {
     '0.1.0': '6fcb9822b2683eb9032eba93f3114854decdb948599791f0452ce65253e27ffb',

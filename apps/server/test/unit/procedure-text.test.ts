@@ -4,9 +4,10 @@
  * appear as a whole number in its own phrase, the `invalid:<reason>` list must equal the
  * server's, and every MCP tool the text names must exist with the arguments it names (the
  * snapshot the MCP contract test enforces). Since 0.2.1 also the claim's bounds (owner decisions
- * 35 and 36), `deferred`, the finding kinds and the fields the text names. Not checked yet, as
- * the contracts keep them inline: the `llmModel`, procedure id and version, and evidence entry
- * limits.
+ * 35 and 36), `deferred`, the finding kinds and the fields the text names, and (blind review 18)
+ * the statements that tell an agent what to do with them, each in its own words: a changed rule
+ * fails here, not only the release hash. Not checked yet, as the contracts keep them inline: the
+ * `llmModel`, procedure id and version, and evidence entry limits.
  */
 import { readFileSync } from 'node:fs';
 
@@ -48,6 +49,15 @@ import { CLAIM_COMPATIBLE_CANDIDATES } from '../../src/domain/use-cases/analyses
 
 const procedure = getProcedure('analyzr-relations');
 const text = procedure?.text ?? '';
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** The text's `## <n>. <title>` section of that title, whitespace collapsed. */
+function section(title: string): string {
+  const parts = text.split(/^## \d+\. /m);
+  const part = parts.find((p) => p.startsWith(`${title}\n`));
+  if (part === undefined) throw new Error(`no section ${title}`);
+  return flat(part.slice(title.length));
+}
 const n = (v: number) => v.toLocaleString('en-US');
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -61,12 +71,17 @@ function phrase(parts: TemplateStringsArray, ...values: number[]): RegExp {
   return new RegExp(parts.map((part, i) => escape(part) + (numbers[i] ?? '')).join(''));
 }
 
+const snapshot = JSON.parse(
+  readFileSync(new URL('../integration/__snapshots__/mcp-tools.json', import.meta.url), 'utf8'),
+) as {
+  tools: {
+    name: string;
+    description?: string;
+    inputSchema?: { properties?: Record<string, unknown> };
+  }[];
+};
 const tools = new Map(
-  (
-    JSON.parse(
-      readFileSync(new URL('../integration/__snapshots__/mcp-tools.json', import.meta.url), 'utf8'),
-    ) as { tools: { name: string; inputSchema?: { properties?: Record<string, unknown> } }[] }
-  ).tools.map((t) => [t.name, Object.keys(t.inputSchema?.properties ?? {})]),
+  snapshot.tools.map((t) => [t.name, Object.keys(t.inputSchema?.properties ?? {})]),
 );
 
 describe('the relations procedure text', () => {
@@ -131,6 +146,93 @@ describe('the relations procedure text', () => {
     expect(text).toContain('Stop when a claim returns neither `items` nor `deferred`');
     expect(text).toMatch(phrase`the server waited up to ${CANDIDATE_WAIT_MS / 1000} seconds`);
     expect(text).toContain('`deferred`** without `items` does not end the run');
+  });
+
+  it('keeps a run going while a claim only defers, and says how long (blind review 18)', () => {
+    const loop = section('The loop');
+    expect(loop).toContain(
+      `the server waited up to ${CANDIDATE_WAIT_MS / 1000} seconds for them before it answered. The tasks stay queued and no attempt counts. Claim again at once; after 10 such answers in a row, stop and report the deferred projects with their \`tasks\`, so a person can start a run later.`,
+    );
+    // the MCP tool and the contract say the same as the procedure (no wait of their own)
+    const claim = snapshot.tools.find((t) => t.name === 'claim_analysis');
+    expect(claim?.description).toContain(
+      'projects whose relations tasks stayed queued because their candidates are not computed yet (server-busy), after the server waited for them; claim again at once.',
+    );
+    expect(JSON.stringify(claim)).not.toMatch(/in a minute/);
+    expect(DeferredClaim.meta()?.description).toMatch(/; claim again at once\.$/);
+  });
+
+  it('states the claim’s bound as the server applies it, and what an agent does with the rest', () => {
+    const input = section('The claim input');
+    expect(input).toContain(
+      `A claim names at most ${n(CLAIM_PAIRS)} pairs to judge, the relations it would assign first, then the candidates of basis \`rule\`, \`key\` and \`lexical\`, and only as many as fit in ${n(CLAIM_PAIR_BYTES)} bytes of the input, each endpoint's best first.`,
+    );
+    expect(input).toContain(
+      "The pairs beyond are not in `candidates` or `relations`, are no assignment and never count as `uncovered`; `bounds.pairsOmitted` counts them, and the finding `claim-bound` names their endpoints in this model for a human. Do not look for them or judge them: a partner model's claim may name them, and a human decides the rest.",
+    );
+    // as `claimAnalyses` filters them: only a relation past the bound that neither list names
+    expect(input).toContain(
+      "- `relations`: every non-obsolete relation touching the model, except one the claim's bound leaves out (below) whose pair is in neither `judged` nor `skip`:",
+    );
+    expect(input).toContain(
+      "and its ends are never `dangling-throw` or `unmatched-catch`. Its `refs` list only this model's ends of the name;",
+    );
+    expect(input).toContain(
+      `\`claim-bound\`: the model has more pairs to judge than one claim names (below). Its \`refs\` list at most ${MAX_FINDING_REFS} of the model's endpoints with pairs left out, and \`refCount\` counts them all when there are more.`,
+    );
+  });
+
+  it('caps a capped name’s pairs unless their context singles them out (blind review 18, F2)', () => {
+    expect(section('The claim input')).toContain(
+      "A human decides which belong together. Its pairs the claim lists are still yours, but the shared name does not say which ends belong together: check the context (documentation, lanes, a reference to the other end or its process). Only where it singles out exactly that pair, propose it at the band of that evidence (section 9); otherwise propose it with a question which of the name's ends belong together, so at 0.5–0.7 (section 9). Contradicting context is a no-link.",
+    );
+    expect(flat(text)).toContain(
+      '- Not for a name with a `name-fan-out` finding: there the name alone does not say which ends belong together (section 4).',
+    );
+    const confidence = section('Confidence and questions');
+    expect(confidence).toContain(
+      'Hard caps: never 0.8 or more for a generic name, a near-miss, a `name-fan-out` pair its context does not single out, an ambiguous, dynamic or name-based call target, a conditional or habitual trigger, or a pair with a question; a question implies 0.7 or less.',
+    );
+    expect(confidence).toContain(
+      "Ask only when the answer lies outside the models: a runtime or deployment choice, a habit or condition, which ends of a `name-fan-out` name belong together (section 4), whether a derived caller's call reaches its target (8.9), or a suspected modelling gap that leaves a valid pair uncertain; never to offload doubt about names.",
+    );
+    expect(section('Self-check before submitting')).toContain(
+      '3. Confidences fit their bands and the hard caps; questions only at 0.7 or less.',
+    );
+  });
+
+  it('proposes a derived caller’s call unless its label or documentation contradicts it (blind review 18, F3)', () => {
+    expect(section('Judgement rules')).toContain(
+      `Only \`proposed\` (tier \`key\`, ${DERIVED_CALL_CONFIDENCE}: the caller's model is derived, section 4): it is your pair, and the engine resolves its exact process id; propose it at 0.85–0.94 when the call's label or documentation fits the target process, at 0.7 with a question whether the call reaches that process when they say nothing about it (a label such as "Unterprozess"), and a no-link \`call-target\` only when they contradict it; never another target.`,
+    );
+    expect(section('Writing the submission')).toContain(
+      "- `call-target`: call target unresolved, not named, name-based without documentation, or contradicted by the call's label or documentation;",
+    );
+  });
+
+  it('leaves out of the partner search only the ends the claim’s bound names (blind review 18, F4)', () => {
+    expect(section('Work order for one task')).toContain(
+      "Leave out the ends a `name-fan-out` lists: a human decides which of the name's many ends belong together. When the claim left pairs out (`bounds.pairsOmitted`), leave out the ends its `claim-bound` finding lists in `refs` as well: they have more pairs than one claim names, and a human decides the rest. Skip this step when that finding lists only some of them (`refCount` above the `refs` shown) or the claim has no candidates (`bounds.candidates` `unavailable`): the ends left out are not known, or the landscape is too large to search.",
+    );
+    expect(section('Self-check before submitting')).toContain(
+      'endpoints without a supported partner, dangling and unmatched ones above all, were searched unless section 7, step 4 leaves them out;',
+    );
+  });
+
+  it('states what to send when the support exceeds one submission', () => {
+    expect(section('Ground rules')).toContain(
+      'Only a pair that fails section 6 (8.7), that a decision settles (section 10) or that one submission has no room for (section 11) gets none.',
+    );
+    const writing = section('Writing the submission');
+    expect(writing).toContain(
+      `If you support more than ${MAX_SUBMISSION_RELATIONS} pairs, send ${MAX_SUBMISSION_RELATIONS}: first the pairs no relation lists yet and the \`held\` pairs you confirm, then relations already \`proposed\`, each by the strength of its evidence; leave the others without a verdict (they count in \`uncovered\`, and a proposed relation stays proposed for the reviewer) and say in the summary how many you left. Never turn a pair you support into a no-link. Beyond ${MAX_SUBMISSION_NO_LINKS} no-links, leave out \`compatible\` pairs and partner-search hits first.`,
+    );
+    expect(writing).toContain(
+      `keep it at 0, but for supported pairs beyond ${MAX_SUBMISSION_RELATIONS} relations (above).`,
+    );
+    expect(section('Self-check before submitting')).toContain(
+      `6. At most ${MAX_SUBMISSION_RELATIONS} relations and ${MAX_SUBMISSION_NO_LINKS} no-links.`,
+    );
   });
 
   it('names exactly the finding kinds the server lists', () => {
