@@ -5,14 +5,26 @@ Branch: `main` (up to date with `origin/main`) ·
 Spec: [CONCEPT.md](CONCEPT.md) §7 · Setups: [examples/agents](../examples/agents/README.md) ·
 Reference: [DEVELOPMENT.md](DEVELOPMENT.md)
 
-The owner's guide to the live runs of the relations procedure `analyzr-relations@0.2.0`
+The owner's guide to the live runs of the relations procedure `analyzr-relations@0.2.1`
 (and, since M4 S5, of the placements procedure `analyzr-placements@0.1.0`: [step 6a](#6a-placements-m4b-analyzr-placements010))
 ([`packages/procedures/relations.md`](../packages/procedures/relations.md)): an LLM agent
 (Claude Code or Claude Desktop on your Claude subscription) works a fresh project seeded from the
 eval corpus, `pnpm eval:live` records what it submitted and scores it, and the live gate decides
 over three runs per landscape and model. analyzr holds no API key and runs no model; every run is yours.
 
-**What `0.2.0` changes for you** (it replaced `0.1.0`, which never had a live run;
+**What `0.2.1` changes for you** (it replaced `0.2.0` before any live run, owner decision 40 in
+[HANDOFF.md](HANDOFF.md) §4; nothing in the run changes): the text tells the agent what it meets
+since the bounds of December: a claim names at most 500 pairs (the relations first) and says what
+it left out (`claim-bound`, `bounds.pairsOmitted`), which never counts as `uncovered`; a claim
+that answers only `deferred` (candidates still being computed) does not end the run, the agent
+claims again, up to 10 times in a row; a name with too many pairs comes as the finding
+`name-fan-out`, which a human decides; a submission takes at most 200 relations, so the agent sends
+the 200 with the strongest evidence and says how many it left; and a derived caller's unique static
+call is a `key` proposal the agent judges. `0.2.1` has not been run with a model yet (no LLM call
+was possible when it was written), so its first live runs are yours; the simulation agent's scores
+are unchanged and are its gate's baseline.
+
+**What `0.2.0` changed** (it replaced `0.1.0`, which never had a live run;
 [judge each pair once](M3-RELATIONS-PROCEDURE.md#procedure-020-judge-each-pair-once)): each pair is
 judged in one task only. Agents no longer repeat what a partner task proposed: a claim lists the
 current judgements on its model's pairs in `judged` and the pairs a partner task judges in `skip`,
@@ -50,7 +62,7 @@ http://127.0.0.1:7400 ([Quickstart](DEVELOPMENT.md#quickstart-docker)).
   `claude-desktop-2`, … The name becomes the handle `agent:<name>` and the agent segment of the
   recording.
 - **One client with one model** works every task of the project until nothing is left.
-- **One recording**, `eval/recordings/analyzr-relations@0.2.0/<token name>/<llmModel>/<landscape>.jsonl`,
+- **One recording**, `eval/recordings/analyzr-relations@0.2.1/<token name>/<llmModel>/<landscape>.jsonl`,
   written by `pnpm eval:live` from the submissions the project stored.
 
 Never reuse a project across runs:
@@ -104,7 +116,7 @@ characters.
 cd /path/to/analyzr                # your checkout
 git switch main && git pull --ff-only && pnpm install
 grep -c maxResultSizeChars apps/server/src/mcp/server.ts # 1 or more: the M3 server
-grep -m1 '^version:' packages/procedures/relations.md   # version: 0.2.0
+grep -m1 '^version:' packages/procedures/relations.md   # version: 0.2.1
 echo "${ANTHROPIC_API_KEY:+ANTHROPIC_API_KEY is set}"    # prints an empty line
 ```
 
@@ -115,15 +127,15 @@ docker compose -p analyzr -f docker/compose.yaml up -d --build --wait   # or: pn
 curl -s http://127.0.0.1:7400/health
 # {"status":"ok","version":"0.1.0-alpha.0","db":"ok"}
 docker compose -p analyzr -f docker/compose.yaml exec server grep -m1 '^version:' /app/packages/procedures/relations.md
-# version: 0.2.0
+# version: 0.2.1
 docker compose -p analyzr -f docker/compose.yaml exec server grep -c maxResultSizeChars /app/apps/server/src/mcp/server.ts
 # 1 or more: the image has the M3 server
 ```
 
 The image carries the procedure: `get_procedure` serves it, the claim names it as the expected
 procedure, `work_pipeline` embeds it. Until the rebuild, the container serves the procedure of the
-commit it was built from. In a connected client, `get_procedure` answers `version: "0.2.0"`,
-`status: "released"`, and its tool description lists `analyzr-relations@0.2.0`. The server
+commit it was built from. In a connected client, `get_procedure` answers `version: "0.2.1"`,
+`status: "released"`, and its tool description lists `analyzr-relations@0.2.1`. The server
 applies pending database migrations at start. The rebuilt MCP server also declares `anthropic/maxResultSizeChars` on its tools: Claude
 Code otherwise saves a tool result above 50,000 characters to a file and shows the model only its
 path, which an agent without built-in tools cannot read, and claim inputs reach about 90 KB.
@@ -262,8 +274,9 @@ headless script sets too. In the session:
 ```
 
 The agent claims, judges and submits one task at a time and reports after 5 tasks, or earlier
-when `claim_analysis` returns no items. Then `/clear` (a fresh context) and the same command
-again, until it reports that nothing is left. `/mcp` shows whether `analyzr` is connected. Do not
+when `claim_analysis` returns neither items nor `deferred` projects (candidates the server is
+still computing: the agent claims again, up to 10 times in a row). Then `/clear` (a fresh context)
+and the same command again, until it reports that nothing is left. `/mcp` shows whether `analyzr` is connected. Do not
 switch the model during the run (`/model`): another declared model makes another recording file.
 
 ## 3b. Claude Desktop
@@ -311,7 +324,8 @@ Use `claude-desktop-<n>` and `<landscape>-cd-<n>` in [step 2](#2-seed-a-run-proj
 4. **First batch.** Open a new chat, pick the model, paste the prompt and send it. The agent loads
    the procedure with `get_procedure({id: "analyzr-relations"})`, claims one task at a time with
    `claim_analysis({projectId: "<project>", max: 1})`, declares the model id and stops after
-   `{{ANZAHL}}` tasks or when `claim_analysis` returns no items. Claude Desktop asks before each
+   `{{ANZAHL}}` tasks or when `claim_analysis` returns neither items nor `deferred` projects.
+   Claude Desktop asks before each
    tool call: allow the analyzr tools for the chat (or always) at the first call. A claimed task's
    lease lasts 15 minutes without renewal, and time spent waiting for approvals counts against
    it.
@@ -323,7 +337,7 @@ Use `claude-desktop-<n>` and `<landscape>-cd-<n>` in [step 2](#2-seed-a-run-proj
 
 ```sh
 pnpm eval:live --project "$RUN_PROJECT" --landscape "$LANDSCAPE" --no-write
-# analyzr-relations@0.2.0/claude-desktop-1/claude-sonnet-5-5/nordwind-handel.jsonl (not written): 5 tasks from project nordwind-handel-cd-1
+# analyzr-relations@0.2.1/claude-desktop-1/claude-sonnet-5-5/nordwind-handel.jsonl (not written): 5 tasks from project nordwind-handel-cd-1
 ```
 
 The third path segment is the declared `llmModel` (`none` if the agent declared none); the review
@@ -408,7 +422,7 @@ ANALYZR_TOKEN=$(node -p 'require(process.argv[1])[0].token.secret' "$RUN_FILE") 
 `--landscape` is needed because the run's key is no landscape name. `eval:live` reads the
 project's done analyses and their stored submissions over REST (`--url`/`ANALYZR_URL`, default
 http://127.0.0.1:7400), writes
-`eval/recordings/analyzr-relations@0.2.0/<token name>/<llmModel>/<landscape>.jsonl` afresh (one line
+`eval/recordings/analyzr-relations@0.2.1/<token name>/<llmModel>/<landscape>.jsonl` afresh (one line
 per task: declared procedure and model, the submission, the server's result per item and per
 no-link with the `uncovered` count; no claim input, which the server does not keep), scores it with
 the `eval:replay` scorer together with the other recordings of the procedure on that landscape, and
@@ -416,9 +430,9 @@ prints the live gate of the run's model. `--no-write` scores without writing, `-
 numbers as JSON, `--agent <name>` overrides the agent segment.
 
 ```text
-eval/recordings/analyzr-relations@0.2.0/claude-code-1/claude-sonnet-5-5/nordwind-handel.jsonl: 31 tasks from project nordwind-handel-cc-1
-analyzr-relations@0.2.0/claude-code-1/claude-sonnet-5-5/nordwind-handel.jsonl: 31 tasks, … pairs; precision … %, recall … % (∪ rules … %), F1 … %; must_not_link … (… at ≥ 0.8); … questions; … judged twice, … uncovered
-live gate analyzr-relations@0.2.0 / nordwind-handel / claude-sonnet-5-5 (dev): INCOMPLETE; 1 run, precision … %, recall … % (baseline 78.6 % from agent-sim analyzr-relations@0.2.0), F1 … %; must_not_link at ≥ 0.8: 0
+eval/recordings/analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-5/nordwind-handel.jsonl: 31 tasks from project nordwind-handel-cc-1
+analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-5/nordwind-handel.jsonl: 31 tasks, … pairs; precision … %, recall … % (∪ rules … %), F1 … %; must_not_link … (… at ≥ 0.8); … questions; … judged twice, … uncovered
+live gate analyzr-relations@0.2.1 / nordwind-handel / claude-sonnet-5-5 (dev): INCOMPLETE; 1 run, precision … %, recall … % (baseline 78.6 % from agent-sim analyzr-relations@0.2.1), F1 … %; must_not_link at ≥ 0.8: 0
   - 1 of 3 runs
 ```
 
@@ -443,7 +457,7 @@ live gate analyzr-relations@0.2.0 / nordwind-handel / claude-sonnet-5-5 (dev): I
 
 The baseline is the mean recall of the live runs of the highest earlier version of the procedure
 on that landscape with the same `llmModel`, else the `agent-sim` recording of the same version
-(whatever its model). No earlier version of the procedure has live runs (`0.1.0` never had one),
+(whatever its model). No earlier version of the procedure has live runs (`0.1.0` and `0.2.0` never had one),
 so the baseline of every model is the simulation agent's 78.6 % on `nordwind-handel`: the mean
 recall of a model's live runs must stay at 73.6 % or above. Recall and precision are those of the
 proposals, without the rule tier. Exit 1 also for a runtime error (analyzr unreachable, 401, 404, no
@@ -452,13 +466,14 @@ landscape not in the corpus, analyses of models the landscape does not have), wh
 and writes nothing.
 
 A warning `eval:live: warning: the run declared analyzr-relations@…; the current procedure is
-analyzr-relations@0.2.0` means the container served another procedure than the checkout: rebuild
+analyzr-relations@0.2.1` means the container served another procedure than the checkout: rebuild
 ([step 1](#1-rebuild-the-stack)) and do not commit that recording.
 
 Numbers of the dev runs of `0.1.0` (Sonnet 5.5 subagents, `nordwind-handel`): `31 tasks, 39 pairs;
 precision 100.0 %, recall 78.6 % (∪ rules 100.0 %), F1 88.0 %; must_not_link 0 (0 at ≥ 0.8); 6
 questions` in each of three runs. The dev runs of `0.2.0` gave the same scores, and additionally
-`8–10 judged twice, 0–2 uncovered` (under `0.1.0`: about 150 judged twice). A run of yours that
+`8–10 judged twice, 0–2 uncovered` (under `0.1.0`: about 150 judged twice); `0.2.1` has had no
+dev run (none of the corpus's claims reaches its bounds, so expect the same). A run of yours that
 ends far below this on the dev landscape points to a setup problem (tools, truncated claim inputs, a
 summarized procedure) rather than the procedure.
 
@@ -467,8 +482,8 @@ summarized procedure) rather than the procedure.
 
 ```sh
 pnpm eval:replay
-git add "eval/recordings/analyzr-relations@0.2.0/$RUN_AGENT" eval/reports/replay.md eval/reports/replay.json
-git commit -m "Live run $RUN_AGENT on $LANDSCAPE (analyzr-relations@0.2.0)"
+git add "eval/recordings/analyzr-relations@0.2.1/$RUN_AGENT" eval/reports/replay.md eval/reports/replay.json
+git commit -m "Live run $RUN_AGENT on $LANDSCAPE (analyzr-relations@0.2.1)"
 ```
 
 `eval:replay` rescores every recording and writes the "Live gate" section of `replay.md` (and
@@ -643,5 +658,5 @@ ANALYZR_TOKEN=$(docker compose -p analyzr -f docker/compose.yaml exec -T server 
 | `eval:live: project … has analyses of N models not in landscape …; name the landscape the project was seeded from with --landscape` (exit 2) | `--landscape` (`$LANDSCAPE`) names another landscape than the one the project was seeded from. Nothing was written: set it right and record again. |
 | `eval:live: warning: project … was worked under N tokens (…)` | More than one agent token submitted in the project (also two tokens of one name): that is no run, whatever the files. Do not commit it; `--agent` does not fix it. Start the run again in a fresh project ([step 2](#2-seed-a-run-project)). |
 | `eval:live: warning: project … gives 2 recording files, …` (several files for one run) | The tasks declared different `llmModel`s or procedure versions; the gate would count each file as a run: do not commit ([step 3b](#3b-claude-desktop)). (Several tokens give several files too, with the warning above.) |
-| The run's token has the wrong name (the recording's agent segment) | Record again with `--agent <name>`, but first delete the file `eval:live` already wrote under the token name (`eval/recordings/analyzr-relations@0.2.0/<token name>/<llmModel>/<landscape>.jsonl`; if it replaced a committed run's file, `git checkout -- <file>` instead): the gate counts it as another run. |
+| The run's token has the wrong name (the recording's agent segment) | Record again with `--agent <name>`, but first delete the file `eval:live` already wrote under the token name (`eval/recordings/analyzr-relations@0.2.1/<token name>/<llmModel>/<landscape>.jsonl`; if it replaced a committed run's file, `git checkout -- <file>` instead): the gate counts it as another run. |
 | `eval:live: replacing <file> (n lines before, m now)` | The recording file existed with other content and was overwritten: fine when you record the same run again after it went on; if another run used the same token name, model and landscape, restore its file (`git checkout -- <file>`, if committed) and record this run again with `--agent <new name>`. |

@@ -2091,7 +2091,10 @@ draft (after the owner's rated draft run, M4b) are later work.
 ## 7. Constraints
 
 - **Live-run comparability (decision 13, HANDOFF §7).** Until the owner's runs of
-  `analyzr-relations@0.2.0` and `analyzr-placements@0.1.0` are done, nothing changes the released
+  `analyzr-relations@0.2.1` (which replaced `0.2.0` before any live run, HANDOFF §4 decision 40:
+  its text and its wrapper's stop rule; the claim inputs and the MCP tools and prompts as they
+  were, but for the version `get_procedure` lists) and
+  `analyzr-placements@0.1.0` are done, nothing changes the released
   procedures, the claim inputs, proposal and submission validation, the MCP tool and prompt
   surface (21 tools including the two `decide_*` stubs, 3 prompts, no resources;
   `apps/server/test/integration/__snapshots__/mcp-{tools,prompts}.json`), `draft_value_chain`, the
@@ -7879,7 +7882,44 @@ time, the scan boolean per file, less over-masking only by closed rules.
   17,872 (17,582), the plugin 22 files and 2,847,571 bytes (2,836,786).
 
 Left: step 5 with the check against the owner's sample transcripts (plugin 0.1.8, the owner's
-decision of 2026-12-07); after the owner's live runs S5b, S7 and facts v2.
+decision of 2026-12-07; the next free number is 0.1.13 since F2 and F3 below took 0.1.12); after the
+owner's live runs S5b, S7 and facts v2.
+
+**Plugin 0.1.12: F2 and F3 of the dry run of 2026-12-07** (the owner's decision of 2026-12-12,
+„Jetzt, als Plugin 0.1.12“, for F2 and F3 only; HANDOFF §4 decision 40). The rest of step 5 (F6
+and F7 as the owner's live session shows them, a tool's later model that matches a draft named,
+`inspect` reporting a transcript in an export by its path only, the check against the owner's
+sample transcripts) stays after that session.
+
+- **F2**: interview-facts' hand-over (step 7) did not say that `questions answer` and the import
+  of the drafts need analyzr's owner key, so with the guard setup's read token still in the
+  terminal `questions answer` refused (the CLI: „only humans answer open questions … unset
+  ANALYZR_TOKEN“) and the import failed with 403. It now says, in integrate-landscape's words,
+  „Beide Befehle brauchen den Owner-Zugang: Starte sie in einem Terminal ohne ANALYZR_TOKEN
+  (vorher `unset ANALYZR_TOKEN`): Sonst nimmt die CLI das Token statt des Owner-Zugangs.“, of
+  one command where only one file was written, and nothing where neither was;
+  `reference/interviews.md` says it of `questions answer`. Test: `interview-facts-skill.test.ts`
+  (the sentence after both commands, the same words as integrate-landscape's).
+- **F3**: a rendered process's id is `Process_<source>`, and analyzr compares process ids across
+  every model of a project. The converter skeleton (`reference/converters.md`) made a process's
+  source `p${page.id}`, so page 0 of two files gave one id, and the spec examples wrote `source:
+  p` (`page-1` in the converter example), so every picture spec written after them had
+  `Process_p`: analyzr reported `duplicate-process-id` with no real problem behind it. Now a
+  process's `source` names its model: the skeleton builds it from the file's path and the page ID
+  (`m-Vertrieb-Prozesse-p0`, ASCII letters, digits and `-`, so no `id-rewritten`), and the rules
+  of `converters.md`, `visio.md`, `analyzr-spec.md` and `images.md`, the examples
+  (`m-Vertrieb-Prozesse-p0`, `service-reklamation`, `einkauf-bestellanforderung`),
+  integrate-landscape's steps 2a and 2b, its Desktop start prompt and interview-facts' drafts
+  as told (`interview-wareneingang`) say so. The validator is unchanged: it sees one spec and
+  accepts any source unique within it; a check across a spec folder would see only that folder,
+  not the landscape (open for the owner, HANDOFF §4 decision 40). The golden fixture
+  `reconstructed` keeps `p`, since its render is pinned for the released `analyzr-spec` 0.1.0
+  (`RENDER_OUTPUTS`); `analyzr-spec.md`'s picture example differs from it in that line only.
+  Tests: `plugin.test.ts` (the skeleton over the synthetic Visio export gives three process ids,
+  none rewritten; the examples' three models have pairwise different ones; the skills say it).
+- Scripts unchanged (no output pin moves); `RELEASES['0.1.12']`
+  `f569bf399d4ae0055ab401a439a3ff5c99ad5bd5539a5a7720d9ea9ac0308bfb`; the plugin's description
+  unchanged; `claude plugin validate --strict` passed.
 
 **S7 "Gap release"** (after the live runs). Scope: §4.6, §4.7. Done when: `nordwind-gaps` is
 scored by `eval:replay` for the sim agent; the owner's live gate passes for both procedures
@@ -7891,7 +7931,10 @@ unique static call from a derived caller is a candidate of basis `rule` (score 1
 accepted“ and §8.9 item 1 says „leave it alone“, while §10 says to judge a `proposed` relation
 like a candidate; such a pair is not settled, so a claim assigns it, and 0.3.0 should say to
 judge it like any call proposal (support or no-link). The released `0.2.0` stays as it is; the
-live runs use Camunda landscapes a human imports, where the case does not occur.
+live runs use Camunda landscapes a human imports, where the case does not occur. Done before S7, in
+`analyzr-relations@0.2.1` (HANDOFF §4 decision 40): §4 says that basis `rule` of a derived caller
+is only proposed, and §8.9 item 1 to judge such a `proposed` call (0.85–0.94 when its label or
+documentation fits the target, else a no-link `call-target`, never another target).
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's

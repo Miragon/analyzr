@@ -414,7 +414,7 @@ Scopes nest (review ⊇ propose ⊇ read, write ⊇ read); higher scopes come th
 
 ## 7. Agents and procedures
 
-**Procedures** are the analysis instructions, written once in `packages/procedures/*.md` with frontmatter `id`, `version`, `title`, `status`, an optional one-line `description` and, for a task kind other than the default, `kind` (e.g. `analyzr-relations@0.2.0`: `0.1.0` was released with M3, `0.2.0` replaced it before any live run to judge each pair once; `analyzr-placements@0.1.0`, `kind: placement`, M4b). Each calls a deterministic tool first and judges only what code cannot decide. Interactive prompts that are no versioned procedure live in `packages/procedures/prompts/` (`draft_value_chain`), which `listProcedures` never reads.
+**Procedures** are the analysis instructions, written once in `packages/procedures/*.md` with frontmatter `id`, `version`, `title`, `status`, an optional one-line `description` and, for a task kind other than the default, `kind` (e.g. `analyzr-relations@0.2.1`: `0.1.0` was released with M3, `0.2.0` replaced it before any live run to judge each pair once, `0.2.1` replaced `0.2.0` before any live run to name the claim's bounds, `deferred`, `name-fan-out`, the 200 relations of a submission and a derived caller's proposed call, owner decision 40; `analyzr-placements@0.1.0`, `kind: placement`, M4b). Each calls a deterministic tool first and judges only what code cannot decide. Interactive prompts that are no versioned procedure live in `packages/procedures/prompts/` (`draft_value_chain`), which `listProcedures` never reads.
 
 | Procedure | Output | Suggested model |
 |---|---|---|
