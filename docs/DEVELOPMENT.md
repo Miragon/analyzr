@@ -11949,7 +11949,9 @@ hog per core): before the fix all 30 runs on Node 24.21.0 failed with the two er
 
 ### Texts for agents, owner decision 40 (2026-12-12)
 
-On `dominikhorn93/agent-texts`, from `main` at `44094d2` (PR
+On `dominikhorn93/agent-texts`, proposed as
+[#47 feat(procedures,integrate,server): analyzr-relations 0.2.1 and integrate plugin 0.1.12 say what agents meet, a claim waits for room (owner decision 40)](https://github.com/Miragon/analyzr/pull/47),
+from `main` at `44094d2` (PR
 [#46 fix(server,contracts,web,cli): limit parse-heavy requests per caller, share parses, and parse outside transactions (owner decision 39)](https://github.com/Miragon/analyzr/pull/46));
 [HANDOFF.md](HANDOFF.md) §4 decision 40. Owner decisions 34 to 39 changed what a claim can answer after
 `analyzr-relations@0.2.0` was released, and the dry run of the integrate skills of 2026-12-07 found
