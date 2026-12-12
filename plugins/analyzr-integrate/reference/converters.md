@@ -78,6 +78,14 @@ fix the converter (its new version needs a new yes) and run it into a new folder
 - **Ids from the tool's ids**, never from list positions or counters: `helpers.sourceId(page ID,
   shape ID)` for Visio (shape ids are unique per page only), the occurrence id (`ObjOcc.ID`) for
   ARIS. Then a re-export keeps every id, and an unchanged model stays `unchanged`.
+- **A process's `source` names its model.** Its BPMN id is `Process_<source>`, and analyzr
+  compares process ids across every model of the project (a call names one): two models with one
+  process id give `duplicate-process-id` with no real problem behind it. So build it from what
+  identifies the model in the tool, unique over the landscape: the file's path and the page ID
+  for Visio (the skeleton's `m-Vertrieb-Prozesse-p0`: page 0 is in every file), `m-` and the
+  model's GUID for ARIS; never a page or process id alone, a counter or a constant. Start it with
+  a letter and keep to ASCII letters, digits and `-`, or the renderer rewrites it
+  (`id-rewritten`). Every other source need only be unique within the spec.
 - **`externalId` identifies one model**: an ARIS model GUID; for a Visio page `null` unless the
   page itself carries a stable id; never the id of a file or document that holds several models.
   Two models with the same `externalId` or `externalPath` both fail.
@@ -148,6 +156,11 @@ const TASKS = { None: 'none', User: 'user', Manual: 'manual', Service: 'service'
 const GATEWAYS = { Exclusive: 'exclusive', Parallel: 'parallel', Inclusive: 'inclusive', 'Event-based': 'event-based' };
 const TRIGGERS = { None: 'none', Message: 'message', Signal: 'signal', Timer: 'timer', Terminate: 'terminate' };
 
+// a process's source names its model (a page ID alone repeats in every file): the file's path
+// in ASCII letters, digits and `-`, so its id needs no rewrite
+const fileId = (file) =>
+  'm-' + file.path.replace(/\.vsdx$/i, '').normalize('NFKD').replace(/\p{M}/gu, '')
+    .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 const kids = (el, local) => (el === null ? [] : el.children.filter((c) => c.local === local));
 const kid = (el, local) => kids(el, local)[0] || null;
 // shape text in document order (it may hold <cp>, <fld>, …); two levels deep at most
@@ -216,7 +229,7 @@ function pageModel(file, page, masters, helpers) {
   if (nodes.size === 0) return null;
   return {
     source: { externalId: null, externalPath: `${file.path.replace(/\.vsdx$/i, '')}/${page.name}`, file: file.path },
-    processes: [{ source: helpers.sourceId(`p${page.id}`), name: page.name, nodes: [...nodes.values()], flows }],
+    processes: [{ source: helpers.sourceId(fileId(file), `p${page.id}`), name: page.name, nodes: [...nodes.values()], flows }],
     losses: dropped === 0 ? [] : [{ code: 'element-dropped', count: dropped }],
   };
 }

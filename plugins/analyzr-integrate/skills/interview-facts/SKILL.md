@@ -332,7 +332,9 @@ Modell eines Werkzeugs.“ End the turn; without a yes, go on with step 7.
    start from the trigger, the ends from the outcomes, a gateway only where the facts name a
    decision, a handover outside the process as a black-box pool with a message flow; the open
    points and contradictions as `notes`. `source.externalPath` is the process's name alone
-   („Wareneingang“), so every interview about it gets the same key; no `externalId`, no `url`.
+   („Wareneingang“), so every interview about it gets the same key; the process's `source`
+   `interview-` and that name in ASCII letters, digits and `-` (`interview-wareneingang`), so no
+   other model has its process id (`duplicate-process-id`); no `externalId`, no `url`.
    `derived: {kind: as-told, llmModel: <the model you run as>, from: [<every source id it rests
    on>]}` (ask the consultant if you do not know your model id). Ground rule 7 and step 4's
    letters hold for every string.

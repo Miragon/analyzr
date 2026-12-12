@@ -9,6 +9,7 @@ import path from 'node:path';
 import { extractFacts } from '@analyzr/bpmn-facts';
 import { describe, expect, it } from 'vitest';
 
+import { startPromptFile } from '../scripts/texts.ts';
 import { readFacts } from '../src/interview/facts.ts';
 import { checkNotes } from '../src/interview/notes.ts';
 import { readQuestionsJson } from '../src/interview/questions.ts';
@@ -172,11 +173,16 @@ const RELEASES: Readonly<Record<string, string>> = {
   // stopped at a later batch imported, what not and how to go on; skills and the other scripts
   // unchanged. Not released yet: it ships with the branch of decision 39.
   '0.1.11': '87559ceffcbd3dc5bbdf4446c79d6212e38b014c6c8f9aa92efe6448cce35598',
-  // F2 of the dry run of 2026-12-07 (the owner's decision of 2026-12-12, „Jetzt, als Plugin
-  // 0.1.12“): interview-facts' hand-over says that both commands need the owner key and to start
-  // them in a terminal without ANALYZR_TOKEN (`unset ANALYZR_TOKEN`), as integrate-landscape's
-  // does, and reference/interviews.md says it of `questions answer`. Scripts unchanged.
-  '0.1.12': '6c2d2e83426975160eaa84e3f46ec9af7ba4046c8c6d2245a6b14faf66e3eed8',
+  // F2 and F3 of the dry run of 2026-12-07 (the owner's decision of 2026-12-12, „Jetzt, als
+  // Plugin 0.1.12“). F2: interview-facts' hand-over says that both commands need the owner key
+  // and to start them in a terminal without ANALYZR_TOKEN (`unset ANALYZR_TOKEN`), as
+  // integrate-landscape's does, and reference/interviews.md says it of `questions answer`. F3: a
+  // process's `source` names its model, so no two models share a process id
+  // (duplicate-process-id): the converter skeleton (`m-<file path>-p<page ID>`), the rules of
+  // converters.md, visio.md, analyzr-spec.md and images.md, their spec examples,
+  // integrate-landscape's steps 2a and 2b and its Desktop start prompt, and interview-facts'
+  // drafts as told (`interview-<name>`). Scripts unchanged.
+  '0.1.12': 'f569bf399d4ae0055ab401a439a3ff5c99ad5bd5539a5a7720d9ea9ac0308bfb',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -932,9 +938,16 @@ describe('the reference notes', () => {
     expect(converted.rendered.summary.calls).toEqual([
       expect.objectContaining({ target: 'Bonitätsprüfung' }),
     ]);
-    // the picture example is the golden fixture `reconstructed` (test/fixtures/spec/)
+    // the picture example is the golden fixture `reconstructed` (test/fixtures/spec/) but for its
+    // process's source, which names the model since plugin 0.1.12 (F3); the golden keeps `p`, as
+    // its render is pinned for the released analyzr-spec 0.1.0 (RENDER_OUTPUTS) and a fixture
+    // of one model has no other to share it with
     const golden = await readFile(path.join(SPEC_FIXTURES, 'reconstructed.spec.yaml'), 'utf8');
-    expect(fromPicture).toBe(golden.slice(golden.indexOf('format:')));
+    expect(fromPicture).toBe(
+      golden
+        .slice(golden.indexOf('format:'))
+        .replace('\n  - source: p\n', '\n  - source: service-reklamation\n'),
+    );
     await checkExample(fromPicture, 'hand', 'service/reklamation');
   });
 
@@ -992,8 +1005,72 @@ describe('the reference notes', () => {
     ]);
     const scanned = await scanSpecs(out);
     expect(scanned.specs.flatMap((s) => s.errors)).toEqual([]);
+    const processIds: string[] = [];
     for (const s of scanned.specs) {
-      await renderSpec(s.spec!, { key: 'beispiel/skeleton' });
+      const rendered = await renderSpec(s.spec!, { key: 'beispiel/skeleton' });
+      processIds.push(...rendered.summary.processes.map((p) => p.id));
+      expect(rendered.losses.map((l) => l.code)).not.toContain('id-rewritten');
     }
+    // F3 of the dry run of 2026-12-07: page 0 of each file gave one process id, which analyzr
+    // reports as duplicate-process-id; the file's path and the page name each model's process
+    expect(processIds.sort()).toEqual([
+      'Process_m-Service-Reklamation-p0',
+      'Process_m-Vertrieb-Prozesse-p0',
+      'Process_m-Vertrieb-Prozesse-p1',
+    ]);
   }, 60_000);
+
+  it('gives every model of the spec examples a process id of its own (F3)', async () => {
+    const examples = [
+      ...(await blocks('analyzr-spec.md', 'yaml')),
+      ...(await blocks('images.md', 'yaml')),
+      ...[
+        ...(await readFile(path.join(REPO_ROOT, startPromptFile('integrate-landscape')), 'utf8'))
+          .replaceAll('{{MODELL_ID}}', 'claude-opus-5-5')
+          .matchAll(/^```yaml\n([\s\S]*?)^```$/gm),
+      ].map((m) => m[1] ?? ''),
+    ];
+    const byModel = new Map<string, Set<string>>();
+    for (const yaml of examples) {
+      const parsed = parseSpecText(yaml);
+      const origin: SpecOrigin = /^derived:/m.test(yaml) ? 'hand' : 'converter';
+      const { spec } = validateSpec(parsed.value, { origin });
+      const rendered = await renderSpec(spec!, { key: 'beispiel/f3' });
+      expect(rendered.losses.map((l) => l.code)).not.toContain('id-rewritten');
+      const ids = byModel.get(spec!.source.externalPath) ?? new Set<string>();
+      for (const p of rendered.summary.processes) ids.add(p.id);
+      byModel.set(spec!.source.externalPath, ids);
+    }
+    // the picture of images.md and the Desktop start prompt's are one model
+    expect([...byModel.keys()].sort()).toEqual([
+      'Einkauf/Bestellanforderung',
+      'Service/Reklamation',
+      'Vertrieb/Prozesse/Auftragsabwicklung',
+    ]);
+    const all = [...byModel.values()].flatMap((ids) => [...ids]);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.sort()).toEqual([
+      'Process_einkauf-bestellanforderung',
+      'Process_m-Vertrieb-Prozesse-p0',
+      'Process_service-reklamation',
+    ]);
+    const rule = (await readFile(path.join(PLUGIN, 'reference/analyzr-spec.md'), 'utf8')).replace(
+      /\s+/g,
+      ' ',
+    );
+    expect(rule).toContain(
+      "two models with one process id give `duplicate-process-id`. So a process's `source` names its model, unique over the landscape and stable across exports",
+    );
+    // and the skills that have the agent write specs say it where it writes them
+    const landscape = (await skill()).body.replace(/\s+/g, ' ');
+    expect(landscape).toContain(
+      "- The process's `source` names the model: `source.externalPath` in ASCII letters, digits and `-` (`service-reklamation`), never a short one every spec repeats (`p`)",
+    );
+    expect(landscape).toContain(
+      "ids from the tool's ids, a process's from the model's file or tool id so that no two models share one",
+    );
+    expect((await skill('interview-facts')).body.replace(/\s+/g, ' ')).toContain(
+      "the process's `source` `interview-` and that name in ASCII letters, digits and `-` (`interview-wareneingang`)",
+    );
+  });
 });

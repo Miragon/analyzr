@@ -51,7 +51,7 @@ derived:                               required in a spec you write, refused in 
 participants?:                         black-box pools (no process), top to bottom
   - { source, name? }
 processes:                             at least one, top to bottom
-  - source: string
+  - source: string                     names the model: unique over the landscape (below)
     name?: string
     documentation?: string             only text the source holds; at most 2000 characters
     pool?: string                      the pool's name in a collaboration (default: the process name)
@@ -94,6 +94,14 @@ and the loss `text-truncated`).
 - Ids are `<Category>_<source>` (`Activity_t1`, `Event_s1`, `Gateway_g1`, `Flow_t1_t2`,
   `Lane_…`, `Process_…`), so a task refined to a send task, or a call later linked, keeps its id
   and every link on it. Unsafe sources are rewritten (`id-rewritten`).
+- A process's id `Process_<source>` is compared across every model of the project (a call names
+  one): two models with one process id give `duplicate-process-id`. So a process's `source` names
+  its model, unique over the landscape and stable across exports: from the tool's model id or the
+  file and the page (`m-Vertrieb-Prozesse-p0`, `converters.md`), from `source.externalPath` for a
+  picture (`service-reklamation`; a second process of the same picture gets one more part), and
+  `interview-` and the process's name for an as-told draft (`interview-wareneingang`); never a
+  short one every spec repeats (`p`, `page-1`). ASCII letters, digits and `-`, starting with a
+  letter. Every other source need only be unique within the spec.
 - A `call` becomes a collapsed subprocess named after its target, with the loss
   `link-unresolved`: analyzr records no call target from a spec; the consultant links it in the
   model view („Verknüpfen mit …“).
@@ -116,7 +124,7 @@ source:
 participants:
   - { source: pool-kunde, name: Kunde }
 processes:
-  - source: page-1
+  - source: m-Vertrieb-Prozesse-p0
     name: Auftragsabwicklung
     documentation: Vom Auftragseingang bis zur Auftragsbestätigung.
     lanes:
@@ -160,7 +168,7 @@ derived:
   kind: reconstructed
   llmModel: claude-opus-5-5
 processes:
-  - source: p
+  - source: service-reklamation
     name: Reklamationsbearbeitung
     nodes:
       - { source: start, type: start, name: Reklamation eingegangen }
