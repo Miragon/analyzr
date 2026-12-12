@@ -517,23 +517,30 @@ describe('a claim’s read while the queue is full (blind review 18: „Server w
     const c = passes.get({ facts: facts('c'), version: 'v-c', whenFull: 'wait' });
     const d = passes.get({ facts: facts('d'), version: 'v-d', whenFull: 'wait' });
     const c2 = passes.get({ facts: facts('c'), version: 'v-c', whenFull: 'wait' });
-    expect(passes.waitingForRoom).toBe(3);
+    const e = passes.get({ facts: facts('e'), version: 'v-e', whenFull: 'wait' });
+    expect(passes.waitingForRoom).toBe(4);
     expect(await settledYet(c)).toBe('pending');
     expect(passes.waiting).toBe(1);
-    // `a` done, `b` starts: the room goes to `c`, whose second read joins it; `d` waits on.
+    // `a` done, `b` starts: the room goes to `c`, the first to come, whose second read joins
+    // it; `d` and `e` wait on.
     pending.get('a')?.(sized(10));
     await a;
     await vi.waitFor(() => expect(calls).toEqual(['a', 'b']));
-    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 1]);
+    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 2]);
+    // `b` done, `c` starts: the room goes to `d`, which came before `e`.
     pending.get('b')?.(sized(10));
     await b;
     await vi.waitFor(() => expect(calls).toEqual(['a', 'b', 'c']));
-    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 0]);
+    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 1]);
     pending.get('c')?.(sized(10));
     expect((await c).ok && (await c2).ok).toBe(true);
     await vi.waitFor(() => expect(calls).toEqual(['a', 'b', 'c', 'd']));
+    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 0]);
     pending.get('d')?.(sized(10));
     expect((await d).ok).toBe(true);
+    await vi.waitFor(() => expect(calls).toEqual(['a', 'b', 'c', 'd', 'e']));
+    pending.get('e')?.(sized(10));
+    expect((await e).ok).toBe(true);
   });
 
   it('joins a pass of its version under way without room, also one that came under way while it waited', async () => {
@@ -656,6 +663,29 @@ describe('a claim’s read while the queue is full (blind review 18: „Server w
     await x;
     expect(passes.computing).toBe(0);
     expect(calls).toEqual(['x']);
+  });
+
+  it('hands the room a dropped pass leaves to the reads waiting for it first', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000, { maxQueued: 1 });
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    const queued = passes.get({
+      facts: facts('p1'),
+      version: 'p@1',
+      head: { project: p1, seq: 1 },
+    });
+    const claim = passes.get({ facts: facts('w'), version: 'v-w', whenFull: 'wait' });
+    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 1]);
+    // A newer head of the project drops its queued pass: the claim that waited takes the room,
+    // and the newer head's read, which came later, finds none.
+    const newer = passes.get({ facts: facts('p2'), version: 'p@2', head: { project: p1, seq: 2 } });
+    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 0]);
+    expect(await newer).toEqual(BUSY);
+    expect(await queued).toEqual(BUSY);
+    pending.get('x')?.(sized(10));
+    await x;
+    await vi.waitFor(() => expect(calls).toEqual(['x', 'w']));
+    pending.get('w')?.(sized(10));
+    expect((await claim).ok).toBe(true);
   });
 });
 
