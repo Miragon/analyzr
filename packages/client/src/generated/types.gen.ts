@@ -3117,7 +3117,7 @@ export type ClaimPlacementDecision = {
 };
 
 /**
- * A project whose relations tasks stayed queued because its candidates are not at hand yet; claim again in a minute.
+ * A project whose relations tasks stayed queued because its candidates are not at hand yet, after the server waited for them; claim again at once.
  */
 export type DeferredClaim = {
   projectId: ProjectId;

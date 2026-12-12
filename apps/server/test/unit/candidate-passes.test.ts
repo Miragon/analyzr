@@ -502,6 +502,163 @@ describe('readers of older heads and readers without one (blind review 15)', () 
   });
 });
 
+describe('a claim’s read while the queue is full (blind review 18: „Server wartet auch dann“)', () => {
+  const p1 = 'prj_01J0000000000000000000000A' as ProjectId;
+
+  it('waits for room, first come first in, while any other read is server-busy at once', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000, { maxQueued: 1 });
+    const a = passes.get({ facts: facts('a'), version: 'v-a' });
+    const b = passes.get({ facts: facts('b'), version: 'v-b' });
+    expect([passes.computing, passes.waiting]).toEqual([1, 1]);
+    // A read, a dry run or a write on the open questions: no room, `server-busy` at once.
+    expect(await passes.get({ facts: facts('c'), version: 'v-c' })).toEqual(BUSY);
+    // Claims wait for room in the order they came; the second of `c` waits as no pass of it
+    // is under way yet.
+    const c = passes.get({ facts: facts('c'), version: 'v-c', whenFull: 'wait' });
+    const d = passes.get({ facts: facts('d'), version: 'v-d', whenFull: 'wait' });
+    const c2 = passes.get({ facts: facts('c'), version: 'v-c', whenFull: 'wait' });
+    expect(passes.waitingForRoom).toBe(3);
+    expect(await settledYet(c)).toBe('pending');
+    expect(passes.waiting).toBe(1);
+    // `a` done, `b` starts: the room goes to `c`, whose second read joins it; `d` waits on.
+    pending.get('a')?.(sized(10));
+    await a;
+    await vi.waitFor(() => expect(calls).toEqual(['a', 'b']));
+    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 1]);
+    pending.get('b')?.(sized(10));
+    await b;
+    await vi.waitFor(() => expect(calls).toEqual(['a', 'b', 'c']));
+    expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 0]);
+    pending.get('c')?.(sized(10));
+    expect((await c).ok && (await c2).ok).toBe(true);
+    await vi.waitFor(() => expect(calls).toEqual(['a', 'b', 'c', 'd']));
+    pending.get('d')?.(sized(10));
+    expect((await d).ok).toBe(true);
+  });
+
+  it('joins a pass of its version under way without room, also one that came under way while it waited', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000, { maxQueued: 0 });
+    const a = passes.get({ facts: facts('a'), version: 'v-a' });
+    const joined = passes.get({ facts: facts('a'), version: 'v-a', whenFull: 'wait' });
+    expect(passes.waitingForRoom).toBe(0);
+    const b = passes.get({ facts: facts('b'), version: 'v-b', whenFull: 'wait' });
+    const c = passes.get({ facts: facts('c'), version: 'v-c', whenFull: 'wait' });
+    const b2 = passes.get({ facts: facts('b'), version: 'v-b', whenFull: 'wait' });
+    expect(passes.waitingForRoom).toBe(3);
+    pending.get('a')?.(sized(10));
+    expect((await a).ok && (await joined).ok).toBe(true);
+    // The room goes to `b`; the second read of `b` joins it, ahead of `c`, which waits on.
+    await vi.waitFor(() => expect(calls).toEqual(['a', 'b']));
+    expect(passes.waitingForRoom).toBe(1);
+    pending.get('b')?.(sized(10));
+    expect((await b).ok && (await b2).ok).toBe(true);
+    await vi.waitFor(() => expect(calls).toEqual(['a', 'b', 'c']));
+    pending.get('c')?.(sized(10));
+    expect((await c).ok).toBe(true);
+  });
+
+  it('ends its wait for room at its request’s budget, which the wait for the pass then shares, and takes no room after', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000, {
+      maxQueued: 1,
+      waitMs: CANDIDATE_WAIT_MS,
+    });
+    vi.useFakeTimers();
+    try {
+      const a = passes.get({ facts: facts('a'), version: 'v-a' });
+      const b = passes.get({ facts: facts('b'), version: 'v-b' });
+      const late = withCandidateBudget(1000, () =>
+        passes.get({ facts: facts('c'), version: 'v-c', whenFull: 'wait' }),
+      );
+      vi.advanceTimersByTime(999);
+      expect(await settledYet(late)).toBe('pending');
+      vi.advanceTimersByTime(1);
+      expect(await late).toEqual(BUSY);
+      expect(passes.waitingForRoom).toBe(0);
+      // A claim admitted after 600 ms waits for its pass only the 400 ms left.
+      const claim = withCandidateBudget(1000, () =>
+        passes.get({ facts: facts('d'), version: 'v-d', whenFull: 'wait' }),
+      );
+      vi.advanceTimersByTime(600);
+      pending.get('a')?.(sized(10));
+      await vi.waitFor(() => expect(calls).toEqual(['a', 'b']));
+      expect([passes.waiting, passes.waitingForRoom]).toEqual([1, 0]);
+      vi.advanceTimersByTime(399);
+      expect(await settledYet(claim)).toBe('pending');
+      vi.advanceTimersByTime(1);
+      expect(await claim).toEqual(BUSY);
+      // `c`, which gave up, was never queued: `d`'s pass goes on for the next read.
+      pending.get('b')?.(sized(10));
+      await vi.waitFor(() => expect(calls).toEqual(['a', 'b', 'd']));
+      pending.get('d')?.(sized(10));
+      await vi.waitFor(() => expect(passes.peek('v-d')?.ok).toBe(true));
+      expect(passes.peek('v-c')).toBeUndefined();
+      expect((await a).ok && (await b).ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends its wait for room when its client went away (owner decision 39), and takes no room after', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000, {
+      maxQueued: 0,
+      waitMs: CANDIDATE_WAIT_MS,
+    });
+    const a = passes.get({ facts: facts('a'), version: 'v-a' });
+    const controller = new AbortController();
+    const budget = new ParseBudget(60_000, controller.signal);
+    const waiting = withParseBudget(budget, () =>
+      withCandidateBudget(10_000, () =>
+        passes.get({ facts: facts('b'), version: 'v-b', whenFull: 'wait' }),
+      ),
+    );
+    expect(passes.waitingForRoom).toBe(1);
+    controller.abort();
+    await expect(waiting).rejects.toBeInstanceOf(ParseAborted);
+    expect(passes.waitingForRoom).toBe(0);
+    // a request whose client is already gone does not wait
+    await expect(
+      withParseBudget(budget, () =>
+        passes.get({ facts: facts('b'), version: 'v-b', whenFull: 'wait' }),
+      ),
+    ).rejects.toBeInstanceOf(ParseAborted);
+    expect(passes.waitingForRoom).toBe(0);
+    pending.get('a')?.(sized(10));
+    expect((await a).ok).toBe(true);
+    expect(passes.computing).toBe(0);
+    expect(calls).toEqual(['a']);
+  });
+
+  it('gives up a read of an older head once a newer head of its project is asked for', async () => {
+    const { calls, pending, passes, sized, facts } = stubbed(1000, { maxQueued: 0 });
+    const x = passes.get({ facts: facts('x'), version: 'v-x' });
+    const old = passes.get({
+      facts: facts('p1'),
+      version: 'p@1',
+      head: { project: p1, seq: 1 },
+      whenFull: 'wait',
+    });
+    // A claim of the project at the same version under a newer seq: both wait on.
+    const same = passes.get({
+      facts: facts('p1'),
+      version: 'p@1',
+      head: { project: p1, seq: 2 },
+      whenFull: 'wait',
+    });
+    expect(passes.waitingForRoom).toBe(2);
+    expect(await settledYet(old)).toBe('pending');
+    // A read of a newer head of another version: neither reads a pass of its own any more.
+    expect(
+      await passes.get({ facts: facts('p3'), version: 'p@3', head: { project: p1, seq: 3 } }),
+    ).toEqual(BUSY);
+    expect([await old, await same]).toEqual([BUSY, BUSY]);
+    expect(passes.waitingForRoom).toBe(0);
+    pending.get('x')?.(sized(10));
+    await x;
+    expect(passes.computing).toBe(0);
+    expect(calls).toEqual(['x']);
+  });
+});
+
 describe('a candidate pass in a worker', () => {
   const pool = new ParsePool({
     size: 1,

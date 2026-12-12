@@ -1620,8 +1620,10 @@ export interface AnalysisPort {
    * error: the reads that need it say so. Passes wait for their worker in a
    * bounded queue, and a request waits for all the passes it asks for within
    * one budget from its first wait, else they are `server-busy` (blind
-   * reviews 12, 14 and 15). Never call it inside a transaction: a
-   * use case computes its passes before (`head-passes.ts`) and reads them in
+   * reviews 12, 14 and 15); a claim waits within it for room in a full
+   * queue too ({@link PassRequest.whenFull}, blind review 18). Never call it
+   * inside a transaction: a use case computes its passes before
+   * (`head-passes.ts`) and reads them in
    * the transaction with {@link cachedCandidatePass}.
    */
   candidatePass(request: PassRequest): Promise<CandidatePassOutcome>;
@@ -1705,6 +1707,14 @@ export interface PassRequest {
    * one already asked for is not computed (blind review 14).
    */
   readonly head?: { readonly project: ProjectId; readonly seq: number };
+  /**
+   * What a read of a version no pass is under way for does when the queue
+   * has no room: `busy` (the default) is `server-busy` at once, as reads, dry
+   * runs and the writes on the open questions are; `wait` waits for room
+   * within the read's wait for its pass, then queues it (a claim, the
+   * owner's „Server wartet auch dann“ of blind review 18).
+   */
+  readonly whenFull?: 'busy' | 'wait';
 }
 
 export type CandidatePassOutcome =
