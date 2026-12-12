@@ -172,6 +172,11 @@ const RELEASES: Readonly<Record<string, string>> = {
   // stopped at a later batch imported, what not and how to go on; skills and the other scripts
   // unchanged. Not released yet: it ships with the branch of decision 39.
   '0.1.11': '87559ceffcbd3dc5bbdf4446c79d6212e38b014c6c8f9aa92efe6448cce35598',
+  // F2 of the dry run of 2026-12-07 (the owner's decision of 2026-12-12, „Jetzt, als Plugin
+  // 0.1.12“): interview-facts' hand-over says that both commands need the owner key and to start
+  // them in a terminal without ANALYZR_TOKEN (`unset ANALYZR_TOKEN`), as integrate-landscape's
+  // does, and reference/interviews.md says it of `questions answer`. Scripts unchanged.
+  '0.1.12': '6c2d2e83426975160eaa84e3f46ec9af7ba4046c8c6d2245a6b14faf66e3eed8',
 };
 
 async function pluginFiles(): Promise<string[]> {

@@ -261,6 +261,32 @@ describe('the skill interview-facts', () => {
     expect(step6).toContain('`manifest-sha-mismatch`');
   });
 
+  it('says to unset ANALYZR_TOKEN before the commands that need the owner key, as integrate-landscape does (F2)', () => {
+    // F2 of the dry run of 2026-12-07: with a read token still set, `questions answer` refuses
+    // and the import fails with 403
+    const sentence =
+      'in einem Terminal ohne ANALYZR_TOKEN (vorher `unset ANALYZR_TOKEN`): Sonst nimmt die CLI das Token statt des Owner-Zugangs.';
+    const said =
+      /„Die „Zusammenfassung zum Gegenlesen“ liegt[\s\S]*?alles neu\.“/.exec(
+        section('Step 7: Hand over'),
+      )?.[0] ?? '';
+    const flatSaid = flat(said);
+    expect(flatSaid).toContain(`Beide Befehle brauchen den Owner-Zugang: Starte sie ${sentence}`);
+    // after both commands, before what the interviewee may still correct
+    expect(flatSaid.indexOf('unset ANALYZR_TOKEN')).toBeGreaterThan(
+      flatSaid.indexOf('import "<workspace>/bundles/2026-10-27-interview"'),
+    );
+    expect(flatSaid.indexOf('unset ANALYZR_TOKEN')).toBeLessThan(
+      flatSaid.indexOf('Korrigiert die Gesprächspartnerin'),
+    );
+    expect(flat(section('Step 7: Hand over'))).toContain(
+      'and with neither the paragraph on the owner key; with one of them, say it of that command: „Der Befehl braucht den Owner-Zugang: Starte ihn …“',
+    );
+    // the same words as integrate-landscape's hand-over of the import
+    const landscape = flat(texts.get(skillFile('integrate-landscape')) ?? '');
+    expect(landscape).toContain(`„Starte den Import ${sentence}“`);
+  });
+
   it('keeps the drafts as told: one per process, interview keys, merged, never missing', () => {
     const step6 = flat(section('Step 6: Drafts as told (optional)'));
     expect(step6).toContain('`derived: {kind: as-told, llmModel: <the model you run as>, from:');
