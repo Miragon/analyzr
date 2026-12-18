@@ -238,17 +238,8 @@ describe('BulkAcceptDialog („Gleicher Name“, UX5)', () => {
     const { user, router } = await setup(undefined, pairs, true);
     await screen.findByRole('dialog');
     await user.click(screen.getByTestId('bulk-confirm'));
-    // (earlier tests' toasts may still be on screen: the one with the offer)
-    let toast: HTMLElement | undefined;
-    await waitFor(() => {
-      toast = screen
-        .getAllByTestId('toast')
-        .find((t) =>
-          t.textContent.includes('Gleicher Name ab 100 % künftig automatisch annehmen?'),
-        );
-      expect(toast).toBeDefined();
-    });
-    await user.click(within(toast!).getByTestId('toast-action'));
+    const toast = await findToast('Gleicher Name ab 100 % künftig automatisch annehmen?');
+    await user.click(within(toast).getByTestId('toast-action'));
     await waitFor(() => expect(router.state.location.href).toBe('/projects/demo/rules?new=key'));
   });
 

@@ -2421,7 +2421,7 @@ plan's header and before the counts.
 `tools/integrate` (`@analyzr/integrate`, private) holds the sources (`src/`, the entries in
 `src/cli/`) and the tests. `pnpm --filter @analyzr/integrate generate` (`scripts/generate.ts`,
 `scripts/bundle.ts`) bundles each entry with rolldown 1.2.12 (`tools/integrate`'s own exact pin;
-Vite, 8.4.1 since 2026-12-07, brings its own rolldown, 1.3.4, for the web build), into one
+Vite, 8.4.2 since 2026-12-18, brings its own rolldown, 1.4.0, for the web build), into one
 unminified ES module that imports Node built-ins only (a marketplace install has no
 `node_modules`), its region comments naming `src/…` or `<package>@<version>/<file>`, and writes
 the plugin's `THIRD-PARTY-NOTICES.md` from the modules each bundle contains (bpmn-moddle,
@@ -4439,12 +4439,12 @@ requires:
   properties;
 - `import type` for types (`verbatimModuleSyntax`).
 
-TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.74 supports `<6.1`.
+TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.75 supports `<6.1`.
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
-than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.1
-since 2026-12-07) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
+than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.2
+since 2026-12-18) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
 GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and the copy
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
 schema-model 0.7 and renderer 0.11, [PR #25 fix(deps): npm minor and patch updates (Dependabot #15
@@ -4470,10 +4470,31 @@ lands only with the next plugin version, never in a dependency update on its own
 generate commands (`pnpm --filter @analyzr/integrate generate`, `pnpm --filter @analyzr/procedures
 generate`) must leave `plugins/` byte-identical. Held back on 2026-12-07 from Dependabot's
 [#31 fix(deps): bump the npm-minor-patch group across 1 directory with 16 updates](https://github.com/Miragon/analyzr/pull/31)
-for plugin 0.1.8 (M6 S6 step 5): zod 4.6.7 (with the override), commander 15.1.0, bpmn-moddle
-10.4.0, zeebe-bpmn-moddle 2.0.1 and rolldown 1.4.0. radix-ui stays at 1.6.7: 1.8.1 makes the web
-tests that close a dialog with Escape flaky (the close is lost; seen on 2026-12-06 and again on
-2026-12-07, cause not found). A version pinned on purpose before it is a day old goes under
+and again on 2026-12-18 from
+[#48 fix(deps): bump the npm-minor-patch group across 1 directory with 20 updates](https://github.com/Miragon/analyzr/pull/48)
+(owner decision 41 (3), the rest landing as
+[#49 fix(deps): npm minor and patch updates (Dependabot #48 without bundled packages)](https://github.com/Miragon/analyzr/pull/49)),
+for the next plugin version, M6 S6 step 5's 0.1.13: zod 4.6.7 (with the override), commander
+15.1.0, bpmn-moddle 10.4.0, zeebe-bpmn-moddle 2.0.1 and rolldown 1.4.0. They are prepared on the
+branch `dominikhorn93/deps-bundled-0.1.13` (every gate green on 2026-12-18; rebase it for that
+step): rolldown 1.3 and later mark a module with a line `// <module id>` instead of `//#region` …
+`//#endregion`, so `rewriteRegions` in `tools/integrate/scripts/bundle.ts` writes those lines as
+regions again (without it the bundles carry pnpm store paths and the drift test's region checks
+find nothing); bpmn-moddle 10.4.0 brings moddle-xml 13.0.0, whose reader differs from 12.3.1 only
+in keeping element ids in a map without prototype (`FOLLOWED_READER` in `packages/bpmn-facts`
+moves to 13.0.0, and by decision 41 (4) a test pins that an id such as `constructor` or `toString`
+is read as an element while `FACTS_VERSION` stays `1`), and whose writer escapes namespace URIs
+and reference ids (GHSA-7f6h-27xg-f2fh, fixed in 12.3.2 and 13.0.0). Only `tools/integrate`
+writes BPMN with moddle (`normalize-bpmn.mjs`, `analyzr-spec.mjs`); the server and the web only
+read, so until 0.1.13 the advisory concerns those two scripts. radix-ui is 1.8.4 since
+2026-12-18: the Escape flake that kept it at 1.6.7 (with 1.8.1 on 2026-12-06 and 2026-12-07) came
+from the tests: the toast store outlived a test, react-toast 1.3 mounts a later test's stale
+toasts inside `startTransition`, after that test's dialog opened, and the topmost dismissable
+layer, a toast, took Escape; `apps/web/test/setup.ts` dismisses every toast after each test. The
+same transition counts a new toast, and until it commits the toast's region keeps
+`pointer-events: none`: on a loaded machine (#49's first CI run) a test clicked a toast's action
+too early, so `findToast` in `apps/web/test/support/render.tsx` waits until the toast takes
+clicks. A version pinned on purpose before it is a day old goes under
 `minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add <name>@<version>` adds the entry
 itself; today there is none); the entry is harmless once the release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may report "Already up
 to date"; touching `package.json` makes it re-resolve. `apps/server/test/unit/runtime-pins.test.ts`
