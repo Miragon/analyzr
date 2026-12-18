@@ -6,12 +6,12 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { parseArgs, types } from "node:util";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { lstat, mkdir, open as open$1, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { crc32, inflateRawSync } from "node:zlib";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 //#region \0rolldown/runtime.js
 var __defProp = Object.defineProperty;
@@ -23,15 +23,15 @@ var __esmMin = (fn, res, err) => () => {
 		throw err = [e], e;
 	}
 };
-var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
-var __exportAll = (all, no_symbols) => {
-	let target = {};
+var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
+var __exportAll = (all, flags) => {
+	let target = Object.setPrototypeOf({}, null);
 	for (var name in all) __defProp(target, name, {
 		get: all[name],
 		enumerable: true
 	});
-	if (!no_symbols) __defProp(target, Symbol.toStringTag, { value: "Module" });
-	return target;
+	if (!(flags & 1)) __defProp(target, Symbol.toStringTag, { value: "Module" });
+	return flags & 2 ? target : Object.preventExtensions(target);
 };
 var __require = (() => createRequire(import.meta.url))();
 //#endregion
@@ -77,10 +77,11 @@ var init_sandbox = __esmMin((() => {
 		LC_ALL: "C"
 	};
 	PLATFORM_ENV = new Set(["__CF_USER_TEXT_ENCODING"]);
-})), NORMALIZE_BPMN_VERSION, SPEC_FORMAT, SPEC_EXPORTER, ANALYZR_CONVERT_VERSION;
+}));
+//#endregion
+//#region src/version.ts
+var SPEC_FORMAT, SPEC_EXPORTER, ANALYZR_CONVERT_VERSION;
 var init_version = __esmMin((() => {
-	NORMALIZE_BPMN_VERSION = "0.1.0";
-	`${NORMALIZE_BPMN_VERSION}`;
 	SPEC_FORMAT = "analyzr-spec/1";
 	SPEC_EXPORTER = "analyzr-spec";
 	ANALYZR_CONVERT_VERSION = "0.1.0";
@@ -1260,7 +1261,7 @@ async function hashRegularFile(absolute, max) {
 	if (info.size > max) return { problem: `larger than ${max} bytes` };
 	let handle;
 	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch {
 		return { problem: "not readable as a regular file" };
 	}
@@ -1496,7 +1497,7 @@ function readZipDirectory(bytes, limits = ZIP_LIMITS) {
 	const count = view.getUint16(eocd + 10, true);
 	const cdSize = view.getUint32(eocd + 12, true);
 	const cdOffset = view.getUint32(eocd + 16, true);
-	if (count === 65535 || cdSize === 4294967295 || cdOffset === 4294967295) return refused("a ZIP64 archive");
+	if (count === 65535 || cdSize === 0xffffffff || cdOffset === 0xffffffff) return refused("a ZIP64 archive");
 	if (disk !== 0 || cdDisk !== 0 || onDisk !== count) return refused("a split archive");
 	if (count > limits.entries) return refused(`more than ${limits.entries} entries`);
 	if (cdOffset + cdSize > eocd) return refused("the central directory lies outside the archive");
@@ -1530,7 +1531,7 @@ function readZipDirectory(bytes, limits = ZIP_LIMITS) {
 		}
 		p = end;
 		const shown = JSON.stringify(name.slice(0, 80));
-		if (compressedSize === 4294967295 || size === 4294967295 || localOffset === 4294967295) return refused("a ZIP64 archive");
+		if (compressedSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff) return refused("a ZIP64 archive");
 		const nameProblem = entryNameProblem(name);
 		if (nameProblem !== null) return refused(`${nameProblem}: ${shown}`);
 		if (flags & 1) return refused(`an encrypted entry: ${shown}`);
@@ -1594,8 +1595,8 @@ var init_unzip = __esmMin((() => {
 	};
 	LOCAL = 67324752;
 	CENTRAL = 33639248;
-	EOCD = 101010256;
-	ZIP64_LOCATOR = 117853008;
+	EOCD = 0x6054b50;
+	ZIP64_LOCATOR = 0x7064b50;
 	UNIX_TYPE = 61440;
 	UNIX_LINK = 40960;
 	HOST_UNIX = 3;
@@ -2981,13 +2982,13 @@ var require_stringifyPair = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/log.js
 var require_log = __commonJSMin(((exports) => {
-	var node_process$2 = __require("process");
+	var node_process = __require("process");
 	function debug(logLevel, ...messages) {
 		if (logLevel === "debug") console.log(...messages);
 	}
 	function warn(logLevel, warning) {
 		if (logLevel === "debug" || logLevel === "warn") {
-			if (typeof node_process$2.emitWarning === "function") node_process$2.emitWarning(warning);
+			if (typeof node_process.emitWarning === "function") node_process.emitWarning(warning);
 			else console.warn(warning);
 		}
 	}
@@ -5761,7 +5762,7 @@ var require_compose_doc = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/compose/composer.js
 var require_composer = __commonJSMin(((exports) => {
-	var node_process$1 = __require("process");
+	var node_process = __require("process");
 	var directives = require_directives();
 	var Document = require_Document();
 	var errors = require_errors();
@@ -5855,7 +5856,7 @@ var require_composer = __commonJSMin(((exports) => {
 			yield* this.end(forceDoc, endOffset);
 		}
 		*next(token) {
-			if (node_process$1.env.LOG_STREAM) console.dir(token, { depth: null });
+			if (node_process.env.LOG_STREAM) console.dir(token, { depth: null });
 			switch (token.type) {
 				case "directive":
 					this.directives.add(token.source, (offset, message, warning) => {
@@ -7947,7 +7948,7 @@ function cut$1(s) {
 function shown(v) {
 	return typeof v === "string" ? quoted(cut$1(v)) : cut$1(JSON.stringify(v) ?? String(v));
 }
-function open$1(p, path, value, allowed, otherHint) {
+function open(p, path, value, allowed, otherHint) {
 	if (!isRecord$1(value)) {
 		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
 		return null;
@@ -7977,7 +7978,7 @@ function validateSpec(value, options) {
 	};
 }
 function check(p, value, origin) {
-	const root = open$1(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
+	const root = open(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
 	if (root === null) return null;
 	const format = root.raw("format");
 	if (format === void 0 || format === null) p.error("format", "required", `required (${quoted(SPEC_FORMAT)})`);
@@ -8021,7 +8022,7 @@ function check(p, value, origin) {
 	};
 	const participants = [];
 	(root.list("participants") ?? []).forEach((item, i) => {
-		const r = open$1(p, `participants[${i}]`, item, NAMED_FIELDS);
+		const r = open(p, `participants[${i}]`, item, NAMED_FIELDS);
 		const n = r === null ? null : named(r, "participant", null);
 		if (n !== null) participants.push(n);
 	});
@@ -8032,7 +8033,7 @@ function check(p, value, origin) {
 	const processItems = root.list("processes", { required: "at least one process" }) ?? [];
 	processItems.forEach((item, i) => {
 		const path = `processes[${i}]`;
-		const r = open$1(p, path, item, PROCESS_FIELDS);
+		const r = open(p, path, item, PROCESS_FIELDS);
 		if (r === null) return;
 		const s = placeSource(r, "process", null);
 		const name = r.string("name");
@@ -8044,7 +8045,7 @@ function check(p, value, origin) {
 		const owner = s ?? `#${i}`;
 		const lanes = [];
 		(r.list("lanes") ?? []).forEach((l, j) => {
-			const lr = open$1(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
+			const lr = open(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
 			const n = lr === null ? null : named(lr, "lane", owner);
 			if (n === null) return;
 			lanes.push(n);
@@ -8052,7 +8053,7 @@ function check(p, value, origin) {
 		});
 		const dataStores = [];
 		(r.list("dataStores") ?? []).forEach((d, j) => {
-			const dr = open$1(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
+			const dr = open(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
 			const n = dr === null ? null : named(dr, "dataStore", owner);
 			if (n !== null) dataStores.push(n);
 		});
@@ -8170,7 +8171,7 @@ function readSource(p, root, origin) {
 		p.error("source", "required", "required (externalPath: where the model lives in the tool)");
 		return null;
 	}
-	const r = open$1(p, "source", root.raw("source"), SOURCE_FIELDS);
+	const r = open(p, "source", root.raw("source"), SOURCE_FIELDS);
 	if (r === null) return null;
 	const handNote = "a spec you write has no tool id or link: a picture shows none";
 	let externalId = r.string("externalId", { idLike: true });
@@ -8214,7 +8215,7 @@ function readDerived(p, root, origin) {
 		p.error("derived", "converter-derived", "set by analyzr-convert --derived; a converter does not declare its derivation");
 		return null;
 	}
-	const r = open$1(p, "derived", root.raw("derived"), DERIVED_FIELDS);
+	const r = open(p, "derived", root.raw("derived"), DERIVED_FIELDS);
 	if (r === null) return null;
 	const kind = r.string("kind", { required: "reconstructed (from a picture or PDF)" });
 	let derivedKind = null;
@@ -8255,7 +8256,7 @@ function readNode(p, path, value, placeSource) {
 	}
 	const typeValue = Object.hasOwn(value, "type") ? value["type"] : void 0;
 	const type = typeof typeValue === "string" && NODE_TYPES.includes(typeValue) ? typeValue : null;
-	const r = open$1(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
+	const r = open(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
 		if (type === "call" && key === "name") return "a call is named after its target; put a differing label into documentation";
 		if (Object.hasOwn(FIELD_HINTS, key)) return void 0;
 		const elsewhere = NODE_TYPES.filter((t) => NODE_FIELDS[t].includes(key));
@@ -8347,7 +8348,7 @@ function readNode(p, path, value, placeSource) {
 	return node;
 }
 function readFlow(p, path, value, placeSource) {
-	const r = open$1(p, path, value, FLOW_FIELDS);
+	const r = open(p, path, value, FLOW_FIELDS);
 	if (r === null) return null;
 	const from = r.string("from", {
 		required: "the source of the element it leaves",
@@ -8767,7 +8768,7 @@ async function isFile(p) {
 async function readExportFile(absolute, size, shown) {
 	let handle;
 	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch {
 		throw new ConvertError("export", `${shown} could not be read as a regular file`);
 	}
@@ -9793,7 +9794,7 @@ var init_child = __esmMin((() => {
 	init_inner();
 	init_sandbox();
 	init_unzip();
-	MAX_INPUT_BYTES = 1073741824;
+	MAX_INPUT_BYTES = 0x40000000;
 	INFLATED_KEPT = 268435456;
 	MAX_XML_CHARS = 67108864;
 	MAX_SOURCE_ID_INPUT = 65536;

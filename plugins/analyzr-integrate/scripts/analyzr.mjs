@@ -13,7 +13,7 @@ import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import os from "node:os";
 //#region \0rolldown/runtime.js
-var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
+var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/paths.ts
 const MODEL_KEY_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*";
@@ -569,8 +569,7 @@ const createClient = (config = {}) => {
 			};
 			request = new Request(url, requestInit);
 			for (const fn of interceptors.request.fns) if (fn) request = await fn(request, opts);
-			const _fetch = opts.fetch;
-			response = await _fetch(request);
+			response = await (0, opts.fetch)(request);
 			for (const fn of interceptors.response.fns) if (fn) response = await fn(response, request, opts);
 			const result = {
 				request,
@@ -1120,7 +1119,7 @@ function createAnalyzrClient(options = {}) {
 	}));
 }
 //#endregion
-//#region zod@4.6.6/v4/core/util.js
+//#region zod@4.6.7/v4/core/util.js
 function getEnumValues(entries) {
 	const numericValues = Object.values(entries).filter((v) => typeof v === "number");
 	return Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -1299,8 +1298,8 @@ function optionalKeys(shape) {
 }
 const NUMBER_FORMAT_RANGES = (() => ({
 	safeint: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
-	int32: [-2147483648, 2147483647],
-	uint32: [0, 4294967295],
+	int32: [-0x80000000, 0x7fffffff],
+	uint32: [0, 0xffffffff],
 	float32: [-34028234663852886e22, 34028234663852886e22],
 	float64: [-Number.MAX_VALUE, Number.MAX_VALUE]
 }))();
@@ -1622,7 +1621,7 @@ function constantCatch(value) {
 	return fn;
 }
 //#endregion
-//#region zod@4.6.6/v4/core/core.js
+//#region zod@4.6.7/v4/core/core.js
 var _a$1;
 const _zodDesc = {
 	value: void 0,
@@ -1728,7 +1727,7 @@ function config(newConfig) {
 	return globalConfig;
 }
 //#endregion
-//#region zod@4.6.6/v4/core/errors.js
+//#region zod@4.6.7/v4/core/errors.js
 function _getMessage() {
 	const internals = this._zod;
 	internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -1780,7 +1779,6 @@ const initializer$1 = (inst, def) => {
 	}
 };
 const $ZodError = $constructor("$ZodError", initializer$1);
-$constructor("$ZodError", initializer$1, void 0, { Parent: Error });
 function node(obj, key, make) {
 	if (!Object.prototype.hasOwnProperty.call(obj, key)) {
 		if (key === "__proto__") Object.defineProperty(obj, key, {
@@ -1841,7 +1839,7 @@ function formatError(error, mapper = (issue) => issue.message) {
 	return fieldErrors;
 }
 //#endregion
-//#region zod@4.6.6/v4/core/parse.js
+//#region zod@4.6.7/v4/core/parse.js
 function finalizeParams(callee, params) {
 	return {
 		callee: params?.callee ?? callee,
@@ -2044,7 +2042,7 @@ const _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 	return _safeParseAsync(_Err)(schema, value, _ctx);
 };
 //#endregion
-//#region zod@4.6.6/v4/core/regexes.js
+//#region zod@4.6.7/v4/core/regexes.js
 const cuid = /^[cC][0-9a-z]{6,}$/;
 const cuid2 = /^[0-9a-z]+$/;
 const ulid = /^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$/;
@@ -2103,7 +2101,7 @@ const _null$2 = /^null$/i;
 const lowercase = /^[^A-Z]*$/;
 const uppercase = /^[^a-z]*$/;
 //#endregion
-//#region zod@4.6.6/v4/core/checks.js
+//#region zod@4.6.7/v4/core/checks.js
 const $ZodCheck = $constructor("$ZodCheck", (inst, def) => {
 	var _a;
 	inst._zod ?? (inst._zod = {});
@@ -2398,7 +2396,7 @@ const $ZodCheckOverwrite = $constructor("$ZodCheckOverwrite", (inst, def) => {
 	};
 });
 //#endregion
-//#region zod@4.6.6/v4/core/doc.js
+//#region zod@4.6.7/v4/core/doc.js
 var Doc = class {
 	constructor(args = [], closed = {}) {
 		this.content = [];
@@ -2432,14 +2430,14 @@ var Doc = class {
 	}
 };
 //#endregion
-//#region zod@4.6.6/v4/core/versions.js
+//#region zod@4.6.7/v4/core/versions.js
 const version$3 = {
 	major: 4,
 	minor: 6,
-	patch: 6
+	patch: 7
 };
 //#endregion
-//#region zod@4.6.6/v4/core/schemas.js
+//#region zod@4.6.7/v4/core/schemas.js
 const $ZodType = $constructor("$ZodType", (inst, def) => {
 	var _a;
 	inst ?? (inst = {});
@@ -3448,9 +3446,7 @@ function mergeValues(a, b) {
 		};
 		const newArray = [];
 		for (let index = 0; index < a.length; index++) {
-			const itemA = a[index];
-			const itemB = b[index];
-			const sharedValue = mergeValues(itemA, itemB);
+			const sharedValue = mergeValues(a[index], b[index]);
 			if (!sharedValue.valid) return {
 				valid: false,
 				mergeErrorPath: [index, ...sharedValue.mergeErrorPath]
@@ -4009,7 +4005,7 @@ function handleRefineResult(result, payload, input, inst) {
 	}
 }
 //#endregion
-//#region zod@4.6.6/v4/core/memoizer.js
+//#region zod@4.6.7/v4/core/memoizer.js
 var $ZodCyclicError = class extends Error {
 	constructor() {
 		super(`Cannot parse a reference cycle that closes through a transform`);
@@ -4256,7 +4252,7 @@ function isBackEdge(ctx, value) {
 	return backEdges !== void 0 && isRef$1(value) && backEdges.has(value);
 }
 //#endregion
-//#region zod@4.6.6/v4/locales/en.js
+//#region zod@4.6.7/v4/locales/en.js
 const error = () => {
 	const Sizable = {
 		string: {
@@ -4364,7 +4360,7 @@ function en_default() {
 	return { localeError: error() };
 }
 //#endregion
-//#region zod@4.6.6/v4/core/registries.js
+//#region zod@4.6.7/v4/core/registries.js
 var _a;
 var $ZodRegistry = class {
 	constructor() {
@@ -4411,7 +4407,7 @@ function registry() {
 (_a = globalThis).__zod_globalRegistry ?? (_a.__zod_globalRegistry = registry());
 const globalRegistry = globalThis.__zod_globalRegistry;
 //#endregion
-//#region zod@4.6.6/v4/core/api.js
+//#region zod@4.6.7/v4/core/api.js
 function snapshotChecks(def) {
 	if (def.checks) def.checks = [...def.checks];
 	return def;
@@ -4873,7 +4869,7 @@ function _check(fn, params) {
 	return ch;
 }
 //#endregion
-//#region zod@4.6.6/v4/core/to-json-schema.js
+//#region zod@4.6.7/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
 	for (const source of sources) for (const key of Reflect.ownKeys(source)) if (Object.prototype.propertyIsEnumerable.call(source, key)) assignProp(target, key, source[key]);
 	return target;
@@ -5293,7 +5289,7 @@ const createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params)
 	return finalize(ctx, schema);
 };
 //#endregion
-//#region zod@4.6.6/v4/core/json-schema-processors.js
+//#region zod@4.6.7/v4/core/json-schema-processors.js
 const narrowMin = (agg, key, value) => {
 	if (agg[key] === void 0 || value > agg[key]) agg[key] = value;
 };
@@ -5438,8 +5434,7 @@ const neverProcessor = (_schema, _ctx, json, _params) => {
 	json.not = {};
 };
 const enumProcessor = (schema, _ctx, json, _params) => {
-	const def = schema._zod.def;
-	const values = getEnumValues(def.entries);
+	const values = getEnumValues(schema._zod.def.entries);
 	if (values.length === 0) {
 		json.not = {};
 		return;
@@ -5787,7 +5782,7 @@ const optionalProcessor = (schema, ctx, _json, params) => {
 	seen.ref = def.innerType;
 };
 //#endregion
-//#region zod@4.6.6/v4/classic/errors.js
+//#region zod@4.6.7/v4/classic/errors.js
 const _installedErrorProtos = new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key, make) {
 	Object.defineProperty(proto, key, {
@@ -5837,7 +5832,7 @@ const initializer = (inst, issues) => {
 };
 const ZodRealError = $constructor("ZodError", initializer, void 0, { Parent: Error });
 //#endregion
-//#region zod@4.6.6/v4/classic/parse.js
+//#region zod@4.6.7/v4/classic/parse.js
 const parse = _parse(ZodRealError);
 const parseAsync = _parseAsync(ZodRealError);
 const safeParse = _safeParse(ZodRealError);
@@ -5851,7 +5846,7 @@ const safeDecode = _safeDecode(ZodRealError);
 const safeEncodeAsync = _safeEncodeAsync(ZodRealError);
 const safeDecodeAsync = _safeDecodeAsync(ZodRealError);
 //#endregion
-//#region zod@4.6.6/v4/classic/schemas.js
+//#region zod@4.6.7/v4/classic/schemas.js
 function _ensureDefaultLocale() {
 	if (!globalConfig.localeError) config(en_default());
 }
@@ -6801,12 +6796,12 @@ function preprocess(fn, schema) {
 	});
 }
 //#endregion
-//#region zod@4.6.6/v4/classic/iso.js
+//#region zod@4.6.7/v4/classic/iso.js
 function datetime(params) {
 	return _isoDateTime(ZodISODateTime, params);
 }
 //#endregion
-//#region zod@4.6.6/v4/classic/coerce.js
+//#region zod@4.6.7/v4/classic/coerce.js
 function number(params) {
 	return _coercedNumber(ZodNumber, params);
 }
@@ -12677,7 +12672,7 @@ __commonJSMin(((exports) => {
 	registry();
 }))();
 //#endregion
-//#region commander@15.0.0/lib/error.js
+//#region commander@15.1.0/lib/error.js
 var CommanderError = class extends Error {
 	constructor(exitCode, code, message) {
 		super(message);
@@ -12696,7 +12691,7 @@ var InvalidArgumentError = class extends CommanderError {
 	}
 };
 //#endregion
-//#region commander@15.0.0/lib/argument.js
+//#region commander@15.1.0/lib/argument.js
 var Argument = class {
 	constructor(name, description) {
 		this.description = description || "";
@@ -12763,7 +12758,7 @@ function humanReadableArgName(arg) {
 	return arg.required ? "<" + nameOutput + ">" : "[" + nameOutput + "]";
 }
 //#endregion
-//#region commander@15.0.0/lib/help.js
+//#region commander@15.1.0/lib/help.js
 var Help = class {
 	constructor() {
 		this.helpWidth = void 0;
@@ -12797,8 +12792,8 @@ var Help = class {
 			const removeShort = helpOption.short && cmd._findOption(helpOption.short);
 			const removeLong = helpOption.long && cmd._findOption(helpOption.long);
 			if (!removeShort && !removeLong) visibleOptions.push(helpOption);
-			else if (helpOption.long && !removeLong) visibleOptions.push(cmd.createOption(helpOption.long, helpOption.description));
-			else if (helpOption.short && !removeShort) visibleOptions.push(cmd.createOption(helpOption.short, helpOption.description));
+			else if (helpOption.long && !removeLong) visibleOptions.push(cmd.createOption(helpOption.long, helpOption.description).helpGroup(helpOption.helpGroupHeading));
+			else if (helpOption.short && !removeShort) visibleOptions.push(cmd.createOption(helpOption.short, helpOption.description).helpGroup(helpOption.helpGroupHeading));
 		}
 		if (this.sortOptions) visibleOptions.sort(this.compareOptions);
 		return visibleOptions;
@@ -13046,14 +13041,14 @@ var Help = class {
 	}
 };
 //#endregion
-//#region commander@15.0.0/lib/option.js
+//#region commander@15.1.0/lib/option.js
 var Option = class {
 	constructor(flags, description) {
 		this.flags = flags;
 		this.description = description || "";
 		this.required = flags.includes("<");
 		this.optional = flags.includes("[");
-		this.variadic = /\w\.\.\.[>\]]$/.test(flags);
+		this.variadic = /\p{ID_Continue}\.\.\.[>\]]$/u.test(flags);
 		this.mandatory = false;
 		const optionFlags = splitOptionFlags(flags);
 		this.short = optionFlags.shortFlag;
@@ -13199,7 +13194,7 @@ function splitOptionFlags(flags) {
 	};
 }
 //#endregion
-//#region commander@15.0.0/lib/suggestSimilar.js
+//#region commander@15.1.0/lib/suggestSimilar.js
 const maxDistance = 3;
 function editDistance(a, b) {
 	if (Math.abs(a.length - b.length) > maxDistance) return Math.max(a.length, b.length);
@@ -13244,7 +13239,7 @@ function suggestSimilar(word, candidates) {
 	return "";
 }
 //#endregion
-//#region commander@15.0.0/lib/command.js
+//#region commander@15.1.0/lib/command.js
 var Command = class Command extends EventEmitter {
 	constructor(name) {
 		super();
@@ -13610,7 +13605,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
 	getOptionValueSourceWithGlobals(key) {
 		let source;
 		this._getCommandAndAncestors().forEach((cmd) => {
-			if (cmd.getOptionValueSource(key) !== void 0) source = cmd.getOptionValueSource(key);
+			if (Object.hasOwn(cmd._optionValueSources, key)) source = cmd.getOptionValueSource(key);
 		});
 		return source;
 	}
@@ -13952,7 +13947,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
 			return arg.length > 1 && arg[0] === "-";
 		}
 		const negativeNumberArg = (arg) => {
-			if (!/^-(\d+|\d*\.\d+)(e[+-]?\d+)?$/.test(arg)) return false;
+			if (!/^-(\d+|\d*\.\d+)([eE][+-]?\d+)?$/.test(arg)) return false;
 			return !this._getCommandAndAncestors().some((cmd) => cmd.options.map((opt) => opt.short).some((short) => /^-\d$/.test(short)));
 		};
 		let activeVariadicOption = null;
@@ -14366,12 +14361,12 @@ function incrementNodeInspectorPort(args) {
 		let debugHost = "127.0.0.1";
 		let debugPort = "9229";
 		let match;
-		if ((match = arg.match(/^(--inspect(-brk)?)$/)) !== null) debugOption = match[1];
-		else if ((match = arg.match(/^(--inspect(-brk|-port)?)=([^:]+)$/)) !== null) {
+		if ((match = arg.match(/^(--inspect(-brk|-wait)?)$/)) !== null) debugOption = match[1];
+		else if ((match = arg.match(/^(--inspect(-brk|-port|-wait)?)=(\[[^\]]+\]|[^:]+)$/)) !== null) {
 			debugOption = match[1];
 			if (/^\d+$/.test(match[3])) debugPort = match[3];
 			else debugHost = match[3];
-		} else if ((match = arg.match(/^(--inspect(-brk|-port)?)=([^:]+):(\d+)$/)) !== null) {
+		} else if ((match = arg.match(/^(--inspect(-brk|-port|-wait)?)=(\[[^\]]+\]|[^:]+):(\d+)$/)) !== null) {
 			debugOption = match[1];
 			debugHost = match[3];
 			debugPort = match[4];

@@ -280,18 +280,18 @@ describe('plugins/analyzr-integrate generated files', () => {
       '@asteasolutions/zod-to-openapi@9.1.0 MIT analyzr.mjs',
       // the runtime it generated into @analyzr/client (GENERATED_RUNTIMES)
       '@hey-api/openapi-ts@0.99.0 MIT analyzr.mjs',
-      'bpmn-moddle@10.3.1 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
+      'bpmn-moddle@10.4.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'camunda-bpmn-moddle@8.0.2 MIT normalize-bpmn.mjs',
-      'commander@15.0.0 MIT analyzr.mjs',
+      'commander@15.1.0 MIT analyzr.mjs',
       'min-dash@5.1.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'moddle@8.2.1 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
-      'moddle-xml@12.3.1 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
+      'moddle-xml@13.0.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       // its runtime helpers (`\0rolldown/runtime.js`)
-      'rolldown@1.2.12 MIT analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,analyzr.mjs,transcript-prep.mjs',
+      'rolldown@1.4.0 MIT analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,analyzr.mjs,transcript-prep.mjs',
       'saxen@11.2.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'yaml@2.9.1 ISC analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,transcript-prep.mjs',
-      'zeebe-bpmn-moddle@2.0.0 MIT normalize-bpmn.mjs',
-      'zod@4.6.6 MIT analyzr.mjs',
+      'zeebe-bpmn-moddle@2.0.1 MIT normalize-bpmn.mjs',
+      'zod@4.6.7 MIT analyzr.mjs',
     ]);
     for (const p of fresh.packages) expect(p.texts.length, p.name).toBeGreaterThan(0);
     expect(fresh.files.get(`${PLUGIN_DIR}/${NOTICES_FILE}`)).toContain(

@@ -10,7 +10,7 @@ import path from "node:path";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 //#region \0rolldown/runtime.js
-var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
+var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 var __require = (() => createRequire(import.meta.url))();
 //#endregion
 //#region src/compact.ts
@@ -196,6 +196,8 @@ function projectNameOf(bytes) {
 function checkoutOf(p) {
 	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
 }
+//#endregion
+//#region src/version.ts
 const TRANSCRIPT_PREP_VERSION = "0.2.0";
 //#endregion
 //#region yaml@2.9.1/dist/nodes/identity.js
@@ -1494,13 +1496,13 @@ var require_stringifyPair = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/log.js
 var require_log = __commonJSMin(((exports) => {
-	var node_process$2 = __require("process");
+	var node_process = __require("process");
 	function debug(logLevel, ...messages) {
 		if (logLevel === "debug") console.log(...messages);
 	}
 	function warn(logLevel, warning) {
 		if (logLevel === "debug" || logLevel === "warn") {
-			if (typeof node_process$2.emitWarning === "function") node_process$2.emitWarning(warning);
+			if (typeof node_process.emitWarning === "function") node_process.emitWarning(warning);
 			else console.warn(warning);
 		}
 	}
@@ -4274,7 +4276,7 @@ var require_compose_doc = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/compose/composer.js
 var require_composer = __commonJSMin(((exports) => {
-	var node_process$1 = __require("process");
+	var node_process = __require("process");
 	var directives = require_directives();
 	var Document = require_Document();
 	var errors = require_errors();
@@ -4368,7 +4370,7 @@ var require_composer = __commonJSMin(((exports) => {
 			yield* this.end(forceDoc, endOffset);
 		}
 		*next(token) {
-			if (node_process$1.env.LOG_STREAM) console.dir(token, { depth: null });
+			if (node_process.env.LOG_STREAM) console.dir(token, { depth: null });
 			switch (token.type) {
 				case "directive":
 					this.directives.add(token.source, (offset, message, warning) => {
@@ -11119,7 +11121,7 @@ function unitsOf(text, format, roles, notesFolder) {
 	const read = parseText(text);
 	if (format === "auto") {
 		const { speakerAt } = classify(read.units, roles);
-		if (!read.units.some((u, i) => speakerAt[i] === true && (u.line ?? Infinity) <= PREP_LIMITS.autoLines)) throw new Refusal("format-unknown", `no WebVTT header and no speaker among the first ${PREP_LIMITS.autoLines} lines: check the file (a transcript of Teams, Zoom or Webex as .vtt or text); only own minutes without speakers or timestamps take --format notes`);
+		if (!read.units.some((u, i) => speakerAt[i] === true && (u.line ?? 1e400) <= PREP_LIMITS.autoLines)) throw new Refusal("format-unknown", `no WebVTT header and no speaker among the first ${PREP_LIMITS.autoLines} lines: check the file (a transcript of Teams, Zoom or Webex as .vtt or text); only own minutes without speakers or timestamps take --format notes`);
 	}
 	return {
 		format: "text",
@@ -12262,8 +12264,7 @@ async function prepCommand(argv) {
 			if ((await readdir(".")).length > 0) throw taken();
 			return null;
 		}
-		const bytes = (await readHere("transcript.json", 67108864, `interviews/${sourceId}/transcript.json`, false)).bytes;
-		return { text: decodeUtf8(bytes) };
+		return { text: decodeUtf8((await readHere("transcript.json", 67108864, `interviews/${sourceId}/transcript.json`, false)).bytes) };
 	});
 	let rewritten = false;
 	if (known !== null) {
