@@ -132,13 +132,25 @@ export function json(body: unknown, status = 200): Response {
 }
 
 /**
- * The toast with `text`. Radix also announces toasts in a live region, so
- * the plain text can appear twice; the toast itself is unique.
+ * The toast with `text`, once it takes clicks. Radix also announces toasts in a live region, so
+ * the plain text can appear twice; the toast itself is unique. react-toast 1.3 (radix-ui 1.8)
+ * counts a new toast in a transition, and until that commits its region keeps
+ * `pointer-events: none`: on a loaded machine a click on the toast's action came too early.
  */
 export function findToast(text: string): Promise<HTMLElement> {
   return waitFor(() => {
     const toast = screen.queryAllByTestId('toast').find((t) => t.textContent.includes(text));
     if (!toast) throw new Error(`no toast with "${text}"`);
+    if (pointerEvents(toast) === 'none') throw new Error(`the toast "${text}" takes no clicks yet`);
     return toast;
   });
+}
+
+/** The pointer-events an element declares or inherits, read as user-event reads them. */
+function pointerEvents(element: HTMLElement): string | undefined {
+  for (let el: HTMLElement | null = element; el; el = el.parentElement) {
+    const value = getComputedStyle(el).pointerEvents;
+    if (value && value !== 'inherit' && value !== 'unset') return value;
+  }
+  return undefined;
 }
