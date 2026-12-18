@@ -1816,7 +1816,8 @@ and code are in English.
     packages change the plugin's bytes): its 15 other updates now, as
     [#49 fix(deps): npm minor and patch updates (Dependabot #48 without bundled packages)](https://github.com/Miragon/analyzr/pull/49)
     (the merge „Ja, wenn CI grün“), with the overrides of `vite` and `hono` moved to its pins and the
-    web tests' toast store cleared after each test (the cause of radix-ui 1.8's Escape flake);
+    web tests' toast store cleared after each test (the cause of radix-ui 1.8's Escape flake) and
+    their toasts found only once they take clicks (react-toast 1.3 counts a toast in a transition);
     zod 4.6.7, commander 15.1.0, bpmn-moddle 10.4.0 (with moddle-xml 13.0.0), zeebe-bpmn-moddle
     2.0.1 and rolldown 1.4.0 wait for M6 S6 step 5's 0.1.13, prepared and green on the branch
     `dominikhorn93/deps-bundled-0.1.13` (DEVELOPMENT.md "Dependencies"). (4) **Ids named like an

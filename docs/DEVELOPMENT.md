@@ -4490,7 +4490,11 @@ read, so until 0.1.13 the advisory concerns those two scripts. radix-ui is 1.8.4
 2026-12-18: the Escape flake that kept it at 1.6.7 (with 1.8.1 on 2026-12-06 and 2026-12-07) came
 from the tests: the toast store outlived a test, react-toast 1.3 mounts a later test's stale
 toasts inside `startTransition`, after that test's dialog opened, and the topmost dismissable
-layer, a toast, took Escape; `apps/web/test/setup.ts` dismisses every toast after each test. A version pinned on purpose before it is a day old goes under
+layer, a toast, took Escape; `apps/web/test/setup.ts` dismisses every toast after each test. The
+same transition counts a new toast, and until it commits the toast's region keeps
+`pointer-events: none`: on a loaded machine (#49's first CI run) a test clicked a toast's action
+too early, so `findToast` in `apps/web/test/support/render.tsx` waits until the toast takes
+clicks. A version pinned on purpose before it is a day old goes under
 `minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add <name>@<version>` adds the entry
 itself; today there is none); the entry is harmless once the release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may report "Already up
 to date"; touching `package.json` makes it re-resolve. `apps/server/test/unit/runtime-pins.test.ts`
