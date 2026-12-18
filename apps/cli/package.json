@@ -25,13 +25,13 @@
     "@modelcontextprotocol/server": "2.5.0",
     "@analyzr/client": "workspace:0.0.0",
     "@analyzr/contracts": "workspace:0.0.0",
-    "commander": "15.0.0",
+    "commander": "15.1.0",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@analyzr/bpmn-facts": "workspace:0.0.0",
     "@analyzr/relations": "workspace:0.0.0",
-    "@testcontainers/postgresql": "12.2.2",
+    "@testcontainers/postgresql": "12.2.3",
     "@types/pg": "8.23.1",
     "pg": "8.23.1"
   }

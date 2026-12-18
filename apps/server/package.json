@@ -21,7 +21,7 @@
     "db:migrate": "node src/db/migrate-cli.ts"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "@hono/zod-openapi": "1.6.4",
     "@miragon/value-chain-schema-model": "0.7.3",
     "@modelcontextprotocol/server": "2.5.0",
@@ -30,15 +30,15 @@
     "@analyzr/procedures": "workspace:0.0.0",
     "@analyzr/relations": "workspace:0.0.0",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.24",
+    "hono": "4.13.27",
     "pg": "8.23.1",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
     "@analyzr/agent-sim": "workspace:0.0.0",
     "@analyzr/eval-tools": "workspace:0.0.0",
-    "@testcontainers/postgresql": "12.2.2",
+    "@testcontainers/postgresql": "12.2.3",
     "@types/pg": "8.23.1",
     "dependency-cruiser": "18.9.1",
     "drizzle-kit": "0.31.11",
