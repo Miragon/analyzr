@@ -38,7 +38,7 @@
     "@analyzr/procedures": "workspace:0.0.0",
     "@analyzr/relations": "workspace:0.0.0",
     "bpmn-moddle": "10.3.1",
-    "bpmnlint": "11.14.0",
+    "bpmnlint": "12.2.0",
     "bpmnlint-plugin-camunda-compat": "2.63.2",
     "camunda-bpmn-moddle": "8.0.2",
     "modeler-moddle": "0.2.0",
