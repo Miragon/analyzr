@@ -2,6 +2,7 @@ import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
 import { resetSessionState } from '../src/lib/api';
+import { dismissToast, getToasts } from '../src/lib/toast';
 
 // A file's first render loads its route's lazy chunks; under the gates' parallel load
 // (`pnpm -r test` runs every package at once) that can take longer than the default 1 s
@@ -45,6 +46,10 @@ if (dom && typeof window.matchMedia !== 'function')
 
 afterEach(() => {
   if (dom) cleanup();
+  // The toast store outlives a test: its toasts would show in the next test of the file. Since
+  // radix-ui 1.8 (react-toast 1.3 sets its viewport in a transition) they can mount after a
+  // dialog that test opens, as the topmost layer, which then takes the test's Escape.
+  for (const t of getToasts()) dismissToast(t.id);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   resetSessionState();
