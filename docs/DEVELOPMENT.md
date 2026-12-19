@@ -4471,7 +4471,10 @@ GHSA-c6wh-w8c3-cv3g) are gone since 2026-12-19: testcontainers 12.2.3 no longer 
 archiver. Since 2026-12-15 it also reports semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing,
 moderate, fixed in 6.3.2 and 7.8.6) for semver 6.3.1 (`@babel/core` and its helpers, which take
 `^6.3.1`: eslint-plugin-react-hooks, shadcn's CLI) and 7.8.4 (`@hey-api/shared` pins it
-exactly); nothing lifts those yet. Some updates wait for a plugin version: `plugins/analyzr-integrate`
+exactly); nothing lifts those yet. The next step, for the owner to decide: 6.3.2 (published
+2026-11-02) is inside `^6.3.1`, so refreshing semver 6 in the lockfile, or an override
+`'semver@6': 6.3.2` by the rule above, lifts 6.3.1, while 7.8.4 needs an override
+(`'semver@7': 7.8.6`). Some updates wait for a plugin version: `plugins/analyzr-integrate`
 bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts),
 the contracts' `@asteasolutions/zod-to-openapi` is in `analyzr.mjs`'s module graph (its code
 tree-shaken, its version in the plugin's notices), and `tools/integrate`'s rolldown writes the
@@ -4486,7 +4489,7 @@ and again on 2026-12-18 from
 [#49 fix(deps): npm minor and patch updates (Dependabot #48 without bundled packages)](https://github.com/Miragon/analyzr/pull/49))
 and on 2026-12-19 from
 [#50 fix(deps): bump the npm-minor-patch group across 1 directory with 15 updates](https://github.com/Miragon/analyzr/pull/50)
-(owner decision 42; after #51 Dependabot replaced it with
+(owner decision 42 (8); after #51 Dependabot replaced it with
 [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52),
 the same versions without the two Hono packages), for the next plugin version, M6 S6 step 5's 0.1.13: zod 4.6.7
 (with the override), commander 15.1.0, bpmn-moddle 10.4.0, zeebe-bpmn-moddle 2.1.0 (#48: 2.0.1),
