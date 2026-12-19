@@ -245,6 +245,12 @@ export async function build(): Promise<BuildResult> {
       input: path.join(PACKAGE_ROOT, entry),
       cwd: PACKAGE_ROOT,
       platform: 'node',
+      // A package without an `exports` map resolves to its ES module build (`module`) before
+      // its CommonJS `main`, the reverse of rolldown's default for node: the bundles are ES
+      // modules, and zod-to-openapi's `main` (9.2.0) requires zod, which would bring zod's
+      // CommonJS build into analyzr.mjs beside the contracts' ES module zod and run it at load.
+      // A package with `exports` (every other one bundled today) resolves by its conditions.
+      resolve: { mainFields: ['module', 'main'] },
       logLevel: 'warn',
       onLog(level, log) {
         throw new Error(`rolldown ${level} while bundling ${entry}: ${log.message}`);
