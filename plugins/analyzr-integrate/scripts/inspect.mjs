@@ -878,7 +878,7 @@ function markersOf(input) {
 const INSPECT_VERSION = "0.1.0";
 //#endregion
 //#region src/zip.ts
-const EOCD = 101010256;
+const EOCD = 0x6054b50;
 const CENTRAL = 33639248;
 function isZip(bytes) {
 	return bytes.length >= 4 && bytes[0] === 80 && bytes[1] === 75 && (bytes[2] === 3 && bytes[3] === 4 || bytes[2] === 5 && bytes[3] === 6);
@@ -906,7 +906,7 @@ function listZip(bytes, limit = 1e3) {
 	if (eocd < 0) return result(0, "no end of central directory record");
 	const count = view.getUint16(eocd + 10, true);
 	const offset = view.getUint32(eocd + 16, true);
-	if (count === 65535 || offset === 4294967295) return result(count, "ZIP64 archive: not listed");
+	if (count === 65535 || offset === 0xffffffff) return result(count, "ZIP64 archive: not listed");
 	let p = offset;
 	const utf8 = new TextDecoder("utf-8");
 	const cp437 = new TextDecoder("windows-1252");
@@ -921,7 +921,7 @@ function listZip(bytes, limit = 1e3) {
 		const name = (flags & 2048 ? utf8 : cp437).decode(nameBytes);
 		entries.push({
 			name,
-			size: size === 4294967295 ? null : size
+			size: size === 0xffffffff ? null : size
 		});
 		p += 46 + nameLength + extraLength + commentLength;
 	}

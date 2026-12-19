@@ -2531,7 +2531,7 @@ function Parser(options) {
 	}
 }
 //#endregion
-//#region moddle-xml@12.3.1/dist/index.js
+//#region moddle-xml@13.0.0/dist/index.js
 function hasLowerCaseAlias(pkg) {
 	return pkg.xml && pkg.xml.tagAlias === "lowerCase";
 }
@@ -2573,7 +2573,7 @@ function getModdleDescriptor(element) {
 }
 function Context(options) {
 	assign(this, options);
-	this.elementsById = {};
+	this.elementsById = Object.create(null);
 	this.references = [];
 	this.warnings = [];
 	this.addReference = function(reference) {
@@ -2660,8 +2660,7 @@ ElementHandler.prototype.addReference = function(reference) {
 	this.context.addReference(reference);
 };
 ElementHandler.prototype.handleText = function(text) {
-	var element = this.element;
-	if (!getModdleDescriptor(element).bodyProperty) throw error("unexpected body text <" + text + ">");
+	if (!getModdleDescriptor(this.element).bodyProperty) throw error("unexpected body text <" + text + ">");
 	BodyHandler.prototype.handleText.call(this, text);
 };
 ElementHandler.prototype.handleEnd = function() {
@@ -2709,8 +2708,7 @@ ElementHandler.prototype.createElement = function(node) {
 	return instance;
 };
 ElementHandler.prototype.getPropertyForNode = function(node) {
-	var name = node.name;
-	var nameNs = parseName(name);
+	var nameNs = parseName(node.name);
 	var type = this.type, model = this.model, descriptor = getModdleDescriptor(type);
 	var propertyName = nameNs.name, property = descriptor.propertiesByName[propertyName];
 	if (property && !property.isAttr) {
@@ -3041,7 +3039,7 @@ function getNsAttrs(namespaces) {
 	}).map(function(ns) {
 		return {
 			name: "xmlns" + (ns.prefix ? ":" + ns.prefix : ""),
-			value: ns.uri
+			value: escapeAttr(ns.uri)
 		};
 	});
 }
@@ -3053,8 +3051,7 @@ function getPropertyNs(ns, descriptor) {
 	return assign({ localName: descriptor.ns.localName }, ns);
 }
 function getSerializableProperties(element) {
-	var descriptor = element.$descriptor;
-	return filter(descriptor.properties, function(p) {
+	return filter(element.$descriptor.properties, function(p) {
 		var name = p.name;
 		if (p.isVirtual) return false;
 		if (!has(element, name)) return false;
@@ -3108,7 +3105,7 @@ ReferenceSerializer.prototype.build = function(element) {
 	return this;
 };
 ReferenceSerializer.prototype.serializeTo = function(writer) {
-	writer.appendIndent().append("<" + this.tagName + ">" + this.element.id + "</" + this.tagName + ">").appendNewLine();
+	writer.appendIndent().append("<" + this.tagName + ">" + escapeBody(this.element.id) + "</" + this.tagName + ">").appendNewLine();
 };
 function BodySerializer() {}
 BodySerializer.prototype.serializeValue = BodySerializer.prototype.serializeTo = function(writer) {
@@ -3133,6 +3130,7 @@ function ElementSerializer(parent, propertyDescriptor) {
 	this.attrs = [];
 	this.parent = parent;
 	this.propertyDescriptor = propertyDescriptor;
+	this.context = parent && parent.context;
 }
 ElementSerializer.prototype.build = function(element) {
 	buildTree(this, element);
@@ -3231,8 +3229,14 @@ ElementSerializer.prototype.parseGenericAttributes = function(element, attribute
 	forEach(attributes, function(attr) {
 		try {
 			self.addAttribute(self.nsAttributeName(attr.name), attr.value);
-		} catch (e) {
-			typeof console !== "undefined" && console.warn(`missing namespace information for <${attr.name}=${attr.value}> on`, element, e);
+		} catch (error) {
+			self.context.addWarning({
+				message: "missing namespace information for <" + attr.name + "=" + attr.value + ">",
+				element,
+				property: attr.name,
+				value: attr.value,
+				error
+			});
 		}
 	});
 };
@@ -3456,6 +3460,12 @@ function FormatingWriter(out, format) {
 		return this;
 	};
 }
+function SerializationContext() {
+	this.warnings = [];
+	this.addWarning = function(warning) {
+		this.warnings.push(warning);
+	};
+}
 function Writer(options) {
 	options = assign({
 		format: false,
@@ -3464,12 +3474,23 @@ function Writer(options) {
 	function toXML(tree, writer) {
 		var internalWriter = writer || new SavingWriter();
 		var formatingWriter = new FormatingWriter(internalWriter, options.format);
-		if (options.preamble) formatingWriter.append(XML_PREAMBLE);
+		var context = new SerializationContext();
 		var serializer = new ElementSerializer();
-		var model = tree.$model;
-		serializer.getNamespaces().mapDefaultPrefixes(getDefaultPrefixMappings(model));
-		serializer.build(tree).serializeTo(formatingWriter);
-		if (!writer) return internalWriter.value;
+		serializer.context = context;
+		try {
+			if (options.preamble) formatingWriter.append(XML_PREAMBLE);
+			var model = tree.$model;
+			serializer.getNamespaces().mapDefaultPrefixes(getDefaultPrefixMappings(model));
+			serializer.build(tree).serializeTo(formatingWriter);
+		} catch (error) {
+			if (error instanceof Error) error.warnings = context.warnings;
+			throw error;
+		}
+		if (writer) return { warnings: context.warnings };
+		return {
+			xml: internalWriter.value,
+			warnings: context.warnings
+		};
 	}
 	return { toXML };
 }
@@ -3508,7 +3529,7 @@ function getDefaultPrefixMappings(model) {
 	return prefixMap;
 }
 //#endregion
-//#region bpmn-moddle@10.3.1/dist/index.js
+//#region bpmn-moddle@10.4.0/dist/index.js
 function BpmnModdle(packages, options) {
 	Moddle.call(this, packages, options);
 }
@@ -3529,7 +3550,11 @@ BpmnModdle.prototype.toXML = function(element, options) {
 	var writer = new Writer(options);
 	return new Promise(function(resolve, reject) {
 		try {
-			return resolve({ xml: writer.toXML(element) });
+			var result = writer.toXML(element);
+			return resolve({
+				xml: result.xml,
+				warnings: result.warnings
+			});
 		} catch (err) {
 			return reject(err);
 		}
@@ -7432,7 +7457,7 @@ var camunda_default = {
 	emumerations: []
 };
 //#endregion
-//#region zeebe-bpmn-moddle@2.0.0/resources/zeebe.json
+//#region zeebe-bpmn-moddle@2.1.0/resources/zeebe.json
 var zeebe_default = {
 	name: "zeebe",
 	prefix: "zeebe",
@@ -7958,6 +7983,27 @@ var zeebe_default = {
 			}]
 		},
 		{
+			"name": "Case",
+			"superClass": ["Element"],
+			"meta": { "allowedIn": ["bpmn:Process"] },
+			"properties": [{
+				"name": "title",
+				"type": "String",
+				"isAttr": true
+			}]
+		},
+		{
+			"name": "Stage",
+			"superClass": ["Element"],
+			"meta": { "allowedIn": ["bpmn:SubProcess"] },
+			"properties": [{
+				"name": "alternative",
+				"type": "Boolean",
+				"isAttr": true,
+				"default": false
+			}]
+		},
+		{
 			"name": "BindingTypeSupported",
 			"isAbstract": true,
 			"extends": [
@@ -8004,10 +8050,6 @@ var zeebe_default = {
 			"superClass": ["Element"],
 			"meta": { "allowedIn": ["bpmn:ConditionalEventDefinition"] },
 			"properties": [{
-				"name": "variableNames",
-				"isAttr": true,
-				"type": "String"
-			}, {
 				"name": "variableEvents",
 				"isAttr": true,
 				"type": "String"
@@ -8482,7 +8524,7 @@ function tooLarge(bytes, what) {
 	return new NormalizeError("too-large", `${bytes} bytes${what}; analyzr takes at most ${MAX_BYTES} bytes per file`);
 }
 async function normalizeBpmn(input) {
-	if (input.byteLength > 10485764) throw tooLarge(input.byteLength, "");
+	if (input.byteLength > 0xa00004) throw tooLarge(input.byteLength, "");
 	const detected = detectEncoding(input);
 	let text;
 	try {

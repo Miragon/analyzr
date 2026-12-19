@@ -194,6 +194,21 @@ const RELEASES: Readonly<Record<string, string>> = {
   // 18 analyzr.mjs bundles the contracts' `deferred` of a claim (claim again at once, after the
   // server waited); the other scripts unchanged.
   '0.1.12': 'd20698acdec480baab8dda2f224f344b4329380d3147f0b0f3fe8609fe6b4a9a',
+  // Owner decision 42 (8): the bundled packages of Dependabot's #52 (npm minor and patch
+  // updates). analyzr.mjs: zod 4.6.7, commander 15.1.0 and @asteasolutions/zod-to-openapi 9.2.0,
+  // resolved to its ES module build, so it calls the contracts' zod and analyzr.mjs carries one
+  // zod (without that, zod's CommonJS build too: 1,461,508 instead of 668,258 bytes).
+  // analyzr-spec.mjs and normalize-bpmn.mjs: bpmn-moddle 10.4.0 with moddle-xml 13.0.0
+  // (namespace URIs and reference ids escaped on export and ids tracked in a prototype-less map,
+  // GHSA-7f6h-27xg-f2fh; an attribute without namespace information a warning of toXML's result
+  // instead of console.warn). normalize-bpmn.mjs: zeebe-bpmn-moddle 2.1.0 (zeebe:Case and
+  // zeebe:Stage, no `variableNames` on zeebe:ConditionalFilter). rolldown 1.5.0's output in
+  // every script but analyzr-read.mjs (its runtime helpers, hex literals, inlined temporaries,
+  // renamed bindings, the unread exports of analyzr-convert's lazily imported modules dropped;
+  // its module comments written as the regions they were before). The notices with the new
+  // versions and rolldown's longer LICENSE. Skills, reference notes, script versions and every
+  // output pin unchanged.
+  '0.1.13': 'd0ccfefffb18c3c551efc8a5f8e5bdce2b969c1333c00ab26c7986c7db48f7c1',
 };
 
 async function pluginFiles(): Promise<string[]> {

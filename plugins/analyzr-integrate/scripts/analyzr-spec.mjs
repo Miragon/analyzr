@@ -4,13 +4,13 @@
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node analyzr-spec.mjs --help
 import { createRequire } from "node:module";
-import { lstat, mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open as open$1, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 //#region \0rolldown/runtime.js
-var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
+var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 var __require = (() => createRequire(import.meta.url))();
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
@@ -2285,7 +2285,7 @@ function Parser(options) {
 	}
 }
 //#endregion
-//#region moddle-xml@12.3.1/dist/index.js
+//#region moddle-xml@13.0.0/dist/index.js
 function hasLowerCaseAlias(pkg) {
 	return pkg.xml && pkg.xml.tagAlias === "lowerCase";
 }
@@ -2327,7 +2327,7 @@ function getModdleDescriptor(element) {
 }
 function Context(options) {
 	assign(this, options);
-	this.elementsById = {};
+	this.elementsById = Object.create(null);
 	this.references = [];
 	this.warnings = [];
 	this.addReference = function(reference) {
@@ -2414,8 +2414,7 @@ ElementHandler.prototype.addReference = function(reference) {
 	this.context.addReference(reference);
 };
 ElementHandler.prototype.handleText = function(text) {
-	var element = this.element;
-	if (!getModdleDescriptor(element).bodyProperty) throw error("unexpected body text <" + text + ">");
+	if (!getModdleDescriptor(this.element).bodyProperty) throw error("unexpected body text <" + text + ">");
 	BodyHandler.prototype.handleText.call(this, text);
 };
 ElementHandler.prototype.handleEnd = function() {
@@ -2463,8 +2462,7 @@ ElementHandler.prototype.createElement = function(node) {
 	return instance;
 };
 ElementHandler.prototype.getPropertyForNode = function(node) {
-	var name = node.name;
-	var nameNs = parseName(name);
+	var nameNs = parseName(node.name);
 	var type = this.type, model = this.model, descriptor = getModdleDescriptor(type);
 	var propertyName = nameNs.name, property = descriptor.propertiesByName[propertyName];
 	if (property && !property.isAttr) {
@@ -2795,7 +2793,7 @@ function getNsAttrs(namespaces) {
 	}).map(function(ns) {
 		return {
 			name: "xmlns" + (ns.prefix ? ":" + ns.prefix : ""),
-			value: ns.uri
+			value: escapeAttr(ns.uri)
 		};
 	});
 }
@@ -2807,8 +2805,7 @@ function getPropertyNs(ns, descriptor) {
 	return assign({ localName: descriptor.ns.localName }, ns);
 }
 function getSerializableProperties(element) {
-	var descriptor = element.$descriptor;
-	return filter(descriptor.properties, function(p) {
+	return filter(element.$descriptor.properties, function(p) {
 		var name = p.name;
 		if (p.isVirtual) return false;
 		if (!has(element, name)) return false;
@@ -2862,7 +2859,7 @@ ReferenceSerializer.prototype.build = function(element) {
 	return this;
 };
 ReferenceSerializer.prototype.serializeTo = function(writer) {
-	writer.appendIndent().append("<" + this.tagName + ">" + this.element.id + "</" + this.tagName + ">").appendNewLine();
+	writer.appendIndent().append("<" + this.tagName + ">" + escapeBody(this.element.id) + "</" + this.tagName + ">").appendNewLine();
 };
 function BodySerializer() {}
 BodySerializer.prototype.serializeValue = BodySerializer.prototype.serializeTo = function(writer) {
@@ -2887,6 +2884,7 @@ function ElementSerializer(parent, propertyDescriptor) {
 	this.attrs = [];
 	this.parent = parent;
 	this.propertyDescriptor = propertyDescriptor;
+	this.context = parent && parent.context;
 }
 ElementSerializer.prototype.build = function(element) {
 	buildTree(this, element);
@@ -2985,8 +2983,14 @@ ElementSerializer.prototype.parseGenericAttributes = function(element, attribute
 	forEach(attributes, function(attr) {
 		try {
 			self.addAttribute(self.nsAttributeName(attr.name), attr.value);
-		} catch (e) {
-			typeof console !== "undefined" && console.warn(`missing namespace information for <${attr.name}=${attr.value}> on`, element, e);
+		} catch (error) {
+			self.context.addWarning({
+				message: "missing namespace information for <" + attr.name + "=" + attr.value + ">",
+				element,
+				property: attr.name,
+				value: attr.value,
+				error
+			});
 		}
 	});
 };
@@ -3210,6 +3214,12 @@ function FormatingWriter(out, format) {
 		return this;
 	};
 }
+function SerializationContext() {
+	this.warnings = [];
+	this.addWarning = function(warning) {
+		this.warnings.push(warning);
+	};
+}
 function Writer(options) {
 	options = assign({
 		format: false,
@@ -3218,12 +3228,23 @@ function Writer(options) {
 	function toXML(tree, writer) {
 		var internalWriter = writer || new SavingWriter();
 		var formatingWriter = new FormatingWriter(internalWriter, options.format);
-		if (options.preamble) formatingWriter.append(XML_PREAMBLE);
+		var context = new SerializationContext();
 		var serializer = new ElementSerializer();
-		var model = tree.$model;
-		serializer.getNamespaces().mapDefaultPrefixes(getDefaultPrefixMappings(model));
-		serializer.build(tree).serializeTo(formatingWriter);
-		if (!writer) return internalWriter.value;
+		serializer.context = context;
+		try {
+			if (options.preamble) formatingWriter.append(XML_PREAMBLE);
+			var model = tree.$model;
+			serializer.getNamespaces().mapDefaultPrefixes(getDefaultPrefixMappings(model));
+			serializer.build(tree).serializeTo(formatingWriter);
+		} catch (error) {
+			if (error instanceof Error) error.warnings = context.warnings;
+			throw error;
+		}
+		if (writer) return { warnings: context.warnings };
+		return {
+			xml: internalWriter.value,
+			warnings: context.warnings
+		};
 	}
 	return { toXML };
 }
@@ -3262,7 +3283,7 @@ function getDefaultPrefixMappings(model) {
 	return prefixMap;
 }
 //#endregion
-//#region bpmn-moddle@10.3.1/dist/index.js
+//#region bpmn-moddle@10.4.0/dist/index.js
 function BpmnModdle(packages, options) {
 	Moddle.call(this, packages, options);
 }
@@ -3283,7 +3304,11 @@ BpmnModdle.prototype.toXML = function(element, options) {
 	var writer = new Writer(options);
 	return new Promise(function(resolve, reject) {
 		try {
-			return resolve({ xml: writer.toXML(element) });
+			var result = writer.toXML(element);
+			return resolve({
+				xml: result.xml,
+				warnings: result.warnings
+			});
 		} catch (err) {
 			return reject(err);
 		}
@@ -6219,6 +6244,8 @@ const packages = {
 function SimpleBpmnModdle(additionalPackages, options) {
 	return new BpmnModdle(assign({}, packages, additionalPackages), options);
 }
+//#endregion
+//#region src/version.ts
 const ANALYZR_SPEC_VERSION = "0.1.0";
 const SPEC_FORMAT = "analyzr-spec/1";
 const SPEC_EXPORTER = "analyzr-spec";
@@ -7771,13 +7798,13 @@ var require_stringifyPair = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/log.js
 var require_log = __commonJSMin(((exports) => {
-	var node_process$2 = __require("process");
+	var node_process = __require("process");
 	function debug(logLevel, ...messages) {
 		if (logLevel === "debug") console.log(...messages);
 	}
 	function warn(logLevel, warning) {
 		if (logLevel === "debug" || logLevel === "warn") {
-			if (typeof node_process$2.emitWarning === "function") node_process$2.emitWarning(warning);
+			if (typeof node_process.emitWarning === "function") node_process.emitWarning(warning);
 			else console.warn(warning);
 		}
 	}
@@ -9026,14 +9053,6 @@ var require_tags = __commonJSMin(((exports) => {
 		set: set.set,
 		timestamp: timestamp.timestamp
 	};
-	const coreKnownTags = {
-		"tag:yaml.org,2002:binary": binary.binary,
-		"tag:yaml.org,2002:merge": merge.merge,
-		"tag:yaml.org,2002:omap": omap.omap,
-		"tag:yaml.org,2002:pairs": pairs.pairs,
-		"tag:yaml.org,2002:set": set.set,
-		"tag:yaml.org,2002:timestamp": timestamp.timestamp
-	};
 	function getTags(customTags, schemaName, addMergeTag) {
 		const schemaTags = schemas.get(schemaName);
 		if (schemaTags && !customTags) return addMergeTag && !schemaTags.includes(merge.merge) ? schemaTags.concat(merge.merge) : schemaTags.slice();
@@ -9059,7 +9078,14 @@ var require_tags = __commonJSMin(((exports) => {
 			return tags;
 		}, []);
 	}
-	exports.coreKnownTags = coreKnownTags;
+	exports.coreKnownTags = {
+		"tag:yaml.org,2002:binary": binary.binary,
+		"tag:yaml.org,2002:merge": merge.merge,
+		"tag:yaml.org,2002:omap": omap.omap,
+		"tag:yaml.org,2002:pairs": pairs.pairs,
+		"tag:yaml.org,2002:set": set.set,
+		"tag:yaml.org,2002:timestamp": timestamp.timestamp
+	};
 	exports.getTags = getTags;
 }));
 //#endregion
@@ -9166,7 +9192,11 @@ var require_Document = __commonJSMin(((exports) => {
 	var applyReviver = require_applyReviver();
 	var createNode = require_createNode();
 	var directives = require_directives();
-	var Document = class Document {
+	function assertCollection(contents) {
+		if (identity.isCollection(contents)) return true;
+		throw new Error("Expected a YAML collection as document contents");
+	}
+	exports.Document = class Document {
 		constructor(value, replacer, options) {
 			this.commentBefore = null;
 			this.comment = null;
@@ -9357,11 +9387,6 @@ var require_Document = __commonJSMin(((exports) => {
 			return stringifyDocument.stringifyDocument(this, options);
 		}
 	};
-	function assertCollection(contents) {
-		if (identity.isCollection(contents)) return true;
-		throw new Error("Expected a YAML collection as document contents");
-	}
-	exports.Document = Document;
 }));
 //#endregion
 //#region yaml@2.9.1/dist/errors.js
@@ -10551,7 +10576,7 @@ var require_compose_doc = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/compose/composer.js
 var require_composer = __commonJSMin(((exports) => {
-	var node_process$1 = __require("process");
+	var node_process = __require("process");
 	var directives = require_directives();
 	var Document = require_Document();
 	var errors = require_errors();
@@ -10645,7 +10670,7 @@ var require_composer = __commonJSMin(((exports) => {
 			yield* this.end(forceDoc, endOffset);
 		}
 		*next(token) {
-			if (node_process$1.env.LOG_STREAM) console.dir(token, { depth: null });
+			if (node_process.env.LOG_STREAM) console.dir(token, { depth: null });
 			switch (token.type) {
 				case "directive":
 					this.directives.add(token.source, (offset, message, warning) => {
@@ -12910,7 +12935,7 @@ async function hashRegularFile(absolute, max) {
 	if (info.size > max) return { problem: `larger than ${max} bytes` };
 	let handle;
 	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch {
 		return { problem: "not readable as a regular file" };
 	}
@@ -13660,7 +13685,7 @@ async function readPinned(name, max, what, options = {}) {
 	});
 	let handle;
 	try {
-		handle = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch (err) {
 		const code = err.code;
 		if (code === "ELOOP" || code === "EMLINK") throw new Refusal("link", `${what} is a symbolic link: name the file itself`);
@@ -16539,7 +16564,7 @@ var Reader = class {
 		return out;
 	}
 };
-function open$1(p, path, value, allowed, otherHint) {
+function open(p, path, value, allowed, otherHint) {
 	if (!isRecord(value)) {
 		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
 		return null;
@@ -16569,7 +16594,7 @@ function validateSpec(value, options) {
 	};
 }
 function check(p, value, origin) {
-	const root = open$1(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
+	const root = open(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
 	if (root === null) return null;
 	const format = root.raw("format");
 	if (format === void 0 || format === null) p.error("format", "required", `required (${quoted(SPEC_FORMAT)})`);
@@ -16613,7 +16638,7 @@ function check(p, value, origin) {
 	};
 	const participants = [];
 	(root.list("participants") ?? []).forEach((item, i) => {
-		const r = open$1(p, `participants[${i}]`, item, NAMED_FIELDS);
+		const r = open(p, `participants[${i}]`, item, NAMED_FIELDS);
 		const n = r === null ? null : named(r, "participant", null);
 		if (n !== null) participants.push(n);
 	});
@@ -16624,7 +16649,7 @@ function check(p, value, origin) {
 	const processItems = root.list("processes", { required: "at least one process" }) ?? [];
 	processItems.forEach((item, i) => {
 		const path = `processes[${i}]`;
-		const r = open$1(p, path, item, PROCESS_FIELDS);
+		const r = open(p, path, item, PROCESS_FIELDS);
 		if (r === null) return;
 		const s = placeSource(r, "process", null);
 		const name = r.string("name");
@@ -16636,7 +16661,7 @@ function check(p, value, origin) {
 		const owner = s ?? `#${i}`;
 		const lanes = [];
 		(r.list("lanes") ?? []).forEach((l, j) => {
-			const lr = open$1(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
+			const lr = open(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
 			const n = lr === null ? null : named(lr, "lane", owner);
 			if (n === null) return;
 			lanes.push(n);
@@ -16644,7 +16669,7 @@ function check(p, value, origin) {
 		});
 		const dataStores = [];
 		(r.list("dataStores") ?? []).forEach((d, j) => {
-			const dr = open$1(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
+			const dr = open(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
 			const n = dr === null ? null : named(dr, "dataStore", owner);
 			if (n !== null) dataStores.push(n);
 		});
@@ -16762,7 +16787,7 @@ function readSource(p, root, origin) {
 		p.error("source", "required", "required (externalPath: where the model lives in the tool)");
 		return null;
 	}
-	const r = open$1(p, "source", root.raw("source"), SOURCE_FIELDS);
+	const r = open(p, "source", root.raw("source"), SOURCE_FIELDS);
 	if (r === null) return null;
 	const handNote = "a spec you write has no tool id or link: a picture shows none";
 	let externalId = r.string("externalId", { idLike: true });
@@ -16806,7 +16831,7 @@ function readDerived(p, root, origin) {
 		p.error("derived", "converter-derived", "set by analyzr-convert --derived; a converter does not declare its derivation");
 		return null;
 	}
-	const r = open$1(p, "derived", root.raw("derived"), DERIVED_FIELDS);
+	const r = open(p, "derived", root.raw("derived"), DERIVED_FIELDS);
 	if (r === null) return null;
 	const kind = r.string("kind", { required: "reconstructed (from a picture or PDF)" });
 	let derivedKind = null;
@@ -16847,7 +16872,7 @@ function readNode(p, path, value, placeSource) {
 	}
 	const typeValue = Object.hasOwn(value, "type") ? value["type"] : void 0;
 	const type = typeof typeValue === "string" && NODE_TYPES.includes(typeValue) ? typeValue : null;
-	const r = open$1(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
+	const r = open(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
 		if (type === "call" && key === "name") return "a call is named after its target; put a differing label into documentation";
 		if (Object.hasOwn(FIELD_HINTS, key)) return void 0;
 		const elsewhere = NODE_TYPES.filter((t) => NODE_FIELDS[t].includes(key));
@@ -16939,7 +16964,7 @@ function readNode(p, path, value, placeSource) {
 	return node;
 }
 function readFlow(p, path, value, placeSource) {
-	const r = open$1(p, path, value, FLOW_FIELDS);
+	const r = open(p, path, value, FLOW_FIELDS);
 	if (r === null) return null;
 	const from = r.string("from", {
 		required: "the source of the element it leaves",
@@ -17084,7 +17109,7 @@ const SPEC_FILE = /\.spec\.(?:ya?ml|json)$/i;
 async function readBounded(absolute, file, max = MAX_SPEC_BYTES) {
 	let handle;
 	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch (err) {
 		const code = err.code;
 		if (code === "ELOOP" || code === "EMLINK") return {
