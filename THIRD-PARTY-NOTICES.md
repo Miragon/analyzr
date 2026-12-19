@@ -2564,7 +2564,7 @@ THIS SOFTWARE.
 
 ## MIT
 
-### `@asteasolutions/zod-to-openapi@9.1.0`
+### `@asteasolutions/zod-to-openapi@9.2.0`
 
 LICENSE:
 
@@ -3405,7 +3405,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `bpmn-moddle@10.3.1`, `ids@3.0.2`
+### `bpmn-moddle@10.4.0`, `ids@3.0.2`
 
 LICENSE:
 
@@ -3732,7 +3732,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### `commander@11.1.0`, `commander@14.0.3`, `commander@15.0.0`
+### `commander@11.1.0`, `commander@14.0.3`, `commander@15.1.0`
 
 LICENSE:
 
@@ -4016,7 +4016,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `diagram-js@15.30.1`, `moddle@8.2.1`, `moddle-xml@12.3.1`
+### `diagram-js@15.30.1`, `moddle@8.2.1`, `moddle-xml@13.0.0`
 
 LICENSE:
 
@@ -5498,7 +5498,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `rolldown@1.5.1`
+### `rolldown@1.5.0`
 
 LICENSE:
 
@@ -8920,7 +8920,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### `zeebe-bpmn-moddle@2.0.0`
+### `zeebe-bpmn-moddle@2.1.0`
 
 LICENSE:
 
@@ -8948,7 +8948,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### `zod@4.6.6`
+### `zod@4.6.7`
 
 LICENSE:
 
