@@ -2420,10 +2420,12 @@ plan's header and before the counts.
 
 `tools/integrate` (`@analyzr/integrate`, private) holds the sources (`src/`, the entries in
 `src/cli/`) and the tests. `pnpm --filter @analyzr/integrate generate` (`scripts/generate.ts`,
-`scripts/bundle.ts`) bundles each entry with rolldown 1.2.12 (`tools/integrate`'s own exact pin;
-Vite, 8.4.4 since 2026-12-19, brings its own rolldown, 1.5.1, for the web build), into one
-unminified ES module that imports Node built-ins only (a marketplace install has no
-`node_modules`), its region comments naming `src/…` or `<package>@<version>/<file>`, and writes
+`scripts/bundle.ts`) bundles each entry with rolldown 1.5.0 (`tools/integrate`'s own exact pin,
+since plugin 0.1.13; Vite 8.4.4 takes rolldown `~1.5.0`, so the workspace locks this one rolldown,
+which builds the web too), into one unminified ES module that imports Node built-ins only (a
+marketplace install has no `node_modules`; a package without an `exports` map resolves to its ES
+module build, `module`, before its CommonJS `main`, `resolve.mainFields` since 0.1.13), its region
+comments naming `src/…` or `<package>@<version>/<file>`, and writes
 the plugin's `THIRD-PARTY-NOTICES.md` from the modules each bundle contains (bpmn-moddle,
 camunda-bpmn-moddle, min-dash, moddle, moddle-xml, saxen, zeebe-bpmn-moddle, all MIT;
 `analyzr-read.mjs` holds none: only its sources and the zod-free `@analyzr/contracts/paths` and
@@ -2459,7 +2461,8 @@ the drift test's stale message names these folders. The notices list 13 packages
 the module graph, its code tree-shaken) and `@hey-api/openapi-ts`, whose template code the client's
 `src/generated/client/` and `core/` carry without a `node_modules` path showing it
 (`GENERATED_RUNTIMES` names the generator for every script that bundles `@analyzr/client`); and
-rolldown for its runtime helpers in those three. The checks: one chunk per entry, Node built-ins
+rolldown for its runtime helpers in those three (since 0.1.13 not in `analyzr.mjs`, which bundles
+zod-to-openapi's ES module build). The checks: one chunk per entry, Node built-ins
 only and pinned per bundle in `test/drift.test.ts`, no dynamic import but a chunk's reference to
 itself (`analyzr-convert`'s lazily imported modules), rolldown's `\0rolldown/runtime.js` region kept
 as it is, and `__require` (rolldown's one `createRequire(import.meta.url)` for `yaml`'s CommonJS
@@ -4444,8 +4447,8 @@ TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.75 suppo
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
 than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.4
-since 2026-12-19) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
-GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and the copy
+since 2026-12-19) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.7`
+with plugin 0.1.13, 4.6.6 before: 4.6.5 has GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and the copy
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
 schema-model 0.7 and renderer 0.11, [PR #25 fix(deps): npm minor and patch updates (Dependabot #15
 without bundled packages)](https://github.com/Miragon/analyzr/pull/25)), and the server's `hono`
@@ -4491,22 +4494,35 @@ and on 2026-12-19 from
 [#50 fix(deps): bump the npm-minor-patch group across 1 directory with 15 updates](https://github.com/Miragon/analyzr/pull/50)
 (owner decision 42 (8); after #51 Dependabot replaced it with
 [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52),
-the same versions without the two Hono packages), for the next plugin version, M6 S6 step 5's 0.1.13: zod 4.6.7
-(with the override), commander 15.1.0, bpmn-moddle 10.4.0, zeebe-bpmn-moddle 2.1.0 (#48: 2.0.1),
-`@asteasolutions/zod-to-openapi` 9.2.0 and rolldown 1.5.0 (#48: 1.4.0). zod-to-openapi 9.2.0
-takes `z.registry()` from zod instead of carrying its own copy, so `analyzr.mjs` then also bundles
-zod's CommonJS build, beside the ES module zod of the contracts, and runs it at load (669,527 to
-1,460,820 bytes). #48's versions are prepared on the branch `dominikhorn93/deps-bundled-0.1.13`
-(every gate green on 2026-12-18; rebase it for that step and move it to #50's): rolldown 1.3 and later mark a module with a line `// <module id>` instead of `//#region` …
-`//#endregion`, so `rewriteRegions` in `tools/integrate/scripts/bundle.ts` writes those lines as
-regions again (without it the bundles carry pnpm store paths and the drift test's region checks
-find nothing); bpmn-moddle 10.4.0 brings moddle-xml 13.0.0, whose reader differs from 12.3.1 only
-in keeping element ids in a map without prototype (`FOLLOWED_READER` in `packages/bpmn-facts`
-moves to 13.0.0, and by decision 41 (4) a test pins that an id such as `constructor` or `toString`
-is read as an element while `FACTS_VERSION` stays `1`), and whose writer escapes namespace URIs
-and reference ids (GHSA-7f6h-27xg-f2fh, fixed in 12.3.2 and 13.0.0). Only `tools/integrate`
-writes BPMN with moddle (`normalize-bpmn.mjs`, `analyzr-spec.mjs`); the server and the web only
-read, so until 0.1.13 the advisory concerns those two scripts. radix-ui is 1.8.4 since
+the same versions without the two Hono packages, the rest landing as
+[#53 fix(deps): npm minor and patch updates (Dependabot #50 and #52 without bundled packages)](https://github.com/Miragon/analyzr/pull/53)),
+for the next plugin version, M6 S6 step 5's 0.1.13. The branch `dominikhorn93/deps-bundled-0.1.13`
+(no PR; rebuilt on `main` after #53 on 2026-12-19, every gate green) carries them at #52's
+versions with plugin 0.1.13: zod 4.6.7 (with the override), commander 15.1.0, bpmn-moddle 10.4.0
+(with moddle-xml 13.0.0), zeebe-bpmn-moddle 2.1.0, `@asteasolutions/zod-to-openapi` 9.2.0 and
+rolldown 1.5.0. Beside the pins it changes four things. rolldown 1.3 and later mark a module with
+a line `// <module id>` instead of `//#region` … `//#endregion`, so `rewriteRegions` in
+`tools/integrate/scripts/bundle.ts` writes those lines as regions again (without it the bundles
+carry pnpm store paths and the drift test's region checks find nothing). rolldown 1.5 lists the
+built-ins its `__require` shim loads for yaml's CommonJS build (`process`, `buffer`) among a
+chunk's imports, so `build()` refuses only an import that is not a Node built-in (`isBuiltin`).
+zod-to-openapi has no `exports` map, and 9.2.0's CommonJS `main` requires zod and calls
+`z.registry()` at load; with rolldown's default for node (`main` before `module`) `analyzr.mjs`
+bundled zod's CommonJS build beside the contracts' ES module zod and ran it at load (1,461,508
+bytes instead of 669,527), so `bundle.ts` resolves `module` first (`resolve.mainFields`; every
+other bundled package has an `exports` map and comes out byte for byte the same), and
+`analyzr.mjs` carries one zod in 668,258 bytes, which a drift case pins. bpmn-moddle 10.4.0
+brings moddle-xml 13.0.0, whose reader differs from 12.3.1 only in keeping element ids in a map
+without prototype (`FOLLOWED_READER` in `packages/bpmn-facts` moves to 13.0.0; the test of
+decision 41 (4), that an id such as `constructor` or `toString` is read as an element while
+`FACTS_VERSION` stays `1`, is not written yet), and whose writer escapes namespace URIs and
+reference ids (GHSA-7f6h-27xg-f2fh, fixed in 12.3.2 and 13.0.0). Only `tools/integrate` writes
+BPMN with moddle (`normalize-bpmn.mjs`, `analyzr-spec.mjs`); the server and the web only read, so
+until 0.1.13 is on `main` the advisory concerns those two scripts. Vite 8.4.4 takes rolldown
+`~1.5.0`, so after `pnpm dedupe` the web builds with the same 1.5.0 (1.5.1 on `main` since #53;
+the same 43 files, 21 KB larger). What remains for step 5: the owner's live session with 0.1.12
+(HANDOFF §8), then F6 and F7 as it shows them, the rest of the step and the decision-41 (4) test,
+on top of this branch; 0.1.13 is not on `main`, so they join it and replace its `RELEASES` hash. radix-ui is 1.8.4 since
 2026-12-18: the Escape flake that kept it at 1.6.7 (with 1.8.1 on 2026-12-06 and 2026-12-07) came
 from the tests: the toast store outlived a test, react-toast 1.3 mounts a later test's stale
 toasts inside `startTransition`, after that test's dialog opened, and the topmost dismissable
