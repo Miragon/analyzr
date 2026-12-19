@@ -2421,7 +2421,7 @@ plan's header and before the counts.
 `tools/integrate` (`@analyzr/integrate`, private) holds the sources (`src/`, the entries in
 `src/cli/`) and the tests. `pnpm --filter @analyzr/integrate generate` (`scripts/generate.ts`,
 `scripts/bundle.ts`) bundles each entry with rolldown 1.2.12 (`tools/integrate`'s own exact pin;
-Vite, 8.4.2 since 2026-12-18, brings its own rolldown, 1.4.0, for the web build), into one
+Vite, 8.4.4 since 2026-12-19, brings its own rolldown, 1.5.1, for the web build), into one
 unminified ES module that imports Node built-ins only (a marketplace install has no
 `node_modules`), its region comments naming `src/…` or `<package>@<version>/<file>`, and writes
 the plugin's `THIRD-PARTY-NOTICES.md` from the modules each bundle contains (bpmn-moddle,
@@ -4443,8 +4443,8 @@ TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.75 suppo
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
-than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.2
-since 2026-12-18) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
+than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.4
+since 2026-12-19) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.6`: 4.6.5 has
 GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and the copy
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
 schema-model 0.7 and renderer 0.11, [PR #25 fix(deps): npm minor and patch updates (Dependabot #15
@@ -4455,22 +4455,27 @@ constrained parameter or a mid-path wildcard, which `test/unit/demo-mode.test.ts
 no `mount()`, `except()` or Lambda adapter, `serveStatic` always has an absolute root, and
 @hono/zod-openapi refuses a Content-Type with several media types with 415; since 2.1.13 a path
 with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json). Since 2026-12-07 the `overrides` also lift six transitive packages past
-the advisories `pnpm audit` reported: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, testcontainers, shadcn's CLI,
-@hey-api/openapi-ts), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
+the advisories `pnpm audit` reported: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
+@hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
 10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI) and
 `'seroval@1': 1.6.12` (@tanstack/router-core's SSR serializer, not in the web bundle). Each is the newest patch, at
 least three days old, of the first release line with the fix, keyed by major so a parent's next
 major is not held back; the advisories and the parents' ranges are in the comments of
 `pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own.
-`pnpm audit` still reports five moderate advisories, all in test or build tooling, whose fix
-needs a major the parent does not accept: esbuild 0.18.20 (GHSA-67mh-4wv8-2f99, esbuild's dev
-server; `@esbuild-kit/core-utils` takes `~0.18.20`, and drizzle-kit 0.31.11 declares
-`@esbuild-kit/esm-loader` but its code never loads it), and minimatch 9.0.9 and glob 10.5.0
-(GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g; fixed
-only in minimatch 11 and glob 13/14, while testcontainers' `archiver-utils` 5.0.2, the latest,
-takes glob `^10.0.0` and glob 10 takes minimatch `^9.0.4`). Some updates wait for a plugin version: `plugins/analyzr-integrate`
-bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts), and
-`tools/integrate`'s rolldown writes the bundles, so a bump of any of them changes plugin bytes and
+`pnpm audit` still reports a moderate advisory in build tooling whose fix needs a major the
+parent does not accept: esbuild 0.18.20 (GHSA-67mh-4wv8-2f99, esbuild's dev server;
+`@esbuild-kit/core-utils` takes `~0.18.20`, and drizzle-kit 0.31.11 declares
+`@esbuild-kit/esm-loader` but its code never loads it). minimatch 9.0.9 and glob 10.5.0 and
+their four advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4,
+GHSA-c6wh-w8c3-cv3g) are gone since 2026-12-19: testcontainers 12.2.3 no longer depends on
+archiver. Since 2026-12-15 it also reports semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing,
+moderate, fixed in 6.3.2 and 7.8.6) for semver 6.3.1 (`@babel/core` and its helpers, which take
+`^6.3.1`: eslint-plugin-react-hooks, shadcn's CLI) and 7.8.4 (`@hey-api/shared` pins it
+exactly); nothing lifts those yet. Some updates wait for a plugin version: `plugins/analyzr-integrate`
+bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts),
+the contracts' `@asteasolutions/zod-to-openapi` is in `analyzr.mjs`'s module graph (its code
+tree-shaken, its version in the plugin's notices), and `tools/integrate`'s rolldown writes the
+bundles, so a bump of any of them changes plugin bytes and
 lands only with the next plugin version, never in a dependency update on its own: after one, both
 generate commands (`pnpm --filter @analyzr/integrate generate`, `pnpm --filter @analyzr/procedures
 generate`) must leave `plugins/` byte-identical. Held back on 2026-12-07 from Dependabot's
@@ -4478,11 +4483,18 @@ generate`) must leave `plugins/` byte-identical. Held back on 2026-12-07 from De
 and again on 2026-12-18 from
 [#48 fix(deps): bump the npm-minor-patch group across 1 directory with 20 updates](https://github.com/Miragon/analyzr/pull/48)
 (owner decision 41 (3), the rest landing as
-[#49 fix(deps): npm minor and patch updates (Dependabot #48 without bundled packages)](https://github.com/Miragon/analyzr/pull/49)),
-for the next plugin version, M6 S6 step 5's 0.1.13: zod 4.6.7 (with the override), commander
-15.1.0, bpmn-moddle 10.4.0, zeebe-bpmn-moddle 2.0.1 and rolldown 1.4.0. They are prepared on the
-branch `dominikhorn93/deps-bundled-0.1.13` (every gate green on 2026-12-18; rebase it for that
-step): rolldown 1.3 and later mark a module with a line `// <module id>` instead of `//#region` …
+[#49 fix(deps): npm minor and patch updates (Dependabot #48 without bundled packages)](https://github.com/Miragon/analyzr/pull/49))
+and on 2026-12-19 from
+[#50 fix(deps): bump the npm-minor-patch group across 1 directory with 15 updates](https://github.com/Miragon/analyzr/pull/50)
+(owner decision 42; after #51 Dependabot replaced it with
+[#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52),
+the same versions without the two Hono packages), for the next plugin version, M6 S6 step 5's 0.1.13: zod 4.6.7
+(with the override), commander 15.1.0, bpmn-moddle 10.4.0, zeebe-bpmn-moddle 2.1.0 (#48: 2.0.1),
+`@asteasolutions/zod-to-openapi` 9.2.0 and rolldown 1.5.0 (#48: 1.4.0). zod-to-openapi 9.2.0
+takes `z.registry()` from zod instead of carrying its own copy, so `analyzr.mjs` then also bundles
+zod's CommonJS build, beside the ES module zod of the contracts, and runs it at load (669,527 to
+1,460,820 bytes). #48's versions are prepared on the branch `dominikhorn93/deps-bundled-0.1.13`
+(every gate green on 2026-12-18; rebase it for that step and move it to #50's): rolldown 1.3 and later mark a module with a line `// <module id>` instead of `//#region` …
 `//#endregion`, so `rewriteRegions` in `tools/integrate/scripts/bundle.ts` writes those lines as
 regions again (without it the bundles carry pnpm store paths and the drift test's region checks
 find nothing); bpmn-moddle 10.4.0 brings moddle-xml 13.0.0, whose reader differs from 12.3.1 only
