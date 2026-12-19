@@ -30,7 +30,7 @@ allowBuilds:
 # pulls in alike; the value chain packages take it as a peer. These four
 # overrides move with the workspace's pins of the same packages.
 overrides:
-  vite: 8.4.2
+  vite: 8.4.4
   hono: 4.13.27
   '@hono/node-server': 2.1.13
   'zod@4': 4.6.6
@@ -41,9 +41,9 @@ overrides:
   # resolve a fixed version on their own.
   # cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
   # GHSA-w3gc-668g-rf8f: command and argument injection on Windows): eslint,
-  # the MCP client, execa (shadcn) and foreground-child (testcontainers) take
-  # ^7; @hey-api/shared pins 7.0.6 exactly, and 7.1 only changes how commands
-  # are quoted and run through cmd.exe.
+  # the MCP client and execa (shadcn) take ^7 (testcontainers, through
+  # foreground-child, until 12.2.3); @hey-api/shared pins 7.0.6 exactly, and
+  # 7.1 only changes how commands are quoted and run through cmd.exe.
   'cross-spawn@7': 7.1.2
   # js-yaml 4.2.0 (GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj,
   # GHSA-2883-xcg3-v3hh: quadratic CPU through merge keys and !!omap):
