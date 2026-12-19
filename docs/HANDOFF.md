@@ -85,11 +85,11 @@ and code are in English.
   [#50 fix(deps): bump the npm-minor-patch group across 1 directory with 15 updates](https://github.com/Miragon/analyzr/pull/50)
   as #48 was. Dependabot replaced #50 the same day with
   [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52)
-  at the same versions without hono; its seven updates the integrate plugin does not bundle are
-  proposed as
+  at the same versions without hono; its seven updates the integrate plugin does not bundle came
+  as
   [#53 fix(deps): npm minor and patch updates (Dependabot #50 and #52 without bundled packages)](https://github.com/Miragon/analyzr/pull/53)
-  (the plugin stays byte-identical at 0.1.12), and the six it bundles wait for 0.1.13
-  (DEVELOPMENT.md "Dependencies").
+  (`6566d17`, the owner's „Ja, wenn CI grün“; the plugin stays byte-identical at 0.1.12), and the
+  six it bundles wait for 0.1.13 (DEVELOPMENT.md "Dependencies").
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -137,8 +137,8 @@ and code are in English.
 - **Next:** the process network map (§7 "Process network map, M5"; decision 42): S0's pull request
   with the owner's OK and, once it is merged, its comment on issue #2, also with the owner's OK (the
   comment links the concept on `main`, as GitHub deletes the branch at the merge); then S1, then S2.
-  #53 with the owner's merge OK, then the bundled packages lifted to #52's versions on the branch
-  `dominikhorn93/deps-bundled-0.1.13` (decision 42 (8)). The owner's live session with the integrate
+  The bundled packages lifted to #52's versions on the branch `dominikhorn93/deps-bundled-0.1.13`
+  (decision 42 (8)). The owner's live session with the integrate
   plugin on `main` at 0.1.12 (§8), and after it the rest of M6 S6 step 5 with F6 and F7 as the
   session shows them and the six bundled packages held back from #48 and #52, at #52's versions, as
   the next free integrate plugin version, 0.1.13 (decisions 41 (2), (3) and 42 (8)); the remaining
@@ -1887,13 +1887,14 @@ and code are in English.
     taken its two hono updates, and opened
     [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52)
     with the other 13, at the same versions, so the split applies to #52: its seven updates the
-    plugin does not bundle are proposed as
+    plugin does not bundle came as
     [#53 fix(deps): npm minor and patch updates (Dependabot #50 and #52 without bundled packages)](https://github.com/Miragon/analyzr/pull/53).
     The check for that pull request found a sixth package of #50 and #52 that changes the plugin's
     bytes, which #48 did not carry: @asteasolutions/zod-to-openapi 9.1.0 → 9.2.0, in `analyzr.mjs`'s
     module graph through `packages/contracts` (the plugin's `THIRD-PARTY-NOTICES.md` names it, and
     9.2.0 would bundle zod's CommonJS build as well); by DEVELOPMENT.md "Dependencies" it waits
-    with the five. The owner confirms both with #53's merge OK.
+    with the five. The owner confirmed both with #53's merge OK („Ja, wenn CI grün“); it was
+    squash-merged on 2026-12-19 as `6566d17`, signed, its tree equal to the pull request's head.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
