@@ -83,12 +83,13 @@ and code are in English.
   process network map's concept `docs/M5-PROCESS-MAP.md` (§7 "Process network map, M5"), whose S0
   is on the branch `dominikhorn93/m5-concept`, and decided to split Dependabot's
   [#50 fix(deps): bump the npm-minor-patch group across 1 directory with 15 updates](https://github.com/Miragon/analyzr/pull/50)
-  as #48 was. Not done yet: Dependabot closed #50 the same day and replaced it with
-  [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52),
-  no pull request carries its updates the plugin does not bundle, and the branch
-  `dominikhorn93/deps-bundled-0.1.13` is not lifted; whether the split carries over to #52, and
-  whether a sixth bundled package waits with the five, is for the owner to confirm (§8
-  "Dependencies: Dependabot #52").
+  as #48 was. Dependabot replaced #50 the same day with
+  [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52)
+  at the same versions without hono; its seven updates the integrate plugin does not bundle are
+  proposed as
+  [#53 fix(deps): npm minor and patch updates (Dependabot #50 and #52 without bundled packages)](https://github.com/Miragon/analyzr/pull/53)
+  (the plugin stays byte-identical at 0.1.12), and the six it bundles wait for 0.1.13
+  (DEVELOPMENT.md "Dependencies").
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -133,26 +134,23 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S0's pull
-  request with the owner's OK and, once it is merged, its comment on issue #2, also with the
-  owner's OK (the comment links the concept on `main`, as GitHub deletes the branch at the merge);
-  then S1, then S2. Dependabot's #52, once the owner confirms that decision 42 (8)'s split carries
-  over to it (§8 "Dependencies: Dependabot #52"): its updates the plugin does not bundle as a pull
-  request of their own, as #49 took #48's, and the bundled ones lifted on the branch
-  `dominikhorn93/deps-bundled-0.1.13`. The owner's live session with the integrate plugin on
-  `main` at 0.1.12 (§8), and after it the rest of M6 S6 step 5 with F6 and F7 as the session shows
-  them and the five bundled packages held back from #48, at #52's (#50's) versions, with
-  @asteasolutions/zod-to-openapi 9.2.0 if the owner confirms it (§8), as the next free integrate
-  plugin version, 0.1.13 (decisions 41 (2), (3) and 42 (8)); the remaining owner actions of
-  decision 23 (§7 "Migration owner actions": the MCP clients; the rules on `main` are set,
-  decision 32), then the **owner's live runs** of `analyzr-relations@0.2.1` (its live gate is
-  open: no LLM call was possible) and `analyzr-placements@0.1.0`, only in analyzr
+- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S0's pull request
+  with the owner's OK and, once it is merged, its comment on issue #2, also with the owner's OK (the
+  comment links the concept on `main`, as GitHub deletes the branch at the merge); then S1, then S2.
+  #53 with the owner's merge OK, then the bundled packages lifted to #52's versions on the branch
+  `dominikhorn93/deps-bundled-0.1.13` (decision 42 (8)). The owner's live session with the integrate
+  plugin on `main` at 0.1.12 (§8), and after it the rest of M6 S6 step 5 with F6 and F7 as the
+  session shows them and the six bundled packages held back from #48 and #52, at #52's versions, as
+  the next free integrate plugin version, 0.1.13 (decisions 41 (2), (3) and 42 (8)); the remaining
+  owner actions of decision 23 (§7 "Migration owner actions": the MCP clients; the rules on `main`
+  are set, decision 32), then the **owner's live runs** of `analyzr-relations@0.2.1` (its live gate
+  is open: no LLM call was possible) and `analyzr-placements@0.1.0`, only in analyzr
   (`docs/M3-LIVE-RUNS.md`, steps 1–6 and 6a: 3 runs per landscape and model incl. the holdout), a
-  chain drafted in Claude Desktop and rated, the holdout import check. After the live runs the
-  owner chooses auto-accept thresholds from the what-if (§7 "Auto-accept rules"). The process
-  network map (M5, owner decision 22) is resumed (decision 41 (1)) and runs next to M6 (decision
-  24), its slices merging before M6 is done (decision 42 (4)); OKF (the R1 export and **S6**) is
-  deferred (decision 22).
+  chain drafted in Claude Desktop and rated, the holdout import check. After the live runs the owner
+  chooses auto-accept thresholds from the what-if (§7 "Auto-accept rules"). The process network map
+  (M5, owner decision 22) is resumed (decision 41 (1)) and runs next to M6 (decision 24), its slices
+  merging before M6 is done (decision 42 (4)); OKF (the R1 export and **S6**) is deferred (decision
+  22).
 - **In progress (2026-10-15):** **M6 "Landscape integration and gap analysis"**
   (`docs/M6-INTEGRATION-AND-GAPS.md`, branch `feat/integration-and-gaps`): the owner's wish for
   tools around analyzr that integrate customer landscapes from ARIS, Signavio, Visio & co
@@ -1888,12 +1886,14 @@ and code are in English.
     #50 was to stay open and uncommented. Dependabot closed it itself on 2026-12-19, once #51 had
     taken its two hono updates, and opened
     [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52)
-    with the other 13, at the same versions. Neither the split nor the lift is done yet. A later
-    check on 2026-12-19 found a sixth package of #50 and #52 that changes the plugin's bytes,
-    which #48 did not carry: @asteasolutions/zod-to-openapi 9.1.0 → 9.2.0, which `analyzr.mjs`
-    bundles through `packages/contracts` (the plugin's `THIRD-PARTY-NOTICES.md` lists it); under
-    the split's own rule it waits with the five. Whether the split carries over to #52, and the
-    sixth package with it, is for the owner to confirm (§8 "Dependencies: Dependabot #52").
+    with the other 13, at the same versions, so the split applies to #52: its seven updates the
+    plugin does not bundle are proposed as
+    [#53 fix(deps): npm minor and patch updates (Dependabot #50 and #52 without bundled packages)](https://github.com/Miragon/analyzr/pull/53).
+    The check for that pull request found a sixth package of #50 and #52 that changes the plugin's
+    bytes, which #48 did not carry: @asteasolutions/zod-to-openapi 9.1.0 → 9.2.0, in `analyzr.mjs`'s
+    module graph through `packages/contracts` (the plugin's `THIRD-PARTY-NOTICES.md` names it, and
+    9.2.0 would bundle zod's CommonJS build as well); by DEVELOPMENT.md "Dependencies" it waits
+    with the five. The owner confirms both with #53's merge OK.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -4322,7 +4322,6 @@ Git/bpmiq.yml import, MCP App widget.
 | M6: the identity rows on `analyzr-local`, optional | Step 5 backfilled 0 identity rows on `analyzr-local`: none of its 63 revisions was imported with a manifest, so it has no identity yet. If you like, check one case once there, a bundle imported over models first uploaded without it: drop the golden bundle folder (`tools/integrate/test/fixtures/signavio/bundle`) into „Hochladen“ of `signavio-beispiel`; if its models came from the same bytes without the bundle, the „Vorschau“ says „Danach: Ort im Quellsystem für 6 Modelle aktualisiert“ with „Importieren“, and afterwards „Herkunft“ and `analyzr models external-ids -p signavio-beispiel` show the tool folders (the files also get „Unverändert: …“ hints, and which ones depends on that stack's data: if those revisions were stored before the trust rule and you did not review them as derived, all six say „… ob es die Aufrufe des Modells annimmt oder nur vorschlägt …“ and the three declared `export` also „… die bisherige Angabe, wie die Datei entstanden ist …“; otherwise all six say the latter). You may skip it: a server test covers this case, the CLI e2e and Playwright a moved re-export on scratch stacks. Nothing touches `analyzr`, `analyzr-demo` or `analyzr-eval-engines`. | M6 §8 "S2b follow-up step 5 as delivered", §4 "Taken during the M6 S2b follow-up step 5" (a), (b) |
 | M6: calls from ad-hoc converters, later | No spec yields a `calledElement` in S3c, whatever its derivation: a call is rendered as a collapsed subprocess named after its target, with the loss `link-unresolved`, which the consultant links with „Verknüpfen mit …“ (M6 §3.9). M6 §3.9 meant to revisit this with S2c, which is delivered, so a rendered call would now be a 90 % proposal anyway. Should calls from ad-hoc converters whose target is a model of the same export, resolved by that model's tool id and never by a name, later be written as real calls: only as proposals (tier `key`, 0.9) that you accept in bulk? Recommendation: yes, as a later step once a sandbox AML or Visio export (M6 §10.4) shows how process interfaces and off-page links look; the renderer, not the converter's free text, resolves the target. Decision 30 left it open. | Decision 30 (Q2 of the S3c plan), M6 §3.9 and §10.12 |
 | M6: an agent token's re-upload of a reconstructed model | The decision-30 (2) safeguard reads only the declaration of a model's uploaded revision. A principal with an agent token and `analyzr:write` that uploads changed bytes of a reconstructed or as-told model without a manifest (PUT or import) stores a revision that declares nothing, so from then on your agent rules (say „Nachricht ab 0,9“, a placement rule) may accept that agent's message, signal, trigger and placement proposals on the model again, and your rules may accept calls into it again (an agent's call proposal, or a derived caller's call under a rule for derived calls); only its own calls stay blocked, by `agent-upload` (decision 28 (1), `call` relations only). It is no regression (before the step nothing blocked them) and is pinned in a unit test, so a change is deliberate. A person's re-export with changed bytes and no declaration lifts the safeguard on purpose (a person exported or edited the file). Close the gap for agent tokens? (a) An agent token's upload without a declaration keeps the `derived` kind of the model's previous uploaded revision; (b) `agent-upload` blocks your rules (agent rules and rules for derived calls) on every relation and placement with an end in a model whose uploaded revision an agent token uploaded, not only on its calls (an extension of decision 28 (1), which then also covers models an agent token uploaded from the start); (c) keep it as built. Until you decide: (c). | M6 §8 "Decision-30 (2) safeguard as delivered", §10.13; §4 "Taken during the decision-30 (2) safeguard step" (o) |
-| Dependencies: Dependabot #52 | On 2026-12-19 you answered „Aufteilen wie #48“ for Dependabot's #50 (§4 decision 42 (8)). Dependabot closed #50 the same day, once #51 had taken its two hono updates, and opened [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52) with the other 13 at the same versions; nothing of the split is done yet. (1) Does the split carry over to #52: its updates the plugin does not bundle (eslint, prettier, @testcontainers/postgresql, lucide-react, @playwright/test, @types/react, vite) as a pull request of their own, and the bundled ones lifted on the branch `dominikhorn93/deps-bundled-0.1.13` for 0.1.13 (zeebe-bpmn-moddle to 2.1.0, rolldown to 1.5.0), #52 itself left open and uncommented as #50 was to stay? (2) #50 and #52 carry a sixth package that changes the plugin's bytes, which #48 did not: @asteasolutions/zod-to-openapi 9.1.0 → 9.2.0, bundled into `analyzr.mjs` through `packages/contracts` (the plugin's `THIRD-PARTY-NOTICES.md` lists it, and a drift test compares that file), so a pull request of the other updates that took it would no longer leave the plugin byte-identical at 0.1.12. Should it wait with the five for 0.1.13? Recommendation: yes to both. Until you decide, nothing of #52 is done. | §4 decision 42 (8); DEVELOPMENT.md "Dependencies" |
 
 ## 9. Working agreements and pitfalls
 
