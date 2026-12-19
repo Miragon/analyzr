@@ -4475,11 +4475,12 @@ archiver. semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing, moderate, fixed 
 `^6.3.1`) and 7.8.4 (`@hey-api/shared` pins it exactly), is gone since 2026-12-19 (owner decision
 2026-12-19): the overrides `'semver@6': 6.3.2` and `'semver@7': 7.8.6` above, both published
 2026-11-02 and the only fixed release of their line. 6.3.2 is inside `^6.3.1`, so for 6.3.1 a
-lockfile refresh would have done as well; the override keeps it from coming back. Neither copy
-reached a runtime image, the web bundle or a plugin: the images' production install resolves
-semver only for eval-tools' bpmnlint-plugin-camunda-compat, at 7.8.6 already, the web app's
-`shadcn` dependency is its CLI, of which the bundle takes only `shadcn/tailwind.css`, and
-`plugins/` contains no semver. Some updates wait for a plugin version: `plugins/analyzr-integrate`
+lockfile refresh would have done as well; the override keeps it from coming back. Neither
+vulnerable copy (6.3.1, 7.8.4) reached a runtime image, the web bundle or a plugin: the images'
+production install resolves semver only for eval-tools' bpmnlint-plugin-camunda-compat, at 7.8.6
+already, the web app's `shadcn` dependency is its CLI, of which the bundle takes only
+`shadcn/tailwind.css`, and `plugins/` contains no semver. Some updates wait for a plugin
+version: `plugins/analyzr-integrate`
 bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts),
 the contracts' `@asteasolutions/zod-to-openapi` is in `analyzr.mjs`'s module graph (its code
 tree-shaken, its version in the plugin's notices), and `tools/integrate`'s rolldown writes the
