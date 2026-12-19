@@ -4449,7 +4449,12 @@ GHSA-mrhx-c7xc-m3w5, so every zod 4 is the patched one, the workspace's pins and
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
 schema-model 0.7 and renderer 0.11, [PR #25 fix(deps): npm minor and patch updates (Dependabot #15
 without bundled packages)](https://github.com/Miragon/analyzr/pull/25)), and the server's `hono`
-and `@hono/node-server`. Since 2026-12-07 the `overrides` also lift six transitive packages past
+and `@hono/node-server` (4.13.27 and 2.1.13 since 2026-12-19, for ten advisories of 2026-12-12 to
+2026-12-15 that analyzr does not reach: the app runs on hono's TrieRouter, but no route has a
+constrained parameter or a mid-path wildcard, which `test/unit/demo-mode.test.ts` pins, there is
+no `mount()`, `except()` or Lambda adapter, `serveStatic` always has an absolute root, and
+@hono/zod-openapi refuses a Content-Type with several media types with 415; since 2.1.13 a path
+with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json). Since 2026-12-07 the `overrides` also lift six transitive packages past
 the advisories `pnpm audit` reported: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, testcontainers, shadcn's CLI,
 @hey-api/openapi-ts), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
 10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI) and
