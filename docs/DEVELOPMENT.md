@@ -4767,7 +4767,9 @@ revision if declared, else the newest declared one), so every reader answers as 
 undeclared, amended, deleted and revived models, and a scratch `drizzle-kit generate` reports no
 schema changes. Owner decision 35 widens the check `finding_kind_check` by `name-fan-out`
 (`0023_finding_name_fan_out.sql`, generated; findings are replaced by every recompute, so no row
-changes).
+changes). Owner decision 36 widens it by `claim-bound` (`0024_finding_claim_bound.sql`,
+generated; the finding is computed on read from the head's candidate pass and never stored, so no
+row changes).
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
 does not model.

@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; no slice has started; the open questions are in §13 · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 in progress on this branch; Q7 and Q8 are asked at S5 and S6 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -11,10 +11,11 @@ stored head state: no BPMN parse, no candidate pass, no LLM.
 
 Order: decision 22 made the map the next milestone and deferred OKF („okf brauchen wir erstmal
 nicht“), then paused it; decision 24 (6) put M6 first; decision 41 (1) resumed it with a prototype
-outside the repository (HANDOFF §7 "Process network map, M5"). This document supersedes CONCEPT
-§10's R1 entries "landscape map with saved views", `impact_of` and `trace_landscape_path` (the rest
-of R1, server mode among it, stays R1); decision 22 already superseded decision 15's "the process
-network map follows later (R1)", which §12 notes in HANDOFF §4.
+outside the repository (HANDOFF §7 "Process network map, M5"); decision 42 answered Q1 to Q6, and
+its (4) lets M5's slices merge while M6 is in progress (§9 "Merge plan"). This document supersedes
+CONCEPT §10's R1 entries "landscape map with saved views", `impact_of` and `trace_landscape_path`
+(the rest of R1, server mode among it, stays R1); decision 22 already superseded decision 15's "the
+process network map follows later (R1)", which §12 notes in HANDOFF §4.
 
 Naming: „Prozessnetz“ in the UI; `network` in code, routes, operation ids, CSS classes, guards and
 test names. Never „Prozesslandkarte“: decision 14 gives that word to the value chain, which M4
@@ -65,7 +66,7 @@ dropped with a reason. analyzr shares no code with it.
 | Filters by edge kind, label, unconnected processes | available: „Art“, „Status“, „Prozesse ohne Verbindung zeigen“; the label filter is replaced by search over message and signal names | message and signal names are the edges' labels; the search finds them and also selects the edge |
 | Legend, tooltips, detail sidebar, navigation buttons | available | the legend in the panel; the sidebar is `CanvasPanel`; „Im Modell öffnen“, „Prüfen“ |
 | Removing links on the canvas | replaced by „Prüfen“ in the review screen | agents propose, humans decide in the review; the map edits nothing |
-| Camunda Operate runtime overlay | dropped for M5 (§10), unless Q6 (c) | runtime data is deferred (CONCEPT §11); analyzr reaches no system outside itself; the demo has no engines (decision 20) |
+| Camunda Operate runtime overlay | dropped for M5 (§10; Q6, decision 42 (6)) | runtime data is deferred (CONCEPT §11); analyzr reaches no system outside itself; the demo has no engines (decision 20) |
 
 ### 1.4 Principles
 
@@ -229,8 +230,7 @@ Use case `getProcessNetwork`:
      (`apps/server/src/domain/relation-state.ts`);
    - past either bound: both totals from a count, and nothing else is read;
    - else `headTopology` (§2.3) for those relations, with the labels of their ends, and the stored
-     findings;
-   - on Q5 (c) only, the live placements of the chain `main`, for `graphKey` (§2.8).
+     findings.
 3. The pure `projectNetwork` runs after the snapshot has ended: like the candidate passes and the
    parses of decisions 36 and 39, CPU work holds no transaction. It keeps the labels of the listed
    edge members only, so the snapshot is the only read and `seq`, ETag and labels agree.
@@ -298,12 +298,8 @@ Bounds (proposed; S3 measures them):
     relation of an edge rejected. A decision that keeps an edge live, a task's `analysis.*` events
     (claimed, released, done), an answer to an open question that writes no relation or a named
     view's write moves `seq` but not `graphKey`, so nothing is laid out again.
-  - On Q5 (a) and (b) placements stay out of `graphKey`, and a placement moves only `seq`. On (b)
-    the web keys the layout ordered by step by `graphKey` plus a sha-256 of the step assignment it
-    loaded from `GET …/value-chains/main`, so the plain layout is not computed again. On (c) S3
-    reads the live placements of the chain `main` in the snapshot (§2.7), adds them to `graphKey`
-    and bumps `NETWORK_LAYOUT_VERSION`; an agent's placement run then moves `graphKey` and lays the
-    map out again.
+  - Placements stay out of `graphKey`, since the map has no groups by step (Q5, decision 42 (5)):
+    a placement moves only `seq`.
 
 ### 2.9 Where the code lives
 
@@ -534,11 +530,11 @@ All three:
 
 The OpenAPI change is additive only; the 80 operation ids become 83. S3 checks it by hand with
 `oasdiff breaking` between `main`'s `packages/client/openapi.json` and the branch's: no CI step,
-script or test runs oasdiff today, although CONCEPT §5 names it (§12).
+script or test runs oasdiff today, which CONCEPT §5 says since S0 (§12).
 
 ### 3.6 MCP
 
-S7, after the owner's live runs (Q4):
+S7, after the owner's live runs (Q4, decision 42 (4)):
 
 - `impact_of {projectId, process, direction?, depth?, include?}` and
   `trace_landscape_path {projectId, from, to, maxHops?, include?}`.
@@ -580,7 +576,8 @@ exists.
 
 ### 4.2 Entry points and the way back
 
-The four tabs stay (decision 26, pinned in `apps/web/test/demo-mode.test.tsx`); Q2 asks.
+The four tabs stay (decision 26, pinned in `apps/web/test/demo-mode.test.tsx`); the map is
+reached from „Übersicht“ and from context (Q2, decision 42 (2)).
 
 - „Übersicht“:
   - the search becomes „Modell oder Prozess suchen …“; it also matches process and pool names
@@ -611,8 +608,7 @@ The four tabs stay (decision 26, pinned in `apps/web/test/demo-mode.test.tsx`); 
 - `CanvasHeader` (crumb „Übersicht“, title, at most three chips, „Mehr“; UX-SIMPLIFICATION.md
   §3.13 item 2):
   - chips „Status“, „Art“ and „Netz | Liste“;
-  - „Mehr“: „Link kopieren“, „Prozesse ohne Verbindung zeigen“; later „Nach Schritt ordnen“ (Q5
-    (b)) and „Ansichten“ (Q8 (b)).
+  - „Mehr“: „Link kopieren“, „Prozesse ohne Verbindung zeigen“; later „Ansichten“ (Q8 (b)).
 - `CanvasPanel` (`apps/web/src/components/canvas-panel.tsx`): the 440 px aside (`size="wide"`)
   from 1024 px, the bottom sheet below.
   - **Overview:**
@@ -691,8 +687,8 @@ selection.
 - Hits get an outline, and the counter reads „3 Treffer“; Enter selects the first hit by name in
   German order. Without a hit: „Kein Prozess passt“ with „Alle zeigen“.
 - „Status“: Angenommen, Vorgeschlagen, Vorgemerkt, Abgelehnt (`RELATION_STATUSES`). Abgelehnt
-  applies only in „Liste“. The default follows Q1. „Im Modell“ edges have no status: they follow
-  „Art“ only and always count as „gilt“.
+  applies only in „Liste“. By default every status but Abgelehnt is on (Q1, decision 42 (1)). „Im
+  Modell“ edges have no status: they follow „Art“ only and always count as „gilt“.
 - „Art“: Aufruf, Nachricht, Signal, Auslöser, Manuell (`RELATION_TYPES`) and „Im Modell“; only
   types present in the data are offered.
 - „Schritt“ (S6): a `PickerList` in the panel's overview, „Alle Schritte“ by default.
@@ -786,8 +782,8 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
 
 - **elkjs.** An exact pin; recommended 0.12.2, which carries npm's `latest` tag (published
   2026-11-25; 0.13.0 of 2026-10-28 does not carry it). The prototype used 0.9.3.
-  - Added only after Q3: to `eval/tools` in S2 and to `apps/web` in S4, each time followed by
-    `pnpm notices`. eval-tools' dependencies are production dependencies, which the notices
+  - Added to `eval/tools` in S2 and to `apps/web` in S4 (Q3, decision 42 (3)), each time followed
+    by `pnpm notices`. eval-tools' dependencies are production dependencies, which the notices
     cover (`pnpm licenses list --prod`, `tools/notices/src/notices.ts`; `bpmnlint` is listed there
     only through eval-tools), so the entry lands in S2.
   - Its licence „EPL-2.0 OR GPL-3.0-or-later“ is the first of either in `THIRD-PARTY-NOTICES.md`,
@@ -812,8 +808,8 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
     each slice may add at most 3 KB (UX-SIMPLIFICATION.md §3.13 item 8). The guard's comment still
     says 228.1 KB; S4 corrects it.
   - No network module, no elk-api and no `network-layout` in the entry's static closure.
-  - Map-only code: a budget `NETWORK_BUDGET` of its own, proposed 30 KB gzip (an owner decision,
-    Q3), counted from the page's and the canvas' dynamic imports. diagram-js stays in the shared
+  - Map-only code: a budget `NETWORK_BUDGET` of its own, 30 KB gzip (Q3, decision 42 (3)),
+    counted from the page's and the canvas' dynamic imports. diagram-js stays in the shared
     chunk (76.1 KB gzip today), which the chain's budget leaves out (the shared diagram-js and
     diagram-js-direct-editing closure, `bundle.test.ts` "keeps the chain-only code within 40 KB");
     the chain-only code is 24.3 of its 40 KB.
@@ -864,13 +860,9 @@ S2; a new root script `eval:network` (`pnpm --filter @analyzr/eval-tools network
 - Synthetic large landscapes, to set the overview cap and pin the layout time. The cap bounds
   processes and edges, and S2 derives it from G1 and G5; on §11 "Scaling" G5 fails near 100
   processes, so it lands well below that. Above it, the focus view and the list need no ELK.
-- Q5 (b)'s partition experiment (S6) orders by step:
-  - on `nordwind-handel` by the event-253 fixture's 34 steps and 29 placements (§6.2);
-  - on the holdout only by the rule tier's key placements, `derivePlacementRules` over the
-    chain's `value-chain.vc.json` as eval:placements' `rulePlacements` derives them
-    (`eval/tools/src/placements-score.ts`). A new loader reads them that never calls
-    `loadPlacementRun` (`eval/tools/src/placements-load.ts`) or `loadLandscape` and never reads
-    `expected-placements.yaml`; an allow-list test proves it.
+
+No layout by value chain step is tried: the map has no groups and no order by step (Q5, decision
+42 (5)), so eval:network reads no placements.
 
 **The product's own code:** `projectNetwork` plus `@analyzr/contracts/network-layout`:
 
@@ -940,7 +932,7 @@ Reported per landscape, the holdout through its view:
   - Stored as `packages/relations/test/fixtures/nordwind-demo-253.json`, reduced (no rationales,
     no questions), built once from the prototype's data with a committed script.
   - It also holds the chain `main`'s 34 steps (id, parent, rank) and its 29 placements (process,
-    step and status), for „Schritt“ and Q5 (b)'s partition experiment (§6.1).
+    step and status), for „Schritt“ (S6).
   - It imports nothing from eval-tools: eval-tools depends on `@analyzr/relations`, so the reverse
     would be a cycle.
 - **`impactOf`:** every type in both directions; the reply rule's pins (§3.2); the orientation by
@@ -1071,8 +1063,8 @@ and from S2 on `pnpm eval:network`. Issue #2's gate list lacks `eval:placements`
    it does not change the plugin's bytes.
 3. The integrate plugin's `analyzr.mjs` bundles `apps/cli`, `packages/client` and
    `packages/contracts` (HANDOFF §9), and today every one of the 80 operation ids appears in it.
-   S3 therefore needs a new plugin version and its `RELEASES` row; recommended: the version after
-   0.1.13 (Q4). S8 would need another.
+   S3 therefore needs a new plugin version and its `RELEASES` row: the version after 0.1.13 (Q4,
+   decision 42 (4)). S8 would need another.
 4. Web-only unions: `CanvasHeader`'s `area.to` gains `'/projects/$project/network'`; the review
    screen's `from` and the model view's new `from` gain `'network'`.
 5. Unchanged:
@@ -1091,38 +1083,35 @@ and from S2 on `pnpm eval:network`. Issue #2's gate list lacks `eval:placements`
 |---|---|---|
 | M5 S0 | Concept and decisions: this document; the interview on Q1–Q6 recorded in HANDOFF §4; the doc fixes of §12 that need no code; the issue #2 comment | 0.5 d |
 | M5 S1 | Network core, pure: `projectNetwork`, `impactOf`, `tracePaths` in `@analyzr/relations`; the event-253 fixture; unit and CPU tests. No contract, plugin, dependency or route change | 3 d |
-| M5 S2 | Layout and readability check: `@analyzr/contracts/network-layout`; elkjs pinned in eval-tools after Q3, then `pnpm notices` (elkjs's „EPL-2.0 OR GPL-3.0-or-later“ entry lands here); `loadLandscapeMeta`; `eval:network` on the console; `NETWORK_HEADLINES`; ELK options tuned (BRANDES_KOEPF against NETWORK_SIMPLEX); the overview cap measured; the worker spike under the CSP; `eval:network` in AGENTS.md's gate list, in `.github/workflows/ci.yml` and in the lists of holdout consoles | 2.5 d |
+| M5 S2 | Layout and readability check: `@analyzr/contracts/network-layout`; elkjs pinned in eval-tools, then `pnpm notices` (elkjs's „EPL-2.0 OR GPL-3.0-or-later“ entry lands here); `loadLandscapeMeta`; `eval:network` on the console; `NETWORK_HEADLINES`; ELK options tuned (BRANDES_KOEPF against NETWORK_SIMPLEX); the overview cap measured; the worker spike under the CSP; `eval:network` in AGENTS.md's gate list, in `.github/workflows/ci.yml` and in the lists of holdout consoles | 2.5 d |
 | M5 S3 | Network routes: contracts, the three routes, `headTopology`, the use cases, `NetworkMemo`, the ETag; policy matrix rows; the plugin version | 3.5 d |
 | M5 S4 | The map page: route, lazy page, diagram-js canvas, the ELK worker, panel, search, filters, list, focus view, phone, entry points, `from=network`, bundle guard, CSS, Playwright, DEVELOPMENT.md "Web UI" | 6 d |
 | M5 S5 | Impact and paths on the map: the panel's actions, highlighting, state in the URL | 2.5 d |
-| M5 S6 | Steps on the map: the step filter „Schritt“ from `GET …/value-chains/main`; „Im Prozessnetz zeigen“ in the step view; the partition experiment if Q5 (b) | 2 d |
-| M5 S7 | MCP: `impact_of` and `trace_landscape_path`, after the live runs (Q4) | 1.5 d |
+| M5 S6 | Steps on the map: the step filter „Schritt“ from `GET …/value-chains/main`; „Im Prozessnetz zeigen“ in the step view | 2 d |
+| M5 S7 | MCP: `impact_of` and `trace_landscape_path`, after the live runs (Q4, decision 42 (4)) | 1.5 d |
 | M5 S8 | Named views, only if Q8 (b) or (c) | 3 d |
 
 About four and a half weeks without S8 (21.5 d). Below, S0 to S8 mean M5 S0 to M5 S8.
 
-**Merge plan** (Q4; until it is answered, decision 24 (6) holds and nothing of M5 merges).
+**Merge plan** (Q4, decision 42 (4), which amends decision 24 (6) for M5).
 
-- On Q4 (a): S1 and S2 may be merged on the owner's OK at any time, since neither changes the
-  plugin; S3 to S5 go into one pull request as the next plugin version after 0.1.13; S7 follows
-  the live runs.
-- On (b): as (a), but S7 merges before the live runs, once S3 has.
-- On (c): as (a), but S3 to S5 take 0.1.13, and M6 S6 step 5 moves to 0.1.14.
-- On (d): every slice waits on its branch until M6 S7 is merged; S3 to S5 then take the first
-  plugin version after it.
-- S6 is web only and merges after S4, on (a) to (c) on the owner's OK, on (d) with the rest. S8,
-  only on Q8 (b) or (c), takes a plugin version of its own after S3 to S5's.
-- Whatever the answer, the owner sees the drawn map from S4 on the branch stack before S3 to S5
-  merge.
+- S1 and S2 may be merged on the owner's OK at any time, since neither changes the plugin; S3 to
+  S5 go into one pull request as the next plugin version after 0.1.13; S7 follows the live runs.
+- S6 is web only and merges after S4 on the owner's OK. S8, only on Q8 (b) or (c), takes a plugin
+  version of its own after S3 to S5's.
+- The owner sees the drawn map from S4 on the branch stack before S3 to S5 merge.
 
 **Done when** (each slice also: all gates of §6.7 green, `eval:network` from S2 on, and
 DEVELOPMENT.md updated with the measured numbers):
 
 - **S0**
   - The owner's answers to Q1–Q6 are recorded in HANDOFF §4; Q7 and Q8 wait for their slices.
+    Done on this branch: decision 42 (2026-12-19), and §13.
   - CONCEPT §5, §8 and §10, decision 15, HANDOFF §7 "Process network map, M5", M4's wording, and
-    the stale numbers in HANDOFF and DEVELOPMENT.md are corrected (§12); no code changes.
-  - The issue #2 comment (§12) is posted with the owner's OK.
+    the stale numbers in HANDOFF and DEVELOPMENT.md are corrected (§12); no code changes. Done on
+    this branch, but for the bundle guard's comment, which S4 corrects (§5).
+  - The issue #2 comment (§12) is posted with the owner's OK once S0 is merged, linking the
+    concept on `main`. Open: drafted, its wording waits for the owner's OK.
 - **S1**
   - The unit table of §6.2 passes.
   - The fixture's pins: 32 nodes; 54 relation edges, three with count 2; 2 flow edges; the reply
@@ -1178,12 +1167,6 @@ DEVELOPMENT.md updated with the measured numbers):
     hidden; all covered in jsdom (§6.4). No contract change.
   - „Im Prozessnetz zeigen“ in the step view opens the map with `?step=` and `from`, covered in
     jsdom and `network.spec`.
-  - The partition experiment, if Q5 (b), orders by the fixture's 29 placements on
-    `nordwind-handel` and by the rule tier's key placements alone on the holdout, read without
-    `loadPlacementRun`, `loadLandscape` or `expected-placements.yaml` (§6.1, proven by the
-    allow-list test). It is recorded with `nordwind-handel`'s numbers and the holdout's check
-    statuses only, and ships only if the edge length stays at most twice the plain layout's and
-    G2 to G4 pass.
 - **S7**
   - `mcp-tools.json` changes by exactly the two tools.
   - MCP equals REST on S3's three fixtures, caps included.
@@ -1203,10 +1186,9 @@ block and a checklist, as in M4 §9.
 
 ## 10. Out of scope
 
-- **Runtime overlays (Camunda 7 and 8 Operate)**, unless Q6 (c). CONCEPT §11 defers runtime
-  data; analyzr reaches no system outside itself and holds no credentials of a customer's tools;
-  the demo has no engines. Issue #2's third open question, when they follow, is Q6; HANDOFF §7
-  "Later" lists them.
+- **Runtime overlays (Camunda 7 and 8 Operate)**: later, not in M5 (Q6, decision 42 (6)).
+  CONCEPT §11 defers runtime data; analyzr reaches no system outside itself and holds no
+  credentials of a customer's tools; the demo has no engines. HANDOFF §7 "Later" lists them.
 - Editing on the canvas: drawing, removing or deciding relations or placements.
 - The OKF export (decision 22).
 - Pinned or dragged positions, unless Q8 (c), and positions per version ("as of seq").
@@ -1228,7 +1210,7 @@ block and a checklist, as in M4 §9.
 - An SVG or PNG export of the map.
 - A global search or command palette.
 - Changes to `GET …/landscape` or `Relation`; raising the 240 KB entry ceiling.
-- Compound groups by step, unless Q5 (c).
+- Compound groups by step and a layout ordered by step (Q5, decision 42 (5)).
 - Touch pan and pinch on the canvas.
 
 ## 11. The prototype and what it taught
@@ -1337,7 +1319,7 @@ read-only; the list as a fallback.
 
 - **(a)** Grouping by value chain step (the agent's unreviewed placements, as ELK compound nodes)
   makes the edges about five times as long (78,124 against 15,603 px) and drops the fit scale
-  from 0.49 to 0.28. So the map starts plain, with the step as a filter (Q5).
+  from 0.49 to 0.28. So the map starts plain, with the step as a filter (Q5, decision 42 (5)).
 - **(b)** What a change affects depends on the relation's type (a call's callers against the
   arrow, a message's receivers along it). So impact is defined per type, with the reply rule and
   two certainties (§3.2, Q7).
@@ -1348,38 +1330,43 @@ deterministic layout (§2.8, §6.1); accepted relations alone leave most of the 
 
 ## 12. Doc fixes and upstream asks
 
-- **CONCEPT §5**: in the tool row that ships in R1, `impact_of` and `trace_landscape_path` move
-  to M5 S7; `put_model`, `requeue_analysis`, `get_findings` and the resources are marked as not
-  delivered (M6 §7: 21 tools, 3 prompts, no resources); its HTTP line's "checked by
-  `oasdiff breaking`" names a check no CI step, script or test runs, and becomes "checked by hand
-  with `oasdiff breaking`" (§3.5).
-- **CONCEPT §8**: the Web row's "diagram-js + elkjs for the map (R1)" becomes "… for the
-  Prozessnetz (M5; elkjs after Q3)".
-- **CONCEPT §10**: the map, saved views, `impact_of` and `trace_landscape_path` move from R1 to
-  M5; "landscape map" becomes „Prozessnetz“.
-- **Decision 15** (HANDOFF §4): note that decision 22 superseded its "(R1)".
-- **HANDOFF §7 "Process network map, M5"**: its scope follows this concept and the answers to Q1
-  to Q6 (it still lists "value chain steps as groups, saved views"); Q7 and Q8 are added at S5
-  and S6; „Next“ points to S0's
-  interview; it records that the concept was written on „mach weiter“ (decision 41 (1)).
-- **M4**: its intro, §4 and §10 call the landscape map R1. §4's "Relations between steps come
-  with the landscape map (R1)" becomes "… stay R1 (M5 §10); „Im Prozessnetz zeigen“ shows a
-  step's connections (M5 S6)"; §3.4 and §10 keep the tables and `sequence-contradiction` in R1.
-- **Issue #2** (a comment, with the owner's OK):
+S0 made the fixes below that need no code (each marked "done in S0"); the bundle guard's comment
+waits for S4, the issue #2 comment for the owner's OK after S0's merge, and the additions for
+`eval:network` for S2's pull request.
+
+- **CONCEPT §5** (done in S0): in the tool row that was to ship in R1, `impact_of` and
+  `trace_landscape_path` moved to M5 S7; `put_model`, `requeue_analysis`, `get_findings` and the
+  resources were marked as not delivered (M6 §7: 21 tools, 3 prompts, no resources); its HTTP
+  line's "checked by `oasdiff breaking`" named a check no CI step, script or test runs, and became
+  "to be checked by hand with `oasdiff breaking`" (§3.5).
+- **CONCEPT §8** (done in S0): the Web row's "diagram-js + elkjs for the map (R1)" became "… for
+  the Prozessnetz (M5; elkjs in a browser worker, owner decision 42 (3))".
+- **CONCEPT §10** (done in S0): the map, saved views, `impact_of` and `trace_landscape_path` moved
+  from R1 to a row of their own, M5; "landscape map" became „Prozessnetz“.
+- **Decision 15** (HANDOFF §4; done in S0): a note that decision 22 superseded its "(R1)".
+- **HANDOFF §7 "Process network map, M5"** (done in S0): its scope, which listed "value chain
+  steps as groups, saved views", follows this concept and the answers to Q1 to Q6; it says that
+  Q7 and Q8 are asked at S5 and S6; „Next“ points to S1, then S2; it records that the concept was
+  written on „mach weiter“ (decision 41 (1)).
+- **M4** (done in S0): its intro, §4 and §10 called the landscape map R1. §4's "Relations between
+  steps come with the landscape map (R1)" became "… stay R1 (M5 §10); „Im Prozessnetz zeigen“
+  shows a step's connections (M5 S6)"; §3.4 and §10 keep the tables and `sequence-contradiction`
+  in R1.
+- **Issue #2** (a comment, drafted in S0 and posted with the owner's OK once S0 is merged, so
+  that it links the concept on `main`; GitHub deletes the branch at the merge):
   - it cites HANDOFF §7 "Next milestone"; the heading is now "Process network map, M5";
   - its gate list lacks `eval:placements` and `eval:descriptive`;
   - its "CONCEPT R1 runtime overlays" stand only in HANDOFF §7 "Later";
-  - on the answers to Q1 and Q5 (recorded at S0), where they depart from its proposed scope and
-    from its first acceptance criterion's „with the value chain steps as groups“ (on the
-    recommended options: proposals shown by default; no groups by value chain step, the step is a
-    filter);
+  - where the answers to Q1 and Q5 depart from its proposed scope and from its first acceptance
+    criterion's „with the value chain steps as groups“: proposals shown by default; no groups by
+    value chain step, the step is a filter;
   - that views are links in M5 and that named views with positions are asked at S6 (Q8).
 - **Stale numbers:**
   - the bundle guard's comment says 228.1 KB; the entry measures 234.5 KB (S4 fixes the comment);
-  - HANDOFF §7 "M4" says the entry is 199.8 KB and the chain-only code 37.0 KB; they are 234.5
-    and 24.3 KB;
-  - DEVELOPMENT.md's schema paragraph ends at `0023_finding_name_fan_out`;
-    `0024_finding_claim_bound` exists.
+  - HANDOFF §7 "M4" said the entry is 199.8 KB and the chain-only code 37.0 KB; they are 234.5
+    and 24.3 KB (done in S0);
+  - DEVELOPMENT.md's schema paragraph ended at `0023_finding_name_fan_out`;
+    `0024_finding_claim_bound` exists (done in S0).
 - **With S2's pull request**, confirmed by the owner's OK to merge it:
   - AGENTS.md: `pnpm eval:network` joins the gate list;
   - `.github/workflows/ci.yml` gains an `eval:network` step in the job that runs the other eval
@@ -1392,10 +1379,11 @@ deterministic layout (§2.8, §6.1); accepted relations alone leave most of the 
 ## 13. Open questions for the owner
 
 Written on „mach weiter“ with no recorded reaction to the prototype (decision 41 (1)), so Q1, Q5
-and Q7 restate its findings for an explicit answer. Q1 to Q6 are asked now, Q7 and Q8 at their
-slices. Each answer is recorded as the quoted option label; the recommended option comes first.
+and Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on
+2026-12-19 (decision 42); Q7 and Q8 are asked at their slices. Each answer is recorded as the
+quoted option label; the recommended option comes first.
 
-**Asked now**
+**Asked at S0, decided**
 
 1. **Q1 – Which relations does the map show when it opens?** (issue #2's open question 1)
    - (a) „Angenommene und offene“ (recommended): Angenommen solid, Vorgeschlagen dashed,
@@ -1408,7 +1396,7 @@ slices. Each answer is recorded as the quoted option label; the recommended opti
 
    Reason: in the demo accepted relations and the two in-model flows leave 19 of 32 processes
    without a line (21 without the flows), and proposals are open work that links straight into
-   the review. Until decided: (a).
+   the review. Decided 2026-12-19 (decision 42): „Angenommene und offene“.
 
 2. **Q2 – Where do you reach the map?** (decision 26)
    - (a) „Über Übersicht und Kontext“ (recommended): „Modell oder Prozess suchen …“ and a button
@@ -1418,8 +1406,8 @@ slices. Each answer is recorded as the quoted option label; the recommended opti
    - (c) „Ansicht in „Relationen““.
 
    Reason: looking a process up is core job 5 and your own question of decision 41; the four tabs
-   and their tests stay, and links cost fewer of the 5.5 KB the entry has left. Until decided:
-   (a).
+   and their tests stay, and links cost fewer of the 5.5 KB the entry has left. Decided
+   2026-12-19 (decision 42): „Über Übersicht und Kontext“.
 
 3. **Q3 – Canvas, layout engine, budget and licence?** (CONCEPT §8, decision 21)
    - (a) „diagram-js, elkjs im Browser-Worker“ (recommended): map code within its own 30 KB gzip
@@ -1437,8 +1425,8 @@ slices. Each answer is recorded as the quoted option label; the recommended opti
    only landscapes up to the overview cap (well below 100 processes, §11 "Scaling"); above it the
    focus view and the list need no ELK. diagram-js is already the shared 76.1 KB chunk with
    navigation, selection and overlays, and a layout in the browser keeps the public server's
-   reads cheap while the rate limit is open. Until decided: S1 goes ahead; S2 and S4 wait; no
-   dependency is added.
+   reads cheap while the rate limit is open. Decided 2026-12-19 (decision 42): „diagram-js, elkjs
+   im Browser-Worker“.
 
 4. **Q4 – When do M5's routes and the MCP tools ship?** (decision 24 (6), decision 41 (2) and
    (3), M6 §7)
@@ -1450,7 +1438,7 @@ slices. Each answer is recorded as the quoted option label; the recommended opti
      comparable runs.
    - (c) „M5 vor 0.1.13“: M5 takes 0.1.13; M6 S6 step 5 with F6 and F7 and the five bundled bumps
      (zod 4.6.7, commander 15.1.0, bpmn-moddle 10.4.0, zeebe-bpmn-moddle 2.0.1, rolldown 1.4.0)
-     move to 0.1.14.
+     move to 0.1.14. (As asked; decision 42 (8) is to lift the last two to 2.1.0 and 1.5.0.)
    - (d) „M6 zuerst, wie Entscheidung 24 (6)“: the slices are built on their branches, and nothing
      of M5 merges before M6 S6 step 5 (0.1.13) and M6 S7 after your live runs; S3 to S5 then take
      the first plugin version after M6 S7. The map lands weeks later: after your live runs and M6
@@ -1459,8 +1447,8 @@ slices. Each answer is recorded as the quoted option label; the recommended opti
    Reason: your live session runs plugin 0.1.12 and 0.1.13 is promised to S6 step 5, while REST
    gives the same answers meanwhile and S7 completes issue #2's parity of UI, REST and MCP; (a),
    (b) and (c) let M5 slices land while M6 is in progress, which sets aside decision 24 (6)'s
-   order for them, and only (d) keeps it. Until decided: decision 24 (6) stands, so (d); the slices
-   are built on their branches.
+   order for them, and only (d) keeps it. Decided 2026-12-19 (decision 42): „Nach 0.1.13, MCP nach
+   den Live-Läufen“.
 
 5. **Q5 – Groups by value chain step?** (before S2; issue #2's open question 2 and its first
    acceptance criterion „with the value chain steps as groups“; prototype finding (a); (b) adds
@@ -1474,8 +1462,8 @@ slices. Each answer is recorded as the quoted option label; the recommended opti
 
    Reason: groups made the edges 4.6 to 5 times as long and dropped the fit from 0.49 to 0.28,
    and all 29 demo placements are unreviewed proposals; asked now because S2's ELK options, S3's
-   `graphKey` and S4's canvas would otherwise settle „plain first“ before you answer. Until
-   decided: (a).
+   `graphKey` and S4's canvas would otherwise settle „plain first“ before you answer. Decided
+   2026-12-19 (decision 42): „Erst schlicht, Schritt als Filter“.
 
 6. **Q6 – When do runtime overlays from Camunda follow?** (issue #2's open question 3)
    - (a) „Später, nicht in M5“ (recommended): HANDOFF §7 "Later" keeps them.
@@ -1484,8 +1472,8 @@ slices. Each answer is recorded as the quoted option label; the recommended opti
    - (c) „In M5 als weiterer Slice“: M5 grows by a slice that reaches Camunda Operate.
 
    Reason: CONCEPT §11 defers runtime data, analyzr reaches no system outside itself and holds no
-   credentials of a customer's tools, and the demo has no engines (decision 20). Until decided:
-   (a).
+   credentials of a customer's tools, and the demo has no engines (decision 20). Decided
+   2026-12-19 (decision 42): „Später, nicht in M5“.
 
 **Asked at the slice**
 

@@ -293,7 +293,7 @@ Rejected relations are exported on purpose, so offline agents do not propose the
 
 ## 5. Interfaces
 
-**HTTP (`/api/v1`):** typed ULIDs; RFC 9457 problem+json; cursor pagination; OpenAPI 3.1 from zod, checked by `oasdiff breaking`; idempotent via `content_hash` and `submissionId`; optional `If-Match` on decisions; landscape ETag `"s<seq>"`.
+**HTTP (`/api/v1`):** typed ULIDs; RFC 9457 problem+json; cursor pagination; OpenAPI 3.1 from zod, to be checked by hand with `oasdiff breaking` (no CI step, script or test runs it; M5 S3 plans such a check, `docs/M5-PROCESS-MAP.md` §3.5); idempotent via `content_hash` and `submissionId`; optional `If-Match` on decisions; landscape ETag `"s<seq>"`.
 
 | Resource | Methods |
 |---|---|
@@ -334,9 +334,10 @@ Problem types: 422 `validation-failed`, `bpmn-invalid`, `value-chain-invalid` (w
 | `claim_analysis`, `submit_analysis`, `release_analysis` | propose | MVP |
 | `get_landscape`, `propose_relation`, `withdraw_proposal` | read, propose | v1 |
 | `get_value_chain`, `get_value_chain_document`, `list_unplaced_processes`, `propose_placement`, `withdraw_placement_proposal` | read, propose | M4 (S2) |
-| `put_model` (≤ 1 MB), `requeue_analysis`, `impact_of`, `trace_landscape_path`, `get_findings` | write, read | R1 |
+| `impact_of`, `trace_landscape_path` | read | M5 S7, after the owner's live runs (`docs/M5-PROCESS-MAP.md` §3.6) |
+| `put_model` (≤ 1 MB), `requeue_analysis`, `get_findings` | write, read | R1; not delivered (M6 §7: 21 tools, 3 prompts, no resources) |
 
-There is no decide tool; an attempt returns `human-decision-required` with the review URL (the stubs `decide_relation` and `decide_placement` exist only to say so). Prompts and `instructions`: §7. Resources: `analyzr://projects/{p}/models/{key}.bpmn` and `…/landscape.json`.
+There is no decide tool; an attempt returns `human-decision-required` with the review URL (the stubs `decide_relation` and `decide_placement` exist only to say so). Prompts and `instructions`: §7. Resources, not delivered (M6 §7): `analyzr://projects/{p}/models/{key}.bpmn` and `…/landscape.json`.
 
 **Events:** `model.revised|deleted`, `analysis.queued|claimed|done|failed`, `relation.proposed|decided|endpoint_changed`, `value_chain.created|revised|deleted`, `placement.proposed|withdrawn|decided|noted|endpoint_changed` (M4), `auto_accept_rule.created|revised|applied` and `auto_accept.revoked` (owner decision 19; ids, revision and counts, never criteria), `open_question.answered` (M6 S5a; question id, kind, subject, target and the note's id, never the text), `open_question.answer_withdrawn` (M6 S5c-1), `model.amended` and `model.amendment_withdrawn` (M6 S5c-2: the recorded and superseded amendment ids, element ids and ops, or the withdrawn id, op and reason, never a value; an amended revision has its own `model.revised` with `source.kind: 'amendment'`, after `model.amended` in the same transaction), `revision.trust_reviewed` (M6 S2c-4: the reviewed revision ids, the class and the count of listed calls), `model.identity_declared` (M6 S2b's follow-up step 5: per unchanged file whose manifest declares another identity than the model's, the model id and key, the revision id, system, tool id and manifest checksum, never the folder or link; a stored file's identity row shares its `model.revised`), `member.changed`, `agent_token.created|revoked`. An auto-acceptance is a `relation.decided`/`placement.decided` event whose principal is the causer (the agent whose proposal triggered it, or the owner who applied the rule; for a rule for derived calls in its write path, the person whose write recorded the proposal) and whose payload names the deciding owner and `autoAccept: {ruleId, revision, triggerId}`; a revocation is a `*.withdrawn` event with the same marker. Unmarked events are unchanged. Long-polls wait on Postgres `LISTEN`; webhooks will read the same table.
 
@@ -481,7 +482,7 @@ Recall here is the proposals' (`overall`, without the rule tier's acceptances), 
 | Data | PostgreSQL 17, Drizzle, `pg`. No Redis. |
 | BPMN | `bpmn-moddle` 10 with zeebe and camunda extensions (`@bpmiq/notations/extract.ts` drops event definitions and refs) |
 | Auth | v1: local mode, agent tokens only, no IdP. Server mode (R1): `jose`, Keycloak 26.8 in a separate Compose profile, WorkOS for hosted instances. |
-| Web | React 19, Vite, TanStack, Tailwind v4, shadcn, a hey-api client; bpmn-js for review; diagram-js + elkjs for the map (R1); follows `miragon-brand:modeler-tool-design` |
+| Web | React 19, Vite, TanStack, Tailwind v4, shadcn, a hey-api client; bpmn-js for review; diagram-js + elkjs for the Prozessnetz (M5; elkjs in a browser worker, owner decision 42 (3)); follows `miragon-brand:modeler-tool-design` |
 | Tests | vitest against real Postgres (lease races need it); MCP contract tests with the plain SDK client (`tools/list` and `prompts/list` snapshots, scope/cross-project matrix, both credential types); Playwright |
 | Delivery | One product image, built locally by Compose; none is published yet (later `ghcr.io/miragon/analyzr` from `main` and tags, deployable with `flyctl deploy --image` or Compose). No runner image. The public read-only demo (owner decision 20) is a separate image, `docker/Dockerfile.demo` (the product image with PostgreSQL and the seed baked in), deployed to Fly.io by `demo-deploy.yml` from source, not published to a registry. |
 
@@ -519,7 +520,8 @@ packages/{contracts,client,bpmn-facts,relations,procedures}
 | Step | Scope | Effort |
 |---|---|---|
 | v1 UI (local) | projects and agent tokens; a "connect an agent" page with ready-made configurations for Claude Desktop, Claude Code, Cursor, VS Code and Codex; upload; inbox by stage; review screen (evidence, bpmn-js highlight, accept/reject/hold/correct, bulk per tier, held list); `analyze_model`, `propose_relation`; Playwright; one `docker compose up` | 1.5–2 weeks |
-| R1 | server mode: OIDC (Keycloak), users, memberships, invitations, PRM and OAuth for MCP, a public URL for claude.ai, ChatGPT and Claude Code Routines, the auth spike; landscape map with saved views; lint; `describe` and `landscape` procedures; `impact_of`, `trace_landscape_path`; minimal OKF export and `eval-export`; npm package and Desktop Extension for the bridge; `put_model` | 3–4 weeks |
+| M5 | the „Prozessnetz“, the process network map (owner decisions 22, 41 and 42; `docs/M5-PROCESS-MAP.md`): a process-level read model over the stored relations, a read-only map in the web UI, views as links (named views are asked at its S6), impact and end-to-end paths over REST and, after the owner's live runs, as the MCP tools `impact_of` and `trace_landscape_path` | about 4.5 weeks |
+| R1 | server mode: OIDC (Keycloak), users, memberships, invitations, PRM and OAuth for MCP, a public URL for claude.ai, ChatGPT and Claude Code Routines, the auth spike; lint; `describe` and `landscape` procedures; minimal OKF export and `eval-export`; npm package and Desktop Extension for the bridge; `put_model` | 3–4 weeks |
 | R2 | bpmiq.yml import; rename and re-anchoring; an MCP App widget; webhooks; a WorkOS deployment incl. M2M audience check; a review assistant, if approved | 2–3 weeks |
 
 ## 11. Deferred on purpose
