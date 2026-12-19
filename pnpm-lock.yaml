@@ -6,8 +6,8 @@ settings:
 
 overrides:
   vite: 8.4.2
-  hono: 4.13.24
-  '@hono/node-server': 2.1.11
+  hono: 4.13.27
+  '@hono/node-server': 2.1.13
   zod@4: 4.6.6
   cross-spawn@7: 7.1.2
   js-yaml@4: 4.3.2
@@ -128,11 +128,11 @@ importers:
         specifier: workspace:0.0.0
         version: link:../../packages/relations
       '@hono/node-server':
-        specifier: 2.1.11
-        version: 2.1.11(hono@4.13.24)
+        specifier: 2.1.13
+        version: 2.1.13(hono@4.13.27)
       '@hono/zod-openapi':
         specifier: 1.6.4
-        version: 1.6.4(hono@4.13.24)(zod@4.6.6)
+        version: 1.6.4(hono@4.13.27)(zod@4.6.6)
       '@miragon/value-chain-schema-model':
         specifier: 0.7.3
         version: 0.7.3(zod@4.6.6)
@@ -143,8 +143,8 @@ importers:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(pg@8.23.1)
       hono:
-        specifier: 4.13.24
-        version: 4.13.24
+        specifier: 4.13.27
+        version: 4.13.27
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -1176,23 +1176,23 @@ packages:
   '@hey-api/types@0.1.4':
     resolution: {integrity: sha512-thWfawrDIP7wSI9ioT13I5soaaqB5vAPIiZmgD8PbeEVKNrkonc0N/Sjj97ezl7oQgusZmaNphGdMKipPO6IBg==}
 
-  '@hono/node-server@2.1.11':
-    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
+  '@hono/node-server@2.1.13':
+    resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: 4.13.24
+      hono: 4.13.27
 
   '@hono/zod-openapi@1.6.4':
     resolution: {integrity: sha512-lovYu5WjAAKLZA+wuTfEqQUpdLJK5TSlBQoQmNscoUd+Z0W1jf9cBBtS839oA/KXhLrUKQ/DN+70U5t20slzmw==}
     engines: {node: '>=16.0.0'}
     peerDependencies:
-      hono: 4.13.24
+      hono: 4.13.27
       zod: 4.6.6
 
   '@hono/zod-validator@0.9.1':
     resolution: {integrity: sha512-iiv6w0qrIc0arfvCtUqBWsvl4fXjzaTcQcCJTTtCnkawF9HHGE+KjEl0ox3gQJ6rKZEgE3mLExlQCF72M+mNuw==}
     peerDependencies:
-      hono: 4.13.24
+      hono: 4.13.27
       zod: 4.6.6
 
   '@humanfs/core@0.19.2':
@@ -3480,8 +3480,8 @@ packages:
   hermes-parser@0.25.1:
     resolution: {integrity: sha512-6pEjquH3rqaI6cYAXYPcz9MS4rY6R4ngRgrgfDshRptUZIc3lw0MCIJIGDj9++mfySOuPTHB4nrSW99BCvOPIA==}
 
-  hono@4.13.24:
-    resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
+  hono@4.13.27:
+    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -5584,21 +5584,21 @@ snapshots:
 
   '@hey-api/types@0.1.4': {}
 
-  '@hono/node-server@2.1.11(hono@4.13.24)':
+  '@hono/node-server@2.1.13(hono@4.13.27)':
     dependencies:
-      hono: 4.13.24
+      hono: 4.13.27
 
-  '@hono/zod-openapi@1.6.4(hono@4.13.24)(zod@4.6.6)':
+  '@hono/zod-openapi@1.6.4(hono@4.13.27)(zod@4.6.6)':
     dependencies:
       '@asteasolutions/zod-to-openapi': 9.1.0(zod@4.6.6)
-      '@hono/zod-validator': 0.9.1(hono@4.13.24)(zod@4.6.6)
-      hono: 4.13.24
+      '@hono/zod-validator': 0.9.1(hono@4.13.27)(zod@4.6.6)
+      hono: 4.13.27
       openapi3-ts: 4.6.1
       zod: 4.6.6
 
-  '@hono/zod-validator@0.9.1(hono@4.13.24)(zod@4.6.6)':
+  '@hono/zod-validator@0.9.1(hono@4.13.27)(zod@4.6.6)':
     dependencies:
-      hono: 4.13.24
+      hono: 4.13.27
       zod: 4.6.6
 
   '@humanfs/core@0.19.2':
@@ -7871,7 +7871,7 @@ snapshots:
     dependencies:
       hermes-estree: 0.25.1
 
-  hono@4.13.24: {}
+  hono@4.13.27: {}
 
   hookified@1.15.1: {}
 

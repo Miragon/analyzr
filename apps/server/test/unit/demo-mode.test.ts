@@ -185,12 +185,57 @@ describe('read-only demo: writes', () => {
     }
   });
 
+  it('refuses every unsafe method on every contract path’s variants', async () => {
+    // Odd forms of real paths (hono GHSA-4g8q and GHSA-w7f3 bypassed path-scoped middleware
+    // through the router): the guard decides by method, whatever the router makes of the path.
+    const variants = (path: string) => {
+      const out = new Set<string>();
+      for (const value of ['demo', '', '%2F', '%2e%2e', 'a%2Fb']) {
+        const p = path.replace(/\{\w+\}/g, value);
+        for (const v of [p, `${p}/`, `${p}//`, `${p}%2F`, p.toUpperCase()]) out.add(v);
+        out.add(p.replace('/api/', '/api//'));
+        out.add(p.replace('/v1/', '/v1//'));
+        out.add(p.replace(/\/([^/]+)$/, '//$1'));
+      }
+      return [...out];
+    };
+    const paths = new Set(Object.values(apiRoutes).flatMap((r) => variants(r.path)));
+    let checked = 0;
+    for (const path of paths) {
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        if (path === '/api/v1/session' && (method === 'POST' || method === 'DELETE')) continue;
+        const res = await request(path, {
+          method,
+          headers: { 'content-type': 'application/json', origin: ORIGIN },
+          body: '{}',
+        });
+        expect(res.status, `${method} ${path}`).toBe(403);
+        expect(ApiProblem.parse(await res.json()).code).toBe('demo-readonly');
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
+
   it('keeps the session routes and safe methods open', async () => {
     const options = await request('/api/v1/projects', { method: 'OPTIONS' });
     expect(options.status).not.toBe(403);
     const ended = await request('/api/v1/session', { method: 'DELETE' });
     expect(ended.status).toBe(204);
     expect(ended.headers.get('set-cookie')).toContain('Secure');
+  });
+});
+
+describe('routes the router cannot split from their guards', () => {
+  // The app runs on hono's TrieRouter (RegExpRouter cannot hold `/models/by-key/:key` beside
+  // `/models/:model`). Its advisories GHSA-4g8q and GHSA-w7f3 skip middleware for a constrained
+  // parameter (`:id{…}`) or a wildcard inside a path; analyzr's guards are global or sit on the
+  // handler's exact path, which holds only while no route has either.
+  it.each([
+    ['demo', demoApp],
+    ['local mode', localApp],
+  ] as const)('%s has no constrained parameter and no mid-path wildcard', (_label, app) => {
+    expect(app.routes.map((r) => r.path).filter((p) => /:\w+\{|\*\/|\/\*[^/]/.test(p))).toEqual([]);
   });
 });
 
