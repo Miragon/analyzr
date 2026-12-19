@@ -25,15 +25,17 @@ allowBuilds:
 # didi, tiny-svg and zod as peers and pins diagram-js-direct-editing 3.6.0,
 # schema-model takes zod as a peer, all versions the workspace already uses.
 # One zod v4, the patched one: 4.6.5 has GHSA-mrhx-c7xc-m3w5 (oversized
-# collections exhaust memory), so every zod 4 is 4.6.6 (owner decision
-# 2026-12-06), the workspace's pins and the copy eslint-plugin-react-hooks
-# pulls in alike; the value chain packages take it as a peer. These four
-# overrides move with the workspace's pins of the same packages.
+# collections exhaust memory), so every zod 4 is the patched release the
+# workspace pins (4.6.6 since owner decision 2026-12-06, 4.6.7 with plugin
+# 0.1.13 from Dependabot's #52), the workspace's pins and the copy
+# eslint-plugin-react-hooks pulls in alike; the value chain packages take it
+# as a peer. These four overrides move with the workspace's pins of the same
+# packages.
 overrides:
   vite: 8.4.4
   hono: 4.13.27
   '@hono/node-server': 2.1.13
-  'zod@4': 4.6.6
+  'zod@4': 4.6.7
   # `pnpm audit` fixes in transitive packages (2026-12-07). Each is the newest
   # patch, at least three days old (Dependabot's patch cool-down), of the first
   # release line that fixes the advisories, keyed by major so that a parent
