@@ -1,0 +1,1507 @@
+# analyzr – Milestone M5 "Process network map"
+
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 in progress on this branch; Q7 and Q8 are asked at S5 and S6 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+
+M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
+as edges. It adds three things: a process-level read model over the stored relations, findings
+and in-model message flows (M4's placements join it as a filter); a read-only map in the web UI;
+and two analyses over it, impact („Was betrifft eine Änderung?“) and end-to-end paths, over REST
+and, after the owner's live runs, over MCP (`impact_of`, `trace_landscape_path`). It needs only
+stored head state: no BPMN parse, no candidate pass, no LLM.
+
+Order: decision 22 made the map the next milestone and deferred OKF („okf brauchen wir erstmal
+nicht“), then paused it; decision 24 (6) put M6 first; decision 41 (1) resumed it with a prototype
+outside the repository (HANDOFF §7 "Process network map, M5"); decision 42 answered Q1 to Q6, and
+its (4) lets M5's slices merge while M6 is in progress (§9 "Merge plan"). This document supersedes
+CONCEPT §10's R1 entries "landscape map with saved views", `impact_of` and `trace_landscape_path`
+(the rest of R1, server mode among it, stays R1); decision 22 already superseded decision 15's "the
+process network map follows later (R1)", which §12 notes in HANDOFF §4.
+
+Naming: „Prozessnetz“ in the UI; `network` in code, routes, operation ids, CSS classes, guards and
+test names. Never „Prozesslandkarte“: decision 14 gives that word to the value chain, which M4
+calls "the classic process landscape map".
+
+## 1. Purpose
+
+### 1.1 Questions the map answers
+
+| Question | Where it is answered | Example (`nordwind-handel`, demo, event 253) |
+|---|---|---|
+| „Was ist mit was verbunden?“ | the map's overview | 32 processes from 31 models; 57 relations (9 accepted, 48 proposed) give 54 edges, plus 2 in-model message flows |
+| „Wo finde ich einen Prozess?“ | „Modell oder Prozess suchen …“ on „Übersicht“, „Prozess suchen …“ on the map | „zahl“ finds the processes „Zahlungseingang“ and „Zahlungslauf Kreditoren“ (the prototype searched names and model keys; the map's search also matches message and signal names, §4.5) |
+| „Was betrifft eine Änderung an „Kreditprüfung“?“ | impact, „Betroffene“ (dependents) | at distance 1 its two askers „Order handling“ and „Dealer onboarding“, „nur über offene Relationen“ (every message in the demo is a proposal), and „Auskunftei-Schnittstelle“, which it asks, „gilt“ (an in-model flow) |
+| „Wovon hängt „Order handling“ ab?“ | impact, „Abhängigkeiten“ (dependencies) | its callees „Kommissionierung und Verpackung“ and „Parcel shipping“ (accepted calls), then the senders of the messages and the signal it receives |
+| „Wie läuft es von „Order handling“ bis „Rechnungsstellung“?“ | „Weg suchen“ | „Order handling“ → „Parcel shipping“ (Aufruf, angenommen) → „Rechnungsstellung“ (Nachricht, vorgeschlagen) |
+| „Wo endet das Wissen?“ | „Offene Enden“ | 8 visible findings with 9 counts on 8 processes (a duplicated process id counts on both); no relation with a missing endpoint |
+| „In welchem Wertschöpfungsschritt liegt das?“ | „Schritt“, the step filter (S6, §4.5) | 29 of 32 processes placed, all 29 placements agent proposals |
+
+### 1.2 Network map and value chain
+
+The value chain is top-down: steps and placements answer „wo gehört das hin?“. The network is
+bottom-up: processes and relations answer „was ist betroffen?“ and „wie läuft ein Ablauf über
+Prozesse?“. Edges are the point of the map; the value chain has none between processes. M4 moved
+relation tables between steps and the finding `sequence-contradiction` to R1 together with the
+map (M4 §3.4, §4 and §10); M5 takes the map and leaves both out (§10). The finding would change
+`get_value_chain`'s output, which the live runs freeze. The tables would add relations up over
+placements that are all unreviewed in the demo, while „Schritt“ with „Liste“ (S6, §4.5) already
+shows the connections of a step's processes and marks each proposed placement.
+
+### 1.3 Parity with the ProA 1.x „Prozesskarte“
+
+Issue #2's acceptance criterion: everything the ProA 1.x map did is available, replaced, or
+dropped with a reason. analyzr shares no code with it.
+
+| ProA 1.x feature | M5 | Reason |
+|---|---|---|
+| A node per process | available | – |
+| Call activity edges | available („Aufruf“) | – |
+| Message flow edges between files | available as `message` relations | – |
+| Message flow edges inside one file | available as „Im Modell“ edges | in analyzr they are facts without a lifecycle (CONCEPT §2), drawn but never decided |
+| End-to-start and intermediate event edges | end-to-start available („Auslöser“); message and signal events as relations | timer, conditional, error and escalation events are out of v1 (CONCEPT §2) |
+| Signal edges | available | – |
+| Resources and data stores as nodes | dropped | facts without a lifecycle, grouped only by exact `key_norm`; fuzzy data store matching is deferred (CONCEPT §11) |
+| Connection labels | replaced | count labels („2×“) on the canvas; element labels in the panel and the list; tooltips only repeat (UX-SIMPLIFICATION.md §3.13 item 6) |
+| Automatic directed layout (JointJS DirectedGraph) | available | ELK layered with orthogonal routing, deterministic per `graphKey` (§2.8, §6.1), up to the overview cap; past it the focus view (§4.4) |
+| Layout saved per project and version | replaced, unless Q8 (c) | a deterministic layout plus views as links (§3.4); versions ("as of seq") are deferred (CONCEPT §11), and stored positions go stale with every ingest |
+| Filters by edge kind, label, unconnected processes | available: „Art“, „Status“, „Prozesse ohne Verbindung zeigen“; the label filter is replaced by search over message and signal names | message and signal names are the edges' labels; the search finds them and also selects the edge |
+| Legend, tooltips, detail sidebar, navigation buttons | available | the legend in the panel; the sidebar is `CanvasPanel`; „Im Modell öffnen“, „Prüfen“ |
+| Removing links on the canvas | replaced by „Prüfen“ in the review screen | agents propose, humans decide in the review; the map edits nothing |
+| Camunda Operate runtime overlay | dropped for M5 (§10; Q6, decision 42 (6)) | runtime data is deferred (CONCEPT §11); analyzr reaches no system outside itself; the demo has no engines (decision 20) |
+
+### 1.4 Principles
+
+The map is read-only: humans decide in the review screen and on the chain, never on the map.
+Headless first (CONCEPT §1 principle 1): the web UI reads the same REST routes agents and scripts
+read, with no private endpoint. Every answer comes from stored head state, so it never waits for
+a candidate pass and never parses BPMN. Work per request is bounded (decisions 34 to 36 and 39;
+§2.7) and its order deterministic in UTF-16 code units (decision 38). Every role, and the
+read-only demo, sees the same map (UX-SIMPLIFICATION.md P9).
+
+## 2. Domain model: the network projection
+
+The projection is computed on read and never stored, like M4's "reached by call" (M4 §2).
+
+### 2.1 Node
+
+- One node per `bpmn:process` of a live model's head revision. Its identity is the process ref
+  `<modelKey>#<processId>` (`packages/contracts/src/refs.ts`, `Ref`); a `process` fact's
+  `processId` is its own element id (`packages/bpmn-facts/src/extract.ts`).
+- A model with two pools gives two nodes: `finanzen/kreditpruefung` gives „Kreditprüfung“ and
+  „Auskunftei-Schnittstelle“, so the demo's 31 models give 32 nodes.
+- Black-box pools and models without a process give no node; the latter are counted in
+  `size.modelsWithoutProcess`. No external placeholders (CONCEPT §11).
+- Fields:
+  - `ref`, `processId`;
+  - `name`: the process name, else the pool name, else the model name; never an id (P2);
+  - `poolName`: the participant name, only when the model has more than one process;
+  - `model {id, key, name, stage}`;
+  - `openEnds {total, byKind}`, `byKind` a partial record over the `FindingKind`s of §2.4 plus
+    `endpoint-missing` and `endpoint-changed`;
+  - `degree {in, out}`: live relations and in-model flows into and out of the process;
+  - `connected`: §2.5.
+- Placements are not part of the node. The step filter (S6) joins them in the browser from the
+  existing `GET …/value-chains/main`, whose `PlacementSummary.process` is already a process ref
+  (`packages/contracts/src/api/placements.ts`).
+
+### 2.2 Edge
+
+- One edge per directed `(type, fromProcess, toProcess)`; its key is `type|from|to`.
+- `type`: `call`, `message`, `signal`, `trigger` or `manual` (`RelationType`,
+  `packages/contracts/src/relations.ts`), plus `flow` for a message flow between two processes of
+  one file („Im Modell“).
+- `counts {accepted, proposed, held, rejected, modelled}` and `endpointIssues {changed, missing}`.
+- `keys`: at most 5 of the `calledElement`, message or signal names behind the edge, with
+  `keyCount`.
+- `relations`: at most 20 members in natural key order, each
+  `{id, status, endpointState, tier, confidence, fromLabel, toLabel}`, with `relationCount` when
+  capped: decision 35's „Kappen mit Anzahl“ (CONCEPT §2).
+  - Members are listed in edge order up to `MAX_NETWORK_MEMBERS` in all. An edge past it carries
+    only its counts and keys, and the edge panel loads its members on selection through `?focus=`
+    of the edge's source process (§2.6).
+  - The labels are element labels, never element ids (P2), kept only for the listed members.
+  - Provenance, the agent's question and the rationale are not in the answer. The edge panel
+    loads them on click from the existing `GET …/relations/{id}` (`getRelation`).
+- Both directions of a pair stay two edges, so a request and its reply stay apart. Types are
+  never merged, so the impact rules per type (§3.2) keep working.
+- A relation whose two ends lie in the same process is left out and counted in
+  `size.selfLoops`.
+- An edge whose relations are all rejected is listed with `live: false`. It never enters the
+  layout, impact or paths.
+
+### 2.3 From endpoint to process
+
+- Relations join element refs; only a call's `to` end is a process ref (`RELATION_ENDPOINT_KINDS`,
+  `packages/contracts/src/relations.ts`). The `relation` table has no process column, and the
+  `fact` table no ref column (a ref is `modelKey#elementId`; `apps/server/src/db/schema.ts`).
+- A new lean port `FactRepo.headTopology(projectId, relations)` reads, for the project's head
+  revisions:
+  - `(modelKey, elementId, processId, kind, label, isStart)` of each head fact at an end of one of
+    the given non-obsolete relations or of a stored message flow, of any kind: a `manual` relation
+    may end on any fact kind (`RELATION_ENDPOINT_KINDS.manual` is `{from: null, to: null}`), so a
+    read restricted to the endpoint kinds of the typed relations would count such ends as
+    unresolved. Its rows grow with the relations and flows, not with the models' elements (up to
+    50,000 per file, `packages/bpmn-facts/src/input.ts`).
+    - `isStart` is computed in SQL from `attrs->>'elementType' = 'bpmn:StartEvent'` together with
+      `scope`, as `inEndpointScope` reads them (`packages/relations/src/endpoints.ts`), for the
+      reply rule (§3.2). The kind does not say it: `msg_catch` also covers boundary and
+      intermediate events and receive tasks.
+    - The label (at most 200 characters) is read for the edge members (§2.2); `projectNetwork`
+      keeps it only for the listed ones.
+  - the `attrs.participantId` of each `process` fact (`FactAttrs`,
+    `packages/contracts/src/facts.ts`);
+  - the head `model_revision.message_flows` (`MessageFlowInfo`: `from` and `to` are element or
+    participant refs).
+
+  Documentation (up to 2,000 characters per fact) and the rest of `attrs` are not read;
+  `headProjectFacts`, which the landscape uses, reads every head fact with both.
+- Mapping order for a ref:
+  1. the ref is itself a process ref;
+  2. else the process of its head fact (`processOfRefs` in
+     `apps/server/src/domain/value-chain/tiers.ts`; `processRefOf` in
+     `packages/relations/src/endpoints.ts` inside the pure core);
+  3. else, for a participant ref (a message flow's end), the process whose fact names that pool,
+     as `isolatedProcesses` builds its pool map
+     (`apps/server/src/domain/open-questions/signals.ts`).
+- This replaces the prototype's requests, one listing plus one facts request per model, as the
+  web's `useProjectFacts` makes them (`apps/web/src/lib/use-project-facts.ts`).
+
+### 2.4 Statuses and open ends
+
+- Obsolete relations never appear (`relations.list` leaves them out unless asked for,
+  `apps/server/src/db/store.ts`).
+- Accepted, proposed and held relations are live and drawn. Rejected ones are only counted.
+- An accepted relation whose endpoint state is not `ok` is an open item (CONCEPT §2). It stays
+  drawn, is marked, and counts as open in impact (§3.2).
+- An end whose head fact is gone (the element removed or its model deleted) becomes an open end
+  „Endpunkt fehlt“ on the side that still maps. If neither side maps, the relation counts in
+  `size.unresolvedRelations`. No phantom nodes.
+- An end on a head fact outside every process is not missing: a `manual` relation may end on a
+  `message_flow` fact, whose `processId` is null (`packages/bpmn-facts/src/extract.ts`), and
+  `acceptManual` accepts such an end (`apps/server/src/domain/use-cases/review.ts`). The relation
+  draws no edge and counts in `size.endsOutsideProcess`.
+- Findings: the stored ones, as `visibleFindings` filters them
+  (`apps/server/src/domain/findings.ts`; it needs only the findings and the relations), counted
+  per process and kind: `unresolved-call`, `dynamic-call`, `duplicate-process-id`,
+  `dangling-throw`, `unmatched-catch`, `name-fan-out` (`packages/contracts/src/findings.ts`).
+- `claim-bound` is left out. It is computed on read from the head's candidate pass, the reason
+  `GET …/landscape` can wait up to `CANDIDATE_WAIT_MS` (30 s, `apps/server/src/candidate-passes.ts`)
+  for a pass (`withPasses` in `apps/server/src/domain/use-cases/head-passes.ts`).
+- `FindingKind` is referenced, never extended: it is frozen for the live runs (M6 §4.3, §7).
+
+### 2.5 Processes without a connection
+
+`connected` is false when no live relation and no in-model flow touches the process. This
+deliberately differs from M6's `isolated-process` signal, which also requires that no relation in
+any non-obsolete status (rejected ones included) and no `rule`, `key` or `lexical` candidate
+touches it (`isolatedProcesses`), and from the chain's "reached by call", which follows accepted
+calls only. The UI says „ohne Verbindung im Netz“ and links to „Offene Fragen“ for the stricter
+signal.
+
+### 2.6 The answer
+
+`packages/contracts/src/api/network.ts`, every schema with `.meta({ id })` and `orNull()` for
+nullable fields (DEVELOPMENT.md "Conventions", "Contracts first"):
+
+```
+ProcessNetwork {
+  projectId, seq, graphKey,
+  nodes,                       // in ref order
+  edges,                       // in (type, from, to) order
+  size {processes, edges, relations, flows, modelsWithoutProcess, unresolvedRelations,
+        endsOutsideProcess, selfLoops},
+  tooLarge?: {models, relations, processes, edges},
+  focus?: {process}
+}
+```
+
+`?focus=<processRef>` answers the process and its direct neighbours, under the same bounds; the
+UI's focus view draws it (§4.4), and the UI uses it past the overview cap (§4.9). M5 offers no
+depth 2: the focus view has no place for it, and impact (§3.2) walks further.
+
+### 2.7 Read path, order and bounds
+
+Use case `getProcessNetwork`:
+
+1. `policy.require(tx, actor, 'read', projectRef)`.
+2. One `store.read` snapshot (REPEATABLE READ, read only) with these reads, each with a row bound:
+   - `models.list` with the stored `processes` jsonb, `limit: MAX_NETWORK_MODELS + 1`;
+   - the non-obsolete relations, `limit: MAX_NETWORK_RELATIONS + 1`, without `relationViews`,
+     which reads every relation's whole assertion history and the no-links
+     (`apps/server/src/domain/relation-state.ts`);
+   - past either bound: both totals from a count, and nothing else is read;
+   - else `headTopology` (§2.3) for those relations, with the labels of their ends, and the stored
+     findings.
+3. The pure `projectNetwork` runs after the snapshot has ended: like the candidate passes and the
+   parses of decisions 36 and 39, CPU work holds no transaction. It keeps the labels of the listed
+   edge members only, so the snapshot is the only read and `seq`, ETag and labels agree.
+
+The route reads no BPMN (decision 34's parse bounds do not apply) and waits for no candidate pass
+(no `withPasses`). It is therefore not one of the parse-heavy routes of decision 39, stays out of
+`CALLER_LIMITED_ROUTES` (`apps/server/src/http/caller-limit.ts`) and declares neither 429 nor 503.
+Every order uses `compareStrings`, UTF-16 code units (`packages/relations/src/order.ts`, decision
+38), never the database's collation.
+
+Bounds (proposed; S3 measures them):
+
+| Constant | Value | Past it |
+|---|---|---|
+| `MAX_NETWORK_MODELS` | 5,000 | `tooLarge` on every route of §3.5, nothing projected |
+| `MAX_NETWORK_RELATIONS` | 50,000 | `tooLarge` on every route of §3.5, nothing projected |
+| `MAX_NETWORK_PROCESSES` | 2,000 | `tooLarge` in the overview |
+| `MAX_NETWORK_EDGES` | 5,000 | `tooLarge` in the overview |
+| `MAX_NETWORK_MEMBERS` | 2,000 | the edge's counts only (§2.2) |
+| `MAX_EDGE_RELATIONS` | 20 | `relationCount` |
+| `MAX_EDGE_KEYS` | 5 | `keyCount` |
+
+- Past one of the read bounds, every answer of §3.5 carries `tooLarge` with the totals and nothing
+  else; `headTopology` is not read. This replaces the silent cut at `ALL = 100_000` rows that the
+  landscape's reads use (`apps/server/src/domain/use-cases/deps.ts`).
+- Past one of the overview bounds, the overview carries `tooLarge` with the totals and the nodes up
+  to the cap without edges, and the UI asks for a process to focus on. `?focus=`, impact and paths
+  still answer: they walk the memo's label-free adjacency of all live edges (§2.8).
+- S3 tests each bound, and pins the worst-case JSON size of the overview at the caps, with
+  456-character refs (`packages/contracts/src/refs.ts`) and 200-character labels and keys, as
+  decision 36 pins the claim at 400,000 bytes (`CLAIM_PAIR_BYTES`); S3 lowers a cap if the
+  answer passes the memo's entry bound (§2.8).
+- The cost is pinned with `expectLinearTime` with `growth: 4` (100 against 400 synthetic models),
+  in CPU time (decision 37; DEVELOPMENT.md "Tests"). A further case gives a few models the parse
+  limit of 50,000 elements per file (CONCEPT §3, `DEFAULT_PARSE_LIMITS`) and checks that
+  `headTopology`'s rows stay proportional to the relations and flows. For comparison,
+  `GET …/landscape` takes about 232 ms on the 496-model stress landscape (DEVELOPMENT.md "M6 S2b
+  follow-up step 5"), and `get_landscape`'s text is 71.4 KB on `nordwind-handel` after the
+  simulation agent (M6 §6).
+
+### 2.8 Caching
+
+- **`NetworkMemo`**, in memory per server process: a least-recently-used map of 64 projects,
+  keyed like `SummaryMemo` (`apps/server/src/domain/use-cases/projects.ts`) by `lastSeq`, as
+  `${lastSeq} ${NETWORK_VERSION}`, and bounded in bytes like the candidate pass cache
+  (`CANDIDATE_CACHE_BYTES`, `apps/server/src/candidate-passes.ts`): 64 MiB in all.
+  - An entry holds the answer and the label-free adjacency of all live edges that `?focus=`,
+    impact and paths walk.
+  - No entry above 8 MiB, measured as serialized length; such an answer is computed per request
+    and not kept. The shared-parse cache (`apps/server/src/parse/shared.ts`) shares only the
+    figure and that rule: it bounds the BPMN bytes a kept parse read.
+  - Unlike the summary's key it names no procedure version: the projection carries no no-links.
+- **HTTP:**
+  - ETag `"s<seq>-n<NETWORK_VERSION>"`. The `-n` part makes a deploy that changes the projection
+    miss the client's 304. The landscape's `"s<seq>"` (`landscapeEtag`,
+    `apps/server/src/http/routes/relations.ts`) has that gap: its relations carry no-links whose
+    currency depends on the deployed procedure, which is why the summary memo keys by procedure.
+  - `Cache-Control: no-cache`; never `no-store` and never `claimBoundUnavailable`, since nothing
+    waits for a pass.
+  - A 304 costs only the policy check and the project row, as `landscapeEtag`'s path does.
+- **`graphKey`**: sha-256 over the canonical layout input (the live node refs, the live edge keys,
+  `NETWORK_LAYOUT_VERSION`), computed in the use case.
+  - The web caches a layout by `graphKey` plus the elkjs version. Only a change of the live nodes
+    or edges moves it: a process added or removed, a relation on a new edge, the last live
+    relation of an edge rejected. A decision that keeps an edge live, a task's `analysis.*` events
+    (claimed, released, done), an answer to an open question that writes no relation or a named
+    view's write moves `seq` but not `graphKey`, so nothing is laid out again.
+  - Placements stay out of `graphKey`, since the map has no groups by step (Q5, decision 42 (5)):
+    a placement moves only `seq`.
+
+### 2.9 Where the code lives
+
+- `packages/relations/src/network/{types,project,impact,paths}.ts`: pure, no I/O.
+  `@analyzr/relations` depends only on the contracts and bpmn-facts, and none of its sources
+  imports a `node:` module. The server, the CLI and eval-tools already depend on it; the
+  integrate plugin's bundle tree-shakes it (`generateCandidates` has no match in
+  `plugins/analyzr-integrate/scripts/analyzr.mjs`), so S1 leaves the plugin's bytes as they are.
+- No sixth package (CONCEPT §1 principle 7).
+- Server: `apps/server/src/domain/use-cases/network.ts` (the pure domain, enforced by
+  dependency-cruiser, `apps/server/.dependency-cruiser.cjs`), `headTopology` in
+  `apps/server/src/db/store.ts`, `apps/server/src/http/routes/network.ts` with
+  `registerNetworkRoutes` (so `mountNotImplementedRoutes` gives the new routes no 501).
+- No migration before S8; the next free number is `0025` (`0024_finding_claim_bound` is the
+  latest).
+
+### 2.10 Expected on the event-253 fixture
+
+- 32 nodes.
+- 54 relation edges from 57 relations: three typed pairs carry 2 relations each (a key-tier and a
+  lexical message), and five process pairs are joined in both directions, each as two edges.
+- 2 „Im Modell“ edges between the two pools of `finanzen/kreditpruefung`, one each way: of the 17
+  message flows in 7 models, only these two join two processes of the landscape; the other 15 end
+  at black-box pools.
+- With accepted relations only, 9 edges touch 11 processes; with the two flows (which count as
+  „gilt“, §3.2), 11 edges touch 13 processes, and 19 of 32 processes have no line.
+
+## 3. Flows
+
+### 3.1 Look up a process and its neighbourhood
+
+This is the owner's own question in decision 41 (how to open and search processes, and whether
+the relations could become a graph of what connects with what) and the UI's core job 5,
+„Einen Prozess nachschlagen und zeigen“ (UX-SIMPLIFICATION.md §1.2).
+
+- From „Übersicht“: the search, a process hit, „Im Prozessnetz zeigen“. The map opens with
+  `?process=<ref>`: the process selected, everything but its neighbours dimmed.
+- From the panel: „Im Modell öffnen“, or „Prüfen“ on one of its relations, and back to the map
+  through the crumb „Prozessnetz“.
+
+### 3.2 Impact
+
+„Was betrifft eine Änderung?“ (dependents) and „Wovon hängt der Prozess ab?“ (dependencies). This
+answers the prototype's finding (b) (§11).
+
+An impact edge u ⇒ v means „a change in u can affect v“:
+
+| Type | Rule | Against the relation's arrow? |
+|---|---|---|
+| Aufruf (caller → callee) | callee ⇒ caller | yes |
+| Nachricht | sender ⇒ receiver | no |
+| Signal | thrower ⇒ every catcher | no |
+| Auslöser (end → start) | ending process ⇒ started process | no |
+| Manuell | along the arrow the human drew; reason „über manuelle Relation“ | no |
+| Im Modell | as a message | no |
+
+`dependents` walks ⇒ breadth-first; `dependencies` walks it reversed. Calls need no extra rule: a
+caller never reaches the callee's other callers, since ⇒ runs from the callee to each caller.
+
+A manual relation counts only along its arrow, not both ways: both ways would widen answers in a
+direction no human drew.
+
+**The reply rule.** Messages need one. A shared service that answers several askers would
+otherwise connect every asker with every other: in the prototype's type-blind reach „Dealer
+onboarding“ was reported two steps after „Order handling“ only because both ask „Kreditprüfung“.
+
+- A **round trip** is a pair of processes with message or flow legs in both directions, in any
+  live status.
+- **Who asks.** Z asks S when, in their round trip, Z's leg into S ends at a start event of S and
+  S's leg into Z does not end at a start event of Z. In the demo all five round trips of
+  relations and the in-model one are told apart this way (the asked process starts on the
+  request: „Kreditprüfung angefordert“). Where the models do not say (both legs or neither end at
+  a start event), each side counts as asking the other, and the walk's direction decides.
+- **Walk state** `(process, partner)`: the partner is the predecessor P when the walk entered S
+  over a leg from P and P asks S; otherwise none.
+- From `(S, P)`, a hop over a message or flow leg to another process Z that asks S is withheld:
+  Z is another asker of the shared service S. The hop back to P is a return and opens no new
+  state. Every other hop is followed, and from the start and from states without a partner every
+  hop is followed.
+- The same rule holds for `dependencies` (on the reversed walk, Z is still "another asker of S").
+- Withheld hops are counted in `withheldByReplyRule`, and the panel says so (§4.8).
+- A symmetric variant, which withholds every hop from a shared service to any of its round-trip
+  partners other than the predecessor, whatever the walk entered over, under-reports: on the
+  prototype's relations it cut the dependents of „Monatsabschluss“ from 16 to 6 and those of
+  „Briefversand über Druckdienstleister“ from 14 to 4.
+- Pins on the event-253 fixture, checked on the prototype's data with the in-model flows:
+  - the dependents of „Order handling“ exclude „Dealer onboarding“ (reached only via
+    a reply of „Kreditprüfung“ to another asker) and include „Auskunftei-Schnittstelle“ (which
+    „Kreditprüfung“ asks while it handles the request);
+  - the dependents of „Marketplace order import“ include „Kreditprüfung“ (via „Order handling“,
+    distance 2);
+  - the dependents of „Kreditprüfung“ at distance 1 are „Dealer onboarding“ and „Order handling“,
+    both „nur über offene Relationen“, and „Auskunftei-Schnittstelle“, „gilt“ (over the in-model
+    flow).
+
+  S1 records the full numbers. If a pin fails, this document says why before the rule changes.
+- What the rule cannot know: a one-way message into a shared service (a request whose reply is
+  not modelled, or a genuine input) is followed. Q7 asks whether the rule ships as the default.
+
+**Certainty.** Two walks:
+
+- „gilt“: accepted relations with endpoint state `ok`, plus „Im Modell“ flows, which are modelled
+  facts;
+- „nur über offene Relationen“: proposed and held relations and accepted relations whose endpoint
+  is not `ok` are added.
+
+A process reached in the first walk carries `certainty: 'holds'` with its distance there;
+otherwise `certainty: 'open'` with its distance in the second walk. Round trips are recognised over
+every live relation in both walks. Rejected and obsolete relations never count. `include=accepted`
+returns the first walk only. The label is never „geprüft“: all 9 accepted demo relations are
+rule-tier acceptances of unambiguous calls (decision 9), which no human looked at. „gilt“ is the
+word `RELATION_STATUSES.accepted.hint` already uses („Die Relation gilt.“,
+`apps/web/src/lib/labels.ts`).
+
+**Answer** `NetworkImpact`:
+
+```
+{
+  seq, process {ref, name}, direction, depth, include,
+  reached: [{ref, name, distance, certainty, via {from, type, relationIds}}], // ≤ MAX_REACHED 500
+  reachedCount,
+  openEnds: [{relationId, type, status, atProcess}], openEndCount,           // ≤ 100
+  withheldByReplyRule, truncated,
+  tooLarge?: {models, relations}                                              // §2.7; NetworkPaths too
+}
+```
+
+- Order: distance, then „gilt“ before „nur über offene Relationen“, then ref in UTF-16 code
+  units.
+- `via` is one deterministic predecessor, the smallest `(distance, type, from)`, with at most 3
+  relation ids.
+- `depth` defaults to 3, at most 10. `MAX_WALK_EXPANSIONS` counts every edge the walk examines
+  (each child generated, withheld ones included), at most 200,000; past it the answer is
+  `truncated`.
+- `reached` also stops before the answer's JSON passes 400,000 characters, the claim's bound
+  (`CLAIM_PAIR_BYTES`), below MCP's `MAX_RESULT_SIZE_CHARS` of 500,000
+  (`apps/server/src/mcp/server.ts`; Claude Code saves a larger result to a file, which an agent
+  run with `--tools ""` cannot read), and sets `truncated`. The caps' worst case, 500 entries and
+  100 open ends with 456-character refs, would take about 710,000.
+- Consistency pin: the chain's `reachedByCall` (`apps/server/src/domain/use-cases/value-chains.ts`,
+  one hop over accepted calls from the processes accepted on a step) equals, for a step without
+  sub-steps that holds only process P, P's dependencies at distance 1 over accepted call
+  relations, either certainty, whose callee is a live head process. `reachedByCall` also lists a
+  callee whose model is gone (it checks no endpoint), which the network shows as an open end.
+
+### 3.3 End-to-end paths
+
+„Weg suchen“, and `trace_landscape_path` for agents.
+
+- Flow direction: every type runs along its arrow. A call enters the callee; its return is
+  implicit and never leads on to the callee's other callers. The reply rule of §3.2 applies to
+  message and flow legs.
+- Simple paths only, enumerated breadth-first by hop count over the walk state of §3.2:
+  - `maxHops` defaults to 6, at most 10;
+  - at most 10 paths, ordered by hops, then by their ref sequence in UTF-16 code units;
+  - first a linear reachability search over the walk states up to `maxHops`; paths are enumerated
+    only if the target is reachable;
+  - an expansion budget of 100,000 edges examined (each child generated), shared by the search,
+    the enumeration and the hints, so the queue never holds more than 100,000 partial paths; past
+    it `complete: false`, and the count reads as a minimum.
+- Each hop: `{from, to, type, edgeKey, strongestStatus, relationIds (≤ 5), relationCount}`. Each
+  path says whether it needs an open relation.
+- No path found: `hint`, from reachability searches within the same budget, is one of
+  - `exists-with-open` (with `include=accepted`: none over accepted relations, but one over open
+    ones),
+  - `reverse-exists` (one from the target to the start),
+  - `rejected-only` (only over rejected relations),
+  - `null`.
+
+### 3.4 Saved views
+
+**In M5 a view is a link.** All map state lives in validated search params (`validateSearch`
+drops what does not validate, and filter changes navigate with `replace: true`, as „Übersicht“
+does in `apps/web/src/routes/project-models.tsx`): `?view=list`, `?process=`, `?edge=`, `?q=`,
+`?types=`, `?status=`, `?unconnected=1`, `?focus=1`, `?impact=dependents|dependencies`, `?depth=`,
+`?to=`, `?step=`, `?shown=`, `?from=`.
+
+- „Mehr › Link kopieren“ with the toast „Link kopiert“.
+- It works for every role and in the demo, writes nothing and moves no `seq`.
+- A ref that no longer exists is dropped with „1 Prozess aus dem Link gibt es nicht mehr.“
+
+**No positions, unless Q8 (c).** The layout is deterministic per `graphKey`; stored positions go
+stale with every ingest, versions are deferred (CONCEPT §11), and dragging would be editing on
+the canvas. Issue #2 asks for „named views with positions“; Q8 puts that to the owner.
+
+**Named views only on Q8 (b) or (c), as S8.** A sketch of (b); (c) adds the positions:
+
+- `network_view`: an immutable head `{id (nvw_ ULID), project_id, created_by, seq}`;
+  `network_view_revision`: append-only `{view_id, rev, name (≤ 80 characters), definition (jsonb,
+  ≤ 4 KB, the URL state above as zod `NetworkViewDefinition`), deleted, author_principal,
+  source_kind, seq}`, after the auto-accept rule tables (`auto_accept_rule`,
+  `auto_accept_rule_revision`).
+- Migrations `0025_network_view` (generated) and `0026_network_view_triggers` (hand-written with
+  `drizzle-kit generate --custom`), with migration tests on existing data (DEVELOPMENT.md
+  "Conventions").
+- At most 50 views per project; a live name is unique. Create, revise and delete take
+  `tx.projects.lockForWrite(project.id)` before the count and the name check, as the auto-accept
+  rules do (`createAutoAcceptRule`, `apps/server/src/domain/use-cases/auto-accept.ts`), since no
+  unique index covers a live name over append-only revisions. A test runs two parallel creates at
+  view 50 and with the same name.
+- Permission `write`. `write` has no human-only rule (`PERMISSIONS.write.humanOnly` is `null` in
+  `apps/server/src/domain/policy.ts`), so an agent token with `analyzr:write` could save views too.
+  Either `source_kind` is recorded and such a view is marked „von einem Agenten gespeichert“, or
+  an explicit principal rule is added; Q8 (b) asks.
+- `If-Match: "r<rev>"` with 428 and 412 (`ifMatchRevision`, `apps/server/src/http/etag.ts`).
+- Events `network_view.created|revised|deleted` move `seq`: the memo is built once more, and
+  `graphKey` stays.
+- The demo answers 403 `demo-readonly`.
+
+### 3.5 REST
+
+Contracts first in `packages/contracts/src/api/routes.ts`, then
+`pnpm --filter @analyzr/client generate`:
+
+| Route | operationId | Query |
+|---|---|---|
+| `GET /api/v1/projects/{project}/network` | `getProcessNetwork` | `focus` |
+| `GET …/network/impact` | `getNetworkImpact` | `process` (required), `direction=dependents\|dependencies`, `depth=1..10`, `include=open\|accepted` |
+| `GET …/network/paths` | `traceNetworkPaths` | `from`, `to` (both required), `maxHops=1..10`, `include` |
+
+All three:
+
+- answer `READ_PROBLEMS` (401, 403, 404 and 422; the contracts test checks the 422);
+- carry the ETag of §2.8 and answer 304; no 429 or 503;
+- answer 404 `not-found` for an unknown or non-live process ref and for a foreign project, 422 for
+  a malformed ref;
+- are readable with an agent token with `analyzr:read`.
+
+The OpenAPI change is additive only; the 80 operation ids become 83. S3 checks it by hand with
+`oasdiff breaking` between `main`'s `packages/client/openapi.json` and the branch's: no CI step,
+script or test runs oasdiff today, which CONCEPT §5 says since S0 (§12).
+
+### 3.6 MCP
+
+S7, after the owner's live runs (Q4, decision 42 (4)):
+
+- `impact_of {projectId, process, direction?, depth?, include?}` and
+  `trace_landscape_path {projectId, from, to, maxHops?, include?}`.
+- The `READ_ONLY` annotations and `RESULT_META` (`anthropic/maxResultSizeChars`), a plain
+  `z.object` output root without a root `$ref` (DEVELOPMENT.md "MCP";
+  `apps/server/src/mcp/server.ts`).
+- `runTool` over the use cases of S3, so `structuredContent` equals the REST body.
+- `apps/server/test/integration/__snapshots__/mcp-tools.json` changes only in S7, from 21 tools to
+  23.
+- No procedure text mentions the tools: releases are immutable, and `analyzr-relations@0.2.1` and
+  `analyzr-placements@0.1.0` are the versions of the live runs.
+- No `get_process_network` tool (`get_landscape` and `list_processes` cover it), no resources, no
+  write tool. `/mcp` still answers 404 in the demo (`apps/server/src/app.ts`).
+
+### 3.7 CLI
+
+No change in M5. The CLI ships inside the integrate plugin's bundled `analyzr.mjs`, so every
+command costs a plugin version (`RELEASES` in `tools/integrate/test/plugin.test.ts`), and no
+workflow asks for one yet. Scripts use REST through `@analyzr/client`; agents get MCP in S7.
+
+## 4. UI
+
+German texts with „du“ and „…“ quotes; every label from `apps/web/src/lib/labels.ts` where one
+exists.
+
+### 4.1 Route and chunks
+
+- `/projects/$project/network`, title „Prozessnetz“: a full-viewport child of `rootRoute` like the
+  model view, the review screen and the chain (`apps/web/src/router.tsx`,
+  `apps/web/src/routes/value-chain.tsx`), inside `h-app-viewport`.
+- The route file holds only `validateSearch`; `network-page.tsx` loads with
+  `lazyRouteComponent`, as `value-chain-page` does.
+- The canvas module loads through `React.lazy`. It is the only module that imports diagram-js,
+  `@analyzr/contracts/network-layout`, elk-api and the map's CSS, and it talks to the page through
+  a types-only contract of props and an imperative handle, as
+  `apps/web/src/components/value-chain/chain-canvas-types.ts` does for the chain.
+- The map's chunks import no zod. If one ever does, `zod-csp` must stay the first import of the
+  app (`apps/web/src/main.tsx`).
+
+### 4.2 Entry points and the way back
+
+The four tabs stay (decision 26, pinned in `apps/web/test/demo-mode.test.tsx`); the map is
+reached from „Übersicht“ and from context (Q2, decision 42 (2)).
+
+- „Übersicht“:
+  - the search becomes „Modell oder Prozess suchen …“; it also matches process and pool names
+    from `landscape.models[].processes`, which the page already loads, with `matchesName`
+    (`apps/web/src/lib/generic-names.ts`);
+  - a process hit reads „Kreditprüfung · Pool „Nordwind Handel – Kreditmanagement““ with
+    „Im Prozessnetz zeigen“;
+  - a button „Prozessnetz“.
+- „Im Prozessnetz zeigen“ in the model view's „Mehr“ and on the review screen; from S6 also in
+  the step view.
+- Links out of the map carry `from=network&process=<ref>`. `CanvasHeader`'s `area.to`, a union of
+  route paths (`apps/web/src/components/canvas-header.tsx`), gains `'/projects/$project/network'`
+  with the label „Prozessnetz“; the review screen's `from` union (`'open-questions' | 'relations'`,
+  `apps/web/src/routes/review.tsx`) gains `'network'`; the model view, whose search has only
+  `relation` and `element` today, gains a `from` that takes `'network'`. The crumb then reads
+  „Prozessnetz“.
+- Targets:
+  - a node's „Im Modell öffnen“: `/projects/$project/models/<key>?element=<processId>&from=network`;
+    `resolveElement` already selects the pool of a process id (`apps/web/src/lib/bpmn-elements.ts`),
+    so no participant id is needed in the link;
+  - a relation row's „Prüfen“ (proposed or held, for those who may review) or „Ansehen“:
+    `/projects/$project/review/<id>?from=network`;
+  - a relation row's „Im Modell“: the model view with `?relation=<id>`.
+- The map gets no badge (P7): nothing on it waits for anyone.
+
+### 4.3 Layout from 1024 px
+
+- `CanvasHeader` (crumb „Übersicht“, title, at most three chips, „Mehr“; UX-SIMPLIFICATION.md
+  §3.13 item 2):
+  - chips „Status“, „Art“ and „Netz | Liste“;
+  - „Mehr“: „Link kopieren“, „Prozesse ohne Verbindung zeigen“; later „Ansichten“ (Q8 (b)).
+- `CanvasPanel` (`apps/web/src/components/canvas-panel.tsx`): the 440 px aside (`size="wide"`)
+  from 1024 px, the bottom sheet below.
+  - **Overview:**
+    - „Prozess suchen …“;
+    - from S6, „Schritt“ (§4.5), which the header has no fourth chip for;
+    - counts as text, no chips or badges (P7): „32 Prozesse, 56 Verbindungen“;
+    - for those who may review, the work link „Vorschläge prüfen (48)“ to „Relationen › Zu
+      prüfen“;
+    - „Am stärksten verbunden“, the top 5 by `degree` (in plus out), ties by name in German order
+      („Order handling“ 10, „Bestellanforderung“ 7, „Kreditprüfung“ 7, „Rechnungsstellung“ 7, …);
+    - „Offene Enden“;
+    - „Ohne Verbindung im Netz: n“ with a link to „Offene Fragen“, only when n is above 0 (at
+      event 253 every process has a live relation);
+    - „Legende“, collapsible, inside the panel (in the prototype the legend covered nodes).
+  - **Process:**
+    - the name; „Modell: …“, the pool and the model's phase;
+    - the primary button „Im Modell öffnen“;
+    - „Ausgehend (n)“ and „Eingehend (n)“, grouped by type;
+    - „Offene Enden“;
+    - from S5: „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ with a
+      „Nach …“ `PickerList` (`apps/web/src/components/picker-list.tsx`).
+  - **Edge:**
+    - „2 Nachrichten von „Parcel shipping“ an „Rechnungsstellung““;
+    - one row per relation: the status label, „Shipment dispatched → Lieferung versendet“, the
+      „Grundlage“, the confidence, „Prüfen“ or „Ansehen“, and „Im Modell“;
+    - for a proposal, the agent's question, loaded with `getRelation`;
+    - a member whose message or signal name or element label is a generic name gets the flag
+      „Allgemeiner Name“, as the bulk accept marks it (`isGenericName` and `flagLine`,
+      `apps/web/src/lib/generic-names.ts`; HANDOFF decision 26 (6)), computed in the browser from
+      the edge's keys and labels. „in n Prozessen“ needs every head fact's names
+      (`nameUsage`), which the map does not load, so it stays in the review;
+    - the last line: „Entscheiden kannst du in der Prüfung; das Netz zeigt nur.“
+
+### 4.4 Canvas and encodings
+
+A diagram-js viewer with a custom `BaseRenderer` and diagram-js' own modules: `OverlaysModule`
+(`diagram-js/lib/features/overlays`, which the chain already adds in
+`apps/web/src/components/value-chain/canvas/analyzr-modules.ts`), `MoveCanvas`, `ZoomScroll` and
+selection.
+
+- Nodes are 220 × 52 px. The name wraps to at most two lines, with an ellipsis only after the
+  second; the panel shows the full name. No fixed cut after 26 characters, unlike the prototype.
+- Below zoom 0.45 only search hits, the selection and its neighbours keep their labels, at no
+  less than 11 px.
+- The line end tells the type: Aufruf a filled arrow; Nachricht an open arrow from a small circle;
+  Signal a hollow arrow; Auslöser a dot; Manuell a bar; Im Modell a thin open arrow.
+- The line tells the status: Angenommen solid, Vorgeschlagen dashed, Vorgemerkt dotted.
+- Text overlays (`textContent` only, as `apps/web/src/components/value-chain/canvas/overlays.ts`
+  does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0), the distances of an impact.
+- Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`.
+  Never colour alone. `success` and `warning` are never text colours (`apps/web/test/theme.test.ts`,
+  which §6.4 extends to the map's stylesheet and canvas sources; HANDOFF §9 "Colour rule"). Types
+  differ by line end and label, as `TYPE_ICONS` does in lists
+  (`apps/web/src/components/badges.tsx`).
+- Selecting dims everything but the neighbours. „Auswahl einpassen“ fixes the prototype's cut-off
+  after `centerOn`.
+- Controls: „+“, „−“, „Einpassen“, „Auswahl einpassen“.
+- Filters hide or dim and never lay out again; the overview's layout covers every live edge.
+- „Nur Umfeld zeigen“ opens the focus view, a fixed layout without ELK over the `?focus=` answer
+  (direct neighbours only):
+  - from 1024 px three columns: incoming left, the process in the middle, outgoing right;
+  - below 1024 px one stacked column: „Eingehend“ above, the process, „Ausgehend“ below. One
+    220 px column with its padding is about 268 px wide and fits 390 px at scale 1; three columns
+    would need at least 660 px and fit at about 0.49;
+  - each group by name in German order, capped per group (S2 fixes the cap so that G6 holds, about
+    4 on the phone) with „und n weitere“, which lists the rest in the panel;
+  - a neighbour joined both ways is drawn once, under „Eingehend“, with both arrows.
+- Processes without a connection appear on request as a strip below the drawing, „Ohne
+  Verbindung im Netz“, so the layout does not move.
+
+### 4.5 Search and filters
+
+- „Prozess suchen …“ runs in the browser over the process name, the pool name, the model name, the
+  „Kurzname“ and the message and signal names of the edges. Every word must match; umlauts and
+  case are folded, as `matchesName` does.
+- Hits get an outline, and the counter reads „3 Treffer“; Enter selects the first hit by name in
+  German order. Without a hit: „Kein Prozess passt“ with „Alle zeigen“.
+- „Status“: Angenommen, Vorgeschlagen, Vorgemerkt, Abgelehnt (`RELATION_STATUSES`). Abgelehnt
+  applies only in „Liste“. By default every status but Abgelehnt is on (Q1, decision 42 (1)). „Im
+  Modell“ edges have no status: they follow „Art“ only and always count as „gilt“.
+- „Art“: Aufruf, Nachricht, Signal, Auslöser, Manuell (`RELATION_TYPES`) and „Im Modell“; only
+  types present in the data are offered.
+- „Schritt“ (S6): a `PickerList` in the panel's overview, „Alle Schritte“ by default.
+  - It lists the live steps of the chain `main` by their path (`ValueChainStep.path`), sub-steps
+    under their parent, from `GET …/value-chains/main`, which the page loads once.
+  - A step selects the processes with an accepted, proposed or held placement on it or on one of
+    its sub-steps. The drawing dims the rest without moving a node; „Liste“ keeps only the
+    connections that touch them. A process whose placement there is a proposal reads
+    „vorgeschlagen“, a held one „vorgemerkt“; a process on several steps is selected under each.
+  - It writes `?step=<elementId>`.
+  - Without a chain `main` (the GET answers 404) „Schritt“ is hidden and `?step=` is dropped.
+
+### 4.6 The list („Liste“)
+
+- The table „Verbindungen“: Von | Art | Nach | Status | Anzahl, under the same filters; a row
+  selects its edge.
+  - The second line names the first members' element labels with „+n“ for the rest, and
+    „Allgemeiner Name“ where §4.3 sets it.
+  - `RELATION_PAGE` (40) rows, then „Weitere anzeigen“, with `?shown=` in the URL as
+    `ResultViewSearch` keeps it (`apps/web/src/lib/relation-filters.ts`), within the 60 controls of
+    UX-SIMPLIFICATION.md §7 "UX9".
+- Then „Prozesse ohne Verbindung“.
+- The list is the accessible equivalent of the drawing: the canvas has the `aria-label`
+  „Prozessnetz als Zeichnung; die Liste zeigt dasselbe“. It is also the fallback when the layout
+  fails.
+
+### 4.7 Phone, below 1024 px
+
+UX-SIMPLIFICATION.md P8: phones are for looking up.
+
+- The map opens in „Liste“ with the search on top. Choosing a process shows its focus view, the
+  stacked column of §4.4, with the sheet collapsed (`apps/web/src/lib/canvas-sheet.ts`). „Ganzes
+  Netz“ is there on request, up to the overview cap.
+- diagram-js 15.30.1 has no touch pan and no pinch: `MoveCanvas` binds only `mousemove` and
+  `mouseup` on the document, and `ZoomScroll` reads a pinch only as a trackpad's wheel event with
+  `ctrlKey`. So the focus view fits the screen, and „+“, „−“ and „Einpassen“ are buttons. M5 adds
+  no touch handling.
+- ELK loads only when the whole network is opened.
+
+### 4.8 Impact and paths on the map (S5)
+
+- Reached nodes get their distance as text and an outline: solid for „gilt“, dashed for „nur über
+  offene Relationen“.
+- The panel: „Ändert sich „Kreditprüfung“, betrifft das:“, grouped „Direkt“, „Abstand 2“, …, and
+  „und 37 weitere“ when capped. („Schritt“ names a value chain step everywhere in the UI, e.g.
+  „Ohne Schritt“, so the map does not use it for distances.)
+  - Each row gives its reason („ruft „Kreditprüfung“ auf“, „empfängt „Kreditprüfung
+    abgeschlossen““) and its certainty as an icon plus text. A row whose `via` edge has only
+    generic keys (§4.3) adds „über einen allgemeinen Namen“; the browser reads that from the
+    network answer it already holds, so REST and MCP answer the same.
+  - „Tiefe: bis 3“.
+  - „Antworten an andere Anfragende zählen nicht weiter (n).“
+  - „Hier endet das Wissen: 2 Relationen ohne Endpunkt.“
+  - The explanation: „Ein Aufruf wirkt auf den Aufrufer zurück; Nachrichten, Signale und Auslöser
+    wirken auf den Empfänger.“
+- Paths:
+  - „3 Wege, der kürzeste über 2 Verbindungen“, each path a numbered chain of names with type
+    icons;
+  - „Mehr Wege als gezeigt.“;
+  - „Kein Weg von „A“ nach „B“.“ with one of „Über geltende Relationen gibt es keinen Weg, über
+    offene schon.“, „In Gegenrichtung gibt es einen Weg.“ and „Nur über abgelehnte Relationen.“
+
+### 4.9 States
+
+- Loading: „Netz wird angeordnet …“
+  - The page calls elk-api's `terminateWorker()` when the route unmounts and past a layout budget
+    of its own (proposed 10 s wall time; S2 measures it), so no layout keeps a core busy after
+    the user has left.
+  - Past the budget it shows the layout failure below.
+- Empty: „Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen
+  sind, siehst du sie hier.“
+- Above S2's overview cap (§6.1), every node still in the answer: „Das Netz ist zu groß für die
+  Gesamtansicht. Such einen Prozess, dann zeigen wir sein Umfeld.“
+- Past `MAX_NETWORK_PROCESSES` or `MAX_NETWORK_EDGES` (the overview carries the nodes up to the
+  cap, §2.7): the same text, and the search adds „Die Suche sieht die ersten 2.000 Prozesse.“
+- Past a read bound (`tooLarge` on every route, nothing projected, §2.7): „Das Netz ist zu groß
+  für diese Version: 5.200 Modelle, 61.000 Relationen.“ with the totals, no search and no focus
+  view; „Übersicht“ and „Relationen“ still work.
+- Layout failure: a danger toast (`apps/web/src/lib/toast.ts`) and the list: „Das Netz ließ sich
+  nicht anordnen. Die Liste zeigt dieselben Verbindungen.“
+- No new `ProblemCode`.
+
+### 4.10 Roles and the demo
+
+- The same map for every role. Only „Prüfen“ against „Ansehen“ and the work link follow
+  `useProjectPermissions` (`apps/web/src/lib/permissions.ts`).
+- No write action anywhere. No ids in visible text (`ID_PATTERN` of
+  `apps/web/e2e/ui-load.spec.ts`). Tooltips only repeat.
+
+## 5. Packaging and bundle
+
+- **elkjs.** An exact pin; recommended 0.12.2, which carries npm's `latest` tag (published
+  2026-11-25; 0.13.0 of 2026-10-28 does not carry it). The prototype used 0.9.3.
+  - Added to `eval/tools` in S2 and to `apps/web` in S4 (Q3, decision 42 (3)), each time followed
+    by `pnpm notices`. eval-tools' dependencies are production dependencies, which the notices
+    cover (`pnpm licenses list --prod`, `tools/notices/src/notices.ts`; `bpmnlint` is listed there
+    only through eval-tools), so the entry lands in S2.
+  - Its licence „EPL-2.0 OR GPL-3.0-or-later“ is the first of either in `THIRD-PARTY-NOTICES.md`,
+    whose summary lists none today (MIT 349, ISC 21, Apache-2.0 10, …).
+  - No install script, so no `allowBuilds` entry in `pnpm-workspace.yaml`.
+  - Sizes of 0.12.2 (Node's `gzipSync`, as the bundle guard measures):
+    `elk.bundled.js` 1,649,276 B, 483,367 B gzip; `elk-worker.min.js` 1,634,903 B, 478,327 B gzip
+    (467 KB); `elk-api.js` 2,944 B gzip.
+- **The worker**, the first in `apps/web`:
+  - on the page, `import elkWorkerUrl from 'elkjs/lib/elk-worker.min.js?url'` and
+    `new ELK({ workerUrl: elkWorkerUrl })` from elk-api;
+  - never `elk.bundled.js` inside a worker of analyzr's own: in any worker scope it installs
+    `self.onmessage` itself (`typeof document === … && typeof self !== …`), in 0.9.3 as in 0.12.2;
+  - a `new URL()` with a bare package specifier does not resolve in Vite, hence the `?url` import;
+  - the asset is same-origin and allowed by `script-src 'self'`; the CSP has no `worker-src`, so
+    workers fall back to `script-src`, and `blob:` workers stay blocked
+    (`apps/server/src/http/security-headers.ts`);
+  - S2's spike proves it on the pin under the real CSP, the `edge.container` offsets included
+    (§11 "Pitfall").
+- **The bundle guard** (`apps/web/test/bundle.test.ts`), measured at `bd0347d`:
+  - The entry chunk with its static imports is 234.5 KB gzip of the 240 KB ceiling (decision 21);
+    each slice may add at most 3 KB (UX-SIMPLIFICATION.md §3.13 item 8). The guard's comment still
+    says 228.1 KB; S4 corrects it.
+  - No network module, no elk-api and no `network-layout` in the entry's static closure.
+  - Map-only code: a budget `NETWORK_BUDGET` of its own, 30 KB gzip (Q3, decision 42 (3)),
+    counted from the page's and the canvas' dynamic imports. diagram-js stays in the shared
+    chunk (76.1 KB gzip today), which the chain's budget leaves out (the shared diagram-js and
+    diagram-js-direct-editing closure, `bundle.test.ts` "keeps the chain-only code within 40 KB");
+    the chain-only code is 24.3 of its 40 KB.
+  - The ELK worker asset at most 480 KB gzip, reachable from the map's chunk only.
+  - Still exactly one diagram-js (15.30.1, which bpmn-js 18.33.1 and the value chain renderer
+    0.11.1 share) and one zod 4.
+  - No `.analyzr-net` rule in the main CSS.
+  - `@analyzr/contracts/network-layout` joins the guard's list of contracts modules in the bundle
+    and the ESLint list of allowed subpaths (`CONTRACTS_RESTRICTION` in `eslint.config.js`). The
+    ESLint rule that lets only `src/components/value-chain/canvas/` import diagram-js
+    (`CHAIN_CHUNK_PACKAGES`) gains the network canvas folder, for diagram-js alone.
+- **CSS.** The map's stylesheet is scoped under `.analyzr-net` and loads with the lazy chunk only.
+  - It resets the diagram-js and bpmn-io variables that the value chain renderer remaps on every
+    page once loaded, one class deeper, as `apps/web/src/components/bpmn-canvas.css` does for
+    `.analyzr-canvas`.
+  - `apps/web/test/bpmn-io-look.test.ts` is extended to it, and `probeBpmnColours`
+    (`apps/web/e2e/value-chain.spec.ts`) runs after a visit to the map: the owner decision of
+    2026-12-07 keeps bpmn-js' own look (M4 §5).
+  - Brand tokens are never edited by hand (HANDOFF §9).
+- **Rolldown.** The entry stays one `$initial` group (`apps/web/vite.config.ts`). A new lazy route
+  that shares entry modules can split the entry into more gzipped chunks (about +6 KB the last
+  time, UX-SIMPLIFICATION.md §3.13 item 8), so every slice measures.
+
+## 6. Eval and tests
+
+### 6.1 The readability check `eval:network`
+
+S2; a new root script `eval:network` (`pnpm --filter @analyzr/eval-tools network`, next to
+`eval:candidates`, `eval:replay`, `eval:placements` and `eval:descriptive`), in
+`eval/tools/src/network.ts`.
+
+**Inputs**, per scored landscape (`listScoredLandscapes`, `eval/tools/src/corpus.ts`):
+
+- Models only through `loadModels` plus `extractFacts`. Never `loadLandscape`, which parses
+  `expected.yaml` (`eval/tools/src/landscape.ts`).
+- The landscape's name and split through a new `loadLandscapeMeta(dir)` in
+  `eval/tools/src/landscape.ts`, which reads only `landscape.yaml` (`LandscapeMeta`);
+  `loadLandscape` calls it. The holdout is recognised by `split === 'holdout'` (`isHoldout`,
+  `viewOf`), never by its name.
+- The rule-tier variant: `runRules` gives the accepted calls and the key-tier proposals. Gated.
+- A stress variant with every `generateCandidates` pair as a proposal (1,806 on
+  `nordwind-handel`, `packages/relations/test/candidate-golden.test.ts`). Reported, not gated,
+  under a time limit of its own: past it the console reports `too large` (a dense graph of 32
+  nodes and 400 edges took 95 s of CPU with §11's options, §11 "Scaling"). It does not run on the
+  holdout.
+- The committed event-253 fixture (§6.2), `nordwind-handel` only. Gated, and compared with the
+  prototype's 15,603 px of edge length.
+- Synthetic large landscapes, to set the overview cap and pin the layout time. The cap bounds
+  processes and edges, and S2 derives it from G1 and G5; on §11 "Scaling" G5 fails near 100
+  processes, so it lands well below that. Above it, the focus view and the list need no ELK.
+
+No layout by value chain step is tried: the map has no groups and no order by step (Q5, decision
+42 (5)), so eval:network reads no placements.
+
+**The product's own code:** `projectNetwork` plus `@analyzr/contracts/network-layout`:
+
+- the ELK input in `compareStrings` order, a fixed `elk.randomSeed`, `considerModelOrder`;
+- the ELK result to absolute geometry, through `edge.container`;
+- the focus view's column layout;
+- the geometry checks below.
+
+ELK is passed in, so the module imports no elkjs; in eval it runs in Node.
+
+**Checks**, gated, with full numbers for every landscape but the holdout:
+
+| Check | Condition |
+|---|---|
+| G1 | the layout's CPU time (`process.threadCpuUsage`), the fastest of up to three tries, is at most a budget of at least ten times the idle time S2 measures on the largest gated landscape below the cap (decision 37); S2 writes both numbers here |
+| G2 | no two node boxes overlap |
+| G3 | every edge starts and ends within 3 px of its own two boxes |
+| G4 | no segment crosses a foreign node box |
+| G5 | the overview fits at scale ≥ 0.3 into 1440 × 900 minus the 440 px panel and insets, or the landscape is above the overview cap |
+| G6 | at least 95 % of processes have a focus view at scale ≥ 0.8 (labels ≥ 10 px): three columns on 1018 × 668, the stacked column on 390 × 700 (§4.4) |
+
+Plus determinism: two runs give byte-identical geometry.
+
+Reported per landscape, the holdout through its view:
+
+| Key | Ratio |
+|---|---|
+| `edgesClear` | edges with no segment crossing a foreign node box (G4's share) / the laid-out edges |
+| `focusReadableDesktop` | processes whose focus view fits at scale ≥ 0.8 on 1018 × 668 / the processes |
+| `focusReadablePhone` | the same on 390 × 700 |
+
+**The holdout (`stadtwerke-auental`).**
+
+- Only through a new `NETWORK_HEADLINES` allow-list in `eval/tools/src/holdout.ts`, next to the
+  existing `*_HEADLINES`: the landscape id, its split, each check's pass or fail, and the three
+  ratios above, with English labels as every existing headline has:
+  - `edgesClear`: `'edges crossing no foreign node box'`;
+  - `focusReadableDesktop`: `'processes with a readable focus view (1018 × 668)'`;
+  - `focusReadablePhone`: `'processes with a readable focus view (390 × 700)'`.
+- Each ratio renders through `headlineBucket()`, so a denominator under `MIN_HEADLINE_ITEMS` (40)
+  shows „–“ (decision 33).
+- Failure messages come only from that view; an allow-list test proves that nothing else renders.
+- The thresholds are fixed on `nordwind-handel` and the synthetic landscapes before the first
+  holdout run. A holdout failure is fixed only by a general change verified on those.
+- Console output only while M6 §7 freezes the committed reports; `eval/reports/network.{md,json}`
+  follows after the live runs.
+- It joins the gate list (§12), CI and the lists of holdout consoles in eval/README.md "Holdout
+  headline view" and HANDOFF §9 "Holdout hygiene", all with S2's pull request. Until then every
+  M5 slice from S2 on runs it explicitly.
+
+### 6.2 Unit tests (vitest)
+
+- **`projectNetwork`:**
+  - two pools give two nodes; `call.to` as a process ref;
+  - message, signal and trigger ends; manual ends on a task, a lane and a process ref;
+  - a manual end on a `message_flow` fact (`processId` null): no edge, no open end, counted in
+    `size.endsOutsideProcess`;
+  - parallel relations aggregated, both directions kept;
+  - flows through `participantId`;
+  - missing ends become open ends, changed ends are marked;
+  - obsolete relations absent, rejected ones counted with `live: false`;
+  - findings by kind, `claim-bound` absent;
+  - the caps with their counts, `MAX_NETWORK_MEMBERS` and `tooLarge`;
+  - `compareStrings` order; shuffled input gives identical JSON;
+  - `graphKey` stable under changes that leave the graph as it is.
+- **The event-253 fixture:** 32 nodes; 54 relation edges, three with count 2; 2 flow edges.
+  - Stored as `packages/relations/test/fixtures/nordwind-demo-253.json`, reduced (no rationales,
+    no questions), built once from the prototype's data with a committed script.
+  - It also holds the chain `main`'s 34 steps (id, parent, rank) and its 29 placements (process,
+    step and status), for „Schritt“ (S6).
+  - It imports nothing from eval-tools: eval-tools depends on `@analyzr/relations`, so the reverse
+    would be a cycle.
+- **`impactOf`:** every type in both directions; the reply rule's pins (§3.2); the orientation by
+  start event and its fallback; a `msg_catch` that is a boundary or intermediate event or a
+  receive task is no start; the certainties; accepted-but-changed counts as open; the caps and the
+  expansion budget; a property: impact is a subset of type-blind reachability.
+- **`tracePaths`:** order, `maxHops`, the budget giving `complete: false` on a complete graph of
+  12 processes, the reachability search before the enumeration, the three hints.
+- **Answer size:** with 456-character refs and 200-character names, `JSON.stringify` of
+  `NetworkImpact` and of `NetworkPaths` stays within 400,000 characters at every cap.
+- **CPU pins** (decision 37): `expectLinearTime` with `growth: 4` (100 against 400 synthetic
+  models), and a hub with 300 relations in and 300 out for `impactOf` and `tracePaths`, with a
+  bound on the heap. The helper is a copy in `packages/relations/test/support/timing.ts`, kept
+  alike with `packages/contracts/test/linear-time.ts`, as `apps/server/test/support/timing.ts`
+  is (bpmn-facts' copy holds only `stopwatch` and `within`).
+- **The layout module in Node:** determinism; the `edge.container` case; the focus view's
+  stacked column and its cap per group; a neighbour joined both ways drawn once.
+
+### 6.3 Server integration (Testcontainers)
+
+- 200; 304 on `If-None-Match` after only the policy check and the project row; 404 for a foreign
+  project or an unknown process; 422.
+- An immediate answer while the head's candidate pass is held busy: with an ETag, without
+  `claimBoundUnavailable`.
+- The demo: the read-only role, and every M5 GET passes.
+- The memo hits on an unchanged `seq`; an `analysis.claimed` event moves `seq` but not `graphKey`.
+- Policy matrix rows for the three use cases (CONCEPT §6).
+- The contracts test (422 declared) and no client drift; `oasdiff breaking` against `main`'s
+  `packages/client/openapi.json` reports nothing (run by hand, §3.5).
+- `mcp-tools.json` and `mcp-prompts.json` unchanged until S7.
+- The plugin's `RELEASES` row (§8 item 3).
+- The answer's bytes on the 496-model stress landscape, written into DEVELOPMENT.md.
+
+### 6.4 Web (jsdom)
+
+- The whole app with `stubApi` and a mocked canvas (`apps/web/test/support/render.tsx`).
+- `validateSearch`.
+- The process hits on „Übersicht“.
+- Search, filters, the list.
+- The panel texts and the link targets: `?element=`, `?from=network`, the review's
+  `from=network`.
+- The impact and path panels render the REST answer unchanged, with no computation in the
+  client.
+- Viewers and the demo see no write action; the four tabs are unchanged.
+- The list's paging with `?shown=`; „Allgemeiner Name“ on a generic member.
+- „Schritt“ (S6): „Alle Schritte“, a step with sub-steps, „vorgeschlagen“, a process on several
+  steps, and a project without a chain `main` (404), where „Schritt“ is hidden.
+- §4.9's states with `stubApi` and the mocked canvas:
+  - an empty answer;
+  - more nodes than S2's overview cap, and an overview past `MAX_NETWORK_PROCESSES`, both with
+    „Das Netz ist zu groß …“ and the focus view after a search, the latter with „Die Suche sieht
+    die ersten 2.000 Prozesse.“;
+  - `tooLarge` past a read bound, with the totals and no search;
+  - a canvas whose layout rejects or passes the budget, with the danger toast and „Liste“;
+  - unmount and the budget calling `terminateWorker()` through the canvas handle.
+- `theme.test.ts` also reads the map's stylesheet: no hex, `rgb` or `oklch` values, and no `color`
+  or `fill` in `--cd-success` or `--cd-warning` on text. It also reads the `.ts` sources of the
+  network canvas folder (the renderer and the overlays draw SVG text themselves): no success or
+  warning `fill` or `color` on `text` or `tspan` elements or overlay HTML, and colours only
+  through `cssVariableOf(<palette key>)`. Today it reads only `src/index.css` and the `.tsx`
+  files.
+- `bpmn-io-look.test.ts` extended; the bundle guard as in §5.
+
+### 6.5 Playwright
+
+Not in CI. Each slice names explicit runs against an agent-owned compose project `analyzr-m5` on
+free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md).
+
+- `e2e/network-harness.spec.ts`: a Vite-served harness, like
+  `apps/web/e2e/value-chain-import.spec.ts`. The DOM's geometry equals the layout module's output
+  and passes G2 to G4 at 1440 × 900 and 400 × 860.
+- `e2e/network.spec.ts`:
+  - search „zahl“, select, the panels, the list;
+  - the links to the model view and the review screen, and back;
+  - impact and paths (S5);
+  - no `securitypolicyviolation` (the worker included), as `value-chain.spec.ts` collects them;
+  - `probeBpmnColours` after a visit to the map.
+- `e2e/ui-load.spec.ts`: the new screen at 1440 × 900 and 390 × 844, with a full page of the
+  list, a control budget of its own and no ids.
+- `e2e/demo.spec.ts`: visits the map on `nordwind-handel` only, never the holdout's project, and
+  fails on any write request and any 4xx or 5xx answer, as it does today.
+
+### 6.6 Owner action
+
+As M4's import check (M4 §9): the owner opens the holdout's map on their own stack or in the demo
+and answers „lesbar“ or „nicht lesbar“. HANDOFF records only that answer and decision 33's view. No
+agent drives a browser on the holdout's project.
+
+### 6.7 Gates
+
+Every slice runs `pnpm format:check`, `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`,
+`pnpm eval:candidates`, `pnpm eval:replay`, `pnpm eval:placements` and `pnpm eval:descriptive`,
+and from S2 on `pnpm eval:network`. Issue #2's gate list lacks `eval:placements` and
+`eval:descriptive` (§12).
+
+## 7. Permissions, events, demo, limits
+
+| Capability | Scope | Min role | Principal |
+|---|---|---|---|
+| Read the network, impact and paths | `analyzr:read` | viewer | any (agent tokens included) |
+| Read named views (S8) | `analyzr:read` | viewer | any |
+| Save named views (S8) | `analyzr:write` | editor | per Q8 (b): any, with `source_kind` recorded, or humans only |
+
+- No new permission: the rows map onto `read` and `write` of `policy.ts`, as M4 §7 mapped its
+  rows.
+- **Events:** none in S1 to S7, because nothing writes. S8 adds `network_view.*`, appended with a
+  dense `seq`, which moves the network's and the landscape's ETags.
+- **Demo** (decision 20; CONCEPT §6 "Read-only demo"):
+  - every M5 GET passes `demoReadOnlyGuard` (`apps/server/src/http/demo-guard.ts`);
+  - the read-only database role with its 30 s statement timeout
+    (`apps/server/src/db/demo-role.ts`);
+  - `/mcp` answers 404;
+  - S8's writes answer 403 `demo-readonly`.
+- **Limits:**
+  - no limit per caller, because nothing parses (decision 39);
+  - safety rests on the caps (§2.7, §3.2, §3.3), the memo and the CPU pins;
+  - the demo's one shared visitor principal is covered by the bounded work per request;
+  - a rate limit stays open (HANDOFF §7 "Request limits").
+- **Export:** none; „Link kopieren“ only.
+
+## 8. Changes to earlier contracts
+
+1. New `packages/contracts/src/api/network.ts` (`ProcessNetwork`, `NetworkImpact`,
+   `NetworkPaths`) and three GET routes in `routes.ts` (80 operation ids become 83); the client
+   regenerated.
+2. A new zod-free subpath `@analyzr/contracts/network-layout`, in the ESLint and bundle guard
+   allow-lists. The CLI does not import it, and it is not exported from the contracts' index, so
+   it does not change the plugin's bytes.
+3. The integrate plugin's `analyzr.mjs` bundles `apps/cli`, `packages/client` and
+   `packages/contracts` (HANDOFF §9), and today every one of the 80 operation ids appears in it.
+   S3 therefore needs a new plugin version and its `RELEASES` row: the version after 0.1.13 (Q4,
+   decision 42 (4)). S8 would need another.
+4. Web-only unions: `CanvasHeader`'s `area.to` gains `'/projects/$project/network'`; the review
+   screen's `from` and the model view's new `from` gain `'network'`.
+5. Unchanged:
+   - `GET …/landscape` and `Relation`;
+   - `FindingKind`;
+   - the `get_landscape` output;
+   - claim inputs, procedures and recordings;
+   - the committed reports, until the live runs;
+   - `mcp-tools.json` and `mcp-prompts.json`, until S7.
+6. S7: two tools in `mcp-tools.json`. S8: migrations 0025 and 0026 and the routes of named views.
+7. An "As delivered" block with its deviations (D1, …) follows per slice, as in M4 §8.
+
+## 9. Slices
+
+| Slice | Scope | Effort |
+|---|---|---|
+| M5 S0 | Concept and decisions: this document; the interview on Q1–Q6 recorded in HANDOFF §4; the doc fixes of §12 that need no code; the issue #2 comment | 0.5 d |
+| M5 S1 | Network core, pure: `projectNetwork`, `impactOf`, `tracePaths` in `@analyzr/relations`; the event-253 fixture; unit and CPU tests. No contract, plugin, dependency or route change | 3 d |
+| M5 S2 | Layout and readability check: `@analyzr/contracts/network-layout`; elkjs pinned in eval-tools, then `pnpm notices` (elkjs's „EPL-2.0 OR GPL-3.0-or-later“ entry lands here); `loadLandscapeMeta`; `eval:network` on the console; `NETWORK_HEADLINES`; ELK options tuned (BRANDES_KOEPF against NETWORK_SIMPLEX); the overview cap measured; the worker spike under the CSP; `eval:network` in AGENTS.md's gate list, in `.github/workflows/ci.yml` and in the lists of holdout consoles | 2.5 d |
+| M5 S3 | Network routes: contracts, the three routes, `headTopology`, the use cases, `NetworkMemo`, the ETag; policy matrix rows; the plugin version | 3.5 d |
+| M5 S4 | The map page: route, lazy page, diagram-js canvas, the ELK worker, panel, search, filters, list, focus view, phone, entry points, `from=network`, bundle guard, CSS, Playwright, DEVELOPMENT.md "Web UI" | 6 d |
+| M5 S5 | Impact and paths on the map: the panel's actions, highlighting, state in the URL | 2.5 d |
+| M5 S6 | Steps on the map: the step filter „Schritt“ from `GET …/value-chains/main`; „Im Prozessnetz zeigen“ in the step view | 2 d |
+| M5 S7 | MCP: `impact_of` and `trace_landscape_path`, after the live runs (Q4, decision 42 (4)) | 1.5 d |
+| M5 S8 | Named views, only if Q8 (b) or (c) | 3 d |
+
+About four and a half weeks without S8 (21.5 d). Below, S0 to S8 mean M5 S0 to M5 S8.
+
+**Merge plan** (Q4, decision 42 (4), which amends decision 24 (6) for M5).
+
+- S1 and S2 may be merged on the owner's OK at any time, since neither changes the plugin; S3 to
+  S5 go into one pull request as the next plugin version after 0.1.13; S7 follows the live runs.
+- S6 is web only and merges after S4 on the owner's OK. S8, only on Q8 (b) or (c), takes a plugin
+  version of its own after S3 to S5's.
+- The owner sees the drawn map from S4 on the branch stack before S3 to S5 merge.
+
+**Done when** (each slice also: all gates of §6.7 green, `eval:network` from S2 on, and
+DEVELOPMENT.md updated with the measured numbers):
+
+- **S0**
+  - The owner's answers to Q1–Q6 are recorded in HANDOFF §4; Q7 and Q8 wait for their slices.
+    Done on this branch: decision 42 (2026-12-19), and §13.
+  - CONCEPT §5, §8 and §10, decision 15, HANDOFF §7 "Process network map, M5", M4's wording, and
+    the stale numbers in HANDOFF and DEVELOPMENT.md are corrected (§12); no code changes. Done on
+    this branch, but for the bundle guard's comment, which S4 corrects (§5).
+  - The issue #2 comment (§12) is posted with the owner's OK once S0 is merged, linking the
+    concept on `main`. Open: drafted, its wording waits for the owner's OK.
+- **S1**
+  - The unit table of §6.2 passes.
+  - The fixture's pins: 32 nodes; 54 relation edges, three with count 2; 2 flow edges; the reply
+    rule's pins.
+  - Shuffled input gives identical JSON; `expectLinearTime` and the answer-size pins hold.
+  - The `eval:candidates` and `eval:replay` reports are byte-identical; the plugin release test is
+    green without a new row.
+- **S2**
+  - G1 to G6 pass on `nordwind-handel` (rule tier and event 253), with every number printed. The
+    edge length on the fixture is at most 15,603 px, or the deviation is explained here.
+  - The holdout shows only check statuses and buckets, proven by the allow-list test.
+  - Determinism.
+  - The worker spike passes under the real CSP, `terminateWorker()` included; the
+    `edge.container` probe passes on the pin.
+  - The cap (processes and edges), G1's budget, the focus view's cap per group, the layout budget
+    of §4.9 and the node placement strategy are written into this document (§6.1, §11) before
+    the first holdout run.
+  - The stress variant stays within its time limit or reports `too large`.
+  - `pnpm notices` run; elkjs's „EPL-2.0 OR GPL-3.0-or-later“ entry appears in
+    `THIRD-PARTY-NOTICES.md`, and its test is green.
+  - AGENTS.md's gate list, `.github/workflows/ci.yml`, eval/README.md "Holdout headline view" and
+    HANDOFF §9 "Holdout hygiene" name `eval:network`.
+  - No holdout file opened; `analyzr.mjs` unchanged.
+- **S3**
+  - 200, 304, 404 and 422; an immediate answer while a candidate pass is busy; the demo's GETs
+    pass.
+  - `tooLarge` past each read and overview bound; the worst-case JSON size at the caps.
+  - REST equals the pure functions on three fixtures: the event-253 fixture, §6.2's hub with 300
+    relations in and 300 out, and a project past an overview bound.
+  - Policy matrix rows; no client drift; `oasdiff breaking` against `main` reports nothing (run
+    by hand, §3.5).
+  - `mcp-tools.json`, `mcp-prompts.json` and `FindingKind` unchanged.
+  - The plugin's `RELEASES` row; the answer's bytes and cost measured.
+- **S4**
+  - The bundle guard of §5 passes; `THIRD-PARTY-NOTICES.md` regenerated again only if `apps/web`
+    changes it.
+  - Green on `analyzr-m5` at 1440 × 900 and 390 or 400 px: `network-harness`, `network.spec`
+    (no CSP violation, `probeBpmnColours` unchanged), `ui-load` and `demo.spec`
+    (`nordwind-handel` only).
+  - The four tabs unchanged; viewers and the demo see no write action.
+  - §4.9's states covered in jsdom (§6.4): empty, above the overview cap and past
+    `MAX_NETWORK_PROCESSES` with the focus view, `tooLarge` past a read bound, layout failure and
+    the budget with „Liste“, `terminateWorker()` on unmount.
+  - The owner has looked at the map on the branch.
+- **S5**
+  - The panel equals the REST answers in content and order.
+  - `network.spec` covers impact both ways, a path, the hints and the focus view at 390 px.
+  - A reload restores the analysis from the URL.
+- **S6**
+  - „Schritt“ (§4.5), sub-steps included, highlights without moving nodes; „vorgeschlagen“ is
+    marked; a process on several steps (at most 3 live per principal,
+    `MAX_LIVE_STEPS_PER_PROCESS`) is selected under each; without a chain `main` „Schritt“ is
+    hidden; all covered in jsdom (§6.4). No contract change.
+  - „Im Prozessnetz zeigen“ in the step view opens the map with `?step=` and `from`, covered in
+    jsdom and `network.spec`.
+- **S7**
+  - `mcp-tools.json` changes by exactly the two tools.
+  - MCP equals REST on S3's three fixtures, caps included.
+  - Tool errors carry problem+json; the demo's `/mcp` still answers 404; no procedure version
+    changes.
+- **S8**
+  - Migration tests pass on existing data; the triggers refuse UPDATE and DELETE.
+  - 428 and 412 on `If-Match`; two parallel creates at view 50 and with one name.
+  - 403 in the demo, `demo.spec` passing.
+  - Events with a dense `seq`; `graphKey` unchanged.
+  - Policy matrix rows.
+
+**Owner action.** The look at the holdout's map (§6.6), after S4.
+
+**Later.** A criteria table (Criterion | Status | Evidence) and, per slice, an "As delivered"
+block and a checklist, as in M4 §9.
+
+## 10. Out of scope
+
+- **Runtime overlays (Camunda 7 and 8 Operate)**: later, not in M5 (Q6, decision 42 (6)).
+  CONCEPT §11 defers runtime data; analyzr reaches no system outside itself and holds no
+  credentials of a customer's tools; the demo has no engines. HANDOFF §7 "Later" lists them.
+- Editing on the canvas: drawing, removing or deciding relations or placements.
+- The OKF export (decision 22).
+- Pinned or dragged positions, unless Q8 (c), and positions per version ("as of seq").
+- Data stores and resources as nodes; relations across projects; external placeholders.
+- Candidates („mögliche Relationen“) and `claim-bound` on the map.
+- The value chain finding `sequence-contradiction` (M4 §3.4): it would extend
+  `ValueChainFindingKind`, which `get_value_chain`'s output in `mcp-tools.json` carries, so it is
+  frozen for the live runs.
+- Relation tables between steps (M4 §3.4, §4 and §10); they stay R1. „Im Prozessnetz zeigen“ in
+  the step view (S6) opens the map with `?step=`, whose „Liste“ shows the connections of the
+  step's processes and marks each proposed placement „vorgeschlagen“ (§4.5). A table per pair of
+  steps would add relations up over placements that are, in the demo, all 29 unreviewed agent
+  proposals (§11), with no row to mark that on.
+- MCP resources, `get_process_network`, a `landscape` procedure, a `review_landscape` prompt, an
+  MCP App widget.
+- CLI commands for impact and paths.
+- Views per user (server mode, R1) and `analyzr:view/` links from chain steps.
+- Live push (SSE or an events route): the map fetches again with `If-None-Match`.
+- An SVG or PNG export of the map.
+- A global search or command palette.
+- Changes to `GET …/landscape` or `Relation`; raising the 240 KB entry ceiling.
+- Compound groups by step and a layout ordered by step (Q5, decision 42 (5)).
+- Touch pan and pinch on the canvas.
+
+## 11. The prototype and what it taught
+
+Built on 2026-12-18 outside the repository and measured again on 2026-12-19; HANDOFF §7 "Process
+network map, M5" records it. Its files may vanish with the session that built them, so this
+section keeps its numbers, and S1 commits a reduced fixture of its data.
+
+**Data.**
+
+- The demo's `nordwind-handel` read as the visitor at event 253: `GET …/landscape`, each model's
+  head facts, the value chain `main` and its placements.
+- The script that built the prototype's `graph.json` was not kept. Its joins were reconstructed
+  and reproduce it exactly (57 of 57 endpoints, 29 of 29 placements): an endpoint that is already
+  a process ref is used as is (the 12 call targets); any other goes through its head fact's
+  `processId`.
+- 31 models give 32 nodes: `finanzen/kreditpruefung` has the pools „Auskunftei-Schnittstelle“ (1
+  relation) and „Kreditprüfung“ (5). Its two in-file message flows drew no edge.
+- 57 relations:
+
+  | Cut | Counts |
+  |---|---|
+  | By type | call 12, message 37, signal 6, trigger 2 |
+  | By status | accepted 9 (all calls, rule tier, source `rule`), proposed 48 (source `agent`) |
+  | By tier | rule 9, key 33, lexical 15 |
+
+  No held, rejected or manual relations. 54 directed pairs, 49 unordered ones; 3 typed pairs with
+  2 relations (a key-tier and a lexical message each); 5 pairs joined both ways. One connected
+  component, with cycles.
+- With accepted relations only, 9 edges touch 11 processes; 21 had no visible edge.
+- Most connected, by relations: „Order handling“ 10, „Bestellanforderung“ 7, „Rechnungsstellung“ 7.
+- 29 placements, all proposed (lexical 25, key 4); 3 processes unplaced; 34 steps, 12 of them top
+  level; 9 groups when grouped by step.
+- 8 visible findings with 9 counts on 8 processes.
+
+**Layout.** elkjs 0.9.3 from cdnjs; layered, direction RIGHT, ORTHOGONAL edge routing,
+NETWORK_SIMPLEX node placement; spacing `nodeNodeBetweenLayers` 44, `nodeNode` 18, `edgeNode` 14,
+`edgeEdge` 7, `edgeNodeBetweenLayers` 14, padding 24.
+
+| Variant | Size (px) | Fit scale | Edge length (px) | Bends |
+|---|---|---|---|---|
+| Plain | 2006 × 688 | 0.49 desktop, 0.16 phone | 15,603 | 108 |
+| Grouped by step (`exp.cjs`) | 3540 × 864 | 0.28 | 78,124 (5.0×) | 296 |
+| Grouped by step (browser, by rank) | 3028 × 881 | 0.33 | 72,477 (4.6×) | 295 |
+| Accepted only, plain | 728 × 1566 | 0.37 | 820 | – |
+| Accepted only, grouped | 1031 × 1352 | – | 1,801 | – |
+
+- No ELK variant brings the grouped layout below about 70,000 px: `mergeEdges` gives 71,021,
+  direction DOWN 69,914, and the compaction strategy `compact` throws „Invalid hitboxes for
+  scanline constraint calculation“.
+- Text at the fit scale: about 6 px plain, about 4 px grouped, about 2 px on a phone.
+
+**Pitfall.** elkjs 0.9.3 returns child coordinates relative to their parent and edge points
+relative to `edge.container`, also for edges declared at the root; `elk.json.shapeCoords` and
+`elk.json.edgeCoords` change nothing. Hence the step to absolute geometry in `network-layout`.
+
+**Scaling** (measured on 2026-12-19 with elkjs 0.12.2 `elk.bundled.js` in Node 24, the options
+above plus `randomSeed` and `considerModelOrder`; seeded random directed graphs of 220 × 52 px
+nodes, 15 % of the edges into 5 hubs; CPU time):
+
+| Processes / edges | NETWORK_SIMPLEX | Default placement (BRANDES_KOEPF) |
+|---|---|---|
+| 32 / 57 | 0.58 s, 3008 × 708 px | – |
+| 100 / 300 | 8.8 s, 7016 × 2220 px (fit about 0.14 in G5's viewport) | 2.2 s with model order, 1.6 s without, 7216 × 3965 px |
+| 200 / 700 | 144 s, 140 MB heap | 3.2 s without model order |
+| 400 / 1,500 | not finished after 280 s | 12.7 s without model order, 408 MB heap, 23,336 × 18,984 px |
+| 32 / 400 (dense, like the stress variant) | 95 s | – |
+
+So G5 fails near 100 processes whatever the placement, and the overview cap lands well below it
+(§6.1). S2 measures BRANDES_KOEPF against NETWORK_SIMPLEX on the gated landscapes and records the
+choice here.
+
+**Impact, type-blind.** Along the arrows „Order handling“ reaches 12 processes; „Kreditprüfung“
+reaches 20 of the other 31 against the arrows and 12 along them. „Dealer onboarding“ shows up two
+steps after „Order handling“ only through the shared credit check. Generic names link unrelated
+processes: the one relation of „Auskunftei-Schnittstelle“ is a key-tier proposal on the message name
+„Antwort“ to „Bestellanforderung“.
+
+**Checks** (`run.cjs`, Playwright in Chromium at 1440 × 900 and 400 × 860): 32 nodes, 57 edges, 0
+edge ends further than 3 px from their box, 0 overlaps, no horizontal scroll, no console error;
+„Nachgelagert“ on „Order handling“ gives 12; „zahl“ gives 2 hits; the list has 57 rows; hiding the
+proposals leaves 9 edges; grouped, 9 groups and still 0 bad edge ends.
+
+**What worked:** the existing data suffices; ELK's layered orthogonal layout for 32 nodes; the
+type shown by line end plus colour and the status by dashes; dimming around a focus and reach by
+distance; the agent's question on a relation; findings on nodes; links into the model view;
+read-only; the list as a fallback.
+
+**What was weak, and what this concept changes:**
+
+| Prototype | Concept |
+|---|---|
+| Unreadable at the fit scale | the focus view and labels by zoom (§4.4) |
+| Names cut after 26 characters | two lines with an ellipsis after the second |
+| The legend covered nodes | the legend in the panel |
+| `centerOn` cut the selection off | „Auswahl einpassen“ |
+| A new layout on every filter | filters dim only |
+| One edge per relation | edges aggregated with „2×“ |
+| Pool names broken mid-word (`.mono` with `break-all`) | names in the sans font, broken between words |
+| No link to the review, no `?element=` | „Prüfen“, `?element=` |
+| Type-blind impact | §3.2 |
+| Generic names link unrelated processes („Antwort“) | „Allgemeiner Name“ on the edge's members and in the list, „über einen allgemeinen Namen“ on impact rows (§4.3, §4.6, §4.8); deciding stays with the review |
+| `svg role="img"` hides the nodes from assistive technology | the list is the accessible equivalent |
+
+**The two findings** (HANDOFF §7 "Process network map, M5"):
+
+- **(a)** Grouping by value chain step (the agent's unreviewed placements, as ELK compound nodes)
+  makes the edges about five times as long (78,124 against 15,603 px) and drops the fit scale
+  from 0.49 to 0.28. So the map starts plain, with the step as a filter (Q5, decision 42 (5)).
+- **(b)** What a change affects depends on the relation's type (a call's callers against the
+  arrow, a message's receivers along it). So impact is defined per type, with the reply rule and
+  two certainties (§3.2, Q7).
+
+**What else it taught:** a server projection instead of one request per model (§2.3); a stable,
+deterministic layout (§2.8, §6.1); accepted relations alone leave most of the demo without a line
+(Q1); in-file message flows must be edges (§2.2).
+
+## 12. Doc fixes and upstream asks
+
+S0 made the fixes below that need no code (each marked "done in S0"); the bundle guard's comment
+waits for S4, the issue #2 comment for the owner's OK after S0's merge, and the additions for
+`eval:network` for S2's pull request.
+
+- **CONCEPT §5** (done in S0): in the tool row that was to ship in R1, `impact_of` and
+  `trace_landscape_path` moved to M5 S7; `put_model`, `requeue_analysis`, `get_findings` and the
+  resources were marked as not delivered (M6 §7: 21 tools, 3 prompts, no resources); its HTTP
+  line's "checked by `oasdiff breaking`" named a check no CI step, script or test runs, and became
+  "to be checked by hand with `oasdiff breaking`" (§3.5).
+- **CONCEPT §8** (done in S0): the Web row's "diagram-js + elkjs for the map (R1)" became "… for
+  the Prozessnetz (M5; elkjs in a browser worker, owner decision 42 (3))".
+- **CONCEPT §10** (done in S0): the map, saved views, `impact_of` and `trace_landscape_path` moved
+  from R1 to a row of their own, M5; "landscape map" became „Prozessnetz“.
+- **Decision 15** (HANDOFF §4; done in S0): a note that decision 22 superseded its "(R1)".
+- **HANDOFF §7 "Process network map, M5"** (done in S0): its scope, which listed "value chain
+  steps as groups, saved views", follows this concept and the answers to Q1 to Q6; it says that
+  Q7 and Q8 are asked at S5 and S6; „Next“ points to S1, then S2; it records that the concept was
+  written on „mach weiter“ (decision 41 (1)).
+- **M4** (done in S0): its intro, §4 and §10 called the landscape map R1. §4's "Relations between
+  steps come with the landscape map (R1)" became "… stay R1 (M5 §10); „Im Prozessnetz zeigen“
+  shows a step's connections (M5 S6)"; §3.4 and §10 keep the tables and `sequence-contradiction`
+  in R1.
+- **Issue #2** (a comment, drafted in S0 and posted with the owner's OK once S0 is merged, so
+  that it links the concept on `main`; GitHub deletes the branch at the merge):
+  - it cites HANDOFF §7 "Next milestone"; the heading is now "Process network map, M5";
+  - its gate list lacks `eval:placements` and `eval:descriptive`;
+  - its "CONCEPT R1 runtime overlays" stand only in HANDOFF §7 "Later";
+  - where the answers to Q1 and Q5 depart from its proposed scope and from its first acceptance
+    criterion's „with the value chain steps as groups“: proposals shown by default; no groups by
+    value chain step, the step is a filter;
+  - that views are links in M5 and that named views with positions are asked at S6 (Q8).
+- **Stale numbers:**
+  - the bundle guard's comment says 228.1 KB; the entry measures 234.5 KB (S4 fixes the comment);
+  - HANDOFF §7 "M4" said the entry is 199.8 KB and the chain-only code 37.0 KB; they are 234.5
+    and 24.3 KB (done in S0);
+  - DEVELOPMENT.md's schema paragraph ended at `0023_finding_name_fan_out`;
+    `0024_finding_claim_bound` exists (done in S0).
+- **With S2's pull request**, confirmed by the owner's OK to merge it:
+  - AGENTS.md: `pnpm eval:network` joins the gate list;
+  - `.github/workflows/ci.yml` gains an `eval:network` step in the job that runs the other eval
+    gates (console only until the reports are unfrozen; the holdout through `NETWORK_HEADLINES`);
+  - eval/README.md "Holdout headline view" gains eval:network's console and headline ratios, and
+    HANDOFF §9 "Holdout hygiene" its list of holdout consoles.
+- **Upstream (elkjs):** nothing to ask. DEVELOPMENT.md records the worker's self-registration and
+  the `edge.container` behaviour.
+
+## 13. Open questions for the owner
+
+Written on „mach weiter“ with no recorded reaction to the prototype (decision 41 (1)), so Q1, Q5
+and Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on
+2026-12-19 (decision 42); Q7 and Q8 are asked at their slices. Each answer is recorded as the
+quoted option label; the recommended option comes first.
+
+**Asked at S0, decided**
+
+1. **Q1 – Which relations does the map show when it opens?** (issue #2's open question 1)
+   - (a) „Angenommene und offene“ (recommended): Angenommen solid, Vorgeschlagen dashed,
+     Vorgemerkt dotted; Abgelehnt only in the list; impact split into „gilt“ and „nur über
+     offene Relationen“.
+   - (b) „Nur angenommene“: proposals one filter click away (issue #2's proposal); impact opens
+     with „gilt“ only (`include=accepted`), the open part one click away.
+   - (c) „Je nach Anteil“: accepted only, unless that leaves more than half of the processes
+     without a line; then as (a). Impact opens with the same choice.
+
+   Reason: in the demo accepted relations and the two in-model flows leave 19 of 32 processes
+   without a line (21 without the flows), and proposals are open work that links straight into
+   the review. Decided 2026-12-19 (decision 42): „Angenommene und offene“.
+
+2. **Q2 – Where do you reach the map?** (decision 26)
+   - (a) „Über Übersicht und Kontext“ (recommended): „Modell oder Prozess suchen …“ and a button
+     „Prozessnetz“ on „Übersicht“, plus „Im Prozessnetz zeigen“ in the model view, the review
+     screen and the step view.
+   - (b) „Fünfter Tab „Prozessnetz““.
+   - (c) „Ansicht in „Relationen““.
+
+   Reason: looking a process up is core job 5 and your own question of decision 41; the four tabs
+   and their tests stay, and links cost fewer of the 5.5 KB the entry has left. Decided
+   2026-12-19 (decision 42): „Über Übersicht und Kontext“.
+
+3. **Q3 – Canvas, layout engine, budget and licence?** (CONCEPT §8, decision 21)
+   - (a) „diagram-js, elkjs im Browser-Worker“ (recommended): map code within its own 30 KB gzip
+     budget; the ELK worker (467 KB gzip) loaded only when the whole network opens, up to the
+     overview cap, never for a phone's focus view; elkjs's „EPL-2.0 OR GPL-3.0-or-later“ the
+     first such entry in `THIRD-PARTY-NOTICES.md`, used unmodified under EPL-2.0.
+   - (b) „elkjs auf dem Server“: no ELK download, but a bounded layout pool, EPL code in the server
+     image and CPU on the shared 1 GB demo machine.
+   - (c) „Eigenes SVG statt diagram-js“: no new dependency in the map's chunk, but pan, zoom,
+     selection and overlays rebuilt by hand, outside the shared diagram-js chunk.
+   - (d) „dagre (MIT) statt elkjs“: no new licence, but no orthogonal routing and an unproven
+     result.
+
+   Reason: the prototype proved ELK's layered orthogonal layout for 32 processes, but ELK serves
+   only landscapes up to the overview cap (well below 100 processes, §11 "Scaling"); above it the
+   focus view and the list need no ELK. diagram-js is already the shared 76.1 KB chunk with
+   navigation, selection and overlays, and a layout in the browser keeps the public server's
+   reads cheap while the rate limit is open. Decided 2026-12-19 (decision 42): „diagram-js, elkjs
+   im Browser-Worker“.
+
+4. **Q4 – When do M5's routes and the MCP tools ship?** (decision 24 (6), decision 41 (2) and
+   (3), M6 §7)
+   - (a) „Nach 0.1.13, MCP nach den Live-Läufen“ (recommended): S1 and S2 at any time; S3 to S5 in
+     one pull request as the plugin version after 0.1.13; `impact_of` and `trace_landscape_path`
+     (S7) after your live runs.
+   - (b) „Freeze für zwei Lesewerkzeuge jetzt aufheben“: as (a), but S7 now, before the live
+     runs, so `mcp-tools.json` grows from 21 to 23 tools while M6 §7 freezes the surface for
+     comparable runs.
+   - (c) „M5 vor 0.1.13“: M5 takes 0.1.13; M6 S6 step 5 with F6 and F7 and the five bundled bumps
+     (zod 4.6.7, commander 15.1.0, bpmn-moddle 10.4.0, zeebe-bpmn-moddle 2.0.1, rolldown 1.4.0)
+     move to 0.1.14. (As asked; decision 42 (8) is to lift the last two to 2.1.0 and 1.5.0.)
+   - (d) „M6 zuerst, wie Entscheidung 24 (6)“: the slices are built on their branches, and nothing
+     of M5 merges before M6 S6 step 5 (0.1.13) and M6 S7 after your live runs; S3 to S5 then take
+     the first plugin version after M6 S7. The map lands weeks later: after your live runs and M6
+     S7's 6 d.
+
+   Reason: your live session runs plugin 0.1.12 and 0.1.13 is promised to S6 step 5, while REST
+   gives the same answers meanwhile and S7 completes issue #2's parity of UI, REST and MCP; (a),
+   (b) and (c) let M5 slices land while M6 is in progress, which sets aside decision 24 (6)'s
+   order for them, and only (d) keeps it. Decided 2026-12-19 (decision 42): „Nach 0.1.13, MCP nach
+   den Live-Läufen“.
+
+5. **Q5 – Groups by value chain step?** (before S2; issue #2's open question 2 and its first
+   acceptance criterion „with the value chain steps as groups“; prototype finding (a); (b) adds
+   to (a))
+   - (a) „Erst schlicht, Schritt als Filter“ (recommended): the step highlights its processes
+     without moving nodes (S6); no groups.
+   - (b) „Dazu: nach Schritt ordnen, wenn messbar besser“: an ELK partition experiment in S6 that
+     ships only if edges stay at most twice as long as plain and G2 to G4 pass.
+   - (c) „Gruppen von Anfang an“: compound groups by step; S2 tunes ELK for them, S3 puts the
+     placements into `graphKey`, and S4 draws them.
+
+   Reason: groups made the edges 4.6 to 5 times as long and dropped the fit from 0.49 to 0.28,
+   and all 29 demo placements are unreviewed proposals; asked now because S2's ELK options, S3's
+   `graphKey` and S4's canvas would otherwise settle „plain first“ before you answer. Decided
+   2026-12-19 (decision 42): „Erst schlicht, Schritt als Filter“.
+
+6. **Q6 – When do runtime overlays from Camunda follow?** (issue #2's open question 3)
+   - (a) „Später, nicht in M5“ (recommended): HANDOFF §7 "Later" keeps them.
+   - (b) „Als eigener Meilenstein direkt nach M5“: a concept of its own for reaching the engines
+     and holding their credentials first.
+   - (c) „In M5 als weiterer Slice“: M5 grows by a slice that reaches Camunda Operate.
+
+   Reason: CONCEPT §11 defers runtime data, analyzr reaches no system outside itself and holds no
+   credentials of a customer's tools, and the demo has no engines (decision 20). Decided
+   2026-12-19 (decision 42): „Später, nicht in M5“.
+
+**Asked at the slice**
+
+7. **Q7 – How does „Betroffene“ decide what is affected?** (at S5; S1 builds the default;
+   prototype finding (b))
+   - (a) „Je Art, mit Antwortregel“ (recommended): a call affects its callers; a message, signal,
+     trigger or manual relation its receivers; a shared service's replies to its other askers do
+     not carry on (askers told apart by their start events), and the panel counts what it held
+     back.
+   - (b) „Je Art, ohne Antwortregel“: „Dealer onboarding“ then counts as affected by „Order
+     handling“ through the shared „Kreditprüfung“.
+   - (c) „Entlang und gegen die Pfeile wie im Prototyp“.
+
+   Reason: type-blind reach let „Kreditprüfung“ touch 20 of 31 processes and made „Dealer
+   onboarding“ look dependent on „Order handling“; the rule removes that and says when it held
+   something back. Until decided: (a), depth 3.
+
+8. **Q8 – Saved views?** (at S6; issue #2's „named views with positions and filters per
+   project“)
+   - (a) „Ansichten als Link, ohne gespeicherte Positionen“ (recommended): a view is the copied
+     link (§3.4); no named views.
+   - (b) „Dazu: benannte Ansichten im Projekt, ohne gespeicherte Positionen“ (S8): a table, routes,
+     events and another plugin version; saved with `write`, which agent tokens hold too, so
+     either „Von Agenten gespeicherte Ansichten markiert“ (recommended within (b): `source_kind`
+     recorded) or „Nur Menschen speichern“ (a principal rule).
+   - (c) „Mit gespeicherten Positionen“: named views that also keep dragged positions: a
+     migration, positions that go stale with every ingest, and dragging as editing on the map.
+
+   Reason: positions are stored only on (c): the layout is deterministic per `graphKey`, stored
+   positions go stale with every ingest, and dragging would be editing on the map; a link shows
+   the same picture, works in the demo and writes nothing. Until decided: (a).

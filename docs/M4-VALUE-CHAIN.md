@@ -12,8 +12,9 @@ proposed ad hoc, review, eval) and **M4b** (the `placement` pipeline kind and th
 prompt).
 
 M1-SKELETON.md still names M4 "full v1 UI (inbox, review screen, landscape map)". That plan is
-superseded: M2 delivers inbox and review, the landscape map is R1, and M4 is the value chain,
-as M2's out-of-scope list says.
+superseded: M2 delivers inbox and review, M4 is the value chain, as M2's out-of-scope list says,
+and the process network map („Prozessnetz“ in the UI) is M5
+([M5-PROCESS-MAP.md](M5-PROCESS-MAP.md); R1 until HANDOFF decision 22).
 
 "Placement" avoids a clash: in the `.vc.json` format, an `assignment` connection links an org
 unit to a step. analyzr keeps upstream's names (`orgUnit`, `assignment`) for parsed elements.
@@ -495,7 +496,8 @@ fällig“; when the task failed or processes are due without a queued or claime
 get „Erneut einplanen“ or „Aufgabe einplanen“ (`requeue {valueChain: true}`), viewers the hint.
 - **Drill-down:** double-click in view mode or **Open step** → `/…/value-chain/steps/$elementId`:
   breadcrumb, sub-steps, the step's processes (own, subtree, reached by call) linking to their
-  model views. Relations between steps come with the landscape map (R1).
+  model views. Relations between steps stay R1 (M5 §10); „Im Prozessnetz zeigen“ shows a step's
+  connections (M5 S6).
 - **Viewers** get read-only canvas and panels. Playwright covers view, save, conflict, review,
   drill-down, link set and clear, a deleted and re-added step getting a fresh id, and the bpmn-js
   review screen after visiting the chain page (CSS, §5).
@@ -1613,15 +1615,16 @@ recordings, `eval/reports` relations sections and the released relations skill u
 
 ## 10. Out of scope
 
-The graphical process network (landscape map, R1), relation tables between steps and
-`sequence-contradiction` (R1); several chains per project and `analyzr:chain/` or `analyzr:view/`
-links; draft entities, project-subject tasks and server-side layout; org unit ↔ lane matching
-and org units as agent evidence; auto-accepting placements in M4 itself (owner-configured
-auto-accept rules were delivered after S5 as their own slice, HANDOFF decision 19, for relations
-and placements; DEVELOPMENT.md "Auto-accept rules (owner decision 19)"); agents saving revisions; merging
-concurrent edits or real-time co-editing; server-side SVG (the renderer needs a DOM; the UI
-offers `saveSVG()` as a download); linked Git sync of `*.vc.json`; cross-project chains; KPIs on
-steps; ARIS (AML) import; dismissing findings; changes to the modeler itself.
+The graphical process network (the „Prozessnetz“, M5: [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md)),
+relation tables between steps and `sequence-contradiction` (R1; M5 §10); several chains per
+project and `analyzr:chain/` or `analyzr:view/` links; draft entities, project-subject tasks and
+server-side layout; org unit ↔ lane matching and org units as agent evidence; auto-accepting
+placements in M4 itself (owner-configured auto-accept rules were delivered after S5 as their own
+slice, HANDOFF decision 19, for relations and placements; DEVELOPMENT.md "Auto-accept rules (owner
+decision 19)"); agents saving revisions; merging concurrent edits or real-time co-editing;
+server-side SVG (the renderer needs a DOM; the UI offers `saveSVG()` as a download); linked Git
+sync of `*.vc.json`; cross-project chains; KPIs on steps; ARIS (AML) import; dismissing findings;
+changes to the modeler itself.
 
 ## 11. Open questions for the owner
 
