@@ -17,6 +17,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -260,7 +261,10 @@ export async function build(): Promise<BuildResult> {
       if (chunk?.type !== 'chunk' || rest.length > 0) {
         throw new Error(`${entry}: expected exactly one chunk`);
       }
-      const external = chunk.imports.filter((i) => !i.startsWith('node:'));
+      // Node built-ins only: imported as `node:…`, or loaded by name through rolldown's
+      // `__require` shim for a CommonJS module (yaml's `process` and `buffer`), which rolldown
+      // lists among a chunk's imports since 1.5; the drift test pins both per script.
+      const external = chunk.imports.filter((i) => !i.startsWith('node:') && !isBuiltin(i));
       // An entry's own `import('./x.ts')` is inlined into the one chunk, which rolldown then
       // lists as a dynamic import of itself (analyzr-convert's lazy modules); nothing else.
       const dynamic = chunk.dynamicImports.filter((i) => i !== chunk.fileName);
