@@ -34,7 +34,7 @@ overrides:
   hono: 4.13.27
   '@hono/node-server': 2.1.13
   'zod@4': 4.6.6
-  # `pnpm audit` fixes in transitive packages (2026-12-07, semver 2026-12-19).
+  # `pnpm audit` fixes in transitive packages (2026-12-07, semver 2026-12-20).
   # Each is the newest patch, at least three days old (Dependabot's patch
   # cool-down), of the first release line that fixes the advisories, keyed by
   # major so that a parent moving to the next major is not held back. Remove an

@@ -4459,7 +4459,7 @@ the advisories `pnpm audit` reported, seven packages in eight entries: `'cross-s
 @hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
 10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI),
 `'seroval@1': 1.6.12` (@tanstack/router-core's SSR serializer, not in the web bundle) and, since
-2026-12-19, `'semver@6': 6.3.2` (`@babel/core` and its helpers: eslint-plugin-react-hooks,
+2026-12-20, `'semver@6': 6.3.2` (`@babel/core` and its helpers: eslint-plugin-react-hooks,
 shadcn's CLI) and `'semver@7': 7.8.6` (@hey-api/openapi-ts, through `@hey-api/shared`). Each is the newest patch, at
 least three days old, of the first release line with the fix, keyed by major so a parent's next
 major is not held back; the advisories and the parents' ranges are in the comments of
@@ -4472,8 +4472,8 @@ their four advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-
 GHSA-c6wh-w8c3-cv3g) are gone since 2026-12-19: testcontainers 12.2.3 no longer depends on
 archiver. semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing, moderate, fixed in 6.3.2 and
 7.8.6), reported since 2026-12-15 for semver 6.3.1 (`@babel/core` and its helpers, which take
-`^6.3.1`) and 7.8.4 (`@hey-api/shared` pins it exactly), is gone since 2026-12-19 (owner decision
-2026-12-19): the overrides `'semver@6': 6.3.2` and `'semver@7': 7.8.6` above, both published
+`^6.3.1`) and 7.8.4 (`@hey-api/shared` pins it exactly), is gone since 2026-12-20 (owner decision
+42 (10)): the overrides `'semver@6': 6.3.2` and `'semver@7': 7.8.6` above, both published
 2026-11-02 and the only fixed release of their line. 6.3.2 is inside `^6.3.1`, so for 6.3.1 a
 lockfile refresh would have done as well; the override keeps it from coming back. Neither
 vulnerable copy (6.3.1, 7.8.4) reached a runtime image, the web bundle or a plugin: the images'
