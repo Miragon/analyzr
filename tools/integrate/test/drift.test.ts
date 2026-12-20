@@ -276,7 +276,8 @@ describe('plugins/analyzr-integrate generated files', () => {
     expect(
       fresh.packages.map((p) => `${p.name}@${p.version} ${p.license} ${p.scripts.join(',')}`),
     ).toEqual([
-      // in moduleIds (and so listed) although tree-shaking dropped its code
+      // in moduleIds (and so listed); tree-shaking dropped its code but for one `registry()`
+      // call, which rolldown writes without a module comment (in the contracts' routes.ts region)
       '@asteasolutions/zod-to-openapi@9.2.0 MIT analyzr.mjs',
       // the runtime it generated into @analyzr/client (GENERATED_RUNTIMES)
       '@hey-api/openapi-ts@0.99.0 MIT analyzr.mjs',

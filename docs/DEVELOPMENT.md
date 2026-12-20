@@ -2421,16 +2421,17 @@ plan's header and before the counts.
 `tools/integrate` (`@analyzr/integrate`, private) holds the sources (`src/`, the entries in
 `src/cli/`) and the tests. `pnpm --filter @analyzr/integrate generate` (`scripts/generate.ts`,
 `scripts/bundle.ts`) bundles each entry with rolldown 1.5.0 (`tools/integrate`'s own exact pin,
-since plugin 0.1.13; Vite 8.4.4 takes rolldown `~1.5.0`, so the workspace locks this one rolldown,
-which builds the web too), into one unminified ES module that imports Node built-ins only (a
-marketplace install has no `node_modules`; a package without an `exports` map resolves to its ES
-module build, `module`, before its CommonJS `main`, `resolve.mainFields` since 0.1.13), its region
-comments naming `src/…` or `<package>@<version>/<file>`, and writes
-the plugin's `THIRD-PARTY-NOTICES.md` from the modules each bundle contains (bpmn-moddle,
-camunda-bpmn-moddle, min-dash, moddle, moddle-xml, saxen, zeebe-bpmn-moddle, all MIT;
-`analyzr-read.mjs` holds none: only its sources and the zod-free `@analyzr/contracts/paths` and
-`/impact-merge`, so the notices did not change with it). After a change of `src/` or of a bundled
-dependency, also of the contracts' `paths.ts` or `impact-merge.ts` (an `ImportImpact` change that
+since plugin 0.1.13; Vite 8.4.4 takes rolldown `~1.5.0`, and the override
+`'vite>rolldown': 1.5.1` keeps the web's build on 1.5.1, as on `main` since #53), into one
+unminified ES module that imports Node built-ins only (a marketplace install has no
+`node_modules`; a package without an `exports` map resolves to its ES module build, `module`,
+before its CommonJS `main`, `resolve.mainFields` since 0.1.13), its region comments naming
+`src/…` or `<package>@<version>/<file>`, and writes the plugin's `THIRD-PARTY-NOTICES.md` from the
+modules each bundle contains (bpmn-moddle, camunda-bpmn-moddle, min-dash, moddle, moddle-xml,
+saxen, zeebe-bpmn-moddle, all MIT; `analyzr-read.mjs` holds none: only its sources and the
+zod-free `@analyzr/contracts/paths` and `/impact-merge`, so the notices did not change with it).
+After a change of `src/` or of a bundled dependency, also of the contracts' `paths.ts` or
+`impact-merge.ts` (an `ImportImpact` change that
 reaches the merge, M6 S2b's follow-up step 1): run it, commit the result, and move the plugin
 version with its `RELEASES` row (the drift test fails until then). A change to the model bytes
 `normalize-bpmn` writes or to the derivation it declares (`derived`, `losses`) also needs a new
@@ -2458,12 +2459,14 @@ every install), so a filtered test run after such a change must include `@analyz
 the drift test's stale message names these folders. The notices list 13 packages: for
 `analyzr-spec.mjs` bpmn-moddle, min-dash, moddle, moddle-xml, saxen and yaml (ISC); for
 `analyzr-convert.mjs` yaml; for `analyzr.mjs` zod, commander, `@asteasolutions/zod-to-openapi` (in
-the module graph, its code tree-shaken) and `@hey-api/openapi-ts`, whose template code the client's
-`src/generated/client/` and `core/` carry without a `node_modules` path showing it
-(`GENERATED_RUNTIMES` names the generator for every script that bundles `@analyzr/client`); and
-rolldown for its runtime helpers in those three (since 0.1.13 not in `analyzr.mjs`, which bundles
-zod-to-openapi's ES module build). The checks: one chunk per entry, Node built-ins
-only and pinned per bundle in `test/drift.test.ts`, no dynamic import but a chunk's reference to
+the module graph, its code tree-shaken but for one `registry()` call, which rolldown writes
+without a module comment, so it sits at the end of the contracts' `src/api/routes.ts` region) and
+`@hey-api/openapi-ts`, whose template code the client's `src/generated/client/` and `core/` carry
+without a `node_modules` path showing it (`GENERATED_RUNTIMES` names the generator for every
+script that bundles `@analyzr/client`); and rolldown for its runtime helpers in those three (since
+0.1.13 not in `analyzr.mjs`, which bundles zod-to-openapi's ES module build). The checks: one
+chunk per entry, Node built-ins only and pinned per bundle in `test/drift.test.ts`, no dynamic
+import but a chunk's reference to
 itself (`analyzr-convert`'s lazily imported modules), rolldown's `\0rolldown/runtime.js` region kept
 as it is, and `__require` (rolldown's one `createRequire(import.meta.url)` for `yaml`'s CommonJS
 build) loading only `process` and `buffer`. The modules the entries share are `src/plan-args.ts`,
@@ -4480,8 +4483,8 @@ exactly); nothing lifts those yet. The next step, for the owner to decide: 6.3.2
 (`'semver@7': 7.8.6`). Some updates wait for a plugin version: `plugins/analyzr-integrate`
 bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts),
 the contracts' `@asteasolutions/zod-to-openapi` is in `analyzr.mjs`'s module graph (its code
-tree-shaken, its version in the plugin's notices), and `tools/integrate`'s rolldown writes the
-bundles, so a bump of any of them changes plugin bytes and
+tree-shaken but for one `registry()` call, its version in the plugin's notices), and
+`tools/integrate`'s rolldown writes the bundles, so a bump of any of them changes plugin bytes and
 lands only with the next plugin version, never in a dependency update on its own: after one, both
 generate commands (`pnpm --filter @analyzr/integrate generate`, `pnpm --filter @analyzr/procedures
 generate`) must leave `plugins/` byte-identical. Held back on 2026-12-07 from Dependabot's
@@ -4511,18 +4514,37 @@ zod-to-openapi has no `exports` map, and 9.2.0's CommonJS `main` requires zod an
 bundled zod's CommonJS build beside the contracts' ES module zod and ran it at load (1,461,508
 bytes instead of 669,527), so `bundle.ts` resolves `module` first (`resolve.mainFields`; every
 other bundled package has an `exports` map and comes out byte for byte the same), and
-`analyzr.mjs` carries one zod in 668,258 bytes, which a drift case pins. bpmn-moddle 10.4.0
-brings moddle-xml 13.0.0, whose reader differs from 12.3.1 only in keeping element ids in a map
-without prototype (`FOLLOWED_READER` in `packages/bpmn-facts` moves to 13.0.0; the test of
-decision 41 (4), that an id such as `constructor` or `toString` is read as an element while
-`FACTS_VERSION` stays `1`, is not written yet), and whose writer escapes namespace URIs and
-reference ids (GHSA-7f6h-27xg-f2fh, fixed in 12.3.2 and 13.0.0). Only `tools/integrate` writes
-BPMN with moddle (`normalize-bpmn.mjs`, `analyzr-spec.mjs`); the server and the web only read, so
-until 0.1.13 is on `main` the advisory concerns those two scripts. Vite 8.4.4 takes rolldown
-`~1.5.0`, so after `pnpm dedupe` the web builds with the same 1.5.0 (1.5.1 on `main` since #53;
-the same 43 files, 21 KB larger). What remains for step 5: the owner's live session with 0.1.12
-(HANDOFF §8), then F6 and F7 as it shows them, the rest of the step and the decision-41 (4) test,
-on top of this branch; 0.1.13 is not on `main`, so they join it and replace its `RELEASES` hash. radix-ui is 1.8.4 since
+`analyzr.mjs` carries one zod in 668,258 bytes, which a drift case pins. Node itself reads no
+`module` field and always loads that CommonJS `main`, so every process that imports
+`@analyzr/contracts` (the server, the checkout's CLI, the eval tools, the client generator) also
+loads zod's CommonJS build beside the ES module zod: 95 more modules, about 50 ms and 3.7 MB of
+heap per process (9.1.0's CommonJS build required nothing). It works, as zod-to-openapi keeps its
+metadata in its own registry, and the generated client is unchanged; a pnpm patch with an
+`exports` map, or a report upstream, would remove the second zod, and 0.1.13 does without one.
+bpmn-moddle 10.4.0 brings moddle-xml 13.0.0, whose reader differs from 12.3.1 only in keeping
+element ids in a map without prototype (`FOLLOWED_READER` in `packages/bpmn-facts` moves to
+13.0.0, and by decision 41 (4) a case in `test/extract.test.ts` pins that elements with the ids
+`constructor` and `__proto__`, the latter's child and a reference to the message `toString` are
+read like any other, without a warning, while `FACTS_VERSION` stays `1`; on 12.3.1 it fails with
+three duplicate-id warnings), and whose writer escapes namespace URIs and reference ids
+(GHSA-7f6h-27xg-f2fh, fixed in 12.3.2 and 13.0.0). Only `tools/integrate` writes BPMN with moddle
+(`normalize-bpmn.mjs`, `analyzr-spec.mjs`); the server and the web only read, so until 0.1.13 is
+on `main` the advisory concerns those two scripts. `pnpm dedupe` leaves one copy of each:
+bpmn-js in the web reads with bpmn-moddle 10.4.0 and moddle-xml 13.0.0 too, and the server's
+`@hono/zod-openapi` takes zod-to-openapi 9.2.0 (#52's own lockfile kept 10.3.1 with 12.3.1 and
+9.1.0 beside them). Vite 8.4.4 takes rolldown `~1.5.0`, so the dedupe would also lock the web to
+tools/integrate's 1.5.0 and drop 1.5.1's fixes, several of them about the order in which modules
+and chunks run (the web loads pages and the canvases as separate chunks, and no test runs its
+production bundle but `pnpm build`). The override `'vite>rolldown': 1.5.1` keeps the web on the
+rolldown it builds with on `main` since #53; remove it once tools/integrate's pin reaches 1.5.1
+(pinning tools/integrate to 1.5.1 now would leave #52's version and change 0.1.13's hash). What
+remains for step 5: the owner's live session with 0.1.12 (HANDOFF §8), then F6 and F7 as it shows
+them and the rest of the step, on top of this branch; 0.1.13 is not on `main`, so they join it and
+replace its `RELEASES` hash. A follow-up after 0.1.13: moddle-xml 13's `toXML` also returns the
+warnings of writing, which `writeBpmn` and the spec renderer do not read yet (12.3.1 printed its
+one such warning, a generic attribute without namespace information that it drops, to stderr;
+13.0.0 drops the attribute just as before, without printing), and counting them as losses needs a
+new `NORMALIZE_BPMN_VERSION`. radix-ui is 1.8.4 since
 2026-12-18: the Escape flake that kept it at 1.6.7 (with 1.8.1 on 2026-12-06 and 2026-12-07) came
 from the tests: the toast store outlived a test, react-toast 1.3 mounts a later test's stale
 toasts inside `startTransition`, after that test's dialog opened, and the topmost dismissable
@@ -4939,7 +4961,7 @@ abspecken“):
   parsing may take; that stays as it is.
 - **Refused before parsing** (`markup-warnings.ts`, `not-xml`): only what no export writes,
   measured by one linear pass that follows saxen's tokenizer. It follows saxen 11.2.0 and
-  moddle-xml 12.3.1 (`FOLLOWED_READER`); only bpmn-moddle is pinned, and `hostile.test.ts` fails
+  moddle-xml 13.0.0 (`FOLLOWED_READER`); only bpmn-moddle is pinned, and `hostile.test.ts` fails
   on another release of either and runs its tables through the installed reader.
   - *Quoted start tags.* Every warning about an attribute quotes its start tag, up to the first
     space or whole without one (320 duplicate attributes in a 5 MiB tag without a space took 2 to
