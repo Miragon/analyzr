@@ -36,6 +36,12 @@ overrides:
   hono: 4.13.27
   '@hono/node-server': 2.1.13
   'zod@4': 4.6.7
+  # The web keeps the rolldown it builds with on `main` since #53, 1.5.1, while
+  # tools/integrate bundles the plugin with its own pin, 1.5.0 since plugin
+  # 0.1.13 (Dependabot's #52): Vite 8.4.4 takes `~1.5.0`, so `pnpm dedupe`
+  # would lock the web to 1.5.0 too, without 1.5.1's fixes. Remove this once
+  # tools/integrate's pin is 1.5.1 or later.
+  'vite>rolldown': 1.5.1
   # `pnpm audit` fixes in transitive packages (2026-12-07). Each is the newest
   # patch, at least three days old (Dependabot's patch cool-down), of the first
   # release line that fixes the advisories, keyed by major so that a parent
