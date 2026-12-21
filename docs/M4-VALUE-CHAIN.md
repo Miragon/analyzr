@@ -551,7 +551,7 @@ proposals (stricter than the CLI, which ignores withdrawn proposals).
   or map's size bounds before it parses the elements), which also lifts the copy
   `eslint-plugin-react-hooks` pulls in. The other overrides (one `vite`, the server's Hono
   packages, and since 2026-12-07 the `pnpm audit` fixes for cross-spawn, js-yaml, ip-address,
-  fast-uri, systeminformation and seroval, and since 2026-12-20 for semver; DEVELOPMENT.md
+  fast-uri, systeminformation and seroval, and since 2026-12-21 for semver; DEVELOPMENT.md
   "Dependencies") reach none of the three packages. `@miragon/modeler-api` 2.0.0 (MIT, no
   dependencies) is the modelers' common contract; the renderer imports three names from it
   (`MODELER_API_VERSION`, `MergeConflictError`, `mergeRecord`), so it lands in the chain code

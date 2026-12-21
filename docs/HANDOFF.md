@@ -1,4 +1,4 @@
-# analyzr – Handoff (status as of 2026-12-20)
+# analyzr – Handoff (status as of 2026-12-21)
 
 This file lets another person or AI agent continue analyzr without the original
 conversation. It records **where we stand, what the owner decided, what is open and what comes
@@ -90,13 +90,14 @@ and code are in English.
   [#53 fix(deps): npm minor and patch updates (Dependabot #50 and #52 without bundled packages)](https://github.com/Miragon/analyzr/pull/53)
   (`6566d17`, the owner's „Ja, wenn CI grün“; the plugin stays byte-identical at 0.1.12), and the
   six it bundles wait for 0.1.13 (DEVELOPMENT.md "Dependencies").
-- **Status 2026-12-20:** on top of the state above, the squash merge of 2026-12-19 PR
+- **Status 2026-12-21:** on top of the state above, the squash merge of 2026-12-19 PR
   [#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)
   (`d63bddd`, the owner's „Ja, wenn CI grün“; §4 decision 42 (9)): M5 S0 is done, and its comment
   on issue #2 is posted („So posten“). semver's advisory GHSA-rfgr-cjwv-66j6 is lifted by two
   overrides,
   [#55 fix(deps): semver 6.3.2 and 7.8.6 overrides for GHSA-rfgr-cjwv-66j6](https://github.com/Miragon/analyzr/pull/55)
-  (§4 decision 42 (10)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
+  (§4 decision 42 (10), merged with the owner's „Ja, wenn CI grün“, decision 43 (1)), and M5 S1
+  has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
@@ -1917,6 +1918,13 @@ and code are in English.
     `'semver@7': 7.8.6`, proposed as
     [#55 fix(deps): semver 6.3.2 and 7.8.6 overrides for GHSA-rfgr-cjwv-66j6](https://github.com/Miragon/analyzr/pull/55)
     (DEVELOPMENT.md "Dependencies").
+43. **semver's overrides merged, and M5 S1 next** (2026-12-20). (1) **#55**
+    („Ja, wenn CI grün“): the overrides of decision 42 (10), squash-merged once CI was green; this
+    entry comes with that pull request. (2) **What
+    comes next** („M5 S1 beginnen“): M5 S1, the pure network core in `@analyzr/relations`
+    (`projectNetwork`, `impactOf`, `tracePaths`, the event-253 fixture, unit and CPU tests; no
+    route, plugin or dependency change), on a branch of its own, merged with the owner's OK at
+    any time (decision 42 (4)).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
