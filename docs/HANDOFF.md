@@ -106,9 +106,11 @@ and code are in English.
   `impactOf`, `tracePaths`, the event-253 fixture; M5 §9 "S1 as delivered", D1 to D19), is done.
   M5 S2 (decision 44 (2)), the layout module `@analyzr/contracts/network-layout`, elkjs 0.12.2 in
   eval-tools, `eval:network` on the console and the ELK worker spike under the web UI's CSP, is on
-  the branch `dominikhorn93/m5-s2-layout` with every gate green (M5 §9 "S2 as delivered", D1 to
-  D13; the overview cap 48 processes and 56 edges, `BRANDES_KOEPF`). It merges on the owner's OK
-  (decision 42 (4)); no pull request is open yet.
+  the branch `dominikhorn93/m5-s2-layout` with the fixes of four reviews and every gate green
+  (M5 §9 "S2 as delivered", D1 to D17; the overview cap 48 processes and 56 edges, the map's
+  overview only where it fits at 0.3, `BRANDES_KOEPF`). It merges on the owner's OK (decision 42
+  (4)); no pull request is open yet. Q9 (the cap's headroom: the demo at event 253 sits exactly
+  at its 56 edges) is asked at S4 (M5 §13).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -4302,7 +4304,10 @@ merged as `e9d6f34` (#56, decision 44 (1)): M5 §9 "S1 as delivered".
 
 **S2** (2026-12-21), the layout module `@analyzr/contracts/network-layout`, elkjs in eval-tools,
 `eval:network` and the ELK worker spike, is on the branch `dominikhorn93/m5-s2-layout`: M5 §9 "S2
-as delivered", with the thresholds in M5 §6.1 and the measurements in M5 §11.
+as delivered", with the thresholds in M5 §6.1 and the measurements in M5 §11. Four reviews (the
+concept, adversarial, the holdout's hygiene, the repository's rules) found no must-fix; their
+fixes moved no threshold (D14 to D17), and they raised Q9 for S4: whether the overview cap's 56
+edges get headroom, since the demo at event 253 sits exactly at it (M5 §13).
 
 **Next:** S3, the network routes, after S2 merges on the owner's OK (decision 42 (4)); S3 to S5
 go into one pull request as the next plugin version (M5 §9 "Merge plan").
@@ -4409,8 +4414,7 @@ Git/bpmiq.yml import, MCP App widget.
   placements stay out (CI checks it). Every eval report
   (`eval/reports/{candidates,replay,placements,descriptive}.*`), the consoles of eval:candidates,
   eval:replay, eval:placements, eval:descriptive, eval:network and eval:live, and eval:live's
-  `--json` show
-  the holdout and its recordings through the headline view only (decision 33,
+  `--json` show the holdout and its recordings through the headline view only (decision 33,
   `eval/tools/src/holdout.ts`, `eval/README.md` "Holdout headline view"): gate status, run
   counts and fixed headline ratios rounded down to ranges of five points, each only over at
   least 40 items per denominator, else „–“. Docs, commit messages, pull requests and reports to

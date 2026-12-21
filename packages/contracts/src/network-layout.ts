@@ -116,8 +116,9 @@ export interface Viewport {
 /**
  * The canvases of G5 and G6 (M5 §6.1): desktop 1018 × 668, §6.1's G6 canvas, which is the
  * prototype's canvas at 1440 × 900 beside its 360 px panel (the product's 440 px panel leaves
- * 1000 px there, where every fit S2 measured is about 2 % lower and none flips); a phone's
- * 390 × 700 below the header (the stacked column, §4.4). The map fits into its real canvas.
+ * 1000 px there, where every fit S2 measured is about 2 % lower and no gate's outcome changes);
+ * a phone's 390 × 700 below the header (the stacked column, §4.4). The map fits into its real
+ * canvas ({@link overviewFits}).
  */
 export const NETWORK_VIEWPORTS = {
   desktop: { width: 1018, height: 668 },

@@ -803,7 +803,7 @@ brings `@miragon/modeler-api` 2.0.0; schema-model takes zod as a peer (M4 §5).
 | `pnpm eval:placements [--out <dir>] [--no-write] [landscape…]` | the LLM-free placement eval (M4 §6): per scored landscape the validator, golden placements = process facts, every key-tier rule proposal a must or may; scores the rule tier and `baseline-prefix/1` (with and without votes); writes `eval/reports/placements.{md,json}` (the holdout as gate status and headline ranges only); exit 1 if a gate fails or golden data cannot be read, 2 on a usage error or a validator that cannot run ([below](#value-chain-and-placements-m4)) |
 | `pnpm eval:descriptive [--out <dir>] [--no-write] [landscape…]` | M6 §3.11: five cumulative, deterministic transforms of every scored landscape's models (`engine-stripped`, `descriptive`, `pools`, `tasks`, `no-docs`), each scored like `eval:candidates`: must_link coverage among rules ∪ candidates, within key/lexical and within the rule tier, rule-tier acceptances and their precision, acceptances under decision 24.2, candidate volume, estimated claim input size against 100 KB, findings, per relation type; writes `eval/reports/descriptive.{md,json}` (the holdout as headline ranges per variant only); report only: exit 1 when a transform fails or yields BPMN the extractor warns about, 2 on a usage error ([eval/README.md](../eval/README.md)) |
 | `pnpm eval:network [landscape…]` | M5 §6.1: the process network's layout per scored landscape (the rule tier's network; on `nordwind-handel` also the event-253 fixture; a stress variant with every candidate pair, reported) and synthetic landscapes at the overview cap, laid out with `@analyzr/contracts/network-layout` and elkjs in a worker thread; checks G1 to G6 and determinism with every number for dev landscapes, the holdout as `NETWORK_HEADLINES` only; console only; exit 1 when a gated check fails, 2 on a usage error. `node src/network.ts --dev` (in `eval/tools`) leaves out holdout-split landscapes, `--grid` runs the grid of the overview cap, `--placement <strategy>` another ELK node placement ([eval/README.md](../eval/README.md)) |
-| `pnpm --filter @analyzr/eval-tools spike:network-worker` | M5 S2's ELK worker spike: elk-api and the pin's `elk-worker.min.js` under the server's `securityHeaders()` in Playwright's Chromium, headless and sandboxed ("Process network layout" under [Reference](#reference)); by hand, out of CI |
+| `pnpm --filter @analyzr/eval-tools spike:network-worker` | M5 S2's ELK worker spike: elk-api and the pin's `elk-worker.min.js` under the server's `securityHeaders()` in Playwright's Chromium, headless and sandboxed ("Process network layout" under [Conventions](#conventions)); by hand, out of CI |
 | `pnpm agent-sim [options]` | the simulation agent `analyzr-agent-sim` from the checkout (`ANALYZR_URL`, `ANALYZR_TOKEN`; `--help`) |
 | `pnpm --filter @analyzr/eval-tools check` / `validate:all` / `test` | the corpus: models in sync with their specs, full validation of every landscape, the toolchain tests |
 | `node eval/value-chains/validate-value-chains.mjs [--builtin] [<landscape> ...]` | validates the golden value chains (M4) with `@miragon/value-chain-schema-model` from npm, as `eval/tools` pins it, plus the built-in cross-check; `--builtin` uses the built-in copy alone, `--help` prints the usage; exit 1 on a finding, 2 when it cannot run as configured (failed import, stale install, unverified version) ([eval/value-chains/README.md](../eval/value-chains/README.md#validation)) |
@@ -4538,7 +4538,12 @@ pin, workspace packages as `link:` to their directory). The same test requires o
 each of the `@miragon/value-chain-*` packages, `diagram-js`, `diagram-js-direct-editing` and zod
 4.x, with every `@miragon/value-chain-*` pin naming it (M4 §5): bump those pins in `apps/server`,
 `apps/web` and `eval/tools` together, and add the new schema-model version to the validator's
-`VERIFIED_SCHEMA_MODEL` after reading its CHANGELOG.
+`VERIFIED_SCHEMA_MODEL` after reading its CHANGELOG. elkjs 0.12.2 (M5 S2) is a production
+dependency of `eval/tools` alone until M5 S4 adds it to `apps/web`; its licence „EPL-2.0 OR
+GPL-3.0-or-later“ is the first of either in `THIRD-PARTY-NOTICES.md` (used unmodified under
+EPL-2.0, owner decision 42 (3)), and it has no install script, so no `allowBuilds` entry. An
+elkjs update moves the web's layout cache key by itself (M5 §2.8); re-pin the event-253 fixture's
+geometry in `eval/tools/test/network.test.ts` with it.
 
 **Contracts first.** REST routes are declared once in `packages/contracts/src/api/routes.ts`
 (zod-to-openapi route configs). The server implements them with
@@ -5246,17 +5251,37 @@ delivered").
   `NETWORK_ELK_OPTIONS`: layered, RIGHT, orthogonal, the prototype's spacings, `elk.randomSeed`
   1, `considerModelOrder` `NODES_AND_EDGES`, node placement `BRANDES_KOEPF`.
 - `elkAbsolute` turns ELK's result into absolute geometry: a child's position adds its parent's,
-  an edge's points add the origin of `edge.container` (M5 §11 "Pitfall"). `networkGeometry` maps
-  the ids back to refs and keys; `fitScale` fits a drawing into a canvas less 16 px a side.
+  an edge's points add the origin of `edge.container` (M5 §11 "Pitfall"; elkjs 0.9.3 and 0.12.2
+  give an edge's points relative to `edge.container` even for an edge declared at the root).
+  `networkGeometry` maps the ids back to refs and keys; `fitScale` fits a drawing into a canvas
+  less 16 px a side.
 - `NETWORK_OVERVIEW_CAP` is 48 processes and 56 edges: above either, the map draws no overview
-  (`aboveOverviewCap`). `NETWORK_LAYOUT_BUDGET_MS` is the browser's 10 s (M5 §4.9).
+  (`aboveOverviewCap`). Within it, `overviewFits(geometry, canvas)` says whether the laid-out
+  overview fits its canvas at 0.3 or more; the map shows it only then, else the focus prompt
+  (M5 §4.9). `NETWORK_LAYOUT_BUDGET_MS` is the browser's 10 s (M5 §4.9).
+- `NETWORK_GEOMETRY_VERSION` (1) covers the ELK options, the node size, the input's order and the
+  step to absolute geometry: the web caches a layout by `graphKey`, the elkjs version and this
+  version (M5 §2.8). Change any of them only with a bump; `network-layout.test.ts` pins the
+  options and node size with it, `eval/tools/test/network.test.ts` the event-253 fixture's
+  geometry (SHA-256) with it and the elkjs version.
 - `focusLayout(network, ref, 'desktop' | 'phone')` is the focus view without ELK: three columns
-  from 1024 px, one stacked column below, each group by name in German order (`compareNames`,
-  without ICU) up to `FOCUS_GROUP_CAP` (10 and 4) with „und n weitere“; a neighbour joined both
-  ways once, under „Eingehend“.
-- The checks of `eval:network`: `overlappingPairs` (G2), `edgesOffTheirBoxes` (G3, 3 px),
-  `edgesThroughForeignBoxes` (G4), `fitScale` against 0.3 (G5), `readableFocusViews` (G6, scale
-  0.8), and `edgeLength` (length and bends, as the prototype measured them).
+  from 1024 px, one stacked column below, each group by name in German order up to
+  `FOCUS_GROUP_CAP` (10 and 4) with „und n weitere“; a neighbour joined both ways once, under
+  „Eingehend“. `compareNames` folds names as DIN 5007-1 files them (decomposed, diacritics
+  dropped, lower case, ß as ss), then compares UTF-16 code units: no ICU collation (decision
+  38).
+- The checks of `eval:network`: `overlappingPairs` (G2), `edgesOffTheirBoxes` (G3, 3 px; an end
+  that is not a finite point fails), `edgesThroughForeignBoxes` (G4), `overviewFits` (G5),
+  `readableFocusViews` (G6, scale 0.8), and `edgeLength` (length and bends, as the prototype
+  measured them).
+- **elkjs in a worker** (M5 §5): `elk.bundled.js` installs `self.onmessage` itself in any worker
+  scope (its check `typeof document === … && typeof self !== …`), so a web worker of analyzr's
+  own must never load it; the browser uses elk-api with `workerUrl` to the pin's
+  `elk-worker.min.js`. Node defines neither `document` nor `self` in a `worker_threads` worker,
+  so `eval/tools/src/network-elk-worker.ts` loads `elk.bundled.js` there as a plain module.
+  `ElkThread` (`network-elk.ts`) warms each new thread up first, terminates one past its time
+  limit, reads and drops the thread's stdout and stderr (nothing may bypass a holdout's headline
+  view), and rejects a layout still running on `close()`.
 - Measured (CPU time, idle 12-core VM, elkjs 0.12.2 in a worker thread): `nordwind-handel`'s
   rule tier (29 processes laid out, 44 edges) in 34 to 52 ms, fit 0.443; the event-253 fixture
   (32, 56) in 48 to 66 ms, fit 0.436, 26,820 px of edges; random landscapes of up to 64 edges at
@@ -5842,15 +5867,18 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 - `pnpm eval:network` (M5 S2; `eval/tools/src/network.ts`, `network-elk.ts`,
   `network-elk-worker.ts`) checks the process network's layout, console only (M5 §6.1). It takes
   about 25 s, 20 of them the stress variant's time limit on `nordwind-handel`.
-  `packages/contracts/test/network-layout.test.ts` (20 tests) covers the module with canned ELK
-  results: no runtime import, the order whatever the answer's, `elkAbsolute` through
-  `edge.container`, the cap, both focus layouts with their caps and a neighbour joined both ways,
-  and G2 to G6. `eval/tools/test/network.test.ts` (9 tests) runs elkjs in its thread: the fixture
-  twice byte-identical with every check, the `edge.container` probe, the time limit and a fresh
-  thread after it, a gated variant above the cap, `--dev` before any model, `loadLandscapeMeta`
-  and the usage errors. `holdout.test.ts` runs a copy of `nordwind-handel` marked holdout through
-  it: exactly the allow-listed keys, the console line by line, and a failing G1 as `FAIL` without
-  a number.
+  `packages/contracts/test/network-layout.test.ts` (23 tests) covers the module with canned ELK
+  results: no runtime import, the options pinned with `NETWORK_GEOMETRY_VERSION`, `compareNames`,
+  the order whatever the answer's, `elkAbsolute` through `edge.container`, the cap,
+  `overviewFits`, both focus layouts with their caps and a neighbour joined both ways, and G2 to
+  G6. `eval/tools/test/network.test.ts` (12 tests) runs elkjs in its thread: the fixture twice
+  byte-identical with every check and its geometry pinned, the `edge.container` probe, the time
+  limit and the warm-up of the fresh thread after it, `close()` while a layout runs, a printing
+  stand-in for the thread whose output never reaches the console, a gated variant above the cap,
+  `--dev` before any model, `loadLandscapeMeta` and the usage errors. `holdout.test.ts` runs a
+  copy of `nordwind-handel` marked holdout through it: exactly the allow-listed keys and the
+  console line by line, then through `runNetwork` a failing G1 and a model that does not parse,
+  each with the view's lines only and nothing on stderr or the console's methods.
 - `apps/server/test/integration/mcp-contract.test.ts` is the MCP contract test (CONCEPT §8):
   the official SDK client over real HTTP with agent tokens against the real libraries on
   `eval/corpus/_sample`, imported into two projects. `tools/list` is a file snapshot
