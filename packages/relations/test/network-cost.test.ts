@@ -11,6 +11,7 @@ import {
   NETWORK_ANSWER_CHARS,
   impactOf,
   networkGraph,
+  networkTopology,
   projectNetwork,
   tracePaths,
 } from '../src/index.ts';
@@ -91,6 +92,29 @@ describe('answer size at the caps', () => {
     expect(JSON.stringify(answer).length + ANSWER_RESERVE).toBeLessThanOrEqual(
       NETWORK_ANSWER_CHARS,
     );
+  });
+});
+
+describe('topology rows', () => {
+  it('grow with the relations, flows and findings, not with models at the parse limit', () => {
+    const b = new NetworkBuilder();
+    for (const name of ['Big1', 'Big2', 'Big3']) {
+      b.process(name);
+      // 50,000 elements per file (DEFAULT_PARSE_LIMITS), none at an end.
+      for (let i = 0; i < 50_000; i++) b.element(name);
+    }
+    b.process('Small');
+    b.relation('message', 'Big1', 'Big2');
+    b.relation('signal', 'Big2', 'Big3', { status: 'rejected' });
+    b.relation('call', 'Big3', 'Small', { status: 'obsolete' });
+    b.flow('Big1', 'Big1');
+    b.finding('dangling-throw', b.element('Big3'));
+    const relations = b.input().relations;
+    const topology = networkTopology(b.projectFacts(), relations, b.input().findings);
+    // Two ends of each non-obsolete relation, two of the flow, the finding's ref.
+    expect(topology.facts).toHaveLength(2 * 2 + 2 + 1);
+    expect(topology.pools).toHaveLength(4);
+    expect(topology.messageFlows).toHaveLength(1);
   });
 });
 

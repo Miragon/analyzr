@@ -309,16 +309,14 @@ export class NetworkBuilder {
   /** A message flow between pools, either of which may be a black box (no process). */
   rawFlow(model: string, from: Ref, to: Ref): void {
     const id = `Flow${String(++this.next).padStart(4, '0')}`;
-    this.models
-      .get(model)!
-      .flows.push({
-        ref: `${model}#${id}`,
-        elementId: id,
-        name: null,
-        from,
-        to,
-        messageName: null,
-      });
+    this.models.get(model)!.flows.push({
+      ref: `${model}#${id}`,
+      elementId: id,
+      name: null,
+      from,
+      to,
+      messageName: null,
+    });
   }
 
   /** A fact in process `name` (a finding's ref). */
