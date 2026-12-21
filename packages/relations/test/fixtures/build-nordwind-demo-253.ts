@@ -111,6 +111,12 @@ const input: NetworkInput = {
     pools: [...topology.pools].sort(
       (a, b) => compareStrings(a.modelKey, b.modelKey) || compareStrings(a.processId, b.processId),
     ),
+    elements: [...topology.elements].sort(
+      (a, b) =>
+        compareStrings(a.modelKey, b.modelKey) ||
+        compareStrings(a.elementId, b.elementId) ||
+        compareStrings(a.processId, b.processId),
+    ),
     messageFlows: [...topology.messageFlows].sort((a, b) => compareStrings(a.ref, b.ref)),
   },
   findings,
@@ -166,7 +172,9 @@ const out = fileURLToPath(new URL('nordwind-demo-253.json', import.meta.url));
 writeFileSync(out, `${JSON.stringify(fixture, null, 2)}\n`);
 console.log(
   `${out}: ${models.length} models, ${relations.length} relations, ` +
-    `${input.topology.facts.length} topology facts, ${input.topology.messageFlows.length} message flows, ` +
+    `${input.topology.facts.length} topology facts, ` +
+    `${input.topology.elements.length} placed elements, ` +
+    `${input.topology.messageFlows.length} message flows, ` +
     `${findings.length} findings, ${fixture.valueChain.steps.length} steps, ` +
     `${fixture.valueChain.placements.length} placements`,
 );

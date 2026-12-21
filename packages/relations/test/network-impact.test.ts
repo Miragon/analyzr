@@ -178,6 +178,29 @@ describe('impactOf: the reply rule', () => {
     expect(reached(b, g, 'W').map((r) => r.split(' ')[0])).toEqual(['S', 'T', 'Z1', 'Z2']);
   });
 
+  it('counts a withheld hop only where it held a process back (D10)', () => {
+    // Z1 asks S and also signals it: S is entered both as asked and not, and from the latter its
+    // reply to Z2 is followed. The withheld reply to Z2 held nothing back.
+    const b = new NetworkBuilder();
+    for (const p of ['S', 'T', 'Z1', 'Z2']) b.process(p);
+    for (const z of ['Z1', 'Z2']) {
+      b.relation('message', z, 'S', { toAt: 'start' });
+      b.relation('message', 'S', z, { toAt: 'intermediate' });
+    }
+    const signal = b.relation('signal', 'Z1', 'S');
+    const g = graph(b.input());
+    const z1 = impact(g, { process: b.ref('Z1') });
+    expect(z1.reached.map((r) => `${r.name} ${r.distance}`)).toEqual(['S 1', 'Z2 2']);
+    expect(z1.withheldByReplyRule).toBe(0);
+    // Reached later than the withheld hop would have reached it: S -signal-> T -signal-> Z2.
+    b.relations.splice(b.relations.indexOf(signal), 1);
+    b.relation('signal', 'S', 'T');
+    b.relation('signal', 'T', 'Z2');
+    const later = impact(graph(b.input()), { process: b.ref('Z1') });
+    expect(later.reached.map((r) => `${r.name} ${r.distance}`)).toEqual(['S 1', 'T 2', 'Z2 3']);
+    expect(later.withheldByReplyRule).toBe(1);
+  });
+
   it('recognises round trips over every live relation in the „gilt“ walk too', () => {
     const b = new NetworkBuilder();
     for (const p of ['S', 'Z1', 'Z2']) b.process(p);
@@ -254,6 +277,21 @@ describe('impactOf: open ends', () => {
       include: 'accepted',
     });
     expect(accepted.openEnds.map((e) => e.relationId)).toEqual(['rel_callee']);
+  });
+
+  it('leaves out the open ends of a process reached at the depth, where the walk ends (D9)', () => {
+    const b = new NetworkBuilder();
+    for (const p of ['A', 'B']) b.process(p);
+    b.relation('signal', 'A', 'B', { status: 'accepted' });
+    b.relation('message', 'B', 'B', { id: 'rel_out', toAt: 'gone' });
+    b.relation('message', 'A', 'A', { id: 'rel_start', toAt: 'gone' });
+    const g = graph(b.input());
+    const shallow = impact(g, { process: b.ref('A'), depth: 1 });
+    expect(shallow.reached.map((r) => r.name)).toEqual(['B']);
+    expect(shallow.openEnds.map((e) => e.relationId)).toEqual(['rel_start']);
+    expect(shallow.openEndCount).toBe(1);
+    const deeper = impact(g, { process: b.ref('A'), depth: 2 });
+    expect(deeper.openEnds.map((e) => e.relationId)).toEqual(['rel_start', 'rel_out']);
   });
 });
 
@@ -364,12 +402,16 @@ describe('impactOf: a subset of type-blind reachability', () => {
 });
 
 describe('impactOf: the walk state', () => {
-  /** The concept's walk over `(process, partner)` states, as a reference (M5 §3.2). */
+  /**
+   * The concept's walk over `(process, partner)` states, as a reference (M5 §3.2). A withheld hop
+   * counts when it would have reached its process first or sooner, from any state (§9 D10).
+   */
   function partnerWalk(g: NetworkGraph, adj: Adjacency, start: number, depth: number) {
     const size = g.nodes.length;
     const distance = new Int32Array(size).fill(-1);
     const via = new Map<number, string>();
-    const withheld = new Set<number>();
+    /** Each withheld hop with the smallest depth it was withheld at. */
+    const held = new Map<number, number>();
     const seen = new Set<string>([`${start} -1`]);
     distance[start] = 0;
     let frontier: [number, number][] = [[start, -1]];
@@ -383,7 +425,8 @@ describe('impactOf: the walk state', () => {
           if (leg && partner !== -1) {
             if (z === partner) continue;
             if (asks(g, z, s)) {
-              withheld.add(s * size + z);
+              const hop = s * size + z;
+              if (!held.has(hop)) held.set(hop, d + 1);
               continue;
             }
           }
@@ -400,10 +443,16 @@ describe('impactOf: the walk state', () => {
       }
       frontier = next;
     }
+    const withheld = [...held]
+      .filter(([hop, at]) => {
+        const z = hop % size;
+        return distance[z] === -1 || distance[z]! > at;
+      })
+      .map(([hop]) => hop);
     return {
       distance: [...distance],
       via: [...via].sort((a, b) => a[0] - b[0]),
-      withheld: [...withheld].sort(),
+      withheld: withheld.sort(),
     };
   }
 

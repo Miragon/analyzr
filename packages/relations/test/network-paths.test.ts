@@ -187,6 +187,24 @@ describe('tracePaths: budget', () => {
     });
     expect(trace(b, 'P00', 'P11', { maxHops: 10 }, limits).complete).toBe(false);
   });
+
+  it('is complete when the searches end on the budget’s last expansion', () => {
+    const b = new NetworkBuilder();
+    for (const p of ['A', 'B', 'C']) b.process(p);
+    b.relation('signal', 'A', 'C');
+    // The search from A examines A -> C (1), the one from B nothing, the one over every relation
+    // A -> C again (2): all three end.
+    for (const pathExpansions of [2, 3]) {
+      expect(trace(b, 'A', 'B', {}, { ...WALK_LIMITS, pathExpansions })).toMatchObject({
+        complete: true,
+        hint: null,
+      });
+    }
+    expect(trace(b, 'A', 'B', {}, { ...WALK_LIMITS, pathExpansions: 1 })).toMatchObject({
+      complete: false,
+      hint: null,
+    });
+  });
 });
 
 describe('tracePaths: hints', () => {
@@ -215,6 +233,43 @@ describe('tracePaths: hints', () => {
     for (const p of ['A', 'B']) b.process(p);
     b.relation('signal', 'A', 'B', { status: 'rejected' });
     expect(trace(b, 'A', 'B')).toMatchObject({ paths: [], hint: 'rejected-only' });
+  });
+
+  it('names only a hint a simple path confirms, though a walk reaches the target (D18)', () => {
+    // A and T both ask S, and S calls X, which calls S back. The walk A > S > X > S > T reaches T,
+    // re-entering S without the request, but no simple path does, nor one from T to A.
+    const shared = (status: 'accepted' | 'proposed', before: string[] = []) => {
+      const b = new NetworkBuilder();
+      for (const p of ['A', 'S', 'T', 'X', ...before]) b.process(p);
+      for (const z of ['T', before.length > 0 ? 'P' : 'A']) {
+        b.relation('message', z, 'S', { toAt: 'start', status });
+        b.relation('message', 'S', z, { toAt: 'intermediate', status });
+      }
+      b.relation('call', 'S', 'X', { status });
+      b.relation('call', 'X', 'S', { status });
+      if (before.length > 0) b.relation('signal', 'A', 'P', { status });
+      return b;
+    };
+    const accepted = shared('accepted');
+    for (const include of ['accepted', 'open'] as const) {
+      for (const [from, to] of [
+        ['A', 'T'],
+        ['T', 'A'],
+      ] as const) {
+        expect(trace(accepted, from, to, { maxHops: 4, include })).toMatchObject({
+          paths: [],
+          pathCount: 0,
+          complete: true,
+          hint: null,
+        });
+      }
+    }
+    // Through P, which asks S in A's place: no relation is rejected, so no `rejected-only`.
+    const proposed = shared('proposed', ['P']);
+    for (const maxHops of [5, 10]) {
+      expect(trace(proposed, 'A', 'T', { maxHops })).toMatchObject({ pathCount: 0, hint: null });
+    }
+    expect(trace(proposed, 'T', 'A', { maxHops: 5 })).toMatchObject({ pathCount: 0, hint: null });
   });
 
   it('says nothing when nothing joins them', () => {

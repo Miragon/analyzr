@@ -195,6 +195,7 @@ export type {
   PathHint,
   PathsQuery,
   ProcessNetworkBody,
+  TopologyElement,
   TopologyFact,
   TopologyPool,
   WalkLimits,

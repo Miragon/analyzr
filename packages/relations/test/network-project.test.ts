@@ -1,14 +1,17 @@
 // projectNetwork, networkGraph and the layout input (M5 §2, §6.2).
+import { extractFacts } from '@analyzr/bpmn-facts';
 import type { Fact } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  MAX_NETWORK_PROCESSES,
   NETWORK_LAYOUT_VERSION,
   impactOf,
   isNetworkStart,
   networkGraph,
   networkLayoutInput,
   networkReadTooLarge,
+  networkTopology,
   projectNetwork,
   topologyKey,
   tracePaths,
@@ -217,6 +220,89 @@ describe('projectNetwork: edges', () => {
     expect(net.size.selfLoops).toBe(1);
     expect(net.nodes[0]!.connected).toBe(false);
   });
+
+  it('gives degree and connection only for lines: no self loop, gone or outside end (D16)', () => {
+    const b = new NetworkBuilder();
+    for (const p of ['Dangling', 'Loop', 'Outside']) b.process(p);
+    b.relation('message', 'Loop', 'Loop', { status: 'accepted' });
+    b.relation('message', 'Dangling', 'Dangling', {
+      status: 'accepted',
+      toAt: 'gone',
+      endpointState: 'missing',
+    });
+    b.relation('manual', 'Outside', 'Outside', { status: 'accepted', toAt: 'flow-fact' });
+    const net = body(b.input());
+    expect(net.size).toMatchObject({ selfLoops: 1, endsOutsideProcess: 1, edges: 0 });
+    expect(net.nodes.map((n) => [n.name, n.connected, n.degree, n.openEnds.total])).toEqual([
+      ['Dangling', false, { in: 0, out: 0 }, 1],
+      ['Loop', false, { in: 0, out: 0 }, 0],
+      ['Outside', false, { in: 0, out: 0 }, 0],
+    ]);
+  });
+
+  it('counts a rejected relation with a gone end only among the relations (D8)', () => {
+    const b = new NetworkBuilder();
+    b.process('A');
+    b.relation('signal', 'A', 'A', { status: 'rejected', toAt: 'gone' });
+    const net = body(b.input());
+    expect(net.size).toMatchObject({
+      relations: 1,
+      edges: 0,
+      unresolvedRelations: 0,
+      endsOutsideProcess: 0,
+      selfLoops: 0,
+    });
+    expect(net.nodes[0]!.openEnds).toEqual({ total: 0, byKind: {} });
+    expect(graph(b.input()).openEnds).toEqual([]);
+  });
+
+  it('maps a message flow to an embedded subprocess through its contents (D17)', async () => {
+    // bpmn-facts gives a subprocess no fact: its start event and task carry `subprocessId`.
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="t">
+  <bpmn:message id="Msg" name="Bestellung"/>
+  <bpmn:collaboration id="C">
+    <bpmn:participant id="Pool_A" name="Vertrieb" processRef="Process_A"/>
+    <bpmn:participant id="Pool_B" name="Lager" processRef="Process_B"/>
+    <bpmn:participant id="Pool_X" name="Kunde"/>
+    <bpmn:messageFlow id="F1" sourceRef="Send_A" targetRef="Sub_B" messageRef="Msg"/>
+    <bpmn:messageFlow id="F2" sourceRef="Sub_B" targetRef="Task_A"/>
+    <bpmn:messageFlow id="F3" sourceRef="Pool_X" targetRef="Sub_B"/>
+  </bpmn:collaboration>
+  <bpmn:process id="Process_A" name="Bestellung">
+    <bpmn:sendTask id="Send_A" name="Bestellen" messageRef="Msg"/>
+    <bpmn:userTask id="Task_A" name="Bestätigung lesen"/>
+  </bpmn:process>
+  <bpmn:process id="Process_B" name="Kommissionierung">
+    <bpmn:subProcess id="Sub_B" name="Packen">
+      <bpmn:startEvent id="Sub_Start"/>
+      <bpmn:task id="Sub_Task" name="Packen"/>
+    </bpmn:subProcess>
+  </bpmn:process>
+</bpmn:definitions>`;
+    const facts = await extractFacts(xml, { modelKey: 'm/two' });
+    expect(facts.facts.some((f) => f.elementId === 'Sub_B')).toBe(false);
+    const topology = networkTopology({ models: [facts] }, [], []);
+    expect(topology.elements).toEqual([
+      { modelKey: 'm/two', elementId: 'Sub_B', processId: 'Process_B' },
+    ]);
+    const input: NetworkInput = {
+      models: [
+        { id: 'mdl', key: 'm/two', name: null, stage: 'incorporated', processes: facts.processes },
+      ],
+      relations: [],
+      topology,
+      findings: [],
+    };
+    const net = body(input);
+    expect(net.edges.map((e) => [e.key, e.keys])).toEqual([
+      ['flow|m/two#Process_A|m/two#Process_B', ['Bestellung']],
+      ['flow|m/two#Process_B|m/two#Process_A', []],
+    ]);
+    // The flow from the black-box pool still draws nothing.
+    expect(net.size).toMatchObject({ flows: 2, edges: 2 });
+    expect(net.nodes.map((n) => n.connected)).toEqual([true, true]);
+  });
 });
 
 describe('projectNetwork: findings', () => {
@@ -287,6 +373,15 @@ describe('projectNetwork: bounds', () => {
     expect(body(b.input()).tooLarge).toBeUndefined();
   });
 
+  it('keeps a bound given as undefined at its default', () => {
+    const b = new NetworkBuilder();
+    for (let i = 0; i <= MAX_NETWORK_PROCESSES; i++) b.process(`P${i}`);
+    const configured: number | undefined = undefined;
+    const net = body(b.input(), { bounds: { processes: configured, models: configured } });
+    expect(net.tooLarge).toMatchObject({ processes: MAX_NETWORK_PROCESSES + 1 });
+    expect(net.nodes).toHaveLength(MAX_NETWORK_PROCESSES);
+  });
+
   it('answers past a read bound with the totals only, and so does the graph', () => {
     const b = new NetworkBuilder();
     for (const p of ['A', 'B', 'C']) b.process(p);
@@ -326,6 +421,18 @@ describe('projectNetwork: focus', () => {
     expect(net.nodes[1]!.degree).toEqual({ in: 1, out: 1 });
     expect(net.size.edges).toBe(4);
     expect(projectNetwork(b.input(), { focus: 'm/x#P_X' })).toBeNull();
+  });
+
+  it('lists a neighbour joined only by rejected relations, its edge not live (D13)', () => {
+    const b = new NetworkBuilder();
+    for (const p of ['A', 'B']) b.process(p);
+    b.relation('signal', 'A', 'B', { status: 'rejected' });
+    const net = body(b.input(), { focus: b.ref('A') });
+    expect(net.nodes.map((n) => [n.name, n.connected])).toEqual([
+      ['A', false],
+      ['B', false],
+    ]);
+    expect(net.edges.map((e) => [e.type, e.live])).toEqual([['signal', false]]);
   });
 });
 

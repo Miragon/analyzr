@@ -28,6 +28,7 @@ import {
   type NetworkStatus,
   type NetworkTopology,
   type ProcessNetworkBody,
+  type TopologyElement,
   type TopologyFact,
   type TopologyPool,
 } from './types.ts';
@@ -81,10 +82,32 @@ export function topologyFact(fact: Fact): TopologyFact {
 }
 
 /**
+ * The element ids a head fact places in its process without being their fact, as the open
+ * questions' `processOfRef` reads them: the embedded subprocess of a fact inside it, a lane's flow
+ * nodes, a boundary event's host, and the activities that read or write a data store.
+ */
+function placedIds(fact: Fact): string[] {
+  const { subprocessId, flowNodeRefs, attachedTo, readBy, writtenBy } = fact.attrs;
+  return [
+    ...(subprocessId === undefined ? [] : [subprocessId]),
+    ...(flowNodeRefs ?? []),
+    ...(attachedTo === undefined ? [] : [attachedTo]),
+    ...(readBy ?? []),
+    ...(writtenBy ?? []),
+  ];
+}
+
+/**
  * What `headTopology` reads, from a project's whole head facts (the eval and the tests; the
- * server reads only these rows): the facts at an end of a non-obsolete relation or of a message
- * flow, or at a ref of a finding but `claim-bound`, of any kind; the pool of every process; every
- * message flow.
+ * server reads only these rows):
+ * - the facts at an end of a non-obsolete relation or of a message flow, or at a ref of a
+ *   finding but `claim-bound`, of any kind. Findings come one per unmatched throw or catch, and a
+ *   `name-fan-out` names every end of its name, so these rows grow with the findings' refs as the
+ *   read of the findings does (M5 §9 D2);
+ * - the pool of every process;
+ * - the message flows' ends without a fact of their own that a head fact places in a process
+ *   (an embedded subprocess; M5 §9 D17);
+ * - every message flow.
  */
 export function networkTopology(
   projectFacts: ProjectFacts,
@@ -102,22 +125,36 @@ export function networkTopology(
     for (const ref of f.refs) wanted.add(ref);
   }
   const messageFlows = projectFacts.models.flatMap((m) => m.messageFlows);
+  const flowEnds = new Set<string>();
   for (const flow of messageFlows) {
     wanted.add(flow.from);
     wanted.add(flow.to);
+    flowEnds.add(flow.from);
+    flowEnds.add(flow.to);
   }
   const facts: TopologyFact[] = [];
   const pools: TopologyPool[] = [];
+  const elements: TopologyElement[] = [];
   for (const model of projectFacts.models) {
+    const factRefs = new Set<string>(model.facts.map((f) => f.ref));
+    const placed = new Set<string>();
     for (const fact of model.facts) {
       const participantId = fact.attrs.participantId;
       if (fact.kind === 'process' && typeof participantId === 'string') {
         pools.push({ modelKey: fact.modelKey, processId: fact.elementId, participantId });
       }
       if (wanted.has(fact.ref)) facts.push(topologyFact(fact));
+      if (fact.kind === 'process' || fact.processId === null) continue;
+      for (const elementId of placedIds(fact)) {
+        const ref = `${fact.modelKey}#${elementId}`;
+        const row = `${ref} ${fact.processId}`;
+        if (!flowEnds.has(ref) || factRefs.has(ref) || placed.has(row)) continue;
+        placed.add(row);
+        elements.push({ modelKey: fact.modelKey, elementId, processId: fact.processId });
+      }
     }
   }
-  return { facts, pools, messageFlows };
+  return { facts, pools, elements, messageFlows };
 }
 
 // ---------------------------------------------------------------- read bounds
@@ -257,6 +294,19 @@ function resolve(input: NetworkInput): Resolved {
     const ref = `${pool.modelKey}#${pool.participantId}`;
     if (node !== undefined && !pools.has(ref)) pools.set(ref, node);
   }
+  const elements = new Map<string, number>();
+  const sortedElements = [...input.topology.elements].sort(
+    (a, b) =>
+      compareStrings(a.modelKey, b.modelKey) ||
+      compareStrings(a.elementId, b.elementId) ||
+      compareStrings(a.processId, b.processId),
+  );
+  for (const element of sortedElements) {
+    const node = nodeIndex.get(`${element.modelKey}#${element.processId}`);
+    const ref = `${element.modelKey}#${element.elementId}`;
+    if (node !== undefined && !elements.has(ref)) elements.set(ref, node);
+  }
+  // M5 §2.3's order: a process ref, the process of its head fact, a participant's pool.
   const endOf = (ref: string): End => {
     const node = nodeIndex.get(ref);
     if (node !== undefined) return node;
@@ -266,6 +316,11 @@ function resolve(input: NetworkInput): Resolved {
       return nodeIndex.get(`${modelKeyOf(ref)}#${fact.processId}`) ?? OUTSIDE;
     }
     return pools.get(ref) ?? MISSING;
+  };
+  // A message flow's end may also lie on a flow node without a fact, an embedded subprocess (D17).
+  const flowEndOf = (ref: string): End => {
+    const end = endOf(ref);
+    return end === MISSING ? (elements.get(ref) ?? MISSING) : end;
   };
 
   const drafts = new Map<string, EdgeDraft>();
@@ -339,8 +394,8 @@ function resolve(input: NetworkInput): Resolved {
 
   let flows = 0;
   for (const flow of input.topology.messageFlows) {
-    const from = endOf(flow.from);
-    const to = endOf(flow.to);
+    const from = flowEndOf(flow.from);
+    const to = flowEndOf(flow.to);
     if (typeof from !== 'number' || typeof to !== 'number' || from === to) continue;
     flows++;
     const edge = edgeOf('flow', from, to);
@@ -442,9 +497,26 @@ function isLive(edge: EdgeDraft): boolean {
 
 /** Options of {@link projectNetwork}. */
 export interface ProjectNetworkOptions {
-  /** `?focus=`: the process, its direct neighbours and the edges between them (M5 §2.6). */
+  /**
+   * `?focus=`: the process, its direct neighbours and the edges between them (M5 §2.6), live or
+   * not, so a neighbour joined only by rejected relations is listed too (§9 D13).
+   */
   readonly focus?: Ref;
   readonly bounds?: Partial<NetworkBounds>;
+}
+
+/** The bounds with the given ones in place: a bound given as `undefined` keeps its default. */
+function boundsOf(given: Partial<NetworkBounds> | undefined): NetworkBounds {
+  const pick = (key: keyof NetworkBounds) => given?.[key] ?? NETWORK_BOUNDS[key];
+  return {
+    models: pick('models'),
+    relations: pick('relations'),
+    processes: pick('processes'),
+    edges: pick('edges'),
+    members: pick('members'),
+    edgeRelations: pick('edgeRelations'),
+    edgeKeys: pick('edgeKeys'),
+  };
 }
 
 /**
@@ -458,7 +530,7 @@ export function projectNetwork(
   input: NetworkInput,
   options: ProjectNetworkOptions = {},
 ): ProcessNetworkBody | NetworkReadTooLarge | null {
-  const bounds = { ...NETWORK_BOUNDS, ...options.bounds };
+  const bounds = boundsOf(options.bounds);
   const readTooLarge = networkReadTooLarge(
     { models: input.models.length, relations: nonObsolete(input.relations) },
     bounds,
@@ -467,6 +539,8 @@ export function projectNetwork(
   const resolved = resolve(input);
   const { nodes, edges, facts } = resolved;
 
+  // Over the edges only, the lines of the drawing (D16): a self loop, a relation with a gone end
+  // or with an end outside every process draws none.
   const degree = nodes.map(() => ({ in: 0, out: 0, connected: false }));
   for (const edge of edges) {
     const n = liveMembers(edge) + edge.flows;

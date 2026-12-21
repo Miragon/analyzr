@@ -170,6 +170,9 @@ describe('the event-253 fixture: the reply rule', () => {
     expect(
       answer.reached.filter((r) => r.distance === 1).map((r) => `${r.name} ${r.certainty}`),
     ).toEqual(['Auskunftei-Schnittstelle holds', 'Dealer onboarding open', 'Order handling open']);
+    // Entered again over a request at depth 2, „Kreditprüfung“ withholds its replies to both
+    // askers, but both are listed at distance 1: nothing was held back (D10).
+    expect(answer.withheldByReplyRule).toBe(0);
     expect(
       impactOf(graph, { process: refOf('Kreditprüfung'), include: 'accepted' })!.reached,
     ).toEqual([
@@ -224,9 +227,9 @@ describe('the event-253 fixture: the reply rule', () => {
       'finanzen/briefversand#Process_Briefversand': '8 3 0 | 0 0 0',
       'finanzen/e-rechnung-versand#Process_ERechnungVersand': '4 0 0 | 0 0 0',
       'finanzen/forderungsmanagement#Process_Forderungsmanagement': '0 0 0 | 12 2 0',
-      'finanzen/gutschrift#Process_Gutschrift': '9 0 2 | 8 1 2',
+      'finanzen/gutschrift#Process_Gutschrift': '9 0 0 | 8 1 0',
       'finanzen/kreditpruefung#Process_AuskunfteiAdapter': '7 1 0 | 13 1 0',
-      'finanzen/kreditpruefung#Process_Kreditpruefung': '6 1 2 | 18 1 3',
+      'finanzen/kreditpruefung#Process_Kreditpruefung': '6 1 0 | 18 1 1',
       'finanzen/lieferantenrechnung#Process_Lieferantenrechnung': '6 0 0 | 11 0 0',
       'finanzen/mahnwesen#Process_Mahnwesen': '2 1 0 | 6 1 0',
       'finanzen/monatsabschluss#Process_Monatsabschluss': '12 0 0 | 0 0 0',
@@ -240,12 +243,12 @@ describe('the event-253 fixture: the reply rule', () => {
       'logistik/speditionsversand#Process_Speditionsversand': '5 0 0 | 2 0 0',
       'partner/customer-account-lock#Process_CustomerAccountLock': '0 0 0 | 5 0 0',
       'partner/partner-onboarding#Process_PartnerOnboarding': '3 0 1 | 5 0 1',
-      'qualitaet/produktrueckruf#Process_Produktrueckruf': '11 0 2 | 0 0 0',
+      'qualitaet/produktrueckruf#Process_Produktrueckruf': '11 0 1 | 0 0 0',
       'qualitaet/wareneingangspruefung#Process_Wareneingangspruefung': '3 1 0 | 0 0 0',
-      'service/ersatzlieferung#Process_Ersatzlieferung': '10 1 1 | 3 2 0',
+      'service/ersatzlieferung#Process_Ersatzlieferung': '10 1 0 | 3 2 0',
       'service/kundenbenachrichtigung#Process_Kundenbenachrichtigung': '0 0 0 | 4 0 0',
-      'service/reklamation#Process_Reklamation': '10 0 2 | 7 3 1',
-      'service/returns#Process_Returns': '1 0 1 | 8 0 2',
+      'service/reklamation#Process_Reklamation': '10 0 0 | 7 3 1',
+      'service/returns#Process_Returns': '1 0 1 | 8 0 0',
       'vertrieb/marketplace-order-import#Process_MarketplaceOrderImport': '3 0 1 | 0 0 0',
       'vertrieb/order-handling#Process_OrderHandling': '3 0 1 | 17 2 1',
     });

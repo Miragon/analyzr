@@ -100,9 +100,6 @@ export function adjacency(
 
 // ---------------------------------------------------------------- the reply rule
 
-/** No partner recorded for a node. */
-const NO_PARTNER = -1;
-
 /** A message or flow edge: a leg of a round trip. */
 export function isLeg(edge: GraphEdge): boolean {
   return edge.type === 'message' || edge.type === 'flow';
@@ -147,9 +144,12 @@ export interface WalkResult {
  * Every partner state of S makes the same hops: P asks S, so the return to P is a hop to an asker
  * of S as well. The walk therefore keeps `(process, asked)`, `asked` when it entered over a leg
  * from a process that asks it: the same processes, distances and predecessors, at most two states
- * per process, so a shared service with k askers costs its edges twice, not k times. Withheld
- * hops are counted as the partner states would: from S every asker of S once two partners entered
- * it within the depth, else every asker but the one partner (its return).
+ * per process, so a shared service with k askers costs its edges twice, not k times.
+ *
+ * A withheld hop counts (M5 §9 D10) when it would have reached a process the walk did not reach,
+ * or reached later: a hop from the asked state of S, first expanded at depth d, to an asker z
+ * that has no distance or one above d + 1. The partner states count the same: a partner of S was
+ * reached before S, so its return never counts, and S's first partner state lies at depth d.
  *
  * Every step examined costs one expansion; `stopAt` ends the walk once that node is reached.
  */
@@ -165,10 +165,8 @@ export function walkStates(
   const distance = new Int32Array(size).fill(-1);
   const viaEdge = new Int32Array(size).fill(-1);
   const viaFrom = new Int32Array(size).fill(-1);
-  /** Per node: the first partner that entered it within the depth, `-2` once a second one did. */
-  const partner = new Int32Array(size).fill(NO_PARTNER);
-  /** Per node entered as asked: the askers its legs lead to, withheld from it. */
-  const askers = new Map<number, number[]>();
+  /** The hops withheld, as `from, depth of from, to` triples. */
+  const held: number[] = [];
   const seen = new Uint8Array(2 * size);
   distance[start] = 0;
   seen[2 * start] = 1;
@@ -190,9 +188,7 @@ export function walkStates(
         const edge = graph.edges[e]!;
         const leg = isLeg(edge);
         if (asked && leg && asks(graph, z, s)) {
-          let list = askers.get(s);
-          if (list === undefined) askers.set(s, (list = []));
-          list.push(z);
+          held.push(s, d, z);
           continue;
         }
         if (distance[z] === -1) {
@@ -211,11 +207,6 @@ export function walkStates(
         }
         if (z === stopAt) break walk;
         const entersAsked = leg && asks(graph, s, z);
-        if (entersAsked && d + 1 < depth) {
-          // The partner state (z, s) would be expanded: note s as a partner of z.
-          if (partner[z] === NO_PARTNER) partner[z] = s;
-          else if (partner[z] !== s) partner[z] = -2;
-        }
         const key = 2 * z + (entersAsked ? 1 : 0);
         if (seen[key] === 1) continue;
         seen[key] = 1;
@@ -225,8 +216,9 @@ export function walkStates(
     frontier = nextFrontier;
   }
   const withheld = new Set<number>();
-  for (const [s, list] of askers) {
-    for (const z of list) if (z !== partner[s]) withheld.add(s * size + z);
+  for (let i = 0; i < held.length; i += 3) {
+    const z = held[i + 2]!;
+    if (distance[z] === -1 || distance[z]! > held[i + 1]! + 1) withheld.add(held[i]! * size + z);
   }
   return { distance, viaEdge, viaFrom, withheld, exhausted };
 }
@@ -250,7 +242,9 @@ function ordered(a: ImpactEntry, b: ImpactEntry): number {
  * in the second (`include=accepted`: the first only). Message and flow legs of round trips count
  * from every live relation in both walks. One budget of {@link WalkLimits.expansions} serves
  * both walks; past it, or where `reached` stops at {@link WalkLimits.answerChars}, the answer is
- * `truncated`. `null` when the process is not a node of the graph.
+ * `truncated`. The open ends are the relations with a gone end at the start or at a process
+ * reached below the depth, where the walk would go on towards the gone end (§9 D9). `null` when
+ * the process is not a node of the graph.
  * @throws {RangeError} for a depth outside 1 to {@link MAX_IMPACT_DEPTH}
  */
 export function impactOf(
@@ -301,8 +295,14 @@ export function impactOf(
   }
   entries.sort(ordered);
 
+  // The walk goes on from a process it reached below the depth (in either walk, the start too).
+  const goesOn = (node: number) => {
+    const holds = holding.distance[node]!;
+    const any = open?.distance[node] ?? -1;
+    return (holds >= 0 && holds < depth) || (any >= 0 && any < depth);
+  };
   const ends = graph.openEnds.filter((end) => {
-    if (shown[end.atProcess] === -1) return false;
+    if (shown[end.atProcess] === -1 || !goesOn(end.atProcess)) return false;
     if (include === 'accepted' && end.status !== 'accepted') return false;
     // The end that maps is the impact edge's source when the walk would leave it towards the gone end.
     const sourceIsFrom = end.type !== 'call';

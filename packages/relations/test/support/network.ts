@@ -392,6 +392,7 @@ export function shuffledInput(input: NetworkInput): NetworkInput {
     topology: {
       facts: rotate(turn(input.topology.facts)),
       pools: turn(input.topology.pools),
+      elements: turn(input.topology.elements),
       messageFlows: rotate(turn(input.topology.messageFlows)),
     },
     findings: turn(input.findings).map((f) => ({ ...f, refs: turn(f.refs) })),

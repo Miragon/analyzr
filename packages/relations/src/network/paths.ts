@@ -3,7 +3,15 @@
 // rule, a reachability search first, then a breadth-first enumeration, all
 // within one expansion budget. Pure.
 import { compareStrings } from '../order.ts';
-import { type Adjacency, type Budget, adjacency, asks, isLeg, walkStates } from './impact.ts';
+import {
+  type Adjacency,
+  type Budget,
+  type WalkMode,
+  adjacency,
+  asks,
+  isLeg,
+  walkStates,
+} from './impact.ts';
 import {
   DEFAULT_MAX_HOPS,
   MAX_HOP_RELATIONS,
@@ -129,6 +137,79 @@ function hopOf(graph: NetworkGraph, edge: GraphEdge, include: NetworkInclude): N
   };
 }
 
+/** What one search for simple paths found. */
+interface Search {
+  /** At most {@link MAX_PATHS}, best first. */
+  readonly best: Found[];
+  readonly count: number;
+  /** The budget ran out before the search ended. */
+  readonly exhausted: boolean;
+}
+
+/**
+ * The simple paths from `from` to `to` along the arrows of `mode`'s edges, up to `maxHops`, over
+ * the walk states of the reply rule: a reachability search over the walk states first (every
+ * simple path is such a walk, so without it there is none), then the plain distances to `to` as a
+ * lower bound, then the enumeration, breadth-first by hop count. `first` ends it at the first
+ * path, so a hint names only a path that exists (§9 D18).
+ */
+function simplePaths(
+  graph: NetworkGraph,
+  mode: WalkMode,
+  from: number,
+  to: number,
+  maxHops: number,
+  budget: Budget,
+  first: boolean,
+): Search {
+  const forward = adjacency(graph, 'arrow', mode);
+  const reach = walkStates(graph, forward, from, maxHops, budget, to);
+  if (reach.distance[to] === -1) return { best: [], count: 0, exhausted: reach.exhausted };
+  const lowerBound = distancesTo(
+    graph,
+    adjacency(graph, 'arrow-reverse', mode),
+    to,
+    maxHops,
+    budget,
+  );
+  if (lowerBound === null) return { best: [], count: 0, exhausted: true };
+  const best: Found[] = [];
+  let count = 0;
+  let level: Step[] = [{ parent: null, node: from, asked: false, edge: -1 }];
+  for (let hops = 0; hops < maxHops && level.length > 0; hops++) {
+    const next: Step[] = [];
+    for (const step of level) {
+      const s = step.node;
+      for (let k = forward.offsets[s]!; k < forward.offsets[s + 1]!; k++) {
+        if (budget.left <= 0) return { best, count, exhausted: true };
+        budget.left--;
+        const e = forward.edges[k]!;
+        const z = forward.next[k]!;
+        if (onPath(step, z)) continue;
+        const leg = isLeg(graph.edges[e]!);
+        // The return to the partner is ruled out above: a simple path never comes back.
+        if (leg && step.asked && asks(graph, z, s)) continue;
+        if (z === to) {
+          count++;
+          const path = foundOf(step, e, to);
+          if (best.length < MAX_PATHS || comparePaths(graph, path, best[best.length - 1]!) < 0) {
+            best.push(path);
+            best.sort((a, b) => comparePaths(graph, a, b));
+            if (best.length > MAX_PATHS) best.pop();
+          }
+          if (first) return { best, count, exhausted: false };
+          continue;
+        }
+        const left = lowerBound[z]!;
+        if (left === -1 || hops + 1 + left > maxHops) continue;
+        next.push({ parent: step, node: z, asked: leg && asks(graph, s, z), edge: e });
+      }
+    }
+    level = next;
+  }
+  return { best, count, exhausted: false };
+}
+
 /**
  * Simple paths from `query.from` to `query.to` along the relations' arrows (a call enters the
  * callee; its return is implicit), up to `maxHops`, over the walk states of the reply rule (M5
@@ -137,8 +218,8 @@ function hopOf(graph: NetworkGraph, edge: GraphEdge, include: NetworkInclude): N
  * their ref sequence, then their types, and `pathCount` counts every path found. One budget of
  * {@link WalkLimits.pathExpansions} edges examined serves the search, the enumeration and the
  * hints; past it `complete` is `false` and `pathCount` a minimum. Without a path `hint` says why
- * (`exists-with-open`, `reverse-exists`, `rejected-only`) or is `null`. `null` when either end
- * is not a node of the graph.
+ * (`exists-with-open`, `reverse-exists`, `rejected-only`), each confirmed by a simple path, or is
+ * `null`. `null` when either end is not a node of the graph.
  * @throws {RangeError} for `maxHops` outside 1 to {@link MAX_PATH_HOPS}
  */
 export function tracePaths(
@@ -180,107 +261,20 @@ export function tracePaths(
   });
   if (from === to) return answer([], 0, true, null);
 
-  const mode = include === 'open' ? 'live' : 'holds';
+  const mode: WalkMode = include === 'open' ? 'live' : 'holds';
   const budget: Budget = { left: limits.pathExpansions };
-  const forward = adjacency(graph, 'arrow', mode);
-  const reach = walkStates(graph, forward, from, maxHops, budget, to);
-  if (reach.distance[to] === -1) {
-    if (reach.exhausted) return answer([], 0, false, null);
-    return hintFor(graph, from, to, maxHops, include, budget, answer);
+  const main = simplePaths(graph, mode, from, to, maxHops, budget, false);
+  if (main.count > 0 || main.exhausted) {
+    return answer(main.best, main.count, !main.exhausted, null);
   }
-
-  const lowerBound = distancesTo(
-    graph,
-    adjacency(graph, 'arrow-reverse', mode),
-    to,
-    maxHops,
-    budget,
-  );
-  if (lowerBound === null) return answer([], 0, false, null);
-  const best: Found[] = [];
-  let pathCount = 0;
-  let exhausted = false;
-  let level: Step[] = [{ parent: null, node: from, asked: false, edge: -1 }];
-  enumerate: for (let hops = 0; hops < maxHops && level.length > 0; hops++) {
-    const next: Step[] = [];
-    for (const step of level) {
-      const s = step.node;
-      for (let k = forward.offsets[s]!; k < forward.offsets[s + 1]!; k++) {
-        if (budget.left <= 0) {
-          exhausted = true;
-          break enumerate;
-        }
-        budget.left--;
-        const e = forward.edges[k]!;
-        const z = forward.next[k]!;
-        if (onPath(step, z)) continue;
-        const leg = isLeg(graph.edges[e]!);
-        // The return to the partner is ruled out above: a simple path never comes back.
-        if (leg && step.asked && asks(graph, z, s)) continue;
-        if (z === to) {
-          pathCount++;
-          const path = foundOf(step, e, to);
-          if (best.length < MAX_PATHS || comparePaths(graph, path, best[best.length - 1]!) < 0) {
-            best.push(path);
-            best.sort((a, b) => comparePaths(graph, a, b));
-            if (best.length > MAX_PATHS) best.pop();
-          }
-          continue;
-        }
-        const left = lowerBound[z]!;
-        if (left === -1 || hops + 1 + left > maxHops) continue;
-        next.push({ parent: step, node: z, asked: leg && asks(graph, s, z), edge: e });
-      }
-    }
-    level = next;
-  }
-  if (pathCount === 0 && !exhausted) {
-    return hintFor(graph, from, to, maxHops, include, budget, answer);
-  }
-  return answer(best, pathCount, !exhausted, null);
-}
-
-/** The hint of a search without a path, from reachability searches within the same budget. */
-function hintFor(
-  graph: NetworkGraph,
-  from: number,
-  to: number,
-  maxHops: number,
-  include: NetworkInclude,
-  budget: Budget,
-  answer: (found: Found[], count: number, complete: boolean, hint: PathHint | null) => NetworkPaths,
-): NetworkPaths {
-  const mode = include === 'open' ? 'live' : 'holds';
-  const searches: [PathHint, () => boolean][] = [
-    [
-      'exists-with-open',
-      () =>
-        include === 'accepted' &&
-        reaches(graph, adjacency(graph, 'arrow', 'live'), from, to, maxHops, budget),
-    ],
-    [
-      'reverse-exists',
-      () => reaches(graph, adjacency(graph, 'arrow', mode), to, from, maxHops, budget),
-    ],
-    [
-      'rejected-only',
-      () => reaches(graph, adjacency(graph, 'arrow', 'all'), from, to, maxHops, budget),
-    ],
-  ];
-  for (const [hint, search] of searches) {
-    if (search()) return answer([], 0, true, hint);
-    if (budget.left <= 0) return answer([], 0, false, null);
+  // No path: the hints, each a search for one simple path within the same budget.
+  const hints: [PathHint, WalkMode, number, number][] = [];
+  if (include === 'accepted') hints.push(['exists-with-open', 'live', from, to]);
+  hints.push(['reverse-exists', mode, to, from], ['rejected-only', 'all', from, to]);
+  for (const [hint, hintMode, a, b] of hints) {
+    const found = simplePaths(graph, hintMode, a, b, maxHops, budget, true);
+    if (found.count > 0) return answer([], 0, true, hint);
+    if (found.exhausted) return answer([], 0, false, null);
   }
   return answer([], 0, true, null);
-}
-
-function reaches(
-  graph: NetworkGraph,
-  adj: Adjacency,
-  from: number,
-  to: number,
-  maxHops: number,
-  budget: Budget,
-): boolean {
-  return walkStates(graph, adj, from, maxHops, budget, to).distance[to] !== -1;
 }

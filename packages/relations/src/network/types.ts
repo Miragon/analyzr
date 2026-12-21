@@ -160,10 +160,25 @@ export interface TopologyPool {
   readonly participantId: string;
 }
 
+/**
+ * A message flow's end without a head fact of its own that a head fact places in a process (M5
+ * §2.3, the mapping's fourth step; §9 D17), as the open questions' `processOfRef` places it: an
+ * embedded subprocess through its contents' `attrs.subprocessId`, a flow node through a lane's
+ * `attrs.flowNodeRefs`, an activity through a boundary event's `attrs.attachedTo` or a data
+ * store's `attrs.readBy` and `attrs.writtenBy`. bpmn-facts gives a subprocess no fact.
+ */
+export interface TopologyElement {
+  readonly modelKey: string;
+  readonly elementId: string;
+  readonly processId: string;
+}
+
 /** What `headTopology` reads besides the models and relations (M5 §2.3). */
 export interface NetworkTopology {
   readonly facts: readonly TopologyFact[];
   readonly pools: readonly TopologyPool[];
+  /** The message flows' ends without a fact of their own that a head fact places in a process. */
+  readonly elements: readonly TopologyElement[];
   /** The head revisions' `message_flows`; `from` and `to` are element or participant refs. */
   readonly messageFlows: readonly MessageFlowInfo[];
 }
@@ -210,9 +225,13 @@ export interface NetworkNode {
     readonly total: number;
     readonly byKind: Partial<Record<NetworkOpenEndKind, number>>;
   };
-  /** Live relations and in-model flows into and out of the process. */
+  /**
+   * Live relations and in-model flows into and out of the process on its edges, the lines of the
+   * drawing (M5 §9 D16): a self loop, a relation with a gone end or one with an end outside every
+   * process draws no line and counts in neither.
+   */
   readonly degree: { readonly in: number; readonly out: number };
-  /** Whether a live relation or an in-model flow joins it with another process (§2.5). */
+  /** Whether a live relation or an in-model flow joins it with another process (§2.5, §9 D16). */
   readonly connected: boolean;
 }
 
@@ -264,7 +283,10 @@ export interface NetworkSize {
   readonly processes: number;
   /** Edges, live or not, relation and flow edges. */
   readonly edges: number;
-  /** Non-obsolete relations. */
+  /**
+   * Non-obsolete relations. A rejected relation with a gone end counts here only: it has no
+   * edge, and open ends are live relations' (§9 D8).
+   */
   readonly relations: number;
   /** In-model message flows between two processes. */
   readonly flows: number;
@@ -411,7 +433,11 @@ export interface NetworkImpact {
   /** At most {@link MAX_IMPACT_OPEN_ENDS}. */
   readonly openEnds: readonly ImpactOpenEnd[];
   readonly openEndCount: number;
-  /** Distinct hops `(from, to)` the reply rule withheld. */
+  /**
+   * Distinct hops `(from, to)` the reply rule withheld that would have reached a process the walk
+   * did not reach, or reached later (M5 §9 D10): a reply to an asker the answer lists as near, or
+   * to the start, does not count.
+   */
   readonly withheldByReplyRule: number;
   /** The expansion budget ran out, or `reached` stopped at {@link NETWORK_ANSWER_CHARS}. */
   readonly truncated: boolean;
