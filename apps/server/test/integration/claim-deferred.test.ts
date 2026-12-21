@@ -600,10 +600,13 @@ async function fullQueueApp(options: Parameters<typeof startTestApp>[1] = {}) {
   // Five other landscapes' reads (a summary each): one pass computes, four wait; the queue is full.
   const reads = blockers.map((w) => t.asOwner(`/api/v1/projects/${w.toLowerCase()}/summary`));
   await expect.poll(() => [passes.computing, passes.waiting]).toEqual([1, 4]);
+  // Client backends only: an autovacuum worker on the fresh database's catalogs holds a
+  // transaction of its own there at any time.
   const openTransactions = async (): Promise<number> => {
     const r = await database.db.execute<{ n: string }>(
       sql`SELECT count(*) AS n FROM pg_stat_activity
-          WHERE datname = ${database.name} AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`,
+          WHERE datname = ${database.name} AND backend_type = 'client backend'
+            AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`,
     );
     return Number(r.rows[0]?.n);
   };

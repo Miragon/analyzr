@@ -54,10 +54,13 @@ interface Compute {
 async function gatedApp() {
   const database = await createTestDatabase();
   const computes: Compute[] = [];
+  // Client backends only: an autovacuum worker on the fresh database's catalogs holds a
+  // transaction of its own there at any time.
   const openTransactions = async (): Promise<number> => {
     const r = await database.db.execute<{ n: string }>(
       sql`SELECT count(*) AS n FROM pg_stat_activity
-          WHERE datname = ${database.name} AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`,
+          WHERE datname = ${database.name} AND backend_type = 'client backend'
+            AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`,
     );
     return Number(r.rows[0]?.n);
   };
