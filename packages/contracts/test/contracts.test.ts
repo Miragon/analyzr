@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import {
-  DEFAULT_IMPACT_DEPTH,
-  DEFAULT_MAX_HOPS,
-  MAX_IMPACT_DEPTH,
-  NetworkImpactQuery,
-  NetworkPathsQuery,
-  NetworkQuery,
   ApiProblem,
   BPMN_REFUSAL_STEPS,
   CALLER_LIMIT_REASON,
@@ -120,7 +115,14 @@ import {
   TrustReason,
   UNSEEN_DERIVATIONS,
   isUnseenDerivation,
+  DEFAULT_IMPACT_DEPTH,
+  DEFAULT_MAX_HOPS,
+  MAX_IMPACT_DEPTH,
+  NetworkImpactQuery,
+  NetworkPathsQuery,
+  NetworkQuery,
 } from '../src/index.ts';
+import * as networkContract from '../src/api/network.ts';
 
 import { within } from './linear-time.ts';
 
@@ -541,20 +543,16 @@ describe('process network routes (M5 §3.5)', () => {
         walk(value, `${at}.${key}`);
       }
     };
-    for (const name of [
-      'ProcessNetwork',
-      'NetworkNode',
-      'NetworkEdge',
-      'NetworkMember',
-      'NetworkImpact',
-      'ImpactEntry',
-      'NetworkPaths',
-      'NetworkPath',
-      'NetworkHop',
-    ]) {
-      expect(schemas[name], name).toBeDefined();
-      walk(schemas[name], name);
-    }
+    // Every component the network contract adds (each schema of it with an id), each walked on
+    // its own, so a `$ref` between them needs no following.
+    const ids = Object.values(networkContract).flatMap((value) => {
+      const id = value instanceof z.ZodType ? value.meta()?.id : undefined;
+      return typeof id === 'string' ? [id] : [];
+    });
+    // `NetworkOpenEndKind` only names the keys of `byKind`, so the document inlines it.
+    expect(ids.filter((id) => schemas[id] === undefined)).toEqual(['NetworkOpenEndKind']);
+    expect(ids.length).toBe(21);
+    for (const name of ids) walk(schemas[name], name);
     expect(unbounded).toEqual([]);
   });
 });

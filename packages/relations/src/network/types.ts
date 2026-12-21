@@ -14,28 +14,47 @@ import type {
   RelationType,
   Tier,
 } from '@analyzr/contracts';
+import {
+  DEFAULT_IMPACT_DEPTH,
+  DEFAULT_MAX_HOPS,
+  MAX_EDGE_KEYS,
+  MAX_EDGE_RELATIONS,
+  MAX_HOP_RELATIONS,
+  MAX_IMPACT_DEPTH,
+  MAX_IMPACT_OPEN_ENDS,
+  MAX_NETWORK_EDGES,
+  MAX_NETWORK_MEMBERS,
+  MAX_NETWORK_MODELS,
+  MAX_NETWORK_PROCESSES,
+  MAX_NETWORK_RELATIONS,
+  MAX_PATHS,
+  MAX_PATH_HOPS,
+  MAX_REACHED,
+  MAX_VIA_RELATIONS,
+} from '@analyzr/contracts';
 
 // ---------------------------------------------------------------- bounds (M5 §2.7, §3.2, §3.3)
 
-/** Read bound: past it every answer is only {@link NetworkReadTooLarge}. */
-export const MAX_NETWORK_MODELS = 5_000;
-/** Read bound on the non-obsolete relations: past it every answer is only {@link NetworkReadTooLarge}. */
-export const MAX_NETWORK_RELATIONS = 50_000;
-/** Overview bound: past it the overview lists the first nodes without edges, with `tooLarge`. */
-export const MAX_NETWORK_PROCESSES = 2_000;
-/**
- * Overview bound on the edges: past it the overview lists the first nodes without edges, with
- * `tooLarge`. S3 lowered it from the proposed 5,000 so the overview's worst case at the caps
- * (456-character refs, 200-character labels and keys) stays below the network memo's 8 MiB per
- * entry: 7.58 MiB, pinned in apps/server/test/unit/network.test.ts (M5 §9 "S3 as delivered").
- */
-export const MAX_NETWORK_EDGES = 1_000;
-/** Edge members listed in one answer, in edge order; an edge past it carries its counts and keys only. */
-export const MAX_NETWORK_MEMBERS = 2_000;
-/** Members listed per edge; `relationCount` when an edge has more. */
-export const MAX_EDGE_RELATIONS = 20;
-/** Keys listed per edge; `keyCount` counts them all. */
-export const MAX_EDGE_KEYS = 5;
+// The bounds the answers show live in the contracts (`packages/contracts/src/api/network.ts`), which
+// bound the wire schemas with them; the core reads them from there, so they are defined once.
+export {
+  DEFAULT_IMPACT_DEPTH,
+  DEFAULT_MAX_HOPS,
+  MAX_EDGE_KEYS,
+  MAX_EDGE_RELATIONS,
+  MAX_HOP_RELATIONS,
+  MAX_IMPACT_DEPTH,
+  MAX_IMPACT_OPEN_ENDS,
+  MAX_NETWORK_EDGES,
+  MAX_NETWORK_MEMBERS,
+  MAX_NETWORK_MODELS,
+  MAX_NETWORK_PROCESSES,
+  MAX_NETWORK_RELATIONS,
+  MAX_PATHS,
+  MAX_PATH_HOPS,
+  MAX_REACHED,
+  MAX_VIA_RELATIONS,
+};
 
 /** The bounds of {@link projectNetwork}; tests pass smaller ones. */
 export interface NetworkBounds {
@@ -58,26 +77,8 @@ export const NETWORK_BOUNDS: NetworkBounds = {
   edgeKeys: MAX_EDGE_KEYS,
 };
 
-/** Impact's default depth (Q7's default until the owner decides: the reply rule, depth 3). */
-export const DEFAULT_IMPACT_DEPTH = 3;
-/** Impact's largest depth. */
-export const MAX_IMPACT_DEPTH = 10;
-/** Processes listed in an impact; `reachedCount` counts them all. */
-export const MAX_REACHED = 500;
-/** Open ends listed in an impact; `openEndCount` counts them all. */
-export const MAX_IMPACT_OPEN_ENDS = 100;
-/** Relation ids named by an impact entry's `via`. */
-export const MAX_VIA_RELATIONS = 3;
 /** Edges an impact examines in both walks together; past it the answer is `truncated`. */
 export const MAX_WALK_EXPANSIONS = 200_000;
-/** Paths' default largest hop count. */
-export const DEFAULT_MAX_HOPS = 6;
-/** Paths' largest hop count. */
-export const MAX_PATH_HOPS = 10;
-/** Paths listed; `pathCount` counts every path found. */
-export const MAX_PATHS = 10;
-/** Relation ids named per hop of a path. */
-export const MAX_HOP_RELATIONS = 5;
 /** Edges a path search examines (search, enumeration and hints); past it `complete: false`. */
 export const MAX_PATH_EXPANSIONS = 100_000;
 /**

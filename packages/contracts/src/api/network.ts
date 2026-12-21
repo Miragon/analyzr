@@ -11,9 +11,10 @@ import { ModelStage } from './models.ts';
 // The process network (M5 §2.6, §3.2, §3.3, §3.5): the answers of
 // `GET …/network`, `…/network/impact` and `…/network/paths`. They map the
 // answers of `@analyzr/relations`' network core (`projectNetwork`,
-// `impactOf`, `tracePaths`), which the contracts cannot import, so the wire
-// bounds below repeat its bounds; `apps/server/test/unit/network-contract.test.ts`
-// pins that they agree.
+// `impactOf`, `tracePaths`), which the contracts cannot import. The bounds
+// below are the core's own: it imports them from here, so they are defined
+// once; `apps/server/test/unit/network.test.ts` ("the wire bounds") pins the
+// text bounds to bpmn-facts' `MAX_LABEL_LENGTH` and `MAX_KEY_LENGTH`.
 
 /** Read bound on the live models: past it every answer is only {@link NetworkReadTooLarge}. */
 export const MAX_NETWORK_MODELS = 5_000;
@@ -23,8 +24,10 @@ export const MAX_NETWORK_RELATIONS = 50_000;
 export const MAX_NETWORK_PROCESSES = 2_000;
 /**
  * Overview bound on the edges: past it the overview lists the first nodes without edges, with
- * `tooLarge`. 1,000, not M5 §2.7's proposed 5,000: so the overview's worst case at the caps stays
- * below the network memo's 8 MiB per entry (M5 §9 "S3 as delivered").
+ * `tooLarge`. 1,000, not M5 §2.7's proposed 5,000: §2.7 lowers a cap whose answer passes the
+ * network memo's 8 MiB per entry, and the overview's worst case at the caps (456-character refs,
+ * 200-character labels and keys) is 7.58 MiB at 1,000 edges and 19.36 MiB at 5,000 (M5 §9 "S3 as
+ * delivered" D1).
  */
 export const MAX_NETWORK_EDGES = 1_000;
 /** Edge members listed in one answer, in edge order; an edge past it carries its counts and keys only. */
