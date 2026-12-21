@@ -9,13 +9,14 @@ import {
   MAX_IMPACT_OPEN_ENDS,
   MAX_PATHS,
   NETWORK_ANSWER_CHARS,
+  WALK_LIMITS,
   impactOf,
   networkGraph,
   networkTopology,
   projectNetwork,
   tracePaths,
 } from '../src/index.ts';
-import type { NetworkGraph, NetworkInput } from '../src/index.ts';
+import type { NetworkGraph, NetworkInput, ProcessNetworkBody } from '../src/index.ts';
 import { NetworkBuilder } from './support/network.ts';
 import { expectLinearTime, within } from './support/timing.ts';
 
@@ -116,13 +117,32 @@ describe('topology rows', () => {
     expect(topology.pools).toHaveLength(4);
     expect(topology.messageFlows).toHaveLength(1);
   });
+
+  it('grow with the findings’ refs, which can grow with a model’s elements (D2)', () => {
+    // A model at the parse limit: a `dangling-throw` per unmatched throw, a `name-fan-out` that
+    // names every end of its name, and elements no finding names.
+    const b = new NetworkBuilder();
+    b.process('Big');
+    b.process('Other');
+    for (let i = 0; i < 20_000; i++) b.finding('dangling-throw', b.element('Big'));
+    const ends = Array.from({ length: 24_000 }, (_, i) => b.element(i % 2 === 0 ? 'Big' : 'Other'));
+    b.finding('name-fan-out', ...ends);
+    for (let i = 0; i < 6_000; i++) b.element('Big');
+    const input = b.input();
+    expect(input.topology.facts).toHaveLength(20_000 + 24_000);
+    const net = projectNetwork(input) as ProcessNetworkBody;
+    expect(net.nodes.map((n) => n.openEnds)).toEqual([
+      { total: 20_001, byKind: { 'dangling-throw': 20_000, 'name-fan-out': 1 } },
+      { total: 1, byKind: { 'name-fan-out': 1 } },
+    ]);
+  });
 });
 
 /**
  * A synthetic landscape of `n` models (every tenth with a second pool and two in-model flows):
  * a ring of requests with replies, accepted calls, signals, rejected and gone ends, findings.
  */
-function synthetic(n: number): { input: NetworkInput; first: Ref; last: Ref } {
+function synthetic(n: number): { input: NetworkInput; first: Ref; target: Ref } {
   const b = new NetworkBuilder();
   const names = Array.from({ length: n }, (_, i) => `N${String(i).padStart(5, '0')}`);
   names.forEach((name, i) => {
@@ -147,35 +167,43 @@ function synthetic(n: number): { input: NetworkInput; first: Ref; last: Ref } {
     if (i % 7 === 0) b.relation('message', name, name, { toAt: 'gone' });
     if (i % 4 === 0) b.finding('dangling-throw', b.element(name));
   });
-  // A target that nothing reaches: the path search ends after its reachability search.
-  b.process('Zlast');
-  b.relation('signal', 'Zlast', names[0]!);
-  return { input: b.input(), first: b.ref(names[0]!), last: b.ref('Zlast') };
+  // The target is a call or three requests away: the path search enumerates.
+  return { input: b.input(), first: b.ref(names[0]!), target: b.ref(names[3]!) };
 }
 
-function everything(s: { input: NetworkInput; first: Ref; last: Ref }): number {
-  const net = projectNetwork(s.input);
+/** No overview bound, so every size projects its edges and members (D19). */
+const UNBOUNDED = { processes: Number.POSITIVE_INFINITY, edges: Number.POSITIVE_INFINITY };
+
+function everything(s: { input: NetworkInput; first: Ref; target: Ref }): number {
+  const net = projectNetwork(s.input, { bounds: UNBOUNDED }) as ProcessNetworkBody;
   const g = graph(s.input);
   const dependents = impactOf(g, { process: s.first, depth: 10 })!;
   const dependencies = impactOf(g, { process: s.first, direction: 'dependencies', depth: 10 })!;
-  const paths = tracePaths(g, { from: s.first, to: s.last, maxHops: 10 })!;
-  return (
-    (net !== null && 'nodes' in net ? net.edges.length : 0) +
-    dependents.reachedCount +
-    dependencies.reachedCount +
-    paths.pathCount
-  );
+  const paths = tracePaths(g, { from: s.first, to: s.target })!;
+  expect(net.tooLarge).toBeUndefined();
+  expect(paths.complete).toBe(true);
+  expect(paths.pathCount).toBeGreaterThan(0);
+  return net.edges.length + dependents.reachedCount + dependencies.reachedCount + paths.pathCount;
 }
 
+const HUB_PATHS = [
+  ['I000', 'O299'],
+  ['I001', 'I002'],
+  ['O000', 'O001'],
+  ['I000', 'I002'],
+] as const;
+
 describe('CPU time (decision 37)', () => {
-  it('projects, walks and searches in time linear in the landscape', () => {
+  // 250 against 4,000 models (D19): idle 9 and 180 ms, a ratio of about 20 of the 64 allowed; a
+  // lookup of each end among the nodes (O(relations × processes)) took 10 and 1,015 ms, about 97.
+  it('projects, walks and searches in time linear in the landscape', { timeout: 20_000 }, () => {
     const result = expectLinearTime(synthetic, everything, {
-      n: 100,
-      growth: 4,
+      n: 250,
+      growth: 16,
       capMs: 2_000,
-      what: 'network of 100 and 400 models',
+      what: 'network of 250 and 4,000 models',
     });
-    expect(result).toBeGreaterThan(400);
+    expect(result).toBeGreaterThan(20_000);
   });
 
   it('bounds impact and paths around a hub of 300 relations in and 300 out', () => {
@@ -194,6 +222,21 @@ describe('CPU time (decision 37)', () => {
       b.relation('signal', name, ins[i]!);
     });
     const g = graph(b.input());
+    // Each walk keeps at most two states per process (D15): 1,350 to 1,500 edges per impact and
+    // at most 2,552 per path search. With a state per partner the open walks took 46,050 to 68,550.
+    const tight = { ...WALK_LIMITS, expansions: 5_000, pathExpansions: 5_000 };
+    for (const name of ['Hub', 'I000', 'I001', 'O000']) {
+      for (const direction of ['dependents', 'dependencies'] as const) {
+        expect(impactOf(g, { process: b.ref(name), direction, depth: 10 }, tight)!.truncated).toBe(
+          false,
+        );
+      }
+    }
+    for (const [from, to] of HUB_PATHS) {
+      expect(
+        tracePaths(g, { from: b.ref(from), to: b.ref(to), maxHops: 10 }, tight)!.complete,
+      ).toBe(true);
+    }
     const heap = process.memoryUsage().heapUsed;
     const reached = within(
       500,
@@ -206,12 +249,7 @@ describe('CPU time (decision 37)', () => {
             total += answer.reachedCount;
           }
         }
-        for (const [from, to] of [
-          ['I000', 'O299'],
-          ['I001', 'I002'],
-          ['O000', 'O001'],
-          ['I000', 'I002'],
-        ] as const) {
+        for (const [from, to] of HUB_PATHS) {
           total += tracePaths(g, { from: b.ref(from), to: b.ref(to), maxHops: 10 })!.pathCount;
         }
         return total;
