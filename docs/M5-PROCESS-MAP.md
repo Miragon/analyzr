@@ -1656,10 +1656,11 @@ rules) followed; their fixes are in, none moved a threshold, and D14 to D17 reco
     the options and node size with the version, an eval-tools test the fixture's geometry
     (SHA-256) with the version and elkjs's.
   - D16. G3 counts an edge end that is not a finite point as off its box: `NaN > 3` is false,
-    so such an end passed before (G2 and G4 already failed it).
+    so such an end passed before (G4 already flags a segment with such a point).
   - D17. `ElkThread` reads its thread's stdout and stderr and drops them, so nothing ELK prints
-    while laying out the holdout bypasses its headline view (elk.bundled.js prints only from
-    GWT's logger, and its input carries no name); `close()` rejects a layout still running.
+    while laying out the holdout bypasses its headline view (the only console path a review
+    found in elk.bundled.js is GWT's logger, and the ELK input carries no name); `close()`
+    rejects a layout still running.
 - **Handed on to S4:**
   - The map imports `@analyzr/contracts/network-layout` in its lazy canvas chunk and adds it to
     the bundle guard's list. The spike's setup works under `WEB_UI_CSP`: elk-api with
