@@ -22,7 +22,8 @@
  * - the process network (M5): {@link projectNetwork} (nodes, edges, open
  *   ends and sizes of one snapshot of stored head state), {@link networkGraph}
  *   (the label-free graph that impact and paths walk, and
- *   {@link networkLayoutInput}, what `graphKey` hashes), {@link impactOf}
+ *   {@link networkLayoutInput}, what `graphKey` hashes; {@link networkOverview}
+ *   gives the overview and the graph from one resolution), {@link impactOf}
  *   (per relation type, with the reply rule and two certainties) and
  *   {@link tracePaths} (simple paths along the arrows);
  * - the shared endpoint semantics, compatibility matrix and text similarity.
@@ -204,6 +205,7 @@ export {
   isNetworkStart,
   networkGraph,
   networkLayoutInput,
+  networkOverview,
   networkReadTooLarge,
   networkTopology,
   projectNetwork,

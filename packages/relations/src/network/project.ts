@@ -538,7 +538,37 @@ export function projectNetwork(
     bounds,
   );
   if (readTooLarge !== null) return readTooLarge;
+  return bodyOf(resolve(input), bounds, options.focus);
+}
+
+/**
+ * The overview and the graph of one snapshot from one resolution, for the use case's projection
+ * after its snapshot (M5 §2.7 step 3): what {@link projectNetwork} without `focus` and
+ * {@link networkGraph} answer, for the cost of one. Past a read bound only
+ * {@link NetworkReadTooLarge}.
+ */
+export function networkOverview(
+  input: NetworkInput,
+  bounds?: Partial<NetworkBounds>,
+): { readonly overview: ProcessNetworkBody; readonly graph: NetworkGraph } | NetworkReadTooLarge {
+  const all = boundsOf(bounds);
+  const readTooLarge = networkReadTooLarge(
+    { models: input.models.length, relations: nonObsolete(input.relations) },
+    all,
+  );
+  if (readTooLarge !== null) return readTooLarge;
   const resolved = resolve(input);
+  // Without a focus there is always an answer.
+  const overview = bodyOf(resolved, all, undefined)!;
+  return { overview, graph: graphOf(resolved) };
+}
+
+/** {@link projectNetwork} of a resolution: `null` when `focusRef` names no node. */
+function bodyOf(
+  resolved: Resolved,
+  bounds: NetworkBounds,
+  focusRef: Ref | undefined,
+): ProcessNetworkBody | null {
   const { nodes, edges, facts } = resolved;
 
   // Over the edges only, the lines of the drawing (D16): a self loop, a relation with a gone end
@@ -557,11 +587,11 @@ export function projectNetwork(
   let shownNodes: number[];
   let shownEdges: EdgeDraft[];
   let focus: { process: Ref } | undefined;
-  if (options.focus === undefined) {
+  if (focusRef === undefined) {
     shownNodes = nodes.map((_, i) => i);
     shownEdges = edges;
   } else {
-    const at = resolved.nodeIndex.get(options.focus);
+    const at = resolved.nodeIndex.get(focusRef);
     if (at === undefined) return null;
     shownEdges = edges.filter((e) => e.from === at || e.to === at);
     const set = new Set<number>([at]);
@@ -570,7 +600,7 @@ export function projectNetwork(
       set.add(e.to);
     }
     shownNodes = [...set].sort((a, b) => a - b);
-    focus = { process: options.focus };
+    focus = { process: focusRef };
   }
 
   const nodeOut = (i: number): NetworkNode => {
@@ -687,7 +717,11 @@ export function networkGraph(
     bounds,
   );
   if (readTooLarge !== null) return readTooLarge;
-  const resolved = resolve(input);
+  return graphOf(resolve(input));
+}
+
+/** {@link networkGraph} of a resolution. */
+function graphOf(resolved: Resolved): NetworkGraph {
   const nodes: GraphNode[] = resolved.nodes.map((n) => ({ ref: n.ref, name: n.name }));
   const size = nodes.length;
   const legs = new Map<number, number>();
