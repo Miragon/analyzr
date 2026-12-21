@@ -123,16 +123,16 @@ test('ELK in its thread: an edge declared at the root comes in its container’s
 });
 
 test('ELK in its thread: past its time limit a layout rejects, and the next runs on a fresh thread', async () => {
+  // The dense graph takes tens of seconds of CPU, far past 300 ms whatever the machine's load.
   const limited = new ElkThread(300);
   try {
     const dense = elkGraph(overviewGraph(networkOf(syntheticInput(32, 400, 1))));
     await assert.rejects(limited.run(dense), LayoutTimeout);
-    const small = elkGraph(overviewGraph(networkOf(syntheticInput(6, 8, 1))));
-    const run = await limited.run(small);
-    assert.equal(
-      run.result.children?.length,
-      overviewGraph(networkOf(syntheticInput(6, 8, 1))).nodes.length,
-    );
+    // The small one runs on a fresh, barely warmed thread, which under the gates' parallel load
+    // can take longer than 300 ms of wall time: it gets the gated limit.
+    const small = overviewGraph(networkOf(syntheticInput(6, 8, 1)));
+    const run = await limited.run(elkGraph(small), GATED_LIMIT_MS);
+    assert.equal(run.result.children?.length, small.nodes.length);
   } finally {
     await limited.close();
   }
