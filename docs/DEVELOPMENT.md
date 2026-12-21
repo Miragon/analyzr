@@ -5259,8 +5259,8 @@ delivered").
   0.8), and `edgeLength` (length and bends, as the prototype measured them).
 - Measured (CPU time, idle 12-core VM, elkjs 0.12.2 in a worker thread): `nordwind-handel`'s
   rule tier (29 processes laid out, 44 edges) in 34 to 52 ms, fit 0.443; the event-253 fixture
-  (32, 56) in 48 to 66 ms, fit 0.436, 26,820 px of edges; random landscapes at the cap at most
-  94 ms. G1's budget is 1,000 ms against an idle time of 70 ms.
+  (32, 56) in 48 to 66 ms, fit 0.436, 26,820 px of edges; random landscapes of up to 64 edges at
+  most 94 ms. G1's budget is 1,000 ms against an idle time of 70 ms.
 - **The worker spike** (`eval/tools/spike/network-worker/`; `pnpm --filter @analyzr/eval-tools
   spike:network-worker`): `run.mjs` serves `index.html`, `page.js`, elkjs's `elk-api.js` and
   `elk-worker.min.js` on 127.0.0.1 through the server's own `securityHeaders()` (Hono from

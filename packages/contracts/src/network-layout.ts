@@ -89,7 +89,8 @@ export const NETWORK_OVERVIEW_CAP = { processes: 48, edges: 56 } as const;
 
 /**
  * The browser's layout budget (M5 §4.9), wall time: past it the page calls elk-api's
- * `terminateWorker()` and shows the list. Measured by S2's worker spike at the cap.
+ * `terminateWorker()` and shows the list. S2's worker spike measured at most 0.14 s warm and
+ * 0.22 s with a fresh worker at the cap (M5 §9 "S2 as delivered").
  */
 export const NETWORK_LAYOUT_BUDGET_MS = 10_000;
 

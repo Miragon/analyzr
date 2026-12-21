@@ -1622,7 +1622,9 @@ holdout.
     promise never settles, so the page stops waiting by its own budget.
   - Whether the map also shows the focus view when a drawn overview fits below 0.3 (D8): §6.1's
     G5 fails such a landscape below the cap today.
-- **Gates:** see below.
+- **Gates:** §6.7's gates with `eval:network`, the plugin, procedure and client generators (no
+  diff), `pnpm notices` (no diff) and the integrate plugin's validation are run before the push;
+  HANDOFF records the result when the owner merges.
 
 ## 10. Out of scope
 
