@@ -110,7 +110,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:placements` (M4 S4): the golden value chains against the process facts (validator, coverage, every key-tier rule proposal a must or may), the rule tier and `baseline-prefix/1` with and without votes scored; the holdout as gate status and headline ranges only ([below](#value-chain-and-placements-m4)) | working; passes on `nordwind-handel` (dev) and `stadtwerke-auental` (holdout); report in `eval/reports/placements.md` |
 | `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout as headline ranges per variant only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
 | `eval:network` (M5 S2, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §6.1 and §9 "S2 as delivered"; [Tests](#tests)): the process network's layout with the product's code (`projectNetwork`, `@analyzr/contracts/network-layout`) and elkjs 0.12.2 in a worker thread; the rule tier's network per landscape, the event-253 fixture, a stress variant and synthetic landscapes at the overview cap; checks G1 to G6 and determinism; the holdout as `NETWORK_HEADLINES` only | working; console only (no report while M6 §7 freezes the reports); passes on `nordwind-handel` and the holdout; in CI |
-| Process network over REST (M5 S3, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §3.5 and §9 "S3 as delivered"; [below](#process-network-over-rest-m5-s3)): `getProcessNetwork`, `getNetworkImpact` and `traceNetworkPaths` over S1's pure core, `headTopology` (the head facts at the relations' and flows' ends and the findings' refs, in the read's snapshot), `NetworkMemo` (64 projects, 64 MiB, 8 MiB per entry), the ETag `"s<seq>-n<NETWORK_VERSION>"` with a 304 after the policy check and the project row | working over REST on the branch `dominikhorn93/m5-s3-routes` (no pull request until S3 to S5 are done); integration tests on the event-253 fixture, S1's hub and past every bound; the integrate plugin at a provisional 0.1.14; no MCP tool before S7, no web page before S4 |
+| Process network over REST (M5 S3, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §3.5 and §9 "S3 as delivered"; [below](#process-network-over-rest-m5-s3)): `getProcessNetwork`, `getNetworkImpact` and `traceNetworkPaths` over S1's pure core, `headTopology` (the head facts at the relations' and flows' ends and the findings' refs, in the read's snapshot), `NetworkMemo` (64 projects, 64 MiB, 8 MiB per entry), the ETag `"s<seq>-n<NETWORK_VERSION>"` with a 304 after the policy check and the project row | working over REST on the branch `dominikhorn93/m5-s3-routes` (no pull request until S3 to S5 are done); integration tests on the event-253 fixture, a collaboration, S1's hub, at both read bounds and past every bound; the integrate plugin at a provisional 0.1.14; no MCP tool before S7, no web page before S4 |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
 | `docker/compose.yaml`, `docker/Dockerfile` | working; `up -d --build --wait` starts PostgreSQL and analyzr (migrations at start, owner key in the `analyzr-state` volume); CI builds it, seeds it and runs the live check against it; an M1 stack upgrades in place (migrations 0002/0003 on its data, the engine backfill equal to `@analyzr/bpmn-facts` on all 57 corpus models) |
 | Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.7.3 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.11.1 in `apps/web` (both 0.3.0 until 2026-12-06); `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
@@ -1897,9 +1897,10 @@ without a queued or claimed task, reviewers get „Erneut einplanen“ or „Auf
 
 M5 S3 ([M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §2.7, §2.8, §3.5 and §9 "S3 as delivered").
 Three reads over S1's pure core (`packages/relations/src/network/`, [Conventions](#conventions)
-"Process network"). Contracts: `packages/contracts/src/api/network.ts`, OpenAPI tag `network`;
-store: `FactRepo.headTopology` in `src/db/store.ts`; use cases:
-`src/domain/use-cases/network.ts`; HTTP: `src/http/routes/network.ts`.
+"Process network"). Contracts: `packages/contracts/src/api/network.ts`, OpenAPI tag `network`,
+where the wire bounds are defined once (the core re-exports them); store:
+`FactRepo.headTopology` in `src/db/store.ts`; use cases: `src/domain/use-cases/network.ts`;
+HTTP: `src/http/routes/network.ts`.
 
 | REST (`/api/v1/projects/{p}`) | Permission | |
 |---|---|---|
@@ -1918,17 +1919,26 @@ store: `FactRepo.headTopology` in `src/db/store.ts`; use cases:
   edge.
 - One `store.read` snapshot: the policy check and the project row, then on a memo miss the
   models and relations one row past their bounds, the findings (`visibleFindings` without
-  `claim-bound`) and `headTopology`. The projection runs after the snapshot. Nothing waits for a
-  candidate pass, parses BPMN or counts towards `CALLER_LIMITED_ROUTES`: no 429 or 503.
+  `claim-bound`) and `headTopology`. The projection (`networkOverview`: the overview and the
+  graph from one resolution) runs after the snapshot. One cold read is in flight per project and
+  `seq`: requests that find no usable entry wait for it, and a failed read fails them all and
+  keeps nothing. Nothing waits for a candidate pass, parses BPMN or counts towards
+  `CALLER_LIMITED_ROUTES`: no 429 or 503.
 - `headTopology(projectId, ends)` reads the head facts at the given refs and at the live heads'
   message flows' ends, the pools, and for a flow's end without a fact the process its contents
-  name (§2.3's fourth step). Its rows grow with the relations, flows and findings, not with a
-  model's elements (a test adds 50,000). Each fact lookup is fenced with `offset 0` onto the
-  fact key `(revision_id, kind, element_id)`: the planner estimates one row for the wanted refs
-  and the project's models and otherwise joins every head fact of the project (1,060 against
-  60 ms on the 496-model stress landscape).
+  name (§2.3's fourth step, which expands only the facts whose attributes name such an end). Its
+  rows grow with the relations, flows and findings' refs, not with a model's elements (a test
+  adds 50,000, a lane listing them, a flow to a black-box pool and 3,200 finding refs). Each
+  lookup is fenced with `offset 0`: the model by `(project_id, key)`, the fact by its key
+  `(revision_id, kind, element_id)`. The planner estimates one row for the wanted refs and,
+  with no or stale statistics, for the project's models; unfenced, it joined every head fact of
+  the project (1,060 against 60 ms on the 496-model stress landscape) or looped over the wanted
+  refs once per model (minutes at the read bounds). A black-box pool has no fact, so a flow to
+  one still makes the fourth step read its model's facts (0.17 s with 50,000 tasks).
 - **ETag** `"s<seq>-n<NETWORK_VERSION>"` with `Cache-Control: no-cache`; `If-None-Match` gets
   a 304 after `getProject` alone (the policy check and the project row, as the landscape's 304).
+  `If-None-Match: *` matches only an answer (RFC 9110 §13.1.2): its 304 comes after the use
+  case, so an unknown process still gets its 404.
   Bump `NETWORK_VERSION` with every change that answers the same stored state differently:
   `test/unit/network.test.ts` pins a SHA-256 of all the event-253 fixture's answers per version,
   so add the new version's hash beside it.
@@ -1939,7 +1949,8 @@ store: `FactRepo.headTopology` in `src/db/store.ts`; use cases:
   are the overview's and the snapshot's JSON lengths plus `graphBytes`, the graph's parts at
   V8's sizes rounded up with twelve adjacencies; within 6 % of the heap measured. An
   entry past 8 MiB is kept without the snapshot, or not at all past it without; a request that
-  read an older `seq` keeps nothing.
+  read an older `seq` keeps nothing. An entry without its snapshot answers the overview, impact
+  and paths; `?focus=` reads the snapshot again and projects only the focus.
 - **`graphKey`**: SHA-256 of `networkLayoutInput` (the live node refs, the live edge keys,
   `NETWORK_LAYOUT_VERSION`), computed in the use case; a claim, a decision that keeps an edge
   live or a placement moves `seq` but not `graphKey`.
@@ -1964,8 +1975,17 @@ store: `FactRepo.headTopology` in `src/db/store.ts`; use cases:
   `headTopology` in 58 to 64 ms; `GET …/landscape` takes 297 to 322 ms there, warm. 64 MiB
   keep about 26 such projects. The overview's worst case at the caps (2,000 processes, 1,000
   edges, 2,000 members, 456-character refs, 200-character names, labels and keys) is 7,944,761
-  characters, pinned below the 8 MiB entry bound; the projection's cost is pinned linear (250
-  against 4,000 models, `growth: 16`, about 6 and 200 ms).
+  characters, pinned below 8 MiB (19.36 MiB at the proposed 5,000 edges); with its graph the
+  entry still counts 13,816,345 bytes, so the memo keeps none and such a project is projected
+  per request. The projection's CPU is pinned linear with the overview's bounds lifted, so that
+  both runs project every edge (250 against 4,000 models, `growth: 16`, 13 and 138 ms), and
+  within 5 s at the read bounds (479 ms).
+- **At the read bounds** (5,000 models, 50,000 relations on as many edges; the test's project,
+  three rounds): no entry fits the memo, so every request reads and projects. The overview takes
+  3.39 to 3.46 s, the focus 3.93 to 4.07 s, an impact 3.47 to 3.68 s, a path search 3.49 to
+  3.58 s; four overviews at once 3.65 s with one read. Of the snapshot `headTopology` takes 2.37
+  to 2.42 s (100,000 wanted refs), `models.list` 240 to 256 ms, the relations 316 to 326 ms.
+  M5 §13 Q10 asks whether the read bounds stay.
 - The integrate plugin's `analyzr.mjs` bundles the new contracts (§8 item 3 of the map), so the
   plugin moved to the PROVISIONAL 0.1.14: 0.1.13 is reserved for the bundled dependency bumps
   (owner decision 42 (8)), and the `RELEASES` row is regenerated when S3 to S5 rebase onto it.
