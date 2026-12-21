@@ -2250,7 +2250,7 @@ Creative Commons may be contacted at creativecommons.org.
 
 ## ISC
 
-### `color-support@1.1.3`, `isexe@2.0.0`, `lru-cache@5.1.1`, `semver@6.3.1`, `semver@7.8.6`, `which@2.0.2`, `which@4.0.0`, `yallist@3.1.1`
+### `color-support@1.1.3`, `isexe@2.0.0`, `lru-cache@5.1.1`, `semver@6.3.2`, `semver@7.8.6`, `which@2.0.2`, `which@4.0.0`, `yallist@3.1.1`
 
 LICENSE:
 

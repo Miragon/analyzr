@@ -4454,11 +4454,13 @@ and `@hono/node-server` (4.13.27 and 2.1.13 since 2026-12-19, for ten advisories
 constrained parameter or a mid-path wildcard, which `test/unit/demo-mode.test.ts` pins, there is
 no `mount()`, `except()` or Lambda adapter, `serveStatic` always has an absolute root, and
 @hono/zod-openapi refuses a Content-Type with several media types with 415; since 2.1.13 a path
-with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json). Since 2026-12-07 the `overrides` also lift six transitive packages past
-the advisories `pnpm audit` reported: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
+with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json). Since 2026-12-07 the `overrides` also lift transitive packages past
+the advisories `pnpm audit` reported, seven packages in eight entries: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
 @hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
-10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI) and
-`'seroval@1': 1.6.12` (@tanstack/router-core's SSR serializer, not in the web bundle). Each is the newest patch, at
+10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI),
+`'seroval@1': 1.6.12` (@tanstack/router-core's SSR serializer, not in the web bundle) and, since
+2026-12-21, `'semver@6': 6.3.2` (`@babel/core` and its helpers: eslint-plugin-react-hooks,
+shadcn's CLI) and `'semver@7': 7.8.6` (@hey-api/openapi-ts, through `@hey-api/shared`). Each is the newest patch, at
 least three days old, of the first release line with the fix, keyed by major so a parent's next
 major is not held back; the advisories and the parents' ranges are in the comments of
 `pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own.
@@ -4468,13 +4470,17 @@ parent does not accept: esbuild 0.18.20 (GHSA-67mh-4wv8-2f99, esbuild's dev serv
 `@esbuild-kit/esm-loader` but its code never loads it). minimatch 9.0.9 and glob 10.5.0 and
 their four advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4,
 GHSA-c6wh-w8c3-cv3g) are gone since 2026-12-19: testcontainers 12.2.3 no longer depends on
-archiver. Since 2026-12-15 it also reports semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing,
-moderate, fixed in 6.3.2 and 7.8.6) for semver 6.3.1 (`@babel/core` and its helpers, which take
-`^6.3.1`: eslint-plugin-react-hooks, shadcn's CLI) and 7.8.4 (`@hey-api/shared` pins it
-exactly); nothing lifts those yet. The next step, for the owner to decide: 6.3.2 (published
-2026-11-02) is inside `^6.3.1`, so refreshing semver 6 in the lockfile, or an override
-`'semver@6': 6.3.2` by the rule above, lifts 6.3.1, while 7.8.4 needs an override
-(`'semver@7': 7.8.6`). Some updates wait for a plugin version: `plugins/analyzr-integrate`
+archiver. semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing, moderate, fixed in 6.3.2 and
+7.8.6), reported since 2026-12-15 for semver 6.3.1 (`@babel/core` and its helpers, which take
+`^6.3.1`) and 7.8.4 (`@hey-api/shared` pins it exactly), is gone since 2026-12-21 (owner decision
+42 (10)): the overrides `'semver@6': 6.3.2` and `'semver@7': 7.8.6` above, both published
+2026-11-02 and the only fixed release of their line. 6.3.2 is inside `^6.3.1`, so for 6.3.1 a
+lockfile refresh would have done as well; the override keeps it from coming back. Neither
+vulnerable copy (6.3.1, 7.8.4) reached a runtime image, the web bundle or a plugin: the images'
+production install resolves semver only for eval-tools' bpmnlint-plugin-camunda-compat, at 7.8.6
+already, the web app's `shadcn` dependency is its CLI, of which the bundle takes only
+`shadcn/tailwind.css`, and `plugins/` contains no semver. Some updates wait for a plugin
+version: `plugins/analyzr-integrate`
 bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts),
 the contracts' `@asteasolutions/zod-to-openapi` is in `analyzr.mjs`'s module graph (its code
 tree-shaken, its version in the plugin's notices), and `tools/integrate`'s rolldown writes the

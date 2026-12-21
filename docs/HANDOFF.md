@@ -1,4 +1,4 @@
-# analyzr – Handoff (status as of 2026-12-19)
+# analyzr – Handoff (status as of 2026-12-21)
 
 This file lets another person or AI agent continue analyzr without the original
 conversation. It records **where we stand, what the owner decided, what is open and what comes
@@ -90,6 +90,16 @@ and code are in English.
   [#53 fix(deps): npm minor and patch updates (Dependabot #50 and #52 without bundled packages)](https://github.com/Miragon/analyzr/pull/53)
   (`6566d17`, the owner's „Ja, wenn CI grün“; the plugin stays byte-identical at 0.1.12), and the
   six it bundles wait for 0.1.13 (DEVELOPMENT.md "Dependencies").
+- **Status 2026-12-21:** on top of the state above, the squash merge of 2026-12-19 PR
+  [#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)
+  (`d63bddd`, the owner's „Ja, wenn CI grün“; §4 decision 42 (9)): M5 S0 is done, and its comment
+  on issue #2 is posted („So posten“). semver's advisory GHSA-rfgr-cjwv-66j6 is lifted by two
+  overrides,
+  [#55 fix(deps): semver 6.3.2 and 7.8.6 overrides for GHSA-rfgr-cjwv-66j6](https://github.com/Miragon/analyzr/pull/55)
+  (§4 decision 42 (10), merged with the owner's „Ja, wenn CI grün“, decision 43 (1)), and M5 S1
+  has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
+  with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
+  its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -134,23 +144,20 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S0's pull request
-  with the owner's OK and, once it is merged, its comment on issue #2, also with the owner's OK (the
-  comment links the concept on `main`, as GitHub deletes the branch at the merge); then S1, then S2.
-  The bundled packages lifted to #52's versions on the branch `dominikhorn93/deps-bundled-0.1.13`
-  (decision 42 (8)). The owner's live session with the integrate
-  plugin on `main` at 0.1.12 (§8), and after it the rest of M6 S6 step 5 with F6 and F7 as the
-  session shows them and the six bundled packages held back from #48 and #52, at #52's versions, as
-  the next free integrate plugin version, 0.1.13 (decisions 41 (2), (3) and 42 (8)); the remaining
-  owner actions of decision 23 (§7 "Migration owner actions": the MCP clients; the rules on `main`
-  are set, decision 32), then the **owner's live runs** of `analyzr-relations@0.2.1` (its live gate
-  is open: no LLM call was possible) and `analyzr-placements@0.1.0`, only in analyzr
-  (`docs/M3-LIVE-RUNS.md`, steps 1–6 and 6a: 3 runs per landscape and model incl. the holdout), a
-  chain drafted in Claude Desktop and rated, the holdout import check. After the live runs the owner
-  chooses auto-accept thresholds from the what-if (§7 "Auto-accept rules"). The process network map
-  (M5, owner decision 22) is resumed (decision 41 (1)) and runs next to M6 (decision 24), its slices
-  merging before M6 is done (decision 42 (4)); OKF (the R1 export and **S6**) is deferred (decision
-  22).
+- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S1, then S2 (S0 is
+  done). The owner's live session with the integrate plugin on `main` at 0.1.12 (§8), and after it
+  the rest of M6 S6 step 5 with F6 and F7 as the session shows them and the six bundled packages
+  held back from #48 and #52, at #52's versions, prepared on the branch
+  `dominikhorn93/deps-bundled-0.1.13`, as the next free integrate plugin version, 0.1.13 (decisions
+  41 (2), (3) and 42 (8)); the remaining owner actions of decision 23 (§7 "Migration owner actions":
+  the MCP clients; the rules on `main` are set, decision 32), then the **owner's live runs** of
+  `analyzr-relations@0.2.1` (its live gate is open: no LLM call was possible) and
+  `analyzr-placements@0.1.0`, only in analyzr (`docs/M3-LIVE-RUNS.md`, steps 1–6 and 6a: 3 runs per
+  landscape and model incl. the holdout), a chain drafted in Claude Desktop and rated, the holdout
+  import check. After the live runs the owner chooses auto-accept thresholds from the what-if (§7
+  "Auto-accept rules"). The process network map (M5, owner decision 22) is resumed (decision 41 (1))
+  and runs next to M6 (decision 24), its slices merging before M6 is done (decision 42 (4)); OKF
+  (the R1 export and **S6**) is deferred (decision 22).
 - **In progress (2026-10-15):** **M6 "Landscape integration and gap analysis"**
   (`docs/M6-INTEGRATION-AND-GAPS.md`, branch `feat/integration-and-gaps`): the owner's wish for
   tools around analyzr that integrate customer landscapes from ARIS, Signavio, Visio & co
@@ -1895,6 +1902,29 @@ and code are in English.
     9.2.0 would bundle zod's CommonJS build as well); by DEVELOPMENT.md "Dependencies" it waits
     with the five. The owner confirmed both with #53's merge OK („Ja, wenn CI grün“); it was
     squash-merged on 2026-12-19 as `6566d17`, signed, its tree equal to the pull request's head.
+    The owner closed #52 on 2026-12-19. The branch `dominikhorn93/deps-bundled-0.1.13` was rebuilt
+    on `6566d17` with the six at #52's versions and plugin 0.1.13 prepared: `bundle.ts` resolves a
+    package's `module` before its `main`, so `analyzr.mjs` keeps one ES module zod (zod-to-openapi
+    9.2.0's CommonJS build would have doubled it to 1.46 MB), an override keeps the web's rolldown
+    at main's 1.5.1 beside the plugin's 1.5.0, and the test of decision 41 (4) is written; the
+    branch has no pull request until M6 S6 step 5. (9) **S0's merge and the issue comment** (a
+    second interview the same day):
+    [#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)
+    („Ja, wenn CI grün“) was squash-merged on 2026-12-19 as `d63bddd`, signed, its tree equal to
+    the pull request's head, and the comment on issue #2 („So posten“) was posted unchanged after
+    it. (10) **semver's GHSA-rfgr-cjwv-66j6** („Prüfen und als PR vorschlagen“), a moderate ReDoS
+    in range parsing reported since 2026-12-15 for semver 6.3.1 (`@babel/core`) and 7.8.4 (pinned
+    by `@hey-api/shared`), only in development tooling: the overrides `'semver@6': 6.3.2` and
+    `'semver@7': 7.8.6`, proposed as
+    [#55 fix(deps): semver 6.3.2 and 7.8.6 overrides for GHSA-rfgr-cjwv-66j6](https://github.com/Miragon/analyzr/pull/55)
+    (DEVELOPMENT.md "Dependencies").
+43. **semver's overrides merged, and M5 S1 next** (2026-12-20). (1) **#55**
+    („Ja, wenn CI grün“): the overrides of decision 42 (10), squash-merged once CI was green; this
+    entry comes with that pull request. (2) **What
+    comes next** („M5 S1 beginnen“): M5 S1, the pure network core in `@analyzr/relations`
+    (`projectNetwork`, `impactOf`, `tracePaths`, the event-253 fixture, unit and CPU tests; no
+    route, plugin or dependency change), on a branch of its own, merged with the owner's OK at
+    any time (decision 42 (4)).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
