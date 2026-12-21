@@ -4,9 +4,11 @@
  * own. `headTopology` reads what `networkTopology` reads from the whole head facts, and what the
  * fixture holds; every answer (the overview, every focus, impact and paths) equals the pure
  * core's over the same stored state; the ETag, the 304 after only the policy check and the
- * project row, the memo until the next event (an `analysis.claimed` moves `seq`, not `graphKey`);
- * 404 and 422; no wait on a busy candidate pass; and §3.2's consistency pin with the chain's
- * `reachedByCall`. Dev landscape and synthetic models only.
+ * project row (`*` only for an answer that exists), the memo until the next event (an
+ * `analysis.claimed` moves `seq`, not `graphKey`), an entry kept without its snapshot, one cold
+ * read for requests at once; 404 and 422; no wait on a busy candidate pass; §3.2's consistency
+ * pin with the chain's `reachedByCall`; and §2.3's fourth step on a collaboration whose message
+ * flows end at embedded subprocesses. Dev landscape and synthetic models only.
  */
 import {
   NetworkImpact,
@@ -17,15 +19,22 @@ import {
   type Ref,
   type ValueChainStepDetail,
 } from '@analyzr/contracts';
-import { impactOf, tracePaths } from '@analyzr/relations';
+import { impactOf, projectNetwork, tracePaths } from '@analyzr/relations';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
+import { placementsProcedure, relationsProcedure } from '../../src/app.ts';
 import * as schema from '../../src/db/schema.ts';
 import { createStore } from '../../src/db/store.ts';
-import type { AnalysisPort } from '../../src/domain/ports.ts';
-import { NETWORK_VERSION } from '../../src/domain/use-cases/network.ts';
+import type { Actor } from '../../src/domain/actor.ts';
+import type { AnalysisPort, Store } from '../../src/domain/ports.ts';
+import {
+  NETWORK_VERSION,
+  NetworkMemo,
+  networkUseCases,
+  projectSnapshot,
+} from '../../src/domain/use-cases/network.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
@@ -68,6 +77,53 @@ async function queriesOf(request: () => Promise<Response>, status = 200): Promis
   expect(res.status).toBe(status);
   await res.arrayBuffer();
   return logged;
+}
+
+/**
+ * The store, counting the snapshots (each reads `headTopology` once) and the reads that ended;
+ * `topology` runs before each `headTopology`, so a test can hold a snapshot or fail it.
+ */
+function countingStore(hooks: { topology?: () => Promise<void> } = {}) {
+  const base = createStore(database.db);
+  const stats = { snapshots: 0, reads: 0 };
+  const store: Store = {
+    read: async (fn) => {
+      try {
+        return await base.read((tx) =>
+          fn({
+            ...tx,
+            facts: {
+              ...tx.facts,
+              headTopology: async (projectId, ends) => {
+                stats.snapshots++;
+                await hooks.topology?.();
+                return tx.facts.headTopology(projectId, ends);
+              },
+            },
+          }),
+        );
+      } finally {
+        stats.reads++;
+      }
+    },
+    write: (fn) => base.write(fn),
+  };
+  return { store, stats };
+}
+
+/** The network's use cases over `store` with `memo`, as the app builds them. */
+function useCasesOver(store: Store, memo: NetworkMemo) {
+  return networkUseCases(
+    {
+      store,
+      analysis: t.analysis,
+      clock: { now: () => new Date() },
+      notifier: database.notifier,
+      expectedProcedure: relationsProcedure,
+      expectedPlacementProcedure: placementsProcedure,
+    },
+    memo,
+  );
 }
 
 beforeAll(async () => {
@@ -196,6 +252,118 @@ describe('the event-253 fixture (nordwind-handel with the fixture’s relations)
       headers: { 'if-none-match': `"s1-n${NETWORK_VERSION}"` },
     });
     expect(stale.status).toBe(200);
+    // `*` matches an answer that exists (RFC 9110 §13.1.2): 304 after the read, 404 for an
+    // unknown process.
+    const any = { headers: { 'if-none-match': '*' } };
+    const unknown = encodeURIComponent('vertrieb/order-handling#Process_Nope');
+    for (const path of [`${API}/network`, `${API}/network/impact?process=${enc(ref)}`]) {
+      const res = await t.asOwner(path, any);
+      expect([res.status, res.headers.get('etag'), await res.text()], path).toEqual([
+        304,
+        etag,
+        '',
+      ]);
+    }
+    for (const path of [
+      `${API}/network?focus=${unknown}`,
+      `${API}/network/impact?process=${unknown}`,
+      `${API}/network/paths?from=${enc(ref)}&to=${unknown}`,
+    ]) {
+      const res = await t.asOwner(path, any);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get('etag'), path).toBeNull();
+    }
+  });
+
+  it('answers every route from an entry the memo keeps without its snapshot', async () => {
+    // An entry one byte past the bound with its snapshot, and within it without: kept bare. Before
+    // S3's fix, every overview after the first answered 500 from such an entry.
+    const entry = projectSnapshot({
+      project: { id: project.id, lastSeq: pure.seq },
+      input: pure.input,
+    });
+    const memo = new NetworkMemo({ entryBytes: entry.bytes - entry.inputBytes });
+    const { store, stats } = countingStore();
+    const useCases = useCasesOver(store, memo);
+    const actor: Actor = await t.useCases.localOwnerActor('analyzr-web');
+    const ref = pure.graph.nodes.find((n) => n.name === 'Order handling')?.ref ?? ('' as Ref);
+    const to = pure.graph.nodes.find((n) => n.name === 'Rechnungsstellung')?.ref ?? ('' as Ref);
+    for (let i = 0; i < 2; i++) {
+      expect(asJson(await useCases.getProcessNetwork(actor, P))).toEqual(expectedNetwork(pure));
+      expect(stats.snapshots).toBe(1);
+      expect(memo.size).toBe(1);
+    }
+    for (let i = 0; i < 2; i++) {
+      const focus = await useCases.getProcessNetwork(actor, P, { focus: ref });
+      expect(asJson(focus)).toEqual(expectedNetwork(pure, ref));
+      // Without its snapshot the entry reads it again, and projects only the focus.
+      expect(stats.snapshots).toBe(2 + i);
+    }
+    const query = { process: ref, direction: 'dependents', depth: 3, include: 'open' } as const;
+    const paths = { from: ref, to, maxHops: 6, include: 'open' } as const;
+    for (let i = 0; i < 2; i++) {
+      expect(asJson(await useCases.getNetworkImpact(actor, P, query))).toEqual(
+        asJson({ seq: pure.seq, ...impactOf(pure.graph, query) }),
+      );
+      expect(asJson(await useCases.traceNetworkPaths(actor, P, paths))).toEqual(
+        asJson({ seq: pure.seq, ...tracePaths(pure.graph, paths) }),
+      );
+    }
+    expect(stats.snapshots).toBe(3);
+    expect(memo.get(project.id, `${pure.seq} ${NETWORK_VERSION}`)?.input).toBeNull();
+  });
+
+  it('reads once for requests at once that find no kept entry, and fails them together', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let fail = false;
+    const { store, stats } = countingStore({
+      topology: async () => {
+        if (fail) throw new Error('the snapshot failed');
+        await held;
+      },
+    });
+    // A memo that keeps nothing: every request reads, as past the entry bound.
+    const memo = new NetworkMemo({ entryBytes: 0 });
+    const useCases = useCasesOver(store, memo);
+    const actor: Actor = await t.useCases.localOwnerActor('analyzr-web');
+    const ref = pure.graph.nodes[0]?.ref ?? ('' as Ref);
+    const answers = Promise.all([
+      ...Array.from({ length: 5 }, () => useCases.getProcessNetwork(actor, P)),
+      useCases.getProcessNetwork(actor, P, { focus: ref }),
+      useCases.getNetworkImpact(actor, P, {
+        process: ref,
+        direction: 'dependencies',
+        depth: 3,
+        include: 'open',
+      }),
+    ]);
+    // The six that follow the first end their transactions and wait; then the first may read.
+    while (stats.reads < 6) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(stats.snapshots).toBe(1);
+    release();
+    const [first, ...rest] = await answers;
+    expect(asJson(first)).toEqual(expectedNetwork(pure));
+    for (const answer of rest.slice(0, 4)) expect(answer).toBe(first);
+    expect(asJson(rest[4])).toEqual(expectedNetwork(pure, ref));
+    expect(asJson(rest[5])).toEqual(
+      asJson({
+        seq: pure.seq,
+        ...impactOf(pure.graph, { process: ref, direction: 'dependencies', include: 'open' }),
+      }),
+    );
+    expect([stats.snapshots, memo.size]).toEqual([1, 0]);
+
+    // A failed read fails the requests that waited for it, and the next request reads again.
+    fail = true;
+    const failed = await Promise.allSettled(
+      Array.from({ length: 3 }, () => useCases.getProcessNetwork(actor, P)),
+    );
+    expect(failed.map((r) => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(stats.snapshots).toBe(2);
+    fail = false;
+    expect(asJson(await useCases.getProcessNetwork(actor, P))).toEqual(expectedNetwork(pure));
+    expect(stats.snapshots).toBe(3);
   });
 
   it('keeps the network until the next event: a claim moves seq, not graphKey', async () => {
@@ -254,12 +422,25 @@ describe('the event-253 fixture (nordwind-handel with the fixture’s relations)
     const foreign = await t.createToken('nw-other', ['analyzr:read']);
     const ref = pure.graph.nodes[0]?.ref ?? '';
     const unknown = enc('vertrieb/order-handling#Process_Nope');
+    const current = (await t.asOwner(`${API}/network`)).headers.get('etag') ?? '';
+    const seq = Number(/^"s(\d+)-/.exec(current)?.[1]);
     for (const path of [
       `${API}/network`,
       `${API}/network/impact?process=${enc(ref)}`,
       `${API}/network/paths?from=${enc(ref)}&to=${enc(ref)}`,
     ]) {
       expect((await t.asToken(foreign.secret, path)).status, path).toBe(404);
+      // The policy check comes before any tag: no 304 and no ETag for a foreign project, whatever
+      // the caller names, and none for a project that does not exist.
+      for (const tag of ['*', current, `"s0-n${NETWORK_VERSION}"`, `"s${seq - 1}-n1"`]) {
+        const init = { headers: { 'if-none-match': tag } };
+        const res = await t.asToken(foreign.secret, path, init);
+        expect([res.status, res.headers.get('etag')], `${path} ${tag}`).toEqual([404, null]);
+      }
+      const nowhere = await t.asOwner(path.replace(API, '/api/v1/projects/nw-nirgends'), {
+        headers: { 'if-none-match': '*' },
+      });
+      expect([nowhere.status, nowhere.headers.get('etag')], path).toEqual([404, null]);
     }
     for (const path of [
       `${API}/network?focus=${unknown}`,
@@ -291,8 +472,35 @@ describe('the event-253 fixture (nordwind-handel with the fixture’s relations)
     }
   });
 
-  it('pins §3.2: the chain’s reachedByCall equals a process’s dependencies at distance 1 over accepted calls', async () => {
-    const processes = pure.graph.nodes.map((n) => n.ref);
+  it('pins §3.2: the chain’s reachedByCall equals a process’s dependencies at distance 1 over accepted calls, and a gone callee its open end', async () => {
+    // An accepted call into a model that is deleted then: the chain still lists its callee (it
+    // checks no endpoint), and the network shows it as an open end.
+    const call = fixture.relations.find((r) => r.type === 'call' && r.status === 'accepted');
+    if (call === undefined) throw new Error('the fixture has an accepted call');
+    const alt = await t.putModel(
+      P,
+      'zz/alt',
+      `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="t">
+  <bpmn:process id="P_Alt" name="Alter Ablauf" isExecutable="false"/>
+</bpmn:definitions>`,
+    );
+    expect(alt.status).toBe(201);
+    const { model } = (await alt.json()) as PutModelResult;
+    expect((await t.asOwner(`${API}/models/${model.id}`, { method: 'DELETE' })).status).toBe(204);
+    // Written after the deletion, whose recompute would make a relation without assertions
+    // obsolete; the chain's writes below move `seq`.
+    const gone = {
+      ...call,
+      id: 'rel_01J9Z3N4X5Q6R7S8T9V0W1X2ZZ',
+      toRef: 'zz/alt#P_Alt' as Ref,
+      endpointState: 'missing' as const,
+    };
+    await replaceRelations(database.db, project.id, [...fixture.relations, gone], fixture.findings);
+    const now = await pureNetwork(database.db, P);
+    expect(now.input.relations.some((r) => r.id === gone.id)).toBe(true);
+
+    const processes = now.graph.nodes.map((n) => n.ref);
     const steps = processes.map((_, i) => ({ id: `step-${i}`, name: `Schritt ${i}` }));
     const saved = await t.asOwner(chainPath(P, '/content'), {
       method: 'PUT',
@@ -314,12 +522,9 @@ describe('the event-253 fixture (nordwind-handel with the fixture’s relations)
         }),
       );
     }
-    const accepted = new Set(
-      pure.input.relations
-        .filter((r) => r.type === 'call' && r.status === 'accepted')
-        .map((r) => r.id),
-    );
-    let pinned = 0;
+    const toRef = new Map(now.input.relations.map((r) => [r.id, r.toRef]));
+    let live = 0;
+    let open = 0;
     for (const [i, process] of processes.entries()) {
       const step = await json<ValueChainStepDetail>(
         await t.asOwner(chainPath(P, `/steps/step-${i}`)),
@@ -329,17 +534,30 @@ describe('the event-253 fixture (nordwind-handel with the fixture’s relations)
           `${API}/network/impact?process=${enc(process)}&direction=dependencies&depth=1`,
         ),
       );
-      const byCall = impact.reached
-        .filter((e) => e.via.type === 'call' && e.via.relationIds.some((id) => accepted.has(id)))
-        .map((e) => e.ref);
+      // The callees over accepted calls, straight from the graph (any accepted relation of the
+      // edge, not just the three `via` names), each reached at distance 1 in either certainty.
+      const callees = now.graph.edges
+        .filter((e) => e.type === 'call' && e.from === i && e.liveStatuses.includes('accepted'))
+        .map((e) => now.graph.nodes[e.to]?.ref ?? '');
+      const reached = new Set<string>(
+        impact.reached.filter((e) => e.distance === 1).map((e) => e.ref),
+      );
+      for (const callee of callees)
+        expect(reached.has(callee), `${process} → ${callee}`).toBe(true);
+      // The accepted calls whose callee is gone: the network's open ends at the process.
+      const gones = impact.openEnds
+        .filter((e) => e.type === 'call' && e.status === 'accepted' && e.atProcess === process)
+        .map((e) => toRef.get(e.relationId) ?? '');
       expect(
         step.placements.reachedByCall.map((r) => r.process),
         process,
-      ).toEqual(byCall);
-      pinned += byCall.length;
+      ).toEqual([...new Set([...callees, ...gones])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+      live += callees.length;
+      open += gones.length;
     }
-    // The fixture's 9 accepted calls, between distinct processes.
-    expect(pinned).toBeGreaterThan(0);
+    // The fixture's 9 accepted calls, between distinct processes, and the call into zz/alt.
+    expect(live).toBeGreaterThan(0);
+    expect(open).toBe(1);
   });
 });
 
@@ -426,5 +644,136 @@ describe('a deleted model and a busy candidate pass', () => {
     expect(waited.status).toBe(200);
     expect(waited.headers.get('cache-control')).toBe('no-store');
     await waited.arrayBuffer();
+  });
+});
+
+/**
+ * A collaboration whose message flows end where bpmn-facts gives no fact (§2.3's fourth step,
+ * S1 D17): an embedded subprocess with content, an empty one in a lane, one that reads a data
+ * store and one a boundary event is attached to; a black-box pool; and the typed start of an
+ * event subprocess.
+ */
+const COLLABORATION = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="t">
+  <bpmn:message id="Msg_Order" name="Bestellung"/>
+  <bpmn:message id="Msg_Stock" name="Bestand"/>
+  <bpmn:signal id="Sig_Stop" name="Lieferstopp"/>
+  <bpmn:collaboration id="C">
+    <bpmn:participant id="Pool_A" name="Vertrieb" processRef="Process_A"/>
+    <bpmn:participant id="Pool_B" name="Lager" processRef="Process_B"/>
+    <bpmn:participant id="Pool_X" name="Kunde"/>
+    <bpmn:messageFlow id="F_Sub" sourceRef="Send_A" targetRef="Sub_B" messageRef="Msg_Order"/>
+    <bpmn:messageFlow id="F_Back" sourceRef="Sub_B" targetRef="Task_A"/>
+    <bpmn:messageFlow id="F_Lane" sourceRef="Task_A" targetRef="Sub_Lane"/>
+    <bpmn:messageFlow id="F_Store" sourceRef="Sub_Store" targetRef="Pool_A"/>
+    <bpmn:messageFlow id="F_Bound" sourceRef="Sub_Bound" targetRef="Task_A"/>
+    <bpmn:messageFlow id="F_Evt" sourceRef="Send_Stock" targetRef="Start_Evt" messageRef="Msg_Stock"/>
+    <bpmn:messageFlow id="F_Box" sourceRef="Pool_X" targetRef="Sub_B"/>
+    <bpmn:messageFlow id="F_Box2" sourceRef="Send_A" targetRef="Pool_X"/>
+  </bpmn:collaboration>
+  <bpmn:process id="Process_A" name="Bestellung" isExecutable="false">
+    <bpmn:sendTask id="Send_A" name="Bestellen" messageRef="Msg_Order"/>
+    <bpmn:userTask id="Task_A" name="Bestätigung lesen"/>
+    <bpmn:sendTask id="Send_Stock" name="Bestand melden" messageRef="Msg_Stock"/>
+  </bpmn:process>
+  <bpmn:process id="Process_B" name="Kommissionierung" isExecutable="false">
+    <bpmn:laneSet id="LS">
+      <bpmn:lane id="Lane_B" name="Lager">
+        <bpmn:flowNodeRef>Sub_Lane</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:dataStoreReference id="Store_B" name="Bestand" dataStoreRef="DS"/>
+    <bpmn:subProcess id="Sub_B" name="Packen">
+      <bpmn:startEvent id="Sub_Start"/>
+      <bpmn:task id="Sub_Task" name="Packen"/>
+    </bpmn:subProcess>
+    <bpmn:subProcess id="Sub_Lane" name="Umlagern"/>
+    <bpmn:subProcess id="Sub_Store" name="Bestand lesen">
+      <bpmn:dataInputAssociation id="DIA"><bpmn:sourceRef>Store_B</bpmn:sourceRef></bpmn:dataInputAssociation>
+    </bpmn:subProcess>
+    <bpmn:subProcess id="Sub_Bound" name="Prüfen"/>
+    <bpmn:boundaryEvent id="Bound_Stop" name="Abbruch" attachedToRef="Sub_Bound">
+      <bpmn:signalEventDefinition signalRef="Sig_Stop"/>
+    </bpmn:boundaryEvent>
+    <bpmn:subProcess id="Evt_Sub" triggeredByEvent="true">
+      <bpmn:startEvent id="Start_Evt" name="Bestand gemeldet">
+        <bpmn:messageEventDefinition messageRef="Msg_Stock"/>
+      </bpmn:startEvent>
+    </bpmn:subProcess>
+  </bpmn:process>
+  <bpmn:dataStore id="DS" name="Lagerbestand"/>
+</bpmn:definitions>`;
+
+describe('§2.3’s fourth step on a collaboration', () => {
+  const K = 'nw-kollaboration';
+  const API_K = `/api/v1/projects/${K}`;
+  const M = 'lager/kollaboration';
+  let pure: PureNetwork;
+  let kollaboration: Project;
+
+  beforeAll(async () => {
+    kollaboration = await t.createProject(K);
+    expect((await t.putModel(K, M, COLLABORATION)).status).toBe(201);
+    pure = await pureNetwork(database.db, K);
+  });
+
+  it('places the flows’ ends without a fact of their own as networkTopology does', async () => {
+    const read = await createStore(database.db).read((tx) =>
+      tx.facts.headTopology(kollaboration.id, endsOf(pure.input)),
+    );
+    expect(sortedTopology(read)).toEqual(sortedTopology(pure.input.topology));
+    // Through a subprocess's content, a lane, a data store's reader and an attached event; the
+    // black-box pool has no element.
+    expect(sortedTopology(read).elements).toEqual([
+      { modelKey: M, elementId: 'Sub_B', processId: 'Process_B' },
+      { modelKey: M, elementId: 'Sub_Bound', processId: 'Process_B' },
+      { modelKey: M, elementId: 'Sub_Lane', processId: 'Process_B' },
+      { modelKey: M, elementId: 'Sub_Store', processId: 'Process_B' },
+    ]);
+    // The typed start of an event subprocess is a start (the reply rule, §3.2).
+    expect(read.facts.find((f) => f.elementId === 'Start_Evt')).toMatchObject({
+      kind: 'msg_catch',
+      isStart: true,
+      key: 'Bestand',
+    });
+    expect(read.messageFlows).toHaveLength(8);
+  });
+
+  it('draws the flows between the two pools, and answers as the pure core does', async () => {
+    const answer = await json<ProcessNetwork>(await t.asOwner(`${API_K}/network`));
+    expect(answer).toEqual(expectedNetwork(pure));
+    expect(answer.edges.map((e) => [e.key, e.counts.modelled, e.keys])).toEqual([
+      [`flow|${M}#Process_A|${M}#Process_B`, 3, ['Bestand', 'Bestellung']],
+      [`flow|${M}#Process_B|${M}#Process_A`, 3, []],
+    ]);
+    // The two flows to and from the black-box pool draw nothing.
+    expect(answer.size.flows).toBe(6);
+    const [a, b] = [`${M}#Process_A`, `${M}#Process_B`] as [Ref, Ref];
+    expect(await json(await t.asOwner(`${API_K}/network?focus=${enc(b)}`))).toEqual(
+      expectedNetwork(pure, b),
+    );
+    expect(asJson(projectNetwork(pure.input, { focus: a }))).toMatchObject({
+      focus: { process: a },
+    });
+    for (const direction of ['dependents', 'dependencies'] as const) {
+      const query = { process: a, direction, depth: 3, include: 'accepted' } as const;
+      expect(
+        await json(
+          await t.asOwner(
+            `${API_K}/network/impact?process=${enc(a)}&direction=${direction}&include=accepted`,
+          ),
+        ),
+      ).toEqual(asJson({ seq: pure.seq, ...impactOf(pure.graph, query) }));
+    }
+    const paths = await json<NetworkPaths>(
+      await t.asOwner(`${API_K}/network/paths?from=${enc(a)}&to=${enc(b)}`),
+    );
+    expect(paths).toEqual(
+      asJson({
+        seq: pure.seq,
+        ...tracePaths(pure.graph, { from: a, to: b, maxHops: 6, include: 'open' }),
+      }),
+    );
+    expect(paths.pathCount).toBe(1);
   });
 });

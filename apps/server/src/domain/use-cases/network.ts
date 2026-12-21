@@ -20,10 +20,11 @@ import {
   MAX_NETWORK_MODELS,
   MAX_NETWORK_RELATIONS,
   impactOf,
-  networkGraph,
   networkLayoutInput,
+  networkOverview,
   projectNetwork,
   tracePaths,
+  type NetworkBounds,
   type NetworkFinding,
   type NetworkGraph,
   type NetworkInput,
@@ -262,8 +263,14 @@ function graphKeyOf(graph: NetworkGraph): string {
   return createHash('sha256').update(networkLayoutInput(graph)).digest('hex');
 }
 
-/** Projects a snapshot: the CPU work after the snapshot has ended (M5 §2.7 step 3). */
-export function projectSnapshot(snapshot: NetworkSnapshot): NetworkEntry {
+/**
+ * Projects a snapshot: the CPU work after the snapshot has ended (M5 §2.7 step 3), the overview
+ * and the graph from one resolution. `bounds`: tests lift the overview's.
+ */
+export function projectSnapshot(
+  snapshot: NetworkSnapshot,
+  bounds?: Partial<NetworkBounds>,
+): NetworkEntry {
   const { project } = snapshot;
   const key = `${project.lastSeq} ${NETWORK_VERSION}`;
   const base = { key, projectId: project.id, seq: project.lastSeq };
@@ -281,12 +288,12 @@ export function projectSnapshot(snapshot: NetworkSnapshot): NetworkEntry {
     };
   }
   const { input } = snapshot;
-  const graph = networkGraph(input);
-  const body = projectNetwork(input);
-  // The snapshot's reads stop one row past the read bounds, so neither answers past one here.
-  if (!('nodes' in graph) || body === null || !('nodes' in body)) {
+  const projected = networkOverview(input, bounds);
+  // The snapshot's reads stop one row past the read bounds, so it never answers past one here.
+  if (!('overview' in projected)) {
     throw new Error('network: a snapshot within the read bounds projected past one');
   }
+  const { overview: body, graph } = projected;
   const overview = wire<ProcessNetwork>({
     projectId: project.id,
     seq: project.lastSeq,
@@ -302,31 +309,90 @@ function notInNetwork(ref: Ref): DomainError {
   return new DomainError('not-found', `no process of a live model has the ref ${ref}`);
 }
 
+/** The project's entry, and the snapshot `?focus=` projects from when it was asked for. */
+interface Projection {
+  readonly entry: NetworkEntry;
+  readonly input: NetworkInput | null;
+}
+
+/** A cold read in flight: requests that read the same `seq` wait for it (M5 §9 "S3" D10). */
+interface Flight {
+  readonly key: string;
+  readonly projection: Promise<Projection>;
+}
+
 export function networkUseCases(deps: UseCaseDeps, memo = new NetworkMemo()) {
+  const flights = new Map<ProjectId, Flight>();
+
   /**
    * The project's entry: one snapshot with the policy check and the project row first, which on a
    * memo hit is all it reads. `withInput`: `?focus=` needs the snapshot, which an entry past the
-   * entry bound does not keep, so it reads again then.
+   * entry bound does not keep, so it reads the snapshot again then and projects nothing but the
+   * focus. A cold read of a project and `seq` runs once: a request that finds one in flight waits
+   * for it, outside its transaction, so a burst of requests (a new `seq`, a project whose entry
+   * the memo does not keep) costs one snapshot and one projection.
    */
-  async function entryFor(
+  async function projectionFor(
     actor: Actor,
     projectRef: string,
     withInput: boolean,
-  ): Promise<NetworkEntry> {
-    const read = await deps.store.read(
-      async (tx): Promise<{ hit: NetworkEntry } | { snapshot: NetworkSnapshot }> => {
-        const { project } = await policy.require(tx, actor, 'read', projectRef);
-        const hit = memo.get(project.id, `${project.lastSeq} ${NETWORK_VERSION}`);
-        if (hit !== undefined && (!withInput || hit.input !== null || hit.readTooLarge !== null)) {
-          return { hit };
-        }
-        return { snapshot: await readSnapshot(tx, project) };
-      },
-    );
-    if ('hit' in read) return read.hit;
-    const entry = projectSnapshot(read.snapshot);
-    memo.set(entry);
-    return entry;
+  ): Promise<Projection> {
+    let lead: (Flight & { projectId: ProjectId } & PromiseWithResolvers<Projection>) | undefined;
+    try {
+      const read = await deps.store.read(
+        async (
+          tx,
+        ): Promise<
+          | { hit: NetworkEntry }
+          | { wait: Promise<Projection> }
+          | { snapshot: NetworkSnapshot; bare: NetworkEntry | undefined }
+        > => {
+          const { project } = await policy.require(tx, actor, 'read', projectRef);
+          const key = `${project.lastSeq} ${NETWORK_VERSION}`;
+          const hit = memo.get(project.id, key);
+          if (
+            hit !== undefined &&
+            (!withInput || hit.input !== null || hit.readTooLarge !== null)
+          ) {
+            return { hit };
+          }
+          const flying = flights.get(project.id);
+          if (flying !== undefined && flying.key === key && flying !== lead) {
+            return { wait: flying.projection };
+          }
+          if (lead === undefined) {
+            const resolvers = Promise.withResolvers<Projection>();
+            // Nobody may wait for it; its error reaches the leading request anyway.
+            resolvers.promise.catch(() => undefined);
+            lead = { ...resolvers, key, projection: resolvers.promise, projectId: project.id };
+          }
+          flights.set(project.id, lead);
+          return { snapshot: await readSnapshot(tx, project), bare: hit };
+        },
+      );
+      if ('hit' in read) return { entry: read.hit, input: read.hit.input };
+      if ('wait' in read) return await read.wait;
+      if (lead === undefined) throw new Error('network: a snapshot without its flight');
+      const { snapshot, bare } = read;
+      let projection: Projection;
+      if (bare !== undefined && 'input' in snapshot) {
+        // The kept entry without its snapshot: the same seq, so only the snapshot is new.
+        projection = { entry: bare, input: snapshot.input };
+      } else {
+        const entry = projectSnapshot(snapshot);
+        memo.set(entry);
+        projection = { entry, input: entry.input };
+      }
+      lead.resolve(projection);
+      return projection;
+    } catch (error) {
+      lead?.reject(error);
+      throw error;
+    } finally {
+      if (lead !== undefined && flights.get(lead.projectId) === lead) {
+        flights.delete(lead.projectId);
+      }
+    }
   }
 
   return {
@@ -340,11 +406,12 @@ export function networkUseCases(deps: UseCaseDeps, memo = new NetworkMemo()) {
       query: { focus?: Ref | undefined } = {},
     ): Promise<ProcessNetwork | NetworkReadTooLarge> {
       const { focus } = query;
-      const entry = await entryFor(actor, projectRef, focus !== undefined);
+      const { entry, input } = await projectionFor(actor, projectRef, focus !== undefined);
       if (entry.readTooLarge !== null) return entry.readTooLarge;
-      const { overview, input } = entry;
-      if (overview === null || input === null) throw new Error('network: an entry without input');
+      const { overview } = entry;
+      if (overview === null) throw new Error('network: an entry without its overview');
       if (focus === undefined) return overview;
+      if (input === null) throw new Error('network: a focus without the snapshot');
       const body = projectNetwork(input, { focus });
       if (body === null) throw notInNetwork(focus);
       if (!('nodes' in body)) throw new Error('network: a focus past a read bound');
@@ -362,7 +429,7 @@ export function networkUseCases(deps: UseCaseDeps, memo = new NetworkMemo()) {
       projectRef: string,
       query: { process: Ref; direction: ImpactDirection; depth: number; include: NetworkInclude },
     ): Promise<NetworkImpact | NetworkReadTooLarge> {
-      const entry = await entryFor(actor, projectRef, false);
+      const { entry } = await projectionFor(actor, projectRef, false);
       if (entry.readTooLarge !== null) return entry.readTooLarge;
       if (entry.graph === null) throw new Error('network: an entry without a graph');
       const impact = impactOf(entry.graph, query);
@@ -376,7 +443,7 @@ export function networkUseCases(deps: UseCaseDeps, memo = new NetworkMemo()) {
       projectRef: string,
       query: { from: Ref; to: Ref; maxHops: number; include: NetworkInclude },
     ): Promise<NetworkPaths | NetworkReadTooLarge> {
-      const entry = await entryFor(actor, projectRef, false);
+      const { entry } = await projectionFor(actor, projectRef, false);
       if (entry.readTooLarge !== null) return entry.readTooLarge;
       const { graph } = entry;
       if (graph === null) throw new Error('network: an entry without a graph');

@@ -1,14 +1,17 @@
 /**
- * The process network's use case without a database (M5 S3): the contracts' wire bounds equal
- * the pure core's, the network memo's bounds (projects, bytes in all, bytes per entry, an entry
- * without its snapshot), the overview's worst case at the caps (456-character refs, 200-character
- * labels and keys) below the memo's entry bound, and `NETWORK_VERSION` pinned to the answers on
- * the event-253 fixture.
+ * The process network's use case without a database (M5 S3): the wire bounds (the core's, read
+ * from the contracts, and the text bounds bpmn-facts cuts to), the network memo's bounds
+ * (projects, bytes in all, bytes per entry, an entry without its snapshot), the overview's worst
+ * case at the caps (456-character refs, 200-character labels and keys) below the memo's entry
+ * bound, the projection's cost (linear, and at the read bounds), and `NETWORK_VERSION` pinned to
+ * the answers on the event-253 fixture.
  */
+import { MAX_KEY_LENGTH, MAX_LABEL_LENGTH } from '@analyzr/bpmn-facts';
 import * as contracts from '@analyzr/contracts';
 import {
   impactOf,
   tracePaths,
+  type NetworkBounds,
   type NetworkInput,
   type NetworkRelation,
   type TopologyFact,
@@ -27,32 +30,30 @@ import {
   type NetworkEntry,
 } from '../../src/domain/use-cases/network.ts';
 import { loadNordwindDemo253, sha256 } from '../support/network.ts';
-import { expectLinearTime } from '../support/timing.ts';
+import { expectLinearTime, within } from '../support/timing.ts';
 
 const PROJECT = 'prj_01J9Z3N4X5Q6R7S8T9V0W1X2Y3' as const;
 
 describe('the wire bounds', () => {
-  it('equal the pure core’s', () => {
-    for (const name of [
-      'MAX_NETWORK_MODELS',
-      'MAX_NETWORK_RELATIONS',
-      'MAX_NETWORK_PROCESSES',
-      'MAX_NETWORK_EDGES',
-      'MAX_NETWORK_MEMBERS',
-      'MAX_EDGE_RELATIONS',
-      'MAX_EDGE_KEYS',
-      'MAX_IMPACT_DEPTH',
-      'DEFAULT_IMPACT_DEPTH',
-      'MAX_REACHED',
-      'MAX_IMPACT_OPEN_ENDS',
-      'MAX_VIA_RELATIONS',
-      'MAX_PATH_HOPS',
-      'DEFAULT_MAX_HOPS',
-      'MAX_PATHS',
-      'MAX_HOP_RELATIONS',
-    ] as const) {
-      expect(contracts[name], name).toBe(relations[name]);
-    }
+  it('are the core’s, and bound the texts as bpmn-facts cuts them', () => {
+    // The core reads its bounds from the contracts (S3 D15), so they are defined once.
+    expect(relations.NETWORK_BOUNDS).toEqual({
+      models: contracts.MAX_NETWORK_MODELS,
+      relations: contracts.MAX_NETWORK_RELATIONS,
+      processes: contracts.MAX_NETWORK_PROCESSES,
+      edges: contracts.MAX_NETWORK_EDGES,
+      members: contracts.MAX_NETWORK_MEMBERS,
+      edgeRelations: contracts.MAX_EDGE_RELATIONS,
+      edgeKeys: contracts.MAX_EDGE_KEYS,
+    });
+    expect(relations.WALK_LIMITS).toMatchObject({
+      reached: contracts.MAX_REACHED,
+      openEnds: contracts.MAX_IMPACT_OPEN_ENDS,
+    });
+    // A label or name (facts' labels, process, pool and model names) and a key (a call target,
+    // a message or signal name) as bpmn-facts cuts them.
+    expect(contracts.MAX_NETWORK_TEXT_CHARS).toBe(MAX_LABEL_LENGTH);
+    expect(contracts.MAX_NETWORK_KEY_CHARS).toBe(MAX_KEY_LENGTH);
   });
 });
 
@@ -125,11 +126,11 @@ describe('NetworkMemo', () => {
 /**
  * The overview's worst case at the caps (M5 §2.7): `MAX_NETWORK_PROCESSES` processes, two per
  * model so each has a pool name, every finding kind and both endpoint issues on each, and
- * `MAX_NETWORK_EDGES` edges of five relations each (so `MAX_NETWORK_MEMBERS` members are listed),
- * with 456-character refs (200-character model keys, 255-character element ids), 200-character
- * names, labels and keys, and the longest ids, stage, tier and confidence.
+ * `edges` edges of five relations each (so `MAX_NETWORK_MEMBERS` members are listed), with
+ * 456-character refs (200-character model keys, 255-character element ids), 200-character names
+ * and labels, `keyChars`-character keys, and the longest ids, stage, tier and confidence.
  */
-function worstCase(): NetworkInput {
+function worstCase(edges = relations.MAX_NETWORK_EDGES, keyChars = 200): NetworkInput {
   const pad = (s: string, n: number, c: string) => (s + c.repeat(n)).slice(0, n);
   const models: NetworkInput['models'][number][] = [];
   const refs: `${string}#${string}`[] = [];
@@ -158,7 +159,7 @@ function worstCase(): NetworkInput {
   const facts: TopologyFact[] = [];
   const list: NetworkRelation[] = [];
   const count = refs.length;
-  for (let e = 0; e < relations.MAX_NETWORK_EDGES; e++) {
+  for (let e = 0; e < edges; e++) {
     const from = refs[e % count] ?? refs[0]!;
     const to = refs[(e + 1 + Math.floor(e / count)) % count] ?? refs[0]!;
     const [fromKey, fromProcess] = from.split('#') as [string, string];
@@ -166,7 +167,7 @@ function worstCase(): NetworkInput {
     for (let r = 0; r < 5; r++) {
       const throwId = pad(`T${e}_${r}_`, 255, 't');
       const catchId = pad(`C${e}_${r}_`, 255, 'c');
-      const name = pad(`Nachricht ${e} ${r} `, 200, 'x');
+      const name = pad(`Nachricht ${e} ${r} `, keyChars, 'x');
       facts.push(
         {
           modelKey: fromKey,
@@ -216,7 +217,7 @@ function worstCase(): NetworkInput {
 }
 
 describe('the overview’s worst case at the caps', () => {
-  it('stays below the memo’s 8 MiB per entry', () => {
+  it('answers below 8 MiB, though the memo keeps no such entry (D1)', () => {
     const entry = projectSnapshot({
       project: { id: PROJECT, lastSeq: Number.MAX_SAFE_INTEGER },
       input: worstCase(),
@@ -235,18 +236,40 @@ describe('the overview’s worst case at the caps', () => {
     const chars = JSON.stringify(overview).length;
     expect(chars).toBe(7_944_761);
     expect(chars).toBeLessThan(NETWORK_MEMO_ENTRY_BYTES);
-    // With its graph and snapshot the entry is past the bound: computed per request, not kept.
-    expect(entry.bytes).toBeGreaterThan(NETWORK_MEMO_ENTRY_BYTES);
+    // With its graph, even without its snapshot, the entry is past the bound: computed per
+    // request and not kept (§2.8), as any entry past 8 MiB (S3 D1).
+    expect(entry.bytes - entry.inputBytes).toBeGreaterThan(NETWORK_MEMO_ENTRY_BYTES);
     expect(new NetworkMemo().set(entry)).toBeNull();
+  });
+
+  it('passes 8 MiB at the proposed 5,000 edges, and with keys of 1,000 characters (D1)', () => {
+    const at = (edges: number, keyChars: number) => {
+      const { overview } = projectSnapshot(
+        {
+          project: { id: PROJECT, lastSeq: Number.MAX_SAFE_INTEGER },
+          input: worstCase(edges, keyChars),
+        },
+        { edges },
+      );
+      if (overview === null) throw new Error('no overview');
+      expect(overview.edges).toHaveLength(edges);
+      return JSON.stringify(overview).length;
+    };
+    // M5 §2.7 lowers a cap whose answer passes the memo's entry bound: 19.36 MiB at 5,000.
+    expect(at(5_000, 200)).toBe(20_296_720);
+    // A key may hold 1,000 characters (bpmn-facts' MAX_KEY_LENGTH): 11.39 MiB, computed per
+    // request; the five keys an edge lists dominate.
+    expect(at(relations.MAX_NETWORK_EDGES, MAX_KEY_LENGTH)).toBe(11_944_761);
   });
 });
 
 /**
- * `n` synthetic models of two processes each, chained: a message from each model's first process
- * to the next model's second and a call from its second to the first of the model seven on, each
- * relation with its two facts, and a finding per tenth model.
+ * `n` synthetic models of two processes each, chained: per model `perModel / 2` messages from its
+ * first process to the second of the models after it and as many calls from its second to the
+ * first of the models seven on, each relation with its two facts and on an edge of its own, and a
+ * finding per tenth model.
  */
-function synthetic(n: number): NetworkInput {
+function synthetic(n: number, perModel = 2): NetworkInput {
   const key = (m: number) => `bereich-${m % 10}/modell-${m}`;
   const models: NetworkInput['models'][number][] = [];
   for (let m = 0; m < n; m++) {
@@ -305,8 +328,11 @@ function synthetic(n: number): NetworkInput {
     });
   };
   for (let m = 0; m < n; m++) {
-    relate('message', [m, 'P0', 'msg_throw'], [(m + 1) % n, 'P1', 'msg_catch'], `Auftrag ${m}`);
-    relate('call', [m, 'P1', 'call'], [(m + 7) % n, 'P0', 'process'], `Prozess ${m}`);
+    for (let j = 0; j < perModel / 2; j++) {
+      const to = (k: number) => (m + k + j) % n;
+      relate('message', [m, 'P0', 'msg_throw'], [to(1), 'P1', 'msg_catch'], `Auftrag ${m} ${j}`);
+      relate('call', [m, 'P1', 'call'], [to(7), 'P0', 'process'], `Prozess ${m} ${j}`);
+    }
   }
   const findings = models
     .filter((_, m) => m % 10 === 0)
@@ -319,27 +345,52 @@ function synthetic(n: number): NetworkInput {
   };
 }
 
+/** The overview's bounds lifted, so every size projects its edges (as S1's pin, §9 D19). */
+const UNBOUNDED: Partial<NetworkBounds> = {
+  processes: Number.POSITIVE_INFINITY,
+  edges: Number.POSITIVE_INFINITY,
+};
+
 describe('the projection’s cost', () => {
-  // M5 §2.7 in CPU time, the projection after the snapshot (the graph, the overview, graphKey
-  // and the entry's bytes): 250 against 4,000 synthetic models with `growth: 16`, as S1's pin
-  // (§9 D19), not 100 against 400 with `growth: 4`, whose ratio reached 8.3 of the 8 allowed
-  // when linear (the large run's garbage collection). The large landscape is past the overview's
-  // bounds, as such a project's is; S1's pin covers the overview's edges with its bounds lifted.
-  // Idle 6 and 200 ms, a ratio of about 30 of the 64 allowed; `capMs` ten times the large run.
-  it('grows linearly with the models and relations', { timeout: 20_000 }, () => {
+  // M5 §2.7 in CPU time, the projection after the snapshot (the graph and the overview from one
+  // resolution, graphKey and the entry's bytes): 250 against 4,000 synthetic models with
+  // `growth: 16`, as S1's pin (§9 D19), not 100 against 400 with `growth: 4`, whose ratio reached
+  // 8.3 of the 8 allowed when linear (the large run's garbage collection). The overview's bounds
+  // are lifted, so both runs project every edge (S3 D7). `capMs` about ten times the large run.
+  it('grows linearly with the models and relations', { timeout: 30_000 }, () => {
     const entry = expectLinearTime(
       synthetic,
-      (input) => projectSnapshot({ project: { id: PROJECT, lastSeq: 1 }, input }),
-      { n: 250, growth: 16, capMs: 2_000, what: 'projectSnapshot' },
+      (input) => projectSnapshot({ project: { id: PROJECT, lastSeq: 1 }, input }, UNBOUNDED),
+      { n: 250, growth: 16, capMs: 1_500, what: 'projectSnapshot' },
     );
     expect(entry.graph?.nodes).toHaveLength(8_000);
     expect(entry.graph?.edges).toHaveLength(8_000);
+    expect(entry.overview?.tooLarge).toBeUndefined();
+    expect(entry.overview?.edges).toHaveLength(8_000);
+  });
+
+  // At the read bounds, where no entry fits the memo and every request projects (S3 D16): idle
+  // about 0.5 s of CPU, the budget ten times that (decision 37).
+  it('stays within 5 s of CPU at the read bounds', { timeout: 120_000 }, () => {
+    const perModel = relations.MAX_NETWORK_RELATIONS / relations.MAX_NETWORK_MODELS;
+    const input = synthetic(relations.MAX_NETWORK_MODELS, perModel);
+    expect([input.models.length, input.relations.length]).toEqual([
+      relations.MAX_NETWORK_MODELS,
+      relations.MAX_NETWORK_RELATIONS,
+    ]);
+    const entry = within(
+      5_000,
+      () => projectSnapshot({ project: { id: PROJECT, lastSeq: 1 }, input }),
+      'projectSnapshot at the read bounds',
+    );
+    expect(entry.readTooLarge).toBeNull();
     expect(entry.overview?.tooLarge).toEqual({
-      models: 4_000,
-      relations: 8_000,
-      processes: 8_000,
-      edges: 8_000,
+      models: relations.MAX_NETWORK_MODELS,
+      relations: relations.MAX_NETWORK_RELATIONS,
+      processes: 2 * relations.MAX_NETWORK_MODELS,
+      edges: relations.MAX_NETWORK_RELATIONS,
     });
+    expect(new NetworkMemo().set(entry)).toBeNull();
   });
 });
 
