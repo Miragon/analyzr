@@ -21,6 +21,9 @@ plugins/analyzr-integrate/scripts/
 tools/integrate/test/fixtures/
 **/__snapshots__/
 
+# the event-253 fixture of packages/relations, written as is by its builder script (M5 §6.2)
+packages/relations/test/fixtures/nordwind-demo-253.json
+
 # vendored brand tokens (Miragon/corporate-identity, copied unchanged)
 apps/web/src/theme/cd-tokens.generated.css
 .miragon/brand-assets.*
