@@ -1946,8 +1946,7 @@ waits for S4, the issue #2 comment for the owner's OK after S0's merge, and the 
 Written on „mach weiter“ with no recorded reaction to the prototype (decision 41 (1)), so Q1, Q5
 and Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on
 2026-12-19 (decision 42); Q7 and Q8 are asked at their slices, and Q9, which S2's reviews raised,
-at S4. Each answer is recorded as the
-quoted option label; the recommended option comes first.
+at S4. Each answer is recorded as the quoted option label; the recommended option comes first.
 
 **Asked at S0, decided**
 
