@@ -822,9 +822,25 @@ function repos(db: Conn): Tx {
    * at the wanted refs are looked up one by one through the fact table's primary key (`kind` among
    * every fact kind, so the lookup needs no kind of its own); `isStart` and the end's name are
    * computed in SQL as `isNetworkStart` and `topologyKey` read them, except a call's blank-name
-   * test, which uses JavaScript's `trim()` (its whitespace is not Postgres's).
+   * test, which uses JavaScript's `trim()` (its whitespace is not Postgres's). PostgreSQL's JIT is
+   * off for these reads and set back for the caller's transaction afterwards (S3 D18).
    */
   async function headTopology(
+    projectId: ProjectId,
+    ends: readonly string[],
+  ): Promise<NetworkTopology> {
+    // The reads below are small index lookups behind fences, whose cost the planner multiplies by
+    // rows it cannot count; past the JIT thresholds LLVM compiled for about 0.3 s on every read
+    // of a fourth step that ran in 30 ms (S3 D18). Off for the transaction until they are done.
+    const jit = await db.execute<{ was: string }>(sql`
+      select s.was, set_config('jit', 'off', true)
+      from (select current_setting('jit') as was offset 0) s`);
+    const topology = await readTopology(projectId, ends);
+    await db.execute(sql`select set_config('jit', ${jit.rows[0]!.was}, true)`);
+    return topology;
+  }
+
+  async function readTopology(
     projectId: ProjectId,
     ends: readonly string[],
   ): Promise<NetworkTopology> {

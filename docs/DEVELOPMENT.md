@@ -1934,7 +1934,10 @@ HTTP: `src/http/routes/network.ts`.
   with no or stale statistics, for the project's models; unfenced, it joined every head fact of
   the project (1,060 against 60 ms on the 496-model stress landscape) or looped over the wanted
   refs once per model (minutes at the read bounds). A black-box pool has no fact, so a flow to
-  one still makes the fourth step read its model's facts (0.17 s with 50,000 tasks).
+  one still makes the fourth step read its model's facts (about 30 ms with 50,000 tasks).
+  PostgreSQL's JIT is off for these reads (`set_config('jit', 'off', true)`, set back after
+  them): the fences make the planner overestimate their cost past the JIT thresholds, and LLVM
+  then compiled for about 0.3 s on reads that run in 30 ms (M5 §9 "S3 as delivered", D18).
 - **ETag** `"s<seq>-n<NETWORK_VERSION>"` with `Cache-Control: no-cache`; `If-None-Match` gets
   a 304 after `getProject` alone (the policy check and the project row, as the landscape's 304).
   `If-None-Match: *` matches only an answer (RFC 9110 §13.1.2): its 304 comes after the use

@@ -1685,11 +1685,11 @@ rules) followed; their fixes are in, none moved a threshold, and D14 to D17 reco
   HANDOFF records the result when the owner merges.
 
 **S3 as delivered** (2026-12-21, branch `dominikhorn93/m5-s3-routes`, decision 45 (2); with the
-fixes of four reviews, D10 to D17). The three network routes over S1's core, with
-`headTopology`, the use cases, `NetworkMemo` and the ETag. No migration, dependency, MCP tool,
-prompt or web change; `FindingKind` and the landscape are unchanged. No pull request yet: S3 to
-S5 go into one (decision 42 (4)) once 0.1.13 is on `main`, so the plugin version here is
-provisional (below).
+fixes of four reviews and the check after them, D10 to D18). The three network routes over S1's
+core, with `headTopology`, the use cases, `NetworkMemo` and the ETag. No migration, dependency,
+MCP tool, prompt or web change; `FindingKind` and the landscape are unchanged. No pull request
+yet: S3 to S5 go into one (decision 42 (4)) once 0.1.13 is on `main`, so the plugin version here
+is provisional (below).
 
 - **Code:**
   - `packages/contracts/src/api/network.ts`: `ProcessNetwork`, `NetworkImpact`, `NetworkPaths`
@@ -1706,8 +1706,8 @@ provisional (below).
     relations' ends, the flows' ends and the findings' refs, with `isStart` from `elementType`,
     `scope` and `event_def` and the key computed in SQL. Then one for the pools, and §2.3's
     fourth step for flow ends without a fact of their own (D5, D13). Each model and fact lookup
-    is fenced (D6). Beside it `ModelRepo.count` and `RelationRepo.countLive` for the totals past
-    a read bound.
+    is fenced (D6), and PostgreSQL's JIT is off for these reads (D18). Beside it
+    `ModelRepo.count` and `RelationRepo.countLive` for the totals past a read bound.
   - `apps/server/src/domain/use-cases/network.ts`: the use cases with `policy.require` (read);
     `readSnapshot` (the models and the non-obsolete relations one row past their read bounds,
     past either only the totals; `visibleFindings` without `claim-bound`; `headTopology`);
@@ -1833,7 +1833,7 @@ provisional (below).
     schemas, queries and three route configs with `IF_NONE_MATCH` and `NETWORK_ETAG`; zod's
     `partialRecord` (`byKind`); `FindingKind` named once, since `NetworkOpenEndKind` derives
     from it (its values unchanged); and rolldown's renumbered `count$n` helpers. No command,
-    skill, reference or other script changed. The fixes of D10 to D17 left it unchanged.
+    skill, reference or other script changed. The fixes of D10 to D18 left it unchanged.
   - D10. One cold read in flight per project and `seq`: a request that finds no entry it can
     use waits for the read of the same `seq` already running and answers from its projection; a
     failed read fails its waiters and is not kept. At the read bounds no entry fits the memo, so
@@ -1846,10 +1846,10 @@ provisional (below).
     projects only the focus, without projecting the entry again or replacing it.
   - D13. The fourth step expands only the facts whose `subprocessId`, `attachedTo`,
     `flowNodeRefs`, `readBy` or `writtenBy` names a wanted end. A flow to a black-box pool is
-    such an end (the pool has no fact), so the scan still reads that model's facts: 0.17 s with
-    50,000 tasks and a lane listing them all in the model, recorded, not pinned (a wall-clock
-    bound on a shared database would be flaky). Storing the black-box participants needs a
-    migration: a known cost, for S8 or later.
+    such an end (the pool has no fact), so the scan still reads that model's facts: about 30 ms
+    with 50,000 tasks and a lane listing them all in the model (with JIT off, D18; 160 to 220 ms
+    before the filter), recorded, not pinned (a wall-clock bound on a shared database would be
+    flaky). Storing the black-box participants needs a migration: a known cost, for S8 or later.
   - D14. `If-None-Match: *` matches only an answer (RFC 9110 §13.1.2): the route answers it
     with a 304 after the use case, so an unknown process gets its 404. Exact tags still get
     their 304 after `getProject` alone.
@@ -1864,6 +1864,17 @@ provisional (below).
     own (§2.7 names the models and relations): they grow with the models' contents within the
     parse limits (CONCEPT §3), and `headTopology`'s rows grow with the findings' refs (S1 D2),
     as the row pin shows. Accepted as they are, not counted into `tooLarge`.
+  - D18. `headTopology` turns PostgreSQL's JIT off for its reads (`set_config('jit', 'off',
+    true)`) and sets the caller's value back after them. The check after the fixes found that
+    D6's fence made D13's filter slower under the default settings: driven by the wanted ends,
+    which the planner estimates at 100 rows, the fourth step's estimated cost rose from 238,000
+    to 5.9 million, past `jit_inline_above_cost` and `jit_optimize_above_cost`. LLVM then compiled
+    for about 0.3 s on every read that ran in about 20 ms. Measured on a database analyzed with
+    one model of 50,000 tasks, a lane listing them all and a flow to a black-box pool (medians
+    of 9, two runs): 315 to 319 ms before, 32 ms after. At the read bounds nothing changed
+    (`headTopology` 2.3 s either way, the routes within their earlier ranges, three runs each),
+    so D16's numbers stand. The at-bounds test pins the order: JIT off before the facts' query,
+    set back after it.
 - **Measured** (2026-12-21, dev VM, Testcontainers PostgreSQL 17.11; medians of 7 unless noted):
   - The event-253 fixture (31 models, 57 relations): 32 nodes, 56 edges, an overview of 46,489
     characters. The first read on a fresh server 21.7 ms, a memo hit 1.8 ms, the focus on

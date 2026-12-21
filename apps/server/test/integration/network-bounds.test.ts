@@ -308,9 +308,9 @@ describe('a hub of 300 relations in and 300 out', () => {
     ]);
     expect(network.size.flows).toBe(1);
     // The fourth step still reads the hub model's facts, the 50,000 tasks among them (a
-    // black-box pool has no fact to look up), but expands only the lane: 0.17 s on the dev VM
-    // (S3 D13), recorded, not pinned, since a wall-clock bound on a shared database would only be
-    // flaky.
+    // black-box pool has no fact to look up), but expands only the lane: about 30 ms on the dev
+    // VM with JIT off (S3 D13, D18), recorded, not pinned, since a wall-clock bound on a shared
+    // database would only be flaky.
   });
 });
 
@@ -318,7 +318,8 @@ describe('a hub of 300 relations in and 300 out', () => {
  * A project at both read bounds: 5,000 models of two processes and 50,000 relations, in a
  * database of its own whose model table has no statistics yet (as after a bulk import before
  * autovacuum analyzes it, or stale ones in a shared table): a join of the wanted refs with the
- * project's models, estimated at a row, then looped over the refs once per model (S3 D6).
+ * project's models, estimated at a row, then looped over the refs once per model (S3 D6). The
+ * read also shows `headTopology` turning JIT off and back on around its queries (S3 D18).
  */
 describe('at the read bounds', () => {
   const Q = 'nw-at-bounds';
@@ -410,6 +411,13 @@ describe('at the read bounds', () => {
     // No entry this size fits the memo, so each request reads: those at once read one snapshot
     // (S3 D10), the wanted refs' facts in one query.
     expect(logged.filter((q) => q.includes('jsonb_array_elements_text'))).toHaveLength(1);
+    // PostgreSQL's JIT is off for headTopology's reads and set back after them (S3 D18).
+    const jit = logged.filter((q) => q.includes(`set_config('jit'`));
+    const facts = logged.findIndex((q) => q.includes('jsonb_array_elements_text'));
+    expect(jit).toHaveLength(2);
+    expect(jit[0]).toContain(`set_config('jit', 'off', true)`);
+    expect(logged.indexOf(jit[0]!)).toBeLessThan(facts);
+    expect(logged.indexOf(jit[1]!)).toBeGreaterThan(facts);
     for (const answer of answers) expect(answer).toEqual(expectedNetwork(pure));
     const overview = answers[0] as ProcessNetwork;
     expect(overview.tooLarge).toEqual({
