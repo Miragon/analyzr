@@ -23,8 +23,13 @@ export const MAX_NETWORK_MODELS = 5_000;
 export const MAX_NETWORK_RELATIONS = 50_000;
 /** Overview bound: past it the overview lists the first nodes without edges, with `tooLarge`. */
 export const MAX_NETWORK_PROCESSES = 2_000;
-/** Overview bound on the edges: past it the overview lists the first nodes without edges, with `tooLarge`. */
-export const MAX_NETWORK_EDGES = 5_000;
+/**
+ * Overview bound on the edges: past it the overview lists the first nodes without edges, with
+ * `tooLarge`. S3 lowered it from the proposed 5,000 so the overview's worst case at the caps
+ * (456-character refs, 200-character labels and keys) stays below the network memo's 8 MiB per
+ * entry: 7.58 MiB, pinned in apps/server/test/unit/network.test.ts (M5 §9 "S3 as delivered").
+ */
+export const MAX_NETWORK_EDGES = 1_000;
 /** Edge members listed in one answer, in edge order; an edge past it carries its counts and keys only. */
 export const MAX_NETWORK_MEMBERS = 2_000;
 /** Members listed per edge; `relationCount` when an edge has more. */
