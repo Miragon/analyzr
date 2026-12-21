@@ -100,7 +100,7 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-21 (M5 S1 and S2):** `main` is `2933f66`, the squash merge of
+- **Status 2026-12-21 (M5 S1 to S4):** `main` is `2933f66`, the squash merge of
   [#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57)
   (decision 45 (1)), on top of
   [#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56)
@@ -110,9 +110,12 @@ and code are in English.
   0.12.2 in eval-tools, `eval:network` in CI and the gate lists, and the ELK worker spike under the
   web UI's CSP (M5 §9 "S2 as delivered", D1 to D17; the overview cap 48 processes and 56 edges,
   the map's overview only where it fits at 0.3, `BRANDES_KOEPF`). Q9 (the cap's headroom: the
-  demo at event 253 sits exactly at its 56 edges) is asked at S4 (M5 §13). M5 S3, the network
-  routes, is built on the branch `dominikhorn93/m5-s3-routes` (decision 45 (2)); S3 to S5 go into
-  one pull request as the plugin version after 0.1.13 (decision 42 (4)).
+  demo at event 253 sits exactly at its 56 edges) is decided: „Kappe auf 60 Kanten, Lesbarkeit
+  entscheidet“ (decision 46 (2)). M5 S3, the network routes, is built on the branch
+  `dominikhorn93/m5-s3-routes` (decision 45 (2)) with its reviews' fixes, every gate green at
+  `c4f1c24`; M5 S4, the map page, is being built on `dominikhorn93/m5-s4-map`, stacked on it
+  (decision 46 (1)). S3 to S5 go into one pull request as the plugin version after 0.1.13
+  (decision 42 (4)).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -157,8 +160,9 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decisions 42 and 45): S3 to
-  S5 on branches, as one pull request after 0.1.13 (S0 to S2 are done). The owner's live session
+- **Next:** the process network map (§7 "Process network map, M5"; decisions 42, 45 and 46): S4
+  on its branch, stacked on S3, then S5; S3 to S5 as one pull request after 0.1.13 (S0 to S2 are
+  done, S3 is built). The owner's live session
   with the integrate plugin on `main` at 0.1.12 (§8), and after it
   the rest of M6 S6 step 5 with F6 and F7 as the session shows them and the six bundled packages
   held back from #48 and #52, at #52's versions, prepared on the branch
@@ -1951,6 +1955,15 @@ and code are in English.
     pull request until S3 to S5 are done and 0.1.13 is on `main`; S3 to S5 then go into one pull
     request as the plugin version after 0.1.13 (decision 42 (4)), and the owner sees the drawn map
     from S4 on the branch before it merges.
+46. **M5 S4 on a branch, and the overview's edge cap** (2026-12-21). (1) **What comes next** („S4
+    auf Branch beginnen“): M5 S4, the map page, on the branch `dominikhorn93/m5-s4-map`, stacked
+    on S3's `dominikhorn93/m5-s3-routes` (its reviews' fixes in, every gate green at `c4f1c24`),
+    still with no pull request until S3 to S5 are done and 0.1.13 is on `main` (decisions 42 (4)
+    and 45 (2)). (2) **Q9, how many edges the overview may have** („Kappe auf 60 Kanten,
+    Lesbarkeit entscheidet“): S4 raises `NETWORK_OVERVIEW_CAP.edges` from 56 to 60, where every
+    median fit of M5 §11's grid stays at 0.3 or more (the lowest 0.302) and each layout took under
+    0.1 s, and measures it again on `nordwind-handel` and the synthetic landscapes; the map shows
+    an overview whenever it fits at 0.3, else the focus prompt.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -4316,10 +4329,19 @@ merged as `e9d6f34` (#56, decision 44 (1)): M5 §9 "S1 as delivered".
 as delivered", with the thresholds in M5 §6.1 and the measurements in M5 §11. Four reviews (the
 concept, adversarial, the holdout's hygiene, the repository's rules) found no must-fix; their
 fixes moved no threshold (D14 to D17), and they raised Q9 for S4: whether the overview cap's 56
-edges get headroom, since the demo at event 253 sits exactly at it (M5 §13).
+edges get headroom, since the demo at event 253 sits exactly at it (M5 §13; decided: 60 edges,
+decision 46 (2)).
 
-**Next:** S3, the network routes, on the branch `dominikhorn93/m5-s3-routes` (decision 45 (2)); S3
-to S5 go into one pull request as the plugin version after 0.1.13 (M5 §9 "Merge plan").
+**S3** (2026-12-21), the network routes (contracts, three GET routes, `headTopology`, the use
+cases, `NetworkMemo`, the ETag, a provisional plugin 0.1.14), is built on the branch
+`dominikhorn93/m5-s3-routes` (decision 45 (2)): M5 §9 "S3 as delivered" there. Four reviews (the
+concept, adversarial, security and bounds, the repository's rules) and a check after them; their
+fixes are in (D10 to D18), every gate green at `c4f1c24`. They raised Q10 for S3 to S5's pull
+request: whether the read bounds of 5,000 models and 50,000 relations stay (M5 §13 on the branch).
+
+**Next:** S4, the map page, on the branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46
+(1)), with Q9 decided („Kappe auf 60 Kanten, Lesbarkeit entscheidet“, decision 46 (2)); then S5.
+S3 to S5 go into one pull request as the plugin version after 0.1.13 (M5 §9 "Merge plan").
 
 ### Later (R1 and beyond)
 
