@@ -879,8 +879,14 @@ function repos(db: Conn): Tx {
           from jsonb_array_elements_text(${JSON.stringify([...wanted])}::jsonb) as e(ref)
           where strpos(e.ref, '#') > 0
         ) w
-        join ${s.model} m
-          on m.project_id = ${projectId} and m.key = w.model_key and m.deleted_seq is null
+        join lateral (
+          select y.head_revision_id from ${s.model} y
+          where y.project_id = ${projectId} and y.key = w.model_key and y.deleted_seq is null
+          -- A fence: each wanted ref looks its model up by its key. Joined, a planner that
+          -- estimates a project's models at a row (statistics from before a bulk import) looped
+          -- over the wanted refs once per model: minutes at the read bounds (S3 D6).
+          offset 0
+        ) m on true
         join lateral (
           select x.* from ${s.fact} x
           where x.revision_id = m.head_revision_id and x.kind in ${[...FactKind.options]}
@@ -925,7 +931,9 @@ function repos(db: Conn): Tx {
 
     // The fourth step (§9 D17): a flow's end without a fact of its own that names no pool (ids
     // are unique in a file, and a pool maps first anyway), so an embedded subprocess or a
-    // black-box pool. Only the head revisions with such an end are read, each once.
+    // black-box pool. Only the head revisions with such an end are read, each once, and of their
+    // facts only those whose attributes name such an end are expanded (S3 D13): a black-box pool
+    // is such an end too, so the scan still reads the model's facts, but expands none of them.
     const known = new Set<string>();
     for (const f of facts) known.add(`${f.modelKey}#${f.elementId}`);
     for (const p of pools) known.add(`${p.modelKey}#${p.participantId}`);
@@ -952,13 +960,21 @@ function repos(db: Conn): Tx {
           from jsonb_array_elements(${JSON.stringify(openEnds)}::jsonb) as x
           group by 1
         ) w
-        join ${s.model} m
-          on m.project_id = ${projectId} and m.key = w.model_key and m.deleted_seq is null
+        join lateral (
+          select y.head_revision_id from ${s.model} y
+          where y.project_id = ${projectId} and y.key = w.model_key and y.deleted_seq is null
+          offset 0
+        ) m on true
         join lateral (
           select x.* from ${s.fact} x
           where x.revision_id = m.head_revision_id
             and x.kind in ${FactKind.options.filter((k) => k !== 'process')}
             and x.process_id is not null
+            and (
+              x.attrs->>'subprocessId' = any(w.ids) or x.attrs->>'attachedTo' = any(w.ids)
+              or x.attrs->'flowNodeRefs' ?| w.ids or x.attrs->'readBy' ?| w.ids
+              or x.attrs->'writtenBy' ?| w.ids
+            )
           offset 0
         ) f on true
         cross join lateral (
