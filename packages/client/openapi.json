@@ -4134,6 +4134,840 @@
         ],
         "description": "An agent judgement that a typed pair is unrelated."
       },
+      "ProcessNetwork": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "$ref": "#/components/schemas/ProjectId"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "graphKey": {
+            "$ref": "#/components/schemas/Sha256Hex"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkNode"
+            },
+            "maxItems": 2000
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkEdge"
+            },
+            "maxItems": 1000
+          },
+          "size": {
+            "$ref": "#/components/schemas/NetworkSize"
+          },
+          "tooLarge": {
+            "$ref": "#/components/schemas/NetworkTooLarge"
+          },
+          "focus": {
+            "type": "object",
+            "properties": {
+              "process": {
+                "$ref": "#/components/schemas/Ref"
+              }
+            },
+            "required": [
+              "process"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "seq",
+          "graphKey",
+          "nodes",
+          "edges",
+          "size"
+        ],
+        "description": "The process network of a project (M5)."
+      },
+      "NetworkNode": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "processId": {
+            "$ref": "#/components/schemas/ElementId"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "poolName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ModelId"
+              },
+              "key": {
+                "$ref": "#/components/schemas/ModelKey"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "stage": {
+                "$ref": "#/components/schemas/ModelStage"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "name",
+              "stage"
+            ]
+          },
+          "openEnds": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "byKind": {
+                "type": "object",
+                "properties": {
+                  "unresolved-call": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "dynamic-call": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "duplicate-process-id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "dangling-throw": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "unmatched-catch": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "name-fan-out": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "endpoint-missing": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "endpoint-changed": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            },
+            "required": [
+              "total",
+              "byKind"
+            ]
+          },
+          "degree": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "out": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "in",
+              "out"
+            ]
+          },
+          "connected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "processId",
+          "name",
+          "poolName",
+          "model",
+          "openEnds",
+          "degree",
+          "connected"
+        ],
+        "description": "A process of the network: one per `bpmn:process` of a live model."
+      },
+      "NetworkEdge": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 921
+          },
+          "type": {
+            "$ref": "#/components/schemas/NetworkEdgeType"
+          },
+          "from": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "accepted": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "proposed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "held": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rejected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "modelled": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "accepted",
+              "proposed",
+              "held",
+              "rejected",
+              "modelled"
+            ]
+          },
+          "endpointIssues": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "missing": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "changed",
+              "missing"
+            ]
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "maxItems": 5
+          },
+          "keyCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "relations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkMember"
+            },
+            "maxItems": 20
+          },
+          "relationCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "from",
+          "to",
+          "live",
+          "counts",
+          "endpointIssues",
+          "keys",
+          "keyCount",
+          "relations"
+        ],
+        "description": "One edge per directed `(type, from, to)`: the relations and in-model flows behind it."
+      },
+      "NetworkEdgeType": {
+        "type": "string",
+        "enum": [
+          "call",
+          "message",
+          "signal",
+          "trigger",
+          "manual",
+          "flow"
+        ],
+        "description": "A relation type, or `flow` (a message flow „Im Modell“)."
+      },
+      "NetworkMember": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/RelationId"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NetworkStatus"
+          },
+          "endpointState": {
+            "$ref": "#/components/schemas/EndpointState"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "fromLabel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "toLabel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "endpointState",
+          "tier",
+          "confidence",
+          "fromLabel",
+          "toLabel"
+        ],
+        "description": "A relation of an edge; provenance, question and rationale come from `GET …/relations/{relation}`."
+      },
+      "NetworkStatus": {
+        "type": "string",
+        "enum": [
+          "proposed",
+          "accepted",
+          "rejected",
+          "held"
+        ],
+        "description": "A relation status but `obsolete`."
+      },
+      "NetworkSize": {
+        "type": "object",
+        "properties": {
+          "processes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "edges": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "relations": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "flows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "modelsWithoutProcess": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unresolvedRelations": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endsOutsideProcess": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "selfLoops": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "processes",
+          "edges",
+          "relations",
+          "flows",
+          "modelsWithoutProcess",
+          "unresolvedRelations",
+          "endsOutsideProcess",
+          "selfLoops"
+        ],
+        "description": "The whole network’s sizes, also with `?focus=`."
+      },
+      "NetworkTooLarge": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "relations": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "processes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "edges": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "models",
+          "relations",
+          "processes",
+          "edges"
+        ],
+        "description": "Past an overview bound (2000 processes or 1000 edges): the totals; the answer lists its first nodes and no edge."
+      },
+      "NetworkReadTooLarge": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "$ref": "#/components/schemas/ProjectId"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tooLarge": {
+            "type": "object",
+            "properties": {
+              "models": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "relations": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "models",
+              "relations"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "seq",
+          "tooLarge"
+        ],
+        "description": "Past a read bound (5000 models or 50000 relations): the totals, nothing projected."
+      },
+      "NetworkImpact": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "process": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "$ref": "#/components/schemas/Ref"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "ref",
+              "name"
+            ]
+          },
+          "direction": {
+            "$ref": "#/components/schemas/ImpactDirection"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "include": {
+            "$ref": "#/components/schemas/NetworkInclude"
+          },
+          "reached": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImpactEntry"
+            },
+            "maxItems": 500
+          },
+          "reachedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "openEnds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImpactOpenEnd"
+            },
+            "maxItems": 100
+          },
+          "openEndCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "withheldByReplyRule": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seq",
+          "process",
+          "direction",
+          "depth",
+          "include",
+          "reached",
+          "reachedCount",
+          "openEnds",
+          "openEndCount",
+          "withheldByReplyRule",
+          "truncated"
+        ],
+        "description": "The impact of a change of a process (M5 §3.2)."
+      },
+      "ImpactDirection": {
+        "type": "string",
+        "enum": [
+          "dependents",
+          "dependencies"
+        ],
+        "description": "„Betroffene“ or „Abhängigkeiten“."
+      },
+      "NetworkInclude": {
+        "type": "string",
+        "enum": [
+          "open",
+          "accepted"
+        ],
+        "description": "`accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too."
+      },
+      "ImpactEntry": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "distance": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "certainty": {
+            "$ref": "#/components/schemas/ImpactCertainty"
+          },
+          "via": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "$ref": "#/components/schemas/Ref"
+              },
+              "type": {
+                "$ref": "#/components/schemas/NetworkEdgeType"
+              },
+              "relationIds": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RelationId"
+                },
+                "maxItems": 3
+              }
+            },
+            "required": [
+              "from",
+              "type",
+              "relationIds"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "distance",
+          "certainty",
+          "via"
+        ],
+        "description": "A process an impact reaches."
+      },
+      "ImpactCertainty": {
+        "type": "string",
+        "enum": [
+          "holds",
+          "open"
+        ],
+        "description": "`holds`: reached over „gilt“; `open`: only with open relations."
+      },
+      "ImpactOpenEnd": {
+        "type": "object",
+        "properties": {
+          "relationId": {
+            "$ref": "#/components/schemas/RelationId"
+          },
+          "type": {
+            "$ref": "#/components/schemas/RelationType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NetworkStatus"
+          },
+          "atProcess": {
+            "$ref": "#/components/schemas/Ref"
+          }
+        },
+        "required": [
+          "relationId",
+          "type",
+          "status",
+          "atProcess"
+        ],
+        "description": "A live relation with a gone end where the walk would go on („Endpunkt fehlt“)."
+      },
+      "NetworkPaths": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "from": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "$ref": "#/components/schemas/Ref"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "ref",
+              "name"
+            ]
+          },
+          "to": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "$ref": "#/components/schemas/Ref"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "ref",
+              "name"
+            ]
+          },
+          "maxHops": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "include": {
+            "$ref": "#/components/schemas/NetworkInclude"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkPath"
+            },
+            "maxItems": 10
+          },
+          "pathCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PathHint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "seq",
+          "from",
+          "to",
+          "maxHops",
+          "include",
+          "paths",
+          "pathCount",
+          "complete",
+          "hint"
+        ],
+        "description": "End-to-end paths between two processes (M5 §3.3)."
+      },
+      "NetworkPath": {
+        "type": "object",
+        "properties": {
+          "hops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkHop"
+            },
+            "minItems": 1,
+            "maxItems": 10
+          },
+          "needsOpen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hops",
+          "needsOpen"
+        ],
+        "description": "A simple path between two processes."
+      },
+      "NetworkHop": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "type": {
+            "$ref": "#/components/schemas/NetworkEdgeType"
+          },
+          "edgeKey": {
+            "type": "string",
+            "maxLength": 921
+          },
+          "strongestStatus": {
+            "$ref": "#/components/schemas/HopStatus"
+          },
+          "relationIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelationId"
+            },
+            "maxItems": 5
+          },
+          "relationCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "type",
+          "edgeKey",
+          "strongestStatus",
+          "relationIds",
+          "relationCount"
+        ],
+        "description": "One hop of a path, along an edge’s arrow."
+      },
+      "HopStatus": {
+        "type": "string",
+        "enum": [
+          "accepted",
+          "proposed",
+          "held",
+          "modelled"
+        ],
+        "description": "The strongest status among a hop’s relations; `modelled` for an in-model flow."
+      },
+      "PathHint": {
+        "type": "string",
+        "enum": [
+          "exists-with-open",
+          "reverse-exists",
+          "rejected-only"
+        ],
+        "description": "Why no path was found: one over open relations only (with `include=accepted`), one from the target to the start, or one over rejected relations only."
+      },
       "OpenQuestionPage": {
         "type": "object",
         "properties": {
@@ -15722,6 +16556,436 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Problem: `unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem: `insufficient-scope`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem: `not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem: `validation-failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/network": {
+      "get": {
+        "operationId": "getProcessNetwork",
+        "tags": [
+          "network"
+        ],
+        "summary": "The process network: a node per process, an edge per (type, from, to) (ETag `\"s<seq>-n<version>\"`)",
+        "description": "One node per `bpmn:process` of a live model, one edge per directed `(type, from, to)` of the non-obsolete relations and the message flows between two processes of one file (`flow`), with counts, keys, the first members and open ends (M5 §2). `focus` (a process ref) answers the process, its direct neighbours and its edges. Projected on read from stored head state: it parses no BPMN and never waits for a candidate pass. Past a read bound (more than 5000 live models or 50000 non-obsolete relations) the answer is only the totals (`NetworkReadTooLarge`), and nothing is projected. A process ref that is not a process of a live model answers 404 `not-found`, a malformed one 422. `ETag: \"s<seq>-n<version>\"` changes with every event of the project and with the projection's version; `If-None-Match` with it answers 304.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^(?:prj_[0-7][0-9A-HJKMNP-TV-Z]{25}|[a-z0-9]+(?:-[a-z0-9]+)*)$",
+              "description": "Project id (`prj_…`) or project key.",
+              "example": "nordwind-handel"
+            },
+            "required": true,
+            "description": "Project id (`prj_…`) or project key.",
+            "name": "project",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "required": false,
+            "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
+            "name": "focus",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "if-none-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`ProcessNetwork`, or past a read bound `NetworkReadTooLarge`",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "`\"s<seq>-n<version>\"`: the project's event seq and the projection's version"
+                },
+                "required": true,
+                "description": "`\"s<seq>-n<version>\"`: the project's event seq and the projection's version"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "description": "`no-cache`"
+                },
+                "required": true,
+                "description": "`no-cache`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessNetwork"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NetworkReadTooLarge"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (`If-None-Match` names the ETag)"
+          },
+          "401": {
+            "description": "Problem: `unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem: `insufficient-scope`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem: `not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem: `validation-failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/network/impact": {
+      "get": {
+        "operationId": "getNetworkImpact",
+        "tags": [
+          "network"
+        ],
+        "summary": "What a change of a process can affect, or what it depends on (ETag `\"s<seq>-n<version>\"`)",
+        "description": "`dependents` („Betroffene“) walks „a change in u can affect v“: a call from the callee to the caller, every other type and an in-model flow along its arrow; `dependencies` walks it reversed. Breadth-first up to `depth`, with the reply rule (a shared service does not connect its askers, `withheldByReplyRule`) and two certainties: `holds` over accepted relations with endpoint state `ok` and in-model flows, `open` only with proposed or held relations or changed ends (`include=accepted`: the first only). At most 500 processes and 100 open ends, and at most 400,000 characters of JSON (`truncated`) (M5 §3.2). Projected on read from stored head state: it parses no BPMN and never waits for a candidate pass. Past a read bound (more than 5000 live models or 50000 non-obsolete relations) the answer is only the totals (`NetworkReadTooLarge`), and nothing is projected. A process ref that is not a process of a live model answers 404 `not-found`, a malformed one 422. `ETag: \"s<seq>-n<version>\"` changes with every event of the project and with the projection's version; `If-None-Match` with it answers 304.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^(?:prj_[0-7][0-9A-HJKMNP-TV-Z]{25}|[a-z0-9]+(?:-[a-z0-9]+)*)$",
+              "description": "Project id (`prj_…`) or project key.",
+              "example": "nordwind-handel"
+            },
+            "required": true,
+            "description": "Project id (`prj_…`) or project key.",
+            "name": "project",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "required": true,
+            "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
+            "name": "process",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/ImpactDirection"
+            },
+            "required": false,
+            "description": "„Betroffene“ or „Abhängigkeiten“.",
+            "name": "direction",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "default": 3
+            },
+            "required": false,
+            "name": "depth",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/NetworkInclude"
+            },
+            "required": false,
+            "description": "`accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too.",
+            "name": "include",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "if-none-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`NetworkImpact`, or past a read bound `NetworkReadTooLarge`",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "`\"s<seq>-n<version>\"`: the project's event seq and the projection's version"
+                },
+                "required": true,
+                "description": "`\"s<seq>-n<version>\"`: the project's event seq and the projection's version"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "description": "`no-cache`"
+                },
+                "required": true,
+                "description": "`no-cache`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NetworkImpact"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NetworkReadTooLarge"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (`If-None-Match` names the ETag)"
+          },
+          "401": {
+            "description": "Problem: `unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem: `insufficient-scope`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem: `not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem: `validation-failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/network/paths": {
+      "get": {
+        "operationId": "traceNetworkPaths",
+        "tags": [
+          "network"
+        ],
+        "summary": "End-to-end paths between two processes (ETag `\"s<seq>-n<version>\"`)",
+        "description": "Simple paths from `from` to `to` along the relations’ arrows (a call enters the callee; the reply rule holds for messages and in-model flows), breadth-first by hops up to `maxHops`: at most 10, by hops, then their refs in UTF-16 code units; `pathCount` counts every path, a minimum when the search’s budget ran out (`complete: false`). Without a path `hint` says why (M5 §3.3). Projected on read from stored head state: it parses no BPMN and never waits for a candidate pass. Past a read bound (more than 5000 live models or 50000 non-obsolete relations) the answer is only the totals (`NetworkReadTooLarge`), and nothing is projected. A process ref that is not a process of a live model answers 404 `not-found`, a malformed one 422. `ETag: \"s<seq>-n<version>\"` changes with every event of the project and with the projection's version; `If-None-Match` with it answers 304.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^(?:prj_[0-7][0-9A-HJKMNP-TV-Z]{25}|[a-z0-9]+(?:-[a-z0-9]+)*)$",
+              "description": "Project id (`prj_…`) or project key.",
+              "example": "nordwind-handel"
+            },
+            "required": true,
+            "description": "Project id (`prj_…`) or project key.",
+            "name": "project",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "required": true,
+            "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "required": true,
+            "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "default": 6
+            },
+            "required": false,
+            "name": "maxHops",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/NetworkInclude"
+            },
+            "required": false,
+            "description": "`accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too.",
+            "name": "include",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "if-none-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`NetworkPaths`, or past a read bound `NetworkReadTooLarge`",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "`\"s<seq>-n<version>\"`: the project's event seq and the projection's version"
+                },
+                "required": true,
+                "description": "`\"s<seq>-n<version>\"`: the project's event seq and the projection's version"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "description": "`no-cache`"
+                },
+                "required": true,
+                "description": "`no-cache`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NetworkPaths"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NetworkReadTooLarge"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (`If-None-Match` names the ETag)"
           },
           "401": {
             "description": "Problem: `unauthorized`",

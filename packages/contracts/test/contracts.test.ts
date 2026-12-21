@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_IMPACT_DEPTH,
+  DEFAULT_MAX_HOPS,
+  MAX_IMPACT_DEPTH,
+  NetworkImpactQuery,
+  NetworkPathsQuery,
+  NetworkQuery,
   ApiProblem,
   BPMN_REFUSAL_STEPS,
   CALLER_LIMIT_REASON,
@@ -455,6 +461,101 @@ describe('openapi problem responses', () => {
       '404',
       '422',
     ]);
+  });
+});
+
+describe('process network routes (M5 §3.5)', () => {
+  const doc = buildOpenApiDocument();
+  const network = [
+    ['getProcessNetwork', '/api/v1/projects/{project}/network'],
+    ['getNetworkImpact', '/api/v1/projects/{project}/network/impact'],
+    ['traceNetworkPaths', '/api/v1/projects/{project}/network/paths'],
+  ] as const;
+
+  it('declares three reads with READ_PROBLEMS, a 304 and the ETag', () => {
+    for (const [id, path] of network) {
+      expect(apiRoutes[id], id).toMatchObject({ method: 'get', path, operationId: id });
+      expect(Object.keys(apiRoutes[id].responses), id).toEqual([
+        '200',
+        '304',
+        '401',
+        '403',
+        '404',
+        '422',
+      ]);
+      const ok = doc.paths?.[path]?.get?.responses?.['200'] as
+        { headers?: Record<string, unknown> } | undefined;
+      expect(Object.keys(ok?.headers ?? {}), id).toEqual(['ETag', 'Cache-Control']);
+      const names = (doc.paths?.[path]?.get?.parameters ?? []).map((p) =>
+        'name' in p ? p.name : '',
+      );
+      expect(names, id).toContain('if-none-match');
+    }
+  });
+
+  it('reads the queries with their defaults and bounds', () => {
+    expect(NetworkImpactQuery.parse({ process: 'a#P' })).toEqual({
+      process: 'a#P',
+      direction: 'dependents',
+      depth: DEFAULT_IMPACT_DEPTH,
+      include: 'open',
+    });
+    expect(NetworkImpactQuery.parse({ process: 'a#P', depth: '10' }).depth).toBe(MAX_IMPACT_DEPTH);
+    for (const depth of ['0', '11', '2.5', 'x']) {
+      expect(NetworkImpactQuery.safeParse({ process: 'a#P', depth }).success, depth).toBe(false);
+    }
+    expect(NetworkImpactQuery.safeParse({ process: 'a' }).success).toBe(false);
+    expect(NetworkImpactQuery.safeParse({ process: 'a#P', direction: 'up' }).success).toBe(false);
+    expect(NetworkPathsQuery.parse({ from: 'a#P', to: 'b#Q' })).toEqual({
+      from: 'a#P',
+      to: 'b#Q',
+      maxHops: DEFAULT_MAX_HOPS,
+      include: 'open',
+    });
+    for (const maxHops of ['0', '11']) {
+      expect(NetworkPathsQuery.safeParse({ from: 'a#P', to: 'b#Q', maxHops }).success).toBe(false);
+    }
+    expect(NetworkPathsQuery.safeParse({ from: 'a#P', to: 'b#Q', include: 'all' }).success).toBe(
+      false,
+    );
+    expect(NetworkQuery.parse({})).toEqual({});
+    expect(NetworkQuery.safeParse({ focus: '#P' }).success).toBe(false);
+  });
+
+  it('bounds every array and string of the answers', () => {
+    const schemas = doc.components?.schemas ?? {};
+    const unbounded: string[] = [];
+    const walk = (schema: unknown, at: string): void => {
+      if (schema === null || typeof schema !== 'object') return;
+      const s = schema as Record<string, unknown>;
+      if (s.type === 'array' && s.maxItems === undefined) unbounded.push(at);
+      if (
+        s.type === 'string' &&
+        s.maxLength === undefined &&
+        s.enum === undefined &&
+        s.pattern === undefined
+      )
+        unbounded.push(at);
+      for (const [key, value] of Object.entries(s)) {
+        if (key === '$ref' && typeof value === 'string') continue;
+        walk(value, `${at}.${key}`);
+      }
+    };
+    for (const name of [
+      'ProcessNetwork',
+      'NetworkNode',
+      'NetworkEdge',
+      'NetworkMember',
+      'NetworkImpact',
+      'ImpactEntry',
+      'NetworkPaths',
+      'NetworkPath',
+      'NetworkHop',
+    ]) {
+      expect(schemas[name], name).toBeDefined();
+      walk(schemas[name], name);
+    }
+    expect(unbounded).toEqual([]);
   });
 });
 

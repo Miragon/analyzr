@@ -126,6 +126,20 @@ import {
   OpenQuestionQuery,
   WithdrawOpenQuestionAnswerResult,
 } from './open-questions.ts';
+import {
+  MAX_IMPACT_OPEN_ENDS,
+  MAX_NETWORK_MODELS,
+  MAX_NETWORK_RELATIONS,
+  MAX_PATHS,
+  MAX_REACHED,
+  NetworkImpact,
+  NetworkImpactQuery,
+  NetworkPaths,
+  NetworkPathsQuery,
+  NetworkQuery,
+  NetworkReadTooLarge,
+  ProcessNetwork,
+} from './network.ts';
 import { CreateProjectBody, Project, ProjectPage, ProjectSummary } from './projects.ts';
 import {
   FindingList,
@@ -379,6 +393,30 @@ const RULE_ETAG = z.object({ ETag: z.string().meta({ description: '`"r<revision>
 const AUTO_ACCEPT_PROBLEMS = ['forbidden', 'validation-failed'] as const;
 /** ETag of a placement version: `"<version>"`, for `If-Match` on decisions. */
 const VERSION_ETAG = z.object({ ETag: z.string().meta({ description: '`"<version>"`' }) });
+
+/** `If-None-Match` of a read that answers 304. */
+const IF_NONE_MATCH = z.object({ 'if-none-match': z.string().max(200).optional() });
+
+/** ETag and caching of the process network's answers (M5 §2.8). */
+const NETWORK_ETAG = z.object({
+  ETag: z.string().meta({
+    description: '`"s<seq>-n<version>"`: the project\'s event seq and the projection\'s version',
+  }),
+  'Cache-Control': z.string().meta({ description: '`no-cache`' }),
+});
+
+/**
+ * What every route of the process network shares (M5 §2.7, §2.8, §3.5): the read path, its
+ * bounds, 404 for a process that is not in the network, the ETag.
+ */
+const NETWORK_READ =
+  'Projected on read from stored head state: it parses no BPMN and never waits for a ' +
+  `candidate pass. Past a read bound (more than ${MAX_NETWORK_MODELS} live models or ` +
+  `${MAX_NETWORK_RELATIONS} non-obsolete relations) the answer is only the totals ` +
+  '(`NetworkReadTooLarge`), and nothing is projected. A process ref that is not a process of a ' +
+  'live model answers 404 `not-found`, a malformed one 422. `ETag: "s<seq>-n<version>"` changes ' +
+  "with every event of the project and with the projection's version; `If-None-Match` with " +
+  'it answers 304.';
 
 /**
  * Problems of every route below `/projects/{project}`: no or a rejected
@@ -1081,6 +1119,87 @@ export const apiRoutes = withDemoReadOnly({
       'A no-link on a pair that also has a relation shows there too (`Relation.noLinks`).',
     request: { params: projectParams, query: NoLinkQuery },
     responses: { 200: json(NoLinkList, 'No-links'), ...problems(...READ_PROBLEMS) },
+  },
+
+  getProcessNetwork: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/network`,
+    operationId: 'getProcessNetwork',
+    tags: ['network'],
+    summary:
+      'The process network: a node per process, an edge per (type, from, to) (ETag `"s<seq>-n<version>"`)',
+    description:
+      'One node per `bpmn:process` of a live model, one edge per directed `(type, from, to)` of ' +
+      'the non-obsolete relations and the message flows between two processes of one file ' +
+      '(`flow`), with counts, keys, the first members and open ends (M5 §2). `focus` (a process ' +
+      `ref) answers the process, its direct neighbours and its edges. ${NETWORK_READ}`,
+    request: { params: projectParams, query: NetworkQuery, headers: IF_NONE_MATCH },
+    responses: {
+      200: {
+        ...json(
+          z.union([ProcessNetwork, NetworkReadTooLarge]),
+          '`ProcessNetwork`, or past a read bound `NetworkReadTooLarge`',
+        ),
+        headers: NETWORK_ETAG,
+      },
+      304: { description: 'Not modified (`If-None-Match` names the ETag)' },
+      ...problems(...READ_PROBLEMS),
+    },
+  },
+  getNetworkImpact: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/network/impact`,
+    operationId: 'getNetworkImpact',
+    tags: ['network'],
+    summary:
+      'What a change of a process can affect, or what it depends on (ETag `"s<seq>-n<version>"`)',
+    description:
+      '`dependents` („Betroffene“) walks „a change in u can affect v“: a call from the callee to ' +
+      'the caller, every other type and an in-model flow along its arrow; `dependencies` walks ' +
+      'it reversed. Breadth-first up to `depth`, with the reply rule (a shared service does not ' +
+      'connect its askers, `withheldByReplyRule`) and two certainties: `holds` over accepted ' +
+      'relations with endpoint state `ok` and in-model flows, `open` only with proposed or held ' +
+      'relations or changed ends (`include=accepted`: the first only). At most ' +
+      `${MAX_REACHED} processes and ${MAX_IMPACT_OPEN_ENDS} open ends, and at most 400,000 ` +
+      `characters of JSON (\`truncated\`) (M5 §3.2). ${NETWORK_READ}`,
+    request: { params: projectParams, query: NetworkImpactQuery, headers: IF_NONE_MATCH },
+    responses: {
+      200: {
+        ...json(
+          z.union([NetworkImpact, NetworkReadTooLarge]),
+          '`NetworkImpact`, or past a read bound `NetworkReadTooLarge`',
+        ),
+        headers: NETWORK_ETAG,
+      },
+      304: { description: 'Not modified (`If-None-Match` names the ETag)' },
+      ...problems(...READ_PROBLEMS),
+    },
+  },
+  traceNetworkPaths: {
+    method: 'get',
+    path: `${API_PREFIX}/projects/{project}/network/paths`,
+    operationId: 'traceNetworkPaths',
+    tags: ['network'],
+    summary: 'End-to-end paths between two processes (ETag `"s<seq>-n<version>"`)',
+    description:
+      'Simple paths from `from` to `to` along the relations’ arrows (a call enters the callee; ' +
+      'the reply rule holds for messages and in-model flows), breadth-first by hops up to ' +
+      `\`maxHops\`: at most ${MAX_PATHS}, by hops, then their refs in UTF-16 code units; ` +
+      '`pathCount` counts every path, a minimum when the search’s budget ran out ' +
+      '(`complete: false`). Without a path `hint` says why (M5 §3.3). ' +
+      NETWORK_READ,
+    request: { params: projectParams, query: NetworkPathsQuery, headers: IF_NONE_MATCH },
+    responses: {
+      200: {
+        ...json(
+          z.union([NetworkPaths, NetworkReadTooLarge]),
+          '`NetworkPaths`, or past a read bound `NetworkReadTooLarge`',
+        ),
+        headers: NETWORK_ETAG,
+      },
+      304: { description: 'Not modified (`If-None-Match` names the ETag)' },
+      ...problems(...READ_PROBLEMS),
+    },
   },
 
   listOpenQuestions: {

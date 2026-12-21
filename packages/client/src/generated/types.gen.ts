@@ -1495,6 +1495,253 @@ export type NoLink = {
 };
 
 /**
+ * The process network of a project (M5).
+ */
+export type ProcessNetwork = {
+  projectId: ProjectId;
+  seq: number;
+  graphKey: Sha256Hex;
+  nodes: Array<NetworkNode>;
+  edges: Array<NetworkEdge>;
+  size: NetworkSize;
+  tooLarge?: NetworkTooLarge;
+  focus?: {
+    process: Ref;
+  };
+};
+
+/**
+ * A process of the network: one per `bpmn:process` of a live model.
+ */
+export type NetworkNode = {
+  ref: Ref;
+  processId: ElementId;
+  name: string;
+  poolName: string | null;
+  model: {
+    id: ModelId;
+    key: ModelKey;
+    name: string | null;
+    stage: ModelStage;
+  };
+  openEnds: {
+    total: number;
+    byKind: {
+      'unresolved-call'?: number;
+      'dynamic-call'?: number;
+      'duplicate-process-id'?: number;
+      'dangling-throw'?: number;
+      'unmatched-catch'?: number;
+      'name-fan-out'?: number;
+      'endpoint-missing'?: number;
+      'endpoint-changed'?: number;
+    };
+  };
+  degree: {
+    in: number;
+    out: number;
+  };
+  connected: boolean;
+};
+
+/**
+ * One edge per directed `(type, from, to)`: the relations and in-model flows behind it.
+ */
+export type NetworkEdge = {
+  key: string;
+  type: NetworkEdgeType;
+  from: Ref;
+  to: Ref;
+  live: boolean;
+  counts: {
+    accepted: number;
+    proposed: number;
+    held: number;
+    rejected: number;
+    modelled: number;
+  };
+  endpointIssues: {
+    changed: number;
+    missing: number;
+  };
+  keys: Array<string>;
+  keyCount: number;
+  relations: Array<NetworkMember>;
+  relationCount?: number;
+};
+
+/**
+ * A relation type, or `flow` (a message flow „Im Modell“).
+ */
+export type NetworkEdgeType = 'call' | 'message' | 'signal' | 'trigger' | 'manual' | 'flow';
+
+/**
+ * A relation of an edge; provenance, question and rationale come from `GET …/relations/{relation}`.
+ */
+export type NetworkMember = {
+  id: RelationId;
+  status: NetworkStatus;
+  endpointState: EndpointState;
+  tier: Tier;
+  confidence: number | null;
+  fromLabel: string | null;
+  toLabel: string | null;
+};
+
+/**
+ * A relation status but `obsolete`.
+ */
+export type NetworkStatus = 'proposed' | 'accepted' | 'rejected' | 'held';
+
+/**
+ * The whole network’s sizes, also with `?focus=`.
+ */
+export type NetworkSize = {
+  processes: number;
+  edges: number;
+  relations: number;
+  flows: number;
+  modelsWithoutProcess: number;
+  unresolvedRelations: number;
+  endsOutsideProcess: number;
+  selfLoops: number;
+};
+
+/**
+ * Past an overview bound (2000 processes or 1000 edges): the totals; the answer lists its first nodes and no edge.
+ */
+export type NetworkTooLarge = {
+  models: number;
+  relations: number;
+  processes: number;
+  edges: number;
+};
+
+/**
+ * Past a read bound (5000 models or 50000 relations): the totals, nothing projected.
+ */
+export type NetworkReadTooLarge = {
+  projectId: ProjectId;
+  seq: number;
+  tooLarge: {
+    models: number;
+    relations: number;
+  };
+};
+
+/**
+ * The impact of a change of a process (M5 §3.2).
+ */
+export type NetworkImpact = {
+  seq: number;
+  process: {
+    ref: Ref;
+    name: string;
+  };
+  direction: ImpactDirection;
+  depth: number;
+  include: NetworkInclude;
+  reached: Array<ImpactEntry>;
+  reachedCount: number;
+  openEnds: Array<ImpactOpenEnd>;
+  openEndCount: number;
+  withheldByReplyRule: number;
+  truncated: boolean;
+};
+
+/**
+ * „Betroffene“ or „Abhängigkeiten“.
+ */
+export type ImpactDirection = 'dependents' | 'dependencies';
+
+/**
+ * `accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too.
+ */
+export type NetworkInclude = 'open' | 'accepted';
+
+/**
+ * A process an impact reaches.
+ */
+export type ImpactEntry = {
+  ref: Ref;
+  name: string;
+  distance: number;
+  certainty: ImpactCertainty;
+  via: {
+    from: Ref;
+    type: NetworkEdgeType;
+    relationIds: Array<RelationId>;
+  };
+};
+
+/**
+ * `holds`: reached over „gilt“; `open`: only with open relations.
+ */
+export type ImpactCertainty = 'holds' | 'open';
+
+/**
+ * A live relation with a gone end where the walk would go on („Endpunkt fehlt“).
+ */
+export type ImpactOpenEnd = {
+  relationId: RelationId;
+  type: RelationType;
+  status: NetworkStatus;
+  atProcess: Ref;
+};
+
+/**
+ * End-to-end paths between two processes (M5 §3.3).
+ */
+export type NetworkPaths = {
+  seq: number;
+  from: {
+    ref: Ref;
+    name: string;
+  };
+  to: {
+    ref: Ref;
+    name: string;
+  };
+  maxHops: number;
+  include: NetworkInclude;
+  paths: Array<NetworkPath>;
+  pathCount: number;
+  complete: boolean;
+  hint: PathHint | null;
+};
+
+/**
+ * A simple path between two processes.
+ */
+export type NetworkPath = {
+  hops: Array<NetworkHop>;
+  needsOpen: boolean;
+};
+
+/**
+ * One hop of a path, along an edge’s arrow.
+ */
+export type NetworkHop = {
+  from: Ref;
+  to: Ref;
+  type: NetworkEdgeType;
+  edgeKey: string;
+  strongestStatus: HopStatus;
+  relationIds: Array<RelationId>;
+  relationCount: number;
+};
+
+/**
+ * The strongest status among a hop’s relations; `modelled` for an in-model flow.
+ */
+export type HopStatus = 'accepted' | 'proposed' | 'held' | 'modelled';
+
+/**
+ * Why no path was found: one over open relations only (with `include=accepted`), one from the target to the start, or one over rejected relations only.
+ */
+export type PathHint = 'exists-with-open' | 'reverse-exists' | 'rejected-only';
+
+/**
  * A page of open questions.
  */
 export type OpenQuestionPage = {
@@ -5484,6 +5731,176 @@ export type ListNoLinksResponses = {
 };
 
 export type ListNoLinksResponse = ListNoLinksResponses[keyof ListNoLinksResponses];
+
+export type GetProcessNetworkData = {
+  body?: never;
+  headers?: {
+    'if-none-match'?: string;
+  };
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query?: {
+    /**
+     * Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.
+     */
+    focus?: Ref;
+  };
+  url: '/api/v1/projects/{project}/network';
+};
+
+export type GetProcessNetworkErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type GetProcessNetworkError = GetProcessNetworkErrors[keyof GetProcessNetworkErrors];
+
+export type GetProcessNetworkResponses = {
+  /**
+   * `ProcessNetwork`, or past a read bound `NetworkReadTooLarge`
+   */
+  200: ProcessNetwork | NetworkReadTooLarge;
+};
+
+export type GetProcessNetworkResponse =
+  GetProcessNetworkResponses[keyof GetProcessNetworkResponses];
+
+export type GetNetworkImpactData = {
+  body?: never;
+  headers?: {
+    'if-none-match'?: string;
+  };
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query: {
+    /**
+     * Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.
+     */
+    process: Ref;
+    /**
+     * „Betroffene“ or „Abhängigkeiten“.
+     */
+    direction?: ImpactDirection;
+    depth?: number;
+    /**
+     * `accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too.
+     */
+    include?: NetworkInclude;
+  };
+  url: '/api/v1/projects/{project}/network/impact';
+};
+
+export type GetNetworkImpactErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type GetNetworkImpactError = GetNetworkImpactErrors[keyof GetNetworkImpactErrors];
+
+export type GetNetworkImpactResponses = {
+  /**
+   * `NetworkImpact`, or past a read bound `NetworkReadTooLarge`
+   */
+  200: NetworkImpact | NetworkReadTooLarge;
+};
+
+export type GetNetworkImpactResponse = GetNetworkImpactResponses[keyof GetNetworkImpactResponses];
+
+export type TraceNetworkPathsData = {
+  body?: never;
+  headers?: {
+    'if-none-match'?: string;
+  };
+  path: {
+    /**
+     * Project id (`prj_…`) or project key.
+     */
+    project: string;
+  };
+  query: {
+    /**
+     * Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.
+     */
+    from: Ref;
+    /**
+     * Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.
+     */
+    to: Ref;
+    maxHops?: number;
+    /**
+     * `accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too.
+     */
+    include?: NetworkInclude;
+  };
+  url: '/api/v1/projects/{project}/network/paths';
+};
+
+export type TraceNetworkPathsErrors = {
+  /**
+   * Problem: `unauthorized`
+   */
+  401: ApiProblem;
+  /**
+   * Problem: `insufficient-scope`
+   */
+  403: ApiProblem;
+  /**
+   * Problem: `not-found`
+   */
+  404: ApiProblem;
+  /**
+   * Problem: `validation-failed`
+   */
+  422: ApiProblem;
+};
+
+export type TraceNetworkPathsError = TraceNetworkPathsErrors[keyof TraceNetworkPathsErrors];
+
+export type TraceNetworkPathsResponses = {
+  /**
+   * `NetworkPaths`, or past a read bound `NetworkReadTooLarge`
+   */
+  200: NetworkPaths | NetworkReadTooLarge;
+};
+
+export type TraceNetworkPathsResponse =
+  TraceNetworkPathsResponses[keyof TraceNetworkPathsResponses];
 
 export type ListOpenQuestionsData = {
   body?: never;
