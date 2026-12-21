@@ -1,0 +1,2517 @@
+{
+  "about": "nordwind-handel of the public demo at event 253, read as the visitor (M5 §11); built by build-nordwind-demo-253.ts, do not edit",
+  "seq": 253,
+  "models": [
+    {
+      "id": "mdl_01M9NARQ0VHY31WXM8JHZZFBQF",
+      "key": "controlling/management-reporting",
+      "name": "Management-Reporting",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "controlling/management-reporting#Process_ManagementReporting",
+          "processId": "Process_ManagementReporting",
+          "name": "Management-Reporting",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ17TJQY627Q05401RQ7",
+      "key": "einkauf/archiv/bestellfreigabe-2019",
+      "name": "Bestellfreigabe",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+          "processId": "Process_Bestellfreigabe",
+          "name": "Bestellfreigabe",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ1CVE7ZK71H86H5SWVB",
+      "key": "einkauf/bestellanforderung",
+      "name": "Nordwind Handel – Einkauf",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "einkauf/bestellanforderung#Process_Bestellanforderung",
+          "processId": "Process_Bestellanforderung",
+          "name": "Bestellanforderung",
+          "participantName": "Nordwind Handel – Einkauf",
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ1MP6W99F9XT5R08XT2",
+      "key": "einkauf/bestellfreigabe",
+      "name": "Nordwind Handel – Bestellfreigabe",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "einkauf/bestellfreigabe#Process_Bestellfreigabe",
+          "processId": "Process_Bestellfreigabe",
+          "name": "Bestellfreigabe",
+          "participantName": "Nordwind Handel – Bestellfreigabe",
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ1VZBKQ9F18BXPMCK44",
+      "key": "einkauf/lieferantenanlage",
+      "name": "Lieferantenanlage",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "einkauf/lieferantenanlage#Process_Lieferantenanlage",
+          "processId": "Process_Lieferantenanlage",
+          "name": "Lieferantenanlage",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ21QSCAM5XVS1FDA69W",
+      "key": "finanzen/briefversand",
+      "name": "Briefversand über Druckdienstleister",
+      "stage": "incorporated",
+      "processes": [
+        {
+          "ref": "finanzen/briefversand#Process_Briefversand",
+          "processId": "Process_Briefversand",
+          "name": "Briefversand über Druckdienstleister",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ278DN4S1STG1D00JEV",
+      "key": "finanzen/e-rechnung-versand",
+      "name": "E-Rechnung versenden",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+          "processId": "Process_ERechnungVersand",
+          "name": "E-Rechnung versenden",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ2C2SGME355NT3TFQVZ",
+      "key": "finanzen/forderungsmanagement",
+      "name": "Forderungsmanagement",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/forderungsmanagement#Process_Forderungsmanagement",
+          "processId": "Process_Forderungsmanagement",
+          "name": "Forderungsmanagement",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ2KFNQPM59594ZWDERR",
+      "key": "finanzen/gutschrift",
+      "name": "Gutschrift erstellen",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/gutschrift#Process_Gutschrift",
+          "processId": "Process_Gutschrift",
+          "name": "Gutschrift erstellen",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ2SWR8ATJS8RZCKJJMY",
+      "key": "finanzen/kreditpruefung",
+      "name": "Auskunftei-Schnittstelle",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+          "processId": "Process_AuskunfteiAdapter",
+          "name": "Auskunftei-Schnittstelle",
+          "participantName": "Auskunftei-Schnittstelle",
+          "isExecutable": true
+        },
+        {
+          "ref": "finanzen/kreditpruefung#Process_Kreditpruefung",
+          "processId": "Process_Kreditpruefung",
+          "name": "Kreditprüfung",
+          "participantName": "Nordwind Handel – Kreditmanagement",
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ31GS5AV96GV28M6Z2Y",
+      "key": "finanzen/lieferantenrechnung",
+      "name": "Nordwind Handel – Kreditorenbuchhaltung",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+          "processId": "Process_Lieferantenrechnung",
+          "name": "Lieferantenrechnung prüfen",
+          "participantName": "Nordwind Handel – Kreditorenbuchhaltung",
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ384YA2VBRBHBH6EHR3",
+      "key": "finanzen/mahnwesen",
+      "name": "Mahnwesen",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/mahnwesen#Process_Mahnwesen",
+          "processId": "Process_Mahnwesen",
+          "name": "Mahnwesen",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ3E3ZJMD99HGYD74JEA",
+      "key": "finanzen/monatsabschluss",
+      "name": "Monatsabschluss",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/monatsabschluss#Process_Monatsabschluss",
+          "processId": "Process_Monatsabschluss",
+          "name": "Monatsabschluss",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ3MX4DZZF6VZP8H9DEA",
+      "key": "finanzen/rechnungsstellung",
+      "name": "Rechnungsstellung",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/rechnungsstellung#Process_Rechnungsstellung",
+          "processId": "Process_Rechnungsstellung",
+          "name": "Rechnungsstellung",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ3V5Q9SVF630D183285",
+      "key": "finanzen/zahlungseingang",
+      "name": "Zahlungseingang",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/zahlungseingang#Process_Zahlungseingang",
+          "processId": "Process_Zahlungseingang",
+          "name": "Zahlungseingang",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ40613QNSQYHJJKGP4M",
+      "key": "finanzen/zahlungslauf",
+      "name": "Zahlungslauf Kreditoren",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "finanzen/zahlungslauf#Process_Zahlungslauf",
+          "processId": "Process_Zahlungslauf",
+          "name": "Zahlungslauf Kreditoren",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ46T7DEBEZHZAWR946C",
+      "key": "lager/bestandsueberwachung",
+      "name": "Bestandsüberwachung",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
+          "processId": "Process_Bestandsueberwachung",
+          "name": "Bestandsüberwachung",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ4BB7JVN5888V6XZVR4",
+      "key": "lager/kommissionierung",
+      "name": "Lager Hamburg-Billbrook",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "lager/kommissionierung#Process_Kommissionierung",
+          "processId": "Process_Kommissionierung",
+          "name": "Kommissionierung und Verpackung",
+          "participantName": "Lager Hamburg-Billbrook",
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ4KE96QBG35F9CYAB6H",
+      "key": "lager/wareneingang",
+      "name": "Wareneingang",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "lager/wareneingang#Process_Wareneingang",
+          "processId": "Process_Wareneingang",
+          "name": "Wareneingang",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ4T5D4VH5GGKD9ZPGYD",
+      "key": "logistik/shipping",
+      "name": "Nordwind Logistics – Parcel shipping",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "logistik/shipping#Process_Shipping",
+          "processId": "Process_Shipping",
+          "name": "Parcel shipping",
+          "participantName": "Nordwind Logistics – Parcel shipping",
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ4ZKXMMJ1PEYT3X28MF",
+      "key": "logistik/speditionsversand",
+      "name": "Nordwind Logistik – Speditionsversand",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "logistik/speditionsversand#Process_Speditionsversand",
+          "processId": "Process_Speditionsversand",
+          "name": "Speditionsversand (Paletten)",
+          "participantName": "Nordwind Logistik – Speditionsversand",
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ56TZKNH5TE2ZB8VTHD",
+      "key": "partner/customer-account-lock",
+      "name": "Customer account lock",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "partner/customer-account-lock#Process_CustomerAccountLock",
+          "processId": "Process_CustomerAccountLock",
+          "name": "Customer account lock",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ5BJGGXFSTT0Q5KJPAF",
+      "key": "partner/partner-onboarding",
+      "name": "Dealer onboarding",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "partner/partner-onboarding#Process_PartnerOnboarding",
+          "processId": "Process_PartnerOnboarding",
+          "name": "Dealer onboarding",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ5H0AQBJ86JT5G0GGSB",
+      "key": "qualitaet/produktrueckruf",
+      "name": "Produktrückruf",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "qualitaet/produktrueckruf#Process_Produktrueckruf",
+          "processId": "Process_Produktrueckruf",
+          "name": "Produktrückruf",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ65Z2XVSD4DRDQ4XRYR",
+      "key": "qualitaet/wareneingangspruefung",
+      "name": "Wareneingangsprüfung",
+      "stage": "incorporated",
+      "processes": [
+        {
+          "ref": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
+          "processId": "Process_Wareneingangspruefung",
+          "name": "Wareneingangsprüfung",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ6BQ0H1ZA3J083W1SS8",
+      "key": "service/ersatzlieferung",
+      "name": "Ersatzlieferung",
+      "stage": "incorporated",
+      "processes": [
+        {
+          "ref": "service/ersatzlieferung#Process_Ersatzlieferung",
+          "processId": "Process_Ersatzlieferung",
+          "name": "Ersatzlieferung",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ6GNVVQ7E34KNAYFMGH",
+      "key": "service/kundenbenachrichtigung",
+      "name": "Kundenbenachrichtigung Lieferverzug",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "service/kundenbenachrichtigung#Process_Kundenbenachrichtigung",
+          "processId": "Process_Kundenbenachrichtigung",
+          "name": "Kundenbenachrichtigung Lieferverzug",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ6V8QP11JD7KW3DDHZH",
+      "key": "service/reklamation",
+      "name": "Nordwind Handel – Kundenservice",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "service/reklamation#Process_Reklamation",
+          "processId": "Process_Reklamation",
+          "name": "Reklamationsbearbeitung",
+          "participantName": "Nordwind Handel – Kundenservice",
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ72BK6164ZDBDXXD74V",
+      "key": "service/returns",
+      "name": "Returns",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "service/returns#Process_Returns",
+          "processId": "Process_Returns",
+          "name": "Returns",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ79Z47283B5KCP5FAG2",
+      "key": "vertrieb/marketplace-order-import",
+      "name": "Marketplace order import",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
+          "processId": "Process_MarketplaceOrderImport",
+          "name": "Marketplace order import",
+          "participantName": null,
+          "isExecutable": true
+        }
+      ]
+    },
+    {
+      "id": "mdl_01M9NARQ7ERGRQ1HBXESTPJNSF",
+      "key": "vertrieb/order-handling",
+      "name": "Nordwind Online Shop – Order handling",
+      "stage": "waiting_for_review",
+      "processes": [
+        {
+          "ref": "vertrieb/order-handling#Process_OrderHandling",
+          "processId": "Process_OrderHandling",
+          "name": "Order handling",
+          "participantName": "Nordwind Online Shop – Order handling",
+          "isExecutable": true
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel_01M9NARQ8H0F8MAXRA7XA89H6K",
+      "type": "call",
+      "fromRef": "einkauf/bestellanforderung#Call_Bestellfreigabe",
+      "toRef": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 0.5
+    },
+    {
+      "id": "rel_01M9NARQ8H33F5S73HZV0V68KV",
+      "type": "call",
+      "fromRef": "einkauf/bestellanforderung#Call_Bestellfreigabe",
+      "toRef": "einkauf/bestellfreigabe#Process_Bestellfreigabe",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 0.5
+    },
+    {
+      "id": "rel_01M9NARQ8H608V4D29KZJBXQ0D",
+      "type": "call",
+      "fromRef": "finanzen/forderungsmanagement#Call_Mahnwesen",
+      "toRef": "finanzen/mahnwesen#Process_Mahnwesen",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8H6BVN9MFYJFRD5NPE",
+      "type": "call",
+      "fromRef": "finanzen/gutschrift#Call_GutschriftVersenden",
+      "toRef": "finanzen/briefversand#Process_Briefversand",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8H6HFT5H8D2XHX6601",
+      "type": "call",
+      "fromRef": "finanzen/mahnwesen#Call_MahnungVersenden",
+      "toRef": "finanzen/briefversand#Process_Briefversand",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8H70FVVRECF5YP8N4V",
+      "type": "call",
+      "fromRef": "lager/wareneingang#Call_Wareneingangspruefung",
+      "toRef": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8HMTVG19MT9ETM1YBM",
+      "type": "call",
+      "fromRef": "service/ersatzlieferung#Call_ErsatzwareKommissionieren",
+      "toRef": "lager/kommissionierung#Process_Kommissionierung",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8HTR1RSWAGBQ2B40T1",
+      "type": "call",
+      "fromRef": "service/ersatzlieferung#Call_ErsatzwareVersenden",
+      "toRef": "logistik/shipping#Process_Shipping",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8HV0KYC0J0ZPCSHBJZ",
+      "type": "call",
+      "fromRef": "service/reklamation#Call_Ersatzlieferung",
+      "toRef": "service/ersatzlieferung#Process_Ersatzlieferung",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8HWM7M3PZ58Y9SCG9J",
+      "type": "call",
+      "fromRef": "vertrieb/order-handling#Call_PickAndPack",
+      "toRef": "lager/kommissionierung#Process_Kommissionierung",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8HYMGM6XR1T266MPYN",
+      "type": "call",
+      "fromRef": "vertrieb/order-handling#Call_ShipOrder",
+      "toRef": "logistik/shipping#Process_Shipping",
+      "status": "accepted",
+      "endpointState": "ok",
+      "tier": "rule",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J00WMKJFRQ57V2RKP",
+      "type": "message",
+      "fromRef": "einkauf/bestellanforderung#Event_BestellungAusgeloest",
+      "toRef": "lager/wareneingang#Start_BestellungAusgeloest",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J1S6T19X2MN2DXFYG",
+      "type": "message",
+      "fromRef": "finanzen/gutschrift#End_GutschriftErstellt",
+      "toRef": "service/reklamation#Event_GutschriftErstellt",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J36XNFCSB9EMKZJN2",
+      "type": "message",
+      "fromRef": "finanzen/gutschrift#End_GutschriftErstellt",
+      "toRef": "service/returns#Task_AwaitCreditNote",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J490RCEKJMP5SAPAC",
+      "type": "message",
+      "fromRef": "finanzen/kreditpruefung#End_AntwortGesendet",
+      "toRef": "einkauf/bestellanforderung#Event_AntwortErhalten",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J4Z75DJQQ0761N8PS",
+      "type": "message",
+      "fromRef": "finanzen/kreditpruefung#End_KreditpruefungAbgeschlossen",
+      "toRef": "partner/partner-onboarding#Task_AwaitCreditDecision",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J68Q8ZZE18MKCBEBZ",
+      "type": "message",
+      "fromRef": "finanzen/kreditpruefung#End_KreditpruefungAbgeschlossen",
+      "toRef": "vertrieb/order-handling#Task_WaitForCreditDecision",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J6CGN4N2R27NQNM4W",
+      "type": "message",
+      "fromRef": "finanzen/mahnwesen#End_KundeGesperrt",
+      "toRef": "partner/customer-account-lock#Start_CustomerBlocked",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J7NQS0JF3H6YP0SWV",
+      "type": "message",
+      "fromRef": "finanzen/rechnungsstellung#Event_RechnungVersendet",
+      "toRef": "finanzen/forderungsmanagement#Start_RechnungVersendet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8J87ABNRK7J0SMBK1Y",
+      "type": "message",
+      "fromRef": "finanzen/zahlungseingang#Task_ZuordnungMelden",
+      "toRef": "finanzen/forderungsmanagement#Event_ZahlungZugeordnet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JATFDT5SC6BMBMMKC",
+      "type": "message",
+      "fromRef": "finanzen/zahlungseingang#Task_ZuordnungMelden",
+      "toRef": "finanzen/mahnwesen#Event_ZahlungZugeordnet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JBE5YNW0NRCZBPQQF",
+      "type": "message",
+      "fromRef": "finanzen/zahlungseingang#Task_ZuordnungMelden",
+      "toRef": "vertrieb/order-handling#Event_PaymentAllocated",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JBPA1PAS4566XAMN9",
+      "type": "message",
+      "fromRef": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+      "toRef": "finanzen/lieferantenrechnung#Event_ZahlungAngeordnet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JCJ98DVP0NN1KCPK7",
+      "type": "message",
+      "fromRef": "lager/bestandsueberwachung#Event_MindestbestandUnterschritten",
+      "toRef": "einkauf/bestellanforderung#Start_MindestbestandUnterschritten",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JGF6K6TVAXX0RQD2R",
+      "type": "message",
+      "fromRef": "lager/kommissionierung#Event_WareVersandbereit",
+      "toRef": "logistik/speditionsversand#Start_WareVersandbereit",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JJ2XKHY4AYRJKEQS3",
+      "type": "message",
+      "fromRef": "lager/wareneingang#Event_WareneingangGeprueft",
+      "toRef": "finanzen/lieferantenrechnung#Event_WareneingangGeprueft",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JJPA1G2B56V2TER4Z",
+      "type": "message",
+      "fromRef": "logistik/shipping#Event_DeliveryDelayed",
+      "toRef": "service/kundenbenachrichtigung#Start_LieferungVerspaetet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JK7898VEVJM63DJQX",
+      "type": "message",
+      "fromRef": "logistik/shipping#Event_ShipmentDispatched",
+      "toRef": "finanzen/rechnungsstellung#Start_LieferungVersendet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JKJASQFC5GJT14NHE",
+      "type": "message",
+      "fromRef": "logistik/speditionsversand#Event_LieferungVersendet",
+      "toRef": "finanzen/rechnungsstellung#Start_LieferungVersendet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JMG2X20GJRRBE4TGH",
+      "type": "message",
+      "fromRef": "partner/partner-onboarding#Task_RequestCreditCheck",
+      "toRef": "finanzen/kreditpruefung#Start_KreditpruefungAngefordert",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JMY6N0GRVQXEBT75E",
+      "type": "message",
+      "fromRef": "service/reklamation#Task_AntwortSenden",
+      "toRef": "einkauf/bestellanforderung#Event_AntwortErhalten",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JNK8EAY9G9FPHYA2J",
+      "type": "message",
+      "fromRef": "service/reklamation#Task_AntwortSenden",
+      "toRef": "finanzen/kreditpruefung#Event_AntwortErhalten",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JNZ9TQ90DJ3AG948H",
+      "type": "message",
+      "fromRef": "service/reklamation#Task_GutschriftAnfordern",
+      "toRef": "finanzen/gutschrift#Start_GutschriftAngefordert",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JPH9SY0WKEF6GZ4Q3",
+      "type": "message",
+      "fromRef": "service/reklamation#Task_RuecksendungVeranlassen",
+      "toRef": "service/returns#Start_ReturnRequested",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JQQZ6DVFGCBD72P1F",
+      "type": "message",
+      "fromRef": "vertrieb/marketplace-order-import#Event_ForwardOrder",
+      "toRef": "vertrieb/order-handling#Start_OrderReceived",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JV48WHKG28H3397KR",
+      "type": "message",
+      "fromRef": "vertrieb/order-handling#Task_RequestCreditCheck",
+      "toRef": "finanzen/kreditpruefung#Start_KreditpruefungAngefordert",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JV5P3DVWX4MSJ6NGB",
+      "type": "signal",
+      "fromRef": "finanzen/monatsabschluss#Event_BuchungsperiodeGesperrt",
+      "toRef": "finanzen/gutschrift#Start_BuchungsperiodeGesperrt",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JVFVYX423BJH1D4J6",
+      "type": "signal",
+      "fromRef": "finanzen/monatsabschluss#Event_BuchungsperiodeGesperrt",
+      "toRef": "finanzen/lieferantenrechnung#Start_BuchungsperiodeGesperrt",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JVH7EY5KQRTRNMZ0C",
+      "type": "signal",
+      "fromRef": "finanzen/monatsabschluss#Event_BuchungsperiodeGesperrt",
+      "toRef": "finanzen/rechnungsstellung#Start_BuchungsperiodeGesperrt",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JW0A0EQM6WB0RRR7R",
+      "type": "signal",
+      "fromRef": "qualitaet/produktrueckruf#Event_ProduktrueckrufAusgeloest",
+      "toRef": "lager/kommissionierung#Start_ProduktrueckrufAusgeloest",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JW2P7YE52XR5CTPZT",
+      "type": "signal",
+      "fromRef": "qualitaet/produktrueckruf#Event_ProduktrueckrufAusgeloest",
+      "toRef": "service/returns#Start_ProductRecall",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARQ8JX2JXSBP0EMMPD4P6",
+      "type": "signal",
+      "fromRef": "qualitaet/produktrueckruf#Event_ProduktrueckrufAusgeloest",
+      "toRef": "vertrieb/order-handling#Start_ProductRecall",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "key",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARSG5Z3DNEPXX98VHN99D",
+      "type": "trigger",
+      "fromRef": "finanzen/monatsabschluss#End_MonatsabschlussErstellt",
+      "toRef": "controlling/management-reporting#Start_MonatsabschlussErstellt",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NARSQJB6SGAVKMJZ5TQBNW",
+      "type": "trigger",
+      "fromRef": "einkauf/bestellanforderung#End_NeuerLieferantBenoetigt",
+      "toRef": "einkauf/lieferantenanlage#Start_NeuerLieferantBenoetigt",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 1
+    },
+    {
+      "id": "rel_01M9NART2N8H46SQ328AWPYPS6",
+      "type": "call",
+      "fromRef": "finanzen/rechnungsstellung#Call_RechnungAusgeben",
+      "toRef": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.51
+    },
+    {
+      "id": "rel_01M9NART5JK2QP2Y4YDJDBBBN0",
+      "type": "message",
+      "fromRef": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+      "toRef": "finanzen/forderungsmanagement#Event_ZahlungZugeordnet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.56
+    },
+    {
+      "id": "rel_01M9NART8TY23GR1SCCCY0QFCR",
+      "type": "message",
+      "fromRef": "service/returns#Task_RequestCreditNote",
+      "toRef": "finanzen/gutschrift#Start_GutschriftAngefordert",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.65
+    },
+    {
+      "id": "rel_01M9NARTF1YXF3HVQV1MYGYNFW",
+      "type": "message",
+      "fromRef": "finanzen/lieferantenrechnung#Event_VorgezogeneZahlungAngefordert",
+      "toRef": "finanzen/zahlungslauf#Start_EilzahlungAngefordert",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.66
+    },
+    {
+      "id": "rel_01M9NARTF4Q4G1G4VPR1KG28WP",
+      "type": "message",
+      "fromRef": "finanzen/zahlungseingang#Task_ZuordnungMelden",
+      "toRef": "finanzen/lieferantenrechnung#Event_ZahlungAngeordnet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.56
+    },
+    {
+      "id": "rel_01M9NARTJJJMFC5RX2GGZHQXZ9",
+      "type": "message",
+      "fromRef": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+      "toRef": "finanzen/mahnwesen#Event_ZahlungZugeordnet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.56
+    },
+    {
+      "id": "rel_01M9NARTR1WGKJVH5W9W503Z02",
+      "type": "message",
+      "fromRef": "finanzen/rechnungsstellung#Event_RechnungVersendet",
+      "toRef": "vertrieb/order-handling#Start_InvoiceSent",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.73
+    },
+    {
+      "id": "rel_01M9NARTR4Y32FE756BE7418A4",
+      "type": "message",
+      "fromRef": "logistik/shipping#Event_DeliveryDelayed",
+      "toRef": "finanzen/rechnungsstellung#Start_LieferungVersendet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.52
+    },
+    {
+      "id": "rel_01M9NARTVPBQX1K29TMKAZAFQS",
+      "type": "message",
+      "fromRef": "finanzen/zahlungseingang#Task_KundensperreAufheben",
+      "toRef": "partner/customer-account-lock#Start_CustomerBlocked",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.52
+    },
+    {
+      "id": "rel_01M9NARTYGTX5F5Y49Z4BGSHXY",
+      "type": "message",
+      "fromRef": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+      "toRef": "vertrieb/order-handling#Event_PaymentAllocated",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.56
+    },
+    {
+      "id": "rel_01M9NARV99XNQPPX95BQ5D4FAF",
+      "type": "message",
+      "fromRef": "logistik/shipping#Event_ShipmentDispatched",
+      "toRef": "service/kundenbenachrichtigung#Start_LieferungVerspaetet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.52
+    },
+    {
+      "id": "rel_01M9NARVC2PN9GZVVT39B7MAGM",
+      "type": "message",
+      "fromRef": "logistik/speditionsversand#Event_LieferungVersendet",
+      "toRef": "service/kundenbenachrichtigung#Start_LieferungVerspaetet",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.52
+    },
+    {
+      "id": "rel_01M9NARW51SMYKMVY6CWFWGF36",
+      "type": "message",
+      "fromRef": "vertrieb/marketplace-order-import#End_OrderRejected",
+      "toRef": "vertrieb/order-handling#Start_OrderReceived",
+      "status": "proposed",
+      "endpointState": "ok",
+      "tier": "lexical",
+      "confidence": 0.51
+    }
+  ],
+  "topology": {
+    "facts": [
+      {
+        "modelKey": "controlling/management-reporting",
+        "elementId": "Start_MonatsabschlussErstellt",
+        "processId": "Process_ManagementReporting",
+        "kind": "evt_start",
+        "label": "Monatsabschluss erstellt",
+        "isStart": true,
+        "key": null
+      },
+      {
+        "modelKey": "einkauf/archiv/bestellfreigabe-2019",
+        "elementId": "Process_Bestellfreigabe",
+        "processId": "Process_Bestellfreigabe",
+        "kind": "process",
+        "label": "Bestellfreigabe",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "einkauf/bestellanforderung",
+        "elementId": "Call_Bestellfreigabe",
+        "processId": "Process_Bestellanforderung",
+        "kind": "call",
+        "label": "Bestellung freigeben lassen",
+        "isStart": false,
+        "key": "Process_Bestellfreigabe"
+      },
+      {
+        "modelKey": "einkauf/bestellanforderung",
+        "elementId": "End_NeuerLieferantBenoetigt",
+        "processId": "Process_Bestellanforderung",
+        "kind": "evt_end",
+        "label": "Neuer Lieferant benötigt",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "einkauf/bestellanforderung",
+        "elementId": "Event_AntwortErhalten",
+        "processId": "Process_Bestellanforderung",
+        "kind": "msg_catch",
+        "label": "Antwort erhalten",
+        "isStart": false,
+        "key": "Antwort"
+      },
+      {
+        "modelKey": "einkauf/bestellanforderung",
+        "elementId": "Event_BestellungAusgeloest",
+        "processId": "Process_Bestellanforderung",
+        "kind": "msg_throw",
+        "label": "Bestellung ausgelöst",
+        "isStart": false,
+        "key": "BestellungAusgeloest"
+      },
+      {
+        "modelKey": "einkauf/bestellanforderung",
+        "elementId": "Start_MindestbestandUnterschritten",
+        "processId": "Process_Bestellanforderung",
+        "kind": "msg_catch",
+        "label": "Mindestbestand unterschritten",
+        "isStart": true,
+        "key": "MindestbestandUnterschritten"
+      },
+      {
+        "modelKey": "einkauf/bestellanforderung",
+        "elementId": "Task_BestellungUebermitteln",
+        "processId": "Process_Bestellanforderung",
+        "kind": "msg_throw",
+        "label": "Bestellung an Lieferanten übermitteln",
+        "isStart": false,
+        "key": "Bestellung"
+      },
+      {
+        "modelKey": "einkauf/bestellfreigabe",
+        "elementId": "Process_Bestellfreigabe",
+        "processId": "Process_Bestellfreigabe",
+        "kind": "process",
+        "label": "Bestellfreigabe",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "einkauf/lieferantenanlage",
+        "elementId": "Start_NeuerLieferantBenoetigt",
+        "processId": "Process_Lieferantenanlage",
+        "kind": "evt_start",
+        "label": "Neuer Lieferant benoetigt",
+        "isStart": true,
+        "key": null
+      },
+      {
+        "modelKey": "finanzen/briefversand",
+        "elementId": "Process_Briefversand",
+        "processId": "Process_Briefversand",
+        "kind": "process",
+        "label": "Briefversand über Druckdienstleister",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "finanzen/e-rechnung-versand",
+        "elementId": "Process_ERechnungVersand",
+        "processId": "Process_ERechnungVersand",
+        "kind": "process",
+        "label": "E-Rechnung versenden",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "finanzen/forderungsmanagement",
+        "elementId": "Call_Inkasso",
+        "processId": "Process_Forderungsmanagement",
+        "kind": "call",
+        "label": "Forderung an Inkasso übergeben",
+        "isStart": false,
+        "key": "Process_Inkasso"
+      },
+      {
+        "modelKey": "finanzen/forderungsmanagement",
+        "elementId": "Call_Mahnwesen",
+        "processId": "Process_Forderungsmanagement",
+        "kind": "call",
+        "label": "Mahnverfahren durchführen",
+        "isStart": false,
+        "key": "Process_Mahnwesen"
+      },
+      {
+        "modelKey": "finanzen/forderungsmanagement",
+        "elementId": "Event_ZahlungZugeordnet",
+        "processId": "Process_Forderungsmanagement",
+        "kind": "msg_catch",
+        "label": "Zahlung zugeordnet",
+        "isStart": false,
+        "key": "ZahlungZugeordnet"
+      },
+      {
+        "modelKey": "finanzen/forderungsmanagement",
+        "elementId": "Start_RechnungVersendet",
+        "processId": "Process_Forderungsmanagement",
+        "kind": "msg_catch",
+        "label": "Rechnung versendet",
+        "isStart": true,
+        "key": "RechnungVersendet"
+      },
+      {
+        "modelKey": "finanzen/forderungsmanagement",
+        "elementId": "Start_RuecklastschriftEingegangen",
+        "processId": "Process_Forderungsmanagement",
+        "kind": "msg_catch",
+        "label": "Rücklastschrift eingegangen",
+        "isStart": true,
+        "key": "RuecklastschriftEingegangen"
+      },
+      {
+        "modelKey": "finanzen/gutschrift",
+        "elementId": "Call_GutschriftVersenden",
+        "processId": "Process_Gutschrift",
+        "kind": "call",
+        "label": "Gutschrift per Post versenden",
+        "isStart": false,
+        "key": "Process_Briefversand"
+      },
+      {
+        "modelKey": "finanzen/gutschrift",
+        "elementId": "End_GutschriftErstellt",
+        "processId": "Process_Gutschrift",
+        "kind": "msg_throw",
+        "label": "Gutschrift erstellt",
+        "isStart": false,
+        "key": "GutschriftErstellt"
+      },
+      {
+        "modelKey": "finanzen/gutschrift",
+        "elementId": "Start_BuchungsperiodeGesperrt",
+        "processId": "Process_Gutschrift",
+        "kind": "sig_catch",
+        "label": "Buchungsperiode gesperrt",
+        "isStart": true,
+        "key": "BuchungsperiodeGesperrt"
+      },
+      {
+        "modelKey": "finanzen/gutschrift",
+        "elementId": "Start_GutschriftAngefordert",
+        "processId": "Process_Gutschrift",
+        "kind": "msg_catch",
+        "label": "Gutschrift angefordert",
+        "isStart": true,
+        "key": "GutschriftAngefordert"
+      },
+      {
+        "modelKey": "finanzen/kreditpruefung",
+        "elementId": "End_AntwortGesendet",
+        "processId": "Process_AuskunfteiAdapter",
+        "kind": "msg_throw",
+        "label": "Antwort gesendet",
+        "isStart": false,
+        "key": "Antwort"
+      },
+      {
+        "modelKey": "finanzen/kreditpruefung",
+        "elementId": "End_KreditpruefungAbgeschlossen",
+        "processId": "Process_Kreditpruefung",
+        "kind": "msg_throw",
+        "label": "Kreditprüfung abgeschlossen",
+        "isStart": false,
+        "key": "KreditpruefungAbgeschlossen"
+      },
+      {
+        "modelKey": "finanzen/kreditpruefung",
+        "elementId": "Event_AntwortErhalten",
+        "processId": "Process_Kreditpruefung",
+        "kind": "msg_catch",
+        "label": "Antwort erhalten",
+        "isStart": false,
+        "key": "Antwort"
+      },
+      {
+        "modelKey": "finanzen/kreditpruefung",
+        "elementId": "Start_AuskunftsanfrageEingegangen",
+        "processId": "Process_AuskunfteiAdapter",
+        "kind": "msg_catch",
+        "label": "Auskunftsanfrage eingegangen",
+        "isStart": true,
+        "key": "Auskunftsanfrage"
+      },
+      {
+        "modelKey": "finanzen/kreditpruefung",
+        "elementId": "Start_KreditpruefungAngefordert",
+        "processId": "Process_Kreditpruefung",
+        "kind": "msg_catch",
+        "label": "Kreditprüfung angefordert",
+        "isStart": true,
+        "key": "KreditpruefungAngefordert"
+      },
+      {
+        "modelKey": "finanzen/kreditpruefung",
+        "elementId": "Task_AuskunftAnfordern",
+        "processId": "Process_Kreditpruefung",
+        "kind": "msg_throw",
+        "label": "Auskunft anfordern",
+        "isStart": false,
+        "key": "Auskunftsanfrage"
+      },
+      {
+        "modelKey": "finanzen/lieferantenrechnung",
+        "elementId": "Event_VorgezogeneZahlungAngefordert",
+        "processId": "Process_Lieferantenrechnung",
+        "kind": "msg_throw",
+        "label": "Vorgezogene Zahlung angefordert",
+        "isStart": false,
+        "key": "VorgezogeneZahlungAngefordert"
+      },
+      {
+        "modelKey": "finanzen/lieferantenrechnung",
+        "elementId": "Event_WareneingangGeprueft",
+        "processId": "Process_Lieferantenrechnung",
+        "kind": "msg_catch",
+        "label": "Wareneingang geprüft",
+        "isStart": false,
+        "key": "WareneingangGeprueft"
+      },
+      {
+        "modelKey": "finanzen/lieferantenrechnung",
+        "elementId": "Event_ZahlungAngeordnet",
+        "processId": "Process_Lieferantenrechnung",
+        "kind": "msg_catch",
+        "label": "Zahlung angeordnet",
+        "isStart": false,
+        "key": "ZahlungAngeordnet"
+      },
+      {
+        "modelKey": "finanzen/lieferantenrechnung",
+        "elementId": "Start_BuchungsperiodeGesperrt",
+        "processId": "Process_Lieferantenrechnung",
+        "kind": "sig_catch",
+        "label": "Buchungsperiode gesperrt",
+        "isStart": true,
+        "key": "BuchungsperiodeGesperrt"
+      },
+      {
+        "modelKey": "finanzen/lieferantenrechnung",
+        "elementId": "Start_LieferantenrechnungEingegangen",
+        "processId": "Process_Lieferantenrechnung",
+        "kind": "msg_catch",
+        "label": "Lieferantenrechnung eingegangen",
+        "isStart": true,
+        "key": "LieferantenrechnungEingegangen"
+      },
+      {
+        "modelKey": "finanzen/lieferantenrechnung",
+        "elementId": "Task_RueckfrageSenden",
+        "processId": "Process_Lieferantenrechnung",
+        "kind": "msg_throw",
+        "label": "Rückfrage an Lieferanten senden",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "finanzen/mahnwesen",
+        "elementId": "Call_MahnungVersenden",
+        "processId": "Process_Mahnwesen",
+        "kind": "call",
+        "label": "Mahnung per Post versenden",
+        "isStart": false,
+        "key": "Process_Briefversand"
+      },
+      {
+        "modelKey": "finanzen/mahnwesen",
+        "elementId": "End_KundeGesperrt",
+        "processId": "Process_Mahnwesen",
+        "kind": "msg_throw",
+        "label": "Kunde gesperrt",
+        "isStart": false,
+        "key": "KundeGesperrt"
+      },
+      {
+        "modelKey": "finanzen/mahnwesen",
+        "elementId": "Event_ZahlungZugeordnet",
+        "processId": "Process_Mahnwesen",
+        "kind": "msg_catch",
+        "label": "Zahlung zugeordnet",
+        "isStart": false,
+        "key": "ZahlungZugeordnet"
+      },
+      {
+        "modelKey": "finanzen/mahnwesen",
+        "elementId": "Process_Mahnwesen",
+        "processId": "Process_Mahnwesen",
+        "kind": "process",
+        "label": "Mahnwesen",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "finanzen/monatsabschluss",
+        "elementId": "End_MonatsabschlussErstellt",
+        "processId": "Process_Monatsabschluss",
+        "kind": "evt_end",
+        "label": "Monatsabschluss erstellt",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "finanzen/monatsabschluss",
+        "elementId": "Event_BuchungsperiodeGesperrt",
+        "processId": "Process_Monatsabschluss",
+        "kind": "sig_throw",
+        "label": "Buchungsperiode gesperrt",
+        "isStart": false,
+        "key": "BuchungsperiodeGesperrt"
+      },
+      {
+        "modelKey": "finanzen/rechnungsstellung",
+        "elementId": "Call_RechnungAusgeben",
+        "processId": "Process_Rechnungsstellung",
+        "kind": "call",
+        "label": "Rechnung über Ausgabekanal versenden",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "finanzen/rechnungsstellung",
+        "elementId": "Event_RechnungVersendet",
+        "processId": "Process_Rechnungsstellung",
+        "kind": "msg_throw",
+        "label": "Rechnung versendet",
+        "isStart": false,
+        "key": "RechnungVersendet"
+      },
+      {
+        "modelKey": "finanzen/rechnungsstellung",
+        "elementId": "Start_BuchungsperiodeGesperrt",
+        "processId": "Process_Rechnungsstellung",
+        "kind": "sig_catch",
+        "label": "Buchungsperiode gesperrt",
+        "isStart": true,
+        "key": "BuchungsperiodeGesperrt"
+      },
+      {
+        "modelKey": "finanzen/rechnungsstellung",
+        "elementId": "Start_LieferungVersendet",
+        "processId": "Process_Rechnungsstellung",
+        "kind": "msg_catch",
+        "label": "Lieferung versendet",
+        "isStart": true,
+        "key": "LieferungVersendet"
+      },
+      {
+        "modelKey": "finanzen/zahlungseingang",
+        "elementId": "Task_KundensperreAufheben",
+        "processId": "Process_Zahlungseingang",
+        "kind": "msg_throw",
+        "label": "Kundensperre aufheben",
+        "isStart": false,
+        "key": "KundeEntsperrt"
+      },
+      {
+        "modelKey": "finanzen/zahlungseingang",
+        "elementId": "Task_ZuordnungMelden",
+        "processId": "Process_Zahlungseingang",
+        "kind": "msg_throw",
+        "label": "Zahlungszuordnung melden",
+        "isStart": false,
+        "key": "ZahlungZugeordnet"
+      },
+      {
+        "modelKey": "finanzen/zahlungslauf",
+        "elementId": "Event_ZahlungAngeordnet",
+        "processId": "Process_Zahlungslauf",
+        "kind": "msg_throw",
+        "label": "Zahlung angeordnet",
+        "isStart": false,
+        "key": "ZahlungAngeordnet"
+      },
+      {
+        "modelKey": "finanzen/zahlungslauf",
+        "elementId": "Start_EilzahlungAngefordert",
+        "processId": "Process_Zahlungslauf",
+        "kind": "msg_catch",
+        "label": "Eilzahlung angefordert",
+        "isStart": true,
+        "key": "EilzahlungAngefordert"
+      },
+      {
+        "modelKey": "finanzen/zahlungslauf",
+        "elementId": "Task_ZahlungsdateiUebermitteln",
+        "processId": "Process_Zahlungslauf",
+        "kind": "msg_throw",
+        "label": "Zahlungsdatei an Bank übermitteln",
+        "isStart": false,
+        "key": "ZahlungsdateiBank"
+      },
+      {
+        "modelKey": "lager/bestandsueberwachung",
+        "elementId": "Event_MindestbestandUnterschritten",
+        "processId": "Process_Bestandsueberwachung",
+        "kind": "msg_throw",
+        "label": "Mindestbestand unterschritten",
+        "isStart": false,
+        "key": "MindestbestandUnterschritten"
+      },
+      {
+        "modelKey": "lager/kommissionierung",
+        "elementId": "Event_WareVersandbereit",
+        "processId": "Process_Kommissionierung",
+        "kind": "msg_throw",
+        "label": "Ware versandbereit",
+        "isStart": false,
+        "key": "WareVersandbereit"
+      },
+      {
+        "modelKey": "lager/kommissionierung",
+        "elementId": "Process_Kommissionierung",
+        "processId": "Process_Kommissionierung",
+        "kind": "process",
+        "label": "Kommissionierung und Verpackung",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "lager/kommissionierung",
+        "elementId": "Start_ProduktrueckrufAusgeloest",
+        "processId": "Process_Kommissionierung",
+        "kind": "sig_catch",
+        "label": "Produktrückruf ausgelöst",
+        "isStart": true,
+        "key": "Produktrueckruf"
+      },
+      {
+        "modelKey": "lager/wareneingang",
+        "elementId": "Call_Wareneingangspruefung",
+        "processId": "Process_Wareneingang",
+        "kind": "call",
+        "label": "Wareneingangsprüfung durchführen",
+        "isStart": false,
+        "key": "Process_Wareneingangspruefung"
+      },
+      {
+        "modelKey": "lager/wareneingang",
+        "elementId": "Event_WareneingangGeprueft",
+        "processId": "Process_Wareneingang",
+        "kind": "msg_throw",
+        "label": "Wareneingang geprüft",
+        "isStart": false,
+        "key": "WareneingangGeprüft"
+      },
+      {
+        "modelKey": "lager/wareneingang",
+        "elementId": "Start_BestellungAusgeloest",
+        "processId": "Process_Wareneingang",
+        "kind": "msg_catch",
+        "label": "Bestellung ausgelöst",
+        "isStart": true,
+        "key": "BestellungAusgeloest"
+      },
+      {
+        "modelKey": "logistik/shipping",
+        "elementId": "Event_DeliveryDelayed",
+        "processId": "Process_Shipping",
+        "kind": "msg_throw",
+        "label": "Delivery delayed",
+        "isStart": false,
+        "key": "LieferungVerspaetet"
+      },
+      {
+        "modelKey": "logistik/shipping",
+        "elementId": "Event_ShipmentDispatched",
+        "processId": "Process_Shipping",
+        "kind": "msg_throw",
+        "label": "Shipment dispatched",
+        "isStart": false,
+        "key": "LieferungVersendet"
+      },
+      {
+        "modelKey": "logistik/shipping",
+        "elementId": "Process_Shipping",
+        "processId": "Process_Shipping",
+        "kind": "process",
+        "label": "Parcel shipping",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "logistik/shipping",
+        "elementId": "Task_AwaitPickupScan",
+        "processId": "Process_Shipping",
+        "kind": "msg_catch",
+        "label": "Await pickup scan",
+        "isStart": false,
+        "key": "PickupScanned"
+      },
+      {
+        "modelKey": "logistik/shipping",
+        "elementId": "Task_AwaitProofOfDelivery",
+        "processId": "Process_Shipping",
+        "kind": "msg_catch",
+        "label": "Await proof of delivery",
+        "isStart": false,
+        "key": "ProofOfDelivery"
+      },
+      {
+        "modelKey": "logistik/shipping",
+        "elementId": "Task_TransmitShippingOrder",
+        "processId": "Process_Shipping",
+        "kind": "msg_throw",
+        "label": "Transmit shipping order to carrier",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "logistik/speditionsversand",
+        "elementId": "Event_LieferungVersendet",
+        "processId": "Process_Speditionsversand",
+        "kind": "msg_throw",
+        "label": "Lieferung versendet",
+        "isStart": false,
+        "key": "LieferungVersendet"
+      },
+      {
+        "modelKey": "logistik/speditionsversand",
+        "elementId": "Start_WareVersandbereit",
+        "processId": "Process_Speditionsversand",
+        "kind": "msg_catch",
+        "label": "Ware versandbereit",
+        "isStart": true,
+        "key": "WareVersandbereit"
+      },
+      {
+        "modelKey": "logistik/speditionsversand",
+        "elementId": "Task_AuftragAnSpeditionSenden",
+        "processId": "Process_Speditionsversand",
+        "kind": "msg_throw",
+        "label": "Auftrag an Spedition senden",
+        "isStart": false,
+        "key": "Speditionsauftrag"
+      },
+      {
+        "modelKey": "partner/customer-account-lock",
+        "elementId": "Start_CustomerBlocked",
+        "processId": "Process_CustomerAccountLock",
+        "kind": "msg_catch",
+        "label": "Customer blocked",
+        "isStart": true,
+        "key": "KundeGesperrt"
+      },
+      {
+        "modelKey": "partner/partner-onboarding",
+        "elementId": "Task_AwaitCreditDecision",
+        "processId": "Process_PartnerOnboarding",
+        "kind": "msg_catch",
+        "label": "Await credit decision",
+        "isStart": false,
+        "key": "KreditpruefungAbgeschlossen"
+      },
+      {
+        "modelKey": "partner/partner-onboarding",
+        "elementId": "Task_RequestCreditCheck",
+        "processId": "Process_PartnerOnboarding",
+        "kind": "msg_throw",
+        "label": "Request credit check",
+        "isStart": false,
+        "key": "KreditprüfungAngefordert"
+      },
+      {
+        "modelKey": "qualitaet/produktrueckruf",
+        "elementId": "Event_ProduktrueckrufAusgeloest",
+        "processId": "Process_Produktrueckruf",
+        "kind": "sig_throw",
+        "label": "Produktrückruf ausgelöst",
+        "isStart": false,
+        "key": "Produktrueckruf"
+      },
+      {
+        "modelKey": "qualitaet/wareneingangspruefung",
+        "elementId": "Process_Wareneingangspruefung",
+        "processId": "Process_Wareneingangspruefung",
+        "kind": "process",
+        "label": "Wareneingangsprüfung",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "service/ersatzlieferung",
+        "elementId": "Call_ErsatzwareKommissionieren",
+        "processId": "Process_Ersatzlieferung",
+        "kind": "call",
+        "label": "Ersatzware kommissionieren",
+        "isStart": false,
+        "key": "Process_Kommissionierung"
+      },
+      {
+        "modelKey": "service/ersatzlieferung",
+        "elementId": "Call_ErsatzwareVersenden",
+        "processId": "Process_Ersatzlieferung",
+        "kind": "call",
+        "label": "Ersatzware versenden",
+        "isStart": false,
+        "key": "Process_Shipping"
+      },
+      {
+        "modelKey": "service/ersatzlieferung",
+        "elementId": "Process_Ersatzlieferung",
+        "processId": "Process_Ersatzlieferung",
+        "kind": "process",
+        "label": "Ersatzlieferung",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "service/kundenbenachrichtigung",
+        "elementId": "Start_LieferungVerspaetet",
+        "processId": "Process_Kundenbenachrichtigung",
+        "kind": "msg_catch",
+        "label": "Lieferung verspätet",
+        "isStart": true,
+        "key": "LieferungVerspaetet"
+      },
+      {
+        "modelKey": "service/reklamation",
+        "elementId": "Call_Ersatzlieferung",
+        "processId": "Process_Reklamation",
+        "kind": "call",
+        "label": "Ersatzlieferung abwickeln",
+        "isStart": false,
+        "key": "Process_Ersatzlieferung"
+      },
+      {
+        "modelKey": "service/reklamation",
+        "elementId": "Event_GutschriftErstellt",
+        "processId": "Process_Reklamation",
+        "kind": "msg_catch",
+        "label": "Gutschrift erstellt",
+        "isStart": false,
+        "key": "GutschriftErstellt"
+      },
+      {
+        "modelKey": "service/reklamation",
+        "elementId": "Start_ReklamationEingegangen",
+        "processId": "Process_Reklamation",
+        "kind": "msg_catch",
+        "label": "Reklamation eingegangen",
+        "isStart": true,
+        "key": "ReklamationEingegangen"
+      },
+      {
+        "modelKey": "service/reklamation",
+        "elementId": "Start_ReklamationZurueckgezogen",
+        "processId": "Process_Reklamation",
+        "kind": "msg_catch",
+        "label": "Reklamation zurückgezogen",
+        "isStart": true,
+        "key": "ReklamationZurueckgezogen"
+      },
+      {
+        "modelKey": "service/reklamation",
+        "elementId": "Task_AntwortSenden",
+        "processId": "Process_Reklamation",
+        "kind": "msg_throw",
+        "label": "Antwort an Kunden senden",
+        "isStart": false,
+        "key": "Antwort"
+      },
+      {
+        "modelKey": "service/reklamation",
+        "elementId": "Task_GutschriftAnfordern",
+        "processId": "Process_Reklamation",
+        "kind": "msg_throw",
+        "label": "Gutschrift anfordern",
+        "isStart": false,
+        "key": "GutschriftAngefordert"
+      },
+      {
+        "modelKey": "service/reklamation",
+        "elementId": "Task_RuecksendungVeranlassen",
+        "processId": "Process_Reklamation",
+        "kind": "msg_throw",
+        "label": "Rücksendung veranlassen",
+        "isStart": false,
+        "key": "ReturnRequested"
+      },
+      {
+        "modelKey": "service/returns",
+        "elementId": "Call_ShipExchangeItem",
+        "processId": "Process_Returns",
+        "kind": "call",
+        "label": "Ship exchange item",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "service/returns",
+        "elementId": "Start_ProductRecall",
+        "processId": "Process_Returns",
+        "kind": "sig_catch",
+        "label": "Product recall",
+        "isStart": true,
+        "key": "Produktrueckruf"
+      },
+      {
+        "modelKey": "service/returns",
+        "elementId": "Start_ReturnRequested",
+        "processId": "Process_Returns",
+        "kind": "msg_catch",
+        "label": "Return requested",
+        "isStart": true,
+        "key": "ReturnRequested"
+      },
+      {
+        "modelKey": "service/returns",
+        "elementId": "Task_AwaitCreditNote",
+        "processId": "Process_Returns",
+        "kind": "msg_catch",
+        "label": "Await credit note",
+        "isStart": false,
+        "key": "GutschriftErstellt"
+      },
+      {
+        "modelKey": "service/returns",
+        "elementId": "Task_RequestCreditNote",
+        "processId": "Process_Returns",
+        "kind": "msg_throw",
+        "label": "Request credit note",
+        "isStart": false,
+        "key": "CreditNoteRequested"
+      },
+      {
+        "modelKey": "vertrieb/marketplace-order-import",
+        "elementId": "End_OrderRejected",
+        "processId": "Process_MarketplaceOrderImport",
+        "kind": "msg_throw",
+        "label": "Order rejected",
+        "isStart": false,
+        "key": "OrderRejected"
+      },
+      {
+        "modelKey": "vertrieb/marketplace-order-import",
+        "elementId": "Event_ForwardOrder",
+        "processId": "Process_MarketplaceOrderImport",
+        "kind": "msg_throw",
+        "label": "Order forwarded to shop",
+        "isStart": false,
+        "key": "OrderReceived"
+      },
+      {
+        "modelKey": "vertrieb/marketplace-order-import",
+        "elementId": "Start_MarketplaceOrderNotified",
+        "processId": "Process_MarketplaceOrderImport",
+        "kind": "msg_catch",
+        "label": "Marketplace order notified",
+        "isStart": true,
+        "key": "MarketplaceOrderNotified"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Call_FraudCheck",
+        "processId": "Process_OrderHandling",
+        "kind": "call",
+        "label": "Run fraud check",
+        "isStart": false,
+        "key": "Process_FraudCheck"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Call_PickAndPack",
+        "processId": "Process_OrderHandling",
+        "kind": "call",
+        "label": "Pick and pack",
+        "isStart": false,
+        "key": "Process_Kommissionierung"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Call_ShipOrder",
+        "processId": "Process_OrderHandling",
+        "kind": "call",
+        "label": "Ship parcel",
+        "isStart": false,
+        "key": "Process_Shipping"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Event_PaymentAllocated",
+        "processId": "Process_OrderHandling",
+        "kind": "msg_catch",
+        "label": "Payment allocated",
+        "isStart": false,
+        "key": "ZahlungZugeordnet"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Start_InvoiceSent",
+        "processId": "Process_OrderHandling",
+        "kind": "msg_catch",
+        "label": "Invoice sent",
+        "isStart": true,
+        "key": "InvoiceSent"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Start_OrderCancelled",
+        "processId": "Process_OrderHandling",
+        "kind": "msg_catch",
+        "label": "Order cancelled",
+        "isStart": true,
+        "key": "OrderCancelled"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Start_OrderReceived",
+        "processId": "Process_OrderHandling",
+        "kind": "msg_catch",
+        "label": "Order received",
+        "isStart": true,
+        "key": "OrderReceived"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Start_ProductRecall",
+        "processId": "Process_OrderHandling",
+        "kind": "sig_catch",
+        "label": "Product recall",
+        "isStart": true,
+        "key": "Produktrueckruf"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Task_RequestCreditCheck",
+        "processId": "Process_OrderHandling",
+        "kind": "msg_throw",
+        "label": "Request credit check",
+        "isStart": false,
+        "key": "KreditpruefungAngefordert"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Task_SendConfirmation",
+        "processId": "Process_OrderHandling",
+        "kind": "msg_throw",
+        "label": "Send order confirmation",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Task_SendRejection",
+        "processId": "Process_OrderHandling",
+        "kind": "msg_throw",
+        "label": "Send rejection",
+        "isStart": false,
+        "key": null
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "elementId": "Task_WaitForCreditDecision",
+        "processId": "Process_OrderHandling",
+        "kind": "msg_catch",
+        "label": "Wait for credit decision",
+        "isStart": false,
+        "key": "KreditpruefungAbgeschlossen"
+      }
+    ],
+    "pools": [
+      {
+        "modelKey": "einkauf/bestellanforderung",
+        "processId": "Process_Bestellanforderung",
+        "participantId": "Participant_Einkauf"
+      },
+      {
+        "modelKey": "einkauf/bestellfreigabe",
+        "processId": "Process_Bestellfreigabe",
+        "participantId": "Participant_Bestellfreigabe"
+      },
+      {
+        "modelKey": "finanzen/kreditpruefung",
+        "processId": "Process_AuskunfteiAdapter",
+        "participantId": "Participant_AuskunfteiSchnittstelle"
+      },
+      {
+        "modelKey": "finanzen/kreditpruefung",
+        "processId": "Process_Kreditpruefung",
+        "participantId": "Participant_Kreditmanagement"
+      },
+      {
+        "modelKey": "finanzen/lieferantenrechnung",
+        "processId": "Process_Lieferantenrechnung",
+        "participantId": "Participant_Kreditorenbuchhaltung"
+      },
+      {
+        "modelKey": "lager/kommissionierung",
+        "processId": "Process_Kommissionierung",
+        "participantId": "Participant_LagerBillbrook"
+      },
+      {
+        "modelKey": "logistik/shipping",
+        "processId": "Process_Shipping",
+        "participantId": "Participant_Shipping"
+      },
+      {
+        "modelKey": "logistik/speditionsversand",
+        "processId": "Process_Speditionsversand",
+        "participantId": "Participant_Speditionsversand"
+      },
+      {
+        "modelKey": "service/reklamation",
+        "processId": "Process_Reklamation",
+        "participantId": "Participant_Kundenservice"
+      },
+      {
+        "modelKey": "vertrieb/order-handling",
+        "processId": "Process_OrderHandling",
+        "participantId": "Participant_OrderHandling"
+      }
+    ],
+    "elements": [],
+    "messageFlows": [
+      {
+        "to": "einkauf/bestellanforderung#Event_AntwortErhalten",
+        "ref": "einkauf/bestellanforderung#MessageFlow_Participant_Lieferant_Event_AntwortErhalten",
+        "from": "einkauf/bestellanforderung#Participant_Lieferant",
+        "name": "Auftragsbestätigung",
+        "elementId": "MessageFlow_Participant_Lieferant_Event_AntwortErhalten",
+        "messageName": "Antwort"
+      },
+      {
+        "to": "einkauf/bestellanforderung#Participant_Lieferant",
+        "ref": "einkauf/bestellanforderung#MessageFlow_Task_BestellungUebermitteln_Participant_Lieferant",
+        "from": "einkauf/bestellanforderung#Task_BestellungUebermitteln",
+        "name": "Bestellung",
+        "elementId": "MessageFlow_Task_BestellungUebermitteln_Participant_Lieferant",
+        "messageName": null
+      },
+      {
+        "to": "finanzen/kreditpruefung#Event_AntwortErhalten",
+        "ref": "finanzen/kreditpruefung#MessageFlow_End_AntwortGesendet_Event_AntwortErhalten",
+        "from": "finanzen/kreditpruefung#End_AntwortGesendet",
+        "name": "Bonitätsauskunft",
+        "elementId": "MessageFlow_End_AntwortGesendet_Event_AntwortErhalten",
+        "messageName": "Antwort"
+      },
+      {
+        "to": "finanzen/kreditpruefung#Start_AuskunftsanfrageEingegangen",
+        "ref": "finanzen/kreditpruefung#MessageFlow_Task_AuskunftAnfordern_Start_AuskunftsanfrageEingegangen",
+        "from": "finanzen/kreditpruefung#Task_AuskunftAnfordern",
+        "name": "Auskunftsanfrage",
+        "elementId": "MessageFlow_Task_AuskunftAnfordern_Start_AuskunftsanfrageEingegangen",
+        "messageName": null
+      },
+      {
+        "to": "finanzen/lieferantenrechnung#Start_LieferantenrechnungEingegangen",
+        "ref": "finanzen/lieferantenrechnung#MessageFlow_Participant_Lieferant_Start_LieferantenrechnungEingegangen",
+        "from": "finanzen/lieferantenrechnung#Participant_Lieferant",
+        "name": "Rechnung",
+        "elementId": "MessageFlow_Participant_Lieferant_Start_LieferantenrechnungEingegangen",
+        "messageName": null
+      },
+      {
+        "to": "finanzen/lieferantenrechnung#Participant_Lieferant",
+        "ref": "finanzen/lieferantenrechnung#MessageFlow_Task_RueckfrageSenden_Participant_Lieferant",
+        "from": "finanzen/lieferantenrechnung#Task_RueckfrageSenden",
+        "name": "Rückfrage",
+        "elementId": "MessageFlow_Task_RueckfrageSenden_Participant_Lieferant",
+        "messageName": null
+      },
+      {
+        "to": "logistik/shipping#Task_AwaitPickupScan",
+        "ref": "logistik/shipping#MessageFlow_Participant_Carrier_Task_AwaitPickupScan",
+        "from": "logistik/shipping#Participant_Carrier",
+        "name": "Pickup scan",
+        "elementId": "MessageFlow_Participant_Carrier_Task_AwaitPickupScan",
+        "messageName": null
+      },
+      {
+        "to": "logistik/shipping#Task_AwaitProofOfDelivery",
+        "ref": "logistik/shipping#MessageFlow_Participant_Carrier_Task_AwaitProofOfDelivery",
+        "from": "logistik/shipping#Participant_Carrier",
+        "name": "Proof of delivery",
+        "elementId": "MessageFlow_Participant_Carrier_Task_AwaitProofOfDelivery",
+        "messageName": null
+      },
+      {
+        "to": "logistik/shipping#Participant_Carrier",
+        "ref": "logistik/shipping#MessageFlow_Task_TransmitShippingOrder_Participant_Carrier",
+        "from": "logistik/shipping#Task_TransmitShippingOrder",
+        "name": "Shipping order",
+        "elementId": "MessageFlow_Task_TransmitShippingOrder_Participant_Carrier",
+        "messageName": null
+      },
+      {
+        "to": "logistik/speditionsversand#Participant_Spedition",
+        "ref": "logistik/speditionsversand#MessageFlow_Task_AuftragAnSpeditionSenden_Participant_Spedition",
+        "from": "logistik/speditionsversand#Task_AuftragAnSpeditionSenden",
+        "name": "Speditionsauftrag",
+        "elementId": "MessageFlow_Task_AuftragAnSpeditionSenden_Participant_Spedition",
+        "messageName": null
+      },
+      {
+        "to": "service/reklamation#Start_ReklamationEingegangen",
+        "ref": "service/reklamation#MessageFlow_Participant_Kunde_Start_ReklamationEingegangen",
+        "from": "service/reklamation#Participant_Kunde",
+        "name": "Reklamation",
+        "elementId": "MessageFlow_Participant_Kunde_Start_ReklamationEingegangen",
+        "messageName": null
+      },
+      {
+        "to": "service/reklamation#Start_ReklamationZurueckgezogen",
+        "ref": "service/reklamation#MessageFlow_Participant_Kunde_Start_ReklamationZurueckgezogen",
+        "from": "service/reklamation#Participant_Kunde",
+        "name": "Rückzug",
+        "elementId": "MessageFlow_Participant_Kunde_Start_ReklamationZurueckgezogen",
+        "messageName": null
+      },
+      {
+        "to": "service/reklamation#Participant_Kunde",
+        "ref": "service/reklamation#MessageFlow_Task_AntwortSenden_Participant_Kunde",
+        "from": "service/reklamation#Task_AntwortSenden",
+        "name": "Antwort",
+        "elementId": "MessageFlow_Task_AntwortSenden_Participant_Kunde",
+        "messageName": null
+      },
+      {
+        "to": "vertrieb/order-handling#Start_OrderCancelled",
+        "ref": "vertrieb/order-handling#MessageFlow_Participant_Customer_Start_OrderCancelled",
+        "from": "vertrieb/order-handling#Participant_Customer",
+        "name": "Cancellation",
+        "elementId": "MessageFlow_Participant_Customer_Start_OrderCancelled",
+        "messageName": null
+      },
+      {
+        "to": "vertrieb/order-handling#Start_OrderReceived",
+        "ref": "vertrieb/order-handling#MessageFlow_Participant_Customer_Start_OrderReceived",
+        "from": "vertrieb/order-handling#Participant_Customer",
+        "name": "Order",
+        "elementId": "MessageFlow_Participant_Customer_Start_OrderReceived",
+        "messageName": null
+      },
+      {
+        "to": "vertrieb/order-handling#Participant_Customer",
+        "ref": "vertrieb/order-handling#MessageFlow_Task_SendConfirmation_Participant_Customer",
+        "from": "vertrieb/order-handling#Task_SendConfirmation",
+        "name": "Order confirmation",
+        "elementId": "MessageFlow_Task_SendConfirmation_Participant_Customer",
+        "messageName": null
+      },
+      {
+        "to": "vertrieb/order-handling#Participant_Customer",
+        "ref": "vertrieb/order-handling#MessageFlow_Task_SendRejection_Participant_Customer",
+        "from": "vertrieb/order-handling#Task_SendRejection",
+        "name": "Rejection",
+        "elementId": "MessageFlow_Task_SendRejection_Participant_Customer",
+        "messageName": null
+      }
+    ]
+  },
+  "findings": [
+    {
+      "kind": "dangling-throw",
+      "refs": [
+        "finanzen/zahlungslauf#Task_ZahlungsdateiUebermitteln"
+      ]
+    },
+    {
+      "kind": "duplicate-process-id",
+      "refs": [
+        "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+        "einkauf/bestellfreigabe#Process_Bestellfreigabe"
+      ]
+    },
+    {
+      "kind": "dynamic-call",
+      "refs": [
+        "finanzen/rechnungsstellung#Call_RechnungAusgeben"
+      ]
+    },
+    {
+      "kind": "dynamic-call",
+      "refs": [
+        "service/returns#Call_ShipExchangeItem"
+      ]
+    },
+    {
+      "kind": "unmatched-catch",
+      "refs": [
+        "finanzen/forderungsmanagement#Start_RuecklastschriftEingegangen"
+      ]
+    },
+    {
+      "kind": "unmatched-catch",
+      "refs": [
+        "vertrieb/marketplace-order-import#Start_MarketplaceOrderNotified"
+      ]
+    },
+    {
+      "kind": "unresolved-call",
+      "refs": [
+        "finanzen/forderungsmanagement#Call_Inkasso"
+      ]
+    },
+    {
+      "kind": "unresolved-call",
+      "refs": [
+        "vertrieb/order-handling#Call_FraudCheck"
+      ]
+    }
+  ],
+  "valueChain": {
+    "steps": [
+      {
+        "id": "step-auftragsabwicklung",
+        "parent": "step-vertrieb",
+        "rank": 1
+      },
+      {
+        "id": "step-auftragseingang",
+        "parent": "step-vertrieb",
+        "rank": 0
+      },
+      {
+        "id": "step-beschaffung",
+        "parent": null,
+        "rank": 0
+      },
+      {
+        "id": "step-bestandsfuehrung",
+        "parent": "step-lagerhaltung",
+        "rank": 2
+      },
+      {
+        "id": "step-bestellwesen",
+        "parent": "step-beschaffung",
+        "rank": 1
+      },
+      {
+        "id": "step-bonitaetspruefung",
+        "parent": "step-vertrieb",
+        "rank": 2
+      },
+      {
+        "id": "step-disposition",
+        "parent": "step-beschaffung",
+        "rank": 0
+      },
+      {
+        "id": "step-fakturierung",
+        "parent": null,
+        "rank": 4
+      },
+      {
+        "id": "step-hauptbuch-abschluss",
+        "parent": "step-rechnungswesen",
+        "rank": 1
+      },
+      {
+        "id": "step-it-services",
+        "parent": null,
+        "rank": 2
+      },
+      {
+        "id": "step-kommissionierung",
+        "parent": "step-versand",
+        "rank": 0
+      },
+      {
+        "id": "step-kreditorenbuchhaltung",
+        "parent": "step-rechnungswesen",
+        "rank": 0
+      },
+      {
+        "id": "step-kundeninformation",
+        "parent": "step-kundenservice",
+        "rank": 2
+      },
+      {
+        "id": "step-kundenservice",
+        "parent": null,
+        "rank": 5
+      },
+      {
+        "id": "step-lagerhaltung",
+        "parent": null,
+        "rank": 1
+      },
+      {
+        "id": "step-lieferantenmanagement",
+        "parent": "step-beschaffung",
+        "rank": 2
+      },
+      {
+        "id": "step-mahnwesen",
+        "parent": "step-fakturierung",
+        "rank": 3
+      },
+      {
+        "id": "step-offene-posten",
+        "parent": "step-fakturierung",
+        "rank": 2
+      },
+      {
+        "id": "step-paketversand",
+        "parent": "step-versand",
+        "rank": 1
+      },
+      {
+        "id": "step-partnermanagement",
+        "parent": "step-vertrieb",
+        "rank": 3
+      },
+      {
+        "id": "step-personal",
+        "parent": null,
+        "rank": 3
+      },
+      {
+        "id": "step-qualitaetsmanagement",
+        "parent": null,
+        "rank": 1
+      },
+      {
+        "id": "step-qualitaetspruefung",
+        "parent": "step-lagerhaltung",
+        "rank": 1
+      },
+      {
+        "id": "step-rechnungsstellung",
+        "parent": "step-fakturierung",
+        "rank": 0
+      },
+      {
+        "id": "step-rechnungswesen",
+        "parent": null,
+        "rank": 0
+      },
+      {
+        "id": "step-reklamationen",
+        "parent": "step-kundenservice",
+        "rank": 0
+      },
+      {
+        "id": "step-retouren",
+        "parent": "step-kundenservice",
+        "rank": 1
+      },
+      {
+        "id": "step-speditionsversand",
+        "parent": "step-versand",
+        "rank": 2
+      },
+      {
+        "id": "step-unternehmenssteuerung",
+        "parent": null,
+        "rank": 0
+      },
+      {
+        "id": "step-versand",
+        "parent": null,
+        "rank": 3
+      },
+      {
+        "id": "step-vertrieb",
+        "parent": null,
+        "rank": 2
+      },
+      {
+        "id": "step-wareneingang",
+        "parent": "step-lagerhaltung",
+        "rank": 0
+      },
+      {
+        "id": "step-zahlungseingang",
+        "parent": "step-fakturierung",
+        "rank": 1
+      },
+      {
+        "id": "step-zentrale-dienste",
+        "parent": null,
+        "rank": 1
+      }
+    ],
+    "placements": [
+      {
+        "process": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+        "step": "step-bestellwesen",
+        "status": "proposed"
+      },
+      {
+        "process": "einkauf/bestellanforderung#Process_Bestellanforderung",
+        "step": "step-bestellwesen",
+        "status": "proposed"
+      },
+      {
+        "process": "einkauf/bestellfreigabe#Process_Bestellfreigabe",
+        "step": "step-bestellwesen",
+        "status": "proposed"
+      },
+      {
+        "process": "einkauf/lieferantenanlage#Process_Lieferantenanlage",
+        "step": "step-lieferantenmanagement",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/briefversand#Process_Briefversand",
+        "step": "step-paketversand",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+        "step": "step-paketversand",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+        "step": "step-kreditorenbuchhaltung",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
+        "step": "step-kreditorenbuchhaltung",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+        "step": "step-lieferantenmanagement",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/mahnwesen#Process_Mahnwesen",
+        "step": "step-mahnwesen",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/monatsabschluss#Process_Monatsabschluss",
+        "step": "step-hauptbuch-abschluss",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/rechnungsstellung#Process_Rechnungsstellung",
+        "step": "step-rechnungsstellung",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/zahlungseingang#Process_Zahlungseingang",
+        "step": "step-zahlungseingang",
+        "status": "proposed"
+      },
+      {
+        "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
+        "step": "step-zahlungseingang",
+        "status": "proposed"
+      },
+      {
+        "process": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
+        "step": "step-bestandsfuehrung",
+        "status": "proposed"
+      },
+      {
+        "process": "lager/kommissionierung#Process_Kommissionierung",
+        "step": "step-kommissionierung",
+        "status": "proposed"
+      },
+      {
+        "process": "lager/wareneingang#Process_Wareneingang",
+        "step": "step-wareneingang",
+        "status": "proposed"
+      },
+      {
+        "process": "logistik/shipping#Process_Shipping",
+        "step": "step-paketversand",
+        "status": "proposed"
+      },
+      {
+        "process": "logistik/speditionsversand#Process_Speditionsversand",
+        "step": "step-paketversand",
+        "status": "proposed"
+      },
+      {
+        "process": "partner/customer-account-lock#Process_CustomerAccountLock",
+        "step": "step-partnermanagement",
+        "status": "proposed"
+      },
+      {
+        "process": "partner/partner-onboarding#Process_PartnerOnboarding",
+        "step": "step-partnermanagement",
+        "status": "proposed"
+      },
+      {
+        "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
+        "step": "step-qualitaetspruefung",
+        "status": "proposed"
+      },
+      {
+        "process": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
+        "step": "step-wareneingang",
+        "status": "proposed"
+      },
+      {
+        "process": "service/ersatzlieferung#Process_Ersatzlieferung",
+        "step": "step-it-services",
+        "status": "proposed"
+      },
+      {
+        "process": "service/kundenbenachrichtigung#Process_Kundenbenachrichtigung",
+        "step": "step-kundeninformation",
+        "status": "proposed"
+      },
+      {
+        "process": "service/reklamation#Process_Reklamation",
+        "step": "step-reklamationen",
+        "status": "proposed"
+      },
+      {
+        "process": "service/returns#Process_Returns",
+        "step": "step-retouren",
+        "status": "proposed"
+      },
+      {
+        "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
+        "step": "step-auftragsabwicklung",
+        "status": "proposed"
+      },
+      {
+        "process": "vertrieb/order-handling#Process_OrderHandling",
+        "step": "step-auftragsabwicklung",
+        "status": "proposed"
+      }
+    ]
+  }
+}

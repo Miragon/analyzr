@@ -717,6 +717,7 @@ packages/bpmn-facts/ fact extraction (CONCEPT §2); src/amend.ts: model amendmen
                      splices (`applyAmendments`, `readAmendable`, M6 S5c-2)
 packages/relations/  rules, candidates (with the prepared index indexCandidates), baseline-label/1, baseline-prefix/1 and the name-stem rule (placement.ts, M4);
                      fan-out.ts: the bound on pairs by a shared name (owner decision 35)
+                     network/: the process network (projectNetwork, impactOf, tracePaths; M5 S1)
 packages/procedures/ agent procedures as Markdown with frontmatter (relations.md = analyzr-relations; MCP get_procedure),
                      src/wrappers.ts (MCP prompt and skill text), scripts/generate.ts (writes the plugin's skill)
 plugins/analyzr/     Claude Code plugin: .claude-plugin/plugin.json, skills/relations/SKILL.md (generated, do not edit)
@@ -5179,6 +5180,55 @@ to process-model name (file stem, or process/pool name in collaborations). Facts
 timer/conditional/link and error/escalation events, so the eval passes them in as `extraEvents` from
 a full parse.
 
+**Process network** (M5 S1; `packages/relations/src/network/`, pure, no `node:` import;
+docs/M5-PROCESS-MAP.md §2, §3 and §9 "S1 as delivered").
+- `projectNetwork(input, {focus?, bounds?})` takes one snapshot of stored head state
+  (`NetworkInput`). Its parts:
+  - the models with their stored processes;
+  - the non-obsolete relations;
+  - the rows `headTopology` will read (`networkTopology` computes them from `ProjectFacts`);
+  - the visible findings.
+- It gives one node per `bpmn:process` and one edge per `(type, from, to)`, plus in-model message
+  flows as `flow` edges. It adds open ends, sizes and M5 §2.7's bounds (`NETWORK_BOUNDS`). Past a
+  read bound it answers `NetworkReadTooLarge`.
+- `networkGraph` is the label-free graph that impact and paths walk. `networkLayoutInput` is the
+  canonical input that S3 hashes into `graphKey`.
+- A message flow's end on an embedded subprocess, which bpmn-facts gives no fact, maps to the
+  process its contents name (`TopologyElement`, M5 §9 D17).
+- `impactOf` walks per relation type: a call runs from callee to caller, every other type and a
+  flow along its arrow.
+  - It applies the reply rule at depth 3, Q7's recommended default.
+  - It gives two certainties, „gilt“ first, then open.
+  - One budget covers both walks: 200,000 edges examined.
+  - The answer's JSON stays within 400,000 characters.
+  - `withheldByReplyRule` counts only the withheld hops that would have reached a process the walk
+    did not reach, or reached later (M5 §9 D10).
+- `tracePaths` runs a reachability search, then enumerates simple paths along the arrows, within a
+  budget of 100,000. Each hint is confirmed by a simple path (M5 §9 D18).
+- The walk keeps `(process, asked)`. It is equivalent to M5's `(process, partner)`, a test pins
+  that, and a shared service costs its edges at most twice.
+- The event-253 fixture (`test/fixtures/nordwind-demo-253.json`) is built by
+  `build-nordwind-demo-253.ts` from the prototype's data.
+- Measured in CPU time on an idle 12-core VM:
+  - the fixture projects in 0.17 ms;
+  - all 64 of its impact answers take 0.6 ms, and all 1,024 path searches 7.2 ms;
+  - synthetic landscapes of 100, 250, 400, 1,000, 1,600 and 4,000 models (433 to 17,370
+    relations) take 4, 8 to 9, 13, 34 to 38, 58 to 63 and 178 to 189 ms for the projection, the
+    graph, two impacts at depth 10 and a path search. The overview's bounds are lifted for them:
+    with its defaults the overview answers `tooLarge` past `MAX_NETWORK_EDGES` from 1,600 models
+    on, with no edges;
+  - the hub of 300 relations in and 300 out answers 8 impacts and 4 path searches in 4 ms, each
+    within 5,000 expansions.
+- The CPU pins (`network-cost.test.ts`, decision 37):
+  - `expectLinearTime` with `growth: 16`, 250 against 4,000 models, the overview's bounds lifted
+    and a path target the search reaches: a ratio of about 20 of the 64 allowed, `capMs` 2,000,
+    a timeout of 20 s. Each end looked up among the nodes gave about 100 and failed it; at 100
+    against 400 models with `growth: 4` it passed (M5 §9 D19).
+  - The hub's impacts and path searches each run within 5,000 expansions, which a walk state per
+    partner fails; `within(500)` stays as a backstop.
+- `test/support/timing.ts` is the third copy of `expectLinearTime`, kept alike with
+  `packages/contracts/test/linear-time.ts` and `apps/server/test/support/timing.ts`.
+
 **Procedures** (`packages/procedures`). One Markdown file per procedure in the package root:
 frontmatter of `key: value` lines with `id`, `version` (`x.y.z`), `title`, `status`
 (`placeholder` or `released`), optionally `description` (one line; it becomes the skill's
@@ -5229,8 +5279,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   10 to 40 on the dev VM's 12 cores, and a test then takes three to five times as long as on an
   idle machine, now and then ten times (decision 37). So:
   - A bound on work in process reads CPU time, not the wall clock. `stopwatch` in
-    `packages/contracts/test/linear-time.ts`, `apps/server/test/support/timing.ts` and
-    `packages/bpmn-facts/test/support/timing.ts` reads the thread's CPU time
+    `packages/contracts/test/linear-time.ts`, `apps/server/test/support/timing.ts`,
+    `packages/relations/test/support/timing.ts` and `packages/bpmn-facts/test/support/timing.ts`
+    reads the thread's CPU time
     (`process.threadCpuUsage()`, which advances by the kernel's tick, a millisecond on the dev VM);
     the one of `tools/integrate/test/support.ts` the smaller of the wall time and the process's
     CPU time, as some runs there use the file system's pool; a script reports its own by
@@ -5241,7 +5292,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
     margins, below, not by the clock.
   - A linear-time pin whose linear run takes tens of milliseconds or more compares two sizes
     instead of bounding milliseconds: `expectLinearTime` (`packages/contracts/test/linear-time.ts`,
-    the same in `apps/server/test/support/timing.ts`) times an input `growth` times as large as
+    the same in `apps/server/test/support/timing.ts` and
+    `packages/relations/test/support/timing.ts`) times an input `growth` times as large as
     the small one (8 by default) once and then the small one three times, in up to three rounds
     while a bound fails, and takes the fastest of each: the large run may take at most growth^1.5
     times the small one (about 23 for 8, 64 for 16; a linear run grows by `growth`, a quadratic

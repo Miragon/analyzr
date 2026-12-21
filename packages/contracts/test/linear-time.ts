@@ -2,7 +2,8 @@
  * Timing pins that hold on a loaded machine (docs/DEVELOPMENT.md, Tests, "Timing assertions
  * survive a loaded machine"): the gates of several agents at once put a load of 10 to 40 on 12
  * cores, and a fixed bound on the wall clock then fails a linear run while a quadratic one is
- * still far off. `apps/server/test/support/timing.ts` holds the same helpers; keep them alike.
+ * still far off. `apps/server/test/support/timing.ts` and `packages/relations/test/support/timing.ts`
+ * hold the same helpers; keep them alike.
  */
 import { expect } from 'vitest';
 

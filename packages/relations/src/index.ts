@@ -19,6 +19,12 @@
  * - {@link derivePlacementRules} (the rule tier's key placements),
  *   {@link baselinePrefix} (`baseline-prefix/1`) and {@link sharesNameStem}:
  *   matching of processes to value chain steps (M4);
+ * - the process network (M5): {@link projectNetwork} (nodes, edges, open
+ *   ends and sizes of one snapshot of stored head state), {@link networkGraph}
+ *   (the label-free graph that impact and paths walk, and
+ *   {@link networkLayoutInput}, what `graphKey` hashes), {@link impactOf}
+ *   (per relation type, with the reply rule and two certainties) and
+ *   {@link tracePaths} (simple paths along the arrows);
  * - the shared endpoint semantics, compatibility matrix and text similarity.
  */
 import { normalizeKey } from '@analyzr/bpmn-facts';
@@ -130,6 +136,83 @@ export {
   wholeTextForm,
 } from './text.ts';
 export type { Similarity, TextForm } from './text.ts';
+export {
+  ANSWER_RESERVE,
+  DEFAULT_IMPACT_DEPTH,
+  DEFAULT_MAX_HOPS,
+  MAX_EDGE_KEYS,
+  MAX_EDGE_RELATIONS,
+  MAX_HOP_RELATIONS,
+  MAX_IMPACT_DEPTH,
+  MAX_IMPACT_OPEN_ENDS,
+  MAX_NETWORK_EDGES,
+  MAX_NETWORK_MEMBERS,
+  MAX_NETWORK_MODELS,
+  MAX_NETWORK_PROCESSES,
+  MAX_NETWORK_RELATIONS,
+  MAX_PATHS,
+  MAX_PATH_EXPANSIONS,
+  MAX_PATH_HOPS,
+  MAX_REACHED,
+  MAX_VIA_RELATIONS,
+  MAX_WALK_EXPANSIONS,
+  NETWORK_ANSWER_CHARS,
+  NETWORK_BOUNDS,
+  NETWORK_LAYOUT_VERSION,
+  WALK_LIMITS,
+} from './network/types.ts';
+export type {
+  GraphEdge,
+  GraphNode,
+  GraphOpenEnd,
+  HopStatus,
+  ImpactCertainty,
+  ImpactDirection,
+  ImpactEntry,
+  ImpactOpenEnd,
+  ImpactQuery,
+  NetworkBounds,
+  NetworkEdge,
+  NetworkEdgeType,
+  NetworkFinding,
+  NetworkGraph,
+  NetworkHop,
+  NetworkImpact,
+  NetworkInclude,
+  NetworkInput,
+  NetworkMember,
+  NetworkModel,
+  NetworkNode,
+  NetworkOpenEndKind,
+  NetworkPath,
+  NetworkPaths,
+  NetworkReadTooLarge,
+  NetworkRelation,
+  NetworkSize,
+  NetworkStatus,
+  NetworkTooLarge,
+  NetworkTopology,
+  PathHint,
+  PathsQuery,
+  ProcessNetworkBody,
+  TopologyElement,
+  TopologyFact,
+  TopologyPool,
+  WalkLimits,
+} from './network/types.ts';
+export {
+  isNetworkStart,
+  networkGraph,
+  networkLayoutInput,
+  networkReadTooLarge,
+  networkTopology,
+  projectNetwork,
+  topologyFact,
+  topologyKey,
+} from './network/project.ts';
+export type { ProjectNetworkOptions } from './network/project.ts';
+export { impactOf } from './network/impact.ts';
+export { tracePaths } from './network/paths.ts';
 
 /**
  * Normalizes a label for lexical matching; the same transform as fact

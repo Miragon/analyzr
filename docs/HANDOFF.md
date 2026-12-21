@@ -100,6 +100,15 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
+- **Status 2026-12-21 (M5 S1):** `main` is `f0d4d98`, the squash merge of
+  [#55 fix(deps): semver 6.3.2 and 7.8.6 overrides for GHSA-rfgr-cjwv-66j6](https://github.com/Miragon/analyzr/pull/55).
+  M5 S1, the pure network core in `@analyzr/relations` (`projectNetwork`, `impactOf`, `tracePaths`,
+  the event-253 fixture, unit and CPU tests; Q7's recommended default, the reply rule at depth 3;
+  no contract, route, plugin or dependency change), is on the branch
+  `dominikhorn93/m5-s1-network-core` with the fixes of three reviews and every gate green (M5 §9
+  "S1 as delivered", D1 to D19). It merges on the owner's OK (decision 42 (4)). The branch also
+  steadies two server tests that count a database's open transactions: they count client backends
+  only, since an autovacuum worker on a fresh test database can hold one.
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -144,8 +153,9 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S1, then S2 (S0 is
-  done). The owner's live session with the integrate plugin on `main` at 0.1.12 (§8), and after it
+- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S2 after S1 (S0
+  is done; S1 waits on its branch for the owner's merge OK). The owner's live session with the
+  integrate plugin on `main` at 0.1.12 (§8), and after it
   the rest of M6 S6 step 5 with F6 and F7 as the session shows them and the six bundled packages
   held back from #48 and #52, at #52's versions, prepared on the branch
   `dominikhorn93/deps-bundled-0.1.13`, as the next free integrate plugin version, 0.1.13 (decisions
@@ -4281,8 +4291,11 @@ along it), so the prototype offers only "along" and "against the arrows", and th
 define impact per type. M5 §11 keeps its numbers; the concept answers (a) with Q5 (decision 42
 (5)) and (b) with impact per type and the reply rule (M5 §3.2, Q7).
 
-**Next:** S1, the network core in `@analyzr/relations` with the event-253 fixture, then S2, the
-layout and `eval:network`; S1 and S2 merge on the owner's OK (decision 42 (4)).
+**S1** (2026-12-21), the network core in `@analyzr/relations` with the event-253 fixture, is on
+the branch `dominikhorn93/m5-s1-network-core`: M5 §9 "S1 as delivered".
+
+**Next:** S2 after S1, the layout and `eval:network`; S1 and S2 merge on the owner's OK (decision
+42 (4)).
 
 ### Later (R1 and beyond)
 
