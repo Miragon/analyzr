@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 on its branch (decision 45 (2)); Q7, Q8 and Q9 are asked at S5, S6 and S4 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); Q7, Q8 and Q9 are asked at S5, S6 and S4 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -246,14 +246,14 @@ The route reads no BPMN (decision 34's parse bounds do not apply) and waits for 
 Every order uses `compareStrings`, UTF-16 code units (`packages/relations/src/order.ts`, decision
 38), never the database's collation.
 
-Bounds (proposed; S3 measures them):
+Bounds (proposed; S3 measured them and lowered `MAX_NETWORK_EDGES`, §9 "S3 as delivered" D1):
 
 | Constant | Value | Past it |
 |---|---|---|
 | `MAX_NETWORK_MODELS` | 5,000 | `tooLarge` on every route of §3.5, nothing projected |
 | `MAX_NETWORK_RELATIONS` | 50,000 | `tooLarge` on every route of §3.5, nothing projected |
 | `MAX_NETWORK_PROCESSES` | 2,000 | `tooLarge` in the overview |
-| `MAX_NETWORK_EDGES` | 5,000 | `tooLarge` in the overview |
+| `MAX_NETWORK_EDGES` | 1,000 (proposed 5,000) | `tooLarge` in the overview |
 | `MAX_NETWORK_MEMBERS` | 2,000 | the edge's counts only (§2.2) |
 | `MAX_EDGE_RELATIONS` | 20 | `relationCount` |
 | `MAX_EDGE_KEYS` | 5 | `keyCount` |
@@ -1682,6 +1682,146 @@ rules) followed; their fixes are in, none moved a threshold, and D14 to D17 reco
 - **Gates:** §6.7's gates with `eval:network`, the plugin, procedure and client generators (no
   diff), `pnpm notices` (no diff) and the integrate plugin's validation are run before the push;
   HANDOFF records the result when the owner merges.
+
+**S3 as delivered** (2026-12-21, branch `dominikhorn93/m5-s3-routes`, decision 45 (2)). The
+three network routes over S1's core, with `headTopology`, the use cases, `NetworkMemo` and the
+ETag. No migration, dependency, MCP tool, prompt or web change; `FindingKind` and the landscape
+are unchanged. No pull request yet: S3 to S5 go into one (decision 42 (4)) once 0.1.13 is on
+`main`, so the plugin version here is provisional (below).
+
+- **Code:**
+  - `packages/contracts/src/api/network.ts`: `ProcessNetwork`, `NetworkImpact`, `NetworkPaths`
+    and `NetworkReadTooLarge` as S1's core answers them plus `projectId`, `seq` and `graphKey`
+    (S1 D5), and the queries `NetworkQuery`, `NetworkImpactQuery` (`depth` 1 to 10, default 3)
+    and `NetworkPathsQuery` (`maxHops` 1 to 10, default 6). Every array and string is bounded;
+    the wire bounds repeat the core's, and a server unit test pins them equal. Three routes in
+    `routes.ts` (tag `network`, `If-None-Match`, a 304, `READ_PROBLEMS`, the ETag and
+    `Cache-Control` headers): 80 operation ids become 83, the client is regenerated.
+  - `FactRepo.headTopology(projectId, ends)` in `apps/server/src/db/store.ts`, inside the read's
+    snapshot. First the live heads' `message_flows`. Then one query for the facts at the
+    relations' ends, the flows' ends and the findings' refs, with `isStart` from `elementType`,
+    `scope` and `event_def` and the key computed in SQL. Then one for the pools, and §2.3's
+    fourth step for flow ends without a fact of their own (D5). Beside it `ModelRepo.count`
+    and `RelationRepo.countLive` for the totals past a read bound.
+  - `apps/server/src/domain/use-cases/network.ts`: the use cases with `policy.require` (read);
+    `readSnapshot` (the models and the non-obsolete relations one row past their read bounds,
+    past either only the totals; `visibleFindings` without `claim-bound`; `headTopology`);
+    `projectSnapshot`, the CPU work after the snapshot (the graph, the overview, `graphKey` as
+    the SHA-256 of `networkLayoutInput`, the entry's bytes); `NetworkMemo`; `NETWORK_VERSION` 1.
+    Nothing waits for a candidate pass.
+  - `apps/server/src/http/routes/network.ts`: the three routes, wired like the value-chain
+    routes; the ETag `"s<seq>-n<NETWORK_VERSION>"`, `Cache-Control: no-cache`, and a 304 after
+    `getProject` (the policy check and the project row) only.
+  - `MAX_NETWORK_EDGES` 1,000 in `@analyzr/relations` (D1).
+  - The integrate plugin: `analyzr.mjs` regenerated, `plugin.json` at the PROVISIONAL 0.1.14 with
+    its `RELEASES` row (D9).
+- **Tests:** 24 in `apps/server` and 3 in `packages/contracts`.
+  - `test/integration/network.test.ts` (10, Testcontainers) on the event-253 fixture
+    (`nordwind-handel`'s corpus models plus the fixture's relations and findings):
+    - `headTopology` equals S1's `networkTopology` on the extracted facts and the fixture's
+      topology;
+    - the overview equals `projectNetwork` (32 nodes, 54 relation and 2 flow edges); every
+      focus, both directions and includes of every impact, and the paths of every ordered pair
+      equal the pure functions;
+    - 304 after the same queries as `GET /projects/{p}` (2, none on model, relation, fact or
+      finding), counted with a logging Drizzle over the same pool, and a stale tag 200;
+    - the memo: a hit reads what the project read reads; a token's event moves `seq` and the
+      next read misses (it reads facts); an `analysis.claimed` event moves `seq`, not
+      `graphKey`, and only the claimed models' stage changes;
+    - an agent token with `analyzr:read` reads what the owner reads; 404 for a foreign
+      project, an unknown process, a fact's ref and a deleted model's process; 422 for
+      malformed queries;
+    - §3.2's consistency pin;
+    - an answer within 1 s, with its ETag and `no-cache`, while the landscape's candidate pass
+      is held busy.
+  - `test/integration/network-bounds.test.ts` (6):
+    - S1's hub (300 relations in, 300 out, 601 models, 1,050 relations): the overview past the
+      edge bound with its 601 nodes and no edge, and the hub's focus (750 edges), 8 impacts at
+      depth 10 and 4 path searches equal the pure functions;
+    - a model of 2,001 processes past the process bound;
+    - 50,001 relations and 5,001 models past the read bounds: every route answers only the
+      totals with the ETag, and no fact or finding is read;
+    - `headTopology`'s rows unchanged with 50,000 more facts in the hub's model.
+  - `test/unit/network.test.ts` (8):
+    - the wire bounds equal the core's;
+    - the memo's bounds and its LRU;
+    - the worst case at the caps;
+    - the projection's linear time (D7);
+    - `NETWORK_VERSION` pinned to a SHA-256 of all the fixture's answers.
+  - `policy.test.ts` has the routes' rows; `demo-mode.test.ts` walks every GET, the three new
+    ones with their queries, through the read-only role.
+- **Deviations and choices** (D1, …):
+  - D1. `MAX_NETWORK_EDGES` is 1,000, not 5,000. At 5,000 the overview's worst case at the caps
+    (2,000 processes, 2,000 members, 456-character refs, 200-character names, labels and keys)
+    is 20,196,720 characters (19.26 MiB), past the memo's 8 MiB per entry. At 1,000 it is
+    7,944,761 (7.58 MiB), pinned. The map draws at most 56 edges (`NETWORK_OVERVIEW_CAP`), and
+    past the bound `?focus=`, impact and paths still walk every edge. A key may be longer than
+    200 characters: with 1,000-character keys the worst case is 11.34 MiB, which the memo does
+    not keep (computed per request, §2.8).
+  - D2. An entry keeps the snapshot beside the answer and the graph. `?focus=` needs the
+    labels of its edges' members and its neighbours, which neither the overview (past its
+    member bound) nor the label-free graph holds. The snapshot counts towards the entry's
+    bytes; an entry that passes 8 MiB with it is kept without it (`?focus=` then reads again),
+    and one that passes without it is not kept. A request that read an older `seq` than the
+    kept entry's keeps nothing, since requests finish in any order.
+  - D3. The bytes are counted, not just serialized: the answer's and the snapshot's JSON
+    lengths plus `graphBytes`, the graph's parts at V8's sizes rounded up, with twelve
+    adjacencies (four orientations, three modes) at their `Int32Array` sizes (S1's hand-over).
+    Against the heap of 20 entries after a garbage collection: 161,490 bytes counted and 170,330
+    measured per entry of the fixture file, 2,520,908 and 2,384,130 per stress entry.
+  - D4. `NetworkReadTooLarge` carries `projectId` and `seq` beside S1's `tooLarge` (S1 D4), so
+    every 200 has the `seq` of its ETag. Each route's 200 is a union with it; it has no `nodes`,
+    `reached` or `paths`.
+  - D5. The fourth step skips a flow's end that names a pool (`modelKey#participantId`): ids are
+    unique in a file, and `networkTopology` maps a pool first. It reads only the head revisions
+    with such an end.
+  - D6. Each fact lookup in `headTopology` is fenced onto the fact key with `offset 0`. Unfenced,
+    the planner (one row estimated for the wanted refs and for a project's models) joined every
+    head fact of the project against the wanted refs and filtered the pools and the fourth
+    step's elements through `fact_project_kind_key_idx`: 1,060 ms on the stress landscape
+    instead of 60 ms.
+  - D7. The cost pin compares 250 against 4,000 models with `growth: 16`, as S1's D19, not 100
+    against 400 with `growth: 4`: with five projections a run the linear ratio reached 8.3 of
+    the 8 allowed (the large run's garbage collection). The large landscape is past the
+    overview's bounds, as such a project's is; S1's pin covers the overview's edges.
+  - D8. `NETWORK_VERSION` is pinned as `{version: hash}` over the fixture's overview, every
+    focus, impact and path answer: a change of the projection fails the pin until the version
+    moves and its hash is added.
+  - D9. The plugin version is the PROVISIONAL 0.1.14 with a `RELEASES` row that says so: 0.1.13
+    is reserved for the bundled dependency bumps (decision 42 (8), branch
+    `dominikhorn93/deps-bundled-0.1.13`), and S3 to S5 ship as one version after it (decision 42
+    (4)). The bumps change `analyzr.mjs` too, so the row's hash is regenerated when S3 to S5
+    rebase onto 0.1.13. The bundle's diff against `main` (+363, −23 lines): the network's
+    schemas, queries and three route configs with `IF_NONE_MATCH` and `NETWORK_ETAG`; zod's
+    `partialRecord` (`byKind`); `FindingKind` named once, since `NetworkOpenEndKind` derives
+    from it (its values unchanged); and rolldown's renumbered `count$n` helpers. No command,
+    skill, reference or other script changed.
+- **Measured** (2026-12-21, dev VM, Testcontainers PostgreSQL 17.11; medians of 7 unless noted):
+  - The event-253 fixture (31 models, 57 relations): 32 nodes, 56 edges, an overview of 46,489
+    characters. The first read on a fresh server 21.7 ms, a memo hit 1.8 ms, the focus on
+    `vertrieb/order-handling` 9,351 characters in 2.0 ms, its impact at depth 10 2,723 in
+    1.5 ms, a path search 287 in 2.0 ms. The projection 1.1 ms of CPU, the entry 155,893 bytes
+    (snapshot 52,510, graph 56,894).
+  - The stress landscape (16 renamed copies of `nordwind-handel`, never the holdout): 496
+    models, 912 relations, 512 nodes, 896 edges, an overview of 757,137 characters. The first
+    read 124.7 ms (1,126 ms before D6), a memo hit 9.0 ms, the focus on
+    `c01/vertrieb/order-handling` 9,573 characters in 5.8 ms, its impact 2,804 in 1.8 ms, a path
+    search 296 in 2.3 ms. The snapshot's reads: `models.list` 25 to 27 ms, the relations 9 to
+    10 ms, the findings 2 ms, `headTopology` 58 to 64 ms. The projection 13 to 32 ms of CPU
+    (median of 9 alone: 17.4 ms), the entry 2,520,908 bytes (snapshot 860,199, graph 903,572),
+    so 64 MiB keep about 26 such projects. `GET …/landscape` takes 297 to 322 ms there, warm.
+  - The worst case at the caps: 7,944,761 characters (D1).
+- **`oasdiff breaking`** 1.41.0 between `main`'s and the branch's `packages/client/openapi.json`:
+  „No breaking changes to report“. `oasdiff changelog`: 3 changes, all `endpoint-added`. Only
+  added: 80 → 83 operations, 338 → 358 component schemas, no path or schema changed.
+- **Handed on to S4 and S5:**
+  - The web tells `NetworkReadTooLarge` (no `nodes`) from `ProcessNetwork`, whose optional
+    `tooLarge` means an overview bound; it caches by the ETag and lays out again only when
+    `graphKey` moves.
+  - Past the memo's entry bound `?focus=` reads the snapshot again on every request (D2).
+- **Gates:** §6.7's gates with `eval:network`, the client and plugin generators (no diff after
+  the commits) and `oasdiff` by hand are run before the push; HANDOFF records the result when
+  the owner merges.
 
 ## 10. Out of scope
 
