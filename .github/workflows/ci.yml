@@ -109,6 +109,17 @@ jobs:
           git diff --exit-code --stat -- eval/reports
           test -z "$(git status --porcelain -- eval/reports)"
 
+      # The process network's readability check (M5 §6.1): the rule tier's
+      # network per landscape (on nordwind-handel also the event-253 fixture),
+      # laid out with elkjs in a worker thread, checks G1 to G6 and
+      # determinism, and synthetic landscapes at the overview cap. Console
+      # only while M6 §7 freezes the reports, so no report may appear.
+      - name: eval:network
+        run: |
+          pnpm eval:network
+          git diff --exit-code --stat -- eval/reports
+          test -z "$(git status --porcelain -- eval/reports)"
+
       - name: Build
         run: pnpm build
 

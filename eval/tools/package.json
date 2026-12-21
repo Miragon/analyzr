@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Spec format, BPMN generator and validator for the analyzr eval corpus; eval:candidates, eval:replay, eval:live, eval:placements and eval:descriptive",
+  "description": "Spec format, BPMN generator and validator for the analyzr eval corpus; eval:candidates, eval:replay, eval:live, eval:placements, eval:descriptive and eval:network",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -29,18 +29,21 @@
     "replay": "node src/replay.ts",
     "live": "node src/live.ts",
     "placements": "node src/placements.ts",
-    "descriptive": "node src/descriptive.ts"
+    "descriptive": "node src/descriptive.ts",
+    "network": "node src/network.ts",
+    "spike:network-worker": "node spike/network-worker/run.mjs"
   },
   "dependencies": {
-    "@miragon/value-chain-schema-model": "0.7.3",
     "@analyzr/bpmn-facts": "workspace:0.0.0",
     "@analyzr/contracts": "workspace:0.0.0",
     "@analyzr/procedures": "workspace:0.0.0",
     "@analyzr/relations": "workspace:0.0.0",
+    "@miragon/value-chain-schema-model": "0.7.3",
     "bpmn-moddle": "10.3.1",
     "bpmnlint": "11.14.0",
     "bpmnlint-plugin-camunda-compat": "2.63.2",
     "camunda-bpmn-moddle": "8.0.2",
+    "elkjs": "0.12.2",
     "modeler-moddle": "0.2.0",
     "yaml": "2.9.1",
     "zeebe-bpmn-moddle": "2.0.0",

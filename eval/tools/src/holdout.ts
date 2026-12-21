@@ -1,9 +1,9 @@
 // The holdout headline view (owner decision 33 „Auf Aggregate“, refined on
 // 2026-12-06 „Nur Kennzahlen“): how the eval reports
 // (eval/reports/{candidates,replay,placements,descriptive}.{md,json}) and the
-// consoles of eval:candidates, eval:replay, eval:placements, eval:descriptive
-// and eval:live show a holdout landscape (split `holdout`) and every
-// recording on one.
+// consoles of eval:candidates, eval:replay, eval:placements, eval:descriptive,
+// eval:network (M5 §6.1, console only) and eval:live show a holdout landscape
+// (split `holdout`) and every recording on one.
 //
 // An allow-list: each view below is built from scratch out of the full
 // score, so nothing reaches a report or a console unless it is named here. A
@@ -20,6 +20,7 @@
 // recordings render as before.
 import type { LandscapeDescriptive, VariantName } from './descriptive-score.ts';
 import type { LiveGate } from './live-gate.ts';
+import type { LandscapeNetwork } from './network.ts';
 import type { PlacementLiveGate } from './placement-live-gate.ts';
 import type { PlacementReplayScore } from './placements-replay.ts';
 import { scoredPlacements, type PlacementScore } from './placements-score.ts';
@@ -110,6 +111,13 @@ export const PLACEMENTS_HEADLINES = {
 export const DESCRIPTIVE_HEADLINES = {
   mustLinkInCandidates: 'must_link in rules ∪ candidates',
   mustLinkInRuleTier: 'must_link in rule tier',
+} as const;
+
+/** eval:network (M5 §6.1): the ratios of a landscape's rule-tier network. */
+export const NETWORK_HEADLINES = {
+  edgesClear: 'edges crossing no foreign node box',
+  focusReadableDesktop: 'processes with a readable focus view (1018 × 668)',
+  focusReadablePhone: 'processes with a readable focus view (390 × 700)',
 } as const;
 
 /** eval:replay and eval:live, relations recordings: the ratios of the summary row. */
@@ -232,6 +240,38 @@ export function descriptiveHoldoutView(l: LandscapeDescriptive): DescriptiveHold
         mustLinkInRuleTier: over(v.mustLink.rules, v.mustLink.total),
       }),
     })),
+  };
+}
+
+export interface NetworkHoldoutView {
+  name: string;
+  split: 'holdout';
+  status: 'pass' | 'fail';
+  gates: HoldoutGate[];
+  headline: Headline<typeof NETWORK_HEADLINES>;
+}
+
+/**
+ * A holdout landscape of eval:network: each check's status (G1 to G6 and
+ * determinism, on the rule tier's network, the only variant a holdout runs)
+ * and the three ratios: the laid-out edges that cross no foreign node box
+ * (none when the overview is above the cap and not drawn), and the processes
+ * whose focus view is readable on each canvas.
+ */
+export function networkHoldoutView(l: LandscapeNetwork): NetworkHoldoutView {
+  const rules = l.variants.find((v) => v.variant === 'rules');
+  const drawing = rules?.drawing ?? null;
+  const edges = rules?.overview.edges ?? 0;
+  return {
+    name: l.name,
+    split: 'holdout',
+    status: status(l.pass),
+    gates: l.variants.filter((v) => v.gated).flatMap((v) => v.checks.map((c) => ({ id: c.id, title: c.title, status: status(c.pass) }))),
+    headline: headline(NETWORK_HEADLINES, {
+      edgesClear: drawing === null ? { ratio: null, of: [0] } : over(edges - drawing.crossing, edges),
+      focusReadableDesktop: over(rules?.focus.desktop.readable ?? 0, rules?.focus.desktop.processes ?? 0),
+      focusReadablePhone: over(rules?.focus.phone.readable ?? 0, rules?.focus.phone.processes ?? 0),
+    }),
   };
 }
 

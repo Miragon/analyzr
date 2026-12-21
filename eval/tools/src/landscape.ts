@@ -1,6 +1,8 @@
 // Loads a scored landscape (loadLandscape: metadata, expected.yaml, models,
 // facts from @analyzr/bpmn-facts) and runs the deterministic pipeline on it
 // (runLandscape): rules, candidates and baseline-label/1 (@analyzr/relations).
+// loadLandscapeMeta reads landscape.yaml only, for eval:network, which never
+// reads expected.yaml (M5 §6.1).
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -118,18 +120,38 @@ export interface LoadedLandscape {
 }
 
 /**
- * Loads `landscape.yaml`, `expected.yaml` and the models, and extracts the
- * facts (@analyzr/bpmn-facts; an extraction warning is an error). Shared by
+ * Reads only `landscape.yaml` of a landscape directory: its name, language,
+ * split and closed-world flag. eval:network takes the split from here, never
+ * from `expected.yaml` (M5 §6.1); {@link loadLandscape} calls it.
+ */
+export async function loadLandscapeMeta(dir: string): Promise<LandscapeMeta> {
+  return LandscapeMeta.parse(await readYamlFile(path.join(dir, 'landscape.yaml')));
+}
+
+/**
+ * Loads `landscape.yaml` ({@link loadLandscapeMeta}), `expected.yaml` and the
+ * models, and extracts the facts ({@link extractLandscapeFacts}). Shared by
  * eval:candidates, eval:replay and eval:placements.
  */
 export async function loadLandscape(dir: string): Promise<LoadedLandscape> {
-  const meta = LandscapeMeta.parse(await readYamlFile(path.join(dir, 'landscape.yaml')));
+  const meta = await loadLandscapeMeta(dir);
   const expected = Expected.parse(await readYamlFile(path.join(dir, 'expected.yaml')));
-  const corpusModels = await loadModels(dir);
+  const { facts, models } = await extractLandscapeFacts(meta.name, await loadModels(dir));
+  return { meta, expected, facts, models };
+}
+
+/**
+ * The facts of a landscape's models (@analyzr/bpmn-facts; an extraction
+ * warning is an error, named after `name`), and each model with its engine.
+ */
+export async function extractLandscapeFacts(
+  name: string,
+  corpusModels: readonly CorpusModel[],
+): Promise<{ facts: ProjectFacts; models: LoadedModel[] }> {
   const extracted = await Promise.all(corpusModels.map((m) => extractFacts(m.xml, { modelKey: m.key })));
   for (const r of extracted) {
     if (r.warnings.length > 0) {
-      throw new Error(`${meta.name}/${r.modelKey}: extraction warnings: ${r.warnings.map((w) => w.message).join('; ')}`);
+      throw new Error(`${name}/${r.modelKey}: extraction warnings: ${r.warnings.map((w) => w.message).join('; ')}`);
     }
   }
   const facts: ProjectFacts = {
@@ -142,7 +164,7 @@ export async function loadLandscape(dir: string): Promise<LoadedLandscape> {
     })),
   };
   const models = corpusModels.map((m, i) => ({ ...m, engine: extracted[i]?.engine ?? null }));
-  return { meta, expected, facts, models };
+  return { facts, models };
 }
 
 /** Loads a landscape ({@link loadLandscape}) and runs rules, candidates and the baseline. */

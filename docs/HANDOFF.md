@@ -100,15 +100,17 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-21 (M5 S1):** `main` is `f0d4d98`, the squash merge of
-  [#55 fix(deps): semver 6.3.2 and 7.8.6 overrides for GHSA-rfgr-cjwv-66j6](https://github.com/Miragon/analyzr/pull/55).
-  M5 S1, the pure network core in `@analyzr/relations` (`projectNetwork`, `impactOf`, `tracePaths`,
-  the event-253 fixture, unit and CPU tests; Q7's recommended default, the reply rule at depth 3;
-  no contract, route, plugin or dependency change), is on the branch
-  `dominikhorn93/m5-s1-network-core` with the fixes of three reviews and every gate green (M5 §9
-  "S1 as delivered", D1 to D19). It merges on the owner's OK (decision 42 (4)). The branch also
-  steadies two server tests that count a database's open transactions: they count client backends
-  only, since an autovacuum worker on a fresh test database can hold one.
+- **Status 2026-12-21 (M5 S1 and S2):** `main` is `e9d6f34`, the squash merge of
+  [#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56)
+  (decision 44 (1)): M5 S1, the pure network core in `@analyzr/relations` (`projectNetwork`,
+  `impactOf`, `tracePaths`, the event-253 fixture; M5 §9 "S1 as delivered", D1 to D19), is done.
+  M5 S2 (decision 44 (2)), the layout module `@analyzr/contracts/network-layout`, elkjs 0.12.2 in
+  eval-tools, `eval:network` on the console and the ELK worker spike under the web UI's CSP, is on
+  the branch `dominikhorn93/m5-s2-layout` with the fixes of four reviews and every gate green
+  (M5 §9 "S2 as delivered", D1 to D17; the overview cap 48 processes and 56 edges, the map's
+  overview only where it fits at 0.3, `BRANDES_KOEPF`). It merges on the owner's OK (decision 42
+  (4)); no pull request is open yet. Q9 (the cap's headroom: the demo at event 253 sits exactly
+  at its 56 edges) is asked at S4 (M5 §13).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -153,9 +155,9 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S2 after S1 (S0
-  is done; S1 waits on its branch for the owner's merge OK). The owner's live session with the
-  integrate plugin on `main` at 0.1.12 (§8), and after it
+- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S3 after S2 (S0
+  and S1 are done; S2 waits on its branch for the owner's merge OK). The owner's live session with
+  the integrate plugin on `main` at 0.1.12 (§8), and after it
   the rest of M6 S6 step 5 with F6 and F7 as the session shows them and the six bundled packages
   held back from #48 and #52, at #52's versions, prepared on the branch
   `dominikhorn93/deps-bundled-0.1.13`, as the next free integrate plugin version, 0.1.13 (decisions
@@ -1935,6 +1937,11 @@ and code are in English.
     (`projectNetwork`, `impactOf`, `tracePaths`, the event-253 fixture, unit and CPU tests; no
     route, plugin or dependency change), on a branch of its own, merged with the owner's OK at
     any time (decision 42 (4)).
+44. **#56 merged, and M5 S2 next** (2026-12-21). (1) **#56** („Ja, wenn CI grün“):
+    [#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56),
+    squash-merged as `e9d6f34` once CI was green. (2) **What comes next** („S2 beginnen“): M5
+    S2, the layout module and `eval:network`, on a branch of its own, merged with the owner's OK
+    at any time (decision 42 (4)).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -2895,7 +2902,7 @@ recorded decisions: none.
 | `apps/agent-sim` | LLM-free reference agent that works the pipeline over MCP, both task kinds since M4 S5 |
 | `apps/demo` | `analyzr-demo seed\|serve\|check` (owner decision 20): seeds the read-only demo while its image is built, supervises PostgreSQL and the server in the container, checks a running demo from outside |
 | `eval/corpus` | test landscapes `nordwind-handel` (dev, 31 models, 17 C7/14 C8) and `stadtwerke-auental` (holdout, 26 models, 10 C7/16 C8) + `_sample`; every model deploys on Camunda 7.24.0 and 8.9.22 |
-| `eval/tools` | spec format, BPMN generator with DI, validator, deploy check (`engines.compose.yaml`), `eval:candidates`, `eval:replay`, `eval:live` and the live gate, `eval:placements` (M4 S4: the golden value chains, the rule tier and `baseline-prefix/1`), the „Auto-accept what-if“ of `eval:replay` (decision 19), `eval:descriptive` (M6 S3a: how much of the LLM-free relation finding survives descriptive, tool-style models; report only; its model variants also as `@analyzr/eval-tools/descriptive`, on which the server's test checks the gap signals of M6 S4), and the holdout headline view (`src/holdout.ts`, decision 33) through which every report and console shows the holdout |
+| `eval/tools` | spec format, BPMN generator with DI, validator, deploy check (`engines.compose.yaml`), `eval:candidates`, `eval:replay`, `eval:live` and the live gate, `eval:placements` (M4 S4: the golden value chains, the rule tier and `baseline-prefix/1`), the „Auto-accept what-if“ of `eval:replay` (decision 19), `eval:descriptive` (M6 S3a: how much of the LLM-free relation finding survives descriptive, tool-style models; report only; its model variants also as `@analyzr/eval-tools/descriptive`, on which the server's test checks the gap signals of M6 S4), `eval:network` (M5 S2: the process network's layout with elkjs in a worker thread, checks G1 to G6; console only; the ELK worker spike in `spike/network-worker`), and the holdout headline view (`src/holdout.ts`, decision 33) through which every report and console shows the holdout |
 | `eval/recordings`, `eval/reports` | recorded submissions (today the sim agent under `analyzr-relations@0.2.1` and `analyzr-placements@0.1.0`; the owner's live runs go here too) and generated reports incl. both live gates, pairs judged twice and uncovered pairs (the holdout as its headline view only, decision 33) |
 | `eval/value-chains` | golden value chains + expected placements for both landscapes (M4); `validate-value-chains.mjs` checks them with `@miragon/value-chain-schema-model` 0.3.0 from npm (pinned in `eval/tools`) and its built-in cross-check, run by `pnpm test` |
 | `docker/` | `compose.yaml` (project `analyzr`: PostgreSQL 17 on 127.0.0.1:55432, analyzr on 127.0.0.1:7400) and `Dockerfile`; the read-only demo (owner decision 20): `Dockerfile.demo` with its `.dockerignore`, `compose.demo.yaml` (project `analyzr-demo`, 127.0.0.1:7480), `fly.demo.toml` |
@@ -2935,6 +2942,7 @@ pairs twice). Three LLM dev runs of `0.2.0` (Sonnet 5.5, concurrent claims) kept
 pnpm install
 pnpm format:check && pnpm -r typecheck && pnpm -r lint && pnpm -r test   # server tests use Testcontainers (Docker)
 pnpm eval:candidates && pnpm eval:replay && pnpm eval:placements && pnpm eval:descriptive
+pnpm eval:network                                                         # console only (M5 §6.1)
 docker compose -p analyzr -f docker/compose.yaml up -d --build --wait     # analyzr on http://127.0.0.1:7400
 docker compose -p analyzr -f docker/compose.yaml exec server analyzr seed      # loads both landscapes
 docker compose -p analyzr -f docker/compose.yaml exec server analyzr seed --value-chains   # and their golden value chains
@@ -4291,11 +4299,18 @@ along it), so the prototype offers only "along" and "against the arrows", and th
 define impact per type. M5 §11 keeps its numbers; the concept answers (a) with Q5 (decision 42
 (5)) and (b) with impact per type and the reply rule (M5 §3.2, Q7).
 
-**S1** (2026-12-21), the network core in `@analyzr/relations` with the event-253 fixture, is on
-the branch `dominikhorn93/m5-s1-network-core`: M5 §9 "S1 as delivered".
+**S1** (2026-12-21), the network core in `@analyzr/relations` with the event-253 fixture, is
+merged as `e9d6f34` (#56, decision 44 (1)): M5 §9 "S1 as delivered".
 
-**Next:** S2 after S1, the layout and `eval:network`; S1 and S2 merge on the owner's OK (decision
-42 (4)).
+**S2** (2026-12-21), the layout module `@analyzr/contracts/network-layout`, elkjs in eval-tools,
+`eval:network` and the ELK worker spike, is on the branch `dominikhorn93/m5-s2-layout`: M5 §9 "S2
+as delivered", with the thresholds in M5 §6.1 and the measurements in M5 §11. Four reviews (the
+concept, adversarial, the holdout's hygiene, the repository's rules) found no must-fix; their
+fixes moved no threshold (D14 to D17), and they raised Q9 for S4: whether the overview cap's 56
+edges get headroom, since the demo at event 253 sits exactly at it (M5 §13).
+
+**Next:** S3, the network routes, after S2 merges on the owner's OK (decision 42 (4)); S3 to S5
+go into one pull request as the next plugin version (M5 §9 "Merge plan").
 
 ### Later (R1 and beyond)
 
@@ -4398,8 +4413,8 @@ Git/bpmiq.yml import, MCP App widget.
   links, the document an agent reads over MCP in a seeded project anyway; the expected
   placements stay out (CI checks it). Every eval report
   (`eval/reports/{candidates,replay,placements,descriptive}.*`), the consoles of eval:candidates,
-  eval:replay, eval:placements, eval:descriptive and eval:live, and eval:live's `--json` show
-  the holdout and its recordings through the headline view only (decision 33,
+  eval:replay, eval:placements, eval:descriptive, eval:network and eval:live, and eval:live's
+  `--json` show the holdout and its recordings through the headline view only (decision 33,
   `eval/tools/src/holdout.ts`, `eval/README.md` "Holdout headline view"): gate status, run
   counts and fixed headline ratios rounded down to ranges of five points, each only over at
   least 40 items per denominator, else „–“. Docs, commit messages, pull requests and reports to

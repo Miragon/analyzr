@@ -96,6 +96,7 @@ const LABEL_KEYS = ['agent', 'file', 'landscape', 'llmModel', 'procedure', 'spli
 export const HOLDOUT_KEYS = {
   candidates: gated(['rulePrecision', 'mustLinkInCandidates', 'mustLinkInKeyLexical', 'baselineRecall', 'baselinePrecision']),
   placements: gated(['baselineRecallAt1', 'baselineRecallAt3', 'baselinePrecisionAt1', 'baselineAreaRecallAt1', 'noVotesRecallAt1']),
+  network: gated(['edgesClear', 'focusReadableDesktop', 'focusReadablePhone']),
   descriptive: [
     'name',
     'split',

@@ -14,7 +14,8 @@
     "./personal-data": "./src/personal-data.ts",
     "./impact-merge": "./src/impact-merge.ts",
     "./import-manifest": "./src/api/import-manifest.ts",
-    "./retry-after": "./src/retry-after.ts"
+    "./retry-after": "./src/retry-after.ts",
+    "./network-layout": "./src/network-layout.ts"
   },
   "scripts": {
     "typecheck": "tsc",
