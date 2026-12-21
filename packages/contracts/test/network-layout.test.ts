@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FOCUS_GROUP_CAP,
   NETWORK_ELK_OPTIONS,
+  NETWORK_GEOMETRY_VERSION,
   NETWORK_NODE_HEIGHT,
   NETWORK_NODE_WIDTH,
   NETWORK_OVERVIEW_CAP,
@@ -28,6 +29,7 @@ import {
   layoutNetwork,
   networkGeometry,
   overlappingPairs,
+  overviewFits,
   overviewGraph,
   readableFocusViews,
   segmentCrossesBox,
@@ -61,6 +63,34 @@ describe('the module', () => {
     expect(source).not.toMatch(/^import (?!type )/m);
     expect(source).not.toMatch(/\bfrom '(?:elkjs|node:)|\brequire\(|\.localeCompare\(/);
   });
+
+  it('pins what makes the geometry: a change bumps NETWORK_GEOMETRY_VERSION (the web cache key)', () => {
+    // The web caches a layout by graphKey, the elkjs version and NETWORK_GEOMETRY_VERSION (M5
+    // §2.8). Change the options or the node size only together with the version, then pin both
+    // here and the fixture's geometry in eval/tools/test/network.test.ts.
+    expect({
+      version: NETWORK_GEOMETRY_VERSION,
+      options: NETWORK_ELK_OPTIONS,
+      node: [NETWORK_NODE_WIDTH, NETWORK_NODE_HEIGHT],
+    }).toEqual({
+      version: 1,
+      options: {
+        'elk.algorithm': 'layered',
+        'elk.direction': 'RIGHT',
+        'elk.edgeRouting': 'ORTHOGONAL',
+        'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+        'elk.layered.spacing.nodeNodeBetweenLayers': '44',
+        'elk.spacing.nodeNode': '18',
+        'elk.spacing.edgeNode': '14',
+        'elk.spacing.edgeEdge': '7',
+        'elk.layered.spacing.edgeNodeBetweenLayers': '14',
+        'elk.padding': '[top=24,left=24,bottom=24,right=24]',
+        'elk.randomSeed': '1',
+        'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+      },
+      node: [220, 52],
+    });
+  });
 });
 
 describe('compareNames', () => {
@@ -84,6 +114,28 @@ describe('compareNames', () => {
       'Straße',
       'Übergabe',
       'Zahlung',
+    ]);
+  });
+
+  it('files the decomposed form as the composed one, and other diacritics as their base letters', () => {
+    const decomposed = 'Mu\u0308ller';
+    expect(compareNames(decomposed, 'Müller')).not.toBe(0);
+    // Both before „Mulz“; between themselves by UTF-16 code units (u before ü).
+    expect(['Mulz', 'Müller', decomposed].sort(compareNames)).toEqual([
+      decomposed,
+      'Müller',
+      'Mulz',
+    ]);
+    expect(['Zeta', 'École', 'Eber', 'Ende'].sort(compareNames)).toEqual([
+      'Eber',
+      'École',
+      'Ende',
+      'Zeta',
+    ]);
+    expect(['STRASSE', 'Straße', 'STRAẞE'].sort(compareNames)).toEqual([
+      'STRASSE',
+      'STRAẞE',
+      'Straße',
     ]);
   });
 });
@@ -340,6 +392,17 @@ describe('fitScale', () => {
       Number.POSITIVE_INFINITY,
     );
   });
+
+  it('shows an overview only when it fits at 0.3 or more on its canvas (G5, M5 §4.9)', () => {
+    // 1018 - 32 = 986 px wide: 3286 px fit at 0.3006, 3290 px at 0.2997.
+    expect(overviewFits({ width: 3286, height: 600 })).toBe(true);
+    expect(overviewFits({ width: 3290, height: 600 })).toBe(false);
+    expect(overviewFits({ width: 600, height: 2120 })).toBe(true);
+    expect(overviewFits({ width: 600, height: 2130 })).toBe(false);
+    // The map's own canvas: 1440 × 900 beside the 440 px panel leaves 1000 px.
+    expect(overviewFits({ width: 3286, height: 600 }, { width: 1000, height: 668 })).toBe(false);
+    expect(overviewFits({ width: 0, height: 0 })).toBe(true);
+  });
 });
 
 describe('focusLayout', () => {
@@ -493,6 +556,12 @@ describe('the geometry checks', () => {
     expect(edgesOffTheirBoxes([line(197)], boxes)).toEqual([]);
     expect(edgesOffTheirBoxes([line(196)], boxes)).toEqual(['k']);
     expect(edgesOffTheirBoxes([{ ...line(200), points: [] }], boxes)).toEqual(['k']);
+    // An end that is not a finite point is no end on its box.
+    const nan = { x: Number.NaN, y: Number.NaN };
+    expect(edgesOffTheirBoxes([{ ...line(200), points: [nan, nan] }], boxes)).toEqual(['k']);
+    expect(edgesOffTheirBoxes([{ ...line(200), points: [{ x: 100, y: 25 }, nan] }], boxes)).toEqual(
+      ['k'],
+    );
   });
 
   it('G4 finds a segment through a foreign box, not along its border or through its own', () => {

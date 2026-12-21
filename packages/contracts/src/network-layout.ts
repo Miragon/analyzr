@@ -48,11 +48,22 @@ export const NETWORK_NODE_WIDTH = 220;
 export const NETWORK_NODE_HEIGHT = 52;
 
 /**
- * ELK's node placement (M5 §11 "Scaling", §9 "S2 as delivered"): Brandes–Köpf, ELK's default.
- * It lays the gated landscapes out in half the CPU time of NETWORK_SIMPLEX at the same fit, with
- * fewer bends, and grows gently where NETWORK_SIMPLEX's time explodes (the stress variant).
+ * ELK's node placement (M5 §11 "Node placement", §9 "S2 as delivered"): Brandes–Köpf, ELK's
+ * default. At the same fit it takes about 60 to 65 % of NETWORK_SIMPLEX's CPU time on the
+ * landscapes and 35 to 52 % on the synthetic ones, with 11 to 22 % fewer bends, and grows gently
+ * where NETWORK_SIMPLEX's time explodes (the stress variant).
  */
 export const NETWORK_NODE_PLACEMENT = 'BRANDES_KOEPF';
+
+/**
+ * Version of the overview's geometry for a given layout input and elkjs version: the ELK options
+ * ({@link NETWORK_ELK_OPTIONS}), the node size, the ELK input's order and ids ({@link elkGraph})
+ * and the step to absolute geometry ({@link elkAbsolute}). The web caches a layout by `graphKey`
+ * (what is laid out), the elkjs version and this version (how; M5 §2.8), so a change to any of
+ * them bumps it. Tests pin it: the options and node size in contracts, the event-253 fixture's
+ * geometry in eval-tools (`eval/tools/test/network.test.ts`).
+ */
+export const NETWORK_GEOMETRY_VERSION = 1;
 
 /**
  * The overview's ELK options: the prototype's (M5 §11 "Layout"; layered, direction RIGHT,
@@ -83,7 +94,9 @@ export const NETWORK_ELK_OPTIONS: Readonly<Record<string, string>> = {
  * follows the edges, and at 56 edges the median fit stays at 0.3 or more for 12 to 80 processes
  * (at 60 edges 24 processes are at 0.302, at 64 edges 40 processes below 0.3); 48 processes,
  * half again the largest corpus landscape, keep the overview's boxes few. G1 stays far below its
- * budget at that size (at most 100 ms).
+ * budget at that size (at most 100 ms). The event-253 fixture sits exactly at the edge bound (32
+ * processes, 56 edges); M5 §13 Q9 asks about the headroom. Single random landscapes within the cap
+ * can still fit below 0.3, so the map also checks the drawing itself ({@link overviewFits}).
  */
 export const NETWORK_OVERVIEW_CAP = { processes: 48, edges: 56 } as const;
 
@@ -101,8 +114,10 @@ export interface Viewport {
 }
 
 /**
- * The canvases of G5 and G6 (M5 §6.1): the map's canvas at 1440 × 900 beside the 440 px panel
- * (desktop), and a phone's 390 × 700 below the header (the stacked column, §4.4).
+ * The canvases of G5 and G6 (M5 §6.1): desktop 1018 × 668, §6.1's G6 canvas, which is the
+ * prototype's canvas at 1440 × 900 beside its 360 px panel (the product's 440 px panel leaves
+ * 1000 px there, where every fit S2 measured is about 2 % lower and none flips); a phone's
+ * 390 × 700 below the header (the stacked column, §4.4). The map fits into its real canvas.
  */
 export const NETWORK_VIEWPORTS = {
   desktop: { width: 1018, height: 668 },
@@ -121,7 +136,11 @@ export const FOCUS_READABLE_SHARE = 0.95;
 /** G3: an edge starts and ends within this distance of its own two boxes (px). */
 export const EDGE_END_TOLERANCE = 3;
 
-/** The focus view's columns from this width on, the stacked column below (M5 §4.4, §4.7). */
+/**
+ * The focus view's columns from this window width on, the stacked column below (M5 §4.4, §4.7).
+ * Full groups (948 × 748 px) fit at {@link FOCUS_MIN_SCALE} only in a canvas of about 790 × 630
+ * px, a window of about 1230 px beside the 440 px panel; M5 §9 "S2 as delivered" hands that to S4.
+ */
 export const FOCUS_COLUMNS_FROM_PX = 1024;
 
 /**
@@ -151,16 +170,17 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-const GERMAN_FOLD: Readonly<Record<string, string>> = { ä: 'a', ö: 'o', ü: 'u', ß: 'ss' };
+/** A name as DIN 5007-1 files it: decomposed, its diacritics dropped, lower case, ß as ss. */
+const foldName = (s: string) =>
+  s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ß', 'ss');
 
 /**
- * Names in German order without ICU (decision 38: `localeCompare` depends on the runtime's ICU
- * data): case and umlauts folded as DIN 5007-1 files them (ä as a, ß as ss), then UTF-16 code
- * units, ties by the unfolded name.
+ * Names in German order without ICU collation (decision 38: `localeCompare` depends on the
+ * runtime's ICU data): folded as DIN 5007-1 files them (ä as a, é as e, ß as ss, case-blind, the
+ * composed and the decomposed form alike), then UTF-16 code units, ties by the unfolded name.
  */
 export function compareNames(a: string, b: string): number {
-  const fold = (s: string) => s.toLowerCase().replace(/[äöüß]/g, (c) => GERMAN_FOLD[c] ?? c);
-  return compareStrings(fold(a), fold(b)) || compareStrings(a, b);
+  return compareStrings(foldName(a), foldName(b)) || compareStrings(a, b);
 }
 
 // ---------------------------------------------------------------- ELK
@@ -418,6 +438,20 @@ export function fitScale(
     (viewport.width - 2 * inset) / size.width,
     (viewport.height - 2 * inset) / size.height,
   );
+}
+
+/**
+ * Whether a drawn overview is readable on its canvas (G5): it fits at {@link OVERVIEW_MIN_SCALE}
+ * or more. The map shows the overview only within {@link NETWORK_OVERVIEW_CAP} and when this
+ * holds for its own canvas; else it asks for a process to focus on, as above the cap (M5 §4.9).
+ * The cap keeps the layout cheap; this keeps every drawn overview readable, also for a landscape
+ * within the cap that lays out wider than the synthetic ones the cap was derived from.
+ */
+export function overviewFits(
+  size: { readonly width: number; readonly height: number },
+  viewport: Viewport = NETWORK_VIEWPORTS.desktop,
+): boolean {
+  return fitScale(size, viewport) >= OVERVIEW_MIN_SCALE;
 }
 
 // ---------------------------------------------------------------- the focus view
@@ -721,7 +755,8 @@ export function distanceToBox(p: Point, box: Box): number {
 
 /**
  * G3: the edges whose first point is not within `tolerance` of the `from` box or whose last point
- * is not within it of the `to` box (an edge without points counts too).
+ * is not within it of the `to` box (an edge without points, or with an end that is not a finite
+ * point, counts too).
  */
 export function edgesOffTheirBoxes(
   edges: readonly EdgeLine[],
@@ -740,8 +775,9 @@ export function edgesOffTheirBoxes(
         to === undefined ||
         first === undefined ||
         last === undefined ||
-        distanceToBox(first, from) > tolerance ||
-        distanceToBox(last, to) > tolerance
+        // Negated, so that a NaN distance (an end that is not a finite point) fails too.
+        !(distanceToBox(first, from) <= tolerance) ||
+        !(distanceToBox(last, to) <= tolerance)
       );
     })
     .map((e) => e.key);
