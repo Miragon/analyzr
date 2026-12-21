@@ -452,7 +452,7 @@ describe('impactOf: the walk state', () => {
     return {
       distance: [...distance],
       via: [...via].sort((a, b) => a[0] - b[0]),
-      withheld: withheld.sort(),
+      withheld: withheld.sort((a, b) => a - b),
     };
   }
 
@@ -504,7 +504,7 @@ describe('impactOf: the walk state', () => {
               expect({
                 distance: [...merged.distance],
                 via,
-                withheld: [...merged.withheld].sort(),
+                withheld: [...merged.withheld].sort((a, b) => a - b),
               }).toEqual(reference);
               withheld += merged.withheld.size;
             }

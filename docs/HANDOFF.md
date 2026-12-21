@@ -106,7 +106,9 @@ and code are in English.
   the event-253 fixture, unit and CPU tests; Q7's recommended default, the reply rule at depth 3;
   no contract, route, plugin or dependency change), is on the branch
   `dominikhorn93/m5-s1-network-core` with the fixes of three reviews and every gate green (M5 §9
-  "S1 as delivered", D1 to D19). It merges on the owner's OK (decision 42 (4)).
+  "S1 as delivered", D1 to D19). It merges on the owner's OK (decision 42 (4)). The branch also
+  steadies two server tests that count a database's open transactions: they count client backends
+  only, since an autovacuum worker on a fresh test database can hold one.
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),

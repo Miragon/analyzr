@@ -6,6 +6,7 @@ import type { Ref } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { asks } from '../src/network/impact.ts';
+import { compareStrings } from '../src/order.ts';
 import { impactOf, networkGraph, projectNetwork, tracePaths } from '../src/index.ts';
 import type { NetworkGraph, ProcessNetworkBody } from '../src/index.ts';
 import { loadNordwindDemo253 } from './fixtures/nordwind-demo-253.ts';
@@ -58,7 +59,7 @@ describe('the event-253 fixture: the network', () => {
           (e) =>
             `${nameOf(e.from)} > ${nameOf(e.to)} ${e.relations
               .map((m) => m.tier)
-              .sort()
+              .sort(compareStrings)
               .join(',')}`,
         ),
     ).toEqual([
@@ -95,7 +96,7 @@ describe('the event-253 fixture: the network', () => {
   it('counts the degree with the flows, and 9 findings on 8 processes', () => {
     const top = [...net.nodes]
       .map((n) => [n.name, n.degree.in + n.degree.out] as const)
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de'))
+      .sort((a, b) => b[1] - a[1] || compareStrings(a[0], b[0]))
       .slice(0, 4);
     expect(top).toEqual([
       ['Order handling', 10],
@@ -131,7 +132,7 @@ describe('the event-253 fixture: the reply rule', () => {
           trips.push(`${graph.nodes[a]!.name} asks ${graph.nodes[b]!.name}`);
       }
     }
-    expect(trips.sort()).toEqual([
+    expect(trips.sort(compareStrings)).toEqual([
       'Dealer onboarding asks Kreditprüfung',
       'Kreditprüfung asks Auskunftei-Schnittstelle',
       'Lieferantenrechnung prüfen asks Zahlungslauf Kreditoren',

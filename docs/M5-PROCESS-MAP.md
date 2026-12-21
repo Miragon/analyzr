@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged (#54); S1 delivered on `dominikhorn93/m5-s1-network-core` (decision 43 (2), §9 "S1 as delivered"); Q7 and Q8 are asked at S5 and S6 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 delivered (decision 43 (2), §9 "S1 as delivered"); Q7 and Q8 are asked at S5 and S6 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -142,8 +142,9 @@ The projection is computed on read and never stored, like M4's "reached by call"
     unresolved. Its rows grow with the relations and flows, not with the models' elements (up to
     50,000 per file, `packages/bpmn-facts/src/input.ts`).
     - `isStart` is computed in SQL from `attrs->>'elementType' = 'bpmn:StartEvent'` together with
-      `scope`, as `inEndpointScope` reads them (`packages/relations/src/endpoints.ts`), for the
-      reply rule (§3.2). The kind does not say it: `msg_catch` also covers boundary and
+      `scope` and `event_def` (the typed start of an event subprocess counts), as
+      `inEndpointScope` reads them (`packages/relations/src/endpoints.ts`), for the reply rule
+      (§3.2). The kind does not say it: `msg_catch` also covers boundary and
       intermediate events and receive tasks.
     - The label (at most 200 characters) is read for the edge members (§2.2); `projectNetwork`
       keeps it only for the listed ones.
@@ -1347,7 +1348,7 @@ in, and D16 to D19 record their choices.
   - Synthetic landscapes (`network-cost.test.ts`) of 100, 250, 400, 1,000, 1,600 and 4,000
     models, with 433, 1,084, 1,736, 4,341, 6,947 and 17,370 relations, the overview's bounds lifted
     (D19):
-    - the projection, the graph, two impacts at depth 10 and a path search of 3 to 6 paths take 4,
+    - the projection, the graph, two impacts at depth 10 and a path search of 3 to 8 paths take 4,
       8 to 9, 13, 34 to 38, 58 to 63 and 178 to 189 ms; `projectNetwork` alone takes 1, 3, 5 to 6,
       16, 27 and 84 ms;
     - the overview of 400 models is 941,280 characters;
@@ -1409,9 +1410,9 @@ in, and D16 to D19 record their choices.
   - D10. `withheldByReplyRule` counts the distinct (from, to) hops withheld in either walk that
     would have reached a process the walk did not reach, or reached later. A reply withheld from
     S's asked state to an asker the walk lists at that distance or nearer, the start included,
-    held nothing back and does not count; it may be followed from S's other state. The panel's
-    „Antworten an andere Anfragende zählen nicht weiter (n).“ then never names a process listed
-    as near.
+    held nothing back and does not count; it may be followed from S's other state. Each walk
+    counts for itself: a reply the „gilt“ walk withheld still counts when the open walk lists that
+    asker as `open` at the same distance, since it was held back from „gilt“.
   - D11. Paths:
     - `pathCount` counts every simple path within `maxHops` (a minimum when `complete` is false);
     - hops of a flow say `modelled` and have no relation ids;
@@ -1465,6 +1466,9 @@ in, and D16 to D19 record their choices.
     accepted calls) needs `apps/server/src/domain/use-cases/value-chains.ts`; S3 pins it.
   - `headTopology`'s SQL gives §2.3's fourth step for message flows' ends (D17), and §2.7's row pin
     counts the findings' refs (D2).
+  - §2.8's memo bounds its entries by serialized length, but a `NetworkGraph` holds Maps and its
+    adjacency sits in a WeakMap beside it (up to nine CSR arrays, about 3.7 MB at 2,000 processes
+    and 50,000 edges), none of which a JSON length sees: S3 counts a graph's bytes itself.
 - **Gates:** §6.7's gates and the plugin check (`pnpm --filter @analyzr/integrate generate`, then
   no diff under `plugins/`) are run before the push; HANDOFF records the result when the owner
   merges.

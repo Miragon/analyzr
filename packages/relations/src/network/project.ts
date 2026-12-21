@@ -41,7 +41,8 @@ const LIVE: ReadonlySet<RelationStatus> = new Set(['accepted', 'proposed', 'held
  * Whether a fact is a start event in endpoint scope: `elementType` `bpmn:StartEvent` and
  * {@link inEndpointScope} (directly in a process, or the typed start of an event subprocess).
  * The kind does not say it: `msg_catch` also covers boundary and intermediate events and receive
- * tasks. `headTopology` computes it in SQL from the same two attributes.
+ * tasks. `headTopology` computes it in SQL from `elementType`, `scope` and `event_def`, as
+ * {@link inEndpointScope} reads them.
  */
 export function isNetworkStart(fact: Fact): boolean {
   return fact.attrs.elementType === 'bpmn:StartEvent' && inEndpointScope(fact);
@@ -366,13 +367,14 @@ function resolve(input: NetworkInput): Resolved {
       continue;
     }
     if (from === MISSING || to === MISSING) {
-      if (LIVE.has(status)) {
+      const atProcess = from === MISSING ? to : from;
+      if (LIVE.has(status) && typeof atProcess === 'number') {
         openEnds.push({
           relationId: relation.id,
           type: relation.type,
           status,
           endpointState: relation.endpointState,
-          atProcess: from === MISSING ? (to as number) : from,
+          atProcess,
           side: from === MISSING ? 'to' : 'from',
         });
       }
