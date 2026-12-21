@@ -100,17 +100,19 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-21 (M5 S1 and S2):** `main` is `e9d6f34`, the squash merge of
+- **Status 2026-12-21 (M5 S1 and S2):** `main` is `2933f66`, the squash merge of
+  [#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57)
+  (decision 45 (1)), on top of
   [#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56)
-  (decision 44 (1)): M5 S1, the pure network core in `@analyzr/relations` (`projectNetwork`,
-  `impactOf`, `tracePaths`, the event-253 fixture; M5 §9 "S1 as delivered", D1 to D19), is done.
-  M5 S2 (decision 44 (2)), the layout module `@analyzr/contracts/network-layout`, elkjs 0.12.2 in
-  eval-tools, `eval:network` on the console and the ELK worker spike under the web UI's CSP, is on
-  the branch `dominikhorn93/m5-s2-layout` with the fixes of four reviews and every gate green
-  (M5 §9 "S2 as delivered", D1 to D17; the overview cap 48 processes and 56 edges, the map's
-  overview only where it fits at 0.3, `BRANDES_KOEPF`). It merges on the owner's OK (decision 42
-  (4)); no pull request is open yet. Q9 (the cap's headroom: the demo at event 253 sits exactly
-  at its 56 edges) is asked at S4 (M5 §13).
+  (`e9d6f34`, decision 44 (1)). M5 S1, the pure network core in `@analyzr/relations`
+  (`projectNetwork`, `impactOf`, `tracePaths`, the event-253 fixture; M5 §9 "S1 as delivered", D1
+  to D19), is done. So is M5 S2, the layout module `@analyzr/contracts/network-layout`, elkjs
+  0.12.2 in eval-tools, `eval:network` in CI and the gate lists, and the ELK worker spike under the
+  web UI's CSP (M5 §9 "S2 as delivered", D1 to D17; the overview cap 48 processes and 56 edges,
+  the map's overview only where it fits at 0.3, `BRANDES_KOEPF`). Q9 (the cap's headroom: the
+  demo at event 253 sits exactly at its 56 edges) is asked at S4 (M5 §13). M5 S3, the network
+  routes, is built on the branch `dominikhorn93/m5-s3-routes` (decision 45 (2)); S3 to S5 go into
+  one pull request as the plugin version after 0.1.13 (decision 42 (4)).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -155,9 +157,9 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decision 42): S3 after S2 (S0
-  and S1 are done; S2 waits on its branch for the owner's merge OK). The owner's live session with
-  the integrate plugin on `main` at 0.1.12 (§8), and after it
+- **Next:** the process network map (§7 "Process network map, M5"; decisions 42 and 45): S3 to
+  S5 on branches, as one pull request after 0.1.13 (S0 to S2 are done). The owner's live session
+  with the integrate plugin on `main` at 0.1.12 (§8), and after it
   the rest of M6 S6 step 5 with F6 and F7 as the session shows them and the six bundled packages
   held back from #48 and #52, at #52's versions, prepared on the branch
   `dominikhorn93/deps-bundled-0.1.13`, as the next free integrate plugin version, 0.1.13 (decisions
@@ -1942,6 +1944,13 @@ and code are in English.
     squash-merged as `e9d6f34` once CI was green. (2) **What comes next** („S2 beginnen“): M5
     S2, the layout module and `eval:network`, on a branch of its own, merged with the owner's OK
     at any time (decision 42 (4)).
+45. **#57 merged, and M5 S3 on a branch** (2026-12-21). (1) **#57** („Ja, wenn CI grün“):
+    [#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57),
+    squash-merged as `2933f66` once CI was green. (2) **What comes next** („S3 auf Branch
+    beginnen“): M5 S3, the network routes, on the branch `dominikhorn93/m5-s3-routes`, with no
+    pull request until S3 to S5 are done and 0.1.13 is on `main`; S3 to S5 then go into one pull
+    request as the plugin version after 0.1.13 (decision 42 (4)), and the owner sees the drawn map
+    from S4 on the branch before it merges.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -4303,14 +4312,14 @@ define impact per type. M5 §11 keeps its numbers; the concept answers (a) with 
 merged as `e9d6f34` (#56, decision 44 (1)): M5 §9 "S1 as delivered".
 
 **S2** (2026-12-21), the layout module `@analyzr/contracts/network-layout`, elkjs in eval-tools,
-`eval:network` and the ELK worker spike, is on the branch `dominikhorn93/m5-s2-layout`: M5 §9 "S2
+`eval:network` and the ELK worker spike, is merged as `2933f66` (#57, decision 45 (1)): M5 §9 "S2
 as delivered", with the thresholds in M5 §6.1 and the measurements in M5 §11. Four reviews (the
 concept, adversarial, the holdout's hygiene, the repository's rules) found no must-fix; their
 fixes moved no threshold (D14 to D17), and they raised Q9 for S4: whether the overview cap's 56
 edges get headroom, since the demo at event 253 sits exactly at it (M5 §13).
 
-**Next:** S3, the network routes, after S2 merges on the owner's OK (decision 42 (4)); S3 to S5
-go into one pull request as the next plugin version (M5 §9 "Merge plan").
+**Next:** S3, the network routes, on the branch `dominikhorn93/m5-s3-routes` (decision 45 (2)); S3
+to S5 go into one pull request as the plugin version after 0.1.13 (M5 §9 "Merge plan").
 
 ### Later (R1 and beyond)
 
