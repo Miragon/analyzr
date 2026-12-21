@@ -28,12 +28,14 @@ const CHAIN_CHUNK_MESSAGE =
  * `@analyzr/contracts/amendment-labels`, for the „Vorschau“'s batches (M6
  * S2b follow-up) `@analyzr/contracts/impact-merge`, and for a dropped
  * bundle's manifest (UX8) `@analyzr/contracts/import-manifest`, the one with
- * zod, loaded with a dynamic import (all but `paths` and `impact-merge` in
- * lazy chunks only, which the bundle guard checks). `paths` entries match the bare specifier
+ * zod, loaded with a dynamic import, and for the process network's map (M5
+ * S2, imported from S4 on) `@analyzr/contracts/network-layout` (all but
+ * `paths` and `impact-merge` in lazy chunks only, which the bundle guard
+ * checks). `paths` entries match the bare specifier
  * only, so a pattern restricts every other subpath.
  */
 const CONTRACTS_MESSAGE =
-  'Import types from @analyzr/client; constants live in src/lib/limits.ts; the file rule comes from @analyzr/contracts/paths, the open-question labels from @analyzr/contracts/open-question-labels, the answer sheet reader from @analyzr/contracts/open-question-csv, the personal-data check from @analyzr/contracts/personal-data, the amendment labels from @analyzr/contracts/amendment-labels, the merge of the preview batches from @analyzr/contracts/impact-merge, the schema of a bundle manifest from @analyzr/contracts/import-manifest (a dynamic import).';
+  'Import types from @analyzr/client; constants live in src/lib/limits.ts; the file rule comes from @analyzr/contracts/paths, the open-question labels from @analyzr/contracts/open-question-labels, the answer sheet reader from @analyzr/contracts/open-question-csv, the personal-data check from @analyzr/contracts/personal-data, the amendment labels from @analyzr/contracts/amendment-labels, the merge of the preview batches from @analyzr/contracts/impact-merge, the schema of a bundle manifest from @analyzr/contracts/import-manifest (a dynamic import), the layout of the process network from @analyzr/contracts/network-layout (the lazy canvas chunk of the map).';
 const CONTRACTS_RESTRICTION = {
   paths: [{ name: '@analyzr/contracts', message: CONTRACTS_MESSAGE, allowTypeImports: true }],
   patterns: [
@@ -47,6 +49,7 @@ const CONTRACTS_RESTRICTION = {
         '!@analyzr/contracts/amendment-labels',
         '!@analyzr/contracts/impact-merge',
         '!@analyzr/contracts/import-manifest',
+        '!@analyzr/contracts/network-layout',
       ],
       message: CONTRACTS_MESSAGE,
       allowTypeImports: true,
