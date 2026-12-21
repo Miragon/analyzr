@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 in progress on this branch; Q7 and Q8 are asked at S5 and S6 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged (#54); S1 delivered on `dominikhorn93/m5-s1-network-core` (decision 43 (2), §9 "S1 as delivered"); Q7 and Q8 are asked at S5 and S6 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -1183,6 +1183,220 @@ DEVELOPMENT.md updated with the measured numbers):
 
 **Later.** A criteria table (Criterion | Status | Evidence) and, per slice, an "As delivered"
 block and a checklist, as in M4 §9.
+
+**S1 as delivered** (2026-12-21, branch `dominikhorn93/m5-s1-network-core`, decision 43 (2)).
+The pure network core in `@analyzr/relations`. It changes no contract, route, plugin, dependency
+or migration. Q7 is still open, so S1 builds its recommended default: the reply rule, depth 3.
+
+- **Code** (`packages/relations/src/network/`; no `node:` import; every order by `compareStrings`):
+  - `types.ts`:
+    - the input as S3's one snapshot gives it: `NetworkInput {models, relations, topology,
+      findings}`, with
+      - `NetworkModel` (id, key, name, stage and the stored `processes`),
+      - `NetworkRelation` (no provenance, rationale or question),
+      - `NetworkTopology` (the rows `headTopology` reads: `TopologyFact`, `TopologyPool`, the
+        `MessageFlowInfo`s),
+      - `NetworkFinding` (kind and refs);
+    - the answers of §2.6, §3.2 and §3.3 without `projectId`, `seq` and `graphKey`, which S3 adds;
+    - the bounds of §2.7 (`NETWORK_BOUNDS`) and the walks' limits (`WALK_LIMITS`), both
+      overridable by tests.
+  - `project.ts`:
+    - `projectNetwork(input, {focus?, bounds?})`;
+    - `networkGraph(input)`: the label-free graph that `?focus=`, impact and paths walk; per edge
+      its holding, live and rejected relation ids and its flows, plus the open ends and the legs
+      of the reply rule;
+    - `networkLayoutInput(graph)`: the canonical JSON of `NETWORK_LAYOUT_VERSION` (1), the live
+      node refs and the live edge keys, which S3 hashes into `graphKey`;
+    - `networkReadTooLarge`;
+    - `networkTopology(projectFacts, relations, findings)`: the rows `headTopology` will read,
+      computed from `ProjectFacts`; the tests and the fixture builder use it, and S3 can compare
+      its SQL with it.
+  - `impact.ts`: `impactOf(graph, query, limits?)`.
+    - The adjacency is CSR per orientation and walk mode, cached per graph in a `WeakMap`.
+    - The „gilt“ walk runs first, then the open walk, under one budget.
+  - `paths.ts`: `tracePaths(graph, query, limits?)`.
+    - It runs a reachability search over the walk states.
+    - A reverse breadth-first lower bound prunes the enumeration.
+    - The enumeration is breadth-first, over simple paths at every level up to `maxHops`, and keeps
+      the best 10.
+    - Then the hints.
+- **Tests:** 85 in `packages/relations/test/network-{project,impact,paths,fixture,cost}.test.ts`.
+  - They cover §6.2's table.
+  - `test/support/network.ts` builds inputs as the use case would read them. `shuffledInput`
+    reverses and rotates every list; the projection, the focus, the layout input, impact and paths
+    give identical JSON for it.
+  - The walk is compared with a reference walk over the concept's `(process, partner)` states
+    (D15) on six random graphs of shared services, in three orientations, two modes, every start
+    and depths 1, 2, 3 and 6.
+  - `test/support/timing.ts` is the copy of `expectLinearTime`, named in its two twins.
+- **The fixture:** `test/fixtures/nordwind-demo-253.json`, 79,947 bytes.
+  - `test/fixtures/build-nordwind-demo-253.ts` builds it from the prototype's data directory
+    (`landscape.json`, `facts/all.json`, `vc-main.json`, `placements.json`). It refuses a paged
+    placement listing, and with the prototype's `graph.json` it checks every relation's processes
+    and every placement („57 of 57 relations, 29 of 29 placements“).
+  - Contents: 31 models, 57 relations, 100 topology facts, 17 message flows (7 models), 8 visible
+    findings, chain `main`'s 34 steps (12 top-level) and 29 placements (all proposed, one per
+    process, so 3 processes are unplaced).
+  - It holds no rationale, question or documentation, and imports nothing from eval-tools.
+- **Concept pins on the fixture:** all hold, none needed a code change.
+  - 32 nodes; 54 relation edges, of which three carry two relations (a key-tier and a lexical
+    message: Parcel shipping → Rechnungsstellung, Parcel shipping → Kundenbenachrichtigung
+    Lieferverzug, Marketplace order import → Order handling); 2 flow edges (keys „Antwort“ and
+    „Auskunftsanfrage“).
+  - Five process pairs are joined both ways (10 edges).
+  - Accepted only: 9 edges touch 11 processes. With the flows: 11 edges touch 13, and 19 have no
+    line.
+  - `size`: 57 relations, 2 flows, nothing unresolved, outside a process or a self loop.
+  - Every node is connected. Degree is highest for Order handling (10), then Bestellanforderung,
+    Kreditprüfung and Rechnungsstellung (7 each). 9 findings fall on 8 processes.
+  - The six round trips are all told apart by their start events:
+    - Dealer onboarding, and Order handling, ask Kreditprüfung;
+    - Kreditprüfung asks Auskunftei-Schnittstelle;
+    - Lieferantenrechnung prüfen asks Zahlungslauf Kreditoren;
+    - Reklamationsbearbeitung, and Returns, ask Gutschrift erstellen.
+  - The dependents of Order handling are Kreditprüfung (1, open), Auskunftei-Schnittstelle (2,
+    open, over the flow) and Bestellanforderung (3, open), with 1 hop withheld: Dealer onboarding
+    is out and Auskunftei-Schnittstelle is in.
+  - Marketplace order import reaches Kreditprüfung at distance 2 via Order handling.
+  - At distance 1, Kreditprüfung's dependents are Auskunftei-Schnittstelle („gilt“, the flow),
+    Dealer onboarding and Order handling (both open). With `include=accepted`, only
+    Auskunftei-Schnittstelle.
+  - Order handling's dependencies at distance 1: Kommissionierung und Verpackung and Parcel
+    shipping („gilt“, accepted calls), then six open ones.
+  - Order handling → Rechnungsstellung gives 2 paths, both needing an open relation:
+    - call accepted → Parcel shipping, message proposed → Rechnungsstellung;
+    - a three-hop path via Kommissionierung und Verpackung and Speditionsversand.
+    - With `include=accepted` there is no path, and the hint is `exists-with-open`.
+  - Cross-checks:
+    - Type-blind reachability over the relations, at any depth, gives §11's figures. Order
+      handling reaches 12 along the arrows. Kreditprüfung reaches 12 along them and 20 against
+      them.
+    - At depth 10 without the flows, this rule gives Monatsabschluss 16 dependents and
+      Briefversand über Druckdienstleister 14, the figures §3.2 cites against the symmetric
+      variant's 6 and 4.
+- **Impact on the fixture at depth 3** (`network-fixture.test.ts` pins it). Each direction gives
+  the processes reached, of them „gilt“, and the hops withheld by the reply rule:
+
+  | Process (model) | Dependents | „gilt“ | Withheld | Dependencies | „gilt“ | Withheld |
+  |---|---:|---:|---:|---:|---:|---:|
+  | Management-Reporting (`controlling/management-reporting`) | 0 | 0 | 0 | 1 | 0 | 0 |
+  | Bestellfreigabe (`einkauf/archiv/bestellfreigabe-2019`) | 4 | 0 | 0 | 0 | 0 | 0 |
+  | Bestellanforderung (`einkauf/bestellanforderung`) | 4 | 0 | 0 | 14 | 0 | 1 |
+  | Bestellfreigabe (`einkauf/bestellfreigabe`) | 4 | 0 | 0 | 0 | 0 | 0 |
+  | Lieferantenanlage (`einkauf/lieferantenanlage`) | 0 | 0 | 0 | 9 | 0 | 0 |
+  | Briefversand über Druckdienstleister (`finanzen/briefversand`) | 8 | 3 | 0 | 0 | 0 | 0 |
+  | E-Rechnung versenden (`finanzen/e-rechnung-versand`) | 4 | 0 | 0 | 0 | 0 | 0 |
+  | Forderungsmanagement (`finanzen/forderungsmanagement`) | 0 | 0 | 0 | 12 | 2 | 0 |
+  | Gutschrift erstellen (`finanzen/gutschrift`) | 9 | 0 | 2 | 8 | 1 | 2 |
+  | Auskunftei-Schnittstelle (`finanzen/kreditpruefung`) | 7 | 1 | 0 | 13 | 1 | 0 |
+  | Kreditprüfung (`finanzen/kreditpruefung`) | 6 | 1 | 2 | 18 | 1 | 3 |
+  | Lieferantenrechnung prüfen (`finanzen/lieferantenrechnung`) | 6 | 0 | 0 | 11 | 0 | 0 |
+  | Mahnwesen (`finanzen/mahnwesen`) | 2 | 1 | 0 | 6 | 1 | 0 |
+  | Monatsabschluss (`finanzen/monatsabschluss`) | 12 | 0 | 0 | 0 | 0 | 0 |
+  | Rechnungsstellung (`finanzen/rechnungsstellung`) | 4 | 0 | 1 | 6 | 0 | 0 |
+  | Zahlungseingang (`finanzen/zahlungseingang`) | 8 | 0 | 1 | 0 | 0 | 0 |
+  | Zahlungslauf Kreditoren (`finanzen/zahlungslauf`) | 7 | 0 | 1 | 6 | 0 | 0 |
+  | Bestandsüberwachung (`lager/bestandsueberwachung`) | 4 | 0 | 0 | 0 | 0 | 0 |
+  | Kommissionierung und Verpackung (`lager/kommissionierung`) | 12 | 3 | 1 | 1 | 0 | 0 |
+  | Wareneingang (`lager/wareneingang`) | 5 | 0 | 0 | 10 | 1 | 0 |
+  | Parcel shipping (`logistik/shipping`) | 11 | 3 | 1 | 0 | 0 | 0 |
+  | Speditionsversand (Paletten) (`logistik/speditionsversand`) | 5 | 0 | 0 | 2 | 0 | 0 |
+  | Customer account lock (`partner/customer-account-lock`) | 0 | 0 | 0 | 5 | 0 | 0 |
+  | Dealer onboarding (`partner/partner-onboarding`) | 3 | 0 | 1 | 5 | 0 | 1 |
+  | Produktrückruf (`qualitaet/produktrueckruf`) | 11 | 0 | 2 | 0 | 0 | 0 |
+  | Wareneingangsprüfung (`qualitaet/wareneingangspruefung`) | 3 | 1 | 0 | 0 | 0 | 0 |
+  | Ersatzlieferung (`service/ersatzlieferung`) | 10 | 1 | 1 | 3 | 2 | 0 |
+  | Kundenbenachrichtigung Lieferverzug (`service/kundenbenachrichtigung`) | 0 | 0 | 0 | 4 | 0 | 0 |
+  | Reklamationsbearbeitung (`service/reklamation`) | 10 | 0 | 2 | 7 | 3 | 1 |
+  | Returns (`service/returns`) | 1 | 0 | 1 | 8 | 0 | 2 |
+  | Marketplace order import (`vertrieb/marketplace-order-import`) | 3 | 0 | 1 | 0 | 0 | 0 |
+  | Order handling (`vertrieb/order-handling`) | 3 | 0 | 1 | 17 | 2 | 1 |
+
+  For Q7, the same walk without the reply rule reaches more:
+  - At depth 3 it reaches 12 more in each direction, from 13 processes. The largest changes are
+    Dealer onboarding's dependencies (5 → 13), Returns' dependents (1 → 4), and Order handling
+    (3/17 → 4/18). Every other change is one more process.
+  - At depth 10 it reaches 27 more in each direction. The largest changes are Returns' dependents
+    (1 → 14) and Dealer onboarding's dependencies (10 → 25).
+- **Measured.** CPU time on an idle 12-core VM, best of 5 to 7 runs:
+  - The fixture:
+    - `projectNetwork` 0.17 ms; `networkGraph` 0.15 ms;
+    - all 64 impact answers (32 processes, both directions, depth 3) 0.6 ms;
+    - `tracePaths` for all 1,024 ordered pairs 7.2 ms;
+    - the overview's JSON 46,370 characters before `projectId`, `seq` and `graphKey`; the layout
+      input 7,558.
+  - Synthetic landscapes (`network-cost.test.ts`) of 100, 400, 1,600 and 4,000 models, with 434,
+    1,737, 6,948 and 17,371 relations:
+    - the projection, the graph, two impacts at depth 10 and a path search take 3.0, 14, 50 and
+      175 ms; `projectNetwork` alone takes 1.0, 5.0, 20 and 74 to 82 ms;
+    - the overview of 400 models is 942,000 characters;
+    - at 1,600 models and more, the overview answers `tooLarge` past `MAX_NETWORK_EDGES`.
+    - `expectLinearTime` (`growth: 4`, 100 against 400 models) holds.
+  - The hub of 300 relations in and 300 out, with 150 round trips: 8 impacts at depth 10 and 4
+    path searches take 4 ms together. Each open walk examines 1,350 to 1,500 edges; with the
+    partner states it examined 46,050 to 68,550, and the same queries took 19 ms (D15).
+  - The complete graph of 12 processes at `maxHops` 10: 4 ms until the budget of 100,000 runs out,
+    with 9,077 paths counted (`complete: false`).
+  - Answer sizes at the caps, with 456-character refs and 200-character names:
+    - impact over 600 reached processes and 150 open ends: 399,398 characters, 261 entries and
+      100 open ends, `truncated`. Unbounded it would be 713,445 characters with 500 entries,
+      which matches §3.2's estimate of about 710,000.
+    - paths: 10 paths of 10 hops with 5 relation ids each, 212,630 characters.
+  - Topology rows: three models at the parse limit of 50,000 elements give rows only for the
+    relations', flows' and findings' ends.
+- **Deviations and choices** (D1, …):
+  - D1. `TopologyFact` has `key`, the end's name, so `headTopology` reads one more column than §2.3
+    lists. Its source:
+    - for a call: the static `calledElement`, null when dynamic;
+    - for a message or signal: `attrs.messageName` or `attrs.signalName`.
+
+    Relations carry names only in rule-tier proposals' attributes, so edge `keys` (§2.2) need the
+    fact. A flow's keys are its `messageName` plus its end facts' keys.
+  - D2. `headTopology` also reads the facts at the refs of the visible findings, so findings count
+    in their processes. Its rows still grow with relations, flows and findings, not with
+    elements.
+  - D3. `findings` is the visible findings: S3 runs `visibleFindings` first. Only `kind` and
+    `refs` are read, and `claim-bound` is skipped as well.
+  - D4. Past a read bound the answer has its own shape, `NetworkReadTooLarge {tooLarge {models,
+    relations}}`, which every route returns as it is. Past an overview bound, the overview's
+    `tooLarge` carries all four totals.
+  - D5. S3 adds `projectId`, `seq` and `graphKey`. The 400,000-character bound keeps
+    `ANSWER_RESERVE` (32 characters) free for `seq`.
+  - D6. An unknown focus, process, `from` or `to` returns `null` (S3's 404). A depth or `maxHops`
+    outside 1 to 10 throws a `RangeError`; the contracts refuse it first (422).
+  - D7. The name falls back to the model key after the model name. `keyCount` is always present;
+    `relationCount` appears only when not all members are listed.
+  - D8. `endpoint-changed` and a stored `endpoint-missing` count for accepted relations only, at
+    both processes.
+  - D9. Impact's `openEnds` are relations with a gone end, at a reached process (or the start),
+    where the walk would go on towards the gone end. With `include=accepted`, only accepted ones
+    are listed. They are ordered by the process's distance, the process and the relation id.
+  - D10. `withheldByReplyRule` counts the distinct (from, to) hops withheld in either walk.
+  - D11. Paths:
+    - `pathCount` counts every simple path within `maxHops` (a minimum when `complete` is false);
+    - hops of a flow say `modelled` and have no relation ids;
+    - `strongestStatus` ranks accepted, then proposed, then held;
+    - `NetworkPath.needsOpen` says whether a path needs an open relation.
+  - D12. Members are listed until the first edge whose members no longer fit within
+    `MAX_NETWORK_MEMBERS`. That edge and every later one carry counts and keys only, so the cut is
+    one point in edge order.
+  - D13. With `?focus=` the bounds apply to the shown nodes and edges, and `size` stays the whole
+    network's.
+  - D14. The fixture is in `.prettierignore`, since the builder writes it as it is.
+  - D15. The walk keeps `(process, asked)` where §3.2 says `(process, partner)`. The answers do
+    not change:
+    - Every partner state of S makes the same hops: the return to P is also a hop to an asker of
+      S.
+    - Withheld hops are counted as the partner states would count them: from S, every asker once
+      two partners entered S within the depth, else every asker but the partner.
+    - `network-impact.test.ts` pins the equivalence.
+
+    A process then has at most two states, so a shared service with k askers costs its edges twice,
+    not k times (the hub above). `tracePaths` uses the same flag, since a simple path never
+    returns to its partner.
+- **Gates:** §6.7's gates and the plugin check (`pnpm --filter @analyzr/integrate generate`, then
+  no diff under `plugins/`) are run before the push; HANDOFF records the result when the owner
+  merges.
 
 ## 10. Out of scope
 

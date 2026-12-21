@@ -717,6 +717,7 @@ packages/bpmn-facts/ fact extraction (CONCEPT §2); src/amend.ts: model amendmen
                      splices (`applyAmendments`, `readAmendable`, M6 S5c-2)
 packages/relations/  rules, candidates (with the prepared index indexCandidates), baseline-label/1, baseline-prefix/1 and the name-stem rule (placement.ts, M4);
                      fan-out.ts: the bound on pairs by a shared name (owner decision 35)
+                     network/: the process network (projectNetwork, impactOf, tracePaths; M5 S1)
 packages/procedures/ agent procedures as Markdown with frontmatter (relations.md = analyzr-relations; MCP get_procedure),
                      src/wrappers.ts (MCP prompt and skill text), scripts/generate.ts (writes the plugin's skill)
 plugins/analyzr/     Claude Code plugin: .claude-plugin/plugin.json, skills/relations/SKILL.md (generated, do not edit)
@@ -5178,6 +5179,40 @@ start/intermediate catch (whatever the event definition, scope or process), call
 to process-model name (file stem, or process/pool name in collaborations). Facts lack
 timer/conditional/link and error/escalation events, so the eval passes them in as `extraEvents` from
 a full parse.
+
+**Process network** (M5 S1; `packages/relations/src/network/`, pure, no `node:` import;
+docs/M5-PROCESS-MAP.md §2, §3 and §9 "S1 as delivered").
+- `projectNetwork(input, {focus?, bounds?})` takes one snapshot of stored head state
+  (`NetworkInput`). Its parts:
+  - the models with their stored processes;
+  - the non-obsolete relations;
+  - the rows `headTopology` will read (`networkTopology` computes them from `ProjectFacts`);
+  - the visible findings.
+- It gives one node per `bpmn:process` and one edge per `(type, from, to)`, plus in-model message
+  flows as `flow` edges. It adds open ends, sizes and M5 §2.7's bounds (`NETWORK_BOUNDS`). Past a
+  read bound it answers `NetworkReadTooLarge`.
+- `networkGraph` is the label-free graph that impact and paths walk. `networkLayoutInput` is the
+  canonical input that S3 hashes into `graphKey`.
+- `impactOf` walks per relation type: a call runs from callee to caller, every other type and a
+  flow along its arrow.
+  - It applies the reply rule at depth 3, Q7's recommended default.
+  - It gives two certainties, „gilt“ first, then open.
+  - One budget covers both walks: 200,000 edges examined.
+  - The answer's JSON stays within 400,000 characters.
+- `tracePaths` runs a reachability search, then enumerates simple paths along the arrows, within a
+  budget of 100,000.
+- The walk keeps `(process, asked)`. It is equivalent to M5's `(process, partner)`, a test pins
+  that, and a shared service costs its edges at most twice.
+- The event-253 fixture (`test/fixtures/nordwind-demo-253.json`) is built by
+  `build-nordwind-demo-253.ts` from the prototype's data.
+- Measured in CPU time on an idle 12-core VM:
+  - the fixture projects in 0.17 ms;
+  - all 64 of its impact answers take 0.6 ms, and all 1,024 path searches 7.2 ms;
+  - synthetic landscapes of 100, 400, 1,600 and 4,000 models (434 to 17,371 relations) take 3,
+    14, 50 and 175 ms for the projection, the graph, two impacts at depth 10 and a path search;
+  - the hub of 300 relations in and 300 out answers 8 impacts and 4 path searches in 4 ms.
+- `test/support/timing.ts` is the third copy of `expectLinearTime`, kept alike with
+  `packages/contracts/test/linear-time.ts` and `apps/server/test/support/timing.ts`.
 
 **Procedures** (`packages/procedures`). One Markdown file per procedure in the package root:
 frontmatter of `key: value` lines with `id`, `version` (`x.y.z`), `title`, `status`
