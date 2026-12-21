@@ -3,6 +3,8 @@
 // @analyzr/contracts/network-layout. ELK in Node runs in the thread that calls
 // it, so a layout past its time limit can only be stopped by terminating its
 // thread: `ElkThread` does that and starts a fresh thread for the next layout.
+// The thread's stdout and stderr are read and dropped, never passed to the
+// console: on a holdout landscape only its headline view may print (M5 §6.1).
 import { Worker } from 'node:worker_threads';
 
 import type { ElkLayouter, ElkNodeLike } from '@analyzr/contracts/network-layout';
@@ -48,24 +50,43 @@ const WARM_UP: ElkNodeLike = {
 
 /**
  * ELK in a worker thread, one layout at a time. `run` measures the layout's CPU time on that
- * thread; past `limitMs` of wall time it terminates the thread and rejects with
- * {@link LayoutTimeout}. Call {@link ElkThread.close} when done.
+ * thread, after a warm-up layout in each new thread; past `limitMs` of wall time it terminates
+ * the thread and rejects with {@link LayoutTimeout}, and the next `run` starts and warms a fresh
+ * thread. Call {@link ElkThread.close} when done: it rejects a layout still running.
  */
 export class ElkThread implements ElkLayouter {
   #worker: Worker | null = null;
   #next = 0;
   readonly #pending = new Map<number, Pending>();
+  /** The current thread has laid out {@link WARM_UP}; false whenever there is no thread. */
   #warm = false;
+  #threads = 0;
+  #warmUps = 0;
 
   readonly limitMs: number;
+  readonly #workerUrl: URL;
 
-  constructor(limitMs: number = Number.POSITIVE_INFINITY) {
+  /** `workerUrl` replaces the ELK thread's script in tests. */
+  constructor(limitMs: number = Number.POSITIVE_INFINITY, workerUrl: URL = WORKER_URL) {
     this.limitMs = limitMs;
+    this.#workerUrl = workerUrl;
+  }
+
+  /** Threads started so far (tests). */
+  get threads(): number {
+    return this.#threads;
+  }
+
+  /** Warm-up layouts run so far, one per thread that ran a layout (tests). */
+  get warmUps(): number {
+    return this.#warmUps;
   }
 
   #start(): Worker {
     if (this.#worker !== null) return this.#worker;
-    const worker = new Worker(WORKER_URL);
+    const worker = new Worker(this.#workerUrl, { stdout: true, stderr: true });
+    worker.stdout.resume();
+    worker.stderr.resume();
     worker.on('message', (reply: LayoutReply) => {
       const pending = this.#pending.get(reply.id);
       if (pending === undefined) return;
@@ -80,12 +101,19 @@ export class ElkThread implements ElkLayouter {
     });
     worker.on('exit', (code) => {
       if (this.#worker !== worker) return;
-      this.#worker = null;
+      this.#drop();
       this.#fail(new Error(`ELK thread exited with code ${code}`));
     });
     this.#worker = worker;
     this.#warm = false;
+    this.#threads++;
     return worker;
+  }
+
+  /** Forgets the current thread: the next layout starts a fresh one and warms it up first. */
+  #drop(): void {
+    this.#worker = null;
+    this.#warm = false;
   }
 
   #fail(err: Error): void {
@@ -103,7 +131,7 @@ export class ElkThread implements ElkLayouter {
       const timer = Number.isFinite(limitMs)
         ? setTimeout(() => {
             this.#pending.delete(id);
-            this.#worker = null;
+            this.#drop();
             reject(new LayoutTimeout(limitMs));
             void worker.terminate();
           }, limitMs)
@@ -115,9 +143,10 @@ export class ElkThread implements ElkLayouter {
 
   /** Lays `graph` out (a new thread is warmed up first) and measures the layout's CPU time. */
   async run(graph: ElkNodeLike, limitMs: number = this.limitMs): Promise<ElkRun> {
-    if (!this.#warm) {
+    if (!this.#warm || this.#worker === null) {
       await this.#post(WARM_UP, Number.POSITIVE_INFINITY);
       this.#warm = true;
+      this.#warmUps++;
     }
     return this.#post(graph, limitMs);
   }
@@ -126,10 +155,11 @@ export class ElkThread implements ElkLayouter {
     return (await this.run(graph)).result;
   }
 
-  /** Terminates the thread. */
+  /** Terminates the thread; a layout still running rejects. */
   async close(): Promise<void> {
     const worker = this.#worker;
-    this.#worker = null;
+    this.#drop();
+    this.#fail(new Error('ELK thread closed'));
     if (worker !== null) await worker.terminate();
   }
 }

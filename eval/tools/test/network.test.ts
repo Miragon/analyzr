@@ -1,20 +1,29 @@
 // Tests for eval:network (src/network.ts, M5 §6.1): elkjs in its worker thread (determinism, the
-// edge.container probe, the time limit), the variants' inputs, a gated variant above the overview
-// cap, the dev path that leaves holdout-split landscapes out before any model, loadLandscapeMeta,
-// and the console of a dev landscape. The holdout's view: holdout.test.ts.
+// fixture's pinned geometry, the edge.container probe, the time limit and the warm-up of a fresh
+// thread, close, a thread's console output kept off the console), the variants' inputs, a gated
+// variant above the overview cap, the dev path that leaves holdout-split landscapes out before
+// any model, loadLandscapeMeta, and the console of a dev landscape. The holdout's view:
+// holdout.test.ts.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
 import {
   EDGE_END_TOLERANCE,
   NETWORK_ELK_OPTIONS,
+  NETWORK_GEOMETRY_VERSION,
   NETWORK_OVERVIEW_CAP,
   edgesOffTheirBoxes,
   elkAbsolute,
   elkGraph,
+  layoutNetwork,
   overviewGraph,
   type ElkNodeLike,
 } from '@analyzr/contracts/network-layout';
@@ -36,6 +45,7 @@ import {
 } from '../src/network.ts';
 
 const NAME = 'nordwind-handel';
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let tmp = '';
 let elk: ElkThread;
@@ -86,6 +96,21 @@ test('ELK in its thread: the event-253 fixture twice byte-identical, G1 to G6 ho
   assert.ok(v.pass);
 });
 
+test('ELK in its thread: the event-253 fixture’s geometry, pinned with its version', async () => {
+  // The web caches a layout by graphKey, the elkjs version and NETWORK_GEOMETRY_VERSION (M5
+  // §2.8). When this hash moves and elkjs did not, bump NETWORK_GEOMETRY_VERSION
+  // (packages/contracts/src/network-layout.ts) and pin the new hash; after an elkjs update the
+  // version may stay, since the cache key holds elkjs's version.
+  const geometry = await layoutNetwork(elk, networkOf(await fixtureInput()));
+  const hash = createHash('sha256').update(JSON.stringify(geometry)).digest('hex');
+  const elkjs = (createRequire(import.meta.url)('elkjs/package.json') as { version: string })
+    .version;
+  assert.equal(
+    `geometry ${NETWORK_GEOMETRY_VERSION}, elkjs ${elkjs}: ${hash}`,
+    'geometry 1, elkjs 0.12.2: eac2a44fedbda6426b826e0544e35e2acb1d7ccc3aaff768e594704a58e66b76',
+  );
+});
+
 test('ELK in its thread: an edge declared at the root comes in its container’s coordinates', async () => {
   const probe: ElkNodeLike = {
     id: 'root',
@@ -122,20 +147,69 @@ test('ELK in its thread: an edge declared at the root comes in its container’s
   assert.ok(group !== undefined && (group.x > EDGE_END_TOLERANCE || group.y > EDGE_END_TOLERANCE));
 });
 
-test('ELK in its thread: past its time limit a layout rejects, and the next runs on a fresh thread', async () => {
+test('ELK in its thread: past its time limit a layout rejects; the next warms a fresh thread', async () => {
   // The dense graph takes tens of seconds of CPU, far past 300 ms whatever the machine's load.
   const limited = new ElkThread(300);
   try {
     const dense = elkGraph(overviewGraph(networkOf(syntheticInput(32, 400, 1))));
     await assert.rejects(limited.run(dense), LayoutTimeout);
-    // The small one runs on a fresh, barely warmed thread, which under the gates' parallel load
-    // can take longer than 300 ms of wall time: it gets the gated limit.
+    assert.deepEqual([limited.threads, limited.warmUps], [1, 1]);
+    // A fresh thread, warmed up outside the limit first, lays the small one out within 300 ms.
     const small = overviewGraph(networkOf(syntheticInput(6, 8, 1)));
-    const run = await limited.run(elkGraph(small), GATED_LIMIT_MS);
+    const run = await limited.run(elkGraph(small));
     assert.equal(run.result.children?.length, small.nodes.length);
+    assert.deepEqual([limited.threads, limited.warmUps], [2, 2]);
+    await limited.run(elkGraph(small));
+    assert.deepEqual([limited.threads, limited.warmUps], [2, 2]);
   } finally {
     await limited.close();
   }
+});
+
+test('ELK in its thread: close rejects a layout still running', async () => {
+  const thread = new ElkThread();
+  const dense = elkGraph(overviewGraph(networkOf(syntheticInput(32, 400, 1))));
+  const pending = thread.run(dense).then(
+    () => 'resolved',
+    (err: Error) => err.message,
+  );
+  await sleep(300);
+  await thread.close();
+  const outcome = await Promise.race([pending, sleep(5_000).then(() => 'pending')]);
+  assert.equal(outcome, 'ELK thread closed');
+});
+
+test('ELK in its thread: what the thread prints never reaches the console', async () => {
+  // A stand-in for the ELK thread that prints on every channel before it answers.
+  const noisy = path.join(tmp, 'noisy-elk-worker.mjs');
+  await writeFile(
+    noisy,
+    [
+      "import { parentPort } from 'node:worker_threads';",
+      'parentPort.on("message", (request) => {',
+      '  console.log("NOISY log");',
+      '  console.error("NOISY error");',
+      '  process.stdout.write("NOISY raw\\n");',
+      '  parentPort.postMessage({ id: request.id, result: request.graph, cpuMs: 0 });',
+      '});',
+    ].join('\n'),
+  );
+  const elkModule = fileURLToPath(new URL('../src/network-elk.ts', import.meta.url));
+  const script = [
+    `import { ElkThread } from ${JSON.stringify(pathToFileURL(elkModule).href)};`,
+    `const url = new URL(${JSON.stringify(pathToFileURL(noisy).href)});`,
+    'const thread = new ElkThread(Infinity, url);',
+    "const run = await thread.run({ id: 'probe' });",
+    'await new Promise((resolve) => setTimeout(resolve, 300));',
+    'await thread.close();',
+    "console.log('answered', run.result.id);",
+  ].join('\n');
+  // A script file, not `-e`: a worker thread inherits the parent's `--input-type`.
+  const main = path.join(tmp, 'noisy-elk-main.mjs');
+  await writeFile(main, script);
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [main]);
+  assert.equal(stdout, 'answered probe\n');
+  assert.equal(stderr, '');
 });
 
 test('a gated variant above the overview cap is not laid out: G1 to G5 hold, G6 is counted', async () => {
