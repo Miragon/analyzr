@@ -11,8 +11,10 @@ import {
   type AnalysisTaskId,
   type AssertionId,
   type AutoAcceptRuleId,
+  FactKind,
   type Fact,
   type Finding,
+  type MessageFlowInfo,
   type ModelAmendmentId,
   type ModelFacts,
   type ModelId,
@@ -54,6 +56,12 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { alias, type PgTable } from 'drizzle-orm/pg-core';
+import type {
+  NetworkTopology,
+  TopologyElement,
+  TopologyFact,
+  TopologyPool,
+} from '@analyzr/relations';
 
 import type {
   AgentTokenRecord,
@@ -212,6 +220,12 @@ async function updateManyById<P extends object>(
 }
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** A fact's id list in `attrs` (`flowNodeRefs`, `readBy`, `writtenBy`) as jsonb, else `[]`. */
+const placed = (name: 'flowNodeRefs' | 'readBy' | 'writtenBy'): SQL =>
+  sql.raw(
+    `case jsonb_typeof(f.attrs->'${name}') when 'array' then f.attrs->'${name}' else '[]'::jsonb end`,
+  );
 
 // ------------------------------------------------------------------ mappers
 
@@ -803,6 +817,165 @@ function repos(db: Conn): Tx {
       .sort(compareStoredFacts);
   }
 
+  /**
+   * M5 §2.3 ({@link FactRepo.headTopology}): four small reads in the caller's snapshot. The facts
+   * at the wanted refs are looked up one by one through the fact table's primary key (`kind` among
+   * every fact kind, so the lookup needs no kind of its own); `isStart` and the end's name are
+   * computed in SQL as `isNetworkStart` and `topologyKey` read them, except a call's blank-name
+   * test, which uses JavaScript's `trim()` (its whitespace is not Postgres's).
+   */
+  async function headTopology(
+    projectId: ProjectId,
+    ends: readonly string[],
+  ): Promise<NetworkTopology> {
+    const heads = await db
+      .select({ modelKey: s.model.key, messageFlows: s.modelRevision.messageFlows })
+      .from(s.model)
+      .innerJoin(s.modelRevision, liveHead)
+      .where(
+        and(
+          eq(s.model.projectId, projectId),
+          isNull(s.model.deletedSeq),
+          sql`jsonb_array_length(${s.modelRevision.messageFlows}) > 0`,
+        ),
+      );
+    heads.sort((a, b) => byCodePoint(a.modelKey, b.modelKey));
+    const messageFlows: MessageFlowInfo[] = heads.flatMap((h) => h.messageFlows);
+    const wanted = new Set(ends);
+    for (const flow of messageFlows) {
+      wanted.add(flow.from);
+      wanted.add(flow.to);
+    }
+
+    const facts: TopologyFact[] = [];
+    if (wanted.size > 0) {
+      const result = await db.execute<{
+        model_key: string;
+        element_id: string;
+        process_id: string | null;
+        kind: FactKind;
+        label: string;
+        is_start: boolean;
+        key: string | null;
+      }>(sql`
+        select w.model_key, f.element_id, f.process_id, f.kind, f.label,
+          coalesce(
+            f.attrs->>'elementType' = 'bpmn:StartEvent' and (
+              f.scope = 'process' or (
+                f.scope = 'event_subprocess' and f.event_def is not null and f.event_def <> 'none'
+              )
+            ),
+            false
+          ) as is_start,
+          case
+            when f.attrs->'dynamic' = 'true'::jsonb then null
+            when f.kind = 'call' then f.key_raw
+            when f.kind in ('msg_throw', 'msg_catch') then f.attrs->>'messageName'
+            when f.kind in ('sig_throw', 'sig_catch') then f.attrs->>'signalName'
+          end as key
+        from (
+          select distinct split_part(e.ref, '#', 1) as model_key,
+            substr(e.ref, strpos(e.ref, '#') + 1) as element_id
+          from jsonb_array_elements_text(${JSON.stringify([...wanted])}::jsonb) as e(ref)
+          where strpos(e.ref, '#') > 0
+        ) w
+        join ${s.model} m
+          on m.project_id = ${projectId} and m.key = w.model_key and m.deleted_seq is null
+        join lateral (
+          select x.* from ${s.fact} x
+          where x.revision_id = m.head_revision_id and x.kind in ${[...FactKind.options]}
+            and x.element_id = w.element_id
+          -- A fence (as below): the planner, which cannot estimate the rows, would otherwise
+          -- join every head fact of the project against the wanted refs (a second on 496 models).
+          offset 0
+        ) f on true`);
+      for (const r of result.rows) {
+        facts.push({
+          modelKey: r.model_key,
+          elementId: r.element_id,
+          processId: r.process_id,
+          kind: r.kind,
+          label: r.label,
+          isStart: r.is_start,
+          key: r.kind === 'call' && r.key !== null && r.key.trim() === '' ? null : r.key,
+        });
+      }
+    }
+
+    const poolRows = await db.execute<{
+      model_key: string;
+      process_id: string;
+      participant_id: string;
+    }>(sql`
+      select m.key as model_key, f.element_id as process_id,
+        f.attrs->>'participantId' as participant_id
+      from ${s.model} m
+      join lateral (
+        select x.* from ${s.fact} x
+        where x.revision_id = m.head_revision_id and x.kind = 'process'
+        offset 0
+      ) f on true
+      where m.project_id = ${projectId} and m.deleted_seq is null
+        and jsonb_typeof(f.attrs->'participantId') = 'string'`);
+    const pools: TopologyPool[] = poolRows.rows.map((r) => ({
+      modelKey: r.model_key,
+      processId: r.process_id,
+      participantId: r.participant_id,
+    }));
+
+    // The fourth step (§9 D17): a flow's end without a fact of its own that names no pool (ids
+    // are unique in a file, and a pool maps first anyway), so an embedded subprocess or a
+    // black-box pool. Only the head revisions with such an end are read, each once.
+    const known = new Set<string>();
+    for (const f of facts) known.add(`${f.modelKey}#${f.elementId}`);
+    for (const p of pools) known.add(`${p.modelKey}#${p.participantId}`);
+    const open = new Set<string>();
+    const openEnds: [string, string][] = [];
+    for (const flow of messageFlows) {
+      for (const ref of [flow.from, flow.to]) {
+        const at = ref.indexOf('#');
+        if (at < 0 || known.has(ref) || open.has(ref)) continue;
+        open.add(ref);
+        openEnds.push([ref.slice(0, at), ref.slice(at + 1)]);
+      }
+    }
+    const elements: TopologyElement[] = [];
+    if (openEnds.length > 0) {
+      const result = await db.execute<{
+        model_key: string;
+        element_id: string;
+        process_id: string;
+      }>(sql`
+        select distinct w.model_key, p.id as element_id, f.process_id
+        from (
+          select x->>0 as model_key, array_agg(x->>1) as ids
+          from jsonb_array_elements(${JSON.stringify(openEnds)}::jsonb) as x
+          group by 1
+        ) w
+        join ${s.model} m
+          on m.project_id = ${projectId} and m.key = w.model_key and m.deleted_seq is null
+        join lateral (
+          select x.* from ${s.fact} x
+          where x.revision_id = m.head_revision_id
+            and x.kind in ${FactKind.options.filter((k) => k !== 'process')}
+            and x.process_id is not null
+          offset 0
+        ) f on true
+        cross join lateral (
+          select f.attrs->>'subprocessId'
+          union all select f.attrs->>'attachedTo'
+          union all select jsonb_array_elements_text(${placed('flowNodeRefs')})
+          union all select jsonb_array_elements_text(${placed('readBy')})
+          union all select jsonb_array_elements_text(${placed('writtenBy')})
+        ) as p(id)
+        where p.id = any(w.ids)`);
+      for (const r of result.rows) {
+        elements.push({ modelKey: r.model_key, elementId: r.element_id, processId: r.process_id });
+      }
+    }
+    return { facts, pools, elements, messageFlows };
+  }
+
   /** The stored submissions of these tasks, with the submitting principal's handle. */
   async function storedSubmissions(
     projectId: ProjectId,
@@ -1151,6 +1324,13 @@ function repos(db: Conn): Tx {
           .update(s.model)
           .set({ ...patch, updatedAt: sql`now()` })
           .where(and(eq(s.model.projectId, projectId), eq(s.model.id, id)));
+      },
+      async count(projectId) {
+        const rows = await db
+          .select({ n: count() })
+          .from(s.model)
+          .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)));
+        return rows[0]?.n ?? 0;
       },
       async list(projectId, page) {
         const rows = await modelViews(
@@ -1511,6 +1691,7 @@ function repos(db: Conn): Tx {
           .sort((a, b) => byCodePoint(a.modelKey, b.modelKey));
         return { models };
       },
+      headTopology,
     },
 
     relations: {
@@ -1580,6 +1761,13 @@ function repos(db: Conn): Tx {
             ),
           );
         return rows[0] ? toRelation(rows[0]) : null;
+      },
+      async countLive(projectId) {
+        const rows = await db
+          .select({ n: count() })
+          .from(s.relation)
+          .where(and(eq(s.relation.projectId, projectId), ne(s.relation.status, 'obsolete')));
+        return rows[0]?.n ?? 0;
       },
       async list(projectId, filter, page) {
         const statusFilter =

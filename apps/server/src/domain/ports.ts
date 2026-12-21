@@ -72,7 +72,7 @@ import type {
   ValueChainRevisionId,
   Verdict,
 } from '@analyzr/contracts';
-import type { PairAssessment, PairQuery } from '@analyzr/relations';
+import type { NetworkTopology, PairAssessment, PairQuery } from '@analyzr/relations';
 
 // ---------------------------------------------------------------- records
 
@@ -774,6 +774,8 @@ export interface ModelRepo {
     id: ModelId,
     patch: { name?: string | null; headRevisionId?: RevisionId; deletedSeq?: number | null },
   ): Promise<void>;
+  /** The live models' count. */
+  count(projectId: ProjectId): Promise<number>;
   /** Live models with head and stage, ordered by key. */
   list(
     projectId: ProjectId,
@@ -875,6 +877,21 @@ export interface FactRepo {
   head(projectId: ProjectId, filter?: HeadFactFilter): Promise<HeadFact[]>;
   /** Input of `runRules`: head facts per live model, ordered by model key. */
   headProjectFacts(projectId: ProjectId): Promise<ProjectFacts>;
+  /**
+   * What the process network reads of the head revisions besides the models and relations (M5
+   * §2.3), as `networkTopology` of `@analyzr/relations` gives it from the whole head facts:
+   * - the head facts, of any kind, at `ends` (the ends of the non-obsolete relations and the
+   *   visible findings' refs, but `claim-bound`'s) and at the stored message flows' ends, with
+   *   `isStart` and the end's matching name (`key`);
+   * - the pool (`attrs.participantId`) of every `process` fact;
+   * - the message flows' ends without a fact of their own (and naming no pool) that a head fact
+   *   places in a process (§2.3's fourth step, §9 D17);
+   * - every head message flow, in model key order.
+   *
+   * Its rows grow with `ends` and the flows, not with the elements nothing names. Documentation
+   * and the rest of `attrs` are not read.
+   */
+  headTopology(projectId: ProjectId, ends: readonly string[]): Promise<NetworkTopology>;
 }
 
 /** The fields a relation update may change. */
@@ -919,6 +936,8 @@ export interface RelationRepo {
     from: string,
     to: string,
   ): Promise<RelationRecord | null>;
+  /** The count of the relations that are not obsolete. */
+  countLive(projectId: ProjectId): Promise<number>;
   /** Ordered by `(type, from, to)`. */
   list(
     projectId: ProjectId,
