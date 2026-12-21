@@ -2,8 +2,9 @@
 // minimum of 40 items per denominator for each view's ratios, and a
 // synthetic holdout, a copy of the dev landscape nordwind-handel marked
 // `split: holdout`, through every report: eval:candidates, eval:placements,
-// eval:descriptive, eval:network (console only) and eval:replay (with copies
-// of the simulation agent's recordings). Each holdout entry of a JSON report has exactly the
+// eval:descriptive, eval:network (console only, its failures and errors
+// included) and eval:replay (with copies of the simulation agent's
+// recordings). Each holdout entry of a JSON report has exactly the
 // allow-listed keys and no number but bucket bounds; its Markdown and console
 // lines hold no digit but in ranges and labels. The ranges are the dev
 // landscape's public numbers rounded down; ratios over fewer than 40 items
@@ -13,7 +14,7 @@ import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 import { consoleLines as candidatesConsole, evaluate } from '../src/candidates.ts';
 import { CORPUS_DIR } from '../src/corpus.ts';
@@ -401,6 +402,33 @@ test('eval:descriptive: a holdout landscape as headline ranges per variant', asy
 /** Labels with digits that a line of eval:network's holdout view may hold: the check ids and the canvases. */
 const NETWORK_LABELS = [/\bG[1-6]\b/g, '(1018 × 668)', '(390 × 700)'];
 
+/**
+ * eval:network's whole console on the holdout copy: exit code, stdout lines, and stderr together
+ * with anything written past `io` meanwhile (the console's methods and process.stderr).
+ */
+async function runNetworkCaptured(options: { budgetMs?: number } = {}): Promise<{ code: number; lines: string[]; err: string }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    mock.method(console, m, (...args: unknown[]) => void err.push(args.map(String).join(' ')));
+  }
+  mock.method(process.stderr, 'write', (chunk: unknown) => (err.push(String(chunk)), true));
+  try {
+    const code = await runNetwork([NAME], { stdout: (t) => void out.push(t), stderr: (t) => void err.push(t) }, {
+      corpusDir: corpus,
+      syntheticSizes: [],
+      ...options,
+    });
+    return { code, lines: out.join('').split('\n').filter((line) => line !== ''), err: err.join('') };
+  } finally {
+    mock.restoreAll();
+  }
+}
+
+/** The holdout's headline line when nothing could be counted. */
+const NETWORK_NO_HEADLINE =
+  '       headline: edges crossing no foreign node box –, processes with a readable focus view (1018 × 668) –, processes with a readable focus view (390 × 700) –';
+
 test('eval:network: a holdout landscape as check status and headline ranges, the rule tier only; a failing check still fails the run', async () => {
   const report = await evaluateNetwork([NAME], { corpusDir: corpus, syntheticSizes: [] });
   assert.equal(report.pass, true);
@@ -462,6 +490,47 @@ test('eval:network: a holdout landscape as check status and headline ranges, the
   assert.equal(failLines[0], `${NAME} (holdout): FAIL`);
   assert.ok(failLines.includes('  FAIL G1 layout CPU time within the budget'));
   assert.equal(strayDigitLines(failLines, NETWORK_LABELS), 0);
+  // The same failure through the command: exit 1, the view's lines and nothing else, no stderr.
+  const failed = await runNetworkCaptured({ budgetMs: 0.001 });
+  assert.equal(failed.err, '');
+  assert.equal(failed.code, 1);
+  assert.deepEqual(failed.lines, [
+    `${NAME} (holdout): FAIL`,
+    '  FAIL G1 layout CPU time within the budget',
+    '  ok   G2 no two node boxes overlap',
+    '  ok   G3 every edge ends on its own two boxes',
+    '  ok   G4 no edge crosses a foreign node box',
+    '  ok   G5 the overview fits the desktop canvas, or is above the cap',
+    '  ok   G6 focus views readable on desktop and phone',
+    '  ok   two layouts give byte-identical geometry',
+    '       headline: edges crossing no foreign node box 95–100 %, processes with a readable focus view (1018 × 668) –, processes with a readable focus view (390 × 700) –',
+    'eval:network: FAIL (console only; no report file while M6 §7 freezes the reports)',
+  ]);
+});
+
+test('eval:network: an error on a holdout landscape fails it with its view only, no message', async () => {
+  // A model that does not parse: on a dev landscape the error names the model, on the holdout nothing does.
+  const models = path.join(corpus, NAME, 'models');
+  const area = (await readdir(models)).sort()[0] ?? '';
+  const [file] = (await readdir(path.join(models, area))).sort();
+  assert.ok(file !== undefined);
+  const model = path.join(models, area, file);
+  const saved = path.join(tmp, 'saved.bpmn');
+  await cp(model, saved);
+  await writeFile(model, '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="');
+  try {
+    const failed = await runNetworkCaptured();
+    assert.equal(failed.err, '');
+    assert.equal(failed.code, 1);
+    assert.deepEqual(failed.lines, [
+      `${NAME} (holdout): FAIL`,
+      NETWORK_NO_HEADLINE,
+      'eval:network: FAIL (console only; no report file while M6 §7 freezes the reports)',
+    ]);
+    assert.ok(!failed.lines.join('\n').includes(area));
+  } finally {
+    await cp(saved, model);
+  }
 });
 
 test('eval:replay: holdout recordings as headline ranges, no baseline rows, no what-if rows', async () => {

@@ -11,9 +11,10 @@
 // fixture (packages/relations/test/fixtures), compared with the prototype's edge length; on every
 // landscape but the holdout a stress variant with every generateCandidates pair as a proposal,
 // reported and not gated, under a time limit of its own. Then synthetic landscapes at the overview
-// cap, which pin the layout time. Checks (gated): G1 to G6 and determinism; the three ratios of
-// NETWORK_HEADLINES per landscape. Console only while M6 §7 freezes the committed reports. The
-// console shows a holdout landscape (split `holdout`) as its headline view only (holdout.ts).
+// cap's edges, which pin the layout time. Checks (gated): G1 to G6 and determinism; the three
+// ratios of NETWORK_HEADLINES per landscape. Console only while M6 §7 freezes the committed
+// reports. The console shows a holdout landscape (split `holdout`) as its headline view only
+// (holdout.ts).
 //
 // Dev flags, never needed by the gate: `--dev` leaves out every holdout-split landscape (read
 // from landscape.yaml before any model), `--grid` runs the synthetic grid the overview cap was
@@ -40,6 +41,7 @@ import {
   fitScale,
   networkGeometry,
   overlappingPairs,
+  overviewFits,
   overviewGraph,
   readableFocusViews,
   type NetworkGeometry,
@@ -91,9 +93,10 @@ export const SYNTHETIC_SEEDS = 8;
 /** Seeds per size of the grid the overview cap was derived from (`--grid`). */
 export const GRID_SEEDS = 16;
 /**
- * The gated synthetic sizes: the cap's edges with few, middling and the cap's processes, the
- * densest corners the cap admits (M5 §11 "Overview cap"). G1 to G4 and determinism hold on every
- * seed, G5 on the median of the seeds.
+ * The gated synthetic sizes: the cap's edges among 24, 36 and 48 processes (M5 §11 "Overview
+ * cap"). The generator leaves some processes without an edge, so seeds 1 to 8 lay out 23 to 24,
+ * 33 to 36 and 43 to 47 processes: the cap's process bound itself is not reached (the console
+ * prints the range). G1 to G4 and determinism hold on every seed, G5 on the median of the seeds.
  */
 export const SYNTHETIC_GATED: ReadonlyArray<{ processes: number; edges: number }> = [
   { processes: 24, edges: NETWORK_OVERVIEW_CAP.edges },
@@ -442,8 +445,7 @@ export async function evaluateVariant(
     },
     {
       id: 'G5',
-      pass:
-        aboveCap || (!timedOut && (drawing === null || drawing.fitDesktop >= OVERVIEW_MIN_SCALE)),
+      pass: aboveCap || (!timedOut && (drawing === null || overviewFits(drawing))),
       value: aboveCap
         ? `above the overview cap (${overview.nodes.length} processes, ${overview.edges.length} edges)`
         : drawing === null
@@ -496,6 +498,8 @@ export interface SyntheticNetwork {
   processes: number;
   edges: number;
   seeds: VariantNetwork[];
+  /** The processes the seeds' overviews lay out, fewest and most: those with an edge. */
+  laidOut: { min: number; max: number };
   fit: { min: number; median: number; max: number } | null;
   /** Each seed's fastest layout (ms), the slowest of them. */
   maxCpuMs: number | null;
@@ -505,7 +509,7 @@ export interface SyntheticNetwork {
 
 export interface NetworkReport {
   landscapes: LandscapeNetwork[];
-  /** At the overview cap (gated), and with `--grid` the grid the cap was derived from (reported). */
+  /** At the cap's edges (gated), and with `--grid` the grid the cap was derived from (reported). */
   synthetic: SyntheticNetwork[];
   pass: boolean;
 }
@@ -597,6 +601,8 @@ export async function evaluateSynthetic(
     .sort((a, b) => a - b);
   const fit =
     fits.length === 0 ? null : { min: fits[0] ?? 0, median: median(fits), max: fits.at(-1) ?? 0 };
+  const laid = seeds.map((s) => s.overview.processes);
+  const laidOut = { min: Math.min(...laid), max: Math.max(...laid) };
   const fastest = seeds.flatMap((s) => (s.drawing === null ? [] : [Math.min(...s.drawing.cpuMs)]));
   const maxCpuMs = fastest.length === 0 ? null : Math.max(...fastest);
   const all = (id: CheckId) => seeds.every((s) => s.checks.find((c) => c.id === id)?.pass === true);
@@ -619,6 +625,7 @@ export async function evaluateSynthetic(
     processes,
     edges,
     seeds,
+    laidOut,
     fit,
     maxCpuMs,
     checks,
@@ -740,8 +747,10 @@ export function consoleLines(l: LandscapeNetwork | NetworkHoldoutView): string[]
 
 /** The console lines of one synthetic size. */
 export function syntheticLines(s: SyntheticNetwork, gated: boolean): string[] {
+  const laid =
+    s.laidOut.min === s.laidOut.max ? `${s.laidOut.min}` : `${s.laidOut.min} to ${s.laidOut.max}`;
   return [
-    `synthetic ${s.processes} processes, ${s.edges} edges (${s.seeds.length} seeds${gated ? ', at the overview cap' : ', grid'}): ${gated ? (s.pass ? 'pass' : 'FAIL') : 'reported'}`,
+    `synthetic ${s.processes} processes, ${s.edges} edges (${s.seeds.length} seeds, ${laid} processes laid out${gated ? ', at the overview cap’s edges' : ', grid'}): ${gated ? (s.pass ? 'pass' : 'FAIL') : 'reported'}`,
     ...checkLines(s.checks, gated, '  '),
   ];
 }
