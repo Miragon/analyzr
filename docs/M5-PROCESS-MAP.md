@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 delivered (decision 43 (2), §9 "S1 as delivered"); Q7 and Q8 are asked at S5 and S6 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 delivered on its branch (decision 44 (2), §9 "S2 as delivered"); Q7 and Q8 are asked at S5 and S6 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -681,8 +681,8 @@ selection.
   - below 1024 px one stacked column: „Eingehend“ above, the process, „Ausgehend“ below. One
     220 px column with its padding is about 268 px wide and fits 390 px at scale 1; three columns
     would need at least 660 px and fit at about 0.49;
-  - each group by name in German order, capped per group (S2 fixes the cap so that G6 holds, about
-    4 on the phone) with „und n weitere“, which lists the rest in the panel;
+  - each group by name in German order, capped per group (S2 fixed the cap so that G6 holds: 10
+    from 1024 px, 4 below, §6.1) with „und n weitere“, which lists the rest in the panel;
   - a neighbour joined both ways is drawn once, under „Eingehend“, with both arrows.
 - Processes without a connection appear on request as a strip below the drawing, „Ohne
   Verbindung im Netz“, so the layout does not move.
@@ -763,8 +763,10 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
 
 - Loading: „Netz wird angeordnet …“
   - The page calls elk-api's `terminateWorker()` when the route unmounts and past a layout budget
-    of its own (proposed 10 s wall time; S2 measures it), so no layout keeps a core busy after
-    the user has left.
+    of its own (`NETWORK_LAYOUT_BUDGET_MS`, 10 s wall time; S2's spike measured 0.2 s at the cap
+    with a fresh worker, §6.1), so no layout keeps a core busy after the user has left. Chromium
+    stops a worker busy in a script about 2 s after `terminate()` (the spike, §9 "S2 as
+    delivered").
   - Past the budget it shows the layout failure below.
 - Empty: „Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen
   sind, siehst du sie hier.“
@@ -867,7 +869,8 @@ S2; a new root script `eval:network` (`pnpm --filter @analyzr/eval-tools network
   prototype's 15,603 px of edge length.
 - Synthetic large landscapes, to set the overview cap and pin the layout time. The cap bounds
   processes and edges, and S2 derives it from G1 and G5; on §11 "Scaling" G5 fails near 100
-  processes, so it lands well below that. Above it, the focus view and the list need no ELK.
+  processes, so it lands well below that: 48 processes and 56 edges (below). Above it, the focus
+  view and the list need no ELK.
 
 No layout by value chain step is tried: the map has no groups and no order by step (Q5, decision
 42 (5)), so eval:network reads no placements.
@@ -885,7 +888,7 @@ ELK is passed in, so the module imports no elkjs; in eval it runs in Node.
 
 | Check | Condition |
 |---|---|
-| G1 | the layout's CPU time (`process.threadCpuUsage`), the fastest of up to three tries, is at most a budget of at least ten times the idle time S2 measures on the largest gated landscape below the cap (decision 37); S2 writes both numbers here |
+| G1 | the layout's CPU time (`process.threadCpuUsage`), the fastest of up to three tries, is at most a budget of at least ten times the idle time S2 measures on the largest gated landscape below the cap (decision 37): 1,000 ms against 70 ms (below) |
 | G2 | no two node boxes overlap |
 | G3 | every edge starts and ends within 3 px of its own two boxes |
 | G4 | no segment crosses a foreign node box |
@@ -893,6 +896,21 @@ ELK is passed in, so the module imports no elkjs; in eval it runs in Node.
 | G6 | at least 95 % of processes have a focus view at scale ≥ 0.8 (labels ≥ 10 px): three columns on 1018 × 668, the stacked column on 390 × 700 (§4.4) |
 
 Plus determinism: two runs give byte-identical geometry.
+
+**Thresholds**, fixed by S2 on 2026-12-21 on `nordwind-handel`, the fixture and the synthetic
+landscapes before the first holdout run (§11 "Node placement" and "Overview cap"):
+
+| What | Value |
+|---|---|
+| Overview cap (`NETWORK_OVERVIEW_CAP`) | 48 processes and 56 edges, counted on the overview's ELK input: the processes with a live edge and the live edges. Above either bound no overview is drawn; G1 to G5 hold and the layout does not run |
+| G1's idle time | 70 ms: the event-253 fixture (32 processes, 56 edges, the largest gated landscape below the cap), the fastest of three tries after a warm-up (107, 76 and 70 ms) on an idle 12-core VM; the fastest of ten is 48 ms |
+| G1's budget | 1,000 ms of CPU time, about 14 times the idle time; a gated layout past 60 s of wall time fails G1 (its thread is terminated) |
+| G5's and G6's canvases (`NETWORK_VIEWPORTS`) | 1018 × 668 (G6's, for 1440 × 900 beside the 440 px panel) and 390 × 700, less 16 px on each side as the prototype's fit |
+| The focus view's cap per group (`FOCUS_GROUP_CAP`) | 10 on 1018 × 668: both groups full, each with „und n weitere“, fit at 0.850 (11 at 0.783); 4 on 390 × 700: 0.839 (5 at 0.723) |
+| §4.9's layout budget (`NETWORK_LAYOUT_BUDGET_MS`) | 10 s of wall time in the browser; the spike measured at most 0.14 s warm and 0.22 s with a fresh worker at the cap |
+| Node placement (`NETWORK_NODE_PLACEMENT`) | `BRANDES_KOEPF` |
+| The stress variant's time limit | 20 s of wall time, past it `too large` |
+| Synthetic landscapes, gated | §11's generator, seeds 1 to 8 at 24, 36 and 48 processes with 56 edges each: G1 to G4, G6 and determinism on every seed, G5 on the median fit |
 
 Reported per landscape, the holdout through its view:
 
@@ -1473,6 +1491,136 @@ in, and D16 to D19 record their choices.
   no diff under `plugins/`) are run before the push; HANDOFF records the result when the owner
   merges.
 
+**S2 as delivered** (2026-12-21, branch `dominikhorn93/m5-s2-layout`, decision 44 (2)). The
+layout module, elkjs in eval-tools, `eval:network` and the worker spike. It changes no route,
+plugin, migration or web code; its one dependency is elkjs 0.12.2 in `eval/tools`, whose
+„EPL-2.0 OR GPL-3.0-or-later“ entry `pnpm notices` added to `THIRD-PARTY-NOTICES.md` (401
+package versions). The thresholds of §6.1 were committed before the first run that included the
+holdout.
+
+- **Code:**
+  - `packages/contracts/src/network-layout.ts`, the subpath `@analyzr/contracts/network-layout`
+    (`exports`, and ESLint's allow-list of contracts subpaths for apps/web). No runtime import at
+    all: zod-free, no elkjs, no `node:`; ELK comes in as `ElkLayouter`, which elkjs's `ELK`
+    satisfies in Node and, with its worker, in the browser.
+  - Its input is `LayoutNetwork`: the answer's `nodes` (`ref`, `name`) and `edges` (`key`,
+    `type`, `from`, `to`, `live`), which S1's `ProcessNetworkBody` and S3's answer satisfy as
+    they are.
+  - Its exports: the constants (node size, `NETWORK_ELK_OPTIONS`, `NETWORK_NODE_PLACEMENT`,
+    `NETWORK_OVERVIEW_CAP`, `NETWORK_LAYOUT_BUDGET_MS`, `NETWORK_VIEWPORTS`, the scales,
+    `FOCUS_GROUP_CAP`, `FOCUS_SPACING`); `compareNames`; the overview's `overviewGraph`,
+    `aboveOverviewCap` and `elkGraph`; ELK's result as `elkAbsolute`, `networkGeometry` and
+    `layoutNetwork`; `fitScale`; the focus view's `focusLayout` and `focusBoxes`; the checks
+    `overlappingPairs` (G2), `edgesOffTheirBoxes` (G3), `segmentCrossesBox` and
+    `edgesThroughForeignBoxes` (G4), `edgeLength` and `readableFocusViews` (G6).
+  - ELK's input: nodes `n<i>` and edges `e<i>` in `compareStrings` order (edges by type, from,
+    to); the prototype's options plus `elk.randomSeed` 1, `considerModelOrder`
+    `NODES_AND_EDGES` and node placement `BRANDES_KOEPF`.
+  - The focus view: from 1024 px three columns (948 px wide; incoming at x 24, the process at
+    364, outgoing at 704), the edges straight across the gaps, ordered so that none crosses
+    another; below, one column 268 px wide, its edges orthogonal in the 24 px beside it, nested
+    so that none crosses a box. Each group has a header row, at most `FOCUS_GROUP_CAP` boxes
+    and „und n weitere“.
+  - `eval/tools/src/network.ts` (`pnpm eval:network`); `network-elk.ts` and
+    `network-elk-worker.ts`: elkjs's `elk.bundled.js` in a `worker_threads` worker, which
+    measures each layout's CPU time on its own thread (`process.threadCpuUsage`); past a wall-time
+    limit the main thread terminates it and the next layout starts a fresh one.
+  - `loadLandscapeMeta` (landscape.yaml only) and `extractLandscapeFacts` in `landscape.ts`;
+    `loadLandscape` uses both, and eval:network never calls it. `NETWORK_HEADLINES` and
+    `networkHoldoutView` in `holdout.ts`.
+  - Development flags, never used by the gate: `--dev` leaves out every landscape whose
+    landscape.yaml says `holdout`, before any model is read; `--grid` runs §11's grid;
+    `--placement` lays out with another node placement.
+  - The worker spike: `eval/tools/spike/network-worker/` (`pnpm --filter @analyzr/eval-tools
+    spike:network-worker`), out of CI and of the web bundle (DEVELOPMENT.md).
+- **Tests:** 20 in `packages/contracts/test/network-layout.test.ts` (no runtime import; the
+  order whatever the answer's; `elkAbsolute` on a compound result through `edge.container`;
+  both focus layouts with their caps, „und n weitere“ and a neighbour joined both ways; G2 to
+  G6), 9 in `eval/tools/test/network.test.ts` (elkjs in its thread: the fixture twice
+  byte-identical, the `edge.container` probe, the time limit; a gated variant above the cap;
+  `--dev`; `loadLandscapeMeta`), and one in `holdout.test.ts`: the allow-list on a copy of
+  `nordwind-handel` marked holdout, its console line by line, and a failing G1 shown as `FAIL`
+  without a number.
+- **Measured** on `nordwind-handel` (eval:network's console; CPU time on an idle 12-core VM):
+
+  | Variant | Laid out | Drawing | Fit desktop / phone | Edges | G1 (tries) |
+  |---|---|---|---|---|---|
+  | Rule tier (gated) | 29 of 32 processes, 44 edges | 2224 × 701 px | 0.443 / 0.161 | 15,145 px, 62 bends | 52 ms (97, 52) |
+  | The event-253 fixture (gated) | 32 of 32, 56 | 2264 × 911 px | 0.436 / 0.158 | 26,820 px (prototype 15,603), 92 bends | 66 ms (70, 66) |
+  | Stress (reported) | 32 of 32, 883 | `too large` past 20 s | – | – | – |
+
+  - G2, G3 and G4 hold with 0 overlaps, 0 edges off their boxes and 0 through a foreign box;
+    determinism holds; G6: 32 of 32 focus views readable on both canvases, in both gated
+    variants. The ratios: `edgesClear` 44/44 and 56/56, `focusReadableDesktop` and
+    `focusReadablePhone` 32/32 each.
+  - Synthetic, gated (seeds 1 to 8): 24 / 56 median fit 0.329 (min 0.256; 6 seeds at 0.3 or
+    more), slowest seed 83 ms; 36 / 56 0.315 (0.247; 5), 59 ms; 48 / 56 0.387 (0.286; 7), 43
+    ms. G2 to G4, G6 and determinism hold on every seed.
+  - The run takes about 24 s, 20 of them the stress variant's time limit.
+  - The thresholds, the placement comparison, the cap's grid and the fixture's edge length:
+    §6.1 and §11.
+- **The worker spike** (`run.mjs`; Chromium 160.0.8195.19 headless shell of Playwright 1.66,
+  sandboxed, 127.0.0.1, the server's own `securityHeaders()` middleware): passes.
+  - The page and `elk-worker.min.js` carry `WEB_UI_CSP`; elk-api's worker loads from the same
+    origin with no `securitypolicyviolation`, console error or page error.
+  - `edge.container`: in a compound graph ELK gives edge `ab` in `group`'s coordinates; the
+    absolute geometry from the browser equals Node's, every edge ends on its boxes, and read
+    without the container's offset edge `ab` would not.
+  - The geometry from the browser equals Node's on all 25 timed graphs (the 24 gated synthetic
+    seeds and the fixture): `elk-worker.min.js` and `elk.bundled.js` of the pin agree.
+  - Wall time from call to answer: the first layout with a cold worker 142 to 152 ms; at the cap
+    warm median 43 to 45 ms, at most 124 to 140 ms; at the cap with a fresh worker 208 to 221
+    ms; 100 / 175 282 to 305 ms, 100 / 300 1.2 s (two runs). Hence §4.9's budget of 10 s.
+  - `terminateWorker()` during a dense layout (32 / 400): the worker closes 2.0 s later
+    (Chromium's delay before it stops a worker busy in a script), the page stays responsive,
+    the stopped layout's promise never settles, and a fresh ELK lays out again.
+- **The holdout:** see below, after the first run.
+- **Deviations and choices** (D1, …):
+  - D1. The input is the answer's `nodes` and `edges` as the structural `LayoutNetwork`: the
+    contracts cannot import `@analyzr/relations`, and S3's answer type fits it unchanged.
+  - D2. The overview lays out the live edges between two processes of the answer, no self loop,
+    and the processes they join. The cap counts those, so the processes of the strip „Ohne
+    Verbindung im Netz“ (§4.4) never push a landscape over it.
+  - D3. German order without ICU, since decision 38 rules out `localeCompare`: `compareNames`
+    folds case and ä, ö, ü, ß to a, o, u, ss, compares by UTF-16 code units, then the raw names;
+    ties go by ref.
+  - D4. G5 fits into G6's desktop canvas, 1018 × 668, and both canvases keep 16 px on each side,
+    as the prototype's fit did.
+  - D5. G1 times ELK's layout alone, on its thread, after a warm-up layout in each new thread;
+    the step to absolute geometry takes under a millisecond and is not timed. Every layout runs
+    at least twice, for determinism, and up to three times while over the budget (decision 37).
+  - D6. A gated variant above the cap is not laid out: G1 to G5 and determinism hold, G6 is
+    counted, and `edgesClear` shows „–“.
+  - D7. The stress variant ignores the cap and lays out in a thread of its own under a 20 s
+    limit. On `nordwind-handel` (1,806 pairs, 883 live edges among 32 processes) it reports
+    `too large`; without a limit it took 135 s of CPU for 14,756 × 6,497 px at fit 0.067, with
+    no overlap, no edge off its boxes and none through a foreign box.
+  - D8. Each gated synthetic size passes G5 on the median fit of its eight seeds, since single
+    random seeds within the cap fit below 0.3 (§11 "Overview cap"); a real landscape is gated on
+    its own fit.
+  - D9. G6 reads each process's live edges from the overview answer, which within the overview
+    bounds holds every edge of every process, as `?focus=` does.
+  - D10. The fixture's edges are 26,820 px long, above the prototype's 15,603 px: the node size,
+    the UTF-16 input order and the two flow edges (§11 "The fixture's edge length").
+  - D11. The bundle guard (`apps/web/test/bundle.test.ts`) lists the contracts modules in the
+    built bundle exactly. The web imports `network-layout` only from S4 on, so S2 adds it to
+    ESLint's allow-list alone and S4 adds it to the guard's list.
+  - D12. The spike serves its page through the server's `securityHeaders()` (Hono from
+    apps/server, Playwright from apps/web), so it checks the product's CSP, not a copy.
+    Playwright 1.66 needs its Chromium build 1259 (`npx playwright install chromium` in
+    apps/web).
+  - D13. Console only, no `eval/reports/network.*` (M6 §7). An error on a holdout landscape
+    fails it without a message; its view shows `FAIL` and no check.
+- **Handed on to S4:**
+  - The map imports `@analyzr/contracts/network-layout` in its lazy canvas chunk and adds it to
+    the bundle guard's list. The spike's setup works under `WEB_UI_CSP`: elk-api with
+    `workerUrl` to a same-origin copy of the pin's `elk-worker.min.js`.
+  - After `terminateWorker()` Chromium stops a busy worker about 2 s later, and the layout's
+    promise never settles, so the page stops waiting by its own budget.
+  - Whether the map also shows the focus view when a drawn overview fits below 0.3 (D8): §6.1's
+    G5 fails such a landscape below the cap today.
+- **Gates:** see below.
+
 ## 10. Out of scope
 
 - **Runtime overlays (Camunda 7 and 8 Operate)**: later, not in M5 (Q6, decision 42 (6)).
@@ -1569,8 +1717,69 @@ nodes, 15 % of the edges into 5 hubs; CPU time):
 | 32 / 400 (dense, like the stress variant) | 95 s | – |
 
 So G5 fails near 100 processes whatever the placement, and the overview cap lands well below it
-(§6.1). S2 measures BRANDES_KOEPF against NETWORK_SIMPLEX on the gated landscapes and records the
-choice here.
+(§6.1). S2 measured BRANDES_KOEPF against NETWORK_SIMPLEX on the gated landscapes and chose
+BRANDES_KOEPF (below).
+
+**Node placement** (S2, 2026-12-21; elkjs 0.12.2 `elk.bundled.js` in a Node 24 worker thread, the
+product's options, `NETWORK_ELK_OPTIONS`). CPU time on the landscapes: the fastest of ten layouts
+after a warm-up; on the synthetic ones (seeds 1 to 16 of the generator above): each seed's fastest
+of three, median and maximum. Edge length and bends of the synthetic ones are means per seed.
+
+| Graph (processes / edges) | BRANDES_KOEPF | NETWORK_SIMPLEX |
+|---|---|---|
+| `nordwind-handel`, rule tier (29 / 44) | 34 ms; 2224 × 701 px, fit 0.443; 15,145 px, 62 bends | 53 ms; 2184 × 706 px, fit 0.451; 13,764 px, 70 bends |
+| The event-253 fixture (32 / 56) | 48 ms; 2264 × 911 px, fit 0.436; 26,820 px, 92 bends | 77 ms; 2274 × 828 px, fit 0.434; 26,033 px, 106 bends |
+| Synthetic 24 / 56 | median fit 0.329; 55 ms (max 99); 40,562 px, 121 bends | 0.328; 134 ms (max 257); 37,747 px, 150 bends |
+| Synthetic 32 / 56 | 0.343; 42 ms (max 56); 28,457 px, 99 bends | 0.344; 81 ms (max 160); 25,922 px, 124 bends |
+| Synthetic 40 / 64 | 0.294; 46 ms (max 58); 36,957 px, 110 bends | 0.294; 131 ms (max 197); 33,594 px, 141 bends |
+| The stress variant on `nordwind-handel` (32 / 883) | 135 s; 14,756 × 6,497 px, fit 0.067 | not run (32 / 400 took 95 s above) |
+
+The fit is the same within 0.01 throughout. BRANDES_KOEPF takes half the CPU time or less and
+makes about a fifth fewer bends, for edges 3 to 10 % longer, and its time grows gently where
+NETWORK_SIMPLEX's explodes (the table above). Hence `NETWORK_NODE_PLACEMENT` is `BRANDES_KOEPF`,
+ELK's default. Tried on the fixture and not adopted: cycle breaking by model order (32 of 56 edges
+point backwards, against 7 with ELK's default GREEDY) and direction DOWN (fit 0.371 against
+0.434).
+
+**The fixture's edge length.** 26,820 px against the prototype's 15,603 px (§6.1 asks why):
+
+- The node size: 220 × 52 px instead of the prototype's 196 × 46 px. The prototype's own input
+  with the larger nodes gives 16,668 px.
+- The input order. ELK layered's cycle breaking and crossing minimisation depend on it
+  (`considerModelOrder`), and the product orders by UTF-16 code units (decision 38). 40 random
+  orders of the fixture's graph give 20,640 to 26,990 px (NETWORK_SIMPLEX), median 23,960; the
+  UTF-16 order gives 26,033 px with NETWORK_SIMPLEX and 26,820 px with BRANDES_KOEPF.
+- The two in-model flow edges, which close a cycle with relation edges: without them 20,950 px
+  (NETWORK_SIMPLEX).
+
+The fit is 0.436 against the prototype's 0.49 at the smaller nodes, and every check holds. No
+layout by step is tried (Q5).
+
+**Overview cap** (S2, 2026-12-21; `node src/network.ts --grid` in `eval/tools`, BRANDES_KOEPF,
+seeds 1 to 16). The median fit in G5's canvas (1018 × 668, 16 px insets), and in brackets the
+seeds at 0.3 or more:
+
+| Edges \ processes | 12 | 16 | 24 | 32 | 36 | 40 | 48 | 64 | 80 |
+|---|---|---|---|---|---|---|---|---|---|
+| 48 | 0.389 (16) | 0.408 (15) | 0.364 (14) | 0.360 (14) | 0.386 (12) | 0.401 (13) | 0.425 (15) | 0.466 (16) | 0.472 (16) |
+| 56 | 0.364 (15) | 0.346 (14) | 0.329 (12) | 0.343 (14) | 0.327 (10) | 0.346 (10) | 0.387 (15) | 0.408 (15) | 0.423 (16) |
+| 60 | 0.353 (14) | 0.351 (14) | 0.302 (8) | 0.325 (12) | 0.307 (11) | 0.314 (11) | 0.363 (13) | 0.401 (15) | 0.395 (16) |
+| 64 | 0.337 (15) | 0.335 (15) | 0.310 (9) | 0.322 (9) | 0.293 (8) | 0.294 (8) | 0.329 (10) | 0.365 (14) | 0.410 (16) |
+
+- The fit follows the edges far more than the processes. At 56 edges every process count from 12
+  to 80 keeps a median of 0.327 or more; at 60 edges 24 processes are at 0.302, and at 64 edges
+  36 and 40 processes fall below 0.3. Hence 56 edges.
+- The processes do not limit G5 at that size. 48 processes, half again the largest corpus
+  landscape, keep the overview's boxes few; 48 / 56 has a median of 0.387.
+- G1 stays far below its budget: each seed's fastest layout took at most 94 ms in the grid, 277
+  ms at 100 / 175 (median fit 0.177, none at 0.3).
+- A first pass at the fixture's density of 1.75 edges per process (seeds 1 to 8): 24 / 42 0.382,
+  28 / 49 0.331, 32 / 56 0.343, 36 / 63 0.302, 40 / 70 0.271, 48 / 84 0.283, 64 / 112 0.204,
+  100 / 175 0.178. It showed that edges, not processes, set the limit.
+- Single random seeds fit below 0.3 within the cap, down to 0.231 at 32 / 56 and 0.218 at
+  40 / 56, so a real landscape below the cap is gated on its own fit; the corpus's lay out
+  more compactly (the fixture 0.436 at 32 / 56). §9 "S2 as delivered" hands S4 the question of a
+  fallback by fit.
 
 **Impact, type-blind.** Along the arrows „Order handling“ reaches 12 processes; „Kreditprüfung“
 reaches 20 of the other 31 against the arrows and 12 along them. „Dealer onboarding“ shows up two
