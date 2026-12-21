@@ -194,6 +194,13 @@ const RELEASES: Readonly<Record<string, string>> = {
   // 18 analyzr.mjs bundles the contracts' `deferred` of a claim (claim again at once, after the
   // server waited); the other scripts unchanged.
   '0.1.12': 'd20698acdec480baab8dda2f224f344b4329380d3147f0b0f3fe8609fe6b4a9a',
+  // PROVISIONAL, not released: M5 S3 (decision 45, „S3 auf Branch beginnen“). analyzr.mjs
+  // bundles the contracts of the process network's three reads (getProcessNetwork,
+  // getNetworkImpact, traceNetworkPaths, their schemas and the network bounds) and names
+  // FindingKind once; no command, skill or other script changed. 0.1.13 is reserved for the
+  // bundled dependency bumps (decision 42 (8)); M5 S3 to S5 ship as one version after it
+  // (decision 42 (4)), so this row is regenerated when they rebase onto 0.1.13.
+  '0.1.14': 'dd04805c28c30eeba966ff6d5571b6c2a9d9df0b994ceaea052029dbaad6341d',
 };
 
 async function pluginFiles(): Promise<string[]> {

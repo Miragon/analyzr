@@ -6570,6 +6570,15 @@ function record(keyType, valueType, params) {
 		...normalizeParams(params)
 	});
 }
+function partialRecord(keyType, valueType, params) {
+	return new ZodRecord({
+		type: "record",
+		keyType,
+		valueType,
+		...normalizeParams(params),
+		partial: true
+	});
+}
 const ZodEnum = $constructor("ZodEnum", (inst, def) => {
 	$ZodEnum.init(inst, def);
 	ZodType.init(inst, def);
@@ -7082,19 +7091,22 @@ object({
 	id: "DerivedRelation",
 	description: "A relation computed by code (rules or baseline)."
 });
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/findings.ts
+const FindingKind = _enum([
+	"unresolved-call",
+	"dynamic-call",
+	"duplicate-process-id",
+	"dangling-throw",
+	"unmatched-catch",
+	"name-fan-out",
+	"claim-bound"
+]).meta({
+	id: "FindingKind",
+	description: "Kind of a deterministic finding."
+});
 const Finding = object({
-	kind: _enum([
-		"unresolved-call",
-		"dynamic-call",
-		"duplicate-process-id",
-		"dangling-throw",
-		"unmatched-catch",
-		"name-fan-out",
-		"claim-bound"
-	]).meta({
-		id: "FindingKind",
-		description: "Kind of a deterministic finding."
-	}),
+	kind: FindingKind,
 	refs: array(Ref).min(1),
 	refCount: number$1().int().min(101).optional().meta({ description: `The number of all refs when refs lists only the first 100; absent when refs lists them all.` }),
 	detail: string()
@@ -7137,7 +7149,7 @@ object({
 	id: "Candidate",
 	description: "A candidate relation for agents to judge."
 });
-const count$3 = () => number$1().int().min(0);
+const count$4 = () => number$1().int().min(0);
 const CandidatesUnavailable = _enum(["too-complex", "server-busy"]).meta({
 	id: "CandidatesUnavailable",
 	description: "Why a landscape has no candidate pass."
@@ -7145,14 +7157,14 @@ const CandidatesUnavailable = _enum(["too-complex", "server-busy"]).meta({
 const CandidatePassState = discriminatedUnion("state", [
 	object({
 		state: literal("complete"),
-		partnersPerEndpoint: count$3()
+		partnersPerEndpoint: count$4()
 	}),
 	object({
 		state: literal("bounded"),
-		partnersPerEndpoint: count$3(),
-		endpoints: count$3(),
-		models: count$3(),
-		partners: count$3()
+		partnersPerEndpoint: count$4(),
+		endpoints: count$4(),
+		models: count$4(),
+		partners: count$4()
 	}),
 	object({
 		state: literal("unavailable"),
@@ -8762,13 +8774,13 @@ const Project = object({
 	id: "Project",
 	description: "A project: one process landscape."
 });
-const count$2 = () => number$1().int().min(0);
+const count$3 = () => number$1().int().min(0);
 const ProjectSummary = object({
 	lastEventAt: Timestamp,
-	reviewItems: count$2(),
-	openPlacements: count$2(),
-	ask: count$2(),
-	pairsToJudge: count$2(),
+	reviewItems: count$3(),
+	openPlacements: count$3(),
+	ask: count$3(),
+	pairsToJudge: count$3(),
 	candidates: CandidatePassState.optional()
 }).meta({
 	id: "ProjectSummary",
@@ -9738,6 +9750,265 @@ const Landscape = object({
 }).meta({
 	id: "Landscape",
 	description: "The current process landscape of a project."
+});
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/api/network.ts
+const MAX_NETWORK_MODELS = 5e3;
+const MAX_NETWORK_RELATIONS = 5e4;
+const MAX_NETWORK_PROCESSES = 2e3;
+const MAX_NETWORK_EDGES = 1e3;
+const MAX_NETWORK_KEY_CHARS = 1e3;
+const count$2 = () => number$1().int().min(0);
+const text = () => string().max(200);
+const EdgeKey = string().max(921);
+const NetworkEdgeType = _enum([...RelationType.options, "flow"]).meta({
+	id: "NetworkEdgeType",
+	description: "A relation type, or `flow` (a message flow „Im Modell“)."
+});
+const NetworkStatus = _enum([
+	"proposed",
+	"accepted",
+	"rejected",
+	"held"
+]).meta({
+	id: "NetworkStatus",
+	description: "A relation status but `obsolete`."
+});
+const NetworkOpenEndKind = _enum([
+	...FindingKind.exclude(["claim-bound"]).options,
+	"endpoint-missing",
+	"endpoint-changed"
+]).meta({
+	id: "NetworkOpenEndKind",
+	description: "A finding kind but `claim-bound`, or an accepted relation’s endpoint issue."
+});
+const NetworkNode = object({
+	ref: Ref,
+	processId: ElementId,
+	name: text(),
+	poolName: orNull(text()),
+	model: object({
+		id: ModelId,
+		key: ModelKey,
+		name: orNull(text()),
+		stage: ModelStage
+	}),
+	openEnds: object({
+		total: count$2(),
+		byKind: partialRecord(NetworkOpenEndKind, number$1().int().min(1))
+	}),
+	degree: object({
+		in: count$2(),
+		out: count$2()
+	}),
+	connected: boolean()
+}).meta({
+	id: "NetworkNode",
+	description: "A process of the network: one per `bpmn:process` of a live model."
+});
+const NetworkMember = object({
+	id: RelationId,
+	status: NetworkStatus,
+	endpointState: EndpointState,
+	tier: Tier,
+	confidence: number$1().min(0).max(1).nullable(),
+	fromLabel: orNull(text()),
+	toLabel: orNull(text())
+}).meta({
+	id: "NetworkMember",
+	description: "A relation of an edge; provenance, question and rationale come from `GET …/relations/{relation}`."
+});
+const NetworkEdge = object({
+	key: EdgeKey,
+	type: NetworkEdgeType,
+	from: Ref,
+	to: Ref,
+	live: boolean(),
+	counts: object({
+		accepted: count$2(),
+		proposed: count$2(),
+		held: count$2(),
+		rejected: count$2(),
+		modelled: count$2()
+	}),
+	endpointIssues: object({
+		changed: count$2(),
+		missing: count$2()
+	}),
+	keys: array(string().max(MAX_NETWORK_KEY_CHARS)).max(5),
+	keyCount: count$2(),
+	relations: array(NetworkMember).max(20),
+	relationCount: count$2().optional()
+}).meta({
+	id: "NetworkEdge",
+	description: "One edge per directed `(type, from, to)`: the relations and in-model flows behind it."
+});
+const NetworkSize = object({
+	processes: count$2(),
+	edges: count$2(),
+	relations: count$2(),
+	flows: count$2(),
+	modelsWithoutProcess: count$2(),
+	unresolvedRelations: count$2(),
+	endsOutsideProcess: count$2(),
+	selfLoops: count$2()
+}).meta({
+	id: "NetworkSize",
+	description: "The whole network’s sizes, also with `?focus=`."
+});
+const NetworkTooLarge = object({
+	models: count$2(),
+	relations: count$2(),
+	processes: count$2(),
+	edges: count$2()
+}).meta({
+	id: "NetworkTooLarge",
+	description: `Past an overview bound (${MAX_NETWORK_PROCESSES} processes or ${MAX_NETWORK_EDGES} edges): the totals; the answer lists its first nodes and no edge.`
+});
+const ProcessNetwork = object({
+	projectId: ProjectId,
+	seq: count$2(),
+	graphKey: Sha256Hex,
+	nodes: array(NetworkNode).max(MAX_NETWORK_PROCESSES),
+	edges: array(NetworkEdge).max(MAX_NETWORK_EDGES),
+	size: NetworkSize,
+	tooLarge: NetworkTooLarge.optional(),
+	focus: object({ process: Ref }).optional()
+}).meta({
+	id: "ProcessNetwork",
+	description: "The process network of a project (M5)."
+});
+const NetworkReadTooLarge = object({
+	projectId: ProjectId,
+	seq: count$2(),
+	tooLarge: object({
+		models: count$2(),
+		relations: count$2()
+	})
+}).meta({
+	id: "NetworkReadTooLarge",
+	description: `Past a read bound (${MAX_NETWORK_MODELS} models or ${MAX_NETWORK_RELATIONS} relations): the totals, nothing projected.`
+});
+const ImpactDirection = _enum(["dependents", "dependencies"]).meta({
+	id: "ImpactDirection",
+	description: "„Betroffene“ or „Abhängigkeiten“."
+});
+const NetworkInclude = _enum(["open", "accepted"]).meta({
+	id: "NetworkInclude",
+	description: "`accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too."
+});
+const ImpactCertainty = _enum(["holds", "open"]).meta({
+	id: "ImpactCertainty",
+	description: "`holds`: reached over „gilt“; `open`: only with open relations."
+});
+const ImpactEntry = object({
+	ref: Ref,
+	name: text(),
+	distance: number$1().int().min(1).max(10),
+	certainty: ImpactCertainty,
+	via: object({
+		from: Ref,
+		type: NetworkEdgeType,
+		relationIds: array(RelationId).max(3)
+	})
+}).meta({
+	id: "ImpactEntry",
+	description: "A process an impact reaches."
+});
+const ImpactOpenEnd = object({
+	relationId: RelationId,
+	type: RelationType,
+	status: NetworkStatus,
+	atProcess: Ref
+}).meta({
+	id: "ImpactOpenEnd",
+	description: "A live relation with a gone end where the walk would go on („Endpunkt fehlt“)."
+});
+const NetworkImpact = object({
+	seq: count$2(),
+	process: object({
+		ref: Ref,
+		name: text()
+	}),
+	direction: ImpactDirection,
+	depth: number$1().int().min(1).max(10),
+	include: NetworkInclude,
+	reached: array(ImpactEntry).max(500),
+	reachedCount: count$2(),
+	openEnds: array(ImpactOpenEnd).max(100),
+	openEndCount: count$2(),
+	withheldByReplyRule: count$2(),
+	truncated: boolean()
+}).meta({
+	id: "NetworkImpact",
+	description: "The impact of a change of a process (M5 §3.2)."
+});
+const NetworkPath = object({
+	hops: array(object({
+		from: Ref,
+		to: Ref,
+		type: NetworkEdgeType,
+		edgeKey: EdgeKey,
+		strongestStatus: _enum([
+			"accepted",
+			"proposed",
+			"held",
+			"modelled"
+		]).meta({
+			id: "HopStatus",
+			description: "The strongest status among a hop’s relations; `modelled` for an in-model flow."
+		}),
+		relationIds: array(RelationId).max(5),
+		relationCount: count$2()
+	}).meta({
+		id: "NetworkHop",
+		description: "One hop of a path, along an edge’s arrow."
+	})).min(1).max(10),
+	needsOpen: boolean()
+}).meta({
+	id: "NetworkPath",
+	description: "A simple path between two processes."
+});
+const PathHint = _enum([
+	"exists-with-open",
+	"reverse-exists",
+	"rejected-only"
+]).meta({
+	id: "PathHint",
+	description: "Why no path was found: one over open relations only (with `include=accepted`), one from the target to the start, or one over rejected relations only."
+});
+const NetworkPaths = object({
+	seq: count$2(),
+	from: object({
+		ref: Ref,
+		name: text()
+	}),
+	to: object({
+		ref: Ref,
+		name: text()
+	}),
+	maxHops: number$1().int().min(1).max(10),
+	include: NetworkInclude,
+	paths: array(NetworkPath).max(10),
+	pathCount: count$2(),
+	complete: boolean(),
+	hint: orNull(PathHint)
+}).meta({
+	id: "NetworkPaths",
+	description: "End-to-end paths between two processes (M5 §3.3)."
+});
+const NetworkQuery = object({ focus: Ref.optional() });
+const NetworkImpactQuery = object({
+	process: Ref,
+	direction: ImpactDirection.default("dependents"),
+	depth: number().int().min(1).max(10).default(3),
+	include: NetworkInclude.default("open")
+});
+const NetworkPathsQuery = object({
+	from: Ref,
+	to: Ref,
+	maxHops: number().int().min(1).max(10).default(6),
+	include: NetworkInclude.default("open")
 });
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/api/agent-tokens.ts
@@ -11340,6 +11611,12 @@ const REVISION_ETAG = object({ ETag: string().meta({ description: "`\"r<rev>\"`"
 const RULE_ETAG = object({ ETag: string().meta({ description: "`\"r<revision>\"`" }) });
 const AUTO_ACCEPT_PROBLEMS = ["forbidden", "validation-failed"];
 const VERSION_ETAG = object({ ETag: string().meta({ description: "`\"<version>\"`" }) });
+const IF_NONE_MATCH = object({ "if-none-match": string().max(200).optional() });
+const NETWORK_ETAG = object({
+	ETag: string().meta({ description: "`\"s<seq>-n<version>\"`: the project's event seq and the projection's version" }),
+	"Cache-Control": string().meta({ description: "`no-cache`" })
+});
+const NETWORK_READ = `Projected on read from stored head state: it parses no BPMN and never waits for a candidate pass. Past a read bound (more than ${MAX_NETWORK_MODELS} live models or ${MAX_NETWORK_RELATIONS} non-obsolete relations) the answer is only the totals (\`NetworkReadTooLarge\`), and nothing is projected. A process ref that is not a process of a live model answers 404 \`not-found\`, a malformed one 422. \`ETag: "s<seq>-n<version>"\` changes with every event of the project and with the projection's version; \`If-None-Match\` with it answers 304.`;
 const READ_PROBLEMS = [
 	"unauthorized",
 	"insufficient-scope",
@@ -11836,6 +12113,69 @@ withDemoReadOnly({
 		},
 		responses: {
 			200: json$1(NoLinkList, "No-links"),
+			...problems(...READ_PROBLEMS)
+		}
+	},
+	getProcessNetwork: {
+		method: "get",
+		path: `${API_PREFIX}/projects/{project}/network`,
+		operationId: "getProcessNetwork",
+		tags: ["network"],
+		summary: "The process network: a node per process, an edge per (type, from, to) (ETag `\"s<seq>-n<version>\"`)",
+		description: `One node per \`bpmn:process\` of a live model, one edge per directed \`(type, from, to)\` of the non-obsolete relations and the message flows between two processes of one file (\`flow\`), with counts, keys, the first members and open ends (M5 §2). \`focus\` (a process ref) answers the process, its direct neighbours and its edges. ${NETWORK_READ}`,
+		request: {
+			params: projectParams,
+			query: NetworkQuery,
+			headers: IF_NONE_MATCH
+		},
+		responses: {
+			200: {
+				...json$1(union([ProcessNetwork, NetworkReadTooLarge]), "`ProcessNetwork`, or past a read bound `NetworkReadTooLarge`"),
+				headers: NETWORK_ETAG
+			},
+			304: { description: "Not modified (`If-None-Match` names the ETag)" },
+			...problems(...READ_PROBLEMS)
+		}
+	},
+	getNetworkImpact: {
+		method: "get",
+		path: `${API_PREFIX}/projects/{project}/network/impact`,
+		operationId: "getNetworkImpact",
+		tags: ["network"],
+		summary: "What a change of a process can affect, or what it depends on (ETag `\"s<seq>-n<version>\"`)",
+		description: `\`dependents\` („Betroffene“) walks „a change in u can affect v“: a call from the callee to the caller, every other type and an in-model flow along its arrow; \`dependencies\` walks it reversed. Breadth-first up to \`depth\`, with the reply rule (a shared service does not connect its askers, \`withheldByReplyRule\`) and two certainties: \`holds\` over accepted relations with endpoint state \`ok\` and in-model flows, \`open\` only with proposed or held relations or changed ends (\`include=accepted\`: the first only). At most 500 processes and 100 open ends, and at most 400,000 characters of JSON (\`truncated\`) (M5 §3.2). ${NETWORK_READ}`,
+		request: {
+			params: projectParams,
+			query: NetworkImpactQuery,
+			headers: IF_NONE_MATCH
+		},
+		responses: {
+			200: {
+				...json$1(union([NetworkImpact, NetworkReadTooLarge]), "`NetworkImpact`, or past a read bound `NetworkReadTooLarge`"),
+				headers: NETWORK_ETAG
+			},
+			304: { description: "Not modified (`If-None-Match` names the ETag)" },
+			...problems(...READ_PROBLEMS)
+		}
+	},
+	traceNetworkPaths: {
+		method: "get",
+		path: `${API_PREFIX}/projects/{project}/network/paths`,
+		operationId: "traceNetworkPaths",
+		tags: ["network"],
+		summary: "End-to-end paths between two processes (ETag `\"s<seq>-n<version>\"`)",
+		description: `Simple paths from \`from\` to \`to\` along the relations’ arrows (a call enters the callee; the reply rule holds for messages and in-model flows), breadth-first by hops up to \`maxHops\`: at most 10, by hops, then their refs in UTF-16 code units; \`pathCount\` counts every path, a minimum when the search’s budget ran out (\`complete: false\`). Without a path \`hint\` says why (M5 §3.3). ` + NETWORK_READ,
+		request: {
+			params: projectParams,
+			query: NetworkPathsQuery,
+			headers: IF_NONE_MATCH
+		},
+		responses: {
+			200: {
+				...json$1(union([NetworkPaths, NetworkReadTooLarge]), "`NetworkPaths`, or past a read bound `NetworkReadTooLarge`"),
+				headers: NETWORK_ETAG
+			},
+			304: { description: "Not modified (`If-None-Match` names the ETag)" },
 			...problems(...READ_PROBLEMS)
 		}
 	},
