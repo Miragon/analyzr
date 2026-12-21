@@ -27,6 +27,8 @@ eval/
     src/descriptive*.ts      eval:descriptive (M6): the corpus models as descriptive tools export them, scored like eval:candidates
     src/claim-estimate.ts    the claim input size estimate eval:descriptive uses (pinned to the server's renderer)
     lib/descriptive.mjs      eval:descriptive's model transforms
+    src/network*.ts          eval:network (M5 §6.1): the process network's layout, elkjs in a worker thread, checks G1 to G6
+    spike/network-worker/    the ELK worker spike under the web UI's CSP (M5 S2; run by hand, out of CI)
     lib/  test/
   recordings/
     <procedure>@<version>/<agent>/<llmModel>/<landscape>.jsonl   agent runs: simulation agent and live runs (below)
@@ -147,6 +149,27 @@ yields BPMN the extractor warns about, 2 on a usage error; `--out <dir>`,
 committed report to match a fresh run, so a change to the facts, the rule tier,
 the claim renderer or the corpus regenerates it. The holdout appears as its
 headline ranges per variant only ([below](#holdout-headline-view)).
+
+`pnpm eval:network` (M5 §6.1) checks the readability of the process network's
+layout, with the product's own code: `projectNetwork` (`@analyzr/relations`)
+and `@analyzr/contracts/network-layout`, elkjs 0.12.2 in a worker thread. Per
+scored landscape it reads the split from `landscape.yaml` only
+(`loadLandscapeMeta`, never `expected.yaml`) and the facts of the models, and
+lays out the rule tier's network (the accepted calls and key-tier proposals of
+`runRules`; gated); on nordwind-handel also the committed event-253 fixture of
+`packages/relations` (gated, compared with the prototype's edge length); and,
+but on the holdout, every candidate pair as a stress variant (reported, `too
+large` past 20 s). Then synthetic landscapes at the overview cap (48
+processes, 56 edges; seeds 1 to 8 at 24, 36 and 48 processes). Checks: G1 the
+layout's CPU time (fastest of up to three tries, budget 1,000 ms), G2 no
+overlapping boxes, G3 every edge on its two boxes (3 px), G4 no edge through a
+foreign box, G5 the overview fits 1018 × 668 at 0.3 or is above the cap, G6
+95 % of focus views fit at 0.8 on 1018 × 668 and 390 × 700, and two layouts
+byte-identical. Every number for dev landscapes on the console; no report file
+while M6 §7 freezes the reports. Exit 1 when a gated check fails, 2 on a usage
+error. `--dev` leaves out holdout-split landscapes before reading their models,
+`--grid` runs the grid the cap was derived from, `--placement <strategy>` lays
+out with another ELK node placement; none is needed for the gate.
 
 `generate` owns `models/`: it rewrites changed models and removes `.bpmn` files
 without a spec. Output is byte-stable, so a diff in `models/` always means the
@@ -342,8 +365,8 @@ Owner decision 33 („Auf Aggregate“), refined on 2026-12-06 („Nur Kennzahle
 a holdout landscape (split `holdout`, today `stadtwerke-auental`) and every
 recording on one appear in `reports/{candidates,replay,placements,descriptive}.{md,json}`
 and in the consoles of eval:candidates, eval:replay, eval:placements,
-eval:descriptive and eval:live, and eval:live's `--json`, through their
-headline view only (`tools/src/holdout.ts`): an allow-list, each view built
+eval:descriptive, eval:network and eval:live, and eval:live's `--json`, through
+their headline view only (`tools/src/holdout.ts`): an allow-list, each view built
 from scratch out of the full score.
 
 - **Shown:** the landscape id and split; a recording's label (file,
@@ -374,11 +397,13 @@ The headline ratios per report (JSON key: label):
 | eval:candidates, per landscape | `rulePrecision`: rule-tier precision (accepted relations); `mustLinkInCandidates`: must_link in rules ∪ candidates (the gate's ratio); `mustLinkInKeyLexical`: must_link in rules ∪ key/lexical; `baselineRecall`: baseline-label/1 must_link recall; `baselinePrecision`: baseline-label/1 precision |
 | eval:placements, per landscape | `baselineRecallAt1`, `baselineRecallAt3`, `baselinePrecisionAt1`, `baselineAreaRecallAt1`: baseline-prefix/1 (with votes) recall@1, recall@3, precision@1, area recall@1; `noVotesRecallAt1`: baseline-prefix/1 recall@1 without votes |
 | eval:descriptive, per landscape and variant | `mustLinkInCandidates`: must_link in rules ∪ candidates; `mustLinkInRuleTier`: must_link in the rule tier |
+| eval:network, per landscape (console only, the rule tier's network) | `edgesClear`: edges crossing no foreign node box; `focusReadableDesktop`: processes with a readable focus view (1018 × 668); `focusReadablePhone`: processes with a readable focus view (390 × 700) |
 | eval:replay and eval:live, relations recording | `precision`, `recall`, `f1` (F1), `recallWithRules` (recall ∪ rule-tier acceptances) |
 | eval:replay and eval:live, placement recording | `precision`, `recall`, `recallAt1`, `recallAt3`, `areaRecallAt1`, `f1` (F1), `trapRate` (trap rate) |
 
-The JSON entries by key: eval:candidates and eval:placements `{name, split,
-status, gates: [{id, title, status}], headline}`; eval:descriptive `{name,
+The JSON entries by key: eval:candidates and eval:placements (and eval:network's
+view, on the console only) `{name, split, status, gates: [{id, title, status}],
+headline}`; eval:descriptive `{name,
 split, variants: [{variant, headline}]}`; a recording `{file, procedure, agent,
 llmModel, landscape, split, headline}`; a live gate `{procedure, landscape,
 llmModel, split, status, runs}`; a what-if entry the recording's label only.
@@ -547,8 +572,8 @@ and a miss only the holdout shows is documented, not special-cased.
   does not mount it, another OS user that cannot read it, or another machine
   ([`examples/agents/codex`](../examples/agents/codex/README.md#not-isolated-from-the-checkout)).
 - **Read ranges, not pairs.** The reports and the consoles of eval:candidates,
-  eval:replay, eval:placements, eval:descriptive and eval:live (eval:live's
-  `--json` included) show the holdout through its headline view only: gate
+  eval:replay, eval:placements, eval:descriptive, eval:network and eval:live
+  (eval:live's `--json` included) show the holdout through its headline view only: gate
   status, run counts and headline ratios as ranges of five points, no pair,
   item, count or exact ratio ([Holdout headline view](#holdout-headline-view)).
   Whoever works on a procedure still does not open the holdout's sections of

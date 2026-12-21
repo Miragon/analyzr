@@ -109,6 +109,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:replay` | working; scores the relations recordings in `eval/recordings` against `expected.yaml` (precision, recall and F1 per type and tag, must_not_link hits, questions, no-links, pairs judged twice, uncovered pairs) and, since M4 S5, the placement recordings against `expected-placements.yaml` (on the golden chain only; recall@1 next to `baseline-prefix/1`); a holdout recording as its headline ranges only ([holdout headline view](../eval/README.md#holdout-headline-view)); report in `eval/reports/replay.md` with both live gates (it reports them, `eval:live` enforces them) |
 | `eval:placements` (M4 S4): the golden value chains against the process facts (validator, coverage, every key-tier rule proposal a must or may), the rule tier and `baseline-prefix/1` with and without votes scored; the holdout as gate status and headline ranges only ([below](#value-chain-and-placements-m4)) | working; passes on `nordwind-handel` (dev) and `stadtwerke-auental` (holdout); report in `eval/reports/placements.md` |
 | `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout as headline ranges per variant only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
+| `eval:network` (M5 S2, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §6.1 and §9 "S2 as delivered"; [Tests](#tests)): the process network's layout with the product's code (`projectNetwork`, `@analyzr/contracts/network-layout`) and elkjs 0.12.2 in a worker thread; the rule tier's network per landscape, the event-253 fixture, a stress variant and synthetic landscapes at the overview cap; checks G1 to G6 and determinism; the holdout as `NETWORK_HEADLINES` only | working; console only (no report while M6 §7 freezes the reports); passes on `nordwind-handel` and the holdout; in CI |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
 | `docker/compose.yaml`, `docker/Dockerfile` | working; `up -d --build --wait` starts PostgreSQL and analyzr (migrations at start, owner key in the `analyzr-state` volume); CI builds it, seeds it and runs the live check against it; an M1 stack upgrades in place (migrations 0002/0003 on its data, the engine backfill equal to `@analyzr/bpmn-facts` on all 57 corpus models) |
 | Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.7.3 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.11.1 in `apps/web` (both 0.3.0 until 2026-12-06); `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
@@ -711,7 +712,8 @@ packages/contracts/  zod schemas, types, REST route configs, buildOpenApiDocumen
                      src/open-question-csv.ts and src/personal-data.ts (M6 S5a) and
                      src/amendment-labels.ts (the model amendments' German labels, M6 S5c-2) and
                      src/impact-merge.ts (the dry run's merge of its batches, shared by the CLI and
-                     the web, M6 S2b follow-up)
+                     the web, M6 S2b follow-up) and src/network-layout.ts (the process network's
+                     layout and its checks, ELK passed in, M5 S2; the web imports it from S4 on)
 packages/client/     hey-api client generated from the contracts (src/generated is generated)
 packages/bpmn-facts/ fact extraction (CONCEPT §2); src/amend.ts: model amendments by byte-preserving
                      splices (`applyAmendments`, `readAmendable`, M6 S5c-2)
@@ -728,7 +730,8 @@ plugins/analyzr-integrate/  Claude Code plugin (M6 S3b): reference/*.md; skills/
 examples/agents/  reference setups: claude-code/, claude-desktop/, codex/; not workspace packages (since M6 S6
                   claude-desktop/start-prompt-{integrate-landscape,interview-guide,interview-facts}.de.md generated from tools/integrate/skills)
 eval/tools/       @analyzr/eval-tools: corpus generator/validator (.mjs) + eval:candidates, eval:replay, eval:live, eval:placements,
-                  eval:descriptive (src/*.ts; its transforms in lib/descriptive.mjs)
+                  eval:descriptive (src/*.ts; its transforms in lib/descriptive.mjs), eval:network (src/network*.ts, M5 S2;
+                  elkjs in a worker thread); spike/network-worker: the ELK worker spike under the web UI's CSP (by hand)
 eval/recordings/  agent recordings <procedure>@<version>/<agent>/<llmModel>/<landscape>.jsonl (eval:replay input)
 eval/value-chains/  golden value chains + expected placements (M4); validate-value-chains.mjs (deps from eval/tools)
 docker/           compose.yaml (project analyzr), Dockerfile; the read-only demo: Dockerfile.demo (+ .dockerignore),
@@ -799,6 +802,8 @@ brings `@miragon/modeler-api` 2.0.0; schema-model takes zod as a peer (M4 §5).
 | `pnpm eval:live --project <key> [--landscape <name>] [--url] [--token] [--agent] [--out] [--corpus] [--no-write] [--json]` | records a live run from the project's stored submissions in `eval/recordings/<procedure>@<version>/<token name>/<llmModel>/<landscape>.jsonl`, scores it and checks the live gate; token: the run's agent token or the owner key (`ANALYZR_TOKEN`); exit 1 when a gate fails or on a runtime error, 2 on a usage error ([below](#live-runs-evallive-and-the-live-gate-m3)) |
 | `pnpm eval:placements [--out <dir>] [--no-write] [landscape…]` | the LLM-free placement eval (M4 §6): per scored landscape the validator, golden placements = process facts, every key-tier rule proposal a must or may; scores the rule tier and `baseline-prefix/1` (with and without votes); writes `eval/reports/placements.{md,json}` (the holdout as gate status and headline ranges only); exit 1 if a gate fails or golden data cannot be read, 2 on a usage error or a validator that cannot run ([below](#value-chain-and-placements-m4)) |
 | `pnpm eval:descriptive [--out <dir>] [--no-write] [landscape…]` | M6 §3.11: five cumulative, deterministic transforms of every scored landscape's models (`engine-stripped`, `descriptive`, `pools`, `tasks`, `no-docs`), each scored like `eval:candidates`: must_link coverage among rules ∪ candidates, within key/lexical and within the rule tier, rule-tier acceptances and their precision, acceptances under decision 24.2, candidate volume, estimated claim input size against 100 KB, findings, per relation type; writes `eval/reports/descriptive.{md,json}` (the holdout as headline ranges per variant only); report only: exit 1 when a transform fails or yields BPMN the extractor warns about, 2 on a usage error ([eval/README.md](../eval/README.md)) |
+| `pnpm eval:network [landscape…]` | M5 §6.1: the process network's layout per scored landscape (the rule tier's network; on `nordwind-handel` also the event-253 fixture; a stress variant with every candidate pair, reported) and synthetic landscapes at the overview cap, laid out with `@analyzr/contracts/network-layout` and elkjs in a worker thread; checks G1 to G6 and determinism with every number for dev landscapes, the holdout as `NETWORK_HEADLINES` only; console only; exit 1 when a gated check fails, 2 on a usage error. `node src/network.ts --dev` (in `eval/tools`) leaves out holdout-split landscapes, `--grid` runs the grid of the overview cap, `--placement <strategy>` another ELK node placement ([eval/README.md](../eval/README.md)) |
+| `pnpm --filter @analyzr/eval-tools spike:network-worker` | M5 S2's ELK worker spike: elk-api and the pin's `elk-worker.min.js` under the server's `securityHeaders()` in Playwright's Chromium, headless and sandboxed ("Process network layout" under [Reference](#reference)); by hand, out of CI |
 | `pnpm agent-sim [options]` | the simulation agent `analyzr-agent-sim` from the checkout (`ANALYZR_URL`, `ANALYZR_TOKEN`; `--help`) |
 | `pnpm --filter @analyzr/eval-tools check` / `validate:all` / `test` | the corpus: models in sync with their specs, full validation of every landscape, the toolchain tests |
 | `node eval/value-chains/validate-value-chains.mjs [--builtin] [<landscape> ...]` | validates the golden value chains (M4) with `@miragon/value-chain-schema-model` from npm, as `eval/tools` pins it, plus the built-in cross-check; `--builtin` uses the built-in copy alone, `--help` prints the usage; exit 1 on a finding, 2 when it cannot run as configured (failed import, stale install, unverified version) ([eval/value-chains/README.md](../eval/value-chains/README.md#validation)) |
@@ -5229,6 +5234,45 @@ docs/M5-PROCESS-MAP.md §2, §3 and §9 "S1 as delivered").
 - `test/support/timing.ts` is the third copy of `expectLinearTime`, kept alike with
   `packages/contracts/test/linear-time.ts` and `apps/server/test/support/timing.ts`.
 
+**Process network layout** (M5 S2; `packages/contracts/src/network-layout.ts`, the subpath
+`@analyzr/contracts/network-layout`; docs/M5-PROCESS-MAP.md §4.4, §6.1, §11 and §9 "S2 as
+delivered").
+- No runtime import at all (zod-free, no elkjs, no `node:`), so `eval:network` in Node and, from
+  S4 on, the map's lazy canvas chunk share it. ELK is passed in as `ElkLayouter`: elkjs's `ELK`
+  from `elk.bundled.js` in Node, elk-api with its worker in the browser.
+- The input is the answer's `nodes` and `edges` (`LayoutNetwork`), which `ProcessNetworkBody`
+  satisfies. `overviewGraph` keeps the live edges between two processes and the processes they
+  join, in `compareStrings` order; `elkGraph` numbers them `n<i>`/`e<i>` with
+  `NETWORK_ELK_OPTIONS`: layered, RIGHT, orthogonal, the prototype's spacings, `elk.randomSeed`
+  1, `considerModelOrder` `NODES_AND_EDGES`, node placement `BRANDES_KOEPF`.
+- `elkAbsolute` turns ELK's result into absolute geometry: a child's position adds its parent's,
+  an edge's points add the origin of `edge.container` (M5 §11 "Pitfall"). `networkGeometry` maps
+  the ids back to refs and keys; `fitScale` fits a drawing into a canvas less 16 px a side.
+- `NETWORK_OVERVIEW_CAP` is 48 processes and 56 edges: above either, the map draws no overview
+  (`aboveOverviewCap`). `NETWORK_LAYOUT_BUDGET_MS` is the browser's 10 s (M5 §4.9).
+- `focusLayout(network, ref, 'desktop' | 'phone')` is the focus view without ELK: three columns
+  from 1024 px, one stacked column below, each group by name in German order (`compareNames`,
+  without ICU) up to `FOCUS_GROUP_CAP` (10 and 4) with „und n weitere“; a neighbour joined both
+  ways once, under „Eingehend“.
+- The checks of `eval:network`: `overlappingPairs` (G2), `edgesOffTheirBoxes` (G3, 3 px),
+  `edgesThroughForeignBoxes` (G4), `fitScale` against 0.3 (G5), `readableFocusViews` (G6, scale
+  0.8), and `edgeLength` (length and bends, as the prototype measured them).
+- Measured (CPU time, idle 12-core VM, elkjs 0.12.2 in a worker thread): `nordwind-handel`'s
+  rule tier (29 processes laid out, 44 edges) in 34 to 52 ms, fit 0.443; the event-253 fixture
+  (32, 56) in 48 to 66 ms, fit 0.436, 26,820 px of edges; random landscapes at the cap at most
+  94 ms. G1's budget is 1,000 ms against an idle time of 70 ms.
+- **The worker spike** (`eval/tools/spike/network-worker/`; `pnpm --filter @analyzr/eval-tools
+  spike:network-worker`): `run.mjs` serves `index.html`, `page.js`, elkjs's `elk-api.js` and
+  `elk-worker.min.js` on 127.0.0.1 through the server's own `securityHeaders()` (Hono from
+  apps/server), and drives them in Playwright's bundled Chromium from apps/web, headless with
+  `chromiumSandbox: true`. It checks the CSP headers, no `securitypolicyviolation` or console
+  error, the `edge.container` probe and 25 layouts against Node's, the wall time at the cap and
+  `terminateWorker()` mid-layout; exit 0 when all hold. It needs Playwright's Chromium (`npx
+  playwright install chromium` in apps/web). Measured: 142 to 152 ms for the first layout with a
+  cold worker, 43 to 45 ms median and at most 140 ms warm at the cap, 208 to 221 ms with a fresh
+  worker; the worker closes 2.0 s after `terminateWorker()`. Out of CI and of the web bundle:
+  apps/web has no elkjs until S4.
+
 **Procedures** (`packages/procedures`). One Markdown file per procedure in the package root:
 frontmatter of `key: value` lines with `id`, `version` (`x.y.z`), `title`, `status`
 (`placeholder` or `released`), optionally `description` (one line; it becomes the skill's
@@ -5795,6 +5839,18 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   holdout's keys and bucket bounds, printing key names and PASS/FAIL only) and a deterministic report. The
   server's unit test `claim-estimate.test.ts` requires `renderClaimInput` to render the estimate's
   bytes for every dev model.
+- `pnpm eval:network` (M5 S2; `eval/tools/src/network.ts`, `network-elk.ts`,
+  `network-elk-worker.ts`) checks the process network's layout, console only (M5 §6.1). It takes
+  about 25 s, 20 of them the stress variant's time limit on `nordwind-handel`.
+  `packages/contracts/test/network-layout.test.ts` (20 tests) covers the module with canned ELK
+  results: no runtime import, the order whatever the answer's, `elkAbsolute` through
+  `edge.container`, the cap, both focus layouts with their caps and a neighbour joined both ways,
+  and G2 to G6. `eval/tools/test/network.test.ts` (9 tests) runs elkjs in its thread: the fixture
+  twice byte-identical with every check, the `edge.container` probe, the time limit and a fresh
+  thread after it, a gated variant above the cap, `--dev` before any model, `loadLandscapeMeta`
+  and the usage errors. `holdout.test.ts` runs a copy of `nordwind-handel` marked holdout through
+  it: exactly the allow-listed keys, the console line by line, and a failing G1 as `FAIL` without
+  a number.
 - `apps/server/test/integration/mcp-contract.test.ts` is the MCP contract test (CONCEPT §8):
   the official SDK client over real HTTP with agent tokens against the real libraries on
   `eval/corpus/_sample`, imported into two projects. `tools/list` is a file snapshot
@@ -7125,11 +7181,12 @@ value chain validator), client drift check, `eval/tools` check and validate,
 gate itself fails nothing), since M4 S4 `eval:placements` (fails on a gate; `eval/reports` must
 be up to date, with no untracked file there), since M6 S3a `eval:descriptive` (report only; it
 fails when a transform yields BPMN the extractor warns about; `eval/reports` must be up to date,
-with no untracked file there), and the web build. The tests include `tools/integrate`'s drift
-test of the integrate plugin's bundled scripts (since M6 S6 also its generated skill texts and the
-Claude Desktop start prompts) and its release table. The eval steps print only
-`git diff --stat` (file names and counts), so no holdout line of a report or recording reaches
-the CI log. Job `docker`: builds the image
+with no untracked file there), since M5 S2 `eval:network` (fails on a gated check; console only,
+so `eval/reports` must stay unchanged), and the web build. The tests include
+`tools/integrate`'s drift test of the integrate plugin's bundled scripts (since M6 S6 also its
+generated skill texts and the Claude Desktop start prompts) and its release table. The eval steps
+print only `git diff --stat` (file names and counts), so no holdout line of a report or recording
+reaches the CI log. Job `docker`: builds the image
 and starts the Compose stack (`up -d --build --wait`), checks `/health` and `/`, runs `analyzr seed`,
 `analyzr seed --value-chains` and `analyzr status` in the container, checks that the image holds the
 golden chain files and no `expected.yaml`, `expected-placements.yaml`, `*.md`, `*.mjs` or

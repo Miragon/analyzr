@@ -1574,7 +1574,10 @@ holdout.
   - `terminateWorker()` during a dense layout (32 / 400): the worker closes 2.0 s later
     (Chromium's delay before it stops a worker busy in a script), the page stays responsive,
     the stopped layout's promise never settles, and a fresh ELK lays out again.
-- **The holdout:** see below, after the first run.
+- **The holdout** (`stadtwerke-auental`, through its headline view only): the first run that
+  included it came after the thresholds' commit and passes. G1 to G6 and determinism are `ok`;
+  `edgesClear`, `focusReadableDesktop` and `focusReadablePhone` show „–“ (a denominator under 40
+  items, or no drawing).
 - **Deviations and choices** (D1, …):
   - D1. The input is the answer's `nodes` and `edges` as the structural `LayoutNetwork`: the
     contracts cannot import `@analyzr/relations`, and S3's answer type fits it unchanged.
