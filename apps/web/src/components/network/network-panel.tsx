@@ -28,9 +28,9 @@ import {
 } from '@/lib/labels';
 import {
   EDGE_TYPE_ORDER,
+  edgePasses,
   edgeStatusText,
   edgeSummary,
-  edgeTotal,
   edgeTypeLabel,
   formatCount,
   memberFlagLine,
@@ -38,6 +38,8 @@ import {
   mostConnected,
   nodeTitle,
   openEndNodes,
+  shownCount,
+  type NetworkFilters,
 } from '@/lib/network';
 import { relationQuery } from '@/lib/queries';
 
@@ -419,10 +421,15 @@ function OpenEnds({ node }: { node: NetworkNode }) {
   );
 }
 
-/** „Ausgehend (n)“ or „Eingehend (n)“, grouped by type; a row selects its edge. */
+/**
+ * „Ausgehend (n)“ or „Eingehend (n)“, grouped by type; a row selects its edge. n counts the
+ * connections listed (a neighbour joined by two types counts twice), each row its relations as
+ * „2×“ under the filters.
+ */
 function Neighbours({
   title,
   edges,
+  shown,
   side,
   nameOf,
   onSelectEdge,
@@ -430,6 +437,7 @@ function Neighbours({
 }: {
   title: string;
   edges: readonly NetworkEdge[];
+  shown: { filters: NetworkFilters; list: boolean };
   side: 'from' | 'to';
   nameOf: (ref: string) => string;
   onSelectEdge: (key: string) => void;
@@ -464,8 +472,10 @@ function Neighbours({
                       {nameOf(e[side])}
                     </button>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {edgeTotal(e) > 1 ? `${formatCount(edgeTotal(e))}× · ` : ''}
-                      {edgeStatusText(e)}
+                      {shownCount(e, shown.filters, shown.list) > 1
+                        ? `${formatCount(shownCount(e, shown.filters, shown.list))}× · `
+                        : ''}
+                      {edgeStatusText(e, shown)}
                     </span>
                   </li>
                 ))}
@@ -481,12 +491,17 @@ function Neighbours({
 /**
  * The panel's process view (M5 §4.3): the name, „Modell: …“, the pool and the
  * phase, „Im Modell öffnen“, „Nur Umfeld zeigen“ or „Ganzes Netz“,
- * „Ausgehend (n)“ and „Eingehend (n)“ grouped by type, „Offene Enden“.
+ * „Ausgehend (n)“ and „Eingehend (n)“ grouped by type, „Offene Enden“. The
+ * lists hold what the drawing draws under the filters (beside „Liste“, with
+ * Abgelehnt where it is chosen), so „und n weitere“ of the focus view points
+ * at rows that are there.
  */
 export function NetworkProcess({
   project,
   node,
   edges,
+  filters,
+  list,
   nameOf,
   focus,
   onFocus,
@@ -498,6 +513,10 @@ export function NetworkProcess({
   node: NetworkNode;
   /** The edges the panel knows: the overview's, or the focus answer's past an overview bound. */
   edges: readonly NetworkEdge[];
+  /** „Status“ and „Art“: the lists show what they let through. */
+  filters: NetworkFilters;
+  /** Beside „Liste“: Abgelehnt counts where it is chosen; beside the drawing only live edges. */
+  list: boolean;
   nameOf: (ref: string) => string;
   /** The focus view of this process is shown. */
   focus: boolean;
@@ -508,7 +527,8 @@ export function NetworkProcess({
   onSelectEdge: (key: string) => void;
   onBack: () => void;
 }) {
-  const own = edges.filter((e) => e.from !== e.to);
+  const shown = { filters, list };
+  const own = edges.filter((e) => e.from !== e.to && edgePasses(e, filters, list));
   const outgoing = own.filter((e) => e.from === node.ref);
   const incoming = own.filter((e) => e.to === node.ref);
   return (
@@ -557,6 +577,7 @@ export function NetworkProcess({
       <Neighbours
         title="Ausgehend"
         edges={outgoing}
+        shown={shown}
         side="to"
         nameOf={nameOf}
         onSelectEdge={onSelectEdge}
@@ -565,6 +586,7 @@ export function NetworkProcess({
       <Neighbours
         title="Eingehend"
         edges={incoming}
+        shown={shown}
         side="from"
         nameOf={nameOf}
         onSelectEdge={onSelectEdge}

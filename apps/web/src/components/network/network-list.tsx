@@ -16,11 +16,12 @@ import {
   GENERIC_FLAG,
   edgeIsGeneric,
   edgeStatusText,
-  edgeTotal,
   edgeTypeLabel,
   formatCount,
   memberPreview,
   nodeTitle,
+  shownCount,
+  type NetworkFilters,
 } from '@/lib/network';
 
 import { EDGE_TYPE_ICONS } from './edge-icons';
@@ -38,6 +39,7 @@ const UNCONNECTED_SHOWN = 20;
  */
 export function NetworkList({
   rows,
+  filters,
   nameOf,
   shown,
   onShownChange,
@@ -49,6 +51,8 @@ export function NetworkList({
   empty,
 }: {
   rows: readonly NetworkEdge[];
+  /** „Status“ and „Art“: „Status“ and „Anzahl“ count only the relations they show. */
+  filters: NetworkFilters;
   nameOf: (ref: string) => string;
   /** Rows shown (`?shown=`), {@link RELATION_PAGE} without. */
   shown: number | undefined;
@@ -95,7 +99,7 @@ export function NetworkList({
               {visible.map((e) => {
                 const Icon = EDGE_TYPE_ICONS[e.type];
                 const selected = e.key === selectedKey;
-                const preview = memberPreview(e);
+                const preview = memberPreview(e, filters);
                 const generic = edgeIsGeneric(e);
                 return (
                   <TableBody
@@ -126,10 +130,10 @@ export function NetworkList({
                         {nameOf(e.to)}
                       </TableCell>
                       <TableCell className="align-top whitespace-normal">
-                        {edgeStatusText(e)}
+                        {edgeStatusText(e, { filters, list: true })}
                       </TableCell>
                       <TableCell className="text-right align-top tabular-nums">
-                        {formatCount(edgeTotal(e))}
+                        {formatCount(shownCount(e, filters, true))}
                       </TableCell>
                     </TableRow>
                     {preview || generic ? (

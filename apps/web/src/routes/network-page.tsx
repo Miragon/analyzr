@@ -550,6 +550,8 @@ export function NetworkPage() {
             project={project}
             node={node}
             edges={edges}
+            filters={filters}
+            list={listMode}
             nameOf={nameOf}
             focus={focusWanted && search.focus === 1}
             onFocus={tooBig || listMode ? null : () => go({ focus: 1 })}
@@ -638,6 +640,7 @@ export function NetworkPage() {
               )}
               <NetworkList
                 rows={rows}
+                filters={filters}
                 nameOf={nameOf}
                 shown={search.shown}
                 onShownChange={(shown) => go({ shown }, true)}

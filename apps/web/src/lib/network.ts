@@ -161,11 +161,27 @@ export function drawnStatus(
   return DRAWN_ORDER.find((s) => filters.statuses.has(s) && edge.counts[s] > 0) ?? null;
 }
 
+/**
+ * The statuses of an edge's relations that the filters show: in the drawing (`list` false) the
+ * live ones chosen, in „Liste“ Abgelehnt too where it is chosen (§4.5).
+ */
+function shownStatuses(filters: NetworkFilters, list: boolean): NetworkStatus[] {
+  return NETWORK_STATUS_ORDER.filter((s) => filters.statuses.has(s) && (list || s !== 'rejected'));
+}
+
+/**
+ * The relations (or in-model flows) an edge carries under the filters: the drawing's „2×“ from two
+ * on (`list` false), „Liste“'s „Anzahl“ (`list` true). 0 where the edge does not pass.
+ */
+export function shownCount(edge: NetworkEdge, filters: NetworkFilters, list: boolean): number {
+  if (!edgePasses(edge, filters, list)) return 0;
+  if (edge.type === 'flow') return edge.counts.modelled;
+  return shownStatuses(filters, list).reduce((sum, s) => sum + edge.counts[s], 0);
+}
+
 /** The relations (or in-model flows) a drawn edge carries under the filters: „2×“ from two on. */
 export function drawnCount(edge: NetworkEdge, filters: NetworkFilters): number {
-  if (!edgePasses(edge, filters, false)) return 0;
-  if (edge.type === 'flow') return edge.counts.modelled;
-  return DRAWN_ORDER.reduce((sum, s) => sum + (filters.statuses.has(s) ? edge.counts[s] : 0), 0);
+  return shownCount(edge, filters, false);
 }
 
 // ---------------------------------------------------------------- names and search
@@ -271,10 +287,18 @@ export function edgeSummary(edge: NetworkEdge, nameOf: (ref: string) => string):
   return `${n} ${n === 1 ? one : many} von „${nameOf(edge.from)}“ an „${nameOf(edge.to)}“`;
 }
 
-/** The status column (§4.6): „Vorgeschlagen“, or the counts „1 angenommen · 2 vorgeschlagen“. */
-export function edgeStatusText(edge: NetworkEdge): string {
+/**
+ * The status column (§4.6): „Vorgeschlagen“, or the counts „1 angenommen · 2 vorgeschlagen“; with
+ * `shown` only the statuses the filters show there (so no rejected relation while Abgelehnt is
+ * off), as „Anzahl“ ({@link shownCount}) counts them.
+ */
+export function edgeStatusText(
+  edge: NetworkEdge,
+  shown?: { filters: NetworkFilters; list: boolean },
+): string {
   if (edge.type === 'flow') return 'modelliert';
-  const present = NETWORK_STATUS_ORDER.filter((s) => edge.counts[s] > 0);
+  const statuses = shown ? shownStatuses(shown.filters, shown.list) : NETWORK_STATUS_ORDER;
+  const present = statuses.filter((s) => edge.counts[s] > 0);
   const only = present[0];
   if (present.length === 1 && only && edge.counts[only] === 1) {
     return RELATION_STATUSES[only].label;
@@ -330,13 +354,20 @@ export function edgeIsGeneric(edge: NetworkEdge): boolean {
 
 export const GENERIC_FLAG = 'Allgemeiner Name';
 
-/** The list's second line (§4.6): the first members' labels, „+n“ for the rest. */
-export function memberPreview(edge: NetworkEdge, shown = 2): string {
+/**
+ * The list's second line (§4.6): the first members' labels, „+n“ for the rest; with `shown` only
+ * the members whose status the filters show in „Liste“, as „Anzahl“ counts them.
+ */
+export function memberPreview(edge: NetworkEdge, shown?: NetworkFilters, first = 2): string {
   if (edge.type === 'flow') return edge.keys.join(', ');
-  const total = edge.relationCount ?? edge.relations.length;
-  const first = edge.relations.slice(0, shown).map(memberLine);
-  const rest = total - first.length;
-  return [...first, ...(rest > 0 ? [`+${rest}`] : [])].join(' · ');
+  const statuses = new Set(shown ? shownStatuses(shown, true) : NETWORK_STATUS_ORDER);
+  const members = edge.relations.filter((m) => statuses.has(m.status));
+  const total = shown
+    ? shownCount(edge, shown, true)
+    : (edge.relationCount ?? edge.relations.length);
+  const lines = members.slice(0, first).map(memberLine);
+  const rest = total - lines.length;
+  return [...lines, ...(rest > 0 ? [`+${rest}`] : [])].join(' · ');
 }
 
 // ---------------------------------------------------------------- the list

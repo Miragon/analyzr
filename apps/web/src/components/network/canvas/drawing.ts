@@ -141,7 +141,12 @@ export function overviewDrawing(
   return { kind: 'overview', width, height, nodes, edges, texts, rule: null };
 }
 
-/** „Eingehend (n)“ and „Ausgehend (n)“, the focus groups' headers (n counts every neighbour). */
+/**
+ * „Eingehend“ and „Ausgehend“, the focus groups' headers, without a number: a neighbour joined
+ * both ways stands once, under „Eingehend“, while the panel's „Ausgehend (n)“ and „Eingehend (n)“
+ * count the connections they list, so the same word would carry two numbers on one screen.
+ * „und n weitere“ counts the processes the group does not draw.
+ */
 export const GROUP_TITLE = { incoming: 'Eingehend', outgoing: 'Ausgehend' } as const;
 
 /** The focus view of S2's `focusLayout` over the `?focus=` answer. */
@@ -171,7 +176,7 @@ export function focusDrawing(
     {
       id: `group-${i}`,
       box: g.header,
-      text: `${GROUP_TITLE[g.side]} (${g.total})`,
+      text: GROUP_TITLE[g.side],
       tone: 'header' as const,
     },
     ...(g.more

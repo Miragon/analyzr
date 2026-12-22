@@ -581,18 +581,72 @@ describe('the process network map', () => {
       from: 'network',
       process: ORDER.ref,
     });
-    // live and rejected edges alike; Abgelehnt is a status like the others here
+    // what the drawing draws: live edges under the filters, no rejected-only edge
     expect(within(view).getByTestId('network-outgoing').textContent).toBe(
       'AufrufKreditprüfungAngenommenNachrichtRechnungsstellungVorgeschlagenIm ModellParcel shippingmodelliert',
     );
     expect(view.textContent).toContain('Ausgehend (3)');
     expect(within(view).getByTestId('network-incoming').textContent).toBe(
-      'SignalRechnungsstellungVorgemerktAuslöserBestellanforderungAbgelehnt',
+      'SignalRechnungsstellungVorgemerkt',
     );
+    expect(view.textContent).toContain('Eingehend (1)');
     expect(within(view).getByTestId('network-process-open-ends').textContent).toBe(
       'Gesendet, nirgends empfangen2',
     );
     expect(within(view).getByTestId('network-focus').textContent).toBe('Nur Umfeld zeigen');
+  }, 30_000);
+
+  it('beside „Liste“ the process view shows Abgelehnt where it is chosen, as the table does', async () => {
+    setup(
+      `/projects/demo/network?view=list&status=accepted,proposed,held,rejected&process=${encodeURIComponent(ORDER.ref)}`,
+    );
+    const view = await screen.findByTestId('network-process', {}, SLOW);
+    expect(within(view).getByTestId('network-incoming').textContent).toBe(
+      'SignalRechnungsstellungVorgemerktAuslöserBestellanforderungAbgelehnt',
+    );
+    expect(view.textContent).toContain('Eingehend (2)');
+  }, 30_000);
+
+  it('counts only the relations the filters show in „Status“ and „Anzahl“', async () => {
+    const mixed = networkEdge({
+      type: 'call',
+      from: ORDER.ref,
+      to: KREDIT.ref,
+      relations: [
+        networkMember({
+          id: 'rel_01MIXA',
+          status: 'accepted',
+          fromLabel: 'Bonität anfragen',
+          toLabel: 'Bonitätsprüfung',
+        }),
+        networkMember({
+          id: 'rel_01MIXR',
+          status: 'rejected',
+          fromLabel: 'Altprüfung starten',
+          toLabel: 'Altprüfung',
+        }),
+      ],
+    });
+    const { user } = setup('/projects/demo/network?view=list', {
+      network: processNetwork([ORDER, KREDIT], [mixed]),
+    });
+    const list = await screen.findByTestId('network-list', {}, SLOW);
+    const row = () => within(list).getByTestId('network-row').textContent;
+    // Abgelehnt off (Q1): the rejected relation is neither in „Status“ nor in „Anzahl“
+    expect(row()).toBe(
+      'Order handlingAufrufKreditprüfungAngenommen1Bonität anfragen → Bonitätsprüfung',
+    );
+    await user.click(screen.getByTestId('network-status-chip'));
+    await user.click(
+      within(screen.getByTestId('network-status-chip-popover')).getByRole('checkbox', {
+        name: /Abgelehnt/,
+      }),
+    );
+    await waitFor(() =>
+      expect(row()).toBe(
+        'Order handlingAufrufKreditprüfung1 angenommen · 1 abgelehnt2Bonität anfragen → Bonitätsprüfung · Altprüfung starten → Altprüfung',
+      ),
+    );
   }, 30_000);
 
   it('shows an edge with one row per relation, the agent’s question and „Allgemeiner Name“', async () => {

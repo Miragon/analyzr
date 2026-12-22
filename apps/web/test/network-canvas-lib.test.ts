@@ -319,7 +319,7 @@ describe('the focus view (§4.6)', () => {
     const chosen = chooseFocusLayout(star(9), 'z#P', 'phone', NETWORK_VIEWPORTS.phone);
     expect(chosen?.rule).toBe('stacked-capped');
     const d = focusDrawing(star(9), chosen!.layout, chosen!.rule, wrap);
-    expect(d.texts.map((t) => t.text)).toEqual([`${GROUP_TITLE.incoming} (9)`, 'und 5 weitere']);
+    expect(d.texts.map((t) => t.text)).toEqual([GROUP_TITLE.incoming, 'und 5 weitere']);
     expect(d.nodes).toHaveLength(5);
   });
 
@@ -328,7 +328,7 @@ describe('the focus view (§4.6)', () => {
     const d = focusDrawing(network, chosen.layout, chosen.rule, wrap);
     expect(d.nodes.filter((n) => n.ref === 'a#P')).toHaveLength(1);
     expect(d.edges.filter((e) => e.from === 'a#P' || e.to === 'a#P')).toHaveLength(2);
-    expect(d.texts.map((t) => t.text)).toEqual(['Eingehend (1)', 'Ausgehend (1)']);
+    expect(d.texts.map((t) => t.text)).toEqual(['Eingehend', 'Ausgehend']);
     expect(d.rule).toBe('columns');
   });
 
