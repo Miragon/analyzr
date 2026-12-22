@@ -17,15 +17,17 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * process selected on the canvas and in the panel; an edge with its relations, the agent's
  * questions and the links; the ways to the review screen and the model view and back to the map
  * as it was (`from=network&process=&map=`); „Liste“ with its paging and the filters in the URL;
- * the focus view; the boxes' names by the zoom (decision 47): at the overview's fit every box's
- * name on one line, cut to the box, no „2 offen“ or „2×“ over a name, no text below 11 px on
- * screen, two lines from 0.45, below 0.3 only the hits' labels, and at 1280 × 800 the overview
- * with names as well;
- * bpmn-js' colours on the review screen and in the model view unchanged after a visit to the
- * map (`probeBpmnColours`, M5 §5). At 390 × 844: „Liste“ first with the search on top, a
- * process's focus view in the stacked column without ELK, and „Ganzes Netz“ keeping that focus
- * view with a note where the overview fits only below 0.3. The last test prints the time from the
- * network request to the drawn overview. ANALYZR_SCREENSHOTS_DIR=<dir> saves `m5-*.png` there.
+ * the focus view; the boxes' names by the zoom (decisions 47 and 48): at the overview's fit, at
+ * 1440 × 900 and 1280 × 800, and after each „Vergrößern“ below 0.85 every box's name on one line
+ * cut to the room its count tag leaves, the tag inside the box's own rectangle (every box with
+ * open ends, its number), no „2 offen“, no tag or „2×“ over a name, no text below 11 px on
+ * screen; two lines and „2 offen“ from 0.85, below 0.3 only the hits' labels; the focus view's
+ * mode at its fit and its text rows at 11 px on screen down to 0.3, on no box; bpmn-js' colours
+ * on the review screen and in the model view unchanged after a visit to the map
+ * (`probeBpmnColours`, M5 §5). At 390 × 844: „Liste“ first with the search on top, a process's
+ * focus view in the stacked column without ELK, and „Ganzes Netz“ keeping that focus view with a
+ * note where the overview fits only below 0.3. The last test prints the time from the network
+ * request to the drawn overview. ANALYZR_SCREENSHOTS_DIR=<dir> saves `m5-*.png` there.
  * Skips itself when no server answers, on the demo and without the project.
  */
 
@@ -51,6 +53,7 @@ interface Node {
   poolName: string | null;
   model: { key: string };
   degree: { in: number; out: number };
+  openEnds: { total: number };
 }
 interface Edge {
   key: string;
@@ -135,12 +138,15 @@ const zoom = (page: Page) =>
   );
 
 /**
- * What the boxes show of their names (decision 47), and every text the drawing shows (SVG and
- * the HTML overlays) with its size on screen: an SVG text's font size times its screen matrix,
- * an overlay's times its rendered height over its layout height; where the shown names on one
- * line and the shown overlays („2 offen“, „2×“) are on screen.
+ * What the drawing shows (decisions 47 and 48), on screen: each box with the name it shows (its
+ * two lines or its one line, and that text's rectangle); every overlay („2 offen“, „2×“, the
+ * count tag, the labels kept below 0.3) with its visible text and the box it belongs to; the text
+ * rows; and every text shown with its size on screen: an SVG text's font size times its screen
+ * matrix, an overlay's times the scales diagram-js sets on it and on the overlays' root (to the
+ * browser's own precision, a few 1e-7 px at 11 px; its rectangles are coarser). The tag's
+ * „ offen“ for screen readers is no text shown.
  */
-const namesOnScreen = (page: Page) =>
+const seeDrawing = (page: Page) =>
   page.evaluate(() => {
     const shows = (el: Element) => {
       const style = getComputedStyle(el);
@@ -148,29 +154,58 @@ const namesOnScreen = (page: Page) =>
         style.display !== 'none' &&
         style.visibility !== 'hidden' &&
         el.getClientRects().length > 0 &&
-        (el.textContent ?? '').trim() !== ''
+        (el.textContent ?? '').trim() !== '' &&
+        !el.classList.contains('analyzr-net-sr')
       );
     };
     const rect = (r: DOMRect) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    // the inline transforms diagram-js sets, read through the typed object model: their text
+    // keeps 6 digits (11 px would read 10.999995), their typed value what the browser keeps
+    const htmlScale = (el: HTMLElement) => {
+      let scale = 1;
+      for (
+        let a: HTMLElement | null = el;
+        a && !a.classList.contains('djs-container');
+        a = a.parentElement
+      ) {
+        const transform = a.attributeStyleMap.get('transform');
+        if (transform instanceof CSSTransformValue) scale *= transform.toMatrix().a;
+      }
+      return scale;
+    };
     const boxes = [
       ...document.querySelectorAll('.analyzr-net .djs-element[data-element-id^="node-"]'),
     ].map((g) => {
-      const box = g.querySelector('.analyzr-net-box')!.getBoundingClientRect();
+      const box = rect(g.querySelector('.analyzr-net-box')!.getBoundingClientRect());
       const lines = g.querySelector('.analyzr-net-name')!;
       const line = g.querySelector('.analyzr-net-line-name')!;
-      const r = line.getBoundingClientRect();
+      const name = shows(lines) ? lines : shows(line) ? line : null;
+      const r = name ? rect(name.getBoundingClientRect()) : null;
       return {
+        id: g.getAttribute('data-element-id')!,
+        box,
+        dimmed: g.classList.contains('analyzr-net-dim'),
         lines: shows(lines) ? [...lines.querySelectorAll('tspan')].map((t) => t.textContent) : null,
         line: shows(line) ? line.textContent : null,
-        inside: r.left >= box.left && r.right <= box.right,
-        rect: rect(r),
+        name: r,
+        inside: r !== null && r.left >= box.left && r.right <= box.right,
       };
     });
-    const overlays = [
-      ...document.querySelectorAll(
-        '.analyzr-net .analyzr-net-badge, .analyzr-net .analyzr-net-count',
-      ),
-    ]
+    const KINDS = {
+      'analyzr-net-badge': 'badge',
+      'analyzr-net-count': 'count',
+      'analyzr-net-tag': 'tag',
+      'analyzr-net-far-label': 'label',
+    } as const;
+    const overlays = [...document.querySelectorAll<HTMLElement>('.analyzr-net .djs-overlay > span')]
+      .filter(shows)
+      .map((el) => ({
+        kind: KINDS[el.className as keyof typeof KINDS] ?? el.className,
+        text: el.firstChild?.textContent ?? '',
+        owner: el.closest('.djs-overlays')?.getAttribute('data-container-id') ?? '',
+        rect: rect(el.getBoundingClientRect()),
+      }));
+    const captions = [...document.querySelectorAll('.analyzr-net .analyzr-net-caption')]
       .filter(shows)
       .map((el) => ({ text: el.textContent, rect: rect(el.getBoundingClientRect()) }));
     const texts = [
@@ -180,29 +215,23 @@ const namesOnScreen = (page: Page) =>
       .map((el) => {
         const px = parseFloat(getComputedStyle(el).fontSize);
         if (el instanceof SVGGraphicsElement)
-          return { text: el.textContent, svg: true, px: px * (el.getScreenCTM()?.a ?? 1) };
-        const html = el as HTMLElement;
-        return {
-          text: html.textContent,
-          svg: false,
-          px: (px * html.getBoundingClientRect().height) / html.offsetHeight,
-        };
+          return { text: el.textContent, px: px * (el.getScreenCTM()?.a ?? 1) };
+        return { text: el.textContent, px: px * htmlScale(el as HTMLElement) };
       });
-    return { boxes, texts, overlays };
+    const names = document.querySelector('.analyzr-net')?.getAttribute('data-names') ?? '';
+    return { names, boxes, overlays, captions, texts };
   });
+type Seen = Awaited<ReturnType<typeof seeDrawing>>;
 
 /**
- * No text of the drawing below 11 px on screen: the SVG texts (the names on one line, decision
- * 47) by their screen matrix, at least 11 px; the HTML overlays, which diagram-js scales by the
- * zoom and back (`scale: false`), 11 px within what the browser's rectangles (single precision)
- * can measure, a thousandth of a pixel. Returns the smallest.
+ * No text of the drawing below 11 px on screen (decisions 47 and 48). Returns the smallest, with
+ * its text.
  */
-function expectNoSmallText(seen: Awaited<ReturnType<typeof namesOnScreen>>): number {
-  const smallest = (svg: boolean) =>
-    Math.min(...seen.texts.filter((t) => t.svg === svg).map((t) => t.px));
-  expect(smallest(true), 'no SVG text below 11 px on screen').toBeGreaterThanOrEqual(11 - 1e-6);
-  expect(smallest(false), 'no overlay below 11 px on screen').toBeGreaterThanOrEqual(11 - 1e-3);
-  return Math.min(...seen.texts.map((t) => t.px));
+function expectNoSmallText(seen: Seen): { px: number; text: string } {
+  const small = seen.texts.filter((t) => t.px < 11 - 1e-6).map((t) => `„${t.text}“ ${t.px} px`);
+  expect(small, 'no text below 11 px on screen').toEqual([]);
+  const least = seen.texts.reduce((a, b) => (b.px < a.px ? b : a));
+  return { px: least.px, text: least.text ?? '' };
 }
 
 type ScreenRect = { left: number; top: number; right: number; bottom: number };
@@ -212,41 +241,89 @@ const overlap = (a: ScreenRect, b: ScreenRect) => {
   const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
   return x > 0 && y > 0 ? { x, y } : { x: 0, y: 0 };
 };
+const one = (n: string) => n.trim().split(/\s+/).join(' ');
 
 /**
- * Every drawn box shows its name on one line (decision 47): the whole name, or its start cut
- * with „…“ inside the box, and no „2 offen“ or „2×“ over it; no text of the drawing below 11 px
- * on screen. Returns the counts, and where two overlays touch, by how much.
+ * The drawing as decision 48 shows it at its zoom. On one line (0.3 to 0.85): every box's name
+ * on one line (the whole name or its start with „…“) inside its box; a box's open ends as its
+ * count tag inside the box's own rectangle, after the name; no „2 offen“. On two lines (from
+ * 0.85): the two lines and „2 offen“, no tag. Always: no text below 11 px on screen, no overlay
+ * over a name (half a pixel for the rounding), no text row on a box. `open` (the overview: every
+ * drawn box) is the drawn processes' open ends, which the tags or badges show, none left out.
+ * Returns the counts and the narrowest room between a name and its tag.
  */
-async function expectOneLineNames(page: Page, names: readonly string[]) {
-  const seen = await namesOnScreen(page);
-  const { boxes, texts, overlays } = seen;
-  expect(boxes).toHaveLength(names.length);
-  const one = (n: string) => n.trim().split(/\s+/).join(' ');
-  for (const b of boxes) {
-    expect(b.lines, 'no two lines below 0.45').toBeNull();
-    expect(b.line, 'a name on one line').not.toBeNull();
-    const line = b.line!;
-    if (line.endsWith('…')) {
-      const start = line.slice(0, -1);
-      expect(
-        names.some((n) => one(n).startsWith(start) && one(n) !== start),
-        `„${line}“ starts a name`,
-      ).toBe(true);
-    } else expect(names.map(one), `„${line}“ is a name`).toContain(line);
-    expect(b.inside, `„${line}“ inside its box`).toBe(true);
+function expectDrawing(seen: Seen, names: readonly string[], open?: readonly number[]) {
+  const { boxes, overlays, captions } = seen;
+  const shown = (kind: string) => overlays.filter((o) => o.kind === kind);
+  if (seen.names === 'line')
+    for (const b of boxes) {
+      expect(b.lines, 'no two lines below 0.85').toBeNull();
+      expect(b.line, 'a name on one line').not.toBeNull();
+      const line = b.line!;
+      if (line.endsWith('…')) {
+        const start = line.slice(0, -1);
+        expect(
+          names.some((n) => one(n).startsWith(start) && one(n) !== start),
+          `„${line}“ starts a name`,
+        ).toBe(true);
+      } else expect(names.map(one), `„${line}“ is a name`).toContain(line);
+      expect(b.inside, `„${line}“ inside its box`).toBe(true);
+    }
+  if (seen.names === 'lines')
+    for (const b of boxes) expect(b.lines?.length ?? 0, 'two lines from 0.85').toBeGreaterThan(0);
+  const tags = shown('tag');
+  const badges = shown('badge');
+  if (seen.names === 'line') expect(badges, 'no „n offen“ on one line').toEqual([]);
+  else expect(tags, 'no tag outside the one-line range').toEqual([]);
+  // each tag inside its own box, after its name, one per box, never on a dimmed box
+  let room = Infinity;
+  for (const t of tags) {
+    const b = boxes.find((x) => x.id === t.owner);
+    expect(b, `the tag „${t.text}“ on a box`).toBeDefined();
+    const { box } = b!;
+    expect(
+      t.rect.left >= box.left && t.rect.right <= box.right,
+      `„${t.text}“ inside „${b!.line}“'s box across`,
+    ).toBe(true);
+    expect(
+      t.rect.top >= box.top && t.rect.bottom <= box.bottom,
+      `„${t.text}“ inside „${b!.line}“'s box down`,
+    ).toBe(true);
+    expect(b!.dimmed, 'no tag on a dimmed box').toBe(false);
+    if (b!.name) room = Math.min(room, t.rect.left - b!.name.right);
+  }
+  if (tags.length > 0) expect(room, 'each name ends before its tag').toBeGreaterThanOrEqual(1);
+  expect(new Set(tags.map((t) => t.owner)).size).toBe(tags.length);
+  if (open !== undefined) {
+    const counts = open
+      .filter((n) => n > 0)
+      .map(String)
+      .sort();
+    const marks =
+      seen.names === 'line' ? tags.map((t) => t.text) : badges.map((t) => t.text.split(' ')[0]!);
+    expect(marks.sort(), 'every box with open ends shows them').toEqual(counts);
   }
   const smallest = expectNoSmallText(seen);
-  // „2 offen“ and „2×“ beside the names, never over one (half a pixel for the rounding)
+  // no overlay over a name (its own box's included), no text row on a box
   const covered = overlays.flatMap((o) =>
     boxes
       .filter((b) => {
-        const o2 = overlap(o.rect, b.rect);
+        if (b.name === null) return false;
+        const o2 = overlap(o.rect, b.name);
         return o2.x > 0.5 && o2.y > 0.5;
       })
-      .map((b) => `„${o.text}“ over „${b.line}“`),
+      .map((b) => `„${o.text}“ (${o.kind}) over „${b.line ?? b.lines?.join(' ')}“`),
   );
   expect(covered, 'no overlay over a name').toEqual([]);
+  const onBox = captions.flatMap((c) =>
+    boxes
+      .filter((b) => {
+        const o2 = overlap(c.rect, b.box);
+        return o2.x > 0 && o2.y > 0;
+      })
+      .map((b) => `„${c.text}“ on „${b.line ?? b.lines?.join(' ')}“`),
+  );
+  expect(onBox, 'no text row on a box').toEqual([]);
   const touching = overlays.flatMap((a, i) =>
     overlays.slice(i + 1).flatMap((b) => {
       const o2 = overlap(a.rect, b.rect);
@@ -254,13 +331,23 @@ async function expectOneLineNames(page: Page, names: readonly string[]) {
     }),
   );
   return {
-    cut: boxes.filter((b) => b.line!.endsWith('…')).length,
+    cut: boxes.filter((b) => b.line?.endsWith('…')).length,
     smallest,
-    texts: texts.length,
+    texts: seen.texts.length,
     overlays: overlays.length,
+    tags: tags.length,
+    badges: badges.length,
+    room,
     touching,
   };
 }
+
+/** One line of what `expectDrawing` found, for the log. */
+const report = (at: string, s: ReturnType<typeof expectDrawing>) =>
+  `${at}: ${s.cut} names cut with „…“, ${s.tags} tags, ${s.badges} „n offen“, ${s.overlays} ` +
+  `overlays over no name, the smallest text „${s.smallest.text}“ ${s.smallest.px.toFixed(7)} px` +
+  (s.tags > 0 ? `, the least room before a tag ${s.room.toFixed(1)} px` : '') +
+  `, touching: ${s.touching.join(', ') || 'none'}`;
 
 /** In-app navigation (no reload, so the session's stylesheets stay). */
 async function spaNavigate(page: Page, path: string): Promise<void> {
@@ -355,16 +442,15 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   );
   const fit = await zoom(page);
   expect(fit).toBeGreaterThanOrEqual(0.3);
-  // decision 47: drawn below 0.45, every box shows its name on one line of 11 px on screen
-  expect(fit).toBeLessThan(0.45);
+  // decisions 47 and 48: drawn below 0.85, every box shows its name on one line of 11 px on
+  // screen and its open ends as a tag inside it
+  expect(fit).toBeLessThan(0.85);
+  await expect(canvas(page)).toHaveAttribute('data-names', 'line');
   const names = connected.map((n) => n.name);
-  const atFit = await expectOneLineNames(page, names);
-  console.log(
-    `names at the fit ${fit.toFixed(3)} (1440 × 900): ${names.length} boxes on one line, ` +
-      `${atFit.cut} cut with „…“; ${atFit.texts} texts shown, the smallest ` +
-      `${atFit.smallest.toFixed(3)} px on screen; ${atFit.overlays} overlays over no name, ` +
-      `touching: ${atFit.touching.join(', ') || 'none'}`,
-  );
+  const open = connected.map((n) => n.openEnds.total);
+  const atFit = expectDrawing(await seeDrawing(page), names, open);
+  const atFitCut = atFit.cut;
+  console.log(report(`at the fit ${fit.toFixed(3)} (1440 × 900)`, atFit));
   await expect(page.getByTestId('network-counts')).toHaveText(
     `${net.size.processes} Prozesse, ${net.size.edges} Verbindungen`,
   );
@@ -392,26 +478,50 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   await expect(page.getByTestId('network-type-chip')).toHaveText(/Art/);
   await shot(page, '01-overview-1440');
 
-  // „Vergrößern“ past 0.45: the two lines; „Verkleinern“ below 0.3: no name, the hits' labels
+  // „Vergrößern“ from the fit: still one line at 11 px (about 0.55, then 0.74), the names longer;
+  // past 0.85 the two lines and „n offen“; „Verkleinern“ below 0.3: no name, the hits' labels
   const zoomIn = page.getByRole('button', { name: 'Vergrößern' });
   const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
-  for (let i = 0; i < 6 && (await zoom(page)) < 0.45; i++) await zoomIn.click();
-  expect(await zoom(page)).toBeGreaterThanOrEqual(0.45);
+  await zoomIn.click();
+  const once = await zoom(page);
+  expect(once).toBeGreaterThan(fit);
+  expect(once).toBeLessThan(0.85);
+  await expect(canvas(page)).toHaveAttribute('data-names', 'line');
+  const afterOne = expectDrawing(await seeDrawing(page), names, open);
+  expect(afterOne.cut).toBeLessThan(atFitCut);
+  console.log(report(`after one „Vergrößern“ at ${once.toFixed(3)}`, afterOne));
+  await shot(page, '08-zoomed-0.6-1440');
+  for (let i = 0; i < 6 && (await zoom(page)) < 0.85; i++) {
+    await zoomIn.click();
+    const z = await zoom(page);
+    console.log(
+      report(
+        `after „Vergrößern“ at ${z.toFixed(3)}`,
+        expectDrawing(await seeDrawing(page), names, open),
+      ),
+    );
+  }
+  expect(await zoom(page)).toBeGreaterThanOrEqual(0.85);
   await expect(canvas(page)).toHaveAttribute('data-names', 'lines');
-  const near = await namesOnScreen(page);
+  const near = await seeDrawing(page);
   expect(near.boxes.every((b) => b.lines !== null && b.line === null)).toBe(true);
   for (let i = 0; i < 12 && (await zoom(page)) >= 0.3; i++) await zoomOut.click();
   expect(await zoom(page)).toBeLessThan(0.3);
   await expect(canvas(page)).toHaveAttribute('data-names', 'far');
-  const far = await namesOnScreen(page);
+  const far = await seeDrawing(page);
   expect(far.boxes.every((b) => b.lines === null && b.line === null)).toBe(true);
+  // below 0.3 „n offen“ above its box, as before decision 48
+  expect(far.overlays.filter((o) => o.kind === 'tag')).toEqual([]);
+  expect(far.overlays.filter((o) => o.kind === 'badge')).toHaveLength(
+    open.filter((n) => n > 0).length,
+  );
   await page.getByTestId('network-search').fill('zahl');
   const hits = await page.getByTestId('network-hits').getByRole('button').count();
   await expect(page.locator('.analyzr-net-far-label:visible')).toHaveCount(hits);
-  expectNoSmallText(await namesOnScreen(page));
+  expectNoSmallText(await seeDrawing(page));
 });
 
-test('the overview at 1280 × 800: drawn below 0.45, every box’s name on one line (decision 47)', async ({
+test('the overview at 1280 × 800: names on one line beside their count tags (decision 48)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -420,20 +530,19 @@ test('the overview at 1280 × 800: drawn below 0.45, every box’s name on one l
   await expect(canvas(page)).toHaveAttribute('data-view', 'overview');
   const fit = await zoom(page);
   expect(fit).toBeGreaterThanOrEqual(0.3);
-  expect(fit).toBeLessThan(0.45);
+  expect(fit).toBeLessThan(0.85);
   await expect(canvas(page)).toHaveAttribute('data-names', 'line');
   const connected = net.nodes.filter((n) =>
     net.edges.some((e) => e.from === n.ref || e.to === n.ref),
   );
-  const atFit = await expectOneLineNames(
-    page,
+  const atFit = expectDrawing(
+    await seeDrawing(page),
     connected.map((n) => n.name),
+    connected.map((n) => n.openEnds.total),
   );
-  console.log(
-    `names at the fit ${fit.toFixed(3)} (1280 × 800): ${connected.length} boxes on one line, ` +
-      `${atFit.cut} cut with „…“; the smallest text ${atFit.smallest.toFixed(3)} px on screen; ` +
-      `${atFit.overlays} overlays over no name, touching: ${atFit.touching.join(', ') || 'none'}`,
-  );
+  // the tags inside their own boxes: none touches another (D34's two „1 offen“ did)
+  expect(atFit.touching).toEqual([]);
+  console.log(report(`at the fit ${fit.toFixed(3)} (1280 × 800)`, atFit));
   await shot(page, '07-overview-1280');
 });
 
@@ -451,6 +560,11 @@ test('search „zahl“: the counter, the outlines and Enter on the first hit', 
   // the processes found are outlined (an edge found by a message name is drawn blue as well)
   await expect(page.locator('.djs-element.analyzr-net-hit[data-element-id^="node-"]')).toHaveCount(
     names.length,
+  );
+  // the outlines around the boxes, the tags inside them
+  expectDrawing(
+    await seeDrawing(page),
+    net.nodes.map((n) => n.name),
   );
   await page.getByTestId('network-search').press('Enter');
   const first = net.nodes.find((n) => title(n) === names[0])!;
@@ -486,6 +600,18 @@ test('a process picked on the canvas, then an edge from its panel with its relat
   await page.getByTestId('network-search').fill('Parcel shipping');
   await page.getByTestId('network-search').press('Enter');
   await expect(page.getByTestId('network-process-name')).toHaveText('Parcel shipping');
+  // the selection dims all but its neighbours: every name stays, a tag only on a lit box
+  const lit = await seeDrawing(page);
+  expect(lit.boxes.filter((b) => b.dimmed).length).toBeGreaterThan(0);
+  console.log(
+    report(
+      '„Parcel shipping“ selected',
+      expectDrawing(
+        lit,
+        net.nodes.map((n) => n.name),
+      ),
+    ),
+  );
   const outgoing = page.getByTestId('network-outgoing');
   await expect(page.getByText(/^Ausgehend \(\d+\)$/)).toBeVisible();
   const open = page.getByTestId('network-open-model');
@@ -667,7 +793,34 @@ test('the focus view at 1440 × 900: three columns, then „Ganzes Netz“', asy
   await expect(page.getByText(/^Eingehend \(\d+\)$/).first()).toBeVisible();
   // beside the panel's process view its „Ganzes Netz“ is the one
   await expect(page.getByTestId('network-whole-floating')).toHaveCount(0);
+  // decision 48: it opens at its fit in the mode of that zoom; its text rows at 11 px or more
+  const names = net.nodes.map((n) => n.name);
+  const fit = await zoom(page);
+  const mode = await canvas(page).getAttribute('data-names');
+  expect(mode).toBe(fit >= 0.85 ? 'lines' : 'line');
+  const atFit = await seeDrawing(page);
+  const rows = atFit.captions.length;
+  expect(rows).toBeGreaterThanOrEqual(2);
+  console.log(
+    report(
+      `the focus view of „Order handling“ at its fit ${fit.toFixed(3)} (1440 × 900, ${mode})`,
+      expectDrawing(atFit, names),
+    ),
+  );
   await shot(page, '04-focus-1440');
+  // zoomed out: the rows stay at 11 px on screen down to 0.3, on no box; below 0.3 they hide
+  const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
+  for (let i = 0; i < 12 && (await zoom(page)) >= 0.3; i++) {
+    await zoomOut.click();
+    const z = await zoom(page);
+    const seen = await seeDrawing(page);
+    if (z < 0.3) {
+      expect(seen.captions).toEqual([]);
+      break;
+    }
+    expect(seen.captions, `the text rows at ${z.toFixed(3)}`).toHaveLength(rows);
+    console.log(report(`the focus view at ${z.toFixed(3)}`, expectDrawing(seen, names)));
+  }
   await page.getByTestId('network-whole').click();
   await expect(page).not.toHaveURL(/[?&]focus=1/);
   await expect(canvas(page)).toHaveAttribute('data-view', 'overview');
@@ -706,6 +859,21 @@ test('390 × 844: „Liste“ first, a process’s focus view without ELK, „Ga
     await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
     await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
     await expect(canvas(page)).toHaveAttribute('data-rule', 'stacked-capped');
+    // decision 48: it opens at its fit in the mode of that zoom (printed)
+    const fit = await zoom(page);
+    const mode = await canvas(page).getAttribute('data-names');
+    expect(mode).toBe(fit >= 0.85 ? 'lines' : 'line');
+    const seen = await seeDrawing(page);
+    expect(seen.captions.length).toBeGreaterThanOrEqual(2);
+    console.log(
+      report(
+        `the focus view of „Order handling“ at its fit ${fit.toFixed(3)} (390 × 844, ${mode})`,
+        expectDrawing(
+          seen,
+          net.nodes.map((n) => n.name),
+        ),
+      ),
+    );
     // the sheet is collapsed to the process's name, the drawing fits the screen
     await expect(panel(page)).toContainText(order.name);
     const inside = await page.evaluate(() =>
