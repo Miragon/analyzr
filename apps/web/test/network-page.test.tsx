@@ -784,6 +784,13 @@ describe('the map’s states (M5 §4.9)', () => {
     expect(drawing.dataset['process']).toBe(nodes[3]!.ref);
     // the panel knows the focus answer's edges
     expect((await screen.findByTestId('network-process')).textContent).toContain('Ausgehend (1)');
+    // „Art“: which types the whole network holds is unknown past the bound, so it offers each
+    await user.click(screen.getByTestId('network-type-chip'));
+    expect(
+      within(screen.getByTestId('network-type-chip-popover'))
+        .getAllByRole('checkbox')
+        .map((c) => c.closest('label')?.textContent),
+    ).toEqual(['Aufruf', 'Nachricht', 'Signal', 'Auslöser', 'Manuell', 'Im Modell']);
   }, 30_000);
 
   it('a ?focus= request that fails says so where the focus view would be', async () => {

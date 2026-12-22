@@ -269,7 +269,12 @@ export function NetworkPage() {
       }),
     [search.status, search.types],
   );
-  const types = useMemo(() => presentTypes(net?.edges ?? []), [net]);
+  // „Art“ offers the types present in the data; past an overview bound the overview carries no
+  // edge, so which types the network holds is unknown there and every type is offered.
+  const types = useMemo(
+    () => (pastMax ? [...EDGE_TYPE_ORDER] : presentTypes(net?.edges ?? [])),
+    [net, pastMax],
+  );
   const q = search.q ?? '';
   const hits = useMemo(() => searchNetwork(net?.nodes ?? [], net?.edges ?? [], q), [net, q]);
 
