@@ -62,6 +62,15 @@ const PINS = (
     dependencies: Record<string, string>;
   }
 ).dependencies;
+/**
+ * eval-tools' pins (`eval/tools/package.json`): `eval:network` gates the layout with the elkjs
+ * the map ships (M5 §5, §6.1), so both pin the same release.
+ */
+const EVAL_TOOLS_PINS = (
+  JSON.parse(readFileSync(join(WEB, '../../eval/tools/package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+  }
+).dependencies;
 const BUDGET = 40 * 1024;
 /** The map-only code (M5 §4.4, S4); raising it is an owner decision, like the chain's. */
 const NETWORK_BUDGET = 30 * 1024;
@@ -538,6 +547,8 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     const { chunks, css, assets } = await defaultBuild();
     const ids = chunks.flatMap((c) => c.moduleIds);
     expect([...versionsOf(ids, 'elkjs')]).toEqual([PINS['elkjs']]);
+    // the release eval:network lays out with (eval-tools), so its gate checks what the map draws
+    expect(PINS['elkjs']).toBe(EVAL_TOOLS_PINS['elkjs']);
     expect([...versionsOf(ids, 'diagram-js')]).toEqual([PINS['diagram-js']]);
     // elk-api, the worker's URL and the version (for the layout cache's key): the bundled ELK
     // (elk.bundled.js) never ships, and the worker's code only as its own asset
