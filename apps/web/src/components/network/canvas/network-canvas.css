@@ -1,0 +1,153 @@
+/*
+ * The process network's drawing (M5 §4.4, §5), scoped under `.analyzr-net` and loaded with the
+ * lazy canvas chunk only (the bundle guard finds no `.analyzr-net` rule in the main CSS). Colours
+ * only from the Miragon tokens; selection and search hits in blau, and never by colour alone
+ * (the selection is thicker, a hit gets an outline, the panel names both); success and warning
+ * are never a text colour (`test/theme.test.ts`). The renderer (`renderer.ts`) sets classes and
+ * data attributes, the line's dashes and the names' font; everything painted is here.
+ */
+
+.analyzr-net .djs-container {
+  font-family: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+}
+/* diagram-js' outline and its colours stay off: the map marks the selection itself. */
+.analyzr-net .djs-outline {
+  display: none;
+}
+.analyzr-net .djs-element > .djs-hit-all,
+.analyzr-net .djs-element > .djs-hit-stroke,
+.analyzr-net .djs-element > .djs-hit-click-stroke {
+  cursor: pointer;
+}
+
+/* A process. */
+.analyzr-net .analyzr-net-box {
+  fill: var(--cd-weiss);
+  stroke: var(--cd-kontur);
+  stroke-width: 1px;
+}
+.analyzr-net .djs-element.hover .analyzr-net-box {
+  stroke: var(--cd-schwarz);
+}
+.analyzr-net .djs-element.selected .analyzr-net-box {
+  stroke: var(--cd-blau);
+  stroke-width: 3px;
+}
+.analyzr-net .analyzr-net-name {
+  fill: var(--cd-schwarz);
+}
+/* A search hit: an outline around the box. */
+.analyzr-net .analyzr-net-ring {
+  fill: none;
+  stroke: var(--cd-blau);
+  stroke-width: 2px;
+  stroke-dasharray: 5 3;
+  visibility: hidden;
+}
+.analyzr-net .djs-element.analyzr-net-hit .analyzr-net-ring {
+  visibility: visible;
+}
+
+/* A text row: a focus group's header, „und n weitere“, the strip's header. */
+.analyzr-net .analyzr-net-caption {
+  fill: var(--cd-text-leise);
+}
+.analyzr-net .analyzr-net-caption[data-tone='header'] {
+  fill: var(--cd-schwarz);
+}
+
+/* An edge: the line's dashes tell the status (set by the renderer), its end the type. */
+.analyzr-net .analyzr-net-line {
+  fill: none;
+  stroke: var(--cd-text-leise);
+  stroke-width: 1.5px;
+}
+.analyzr-net .analyzr-net-line[data-status='held'] {
+  stroke-linecap: round;
+}
+.analyzr-net .analyzr-net-line[data-thin='true'] {
+  stroke-width: 1px;
+}
+.analyzr-net .analyzr-net-glyph {
+  stroke: var(--cd-text-leise);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+}
+.analyzr-net .analyzr-net-glyph[data-paint='solid'] {
+  fill: var(--cd-text-leise);
+}
+.analyzr-net .analyzr-net-glyph[data-paint='hollow'] {
+  fill: var(--cd-weiss);
+}
+.analyzr-net .analyzr-net-glyph[data-paint='stroke'] {
+  fill: none;
+}
+.analyzr-net .djs-element.hover .analyzr-net-line,
+.analyzr-net .djs-element.hover .analyzr-net-glyph {
+  stroke: var(--cd-schwarz);
+}
+.analyzr-net .djs-element.selected .analyzr-net-line {
+  stroke: var(--cd-blau);
+  stroke-width: 3px;
+}
+.analyzr-net .djs-element.selected .analyzr-net-glyph {
+  stroke: var(--cd-blau);
+}
+.analyzr-net .djs-element.selected .analyzr-net-glyph[data-paint='solid'] {
+  fill: var(--cd-blau);
+}
+
+/* The filters hide an edge; the selection dims all but its neighbours. */
+.analyzr-net .djs-element.analyzr-net-hidden {
+  display: none;
+}
+.analyzr-net .djs-element.analyzr-net-dim {
+  opacity: 0.25;
+}
+
+/* Below zoom 0.45 the drawing's texts hide; hits, the selection and its neighbours keep a label. */
+.analyzr-net[data-far='true'] .analyzr-net-name,
+.analyzr-net[data-far='true'] .analyzr-net-caption {
+  visibility: hidden;
+}
+
+/* The overlays: „2 offen“, „2×“ and the labels kept below zoom 0.45 (11 px at every zoom). */
+.analyzr-net .analyzr-net-badge,
+.analyzr-net .analyzr-net-count,
+.analyzr-net .analyzr-net-far-label {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--cd-kontur);
+  border-radius: var(--cd-radius-sm);
+  background: var(--cd-weiss);
+  color: var(--cd-schwarz);
+  font:
+    600 11px/16px 'Geist Variable',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+  box-shadow: var(--cd-shadow-1);
+  pointer-events: none;
+}
+/* On the box's top border, mostly above it, so it covers the name's first line only when far. */
+.analyzr-net .analyzr-net-badge {
+  transform: translate(-100%, -70%);
+}
+.analyzr-net .analyzr-net-count {
+  transform: translate(-50%, -50%);
+}
+.analyzr-net .analyzr-net-far-label {
+  display: none;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  transform: translate(-50%, -50%);
+}
+.analyzr-net[data-far='true'] .analyzr-net-far-label {
+  display: inline-block;
+}
+.analyzr-net [data-dim='true'] {
+  opacity: 0.35;
+}

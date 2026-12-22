@@ -42,6 +42,7 @@ import {
 import { relationQuery } from '@/lib/queries';
 
 import { EDGE_TYPE_ICONS } from './edge-icons';
+import { LINE_DASH, THIN_TYPES, edgeGlyphs, pathOf, type Glyph } from './edge-style';
 
 const LINK = 'text-link underline-offset-4 hover:underline';
 
@@ -183,10 +184,46 @@ const LINE_ENDS: { type: NetworkEdgeType; text: string }[] = [
   { type: 'flow', text: 'dünner offener Pfeil' },
 ];
 const LINE_STYLES = [
-  { label: RELATION_STATUSES.accepted.label, text: 'durchgezogen', dash: undefined },
-  { label: RELATION_STATUSES.proposed.label, text: 'gestrichelt', dash: '6 4' },
-  { label: RELATION_STATUSES.held.label, text: 'gepunktet', dash: '1.5 3' },
+  { label: RELATION_STATUSES.accepted.label, text: 'durchgezogen', dash: LINE_DASH.accepted },
+  { label: RELATION_STATUSES.proposed.label, text: 'gestrichelt', dash: LINE_DASH.proposed },
+  { label: RELATION_STATUSES.held.label, text: 'gepunktet', dash: LINE_DASH.held },
 ];
+
+/** A glyph of the canvas (`edge-style.ts`) in the text's colour, the hollow one on the paper. */
+function GlyphShape({ glyph }: { glyph: Glyph }) {
+  const fill =
+    glyph.paint === 'solid' ? 'currentColor' : glyph.paint === 'stroke' ? 'none' : undefined;
+  const className = glyph.paint === 'hollow' ? 'fill-background' : undefined;
+  return glyph.shape === 'circle' ? (
+    <circle cx={glyph.cx} cy={glyph.cy} r={glyph.r} fill={fill} className={className} />
+  ) : (
+    <path d={glyph.d} fill={fill} className={className} />
+  );
+}
+
+/** The line end of `type` as the canvas draws it, on a short line. */
+function LineEndSwatch({ type }: { type: NetworkEdgeType }) {
+  const glyphs = edgeGlyphs(type, [
+    { x: 2, y: 7 },
+    { x: 34, y: 7 },
+  ]);
+  if (glyphs === null) return null;
+  return (
+    <svg
+      width="36"
+      height="14"
+      aria-hidden
+      className="shrink-0 text-muted-foreground"
+      stroke="currentColor"
+      strokeWidth={THIN_TYPES.has(type) ? 1 : 1.5}
+      strokeLinejoin="round"
+    >
+      <path d={pathOf(glyphs.line)} fill="none" />
+      {glyphs.start ? <GlyphShape glyph={glyphs.start} /> : null}
+      <GlyphShape glyph={glyphs.end} />
+    </svg>
+  );
+}
 
 /** „Legende“ (M5 §4.3), collapsible inside the panel: line ends, line styles, the overlays. */
 export function NetworkLegend() {
@@ -207,16 +244,13 @@ export function NetworkLegend() {
       </button>
       <div id={id} hidden={!open} className="flex flex-col gap-2 text-xs">
         <ul className="flex flex-col gap-1">
-          {LINE_ENDS.map(({ type, text }) => {
-            const Icon = EDGE_TYPE_ICONS[type];
-            return (
-              <li key={type} className="flex items-center gap-1.5">
-                <Icon className="size-3.5 text-muted-foreground" aria-hidden />
-                <span className="font-medium">{edgeTypeLabel(type)}</span>
-                <span className="text-muted-foreground">{text}</span>
-              </li>
-            );
-          })}
+          {LINE_ENDS.map(({ type, text }) => (
+            <li key={type} className="flex items-center gap-1.5">
+              <LineEndSwatch type={type} />
+              <span className="font-medium">{edgeTypeLabel(type)}</span>
+              <span className="text-muted-foreground">{text}</span>
+            </li>
+          ))}
         </ul>
         <ul className="flex flex-col gap-1">
           {LINE_STYLES.map(({ label, text, dash }) => (
@@ -229,7 +263,7 @@ export function NetworkLegend() {
                   y2="4"
                   stroke="currentColor"
                   strokeWidth="1.5"
-                  strokeDasharray={dash}
+                  strokeDasharray={dash ?? undefined}
                 />
               </svg>
               <span className="font-medium">{label}</span>

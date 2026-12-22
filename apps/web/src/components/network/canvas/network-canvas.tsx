@@ -1,81 +1,261 @@
-import { compareNames } from '@analyzr/contracts/network-layout';
-import { cn } from 'cn';
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import 'diagram-js/assets/diagram-js.css';
+// diagram-js' own look, kept after the chain page loaded the renderer's global CD theme (M5 §5)
+import './network-reset.css';
+import './network-canvas.css';
 
-import type { NetworkCanvasHandle, NetworkCanvasProps } from '../network-canvas-types';
+import type { ProcessNetwork } from '@analyzr/client';
+import { fitScale, type Viewport } from '@analyzr/contracts/network-layout';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+
+import type {
+  NetworkCanvasHandle,
+  NetworkCanvasProps,
+  NetworkSelection,
+  NetworkViewportKind,
+} from '../network-canvas-types';
+import { createNetworkDiagram, type NetworkDiagram, type Picked } from './diagram';
+import {
+  boxAround,
+  drawingState,
+  drawnOverviewFits,
+  focusDrawing,
+  overviewDrawing,
+  type Drawing,
+  type DrawingState,
+} from './drawing';
+import { networkLayouter } from './elk';
+import { NAME_FONT_CSS, textMeasure, wrapName, type Measure } from './labels';
+import { chooseFocusLayout, fitArea, freeViewport } from './layout';
 
 /**
- * PLACEHOLDER (M5 S4 stage 1): stands in for the process network canvas until
- * stage 2 builds the real one here (a diagram-js viewer with its own renderer,
- * the ELK worker through elk-api, the layout cache by `graphKey`, the focus
- * view of `focusLayout` and the map's CSS under `.analyzr-net`, M5 §4.4 and
- * §5). It keeps the contract of `../network-canvas-types.ts` only: the nodes
- * as buttons in name order, no geometry, no worker, and every view reported
- * as laid out and fitting at once. Nothing else may import this module; the
- * page loads it through `React.lazy`.
+ * The process network canvas (M5 §4.4), the lazy chunk the page loads with `React.lazy`: the
+ * only module that imports diagram-js, elk-api, the ELK worker and the map's CSS
+ * (`@analyzr/contracts/network-layout` also feeds the page's rules). It keeps the contract of
+ * `../network-canvas-types.ts`:
+ * - `overview`: S2's ELK layout in a worker (`elk.ts`), from the layout cache when `graphKey`,
+ *   the elkjs version and `NETWORK_GEOMETRY_VERSION` are the same; drawn only when it fits the
+ *   free canvas at 0.3 (`overviewFits`), else reported as not fitting and not drawn.
+ * - `focus`: S2's `focusLayout`, no ELK, in three columns or the stacked column by the canvas
+ *   (`chooseFocusLayout`).
+ * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
+ * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
+ * Filters, the selection and the search only restyle (`drawingState`), never lay out again.
  */
+
+/** The id of what is drawn: a new one reports again and fits the view. */
+function identityOf(props: NetworkCanvasProps): string {
+  const { view, viewport } = props;
+  return view.kind === 'focus'
+    ? `focus:${view.network.graphKey}:${view.process}:${viewport}`
+    : `overview:${view.network.graphKey}:${viewport}`;
+}
+
+/** The size of the canvas element. */
+function sizeOf(el: HTMLElement): Viewport {
+  return { width: el.clientWidth, height: el.clientHeight };
+}
+
+/** Waits (briefly) for the name's font, so the names wrap as they will render. */
+async function fontsReady(): Promise<void> {
+  const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+  if (typeof fonts?.load !== 'function') return;
+  try {
+    await Promise.race([
+      fonts.load(NAME_FONT_CSS),
+      new Promise((resolve) => setTimeout(resolve, 1000)),
+    ]);
+  } catch {
+    // a font that does not load leaves the fallback font, measured as it renders
+  }
+}
+
+interface Drawn {
+  drawing: Drawing;
+  network: ProcessNetwork;
+  identity: string;
+  viewport: NetworkViewportKind;
+}
+
 const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
   function NetworkCanvas(props, ref) {
-    const { view, onLaidOut, selection, hits, label, onSelect } = props;
-    const reported = useRef<string | null>(null);
-
-    useImperativeHandle(
-      ref,
-      (): NetworkCanvasHandle => ({
-        fit: () => undefined,
-        fitSelection: () => undefined,
-        zoomIn: () => undefined,
-        zoomOut: () => undefined,
-        terminateWorker: () => undefined,
-      }),
-      [],
-    );
-
-    const identity =
-      view.kind === 'focus'
-        ? `focus:${view.network.graphKey}:${view.process}`
-        : `overview:${view.network.graphKey}`;
+    const { view, filters, selection, hits, unconnected, viewport, label } = props;
+    const host = useRef<HTMLDivElement>(null);
+    const diagram = useRef<NetworkDiagram | null>(null);
+    const latest = useRef(props);
     useEffect(() => {
-      if (reported.current === identity) return;
-      reported.current = identity;
-      onLaidOut({ kind: view.kind, width: 0, height: 0, scale: 1, fits: true });
-    }, [identity, onLaidOut, view.kind]);
+      latest.current = props;
+    });
+    const [drawn, setDrawn] = useState<Drawn | null>(null);
+    const drawnRef = useRef<Drawn | null>(null);
+    const stateRef = useRef<DrawingState | null>(null);
+    /** The view that has reported (`onLaidOut` or `onLayoutFailed`). */
+    const reported = useRef<string | null>(null);
+    const measure = useRef<Measure | null>(null);
+    /** Moves when a resize changes the focus view's layout (columns against the column). */
+    const [relayout, setRelayout] = useState(0);
+    const identity = identityOf(props);
 
-    const shown = view.network.nodes.filter(
-      (n) =>
-        view.kind === 'focus' ||
-        view.network.edges.some((e) => e.live && (e.from === n.ref || e.to === n.ref)),
-    );
-    const nodes = [...shown].sort((a, b) => compareNames(a.name, b.name));
-    const selected = selection?.kind === 'process' ? selection.ref : null;
+    // One viewer per mount; clicks go to the page as a selection.
+    useEffect(() => {
+      const el = host.current;
+      if (!el) return;
+      const created = createNetworkDiagram(el, (picked: Picked) => {
+        const current = drawnRef.current?.drawing;
+        let next: NetworkSelection = null;
+        if (picked?.kind === 'node') {
+          const node = current?.nodes.find((n) => n.id === picked.id);
+          if (node) next = { kind: 'process', ref: node.ref };
+        } else if (picked?.kind === 'edge') {
+          const edge = current?.edges.find((e) => e.id === picked.id);
+          if (edge) next = { kind: 'edge', key: edge.key };
+        }
+        latest.current.onSelect(next);
+      });
+      diagram.current = created;
+      return () => {
+        created.destroy();
+        diagram.current = null;
+      };
+    }, []);
+
+    // Lay out (overview) or place (focus), draw, and report once per view.
+    useEffect(() => {
+      let cancelled = false;
+      const run = async () => {
+        await fontsReady();
+        const el = host.current;
+        const d = diagram.current;
+        if (cancelled || !el || !d) return;
+        measure.current ??= textMeasure();
+        const m = measure.current;
+        const wrap = (name: string) => wrapName(name, m);
+        const free = freeViewport(sizeOf(el), viewport);
+        const first = reported.current !== identity;
+        let drawing: Drawing;
+        if (view.kind === 'overview') {
+          const geometry = await networkLayouter.layout(view.network);
+          if (cancelled) return;
+          drawing = overviewDrawing(view.network, geometry, unconnected, wrap);
+          if (!drawnOverviewFits(geometry, free)) {
+            // not drawn: the page shows „Das Netz ist zu groß …“ instead
+            if (first) {
+              reported.current = identity;
+              latest.current.onLaidOut({
+                kind: 'overview',
+                width: geometry.width,
+                height: geometry.height,
+                scale: fitScale(geometry, free),
+                fits: false,
+              });
+            }
+            return;
+          }
+        } else {
+          const chosen = chooseFocusLayout(view.network, view.process, viewport, free);
+          if (chosen === null) throw new Error('Den Prozess gibt es im Umfeld nicht.');
+          drawing = focusDrawing(view.network, chosen.layout, chosen.rule, wrap);
+        }
+        d.draw(drawing);
+        const next = { drawing, network: view.network, identity, viewport };
+        drawnRef.current = next;
+        setDrawn(next);
+        if (first) {
+          d.fit(
+            { x: 0, y: 0, width: drawing.width, height: drawing.height },
+            fitArea(sizeOf(el), viewport),
+          );
+          reported.current = identity;
+          latest.current.onLaidOut({
+            kind: drawing.kind,
+            width: drawing.width,
+            height: drawing.height,
+            scale: fitScale(drawing, free),
+            fits: true,
+          });
+        }
+      };
+      run().catch((error: unknown) => {
+        if (cancelled || reported.current === identity) return;
+        reported.current = identity;
+        latest.current.onLayoutFailed(error);
+      });
+      return () => {
+        cancelled = true;
+      };
+      // `view` is read with its identity and its answer (`view.network`)
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [identity, view.network, unconnected, relayout]);
+
+    // Filters, the selection and the search restyle what is drawn.
+    useEffect(() => {
+      const d = diagram.current;
+      if (!d || !drawn) return;
+      const state = drawingState(drawn.drawing, drawn.network, { filters, selection, hits });
+      stateRef.current = state;
+      d.apply(state);
+    }, [drawn, filters, selection, hits]);
+
+    // The container changes size with the window and the panel's sheet: diagram-js must know,
+    // and a focus view may switch between three columns and the stacked column.
+    useEffect(() => {
+      const el = host.current;
+      if (!el || typeof ResizeObserver === 'undefined') return;
+      let size: string | null = null;
+      const observer = new ResizeObserver(() => {
+        const now = sizeOf(el);
+        const next = `${now.width}x${now.height}`;
+        const changed = size !== null && next !== size;
+        size = next;
+        if (!changed) return;
+        diagram.current?.resized();
+        const current = drawnRef.current;
+        const { view: v } = latest.current;
+        if (current?.drawing.kind !== 'focus' || v.kind !== 'focus') return;
+        const rule = chooseFocusLayout(
+          v.network,
+          v.process,
+          current.viewport,
+          freeViewport(now, current.viewport),
+        )?.rule;
+        if (rule !== undefined && rule !== current.drawing.rule) setRelayout((n) => n + 1);
+      });
+      observer.observe(el);
+      return () => observer.disconnect();
+    }, []);
+
+    useImperativeHandle(ref, (): NetworkCanvasHandle => {
+      const fitTo = (box: { x: number; y: number; width: number; height: number } | null) => {
+        const el = host.current;
+        const d = diagram.current;
+        const current = drawnRef.current;
+        if (!el || !d || !current) return;
+        const whole = { x: 0, y: 0, width: current.drawing.width, height: current.drawing.height };
+        d.fit(box ?? whole, fitArea(sizeOf(el), current.viewport));
+      };
+      return {
+        fit: () => fitTo(null),
+        fitSelection: () => {
+          const current = drawnRef.current;
+          const state = stateRef.current;
+          fitTo(current && state ? boxAround(current.drawing, state.around) : null);
+        },
+        zoomIn: () => diagram.current?.zoom(1),
+        zoomOut: () => diagram.current?.zoom(-1),
+        terminateWorker: () => networkLayouter.terminate(),
+      };
+    }, []);
+
     return (
       <div
+        ref={host}
+        className="analyzr-net absolute inset-0"
         role="group"
         aria-label={label}
-        className="absolute inset-0 overflow-auto p-4 pt-40"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) onSelect(null);
-        }}
-        data-testid="network-canvas-placeholder"
-      >
-        <div className="flex flex-wrap gap-2">
-          {nodes.map((n) => (
-            <button
-              key={n.ref}
-              type="button"
-              aria-pressed={selected === n.ref}
-              onClick={() => onSelect({ kind: 'process', ref: n.ref })}
-              className={cn(
-                'w-[220px] rounded-md border bg-card px-3 py-2 text-left text-sm',
-                hits.has(n.ref) && 'outline-2 outline-offset-2 outline-primary',
-                selected === n.ref && 'border-primary',
-              )}
-            >
-              {n.name}
-            </button>
-          ))}
-        </div>
-      </div>
+        data-testid="network-canvas"
+        data-view={view.kind}
+        data-drawn={drawn?.identity === identity ? 'true' : 'false'}
+        data-rule={drawn?.drawing.rule ?? undefined}
+      />
     );
   },
 );

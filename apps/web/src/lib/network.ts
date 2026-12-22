@@ -144,6 +144,30 @@ export function edgePasses(edge: NetworkEdge, filters: NetworkFilters, list: boo
   );
 }
 
+/** The live statuses in the order a drawn line tells them: what holds first, then what is open. */
+const DRAWN_ORDER = ['accepted', 'proposed', 'held'] as const;
+
+/**
+ * The status a drawn edge's line tells (§4.4) under the filters: of its live statuses that pass,
+ * Angenommen before Vorgeschlagen before Vorgemerkt; „Im Modell“ always holds (§4.5). `null`
+ * where the edge does not draw ({@link edgePasses} in the drawing).
+ */
+export function drawnStatus(
+  edge: NetworkEdge,
+  filters: NetworkFilters,
+): (typeof DRAWN_ORDER)[number] | null {
+  if (!edgePasses(edge, filters, false)) return null;
+  if (edge.type === 'flow') return 'accepted';
+  return DRAWN_ORDER.find((s) => filters.statuses.has(s) && edge.counts[s] > 0) ?? null;
+}
+
+/** The relations (or in-model flows) a drawn edge carries under the filters: „2×“ from two on. */
+export function drawnCount(edge: NetworkEdge, filters: NetworkFilters): number {
+  if (!edgePasses(edge, filters, false)) return 0;
+  if (edge.type === 'flow') return edge.counts.modelled;
+  return DRAWN_ORDER.reduce((sum, s) => sum + (filters.statuses.has(s) ? edge.counts[s] : 0), 0);
+}
+
 // ---------------------------------------------------------------- names and search
 
 /** The node's name with its pool where the model has more than one process. */

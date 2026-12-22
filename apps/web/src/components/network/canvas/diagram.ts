@@ -1,0 +1,209 @@
+import type { Box } from '@analyzr/contracts/network-layout';
+import Diagram from 'diagram-js';
+import type Canvas from 'diagram-js/lib/core/Canvas';
+import type ElementFactory from 'diagram-js/lib/core/ElementFactory';
+import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
+import type EventBus from 'diagram-js/lib/core/EventBus';
+import OverlaysModule from 'diagram-js/lib/features/overlays';
+import type Overlays from 'diagram-js/lib/features/overlays/Overlays';
+import SelectionModule from 'diagram-js/lib/features/selection';
+import type Selection from 'diagram-js/lib/features/selection/Selection';
+import type { Element, ShapeLike } from 'diagram-js/lib/model/Types';
+import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas';
+import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll';
+import type ZoomScroll from 'diagram-js/lib/navigation/zoomscroll/ZoomScroll';
+
+import type { Drawing, DrawingState } from './drawing';
+import { applyOverlays } from './overlays';
+import { NetworkRendererModule, netOf, setLineStatus, type NetData } from './renderer';
+
+/**
+ * The map's diagram-js viewer (M5 §4.4): the renderer of `renderer.ts` and diagram-js' own
+ * modules: overlays, `MoveCanvas` (drag to pan), `ZoomScroll` (wheel and the „+“ / „−“ steps)
+ * and selection. diagram-js 15.30.1 has no touch pan and no pinch, and the map adds no touch
+ * handling (§4.7): on a phone the drawing fits the screen and the zoom buttons are buttons.
+ * Clicks are the map's own: a click on a process or an edge picks it, one on the empty canvas
+ * picks nothing; the page decides, and the selection comes back as `state.selected`.
+ */
+
+/** The zoom below which only hits, the selection and its neighbours keep a label (§4.4). */
+export const LABEL_MIN_ZOOM = 0.45;
+/** „Einpassen“ and „Auswahl einpassen“ never zoom in past 1. */
+export const FIT_MAX_SCALE = 1;
+
+/** What a click picks: the element's id in the drawing (`node-<i>`, `edge-<i>`), or nothing. */
+export type Picked = { kind: 'node' | 'edge'; id: string } | null;
+
+export interface NetworkDiagram {
+  /** Replaces the drawing (no fit; see {@link fit}). */
+  draw(drawing: Drawing): void;
+  /** Hidden, dimmed, hit and selected elements, the line statuses and the overlays. */
+  apply(state: DrawingState): void;
+  /** Fits `box` (in drawing coordinates) into `area` (in canvas px), never past scale 1. */
+  fit(box: Box, area: Box): void;
+  /** One of ZoomScroll's steps, around the canvas's centre. */
+  zoom(direction: 1 | -1): void;
+  /** The current zoom. */
+  scale(): number;
+  /** The container's size changed. */
+  resized(): void;
+  destroy(): void;
+}
+
+interface Services {
+  canvas: Canvas;
+  elementFactory: ElementFactory;
+  elementRegistry: ElementRegistry;
+  eventBus: EventBus;
+  overlays: Overlays;
+  selection: Selection;
+  zoomScroll: ZoomScroll;
+}
+
+type ModuleDeclaration = NonNullable<ConstructorParameters<typeof Diagram>[0]>['modules'];
+
+/** A click this priority or above runs before diagram-js' own selection on click (1000). */
+const CLICK_PRIORITY = 1500;
+
+/** Creates the viewer in `container`; `onPick` gets every click. */
+export function createNetworkDiagram(
+  container: HTMLElement,
+  onPick: (picked: Picked) => void,
+): NetworkDiagram {
+  const modules = [
+    NetworkRendererModule,
+    OverlaysModule,
+    SelectionModule,
+    MoveCanvasModule,
+    ZoomScrollModule,
+  ] as unknown as ModuleDeclaration;
+  const diagram = new Diagram<Services>({ canvas: { container }, modules });
+  const canvas = diagram.get('canvas');
+  const registry = diagram.get('elementRegistry');
+  const factory = diagram.get('elementFactory');
+  const eventBus = diagram.get('eventBus');
+  const overlays = diagram.get('overlays');
+  const selection = diagram.get('selection');
+  const zoomScroll = diagram.get('zoomScroll');
+
+  let clearOverlays: (() => void) | null = null;
+  let drawn: Drawing | null = null;
+  let destroyed = false;
+
+  const markFar = (scale: number) => {
+    if (scale < LABEL_MIN_ZOOM) container.dataset['far'] = 'true';
+    else delete container.dataset['far'];
+  };
+  eventBus.on<{ viewbox: { scale: number } }>('canvas.viewbox.changed', ({ viewbox }) =>
+    markFar(viewbox.scale),
+  );
+  // The map's own clicks: before diagram-js' selection, which would toggle a selected element off.
+  eventBus.on<{ element: Element }>('element.click', CLICK_PRIORITY, ({ element }) => {
+    const data: NetData | undefined = netOf(element);
+    if (element === canvas.getRootElement()) onPick(null);
+    else if (data?.kind === 'node') onPick({ kind: 'node', id: element.id });
+    else if (data?.kind === 'edge') onPick({ kind: 'edge', id: element.id });
+    return false;
+  });
+
+  const markers = ['analyzr-net-hidden', 'analyzr-net-dim', 'analyzr-net-hit'] as const;
+
+  return {
+    draw(drawing) {
+      clearOverlays?.();
+      clearOverlays = null;
+      diagram.clear();
+      const root = canvas.getRootElement();
+      const shapes = new Map<string, ShapeLike>();
+      for (const row of drawing.texts) {
+        const shape = factory.createShape({
+          id: row.id,
+          ...row.box,
+          net: { kind: 'text', text: row },
+        });
+        canvas.addShape(shape, root);
+      }
+      for (const node of drawing.nodes) {
+        const shape = factory.createShape({
+          id: node.id,
+          ...node.box,
+          net: { kind: 'node', node },
+        });
+        shapes.set(node.ref, canvas.addShape(shape, root));
+      }
+      for (const edge of drawing.edges) {
+        const source = shapes.get(edge.from);
+        const target = shapes.get(edge.to);
+        if (!source || !target) continue;
+        const connection = factory.createConnection({
+          id: edge.id,
+          waypoints: edge.points.map((p) => ({ x: p.x, y: p.y })),
+          source: source as unknown as Element,
+          target: target as unknown as Element,
+          net: { kind: 'edge', edge, status: 'accepted' },
+        });
+        canvas.addConnection(connection, root);
+      }
+      drawn = drawing;
+    },
+    apply(state) {
+      if (drawn === null) return;
+      clearOverlays?.();
+      for (const element of registry.getAll() as ShapeLike[]) {
+        const id = element.id;
+        const data = netOf(element);
+        if (data === undefined) continue;
+        const on = {
+          'analyzr-net-hidden': state.hidden.has(id),
+          'analyzr-net-dim': state.dimmed.has(id),
+          'analyzr-net-hit': state.hits.has(id),
+        };
+        for (const marker of markers) {
+          if (on[marker]) canvas.addMarker(element, marker);
+          else canvas.removeMarker(element, marker);
+        }
+        if (data.kind === 'edge') {
+          const status = state.status.get(id);
+          if (status !== undefined && status !== data.status) {
+            (element as unknown as { net: NetData }).net = { ...data, status };
+            setLineStatus(registry.getGraphics(element).querySelector('.analyzr-net-line'), status);
+          }
+        }
+      }
+      const target = state.selected === null ? undefined : registry.get(state.selected);
+      if (target) selection.select(target);
+      else selection.select(null);
+      clearOverlays = applyOverlays(overlays, drawn, state, (id) => registry.get(id) as Element);
+    },
+    fit(box, area) {
+      if (box.width <= 0 && box.height <= 0) return;
+      const { width, height } = canvas.getSize();
+      const scale = Math.min(
+        FIT_MAX_SCALE,
+        area.width / Math.max(box.width, 1),
+        area.height / Math.max(box.height, 1),
+      );
+      canvas.viewbox({
+        x: box.x - (area.x + (area.width - box.width * scale) / 2) / scale,
+        y: box.y - (area.y + (area.height - box.height * scale) / 2) / scale,
+        width: width / scale,
+        height: height / scale,
+      });
+    },
+    zoom(direction) {
+      const { width, height } = canvas.getSize();
+      zoomScroll.stepZoom(direction, { x: width / 2, y: height / 2 });
+    },
+    scale() {
+      return canvas.viewbox().scale;
+    },
+    resized() {
+      if (!destroyed) canvas.resized();
+    },
+    destroy() {
+      destroyed = true;
+      clearOverlays?.();
+      diagram.destroy();
+    },
+  };
+}
