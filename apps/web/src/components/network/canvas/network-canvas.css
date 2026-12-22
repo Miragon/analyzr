@@ -131,11 +131,14 @@
 /*
  * The overlays: „2 offen“, „2×“ and the labels kept below zoom 0.3 (11 px at every zoom). Their
  * font, line, padding and border are `overlaySize`'s (`labels.ts`), which places them from 0.3.
+ * Top-aligned in diagram-js' overlay box: on its baseline an overlay sat about 4 px below its
+ * anchor, which the places and transforms below do not reckon with.
  */
 .analyzr-net .analyzr-net-badge,
 .analyzr-net .analyzr-net-count,
 .analyzr-net .analyzr-net-far-label {
   display: inline-block;
+  vertical-align: top;
   padding: 0 6px;
   border: 1px solid var(--cd-kontur);
   border-radius: var(--cd-radius-sm);

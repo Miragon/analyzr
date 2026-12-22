@@ -587,8 +587,12 @@ describe('overlays beside the names on one line (§4.4, decision 47)', () => {
       );
       expect(css, place).toMatch(rule);
     }
-    // and an overlay's size is the stylesheet's: 11 px on a 16 px line, 6 px padding, 1 px border
+    // and an overlay's size is the stylesheet's: 11 px on a 16 px line, 6 px padding, 1 px border,
+    // its top at its anchor (not on the overlay box's baseline, about 4 px lower)
     expect([OVERLAY_LINE_HEIGHT, OVERLAY_PADDING_X, OVERLAY_BORDER]).toEqual([16, 6, 1]);
+    expect(css).toMatch(
+      /\.analyzr-net-far-label \{\s*display: inline-block;\s*vertical-align: top;/,
+    );
     expect(css).toMatch(
       /padding: 0 6px;\s*border: 1px solid var\(--cd-kontur\);[^}]*font:\s*600 11px\/16px 'Geist Variable'/,
     );
