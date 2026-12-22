@@ -812,6 +812,51 @@ describe('the map’s states (M5 §4.9)', () => {
     await waitFor(() => expect(screen.queryByTestId('network-canvas')).toBeNull());
   }, 30_000);
 
+  it('decides the fit again on a resize: a widened window draws, a narrowed one shows the card', async () => {
+    // a resize observer the test drives for the drawing's area
+    const observers: { cb: ResizeObserverCallback; el: Element | null }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private entry: { cb: ResizeObserverCallback; el: Element | null };
+        constructor(cb: ResizeObserverCallback) {
+          this.entry = { cb, el: null };
+          observers.push(this.entry);
+        }
+        observe(el: Element) {
+          this.entry.el = el;
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    let width = 700;
+    net.outcome = 'too-wide';
+    setup('/projects/demo/network');
+    expect(await screen.findByTestId('network-too-big', {}, SLOW)).toBeTruthy();
+    const area = screen.getByTestId('network-area');
+    Object.defineProperty(area, 'clientWidth', { configurable: true, get: () => width });
+    Object.defineProperty(area, 'clientHeight', { configurable: true, get: () => 800 });
+    const resize = () =>
+      act(() => {
+        for (const o of observers) if (o.el === area) o.cb([], {} as ResizeObserver);
+      });
+    resize();
+    // wider: the overview is tried again (from the layout cache) and fits there
+    net.outcome = 'fits';
+    width = 1400;
+    resize();
+    const drawing = await canvas();
+    expect(drawing.dataset['view']).toBe('overview');
+    await waitFor(() => expect(screen.queryByTestId('network-too-big')).toBeNull());
+    // narrower again: the canvas reports that it fits only below 0.3, and the card returns
+    act(() =>
+      net.props!.onLaidOut({ kind: 'overview', width: 2264, height: 911, scale: 0.2, fits: false }),
+    );
+    expect(await screen.findByTestId('network-too-big')).toBeTruthy();
+    expect(screen.queryByTestId('network-canvas')).toBeNull();
+  }, 30_000);
+
   it('a layout that fails: the danger toast and „Liste“', async () => {
     net.outcome = 'fails';
     setup('/projects/demo/network');

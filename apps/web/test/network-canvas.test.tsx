@@ -184,6 +184,48 @@ describe('NetworkCanvas', () => {
     expect(fake.diagrams[0]!.draws).toEqual([]);
   });
 
+  it('reports a drawn overview again as not fitting when a resize leaves it below 0.3', async () => {
+    // a resize observer the test drives: the first call sets the size, later ones resize
+    const observers: { cb: ResizeObserverCallback; el: Element | null }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private entry: { cb: ResizeObserverCallback; el: Element | null };
+        constructor(cb: ResizeObserverCallback) {
+          this.entry = { cb, el: null };
+          observers.push(this.entry);
+        }
+        observe(el: Element) {
+          this.entry.el = el;
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const p = props();
+    const { getByTestId } = render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+    expect(p.onLaidOut).toHaveBeenLastCalledWith(expect.objectContaining({ fits: true }));
+    const host = getByTestId('network-canvas');
+    const resize = () =>
+      act(() => {
+        for (const o of observers) if (o.el === host) o.cb([], {} as ResizeObserver);
+      });
+    resize();
+    // still fitting: nothing to report
+    size = { width: 1000, height: 880 };
+    resize();
+    expect(p.onLaidOut).toHaveBeenCalledTimes(1);
+    // too small for 0.3 now: reported again, from the geometry at hand (no new layout)
+    size = { width: 300, height: 400 };
+    resize();
+    expect(p.onLaidOut).toHaveBeenCalledTimes(2);
+    expect(p.onLaidOut).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'overview', fits: false }),
+    );
+    expect(fake.layouts).toBe(1);
+  });
+
   it('reports a failing layout as failed', async () => {
     fake.fail = true;
     const p = props();

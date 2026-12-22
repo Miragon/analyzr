@@ -4,7 +4,7 @@ import './network-reset.css';
 import './network-canvas.css';
 
 import type { ProcessNetwork } from '@analyzr/client';
-import { fitScale, type Viewport } from '@analyzr/contracts/network-layout';
+import { fitScale, type NetworkGeometry, type Viewport } from '@analyzr/contracts/network-layout';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import type {
@@ -34,7 +34,9 @@ import { chooseFocusLayout, fitArea, freeViewport } from './layout';
  * `../network-canvas-types.ts`:
  * - `overview`: S2's ELK layout in a worker (`elk.ts`), from the layout cache when `graphKey`,
  *   the elkjs version and `NETWORK_GEOMETRY_VERSION` are the same; drawn only when it fits the
- *   free canvas at 0.3 (`overviewFits`), else reported as not fitting and not drawn.
+ *   free canvas at 0.3 (`overviewFits`), else reported as not fitting and not drawn. A resize
+ *   that makes a drawn overview fit only below 0.3 reports it again as not fitting (decision 46
+ *   (2): an overview whenever it fits at 0.3); the page asks for it again when its area grows.
  * - `focus`: S2's `focusLayout`, no ELK, in three columns or the stacked column by the canvas
  *   (`chooseFocusLayout`).
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
@@ -74,6 +76,8 @@ interface Drawn {
   network: ProcessNetwork;
   identity: string;
   viewport: NetworkViewportKind;
+  /** An overview's ELK geometry, without the strip: whether it fits is decided on it alone. */
+  geometry: NetworkGeometry | null;
 }
 
 const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
@@ -132,8 +136,10 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         const free = freeViewport(sizeOf(el), viewport);
         const first = reported.current !== identity;
         let drawing: Drawing;
+        let laidOut: NetworkGeometry | null = null;
         if (view.kind === 'overview') {
           const geometry = await networkLayouter.layout(view.network);
+          laidOut = geometry;
           if (cancelled) return;
           drawing = overviewDrawing(view.network, geometry, unconnected, wrap);
           if (!drawnOverviewFits(geometry, free)) {
@@ -156,7 +162,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
           drawing = focusDrawing(view.network, chosen.layout, chosen.rule, wrap);
         }
         d.draw(drawing);
-        const next = { drawing, network: view.network, identity, viewport };
+        const next = { drawing, network: view.network, identity, viewport, geometry: laidOut };
         drawnRef.current = next;
         setDrawn(next);
         if (first) {
@@ -195,8 +201,9 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
       d.apply(state);
     }, [drawn, filters, selection, hits]);
 
-    // The container changes size with the window and the panel's sheet: diagram-js must know,
-    // and a focus view may switch between three columns and the stacked column.
+    // The container changes size with the window and the panel's sheet: diagram-js must know, a
+    // focus view may switch between three columns and the stacked column, and an overview that
+    // now fits only below 0.3 is reported as not fitting (its geometry is at hand: no layout).
     useEffect(() => {
       const el = host.current;
       if (!el || typeof ResizeObserver === 'undefined') return;
@@ -210,6 +217,23 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         diagram.current?.resized();
         const current = drawnRef.current;
         const { view: v } = latest.current;
+        if (
+          current?.geometry &&
+          v.kind === 'overview' &&
+          current.identity === identityOf(latest.current)
+        ) {
+          const free = freeViewport(now, current.viewport);
+          if (!drawnOverviewFits(current.geometry, free)) {
+            latest.current.onLaidOut({
+              kind: 'overview',
+              width: current.geometry.width,
+              height: current.geometry.height,
+              scale: fitScale(current.geometry, free),
+              fits: false,
+            });
+          }
+          return;
+        }
         if (current?.drawing.kind !== 'focus' || v.kind !== 'focus') return;
         const rule = chooseFocusLayout(
           v.network,

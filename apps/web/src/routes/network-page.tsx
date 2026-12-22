@@ -89,6 +89,35 @@ export const NETWORK_TEXTS = {
 /** A layout's outcome, per drawing (`canvasId`); none yet: pending. */
 type LayoutState = 'shown' | 'too-wide' | 'failed';
 
+/** How long the area's size must hold before a too-wide overview is tried again (ms). */
+const REFIT_DELAY_MS = 200;
+
+/**
+ * Calls `grown` once `el` has grown (wider or taller) beyond its size at the first observation
+ * and kept that size for {@link REFIT_DELAY_MS}. A window that is widened while the overview is
+ * too wide for it lets the page try the overview again; shrinking cannot make it fit.
+ */
+function useGrowth(el: HTMLElement | null, active: boolean, grown: () => void): void {
+  useEffect(() => {
+    if (!el || !active || typeof ResizeObserver === 'undefined') return;
+    let first: { width: number; height: number } | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      const now = { width: el.clientWidth, height: el.clientHeight };
+      first ??= now;
+      clearTimeout(timer);
+      if (now.width > first.width || now.height > first.height) {
+        timer = setTimeout(grown, REFIT_DELAY_MS);
+      }
+    });
+    observer.observe(el);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [el, active, grown]);
+}
+
 type Patch = { [K in keyof NetworkSearch]?: NetworkSearch[K] | undefined };
 
 /** `prev` with `patch` laid over it; an `undefined` drops the parameter. */
@@ -294,10 +323,27 @@ export function NetworkPage() {
     (result: NetworkLaidOut) => {
       if (canvasId === null) return;
       const state: LayoutState = result.kind === 'overview' && !result.fits ? 'too-wide' : 'shown';
-      setLayout((l) => (l[canvasId] === undefined ? { ...l, [canvasId]: state } : l));
+      // once per drawing; a drawn overview again when a resize leaves it too wide (decision 46 (2))
+      setLayout((l) =>
+        l[canvasId] === undefined || (l[canvasId] === 'shown' && state === 'too-wide')
+          ? { ...l, [canvasId]: state }
+          : l,
+      );
     },
     [canvasId],
   );
+  // A too-wide overview is tried again when the area grows: the layouter's cache has its
+  // geometry, so ELK does not run again, and the canvas decides the fit on the new size.
+  const [area, setArea] = useState<HTMLDivElement | null>(null);
+  const refit = useCallback(() => {
+    if (overviewId === null) return;
+    setLayout((l) => {
+      if (l[overviewId] !== 'too-wide') return l;
+      const { [overviewId]: _, ...rest } = l;
+      return rest;
+    });
+  }, [overviewId]);
+  useGrowth(area, overviewState === 'too-wide', refit);
   const onLayoutFailed = useCallback(
     (error: unknown) => {
       if (canvasId === null) return;
@@ -519,6 +565,7 @@ export function NetworkPage() {
   return (
     <div className={BACKDROP} data-testid="network-page" data-view={listMode ? 'list' : 'net'}>
       <div
+        ref={setArea}
         className={cn('absolute inset-x-0 top-0 isolate', wide && net !== null && 'right-[468px]')}
         style={{ bottom: net === null ? 0 : sheet.inset }}
         data-testid="network-area"

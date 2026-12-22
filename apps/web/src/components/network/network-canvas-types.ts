@@ -80,7 +80,9 @@ export interface NetworkCanvasProps {
   onSelect: (selection: NetworkSelection) => void;
   /**
    * The layout is drawn: once per `view` (a new answer with the same
-   * `graphKey` keeps it). The page stops its layout budget here.
+   * `graphKey` keeps it). The page stops its layout budget here. A drawn
+   * overview reports again, `fits` false, when a resize leaves it fitting
+   * only below scale 0.3.
    */
   onLaidOut: (result: NetworkLaidOut) => void;
   /**
