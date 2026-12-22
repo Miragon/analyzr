@@ -85,6 +85,29 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const mapOf = (ref: string) =>
   new RegExp(`${escape(MAP)}\\?process=${escape(encodeURIComponent(ref))}$`);
 
+/**
+ * The map's state a link out of the map carries in `map=` (M5 §4.2): the page's parameters but
+ * `process`, read as the router reads them (JSON where a value is JSON).
+ */
+function mapStateOf(url: string): Record<string, unknown> | undefined {
+  const entries = [...new URL(url).searchParams]
+    .filter(([k]) => k !== 'process')
+    .map(([k, v]): [string, unknown] => {
+      try {
+        return [k, JSON.parse(v)];
+      } catch {
+        return [k, v];
+      }
+    });
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/** A link's search with its `map=` read as JSON. */
+function linkSearch(href: string): Record<string, unknown> {
+  const { map, ...rest } = Object.fromEntries(new URL(href, base).searchParams);
+  return { ...rest, ...(map === undefined ? {} : { map: JSON.parse(map) as unknown }) };
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -278,10 +301,13 @@ test('a process picked on the canvas, then an edge from its panel with its relat
   const open = page.getByTestId('network-open-model');
   const target = new URL((await open.getAttribute('href'))!, base);
   expect(target.pathname).toBe(`/projects/${PROJECT}/models/${parcel.model.key}`);
-  expect(Object.fromEntries(target.searchParams)).toEqual({
+  // the way back: the process and the rest of the map's state (the search here)
+  const here = mapStateOf(page.url());
+  expect(linkSearch(target.href)).toEqual({
     element: parcel.processId,
     from: 'network',
     process: parcel.ref,
+    ...(here ? { map: here } : {}),
   });
   await shot(page, '02-process-1440');
 
@@ -306,19 +332,23 @@ test('a process picked on the canvas, then an edge from its panel with its relat
     );
     const reviewUrl = new URL((await review.getAttribute('href'))!, base);
     expect(reviewUrl.pathname).toBe(`/projects/${PROJECT}/review/${member.id}`);
-    expect(Object.fromEntries(reviewUrl.searchParams)).toEqual({
+    const state = mapStateOf(page.url());
+    expect(state?.['edge']).toBe(edge!.key);
+    expect(linkSearch(reviewUrl.href)).toEqual({
       from: 'network',
       process: parcel.ref,
+      map: state,
     });
     const modelUrl = new URL(
       (await row.getByTestId('network-member-model').getAttribute('href'))!,
       base,
     );
     expect(modelUrl.pathname).toBe(`/projects/${PROJECT}/models/${parcel.model.key}`);
-    expect(Object.fromEntries(modelUrl.searchParams)).toEqual({
+    expect(linkSearch(modelUrl.href)).toEqual({
       relation: member.id,
       from: 'network',
       process: parcel.ref,
+      map: state,
     });
     if (member.status === 'proposed') {
       const relation = (await (
@@ -338,22 +368,29 @@ test('a process picked on the canvas, then an edge from its panel with its relat
   await shot(page, '03-edge-1440');
 });
 
-test('the review screen and the model view from the map, and back with the process selected', async ({
+test('the review screen and the model view from the map, and back to the map as it was', async ({
   page,
 }) => {
   const parcel = byName('Parcel shipping');
   const edge = net.edges.find((e) => e.from === parcel.ref && e.relations.length > 0)!;
   await openMap(
     page,
-    `?process=${encodeURIComponent(parcel.ref)}&edge=${encodeURIComponent(edge.key)}`,
+    `?view=list&process=${encodeURIComponent(parcel.ref)}&edge=${encodeURIComponent(edge.key)}`,
   );
-  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('network-edge')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('network-member-review').first().click();
   await expect(page.getByTestId('review-screen')).toBeVisible();
   const back = page.getByTestId('review-back');
   await expect(back).toHaveText('Prozessnetz');
   await back.click();
-  await expect(page).toHaveURL(mapOf(parcel.ref));
+  // „Liste“ and the edge again, its process selected
+  await expect(page).toHaveURL(/[?&]view=list/);
+  await expect(page).toHaveURL(new RegExp(`[?&]edge=${escape(encodeURIComponent(edge.key))}`));
+  await expect(page).toHaveURL(new RegExp(`[?&]process=${escape(encodeURIComponent(parcel.ref))}`));
+  await expect(page.getByTestId('network-list')).toBeVisible();
+  await expect(page.getByTestId('network-edge')).toBeVisible();
+  await openMap(page, `?process=${encodeURIComponent(parcel.ref)}`);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('network-process-name')).toHaveText('Parcel shipping');
 
   await page.getByTestId('network-open-model').click();

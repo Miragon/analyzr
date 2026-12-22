@@ -31,7 +31,13 @@ import { useAutoAcceptIndex } from '@/lib/auto-accept-actions';
 import type { CanvasHighlight } from '@/lib/bpmn-elements';
 import { useCanvasSheet } from '@/lib/canvas-sheet';
 import { formatConfidence } from '@/lib/labels';
-import { networkTargetOf, type NetworkTarget } from '@/lib/network-search';
+import {
+  backToMap,
+  networkTargetOf,
+  parseMapState,
+  type MapState,
+  type NetworkTarget,
+} from '@/lib/network-search';
 import { useMediaQuery } from '@/lib/media';
 import { useProjectPermissions } from '@/lib/permissions';
 import {
@@ -85,14 +91,32 @@ interface ReviewScreenSearch extends QueueFilters, Omit<RelationFilters, 'tier' 
    * „Relationen“ (a row's „Öffnen“, UX9) with its filters (`status`, `tier`, `type`, `model`,
    * `auto`) and rows shown (`shown`): J/K walk that list, the back link returns to it, a
    * decision stays on the relation. Opened from the process network map (M5 §4.2, a relation
-   * row's „Prüfen“ or „Ansehen“): the back link leads to the map with `process` selected, J/K walk
-   * the queue, a decision stays on the relation.
+   * row's „Prüfen“ or „Ansehen“): the back link leads to the map as it was (`map`) with
+   * `process` selected, J/K walk the queue, a decision stays on the relation.
    */
   from?: 'open-questions' | 'relations' | 'network';
   /** The map's selected process (`from=network`), for the way back. */
   process?: string;
+  /** The rest of the map's state (`from=network`): view, edge, search, filters, rows shown. */
+  map?: MapState;
   /** The result view's rows shown (`from=relations`), kept for the way back. */
   shown?: number;
+}
+
+/** `from=network`'s way back: the map's process and the rest of its state (M5 §4.2). */
+function networkOrigin(
+  search: Record<string, unknown>,
+): Pick<ReviewScreenSearch, 'from' | 'process' | 'map'> {
+  const process =
+    typeof search['process'] === 'string' && search['process'] !== ''
+      ? search['process']
+      : undefined;
+  const map = parseMapState(search['map'], process);
+  return {
+    from: 'network',
+    ...(process !== undefined ? { process } : {}),
+    ...(map ? { map } : {}),
+  };
 }
 
 /**
@@ -111,14 +135,7 @@ export const reviewRoute = createRoute({
           ...parseQueueFilters(search),
           ...(search['view'] === 'held' ? { view: 'held' as const } : {}),
           ...(search['from'] === 'open-questions' ? { from: 'open-questions' as const } : {}),
-          ...(search['from'] === 'network'
-            ? {
-                from: 'network' as const,
-                ...(typeof search['process'] === 'string' && search['process'] !== ''
-                  ? { process: search['process'] }
-                  : {}),
-              }
-            : {}),
+          ...(search['from'] === 'network' ? networkOrigin(search) : {}),
         }),
     ...(search['pane'] === 'from' || search['pane'] === 'to' ? { pane: search['pane'] } : {}),
   }),
@@ -399,8 +416,13 @@ function ReviewScreen() {
     : fromQuestions
       ? { from: 'open-questions' as const }
       : fromNetwork
-        ? { from: 'network' as const, ...(search.process ? { process: search.process } : {}) }
+        ? {
+            from: 'network' as const,
+            ...(search.process ? { process: search.process } : {}),
+            ...(search.map ? { map: search.map } : {}),
+          }
         : {};
+  const backToNetwork = backToMap(search);
   const keep = { ...(search.pane ? { pane: search.pane } : {}), ...origin };
 
   const goTo = (id: string) => {
@@ -417,7 +439,7 @@ function ReviewScreen() {
         ? void navigate({
             to: '/projects/$project/network',
             params: { project },
-            search: search.process ? { process: search.process } : {},
+            search: backToNetwork,
           })
         : void navigate({
             to: '/projects/$project/review',
@@ -543,7 +565,7 @@ function ReviewScreen() {
           <Link
             to="/projects/$project/network"
             params={{ project }}
-            search={search.process ? { process: search.process } : {}}
+            search={backToNetwork}
             data-testid="review-back"
           >
             <ArrowLeftIcon data-icon="inline-start" />

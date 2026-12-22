@@ -41,6 +41,7 @@ import {
   shownCount,
   type NetworkFilters,
 } from '@/lib/network';
+import type { MapOrigin, MapState } from '@/lib/network-search';
 import { relationQuery } from '@/lib/queries';
 
 import { EDGE_TYPE_ICONS } from './edge-icons';
@@ -531,9 +532,12 @@ export function NetworkProcess({
   onWhole,
   onSelectEdge,
   onBack,
+  map,
 }: {
   project: string;
   node: NetworkNode;
+  /** The map's state but `process`, for the way back from the screens the links open. */
+  map: MapState | undefined;
   /** The edges the panel knows: the overview's, or the focus answer's past an overview bound. */
   edges: readonly NetworkEdge[];
   /** „Status“ and „Art“: the lists show what they let through. */
@@ -577,7 +581,7 @@ export function NetworkProcess({
           <Link
             to="/projects/$project/models/$"
             params={{ project, _splat: node.model.key }}
-            search={{ element: node.processId, from: 'network', process: node.ref }}
+            search={{ element: node.processId, ...linkOrigin(node.ref, map) }}
             data-testid="network-open-model"
           >
             <ExternalLinkIcon data-icon="inline-start" />
@@ -625,6 +629,15 @@ export function NetworkProcess({
 
 // ---------------------------------------------------------------- edge
 
+/**
+ * A link out of the map (M5 §4.2): `from=network`, the process the way back selects and the rest
+ * of the map's state, so „Prozessnetz“ there returns to the view, edge, search, filters and rows
+ * the link was followed from.
+ */
+function linkOrigin(process: string, map: MapState | undefined): MapOrigin {
+  return { from: 'network', process, ...(map ? { map } : {}) };
+}
+
 /** One relation of an edge (M5 §4.3). */
 function MemberRow({
   project,
@@ -639,8 +652,8 @@ function MemberRow({
   edge: NetworkEdge;
   member: NetworkMember;
   fromModel: string | null;
-  /** The process the way back selects (`process=` of the links). */
-  back: string;
+  /** The way back of the links: the process to select and the rest of the map's state. */
+  back: MapOrigin;
   canReview: boolean;
   question: string | null;
 }) {
@@ -672,7 +685,7 @@ function MemberRow({
           <Link
             to="/projects/$project/review/$relation"
             params={{ project, relation: member.id }}
-            search={{ from: 'network', process: back }}
+            search={back}
             data-testid="network-member-review"
           >
             {decide ? 'Prüfen' : 'Ansehen'}
@@ -683,7 +696,7 @@ function MemberRow({
             <Link
               to="/projects/$project/models/$"
               params={{ project, _splat: fromModel }}
-              search={{ relation: member.id, from: 'network', process: back }}
+              search={{ relation: member.id, ...back }}
               data-testid="network-member-model"
             >
               <LocateIcon data-icon="inline-start" />
@@ -710,6 +723,8 @@ export function NetworkEdgeView({
   canReview,
   onBack,
   backLabel,
+  process,
+  map,
 }: {
   project: string;
   edge: NetworkEdge;
@@ -718,8 +733,13 @@ export function NetworkEdgeView({
   canReview: boolean;
   onBack: () => void;
   backLabel: string;
+  /** The map's selected process, if any: the way back selects it, else the edge's source. */
+  process: string | undefined;
+  /** The map's state but `process`, for the way back from the screens the links open. */
+  map: MapState | undefined;
 }) {
   const from = nodeOf(edge.from);
+  const back = linkOrigin(process ?? edge.from, map);
   const proposals = edge.relations.filter((m) => m.status === 'proposed');
   const questions = useQueries({
     queries: proposals.map((m) => relationQuery(project, m.id)),
@@ -756,7 +776,7 @@ export function NetworkEdgeView({
               <Link
                 to="/projects/$project/models/$"
                 params={{ project, _splat: from.model.key }}
-                search={{ element: from.processId, from: 'network', process: from.ref }}
+                search={{ element: from.processId, ...back }}
               >
                 <ExternalLinkIcon data-icon="inline-start" />
                 Im Modell öffnen
@@ -774,7 +794,7 @@ export function NetworkEdgeView({
                 edge={edge}
                 member={m}
                 fromModel={from?.model.key ?? null}
-                back={edge.from}
+                back={back}
                 canReview={canReview}
                 question={questionOf.get(m.id) ?? null}
               />

@@ -654,6 +654,39 @@ describe('the process network map', () => {
     );
   }, 30_000);
 
+  it('a link out of the map carries its state, and the way back restores it (M5 §4.2)', async () => {
+    const { router, user } = setup(
+      `/projects/demo/network?view=list&status=accepted,proposed,held,rejected&q=ship&edge=${encodeURIComponent(SHIPPED.key)}`,
+    );
+    const view = await screen.findByTestId('network-edge', {}, SLOW);
+    const [proposed] = within(view).getAllByTestId('network-member');
+    const check = within(proposed!).getByTestId('network-member-review');
+    // no process selected: the way back selects the edge's source, the edge stays selected
+    expect(JSON.parse(searchOf(check.getAttribute('href'))['map']!)).toEqual({
+      view: 'list',
+      status: 'accepted,proposed,held,rejected',
+      q: 'ship',
+      edge: SHIPPED.key,
+    });
+    // the review screen's „Prozessnetz“ leads back to the map as it was
+    await act(() =>
+      router.navigate({ href: check.getAttribute('href')!.replace('http://localhost', '') }),
+    );
+    const back = await screen.findByTestId('review-back', {}, SLOW);
+    expect(back.textContent).toBe('Prozessnetz');
+    await user.click(back);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/demo/network'));
+    expect(router.state.location.search).toEqual({
+      view: 'list',
+      status: 'accepted,proposed,held,rejected',
+      q: 'ship',
+      edge: SHIPPED.key,
+      process: SHIP.ref,
+    });
+    expect(await screen.findByTestId('network-edge', {}, SLOW)).toBeTruthy();
+    expect(screen.getByTestId('network-list')).toBeTruthy();
+  }, 30_000);
+
   it('shows a process with its model, pool, phase, neighbours by type and open ends', async () => {
     setup(`/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}`);
     await canvas();
@@ -752,7 +785,13 @@ describe('the process network map', () => {
     const check = within(proposed!).getByTestId('network-member-review');
     expect(check.textContent).toBe('Prüfen');
     expect(pathOf(check.getAttribute('href'))).toBe('/projects/demo/review/rel_01SHIP1');
-    expect(searchOf(check.getAttribute('href'))).toEqual({ from: 'network', process: SHIP.ref });
+    // the way back: the map's process and the rest of its state (here the edge)
+    const map = JSON.stringify({ edge: SHIPPED.key });
+    expect(searchOf(check.getAttribute('href'))).toEqual({
+      from: 'network',
+      process: SHIP.ref,
+      map,
+    });
     expect(within(accepted!).getByTestId('network-member-review').textContent).toBe('Ansehen');
     const inModel = within(proposed!).getByTestId('network-member-model');
     expect(pathOf(inModel.getAttribute('href'))).toBe('/projects/demo/models/logistik/versand');
@@ -760,6 +799,7 @@ describe('the process network map', () => {
       relation: 'rel_01SHIP1',
       from: 'network',
       process: SHIP.ref,
+      map,
     });
     expect((await within(proposed!).findByTestId('network-question')).textContent).toBe(
       'Frage des Agenten: Meint „Shipment dispatched“ die Lieferung?',

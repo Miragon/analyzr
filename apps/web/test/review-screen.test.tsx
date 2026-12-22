@@ -281,6 +281,25 @@ describe('the review screen since UX5', () => {
     ).toBe('a/one#P_One');
   });
 
+  it('leads back to the map as it was: its state checked as the map checks its own URL', async () => {
+    const ref = encodeURIComponent('a/one#P_One');
+    const map = encodeURIComponent(
+      JSON.stringify({ view: 'list', focus: 1, types: 'call,nonsense', shown: 80, x: 'y' }),
+    );
+    setup(`/projects/demo/review/rel_01X?from=network&process=${ref}&map=${map}`, {
+      role: 'owner',
+    });
+    const back = await screen.findByTestId('review-back');
+    const url = new URL(back.getAttribute('href')!, 'http://localhost');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      view: 'list',
+      focus: '1',
+      types: 'call',
+      shown: '80',
+      process: 'a/one#P_One',
+    });
+  });
+
   it('shows the source’s process in the map, found from its fact', async () => {
     setup('/projects/demo/review/rel_01X', {
       role: 'owner',

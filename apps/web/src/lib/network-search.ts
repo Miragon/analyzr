@@ -81,6 +81,50 @@ export function parseNetworkSearch(search: Record<string, unknown>): NetworkSear
   return out;
 }
 
+/**
+ * The map's state a screen opened from the map keeps for the way back (`from=network&map=…`,
+ * M5 §4.2): every parameter of the map but `process`, which such a link carries itself. In the
+ * URL it is one JSON parameter, as the router writes objects.
+ */
+export type MapState = Omit<NetworkSearch, 'process'>;
+
+/** The map's state for a link out of the map; `undefined` when the map has none but `process`. */
+export function mapStateOf(search: NetworkSearch): MapState | undefined {
+  const { process: _, ...rest } = search;
+  return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
+/**
+ * `map=` of a screen opened from the map, checked as the map checks its own URL; `process` is the
+ * link's own (the focus view needs it). `undefined` for anything else.
+ */
+export function parseMapState(value: unknown, process: string | undefined): MapState | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const { process: _, ...state } = parseNetworkSearch({
+    ...(value as Record<string, unknown>),
+    process,
+  });
+  return Object.keys(state).length > 0 ? state : undefined;
+}
+
+/** The way back to the map: its state as it was, the link's process selected. */
+export function backToMap(origin: { process?: string | undefined; map?: MapState | undefined }) {
+  return {
+    ...origin.map,
+    ...(origin.process ? { process: origin.process } : {}),
+  } satisfies NetworkSearch;
+}
+
+/**
+ * What a link out of the map carries (M5 §4.2): `from=network`, the process the way back selects
+ * and the rest of the map's state.
+ */
+export interface MapOrigin {
+  from: 'network';
+  process: string;
+  map?: MapState;
+}
+
 /** Where „Im Prozessnetz zeigen“ leads (M5 §4.2): a process, or the search for a model's processes. */
 export type NetworkTarget = { process: string } | { q: string };
 

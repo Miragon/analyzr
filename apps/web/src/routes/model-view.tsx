@@ -28,7 +28,13 @@ import type { CanvasHighlight } from '@/lib/bpmn-elements';
 import { useCanvasSheet } from '@/lib/canvas-sheet';
 import { collapsedSubprocess } from '@/lib/collapsed-subprocess';
 import { FINDING_KINDS, RELATION_TYPES, formatConfidence } from '@/lib/labels';
-import { networkTargetOf, type NetworkTarget } from '@/lib/network-search';
+import {
+  backToMap,
+  networkTargetOf,
+  parseMapState,
+  type MapState,
+  type NetworkTarget,
+} from '@/lib/network-search';
 import { derivedChip, importLossOf } from '@/lib/provenance';
 import {
   contentQuery,
@@ -92,19 +98,25 @@ interface ModelViewSearch {
   element?: string;
   /**
    * Opened from the process network map (M5 §4.2): the crumb reads „Prozessnetz“ and leads back
-   * to the map with `process` selected.
+   * to the map as it was (`map`) with `process` selected.
    */
   from?: 'network';
   /** The map's selected process (`from=network`), for the way back. */
   process?: string;
+  /** The rest of the map's state (`from=network`): view, edge, search, filters, rows shown. */
+  map?: MapState;
 }
 
-type ModelViewOrigin = Pick<ModelViewSearch, 'from' | 'process'>;
+type ModelViewOrigin = Pick<ModelViewSearch, 'from' | 'process' | 'map'>;
 
 /** The way back to the map, kept while the selection in the view changes. */
 function originOf(search: ModelViewSearch): ModelViewOrigin {
   return search.from === 'network'
-    ? { from: 'network', ...(search.process ? { process: search.process } : {}) }
+    ? {
+        from: 'network',
+        ...(search.process ? { process: search.process } : {}),
+        ...(search.map ? { map: search.map } : {}),
+      }
     : {};
 }
 
@@ -121,6 +133,8 @@ export const modelViewRoute = createRoute({
       out.from = 'network';
       if (typeof search['process'] === 'string' && search['process'] !== '')
         out.process = search['process'];
+      const map = parseMapState(search['map'], out.process);
+      if (map) out.map = map;
     }
     return out;
   },
@@ -613,7 +627,7 @@ function ModelView() {
         projectName={info.data?.name ?? project}
         area={
           origin.from === 'network'
-            ? { label: 'Prozessnetz', to: '/projects/$project/network', process: origin.process }
+            ? { label: 'Prozessnetz', to: '/projects/$project/network', back: backToMap(origin) }
             : { label: 'Übersicht', to: '/projects/$project' }
         }
         title={title}

@@ -62,7 +62,7 @@ import {
   searchNetwork,
   sortNodes,
 } from '@/lib/network';
-import type { NetworkSearch } from '@/lib/network-search';
+import { mapStateOf, type NetworkSearch } from '@/lib/network-search';
 import { useProjectPermissions } from '@/lib/permissions';
 import { projectQuery, projectSummaryQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
@@ -546,11 +546,14 @@ export function NetworkPage() {
             canReview={can.canReview}
             backLabel={node ? `Zurück zu „${node.name}“` : 'Zum ganzen Netz'}
             onBack={() => go({ edge: undefined })}
+            process={search.process}
+            map={mapStateOf(search)}
           />
         ) : node ? (
           <NetworkProcess
             project={project}
             node={node}
+            map={mapStateOf(search)}
             edges={edges}
             filters={filters}
             list={listMode}

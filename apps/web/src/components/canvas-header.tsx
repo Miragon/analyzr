@@ -4,6 +4,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { MiragonMark } from '@/components/page-shell';
+import type { NetworkSearch } from '@/lib/network-search';
 
 /** The area the crumb leads back to (see {@link CanvasHeader}'s `area`). */
 export type CanvasArea =
@@ -11,11 +12,11 @@ export type CanvasArea =
   | {
       label: string;
       to: '/projects/$project/network';
-      /** The process the map selects again (`from=network&process=`, M5 §4.2). */
-      process?: string | undefined;
+      /** The map as it was, its process selected again (`from=network&process=&map=`, M5 §4.2). */
+      back: NetworkSearch;
     };
 
-/** The crumb's link to its area; the map's carries the process to select again. */
+/** The crumb's link to its area; the map's carries the map's state to restore. */
 function AreaLink({
   area,
   project,
@@ -33,7 +34,7 @@ function AreaLink({
     <Link
       to="/projects/$project/network"
       params={{ project }}
-      search={area.process ? { process: area.process } : {}}
+      search={area.back}
       className={className}
       aria-label={label}
       data-testid="canvas-back"

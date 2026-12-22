@@ -209,7 +209,7 @@ describe('the model view (UX3)', () => {
 
   it('leads back to „Prozessnetz“ from the map, and „Mehr“ shows the model there (M5 §4.2)', async () => {
     const { router, user } = setup(
-      `/projects/demo/models/a/order?element=Process_Order&from=network&process=${encodeURIComponent('a/order#Process_Order')}`,
+      `/projects/demo/models/a/order?element=Process_Order&from=network&process=${encodeURIComponent('a/order#Process_Order')}&map=${encodeURIComponent(JSON.stringify({ view: 'list', q: 'order' }))}`,
     );
     const header = await screen.findByTestId('model-header');
     const back = within(header).getByTestId('canvas-back');
@@ -217,6 +217,9 @@ describe('the model view (UX3)', () => {
     const url = new URL(back.getAttribute('href')!, 'http://localhost');
     expect(url.pathname).toBe('/projects/demo/network');
     expect(url.searchParams.get('process')).toBe('a/order#Process_Order');
+    // the rest of the map's state comes back too
+    expect(url.searchParams.get('view')).toBe('list');
+    expect(url.searchParams.get('q')).toBe('order');
     await user.click(await within(header).findByTestId('model-more', {}, { timeout: 10_000 }));
     const item = await screen.findByRole('menuitem', { name: 'Im Prozessnetz zeigen' });
     expect(
@@ -229,6 +232,7 @@ describe('the model view (UX3)', () => {
       expect(router.state.location.search).toEqual({
         from: 'network',
         process: 'a/order#Process_Order',
+        map: { view: 'list', q: 'order' },
       }),
     );
   }, 30_000);
