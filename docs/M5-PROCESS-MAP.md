@@ -582,7 +582,10 @@ exists.
 - The canvas module loads through `React.lazy`. It is the only module that imports diagram-js,
   `@analyzr/contracts/network-layout`, elk-api and the map's CSS, and it talks to the page through
   a types-only contract of props and an imperative handle, as
-  `apps/web/src/components/value-chain/chain-canvas-types.ts` does for the chain.
+  `apps/web/src/components/value-chain/chain-canvas-types.ts` does for the chain. What the page
+  and the canvas both need of the free canvas (`CANVAS_CHROME`, `freeViewport`, `fitArea`) lives
+  outside it, in `components/network/free-canvas.ts`; ESLint (`NETWORK_CANVAS_MESSAGE`) refuses
+  a static import from `components/network/canvas/` anywhere else in `src`, types aside.
 - The map's chunks import no zod. If one ever does, `zod-csp` must stay the first import of the
   app (`apps/web/src/main.tsx`).
 
@@ -670,7 +673,13 @@ selection.
   and its neighbours keep a label, of 11 px. The text changes when the zoom crosses 0.3 or 0.45;
   the one-line names and the labels are 11 px on screen at every zoom they show at. Hits, the
   selection, its neighbours and dimming work at every zoom; the panel shows the full name, and
-  no tooltip says more than the drawing (the canvas has none).
+  no tooltip says more than the drawing (the canvas has none). The text rows (a focus group's
+  header, „und n weitere“, the strip's header: 12 px of the drawing) hide below 0.45, where they
+  would show below 5.4 px. From 0.3 to 0.45 „2 offen“ and „2×“ stand beside the names, never
+  over one: each at the first of a few places clear of every other box, reckoned once at 0.3, so
+  nothing moves while the zoom changes (§9 D34). A fit of the whole overview never goes below
+  0.3: one that would need less, with the strip „Ohne Verbindung im Netz“, keeps its top in view
+  and the strip runs on below (§9 D36).
 - The line end tells the type: Aufruf a filled arrow; Nachricht an open arrow from a small circle;
   Signal a hollow arrow; Auslöser a dot; Manuell a bar; Im Modell a thin open arrow.
 - The line tells the status: Angenommen solid, Vorgeschlagen dashed, Vorgemerkt dotted.
@@ -1053,7 +1062,9 @@ free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md
   - the links to the model view and the review screen, and back;
   - impact and paths (S5);
   - no `securitypolicyviolation` (the worker included), as `value-chain.spec.ts` collects them;
-  - `probeBpmnColours` after a visit to the map.
+  - `probeBpmnColours` after a visit to the map;
+  - the names by zoom (decision 47) at event 253's fits at 1440 × 900 and 1280 × 800: one line
+    each, no text below 11 px on screen, no „2 offen“ or „2×“ over a name.
 - `e2e/ui-load.spec.ts`: the new screen at 1440 × 900 and 390 × 844, with a full page of the
   list, a control budget of its own and no ids.
 - `e2e/demo.spec.ts`: visits the map on `nordwind-handel` only, never the holdout's project, and
@@ -2262,8 +2273,9 @@ guard and CSS; (3) Playwright and the gates.
     follows diagram-js' `canvas.viewbox.changed` (`createNameZoom`, `renderer.ts`): it rewrites
     the texts only when the mode changes or the zoom changes within the one-line mode, never on
     a pan, and sets `data-names` (`lines`, `line`, `far`) on the canvas, by which
-    `network-canvas.css` hides the focus view's captions below 0.45 and shows the labels of
-    hits, the selection and its neighbours below 0.3. At event 253 the overview opens with every
+    `network-canvas.css` hides the text rows (the focus view's headers, „und n weitere“, the
+    strip's header) below 0.45 and shows the labels of hits, the selection and its neighbours
+    below 0.3. At event 253 the overview opens with every
     name on one line: at 1440 × 900 (fit 0.394) 32 names, 28 of them cut (about 12 characters,
     „Zahlungslau…“); at 1280 × 800 (0.323) 31 cut; the smallest text on the canvas 11.000 px on
     screen at both.
@@ -2278,12 +2290,9 @@ guard and CSS; (3) Playwright and the gates.
     drawing only); §13's intro rewrapped.
   - Seen, for the owner's look. From 0.45 the two lines are 13 px of the drawing, so 5.9 px on
     screen at 0.45 and 11 px only from about 0.85: a zoom step across 0.45 makes the names
-    smaller (11 to 5.9 px), as §4.4's two lines always were. Below 0.45 „n offen“ sits fully
-    above its box's right corner (D29, 18 px tall); where a box stands right above, it now
-    covers the bottom of that box's name: at 1440 × 900 in 3 places by 1 to 2 px of the
-    letters, at 1280 × 800 by 4 to 5 px, and one „2×“ likewise (measured in Chromium). A
-    shorter badge on the box's top border would clear the names at 1440 × 900 but not quite at
-    1280 × 800; nothing was changed without the owner.
+    smaller (11 to 5.9 px), as §4.4's two lines always were. Below 0.45 „n offen“ sat fully
+    above its box's right corner (D29, 18 px tall) and covered the bottom of the name of a box
+    standing right above, and one „2×“ a name likewise; D34 below places them beside the names.
   - Numbers: the web suite 818 tests in 54 files (+4: three for the names by zoom, at 0.29,
     0.3, 0.394, 0.449 and 0.45, the cut and the update on a zoom; one for D33); the map-only
     code 23.9 KB of 30 (page 16.6, canvas 7.3: the page now imports the pure `layout.ts`); the
@@ -2300,6 +2309,63 @@ guard and CSS; (3) Playwright and the gates.
     below a visible pixel; the test's first shot is taken once, without settling, and nothing
     of this change loads on the chain page or the review screen. The owner's screenshots taken
     again, with `m5-07` at 1280 × 800. The stack, its volumes and the image were removed.
+- **After the review of decision 47's round** (2026-12-22): two reviews of the round above, of the
+  rendering and of the rules; their findings by lens and number.
+  - D34 (render 1, a defect, fixed). From 0.3 to 0.45 „n offen“ above its box (D29) and „2×“ on
+    its edge's middle covered names on one line: at 1280 × 800 most of „Auskunfte…“,
+    „Wareneing…“ and the first „Bestellfrei…“, and a „2×“ on „Spedition…“. `overlayPlaces`
+    (`overlays.ts`, pure) places them in that mode, reckoned once at 0.3, where an overlay (18 px
+    on screen, its width measured in Geist 600 at 11 px, `overlaySize`) takes the most of the
+    drawing, so the places hold up to 0.45 and nothing moves on a zoom. A badge takes the first
+    of above its right end, below it, beside the box, beside its top or bottom right corner that
+    is clear of every other box and of the overlays placed before, the boxes with the fewest
+    clear places first; a „2×“ the middle of its edge's longest segment, else a place beside it,
+    else another segment. Where only places touching an overlay are clear of the boxes it takes
+    the one touching least; where none is, above as before. A badge carries its place
+    (`data-place`), by which `network-canvas.css` moves it; from 0.45 and below 0.3 the places
+    are as before. In Chromium the overlays stood about 4 px below their anchors (an
+    inline-block on the line of diagram-js' overlay box, behind D29's measurements too); they are
+    now `vertical-align: top`. From 0.45 a badge so stands 12.6 px above its box's border and
+    5.4 px on it, clear of its own two lines and of those of a box 18 px above (by about 0.3 px
+    at 0.45). At event 253 no overlay covers a name at either fit; at 1280 × 800 the „1 offen“ of
+    „Marketplace order import“ and of „Order handling“ touch by 3.9 px of their padding, at
+    1440 × 900 none touch.
+  - D35 (render 3, a defect, fixed). diagram-js reports the zoom rounded to a thousandth (0.394
+    for event 253's 892 / 2264 = 0.393993), so a name of 11 px over the reported zoom showed at
+    10.9998 px. `lineFontSize` divides by the least zoom the reported one stands for
+    (`ZOOM_ROUNDING`, 0.0005): at least 11 px, at most 0.2 % more. `network.spec` asks the SVG
+    names for 11 − 1e-6 px and the overlays, which diagram-js scales by the zoom and back, for
+    11 px within a thousandth (the browser's single-precision rectangles), no longer 10.995 px.
+  - D36 (rules 4, a defect, fixed). The opening fit and „Einpassen“ fit the whole drawing, the
+    strip included, which could land below 0.3, a zoom decision 47 leaves to zooming out by
+    hand. `fitViewbox` (`layout.ts`, pure) fits never below a floor; a drawing that would need
+    less keeps its top (or left) at the free canvas's. The canvas passes 0.3 for the overview's
+    whole, none for a focus view or a selection's box.
+  - D37 (rules 2, a nit, fixed). The page imported the canvas folder's `layout.ts` for
+    `freeViewport`, across §4.1's boundary. `CANVAS_CHROME`, `freeViewport` and `fitArea` moved
+    to `components/network/free-canvas.ts`, and ESLint refuses a static import from
+    `components/network/canvas/` elsewhere in `src` (`NETWORK_CANVAS_MESSAGE`; types and the
+    lazy `import()` pass).
+  - Pins (rules 1, fixed): the jsdom tests pin `LABEL_PX` at 11, the rule hiding the text rows,
+    the badges' transforms by place and the overlays' padding, border, font and alignment.
+  - Docs: D32 names the text rows it hides (rules 5); §4.4 says they hide below 0.45, where
+    their 12 px of the drawing would show below 5.4 px (render 4, the reviewer's alternative);
+    the summary's long lines rewrapped (rules 6). Rules 3 (23.8 against 23.9 KB) is moot: the
+    numbers below replace both.
+  - Not changed (render 2): the two lines from 0.45 show smaller than the one line below it;
+    decision 47 (1) keeps them "as now", and "Seen, for the owner's look" above holds it for
+    the owner.
+  - Numbers: the web suite 824 tests in 54 files (+6: four for the overlays' places, one for
+    the fit's floor, one for the floors the canvas asks for); the map-only code 24.8 KB of 30
+    (page 16.0, canvas 8.8), the entry 235.0 KB, the worker 467.1 KB, the chain-only code
+    24.1 KB. Playwright with the sandbox (no `--no-sandbox` in the process listing) on a rebuilt
+    `analyzr-m5` (`s253-n1`, 32 / 56): `network-harness` 5 passed (fits 0.394, 0.323, 0.210,
+    0.137; layout 356.2 ms median with a new worker, 50.4 ms warm); `network.spec` 10 passed
+    (the request to the drawn overview 333 ms, median of 7); `ui-load` 32 and `smoke` 5
+    passed. `value-chain.spec` and `demo.spec` were not run again: nothing the chain loads
+    changed, and `demo.spec` checks on the map what a role sees (counts, panel, focus view), not
+    the overlays or the fit. The owner's screenshots `m5-01` to `m5-07` taken again. The
+    stack, its volumes and the image were removed.
 
 ## 10. Out of scope
 

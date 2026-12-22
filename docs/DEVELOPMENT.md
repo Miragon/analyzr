@@ -111,7 +111,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout as headline ranges per variant only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
 | `eval:network` (M5 S2, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §6.1 and §9 "S2 as delivered"; [Tests](#tests)): the process network's layout with the product's code (`projectNetwork`, `@analyzr/contracts/network-layout`) and elkjs 0.12.2 in a worker thread; the rule tier's network per landscape, the event-253 fixture, a stress variant and synthetic landscapes at the overview cap; checks G1 to G6 and determinism; the holdout as `NETWORK_HEADLINES` only | working; console only (no report while M6 §7 freezes the reports); passes on `nordwind-handel` and the holdout; in CI |
 | Process network over REST (M5 S3, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §3.5 and §9 "S3 as delivered"; [below](#process-network-over-rest-m5-s3)): `getProcessNetwork`, `getNetworkImpact` and `traceNetworkPaths` over S1's pure core, `headTopology` (the head facts at the relations' and flows' ends and the findings' refs, in the read's snapshot), `NetworkMemo` (64 projects, 64 MiB, 8 MiB per entry), the ETag `"s<seq>-n<NETWORK_VERSION>"` with a 304 after the policy check and the project row | working over REST on the branch `dominikhorn93/m5-s3-routes` (no pull request until S3 to S5 are done); integration tests on the event-253 fixture, a collaboration, S1's hub, at both read bounds and past every bound; the integrate plugin at a provisional 0.1.14; no MCP tool before S7, no web page before S4 |
-| The process network map in the web (M5 S4, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4 and §9 "S4 as delivered"): `/projects/$project/network` with `validateSearch` in the entry and the page in a lazy chunk; the panel's overview, process and edge views, „Prozess suchen …“, „Status“, „Art“, „Netz \| Liste“ with the list and its paging, every state of §4.9 with the layout budget, and the ways in from „Übersicht“, the model view and the review screen (`from=network&process=<ref>&map=<the map's state>`); the canvas behind a types-only contract (`components/network/network-canvas-types.ts`); the canvas `components/network/canvas/` (diagram-js with its own renderer, overlays, selection and zoom; elk-api with `elk-worker.min.js?url`, the layout cache per page session; the focus view on S2's `focusLayout`; the names by zoom of decision 47, one line of 11 px from 0.3; `.analyzr-net` CSS from the Miragon tokens with diagram-js' look reset) | built on the branch `dominikhorn93/m5-s4-map`, stacked on S3 (no pull request until S3 to S5 are done; [below](#process-network-map-in-the-web-ui-m5-s4)); jsdom tests with the canvas mocked (`network-page.test.tsx`) and with the diagram and ELK stubbed (`network-canvas.test.tsx`, `network-canvas-lib.test.ts`), `theme.test.ts`, `bpmn-io-look.test.ts`, the bundle guard (entry 235.0 KB; map-only code 23.9 of 30 KB; the ELK worker 467.1 of 480 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5` at event 253: `network-harness` (5), `network.spec` (10), `ui-load` (32, the map's own budget), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
+| The process network map in the web (M5 S4, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4 and §9 "S4 as delivered"): `/projects/$project/network` with `validateSearch` in the entry and the page in a lazy chunk; the panel's overview, process and edge views, „Prozess suchen …“, „Status“, „Art“, „Netz \| Liste“ with the list and its paging, every state of §4.9 with the layout budget, and the ways in from „Übersicht“, the model view and the review screen (`from=network&process=<ref>&map=<the map's state>`); the canvas behind a types-only contract (`components/network/network-canvas-types.ts`) and the free canvas (`components/network/free-canvas.ts`), ESLint refusing any other static import of the canvas folder; the canvas `components/network/canvas/` (diagram-js with its own renderer, overlays, selection and zoom; elk-api with `elk-worker.min.js?url`, the layout cache per page session; the focus view on S2's `focusLayout`; the names by zoom of decision 47, one line of 11 px from 0.3 with „2 offen“ and „2×“ beside them, a fit of the whole overview never below 0.3; `.analyzr-net` CSS from the Miragon tokens with diagram-js' look reset) | built on the branch `dominikhorn93/m5-s4-map`, stacked on S3 (no pull request until S3 to S5 are done; [below](#process-network-map-in-the-web-ui-m5-s4)); jsdom tests with the canvas mocked (`network-page.test.tsx`) and with the diagram and ELK stubbed (`network-canvas.test.tsx`, `network-canvas-lib.test.ts`), `theme.test.ts`, `bpmn-io-look.test.ts`, the bundle guard (entry 235.0 KB; map-only code 24.8 of 30 KB; the ELK worker 467.1 of 480 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5` at event 253: `network-harness` (5), `network.spec` (10), `ui-load` (32, the map's own budget), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
 | `docker/compose.yaml`, `docker/Dockerfile` | working; `up -d --build --wait` starts PostgreSQL and analyzr (migrations at start, owner key in the `analyzr-state` volume); CI builds it, seeds it and runs the live check against it; an M1 stack upgrades in place (migrations 0002/0003 on its data, the engine backfill equal to `@analyzr/bpmn-facts` on all 57 corpus models) |
 | Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.7.3 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.11.1 in `apps/web` (both 0.3.0 until 2026-12-06); `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
@@ -4568,15 +4568,19 @@ Prozessnetz zeigen“).
   `src/components/network/network-canvas-types.ts` (props: the view, filters, selection, hits, the
   strip, the viewport kind, the label; the events `onSelect`, `onLaidOut` with `fits`,
   `onLayoutFailed`; the handle `fit`, `fitSelection`, `zoomIn`, `zoomOut`, `terminateWorker`) and
-  loads `src/components/network/canvas/network-canvas.tsx` with `React.lazy`. Only
-  `components/network/canvas/` imports diagram-js and elkjs (ESLint): `diagram.ts` (a diagram-js
-  `Diagram` with overlays, selection, move and zoom, no touch module), `renderer.ts` (boxes, lines
-  and line ends; classes and data attributes only; the names by zoom, `createNameZoom`),
-  `drawing.ts` (pure: the overview from S2's `layoutNetwork`, the focus view from `focusLayout`, the
-  strip, each element's state), `overlays.ts` („2 offen“, „2×“, the labels kept below zoom 0.3),
-  `labels.ts` (the names by zoom, decision 47: two lines from 0.45, one line of 11 px on screen from
-  0.3, cut with „…“ by graphemes, none below 0.3), `layout.ts` (the layouter, the fit,
-  `chooseFocusLayout`, `CANVAS_CHROME`) and `elk.ts`. Element ids are synthetic (`node-<i>`,
+  loads `src/components/network/canvas/network-canvas.tsx` with `React.lazy`; what the page and
+  the canvas both need of the free canvas (`CANVAS_CHROME`, `freeViewport`, `fitArea`) lives in
+  `src/components/network/free-canvas.ts`. ESLint refuses a static import from
+  `components/network/canvas/` anywhere else in `src` but of types (`NETWORK_CANVAS_MESSAGE`).
+  Only `components/network/canvas/` imports diagram-js and elkjs (ESLint): `diagram.ts` (a
+  diagram-js `Diagram` with overlays, selection, move and zoom, no touch module), `renderer.ts`
+  (boxes, lines and line ends; classes and data attributes only; the names by zoom,
+  `createNameZoom`), `drawing.ts` (pure: the overview from S2's `layoutNetwork`, the focus view from
+  `focusLayout`, the strip, each element's state), `overlays.ts` („2 offen“, „2×“, the labels kept
+  below zoom 0.3; from 0.3 to 0.45 their places clear of every box, `overlayPlaces`), `labels.ts`
+  (the names by zoom, decision 47: two lines from 0.45, one line of 11 px on screen from 0.3, cut
+  with „…“ by graphemes, none below 0.3), `layout.ts` (the layouter, the fit with its floor,
+  `fitViewbox`, `chooseFocusLayout`) and `elk.ts`. Element ids are synthetic (`node-<i>`,
   `edge-<i>`), so no ref becomes a DOM id. The host carries `data-testid="network-canvas"`,
   `data-view`, `data-drawn` (this view laid out and drawn) and `data-rule` (the focus view's
   `columns`, `stacked` or `stacked-capped`).
@@ -4591,7 +4595,9 @@ Prozessnetz zeigen“).
   out again; the same layout asked twice at once runs once.
 - **Fit.** The canvas is the window less the 468 px of the panel from 1024 px (the sheet's
   52 px handle below), and „Einpassen“ fits into it less the header and the zoom buttons
-  (`CANVAS_CHROME`) with a 16 px inset, never past scale 1. On `nordwind-handel` at event 253
+  (`CANVAS_CHROME`) with a 16 px inset, never past scale 1; a fit of the whole overview never goes
+  below 0.3 (`fitViewbox`): with the strip it keeps its top in view and the strip runs on below.
+  On `nordwind-handel` at event 253
   (32 processes, 56 edges, 2,264 × 911 px laid out) the overview fits at 0.394 at 1440 × 900
   and 0.323 at 1280 × 800, so it is drawn; at 1024 × 768 (0.210) and on a phone (0.137 at
   390 × 844) it is too wide and the card asks for a process. It is drawn from a window of about
@@ -4599,8 +4605,8 @@ Prozessnetz zeigen“).
   4 on a phone, all 32 of them.
 - **Bundle** (the bundle guard, `test/bundle.test.ts`): the entry 235.0 KB gzip (233.1 KB on S3's
   head, +1.9 KB) with no network module, elkjs or `network-layout` in its static closure; the
-  map-only code 23.9 KB of its own 30 KB budget (`NETWORK_BUDGET`: the page 16.6, with the pure
-  `layout.ts` it imports since decision 47, the canvas 7.3), no zod; diagram-js 73.3 KB in the
+  map-only code 24.8 KB of its own 30 KB budget (`NETWORK_BUDGET`: the page 16.0 with
+  `free-canvas.ts`, the canvas 8.8), no zod; diagram-js 73.3 KB in the
   guard's measuring build, which groups it in one chunk (the shipped canvas reaches it through the
   `zoomscroll` chunk it shares with bpmn-js and the chain, 22.1 KB); the ELK worker one asset of
   467.1 KB gzip (bound 480 KB), named by the canvas chunk only. apps/web's elkjs pin equals
@@ -4615,7 +4621,8 @@ Prozessnetz zeigen“).
   383.4), 55.8 ms in a warm worker (46.3 to 77.2); from the network request to the drawn overview
   601 ms (median of 7 loads, 578 to 628), the request itself 5 ms. Measured again after the review
   round: 365.5 ms (350.6 to 396.5), 53.1 ms (45.5 to 79.5) and 329 ms (306 to 605); after decision
-  47: 379.3 ms (364.8 to 392.1), 51.4 ms (44.5 to 97.6) and 340 ms (319 to 629).
+  47: 379.3 ms (364.8 to 392.1), 51.4 ms (44.5 to 97.6) and 340 ms (319 to 629); after its
+  review: 356.2 ms (345.7 to 371.5), 50.4 ms (42.9 to 74.9) and 333 ms (306 to 630).
 
 **Playwright for the map.** No spec runs in CI. They run against an agent-owned stack (compose
 project `analyzr-m5`, seeded with `nordwind-handel` and worked by the simulation agent, M5 §6.5)
