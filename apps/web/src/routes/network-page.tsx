@@ -85,6 +85,7 @@ export const NETWORK_TEXTS = {
   goneProcess: '1 Prozess aus dem Link gibt es nicht mehr.',
   goneEdge: '1 Verbindung aus dem Link gibt es nicht mehr.',
   focusFailed: 'Umfeld konnte nicht geladen werden',
+  wholeTooWide: 'Das ganze Netz passt nicht auf diesen Bildschirm.',
 } as const;
 
 /** A layout's outcome, per drawing (`canvasId`); none yet: pending. */
@@ -222,14 +223,17 @@ export function NetworkPage() {
   const edgeKey = search.edge ?? null;
   const inOverview = (ref: string) => net?.nodes.some((n) => n.ref === ref) ?? false;
   /**
-   * The process whose focus view „Ganzes Netz“ left. When the overview then turns out too wide on
-   * this viewport (a phone, a window below about 1,230 px), the page shows the card of §4.9 and
-   * drops the process (D4) instead of falling back to its focus view, where the button would be
-   * gone without a word. Choosing a process clears it.
+   * The focus view „Ganzes Netz“ left: its process and „Netz | Liste“. When the overview then
+   * turns out too wide on this viewport (a phone, a window below about 1,230 px), the page goes
+   * back to that focus view and says why the button is gone („Das ganze Netz passt nicht auf
+   * diesen Bildschirm.“), so the process the user looked at stays. Choosing a process clears it.
    */
-  const [wholeAsked, setWholeAsked] = useState<string | null>(null);
+  const [wholeAsked, setWholeAsked] = useState<{
+    process: string;
+    view: NetworkSearch['view'];
+  } | null>(null);
   const wholeRefused =
-    wholeAsked !== null && wholeAsked === process && overviewState === 'too-wide';
+    wholeAsked !== null && wholeAsked.process === process && overviewState === 'too-wide';
   const focusWanted =
     net !== null &&
     process !== null &&
@@ -418,12 +422,15 @@ export function NetworkPage() {
     } else go({ edge: picked.key });
   };
   const toWhole = () => {
-    setWholeAsked(process);
+    if (process !== null) setWholeAsked({ process, view: search.view });
     go({ focus: undefined, view: wide ? undefined : 'net' });
   };
+  // once per „Ganzes Netz“ refused: `wholeAsked` is a new object each time it is asked for
   useEffect(() => {
-    if (wholeRefused) go({ process: undefined, edge: undefined }, true);
-  }, [wholeRefused, go]);
+    if (!wholeRefused || wholeAsked === null) return;
+    toast({ tone: 'info', title: NETWORK_TEXTS.wholeTooWide });
+    go({ focus: 1, view: wholeAsked.view }, true);
+  }, [wholeRefused, wholeAsked, go]);
   const wholeOffered =
     net !== null &&
     !pastMax &&
@@ -434,6 +441,8 @@ export function NetworkPage() {
 
   // ------------------------------------------------------------ the parts
   const node = process ? nodes.get(process) : undefined;
+  /** The panel's process view is in sight, with its own „Ganzes Netz“: no floating one then. */
+  const panelOffersWhole = node !== undefined && edgeKey === null && (wide || sheet.expanded);
   const listedEdge = edgeKey ? edges.find((e) => e.key === edgeKey) : undefined;
   // An edge of an overview past MAX_NETWORK_MEMBERS lists no member: `?focus=` of its source
   // lists them (M5 §2.2).
@@ -451,6 +460,26 @@ export function NetworkPage() {
     membersAnswer && !isReadTooLarge(membersAnswer)
       ? (membersAnswer.edges.find((e) => e.key === edgeKey) ?? listedEdge)
       : listedEdge;
+
+  // The panel's view changed and took the focused button with it (a row, „Zur Übersicht“): the
+  // focus goes to the row of what was left when going back, else to the new view's heading, so
+  // a keyboard user goes on in the panel instead of at the top of the page.
+  const panelView = edge ? `edge:${edge.key}` : node ? `process:${node.ref}` : 'overview';
+  const panelBody = useRef<HTMLDivElement>(null);
+  const lastView = useRef<string | null>(null);
+  useEffect(() => {
+    const before = lastView.current;
+    lastView.current = panelView;
+    const body = panelBody.current;
+    if (before === null || before === panelView || !body) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active.isConnected) return;
+    const left = before.slice(before.indexOf(':') + 1);
+    const row = [...body.querySelectorAll<HTMLElement>('[data-focus-key]')].find(
+      (el) => el.dataset['focusKey'] === left,
+    );
+    (row ?? body.querySelector<HTMLElement>('[data-panel-heading]'))?.focus();
+  }, [panelView]);
   const unconnected = useMemo(
     () => sortNodes((net?.nodes ?? []).filter((n) => !n.connected)),
     [net],
@@ -537,47 +566,49 @@ export function NetworkPage() {
         size="wide"
         testId="network-panel"
       >
-        {edge ? (
-          <NetworkEdgeView
-            project={project}
-            edge={edge}
-            nameOf={nameOf}
-            nodeOf={(ref) => nodes.get(ref)}
-            canReview={can.canReview}
-            backLabel={node ? `Zurück zu „${node.name}“` : 'Zum ganzen Netz'}
-            onBack={() => go({ edge: undefined })}
-            process={search.process}
-            map={mapStateOf(search)}
-          />
-        ) : node ? (
-          <NetworkProcess
-            project={project}
-            node={node}
-            map={mapStateOf(search)}
-            edges={edges}
-            filters={filters}
-            list={listMode}
-            nameOf={nameOf}
-            focus={focusWanted && search.focus === 1}
-            onFocus={tooBig || listMode ? null : () => go({ focus: 1 })}
-            onWhole={wholeOffered ? toWhole : null}
-            onSelectEdge={chooseEdge}
-            onBack={() => go({ process: undefined, edge: undefined, focus: undefined })}
-          />
-        ) : (
-          <NetworkOverview
-            project={project}
-            search={searchInPanel ? searchBox() : null}
-            processes={net.size.processes}
-            edges={net.size.edges}
-            nodes={net.nodes}
-            proposals={proposals}
-            canReview={can.canReview}
-            unconnected={unconnected.length}
-            list={listMode}
-            onSelect={chooseProcess}
-          />
-        )}
+        <div ref={panelBody} className="contents">
+          {edge ? (
+            <NetworkEdgeView
+              project={project}
+              edge={edge}
+              nameOf={nameOf}
+              nodeOf={(ref) => nodes.get(ref)}
+              canReview={can.canReview}
+              backLabel={node ? `Zurück zu „${node.name}“` : 'Zur Übersicht'}
+              onBack={() => go({ edge: undefined })}
+              process={search.process}
+              map={mapStateOf(search)}
+            />
+          ) : node ? (
+            <NetworkProcess
+              project={project}
+              node={node}
+              map={mapStateOf(search)}
+              edges={edges}
+              filters={filters}
+              list={listMode}
+              nameOf={nameOf}
+              focus={focusWanted && search.focus === 1}
+              onFocus={tooBig || listMode ? null : () => go({ focus: 1 })}
+              onWhole={wholeOffered ? toWhole : null}
+              onSelectEdge={chooseEdge}
+              onBack={() => go({ process: undefined, edge: undefined, focus: undefined })}
+            />
+          ) : (
+            <NetworkOverview
+              project={project}
+              search={searchInPanel ? searchBox() : null}
+              processes={net.size.processes}
+              edges={net.size.edges}
+              nodes={net.nodes}
+              proposals={proposals}
+              canReview={can.canReview}
+              unconnected={unconnected.length}
+              list={listMode}
+              onSelect={chooseProcess}
+            />
+          )}
+        </div>
       </CanvasPanel>
     );
 
@@ -749,7 +780,7 @@ export function NetworkPage() {
                     <ScanSearchIcon />
                   </Button>
                 </div>
-                {drawingKind === 'focus' && wholeOffered ? (
+                {drawingKind === 'focus' && wholeOffered && !panelOffersWhole ? (
                   <Button
                     variant="outline"
                     size="sm"

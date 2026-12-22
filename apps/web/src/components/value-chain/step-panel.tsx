@@ -16,7 +16,7 @@ import {
   SearchCheckIcon,
   UsersIcon,
 } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 import { ToneBadge } from '@/components/badges';
 import { PlainText } from '@/components/review/plain-text';
@@ -31,7 +31,7 @@ import { LINK_KINDS, REACHED_BY_CALL_LABEL, STEP_KINDS } from '@/lib/labels';
 import { MAX_VALUE_CHAIN_NAME_CHARS } from '@/lib/limits';
 import { valueChainStepQuery } from '@/lib/queries';
 import { splitRef, type RefResolver } from '@/lib/refs';
-import { isTypingTarget } from '@/lib/use-shortcuts';
+import { backOnEscape } from '@/lib/use-shortcuts';
 import {
   colorOfKind,
   drillDownTarget,
@@ -104,21 +104,6 @@ function LinkView({ project, step }: { project: string; step: ValueChainStep }) 
       </span>
     </div>
   );
-}
-
-/**
- * Escape anywhere in the panel goes back to the overview, except where it
- * already means something: a text field, a form (cancel), a dialog.
- */
-function backOnEscape(event: KeyboardEvent<HTMLElement>, onBack: () => void) {
-  if (event.key !== 'Escape' || event.defaultPrevented || isTypingTarget(event.target)) return;
-  if (
-    event.target instanceof Element &&
-    event.target.closest('form, [role="dialog"], [role="alertdialog"]')
-  )
-    return;
-  event.preventDefault();
-  onBack();
 }
 
 /** "Zur Übersicht" (also Escape): the keyboard way back to the step tree and the open reviews. */

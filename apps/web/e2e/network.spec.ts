@@ -15,12 +15,13 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * the ELK worker (same origin, no `securitypolicyviolation`, the worker included), the panel's
  * counts, work link and „Am stärksten verbunden“; search „zahl“ with its outlines and Enter; a
  * process selected on the canvas and in the panel; an edge with its relations, the agent's
- * questions and the links; the ways to the review screen and the model view and back
- * (`from=network&process=`); „Liste“ with its paging and the filters in the URL; the focus view;
+ * questions and the links; the ways to the review screen and the model view and back to the map
+ * as it was (`from=network&process=&map=`); „Liste“ with its paging and the filters in the URL;
+ * the focus view;
  * bpmn-js' colours on the review screen and in the model view unchanged after a visit to the
  * map (`probeBpmnColours`, M5 §5). At 390 × 844: „Liste“ first with the search on top, a
- * process's focus view in the stacked column without ELK, and „Ganzes Netz“ asking for a
- * process where the overview fits only below 0.3. The last test prints the time from the
+ * process's focus view in the stacked column without ELK, and „Ganzes Netz“ keeping that focus
+ * view with a note where the overview fits only below 0.3. The last test prints the time from the
  * network request to the drawn overview. ANALYZR_SCREENSHOTS_DIR=<dir> saves `m5-*.png` there.
  * Skips itself when no server answers, on the demo and without the project.
  */
@@ -472,7 +473,11 @@ test('the focus view at 1440 × 900: three columns, then „Ganzes Netz“', asy
   await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
   await expect(drawn(page)).toBeVisible();
   await expect(canvas(page)).toHaveAttribute('data-rule', 'columns');
+  // the drawing's group captions carry no number; the panel's lists count the connections
+  await expect(canvas(page).getByText('Eingehend', { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/^Eingehend \(\d+\)$/).first()).toBeVisible();
+  // beside the panel's process view its „Ganzes Netz“ is the one
+  await expect(page.getByTestId('network-whole-floating')).toHaveCount(0);
   await shot(page, '04-focus-1440');
   await page.getByTestId('network-whole').click();
   await expect(page).not.toHaveURL(/[?&]focus=1/);
@@ -480,7 +485,7 @@ test('the focus view at 1440 × 900: three columns, then „Ganzes Netz“', asy
   await expect(drawn(page)).toBeVisible();
 });
 
-test('390 × 844: „Liste“ first, a process’s focus view without ELK, „Ganzes Netz“ asks for a process', async ({
+test('390 × 844: „Liste“ first, a process’s focus view without ELK, „Ganzes Netz“ keeps it', async ({
   browser,
 }) => {
   const context = await browser.newContext({ ...MOBILE, baseURL: base });
@@ -535,14 +540,20 @@ test('390 × 844: „Liste“ first, a process’s focus view without ELK, „Ga
 
     // „Ganzes Netz“: ELK lays the overview out, which fits a phone only below 0.3
     await page.getByTestId('network-whole-floating').click();
-    await expect(page.getByTestId('network-too-big')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('network-too-big')).toContainText(
-      'Das Netz ist zu groß für die Gesamtansicht.',
+    await expect(
+      page
+        .getByTestId('toast')
+        .filter({ hasText: 'Das ganze Netz passt nicht auf diesen Bildschirm.' }),
+    ).toBeVisible({ timeout: 30_000 });
+    // the process stays, its focus view again; the button is gone
+    await expect(page).toHaveURL(/[?&]focus=1/);
+    await expect(page).toHaveURL(
+      new RegExp(`[?&]process=${escape(encodeURIComponent(order.ref))}`),
     );
-    // the process is dropped (D4), the search is in the card
-    await expect(page).not.toHaveURL(/[?&](process|focus)=/);
-    await expect(canvas(page)).toHaveCount(0);
-    await expect(page.getByTestId('network-search-card')).toBeVisible();
+    await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
+    await expect(drawn(page)).toBeVisible();
+    await expect(page.getByTestId('network-whole-floating')).toHaveCount(0);
+    await expect(page.getByTestId('network-too-big')).toHaveCount(0);
     expect(phoneWorkers).toHaveLength(1);
   } finally {
     await context.close();

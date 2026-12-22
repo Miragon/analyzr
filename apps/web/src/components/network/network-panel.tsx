@@ -18,6 +18,7 @@ import { StageBadge, StatusBadge } from '@/components/badges';
 import { PlainText } from '@/components/review/plain-text';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Kbd } from '@/components/ui/kbd';
 import {
   ENDPOINT_STATES,
   FINDING_KINDS,
@@ -43,6 +44,7 @@ import {
 } from '@/lib/network';
 import type { MapOrigin, MapState } from '@/lib/network-search';
 import { relationQuery } from '@/lib/queries';
+import { backOnEscape } from '@/lib/use-shortcuts';
 
 import { EDGE_TYPE_ICONS } from './edge-icons';
 import { LINE_DASH, THIN_TYPES, edgeGlyphs, pathOf, type Glyph } from './edge-style';
@@ -78,6 +80,7 @@ function ProcessRow({
         title={nodeTitle(node)}
         onClick={() => onSelect(node.ref)}
         data-testid={testId}
+        data-focus-key={node.ref}
       >
         {nodeTitle(node)}
       </button>
@@ -341,7 +344,12 @@ export function NetworkOverview({
   return (
     <div className="flex flex-col gap-4" data-testid="network-overview">
       {search}
-      <p className="text-sm" data-testid="network-counts">
+      <p
+        className="text-sm outline-none"
+        tabIndex={-1}
+        data-panel-heading
+        data-testid="network-counts"
+      >
         {`${formatCount(processes)} ${processes === 1 ? 'Prozess' : 'Prozesse'}, ${formatCount(edges)} ${edges === 1 ? 'Verbindung' : 'Verbindungen'}`}
       </p>
       {canReview && proposals > 0 ? (
@@ -492,6 +500,7 @@ function Neighbours({
                       type="button"
                       className="min-w-0 truncate text-left text-sm text-link hover:underline"
                       onClick={() => onSelectEdge(e.key)}
+                      data-focus-key={e.key}
                     >
                       {nameOf(e[side])}
                     </button>
@@ -559,13 +568,19 @@ export function NetworkProcess({
   const outgoing = own.filter((e) => e.from === node.ref);
   const incoming = own.filter((e) => e.to === node.ref);
   return (
-    <div className="flex flex-col gap-4" data-testid="network-process">
-      <Button variant="ghost" size="xs" className="self-start" onClick={onBack}>
-        <ArrowLeftIcon data-icon="inline-start" />
-        Zum ganzen Netz
-      </Button>
+    <div
+      className="flex flex-col gap-4"
+      data-testid="network-process"
+      onKeyDown={(e) => backOnEscape(e, onBack)}
+    >
+      <BackButton onBack={onBack} label="Zur Übersicht" />
       <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold break-words" data-testid="network-process-name">
+        <h2
+          className="text-base font-semibold break-words outline-none"
+          tabIndex={-1}
+          data-panel-heading
+          data-testid="network-process-name"
+        >
           {node.name}
         </h2>
         <p className="text-sm break-words">{`Modell: ${node.model.name ?? node.model.key}`}</p>
@@ -624,6 +639,31 @@ export function NetworkProcess({
       ) : null}
       <OpenEnds node={node} />
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- the way back
+
+/**
+ * The panel's way back (M5 §4.3), as the chain's „Zur Übersicht“: the button, and Escape
+ * anywhere in the view where it means nothing else.
+ */
+function BackButton({ onBack, label }: { onBack: () => void; label: string }) {
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      className="self-start"
+      onClick={onBack}
+      aria-keyshortcuts="Escape"
+      data-testid="network-back"
+    >
+      <ArrowLeftIcon data-icon="inline-start" />
+      {label}
+      <Kbd className="ml-1" aria-hidden>
+        Esc
+      </Kbd>
+    </Button>
   );
 }
 
@@ -752,12 +792,17 @@ export function NetworkEdgeView({
   const total = edge.relationCount ?? edge.relations.length;
   const Icon = EDGE_TYPE_ICONS[edge.type];
   return (
-    <div className="flex flex-col gap-4" data-testid="network-edge">
-      <Button variant="ghost" size="xs" className="self-start" onClick={onBack}>
-        <ArrowLeftIcon data-icon="inline-start" />
-        {backLabel}
-      </Button>
-      <h2 className="flex items-start gap-1.5 text-base font-semibold break-words">
+    <div
+      className="flex flex-col gap-4"
+      data-testid="network-edge"
+      onKeyDown={(e) => backOnEscape(e, onBack)}
+    >
+      <BackButton onBack={onBack} label={backLabel} />
+      <h2
+        className="flex items-start gap-1.5 text-base font-semibold break-words outline-none"
+        tabIndex={-1}
+        data-panel-heading
+      >
         <Icon className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
         <span data-testid="network-edge-summary">{edgeSummary(edge, nameOf)}</span>
       </h2>

@@ -438,7 +438,7 @@ describe('the process network map', () => {
     );
     expect(screen.getByTestId('network-canvas').dataset['selection']).toBe(KREDIT.ref);
     // no hit
-    await user.click(screen.getByRole('button', { name: 'Zum ganzen Netz' }));
+    await user.click(screen.getByRole('button', { name: 'Zur Übersicht' }));
     const again = within(await panel()).getByRole('searchbox', { name: 'Prozess suchen' });
     await user.clear(again);
     await user.type(again, 'zzz');
@@ -815,7 +815,7 @@ describe('the process network map', () => {
     setup(`/projects/demo/network?edge=${encodeURIComponent(GENERIC.key)}`);
     const view = await screen.findByTestId('network-edge', {}, SLOW);
     expect(within(view).getByTestId('network-generic').textContent).toBe('Allgemeiner Name');
-    expect(within(view).getByRole('button', { name: 'Zum ganzen Netz' })).toBeTruthy();
+    expect(within(view).getByRole('button', { name: 'Zur Übersicht' })).toBeTruthy();
   }, 30_000);
 
   it('loads the members of an edge past MAX_NETWORK_MEMBERS through ?focus= of its source', async () => {
@@ -856,9 +856,62 @@ describe('the process network map', () => {
       KREDIT.ref,
     ]);
     expect(router.state.location.search['focus']).toBe(1);
-    await user.click(screen.getByTestId('network-whole-floating'));
+    // beside the panel's process view its „Ganzes Netz“ is the one: no floating button
+    expect(screen.queryByTestId('network-whole-floating')).toBeNull();
+    expect(screen.getByTestId('network-whole').textContent).toBe('Ganzes Netz');
+    // with an edge in the panel the drawing offers it
+    await user.click(within(screen.getByTestId('network-incoming')).getAllByRole('button')[0]!);
+    await user.click(await screen.findByTestId('network-whole-floating'));
     await waitFor(() =>
       expect(screen.getByTestId('network-canvas').dataset['view']).toBe('overview'),
+    );
+  }, 30_000);
+
+  it('keeps the keyboard in the panel: the new view’s heading, Esc back to the row it left', async () => {
+    const { router, user } = setup('/projects/demo/network');
+    await canvas();
+    const aside = await panel();
+    const order = within(within(aside).getByTestId('network-top')).getByRole('button', {
+      name: 'Order handling',
+    });
+    order.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.search['process']).toBe(ORDER.ref));
+    // the row went with the overview: the process view's heading has the focus
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId('network-process-name')),
+    );
+    // an edge, its heading; back to the process, the edge's row
+    const row = within(screen.getByTestId('network-outgoing')).getByRole('button', {
+      name: 'Kreditprüfung',
+    });
+    row.focus();
+    await user.keyboard('{Enter}');
+    const edgeView = await screen.findByTestId('network-edge');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(edgeView).getByRole('heading', { level: 2 })),
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(router.state.location.search['edge']).toBeUndefined());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(screen.getByTestId('network-outgoing')).getByRole('button', {
+          name: 'Kreditprüfung',
+        }),
+      ),
+    );
+    // „Zur Übersicht“ (Esc) back to the overview, the process's row
+    const back = within(screen.getByTestId('network-process')).getByTestId('network-back');
+    expect(back.textContent).toBe('Zur ÜbersichtEsc');
+    expect(back.getAttribute('aria-keyshortcuts')).toBe('Escape');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(router.state.location.search['process']).toBeUndefined());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(within(aside).getByTestId('network-top')).getByRole('button', {
+          name: 'Order handling',
+        }),
+      ),
     );
   }, 30_000);
 
@@ -1187,7 +1240,7 @@ describe('the map on a phone (M5 §4.7)', () => {
     expect(router.state.location.search['view']).toBe('net');
   }, 30_000);
 
-  it('„Ganzes Netz“ where the overview fits only below 0.3: the card, the process dropped (D4)', async () => {
+  it('„Ganzes Netz“ where the overview fits only below 0.3: the focus view again, with a note', async () => {
     phone();
     net.outcome = 'too-wide';
     const { router, user } = setup('/projects/demo/network');
@@ -1198,22 +1251,21 @@ describe('the map on a phone (M5 §4.7)', () => {
     );
     expect((await canvas()).dataset['view']).toBe('focus');
     await user.click(screen.getByTestId('network-whole-floating'));
-    // ELK lays the overview out, which is too wide here: the card, not the focus view again
-    expect((await screen.findByTestId('network-too-big', {}, SLOW)).textContent).toContain(
-      'Das Netz ist zu groß für die Gesamtansicht.',
+    // ELK lays the overview out, which is too wide here: the process stays, its focus view again
+    await waitFor(() =>
+      expect(getToasts().map((t) => t.title)).toContain(
+        'Das ganze Netz passt nicht auf diesen Bildschirm.',
+      ),
     );
-    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'kredit', view: 'net' }));
-    expect(screen.queryByTestId('network-canvas')).toBeNull();
-    expect(screen.getByTestId('panel-handle').textContent).toBe('6 Prozesse, 7 Verbindungen');
-    // a process found in the card shows its focus view, which no longer offers the whole network
-    await user.type(
-      within(screen.getByTestId('network-too-big')).getByRole('searchbox', {
-        name: 'Prozess suchen',
-      }),
-      '{Enter}',
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ q: 'kredit', process: KREDIT.ref, focus: 1 }),
     );
-    expect((await canvas()).dataset['view']).toBe('focus');
-    expect(router.state.location.search).toEqual({ q: 'kredit', process: KREDIT.ref, focus: 1 });
+    const drawing = await canvas();
+    expect(drawing.dataset['view']).toBe('focus');
+    expect(drawing.dataset['process']).toBe(KREDIT.ref);
+    expect(screen.queryByTestId('network-too-big')).toBeNull();
+    expect(screen.getByTestId('panel-handle').textContent).toBe('Kreditprüfung');
+    // the whole network is no longer offered
     expect(screen.queryByTestId('network-whole-floating')).toBeNull();
   }, 30_000);
 });
@@ -1239,7 +1291,7 @@ describe('roles and the demo (M5 §4.10)', () => {
       ).toEqual(['Ansehen', 'Ansehen']);
       expect(await screen.findByTestId('network-question')).toBeTruthy();
       await userEvent.click(screen.getByRole('button', { name: 'Zurück zu „Parcel shipping“' }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Zum ganzen Netz' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Zur Übersicht' }));
       expect(await screen.findByTestId('network-overview')).toBeTruthy();
       expect(within(await panel()).queryByTestId('network-review-link')).toBeNull();
       expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
