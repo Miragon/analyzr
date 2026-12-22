@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q7 and Q8 are asked at S5 and S6, Q10 to Q12 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q7 and Q8 are asked at S5 and S6, Q10 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -663,8 +663,14 @@ selection.
 
 - Nodes are 220 × 52 px. The name wraps to at most two lines, with an ellipsis only after the
   second; the panel shows the full name. No fixed cut after 26 characters, unlike the prototype.
-- Below zoom 0.45 only search hits, the selection and its neighbours keep their labels, at no
-  less than 11 px.
+- Names by zoom (decision 47, §13 Q11): from 0.45 the two lines above. Between 0.3 and 0.45
+  every box shows its name on one line of 11 px on screen, cut to the box's width with „…“ by
+  graphemes (about a dozen characters at 0.394), so the overview of event 253 opens with names
+  at 1440 × 900 (fit 0.394) and 1280 × 800 (0.323). Below 0.3 only search hits, the selection
+  and its neighbours keep a label, of 11 px. The text changes when the zoom crosses 0.3 or 0.45;
+  the one-line names and the labels are 11 px on screen at every zoom they show at. Hits, the
+  selection, its neighbours and dimming work at every zoom; the panel shows the full name, and
+  no tooltip says more than the drawing (the canvas has none).
 - The line end tells the type: Aufruf a filled arrow; Nachricht an open arrow from a small circle;
   Signal a hollow arrow; Auslöser a dot; Manuell a bar; Im Modell a thin open arrow.
 - The line tells the status: Angenommen solid, Vorgeschlagen dashed, Vorgemerkt dotted.
@@ -2035,7 +2041,8 @@ guard and CSS; (3) Playwright and the gates.
     status. Filters and the selection only restyle; nothing lays out again.
   - Boxes 220 × 52, the name in Geist 13 px, wrapped to two lines by the browser's measure,
     with „…“ only after the second (`labels.ts`). Below zoom 0.45 the names hide and the hits,
-    the selection and its neighbours keep an 11 px label (HTML overlays, `scale: false`).
+    the selection and its neighbours keep an 11 px label (HTML overlays, `scale: false`);
+    decision 47 moved that to 0.3, with one-line names between ("After decision 47" below).
   - Line ends and dashes (`components/network/edge-style.ts`, shared with the legend, which
     now draws the canvas's own line ends): call a filled arrow, message an open arrow from a
     small hollow circle, signal a hollow arrow, trigger a dot, manual a bar, flow a thin open
@@ -2176,6 +2183,7 @@ guard and CSS; (3) Playwright and the gates.
   that fails without its fix (jsdom; the canvas's in `network-canvas-lib.test.ts` and
   `network-canvas.test.tsx`). Not changed: the overview's empty boxes below zoom 0.45, which §4.4
   specifies and decision 46 meets, go to the owner (§13 Q11); D1's seeds too (§13 Q12).
+  Decision 47 answered both ("After decision 47" below).
   - D21 (a defect, fixed). The overview's fit was decided once per graph and viewport kind: a
     window widened from 1,100 to 1,440 px kept the card until a reload, and a drawn overview
     stayed drawn when the window shrank. The canvas now reports a drawn overview again when it no
@@ -2201,9 +2209,9 @@ guard and CSS; (3) Playwright and the gates.
   - D26 (a defect, fixed). „Liste“ broke §4.6's 60 controls when processes had no connection:
     „Prozesse ohne Verbindung (n)“ is a disclosure now, closed by default, the first 20 when
     open, the rest as text with a link to „Offene Fragen“. „Offene Enden“ lists 3 processes
-    above „Liste“ and 10 beside the drawing, the rest as text with the same link. jsdom counts
-    the fullest „Liste“ (a full page, „Weitere anzeigen“, open ends, the closed disclosure) at
-    exactly 60.
+    above „Liste“ and 10 beside the drawing, the rest as text, linked to „Offene Fragen“ beside
+    the drawing. jsdom counts the fullest „Liste“ (a full page, „Weitere anzeigen“, open ends,
+    the closed disclosure) at exactly 60.
   - D27 (a defect, fixed). The way back from the model view and the review screen restored only
     the process: every link out of the map now carries the map's state too (`map=`, the search
     without `process`: view, search, filters, focus, page, edge), which both screens keep and
@@ -2244,6 +2252,54 @@ guard and CSS; (3) Playwright and the gates.
     process 25, an edge 15, the fullest „Liste“ 59; at 390 × 844 „Liste“ 49, a focus view 10, a
     process 22. The owner's screenshots taken again. Both stacks, their volumes and the image
     were removed.
+- **After decision 47** (2026-12-22): the owner answered Q11 „Einzeilige Namen ab 0,3“ and Q12
+  „Seeds 1 bis 16“ (§13). Q12 changed nothing: `eval:network` gates seeds 1 to 16 since D1.
+  - D32 (Q11, built). `labels.ts` picks the name by zoom (`nameMode`): from 0.45 the two lines,
+    from 0.3 one line, below 0.3 none. Each box carries a second SVG text, shown only between
+    0.3 and 0.45: its font size is 11 px divided by the zoom (rounded up to a thousandth), so it
+    is 11 px on screen, and its text is the name with runs of white space collapsed, cut with
+    „…“ by graphemes to 196 × zoom px (the two lines' width) in Geist 500 at 11 px. The canvas
+    follows diagram-js' `canvas.viewbox.changed` (`createNameZoom`, `renderer.ts`): it rewrites
+    the texts only when the mode changes or the zoom changes within the one-line mode, never on
+    a pan, and sets `data-names` (`lines`, `line`, `far`) on the canvas, by which
+    `network-canvas.css` hides the focus view's captions below 0.45 and shows the labels of
+    hits, the selection and its neighbours below 0.3. At event 253 the overview opens with every
+    name on one line: at 1440 × 900 (fit 0.394) 32 names, 28 of them cut (about 12 characters,
+    „Zahlungslau…“); at 1280 × 800 (0.323) 31 cut; the smallest text on the canvas 11.000 px on
+    screen at both.
+  - D33 (a defect, fixed; the owner's nit). With a process selected and its focus view shown
+    because the overview is too wide, widening the window while it stayed too narrow dropped
+    „too wide“ 200 ms after the resize: the canvas drew the overview, found it too wide again
+    and went back, so the drawing flashed. The page keeps the size each too-wide answer
+    reported and checks `overviewFits` on the grown free canvas (`freeViewport`, the canvas's
+    own) before it drops the answer; a jsdom test widens 520 to 700 px (still too narrow) and
+    then 900 px, and fails without the check.
+  - Docs (the owner's nits): D26 says where the rest of „Offene Enden“ links (beside the
+    drawing only); §13's intro rewrapped.
+  - Seen, for the owner's look. From 0.45 the two lines are 13 px of the drawing, so 5.9 px on
+    screen at 0.45 and 11 px only from about 0.85: a zoom step across 0.45 makes the names
+    smaller (11 to 5.9 px), as §4.4's two lines always were. Below 0.45 „n offen“ sits fully
+    above its box's right corner (D29, 18 px tall); where a box stands right above, it now
+    covers the bottom of that box's name: at 1440 × 900 in 3 places by 1 to 2 px of the
+    letters, at 1280 × 800 by 4 to 5 px, and one „2×“ likewise (measured in Chromium). A
+    shorter badge on the box's top border would clear the names at 1440 × 900 but not quite at
+    1280 × 800; nothing was changed without the owner.
+  - Numbers: the web suite 818 tests in 54 files (+4: three for the names by zoom, at 0.29,
+    0.3, 0.394, 0.449 and 0.45, the cut and the update on a zoom; one for D33); the map-only
+    code 23.9 KB of 30 (page 16.6, canvas 7.3: the page now imports the pure `layout.ts`); the
+    entry 235.0 KB, the worker 467.1 KB and the chain-only code 24.1 KB unchanged. Playwright
+    with the sandbox (no `--no-sandbox` in the process listing) on a rebuilt `analyzr-m5`
+    (`s253-n1`, 32 / 56): `network-harness` 5 passed (fits 0.394, 0.323, 0.210, 0.137; layout
+    379.3 ms median with a new worker, 51.4 ms warm); `network.spec` 10 passed, with a new
+    test at 1280 × 800 and the names checked at the fit, past 0.45 and below 0.3 (the request
+    to the drawn overview 340 ms, median of 7); `ui-load` 32 passed, the map's counts as
+    before. `value-chain.spec` passed 16 alone and 16 after `ui-load`, once failed its pixel
+    comparison „the chain page is unchanged after the review screen“ after `ui-load` (load
+    about 1): the chain's viewbox and computed styles matched before and after, and the
+    trace's frames of both shots are identical at the screencast's scale, so the shots differ
+    below a visible pixel; the test's first shot is taken once, without settling, and nothing
+    of this change loads on the chain page or the review screen. The owner's screenshots taken
+    again, with `m5-07` at 1280 × 800. The stack, its volumes and the image were removed.
 
 ## 10. Out of scope
 
@@ -2515,9 +2571,9 @@ waits for S4, the issue #2 comment for the owner's OK after S0's merge, and the 
 Written on „mach weiter“ with no recorded reaction to the prototype (decision 41 (1)), so Q1, Q5
 and Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on
 2026-12-19 (decision 42); Q7 and Q8 are asked at their slices, Q9, which S2's reviews raised,
-at S4, and Q10 to Q12, which the reviews of S3 and S4 raised, with S3 to S5's pull request. Each
-answer is recorded
-as the quoted option label; the recommended option comes first.
+at S4, and Q10 to Q12, which the reviews of S3 and S4 raised, with S3 to S5's pull request; Q11
+and Q12 were answered before it, on 2026-12-22 (decision 47). Each answer is recorded as the
+quoted option label; the recommended option comes first.
 
 **Asked at S0, decided**
 
@@ -2692,7 +2748,7 @@ as the quoted option label; the recommended option comes first.
     0.3, so on the screens where it is drawn it opens with 32 empty boxes (the owner's
     screenshot `m5-01`); the panel's „Am stärksten verbunden“ and „Prozess suchen …“ name them.
     A name of 13 px at 0.394 is 5 px tall; a label fixed at 11 px fits the 87 × 20 px box on one
-    line. Until decided: (c).
+    line. Decided 2026-12-22 (decision 47): „Einzeilige Namen ab 0,3“.
 
 12. **Q12 – Which synthetic landscapes does `eval:network` gate?** (with S3 to S5's pull
     request; S4's reviews, §9 "S4 as delivered" D1)
@@ -2706,4 +2762,4 @@ as the quoted option label; the recommended option comes first.
 
     Reason: D1 changed §6.1's gated row so that the statement Q9 put to the owner stays checked;
     the margin is small, so an update of elkjs re-runs `--grid` before the gate is trusted (S4's
-    hand-over to S5). Until decided: (a).
+    hand-over to S5). Decided 2026-12-22 (decision 47): „Seeds 1 bis 16“.
