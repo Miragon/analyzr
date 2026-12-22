@@ -1,10 +1,16 @@
-import { NETWORK_NODE_WIDTH } from '@analyzr/contracts/network-layout';
+import { NETWORK_NODE_WIDTH, OVERVIEW_MIN_SCALE } from '@analyzr/contracts/network-layout';
 
 /**
- * A process's name in its 220 × 52 box (M5 §4.4): wrapped between words to at most two lines,
- * with an ellipsis only after the second; the panel shows the full name. No fixed cut after a
- * number of characters, unlike the prototype. Pure but for {@link textMeasure}, which measures
- * with the browser's canvas.
+ * A process's name in its 220 × 52 box (M5 §4.4, decision 47), by the drawing's zoom:
+ * - from {@link TWO_LINES_MIN_ZOOM} (0.45) wrapped between words to at most two lines of 13 px,
+ *   with an ellipsis only after the second ({@link wrapName});
+ * - from {@link ONE_LINE_MIN_ZOOM} (0.3, the overview's least fit) on one line of 11 px on screen,
+ *   cut by grapheme to the box's width with „…“ ({@link oneLineName}), so every drawn overview
+ *   opens with names;
+ * - below 0.3 (only by zooming out by hand) none: the search hits, the selection and its
+ *   neighbours keep an 11 px label (`overlays.ts`).
+ * The panel shows the full name. No fixed cut after a number of characters, unlike the
+ * prototype. Pure but for {@link textMeasure}, which measures with the browser's canvas.
  */
 
 /** The name's font: the renderer sets it on the SVG text, and {@link textMeasure} measures with it. */
@@ -24,6 +30,29 @@ export const NAME_MAX_LINES = 2;
 export const NAME_WIDTH = NETWORK_NODE_WIDTH - 2 * NAME_PADDING_X;
 
 export const ELLIPSIS = '…';
+
+/** From this zoom a box shows its name in two lines of {@link NAME_FONT} (M5 §4.4). */
+export const TWO_LINES_MIN_ZOOM = 0.45;
+/**
+ * From this zoom up to {@link TWO_LINES_MIN_ZOOM} every box shows its name on one line of
+ * {@link LABEL_PX} on screen (decision 47): the overview's least fit (`OVERVIEW_MIN_SCALE`).
+ */
+export const ONE_LINE_MIN_ZOOM = OVERVIEW_MIN_SCALE;
+/** The on-screen size of a name on one line and of the labels kept below 0.3 (px). */
+export const LABEL_PX = 11;
+/** The font of a name on one line, measured at its on-screen size. */
+export const LINE_FONT_CSS = `${NAME_FONT.weight} ${LABEL_PX}px ${NAME_FONT.family}`;
+
+/**
+ * What the boxes show at a zoom: `lines` the two lines of 13 px, `line` one line of 11 px on
+ * screen, `far` no name (the hits, the selection and its neighbours keep an overlay label).
+ */
+export type NameMode = 'lines' | 'line' | 'far';
+
+export function nameMode(zoom: number): NameMode {
+  if (zoom >= TWO_LINES_MIN_ZOOM) return 'lines';
+  return zoom >= ONE_LINE_MIN_ZOOM ? 'line' : 'far';
+}
 
 /** The width of a text in px. */
 export type Measure = (text: string) => number;
@@ -108,6 +137,25 @@ export function wrapName(
   if (lines.length <= maxLines) return lines;
   const cut = starts[maxLines - 1]!;
   return [...lines.slice(0, maxLines - 1), ellipsize(join(cut, pieces.length), measure, width)];
+}
+
+/**
+ * The name on one line in a box at `zoom`, with `measure` at {@link LABEL_PX}: whitespace runs as
+ * one space, cut by grapheme with „…“ to the width a line takes in the box on screen
+ * ({@link NAME_WIDTH} at `zoom`, about a dozen characters at 0.394).
+ */
+export function oneLineName(name: string, zoom: number, measure: Measure): string {
+  const text = name.trim().split(/\s+/).join(' ');
+  const width = NAME_WIDTH * zoom;
+  return measure(text) <= width ? text : ellipsize(text, measure, width);
+}
+
+/**
+ * The font size in the drawing that shows as {@link LABEL_PX} on screen at `zoom`, rounded up
+ * to a thousandth, so it is never below 11 px.
+ */
+export function lineFontSize(zoom: number): number {
+  return Math.ceil((LABEL_PX / zoom) * 1000) / 1000;
 }
 
 /** The ratio of an average character's width to the font size, where nothing can measure. */

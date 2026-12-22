@@ -18,7 +18,7 @@ import { stripLayout, type FocusRule } from './layout';
  * What the canvas draws (M5 §4.4) as plain data, from S2's geometry: the overview's ELK result
  * or the focus view's fixed layout, plus the strip „Ohne Verbindung im Netz“. And the state of
  * each drawn element under the filters, the selection and the search (hidden, dimmed, a hit, a
- * label kept below zoom 0.45), so filters and the selection never lay out again. No DOM: the
+ * label kept below zoom 0.3), so filters and the selection never lay out again. No DOM: the
  * diagram (`diagram.ts`) draws it.
  */
 
@@ -29,7 +29,7 @@ export interface DrawnNode {
   readonly box: Box;
   /** The name in at most two lines (`labels.ts`). */
   readonly lines: readonly string[];
-  /** The full name, for the label kept below zoom 0.45. */
+  /** The full name, for the name on one line (zoom 0.3 to 0.45) and the label kept below 0.3. */
   readonly name: string;
   /** „2 offen“: the process's open ends (0 draws none). */
   readonly openEnds: number;
@@ -224,7 +224,7 @@ export interface DrawingState {
   readonly dimmed: ReadonlySet<string>;
   /** Processes the search found: an outline. */
   readonly hits: ReadonlySet<string>;
-  /** Processes whose label stays below zoom 0.45: the hits, the selection and its neighbours. */
+  /** Processes whose label stays below zoom 0.3: the hits, the selection and its neighbours. */
   readonly labelled: ReadonlySet<string>;
   /** The selected element's id, if it is drawn. */
   readonly selected: string | null;

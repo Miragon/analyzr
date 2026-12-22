@@ -14,8 +14,15 @@ import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll';
 import type ZoomScroll from 'diagram-js/lib/navigation/zoomscroll/ZoomScroll';
 
 import type { Drawing, DrawingState } from './drawing';
+import type { Measure } from './labels';
 import { applyOverlays } from './overlays';
-import { NetworkRendererModule, netOf, setLineStatus, type NetData } from './renderer';
+import {
+  NetworkRendererModule,
+  createNameZoom,
+  netOf,
+  setLineStatus,
+  type NetData,
+} from './renderer';
 
 /**
  * The map's diagram-js viewer (M5 §4.4): the renderer of `renderer.ts` and diagram-js' own
@@ -23,11 +30,11 @@ import { NetworkRendererModule, netOf, setLineStatus, type NetData } from './ren
  * and selection. diagram-js 15.30.1 has no touch pan and no pinch, and the map adds no touch
  * handling (§4.7): on a phone the drawing fits the screen and the zoom buttons are buttons.
  * Clicks are the map's own: a click on a process or an edge picks it, one on the empty canvas
- * picks nothing; the page decides, and the selection comes back as `state.selected`.
+ * picks nothing; the page decides, and the selection comes back as `state.selected`. The boxes'
+ * names follow the zoom (decision 47, `createNameZoom`): two lines from 0.45, one line of 11 px
+ * from 0.3, below it only the overlay labels of the hits, the selection and its neighbours.
  */
 
-/** The zoom below which only hits, the selection and its neighbours keep a label (§4.4). */
-export const LABEL_MIN_ZOOM = 0.45;
 /** „Einpassen“ and „Auswahl einpassen“ never zoom in past 1. */
 export const FIT_MAX_SCALE = 1;
 
@@ -35,8 +42,11 @@ export const FIT_MAX_SCALE = 1;
 export type Picked = { kind: 'node' | 'edge'; id: string } | null;
 
 export interface NetworkDiagram {
-  /** Replaces the drawing (no fit; see {@link fit}). */
-  draw(drawing: Drawing): void;
+  /**
+   * Replaces the drawing (no fit; see {@link fit}); `lineMeasure` measures a name on one line at
+   * 11 px, for the zoom from 0.3 to 0.45.
+   */
+  draw(drawing: Drawing, lineMeasure: Measure): void;
   /** Hidden, dimmed, hit and selected elements, the line statuses and the overlays. */
   apply(state: DrawingState): void;
   /** Fits `box` (in drawing coordinates) into `area` (in canvas px), never past scale 1. */
@@ -90,12 +100,10 @@ export function createNetworkDiagram(
   let drawn: Drawing | null = null;
   let destroyed = false;
 
-  const markFar = (scale: number) => {
-    if (scale < LABEL_MIN_ZOOM) container.dataset['far'] = 'true';
-    else delete container.dataset['far'];
-  };
+  // every change of the viewbox reports its scale
+  const names = createNameZoom(container, (id) => registry.getGraphics(id) ?? undefined);
   eventBus.on<{ viewbox: { scale: number } }>('canvas.viewbox.changed', ({ viewbox }) =>
-    markFar(viewbox.scale),
+    names.zoomed(viewbox.scale),
   );
   // The map's own clicks: before diagram-js' selection, which would toggle a selected element off.
   eventBus.on<{ element: Element }>('element.click', CLICK_PRIORITY, ({ element }) => {
@@ -109,7 +117,7 @@ export function createNetworkDiagram(
   const markers = ['analyzr-net-hidden', 'analyzr-net-dim', 'analyzr-net-hit'] as const;
 
   return {
-    draw(drawing) {
+    draw(drawing, lineMeasure) {
       clearOverlays?.();
       clearOverlays = null;
       diagram.clear();
@@ -145,6 +153,7 @@ export function createNetworkDiagram(
         canvas.addConnection(connection, root);
       }
       drawn = drawing;
+      names.drawn(drawing.nodes, lineMeasure);
     },
     apply(state) {
       if (drawn === null) return;

@@ -6,11 +6,12 @@ import { edgeLabelPoint, type Drawing, type DrawingState } from './drawing';
 /**
  * The map's text overlays (M5 §4.4), `textContent` only as the chain's overlays do: „2×“ on an
  * edge that carries several relations under the filters, „2 offen“ on a process with open ends
- * (never 0), and below zoom 0.45 the names of the search hits, the selection and its neighbours
- * at 11 px (the drawing's own labels hide there, `network-canvas.css`). They keep their size at
- * every zoom. A dimmed element has none: dimmed, 11 px text would fall below 4.5:1, and the
- * selection's own overlays are what the drawing is about then. „2 offen“ comes after the name
- * so it is drawn above it, and below 0.45 it sits fully above the box.
+ * (never 0), and below zoom 0.3 the names of the search hits, the selection and its neighbours
+ * at 11 px (the boxes show no name there, decision 47; `network-canvas.css` shows these labels
+ * only below 0.3). They keep their size at every zoom. A dimmed element has none: dimmed, 11 px
+ * text would fall below 4.5:1, and the selection's own overlays are what the drawing is about
+ * then. „2 offen“ comes after the name so it is drawn above it, and below 0.45 it sits fully
+ * above the box, clear of the name on one line and of the label.
  */
 
 /** The overlay type of the map, removed as a whole before every new state. */

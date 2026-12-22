@@ -19,7 +19,17 @@ import {
   overviewDrawing,
   type Drawing,
 } from '@/components/network/canvas/drawing';
-import { ELLIPSIS, wrapName, type Measure } from '@/components/network/canvas/labels';
+import {
+  ELLIPSIS,
+  LABEL_PX,
+  ONE_LINE_MIN_ZOOM,
+  TWO_LINES_MIN_ZOOM,
+  lineFontSize,
+  nameMode,
+  oneLineName,
+  wrapName,
+  type Measure,
+} from '@/components/network/canvas/labels';
 import {
   CANVAS_CHROME,
   chooseFocusLayout,
@@ -31,9 +41,18 @@ import {
   type ElkWorker,
 } from '@/components/network/canvas/layout';
 import { applyOverlays, countText, openEndsText } from '@/components/network/canvas/overlays';
-import { nameBaseline, setLineStatus } from '@/components/network/canvas/renderer';
+import {
+  createNameZoom,
+  drawNode,
+  lineBaseline,
+  nameBaseline,
+  setLineStatus,
+} from '@/components/network/canvas/renderer';
 import { LINE_DASH, LINE_END, edgeGlyphs, type Glyph } from '@/components/network/edge-style';
 import { drawnCount, drawnStatus, type NetworkFilters } from '@/lib/network';
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { networkEdge, networkMember, networkNode, processNetwork } from './support/fixtures';
 
@@ -177,6 +196,188 @@ describe('names (§4.4)', () => {
   it('centres one or two lines in the box', () => {
     expect(nameBaseline(NETWORK_NODE_HEIGHT, 1)).toBe(30);
     expect(nameBaseline(NETWORK_NODE_HEIGHT, 2)).toBe(22);
+  });
+});
+
+describe('names by the zoom (§4.4, decision 47)', () => {
+  /** Every grapheme 6 px wide at 11 px. */
+  const segmenter = new Intl.Segmenter('de', { granularity: 'grapheme' });
+  const mono11: Measure = (text) => [...segmenter.segment(text)].length * 6;
+  const graphemes = (text: string) => [...segmenter.segment(text)].length;
+  const family = '👩‍👩‍👧‍👦';
+  const NAMES = [
+    'Zahlungslauf Kreditoren',
+    'Order handling',
+    'Druck',
+    family.repeat(20),
+    '🇩🇪'.repeat(20),
+  ];
+  const drawn = NAMES.map((name, i) => ({
+    id: `node-${i}`,
+    ref: `p${i}#P`,
+    box: { x: i * 300, y: 0, width: NETWORK_NODE_WIDTH, height: NETWORK_NODE_HEIGHT },
+    lines: wrapName(name, mono),
+    name,
+    openEnds: 0,
+    strip: false,
+  }));
+  /** A box per node as the renderer draws it, and the names kept at a zoom over them. */
+  function boxes(nodes = drawn) {
+    const container = document.createElement('div');
+    const gfx = new Map<string, SVGElement>();
+    for (const node of nodes) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      drawNode(g, node.box as never, node);
+      gfx.set(node.id, g);
+    }
+    const names = createNameZoom(container, (id) => gfx.get(id));
+    /** What each box shows: its two lines, its one line with the font size on screen, or nothing. */
+    const shown = (zoom: number) =>
+      nodes.map((node) => {
+        const g = gfx.get(node.id)!;
+        const lines = g.querySelector('.analyzr-net-name')!;
+        const line = g.querySelector('.analyzr-net-line-name')!;
+        if (lines.getAttribute('display') !== 'none') {
+          expect(line.getAttribute('display')).toBe('none');
+          return { lines: [...lines.querySelectorAll('tspan')].map((t) => t.textContent) };
+        }
+        if (line.getAttribute('display') === 'none') return null;
+        return {
+          line: line.textContent,
+          px: Number(line.getAttribute('font-size')) * zoom,
+          y: Number(line.getAttribute('y')),
+        };
+      });
+    return { container, gfx, names, shown };
+  }
+
+  it('shows two lines from 0.45, one line of 11 px from 0.3 and no name below 0.3', () => {
+    expect(ONE_LINE_MIN_ZOOM).toBe(0.3);
+    expect(TWO_LINES_MIN_ZOOM).toBe(0.45);
+    expect([0.29, 0.3, 0.394, 0.449, 0.45].map(nameMode)).toEqual([
+      'far',
+      'line',
+      'line',
+      'line',
+      'lines',
+    ]);
+    const { container, names, shown } = boxes();
+    names.drawn(drawn, mono11);
+    for (const zoom of [0.29, 0.3, 0.394, 0.449, 0.45]) {
+      names.zoomed(zoom);
+      const mode = nameMode(zoom);
+      expect(container.dataset['names'], String(zoom)).toBe(mode);
+      const all = shown(zoom);
+      if (mode === 'far')
+        expect(
+          all.every((s) => s === null),
+          String(zoom),
+        ).toBe(true);
+      else if (mode === 'lines')
+        expect(all, String(zoom)).toEqual(drawn.map((n) => ({ lines: [...n.lines] })));
+      else
+        for (const [i, s] of all.entries()) {
+          // every box on one line, cut to the box's width on screen, at 11 px or more on screen
+          expect(s && 'line' in s, `${zoom} ${NAMES[i]}`).toBe(true);
+          const one = s as { line: string; px: number; y: number };
+          expect(one.line).toBe(oneLineName(NAMES[i]!, zoom, mono11));
+          expect(mono11(one.line)).toBeLessThanOrEqual((NETWORK_NODE_WIDTH - 24) * zoom);
+          expect(one.px).toBeGreaterThanOrEqual(LABEL_PX);
+          expect(one.px).toBeLessThan(LABEL_PX + 0.01);
+          // inside the 52 px box: the baseline below the middle, the descent above the bottom
+          expect(one.y).toBe(lineBaseline(NETWORK_NODE_HEIGHT, lineFontSize(zoom)));
+          expect(one.y + 0.25 * lineFontSize(zoom)).toBeLessThan(NETWORK_NODE_HEIGHT);
+        }
+    }
+    // below 0.3 the hits, the selection and its neighbours keep the overlay label; it and the
+    // text rows show by the stylesheet's `data-names`, the badge clear above the box
+    const css = readFileSync(
+      join(import.meta.dirname, '../src/components/network/canvas/network-canvas.css'),
+      'utf8',
+    );
+    expect(css).toMatch(
+      /\.analyzr-net\[data-names='far'\] \.analyzr-net-far-label \{\s*display: inline-block;/,
+    );
+    expect(css).not.toMatch(/data-far/);
+    expect(css).toMatch(
+      /\[data-names='line'\] \.analyzr-net-badge,\s*\.analyzr-net\[data-names='far'\] \.analyzr-net-badge \{\s*transform: translate\(-100%, -100%\);/,
+    );
+  });
+
+  it('cuts a name on one line by grapheme with „…“ to the box at the zoom', () => {
+    // 196 px of the box's 220 take the line: about a dozen characters at 0.394
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.394, mono11)).toBe(`Zahlungslau${ELLIPSIS}`);
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.3, mono11)).toBe(`Zahlungs${ELLIPSIS}`);
+    expect(oneLineName('Order handling', 0.394, mono11)).toBe(`Order handl${ELLIPSIS}`);
+    expect(oneLineName('  Order   handling ', 0.449, mono11)).toBe('Order handling');
+    expect(oneLineName('Druck', 0.3, mono11)).toBe('Druck');
+    // a space before the cut is dropped
+    expect(oneLineName('Lieferer anlegen', 0.3, mono11)).toBe(`Lieferer${ELLIPSIS}`);
+    for (const zoom of [0.3, 0.394, 0.449]) {
+      const families = oneLineName(family.repeat(20), zoom, mono11);
+      expect(families.endsWith(ELLIPSIS)).toBe(true);
+      expect(
+        families
+          .slice(0, -1)
+          .split(family)
+          .every((rest) => rest === ''),
+      ).toBe(true);
+      expect(graphemes(families)).toBe(Math.floor((196 * zoom) / 6));
+      const flags = oneLineName('🇩🇪'.repeat(20), zoom, mono11);
+      // a flag is two regional indicators, four UTF-16 units: none is left alone
+      expect(flags.slice(0, -1).length % 4).toBe(0);
+    }
+    for (const zoom of [0.3, 0.394, 0.449]) {
+      expect(lineFontSize(zoom) * zoom).toBeGreaterThanOrEqual(LABEL_PX);
+    }
+  });
+
+  it('follows the zoom: texts change when it crosses 0.3 or 0.45 or moves within, not on a pan', () => {
+    const { container, names, shown } = boxes();
+    const measure = vi.fn(mono11);
+    // a box drawn before any zoom shows its two lines (diagram-js starts at 1)
+    expect(container.dataset['names']).toBe('lines');
+    names.drawn(drawn, measure);
+    expect(shown(1)[0]).toEqual({ lines: [...drawn[0]!.lines] });
+    expect(measure).not.toHaveBeenCalled();
+    names.zoomed(0.5);
+    expect(shown(0.5)[1]).toEqual({ lines: ['Order handling'] });
+    // crossing 0.45: one line
+    names.zoomed(0.44);
+    expect(container.dataset['names']).toBe('line');
+    expect(shown(0.44)[1]).toMatchObject({ line: 'Order handling' });
+    // within: the cut follows the box's width, and the font stays 11 px on screen
+    names.zoomed(0.35);
+    const at35 = shown(0.35);
+    expect(at35[1]).toMatchObject({ line: `Order hand${ELLIPSIS}` });
+    expect((at35[1] as { px: number }).px).toBeGreaterThanOrEqual(LABEL_PX);
+    // a pan (the same zoom): nothing measured or written again
+    measure.mockClear();
+    names.zoomed(0.35);
+    expect(measure).not.toHaveBeenCalled();
+    // crossing 0.3: no name; a pan there changes nothing either
+    names.zoomed(0.29);
+    expect(container.dataset['names']).toBe('far');
+    expect(shown(0.29).every((s) => s === null)).toBe(true);
+    measure.mockClear();
+    names.zoomed(0.2);
+    expect(measure).not.toHaveBeenCalled();
+    // back to 0.3 and to 0.45
+    names.zoomed(0.3);
+    expect(shown(0.3)[0]).toMatchObject({ line: `Zahlungs${ELLIPSIS}` });
+    names.zoomed(0.45);
+    expect(shown(0.45)).toEqual(drawn.map((n) => ({ lines: [...n.lines] })));
+    // a new drawing shows its names at the zoom of the moment
+    const next = boxes([drawn[1]!]);
+    next.names.zoomed(0.394);
+    next.names.drawn([drawn[1]!], mono11);
+    expect(next.shown(0.394)).toEqual([
+      {
+        line: `Order handl${ELLIPSIS}`,
+        px: lineFontSize(0.394) * 0.394,
+        y: lineBaseline(NETWORK_NODE_HEIGHT, lineFontSize(0.394)),
+      },
+    ]);
   });
 });
 

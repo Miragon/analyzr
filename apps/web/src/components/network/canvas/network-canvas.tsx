@@ -24,7 +24,14 @@ import {
   type DrawingState,
 } from './drawing';
 import { networkLayouter } from './elk';
-import { NAME_FONT_CSS, textMeasure, wrapName, type Measure } from './labels';
+import {
+  LABEL_PX,
+  LINE_FONT_CSS,
+  NAME_FONT_CSS,
+  textMeasure,
+  wrapName,
+  type Measure,
+} from './labels';
 import { chooseFocusLayout, fitArea, freeViewport } from './layout';
 
 /**
@@ -41,7 +48,8 @@ import { chooseFocusLayout, fitArea, freeViewport } from './layout';
  *   (`chooseFocusLayout`).
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
- * Filters, the selection and the search only restyle (`drawingState`), never lay out again.
+ * Filters, the selection and the search only restyle (`drawingState`), never lay out again;
+ * the zoom changes only how the boxes show their names (`diagram.ts`, decision 47).
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -57,13 +65,13 @@ function sizeOf(el: HTMLElement): Viewport {
   return { width: el.clientWidth, height: el.clientHeight };
 }
 
-/** Waits (briefly) for the name's font, so the names wrap as they will render. */
+/** Waits (briefly) for the name's font, so the names wrap and cut as they will render. */
 async function fontsReady(): Promise<void> {
   const fonts = typeof document === 'undefined' ? undefined : document.fonts;
   if (typeof fonts?.load !== 'function') return;
   try {
     await Promise.race([
-      fonts.load(NAME_FONT_CSS),
+      Promise.all([fonts.load(NAME_FONT_CSS), fonts.load(LINE_FONT_CSS)]),
       new Promise((resolve) => setTimeout(resolve, 1000)),
     ]);
   } catch {
@@ -95,6 +103,8 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     /** The view that has reported (`onLaidOut` or `onLayoutFailed`). */
     const reported = useRef<string | null>(null);
     const measure = useRef<Measure | null>(null);
+    /** A name on one line at 11 px, for the zoom from 0.3 to 0.45 (decision 47). */
+    const lineMeasure = useRef<Measure | null>(null);
     /** Moves when a resize changes the focus view's layout (columns against the column). */
     const [relayout, setRelayout] = useState(0);
     const identity = identityOf(props);
@@ -131,6 +141,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         const d = diagram.current;
         if (cancelled || !el || !d) return;
         measure.current ??= textMeasure();
+        lineMeasure.current ??= textMeasure(LINE_FONT_CSS, LABEL_PX);
         const m = measure.current;
         const wrap = (name: string) => wrapName(name, m);
         const free = freeViewport(sizeOf(el), viewport);
@@ -161,7 +172,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
           if (chosen === null) throw new Error('Den Prozess gibt es im Umfeld nicht.');
           drawing = focusDrawing(view.network, chosen.layout, chosen.rule, wrap);
         }
-        d.draw(drawing);
+        d.draw(drawing, lineMeasure.current);
         const next = { drawing, network: view.network, identity, viewport, geometry: laidOut };
         drawnRef.current = next;
         setDrawn(next);

@@ -11,14 +11,23 @@ import {
   type Glyph,
 } from '../edge-style';
 import type { DrawnEdge, DrawnNode, DrawnText } from './drawing';
-import { NAME_FONT, NAME_LINE_HEIGHT } from './labels';
+import {
+  NAME_FONT,
+  NAME_LINE_HEIGHT,
+  lineFontSize,
+  nameMode,
+  oneLineName,
+  type Measure,
+  type NameMode,
+} from './labels';
 
 /**
  * The process network's renderer for diagram-js (M5 §4.4): a process as a 220 × 52 box with its
- * name in at most two lines, a text row (a focus group's header, „und n weitere“, the strip's
- * header) and an edge as a line whose end tells the type and whose dashes tell the status
- * (`edge-style.ts`). It sets classes and data attributes only; `network-canvas.css` paints them
- * with the theme's tokens, so no colour is decided here. Text is set with `textContent`.
+ * name in at most two lines and, for the zoom from 0.3 to 0.45, on one line of 11 px on screen
+ * (decision 47, {@link createNameZoom}), a text row (a focus group's header, „und n weitere“, the
+ * strip's header) and an edge as a line whose end tells the type and whose dashes tell the
+ * status (`edge-style.ts`). It sets classes and data attributes only; `network-canvas.css` paints
+ * them with the theme's tokens, so no colour is decided here. Text is set with `textContent`.
  */
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -71,7 +80,13 @@ export function nameBaseline(height: number, lines: number): number {
   return (height - NAME_LINE_HEIGHT * lines) / 2 + 12;
 }
 
-function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGElement {
+/** The baseline of the name on one line, `size` px tall, centred as the two lines' one line is. */
+export function lineBaseline(height: number, size: number): number {
+  return height / 2 + (size * 4) / NAME_FONT.size;
+}
+
+/** A process box with its ring, its name in two lines and the (empty) text of its one line. */
+export function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGElement {
   const { width, height } = shape;
   svg(
     'rect',
@@ -106,8 +121,100 @@ function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGElement {
     const span = svg('tspan', { x: width / 2, y: first + i * NAME_LINE_HEIGHT }, text);
     span.textContent = line;
   });
+  // filled for the zoom from 0.3 to 0.45 by `showName`
+  svg(
+    'text',
+    {
+      class: 'analyzr-net-line-name',
+      'font-family': NAME_FONT.family,
+      'font-weight': NAME_FONT.weight,
+      'text-anchor': 'middle',
+      x: width / 2,
+      display: 'none',
+    },
+    gfx,
+  );
   box.setAttribute('data-strip', node.strip ? 'true' : 'false');
   return box;
+}
+
+/**
+ * Shows a drawn box's name at `zoom` (decision 47): from 0.45 its two lines, from 0.3 its one
+ * line cut to the box at 11 px on screen (`measure` at 11 px), below 0.3 neither (an overlay
+ * labels the hits, the selection and its neighbours there). `gfx` holds what {@link drawNode}
+ * drew; the text that does not show gets `display="none"`.
+ */
+export function showName(
+  gfx: SVGElement,
+  node: DrawnNode,
+  zoom: number,
+  measure: Measure,
+  mode: NameMode = nameMode(zoom),
+): void {
+  const lines = gfx.querySelector('.analyzr-net-name');
+  const line = gfx.querySelector('.analyzr-net-line-name');
+  if (mode === 'lines') lines?.removeAttribute('display');
+  else lines?.setAttribute('display', 'none');
+  if (!line) return;
+  if (mode !== 'line') {
+    line.setAttribute('display', 'none');
+    return;
+  }
+  const size = lineFontSize(zoom);
+  line.setAttribute('font-size', String(size));
+  line.setAttribute('y', String(lineBaseline(node.box.height, size)));
+  line.textContent = oneLineName(node.name, zoom, measure);
+  line.removeAttribute('display');
+}
+
+/** The names of a drawing at a zoom, kept up to date (see {@link createNameZoom}). */
+export interface NameZoom {
+  /** A new drawing: its boxes show their names at the last zoom. */
+  drawn(nodes: readonly DrawnNode[], measure: Measure): void;
+  /** The zoom changed (or the view only moved): the names follow when what they show changes. */
+  zoomed(zoom: number): void;
+}
+
+/**
+ * Keeps the boxes' names at the drawing's zoom (decision 47): `container` carries
+ * `data-names="lines|line|far"` for the stylesheet (captions, the badge's place, the far labels),
+ * and every box shows its name by {@link showName}. The texts change only when the zoom crosses
+ * 0.3 or 0.45, and within 0.3 to 0.45 when the zoom itself changes (the cut follows the box's
+ * width on screen); a pan changes nothing. `gfxOf` finds a drawn box's graphics by its id.
+ */
+export function createNameZoom(
+  container: HTMLElement,
+  gfxOf: (id: string) => SVGElement | undefined,
+): NameZoom {
+  // diagram-js starts at scale 1
+  let zoom = 1;
+  let shown: { mode: NameMode; zoom: number } | null = null;
+  let nodes: readonly DrawnNode[] = [];
+  let measure: Measure | null = null;
+  const update = (force: boolean) => {
+    const mode = nameMode(zoom);
+    container.dataset['names'] = mode;
+    const same = shown !== null && shown.mode === mode && (mode !== 'line' || shown.zoom === zoom);
+    if (same && !force) return;
+    shown = { mode, zoom };
+    if (measure === null) return;
+    for (const node of nodes) {
+      const gfx = gfxOf(node.id);
+      if (gfx) showName(gfx, node, zoom, measure, mode);
+    }
+  };
+  container.dataset['names'] = nameMode(zoom);
+  return {
+    drawn(next, m) {
+      nodes = next;
+      measure = m;
+      update(true);
+    },
+    zoomed(next) {
+      zoom = next;
+      update(false);
+    },
+  };
 }
 
 function drawText(gfx: SVGElement, shape: Shape, row: DrawnText): SVGElement {

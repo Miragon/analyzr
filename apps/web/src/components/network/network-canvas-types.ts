@@ -67,7 +67,7 @@ export interface NetworkCanvasProps {
   selection: NetworkSelection;
   /**
    * The search hits (M5 §1.3, §4.5): refs of the processes, outlined and labelled below zoom
-   * 0.45, and keys of the edges found by a message or signal name, drawn blue.
+   * 0.3, and keys of the edges found by a message or signal name, drawn blue.
    */
   hits: ReadonlySet<string>;
   /**
