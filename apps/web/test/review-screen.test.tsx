@@ -351,6 +351,51 @@ describe('the review screen from a result view of „Relationen“ (UX9)', () =>
     relation({ id: `rel_01P${i + 1}`, from: 'a/one#S', to }),
   );
 
+  it('opened from the map, a decision stays on the relation with the way back (M5 §4.2)', async () => {
+    let relations = proposals;
+    const landscape = (): Landscape => ({
+      projectId: 'prj_01DEMO',
+      seq: 2,
+      models: [],
+      relations,
+      findings: [],
+    });
+    const map = encodeURIComponent(JSON.stringify({ view: 'list' }));
+    const ref = encodeURIComponent('a/one#P_One');
+    const { router, user } = setup(
+      `/projects/demo/review/rel_01P1?from=network&process=${ref}&map=${map}`,
+      {
+        role: 'owner',
+        relations,
+        routes: {
+          'POST /api/v1/projects/demo/relations/rel_01P1/decision': () => {
+            relations = relations.map((r) =>
+              r.id === 'rel_01P1' ? { ...r, status: 'accepted' as const, version: 2 } : r,
+            );
+            return json({ relation: relations[0], corrected: null });
+          },
+          'GET /api/v1/projects/demo/landscape': () => json(landscape()),
+          'GET /api/v1/projects/demo/relations/rel_01P1': () => json(relations[0]),
+          'GET /api/v1/projects/demo/relations/rel_01P1/assertions': () =>
+            json({ items: [], nextCursor: null }),
+          'GET /api/v1/projects/demo/models': () => json({ items: models, nextCursor: null }),
+        },
+      },
+    );
+    const panel = await screen.findByTestId('decision-panel');
+    await user.click(within(panel).getByRole('button', { name: /Annehmen/ }));
+    await waitFor(() => expect(relations[0]!.status).toBe('accepted'));
+    // not on to the next proposal, not back to the map: the relation, and the way back to the map
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(router.state.location.pathname).toBe('/projects/demo/review/rel_01P1');
+    expect(router.state.location.search).toEqual({
+      from: 'network',
+      process: 'a/one#P_One',
+      map: { view: 'list' },
+    });
+    expect(screen.getByTestId('review-back').textContent).toBe('Prozessnetz');
+  });
+
   it('goes on from the place of a relation a decision moved out of the view', async () => {
     let relations = proposals;
     const landscape = (): Landscape => ({
