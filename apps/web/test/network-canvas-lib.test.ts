@@ -24,6 +24,7 @@ import {
   LABEL_PX,
   ONE_LINE_MIN_ZOOM,
   TWO_LINES_MIN_ZOOM,
+  ZOOM_ROUNDING,
   lineFontSize,
   nameMode,
   oneLineName,
@@ -280,8 +281,10 @@ describe('names by the zoom (§4.4, decision 47)', () => {
           const one = s as { line: string; px: number; y: number };
           expect(one.line).toBe(oneLineName(NAMES[i]!, zoom, mono11));
           expect(mono11(one.line)).toBeLessThanOrEqual((NETWORK_NODE_WIDTH - 24) * zoom);
+          // 11 px at the least exact zoom diagram-js' rounded scale stands for, at most 0.2 % more
+          expect(lineFontSize(zoom) * (zoom - ZOOM_ROUNDING)).toBeGreaterThanOrEqual(LABEL_PX);
           expect(one.px).toBeGreaterThanOrEqual(LABEL_PX);
-          expect(one.px).toBeLessThan(LABEL_PX + 0.01);
+          expect(one.px).toBeLessThan(LABEL_PX * 1.002 + 0.001);
           // inside the 52 px box: the baseline below the middle, the descent above the bottom
           expect(one.y).toBe(lineBaseline(NETWORK_NODE_HEIGHT, lineFontSize(zoom)));
           expect(one.y + 0.25 * lineFontSize(zoom)).toBeLessThan(NETWORK_NODE_HEIGHT);
@@ -327,7 +330,10 @@ describe('names by the zoom (§4.4, decision 47)', () => {
     }
     for (const zoom of [0.3, 0.394, 0.449]) {
       expect(lineFontSize(zoom) * zoom).toBeGreaterThanOrEqual(LABEL_PX);
+      // diagram-js reports 0.394 for the exact fit of 892 / 2264 = 0.393993 (event 253)
+      expect(lineFontSize(zoom) * (zoom - ZOOM_ROUNDING)).toBeGreaterThanOrEqual(LABEL_PX);
     }
+    expect(lineFontSize(0.394) * (892 / 2264)).toBeGreaterThanOrEqual(LABEL_PX);
   });
 
   it('follows the zoom: texts change when it crosses 0.3 or 0.45 or moves within, not on a pan', () => {

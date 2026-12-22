@@ -201,7 +201,7 @@ async function expectOneLineNames(page: Page, names: readonly string[]) {
     expect(b.inside, `„${line}“ inside its box`).toBe(true);
   }
   const smallest = Math.min(...texts.map((t) => t.px));
-  expect(smallest, 'no text below 11 px on screen').toBeGreaterThanOrEqual(10.995);
+  expect(smallest, 'no text below 11 px on screen').toBeGreaterThanOrEqual(11 - 1e-6);
   return { cut: boxes.filter((b) => b.line!.endsWith('…')).length, smallest, texts: texts.length };
 }
 
@@ -351,7 +351,7 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   const hits = await page.getByTestId('network-hits').getByRole('button').count();
   await expect(page.locator('.analyzr-net-far-label:visible')).toHaveCount(hits);
   const labelled = await namesOnScreen(page);
-  expect(Math.min(...labelled.texts.map((t) => t.px))).toBeGreaterThanOrEqual(10.995);
+  expect(Math.min(...labelled.texts.map((t) => t.px))).toBeGreaterThanOrEqual(11 - 1e-6);
 });
 
 test('the overview at 1280 × 800: drawn below 0.45, every box’s name on one line (decision 47)', async ({

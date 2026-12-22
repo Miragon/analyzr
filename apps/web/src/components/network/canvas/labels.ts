@@ -151,11 +151,18 @@ export function oneLineName(name: string, zoom: number, measure: Measure): strin
 }
 
 /**
- * The font size in the drawing that shows as {@link LABEL_PX} on screen at `zoom`, rounded up
- * to a thousandth, so it is never below 11 px.
+ * How far diagram-js' reported zoom may be off: `canvas.viewbox.changed` carries the scale
+ * rounded to a thousandth (`Canvas#viewbox`), while the drawing is shown at the exact one.
+ */
+export const ZOOM_ROUNDING = 0.0005;
+
+/**
+ * The font size in the drawing that shows as {@link LABEL_PX} on screen at the reported `zoom`:
+ * taken at the least exact zoom it can stand for ({@link ZOOM_ROUNDING}) and rounded up to a
+ * thousandth, so it is never below 11 px (at most 0.2 % above it).
  */
 export function lineFontSize(zoom: number): number {
-  return Math.ceil((LABEL_PX / zoom) * 1000) / 1000;
+  return Math.ceil((LABEL_PX / (zoom - ZOOM_ROUNDING)) * 1000) / 1000;
 }
 
 /** The ratio of an average character's width to the font size, where nothing can measure. */
