@@ -70,7 +70,7 @@ import { userPath } from './user-path';
  * `signavio-beispiel`'s „Als Nächstes“, within UX1's budget; M5 S4's process
  * network map on `nordwind-handel` (the overview, a process, an edge, „Liste“
  * with a full page of 40 rows and, on a phone, a focus view) within 60
- * controls each (`NETWORK_BUDGET`), without ids.
+ * controls each (`MAP_LOAD_BUDGET`), without ids.
  */
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -1004,7 +1004,7 @@ test('UX9: the projects list shows „Offen für dich“ as the sum of the proje
  * within the 60 controls of UX9's result view, with „Liste“ at a full page of `RELATION_PAGE`
  * (40) rows of one control each. The drawing counts no control: its boxes and lines are SVG.
  */
-const NETWORK_BUDGET = {
+const MAP_LOAD_BUDGET = {
   controls: 60,
   perRow: 1,
   /** `RELATION_PAGE`. */
@@ -1015,7 +1015,7 @@ const NETWORK_BUDGET = {
 async function mapScreen(page: Page, screen: string, first: string | null): Promise<Measure> {
   await steady(page);
   const m = await measure(page, NORDWIND, screen, first);
-  expect(m.controls, `${screen}: controls`).toBeLessThanOrEqual(NETWORK_BUDGET.controls);
+  expect(m.controls, `${screen}: controls`).toBeLessThanOrEqual(MAP_LOAD_BUDGET.controls);
   expect(m.scrollWidth, `${screen}: no sideways scroll`).toBeLessThanOrEqual(m.width);
   expect(await visibleText(page), `${screen}: no ids`).not.toMatch(ID_PATTERN);
   expect(await page.locator('[title*="#"], [aria-label*="#"]').count(), `${screen}: refs`).toBe(0);
@@ -1025,13 +1025,13 @@ async function mapScreen(page: Page, screen: string, first: string | null): Prom
 /** „Liste“ shows a full page: 40 rows, one control each, „Weitere … anzeigen“ below. */
 async function fullListPage(page: Page): Promise<void> {
   const rows = page.locator('[data-testid=network-row]');
-  await expect(rows).toHaveCount(NETWORK_BUDGET.rows);
+  await expect(rows).toHaveCount(MAP_LOAD_BUDGET.rows);
   await expect(page.getByTestId('network-list-more')).toBeVisible();
   const perRow = await rows.evaluateAll(
     (all, selector) => Math.max(...all.map((r) => r.querySelectorAll(selector).length)),
     CONTROLS,
   );
-  expect(perRow, 'controls per row').toBe(NETWORK_BUDGET.perRow);
+  expect(perRow, 'controls per row').toBe(MAP_LOAD_BUDGET.perRow);
 }
 
 test('M5 S4 desktop: the map, a process, an edge and „Liste“ with a full page, within 60 controls, no ids', async ({

@@ -47,7 +47,7 @@ import { build, type Plugin, type UserConfig } from 'vite';
  *    count; only what the canvas module itself pulls in does (zod, the
  *    renderer and schema-model take about 35 KB). Raising the budget is an
  *    owner decision.
- * 5. The process network (M5 §4.4, §5, S4): the map's page, panel, canvas and libs, elkjs and
+ * 5. The process network (M5 §5, S4): the map's page, panel, canvas and libs, elkjs and
  *    `network-layout.ts` are outside the entry's static closure; the code only the map loads
  *    (the chunks reachable from the page's and the canvas' dynamic imports and from no other
  *    entry, diagram-js' closure in its shared chunk) stays within 30 KB gzip and holds no zod;
@@ -72,9 +72,9 @@ const EVAL_TOOLS_PINS = (
   }
 ).dependencies;
 const BUDGET = 40 * 1024;
-/** The map-only code (M5 §4.4, S4); raising it is an owner decision, like the chain's. */
+/** The map-only code (M5 §5, S4); raising it is an owner decision, like the chain's. */
 const NETWORK_BUDGET = 30 * 1024;
-/** The ELK worker (`elk-worker.min.js`, 478,327 B gzip at elkjs 0.12.2, M5 §4.4). */
+/** The ELK worker (`elk-worker.min.js`, 478,327 B gzip at elkjs 0.12.2, M5 §5). */
 const ELK_WORKER_CEILING = 480 * 1024;
 /**
  * The entry chunk with its static imports, gzip (Node's default level): 192.9 KB
