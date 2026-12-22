@@ -18,8 +18,9 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * questions and the links; the ways to the review screen and the model view and back to the map
  * as it was (`from=network&process=&map=`); „Liste“ with its paging and the filters in the URL;
  * the focus view; the boxes' names by the zoom (decision 47): at the overview's fit every box's
- * name on one line, cut to the box, no text below 11 px on screen, two lines from 0.45, below 0.3
- * only the hits' labels, and at 1280 × 800 the overview with names as well;
+ * name on one line, cut to the box, no „2 offen“ or „2×“ over a name, no text below 11 px on
+ * screen, two lines from 0.45, below 0.3 only the hits' labels, and at 1280 × 800 the overview
+ * with names as well;
  * bpmn-js' colours on the review screen and in the model view unchanged after a visit to the
  * map (`probeBpmnColours`, M5 §5). At 390 × 844: „Liste“ first with the search on top, a
  * process's focus view in the stacked column without ELK, and „Ganzes Netz“ keeping that focus
@@ -136,7 +137,8 @@ const zoom = (page: Page) =>
 /**
  * What the boxes show of their names (decision 47), and every text the drawing shows (SVG and
  * the HTML overlays) with its size on screen: an SVG text's font size times its screen matrix,
- * an overlay's times its rendered height over its layout height.
+ * an overlay's times its rendered height over its layout height; where the shown names on one
+ * line and the shown overlays („2 offen“, „2×“) are on screen.
  */
 const namesOnScreen = (page: Page) =>
   page.evaluate(() => {
@@ -149,6 +151,7 @@ const namesOnScreen = (page: Page) =>
         (el.textContent ?? '').trim() !== ''
       );
     };
+    const rect = (r: DOMRect) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     const boxes = [
       ...document.querySelectorAll('.analyzr-net .djs-element[data-element-id^="node-"]'),
     ].map((g) => {
@@ -160,8 +163,16 @@ const namesOnScreen = (page: Page) =>
         lines: shows(lines) ? [...lines.querySelectorAll('tspan')].map((t) => t.textContent) : null,
         line: shows(line) ? line.textContent : null,
         inside: r.left >= box.left && r.right <= box.right,
+        rect: rect(r),
       };
     });
+    const overlays = [
+      ...document.querySelectorAll(
+        '.analyzr-net .analyzr-net-badge, .analyzr-net .analyzr-net-count',
+      ),
+    ]
+      .filter(shows)
+      .map((el) => ({ text: el.textContent, rect: rect(el.getBoundingClientRect()) }));
     const texts = [
       ...document.querySelectorAll('.analyzr-net text, .analyzr-net .djs-overlay span'),
     ]
@@ -169,22 +180,47 @@ const namesOnScreen = (page: Page) =>
       .map((el) => {
         const px = parseFloat(getComputedStyle(el).fontSize);
         if (el instanceof SVGGraphicsElement)
-          return { text: el.textContent, px: px * (el.getScreenCTM()?.a ?? 1) };
+          return { text: el.textContent, svg: true, px: px * (el.getScreenCTM()?.a ?? 1) };
         const html = el as HTMLElement;
         return {
           text: html.textContent,
+          svg: false,
           px: (px * html.getBoundingClientRect().height) / html.offsetHeight,
         };
       });
-    return { boxes, texts };
+    return { boxes, texts, overlays };
   });
 
 /**
+ * No text of the drawing below 11 px on screen: the SVG texts (the names on one line, decision
+ * 47) by their screen matrix, at least 11 px; the HTML overlays, which diagram-js scales by the
+ * zoom and back (`scale: false`), 11 px within what the browser's rectangles (single precision)
+ * can measure, a thousandth of a pixel. Returns the smallest.
+ */
+function expectNoSmallText(seen: Awaited<ReturnType<typeof namesOnScreen>>): number {
+  const smallest = (svg: boolean) =>
+    Math.min(...seen.texts.filter((t) => t.svg === svg).map((t) => t.px));
+  expect(smallest(true), 'no SVG text below 11 px on screen').toBeGreaterThanOrEqual(11 - 1e-6);
+  expect(smallest(false), 'no overlay below 11 px on screen').toBeGreaterThanOrEqual(11 - 1e-3);
+  return Math.min(...seen.texts.map((t) => t.px));
+}
+
+type ScreenRect = { left: number; top: number; right: number; bottom: number };
+/** How far two rectangles on screen overlap, each way (px); 0 for either when they do not. */
+const overlap = (a: ScreenRect, b: ScreenRect) => {
+  const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return x > 0 && y > 0 ? { x, y } : { x: 0, y: 0 };
+};
+
+/**
  * Every drawn box shows its name on one line (decision 47): the whole name, or its start cut
- * with „…“ inside the box; no text of the drawing below 11 px on screen. Returns the counts.
+ * with „…“ inside the box, and no „2 offen“ or „2×“ over it; no text of the drawing below 11 px
+ * on screen. Returns the counts, and where two overlays touch, by how much.
  */
 async function expectOneLineNames(page: Page, names: readonly string[]) {
-  const { boxes, texts } = await namesOnScreen(page);
+  const seen = await namesOnScreen(page);
+  const { boxes, texts, overlays } = seen;
   expect(boxes).toHaveLength(names.length);
   const one = (n: string) => n.trim().split(/\s+/).join(' ');
   for (const b of boxes) {
@@ -200,9 +236,30 @@ async function expectOneLineNames(page: Page, names: readonly string[]) {
     } else expect(names.map(one), `„${line}“ is a name`).toContain(line);
     expect(b.inside, `„${line}“ inside its box`).toBe(true);
   }
-  const smallest = Math.min(...texts.map((t) => t.px));
-  expect(smallest, 'no text below 11 px on screen').toBeGreaterThanOrEqual(11 - 1e-6);
-  return { cut: boxes.filter((b) => b.line!.endsWith('…')).length, smallest, texts: texts.length };
+  const smallest = expectNoSmallText(seen);
+  // „2 offen“ and „2×“ beside the names, never over one (half a pixel for the rounding)
+  const covered = overlays.flatMap((o) =>
+    boxes
+      .filter((b) => {
+        const o2 = overlap(o.rect, b.rect);
+        return o2.x > 0.5 && o2.y > 0.5;
+      })
+      .map((b) => `„${o.text}“ over „${b.line}“`),
+  );
+  expect(covered, 'no overlay over a name').toEqual([]);
+  const touching = overlays.flatMap((a, i) =>
+    overlays.slice(i + 1).flatMap((b) => {
+      const o2 = overlap(a.rect, b.rect);
+      return o2.x > 0 && o2.y > 0 ? [`„${a.text}“ and „${b.text}“ by ${o2.x.toFixed(1)} px`] : [];
+    }),
+  );
+  return {
+    cut: boxes.filter((b) => b.line!.endsWith('…')).length,
+    smallest,
+    texts: texts.length,
+    overlays: overlays.length,
+    touching,
+  };
 }
 
 /** In-app navigation (no reload, so the session's stylesheets stay). */
@@ -305,7 +362,8 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   console.log(
     `names at the fit ${fit.toFixed(3)} (1440 × 900): ${names.length} boxes on one line, ` +
       `${atFit.cut} cut with „…“; ${atFit.texts} texts shown, the smallest ` +
-      `${atFit.smallest.toFixed(3)} px on screen`,
+      `${atFit.smallest.toFixed(3)} px on screen; ${atFit.overlays} overlays over no name, ` +
+      `touching: ${atFit.touching.join(', ') || 'none'}`,
   );
   await expect(page.getByTestId('network-counts')).toHaveText(
     `${net.size.processes} Prozesse, ${net.size.edges} Verbindungen`,
@@ -350,8 +408,7 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   await page.getByTestId('network-search').fill('zahl');
   const hits = await page.getByTestId('network-hits').getByRole('button').count();
   await expect(page.locator('.analyzr-net-far-label:visible')).toHaveCount(hits);
-  const labelled = await namesOnScreen(page);
-  expect(Math.min(...labelled.texts.map((t) => t.px))).toBeGreaterThanOrEqual(11 - 1e-6);
+  expectNoSmallText(await namesOnScreen(page));
 });
 
 test('the overview at 1280 × 800: drawn below 0.45, every box’s name on one line (decision 47)', async ({
@@ -374,7 +431,8 @@ test('the overview at 1280 × 800: drawn below 0.45, every box’s name on one l
   );
   console.log(
     `names at the fit ${fit.toFixed(3)} (1280 × 800): ${connected.length} boxes on one line, ` +
-      `${atFit.cut} cut with „…“; the smallest text ${atFit.smallest.toFixed(3)} px on screen`,
+      `${atFit.cut} cut with „…“; the smallest text ${atFit.smallest.toFixed(3)} px on screen; ` +
+      `${atFit.overlays} overlays over no name, touching: ${atFit.touching.join(', ') || 'none'}`,
   );
   await shot(page, '07-overview-1280');
 });
