@@ -2,6 +2,7 @@ import type { NetworkEdge, NetworkNode } from '@analyzr/client';
 import {
   NETWORK_LAYOUT_BUDGET_MS,
   aboveOverviewCap,
+  overviewFits,
   overviewGraph,
 } from '@analyzr/contracts/network-layout';
 import { useQuery } from '@tanstack/react-query';
@@ -21,6 +22,8 @@ import {
 
 import { CanvasPanel } from '@/components/canvas-panel';
 import { ErrorText } from '@/components/error-text';
+// the canvas less the page's chrome, as the canvas decides `fits` (pure: no diagram-js, no elkjs)
+import { freeViewport } from '@/components/network/canvas/layout';
 import type {
   NetworkCanvasHandle,
   NetworkCanvasView,
@@ -97,7 +100,7 @@ const REFIT_DELAY_MS = 200;
 /**
  * Calls `grown` once `el` has grown (wider or taller) beyond its size at the first observation
  * and kept that size for {@link REFIT_DELAY_MS}. A window that is widened while the overview is
- * too wide for it lets the page try the overview again; shrinking cannot make it fit.
+ * too wide for it lets the page check the overview again; shrinking cannot make it fit.
  */
 function useGrowth(el: HTMLElement | null, active: boolean, grown: () => void): void {
   useEffect(() => {
@@ -346,10 +349,14 @@ export function NetworkPage() {
     return () => clearTimeout(timer);
   }, [layingOut, drawingKind, canvasReady, canvasId, fail]);
 
+  /** The size (at scale 1) of each overview reported too wide: its cached ELK layout's. */
+  const tooWideSize = useRef<Record<string, { width: number; height: number }>>({});
   const onLaidOut = useCallback(
     (result: NetworkLaidOut) => {
       if (canvasId === null) return;
       const state: LayoutState = result.kind === 'overview' && !result.fits ? 'too-wide' : 'shown';
+      if (state === 'too-wide')
+        tooWideSize.current[canvasId] = { width: result.width, height: result.height };
       // once per drawing; a drawn overview again when a resize leaves it too wide (decision 46 (2))
       setLayout((l) =>
         l[canvasId] === undefined || (l[canvasId] === 'shown' && state === 'too-wide')
@@ -359,17 +366,25 @@ export function NetworkPage() {
     },
     [canvasId],
   );
-  // A too-wide overview is tried again when the area grows: the layouter's cache has its
-  // geometry, so ELK does not run again, and the canvas decides the fit on the new size.
+  // A too-wide overview is tried again when the area grows enough for it: the page checks
+  // `overviewFits` with the size the canvas reported on the grown area first, so a window still
+  // too narrow keeps the card or the focus view instead of flashing the overview that does not
+  // fit; the layouter's cache has its geometry, so ELK does not run again, and the canvas decides
+  // the fit on the new size.
   const [area, setArea] = useState<HTMLDivElement | null>(null);
   const refit = useCallback(() => {
     if (overviewId === null) return;
+    const size = tooWideSize.current[overviewId];
+    if (size && area) {
+      const free = freeViewport({ width: area.clientWidth, height: area.clientHeight }, viewport);
+      if (!overviewFits(size, free)) return;
+    }
     setLayout((l) => {
       if (l[overviewId] !== 'too-wide') return l;
       const { [overviewId]: _, ...rest } = l;
       return rest;
     });
-  }, [overviewId]);
+  }, [overviewId, area, viewport]);
   useGrowth(area, overviewState === 'too-wide', refit);
   const onLayoutFailed = useCallback(
     (error: unknown) => {

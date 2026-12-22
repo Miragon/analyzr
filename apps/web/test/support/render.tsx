@@ -182,6 +182,10 @@ export interface NetworkCanvasStub {
   outcome: 'fits' | 'too-wide' | 'fails' | 'hangs';
   /** The handle's calls, by name: `fit`, `fitSelection`, `zoomIn`, `zoomOut`, `terminateWorker`. */
   calls: string[];
+  /** The size an overview's layout reports (scale 1); 1000 × 600 when not set. */
+  size?: { width: number; height: number };
+  /** When set, every view the canvas is given in turn (`overview` or `focus`), each change once. */
+  views?: string[];
 }
 
 /**
@@ -208,6 +212,7 @@ export async function networkCanvasModule(stub: NetworkCanvasStub) {
       [],
     );
     const { view, onLaidOut, onLayoutFailed } = props;
+    if (stub.views && stub.views.at(-1) !== view.kind) stub.views.push(view.kind);
     const id =
       view.kind === 'focus'
         ? `focus:${view.network.graphKey}:${view.process}`
@@ -217,8 +222,8 @@ export async function networkCanvasModule(stub: NetworkCanvasStub) {
       else if (stub.outcome !== 'hangs')
         onLaidOut({
           kind: view.kind,
-          width: 1000,
-          height: 600,
+          width: view.kind === 'overview' ? (stub.size?.width ?? 1000) : 1000,
+          height: view.kind === 'overview' ? (stub.size?.height ?? 600) : 600,
           scale: 1,
           fits: view.kind === 'focus' || stub.outcome === 'fits',
         });

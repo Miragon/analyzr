@@ -271,6 +271,8 @@ beforeEach(() => {
   net.props = null;
   net.outcome = 'fits';
   net.calls = [];
+  delete net.size;
+  delete net.views;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -1139,8 +1141,11 @@ describe('the map’s states (M5 §4.9)', () => {
     await waitFor(() => expect(screen.queryByTestId('network-canvas')).toBeNull());
   }, 30_000);
 
-  it('decides the fit again on a resize: a widened window draws, a narrowed one shows the card', async () => {
-    // a resize observer the test drives for the drawing's area
+  /**
+   * A resize observer the test drives for the drawing's area: `sized(area)` gives the area a size
+   * read from `size` and returns `resize()`, which calls the area's observers.
+   */
+  function drivenResizes(size: { width: number; height: number }) {
     const observers: { cb: ResizeObserverCallback; el: Element | null }[] = [];
     vi.stubGlobal(
       'ResizeObserver',
@@ -1157,21 +1162,27 @@ describe('the map’s states (M5 §4.9)', () => {
         disconnect() {}
       },
     );
-    let width = 700;
+    return (area: HTMLElement) => {
+      Object.defineProperty(area, 'clientWidth', { configurable: true, get: () => size.width });
+      Object.defineProperty(area, 'clientHeight', { configurable: true, get: () => size.height });
+      return () =>
+        act(() => {
+          for (const o of observers) if (o.el === area) o.cb([], {} as ResizeObserver);
+        });
+    };
+  }
+
+  it('decides the fit again on a resize: a widened window draws, a narrowed one shows the card', async () => {
+    const size = { width: 700, height: 800 };
+    const sized = drivenResizes(size);
     net.outcome = 'too-wide';
     setup('/projects/demo/network');
     expect(await screen.findByTestId('network-too-big', {}, SLOW)).toBeTruthy();
-    const area = screen.getByTestId('network-area');
-    Object.defineProperty(area, 'clientWidth', { configurable: true, get: () => width });
-    Object.defineProperty(area, 'clientHeight', { configurable: true, get: () => 800 });
-    const resize = () =>
-      act(() => {
-        for (const o of observers) if (o.el === area) o.cb([], {} as ResizeObserver);
-      });
+    const resize = sized(screen.getByTestId('network-area'));
     resize();
     // wider: the overview is tried again (from the layout cache) and fits there
     net.outcome = 'fits';
-    width = 1400;
+    size.width = 1400;
     resize();
     const drawing = await canvas();
     expect(drawing.dataset['view']).toBe('overview');
@@ -1182,6 +1193,38 @@ describe('the map’s states (M5 §4.9)', () => {
     );
     expect(await screen.findByTestId('network-too-big')).toBeTruthy();
     expect(screen.queryByTestId('network-canvas')).toBeNull();
+  }, 30_000);
+
+  it('keeps a process’s focus view while a widened window is still too narrow for the overview', async () => {
+    // the event-253 overview (2,264 × 911 px) fits at 0.3 only from a canvas about 760 px wide
+    const size = { width: 520, height: 800 };
+    const sized = drivenResizes(size);
+    net.outcome = 'too-wide';
+    net.size = { width: 2264, height: 911 };
+    setup(`/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}`);
+    await waitFor(
+      () => expect(screen.getByTestId('network-canvas').dataset['view']).toBe('focus'),
+      SLOW,
+    );
+    const resize = sized(screen.getByTestId('network-area'));
+    resize();
+    // wider, still too narrow: past the 200 ms the page checks the cached layout's size on the
+    // new area and keeps the focus view, so the canvas is never handed the overview
+    net.views = ['focus'];
+    size.width = 700;
+    resize();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(net.views).toEqual(['focus']);
+    expect(screen.getByTestId('network-canvas').dataset['view']).toBe('focus');
+    // wide enough: the overview from the layout cache, drawn
+    net.outcome = 'fits';
+    size.width = 900;
+    resize();
+    await waitFor(() =>
+      expect(screen.getByTestId('network-canvas').dataset['view']).toBe('overview'),
+    );
+    expect(net.views).toEqual(['focus', 'overview']);
+    expect(screen.getByTestId('network-canvas').dataset['selection']).toBe(KREDIT.ref);
   }, 30_000);
 
   it('a layout that fails: the danger toast and „Liste“', async () => {
