@@ -67,7 +67,10 @@ import { userPath } from './user-path';
  * follow-up step 3's „Vorschau“ of a re-import on `nordwind-handel` (the
  * cost line with the pairs judged again, a dry run only, the heads kept);
  * step 3b's size of the agents' run beside the agent row of
- * `signavio-beispiel`'s „Als Nächstes“, within UX1's budget.
+ * `signavio-beispiel`'s „Als Nächstes“, within UX1's budget; M5 S4's process
+ * network map on `nordwind-handel` (the overview, a process, an edge, „Liste“
+ * with a full page of 40 rows and, on a phone, a focus view) within 60
+ * controls each (`NETWORK_BUDGET`), without ids.
  */
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -992,6 +995,83 @@ test('UX9: the projects list shows „Offen für dich“ as the sum of the proje
   );
   await expect(row.getByTestId('last-changed')).toHaveText(/^\d\d\.\d\d\.\d{4}$/);
   await measure(page, '–', 'Projekte', '[data-testid=project-row]');
+});
+
+// ------------------------------------------------------------------ the process network map (M5 S4)
+
+/**
+ * M5 S4's budget (M5-PROCESS-MAP.md §4.6, §6.5): every screen of the map, the shell included,
+ * within the 60 controls of UX9's result view, with „Liste“ at a full page of `RELATION_PAGE`
+ * (40) rows of one control each. The drawing counts no control: its boxes and lines are SVG.
+ */
+const NETWORK_BUDGET = {
+  controls: 60,
+  perRow: 1,
+  /** `RELATION_PAGE`. */
+  rows: 40,
+} as const;
+
+/** A screen of the map: measured, within the budget, no ids and no ref in a tooltip. */
+async function mapScreen(page: Page, screen: string, first: string | null): Promise<Measure> {
+  await steady(page);
+  const m = await measure(page, NORDWIND, screen, first);
+  expect(m.controls, `${screen}: controls`).toBeLessThanOrEqual(NETWORK_BUDGET.controls);
+  expect(m.scrollWidth, `${screen}: no sideways scroll`).toBeLessThanOrEqual(m.width);
+  expect(await visibleText(page), `${screen}: no ids`).not.toMatch(ID_PATTERN);
+  expect(await page.locator('[title*="#"], [aria-label*="#"]').count(), `${screen}: refs`).toBe(0);
+  return m;
+}
+
+/** „Liste“ shows a full page: 40 rows, one control each, „Weitere … anzeigen“ below. */
+async function fullListPage(page: Page): Promise<void> {
+  const rows = page.locator('[data-testid=network-row]');
+  await expect(rows).toHaveCount(NETWORK_BUDGET.rows);
+  await expect(page.getByTestId('network-list-more')).toBeVisible();
+  const perRow = await rows.evaluateAll(
+    (all, selector) => Math.max(...all.map((r) => r.querySelectorAll(selector).length)),
+    CONTROLS,
+  );
+  expect(perRow, 'controls per row').toBe(NETWORK_BUDGET.perRow);
+}
+
+test('M5 S4 desktop: the map, a process, an edge and „Liste“ with a full page, within 60 controls, no ids', async ({
+  page,
+}) => {
+  const map = `/projects/${NORDWIND}/network`;
+  await settle(page, map, '[data-testid=network-canvas][data-drawn=true]');
+  await mapScreen(page, 'Prozessnetz', null);
+  // the most connected process, then its first edge
+  await page.getByTestId('network-top').getByRole('button').first().click();
+  await expect(page.getByTestId('network-process')).toBeVisible();
+  await mapScreen(page, 'Netz › Prozess', null);
+  await page.getByTestId('network-outgoing').getByRole('button').first().click();
+  await expect(page.getByTestId('network-edge')).toBeVisible();
+  await mapScreen(page, 'Netz › Verbindung', '[data-testid=network-member]');
+  await settle(page, `${map}?view=list`, '[data-testid=network-row]');
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste', '[data-testid=network-row]');
+});
+
+test('M5 S4 mobile: „Liste“ with a full page and a process’s focus view, within 60 controls, no ids', async ({
+  browser,
+}) => {
+  const { context, page } = await mobile(browser);
+  try {
+    await settle(page, `/projects/${NORDWIND}/network`, '[data-testid=network-row]');
+    await fullListPage(page);
+    await mapScreen(page, 'Netz › Liste', '[data-testid=network-row]');
+    await page.getByTestId('network-search-top').fill('Order handling');
+    await page.getByTestId('network-search-top').press('Enter');
+    await expect(page.locator('[data-testid=network-canvas][data-drawn=true]')).toBeVisible({
+      timeout: 30_000,
+    });
+    await mapScreen(page, 'Netz › Umfeld', null);
+    await page.getByTestId('panel-handle').click();
+    await expect(page.getByTestId('network-panel')).toHaveAttribute('data-sheet', 'expanded');
+    await mapScreen(page, 'Netz › Prozess', null);
+  } finally {
+    await context.close();
+  }
 });
 
 // ------------------------------------------------------------------ „Relationen › Zu prüfen“ (UX5)

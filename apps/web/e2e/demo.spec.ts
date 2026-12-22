@@ -24,11 +24,18 @@ import { probeServer } from './server-mode';
  * the model view's section (M6 S4). The banner links the operator's „Impressum“ and „Datenschutz“ (from
  * `/health`) at every width, phone included, in one line of the height of
  * `--analyzr-banner-h`; that test runs last, so a demo without the optional links
- * fails it alone. Skips itself unless the server reports `demo: "readonly"`.
- * ANALYZR_SCREENSHOTS_DIR=<dir> saves `demo-*.png` screenshots there.
+ * fails it alone. The process network map (M5 S4) is visited on `nordwind-handel` only, never on
+ * the holdout's project (M5 §6.5). Skips itself unless the server reports `demo: "readonly"`.
+ * ANALYZR_SCREENSHOTS_DIR=<dir> saves `demo-*.png` screenshots there. When the demo holds other
+ * landscapes than both, ANALYZR_E2E_DEMO_PROJECTS=<key,…> names them: an agent's own demo stack
+ * seeds `nordwind-handel` only, since no agent drives a browser on the holdout's project (M5
+ * §6.6).
  */
 
-const PROJECTS = ['nordwind-handel', 'stadtwerke-auental'] as const;
+const PROJECTS: readonly string[] = process.env['ANALYZR_E2E_DEMO_PROJECTS']
+  ?.split(',')
+  .map((key) => key.trim())
+  .filter(Boolean) ?? ['nordwind-handel', 'stadtwerke-auental'];
 const SHOTS = process.env['ANALYZR_SCREENSHOTS_DIR'];
 
 /** Texts of actions that change something; none may appear on the demo. */
@@ -371,6 +378,45 @@ test('nordwind-handel: the open questions read, exported and in the model view',
   await expect(tab).toHaveText(/^Fragen\d+$/);
   await tab.click();
   await expect(page.getByTestId('model-open-questions')).toBeVisible();
+  await noWriteActions(page);
+});
+
+// M5 S4: the process network map, read the same for every role, on the dev landscape only
+test('nordwind-handel: the process network map reads, with „Ansehen“ only and no work link', async ({
+  page,
+}) => {
+  await page.goto('/projects/nordwind-handel/network');
+  await expect(page.locator('[data-testid=network-canvas][data-drawn=true]')).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('network-counts')).toHaveText(/^\d+ Prozesse, \d+ Verbindungen$/);
+  await expect(page.getByTestId('network-review-link')).toHaveCount(0);
+  await noWriteActions(page);
+  await shot(page, '08-network');
+  // a process found, then an edge with its relations: „Ansehen“, never „Prüfen“
+  await page.getByTestId('network-search').fill('Parcel shipping');
+  await page.getByTestId('network-search').press('Enter');
+  await expect(page.getByTestId('network-process-name')).toHaveText('Parcel shipping');
+  await noWriteActions(page);
+  await page.getByTestId('network-outgoing').getByRole('button').first().click();
+  await expect(page.getByTestId('network-edge')).toBeVisible();
+  const review = page.getByTestId('network-member-review');
+  await expect(review.first()).toBeVisible();
+  for (const link of await review.all()) await expect(link).toHaveText('Ansehen');
+  await noWriteActions(page);
+  // the review screen from the map, read-only, and back
+  await review.first().click();
+  await expect(page.getByTestId('read-only-review')).toBeVisible();
+  await expect(page.getByTestId('review-back')).toHaveText('Prozessnetz');
+  await page.getByTestId('review-back').click();
+  await expect(page.getByTestId('network-process-name')).toHaveText('Parcel shipping');
+  // its focus view, then „Liste“
+  await page.getByTestId('network-focus').click();
+  await expect(page.getByTestId('network-canvas')).toHaveAttribute('data-view', 'focus');
+  await expect(page.locator('[data-testid=network-canvas][data-drawn=true]')).toBeVisible();
+  await noWriteActions(page);
+  await page.getByTestId('network-view-list').click();
+  await expect(page.getByTestId('network-row').first()).toBeVisible();
   await noWriteActions(page);
 });
 

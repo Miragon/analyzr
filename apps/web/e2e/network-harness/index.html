@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Process network canvas check</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      /* the two utility classes the canvas's host carries (Tailwind is not loaded here) */
+      .absolute {
+        position: absolute;
+      }
+      .inset-0 {
+        inset: 0;
+      }
+      #area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- e2e/network-harness.spec.ts serves this page with Vite's dev server. -->
+    <div id="area"></div>
+    <script type="module" src="./harness.tsx"></script>
+  </body>
+</html>
