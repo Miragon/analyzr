@@ -202,9 +202,12 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   await expect(page.getByTestId('network-counts')).toHaveText(
     `${net.size.processes} Prozesse, ${net.size.edges} Verbindungen`,
   );
-  const proposals = net.edges.reduce((sum, e) => sum + e.counts.proposed, 0);
+  // the badge „Relationen“'s count: the project summary's relations waiting for a decision
+  const summary = (await (await owner.get(`/api/v1/projects/${PROJECT}/summary`)).json()) as {
+    reviewItems: number;
+  };
   const work = page.getByTestId('network-review-link');
-  await expect(work).toHaveText(`Vorschläge prüfen (${proposals})`);
+  await expect(work).toHaveText(`Vorschläge prüfen (${summary.reviewItems})`);
   await expect(work).toHaveAttribute('href', `/projects/${PROJECT}/review`);
   const top = [...net.nodes]
     .filter((n) => n.degree.in + n.degree.out > 0)

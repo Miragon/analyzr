@@ -325,7 +325,7 @@ export function NetworkOverview({
   processes: number;
   edges: number;
   nodes: readonly NetworkNode[];
-  /** Proposals on the network's edges: „Vorschläge prüfen (n)“. */
+  /** The relations waiting for a decision, as the badge „Relationen“ counts: „Vorschläge prüfen (n)“. */
   proposals: number;
   canReview: boolean;
   /** Processes without a live relation or flow (`connected` false). */

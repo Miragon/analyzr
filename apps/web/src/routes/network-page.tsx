@@ -64,7 +64,7 @@ import {
 } from '@/lib/network';
 import type { NetworkSearch } from '@/lib/network-search';
 import { useProjectPermissions } from '@/lib/permissions';
-import { projectQuery } from '@/lib/queries';
+import { projectQuery, projectSummaryQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 
 import { networkRoute } from './network';
@@ -455,10 +455,11 @@ export function NetworkPage() {
     () => sortNodes((net?.nodes ?? []).filter((n) => !n.connected)),
     [net],
   );
-  const proposals = useMemo(
-    () => (net?.edges ?? []).reduce((sum, e) => sum + e.counts.proposed, 0),
-    [net],
-  );
+  // „Vorschläge prüfen (n)“ counts what the badge „Relationen“ counts (the project summary's
+  // relations waiting for a decision), so the number is the same on every screen and does not
+  // vanish past an overview bound, where the overview carries no edge.
+  const summaryQ = useQuery({ ...projectSummaryQuery(project), enabled: can.canReview });
+  const proposals = summaryQ.data?.reviewItems ?? 0;
   const rows = useMemo(
     () => listRows(edges, filters, nameOf, q.trim() ? hits : undefined),
     [edges, filters, nameOf, q, hits],

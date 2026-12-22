@@ -203,6 +203,14 @@ function setup(
 ) {
   const calls = stubApi({
     'GET /api/v1/projects/demo': () => json(project(role)),
+    'GET /api/v1/projects/demo/summary': () =>
+      json({
+        lastEventAt: '2026-01-01T00:00:00.000Z',
+        reviewItems: 3,
+        openPlacements: 0,
+        ask: 0,
+        pairsToJudge: 0,
+      }),
     [`GET ${BASE}`]: (call) => {
       const ref = new URLSearchParams(call.search).get('focus');
       if (ref === null) return json(network);
@@ -337,7 +345,8 @@ describe('the process network map', () => {
       '6 Prozesse, 7 Verbindungen',
     );
     const work = within(aside).getByTestId('network-review-link');
-    expect(work.textContent).toBe('Vorschläge prüfen (2)');
+    // the badge „Relationen“'s count, the project summary's (the edges hold 2 proposed and 1 held)
+    expect(work.textContent).toBe('Vorschläge prüfen (3)');
     expect(work.getAttribute('href')).toBe('/projects/demo/review');
     // the top 5 by degree, ties by name in German order (compareNames)
     expect(
@@ -907,6 +916,10 @@ describe('the map’s states (M5 §4.9)', () => {
     expect(aside.textContent).toContain('Die Suche sieht die ersten 2.000 Prozesse.');
     expect(within(aside).getByTestId('network-counts').textContent).toBe(
       '2.400 Prozesse, 3.000 Verbindungen',
+    );
+    // the overview carries no edge here: the work link counts from the project summary
+    expect((await within(aside).findByTestId('network-review-link')).textContent).toBe(
+      'Vorschläge prüfen (3)',
     );
     await user.type(
       within(aside).getByRole('searchbox', { name: 'Prozess suchen' }),
