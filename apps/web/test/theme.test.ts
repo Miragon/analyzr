@@ -76,3 +76,52 @@ describe('status colours as text (modeler-tool-design §3.3)', () => {
     for (const classes of toneClasses) expect(classes).toContain('text-foreground');
   });
 });
+
+describe('the process network canvas (M5 §4.4, §5)', () => {
+  const canvasDir = join(import.meta.dirname, '../src/components/network');
+  const css = readFileSync(join(canvasDir, 'canvas/network-canvas.css'), 'utf8');
+  const own = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  /** The canvas folder and the line styles it shares with the legend. */
+  const sources = [
+    ...readdirSync(join(canvasDir, 'canvas'), { encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file))
+      .map((file) => `canvas/${file}`),
+    'edge-style.ts',
+  ].map((file) => ({ file, source: readFileSync(join(canvasDir, file), 'utf8') }));
+
+  it("the map's stylesheet takes every colour from the Miragon tokens", () => {
+    expect(own).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(own).not.toMatch(/\b(rgba?|hsla?|oklch|color-mix)\(/);
+    const used = new Set([...own.matchAll(/var\((--cd-[\w-]+)\)/g)].map((m) => m[1]!));
+    expect(used.size).toBeGreaterThan(0);
+    const tokens = cssVariables(tokensCss);
+    for (const name of used) expect(tokens.has(name), name).toBe(true);
+    // selection and hits are blau
+    expect(own).toMatch(/\.selected \.analyzr-net-box \{[^}]*stroke: var\(--cd-blau\)/);
+    expect(own).toMatch(/\.analyzr-net-ring \{[^}]*stroke: var\(--cd-blau\)/);
+  });
+
+  it("the map's stylesheet is scoped under .analyzr-net and never paints success or warning", () => {
+    const selectors = [...own.matchAll(/([^{}]+)\{/g)].flatMap((m) =>
+      m[1]!.split(',').map((s) => s.trim()),
+    );
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const s of selectors) expect(s, s).toMatch(/^\.analyzr-net[\s.[]/);
+    expect(own).not.toMatch(/--cd-(success|warning)/);
+  });
+
+  it("the canvas folder's sources hold no colour and no token name of their own", () => {
+    expect(sources.length).toBeGreaterThan(5);
+    for (const { file, source } of sources) {
+      const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(code, file).not.toMatch(/['"`]#[0-9a-f]{3,8}\b/i);
+      expect(code, file).not.toMatch(/\b(rgba?|hsla?|oklch)\(/);
+      expect(code, file).not.toMatch(/--cd-/);
+      expect(code, file).not.toMatch(/\b(success|warning)\b/);
+    }
+  });
+
+  it('the app CSS has no rule of the map', () => {
+    expect(indexCss).not.toContain('.analyzr-net');
+  });
+});

@@ -1,0 +1,246 @@
+import { act, render, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import NetworkCanvas from '../src/components/network/canvas/network-canvas';
+import type {
+  NetworkCanvasHandle,
+  NetworkCanvasProps,
+} from '../src/components/network/network-canvas-types';
+import { networkEdge, networkMember, networkNode, processNetwork } from './support/fixtures';
+
+/**
+ * The canvas chunk's own logic with a stand-in diagram and a stand-in ELK (diagram-js needs a
+ * browser's SVG geometry, the worker a browser): each view reports once, an overview that does
+ * not fit is reported and not drawn, a failing layout reports as failed, a new answer redraws
+ * without fitting again, filters restyle without a new layout, a click selects, and the
+ * handle's `terminateWorker` ends the worker so its layout never settles (M5 §4.4, §4.7).
+ */
+
+interface FakeDiagram {
+  draws: { kind: string; nodes: number }[];
+  fits: number;
+  applies: number;
+  zooms: number[];
+  destroyed: boolean;
+  pick: (picked: { kind: 'node' | 'edge'; id: string } | null) => void;
+}
+
+const fake = vi.hoisted(() => ({
+  diagrams: [] as FakeDiagram[],
+  /** The worker's answers, held until released. */
+  gates: [] as (() => void)[],
+  hold: false,
+  fail: false,
+  layouts: 0,
+  terminated: 0,
+}));
+
+vi.mock('diagram-js/assets/diagram-js.css', () => ({}));
+vi.mock('../src/components/network/canvas/diagram', () => ({
+  createNetworkDiagram: (_el: HTMLElement, onPick: FakeDiagram['pick']) => {
+    const d: FakeDiagram = {
+      draws: [],
+      fits: 0,
+      applies: 0,
+      zooms: [],
+      destroyed: false,
+      pick: onPick,
+    };
+    fake.diagrams.push(d);
+    return {
+      draw: (drawing: { kind: string; nodes: unknown[] }) =>
+        d.draws.push({ kind: drawing.kind, nodes: drawing.nodes.length }),
+      apply: () => void (d.applies += 1),
+      fit: () => void (d.fits += 1),
+      zoom: (dir: number) => void d.zooms.push(dir),
+      scale: () => 1,
+      resized: () => undefined,
+      destroy: () => void (d.destroyed = true),
+    };
+  },
+}));
+vi.mock('../src/components/network/canvas/elk', async () => {
+  const { createLayouter } = await import('../src/components/network/canvas/layout');
+  const ELK = (await import('elkjs')).default;
+  const elk = new ELK();
+  return {
+    ELKJS_VERSION: '0.12.2',
+    networkLayouter: createLayouter(
+      () => ({
+        layout: async (graph) => {
+          fake.layouts += 1;
+          if (fake.hold) await new Promise<void>((r) => fake.gates.push(r));
+          if (fake.fail) throw new Error('ELK: layout failed');
+          return elk.layout(graph as Parameters<typeof elk.layout>[0]);
+        },
+        terminateWorker: () => void (fake.terminated += 1),
+      }),
+      '0.12.2',
+    ),
+  };
+});
+
+const nodes = [
+  networkNode({ ref: 'a#P', name: 'Auftrag' }),
+  networkNode({ ref: 'b#P', name: 'Bonität' }),
+  networkNode({ ref: 'c#P', name: 'Calls' }),
+];
+const edges = [
+  networkEdge({
+    type: 'call',
+    from: 'a#P',
+    to: 'b#P',
+    relations: [networkMember({ id: 'rel_1', status: 'accepted' })],
+  }),
+  networkEdge({
+    type: 'message',
+    from: 'b#P',
+    to: 'c#P',
+    relations: [networkMember({ id: 'rel_2', status: 'proposed' })],
+  }),
+];
+let graphCounter = 0;
+/** A network with a graphKey of its own, so no test reads another's cached layout. */
+const fresh = () => processNetwork(nodes, edges, { graphKey: `g${++graphCounter}` });
+
+function props(overrides: Partial<NetworkCanvasProps> = {}): NetworkCanvasProps {
+  return {
+    view: { kind: 'overview', network: fresh() },
+    filters: { statuses: new Set(['accepted', 'proposed']), types: new Set(['call', 'message']) },
+    selection: null,
+    hits: new Set(),
+    unconnected: false,
+    viewport: 'desktop',
+    label: 'Prozessnetz',
+    onSelect: vi.fn(),
+    onLaidOut: vi.fn(),
+    onLayoutFailed: vi.fn(),
+    ...overrides,
+  };
+}
+
+let size = { width: 1018, height: 900 };
+beforeEach(() => {
+  size = { width: 1018, height: 900 };
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => size.width);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => size.height);
+});
+afterEach(async () => {
+  // the layouter lives as long as the page session; each test starts without a worker
+  (await import('../src/components/network/canvas/elk')).networkLayouter.terminate();
+  vi.restoreAllMocks();
+  fake.diagrams.length = 0;
+  fake.gates.length = 0;
+  fake.hold = false;
+  fake.fail = false;
+  fake.layouts = 0;
+  fake.terminated = 0;
+});
+
+describe('NetworkCanvas', () => {
+  it('lays the overview out, draws and fits it, and reports it once', async () => {
+    const p = props();
+    const { rerender, getByTestId } = render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+    expect(p.onLaidOut).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'overview', fits: true }),
+    );
+    const d = fake.diagrams[0]!;
+    expect(d.draws).toEqual([{ kind: 'overview', nodes: 3 }]);
+    expect(d.fits).toBe(1);
+    await waitFor(() => expect(getByTestId('network-canvas').dataset['drawn']).toBe('true'));
+    expect(getByTestId('network-canvas').getAttribute('aria-label')).toBe('Prozessnetz');
+    expect(getByTestId('network-canvas').classList.contains('analyzr-net')).toBe(true);
+
+    // filters restyle only: no new layout, no new draw
+    const applies = d.applies;
+    rerender(
+      <NetworkCanvas
+        {...p}
+        filters={{ statuses: new Set(['accepted']), types: new Set(['call']) }}
+      />,
+    );
+    await waitFor(() => expect(d.applies).toBeGreaterThan(applies));
+    expect(d.draws).toHaveLength(1);
+    expect(fake.layouts).toBe(1);
+
+    // the strip draws again without fitting or reporting again
+    rerender(<NetworkCanvas {...p} unconnected />);
+    await waitFor(() => expect(d.draws).toHaveLength(2));
+    expect(d.fits).toBe(1);
+    expect(p.onLaidOut).toHaveBeenCalledTimes(1);
+    expect(fake.layouts).toBe(1);
+  });
+
+  it('reports an overview that does not fit, and draws nothing', async () => {
+    size = { width: 200, height: 300 };
+    const p = props({ viewport: 'phone' });
+    render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+    expect(p.onLaidOut).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'overview', fits: false }),
+    );
+    expect(fake.diagrams[0]!.draws).toEqual([]);
+  });
+
+  it('reports a failing layout as failed', async () => {
+    fake.fail = true;
+    const p = props();
+    render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLayoutFailed).toHaveBeenCalledTimes(1));
+    expect(p.onLaidOut).not.toHaveBeenCalled();
+  });
+
+  it('places a focus view without ELK and picks its layout by the canvas', async () => {
+    const network = fresh();
+    const p = props({ view: { kind: 'focus', network, process: 'b#P' } });
+    const { getByTestId } = render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+    expect(p.onLaidOut).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'focus', fits: true, width: 948 }),
+    );
+    expect(fake.layouts).toBe(0);
+    // no worker either: ELK loads when the whole network opens (§4.7)
+    const { networkLayouter } = await import('../src/components/network/canvas/elk');
+    expect(networkLayouter.running()).toBe(false);
+    await waitFor(() => expect(getByTestId('network-canvas').dataset['rule']).toBe('columns'));
+  });
+
+  it('turns a click into a selection by ref or edge key, never by element id', async () => {
+    const p = props();
+    render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalled());
+    const d = fake.diagrams[0]!;
+    act(() => d.pick({ kind: 'node', id: 'node-1' }));
+    expect(p.onSelect).toHaveBeenLastCalledWith({ kind: 'process', ref: 'b#P' });
+    act(() => d.pick({ kind: 'edge', id: 'edge-0' }));
+    expect(p.onSelect).toHaveBeenLastCalledWith({ kind: 'edge', key: 'call|a#P|b#P' });
+    act(() => d.pick(null));
+    expect(p.onSelect).toHaveBeenLastCalledWith(null);
+  });
+
+  it('ends the worker through the handle: the running layout never reports', async () => {
+    fake.hold = true;
+    const p = props();
+    const ref = createRef<NetworkCanvasHandle>();
+    const { unmount } = render(<NetworkCanvas ref={ref} {...p} />);
+    await waitFor(() => expect(fake.layouts).toBe(1));
+    act(() => ref.current!.terminateWorker());
+    expect(fake.terminated).toBe(1);
+    fake.terminated = 0;
+    fake.gates.splice(0).forEach((g) => g());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(p.onLaidOut).not.toHaveBeenCalled();
+    expect(p.onLayoutFailed).not.toHaveBeenCalled();
+    act(() => {
+      ref.current!.zoomIn();
+      ref.current!.zoomOut();
+      ref.current!.fit();
+      ref.current!.fitSelection();
+    });
+    expect(fake.diagrams[0]!.zooms).toEqual([1, -1]);
+    unmount();
+    expect(fake.diagrams[0]!.destroyed).toBe(true);
+  });
+});

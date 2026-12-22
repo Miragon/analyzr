@@ -1,0 +1,497 @@
+import type { NetworkEdgeType } from '@analyzr/client';
+import {
+  NETWORK_GEOMETRY_VERSION,
+  NETWORK_NODE_HEIGHT,
+  NETWORK_NODE_WIDTH,
+  NETWORK_VIEWPORTS,
+  type NetworkGeometry,
+} from '@analyzr/contracts/network-layout';
+import ELK from 'elkjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  GROUP_TITLE,
+  boxAround,
+  drawingState,
+  drawnOverviewFits,
+  edgeLabelPoint,
+  focusDrawing,
+  overviewDrawing,
+  type Drawing,
+} from '@/components/network/canvas/drawing';
+import { ELLIPSIS, wrapName, type Measure } from '@/components/network/canvas/labels';
+import {
+  CANVAS_CHROME,
+  chooseFocusLayout,
+  createLayouter,
+  fitArea,
+  freeViewport,
+  layoutCacheKey,
+  stripLayout,
+  type ElkWorker,
+} from '@/components/network/canvas/layout';
+import { countText, openEndsText } from '@/components/network/canvas/overlays';
+import { nameBaseline, setLineStatus } from '@/components/network/canvas/renderer';
+import { LINE_DASH, LINE_END, edgeGlyphs, type Glyph } from '@/components/network/edge-style';
+import { drawnCount, drawnStatus, type NetworkFilters } from '@/lib/network';
+
+import { networkEdge, networkMember, networkNode, processNetwork } from './support/fixtures';
+
+/**
+ * The process network canvas without a browser (M5 §4.4–§4.7): line ends and dashes, names in
+ * two lines, the focus layout's choice, the layout cache and its worker, the strip, what each
+ * drawn element shows under the filters and the selection, the overlays' texts. jsdom cannot run
+ * diagram-js; `network-canvas.test.tsx` covers the component with the diagram stubbed.
+ */
+
+const ALL_TYPES: NetworkEdgeType[] = ['call', 'message', 'signal', 'trigger', 'manual', 'flow'];
+const filters = (
+  statuses: ('accepted' | 'proposed' | 'held')[] = ['accepted', 'proposed'],
+  types: NetworkEdgeType[] = ALL_TYPES,
+): NetworkFilters => ({ statuses: new Set(statuses), types: new Set(types) });
+
+/** Every character 8 px wide. */
+const mono: Measure = (text) => [...text].length * 8;
+
+describe('line ends and dashes (§4.4)', () => {
+  const line = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+  ];
+  const glyphOf = (type: NetworkEdgeType) => edgeGlyphs(type, line)!;
+
+  it('gives each type its own end', () => {
+    expect(LINE_END).toEqual({
+      call: 'filled-arrow',
+      message: 'open-arrow',
+      signal: 'hollow-arrow',
+      trigger: 'dot',
+      manual: 'bar',
+      flow: 'thin-arrow',
+    });
+    const ends = ALL_TYPES.map((t) => JSON.stringify(glyphOf(t).end));
+    expect(new Set(ends).size).toBe(ALL_TYPES.length);
+    const paint = (g: Glyph) => g.paint;
+    expect(paint(glyphOf('call').end)).toBe('solid');
+    expect(paint(glyphOf('signal').end)).toBe('hollow');
+    expect(paint(glyphOf('message').end)).toBe('stroke');
+    expect(glyphOf('trigger').end).toMatchObject({ shape: 'circle', paint: 'solid' });
+  });
+
+  it('starts a message with a hollow circle and ends closed glyphs on the line', () => {
+    expect(glyphOf('message').start).toMatchObject({ shape: 'circle', paint: 'hollow' });
+    for (const t of ALL_TYPES.filter((x) => x !== 'message')) expect(glyphOf(t).start).toBeNull();
+    // the line stops at the base of a filled arrow, so the arrow's tip stays sharp
+    expect(glyphOf('call').line.at(-1)).toEqual({ x: 90, y: 0 });
+    expect(glyphOf('message').line.at(-1)).toEqual({ x: 100, y: 0 });
+    expect(glyphOf('message').line[0]).toEqual({ x: 7, y: 0 });
+  });
+
+  it('draws nothing for a line without length', () => {
+    expect(edgeGlyphs('call', [{ x: 1, y: 1 }])).toBeNull();
+    expect(
+      edgeGlyphs('call', [
+        { x: 1, y: 1 },
+        { x: 1, y: 1 },
+      ]),
+    ).toBeNull();
+  });
+
+  it('dashes by status: accepted solid, proposed dashed, held dotted', () => {
+    expect(LINE_DASH).toEqual({ accepted: null, proposed: '6 4', held: '1.5 3' });
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    setLineStatus(path, 'proposed');
+    expect(path.getAttribute('stroke-dasharray')).toBe('6 4');
+    expect(path.dataset['status']).toBe('proposed');
+    setLineStatus(path, 'accepted');
+    expect(path.hasAttribute('stroke-dasharray')).toBe(false);
+  });
+
+  it('draws an edge by its strongest status the filters show', () => {
+    const edge = networkEdge({
+      type: 'call',
+      from: 'a#P',
+      to: 'b#P',
+      relations: [
+        networkMember({ id: 'rel_1', status: 'proposed' }),
+        networkMember({ id: 'rel_2', status: 'held' }),
+        networkMember({ id: 'rel_3', status: 'held' }),
+      ],
+    });
+    expect(drawnStatus(edge, filters())).toBe('proposed');
+    expect(drawnCount(edge, filters())).toBe(1);
+    expect(drawnStatus(edge, filters(['held']))).toBe('held');
+    expect(drawnCount(edge, filters(['proposed', 'held']))).toBe(3);
+    expect(drawnStatus(edge, filters(['accepted']))).toBeNull();
+    expect(drawnStatus(edge, filters(['proposed'], ['message']))).toBeNull();
+    const flow = networkEdge({ type: 'flow', from: 'a#P', to: 'b#P' });
+    expect(drawnStatus(flow, filters(['held']))).toBe('accepted');
+    expect(drawnCount(flow, filters())).toBe(1);
+  });
+});
+
+describe('names (§4.4)', () => {
+  it('wraps a name into at most two lines with an ellipsis only after the second', () => {
+    expect(wrapName('Order handling', mono, 196)).toEqual(['Order handling']);
+    expect(wrapName('Kommissionierung und Verpackung', mono, 196)).toEqual([
+      'Kommissionierung und',
+      'Verpackung',
+    ]);
+    const long = wrapName(
+      'Rechnungsstellung und Forderungsmanagement mit Mahnwesen und Inkasso',
+      mono,
+      196,
+    );
+    expect(long).toHaveLength(2);
+    expect(long[0]).toBe('Rechnungsstellung und');
+    expect(long[1]!.endsWith(ELLIPSIS)).toBe(true);
+    for (const l of long) expect(mono(l)).toBeLessThanOrEqual(196);
+  });
+
+  it('breaks a word wider than the box', () => {
+    const lines = wrapName('Donaudampfschifffahrtsgesellschaftskapitän', mono, 96);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe('Donaudampfsc');
+    expect(lines[1]!.endsWith(ELLIPSIS)).toBe(true);
+  });
+
+  it('centres one or two lines in the box', () => {
+    expect(nameBaseline(NETWORK_NODE_HEIGHT, 1)).toBe(30);
+    expect(nameBaseline(NETWORK_NODE_HEIGHT, 2)).toBe(22);
+  });
+});
+
+describe('overlays (§4.4)', () => {
+  it('counts open ends and relations in words, never as a bare number', () => {
+    expect(openEndsText(0)).toBeNull();
+    expect(openEndsText(2)).toBe('2 offen');
+    expect(countText(1)).toBeNull();
+    expect(countText(2)).toBe('2×');
+  });
+});
+
+// ---- a small network
+
+const nodes = [
+  networkNode({ ref: 'a#P', name: 'Auftrag' }),
+  networkNode({ ref: 'b#P', name: 'Bonität', openEnds: { total: 2, byKind: {} } }),
+  networkNode({ ref: 'c#P', name: 'Calls' }),
+  networkNode({ ref: 'd#P', name: 'Druck' }),
+  networkNode({ ref: 'e#P', name: 'Einsam', connected: false }),
+];
+const edges = [
+  networkEdge({
+    type: 'call',
+    from: 'a#P',
+    to: 'b#P',
+    relations: [networkMember({ id: 'rel_1', status: 'accepted' })],
+  }),
+  networkEdge({
+    type: 'message',
+    from: 'b#P',
+    to: 'a#P',
+    relations: [networkMember({ id: 'rel_2', status: 'proposed' })],
+  }),
+  networkEdge({
+    type: 'signal',
+    from: 'b#P',
+    to: 'c#P',
+    relations: [
+      networkMember({ id: 'rel_3', status: 'held' }),
+      networkMember({ id: 'rel_4', status: 'held' }),
+    ],
+  }),
+  networkEdge({ type: 'flow', from: 'c#P', to: 'd#P' }),
+];
+const network = processNetwork(nodes, edges);
+const keyed = { ...network, graphKey: network.graphKey };
+
+/** A geometry as S2's `layoutNetwork` answers it: boxes in a row, straight lines. */
+function rowGeometry(): NetworkGeometry {
+  const connected = nodes.filter((n) => n.connected);
+  const box = (i: number) => ({ x: 12 + i * 300, y: 12, width: 220, height: 52 });
+  const at = new Map(connected.map((n, i) => [n.ref, box(i)]));
+  return {
+    width: 12 + connected.length * 300,
+    height: 76,
+    nodes: connected.map((n, i) => ({ ref: n.ref, ...box(i) })),
+    edges: edges.map((e) => ({
+      key: e.key,
+      from: e.from,
+      to: e.to,
+      points: [
+        { x: at.get(e.from)!.x + 220, y: 38 },
+        { x: at.get(e.to)!.x, y: 38 },
+      ],
+    })),
+  };
+}
+const wrap = (name: string) => wrapName(name, mono);
+
+describe('the overview drawing', () => {
+  it('draws the connected processes at their ELK boxes, with synthetic ids', () => {
+    const d = overviewDrawing(network, rowGeometry(), false, wrap);
+    expect(d.kind).toBe('overview');
+    expect(d.nodes.map((n) => n.ref)).toEqual(['a#P', 'b#P', 'c#P', 'd#P']);
+    expect(d.nodes.map((n) => n.id)).toEqual(['node-0', 'node-1', 'node-2', 'node-3']);
+    expect(d.edges.every((e) => /^edge-\d+$/.test(e.id))).toBe(true);
+    expect(d.nodes[1]!.openEnds).toBe(2);
+    expect(d.texts).toEqual([]);
+  });
+
+  it('draws the strip „Ohne Verbindung im Netz“ below the drawing on request', () => {
+    const geometry = rowGeometry();
+    const d = overviewDrawing(network, geometry, true, wrap);
+    const strip = d.nodes.filter((n) => n.strip);
+    expect(strip.map((n) => n.ref)).toEqual(['e#P']);
+    expect(strip[0]!.box.y).toBeGreaterThan(geometry.height);
+    expect(d.texts.map((t) => t.text)).toEqual(['Ohne Verbindung im Netz']);
+    expect(d.height).toBeGreaterThan(strip[0]!.box.y + NETWORK_NODE_HEIGHT);
+  });
+
+  it('lays the strip out in rows that fit the drawing', () => {
+    const s = stripLayout({ width: 1000, height: 400 }, 9);
+    expect(s.boxes).toHaveLength(9);
+    expect(new Set(s.boxes.map((b) => b.y)).size).toBe(3);
+    expect(Math.max(...s.boxes.map((b) => b.x + b.width))).toBeLessThanOrEqual(1000);
+    expect(s.header.y).toBeGreaterThan(400);
+    expect(stripLayout({ width: 0, height: 0 }, 0).boxes).toEqual([]);
+  });
+
+  it('decides `fits` on the ELK drawing at 0.3 in the canvas less its chrome', () => {
+    const wide = { ...rowGeometry(), width: 3000, height: 800 };
+    expect(drawnOverviewFits(wide, freeViewport({ width: 1018, height: 900 }, 'desktop'))).toBe(
+      true,
+    );
+    expect(drawnOverviewFits(wide, freeViewport({ width: 390, height: 700 }, 'phone'))).toBe(false);
+    const free = freeViewport({ width: 1000, height: 700 }, 'desktop');
+    const chrome = CANVAS_CHROME.desktop;
+    expect(free).toEqual({
+      width: 1000 - chrome.left - chrome.right,
+      height: 700 - chrome.top - chrome.bottom,
+    });
+    expect(fitArea({ width: 1000, height: 700 }, 'desktop')).toEqual({
+      x: chrome.left + 16,
+      y: chrome.top + 16,
+      width: free.width - 32,
+      height: free.height - 32,
+    });
+  });
+});
+
+describe('the focus view (§4.6)', () => {
+  /** A process with `count` callers, each joined by one call. */
+  function star(count: number) {
+    const many = [
+      networkNode({ ref: 'z#P', name: 'Zentrum' }),
+      ...Array.from({ length: count }, (_, i) =>
+        networkNode({ ref: `n${String(i).padStart(2, '0')}#P`, name: `Nachbar ${i}` }),
+      ),
+    ];
+    const calls = many.slice(1).map((n) =>
+      networkEdge({
+        type: 'call',
+        from: n.ref,
+        to: 'z#P',
+        relations: [networkMember({ id: `rel_${n.ref}`, status: 'accepted' })],
+      }),
+    );
+    return processNetwork(many, calls);
+  }
+
+  it('draws three columns from 1024 px where they fit at 0.8', () => {
+    const chosen = chooseFocusLayout(network, 'b#P', 'desktop', { width: 1018, height: 668 });
+    expect(chosen?.rule).toBe('columns');
+    expect(chosen?.layout.viewport).toBe('desktop');
+  });
+
+  it('stacks the groups where three columns do not fit, and caps them at 4 where that fails', () => {
+    const narrow = { width: 700, height: 1200 };
+    expect(chooseFocusLayout(network, 'b#P', 'desktop', narrow)?.rule).toBe('stacked');
+    const low = { width: 700, height: 500 };
+    const capped = chooseFocusLayout(star(9), 'z#P', 'desktop', low);
+    expect(capped?.rule).toBe('stacked-capped');
+    expect(capped?.layout.groups[0]?.nodes).toHaveLength(4);
+    expect(capped?.layout.groups[0]?.more?.count).toBe(5);
+  });
+
+  it('stacks on the phone at a cap of 4', () => {
+    const chosen = chooseFocusLayout(star(9), 'z#P', 'phone', NETWORK_VIEWPORTS.phone);
+    expect(chosen?.rule).toBe('stacked-capped');
+    const d = focusDrawing(star(9), chosen!.layout, chosen!.rule, wrap);
+    expect(d.texts.map((t) => t.text)).toEqual([`${GROUP_TITLE.incoming} (9)`, 'und 5 weitere']);
+    expect(d.nodes).toHaveLength(5);
+  });
+
+  it('draws a neighbour joined both ways once under „Eingehend“, with both edges', () => {
+    const chosen = chooseFocusLayout(network, 'b#P', 'desktop', { width: 1018, height: 668 })!;
+    const d = focusDrawing(network, chosen.layout, chosen.rule, wrap);
+    expect(d.nodes.filter((n) => n.ref === 'a#P')).toHaveLength(1);
+    expect(d.edges.filter((e) => e.from === 'a#P' || e.to === 'a#P')).toHaveLength(2);
+    expect(d.texts.map((t) => t.text)).toEqual(['Eingehend (1)', 'Ausgehend (1)']);
+    expect(d.rule).toBe('columns');
+  });
+
+  it('answers null for a process outside the answer', () => {
+    expect(chooseFocusLayout(network, 'x#P', 'desktop', { width: 1018, height: 668 })).toBeNull();
+  });
+});
+
+describe('the drawing under filters, selection and search (§4.4, §4.5)', () => {
+  const drawing: Drawing = overviewDrawing(network, rowGeometry(), true, wrap);
+  const idOf = (ref: string) => drawing.nodes.find((n) => n.ref === ref)!.id;
+  const edgeId = (key: string) => drawing.edges.find((e) => e.key === key)!.id;
+  const base = { filters: filters(), selection: null, hits: new Set<string>() };
+
+  it('hides edges the filters leave out and dims processes left without one', () => {
+    const state = drawingState(drawing, network, base);
+    expect(state.hidden).toEqual(new Set([edgeId('signal|b#P|c#P')]));
+    expect(state.status.get(edgeId('message|b#P|a#P'))).toBe('proposed');
+    expect(state.status.get(edgeId('flow|c#P|d#P'))).toBe('accepted');
+    // c#P keeps the flow; the strip's process is never dimmed for having no edge
+    expect(state.dimmed).toEqual(new Set());
+    const calls = drawingState(drawing, network, {
+      ...base,
+      filters: filters(undefined, ['call']),
+    });
+    expect(calls.dimmed).toEqual(new Set([idOf('c#P'), idOf('d#P')]));
+  });
+
+  it('dims all but the selection and its neighbours, and keeps their labels', () => {
+    const state = drawingState(drawing, network, {
+      ...base,
+      selection: { kind: 'process', ref: 'a#P' },
+      hits: new Set(['d#P']),
+    });
+    expect(state.selected).toBe(idOf('a#P'));
+    expect(state.around).toEqual(
+      new Set([idOf('a#P'), idOf('b#P'), edgeId('call|a#P|b#P'), edgeId('message|b#P|a#P')]),
+    );
+    expect(state.dimmed.has(idOf('c#P'))).toBe(true);
+    expect(state.dimmed.has(edgeId('flow|c#P|d#P'))).toBe(true);
+    expect(state.dimmed.has(idOf('b#P'))).toBe(false);
+    expect(state.hits).toEqual(new Set([idOf('d#P')]));
+    expect(state.labelled).toEqual(new Set([idOf('a#P'), idOf('b#P'), idOf('d#P')]));
+  });
+
+  it('selects an edge with its two processes, and none the filters hide', () => {
+    const state = drawingState(drawing, network, {
+      ...base,
+      selection: { kind: 'edge', key: 'call|a#P|b#P' },
+    });
+    expect(state.around).toEqual(new Set([edgeId('call|a#P|b#P'), idOf('a#P'), idOf('b#P')]));
+    const hidden = drawingState(drawing, network, {
+      ...base,
+      selection: { kind: 'edge', key: 'signal|b#P|c#P' },
+    });
+    expect(hidden.selected).toBeNull();
+  });
+
+  it('fits the selection around what it keeps lit', () => {
+    const state = drawingState(drawing, network, {
+      ...base,
+      selection: { kind: 'process', ref: 'a#P' },
+    });
+    const box = boxAround(drawing, state.around)!;
+    expect(box.x).toBeLessThanOrEqual(12);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(312 + 220);
+    expect(boxAround(drawing, new Set())).toBeNull();
+    expect(
+      edgeLabelPoint([
+        { x: 0, y: 0 },
+        { x: 0, y: 10 },
+        { x: 100, y: 10 },
+      ]),
+    ).toEqual({ x: 50, y: 10 });
+  });
+});
+
+describe('the layout cache and its worker (§4.4, decision 44)', () => {
+  it('keys by graphKey, the elkjs version and the geometry version', () => {
+    expect(layoutCacheKey('abc', '0.12.2')).toBe(
+      `abc elkjs@0.12.2 geometry@${NETWORK_GEOMETRY_VERSION}`,
+    );
+  });
+
+  /** A worker over the real (bundled) ELK, held until `release()`. */
+  function heldWorker() {
+    const elk = new ELK();
+    const gates: (() => void)[] = [];
+    const worker: ElkWorker & { calls: number; terminated: number } = {
+      calls: 0,
+      terminated: 0,
+      layout(graph) {
+        worker.calls += 1;
+        return new Promise<void>((resolve) => gates.push(resolve)).then(() =>
+          elk.layout(graph as Parameters<typeof elk.layout>[0]),
+        );
+      },
+      terminateWorker() {
+        worker.terminated += 1;
+      },
+    };
+    return { worker, release: () => gates.splice(0).forEach((g) => g()) };
+  }
+
+  it('lays a graph out once and answers it from the cache', async () => {
+    const { worker, release } = heldWorker();
+    const make = vi.fn(() => worker);
+    const layouter = createLayouter(make, '0.12.2');
+    expect(layouter.running()).toBe(false);
+    const first = layouter.layout(keyed);
+    const again = layouter.layout(keyed);
+    expect(again).toBe(first);
+    release();
+    const geometry = await first;
+    expect(geometry.nodes).toHaveLength(4);
+    expect(geometry.nodes[0]).toMatchObject({ width: NETWORK_NODE_WIDTH, height: 52 });
+    expect(layouter.cached(keyed.graphKey)).toBe(geometry);
+    expect(await layouter.layout(keyed)).toBe(geometry);
+    expect(worker.calls).toBe(1);
+    expect(make).toHaveBeenCalledTimes(1);
+  });
+
+  it('never settles a layout past terminate() and starts a fresh worker after it', async () => {
+    const held = heldWorker();
+    const fresh = heldWorker();
+    const make = vi.fn().mockReturnValueOnce(held.worker).mockReturnValueOnce(fresh.worker);
+    const layouter = createLayouter(make, '0.12.2');
+    const settled = vi.fn();
+    void layouter.layout(keyed).then(settled, settled);
+    expect(layouter.running()).toBe(true);
+    layouter.terminate();
+    expect(held.worker.terminated).toBe(1);
+    expect(layouter.running()).toBe(false);
+    held.release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(settled).not.toHaveBeenCalled();
+    expect(layouter.cached(keyed.graphKey)).toBeUndefined();
+    const next = layouter.layout(keyed);
+    fresh.release();
+    expect((await next).nodes).toHaveLength(4);
+    expect(make).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects when the worker fails, and keeps the last 8 layouts', async () => {
+    const failing = createLayouter(() => {
+      throw new Error('no worker');
+    }, '0.12.2');
+    await expect(failing.layout(keyed)).rejects.toThrow('no worker');
+    const elk = new ELK();
+    const layouter = createLayouter(
+      () => ({
+        layout: (graph) => elk.layout(graph as Parameters<typeof elk.layout>[0]),
+        terminateWorker: () => undefined,
+      }),
+      '0.12.2',
+      2,
+    );
+    await layouter.layout({ ...keyed, graphKey: 'k1' });
+    await layouter.layout({ ...keyed, graphKey: 'k2' });
+    await layouter.layout({ ...keyed, graphKey: 'k1' });
+    await layouter.layout({ ...keyed, graphKey: 'k3' });
+    expect(layouter.cached('k1')).toBeDefined();
+    expect(layouter.cached('k2')).toBeUndefined();
+    expect(layouter.cached('k3')).toBeDefined();
+  });
+});
