@@ -96,7 +96,9 @@ const HITS_SHOWN = 8;
  * „Prozess suchen …“ (M5 §4.5): the counter „3 Treffer“, the first hits as
  * buttons, Enter selects the first by name in German order; without a hit
  * „Kein Prozess passt“ with „Alle zeigen“. Past `MAX_NETWORK_PROCESSES` it
- * says that the search sees the first 2,000 processes.
+ * says that the search sees the first 2,000 processes. Beside „Liste“ the
+ * hits are not listed: the table shows only the connections they touch, and
+ * a full page of it leaves no room for more controls (UX9's 60, M5 §4.6).
  */
 export function NetworkSearchBox({
   value,
@@ -104,6 +106,7 @@ export function NetworkSearchBox({
   hits,
   onPick,
   pastMax,
+  listHits = true,
   testId = 'network-search',
 }: {
   value: string;
@@ -112,6 +115,8 @@ export function NetworkSearchBox({
   hits: readonly NetworkNode[];
   onPick: (ref: string) => void;
   pastMax: boolean;
+  /** List the first hits as buttons; not beside „Liste“. */
+  listHits?: boolean;
   testId?: string;
 }) {
   const statusId = useId();
@@ -144,7 +149,10 @@ export function NetworkSearchBox({
       </div>
       <div id={statusId} aria-live="polite" className="text-xs text-muted-foreground">
         {searching && hits.length > 0 ? (
-          <span data-testid="network-hit-count">{`${formatCount(hits.length)} Treffer`}</span>
+          <span data-testid="network-hit-count">
+            {`${formatCount(hits.length)} Treffer`}
+            {listHits ? '' : '; die Liste zeigt ihre Verbindungen, Enter wählt den ersten'}
+          </span>
         ) : null}
         {pastMax ? <p>Die Suche sieht die ersten 2.000 Prozesse.</p> : null}
       </div>
@@ -159,7 +167,7 @@ export function NetworkSearchBox({
           </Button>
         </div>
       ) : null}
-      {searching && hits.length > 0 ? (
+      {searching && hits.length > 0 && listHits ? (
         <ul className="flex flex-col gap-1" data-testid="network-hits">
           {hits.slice(0, HITS_SHOWN).map((n) => (
             <ProcessRow key={n.ref} node={n} onSelect={onPick} />
@@ -285,16 +293,18 @@ export function NetworkLegend() {
 // ---------------------------------------------------------------- overview
 
 /**
- * Processes with open ends listed before „und n weitere“: four, so „Liste“ with a full page of
- * 40 rows stays within the 60 controls of UX9 (M5 §4.6) beside the panel's top 5.
+ * Processes with open ends listed before „und n weitere“: beside the drawing ten; beside „Liste“
+ * three, so a full page of 40 rows stays within the 60 controls of UX9 (M5 §4.6) with the
+ * shell, the search, the work link, the top 5 and „Prozesse ohne Verbindung“.
  */
-const OPEN_ENDS_SHOWN = 4;
+const OPEN_ENDS_SHOWN = { net: 10, list: 3 } as const;
 
 /**
  * The panel's overview (M5 §4.3): the search, the counts as text, the work
  * link for reviewers, „Am stärksten verbunden“, „Offene Enden“, „Ohne
- * Verbindung im Netz: n“ and, beside the drawing, the legend (it explains the drawing's line
- * ends, dashes and overlays, which „Liste“ names in words).
+ * Verbindung im Netz: n“ and the legend. Beside „Liste“ the legend is left out (it explains the
+ * drawing's line ends, dashes and overlays, which „Liste“ names in words), and so is „Ohne
+ * Verbindung im Netz: n“, which „Liste“ shows as its own section.
  */
 export function NetworkOverview({
   project,
@@ -305,7 +315,7 @@ export function NetworkOverview({
   proposals,
   canReview,
   unconnected,
-  legend,
+  list,
   onSelect,
 }: {
   project: string;
@@ -320,12 +330,13 @@ export function NetworkOverview({
   canReview: boolean;
   /** Processes without a live relation or flow (`connected` false). */
   unconnected: number;
-  /** „Legende“: only beside the drawing, not in „Liste“. */
-  legend: boolean;
+  /** Beside „Liste“: no legend, no line „Ohne Verbindung im Netz“, fewer open ends. */
+  list: boolean;
   onSelect: (ref: string) => void;
 }) {
   const top = mostConnected(nodes);
   const open = openEndNodes(nodes);
+  const openShown = list ? OPEN_ENDS_SHOWN.list : OPEN_ENDS_SHOWN.net;
   return (
     <div className="flex flex-col gap-4" data-testid="network-overview">
       {search}
@@ -359,7 +370,7 @@ export function NetworkOverview({
       {open.length > 0 ? (
         <Section title="Offene Enden">
           <ul className="flex flex-col gap-1" data-testid="network-open-ends">
-            {open.slice(0, OPEN_ENDS_SHOWN).map((n) => (
+            {open.slice(0, openShown).map((n) => (
               <ProcessRow
                 key={n.ref}
                 node={n}
@@ -368,14 +379,26 @@ export function NetworkOverview({
               />
             ))}
           </ul>
-          {open.length > OPEN_ENDS_SHOWN ? (
-            <p className="text-xs text-muted-foreground">
-              {`und ${formatCount(open.length - OPEN_ENDS_SHOWN)} weitere Prozesse mit offenen Enden`}
+          {open.length > openShown ? (
+            <p className="text-xs text-muted-foreground" data-testid="network-open-ends-more">
+              {`und ${formatCount(open.length - openShown)} weitere Prozesse mit offenen Enden`}
+              {list ? null : (
+                <>
+                  {', alle in '}
+                  <Link
+                    to="/projects/$project/open-questions"
+                    params={{ project }}
+                    className={LINK}
+                  >
+                    Offene Fragen
+                  </Link>
+                </>
+              )}
             </p>
           ) : null}
         </Section>
       ) : null}
-      {unconnected > 0 ? (
+      {unconnected > 0 && !list ? (
         <p
           className="flex flex-wrap items-center gap-x-2 text-sm"
           data-testid="network-unconnected"
@@ -391,7 +414,7 @@ export function NetworkOverview({
           </Link>
         </p>
       ) : null}
-      {legend ? <NetworkLegend /> : null}
+      {list ? null : <NetworkLegend />}
     </div>
   );
 }

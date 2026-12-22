@@ -439,13 +439,13 @@ describe('the process network map', () => {
     await waitFor(() => expect(router.state.location.search['q']).toBeUndefined());
   }, 30_000);
 
-  it('„Liste“ beside the panel: four processes with open ends, then „und n weitere“, no legend', async () => {
+  it('„Liste“ beside the panel: three processes with open ends, the drawing ten, no legend', async () => {
     // so a full page of 40 rows stays within UX9's 60 controls (M5 §4.6)
-    const nodes = Array.from({ length: 6 }, (_, i) =>
+    const nodes = Array.from({ length: 12 }, (_, i) =>
       networkNode({
-        ref: `m/o${i}#P`,
-        name: `Offen ${i}`,
-        openEnds: { total: 6 - i, byKind: { 'dangling-throw': 6 - i } },
+        ref: `m/o${String(i).padStart(2, '0')}#P`,
+        name: `Offen ${String(i).padStart(2, '0')}`,
+        openEnds: { total: 12 - i, byKind: { 'dangling-throw': 12 - i } },
       }),
     );
     const edges = nodes.slice(1).map((node, i) =>
@@ -461,12 +461,14 @@ describe('the process network map', () => {
     });
     await screen.findByTestId('network-list', {}, SLOW);
     const aside = await panel();
-    expect(
+    const listed = () =>
       within(within(aside).getByTestId('network-open-ends'))
         .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(['Offen 06 offen', 'Offen 15 offen', 'Offen 24 offen', 'Offen 33 offen']);
-    expect(aside.textContent).toContain('und 2 weitere Prozesse mit offenen Enden');
+        .map((li) => li.textContent);
+    expect(listed()).toEqual(['Offen 0012 offen', 'Offen 0111 offen', 'Offen 0210 offen']);
+    const more = within(aside).getByTestId('network-open-ends-more');
+    expect(more.textContent).toBe('und 9 weitere Prozesse mit offenen Enden');
+    expect(within(more).queryByRole('link')).toBeNull();
     // the legend explains the drawing's line ends and dashes: not beside „Liste“
     expect(within(aside).queryByTestId('network-legend-toggle')).toBeNull();
     await user.click(screen.getByTestId('network-view-net'));
@@ -474,6 +476,76 @@ describe('the process network map', () => {
     await waitFor(() => expect(router.state.location.search['view']).toBeUndefined());
     await canvas();
     expect(within(await panel()).getByTestId('network-legend-toggle')).toBeTruthy();
+    expect(listed()).toHaveLength(10);
+    const rest = within(aside).getByTestId('network-open-ends-more');
+    expect(rest.textContent).toBe(
+      'und 2 weitere Prozesse mit offenen Enden, alle in Offene Fragen',
+    );
+    expect(pathOf(within(rest).getByRole('link').getAttribute('href'))).toBe(
+      '/projects/demo/open-questions',
+    );
+  }, 30_000);
+
+  it('„Liste“ at its fullest stays within UX9’s 60 controls (M5 §4.6)', async () => {
+    // 45 connections (a full page of 40), 30 processes without one, 12 with open ends, a search
+    // with more than eight hits: the panel lists no hit beside „Liste“, three open ends, and
+    // „Prozesse ohne Verbindung“ stays closed until asked for
+    const chained = Array.from({ length: 46 }, (_, i) =>
+      networkNode({
+        ref: `m/p${String(i).padStart(2, '0')}#P`,
+        name: `Prozess ${String(i).padStart(2, '0')}`,
+        degree: { in: i === 0 ? 0 : 1, out: i === 45 ? 0 : 1 },
+        ...(i < 12 ? { openEnds: { total: 1, byKind: { 'dangling-throw': 1 } } } : {}),
+      }),
+    );
+    const alone = Array.from({ length: 30 }, (_, i) =>
+      networkNode({
+        ref: `m/u${String(i).padStart(2, '0')}#P`,
+        name: `Prozess allein ${i}`,
+        connected: false,
+      }),
+    );
+    const chain = chained.slice(1).map((n, i) =>
+      networkEdge({
+        type: 'message',
+        from: chained[i]!.ref,
+        to: n.ref,
+        relations: [networkMember({ id: `rel_01F${i}` })],
+      }),
+    );
+    const { user } = setup('/projects/demo/network?view=list&q=Prozess', {
+      network: processNetwork([...chained, ...alone], chain),
+    });
+    const list = await screen.findByTestId('network-list', {}, SLOW);
+    expect(within(list).getAllByTestId('network-row')).toHaveLength(40);
+    await panel();
+    expect((await screen.findByTestId('network-hit-count')).textContent).toBe(
+      '76 Treffer; die Liste zeigt ihre Verbindungen, Enter wählt den ersten',
+    );
+    expect(screen.queryByTestId('network-hits')).toBeNull();
+    const count = () =>
+      [
+        ...document.querySelectorAll(
+          'button, a[href], input, select, textarea, [role=tab], [role=menuitem], [role=radio], [role=checkbox], [role=switch]',
+        ),
+      ].filter((el) => !el.closest('[hidden], [inert], [aria-hidden=true]')).length;
+    // the panel's top 5 and three open ends are there, so the count is the worst case
+    const aside = await panel();
+    expect(within(within(aside).getByTestId('network-top')).getAllByRole('button')).toHaveLength(5);
+    expect(
+      within(within(aside).getByTestId('network-open-ends')).getAllByRole('button'),
+    ).toHaveLength(3);
+    // the shell's 8, the search, the work link, the top 5, three open ends, 40 rows,
+    // „Weitere … anzeigen“ and „Prozesse ohne Verbindung“
+    expect(count()).toBeLessThanOrEqual(60);
+    // asked for, the section shows its first 20 and the link to „Offene Fragen“
+    await user.click(within(list).getByTestId('network-list-unconnected-toggle'));
+    const section = within(list).getByTestId('network-list-unconnected');
+    expect(within(section).getAllByRole('listitem')).toHaveLength(20);
+    expect(section.textContent).toContain('und 10 weitere; „Prozess suchen …“ findet jeden.');
+    expect(
+      searchOf(within(section).getByRole('link', { name: 'Offene Fragen' }).getAttribute('href')),
+    ).toEqual({ kind: 'isolated-process' });
   }, 30_000);
 
   it('filters by „Status“ and „Art“, offering only the types present; Abgelehnt only in „Liste“', async () => {
@@ -556,7 +628,14 @@ describe('the process network map', () => {
     await waitFor(() => expect(router.state.location.search['shown']).toBe(80));
     expect(within(list).getAllByTestId('network-row')).toHaveLength(45);
     expect(within(list).queryByTestId('network-list-more')).toBeNull();
-    expect(list.textContent).toContain('Prozesse ohne Verbindung1Altes Verfahren');
+    // „Prozesse ohne Verbindung“: closed until asked for
+    const alone = within(list).getByTestId('network-list-unconnected-toggle');
+    expect(alone.textContent).toBe('Prozesse ohne Verbindung1');
+    expect(alone.getAttribute('aria-expanded')).toBe('false');
+    await user.click(alone);
+    expect(within(list).getByTestId('network-list-unconnected').textContent).toContain(
+      'Altes Verfahren',
+    );
     // a row selects its edge
     await user.click(within(rows[2]!).getByRole('button'));
     await waitFor(() => expect(router.state.location.search['edge']).toBe(chain[2]!.key));

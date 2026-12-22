@@ -471,6 +471,7 @@ export function NetworkPage() {
       hits={hits.processes}
       onPick={chooseProcess}
       pastMax={pastMax}
+      listHits={!listMode}
       {...(testId ? { testId } : {})}
     />
   );
@@ -569,7 +570,7 @@ export function NetworkPage() {
             proposals={proposals}
             canReview={can.canReview}
             unconnected={unconnected.length}
-            legend={!listMode}
+            list={listMode}
             onSelect={chooseProcess}
           />
         )}
@@ -639,6 +640,7 @@ export function NetworkPage() {
                 </div>
               )}
               <NetworkList
+                project={project}
                 rows={rows}
                 filters={filters}
                 nameOf={nameOf}

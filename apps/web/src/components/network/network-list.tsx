@@ -1,6 +1,8 @@
 import type { NetworkEdge, NetworkNode } from '@analyzr/client';
+import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
-import type { ReactNode } from 'react';
+import { ChevronDownIcon } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -34,10 +36,12 @@ const UNCONNECTED_SHOWN = 20;
  * Anzahl) under the page's filters, each edge with a second line of its first
  * members' element labels („+n“ for the rest) and „Allgemeiner Name“; the
  * first `RELATION_PAGE` rows, then „Weitere … anzeigen“ (`?shown=`); then
- * „Prozesse ohne Verbindung“. The accessible equivalent of the drawing, and
- * its fallback when the layout fails.
+ * „Prozesse ohne Verbindung“, closed until asked for, so a full page stays
+ * within UX9's 60 controls whatever the project holds. The accessible
+ * equivalent of the drawing, and its fallback when the layout fails.
  */
 export function NetworkList({
+  project,
   rows,
   filters,
   nameOf,
@@ -50,6 +54,7 @@ export function NetworkList({
   notice,
   empty,
 }: {
+  project: string;
   rows: readonly NetworkEdge[];
   /** „Status“ and „Art“: „Status“ and „Anzahl“ count only the relations they show. */
   filters: NetworkFilters;
@@ -170,33 +175,78 @@ export function NetworkList({
         ) : null}
       </section>
       {unconnected.length > 0 ? (
-        <section aria-labelledby="network-unconnected-title" className="flex flex-col gap-2">
-          <h2 id="network-unconnected-title" className="text-base font-semibold">
-            Prozesse ohne Verbindung
-            <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
-              {formatCount(unconnected.length)}
-            </span>
-          </h2>
-          <ul className="flex flex-col gap-1 rounded-xl border bg-card p-3 text-sm">
-            {unconnected.slice(0, UNCONNECTED_SHOWN).map((n) => (
-              <li key={n.ref}>
-                <button
-                  type="button"
-                  className="text-left break-words text-link hover:underline"
-                  onClick={() => onSelectProcess(n.ref)}
-                >
-                  {nodeTitle(n)}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {unconnected.length > UNCONNECTED_SHOWN ? (
-            <p className="text-xs text-muted-foreground">
-              {`und ${formatCount(unconnected.length - UNCONNECTED_SHOWN)} weitere; „Prozess suchen …“ findet jeden`}
-            </p>
-          ) : null}
-        </section>
+        <Unconnected project={project} nodes={unconnected} onSelect={onSelectProcess} />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * „Prozesse ohne Verbindung (n)“ (M5 §2.5, §4.6): closed, one control; open, the first
+ * {@link UNCONNECTED_SHOWN} as buttons that select the process, and the link to „Offene
+ * Fragen“ for the stricter signal (no relation in any status, no candidate).
+ */
+function Unconnected({
+  project,
+  nodes,
+  onSelect,
+}: {
+  project: string;
+  nodes: readonly NetworkNode[];
+  onSelect: (ref: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <section className="flex flex-col gap-2" data-testid="network-list-unconnected">
+      <h2 className="text-base font-semibold">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((o) => !o)}
+          className="inline-flex items-center gap-1.5 text-left"
+          data-testid="network-list-unconnected-toggle"
+        >
+          Prozesse ohne Verbindung
+          <span className="font-normal text-muted-foreground tabular-nums">
+            {formatCount(nodes.length)}
+          </span>
+          <ChevronDownIcon className={cn('size-4', open && 'rotate-180')} aria-hidden />
+        </button>
+      </h2>
+      <div id={id} hidden={!open} className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-1 rounded-xl border bg-card p-3 text-sm">
+          {open
+            ? nodes.slice(0, UNCONNECTED_SHOWN).map((n) => (
+                <li key={n.ref}>
+                  <button
+                    type="button"
+                    className="text-left break-words text-link hover:underline"
+                    onClick={() => onSelect(n.ref)}
+                  >
+                    {nodeTitle(n)}
+                  </button>
+                </li>
+              ))
+            : null}
+        </ul>
+        <p className="text-xs text-muted-foreground">
+          {nodes.length > UNCONNECTED_SHOWN
+            ? `und ${formatCount(nodes.length - UNCONNECTED_SHOWN)} weitere; „Prozess suchen …“ findet jeden. `
+            : ''}
+          {'Was keine Relation in irgendeinem Status hat, nennt '}
+          <Link
+            to="/projects/$project/open-questions"
+            params={{ project }}
+            search={{ kind: 'isolated-process' }}
+            className="text-link underline-offset-4 hover:underline"
+          >
+            Offene Fragen
+          </Link>
+          .
+        </p>
+      </div>
+    </section>
   );
 }
