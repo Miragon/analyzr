@@ -140,8 +140,9 @@ export default defineConfig(
     // the generated @analyzr/client types (constants are mirrored in src/lib/limits.ts);
     // the zod-free @analyzr/contracts/paths (M6 S1), …/open-question-labels (M6 S4),
     // …/open-question-csv and …/personal-data (M6 S5a), …/amendment-labels (M6 S5c-2),
-    // …/impact-merge (M6 S2b follow-up), …/network-layout (M5, the map's lazy canvas chunk
-    // from S4 on) and …/import-manifest (UX8, a dynamic import) are the runtime imports.
+    // …/impact-merge (M6 S2b follow-up), …/network-layout (M5, the lazy chunks of the map:
+    // its page and its canvas) and …/import-manifest (UX8, a dynamic import) are the runtime
+    // imports.
     // The value chain renderer, schema-model (with zod) and diagram-js belong to
     // the lazy chain chunk only (M4 §5): values from them are allowed in
     // src/components/value-chain/canvas/** alone (override below). elkjs belongs
@@ -179,10 +180,27 @@ export default defineConfig(
     },
   },
   {
-    // The lazy chain chunk: renderer, schema-model, diagram-js and zod are its own.
+    // The lazy chain chunk: renderer, schema-model, diagram-js and zod are its own; elkjs is
+    // the map's canvas chunk's alone.
     files: ['apps/web/src/components/value-chain/canvas/**/*.{ts,tsx}'],
     rules: {
-      '@typescript-eslint/no-restricted-imports': ['error', CONTRACTS_RESTRICTION],
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            ...CONTRACTS_RESTRICTION.paths,
+            ...NETWORK_CHUNK_PACKAGES.map((name) => ({
+              name,
+              message: NETWORK_CHUNK_MESSAGE,
+              allowTypeImports: true,
+            })),
+          ],
+          patterns: [
+            ...CONTRACTS_RESTRICTION.patterns,
+            { group: ['elkjs/*'], message: NETWORK_CHUNK_MESSAGE, allowTypeImports: true },
+          ],
+        },
+      ],
     },
   },
   {
