@@ -866,6 +866,36 @@ describe('the map on a phone (M5 §4.7)', () => {
     );
     expect(router.state.location.search['view']).toBe('net');
   }, 30_000);
+
+  it('„Ganzes Netz“ where the overview fits only below 0.3: the card, the process dropped (D4)', async () => {
+    phone();
+    net.outcome = 'too-wide';
+    const { router, user } = setup('/projects/demo/network');
+    const top = await screen.findByTestId('network-phone-search', {}, SLOW);
+    await user.type(
+      within(top).getByRole('searchbox', { name: 'Prozess suchen' }),
+      'kredit{Enter}',
+    );
+    expect((await canvas()).dataset['view']).toBe('focus');
+    await user.click(screen.getByTestId('network-whole-floating'));
+    // ELK lays the overview out, which is too wide here: the card, not the focus view again
+    expect((await screen.findByTestId('network-too-big', {}, SLOW)).textContent).toContain(
+      'Das Netz ist zu groß für die Gesamtansicht.',
+    );
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'kredit', view: 'net' }));
+    expect(screen.queryByTestId('network-canvas')).toBeNull();
+    expect(screen.getByTestId('panel-handle').textContent).toBe('6 Prozesse, 7 Verbindungen');
+    // a process found in the card shows its focus view, which no longer offers the whole network
+    await user.type(
+      within(screen.getByTestId('network-too-big')).getByRole('searchbox', {
+        name: 'Prozess suchen',
+      }),
+      '{Enter}',
+    );
+    expect((await canvas()).dataset['view']).toBe('focus');
+    expect(router.state.location.search).toEqual({ q: 'kredit', process: KREDIT.ref, focus: 1 });
+    expect(screen.queryByTestId('network-whole-floating')).toBeNull();
+  }, 30_000);
 });
 
 describe('roles and the demo (M5 §4.10)', () => {

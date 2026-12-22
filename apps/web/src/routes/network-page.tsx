@@ -179,10 +179,19 @@ export function NetworkPage() {
   const process = search.process ?? null;
   const edgeKey = search.edge ?? null;
   const inOverview = (ref: string) => net?.nodes.some((n) => n.ref === ref) ?? false;
+  /**
+   * The process whose focus view „Ganzes Netz“ left. When the overview then turns out too wide on
+   * this viewport (a phone, a window below about 1,230 px), the page shows the card of §4.9 and
+   * drops the process (D4) instead of falling back to its focus view, where the button would be
+   * gone without a word. Choosing a process clears it.
+   */
+  const [wholeAsked, setWholeAsked] = useState<string | null>(null);
+  const wholeRefused =
+    wholeAsked !== null && wholeAsked === process && overviewState === 'too-wide';
   const focusWanted =
     net !== null &&
     process !== null &&
-    (search.focus === 1 || tooBig) &&
+    (search.focus === 1 || (tooBig && !wholeRefused)) &&
     (pastMax || inOverview(process));
   const focusQ = useQuery({ ...networkQuery(project, process), enabled: focusWanted });
   const focusAnswer = focusWanted ? focusQ.data?.answer : undefined;
@@ -320,6 +329,7 @@ export function NetworkPage() {
       ? { kind: 'process', ref: process }
       : null;
   const chooseProcess = (ref: string) => {
+    setWholeAsked(null);
     go(
       wide
         ? { process: ref, edge: undefined }
@@ -335,10 +345,18 @@ export function NetworkPage() {
     if (picked === null) {
       if (edgeKey) go({ edge: undefined });
       else if (process && !focusWanted) go({ process: undefined });
-    } else if (picked.kind === 'process') go({ process: picked.ref, edge: undefined });
-    else go({ edge: picked.key });
+    } else if (picked.kind === 'process') {
+      setWholeAsked(null);
+      go({ process: picked.ref, edge: undefined });
+    } else go({ edge: picked.key });
   };
-  const toWhole = () => go({ focus: undefined, view: wide ? undefined : 'net' });
+  const toWhole = () => {
+    setWholeAsked(process);
+    go({ focus: undefined, view: wide ? undefined : 'net' });
+  };
+  useEffect(() => {
+    if (wholeRefused) go({ process: undefined, edge: undefined }, true);
+  }, [wholeRefused, go]);
   const wholeOffered =
     net !== null &&
     !pastMax &&
