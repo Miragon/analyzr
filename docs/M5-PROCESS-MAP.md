@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q7 and Q8 are asked at S5 and S6, Q10 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48"), Q7 and Q8 are asked at S5 and S6, Q10 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -666,25 +666,38 @@ selection.
 
 - Nodes are 220 × 52 px. The name wraps to at most two lines, with an ellipsis only after the
   second; the panel shows the full name. No fixed cut after 26 characters, unlike the prototype.
-- Names by zoom (decision 47, §13 Q11): from 0.45 the two lines above. Between 0.3 and 0.45
-  every box shows its name on one line of 11 px on screen, cut to the box's width with „…“ by
-  graphemes (about a dozen characters at 0.394), so the overview of event 253 opens with names
-  at 1440 × 900 (fit 0.394) and 1280 × 800 (0.323). Below 0.3 only search hits, the selection
-  and its neighbours keep a label, of 11 px. The text changes when the zoom crosses 0.3 or 0.45;
-  the one-line names and the labels are 11 px on screen at every zoom they show at. Hits, the
-  selection, its neighbours and dimming work at every zoom; the panel shows the full name, and
-  no tooltip says more than the drawing (the canvas has none). The text rows (a focus group's
-  header, „und n weitere“, the strip's header: 12 px of the drawing) hide below 0.45, where they
-  would show below 5.4 px. From 0.3 to 0.45 „2 offen“ and „2×“ stand beside the names, never
-  over one: each at the first of a few places clear of every other box, reckoned once at 0.3, so
-  nothing moves while the zoom changes (§9 D34). A fit of the whole overview never goes below
-  0.3: one that would need less, with the strip „Ohne Verbindung im Netz“, keeps its top in view
-  and the strip runs on below (§9 D36).
+- Names by zoom (decisions 47 and 48, §13 Q11 and Q14): from 0.85 the two lines above, their
+  13 px of the drawing at least 11.05 px on screen. From 0.3 up to 0.85 every box shows its name
+  on one line of 11 px on screen, cut with „…“ by graphemes to the room its box leaves on screen,
+  which grows with the zoom (about a dozen characters at 0.394, 18 at 0.6, 27 at 0.849), so the
+  overview of event 253 opens with names at 1440 × 900 (fit 0.394) and 1280 × 800 (0.323), and
+  no name gets smaller on screen when the zoom grows. Below 0.3 only search hits, the selection
+  and its neighbours keep a label, of 11 px. The texts change when the zoom crosses 0.3 or 0.85
+  and, between them, when it changes; a pan changes nothing. No text on the canvas is below 11 px
+  on screen. Hits, the selection, its neighbours and dimming work at every zoom; the panel shows
+  the full name, and no tooltip says more than the drawing (the canvas has none).
+- Open ends by zoom (decision 48, §13 Q13 „Zahl im Kasten“): from 0.3 to 0.85 a box with open
+  ends shows their number as a tag inside the box at its right end, and its name is cut that much
+  earlier (about two characters at 0.394). The tag takes the badge's font (600, 11 px), border,
+  radius and colours, 13 px tall and at least as wide (19.8 px for „12“), 3 px inside the box's
+  right border and centred on its middle; the name ends 4 px before it, and a screen reader
+  reads „n offen“. From 0.85 „n offen“ stands above the box's right end, on its top border (§9
+  D29); below 0.3 fully above it. No overlay, the tag included, shows on a dimmed box.
+- The text rows (a focus group's header, „und n weitere“, the strip's header) show from 0.3,
+  at 12 px of the drawing or 11 px on screen where that is more (below about 0.917), their text
+  centred on their 24 px row: where it is taller than the row it runs into the 12 px or more
+  around it, never onto a box (§9 D41). Below 0.3 they hide.
+- From 0.3 to 0.85 „2×“ stands beside the names, never over one: at the middle of its edge's
+  longest segment or the first of a few places beside it clear of every box, reckoned once at
+  0.3, so nothing moves while the zoom changes (§9 D34, D40); from 0.85 at its edge's middle. A
+  fit of the whole overview never goes below 0.3: one that would need less, with the strip „Ohne
+  Verbindung im Netz“, keeps its top in view and the strip runs on below (§9 D36).
 - The line end tells the type: Aufruf a filled arrow; Nachricht an open arrow from a small circle;
   Signal a hollow arrow; Auslöser a dot; Manuell a bar; Im Modell a thin open arrow.
 - The line tells the status: Angenommen solid, Vorgeschlagen dashed, Vorgemerkt dotted.
 - Text overlays (`textContent` only, as `apps/web/src/components/value-chain/canvas/overlays.ts`
-  does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0), the distances of an impact.
+  does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0; from 0.3 to 0.85 the count
+  tag above), the distances of an impact.
 - Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`.
   Never colour alone. `success` and `warning` are never text colours (`apps/web/test/theme.test.ts`,
   which §6.4 extends to the map's stylesheet and canvas sources; HANDOFF §9 "Colour rule"). Types
@@ -1063,8 +1076,10 @@ free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md
   - impact and paths (S5);
   - no `securitypolicyviolation` (the worker included), as `value-chain.spec.ts` collects them;
   - `probeBpmnColours` after a visit to the map;
-  - the names by zoom (decision 47) at event 253's fits at 1440 × 900 and 1280 × 800: one line
-    each, no text below 11 px on screen, no „2 offen“ or „2×“ over a name.
+  - the names by zoom (decisions 47 and 48) at event 253's fits at 1440 × 900 and 1280 × 800
+    and after each „Vergrößern“ below 0.85: one line each, every box with open ends its count
+    tag inside its own box, no text below 11 px on screen, no tag, „2 offen“ or „2×“ over a
+    name; the focus view's mode at its fit and its text rows down to 0.3.
 - `e2e/ui-load.spec.ts`: the new screen at 1440 × 900 and 390 × 844, with a full page of the
   list, a control budget of its own and no ids.
 - `e2e/demo.spec.ts`: visits the map on `nordwind-handel` only, never the holdout's project, and
@@ -2366,6 +2381,91 @@ guard and CSS; (3) Playwright and the gates.
     changed, and `demo.spec` checks on the map what a role sees (counts, panel, focus view), not
     the overlays or the fit. The owner's screenshots `m5-01` to `m5-07` taken again. The
     stack, its volumes and the image were removed.
+- **After decision 48** (2026-12-22): the final check of decision 47's round found S1: with
+  D34's places the „1 offen“ of „Marketplace order import“ stood beside „Auskunftei“ and read as
+  its count, and at 1280 × 800 the badges of „Marketplace order import“ and „Order handling“
+  touched; the render review's R2 was still open (a zoom step across 0.45 shrank the names from
+  11 to 5.9 px). The owner answered Q13 „Zahl im Kasten“ and Q14 „Eine Zeile bis 0,85“ (§13,
+  with the main session's interpretation of Q13).
+  - D38 (Q14, built). `TWO_LINES_MIN_ZOOM` is 0.85, the owner's figure, not 11 / 13: from 0.3
+    up to 0.85 every box shows its name on one line of 11 px on screen, the cut's room growing
+    with the zoom (196 × zoom px without a tag: 77.2 px at 0.394, 117.6 at 0.6, 166.4 at
+    0.849); from 0.85 the two lines of 13 px, 11.05 px on screen there. R2 is so resolved: no
+    name gets smaller on screen when the zoom grows (a jsdom sweep from 0.3 to 1.5), and
+    „Vergrößern“ from the fit 0.394 lands at 0.549 with every name on one line at 11 px (16 of
+    32 cut, against 28 at the fit), then at 0.741 (5 cut) and at 1.0 on two lines.
+  - D39 (Q13, built). From 0.3 to 0.85 a box with open ends shows their number as a tag inside the
+    box (`countTag`, `tagAnchor` in `overlays.ts`; `TAG_*`, `tagWidth` and `lineRoom` in
+    `labels.ts`; `.analyzr-net-tag` in `network-canvas.css`): an overlay of fixed size on screen
+    anchored at the box's right end and middle, 13 px tall (an 11 px line and a 1 px border), at
+    least as wide (13 px for „1“, 14.8 px for „9“, 19.8 px for „12“, 21.6 px for „99“), 3 px inside
+    the right border, in the badge's tokens (Geist 600 at 11 px, `--cd-kontur` border,
+    `--cd-radius-sm`, `--cd-schwarz` on `--cd-weiss`) without its shadow. At the least zoom 0.3
+    stands for the box is 65.9 × 15.6 px on screen, so the tag keeps 1.3 px above and below it; the
+    overlays' offset against the SVG (about 1 px at most across event 253's 2,264 px) stays within
+    the 3 px inset. The name's room ends 4 px before the tag and is centred there: at 0.3 42.4 px
+    beside one digit and 35.6 px beside two (58.8 without), at 0.394 62.0 (77.2), at 0.849 156.6
+    (166.4), so about two characters fewer at the fit. The tag reads „n offen“ to a screen reader
+    (the number, then „ offen“ visually hidden, `.analyzr-net-sr`), as the badge did. As D29's
+    badges, no tag shows on a dimmed box; the cut keeps the tag's room either way, so a selection
+    never cuts a name again. The search hit's dashed ring lies outside the box and the selection's
+    3 px border at most 1.3 px inside it, the tag 3 px inside, so both still read. S1 is so
+    resolved: every count lies inside its own box and none beside another (in Chromium every tag
+    inside its own box at both fits and each „Vergrößern“ below 0.85), and at 1280 × 800 no two
+    overlays touch, where D34's two „1 offen“ touched by 3.9 px. From 0.85 „n offen“ stands where
+    D29 put it from 0.45, on the box's top border; below 0.3 fully above its right end, as before.
+  - D40 (removed). D34's badge places are gone: `overlayPlaces`, `BADGE_PLACES`, `badgeRect`, the
+    badges' `data-place` and its rules in `network-canvas.css`. The „2×“ placement stays for 0.3 to
+    0.85 as `countPlaces` (pure): the middle of its edge's longest segment or a place beside it,
+    else another segment, the first clear of every box, reckoned once at 0.3, where an overlay takes
+    the most of the drawing, so a place clear there stays clear up to 0.85 (jsdom checks the „2×“ of
+    event 253's crowded part, six boxes at their ELK places, clear of every box at 0.2995, 0.3,
+    0.323, 0.394, 0.549, 0.741 and 0.849; Chromium all three of event 253's „2×“ over no name and
+    touching no overlay at 0.394, 0.549, 0.741 and 0.323); from 0.85 at its edge's middle, as
+    before. The „2×“ between „Marketplace order import“ and „Order handling“ now keeps its line's
+    middle, where D34 had moved it below the line, clear of the badges beside the boxes.
+  - D41 (the text rows, measured). They may follow the names, since none so drawn reaches a box:
+    from 0.3 they take `captionFontSize`, 12 px of the drawing or 11 px on screen where that is more
+    (below about 0.917; 36.7 px of the drawing at 0.3), their text centred on their 24 px row
+    (`captionBaseline`, Geist's ascent 1.005 and descent 0.295; 16.26 of 24 at 12 px). At 0.3 the
+    text runs 11.87 px of the drawing past its row each way, of the 12 px or more to the next box
+    (its letters about 9.6 px clear). jsdom checks S2's three columns with both groups capped at 10
+    and „und 2 weitere“, the stacked column capped at 4 and the strip's header at nine zooms from
+    0.3 to 1: no row on a box. In Chromium the focus view of „Order handling“ zoomed out from its
+    fit shows its rows at 11 px on screen and on no box at 0.741, 0.549, 0.407 and 0.302, and hides
+    them below 0.3. So they show from 0.3 where they hid below 0.45 and disappear nowhere they
+    showed; `data-names='far'` alone hides them.
+  - The focus views open at their fit: „Order handling“, the most connected process, at 0.941
+    at 1440 × 900 and at 1.000 at 390 × 844, both on two lines with „n offen“; zoomed out below
+    0.85 they show one line with the tags, as the overview does.
+  - Tests. jsdom, `network-canvas-lib.test.ts`: three blocks of 12 tests replace decision 47's
+    8: the modes at 0.29, 0.3, 0.394, 0.45, 0.6, 0.849 and 0.85; no name smaller on screen as
+    the zoom grows; the cut beside tags of one and two digits; the update when the zoom crosses
+    0.3 or 0.85 or moves between, the rows' size included; the tag's text, accessible text and
+    CSS pins; each tag inside its own box, clear of its name and of every other box from 0.3 to
+    0.849, two digits included; „2 offen“ only from 0.85 and below 0.3; the switch between tags
+    and badges only on a crossing; „2×“ clear of every box from 0.3 to 0.849; the text rows.
+    Mutations, each failing tests and then undone: the threshold back at 0.45 (4 tests), the tag
+    anchored outside the box (1) or moved out by its CSS (1), the cut ignoring the tag in the
+    renderer (2) or in `lineRoom` (3), a tag on a dimmed box (2), a badge in the one-line range
+    (2), the rows hidden there (1) or fixed at 12 px (2).
+  - Playwright. `network.spec` checks at both fits and after each „Vergrößern“ below 0.85: one line
+    per box, inside it; every box with open ends its tag inside its own box (their numbers equal to
+    the answer's `openEnds`); no „n offen“ below 0.85; no overlay over a name; no text row on a box;
+    no text below 11 − 1e-6 px on screen; from 0.85 two lines and „n offen“, no tag. It reads the
+    overlays' scales through the typed object model, since their inline style keeps 6 digits (11 px
+    read 10.999995): the overlays now hold 11 px within 6e-7 px too, where D35 allowed a thousandth.
+    The selection, the search hits and the focus views at both sizes are checked the same way.
+  - Numbers: the web suite 828 tests in 54 files (+4); the map-only code 24.8 KB of 30 (page
+    16.0, canvas 8.8), the entry 235.0 KB, the worker 467.1 KB, the chain-only code 24.1 KB, all
+    as before. Playwright with the sandbox (no `--no-sandbox` in the process listing) on a
+    rebuilt `analyzr-m5` (`s253-n1`, 32 / 56), in one run of 68 tests, all passed:
+    `network-harness` 5 (fits 0.394, 0.323, 0.210, 0.137; layout 361.9 ms median with a new
+    worker, 59.3 ms warm), `network.spec` 10 (at 0.394 8 tags, 28 names cut, each name at least
+    4.2 px before its tag at either fit; the request to the drawn overview 368 ms, median of 7),
+    `ui-load` 32, `smoke` 5 and `value-chain.spec` 16. The owner's screenshots `m5-01` to
+    `m5-07` taken again and `m5-08` added, the overview after one „Vergrößern“ (0.549). The
+    stack, its volumes and the image were removed.
 
 ## 10. Out of scope
 
@@ -2638,8 +2738,9 @@ Written on „mach weiter“ with no recorded reaction to the prototype (decisio
 and Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on
 2026-12-19 (decision 42); Q7 and Q8 are asked at their slices, Q9, which S2's reviews raised,
 at S4, and Q10 to Q12, which the reviews of S3 and S4 raised, with S3 to S5's pull request; Q11
-and Q12 were answered before it, on 2026-12-22 (decision 47). Each answer is recorded as the
-quoted option label; the recommended option comes first.
+and Q12 were answered before it, on 2026-12-22 (decision 47). Q13 and Q14, which the checks of
+decision 47's round raised, were raised and decided the same day (decision 48). Each answer is
+recorded as the quoted option label; the recommended option comes first.
 
 **Asked at S0, decided**
 
@@ -2829,3 +2930,32 @@ quoted option label; the recommended option comes first.
     Reason: D1 changed §6.1's gated row so that the statement Q9 put to the owner stays checked;
     the margin is small, so an update of elkjs re-runs `--grid` before the gate is trusted (S4's
     hand-over to S5). Decided 2026-12-22 (decision 47): „Seeds 1 bis 16“.
+
+13. **Q13 – How does a box with its name on one line show its open ends?** (S4's final check of
+    decision 47's round, S1; asked with the screenshots `m5-01` and `m5-07`)
+    - „Zahl im Kasten“: in the one-line range the number as a small tag at the right end inside
+      the process's own box (the owner's preview „│ Marketpl… (1)│“), the name cut that much
+      earlier (about two characters at the fit 0.394); the tag always belongs to its box and
+      never lies over another one. Where names are on two lines „n offen“ stays as it was
+      before decision 47's round (§9 D29).
+
+    Reason: with D34's places the „1 offen“ of „Marketplace order import“ stood beside
+    „Auskunftei“ and read as its count, and at 1280 × 800 the badges of „Marketplace order
+    import“ and „Order handling“ touched. This records the option chosen. Raised and decided
+    2026-12-22 (decision 48): „Zahl im Kasten“. Interpretation, the main session's: since Q14
+    moves the two lines to 0.85, the tag covers the whole one-line range from 0.3 to 0.85, and
+    „n offen“ shows as before only with two lines, from 0.85; an 18 px badge on a one-line box
+    between 0.45 and 0.85 would cover the name's end. Below 0.3, where no box shows a name,
+    „n offen“ stays fully above its box's right end (D29), as before.
+
+14. **Q14 – From which zoom does a name show on two lines?** (the render review of decision 47's
+    round, R2)
+    - „Eine Zeile bis 0,85“: names stay on one line of 11 px on screen up to zoom 0.85, the cut
+      growing with the zoom (about 18 characters at 0.6); from 0.85 the two lines of 13 px of
+      the drawing, at least 11.05 px on screen there. The threshold is 0.85 as the label says,
+      not 11 / 13 (0.846), and a name never gets smaller on screen when the zoom grows.
+
+    Reason: from 0.45 the two lines' 13 px of the drawing showed at 5.9 px on screen, so a zoom
+    step across 0.45 shrank the names from 11 px, and „Vergrößern“ from the fit 0.394 (to 0.549)
+    showed them at 7.1 px. This records the option chosen. Raised and decided 2026-12-22
+    (decision 48): „Eine Zeile bis 0,85“.
