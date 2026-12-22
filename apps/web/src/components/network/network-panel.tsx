@@ -282,13 +282,17 @@ export function NetworkLegend() {
 
 // ---------------------------------------------------------------- overview
 
-/** Processes with open ends listed before „und n weitere“. */
-const OPEN_ENDS_SHOWN = 5;
+/**
+ * Processes with open ends listed before „und n weitere“: four, so „Liste“ with a full page of
+ * 40 rows stays within the 60 controls of UX9 (M5 §4.6) beside the panel's top 5.
+ */
+const OPEN_ENDS_SHOWN = 4;
 
 /**
  * The panel's overview (M5 §4.3): the search, the counts as text, the work
  * link for reviewers, „Am stärksten verbunden“, „Offene Enden“, „Ohne
- * Verbindung im Netz: n“ and the legend.
+ * Verbindung im Netz: n“ and, beside the drawing, the legend (it explains the drawing's line
+ * ends, dashes and overlays, which „Liste“ names in words).
  */
 export function NetworkOverview({
   project,
@@ -299,6 +303,7 @@ export function NetworkOverview({
   proposals,
   canReview,
   unconnected,
+  legend,
   onSelect,
 }: {
   project: string;
@@ -313,6 +318,8 @@ export function NetworkOverview({
   canReview: boolean;
   /** Processes without a live relation or flow (`connected` false). */
   unconnected: number;
+  /** „Legende“: only beside the drawing, not in „Liste“. */
+  legend: boolean;
   onSelect: (ref: string) => void;
 }) {
   const top = mostConnected(nodes);
@@ -382,7 +389,7 @@ export function NetworkOverview({
           </Link>
         </p>
       ) : null}
-      <NetworkLegend />
+      {legend ? <NetworkLegend /> : null}
     </div>
   );
 }

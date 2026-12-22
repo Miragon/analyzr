@@ -439,6 +439,43 @@ describe('the process network map', () => {
     await waitFor(() => expect(router.state.location.search['q']).toBeUndefined());
   }, 30_000);
 
+  it('„Liste“ beside the panel: four processes with open ends, then „und n weitere“, no legend', async () => {
+    // so a full page of 40 rows stays within UX9's 60 controls (M5 §4.6)
+    const nodes = Array.from({ length: 6 }, (_, i) =>
+      networkNode({
+        ref: `m/o${i}#P`,
+        name: `Offen ${i}`,
+        openEnds: { total: 6 - i, byKind: { 'dangling-throw': 6 - i } },
+      }),
+    );
+    const edges = nodes.slice(1).map((node, i) =>
+      networkEdge({
+        type: 'message',
+        from: nodes[i]!.ref,
+        to: node.ref,
+        relations: [networkMember({ id: `rel_01O${i}` })],
+      }),
+    );
+    const { router, user } = setup('/projects/demo/network?view=list', {
+      network: processNetwork(nodes, edges),
+    });
+    await screen.findByTestId('network-list', {}, SLOW);
+    const aside = await panel();
+    expect(
+      within(within(aside).getByTestId('network-open-ends'))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Offen 06 offen', 'Offen 15 offen', 'Offen 24 offen', 'Offen 33 offen']);
+    expect(aside.textContent).toContain('und 2 weitere Prozesse mit offenen Enden');
+    // the legend explains the drawing's line ends and dashes: not beside „Liste“
+    expect(within(aside).queryByTestId('network-legend-toggle')).toBeNull();
+    await user.click(screen.getByTestId('network-view-net'));
+    // a wide screen's default view: no parameter
+    await waitFor(() => expect(router.state.location.search['view']).toBeUndefined());
+    await canvas();
+    expect(within(await panel()).getByTestId('network-legend-toggle')).toBeTruthy();
+  }, 30_000);
+
   it('filters by „Status“ and „Art“, offering only the types present; Abgelehnt only in „Liste“', async () => {
     const { router, user } = setup('/projects/demo/network?view=list', {
       network: processNetwork([ORDER, KREDIT, RECHNUNG, BESTELL], [CALL, GENERIC, REJECTED]),

@@ -500,6 +500,7 @@ export function NetworkPage() {
             proposals={proposals}
             canReview={can.canReview}
             unconnected={unconnected.length}
+            legend={!listMode}
             onSelect={chooseProcess}
           />
         )}
