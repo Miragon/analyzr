@@ -786,6 +786,51 @@ describe('the map’s states (M5 §4.9)', () => {
     expect((await screen.findByTestId('network-process')).textContent).toContain('Ausgehend (1)');
   }, 30_000);
 
+  it('a ?focus= request that fails says so where the focus view would be', async () => {
+    setup(`/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}&focus=1`, {
+      routes: {
+        [`GET ${BASE}`]: (call) =>
+          new URLSearchParams(call.search).has('focus')
+            ? json({ title: 'Internal Server Error', status: 500, code: 'internal' }, 500)
+            : json(NETWORK),
+      },
+    });
+    const card = await screen.findByTestId('network-focus-error', {}, SLOW);
+    expect(card.textContent).toContain('Umfeld konnte nicht geladen werden');
+    expect(screen.queryByTestId('network-loading')).toBeNull();
+    expect(screen.queryByTestId('network-canvas')).toBeNull();
+    // the panel still shows the process
+    expect((await screen.findByTestId('network-process-name')).textContent).toBe('Order handling');
+  }, 30_000);
+
+  it('past MAX_NETWORK_PROCESSES a link to no process ref (422) is dropped like a gone one', async () => {
+    const { nodes, edges } = chainOf(12);
+    const first = processNetwork(nodes, [], {
+      size: { ...processNetwork(nodes, edges).size, processes: 2400, edges: 3000 },
+      tooLarge: { models: 1200, relations: 9000, processes: 2400, edges: 3000 },
+    });
+    const { router } = setup('/projects/demo/network?process=not%20a%20ref', {
+      network: first,
+      routes: {
+        [`GET ${BASE}`]: (call) =>
+          new URLSearchParams(call.search).has('focus')
+            ? json(
+                {
+                  type: 'urn:analyzr:problem:validation',
+                  title: 'Unprocessable Content',
+                  status: 422,
+                  code: 'validation',
+                },
+                422,
+              )
+            : json(first),
+      },
+    });
+    await waitFor(() => expect(router.state.location.search['process']).toBeUndefined(), SLOW);
+    expect(getToasts().map((t) => t.title)).toContain('1 Prozess aus dem Link gibt es nicht mehr.');
+    expect(await screen.findByTestId('network-too-big')).toBeTruthy();
+  }, 30_000);
+
   it('past a read bound: the totals, no search and no focus view', async () => {
     setup('/projects/demo/network', {
       network: { projectId: 'prj_01DEMO', seq: 7, tooLarge: { models: 5200, relations: 61000 } },

@@ -84,6 +84,7 @@ export const NETWORK_TEXTS = {
   failed: 'Das Netz ließ sich nicht anordnen. Die Liste zeigt dieselben Verbindungen.',
   goneProcess: '1 Prozess aus dem Link gibt es nicht mehr.',
   goneEdge: '1 Verbindung aus dem Link gibt es nicht mehr.',
+  focusFailed: 'Umfeld konnte nicht geladen werden',
 } as const;
 
 /** A layout's outcome, per drawing (`canvasId`); none yet: pending. */
@@ -141,6 +142,18 @@ function StateCard({ children, testId }: { children: ReactNode; testId: string }
         {children}
       </div>
     </div>
+  );
+}
+
+/** A failed `?focus=` request (not a gone process): where the focus view would be. */
+function FocusError({ error }: { error: unknown }) {
+  return (
+    <Alert variant="destructive" data-testid="network-focus-failed">
+      <AlertTitle>{NETWORK_TEXTS.focusFailed}</AlertTitle>
+      <AlertDescription>
+        <ErrorText error={error} />
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -225,8 +238,11 @@ export function NetworkPage() {
   const focusQ = useQuery({ ...networkQuery(project, process), enabled: focusWanted });
   const focusAnswer = focusWanted ? focusQ.data?.answer : undefined;
   const focusNet = focusAnswer !== undefined && !isReadTooLarge(focusAnswer) ? focusAnswer : null;
-  const focusMissing =
-    focusWanted && focusQ.error instanceof ApiError && focusQ.error.status === 404;
+  const focusStatus = focusWanted && focusQ.error instanceof ApiError ? focusQ.error.status : null;
+  /** The link's process is gone (404) or is no process ref at all (422, or a 400 before it). */
+  const focusMissing = focusStatus === 404 || focusStatus === 422 || focusStatus === 400;
+  /** Any other failure of `?focus=`: said where the focus view would be, never an empty area. */
+  const focusFailed = focusWanted && focusQ.isError && !focusMissing;
 
   const nodes = useMemo(() => {
     const map = new Map<string, NetworkNode>();
@@ -630,6 +646,8 @@ export function NetworkPage() {
                     <Alert data-testid="network-failed">
                       <AlertDescription>{NETWORK_TEXTS.failed}</AlertDescription>
                     </Alert>
+                  ) : focusFailed ? (
+                    <FocusError error={focusQ.error} />
                   ) : tooBig && pastMax && !focusNet ? (
                     <Alert>
                       <AlertDescription>{NETWORK_TEXTS.tooBig}</AlertDescription>
@@ -657,6 +675,11 @@ export function NetworkPage() {
                   onLayoutFailed={onLayoutFailed}
                 />
               </Suspense>
+            ) : null}
+            {focusFailed ? (
+              <StateCard testId="network-focus-error">
+                <FocusError error={focusQ.error} />
+              </StateCard>
             ) : null}
             {empty && !focusWanted ? (
               <StateCard testId="network-empty">
