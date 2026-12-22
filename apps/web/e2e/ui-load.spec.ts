@@ -455,7 +455,7 @@ test('UX1/UX3 tasks: „Gutschrift“ found in two interactions on a phone, its 
   const { context, page } = await mobile(browser);
   try {
     await settle(page, `/projects/${NORDWIND}`, '[data-testid=model-search]');
-    await page.getByRole('searchbox', { name: 'Modell suchen' }).fill('Gutschrift'); // 1
+    await page.getByRole('searchbox', { name: 'Modell oder Prozess suchen' }).fill('Gutschrift'); // 1
     const rows = page.getByTestId('model-row');
     await expect(rows).toHaveCount(1);
     await rows.first().getByRole('link').first().click(); // 2

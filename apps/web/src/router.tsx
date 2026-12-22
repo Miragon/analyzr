@@ -3,6 +3,7 @@ import { createRouter, type RouterHistory } from '@tanstack/react-router';
 
 import { indexRoute } from './routes/index';
 import { modelViewRoute } from './routes/model-view';
+import { networkRoute } from './routes/network';
 import { projectRoute } from './routes/project';
 import { projectAgentsRoute } from './routes/project-agents';
 import { projectFindingsRoute } from './routes/project-findings';
@@ -34,6 +35,7 @@ export const routeTree = rootRoute.addChildren([
   modelViewRoute,
   reviewRoute,
   valueChainRoute,
+  networkRoute,
 ]);
 
 export function createAppRouter(options: { queryClient: QueryClient; history?: RouterHistory }) {

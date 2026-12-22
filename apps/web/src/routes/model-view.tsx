@@ -28,6 +28,7 @@ import type { CanvasHighlight } from '@/lib/bpmn-elements';
 import { useCanvasSheet } from '@/lib/canvas-sheet';
 import { collapsedSubprocess } from '@/lib/collapsed-subprocess';
 import { FINDING_KINDS, RELATION_TYPES, formatConfidence } from '@/lib/labels';
+import { networkTargetOf, type NetworkTarget } from '@/lib/network-search';
 import { derivedChip, importLossOf } from '@/lib/provenance';
 import {
   contentQuery,
@@ -89,6 +90,22 @@ interface ModelViewSearch {
   relation?: string;
   /** Selected element id, e.g. from a finding or a click on the canvas. */
   element?: string;
+  /**
+   * Opened from the process network map (M5 §4.2): the crumb reads „Prozessnetz“ and leads back
+   * to the map with `process` selected.
+   */
+  from?: 'network';
+  /** The map's selected process (`from=network`), for the way back. */
+  process?: string;
+}
+
+type ModelViewOrigin = Pick<ModelViewSearch, 'from' | 'process'>;
+
+/** The way back to the map, kept while the selection in the view changes. */
+function originOf(search: ModelViewSearch): ModelViewOrigin {
+  return search.from === 'network'
+    ? { from: 'network', ...(search.process ? { process: search.process } : {}) }
+    : {};
 }
 
 export const modelViewRoute = createRoute({
@@ -100,6 +117,11 @@ export const modelViewRoute = createRoute({
       out.relation = search['relation'];
     if (typeof search['element'] === 'string' && search['element'] !== '')
       out.element = search['element'];
+    if (search['from'] === 'network') {
+      out.from = 'network';
+      if (typeof search['process'] === 'string' && search['process'] !== '')
+        out.process = search['process'];
+    }
     return out;
   },
   component: ModelView,
@@ -130,12 +152,14 @@ function RelationItem({
   resolve,
   selected,
   project,
+  origin,
 }: {
   relation: Relation;
   modelKey: string;
   resolve: RefResolver;
   selected: boolean;
   project: string;
+  origin: ModelViewOrigin;
 }) {
   const { outgoing, local, remote } = perspective(relation, modelKey, resolve);
   const TypeIcon = TYPE_ICONS[relation.type];
@@ -155,7 +179,7 @@ function RelationItem({
       <Link
         from={modelViewRoute.fullPath}
         to="."
-        search={selected ? {} : { relation: relation.id }}
+        search={selected ? origin : { ...origin, relation: relation.id }}
         replace
         aria-current={selected ? 'true' : undefined}
         aria-label={`${type}, ${direction}: ${shortLabel(local)} ${outgoing ? 'nach' : 'von'} ${shortLabel(remote)} (${remote.modelKey})`}
@@ -195,7 +219,7 @@ function RelationItem({
               <Link
                 to="/projects/$project/models/$"
                 params={{ project, _splat: remote.modelKey }}
-                search={{ relation: relation.id }}
+                search={{ ...origin, relation: relation.id }}
                 data-testid="switch-model"
               >
                 <ArrowRightLeftIcon data-icon="inline-start" />
@@ -358,6 +382,7 @@ function ModelView() {
   const modelKey = stripTrailingSlashes(_splat ?? '');
   const search = modelViewRoute.useSearch();
   const navigate = modelViewRoute.useNavigate();
+  const origin = originOf(search);
   const sheet = useCanvasSheet();
   const tabsId = useId();
 
@@ -375,6 +400,18 @@ function ModelView() {
   });
   const questions = useQuery({ ...modelOpenQuestionsQuery(project, modelKey), enabled: !!model });
   const { resolve, byModel } = useProjectFacts(project, models.data);
+  // „Im Prozessnetz zeigen“ (M5 §4.2): the map's process, else the selected element's process.
+  const networkTarget: NetworkTarget | null =
+    origin.process?.startsWith(`${modelKey}#`) === true
+      ? { process: origin.process }
+      : networkTargetOf(
+          modelKey,
+          landscape.data?.models.find((m) => m.key === modelKey)?.processes,
+          search.element
+            ? (byModel.get(modelKey)?.facts.find((f) => f.elementId === search.element)
+                ?.processId ?? search.element)
+            : null,
+        );
   const amendableSelected =
     search.element !== undefined &&
     (byModel
@@ -556,7 +593,7 @@ function ModelView() {
               onElementClick={(elementId) => {
                 setClicked(true);
                 if (elementId === search.element) return;
-                void navigate({ search: { element: elementId }, replace: true });
+                void navigate({ search: { ...origin, element: elementId }, replace: true });
               }}
               onImportError={(message) =>
                 toast({
@@ -574,7 +611,11 @@ function ModelView() {
         wide={sheet.wide}
         project={project}
         projectName={info.data?.name ?? project}
-        area={{ label: 'Übersicht', to: '/projects/$project' }}
+        area={
+          origin.from === 'network'
+            ? { label: 'Prozessnetz', to: '/projects/$project/network', process: origin.process }
+            : { label: 'Übersicht', to: '/projects/$project' }
+        }
         title={title}
         subtitle={model?.name ? <span className="font-mono">{modelKey}</span> : null}
         chips={chips}
@@ -587,7 +628,7 @@ function ModelView() {
                 </Button>
               }
             >
-              <ModelMore project={project} model={model} />
+              <ModelMore project={project} model={model} network={networkTarget} />
             </Suspense>
           ) : null
         }
@@ -622,7 +663,7 @@ function ModelView() {
                 <Button
                   variant="ghost"
                   size="xs"
-                  onClick={() => void navigate({ search: {}, replace: true })}
+                  onClick={() => void navigate({ search: origin, replace: true })}
                   data-testid="panel-show-all"
                 >
                   <XIcon data-icon="inline-start" />
@@ -703,6 +744,7 @@ function ModelView() {
                   resolve={resolve}
                   selected={r.id === selected?.id}
                   project={project}
+                  origin={origin}
                 />
               ))}
             </ul>

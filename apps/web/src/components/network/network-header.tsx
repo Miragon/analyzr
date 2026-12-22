@@ -1,0 +1,283 @@
+import type { NetworkEdgeType, NetworkStatus } from '@analyzr/client';
+import { cn } from 'cn';
+import { CheckIcon, ChevronDownIcon, LinkIcon, MoreHorizontalIcon } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
+
+import { CanvasHeader } from '@/components/canvas-header';
+import { LightPopover, MENU_ITEM_CLASS } from '@/components/light-popover';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { RELATION_STATUSES } from '@/lib/labels';
+import { NETWORK_STATUS_ORDER, edgeTypeLabel } from '@/lib/network';
+import { toast } from '@/lib/toast';
+
+/** A chip with a popover of checkboxes: „Status“ or „Art“ (M5 §4.5). */
+function CheckChip<T extends string>({
+  label,
+  options,
+  selected,
+  onChange,
+  hint,
+  testId,
+}: {
+  label: string;
+  options: readonly { value: T; label: string; note?: string }[];
+  selected: ReadonlySet<T>;
+  onChange: (next: Set<T>) => void;
+  hint?: string;
+  testId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const on = options.filter((o) => selected.has(o.value));
+  const all = on.length === options.length;
+  return (
+    <LightPopover
+      open={open}
+      onOpenChange={setOpen}
+      label={label}
+      align="start"
+      testId={`${testId}-popover`}
+      trigger={(props) => (
+        <Button variant="outline" size="xs" data-testid={testId} {...props}>
+          {all ? label : `${label} (${on.length})`}
+          <ChevronDownIcon data-icon="inline-end" />
+        </Button>
+      )}
+    >
+      <fieldset className="flex w-60 flex-col gap-2 p-3">
+        <legend className="sr-only">{label}</legend>
+        {options.map((o) => {
+          const checked = selected.has(o.value);
+          // the last one stays: no filter at all would show nothing
+          const last = checked && on.length === 1;
+          return (
+            <label
+              key={o.value}
+              htmlFor={`${id}-${o.value}`}
+              className="flex items-start gap-2 text-sm"
+            >
+              <Checkbox
+                id={`${id}-${o.value}`}
+                checked={checked}
+                disabled={last}
+                className="mt-0.5"
+                onCheckedChange={(value) => {
+                  const next = new Set(selected);
+                  if (value === true) next.add(o.value);
+                  else next.delete(o.value);
+                  onChange(next);
+                }}
+              />
+              <span className="flex flex-col">
+                {o.label}
+                {o.note ? <span className="text-xs text-muted-foreground">{o.note}</span> : null}
+              </span>
+            </label>
+          );
+        })}
+        {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      </fieldset>
+    </LightPopover>
+  );
+}
+
+export function StatusChip({
+  selected,
+  onChange,
+}: {
+  selected: ReadonlySet<NetworkStatus>;
+  onChange: (next: Set<NetworkStatus>) => void;
+}) {
+  return (
+    <CheckChip
+      label="Status"
+      options={NETWORK_STATUS_ORDER.map((s) => ({
+        value: s,
+        label: RELATION_STATUSES[s].label,
+        ...(s === 'rejected' ? { note: 'nur in der Liste' } : {}),
+      }))}
+      selected={selected}
+      onChange={onChange}
+      hint="„Im Modell“ hat keinen Status und folgt nur „Art“."
+      testId="network-status-chip"
+    />
+  );
+}
+
+export function TypeChip({
+  types,
+  selected,
+  onChange,
+}: {
+  /** The types present in the data: only these are offered. */
+  types: readonly NetworkEdgeType[];
+  selected: ReadonlySet<NetworkEdgeType>;
+  onChange: (next: Set<NetworkEdgeType>) => void;
+}) {
+  return (
+    <CheckChip
+      label="Art"
+      options={types.map((t) => ({ value: t, label: edgeTypeLabel(t) }))}
+      selected={selected}
+      onChange={onChange}
+      testId="network-type-chip"
+    />
+  );
+}
+
+/** „Netz | Liste“. */
+export function ViewSwitch({
+  list,
+  onChange,
+  netDisabled,
+}: {
+  list: boolean;
+  onChange: (list: boolean) => void;
+  /** The layout failed: the drawing is not offered. */
+  netDisabled: boolean;
+}) {
+  const item = (label: string, pressed: boolean, value: boolean, disabled = false) => (
+    <Button
+      variant={pressed ? 'secondary' : 'ghost'}
+      size="xs"
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={() => onChange(value)}
+      data-testid={value ? 'network-view-list' : 'network-view-net'}
+    >
+      {label}
+    </Button>
+  );
+  return (
+    <span
+      role="group"
+      aria-label="Darstellung"
+      className="inline-flex items-center gap-0.5 rounded-md border p-0.5"
+    >
+      {item('Netz', !list, false, netDisabled)}
+      {item('Liste', list, true)}
+    </span>
+  );
+}
+
+/** „Mehr“: „Link kopieren“ and „Prozesse ohne Verbindung zeigen“ (M5 §4.3, §3.4). */
+export function NetworkMore({
+  link,
+  unconnected,
+  onUnconnected,
+  compact,
+}: {
+  /** The map's URL with its state (M5 §3.4: a view is a link). */
+  link: string;
+  unconnected: boolean;
+  onUnconnected: (show: boolean) => void;
+  /** A phone's top bar: an icon button. */
+  compact: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast({ tone: 'success', title: 'Link kopiert' });
+    } catch {
+      toast({
+        tone: 'danger',
+        title: 'Kopieren hat nicht geklappt',
+        description:
+          'Der Browser erlaubt keinen Zugriff auf die Zwischenablage. Kopiere die Adresse aus der Adresszeile.',
+      });
+    }
+  };
+  return (
+    <LightPopover
+      open={open}
+      onOpenChange={setOpen}
+      role="menu"
+      label="Mehr"
+      testId="network-more-menu"
+      trigger={(props) =>
+        compact ? (
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="Mehr"
+            data-testid="network-more"
+            {...props}
+          >
+            <MoreHorizontalIcon />
+          </Button>
+        ) : (
+          <Button variant="outline" size="xs" data-testid="network-more" {...props}>
+            Mehr
+            <ChevronDownIcon data-icon="inline-end" />
+          </Button>
+        )
+      }
+    >
+      <div className="flex flex-col p-1">
+        <button
+          type="button"
+          role="menuitem"
+          className={MENU_ITEM_CLASS}
+          onClick={() => {
+            setOpen(false);
+            void copy();
+          }}
+          data-testid="network-copy-link"
+        >
+          <LinkIcon aria-hidden />
+          Link kopieren
+        </button>
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={unconnected}
+          className={MENU_ITEM_CLASS}
+          onClick={() => {
+            setOpen(false);
+            onUnconnected(!unconnected);
+          }}
+          data-testid="network-show-unconnected"
+        >
+          <CheckIcon aria-hidden className={cn(!unconnected && 'invisible')} />
+          Prozesse ohne Verbindung zeigen
+        </button>
+      </div>
+    </LightPopover>
+  );
+}
+
+/**
+ * The map's header (M5 §4.3): the crumb „Übersicht“, the title „Prozessnetz“,
+ * the chips „Status“, „Art“ and „Netz | Liste“ (on a phone only the first
+ * chip shows, so it is „Netz | Liste“ there and the filters sit above the
+ * list), and „Mehr“.
+ */
+export function NetworkHeader({
+  wide,
+  project,
+  projectName,
+  chips,
+  more,
+}: {
+  wide: boolean;
+  project: string;
+  projectName: string;
+  chips: readonly ReactNode[];
+  more: ReactNode;
+}) {
+  return (
+    <CanvasHeader
+      wide={wide}
+      project={project}
+      projectName={projectName}
+      area={{ label: 'Übersicht', to: '/projects/$project' }}
+      title="Prozessnetz"
+      chips={chips}
+      more={more}
+      size="wide"
+      testId="network-header"
+    />
+  );
+}

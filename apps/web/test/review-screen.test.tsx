@@ -92,10 +92,16 @@ function setup(
     role,
     relations = [X, M, D, H],
     routes = {},
+    landscapeModels = [],
+    processOf = {},
   }: {
     role?: Project['role'];
     relations?: Relation[];
     routes?: Parameters<typeof stubApi>[0];
+    /** The landscape's models with their processes. */
+    landscapeModels?: Landscape['models'];
+    /** `processId` of facts by ref. */
+    processOf?: Record<string, string>;
   } = {},
 ) {
   stubApi({
@@ -109,7 +115,7 @@ function setup(
   const landscape: Landscape = {
     projectId: 'prj_01DEMO',
     seq: 1,
-    models: [],
+    models: landscapeModels,
     relations,
     findings: [],
   };
@@ -135,7 +141,9 @@ function setup(
       revisionId: m.headRevisionId,
       factsVersion: '1',
       processes: [],
-      facts: facts.filter((f) => f.modelKey === m.key),
+      facts: facts
+        .filter((f) => f.modelKey === m.key)
+        .map((f) => (processOf[f.ref] ? { ...f, processId: processOf[f.ref]! } : f)),
       messageFlows: [],
     });
     queryClient.setQueryData(contentQuery(ref).queryKey, { xml: `<xml model="${m.key}"/>` });
@@ -256,6 +264,57 @@ describe('the review screen since UX5', () => {
     const back = await screen.findByTestId('review-back');
     expect(back.textContent).toBe('Offene Fragen');
     expect(back.getAttribute('href')).toBe('/projects/demo/open-questions');
+  });
+
+  it('leads back to „Prozessnetz“ when opened from the map, and shows the relation there (M5 §4.2)', async () => {
+    const ref = encodeURIComponent('a/one#P_One');
+    setup(`/projects/demo/review/rel_01X?from=network&process=${ref}`, { role: 'owner' });
+    const back = await screen.findByTestId('review-back');
+    expect(back.textContent).toBe('Prozessnetz');
+    const url = new URL(back.getAttribute('href')!, 'http://localhost');
+    expect(url.pathname).toBe('/projects/demo/network');
+    expect(url.searchParams.get('process')).toBe('a/one#P_One');
+    const show = await screen.findByTestId('review-network');
+    expect(show.textContent).toBe('Im Prozessnetz zeigen');
+    expect(
+      new URL(show.getAttribute('href')!, 'http://localhost').searchParams.get('process'),
+    ).toBe('a/one#P_One');
+  });
+
+  it('shows the source’s process in the map, found from its fact', async () => {
+    setup('/projects/demo/review/rel_01X', {
+      role: 'owner',
+      landscapeModels: [
+        {
+          id: models[0]!.id,
+          key: 'a/one',
+          name: null,
+          stage: 'incorporated',
+          processes: [
+            {
+              ref: 'a/one#P_One',
+              processId: 'P_One',
+              name: 'Eins',
+              participantName: null,
+              isExecutable: true,
+            },
+            {
+              ref: 'a/one#P_Two',
+              processId: 'P_Two',
+              name: 'Zwei',
+              participantName: null,
+              isExecutable: true,
+            },
+          ],
+        },
+      ],
+      processOf: { 'a/one#S': 'P_Two' },
+    });
+    const show = await screen.findByTestId('review-network');
+    expect(
+      new URL(show.getAttribute('href')!, 'http://localhost').searchParams.get('process'),
+    ).toBe('a/one#P_Two');
+    expect((await screen.findByTestId('review-back')).textContent).toBe('Zu prüfen');
   });
 
   it('answers a held relation from the decision bar instead of „Vormerken“', async () => {

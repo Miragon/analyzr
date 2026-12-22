@@ -9,6 +9,7 @@ import {
   EyeIcon,
   InfoIcon,
   LocateIcon,
+  NetworkIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
@@ -30,6 +31,7 @@ import { useAutoAcceptIndex } from '@/lib/auto-accept-actions';
 import type { CanvasHighlight } from '@/lib/bpmn-elements';
 import { useCanvasSheet } from '@/lib/canvas-sheet';
 import { formatConfidence } from '@/lib/labels';
+import { networkTargetOf, type NetworkTarget } from '@/lib/network-search';
 import { useMediaQuery } from '@/lib/media';
 import { useProjectPermissions } from '@/lib/permissions';
 import {
@@ -82,9 +84,13 @@ interface ReviewScreenSearch extends QueueFilters, Omit<RelationFilters, 'tier' 
    * link and the end of the list lead back there (UX5). Opened from a result view of
    * „Relationen“ (a row's „Öffnen“, UX9) with its filters (`status`, `tier`, `type`, `model`,
    * `auto`) and rows shown (`shown`): J/K walk that list, the back link returns to it, a
-   * decision stays on the relation.
+   * decision stays on the relation. Opened from the process network map (M5 §4.2, a relation
+   * row's „Prüfen“ or „Ansehen“): the back link leads to the map with `process` selected, J/K walk
+   * the queue, a decision stays on the relation.
    */
-  from?: 'open-questions' | 'relations';
+  from?: 'open-questions' | 'relations' | 'network';
+  /** The map's selected process (`from=network`), for the way back. */
+  process?: string;
   /** The result view's rows shown (`from=relations`), kept for the way back. */
   shown?: number;
 }
@@ -105,6 +111,14 @@ export const reviewRoute = createRoute({
           ...parseQueueFilters(search),
           ...(search['view'] === 'held' ? { view: 'held' as const } : {}),
           ...(search['from'] === 'open-questions' ? { from: 'open-questions' as const } : {}),
+          ...(search['from'] === 'network'
+            ? {
+                from: 'network' as const,
+                ...(typeof search['process'] === 'string' && search['process'] !== ''
+                  ? { process: search['process'] }
+                  : {}),
+              }
+            : {}),
         }),
     ...(search['pane'] === 'from' || search['pane'] === 'to' ? { pane: search['pane'] } : {}),
   }),
@@ -317,6 +331,7 @@ function ReviewScreen() {
   );
   const held = search.view === 'held';
   const fromQuestions = search.from === 'open-questions';
+  const fromNetwork = search.from === 'network';
   // A result view's filters (UX9): its rows in its order, and its way back.
   const results = useMemo<RelationFilters | null>(
     () =>
@@ -383,7 +398,9 @@ function ReviewScreen() {
     ? { from: 'relations' as const }
     : fromQuestions
       ? { from: 'open-questions' as const }
-      : {};
+      : fromNetwork
+        ? { from: 'network' as const, ...(search.process ? { process: search.process } : {}) }
+        : {};
   const keep = { ...(search.pane ? { pane: search.pane } : {}), ...origin };
 
   const goTo = (id: string) => {
@@ -396,11 +413,17 @@ function ReviewScreen() {
   const toList = () =>
     fromQuestions
       ? void navigate({ to: '/projects/$project/open-questions', params: { project } })
-      : void navigate({
-          to: '/projects/$project/review',
-          params: { project },
-          search: queueSearch,
-        });
+      : fromNetwork
+        ? void navigate({
+            to: '/projects/$project/network',
+            params: { project },
+            search: search.process ? { process: search.process } : {},
+          })
+        : void navigate({
+            to: '/projects/$project/review',
+            params: { project },
+            search: queueSearch,
+          });
 
   /** Shows a cited element; switches to its pane when only the other one is shown. */
   const showEvidence = (target: FocusTarget) => {
@@ -420,8 +443,8 @@ function ReviewScreen() {
   });
 
   function onDecided(outcome: DecisionOutcome) {
-    // not from the queue (held, decided) or from a result view: stay and show the result
-    if (nav.index < 0 || results) return;
+    // not from the queue (held, decided), from a result view or from the map: stay and show it
+    if (nav.index < 0 || results || fromNetwork) return;
     if (nav.next) goTo(nav.next.id);
     else {
       toast({
@@ -458,6 +481,17 @@ function ReviewScreen() {
   const focusFor = (modelKey: string, own: string | null): string | null =>
     evidence?.modelKey === modelKey ? evidence.elementId : own;
 
+  // „Im Prozessnetz zeigen“ (M5 §4.2): the map's process, else the process of the relation's source.
+  const networkTarget: NetworkTarget | null =
+    fromNetwork && search.process
+      ? { process: search.process }
+      : relation && from
+        ? networkTargetOf(
+            from.modelKey,
+            landscape.data?.models.find((m) => m.key === from.modelKey)?.processes,
+            facts.find((f) => f.ref === relation.from)?.processId ?? from.elementId,
+          )
+        : null;
   const notFound = relationQ.error instanceof ApiError && relationQ.error.status === 404;
   const loadError = relationQ.error ?? models.error ?? landscape.error;
   const fromName = relation ? sideName(resolve(relation.from)) : '';
@@ -468,9 +502,11 @@ function ReviewScreen() {
     ? RESULT_VIEW_LABELS[resultViewOf(results)]
     : fromQuestions
       ? 'Offene Fragen'
-      : held
-        ? 'Vorgemerkt'
-        : 'Zu prüfen';
+      : fromNetwork
+        ? 'Prozessnetz'
+        : held
+          ? 'Vorgemerkt'
+          : 'Zu prüfen';
   // J/K walk proposals in the queue, relations in a result view.
   const [previousLabel, nextLabel] = results
     ? ['Vorherige Relation (K)', 'Nächste Relation (J)']
@@ -498,6 +534,16 @@ function ReviewScreen() {
           <Link
             to="/projects/$project/open-questions"
             params={{ project }}
+            data-testid="review-back"
+          >
+            <ArrowLeftIcon data-icon="inline-start" />
+            {back}
+          </Link>
+        ) : fromNetwork ? (
+          <Link
+            to="/projects/$project/network"
+            params={{ project }}
+            search={search.process ? { process: search.process } : {}}
             data-testid="review-back"
           >
             <ArrowLeftIcon data-icon="inline-start" />
@@ -576,6 +622,25 @@ function ReviewScreen() {
           <ToggleGroupItem value="from">Von</ToggleGroupItem>
           <ToggleGroupItem value="to">Nach</ToggleGroupItem>
         </ToggleGroup>
+      ) : null}
+      {networkTarget ? (
+        <Button
+          variant="ghost"
+          size={sheet.wide ? 'sm' : 'icon-sm'}
+          asChild
+          title={sheet.wide ? undefined : 'Im Prozessnetz zeigen'}
+        >
+          <Link
+            to="/projects/$project/network"
+            params={{ project }}
+            search={networkTarget}
+            aria-label={sheet.wide ? undefined : 'Im Prozessnetz zeigen'}
+            data-testid="review-network"
+          >
+            <NetworkIcon data-icon={sheet.wide ? 'inline-start' : undefined} />
+            {sheet.wide ? 'Im Prozessnetz zeigen' : null}
+          </Link>
+        </Button>
       ) : null}
     </>
   );

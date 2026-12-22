@@ -1,0 +1,198 @@
+import type { NetworkEdge, NetworkNode } from '@analyzr/client';
+import { cn } from 'cn';
+import type { ReactNode } from 'react';
+
+import { Button } from '@/components/ui/button';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { RELATION_PAGE } from '@/lib/relation-filters';
+import {
+  GENERIC_FLAG,
+  edgeIsGeneric,
+  edgeStatusText,
+  edgeTotal,
+  edgeTypeLabel,
+  formatCount,
+  memberPreview,
+  nodeTitle,
+} from '@/lib/network';
+
+import { EDGE_TYPE_ICONS } from './edge-icons';
+
+/** Processes without a connection listed before „und n weitere“, within the page's controls. */
+const UNCONNECTED_SHOWN = 20;
+
+/**
+ * „Liste“ (M5 §4.6): the table „Verbindungen“ (Von | Art | Nach | Status |
+ * Anzahl) under the page's filters, each edge with a second line of its first
+ * members' element labels („+n“ for the rest) and „Allgemeiner Name“; the
+ * first `RELATION_PAGE` rows, then „Weitere … anzeigen“ (`?shown=`); then
+ * „Prozesse ohne Verbindung“. The accessible equivalent of the drawing, and
+ * its fallback when the layout fails.
+ */
+export function NetworkList({
+  rows,
+  nameOf,
+  shown,
+  onShownChange,
+  selectedKey,
+  onSelectEdge,
+  unconnected,
+  onSelectProcess,
+  notice,
+  empty,
+}: {
+  rows: readonly NetworkEdge[];
+  nameOf: (ref: string) => string;
+  /** Rows shown (`?shown=`), {@link RELATION_PAGE} without. */
+  shown: number | undefined;
+  onShownChange: (shown: number) => void;
+  selectedKey: string | null;
+  onSelectEdge: (key: string) => void;
+  /** „Prozesse ohne Verbindung“, in German name order. */
+  unconnected: readonly NetworkNode[];
+  onSelectProcess: (ref: string) => void;
+  /** Above the table: the layout failure, or a state of the page. */
+  notice?: ReactNode;
+  /** Instead of an empty table. */
+  empty: string;
+}) {
+  const limit = shown ?? RELATION_PAGE;
+  const visible = rows.slice(0, limit);
+  const rest = rows.length - visible.length;
+  return (
+    <div className="flex flex-col gap-4" data-testid="network-list">
+      {notice}
+      <section aria-labelledby="network-list-title" className="flex flex-col gap-2">
+        <h2 id="network-list-title" className="text-base font-semibold">
+          Verbindungen
+          <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
+            {formatCount(rows.length)}
+          </span>
+        </h2>
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="network-list-empty">
+            {empty}
+          </p>
+        ) : (
+          <div className="rounded-xl border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Von</TableHead>
+                  <TableHead>Art</TableHead>
+                  <TableHead>Nach</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Anzahl</TableHead>
+                </TableRow>
+              </TableHeader>
+              {visible.map((e) => {
+                const Icon = EDGE_TYPE_ICONS[e.type];
+                const selected = e.key === selectedKey;
+                const preview = memberPreview(e);
+                const generic = edgeIsGeneric(e);
+                return (
+                  <TableBody
+                    key={e.key}
+                    className={cn(selected && 'bg-accent')}
+                    data-testid="network-row"
+                    data-selected={selected ? 'true' : undefined}
+                  >
+                    <TableRow className="border-0">
+                      <TableCell className="max-w-56 align-top whitespace-normal">
+                        <button
+                          type="button"
+                          className="text-left font-medium break-words text-link hover:underline"
+                          aria-label={`${nameOf(e.from)} – ${edgeTypeLabel(e.type)} – ${nameOf(e.to)}`}
+                          aria-pressed={selected}
+                          onClick={() => onSelectEdge(e.key)}
+                        >
+                          {nameOf(e.from)}
+                        </button>
+                      </TableCell>
+                      <TableCell className="align-top">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Icon className="size-4 text-muted-foreground" aria-hidden />
+                          {edgeTypeLabel(e.type)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="max-w-56 align-top break-words whitespace-normal">
+                        {nameOf(e.to)}
+                      </TableCell>
+                      <TableCell className="align-top whitespace-normal">
+                        {edgeStatusText(e)}
+                      </TableCell>
+                      <TableCell className="text-right align-top tabular-nums">
+                        {formatCount(edgeTotal(e))}
+                      </TableCell>
+                    </TableRow>
+                    {preview || generic ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={5}
+                          className="pt-0 text-xs break-words whitespace-normal text-muted-foreground"
+                        >
+                          {preview}
+                          {generic ? (
+                            <span className="ml-1.5 font-medium text-foreground">
+                              {GENERIC_FLAG}
+                            </span>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </TableBody>
+                );
+              })}
+            </Table>
+          </div>
+        )}
+        {rest > 0 ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={() => onShownChange(limit + RELATION_PAGE)}
+            data-testid="network-list-more"
+          >
+            {`Weitere ${Math.min(RELATION_PAGE, rest)} anzeigen (${formatCount(rest)} übrig)`}
+          </Button>
+        ) : null}
+      </section>
+      {unconnected.length > 0 ? (
+        <section aria-labelledby="network-unconnected-title" className="flex flex-col gap-2">
+          <h2 id="network-unconnected-title" className="text-base font-semibold">
+            Prozesse ohne Verbindung
+            <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
+              {formatCount(unconnected.length)}
+            </span>
+          </h2>
+          <ul className="flex flex-col gap-1 rounded-xl border bg-card p-3 text-sm">
+            {unconnected.slice(0, UNCONNECTED_SHOWN).map((n) => (
+              <li key={n.ref}>
+                <button
+                  type="button"
+                  className="text-left break-words text-link hover:underline"
+                  onClick={() => onSelectProcess(n.ref)}
+                >
+                  {nodeTitle(n)}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {unconnected.length > UNCONNECTED_SHOWN ? (
+            <p className="text-xs text-muted-foreground">
+              {`und ${formatCount(unconnected.length - UNCONNECTED_SHOWN)} weitere; „Prozess suchen …“ findet jeden`}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
+  );
+}

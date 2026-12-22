@@ -9,6 +9,10 @@ import { render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 
+import type {
+  NetworkCanvasHandle,
+  NetworkCanvasProps,
+} from '../../src/components/network/network-canvas-types';
 import { Toaster } from '../../src/components/toaster';
 
 export function renderWithQuery(ui: ReactNode) {
@@ -153,4 +157,109 @@ function pointerEvents(element: HTMLElement): string | undefined {
     if (value && value !== 'inherit' && value !== 'unset') return value;
   }
   return undefined;
+}
+
+/**
+ * What the mocked process network canvas records and how it answers (M5 §6.4): diagram-js and
+ * the ELK worker need a real browser (`e2e/network*.spec.ts`). Create it in `vi.hoisted` and
+ * mock the canvas module with {@link networkCanvasModule}:
+ *
+ * ```ts
+ * const net = vi.hoisted((): NetworkCanvasStub => ({ props: null, outcome: 'fits', calls: [] }));
+ * vi.mock('@/components/network/canvas/network-canvas', async () =>
+ *   (await import('./support/render')).networkCanvasModule(net),
+ * );
+ * ```
+ */
+export interface NetworkCanvasStub {
+  /** The props of the last render. */
+  props: NetworkCanvasProps | null;
+  /**
+   * What each new view's layout reports: drawn and fitting, drawn but too wide for an overview
+   * (`overviewFits` false; a focus view always fits), rejected, or nothing at all (a layout still
+   * running, which only the budget ends).
+   */
+  outcome: 'fits' | 'too-wide' | 'fails' | 'hangs';
+  /** The handle's calls, by name: `fit`, `fitSelection`, `zoomIn`, `zoomOut`, `terminateWorker`. */
+  calls: string[];
+}
+
+/**
+ * The module `@/components/network/canvas/network-canvas` for `vi.mock`: a stand-in that lists
+ * the drawn processes as buttons (a click selects, as a click on a box does), shows its props as
+ * data attributes, reports each view once as `stub.outcome` says and records the handle's calls.
+ */
+export async function networkCanvasModule(stub: NetworkCanvasStub) {
+  const React = await import('react');
+  function NetworkCanvasStub(
+    props: NetworkCanvasProps,
+    ref: React.ForwardedRef<NetworkCanvasHandle>,
+  ) {
+    stub.props = props;
+    React.useImperativeHandle(
+      ref,
+      (): NetworkCanvasHandle => ({
+        fit: () => void stub.calls.push('fit'),
+        fitSelection: () => void stub.calls.push('fitSelection'),
+        zoomIn: () => void stub.calls.push('zoomIn'),
+        zoomOut: () => void stub.calls.push('zoomOut'),
+        terminateWorker: () => void stub.calls.push('terminateWorker'),
+      }),
+      [],
+    );
+    const { view, onLaidOut, onLayoutFailed } = props;
+    const id =
+      view.kind === 'focus'
+        ? `focus:${view.network.graphKey}:${view.process}`
+        : `overview:${view.network.graphKey}`;
+    React.useEffect(() => {
+      if (stub.outcome === 'fails') onLayoutFailed(new Error('ELK: layout failed'));
+      else if (stub.outcome !== 'hangs')
+        onLaidOut({
+          kind: view.kind,
+          width: 1000,
+          height: 600,
+          scale: 1,
+          fits: view.kind === 'focus' || stub.outcome === 'fits',
+        });
+      // once per view, like the real canvas
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id]);
+    const drawn = view.network.nodes.filter((n) =>
+      view.kind === 'focus'
+        ? true
+        : view.network.edges.some((e) => e.live && (e.from === n.ref || e.to === n.ref)),
+    );
+    const selection = props.selection
+      ? props.selection.kind === 'process'
+        ? props.selection.ref
+        : props.selection.key
+      : '';
+    return (
+      <div
+        role="group"
+        aria-label={props.label}
+        data-testid="network-canvas"
+        data-view={view.kind}
+        data-process={view.kind === 'focus' ? view.process : ''}
+        data-selection={selection}
+        data-hits={[...props.hits].join(',')}
+        data-viewport={props.viewport}
+        data-unconnected={String(props.unconnected)}
+        data-statuses={[...props.filters.statuses].join(',')}
+        data-types={[...props.filters.types].join(',')}
+      >
+        {drawn.map((n) => (
+          <button
+            key={n.ref}
+            type="button"
+            onClick={() => props.onSelect({ kind: 'process', ref: n.ref })}
+          >
+            {n.name}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  return { default: React.forwardRef(NetworkCanvasStub) };
 }

@@ -11,6 +11,7 @@ import type {
   CandidatePassState,
   Health,
   Landscape,
+  LandscapeModel,
   Model,
   Project,
   Relation,
@@ -317,6 +318,8 @@ interface Setup {
   pairs?: number;
   /** `ProjectSummary.candidates` (owner decision 36). */
   candidates?: CandidatePassState;
+  /** The landscape's models with their processes (M5 §4.2's process hits). */
+  landscapeModels?: LandscapeModel[];
 }
 
 function setup(path: string, s: Setup = {}) {
@@ -331,7 +334,7 @@ function setup(path: string, s: Setup = {}) {
   const landscape: Landscape = {
     projectId: 'prj_01DEMO',
     seq: 7,
-    models: [],
+    models: s.landscapeModels ?? [],
     relations: s.relations ?? [],
     findings: [],
   };
@@ -768,16 +771,102 @@ describe('„Übersicht“', () => {
         model({ key: 'service/ruecklastschrift', name: 'Rücklastschrift prüfen' }),
       ],
     });
-    await user.type(await screen.findByRole('searchbox', { name: 'Modell suchen' }), 'gutschrift');
+    await user.type(
+      await screen.findByRole('searchbox', { name: 'Modell oder Prozess suchen' }),
+      'gutschrift',
+    );
     await waitFor(() => expect(screen.getAllByTestId('model-row')).toHaveLength(1));
     expect(router.state.location.search).toEqual({ q: 'gutschrift' });
-    await user.clear(screen.getByRole('searchbox', { name: 'Modell suchen' }));
-    await user.type(screen.getByRole('searchbox', { name: 'Modell suchen' }), 'rücklast');
+    await user.clear(screen.getByRole('searchbox', { name: 'Modell oder Prozess suchen' }));
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Modell oder Prozess suchen' }),
+      'rücklast',
+    );
     await waitFor(() =>
       expect(screen.getAllByTestId('model-row').map((r) => r.dataset['modelKey'])).toEqual([
         'service/ruecklastschrift',
       ]),
     );
+  });
+
+  it('finds processes and pools too, each with „Im Prozessnetz zeigen“; „Prozessnetz“ opens the map', async () => {
+    const kredit = model({ key: 'finanzen/kredit', name: 'Kredit' });
+    const process = (ref: `${string}#${string}`, name: string | null, pool: string | null) => ({
+      ref,
+      processId: ref.split('#')[1]!,
+      name,
+      participantName: pool,
+      isExecutable: true,
+    });
+    const { router, user } = setup('/projects/demo', {
+      models: [kredit, model({ key: 'vertrieb/order', name: 'Order handling' })],
+      landscapeModels: [
+        {
+          id: kredit.id,
+          key: kredit.key,
+          name: kredit.name,
+          stage: kredit.stage,
+          processes: [
+            process(
+              'finanzen/kredit#P_Pruefen',
+              'Kreditprüfung',
+              'Nordwind Handel – Kreditmanagement',
+            ),
+            process('finanzen/kredit#P_Limit', 'Kreditlimit setzen', null),
+            process('finanzen/kredit#P_Pool', null, 'Kreditbüro'),
+          ],
+        },
+      ],
+    });
+    const map = await screen.findByTestId('open-network');
+    expect(map.textContent).toBe('Prozessnetz');
+    expect(map.getAttribute('href')).toBe('/projects/demo/network');
+    const box = screen.getByRole('searchbox', { name: 'Modell oder Prozess suchen' });
+    expect(box.getAttribute('placeholder')).toBe('Modell oder Prozess suchen …');
+    expect(screen.queryByTestId('process-hits')).toBeNull();
+    // a pool's name, umlauts folded
+    await user.type(box, 'kreditmanagement');
+    const hits = await screen.findByTestId('process-hits');
+    expect(
+      within(hits)
+        .getAllByTestId('process-hit')
+        .map((h) => h.textContent),
+    ).toEqual(['Kreditprüfung · Pool „Nordwind Handel – Kreditmanagement“Im Prozessnetz zeigen']);
+    const show = within(hits).getByRole('link', { name: 'Im Prozessnetz zeigen' });
+    const url = new URL(show.getAttribute('href')!, 'http://localhost');
+    expect(url.pathname).toBe('/projects/demo/network');
+    expect(url.searchParams.get('process')).toBe('finanzen/kredit#P_Pruefen');
+    // no model is called so: the process hits stand alone, no „Kein Modell …“
+    expect(screen.queryAllByTestId('model-row')).toHaveLength(0);
+    expect(screen.queryByText('Kein Modell und kein Prozess passt')).toBeNull();
+    // the models' and the processes' hits side by side, by name
+    await user.clear(box);
+    await user.type(box, 'kredit');
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('process-hits'))
+          .getAllByTestId('process-hit')
+          .map((h) => h.textContent),
+      ).toEqual([
+        'KreditbüroIm Prozessnetz zeigen',
+        'Kreditlimit setzenIm Prozessnetz zeigen',
+        'Kreditprüfung · Pool „Nordwind Handel – Kreditmanagement“Im Prozessnetz zeigen',
+      ]),
+    );
+    expect(screen.getAllByTestId('model-row').map((r) => r.dataset['modelKey'])).toEqual([
+      'finanzen/kredit',
+    ]);
+    await user.clear(box);
+    await user.type(box, 'zzz');
+    expect(await screen.findByText('Kein Modell und kein Prozess passt')).toBeTruthy();
+    // the four tabs stay, and the map has none
+    const nav = screen.getByRole('navigation', { name: 'Projektbereiche' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((l) => l.textContent.replace(/\d+.*/, '').trim()),
+    ).toEqual(['Übersicht', 'Relationen', 'Wertschöpfungskette', 'Offene Fragen']);
+    expect(router.state.location.search).toEqual({ q: 'zzz' });
   });
 
   it('filters by the phase chips (stages with models only) and links their proposals', async () => {

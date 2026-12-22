@@ -1,0 +1,900 @@
+/**
+ * The process network map in jsdom (M5 §6.4): the whole app with `stubApi` and the mocked canvas
+ * of `test/support/render.tsx`. `validateSearch`; the data through the generated client with its
+ * ETag; the panel's overview, process and edge views with their texts and link targets
+ * (`?element=`, `from=network`); the search, the filters and the list with its paging; every
+ * state of §4.9 (empty, above the cap, past `MAX_NETWORK_PROCESSES`, past a read bound, too wide,
+ * a failed layout and the budget, `terminateWorker()` on unmount); the phone; viewers and the
+ * demo see no write action and no id.
+ */
+import type { Health, NetworkEdge, NetworkNode, ProcessNetwork, Project } from '@analyzr/client';
+import { NETWORK_LAYOUT_BUDGET_MS } from '@analyzr/contracts/network-layout';
+import { QueryClient } from '@tanstack/react-query';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '../src/app';
+import { parseNetworkSearch } from '../src/lib/network-search';
+import { healthQuery, projectQuery } from '../src/lib/queries';
+import { getToasts } from '../src/lib/toast';
+import { createAppRouter } from '../src/router';
+import {
+  networkEdge,
+  networkMember,
+  networkNode,
+  processNetwork,
+  provenance,
+  relation,
+} from './support/fixtures';
+import { json, stubApi, type Call, type NetworkCanvasStub } from './support/render';
+
+const net = vi.hoisted((): NetworkCanvasStub => ({ props: null, outcome: 'fits', calls: [] }));
+vi.mock('@/components/network/canvas/network-canvas', async () =>
+  (await import('./support/render')).networkCanvasModule(net),
+);
+
+const BASE = '/api/v1/projects/demo/network';
+const LOCAL: Health = { status: 'ok', version: '0.1.0-test', db: 'ok' };
+const DEMO: Health = { ...LOCAL, demo: 'readonly' };
+
+const model = (key: string, name: string | null, stage: NetworkNode['model']['stage']) => ({
+  id: `mdl_01${key.replace(/\W/g, '').toUpperCase()}`,
+  key,
+  name,
+  stage,
+});
+const ORDER = networkNode({
+  ref: 'vertrieb/order#P_Order',
+  name: 'Order handling',
+  model: model('vertrieb/order', 'Order handling', 'incorporated'),
+  degree: { in: 3, out: 7 },
+  openEnds: { total: 2, byKind: { 'dangling-throw': 2 } },
+});
+const KREDIT = networkNode({
+  ref: 'finanzen/kreditpruefung#P_Kredit',
+  name: 'Kreditprüfung',
+  poolName: 'Nordwind Handel – Kreditmanagement',
+  model: model('finanzen/kreditpruefung', 'Kreditprüfung', 'waiting_for_review'),
+  degree: { in: 4, out: 3 },
+});
+const RECHNUNG = networkNode({
+  ref: 'finanzen/rechnung#P_Rechnung',
+  name: 'Rechnungsstellung',
+  model: model('finanzen/rechnung', null, 'incorporated'),
+  degree: { in: 5, out: 2 },
+  openEnds: { total: 1, byKind: { 'endpoint-changed': 1 } },
+});
+const SHIP = networkNode({
+  ref: 'logistik/versand#P_Ship',
+  name: 'Parcel shipping',
+  model: model('logistik/versand', 'Versand', 'incorporated'),
+  degree: { in: 1, out: 2 },
+});
+const BESTELL = networkNode({
+  ref: 'einkauf/bestellung#P_Bestell',
+  name: 'Bestellanforderung',
+  model: model('einkauf/bestellung', 'Einkauf', 'incorporated'),
+  degree: { in: 3, out: 4 },
+});
+const ALT = networkNode({ ref: 'archiv/alt#P_Old', name: 'Altes Verfahren', connected: false });
+
+const CALL = networkEdge({
+  type: 'call',
+  from: ORDER.ref,
+  to: KREDIT.ref,
+  keys: ['P_Kredit'],
+  relations: [
+    networkMember({
+      id: 'rel_01CALL',
+      status: 'accepted',
+      tier: 'rule',
+      confidence: 1,
+      fromLabel: 'Kredit prüfen',
+      toLabel: 'Kreditprüfung',
+    }),
+  ],
+});
+const SHIPPED = networkEdge({
+  type: 'message',
+  from: SHIP.ref,
+  to: RECHNUNG.ref,
+  keys: ['Shipment dispatched', 'Paket versendet'],
+  relations: [
+    networkMember({
+      id: 'rel_01SHIP1',
+      status: 'proposed',
+      tier: 'key',
+      confidence: 0.82,
+      fromLabel: 'Shipment dispatched',
+      toLabel: 'Lieferung versendet',
+    }),
+    networkMember({
+      id: 'rel_01SHIP2',
+      status: 'accepted',
+      tier: 'lexical',
+      confidence: 0.9,
+      fromLabel: 'Paket versendet',
+      toLabel: 'Versand gemeldet',
+    }),
+  ],
+});
+const GENERIC = networkEdge({
+  type: 'message',
+  from: ORDER.ref,
+  to: RECHNUNG.ref,
+  keys: ['Antwort erhalten'],
+  relations: [
+    networkMember({
+      id: 'rel_01GEN',
+      fromLabel: 'Antwort senden',
+      toLabel: 'Antwort erhalten',
+    }),
+  ],
+});
+const SIGNAL = networkEdge({
+  type: 'signal',
+  from: RECHNUNG.ref,
+  to: ORDER.ref,
+  keys: ['Zahlung eingegangen'],
+  relations: [
+    networkMember({
+      id: 'rel_01SIG',
+      status: 'held',
+      tier: 'semantic',
+      fromLabel: 'Zahlung eingegangen',
+      toLabel: 'Zahlung eingegangen',
+    }),
+  ],
+});
+const REJECTED = networkEdge({
+  type: 'trigger',
+  from: BESTELL.ref,
+  to: ORDER.ref,
+  relations: [networkMember({ id: 'rel_01REJ', status: 'rejected', fromLabel: 'Ende' })],
+});
+const MANUAL = networkEdge({
+  type: 'manual',
+  from: BESTELL.ref,
+  to: KREDIT.ref,
+  relations: [networkMember({ id: 'rel_01MAN', status: 'accepted', tier: 'manual' })],
+});
+const FLOW = networkEdge({ type: 'flow', from: ORDER.ref, to: SHIP.ref, keys: ['Versandauftrag'] });
+
+const NODES = [ORDER, KREDIT, RECHNUNG, SHIP, BESTELL, ALT];
+const EDGES = [CALL, SHIPPED, GENERIC, SIGNAL, REJECTED, MANUAL, FLOW];
+const NETWORK = processNetwork(NODES, EDGES);
+
+/** The `?focus=` answer of `ref` over `network`: the process, its neighbours and its edges. */
+function focusOf(network: ProcessNetwork, ref: string): ProcessNetwork {
+  const edges = network.edges.filter((e) => e.from === ref || e.to === ref);
+  const refs = new Set([ref, ...edges.flatMap((e) => [e.from, e.to])]);
+  return {
+    ...network,
+    nodes: network.nodes.filter((n) => refs.has(n.ref)),
+    edges,
+    focus: { process: ref },
+  };
+}
+
+function project(role: Project['role']): Project {
+  return {
+    id: 'prj_01DEMO',
+    key: 'demo',
+    name: 'Demo',
+    role,
+    lastSeq: 7,
+    createdAt: '2026-10-07T09:00:00.000Z',
+  };
+}
+
+interface Setup {
+  role?: Project['role'];
+  health?: Health;
+  network?: ProcessNetwork | { projectId: string; seq: number; tooLarge: object } | null;
+  focus?: (ref: string) => ProcessNetwork | null;
+  routes?: Record<string, (call: Call) => Response | Promise<Response>>;
+}
+
+function setup(
+  path: string,
+  { role = 'owner', health = LOCAL, network = NETWORK, focus, routes = {} }: Setup = {},
+) {
+  const calls = stubApi({
+    'GET /api/v1/projects/demo': () => json(project(role)),
+    [`GET ${BASE}`]: (call) => {
+      const ref = new URLSearchParams(call.search).get('focus');
+      if (ref === null) return json(network);
+      const body = focus
+        ? focus(ref)
+        : network && 'nodes' in network
+          ? focusOf(network, ref)
+          : null;
+      return body && body.nodes.some((n) => n.ref === ref)
+        ? json(body)
+        : json(
+            {
+              type: 'urn:analyzr:problem:not-found',
+              title: 'Not Found',
+              status: 404,
+              code: 'not-found',
+            },
+            404,
+          );
+    },
+    'GET /api/v1/projects/demo/relations/rel_01SHIP1': () =>
+      json(
+        relation({
+          id: 'rel_01SHIP1',
+          from: 'logistik/versand#Send',
+          to: 'finanzen/rechnung#Catch',
+          provenance: provenance({ question: 'Meint „Shipment dispatched“ die Lieferung?' }),
+        }),
+      ),
+    'GET /api/v1/projects/demo/relations/rel_01GEN': () =>
+      json(relation({ id: 'rel_01GEN', from: 'vertrieb/order#S', to: 'finanzen/rechnung#C' })),
+    ...routes,
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+  });
+  queryClient.setQueryData(healthQuery.queryKey, health);
+  queryClient.setQueryData(projectQuery('demo').queryKey, project(role));
+  const router = createAppRouter({
+    queryClient,
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  const view = render(<App queryClient={queryClient} router={router} />);
+  return { calls, queryClient, router, view, user: userEvent.setup() };
+}
+
+/** The first render loads the page's and the canvas' lazy chunks (see value-chain-page.test). */
+const SLOW = { timeout: 15_000 };
+const canvas = () => screen.findByTestId('network-canvas', {}, SLOW);
+const panel = () => screen.findByRole('complementary', { name: 'Prozessnetz: Details' }, SLOW);
+const networkCalls = (calls: readonly Call[]) => calls.filter((c) => c.path === BASE);
+const searchOf = (href: string | null) =>
+  Object.fromEntries(new URL(href ?? '', 'http://localhost').searchParams);
+const pathOf = (href: string | null) => new URL(href ?? '', 'http://localhost').pathname;
+
+// before each test, not after: the unmount after a test (test/setup.ts) still calls the handle
+beforeEach(() => {
+  net.props = null;
+  net.outcome = 'fits';
+  net.calls = [];
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the map’s URL (validateSearch)', () => {
+  it('keeps what validates and drops the rest', () => {
+    expect(
+      parseNetworkSearch({
+        view: 'list',
+        process: 'a/b#P',
+        edge: 'call|a/b#P|c/d#Q',
+        q: 'kredit',
+        types: 'flow,bogus,call',
+        status: 'rejected,accepted',
+        unconnected: '1',
+        focus: 1,
+        shown: 80,
+      }),
+    ).toEqual({
+      view: 'list',
+      process: 'a/b#P',
+      edge: 'call|a/b#P|c/d#Q',
+      q: 'kredit',
+      types: 'call,flow',
+      status: 'accepted,rejected',
+      unconnected: 1,
+      focus: 1,
+      shown: 80,
+    });
+    expect(
+      parseNetworkSearch({
+        view: 'grid',
+        process: '',
+        q: '  ',
+        types: 'bogus',
+        status: 'obsolete',
+        unconnected: 'yes',
+        focus: 1,
+        shown: 50,
+      }),
+    ).toEqual({});
+  });
+});
+
+describe('the process network map', () => {
+  it('draws the overview through the client and sums it up in the panel', async () => {
+    const { calls } = setup('/projects/demo/network');
+    const drawing = await canvas();
+    expect(drawing.getAttribute('aria-label')).toBe(
+      'Prozessnetz als Zeichnung; die Liste zeigt dasselbe',
+    );
+    expect(drawing.dataset['view']).toBe('overview');
+    expect(drawing.dataset['viewport']).toBe('desktop');
+    // Q1: every status but Abgelehnt; every type
+    expect(drawing.dataset['statuses']).toBe('accepted,proposed,held');
+    expect(drawing.dataset['types']).toBe('call,message,signal,trigger,manual,flow');
+    expect(networkCalls(calls).map((c) => c.search)).toEqual(['']);
+
+    const header = screen.getByTestId('network-header');
+    expect(within(header).getByTestId('canvas-title').textContent).toBe('Prozessnetz');
+    expect(within(header).getByTestId('canvas-back').textContent).toBe('Übersicht');
+    expect(within(header).getByTestId('canvas-back').getAttribute('href')).toBe('/projects/demo');
+    expect(within(header).getByTestId('network-status-chip').textContent).toBe('Status (3)');
+    expect(within(header).getByTestId('network-type-chip').textContent).toBe('Art');
+    expect(within(header).getByRole('group', { name: 'Darstellung' }).textContent).toBe(
+      'NetzListe',
+    );
+
+    const aside = await panel();
+    expect(within(aside).getByTestId('network-counts').textContent).toBe(
+      '6 Prozesse, 7 Verbindungen',
+    );
+    const work = within(aside).getByTestId('network-review-link');
+    expect(work.textContent).toBe('Vorschläge prüfen (2)');
+    expect(work.getAttribute('href')).toBe('/projects/demo/review');
+    // the top 5 by degree, ties by name in German order (compareNames)
+    expect(
+      within(within(aside).getByTestId('network-top'))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'Order handling10',
+      'Bestellanforderung7',
+      'Kreditprüfung · Pool „Nordwind Handel – Kreditmanagement“7',
+      'Rechnungsstellung7',
+      'Parcel shipping3',
+    ]);
+    expect(
+      within(within(aside).getByTestId('network-open-ends'))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Order handling2 offen', 'Rechnungsstellung1 offen']);
+    const unconnected = within(aside).getByTestId('network-unconnected');
+    expect(unconnected.textContent).toBe('Ohne Verbindung im Netz: 1Offene Fragen');
+    const questions = within(unconnected).getByRole('link', { name: 'Offene Fragen' });
+    expect(pathOf(questions.getAttribute('href'))).toBe('/projects/demo/open-questions');
+    expect(searchOf(questions.getAttribute('href'))).toEqual({ kind: 'isolated-process' });
+    // the legend, collapsed
+    const legend = within(aside).getByTestId('network-legend-toggle');
+    expect(legend.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.click(legend);
+    expect(legend.getAttribute('aria-expanded')).toBe('true');
+    expect(aside.textContent).toContain('Vorgeschlagengestrichelt');
+    // the zoom buttons work through the handle
+    await userEvent.click(screen.getByRole('button', { name: 'Einpassen' }));
+    expect(net.calls).toContain('fit');
+    expect(screen.getByRole('button', { name: 'Auswahl einpassen' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  }, 30_000);
+
+  it('asks again with the ETag and keeps the answer on a 304', async () => {
+    let etag = 0;
+    const { calls, queryClient } = setup('/projects/demo/network', {
+      routes: {
+        [`GET ${BASE}`]: (call) => {
+          etag += 1;
+          if (call.headers['if-none-match'] === '"s7-n1"')
+            return new Response(null, { status: 304 });
+          return new Response(JSON.stringify(NETWORK), {
+            status: 200,
+            headers: { 'content-type': 'application/json', etag: '"s7-n1"' },
+          });
+        },
+      },
+    });
+    await canvas();
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(networkCalls(calls)).toHaveLength(2));
+    expect(networkCalls(calls)[0]!.headers['if-none-match']).toBeUndefined();
+    expect(networkCalls(calls)[1]!.headers['if-none-match']).toBe('"s7-n1"');
+    expect(etag).toBe(2);
+    expect((await panel()).textContent).toContain('6 Prozesse, 7 Verbindungen');
+    expect(screen.getByTestId('network-canvas').dataset['view']).toBe('overview');
+  }, 30_000);
+
+  it('searches names, pools, models, keys and message names; Enter selects the first hit', async () => {
+    const { router, user } = setup('/projects/demo/network');
+    await canvas();
+    const box = within(await panel()).getByRole('searchbox', { name: 'Prozess suchen' });
+    expect(box.getAttribute('placeholder')).toBe('Prozess suchen …');
+    // the pool's name, umlauts folded
+    await user.type(box, 'kreditmanagement');
+    expect((await screen.findByTestId('network-hit-count')).textContent).toBe('1 Treffer');
+    // a message name finds both its processes, every word must match
+    await user.clear(box);
+    await user.type(box, 'shipment dispatched');
+    await waitFor(() =>
+      expect(screen.getByTestId('network-canvas').dataset['hits']).toBe(
+        [SHIP.ref, RECHNUNG.ref].sort().join(','),
+      ),
+    );
+    expect(screen.getByTestId('network-hit-count').textContent).toBe('2 Treffer');
+    expect(router.state.location.search).toEqual({ q: 'shipment dispatched' });
+    // the model's „Kurzname“; Enter takes the first by name in German order
+    await user.clear(box);
+    await user.type(box, 'finanzen{Enter}');
+    await waitFor(() => expect(router.state.location.search['process']).toBe(KREDIT.ref));
+    expect(await screen.findByTestId('network-process-name')).toHaveProperty(
+      'textContent',
+      'Kreditprüfung',
+    );
+    expect(screen.getByTestId('network-canvas').dataset['selection']).toBe(KREDIT.ref);
+    // no hit
+    await user.click(screen.getByRole('button', { name: 'Zum ganzen Netz' }));
+    const again = within(await panel()).getByRole('searchbox', { name: 'Prozess suchen' });
+    await user.clear(again);
+    await user.type(again, 'zzz');
+    const none = await screen.findByTestId('network-no-hit');
+    expect(none.textContent).toContain('Kein Prozess passt');
+    await user.click(within(none).getByRole('button', { name: 'Alle zeigen' }));
+    await waitFor(() => expect(router.state.location.search['q']).toBeUndefined());
+  }, 30_000);
+
+  it('filters by „Status“ and „Art“, offering only the types present; Abgelehnt only in „Liste“', async () => {
+    const { router, user } = setup('/projects/demo/network?view=list', {
+      network: processNetwork([ORDER, KREDIT, RECHNUNG, BESTELL], [CALL, GENERIC, REJECTED]),
+    });
+    const list = await screen.findByTestId('network-list', {}, SLOW);
+    const rowText = () =>
+      within(list)
+        .getAllByTestId('network-row')
+        .map((r) => r.textContent);
+    expect(rowText()).toHaveLength(2);
+    await user.click(screen.getByTestId('network-type-chip'));
+    const types = screen.getByTestId('network-type-chip-popover');
+    expect(
+      within(types)
+        .getAllByRole('checkbox')
+        .map((c) => c.closest('label')?.textContent),
+    ).toEqual(['Aufruf', 'Nachricht', 'Auslöser']);
+    await user.click(within(types).getByRole('checkbox', { name: 'Aufruf' }));
+    await waitFor(() =>
+      expect(router.state.location.search['types']).toBe('message,signal,trigger,manual,flow'),
+    );
+    expect(rowText()).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('network-status-chip'));
+    const statuses = screen.getByTestId('network-status-chip-popover');
+    expect(statuses.textContent).toContain('Abgelehntnur in der Liste');
+    await user.click(within(statuses).getByRole('checkbox', { name: /Abgelehnt/ }));
+    await waitFor(() =>
+      expect(router.state.location.search['status']).toBe('accepted,proposed,held,rejected'),
+    );
+    expect(rowText()).toEqual([
+      'BestellanforderungAuslöserOrder handlingAbgelehnt1Ende → –',
+      'Order handlingNachrichtRechnungsstellungVorgeschlagen1Antwort senden → Antwort erhaltenAllgemeiner Name',
+    ]);
+  }, 30_000);
+
+  it('lists the connections in pages of 40 with their labels, then the processes without one', async () => {
+    const many: NetworkNode[] = Array.from({ length: 46 }, (_, i) =>
+      networkNode({
+        ref: `m/p${String(i).padStart(2, '0')}#P`,
+        name: `Prozess ${String(i).padStart(2, '0')}`,
+      }),
+    );
+    const chain: NetworkEdge[] = many.slice(1).map((n, i) =>
+      networkEdge({
+        type: 'message',
+        from: many[i]!.ref,
+        to: n.ref,
+        keys: [`Nachricht ${i}`],
+        relations: [
+          networkMember({
+            id: `rel_01M${i}a`,
+            fromLabel: `Senden ${i}`,
+            toLabel: `Empfangen ${i}`,
+          }),
+          networkMember({ id: `rel_01M${i}b`, fromLabel: `Melden ${i}`, toLabel: `Hören ${i}` }),
+          networkMember({ id: `rel_01M${i}c`, fromLabel: `Rufen ${i}`, toLabel: `Antworten ${i}` }),
+        ],
+      }),
+    );
+    const { router, user } = setup('/projects/demo/network?view=list', {
+      network: processNetwork([...many, ALT], chain),
+    });
+    const list = await screen.findByTestId('network-list', {}, SLOW);
+    expect(
+      within(list)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['Von', 'Art', 'Nach', 'Status', 'Anzahl']);
+    const rows = within(list).getAllByTestId('network-row');
+    expect(rows).toHaveLength(40);
+    expect(rows[0]!.textContent).toBe(
+      'Prozess 00NachrichtProzess 013 vorgeschlagen3Senden 0 → Empfangen 0 · Melden 0 → Hören 0 · +1',
+    );
+    const more = within(list).getByTestId('network-list-more');
+    expect(more.textContent).toBe('Weitere 5 anzeigen (5 übrig)');
+    await user.click(more);
+    await waitFor(() => expect(router.state.location.search['shown']).toBe(80));
+    expect(within(list).getAllByTestId('network-row')).toHaveLength(45);
+    expect(within(list).queryByTestId('network-list-more')).toBeNull();
+    expect(list.textContent).toContain('Prozesse ohne Verbindung1Altes Verfahren');
+    // a row selects its edge
+    await user.click(within(rows[2]!).getByRole('button'));
+    await waitFor(() => expect(router.state.location.search['edge']).toBe(chain[2]!.key));
+    expect(await screen.findByTestId('network-edge-summary')).toHaveProperty(
+      'textContent',
+      '3 Nachrichten von „Prozess 02“ an „Prozess 03“',
+    );
+  }, 30_000);
+
+  it('shows a process with its model, pool, phase, neighbours by type and open ends', async () => {
+    setup(`/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}`);
+    await canvas();
+    const view = await screen.findByTestId('network-process');
+    expect(within(view).getByTestId('network-process-name').textContent).toBe('Order handling');
+    expect(view.textContent).toContain('Modell: Order handling');
+    expect(view.textContent).toContain('Phase: Eingearbeitet');
+    const open = within(view).getByTestId('network-open-model');
+    expect(open.textContent).toBe('Im Modell öffnen');
+    expect(pathOf(open.getAttribute('href'))).toBe('/projects/demo/models/vertrieb/order');
+    expect(searchOf(open.getAttribute('href'))).toEqual({
+      element: 'P_Order',
+      from: 'network',
+      process: ORDER.ref,
+    });
+    // live and rejected edges alike; Abgelehnt is a status like the others here
+    expect(within(view).getByTestId('network-outgoing').textContent).toBe(
+      'AufrufKreditprüfungAngenommenNachrichtRechnungsstellungVorgeschlagenIm ModellParcel shippingmodelliert',
+    );
+    expect(view.textContent).toContain('Ausgehend (3)');
+    expect(within(view).getByTestId('network-incoming').textContent).toBe(
+      'SignalRechnungsstellungVorgemerktAuslöserBestellanforderungAbgelehnt',
+    );
+    expect(within(view).getByTestId('network-process-open-ends').textContent).toBe(
+      'Gesendet, nirgends empfangen2',
+    );
+    expect(within(view).getByTestId('network-focus').textContent).toBe('Nur Umfeld zeigen');
+  }, 30_000);
+
+  it('shows an edge with one row per relation, the agent’s question and „Allgemeiner Name“', async () => {
+    const { user } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(SHIP.ref)}&edge=${encodeURIComponent(SHIPPED.key)}`,
+    );
+    await canvas();
+    const view = await screen.findByTestId('network-edge');
+    expect(within(view).getByTestId('network-edge-summary').textContent).toBe(
+      '2 Nachrichten von „Parcel shipping“ an „Rechnungsstellung“',
+    );
+    const [proposed, accepted] = within(view).getAllByTestId('network-member');
+    expect(proposed!.textContent).toContain('Shipment dispatched → Lieferung versendet');
+    expect(proposed!.textContent).toContain('Grundlage: Gleicher Name · Konfidenz 82 %');
+    const check = within(proposed!).getByTestId('network-member-review');
+    expect(check.textContent).toBe('Prüfen');
+    expect(pathOf(check.getAttribute('href'))).toBe('/projects/demo/review/rel_01SHIP1');
+    expect(searchOf(check.getAttribute('href'))).toEqual({ from: 'network', process: SHIP.ref });
+    expect(within(accepted!).getByTestId('network-member-review').textContent).toBe('Ansehen');
+    const inModel = within(proposed!).getByTestId('network-member-model');
+    expect(pathOf(inModel.getAttribute('href'))).toBe('/projects/demo/models/logistik/versand');
+    expect(searchOf(inModel.getAttribute('href'))).toEqual({
+      relation: 'rel_01SHIP1',
+      from: 'network',
+      process: SHIP.ref,
+    });
+    expect((await within(proposed!).findByTestId('network-question')).textContent).toBe(
+      'Frage des Agenten: Meint „Shipment dispatched“ die Lieferung?',
+    );
+    expect(within(view).queryByTestId('network-generic')).toBeNull();
+    expect(view.textContent).toContain('Entscheiden kannst du in der Prüfung; das Netz zeigt nur.');
+    // back to the process, then the generic message
+    await user.click(within(view).getByRole('button', { name: 'Zurück zu „Parcel shipping“' }));
+    expect(await screen.findByTestId('network-process')).toBeTruthy();
+  }, 30_000);
+
+  it('flags a member with a generic name, from the edge’s one message name and its labels', async () => {
+    setup(`/projects/demo/network?edge=${encodeURIComponent(GENERIC.key)}`);
+    const view = await screen.findByTestId('network-edge', {}, SLOW);
+    expect(within(view).getByTestId('network-generic').textContent).toBe('Allgemeiner Name');
+    expect(within(view).getByRole('button', { name: 'Zum ganzen Netz' })).toBeTruthy();
+  }, 30_000);
+
+  it('loads the members of an edge past MAX_NETWORK_MEMBERS through ?focus= of its source', async () => {
+    const bare = { ...SHIPPED, relations: [] };
+    const { calls } = setup(`/projects/demo/network?edge=${encodeURIComponent(SHIPPED.key)}`, {
+      network: processNetwork(NODES, [CALL, bare, GENERIC, SIGNAL, MANUAL, FLOW]),
+      focus: (ref) => focusOf(NETWORK, ref),
+    });
+    const view = await screen.findByTestId('network-edge', {}, SLOW);
+    await waitFor(() => expect(within(view).getAllByTestId('network-member')).toHaveLength(2));
+    expect(networkCalls(calls).map((c) => new URLSearchParams(c.search).get('focus'))).toEqual([
+      null,
+      SHIP.ref,
+    ]);
+  }, 30_000);
+
+  it('shows the processes without a connection on request („Mehr“)', async () => {
+    const { router, user } = setup('/projects/demo/network');
+    expect((await canvas()).dataset['unconnected']).toBe('false');
+    await user.click(screen.getByTestId('network-more'));
+    const item = screen.getByRole('menuitemcheckbox', { name: 'Prozesse ohne Verbindung zeigen' });
+    expect(item.getAttribute('aria-checked')).toBe('false');
+    await user.click(item);
+    await waitFor(() => expect(router.state.location.search).toEqual({ unconnected: 1 }));
+    expect(screen.getByTestId('network-canvas').dataset['unconnected']).toBe('true');
+  }, 30_000);
+
+  it('opens the focus view on request and goes back to the whole network', async () => {
+    const { calls, router, user } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}`,
+    );
+    await canvas();
+    await user.click(await screen.findByTestId('network-focus'));
+    await waitFor(() => expect(screen.getByTestId('network-canvas').dataset['view']).toBe('focus'));
+    expect(screen.getByTestId('network-canvas').dataset['process']).toBe(KREDIT.ref);
+    expect(networkCalls(calls).map((c) => new URLSearchParams(c.search).get('focus'))).toEqual([
+      null,
+      KREDIT.ref,
+    ]);
+    expect(router.state.location.search['focus']).toBe(1);
+    await user.click(screen.getByTestId('network-whole-floating'));
+    await waitFor(() =>
+      expect(screen.getByTestId('network-canvas').dataset['view']).toBe('overview'),
+    );
+  }, 30_000);
+
+  it('drops a process from the link that is gone, with a note', async () => {
+    const { router } = setup('/projects/demo/network?process=gone%2Fmodel%23P');
+    await canvas();
+    await waitFor(() => expect(router.state.location.search['process']).toBeUndefined());
+    expect(getToasts().map((t) => t.title)).toContain('1 Prozess aus dem Link gibt es nicht mehr.');
+  }, 30_000);
+
+  it('copies the link: the view is its URL', async () => {
+    // user-event's clipboard stands in for the browser's
+    const { user } = setup('/projects/demo/network?q=kredit&view=list');
+    await screen.findByTestId('network-list', {}, SLOW);
+    await user.click(screen.getByTestId('network-more'));
+    await user.click(screen.getByRole('menuitem', { name: 'Link kopieren' }));
+    await waitFor(() => expect(getToasts().map((t) => t.title)).toContain('Link kopiert'));
+    expect(await navigator.clipboard.readText()).toBe(
+      `${window.location.origin}/projects/demo/network?q=kredit&view=list`,
+    );
+  }, 30_000);
+});
+
+describe('the map’s states (M5 §4.9)', () => {
+  /** A chain of `n` processes with `n − 1` message edges. */
+  function chainOf(n: number) {
+    const nodes = Array.from({ length: n }, (_, i) =>
+      networkNode({ ref: `m/q${String(i).padStart(3, '0')}#P`, name: `Ablauf ${i}` }),
+    );
+    const edges = nodes.slice(1).map((node, i) =>
+      networkEdge({
+        type: 'message',
+        from: nodes[i]!.ref,
+        to: node.ref,
+        relations: [networkMember({ id: `rel_01Q${i}` })],
+      }),
+    );
+    return { nodes, edges };
+  }
+
+  it('says „Netz wird angeordnet …“ from the request on', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    setup('/projects/demo/network', {
+      routes: { [`GET ${BASE}`]: () => new Promise<Response>((resolve) => (answer = resolve)) },
+    });
+    expect((await screen.findByTestId('network-loading', {}, SLOW)).textContent).toBe(
+      'Netz wird angeordnet …',
+    );
+    answer(json(NETWORK));
+    await canvas();
+    await waitFor(() => expect(screen.queryByTestId('network-loading')).toBeNull());
+  }, 30_000);
+
+  it('says so when there is no connection yet', async () => {
+    setup('/projects/demo/network', { network: processNetwork([ALT], []) });
+    expect((await screen.findByTestId('network-empty', {}, SLOW)).textContent).toBe(
+      'Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen sind, siehst du sie hier.',
+    );
+    expect(screen.queryByTestId('network-canvas')).toBeNull();
+  }, 30_000);
+
+  it('above the overview cap: no drawing, the focus view of a process found', async () => {
+    const { nodes, edges } = chainOf(50);
+    const { calls, user } = setup('/projects/demo/network', {
+      network: processNetwork(nodes, edges),
+    });
+    expect((await screen.findByTestId('network-too-big', {}, SLOW)).textContent).toBe(
+      'Das Netz ist zu groß für die Gesamtansicht. Such einen Prozess, dann zeigen wir sein Umfeld.',
+    );
+    expect(screen.queryByTestId('network-canvas')).toBeNull();
+    expect(screen.queryByText('Die Suche sieht die ersten 2.000 Prozesse.')).toBeNull();
+    const box = within(await panel()).getByRole('searchbox', { name: 'Prozess suchen' });
+    await user.type(box, 'ablauf 42{Enter}');
+    const drawing = await canvas();
+    expect(drawing.dataset['view']).toBe('focus');
+    expect(drawing.dataset['process']).toBe(nodes[42]!.ref);
+    expect(networkCalls(calls).at(-1)!.search).toBe(`?focus=${encodeURIComponent(nodes[42]!.ref)}`);
+    expect(screen.queryByTestId('network-too-big')).toBeNull();
+    // the whole network cannot be drawn, so it is not offered
+    expect(screen.queryByTestId('network-whole-floating')).toBeNull();
+  }, 30_000);
+
+  it('past MAX_NETWORK_PROCESSES: the same, and the search sees the first 2,000', async () => {
+    const { nodes, edges } = chainOf(12);
+    const first = processNetwork(nodes, [], {
+      size: { ...processNetwork(nodes, edges).size, processes: 2400, edges: 3000 },
+      tooLarge: { models: 1200, relations: 9000, processes: 2400, edges: 3000 },
+    });
+    const { user } = setup('/projects/demo/network', {
+      network: first,
+      focus: (ref) => focusOf(processNetwork(nodes, edges), ref),
+    });
+    await screen.findByTestId('network-too-big', {}, SLOW);
+    const aside = await panel();
+    expect(aside.textContent).toContain('Die Suche sieht die ersten 2.000 Prozesse.');
+    expect(within(aside).getByTestId('network-counts').textContent).toBe(
+      '2.400 Prozesse, 3.000 Verbindungen',
+    );
+    await user.type(
+      within(aside).getByRole('searchbox', { name: 'Prozess suchen' }),
+      'ablauf 3{Enter}',
+    );
+    const drawing = await canvas();
+    expect(drawing.dataset['view']).toBe('focus');
+    expect(drawing.dataset['process']).toBe(nodes[3]!.ref);
+    // the panel knows the focus answer's edges
+    expect((await screen.findByTestId('network-process')).textContent).toContain('Ausgehend (1)');
+  }, 30_000);
+
+  it('past a read bound: the totals, no search and no focus view', async () => {
+    setup('/projects/demo/network', {
+      network: { projectId: 'prj_01DEMO', seq: 7, tooLarge: { models: 5200, relations: 61000 } },
+    });
+    const card = await screen.findByTestId('network-read-too-large', {}, SLOW);
+    expect(card.textContent).toContain(
+      'Das Netz ist zu groß für diese Version: 5.200 Modelle, 61.000 Relationen.',
+    );
+    expect(within(card).getByRole('link', { name: 'Übersicht' }).getAttribute('href')).toBe(
+      '/projects/demo',
+    );
+    expect(within(card).getByRole('link', { name: 'Relationen' }).getAttribute('href')).toBe(
+      '/projects/demo/relations',
+    );
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByTestId('network-panel')).toBeNull();
+    expect(screen.queryByTestId('network-status-chip')).toBeNull();
+  }, 30_000);
+
+  it('an overview that fits only below 0.3 is too big as well', async () => {
+    net.outcome = 'too-wide';
+    setup('/projects/demo/network');
+    expect(await screen.findByTestId('network-too-big', {}, SLOW)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('network-canvas')).toBeNull());
+  }, 30_000);
+
+  it('a layout that fails: the danger toast and „Liste“', async () => {
+    net.outcome = 'fails';
+    setup('/projects/demo/network');
+    const notice = await screen.findByTestId('network-failed', {}, SLOW);
+    expect(notice.textContent).toBe(
+      'Das Netz ließ sich nicht anordnen. Die Liste zeigt dieselben Verbindungen.',
+    );
+    expect(screen.getByTestId('network-page').dataset['view']).toBe('list');
+    expect(
+      getToasts()
+        .filter((t) => t.tone === 'danger')
+        .map((t) => t.title),
+    ).toEqual(['Das Netz ließ sich nicht anordnen']);
+    expect(screen.getByTestId('network-view-net')).toHaveProperty('disabled', true);
+    expect(within(screen.getByTestId('network-list')).getAllByTestId('network-row')).toHaveLength(
+      6,
+    );
+  }, 30_000);
+
+  it('past the layout budget: terminateWorker(), the toast and „Liste“', async () => {
+    net.outcome = 'hangs';
+    // fake timers that still run with the clock, so the page's requests and waits go on
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    setup('/projects/demo/network');
+    await canvas();
+    expect(screen.getByTestId('network-loading')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(NETWORK_LAYOUT_BUDGET_MS - 1_000));
+    expect(net.calls).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(net.calls).toEqual(['terminateWorker']);
+    vi.useRealTimers();
+    expect(await screen.findByTestId('network-failed')).toBeTruthy();
+    expect(getToasts().find((t) => t.tone === 'danger')?.description).toBe(
+      'Die Anordnung dauerte länger als 10 Sekunden und wurde abgebrochen. Die Liste zeigt dieselben Verbindungen.',
+    );
+  }, 30_000);
+
+  it('stops the layout when the route unmounts', async () => {
+    net.outcome = 'hangs';
+    const { router } = setup('/projects/demo/network');
+    await canvas();
+    await act(() => router.navigate({ to: '/projects/$project', params: { project: 'demo' } }));
+    await waitFor(() => expect(screen.queryByTestId('network-page')).toBeNull());
+    expect(net.calls).toEqual(['terminateWorker']);
+  }, 30_000);
+});
+
+describe('the map on a phone (M5 §4.7)', () => {
+  const wide = Object.getOwnPropertyDescriptor(window, 'matchMedia')!;
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', wide);
+  });
+  const phone = () =>
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    });
+
+  it('opens in „Liste“ with the search on top; a process opens its focus view, the sheet collapsed', async () => {
+    phone();
+    const { router, user } = setup('/projects/demo/network');
+    const top = await screen.findByTestId('network-phone-search', {}, SLOW);
+    expect(screen.getByTestId('network-page').dataset['view']).toBe('list');
+    expect(screen.queryByTestId('network-canvas')).toBeNull();
+    // the header's one chip is „Netz | Liste“
+    expect(
+      within(screen.getByTestId('network-header')).queryByTestId('network-status-chip'),
+    ).toBeNull();
+    await user.type(
+      within(top).getByRole('searchbox', { name: 'Prozess suchen' }),
+      'kredit{Enter}',
+    );
+    const drawing = await canvas();
+    expect(drawing.dataset['view']).toBe('focus');
+    expect(drawing.dataset['viewport']).toBe('phone');
+    expect(router.state.location.search).toEqual({ q: 'kredit', process: KREDIT.ref, focus: 1 });
+    expect(screen.getByTestId('network-panel').dataset['sheet']).toBe('collapsed');
+    expect(screen.getByTestId('panel-handle').textContent).toBe('Kreditprüfung');
+    // „Ganzes Netz“ on request
+    await user.click(screen.getByTestId('network-whole-floating'));
+    await waitFor(() =>
+      expect(screen.getByTestId('network-canvas').dataset['view']).toBe('overview'),
+    );
+    expect(router.state.location.search['view']).toBe('net');
+  }, 30_000);
+});
+
+describe('roles and the demo (M5 §4.10)', () => {
+  it.each([
+    ['a viewer', 'viewer' as const, LOCAL],
+    ['the demo', 'viewer' as const, DEMO],
+    ['an owner in the demo', 'owner' as const, DEMO],
+  ])(
+    'shows %s the same map with „Ansehen“ only, no work link, no write and no id',
+    async (_, role, health) => {
+      const { calls } = setup(
+        `/projects/demo/network?process=${encodeURIComponent(SHIP.ref)}&edge=${encodeURIComponent(SHIPPED.key)}`,
+        { role, health },
+      );
+      await canvas();
+      const view = await screen.findByTestId('network-edge');
+      expect(
+        within(view)
+          .getAllByTestId('network-member-review')
+          .map((l) => l.textContent),
+      ).toEqual(['Ansehen', 'Ansehen']);
+      expect(await screen.findByTestId('network-question')).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'Zurück zu „Parcel shipping“' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Zum ganzen Netz' }));
+      expect(await screen.findByTestId('network-overview')).toBeTruthy();
+      expect(within(await panel()).queryByTestId('network-review-link')).toBeNull();
+      expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+      expect(document.body.textContent).not.toMatch(/rel_|prj_|mdl_/);
+    },
+    30_000,
+  );
+});

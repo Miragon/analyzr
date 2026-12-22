@@ -152,7 +152,11 @@ const BUDGET = 40 * 1024;
  * and the „Vorschau“'s „Ort im Quellsystem … aktualisiert“ for unchanged
  * files whose bundle records a new place in the tool, and the place and
  * link of „Herkunft“ and „Mehr“ from `Model.identity` (`lib/provenance.ts`;
- * both dialogs stay lazy).
+ * both dialogs stay lazy). 233.1 KB on M5 S3's head; 234.6 KB after M5 S4's
+ * first stage (2026-12-22): the map's route with its URL rules
+ * (`lib/network-search.ts`), the process hits of „Übersicht“ and the ways
+ * into the map from the model view and the review screen; the map's page,
+ * panel, list and `network-layout.ts` load with its lazy chunks only.
  */
 const ENTRY_CEILING = 240 * 1024;
 
@@ -352,6 +356,8 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
       [
         contractsFile('amendment-labels.ts'),
         contractsFile('impact-merge.ts'),
+        // M5 S4: the map's pure layout rules (cap, order, scale), with the map's lazy chunks
+        contractsFile('network-layout.ts'),
         contractsFile('open-question-csv.ts'),
         contractsFile('open-question-labels.ts'),
         contractsFile('paths.ts'),

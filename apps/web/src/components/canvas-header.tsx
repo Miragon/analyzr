@@ -5,6 +5,54 @@ import type { ReactNode } from 'react';
 
 import { MiragonMark } from '@/components/page-shell';
 
+/** The area the crumb leads back to (see {@link CanvasHeader}'s `area`). */
+export type CanvasArea =
+  | { label: string; to: '/projects/$project' | '/projects/$project/open-questions' }
+  | {
+      label: string;
+      to: '/projects/$project/network';
+      /** The process the map selects again (`from=network&process=`, M5 §4.2). */
+      process?: string | undefined;
+    };
+
+/** The crumb's link to its area; the map's carries the process to select again. */
+function AreaLink({
+  area,
+  project,
+  className,
+  children,
+  'aria-label': label,
+}: {
+  area: CanvasArea;
+  project: string;
+  className: string;
+  children: ReactNode;
+  'aria-label'?: string;
+}) {
+  return area.to === '/projects/$project/network' ? (
+    <Link
+      to="/projects/$project/network"
+      params={{ project }}
+      search={area.process ? { process: area.process } : {}}
+      className={className}
+      aria-label={label}
+      data-testid="canvas-back"
+    >
+      {children}
+    </Link>
+  ) : (
+    <Link
+      to={area.to}
+      params={{ project }}
+      className={className}
+      aria-label={label}
+      data-testid="canvas-back"
+    >
+      {children}
+    </Link>
+  );
+}
+
 /**
  * The header of the canvas pages (UX-SIMPLIFICATION.md §3.13 item 2; built
  * in UX3 for the model view): the crumb „<Projekt> › <Bereich>“ as the one
@@ -34,10 +82,10 @@ export function CanvasHeader({
   projectName: string;
   /**
    * The area the crumb leads back to, e.g. „Übersicht“ (the project's
-   * landing); without it the project is the way back (the chain, a project
-   * area of its own).
+   * landing) or „Prozessnetz“ (opened from the map, M5 §4.2); without it the
+   * project is the way back (the chain, a project area of its own).
    */
-  area?: { label: string; to: '/projects/$project' | '/projects/$project/open-questions' };
+  area?: CanvasArea;
   title: ReactNode;
   /** Beside the title: a disclosure (the chain's revision), badges (unsaved). */
   titleExtra?: ReactNode;
@@ -93,16 +141,15 @@ export function CanvasHeader({
         data-testid={testId}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <Link
-            to={area.to}
-            params={{ project }}
+          <AreaLink
+            area={area}
+            project={project}
             className="inline-flex shrink-0 items-center gap-0.5 text-sm text-link"
             aria-label={`Zurück zu „${area.label}“ von ${projectName}`}
-            data-testid="canvas-back"
           >
             <ChevronLeftIcon className="size-4" aria-hidden />
             {area.label}
-          </Link>
+          </AreaLink>
           <h1
             className="min-w-0 flex-1 truncate text-base font-semibold"
             data-testid="canvas-title"
@@ -144,14 +191,9 @@ export function CanvasHeader({
             {projectName}
           </Link>
           <ChevronRightIcon className="size-4 shrink-0" aria-hidden />
-          <Link
-            to={area.to}
-            params={{ project }}
-            className="shrink-0 text-link hover:underline"
-            data-testid="canvas-back"
-          >
+          <AreaLink area={area} project={project} className="shrink-0 text-link hover:underline">
             {area.label}
-          </Link>
+          </AreaLink>
         </nav>
       ) : (
         <nav aria-label="Zurück" className="flex min-w-0">

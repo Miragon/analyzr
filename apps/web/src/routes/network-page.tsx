@@ -1,0 +1,678 @@
+import type { NetworkEdge, NetworkNode } from '@analyzr/client';
+import {
+  NETWORK_LAYOUT_BUDGET_MS,
+  aboveOverviewCap,
+  overviewGraph,
+} from '@analyzr/contracts/network-layout';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useLocation } from '@tanstack/react-router';
+import { cn } from 'cn';
+import { MaximizeIcon, NetworkIcon, ScanSearchIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+
+import { CanvasPanel } from '@/components/canvas-panel';
+import { ErrorText } from '@/components/error-text';
+import type {
+  NetworkCanvasHandle,
+  NetworkCanvasView,
+  NetworkLaidOut,
+  NetworkSelection,
+} from '@/components/network/network-canvas-types';
+import {
+  NetworkHeader,
+  NetworkMore,
+  StatusChip,
+  TypeChip,
+  ViewSwitch,
+} from '@/components/network/network-header';
+import { NetworkList } from '@/components/network/network-list';
+import {
+  NetworkEdgeView,
+  NetworkOverview,
+  NetworkProcess,
+  NetworkSearchBox,
+} from '@/components/network/network-panel';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { ApiError } from '@/lib/api';
+import { useCanvasSheet } from '@/lib/canvas-sheet';
+import {
+  DEFAULT_STATUSES,
+  EDGE_TYPE_ORDER,
+  NETWORK_STATUS_ORDER,
+  edgeSummary,
+  edgeTotal,
+  filtersOf,
+  formatCount,
+  isReadTooLarge,
+  listParam,
+  listRows,
+  networkQuery,
+  presentTypes,
+  searchNetwork,
+  sortNodes,
+} from '@/lib/network';
+import type { NetworkSearch } from '@/lib/network-search';
+import { useProjectPermissions } from '@/lib/permissions';
+import { projectQuery } from '@/lib/queries';
+import { toast } from '@/lib/toast';
+
+import { networkRoute } from './network';
+
+const NetworkCanvas = lazy(() => import('@/components/network/canvas/network-canvas'));
+
+/** The drawing's accessible name (M5 §4.6). */
+export const CANVAS_LABEL = 'Prozessnetz als Zeichnung; die Liste zeigt dasselbe';
+
+/** M5 §4.9's texts. */
+export const NETWORK_TEXTS = {
+  loading: 'Netz wird angeordnet …',
+  empty:
+    'Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen sind, siehst du sie hier.',
+  tooBig:
+    'Das Netz ist zu groß für die Gesamtansicht. Such einen Prozess, dann zeigen wir sein Umfeld.',
+  failed: 'Das Netz ließ sich nicht anordnen. Die Liste zeigt dieselben Verbindungen.',
+  goneProcess: '1 Prozess aus dem Link gibt es nicht mehr.',
+  goneEdge: '1 Verbindung aus dem Link gibt es nicht mehr.',
+} as const;
+
+/** A layout's outcome, per drawing (`canvasId`); none yet: pending. */
+type LayoutState = 'shown' | 'too-wide' | 'failed';
+
+type Patch = { [K in keyof NetworkSearch]?: NetworkSearch[K] | undefined };
+
+/** `prev` with `patch` laid over it; an `undefined` drops the parameter. */
+function withPatch(prev: NetworkSearch, patch: Patch): NetworkSearch {
+  const next: Record<string, unknown> = { ...prev, ...patch };
+  for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
+  return next;
+}
+
+const BACKDROP =
+  'relative h-app-viewport w-full overflow-hidden bg-paper bg-[radial-gradient(var(--cd-linie)_1px,transparent_1px)] [background-size:16px_16px]';
+
+/** A centred card over the drawing area: a state of §4.9. */
+function StateCard({ children, testId }: { children: ReactNode; testId: string }) {
+  return (
+    <div className="absolute inset-0 z-20 grid place-items-center overflow-y-auto p-4 pt-36">
+      <div
+        className="flex w-[min(480px,100%)] flex-col gap-3 rounded-xl border bg-card p-4 text-sm shadow-sm"
+        data-testid={testId}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div
+      className="absolute inset-0 z-20 grid place-items-center"
+      role="status"
+      data-testid="network-loading"
+    >
+      <span className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm shadow-sm">
+        <Spinner />
+        {NETWORK_TEXTS.loading}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The process network map (M5 §4): the drawing or „Liste“, the panel with the
+ * overview, a process or an edge, the search, „Status“ and „Art“, and every
+ * state of §4.9. All state lives in the URL (§3.4). The page decides what the
+ * canvas draws: the overview only within `NETWORK_OVERVIEW_CAP`, without
+ * `tooLarge` and while the canvas reports that it fits (`overviewFits`); the
+ * focus view of a process on request, and on its own where the overview
+ * cannot be drawn. It stops a layout past `NETWORK_LAYOUT_BUDGET_MS` and when
+ * the route unmounts (`terminateWorker()`). The same map for every role:
+ * only „Prüfen“ against „Ansehen“ and the work link follow the permissions,
+ * and nothing on it writes.
+ */
+export function NetworkPage() {
+  const { project } = networkRoute.useParams();
+  const search = networkRoute.useSearch();
+  const navigate = networkRoute.useNavigate();
+  const sheet = useCanvasSheet();
+  const { wide } = sheet;
+  const viewport = wide ? 'desktop' : 'phone';
+  const href = useLocation({ select: (location) => location.href });
+  const info = useQuery(projectQuery(project));
+  const can = useProjectPermissions(project);
+
+  const go = useCallback(
+    (patch: Patch, replace = false) =>
+      void navigate({ search: (prev) => withPatch(prev, patch), replace }),
+    [navigate],
+  );
+
+  // ------------------------------------------------------------ the data
+  const overviewQ = useQuery(networkQuery(project, null));
+  const answer = overviewQ.data?.answer;
+  const readTooLarge = answer !== undefined && isReadTooLarge(answer) ? answer : null;
+  const net = answer !== undefined && !isReadTooLarge(answer) ? answer : null;
+  const pastMax = net?.tooLarge !== undefined;
+  const graph = useMemo(() => (net ? overviewGraph(net) : null), [net]);
+  const aboveCap = graph !== null && aboveOverviewCap(graph);
+  const empty = net !== null && !pastMax && graph !== null && graph.edges.length === 0;
+  const overviewId = net ? `overview:${net.graphKey}:${viewport}` : null;
+
+  const [layout, setLayout] = useState<Readonly<Record<string, LayoutState>>>({});
+  const overviewState = overviewId ? layout[overviewId] : undefined;
+  /** The overview cannot be drawn: past an overview bound, above the cap, or too wide. */
+  const tooBig = net !== null && (pastMax || aboveCap || overviewState === 'too-wide');
+  const overviewDrawable = net !== null && !tooBig && !empty;
+
+  const process = search.process ?? null;
+  const edgeKey = search.edge ?? null;
+  const inOverview = (ref: string) => net?.nodes.some((n) => n.ref === ref) ?? false;
+  const focusWanted =
+    net !== null &&
+    process !== null &&
+    (search.focus === 1 || tooBig) &&
+    (pastMax || inOverview(process));
+  const focusQ = useQuery({ ...networkQuery(project, process), enabled: focusWanted });
+  const focusAnswer = focusWanted ? focusQ.data?.answer : undefined;
+  const focusNet = focusAnswer !== undefined && !isReadTooLarge(focusAnswer) ? focusAnswer : null;
+  const focusMissing =
+    focusWanted && focusQ.error instanceof ApiError && focusQ.error.status === 404;
+
+  const nodes = useMemo(() => {
+    const map = new Map<string, NetworkNode>();
+    for (const n of net?.nodes ?? []) map.set(n.ref, n);
+    for (const n of focusNet?.nodes ?? []) if (!map.has(n.ref)) map.set(n.ref, n);
+    return map;
+  }, [net, focusNet]);
+  const nameOf = useCallback(
+    (ref: string) => nodes.get(ref)?.name ?? 'unbekannter Prozess',
+    [nodes],
+  );
+  /** The edges the panel and the list know: the overview's, past an overview bound the focus answer's. */
+  const edges: readonly NetworkEdge[] = useMemo(
+    () => (pastMax ? (focusNet?.edges ?? []) : (net?.edges ?? [])),
+    [pastMax, focusNet, net],
+  );
+
+  // ------------------------------------------------------------ filters and search
+  const filters = useMemo(
+    () =>
+      filtersOf({
+        ...(search.status ? { status: search.status } : {}),
+        ...(search.types ? { types: search.types } : {}),
+      }),
+    [search.status, search.types],
+  );
+  const types = useMemo(() => presentTypes(net?.edges ?? []), [net]);
+  const q = search.q ?? '';
+  const hits = useMemo(() => searchNetwork(net?.nodes ?? [], net?.edges ?? [], q), [net, q]);
+
+  // ------------------------------------------------------------ what is drawn
+  const canvasView: NetworkCanvasView | null = focusWanted
+    ? focusNet && process !== null
+      ? { kind: 'focus', network: focusNet, process }
+      : null
+    : overviewDrawable && net
+      ? { kind: 'overview', network: net }
+      : null;
+  const canvasId = canvasView
+    ? canvasView.kind === 'focus'
+      ? `focus:${canvasView.network.graphKey}:${canvasView.process}:${viewport}`
+      : overviewId
+    : null;
+  const canvasState = canvasId ? layout[canvasId] : undefined;
+  const failed = canvasState === 'failed' || overviewState === 'failed';
+  const listMode =
+    (failed && !focusWanted) ||
+    canvasState === 'failed' ||
+    search.view === 'list' ||
+    (search.view === undefined && !wide && search.focus !== 1);
+  const drawing = !listMode && canvasView !== null;
+  const drawingKind = drawing ? canvasView.kind : null;
+  const layingOut = drawing && canvasState === undefined;
+
+  // ------------------------------------------------------------ the canvas and its budget
+  const canvas = useRef<NetworkCanvasHandle | null>(null);
+  /** The last handle the canvas gave: still there when the route unmounts. */
+  const lastCanvas = useRef<NetworkCanvasHandle | null>(null);
+  const [canvasReady, setCanvasReady] = useState(false);
+  const canvasRef = useCallback((handle: NetworkCanvasHandle | null) => {
+    canvas.current = handle;
+    if (handle) lastCanvas.current = handle;
+    setCanvasReady(handle !== null);
+  }, []);
+  useEffect(() => {
+    const last = lastCanvas;
+    return () => last.current?.terminateWorker();
+  }, []);
+
+  const fail = useCallback((id: string, description: string, error?: unknown) => {
+    setLayout((l) => ({ ...l, [id]: 'failed' }));
+    toast({
+      tone: 'danger',
+      title: 'Das Netz ließ sich nicht anordnen',
+      description,
+      ...(error === undefined ? {} : { error }),
+    });
+  }, []);
+  useEffect(() => {
+    if (!layingOut || drawingKind !== 'overview' || !canvasReady || canvasId === null) return;
+    const id = canvasId;
+    const last = lastCanvas;
+    const timer = setTimeout(() => {
+      last.current?.terminateWorker();
+      fail(
+        id,
+        `Die Anordnung dauerte länger als ${NETWORK_LAYOUT_BUDGET_MS / 1000} Sekunden und wurde abgebrochen. Die Liste zeigt dieselben Verbindungen.`,
+      );
+    }, NETWORK_LAYOUT_BUDGET_MS);
+    return () => clearTimeout(timer);
+  }, [layingOut, drawingKind, canvasReady, canvasId, fail]);
+
+  const onLaidOut = useCallback(
+    (result: NetworkLaidOut) => {
+      if (canvasId === null) return;
+      const state: LayoutState = result.kind === 'overview' && !result.fits ? 'too-wide' : 'shown';
+      setLayout((l) => (l[canvasId] === undefined ? { ...l, [canvasId]: state } : l));
+    },
+    [canvasId],
+  );
+  const onLayoutFailed = useCallback(
+    (error: unknown) => {
+      if (canvasId === null) return;
+      fail(canvasId, 'Die Liste zeigt dieselben Verbindungen.', error);
+    },
+    [canvasId, fail],
+  );
+
+  // ------------------------------------------------------------ a link to what is gone
+  const missingProcess = net !== null && !pastMax && process !== null && !inOverview(process);
+  const missingEdge =
+    edgeKey !== null &&
+    (pastMax ? focusNet !== null : net !== null) &&
+    !edges.some((e) => e.key === edgeKey);
+  useEffect(() => {
+    if (missingProcess || focusMissing) {
+      toast({ tone: 'info', title: NETWORK_TEXTS.goneProcess });
+      go({ process: undefined, focus: undefined, edge: undefined }, true);
+    } else if (missingEdge) {
+      toast({ tone: 'info', title: NETWORK_TEXTS.goneEdge });
+      go({ edge: undefined }, true);
+    }
+  }, [missingProcess, focusMissing, missingEdge, go]);
+
+  // ------------------------------------------------------------ selection
+  const selection: NetworkSelection = edgeKey
+    ? { kind: 'edge', key: edgeKey }
+    : process
+      ? { kind: 'process', ref: process }
+      : null;
+  const chooseProcess = (ref: string) => {
+    go(
+      wide
+        ? { process: ref, edge: undefined }
+        : { process: ref, edge: undefined, focus: 1, view: undefined },
+    );
+    if (!wide) sheet.setExpanded(false);
+  };
+  const chooseEdge = (key: string) => {
+    go({ edge: key });
+    if (!wide) sheet.setExpanded(true);
+  };
+  const onCanvasSelect = (picked: NetworkSelection) => {
+    if (picked === null) {
+      if (edgeKey) go({ edge: undefined });
+      else if (process && !focusWanted) go({ process: undefined });
+    } else if (picked.kind === 'process') go({ process: picked.ref, edge: undefined });
+    else go({ edge: picked.key });
+  };
+  const toWhole = () => go({ focus: undefined, view: wide ? undefined : 'net' });
+  const wholeOffered =
+    net !== null &&
+    !pastMax &&
+    !aboveCap &&
+    overviewState !== 'too-wide' &&
+    overviewState !== 'failed' &&
+    !empty;
+
+  // ------------------------------------------------------------ the parts
+  const node = process ? nodes.get(process) : undefined;
+  const listedEdge = edgeKey ? edges.find((e) => e.key === edgeKey) : undefined;
+  // An edge of an overview past MAX_NETWORK_MEMBERS lists no member: `?focus=` of its source
+  // lists them (M5 §2.2).
+  const needsMembers =
+    listedEdge !== undefined &&
+    listedEdge.type !== 'flow' &&
+    listedEdge.relations.length === 0 &&
+    edgeTotal(listedEdge) > 0;
+  const membersQ = useQuery({
+    ...networkQuery(project, listedEdge?.from ?? null),
+    enabled: needsMembers,
+  });
+  const membersAnswer = needsMembers ? membersQ.data?.answer : undefined;
+  const edge =
+    membersAnswer && !isReadTooLarge(membersAnswer)
+      ? (membersAnswer.edges.find((e) => e.key === edgeKey) ?? listedEdge)
+      : listedEdge;
+  const unconnected = useMemo(
+    () => sortNodes((net?.nodes ?? []).filter((n) => !n.connected)),
+    [net],
+  );
+  const proposals = useMemo(
+    () => (net?.edges ?? []).reduce((sum, e) => sum + e.counts.proposed, 0),
+    [net],
+  );
+  const rows = useMemo(
+    () => listRows(edges, filters, nameOf, q.trim() ? hits : undefined),
+    [edges, filters, nameOf, q, hits],
+  );
+
+  const searchBox = (testId?: string) => (
+    <NetworkSearchBox
+      value={q}
+      onChange={(value) => go({ q: value === '' ? undefined : value, shown: undefined }, true)}
+      hits={hits.processes}
+      onPick={chooseProcess}
+      pastMax={pastMax}
+      {...(testId ? { testId } : {})}
+    />
+  );
+  const statusChip = (
+    <StatusChip
+      key="status"
+      selected={filters.statuses}
+      onChange={(next) =>
+        go(
+          { status: listParam(next, NETWORK_STATUS_ORDER, DEFAULT_STATUSES), shown: undefined },
+          true,
+        )
+      }
+    />
+  );
+  const typeChip = (
+    <TypeChip
+      key="types"
+      types={types}
+      selected={filters.types}
+      onChange={(next) =>
+        go({ types: listParam(next, EDGE_TYPE_ORDER, EDGE_TYPE_ORDER), shown: undefined }, true)
+      }
+    />
+  );
+  const viewSwitch = (
+    <ViewSwitch
+      key="view"
+      list={listMode}
+      netDisabled={failed && !focusWanted}
+      onChange={(list) => go({ view: list ? 'list' : wide ? undefined : 'net' })}
+    />
+  );
+  const chips = net === null ? [] : wide ? [statusChip, typeChip, viewSwitch] : [viewSwitch];
+  const more =
+    net === null ? null : (
+      <NetworkMore
+        link={new URL(href, window.location.origin).href}
+        compact={!wide}
+        unconnected={search.unconnected === 1}
+        onUnconnected={(show) => go({ unconnected: show ? 1 : undefined }, true)}
+      />
+    );
+
+  const tooBigCard = !listMode && tooBig && !focusWanted;
+  const searchInPanel = wide || (!listMode && !tooBigCard);
+  const loading =
+    overviewQ.isPending || (focusWanted && focusQ.isPending) || (drawing && layingOut);
+
+  const panel =
+    net === null ? null : (
+      <CanvasPanel
+        sheet={sheet}
+        label="Prozessnetz: Details"
+        summary={
+          edge
+            ? edgeSummary(edge, nameOf)
+            : node
+              ? node.name
+              : `${formatCount(net.size.processes)} Prozesse, ${formatCount(net.size.edges)} Verbindungen`
+        }
+        size="wide"
+        testId="network-panel"
+      >
+        {edge ? (
+          <NetworkEdgeView
+            project={project}
+            edge={edge}
+            nameOf={nameOf}
+            nodeOf={(ref) => nodes.get(ref)}
+            canReview={can.canReview}
+            backLabel={node ? `Zurück zu „${node.name}“` : 'Zum ganzen Netz'}
+            onBack={() => go({ edge: undefined })}
+          />
+        ) : node ? (
+          <NetworkProcess
+            project={project}
+            node={node}
+            edges={edges}
+            nameOf={nameOf}
+            focus={focusWanted && search.focus === 1}
+            onFocus={tooBig || listMode ? null : () => go({ focus: 1 })}
+            onWhole={wholeOffered ? toWhole : null}
+            onSelectEdge={chooseEdge}
+            onBack={() => go({ process: undefined, edge: undefined, focus: undefined })}
+          />
+        ) : (
+          <NetworkOverview
+            project={project}
+            search={searchInPanel ? searchBox() : null}
+            processes={net.size.processes}
+            edges={net.size.edges}
+            nodes={net.nodes}
+            proposals={proposals}
+            canReview={can.canReview}
+            unconnected={unconnected.length}
+            onSelect={chooseProcess}
+          />
+        )}
+      </CanvasPanel>
+    );
+
+  const listEmpty =
+    net !== null && net.edges.length === 0 && !pastMax
+      ? NETWORK_TEXTS.empty
+      : pastMax && !focusNet
+        ? 'Wähl einen Prozess, dann zeigt die Liste seine Verbindungen.'
+        : q.trim()
+          ? 'Keine Verbindung passt zur Suche.'
+          : 'Keine Verbindung passt zu den Filtern.';
+
+  return (
+    <div className={BACKDROP} data-testid="network-page" data-view={listMode ? 'list' : 'net'}>
+      <div
+        className={cn('absolute inset-x-0 top-0 isolate', wide && net !== null && 'right-[468px]')}
+        style={{ bottom: net === null ? 0 : sheet.inset }}
+        data-testid="network-area"
+      >
+        {overviewQ.isError ? (
+          <StateCard testId="network-error">
+            <Alert variant="destructive">
+              <AlertTitle>Prozessnetz konnte nicht geladen werden</AlertTitle>
+              <AlertDescription>
+                <ErrorText error={overviewQ.error} />
+              </AlertDescription>
+            </Alert>
+          </StateCard>
+        ) : readTooLarge ? (
+          <StateCard testId="network-read-too-large">
+            <p>
+              {`Das Netz ist zu groß für diese Version: ${formatCount(readTooLarge.tooLarge.models)} Modelle, ${formatCount(readTooLarge.tooLarge.relations)} Relationen.`}
+            </p>
+            <p className="flex flex-wrap gap-3">
+              <Link
+                to="/projects/$project"
+                params={{ project }}
+                className="text-link hover:underline"
+              >
+                Übersicht
+              </Link>
+              <Link
+                to="/projects/$project/relations"
+                params={{ project }}
+                className="text-link hover:underline"
+              >
+                Relationen
+              </Link>
+            </p>
+          </StateCard>
+        ) : listMode && net !== null ? (
+          <div
+            className={cn('absolute inset-0 overflow-y-auto px-4 pb-6', wide ? 'pt-36' : 'pt-28')}
+          >
+            <div className="mx-auto flex max-w-5xl flex-col gap-4">
+              {wide ? null : (
+                <div className="flex flex-col gap-2" data-testid="network-phone-search">
+                  {searchBox('network-search-top')}
+                  <div className="flex flex-wrap gap-1.5">
+                    {statusChip}
+                    {typeChip}
+                  </div>
+                </div>
+              )}
+              <NetworkList
+                rows={rows}
+                nameOf={nameOf}
+                shown={search.shown}
+                onShownChange={(shown) => go({ shown }, true)}
+                selectedKey={edgeKey}
+                onSelectEdge={chooseEdge}
+                unconnected={unconnected}
+                onSelectProcess={chooseProcess}
+                empty={listEmpty}
+                notice={
+                  failed ? (
+                    <Alert data-testid="network-failed">
+                      <AlertDescription>{NETWORK_TEXTS.failed}</AlertDescription>
+                    </Alert>
+                  ) : tooBig && pastMax && !focusNet ? (
+                    <Alert>
+                      <AlertDescription>{NETWORK_TEXTS.tooBig}</AlertDescription>
+                    </Alert>
+                  ) : null
+                }
+              />
+            </div>
+          </div>
+        ) : (
+          <>
+            {canvasView && drawing ? (
+              <Suspense fallback={null}>
+                <NetworkCanvas
+                  ref={canvasRef}
+                  view={canvasView}
+                  filters={filters}
+                  selection={selection}
+                  hits={hits.refs}
+                  unconnected={search.unconnected === 1}
+                  viewport={viewport}
+                  label={CANVAS_LABEL}
+                  onSelect={onCanvasSelect}
+                  onLaidOut={onLaidOut}
+                  onLayoutFailed={onLayoutFailed}
+                />
+              </Suspense>
+            ) : null}
+            {empty && !focusWanted ? (
+              <StateCard testId="network-empty">
+                <p>{NETWORK_TEXTS.empty}</p>
+              </StateCard>
+            ) : null}
+            {tooBigCard ? (
+              <StateCard testId="network-too-big">
+                <p>{NETWORK_TEXTS.tooBig}</p>
+                {wide ? null : searchBox('network-search-card')}
+              </StateCard>
+            ) : null}
+            {drawing && !layingOut ? (
+              <>
+                <div
+                  className="absolute right-4 bottom-4 z-30 flex flex-col gap-1 rounded-lg border bg-card p-1 shadow-sm"
+                  role="group"
+                  aria-label="Zoom"
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Vergrößern"
+                    onClick={() => canvas.current?.zoomIn()}
+                  >
+                    <ZoomInIcon />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Verkleinern"
+                    onClick={() => canvas.current?.zoomOut()}
+                  >
+                    <ZoomOutIcon />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Einpassen"
+                    title="Einpassen"
+                    onClick={() => canvas.current?.fit()}
+                  >
+                    <MaximizeIcon />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Auswahl einpassen"
+                    title="Auswahl einpassen"
+                    disabled={selection === null}
+                    onClick={() => canvas.current?.fitSelection()}
+                  >
+                    <ScanSearchIcon />
+                  </Button>
+                </div>
+                {drawingKind === 'focus' && wholeOffered ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="absolute bottom-4 left-4 z-30 bg-card"
+                    onClick={toWhole}
+                    data-testid="network-whole-floating"
+                  >
+                    <NetworkIcon data-icon="inline-start" />
+                    Ganzes Netz
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+          </>
+        )}
+        {loading && !overviewQ.isError ? <Loading /> : null}
+      </div>
+
+      <NetworkHeader
+        wide={wide}
+        project={project}
+        projectName={info.data?.name ?? project}
+        chips={chips}
+        more={more}
+      />
+      {panel}
+    </div>
+  );
+}
