@@ -37,11 +37,14 @@ const UNCONNECTED_SHOWN = 20;
  * members' element labels („+n“ for the rest) and „Allgemeiner Name“; the
  * first `RELATION_PAGE` rows, then „Weitere … anzeigen“ (`?shown=`); then
  * „Prozesse ohne Verbindung“, closed until asked for, so a full page stays
- * within UX9's 60 controls whatever the project holds. The accessible
+ * within UX9's 60 controls whatever the project holds. Below 1024 px the rows
+ * are stacked (P8): „Von → Nach“ as the row's button, then „Art · Status ·
+ * n×“ and the labels, so nothing is cut off at the side. The accessible
  * equivalent of the drawing, and its fallback when the layout fails.
  */
 export function NetworkList({
   project,
+  stacked,
   rows,
   filters,
   nameOf,
@@ -55,6 +58,8 @@ export function NetworkList({
   empty,
 }: {
   project: string;
+  /** Below 1024 px: stacked rows instead of the table's columns. */
+  stacked: boolean;
   rows: readonly NetworkEdge[];
   /** „Status“ and „Art“: „Status“ and „Anzahl“ count only the relations they show. */
   filters: NetworkFilters;
@@ -89,9 +94,25 @@ export function NetworkList({
           <p className="text-sm text-muted-foreground" data-testid="network-list-empty">
             {empty}
           </p>
+        ) : stacked ? (
+          <ul
+            aria-labelledby="network-list-title"
+            className="flex flex-col divide-y rounded-xl border bg-card"
+          >
+            {visible.map((e) => (
+              <StackedRow
+                key={e.key}
+                edge={e}
+                filters={filters}
+                nameOf={nameOf}
+                selected={e.key === selectedKey}
+                onSelect={onSelectEdge}
+              />
+            ))}
+          </ul>
         ) : (
           <div className="rounded-xl border bg-card">
-            <Table>
+            <Table aria-labelledby="network-list-title">
               <TableHeader>
                 <TableRow>
                   <TableHead>Von</TableHead>
@@ -178,6 +199,55 @@ export function NetworkList({
         <Unconnected project={project} nodes={unconnected} onSelect={onSelectProcess} />
       ) : null}
     </div>
+  );
+}
+
+/** A row of „Liste“ below 1024 px: „Von → Nach“, then „Art · Status · n×“ and the labels. */
+function StackedRow({
+  edge,
+  filters,
+  nameOf,
+  selected,
+  onSelect,
+}: {
+  edge: NetworkEdge;
+  filters: NetworkFilters;
+  nameOf: (ref: string) => string;
+  selected: boolean;
+  onSelect: (key: string) => void;
+}) {
+  const Icon = EDGE_TYPE_ICONS[edge.type];
+  const preview = memberPreview(edge, filters);
+  const generic = edgeIsGeneric(edge);
+  const count = shownCount(edge, filters, true);
+  return (
+    <li
+      className={cn('flex flex-col gap-1 p-3 text-sm', selected && 'bg-accent')}
+      data-testid="network-row"
+      data-selected={selected ? 'true' : undefined}
+    >
+      <button
+        type="button"
+        className="text-left font-medium break-words text-link hover:underline"
+        aria-label={`${nameOf(edge.from)} – ${edgeTypeLabel(edge.type)} – ${nameOf(edge.to)}`}
+        aria-pressed={selected}
+        onClick={() => onSelect(edge.key)}
+      >
+        {`${nameOf(edge.from)} → ${nameOf(edge.to)}`}
+      </button>
+      <p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground">
+        <Icon className="size-4" aria-hidden />
+        {`${edgeTypeLabel(edge.type)} · ${edgeStatusText(edge, { filters, list: true })} · ${formatCount(count)}×`}
+      </p>
+      {preview || generic ? (
+        <p className="text-xs break-words text-muted-foreground">
+          {preview}
+          {generic ? (
+            <span className="ml-1.5 font-medium text-foreground">{GENERIC_FLAG}</span>
+          ) : null}
+        </p>
+      ) : null}
+    </li>
   );
 }
 

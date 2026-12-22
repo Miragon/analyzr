@@ -122,3 +122,6 @@ export const BPMN_REFUSAL_STEPS = ['read-upload', 'read-stored', 'apply-amendmen
  */
 export const CLAIM_PAIRS = 500;
 export const CLAIM_PAIR_BYTES = 400_000;
+
+/** The processes the map's overview holds at most (M5 §2.6): past it the search sees these. */
+export const MAX_NETWORK_PROCESSES = 2_000;

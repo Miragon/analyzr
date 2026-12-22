@@ -409,6 +409,9 @@ test('nordwind-handel: the process network map reads, with „Ansehen“ only an
   await expect(page.getByTestId('read-only-review')).toBeVisible();
   await expect(page.getByTestId('review-back')).toHaveText('Prozessnetz');
   await page.getByTestId('review-back').click();
+  // back to the map as it was: the edge, then its process
+  await expect(page.getByTestId('network-edge')).toBeVisible();
+  await page.getByTestId('network-back').click();
   await expect(page.getByTestId('network-process-name')).toHaveText('Parcel shipping');
   // its focus view, then „Liste“
   await page.getByTestId('network-focus').click();

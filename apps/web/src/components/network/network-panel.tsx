@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router';
 import {
   ArrowLeftIcon,
   ChevronDownIcon,
-  CircleArrowRightIcon,
+  InfoIcon,
   ExternalLinkIcon,
   FocusIcon,
   LocateIcon,
@@ -43,6 +43,7 @@ import {
   type NetworkFilters,
 } from '@/lib/network';
 import type { MapOrigin, MapState } from '@/lib/network-search';
+import { MAX_NETWORK_PROCESSES } from '@/lib/limits';
 import { relationQuery } from '@/lib/queries';
 import { backOnEscape } from '@/lib/use-shortcuts';
 
@@ -151,26 +152,32 @@ export function NetworkSearchBox({
           data-testid={testId}
         />
       </div>
-      <div id={statusId} aria-live="polite" className="text-xs text-muted-foreground">
+      <div
+        id={statusId}
+        aria-live="polite"
+        className="flex flex-col gap-1.5 text-xs text-muted-foreground"
+      >
+        {searching && hits.length === 0 ? (
+          <div
+            className="flex items-center justify-between gap-2 text-sm text-foreground"
+            data-testid="network-no-hit"
+          >
+            <span>Kein Prozess passt</span>
+            <Button variant="outline" size="xs" onClick={() => onChange('')}>
+              Alle zeigen
+            </Button>
+          </div>
+        ) : null}
         {searching && hits.length > 0 ? (
           <span data-testid="network-hit-count">
             {`${formatCount(hits.length)} Treffer`}
             {listHits ? '' : '; die Liste zeigt ihre Verbindungen, Enter wählt den ersten'}
           </span>
         ) : null}
-        {pastMax ? <p>Die Suche sieht die ersten 2.000 Prozesse.</p> : null}
+        {pastMax ? (
+          <p>{`Die Suche sieht die ersten ${formatCount(MAX_NETWORK_PROCESSES)} Prozesse.`}</p>
+        ) : null}
       </div>
-      {searching && hits.length === 0 ? (
-        <div
-          className="flex items-center justify-between gap-2 text-sm"
-          data-testid="network-no-hit"
-        >
-          <span>Kein Prozess passt</span>
-          <Button variant="outline" size="xs" onClick={() => onChange('')}>
-            Alle zeigen
-          </Button>
-        </div>
-      ) : null}
       {searching && hits.length > 0 && listHits ? (
         <ul className="flex flex-col gap-1" data-testid="network-hits">
           {hits.slice(0, HITS_SHOWN).map((n) => (
@@ -286,8 +293,10 @@ export function NetworkLegend() {
           ))}
         </ul>
         <p className="text-muted-foreground">
-          „2×“: mehrere Relationen auf einer Linie. „2 offen“: offene Enden eines Prozesses. Blau:
-          Auswahl und Treffer. Abgelehnte Relationen zeigt nur die Liste.
+          „2×“: mehrere Relationen auf einer Linie. „2 offen“: offene Enden eines Prozesses. Kräftig
+          blau: die Auswahl. Blau gestrichelt umrandet: ein Treffer der Suche; eine blaue Linie:
+          eine Verbindung, deren Nachricht oder Signal die Suche findet. Abgelehnte Relationen zeigt
+          nur die Liste.
         </p>
       </div>
     </section>
@@ -638,6 +647,7 @@ export function NetworkProcess({
         <p className="text-sm text-muted-foreground">Keine Verbindung im Netz.</p>
       ) : null}
       <OpenEnds node={node} />
+      {list ? null : <NetworkLegend />}
     </div>
   );
 }
@@ -857,7 +867,7 @@ export function NetworkEdgeView({
         </>
       )}
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <CircleArrowRightIcon className="size-3.5 shrink-0" aria-hidden />
+        <InfoIcon className="size-3.5 shrink-0" aria-hidden />
         Entscheiden kannst du in der Prüfung; das Netz zeigt nur.
       </p>
     </div>

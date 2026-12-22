@@ -7,15 +7,20 @@ import { CanvasHeader } from '@/components/canvas-header';
 import { LightPopover, MENU_ITEM_CLASS } from '@/components/light-popover';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { RELATION_STATUSES } from '@/lib/labels';
-import { NETWORK_STATUS_ORDER, edgeTypeLabel } from '@/lib/network';
+import { DEFAULT_STATUSES, NETWORK_STATUS_ORDER, edgeTypeLabel } from '@/lib/network';
 import { toast } from '@/lib/toast';
 
-/** A chip with a popover of checkboxes: „Status“ or „Art“ (M5 §4.5). */
+/**
+ * A chip with a popover of checkboxes: „Status“ or „Art“ (M5 §4.5). It reads „Status (2)“ only
+ * where the choice differs from the default, so the default never looks like a filter.
+ */
 function CheckChip<T extends string>({
   label,
   options,
   selected,
+  defaults,
   onChange,
   hint,
   testId,
@@ -23,6 +28,8 @@ function CheckChip<T extends string>({
   label: string;
   options: readonly { value: T; label: string; note?: string }[];
   selected: ReadonlySet<T>;
+  /** The choice without a parameter: every option where not given. */
+  defaults?: readonly T[];
   onChange: (next: Set<T>) => void;
   hint?: string;
   testId: string;
@@ -30,7 +37,8 @@ function CheckChip<T extends string>({
   const [open, setOpen] = useState(false);
   const id = useId();
   const on = options.filter((o) => selected.has(o.value));
-  const all = on.length === options.length;
+  const standard = defaults ?? options.map((o) => o.value);
+  const plain = on.length === standard.length && standard.every((v) => selected.has(v));
   return (
     <LightPopover
       open={open}
@@ -40,7 +48,7 @@ function CheckChip<T extends string>({
       testId={`${testId}-popover`}
       trigger={(props) => (
         <Button variant="outline" size="xs" data-testid={testId} {...props}>
-          {all ? label : `${label} (${on.length})`}
+          {plain ? label : `${label} (${on.length})`}
           <ChevronDownIcon data-icon="inline-end" />
         </Button>
       )}
@@ -98,6 +106,7 @@ export function StatusChip({
         ...(s === 'rejected' ? { note: 'nur in der Liste' } : {}),
       }))}
       selected={selected}
+      defaults={DEFAULT_STATUSES}
       onChange={onChange}
       hint="„Im Modell“ hat keinen Status und folgt nur „Art“."
       testId="network-status-chip"
@@ -126,7 +135,7 @@ export function TypeChip({
   );
 }
 
-/** „Netz | Liste“. */
+/** „Netz | Liste“, a toggle group as the review's „Von | Nach“: the active one stands out. */
 export function ViewSwitch({
   list,
   onChange,
@@ -137,31 +146,32 @@ export function ViewSwitch({
   /** The layout failed: the drawing is not offered. */
   netDisabled: boolean;
 }) {
-  const item = (label: string, pressed: boolean, value: boolean, disabled = false) => (
-    <Button
-      variant={pressed ? 'secondary' : 'ghost'}
-      size="xs"
-      aria-pressed={pressed}
-      disabled={disabled}
-      onClick={() => onChange(value)}
-      data-testid={value ? 'network-view-list' : 'network-view-net'}
-    >
-      {label}
-    </Button>
-  );
   return (
-    <span
-      role="group"
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      size="sm"
+      spacing={0}
+      value={list ? 'list' : 'net'}
       aria-label="Darstellung"
-      className="inline-flex items-center gap-0.5 rounded-md border p-0.5"
+      onValueChange={(value) => {
+        if (value === 'list' || value === 'net') onChange(value === 'list');
+      }}
     >
-      {item('Netz', !list, false, netDisabled)}
-      {item('Liste', list, true)}
-    </span>
+      <ToggleGroupItem value="net" disabled={netDisabled} data-testid="network-view-net">
+        Netz
+      </ToggleGroupItem>
+      <ToggleGroupItem value="list" data-testid="network-view-list">
+        Liste
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 
-/** „Mehr“: „Link kopieren“ and „Prozesse ohne Verbindung zeigen“ (M5 §4.3, §3.4). */
+/**
+ * „Mehr“: „Link kopieren“ and „Prozesse ohne Verbindung zeigen“ (M5 §4.3, §3.4); the latter only
+ * where it does something: the overview is drawn and some process has no connection.
+ */
 export function NetworkMore({
   link,
   unconnected,
@@ -171,7 +181,8 @@ export function NetworkMore({
   /** The map's URL with its state (M5 §3.4: a view is a link). */
   link: string;
   unconnected: boolean;
-  onUnconnected: (show: boolean) => void;
+  /** `null` where the strip is not drawn or no process is unconnected. */
+  onUnconnected: ((show: boolean) => void) | null;
   /** A phone's top bar: an icon button. */
   compact: boolean;
 }) {
@@ -229,20 +240,22 @@ export function NetworkMore({
           <LinkIcon aria-hidden />
           Link kopieren
         </button>
-        <button
-          type="button"
-          role="menuitemcheckbox"
-          aria-checked={unconnected}
-          className={MENU_ITEM_CLASS}
-          onClick={() => {
-            setOpen(false);
-            onUnconnected(!unconnected);
-          }}
-          data-testid="network-show-unconnected"
-        >
-          <CheckIcon aria-hidden className={cn(!unconnected && 'invisible')} />
-          Prozesse ohne Verbindung zeigen
-        </button>
+        {onUnconnected ? (
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={unconnected}
+            className={MENU_ITEM_CLASS}
+            onClick={() => {
+              setOpen(false);
+              onUnconnected(!unconnected);
+            }}
+            data-testid="network-show-unconnected"
+          >
+            <CheckIcon aria-hidden className={cn(!unconnected && 'invisible')} />
+            Prozesse ohne Verbindung zeigen
+          </button>
+        ) : null}
       </div>
     </LightPopover>
   );

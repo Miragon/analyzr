@@ -334,9 +334,17 @@ describe('the process network map', () => {
     expect(within(header).getByTestId('canvas-title').textContent).toBe('Prozessnetz');
     expect(within(header).getByTestId('canvas-back').textContent).toBe('Übersicht');
     expect(within(header).getByTestId('canvas-back').getAttribute('href')).toBe('/projects/demo');
-    expect(within(header).getByTestId('network-status-chip').textContent).toBe('Status (3)');
+    // the default („Abgelehnt“ off, Q1) reads as no filter
+    expect(within(header).getByTestId('network-status-chip').textContent).toBe('Status');
     expect(within(header).getByTestId('network-type-chip').textContent).toBe('Art');
-    expect(within(header).getByRole('group', { name: 'Darstellung' }).textContent).toBe(
+    // „Netz | Liste“ as a toggle group: the active one is marked
+    expect(within(header).getByTestId('network-view-net').getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(within(header).getByTestId('network-view-list').getAttribute('aria-checked')).toBe(
+      'false',
+    );
+    expect(within(header).getByRole('radiogroup', { name: 'Darstellung' }).textContent).toBe(
       'NetzListe',
     );
 
@@ -376,6 +384,9 @@ describe('the process network map', () => {
     await userEvent.click(legend);
     expect(legend.getAttribute('aria-expanded')).toBe('true');
     expect(aside.textContent).toContain('Vorgeschlagengestrichelt');
+    expect(aside.textContent).toContain(
+      'Kräftig blau: die Auswahl. Blau gestrichelt umrandet: ein Treffer der Suche',
+    );
     // the zoom buttons work through the handle
     await userEvent.click(screen.getByRole('button', { name: 'Einpassen' }));
     expect(net.calls).toContain('fit');
@@ -443,6 +454,8 @@ describe('the process network map', () => {
     await user.clear(again);
     await user.type(again, 'zzz');
     const none = await screen.findByTestId('network-no-hit');
+    // announced as the counter is
+    expect(none.closest('[aria-live]')).not.toBeNull();
     expect(none.textContent).toContain('Kein Prozess passt');
     await user.click(within(none).getByRole('button', { name: 'Alle zeigen' }));
     await waitFor(() => expect(router.state.location.search['q']).toBeUndefined());
@@ -587,6 +600,8 @@ describe('the process network map', () => {
     await waitFor(() =>
       expect(router.state.location.search['status']).toBe('accepted,proposed,held,rejected'),
     );
+    await user.keyboard('{Escape}');
+    expect(screen.getByTestId('network-status-chip').textContent).toBe('Status (4)');
     expect(rowText()).toEqual([
       'BestellanforderungAuslöserOrder handlingAbgelehnt1Ende → –',
       'Order handlingNachrichtRechnungsstellungVorgeschlagen1Antwort senden → Antwort erhaltenAllgemeiner Name',
@@ -621,6 +636,7 @@ describe('the process network map', () => {
       network: processNetwork([...many, ALT], chain),
     });
     const list = await screen.findByTestId('network-list', {}, SLOW);
+    expect(within(list).getByRole('table', { name: /^Verbindungen/ })).toBeTruthy();
     expect(
       within(list)
         .getAllByRole('columnheader')
@@ -715,6 +731,8 @@ describe('the process network map', () => {
       'Gesendet, nirgends empfangen2',
     );
     expect(within(view).getByTestId('network-focus').textContent).toBe('Nur Umfeld zeigen');
+    // the legend beside the drawing here too: the focus view is the only drawing on a phone
+    expect(within(view).getByTestId('network-legend-toggle')).toBeTruthy();
   }, 30_000);
 
   it('beside „Liste“ the process view shows Abgelehnt where it is chosen, as the table does', async () => {
@@ -726,6 +744,8 @@ describe('the process network map', () => {
       'SignalRechnungsstellungVorgemerktAuslöserBestellanforderungAbgelehnt',
     );
     expect(view.textContent).toContain('Eingehend (2)');
+    // „Liste“ names in words what the legend explains
+    expect(within(view).queryByTestId('network-legend-toggle')).toBeNull();
   }, 30_000);
 
   it('counts only the relations the filters show in „Status“ and „Anzahl“', async () => {
@@ -841,6 +861,22 @@ describe('the process network map', () => {
     await user.click(item);
     await waitFor(() => expect(router.state.location.search).toEqual({ unconnected: 1 }));
     expect(screen.getByTestId('network-canvas').dataset['unconnected']).toBe('true');
+    // beside „Liste“ the strip is not drawn: the menu offers only „Link kopieren“
+    await user.click(screen.getByTestId('network-view-list'));
+    await screen.findByTestId('network-list');
+    await user.click(screen.getByTestId('network-more'));
+    expect(screen.queryByTestId('network-show-unconnected')).toBeNull();
+    expect(screen.getByTestId('network-copy-link')).toBeTruthy();
+  }, 30_000);
+
+  it('offers „Prozesse ohne Verbindung zeigen“ only where some process has none', async () => {
+    const { user } = setup('/projects/demo/network', {
+      network: processNetwork([ORDER, KREDIT], [CALL]),
+    });
+    await canvas();
+    await user.click(screen.getByTestId('network-more'));
+    expect(screen.getByTestId('network-copy-link')).toBeTruthy();
+    expect(screen.queryByTestId('network-show-unconnected')).toBeNull();
   }, 30_000);
 
   it('opens the focus view on request and goes back to the whole network', async () => {
@@ -1218,6 +1254,15 @@ describe('the map on a phone (M5 §4.7)', () => {
     const top = await screen.findByTestId('network-phone-search', {}, SLOW);
     expect(screen.getByTestId('network-page').dataset['view']).toBe('list');
     expect(screen.queryByTestId('network-canvas')).toBeNull();
+    // stacked rows, not the table's five columns (P8): „Von → Nach“, then „Art · Status · n×“
+    const list = screen.getByTestId('network-list');
+    expect(within(list).queryByRole('table')).toBeNull();
+    expect(within(list).getByRole('list', { name: /^Verbindungen/ })).toBeTruthy();
+    const first = within(list).getAllByTestId('network-row')[0]!;
+    expect(within(first).getAllByRole('button')).toHaveLength(1);
+    expect(first.textContent).toBe(
+      'Bestellanforderung → KreditprüfungManuell · Angenommen · 1×– → –',
+    );
     // the header's one chip is „Netz | Liste“
     expect(
       within(screen.getByTestId('network-header')).queryByTestId('network-status-chip'),

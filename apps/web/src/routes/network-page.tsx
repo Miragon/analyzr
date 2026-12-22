@@ -544,7 +544,11 @@ export function NetworkPage() {
         link={new URL(href, window.location.origin).href}
         compact={!wide}
         unconnected={search.unconnected === 1}
-        onUnconnected={(show) => go({ unconnected: show ? 1 : undefined }, true)}
+        onUnconnected={
+          overviewDrawable && !listMode && unconnected.length > 0
+            ? (show) => go({ unconnected: show ? 1 : undefined }, true)
+            : null
+        }
       />
     );
 
@@ -678,6 +682,7 @@ export function NetworkPage() {
               )}
               <NetworkList
                 project={project}
+                stacked={!wide}
                 rows={rows}
                 filters={filters}
                 nameOf={nameOf}
