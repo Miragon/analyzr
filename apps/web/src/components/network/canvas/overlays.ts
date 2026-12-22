@@ -3,23 +3,24 @@ import type Overlays from 'diagram-js/lib/features/overlays/Overlays';
 import type { Element } from 'diagram-js/lib/model/Types';
 
 import { edgeLabelPoint, type Drawing, type DrawingState } from './drawing';
-import { ONE_LINE_MIN_ZOOM, overlaySize, type Measure } from './labels';
+import { ONE_LINE_MIN_ZOOM, nameMode, overlaySize, tagText, type Measure } from './labels';
 
 /**
  * The map's text overlays (M5 §4.4), `textContent` only as the chain's overlays do: „2×“ on an
- * edge that carries several relations under the filters, „2 offen“ on a process with open ends
- * (never 0), and below zoom 0.3 the names of the search hits, the selection and its neighbours
- * at 11 px (the boxes show no name there, decision 47; `network-canvas.css` shows these labels
- * only below 0.3). They keep their size at every zoom. A dimmed element has none: dimmed, 11 px
- * text would fall below 4.5:1, and the selection's own overlays are what the drawing is about
- * then. „2 offen“ comes after the name so it is drawn above it.
+ * edge that carries several relations under the filters, the open ends of a process (never 0),
+ * and below zoom 0.3 the names of the search hits, the selection and its neighbours at 11 px
+ * (the boxes show no name there, decision 47; `network-canvas.css` shows these labels only below
+ * 0.3). They keep their size at every zoom. A dimmed element has none: dimmed, 11 px text would
+ * fall below 4.5:1, and the selection's own overlays are what the drawing is about then.
  *
- * From 0.45 „2 offen“ sits on its box's top border, clear of the two lines of the box above
- * (D29); below 0.3 fully above it. From 0.3 to 0.45, where every box shows its name on one line,
- * an overlay 18 px tall cannot sit between two boxes stacked 18 px of the drawing apart (5.4 to
- * 8.1 px on screen), so {@link overlayPlaces} places them clear of every box: „2 offen“ at the
- * first of {@link BADGE_PLACES} that is free, „2×“ at the middle of the edge's longest segment
- * or beside it, else on another segment.
+ * The open ends by the zoom (decision 48): from 0.3 to 0.85, where every box shows its name on
+ * one line, the number as a tag inside the process's own box at its right end („Zahl im
+ * Kasten“, the name cut before it, `labels.ts`), so it is never beside another box; from 0.85,
+ * where names show on two lines, „2 offen“ on its box's top border, clear of the two lines of
+ * the box above (D29); below 0.3 fully above it. „2 offen“ comes after the name so it is drawn
+ * above it. From 0.3 to 0.85 „2×“ (18 px tall) cannot always sit on its edge's middle, which can
+ * run 15 px beside a box: {@link countPlaces} puts it at the middle of the edge's longest segment
+ * or beside it, else on another segment, clear of every box.
  */
 
 /** The overlay type of the map, removed as a whole before every new state. */
@@ -42,63 +43,43 @@ export function countText(count: number): string | null {
   return count >= 2 ? `${count}×` : null;
 }
 
-// ---------------------------------------------------------------- places from 0.3 to 0.45
+/**
+ * The count tag (decision 48): the number shown, „ offen“ for screen readers only, so its text
+ * is „2 offen“ as the badge's is.
+ */
+export function countTag(count: number): HTMLElement | null {
+  const text = tagText(count);
+  if (text === null) return null;
+  const tag = span('analyzr-net-tag', text);
+  tag.append(span('analyzr-net-sr', ' offen'));
+  return tag;
+}
 
-/** Room between an overlay and the box or line it stands beside (px on screen). */
-export const OVERLAY_GAP = 2;
-/** „2 offen“ above or below its box ends this far left of the box's right end (drawing px). */
+/** „2 offen“ ends this far left of its box's right end (drawing px). */
 export const BADGE_INSET = 8;
 
-/**
- * Where „2 offen“ may sit by its box from 0.3 to 0.45, in this order: above its right end (D29's
- * place), below it, beside the box on the right, beside its top right corner, beside its bottom
- * right corner. `network-canvas.css` moves the overlay from its anchor ({@link badgeAnchor}).
- */
-export const BADGE_PLACES = ['above', 'below', 'right', 'above-right', 'below-right'] as const;
-export type BadgePlace = (typeof BADGE_PLACES)[number];
-
-/** Where a badge at `place` is anchored in its box (drawing px from the box's top left). */
-export function badgeAnchor(
-  place: BadgePlace,
-  box: { readonly width: number; readonly height: number },
-): { top: number; left: number } {
-  switch (place) {
-    case 'above':
-      return { top: 0, left: box.width - BADGE_INSET };
-    case 'below':
-      return { top: box.height, left: box.width - BADGE_INSET };
-    case 'right':
-      return { top: box.height / 2, left: box.width };
-    case 'above-right':
-      return { top: 0, left: box.width };
-    case 'below-right':
-      return { top: box.height, left: box.width };
-  }
+/** Where „2 offen“ is anchored in its box (drawing px from the box's top left): its top border. */
+export function badgeAnchor(box: { readonly width: number }): { top: number; left: number } {
+  return { top: 0, left: box.width - BADGE_INSET };
 }
+
+/**
+ * Where the count tag is anchored in its box: the middle of its right border; the stylesheet
+ * moves the tag left of it by its width and `TAG_INSET`.
+ */
+export function tagAnchor(box: { readonly width: number; readonly height: number }): {
+  top: number;
+  left: number;
+} {
+  return { top: box.height / 2, left: box.width };
+}
+
+// ---------------------------------------------------------------- „2×“ from 0.3 to 0.85
+
+/** Room between „2×“ and the line it stands beside (px on screen). */
+export const OVERLAY_GAP = 2;
 
 type Size = { readonly width: number; readonly height: number };
-
-/** The rectangle (drawing px) a badge of `size` (screen px) takes at `place` by `box` at `zoom`. */
-export function badgeRect(place: BadgePlace, box: Box, size: Size, zoom: number): Box {
-  const width = size.width / zoom;
-  const height = size.height / zoom;
-  const gap = OVERLAY_GAP / zoom;
-  const anchor = badgeAnchor(place, box);
-  const x = box.x + anchor.left;
-  const y = box.y + anchor.top;
-  switch (place) {
-    case 'above':
-      return { x: x - width, y: y - height, width, height };
-    case 'below':
-      return { x: x - width, y, width, height };
-    case 'right':
-      return { x: x + gap, y: y - height / 2, width, height };
-    case 'above-right':
-      return { x: x + gap, y: y - height, width, height };
-    case 'below-right':
-      return { x: x + gap, y, width, height };
-  }
-}
 
 /** The rectangle (drawing px) an overlay of `size` (screen px) centred on `at` takes at `zoom`. */
 export function centredRect(at: Point, size: Size, zoom: number): Box {
@@ -138,62 +119,25 @@ const overlapArea = (a: Box, b: Box) =>
   Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
   Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
-/** Where the overlays sit from 0.3 to 0.45: „2 offen“ per node id, „2×“'s centre per edge id. */
-export interface OverlayPlaces {
-  readonly badges: ReadonlyMap<string, BadgePlace>;
-  readonly counts: ReadonlyMap<string, Point>;
-}
-
 /**
- * The overlays' places for the names on one line (decision 47), at `zoom` (0.3, the least of
- * that mode: an overlay takes the most of the drawing there, so a place clear at 0.3 is clear up
- * to 0.45, and nothing moves while the zoom changes within). `measure` measures an overlay's text
- * on screen (`OVERLAY_FONT_CSS`). Each overlay takes the first of its places that is clear of
- * every box but its own and of the overlays placed before it; where none is, the first clear of
- * the boxes that overlaps the others least; where no place is clear of the boxes, the first (as
- * before decision 47). The badges come first, those with the fewest places clear of the boxes
- * first, then „2×“ by edge. The boxes are every drawn box, the dimmed ones too (their names
- * show); the text rows are hidden in this mode.
+ * Where „2×“ sits from 0.3 to 0.85, its centre per edge id, reckoned at `zoom` (0.3, the least of
+ * that range: „2×“ takes the most of the drawing there, and centred on the same point it only
+ * shrinks as the zoom grows, so a place clear at 0.3 is clear up to 0.85 and nothing moves while
+ * the zoom changes within). `measure` measures its text on screen (`OVERLAY_FONT_CSS`). Each
+ * takes the first of its places that is clear of every box (so of every name and count tag) and
+ * of the „2×“ placed before it; where none is, the first clear of the boxes that overlaps the
+ * others least; where no place is clear of the boxes, the edge's middle (as from 0.85). The
+ * boxes are every drawn box, the dimmed ones too (their names show).
  */
-export function overlayPlaces(
+export function countPlaces(
   drawing: Drawing,
   state: DrawingState,
   measure: Measure,
   zoom: number = ONE_LINE_MIN_ZOOM,
-): OverlayPlaces {
+): ReadonlyMap<string, Point> {
   const placed: Box[] = [];
-  const clearOfBoxes = (rect: Box, own: string | null) =>
-    drawing.nodes.every((n) => n.id === own || overlapArea(rect, n.box) === 0);
+  const clearOfBoxes = (rect: Box) => drawing.nodes.every((n) => overlapArea(rect, n.box) === 0);
   const overlapOfPlaced = (rect: Box) => placed.reduce((sum, p) => sum + overlapArea(rect, p), 0);
-  const choose = <T>(options: readonly { value: T; rect: Box }[], own: string | null): T => {
-    // the first clear of the boxes that overlaps the placed overlays least: none, where it can
-    const best = options
-      .filter((o) => clearOfBoxes(o.rect, own))
-      .map((o) => ({ ...o, overlap: overlapOfPlaced(o.rect) }))
-      .reduce<{ value: T; rect: Box; overlap: number } | undefined>(
-        (b, o) => (b === undefined || o.overlap < b.overlap ? o : b),
-        undefined,
-      );
-    const chosen = best ?? options[0]!;
-    placed.push(chosen.rect);
-    return chosen.value;
-  };
-
-  const badges = new Map<string, BadgePlace>();
-  const wanting = drawing.nodes.flatMap((node) => {
-    const text = openEndsText(node.openEnds);
-    if (text === null || state.dimmed.has(node.id)) return [];
-    const size = overlaySize(text, measure);
-    const options = BADGE_PLACES.map((place) => ({
-      value: place,
-      rect: badgeRect(place, node.box, size, zoom),
-    }));
-    return [{ id: node.id, options, clear: options.filter((o) => clearOfBoxes(o.rect, node.id)) }];
-  });
-  // stable: among equally placed boxes, the drawing's order
-  wanting.sort((a, b) => a.clear.length - b.clear.length);
-  for (const w of wanting) badges.set(w.id, choose(w.options, w.id));
-
   const counts = new Map<string, Point>();
   for (const edge of drawing.edges) {
     if (state.hidden.has(edge.id) || state.dimmed.has(edge.id)) continue;
@@ -201,27 +145,39 @@ export function overlayPlaces(
     if (text === null) continue;
     const size = overlaySize(text, measure);
     const options = countPoints(edge.points, size, zoom).map((at) => ({
-      value: at,
+      at,
       rect: centredRect(at, size, zoom),
     }));
-    if (options.length > 0) counts.set(edge.id, choose(options, null));
+    if (options.length === 0) continue;
+    // the first clear of the boxes that overlaps the placed „2×“ least: none, where it can
+    const best = options
+      .filter((o) => clearOfBoxes(o.rect))
+      .map((o) => ({ ...o, overlap: overlapOfPlaced(o.rect) }))
+      .reduce<{ at: Point; rect: Box; overlap: number } | undefined>(
+        (b, o) => (b === undefined || o.overlap < b.overlap ? o : b),
+        undefined,
+      );
+    const chosen = best ?? options[0]!;
+    placed.push(chosen.rect);
+    counts.set(edge.id, chosen.at);
   }
-  return { badges, counts };
+  return counts;
 }
 
 // ---------------------------------------------------------------- the overlays
 
 /**
  * Adds the overlays of `state` to the drawn elements (`elementOf(id)`); returns the cleanup.
- * `places` (from 0.3 to 0.45 only, {@link overlayPlaces}) puts „2 offen“ at its place, marked
- * `data-place` for the stylesheet, and „2×“ at its point; without it both sit as from 0.45.
+ * `oneLine` (from 0.3 to 0.85 only) carries „2×“'s places ({@link countPlaces}): the open ends
+ * then show as the count tag inside the box and „2×“ at its place; without it „2 offen“ sits on
+ * the box's border and „2×“ on its edge's middle, as from 0.85.
  */
 export function applyOverlays(
   overlays: Overlays,
   drawing: Drawing,
   state: DrawingState,
   elementOf: (id: string) => Element | undefined,
-  places: OverlayPlaces | null = null,
+  oneLine: { readonly counts: ReadonlyMap<string, Point> } | null = null,
 ): () => void {
   for (const node of drawing.nodes) {
     const element = elementOf(node.id);
@@ -233,14 +189,21 @@ export function applyOverlays(
         scale: false,
       });
     }
+    if (oneLine !== null) {
+      const tag = countTag(node.openEnds);
+      if (tag !== null)
+        overlays.add(element, OVERLAY_TYPE, {
+          position: tagAnchor(node.box),
+          html: tag,
+          scale: false,
+        });
+      continue;
+    }
     const open = openEndsText(node.openEnds);
     if (open !== null) {
-      const place = places?.badges.get(node.id);
-      const html = span('analyzr-net-badge', open);
-      if (place !== undefined) html.dataset['place'] = place;
       overlays.add(element, OVERLAY_TYPE, {
-        position: badgeAnchor(place ?? 'above', node.box),
-        html,
+        position: badgeAnchor(node.box),
+        html: span('analyzr-net-badge', open),
         scale: false,
       });
     }
@@ -248,7 +211,7 @@ export function applyOverlays(
   for (const edge of drawing.edges) {
     if (state.hidden.has(edge.id) || state.dimmed.has(edge.id)) continue;
     const text = countText(state.counts.get(edge.id) ?? 0);
-    const at = places?.counts.get(edge.id) ?? edgeLabelPoint(edge.points);
+    const at = oneLine?.counts.get(edge.id) ?? edgeLabelPoint(edge.points);
     const element = elementOf(edge.id);
     if (text === null || at === null || !element) continue;
     // An overlay on a connection is placed from the top left of its waypoints' box.
@@ -261,4 +224,74 @@ export function applyOverlays(
     });
   }
   return () => overlays.remove({ type: OVERLAY_TYPE });
+}
+
+/** The overlays of a drawing at a zoom, kept up to date (see {@link createOverlayZoom}). */
+export interface OverlayZoom {
+  /** A new drawing, measured by `measure` (`OVERLAY_FONT_CSS`): its overlays come with a state. */
+  drawn(drawing: Drawing, measure: Measure): void;
+  /** A new state of the drawn elements (filters, selection, search): its overlays. */
+  applied(state: DrawingState): void;
+  /** The zoom changed: the overlays again when it enters or leaves 0.3 to 0.85. */
+  zoomed(zoom: number): void;
+  /** Removes the overlays. */
+  clear(): void;
+}
+
+/**
+ * Keeps the overlays of `overlays` at the drawing's zoom (decision 48): from 0.3 to 0.85 the
+ * count tags and „2×“ at its places ({@link countPlaces}, reckoned once per drawing and state),
+ * else „2 offen“ and „2×“ on its edge's middle. They are set again only on a new state and when
+ * the zoom enters or leaves that range, never on a pan or a zoom within it.
+ */
+export function createOverlayZoom(
+  overlays: Overlays,
+  elementOf: (id: string) => Element | undefined,
+): OverlayZoom {
+  let clear: (() => void) | null = null;
+  let drawing: Drawing | null = null;
+  let state: DrawingState | null = null;
+  let measure: Measure | null = null;
+  /** Whether the overlays stand for the names on one line; diagram-js starts at 1. */
+  let oneLine = false;
+  /** „2×“'s places there, for the drawing and the state of the moment. */
+  let places: ReadonlyMap<string, Point> | null = null;
+  const remove = () => {
+    clear?.();
+    clear = null;
+  };
+  const show = () => {
+    remove();
+    if (drawing === null || state === null) return;
+    if (oneLine && places === null && measure !== null)
+      places = countPlaces(drawing, state, measure);
+    clear = applyOverlays(
+      overlays,
+      drawing,
+      state,
+      elementOf,
+      oneLine ? { counts: places ?? new Map() } : null,
+    );
+  };
+  return {
+    drawn(next, m) {
+      remove();
+      drawing = next;
+      state = null;
+      places = null;
+      measure = m;
+    },
+    applied(next) {
+      state = next;
+      places = null;
+      show();
+    },
+    zoomed(zoom) {
+      const line = nameMode(zoom) === 'line';
+      if (line === oneLine) return;
+      oneLine = line;
+      show();
+    },
+    clear: remove,
+  };
 }

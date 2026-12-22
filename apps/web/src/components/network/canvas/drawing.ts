@@ -29,9 +29,9 @@ export interface DrawnNode {
   readonly box: Box;
   /** The name in at most two lines (`labels.ts`). */
   readonly lines: readonly string[];
-  /** The full name, for the name on one line (zoom 0.3 to 0.45) and the label kept below 0.3. */
+  /** The full name, for the name on one line (zoom 0.3 to 0.85) and the label kept below 0.3. */
   readonly name: string;
-  /** „2 offen“: the process's open ends (0 draws none). */
+  /** The process's open ends, „2 offen“ or the count tag (0 draws none). */
   readonly openEnds: number;
   /** A process of the strip „Ohne Verbindung im Netz“. */
   readonly strip: boolean;

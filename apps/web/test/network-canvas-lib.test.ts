@@ -19,20 +19,32 @@ import {
   focusDrawing,
   overviewDrawing,
   type Drawing,
+  type DrawnText,
 } from '@/components/network/canvas/drawing';
 import {
+  CAPTION_SIZE,
   ELLIPSIS,
   LABEL_PX,
+  NAME_FONT,
   ONE_LINE_MIN_ZOOM,
   OVERLAY_BORDER,
   OVERLAY_LINE_HEIGHT,
   OVERLAY_PADDING_X,
+  TAG_GAP,
+  TAG_HEIGHT,
+  TAG_INSET,
+  TAG_LINE_HEIGHT,
+  TAG_PADDING_X,
   TWO_LINES_MIN_ZOOM,
   ZOOM_ROUNDING,
+  captionFontSize,
   lineFontSize,
+  lineRoom,
   nameMode,
   oneLineName,
   overlaySize,
+  tagText,
+  tagWidth,
   wrapName,
   type Measure,
 } from '@/components/network/canvas/labels';
@@ -46,20 +58,25 @@ import {
   type ElkWorker,
 } from '@/components/network/canvas/layout';
 import {
-  BADGE_PLACES,
+  BADGE_INSET,
   OVERLAY_GAP,
   applyOverlays,
   badgeAnchor,
-  badgeRect,
   centredRect,
+  countPlaces,
+  countTag,
   countText,
+  createOverlayZoom,
   openEndsText,
-  overlayPlaces,
-  type BadgePlace,
+  tagAnchor,
 } from '@/components/network/canvas/overlays';
 import {
+  FONT_ASCENT,
+  FONT_DESCENT,
+  captionBaseline,
   createNameZoom,
   drawNode,
+  drawText,
   lineBaseline,
   nameBaseline,
   setLineStatus,
@@ -216,8 +233,14 @@ describe('names (§4.4)', () => {
   });
 });
 
-describe('names by the zoom (§4.4, decision 47)', () => {
-  /** Every grapheme 6 px wide at 11 px. */
+/** The map's stylesheet, which the overlays' sizes and places below are pinned to. */
+const css = readFileSync(
+  join(import.meta.dirname, '../src/components/network/canvas/network-canvas.css'),
+  'utf8',
+);
+
+describe('names by the zoom (§4.4, decisions 47 and 48)', () => {
+  /** Every grapheme 6 px wide at 11 px, the names' font and the count tags' alike. */
   const segmenter = new Intl.Segmenter('de', { granularity: 'grapheme' });
   const mono11: Measure = (text) => [...segmenter.segment(text)].length * 6;
   const graphemes = (text: string) => [...segmenter.segment(text)].length;
@@ -229,17 +252,28 @@ describe('names by the zoom (§4.4, decision 47)', () => {
     family.repeat(20),
     '🇩🇪'.repeat(20),
   ];
+  /** Their open ends: none, one digit, two digits. */
+  const OPEN = [0, 1, 12, 0, 3];
   const drawn = NAMES.map((name, i) => ({
     id: `node-${i}`,
     ref: `p${i}#P`,
     box: { x: i * 300, y: 0, width: NETWORK_NODE_WIDTH, height: NETWORK_NODE_HEIGHT },
     lines: wrapName(name, mono),
     name,
-    openEnds: 0,
+    openEnds: OPEN[i]!,
     strip: false,
   }));
-  /** A box per node as the renderer draws it, and the names kept at a zoom over them. */
-  function boxes(nodes = drawn) {
+  /** A focus group's header row. */
+  const rows: DrawnText[] = [
+    {
+      id: 'group-0',
+      box: { x: 0, y: 200, width: 220, height: 24 },
+      text: 'Eingehend',
+      tone: 'header',
+    },
+  ];
+  /** A box per node and a text per row as the renderer draws them, and the names at a zoom. */
+  function boxes(nodes = drawn, texts = rows) {
     const container = document.createElement('div');
     const gfx = new Map<string, SVGElement>();
     for (const node of nodes) {
@@ -247,8 +281,13 @@ describe('names by the zoom (§4.4, decision 47)', () => {
       drawNode(g, node.box as never, node);
       gfx.set(node.id, g);
     }
+    for (const row of texts) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      drawText(g, row.box as never, row);
+      gfx.set(row.id, g);
+    }
     const names = createNameZoom(container, (id) => gfx.get(id));
-    /** What each box shows: its two lines, its one line with the font size on screen, or nothing. */
+    /** What each box shows: its two lines, its one line with its size on screen, or nothing. */
     const shown = (zoom: number) =>
       nodes.map((node) => {
         const g = gfx.get(node.id)!;
@@ -262,27 +301,30 @@ describe('names by the zoom (§4.4, decision 47)', () => {
         return {
           line: line.textContent,
           px: Number(line.getAttribute('font-size')) * zoom,
+          x: Number(line.getAttribute('x')),
           y: Number(line.getAttribute('y')),
         };
       });
-    return { container, gfx, names, shown };
+    /** Each text row's font size in the drawing and its baseline. */
+    const captions = () =>
+      texts.map((row) => {
+        const t = gfx.get(row.id)!.querySelector('.analyzr-net-caption')!;
+        return { size: Number(t.getAttribute('font-size')), y: Number(t.getAttribute('y')) };
+      });
+    return { container, gfx, names, shown, captions };
   }
 
-  it('shows two lines from 0.45, one line of 11 px from 0.3 and no name below 0.3', () => {
+  it('shows two lines from 0.85, one line of 11 px beside the count tag from 0.3, none below', () => {
     expect(ONE_LINE_MIN_ZOOM).toBe(0.3);
-    expect(TWO_LINES_MIN_ZOOM).toBe(0.45);
+    // decision 48, „Eine Zeile bis 0,85“: the owner's 0.85, not 11 / 13
+    expect(TWO_LINES_MIN_ZOOM).toBe(0.85);
     // decision 47's 11 px on screen, for the names on one line and every overlay
     expect(LABEL_PX).toBe(11);
-    expect([0.29, 0.3, 0.394, 0.449, 0.45].map(nameMode)).toEqual([
-      'far',
-      'line',
-      'line',
-      'line',
-      'lines',
-    ]);
+    const ZOOMS = [0.29, 0.3, 0.394, 0.45, 0.6, 0.849, 0.85];
+    expect(ZOOMS.map(nameMode)).toEqual(['far', 'line', 'line', 'line', 'line', 'line', 'lines']);
     const { container, names, shown } = boxes();
-    names.drawn(drawn, mono11);
-    for (const zoom of [0.29, 0.3, 0.394, 0.449, 0.45]) {
+    names.drawn(drawn, rows, mono11, mono11);
+    for (const zoom of ZOOMS) {
       names.zoomed(zoom);
       const mode = nameMode(zoom);
       expect(container.dataset['names'], String(zoom)).toBe(mode);
@@ -292,15 +334,20 @@ describe('names by the zoom (§4.4, decision 47)', () => {
           all.every((s) => s === null),
           String(zoom),
         ).toBe(true);
-      else if (mode === 'lines')
+      else if (mode === 'lines') {
         expect(all, String(zoom)).toEqual(drawn.map((n) => ({ lines: [...n.lines] })));
-      else
+        // 13 px of the drawing: 11.05 px on screen at 0.85, never less than the line below it
+        expect(NAME_FONT.size * zoom).toBeGreaterThanOrEqual(11.05 - 1e-9);
+      } else
         for (const [i, s] of all.entries()) {
-          // every box on one line, cut to the box's width on screen, at 11 px or more on screen
+          // every box on one line, cut to the room its count tag leaves, at 11 px on screen
           expect(s && 'line' in s, `${zoom} ${NAMES[i]}`).toBe(true);
-          const one = s as { line: string; px: number; y: number };
-          expect(one.line).toBe(oneLineName(NAMES[i]!, zoom, mono11));
-          expect(mono11(one.line)).toBeLessThanOrEqual((NETWORK_NODE_WIDTH - 24) * zoom);
+          const one = s as { line: string; px: number; x: number; y: number };
+          const tag = tagWidth(OPEN[i]!, mono11);
+          const room = lineRoom(zoom, tag);
+          expect(one.line).toBe(oneLineName(NAMES[i]!, zoom, mono11, tag));
+          expect(mono11(one.line), `${zoom} ${NAMES[i]}`).toBeLessThanOrEqual(room.width);
+          expect(one.x).toBe(room.centre);
           // 11 px at the least exact zoom diagram-js' rounded scale stands for, at most 0.2 % more
           expect(lineFontSize(zoom) * (zoom - ZOOM_ROUNDING)).toBeGreaterThanOrEqual(LABEL_PX);
           expect(one.px).toBeGreaterThanOrEqual(LABEL_PX);
@@ -311,48 +358,101 @@ describe('names by the zoom (§4.4, decision 47)', () => {
         }
     }
     // below 0.3 the hits, the selection and its neighbours keep the overlay label; it and the
-    // text rows show by the stylesheet's `data-names`: the rows only from 0.45, the label only
-    // below 0.3, the badge fully above its box below 0.3
-    const css = readFileSync(
-      join(import.meta.dirname, '../src/components/network/canvas/network-canvas.css'),
-      'utf8',
-    );
+    // text rows show by the stylesheet's `data-names`: the rows from 0.3, the label only below
+    // 0.3, „2 offen“ fully above its box below 0.3
     expect(css).toMatch(
-      /\.analyzr-net\[data-names='line'\] \.analyzr-net-caption,\s*\.analyzr-net\[data-names='far'\] \.analyzr-net-caption \{\s*visibility: hidden;/,
+      /\.analyzr-net\[data-names='far'\] \.analyzr-net-caption \{\s*visibility: hidden;/,
     );
+    expect(css).not.toMatch(/data-names='line'\] \.analyzr-net-caption/);
     expect(css).toMatch(
       /\.analyzr-net\[data-names='far'\] \.analyzr-net-far-label \{\s*display: inline-block;/,
     );
-    expect(css).not.toMatch(/data-far/);
+    expect(css).not.toMatch(/data-far|data-place/);
     expect(css).toMatch(
-      /\.analyzr-net\[data-names='far'\] \.analyzr-net-badge,\s*\.analyzr-net \.analyzr-net-badge\[data-place='above'\] \{\s*transform: translate\(-100%, -100%\);/,
+      /\.analyzr-net\[data-names='far'\] \.analyzr-net-badge \{\s*transform: translate\(-100%, -100%\);/,
     );
   });
 
-  it('cuts a name on one line by grapheme with „…“ to the box at the zoom', () => {
-    // 196 px of the box's 220 take the line: about a dozen characters at 0.394
+  it('never shows a name smaller on screen when the zoom grows', () => {
+    // every zoom from 0.3 to 1.5 a thousandth apart, as diagram-js reports them
+    const zooms = Array.from({ length: 1201 }, (_, i) => (300 + i) / 1000);
+    /** A name's size on screen at the exact zoom `by` off the reported one (`ZOOM_ROUNDING`). */
+    const px = (zoom: number, by: number) =>
+      (nameMode(zoom) === 'line' ? lineFontSize(zoom) : NAME_FONT.size) * (zoom + by);
+    const one = zooms.filter((z) => nameMode(z) === 'line');
+    const two = zooms.filter((z) => nameMode(z) === 'lines');
+    expect(one).toHaveLength(550);
+    expect(Math.min(...one.map((z) => px(z, -ZOOM_ROUNDING)))).toBeGreaterThanOrEqual(LABEL_PX);
+    // the two lines at their least are larger than every name on one line below them at its most
+    expect(Math.min(...two.map((z) => px(z, -ZOOM_ROUNDING)))).toBeGreaterThan(
+      Math.max(...one.map((z) => px(z, ZOOM_ROUNDING))),
+    );
+    expect(two.every((z, i) => i === 0 || px(z, 0) > px(two[i - 1]!, 0))).toBe(true);
+  });
+
+  it('cuts a name on one line by grapheme with „…“ to the room beside its count tag', () => {
+    // without a tag the line takes 196 px of the box's 220 at the zoom, centred
+    expect(lineRoom(0.3)).toEqual({ width: 196 * 0.3, centre: 110 });
+    // a tag is its number, 3 px padding and a 1 px border each side, at least as wide as tall
+    expect([TAG_HEIGHT, TAG_PADDING_X, TAG_INSET, TAG_GAP]).toEqual([13, 3, 3, 4]);
+    const narrow: Measure = (text) => text.length * 4;
+    expect([0, 1, 9, 12, 123].map((n) => tagWidth(n, mono11))).toEqual([0, 14, 14, 20, 26]);
+    expect(tagWidth(1, narrow)).toBe(13);
+    // beside a tag the line ends TAG_GAP before it; the tag is TAG_INSET inside the right border
+    for (const [zoom, tag] of [
+      [0.3, 14],
+      [0.3, 20],
+      [0.394, 14],
+      [0.849, 20],
+    ] as const) {
+      const room = lineRoom(zoom, tag);
+      expect(room.centre * zoom - room.width / 2).toBeCloseTo(12 * zoom, 9);
+      expect(room.centre * zoom + room.width / 2).toBeCloseTo(
+        220 * zoom - TAG_INSET - tag - TAG_GAP,
+        9,
+      );
+    }
+    expect(lineRoom(0.3, 14).width).toBeCloseTo(41.4, 9);
+    expect(lineRoom(0.3, 20).width).toBeCloseTo(35.4, 9);
+    // at event 253's fit about a dozen characters, two fewer beside one digit, three beside two
     expect(oneLineName('Zahlungslauf Kreditoren', 0.394, mono11)).toBe(`Zahlungslau${ELLIPSIS}`);
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.394, mono11, 14)).toBe(`Zahlungsl${ELLIPSIS}`);
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.394, mono11, 20)).toBe(`Zahlungs${ELLIPSIS}`);
     expect(oneLineName('Zahlungslauf Kreditoren', 0.3, mono11)).toBe(`Zahlungs${ELLIPSIS}`);
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.3, mono11, 14)).toBe(`Zahlu${ELLIPSIS}`);
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.3, mono11, 20)).toBe(`Zahl${ELLIPSIS}`);
+    // the line grows with the zoom: 18 characters at 0.6, the whole name at 0.849
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.6, mono11)).toBe(
+      `Zahlungslauf Kredi${ELLIPSIS}`,
+    );
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.6, mono11, 14)).toBe(
+      `Zahlungslauf Kre${ELLIPSIS}`,
+    );
+    expect(oneLineName('Zahlungslauf Kreditoren', 0.849, mono11, 20)).toBe(
+      'Zahlungslauf Kreditoren',
+    );
     expect(oneLineName('Order handling', 0.394, mono11)).toBe(`Order handl${ELLIPSIS}`);
-    expect(oneLineName('  Order   handling ', 0.449, mono11)).toBe('Order handling');
-    expect(oneLineName('Druck', 0.3, mono11)).toBe('Druck');
+    expect(oneLineName('  Order   handling ', 0.849, mono11)).toBe('Order handling');
+    expect(oneLineName('Druck', 0.3, mono11, 20)).toBe('Druck');
     // a space before the cut is dropped
     expect(oneLineName('Lieferer anlegen', 0.3, mono11)).toBe(`Lieferer${ELLIPSIS}`);
-    for (const zoom of [0.3, 0.394, 0.449]) {
-      const families = oneLineName(family.repeat(20), zoom, mono11);
-      expect(families.endsWith(ELLIPSIS)).toBe(true);
-      expect(
-        families
-          .slice(0, -1)
-          .split(family)
-          .every((rest) => rest === ''),
-      ).toBe(true);
-      expect(graphemes(families)).toBe(Math.floor((196 * zoom) / 6));
-      const flags = oneLineName('🇩🇪'.repeat(20), zoom, mono11);
-      // a flag is two regional indicators, four UTF-16 units: none is left alone
-      expect(flags.slice(0, -1).length % 4).toBe(0);
-    }
-    for (const zoom of [0.3, 0.394, 0.449]) {
+    expect(oneLineName('Order handling', 0.3, mono11, 14)).toBe(`Order${ELLIPSIS}`);
+    for (const zoom of [0.3, 0.394, 0.6, 0.849])
+      for (const tag of [0, 14, 20]) {
+        const families = oneLineName(family.repeat(40), zoom, mono11, tag);
+        expect(families.endsWith(ELLIPSIS)).toBe(true);
+        expect(
+          families
+            .slice(0, -1)
+            .split(family)
+            .every((rest) => rest === ''),
+        ).toBe(true);
+        expect(graphemes(families)).toBe(Math.floor(lineRoom(zoom, tag).width / 6));
+        const flags = oneLineName('🇩🇪'.repeat(40), zoom, mono11, tag);
+        // a flag is two regional indicators, four UTF-16 units: none is left alone
+        expect(flags.slice(0, -1).length % 4).toBe(0);
+      }
+    for (const zoom of [0.3, 0.394, 0.6, 0.849]) {
       expect(lineFontSize(zoom) * zoom).toBeGreaterThanOrEqual(LABEL_PX);
       // diagram-js reports 0.394 for the exact fit of 892 / 2264 = 0.393993 (event 253)
       expect(lineFontSize(zoom) * (zoom - ZOOM_ROUNDING)).toBeGreaterThanOrEqual(LABEL_PX);
@@ -360,25 +460,36 @@ describe('names by the zoom (§4.4, decision 47)', () => {
     expect(lineFontSize(0.394) * (892 / 2264)).toBeGreaterThanOrEqual(LABEL_PX);
   });
 
-  it('follows the zoom: texts change when it crosses 0.3 or 0.45 or moves within, not on a pan', () => {
-    const { container, names, shown } = boxes();
+  it('follows the zoom: texts change when it crosses 0.3 or 0.85 or moves within, not on a pan', () => {
+    const { container, names, shown, captions } = boxes();
     const measure = vi.fn(mono11);
     // a box drawn before any zoom shows its two lines (diagram-js starts at 1)
     expect(container.dataset['names']).toBe('lines');
-    names.drawn(drawn, measure);
+    names.drawn(drawn, rows, measure, mono11);
     expect(shown(1)[0]).toEqual({ lines: [...drawn[0]!.lines] });
     expect(measure).not.toHaveBeenCalled();
-    names.zoomed(0.5);
-    expect(shown(0.5)[1]).toEqual({ lines: ['Order handling'] });
-    // crossing 0.45: one line
-    names.zoomed(0.44);
+    // a text row at scale 1: its 12 px, its text box centred on the row
+    expect(captions()).toEqual([{ size: 12, y: captionBaseline(24, 12) }]);
+    names.zoomed(0.9);
+    expect(shown(0.9)[1]).toEqual({ lines: ['Order handling'] });
+    // below about 0.917 a text row is 11 px on screen
+    expect(captions()).toEqual([
+      { size: lineFontSize(0.9), y: captionBaseline(24, lineFontSize(0.9)) },
+    ]);
+    // crossing 0.85: one line, beside its tag; still one line at 0.6, longer than at 0.45
+    names.zoomed(0.84);
     expect(container.dataset['names']).toBe('line');
-    expect(shown(0.44)[1]).toMatchObject({ line: 'Order handling' });
+    expect(shown(0.84)[1]).toMatchObject({ line: 'Order handling' });
+    names.zoomed(0.45);
+    expect(shown(0.45)[0]).toMatchObject({ line: `Zahlungslauf${ELLIPSIS}` });
+    names.zoomed(0.6);
+    expect(shown(0.6)[0]).toMatchObject({ line: `Zahlungslauf Kredi${ELLIPSIS}` });
     // within: the cut follows the box's width, and the font stays 11 px on screen
     names.zoomed(0.35);
     const at35 = shown(0.35);
-    expect(at35[1]).toMatchObject({ line: `Order hand${ELLIPSIS}` });
+    expect(at35[1]).toMatchObject({ line: `Order h${ELLIPSIS}` });
     expect((at35[1] as { px: number }).px).toBeGreaterThanOrEqual(LABEL_PX);
+    expect(captions()[0]!.size * 0.35).toBeGreaterThanOrEqual(LABEL_PX);
     // a pan (the same zoom): nothing measured or written again
     measure.mockClear();
     names.zoomed(0.35);
@@ -390,35 +501,29 @@ describe('names by the zoom (§4.4, decision 47)', () => {
     measure.mockClear();
     names.zoomed(0.2);
     expect(measure).not.toHaveBeenCalled();
-    // back to 0.3 and to 0.45
+    // back to 0.3 and to 0.85
     names.zoomed(0.3);
     expect(shown(0.3)[0]).toMatchObject({ line: `Zahlungs${ELLIPSIS}` });
-    names.zoomed(0.45);
-    expect(shown(0.45)).toEqual(drawn.map((n) => ({ lines: [...n.lines] })));
+    expect(shown(0.3)[1]).toMatchObject({ line: `Order${ELLIPSIS}` });
+    names.zoomed(0.85);
+    expect(shown(0.85)).toEqual(drawn.map((n) => ({ lines: [...n.lines] })));
     // a new drawing shows its names at the zoom of the moment
     const next = boxes([drawn[1]!]);
     next.names.zoomed(0.394);
-    next.names.drawn([drawn[1]!], mono11);
+    next.names.drawn([drawn[1]!], rows, mono11, mono11);
+    const tag = tagWidth(1, mono11);
     expect(next.shown(0.394)).toEqual([
       {
-        line: `Order handl${ELLIPSIS}`,
+        line: `Order han${ELLIPSIS}`,
         px: lineFontSize(0.394) * 0.394,
+        x: lineRoom(0.394, tag).centre,
         y: lineBaseline(NETWORK_NODE_HEIGHT, lineFontSize(0.394)),
       },
     ]);
   });
 });
 
-describe('overlays (§4.4)', () => {
-  it('counts open ends and relations in words, never as a bare number', () => {
-    expect(openEndsText(0)).toBeNull();
-    expect(openEndsText(2)).toBe('2 offen');
-    expect(countText(1)).toBeNull();
-    expect(countText(2)).toBe('2×');
-  });
-});
-
-describe('overlays beside the names on one line (§4.4, decision 47)', () => {
+describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
   /** Every character 6 px wide at 11 px: „1 offen“ is 56 px with its padding and border. */
   const mono6: Measure = (text) => [...text].length * 6;
   const box = (x: number, y: number) => ({
@@ -439,7 +544,7 @@ describe('overlays beside the names on one line (§4.4, decision 47)', () => {
     { name: 'Order handling', at: box(342, 421), open: 1 },
     { name: 'Bestellanforderung', at: box(342, 491), open: 0 },
     { name: 'Parcel shipping', at: box(700, 316), open: 0 },
-    { name: 'Lieferantenanlage', at: box(700, 416), open: 0 },
+    { name: 'Lieferantenanlage', at: box(700, 416), open: 12 },
     { name: 'Wareneingang', at: box(700, 486), open: 0 },
     { name: 'Bestellfreigabe', at: box(700, 556), open: 1 },
     { name: 'Bestellfreigabe', at: box(700, 626), open: 1 },
@@ -483,110 +588,122 @@ describe('overlays beside the names on one line (§4.4, decision 47)', () => {
     counts: new Map([['edge-0', 2]]),
     around: new Set<string>(),
   };
-  const overlapping = (a: Box, b: Box) =>
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  /** What `applyOverlays` adds: each overlay's rectangle in the drawing at `zoom`. */
-  function added(places: ReturnType<typeof overlayPlaces> | null, zoom: number) {
-    const out: { id: string; text: string; place: string | undefined; rect: Box }[] = [];
+  /** Screen rectangles relative to the canvas at `zoom` (the drawing's origin at 0). */
+  type Rect = { left: number; top: number; right: number; bottom: number };
+  const onScreen = (b: Box, zoom: number): Rect => ({
+    left: b.x * zoom,
+    top: b.y * zoom,
+    right: (b.x + b.width) * zoom,
+    bottom: (b.y + b.height) * zoom,
+  });
+  const meets = (a: Rect, b: Rect) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const within = (a: Rect, b: Rect, margin = 0) =>
+    a.left >= b.left + margin &&
+    a.right <= b.right - margin &&
+    a.top >= b.top + margin &&
+    a.bottom <= b.bottom - margin;
+  /**
+   * What `applyOverlays` adds, each overlay's rectangle on screen at `zoom`: a tag by its anchor
+   * moved by the stylesheet (its width and TAG_INSET left, half its height up), „2 offen“ by
+   * D29's transform, „2×“ centred on its point.
+   */
+  function added(
+    oneLine: { counts: ReadonlyMap<string, { x: number; y: number }> } | null,
+    zoom: number,
+    measure: Measure = mono6,
+  ) {
+    const out: { id: string; className: string; text: string; rect: Rect }[] = [];
     const overlays = {
       add: (
         element: { id: string },
         _type: string,
-        o: { html: HTMLElement; position: { top: number; left: number } },
+        o: { html: HTMLElement; position: { top: number; left: number }; scale: boolean },
       ) => {
+        expect(o.scale).toBe(false);
+        const className = o.html.className;
         const text = o.html.textContent;
-        const size = overlaySize(text, mono6);
-        const place = o.html.dataset['place'];
         const node = crowd.nodes.find((n) => n.id === element.id);
-        let rect: Box;
-        if (node) {
-          // the stylesheet's transform: D29's „above“ where no place is set
-          const at = (place ?? 'above') as BadgePlace;
-          expect(o.position).toEqual(badgeAnchor(at, node.box));
-          rect = badgeRect(at, node.box, size, zoom);
+        let rect: Rect;
+        if (className === 'analyzr-net-tag') {
+          const n = node!;
+          expect(o.position).toEqual(tagAnchor(n.box));
+          const width = tagWidth(n.openEnds, measure);
+          const right = (n.box.x + o.position.left) * zoom - TAG_INSET;
+          const middle = (n.box.y + o.position.top) * zoom;
+          rect = {
+            left: right - width,
+            right,
+            top: middle - TAG_HEIGHT / 2,
+            bottom: middle + TAG_HEIGHT / 2,
+          };
+        } else if (className === 'analyzr-net-badge') {
+          const n = node!;
+          expect(o.position).toEqual(badgeAnchor(n.box));
+          const size = overlaySize(text, measure);
+          const left = (n.box.x + o.position.left) * zoom - size.width;
+          const top = (n.box.y + o.position.top) * zoom - 0.7 * size.height;
+          rect = { left, top, right: left + size.width, bottom: top + size.height };
         } else {
           const points = crowd.edges.find((e) => e.id === element.id)!.points;
           const at = {
             x: o.position.left + Math.min(...points.map((p) => p.x)),
             y: o.position.top + Math.min(...points.map((p) => p.y)),
           };
-          rect = centredRect(at, size, zoom);
+          rect = onScreen(centredRect(at, overlaySize(text, measure), zoom), zoom);
         }
-        out.push({ id: element.id, text, place, rect });
+        out.push({ id: element.id, className, text, rect });
       },
       remove: vi.fn(),
     };
-    applyOverlays(overlays as never, crowd, quiet, (id) => ({ id }) as never, places);
+    applyOverlays(overlays as never, crowd, quiet, (id) => ({ id }) as never, oneLine);
     return out;
   }
 
-  it('puts no „2 offen“ or „2×“ over a box but its own from 0.3 to 0.45', () => {
-    const places = overlayPlaces(crowd, quiet, mono6);
-    for (const zoom of [0.3, 0.323, 0.394, 0.449]) {
-      const shown = added(places, zoom);
-      expect(shown.map((o) => o.text).sort()).toEqual([
-        '1 offen',
-        '1 offen',
-        '1 offen',
-        '1 offen',
-        '2×',
-      ]);
-      for (const o of shown) {
-        const others = crowd.nodes.filter((n) => n.id !== o.id);
-        expect(
-          others.filter((n) => overlapping(o.rect, n.box)).map((n) => n.name),
-          `${o.text} of ${o.id} at ${zoom}`,
-        ).toEqual([]);
-      }
-    }
-    // D29's place above the box, as before decision 47, covers the names of the boxes above
-    const above = added(null, 0.323).filter((o) => o.text === '1 offen');
-    const covered = above.flatMap((o) =>
-      crowd.nodes.filter((n) => n.id !== o.id && overlapping(o.rect, n.box)).map((n) => n.name),
-    );
-    expect(covered).toEqual(['Auskunftei-Schnittstelle', 'Wareneingang', 'Bestellfreigabe']);
+  it('counts open ends and relations in words, never as a bare number, but in the tag', () => {
+    expect(openEndsText(0)).toBeNull();
+    expect(openEndsText(2)).toBe('2 offen');
+    expect(countText(1)).toBeNull();
+    expect(countText(2)).toBe('2×');
+    // the tag shows the bare number inside its box; it reads „2 offen“ (below)
+    expect(tagText(2)).toBe('2');
   });
 
-  it('takes the first place clear of the boxes, the most crowded box first', () => {
-    const places = overlayPlaces(crowd, quiet, mono6);
-    expect(
-      [...places.badges].map(([id, place]) => [CROWD[Number(id.slice(5))]!.name, place]),
-    ).toEqual([
-      // only one place each is clear of the boxes: they choose first, in the drawing's order
-      ['Marketplace order import', 'above-right'],
-      ['Order handling', 'above'],
-      ['Bestellfreigabe', 'right'],
-      ['Bestellfreigabe', 'below'],
-    ]);
-    expect(BADGE_PLACES).toEqual(['above', 'below', 'right', 'above-right', 'below-right']);
-    // „2×“ between Marketplace and Order handling: below its line, clear of both badges
-    const at = places.counts.get('edge-0')!;
-    const size = overlaySize('2×', mono6);
-    expect(at.x).toBe(293);
-    expect(at.y).toBeCloseTo(442 + (size.height / 2 + OVERLAY_GAP) / 0.3, 9);
-    for (const [id, place] of places.badges) {
-      const node = crowd.nodes.find((n) => n.id === id)!;
-      const rect = badgeRect(place, node.box, overlaySize('1 offen', mono6), 0.3);
-      expect(overlapping(rect, centredRect(at, size, 0.3)), id).toBe(false);
-    }
-    // the stylesheet moves each badge from its anchor as `badgeRect` does
-    const css = readFileSync(
-      join(import.meta.dirname, '../src/components/network/canvas/network-canvas.css'),
-      'utf8',
-    );
-    const transforms: Record<BadgePlace, string> = {
-      above: 'translate(-100%, -100%)',
-      below: 'translate(-100%, 0)',
-      right: `translate(${OVERLAY_GAP}px, -50%)`,
-      'above-right': `translate(${OVERLAY_GAP}px, -100%)`,
-      'below-right': `translate(${OVERLAY_GAP}px, 0)`,
-    };
-    for (const place of BADGE_PLACES) {
-      const rule = new RegExp(
-        `\\.analyzr-net-badge\\[data-place='${place}'\\] \\{\\s*transform: ${transforms[place].replace(/[()]/g, '\\$&')};`,
-      );
-      expect(css, place).toMatch(rule);
-    }
+  it('shows the open ends as a tag of their number inside the box, read as „n offen“', () => {
+    const tag = countTag(12)!;
+    expect(tag.className).toBe('analyzr-net-tag');
+    expect(tag.firstChild?.textContent).toBe('12');
+    expect(tag.lastElementChild?.className).toBe('analyzr-net-sr');
+    // what a screen reader reads, as the badge said it
+    expect(tag.textContent).toBe('12 offen');
+    expect(tag.textContent).toBe(openEndsText(12));
+    expect(countTag(0)).toBeNull();
+    expect(tagText(0)).toBeNull();
+    // the badge's border, radius, colours and 600 at 11 px, on a line of 11 px, 3 px padding
+    expect(TAG_LINE_HEIGHT).toBe(11);
+    const rule = /\.analyzr-net \.analyzr-net-tag \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    for (const declaration of [
+      'vertical-align: top;',
+      'box-sizing: border-box;',
+      'min-width: 13px;',
+      'padding: 0 3px;',
+      'border: 1px solid var(--cd-kontur);',
+      'border-radius: var(--cd-radius-sm);',
+      'background: var(--cd-weiss);',
+      'color: var(--cd-schwarz);',
+      'pointer-events: none;',
+      // moved left of its anchor by its width and TAG_INSET, centred on the box's middle
+      `transform: translate(calc(-100% - ${TAG_INSET}px), -50%);`,
+    ])
+      expect(rule, declaration).toContain(declaration);
+    expect(rule).toMatch(/font:\s*600 11px\/11px 'Geist Variable'/);
+    const badge = /\.analyzr-net \.analyzr-net-badge,[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    for (const shared of [
+      'border: 1px solid var(--cd-kontur);',
+      'border-radius: var(--cd-radius-sm);',
+    ])
+      expect(badge).toContain(shared);
+    expect(css).toMatch(/\.analyzr-net \.analyzr-net-sr \{[^}]*clip: rect\(0, 0, 0, 0\);/);
     // and an overlay's size is the stylesheet's: 11 px on a 16 px line, 6 px padding, 1 px border,
     // its top at its anchor (not on the overlay box's baseline, about 4 px lower)
     expect([OVERLAY_LINE_HEIGHT, OVERLAY_PADDING_X, OVERLAY_BORDER]).toEqual([16, 6, 1]);
@@ -598,32 +715,135 @@ describe('overlays beside the names on one line (§4.4, decision 47)', () => {
     );
   });
 
-  it('falls back to a place clear of the boxes only, then to the place above', () => {
-    // a box with a box on every side: no place is clear, so the badge stays above it (D29)
-    const boxed: Drawing = {
-      ...crowd,
-      nodes: [
-        { ...crowd.nodes[1]!, id: 'node-0', box: box(300, 300), openEnds: 3 },
-        ...[box(300, 230), box(300, 370), box(538, 300), box(538, 230), box(538, 370)].map(
-          (b, i) => ({ ...crowd.nodes[0]!, id: `node-${i + 1}`, box: b }),
-        ),
-      ],
-      edges: [],
+  // the least exact zoom 0.3 stands for, event 253's fits, one „Vergrößern“, two, the last line
+  const ONE_LINE = [0.3 - ZOOM_ROUNDING, 0.3, 0.323, 0.394, 0.549, 0.741, 0.849];
+
+  it('puts each tag inside its own box from 0.3 to 0.85, clear of its name and every other box', () => {
+    /** Geist's figures at 600 and 11 px: about 7 px each, the „1“ 4.7. */
+    const geist: Measure = (text) => [...text].reduce((w, c) => w + (c === '1' ? 4.7 : 6.8), 0);
+    for (const measure of [mono6, geist])
+      for (const zoom of ONE_LINE) {
+        const shown = added({ counts: new Map() }, zoom, measure);
+        // no „2 offen“ on one line: the tags, one per box with open ends
+        expect(shown.filter((o) => o.className === 'analyzr-net-badge')).toEqual([]);
+        const tags = shown.filter((o) => o.className === 'analyzr-net-tag');
+        expect(tags.map((t) => t.text)).toEqual([
+          '1 offen',
+          '1 offen',
+          '12 offen',
+          '1 offen',
+          '1 offen',
+        ]);
+        for (const t of tags) {
+          const node = crowd.nodes.find((n) => n.id === t.id)!;
+          const own = onScreen(node.box, zoom);
+          // inside its box, clear of the selection's 3 px of the drawing (half inside) and the
+          // border, TAG_INSET from the right one
+          expect(within(t.rect, own, 1.5 * zoom), `${node.name} at ${zoom}`).toBe(true);
+          expect(t.rect.right).toBeCloseTo(own.right - TAG_INSET, 9);
+          // the name's room ends TAG_GAP before the tag
+          const room = lineRoom(zoom, tagWidth(node.openEnds, measure));
+          const roomRight = own.left + room.centre * zoom + room.width / 2;
+          expect(roomRight).toBeCloseTo(t.rect.left - TAG_GAP, 9);
+          expect(room.width, `${node.name} at ${zoom}`).toBeGreaterThan(0);
+          // never over another box (decision 48: the count reads as its own box's)
+          const others = crowd.nodes.filter((n) => n.id !== t.id);
+          expect(
+            others.filter((n) => meets(t.rect, onScreen(n.box, zoom))).map((n) => n.name),
+            `${node.name} at ${zoom}`,
+          ).toEqual([]);
+        }
+        // and no two tags touch (D34's two „1 offen“ at 1280 × 800 did)
+        for (const [i, a] of tags.entries())
+          for (const b of tags.slice(i + 1)) expect(meets(a.rect, b.rect)).toBe(false);
+      }
+  });
+
+  it('shows „2 offen“ from 0.85 on its box’s top border and below 0.3 above it, as before', () => {
+    // D29's place from 0.85: 12.6 px above the border, 5.4 px on it, right of the two lines' start
+    const shown = added(null, 0.85).filter((o) => o.className === 'analyzr-net-badge');
+    expect(shown.map((o) => o.text)).toEqual([
+      '1 offen',
+      '1 offen',
+      '12 offen',
+      '1 offen',
+      '1 offen',
+    ]);
+    expect(added(null, 0.85).some((o) => o.className === 'analyzr-net-tag')).toBe(false);
+    for (const o of shown) {
+      const node = crowd.nodes.find((n) => n.id === o.id)!;
+      const own = onScreen(node.box, 0.85);
+      expect(o.rect.bottom - own.top).toBeCloseTo(0.3 * 18, 9);
+      // the first of its two lines starts about 12.5 px of the drawing below the box's top
+      expect(o.rect.bottom).toBeLessThan(own.top + (nameBaseline(52, 2) - 0.73 * 13) * 0.85);
+      // and clear of the box above, 18 px of the drawing away
+      const above = crowd.nodes.filter((n) => n.box.x === node.box.x && n.box.y < node.box.y);
+      for (const a of above)
+        expect(o.rect.top).toBeGreaterThanOrEqual(onScreen(a.box, 0.85).bottom - 1e-9);
+    }
+    // the stylesheet: on the border from 0.85, fully above below 0.3, no other place
+    expect(css).toMatch(
+      /\.analyzr-net \.analyzr-net-badge \{\s*position: relative;\s*z-index: 1;\s*transform: translate\(-100%, -70%\);/,
+    );
+    expect(badgeAnchor(crowd.nodes[1]!.box)).toEqual({ top: 0, left: 220 - BADGE_INSET });
+  });
+
+  it('sets the tags from 0.3 to 0.85 and „2 offen“ else, again only when the zoom crosses', () => {
+    const log: string[] = [];
+    const overlays = {
+      add: (element: { id: string }, _type: string, o: { html: HTMLElement }) =>
+        log.push(`${element.id} ${o.html.className}`),
+      remove: () => log.push('remove'),
     };
-    expect(overlayPlaces(boxed, quiet, mono6).badges.get('node-0')).toBe('above');
-    // Order handling's only place clear of the boxes touches Marketplace's badge at 0.3: it
-    // takes it all the same (no name covered); from about 0.37 the two stand apart
-    const places = overlayPlaces(crowd, quiet, mono6);
-    const one = overlaySize('1 offen', mono6);
-    const badgeAt = (i: number, zoom: number) =>
-      badgeRect(places.badges.get(`node-${i}`)!, crowd.nodes[i]!.box, one, zoom);
-    expect(overlapping(badgeAt(1, 0.3), badgeAt(4, 0.3))).toBe(true);
-    expect(overlapping(badgeAt(1, 0.394), badgeAt(4, 0.394))).toBe(false);
-    // a dimmed process and a dimmed or hidden edge get no place, as they get no overlay
-    const dimmed = { ...quiet, dimmed: new Set(['node-1', 'edge-0']) };
-    const none = overlayPlaces(crowd, dimmed, mono6);
-    expect(none.badges.has('node-1')).toBe(false);
-    expect(none.counts.size).toBe(0);
+    const zoom = createOverlayZoom(overlays as never, (id) => ({ id }) as never);
+    zoom.drawn(crowd, mono6);
+    expect(log).toEqual([]);
+    const kinds = () => {
+      const added = log.filter((l) => l !== 'remove').map((l) => l.split(' ')[1]);
+      log.length = 0;
+      return [...new Set(added)].sort();
+    };
+    // diagram-js starts at 1: „2 offen“ and „2×“
+    zoom.applied(quiet);
+    expect(kinds()).toEqual(['analyzr-net-badge', 'analyzr-net-count']);
+    zoom.zoomed(0.9);
+    zoom.zoomed(0.85);
+    expect(log).toEqual([]);
+    zoom.zoomed(0.849);
+    expect(kinds()).toEqual(['analyzr-net-count', 'analyzr-net-tag']);
+    for (const z of [0.6, 0.45, 0.394, 0.3]) zoom.zoomed(z);
+    expect(log).toEqual([]);
+    zoom.zoomed(0.29);
+    expect(kinds()).toEqual(['analyzr-net-badge', 'analyzr-net-count']);
+    // below 0.3 straight to two lines: „2 offen“ stays
+    zoom.zoomed(0.85);
+    expect(log).toEqual([]);
+    zoom.zoomed(0.6);
+    expect(kinds()).toEqual(['analyzr-net-count', 'analyzr-net-tag']);
+    // a new state sets them again at the zoom of the moment; a new drawing removes them
+    zoom.applied({ ...quiet, dimmed: new Set(['node-1']) });
+    expect(log.filter((l) => l.endsWith('analyzr-net-tag'))).toHaveLength(4);
+    log.length = 0;
+    zoom.drawn(crowd, mono6);
+    expect(log).toEqual(['remove']);
+  });
+
+  it('keeps „2×“ clear of every box from 0.3 to 0.85, beside its line where the middle is not', () => {
+    const counts = countPlaces(crowd, quiet, mono6);
+    // „2×“ between Marketplace and Order handling: on its line's middle, clear of both boxes
+    // (D34 had to move it below the line, clear of the badges beside the boxes)
+    expect(counts.get('edge-0')).toEqual({ x: 293, y: 442 });
+    for (const zoom of ONE_LINE) {
+      const shown = added({ counts }, zoom).filter((o) => o.className === 'analyzr-net-count');
+      expect(shown).toHaveLength(1);
+      expect(
+        crowd.nodes.filter((n) => meets(shown[0]!.rect, onScreen(n.box, zoom))).map((n) => n.name),
+        String(zoom),
+      ).toEqual([]);
+    }
+    // a dimmed or hidden edge gets no place, as it gets no overlay
+    expect(countPlaces(crowd, { ...quiet, dimmed: new Set(['edge-0']) }, mono6).size).toBe(0);
+    expect(countPlaces(crowd, { ...quiet, hidden: new Set(['edge-0']) }, mono6).size).toBe(0);
   });
 
   it('moves „2×“ off a box beside the line, on the longest segment first', () => {
@@ -647,11 +867,98 @@ describe('overlays beside the names on one line (§4.4, decision 47)', () => {
       ],
     };
     const size = overlaySize('2×', mono6);
-    const at = overlayPlaces(line, quiet, mono6).counts.get('edge-0')!;
+    const at = countPlaces(line, quiet, mono6).get('edge-0')!;
     expect(edgeLabelPoint(line.edges[0]!.points)).toEqual({ x: 1081, y: 79 });
     expect(at.x).toBe(1081);
     expect(at.y).toBeCloseTo(79 - (size.height / 2 + OVERLAY_GAP) / 0.3, 9);
-    expect(line.nodes.some((n) => overlapping(centredRect(at, size, 0.3), n.box))).toBe(false);
+    for (const zoom of ONE_LINE)
+      expect(line.nodes.some((n) => overlapping(centredRect(at, size, zoom), n.box))).toBe(false);
+    // from 0.85 on its line's middle again, clear of the box 15 px below it
+    expect(overlapping(centredRect({ x: 1081, y: 79 }, size, 0.85), line.nodes[0]!.box)).toBe(
+      false,
+    );
+    // a place clear of the boxes overlaps another „2×“ least; none clear: the middle
+    const boxed: Drawing = {
+      ...line,
+      nodes: [{ ...crowd.nodes[0]!, id: 'node-0', box: { x: 900, y: 0, width: 400, height: 400 } }],
+    };
+    expect(countPlaces(boxed, quiet, mono6).get('edge-0')).toEqual({ x: 1081, y: 79 });
+  });
+});
+
+const overlapping = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+describe('the text rows by the zoom (§4.4, decision 48)', () => {
+  /** A process with `count` neighbours each way: both groups with „und n weitere“. */
+  function both(count: number) {
+    const ns = [
+      networkNode({ ref: 'z#P', name: 'Zentrum' }),
+      ...Array.from({ length: count }, (_, i) =>
+        networkNode({ ref: `i${String(i).padStart(2, '0')}#P`, name: `Eingang ${i}` }),
+      ),
+      ...Array.from({ length: count }, (_, i) =>
+        networkNode({ ref: `o${String(i).padStart(2, '0')}#P`, name: `Ausgang ${i}` }),
+      ),
+    ];
+    const es = ns.slice(1).map((n) =>
+      networkEdge({
+        type: 'call',
+        from: n.ref.startsWith('i') ? n.ref : 'z#P',
+        to: n.ref.startsWith('i') ? 'z#P' : n.ref,
+        relations: [networkMember({ id: `rel_${n.ref}`, status: 'accepted' })],
+      }),
+    );
+    return processNetwork(ns, es);
+  }
+  /** Geist's widest of these words, 0.61 em a character at 600 (Ausgehend), taken as 0.65. */
+  const EM = 0.65;
+  /** A text row's text box at `size` px of the drawing: Geist's ascent and descent around it. */
+  const textBox = (row: DrawnText, size: number): Box => {
+    const baseline = row.box.y + captionBaseline(row.box.height, size);
+    return {
+      x: row.box.x + 2,
+      y: baseline - FONT_ASCENT * size,
+      width: [...row.text].length * EM * size,
+      height: (FONT_ASCENT + FONT_DESCENT) * size,
+    };
+  };
+
+  it('shows each row at 11 px on screen from 0.3 (12 px of the drawing from 0.917), on no box', () => {
+    const wide = both(12);
+    const columns = chooseFocusLayout(wide, 'z#P', 'desktop', { width: 4000, height: 4000 })!;
+    const stacked = chooseFocusLayout(wide, 'z#P', 'phone', NETWORK_VIEWPORTS.phone)!;
+    expect([columns.rule, stacked.rule]).toEqual(['columns', 'stacked-capped']);
+    const strip = overviewDrawing(network, rowGeometry(), true, wrap);
+    const drawings = [
+      focusDrawing(wide, columns.layout, columns.rule, wrap),
+      focusDrawing(wide, stacked.layout, stacked.rule, wrap),
+      strip,
+    ];
+    expect(drawings.map((d) => d.texts.map((t) => t.text))).toEqual([
+      ['Eingehend', 'und 2 weitere', 'Ausgehend', 'und 2 weitere'],
+      ['Eingehend', 'und 8 weitere', 'Ausgehend', 'und 8 weitere'],
+      ['Ohne Verbindung im Netz'],
+    ]);
+    for (const zoom of [0.3, 0.323, 0.394, 0.45, 0.6, 0.849, 0.85, 0.917, 1]) {
+      const size = captionFontSize(zoom);
+      // 11 px on screen at the least exact zoom, 12 px of the drawing where that is more
+      expect(size * (zoom - ZOOM_ROUNDING)).toBeGreaterThanOrEqual(LABEL_PX);
+      expect(size).toBeGreaterThanOrEqual(CAPTION_SIZE);
+      for (const d of drawings)
+        for (const row of d.texts) {
+          const text = textBox(row, size);
+          expect(
+            d.nodes.filter((n) => overlapping(text, n.box)).map((n) => n.name),
+            `„${row.text}“ at ${zoom}`,
+          ).toEqual([]);
+        }
+    }
+    // at 0.3 the text box runs 11.87 px of the drawing past its 24 px row, of the 12 to a box
+    const tallest = (FONT_ASCENT + FONT_DESCENT) * captionFontSize(0.3);
+    expect((tallest - 24) / 2).toBeCloseTo(11.873, 3);
+    expect([captionFontSize(0.92), captionFontSize(1)]).toEqual([CAPTION_SIZE, CAPTION_SIZE]);
+    expect(captionFontSize(0.6)).toBe(lineFontSize(0.6));
   });
 });
 

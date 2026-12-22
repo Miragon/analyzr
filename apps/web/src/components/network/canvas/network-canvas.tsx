@@ -52,9 +52,10 @@ import { chooseFocusLayout } from './layout';
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
  * Filters, the selection and the search only restyle (`drawingState`), never lay out again;
- * the zoom changes only how the boxes show their names and where the overlays sit (`diagram.ts`,
- * decision 47). A fit of the whole overview („Einpassen“, and when it is first drawn) never goes
- * below 0.3 (`fitViewbox`): only the strip can need less, and it then runs on below.
+ * the zoom changes only how the boxes show their names, the text rows' size and where the
+ * overlays sit (`diagram.ts`, decisions 47 and 48). A fit of the whole overview („Einpassen“, and
+ * when it is first drawn) never goes below 0.3 (`fitViewbox`): only the strip „Ohne Verbindung im
+ * Netz“ can need less, and it then runs on below the canvas.
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -118,9 +119,9 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     /** The view that has reported (`onLaidOut` or `onLayoutFailed`). */
     const reported = useRef<string | null>(null);
     const measure = useRef<Measure | null>(null);
-    /** A name on one line at 11 px, for the zoom from 0.3 to 0.45 (decision 47). */
+    /** A name on one line at 11 px, for the zoom from 0.3 to 0.85 (decisions 47 and 48). */
     const lineMeasure = useRef<Measure | null>(null);
-    /** An overlay's text, to place it from 0.3 to 0.45. */
+    /** An overlay's text, to place „2×“ and size the count tags from 0.3 to 0.85. */
     const overlayMeasure = useRef<Measure | null>(null);
     /** Moves when a resize changes the focus view's layout (columns against the column). */
     const [relayout, setRelayout] = useState(0);

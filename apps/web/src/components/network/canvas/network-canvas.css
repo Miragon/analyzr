@@ -118,21 +118,21 @@
 }
 
 /*
- * The boxes' names follow the zoom in the renderer (decision 47): two lines from 0.45, one line of
- * 11 px on screen from 0.3, none below. The text rows (a focus group's header, „und n weitere“,
- * the strip's header) hide below 0.45, where their 12 px of the drawing fall below 5.4 px on
- * screen; below 0.3 the hits, the selection and its neighbours keep a label.
+ * The boxes' names follow the zoom in the renderer (decisions 47 and 48): two lines from 0.85,
+ * one line of 11 px on screen from 0.3, none below. The text rows (a focus group's header, „und n
+ * weitere“, the strip's header) are 11 px on screen from 0.3 (12 px of the drawing from about
+ * 0.917) and hide below 0.3 with the names; below 0.3 the hits, the selection and its neighbours
+ * keep a label.
  */
-.analyzr-net[data-names='line'] .analyzr-net-caption,
 .analyzr-net[data-names='far'] .analyzr-net-caption {
   visibility: hidden;
 }
 
 /*
  * The overlays: „2 offen“, „2×“ and the labels kept below zoom 0.3 (11 px at every zoom). Their
- * font, line, padding and border are `overlaySize`'s (`labels.ts`), which places them from 0.3.
+ * font, line, padding and border are `overlaySize`'s (`labels.ts`), which places „2×“ from 0.3.
  * Top-aligned in diagram-js' overlay box: on its baseline an overlay sat about 4 px below its
- * anchor, which the places and transforms below do not reckon with.
+ * anchor, which the transforms below do not reckon with.
  */
 .analyzr-net .analyzr-net-badge,
 .analyzr-net .analyzr-net-count,
@@ -153,31 +153,14 @@
   box-shadow: var(--cd-shadow-1);
   pointer-events: none;
 }
-/*
- * From 0.45 on the box's top border, mostly above it; below 0.3 fully above it. From 0.3 to 0.45
- * at the place `overlayPlaces` found clear of every box (`data-place`), moved from its anchor
- * (`badgeAnchor`) by the 2 px of `OVERLAY_GAP` where it stands beside the box.
- */
+/* From 0.85 on the box's top border, mostly above it; below 0.3 fully above it. */
 .analyzr-net .analyzr-net-badge {
   position: relative;
   z-index: 1;
   transform: translate(-100%, -70%);
 }
-.analyzr-net[data-names='far'] .analyzr-net-badge,
-.analyzr-net .analyzr-net-badge[data-place='above'] {
+.analyzr-net[data-names='far'] .analyzr-net-badge {
   transform: translate(-100%, -100%);
-}
-.analyzr-net .analyzr-net-badge[data-place='below'] {
-  transform: translate(-100%, 0);
-}
-.analyzr-net .analyzr-net-badge[data-place='right'] {
-  transform: translate(2px, -50%);
-}
-.analyzr-net .analyzr-net-badge[data-place='above-right'] {
-  transform: translate(2px, -100%);
-}
-.analyzr-net .analyzr-net-badge[data-place='below-right'] {
-  transform: translate(2px, 0);
 }
 .analyzr-net .analyzr-net-count {
   transform: translate(-50%, -50%);
@@ -192,4 +175,44 @@
 }
 .analyzr-net[data-names='far'] .analyzr-net-far-label {
   display: inline-block;
+}
+
+/*
+ * The count tag from 0.3 to 0.85 (decision 48, „Zahl im Kasten“): the open ends' number inside
+ * its process's box, the badge's border, radius, colours and font on a line of 11 px
+ * (`TAG_LINE_HEIGHT`), 3 px padding, at least as wide as tall (13 px, `TAG_HEIGHT`); anchored at
+ * the middle of the box's right border (`tagAnchor`) and moved left by its width and the 3 px of
+ * `TAG_INSET`. No shadow: it sits in the box, not above the drawing. Clicks go to the box.
+ */
+.analyzr-net .analyzr-net-tag {
+  display: inline-block;
+  vertical-align: top;
+  box-sizing: border-box;
+  min-width: 13px;
+  padding: 0 3px;
+  border: 1px solid var(--cd-kontur);
+  border-radius: var(--cd-radius-sm);
+  background: var(--cd-weiss);
+  color: var(--cd-schwarz);
+  font:
+    600 11px/11px 'Geist Variable',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(calc(-100% - 3px), -50%);
+}
+/* „ offen“ after the tag's number, for screen readers only: the tag reads „2 offen“. */
+.analyzr-net .analyzr-net-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

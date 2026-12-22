@@ -12,22 +12,27 @@ import {
 } from '../edge-style';
 import type { DrawnEdge, DrawnNode, DrawnText } from './drawing';
 import {
+  CAPTION_SIZE,
   NAME_FONT,
   NAME_LINE_HEIGHT,
+  captionFontSize,
   lineFontSize,
+  lineRoom,
   nameMode,
   oneLineName,
+  tagWidth,
   type Measure,
   type NameMode,
 } from './labels';
 
 /**
  * The process network's renderer for diagram-js (M5 §4.4): a process as a 220 × 52 box with its
- * name in at most two lines and, for the zoom from 0.3 to 0.45, on one line of 11 px on screen
- * (decision 47, {@link createNameZoom}), a text row (a focus group's header, „und n weitere“, the
- * strip's header) and an edge as a line whose end tells the type and whose dashes tell the
- * status (`edge-style.ts`). It sets classes and data attributes only; `network-canvas.css` paints
- * them with the theme's tokens, so no colour is decided here. Text is set with `textContent`.
+ * name in at most two lines and, for the zoom from 0.3 to 0.85, on one line of 11 px on screen
+ * (decisions 47 and 48, {@link createNameZoom}), a text row (a focus group's header, „und n
+ * weitere“, the strip's header) and an edge as a line whose end tells the type and whose dashes
+ * tell the status (`edge-style.ts`). It sets classes and data attributes only;
+ * `network-canvas.css` paints them with the theme's tokens, so no colour is decided here. Text
+ * is set with `textContent`.
  */
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -121,7 +126,7 @@ export function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGEle
     const span = svg('tspan', { x: width / 2, y: first + i * NAME_LINE_HEIGHT }, text);
     span.textContent = line;
   });
-  // filled for the zoom from 0.3 to 0.45 by `showName`
+  // filled for the zoom from 0.3 to 0.85 by `showName`
   svg(
     'text',
     {
@@ -139,10 +144,11 @@ export function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGEle
 }
 
 /**
- * Shows a drawn box's name at `zoom` (decision 47): from 0.45 its two lines, from 0.3 its one
- * line cut to the box at 11 px on screen (`measure` at 11 px), below 0.3 neither (an overlay
- * labels the hits, the selection and its neighbours there). `gfx` holds what {@link drawNode}
- * drew; the text that does not show gets `display="none"`.
+ * Shows a drawn box's name at `zoom` (decisions 47 and 48): from 0.85 its two lines, from 0.3 its
+ * one line at 11 px on screen (`measure` at 11 px), cut to the room the box leaves beside its
+ * count tag `tag` px wide on screen (0 for none; the tag is an overlay, `overlays.ts`), below 0.3
+ * neither (an overlay labels the hits, the selection and its neighbours there). `gfx` holds what
+ * {@link drawNode} drew; the text that does not show gets `display="none"`.
  */
 export function showName(
   gfx: SVGElement,
@@ -150,6 +156,7 @@ export function showName(
   zoom: number,
   measure: Measure,
   mode: NameMode = nameMode(zoom),
+  tag = 0,
 ): void {
   const lines = gfx.querySelector('.analyzr-net-name');
   const line = gfx.querySelector('.analyzr-net-line-name');
@@ -162,25 +169,59 @@ export function showName(
   }
   const size = lineFontSize(zoom);
   line.setAttribute('font-size', String(size));
+  line.setAttribute('x', String(lineRoom(zoom, tag).centre));
   line.setAttribute('y', String(lineBaseline(node.box.height, size)));
-  line.textContent = oneLineName(node.name, zoom, measure);
+  line.textContent = oneLineName(node.name, zoom, measure, tag);
   line.removeAttribute('display');
+}
+
+/**
+ * Geist's ascent and descent (em): a text's box in the browser, from its baseline up and down.
+ */
+export const FONT_ASCENT = 1.005;
+export const FONT_DESCENT = 0.295;
+
+/**
+ * The baseline of a text row `size` px tall in a row `height` tall: its text box centred on the
+ * row's middle (16.26 of 24 at 12 px), so where a row's 11 px on screen are taller than its row
+ * (below about 0.6), its text box runs past the row by the same both ways: at 0.3 by 11.87 of the
+ * 12 px to the next box.
+ */
+export function captionBaseline(height: number, size: number): number {
+  return height / 2 + ((FONT_ASCENT - FONT_DESCENT) / 2) * size;
+}
+
+/** Sets a drawn text row's font to `size` px of the drawing, on its baseline (decision 48). */
+export function showCaption(gfx: SVGElement, row: DrawnText, size: number): void {
+  const text = gfx.querySelector('.analyzr-net-caption');
+  text?.setAttribute('font-size', String(size));
+  text?.setAttribute('y', String(captionBaseline(row.box.height, size)));
 }
 
 /** The names of a drawing at a zoom, kept up to date (see {@link createNameZoom}). */
 export interface NameZoom {
-  /** A new drawing: its boxes show their names at the last zoom. */
-  drawn(nodes: readonly DrawnNode[], measure: Measure): void;
+  /**
+   * A new drawing: its boxes show their names and its text rows their size at the last zoom;
+   * `measure` measures a name on one line at 11 px, `tagMeasure` a count tag's number.
+   */
+  drawn(
+    nodes: readonly DrawnNode[],
+    texts: readonly DrawnText[],
+    measure: Measure,
+    tagMeasure: Measure,
+  ): void;
   /** The zoom changed (or the view only moved): the names follow when what they show changes. */
   zoomed(zoom: number): void;
 }
 
 /**
- * Keeps the boxes' names at the drawing's zoom (decision 47): `container` carries
- * `data-names="lines|line|far"` for the stylesheet (captions, the badge's place, the far labels),
- * and every box shows its name by {@link showName}. The texts change only when the zoom crosses
- * 0.3 or 0.45, and within 0.3 to 0.45 when the zoom itself changes (the cut follows the box's
- * width on screen); a pan changes nothing. `gfxOf` finds a drawn box's graphics by its id.
+ * Keeps the boxes' names and the text rows at the drawing's zoom (decisions 47 and 48):
+ * `container` carries `data-names="lines|line|far"` for the stylesheet (the badge's place, the
+ * far labels, the text rows below 0.3), every box shows its name by {@link showName} beside its
+ * count tag, and every text row takes {@link captionFontSize}. The texts change only when the
+ * zoom crosses 0.3 or 0.85, within 0.3 to 0.85 when the zoom itself changes (the cut follows the
+ * box's width on screen), and a row's size when it changes; a pan changes nothing. `gfxOf` finds
+ * a drawn element's graphics by its id.
  */
 export function createNameZoom(
   container: HTMLElement,
@@ -188,25 +229,39 @@ export function createNameZoom(
 ): NameZoom {
   // diagram-js starts at scale 1
   let zoom = 1;
-  let shown: { mode: NameMode; zoom: number } | null = null;
+  let shown: { mode: NameMode; zoom: number; caption: number } | null = null;
   let nodes: readonly DrawnNode[] = [];
+  let texts: readonly DrawnText[] = [];
+  /** Each box's count tag's width on screen (0 for none). */
+  let tags = new Map<string, number>();
   let measure: Measure | null = null;
   const update = (force: boolean) => {
     const mode = nameMode(zoom);
+    const caption = captionFontSize(zoom);
     container.dataset['names'] = mode;
-    const same = shown !== null && shown.mode === mode && (mode !== 'line' || shown.zoom === zoom);
-    if (same && !force) return;
-    shown = { mode, zoom };
+    const names =
+      force || shown === null || shown.mode !== mode || (mode === 'line' && shown.zoom !== zoom);
+    const captions = force || shown === null || shown.caption !== caption;
+    if (!names && !captions) return;
+    shown = { mode, zoom, caption };
     if (measure === null) return;
-    for (const node of nodes) {
-      const gfx = gfxOf(node.id);
-      if (gfx) showName(gfx, node, zoom, measure, mode);
-    }
+    if (names)
+      for (const node of nodes) {
+        const gfx = gfxOf(node.id);
+        if (gfx) showName(gfx, node, zoom, measure, mode, tags.get(node.id) ?? 0);
+      }
+    if (captions)
+      for (const row of texts) {
+        const gfx = gfxOf(row.id);
+        if (gfx) showCaption(gfx, row, caption);
+      }
   };
   container.dataset['names'] = nameMode(zoom);
   return {
-    drawn(next, m) {
-      nodes = next;
+    drawn(nextNodes, nextTexts, m, tagMeasure) {
+      nodes = nextNodes;
+      texts = nextTexts;
+      tags = new Map(nodes.map((n) => [n.id, tagWidth(n.openEnds, tagMeasure)]));
       measure = m;
       update(true);
     },
@@ -217,17 +272,18 @@ export function createNameZoom(
   };
 }
 
-function drawText(gfx: SVGElement, shape: Shape, row: DrawnText): SVGElement {
+/** A text row (a focus group's header, „und n weitere“, the strip's header) at 12 px. */
+export function drawText(gfx: SVGElement, shape: Shape, row: DrawnText): SVGElement {
   const text = svg(
     'text',
     {
       class: 'analyzr-net-caption',
       'data-tone': row.tone,
       'font-family': NAME_FONT.family,
-      'font-size': 12,
+      'font-size': CAPTION_SIZE,
       'font-weight': row.tone === 'header' ? 600 : 400,
       x: 2,
-      y: shape.height / 2 + 4,
+      y: captionBaseline(shape.height, CAPTION_SIZE),
     },
     gfx,
   );

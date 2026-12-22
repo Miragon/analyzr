@@ -1,12 +1,14 @@
 import { NETWORK_NODE_WIDTH, OVERVIEW_MIN_SCALE } from '@analyzr/contracts/network-layout';
 
 /**
- * A process's name in its 220 × 52 box (M5 §4.4, decision 47), by the drawing's zoom:
- * - from {@link TWO_LINES_MIN_ZOOM} (0.45) wrapped between words to at most two lines of 13 px,
- *   with an ellipsis only after the second ({@link wrapName});
+ * A process's name in its 220 × 52 box (M5 §4.4, decisions 47 and 48), by the drawing's zoom:
+ * - from {@link TWO_LINES_MIN_ZOOM} (0.85) wrapped between words to at most two lines of 13 px
+ *   (11.05 px on screen there), with an ellipsis only after the second ({@link wrapName});
  * - from {@link ONE_LINE_MIN_ZOOM} (0.3, the overview's least fit) on one line of 11 px on screen,
- *   cut by grapheme to the box's width with „…“ ({@link oneLineName}), so every drawn overview
- *   opens with names;
+ *   cut by grapheme with „…“ to the room the box leaves on screen ({@link oneLineName}): with
+ *   open ends the number as a tag inside the box at its right end and the name cut before it
+ *   ({@link lineRoom}, decision 48 „Zahl im Kasten“), so every drawn overview opens with names
+ *   and a name never shrinks on screen when the zoom grows;
  * - below 0.3 (only by zooming out by hand) none: the search hits, the selection and its
  *   neighbours keep an 11 px label (`overlays.ts`).
  * The panel shows the full name. No fixed cut after a number of characters, unlike the
@@ -34,8 +36,12 @@ export const NAME_WIDTH = NETWORK_NODE_WIDTH - 2 * NAME_PADDING_X;
 
 export const ELLIPSIS = '…';
 
-/** From this zoom a box shows its name in two lines of {@link NAME_FONT} (M5 §4.4). */
-export const TWO_LINES_MIN_ZOOM = 0.45;
+/**
+ * From this zoom a box shows its name in two lines of {@link NAME_FONT} (M5 §4.4, decision 48
+ * „Eine Zeile bis 0,85“): the owner's 0.85, where 13 px of the drawing are 11.05 px on screen, so
+ * the names never get smaller on screen than the line of {@link LABEL_PX} below it.
+ */
+export const TWO_LINES_MIN_ZOOM = 0.85;
 /**
  * From this zoom up to {@link TWO_LINES_MIN_ZOOM} every box shows its name on one line of
  * {@link LABEL_PX} on screen (decision 47): the overview's least fit (`OVERVIEW_MIN_SCALE`).
@@ -48,7 +54,8 @@ export const LINE_FONT_CSS = `${NAME_FONT.weight} ${LABEL_PX}px ${NAME_FONT.fami
 
 /**
  * What the boxes show at a zoom: `lines` the two lines of 13 px, `line` one line of 11 px on
- * screen, `far` no name (the hits, the selection and its neighbours keep an overlay label).
+ * screen with the count tag, `far` no name (the hits, the selection and its neighbours keep an
+ * overlay label).
  */
 export type NameMode = 'lines' | 'line' | 'far';
 
@@ -143,13 +150,75 @@ export function wrapName(
 }
 
 /**
- * The name on one line in a box at `zoom`, with `measure` at {@link LABEL_PX}: whitespace runs as
- * one space, cut by grapheme with „…“ to the width a line takes in the box on screen
- * ({@link NAME_WIDTH} at `zoom`, about a dozen characters at 0.394).
+ * The map's text overlays („2 offen“, „2×“, the labels kept below 0.3) as `network-canvas.css`
+ * sets them: 600 at {@link LABEL_PX} on a 16 px line, 6 px padding and a 1 px border on each
+ * side. {@link overlaySize} is their size on screen, which `overlays.ts` places „2×“ by. The
+ * count tag takes the same font and border on a line of {@link TAG_LINE_HEIGHT}.
  */
-export function oneLineName(name: string, zoom: number, measure: Measure): string {
+export const OVERLAY_FONT_CSS = `600 ${LABEL_PX}px ${NAME_FONT.family}`;
+export const OVERLAY_LINE_HEIGHT = 16;
+export const OVERLAY_PADDING_X = 6;
+export const OVERLAY_BORDER = 1;
+
+/**
+ * An overlay's size on screen (px), its text measured with `measure` in
+ * {@link OVERLAY_FONT_CSS}.
+ */
+export function overlaySize(text: string, measure: Measure): { width: number; height: number } {
+  return {
+    width: measure(text) + 2 * (OVERLAY_PADDING_X + OVERLAY_BORDER),
+    height: OVERLAY_LINE_HEIGHT + 2 * OVERLAY_BORDER,
+  };
+}
+
+/**
+ * The count tag of a box with open ends on one line (decision 48, „Zahl im Kasten“): the number
+ * in {@link OVERLAY_FONT_CSS} (the badge's 600 at {@link LABEL_PX}, its border, radius and
+ * colours, `network-canvas.css`), {@link TAG_HEIGHT} tall, at least as wide, centred on the box's
+ * middle and {@link TAG_INSET} inside its right border; the name ends {@link TAG_GAP} before it.
+ * All in px on screen: the tag is an overlay that keeps its size at every zoom.
+ */
+export const TAG_PADDING_X = 3;
+export const TAG_LINE_HEIGHT = 11;
+export const TAG_HEIGHT = TAG_LINE_HEIGHT + 2 * OVERLAY_BORDER;
+export const TAG_INSET = 3;
+export const TAG_GAP = 4;
+
+/** The tag's text: the open ends' number, never 0. */
+export function tagText(count: number): string | null {
+  return count > 0 ? String(count) : null;
+}
+
+/** The tag's width on screen (px) for `count` open ends, its text measured by `measure`, or 0. */
+export function tagWidth(count: number, measure: Measure): number {
+  const text = tagText(count);
+  return text === null
+    ? 0
+    : Math.max(TAG_HEIGHT, measure(text) + 2 * (TAG_PADDING_X + OVERLAY_BORDER));
+}
+
+/**
+ * The room of the name on one line in a box at `zoom`, beside a count tag `tag` px wide on screen
+ * (0 for none): its width on screen and its centre in the box (drawing px from the box's left).
+ * Without a tag {@link NAME_WIDTH} at `zoom`, centred; with one, from the box's left padding to
+ * {@link TAG_GAP} before the tag, centred there.
+ */
+export function lineRoom(zoom: number, tag = 0): { width: number; centre: number } {
+  if (tag <= 0) return { width: NAME_WIDTH * zoom, centre: NETWORK_NODE_WIDTH / 2 };
+  const left = NAME_PADDING_X * zoom;
+  const right = NETWORK_NODE_WIDTH * zoom - TAG_INSET - tag - TAG_GAP;
+  return { width: Math.max(0, right - left), centre: (left + right) / 2 / zoom };
+}
+
+/**
+ * The name on one line in a box at `zoom`, with `measure` at {@link LABEL_PX}: whitespace runs as
+ * one space, cut by grapheme with „…“ to the room the box leaves on screen ({@link lineRoom}
+ * beside a tag `tag` px wide): about a dozen characters at 0.394 (two fewer beside a tag), 18 at
+ * 0.6, 27 at 0.849.
+ */
+export function oneLineName(name: string, zoom: number, measure: Measure, tag = 0): string {
   const text = name.trim().split(/\s+/).join(' ');
-  const width = NAME_WIDTH * zoom;
+  const { width } = lineRoom(zoom, tag);
   return measure(text) <= width ? text : ellipsize(text, measure, width);
 }
 
@@ -168,25 +237,18 @@ export function lineFontSize(zoom: number): number {
   return Math.ceil((LABEL_PX / (zoom - ZOOM_ROUNDING)) * 1000) / 1000;
 }
 
-/**
- * The map's text overlays („2 offen“, „2×“, the labels kept below 0.3) as `network-canvas.css`
- * sets them: 600 at {@link LABEL_PX} on a 16 px line, 6 px padding and a 1 px border on each
- * side. {@link overlaySize} is their size on screen, which `overlays.ts` places them by.
- */
-export const OVERLAY_FONT_CSS = `600 ${LABEL_PX}px ${NAME_FONT.family}`;
-export const OVERLAY_LINE_HEIGHT = 16;
-export const OVERLAY_PADDING_X = 6;
-export const OVERLAY_BORDER = 1;
+/** A text row's font size in the drawing (a focus group's header, „und n weitere“, the strip's). */
+export const CAPTION_SIZE = 12;
 
 /**
- * An overlay's size on screen (px), its text measured with `measure` in
- * {@link OVERLAY_FONT_CSS}.
+ * A text row's font size in the drawing at the reported `zoom` (decision 48): its
+ * {@link CAPTION_SIZE}, or {@link LABEL_PX} on screen ({@link lineFontSize}) where that is more,
+ * below about 0.917; so from 0.3, where the rows show, none is below 11 px on screen. On S2's
+ * focus layouts and the strip a row so drawn overlaps no box from 0.3 on: it may run past its
+ * 24 px row into the room around it, which is 12 px or more to the next box.
  */
-export function overlaySize(text: string, measure: Measure): { width: number; height: number } {
-  return {
-    width: measure(text) + 2 * (OVERLAY_PADDING_X + OVERLAY_BORDER),
-    height: OVERLAY_LINE_HEIGHT + 2 * OVERLAY_BORDER,
-  };
+export function captionFontSize(zoom: number): number {
+  return Math.max(CAPTION_SIZE, lineFontSize(zoom));
 }
 
 /** The ratio of an average character's width to the font size, where nothing can measure. */

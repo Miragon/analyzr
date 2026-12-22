@@ -14,9 +14,9 @@ import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll';
 import type ZoomScroll from 'diagram-js/lib/navigation/zoomscroll/ZoomScroll';
 
 import type { Drawing, DrawingState } from './drawing';
-import { nameMode, type Measure } from './labels';
+import type { Measure } from './labels';
 import { fitViewbox } from './layout';
-import { applyOverlays, overlayPlaces, type OverlayPlaces } from './overlays';
+import { createOverlayZoom } from './overlays';
 import {
   NetworkRendererModule,
   createNameZoom,
@@ -32,9 +32,11 @@ import {
  * handling (§4.7): on a phone the drawing fits the screen and the zoom buttons are buttons.
  * Clicks are the map's own: a click on a process or an edge picks it, one on the empty canvas
  * picks nothing; the page decides, and the selection comes back as `state.selected`. The boxes'
- * names follow the zoom (decision 47, `createNameZoom`): two lines from 0.45, one line of 11 px
- * from 0.3, below it only the overlay labels of the hits, the selection and its neighbours. The
- * overlays are placed again when the zoom enters or leaves 0.3 to 0.45 (`overlayPlaces`).
+ * names follow the zoom (decisions 47 and 48, `createNameZoom`): two lines from 0.85, one line of
+ * 11 px from 0.3 with the open ends as a tag inside the box, below it only the overlay labels of
+ * the hits, the selection and its neighbours. The overlays are set again when the zoom enters or
+ * leaves 0.3 to 0.85: the tags or „2 offen“, „2×“ at its places or its edge's middle
+ * (`createOverlayZoom`).
  */
 
 /** What a click picks: the element's id in the drawing (`node-<i>`, `edge-<i>`), or nothing. */
@@ -43,7 +45,8 @@ export type Picked = { kind: 'node' | 'edge'; id: string } | null;
 export interface NetworkDiagram {
   /**
    * Replaces the drawing (no fit; see {@link fit}); `lineMeasure` measures a name on one line at
-   * 11 px, `overlayMeasure` an overlay's text, for the zoom from 0.3 to 0.45.
+   * 11 px, `overlayMeasure` an overlay's text and a count tag's number, for the zoom from 0.3 to
+   * 0.85.
    */
   draw(drawing: Drawing, lineMeasure: Measure, overlayMeasure: Measure): void;
   /** Hidden, dimmed, hit and selected elements, the line statuses and the overlays. */
@@ -98,39 +101,15 @@ export function createNetworkDiagram(
   const selection = diagram.get('selection');
   const zoomScroll = diagram.get('zoomScroll');
 
-  let clearOverlays: (() => void) | null = null;
   let drawn: Drawing | null = null;
-  let state: DrawingState | null = null;
-  let overlayMeasure: Measure | null = null;
-  /** Whether the overlays stand for the names on one line (0.3 to 0.45); diagram-js starts at 1. */
-  let oneLine = false;
-  /** Their places there, for the drawing and the state of the moment. */
-  let places: OverlayPlaces | null = null;
   let destroyed = false;
-
-  const showOverlays = () => {
-    clearOverlays?.();
-    clearOverlays = null;
-    if (drawn === null || state === null) return;
-    if (oneLine && places === null && overlayMeasure !== null)
-      places = overlayPlaces(drawn, state, overlayMeasure);
-    clearOverlays = applyOverlays(
-      overlays,
-      drawn,
-      state,
-      (id) => registry.get(id) as Element,
-      oneLine ? places : null,
-    );
-  };
 
   // every change of the viewbox reports its scale
   const names = createNameZoom(container, (id) => registry.getGraphics(id) ?? undefined);
+  const shown = createOverlayZoom(overlays, (id) => registry.get(id) as Element);
   eventBus.on<{ viewbox: { scale: number } }>('canvas.viewbox.changed', ({ viewbox }) => {
     names.zoomed(viewbox.scale);
-    const line = nameMode(viewbox.scale) === 'line';
-    if (line === oneLine) return;
-    oneLine = line;
-    showOverlays();
+    shown.zoomed(viewbox.scale);
   });
   // The map's own clicks: before diagram-js' selection, which would toggle a selected element off.
   eventBus.on<{ element: Element }>('element.click', CLICK_PRIORITY, ({ element }) => {
@@ -145,11 +124,7 @@ export function createNetworkDiagram(
 
   return {
     draw(drawing, lineMeasure, measure) {
-      clearOverlays?.();
-      clearOverlays = null;
-      state = null;
-      places = null;
-      overlayMeasure = measure;
+      shown.drawn(drawing, measure);
       diagram.clear();
       const root = canvas.getRootElement();
       const shapes = new Map<string, ShapeLike>();
@@ -183,14 +158,10 @@ export function createNetworkDiagram(
         canvas.addConnection(connection, root);
       }
       drawn = drawing;
-      names.drawn(drawing.nodes, lineMeasure);
+      names.drawn(drawing.nodes, drawing.texts, lineMeasure, measure);
     },
     apply(next) {
       if (drawn === null) return;
-      clearOverlays?.();
-      clearOverlays = null;
-      state = next;
-      places = null;
       for (const element of registry.getAll() as ShapeLike[]) {
         const id = element.id;
         const data = netOf(element);
@@ -215,7 +186,7 @@ export function createNetworkDiagram(
       const target = next.selected === null ? undefined : registry.get(next.selected);
       if (target) selection.select(target);
       else selection.select(null);
-      showOverlays();
+      shown.applied(next);
     },
     fit(box, area, min = 0) {
       if (box.width <= 0 && box.height <= 0) return;
@@ -234,7 +205,7 @@ export function createNetworkDiagram(
     },
     destroy() {
       destroyed = true;
-      clearOverlays?.();
+      shown.clear();
       diagram.destroy();
     },
   };
