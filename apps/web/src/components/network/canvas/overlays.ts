@@ -8,16 +8,17 @@ import { edgeLabelPoint, type Drawing, type DrawingState } from './drawing';
  * edge that carries several relations under the filters, „2 offen“ on a process with open ends
  * (never 0), and below zoom 0.45 the names of the search hits, the selection and its neighbours
  * at 11 px (the drawing's own labels hide there, `network-canvas.css`). They keep their size at
- * every zoom; a dimmed element's overlay is dimmed too.
+ * every zoom. A dimmed element has none: dimmed, 11 px text would fall below 4.5:1, and the
+ * selection's own overlays are what the drawing is about then. „2 offen“ comes after the name
+ * so it is drawn above it, and below 0.45 it sits fully above the box.
  */
 
 /** The overlay type of the map, removed as a whole before every new state. */
 export const OVERLAY_TYPE = 'analyzr-net';
 
-function span(className: string, text: string, dim: boolean): HTMLElement {
+function span(className: string, text: string): HTMLElement {
   const el = document.createElement('span');
   el.className = className;
-  if (dim) el.dataset['dim'] = 'true';
   el.textContent = text;
   return el;
 }
@@ -41,26 +42,25 @@ export function applyOverlays(
 ): () => void {
   for (const node of drawing.nodes) {
     const element = elementOf(node.id);
-    if (!element) continue;
-    const dim = state.dimmed.has(node.id);
+    if (!element || state.dimmed.has(node.id)) continue;
+    if (state.labelled.has(node.id)) {
+      overlays.add(element, OVERLAY_TYPE, {
+        position: { top: node.box.height / 2, left: node.box.width / 2 },
+        html: span('analyzr-net-far-label', node.name),
+        scale: false,
+      });
+    }
     const open = openEndsText(node.openEnds);
     if (open !== null) {
       overlays.add(element, OVERLAY_TYPE, {
         position: { top: 0, left: node.box.width - 8 },
-        html: span('analyzr-net-badge', open, dim),
-        scale: false,
-      });
-    }
-    if (state.labelled.has(node.id)) {
-      overlays.add(element, OVERLAY_TYPE, {
-        position: { top: node.box.height / 2, left: node.box.width / 2 },
-        html: span('analyzr-net-far-label', node.name, dim),
+        html: span('analyzr-net-badge', open),
         scale: false,
       });
     }
   }
   for (const edge of drawing.edges) {
-    if (state.hidden.has(edge.id)) continue;
+    if (state.hidden.has(edge.id) || state.dimmed.has(edge.id)) continue;
     const text = countText(state.counts.get(edge.id) ?? 0);
     const at = edgeLabelPoint(edge.points);
     const element = elementOf(edge.id);
@@ -70,7 +70,7 @@ export function applyOverlays(
     const top = at.y - Math.min(...edge.points.map((p) => p.y));
     overlays.add(element, OVERLAY_TYPE, {
       position: { top, left },
-      html: span('analyzr-net-count', text, state.dimmed.has(edge.id)),
+      html: span('analyzr-net-count', text),
       scale: false,
     });
   }

@@ -65,7 +65,10 @@ export interface NetworkCanvasProps {
   view: NetworkCanvasView;
   filters: NetworkCanvasFilters;
   selection: NetworkSelection;
-  /** Refs of the search hits (M5 §4.5): outlined, and labelled below zoom 0.45. */
+  /**
+   * The search hits (M5 §1.3, §4.5): refs of the processes, outlined and labelled below zoom
+   * 0.45, and keys of the edges found by a message or signal name, drawn blue.
+   */
   hits: ReadonlySet<string>;
   /**
    * „Prozesse ohne Verbindung zeigen“ (`?unconnected=1`): the overview's

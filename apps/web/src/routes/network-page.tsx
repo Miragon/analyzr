@@ -281,6 +281,8 @@ export function NetworkPage() {
   );
   const q = search.q ?? '';
   const hits = useMemo(() => searchNetwork(net?.nodes ?? [], net?.edges ?? [], q), [net, q]);
+  /** The canvas's hits: the processes' refs and the keys of the edges found by a name. */
+  const drawnHits = useMemo(() => new Set([...hits.refs, ...hits.edges]), [hits]);
 
   // ------------------------------------------------------------ what is drawn
   const canvasView: NetworkCanvasView | null = focusWanted
@@ -711,7 +713,7 @@ export function NetworkPage() {
                   view={canvasView}
                   filters={filters}
                   selection={selection}
-                  hits={hits.refs}
+                  hits={drawnHits}
                   unconnected={search.unconnected === 1}
                   viewport={viewport}
                   label={CANVAS_LABEL}

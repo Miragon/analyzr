@@ -96,6 +96,17 @@
 .analyzr-net .djs-element.selected .analyzr-net-glyph[data-paint='solid'] {
   fill: var(--cd-blau);
 }
+/* An edge the search found by a message or signal name: blue, thinner than the selection. */
+.analyzr-net .djs-element.analyzr-net-hit .analyzr-net-line {
+  stroke: var(--cd-blau);
+  stroke-width: 2px;
+}
+.analyzr-net .djs-element.analyzr-net-hit .analyzr-net-glyph {
+  stroke: var(--cd-blau);
+}
+.analyzr-net .djs-element.analyzr-net-hit .analyzr-net-glyph[data-paint='solid'] {
+  fill: var(--cd-blau);
+}
 
 /* The filters hide an edge; the selection dims all but its neighbours. */
 .analyzr-net .djs-element.analyzr-net-hidden {
@@ -130,9 +141,14 @@
   box-shadow: var(--cd-shadow-1);
   pointer-events: none;
 }
-/* On the box's top border, mostly above it, so it covers the name's first line only when far. */
+/* On the box's top border, mostly above it; below 0.45 fully above it, clear of the far label. */
 .analyzr-net .analyzr-net-badge {
+  position: relative;
+  z-index: 1;
   transform: translate(-100%, -70%);
+}
+.analyzr-net[data-far='true'] .analyzr-net-badge {
+  transform: translate(-100%, -100%);
 }
 .analyzr-net .analyzr-net-count {
   transform: translate(-50%, -50%);
@@ -147,7 +163,4 @@
 }
 .analyzr-net[data-far='true'] .analyzr-net-far-label {
   display: inline-block;
-}
-.analyzr-net [data-dim='true'] {
-  opacity: 0.35;
 }

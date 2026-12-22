@@ -265,7 +265,12 @@ export function drawingState(
     for (const ref of [d.from, d.to]) touching.set(ref, [...(touching.get(ref) ?? []), d]);
   }
   const nodeIdOf = new Map(drawing.nodes.map((n) => [n.ref, n.id]));
-  const hits = new Set(drawing.nodes.filter((n) => input.hits.has(n.ref)).map((n) => n.id));
+  const nodeHits = drawing.nodes.filter((n) => input.hits.has(n.ref)).map((n) => n.id);
+  // a drawn edge the search found by a message or signal name (§1.3), unless the filters hide it
+  const edgeHits = drawing.edges
+    .filter((d) => input.hits.has(d.key) && !hidden.has(d.id))
+    .map((d) => d.id);
+  const hits = new Set([...nodeHits, ...edgeHits]);
 
   // The selection and its neighbours over the visible edges.
   const around = new Set<string>();
@@ -303,7 +308,7 @@ export function drawingState(
     for (const n of drawing.nodes) if (!n.strip && !touching.has(n.ref)) dimmed.add(n.id);
   }
   const labelled = new Set([
-    ...hits,
+    ...nodeHits,
     ...drawing.nodes.filter((n) => around.has(n.id)).map((n) => n.id),
   ]);
   return { hidden, dimmed, hits, labelled, selected, status, counts, around };

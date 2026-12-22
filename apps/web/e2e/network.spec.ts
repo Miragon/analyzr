@@ -262,7 +262,10 @@ test('search „zahl“: the counter, the outlines and Enter on the first hit', 
   // in German order, as Enter picks the first
   expect([...names].sort(compareNames)).toEqual(names);
   await expect(page.getByTestId('network-hit-count')).toHaveText(`${names.length} Treffer`);
-  await expect(page.locator('.djs-element.analyzr-net-hit')).toHaveCount(names.length);
+  // the processes found are outlined (an edge found by a message name is drawn blue as well)
+  await expect(page.locator('.djs-element.analyzr-net-hit[data-element-id^="node-"]')).toHaveCount(
+    names.length,
+  );
   await page.getByTestId('network-search').press('Enter');
   const first = net.nodes.find((n) => title(n) === names[0])!;
   await expect(page).toHaveURL(new RegExp(`[?&]process=${encodeURIComponent(first.ref)}`));

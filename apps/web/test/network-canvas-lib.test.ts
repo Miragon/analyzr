@@ -30,7 +30,7 @@ import {
   stripLayout,
   type ElkWorker,
 } from '@/components/network/canvas/layout';
-import { countText, openEndsText } from '@/components/network/canvas/overlays';
+import { applyOverlays, countText, openEndsText } from '@/components/network/canvas/overlays';
 import { nameBaseline, setLineStatus } from '@/components/network/canvas/renderer';
 import { LINE_DASH, LINE_END, edgeGlyphs, type Glyph } from '@/components/network/edge-style';
 import { drawnCount, drawnStatus, type NetworkFilters } from '@/lib/network';
@@ -153,6 +153,25 @@ describe('names (§4.4)', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe('Donaudampfsc');
     expect(lines[1]!.endsWith(ELLIPSIS)).toBe(true);
+  });
+
+  it('breaks and cuts by grapheme: an emoji of several code points or a flag stays whole', () => {
+    const family = '👩‍👩‍👧‍👦';
+    const families = wrapName(family.repeat(18), mono, 196);
+    expect(families).toHaveLength(2);
+    expect(families[1]!.endsWith(ELLIPSIS)).toBe(true);
+    for (const line of families) {
+      expect(
+        line
+          .replace(ELLIPSIS, '')
+          .split(family)
+          .every((rest) => rest === ''),
+      ).toBe(true);
+    }
+    const flags = wrapName('🇩🇪'.repeat(28), mono, 196);
+    expect(flags).toHaveLength(2);
+    // a flag is two regional indicators, four UTF-16 units: none is left alone
+    for (const line of flags) expect(line.replace(ELLIPSIS, '').length % 4).toBe(0);
   });
 
   it('centres one or two lines in the box', () => {
@@ -279,7 +298,7 @@ describe('the overview drawing', () => {
   });
 });
 
-describe('the focus view (§4.6)', () => {
+describe('the focus view (§4.4)', () => {
   /** A process with `count` callers, each joined by one call. */
   function star(count: number) {
     const many = [
@@ -372,6 +391,48 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     expect(state.dimmed.has(idOf('b#P'))).toBe(false);
     expect(state.hits).toEqual(new Set([idOf('d#P')]));
     expect(state.labelled).toEqual(new Set([idOf('a#P'), idOf('b#P'), idOf('d#P')]));
+  });
+
+  it('outlines an edge the search found by its name, but not one the filters hide', () => {
+    const state = drawingState(drawing, network, {
+      ...base,
+      hits: new Set(['b#P', 'a#P', 'message|b#P|a#P', 'signal|b#P|c#P']),
+    });
+    expect(state.hits).toEqual(new Set([idOf('a#P'), idOf('b#P'), edgeId('message|b#P|a#P')]));
+    // the far labels are the processes'
+    expect(state.labelled).toEqual(new Set([idOf('a#P'), idOf('b#P')]));
+  });
+
+  it('puts no overlay on a dimmed element, and „2 offen“ after the name', () => {
+    const added: { id: string; className: string; text: string }[] = [];
+    const overlays = {
+      add: (element: { id: string }, _type: string, o: { html: HTMLElement }) => {
+        added.push({ id: element.id, className: o.html.className, text: o.html.textContent });
+      },
+      remove: vi.fn(),
+    };
+    const elementOf = (id: string) => ({ id }) as never;
+    const shown = { ...base, filters: filters(['accepted', 'proposed', 'held']) };
+    const all = drawingState(drawing, network, { ...shown, hits: new Set(['b#P']) });
+    applyOverlays(overlays as never, drawing, all, elementOf);
+    expect(added).toEqual([
+      { id: idOf('b#P'), className: 'analyzr-net-far-label', text: 'Bonität' },
+      { id: idOf('b#P'), className: 'analyzr-net-badge', text: '2 offen' },
+      { id: edgeId('signal|b#P|c#P'), className: 'analyzr-net-count', text: '2×' },
+    ]);
+    // the flow selected: Bonität and the signal are dimmed, so neither keeps an overlay
+    added.length = 0;
+    const flow = drawingState(drawing, network, {
+      ...shown,
+      selection: { kind: 'edge', key: 'flow|c#P|d#P' },
+    });
+    expect(flow.dimmed.has(idOf('b#P'))).toBe(true);
+    applyOverlays(overlays as never, drawing, flow, elementOf);
+    expect(added.map((a) => a.className)).toEqual([
+      'analyzr-net-far-label',
+      'analyzr-net-far-label',
+    ]);
+    expect(added.map((a) => a.text)).toEqual(['Calls', 'Druck']);
   });
 
   it('selects an edge with its two processes, and none the filters hide', () => {

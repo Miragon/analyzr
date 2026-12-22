@@ -418,12 +418,12 @@ describe('the process network map', () => {
     // the pool's name, umlauts folded
     await user.type(box, 'kreditmanagement');
     expect((await screen.findByTestId('network-hit-count')).textContent).toBe('1 Treffer');
-    // a message name finds both its processes, every word must match
+    // a message name finds both its processes and the edge, every word must match
     await user.clear(box);
     await user.type(box, 'shipment dispatched');
     await waitFor(() =>
-      expect(screen.getByTestId('network-canvas').dataset['hits']).toBe(
-        [SHIP.ref, RECHNUNG.ref].sort().join(','),
+      expect(screen.getByTestId('network-canvas').dataset['hits']!.split(',').sort()).toEqual(
+        [SHIP.ref, RECHNUNG.ref, SHIPPED.key].sort(),
       ),
     );
     expect(screen.getByTestId('network-hit-count').textContent).toBe('2 Treffer');

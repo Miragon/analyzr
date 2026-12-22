@@ -34,11 +34,24 @@ interface Piece {
   readonly space: boolean;
 }
 
-/** `word` in pieces that each fit `width`, by code point; a single code point always fits. */
+/**
+ * `text` in user-perceived characters (grapheme clusters): an emoji of several code points, a
+ * flag or a letter with combining marks stays whole when a name is broken or cut.
+ */
+const graphemes = (() => {
+  const segmenter =
+    typeof Intl !== 'undefined' && 'Segmenter' in Intl
+      ? new Intl.Segmenter('de', { granularity: 'grapheme' })
+      : null;
+  return (text: string): string[] =>
+    segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text);
+})();
+
+/** `word` in pieces that each fit `width`, by grapheme; a single grapheme always fits. */
 function breakWord(word: string, measure: Measure, width: number): string[] {
   const out: string[] = [];
   let current = '';
-  for (const c of word) {
+  for (const c of graphemes(word)) {
     if (current !== '' && measure(current + c) > width) {
       out.push(current);
       current = c;
@@ -50,14 +63,14 @@ function breakWord(word: string, measure: Measure, width: number): string[] {
 
 /** `text` cut so that it and the ellipsis fit `width`, trailing spaces dropped. */
 export function ellipsize(text: string, measure: Measure, width: number): string {
-  const chars = Array.from(text.trimEnd());
+  const chars = graphemes(text.trimEnd());
   while (chars.length > 0 && measure(chars.join('').trimEnd() + ELLIPSIS) > width) chars.pop();
   return chars.join('').trimEnd() + ELLIPSIS;
 }
 
 /**
  * The lines of `name` in a box `width` wide: greedy between words; a word longer than a line is
- * broken by code point. More than `maxLines` lines keep the first `maxLines − 1` and end with
+ * broken by grapheme. More than `maxLines` lines keep the first `maxLines − 1` and end with
  * the rest cut to the last line with an ellipsis. Whitespace runs count as one space.
  */
 export function wrapName(
