@@ -31,11 +31,8 @@ import {
   type Measure,
 } from '@/components/network/canvas/labels';
 import {
-  CANVAS_CHROME,
   chooseFocusLayout,
   createLayouter,
-  fitArea,
-  freeViewport,
   layoutCacheKey,
   stripLayout,
   type ElkWorker,
@@ -49,6 +46,7 @@ import {
   setLineStatus,
 } from '@/components/network/canvas/renderer';
 import { LINE_DASH, LINE_END, edgeGlyphs, type Glyph } from '@/components/network/edge-style';
+import { CANVAS_CHROME, fitArea, freeViewport } from '@/components/network/free-canvas';
 import { drawnCount, drawnStatus, type NetworkFilters } from '@/lib/network';
 
 import { readFileSync } from 'node:fs';

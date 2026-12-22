@@ -1,7 +1,6 @@
 import {
   FOCUS_GROUP_CAP,
   FOCUS_MIN_SCALE,
-  NETWORK_FIT_INSET,
   NETWORK_GEOMETRY_VERSION,
   NETWORK_NODE_HEIGHT,
   NETWORK_NODE_WIDTH,
@@ -21,8 +20,8 @@ import type { NetworkViewportKind } from '../network-canvas-types';
 /**
  * The map's layout rules in the browser (M5 §4.4, §4.9, §2.8), without diagram-js and without
  * ELK itself (`elk.ts` passes elk-api in): the overview's layouter with its cache and
- * `terminateWorker()`, the focus view's choice of columns or the stacked column by the canvas,
- * the strip „Ohne Verbindung im Netz“ and the part of the canvas the floating chrome leaves free.
+ * `terminateWorker()`, the focus view's choice of columns or the stacked column by the canvas
+ * and the strip „Ohne Verbindung im Netz“ (the free canvas is `../free-canvas.ts`).
  * Every geometry comes from `@analyzr/contracts/network-layout` (S2).
  */
 
@@ -142,41 +141,6 @@ export function createLayouter(
     running() {
       return worker !== null;
     },
-  };
-}
-
-// ---------------------------------------------------------------- the free canvas
-
-/**
- * Room the page's floating chrome takes over the canvas (px), beyond `NETWORK_FIT_INSET`: from
- * 1024 px the header card at the top left and the zoom buttons at the bottom right; below, the
- * header bar, the zoom buttons and „Ganzes Netz“ at the bottom left (`network-page.tsx`).
- */
-export const CANVAS_CHROME: Readonly<
-  Record<NetworkViewportKind, { top: number; right: number; bottom: number; left: number }>
-> = {
-  desktop: { top: 150, right: 48, bottom: 32, left: 0 },
-  phone: { top: 76, right: 48, bottom: 40, left: 0 },
-};
-
-/** The part of a canvas `size` the chrome leaves free: where the drawing fits (with its inset). */
-export function freeViewport(size: Viewport, viewport: NetworkViewportKind): Viewport {
-  const c = CANVAS_CHROME[viewport];
-  return {
-    width: Math.max(0, size.width - c.left - c.right),
-    height: Math.max(0, size.height - c.top - c.bottom),
-  };
-}
-
-/** The free part's box in the canvas, inset by `NETWORK_FIT_INSET`: what a fit centres in. */
-export function fitArea(size: Viewport, viewport: NetworkViewportKind): Box {
-  const c = CANVAS_CHROME[viewport];
-  const free = freeViewport(size, viewport);
-  return {
-    x: c.left + NETWORK_FIT_INSET,
-    y: c.top + NETWORK_FIT_INSET,
-    width: Math.max(1, free.width - 2 * NETWORK_FIT_INSET),
-    height: Math.max(1, free.height - 2 * NETWORK_FIT_INSET),
   };
 }
 

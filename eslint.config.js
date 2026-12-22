@@ -23,6 +23,9 @@ const CHAIN_CHUNK_MESSAGE =
 const NETWORK_CHUNK_PACKAGES = ['elkjs'];
 const NETWORK_CHUNK_MESSAGE =
   'Only the lazy canvas chunk of the process network (src/components/network/canvas/) may import elkjs, through elk-api and the worker asset (M5 §5).';
+/** The process network's canvas boundary (M5 §4.1): no value of canvas/ outside it. */
+const NETWORK_CANVAS_MESSAGE =
+  'Outside src/components/network/canvas/ the process network canvas is known by its types (network-canvas-types.ts), the free canvas (free-canvas.ts) and the lazy import of canvas/network-canvas.tsx only (M5 §4.1).';
 
 /**
  * The web imports types from the contracts, never their zod schemas; the
@@ -147,7 +150,8 @@ export default defineConfig(
     // the lazy chain chunk only (M4 §5): values from them are allowed in
     // src/components/value-chain/canvas/** alone (override below). elkjs belongs
     // to the process network's lazy canvas chunk, which shares diagram-js with the
-    // chain (M5 §5): src/components/network/canvas/** (override below).
+    // chain (M5 §5): src/components/network/canvas/** (override below), and no
+    // module outside that folder imports a value from it (M5 §4.1).
     files: ['apps/web/src/**/*.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-restricted-imports': [
@@ -174,6 +178,12 @@ export default defineConfig(
               allowTypeImports: true,
             },
             { group: ['elkjs/*'], message: NETWORK_CHUNK_MESSAGE, allowTypeImports: true },
+            // a static import; the page's `lazy(() => import(…))` is not one
+            {
+              group: ['**/network/canvas/*'],
+              message: NETWORK_CANVAS_MESSAGE,
+              allowTypeImports: true,
+            },
           ],
         },
       ],

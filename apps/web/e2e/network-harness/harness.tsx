@@ -32,7 +32,8 @@ import elkWorkerUrl from 'elkjs/lib/elk-worker.min.js?url';
 import { createRoot } from 'react-dom/client';
 
 import NetworkCanvas from '@/components/network/canvas/network-canvas';
-import { chooseFocusLayout, fitArea, freeViewport } from '@/components/network/canvas/layout';
+import { chooseFocusLayout } from '@/components/network/canvas/layout';
+import { fitArea, freeViewport } from '@/components/network/free-canvas';
 import type {
   NetworkCanvasProps,
   NetworkLaidOut,

@@ -22,8 +22,8 @@ import {
 
 import { CanvasPanel } from '@/components/canvas-panel';
 import { ErrorText } from '@/components/error-text';
-// the canvas less the page's chrome, as the canvas decides `fits` (pure: no diagram-js, no elkjs)
-import { freeViewport } from '@/components/network/canvas/layout';
+// the canvas less the page's chrome, as the canvas decides `fits` (pure, outside the canvas chunk)
+import { freeViewport } from '@/components/network/free-canvas';
 import type {
   NetworkCanvasHandle,
   NetworkCanvasView,

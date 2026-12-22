@@ -7,6 +7,7 @@ import type { ProcessNetwork } from '@analyzr/client';
 import { fitScale, type NetworkGeometry, type Viewport } from '@analyzr/contracts/network-layout';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
+import { fitArea, freeViewport } from '../free-canvas';
 import type {
   NetworkCanvasHandle,
   NetworkCanvasProps,
@@ -32,7 +33,7 @@ import {
   wrapName,
   type Measure,
 } from './labels';
-import { chooseFocusLayout, fitArea, freeViewport } from './layout';
+import { chooseFocusLayout } from './layout';
 
 /**
  * The process network canvas (M5 §4.4), the lazy chunk the page loads with `React.lazy`: the
