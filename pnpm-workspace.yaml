@@ -15,6 +15,16 @@ allowBuilds:
   protobufjs: false
   ssh2: false
 
+# pnpm 11's minimumReleaseAge holds back versions younger than a day. The
+# modeler suite's release of 2026-12-22 (the value chain packages and the
+# suite packages they pull in) is excluded by exact version; the entries can
+# go from 2026-12-29.
+minimumReleaseAgeExclude:
+  - '@miragon/modeler-api@2.1.0'
+  - '@miragon/modeler-diagram-js@0.1.0'
+  - '@miragon/value-chain-renderer@0.13.0'
+  - '@miragon/value-chain-schema-model@0.9.0'
+
 # One vite for the whole workspace (vitest would otherwise pull its own).
 # One hono and @hono/node-server, the server's: until shadcn 4.23 its CLI
 # pulled older copies in through @modelcontextprotocol/sdk 1.x (security

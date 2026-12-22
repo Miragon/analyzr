@@ -259,7 +259,7 @@ node eval/value-chains/validate-value-chains.mjs --help
 
 Node 24, after `pnpm install` at the repository root: this directory is no
 workspace package, so the script resolves its dependencies from `eval/tools`,
-whose `package.json` pins `@miragon/value-chain-schema-model` (0.7.3) and `yaml`
+whose `package.json` pins `@miragon/value-chain-schema-model` (0.9.0) and `yaml`
 exactly. The script reads only. Exit code 1 means a finding in the data, 2 that
 the check could not run as configured. `pnpm test` runs it in both modes
 (`eval/tools/test/value-chains.test.mjs`) and round-trips both chains through the
@@ -271,8 +271,9 @@ package the way the server will store them
   (its ESM build), resolved as `eval/tools` resolves it, and prints the package
   version next to the pin. A failed import, an installed version other than the
   pin (a stale `node_modules`), or a version outside `VERIFIED_SCHEMA_MODEL`
-  (`0.7.3`; the built-in copy followed 0.1.0–0.3.0, whose files were identical,
-  until the bump to 0.7.3) exits 2.
+  (`0.7.3` and `0.9.0`, whose schema, migration and serialization are unchanged;
+  the built-in copy followed 0.1.0–0.3.0, whose files were identical, until the
+  bump to 0.7.3) exits 2.
   `pnpm test` keeps the `eval/tools` pin equal to the server's and the web's
   (`apps/server/test/unit/runtime-pins.test.ts`), so this gate covers the release
   the server stores with. The built-in re-implementation of the same schema, migration check, cross-field

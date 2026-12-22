@@ -19,6 +19,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import type { CanvasElementInfo, ChainCanvasHandle, ChainCanvasProps } from '../chain-canvas-types';
 import { applyOverlays } from './overlays';
 import { ANALYZR_MODULES } from './analyzr-modules';
+import type { AnalyzrChainModeling } from './chain-modeling';
 import type {
   CanvasService,
   CommandStackService,
@@ -51,6 +52,7 @@ interface Diagram {
   get(name: 'overlays'): OverlaysService;
   get(name: 'selection'): SelectionService;
   get(name: 'vcModeling'): VcModelingService;
+  get(name: 'analyzrChainModeling'): AnalyzrChainModeling;
   /** Modeler only. */
   get(name: 'modeling'): ModelingService;
   /** Modeler only. */
@@ -269,6 +271,7 @@ const ChainCanvas = forwardRef<ChainCanvasHandle, ChainCanvasProps>(
         return found && isVcShape(found) ? (found as VcElement) : null;
       };
       const modeling = () => services(get()).get('vcModeling');
+      const chainModeling = () => services(get()).get('analyzrChainModeling');
       const stack = () => get() as unknown as Partial<Modeler>;
       return {
         exportCanonical: () => serializeDocument(get().exportDocument()),
@@ -300,12 +303,7 @@ const ChainCanvas = forwardRef<ChainCanvasHandle, ChainCanvasProps>(
         setLink: (id, link) => {
           const e = shape(id);
           if (!e || e.vcType !== 'step') return;
-          // One command for both: the exporter falls back to businessObject.link (M4 §4).
-          const value = link ?? undefined;
-          modeling().updateProperties(e, {
-            link: value,
-            businessObject: e.businessObject ? { ...e.businessObject, link: value } : undefined,
-          });
+          chainModeling().setLink(e, link ?? undefined);
         },
         setName: (id, name) => {
           const e = shape(id);
@@ -318,7 +316,7 @@ const ChainCanvas = forwardRef<ChainCanvasHandle, ChainCanvasProps>(
         chainName: () => services(get()).get('canvas').getRootElement().businessObject?.name ?? '',
         setChainName: (name) => {
           const root = services(get()).get('canvas').getRootElement();
-          modeling().updateProperties(root, { businessObject: { ...root.businessObject, name } });
+          chainModeling().setChainName(root, name);
         },
         saveSVG: () => get().saveSVG().svg,
         zoom: (factor) => {

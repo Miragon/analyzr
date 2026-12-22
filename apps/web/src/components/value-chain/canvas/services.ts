@@ -70,7 +70,6 @@ export interface SelectionService {
 }
 
 export interface VcModelingService {
-  updateProperties(element: VcElement, properties: Record<string, unknown>): void;
   updateLabel(element: VcElement, label: string): void;
   setColor(element: VcElement, color: string | undefined): void;
 }

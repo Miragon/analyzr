@@ -60,7 +60,10 @@ const EXPECTED_FILE = 'expected-placements.yaml';
 // 100 levels and the reserved ids `vc-root`, `__implicitroot…` and Object.prototype's property
 // names; serializeDocument rounds bounds and waypoints only (0.6, 0.7.2, 0.7.3). The built-in
 // copy follows 0.7.3 and no longer 0.3.0 (it stripped unknown keys and rounded every number).
-const VERIFIED_SCHEMA_MODEL = new Set(['0.7.3']);
+// 0.9.0 (after 0.8.0, which only added newModelText): schema, migration and serialization
+// unchanged; documentIssues' findings gain a `code`, and documentFromText and the ./notation
+// entry are new, none of which the checks below read.
+const VERIFIED_SCHEMA_MODEL = new Set(['0.7.3', '0.9.0']);
 const VERIFIED_SCHEMA_VERSION = 1;
 
 // The pseudo-step for "deliberately outside this chain" (M4); never an element id.

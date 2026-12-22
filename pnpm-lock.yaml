@@ -136,8 +136,8 @@ importers:
         specifier: 1.6.4
         version: 1.6.4(hono@4.13.27)(zod@4.6.6)
       '@miragon/value-chain-schema-model':
-        specifier: 0.7.3
-        version: 0.7.3(zod@4.6.6)
+        specifier: 0.9.0
+        version: 0.9.0(zod@4.6.6)
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -193,12 +193,15 @@ importers:
       '@fontsource-variable/geist-mono':
         specifier: 5.3.1
         version: 5.3.1
+      '@miragon/modeler-diagram-js':
+        specifier: 0.1.0
+        version: 0.1.0(diagram-js@15.30.1)(didi@12.0.0)
       '@miragon/value-chain-renderer':
-        specifier: 0.11.1
-        version: 0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.6)
+        specifier: 0.13.0
+        version: 0.13.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.6)
       '@miragon/value-chain-schema-model':
-        specifier: 0.7.3
-        version: 0.7.3(zod@4.6.6)
+        specifier: 0.9.0
+        version: 0.9.0(zod@4.6.6)
       '@tanstack/react-query':
         specifier: 5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
@@ -285,8 +288,8 @@ importers:
         specifier: workspace:0.0.0
         version: link:../../packages/relations
       '@miragon/value-chain-schema-model':
-        specifier: 0.7.3
-        version: 0.7.3(zod@4.6.6)
+        specifier: 0.9.0
+        version: 0.9.0(zod@4.6.6)
       bpmn-moddle:
         specifier: 10.3.1
         version: 10.3.1
@@ -1270,19 +1273,25 @@ packages:
     resolution: {integrity: sha512-9I2Zn6+NJLfaGoz9jN3lpwDgAYvfGeNYdbAIjJOqzs4Tpc+VU3Jqq4IofSUBKajiDS8k9fZIg18/z13mpk1bsA==}
     engines: {node: '>=8'}
 
-  '@miragon/modeler-api@2.0.0':
-    resolution: {integrity: sha512-VfEKJvvWZVFCEHf1lNHp1cAXhkbG+b/CkzYjbozC68CFL05CjR4Wskn5bh30LsAZu0N+tQo99fP0BUivx242VA==}
+  '@miragon/modeler-api@2.1.0':
+    resolution: {integrity: sha512-x5wZUDhQX+AaUcivvkT6lsWKHgTMBA6+qt/5qc49RlzI5rnsGgAuH/kGxKohYRn9ttU4rVIO7J+JOsk9SuhxTw==}
 
-  '@miragon/value-chain-renderer@0.11.1':
-    resolution: {integrity: sha512-/oOlDhl1uQhuXTkuc1SGyu2oy7WGW1V6j7PMAn0hT5G888bDEZ5qFUQqvfvJQpQxKqIEFaw7D8yaoEGTrOqq9w==}
+  '@miragon/modeler-diagram-js@0.1.0':
+    resolution: {integrity: sha512-dt8E7pg+zxN5vtO1ENOVqvE0KiuQug0H3xAmLvrMlpoD2AhxlZAIhDVm2uz9D0YV0c5947R617OidDstgwcO0g==}
+    peerDependencies:
+      diagram-js: ^15.28.0
+      didi: ^11.0.0 || ^12.0.0
+
+  '@miragon/value-chain-renderer@0.13.0':
+    resolution: {integrity: sha512-OxsqBMy/8dDkgGkubCQO2j71sVba5U1VkeS3ElMrKHi+jhi0EL2Y2fDCedDBsDQC7EZJeRIme9wocXT7OdZTDA==}
     peerDependencies:
       diagram-js: ^15.28.0
       didi: ^11.0.0 || ^12.0.0
       tiny-svg: ^4.1.4
       zod: 4.6.6
 
-  '@miragon/value-chain-schema-model@0.7.3':
-    resolution: {integrity: sha512-GRtvOm/JgfYnzUVMuGo0GZ9qiIVqgYl4k4ZD/HC/j00mbezhVbRrGcNFrEdG1rQBLzLr9c4oXU5JhwXxvZOJYg==}
+  '@miragon/value-chain-schema-model@0.9.0':
+    resolution: {integrity: sha512-ZqN/8Eh7y/r7GQ5VVaodkdCZMvqPJGrgUPIjig2SEUCFpNj4teqf6tAWknt6B+hkpjHzWftVbqqH34JBQ1LvQg==}
     peerDependencies:
       zod: 4.6.6
 
@@ -3614,6 +3623,9 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
+  jsonc-parser@3.3.1:
+    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
+
   jsonfile@6.2.1:
     resolution: {integrity: sha512-zwOTdL3rFQ/lRdBnntKVOX6k5cKJwEc1HdilT71BWEu7J41gXIB2MRp+vxduPSwZJPWBxEzv4yH1wYLJGUHX4Q==}
 
@@ -4484,6 +4496,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   tweetnacl@0.14.5:
     resolution: {integrity: sha512-KXXFFdAbFXY4geFIwoyNK+f5Z1b7swfXABfL7HXCmoIWMKU3dmS26672A4EeQtDzLKy7SXmfBu51JolvEKwtGA==}
@@ -5511,20 +5524,29 @@ snapshots:
 
   '@lukeed/ms@2.0.2': {}
 
-  '@miragon/modeler-api@2.0.0': {}
+  '@miragon/modeler-api@2.1.0': {}
 
-  '@miragon/value-chain-renderer@0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.6)':
+  '@miragon/modeler-diagram-js@0.1.0(diagram-js@15.30.1)(didi@12.0.0)':
     dependencies:
-      '@miragon/modeler-api': 2.0.0
-      '@miragon/value-chain-schema-model': 0.7.3(zod@4.6.6)
+      '@miragon/modeler-api': 2.1.0
+      diagram-js: 15.30.1
+      didi: 12.0.0
+
+  '@miragon/value-chain-renderer@0.13.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.6)':
+    dependencies:
+      '@miragon/modeler-api': 2.1.0
+      '@miragon/modeler-diagram-js': 0.1.0(diagram-js@15.30.1)(didi@12.0.0)
+      '@miragon/value-chain-schema-model': 0.9.0(zod@4.6.6)
       diagram-js: 15.30.1
       diagram-js-direct-editing: 3.6.0(diagram-js@15.30.1)
       didi: 12.0.0
       tiny-svg: 4.1.4
       zod: 4.6.6
 
-  '@miragon/value-chain-schema-model@0.7.3(zod@4.6.6)':
+  '@miragon/value-chain-schema-model@0.9.0(zod@4.6.6)':
     dependencies:
+      '@miragon/modeler-api': 2.1.0
+      jsonc-parser: 3.3.1
       zod: 4.6.6
 
   '@modelcontextprotocol/client@2.5.0':
@@ -7761,6 +7783,8 @@ snapshots:
   json-stable-stringify-without-jsonify@1.0.1: {}
 
   json5@2.2.3: {}
+
+  jsonc-parser@3.3.1: {}
 
   jsonfile@6.2.1:
     dependencies:
