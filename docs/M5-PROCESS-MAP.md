@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); Q7, Q8 and Q9 are asked at S5, S6 and S4, Q10 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 in progress on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"); Q9 decided (decision 46 (2)), Q7 and Q8 are asked at S5 and S6, Q10 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -877,8 +877,8 @@ S2; a new root script `eval:network` (`pnpm --filter @analyzr/eval-tools network
   prototype's 15,603 px of edge length.
 - Synthetic large landscapes, to set the overview cap and pin the layout time. The cap bounds
   processes and edges, and S2 derives it from G1 and G5; on §11 "Scaling" G5 fails near 100
-  processes, so it lands well below that: 48 processes and 56 edges (below). Above it, the focus
-  view and the list need no ELK.
+  processes, so it lands well below that: 48 processes and 60 edges since decision 46 (2) (S2 set
+  56; below). Above it, the focus view and the list need no ELK.
 
 No layout by value chain step is tried: the map has no groups and no order by step (Q5, decision
 42 (5)), so eval:network reads no placements.
@@ -913,7 +913,7 @@ landscapes before the first holdout run (§11 "Node placement" and "Overview cap
 
 | What | Value |
 |---|---|
-| Overview cap (`NETWORK_OVERVIEW_CAP`) | 48 processes and 56 edges, counted on the overview's ELK input: the processes with a live edge and the live edges. Above either bound no overview is drawn; G1 to G5 hold and the layout does not run. The event-253 fixture sits exactly at the edge bound (32 processes, 56 edges); Q9 asks about the headroom |
+| Overview cap (`NETWORK_OVERVIEW_CAP`) | 48 processes and 60 edges, counted on the overview's ELK input: the processes with a live edge and the live edges. Above either bound no overview is drawn; G1 to G5 hold and the layout does not run. S2 set 56 edges, where the event-253 fixture sat exactly (32 processes, 56 edges); the owner raised it to 60 (Q9, decision 46 (2)), and within the cap the map draws an overview only where it fits at 0.3 (`overviewFits`, §4.9) |
 | G1's idle time | 70 ms: the event-253 fixture (32 processes, 56 edges, the largest gated landscape below the cap), the fastest of three tries after a warm-up (107, 76 and 70 ms) on an idle 12-core VM; the fastest of ten is 48 ms |
 | G1's budget | 1,000 ms of CPU time, about 14 times the idle time; a gated layout past 60 s of wall time fails G1 (its thread is terminated) |
 | G5's and G6's canvases (`NETWORK_VIEWPORTS`) | 1018 × 668 (G6's above: the prototype's canvas at 1440 × 900 beside its 360 px panel; the product's 440 px panel leaves 1000 px, where every fit measured here is about 2 % lower and no gate's outcome changes) and 390 × 700, less 16 px on each side as the prototype's fit |
@@ -921,7 +921,7 @@ landscapes before the first holdout run (§11 "Node placement" and "Overview cap
 | §4.9's layout budget (`NETWORK_LAYOUT_BUDGET_MS`) | 10 s of wall time in the browser; the spike measured at most 0.14 s warm and 0.22 s with a fresh worker at the cap |
 | Node placement (`NETWORK_NODE_PLACEMENT`) | `BRANDES_KOEPF` |
 | The stress variant's time limit | 20 s of wall time, past it `too large` |
-| Synthetic landscapes, gated | §11's generator, seeds 1 to 8 at 24, 36 and 48 processes with 56 edges each (the cap's edge bound; the seeds lay out 23 to 24, 33 to 36 and 43 to 47 processes, since the generator leaves some without an edge): G1 to G4, G6 and determinism on every seed, G5 on the median fit |
+| Synthetic landscapes, gated | §11's generator, seeds 1 to 16 at 24, 36 and 48 processes with 60 edges each (the cap's edge bound; the seeds lay out 23 to 24, 31 to 36 and 42 to 47 processes, since the generator leaves some without an edge): G1 to G4, G6 and determinism on every seed, G5 on the median fit. S2 gated seeds 1 to 8 at 56 edges; S4 took the grid's 16 seeds with the cap of 60 (§9 "S4 as delivered" D1) |
 
 Reported per landscape, the holdout through its view:
 
@@ -1788,9 +1788,10 @@ is provisional (below).
     the answer, not the entry: with its graph the worst-case entry counts 13,816,345 bytes even
     without its snapshot (39,724,664 with it), so the memo keeps none, and such a project is
     projected per request (§2.8). With 1,000-character keys (bpmn-facts' `MAX_KEY_LENGTH`) the
-    overview is 11,944,761 characters (11.39 MiB), likewise per request. The map draws at most 56
-    edges (`NETWORK_OVERVIEW_CAP`); past the bound `?focus=`, impact and paths still walk every
-    edge. The stress landscape's 896 edges are 90 % of it. Q10 asks about the bounds.
+    overview is 11,944,761 characters (11.39 MiB), likewise per request. The map draws at most 60
+    edges (`NETWORK_OVERVIEW_CAP`, 56 until decision 46 (2)); past the bound `?focus=`, impact
+    and paths still walk every edge. The stress landscape's 896 edges are 90 % of it. Q10 asks
+    about the bounds.
   - D2. An entry keeps the snapshot beside the answer and the graph. `?focus=` needs the
     labels of its edges' members and its neighbours, which neither the overview (past its
     member bound) nor the label-free graph holds. The snapshot counts towards the entry's
@@ -1914,6 +1915,38 @@ is provisional (below).
 - **Gates:** §6.7's gates with `eval:network`, the client and plugin generators (no diff after
   the commits) and `oasdiff` by hand are run before the push; HANDOFF records the result when
   the owner merges.
+
+**S4 as delivered** (in progress, branch `dominikhorn93/m5-s4-map`, stacked on S3 at `c4f1c24`;
+decision 46: (1) „S4 auf Branch beginnen“, no pull request until S3 to S5 are done and 0.1.13 is
+on `main`; (2) Q9 „Kappe auf 60 Kanten, Lesbarkeit entscheidet“). Built in three stages: (1) Q9,
+the page with its data, panel, search, filters, list, states and entry points over a canvas
+contract and a placeholder canvas; (2) the diagram-js canvas with the ELK worker, the bundle
+guard and CSS; (3) Playwright and the gates.
+
+- **Q9** (decision 46 (2)): `NETWORK_OVERVIEW_CAP.edges` is 60 (`network-layout.ts`); every place
+  that named 56 as the cap says 60 (§6.1, §11, S3's D1, DEVELOPMENT.md, eval/README.md).
+  - The grid measured again (`node src/network.ts --grid nordwind-handel` in `eval/tools`, seeds
+    1 to 16): every median and seed count of §11's table came out identical, at 60 edges 0.353,
+    0.351, 0.302, 0.325, 0.307, 0.314, 0.363, 0.401 and 0.395 for 12 to 80 processes (lowest
+    seed 0.229 at 36 processes); each seed's fastest layout at most 90 ms of CPU at 60 edges,
+    317 ms at 100 / 175 (median fit 0.177).
+  - `eval:network` on `nordwind-handel` passes: the rule tier (29 of 32 processes, 44 edges) fit
+    0.443 desktop, 0.161 phone, G1 87 ms (tries 139 and 87 ms); the event-253 fixture (32, 56)
+    fit 0.436 and 0.158, 26,820 px of edges, G1 108 ms (108, 122); the stress variant `too
+    large` past 20 s; G2 to G4 with 0 overlaps, ends off their boxes or edges through a foreign
+    box, G6 32/32 on both canvases, determinism. The gated synthetic sizes at 60 edges (16 seeds,
+    D1): 24 / 60 median fit 0.302 (min 0.243; 8 of 16 seeds at 0.3 or more), slowest seed 191
+    ms; 36 / 60 0.307 (0.229; 11), 99 ms; 48 / 60 0.363 (0.280; 13), 77 ms.
+  - `pnpm --filter @analyzr/integrate generate` leaves `plugins/` as it is: the CLI does not
+    import `network-layout` (§8 item 2), so the provisional 0.1.14 row keeps its hash.
+- **Deviations and choices** (D1, …):
+  - D1. The gated synthetic sizes lay out seeds 1 to 16, the grid's, not 1 to 8. At the cap's 60
+    edges, seeds 1 to 8 of 24 / 60 have a median fit of 0.294 (2 of 8 at 0.3 or more), which
+    fails G5, while all 16 give 0.302, the figure Q9 put to the owner („every median fit of
+    §11's grid stays at 0.3 or more (lowest 0.302)“). The gate thus checks the statement the
+    owner decided on; G1 to G4, G6 and determinism hold on all 48 seeds, and the run takes about
+    10 s longer. No threshold of §6.1 moved, and the change is verified on the synthetic
+    landscapes alone, before any run that included the holdout.
 
 ## 10. Out of scope
 
@@ -2063,7 +2096,8 @@ seeds at 0.3 or more:
 
 - The fit follows the edges far more than the processes. At 56 edges every process count from 12
   to 80 keeps a median of 0.327 or more; at 60 edges 24 processes are at 0.302, and at 64 edges
-  36 and 40 processes fall below 0.3. Hence 56 edges.
+  36 and 40 processes fall below 0.3. Hence S2's 56 edges; the owner raised the bound to 60
+  (Q9, decision 46 (2)), where every median stays at 0.3 or more.
 - The processes do not limit G5 at that size. 48 processes, half again the largest corpus
   landscape, keep the overview's boxes few; 48 / 56 has a median of 0.387.
 - G1 stays far below its budget: each seed's fastest layout took at most 94 ms in the grid, 277
@@ -2076,9 +2110,15 @@ seeds at 0.3 or more:
   more compactly (the fixture 0.436 at 32 / 56). The map therefore also checks the drawing:
   below 0.3 it shows the focus prompt, as above the cap (§4.9, `overviewFits`, §9 "S2 as
   delivered" D14).
-- The fixture sits exactly at the edge bound: one more live edge on its landscape, and the map
-  opens with the focus prompt. The bound is a threshold fixed before the first holdout run, so
-  S2 leaves it; Q9 asks whether S4 raises it, which the fallback by fit makes safe.
+- The fixture sat exactly at S2's edge bound: one more live edge on its landscape, and the map
+  would have opened with the focus prompt. The bound is a threshold fixed before the first
+  holdout run, so S2 left it; Q9 asked whether S4 raises it, which the fallback by fit makes
+  safe, and the owner chose 60 (decision 46 (2)).
+- Measured again at 60 edges (S4, 2026-12-21, the same grid and seeds): every cell of the table
+  above came out identical (the layout is deterministic), and each seed's fastest layout took at
+  most 90 ms of CPU at 60 edges, 317 ms at 100 / 175. Seeds 1 to 8 of 24 / 60 alone have a
+  median of 0.294 (2 of 8 at 0.3 or more), so the gate's synthetic sizes take all 16 seeds (§9
+  "S4 as delivered" D1).
 
 **Impact, type-blind.** Along the arrows „Order handling“ reaches 12 processes; „Kreditprüfung“
 reaches 20 of the other 31 against the arrows and 12 along them. „Dealer onboarding“ shows up two
@@ -2318,7 +2358,7 @@ as the quoted option label; the recommended option comes first.
    Reason: the event-253 fixture has 32 processes and 56 live edges, exactly the edge bound. The
    bound is a threshold of §6.1, fixed before the first holdout run, so S2 does not move it on
    its own; with the rule by fit a higher bound shows more overviews and never an unreadable
-   one. Until decided: (b).
+   one. Decided 2026-12-21 (decision 46): „Kappe auf 60 Kanten, Lesbarkeit entscheidet“.
 
 10. **Q10 – How large may a project be for the network?** (with S3 to S5's pull request; S3's
     reviews, §9 "S3 as delivered" D1 and D16)

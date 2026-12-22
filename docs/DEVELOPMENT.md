@@ -5356,10 +5356,11 @@ delivered").
   give an edge's points relative to `edge.container` even for an edge declared at the root).
   `networkGeometry` maps the ids back to refs and keys; `fitScale` fits a drawing into a canvas
   less 16 px a side.
-- `NETWORK_OVERVIEW_CAP` is 48 processes and 56 edges: above either, the map draws no overview
-  (`aboveOverviewCap`). Within it, `overviewFits(geometry, canvas)` says whether the laid-out
-  overview fits its canvas at 0.3 or more; the map shows it only then, else the focus prompt
-  (M5 §4.9). `NETWORK_LAYOUT_BUDGET_MS` is the browser's 10 s (M5 §4.9).
+- `NETWORK_OVERVIEW_CAP` is 48 processes and 60 edges (56 until owner decision 46 (2), M5 §13
+  Q9): above either, the map draws no overview (`aboveOverviewCap`). Within it,
+  `overviewFits(geometry, canvas)` says whether the laid-out overview fits its canvas at 0.3 or
+  more; the map shows it only then, else the focus prompt (M5 §4.9). `NETWORK_LAYOUT_BUDGET_MS`
+  is the browser's 10 s (M5 §4.9).
 - `NETWORK_GEOMETRY_VERSION` (1) covers the ELK options, the node size, the input's order and the
   step to absolute geometry: the web caches a layout by `graphKey`, the elkjs version and this
   version (M5 §2.8). Change any of them only with a bump; `network-layout.test.ts` pins the
@@ -5386,7 +5387,9 @@ delivered").
 - Measured (CPU time, idle 12-core VM, elkjs 0.12.2 in a worker thread): `nordwind-handel`'s
   rule tier (29 processes laid out, 44 edges) in 34 to 52 ms, fit 0.443; the event-253 fixture
   (32, 56) in 48 to 66 ms, fit 0.436, 26,820 px of edges; random landscapes of up to 64 edges at
-  most 94 ms. G1's budget is 1,000 ms against an idle time of 70 ms.
+  most 94 ms. G1's budget is 1,000 ms against an idle time of 70 ms. With the cap at 60 edges
+  (M5 S4) the gated synthetic sizes lay out 16 seeds each (24, 36 and 48 processes: median fits
+  0.302, 0.307 and 0.363, the slowest seed 77 to 191 ms of CPU).
 - **The worker spike** (`eval/tools/spike/network-worker/`; `pnpm --filter @analyzr/eval-tools
   spike:network-worker`): `run.mjs` serves `index.html`, `page.js`, elkjs's `elk-api.js` and
   `elk-worker.min.js` on 127.0.0.1 through the server's own `securityHeaders()` (Hono from
