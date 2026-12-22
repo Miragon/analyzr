@@ -1947,6 +1947,71 @@ guard and CSS; (3) Playwright and the gates.
     owner decided on; G1 to G4, G6 and determinism hold on all 48 seeds, and the run takes about
     10 s longer. No threshold of §6.1 moved, and the change is verified on the synthetic
     landscapes alone, before any run that included the holdout.
+- **Stage 1: the page over a placeholder canvas** (2026-12-22).
+  - Route and chunks (§4.1): `routes/network.tsx` holds only `validateSearch`
+    (`lib/network-search.ts`, entry-safe: `view`, `process`, `edge`, `q`, `types`, `status`,
+    `unconnected`, `focus`, `shown`); `routes/network-page.tsx` loads with
+    `lazyRouteComponent` and the canvas with `React.lazy`. The canvas contract is
+    `components/network/network-canvas-types.ts` (types only: view, filters, selection, hits,
+    `unconnected`, viewport, label; `onSelect`, `onLaidOut`, `onLayoutFailed`; the handle's
+    `fit`, `fitSelection`, `zoomIn`, `zoomOut`, `terminateWorker`).
+    `components/network/canvas/network-canvas.tsx` is a marked placeholder that keeps the
+    contract (nodes as buttons, every view laid out and fitting); stage 2 replaces it.
+  - Data (`lib/network.ts`): `getProcessNetwork` through the generated client, keyed by project
+    and focus, with `If-None-Match` from the cached answer and that answer kept on a 304; a
+    `NetworkReadTooLarge` answer is a state of its own (§4.9).
+  - Header, panel, search, filters and list (§4.3, §4.5, §4.6) in `components/network/`:
+    `network-header.tsx` („Status“, „Art“ with the present types only, „Netz | Liste“, „Mehr“
+    with „Link kopieren“ and „Prozesse ohne Verbindung zeigen“), `network-panel.tsx` (the
+    search, the overview, a process, an edge with the agent's question and „Allgemeiner Name“,
+    the legend), `network-list.tsx` (40 rows a page with `?shown=`, then „Prozesse ohne
+    Verbindung“).
+  - Every state of §4.9: loading, empty, above the cap, past `MAX_NETWORK_PROCESSES` (the focus
+    view after a search, „Die Suche sieht die ersten 2.000 Prozesse.“), past a read bound, an
+    overview that fits only below 0.3 („too wide“), a failed layout and the 10 s budget (danger
+    toast and „Liste“); `terminateWorker()` past the budget and on unmount, through the last
+    handle the canvas gave. A process or edge from the link that is gone is dropped with a note.
+  - Entry points (§4.2): „Modell oder Prozess suchen …“ with process hits and the button
+    „Prozessnetz“ on „Übersicht“; „Im Prozessnetz zeigen“ in the model view's „Mehr“ and on the
+    review screen; `from=network&process=<ref>` on every link out of the map, kept by the model
+    view and the review screen, whose crumb and way back then read „Prozessnetz“
+    (`CanvasArea` in `canvas-header.tsx`).
+  - Tests: `test/network-page.test.tsx` (27, the canvas mocked through
+    `networkCanvasModule` in `test/support/render.tsx`, fixtures `networkNode`, `networkEdge`,
+    `networkMember`, `processNetwork`), and new cases in `overview.test.tsx`,
+    `model-view.test.tsx` and `review-screen.test.tsx`; the web suite 756 tests in 52 files.
+  - The bundle guard: the entry 234.6 KB gzip (233.1 KB on S3's head, +1.5 KB), its comment
+    corrected; `network-layout.ts` joins its list of contracts modules, in lazy chunks only.
+    ESLint lets only `components/network/canvas/` import elkjs and, with the chain's canvas,
+    diagram-js.
+  - Left for stage 2: the diagram-js canvas with its renderer and overlays, the ELK worker
+    through elk-api and `elk-worker.min.js?url`, the layout cache, `.analyzr-net` CSS, the
+    guard's `NETWORK_BUDGET` and worker bound, `theme.test.ts` and `bpmn-io-look.test.ts`. For
+    stage 3: Playwright (§6.5) and the gates (§6.7).
+  - D2. The page imports `network-layout`'s pure rules (`compareNames`, `overviewGraph`,
+    `aboveOverviewCap`, `NETWORK_LAYOUT_BUDGET_MS`), not only the canvas module (§4.1): the cap
+    is checked before the canvas chunk and ELK load, and the panel's order is S2's
+    (`compareNames`, S2's hand-over). The module has no runtime import and stays out of the
+    entry.
+  - D3. „Netz | Liste“ writes `?view=list|net`; without it a phone opens in „Liste“ (§4.7) and
+    a wide screen in „Netz“, and a process chosen on a phone writes `?focus=1`.
+  - D4. „Ganzes Netz“ is offered while the overview can be drawn: within the cap, without
+    `tooLarge` and not reported too wide on this viewport, so on a phone it shows the card of
+    §4.9 when the overview fits only below 0.3 there.
+  - D5. The work link counts the proposals on the map's edges (`counts.proposed`), the figure
+    the map shows, not the project's review count.
+  - D6. „Ausgehend (n)“ and „Eingehend (n)“ count the edges listed under them (neighbours by
+    type), not `degree`, which counts relations and flows.
+  - D7. The review screen opened from the map goes back to the map after a decision instead of
+    walking its queue, and „Zurück“ reads „Prozessnetz“.
+  - D8. „Im Prozessnetz zeigen“ goes to the selected element's process, else the model's only
+    process, else `?q=<model key>` when the model has several; none when it has none.
+  - D9. The contract gained `unconnected` (the strip of §4.4) and `NetworkLaidOut.fits`, so the
+    page decides „too wide“ on the canvas's real size.
+  - D10. An edge's rows keep the answer's natural key order (§2.2). Past `MAX_NETWORK_MEMBERS`
+    an overview edge lists no member; the panel then loads `?focus=` of its source.
+  - D11. The edge view's links carry `process=<the edge's source>`, so the way back opens that
+    process. The map itself has no `from` yet (the step view's, S6).
 
 ## 10. Out of scope
 
