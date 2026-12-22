@@ -179,7 +179,9 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * stage (240,410 B against 238,725 B on S3's head and 240,278 B after the first stage): the
  * canvas, diagram-js' viewer, elk-api and the ELK worker load with the map's lazy chunks only;
  * the 132 B are rolldown's runtime, which gains its CommonJS interop helpers for elk-api (a
- * CommonJS module) and keeps them in the entry.
+ * CommonJS module) and keeps them in the entry. 235.0 KB after its review round (+1.9 KB over
+ * S3's head): the map's state on the links out of it and its check on the review screen and in
+ * the model view (`lib/network-search.ts`), the panel's shared Escape, MAX_NETWORK_PROCESSES.
  */
 const ENTRY_CEILING = 240 * 1024;
 
