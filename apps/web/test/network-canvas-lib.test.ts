@@ -32,8 +32,10 @@ import {
   type Measure,
 } from '@/components/network/canvas/labels';
 import {
+  FIT_MAX_SCALE,
   chooseFocusLayout,
   createLayouter,
+  fitViewbox,
   layoutCacheKey,
   stripLayout,
   type ElkWorker,
@@ -500,6 +502,34 @@ describe('the overview drawing', () => {
       width: free.width - 32,
       height: free.height - 32,
     });
+  });
+
+  it('fits the whole overview never below 0.3: with the strip, from the top', () => {
+    const size = { width: 972, height: 900 };
+    const area = fitArea(size, 'desktop');
+    // event 253 at 1440 × 900: width-bound, centred
+    const elk = { x: 0, y: 0, width: 2264, height: 911 };
+    const fitted = fitViewbox(elk, area, size, ONE_LINE_MIN_ZOOM);
+    expect(fitted.scale).toBeCloseTo(area.width / 2264, 6);
+    expect(fitted.scale).toBeGreaterThan(0.3);
+    expect(-fitted.y * fitted.scale).toBeCloseTo(
+      area.y + (area.height - 911 * fitted.scale) / 2,
+      6,
+    );
+    // a small drawing never past scale 1, centred both ways
+    const small = fitViewbox({ x: 0, y: 0, width: 300, height: 100 }, area, size, 0.3);
+    expect(small.scale).toBe(FIT_MAX_SCALE);
+    expect(-small.x).toBeCloseTo(area.x + (area.width - 300) / 2, 6);
+    // the strip makes it 3,000 px tall: 0.3, not the 0.23 the whole would need, its top at the
+    // area's top and the strip running on below the canvas
+    const strip = { x: 0, y: 0, width: 2264, height: 3000 };
+    expect(fitViewbox(strip, area, size).scale).toBeCloseTo(area.height / 3000, 6);
+    const floored = fitViewbox(strip, area, size, ONE_LINE_MIN_ZOOM);
+    expect(floored.scale).toBe(0.3);
+    expect(-floored.y * 0.3).toBeCloseTo(area.y, 6);
+    expect(-floored.x * 0.3).toBeCloseTo(area.x + (area.width - 2264 * 0.3) / 2, 6);
+    expect(floored.width).toBeCloseTo(size.width / 0.3, 6);
+    expect(floored.height).toBeCloseTo(size.height / 0.3, 6);
   });
 });
 

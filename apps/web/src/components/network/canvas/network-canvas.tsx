@@ -29,6 +29,7 @@ import {
   LABEL_PX,
   LINE_FONT_CSS,
   NAME_FONT_CSS,
+  ONE_LINE_MIN_ZOOM,
   textMeasure,
   wrapName,
   type Measure,
@@ -50,7 +51,9 @@ import { chooseFocusLayout } from './layout';
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
  * Filters, the selection and the search only restyle (`drawingState`), never lay out again;
- * the zoom changes only how the boxes show their names (`diagram.ts`, decision 47).
+ * the zoom changes only how the boxes show their names (`diagram.ts`, decision 47). A fit of the
+ * whole overview („Einpassen“, and when it is first drawn) never goes below 0.3 (`fitViewbox`):
+ * only the strip can need less, and it then runs on below.
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -65,6 +68,9 @@ function identityOf(props: NetworkCanvasProps): string {
 function sizeOf(el: HTMLElement): Viewport {
   return { width: el.clientWidth, height: el.clientHeight };
 }
+
+/** The least zoom a fit of the whole drawing takes: the overview's, so that it opens with names. */
+const fitMin = (drawing: Drawing) => (drawing.kind === 'overview' ? ONE_LINE_MIN_ZOOM : 0);
 
 /** Waits (briefly) for the name's font, so the names wrap and cut as they will render. */
 async function fontsReady(): Promise<void> {
@@ -181,6 +187,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
           d.fit(
             { x: 0, y: 0, width: drawing.width, height: drawing.height },
             fitArea(sizeOf(el), viewport),
+            fitMin(drawing),
           );
           reported.current = identity;
           latest.current.onLaidOut({
@@ -266,7 +273,11 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         const current = drawnRef.current;
         if (!el || !d || !current) return;
         const whole = { x: 0, y: 0, width: current.drawing.width, height: current.drawing.height };
-        d.fit(box ?? whole, fitArea(sizeOf(el), current.viewport));
+        d.fit(
+          box ?? whole,
+          fitArea(sizeOf(el), current.viewport),
+          box ? 0 : fitMin(current.drawing),
+        );
       };
       return {
         fit: () => fitTo(null),

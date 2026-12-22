@@ -15,6 +15,7 @@ import type ZoomScroll from 'diagram-js/lib/navigation/zoomscroll/ZoomScroll';
 
 import type { Drawing, DrawingState } from './drawing';
 import type { Measure } from './labels';
+import { fitViewbox } from './layout';
 import { applyOverlays } from './overlays';
 import {
   NetworkRendererModule,
@@ -35,9 +36,6 @@ import {
  * from 0.3, below it only the overlay labels of the hits, the selection and its neighbours.
  */
 
-/** „Einpassen“ and „Auswahl einpassen“ never zoom in past 1. */
-export const FIT_MAX_SCALE = 1;
-
 /** What a click picks: the element's id in the drawing (`node-<i>`, `edge-<i>`), or nothing. */
 export type Picked = { kind: 'node' | 'edge'; id: string } | null;
 
@@ -49,8 +47,11 @@ export interface NetworkDiagram {
   draw(drawing: Drawing, lineMeasure: Measure): void;
   /** Hidden, dimmed, hit and selected elements, the line statuses and the overlays. */
   apply(state: DrawingState): void;
-  /** Fits `box` (in drawing coordinates) into `area` (in canvas px), never past scale 1. */
-  fit(box: Box, area: Box): void;
+  /**
+   * Fits `box` (in drawing coordinates) into `area` (in canvas px), never past scale 1 and
+   * never below `min` (`fitViewbox`).
+   */
+  fit(box: Box, area: Box, min?: number): void;
   /** One of ZoomScroll's steps, around the canvas's centre. */
   zoom(direction: 1 | -1): void;
   /** The current zoom. */
@@ -184,20 +185,10 @@ export function createNetworkDiagram(
       else selection.select(null);
       clearOverlays = applyOverlays(overlays, drawn, state, (id) => registry.get(id) as Element);
     },
-    fit(box, area) {
+    fit(box, area, min = 0) {
       if (box.width <= 0 && box.height <= 0) return;
-      const { width, height } = canvas.getSize();
-      const scale = Math.min(
-        FIT_MAX_SCALE,
-        area.width / Math.max(box.width, 1),
-        area.height / Math.max(box.height, 1),
-      );
-      canvas.viewbox({
-        x: box.x - (area.x + (area.width - box.width * scale) / 2) / scale,
-        y: box.y - (area.y + (area.height - box.height * scale) / 2) / scale,
-        width: width / scale,
-        height: height / scale,
-      });
+      const { x, y, width, height } = fitViewbox(box, area, canvas.getSize(), min);
+      canvas.viewbox({ x, y, width, height });
     },
     zoom(direction) {
       const { width, height } = canvas.getSize();

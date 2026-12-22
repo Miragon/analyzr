@@ -20,8 +20,8 @@ import type { NetworkViewportKind } from '../network-canvas-types';
 /**
  * The map's layout rules in the browser (M5 §4.4, §4.9, §2.8), without diagram-js and without
  * ELK itself (`elk.ts` passes elk-api in): the overview's layouter with its cache and
- * `terminateWorker()`, the focus view's choice of columns or the stacked column by the canvas
- * and the strip „Ohne Verbindung im Netz“ (the free canvas is `../free-canvas.ts`).
+ * `terminateWorker()`, the fit, the focus view's choice of columns or the stacked column by the
+ * canvas and the strip „Ohne Verbindung im Netz“ (the free canvas is `../free-canvas.ts`).
  * Every geometry comes from `@analyzr/contracts/network-layout` (S2).
  */
 
@@ -141,6 +141,40 @@ export function createLayouter(
     running() {
       return worker !== null;
     },
+  };
+}
+
+// ---------------------------------------------------------------- the fit
+
+/** „Einpassen“ and „Auswahl einpassen“ never zoom in past 1. */
+export const FIT_MAX_SCALE = 1;
+
+/**
+ * The viewbox that fits `box` (drawing px) into `area` (canvas px) of a canvas `size`: centred,
+ * never past {@link FIT_MAX_SCALE} and never below `min`. A box that fits only below `min`
+ * keeps its top (or left) at the area's top (or left): the overview's ELK drawing always fits
+ * at 0.3, so only the strip „Ohne Verbindung im Netz“ can push its fit lower, and the strip then
+ * runs on below the canvas instead of the names going (decision 47: below 0.3 only by zooming
+ * out by hand).
+ */
+export function fitViewbox(box: Box, area: Box, size: Viewport, min = 0): Box & { scale: number } {
+  const fitted = Math.min(
+    FIT_MAX_SCALE,
+    area.width / Math.max(box.width, 1),
+    area.height / Math.max(box.height, 1),
+  );
+  const scale = Math.max(fitted, min);
+  /** The box's start in the drawing so that it starts at the area's, or is centred in it. */
+  const start = (at: number, length: number, areaAt: number, areaLength: number) =>
+    scale > fitted && length * scale > areaLength
+      ? at - areaAt / scale
+      : at - (areaAt + (areaLength - length * scale) / 2) / scale;
+  return {
+    x: start(box.x, box.width, area.x, area.width),
+    y: start(box.y, box.height, area.y, area.height),
+    width: size.width / scale,
+    height: size.height / scale,
+    scale,
   };
 }
 

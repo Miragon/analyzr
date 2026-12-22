@@ -20,6 +20,8 @@ import { networkEdge, networkMember, networkNode, processNetwork } from './suppo
 interface FakeDiagram {
   draws: { kind: string; nodes: number }[];
   fits: number;
+  /** Each fit's least scale (`min`). */
+  floors: number[];
   applies: number;
   zooms: number[];
   destroyed: boolean;
@@ -42,6 +44,7 @@ vi.mock('../src/components/network/canvas/diagram', () => ({
     const d: FakeDiagram = {
       draws: [],
       fits: 0,
+      floors: [],
       applies: 0,
       zooms: [],
       destroyed: false,
@@ -52,7 +55,10 @@ vi.mock('../src/components/network/canvas/diagram', () => ({
       draw: (drawing: { kind: string; nodes: unknown[] }) =>
         d.draws.push({ kind: drawing.kind, nodes: drawing.nodes.length }),
       apply: () => void (d.applies += 1),
-      fit: () => void (d.fits += 1),
+      fit: (_box: unknown, _area: unknown, min = 0) => {
+        d.fits += 1;
+        d.floors.push(min);
+      },
       zoom: (dir: number) => void d.zooms.push(dir),
       scale: () => 1,
       resized: () => undefined,
@@ -171,6 +177,29 @@ describe('NetworkCanvas', () => {
     expect(d.fits).toBe(1);
     expect(p.onLaidOut).toHaveBeenCalledTimes(1);
     expect(fake.layouts).toBe(1);
+  });
+
+  it('fits the whole overview never below 0.3, a focus view and a selection without that floor', async () => {
+    const p = props({ unconnected: true });
+    const ref = createRef<NetworkCanvasHandle>();
+    const { rerender } = render(<NetworkCanvas ref={ref} {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+    const d = fake.diagrams[0]!;
+    // decision 47: the overview opens with names; only the strip can need less than 0.3
+    expect(d.floors).toEqual([0.3]);
+    act(() => ref.current!.fit());
+    // „Auswahl einpassen“ without a selection fits the whole as well, with one its box
+    act(() => ref.current!.fitSelection());
+    rerender(<NetworkCanvas ref={ref} {...p} selection={{ kind: 'process', ref: 'b#P' }} />);
+    await waitFor(() => expect(d.applies).toBeGreaterThan(1));
+    act(() => ref.current!.fitSelection());
+    expect(d.floors).toEqual([0.3, 0.3, 0.3, 0]);
+    rerender(
+      <NetworkCanvas ref={ref} {...p} view={{ kind: 'focus', network: fresh(), process: 'b#P' }} />,
+    );
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(2));
+    act(() => ref.current!.fit());
+    expect(d.floors).toEqual([0.3, 0.3, 0.3, 0, 0, 0]);
   });
 
   it('reports an overview that does not fit, and draws nothing', async () => {
