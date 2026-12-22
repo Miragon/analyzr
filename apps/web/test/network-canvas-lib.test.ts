@@ -4,6 +4,7 @@ import {
   NETWORK_NODE_HEIGHT,
   NETWORK_NODE_WIDTH,
   NETWORK_VIEWPORTS,
+  type Box,
   type NetworkGeometry,
 } from '@analyzr/contracts/network-layout';
 import ELK from 'elkjs';
@@ -23,11 +24,15 @@ import {
   ELLIPSIS,
   LABEL_PX,
   ONE_LINE_MIN_ZOOM,
+  OVERLAY_BORDER,
+  OVERLAY_LINE_HEIGHT,
+  OVERLAY_PADDING_X,
   TWO_LINES_MIN_ZOOM,
   ZOOM_ROUNDING,
   lineFontSize,
   nameMode,
   oneLineName,
+  overlaySize,
   wrapName,
   type Measure,
 } from '@/components/network/canvas/labels';
@@ -40,7 +45,18 @@ import {
   stripLayout,
   type ElkWorker,
 } from '@/components/network/canvas/layout';
-import { applyOverlays, countText, openEndsText } from '@/components/network/canvas/overlays';
+import {
+  BADGE_PLACES,
+  OVERLAY_GAP,
+  applyOverlays,
+  badgeAnchor,
+  badgeRect,
+  centredRect,
+  countText,
+  openEndsText,
+  overlayPlaces,
+  type BadgePlace,
+} from '@/components/network/canvas/overlays';
 import {
   createNameZoom,
   drawNode,
@@ -255,6 +271,8 @@ describe('names by the zoom (§4.4, decision 47)', () => {
   it('shows two lines from 0.45, one line of 11 px from 0.3 and no name below 0.3', () => {
     expect(ONE_LINE_MIN_ZOOM).toBe(0.3);
     expect(TWO_LINES_MIN_ZOOM).toBe(0.45);
+    // decision 47's 11 px on screen, for the names on one line and every overlay
+    expect(LABEL_PX).toBe(11);
     expect([0.29, 0.3, 0.394, 0.449, 0.45].map(nameMode)).toEqual([
       'far',
       'line',
@@ -293,17 +311,21 @@ describe('names by the zoom (§4.4, decision 47)', () => {
         }
     }
     // below 0.3 the hits, the selection and its neighbours keep the overlay label; it and the
-    // text rows show by the stylesheet's `data-names`, the badge clear above the box
+    // text rows show by the stylesheet's `data-names`: the rows only from 0.45, the label only
+    // below 0.3, the badge fully above its box below 0.3
     const css = readFileSync(
       join(import.meta.dirname, '../src/components/network/canvas/network-canvas.css'),
       'utf8',
+    );
+    expect(css).toMatch(
+      /\.analyzr-net\[data-names='line'\] \.analyzr-net-caption,\s*\.analyzr-net\[data-names='far'\] \.analyzr-net-caption \{\s*visibility: hidden;/,
     );
     expect(css).toMatch(
       /\.analyzr-net\[data-names='far'\] \.analyzr-net-far-label \{\s*display: inline-block;/,
     );
     expect(css).not.toMatch(/data-far/);
     expect(css).toMatch(
-      /\[data-names='line'\] \.analyzr-net-badge,\s*\.analyzr-net\[data-names='far'\] \.analyzr-net-badge \{\s*transform: translate\(-100%, -100%\);/,
+      /\.analyzr-net\[data-names='far'\] \.analyzr-net-badge,\s*\.analyzr-net \.analyzr-net-badge\[data-place='above'\] \{\s*transform: translate\(-100%, -100%\);/,
     );
   });
 
@@ -393,6 +415,239 @@ describe('overlays (§4.4)', () => {
     expect(openEndsText(2)).toBe('2 offen');
     expect(countText(1)).toBeNull();
     expect(countText(2)).toBe('2×');
+  });
+});
+
+describe('overlays beside the names on one line (§4.4, decision 47)', () => {
+  /** Every character 6 px wide at 11 px: „1 offen“ is 56 px with its padding and border. */
+  const mono6: Measure = (text) => [...text].length * 6;
+  const box = (x: number, y: number) => ({
+    x,
+    y,
+    width: NETWORK_NODE_WIDTH,
+    height: NETWORK_NODE_HEIGHT,
+  });
+  /**
+   * Event 253's crowded part at its ELK boxes (2,264 × 911): three columns of boxes 18 px apart,
+   * four of them with open ends, and „2×“ between two of them.
+   */
+  const CROWD = [
+    { name: 'Auskunftei-Schnittstelle', at: box(24, 346), open: 0 },
+    { name: 'Marketplace order import', at: box(24, 416), open: 1 },
+    { name: 'Bestandsüberwachung', at: box(24, 504), open: 0 },
+    { name: 'Ersatzlieferung', at: box(342, 298), open: 0 },
+    { name: 'Order handling', at: box(342, 421), open: 1 },
+    { name: 'Bestellanforderung', at: box(342, 491), open: 0 },
+    { name: 'Parcel shipping', at: box(700, 316), open: 0 },
+    { name: 'Lieferantenanlage', at: box(700, 416), open: 0 },
+    { name: 'Wareneingang', at: box(700, 486), open: 0 },
+    { name: 'Bestellfreigabe', at: box(700, 556), open: 1 },
+    { name: 'Bestellfreigabe', at: box(700, 626), open: 1 },
+  ];
+  const crowd: Drawing = {
+    kind: 'overview',
+    width: 2264,
+    height: 911,
+    nodes: CROWD.map((c, i) => ({
+      id: `node-${i}`,
+      ref: `p${i}#P`,
+      box: c.at,
+      lines: wrapName(c.name, mono),
+      name: c.name,
+      openEnds: c.open,
+      strip: false,
+    })),
+    edges: [
+      {
+        id: 'edge-0',
+        key: 'message|p1#P|p4#P',
+        type: 'message',
+        from: 'p1#P',
+        to: 'p4#P',
+        points: [
+          { x: 244, y: 442 },
+          { x: 342, y: 442 },
+        ],
+      },
+    ],
+    texts: [],
+    rule: null,
+  };
+  const quiet = {
+    hidden: new Set<string>(),
+    dimmed: new Set<string>(),
+    hits: new Set<string>(),
+    labelled: new Set<string>(),
+    selected: null,
+    status: new Map(),
+    counts: new Map([['edge-0', 2]]),
+    around: new Set<string>(),
+  };
+  const overlapping = (a: Box, b: Box) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  /** What `applyOverlays` adds: each overlay's rectangle in the drawing at `zoom`. */
+  function added(places: ReturnType<typeof overlayPlaces> | null, zoom: number) {
+    const out: { id: string; text: string; place: string | undefined; rect: Box }[] = [];
+    const overlays = {
+      add: (
+        element: { id: string },
+        _type: string,
+        o: { html: HTMLElement; position: { top: number; left: number } },
+      ) => {
+        const text = o.html.textContent;
+        const size = overlaySize(text, mono6);
+        const place = o.html.dataset['place'];
+        const node = crowd.nodes.find((n) => n.id === element.id);
+        let rect: Box;
+        if (node) {
+          // the stylesheet's transform: D29's „above“ where no place is set
+          const at = (place ?? 'above') as BadgePlace;
+          expect(o.position).toEqual(badgeAnchor(at, node.box));
+          rect = badgeRect(at, node.box, size, zoom);
+        } else {
+          const points = crowd.edges.find((e) => e.id === element.id)!.points;
+          const at = {
+            x: o.position.left + Math.min(...points.map((p) => p.x)),
+            y: o.position.top + Math.min(...points.map((p) => p.y)),
+          };
+          rect = centredRect(at, size, zoom);
+        }
+        out.push({ id: element.id, text, place, rect });
+      },
+      remove: vi.fn(),
+    };
+    applyOverlays(overlays as never, crowd, quiet, (id) => ({ id }) as never, places);
+    return out;
+  }
+
+  it('puts no „2 offen“ or „2×“ over a box but its own from 0.3 to 0.45', () => {
+    const places = overlayPlaces(crowd, quiet, mono6);
+    for (const zoom of [0.3, 0.323, 0.394, 0.449]) {
+      const shown = added(places, zoom);
+      expect(shown.map((o) => o.text).sort()).toEqual([
+        '1 offen',
+        '1 offen',
+        '1 offen',
+        '1 offen',
+        '2×',
+      ]);
+      for (const o of shown) {
+        const others = crowd.nodes.filter((n) => n.id !== o.id);
+        expect(
+          others.filter((n) => overlapping(o.rect, n.box)).map((n) => n.name),
+          `${o.text} of ${o.id} at ${zoom}`,
+        ).toEqual([]);
+      }
+    }
+    // D29's place above the box, as before decision 47, covers the names of the boxes above
+    const above = added(null, 0.323).filter((o) => o.text === '1 offen');
+    const covered = above.flatMap((o) =>
+      crowd.nodes.filter((n) => n.id !== o.id && overlapping(o.rect, n.box)).map((n) => n.name),
+    );
+    expect(covered).toEqual(['Auskunftei-Schnittstelle', 'Wareneingang', 'Bestellfreigabe']);
+  });
+
+  it('takes the first place clear of the boxes, the most crowded box first', () => {
+    const places = overlayPlaces(crowd, quiet, mono6);
+    expect(
+      [...places.badges].map(([id, place]) => [CROWD[Number(id.slice(5))]!.name, place]),
+    ).toEqual([
+      // only one place each is clear of the boxes: they choose first, in the drawing's order
+      ['Marketplace order import', 'above-right'],
+      ['Order handling', 'above'],
+      ['Bestellfreigabe', 'right'],
+      ['Bestellfreigabe', 'below'],
+    ]);
+    expect(BADGE_PLACES).toEqual(['above', 'below', 'right', 'above-right', 'below-right']);
+    // „2×“ between Marketplace and Order handling: below its line, clear of both badges
+    const at = places.counts.get('edge-0')!;
+    const size = overlaySize('2×', mono6);
+    expect(at.x).toBe(293);
+    expect(at.y).toBeCloseTo(442 + (size.height / 2 + OVERLAY_GAP) / 0.3, 9);
+    for (const [id, place] of places.badges) {
+      const node = crowd.nodes.find((n) => n.id === id)!;
+      const rect = badgeRect(place, node.box, overlaySize('1 offen', mono6), 0.3);
+      expect(overlapping(rect, centredRect(at, size, 0.3)), id).toBe(false);
+    }
+    // the stylesheet moves each badge from its anchor as `badgeRect` does
+    const css = readFileSync(
+      join(import.meta.dirname, '../src/components/network/canvas/network-canvas.css'),
+      'utf8',
+    );
+    const transforms: Record<BadgePlace, string> = {
+      above: 'translate(-100%, -100%)',
+      below: 'translate(-100%, 0)',
+      right: `translate(${OVERLAY_GAP}px, -50%)`,
+      'above-right': `translate(${OVERLAY_GAP}px, -100%)`,
+      'below-right': `translate(${OVERLAY_GAP}px, 0)`,
+    };
+    for (const place of BADGE_PLACES) {
+      const rule = new RegExp(
+        `\\.analyzr-net-badge\\[data-place='${place}'\\] \\{\\s*transform: ${transforms[place].replace(/[()]/g, '\\$&')};`,
+      );
+      expect(css, place).toMatch(rule);
+    }
+    // and an overlay's size is the stylesheet's: 11 px on a 16 px line, 6 px padding, 1 px border
+    expect([OVERLAY_LINE_HEIGHT, OVERLAY_PADDING_X, OVERLAY_BORDER]).toEqual([16, 6, 1]);
+    expect(css).toMatch(
+      /padding: 0 6px;\s*border: 1px solid var\(--cd-kontur\);[^}]*font:\s*600 11px\/16px 'Geist Variable'/,
+    );
+  });
+
+  it('falls back to a place clear of the boxes only, then to the place above', () => {
+    // a box with a box on every side: no place is clear, so the badge stays above it (D29)
+    const boxed: Drawing = {
+      ...crowd,
+      nodes: [
+        { ...crowd.nodes[1]!, id: 'node-0', box: box(300, 300), openEnds: 3 },
+        ...[box(300, 230), box(300, 370), box(538, 300), box(538, 230), box(538, 370)].map(
+          (b, i) => ({ ...crowd.nodes[0]!, id: `node-${i + 1}`, box: b }),
+        ),
+      ],
+      edges: [],
+    };
+    expect(overlayPlaces(boxed, quiet, mono6).badges.get('node-0')).toBe('above');
+    // Order handling's only place clear of the boxes touches Marketplace's badge at 0.3: it
+    // takes it all the same (no name covered); from about 0.37 the two stand apart
+    const places = overlayPlaces(crowd, quiet, mono6);
+    const one = overlaySize('1 offen', mono6);
+    const badgeAt = (i: number, zoom: number) =>
+      badgeRect(places.badges.get(`node-${i}`)!, crowd.nodes[i]!.box, one, zoom);
+    expect(overlapping(badgeAt(1, 0.3), badgeAt(4, 0.3))).toBe(true);
+    expect(overlapping(badgeAt(1, 0.394), badgeAt(4, 0.394))).toBe(false);
+    // a dimmed process and a dimmed or hidden edge get no place, as they get no overlay
+    const dimmed = { ...quiet, dimmed: new Set(['node-1', 'edge-0']) };
+    const none = overlayPlaces(crowd, dimmed, mono6);
+    expect(none.badges.has('node-1')).toBe(false);
+    expect(none.counts.size).toBe(0);
+  });
+
+  it('moves „2×“ off a box beside the line, on the longest segment first', () => {
+    // Event 253's „2×“ from Parcel shipping to Kundenbenachrichtigung, 15 px above „Speditions…“
+    const line: Drawing = {
+      ...crowd,
+      nodes: [
+        { ...crowd.nodes[0]!, id: 'node-0', box: box(964, 94) },
+        { ...crowd.nodes[0]!, id: 'node-1', box: box(700, 207) },
+      ],
+      edges: [
+        {
+          ...crowd.edges[0]!,
+          points: [
+            { x: 920, y: 333 },
+            { x: 934, y: 333 },
+            { x: 934, y: 79 },
+            { x: 1228, y: 79 },
+          ],
+        },
+      ],
+    };
+    const size = overlaySize('2×', mono6);
+    const at = overlayPlaces(line, quiet, mono6).counts.get('edge-0')!;
+    expect(edgeLabelPoint(line.edges[0]!.points)).toEqual({ x: 1081, y: 79 });
+    expect(at.x).toBe(1081);
+    expect(at.y).toBeCloseTo(79 - (size.height / 2 + OVERLAY_GAP) / 0.3, 9);
+    expect(line.nodes.some((n) => overlapping(centredRect(at, size, 0.3), n.box))).toBe(false);
   });
 });
 

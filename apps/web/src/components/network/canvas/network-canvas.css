@@ -119,15 +119,19 @@
 
 /*
  * The boxes' names follow the zoom in the renderer (decision 47): two lines from 0.45, one line of
- * 11 px on screen from 0.3, none below. The text rows hide below 0.45; below 0.3 the hits, the
- * selection and its neighbours keep a label.
+ * 11 px on screen from 0.3, none below. The text rows (a focus group's header, „und n weitere“,
+ * the strip's header) hide below 0.45, where their 12 px of the drawing fall below 5.4 px on
+ * screen; below 0.3 the hits, the selection and its neighbours keep a label.
  */
 .analyzr-net[data-names='line'] .analyzr-net-caption,
 .analyzr-net[data-names='far'] .analyzr-net-caption {
   visibility: hidden;
 }
 
-/* The overlays: „2 offen“, „2×“ and the labels kept below zoom 0.3 (11 px at every zoom). */
+/*
+ * The overlays: „2 offen“, „2×“ and the labels kept below zoom 0.3 (11 px at every zoom). Their
+ * font, line, padding and border are `overlaySize`'s (`labels.ts`), which places them from 0.3.
+ */
 .analyzr-net .analyzr-net-badge,
 .analyzr-net .analyzr-net-count,
 .analyzr-net .analyzr-net-far-label {
@@ -146,15 +150,31 @@
   box-shadow: var(--cd-shadow-1);
   pointer-events: none;
 }
-/* On the box's top border, mostly above it; below 0.45 fully above it, clear of the name. */
+/*
+ * From 0.45 on the box's top border, mostly above it; below 0.3 fully above it. From 0.3 to 0.45
+ * at the place `overlayPlaces` found clear of every box (`data-place`), moved from its anchor
+ * (`badgeAnchor`) by the 2 px of `OVERLAY_GAP` where it stands beside the box.
+ */
 .analyzr-net .analyzr-net-badge {
   position: relative;
   z-index: 1;
   transform: translate(-100%, -70%);
 }
-.analyzr-net[data-names='line'] .analyzr-net-badge,
-.analyzr-net[data-names='far'] .analyzr-net-badge {
+.analyzr-net[data-names='far'] .analyzr-net-badge,
+.analyzr-net .analyzr-net-badge[data-place='above'] {
   transform: translate(-100%, -100%);
+}
+.analyzr-net .analyzr-net-badge[data-place='below'] {
+  transform: translate(-100%, 0);
+}
+.analyzr-net .analyzr-net-badge[data-place='right'] {
+  transform: translate(2px, -50%);
+}
+.analyzr-net .analyzr-net-badge[data-place='above-right'] {
+  transform: translate(2px, -100%);
+}
+.analyzr-net .analyzr-net-badge[data-place='below-right'] {
+  transform: translate(2px, 0);
 }
 .analyzr-net .analyzr-net-count {
   transform: translate(-50%, -50%);

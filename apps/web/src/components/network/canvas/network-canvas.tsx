@@ -30,6 +30,7 @@ import {
   LINE_FONT_CSS,
   NAME_FONT_CSS,
   ONE_LINE_MIN_ZOOM,
+  OVERLAY_FONT_CSS,
   textMeasure,
   wrapName,
   type Measure,
@@ -51,9 +52,9 @@ import { chooseFocusLayout } from './layout';
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
  * Filters, the selection and the search only restyle (`drawingState`), never lay out again;
- * the zoom changes only how the boxes show their names (`diagram.ts`, decision 47). A fit of the
- * whole overview („Einpassen“, and when it is first drawn) never goes below 0.3 (`fitViewbox`):
- * only the strip can need less, and it then runs on below.
+ * the zoom changes only how the boxes show their names and where the overlays sit (`diagram.ts`,
+ * decision 47). A fit of the whole overview („Einpassen“, and when it is first drawn) never goes
+ * below 0.3 (`fitViewbox`): only the strip can need less, and it then runs on below.
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -72,13 +73,20 @@ function sizeOf(el: HTMLElement): Viewport {
 /** The least zoom a fit of the whole drawing takes: the overview's, so that it opens with names. */
 const fitMin = (drawing: Drawing) => (drawing.kind === 'overview' ? ONE_LINE_MIN_ZOOM : 0);
 
-/** Waits (briefly) for the name's font, so the names wrap and cut as they will render. */
+/**
+ * Waits (briefly) for the name's font, so the names wrap and cut, and the overlays are placed,
+ * as they will render.
+ */
 async function fontsReady(): Promise<void> {
   const fonts = typeof document === 'undefined' ? undefined : document.fonts;
   if (typeof fonts?.load !== 'function') return;
   try {
     await Promise.race([
-      Promise.all([fonts.load(NAME_FONT_CSS), fonts.load(LINE_FONT_CSS)]),
+      Promise.all([
+        fonts.load(NAME_FONT_CSS),
+        fonts.load(LINE_FONT_CSS),
+        fonts.load(OVERLAY_FONT_CSS),
+      ]),
       new Promise((resolve) => setTimeout(resolve, 1000)),
     ]);
   } catch {
@@ -112,6 +120,8 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     const measure = useRef<Measure | null>(null);
     /** A name on one line at 11 px, for the zoom from 0.3 to 0.45 (decision 47). */
     const lineMeasure = useRef<Measure | null>(null);
+    /** An overlay's text, to place it from 0.3 to 0.45. */
+    const overlayMeasure = useRef<Measure | null>(null);
     /** Moves when a resize changes the focus view's layout (columns against the column). */
     const [relayout, setRelayout] = useState(0);
     const identity = identityOf(props);
@@ -149,6 +159,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         if (cancelled || !el || !d) return;
         measure.current ??= textMeasure();
         lineMeasure.current ??= textMeasure(LINE_FONT_CSS, LABEL_PX);
+        overlayMeasure.current ??= textMeasure(OVERLAY_FONT_CSS, LABEL_PX);
         const m = measure.current;
         const wrap = (name: string) => wrapName(name, m);
         const free = freeViewport(sizeOf(el), viewport);
@@ -179,7 +190,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
           if (chosen === null) throw new Error('Den Prozess gibt es im Umfeld nicht.');
           drawing = focusDrawing(view.network, chosen.layout, chosen.rule, wrap);
         }
-        d.draw(drawing, lineMeasure.current);
+        d.draw(drawing, lineMeasure.current, overlayMeasure.current);
         const next = { drawing, network: view.network, identity, viewport, geometry: laidOut };
         drawnRef.current = next;
         setDrawn(next);

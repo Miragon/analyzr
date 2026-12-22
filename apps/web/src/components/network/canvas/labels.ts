@@ -165,6 +165,24 @@ export function lineFontSize(zoom: number): number {
   return Math.ceil((LABEL_PX / (zoom - ZOOM_ROUNDING)) * 1000) / 1000;
 }
 
+/**
+ * The map's text overlays („2 offen“, „2×“, the labels kept below 0.3) as `network-canvas.css`
+ * sets them: 600 at {@link LABEL_PX} on a 16 px line, 6 px padding and a 1 px border on each
+ * side. {@link overlaySize} is their size on screen, which `overlays.ts` places them by.
+ */
+export const OVERLAY_FONT_CSS = `600 ${LABEL_PX}px ${NAME_FONT.family}`;
+export const OVERLAY_LINE_HEIGHT = 16;
+export const OVERLAY_PADDING_X = 6;
+export const OVERLAY_BORDER = 1;
+
+/** An overlay's size on screen (px), its text measured with `measure` in {@link OVERLAY_FONT_CSS}. */
+export function overlaySize(text: string, measure: Measure): { width: number; height: number } {
+  return {
+    width: measure(text) + 2 * (OVERLAY_PADDING_X + OVERLAY_BORDER),
+    height: OVERLAY_LINE_HEIGHT + 2 * OVERLAY_BORDER,
+  };
+}
+
 /** The ratio of an average character's width to the font size, where nothing can measure. */
 const FALLBACK_EM = 0.58;
 
