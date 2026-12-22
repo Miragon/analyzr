@@ -2012,6 +2012,79 @@ guard and CSS; (3) Playwright and the gates.
     an overview edge lists no member; the panel then loads `?focus=` of its source.
   - D11. The edge view's links carry `process=<the edge's source>`, so the way back opens that
     process. The map itself has no `from` yet (the step view's, S6).
+- **Stage 2: the canvas** (2026-12-22). `components/network/canvas/` replaces the placeholder
+  and keeps stage 1's contract; `network-canvas.tsx` is the only module that imports
+  diagram-js' stylesheet and the map's CSS, and `elk.ts` the only one that imports elk-api.
+  - Viewer (`diagram.ts`): a diagram-js `Diagram` with `renderer.ts` (a `BaseRenderer` at
+    priority 1500), diagram-js' `OverlaysModule`, `SelectionModule`, `MoveCanvasModule` and
+    `ZoomScrollModule`, no touch module (§4.7). Element ids are synthetic (`node-<i>`,
+    `edge-<i>`), so no ref becomes a DOM id. A click goes to the page as a selection by ref or
+    edge key through the map's own `element.click` listener; diagram-js' selection only holds
+    the `selected` class the page's selection sets.
+  - Drawing (`drawing.ts`, pure): the overview from S2's `layoutNetwork` geometry, the focus
+    view from S2's `focusLayout` (no ELK), the strip „Ohne Verbindung im Netz“ below the
+    overview on request (`stripLayout`), and the state of each element under the filters, the
+    selection and the search (`drawingState`): hidden, dimmed, a hit, labelled, the line's
+    status. Filters and the selection only restyle; nothing lays out again.
+  - Boxes 220 × 52, the name in Geist 13 px, wrapped to two lines by the browser's measure,
+    with „…“ only after the second (`labels.ts`). Below zoom 0.45 the names hide and the hits,
+    the selection and its neighbours keep an 11 px label (HTML overlays, `scale: false`).
+  - Line ends and dashes (`components/network/edge-style.ts`, shared with the legend, which
+    now draws the canvas's own line ends): call a filled arrow, message an open arrow from a
+    small hollow circle, signal a hollow arrow, trigger a dot, manual a bar, flow a thin open
+    arrow; accepted solid, proposed `6 4`, held `1.5 3`. An edge is drawn by the strongest
+    status the filters show (`drawnStatus` in `lib/network.ts`). Overlays „n offen“ and „n×“
+    are text nodes only.
+  - Colours only in `network-canvas.css`, from the Miragon tokens: boxes weiss with kontur,
+    names schwarz, lines text-leise, selection and hits blau (the selection 3 px, a hit a
+    dashed outline, so never by colour alone), the rest dimmed to 0.25. `network-reset.css`
+    sets diagram-js' own values back under `.analyzr-net`, as `bpmn-canvas.css` does for
+    bpmn-js: the 27 `--bio-*` tokens of `diagram-js.css` and the 15 variables the renderer sets
+    on `.djs-parent.djs-parent`.
+  - Layout (`layout.ts`, `elk.ts`): `new ELK({ workerUrl })` from
+    `elkjs/lib/elk-api` with `elk-worker.min.js?url`, created on the first overview layout, so
+    a focus view never loads the worker. The layout cache lives in `elk.ts`, the lazy canvas
+    chunk's module, for the page session (until a reload), the last 8 layouts keyed
+    `<graphKey> elkjs@0.12.2 geometry@1`; the same layout asked twice runs once.
+    `terminateWorker()` ends the worker, and a layout it was running never settles; the next
+    layout starts a new worker.
+  - Controls: „Einpassen“ and „Auswahl einpassen“ fit into the canvas less the header and the
+    zoom buttons (`CANVAS_CHROME`: desktop 150 px above, 48 right, 32 below; phone 76, 48, 40)
+    with 16 px inset, never past scale 1, which fixes the prototype's cut-off after `centerOn`;
+    „+“ and „−“ are ZoomScroll's steps around the centre.
+  - Measured in Chromium (sandboxed, a scratch harness over the event-253 fixture, not
+    committed): the overview at 1440 × 900 laid out 2,264 × 911 px, fit 0.601, drawn; at
+    390 × 792 fit 0.137, reported as not fitting and not drawn; the focus on „Order handling“ in
+    three columns (948 × 456, fit 1.43, drawn at 1) and on the phone in the stacked column
+    capped at 4 (268 × 632, fit 1.02). No console error or warning.
+  - Tests: `test/network-canvas-lib.test.ts` (26: line ends and dashes per type and status,
+    the drawn status under filters, names, overlays' texts, the overview and the strip, the
+    focus layout's choice, dimming and labels, the cache key, the layouter's cache, dedupe,
+    terminate, failure and LRU), `test/network-canvas.test.tsx` (6, diagram and ELK stubbed:
+    one report per view, not fitting, failure, focus without ELK, clicks, terminate),
+    `theme.test.ts` (4 more: the map's stylesheet and the canvas folder's sources),
+    `bpmn-io-look.test.ts` (3 more); the web suite 797 tests in 54 files.
+  - The bundle guard: the entry 234.8 KB gzip (240,410 B; 238,725 B on S3's head, +1,685 B;
+    240,278 B after stage 1, the 132 B since are rolldown's CommonJS interop for elk-api); no
+    network module, elkjs or `network-layout.ts` in its static closure; map-only code 21.7 KB
+    of `NETWORK_BUDGET` 30 KB (page 14.2 with the legend's glyphs, canvas 7.5), no zod; the
+    worker one asset of 467.1 KB gzip (478,327 B, bound 480 KB), named by the canvas chunk only;
+    the shared diagram-js chunk the map loads 73.3 KB (75.5 KB with the chain's direct
+    editing); still one diagram-js 15.30.1 and one zod 4.
+  - D12. The focus view's layout: from 1024 px three columns where they fit the free canvas at
+    0.8, else the stacked column at a cap of 10 where that fits at 0.8, else the stacked column
+    at a cap of 4; below 1024 px the stacked column at 4. A resize that changes the choice
+    places the view again (`chooseFocusLayout`, `data-rule` on the canvas).
+  - D13. `fits` is S2's `overviewFits` on the ELK geometry alone, in the canvas less its
+    chrome; the strip below never turns an overview into „too wide“. An overview that does not
+    fit is reported and not drawn, so it never flashes before the card.
+  - D14. Line ends are glyph paths of their own, not SVG markers: a marker's `url(#id)` from a
+    stylesheet and its colour across the dimmed and selected states are fragile, and the legend
+    draws the same glyphs.
+  - D15. The count „n×“ counts the relations the filters show (a flow counts 1), and shows from
+    2; „n offen“ shows from 1. Both stay 11 px at every zoom.
+  - D16. The canvas keeps the layouter when it unmounts by itself (another view of the map):
+    the page ends the worker on leaving the route and past the budget.
 
 ## 10. Out of scope
 
