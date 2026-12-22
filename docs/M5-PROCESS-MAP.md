@@ -2275,10 +2275,9 @@ guard and CSS; (3) Playwright and the gates.
     a pan, and sets `data-names` (`lines`, `line`, `far`) on the canvas, by which
     `network-canvas.css` hides the text rows (the focus view's headers, „und n weitere“, the
     strip's header) below 0.45 and shows the labels of hits, the selection and its neighbours
-    below 0.3. At event 253 the overview opens with every
-    name on one line: at 1440 × 900 (fit 0.394) 32 names, 28 of them cut (about 12 characters,
-    „Zahlungslau…“); at 1280 × 800 (0.323) 31 cut; the smallest text on the canvas 11.000 px on
-    screen at both.
+    below 0.3. At event 253 the overview opens with every name on one line: at 1440 × 900 (fit
+    0.394) 32 names, 28 of them cut (about 12 characters, „Zahlungslau…“); at 1280 × 800 (0.323)
+    31 cut; the smallest text on the canvas 11.000 px on screen at both.
   - D33 (a defect, fixed; the owner's nit). With a process selected and its focus view shown
     because the overview is too wide, widening the window while it stayed too narrow dropped
     „too wide“ 200 ms after the resize: the canvas drew the overview, found it too wide again
@@ -2295,7 +2294,7 @@ guard and CSS; (3) Playwright and the gates.
     standing right above, and one „2×“ a name likewise; D34 below places them beside the names.
   - Numbers: the web suite 818 tests in 54 files (+4: three for the names by zoom, at 0.29,
     0.3, 0.394, 0.449 and 0.45, the cut and the update on a zoom; one for D33); the map-only
-    code 23.9 KB of 30 (page 16.6, canvas 7.3: the page now imports the pure `layout.ts`); the
+    code 23.8 KB of 30 (page 16.6, canvas 7.3: the page now imports the pure `layout.ts`); the
     entry 235.0 KB, the worker 467.1 KB and the chain-only code 24.1 KB unchanged. Playwright
     with the sandbox (no `--no-sandbox` in the process listing) on a rebuilt `analyzr-m5`
     (`s253-n1`, 32 / 56): `network-harness` 5 passed (fits 0.394, 0.323, 0.210, 0.137; layout
@@ -2350,8 +2349,9 @@ guard and CSS; (3) Playwright and the gates.
     the badges' transforms by place and the overlays' padding, border, font and alignment.
   - Docs: D32 names the text rows it hides (rules 5); §4.4 says they hide below 0.45, where
     their 12 px of the drawing would show below 5.4 px (render 4, the reviewer's alternative);
-    the summary's long lines rewrapped (rules 6). Rules 3 (23.8 against 23.9 KB) is moot: the
-    numbers below replace both.
+    the summary's long lines rewrapped (rules 6). Rules 3: the guard printed 23.8 KB at
+    2485d70, not the 23.9 of the parts' sum; the line above now says 23.8, and the numbers below
+    replace it.
   - Not changed (render 2): the two lines from 0.45 show smaller than the one line below it;
     decision 47 (1) keeps them "as now", and "Seen, for the owner's look" above holds it for
     the owner.

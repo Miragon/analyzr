@@ -4597,12 +4597,11 @@ Prozessnetz zeigen“).
   52 px handle below), and „Einpassen“ fits into it less the header and the zoom buttons
   (`CANVAS_CHROME`) with a 16 px inset, never past scale 1; a fit of the whole overview never goes
   below 0.3 (`fitViewbox`): with the strip it keeps its top in view and the strip runs on below.
-  On `nordwind-handel` at event 253
-  (32 processes, 56 edges, 2,264 × 911 px laid out) the overview fits at 0.394 at 1440 × 900
-  and 0.323 at 1280 × 800, so it is drawn; at 1024 × 768 (0.210) and on a phone (0.137 at
-  390 × 844) it is too wide and the card asks for a process. It is drawn from a window of about
-  1,230 px. The focus views take three columns at 1440 × 900 and the stacked column capped at
-  4 on a phone, all 32 of them.
+  On `nordwind-handel` at event 253 (32 processes, 56 edges, 2,264 × 911 px laid out) the
+  overview fits at 0.394 at 1440 × 900 and 0.323 at 1280 × 800, so it is drawn; at 1024 × 768
+  (0.210) and on a phone (0.137 at 390 × 844) it is too wide and the card asks for a process. It
+  is drawn from a window of about 1,230 px. The focus views take three columns at 1440 × 900 and
+  the stacked column capped at 4 on a phone, all 32 of them.
 - **Bundle** (the bundle guard, `test/bundle.test.ts`): the entry 235.0 KB gzip (233.1 KB on S3's
   head, +1.9 KB) with no network module, elkjs or `network-layout` in its static closure; the
   map-only code 24.8 KB of its own 30 KB budget (`NETWORK_BUDGET`: the page 16.0 with

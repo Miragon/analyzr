@@ -13,7 +13,10 @@ import { NETWORK_NODE_WIDTH, OVERVIEW_MIN_SCALE } from '@analyzr/contracts/netwo
  * prototype. Pure but for {@link textMeasure}, which measures with the browser's canvas.
  */
 
-/** The name's font: the renderer sets it on the SVG text, and {@link textMeasure} measures with it. */
+/**
+ * The name's font: the renderer sets it on the SVG text, and {@link textMeasure} measures with
+ * it.
+ */
 export const NAME_FONT = {
   family: "'Geist Variable', ui-sans-serif, system-ui, sans-serif",
   size: 13,
@@ -175,7 +178,10 @@ export const OVERLAY_LINE_HEIGHT = 16;
 export const OVERLAY_PADDING_X = 6;
 export const OVERLAY_BORDER = 1;
 
-/** An overlay's size on screen (px), its text measured with `measure` in {@link OVERLAY_FONT_CSS}. */
+/**
+ * An overlay's size on screen (px), its text measured with `measure` in
+ * {@link OVERLAY_FONT_CSS}.
+ */
 export function overlaySize(text: string, measure: Measure): { width: number; height: number } {
   return {
     width: measure(text) + 2 * (OVERLAY_PADDING_X + OVERLAY_BORDER),

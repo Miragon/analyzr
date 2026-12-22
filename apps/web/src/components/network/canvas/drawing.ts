@@ -220,7 +220,10 @@ export function drawnOverviewFits(geometry: NetworkGeometry, free: Viewport): bo
 export interface DrawingState {
   /** Edges the filters hide (§4.5): never laid out again, only hidden. */
   readonly hidden: ReadonlySet<string>;
-  /** Elements dimmed: all but the selection and its neighbours; processes the filters leave alone. */
+  /**
+   * Elements dimmed: all but the selection and its neighbours; processes the filters leave
+   * alone.
+   */
   readonly dimmed: ReadonlySet<string>;
   /** Processes the search found: an outline. */
   readonly hits: ReadonlySet<string>;
