@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 in progress on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"); Q9 decided (decision 46 (2)), Q7 and Q8 are asked at S5 and S6, Q10 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q7 and Q8 are asked at S5 and S6, Q10 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -1916,7 +1916,7 @@ is provisional (below).
   the commits) and `oasdiff` by hand are run before the push; HANDOFF records the result when
   the owner merges.
 
-**S4 as delivered** (in progress, branch `dominikhorn93/m5-s4-map`, stacked on S3 at `c4f1c24`;
+**S4 as delivered** (built, branch `dominikhorn93/m5-s4-map`, stacked on S3 at `c4f1c24`;
 decision 46: (1) „S4 auf Branch beginnen“, no pull request until S3 to S5 are done and 0.1.13 is
 on `main`; (2) Q9 „Kappe auf 60 Kanten, Lesbarkeit entscheidet“). Built in three stages: (1) Q9,
 the page with its data, panel, search, filters, list, states and entry points over a canvas
@@ -2053,7 +2053,8 @@ guard and CSS; (3) Playwright and the gates.
     with 16 px inset, never past scale 1, which fixes the prototype's cut-off after `centerOn`;
     „+“ and „−“ are ZoomScroll's steps around the centre.
   - Measured in Chromium (sandboxed, a scratch harness over the event-253 fixture, not
-    committed): the overview at 1440 × 900 laid out 2,264 × 911 px, fit 0.601, drawn; at
+    committed): the overview at 1440 × 900 laid out 2,264 × 911 px, fit 0.601, drawn (on a host
+    the size of the window; beside the 440 px panel the map's canvas gives 0.394, stage 3); at
     390 × 792 fit 0.137, reported as not fitting and not drawn; the focus on „Order handling“ in
     three columns (948 × 456, fit 1.43, drawn at 1) and on the phone in the stacked column
     capped at 4 (268 × 632, fit 1.02). No console error or warning.
@@ -2085,6 +2086,76 @@ guard and CSS; (3) Playwright and the gates.
     2; „n offen“ shows from 1. Both stay 11 px at every zoom.
   - D16. The canvas keeps the layouter when it unmounts by itself (another view of the map):
     the page ends the worker on leaving the route and past the budget.
+- **Stage 3: Playwright and the gates** (2026-12-22).
+  - The stack: the image `analyzr-m5:local` built from the branch, compose project `analyzr-m5`
+    on free ports, `analyzr seed nordwind-handel --value-chains --issue-tokens`, then the
+    simulation agent from the checkout (stop `no-work`, 32 tasks, none failed). Reached over
+    REST: ETag `"s253-n1"`, 31 models, 57 relations (9 accepted, 48 proposed), 32 nodes, 56
+    edges (2 flows), none unconnected: the event-253 state. For `demo.spec.ts` a stack of its
+    own, `analyzr-m5-demo`: the same image and seed, `demo-bootstrap.ts` run in it, a password
+    set on `analyzr_demo` in its own database, the server restarted with
+    `ANALYZR_DEMO=readonly` on that role, never the demo image (it seeds the holdout too). The
+    image was rebuilt after each fix below. Both stacks, their volumes and every image built
+    were removed afterwards.
+  - Chromium 1259 (Playwright 1.66.0) with its sandbox: a scratch config extends
+    `playwright.config.ts` with `launchOptions.chromiumSandbox: true`; the process listing of
+    the first run showed no `--no-sandbox`.
+  - New: `e2e/network-harness.spec.ts` with `e2e/network-harness/` (`index.html`,
+    `harness.tsx`), `e2e/network.spec.ts`, `e2e/bpmn-colours.ts` (`probeBpmnColours` and
+    `BPMN_TOKENS` moved unchanged from `value-chain.spec.ts`, which imports them), the map's
+    two tests in `ui-load.spec.ts` with `NETWORK_BUDGET` (60 controls on every screen, one per
+    list row), and the map on `nordwind-handel` in `demo.spec.ts`.
+  - Runs, all green: `network-harness` 5 passed; `network.spec` 9 passed (no
+    `securitypolicyviolation`, the worker included; `probeBpmnColours` on the review screen and
+    in the model view unchanged after the map); `ui-load` 32 passed; `value-chain.spec` 16
+    passed (`probeBpmnColours` unchanged); `demo.spec` 10 passed on `analyzr-m5-demo` with
+    `ANALYZR_E2E_DEMO_PROJECTS=nordwind-handel`, no write request and no 4xx or 5xx.
+  - The harness at 1440 × 900 (canvas 972 × 900) and 400 × 860 (400 × 808): every box within
+    0.0043 px of the layout module's, every line's points with it; G2 to G4 hold on the DOM;
+    the overview drawn at 1440 (fit 0.394) and reported too wide at 400 (0.141); the 32 focus
+    views in three columns at 1440 and the stacked column capped at 4 at 400.
+  - Measured: the overview's layout (32 / 56) 367.7 ms with a new worker each (median of 9,
+    360.6 to 383.4), 55.8 ms in a warm worker (46.3 to 77.2); from the network request to the
+    drawn overview on the stack 601 ms (median of 7 loads with a new worker each, 578 to 628),
+    the request itself 5 ms. The overview's fit on the map's real canvas: 0.394 at 1440 × 900
+    beside the 440 px panel and 0.323 at 1280 × 800 (drawn), 0.210 at 1024 × 768 and 0.137 at
+    390 × 844 (the card), so it is drawn from a window of about 1,230 px. Stage 2's 0.601 at
+    1440 × 900 was a host the size of the whole window, without the panel.
+  - The ui-load guard on the map (shell included): at 1440 × 900 the overview 24 controls and
+    80 words, a process 24 and 107, an edge 15 and 73, „Liste“ with 40 rows and „Weitere 16
+    anzeigen“ 60 and 507; at 390 × 844 „Liste“ 49, a focus view 10 (22 with the sheet
+    expanded); no ids, no ref in a tooltip, no sideways scroll.
+  - The bundle guard: the entry 234.8 KB gzip (234.5 KB on S3's head, §5), the map-only code
+    21.8 KB of 30 (page 14.3, canvas 7.5), the shared diagram-js chunk the map loads 73.3 KB,
+    the ELK worker 467.1 KB of 480.
+  - Owner screenshots (not committed; `nordwind-handel` only): the overview at 1440 × 900, a
+    selected process with its panel, an edge's panel, the focus view at 1440 × 900 and
+    390 × 844, „Liste“ at 390 × 844.
+  - D17 (a defect, fixed): on a phone or in a window below about 1,230 px, „Ganzes Netz“ from a
+    focus view laid the overview out, found it too wide and fell back to the same focus view,
+    the button gone and nothing said. The page now remembers the process the whole network was
+    asked for and, when that overview is too wide, shows the card of §4.9 and drops the
+    process (D4's promise); choosing a process clears it. jsdom: `network-page.test.tsx`.
+  - D18 (a defect, fixed): „Liste“ with a full page counted 62 controls at 1440 × 900 against
+    the 60 of §4.6. „Legende“ explains the drawing's line ends, dashes and overlays, which
+    „Liste“ names in words, so it shows only beside the drawing, and „Offene Enden“ lists four
+    processes before „und n weitere“ (five before): 60. jsdom: `network-page.test.tsx`.
+  - D19. `demo.spec.ts` takes `ANALYZR_E2E_DEMO_PROJECTS` (default both landscapes), so an
+    agent's demo stack seeded with `nordwind-handel` only runs the whole walk (§6.6).
+  - D20. `network.spec.ts` fails on any request but a read and probes bpmn-js' colours on a
+    `nordwind-handel` model, not on `value-chain.spec.ts`'s drill-down model, which it would
+    have to upload; the drill-down and breadcrumb colours stay checked there. It also checks the
+    focus view at 390 px, which §9 lists under S5.
+  - Seen, not changed: `nordwind-handel` has two processes named „Bestellfreigabe“ (the current
+    model and `einkauf/archiv/bestellfreigabe-2019`), whose rows in „Offene Enden“, the hits and
+    „Liste“ read alike; the process view's „Modell: …“ tells them apart.
+  - Handed on to S5: the panel's process view has room below „Offene Enden“ for §4.8's three
+    questions; `network.spec.ts` gains impact, a path and the hints on the same stack. To S6:
+    „Schritt“ joins the overview's panel above „Am stärksten verbunden“, within the 60 controls
+    of „Liste“, which leave no room for another control beside a full page; the step view's „Im
+    Prozessnetz zeigen“ takes `from` as the model view and the review screen do.
+  - Gates: §6.7's gates with `eval:network` are run on the branch's head before the push;
+    HANDOFF records the result when the owner merges.
 
 ## 10. Out of scope
 
