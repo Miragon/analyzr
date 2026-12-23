@@ -38,23 +38,26 @@ export interface NetworkCanvasFilters {
 }
 
 /**
- * How a process an analysis reaches is marked (M5 §4.8): `holds` reached over „gilt“ (a solid
- * outline), `open` only over open relations (a tinted fill, never a dashed ring like a search
- * hit), `path` on one of the paths listed (a solid outline).
+ * How a process an analysis marks is reached (M5 §4.8): `holds` over „gilt“ (a solid outline),
+ * `open` only over open relations (a tinted fill, never a dashed ring like a search hit). On a
+ * path, `holds` where one of the paths through it needs no open relation.
  */
-export type NetworkMarkLook = 'holds' | 'open' | 'path';
+export type NetworkMarkLook = 'holds' | 'open';
 
 export interface NetworkMark {
   /** The impact's distance, shown inside the box from zoom 0.3; `null` on a path. */
   distance: number | null;
-  look: NetworkMarkLook;
+  /** How it is reached; `null` for a path's target no path reaches („Kein Weg“). */
+  look: NetworkMarkLook | null;
+  /** The paths' target: „Ziel“ inside its box from zoom 0.3, a path found or not. */
+  target: boolean;
 }
 
 /**
  * What the selected process's analysis marks (M5 §4.8), from its REST answer as the panel lists
- * it: the processes it reaches by ref (the start, the selection, is never one) and the edges it
- * goes over by key (an impact's `via` edges, the paths' hops). The rest of the drawing is dimmed,
- * as the selection dims it.
+ * it: the processes it reaches by ref, and the paths' target (the start, the selection, is never
+ * one), and the edges it goes over by key (an impact's `via` edges, the paths' hops). The rest
+ * of the drawing is dimmed, as the selection dims it.
  */
 export interface NetworkAnalysisMarks {
   kind: 'impact' | 'paths';

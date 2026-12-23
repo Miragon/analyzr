@@ -22,7 +22,8 @@ export const ANSWER_TEXTS = {
   generic: 'über einen allgemeinen Namen',
   morePaths: 'Mehr Wege als gezeigt.',
   truncated: 'Die Suche endete vorzeitig; es können mehr sein.',
-  failed: 'Das Ergebnis konnte nicht geladen werden',
+  /** No path found, and the search stopped at its budget (§3.3): one may still exist. */
+  noPathTruncated: 'Die Suche endete vorzeitig; es kann einen Weg geben.',
 } as const;
 
 /** Why no path was found (§3.3, §4.8). */
@@ -53,7 +54,9 @@ export const impactLines = {
 /** The paths' lines (§4.8). */
 export const pathLines = {
   hops: (n: number) => `Länge: bis ${formatCount(n)} ${n === 1 ? 'Verbindung' : 'Verbindungen'}`,
-  /** „3 Wege, der kürzeste über 2 Verbindungen“; past the search's budget the count is a minimum. */
+  /**
+   * „3 Wege, der kürzeste über 2 Verbindungen“; past the search's budget the count is a minimum.
+   */
   found: (count: number, shortest: number, complete = true) => {
     const via = `über ${formatCount(shortest)} ${shortest === 1 ? 'Verbindung' : 'Verbindungen'}`;
     const ways = count === 1 ? `1 Weg ${via}` : `${formatCount(count)} Wege, der kürzeste ${via}`;
@@ -72,20 +75,39 @@ export function onlyGenericKeys(edge: Pick<NetworkEdge, 'keys' | 'keyCount'> | u
   );
 }
 
+/** What a row's reason reads of its `via` edge in the network answer the browser holds. */
+export type ViaEdge = Pick<NetworkEdge, 'keys' | 'keyCount' | 'relations' | 'relationCount'>;
+
+/**
+ * The readable name of a message's or signal's `via` edge (§4.8, §9 "S5 as delivered" D4): the
+ * label of the sending element where every relation of the edge has the same one („Kreditprüfung
+ * abgeschlossen“, as the edge view shows it), else the edge's one key, the BPMN message's or
+ * signal's name („KreditpruefungAbgeschlossen“), else none. A flow has no relations: its key.
+ */
+export function messageName(edge: ViaEdge | undefined): string | undefined {
+  if (edge === undefined) return undefined;
+  const listed = edge.relations.length;
+  const labels = new Set(edge.relations.map((r) => r.fromLabel?.trim() ?? ''));
+  const [label] = labels;
+  const all = listed > 0 && (edge.relationCount ?? listed) === listed;
+  if (all && labels.size === 1 && label) return label;
+  return edge.keyCount === 1 ? edge.keys[0] : undefined;
+}
+
 /**
  * An impact row's reason (§4.8): „ruft „Kreditprüfung“ auf“, „empfängt „Kreditprüfung
  * abgeschlossen““. A message's or signal's one name comes from the `via` edge of the network
- * answer the browser holds (with its sender past distance 1); without it the process it came
- * from.
+ * answer the browser holds ({@link messageName}, with its sender past distance 1); without it the
+ * process it came from.
  */
 export function impactReason(
   direction: ImpactDirection,
   entry: Pick<ImpactEntry, 'distance' | 'via'>,
-  edge: Pick<NetworkEdge, 'keys' | 'keyCount'> | undefined,
+  edge: ViaEdge | undefined,
   nameOf: (ref: string) => string,
 ): string {
   const other = `„${nameOf(entry.via.from)}“`;
-  const key = edge?.keyCount === 1 ? edge.keys[0] : undefined;
+  const key = messageName(edge);
   const dependents = direction === 'dependents';
   const named = (verb: string, what: string, unnamed: string) =>
     key === undefined
@@ -101,7 +123,7 @@ export function impactReason(
     case 'signal':
       return named(dependents ? 'fängt' : 'sendet', 'das Signal ', 'ein Signal');
     case 'trigger':
-      return dependents ? `startet, wenn ${other} endet` : `startet mit seinem Ende ${other}`;
+      return dependents ? `startet, wenn ${other} endet` : `sein Ende startet ${other}`;
     case 'manual':
       return 'über manuelle Relation';
   }

@@ -46,11 +46,13 @@ import {
   lineFontSize,
   lineRoom,
   linesRoom,
+  markText,
   nameMode,
   oneLineName,
   overlaySize,
   tagText,
   tagWidth,
+  textTagWidth,
   wrapName,
   type Measure,
 } from '@/components/network/canvas/labels';
@@ -90,8 +92,10 @@ import {
   lineBaseline,
   nameBaseline,
   setLineStatus,
+  ZOOM_PROPERTY,
 } from '@/components/network/canvas/renderer';
 import { LINE_DASH, LINE_END, edgeGlyphs, type Glyph } from '@/components/network/edge-style';
+import type { NetworkMark } from '@/components/network/network-canvas-types';
 import { CANVAS_CHROME, fitArea, freeViewport } from '@/components/network/free-canvas';
 import { drawnCount, drawnStatus, type NetworkFilters } from '@/lib/network';
 
@@ -599,6 +603,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     status: new Map(),
     counts: new Map([['edge-0', 2]]),
     around: new Set<string>(),
+    analysed: false,
     marks: new Map(),
     ways: new Set<string>(),
   };
@@ -646,7 +651,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
           expect(o.position).toEqual(tagAnchor(n.box));
           const width =
             className === 'analyzr-net-mark'
-              ? tagWidth(state.marks.get(n.id)!.distance!, measure)
+              ? textTagWidth(markText(state.marks.get(n.id)!), measure)
               : tagWidth(n.openEnds, measure);
           const right = (n.box.x + o.position.left) * zoom - TAG_INSET;
           const middle = (n.box.y + o.position.top) * zoom;
@@ -1019,18 +1024,19 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
 
   /**
    * An impact over the crowd: distances of one and two digits, on boxes with and without open
-   * ends and with long names, reached over „gilt“ and only over open relations, and one process
-   * on a path (no distance).
+   * ends and with long names, reached over „gilt“ and only over open relations; one process on a
+   * path (no tag) and a path's target („Ziel“).
    */
-  const MARKS = new Map([
-    ['node-0', { distance: 10, look: 'holds' as const }],
-    ['node-1', { distance: 1, look: 'holds' as const }],
-    ['node-4', { distance: 10, look: 'open' as const }],
-    ['node-5', { distance: 2, look: 'open' as const }],
-    ['node-7', { distance: 2, look: 'holds' as const }],
-    ['node-3', { distance: null, look: 'path' as const }],
+  const MARKS = new Map<string, NetworkMark>([
+    ['node-0', { distance: 10, look: 'holds', target: false }],
+    ['node-1', { distance: 1, look: 'holds', target: false }],
+    ['node-4', { distance: 10, look: 'open', target: false }],
+    ['node-5', { distance: 2, look: 'open', target: false }],
+    ['node-7', { distance: 2, look: 'holds', target: false }],
+    ['node-3', { distance: null, look: 'holds', target: false }],
+    ['node-8', { distance: null, look: 'open', target: true }],
   ]);
-  const analysed: DrawingState = { ...quiet, marks: MARKS };
+  const analysed: DrawingState = { ...quiet, analysed: true, marks: MARKS };
   /** The text's rectangle on screen around a baseline `y` (screen px), its ink as Geist's. */
   const inkRect = (centre: number, width: number, y: number, px: number): Rect => ({
     left: centre - width / 2,
@@ -1057,7 +1063,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     }
     const names = createNameZoom(document.createElement('div'), (id) => gfx.get(id));
     names.drawn(crowd.nodes, [], mono6, overlayMeasure, mono);
-    names.marked(state.marks);
+    names.marked(state.marks, state.analysed);
     names.zoomed(zoom);
     return new Map(
       crowd.nodes.map((node) => {
@@ -1084,7 +1090,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       }),
     );
   }
-  /** The zooms of the task: 0.3 (and the least it stands for), the fits, 0.849, 0.85, 1 and more. */
+  /** The task's zooms: 0.3 (and the least it stands for), the fits, 0.849, 0.85, 1 and more. */
   const MARK_ZOOMS = [0.3 - ZOOM_ROUNDING, 0.3, 0.323, 0.394, 0.6, 0.849, 0.85, 1, 1.5];
 
   it('shows a reached process’s distance inside its own box from 0.3, clear of everything', () => {
@@ -1102,24 +1108,26 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
           analysed,
         );
         const marks = shown.filter((o) => o.className === 'analyzr-net-mark');
-        // one per reached process with a distance, none on the path's process
+        // one per reached process with a distance and on the target, none on the path's process
         expect(
           marks.map((m) => m.id),
           `${zoom}`,
-        ).toEqual(['node-0', 'node-1', 'node-4', 'node-5', 'node-7']);
+        ).toEqual(['node-0', 'node-1', 'node-4', 'node-5', 'node-7', 'node-8']);
         expect(marks.map((m) => m.text)).toEqual([
           'Abstand 10, gilt',
           'Abstand 1, gilt',
           'Abstand 10, nur über offene Relationen',
           'Abstand 2, nur über offene Relationen',
           'Abstand 2, gilt',
+          'Ziel, nur über offene Relationen',
         ]);
-        // from 0.3 to 0.85 in the count tag's place: no count tag on a reached box, the others
-        // keep theirs; from 0.85 „2 offen“ stays on the border beside it
+        // from 0.3 to 0.85 in the count tag's place, and no count tag on any box while an
+        // analysis is shown: no number reads two ways (UX review); from 0.85 „2 offen“ stays on
+        // the border beside it
         const tags = shown.filter((o) => o.className === 'analyzr-net-tag').map((o) => o.id);
         const badges = shown.filter((o) => o.className === 'analyzr-net-badge').map((o) => o.id);
         if (mode === 'line') {
-          expect(tags, `${zoom}`).toEqual(['node-9', 'node-10']);
+          expect(tags, `${zoom}`).toEqual([]);
           expect(badges).toEqual([]);
         } else {
           expect(tags).toEqual([]);
@@ -1170,6 +1178,16 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       'node-4',
       'node-5',
       'node-7',
+      'node-8',
+    ]);
+    // the count tags only without an analysis: the same boxes show theirs again
+    const back = added({ mode: 'line', counts: new Map() }, 0.6, mono6, quiet);
+    expect(back.filter((o) => o.className === 'analyzr-net-tag').map((o) => o.id)).toEqual([
+      'node-1',
+      'node-4',
+      'node-7',
+      'node-9',
+      'node-10',
     ]);
     // below 0.3 the boxes show no name, marked or not
     const names = nameRects(0.29);
@@ -1213,7 +1231,15 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     const line = gfx.get('node-0')!.querySelector('.analyzr-net-line-name')!;
     expect(line.textContent).toBe(oneLineName('Auskunftei-Schnittstelle', 0.6, mono6, w));
     expect(Number(line.getAttribute('x'))).toBe(lineRoom(0.6, w).centre);
+    // a box with open ends and no mark: its name not cut for a count tag an analysis hides
+    const nine = gfx.get('node-9')!.querySelector('.analyzr-net-line-name')!;
+    names.zoomed(0.394);
+    const cut = oneLineName('Bestellfreigabe', 0.394, mono6, tagWidth(1, mono6));
+    expect(cut).not.toBe(oneLineName('Bestellfreigabe', 0.394, mono6, 0));
+    expect(nine.textContent).toBe(oneLineName('Bestellfreigabe', 0.394, mono6, 0));
     names.marked(new Map());
+    expect(nine.textContent).toBe(cut);
+    names.zoomed(0.6);
     expect(line.textContent).toBe(oneLineName('Auskunftei-Schnittstelle', 0.6, mono6, 0));
     names.zoomed(1);
     for (const node of crowd.nodes)
@@ -1238,23 +1264,35 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     expect(css).toMatch(
       /\.analyzr-net-mark\[data-look='holds'\] \{\s*background: var\(--cd-blau\);\s*color: var\(--cd-weiss\);/,
     );
-    // „gilt“ and a path: a solid outline; open: a tinted box; no dash on any of them (the search
-    // hit's ring is dashed, 5 px outside the box)
+    // „gilt“ (on a path too): a solid outline; open: a tinted box; no dash on any of them (the
+    // search hit's ring is dashed, 5 px outside the box)
     const analysis = css.slice(css.indexOf('.analyzr-net-holds'));
     expect(analysis).not.toMatch(/dasharray/);
+    expect(css).not.toMatch(/analyzr-net-path/);
+    // 2 px of the drawing or 1 px on screen; the selection 3 px or 2 px on screen: the start
+    // stays the selection at every zoom, the overview's fits too (UX review, D2)
     expect(css).toMatch(
-      /\.analyzr-net-holds \.analyzr-net-box,\s*\.analyzr-net \.djs-element\.analyzr-net-path \.analyzr-net-box \{\s*stroke: var\(--cd-blau\);\s*stroke-width: 2px;/,
+      /\.analyzr-net-holds \.analyzr-net-box \{\s*stroke: var\(--cd-blau\);\s*stroke-width: max\(2px, calc\(1px \/ var\(--analyzr-net-zoom, 1\)\)\);/,
     );
     expect(css).toMatch(/\.analyzr-net-open \.analyzr-net-box \{\s*fill: var\(--cd-info-soft\);/);
-    // thinner than the selection's 3 px, so the start stays the selection
     expect(css).toMatch(
-      /\.selected \.analyzr-net-box \{\s*stroke: var\(--cd-blau\);\s*stroke-width: 3px;/,
+      /\.selected \.analyzr-net-box \{\s*stroke: var\(--cd-blau\);[^}]*stroke-width: max\(3px, calc\(2px \/ var\(--analyzr-net-zoom, 1\)\)\);/,
     );
+    expect(ZOOM_PROPERTY).toBe('--analyzr-net-zoom');
+    const onScreenWidth = (drawing: number, least: number, zoom: number) =>
+      Math.max(drawing * zoom, least);
+    for (const zoom of [0.3, 0.323, 0.394, 0.6, 0.85, 1, 1.5]) {
+      const selected = onScreenWidth(3, 2, zoom);
+      const holds = onScreenWidth(2, 1, zoom);
+      expect(selected / holds, `${zoom}`).toBeGreaterThanOrEqual(1.5);
+      // the selection's outer half stays inside the hit's ring (5 px out, 2 px wide)
+      expect(selected / 2, `${zoom}`).toBeLessThan((5 - 1) * zoom);
+    }
     // an edge the analysis goes over: darker and thicker than the others, thinner than selected
     expect(css).toMatch(
       /\.analyzr-net-way \.analyzr-net-line \{\s*stroke: var\(--cd-schwarz\);\s*stroke-width: 2.5px;/,
     );
-    const tag = markTag(3, 'open');
+    const tag = markTag({ distance: 3, look: 'open', target: false })!;
     expect(tag.className).toBe('analyzr-net-mark');
     expect(tag.dataset['look']).toBe('open');
     expect([...tag.childNodes].map((n) => n.textContent)).toEqual([
@@ -1263,6 +1301,19 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       ', nur über offene Relationen',
     ]);
     expect([...tag.children].map((c) => c.className)).toEqual(['analyzr-net-sr', 'analyzr-net-sr']);
+    // the paths' target: „Ziel“, with its certainty where a path reaches it; a process on a path
+    // shows no text
+    const target = markTag({ distance: null, look: 'holds', target: true })!;
+    expect([...target.childNodes].map((n) => n.textContent)).toEqual(['Ziel', ', gilt']);
+    const none = markTag({ distance: null, look: null, target: true })!;
+    expect(none.dataset['look']).toBe('none');
+    expect(none.textContent).toBe('Ziel');
+    expect(markTag({ distance: null, look: 'open', target: false })).toBeNull();
+    // the renderer sets the zoom on the container, which the strokes above read
+    const container = document.createElement('div');
+    const zoomed = createNameZoom(container, () => undefined);
+    zoomed.zoomed(0.394);
+    expect(container.style.getPropertyValue(ZOOM_PROPERTY)).toBe('0.394');
   });
 });
 
@@ -1731,11 +1782,11 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
   it('an analysis of the selection: what it marks takes the neighbours’ place (S5, §4.8)', () => {
     const analysis = {
       kind: 'impact' as const,
-      nodes: new Map([
-        ['a#P', { distance: 1, look: 'holds' as const }],
-        ['b#P', { distance: 1, look: 'holds' as const }],
-        ['c#P', { distance: 2, look: 'open' as const }],
-        ['gone#P', { distance: 1, look: 'open' as const }],
+      nodes: new Map<string, NetworkMark>([
+        ['a#P', { distance: 1, look: 'holds', target: false }],
+        ['b#P', { distance: 1, look: 'holds', target: false }],
+        ['c#P', { distance: 2, look: 'open', target: false }],
+        ['gone#P', { distance: 1, look: 'open', target: false }],
       ]),
       edges: new Set(['call|a#P|b#P', 'signal|b#P|c#P', 'message|x#P|y#P']),
     };
@@ -1749,10 +1800,11 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     expect(state.selected).toBe(idOf('a#P'));
     expect(state.marks).toEqual(
       new Map([
-        [idOf('b#P'), { distance: 1, look: 'holds' }],
-        [idOf('c#P'), { distance: 2, look: 'open' }],
+        [idOf('b#P'), { distance: 1, look: 'holds', target: false }],
+        [idOf('c#P'), { distance: 2, look: 'open', target: false }],
       ]),
     );
+    expect(state.analysed).toBe(true);
     // an edge the filters hide stays hidden, not a way
     expect(state.ways).toEqual(new Set([edgeId('call|a#P|b#P')]));
     expect(state.around).toEqual(
@@ -1774,7 +1826,7 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
       selection: { kind: 'edge', key: 'call|a#P|b#P' },
       analysis,
     });
-    expect([edge.marks.size, edge.ways.size]).toEqual([0, 0]);
+    expect([edge.marks.size, edge.ways.size, edge.analysed]).toEqual([0, 0, false]);
     const plain = drawingState(drawing, network, {
       ...base,
       selection: { kind: 'process', ref: 'a#P' },
@@ -1783,7 +1835,7 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     expect(plain.around).toEqual(
       new Set([idOf('a#P'), idOf('b#P'), edgeId('call|a#P|b#P'), edgeId('message|b#P|a#P')]),
     );
-    expect([plain.marks.size, plain.ways.size]).toEqual([0, 0]);
+    expect([plain.marks.size, plain.ways.size, plain.analysed]).toEqual([0, 0, false]);
   });
 
   it('fits the selection around what it keeps lit', () => {

@@ -6,12 +6,13 @@ import type {
   NetworkPaths,
 } from '@analyzr/client';
 import { CircleCheckIcon, CircleDashedIcon, InfoIcon } from 'lucide-react';
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useId, useMemo, type ReactNode } from 'react';
 
 import { ErrorText } from '@/components/error-text';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { RELATION_STATUSES } from '@/lib/labels';
 import {
+  ANALYSIS_TEXTS,
   CERTAINTY_LABEL,
   edgeTypeLabel,
   formatCount,
@@ -46,10 +47,27 @@ import { Section } from './network-panel';
  * delivered" D10).
  */
 const IMPACT_ROWS_SHOWN = { net: 20, list: 8 } as const;
+
+/**
+ * „und n weitere“ under the impact's rows (§4.8); beside „Liste“ also where the rest is listed,
+ * as the view „Netz“ lists up to 20 (§9 "S5 as delivered" D10).
+ */
+function impactRest(rest: number, reached: number, list: boolean): string {
+  const more = `und ${formatCount(rest)} weitere`;
+  if (!list) return more;
+  const there = Math.min(reached, IMPACT_ROWS_SHOWN.net) - IMPACT_ROWS_SHOWN.list;
+  return there >= rest
+    ? `${more} in der Ansicht „Netz“`
+    : `${more}, ${formatCount(there)} davon in der Ansicht „Netz“`;
+}
+
 /** Open ends of the impact listed under „Hier endet das Wissen …“ before „und n weitere“. */
 const OPEN_ENDS_SHOWN = 3;
 
 const CERTAINTY_ICONS = { holds: CircleCheckIcon, open: CircleDashedIcon } as const;
+
+/** A name in a path's chain: a long one without spaces breaks inside the panel. */
+const CHAIN_NAME = 'min-w-0 [overflow-wrap:anywhere]';
 
 /** „gilt“ or „nur über offene Relationen“, as an icon and text (§4.8). */
 function Certainty({ certainty }: { certainty: ImpactCertainty }) {
@@ -73,7 +91,7 @@ function Body<T>({
   if (result.status === 'failed')
     return (
       <Alert variant="destructive" data-testid="network-analysis-failed">
-        <AlertTitle>{ANSWER_TEXTS.failed}</AlertTitle>
+        <AlertTitle>{ANALYSIS_TEXTS.failed}</AlertTitle>
         <AlertDescription>
           <ErrorText error={result.error} />
         </AlertDescription>
@@ -88,6 +106,16 @@ function Body<T>({
   return <>{children(result.answer)}</>;
 }
 
+/** A separator and what follows it, kept on one line: no line ends with a dangling „·“. */
+function Then({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-x-1.5 whitespace-nowrap">
+      <span aria-hidden>·</span>
+      {children}
+    </span>
+  );
+}
+
 function ImpactRow({
   entry,
   reason,
@@ -99,27 +127,31 @@ function ImpactRow({
   generic: boolean;
   onSelect: (ref: string) => void;
 }) {
+  const id = useId();
   return (
     <li className="flex min-w-0 flex-col gap-0.5" data-testid="network-impact-row">
       <button
         type="button"
         className="min-w-0 truncate text-left text-sm text-link hover:underline"
         title={entry.name}
+        aria-describedby={id}
         onClick={() => onSelect(entry.ref)}
       >
         {entry.name}
       </button>
-      <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-        <span data-testid="network-impact-reason">{reason}</span>
-        <span aria-hidden>·</span>
-        <Certainty certainty={entry.certainty} />
+      <p id={id} className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+        <span className="min-w-0 [overflow-wrap:anywhere]" data-testid="network-impact-reason">
+          {reason}
+        </span>
+        <Then>
+          <Certainty certainty={entry.certainty} />
+        </Then>
         {generic ? (
-          <>
-            <span aria-hidden>·</span>
+          <Then>
             <span className="font-medium text-foreground" data-testid="network-impact-generic">
               {ANSWER_TEXTS.generic}
             </span>
-          </>
+          </Then>
         ) : null}
       </p>
     </li>
@@ -190,7 +222,7 @@ export function ImpactAnswer({
               ))}
               {rest > 0 ? (
                 <p className="text-sm text-muted-foreground" data-testid="network-impact-more">
-                  {`und ${formatCount(rest)} weitere`}
+                  {impactRest(rest, answer.reachedCount, list)}
                 </p>
               ) : null}
               {answer.truncated ? (
@@ -261,7 +293,9 @@ export function PathsAnswer({
                   <p data-testid="network-path-hint">{PATH_HINTS[answer.hint]}</p>
                 ) : null}
                 {answer.complete ? null : (
-                  <p className="text-muted-foreground">{ANSWER_TEXTS.truncated}</p>
+                  <p className="text-muted-foreground" data-testid="network-paths-truncated">
+                    {ANSWER_TEXTS.noPathTruncated}
+                  </p>
                 )}
               </div>
             ) : (
@@ -272,8 +306,10 @@ export function PathsAnswer({
                 <ol className="flex list-decimal flex-col gap-2 pl-5" data-testid="network-paths">
                   {answer.paths.map((path, i) => (
                     <li key={i} className="text-sm" data-testid="network-path">
-                      <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                        <span>{nameIn(path.hops[0]?.from ?? answer.from.ref)}</span>
+                      <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+                        <span className={CHAIN_NAME}>
+                          {nameIn(path.hops[0]?.from ?? answer.from.ref)}
+                        </span>
                         {path.hops.map((hop, k) => {
                           const Icon = EDGE_TYPE_ICONS[hop.type];
                           return (
@@ -283,7 +319,7 @@ export function PathsAnswer({
                                 aria-label={edgeTypeLabel(hop.type)}
                                 className="size-3.5 shrink-0 text-muted-foreground"
                               />
-                              <span>{nameIn(hop.to)}</span>
+                              <span className={CHAIN_NAME}>{nameIn(hop.to)}</span>
                             </Fragment>
                           );
                         })}
@@ -294,11 +330,18 @@ export function PathsAnswer({
                     </li>
                   ))}
                 </ol>
-                {answer.pathCount > answer.paths.length || !answer.complete ? (
+                {answer.pathCount > answer.paths.length ? (
                   <p className="text-sm text-muted-foreground" data-testid="network-paths-more">
                     {ANSWER_TEXTS.morePaths}
                   </p>
-                ) : null}
+                ) : answer.complete ? null : (
+                  <p
+                    className="text-sm text-muted-foreground"
+                    data-testid="network-paths-truncated"
+                  >
+                    {ANSWER_TEXTS.truncated}
+                  </p>
+                )}
               </>
             )}
           </>

@@ -1,5 +1,7 @@
 import { NETWORK_NODE_WIDTH, OVERVIEW_MIN_SCALE } from '@analyzr/contracts/network-layout';
 
+import type { NetworkMark } from '../network-canvas-types';
+
 /**
  * A process's name in its 220 × 52 box (M5 §4.4, decisions 47 and 48), by the drawing's zoom:
  * - from {@link TWO_LINES_MIN_ZOOM} (0.85) wrapped between words to at most two lines of 13 px
@@ -191,7 +193,19 @@ export function tagText(count: number): string | null {
 
 /** The tag's width on screen (px) for `count` open ends, its text measured by `measure`, or 0. */
 export function tagWidth(count: number, measure: Measure): number {
-  const text = tagText(count);
+  return textTagWidth(tagText(count), measure);
+}
+
+/** The text an analysis's tag shows (M5 §4.8): the distance, „Ziel“ on the paths' target. */
+export function markText(mark: NetworkMark): string | null {
+  return mark.distance !== null ? String(mark.distance) : mark.target ? 'Ziel' : null;
+}
+
+/**
+ * A tag's width on screen (px) for its text (a count, an analysis's distance or „Ziel“) measured
+ * by `measure`, at least as wide as tall; 0 for none.
+ */
+export function textTagWidth(text: string | null, measure: Measure): number {
   return text === null
     ? 0
     : Math.max(TAG_HEIGHT, measure(text) + 2 * (TAG_PADDING_X + OVERLAY_BORDER));

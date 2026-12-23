@@ -134,7 +134,6 @@ export function createNetworkDiagram(
     'analyzr-net-hit',
     'analyzr-net-holds',
     'analyzr-net-open',
-    'analyzr-net-path',
     'analyzr-net-way',
   ] as const;
 
@@ -189,7 +188,6 @@ export function createNetworkDiagram(
           'analyzr-net-hit': next.hits.has(id),
           'analyzr-net-holds': look === 'holds',
           'analyzr-net-open': look === 'open',
-          'analyzr-net-path': look === 'path',
           'analyzr-net-way': next.ways.has(id),
         };
         for (const marker of markers) {
@@ -207,7 +205,7 @@ export function createNetworkDiagram(
       const target = next.selected === null ? undefined : registry.get(next.selected);
       if (target) selection.select(target);
       else selection.select(null);
-      names.marked(next.marks);
+      names.marked(next.marks, next.analysed);
       shown.applied(next);
     },
     fit(box, area, min = 0) {

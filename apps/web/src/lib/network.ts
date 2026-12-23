@@ -18,7 +18,7 @@ import {
 import { compareNames } from '@analyzr/contracts/network-layout';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 
-import type { NetworkAnalysisMarks } from '@/components/network/network-canvas-types';
+import type { NetworkAnalysisMarks, NetworkMark } from '@/components/network/network-canvas-types';
 
 import { api, unwrapWithResponse } from './api';
 import {
@@ -43,7 +43,10 @@ import { keys } from './queries';
 /** What `GET …/network` answers: the network, or past a read bound only the totals. */
 export type NetworkAnswer = ProcessNetwork | NetworkReadTooLarge;
 
-/** An answer of the network's routes and its ETag, which the next request sends as `If-None-Match`. */
+/**
+ * An answer of the network's routes and its ETag, which the next request sends as
+ * `If-None-Match`.
+ */
 export interface Tagged<T> {
   etag: string | null;
   answer: T;
@@ -557,8 +560,11 @@ export const ANALYSIS_TEXTS = {
   dependencies: 'Wovon hängt der Prozess ab?',
   paths: 'Weg suchen',
   to: 'Nach …',
+  /** „Weg suchen“'s commit: the arrow keys only move the choice in „Nach …“. */
+  go: 'Wege zeigen',
   include: 'Nur über geltende Relationen',
   pending: 'Wird berechnet …',
+  failed: 'Das Ergebnis konnte nicht geladen werden',
 } as const;
 
 /** The impact's heading (§4.8): „Ändert sich „Kreditprüfung“, betrifft das:“. */
@@ -591,22 +597,36 @@ export function impactMarks(answer: NetworkImpact): NetworkAnalysisMarks {
   return {
     kind: 'impact',
     nodes: new Map(
-      answer.reached.map((e) => [e.ref, { distance: e.distance, look: e.certainty }] as const),
+      answer.reached.map(
+        (e) => [e.ref, { distance: e.distance, look: e.certainty, target: false }] as const,
+      ),
     ),
     edges: new Set(answer.reached.map((e) => viaEdgeKey(answer.direction, e))),
   };
 }
 
-/** What the paths mark on the drawing: the processes after the start and the hops' edges. */
+/**
+ * What the paths mark on the drawing: the processes after the start, „gilt“ where a path through
+ * one needs no open relation, else open; the target, also without a path („Kein Weg“, §4.8); and
+ * the hops' edges.
+ */
 export function pathMarks(answer: NetworkPaths): NetworkAnalysisMarks {
-  const hops = answer.paths.flatMap((p) => p.hops);
+  const nodes = new Map<string, NetworkMark>();
+  for (const path of answer.paths)
+    for (const hop of path.hops) {
+      if (hop.to === answer.from.ref) continue;
+      const holds = !path.needsOpen || nodes.get(hop.to)?.look === 'holds';
+      nodes.set(hop.to, {
+        distance: null,
+        look: holds ? 'holds' : 'open',
+        target: hop.to === answer.to.ref,
+      });
+    }
+  if (!nodes.has(answer.to.ref))
+    nodes.set(answer.to.ref, { distance: null, look: null, target: true });
   return {
     kind: 'paths',
-    nodes: new Map(
-      hops
-        .filter((h) => h.to !== answer.from.ref)
-        .map((h) => [h.to, { distance: null, look: 'path' }] as const),
-    ),
-    edges: new Set(hops.map((h) => h.edgeKey)),
+    nodes,
+    edges: new Set(answer.paths.flatMap((p) => p.hops.map((h) => h.edgeKey))),
   };
 }

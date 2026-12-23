@@ -7,9 +7,19 @@ import type {
   NetworkReadTooLarge,
 } from '@analyzr/client';
 import { GitForkIcon, GitMergeIcon, RouteIcon } from 'lucide-react';
-import { lazy, Suspense, useId, useMemo, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 
+import { ErrorText } from '@/components/error-text';
 import { PickerList } from '@/components/picker-list';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Spinner } from '@/components/ui/spinner';
@@ -23,13 +33,17 @@ import {
 } from '@/lib/network';
 import { backOnEscape } from '@/lib/use-shortcuts';
 
+import type * as AnswersModule from './network-analysis-answers';
 import { BackButton, NetworkLegend, type Picking } from './network-panel';
 
 /**
  * The selected process's analyses in the panel (M5 §4.3, §4.8): the three questions below
  * „Offene Enden“ and the frame of their answers (the way back, the heading, „Nur über geltende
  * Relationen“). The answers themselves (`network-analysis-answers.tsx`) are a chunk of their own,
- * loaded when one is asked for, so opening the map loads none of them (the bundle guard's 30 KB).
+ * so opening the map loads none of them (the bundle guard's 30 KB): the process view loads it
+ * once a process is selected, a link's answer view at once, and the view shows an answer as soon
+ * as both are there, without a Suspense fallback whose reveal React holds 300 ms (§9 "S5 as
+ * delivered" D12).
  */
 
 /** An analysis's answer as the panel shows it (§4.9's patterns). */
@@ -40,18 +54,48 @@ export type AnalysisResult<T> =
   | { status: 'ok'; answer: T };
 
 /**
- * Options the „Nach …“ picker shows at once: with the shell and the process view, whose lists
- * fold while it is open, it stays within UX9's 60 controls (M5 §4.6); beside „Liste“ four, as a
- * full page of 40 rows is there too (§9 "S5 as delivered" D10). The search narrows the rest.
+ * Options the „Nach …“ picker shows at once, within UX9's 60 controls (M5 §4.6): beside the
+ * drawing 20; beside „Liste“ three, as a full page of 40 rows is there too and the process
+ * view's lists fold while the picker is open (§9 "S5 as delivered" D10). The search narrows the
+ * rest.
  */
-const TARGETS_SHOWN = { net: 20, list: 4 } as const;
+const TARGETS_SHOWN = { net: 20, list: 3 } as const;
 
-const ImpactAnswer = lazy(() =>
-  import('./network-analysis-answers').then((m) => ({ default: m.ImpactAnswer })),
-);
-const PathsAnswer = lazy(() =>
-  import('./network-analysis-answers').then((m) => ({ default: m.PathsAnswer })),
-);
+type Answers = typeof AnswersModule;
+let loaded: Answers | null = null;
+let loading: Promise<Answers> | null = null;
+
+/** Loads the answers' chunk once; a load that failed is tried again on the next call. */
+function loadAnswers(): Promise<Answers> {
+  loading ??= import('./network-analysis-answers').then(
+    (module) => (loaded = module),
+    (error: unknown) => {
+      loading = null;
+      throw error;
+    },
+  );
+  return loading;
+}
+
+/** The answers' chunk once it is there (`null` before), or the error its load failed with. */
+function useAnswers(): { answers: Answers | null; error: unknown } {
+  const [state, setState] = useState<{ answers: Answers | null; error: unknown }>({
+    answers: loaded,
+    error: null,
+  });
+  useEffect(() => {
+    if (state.answers !== null) return;
+    let live = true;
+    loadAnswers().then(
+      (answers) => live && setState({ answers, error: null }),
+      (error: unknown) => live && setState({ answers: null, error }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [state.answers]);
+  return state;
+}
 
 /** „Wird berechnet …“: an answer on its way, or its chunk. */
 function Pending() {
@@ -64,6 +108,19 @@ function Pending() {
       <Spinner />
       {ANALYSIS_TEXTS.pending}
     </p>
+  );
+}
+
+/** The answers' chunk on its way („Wird berechnet …“), or its load failed. */
+function Loading({ error }: { error: unknown }) {
+  if (error === null) return <Pending />;
+  return (
+    <Alert variant="destructive" data-testid="network-analysis-failed">
+      <AlertTitle>{ANALYSIS_TEXTS.failed}</AlertTitle>
+      <AlertDescription>
+        <ErrorText error={error} />
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -84,16 +141,46 @@ export function AnalysisActions({
   nodes: readonly NetworkNode[];
   /** Beside „Liste“: fewer options at once. */
   list: boolean;
-  /** The picker open or not, which the process view folds its lists by. */
+  /** The picker open or not, which the process view folds its lists by beside „Liste“. */
   picking: Picking;
   onImpact: (direction: ImpactDirection) => void;
   onPath: (to: string) => void;
 }) {
   const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  // the answers' chunk, so an answer shows as soon as it arrives
+  useEffect(() => {
+    loadAnswers().catch(() => undefined);
+  }, []);
   const targets = useMemo(
     () => sortNodes(nodes.filter((n) => n.ref !== node.ref)),
     [nodes, node.ref],
   );
+  const close = () => {
+    setPicking(false);
+    setPicked(null);
+    toggle.current?.focus();
+  };
+  // The arrow keys move the choice in the list (Radix checks the option they reach): Enter on an
+  // option or „Wege zeigen“ asks for the paths; Esc closes the list, not the process view.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!picking) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    const option =
+      event.key === 'Enter' && event.target instanceof Element
+        ? event.target.closest('[role="radio"]')
+        : null;
+    const value = option?.getAttribute('data-value');
+    if (value) {
+      event.preventDefault();
+      onPath(value);
+    }
+  };
   const question = (direction: ImpactDirection, icon: ReactNode) => (
     <Button
       variant="outline"
@@ -108,15 +195,20 @@ export function AnalysisActions({
     </Button>
   );
   return (
-    <div className="flex flex-col gap-1.5" data-testid="network-analysis-actions">
+    <div
+      className="flex flex-col gap-1.5"
+      data-testid="network-analysis-actions"
+      onKeyDown={onKeyDown}
+    >
       {question('dependents', <GitForkIcon data-icon="inline-start" />)}
       {question('dependencies', <GitMergeIcon data-icon="inline-start" />)}
       <Button
+        ref={toggle}
         variant="outline"
         size="sm"
         className="justify-start"
         aria-expanded={picking}
-        onClick={() => setPicking(!picking)}
+        onClick={() => (picking ? close() : setPicking(true))}
         data-focus-key={analysisKey('paths', node.ref)}
         data-testid="network-paths-open"
       >
@@ -124,23 +216,36 @@ export function AnalysisActions({
         {ANALYSIS_TEXTS.paths}
       </Button>
       {picking ? (
-        <PickerList
-          items={targets}
-          valueOf={(n) => n.ref}
-          searchText={(n) => [n.name, n.poolName ?? '', n.model.name ?? '', n.model.key].join(' ')}
-          render={(n) => <span className="min-w-0 truncate">{nodeTitle(n)}</span>}
-          value={null}
-          onChange={onPath}
-          search={search}
-          onSearch={setSearch}
-          searchLabel={ANALYSIS_TEXTS.to}
-          placeholder="Prozess suchen …"
-          label="Ziel des Wegs"
-          emptyText="Kein anderer Prozess im Netz."
-          testId="network-path-target"
-          autoFocus
-          shown={list ? TARGETS_SHOWN.list : TARGETS_SHOWN.net}
-        />
+        <>
+          <PickerList
+            items={targets}
+            valueOf={(n) => n.ref}
+            searchText={(n) =>
+              [n.name, n.poolName ?? '', n.model.name ?? '', n.model.key].join(' ')
+            }
+            render={(n) => <span className="min-w-0 truncate">{nodeTitle(n)}</span>}
+            value={picked}
+            onChange={setPicked}
+            search={search}
+            onSearch={setSearch}
+            searchLabel={ANALYSIS_TEXTS.to}
+            placeholder="Prozess suchen …"
+            label="Ziel des Wegs"
+            emptyText="Kein anderer Prozess im Netz."
+            testId="network-path-target"
+            autoFocus
+            shown={list ? TARGETS_SHOWN.list : TARGETS_SHOWN.net}
+          />
+          <Button
+            size="sm"
+            className="self-start"
+            disabled={picked === null}
+            onClick={() => picked !== null && onPath(picked)}
+            data-testid="network-paths-go"
+          >
+            {ANALYSIS_TEXTS.go}
+          </Button>
+        </>
       ) : null}
     </div>
   );
@@ -193,7 +298,7 @@ function Frame({
         />
         <label htmlFor={id}>{ANALYSIS_TEXTS.include}</label>
       </div>
-      <Suspense fallback={<Pending />}>{children}</Suspense>
+      {children}
       {list ? null : <NetworkLegend />}
     </div>
   );
@@ -216,12 +321,15 @@ export function NetworkImpactView({
   edges: readonly NetworkEdge[];
   onSelect: (ref: string) => void;
 }) {
+  const { answers, error } = useAnswers();
   return (
     <Frame testId="network-impact" title={impactTitle(direction, frame.node.name)} {...frame}>
-      {result.status === 'pending' ? (
+      {answers === null ? (
+        <Loading error={error} />
+      ) : result.status === 'pending' ? (
         <Pending />
       ) : (
-        <ImpactAnswer
+        <answers.ImpactAnswer
           result={result}
           edges={edges}
           nameOf={frame.nameOf}
@@ -243,13 +351,16 @@ export function NetworkPathsView({
   to: string;
   result: AnalysisResult<NetworkPaths>;
 }) {
+  const { answers, error } = useAnswers();
   const target = result.status === 'ok' ? result.answer.to.name : frame.nameOf(to);
   return (
     <Frame testId="network-paths-view" title={pathsTitle(frame.node.name, target)} {...frame}>
-      {result.status === 'pending' ? (
+      {answers === null ? (
+        <Loading error={error} />
+      ) : result.status === 'pending' ? (
         <Pending />
       ) : (
-        <PathsAnswer result={result} nameOf={frame.nameOf} />
+        <answers.PathsAnswer result={result} nameOf={frame.nameOf} />
       )}
     </Frame>
   );

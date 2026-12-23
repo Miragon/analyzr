@@ -240,7 +240,12 @@ export interface DrawingState {
    * „Auswahl einpassen“; empty without a drawn selection.
    */
   readonly around: ReadonlySet<string>;
-  /** The drawn processes the analysis reaches, by id: their distance and look (M5 §4.8). */
+  /**
+   * An analysis is shown (M5 §4.8): from 0.3 to 0.85 no box shows its count tag then, so no
+   * number in a box reads two ways (§9 "S5 as delivered" D3).
+   */
+  readonly analysed: boolean;
+  /** The drawn processes the analysis marks, by id: their distance, look and target (§4.8). */
   readonly marks: ReadonlyMap<string, NetworkMark>;
   /** The drawn edges the analysis goes over (its `via` edges, the paths' hops), by id. */
   readonly ways: ReadonlySet<string>;
@@ -349,7 +354,19 @@ export function drawingState(
     // A process of the overview whose edges the filters all hide.
     for (const n of drawing.nodes) if (!n.strip && !touching.has(n.ref)) dimmed.add(n.id);
   }
-  return { hidden, dimmed, hits, labelled, selected, status, counts, around, marks, ways };
+  return {
+    hidden,
+    dimmed,
+    hits,
+    labelled,
+    selected,
+    status,
+    counts,
+    around,
+    analysed: analysis !== null,
+    marks,
+    ways,
+  };
 }
 
 /** The box around `ids` of the drawing (nodes and edges), `null` for none. */

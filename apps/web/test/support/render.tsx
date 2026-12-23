@@ -256,7 +256,9 @@ export async function networkCanvasModule(stub: NetworkCanvasStub) {
         data-analysis={
           props.analysis
             ? `${props.analysis.kind}:${[...props.analysis.nodes]
-                .map(([ref, m]) => `${ref}=${m.distance ?? ''}${m.look}`)
+                .map(
+                  ([ref, m]) => `${ref}=${m.distance ?? ''}${m.look ?? ''}${m.target ? '>' : ''}`,
+                )
                 .join(',')}|${[...props.analysis.edges].join(',')}`
             : ''
         }

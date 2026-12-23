@@ -23,10 +23,12 @@ import {
   lineFontSize,
   lineRoom,
   linesRoom,
+  markText,
   nameMode,
   oneLineName,
   tagWidth,
   textMeasure,
+  textTagWidth,
   wrapName,
   type Measure,
   type NameMode,
@@ -70,6 +72,12 @@ function svg<K extends keyof SVGElementTagNameMap>(
 /** The radius of a process box's corners and the gap of the search hit's outline around it. */
 export const NODE_RADIUS = 8;
 export const HIT_GAP = 5;
+/**
+ * The drawing's zoom as a CSS custom property on the container: the selection's and a reached
+ * box's outline keep a width on screen at the overview's zoom (`network-canvas.css`, §9 "S5 as
+ * delivered" D2).
+ */
+export const ZOOM_PROPERTY = '--analyzr-net-zoom';
 
 /** Sets a line's dashes for `status` (the filters can change it without a new drawing). */
 export function setLineStatus(line: Element | SVGElement | null, status: DrawnStatus): void {
@@ -250,10 +258,11 @@ export interface NameZoom {
   /** The zoom changed (or the view only moved): the names follow when what they show changes. */
   zoomed(zoom: number): void;
   /**
-   * An analysis's distance tags by node id (M5 §4.8): from 0.3 to 0.85 the name is cut before
-   * one instead of the count tag, from 0.85 its two lines wrap to the room left of it.
+   * An analysis's tags by node id (M5 §4.8), `analysed` while one is shown: from 0.3 to 0.85 the
+   * name is cut before a tag instead of the count tag, which no box shows then, from 0.85 its two
+   * lines wrap to the room left of it.
    */
-  marked(marks: ReadonlyMap<string, NetworkMark>): void;
+  marked(marks: ReadonlyMap<string, NetworkMark>, analysed?: boolean): void;
 }
 
 /**
@@ -277,8 +286,10 @@ export function createNameZoom(
   let rows: { row: DrawnText; width: number; size: number | null | undefined }[] = [];
   /** Each box's count tag's width on screen (0 for none). */
   let tags = new Map<string, number>();
-  /** Each reached box's distance tag's width on screen. */
+  /** Each marked box's tag's width on screen (its distance or „Ziel“). */
   let marks = new Map<string, number>();
+  /** An analysis is shown: no count tag, so no cut for one. */
+  let analysed = false;
   let measure: Measure | null = null;
   let overlays: Measure | null = null;
   /** The name at 13 px, for the two lines beside a distance tag. */
@@ -298,6 +309,8 @@ export function createNameZoom(
   const update = (force: boolean) => {
     const mode = nameMode(zoom);
     container.dataset['names'] = mode;
+    // the strokes that keep a width on screen at the overview's zoom (`network-canvas.css`)
+    container.style.setProperty(ZOOM_PROPERTY, String(zoom));
     if (measure === null) return;
     const names =
       force || shown === null || shown.mode !== mode || (mode === 'line' && shown.zoom !== zoom);
@@ -307,7 +320,7 @@ export function createNameZoom(
         const gfx = gfxOf(node.id);
         if (!gfx) continue;
         const mark = marks.get(node.id) ?? 0;
-        const tag = mark > 0 ? mark : (tags.get(node.id) ?? 0);
+        const tag = mark > 0 ? mark : analysed ? 0 : (tags.get(node.id) ?? 0);
         const wrapped = mode === 'lines' && mark > 0 ? wrappedOf(node, mark) : undefined;
         showName(gfx, node, zoom, measure, mode, tag, wrapped);
       }
@@ -333,13 +346,18 @@ export function createNameZoom(
       if (names) nameMeasure = names;
       update(true);
     },
-    marked(next) {
+    marked(next, nextAnalysed = next.size > 0) {
       const widths = new Map<string, number>();
-      for (const [id, mark] of next)
-        if (mark.distance !== null && overlays) widths.set(id, tagWidth(mark.distance, overlays));
+      for (const [id, mark] of next) {
+        const width = overlays ? textTagWidth(markText(mark), overlays) : 0;
+        if (width > 0) widths.set(id, width);
+      }
       const same =
-        widths.size === marks.size && [...widths].every(([id, w]) => marks.get(id) === w);
+        nextAnalysed === analysed &&
+        widths.size === marks.size &&
+        [...widths].every(([id, w]) => marks.get(id) === w);
       marks = widths;
+      analysed = nextAnalysed;
       if (!same) update(true);
     },
     zoomed(next) {

@@ -576,8 +576,16 @@ export function NetworkPage() {
   const onInclude = (accepted: boolean) => go({ include: accepted ? 'accepted' : undefined }, true);
 
   // ------------------------------------------------------------ the parts
-  /** The panel's process view is in sight, with its own „Ganzes Netz“: no floating one then. */
-  const panelOffersWhole = node !== undefined && edgeKey === null && (wide || sheet.expanded);
+  /**
+   * The panel's process view is in sight, with its own „Ganzes Netz“: no floating one then. The
+   * impact and paths views have none: the floating one stays.
+   */
+  const panelOffersWhole =
+    node !== undefined &&
+    edgeKey === null &&
+    impactAsked === null &&
+    pathsAsked === null &&
+    (wide || sheet.expanded);
   const listedEdge = edgeKey ? edges.find((e) => e.key === edgeKey) : undefined;
   // An edge of an overview past MAX_NETWORK_MEMBERS lists no member: `?focus=` of its source
   // lists them (M5 §2.2).
@@ -752,6 +760,8 @@ export function NetworkPage() {
             />
           ) : node ? (
             <NetworkProcess
+              // another process starts the view afresh: „Weg suchen“ closed, its search empty
+              key={node.ref}
               actions={(picking) => (
                 <AnalysisActions
                   node={node}

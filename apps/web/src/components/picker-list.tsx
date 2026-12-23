@@ -56,7 +56,10 @@ export interface PickerListProps<T> {
    * itself should say it too, for screen readers).
    */
   sectionOf?: (item: T) => string | null;
-  /** How many options show at once ({@link PICKER_SHOWN}): fewer where a screen's controls are few. */
+  /**
+   * How many options show at once ({@link PICKER_SHOWN}): fewer where a screen's controls are
+   * few.
+   */
   shown?: number;
   className?: string;
 }

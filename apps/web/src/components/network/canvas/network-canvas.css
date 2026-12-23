@@ -31,7 +31,8 @@
 }
 .analyzr-net .djs-element.selected .analyzr-net-box {
   stroke: var(--cd-blau);
-  stroke-width: 3px;
+  /* at least 2 px on screen (`--analyzr-net-zoom`): „kräftig“ at the overview's fits too (S5 D2) */
+  stroke-width: max(3px, calc(2px / var(--analyzr-net-zoom, 1)));
 }
 .analyzr-net .analyzr-net-name,
 .analyzr-net .analyzr-net-line-name {
@@ -229,17 +230,20 @@
 
 /*
  * The selected process's impact or paths (M5 §4.8), the rest dimmed as by the selection. A
- * process reached over „gilt“ and one on a path: a solid blau outline on its border, thinner
- * than the selection's. One reached only over open relations: its box tinted (`info-soft`), never
- * a dashed ring as a search hit has. The distance tag sits where the count tag sits, its size and
- * font (`TAG_HEIGHT`, `TAG_INSET`), round: filled blau with weiss for „gilt“, framed blau for
- * open. An edge the analysis goes over: a darker, thicker line than the others, the search hit's
- * blue where it is one.
+ * process reached over „gilt“ (on a path: one that needs no open relation): a solid blau outline
+ * on its border, thinner than the selection's. One reached only over open relations: its box
+ * tinted (`info-soft`), never a dashed ring as a search hit has. Below a zoom the outlines keep a
+ * width on screen (`--analyzr-net-zoom`, set by the renderer): the selection 3 px of the drawing
+ * or 2 px on screen, a reached box 2 px or 1 px, whichever is more, so the start and the boxes it
+ * reaches tell apart at the overview's fits too, and the hit's ring 5 px outside stays clear. The
+ * analysis's tag (a distance, „Ziel“) sits where the count tag sits, its size and font
+ * (`TAG_HEIGHT`, `TAG_INSET`), round: filled blau with weiss for „gilt“, framed blau otherwise.
+ * An edge the analysis goes over: a darker, thicker line than the others, the search hit's blue
+ * where it is one.
  */
-.analyzr-net .djs-element.analyzr-net-holds .analyzr-net-box,
-.analyzr-net .djs-element.analyzr-net-path .analyzr-net-box {
+.analyzr-net .djs-element.analyzr-net-holds .analyzr-net-box {
   stroke: var(--cd-blau);
-  stroke-width: 2px;
+  stroke-width: max(2px, calc(1px / var(--analyzr-net-zoom, 1)));
 }
 .analyzr-net .djs-element.analyzr-net-open .analyzr-net-box {
   fill: var(--cd-info-soft);

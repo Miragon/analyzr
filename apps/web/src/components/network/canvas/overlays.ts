@@ -4,12 +4,13 @@ import type { Element } from 'diagram-js/lib/model/Types';
 
 import { CERTAINTY_LABEL } from '@/lib/network';
 
-import type { NetworkMarkLook } from '../network-canvas-types';
+import type { NetworkMark } from '../network-canvas-types';
 import { edgeLabelPoint, type Drawing, type DrawingState } from './drawing';
 import {
   ONE_LINE_MIN_ZOOM,
   TWO_LINES_MIN_ZOOM,
   ZOOM_ROUNDING,
+  markText,
   nameMode,
   overlaySize,
   tagText,
@@ -35,12 +36,13 @@ import {
  * the edge's longest segment or beside it, else on another segment, clear of every box. The
  * stylesheet lets every click and hover through the overlays to the drawing below.
  *
- * An impact's distance (M5 §4.8) is a tag of the same size at the count tag's place, inside the
- * reached process's own box at its right end, from 0.3 at every zoom: from 0.3 to 0.85 in place
- * of the count tag (the panel lists the open ends then), from 0.85 beside „2 offen“ on the
- * border, the two lines wrapped to the room left of it (`renderer.ts`); below 0.3 none, as no
- * box shows a name there. Filled blau where the process is reached over „gilt“, framed blau on
- * the tinted box where it is reached only over open relations; it reads „Abstand 2, gilt“.
+ * An impact's distance (M5 §4.8), and „Ziel“ on the paths' target, is a tag of the same size at
+ * the count tag's place, inside the process's own box at its right end, from 0.3 at every zoom:
+ * from 0.3 to 0.85 in place of the count tag, which no box shows while an analysis is shown (the
+ * process view and „Liste“ keep the open ends), from 0.85 beside „2 offen“ on the border, the
+ * two lines wrapped to the room left of it (`renderer.ts`); below 0.3 none, as no box shows a
+ * name there. Filled blau where the process is reached over „gilt“, framed blau where it is
+ * reached only over open relations (on a tinted box) or not at all; it reads „Abstand 2, gilt“.
  */
 
 /** The overlay type of the map, removed as a whole before every new state. */
@@ -76,16 +78,19 @@ export function countTag(count: number): HTMLElement | null {
 }
 
 /**
- * An impact's distance tag (M5 §4.8): the distance shown, „Abstand “ before it and the certainty
- * after it for screen readers only, so it reads „Abstand 2, gilt“.
+ * An analysis's tag (M5 §4.8): the distance, „Abstand “ before it and the certainty after it for
+ * screen readers only, so it reads „Abstand 2, gilt“; the paths' target „Ziel“, with its
+ * certainty where a path reaches it. `null` where the mark shows no text.
  */
-export function markTag(distance: number, look: Exclude<NetworkMarkLook, 'path'>): HTMLElement {
+export function markTag(mark: NetworkMark): HTMLElement | null {
+  const text = markText(mark);
+  if (text === null) return null;
   const tag = span('analyzr-net-mark', '');
-  tag.dataset['look'] = look;
+  tag.dataset['look'] = mark.look ?? 'none';
   tag.append(
-    span('analyzr-net-sr', 'Abstand '),
-    String(distance),
-    span('analyzr-net-sr', `, ${CERTAINTY_LABEL[look]}`),
+    ...(mark.distance !== null ? [span('analyzr-net-sr', 'Abstand ')] : []),
+    text,
+    ...(mark.look ? [span('analyzr-net-sr', `, ${CERTAINTY_LABEL[mark.look]}`)] : []),
   );
   return tag;
 }
@@ -264,11 +269,11 @@ export interface OverlayView {
 
 /**
  * Adds the overlays of `state` to the drawn elements (`elementOf(id)`); returns the cleanup. By
- * `view`'s mode: from 0.3 to 0.85 (`line`) the open ends as the count tag inside the box, or an
- * impact's distance tag there, and „2×“ at its place; from 0.85 (`lines`) the distance tag,
- * „2 offen“ on the box's border and „2×“ on its edge's middle; below 0.3 (`far`) no open ends
- * and no distance (no box shows a name there, and „2 offen“ fully above a box covered the box
- * above it, S1) and „2×“ on its edge's middle.
+ * `view`'s mode: from 0.3 to 0.85 (`line`) the open ends as the count tag inside the box, or
+ * with an analysis its tag there and no count tag, and „2×“ at its place; from 0.85 (`lines`)
+ * an analysis's tag, „2 offen“ on the box's border and „2×“ on its edge's middle; below 0.3
+ * (`far`) no open ends and no analysis's tag (no box shows a name there, and „2 offen“ fully
+ * above a box covered the box above it, S1) and „2×“ on its edge's middle.
  */
 export function applyOverlays(
   overlays: Overlays,
@@ -288,12 +293,10 @@ export function applyOverlays(
       });
     }
     const mark = state.marks.get(node.id);
-    const distance =
-      mark?.distance != null && mark.look !== 'path' && view.mode !== 'far'
-        ? markTag(mark.distance, mark.look)
-        : null;
+    const distance = mark === undefined || view.mode === 'far' ? null : markTag(mark);
     if (view.mode === 'line') {
-      const tag = distance ?? countTag(node.openEnds);
+      // while an analysis is shown no count tag: no number in a box reads two ways
+      const tag = distance ?? (state.analysed ? null : countTag(node.openEnds));
       if (tag !== null)
         overlays.add(element, OVERLAY_TYPE, {
           position: tagAnchor(node.box),

@@ -299,9 +299,10 @@ export function NetworkLegend() {
           offene Enden eines Prozesses. Kräftig blau: die Auswahl. Blau gestrichelt umrandet: ein
           Treffer der Suche; eine blaue Linie: eine Verbindung, deren Nachricht oder Signal die
           Suche findet. Abgelehnte Relationen zeigt nur die Liste. Bei „Was betrifft eine Änderung?“
-          und „Wovon hängt der Prozess ab?“: der Abstand als Zahl in einem runden Feld rechts im
-          Kasten; blau umrandet, was gilt, blau hinterlegt, was nur über offene Relationen erreicht
-          wird. Ein gefundener Weg: blau umrandet, dunkle Linien.
+          und „Wovon hängt der Prozess ab?“ steht rechts im Kasten statt der offenen Enden der
+          Abstand, in einem blauen Feld; blau umrandet, was gilt, blau hinterlegt, was nur über
+          offene Relationen erreicht wird; dunkle Linien: worüber. Ein gefundener Weg: ebenso
+          umrandet oder hinterlegt, dunkle Linien, „Ziel“ im Kasten des Ziels.
         </p>
       </div>
     </section>
@@ -540,7 +541,7 @@ function Neighbours({
         })}
         {rest > 0 ? (
           <p className="text-sm text-muted-foreground" data-testid={`${testId}-more`}>
-            {`und ${formatCount(rest)} weitere in der Liste`}
+            {`und ${formatCount(rest)} weitere in der Ansicht „Netz“`}
           </p>
         ) : null}
       </div>
@@ -548,7 +549,7 @@ function Neighbours({
   );
 }
 
-/** „Weg suchen“'s picker, open or not: the process view folds its lists while it is open. */
+/** „Weg suchen“'s picker, open or not: beside „Liste“ the process view folds its lists then. */
 export interface Picking {
   open: boolean;
   onOpen: (open: boolean) => void;
@@ -561,8 +562,8 @@ export interface Picking {
  * lists hold what the drawing draws under the filters (beside „Liste“, with
  * Abgelehnt where it is chosen), so „und n weitere“ of the focus view points
  * at rows that are there. Beside „Liste“ they list {@link NEIGHBOURS_SHOWN_LIST} neighbours in
- * all, and while „Weg suchen“'s „Nach …“ list is open they fold, so its options take their place
- * (S5 D10).
+ * all, then „und n weitere in der Ansicht „Netz““, where they are whole, and while „Weg suchen“'s
+ * „Nach …“ list is open they fold, so its options take their place (S5 D10).
  */
 export function NetworkProcess({
   project,
@@ -658,7 +659,7 @@ export function NetworkProcess({
           </Button>
         ) : null}
       </div>
-      {picking ? null : (
+      {picking && list ? null : (
         <>
           <Neighbours
             title="Ausgehend"
