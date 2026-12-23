@@ -19,6 +19,7 @@ import {
   focusDrawing,
   overviewDrawing,
   type Drawing,
+  type DrawingState,
   type DrawnText,
 } from '@/components/network/canvas/drawing';
 import {
@@ -44,6 +45,7 @@ import {
   captionFontSize,
   lineFontSize,
   lineRoom,
+  linesRoom,
   nameMode,
   oneLineName,
   overlaySize,
@@ -74,6 +76,7 @@ import {
   countTag,
   countText,
   createOverlayZoom,
+  markTag,
   openEndsText,
   tagAnchor,
   type CountSide,
@@ -596,6 +599,8 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     status: new Map(),
     counts: new Map([['edge-0', 2]]),
     around: new Set<string>(),
+    marks: new Map(),
+    ways: new Set<string>(),
   };
   /** Screen rectangles relative to the canvas at `zoom` (the drawing's origin at 0). */
   type Rect = { left: number; top: number; right: number; bottom: number };
@@ -618,7 +623,12 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
    * D29's transform, „2×“ on its point or beside it by its side (`countRect`, the stylesheet's
    * transforms by `data-side`, pinned below).
    */
-  function added(view: OverlayView, zoom: number, measure: Measure = mono6) {
+  function added(
+    view: OverlayView,
+    zoom: number,
+    measure: Measure = mono6,
+    state: DrawingState = quiet,
+  ) {
     const out: { id: string; className: string; text: string; rect: Rect }[] = [];
     const overlays = {
       add: (
@@ -631,10 +641,13 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
         const text = o.html.textContent;
         const node = crowd.nodes.find((n) => n.id === element.id);
         let rect: Rect;
-        if (className === 'analyzr-net-tag') {
+        if (className === 'analyzr-net-tag' || className === 'analyzr-net-mark') {
           const n = node!;
           expect(o.position).toEqual(tagAnchor(n.box));
-          const width = tagWidth(n.openEnds, measure);
+          const width =
+            className === 'analyzr-net-mark'
+              ? tagWidth(state.marks.get(n.id)!.distance!, measure)
+              : tagWidth(n.openEnds, measure);
           const right = (n.box.x + o.position.left) * zoom - TAG_INSET;
           const middle = (n.box.y + o.position.top) * zoom;
           rect = {
@@ -663,7 +676,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       },
       remove: vi.fn(),
     };
-    applyOverlays(overlays as never, crowd, quiet, (id) => ({ id }) as never, view);
+    applyOverlays(overlays as never, crowd, state, (id) => ({ id }) as never, view);
     return out;
   }
 
@@ -1000,6 +1013,256 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       at: { x: 1081, y: 79 },
       side: 'middle',
     });
+  });
+
+  // ---------------------------------------------------------------- S5: an analysis (§4.8)
+
+  /**
+   * An impact over the crowd: distances of one and two digits, on boxes with and without open
+   * ends and with long names, reached over „gilt“ and only over open relations, and one process
+   * on a path (no distance).
+   */
+  const MARKS = new Map([
+    ['node-0', { distance: 10, look: 'holds' as const }],
+    ['node-1', { distance: 1, look: 'holds' as const }],
+    ['node-4', { distance: 10, look: 'open' as const }],
+    ['node-5', { distance: 2, look: 'open' as const }],
+    ['node-7', { distance: 2, look: 'holds' as const }],
+    ['node-3', { distance: null, look: 'path' as const }],
+  ]);
+  const analysed: DrawingState = { ...quiet, marks: MARKS };
+  /** The text's rectangle on screen around a baseline `y` (screen px), its ink as Geist's. */
+  const inkRect = (centre: number, width: number, y: number, px: number): Rect => ({
+    left: centre - width / 2,
+    right: centre + width / 2,
+    top: y - 0.73 * px,
+    bottom: y + 0.17 * px,
+  });
+  /**
+   * What each crowd box shows of its name at `zoom` with the marks of `state`, as the renderer
+   * draws it: one line (11 px measured by `mono6`) or two lines (13 px measured by `mono`), as
+   * rectangles on screen.
+   */
+  function nameRects(
+    zoom: number,
+    state: DrawingState = analysed,
+    exact = zoom,
+    overlayMeasure: Measure = mono6,
+  ) {
+    const gfx = new Map<string, SVGElement>();
+    for (const node of crowd.nodes) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      drawNode(g, node.box as never, node);
+      gfx.set(node.id, g);
+    }
+    const names = createNameZoom(document.createElement('div'), (id) => gfx.get(id));
+    names.drawn(crowd.nodes, [], mono6, overlayMeasure, mono);
+    names.marked(state.marks);
+    names.zoomed(zoom);
+    return new Map(
+      crowd.nodes.map((node) => {
+        const g = gfx.get(node.id)!;
+        const lines = g.querySelector('.analyzr-net-name')!;
+        const line = g.querySelector('.analyzr-net-line-name')!;
+        const rects: Rect[] = [];
+        if (lines.getAttribute('display') !== 'none')
+          for (const t of lines.querySelectorAll('tspan')) {
+            const x = (node.box.x + Number(t.getAttribute('x'))) * exact;
+            const y = (node.box.y + Number(t.getAttribute('y'))) * exact;
+            rects.push(inkRect(x, mono(t.textContent) * exact, y, NAME_FONT.size * exact));
+          }
+        else if (line.getAttribute('display') !== 'none') {
+          const size = Number(line.getAttribute('font-size'));
+          const x = (node.box.x + Number(line.getAttribute('x'))) * exact;
+          const y = (node.box.y + Number(line.getAttribute('y'))) * exact;
+          rects.push(inkRect(x, mono6(line.textContent), y, size * exact));
+        }
+        return [
+          node.id,
+          { rects, lines: [...lines.querySelectorAll('tspan')].map((t) => t.textContent) },
+        ];
+      }),
+    );
+  }
+  /** The zooms of the task: 0.3 (and the least it stands for), the fits, 0.849, 0.85, 1 and more. */
+  const MARK_ZOOMS = [0.3 - ZOOM_ROUNDING, 0.3, 0.323, 0.394, 0.6, 0.849, 0.85, 1, 1.5];
+
+  it('shows a reached process’s distance inside its own box from 0.3, clear of everything', () => {
+    const geist: Measure = (text) => [...text].reduce((w, c) => w + (c === '1' ? 4.7 : 6.8), 0);
+    for (const measure of [mono6, geist])
+      for (const zoom of MARK_ZOOMS) {
+        // diagram-js reports 0.3 for the least exact zoom it stands for: the names and the
+        // overlays follow the reported zoom, the screen the exact one
+        const reported = Math.max(zoom, ONE_LINE_MIN_ZOOM);
+        const mode = nameMode(reported);
+        const shown = added(
+          { mode, counts: countPlaces(crowd, analysed, measure) },
+          zoom,
+          measure,
+          analysed,
+        );
+        const marks = shown.filter((o) => o.className === 'analyzr-net-mark');
+        // one per reached process with a distance, none on the path's process
+        expect(
+          marks.map((m) => m.id),
+          `${zoom}`,
+        ).toEqual(['node-0', 'node-1', 'node-4', 'node-5', 'node-7']);
+        expect(marks.map((m) => m.text)).toEqual([
+          'Abstand 10, gilt',
+          'Abstand 1, gilt',
+          'Abstand 10, nur über offene Relationen',
+          'Abstand 2, nur über offene Relationen',
+          'Abstand 2, gilt',
+        ]);
+        // from 0.3 to 0.85 in the count tag's place: no count tag on a reached box, the others
+        // keep theirs; from 0.85 „2 offen“ stays on the border beside it
+        const tags = shown.filter((o) => o.className === 'analyzr-net-tag').map((o) => o.id);
+        const badges = shown.filter((o) => o.className === 'analyzr-net-badge').map((o) => o.id);
+        if (mode === 'line') {
+          expect(tags, `${zoom}`).toEqual(['node-9', 'node-10']);
+          expect(badges).toEqual([]);
+        } else {
+          expect(tags).toEqual([]);
+          expect(badges).toEqual(['node-1', 'node-4', 'node-7', 'node-9', 'node-10']);
+        }
+        const names = nameRects(reported, analysed, zoom, measure);
+        for (const m of marks) {
+          const node = crowd.nodes.find((n) => n.id === m.id)!;
+          const own = onScreen(node.box, zoom);
+          const label = `${node.name} at ${zoom}`;
+          // inside its own box, clear of the selection's stroke, TAG_INSET from the right border
+          expect(within(m.rect, own, 1.5 * zoom), label).toBe(true);
+          expect(m.rect.right).toBeCloseTo(own.right - TAG_INSET, 9);
+          expect(m.rect.bottom - m.rect.top).toBe(TAG_HEIGHT);
+          // never over another box: it reads as its own box's
+          expect(
+            crowd.nodes.filter((n) => n.id !== m.id && meets(m.rect, onScreen(n.box, zoom))),
+            label,
+          ).toEqual([]);
+          // never over its name, which ends TAG_GAP before it (two lines wrapped left of it)
+          const name = names.get(m.id)!;
+          expect(name.rects.length, label).toBeGreaterThan(0);
+          for (const r of name.rects) {
+            expect(meets(r, m.rect), label).toBe(false);
+            if (reported === zoom)
+              expect(r.right, label).toBeLessThanOrEqual(m.rect.left - TAG_GAP + 1e-9);
+          }
+          if (mode === 'lines') expect(name.lines.length).toBeLessThanOrEqual(2);
+        }
+        // nor over any other overlay: count tags, „2 offen“, „2×“, another distance
+        for (const m of marks)
+          for (const o of shown)
+            if (o !== m)
+              expect(meets(m.rect, o.rect), `${m.id} × ${o.id} ${o.className} at ${zoom}`).toBe(
+                false,
+              );
+      }
+  });
+
+  it('shows no distance below 0.3, nor on a dimmed process', () => {
+    const far = added({ mode: 'far' }, 0.29, mono6, analysed);
+    expect(far.filter((o) => o.className === 'analyzr-net-mark')).toEqual([]);
+    const dimmed = added({ mode: 'line', counts: new Map() }, 0.6, mono6, {
+      ...analysed,
+      dimmed: new Set(['node-0', 'node-1']),
+    });
+    expect(dimmed.filter((o) => o.className === 'analyzr-net-mark').map((o) => o.id)).toEqual([
+      'node-4',
+      'node-5',
+      'node-7',
+    ]);
+    // below 0.3 the boxes show no name, marked or not
+    const names = nameRects(0.29);
+    expect([...names.values()].every((n) => n.rects.length === 0)).toBe(true);
+  });
+
+  it('cuts and wraps a reached name to the room left of its distance, and back without it', () => {
+    // two lines from 0.85: wrapped to the room the tag leaves at the least zoom 0.85 stands for
+    const w = tagWidth(10, mono6);
+    const room = linesRoom(w);
+    const least = TWO_LINES_MIN_ZOOM - ZOOM_ROUNDING;
+    expect(room.centre + room.width / 2).toBeCloseTo(220 - (TAG_INSET + w + TAG_GAP) / least, 9);
+    expect(room.centre - room.width / 2).toBeCloseTo(12, 9);
+    expect(linesRoom(0)).toEqual({ width: 196, centre: 110 });
+    const at = (zoom: number, state: DrawingState) => nameRects(zoom, state).get('node-0')!;
+    // „Auskunftei-Schnittstelle“ fits 196 px on one line, not the room beside „10“
+    expect(at(0.85, quiet).lines).toEqual(['Auskunftei-Schnittstelle']);
+    expect(at(0.85, analysed).lines).toEqual(
+      wrapName('Auskunftei-Schnittstelle', mono, room.width),
+    );
+    expect(at(0.85, analysed).lines).toHaveLength(2);
+    // the analysis gone: the drawn lines again, centred, on the same boxes
+    const gfx = new Map<string, SVGElement>();
+    for (const node of crowd.nodes) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      drawNode(g, node.box as never, node);
+      gfx.set(node.id, g);
+    }
+    const names = createNameZoom(document.createElement('div'), (id) => gfx.get(id));
+    names.drawn(crowd.nodes, [], mono6, mono6, mono);
+    names.marked(MARKS);
+    const tspans = (id: string) =>
+      [...gfx.get(id)!.querySelectorAll('.analyzr-net-name tspan')].map((t) => ({
+        text: t.textContent,
+        x: Number(t.getAttribute('x')),
+      }));
+    expect(tspans('node-4').map((t) => t.x)).toEqual([room.centre]);
+    expect(tspans('node-0')).toHaveLength(2);
+    // one line from 0.3 to 0.85: cut to the room beside the distance, not the count tag
+    names.zoomed(0.6);
+    const line = gfx.get('node-0')!.querySelector('.analyzr-net-line-name')!;
+    expect(line.textContent).toBe(oneLineName('Auskunftei-Schnittstelle', 0.6, mono6, w));
+    expect(Number(line.getAttribute('x'))).toBe(lineRoom(0.6, w).centre);
+    names.marked(new Map());
+    expect(line.textContent).toBe(oneLineName('Auskunftei-Schnittstelle', 0.6, mono6, 0));
+    names.zoomed(1);
+    for (const node of crowd.nodes)
+      expect(tspans(node.id)).toEqual(node.lines.map((text) => ({ text, x: 110 })));
+  });
+
+  it('marks the look by classes the stylesheet paints: never a dashed ring for open ones', () => {
+    // the distance tag: the count tag's size and font, round, filled for „gilt“
+    const rule = /\.analyzr-net \.analyzr-net-mark \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    for (const declaration of [
+      'display: inline-block;',
+      'vertical-align: top;',
+      'box-sizing: border-box;',
+      'min-width: 13px;',
+      'padding: 0 3px;',
+      'border: 1px solid var(--cd-blau);',
+      'pointer-events: none;',
+      `transform: translate(calc(-100% - ${TAG_INSET}px), -50%);`,
+    ])
+      expect(rule, declaration).toContain(declaration);
+    expect(rule).toMatch(/font:\s*600 11px\/11px 'Geist Variable'/);
+    expect(css).toMatch(
+      /\.analyzr-net-mark\[data-look='holds'\] \{\s*background: var\(--cd-blau\);\s*color: var\(--cd-weiss\);/,
+    );
+    // „gilt“ and a path: a solid outline; open: a tinted box; no dash on any of them (the search
+    // hit's ring is dashed, 5 px outside the box)
+    const analysis = css.slice(css.indexOf('.analyzr-net-holds'));
+    expect(analysis).not.toMatch(/dasharray/);
+    expect(css).toMatch(
+      /\.analyzr-net-holds \.analyzr-net-box,\s*\.analyzr-net \.djs-element\.analyzr-net-path \.analyzr-net-box \{\s*stroke: var\(--cd-blau\);\s*stroke-width: 2px;/,
+    );
+    expect(css).toMatch(/\.analyzr-net-open \.analyzr-net-box \{\s*fill: var\(--cd-info-soft\);/);
+    // thinner than the selection's 3 px, so the start stays the selection
+    expect(css).toMatch(
+      /\.selected \.analyzr-net-box \{\s*stroke: var\(--cd-blau\);\s*stroke-width: 3px;/,
+    );
+    // an edge the analysis goes over: darker and thicker than the others, thinner than selected
+    expect(css).toMatch(
+      /\.analyzr-net-way \.analyzr-net-line \{\s*stroke: var\(--cd-schwarz\);\s*stroke-width: 2.5px;/,
+    );
+    const tag = markTag(3, 'open');
+    expect(tag.className).toBe('analyzr-net-mark');
+    expect(tag.dataset['look']).toBe('open');
+    expect([...tag.childNodes].map((n) => n.textContent)).toEqual([
+      'Abstand ',
+      '3',
+      ', nur über offene Relationen',
+    ]);
+    expect([...tag.children].map((c) => c.className)).toEqual(['analyzr-net-sr', 'analyzr-net-sr']);
   });
 });
 
@@ -1463,6 +1726,64 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
       selection: { kind: 'edge', key: 'signal|b#P|c#P' },
     });
     expect(hidden.selected).toBeNull();
+  });
+
+  it('an analysis of the selection: what it marks takes the neighbours’ place (S5, §4.8)', () => {
+    const analysis = {
+      kind: 'impact' as const,
+      nodes: new Map([
+        ['a#P', { distance: 1, look: 'holds' as const }],
+        ['b#P', { distance: 1, look: 'holds' as const }],
+        ['c#P', { distance: 2, look: 'open' as const }],
+        ['gone#P', { distance: 1, look: 'open' as const }],
+      ]),
+      edges: new Set(['call|a#P|b#P', 'signal|b#P|c#P', 'message|x#P|y#P']),
+    };
+    const state = drawingState(drawing, network, {
+      ...base,
+      selection: { kind: 'process', ref: 'a#P' },
+      hits: new Set(['d#P']),
+      analysis,
+    });
+    // the start is the selection, never marked; a process the drawing lacks is left out
+    expect(state.selected).toBe(idOf('a#P'));
+    expect(state.marks).toEqual(
+      new Map([
+        [idOf('b#P'), { distance: 1, look: 'holds' }],
+        [idOf('c#P'), { distance: 2, look: 'open' }],
+      ]),
+    );
+    // an edge the filters hide stays hidden, not a way
+    expect(state.ways).toEqual(new Set([edgeId('call|a#P|b#P')]));
+    expect(state.around).toEqual(
+      new Set([idOf('a#P'), idOf('b#P'), idOf('c#P'), edgeId('call|a#P|b#P')]),
+    );
+    // everything else dimmed, as the selection dims: the neighbour edge back, d, the strip
+    expect(state.dimmed).toEqual(
+      new Set([idOf('d#P'), idOf('e#P'), edgeId('message|b#P|a#P'), edgeId('flow|c#P|d#P')]),
+    );
+    expect(state.hidden.has(edgeId('signal|b#P|c#P'))).toBe(true);
+    // below 0.3 still the hits, the selection and its neighbours (decision 48)
+    expect(state.labelled).toEqual(new Set([idOf('a#P'), idOf('b#P'), idOf('d#P')]));
+    // „Auswahl einpassen“ fits what it marks
+    const box = boxAround(drawing, state.around)!;
+    expect(box.x + box.width).toBeGreaterThanOrEqual(612 + 220);
+    // no analysis without a process selected; none given: S4's state
+    const edge = drawingState(drawing, network, {
+      ...base,
+      selection: { kind: 'edge', key: 'call|a#P|b#P' },
+      analysis,
+    });
+    expect([edge.marks.size, edge.ways.size]).toEqual([0, 0]);
+    const plain = drawingState(drawing, network, {
+      ...base,
+      selection: { kind: 'process', ref: 'a#P' },
+      hits: new Set(['d#P']),
+    });
+    expect(plain.around).toEqual(
+      new Set([idOf('a#P'), idOf('b#P'), edgeId('call|a#P|b#P'), edgeId('message|b#P|a#P')]),
+    );
+    expect([plain.marks.size, plain.ways.size]).toEqual([0, 0]);
   });
 
   it('fits the selection around what it keeps lit', () => {

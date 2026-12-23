@@ -46,10 +46,18 @@ export interface NetworkDiagram {
   /**
    * Replaces the drawing (no fit; see {@link fit}); `lineMeasure` measures a name on one line at
    * 11 px, `overlayMeasure` an overlay's text, a count tag's number and a text row's text, for
-   * the zoom from 0.3 to 0.85.
+   * the zoom from 0.3 to 0.85, `nameMeasure` a name at 13 px (the two lines beside a distance tag).
    */
-  draw(drawing: Drawing, lineMeasure: Measure, overlayMeasure: Measure): void;
-  /** Hidden, dimmed, hit and selected elements, the line statuses and the overlays. */
+  draw(
+    drawing: Drawing,
+    lineMeasure: Measure,
+    overlayMeasure: Measure,
+    nameMeasure?: Measure,
+  ): void;
+  /**
+   * Hidden, dimmed, hit and selected elements, what an analysis marks, the line statuses and
+   * the overlays.
+   */
   apply(state: DrawingState): void;
   /**
    * Fits `box` (in drawing coordinates) into `area` (in canvas px), never past scale 1 and
@@ -120,10 +128,18 @@ export function createNetworkDiagram(
     return false;
   });
 
-  const markers = ['analyzr-net-hidden', 'analyzr-net-dim', 'analyzr-net-hit'] as const;
+  const markers = [
+    'analyzr-net-hidden',
+    'analyzr-net-dim',
+    'analyzr-net-hit',
+    'analyzr-net-holds',
+    'analyzr-net-open',
+    'analyzr-net-path',
+    'analyzr-net-way',
+  ] as const;
 
   return {
-    draw(drawing, lineMeasure, measure) {
+    draw(drawing, lineMeasure, measure, nameMeasure) {
       shown.drawn(drawing, measure);
       diagram.clear();
       const root = canvas.getRootElement();
@@ -158,7 +174,7 @@ export function createNetworkDiagram(
         canvas.addConnection(connection, root);
       }
       drawn = drawing;
-      names.drawn(drawing.nodes, drawing.texts, lineMeasure, measure);
+      names.drawn(drawing.nodes, drawing.texts, lineMeasure, measure, nameMeasure);
     },
     apply(next) {
       if (drawn === null) return;
@@ -166,10 +182,15 @@ export function createNetworkDiagram(
         const id = element.id;
         const data = netOf(element);
         if (data === undefined) continue;
+        const look = next.marks.get(id)?.look;
         const on = {
           'analyzr-net-hidden': next.hidden.has(id),
           'analyzr-net-dim': next.dimmed.has(id),
           'analyzr-net-hit': next.hits.has(id),
+          'analyzr-net-holds': look === 'holds',
+          'analyzr-net-open': look === 'open',
+          'analyzr-net-path': look === 'path',
+          'analyzr-net-way': next.ways.has(id),
         };
         for (const marker of markers) {
           if (on[marker]) canvas.addMarker(element, marker);
@@ -186,6 +207,7 @@ export function createNetworkDiagram(
       const target = next.selected === null ? undefined : registry.get(next.selected);
       if (target) selection.select(target);
       else selection.select(null);
+      names.marked(next.marks);
       shown.applied(next);
     },
     fit(box, area, min = 0) {

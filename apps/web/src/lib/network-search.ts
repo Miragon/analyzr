@@ -1,5 +1,6 @@
-import type { NetworkEdgeType, NetworkStatus, ProcessInfo } from '@analyzr/client';
+import type { ImpactDirection, NetworkEdgeType, NetworkStatus, ProcessInfo } from '@analyzr/client';
 
+import { MAX_IMPACT_DEPTH, MAX_PATH_HOPS } from './limits';
 import { parseShown } from './relation-filters';
 
 /**
@@ -34,7 +35,23 @@ export interface NetworkSearch {
   focus?: 1;
   /** The list's rows after „Weitere anzeigen“, a multiple of `RELATION_PAGE`. */
   shown?: number;
+  /**
+   * An analysis of `process` (M5 §4.8), one at a time: „Was betrifft eine Änderung?“
+   * (`dependents`) or „Wovon hängt der Prozess ab?“ (`dependencies`).
+   */
+  impact?: ImpactDirection;
+  /** The impact's depth, 1 to 10; without it 3 (Q7, decision 49). */
+  depth?: number;
+  /** „Weg suchen“: the target's ref, a path from `process` to it. */
+  to?: string;
+  /** The path search's largest hop count, 1 to 10; without it 6. */
+  maxHops?: number;
+  /** „Nur über geltende Relationen“: the analysis over „gilt“ only; without it open ones too. */
+  include?: 'accepted';
 }
+
+/** The analysis's parameters: they belong to `process` and go with it. */
+export const ANALYSIS_KEYS = ['impact', 'depth', 'to', 'maxHops', 'include'] as const;
 
 /** „Art“'s values: the relation types, then „Im Modell“. */
 export const EDGE_TYPES: readonly NetworkEdgeType[] = [
@@ -59,6 +76,16 @@ function list<T extends string>(value: unknown, order: readonly T[]): string | u
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value : undefined;
 const flag = (value: unknown): boolean => value === 1 || value === '1' || value === true;
+/** An integer from 1 to `max` (a number, or its digits as the URL gives them), else `undefined`. */
+function upTo(value: unknown, max: number): number | undefined {
+  const n =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d+$/.test(value)
+        ? Number(value)
+        : Number.NaN;
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : undefined;
+}
 
 export function parseNetworkSearch(search: Record<string, unknown>): NetworkSearch {
   const out: NetworkSearch = {};
@@ -78,6 +105,20 @@ export function parseNetworkSearch(search: Record<string, unknown>): NetworkSear
   if (flag(search['focus']) && process !== undefined) out.focus = 1;
   const shown = parseShown(search['shown']);
   if (shown !== undefined) out.shown = shown;
+  // the analysis belongs to the selected process: one at a time, impact before a path
+  if (process === undefined) return out;
+  const impact = search['impact'];
+  const to = text(search['to']);
+  if (impact === 'dependents' || impact === 'dependencies') {
+    out.impact = impact;
+    const depth = upTo(search['depth'], MAX_IMPACT_DEPTH);
+    if (depth !== undefined) out.depth = depth;
+  } else if (to !== undefined && to !== process) {
+    out.to = to;
+    const maxHops = upTo(search['maxHops'], MAX_PATH_HOPS);
+    if (maxHops !== undefined) out.maxHops = maxHops;
+  } else return out;
+  if (search['include'] === 'accepted') out.include = 'accepted';
   return out;
 }
 

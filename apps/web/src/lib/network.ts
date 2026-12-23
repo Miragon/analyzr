@@ -1,15 +1,24 @@
 import {
+  getNetworkImpact,
   getProcessNetwork,
+  traceNetworkPaths,
+  type ImpactDirection,
+  type ImpactEntry,
   type NetworkEdge,
   type NetworkEdgeType,
+  type NetworkImpact,
+  type NetworkInclude,
   type NetworkMember,
   type NetworkNode,
+  type NetworkPaths,
   type NetworkReadTooLarge,
   type NetworkStatus,
   type ProcessNetwork,
 } from '@analyzr/client';
 import { compareNames } from '@analyzr/contracts/network-layout';
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
+
+import type { NetworkAnalysisMarks } from '@/components/network/network-canvas-types';
 
 import { api, unwrapWithResponse } from './api';
 import {
@@ -34,45 +43,155 @@ import { keys } from './queries';
 /** What `GET …/network` answers: the network, or past a read bound only the totals. */
 export type NetworkAnswer = ProcessNetwork | NetworkReadTooLarge;
 
-/** A network answer and its ETag, which the next request sends as `If-None-Match`. */
-export interface NetworkResult {
+/** An answer of the network's routes and its ETag, which the next request sends as `If-None-Match`. */
+export interface Tagged<T> {
   etag: string | null;
-  answer: NetworkAnswer;
+  answer: T;
+}
+/** A network answer and its ETag. */
+export type NetworkResult = Tagged<NetworkAnswer>;
+
+/**
+ * Past a read bound (5,000 models or 50,000 relations): every route of the network answers the
+ * totals only, nothing projected (§2.7); an overview past an overview bound still has its nodes.
+ */
+export function isReadTooLarge<T extends object>(
+  answer: T | NetworkReadTooLarge,
+): answer is NetworkReadTooLarge {
+  return 'tooLarge' in answer && !('nodes' in answer);
 }
 
-/** Past a read bound (5,000 models or 50,000 relations): totals only, nothing projected (§2.7). */
-export function isReadTooLarge(answer: NetworkAnswer): answer is NetworkReadTooLarge {
-  return !('nodes' in answer);
+/** Past a read bound (§4.9): „Das Netz ist zu groß für diese Version: …“. */
+export function readTooLargeText(totals: NetworkReadTooLarge['tooLarge']): string {
+  return `Das Netz ist zu groß für diese Version: ${formatCount(totals.models)} Modelle, ${formatCount(totals.relations)} Relationen.`;
+}
+
+type Call<T> = Promise<{ data?: T; error?: unknown; response?: Response }>;
+
+/**
+ * A GET of the network's routes cached by its ETag (`"s<seq>-n<version>"`, §2.8): every refetch
+ * sends the last tag, and a 304 keeps the answer the cache holds, so an unchanged project costs
+ * the server only its policy check and the project row.
+ */
+async function byEtag<T>(
+  client: QueryClient,
+  queryKey: readonly unknown[],
+  call: (headers: { 'if-none-match': string } | undefined) => Call<T>,
+): Promise<Tagged<T>> {
+  const cached = client.getQueryData<Tagged<T>>(queryKey);
+  const pending = call(cached?.etag ? { 'if-none-match': cached.etag } : undefined);
+  // a 304 is no answer of the generated client's: keep the cached one
+  const peek = await pending.then(
+    (result) => result,
+    () => null,
+  );
+  if (peek?.response?.status === 304 && cached) return cached;
+  const { data, response } = await unwrapWithResponse(pending);
+  return { etag: response.headers.get('etag'), answer: data };
 }
 
 /**
- * The network (`focus` unset) or a process's neighbourhood (`?focus=`), cached by its ETag
- * (`"s<seq>-n<version>"`, §2.8): every refetch sends the last tag, and a 304 keeps the answer
- * the cache holds, so an unchanged project costs the server only its policy check and the
- * project row. Under the project's key, so every write's invalidation asks again.
+ * The network (`focus` unset) or a process's neighbourhood (`?focus=`), cached by its ETag, under
+ * the project's key, so every write's invalidation asks again.
  */
 export const networkQuery = (project: string, focus: string | null) =>
   queryOptions({
     queryKey: [...keys.project(project), 'network', focus ?? ''] as const,
-    queryFn: async ({ client, queryKey, signal }): Promise<NetworkResult> => {
-      const cached = client.getQueryData<NetworkResult>(queryKey);
-      const call = getProcessNetwork({
-        client: api,
-        path: { project },
-        ...(focus === null ? {} : { query: { focus } }),
-        ...(cached?.etag ? { headers: { 'if-none-match': cached.etag } } : {}),
-        signal,
-      });
-      // a 304 is no answer of the generated client's: keep the cached one
-      const peek = await call.then(
-        (result) => result,
-        () => null,
-      );
-      if (peek?.response?.status === 304 && cached) return cached;
-      const { data, response } = await unwrapWithResponse(call);
-      return { etag: response.headers.get('etag'), answer: data };
-    },
+    queryFn: ({ client, queryKey, signal }): Promise<NetworkResult> =>
+      byEtag(client, queryKey, (headers) =>
+        getProcessNetwork({
+          client: api,
+          path: { project },
+          ...(focus === null ? {} : { query: { focus } }),
+          ...(headers ? { headers } : {}),
+          signal,
+        }),
+      ),
   });
+
+/** What impact is asked for (§3.2, §3.5): every parameter given, so the answer must repeat it. */
+export interface ImpactQuery {
+  process: string;
+  direction: ImpactDirection;
+  depth: number;
+  include: NetworkInclude;
+}
+
+/** „Was betrifft eine Änderung?“ and „Wovon hängt der Prozess ab?“: `GET …/network/impact`. */
+export const impactQuery = (project: string, query: ImpactQuery) =>
+  queryOptions({
+    queryKey: [
+      ...keys.project(project),
+      'network-impact',
+      query.process,
+      query.direction,
+      query.depth,
+      query.include,
+    ] as const,
+    queryFn: ({ client, queryKey, signal }): Promise<Tagged<NetworkImpact | NetworkReadTooLarge>> =>
+      byEtag(client, queryKey, (headers) =>
+        getNetworkImpact({
+          client: api,
+          path: { project },
+          query,
+          ...(headers ? { headers } : {}),
+          signal,
+        }),
+      ),
+  });
+
+/** What „Weg suchen“ asks for (§3.3, §3.5). */
+export interface PathsQuery {
+  from: string;
+  to: string;
+  maxHops: number;
+  include: NetworkInclude;
+}
+
+/** „Weg suchen“: `GET …/network/paths`. */
+export const pathsQuery = (project: string, query: PathsQuery) =>
+  queryOptions({
+    queryKey: [
+      ...keys.project(project),
+      'network-paths',
+      query.from,
+      query.to,
+      query.maxHops,
+      query.include,
+    ] as const,
+    queryFn: ({ client, queryKey, signal }): Promise<Tagged<NetworkPaths | NetworkReadTooLarge>> =>
+      byEtag(client, queryKey, (headers) =>
+        traceNetworkPaths({
+          client: api,
+          path: { project },
+          query,
+          ...(headers ? { headers } : {}),
+          signal,
+        }),
+      ),
+  });
+
+/**
+ * Whether an answer is the one asked for: the panel and the drawing show no answer of an earlier
+ * process, direction, depth, target or include, whatever the cache holds.
+ */
+export function answers(answer: NetworkImpact | NetworkPaths, query: ImpactQuery | PathsQuery) {
+  if ('process' in query)
+    return (
+      'reached' in answer &&
+      answer.process.ref === query.process &&
+      answer.direction === query.direction &&
+      answer.depth === query.depth &&
+      answer.include === query.include
+    );
+  return (
+    'paths' in answer &&
+    answer.from.ref === query.from &&
+    answer.to.ref === query.to &&
+    answer.maxHops === query.maxHops &&
+    answer.include === query.include
+  );
+}
 
 // ---------------------------------------------------------------- filters
 
@@ -400,4 +519,72 @@ export function listRows(
         compareNames(nameOf(a.to), nameOf(b.to)) ||
         (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
     );
+}
+
+// ---------------------------------------------------------------- impact and paths (§4.8)
+
+/** The panel's key of an analysis of `ref`: its button in the process view takes the focus back. */
+export const analysisKey = (kind: ImpactDirection | 'paths', ref: string) => `${kind}@${ref}`;
+
+/** „gilt“ and „nur über offene Relationen“ (§3.2): never „geprüft“. */
+export const CERTAINTY_LABEL = { holds: 'gilt', open: 'nur über offene Relationen' } as const;
+
+/** The process view's questions and the frame of their answers (§4.3, §4.8). */
+export const ANALYSIS_TEXTS = {
+  dependents: 'Was betrifft eine Änderung?',
+  dependencies: 'Wovon hängt der Prozess ab?',
+  paths: 'Weg suchen',
+  to: 'Nach …',
+  include: 'Nur über geltende Relationen',
+  pending: 'Wird berechnet …',
+} as const;
+
+/** The impact's heading (§4.8): „Ändert sich „Kreditprüfung“, betrifft das:“. */
+export function impactTitle(direction: ImpactDirection, name: string): string {
+  return direction === 'dependents'
+    ? `Ändert sich „${name}“, betrifft das:`
+    : `„${name}“ hängt ab von:`;
+}
+
+/** The paths' heading: „Von „Order handling“ nach „Rechnungsstellung““. */
+export const pathsTitle = (from: string, to: string) => `Von „${from}“ nach „${to}“`;
+
+/**
+ * The edge of the network an impact entry was reached over (§3.2): `via.from` and the entry,
+ * joined by `via.type` against its arrow for a call of `dependents` (callee ⇒ caller) and along
+ * it for `dependencies`, the other way round for every other type. A lookup in the answer the
+ * browser holds, for the row's name of the message or signal and its generic-name flag.
+ */
+export function viaEdgeKey(
+  direction: ImpactDirection,
+  entry: Pick<ImpactEntry, 'ref' | 'via'>,
+): string {
+  const against = (entry.via.type === 'call') === (direction === 'dependents');
+  const [from, to] = against ? [entry.ref, entry.via.from] : [entry.via.from, entry.ref];
+  return `${entry.via.type}|${from}|${to}`;
+}
+
+/** What an impact marks on the drawing: every process it lists, and their `via` edges. */
+export function impactMarks(answer: NetworkImpact): NetworkAnalysisMarks {
+  return {
+    kind: 'impact',
+    nodes: new Map(
+      answer.reached.map((e) => [e.ref, { distance: e.distance, look: e.certainty }] as const),
+    ),
+    edges: new Set(answer.reached.map((e) => viaEdgeKey(answer.direction, e))),
+  };
+}
+
+/** What the paths mark on the drawing: the processes after the start and the hops' edges. */
+export function pathMarks(answer: NetworkPaths): NetworkAnalysisMarks {
+  const hops = answer.paths.flatMap((p) => p.hops);
+  return {
+    kind: 'paths',
+    nodes: new Map(
+      hops
+        .filter((h) => h.to !== answer.from.ref)
+        .map((h) => [h.to, { distance: null, look: 'path' }] as const),
+    ),
+    edges: new Set(hops.map((h) => h.edgeKey)),
+  };
 }

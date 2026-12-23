@@ -125,3 +125,12 @@ export const CLAIM_PAIR_BYTES = 400_000;
 
 /** The processes the map's overview holds at most (M5 §2.6): past it the search sees these. */
 export const MAX_NETWORK_PROCESSES = 2_000;
+
+/**
+ * Impact's depth and the path search's hop count (M5 §3.2, §3.3; Q7, decision 49: depth 3 by
+ * default): the map's links carry them, and the panel says them („Tiefe: bis 3“).
+ */
+export const DEFAULT_IMPACT_DEPTH = 3;
+export const MAX_IMPACT_DEPTH = 10;
+export const DEFAULT_MAX_HOPS = 6;
+export const MAX_PATH_HOPS = 10;

@@ -357,12 +357,20 @@ const isNetworkPageEntry = (c: ChunkInfo) =>
   c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`routes${sep}network-page.tsx`);
 const isNetworkCanvasEntry = (c: ChunkInfo) =>
   c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`canvas${sep}network-canvas.tsx`);
+/**
+ * The panel's impact and paths answers (M5 S5): a chunk of their own, loaded when one is asked
+ * for, so opening the map does not load them.
+ */
+const isNetworkAnswersEntry = (c: ChunkInfo) =>
+  c.isDynamicEntry &&
+  (c.facadeModuleId ?? '').endsWith(`network${sep}network-analysis-answers.tsx`);
 /** The map's page, its components (the canvas among them) and its lib (M5 S4). */
 const isNetworkModule = (id: string) =>
   [
     join(WEB, 'src/routes/network-page.tsx'),
     join(WEB, 'src/components/network') + sep,
     join(WEB, 'src/lib/network.ts'),
+    join(WEB, 'src/lib/network-analysis.ts'),
     join(WEB, '../../packages/contracts/src/network-layout.ts'),
   ].some((path) => id === path || id.startsWith(path)) || versionsOf([id], 'elkjs').size > 0;
 
@@ -617,11 +625,14 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     });
     const page = chunks.find(isNetworkPageEntry);
     const canvas = chunks.find(isNetworkCanvasEntry);
+    const answers = chunks.find(isNetworkAnswersEntry);
     expect(page).toBeDefined();
     expect(canvas).toBeDefined();
+    expect(answers).toBeDefined();
+    // the answers are the map's too: what they share with the page counts as the map's
     const others = new Set<string>();
     for (const c of chunks)
-      if ((c.isEntry || c.isDynamicEntry) && c !== page && c !== canvas)
+      if ((c.isEntry || c.isDynamicEntry) && c !== page && c !== canvas && c !== answers)
         for (const name of reachable(chunks, c.fileName)) others.add(name);
     const djs = new Set(
       chunks
@@ -648,13 +659,31 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     expect(mapDjs.length).toBeGreaterThan(0);
     for (const name of mapDjs) expect(chainDjs).toContain(name);
 
+    // The impact and paths answers (S5) load when one is asked for, beyond what opening the map
+    // loads: never with the page or the canvas, never with zod or diagram-js.
+    const mapLoads = new Set(only.map((c) => c.fileName));
+    expect(mapLoads.has(answers?.fileName ?? '')).toBe(false);
+    const answersOnly = [...reachable(chunks, answers?.fileName ?? '')]
+      .filter((name) => !mapLoads.has(name) && !others.has(name) && !djs.has(name))
+      .map((name) => chunks.find((c) => c.fileName === name))
+      .filter((c): c is ChunkInfo => c !== undefined);
+    const answerIds = answersOnly.flatMap((c) => c.moduleIds);
+    expect(answerIds.map((id) => relative(WEB, id))).toContain(
+      join('src', 'lib', 'network-analysis.ts'),
+    );
+    expect(answerIds.filter(inShared)).toEqual([]);
+    expect(answerIds.filter((id) => versionsOf([id], 'zod').size > 0)).toEqual([]);
+
     const sizes = only.map((c) => ({ chunk: c.fileName, gzip: gzipSync(c.code).length }));
     const total = sizes.reduce((sum, s) => sum + s.gzip, 0);
     const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
+    const answersGzip = answersOnly.reduce((sum, c) => sum + gzipSync(c.code).length, 0);
     console.log(
       [
         `map-only code: ${kb(total)} gzip (budget ${kb(NETWORK_BUDGET)})`,
         ...sizes.map((s) => `  ${s.chunk}: ${kb(s.gzip)}`),
+        `impact and paths answers, loaded on request: ${kb(answersGzip)} gzip`,
+        ...answersOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
         `shared diagram-js chunk(s) the map loads: ${mapDjs
           .map((name) => kb(gzipSync(chunks.find((c) => c.fileName === name)?.code ?? '').length))
           .join(', ')}`,

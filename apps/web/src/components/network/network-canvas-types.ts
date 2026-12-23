@@ -37,6 +37,31 @@ export interface NetworkCanvasFilters {
   types: ReadonlySet<NetworkEdgeType>;
 }
 
+/**
+ * How a process an analysis reaches is marked (M5 §4.8): `holds` reached over „gilt“ (a solid
+ * outline), `open` only over open relations (a tinted fill, never a dashed ring like a search
+ * hit), `path` on one of the paths listed (a solid outline).
+ */
+export type NetworkMarkLook = 'holds' | 'open' | 'path';
+
+export interface NetworkMark {
+  /** The impact's distance, shown inside the box from zoom 0.3; `null` on a path. */
+  distance: number | null;
+  look: NetworkMarkLook;
+}
+
+/**
+ * What the selected process's analysis marks (M5 §4.8), from its REST answer as the panel lists
+ * it: the processes it reaches by ref (the start, the selection, is never one) and the edges it
+ * goes over by key (an impact's `via` edges, the paths' hops). The rest of the drawing is dimmed,
+ * as the selection dims it.
+ */
+export interface NetworkAnalysisMarks {
+  kind: 'impact' | 'paths';
+  nodes: ReadonlyMap<string, NetworkMark>;
+  edges: ReadonlySet<string>;
+}
+
 /** A selected process (its ref) or edge (its key `type|from|to`); `null` for none. */
 export type NetworkSelection =
   { kind: 'process'; ref: string } | { kind: 'edge'; key: string } | null;
@@ -76,6 +101,8 @@ export interface NetworkCanvasProps {
    * Verbindung im Netz“, so the layout does not move (M5 §4.4).
    */
   unconnected: boolean;
+  /** The selected process's impact or paths, while the panel shows them; else `null`. */
+  analysis: NetworkAnalysisMarks | null;
   viewport: NetworkViewportKind;
   /** The drawing's accessible name: „Prozessnetz als Zeichnung; die Liste zeigt dasselbe“. */
   label: string;

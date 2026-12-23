@@ -2,6 +2,9 @@ import type { Box, Point } from '@analyzr/contracts/network-layout';
 import type Overlays from 'diagram-js/lib/features/overlays/Overlays';
 import type { Element } from 'diagram-js/lib/model/Types';
 
+import { CERTAINTY_LABEL } from '@/lib/network';
+
+import type { NetworkMarkLook } from '../network-canvas-types';
 import { edgeLabelPoint, type Drawing, type DrawingState } from './drawing';
 import {
   ONE_LINE_MIN_ZOOM,
@@ -31,6 +34,13 @@ import {
  * edge's middle, which can run 15 px beside a box: {@link countPlaces} puts it at the middle of
  * the edge's longest segment or beside it, else on another segment, clear of every box. The
  * stylesheet lets every click and hover through the overlays to the drawing below.
+ *
+ * An impact's distance (M5 §4.8) is a tag of the same size at the count tag's place, inside the
+ * reached process's own box at its right end, from 0.3 at every zoom: from 0.3 to 0.85 in place
+ * of the count tag (the panel lists the open ends then), from 0.85 beside „2 offen“ on the
+ * border, the two lines wrapped to the room left of it (`renderer.ts`); below 0.3 none, as no
+ * box shows a name there. Filled blau where the process is reached over „gilt“, framed blau on
+ * the tinted box where it is reached only over open relations; it reads „Abstand 2, gilt“.
  */
 
 /** The overlay type of the map, removed as a whole before every new state. */
@@ -62,6 +72,21 @@ export function countTag(count: number): HTMLElement | null {
   if (text === null) return null;
   const tag = span('analyzr-net-tag', text);
   tag.append(span('analyzr-net-sr', ' offen'));
+  return tag;
+}
+
+/**
+ * An impact's distance tag (M5 §4.8): the distance shown, „Abstand “ before it and the certainty
+ * after it for screen readers only, so it reads „Abstand 2, gilt“.
+ */
+export function markTag(distance: number, look: Exclude<NetworkMarkLook, 'path'>): HTMLElement {
+  const tag = span('analyzr-net-mark', '');
+  tag.dataset['look'] = look;
+  tag.append(
+    span('analyzr-net-sr', 'Abstand '),
+    String(distance),
+    span('analyzr-net-sr', `, ${CERTAINTY_LABEL[look]}`),
+  );
   return tag;
 }
 
@@ -239,10 +264,11 @@ export interface OverlayView {
 
 /**
  * Adds the overlays of `state` to the drawn elements (`elementOf(id)`); returns the cleanup. By
- * `view`'s mode: from 0.3 to 0.85 (`line`) the open ends as the count tag inside the box and
- * „2×“ at its place; from 0.85 (`lines`) „2 offen“ on the box's border and „2×“ on its edge's
- * middle; below 0.3 (`far`) no open ends (no box shows a name there, and „2 offen“ fully above a
- * box covered the box above it, S1) and „2×“ on its edge's middle.
+ * `view`'s mode: from 0.3 to 0.85 (`line`) the open ends as the count tag inside the box, or an
+ * impact's distance tag there, and „2×“ at its place; from 0.85 (`lines`) the distance tag,
+ * „2 offen“ on the box's border and „2×“ on its edge's middle; below 0.3 (`far`) no open ends
+ * and no distance (no box shows a name there, and „2 offen“ fully above a box covered the box
+ * above it, S1) and „2×“ on its edge's middle.
  */
 export function applyOverlays(
   overlays: Overlays,
@@ -261,8 +287,13 @@ export function applyOverlays(
         scale: false,
       });
     }
+    const mark = state.marks.get(node.id);
+    const distance =
+      mark?.distance != null && mark.look !== 'path' && view.mode !== 'far'
+        ? markTag(mark.distance, mark.look)
+        : null;
     if (view.mode === 'line') {
-      const tag = countTag(node.openEnds);
+      const tag = distance ?? countTag(node.openEnds);
       if (tag !== null)
         overlays.add(element, OVERLAY_TYPE, {
           position: tagAnchor(node.box),
@@ -271,6 +302,12 @@ export function applyOverlays(
         });
       continue;
     }
+    if (distance !== null)
+      overlays.add(element, OVERLAY_TYPE, {
+        position: tagAnchor(node.box),
+        html: distance,
+        scale: false,
+      });
     const open = view.mode === 'lines' ? openEndsText(node.openEnds) : null;
     if (open !== null) {
       overlays.add(element, OVERLAY_TYPE, {

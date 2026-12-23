@@ -11,15 +11,16 @@ import {
 import { drawnCount, drawnStatus, sortNodes, type NetworkFilters } from '@/lib/network';
 
 import type { DrawnStatus } from '../edge-style';
-import type { NetworkSelection } from '../network-canvas-types';
+import type { NetworkAnalysisMarks, NetworkMark, NetworkSelection } from '../network-canvas-types';
 import { stripLayout, type FocusRule } from './layout';
 
 /**
  * What the canvas draws (M5 §4.4) as plain data, from S2's geometry: the overview's ELK result
  * or the focus view's fixed layout, plus the strip „Ohne Verbindung im Netz“. And the state of
  * each drawn element under the filters, the selection and the search (hidden, dimmed, a hit, a
- * label kept below zoom 0.3), so filters and the selection never lay out again. No DOM: the
- * diagram (`diagram.ts`) draws it.
+ * label kept below zoom 0.3, a process or an edge the selected process's analysis marks), so
+ * filters, the selection and an analysis never lay out again. No DOM: the diagram (`diagram.ts`)
+ * draws it.
  */
 
 export interface DrawnNode {
@@ -221,8 +222,8 @@ export interface DrawingState {
   /** Edges the filters hide (§4.5): never laid out again, only hidden. */
   readonly hidden: ReadonlySet<string>;
   /**
-   * Elements dimmed: all but the selection and its neighbours; processes the filters leave
-   * alone.
+   * Elements dimmed: all but the selection and its neighbours, or with an analysis all but the
+   * selection and what it marks; processes the filters leave alone.
    */
   readonly dimmed: ReadonlySet<string>;
   /** Processes the search found: an outline. */
@@ -234,14 +235,23 @@ export interface DrawingState {
   /** Each drawn edge's line status and its „2×“ count under the filters. */
   readonly status: ReadonlyMap<string, DrawnStatus>;
   readonly counts: ReadonlyMap<string, number>;
-  /** The selection and its neighbours, for „Auswahl einpassen“; empty without a drawn selection. */
+  /**
+   * The selection and its neighbours, or with an analysis the selection and what it marks, for
+   * „Auswahl einpassen“; empty without a drawn selection.
+   */
   readonly around: ReadonlySet<string>;
+  /** The drawn processes the analysis reaches, by id: their distance and look (M5 §4.8). */
+  readonly marks: ReadonlyMap<string, NetworkMark>;
+  /** The drawn edges the analysis goes over (its `via` edges, the paths' hops), by id. */
+  readonly ways: ReadonlySet<string>;
 }
 
 export interface StateInput {
   readonly filters: NetworkFilters;
   readonly selection: NetworkSelection;
   readonly hits: ReadonlySet<string>;
+  /** The selected process's impact or paths (applied only with a process selected). */
+  readonly analysis?: NetworkAnalysisMarks | null;
 }
 
 /** The state of every drawn element (M5 §4.4, §4.5). */
@@ -302,19 +312,44 @@ export function drawingState(
     }
   }
 
+  // Below 0.3 the labels of the hits, the selection and its neighbours, an analysis or not
+  // (decision 48); dimmed ones show none.
+  const labelled = new Set([
+    ...nodeHits,
+    ...drawing.nodes.filter((n) => around.has(n.id)).map((n) => n.id),
+  ]);
+
+  // An analysis of the selected process (§4.8): what it marks takes the neighbours' place, as
+  // far as the drawing's processes reach; an edge the filters hide stays hidden.
+  const marks = new Map<string, NetworkMark>();
+  const ways = new Set<string>();
+  const start = sel?.kind === 'process' ? sel.ref : null;
+  const analysis = start === null ? null : (input.analysis ?? null);
+  if (analysis !== null) {
+    around.clear();
+    if (selected !== null) around.add(selected);
+    for (const n of drawing.nodes) {
+      const mark = analysis.nodes.get(n.ref);
+      if (mark === undefined || n.ref === start) continue;
+      marks.set(n.id, mark);
+      around.add(n.id);
+    }
+    for (const d of drawing.edges) {
+      if (!analysis.edges.has(d.key) || hidden.has(d.id)) continue;
+      ways.add(d.id);
+      around.add(d.id);
+    }
+  }
+
   const dimmed = new Set<string>();
-  if (selected !== null) {
+  if (selected !== null || analysis !== null) {
     for (const n of drawing.nodes) if (!around.has(n.id)) dimmed.add(n.id);
     for (const d of drawing.edges) if (!around.has(d.id) && !hidden.has(d.id)) dimmed.add(d.id);
   } else if (drawing.kind === 'overview') {
     // A process of the overview whose edges the filters all hide.
     for (const n of drawing.nodes) if (!n.strip && !touching.has(n.ref)) dimmed.add(n.id);
   }
-  const labelled = new Set([
-    ...nodeHits,
-    ...drawing.nodes.filter((n) => around.has(n.id)).map((n) => n.id),
-  ]);
-  return { hidden, dimmed, hits, labelled, selected, status, counts, around };
+  return { hidden, dimmed, hits, labelled, selected, status, counts, around, marks, ways };
 }
 
 /** The box around `ids` of the drawing (nodes and edges), `null` for none. */

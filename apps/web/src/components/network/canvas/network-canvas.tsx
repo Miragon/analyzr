@@ -51,11 +51,12 @@ import { chooseFocusLayout } from './layout';
  *   (`chooseFocusLayout`).
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
- * Filters, the selection and the search only restyle (`drawingState`), never lay out again;
- * the zoom changes only how the boxes show their names, the text rows' size and where the
- * overlays sit (`diagram.ts`, decisions 47 and 48). A fit of the whole overview („Einpassen“, and
- * when it is first drawn) never goes below 0.3 (`fitViewbox`): only the strip „Ohne Verbindung im
- * Netz“ can need less, and it then runs on below the canvas.
+ * Filters, the selection, the search and the selected process's impact or paths only restyle
+ * (`drawingState`), never lay out again; the zoom changes only how the boxes show their names,
+ * the text rows' size and where the overlays sit (`diagram.ts`, decisions 47 and 48). A fit of
+ * the whole overview („Einpassen“, and when it is first drawn) never goes below 0.3
+ * (`fitViewbox`): only the strip „Ohne Verbindung im Netz“ can need less, and it then runs on
+ * below the canvas.
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -106,7 +107,7 @@ interface Drawn {
 
 const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
   function NetworkCanvas(props, ref) {
-    const { view, filters, selection, hits, unconnected, viewport, label } = props;
+    const { view, filters, selection, hits, analysis, unconnected, viewport, label } = props;
     const host = useRef<HTMLDivElement>(null);
     const diagram = useRef<NetworkDiagram | null>(null);
     const latest = useRef(props);
@@ -191,7 +192,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
           if (chosen === null) throw new Error('Den Prozess gibt es im Umfeld nicht.');
           drawing = focusDrawing(view.network, chosen.layout, chosen.rule, wrap);
         }
-        d.draw(drawing, lineMeasure.current, overlayMeasure.current);
+        d.draw(drawing, lineMeasure.current, overlayMeasure.current, m);
         const next = { drawing, network: view.network, identity, viewport, geometry: laidOut };
         drawnRef.current = next;
         setDrawn(next);
@@ -223,14 +224,19 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [identity, view.network, unconnected, relayout]);
 
-    // Filters, the selection and the search restyle what is drawn.
+    // Filters, the selection, the search and an analysis restyle what is drawn.
     useEffect(() => {
       const d = diagram.current;
       if (!d || !drawn) return;
-      const state = drawingState(drawn.drawing, drawn.network, { filters, selection, hits });
+      const state = drawingState(drawn.drawing, drawn.network, {
+        filters,
+        selection,
+        hits,
+        analysis,
+      });
       stateRef.current = state;
       d.apply(state);
-    }, [drawn, filters, selection, hits]);
+    }, [drawn, filters, selection, hits, analysis]);
 
     // The container changes size with the window and the panel's sheet: diagram-js must know, a
     // focus view may switch between three columns and the stacked column, and an overview that

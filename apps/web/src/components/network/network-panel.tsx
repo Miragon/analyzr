@@ -52,7 +52,7 @@ import { LINE_DASH, THIN_TYPES, edgeGlyphs, pathOf, type Glyph } from './edge-st
 
 const LINK = 'text-link underline-offset-4 hover:underline';
 
-function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
+export function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-1.5">
       <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
@@ -296,7 +296,10 @@ export function NetworkLegend() {
           „2×“: mehrere Relationen auf einer Linie. „2 offen“ oder eine Zahl rechts im Kasten:
           offene Enden eines Prozesses. Kräftig blau: die Auswahl. Blau gestrichelt umrandet: ein
           Treffer der Suche; eine blaue Linie: eine Verbindung, deren Nachricht oder Signal die
-          Suche findet. Abgelehnte Relationen zeigt nur die Liste.
+          Suche findet. Abgelehnte Relationen zeigt nur die Liste. Bei „Was betrifft eine Änderung?“
+          und „Wovon hängt der Prozess ab?“: der Abstand als Zahl in einem runden Feld rechts im
+          Kasten; blau umrandet, was gilt, blau hinterlegt, was nur über offene Relationen erreicht
+          wird. Ein gefundener Weg: blau umrandet, dunkle Linien.
         </p>
       </div>
     </section>
@@ -551,9 +554,12 @@ export function NetworkProcess({
   onSelectEdge,
   onBack,
   map,
+  actions,
 }: {
   project: string;
   node: NetworkNode;
+  /** „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ (M5 §4.8). */
+  actions?: ReactNode;
   /** The map's state but `process`, for the way back from the screens the links open. */
   map: MapState | undefined;
   /** The edges the panel knows: the overview's, or the focus answer's past an overview bound. */
@@ -647,6 +653,7 @@ export function NetworkProcess({
         <p className="text-sm text-muted-foreground">Keine Verbindung im Netz.</p>
       ) : null}
       <OpenEnds node={node} />
+      {actions}
       {list ? null : <NetworkLegend />}
     </div>
   );
@@ -658,7 +665,7 @@ export function NetworkProcess({
  * The panel's way back (M5 §4.3), as the chain's „Zur Übersicht“: the button, and Escape
  * anywhere in the view where it means nothing else.
  */
-function BackButton({ onBack, label }: { onBack: () => void; label: string }) {
+export function BackButton({ onBack, label }: { onBack: () => void; label: string }) {
   return (
     <Button
       variant="ghost"

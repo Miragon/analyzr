@@ -116,6 +116,7 @@ function props(overrides: Partial<NetworkCanvasProps> = {}): NetworkCanvasProps 
     filters: { statuses: new Set(['accepted', 'proposed']), types: new Set(['call', 'message']) },
     selection: null,
     hits: new Set(),
+    analysis: null,
     unconnected: false,
     viewport: 'desktop',
     label: 'Prozessnetz',

@@ -5,9 +5,18 @@
  * (`?element=`, `from=network`); the search, the filters and the list with its paging; every
  * state of §4.9 (empty, above the cap, past `MAX_NETWORK_PROCESSES`, past a read bound, too wide,
  * a failed layout and the budget, `terminateWorker()` on unmount); the phone; viewers and the
- * demo see no write action and no id.
+ * demo see no write action and no id. S5: the impact and paths views render the REST answers
+ * unchanged in content and order, never a stale one, and the drawing gets what they mark.
  */
-import type { Health, NetworkEdge, NetworkNode, ProcessNetwork, Project } from '@analyzr/client';
+import type {
+  Health,
+  NetworkEdge,
+  NetworkImpact,
+  NetworkNode,
+  NetworkPaths,
+  ProcessNetwork,
+  Project,
+} from '@analyzr/client';
 import { NETWORK_LAYOUT_BUDGET_MS } from '@analyzr/contracts/network-layout';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
@@ -16,7 +25,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/app';
-import { parseNetworkSearch } from '../src/lib/network-search';
+import { mapStateOf, parseMapState, parseNetworkSearch } from '../src/lib/network-search';
 import { healthQuery, projectQuery } from '../src/lib/queries';
 import { getToasts } from '../src/lib/toast';
 import { createAppRouter } from '../src/router';
@@ -315,6 +324,79 @@ describe('the map’s URL (validateSearch)', () => {
         shown: 50,
       }),
     ).toEqual({});
+  });
+});
+
+describe('the map’s analysis in the URL (M5 §3.4, S5)', () => {
+  const P = 'a/b#P';
+  it('keeps an impact or a path of the selected process, one at a time, and drops junk', () => {
+    expect(
+      parseNetworkSearch({
+        process: P,
+        impact: 'dependencies',
+        depth: '5',
+        include: 'accepted',
+        to: 'c/d#Q',
+        maxHops: '4',
+      }),
+    ).toEqual({ process: P, impact: 'dependencies', depth: 5, include: 'accepted' });
+    expect(
+      parseNetworkSearch({ process: P, to: 'c/d#Q', maxHops: 10, include: 'accepted' }),
+    ).toEqual({ process: P, to: 'c/d#Q', maxHops: 10, include: 'accepted' });
+    expect(parseNetworkSearch({ process: P, impact: 'dependents', depth: 10 })).toEqual({
+      process: P,
+      impact: 'dependents',
+      depth: 10,
+    });
+    // the analysis belongs to its process: none without one
+    expect(
+      parseNetworkSearch({ impact: 'dependents', depth: 2, to: 'c/d#Q', include: 'accepted' }),
+    ).toEqual({});
+    // junk: a bad direction drops its depth and include; depths and hops out of 1..10 or not whole
+    for (const depth of [0, 11, '2.5', 'x', -1, '']) {
+      expect(parseNetworkSearch({ process: P, impact: 'dependents', depth })).toEqual({
+        process: P,
+        impact: 'dependents',
+      });
+      expect(parseNetworkSearch({ process: P, to: 'c/d#Q', maxHops: depth })).toEqual({
+        process: P,
+        to: 'c/d#Q',
+      });
+    }
+    expect(
+      parseNetworkSearch({ process: P, impact: 'both', depth: 2, include: 'accepted' }),
+    ).toEqual({
+      process: P,
+    });
+    // a path to itself is none; `include=open` is the default and not written
+    expect(parseNetworkSearch({ process: P, to: P, maxHops: 2 })).toEqual({ process: P });
+    expect(parseNetworkSearch({ process: P, impact: 'dependents', include: 'open' })).toEqual({
+      process: P,
+      impact: 'dependents',
+    });
+    // depth and hops only with their own analysis
+    expect(parseNetworkSearch({ process: P, depth: 2, maxHops: 3, include: 'accepted' })).toEqual({
+      process: P,
+    });
+  });
+
+  it('round-trips: what it keeps validates to itself, and a link out and back keeps it', () => {
+    const inputs = [
+      { process: P, impact: 'dependencies', depth: '7', include: 'accepted', q: 'x', focus: '1' },
+      { process: P, to: 'c/d#Q', maxHops: '3', view: 'list' },
+      { process: P, impact: 'dependents' },
+    ];
+    for (const input of inputs) {
+      const once = parseNetworkSearch(input);
+      expect(parseNetworkSearch({ ...once })).toEqual(once);
+      // as the URL gives it back: every value a string
+      const asUrl = Object.fromEntries(Object.entries(once).map(([k, v]) => [k, String(v)]));
+      expect(parseNetworkSearch(asUrl)).toEqual(once);
+      // `map=` of a screen opened from the map, and the way back (`from=network`)
+      const map = mapStateOf(once);
+      expect(parseMapState(JSON.parse(JSON.stringify(map)), P)).toEqual(map);
+      expect({ ...parseMapState(map, P), process: P }).toEqual(once);
+    }
   });
 });
 
@@ -1360,6 +1442,30 @@ describe('the map on a phone (M5 §4.7)', () => {
     // the whole network is no longer offered
     expect(screen.queryByTestId('network-whole-floating')).toBeNull();
   }, 30_000);
+
+  it('the focus view on a phone marks the analysis as far as its processes reach (S5)', async () => {
+    phone();
+    setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&focus=1&impact=dependents`,
+      { routes: { [`GET ${BASE}/impact`]: () => json(IMPACT_KREDIT) } },
+    );
+    const drawing = await canvas();
+    await waitFor(() => expect(drawing.dataset['analysis']).not.toBe(''), SLOW);
+    expect(drawing.dataset['view']).toBe('focus');
+    expect(drawing.dataset['viewport']).toBe('phone');
+    // the canvas gets every process the panel lists; it draws those its focus view holds
+    expect(drawing.dataset['analysis']).toBe(
+      `impact:${ORDER.ref}=1holds,${SHIP.ref}=2holds,${RECHNUNG.ref}=2open|${CALL.key},${FLOW.key},${GENERIC.key}`,
+    );
+    expect(
+      within(drawing)
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+        .sort(),
+    ).toEqual(['Bestellanforderung', 'Kreditprüfung', 'Order handling']);
+    // the panel lists them all
+    expect(await screen.findAllByTestId('network-impact-row')).toHaveLength(3);
+  }, 30_000);
 });
 
 describe('roles and the demo (M5 §4.10)', () => {
@@ -1386,6 +1492,596 @@ describe('roles and the demo (M5 §4.10)', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Zur Übersicht' }));
       expect(await screen.findByTestId('network-overview')).toBeTruthy();
       expect(within(await panel()).queryByTestId('network-review-link')).toBeNull();
+      expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+      expect(document.body.textContent).not.toMatch(/rel_|prj_|mdl_/);
+    },
+    30_000,
+  );
+});
+
+// ---------------------------------------------------------------- S5: impact and paths (§4.8)
+
+const problem = (status: number, code: string) =>
+  json({ type: `urn:analyzr:problem:${code}`, title: code, status, code }, status);
+
+/** „Ändert sich „Kreditprüfung“, betrifft das:“ as the server answers it, in its order. */
+const IMPACT_KREDIT: NetworkImpact = {
+  seq: 7,
+  process: { ref: KREDIT.ref, name: 'Kreditprüfung' },
+  direction: 'dependents',
+  depth: 3,
+  include: 'open',
+  reached: [
+    {
+      ref: ORDER.ref,
+      name: 'Order handling',
+      distance: 1,
+      certainty: 'holds',
+      via: { from: KREDIT.ref, type: 'call', relationIds: ['rel_01CALL'] },
+    },
+    {
+      ref: SHIP.ref,
+      name: 'Parcel shipping',
+      distance: 2,
+      certainty: 'holds',
+      via: { from: ORDER.ref, type: 'flow', relationIds: [] },
+    },
+    {
+      ref: RECHNUNG.ref,
+      name: 'Rechnungsstellung',
+      distance: 2,
+      certainty: 'open',
+      via: { from: ORDER.ref, type: 'message', relationIds: ['rel_01GEN'] },
+    },
+  ],
+  reachedCount: 3,
+  openEnds: [
+    { relationId: 'rel_01END1', type: 'message', status: 'accepted', atProcess: RECHNUNG.ref },
+    { relationId: 'rel_01END2', type: 'call', status: 'proposed', atProcess: ORDER.ref },
+  ],
+  openEndCount: 2,
+  withheldByReplyRule: 4,
+  truncated: false,
+};
+
+/** „„Order handling“ hängt ab von:“: a call, a signal and a manual relation. */
+const IMPACT_ORDER: NetworkImpact = {
+  seq: 7,
+  process: { ref: ORDER.ref, name: 'Order handling' },
+  direction: 'dependencies',
+  depth: 3,
+  include: 'open',
+  reached: [
+    {
+      ref: KREDIT.ref,
+      name: 'Kreditprüfung',
+      distance: 1,
+      certainty: 'holds',
+      via: { from: ORDER.ref, type: 'call', relationIds: ['rel_01CALL'] },
+    },
+    {
+      ref: RECHNUNG.ref,
+      name: 'Rechnungsstellung',
+      distance: 1,
+      certainty: 'open',
+      via: { from: ORDER.ref, type: 'signal', relationIds: ['rel_01SIG'] },
+    },
+    {
+      ref: BESTELL.ref,
+      name: 'Bestellanforderung',
+      distance: 2,
+      certainty: 'holds',
+      via: { from: KREDIT.ref, type: 'manual', relationIds: ['rel_01MAN'] },
+    },
+  ],
+  reachedCount: 3,
+  openEnds: [],
+  openEndCount: 0,
+  withheldByReplyRule: 0,
+  truncated: false,
+};
+
+const hop = (
+  from: NetworkNode,
+  to: NetworkNode,
+  type: NetworkHop['type'],
+  strongestStatus: NetworkHop['strongestStatus'],
+): NetworkHop => ({
+  from: from.ref,
+  to: to.ref,
+  type,
+  edgeKey: `${type}|${from.ref}|${to.ref}`,
+  strongestStatus,
+  relationIds: [],
+  relationCount: 1,
+});
+type NetworkHop = NetworkPaths['paths'][number]['hops'][number];
+
+/** „Von „Order handling“ nach „Rechnungsstellung““: two paths of five found, one needs open ones. */
+const PATHS: NetworkPaths = {
+  seq: 7,
+  from: { ref: ORDER.ref, name: 'Order handling' },
+  to: { ref: RECHNUNG.ref, name: 'Rechnungsstellung' },
+  maxHops: 6,
+  include: 'open',
+  paths: [
+    { hops: [hop(ORDER, RECHNUNG, 'message', 'proposed')], needsOpen: true },
+    {
+      hops: [hop(ORDER, SHIP, 'flow', 'modelled'), hop(SHIP, RECHNUNG, 'message', 'accepted')],
+      needsOpen: false,
+    },
+  ],
+  pathCount: 5,
+  complete: true,
+  hint: null,
+};
+const NO_PATH = (hint: NetworkPaths['hint'], include: NetworkPaths['include'] = 'open') => ({
+  ...PATHS,
+  include,
+  paths: [],
+  pathCount: 0,
+  hint,
+});
+
+const IMPACT = `${BASE}/impact`;
+const PATHS_URL = `${BASE}/paths`;
+const queryOf = (call: Call) => Object.fromEntries(new URLSearchParams(call.search));
+const texts = (root: HTMLElement, testId: string) =>
+  within(root)
+    .queryAllByTestId(testId)
+    .map((el) => el.textContent);
+
+describe('impact and paths on the map (M5 §4.8, S5)', () => {
+  it('lists the dependents as the server answers them: groups, reasons, certainty, the lines', async () => {
+    const { calls } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents`,
+      { routes: { [`GET ${IMPACT}`]: () => json(IMPACT_KREDIT) } },
+    );
+    const view = await screen.findByTestId('network-impact', {}, SLOW);
+    await within(view).findAllByTestId('network-impact-row');
+    expect(within(view).getByTestId('network-analysis-title').textContent).toBe(
+      'Ändert sich „Kreditprüfung“, betrifft das:',
+    );
+    expect(within(view).getByTestId('network-impact-depth').textContent).toBe('Tiefe: bis 3');
+    // grouped by distance in the answer's order, every row as the answer has it
+    expect(
+      within(view)
+        .getAllByTestId('network-impact-group')
+        .map((g) => g.closest('section')!.querySelector('h3')!.textContent),
+    ).toEqual(['Direkt', 'Abstand 2']);
+    const rows = within(view).getAllByTestId('network-impact-row');
+    expect(rows.map((r) => within(r).getByRole('button').textContent)).toEqual(
+      IMPACT_KREDIT.reached.map((e) => e.name),
+    );
+    expect(texts(view, 'network-impact-reason')).toEqual([
+      'ruft „Kreditprüfung“ auf',
+      'empfängt „Versandauftrag“ von „Order handling“ im Modell',
+      'empfängt „Antwort erhalten“ von „Order handling“',
+    ]);
+    // certainty as an icon plus text
+    expect(texts(view, 'network-certainty')).toEqual([
+      'gilt',
+      'gilt',
+      'nur über offene Relationen',
+    ]);
+    for (const c of within(view).getAllByTestId('network-certainty'))
+      expect(c.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    // the generic name from the network answer the browser holds: „Antwort erhalten“ only
+    expect(
+      rows.map((r) => within(r).queryByTestId('network-impact-generic')?.textContent ?? null),
+    ).toEqual([null, null, 'über einen allgemeinen Namen']);
+    expect(within(view).getByTestId('network-impact-withheld').textContent).toBe(
+      'Antworten an andere Anfragende zählen nicht weiter (4).',
+    );
+    expect(within(view).getByTestId('network-impact-open-ends').textContent).toContain(
+      'Hier endet das Wissen: 2 Relationen ohne Endpunkt.',
+    );
+    expect(view.textContent).toContain(
+      'Ein Aufruf wirkt auf den Aufrufer zurück; Nachrichten, Signale und Auslöser wirken auf den Empfänger.',
+    );
+    expect(within(view).queryByTestId('network-impact-more')).toBeNull();
+    // asked through the client with every parameter
+    const asked = calls.filter((c) => c.path === IMPACT);
+    expect(asked.map(queryOf)).toEqual([
+      { process: KREDIT.ref, direction: 'dependents', depth: '3', include: 'open' },
+    ]);
+    // the drawing marks what the panel lists: distance and certainty, and the `via` edges
+    expect((await canvas()).dataset['analysis']).toBe(
+      `impact:${ORDER.ref}=1holds,${SHIP.ref}=2holds,${RECHNUNG.ref}=2open|${CALL.key},${FLOW.key},${GENERIC.key}`,
+    );
+    expect(screen.getByTestId('network-canvas').dataset['selection']).toBe(KREDIT.ref);
+    expect(document.body.textContent).not.toMatch(/rel_|prj_|mdl_/);
+  }, 30_000);
+
+  it('lists the dependencies the other way: calls, signals and manual relations', async () => {
+    const { calls } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}&impact=dependencies&depth=5&include=accepted`,
+      {
+        routes: {
+          [`GET ${IMPACT}`]: () => json({ ...IMPACT_ORDER, depth: 5, include: 'accepted' }),
+        },
+      },
+    );
+    const view = await screen.findByTestId('network-impact', {}, SLOW);
+    await within(view).findAllByTestId('network-impact-row');
+    expect(within(view).getByTestId('network-analysis-title').textContent).toBe(
+      '„Order handling“ hängt ab von:',
+    );
+    expect(within(view).getByTestId('network-impact-depth').textContent).toBe('Tiefe: bis 5');
+    expect(texts(view, 'network-impact-reason')).toEqual([
+      'wird von „Order handling“ aufgerufen',
+      'sendet das Signal „Zahlung eingegangen“',
+      'über manuelle Relation',
+    ]);
+    expect(texts(view, 'network-certainty')).toEqual([
+      'gilt',
+      'nur über offene Relationen',
+      'gilt',
+    ]);
+    // no reply rule withheld, no open end: neither line
+    expect(within(view).queryByTestId('network-impact-withheld')).toBeNull();
+    expect(within(view).queryByTestId('network-impact-open-ends')).toBeNull();
+    expect(within(view).getByTestId('network-include').dataset['state']).toBe('checked');
+    expect(calls.filter((c) => c.path === IMPACT).map(queryOf)).toEqual([
+      { process: ORDER.ref, direction: 'dependencies', depth: '5', include: 'accepted' },
+    ]);
+    expect((await canvas()).dataset['analysis']).toBe(
+      `impact:${KREDIT.ref}=1holds,${RECHNUNG.ref}=1open,${BESTELL.ref}=2holds|${CALL.key},${SIGNAL.key},${MANUAL.key}`,
+    );
+  }, 30_000);
+
+  it('caps the rows at 20 in the answer’s order and says „und n weitere“ of the total', async () => {
+    const many: NetworkImpact = {
+      ...IMPACT_KREDIT,
+      reached: Array.from({ length: 23 }, (_, i) => ({
+        ref: `far/p${String(i).padStart(2, '0')}#P`,
+        name: `Prozess ${i + 1}`,
+        distance: i < 2 ? 1 : i < 12 ? 2 : 3,
+        certainty: i % 2 === 0 ? ('holds' as const) : ('open' as const),
+        via: { from: KREDIT.ref, type: 'message' as const, relationIds: [] },
+      })),
+      reachedCount: 61,
+    };
+    setup(`/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents`, {
+      routes: { [`GET ${IMPACT}`]: () => json(many) },
+    });
+    const view = await screen.findByTestId('network-impact', {}, SLOW);
+    await within(view).findAllByTestId('network-impact-row');
+    const rows = within(view).getAllByTestId('network-impact-row');
+    expect(rows.map((r) => within(r).getByRole('button').textContent)).toEqual(
+      many.reached.slice(0, 20).map((e) => e.name),
+    );
+    expect(
+      within(view)
+        .getAllByTestId('network-impact-group')
+        .map((g) => g.closest('section')!.querySelector('h3')!.textContent),
+    ).toEqual(['Direkt', 'Abstand 2', 'Abstand 3']);
+    expect(within(view).getByTestId('network-impact-more').textContent).toBe('und 41 weitere');
+    // a sender the map does not know: the reason names it from the answer, no message name
+    expect(texts(view, 'network-impact-reason')[0]).toBe(
+      'empfängt eine Nachricht von „Kreditprüfung“',
+    );
+  }, 30_000);
+
+  it('opens from the process view, selects a row’s process, and Esc goes back to its button', async () => {
+    const { router, user } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}`,
+      {
+        routes: { [`GET ${IMPACT}`]: () => json(IMPACT_KREDIT) },
+      },
+    );
+    const process = await screen.findByTestId('network-process', {}, SLOW);
+    const actions = within(process).getByTestId('network-analysis-actions');
+    expect(
+      within(actions)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Was betrifft eine Änderung?', 'Wovon hängt der Prozess ab?', 'Weg suchen']);
+    // below „Offene Enden“ (here: none) and the neighbours, above the legend
+    const order = [...process.querySelectorAll('[data-testid]')].map((el) =>
+      el.getAttribute('data-testid'),
+    );
+    expect(order.indexOf('network-analysis-actions')).toBeGreaterThan(
+      order.indexOf('network-incoming'),
+    );
+    expect(order.indexOf('network-analysis-actions')).toBeLessThan(
+      order.indexOf('network-legend-toggle'),
+    );
+    within(actions).getByTestId('network-dependents').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.search['impact']).toBe('dependents'));
+    const view = await screen.findByTestId('network-impact');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(view).getByTestId('network-analysis-title')),
+    );
+    expect(within(view).getByTestId('network-back').textContent).toBe(
+      'Zurück zu „Kreditprüfung“Esc',
+    );
+    await within(view).findAllByTestId('network-impact-row');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(router.state.location.search['impact']).toBeUndefined());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId('network-dependents')),
+    );
+    expect(router.state.location.search['process']).toBe(KREDIT.ref);
+    expect(screen.getByTestId('network-canvas').dataset['analysis']).toBe('');
+    // a row selects its process; the analysis goes with the process it belonged to
+    await user.click(screen.getByTestId('network-dependents'));
+    const again = await screen.findByTestId('network-impact');
+    const [first] = await within(again).findAllByTestId('network-impact-row');
+    await user.click(within(first!).getByRole('button', { name: 'Order handling' }));
+    await waitFor(() => expect(router.state.location.search['process']).toBe(ORDER.ref));
+    expect(router.state.location.search['impact']).toBeUndefined();
+    expect(await screen.findByTestId('network-process')).toBeTruthy();
+    expect(screen.getByTestId('network-canvas').dataset['analysis']).toBe('');
+  }, 30_000);
+
+  it('„Nur über geltende Relationen“ asks again with include=accepted, in place', async () => {
+    const { calls, router, user } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents`,
+      {
+        routes: {
+          [`GET ${IMPACT}`]: (call) =>
+            json(
+              queryOf(call)['include'] === 'accepted'
+                ? {
+                    ...IMPACT_KREDIT,
+                    include: 'accepted',
+                    reached: IMPACT_KREDIT.reached.slice(0, 2),
+                    reachedCount: 2,
+                  }
+                : IMPACT_KREDIT,
+            ),
+        },
+      },
+    );
+    const view = await screen.findByTestId('network-impact', {}, SLOW);
+    await within(view).findAllByTestId('network-impact-row');
+    const before = router.history.length;
+    await user.click(within(view).getByTestId('network-include'));
+    await waitFor(() => expect(router.state.location.search['include']).toBe('accepted'));
+    await waitFor(() => expect(within(view).getAllByTestId('network-impact-row')).toHaveLength(2));
+    expect(router.history.length).toBe(before);
+    expect(calls.filter((c) => c.path === IMPACT).map((c) => queryOf(c)['include'])).toEqual([
+      'open',
+      'accepted',
+    ]);
+  }, 30_000);
+
+  it('never shows an answer to another process, direction or include, whatever arrives', async () => {
+    // the server is slow for the first question and answers the wrong one for the second
+    let release: (() => void) | null = null;
+    const { router } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents`,
+      {
+        routes: {
+          [`GET ${IMPACT}`]: async (call) => {
+            const q = queryOf(call);
+            if (q['direction'] === 'dependents' && q['process'] === KREDIT.ref) {
+              await new Promise<void>((r) => (release = r));
+              return json(IMPACT_KREDIT);
+            }
+            // asked for ORDER's dependencies, answered with KREDIT's dependents
+            return json(IMPACT_KREDIT);
+          },
+        },
+      },
+    );
+    const view = await screen.findByTestId('network-impact', {}, SLOW);
+    expect(within(view).getByTestId('network-analysis-pending').textContent).toBe(
+      'Wird berechnet …',
+    );
+    await act(() =>
+      router.navigate({
+        to: '/projects/demo/network',
+        params: { project: 'demo' },
+        search: { process: ORDER.ref, impact: 'dependencies' },
+      } as never),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('network-analysis-title').textContent).toBe(
+        '„Order handling“ hängt ab von:',
+      ),
+    );
+    act(() => {
+      release?.();
+    });
+    // neither the late answer of the earlier question nor the wrong one shows, or marks
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryAllByTestId('network-impact-row')).toEqual([]);
+    expect(screen.getByTestId('network-analysis-pending')).toBeTruthy();
+    expect(screen.getByTestId('network-canvas').dataset['analysis']).toBe('');
+  }, 30_000);
+
+  it('says a failure, past a read bound the totals, and drops a gone process with a note', async () => {
+    const failed = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents`,
+      { routes: { [`GET ${IMPACT}`]: () => problem(500, 'internal') } },
+    );
+    expect((await screen.findByTestId('network-analysis-failed', {}, SLOW)).textContent).toContain(
+      'Das Ergebnis konnte nicht geladen werden',
+    );
+    failed.view.unmount();
+    const large = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents`,
+      {
+        routes: {
+          [`GET ${IMPACT}`]: () =>
+            json({ projectId: 'prj_01DEMO', seq: 7, tooLarge: { models: 5200, relations: 61000 } }),
+        },
+      },
+    );
+    expect((await screen.findByTestId('network-analysis-too-large', {}, SLOW)).textContent).toBe(
+      'Das Netz ist zu groß für diese Version: 5.200 Modelle, 61.000 Relationen.',
+    );
+    large.view.unmount();
+    const { router } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents`,
+      { routes: { [`GET ${IMPACT}`]: () => problem(404, 'not-found') } },
+    );
+    await waitFor(() => expect(router.state.location.search['process']).toBeUndefined(), SLOW);
+    expect(router.state.location.search['impact']).toBeUndefined();
+    expect(getToasts().map((t) => t.title)).toContain('1 Prozess aus dem Link gibt es nicht mehr.');
+  }, 45_000);
+
+  it('„Weg suchen“: „Nach …“ folds the search, then the paths as the server answers them', async () => {
+    const { calls, router, user } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}`,
+      { routes: { [`GET ${PATHS_URL}`]: () => json(PATHS) } },
+    );
+    const process = await screen.findByTestId('network-process', {}, SLOW);
+    await user.click(within(process).getByTestId('network-paths-open'));
+    const search = within(process).getByRole('textbox', { name: 'Nach …' });
+    expect(document.activeElement).toBe(search);
+    // folded as „Prozess suchen …“: case and umlauts
+    await user.type(search, 'RECHNUNGSSTELLUNG');
+    // the picker's options as shown (the group mounts anew after a search without a match)
+    const picker = () => within(process).getByRole('radiogroup', { name: 'Ziel des Wegs' });
+    expect(
+      within(picker())
+        .getAllByRole('radio')
+        .map((r) => r.textContent),
+    ).toEqual(['Rechnungsstellung']);
+    await user.clear(search);
+    await user.type(search, 'kreditpruefung');
+    expect(
+      within(picker())
+        .getAllByRole('radio')
+        .map((r) => r.textContent),
+    ).toEqual(['Kreditprüfung · Pool „Nordwind Handel – Kreditmanagement“']);
+    await user.clear(search);
+    await user.type(search, 'rechnung');
+    await user.click(within(picker()).getByRole('radio', { name: 'Rechnungsstellung' }));
+    await waitFor(() => expect(router.state.location.search['to']).toBe(RECHNUNG.ref));
+    const view = await screen.findByTestId('network-paths-view');
+    await within(view).findAllByTestId('network-path');
+    expect(within(view).getByTestId('network-analysis-title').textContent).toBe(
+      'Von „Order handling“ nach „Rechnungsstellung“',
+    );
+    expect(within(view).getByTestId('network-paths-found').textContent).toBe(
+      '5 Wege, der kürzeste über 1 Verbindung',
+    );
+    // numbered chains of names with type icons, in the answer's order
+    const paths = within(view).getAllByTestId('network-path');
+    expect(view.querySelector('ol')).not.toBeNull();
+    expect(paths.map((p) => p.firstElementChild!.textContent)).toEqual([
+      'Order handlingRechnungsstellung',
+      'Order handlingParcel shippingRechnungsstellung',
+    ]);
+    expect(
+      paths.map((p) =>
+        within(p)
+          .getAllByRole('img')
+          .map((i) => i.getAttribute('aria-label')),
+      ),
+    ).toEqual([['Nachricht'], ['Im Modell', 'Nachricht']]);
+    expect(paths.map((p) => within(p).getByTestId('network-certainty').textContent)).toEqual([
+      'nur über offene Relationen',
+      'gilt',
+    ]);
+    expect(within(view).getByTestId('network-paths-more').textContent).toBe(
+      'Mehr Wege als gezeigt.',
+    );
+    expect(calls.filter((c) => c.path === PATHS_URL).map(queryOf)).toEqual([
+      { from: ORDER.ref, to: RECHNUNG.ref, maxHops: '6', include: 'open' },
+    ]);
+    expect((await canvas()).dataset['analysis']).toBe(
+      `paths:${RECHNUNG.ref}=path,${SHIP.ref}=path|${GENERIC.key},${FLOW.key},${SHIPPED.key}`,
+    );
+  }, 30_000);
+
+  it.each([
+    [
+      'exists-with-open',
+      'accepted',
+      'Über geltende Relationen gibt es keinen Weg, über offene schon.',
+    ],
+    ['reverse-exists', 'open', 'In Gegenrichtung gibt es einen Weg.'],
+    ['rejected-only', 'open', 'Nur über abgelehnte Relationen.'],
+    [null, 'open', null],
+  ] as const)(
+    'no path, hint %s: „Kein Weg …“ and the hint',
+    async (hint, include, text) => {
+      setup(
+        `/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}&to=${encodeURIComponent(RECHNUNG.ref)}${include === 'accepted' ? '&include=accepted' : ''}`,
+        { routes: { [`GET ${PATHS_URL}`]: () => json(NO_PATH(hint, include)) } },
+      );
+      const none = await screen.findByTestId('network-no-path', {}, SLOW);
+      expect(none.firstElementChild!.textContent).toBe(
+        'Kein Weg von „Order handling“ nach „Rechnungsstellung“.',
+      );
+      expect(within(none).queryByTestId('network-path-hint')?.textContent ?? null).toBe(text);
+      expect(screen.queryByTestId('network-paths-more')).toBeNull();
+      expect(screen.getByTestId('network-canvas').dataset['analysis']).toBe('paths:|');
+    },
+    30_000,
+  );
+
+  it('a path to a process the map does not know is dropped with a note', async () => {
+    const { router } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}&to=${encodeURIComponent('gone/x#P')}&maxHops=3`,
+    );
+    await waitFor(() => expect(router.state.location.search['to']).toBeUndefined(), SLOW);
+    expect(router.state.location.search['maxHops']).toBeUndefined();
+    expect(router.state.location.search['process']).toBe(ORDER.ref);
+    expect(getToasts().map((t) => t.title)).toContain('1 Prozess aus dem Link gibt es nicht mehr.');
+  }, 30_000);
+
+  it('a reload restores the analysis, and a link out and back keeps it', async () => {
+    const { router, user } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents&depth=2`,
+      { routes: { [`GET ${IMPACT}`]: () => json({ ...IMPACT_KREDIT, depth: 2 }) } },
+    );
+    const view = await screen.findByTestId('network-impact', {}, SLOW);
+    await within(view).findAllByTestId('network-impact-row');
+    expect(within(view).getByTestId('network-impact-depth').textContent).toBe('Tiefe: bis 2');
+    // an edge picked on the drawing: its view, the analysis waits behind it
+    act(() => net.props!.onSelect({ kind: 'edge', key: CALL.key }));
+    const edgeView = await screen.findByTestId('network-edge');
+    expect(screen.getByTestId('network-canvas').dataset['analysis']).toBe('');
+    const review = within(edgeView).getAllByTestId('network-member-review')[0]!;
+    expect(JSON.parse(searchOf(review.getAttribute('href'))['map']!)).toEqual({
+      impact: 'dependents',
+      depth: 2,
+      edge: CALL.key,
+    });
+    await user.click(within(edgeView).getByTestId('network-back'));
+    expect(await screen.findByTestId('network-impact')).toBeTruthy();
+    expect(router.state.location.search).toEqual({
+      process: KREDIT.ref,
+      impact: 'dependents',
+      depth: 2,
+    });
+  }, 30_000);
+});
+
+describe('impact and paths for viewers and the demo (M5 §4.10, S5)', () => {
+  it.each([
+    ['a viewer', 'viewer' as const, LOCAL],
+    ['the demo', 'viewer' as const, DEMO],
+  ])(
+    '%s sees the same analysis and writes nothing',
+    async (_, role, health) => {
+      const { calls, user } = setup(
+        `/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}`,
+        {
+          role,
+          health,
+          routes: {
+            [`GET ${IMPACT}`]: (call) =>
+              json({ ...IMPACT_ORDER, include: queryOf(call)['include'] ?? 'open' }),
+            [`GET ${PATHS_URL}`]: () => json(PATHS),
+          },
+        },
+      );
+      await user.click(await screen.findByTestId('network-dependencies', {}, SLOW));
+      const view = await screen.findByTestId('network-impact');
+      expect(await within(view).findAllByTestId('network-impact-row')).toHaveLength(3);
+      await user.click(within(view).getByTestId('network-include'));
+      await user.click(within(view).getByTestId('network-back'));
+      await user.click(await screen.findByTestId('network-paths-open'));
+      await user.click(await screen.findByRole('radio', { name: 'Rechnungsstellung' }));
+      expect(await screen.findAllByTestId('network-path')).toHaveLength(2);
       expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
       expect(document.body.textContent).not.toMatch(/rel_|prj_|mdl_/);
     },

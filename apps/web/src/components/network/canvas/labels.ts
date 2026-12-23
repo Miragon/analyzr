@@ -211,6 +211,20 @@ export function lineRoom(zoom: number, tag = 0): { width: number; centre: number
 }
 
 /**
+ * The room of the two lines (from 0.85) beside a tag `tag` px wide on screen at the box's right
+ * end (an analysis's distance, M5 §4.8), in drawing px: their width and centre. The tag is widest
+ * in the drawing at the least zoom 0.85 stands for ({@link ZOOM_ROUNDING}), so lines wrapped to
+ * this width end {@link TAG_GAP} on screen before it there and further before it above. Without
+ * a tag {@link NAME_WIDTH}, centred.
+ */
+export function linesRoom(tag: number): { width: number; centre: number } {
+  if (tag <= 0) return { width: NAME_WIDTH, centre: NETWORK_NODE_WIDTH / 2 };
+  const zoom = TWO_LINES_MIN_ZOOM - ZOOM_ROUNDING;
+  const room = lineRoom(zoom, tag);
+  return { width: room.width / zoom, centre: room.centre };
+}
+
+/**
  * The name on one line in a box at `zoom`, with `measure` at {@link LABEL_PX}: whitespace runs as
  * one space, cut by grapheme with „…“ to the room the box leaves on screen ({@link lineRoom}
  * beside a tag `tag` px wide): about a dozen characters at 0.394 (two fewer beside a tag), 18 at

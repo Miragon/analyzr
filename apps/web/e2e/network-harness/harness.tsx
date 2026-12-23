@@ -95,6 +95,7 @@ const baseProps = (view: NetworkCanvasProps['view'], viewport: NetworkViewportKi
     filters: { statuses: new Set(DEFAULT_STATUSES), types: new Set(EDGE_TYPE_ORDER) },
     selection: null,
     hits: new Set<string>(),
+    analysis: null,
     unconnected: false,
     viewport,
     label: 'Prozessnetz als Zeichnung; die Liste zeigt dasselbe',

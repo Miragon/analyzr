@@ -23,6 +23,10 @@ describe('constants copied from @analyzr/contracts', () => {
     expect(limits.CLAIM_PAIRS).toBe(contracts.CLAIM_PAIRS);
     expect(limits.CLAIM_PAIR_BYTES).toBe(contracts.CLAIM_PAIR_BYTES);
     expect(limits.MAX_NETWORK_PROCESSES).toBe(contracts.MAX_NETWORK_PROCESSES);
+    expect(limits.DEFAULT_IMPACT_DEPTH).toBe(contracts.DEFAULT_IMPACT_DEPTH);
+    expect(limits.MAX_IMPACT_DEPTH).toBe(contracts.MAX_IMPACT_DEPTH);
+    expect(limits.DEFAULT_MAX_HOPS).toBe(contracts.DEFAULT_MAX_HOPS);
+    expect(limits.MAX_PATH_HOPS).toBe(contracts.MAX_PATH_HOPS);
   });
 
   it('match the amendment limits (M6 S5c-2)', async () => {

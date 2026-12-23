@@ -253,6 +253,13 @@ export async function networkCanvasModule(stub: NetworkCanvasStub) {
         data-unconnected={String(props.unconnected)}
         data-statuses={[...props.filters.statuses].join(',')}
         data-types={[...props.filters.types].join(',')}
+        data-analysis={
+          props.analysis
+            ? `${props.analysis.kind}:${[...props.analysis.nodes]
+                .map(([ref, m]) => `${ref}=${m.distance ?? ''}${m.look}`)
+                .join(',')}|${[...props.analysis.edges].join(',')}`
+            : ''
+        }
       >
         {drawn.map((n) => (
           <button

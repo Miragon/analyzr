@@ -10,6 +10,7 @@ import {
   type DrawnStatus,
   type Glyph,
 } from '../edge-style';
+import type { NetworkMark } from '../network-canvas-types';
 import type { DrawnEdge, DrawnNode, DrawnText } from './drawing';
 import {
   CAPTION_INK_ASCENT,
@@ -21,9 +22,12 @@ import {
   captionFontSize,
   lineFontSize,
   lineRoom,
+  linesRoom,
   nameMode,
   oneLineName,
   tagWidth,
+  textMeasure,
+  wrapName,
   type Measure,
   type NameMode,
 } from './labels';
@@ -93,6 +97,25 @@ export function lineBaseline(height: number, size: number): number {
   return height / 2 + (size * 4) / NAME_FONT.size;
 }
 
+/** The two lines' tspans of `lines` centred on `centre` in a box `height` tall, if they changed. */
+function setLines(text: SVGElement, lines: readonly string[], centre: number, height: number) {
+  const key = `${centre}\n${lines.join('\n')}`;
+  if (text.dataset['lines'] === key) return;
+  text.replaceChildren();
+  const first = nameBaseline(height, lines.length);
+  lines.forEach((line, i) => {
+    const span = svg('tspan', { x: centre, y: first + i * NAME_LINE_HEIGHT }, text);
+    span.textContent = line;
+  });
+  text.dataset['lines'] = key;
+}
+
+/** The two lines beside an analysis's distance tag: wrapped to the room left of it. */
+export interface Wrapped {
+  readonly lines: readonly string[];
+  readonly centre: number;
+}
+
 /** A process box with its ring, its name in two lines and the (empty) text of its one line. */
 export function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGElement {
   const { width, height } = shape;
@@ -124,11 +147,7 @@ export function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGEle
     },
     gfx,
   );
-  const first = nameBaseline(height, node.lines.length);
-  node.lines.forEach((line, i) => {
-    const span = svg('tspan', { x: width / 2, y: first + i * NAME_LINE_HEIGHT }, text);
-    span.textContent = line;
-  });
+  setLines(text, node.lines, width / 2, height);
   // filled for the zoom from 0.3 to 0.85 by `showName`
   svg(
     'text',
@@ -147,10 +166,11 @@ export function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGEle
 }
 
 /**
- * Shows a drawn box's name at `zoom` (decisions 47 and 48): from 0.85 its two lines, from 0.3 its
- * one line at 11 px on screen (`measure` at 11 px), cut to the room the box leaves beside its
- * count tag `tag` px wide on screen (0 for none; the tag is an overlay, `overlays.ts`), below 0.3
- * neither (an overlay labels the hits, the selection and its neighbours there). `gfx` holds what
+ * Shows a drawn box's name at `zoom` (decisions 47 and 48): from 0.85 its two lines (`wrapped`
+ * left of an analysis's distance tag, M5 §4.8), from 0.3 its one line at 11 px on screen
+ * (`measure` at 11 px), cut to the room the box leaves beside its count tag or distance tag `tag`
+ * px wide on screen (0 for none; the tags are overlays, `overlays.ts`), below 0.3 neither (an
+ * overlay labels the hits, the selection and its neighbours there). `gfx` holds what
  * {@link drawNode} drew; the text that does not show gets `display="none"`.
  */
 export function showName(
@@ -160,11 +180,20 @@ export function showName(
   measure: Measure,
   mode: NameMode = nameMode(zoom),
   tag = 0,
+  wrapped?: Wrapped,
 ): void {
-  const lines = gfx.querySelector('.analyzr-net-name');
+  const lines = gfx.querySelector<SVGTextElement>('.analyzr-net-name');
   const line = gfx.querySelector('.analyzr-net-line-name');
-  if (mode === 'lines') lines?.removeAttribute('display');
-  else lines?.setAttribute('display', 'none');
+  if (mode === 'lines') {
+    if (lines)
+      setLines(
+        lines,
+        wrapped?.lines ?? node.lines,
+        wrapped?.centre ?? node.box.width / 2,
+        node.box.height,
+      );
+    lines?.removeAttribute('display');
+  } else lines?.setAttribute('display', 'none');
   if (!line) return;
   if (mode !== 'line') {
     line.setAttribute('display', 'none');
@@ -208,16 +237,23 @@ export interface NameZoom {
   /**
    * A new drawing: its boxes show their names and its text rows their size at the last zoom;
    * `measure` measures a name on one line at 11 px, `overlayMeasure` a count tag's number and a
-   * text row's text (600 at 11 px, `OVERLAY_FONT_CSS`).
+   * text row's text (600 at 11 px, `OVERLAY_FONT_CSS`), `nameMeasure` a name at 13 px (the
+   * two lines beside a distance tag; without it `textMeasure()`).
    */
   drawn(
     nodes: readonly DrawnNode[],
     texts: readonly DrawnText[],
     measure: Measure,
     overlayMeasure: Measure,
+    nameMeasure?: Measure,
   ): void;
   /** The zoom changed (or the view only moved): the names follow when what they show changes. */
   zoomed(zoom: number): void;
+  /**
+   * An analysis's distance tags by node id (M5 §4.8): from 0.3 to 0.85 the name is cut before
+   * one instead of the count tag, from 0.85 its two lines wrap to the room left of it.
+   */
+  marked(marks: ReadonlyMap<string, NetworkMark>): void;
 }
 
 /**
@@ -241,7 +277,24 @@ export function createNameZoom(
   let rows: { row: DrawnText; width: number; size: number | null | undefined }[] = [];
   /** Each box's count tag's width on screen (0 for none). */
   let tags = new Map<string, number>();
+  /** Each reached box's distance tag's width on screen. */
+  let marks = new Map<string, number>();
   let measure: Measure | null = null;
+  let overlays: Measure | null = null;
+  /** The name at 13 px, for the two lines beside a distance tag. */
+  let nameMeasure: Measure | null = null;
+  const wraps = new Map<string, Wrapped>();
+  const wrappedOf = (node: DrawnNode, tag: number): Wrapped => {
+    const key = `${node.id}@${tag}`;
+    let wrapped = wraps.get(key);
+    if (wrapped === undefined) {
+      nameMeasure ??= textMeasure();
+      const room = linesRoom(tag);
+      wrapped = { lines: wrapName(node.name, nameMeasure, room.width), centre: room.centre };
+      wraps.set(key, wrapped);
+    }
+    return wrapped;
+  };
   const update = (force: boolean) => {
     const mode = nameMode(zoom);
     container.dataset['names'] = mode;
@@ -252,7 +305,11 @@ export function createNameZoom(
       shown = { mode, zoom };
       for (const node of nodes) {
         const gfx = gfxOf(node.id);
-        if (gfx) showName(gfx, node, zoom, measure, mode, tags.get(node.id) ?? 0);
+        if (!gfx) continue;
+        const mark = marks.get(node.id) ?? 0;
+        const tag = mark > 0 ? mark : (tags.get(node.id) ?? 0);
+        const wrapped = mode === 'lines' && mark > 0 ? wrappedOf(node, mark) : undefined;
+        showName(gfx, node, zoom, measure, mode, tag, wrapped);
       }
     }
     for (const r of rows) {
@@ -265,12 +322,25 @@ export function createNameZoom(
   };
   container.dataset['names'] = nameMode(zoom);
   return {
-    drawn(nextNodes, nextTexts, m, overlayMeasure) {
+    drawn(nextNodes, nextTexts, m, overlayMeasure, names) {
       nodes = nextNodes;
       rows = nextTexts.map((row) => ({ row, width: overlayMeasure(row.text), size: undefined }));
       tags = new Map(nodes.map((n) => [n.id, tagWidth(n.openEnds, overlayMeasure)]));
+      marks = new Map();
+      wraps.clear();
       measure = m;
+      overlays = overlayMeasure;
+      if (names) nameMeasure = names;
       update(true);
+    },
+    marked(next) {
+      const widths = new Map<string, number>();
+      for (const [id, mark] of next)
+        if (mark.distance !== null && overlays) widths.set(id, tagWidth(mark.distance, overlays));
+      const same =
+        widths.size === marks.size && [...widths].every(([id, w]) => marks.get(id) === w);
+      marks = widths;
+      if (!same) update(true);
     },
     zoomed(next) {
       zoom = next;

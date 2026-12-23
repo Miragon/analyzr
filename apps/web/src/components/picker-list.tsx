@@ -9,14 +9,19 @@ import { nameWords } from '@/lib/generic-names';
 
 /** How many options the list shows at once; the search narrows the rest. */
 export const PICKER_SHOWN = 60;
-const SHOWN = PICKER_SHOWN;
 
-/** Said under a list that shows only the first {@link PICKER_SHOWN} of its matches. */
-export function PickerTruncated({ total }: { total: number }) {
-  if (total <= SHOWN) return null;
+/** Said under a list that shows only the first `shown` ({@link PICKER_SHOWN}) of its matches. */
+export function PickerTruncated({
+  total,
+  shown = PICKER_SHOWN,
+}: {
+  total: number;
+  shown?: number;
+}) {
+  if (total <= shown) return null;
   return (
     <p className="text-xs text-muted-foreground" data-testid="picker-truncated">
-      {SHOWN} von {total} gezeigt; die Suche grenzt weiter ein.
+      {shown} von {total} gezeigt; die Suche grenzt weiter ein.
     </p>
   );
 }
@@ -51,6 +56,8 @@ export interface PickerListProps<T> {
    * itself should say it too, for screen readers).
    */
   sectionOf?: (item: T) => string | null;
+  /** How many options show at once ({@link PICKER_SHOWN}): fewer where a screen's controls are few. */
+  shown?: number;
   className?: string;
 }
 
@@ -77,6 +84,7 @@ export function PickerList<T>({
   autoFocus = false,
   searchable = true,
   sectionOf,
+  shown: limit = PICKER_SHOWN,
   className,
 }: PickerListProps<T>) {
   const id = useId();
@@ -121,7 +129,7 @@ export function PickerList<T>({
           aria-label={label}
           className="max-h-64 overflow-y-auto rounded-lg border"
         >
-          {visible.slice(0, SHOWN).map((item, i, shown) => {
+          {visible.slice(0, limit).map((item, i, shown) => {
             const v = valueOf(item);
             const checked = value === v;
             const section = sectionOf?.(item) ?? null;
@@ -161,7 +169,7 @@ export function PickerList<T>({
           })}
         </RadioGroup.Root>
       )}
-      <PickerTruncated total={visible.length} />
+      <PickerTruncated total={visible.length} shown={limit} />
     </div>
   );
 }

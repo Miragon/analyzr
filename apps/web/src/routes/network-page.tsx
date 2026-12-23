@@ -1,11 +1,17 @@
-import type { NetworkEdge, NetworkNode } from '@analyzr/client';
+import type {
+  NetworkEdge,
+  NetworkImpact,
+  NetworkNode,
+  NetworkPaths,
+  NetworkReadTooLarge,
+} from '@analyzr/client';
 import {
   NETWORK_LAYOUT_BUDGET_MS,
   aboveOverviewCap,
   overviewFits,
   overviewGraph,
 } from '@analyzr/contracts/network-layout';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import { cn } from 'cn';
 import { MaximizeIcon, NetworkIcon, ScanSearchIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
@@ -24,7 +30,14 @@ import { CanvasPanel } from '@/components/canvas-panel';
 import { ErrorText } from '@/components/error-text';
 // the canvas less the page's chrome, as the canvas decides `fits` (pure, outside the canvas chunk)
 import { freeViewport } from '@/components/network/free-canvas';
+import {
+  AnalysisActions,
+  NetworkImpactView,
+  NetworkPathsView,
+  type AnalysisResult,
+} from '@/components/network/network-analysis';
 import type {
+  NetworkAnalysisMarks,
   NetworkCanvasHandle,
   NetworkCanvasView,
   NetworkLaidOut,
@@ -49,23 +62,34 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { ApiError } from '@/lib/api';
 import { useCanvasSheet } from '@/lib/canvas-sheet';
+import { DEFAULT_IMPACT_DEPTH, DEFAULT_MAX_HOPS } from '@/lib/limits';
 import {
   DEFAULT_STATUSES,
   EDGE_TYPE_ORDER,
+  analysisKey,
   NETWORK_STATUS_ORDER,
   edgeSummary,
   edgeTotal,
   filtersOf,
+  answers,
   formatCount,
+  impactMarks,
+  impactQuery,
   isReadTooLarge,
   listParam,
   listRows,
   networkQuery,
+  pathMarks,
+  pathsQuery,
   presentTypes,
+  readTooLargeText,
   searchNetwork,
   sortNodes,
+  type ImpactQuery,
+  type PathsQuery,
+  type Tagged,
 } from '@/lib/network';
-import { mapStateOf, type NetworkSearch } from '@/lib/network-search';
+import { ANALYSIS_KEYS, mapStateOf, type NetworkSearch } from '@/lib/network-search';
 import { useProjectPermissions } from '@/lib/permissions';
 import { projectQuery, projectSummaryQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
@@ -130,6 +154,29 @@ function withPatch(prev: NetworkSearch, patch: Patch): NetworkSearch {
   const next: Record<string, unknown> = { ...prev, ...patch };
   for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
   return next;
+}
+
+/** Every analysis parameter dropped: the analysis goes with its process (M5 §3.4). */
+const NO_ANALYSIS: Patch = Object.fromEntries(ANALYSIS_KEYS.map((key) => [key, undefined]));
+
+/** A link's process or target is gone (404) or no process ref at all (422, or a 400 before it). */
+const isMissing = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.status === 404 || error.status === 422 || error.status === 400);
+
+/**
+ * An analysis's query as the panel shows it (§4.9's patterns): never an answer to another
+ * process, direction, depth, target or include than `query` asks for (`answers`).
+ */
+function resultOf<T extends NetworkImpact | NetworkPaths>(
+  q: UseQueryResult<Tagged<T | NetworkReadTooLarge>>,
+  query: ImpactQuery | PathsQuery,
+): AnalysisResult<T> {
+  if (q.isError && !isMissing(q.error)) return { status: 'failed', error: q.error };
+  const answer = q.data?.answer;
+  if (answer === undefined || q.isError) return { status: 'pending' };
+  if (isReadTooLarge(answer)) return { status: 'too-large', totals: answer.tooLarge };
+  return answers(answer, query) ? { status: 'ok', answer } : { status: 'pending' };
 }
 
 const BACKDROP =
@@ -403,7 +450,7 @@ export function NetworkPage() {
   useEffect(() => {
     if (missingProcess || focusMissing) {
       toast({ tone: 'info', title: NETWORK_TEXTS.goneProcess });
-      go({ process: undefined, focus: undefined, edge: undefined }, true);
+      go({ process: undefined, focus: undefined, edge: undefined, ...NO_ANALYSIS }, true);
     } else if (missingEdge) {
       toast({ tone: 'info', title: NETWORK_TEXTS.goneEdge });
       go({ edge: undefined }, true);
@@ -420,8 +467,8 @@ export function NetworkPage() {
     setWholeAsked(null);
     go(
       wide
-        ? { process: ref, edge: undefined }
-        : { process: ref, edge: undefined, focus: 1, view: undefined },
+        ? { process: ref, edge: undefined, ...NO_ANALYSIS }
+        : { process: ref, edge: undefined, focus: 1, view: undefined, ...NO_ANALYSIS },
     );
     if (!wide) sheet.setExpanded(false);
   };
@@ -432,10 +479,15 @@ export function NetworkPage() {
   const onCanvasSelect = (picked: NetworkSelection) => {
     if (picked === null) {
       if (edgeKey) go({ edge: undefined });
-      else if (process && !focusWanted) go({ process: undefined });
+      else if (process && !focusWanted) go({ process: undefined, ...NO_ANALYSIS });
     } else if (picked.kind === 'process') {
       setWholeAsked(null);
-      go({ process: picked.ref, edge: undefined });
+      // the analysis's own process again keeps it; another one takes it along
+      go(
+        picked.ref === process
+          ? { edge: undefined }
+          : { process: picked.ref, edge: undefined, ...NO_ANALYSIS },
+      );
     } else go({ edge: picked.key });
   };
   const toWhole = () => {
@@ -456,8 +508,74 @@ export function NetworkPage() {
     overviewState !== 'failed' &&
     !empty;
 
-  // ------------------------------------------------------------ the parts
+  // ------------------------------------------------------------ the analysis (§3.2, §3.3, §4.8)
   const node = process ? nodes.get(process) : undefined;
+  const include = search.include ?? 'open';
+  const impactAsked: ImpactQuery | null = useMemo(
+    () =>
+      process !== null && search.impact
+        ? {
+            process,
+            direction: search.impact,
+            depth: search.depth ?? DEFAULT_IMPACT_DEPTH,
+            include,
+          }
+        : null,
+    [process, search.impact, search.depth, include],
+  );
+  const pathsAsked: PathsQuery | null = useMemo(
+    () =>
+      process !== null && search.to !== undefined
+        ? { from: process, to: search.to, maxHops: search.maxHops ?? DEFAULT_MAX_HOPS, include }
+        : null,
+    [process, search.to, search.maxHops, include],
+  );
+  // asked once the process is known on the map, so a gone one is said once, by the map
+  const impactQ = useQuery({
+    ...impactQuery(
+      project,
+      impactAsked ?? { process: '', direction: 'dependents', depth: 1, include },
+    ),
+    enabled: impactAsked !== null && node !== undefined,
+  });
+  const pathsQ = useQuery({
+    ...pathsQuery(project, pathsAsked ?? { from: '', to: '', maxHops: 1, include }),
+    enabled: pathsAsked !== null && node !== undefined,
+  });
+  const impact = impactAsked ? resultOf(impactQ, impactAsked) : null;
+  const paths = pathsAsked ? resultOf(pathsQ, pathsAsked) : null;
+  /** The path's target is not on the map, or the server knows it no more. */
+  const missingTarget =
+    pathsAsked !== null &&
+    ((net !== null && !pastMax && !inOverview(pathsAsked.to)) ||
+      (pathsQ.isError && isMissing(pathsQ.error)));
+  const impactGone = impactAsked !== null && impactQ.isError && isMissing(impactQ.error);
+  useEffect(() => {
+    if (impactGone) {
+      // the process itself is gone: the map's next answer drops it
+      toast({ tone: 'info', title: NETWORK_TEXTS.goneProcess });
+      go({ process: undefined, focus: undefined, edge: undefined, ...NO_ANALYSIS }, true);
+    } else if (missingTarget) {
+      toast({ tone: 'info', title: NETWORK_TEXTS.goneProcess });
+      go({ to: undefined, maxHops: undefined, include: undefined }, true);
+    }
+  }, [impactGone, missingTarget, go]);
+  /** What the drawing marks: the answer the panel shows, while it shows it (`resultOf`). */
+  const impactData = impactQ.isError ? undefined : impactQ.data?.answer;
+  const pathsData = pathsQ.isError ? undefined : pathsQ.data?.answer;
+  const analysisMarks: NetworkAnalysisMarks | null = useMemo(() => {
+    if (edgeKey !== null) return null;
+    if (impactAsked && impactData && !isReadTooLarge(impactData))
+      return answers(impactData, impactAsked) ? impactMarks(impactData) : null;
+    if (pathsAsked && pathsData && !isReadTooLarge(pathsData))
+      return answers(pathsData, pathsAsked) ? pathMarks(pathsData) : null;
+    return null;
+  }, [edgeKey, impactAsked, impactData, pathsAsked, pathsData]);
+  const allNodes = useMemo(() => [...nodes.values()], [nodes]);
+  const backFromAnalysis = () => go(NO_ANALYSIS);
+  const onInclude = (accepted: boolean) => go({ include: accepted ? 'accepted' : undefined }, true);
+
+  // ------------------------------------------------------------ the parts
   /** The panel's process view is in sight, with its own „Ganzes Netz“: no floating one then. */
   const panelOffersWhole = node !== undefined && edgeKey === null && (wide || sheet.expanded);
   const listedEdge = edgeKey ? edges.find((e) => e.key === edgeKey) : undefined;
@@ -481,7 +599,15 @@ export function NetworkPage() {
   // The panel's view changed and took the focused button with it (a row, „Zur Übersicht“): the
   // focus goes to the row of what was left when going back, else to the new view's heading, so
   // a keyboard user goes on in the panel instead of at the top of the page.
-  const panelView = edge ? `edge:${edge.key}` : node ? `process:${node.ref}` : 'overview';
+  const panelView = edge
+    ? `edge:${edge.key}`
+    : node
+      ? impactAsked
+        ? `analysis:${analysisKey(impactAsked.direction, node.ref)}`
+        : pathsAsked
+          ? `analysis:${analysisKey('paths', node.ref)}`
+          : `process:${node.ref}`
+      : 'overview';
   const panelBody = useRef<HTMLDivElement>(null);
   const lastView = useRef<string | null>(null);
   useEffect(() => {
@@ -600,8 +726,42 @@ export function NetworkPage() {
               process={search.process}
               map={mapStateOf(search)}
             />
+          ) : node && impactAsked && impact ? (
+            <NetworkImpactView
+              node={node}
+              direction={impactAsked.direction}
+              include={include === 'accepted'}
+              result={impact}
+              edges={edges}
+              nameOf={nameOf}
+              list={listMode}
+              onInclude={onInclude}
+              onSelect={chooseProcess}
+              onBack={backFromAnalysis}
+            />
+          ) : node && pathsAsked && paths ? (
+            <NetworkPathsView
+              node={node}
+              to={pathsAsked.to}
+              include={include === 'accepted'}
+              result={paths}
+              nameOf={nameOf}
+              list={listMode}
+              onInclude={onInclude}
+              onBack={backFromAnalysis}
+            />
           ) : node ? (
             <NetworkProcess
+              actions={
+                <AnalysisActions
+                  node={node}
+                  nodes={allNodes}
+                  onImpact={(direction) =>
+                    go({ impact: direction, to: undefined, maxHops: undefined })
+                  }
+                  onPath={(to) => go({ to, impact: undefined, depth: undefined })}
+                />
+              }
               project={project}
               node={node}
               map={mapStateOf(search)}
@@ -613,7 +773,9 @@ export function NetworkPage() {
               onFocus={tooBig || listMode ? null : () => go({ focus: 1 })}
               onWhole={wholeOffered ? toWhole : null}
               onSelectEdge={chooseEdge}
-              onBack={() => go({ process: undefined, edge: undefined, focus: undefined })}
+              onBack={() =>
+                go({ process: undefined, edge: undefined, focus: undefined, ...NO_ANALYSIS })
+              }
             />
           ) : (
             <NetworkOverview
@@ -661,9 +823,7 @@ export function NetworkPage() {
           </StateCard>
         ) : readTooLarge ? (
           <StateCard testId="network-read-too-large">
-            <p>
-              {`Das Netz ist zu groß für diese Version: ${formatCount(readTooLarge.tooLarge.models)} Modelle, ${formatCount(readTooLarge.tooLarge.relations)} Relationen.`}
-            </p>
+            <p>{readTooLargeText(readTooLarge.tooLarge)}</p>
             <p className="flex flex-wrap gap-3">
               <Link
                 to="/projects/$project"
@@ -734,6 +894,7 @@ export function NetworkPage() {
                   filters={filters}
                   selection={selection}
                   hits={drawnHits}
+                  analysis={analysisMarks}
                   unconnected={search.unconnected === 1}
                   viewport={viewport}
                   label={CANVAS_LABEL}

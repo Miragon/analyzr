@@ -1,0 +1,123 @@
+import type {
+  ImpactDirection,
+  ImpactEntry,
+  NetworkEdge,
+  NetworkImpact,
+  PathHint,
+} from '@analyzr/client';
+
+import { isGenericName } from './generic-names';
+import { formatCount } from './network';
+
+/**
+ * The impact and paths answers' texts and rules (M5 §4.8, S5), for the panel's answer views,
+ * which the map loads only when one is asked for (`network-analysis-answers.tsx`): the bundle
+ * guard keeps this out of what opening the map loads. The views render the REST answer as it
+ * comes, in its order; this adds only what the browser reads from the network answer it holds.
+ */
+
+export const ANSWER_TEXTS = {
+  explain:
+    'Ein Aufruf wirkt auf den Aufrufer zurück; Nachrichten, Signale und Auslöser wirken auf den Empfänger.',
+  generic: 'über einen allgemeinen Namen',
+  morePaths: 'Mehr Wege als gezeigt.',
+  truncated: 'Die Suche endete vorzeitig; es können mehr sein.',
+  failed: 'Das Ergebnis konnte nicht geladen werden',
+} as const;
+
+/** Why no path was found (§3.3, §4.8). */
+export const PATH_HINTS: Readonly<Record<PathHint, string>> = {
+  'exists-with-open': 'Über geltende Relationen gibt es keinen Weg, über offene schon.',
+  'reverse-exists': 'In Gegenrichtung gibt es einen Weg.',
+  'rejected-only': 'Nur über abgelehnte Relationen.',
+};
+
+/** A group of reached processes: „Direkt“, „Abstand 2“, … („Schritt“ is a value chain step). */
+export function distanceTitle(distance: number): string {
+  return distance === 1 ? 'Direkt' : `Abstand ${distance}`;
+}
+
+/** The impact's lines under its groups (§4.8). */
+export const impactLines = {
+  depth: (depth: number) => `Tiefe: bis ${depth}`,
+  withheld: (n: number) =>
+    `Antworten an andere Anfragende zählen nicht weiter (${formatCount(n)}).`,
+  openEnds: (n: number) =>
+    `Hier endet das Wissen: ${formatCount(n)} ${n === 1 ? 'Relation' : 'Relationen'} ohne Endpunkt.`,
+  none: (direction: ImpactDirection, depth: number) =>
+    direction === 'dependents'
+      ? `Eine Änderung betrifft bis Tiefe ${depth} keinen anderen Prozess.`
+      : `Der Prozess hängt bis Tiefe ${depth} von keinem anderen ab.`,
+};
+
+/** The paths' lines (§4.8). */
+export const pathLines = {
+  hops: (n: number) => `Länge: bis ${formatCount(n)} ${n === 1 ? 'Verbindung' : 'Verbindungen'}`,
+  /** „3 Wege, der kürzeste über 2 Verbindungen“; past the search's budget the count is a minimum. */
+  found: (count: number, shortest: number, complete = true) => {
+    const via = `über ${formatCount(shortest)} ${shortest === 1 ? 'Verbindung' : 'Verbindungen'}`;
+    const ways = count === 1 ? `1 Weg ${via}` : `${formatCount(count)} Wege, der kürzeste ${via}`;
+    return complete ? ways : `Mindestens ${ways}`;
+  },
+  none: (from: string, to: string) => `Kein Weg von „${from}“ nach „${to}“.`,
+};
+
+/** An edge whose keys are all known and all generic (§4.3, `isGenericName`): „Antwort“. */
+export function onlyGenericKeys(edge: Pick<NetworkEdge, 'keys' | 'keyCount'> | undefined): boolean {
+  return (
+    edge !== undefined &&
+    edge.keys.length > 0 &&
+    edge.keyCount === edge.keys.length &&
+    edge.keys.every((k) => isGenericName(k))
+  );
+}
+
+/**
+ * An impact row's reason (§4.8): „ruft „Kreditprüfung“ auf“, „empfängt „Kreditprüfung
+ * abgeschlossen““. A message's or signal's one name comes from the `via` edge of the network
+ * answer the browser holds (with its sender past distance 1); without it the process it came
+ * from.
+ */
+export function impactReason(
+  direction: ImpactDirection,
+  entry: Pick<ImpactEntry, 'distance' | 'via'>,
+  edge: Pick<NetworkEdge, 'keys' | 'keyCount'> | undefined,
+  nameOf: (ref: string) => string,
+): string {
+  const other = `„${nameOf(entry.via.from)}“`;
+  const key = edge?.keyCount === 1 ? edge.keys[0] : undefined;
+  const dependents = direction === 'dependents';
+  const named = (verb: string, what: string, unnamed: string) =>
+    key === undefined
+      ? `${verb} ${unnamed} ${dependents ? 'von' : 'an'} ${other}`
+      : `${verb} ${what}„${key}“${entry.distance > 1 ? ` ${dependents ? 'von' : 'an'} ${other}` : ''}`;
+  switch (entry.via.type) {
+    case 'call':
+      return dependents ? `ruft ${other} auf` : `wird von ${other} aufgerufen`;
+    case 'message':
+      return named(dependents ? 'empfängt' : 'sendet', '', 'eine Nachricht');
+    case 'flow':
+      return `${named(dependents ? 'empfängt' : 'sendet', '', 'eine Nachricht')} im Modell`;
+    case 'signal':
+      return named(dependents ? 'fängt' : 'sendet', 'das Signal ', 'ein Signal');
+    case 'trigger':
+      return dependents ? `startet, wenn ${other} endet` : `startet mit seinem Ende ${other}`;
+    case 'manual':
+      return 'über manuelle Relation';
+  }
+}
+
+/** The reached processes the panel lists, grouped by distance, and the count of the rest. */
+export function impactGroups(
+  answer: Pick<NetworkImpact, 'reached' | 'reachedCount'>,
+  shown: number,
+): { groups: { distance: number; entries: ImpactEntry[] }[]; rest: number } {
+  const listed = answer.reached.slice(0, shown);
+  const groups: { distance: number; entries: ImpactEntry[] }[] = [];
+  for (const entry of listed) {
+    const last = groups.at(-1);
+    if (last?.distance === entry.distance) last.entries.push(entry);
+    else groups.push({ distance: entry.distance, entries: [entry] });
+  }
+  return { groups, rest: Math.max(0, answer.reachedCount - listed.length) };
+}
