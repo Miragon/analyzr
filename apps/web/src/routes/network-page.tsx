@@ -481,10 +481,12 @@ export function NetworkPage() {
   );
 
   // ------------------------------------------------------------ a link to what is gone
-  const missingProcess = net !== null && !pastMax && process !== null && !inOverview(process);
+  // decided on a settled overview: a cached one may lack what came since (a refetch runs)
+  const settled = net !== null && !overviewQ.isFetching;
+  const missingProcess = settled && !pastMax && process !== null && !inOverview(process);
   const missingEdge =
     edgeKey !== null &&
-    (pastMax ? focusNet !== null : net !== null) &&
+    (pastMax ? focusNet !== null : settled) &&
     !edges.some((e) => e.key === edgeKey);
   useEffect(() => {
     if (missingProcess || focusMissing) {
@@ -586,7 +588,7 @@ export function NetworkPage() {
   /** The path's target is not on the map, or the server knows it no more. */
   const missingTarget =
     pathsAsked !== null &&
-    ((net !== null && !pastMax && !inOverview(pathsAsked.to)) ||
+    ((settled && !pastMax && !inOverview(pathsAsked.to)) ||
       (pathsQ.isError && isMissing(pathsQ.error)));
   const impactGone = impactAsked !== null && impactQ.isError && isMissing(impactQ.error);
   useEffect(() => {

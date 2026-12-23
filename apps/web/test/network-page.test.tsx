@@ -26,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/app';
 import { mapStateOf, parseMapState, parseNetworkSearch } from '../src/lib/network-search';
+import { networkQuery } from '../src/lib/network';
 import { healthQuery, projectQuery } from '../src/lib/queries';
 import { getToasts } from '../src/lib/toast';
 import { createAppRouter } from '../src/router';
@@ -207,11 +208,13 @@ interface Setup {
   network?: ProcessNetwork | { projectId: string; seq: number; tooLarge: object } | null;
   focus?: (ref: string) => ProcessNetwork | null;
   routes?: Record<string, (call: Call) => Response | Promise<Response>>;
+  /** Fills the cache before the first render (stale at once: the tests' staleTime is 0). */
+  seed?: (queryClient: QueryClient) => void;
 }
 
 function setup(
   path: string,
-  { role = 'owner', health = LOCAL, network = NETWORK, focus, routes = {} }: Setup = {},
+  { role = 'owner', health = LOCAL, network = NETWORK, focus, routes = {}, seed }: Setup = {},
 ) {
   const calls = stubApi({
     'GET /api/v1/projects/demo': () => json(project(role)),
@@ -261,6 +264,7 @@ function setup(
   });
   queryClient.setQueryData(healthQuery.queryKey, health);
   queryClient.setQueryData(projectQuery('demo').queryKey, project(role));
+  seed?.(queryClient);
   const router = createAppRouter({
     queryClient,
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -1091,6 +1095,51 @@ describe('the process network map', () => {
     await waitFor(() => expect(router.state.location.search['process']).toBeUndefined());
     expect(getToasts().map((t) => t.title)).toContain('1 Prozess aus dem Link gibt es nicht mehr.');
   }, 30_000);
+
+  it.each([
+    ['process', (neu: string) => ({ process: neu }), 'network-process'],
+    ['edge', (_: string, key: string) => ({ edge: key }), 'network-edge'],
+    ['path’s target', (neu: string) => ({ process: KREDIT.ref, to: neu }), 'network-paths-view'],
+  ])(
+    'a cached overview without the link’s %s waits for the fresh answer, which has it',
+    async (_, search, view) => {
+      // the tab cached the map before the process came elsewhere (S6's reviews, as for a step)
+      const NEU = networkNode({ ref: 'neu/prozess#P_Neu', name: 'Neuer Prozess' });
+      const LINK = networkEdge({ type: 'call', from: NEU.ref, to: ORDER.ref, keys: ['P_Order'] });
+      const fresh = processNetwork([...NODES, NEU], [...EDGES, LINK]);
+      const asked = search(NEU.ref, LINK.key);
+      let answer: (response: Response) => void = () => undefined;
+      const { router } = setup(`/projects/demo/network?${new URLSearchParams(asked).toString()}`, {
+        seed: (client) =>
+          client.setQueryData(networkQuery('demo', null).queryKey, {
+            etag: null,
+            answer: NETWORK,
+          }),
+        routes: {
+          [`GET ${BASE}`]: (call) =>
+            new URLSearchParams(call.search).has('focus')
+              ? json(focusOf(fresh, new URLSearchParams(call.search).get('focus')!))
+              : new Promise<Response>((resolve) => {
+                  answer = resolve;
+                }),
+          [`GET ${PATHS_URL}`]: () =>
+            json({ ...PATHS, from: { ref: KREDIT.ref, name: 'Kreditprüfung' }, to: NEU }),
+        },
+      });
+      await canvas();
+      const gone = [
+        '1 Prozess aus dem Link gibt es nicht mehr.',
+        '1 Verbindung aus dem Link gibt es nicht mehr.',
+      ];
+      expect(router.state.location.search).toMatchObject(asked);
+      expect(getToasts().map((t) => t.title)).not.toEqual(expect.arrayContaining([gone[0]]));
+      answer(json(fresh));
+      expect(await screen.findByTestId(view, {}, SLOW)).toBeTruthy();
+      expect(router.state.location.search).toMatchObject(asked);
+      for (const text of gone) expect(getToasts().map((t) => t.title)).not.toContain(text);
+    },
+    30_000,
+  );
 
   it('copies the link: the view is its URL', async () => {
     // user-event's clipboard stands in for the browser's
