@@ -408,8 +408,8 @@ onboarding“ was reported two steps after „Order handling“ only because bot
 
   S1 records the full numbers. If a pin fails, this document says why before the rule changes.
 - What the rule cannot know: a one-way message into a shared service (a request whose reply is
-  not modelled, or a genuine input) is followed. Q7 asked whether the rule ships as the default;
-  it does (decision 49 (2)).
+  not modelled, or a genuine input) is followed. Q7 asked whether the rule ships as the
+  default; it does (decision 49 (2)).
 
 **Certainty.** Two walks:
 
@@ -709,13 +709,15 @@ selection.
 - The line tells the status: Angenommen solid, Vorgeschlagen dashed, Vorgemerkt dotted.
 - Text overlays (`textContent` only, as `apps/web/src/components/value-chain/canvas/overlays.ts`
   does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0; from 0.3 to 0.85 the count
-  tag above), the distances of an impact. Clicks and hovers go through them, and through
-  diagram-js' box around each, to the drawing below (§9 D42).
-- Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`.
-  Never colour alone. `success` and `warning` are never text colours (`apps/web/test/theme.test.ts`,
-  which §6.4 extends to the map's stylesheet and canvas sources; HANDOFF §9 "Colour rule"). Types
-  differ by line end and label, as `TYPE_ICONS` does in lists
-  (`apps/web/src/components/badges.tsx`).
+  tag above), an impact's distances and „Ziel“ on a path's target (§9 "S5 as delivered" D3).
+  Clicks and hovers go through them, and through diagram-js' box around each, to the drawing
+  below (§9 D42).
+- Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`,
+  told apart where they meet by the border's width on screen, the hit's ring outside the box and
+  the tint, and an analysis's lines in schwarz (§9 "S5 as delivered" D2). Never colour alone.
+  `success` and `warning` are never text colours (`apps/web/test/theme.test.ts`, which §6.4
+  extends to the map's stylesheet and canvas sources; HANDOFF §9 "Colour rule"). Types differ by
+  line end and label, as `TYPE_ICONS` does in lists (`apps/web/src/components/badges.tsx`).
 - Selecting dims everything but the neighbours. „Auswahl einpassen“ fixes the prototype's cut-off
   after `centerOn`.
 - Controls: „+“, „−“, „Einpassen“, „Auswahl einpassen“.
@@ -785,9 +787,9 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
 
 ### 4.8 Impact and paths on the map (S5)
 
-- Reached nodes get their distance as text and an outline: solid for „gilt“; „nur über offene
-  Relationen“ tints the box instead of a dashed outline, which a search hit's ring already has
-  (§9 "S5 as delivered" D2, D3).
+- Reached nodes get their distance as a tag and a look: a solid outline for „gilt“, a tint for
+  „nur über offene Relationen“ instead of a dashed outline, which a search hit's ring already
+  has; a path's target gets „Ziel“ (§9 "S5 as delivered" D2, D3).
 - The panel: „Ändert sich „Kreditprüfung“, betrifft das:“, grouped „Direkt“, „Abstand 2“, …, and
   „und 37 weitere“ when capped. („Schritt“ names a value chain step everywhere in the UI, e.g.
   „Ohne Schritt“, so the map does not use it for distances.)
@@ -2585,7 +2587,10 @@ is on `main`; (2) Q7 „Je Art, mit Antwortregel“, depth 3 by default, what S1
 built the web: the URL state, the data, the panel's three questions and their answers, and the
 marks on the canvas, with jsdom tests and the bundle guard. Stage 2 ran Playwright on its own
 stack, fixed the panel's controls beside „Liste“ (D10) and a flaky pixel comparison, and ran the
-gates. No server, MCP or route contract changed; the plugin stays at S3's provisional 0.1.14.
+gates. A review round (four reviews: the spec, an adversarial one, UX and accessibility, the
+rules) then fixed what they found; this section describes the result, and what needs the
+owner is listed under "For the owner". No server, MCP or route contract changed; the plugin
+stays at S3's provisional 0.1.14.
 
 - **URL state** (`lib/network-search.ts`): `impact=dependents|dependencies` with `depth` (1 to
   10, without it 3), or `to=<process ref>` with `maxHops` (1 to 10, without it 6), and
@@ -2598,62 +2603,87 @@ gates. No server, MCP or route contract changed; the plugin stays at S3's provis
   keeps the cached answer). §4.9's patterns: „Wird berechnet …“, a failure with its error, past a
   read bound the totals; a 404 of the impact drops the process with „1 Prozess aus dem Link gibt
   es nicht mehr.“, a path's target not on the map or answered 404 drops `to` with the same note.
+  A process the map does not know is dropped before any impact is asked for it.
 - **Panel**: the three questions below „Offene Enden“ (and the neighbours), above the legend; the
   impact and paths views replace the process view as the edge view does, with „Zurück zu „…““
-  and Esc back to the question's button, the heading focused on the way in.
+  and Esc back to the question's button, the heading focused on the way in. „Weg suchen“ opens
+  „Nach …“, whose arrow keys only move the choice: Enter on an option or „Wege zeigen“ asks,
+  Esc closes the list and returns to „Weg suchen“. Another process starts the process view
+  afresh (`key`), „Weg suchen“ closed. Long names without a break wrap inside the panel. While
+  an analysis is shown the drawing keeps its floating „Ganzes Netz“, as only the process view
+  offers one of its own.
 - **Canvas** (`network-canvas-types.ts`, types only): `analysis: NetworkAnalysisMarks | null`,
-  the processes the answer lists by ref (`{distance, look}`) and the edges it goes over by key (an
-  impact's `via` edges, the paths' hops); the page passes it only while the panel shows that
-  answer. `drawingState` marks the drawn ones (`marks`, `ways`), dims the rest as the selection
-  does and fits „Auswahl einpassen“ around them; the focus view and the phone mark what they
-  draw, the panel lists the rest.
+  the processes the answer lists by ref (`{distance, look, target}`) and the edges it goes over
+  by key (an impact's `via` edges, the paths' hops); the page passes it only while the panel
+  shows that answer. `drawingState` marks the drawn ones (`marks`, `ways`, `analysed`), dims the
+  rest as the selection does and fits „Auswahl einpassen“ around them; the focus view and the
+  phone mark what they draw, the panel lists the rest.
 - **Deviations and choices** (D1, …):
   - D1. §3.4 gains `?maxHops=` and `?include=accepted`: a link restores a path's hop limit and
     „Nur über geltende Relationen“ too. No control sets `maxHops`; links do.
   - D2. „nur über offene Relationen“ tints its box (`--cd-info-soft`, the blau border at 1 px)
     instead of §4.8's dashed outline: a search hit is a dashed blau ring 5 px outside its box
-    (S4's hand-over). „gilt“ and a process on a path get a solid blau outline of 2 px, thinner
-    than the selection's 3 px; the start is the selection and never marked. An edge an analysis
-    goes over draws in schwarz at 2.5 px (the search hit's blau where it is one too). Where marks
-    meet, the hit's ring stays outside the box and the tint or outline on it.
-  - D3. The distance (§4.8 leaves its place open) is a tag at the count tag's place: inside the
-    reached process's own box, `TAG_INSET` from its right border, 13 px tall, 600 at 11 px, from
-    zoom 0.3 at every zoom. From 0.3 to 0.85 it takes the count tag's place (one tag per box; the
-    count tag is back when the analysis closes, and the impact view lists its open ends), the
-    name on one line cut before it as before a count tag; from 0.85 it stands beside „n offen“ on
-    the border, and the two lines wrap to the room left of it, reckoned at the least zoom 0.85
-    stands for, so they end 4 px on screen before it there and further above. Below 0.3 none, as
-    no box shows a name there (decision 48); the labels kept below 0.3 stay the hits', the
-    selection's and its neighbours'. Round, filled blau with weiss for „gilt“, framed blau for
-    open ones; a screen reader reads „Abstand 2, gilt“. jsdom checks the tag inside its box, on no
-    other box, clear of its name, the count tags, „n offen“ and „2×“, at 0.2995, 0.3, 0.323,
-    0.394, 0.6, 0.849, 0.85, 1 and 1.5, with even advances and Geist's figures.
+    (S4's hand-over). „gilt“ gets a solid blau outline of 2 px of the drawing or 1 px on screen,
+    whichever is more, and the selection 3 px or 2 px on screen (`--analyzr-net-zoom`, which the
+    renderer sets on the canvas): at the overview's fits 0.394 and 0.323 the selection is 2 px on
+    screen and a reached box's outline 1 px, where both were thinner before the review round
+    (1.2 and 0.8 px at 0.394). The hit's ring keeps room on screen to the selection's border:
+    0.58 px at 0.394, 0.29 px at 0.323. The paths mark their processes as the impact does:
+    „gilt“ where a path through one needs no open relation, else the tint; the target carries
+    „Ziel“ (D3), also when no path reaches it, then without a look. The start is the selection
+    and never marked. An edge an analysis goes over draws in schwarz at 2.5 px (the search hit's
+    blau where it is one too); the legend names the dark lines. Where marks meet, the hit's ring
+    stays outside the box and the tint or outline on it. A stronger tint is not possible within
+    the map's colour rule (UX review, "For the owner").
+  - D3. The analysis's tag (§4.8 leaves the distance's place open): an impact's distance, or
+    „Ziel“ on the paths' target, at the count tag's place: inside the process's own box,
+    `TAG_INSET` from its right border, 13 px tall, 600 at 11 px, from zoom 0.3 at every zoom.
+    From 0.3 to 0.85 no box shows its count tag while an analysis is shown: a „2“ in a round
+    blau tag beside a „2“ in a square grey one read two ways at 11 px (UX review). A name is cut
+    only before an analysis's tag then; the count tags are back when the analysis closes, and
+    the process view and „Liste“ keep the open ends. From 0.85 the tag stands beside „n offen“
+    on the border, and the two lines wrap to the room left of it, reckoned at the least zoom
+    0.85 stands for, so they end 4 px on screen before it there and further above. Below 0.3
+    none, as no box shows a name there (decision 48); the labels kept below 0.3 stay the hits',
+    the selection's and its neighbours'. Round, filled blau with weiss for „gilt“, framed blau
+    otherwise (open, or a target no path reaches); a screen reader reads „Abstand 2, gilt“ or
+    „Ziel, nur über offene Relationen“. jsdom checks the tag inside its box, on no other box,
+    clear of its name, „n offen“ and „2×“, at 0.2995, 0.3, 0.323, 0.394, 0.6, 0.849, 0.85, 1 and
+    1.5, with even advances and Geist's figures.
   - D4. The reasons, of which §4.8 gives two: for dependents „ruft „X“ auf“, „empfängt „Name““,
-    „fängt das Signal „Name““, „startet, wenn „X“ endet“, „über manuelle Relation“ and for a
-    flow „empfängt „Name“ im Modell“; for dependencies „wird von „X“ aufgerufen“, „sendet
-    „Name““, „sendet das Signal „Name““ and „startet mit seinem Ende „X““. Past distance 1 a
-    message or signal adds „von „X““ (or „an „X““); without one known name it says „eine
-    Nachricht“ or „ein Signal“ with the process. The name comes from the `via` edge of the
-    network answer the browser holds (`viaEdgeKey`, the core's orientation), as „über einen
-    allgemeinen Namen“ does where all its names are generic. The dependencies' heading is
-    „„Order handling“ hängt ab von:“ (§4.8 words only the dependents').
+    „fängt das Signal „Name““, „startet, wenn „X“ endet“, „über manuelle Relation“ (§3.2's
+    words) and for a flow „empfängt „Name“ im Modell“; for dependencies „wird von „X“
+    aufgerufen“, „sendet „Name““, „sendet das Signal „Name““ and „sein Ende startet „X““. Past
+    distance 1 a message or signal adds „von „X““ (or „an „X““); without one known name it says
+    „eine Nachricht“ or „ein Signal“ with the process. The name comes from the `via` edge of the
+    network answer the browser holds (`viaEdgeKey`, the core's orientation): the label of the
+    sending element its relations share where the answer lists all of them, as the edge view
+    shows it, else its one key (`messageName`), so a technical name such as
+    „KreditpruefungAbgeschlossen“ shows only where no label is known. „Über einen allgemeinen
+    Namen“ comes from the same edge where all its names are generic. The dependencies' heading
+    is „„Order handling“ hängt ab von:“ (§4.8 words only the dependents').
   - D5. No depth control: §4.8 asks for „Tiefe: bis 3“ only; `?depth=` sets another. The paths
-    view says „Länge: bis 6 Verbindungen“ in the same way.
+    view says „Länge: bis 6 Verbindungen“ in the same way („bis 1 Verbindung“ for one).
   - D6. „Nur über geltende Relationen“ (`include=accepted`), a checkbox in both answers: without
     it the hint „Über geltende Relationen gibt es keinen Weg, über offene schon.“ could not occur.
   - D7. Caps for UX9's 60 controls: 20 rows, then „und n weitere“ of `reachedCount`; 20 options
-    in the „Nach …“ picker at once (`PickerList` takes `shown`), the search narrowing the rest;
-    three open ends listed under „Hier endet das Wissen …“. Each path is a numbered chain of
-    names with type icons (images named by the type), and says „gilt“ or „nur über offene
-    Relationen“; past the search's budget the count reads „Mindestens 12 Wege, …“.
+    in the „Nach …“ picker at once (`PickerList` takes `shown`), the search narrowing the rest,
+    then „Wege zeigen“; three open ends listed under „Hier endet das Wissen …“. Each path is a
+    numbered chain of names with type icons (images named by the type), and says „gilt“ or „nur
+    über offene Relationen“; past the search's budget the count reads „Mindestens 12 Wege, …“.
+    „Mehr Wege als gezeigt.“ shows where more paths were found than listed; a search that ended
+    early says „Die Suche endete vorzeitig; es können mehr sein.“, or with no path found „Die
+    Suche endete vorzeitig; es kann einen Weg geben.“ A row's separators stay with what follows
+    them, so no line ends with „·“, and its button is described by its reason and certainty.
   - D8. No stale answer: the panel and the drawing show an answer only when it repeats the
     question asked (`answers`: process or start and target, direction, depth or hop limit,
     include), whatever the cache holds or arrives late.
   - D9. The answers are a chunk of their own (`network-analysis-answers.tsx`,
-    `lib/network-analysis.ts`), loaded when one is asked for: in the page they took the map-only
-    code to 29.6 KB of 30. The bundle guard counts what opening the map loads, as before, and
-    what the answers share with the page as the map's; it logs the answers' chunk and checks it
-    stays out of the entry and the map-only code, without zod and diagram-js. No budget changed.
+    `lib/network-analysis.ts`), which the process view starts loading as it mounts (D12): in the
+    page they took the map-only code to 29.6 KB of 30. The bundle guard counts what opening the
+    map loads, as before, and what the answers share with the page as the map's; it logs the
+    answers' chunk (2.9 KB) and checks it stays out of the entry and the map-only code, without
+    zod and diagram-js. No budget changed; whether the chunk gets one is the owner's.
   - D10 (a defect, fixed in stage 2). Beside „Liste“ the panel broke UX9's 60 controls: `ui-load`
     counted 63 for „Order handling“'s process view beside a full page (S4's 60 and the three
     questions), 84 with the „Nach …“ picker open and 69 with the fullest impact (the 18 rows of
@@ -2661,93 +2691,139 @@ gates. No server, MCP or route contract changed; the plugin stays at S3's provis
     Verbindung“ leave the panel ten controls, as S4's D26 reckoned for the overview. Beside
     „Liste“ the process view lists five neighbours in all (`NEIGHBOURS_SHOWN_LIST`: incoming up
     to two while outgoing has rows, each way leaving the other what it does not need), then „und
-    n weitere in der Liste“; the impact lists eight rows and the picker four options. While the
-    picker is open the neighbour lists fold, beside the drawing too, so its options never add to
-    them (beside the drawing 49 controls before, 40 now). jsdom counts the fullest „Liste“ with a
-    process joined to 14 others, its picker and a 23-row impact within 60; `ui-load` counts 59
-    for each of the three on `nordwind-handel`.
+    n weitere in der Ansicht „Netz““, which lists them all; the impact lists eight rows, then
+    „und n weitere in der Ansicht „Netz““ (past 20 „und n weitere, m davon in der Ansicht
+    „Netz““); the picker three options and „Wege zeigen“. While the picker is open the neighbour
+    lists fold beside „Liste“ only: beside the drawing nothing above „Weg suchen“ moves (UX
+    review; 50 controls with the picker open). jsdom counts the fullest „Liste“ with a process
+    joined to 14 others, its picker and a 23-row impact within 60; `ui-load` counts 59 for
+    each of the three on `nordwind-handel`.
   - D11 (seen, not changed; S4's). Below 0.3 the labels kept for the hits, the selection and its
     neighbours can overlap each other or a „2×“: 4 pairs in the overview at 1440 × 900 with
     „Order handling“ selected or with the search „zahl“, 14 in its focus view at 1440 × 900 and
     6 in the phone's, each zoomed out below 0.3, with or without an analysis. S5 adds nothing
     below 0.3, so `network.spec` checks no touching there and prints the pairs. Dropping
-    colliding labels by priority (the selection, the hits, then the neighbours) would mend it;
-    S3 to S5's pull request names it for the owner.
-  - D12 (seen, not changed). From the request to the panel's first row takes about 310 ms while the
-    request takes 4: the first answer after a page load suspends on its chunk, and React 19.3.1
-    reveals a Suspense boundary's content no sooner than 300 ms after its fallback („Wird berechnet
-    …“) showed (`FALLBACK_THROTTLE_MS`). Loading the chunk without a Suspense fallback would show
-    the answer in about the request's time; handed on with S3 to S5's pull request.
+    colliding labels by priority (the selection, the hits, then the neighbours) would mend it.
+  - D12 (a defect, fixed in the review round). From the request to the panel's first row took
+    about 310 ms while the request took 4: the first answer after a page load suspended on its
+    chunk, and React 19.3.1 reveals a Suspense boundary's content no sooner than 300 ms after its
+    fallback („Wird berechnet …“) showed (`FALLBACK_THROTTLE_MS`). The chunk now loads through a
+    loader of its own (module state, no Suspense), which the process view starts as it mounts;
+    from the request to the panel's first row takes 15 to 23 ms (median, "Numbers" below).
 - **The marks' rule, and why it keeps decisions 47 and 48**: an analysis adds text to the canvas
-  only as the distance tag, and the tag keeps the count tag's rule: one tag per box, inside its own
-  box, 600 at 11 px in a 13 px tag that does not scale (so 11 px on screen at every zoom), shown
-  only from 0.3, where names show; from 0.3 to 0.85 in the count tag's place, the name on one line
-  cut before it; from 0.85 beside „n offen“, the two lines wrapped to end before it. Everything else
-  is a look on what is drawn (an outline, a tint, a line's colour and width), which covers no name
-  and no tag. The overlays pass pointer events; the tag is round and blau, unlike the count tag's
-  square grey frame, never beside one, and a screen reader reads „Abstand 2, gilt“, so no number
-  reads two ways. The search hit's dashed ring stays 5 px outside the box, the selection is 3 px, a
-  reached box's outline 2 px or a tint, so the three tell apart where they meet (`network.spec`
-  checks each pair on „Kreditprüfung“, „Order handling“ and „Auskunftei-Schnittstelle“). Measured in
-  Chromium: the smallest text 11.0 px at every fit (10.9999997 px at 0.323), no tag touching a name
-  or another overlay from 0.3 up, the least room before a distance tag 3.4 px (18 tags at 0.323,
-  1280 × 800; S4's count tags 4.2 px there), 4.5 px at the fit 0.394 (the 17 tags of „Order
-  handling“'s dependencies) and 4.4 px at 0.302 in the focus views.
-- **Tests** (jsdom): `network-page.test.tsx` 15 more (the URL's analysis and its round trip; the
-  dependents and dependencies as answered, in content and order, with reasons, certainty, the
-  generic name, the reply rule's count and the open ends; the cap; the way in and back with the
-  focus; `include`; no stale answer; failure, past a read bound and a gone process; „Weg suchen“
-  with its folded search and the paths; each hint; a gone target; reload and a link out and
-  back; the phone's focus view; viewers and the demo write nothing); `network-canvas-lib.test.ts`
-  5 more (the drawing state; the tag's geometry; none below 0.3 or dimmed; the cut and the wrap
-  and back; the stylesheet's marks); `network-analysis-lib.test.ts` new (7). Mutations, each
-  failing tests and then undone (17): `answers` without the direction, a call's orientation
-  turned, the count tag beside the distance, a distance below 0.3, the cut beside the count tag
-  only, no wrap from 0.85, the wrap reckoned at 1, the start marked, a hidden edge as a way, an
-  analysis without a process, depth 11, another process keeping the analysis, marks under the
-  edge view, no generic flag, „und n weitere“ of the shown rows, a dashed open look, „Mehr Wege
-  als gezeigt.“ only when incomplete. Stage 2 added three for D10: the fullest „Liste“ with a
-  process, its picker and its impact within 60; every neighbour beside the drawing and their fold
-  while the picker is open; the neighbours' shares (`network-analysis-lib.test.ts`).
-- **Numbers**: the web suite 862 tests in 55 files (stage 1: 859; S4: 828 in 54); the map-only code
-  29.0 KB of 30 (stage 1: 28.9; page 13.5, a chunk the page shares with the canvas and the answers
-  5.8, canvas 9.7), the answers 2.7 KB on request, the entry 235.2 KB, the worker 467.1 KB, the
-  chain-only code 24.1 KB, diagram-js 73.3 KB. On `analyzr-m5` (median of 7 loads each): from the
-  request to the panel's first row, the dependencies of „Order handling“ asked on the drawn map 315
-  ms (312 to 329), from a link 311 ms (293 to 320); the paths „Order handling“ → „Rechnungsstellung“
-  311 ms (307 to 314) and 288 ms (264 to 319); each request 4 ms (D12). The request to the drawn
-  overview 346 ms (309 to 595; S4: 356). `ui-load`'s controls at 1440 × 900: beside the drawing the
-  fullest impact („Kreditprüfung“) 33, the dependents of „Order handling“ 18, its dependencies 32,
-  „Weg suchen“ open 40, a path 15, ten paths 15; beside „Liste“ with a full page the process view
-  59, „Weg suchen“ 59, the fullest impact 59, ten paths 51. At 390 × 844: the focus view's sheet
-  with the dependencies 29, „Weg suchen“ 37, a path 10 (the sheet expanded 12); „Liste“ with the
-  fullest impact 49 (the sheet expanded 59). No ids on any screen.
+  only as its tag (a distance or „Ziel“), and the tag keeps the count tag's rule: one tag per
+  box, inside its own box, 600 at 11 px in a 13 px tag that does not scale (so 11 px on screen at
+  every zoom), shown only from 0.3, where names show; from 0.3 to 0.85 in the count tag's place,
+  with no count tag in any box while the analysis is shown, the name on one line cut before it;
+  from 0.85 beside „n offen“, the two lines wrapped to end before it. Everything else is a look
+  on what is drawn (an outline, a tint, a line's colour and width), which covers no name and no
+  tag. The overlays pass pointer events; the tag is round and blau, and a screen reader reads
+  „Abstand 2, gilt“, so no number reads two ways. The search hit's dashed ring stays 5 px outside
+  the box, the selection's border is at least 1.5 times a reached box's on screen at every zoom
+  (2 px and 1 px at the overview's fits), a reached box's outline or tint is on the box, so the
+  three tell apart where they meet (`network.spec` checks each pair on „Kreditprüfung“, „Order
+  handling“ and „Auskunftei-Schnittstelle“ at 1440 × 900 and 1280 × 800, with the widths on
+  screen and the ring's room). Measured in Chromium: the smallest text 11.0 px at every fit
+  (10.9999997 px at 0.323), no tag touching a name or another overlay from 0.3 up, the least room
+  before an analysis's tag 3.4 px (18 tags at 0.323, 1280 × 800; S4's count tags 4.2 px there),
+  4.5 px at the fit 0.394 (the 17 tags of „Order handling“'s dependencies), 5.0 px before
+  „Ziel“, and 4.3 px at 0.407 in the focus views.
+- **Tests** (jsdom): `network-page.test.tsx` 15 more in stage 1 (the URL's analysis and its
+  round trip; the dependents and dependencies as answered, in content and order, with reasons,
+  certainty, the generic name, the reply rule's count and the open ends; the cap; the way in and
+  back with the focus; `include`; no stale answer; failure, past a read bound and a gone process;
+  „Weg suchen“ with its folded search and the paths; each hint; a gone target; reload and a link
+  out and back; the phone's focus view; viewers and the demo write nothing);
+  `network-canvas-lib.test.ts` 5 more (the drawing state; the tag's geometry; none below 0.3 or
+  dimmed; the cut and the wrap and back; the stylesheet's marks); `network-analysis-lib.test.ts`
+  new (7). Mutations, each failing tests and then undone (17): `answers` without the direction, a
+  call's orientation turned, the count tag beside the distance, a distance below 0.3, the cut
+  beside the count tag only, no wrap from 0.85, the wrap reckoned at 1, the start marked, a
+  hidden edge as a way, an analysis without a process, depth 11, another process keeping the
+  analysis, marks under the edge view, no generic flag, „und n weitere“ of the shown rows, a
+  dashed open look, „Mehr Wege als gezeigt.“ only when incomplete. Stage 2 added three for D10.
+  The review round added 12: a message named by its label; the arrow keys, Enter and Esc in „Nach
+  …“; the process view afresh; the start's click keeping the analysis; the ETag and 304 of both
+  routes; no impact asked for an unknown process; the floating „Ganzes Netz“ beside an analysis;
+  a search cut short with and without a path; the paths' marks, with and without a path; and it
+  changed others (no count tag while analysed, the uncut name, the zoom on the canvas, the
+  target's tag, „Wege zeigen“, no fold beside the drawing, the texts). Its mutations, each failing
+  a test and then undone (22): the arrow key asking, no `key`, no Esc, the start's click dropping
+  the analysis, no ETag sent, an impact asked without a process, the floating „Ganzes Netz“
+  hidden beside an analysis, „Mehr Wege“ when incomplete, the wrong text with no path, the key
+  before the label, the separators free, no description, the count tag while analysed, the
+  target unmarked, a path's process „gilt“ on open paths only, the fold beside the drawing, no
+  zoom on the canvas, „in der Liste“, the impact's rest without its place, the old trigger text,
+  „1 Verbindungen“, the name cut for a hidden count tag.
+- **Numbers**: the web suite 874 tests in 55 files (stage 2: 862; stage 1: 859; S4: 828 in 54);
+  the map-only code 29.6 KB of 30 (stage 2: 29.0; page 13.9, a chunk the page shares with the
+  canvas and the answers 5.9, canvas 9.8), the answers 2.9 KB, the entry 235.2 KB, the worker
+  467.1 KB, the chain-only code 24.1 KB, diagram-js 73.3 KB. On `analyzr-m5` (median of 7 loads
+  each): from the request to the panel's first row, the dependencies of „Order handling“ asked on
+  the drawn map 23 ms (17 to 27), from a link 20 ms (18 to 25); the paths „Order handling“ →
+  „Rechnungsstellung“ 15 ms (12 to 17) and 18 ms (15 to 29); each request 4 ms (before the
+  review round 288 to 315 ms, D12). The request to the drawn overview 339 ms (316 to 615; stage
+  2: 346). `ui-load`'s controls at 1440 × 900: beside the drawing the fullest impact
+  („Kreditprüfung“) 33, the dependents of „Order handling“ 18, its dependencies 32, „Weg suchen“
+  open 50, a path 15, ten paths 15; beside „Liste“ with a full page the process view 59, „Weg
+  suchen“ 59, the fullest impact 59, ten paths 51. At 390 × 844: the focus view's sheet with the
+  dependencies 30, „Weg suchen“ 47, a path 10 (the sheet expanded 13, with the floating „Ganzes
+  Netz“); „Liste“ with the fullest impact 49 (the sheet expanded 59). No ids on any screen.
 - **e2e runs** (Playwright 1.66 with Chromium's sandbox through a scratch config with
-  `chromiumSandbox: true`; a process listing every 3 s over the full `network.spec` run, 184 browser
-  process lines, showed no `--no-sandbox`), on `analyzr-m5` (`nordwind-handel` seeded and worked by
-  the simulation agent to no-work: 32 tasks, 48 proposals, 29 placements; event 253, 32 nodes, 56
-  edges): `network-harness` 5 passed; `network.spec` 19 passed (S4's 10 and nine for S5: both
-  questions on „Kreditprüfung“ and „Order handling“ with §3.2's pins, the dependents of „Order
-  handling“ without „Dealer onboarding“ and with „Auskunftei-Schnittstelle“; the panel equal to the
-  REST answer in content and order; a path through the picker; „Kein Weg“ with the hints
-  `reverse-exists`, none and `exists-with-open`, and 15 paths of which ten are listed;
-  `rejected-only` cannot occur, as the landscape has no rejected relation; a reload restoring each
-  analysis; the focus view at 390 px; no `securitypolicyviolation`, no write request; the tags at
-  both fits, after „Vergrößern“ and in the focus views); `ui-load` 34 passed; `smoke` 5 passed;
-  `value-chain.spec` 15 passed and 1 failed, „CSS check: the chain page is unchanged after the
-  review screen“, which S4 and earlier slices saw too: its shot before the review screen was taken
-  once, unsettled. It now waits until two shots agree, as the review panes' shots do, in a commit of
-  its own; then 16 passed. `demo.spec` 10 passed on a demo stack of its own (`analyzr-m5-demo`,
-  `nordwind-handel` only, `demo-bootstrap.ts`, the server restarted with `ANALYZR_DEMO=readonly` on
-  `analyzr_demo`), its map test reading an impact and a path with GET requests only. Both stacks,
-  their volumes and the image were removed.
+  `chromiumSandbox: true`; a process listing on the first run of each round showed no
+  `--no-sandbox`), on `analyzr-m5` (`nordwind-handel` seeded and worked by the simulation agent to
+  no-work: 32 tasks, 48 proposals, 29 placements; event 253, 32 nodes, 56 edges):
+  `network-harness` 5 passed; `network.spec` 20 passed (S4's 10 and ten for S5: both questions
+  on „Kreditprüfung“ and „Order handling“ with §3.2's pins, the dependents of „Order handling“
+  without „Dealer onboarding“ and with „Auskunftei-Schnittstelle“; the panel equal to the REST
+  answer in content and order; a path through the picker and „Wege zeigen“, its processes'
+  looks and „Ziel“; „Kein Weg“ with the hints `reverse-exists`, none and `exists-with-open`, the
+  target still marked, and 15 paths of which ten are listed; `rejected-only` cannot occur, as the
+  landscape has no rejected relation; a reload restoring each analysis; the focus view at 390 px,
+  its shots taken once the sheet stands still; no count tag while an analysis is shown; the
+  borders' widths on screen and the ring's room at both fits; names of 90 letters without a
+  break inside the panel, which fails with the review round's wrapping undone; no
+  `securitypolicyviolation`, no write request; the tags at both fits, after „Vergrößern“ and in
+  the focus views); `ui-load` 34 passed; `smoke` 5 passed; `value-chain.spec` 16 passed. Its
+  „CSS check: the chain page is unchanged after the review screen“ still failed in about one run
+  of three with `ui-load` and `smoke` after stage 2's settled shot: the two shots differed in 62
+  pixels at the header card's rounded corners by 1 or 2 levels, Chromium compositing the card's
+  backdrop blur over the paper's dots not bit for bit alike in two page instances (the blur off
+  for the shots moved the noise into labels, up to 56 levels). In a commit of its own the shots
+  are decoded in the page's browser and may differ by 8 levels per channel (a leaked
+  letter-spacing of 0.4 px differs by 184 and fails); then eight runs passed, four of them with
+  the 62 pixels. `demo.spec` 10 passed on a demo stack of its own (`analyzr-m5-demo`,
+  `nordwind-handel` only, `demo-bootstrap.ts`, the server restarted with `ANALYZR_DEMO=readonly`
+  on `analyzr_demo`), its map test reading an impact and a path through „Wege zeigen“ with GET
+  requests only. Both stacks, their volumes and the image were removed.
+- **For the owner** (from the review round; nothing here is decided by S5):
+  1. The answers' chunk has no budget of its own (spec and rules reviews): 2.9 KB gzip, loaded
+     once a process is selected, outside the map's 30 KB (29.6 KB). A ceiling of its own, or
+     counting it with the map (32.5 KB of 30), would be a budget change, so it is the owner's.
+  2. D11: the labels kept below 0.3 can overlap (S4's, seen again with an analysis).
+  3. Past `MAX_NETWORK_PROCESSES`, a path through a process outside the overview's first 2,000
+     that is no neighbour of the start names that hop „unbekannter Prozess“ (adversarial review,
+     from code): `NetworkHop` carries no name. Hop names in `NetworkPaths` would be a contract
+     change; saying plainly that the name is unknown would not.
+  4. „über manuelle Relation“ (§3.2's table) reads without its article; the UX review proposed
+     „über eine manuelle Relation“. Kept as §3.2 words it until the owner changes the text.
+  5. The tint of open ones is faint (UX review: 1.13:1 against white; below 0.3, without tags,
+     „gilt“ and open differ by it alone). The map's stylesheet takes `--cd-*` tokens only, no
+     `color-mix` (`theme.test.ts`); `info-soft` is the only soft blau, and a `fill-opacity`
+     would let the paper's dots through. A stronger look needs a new token or another encoding.
+  6. S4's D29 (UX review, not S5's): in the phone's stacked focus view at zoom 1, „1 offen“ on a
+     box's top border crosses the bottom border of the box above.
+  7. S4's edge view lets a long name without a break push the panel sideways, and „Liste“'s
+     table overlaps the same way (adversarial review, outside S5), for S3 to S5's pull request.
 - **Handed on**: to S6, whose „Schritt“ joins the overview's panel: beside „Liste“ the process view
   and both answers now fill the panel's ten controls too, so a control S6 adds to the process view
   or the answers needs room made for it; a step's dimming and an analysis's marks must not meet
-  unexplained. To S3 to S5's pull request: D11 and D12 for the owner, Q10, the rebase onto `main`
-  (S5 stays on S4 at `e44842c` until then), the plugin's provisional 0.1.14.
-- **Gates**: §6.7's 17 steps with `eval:network` on stage 2's head before the push, after this text
-  was written; S3 to S5's pull request quotes their `summary.txt`.
+  unexplained. To S3 to S5's pull request: "For the owner" above, Q10, the rebase onto `main` (S5
+  stays on S4 at `e44842c` until then), the plugin's provisional 0.1.14.
+- **Gates**: the gate runner's 17 steps on the review round's head before the push, after this
+  text was written: install, §6.7's gates with `eval:network`, the reports' diff, the plugin,
+  procedure and client generators, the notices, a clean tree and the plugin's validation. S3 to
+  S5's pull request quotes their `summary.txt`.
 
 ## 10. Out of scope
 
@@ -3022,8 +3098,8 @@ and Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 an
 at S4, and Q10 to Q12, which the reviews of S3 and S4 raised, with S3 to S5's pull request; Q11
 and Q12 were answered before it, on 2026-12-22 (decision 47). Q13 and Q14 came from the checks
 of decision 47's round and were decided the same day (decision 48). Q7 was decided at S5, on
-2026-12-23 (decision 49). Each answer is recorded as the quoted option label; the recommended
-option comes first.
+2026-12-23 (decision 49). Each answer is recorded as the quoted option label; the
+recommended option comes first.
 
 **Asked at S0, decided**
 
@@ -3131,8 +3207,8 @@ option comes first.
 
    Reason: type-blind reach let „Kreditprüfung“ touch 20 of 31 processes and made „Dealer
    onboarding“ look dependent on „Order handling“; the rule removes that and says when it held
-   something back. Until decided: (a), depth 3. Decided 2026-12-23 (decision 49): „Je Art, mit
-   Antwortregel“.
+   something back. Until decided: (a), depth 3. Decided 2026-12-23 (decision 49): „Je Art,
+   mit Antwortregel“.
 
 8. **Q8 – Saved views?** (at S6; issue #2's „named views with positions and filters per
    project“)
