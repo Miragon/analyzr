@@ -2056,7 +2056,7 @@ describe('impact and paths on the map (M5 §4.8, S5)', () => {
 
   it('beside „Liste“ at its fullest the process view, „Weg suchen“ and the impact stay within UX9’s 60 controls (D10)', async () => {
     // a full page of 40 rows, „Weitere anzeigen“ and „Prozesse ohne Verbindung“, and a process
-    // joined to 13 others: 10 ways out, 3 in
+    // joined to 14 others: 11 ways out (the chain's first among them), 3 in
     const chained = Array.from({ length: 46 }, (_, i) =>
       networkNode({
         ref: `m/p${String(i).padStart(2, '0')}#P`,
@@ -2113,7 +2113,7 @@ describe('impact and paths on the map (M5 §4.8, S5)', () => {
     const list = await screen.findByTestId('network-list', {}, SLOW);
     expect(within(list).getAllByTestId('network-row')).toHaveLength(40);
     expect(within(list).getByTestId('network-list-unconnected-toggle')).toBeDefined();
-    // the process view: five neighbours, three of the ten out and both … of the three in
+    // the process view: five neighbours, three of the 11 out and two of the three in
     const aside = await panel();
     await within(aside).findByTestId('network-process');
     const out = within(aside).getByTestId('network-outgoing');
