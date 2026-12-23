@@ -223,7 +223,8 @@ export interface DrawingState {
   readonly hidden: ReadonlySet<string>;
   /**
    * Elements dimmed: all but the selection and its neighbours, or with an analysis all but the
-   * selection and what it marks; processes the filters leave alone.
+   * selection and what it marks, or without either all but the chosen step's processes and the
+   * edges touching them (S6); else the processes the filters leave alone.
    */
   readonly dimmed: ReadonlySet<string>;
   /** Processes the search found: an outline. */
@@ -237,7 +238,8 @@ export interface DrawingState {
   readonly counts: ReadonlyMap<string, number>;
   /**
    * The selection and its neighbours, or with an analysis the selection and what it marks, for
-   * „Auswahl einpassen“; empty without a drawn selection.
+   * „Auswahl einpassen“; without a selection the chosen step's processes and their edges (S6);
+   * else empty.
    */
   readonly around: ReadonlySet<string>;
   /**
@@ -257,6 +259,8 @@ export interface StateInput {
   readonly hits: ReadonlySet<string>;
   /** The selected process's impact or paths (applied only with a process selected). */
   readonly analysis?: NetworkAnalysisMarks | null;
+  /** The chosen step's processes (applied only without a selection, M5 §4.5, S6). */
+  readonly step?: ReadonlySet<string> | null;
 }
 
 /** The state of every drawn element (M5 §4.4, §4.5). */
@@ -346,8 +350,17 @@ export function drawingState(
     }
   }
 
+  // A step without a selection (S6): its processes and the visible edges touching them; the rest
+  // dims as a selection dims it, labels and overlays as before.
+  const step = selected === null && analysis === null ? (input.step ?? null) : null;
+  if (step !== null) {
+    for (const n of drawing.nodes) if (step.has(n.ref)) around.add(n.id);
+    for (const d of drawing.edges)
+      if (!hidden.has(d.id) && (step.has(d.from) || step.has(d.to))) around.add(d.id);
+  }
+
   const dimmed = new Set<string>();
-  if (selected !== null || analysis !== null) {
+  if (selected !== null || analysis !== null || step !== null) {
     for (const n of drawing.nodes) if (!around.has(n.id)) dimmed.add(n.id);
     for (const d of drawing.edges) if (!around.has(d.id) && !hidden.has(d.id)) dimmed.add(d.id);
   } else if (drawing.kind === 'overview') {

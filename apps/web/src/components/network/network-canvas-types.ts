@@ -106,6 +106,15 @@ export interface NetworkCanvasProps {
   unconnected: boolean;
   /** The selected process's impact or paths, while the panel shows them; else `null`. */
   analysis: NetworkAnalysisMarks | null;
+  /**
+   * „Schritt“ (M5 §4.5, S6): the refs of the processes the chosen step selects (an accepted,
+   * proposed or held placement on it or on one of its sub-steps); `null` for „Alle Schritte“.
+   * While nothing is selected and no analysis is shown, the drawing dims every other process
+   * and every edge that touches none of them, without moving a node, and „Auswahl einpassen“
+   * fits them; a selection, the focus view or an analysis dims by its own rule instead. It adds
+   * no text and no overlay to the drawing.
+   */
+  step: ReadonlySet<string> | null;
   viewport: NetworkViewportKind;
   /** The drawing's accessible name: „Prozessnetz als Zeichnung; die Liste zeigt dasselbe“. */
   label: string;

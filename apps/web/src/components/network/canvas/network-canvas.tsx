@@ -51,10 +51,10 @@ import { chooseFocusLayout } from './layout';
  *   (`chooseFocusLayout`).
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
- * Filters, the selection, the search and the selected process's impact or paths only restyle
- * (`drawingState`), never lay out again; the zoom changes only how the boxes show their names,
- * the text rows' size and where the overlays sit (`diagram.ts`, decisions 47 and 48). A fit of
- * the whole overview („Einpassen“, and when it is first drawn) never goes below 0.3
+ * Filters, the selection, the search, the selected process's impact or paths and the chosen step
+ * only restyle (`drawingState`), never lay out again; the zoom changes only how the boxes show
+ * their names, the text rows' size and where the overlays sit (`diagram.ts`, decisions 47 and
+ * 48). A fit of the whole overview („Einpassen“, and when it is first drawn) never goes below 0.3
  * (`fitViewbox`): only the strip „Ohne Verbindung im Netz“ can need less, and it then runs on
  * below the canvas.
  */
@@ -107,7 +107,7 @@ interface Drawn {
 
 const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
   function NetworkCanvas(props, ref) {
-    const { view, filters, selection, hits, analysis, unconnected, viewport, label } = props;
+    const { view, filters, selection, hits, analysis, step, unconnected, viewport, label } = props;
     const host = useRef<HTMLDivElement>(null);
     const diagram = useRef<NetworkDiagram | null>(null);
     const latest = useRef(props);
@@ -224,7 +224,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [identity, view.network, unconnected, relayout]);
 
-    // Filters, the selection, the search and an analysis restyle what is drawn.
+    // Filters, the selection, the search, an analysis and a step restyle what is drawn.
     useEffect(() => {
       const d = diagram.current;
       if (!d || !drawn) return;
@@ -233,10 +233,11 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         selection,
         hits,
         analysis,
+        step,
       });
       stateRef.current = state;
       d.apply(state);
-    }, [drawn, filters, selection, hits, analysis]);
+    }, [drawn, filters, selection, hits, analysis, step]);
 
     // The container changes size with the window and the panel's sheet: diagram-js must know, a
     // focus view may switch between three columns and the stacked column, and an overview that

@@ -56,7 +56,11 @@ import { build, type Plugin, type UserConfig } from 'vite';
  *    and paths answers (S5, `network-analysis-answers.tsx` with `lib/network-analysis.ts`) are a
  *    dynamic import of their own, which the page starts once a process is selected: outside
  *    what opening the map loads and outside the 30 KB, without zod and diagram-js, within 4 KB
- *    gzip of their own (the owner's decision 50 (4)).
+ *    gzip of their own (the owner's decision 50 (4)). So are, since S6, the step filter
+ *    „Schritt“ (`network-steps.tsx` with `lib/network-steps.ts`), which the page starts once the
+ *    chain `main` is there, and the body of the panel's „Legende“ (`network-legend.tsx`), which
+ *    loads when „Legende“ is first opened; neither has a ceiling of its own yet (an owner
+ *    decision). What any of the three shares with the page or the canvas counts as the map's.
  */
 
 const WEB = resolve(import.meta.dirname, '..');
@@ -194,7 +198,10 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * 235.2 KB after M5 S5 (2026-12-23; raw 781.98 to 782.77 kB): the analysis's parameters in the
  * map's URL rules (`lib/network-search.ts`: `upTo`, `ANALYSIS_KEYS`), their defaults and caps in
  * `lib/limits.ts`, and `PickerList`'s `shown`; the panel's questions and answers load with the
- * map's lazy chunks only.
+ * map's lazy chunks only. 235.2 KB after M5 S6's first stage (2026-12-23; 240,895 B against
+ * 240,818 B on S5's head): `step` and `from=step` in the map's URL rules and the crumb back to a
+ * step view in `CanvasHeader`; „Schritt“, the legend's body and the step view's link load with
+ * lazy chunks only.
  */
 const ENTRY_CEILING = 240 * 1024;
 
@@ -377,6 +384,18 @@ const isNetworkCanvasEntry = (c: ChunkInfo) =>
 const isNetworkAnswersEntry = (c: ChunkInfo) =>
   c.isDynamicEntry &&
   (c.facadeModuleId ?? '').endsWith(`network${sep}network-analysis-answers.tsx`);
+/**
+ * The step filter „Schritt“ (M5 S6): a chunk of its own, loaded once the chain `main` is there,
+ * so opening the map on a project without one does not load it.
+ */
+const isNetworkStepsEntry = (c: ChunkInfo) =>
+  c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`network${sep}network-steps.tsx`);
+/**
+ * The body of the panel's „Legende“ (M5 S6): a chunk of its own, loaded when „Legende“ is first
+ * opened (room for „Schritt“ within the map's 30 KB); it shares the canvas' glyphs.
+ */
+const isNetworkLegendEntry = (c: ChunkInfo) =>
+  c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`network${sep}network-legend.tsx`);
 /** The map's page, its components (the canvas among them) and its lib (M5 S4). */
 const isNetworkModule = (id: string) =>
   [
@@ -384,6 +403,7 @@ const isNetworkModule = (id: string) =>
     join(WEB, 'src/components/network') + sep,
     join(WEB, 'src/lib/network.ts'),
     join(WEB, 'src/lib/network-analysis.ts'),
+    join(WEB, 'src/lib/network-steps.ts'),
     join(WEB, '../../packages/contracts/src/network-layout.ts'),
   ].some((path) => id === path || id.startsWith(path)) || versionsOf([id], 'elkjs').size > 0;
 
@@ -639,13 +659,19 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     const page = chunks.find(isNetworkPageEntry);
     const canvas = chunks.find(isNetworkCanvasEntry);
     const answers = chunks.find(isNetworkAnswersEntry);
+    const steps = chunks.find(isNetworkStepsEntry);
+    const legend = chunks.find(isNetworkLegendEntry);
     expect(page).toBeDefined();
     expect(canvas).toBeDefined();
     expect(answers).toBeDefined();
-    // the answers are the map's too: what they share with the page counts as the map's
+    expect(steps).toBeDefined();
+    expect(legend).toBeDefined();
+    // the map's lazy chunks are the map's too: what they share with the page or the canvas (the
+    // legend the canvas' glyphs) counts as the map's, not as another entry's
+    const lazy = [answers, steps, legend];
     const others = new Set<string>();
     for (const c of chunks)
-      if ((c.isEntry || c.isDynamicEntry) && c !== page && c !== canvas && c !== answers)
+      if ((c.isEntry || c.isDynamicEntry) && c !== page && c !== canvas && !lazy.includes(c))
         for (const name of reachable(chunks, c.fileName)) others.add(name);
     const djs = new Set(
       chunks
@@ -672,31 +698,42 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     expect(mapDjs.length).toBeGreaterThan(0);
     for (const name of mapDjs) expect(chainDjs).toContain(name);
 
-    // The impact and paths answers (S5) load once a process is selected, beyond what opening the
-    // map loads: never with the page or the canvas, never with zod or diagram-js.
+    // The impact and paths answers (S5) load once a process is selected, „Schritt“ (S6) once the
+    // chain is there and the legend's body (S6) when „Legende“ is first opened, each beyond what
+    // opening the map loads: never with the page or the canvas, never with zod or diagram-js.
     const mapLoads = new Set(only.map((c) => c.fileName));
-    expect(mapLoads.has(answers?.fileName ?? '')).toBe(false);
-    const answersOnly = [...reachable(chunks, answers?.fileName ?? '')]
-      .filter((name) => !mapLoads.has(name) && !others.has(name) && !djs.has(name))
-      .map((name) => chunks.find((c) => c.fileName === name))
-      .filter((c): c is ChunkInfo => c !== undefined);
-    const answerIds = answersOnly.flatMap((c) => c.moduleIds);
-    expect(answerIds.map((id) => relative(WEB, id))).toContain(
-      join('src', 'lib', 'network-analysis.ts'),
-    );
-    expect(answerIds.filter(inShared)).toEqual([]);
-    expect(answerIds.filter((id) => versionsOf([id], 'zod').size > 0)).toEqual([]);
+    const lazyOnly = (entry: ChunkInfo | undefined, own: string) => {
+      expect(mapLoads.has(entry?.fileName ?? '')).toBe(false);
+      const loaded = [...reachable(chunks, entry?.fileName ?? '')]
+        .filter((name) => !mapLoads.has(name) && !others.has(name) && !djs.has(name))
+        .map((name) => chunks.find((c) => c.fileName === name))
+        .filter((c): c is ChunkInfo => c !== undefined);
+      const ids = loaded.flatMap((c) => c.moduleIds);
+      expect(ids.map((id) => relative(WEB, id))).toContain(own);
+      expect(ids.filter(inShared)).toEqual([]);
+      expect(ids.filter((id) => versionsOf([id], 'zod').size > 0)).toEqual([]);
+      return loaded;
+    };
+    const answersOnly = lazyOnly(answers, join('src', 'lib', 'network-analysis.ts'));
+    const stepsOnly = lazyOnly(steps, join('src', 'lib', 'network-steps.ts'));
+    const legendOnly = lazyOnly(legend, join('src', 'components', 'network', 'network-legend.tsx'));
 
     const sizes = only.map((c) => ({ chunk: c.fileName, gzip: gzipSync(c.code).length }));
     const total = sizes.reduce((sum, s) => sum + s.gzip, 0);
     const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
     const answersGzip = answersOnly.reduce((sum, c) => sum + gzipSync(c.code).length, 0);
+    const stepsGzip = stepsOnly.reduce((sum, c) => sum + gzipSync(c.code).length, 0);
+    const legendGzip = legendOnly.reduce((sum, c) => sum + gzipSync(c.code).length, 0);
     console.log(
       [
         `map-only code: ${kb(total)} gzip (budget ${kb(NETWORK_BUDGET)})`,
         ...sizes.map((s) => `  ${s.chunk}: ${kb(s.gzip)}`),
         `impact and paths answers, loaded once a process is selected: ${kb(answersGzip)} gzip (ceiling ${kb(NETWORK_ANSWERS_CEILING)})`,
         ...answersOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
+        `„Schritt“, loaded once the chain is there: ${kb(stepsGzip)} gzip (no ceiling yet)`,
+        ...stepsOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
+        `the legend's body, loaded when „Legende“ is first opened: ${kb(legendGzip)} gzip (no ceiling yet)`,
+        ...legendOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
         `shared diagram-js chunk(s) the map loads: ${mapDjs
           .map((name) => kb(gzipSync(chunks.find((c) => c.fileName === name)?.code ?? '').length))
           .join(', ')}`,

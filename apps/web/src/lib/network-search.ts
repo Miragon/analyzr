@@ -48,6 +48,17 @@ export interface NetworkSearch {
   maxHops?: number;
   /** „Nur über geltende Relationen“: the analysis over „gilt“ only; without it open ones too. */
   include?: 'accepted';
+  /**
+   * „Schritt“ (M5 §4.5, S6): the element id of a live step of the chain `main`; the map marks the
+   * processes placed on it or on one of its sub-steps. The page drops it when the chain answers
+   * 404 or the step is not live in it.
+   */
+  step?: string;
+  /**
+   * Opened from the step view („Im Prozessnetz zeigen“, M5 §4.2): the crumb leads back to the
+   * step view of `step`. It belongs to `step` and goes with it.
+   */
+  from?: 'step';
 }
 
 /** The analysis's parameters: they belong to `process` and go with it. */
@@ -105,6 +116,12 @@ export function parseNetworkSearch(search: Record<string, unknown>): NetworkSear
   if (flag(search['focus']) && process !== undefined) out.focus = 1;
   const shown = parseShown(search['shown']);
   if (shown !== undefined) out.shown = shown;
+  // the step view's way back belongs to the step
+  const step = text(search['step']);
+  if (step !== undefined) {
+    out.step = step;
+    if (search['from'] === 'step') out.from = 'step';
+  }
   // the analysis belongs to the selected process: one at a time, impact before a path
   if (process === undefined) return out;
   const impact = search['impact'];

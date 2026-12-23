@@ -34,7 +34,8 @@ const UNCONNECTED_SHOWN = 20;
 /**
  * „Liste“ (M5 §4.6): the table „Verbindungen“ (Von | Art | Nach | Status |
  * Anzahl) under the page's filters, each edge with a second line of its first
- * members' element labels („+n“ for the rest) and „Allgemeiner Name“; the
+ * members' element labels („+n“ for the rest), „Allgemeiner Name“ and, under a
+ * step, which of its ends lie there proposed or held (S6); the
  * first `RELATION_PAGE` rows, then „Weitere … anzeigen“ (`?shown=`); then
  * „Prozesse ohne Verbindung“, closed until asked for, so a full page stays
  * within UX9's 60 controls whatever the project holds. Below 1024 px the rows
@@ -56,6 +57,7 @@ export function NetworkList({
   onSelectProcess,
   notice,
   empty,
+  noteOf,
 }: {
   project: string;
   /** Below 1024 px: stacked rows instead of the table's columns. */
@@ -76,6 +78,8 @@ export function NetworkList({
   notice?: ReactNode;
   /** Instead of an empty table. */
   empty: string;
+  /** Under a step (S6): which of a row's ends lie there proposed or held, as a line of text. */
+  noteOf?: ((edge: NetworkEdge) => string | null) | undefined;
 }) {
   const limit = shown ?? RELATION_PAGE;
   const visible = rows.slice(0, limit);
@@ -107,6 +111,7 @@ export function NetworkList({
                 nameOf={nameOf}
                 selected={e.key === selectedKey}
                 onSelect={onSelectEdge}
+                note={noteOf?.(e) ?? null}
               />
             ))}
           </ul>
@@ -127,6 +132,7 @@ export function NetworkList({
                 const selected = e.key === selectedKey;
                 const preview = memberPreview(e, filters);
                 const generic = edgeIsGeneric(e);
+                const note = noteOf?.(e);
                 return (
                   <TableBody
                     key={e.key}
@@ -162,7 +168,7 @@ export function NetworkList({
                         {formatCount(shownCount(e, filters, true))}
                       </TableCell>
                     </TableRow>
-                    {preview || generic ? (
+                    {preview || generic || note ? (
                       <TableRow>
                         <TableCell
                           colSpan={5}
@@ -174,6 +180,7 @@ export function NetworkList({
                               {GENERIC_FLAG}
                             </span>
                           ) : null}
+                          {note ? <span className="block">{note}</span> : null}
                         </TableCell>
                       </TableRow>
                     ) : null}
@@ -209,12 +216,14 @@ function StackedRow({
   nameOf,
   selected,
   onSelect,
+  note,
 }: {
   edge: NetworkEdge;
   filters: NetworkFilters;
   nameOf: (ref: string) => string;
   selected: boolean;
   onSelect: (key: string) => void;
+  note: string | null;
 }) {
   const Icon = EDGE_TYPE_ICONS[edge.type];
   const preview = memberPreview(edge, filters);
@@ -247,6 +256,7 @@ function StackedRow({
           ) : null}
         </p>
       ) : null}
+      {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
     </li>
   );
 }

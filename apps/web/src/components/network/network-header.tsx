@@ -3,7 +3,7 @@ import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon, LinkIcon, MoreHorizontalIcon } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 
-import { CanvasHeader } from '@/components/canvas-header';
+import { CanvasHeader, type CanvasArea } from '@/components/canvas-header';
 import { LightPopover, MENU_ITEM_CLASS } from '@/components/light-popover';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -262,21 +262,22 @@ export function NetworkMore({
 }
 
 /**
- * The map's header (M5 §4.3): the crumb „Übersicht“, the title „Prozessnetz“,
- * the chips „Status“, „Art“ and „Netz | Liste“ (on a phone only the first
- * chip shows, so it is „Netz | Liste“ there and the filters sit above the
- * list), and „Mehr“.
+ * The map's header (M5 §4.3): the crumb „Übersicht“ (opened from a step view, the step's, S6),
+ * the title „Prozessnetz“, the chips „Status“, „Art“ and „Netz | Liste“ (on a phone only the
+ * first chip shows, so it is „Netz | Liste“ there and the filters sit above the list), and „Mehr“.
  */
 export function NetworkHeader({
   wide,
   project,
   projectName,
+  area = { label: 'Übersicht', to: '/projects/$project' },
   chips,
   more,
 }: {
   wide: boolean;
   project: string;
   projectName: string;
+  area?: CanvasArea;
   chips: readonly ReactNode[];
   more: ReactNode;
 }) {
@@ -285,7 +286,7 @@ export function NetworkHeader({
       wide={wide}
       project={project}
       projectName={projectName}
-      area={{ label: 'Übersicht', to: '/projects/$project' }}
+      area={area}
       title="Prozessnetz"
       chips={chips}
       more={more}

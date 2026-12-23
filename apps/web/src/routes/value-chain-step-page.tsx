@@ -1,7 +1,7 @@
 import type { Placement, ValueChainStep } from '@analyzr/client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ChevronRightIcon, LocateIcon, MapIcon, SearchCheckIcon } from 'lucide-react';
+import { ChevronRightIcon, LocateIcon, MapIcon, NetworkIcon, SearchCheckIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { AutoAcceptMark } from '@/components/auto-accept-mark';
@@ -225,16 +225,30 @@ export function StepView() {
               {kind.label}
             </ToneBadge>
           ) : null}
-          <Button variant="outline" size="sm" asChild className="ml-auto">
-            <Link
-              to="/projects/$project/value-chain"
-              params={{ project }}
-              search={{ step: step.elementId }}
-            >
-              <MapIcon data-icon="inline-start" />
-              Auf der Kette zeigen
-            </Link>
-          </Button>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link
+                to="/projects/$project/value-chain"
+                params={{ project }}
+                search={{ step: step.elementId }}
+              >
+                <MapIcon data-icon="inline-start" />
+                Auf der Kette zeigen
+              </Link>
+            </Button>
+            {/* M5 §4.2 (S6): the map marks the step's processes; its crumb leads back here */}
+            <Button variant="outline" size="sm" asChild>
+              <Link
+                to="/projects/$project/network"
+                params={{ project }}
+                search={{ step: step.elementId, from: 'step' }}
+                data-testid="step-view-network"
+              >
+                <NetworkIcon data-icon="inline-start" />
+                Im Prozessnetz zeigen
+              </Link>
+            </Button>
+          </div>
         </div>
         {step.owners.length > 0 || step.link !== null ? (
           <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">

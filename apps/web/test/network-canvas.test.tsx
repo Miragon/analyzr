@@ -117,6 +117,7 @@ function props(overrides: Partial<NetworkCanvasProps> = {}): NetworkCanvasProps 
     selection: null,
     hits: new Set(),
     analysis: null,
+    step: null,
     unconnected: false,
     viewport: 'desktop',
     label: 'Prozessnetz',
@@ -191,16 +192,23 @@ describe('NetworkCanvas', () => {
     act(() => ref.current!.fit());
     // „Auswahl einpassen“ without a selection fits the whole as well, with one its box
     act(() => ref.current!.fitSelection());
-    rerender(<NetworkCanvas ref={ref} {...p} selection={{ kind: 'process', ref: 'b#P' }} />);
-    await waitFor(() => expect(d.applies).toBeGreaterThan(1));
+    // a step restyles without a new layout or draw, and „Auswahl einpassen“ fits its box (S6)
+    const applies = d.applies;
+    rerender(<NetworkCanvas ref={ref} {...p} step={new Set(['c#P'])} />);
+    await waitFor(() => expect(d.applies).toBeGreaterThan(applies));
+    expect([d.draws.length, fake.layouts]).toEqual([1, 1]);
     act(() => ref.current!.fitSelection());
     expect(d.floors).toEqual([0.3, 0.3, 0.3, 0]);
+    rerender(<NetworkCanvas ref={ref} {...p} selection={{ kind: 'process', ref: 'b#P' }} />);
+    await waitFor(() => expect(d.applies).toBeGreaterThan(applies + 1));
+    act(() => ref.current!.fitSelection());
+    expect(d.floors).toEqual([0.3, 0.3, 0.3, 0, 0]);
     rerender(
       <NetworkCanvas ref={ref} {...p} view={{ kind: 'focus', network: fresh(), process: 'b#P' }} />,
     );
     await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(2));
     act(() => ref.current!.fit());
-    expect(d.floors).toEqual([0.3, 0.3, 0.3, 0, 0, 0]);
+    expect(d.floors).toEqual([0.3, 0.3, 0.3, 0, 0, 0, 0]);
   });
 
   it('reports an overview that does not fit, and draws nothing', async () => {

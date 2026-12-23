@@ -14,6 +14,12 @@ export type CanvasArea =
       to: '/projects/$project/network';
       /** The map as it was, its process selected again (`from=network&process=&map=`, M5 §4.2). */
       back: NetworkSearch;
+    }
+  | {
+      /** The step's name: the map opened from its step view (`?step=&from=step`, M5 §4.2, S6). */
+      label: string;
+      to: '/projects/$project/value-chain/steps/$elementId';
+      elementId: string;
     };
 
 /** The crumb's link to its area; the map's carries the map's state to restore. */
@@ -35,6 +41,16 @@ function AreaLink({
       to="/projects/$project/network"
       params={{ project }}
       search={area.back}
+      className={className}
+      aria-label={label}
+      data-testid="canvas-back"
+    >
+      {children}
+    </Link>
+  ) : area.to === '/projects/$project/value-chain/steps/$elementId' ? (
+    <Link
+      to="/projects/$project/value-chain/steps/$elementId"
+      params={{ project, elementId: area.elementId }}
       className={className}
       aria-label={label}
       data-testid="canvas-back"
@@ -145,11 +161,11 @@ export function CanvasHeader({
           <AreaLink
             area={area}
             project={project}
-            className="inline-flex shrink-0 items-center gap-0.5 text-sm text-link"
+            className="inline-flex max-w-[45%] min-w-0 shrink-0 items-center gap-0.5 text-sm text-link"
             aria-label={`Zurück zu „${area.label}“ von ${projectName}`}
           >
-            <ChevronLeftIcon className="size-4" aria-hidden />
-            {area.label}
+            <ChevronLeftIcon className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">{area.label}</span>
           </AreaLink>
           <h1
             className="min-w-0 flex-1 truncate text-base font-semibold"
@@ -192,7 +208,11 @@ export function CanvasHeader({
             {projectName}
           </Link>
           <ChevronRightIcon className="size-4 shrink-0" aria-hidden />
-          <AreaLink area={area} project={project} className="shrink-0 text-link hover:underline">
+          <AreaLink
+            area={area}
+            project={project}
+            className="max-w-64 shrink-0 truncate text-link hover:underline"
+          >
             {area.label}
           </AreaLink>
         </nav>

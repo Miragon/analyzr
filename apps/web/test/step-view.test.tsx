@@ -1,13 +1,14 @@
 import type { ValueChainStepDetail } from '@analyzr/client';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { App } from '../src/app';
-import { landscapeQuery, modelsQuery, projectQuery } from '../src/lib/queries';
+import { healthQuery, landscapeQuery, modelsQuery, projectQuery } from '../src/lib/queries';
 import { createAppRouter } from '../src/router';
-import { placement, step } from './support/fixtures';
+import { chainDetail, placement, step } from './support/fixtures';
 import { json, stubApi } from './support/render';
 
 const BASE = '/api/v1/projects/demo/value-chains/main';
@@ -61,18 +62,30 @@ const detail: ValueChainStepDetail = {
   },
 };
 
-function setup(path: string) {
-  stubApi({
+function setup(
+  path: string,
+  routes: Parameters<typeof stubApi>[0] = {},
+  { role = 'owner', demo = false }: { role?: 'owner' | 'viewer'; demo?: boolean } = {},
+) {
+  const calls = stubApi({
     [`GET ${BASE}/steps/s-auftrag`]: () => json(detail),
+    ...routes,
   });
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
+  if (demo)
+    queryClient.setQueryData(healthQuery.queryKey, {
+      status: 'ok',
+      version: '0.1.0-test',
+      db: 'ok',
+      demo: 'readonly',
+    });
   queryClient.setQueryData(projectQuery('demo').queryKey, {
     id: 'prj_01DEMO',
     key: 'demo',
     name: 'Demo',
-    role: 'owner',
+    role,
     lastSeq: 1,
     createdAt: '2026-10-07T09:00:00.000Z',
   });
@@ -89,6 +102,7 @@ function setup(path: string) {
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   render(<App queryClient={queryClient} router={router} />);
+  return { calls, router };
 }
 
 describe('step view (drill-down)', () => {
@@ -143,6 +157,47 @@ describe('step view (drill-down)', () => {
       '/projects/demo/review/rel_01CALL',
     );
   }, 30_000);
+
+  it('„Im Prozessnetz zeigen“ opens the map on the step, whose crumb leads back (M5 §4.2, S6)', async () => {
+    const chain = chainDetail({
+      steps: [
+        step({ elementId: 's-vertrieb', name: 'Vertrieb', childIds: ['s-auftrag'] }),
+        step({
+          elementId: 's-auftrag',
+          name: 'Auftragsabwicklung',
+          parentId: 's-vertrieb',
+          path: ['Vertrieb', 'Auftragsabwicklung'],
+        }),
+      ],
+    });
+    const { calls, router } = setup('/projects/demo/value-chain/steps/s-auftrag', {
+      [`GET ${BASE}`]: () => json(chain),
+    });
+    const user = userEvent.setup();
+    const link = await screen.findByTestId('step-view-network');
+    expect(link.textContent).toBe('Im Prozessnetz zeigen');
+    expect(link.getAttribute('href')).toBe('/projects/demo/network?step=s-auftrag&from=step');
+    await user.click(link);
+    // the map (here without its network: the stub answers 404) names the step in its crumb
+    const header = await screen.findByTestId('network-header', {}, { timeout: 15_000 });
+    await waitFor(() =>
+      expect(within(header).getByTestId('canvas-back').textContent).toBe('Auftragsabwicklung'),
+    );
+    expect(router.state.location.search).toEqual({ step: 's-auftrag', from: 'step' });
+    await user.click(within(header).getByTestId('canvas-back'));
+    expect(await screen.findByTestId('step-view')).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/projects/demo/value-chain/steps/s-auftrag');
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  }, 30_000);
+
+  it.each([
+    ['a viewer', { role: 'viewer' as const }],
+    ['the demo', { role: 'viewer' as const, demo: true }],
+  ])('offers „Im Prozessnetz zeigen“ to %s too', async (_, who) => {
+    setup('/projects/demo/value-chain/steps/s-auftrag', {}, who);
+    const link = await screen.findByTestId('step-view-network');
+    expect(link.getAttribute('href')).toBe('/projects/demo/network?step=s-auftrag&from=step');
+  });
 
   it('says so for a step that is not in the head', async () => {
     setup('/projects/demo/value-chain/steps/s-weg');

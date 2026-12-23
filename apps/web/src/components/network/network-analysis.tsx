@@ -33,6 +33,7 @@ import {
 } from '@/lib/network';
 import { backOnEscape } from '@/lib/use-shortcuts';
 
+import { loadOnce } from './load-once';
 import type * as AnswersModule from './network-analysis-answers';
 import { BackButton, NetworkLegend, type Picking } from './network-panel';
 
@@ -61,41 +62,10 @@ export type AnalysisResult<T> =
  */
 const TARGETS_SHOWN = { net: 20, list: 3 } as const;
 
-type Answers = typeof AnswersModule;
-let loaded: Answers | null = null;
-let loading: Promise<Answers> | null = null;
-
-/** Loads the answers' chunk once; a load that failed is tried again on the next call. */
-function loadAnswers(): Promise<Answers> {
-  loading ??= import('./network-analysis-answers').then(
-    (module) => (loaded = module),
-    (error: unknown) => {
-      loading = null;
-      throw error;
-    },
-  );
-  return loading;
-}
-
-/** The answers' chunk once it is there (`null` before), or the error its load failed with. */
-function useAnswers(): { answers: Answers | null; error: unknown } {
-  const [state, setState] = useState<{ answers: Answers | null; error: unknown }>({
-    answers: loaded,
-    error: null,
-  });
-  useEffect(() => {
-    if (state.answers !== null) return;
-    let live = true;
-    loadAnswers().then(
-      (answers) => live && setState({ answers, error: null }),
-      (error: unknown) => live && setState({ answers: null, error }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [state.answers]);
-  return state;
-}
+/** The answers' chunk, loaded once (`loadOnce`). */
+const { load: loadAnswers, useModule: useAnswers } = loadOnce(
+  (): Promise<typeof AnswersModule> => import('./network-analysis-answers'),
+);
 
 /** „Wird berechnet …“: an answer on its way, or its chunk. */
 function Pending() {
@@ -321,7 +291,7 @@ export function NetworkImpactView({
   edges: readonly NetworkEdge[];
   onSelect: (ref: string) => void;
 }) {
-  const { answers, error } = useAnswers();
+  const { module: answers, error } = useAnswers();
   return (
     <Frame testId="network-impact" title={impactTitle(direction, frame.node.name)} {...frame}>
       {answers === null ? (
@@ -351,7 +321,7 @@ export function NetworkPathsView({
   to: string;
   result: AnalysisResult<NetworkPaths>;
 }) {
-  const { answers, error } = useAnswers();
+  const { module: answers, error } = useAnswers();
   const target = result.status === 'ok' ? result.answer.to.name : frame.nameOf(to);
   return (
     <Frame testId="network-paths-view" title={pathsTitle(frame.node.name, target)} {...frame}>

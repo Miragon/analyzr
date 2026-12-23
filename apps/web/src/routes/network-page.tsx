@@ -30,6 +30,7 @@ import { CanvasPanel } from '@/components/canvas-panel';
 import { ErrorText } from '@/components/error-text';
 // the canvas less the page's chrome, as the canvas decides `fits` (pure, outside the canvas chunk)
 import { freeViewport } from '@/components/network/free-canvas';
+import { loadOnce } from '@/components/network/load-once';
 import {
   AnalysisActions,
   NetworkImpactView,
@@ -56,7 +57,9 @@ import {
   NetworkOverview,
   NetworkProcess,
   NetworkSearchBox,
+  Section,
 } from '@/components/network/network-panel';
+import type * as StepsModule from '@/components/network/network-steps';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -91,12 +94,16 @@ import {
 } from '@/lib/network';
 import { ANALYSIS_KEYS, mapStateOf, type NetworkSearch } from '@/lib/network-search';
 import { useProjectPermissions } from '@/lib/permissions';
-import { projectQuery, projectSummaryQuery } from '@/lib/queries';
+import { projectQuery, projectSummaryQuery, valueChainQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 
 import { networkRoute } from './network';
 
 const NetworkCanvas = lazy(() => import('@/components/network/canvas/network-canvas'));
+/** „Schritt“ (S6): a chunk of its own, loaded once the chain `main` is there. */
+const { useModule: useSteps } = loadOnce(
+  (): Promise<typeof StepsModule> => import('@/components/network/network-steps'),
+);
 
 /** The drawing's accessible name (M5 §4.6). */
 export const CANVAS_LABEL = 'Prozessnetz als Zeichnung; die Liste zeigt dasselbe';
@@ -111,6 +118,7 @@ export const NETWORK_TEXTS = {
   failed: 'Das Netz ließ sich nicht anordnen. Die Liste zeigt dieselben Verbindungen.',
   goneProcess: '1 Prozess aus dem Link gibt es nicht mehr.',
   goneEdge: '1 Verbindung aus dem Link gibt es nicht mehr.',
+  goneStep: '1 Schritt aus dem Link gibt es nicht mehr.',
   focusFailed: 'Umfeld konnte nicht geladen werden',
   wholeTooWide: 'Das ganze Netz passt nicht auf diesen Bildschirm.',
 } as const;
@@ -313,6 +321,30 @@ export function NetworkPage() {
     () => (pastMax ? (focusNet?.edges ?? []) : (net?.edges ?? [])),
     [pastMax, focusNet, net],
   );
+
+  // ------------------------------------------------------------ the step (S6, M5 §4.5)
+  // The chain `main` once per page, cached per project; 404: no chain, no „Schritt“.
+  const chainQ = useQuery(valueChainQuery(project));
+  const noChain = chainQ.error instanceof ApiError && chainQ.error.status === 404;
+  const chain = noChain ? undefined : chainQ.data;
+  const steps = useSteps(chain !== undefined);
+  const stepsCode = steps.module;
+  /** The chain or the chunk failed: „Schritt“ says why, `?step=` stays but marks nothing. */
+  const stepsFailed = (chainQ.isError && !noChain && !chain) || steps.error !== null;
+  const members = useMemo(
+    () => (stepsCode && chain ? stepsCode.stepMembers(chain) : null),
+    [stepsCode, chain],
+  );
+  const chosen = chain?.steps.find((s) => s.elementId === search.step) ?? null;
+  /** The chosen step's processes and how each lies there; `null` for none or before it is known. */
+  const placed = (chosen && members?.get(chosen.elementId)) || null;
+  const stepRefs = useMemo(() => (placed ? new Set(placed.keys()) : null), [placed]);
+  const stepGone = search.step !== undefined && (noChain || (chain !== undefined && !chosen));
+  useEffect(() => {
+    if (!stepGone) return;
+    toast({ tone: 'info', title: NETWORK_TEXTS.goneStep });
+    go({ step: undefined, from: undefined }, true);
+  }, [stepGone, go]);
 
   // ------------------------------------------------------------ filters and search
   const filters = useMemo(
@@ -640,9 +672,13 @@ export function NetworkPage() {
   // vanish past an overview bound, where the overview carries no edge.
   const summaryQ = useQuery({ ...projectSummaryQuery(project), enabled: can.canReview });
   const proposals = summaryQ.data?.reviewItems ?? 0;
+  // „Liste“ under a step keeps the connections touching its processes (and the search's)
   const rows = useMemo(
-    () => listRows(edges, filters, nameOf, q.trim() ? hits : undefined),
-    [edges, filters, nameOf, q, hits],
+    () =>
+      listRows(edges, filters, nameOf, q.trim() ? hits : undefined).filter(
+        (e) => !stepRefs || stepRefs.has(e.from) || stepRefs.has(e.to),
+      ),
+    [edges, filters, nameOf, q, hits, stepRefs],
   );
 
   const searchBox = (testId?: string) => (
@@ -776,6 +812,15 @@ export function NetworkPage() {
               )}
               project={project}
               node={node}
+              note={
+                stepsCode && chosen && placed ? (
+                  <stepsCode.StepNote
+                    name={chosen.name}
+                    placing={placed.get(node.ref)}
+                    list={listMode}
+                  />
+                ) : null
+              }
               map={mapStateOf(search)}
               edges={edges}
               filters={filters}
@@ -793,6 +838,40 @@ export function NetworkPage() {
             <NetworkOverview
               project={project}
               search={searchInPanel ? searchBox() : null}
+              stepChosen={placed !== null}
+              step={
+                stepsFailed
+                  ? () => (
+                      <Section title="Schritt">
+                        <div className="text-sm" data-testid="network-step-error">
+                          <ErrorText error={chainQ.error ?? steps.error} />
+                        </div>
+                      </Section>
+                    )
+                  : stepsCode && chain
+                    ? (picking) => (
+                        <stepsCode.StepFilter
+                          steps={chain.steps}
+                          members={members ?? new Map()}
+                          value={placed ? (search.step ?? null) : null}
+                          nodeOf={(ref) => nodes.get(ref)}
+                          list={listMode}
+                          picking={picking}
+                          onChoose={(id) =>
+                            go(
+                              {
+                                step: id ?? undefined,
+                                from: id === search.step ? search.from : undefined,
+                                shown: undefined,
+                              },
+                              true,
+                            )
+                          }
+                          onSelect={chooseProcess}
+                        />
+                      )
+                    : null
+              }
               processes={net.size.processes}
               edges={net.size.edges}
               nodes={net.nodes}
@@ -814,7 +893,9 @@ export function NetworkPage() {
         ? 'Wähl einen Prozess, dann zeigt die Liste seine Verbindungen.'
         : q.trim()
           ? 'Keine Verbindung passt zur Suche.'
-          : 'Keine Verbindung passt zu den Filtern.';
+          : stepRefs
+            ? 'Keine Verbindung passt zum Schritt und zu den Filtern.'
+            : 'Keine Verbindung passt zu den Filtern.';
 
   return (
     <div className={BACKDROP} data-testid="network-page" data-view={listMode ? 'list' : 'net'}>
@@ -877,9 +958,14 @@ export function NetworkPage() {
                 onShownChange={(shown) => go({ shown }, true)}
                 selectedKey={edgeKey}
                 onSelectEdge={chooseEdge}
-                unconnected={unconnected}
+                unconnected={
+                  stepRefs ? unconnected.filter((n) => stepRefs.has(n.ref)) : unconnected
+                }
                 onSelectProcess={chooseProcess}
                 empty={listEmpty}
+                noteOf={
+                  stepsCode && placed ? (e) => stepsCode.stepRowNote(e, placed, nameOf) : undefined
+                }
                 notice={
                   failed ? (
                     <Alert data-testid="network-failed">
@@ -907,6 +993,7 @@ export function NetworkPage() {
                   selection={selection}
                   hits={drawnHits}
                   analysis={analysisMarks}
+                  step={stepRefs}
                   unconnected={search.unconnected === 1}
                   viewport={viewport}
                   label={CANVAS_LABEL}
@@ -969,7 +1056,7 @@ export function NetworkPage() {
                     size="icon-sm"
                     aria-label="Auswahl einpassen"
                     title="Auswahl einpassen"
-                    disabled={selection === null}
+                    disabled={selection === null && stepRefs === null}
                     onClick={() => canvas.current?.fitSelection()}
                   >
                     <ScanSearchIcon />
@@ -998,6 +1085,15 @@ export function NetworkPage() {
         wide={wide}
         project={project}
         projectName={info.data?.name ?? project}
+        {...(search.from && search.step
+          ? {
+              area: {
+                label: chosen?.name.trim() || 'Schritt',
+                to: '/projects/$project/value-chain/steps/$elementId',
+                elementId: search.step,
+              },
+            }
+          : {})}
         chips={chips}
         more={more}
       />
