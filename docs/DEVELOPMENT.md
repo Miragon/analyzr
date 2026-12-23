@@ -4675,8 +4675,8 @@ S3's `GET /projects/{p}/network/impact` and `…/network/paths`
   for the count tag (M5 §9 "S5 as delivered", the marks' rule).
 - **Budgets.** Beside „Liste“ the process view lists five neighbours in all
   (`NEIGHBOURS_SHOWN_LIST`), so with a full page of 40 rows every screen stays within UX9's 60
-  controls; the map-only code is 29.6 of 30 KB gzip, the answers' chunk 2.9 KB, under no budget
-  of its own (a question for the owner, M5 §9 "S5 as delivered").
+  controls; the map-only code is 29.6 of 30 KB gzip, the answers' chunk 2.9 KB within a ceiling
+  of its own, 4 KB (`NETWORK_ANSWERS_CEILING`, owner decision 50 (4)).
 - **Measured** (on `analyzr-m5`, median of 7 loads): from the request to the panel's first row 15
   to 23 ms, the request itself 4 ms. Before the review round about 310 ms: React's Suspense
   throttle held a resolved answer until 300 ms after „Wird berechnet …“ showed (M5 §9 D12).

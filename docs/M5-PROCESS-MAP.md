@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); S5 built on its branch `dominikhorn93/m5-s5-impact`, stacked on S4 (decision 49 (1), §9 "S5 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 is asked at S6, Q10 with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); S5 built on its branch `dominikhorn93/m5-s5-impact`, stacked on S4 (decision 49 (1), §9 "S5 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 next, on a branch stacked on S5 (decision 50 (1)); Q10 is asked with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -363,7 +363,7 @@ An impact edge u ⇒ v means „a change in u can affect v“:
 | Nachricht | sender ⇒ receiver | no |
 | Signal | thrower ⇒ every catcher | no |
 | Auslöser (end → start) | ending process ⇒ started process | no |
-| Manuell | along the arrow the human drew; reason „über manuelle Relation“ | no |
+| Manuell | along the arrow the human drew; reason „über eine manuelle Relation“ (decision 50 (3)) | no |
 | Im Modell | as a message | no |
 
 `dependents` walks ⇒ breadth-first; `dependencies` walks it reversed. Calls need no extra rule: a
@@ -2649,17 +2649,17 @@ stays at S3's provisional 0.1.14.
     clear of its name, „n offen“ and „2×“, at 0.2995, 0.3, 0.323, 0.394, 0.6, 0.849, 0.85, 1 and
     1.5, with even advances and Geist's figures.
   - D4. The reasons, of which §4.8 gives two: for dependents „ruft „X“ auf“, „empfängt „Name““,
-    „fängt das Signal „Name““, „startet, wenn „X“ endet“, „über manuelle Relation“ (§3.2's
-    words) and for a flow „empfängt „Name“ im Modell“; for dependencies „wird von „X“
-    aufgerufen“, „sendet „Name““, „sendet das Signal „Name““ and „sein Ende startet „X““. Past
+    „fängt das Signal „Name““, „startet, wenn „X“ endet“, „über eine manuelle Relation“ (§3.2's
+    words, decision 50 (3)) and for a flow „empfängt „Name“ im Modell“; for dependencies „wird von
+    „X“ aufgerufen“, „sendet „Name““, „sendet das Signal „Name““ and „sein Ende startet „X““. Past
     distance 1 a message or signal adds „von „X““ (or „an „X““); without one known name it says
     „eine Nachricht“ or „ein Signal“ with the process. The name comes from the `via` edge of the
     network answer the browser holds (`viaEdgeKey`, the core's orientation): the label of the
-    sending element its relations share where the answer lists all of them, as the edge view
-    shows it, else its one key (`messageName`), so a technical name such as
-    „KreditpruefungAbgeschlossen“ shows only where no label is known. „Über einen allgemeinen
-    Namen“ comes from the same edge where all its names are generic. The dependencies' heading
-    is „„Order handling“ hängt ab von:“ (§4.8 words only the dependents').
+    sending element its relations share where the answer lists all of them, as the edge view shows
+    it, else its one key (`messageName`), so a technical name such as „KreditpruefungAbgeschlossen“
+    shows only where no label is known. „Über einen allgemeinen Namen“ comes from the same edge
+    where all its names are generic. The dependencies' heading is „„Order handling“ hängt ab von:“
+    (§4.8 words only the dependents').
   - D5. No depth control: §4.8 asks for „Tiefe: bis 3“ only; `?depth=` sets another. The paths
     view says „Länge: bis 6 Verbindungen“ in the same way („bis 1 Verbindung“ for one).
   - D6. „Nur über geltende Relationen“ (`include=accepted`), a checkbox in both answers: without
@@ -2681,7 +2681,8 @@ stays at S3's provisional 0.1.14.
     page they took the map-only code to 29.6 KB of 30. The bundle guard counts what opening the
     map loads, as before, and what the answers share with the page as the map's; it logs the
     answers' chunk (2.9 KB) and checks it stays out of the entry and the map-only code, without
-    zod and diagram-js. No budget changed; whether the chunk gets one is the owner's.
+    zod and diagram-js. No budget changed; the owner then gave the chunk a ceiling of its own,
+    4 KB gzip (decision 50 (4), `NETWORK_ANSWERS_CEILING`).
   - D10 (a defect, fixed in stage 2). Beside „Liste“ the panel broke UX9's 60 controls: `ui-load`
     counted 63 for „Order handling“'s process view beside a full page (S4's 60 and the three
     questions), 84 with the „Nach …“ picker open and 69 with the fullest impact (the 18 rows of
@@ -2795,16 +2796,17 @@ stays at S3's provisional 0.1.14.
   on `analyzr_demo`), its map test reading an impact and a path through „Wege zeigen“ with GET
   requests only. Both stacks, their volumes and the image were removed.
 - **For the owner** (from the review round; nothing here is decided by S5):
-  1. The answers' chunk has no budget of its own (spec and rules reviews): 2.9 KB gzip, loaded
-     once a process is selected, outside the map's 30 KB (29.6 KB). A ceiling of its own, or
-     counting it with the map (32.5 KB of 30), would be a budget change, so it is the owner's.
+  1. The answers' chunk had no budget of its own (spec and rules reviews): 2.9 KB gzip, loaded
+     once a process is selected, outside the map's 30 KB (29.6 KB). Decided 2026-12-23 (decision
+     50 (4)): „Eigene Grenze 4 KB“; the bundle guard holds it, the map's 30 KB unchanged.
   2. D11: the labels kept below 0.3 can overlap (S4's, seen again with an analysis).
   3. Past `MAX_NETWORK_PROCESSES`, a path through a process outside the overview's first 2,000
      that is no neighbour of the start names that hop „unbekannter Prozess“ (adversarial review,
      from code): `NetworkHop` carries no name. Hop names in `NetworkPaths` would be a contract
      change; saying plainly that the name is unknown would not.
-  4. „über manuelle Relation“ (§3.2's table) reads without its article; the UX review proposed
-     „über eine manuelle Relation“. Kept as §3.2 words it until the owner changes the text.
+  4. „über manuelle Relation“ (§3.2's table) read without its article; the UX review proposed
+     „über eine manuelle Relation“. Decided 2026-12-23 (decision 50 (3)): „über eine manuelle
+     Relation“, in §3.2, the reason and its tests.
   5. The tint of open ones is faint (UX review: 1.13:1 against white; below 0.3, without tags,
      „gilt“ and open differ by it alone). The map's stylesheet takes `--cd-*` tokens only, no
      `color-mix` (`theme.test.ts`); `info-soft` is the only soft blau, and a `fill-opacity`
@@ -2813,6 +2815,10 @@ stays at S3's provisional 0.1.14.
      box's top border crosses the bottom border of the box above.
   7. S4's edge view lets a long name without a break push the panel sideways, and „Liste“'s
      table overlaps the same way (adversarial review, outside S5), for S3 to S5's pull request.
+  8. The search hit's ring stays 5 px of the drawing outside the box while the selection keeps
+     2 px on screen (D2), so on a selected hit the ring nearly meets the selection's border at
+     the overview's fits: 0.29 px at 0.323, 0.58 px at 0.394, still seen as a fringe (the final
+     check). A ring kept apart on screen needs its geometry redrawn with the zoom.
 - **Handed on**: to S6, whose „Schritt“ joins the overview's panel: beside „Liste“ the process view
   and both answers now fill the panel's ten controls too, so a control S6 adds to the process view
   or the answers needs room made for it; a step's dimming and an analysis's marks must not meet
@@ -2822,6 +2828,12 @@ stays at S3's provisional 0.1.14.
   text was written: install, §6.7's gates with `eval:network`, the reports' diff, the plugin,
   procedure and client generators, the notices, a clean tree and the plugin's validation. S3 to
   S5's pull request quotes their `summary.txt`.
+- **Decision 50** (2026-12-23, after S5's final check): (1) S6 next, on its own branch stacked on
+  S5, and HANDOFF's pull request for decisions 49 and 50 beside it; (2) Q8 „Ansichten als Link,
+  ohne gespeicherte Positionen“, so S8 is not built; (3) the manual relation's reason reads „über
+  eine manuelle Relation“; (4) the answers' chunk keeps within 4 KB gzip of its own. S5 applies
+  (3) and (4) on its branch; the final check's other nits (five paragraphs ending in a stub, the
+  contracts' comment calling Q7 open) were fixed before it.
 
 ## 10. Out of scope
 
@@ -3095,8 +3107,9 @@ Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and an
 (decision 42); Q7 and Q8 are asked at their slices, Q9, which S2's reviews raised, at S4, and Q10 to
 Q12, which the reviews of S3 and S4 raised, with S3 to S5's pull request; Q11 and Q12 were answered
 before it, on 2026-12-22 (decision 47). Q13 and Q14 came from the checks of decision 47's round and
-were decided the same day (decision 48). Q7 was decided at S5, on 2026-12-23 (decision 49). Each
-answer is recorded as the quoted option label; the recommended option comes first.
+were decided the same day (decision 48). Q7 was decided at S5, on 2026-12-23 (decision 49), and Q8
+before S6, the same day (decision 50). Each answer is recorded as the quoted option label; the
+recommended option comes first.
 
 **Asked at S0, decided**
 
@@ -3221,6 +3234,8 @@ answer is recorded as the quoted option label; the recommended option comes firs
    Reason: positions are stored only on (c): the layout is deterministic per `graphKey`, stored
    positions go stale with every ingest, and dragging would be editing on the map; a link shows
    the same picture, works in the demo and writes nothing. Until decided: (a).
+   Decided 2026-12-23 (decision 50 (2)): „Ansichten als Link, ohne gespeicherte Positionen“; S8
+   is not built.
 
 9. **Q9 – How many edges may the overview have?** (at S4, before the map is built; S2's overview
    cap, §6.1, and its rule that the map draws no overview below scale 0.3, §4.9)

@@ -55,8 +55,8 @@ import { build, type Plugin, type UserConfig } from 'vite';
  *    CSS comes with the canvas chunk, the main CSS has no `.analyzr-net` rule. The panel's impact
  *    and paths answers (S5, `network-analysis-answers.tsx` with `lib/network-analysis.ts`) are a
  *    dynamic import of their own, which the page starts once a process is selected: outside
- *    what opening the map loads and outside the 30 KB, without zod and diagram-js. Their size is
- *    logged, under no budget of its own (M5 §9 "S5 as delivered": a question for the owner).
+ *    what opening the map loads and outside the 30 KB, without zod and diagram-js, within 4 KB
+ *    gzip of their own (the owner's decision 50 (4)).
  */
 
 const WEB = resolve(import.meta.dirname, '..');
@@ -78,6 +78,11 @@ const EVAL_TOOLS_PINS = (
 const BUDGET = 40 * 1024;
 /** The map-only code (M5 §5, S4); raising it is an owner decision, like the chain's. */
 const NETWORK_BUDGET = 30 * 1024;
+/**
+ * The panel's impact and paths answers (M5 S5), a chunk of their own beside the map-only code:
+ * 2.9 KB gzip at S5; the owner set its ceiling (decision 50 (4), „Eigene Grenze 4 KB“).
+ */
+const NETWORK_ANSWERS_CEILING = 4 * 1024;
 /** The ELK worker (`elk-worker.min.js`, 478,327 B gzip at elkjs 0.12.2, M5 §5). */
 const ELK_WORKER_CEILING = 480 * 1024;
 /**
@@ -617,7 +622,7 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     );
   });
 
-  it(`keeps the map-only code within ${NETWORK_BUDGET / 1024} KB gzip and free of zod (M5 S4)`, async () => {
+  it(`keeps the map-only code within ${NETWORK_BUDGET / 1024} KB gzip and free of zod (M5 S4), the answers within ${NETWORK_ANSWERS_CEILING / 1024} KB (S5)`, async () => {
     const renderer = realpathSync(join(WEB, 'node_modules/@miragon/value-chain-renderer'));
     const shared = closure(dirname(dirname(renderer)), 'diagram-js');
     const inShared = (id: string) => [...shared].some((dir) => id.startsWith(dir + sep));
@@ -690,7 +695,7 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
       [
         `map-only code: ${kb(total)} gzip (budget ${kb(NETWORK_BUDGET)})`,
         ...sizes.map((s) => `  ${s.chunk}: ${kb(s.gzip)}`),
-        `impact and paths answers, loaded once a process is selected: ${kb(answersGzip)} gzip`,
+        `impact and paths answers, loaded once a process is selected: ${kb(answersGzip)} gzip (ceiling ${kb(NETWORK_ANSWERS_CEILING)})`,
         ...answersOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
         `shared diagram-js chunk(s) the map loads: ${mapDjs
           .map((name) => kb(gzipSync(chunks.find((c) => c.fileName === name)?.code ?? '').length))
@@ -698,5 +703,7 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
       ].join('\n'),
     );
     expect(total).toBeLessThanOrEqual(NETWORK_BUDGET);
+    expect(answersOnly.length).toBeGreaterThan(0);
+    expect(answersGzip).toBeLessThanOrEqual(NETWORK_ANSWERS_CEILING);
   });
 });

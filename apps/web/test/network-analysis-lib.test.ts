@@ -98,7 +98,7 @@ describe('an impact row’s reason (§4.8)', () => {
     );
     expect(reason('signal')).toBe('fängt ein Signal von „Kreditprüfung“');
     expect(reason('trigger')).toBe('startet, wenn „Kreditprüfung“ endet');
-    expect(reason('manual')).toBe('über manuelle Relation');
+    expect(reason('manual')).toBe('über eine manuelle Relation');
     expect(reason('flow', one('Versandauftrag'))).toBe('empfängt „Versandauftrag“ im Modell');
   });
 
@@ -110,7 +110,7 @@ describe('an impact row’s reason (§4.8)', () => {
     expect(reason('message', one('Bestellung'), 3)).toBe('sendet „Bestellung“ an „Kreditprüfung“');
     expect(reason('signal', one('Alarm'))).toBe('sendet das Signal „Alarm“');
     expect(reason('trigger')).toBe('sein Ende startet „Kreditprüfung“');
-    expect(reason('manual')).toBe('über manuelle Relation');
+    expect(reason('manual')).toBe('über eine manuelle Relation');
     expect(reason('flow')).toBe('sendet eine Nachricht an „Kreditprüfung“ im Modell');
   });
 

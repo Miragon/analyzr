@@ -1712,7 +1712,7 @@ describe('impact and paths on the map (M5 §4.8, S5)', () => {
     expect(texts(view, 'network-impact-reason')).toEqual([
       'wird von „Order handling“ aufgerufen',
       'sendet das Signal „Zahlung eingegangen“',
-      'über manuelle Relation',
+      'über eine manuelle Relation',
     ]);
     // the separators stay with what follows them, so no line ends with „·“ (UX review)
     for (const dot of [...view.querySelectorAll('[aria-hidden]')].filter(

@@ -1264,7 +1264,7 @@ function reasonOf(direction: Direction, e: ImpactEntry, edge: Edge | undefined):
     case 'trigger':
       return dependents ? `startet, wenn ${other} endet` : `sein Ende startet ${other}`;
     default:
-      return 'über manuelle Relation';
+      return 'über eine manuelle Relation';
   }
 }
 

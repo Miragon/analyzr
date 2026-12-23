@@ -125,7 +125,7 @@ export function impactReason(
     case 'trigger':
       return dependents ? `startet, wenn ${other} endet` : `sein Ende startet ${other}`;
     case 'manual':
-      return 'über manuelle Relation';
+      return 'über eine manuelle Relation';
   }
 }
 
