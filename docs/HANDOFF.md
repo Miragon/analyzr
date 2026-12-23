@@ -100,7 +100,12 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-21 (M5 S1 to S4):** `main` is `2933f66`, the squash merge of
+- **Status 2026-12-23 (M5 S1 to S4):** `main` is `a6dcd2e`, the squash merge of
+  [#62 fix(deps): move to the modeler suite's 2026-12-22 release](https://github.com/Miragon/analyzr/pull/62)
+  (value-chain-renderer 0.13.0, value-chain-schema-model 0.9.0, modeler-api 2.1.0 and the new
+  modeler-diagram-js 0.1.0; merged 2026-12-23, after the branches of S3, S4 and
+  `deps-bundled-0.1.13` were made, which are not rebased onto it yet), after `2933f66`, the
+  squash merge of
   [#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57)
   (decision 45 (1)), on top of
   [#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56)
@@ -113,9 +118,11 @@ and code are in English.
   demo at event 253 sits exactly at its 56 edges) is decided: „Kappe auf 60 Kanten, Lesbarkeit
   entscheidet“ (decision 46 (2)). M5 S3, the network routes, is built on the branch
   `dominikhorn93/m5-s3-routes` (decision 45 (2)) with its reviews' fixes, every gate green at
-  `c4f1c24`; M5 S4, the map page, is being built on `dominikhorn93/m5-s4-map`, stacked on it
-  (decision 46 (1)). S3 to S5 go into one pull request as the plugin version after 0.1.13
-  (decision 42 (4)).
+  `c4f1c24`; M5 S4, the map page, is built on `dominikhorn93/m5-s4-map`, stacked on it
+  (decision 46 (1)), with decisions 47 and 48 (the names on one line at 11 px up to zoom 0.85, the
+  open-ends count inside the box), every gate green at `4d4fd3d`; the owner's look at the drawn
+  map is pending (decision 48 (4)). S3 to S5 go into one pull request as the plugin version after
+  0.1.13 (decision 42 (4)).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -160,9 +167,9 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decisions 42, 45 and 46): S4
-  on its branch, stacked on S3, then S5; S3 to S5 as one pull request after 0.1.13 (S0 to S2 are
-  done, S3 is built). The owner's live session
+- **Next:** the process network map (§7 "Process network map, M5"; decisions 42 and 45 to 48):
+  the owner's look at S4's drawn map on a stack (decision 48 (4)), then S5; S3 to S5 as one pull
+  request after 0.1.13 (S0 to S2 are done, S3 and S4 are built). The owner's live session
   with the integrate plugin on `main` at 0.1.12 (§8), and after it
   the rest of M6 S6 step 5 with F6 and F7 as the session shows them and the six bundled packages
   held back from #48 and #52, at #52's versions, prepared on the branch
@@ -1964,6 +1971,32 @@ and code are in English.
     median fit of M5 §11's grid stays at 0.3 or more (the lowest 0.302) and each layout took under
     0.1 s, and measures it again on `nordwind-handel` and the synthetic landscapes; the map shows
     an overview whenever it fits at 0.3, else the focus prompt.
+47. **M5 S4's names on one line, and the seeds** (2026-12-22; M5 §13 Q11 and Q12 on the S4
+    branch). (1) **Q11, names below zoom 0.45** („Einzeilige Namen ab 0,3“): from zoom 0.3 every
+    box of the overview shows its name on one line at 11 px on screen, cut to the box with „…“
+    by grapheme; two lines from 0.45 (moved to 0.85 by decision 48 (2)); below 0.3, reached only
+    by zooming out by hand, only search hits, the selection and its neighbours keep an 11 px
+    label. At event 253 the overview so opens with every name at 1440 × 900 (fit 0.394) and
+    1280 × 800 (0.323), where its boxes were empty. (2) **Q12, the seeds of `eval:network`'s
+    synthetic sizes** („Seeds 1 bis 16“), as S4 built them. (3) **What comes next** („Q11/Q12
+    umsetzen, dann Karte zeigen“): both on the S4 branch with the three nits of S4's final check,
+    then the owner looks at the drawn map on a stack of the implementing agent.
+48. **M5 S4's open-ends count inside the box, and one line up to 0.85** (2026-12-22/23; M5 §13
+    Q13 and Q14 on the S4 branch, asked with the screenshots after decision 47's round, whose
+    check found a „1 offen“ placed beside another process's box and names shrinking from 11 to
+    5.9 px on screen when zooming in across 0.45). (1) **Q13, the open ends on a box with its
+    name on one line** („Zahl im Kasten“): the number as a tag at the right end inside the
+    process's own box, its name cut that much earlier. The implementing agent's reading (M5 §13
+    Q13): the tag covers the whole one-line range, 0.3 to 0.85; „n offen“ as before shows only
+    with two lines; below 0.3 no box shows its open ends, since „n offen“ above a box covered the
+    box above it there (M5 §9 D45; the panel and „Liste“ keep them). (2) **Q14, from which zoom
+    names take two lines** („Eine Zeile bis 0,85“): one line at 11 px up to 0.85, two lines of
+    13 px of the drawing from 0.85, so a name never gets smaller on screen when zooming in.
+    (3) **What comes next** („Umsetzen, dann Karte zeigen“): built on the S4 branch with three
+    reviews, a fix and a check, every gate green at `4d4fd3d`. (4) **The owner's look** („HANDOFF-PR
+    jetzt, Stack bleibt“, 2026-12-23): the owner's browser could not be reached from the VM, so
+    this docs pull request comes first, and the owner looks at the map on the implementing
+    agent's stack `analyzr-m5` once it can be reached.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -4339,9 +4372,21 @@ concept, adversarial, security and bounds, the repository's rules) and a check a
 fixes are in (D10 to D18), every gate green at `c4f1c24`. They raised Q10 for S3 to S5's pull
 request: whether the read bounds of 5,000 models and 50,000 relations stay (M5 §13 on the branch).
 
-**Next:** S4, the map page, on the branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46
-(1)), with Q9 decided („Kappe auf 60 Kanten, Lesbarkeit entscheidet“, decision 46 (2)); then S5.
-S3 to S5 go into one pull request as the plugin version after 0.1.13 (M5 §9 "Merge plan").
+**S4** (2026-12-21 to 2026-12-23), the map page („Prozessnetz“ at `/projects/{key}/network`:
+header, panel with search, filters and open ends, „Liste“, the focus view, the phone's sheet, the
+ways in from the models, the model view, the review and the canvas header; diagram-js with ELK in
+a worker, elkjs 0.12.2 in the web UI), is built on the branch `dominikhorn93/m5-s4-map`, stacked
+on S3 (decision 46 (1)): M5 §9 "S4 as delivered" there (D1 to D46). Four reviews (the concept,
+adversarial, UX, the repository's rules) and a check; then decisions 47 and 48, each built with
+reviews, a fix and a check; every gate green at `4d4fd3d`, Playwright with Chromium's sandbox. Four
+points wait for the owner's look (M5 §9 "For the owner" there): „n offen“ reaching about 1.3 px
+into the box above in a focus view below zoom 1.05; a „2×“ beside a count tag at 1280 × 800 that
+reads as a second tag; a screen reader getting the overlays as one run and the names cut; no open
+ends on the map below 0.3 (D45; the alternative: the tag down to 0.25).
+
+**Next:** the owner's look at S4's drawn map on the implementing agent's stack (decision 48 (4)),
+then S5, impact and paths (with Q7). S3 to S5 go into one pull request as the plugin version after
+0.1.13 (M5 §9 "Merge plan"), rebased onto #62's `main`.
 
 ### Later (R1 and beyond)
 
