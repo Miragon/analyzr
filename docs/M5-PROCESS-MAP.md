@@ -407,9 +407,9 @@ onboarding“ was reported two steps after „Order handling“ only because bot
     flow).
 
   S1 records the full numbers. If a pin fails, this document says why before the rule changes.
-- What the rule cannot know: a one-way message into a shared service (a request whose reply is
-  not modelled, or a genuine input) is followed. Q7 asked whether the rule ships as the
-  default; it does (decision 49 (2)).
+- What the rule cannot know: a one-way message into a shared service (a request whose reply is not
+  modelled, or a genuine input) is followed. Q7 asked whether the rule ships as the default; the
+  owner decided it does („Je Art, mit Antwortregel“, decision 49 (2)).
 
 **Certainty.** Two walks:
 
@@ -708,10 +708,9 @@ selection.
   Signal a hollow arrow; Auslöser a dot; Manuell a bar; Im Modell a thin open arrow.
 - The line tells the status: Angenommen solid, Vorgeschlagen dashed, Vorgemerkt dotted.
 - Text overlays (`textContent` only, as `apps/web/src/components/value-chain/canvas/overlays.ts`
-  does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0; from 0.3 to 0.85 the count
-  tag above), an impact's distances and „Ziel“ on a path's target (§9 "S5 as delivered" D3).
-  Clicks and hovers go through them, and through diagram-js' box around each, to the drawing
-  below (§9 D42).
+  does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0; from 0.3 to 0.85 the count tag
+  above), an impact's distances and „Ziel“ on a path's target (§9 "S5 as delivered" D3). Clicks and
+  hovers go through them, and through diagram-js' box around each, to the drawing below (§9 D42).
 - Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`,
   told apart where they meet by the border's width on screen, the hit's ring outside the box and
   the tint, and an analysis's lines in schwarz (§9 "S5 as delivered" D2). Never colour alone.
@@ -2605,13 +2604,12 @@ stays at S3's provisional 0.1.14.
   es nicht mehr.“, a path's target not on the map or answered 404 drops `to` with the same note.
   A process the map does not know is dropped before any impact is asked for it.
 - **Panel**: the three questions below „Offene Enden“ (and the neighbours), above the legend; the
-  impact and paths views replace the process view as the edge view does, with „Zurück zu „…““
-  and Esc back to the question's button, the heading focused on the way in. „Weg suchen“ opens
-  „Nach …“, whose arrow keys only move the choice: Enter on an option or „Wege zeigen“ asks,
-  Esc closes the list and returns to „Weg suchen“. Another process starts the process view
-  afresh (`key`), „Weg suchen“ closed. Long names without a break wrap inside the panel. While
-  an analysis is shown the drawing keeps its floating „Ganzes Netz“, as only the process view
-  offers one of its own.
+  impact and paths views replace the process view as the edge view does, with „Zurück zu „…““ and
+  Esc back to the question's button, the heading focused on the way in. „Weg suchen“ opens „Nach …“,
+  whose arrow keys only move the choice: Enter on an option or „Wege zeigen“ asks, Esc closes the
+  list and returns to „Weg suchen“. Another process starts the process view afresh (`key`), „Weg
+  suchen“ closed. Long names without a break wrap inside the panel. While an analysis is shown the
+  drawing keeps its floating „Ganzes Netz“, as only the process view offers one of its own.
 - **Canvas** (`network-canvas-types.ts`, types only): `analysis: NetworkAnalysisMarks | null`,
   the processes the answer lists by ref (`{distance, look, target}`) and the edges it goes over
   by key (an impact's `via` edges, the paths' hops); the page passes it only while the panel
@@ -3092,14 +3090,13 @@ waits for S4, the issue #2 comment for the owner's OK after S0's merge, and the 
 
 ## 13. Open questions for the owner
 
-Written on „mach weiter“ with no recorded reaction to the prototype (decision 41 (1)), so Q1, Q5
-and Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on
-2026-12-19 (decision 42); Q7 and Q8 are asked at their slices, Q9, which S2's reviews raised,
-at S4, and Q10 to Q12, which the reviews of S3 and S4 raised, with S3 to S5's pull request; Q11
-and Q12 were answered before it, on 2026-12-22 (decision 47). Q13 and Q14 came from the checks
-of decision 47's round and were decided the same day (decision 48). Q7 was decided at S5, on
-2026-12-23 (decision 49). Each answer is recorded as the quoted option label; the
-recommended option comes first.
+Written on „mach weiter“ with no recorded reaction to the prototype (decision 41 (1)), so Q1, Q5 and
+Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on 2026-12-19
+(decision 42); Q7 and Q8 are asked at their slices, Q9, which S2's reviews raised, at S4, and Q10 to
+Q12, which the reviews of S3 and S4 raised, with S3 to S5's pull request; Q11 and Q12 were answered
+before it, on 2026-12-22 (decision 47). Q13 and Q14 came from the checks of decision 47's round and
+were decided the same day (decision 48). Q7 was decided at S5, on 2026-12-23 (decision 49). Each
+answer is recorded as the quoted option label; the recommended option comes first.
 
 **Asked at S0, decided**
 
@@ -3207,8 +3204,8 @@ recommended option comes first.
 
    Reason: type-blind reach let „Kreditprüfung“ touch 20 of 31 processes and made „Dealer
    onboarding“ look dependent on „Order handling“; the rule removes that and says when it held
-   something back. Until decided: (a), depth 3. Decided 2026-12-23 (decision 49): „Je Art,
-   mit Antwortregel“.
+   something back. Until decided: (a), depth 3.
+   Decided 2026-12-23 (decision 49): „Je Art, mit Antwortregel“.
 
 8. **Q8 – Saved views?** (at S6; issue #2's „named views with positions and filters per
    project“)

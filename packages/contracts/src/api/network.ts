@@ -38,7 +38,7 @@ export const MAX_EDGE_RELATIONS = 20;
 export const MAX_EDGE_KEYS = 5;
 /** Impact's largest depth. */
 export const MAX_IMPACT_DEPTH = 10;
-/** Impact's default depth (Q7's default until the owner decides). */
+/** Impact's default depth (Q7, decided by the owner: decision 49). */
 export const DEFAULT_IMPACT_DEPTH = 3;
 /** Processes listed in an impact; `reachedCount` counts them all. */
 export const MAX_REACHED = 500;
