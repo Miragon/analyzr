@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); S5 built on its branch `dominikhorn93/m5-s5-impact`, stacked on S4 (decision 49 (1), §9 "S5 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 next, on a branch stacked on S5 (decision 50 (1)); Q10 is asked with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); S5 built on its branch `dominikhorn93/m5-s5-impact`, stacked on S4 (decision 49 (1), §9 "S5 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6's first stage built on its branch `dominikhorn93/m5-s6-step`, stacked on S5 (decision 50 (1), §9 "S6 as delivered"); Q10 is asked with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -2834,6 +2834,124 @@ stays at S3's provisional 0.1.14.
   eine manuelle Relation“; (4) the answers' chunk keeps within 4 KB gzip of its own. S5 applies
   (3) and (4) on its branch; the final check's other nits (five paragraphs ending in a stub, the
   contracts' comment calling Q7 open) were fixed before it.
+
+**S6 as delivered** (first stage built, branch `dominikhorn93/m5-s6-step`, stacked on S5 at
+`e4d109b`; decision 50 (1): S6 on its own branch on S5). Stage 1 built the web: the URL state,
+the data, „Schritt“ in the panel, the drawing's dimming, „Liste“ and the step view's link, with
+jsdom tests and the bundle guard. Mutations, each failing tests and then undone (35): the
+strength order three ways, a removed generation, the sub-steps, a mark for accepted, the
+picker's order, the step over a selection, its edges (none, hidden ones), labels for it, the
+canvas without it, `from` without a step, the 404, the note, a failed chain, „Liste“'s filter,
+„Prozesse ohne Verbindung“, `from` and `?shown=` on another step, „Auswahl einpassen“, the
+crumb, the arrow keys, Enter, Esc, the caps beside „Liste“, the mark in the name, the open
+ends, the fold, the slot, both row notes and the step view's link. Stage 2 runs `network.spec`,
+`ui-load` and `demo.spec` on a stack of its own and the full gates. No server, MCP or route
+contract changed; the plugin stays at S3's provisional 0.1.14.
+
+- **URL state** (`lib/network-search.ts`): `step` is the element id of a live step of the chain
+  `main`, kept as any non-blank string as the chain's own `?step=` is; `from=step` is kept only
+  with a step and goes with it. Junk is dropped as S4's parameters are. `mapStateOf` carries
+  both out of the map and `parseMapState` back (`from=network`), so the model view, the review
+  screen and „Link kopieren“ keep the step. Choosing a step replaces the URL entry and drops
+  `?shown=`; „Alle Schritte“ drops `step` and `from`. A chain that answers 404, or a step not
+  live in it, drops both with „1 Schritt aus dem Link gibt es nicht mehr.“; any other failure
+  keeps `?step=`, applies nothing and says why in „Schritt“ (D6). While the chain or the step
+  filter's chunk loads, the step applies nothing yet.
+- **Data**: `valueChainQuery` (the chain page's own, `GET …/value-chains/main` through the
+  generated client, keyed per project, no ETag since that access has none), once per page.
+  `stepMembers` (`lib/network-steps.ts`) joins the placements in the browser: accepted,
+  proposed and held only, on the step's live generation, on the step or a sub-step, the
+  strongest per process (accepted, then held, then proposed); rejected, obsolete, a removed
+  generation and `@outside` never count, and a process on several steps is under each.
+- **Panel** (`components/network/network-steps.tsx`, a chunk of its own, D9): „Schritt“ after
+  the search, above the counts and „Am stärksten verbunden“; hidden without a chain. A button
+  names the choice („Alle Schritte“ or the path) and opens a `PickerList` (D1): „Alle Schritte“,
+  then the live steps by path in tree order, sub-steps indented under their parent, each with
+  the number of the map's processes it selects as text, and a search. The arrow keys only move
+  the choice; Enter on an option, a pointer's click on one or „Schritt zeigen“ chooses and
+  closes the list, back on the button; Esc closes it there without choosing (D2). A chosen step
+  reads „3 Prozesse auf diesem Schritt, 1 vorgeschlagen, 1 vorgemerkt.“ (members off the map:
+  „; 1 Prozess nicht im Netz“), then its processes, each a button with „vorgeschlagen“ or
+  „vorgemerkt“ beside it and in its name, ten beside the drawing and seven beside „Liste“, then
+  „und n weitere; „Prozess suchen …“ findet jeden.“ The process view adds „Auf dem Schritt
+  „Vertrieb“, vorgeschlagen.“ or „Nicht auf dem Schritt „Vertrieb“.“, beside the drawing with
+  „Die Zeichnung zeigt sein Umfeld statt des Schritts.“ (D4).
+- **Canvas** (`network-canvas-types.ts`, types only): `step: ReadonlySet<string> | null`, the
+  refs the chosen step selects, `null` for „Alle Schritte“. `drawingState` applies it only
+  without a selection and without an analysis: the step's processes and the visible edges
+  touching them stay lit, every other process (the strip's too) and edge dims, no node moves,
+  `labelled` gains nothing (decision 48) and `analysed` stays false, so no text and no overlay
+  is added and dimmed boxes lose theirs as under a selection. „Auswahl einpassen“ is enabled
+  and fits them. No mark for „vorgeschlagen“ or „vorgemerkt“ on the canvas (D3).
+- **„Liste“**: only the connections touching the step's processes, AND with „Status“, „Art“ and
+  the search; a row names its ends that lie on the step proposed or held in a line of its own
+  („Auf dem Schritt: Kreditprüfung vorgeschlagen“), the table's second line or a phone's row;
+  „Prozesse ohne Verbindung“ keeps the step's processes; paging with `?shown=` as before.
+- **Step view**: „Im Prozessnetz zeigen“ beside „Auf der Kette zeigen“ for every role and in the
+  demo, to `/projects/$project/network?step=<elementId>&from=step`. The map's crumb then reads
+  the step's name („Schritt“ while the chain loads) and leads to its step view
+  (`CanvasArea` gains that route); a long name truncates in the crumb.
+- **Deviations and choices** (D1, …):
+  - D1. §4.5's `PickerList` opens from a button instead of standing open: an open list of a
+    chain's steps beside „Liste“ would take at least six of the panel's ten controls and push
+    the top 5 out of sight beside the drawing.
+  - D2. „Schritt zeigen“ beside Enter and the click (S5's „Wege zeigen“): a screen reader in
+    browse mode activates an option with a click that carries no pointer (`detail` 0), which
+    the list takes as a move, as it takes Radix's click for an arrow key.
+  - D3. No canvas mark for „vorgeschlagen“ or „vorgemerkt“: inside the box decisions 47 and 48
+    leave the right end to the count tag or an analysis's tag, and a third tag there, or one on
+    the border, would meet a name, „n offen“ or another tag; a tint or border colour would be
+    colour alone; and all 29 placements of the demo are proposals, so the mark would stand on
+    nearly every lit box and tell nothing. The panel's list, the process view's note and
+    „Liste“ say it in words instead.
+  - D4. One dimming at a time: an analysis, else a selection (process, edge, the focus view),
+    else the step. The search's outline and the filters' hiding always apply, and a dimmed hit
+    keeps its outline as under the filters. An edge from a step process to one off the step
+    stays lit and its far end dims. Where the step gives way, the process view's note says so,
+    and the overview's line and the legend say „solange kein Prozess gewählt ist“.
+  - D5. Beside „Liste“ „Offene Enden“ lists two processes (S4 three), and while a step is chosen
+    or the picker is open „Am stärksten verbunden“ and „Offene Enden“ fold there, as S5's D10
+    folds the process view's lists; the picker shows five options at once (20 beside the
+    drawing), the search narrowing the rest.
+  - D6. §4.5 names only the 404. Any other failure of the chain, or of the chunk, keeps `?step=`
+    and shows the error under „Schritt“ (`ErrorText`, „Technische Details“ below).
+  - D7. Another step drops `from=step`: the crumb names where the map was opened from, which
+    another step was not; the same step again keeps it.
+  - D8. Room in the map's 30 KB: the glue S6 needs in the page took the map-only code from
+    30,311 B to 31,043 B. The legend's body (the line ends, the dashes and its text) moved to a
+    chunk of its own that loads on the first „Legende“ (`network-legend.tsx`); S5's answers
+    loader and both new chunks share `load-once.ts`. The legend now also says what a step dims.
+  - D9. The step filter's chunk starts when the chain answers, since „Schritt“ shows at once:
+    on every opening of the map of a project with a chain, never on one without.
+- **Bundle** (the guard's two builds, Node's `gzipSync`): the entry 240,895 B (235.2 KB of 240,
+  +77 B over S5's head: the URL rules and the crumb's route); the map-only code 30,391 B of
+  30,720 (the page 14,082, the shared network chunk 5,358, the canvas 10,113, the glyphs 838);
+  the answers 2,957 B of 4,096; „Schritt“ 2,347 B and the legend's body 1,293 B, without a
+  ceiling (see "For the owner"); the chain-only code 24,715 B of 40 KB; diagram-js' shared
+  chunk 75.5 KB (73.3 KB the map loads); the ELK worker 467.1 KB. The guard counts what the
+  three lazy chunks share with the page or the canvas as the map's, and checks each outside the
+  entry and the map-only code, without zod and diagram-js.
+- **Controls** (UX9, jsdom at 1440 px, the fullest „Liste“ with a chain): 60 without a step, 60
+  with the picker open, 59 with a step chosen; S5's process view beside it stays at 60. Stage
+  2 counts 1440 × 900 and 390 × 844 in `ui-load`.
+- **Tests**: `network-steps-lib.test.ts` (the join, the strength order, the marks, the order,
+  a cycle); `network-canvas-lib.test.ts` (the step's dimming, its precedence, no overlay);
+  `network-canvas.test.tsx` (a step restyles and fits without a new layout);
+  `network-page.test.tsx` (the URL rules, „Alle Schritte“, the keyboard, a click and „Schritt
+  zeigen“, sub-steps and marks, several steps, the 404, a gone step, a failed chain, the crumb
+  and the links out, „Liste“, „Auswahl einpassen“, the search, filters, analysis and focus
+  view together, the phone, viewers and the demo, the fullest „Liste“); `step-view.test.tsx`
+  (the link, the way back, viewers and the demo).
+- **For the owner**:
+  1. Ceilings for the two new lazy chunks, which the guard logs but does not limit: „Schritt“
+     2.3 KB (proposed 3 KB) and the legend's body 1.3 KB (proposed 2 KB).
+  2. D3: no canvas mark for „vorgeschlagen“ or „vorgemerkt“.
+  3. D9: on a project with a chain, opening the map also loads „Schritt“ (2.3 KB).
+  4. The impact and paths views carry no note on the step: the drawing then dims by the
+     analysis, which the legend and the overview's line explain, the views themselves do not.
+- **Handed on to stage 2**: `network.spec` with the step filter on the drawing and the way from
+  the step view to the map and back, `ui-load` with a chain at 1440 × 900 and 390 × 844,
+  `demo.spec`, and the full gates of §6.7.
 
 ## 10. Out of scope
 
