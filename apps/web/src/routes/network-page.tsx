@@ -123,6 +123,13 @@ export const NETWORK_TEXTS = {
   wholeTooWide: 'Das ganze Netz passt nicht auf diesen Bildschirm.',
 } as const;
 
+/**
+ * The phone's collapsed sheet under a chosen step (S6): „Schritt „Vertrieb“: 4 Prozesse“, the
+ * step's processes on the map, so the step that narrows „Liste“ shows without the sheet open.
+ */
+const stepSummary = (name: string, count: number) =>
+  `Schritt „${name.trim() || 'Ohne Namen'}“: ${formatCount(count)} ${count === 1 ? 'Prozess' : 'Prozesse'}`;
+
 /** A layout's outcome, per drawing (`canvasId`); none yet: pending. */
 type LayoutState = 'shown' | 'too-wide' | 'failed';
 
@@ -752,7 +759,10 @@ export function NetworkPage() {
             ? edgeSummary(edge, nameOf)
             : node
               ? node.name
-              : `${formatCount(net.size.processes)} Prozesse, ${formatCount(net.size.edges)} Verbindungen`
+              : chosen && placed
+                ? // the collapsed sheet names the step that narrows „Liste“ (S6)
+                  stepSummary(chosen.name, [...placed.keys()].filter((r) => nodes.has(r)).length)
+                : `${formatCount(net.size.processes)} Prozesse, ${formatCount(net.size.edges)} Verbindungen`
         }
         size="wide"
         testId="network-panel"

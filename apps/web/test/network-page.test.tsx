@@ -2916,6 +2916,11 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
           .getAllByRole('paragraph')
           .map((p) => p.textContent),
       ).toContain('Auf dem Schritt: Kreditprüfung vorgeschlagen');
+      // the collapsed sheet names the step that narrows „Liste“ (stage 2's defect: it read the
+      // whole network's counts, so the step showed only with the sheet open)
+      const handle = screen.getByTestId('panel-handle');
+      expect(screen.getByTestId('network-panel').dataset['sheet']).toBe('collapsed');
+      expect(handle.textContent).toBe('Schritt „Auftragsabwicklung“: 2 Prozesse');
     } finally {
       Object.defineProperty(window, 'matchMedia', wide);
     }
