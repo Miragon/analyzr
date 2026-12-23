@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { compareNames } from '@analyzr/contracts/network-layout';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 import { isGenericName } from '../src/lib/generic-names';
 
@@ -72,7 +72,8 @@ interface Edge {
   from: string;
   to: string;
   counts: { accepted: number; proposed: number; held: number; rejected: number; modelled: number };
-  relations: { id: string; status: string }[];
+  relations: { id: string; status: string; fromLabel?: string | null }[];
+  relationCount?: number;
   keys: string[];
   keyCount: number;
 }
@@ -132,6 +133,16 @@ async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: join(SHOTS, `m5-${name}.png`) });
+}
+
+/**
+ * Waits until `el` and what it holds run no CSS transition or animation (the phone's sheet slides
+ * for a while after its handle's click), so a screenshot shows where it comes to rest.
+ */
+async function still(el: Locator): Promise<void> {
+  await el.evaluate((node) =>
+    Promise.all(node.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => undefined),
+  );
 }
 
 const canvas = (page: Page) => page.getByTestId('network-canvas');
@@ -196,7 +207,7 @@ const seeDrawing = (page: Page) =>
       const line = g.querySelector('.analyzr-net-line-name')!;
       const name = shows(lines) ? lines : shows(line) ? line : null;
       const r = name ? rect(name.getBoundingClientRect()) : null;
-      const marked = (['holds', 'open', 'path'] as const).find((look) =>
+      const marked = (['holds', 'open'] as const).find((look) =>
         g.classList.contains(`analyzr-net-${look}`),
       );
       return {
@@ -1169,6 +1180,9 @@ const ANALYSIS = {
     'Ein Aufruf wirkt auf den Aufrufer zurück; Nachrichten, Signale und Auslöser wirken auf den Empfänger.',
   generic: 'über einen allgemeinen Namen',
   morePaths: 'Mehr Wege als gezeigt.',
+  truncated: 'Die Suche endete vorzeitig; es können mehr sein.',
+  noPathTruncated: 'Die Suche endete vorzeitig; es kann einen Weg geben.',
+  go: 'Wege zeigen',
 } as const;
 const CERTAINTY: Record<Certainty, string> = { holds: 'gilt', open: 'nur über offene Relationen' };
 const HINTS = {
@@ -1213,11 +1227,25 @@ const viaKey = (direction: Direction, e: ImpactEntry) => {
   return `${e.via.type}|${from}|${to}`;
 };
 
+/**
+ * A message's one name (§9 "S5 as delivered" D4): the label of the sending element its relations
+ * share, as the edge view shows it, where all are listed; else its one key.
+ */
+function messageName(edge: Edge | undefined): string | undefined {
+  if (edge === undefined) return undefined;
+  const listed = edge.relations.length;
+  const labels = new Set(edge.relations.map((r) => r.fromLabel?.trim() ?? ''));
+  const [label] = labels;
+  if (listed > 0 && (edge.relationCount ?? listed) === listed && labels.size === 1 && label)
+    return label;
+  return edge.keyCount === 1 ? edge.keys[0] : undefined;
+}
+
 /** §4.8's reason of a row, as §9 "S5 as delivered" D4 words it. */
 function reasonOf(direction: Direction, e: ImpactEntry, edge: Edge | undefined): string {
   const nameOf = (ref: string) => net.nodes.find((n) => n.ref === ref)?.name ?? '';
   const other = `„${nameOf(e.via.from)}“`;
-  const key = edge?.keyCount === 1 ? edge.keys[0] : undefined;
+  const key = messageName(edge);
   const dependents = direction === 'dependents';
   const towards = `${dependents ? 'von' : 'an'} ${other}`;
   const named = (verb: string, what: string, unnamed: string) =>
@@ -1234,7 +1262,7 @@ function reasonOf(direction: Direction, e: ImpactEntry, edge: Edge | undefined):
     case 'signal':
       return named(dependents ? 'fängt' : 'sendet', 'das Signal ', 'ein Signal');
     case 'trigger':
-      return dependents ? `startet, wenn ${other} endet` : `startet mit seinem Ende ${other}`;
+      return dependents ? `startet, wenn ${other} endet` : `sein Ende startet ${other}`;
     default:
       return 'über manuelle Relation';
   }
@@ -1346,6 +1374,7 @@ const readPaths = (page: Page) =>
         certainty: li.querySelector('[data-testid=network-certainty]')?.textContent?.trim(),
       })),
       more: text('[data-testid=network-paths-more]'),
+      truncated: text('[data-testid=network-paths-truncated]'),
       none: text('[data-testid=network-no-path] p'),
       hint: text('[data-testid=network-path-hint]'),
       include: root.querySelector('[data-testid=network-include]')?.getAttribute('aria-checked'),
@@ -1380,10 +1409,14 @@ function pathsPanelOf(answer: Paths) {
       ],
       certainty: CERTAINTY[p.needsOpen ? 'open' : 'holds'],
     })),
-    more:
-      first !== undefined && (answer.pathCount > answer.paths.length || !answer.complete)
-        ? ANALYSIS.morePaths
-        : null,
+    // „Mehr Wege als gezeigt.“ only where more were found than listed; a search cut short says so
+    more: first !== undefined && answer.pathCount > answer.paths.length ? ANALYSIS.morePaths : null,
+    truncated:
+      answer.complete || (first !== undefined && answer.pathCount > answer.paths.length)
+        ? null
+        : first === undefined
+          ? ANALYSIS.noPathTruncated
+          : ANALYSIS.truncated,
     none:
       first === undefined ? `Kein Weg von „${answer.from.name}“ nach „${answer.to.name}“.` : null,
     hint: first === undefined && answer.hint ? HINTS[answer.hint] : null,
@@ -1401,19 +1434,32 @@ function shows(box: Seen['boxes'][number], name: string): boolean {
   return shown.endsWith('…') ? squash(name).startsWith(shown.slice(0, -1)) : squash(name) === shown;
 }
 
+/** A process the drawing marks for an analysis (§4.8, §9 S5 D2 and D3). */
+interface Marked {
+  name: string;
+  distance: number | null;
+  look: Certainty | null;
+  target: boolean;
+}
+
 /**
  * The analysis on the drawing (§4.8, §9 S5 D2 and D3), boxes told apart by their names: every
- * drawn process the answer reaches has its look (`holds`, `open` or `path`), from 0.3 an impact's
- * distance tag inside its box with that look, and is not dimmed; the start is selected and
- * unmarked; every other process is dimmed and unmarked; below 0.3, where no box shows a name, no
- * distance tag. Returns the number of marked boxes and of the boxes whose names match processes
- * on both sides (skipped: „Bestellfreigabe“ twice).
+ * drawn process the answer reaches has its look (`holds` or `open`; none for a paths' target no
+ * path reaches), from 0.3 its tag inside its box with that look (an impact's distance, the
+ * paths' „Ziel“), and is not dimmed; the start is selected and unmarked; every other process is
+ * dimmed and unmarked; below 0.3, where no box shows a name, no tag. No box shows its count tag
+ * while an analysis is shown (UX review: no number reads two ways). Returns the number of marked
+ * boxes and of the boxes whose names match processes on both sides („Bestellfreigabe“ twice).
  */
 function expectMarks(
   seen: Seen,
   start: string,
-  reached: readonly { name: string; distance: number | null; look: 'holds' | 'open' | 'path' }[],
+  reached: readonly Marked[],
 ): { marked: number; ambiguous: number } {
+  expect(
+    seen.overlays.filter((o) => o.kind === 'tag').map((o) => o.text),
+    'no count tag beside an analysis',
+  ).toEqual([]);
   let marked = 0;
   let ambiguous = 0;
   for (const b of seen.boxes) {
@@ -1442,30 +1488,44 @@ function expectMarks(
       hits.some((h) => h.look === b.look),
       `„${label}“ looks ${hits.map((h) => h.look).join(' or ')}`,
     ).toBe(true);
-    const distance = hits.find((h) => h.look === b.look)!.distance;
-    if (distance === null || seen.names === 'far')
-      expect(mark, `no distance tag on „${label}“`).toBeUndefined();
+    const hit = hits.find((h) => h.look === b.look)!;
+    const text = hit.distance !== null ? String(hit.distance) : hit.target ? 'Ziel' : null;
+    if (text === null || seen.names === 'far') expect(mark, `no tag on „${label}“`).toBeUndefined();
     else {
-      expect(mark?.text, `„${label}“ at distance ${distance}`).toBe(String(distance));
-      expect(mark?.look, `„${label}“'s tag looks ${b.look}`).toBe(b.look);
+      expect(mark?.text, `„${label}“'s tag`).toBe(text);
+      expect(mark?.look, `„${label}“'s tag looks ${b.look ?? 'none'}`).toBe(b.look ?? 'none');
     }
   }
   return { marked, ambiguous };
 }
 
 /** The impact's reached processes as the drawing marks them. */
-const impactMarksOf = (answer: Impact) =>
-  answer.reached.map((e) => ({ name: e.name, distance: e.distance, look: e.certainty }));
-/** The paths' processes after the start, outlined without a distance. */
-const pathMarksOf = (answer: Paths) =>
-  answer.paths
+const impactMarksOf = (answer: Impact): Marked[] =>
+  answer.reached.map((e) => ({
+    name: e.name,
+    distance: e.distance,
+    look: e.certainty,
+    target: false,
+  }));
+/**
+ * The paths' processes after the start (§9 S5 D2): „gilt“ where a path through it needs no open
+ * relation, else open; the target „Ziel“, also where no path reaches it (then without a look).
+ */
+const pathMarksOf = (answer: Paths): Marked[] => {
+  const refs = answer.paths
     .flatMap((p) => p.hops.map((h) => h.to))
-    .filter((ref, i, all) => ref !== answer.from.ref && all.indexOf(ref) === i)
-    .map((ref) => ({
+    .filter((ref, i, all) => ref !== answer.from.ref && all.indexOf(ref) === i);
+  if (!refs.includes(answer.to.ref)) refs.push(answer.to.ref);
+  return refs.map((ref) => {
+    const through = answer.paths.filter((p) => p.hops.some((h) => h.to === ref));
+    return {
       name: net.nodes.find((n) => n.ref === ref)!.name,
       distance: null,
-      look: 'path' as const,
-    }));
+      look: through.length === 0 ? null : through.some((p) => !p.needsOpen) ? 'holds' : 'open',
+      target: ref === answer.to.ref,
+    };
+  });
+};
 
 /** The lines an analysis goes over: their count, and their stroke as drawn. */
 const seeWays = (page: Page) =>
@@ -1483,28 +1543,35 @@ const seeWays = (page: Page) =>
 
 /**
  * Where marks meet (§9 S5 D2): each box's look as painted, from its computed style: its border's
- * width and dashes, its fill, and the search hit's ring outside it.
+ * width and dashes, its fill, the border's width on screen (times the box's screen matrix), and
+ * the search hit's ring outside it with the room on screen between the ring's stroke and the
+ * border's.
  */
 const seeLooks = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('.analyzr-net .djs-element[data-element-id^="node-"]')].map(
       (g) => {
-        const box = g.querySelector('.analyzr-net-box')!;
-        const ring = g.querySelector('.analyzr-net-ring')!;
+        const box = g.querySelector<SVGGraphicsElement>('.analyzr-net-box')!;
+        const ring = g.querySelector<SVGGraphicsElement>('.analyzr-net-ring')!;
         const b = getComputedStyle(box);
         const r = getComputedStyle(ring);
         const br = box.getBoundingClientRect();
         const rr = ring.getBoundingClientRect();
+        const scale = box.getScreenCTM()!.a;
+        const screen = parseFloat(b.strokeWidth) * scale;
+        const ringScreen = parseFloat(r.strokeWidth) * ring.getScreenCTM()!.a;
         return {
           classes: ['selected', 'analyzr-net-hit', 'analyzr-net-holds', 'analyzr-net-open']
             .filter((c) => g.classList.contains(c))
             .join(' '),
           box: { width: b.strokeWidth, dashes: b.strokeDasharray, fill: b.fill, stroke: b.stroke },
+          screen,
           ring: {
             visible: r.visibility === 'visible',
             dashes: r.strokeDasharray,
             outside: rr.left < br.left && rr.right > br.right && rr.top < br.top,
           },
+          gap: br.left - screen / 2 - (rr.left + ringScreen / 2),
         };
       },
     ),
@@ -1595,8 +1662,11 @@ test('„Was betrifft eine Änderung?“ on „Kreditprüfung“ at 1440 × 900:
   await expect(page.getByTestId('network-process')).toBeVisible();
   await expect(page).not.toHaveURL(/[?&]impact=/);
   await expect(question).toBeFocused();
-  // nothing marked any more: the selection and its neighbours as before
-  expect((await seeDrawing(page)).overlays.filter((o) => o.kind === 'mark')).toEqual([]);
+  // nothing marked any more: the selection and its neighbours as before, the count tags back
+  const after = await seeDrawing(page);
+  expect(after.overlays.filter((o) => o.kind === 'mark')).toEqual([]);
+  if (after.names === 'line')
+    expect(after.overlays.filter((o) => o.kind === 'tag').length).toBeGreaterThan(0);
 });
 
 test('„Was betrifft eine Änderung?“ and „Wovon hängt der Prozess ab?“ on „Order handling“: §3.2’s pins, „gilt“ only, a row', async ({
@@ -1672,39 +1742,162 @@ test('the hit’s ring, the selection and the marks told apart where they meet (
 }) => {
   const credit = byName('Kreditprüfung');
   const answer = await restImpact(credit.ref, 'dependents');
-  // „kredit“ finds the start; „order“ one reached open; „auskunft“ the one reached over „gilt“
-  for (const q of ['kredit', 'order', 'auskunft']) {
-    await openMap(page, `?process=${encodeURIComponent(credit.ref)}&impact=dependents&q=${q}`);
-    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
-    const looks = await seeLooks(page);
-    const selected = looks.find((l) => l.classes.includes('selected'))!;
-    expect(selected.box.width).toBe('3px');
-    for (const l of looks.filter((x) => x.classes.includes('analyzr-net-hit'))) {
-      // the hit's ring: dashed, outside the box, whatever the box shows
-      expect(l.ring).toEqual({ visible: true, dashes: '5px, 3px', outside: true });
-      expect(l.box.dashes, `the box of a hit (${l.classes}) is never dashed`).toBe('none');
+  const px = (width: string) => parseFloat(width);
+  // at 1440 × 900's fit and at 1280 × 800's (0.323), where the borders are thinnest on screen
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(size);
+    // „kredit“ finds the start; „order“ one reached open; „auskunft“ the one reached over „gilt“
+    for (const q of ['kredit', 'order', 'auskunft']) {
+      await openMap(page, `?process=${encodeURIComponent(credit.ref)}&impact=dependents&q=${q}`);
+      await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+      const z = await zoom(page);
+      const looks = await seeLooks(page);
+      const selected = looks.find((l) => l.classes.includes('selected'))!;
+      // the selection: 3 px of the drawing or 2 px on screen, whichever is more
+      expect(px(selected.box.width)).toBeGreaterThanOrEqual(3);
+      expect(selected.screen).toBeCloseTo(Math.max(3 * z, 2), 2);
+      for (const l of looks.filter((x) => x.classes.includes('analyzr-net-hit'))) {
+        // the hit's ring: dashed, outside the box and clear of its border, whatever the box shows
+        expect(l.ring).toEqual({ visible: true, dashes: '5px, 3px', outside: true });
+        expect(l.gap, `the ring clear of the border (${l.classes})`).toBeGreaterThan(0);
+        expect(l.box.dashes, `the box of a hit (${l.classes}) is never dashed`).toBe('none');
+      }
+      const holds = looks.filter((x) => x.classes.includes('analyzr-net-holds'));
+      const open = looks.filter((x) => x.classes.includes('analyzr-net-open'));
+      expect(holds.length + open.length).toBeGreaterThan(0);
+      // „gilt“: a solid outline on a white box, 2 px or 1 px on screen; open: a tinted box with a
+      // 1 px border
+      for (const l of holds) {
+        expect(l.box.dashes).toBe('none');
+        expect(l.screen).toBeCloseTo(Math.max(2 * z, 1), 2);
+      }
+      for (const l of open) expect(l.box).toMatchObject({ width: '1px', dashes: 'none' });
+      for (const h of holds) for (const o of open) expect(h.box.fill).not.toBe(o.box.fill);
+      // on screen the selection's border at least 1.5 times any mark's
+      for (const l of [...holds, ...open])
+        expect(selected.screen / l.screen).toBeGreaterThanOrEqual(1.5);
+      const both = looks.filter(
+        (x) =>
+          x.classes.includes('analyzr-net-hit') &&
+          (x.classes.includes('analyzr-net-holds') ||
+            x.classes.includes('analyzr-net-open') ||
+            x.classes.includes('selected')),
+      );
+      expect(both.length, `„${q}“ finds a marked or selected process`).toBeGreaterThan(0);
+      console.log(
+        `„${q}“ with the impact at ${size.width} × ${size.height} (zoom ${z.toFixed(3)}): ` +
+          `selection ${selected.screen.toFixed(2)} px on screen, „gilt“ ` +
+          `${holds.map((l) => l.screen.toFixed(2)).join('/')} px, the ring's room ` +
+          `${looks
+            .filter((l) => l.classes.includes('analyzr-net-hit'))
+            .map((l) => l.gap.toFixed(2))
+            .join('/')} px; ${both.map((b) => b.classes).join('; ')}`,
+      );
+      if (size.width === 1280 && q === 'kredit') await shot(page, 's5-07-told-apart-1280');
     }
-    const holds = looks.filter((x) => x.classes.includes('analyzr-net-holds'));
-    const open = looks.filter((x) => x.classes.includes('analyzr-net-open'));
-    expect(holds.length + open.length).toBeGreaterThan(0);
-    // „gilt“: a solid 2 px outline on a white box; open: a tinted box with a 1 px border
-    for (const l of holds) expect(l.box).toMatchObject({ width: '2px', dashes: 'none' });
-    for (const l of open) expect(l.box).toMatchObject({ width: '1px', dashes: 'none' });
-    for (const h of holds) for (const o of open) expect(h.box.fill).not.toBe(o.box.fill);
-    // the selection's 3 px, „gilt“'s 2 px: never the same border
-    for (const l of [...holds, ...open]) expect(l.box.width).not.toBe(selected.box.width);
-    const both = looks.filter(
-      (x) =>
-        x.classes.includes('analyzr-net-hit') &&
-        (x.classes.includes('analyzr-net-holds') ||
-          x.classes.includes('analyzr-net-open') ||
-          x.classes.includes('selected')),
-    );
-    expect(both.length, `„${q}“ finds a marked or selected process`).toBeGreaterThan(0);
-    console.log(`„${q}“ with the impact: ${both.map((b) => b.classes).join('; ')}`);
   }
   expect(answer.reached.length).toBeGreaterThan(0);
+});
+
+test('long names without a break stay within the panel: rows, reasons and paths (adversarial review)', async ({
+  page,
+}) => {
+  const credit = byName('Kreditprüfung');
+  const order = byName('Order handling');
+  const billing = byName('Rechnungsstellung');
+  const long = (name: string) => `${name.replace(/\s+/g, '')}${'Prozessschritt'.repeat(6)}`;
+  // the answers' names and the network's message labels and keys, each one word of 90 letters
+  await page.route(/\/api\/v1\/projects\/[^/]+\/network\/impact\?/, async (route) => {
+    const response = await route.fetch();
+    if (response.status() !== 200) return route.fulfill({ response });
+    const answer = (await response.json()) as Impact;
+    await route.fulfill({
+      json: { ...answer, reached: answer.reached.map((e) => ({ ...e, name: long(e.name) })) },
+    });
+  });
+  await page.route(/\/api\/v1\/projects\/[^/]+\/network\/paths\?/, async (route) => {
+    const response = await route.fetch();
+    if (response.status() !== 200) return route.fulfill({ response });
+    const answer = (await response.json()) as Paths;
+    await route.fulfill({
+      json: {
+        ...answer,
+        from: { ...answer.from, name: long(answer.from.name) },
+        to: { ...answer.to, name: long(answer.to.name) },
+      },
+    });
+  });
+  await page.route(/\/api\/v1\/projects\/[^/]+\/network(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    if (response.status() !== 200) return route.fulfill({ response });
+    const answer = (await response.json()) as Network;
+    await route.fulfill({
+      json: {
+        ...answer,
+        edges: answer.edges.map((e) => ({
+          ...e,
+          keys: e.keys.map(long),
+          relations: e.relations.map((r) => ({
+            ...r,
+            fromLabel: long(r.fromLabel ?? 'Nachricht'),
+          })),
+        })),
+      },
+    });
+  });
+  const overflow = (view: string) =>
+    page.getByTestId('network-panel').evaluate((root, testid) => {
+      const panel = root.getBoundingClientRect();
+      const wide = [...root.querySelectorAll(`[data-testid=${testid}] *`)].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && (r.right > panel.right + 0.5 || r.left < panel.left - 0.5);
+      });
+      // what scrolls sideways (the panel's body did); a row's name cut with „…“ is meant
+      const scrollers = [root, ...root.querySelectorAll('*')].filter(
+        (el) =>
+          el.scrollWidth > el.clientWidth + 1 &&
+          ['auto', 'scroll'].includes(getComputedStyle(el).overflowX),
+      );
+      // the reasons and the chains' names wrap: none is cut
+      const cut = [
+        ...root.querySelectorAll(
+          `[data-testid=${testid}] [data-testid=network-impact-reason], [data-testid=${testid}] [data-testid=network-path] span`,
+        ),
+      ].filter((el) => el.scrollWidth > el.clientWidth + 1);
+      return {
+        outside: wide.map((el) => (el.textContent ?? '').slice(0, 40)),
+        scrolling: scrollers.map((el) => el.getAttribute('data-testid') ?? el.tagName),
+        cut: cut.map((el) => (el.textContent ?? '').slice(0, 40)),
+      };
+    }, view);
+  for (const [search, view, row] of [
+    [
+      `?process=${encodeURIComponent(credit.ref)}&impact=dependents`,
+      'network-impact',
+      'network-impact-row',
+    ],
+    [
+      `?process=${encodeURIComponent(credit.ref)}&impact=dependencies`,
+      'network-impact',
+      'network-impact-row',
+    ],
+    [
+      `?process=${encodeURIComponent(order.ref)}&to=${encodeURIComponent(billing.ref)}`,
+      'network-paths-view',
+      'network-path',
+    ],
+  ] as const) {
+    await openMap(page, search);
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId(row).first()).toBeVisible();
+    await expect(page.getByTestId(view)).toContainText('Prozessschritt'.repeat(6));
+    expect(await overflow(view), search).toEqual({ outside: [], scrolling: [], cut: [] });
+  }
+  await shot(page, 's5-08-long-names-1440');
 });
 
 test('„Weg suchen“ from „Order handling“ to „Rechnungsstellung“: the paths as answered, „gilt“ only, a reload', async ({
@@ -1726,11 +1919,19 @@ test('„Weg suchen“ from „Order handling“ to „Rechnungsstellung“: the
     `[data-testid=network-path-target][data-value="${billing.ref.replace(/"/g, '\\"')}"]`,
   );
   await expect(page.getByTestId('network-path-target')).toHaveCount(1);
+  // a choice asks nothing yet; „Wege zeigen“ does (adversarial review)
+  const go = page.getByTestId('network-paths-go');
+  await expect(go).toHaveText(ANALYSIS.go);
+  await expect(go).toBeDisabled();
   await target.click();
+  await expect(target).toHaveAttribute('aria-checked', 'true');
+  await expect(page).not.toHaveURL(/[?&]to=/);
+  await go.click();
   await expect(page).toHaveURL(new RegExp(`[?&]to=${escape(encodeURIComponent(billing.ref))}`));
   await expect(page.getByTestId('network-path').first()).toBeVisible();
   expect(await readPaths(page)).toEqual(pathsPanelOf(answer));
-  // the drawing: the processes on the paths outlined, the hops' lines darker, the rest dimmed
+  // the drawing: the processes on the paths marked by their look, „Ziel“ in the target's box, the
+  // hops' lines darker, the rest dimmed
   const seen = await seeDrawing(page);
   const marks = expectMarks(seen, order.name, pathMarksOf(answer));
   expect(marks.marked + marks.ambiguous).toBe(pathMarksOf(answer).length);
@@ -1738,7 +1939,7 @@ test('„Weg suchen“ from „Order handling“ to „Rechnungsstellung“: the
     seen,
     net.nodes.map((n) => n.name),
   );
-  expect(s.marks).toBe(0);
+  expect(s.marks).toBe(seen.names === 'far' ? 0 : 1);
   console.log(report('paths „Order handling“ → „Rechnungsstellung“ at the fit', s));
   const hops = new Set(answer.paths.flatMap((p) => p.hops.map((h) => h.edgeKey)));
   expect(await seeWays(page)).toHaveLength(hops.size);
@@ -1757,6 +1958,8 @@ test('„Weg suchen“ from „Order handling“ to „Rechnungsstellung“: the
   await expect(page.getByTestId('network-path-hint')).toBeVisible();
   expect(await readPaths(page)).toEqual(pathsPanelOf(accepted));
   await expect(page.getByTestId('network-path-hint')).toHaveText(HINTS['exists-with-open']);
+  // no path: the target keeps „Ziel“ (UX review)
+  expectMarks(await seeDrawing(page), order.name, pathMarksOf(accepted));
   await shot(page, 's5-04-no-path-1440');
 });
 
@@ -1833,6 +2036,7 @@ test('390 × 844: the focus view with „Wovon hängt der Prozess ab?“, the ma
     await expect(canvas(page)).toHaveAttribute('data-rule', 'stacked-capped');
     await page.getByTestId('panel-handle').click();
     await expect(panel(page)).toHaveAttribute('data-sheet', 'expanded');
+    await still(panel(page));
     await page.getByTestId('network-dependencies').click();
     await expect(page).toHaveURL(/[?&]impact=dependencies(&|$)/);
     await expect(page).toHaveURL(/[?&]focus=1/);
@@ -1841,10 +2045,12 @@ test('390 × 844: the focus view with „Wovon hängt der Prozess ab?“, the ma
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
+    await still(panel(page));
     await shot(page, 's5-05b-focus-panel-390');
     // the drawing beside the collapsed sheet: the drawn neighbours it reaches marked
     await page.getByTestId('panel-handle').click();
     await expect(panel(page)).toHaveAttribute('data-sheet', 'collapsed');
+    await still(panel(page));
     const fit = await zoom(page);
     const names = net.nodes.map((n) => n.name);
     const seen = await seeDrawing(page);
@@ -2062,6 +2268,7 @@ test('from the impact and paths requests to the panel (printed)', async ({ page 
         await page.getByTestId('network-paths-open').click();
         await page.getByLabel('Nach …').fill('rechnungsst');
         await page.getByTestId('network-path-target').click();
+        await page.getByTestId('network-paths-go').click();
       },
     },
   ];

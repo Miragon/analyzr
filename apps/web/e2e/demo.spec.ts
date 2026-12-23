@@ -430,6 +430,7 @@ test('nordwind-handel: the process network map reads, its impact and paths too, 
   await page.getByTestId('network-paths-open').click();
   await page.getByLabel('Nach …').fill('Order handling');
   await page.getByTestId('network-path-target').first().click();
+  await page.getByTestId('network-paths-go').click();
   await expect(page.getByTestId('network-paths-view')).toBeVisible();
   await expect(
     page.getByTestId('network-path').or(page.getByTestId('network-no-path')).first(),
