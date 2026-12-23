@@ -140,11 +140,13 @@ const zoom = (page: Page) =>
 /**
  * What the drawing shows (decisions 47 and 48), on screen: each box with the name it shows (its
  * two lines or its one line, and that text's rectangle); every overlay („2 offen“, „2×“, the
- * count tag, the labels kept below 0.3) with its visible text and the box it belongs to; the text
- * rows; and every text shown with its size on screen: an SVG text's font size times its screen
- * matrix, an overlay's times the scales diagram-js sets on it and on the overlays' root (to the
- * browser's own precision, a few 1e-7 px at 11 px; its rectangles are coarser). The tag's
- * „ offen“ for screen readers is no text shown.
+ * count tag, the labels kept below 0.3) with its visible text and the box it belongs to, a „2×“
+ * with how far it stands from its own line; the text rows with their row's rectangle and their
+ * letters' ink (Chromium's `measureText` in the row's font, from its baseline); points along
+ * every shown line; and every text shown with its size on screen: an SVG text's font size times
+ * its screen matrix, an overlay's times the scales diagram-js sets on it and on the overlays'
+ * root (to the browser's own precision, a few 1e-7 px at 11 px; its rectangles are coarser). The
+ * tag's „ offen“ for screen readers is no text shown.
  */
 const seeDrawing = (page: Page) =>
   page.evaluate(() => {
@@ -197,17 +199,70 @@ const seeDrawing = (page: Page) =>
       'analyzr-net-tag': 'tag',
       'analyzr-net-far-label': 'label',
     } as const;
+    // each shown line as points on screen, about one px of the drawing apart
+    const lines = new Map(
+      [...document.querySelectorAll('.analyzr-net .djs-element[data-element-id^="edge-"]')]
+        .filter((g) => getComputedStyle(g).display !== 'none')
+        .map((g) => {
+          const path = g.querySelector<SVGGeometryElement>('.analyzr-net-line')!;
+          const ctm = path.getScreenCTM()!;
+          const length = path.getTotalLength();
+          const points = Array.from({ length: Math.ceil(length) + 1 }, (_, i) => {
+            const p = path.getPointAtLength(Math.min(i, length));
+            return new DOMPoint(p.x, p.y).matrixTransform(ctm);
+          }).map((p) => ({ x: p.x, y: p.y }));
+          return [g.getAttribute('data-element-id')!, points] as const;
+        }),
+    );
+    const fromLine = (r: ReturnType<typeof rect>, points: readonly { x: number; y: number }[]) =>
+      Math.min(
+        ...points.map((p) =>
+          Math.hypot(
+            Math.max(0, r.left - p.x, p.x - r.right),
+            Math.max(0, r.top - p.y, p.y - r.bottom),
+          ),
+        ),
+      );
     const overlays = [...document.querySelectorAll<HTMLElement>('.analyzr-net .djs-overlay > span')]
       .filter(shows)
-      .map((el) => ({
-        kind: KINDS[el.className as keyof typeof KINDS] ?? el.className,
-        text: el.firstChild?.textContent ?? '',
-        owner: el.closest('.djs-overlays')?.getAttribute('data-container-id') ?? '',
-        rect: rect(el.getBoundingClientRect()),
-      }));
-    const captions = [...document.querySelectorAll('.analyzr-net .analyzr-net-caption')]
+      .map((el) => {
+        const owner = el.closest('.djs-overlays')?.getAttribute('data-container-id') ?? '';
+        const r = rect(el.getBoundingClientRect());
+        const line = lines.get(owner);
+        return {
+          kind: KINDS[el.className as keyof typeof KINDS] ?? el.className,
+          text: el.firstChild?.textContent ?? '',
+          owner,
+          rect: r,
+          fromLine: el.className === 'analyzr-net-count' && line ? fromLine(r, line) : null,
+        };
+      });
+    const context = document.createElement('canvas').getContext('2d')!;
+    const captions = [
+      ...document.querySelectorAll<SVGTextElement>('.analyzr-net .analyzr-net-caption'),
+    ]
       .filter(shows)
-      .map((el) => ({ text: el.textContent, rect: rect(el.getBoundingClientRect()) }));
+      .map((el) => {
+        const style = getComputedStyle(el);
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const m = context.measureText(el.textContent ?? '');
+        const ctm = el.getScreenCTM()!;
+        const at = new DOMPoint(el.x.baseVal[0]!.value, el.y.baseVal[0]!.value).matrixTransform(
+          ctm,
+        );
+        const row = el.closest('.djs-element')!.querySelector('.djs-hit-all')!;
+        return {
+          text: el.textContent,
+          rect: rect(el.getBoundingClientRect()),
+          row: rect(row.getBoundingClientRect()),
+          ink: {
+            left: at.x - m.actualBoundingBoxLeft * ctm.a,
+            right: at.x + m.actualBoundingBoxRight * ctm.a,
+            top: at.y - m.actualBoundingBoxAscent * ctm.a,
+            bottom: at.y + m.actualBoundingBoxDescent * ctm.a,
+          },
+        };
+      });
     const texts = [
       ...document.querySelectorAll('.analyzr-net text, .analyzr-net .djs-overlay span'),
     ]
@@ -219,7 +274,7 @@ const seeDrawing = (page: Page) =>
         return { text: el.textContent, px: px * htmlScale(el as HTMLElement) };
       });
     const names = document.querySelector('.analyzr-net')?.getAttribute('data-names') ?? '';
-    return { names, boxes, overlays, captions, texts };
+    return { names, boxes, overlays, captions, texts, lines: [...lines] };
   });
 type Seen = Awaited<ReturnType<typeof seeDrawing>>;
 
@@ -324,14 +379,43 @@ function expectDrawing(seen: Seen, names: readonly string[], open?: readonly num
       .map((b) => `„${c.text}“ on „${b.line ?? b.lines?.join(' ')}“`),
   );
   expect(onBox, 'no text row on a box').toEqual([]);
+  // a text row's letters inside its row (half a pixel for the rounding), on no line; shown at
+  // 12 px of the drawing only where they would not fit at 11 px on screen (from 0.45, as before)
+  for (const c of captions) {
+    const { ink, row } = c;
+    expect(
+      ink.left >= row.left - 0.5 &&
+        ink.right <= row.right + 0.5 &&
+        ink.top >= row.top - 0.5 &&
+        ink.bottom <= row.bottom + 0.5,
+      `„${c.text}“ inside its row`,
+    ).toBe(true);
+    const crossing = seen.lines
+      .filter(([, points]) =>
+        points.some(
+          (p) =>
+            p.x > ink.left + 0.5 &&
+            p.x < ink.right - 0.5 &&
+            p.y > ink.top + 0.5 &&
+            p.y < ink.bottom - 0.5,
+        ),
+      )
+      .map(([id]) => id);
+    expect(crossing, `„${c.text}“ on no line`).toEqual([]);
+  }
+  // „2×“ on its own line or 2 px beside it on screen, at every zoom (OVERLAY_GAP)
+  for (const o of overlays.filter((x) => x.kind === 'count'))
+    expect(o.fromLine, `„${o.text}“ of ${o.owner} beside its line`).toBeLessThanOrEqual(2.5);
   const touching = overlays.flatMap((a, i) =>
     overlays.slice(i + 1).flatMap((b) => {
       const o2 = overlap(a.rect, b.rect);
       return o2.x > 0 && o2.y > 0 ? [`„${a.text}“ and „${b.text}“ by ${o2.x.toFixed(1)} px`] : [];
     }),
   );
+  const counts = overlays.filter((x) => x.kind === 'count');
   return {
     cut: boxes.filter((b) => b.line?.endsWith('…')).length,
+    fromLine: counts.length > 0 ? Math.max(...counts.map((c) => c.fromLine ?? 0)) : null,
     smallest,
     texts: seen.texts.length,
     overlays: overlays.length,
@@ -347,7 +431,26 @@ const report = (at: string, s: ReturnType<typeof expectDrawing>) =>
   `${at}: ${s.cut} names cut with „…“, ${s.tags} tags, ${s.badges} „n offen“, ${s.overlays} ` +
   `overlays over no name, the smallest text „${s.smallest.text}“ ${s.smallest.px.toFixed(7)} px` +
   (s.tags > 0 ? `, the least room before a tag ${s.room.toFixed(1)} px` : '') +
+  (s.fromLine === null ? '' : `, „2×“ at most ${s.fromLine.toFixed(2)} px from its line`) +
   `, touching: ${s.touching.join(', ') || 'none'}`;
+
+/**
+ * The texts of the overlays whose box (diagram-js' `.djs-overlay`, untransformed at its anchor,
+ * beside a tag or a badge where the lines leave a box) would catch a pointer at its centre: none
+ * may, so a click or a hover there reaches the line or the box below.
+ */
+const pointerCatchers = (page: Page) =>
+  page.evaluate(() => {
+    const area = document.querySelector('.analyzr-net')!.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>('.analyzr-net .djs-overlay')]
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { el, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+      })
+      .filter(({ x, y }) => x > area.left && x < area.right && y > area.top && y < area.bottom)
+      .filter(({ x, y }) => document.elementFromPoint(x, y)?.closest('.djs-overlays') != null)
+      .map(({ el }) => el.textContent ?? '');
+  });
 
 /** In-app navigation (no reload, so the session's stylesheets stay). */
 async function spaNavigate(page: Page, path: string): Promise<void> {
@@ -510,11 +613,10 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   await expect(canvas(page)).toHaveAttribute('data-names', 'far');
   const far = await seeDrawing(page);
   expect(far.boxes.every((b) => b.lines === null && b.line === null)).toBe(true);
-  // below 0.3 „n offen“ above its box, as before decision 48
+  // below 0.3 no box shows its open ends, as none its name: „n offen“ fully above its box lay
+  // over the box above (S1)
   expect(far.overlays.filter((o) => o.kind === 'tag')).toEqual([]);
-  expect(far.overlays.filter((o) => o.kind === 'badge')).toHaveLength(
-    open.filter((n) => n > 0).length,
-  );
+  expect(far.overlays.filter((o) => o.kind === 'badge')).toEqual([]);
   await page.getByTestId('network-search').fill('zahl');
   const hits = await page.getByTestId('network-hits').getByRole('button').count();
   await expect(page.locator('.analyzr-net-far-label:visible')).toHaveCount(hits);
@@ -544,6 +646,28 @@ test('the overview at 1280 × 800: names on one line beside their count tags (de
   expect(atFit.touching).toEqual([]);
   console.log(report(`at the fit ${fit.toFixed(3)} (1280 × 800)`, atFit));
   await shot(page, '07-overview-1280');
+  // a click beside a count tag reaches the line leaving its box there: diagram-js' box around
+  // the tag lets it through, as every overlay's does
+  expect(await pointerCatchers(page), 'no overlay catches a pointer').toEqual([]);
+  const beside = await page.evaluate(() => {
+    for (const wrapper of document.querySelectorAll('.analyzr-net .djs-overlay')) {
+      if (!wrapper.querySelector('.analyzr-net-tag')) continue;
+      const r = wrapper.getBoundingClientRect();
+      for (let x = Math.ceil(r.left); x < r.right; x++)
+        for (let y = Math.ceil(r.top); y < r.bottom; y++) {
+          const below = document.elementsFromPoint(x, y).find((e) => !e.closest('.djs-overlays'));
+          const id = below?.classList.contains('djs-hit-stroke')
+            ? below.closest('.djs-element')?.getAttribute('data-element-id')
+            : null;
+          if (id?.startsWith('edge-')) return { x, y, id };
+        }
+    }
+    return null;
+  });
+  expect(beside, 'a line leaving a box beside its tag').not.toBeNull();
+  console.log(`a click beside a tag at (${beside!.x}, ${beside!.y}) on ${beside!.id}`);
+  await page.mouse.click(beside!.x, beside!.y);
+  await expect(page).toHaveURL(/[?&]edge=/);
 });
 
 test('search „zahl“: the counter, the outlines and Enter on the first hit', async ({ page }) => {
@@ -808,7 +932,9 @@ test('the focus view at 1440 × 900: three columns, then „Ganzes Netz“', asy
     ),
   );
   await shot(page, '04-focus-1440');
-  // zoomed out: the rows stay at 11 px on screen down to 0.3, on no box; below 0.3 they hide
+  expect(await pointerCatchers(page), 'no overlay catches a pointer').toEqual([]);
+  // zoomed out: the rows at 11 px on screen where their letters fit their row, so from 0.45 at
+  // least (where they showed before), inside it and on no box or line; below 0.3 they hide
   const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
   for (let i = 0; i < 12 && (await zoom(page)) >= 0.3; i++) {
     await zoomOut.click();
@@ -818,8 +944,13 @@ test('the focus view at 1440 × 900: three columns, then „Ganzes Netz“', asy
       expect(seen.captions).toEqual([]);
       break;
     }
-    expect(seen.captions, `the text rows at ${z.toFixed(3)}`).toHaveLength(rows);
-    console.log(report(`the focus view at ${z.toFixed(3)}`, expectDrawing(seen, names)));
+    if (z >= 0.45) expect(seen.captions, `the text rows at ${z.toFixed(3)}`).toHaveLength(rows);
+    console.log(
+      report(
+        `the focus view at ${z.toFixed(3)}, ${seen.captions.length} of ${rows} text rows`,
+        expectDrawing(seen, names),
+      ),
+    );
   }
   await page.getByTestId('network-whole').click();
   await expect(page).not.toHaveURL(/[?&]focus=1/);
@@ -894,6 +1025,30 @@ test('390 × 844: „Liste“ first, a process’s focus view without ELK, „Ga
     // no ELK for a focus view (M5 §4.7)
     expect(phoneWorkers).toEqual([]);
     await shot(page, '05-focus-390');
+    // zoomed out, the stacked column: „und n weitere“ beside the lanes on its right, inside its
+    // row and on no line wherever it shows, from 0.45 at least; below 0.3 the rows hide
+    const rows = seen.captions.length;
+    const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
+    for (let i = 0; i < 12 && (await zoom(page)) >= 0.3; i++) {
+      await zoomOut.click();
+      const z = await zoom(page);
+      const out = await seeDrawing(page);
+      if (z < 0.3) {
+        expect(out.captions).toEqual([]);
+        break;
+      }
+      if (z >= 0.45) expect(out.captions, `the text rows at ${z.toFixed(3)}`).toHaveLength(rows);
+      console.log(
+        report(
+          `the phone's focus view at ${z.toFixed(3)}, ${out.captions.length} of ${rows} rows`,
+          expectDrawing(
+            out,
+            net.nodes.map((n) => n.name),
+          ),
+        ),
+      );
+    }
+    await page.getByRole('button', { name: 'Einpassen', exact: true }).click();
 
     // „Ganzes Netz“: ELK lays the overview out, which fits a phone only below 0.3
     await page.getByTestId('network-whole-floating').click();
