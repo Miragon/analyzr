@@ -681,12 +681,13 @@ selection.
   ends shows their number as a tag inside the box at its right end, and its name is cut that much
   earlier (about two characters at 0.394). The tag takes the badge's font (600, 11 px), border,
   radius and colours, 13 px tall and at least as wide (19.8 px for „12“), 3 px inside the box's
-  right border and centred on its middle; the name ends 4 px before it, and a screen reader
-  reads „n offen“. From 0.85 „n offen“ stands above the box's right end, on its top border (§9
-  D29). Below 0.3, where no box shows a name, none shows its open ends either: „n offen“ fully
-  above a box covered the box above it there (§9 D45); the panel and „Liste“ keep them. No
-  overlay, the tag included, shows on a dimmed box. The legend names both, „2 offen“ and the
-  number at the right end of the box.
+  right border and centred on its middle; the name's room ends 4 px before it (the final check
+  measured 3.6 px at the least, at the floor fit 0.3004), and a screen reader reads „n offen“.
+  From 0.85 „n offen“ stands above the box's right end, on its top border (§9 D29). Below 0.3,
+  where no box shows a name, none shows its open ends either: „n offen“ fully above a box covered
+  the box above it there (§9 D45); the panel and „Liste“ keep them. No overlay, the tag included,
+  shows on a dimmed box. The legend names both, „2 offen“ and the number at the right end of the
+  box.
 - The text rows (a focus group's header, „und n weitere“, the strip's header) follow the names,
   11 px on screen (12 px of the drawing from about 0.917), where their letters fit their 24 ×
   220 px row at that size: Geist's ink of 0.9 em fits the row's height from 0.414 and the text
