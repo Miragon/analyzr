@@ -523,6 +523,28 @@ export function listRows(
 
 // ---------------------------------------------------------------- impact and paths (§4.8)
 
+/**
+ * Neighbours the process view lists beside „Liste“, both ways together, before „und n weitere“:
+ * with the shell, a full page of 40 rows, „Weitere anzeigen“, „Prozesse ohne Verbindung“, the way
+ * back, „Im Modell öffnen“ and the three questions of §4.8 it stays within UX9's 60 controls
+ * (M5 §4.6, §9 "S5 as delivered" D10). Beside the drawing the lists are whole.
+ */
+export const NEIGHBOURS_SHOWN_LIST = 5;
+
+/**
+ * How many of `outgoing` and `incoming` neighbours the lists show within `cap`: each way keeps
+ * its share while the other has rows (incoming half of `cap`, rounded down; outgoing the rest)
+ * and leaves what it does not need to the other way.
+ */
+export function neighboursShown(
+  outgoing: number,
+  incoming: number,
+  cap: number,
+): { outgoing: number; incoming: number } {
+  const out = Math.min(outgoing, cap - Math.min(incoming, Math.floor(cap / 2)));
+  return { outgoing: out, incoming: Math.min(incoming, cap - out) };
+}
+
 /** The panel's key of an analysis of `ref`: its button in the process view takes the focus back. */
 export const analysisKey = (kind: ImpactDirection | 'paths', ref: string) => `${kind}@${ref}`;
 

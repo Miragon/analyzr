@@ -40,8 +40,12 @@ import { Section } from './network-panel';
  * row's message or signal, „über einen allgemeinen Namen“) and the names of the paths' processes.
  */
 
-/** Rows the impact view lists before „und n weitere“: within UX9's 60 controls (M5 §4.6). */
-const IMPACT_ROWS_SHOWN = 20;
+/**
+ * Rows the impact view lists before „und n weitere“, within UX9's 60 controls (M5 §4.6): beside
+ * the drawing 20; beside „Liste“ eight, as a full page of 40 rows is there too (§9 "S5 as
+ * delivered" D10).
+ */
+const IMPACT_ROWS_SHOWN = { net: 20, list: 8 } as const;
 /** Open ends of the impact listed under „Hier endet das Wissen …“ before „und n weitere“. */
 const OPEN_ENDS_SHOWN = 3;
 
@@ -132,10 +136,13 @@ export function ImpactAnswer({
   result,
   edges,
   nameOf,
+  list,
   onSelect,
 }: {
   result: Exclude<AnalysisResult<NetworkImpact>, { status: 'pending' }>;
   edges: readonly NetworkEdge[];
+  /** Beside „Liste“: fewer rows before „und n weitere“. */
+  list: boolean;
   nameOf: (ref: string) => string;
   onSelect: (ref: string) => void;
 }) {
@@ -149,7 +156,10 @@ export function ImpactAnswer({
             ...answer.reached.map((e) => [e.ref, e.name] as const),
           ]);
           const nameIn = (ref: string) => names.get(ref) ?? nameOf(ref);
-          const { groups, rest } = impactGroups(answer, IMPACT_ROWS_SHOWN);
+          const { groups, rest } = impactGroups(
+            answer,
+            list ? IMPACT_ROWS_SHOWN.list : IMPACT_ROWS_SHOWN.net,
+          );
           return (
             <>
               <p className="text-sm" data-testid="network-impact-depth">

@@ -1,7 +1,15 @@
 import type { ImpactEntry, NetworkEdgeType } from '@analyzr/client';
 import { describe, expect, it } from 'vitest';
 
-import { CERTAINTY_LABEL, answers, impactTitle, pathsTitle, viaEdgeKey } from '../src/lib/network';
+import {
+  CERTAINTY_LABEL,
+  NEIGHBOURS_SHOWN_LIST,
+  answers,
+  impactTitle,
+  neighboursShown,
+  pathsTitle,
+  viaEdgeKey,
+} from '../src/lib/network';
 import {
   PATH_HINTS,
   distanceTitle,
@@ -205,5 +213,24 @@ describe('a stale answer (§4.8, S5)', () => {
     expect(answers(paths, { ...askedPath, maxHops: 5 })).toBe(false);
     expect(answers(paths, { ...askedPath, include: 'accepted' })).toBe(false);
     expect(answers(impact, askedPath)).toBe(false);
+  });
+});
+
+describe('neighbours beside „Liste“ (M5 §9 S5 D10)', () => {
+  it('shows five in all, each way its share while the other has rows', () => {
+    expect(NEIGHBOURS_SHOWN_LIST).toBe(5);
+    const shown = (out: number, into: number) => neighboursShown(out, into, NEIGHBOURS_SHOWN_LIST);
+    expect(shown(10, 3)).toEqual({ outgoing: 3, incoming: 2 });
+    expect(shown(10, 1)).toEqual({ outgoing: 4, incoming: 1 });
+    expect(shown(1, 9)).toEqual({ outgoing: 1, incoming: 4 });
+    expect(shown(7, 0)).toEqual({ outgoing: 5, incoming: 0 });
+    expect(shown(0, 9)).toEqual({ outgoing: 0, incoming: 5 });
+    expect(shown(2, 2)).toEqual({ outgoing: 2, incoming: 2 });
+    expect(shown(0, 0)).toEqual({ outgoing: 0, incoming: 0 });
+    for (let out = 0; out < 12; out++)
+      for (let into = 0; into < 12; into++) {
+        const s = shown(out, into);
+        expect(s.outgoing + s.incoming).toBe(Math.min(5, out + into));
+      }
   });
 });

@@ -37,6 +37,8 @@ import {
   memberFlagLine,
   memberLine,
   mostConnected,
+  NEIGHBOURS_SHOWN_LIST,
+  neighboursShown,
   nodeTitle,
   openEndNodes,
   shownCount,
@@ -468,7 +470,7 @@ function OpenEnds({ node }: { node: NetworkNode }) {
 /**
  * „Ausgehend (n)“ or „Eingehend (n)“, grouped by type; a row selects its edge. n counts the
  * connections listed (a neighbour joined by two types counts twice), each row its relations as
- * „2×“ under the filters.
+ * „2×“ under the filters. Past `limit` rows (beside „Liste“) the rest is „und n weitere“.
  */
 function Neighbours({
   title,
@@ -478,6 +480,7 @@ function Neighbours({
   nameOf,
   onSelectEdge,
   testId,
+  limit = Infinity,
 }: {
   title: string;
   edges: readonly NetworkEdge[];
@@ -486,14 +489,21 @@ function Neighbours({
   nameOf: (ref: string) => string;
   onSelectEdge: (key: string) => void;
   testId: string;
+  limit?: number;
 }) {
   if (edges.length === 0) return null;
-  const groups = EDGE_TYPE_ORDER.map((type) => ({
-    type,
-    edges: edges
+  // grouped by type, by name within a type; the first `limit` of that order are listed
+  const ordered = EDGE_TYPE_ORDER.flatMap((type) =>
+    edges
       .filter((e) => e.type === type)
       .sort((a, b) => compareNames(nameOf(a[side]), nameOf(b[side]))),
+  );
+  const listed = ordered.slice(0, limit);
+  const groups = EDGE_TYPE_ORDER.map((type) => ({
+    type,
+    edges: listed.filter((e) => e.type === type),
   })).filter((g) => g.edges.length > 0);
+  const rest = edges.length - listed.length;
   return (
     <Section title={`${title} (${formatCount(edges.length)})`}>
       <div className="flex flex-col gap-2" data-testid={testId}>
@@ -528,9 +538,20 @@ function Neighbours({
             </div>
           );
         })}
+        {rest > 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid={`${testId}-more`}>
+            {`und ${formatCount(rest)} weitere in der Liste`}
+          </p>
+        ) : null}
       </div>
     </Section>
   );
+}
+
+/** „Weg suchen“'s picker, open or not: the process view folds its lists while it is open. */
+export interface Picking {
+  open: boolean;
+  onOpen: (open: boolean) => void;
 }
 
 /**
@@ -539,7 +560,9 @@ function Neighbours({
  * „Ausgehend (n)“ and „Eingehend (n)“ grouped by type, „Offene Enden“. The
  * lists hold what the drawing draws under the filters (beside „Liste“, with
  * Abgelehnt where it is chosen), so „und n weitere“ of the focus view points
- * at rows that are there.
+ * at rows that are there. Beside „Liste“ they list {@link NEIGHBOURS_SHOWN_LIST} neighbours in
+ * all, and while „Weg suchen“'s „Nach …“ list is open they fold, so its options take their place
+ * (S5 D10).
  */
 export function NetworkProcess({
   project,
@@ -559,7 +582,7 @@ export function NetworkProcess({
   project: string;
   node: NetworkNode;
   /** „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ (M5 §4.8). */
-  actions?: ReactNode;
+  actions?: (picking: Picking) => ReactNode;
   /** The map's state but `process`, for the way back from the screens the links open. */
   map: MapState | undefined;
   /** The edges the panel knows: the overview's, or the focus answer's past an overview bound. */
@@ -578,10 +601,14 @@ export function NetworkProcess({
   onSelectEdge: (key: string) => void;
   onBack: () => void;
 }) {
+  const [picking, setPicking] = useState(false);
   const shown = { filters, list };
   const own = edges.filter((e) => e.from !== e.to && edgePasses(e, filters, list));
   const outgoing = own.filter((e) => e.from === node.ref);
   const incoming = own.filter((e) => e.to === node.ref);
+  const limit = list
+    ? neighboursShown(outgoing.length, incoming.length, NEIGHBOURS_SHOWN_LIST)
+    : { outgoing: Infinity, incoming: Infinity };
   return (
     <div
       className="flex flex-col gap-4"
@@ -631,29 +658,35 @@ export function NetworkProcess({
           </Button>
         ) : null}
       </div>
-      <Neighbours
-        title="Ausgehend"
-        edges={outgoing}
-        shown={shown}
-        side="to"
-        nameOf={nameOf}
-        onSelectEdge={onSelectEdge}
-        testId="network-outgoing"
-      />
-      <Neighbours
-        title="Eingehend"
-        edges={incoming}
-        shown={shown}
-        side="from"
-        nameOf={nameOf}
-        onSelectEdge={onSelectEdge}
-        testId="network-incoming"
-      />
-      {outgoing.length === 0 && incoming.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Keine Verbindung im Netz.</p>
-      ) : null}
-      <OpenEnds node={node} />
-      {actions}
+      {picking ? null : (
+        <>
+          <Neighbours
+            title="Ausgehend"
+            edges={outgoing}
+            shown={shown}
+            side="to"
+            nameOf={nameOf}
+            onSelectEdge={onSelectEdge}
+            testId="network-outgoing"
+            limit={limit.outgoing}
+          />
+          <Neighbours
+            title="Eingehend"
+            edges={incoming}
+            shown={shown}
+            side="from"
+            nameOf={nameOf}
+            onSelectEdge={onSelectEdge}
+            testId="network-incoming"
+            limit={limit.incoming}
+          />
+          {outgoing.length === 0 && incoming.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Keine Verbindung im Netz.</p>
+          ) : null}
+          <OpenEnds node={node} />
+        </>
+      )}
+      {actions?.({ open: picking, onOpen: setPicking })}
       {list ? null : <NetworkLegend />}
     </div>
   );

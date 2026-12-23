@@ -23,7 +23,7 @@ import {
 } from '@/lib/network';
 import { backOnEscape } from '@/lib/use-shortcuts';
 
-import { BackButton, NetworkLegend } from './network-panel';
+import { BackButton, NetworkLegend, type Picking } from './network-panel';
 
 /**
  * The selected process's analyses in the panel (M5 §4.3, §4.8): the three questions below
@@ -40,10 +40,11 @@ export type AnalysisResult<T> =
   | { status: 'ok'; answer: T };
 
 /**
- * Options the „Nach …“ picker shows at once: with the shell and the process view it stays within
- * UX9's 60 controls (M5 §4.6); the search narrows the rest.
+ * Options the „Nach …“ picker shows at once: with the shell and the process view, whose lists
+ * fold while it is open, it stays within UX9's 60 controls (M5 §4.6); beside „Liste“ four, as a
+ * full page of 40 rows is there too (§9 "S5 as delivered" D10). The search narrows the rest.
  */
-const TARGETS_SHOWN = 20;
+const TARGETS_SHOWN = { net: 20, list: 4 } as const;
 
 const ImpactAnswer = lazy(() =>
   import('./network-analysis-answers').then((m) => ({ default: m.ImpactAnswer })),
@@ -73,16 +74,21 @@ function Pending() {
 export function AnalysisActions({
   node,
   nodes,
+  list,
+  picking: { open: picking, onOpen: setPicking },
   onImpact,
   onPath,
 }: {
   node: NetworkNode;
   /** The processes the map knows: the picker's targets. */
   nodes: readonly NetworkNode[];
+  /** Beside „Liste“: fewer options at once. */
+  list: boolean;
+  /** The picker open or not, which the process view folds its lists by. */
+  picking: Picking;
   onImpact: (direction: ImpactDirection) => void;
   onPath: (to: string) => void;
 }) {
-  const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState('');
   const targets = useMemo(
     () => sortNodes(nodes.filter((n) => n.ref !== node.ref)),
@@ -110,7 +116,7 @@ export function AnalysisActions({
         size="sm"
         className="justify-start"
         aria-expanded={picking}
-        onClick={() => setPicking((p) => !p)}
+        onClick={() => setPicking(!picking)}
         data-focus-key={analysisKey('paths', node.ref)}
         data-testid="network-paths-open"
       >
@@ -133,7 +139,7 @@ export function AnalysisActions({
           emptyText="Kein anderer Prozess im Netz."
           testId="network-path-target"
           autoFocus
-          shown={TARGETS_SHOWN}
+          shown={list ? TARGETS_SHOWN.list : TARGETS_SHOWN.net}
         />
       ) : null}
     </div>
@@ -215,7 +221,13 @@ export function NetworkImpactView({
       {result.status === 'pending' ? (
         <Pending />
       ) : (
-        <ImpactAnswer result={result} edges={edges} nameOf={frame.nameOf} onSelect={onSelect} />
+        <ImpactAnswer
+          result={result}
+          edges={edges}
+          nameOf={frame.nameOf}
+          list={frame.list}
+          onSelect={onSelect}
+        />
       )}
     </Frame>
   );

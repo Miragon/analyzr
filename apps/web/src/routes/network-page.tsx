@@ -752,16 +752,18 @@ export function NetworkPage() {
             />
           ) : node ? (
             <NetworkProcess
-              actions={
+              actions={(picking) => (
                 <AnalysisActions
                   node={node}
                   nodes={allNodes}
+                  list={listMode}
+                  picking={picking}
                   onImpact={(direction) =>
                     go({ impact: direction, to: undefined, maxHops: undefined })
                   }
                   onPath={(to) => go({ to, impact: undefined, depth: undefined })}
                 />
-              }
+              )}
               project={project}
               node={node}
               map={mapStateOf(search)}

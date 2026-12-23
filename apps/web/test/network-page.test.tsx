@@ -2053,6 +2053,117 @@ describe('impact and paths on the map (M5 §4.8, S5)', () => {
       depth: 2,
     });
   }, 30_000);
+
+  it('beside „Liste“ at its fullest the process view, „Weg suchen“ and the impact stay within UX9’s 60 controls (D10)', async () => {
+    // a full page of 40 rows, „Weitere anzeigen“ and „Prozesse ohne Verbindung“, and a process
+    // joined to 13 others: 10 ways out, 3 in
+    const chained = Array.from({ length: 46 }, (_, i) =>
+      networkNode({
+        ref: `m/p${String(i).padStart(2, '0')}#P`,
+        name: `Prozess ${String(i).padStart(2, '0')}`,
+      }),
+    );
+    const alone = Array.from({ length: 3 }, (_, i) =>
+      networkNode({ ref: `m/u${i}#P`, name: `Prozess allein ${i}`, connected: false }),
+    );
+    const hub = chained[0]!;
+    const chain = chained.slice(1).map((n, i) =>
+      networkEdge({
+        type: 'message',
+        from: chained[i]!.ref,
+        to: n.ref,
+        relations: [networkMember({ id: `rel_01F${i}` })],
+      }),
+    );
+    const spokes = chained.slice(10, 23).map((n, i) =>
+      networkEdge({
+        type: 'signal',
+        from: i < 10 ? hub.ref : n.ref,
+        to: i < 10 ? n.ref : hub.ref,
+        relations: [networkMember({ id: `rel_01S${i}` })],
+      }),
+    );
+    const many: NetworkImpact = {
+      ...IMPACT_KREDIT,
+      process: { ref: hub.ref, name: hub.name },
+      reached: chained.slice(1, 24).map((n, i) => ({
+        ref: n.ref,
+        name: n.name,
+        distance: i < 11 ? 1 : 2,
+        certainty: 'holds' as const,
+        via: { from: hub.ref, type: 'signal' as const, relationIds: [] },
+      })),
+      reachedCount: 23,
+      openEnds: [],
+      openEndCount: 0,
+      withheldByReplyRule: 0,
+    };
+    const count = () =>
+      [
+        ...document.querySelectorAll(
+          'button, a[href], input, select, textarea, [role=tab], [role=menuitem], [role=radio], [role=checkbox], [role=switch]',
+        ),
+      ].filter((el) => !el.closest('[hidden], [inert], [aria-hidden=true]')).length;
+    const at = `/projects/demo/network?view=list&process=${encodeURIComponent(hub.ref)}`;
+    const network = processNetwork([...chained, ...alone], [...chain, ...spokes]);
+    const { user } = setup(at, {
+      network,
+      routes: { [`GET ${IMPACT}`]: () => json(many) },
+    });
+    const list = await screen.findByTestId('network-list', {}, SLOW);
+    expect(within(list).getAllByTestId('network-row')).toHaveLength(40);
+    expect(within(list).getByTestId('network-list-unconnected-toggle')).toBeDefined();
+    // the process view: five neighbours, three of the ten out and both … of the three in
+    const aside = await panel();
+    await within(aside).findByTestId('network-process');
+    const out = within(aside).getByTestId('network-outgoing');
+    const into = within(aside).getByTestId('network-incoming');
+    expect(within(out).getAllByRole('button')).toHaveLength(3);
+    expect(within(into).getAllByRole('button')).toHaveLength(2);
+    expect(within(aside).getByTestId('network-outgoing-more').textContent).toBe(
+      'und 8 weitere in der Liste',
+    );
+    expect(within(aside).getByTestId('network-incoming-more').textContent).toBe(
+      'und 1 weitere in der Liste',
+    );
+    expect(aside.textContent).toContain('Ausgehend (11)');
+    expect(count()).toBeLessThanOrEqual(60);
+    // „Weg suchen“: the lists fold, four options, the search narrows the rest
+    await user.click(within(aside).getByTestId('network-paths-open'));
+    expect(within(aside).getAllByTestId('network-path-target')).toHaveLength(4);
+    expect(within(aside).queryByTestId('network-outgoing')).toBeNull();
+    expect(within(aside).queryByTestId('network-incoming')).toBeNull();
+    expect(count()).toBeLessThanOrEqual(60);
+    // closed again, the lists are back
+    await user.click(within(aside).getByTestId('network-paths-open'));
+    expect(within(aside).getByTestId('network-outgoing')).toBeDefined();
+    // the impact: eight rows, then „und n weitere“ of the total
+    await user.click(within(aside).getByTestId('network-dependents'));
+    const view = await within(aside).findByTestId('network-impact', {}, SLOW);
+    await within(view).findAllByTestId('network-impact-row');
+    expect(
+      within(view)
+        .getAllByTestId('network-impact-row')
+        .map((r) => within(r).getByRole('button').textContent),
+    ).toEqual(many.reached.slice(0, 8).map((e) => e.name));
+    expect(within(view).getByTestId('network-impact-more').textContent).toBe('und 15 weitere');
+    expect(count()).toBeLessThanOrEqual(60);
+  }, 30_000);
+
+  it('beside the drawing the process view lists every neighbour and folds them while „Weg suchen“ is open (D10)', async () => {
+    const { user } = setup(`/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}`);
+    const aside = await panel();
+    await within(aside).findByTestId('network-process');
+    const before = within(within(aside).getByTestId('network-outgoing')).getAllByRole('button');
+    expect(within(aside).queryByTestId('network-outgoing-more')).toBeNull();
+    await user.click(within(aside).getByTestId('network-paths-open'));
+    expect(within(aside).queryByTestId('network-outgoing')).toBeNull();
+    expect(within(aside).getAllByTestId('network-path-target').length).toBeGreaterThan(0);
+    await user.click(within(aside).getByTestId('network-paths-open'));
+    expect(
+      within(within(aside).getByTestId('network-outgoing')).getAllByRole('button'),
+    ).toHaveLength(before.length);
+  }, 30_000);
 });
 
 describe('impact and paths for viewers and the demo (M5 §4.10, S5)', () => {
