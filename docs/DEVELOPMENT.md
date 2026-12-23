@@ -112,6 +112,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:network` (M5 S2, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §6.1 and §9 "S2 as delivered"; [Tests](#tests)): the process network's layout with the product's code (`projectNetwork`, `@analyzr/contracts/network-layout`) and elkjs 0.12.2 in a worker thread; the rule tier's network per landscape, the event-253 fixture, a stress variant and synthetic landscapes at the overview cap; checks G1 to G6 and determinism; the holdout as `NETWORK_HEADLINES` only | working; console only (no report while M6 §7 freezes the reports); passes on `nordwind-handel` and the holdout; in CI |
 | Process network over REST (M5 S3, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §3.5 and §9 "S3 as delivered"; [below](#process-network-over-rest-m5-s3)): `getProcessNetwork`, `getNetworkImpact` and `traceNetworkPaths` over S1's pure core, `headTopology` (the head facts at the relations' and flows' ends and the findings' refs, in the read's snapshot), `NetworkMemo` (64 projects, 64 MiB, 8 MiB per entry), the ETag `"s<seq>-n<NETWORK_VERSION>"` with a 304 after the policy check and the project row | working over REST on the branch `dominikhorn93/m5-s3-routes` (no pull request until S3 to S5 are done); integration tests on the event-253 fixture, a collaboration, S1's hub, at both read bounds and past every bound; the integrate plugin at a provisional 0.1.14; no MCP tool before S7, no web page before S4 |
 | The process network map in the web (M5 S4, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4 and §9 "S4 as delivered"): `/projects/$project/network` with `validateSearch` in the entry and the page in a lazy chunk; the panel's overview, process and edge views, „Prozess suchen …“, „Status“, „Art“, „Netz \| Liste“ with the list and its paging, every state of §4.9 with the layout budget, and the ways in from „Übersicht“, the model view and the review screen (`from=network&process=<ref>&map=<the map's state>`); the canvas behind a types-only contract (`components/network/network-canvas-types.ts`) and the free canvas (`components/network/free-canvas.ts`), ESLint refusing any other static import of the canvas folder; the canvas `components/network/canvas/` (diagram-js with its own renderer, overlays, selection and zoom; elk-api with `elk-worker.min.js?url`, the layout cache per page session; the focus view on S2's `focusLayout`; the names by zoom of decisions 47 and 48, one line of 11 px from 0.3 up to 0.85 with the open ends as a tag of their number inside the box and „2×“ on or 2 px beside its line, two lines and „2 offen“ from 0.85, no name or open ends below 0.3, the text rows at 11 px where they fit their row, overlays that let clicks through, a fit of the whole overview never below 0.3; `.analyzr-net` CSS from the Miragon tokens with diagram-js' look reset) | built on the branch `dominikhorn93/m5-s4-map`, stacked on S3 (no pull request until S3 to S5 are done; [below](#process-network-map-in-the-web-ui-m5-s4)); jsdom tests with the canvas mocked (`network-page.test.tsx`) and with the diagram and ELK stubbed (`network-canvas.test.tsx`, `network-canvas-lib.test.ts`), `theme.test.ts`, `bpmn-io-look.test.ts`, the bundle guard (entry 235.0 KB; map-only code 25.1 of 30 KB; the ELK worker 467.1 of 480 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5` at event 253: `network-harness` (5), `network.spec` (10), `ui-load` (32, the map's own budget), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
+| Impact and paths on the map (M5 S5, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.8 and §9 "S5 as delivered", owner decision 49): in the process view „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ with its „Nach …“ picker; the answers of S3's `GET …/network/impact` and `…/network/paths` as the server gives them, in their order (reasons, „gilt“ or „nur über offene Relationen“, „Tiefe: bis 3“, „und n weitere“, the reply rule's count, „Hier endet das Wissen …“, the hints of „Kein Weg“), „Nur über geltende Relationen“, in a chunk of their own loaded when one is asked for; the analysis in the URL (`impact`, `depth`, `to`, `maxHops`, `include=accepted`, with `process` only, one at a time); the marks on the canvas (the distance as a tag in the count tag's place from zoom 0.3, a solid outline for „gilt“, a tint for open ones, the ways in schwarz, the rest dimmed) within decisions 47 and 48; beside „Liste“ five neighbours, eight rows and four options, the neighbours folded while the picker is open (D10) | built on the branch `dominikhorn93/m5-s5-impact`, stacked on S4 (no pull request until S3 to S5 are done and 0.1.13 is on `main`; [below](#impact-and-paths-on-the-map-m5-s5)); jsdom tests (`network-page.test.tsx`, `network-canvas-lib.test.ts`, `network-analysis-lib.test.ts`; the web suite 862 tests), the bundle guard (map-only code 29.0 of 30 KB, the answers 2.7 KB on request, the entry 235.2 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5`: `network-harness` (5), `network.spec` (19), `ui-load` (34), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own (10) |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
 | `docker/compose.yaml`, `docker/Dockerfile` | working; `up -d --build --wait` starts PostgreSQL and analyzr (migrations at start, owner key in the `analyzr-state` volume); CI builds it, seeds it and runs the live check against it; an M1 stack upgrades in place (migrations 0002/0003 on its data, the engine backfill equal to `@analyzr/bpmn-facts` on all 57 corpus models) |
 | Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.7.3 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.11.1 in `apps/web` (both 0.3.0 until 2026-12-06); `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
@@ -823,7 +824,7 @@ brings `@miragon/modeler-api` 2.0.0; schema-model takes zod as a peer (M4 §5).
 | `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e ui-load` | the UI load guard (UX-SIMPLIFICATION.md §7) against an agent-owned stack: `nordwind-handel` seeded with its chain and worked by the simulation agent, `signavio-beispiel` from the CLI's bundle import and an empty project (made here when the stack lacks them; an existing one is used as it is, so on a stack seeded with `analyzr seed`, whose `nordwind-handel` has neither the chain nor the agent's work, set `ANALYZR_UI_LOAD_NORDWIND=<another key>` and the guard makes that project; `ANALYZR_UI_LOAD_SIGNAVIO`, `…_EMPTY` and `…_HOLDS` name the others), at 1440x900 and 390x844; the slices' load budgets, tasks, consistency of every count, no ids in visible text; `ANALYZR_UI_LOAD_REPORT=<file>` writes every screen's measurements |
 | `pnpm --filter @analyzr/web e2e value-chain-import` | the renderer's import check in Chromium on a Vite-served harness page (no analyzr server): the golden dev chain and synthetic chains import without warnings with the layouter's waypoints, analyzr's ids never repeat; `ANALYZR_E2E_VC_EXTRA=<path>` checks another chain (counts only) |
 | `pnpm --filter @analyzr/web e2e network-harness` | M5 S4: the map's canvas in Chromium on a Vite-served harness page (no analyzr server): the event-253 fixture's overview and its 32 focus views at 1440 × 900 and 400 × 860, the DOM's boxes and lines equal to the layout module's, G2 to G4 on the DOM; prints the layout times and the fit on the map's canvas ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
-| `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e network.spec` | M5 S4: the process network map against an agent-owned stack with `nordwind-handel` at event 253, read only; prints the time from the request to the drawn overview; `ANALYZR_SCREENSHOTS_DIR` saves `m5-*.png` ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
+| `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e network.spec` | M5 S4: the process network map against an agent-owned stack with `nordwind-handel` at event 253, read only; prints the time from the request to the drawn overview; from M5 S5 the impact and paths too, with the time from the request to the panel; `ANALYZR_SCREENSHOTS_DIR` saves `m5-*.png` and `m5-s5-*.png` ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
 | `pnpm --filter @analyzr/web e2e spec-render-import` | M6 S3c step 1: what `analyzr-spec` renders, imported into bpmn-js's `NavigatedViewer` in Chromium on a Vite-served harness page (no analyzr server): every golden of `tools/integrate/test/fixtures/spec/` and 50 seeded random renders without a warning or an error, every drawable element drawn (counts only; no option for other folders) |
 | `ANALYZR_SCREENSHOTS_DIR=$PWD/docs/screenshots pnpm --filter @analyzr/web e2e screenshots` | retakes the M1 screenshots from a running, seeded analyzr; with `… e2e review` the `m2-*.png`, with `… e2e value-chain.spec` the `m4-01` … `m4-08`, with `… e2e value-chain-draft value-chain-agent` the `m4-12` … `m4-14` |
 | `docker compose -p analyzr-demo -f docker/compose.demo.yaml up -d --build --wait` | the read-only demo image with its seed on http://127.0.0.1:7480 ([Demo deployment](#demo-deployment-flyio)) |
@@ -4060,6 +4061,7 @@ run; no budget constant changed.
 | „Wertschöpfungskette“ (UX6) | 24, 195, „Platzierungen prüfen (29)“ at 63 px; the panel 20 controls, 75 words; the header 4 controls besides the chip; the card 6; „nichts angenommen“ on 4 steps; the selected step's stroke 4 px | the sheet collapsed to „29 offen“, the project link on top (`elementFromPoint`), the canvas above the sheet over more than 55 % of the screen, 390 px wide | 60, 482, first open placement at 1,153 px; the panel 84, 319 (the audit); the header 8; the card 8; 12 labels | the panel ≤ 40 controls, ≤ 150 words, the primary in view; header 4; card 6; 4 labels |
 | „Relationen › Alle“ (UX9) | 56 controls (≤ 60), 1 per row, 40 rows a page, no ids or ref tooltips | – | 194 controls (the audit, 58 rows, 3 per row) | ≤ 60 controls |
 | „Prozessnetz“, `nordwind-handel` at event 253 (M5 S4, after its review round) | the overview 28 controls, 86 words; a process 25, 97, 1 badge; an edge 15, 56, 1; „Liste“ 40 rows of 1 control and „Weitere 16 anzeigen“: 59 controls, 501 words; no ids, no ref in a tooltip | „Liste“ 49, 496; a process's focus view 10, 92 (its sheet expanded 22, 90); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
+| „Prozessnetz“ with impact and paths, `nordwind-handel` at event 253 (M5 S5) | beside the drawing the fullest impact („Kreditprüfung“, 18 rows) 33 controls, the dependents of „Order handling“ 18, its dependencies 32, „Weg suchen“ open 40, a path 15, ten paths 15; beside „Liste“ with a full page the process view 59, „Weg suchen“ 59, the fullest impact 59 (63, 84 and 69 before D10), ten paths 51; no ids | the focus view's sheet with the dependencies 29, „Weg suchen“ 37, a path 10 (the sheet expanded 12); „Liste“ with the fullest impact 49 (the sheet expanded 59, 69 before D10); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
 | „Annahmeregeln“ (UX9) | a rule row 3 controls („Aktiv“, „Bearbeiten“, „Mehr“), the dialog four criteria and the prefilled name (a rule for derived calls: „Art“, „Herkunft“, „Konverter“ for „Konvertiert“, and the name); the page 13 controls, 82 words with one rule since M6 S2c-3 (78 at UX9, 80 in S2c-1's and S2c-2's runs) | – | a row 6, the dialog 10 | row 3; dialog 4 + name |
 | Projects list (UX9) | 24 controls, 179 words; „Offen für dich“ equals the sum of the project's three badges | „Zuletzt geändert“ as a line under the key | „Angelegt“, no open work | – |
 | Model view `vertrieb/order-handling` (UX3) | 18, 196, 3 badges; the panel 10 controls, 75 words, the first question ends inside it | `finanzen/gutschrift`: the name in the top bar, the sheet collapsed, the canvas 86 % of the screen | 35, 555; the panel 37, 515, the first question 1,275 px down | the panel ≤ 25 controls, ≤ 300 words, the first question without scrolling; ≤ 3 chips and „Mehr“; ≥ 55 % canvas at 390 |
@@ -4631,6 +4633,44 @@ Prozessnetz zeigen“).
   decision 48: 361.9 ms (349.0 to 373.7), 59.3 ms (43.0 to 72.4) and 368 ms (312 to 611); after
   its review: 371.2 ms (353.7 to 384.1), 59.0 ms (42.8 to 74.5) and 356 ms (320 to 620).
 
+#### Impact and paths on the map (M5 S5)
+
+M5 S5 ([M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.8, §9 "S5 as delivered", owner decision 49) on
+S3's `GET /projects/{p}/network/impact` and `…/network/paths`
+([Process network over REST](#process-network-over-rest-m5-s3)), web only.
+
+- **The questions.** The process view offers „Was betrifft eine Änderung?“, „Wovon hängt der
+  Prozess ab?“ and „Weg suchen“ below its neighbours and „Offene Enden“ (`AnalysisActions` in
+  `src/components/network/network-analysis.tsx`). „Weg suchen“ opens the picker „Nach …“ over
+  the other processes (20 options at once, four beside „Liste“, the search narrowing the rest);
+  while it is open the neighbour lists fold.
+- **The URL.** `impact=dependents|dependencies` with `depth` (1 to 10, default 3), or `to=<ref>`
+  with `maxHops` (1 to 10, default 6), and `include=accepted` (`src/lib/network-search.ts`): only
+  with `process`, one analysis at a time, dropped when another process is chosen, carried out of the
+  map and back in `map=`. A link or a reload restores the analysis.
+- **The answers** (`network-analysis-answers.tsx` with `src/lib/network-analysis.ts`, a chunk the
+  map loads when one is asked for): the impact view („Ändert sich „X“, betrifft das:“ or „„X“ hängt
+  ab von:“) groups the rows by distance in the answer's order, each with its reason, „gilt“ or „nur
+  über offene Relationen“ as an icon and text and „über einen allgemeinen Namen“ where it applies;
+  then „und n weitere“ past 20 rows (eight beside „Liste“), the reply rule's count and „Hier endet
+  das Wissen …“. The paths view („Von „A“ nach „B““) numbers each path as a chain of names with type
+  icons, or says „Kein Weg“ with the answer's hint. Both offer „Nur über geltende Relationen“ and
+  „Zurück zu „…““; Esc returns to the question's button. The data comes through the generated client
+  (`impactQuery`, `pathsQuery` in `src/lib/network.ts`, cached by ETag), and an answer shows only
+  while it repeats the question asked (`answers`).
+- **The marks** (`drawingState`, the canvas's `analysis` input): the processes the answer lists get
+  their distance as a tag in the count tag's place from zoom 0.3 (none below), a solid blau outline
+  of 2 px for „gilt“ or a tint for open ones; the edges it goes over draw in schwarz at 2.5 px; the
+  rest is dimmed as the selection dims it. The search hit's dashed ring, the selection and the
+  marks stay distinct where they meet. Decisions 47 and 48 hold for the tag as for the count tag
+  (M5 §9 "S5 as delivered", the marks' rule).
+- **Budgets.** Beside „Liste“ the process view lists five neighbours in all
+  (`NEIGHBOURS_SHOWN_LIST`), so with a full page of 40 rows every screen stays within UX9's 60
+  controls; the map-only code is 29.0 of 30 KB gzip, the answers' chunk 2.7 KB on request.
+- **Measured** (on `analyzr-m5`, median of 7 loads): from the request to the panel's first row about
+  310 ms, the request itself 4 ms; React's Suspense throttle holds a resolved answer until 300 ms
+  after „Wird berechnet …“ showed (M5 §9 "S5 as delivered" D12).
+
 **Playwright for the map.** No spec runs in CI. They run against an agent-owned stack (compose
 project `analyzr-m5`, seeded with `nordwind-handel` and worked by the simulation agent, M5 §6.5)
 and with Chromium's sandbox: Playwright passes `--no-sandbox` by default, so run them through a
@@ -4649,7 +4689,8 @@ ANALYZR_E2E_URL=http://127.0.0.1:<demo port> ANALYZR_E2E_DEMO_PROJECTS=nordwind-
 
 `network-harness.spec.ts` lays the event-253 fixture out in a Vite-served harness
 (`e2e/network-harness/`) and compares the drawn DOM with the layout module; `network.spec.ts`
-prints the request-to-drawn time and, with `ANALYZR_SCREENSHOTS_DIR=<dir>`, saves `m5-*.png`.
+prints the request-to-drawn and, from S5, the request-to-panel time and, with
+`ANALYZR_SCREENSHOTS_DIR=<dir>`, saves `m5-*.png` and `m5-s5-*.png`.
 An agent never runs `demo.spec.ts` on the demo image, which seeds the holdout too: its own demo
 stack is the product image seeded with `nordwind-handel` only, `demo-bootstrap.ts` run in it, and
 the server restarted with `ANALYZR_DEMO=readonly` on the role `analyzr_demo`.
@@ -6009,8 +6050,15 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   at 390 × 844 „Liste“ first, a focus view without ELK inside the screen, zoomed out the same way,
   and „Ganzes Netz“ keeping it with a toast; `probeBpmnColours` (`e2e/bpmn-colours.ts`, shared with
   `value-chain.spec.ts`) on the review screen and in the model view unchanged after the map; the
-  time from the request to the drawn overview (10 tests). Every test fails on a
-  `securitypolicyviolation`, a page error, a dialog and any request but a read.
+  time from the request to the drawn overview (10 tests). From M5 S5 nine more: both questions on
+  „Kreditprüfung“ and „Order handling“ with §3.2's pins, the panel's rows equal to the REST answer
+  in content and order, the marks and ways the answer names on the drawing, every distance tag
+  inside its box and clear of names and overlays at both overview fits, after „Vergrößern“ and in
+  the focus views, the hit's ring, the selection and the reached outline told apart; a path
+  through the picker, „Kein Weg“ with each hint the landscape allows and more paths than listed;
+  a reload restoring each analysis; the focus view at 390 × 844 with the sheet; the time from the
+  request to the panel (19 tests). Every test fails on a `securitypolicyviolation`, a page error,
+  a dialog and any request but a read.
 - `apps/web/e2e/value-chain.spec.ts` (Playwright, M4 S3, a running server as for review): creates
   `vc-<time>` from `eval/corpus/nordwind-handel` with an agent token and `vc-empty-<time>`. The
   empty state with the CLI command, then a chain drawn in the browser and saved as r1 (nothing

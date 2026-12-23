@@ -2579,13 +2579,13 @@ guard and CSS; (3) Playwright and the gates.
     einpassen“), fixed. The owner's screenshots `m5-01` to `m5-08` taken again. The stack, its
     volumes, its network and the image were removed.
 
-**S5 as delivered** (stage 1 of 2 built, branch `dominikhorn93/m5-s5-impact`, stacked on S4 at
-`e44842c`; decision 49: (1) S5 on its own branch on S4, no pull request until S3 to S5 are done
-and 0.1.13 is on `main`; (2) Q7 „Je Art, mit Antwortregel“, depth 3 by default, what S1 built).
-Stage 1 is the web: the URL state, the data, the panel's three questions and their answers, and
-the marks on the canvas, with jsdom tests and the bundle guard; stage 2 adds `network.spec`, the
-control budget's screens and the gates. No server, MCP or route contract changed; the plugin
-stays at S3's provisional 0.1.14.
+**S5 as delivered** (built, branch `dominikhorn93/m5-s5-impact`, stacked on S4 at `e44842c`;
+decision 49: (1) S5 on its own branch on S4, no pull request until S3 to S5 are done and 0.1.13
+is on `main`; (2) Q7 „Je Art, mit Antwortregel“, depth 3 by default, what S1 built). Stage 1
+built the web: the URL state, the data, the panel's three questions and their answers, and the
+marks on the canvas, with jsdom tests and the bundle guard. Stage 2 ran Playwright on its own
+stack, fixed the panel's controls beside „Liste“ (D10) and a flaky pixel comparison, and ran the
+gates. No server, MCP or route contract changed; the plugin stays at S3's provisional 0.1.14.
 
 - **URL state** (`lib/network-search.ts`): `impact=dependents|dependencies` with `depth` (1 to
   10, without it 3), or `to=<process ref>` with `maxHops` (1 to 10, without it 6), and
@@ -2654,6 +2654,45 @@ stays at S3's provisional 0.1.14.
     code to 29.6 KB of 30. The bundle guard counts what opening the map loads, as before, and
     what the answers share with the page as the map's; it logs the answers' chunk and checks it
     stays out of the entry and the map-only code, without zod and diagram-js. No budget changed.
+  - D10 (a defect, fixed in stage 2). Beside „Liste“ the panel broke UX9's 60 controls: `ui-load`
+    counted 63 for „Order handling“'s process view beside a full page (S4's 60 and the three
+    questions), 84 with the „Nach …“ picker open and 69 with the fullest impact (the 18 rows of
+    „Kreditprüfung“'s dependencies). The shell, 40 rows, „Weitere anzeigen“ and „Prozesse ohne
+    Verbindung“ leave the panel ten controls, as S4's D26 reckoned for the overview. Beside
+    „Liste“ the process view lists five neighbours in all (`NEIGHBOURS_SHOWN_LIST`: incoming up
+    to two while outgoing has rows, each way leaving the other what it does not need), then „und
+    n weitere in der Liste“; the impact lists eight rows and the picker four options. While the
+    picker is open the neighbour lists fold, beside the drawing too, so its options never add to
+    them (beside the drawing 49 controls before, 40 now). jsdom counts the fullest „Liste“ with a
+    process joined to 14 others, its picker and a 23-row impact within 60; `ui-load` counts 59
+    for each of the three on `nordwind-handel`.
+  - D11 (seen, not changed; S4's). Below 0.3 the labels kept for the hits, the selection and its
+    neighbours can overlap each other or a „2×“: 4 pairs in the overview at 1440 × 900 with
+    „Order handling“ selected or with the search „zahl“, 14 in its focus view at 1440 × 900 and
+    6 in the phone's, each zoomed out below 0.3, with or without an analysis. S5 adds nothing
+    below 0.3, so `network.spec` checks no touching there and prints the pairs. Dropping
+    colliding labels by priority (the selection, the hits, then the neighbours) would mend it;
+    S3 to S5's pull request names it for the owner.
+  - D12 (seen, not changed). From the request to the panel's first row takes about 310 ms while the
+    request takes 4: the first answer after a page load suspends on its chunk, and React 19.3.1
+    reveals a Suspense boundary's content no sooner than 300 ms after its fallback („Wird berechnet
+    …“) showed (`FALLBACK_THROTTLE_MS`). Loading the chunk without a Suspense fallback would show
+    the answer in about the request's time; handed on with S3 to S5's pull request.
+- **The marks' rule, and why it keeps decisions 47 and 48**: an analysis adds text to the canvas
+  only as the distance tag, and the tag keeps the count tag's rule: one tag per box, inside its own
+  box, 600 at 11 px in a 13 px tag that does not scale (so 11 px on screen at every zoom), shown
+  only from 0.3, where names show; from 0.3 to 0.85 in the count tag's place, the name on one line
+  cut before it; from 0.85 beside „n offen“, the two lines wrapped to end before it. Everything else
+  is a look on what is drawn (an outline, a tint, a line's colour and width), which covers no name
+  and no tag. The overlays pass pointer events; the tag is round and blau, unlike the count tag's
+  square grey frame, never beside one, and a screen reader reads „Abstand 2, gilt“, so no number
+  reads two ways. The search hit's dashed ring stays 5 px outside the box, the selection is 3 px, a
+  reached box's outline 2 px or a tint, so the three tell apart where they meet (`network.spec`
+  checks each pair on „Kreditprüfung“, „Order handling“ and „Auskunftei-Schnittstelle“). Measured in
+  Chromium: the smallest text 11.0 px at every fit (10.9999997 px at 0.323), no tag touching a name
+  or another overlay from 0.3 up, the least room before a distance tag 3.4 px (18 tags at 0.323,
+  1280 × 800; S4's count tags 4.2 px there), 4.5 px at the fit 0.394 (the 17 tags of „Order
+  handling“'s dependencies) and 4.4 px at 0.302 in the focus views.
 - **Tests** (jsdom): `network-page.test.tsx` 15 more (the URL's analysis and its round trip; the
   dependents and dependencies as answered, in content and order, with reasons, certainty, the
   generic name, the reply rule's count and the open ends; the cap; the way in and back with the
@@ -2667,15 +2706,48 @@ stays at S3's provisional 0.1.14.
   only, no wrap from 0.85, the wrap reckoned at 1, the start marked, a hidden edge as a way, an
   analysis without a process, depth 11, another process keeping the analysis, marks under the
   edge view, no generic flag, „und n weitere“ of the shown rows, a dashed open look, „Mehr Wege
-  als gezeigt.“ only when incomplete.
-- **Numbers**: the web suite 859 tests in 55 files (S4: 828 in 54); the map-only code 28.9 KB of
-  30 (page 13.4, a chunk the page shares with the canvas and the answers 5.8, canvas 9.7), the
-  answers 2.6 KB on request, the entry 235.2 KB, the worker 467.1 KB, the chain-only code 24.1 KB,
-  diagram-js 73.3 KB.
-- **Stage 2**: `network.spec` on the `analyzr-m5` stack (impact both ways, a path, the hints, the
-  focus view at 390 px; the tags' geometry at the fits 0.394 and 0.323, after „Vergrößern“ and in
-  the focus view); `ui-load`'s screens for both answers (beside „Liste“ a full page of 40 rows and
-  20 impact rows would pass 60, so stage 2 measures and caps there); the gates.
+  als gezeigt.“ only when incomplete. Stage 2 added three for D10: the fullest „Liste“ with a
+  process, its picker and its impact within 60; every neighbour beside the drawing and their fold
+  while the picker is open; the neighbours' shares (`network-analysis-lib.test.ts`).
+- **Numbers**: the web suite 862 tests in 55 files (stage 1: 859; S4: 828 in 54); the map-only code
+  29.0 KB of 30 (stage 1: 28.9; page 13.5, a chunk the page shares with the canvas and the answers
+  5.8, canvas 9.7), the answers 2.7 KB on request, the entry 235.2 KB, the worker 467.1 KB, the
+  chain-only code 24.1 KB, diagram-js 73.3 KB. On `analyzr-m5` (median of 7 loads each): from the
+  request to the panel's first row, the dependencies of „Order handling“ asked on the drawn map 315
+  ms (312 to 329), from a link 311 ms (293 to 320); the paths „Order handling“ → „Rechnungsstellung“
+  311 ms (307 to 314) and 288 ms (264 to 319); each request 4 ms (D12). The request to the drawn
+  overview 346 ms (309 to 595; S4: 356). `ui-load`'s controls at 1440 × 900: beside the drawing the
+  fullest impact („Kreditprüfung“) 33, the dependents of „Order handling“ 18, its dependencies 32,
+  „Weg suchen“ open 40, a path 15, ten paths 15; beside „Liste“ with a full page the process view
+  59, „Weg suchen“ 59, the fullest impact 59, ten paths 51. At 390 × 844: the focus view's sheet
+  with the dependencies 29, „Weg suchen“ 37, a path 10 (the sheet expanded 12); „Liste“ with the
+  fullest impact 49 (the sheet expanded 59). No ids on any screen.
+- **e2e runs** (Playwright 1.66 with Chromium's sandbox through a scratch config with
+  `chromiumSandbox: true`; a process listing every 3 s over the full `network.spec` run, 184 browser
+  process lines, showed no `--no-sandbox`), on `analyzr-m5` (`nordwind-handel` seeded and worked by
+  the simulation agent to no-work: 32 tasks, 48 proposals, 29 placements; event 253, 32 nodes, 56
+  edges): `network-harness` 5 passed; `network.spec` 19 passed (S4's 10 and nine for S5: both
+  questions on „Kreditprüfung“ and „Order handling“ with §3.2's pins, the dependents of „Order
+  handling“ without „Dealer onboarding“ and with „Auskunftei-Schnittstelle“; the panel equal to the
+  REST answer in content and order; a path through the picker; „Kein Weg“ with the hints
+  `reverse-exists`, none and `exists-with-open`, and 15 paths of which ten are listed;
+  `rejected-only` cannot occur, as the landscape has no rejected relation; a reload restoring each
+  analysis; the focus view at 390 px; no `securitypolicyviolation`, no write request; the tags at
+  both fits, after „Vergrößern“ and in the focus views); `ui-load` 34 passed; `smoke` 5 passed;
+  `value-chain.spec` 15 passed and 1 failed, „CSS check: the chain page is unchanged after the
+  review screen“, which S4 and earlier slices saw too: its shot before the review screen was taken
+  once, unsettled. It now waits until two shots agree, as the review panes' shots do, in a commit of
+  its own; then 16 passed. `demo.spec` 10 passed on a demo stack of its own (`analyzr-m5-demo`,
+  `nordwind-handel` only, `demo-bootstrap.ts`, the server restarted with `ANALYZR_DEMO=readonly` on
+  `analyzr_demo`), its map test reading an impact and a path with GET requests only. Both stacks,
+  their volumes and the image were removed.
+- **Handed on**: to S6, whose „Schritt“ joins the overview's panel: beside „Liste“ the process view
+  and both answers now fill the panel's ten controls too, so a control S6 adds to the process view
+  or the answers needs room made for it; a step's dimming and an analysis's marks must not meet
+  unexplained. To S3 to S5's pull request: D11 and D12 for the owner, Q10, the rebase onto `main`
+  (S5 stays on S4 at `e44842c` until then), the plugin's provisional 0.1.14.
+- **Gates**: §6.7's 17 steps with `eval:network` on stage 2's head before the push, after this text
+  was written; S3 to S5's pull request quotes their `summary.txt`.
 
 ## 10. Out of scope
 
