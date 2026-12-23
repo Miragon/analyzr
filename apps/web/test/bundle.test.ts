@@ -284,6 +284,8 @@ const CHAIN_PACKAGES = [
   '@miragon/value-chain-schema-model',
   // the renderer's since 0.5: the modelers' common contract
   '@miragon/modeler-api',
+  // the renderer's since 0.13: what every diagram-js modeler of the suite shares
+  '@miragon/modeler-diagram-js',
   'diagram-js',
 ];
 const isChainModule = (id: string) =>

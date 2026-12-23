@@ -4,6 +4,7 @@ import type { Connection, Label, Root, Shape } from 'diagram-js/lib/model/Types'
 
 import { ulid } from '@/lib/ulid';
 
+import { analyzrChainModelingModule } from './chain-modeling';
 import { analyzrColorPickerModule } from './color-picker';
 
 /**
@@ -64,4 +65,5 @@ export const ANALYZR_MODULES: ModuleDeclaration[] = [
   OverlaysModule,
   analyzrIdModule,
   analyzrColorPickerModule,
+  analyzrChainModelingModule,
 ];

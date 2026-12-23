@@ -15,12 +15,13 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "5.3.1",
-    "@fontsource-variable/geist-mono": "5.3.1",
-    "@miragon/value-chain-renderer": "0.11.1",
-    "@miragon/value-chain-schema-model": "0.7.3",
     "@analyzr/client": "workspace:0.0.0",
     "@analyzr/contracts": "workspace:0.0.0",
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@miragon/modeler-diagram-js": "0.1.0",
+    "@miragon/value-chain-renderer": "0.13.0",
+    "@miragon/value-chain-schema-model": "0.9.0",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "bpmn-js": "18.33.1",

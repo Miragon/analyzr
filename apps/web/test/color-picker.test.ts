@@ -26,7 +26,6 @@ function picker() {
     { registerProvider: (id, p) => registered.push([id, p]) },
     {
       setColor: (e, color) => colored.push([e.id, color]),
-      updateProperties: () => undefined,
       updateLabel: () => undefined,
     },
   );
