@@ -118,22 +118,22 @@
 }
 
 /*
- * The boxes' names follow the zoom in the renderer (decisions 47 and 48): two lines from 0.85,
- * one line of 11 px on screen from 0.3, none below. The text rows (a focus group's header, „und n
- * weitere“, the strip's header) are 11 px on screen from 0.3 (12 px of the drawing from about
- * 0.917) and hide below 0.3 with the names; below 0.3 the hits, the selection and its neighbours
- * keep a label.
+ * The boxes' names and the text rows follow the zoom in the renderer (decisions 47 and 48, its
+ * `display` and `font-size`): names on two lines from 0.85, on one line of 11 px on screen from
+ * 0.3, none below; below 0.3 the hits, the selection and its neighbours keep a label.
  */
-.analyzr-net[data-names='far'] .analyzr-net-caption {
-  visibility: hidden;
-}
 
 /*
- * The overlays: „2 offen“, „2×“ and the labels kept below zoom 0.3 (11 px at every zoom). Their
- * font, line, padding and border are `overlaySize`'s (`labels.ts`), which places „2×“ from 0.3.
- * Top-aligned in diagram-js' overlay box: on its baseline an overlay sat about 4 px below its
- * anchor, which the transforms below do not reckon with.
+ * The overlays: „2 offen“, „2×“, the count tag and the labels kept below zoom 0.3 (11 px at every
+ * zoom). Their font, line, padding and border are `overlaySize`'s (`labels.ts`), which places
+ * „2×“ from 0.3. Top-aligned in diagram-js' overlay box: on its baseline an overlay sat about
+ * 4 px below its anchor, which the transforms below do not reckon with. diagram-js' box around
+ * each (`.djs-overlay`) stays at the anchor, untransformed, beside a tag or a badge over the
+ * edges leaving the box: it lets clicks and hovers through, as the overlays do.
  */
+.analyzr-net .djs-overlay-analyzr-net {
+  pointer-events: none;
+}
 .analyzr-net .analyzr-net-badge,
 .analyzr-net .analyzr-net-count,
 .analyzr-net .analyzr-net-far-label {
@@ -153,17 +153,27 @@
   box-shadow: var(--cd-shadow-1);
   pointer-events: none;
 }
-/* From 0.85 on the box's top border, mostly above it; below 0.3 fully above it. */
+/* From 0.85 on the box's top border, mostly above it (below 0.3 none is set). */
 .analyzr-net .analyzr-net-badge {
   position: relative;
   z-index: 1;
   transform: translate(-100%, -70%);
 }
-.analyzr-net[data-names='far'] .analyzr-net-badge {
-  transform: translate(-100%, -100%);
-}
+/* „2×“ on its point or 2 px (`OVERLAY_GAP`) beside it, by its side (`countRect`). */
 .analyzr-net .analyzr-net-count {
   transform: translate(-50%, -50%);
+}
+.analyzr-net .analyzr-net-count[data-side='above'] {
+  transform: translate(-50%, calc(-100% - 2px));
+}
+.analyzr-net .analyzr-net-count[data-side='below'] {
+  transform: translate(-50%, 2px);
+}
+.analyzr-net .analyzr-net-count[data-side='left'] {
+  transform: translate(calc(-100% - 2px), -50%);
+}
+.analyzr-net .analyzr-net-count[data-side='right'] {
+  transform: translate(2px, -50%);
 }
 .analyzr-net .analyzr-net-far-label {
   display: none;

@@ -3,7 +3,16 @@ import type Overlays from 'diagram-js/lib/features/overlays/Overlays';
 import type { Element } from 'diagram-js/lib/model/Types';
 
 import { edgeLabelPoint, type Drawing, type DrawingState } from './drawing';
-import { ONE_LINE_MIN_ZOOM, nameMode, overlaySize, tagText, type Measure } from './labels';
+import {
+  ONE_LINE_MIN_ZOOM,
+  TWO_LINES_MIN_ZOOM,
+  ZOOM_ROUNDING,
+  nameMode,
+  overlaySize,
+  tagText,
+  type Measure,
+  type NameMode,
+} from './labels';
 
 /**
  * The map's text overlays (M5 §4.4), `textContent` only as the chain's overlays do: „2×“ on an
@@ -17,10 +26,11 @@ import { ONE_LINE_MIN_ZOOM, nameMode, overlaySize, tagText, type Measure } from 
  * one line, the number as a tag inside the process's own box at its right end („Zahl im
  * Kasten“, the name cut before it, `labels.ts`), so it is never beside another box; from 0.85,
  * where names show on two lines, „2 offen“ on its box's top border, clear of the two lines of
- * the box above (D29); below 0.3 fully above it. „2 offen“ comes after the name so it is drawn
- * above it. From 0.3 to 0.85 „2×“ (18 px tall) cannot always sit on its edge's middle, which can
- * run 15 px beside a box: {@link countPlaces} puts it at the middle of the edge's longest segment
- * or beside it, else on another segment, clear of every box.
+ * the box above (D29); below 0.3, where no box shows a name, none. „2 offen“ comes after the
+ * name so it is drawn above it. From 0.3 to 0.85 „2×“ (18 px tall) cannot always sit on its
+ * edge's middle, which can run 15 px beside a box: {@link countPlaces} puts it at the middle of
+ * the edge's longest segment or beside it, else on another segment, clear of every box. The
+ * stylesheet lets every click and hover through the overlays to the drawing below.
  */
 
 /** The overlay type of the map, removed as a whole before every new state. */
@@ -81,6 +91,19 @@ export const OVERLAY_GAP = 2;
 
 type Size = { readonly width: number; readonly height: number };
 
+/**
+ * Where „2×“ stands at its point: centred on it (`middle`), or {@link OVERLAY_GAP} on screen
+ * beside it, above or below a level segment's middle, left or right of an upright one's. The
+ * stylesheet moves it by its side (`data-side`), so it keeps that gap at every zoom.
+ */
+export type CountSide = 'middle' | 'above' | 'below' | 'left' | 'right';
+
+/** A place of „2×“: a point on its edge and its side there. */
+export interface CountPlace {
+  readonly at: Point;
+  readonly side: CountSide;
+}
+
 /** The rectangle (drawing px) an overlay of `size` (screen px) centred on `at` takes at `zoom`. */
 export function centredRect(at: Point, size: Size, zoom: number): Box {
   const width = size.width / zoom;
@@ -88,15 +111,56 @@ export function centredRect(at: Point, size: Size, zoom: number): Box {
   return { x: at.x - width / 2, y: at.y - height / 2, width, height };
 }
 
+/** The rectangle (drawing px) „2×“ of `size` (screen px) takes at its `place` at `zoom`. */
+export function countRect(place: CountPlace, size: Size, zoom: number): Box {
+  const box = centredRect(place.at, size, zoom);
+  const away = (axis: number) => axis / 2 / zoom + OVERLAY_GAP / zoom;
+  switch (place.side) {
+    case 'above':
+      return { ...box, y: box.y - away(size.height) };
+    case 'below':
+      return { ...box, y: box.y + away(size.height) };
+    case 'left':
+      return { ...box, x: box.x - away(size.width) };
+    case 'right':
+      return { ...box, x: box.x + away(size.width) };
+    default:
+      return box;
+  }
+}
+
+const around = (a: Box, b: Box): Box => {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  };
+};
+
 /**
- * Where „2×“ (of `size` on screen) may sit on an edge, in this order: for each segment, longest
- * first, its middle ({@link edgeLabelPoint} for the longest), then beside it, above and below a
- * level segment or left and right of an upright one, {@link OVERLAY_GAP} clear of the line.
+ * The least zoom 0.3 stands for ({@link ZOOM_ROUNDING}) up to 0.85: the zooms „2×“ keeps its
+ * place across.
  */
-export function countPoints(points: readonly Point[], size: Size, zoom: number): Point[] {
-  const width = size.width / zoom;
-  const height = size.height / zoom;
-  const gap = OVERLAY_GAP / zoom;
+const ONE_LINE_ZOOMS = [ONE_LINE_MIN_ZOOM - ZOOM_ROUNDING, TWO_LINES_MIN_ZOOM] as const;
+
+/**
+ * What „2×“ at `place` covers of the drawing across 0.3 to 0.85: its rectangles there lie within
+ * the box around its rectangles at both ends, since each side only shrinks towards its point.
+ */
+export function countReach(place: CountPlace, size: Size): Box {
+  const [least, most] = ONE_LINE_ZOOMS;
+  return around(countRect(place, size, least), countRect(place, size, most));
+}
+
+/**
+ * Where „2×“ may sit on an edge, in this order: for each segment, longest first, its middle
+ * ({@link edgeLabelPoint} for the longest), then beside it, above and below a level segment or
+ * left and right of an upright one.
+ */
+export function countPoints(points: readonly Point[]): CountPlace[] {
   const segments = points
     .slice(1)
     .map((b, i) => ({
@@ -107,11 +171,10 @@ export function countPoints(points: readonly Point[], size: Size, zoom: number):
     // stable: of two equally long segments the first comes first, as in `edgeLabelPoint`
     .sort((s, t) => t.length - s.length);
   return segments.flatMap(({ a, b }) => {
-    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const level = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
-    return level
-      ? [m, { x: m.x, y: m.y - height / 2 - gap }, { x: m.x, y: m.y + height / 2 + gap }]
-      : [m, { x: m.x - width / 2 - gap, y: m.y }, { x: m.x + width / 2 + gap, y: m.y }];
+    const sides: CountSide[] = level ? ['middle', 'above', 'below'] : ['middle', 'left', 'right'];
+    return sides.map((side) => ({ at, side }));
   });
 }
 
@@ -120,46 +183,45 @@ const overlapArea = (a: Box, b: Box) =>
   Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
 /**
- * Where „2×“ sits from 0.3 to 0.85, its centre per edge id, reckoned at `zoom` (0.3, the least of
- * that range: „2×“ takes the most of the drawing there, and centred on the same point it only
- * shrinks as the zoom grows, so a place clear at 0.3 is clear up to 0.85 and nothing moves while
- * the zoom changes within). `measure` measures its text on screen (`OVERLAY_FONT_CSS`). Each
- * takes the first of its places that is clear of every box (so of every name and count tag) and
- * of the „2×“ placed before it; where none is, the first clear of the boxes that overlaps the
- * others least; where no place is clear of the boxes, the edge's middle (as from 0.85). The
- * boxes are every drawn box, the dimmed ones too (their names show).
+ * Where „2×“ sits from 0.3 to 0.85, its place per edge id, one for the whole range: at a place
+ * it stays {@link OVERLAY_GAP} beside its line on screen at every zoom, and what it covers there
+ * ({@link countReach}) is reckoned once, so nothing moves on its line while the zoom changes
+ * within. `measure` measures its text on screen (`OVERLAY_FONT_CSS`). Each takes the first of
+ * its places that is clear of every box (so of every name and count tag) and of the „2×“ placed
+ * before it; where none is, the first clear of the boxes that overlaps the others least; where no
+ * place is clear of the boxes, the edge's middle (as from 0.85). The boxes are every drawn box,
+ * the dimmed ones too (their names show).
  */
 export function countPlaces(
   drawing: Drawing,
   state: DrawingState,
   measure: Measure,
-  zoom: number = ONE_LINE_MIN_ZOOM,
-): ReadonlyMap<string, Point> {
+): ReadonlyMap<string, CountPlace> {
   const placed: Box[] = [];
   const clearOfBoxes = (rect: Box) => drawing.nodes.every((n) => overlapArea(rect, n.box) === 0);
   const overlapOfPlaced = (rect: Box) => placed.reduce((sum, p) => sum + overlapArea(rect, p), 0);
-  const counts = new Map<string, Point>();
+  const counts = new Map<string, CountPlace>();
   for (const edge of drawing.edges) {
     if (state.hidden.has(edge.id) || state.dimmed.has(edge.id)) continue;
     const text = countText(state.counts.get(edge.id) ?? 0);
     if (text === null) continue;
     const size = overlaySize(text, measure);
-    const options = countPoints(edge.points, size, zoom).map((at) => ({
-      at,
-      rect: centredRect(at, size, zoom),
+    const options = countPoints(edge.points).map((place) => ({
+      place,
+      rect: countReach(place, size),
     }));
     if (options.length === 0) continue;
     // the first clear of the boxes that overlaps the placed „2×“ least: none, where it can
     const best = options
       .filter((o) => clearOfBoxes(o.rect))
       .map((o) => ({ ...o, overlap: overlapOfPlaced(o.rect) }))
-      .reduce<{ at: Point; rect: Box; overlap: number } | undefined>(
+      .reduce<{ place: CountPlace; rect: Box; overlap: number } | undefined>(
         (b, o) => (b === undefined || o.overlap < b.overlap ? o : b),
         undefined,
       );
     const chosen = best ?? options[0]!;
     placed.push(chosen.rect);
-    counts.set(edge.id, chosen.at);
+    counts.set(edge.id, chosen.place);
   }
   return counts;
 }
@@ -167,17 +229,27 @@ export function countPlaces(
 // ---------------------------------------------------------------- the overlays
 
 /**
- * Adds the overlays of `state` to the drawn elements (`elementOf(id)`); returns the cleanup.
- * `oneLine` (from 0.3 to 0.85 only) carries „2×“'s places ({@link countPlaces}): the open ends
- * then show as the count tag inside the box and „2×“ at its place; without it „2 offen“ sits on
- * the box's border and „2×“ on its edge's middle, as from 0.85.
+ * What the overlays stand for: the names' mode at the zoom (`nameMode`) and, from 0.3 to 0.85,
+ * „2×“'s places ({@link countPlaces}).
+ */
+export interface OverlayView {
+  readonly mode: NameMode;
+  readonly counts?: ReadonlyMap<string, CountPlace>;
+}
+
+/**
+ * Adds the overlays of `state` to the drawn elements (`elementOf(id)`); returns the cleanup. By
+ * `view`'s mode: from 0.3 to 0.85 (`line`) the open ends as the count tag inside the box and
+ * „2×“ at its place; from 0.85 (`lines`) „2 offen“ on the box's border and „2×“ on its edge's
+ * middle; below 0.3 (`far`) no open ends (no box shows a name there, and „2 offen“ fully above a
+ * box covered the box above it, S1) and „2×“ on its edge's middle.
  */
 export function applyOverlays(
   overlays: Overlays,
   drawing: Drawing,
   state: DrawingState,
   elementOf: (id: string) => Element | undefined,
-  oneLine: { readonly counts: ReadonlyMap<string, Point> } | null = null,
+  view: OverlayView = { mode: 'lines' },
 ): () => void {
   for (const node of drawing.nodes) {
     const element = elementOf(node.id);
@@ -189,7 +261,7 @@ export function applyOverlays(
         scale: false,
       });
     }
-    if (oneLine !== null) {
+    if (view.mode === 'line') {
       const tag = countTag(node.openEnds);
       if (tag !== null)
         overlays.add(element, OVERLAY_TYPE, {
@@ -199,7 +271,7 @@ export function applyOverlays(
         });
       continue;
     }
-    const open = openEndsText(node.openEnds);
+    const open = view.mode === 'lines' ? openEndsText(node.openEnds) : null;
     if (open !== null) {
       overlays.add(element, OVERLAY_TYPE, {
         position: badgeAnchor(node.box),
@@ -211,17 +283,18 @@ export function applyOverlays(
   for (const edge of drawing.edges) {
     if (state.hidden.has(edge.id) || state.dimmed.has(edge.id)) continue;
     const text = countText(state.counts.get(edge.id) ?? 0);
-    const at = oneLine?.counts.get(edge.id) ?? edgeLabelPoint(edge.points);
+    const middle = edgeLabelPoint(edge.points);
+    const place: CountPlace | null =
+      (view.mode === 'line' ? view.counts?.get(edge.id) : undefined) ??
+      (middle === null ? null : { at: middle, side: 'middle' });
     const element = elementOf(edge.id);
-    if (text === null || at === null || !element) continue;
+    if (text === null || place === null || !element) continue;
     // An overlay on a connection is placed from the top left of its waypoints' box.
-    const left = at.x - Math.min(...edge.points.map((p) => p.x));
-    const top = at.y - Math.min(...edge.points.map((p) => p.y));
-    overlays.add(element, OVERLAY_TYPE, {
-      position: { top, left },
-      html: span('analyzr-net-count', text),
-      scale: false,
-    });
+    const left = place.at.x - Math.min(...edge.points.map((p) => p.x));
+    const top = place.at.y - Math.min(...edge.points.map((p) => p.y));
+    const html = span('analyzr-net-count', text);
+    html.dataset['side'] = place.side;
+    overlays.add(element, OVERLAY_TYPE, { position: { top, left }, html, scale: false });
   }
   return () => overlays.remove({ type: OVERLAY_TYPE });
 }
@@ -232,17 +305,18 @@ export interface OverlayZoom {
   drawn(drawing: Drawing, measure: Measure): void;
   /** A new state of the drawn elements (filters, selection, search): its overlays. */
   applied(state: DrawingState): void;
-  /** The zoom changed: the overlays again when it enters or leaves 0.3 to 0.85. */
+  /** The zoom changed: the overlays again when it crosses 0.3 or 0.85. */
   zoomed(zoom: number): void;
   /** Removes the overlays. */
   clear(): void;
 }
 
 /**
- * Keeps the overlays of `overlays` at the drawing's zoom (decision 48): from 0.3 to 0.85 the
- * count tags and „2×“ at its places ({@link countPlaces}, reckoned once per drawing and state),
- * else „2 offen“ and „2×“ on its edge's middle. They are set again only on a new state and when
- * the zoom enters or leaves that range, never on a pan or a zoom within it.
+ * Keeps the overlays of `overlays` at the drawing's zoom (decision 48, {@link applyOverlays}):
+ * from 0.3 to 0.85 the count tags and „2×“ at its places ({@link countPlaces}, reckoned once per
+ * drawing and state), from 0.85 „2 offen“ and „2×“ on its edge's middle, below 0.3 that „2×“
+ * alone. They are set again only on a new state and when the zoom crosses 0.3 or 0.85, never on
+ * a pan or a zoom between.
  */
 export function createOverlayZoom(
   overlays: Overlays,
@@ -252,10 +326,10 @@ export function createOverlayZoom(
   let drawing: Drawing | null = null;
   let state: DrawingState | null = null;
   let measure: Measure | null = null;
-  /** Whether the overlays stand for the names on one line; diagram-js starts at 1. */
-  let oneLine = false;
-  /** „2×“'s places there, for the drawing and the state of the moment. */
-  let places: ReadonlyMap<string, Point> | null = null;
+  /** What the names show at the zoom; diagram-js starts at 1. */
+  let mode: NameMode = nameMode(1);
+  /** „2×“'s places from 0.3 to 0.85, for the drawing and the state of the moment. */
+  let places: ReadonlyMap<string, CountPlace> | null = null;
   const remove = () => {
     clear?.();
     clear = null;
@@ -263,15 +337,12 @@ export function createOverlayZoom(
   const show = () => {
     remove();
     if (drawing === null || state === null) return;
-    if (oneLine && places === null && measure !== null)
+    if (mode === 'line' && places === null && measure !== null)
       places = countPlaces(drawing, state, measure);
-    clear = applyOverlays(
-      overlays,
-      drawing,
-      state,
-      elementOf,
-      oneLine ? { counts: places ?? new Map() } : null,
-    );
+    clear = applyOverlays(overlays, drawing, state, elementOf, {
+      mode,
+      counts: places ?? new Map(),
+    });
   };
   return {
     drawn(next, m) {
@@ -287,9 +358,9 @@ export function createOverlayZoom(
       show();
     },
     zoomed(zoom) {
-      const line = nameMode(zoom) === 'line';
-      if (line === oneLine) return;
-      oneLine = line;
+      const next = nameMode(zoom);
+      if (next === mode) return;
+      mode = next;
       show();
     },
     clear: remove,

@@ -34,9 +34,9 @@ import {
  * picks nothing; the page decides, and the selection comes back as `state.selected`. The boxes'
  * names follow the zoom (decisions 47 and 48, `createNameZoom`): two lines from 0.85, one line of
  * 11 px from 0.3 with the open ends as a tag inside the box, below it only the overlay labels of
- * the hits, the selection and its neighbours. The overlays are set again when the zoom enters or
- * leaves 0.3 to 0.85: the tags or „2 offen“, „2×“ at its places or its edge's middle
- * (`createOverlayZoom`).
+ * the hits, the selection and its neighbours. The overlays are set again when the zoom crosses
+ * 0.3 or 0.85: the tags and „2×“ at its places, „2 offen“ and „2×“ on its edge's middle, or that
+ * „2×“ alone (`createOverlayZoom`).
  */
 
 /** What a click picks: the element's id in the drawing (`node-<i>`, `edge-<i>`), or nothing. */
@@ -45,8 +45,8 @@ export type Picked = { kind: 'node' | 'edge'; id: string } | null;
 export interface NetworkDiagram {
   /**
    * Replaces the drawing (no fit; see {@link fit}); `lineMeasure` measures a name on one line at
-   * 11 px, `overlayMeasure` an overlay's text and a count tag's number, for the zoom from 0.3 to
-   * 0.85.
+   * 11 px, `overlayMeasure` an overlay's text, a count tag's number and a text row's text, for
+   * the zoom from 0.3 to 0.85.
    */
   draw(drawing: Drawing, lineMeasure: Measure, overlayMeasure: Measure): void;
   /** Hidden, dimmed, hit and selected elements, the line statuses and the overlays. */

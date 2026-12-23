@@ -12,7 +12,10 @@ import {
 } from '../edge-style';
 import type { DrawnEdge, DrawnNode, DrawnText } from './drawing';
 import {
+  CAPTION_INK_ASCENT,
+  CAPTION_INK_DESCENT,
   CAPTION_SIZE,
+  CAPTION_X,
   NAME_FONT,
   NAME_LINE_HEIGHT,
   captionFontSize,
@@ -176,39 +179,42 @@ export function showName(
 }
 
 /**
- * Geist's ascent and descent (em): a text's box in the browser, from its baseline up and down.
- */
-export const FONT_ASCENT = 1.005;
-export const FONT_DESCENT = 0.295;
-
-/**
- * The baseline of a text row `size` px tall in a row `height` tall: its text box centred on the
- * row's middle (16.26 of 24 at 12 px), so where a row's 11 px on screen are taller than its row
- * (below about 0.6), its text box runs past the row by the same both ways: at 0.3 by 11.87 of the
- * 12 px to the next box.
+ * The baseline of a text row `size` px tall in a row `height` tall: its letters' ink
+ * ({@link CAPTION_INK_ASCENT}, {@link CAPTION_INK_DESCENT}) centred on the row's middle (15.36
+ * of 24 at 12 px), so where they fit the row (`captionFontSize`) they stay inside it.
  */
 export function captionBaseline(height: number, size: number): number {
-  return height / 2 + ((FONT_ASCENT - FONT_DESCENT) / 2) * size;
+  return height / 2 + ((CAPTION_INK_ASCENT - CAPTION_INK_DESCENT) / 2) * size;
 }
 
-/** Sets a drawn text row's font to `size` px of the drawing, on its baseline (decision 48). */
-export function showCaption(gfx: SVGElement, row: DrawnText, size: number): void {
+/**
+ * Sets a drawn text row's font to `size` px of the drawing, on its baseline, or hides it for
+ * `null` (decision 48, `captionFontSize`).
+ */
+export function showCaption(gfx: SVGElement, row: DrawnText, size: number | null): void {
   const text = gfx.querySelector('.analyzr-net-caption');
-  text?.setAttribute('font-size', String(size));
-  text?.setAttribute('y', String(captionBaseline(row.box.height, size)));
+  if (!text) return;
+  if (size === null) {
+    text.setAttribute('display', 'none');
+    return;
+  }
+  text.setAttribute('font-size', String(size));
+  text.setAttribute('y', String(captionBaseline(row.box.height, size)));
+  text.removeAttribute('display');
 }
 
 /** The names of a drawing at a zoom, kept up to date (see {@link createNameZoom}). */
 export interface NameZoom {
   /**
    * A new drawing: its boxes show their names and its text rows their size at the last zoom;
-   * `measure` measures a name on one line at 11 px, `tagMeasure` a count tag's number.
+   * `measure` measures a name on one line at 11 px, `overlayMeasure` a count tag's number and a
+   * text row's text (600 at 11 px, `OVERLAY_FONT_CSS`).
    */
   drawn(
     nodes: readonly DrawnNode[],
     texts: readonly DrawnText[],
     measure: Measure,
-    tagMeasure: Measure,
+    overlayMeasure: Measure,
   ): void;
   /** The zoom changed (or the view only moved): the names follow when what they show changes. */
   zoomed(zoom: number): void;
@@ -216,12 +222,12 @@ export interface NameZoom {
 
 /**
  * Keeps the boxes' names and the text rows at the drawing's zoom (decisions 47 and 48):
- * `container` carries `data-names="lines|line|far"` for the stylesheet (the badge's place, the
- * far labels, the text rows below 0.3), every box shows its name by {@link showName} beside its
- * count tag, and every text row takes {@link captionFontSize}. The texts change only when the
- * zoom crosses 0.3 or 0.85, within 0.3 to 0.85 when the zoom itself changes (the cut follows the
- * box's width on screen), and a row's size when it changes; a pan changes nothing. `gfxOf` finds
- * a drawn element's graphics by its id.
+ * `container` carries `data-names="lines|line|far"` for the stylesheet (the far labels), every
+ * box shows its name by {@link showName} beside its count tag, and every text row takes
+ * {@link captionFontSize} for its text's width. The names change only when the zoom crosses 0.3
+ * or 0.85 and, within 0.3 to 0.85, when the zoom itself changes (the cut follows the box's width
+ * on screen); a row only when its size changes; a pan changes nothing. `gfxOf` finds a drawn
+ * element's graphics by its id.
  */
 export function createNameZoom(
   container: HTMLElement,
@@ -229,39 +235,40 @@ export function createNameZoom(
 ): NameZoom {
   // diagram-js starts at scale 1
   let zoom = 1;
-  let shown: { mode: NameMode; zoom: number; caption: number } | null = null;
+  let shown: { mode: NameMode; zoom: number } | null = null;
   let nodes: readonly DrawnNode[] = [];
-  let texts: readonly DrawnText[] = [];
+  /** Each text row with its text's width at 11 px on screen and the size it shows at. */
+  let rows: { row: DrawnText; width: number; size: number | null | undefined }[] = [];
   /** Each box's count tag's width on screen (0 for none). */
   let tags = new Map<string, number>();
   let measure: Measure | null = null;
   const update = (force: boolean) => {
     const mode = nameMode(zoom);
-    const caption = captionFontSize(zoom);
     container.dataset['names'] = mode;
+    if (measure === null) return;
     const names =
       force || shown === null || shown.mode !== mode || (mode === 'line' && shown.zoom !== zoom);
-    const captions = force || shown === null || shown.caption !== caption;
-    if (!names && !captions) return;
-    shown = { mode, zoom, caption };
-    if (measure === null) return;
-    if (names)
+    if (names) {
+      shown = { mode, zoom };
       for (const node of nodes) {
         const gfx = gfxOf(node.id);
         if (gfx) showName(gfx, node, zoom, measure, mode, tags.get(node.id) ?? 0);
       }
-    if (captions)
-      for (const row of texts) {
-        const gfx = gfxOf(row.id);
-        if (gfx) showCaption(gfx, row, caption);
-      }
+    }
+    for (const r of rows) {
+      const size = captionFontSize(zoom, r.row.box, r.width);
+      if (!force && size === r.size) continue;
+      r.size = size;
+      const gfx = gfxOf(r.row.id);
+      if (gfx) showCaption(gfx, r.row, size);
+    }
   };
   container.dataset['names'] = nameMode(zoom);
   return {
-    drawn(nextNodes, nextTexts, m, tagMeasure) {
+    drawn(nextNodes, nextTexts, m, overlayMeasure) {
       nodes = nextNodes;
-      texts = nextTexts;
-      tags = new Map(nodes.map((n) => [n.id, tagWidth(n.openEnds, tagMeasure)]));
+      rows = nextTexts.map((row) => ({ row, width: overlayMeasure(row.text), size: undefined }));
+      tags = new Map(nodes.map((n) => [n.id, tagWidth(n.openEnds, overlayMeasure)]));
       measure = m;
       update(true);
     },
@@ -272,7 +279,10 @@ export function createNameZoom(
   };
 }
 
-/** A text row (a focus group's header, „und n weitere“, the strip's header) at 12 px. */
+/**
+ * A text row (a focus group's header, „und n weitere“, the strip's header) at 12 px; its size by
+ * the zoom is {@link createNameZoom}'s.
+ */
 export function drawText(gfx: SVGElement, shape: Shape, row: DrawnText): SVGElement {
   const text = svg(
     'text',
@@ -282,7 +292,7 @@ export function drawText(gfx: SVGElement, shape: Shape, row: DrawnText): SVGElem
       'font-family': NAME_FONT.family,
       'font-size': CAPTION_SIZE,
       'font-weight': row.tone === 'header' ? 600 : 400,
-      x: 2,
+      x: CAPTION_X,
       y: captionBaseline(shape.height, CAPTION_SIZE),
     },
     gfx,

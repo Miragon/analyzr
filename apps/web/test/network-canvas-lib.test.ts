@@ -22,7 +22,11 @@ import {
   type DrawnText,
 } from '@/components/network/canvas/drawing';
 import {
+  CAPTION_INK_ASCENT,
+  CAPTION_INK_DESCENT,
+  CAPTION_MIN_ZOOM,
   CAPTION_SIZE,
+  CAPTION_X,
   ELLIPSIS,
   LABEL_PX,
   NAME_FONT,
@@ -60,19 +64,22 @@ import {
 import {
   BADGE_INSET,
   OVERLAY_GAP,
+  OVERLAY_TYPE,
   applyOverlays,
   badgeAnchor,
   centredRect,
   countPlaces,
+  countReach,
+  countRect,
   countTag,
   countText,
   createOverlayZoom,
   openEndsText,
   tagAnchor,
+  type CountSide,
+  type OverlayView,
 } from '@/components/network/canvas/overlays';
 import {
-  FONT_ASCENT,
-  FONT_DESCENT,
   captionBaseline,
   createNameZoom,
   drawNode,
@@ -305,10 +312,11 @@ describe('names by the zoom (§4.4, decisions 47 and 48)', () => {
           y: Number(line.getAttribute('y')),
         };
       });
-    /** Each text row's font size in the drawing and its baseline. */
+    /** Each text row's font size in the drawing and its baseline, or null where it hides. */
     const captions = () =>
       texts.map((row) => {
         const t = gfx.get(row.id)!.querySelector('.analyzr-net-caption')!;
+        if (t.getAttribute('display') === 'none') return null;
         return { size: Number(t.getAttribute('font-size')), y: Number(t.getAttribute('y')) };
       });
     return { container, gfx, names, shown, captions };
@@ -357,20 +365,14 @@ describe('names by the zoom (§4.4, decisions 47 and 48)', () => {
           expect(one.y + 0.25 * lineFontSize(zoom)).toBeLessThan(NETWORK_NODE_HEIGHT);
         }
     }
-    // below 0.3 the hits, the selection and its neighbours keep the overlay label; it and the
-    // text rows show by the stylesheet's `data-names`: the rows from 0.3, the label only below
-    // 0.3, „2 offen“ fully above its box below 0.3
-    expect(css).toMatch(
-      /\.analyzr-net\[data-names='far'\] \.analyzr-net-caption \{\s*visibility: hidden;/,
-    );
-    expect(css).not.toMatch(/data-names='line'\] \.analyzr-net-caption/);
+    // below 0.3 the hits, the selection and its neighbours keep the overlay label, which shows by
+    // the stylesheet's `data-names` only below 0.3; the text rows show by the renderer alone
+    // (`captionFontSize`, below), so no rule of the stylesheet hides them
+    expect(css).not.toMatch(/data-names='(line|far|lines)'\] \.analyzr-net-caption/);
     expect(css).toMatch(
       /\.analyzr-net\[data-names='far'\] \.analyzr-net-far-label \{\s*display: inline-block;/,
     );
     expect(css).not.toMatch(/data-far|data-place/);
-    expect(css).toMatch(
-      /\.analyzr-net\[data-names='far'\] \.analyzr-net-badge \{\s*transform: translate\(-100%, -100%\);/,
-    );
   });
 
   it('never shows a name smaller on screen when the zoom grows', () => {
@@ -468,7 +470,7 @@ describe('names by the zoom (§4.4, decisions 47 and 48)', () => {
     names.drawn(drawn, rows, measure, mono11);
     expect(shown(1)[0]).toEqual({ lines: [...drawn[0]!.lines] });
     expect(measure).not.toHaveBeenCalled();
-    // a text row at scale 1: its 12 px, its text box centred on the row
+    // a text row at scale 1: its 12 px, its letters centred on the row
     expect(captions()).toEqual([{ size: 12, y: captionBaseline(24, 12) }]);
     names.zoomed(0.9);
     expect(shown(0.9)[1]).toEqual({ lines: ['Order handling'] });
@@ -482,6 +484,7 @@ describe('names by the zoom (§4.4, decisions 47 and 48)', () => {
     expect(shown(0.84)[1]).toMatchObject({ line: 'Order handling' });
     names.zoomed(0.45);
     expect(shown(0.45)[0]).toMatchObject({ line: `Zahlungslauf${ELLIPSIS}` });
+    expect(captions()[0]!.size * 0.45).toBeGreaterThanOrEqual(LABEL_PX);
     names.zoomed(0.6);
     expect(shown(0.6)[0]).toMatchObject({ line: `Zahlungslauf Kredi${ELLIPSIS}` });
     // within: the cut follows the box's width, and the font stays 11 px on screen
@@ -489,7 +492,9 @@ describe('names by the zoom (§4.4, decisions 47 and 48)', () => {
     const at35 = shown(0.35);
     expect(at35[1]).toMatchObject({ line: `Order h${ELLIPSIS}` });
     expect((at35[1] as { px: number }).px).toBeGreaterThanOrEqual(LABEL_PX);
-    expect(captions()[0]!.size * 0.35).toBeGreaterThanOrEqual(LABEL_PX);
+    // the row's letters at 11 px on screen would not fit its 24 px (below 0.413): hidden, as
+    // below 0.45 before decision 48
+    expect(captions()).toEqual([null]);
     // a pan (the same zoom): nothing measured or written again
     measure.mockClear();
     names.zoomed(0.35);
@@ -498,6 +503,7 @@ describe('names by the zoom (§4.4, decisions 47 and 48)', () => {
     names.zoomed(0.29);
     expect(container.dataset['names']).toBe('far');
     expect(shown(0.29).every((s) => s === null)).toBe(true);
+    expect(captions()).toEqual([null]);
     measure.mockClear();
     names.zoomed(0.2);
     expect(measure).not.toHaveBeenCalled();
@@ -507,6 +513,9 @@ describe('names by the zoom (§4.4, decisions 47 and 48)', () => {
     expect(shown(0.3)[1]).toMatchObject({ line: `Order${ELLIPSIS}` });
     names.zoomed(0.85);
     expect(shown(0.85)).toEqual(drawn.map((n) => ({ lines: [...n.lines] })));
+    expect(captions()).toEqual([
+      { size: lineFontSize(0.85), y: captionBaseline(24, lineFontSize(0.85)) },
+    ]);
     // a new drawing shows its names at the zoom of the moment
     const next = boxes([drawn[1]!]);
     next.names.zoomed(0.394);
@@ -606,13 +615,10 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
   /**
    * What `applyOverlays` adds, each overlay's rectangle on screen at `zoom`: a tag by its anchor
    * moved by the stylesheet (its width and TAG_INSET left, half its height up), „2 offen“ by
-   * D29's transform, „2×“ centred on its point.
+   * D29's transform, „2×“ on its point or beside it by its side (`countRect`, the stylesheet's
+   * transforms by `data-side`, pinned below).
    */
-  function added(
-    oneLine: { counts: ReadonlyMap<string, { x: number; y: number }> } | null,
-    zoom: number,
-    measure: Measure = mono6,
-  ) {
+  function added(view: OverlayView, zoom: number, measure: Measure = mono6) {
     const out: { id: string; className: string; text: string; rect: Rect }[] = [];
     const overlays = {
       add: (
@@ -650,13 +656,14 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
             x: o.position.left + Math.min(...points.map((p) => p.x)),
             y: o.position.top + Math.min(...points.map((p) => p.y)),
           };
-          rect = onScreen(centredRect(at, overlaySize(text, measure), zoom), zoom);
+          const side = o.html.dataset['side'] as CountSide;
+          rect = onScreen(countRect({ at, side }, overlaySize(text, measure), zoom), zoom);
         }
         out.push({ id: element.id, className, text, rect });
       },
       remove: vi.fn(),
     };
-    applyOverlays(overlays as never, crowd, quiet, (id) => ({ id }) as never, oneLine);
+    applyOverlays(overlays as never, crowd, quiet, (id) => ({ id }) as never, view);
     return out;
   }
 
@@ -683,6 +690,8 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     expect(TAG_LINE_HEIGHT).toBe(11);
     const rule = /\.analyzr-net \.analyzr-net-tag \{([^}]*)\}/.exec(css)?.[1] ?? '';
     for (const declaration of [
+      // an inline box: a transform moves it (on an inline one the tag would stay outside)
+      'display: inline-block;',
       'vertical-align: top;',
       'box-sizing: border-box;',
       'min-width: 13px;',
@@ -703,7 +712,19 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       'border-radius: var(--cd-radius-sm);',
     ])
       expect(badge).toContain(shared);
-    expect(css).toMatch(/\.analyzr-net \.analyzr-net-sr \{[^}]*clip: rect\(0, 0, 0, 0\);/);
+    // diagram-js' untransformed box around each overlay lets clicks and hovers through to the
+    // edges leaving the box beside a tag (and the box under a badge or „2×“), as the spans do
+    // (diagram-js names that box `djs-overlay-<type>`)
+    expect(OVERLAY_TYPE).toBe('analyzr-net');
+    expect(css).toMatch(/\.analyzr-net \.djs-overlay-analyzr-net \{\s*pointer-events: none;\s*\}/);
+    // „ offen“ out of the flow and clipped: shown, it would widen the tag past its box
+    const sr = /\.analyzr-net \.analyzr-net-sr \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    for (const declaration of [
+      'position: absolute;',
+      'clip: rect(0, 0, 0, 0);',
+      'overflow: hidden;',
+    ])
+      expect(sr, declaration).toContain(declaration);
     // and an overlay's size is the stylesheet's: 11 px on a 16 px line, 6 px padding, 1 px border,
     // its top at its anchor (not on the overlay box's baseline, about 4 px lower)
     expect([OVERLAY_LINE_HEIGHT, OVERLAY_PADDING_X, OVERLAY_BORDER]).toEqual([16, 6, 1]);
@@ -723,7 +744,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     const geist: Measure = (text) => [...text].reduce((w, c) => w + (c === '1' ? 4.7 : 6.8), 0);
     for (const measure of [mono6, geist])
       for (const zoom of ONE_LINE) {
-        const shown = added({ counts: new Map() }, zoom, measure);
+        const shown = added({ mode: 'line', counts: new Map() }, zoom, measure);
         // no „2 offen“ on one line: the tags, one per box with open ends
         expect(shown.filter((o) => o.className === 'analyzr-net-badge')).toEqual([]);
         const tags = shown.filter((o) => o.className === 'analyzr-net-tag');
@@ -759,9 +780,9 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       }
   });
 
-  it('shows „2 offen“ from 0.85 on its box’s top border and below 0.3 above it, as before', () => {
+  it('shows „2 offen“ from 0.85 on its box’s top border, and no open ends below 0.3', () => {
     // D29's place from 0.85: 12.6 px above the border, 5.4 px on it, right of the two lines' start
-    const shown = added(null, 0.85).filter((o) => o.className === 'analyzr-net-badge');
+    const shown = added({ mode: 'lines' }, 0.85).filter((o) => o.className === 'analyzr-net-badge');
     expect(shown.map((o) => o.text)).toEqual([
       '1 offen',
       '1 offen',
@@ -769,7 +790,9 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       '1 offen',
       '1 offen',
     ]);
-    expect(added(null, 0.85).some((o) => o.className === 'analyzr-net-tag')).toBe(false);
+    expect(added({ mode: 'lines' }, 0.85).some((o) => o.className === 'analyzr-net-tag')).toBe(
+      false,
+    );
     for (const o of shown) {
       const node = crowd.nodes.find((n) => n.id === o.id)!;
       const own = onScreen(node.box, 0.85);
@@ -781,14 +804,19 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       for (const a of above)
         expect(o.rect.top).toBeGreaterThanOrEqual(onScreen(a.box, 0.85).bottom - 1e-9);
     }
-    // the stylesheet: on the border from 0.85, fully above below 0.3, no other place
+    // below 0.3 no box shows a name and none its open ends: „2 offen“ fully above its box lay
+    // over the box above (S1); „2×“ stays on its edge's middle
+    const far = added({ mode: 'far' }, 0.29);
+    expect(far.map((o) => o.className)).toEqual(['analyzr-net-count']);
+    // the stylesheet: on the border from 0.85, no other place
     expect(css).toMatch(
       /\.analyzr-net \.analyzr-net-badge \{\s*position: relative;\s*z-index: 1;\s*transform: translate\(-100%, -70%\);/,
     );
+    expect(css).not.toMatch(/\[data-names='far'\] \.analyzr-net-badge/);
     expect(badgeAnchor(crowd.nodes[1]!.box)).toEqual({ top: 0, left: 220 - BADGE_INSET });
   });
 
-  it('sets the tags from 0.3 to 0.85 and „2 offen“ else, again only when the zoom crosses', () => {
+  it('sets the tags from 0.3 to 0.85, „2 offen“ from 0.85, again only when the zoom crosses', () => {
     const log: string[] = [];
     const overlays = {
       add: (element: { id: string }, _type: string, o: { html: HTMLElement }) =>
@@ -813,11 +841,14 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     expect(kinds()).toEqual(['analyzr-net-count', 'analyzr-net-tag']);
     for (const z of [0.6, 0.45, 0.394, 0.3]) zoom.zoomed(z);
     expect(log).toEqual([]);
+    // below 0.3 „2×“ alone
     zoom.zoomed(0.29);
-    expect(kinds()).toEqual(['analyzr-net-badge', 'analyzr-net-count']);
-    // below 0.3 straight to two lines: „2 offen“ stays
-    zoom.zoomed(0.85);
+    expect(kinds()).toEqual(['analyzr-net-count']);
+    zoom.zoomed(0.2);
     expect(log).toEqual([]);
+    // below 0.3 straight to two lines: „2 offen“ again
+    zoom.zoomed(0.85);
+    expect(kinds()).toEqual(['analyzr-net-badge', 'analyzr-net-count']);
     zoom.zoomed(0.6);
     expect(kinds()).toEqual(['analyzr-net-count', 'analyzr-net-tag']);
     // a new state sets them again at the zoom of the moment; a new drawing removes them
@@ -828,25 +859,55 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     expect(log).toEqual(['remove']);
   });
 
-  it('keeps „2×“ clear of every box from 0.3 to 0.85, beside its line where the middle is not', () => {
+  /** How far `rect` lies from the polyline `points` (0 where the line runs through it). */
+  const fromLine = (rect: Rect, points: readonly { x: number; y: number }[]) =>
+    Math.min(
+      ...points.slice(1).map((b, i) => {
+        const a = points[i]!;
+        // the segments here are level or upright: the gap between their boxes
+        const dx = Math.max(0, Math.min(a.x, b.x) - rect.right, rect.left - Math.max(a.x, b.x));
+        const dy = Math.max(0, Math.min(a.y, b.y) - rect.bottom, rect.top - Math.max(a.y, b.y));
+        return Math.hypot(dx, dy);
+      }),
+    );
+
+  it('keeps „2×“ clear of every box from 0.3 to 0.85, on its line or 2 px beside it', () => {
     const counts = countPlaces(crowd, quiet, mono6);
     // „2×“ between Marketplace and Order handling: on its line's middle, clear of both boxes
     // (D34 had to move it below the line, clear of the badges beside the boxes)
-    expect(counts.get('edge-0')).toEqual({ x: 293, y: 442 });
+    expect(counts.get('edge-0')).toEqual({ at: { x: 293, y: 442 }, side: 'middle' });
     for (const zoom of ONE_LINE) {
-      const shown = added({ counts }, zoom).filter((o) => o.className === 'analyzr-net-count');
+      const shown = added({ mode: 'line', counts }, zoom).filter(
+        (o) => o.className === 'analyzr-net-count',
+      );
       expect(shown).toHaveLength(1);
       expect(
         crowd.nodes.filter((n) => meets(shown[0]!.rect, onScreen(n.box, zoom))).map((n) => n.name),
         String(zoom),
       ).toEqual([]);
+      const line = crowd.edges[0]!.points.map((p) => ({ x: p.x * zoom, y: p.y * zoom }));
+      expect(fromLine(shown[0]!.rect, line)).toBe(0);
     }
     // a dimmed or hidden edge gets no place, as it gets no overlay
     expect(countPlaces(crowd, { ...quiet, dimmed: new Set(['edge-0']) }, mono6).size).toBe(0);
     expect(countPlaces(crowd, { ...quiet, hidden: new Set(['edge-0']) }, mono6).size).toBe(0);
+    // the stylesheet moves „2×“ by its side as `countRect` reckons: OVERLAY_GAP beside its point
+    expect(OVERLAY_GAP).toBe(2);
+    for (const [side, transform] of [
+      ['above', 'translate(-50%, calc(-100% - 2px))'],
+      ['below', 'translate(-50%, 2px)'],
+      ['left', 'translate(calc(-100% - 2px), -50%)'],
+      ['right', 'translate(2px, -50%)'],
+    ])
+      expect(css).toContain(
+        `.analyzr-net .analyzr-net-count[data-side='${side}'] {\n  transform: ${transform};\n}`,
+      );
+    expect(css).toMatch(
+      /\.analyzr-net \.analyzr-net-count \{\s*transform: translate\(-50%, -50%\);/,
+    );
   });
 
-  it('moves „2×“ off a box beside the line, on the longest segment first', () => {
+  it('moves „2×“ off a box beside the line, 2 px from it on screen at every zoom', () => {
     // Event 253's „2×“ from Parcel shipping to Kundenbenachrichtigung, 15 px above „Speditions…“
     const line: Drawing = {
       ...crowd,
@@ -867,22 +928,78 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       ],
     };
     const size = overlaySize('2×', mono6);
-    const at = countPlaces(line, quiet, mono6).get('edge-0')!;
+    const place = countPlaces(line, quiet, mono6).get('edge-0')!;
     expect(edgeLabelPoint(line.edges[0]!.points)).toEqual({ x: 1081, y: 79 });
-    expect(at.x).toBe(1081);
-    expect(at.y).toBeCloseTo(79 - (size.height / 2 + OVERLAY_GAP) / 0.3, 9);
-    for (const zoom of ONE_LINE)
-      expect(line.nodes.some((n) => overlapping(centredRect(at, size, zoom), n.box))).toBe(false);
+    expect(place).toEqual({ at: { x: 1081, y: 79 }, side: 'above' });
+    // what it covers across the range, clear of both boxes
+    expect(line.nodes.some((n) => overlapping(countReach(place, size), n.box))).toBe(false);
+    for (const zoom of ONE_LINE) {
+      const rect = countRect(place, size, zoom);
+      expect(line.nodes.some((n) => overlapping(rect, n.box))).toBe(false);
+      // centred above the line's middle, its bottom 2 px above the line on screen, not drifting
+      // away as the zoom grows (a place fixed in the drawing at 0.3 stood 22 px off at 0.849)
+      expect(rect.x + rect.width / 2).toBeCloseTo(1081, 9);
+      expect((79 - (rect.y + rect.height)) * zoom).toBeCloseTo(OVERLAY_GAP, 9);
+      expect(rect.height * zoom).toBeCloseTo(size.height, 9);
+      const reach = countReach(place, size);
+      expect(rect.y).toBeGreaterThanOrEqual(reach.y - 1e-9);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(reach.y + reach.height + 1e-9);
+    }
+    // the overlay carries its side for the stylesheet, anchored at the line's middle (from the
+    // top left of the waypoints' box); from 0.85 and below 0.3 centred there
+    const count = (view: OverlayView) => {
+      const out: { side: string | undefined; position: { top: number; left: number } }[] = [];
+      const overlays = {
+        add: (_e: unknown, _t: string, o: { html: HTMLElement; position: never }) => {
+          if (o.html.className === 'analyzr-net-count')
+            out.push({ side: o.html.dataset['side'], position: o.position });
+        },
+        remove: vi.fn(),
+      };
+      applyOverlays(overlays as never, line, quiet, (id) => ({ id }) as never, view);
+      return out;
+    };
+    const counts = new Map([['edge-0', place]]);
+    expect(count({ mode: 'line', counts })).toEqual([
+      { side: 'above', position: { top: 79 - 79, left: 1081 - 920 } },
+    ]);
+    for (const mode of ['lines', 'far'] as const)
+      expect(count({ mode, counts })).toEqual([
+        { side: 'middle', position: { top: 0, left: 1081 - 920 } },
+      ]);
     // from 0.85 on its line's middle again, clear of the box 15 px below it
     expect(overlapping(centredRect({ x: 1081, y: 79 }, size, 0.85), line.nodes[0]!.box)).toBe(
       false,
     );
+    // an upright segment: left of it, then right
+    const upright: Drawing = {
+      ...line,
+      nodes: [{ ...crowd.nodes[0]!, id: 'node-0', box: box(940, 170) }],
+      edges: [
+        {
+          ...crowd.edges[0]!,
+          points: [
+            { x: 934, y: 0 },
+            { x: 934, y: 400 },
+          ],
+        },
+      ],
+    };
+    const left = countPlaces(upright, quiet, mono6).get('edge-0')!;
+    expect(left).toEqual({ at: { x: 934, y: 200 }, side: 'left' });
+    for (const zoom of ONE_LINE) {
+      const rect = countRect(left, size, zoom);
+      expect((934 - (rect.x + rect.width)) * zoom).toBeCloseTo(OVERLAY_GAP, 9);
+    }
     // a place clear of the boxes overlaps another „2×“ least; none clear: the middle
     const boxed: Drawing = {
       ...line,
       nodes: [{ ...crowd.nodes[0]!, id: 'node-0', box: { x: 900, y: 0, width: 400, height: 400 } }],
     };
-    expect(countPlaces(boxed, quiet, mono6).get('edge-0')).toEqual({ x: 1081, y: 79 });
+    expect(countPlaces(boxed, quiet, mono6).get('edge-0')).toEqual({
+      at: { x: 1081, y: 79 },
+      side: 'middle',
+    });
   });
 });
 
@@ -890,75 +1007,174 @@ const overlapping = (a: Box, b: Box) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 describe('the text rows by the zoom (§4.4, decision 48)', () => {
-  /** A process with `count` neighbours each way: both groups with „und n weitere“. */
-  function both(count: number) {
-    const ns = [
-      networkNode({ ref: 'z#P', name: 'Zentrum' }),
-      ...Array.from({ length: count }, (_, i) =>
-        networkNode({ ref: `i${String(i).padStart(2, '0')}#P`, name: `Eingang ${i}` }),
-      ),
-      ...Array.from({ length: count }, (_, i) =>
-        networkNode({ ref: `o${String(i).padStart(2, '0')}#P`, name: `Ausgang ${i}` }),
-      ),
-    ];
-    const es = ns.slice(1).map((n) =>
+  /**
+   * A process with `incoming` neighbours calling it, `outgoing` it calls and `both` joined both
+   * ways (drawn under „Eingehend“, their edges back along the stacked column's lanes).
+   */
+  function focusNet(incoming: number, outgoing: number, both = 0) {
+    const named = (prefix: string, n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        networkNode({ ref: `${prefix}${String(i).padStart(2, '0')}#P`, name: `${prefix} ${i}` }),
+      );
+    const ins = named('i', incoming);
+    const outs = named('o', outgoing);
+    const boths = named('b', both);
+    const call = (from: string, to: string) =>
       networkEdge({
         type: 'call',
-        from: n.ref.startsWith('i') ? n.ref : 'z#P',
-        to: n.ref.startsWith('i') ? 'z#P' : n.ref,
-        relations: [networkMember({ id: `rel_${n.ref}`, status: 'accepted' })],
-      }),
+        from,
+        to,
+        relations: [networkMember({ id: `rel_${from}_${to}`, status: 'accepted' })],
+      });
+    return processNetwork(
+      [networkNode({ ref: 'z#P', name: 'Zentrum' }), ...ins, ...outs, ...boths],
+      [
+        ...ins.map((n) => call(n.ref, 'z#P')),
+        ...outs.map((n) => call('z#P', n.ref)),
+        ...boths.flatMap((n) => [call(n.ref, 'z#P'), call('z#P', n.ref)]),
+      ],
     );
-    return processNetwork(ns, es);
   }
-  /** Geist's widest of these words, 0.61 em a character at 600 (Ausgehend), taken as 0.65. */
-  const EM = 0.65;
-  /** A text row's text box at `size` px of the drawing: Geist's ascent and descent around it. */
-  const textBox = (row: DrawnText, size: number): Box => {
+  /** Geist's advances at 600 (em, fonttools on the shipped font), a text at 11 px on screen. */
+  const ADVANCE: Record<string, number> = {
+    ...{ ' ': 0.236, '0': 0.683, '1': 0.427, '2': 0.642, '3': 0.637, '4': 0.643, '5': 0.656 },
+    ...{ '6': 0.615, '7': 0.538, '8': 0.644, '9': 0.618, A: 0.709, E: 0.615, N: 0.748, O: 0.763 },
+    ...{ V: 0.709, b: 0.621, d: 0.621, e: 0.591, g: 0.62, h: 0.601, i: 0.269, m: 0.892 },
+    ...{ n: 0.601, r: 0.409, s: 0.553, t: 0.427, u: 0.597, w: 0.839, z: 0.567 },
+  };
+  const geist11: Measure = (text) =>
+    [...text].reduce((w, c) => w + (ADVANCE[c] ?? 0.7), 0) * LABEL_PX;
+  /** A row's letters at `size` px of the drawing: their ink around the baseline, their width. */
+  const ink = (row: DrawnText, size: number): Box => {
     const baseline = row.box.y + captionBaseline(row.box.height, size);
     return {
-      x: row.box.x + 2,
-      y: baseline - FONT_ASCENT * size,
-      width: [...row.text].length * EM * size,
-      height: (FONT_ASCENT + FONT_DESCENT) * size,
+      x: row.box.x + CAPTION_X,
+      y: baseline - CAPTION_INK_ASCENT * size,
+      width: (geist11(row.text) * size) / LABEL_PX,
+      height: (CAPTION_INK_ASCENT + CAPTION_INK_DESCENT) * size,
     };
   };
+  const inside = (a: Box, b: Box) =>
+    a.x >= b.x - 1e-9 &&
+    a.x + a.width <= b.x + b.width + 1e-9 &&
+    a.y >= b.y - 1e-9 &&
+    a.y + a.height <= b.y + b.height + 1e-9;
+  /** Whether a segment of `points` runs through `r` (Liang–Barsky). */
+  const crosses = (r: Box, points: readonly { x: number; y: number }[]) =>
+    points.slice(1).some((b, i) => {
+      const a = points[i]!;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      let t0 = 0;
+      let t1 = 1;
+      for (const [p, q] of [
+        [-dx, a.x - r.x],
+        [dx, r.x + r.width - a.x],
+        [-dy, a.y - r.y],
+        [dy, r.y + r.height - a.y],
+      ] as const) {
+        if (p === 0) {
+          if (q < 0) return false;
+          continue;
+        }
+        const t = q / p;
+        if (p < 0) t0 = Math.max(t0, t);
+        else t1 = Math.min(t1, t);
+        if (t0 > t1) return false;
+      }
+      return true;
+    });
+  const ZOOMS = [
+    0.2995, 0.3, 0.31, 0.323, 0.35, 0.394, 0.407, 0.413, 0.414, 0.42, 0.449, 0.45, 0.549, 0.6,
+    0.626, 0.627, 0.741, 0.849, 0.85, 0.917, 1,
+  ];
 
-  it('shows each row at 11 px on screen from 0.3 (12 px of the drawing from 0.917), on no box', () => {
-    const wide = both(12);
+  it('follows the names where a row’s letters fit it, else shows from 0.45 at 12 px as before', () => {
+    const wide = focusNet(12, 12);
     const columns = chooseFocusLayout(wide, 'z#P', 'desktop', { width: 4000, height: 4000 })!;
     const stacked = chooseFocusLayout(wide, 'z#P', 'phone', NETWORK_VIEWPORTS.phone)!;
-    expect([columns.rule, stacked.rule]).toEqual(['columns', 'stacked-capped']);
-    const strip = overviewDrawing(network, rowGeometry(), true, wrap);
+    // the rules review's stacked views: „und n weitere“ beside the lanes back to both-way ones
+    const laneNets = [focusNet(5, 0, 1), focusNet(8, 0, 2), focusNet(16, 4, 4)];
+    const lanes = laneNets.map((n) =>
+      chooseFocusLayout(n, 'z#P', 'phone', NETWORK_VIEWPORTS.phone)!,
+    );
+    expect([columns.rule, stacked.rule, ...lanes.map((l) => l.rule)]).toEqual([
+      'columns',
+      'stacked-capped',
+      'stacked-capped',
+      'stacked-capped',
+      'stacked-capped',
+    ]);
     const drawings = [
       focusDrawing(wide, columns.layout, columns.rule, wrap),
       focusDrawing(wide, stacked.layout, stacked.rule, wrap),
-      strip,
+      ...lanes.map((l, i) => focusDrawing(laneNets[i]!, l.layout, l.rule, wrap)),
+      overviewDrawing(network, rowGeometry(), true, wrap),
     ];
     expect(drawings.map((d) => d.texts.map((t) => t.text))).toEqual([
       ['Eingehend', 'und 2 weitere', 'Ausgehend', 'und 2 weitere'],
       ['Eingehend', 'und 8 weitere', 'Ausgehend', 'und 8 weitere'],
+      ['Eingehend', 'und 2 weitere'],
+      ['Eingehend', 'und 6 weitere'],
+      ['Eingehend', 'und 16 weitere', 'Ausgehend'],
       ['Ohne Verbindung im Netz'],
     ]);
-    for (const zoom of [0.3, 0.323, 0.394, 0.45, 0.6, 0.849, 0.85, 0.917, 1]) {
-      const size = captionFontSize(zoom);
-      // 11 px on screen at the least exact zoom, 12 px of the drawing where that is more
-      expect(size * (zoom - ZOOM_ROUNDING)).toBeGreaterThanOrEqual(LABEL_PX);
-      expect(size).toBeGreaterThanOrEqual(CAPTION_SIZE);
+    for (const zoom of ZOOMS)
       for (const d of drawings)
         for (const row of d.texts) {
-          const text = textBox(row, size);
+          const at = `„${row.text}“ at ${zoom}`;
+          const size = captionFontSize(zoom, row.box, geist11(row.text));
+          // hidden below 0.3 with the names; shown wherever it showed before (from 0.45)
+          if (zoom < ONE_LINE_MIN_ZOOM - ZOOM_ROUNDING / 2) expect(size, at).toBeNull();
+          if (zoom >= CAPTION_MIN_ZOOM) expect(size, at).not.toBeNull();
+          if (size === null) continue;
+          const letters = ink(row, size);
+          if (size * (zoom - ZOOM_ROUNDING) >= LABEL_PX) {
+            // following the names: its letters inside its row, never smaller than 12 px
+            expect(inside(letters, row.box), at).toBe(true);
+            expect(size).toBeGreaterThanOrEqual(CAPTION_SIZE);
+          } else {
+            // else as before decision 48: 12 px of the drawing from 0.45
+            expect(size, at).toBe(CAPTION_SIZE);
+            expect(zoom, at).toBeGreaterThanOrEqual(CAPTION_MIN_ZOOM);
+          }
           expect(
-            d.nodes.filter((n) => overlapping(text, n.box)).map((n) => n.name),
-            `„${row.text}“ at ${zoom}`,
+            d.nodes.filter((n) => overlapping(letters, n.box)).map((n) => n.name),
+            at,
+          ).toEqual([]);
+          expect(
+            d.edges.filter((e) => crosses(letters, e.points)).map((e) => e.key),
+            at,
           ).toEqual([]);
         }
+    // the thresholds: the letters' 0.9 em fit 24 px from 11 × 0.9 / 24 = 0.4125 (the reported
+    // zoom 0.414, by `lineFontSize`'s rounding); a header from there, the strip's 136.4 px at
+    // 11 px fit its 218 from 0.626
+    const header = drawings[0]!.texts[0]!;
+    const width = geist11(header.text);
+    expect(captionFontSize(0.413, header.box, width)).toBeNull();
+    expect(captionFontSize(0.414, header.box, width)).toBe(lineFontSize(0.414));
+    const strip = drawings[5]!.texts[0]!;
+    const stripWidth = geist11(strip.text);
+    expect(stripWidth).toBeCloseTo(136.37, 2);
+    expect(captionFontSize(0.449, strip.box, stripWidth)).toBeNull();
+    expect(captionFontSize(0.45, strip.box, stripWidth)).toBe(CAPTION_SIZE);
+    expect(captionFontSize(0.626, strip.box, stripWidth)).toBe(CAPTION_SIZE);
+    expect(captionFontSize(0.627, strip.box, stripWidth)).toBe(lineFontSize(0.627));
+    // never smaller on screen as the zoom grows, from 0.3 to 1.5 as diagram-js reports it (but
+    // for `lineFontSize`'s rounding, at most 0.2 % above 11 px)
+    for (const row of [header, strip]) {
+      let last = 0;
+      for (let i = 300; i <= 1500; i++) {
+        const size = captionFontSize(i / 1000, row.box, geist11(row.text));
+        const px = size === null ? 0 : size * (i / 1000);
+        expect(px, `„${row.text}“ at ${i / 1000}`).toBeGreaterThanOrEqual(last - 0.002 * LABEL_PX);
+        last = px;
+      }
     }
-    // at 0.3 the text box runs 11.87 px of the drawing past its 24 px row, of the 12 to a box
-    const tallest = (FONT_ASCENT + FONT_DESCENT) * captionFontSize(0.3);
-    expect((tallest - 24) / 2).toBeCloseTo(11.873, 3);
-    expect([captionFontSize(0.92), captionFontSize(1)]).toEqual([CAPTION_SIZE, CAPTION_SIZE]);
-    expect(captionFontSize(0.6)).toBe(lineFontSize(0.6));
+    // 12 px of the drawing from about 0.917, its letters centred on the row
+    expect(captionFontSize(1, header.box, width)).toBe(CAPTION_SIZE);
+    expect(captionBaseline(24, 12)).toBeCloseTo(15.36, 9);
   });
 });
 

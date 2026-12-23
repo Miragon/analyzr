@@ -239,16 +239,39 @@ export function lineFontSize(zoom: number): number {
 
 /** A text row's font size in the drawing (a focus group's header, „und n weitere“, the strip's). */
 export const CAPTION_SIZE = 12;
+/** Where a text row's text starts in its row (drawing px from the row's left). */
+export const CAPTION_X = 2;
+/**
+ * The ink of the text rows' letters in Geist (em), rounded up from fonttools' bounds of the
+ * shipped font: up to 0.726 above the baseline („d“, „b“, the figures), 0.162 below („g“).
+ */
+export const CAPTION_INK_ASCENT = 0.73;
+export const CAPTION_INK_DESCENT = 0.17;
+/** From this zoom a text row that cannot follow the names shows at 12 px, as before. */
+export const CAPTION_MIN_ZOOM = 0.45;
 
 /**
- * A text row's font size in the drawing at the reported `zoom` (decision 48): its
- * {@link CAPTION_SIZE}, or {@link LABEL_PX} on screen ({@link lineFontSize}) where that is more,
- * below about 0.917; so from 0.3, where the rows show, none is below 11 px on screen. On S2's
- * focus layouts and the strip a row so drawn overlaps no box from 0.3 on: it may run past its
- * 24 px row into the room around it, which is 12 px or more to the next box.
+ * A text row's font size in the drawing at the reported `zoom` (decision 48), or `null` where it
+ * hides: `width` is its text's width at {@link LABEL_PX} on screen (in the overlays' 600, at least
+ * as wide as the rows' 400). It follows the names, 11 px on screen ({@link lineFontSize}, 12 px
+ * of the drawing where that is more, from about 0.917), where its letters so fit its row: their
+ * ink within its height and its text within its width; elsewhere {@link CAPTION_SIZE} from
+ * {@link CAPTION_MIN_ZOOM} as before decision 48, and none below it. Below 0.3 none, with the
+ * names. A row that fits at a zoom fits at every greater one, so it never gets smaller on screen
+ * when the zoom grows.
  */
-export function captionFontSize(zoom: number): number {
-  return Math.max(CAPTION_SIZE, lineFontSize(zoom));
+export function captionFontSize(
+  zoom: number,
+  row: { readonly width: number; readonly height: number },
+  width: number,
+): number | null {
+  if (nameMode(zoom) === 'far') return null;
+  const size = Math.max(CAPTION_SIZE, lineFontSize(zoom));
+  const fits =
+    (CAPTION_INK_ASCENT + CAPTION_INK_DESCENT) * size <= row.height &&
+    CAPTION_X + (width * size) / LABEL_PX <= row.width;
+  if (fits) return size;
+  return zoom >= CAPTION_MIN_ZOOM ? CAPTION_SIZE : null;
 }
 
 /** The ratio of an average character's width to the font size, where nothing can measure. */
