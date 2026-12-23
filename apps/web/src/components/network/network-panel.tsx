@@ -293,10 +293,10 @@ export function NetworkLegend() {
           ))}
         </ul>
         <p className="text-muted-foreground">
-          „2×“: mehrere Relationen auf einer Linie. „2 offen“: offene Enden eines Prozesses. Kräftig
-          blau: die Auswahl. Blau gestrichelt umrandet: ein Treffer der Suche; eine blaue Linie:
-          eine Verbindung, deren Nachricht oder Signal die Suche findet. Abgelehnte Relationen zeigt
-          nur die Liste.
+          „2×“: mehrere Relationen auf einer Linie. „2 offen“ oder eine Zahl rechts im Kasten:
+          offene Enden eines Prozesses. Kräftig blau: die Auswahl. Blau gestrichelt umrandet: ein
+          Treffer der Suche; eine blaue Linie: eine Verbindung, deren Nachricht oder Signal die
+          Suche findet. Abgelehnte Relationen zeigt nur die Liste.
         </p>
       </div>
     </section>

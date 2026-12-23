@@ -386,6 +386,10 @@ describe('the process network map', () => {
     await userEvent.click(legend);
     expect(legend.getAttribute('aria-expanded')).toBe('true');
     expect(aside.textContent).toContain('Vorgeschlagengestrichelt');
+    // both ways a box shows its open ends: „2 offen“ from 0.85, the tag of 0.3 to 0.85
+    expect(aside.textContent).toContain(
+      '„2 offen“ oder eine Zahl rechts im Kasten: offene Enden eines Prozesses.',
+    );
     expect(aside.textContent).toContain(
       'Kräftig blau: die Auswahl. Blau gestrichelt umrandet: ein Treffer der Suche',
     );
