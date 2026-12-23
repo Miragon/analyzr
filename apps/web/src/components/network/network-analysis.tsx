@@ -133,11 +133,13 @@ export function AnalysisActions({
     toggle.current?.focus();
   };
   // The arrow keys move the choice in the list (Radix checks the option they reach): Enter on an
-  // option or „Wege zeigen“ asks for the paths; Esc closes the list, not the process view.
+  // option or „Wege zeigen“ asks for the paths; Esc closes the list, neither the process view nor
+  // a phone's sheet, whose Escape would leave the focus in its inert content.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!picking) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       close();
       return;
     }

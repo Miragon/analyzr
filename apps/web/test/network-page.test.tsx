@@ -1512,6 +1512,29 @@ describe('the map on a phone (M5 §4.7)', () => {
     // the panel lists them all
     expect(await screen.findAllByTestId('network-impact-row')).toHaveLength(3);
   }, 30_000);
+
+  it('Esc in „Weg suchen“’s „Nach …“ closes the list, not the expanded sheet (S5, S6’s review)', async () => {
+    phone();
+    const { router, user } = setup(
+      `/projects/demo/network?process=${encodeURIComponent(ORDER.ref)}&view=list`,
+    );
+    await screen.findByTestId('network-list', {}, SLOW);
+    await user.click(screen.getByTestId('panel-handle'));
+    const aside = screen.getByTestId('network-panel');
+    expect(aside.dataset['sheet']).toBe('expanded');
+    const open = await within(aside).findByTestId('network-paths-open');
+    await user.click(open);
+    await user.keyboard('{Escape}');
+    expect(within(aside).queryByRole('radiogroup')).toBeNull();
+    // the sheet stays open and the focus on „Weg suchen“, not inside inert content
+    expect(aside.dataset['sheet']).toBe('expanded');
+    expect(document.activeElement).toBe(open);
+    expect(open.closest('[inert]')).toBeNull();
+    expect(router.state.location.search['process']).toBe(ORDER.ref);
+    // a second Esc, outside the list, still collapses the sheet
+    await user.keyboard('{Escape}');
+    expect(aside.dataset['sheet']).toBe('collapsed');
+  }, 30_000);
 });
 
 describe('roles and the demo (M5 §4.10)', () => {
