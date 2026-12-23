@@ -1958,8 +1958,10 @@ test('„Weg suchen“ from „Order handling“ to „Rechnungsstellung“: the
   await expect(page.getByTestId('network-path-hint')).toBeVisible();
   expect(await readPaths(page)).toEqual(pathsPanelOf(accepted));
   await expect(page.getByTestId('network-path-hint')).toHaveText(HINTS['exists-with-open']);
-  // no path: the target keeps „Ziel“ (UX review)
-  expectMarks(await seeDrawing(page), order.name, pathMarksOf(accepted));
+  // no path: the target keeps „Ziel“ (UX review), on the drawing laid out again after the reload
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  const none = expectMarks(await seeDrawing(page), order.name, pathMarksOf(accepted));
+  expect(none.marked + none.ambiguous).toBe(1);
   await shot(page, 's5-04-no-path-1440');
 });
 
