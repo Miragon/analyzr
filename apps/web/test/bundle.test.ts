@@ -52,7 +52,11 @@ import { build, type Plugin, type UserConfig } from 'vite';
  *    (the chunks reachable from the page's and the canvas' dynamic imports and from no other
  *    entry, diagram-js' closure in its shared chunk) stays within 30 KB gzip and holds no zod;
  *    the ELK worker is one asset within 480 KB gzip that only the canvas chunk names; the map's
- *    CSS comes with the canvas chunk, the main CSS has no `.analyzr-net` rule.
+ *    CSS comes with the canvas chunk, the main CSS has no `.analyzr-net` rule. The panel's impact
+ *    and paths answers (S5, `network-analysis-answers.tsx` with `lib/network-analysis.ts`) are a
+ *    dynamic import of their own, which the page starts once a process is selected: outside
+ *    what opening the map loads and outside the 30 KB, without zod and diagram-js. Their size is
+ *    logged, under no budget of its own (M5 §9 "S5 as delivered": a question for the owner).
  */
 
 const WEB = resolve(import.meta.dirname, '..');
@@ -182,6 +186,10 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * CommonJS module) and keeps them in the entry. 235.0 KB after its review round (+1.9 KB over
  * S3's head): the map's state on the links out of it and its check on the review screen and in
  * the model view (`lib/network-search.ts`), the panel's shared Escape, MAX_NETWORK_PROCESSES.
+ * 235.2 KB after M5 S5 (2026-12-23; raw 781.98 to 782.77 kB): the analysis's parameters in the
+ * map's URL rules (`lib/network-search.ts`: `upTo`, `ANALYSIS_KEYS`), their defaults and caps in
+ * `lib/limits.ts`, and `PickerList`'s `shown`; the panel's questions and answers load with the
+ * map's lazy chunks only.
  */
 const ENTRY_CEILING = 240 * 1024;
 
@@ -358,8 +366,8 @@ const isNetworkPageEntry = (c: ChunkInfo) =>
 const isNetworkCanvasEntry = (c: ChunkInfo) =>
   c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`canvas${sep}network-canvas.tsx`);
 /**
- * The panel's impact and paths answers (M5 S5): a chunk of their own, loaded when one is asked
- * for, so opening the map does not load them.
+ * The panel's impact and paths answers (M5 S5): a chunk of their own, loaded once a process is
+ * selected, so opening the map does not load them.
  */
 const isNetworkAnswersEntry = (c: ChunkInfo) =>
   c.isDynamicEntry &&
@@ -659,8 +667,8 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     expect(mapDjs.length).toBeGreaterThan(0);
     for (const name of mapDjs) expect(chainDjs).toContain(name);
 
-    // The impact and paths answers (S5) load when one is asked for, beyond what opening the map
-    // loads: never with the page or the canvas, never with zod or diagram-js.
+    // The impact and paths answers (S5) load once a process is selected, beyond what opening the
+    // map loads: never with the page or the canvas, never with zod or diagram-js.
     const mapLoads = new Set(only.map((c) => c.fileName));
     expect(mapLoads.has(answers?.fileName ?? '')).toBe(false);
     const answersOnly = [...reachable(chunks, answers?.fileName ?? '')]
@@ -682,7 +690,7 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
       [
         `map-only code: ${kb(total)} gzip (budget ${kb(NETWORK_BUDGET)})`,
         ...sizes.map((s) => `  ${s.chunk}: ${kb(s.gzip)}`),
-        `impact and paths answers, loaded on request: ${kb(answersGzip)} gzip`,
+        `impact and paths answers, loaded once a process is selected: ${kb(answersGzip)} gzip`,
         ...answersOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
         `shared diagram-js chunk(s) the map loads: ${mapDjs
           .map((name) => kb(gzipSync(chunks.find((c) => c.fileName === name)?.code ?? '').length))
