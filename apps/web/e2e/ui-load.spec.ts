@@ -70,7 +70,10 @@ import { userPath } from './user-path';
  * `signavio-beispiel`'s „Als Nächstes“, within UX1's budget; M5 S4's process
  * network map on `nordwind-handel` (the overview, a process, an edge, „Liste“
  * with a full page of 40 rows and, on a phone, a focus view) within 60
- * controls each (`MAP_LOAD_BUDGET`), without ids.
+ * controls each (`MAP_LOAD_BUDGET`), without ids; M5 S5's impact and paths
+ * and M5 S6's step filter „Schritt“ (its picker open and a step chosen, beside
+ * the drawing and beside a full page of „Liste“, in the phone's sheet) within
+ * the same budget.
  */
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -1198,6 +1201,152 @@ test('M5 S5 mobile: impact, „Weg suchen“ and paths in the sheet, over the fo
       await expand();
     await expect(page.locator(IMPACT_ROW).first()).toBeVisible();
     await mapScreen(page, 'Netz › Liste › Wirkung (Blatt)', IMPACT_ROW);
+  } finally {
+    await context.close();
+  }
+});
+
+// ------------------------------------------------------------------ „Schritt“ on the map (M5 S6)
+
+interface StepPick {
+  elementId: string;
+  name: string;
+  /** The map's processes the step selects (M5 §4.5), its sub-steps' included. */
+  processes: number;
+  /** The connections touching them, as „Liste“ keeps them. */
+  connections: number;
+}
+
+/**
+ * The steps of `nordwind-handel`'s chain `main` by REST, with what each selects on the map
+ * (§4.5: accepted, proposed or held placements on the live generation, sub-steps included).
+ */
+async function stepPicks(): Promise<StepPick[]> {
+  const chain = await json<{
+    steps: { elementId: string; name: string; parentId: string | null }[];
+    placements: { elementId: string; stepLive: boolean; process: string; status: string }[];
+  }>(`/api/v1/projects/${NORDWIND}/value-chains/main`);
+  const network = await json<{
+    nodes: { ref: string }[];
+    edges: { from: string; to: string; counts: Record<string, number> }[];
+  }>(`/api/v1/projects/${NORDWIND}/network`);
+  const onMap = new Set(network.nodes.map((n) => n.ref));
+  return chain.steps.map((s) => {
+    const below = new Set([s.elementId]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const x of chain.steps)
+        if (x.parentId !== null && below.has(x.parentId) && !below.has(x.elementId)) {
+          below.add(x.elementId);
+          grew = true;
+        }
+    }
+    const members = new Set(
+      chain.placements
+        .filter(
+          (p) =>
+            p.stepLive &&
+            below.has(p.elementId) &&
+            ['accepted', 'proposed', 'held'].includes(p.status) &&
+            onMap.has(p.process),
+        )
+        .map((p) => p.process),
+    );
+    const connections = network.edges.filter(
+      (e) =>
+        e.from !== e.to &&
+        (e.counts['accepted'] ?? 0) +
+          (e.counts['proposed'] ?? 0) +
+          (e.counts['held'] ?? 0) +
+          (e.counts['modelled'] ?? 0) >
+          0 &&
+        (members.has(e.from) || members.has(e.to)),
+    ).length;
+    return { elementId: s.elementId, name: s.name, processes: members.size, connections };
+  });
+}
+const most = (picks: StepPick[], by: 'processes' | 'connections') =>
+  picks.reduce((a, b) => (b[by] > a[by] ? b : a));
+
+/** Opens „Schritt“'s picker (the sheet expanded first on a phone). */
+async function openStepPicker(page: Page): Promise<void> {
+  const toggle = page.getByTestId('network-step-toggle');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('network-step-option').first()).toBeVisible();
+}
+
+test('M5 S6 desktop: „Schritt“ open and chosen beside the drawing and beside a full page of „Liste“, within 60 controls, no ids', async ({
+  page,
+}) => {
+  const map = `/projects/${NORDWIND}/network`;
+  const picks = await stepPicks();
+  const fullest = most(picks, 'processes');
+  const widest = most(picks, 'connections');
+  console.log(
+    `steps: the most processes „${fullest.name}“ (${fullest.processes}), the most connections „${widest.name}“ (${widest.connections})`,
+  );
+  // beside the drawing: the picker open, then the step with the most processes
+  await settle(page, map, '[data-testid=network-step-toggle]');
+  await openStepPicker(page);
+  await mapScreen(page, 'Netz › Schritt wählen', null);
+  await settle(
+    page,
+    `${map}?step=${encodeURIComponent(fullest.elementId)}`,
+    '[data-testid=network-step-processes]',
+  );
+  await expect(page.getByTestId('network-step-processes').getByRole('listitem')).toHaveCount(
+    Math.min(10, fullest.processes),
+  );
+  await mapScreen(page, 'Netz › Schritt', null);
+  // beside „Liste“ with a full page: the picker open, its five options and „Schritt zeigen“
+  await settle(page, `${map}?view=list`, '[data-testid=network-row]');
+  await fullListPage(page);
+  await openStepPicker(page);
+  await expect(page.getByTestId('network-step-option')).toHaveCount(5);
+  await mapScreen(page, 'Netz › Liste › Schritt wählen', '[data-testid=network-row]');
+  // a step keeps only its connections: no full page on nordwind-handel, the widest is measured
+  await settle(
+    page,
+    `${map}?view=list&step=${encodeURIComponent(widest.elementId)}`,
+    '[data-testid=network-step-processes]',
+  );
+  await expect(page.locator('[data-testid=network-row]')).toHaveCount(
+    Math.min(MAP_LOAD_BUDGET.rows, widest.connections),
+  );
+  await mapScreen(page, 'Netz › Liste › Schritt', '[data-testid=network-row]');
+});
+
+test('M5 S6 mobile: „Schritt“ in the sheet over a full page of „Liste“, open and chosen, within 60 controls, no ids', async ({
+  browser,
+}) => {
+  const picks = await stepPicks();
+  const widest = most(picks, 'connections');
+  const { context, page } = await mobile(browser);
+  const map = `/projects/${NORDWIND}/network`;
+  const expand = async () => {
+    await page.getByTestId('panel-handle').click();
+    await expect(page.getByTestId('network-panel')).toHaveAttribute('data-sheet', 'expanded');
+  };
+  try {
+    await settle(page, map, '[data-testid=network-row]');
+    await fullListPage(page);
+    await expand();
+    await openStepPicker(page);
+    await mapScreen(page, 'Netz › Liste › Schritt wählen (Blatt)', null);
+    await settle(
+      page,
+      `${map}?step=${encodeURIComponent(widest.elementId)}`,
+      '[data-testid=network-row]',
+    );
+    await expect(page.locator('[data-testid=network-row]')).toHaveCount(
+      Math.min(MAP_LOAD_BUDGET.rows, widest.connections),
+    );
+    await expect(page.getByTestId('panel-handle')).toContainText(`Schritt „${widest.name}“`);
+    await mapScreen(page, 'Netz › Liste › Schritt', '[data-testid=network-row]');
+    await expand();
+    await expect(page.getByTestId('network-step-processes')).toBeVisible();
+    await mapScreen(page, 'Netz › Liste › Schritt (Blatt)', null);
   } finally {
     await context.close();
   }

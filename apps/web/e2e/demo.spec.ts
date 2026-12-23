@@ -25,7 +25,8 @@ import { probeServer } from './server-mode';
  * `/health`) at every width, phone included, in one line of the height of
  * `--analyzr-banner-h`; that test runs last, so a demo without the optional links
  * fails it alone. The process network map (M5 S4) is visited on `nordwind-handel` only, never on
- * the holdout's project (M5 §6.5). Skips itself unless the server reports `demo: "readonly"`.
+ * the holdout's project (M5 §6.5), with its impact and paths (S5) and its step filter „Schritt“,
+ * also from the step view's „Im Prozessnetz zeigen“ (S6), which every landscape's step view shows. Skips itself unless the server reports `demo: "readonly"`.
  * ANALYZR_SCREENSHOTS_DIR=<dir> saves `demo-*.png` screenshots there. When the demo holds other
  * landscapes than both, ANALYZR_E2E_DEMO_PROJECTS=<key,…> names them: an agent's own demo stack
  * seeds `nordwind-handel` only, since no agent drives a browser on the holdout's project (M5
@@ -333,6 +334,21 @@ for (const project of PROJECTS) {
     await page.getByTestId('open-step-list').click();
     await expect(page.getByTestId('step-view')).toBeVisible();
     await noWriteActions(page);
+    // M5 S6: „Im Prozessnetz zeigen“ for every role; followed on the dev landscape only (§6.5)
+    const toMap = page.getByTestId('step-view-network');
+    await expect(toMap).toHaveText('Im Prozessnetz zeigen');
+    if (project !== 'nordwind-handel') return;
+    const stepView = page.url();
+    await toMap.click();
+    await expect(page).toHaveURL(/\/network\?step=[^&]+&from=step$/);
+    await expect(page.locator('[data-testid=network-canvas][data-drawn=true]')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId('network-step-toggle')).toBeVisible();
+    await noWriteActions(page);
+    await page.getByTestId('canvas-back').click();
+    await expect(page.getByTestId('step-view')).toBeVisible();
+    expect(page.url()).toBe(stepView);
   });
 
   test(`${project}: write pages answer with a notice`, async ({ page }) => {
@@ -438,6 +454,20 @@ test('nordwind-handel: the process network map reads, its impact and paths too, 
   await noWriteActions(page);
   await page.getByTestId('network-back').click();
   await expect(page.getByTestId('network-process-name')).toHaveText('Parcel shipping');
+  expect(writes).toEqual([]);
+  // „Schritt“ (M5 S6): a step of the chain marks its processes, read with GET requests only
+  await page.getByTestId('network-back').click();
+  await expect(page.getByTestId('network-overview')).toBeVisible();
+  await page.getByTestId('network-step-toggle').click();
+  await page.getByLabel('Schritt suchen').fill('Vertrieb');
+  await page.locator('[data-testid=network-step-option][data-value="step-vertrieb"]').click();
+  await expect(page).toHaveURL(/[?&]step=step-vertrieb/);
+  await expect(page.getByTestId('network-step-count')).toContainText('auf diesem Schritt');
+  await expect(page.locator('.djs-element.analyzr-net-dim').first()).toBeAttached();
+  await noWriteActions(page);
+  await shot(page, '08c-network-step');
+  await page.getByTestId('network-step-processes').getByRole('button').first().click();
+  await expect(page.getByTestId('network-step-note')).toBeVisible();
   expect(writes).toEqual([]);
   // its focus view, then „Liste“
   await page.getByTestId('network-focus').click();
