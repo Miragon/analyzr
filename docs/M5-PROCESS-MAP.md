@@ -960,7 +960,7 @@ landscapes before the first holdout run (§11 "Node placement" and "Overview cap
 | §4.9's layout budget (`NETWORK_LAYOUT_BUDGET_MS`) | 10 s of wall time in the browser; the spike measured at most 0.14 s warm and 0.22 s with a fresh worker at the cap |
 | Node placement (`NETWORK_NODE_PLACEMENT`) | `BRANDES_KOEPF` |
 | The stress variant's time limit | 20 s of wall time, past it `too large` |
-| Synthetic landscapes, gated | §11's generator, seeds 1 to 16 at 24, 36 and 48 processes with 60 edges each (the cap's edge bound; the seeds lay out 23 to 24, 31 to 36 and 42 to 47 processes, since the generator leaves some without an edge): G1 to G4, G6 and determinism on every seed, G5 on the median fit. S2 gated seeds 1 to 8 at 56 edges; S4 took the grid's 16 seeds with the cap of 60 (§9 "S4 as delivered" D1), which §13 Q12 puts to the owner |
+| Synthetic landscapes, gated | §11's generator, seeds 1 to 16 at 24, 36 and 48 processes with 60 edges each (the cap's edge bound; the seeds lay out 23 to 24, 31 to 36 and 42 to 47 processes, since the generator leaves some without an edge): G1 to G4, G6 and determinism on every seed, G5 on the median fit. S2 gated seeds 1 to 8 at 56 edges; S4 took the grid's 16 seeds with the cap of 60 (§9 "S4 as delivered" D1), as the owner decided („Seeds 1 bis 16“, decision 47 (2), §13 Q12) |
 
 Reported per landscape, the holdout through its view:
 
