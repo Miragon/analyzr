@@ -1239,6 +1239,22 @@ test('CSS check: the bpmn-js review screen and model view are unchanged after th
   expect(await modelColours(page)).toEqual(modelBefore);
 });
 
+/**
+ * The chain canvas's screenshot once two shots in a row agree, as `paneShots` takes the review
+ * panes: a first shot right after the import can catch the canvas mid-render, and the way back
+ * then never matches it, though nothing differs once both have settled.
+ */
+async function settledCanvasShot(page: Page): Promise<Buffer> {
+  const take = () => canvas(page).screenshot({ animations: 'disabled' });
+  let last = await take();
+  for (let i = 0; i < 10; i += 1) {
+    const next = await take();
+    if (next.equals(last)) return next;
+    last = next;
+  }
+  return last;
+}
+
 test('CSS check: the chain page is unchanged after the review screen', async ({ page }) => {
   test.setTimeout(120_000);
   const landscape = (await (await owner.get(`/api/v1/projects/${PROJECT}/landscape`)).json()) as {
@@ -1251,7 +1267,7 @@ test('CSS check: the chain page is unchanged after the review screen', async ({ 
   await page.mouse.move(0, 0);
   const before = await probeChain(page);
   expect(Object.keys(before)).not.toContain('missing');
-  const shotBefore = await canvas(page).screenshot({ animations: 'disabled' });
+  const shotBefore = await settledCanvasShot(page);
 
   await spaNavigate(page, `/projects/${PROJECT}/review/${relation!.id}`);
   await reviewReady(page);
@@ -1259,9 +1275,9 @@ test('CSS check: the chain page is unchanged after the review screen', async ({ 
   await expect(canvas(page)).toHaveAttribute('data-imported', 'true');
   await page.mouse.move(0, 0);
   expect(await probeChain(page)).toEqual(before);
-  // Until the canvas has settled after the way back (on a loaded machine a first shot can catch it
-  // mid-render); a style the review screen left behind keeps it different. Compared as a boolean:
-  // a byte-by-byte diff of two PNGs takes minutes to print.
+  // Until the canvas has settled after the way back, against the settled shot before (on a loaded
+  // machine a first shot can catch it mid-render); a style the review screen left behind keeps it
+  // different. Compared as a boolean: a byte-by-byte diff of two PNGs takes minutes to print.
   await expect
     .poll(
       async () => (await canvas(page).screenshot({ animations: 'disabled' })).equals(shotBefore),
