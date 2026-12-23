@@ -1240,6 +1240,55 @@ test('CSS check: the bpmn-js review screen and model view are unchanged after th
 });
 
 /**
+ * How far a shot of the chain canvas is from another: the pixels that differ and the largest
+ * difference of a colour channel (0 to 255), decoded by the page's browser (no PNG library).
+ */
+async function shotDelta(
+  page: Page,
+  a: Buffer,
+  b: Buffer,
+): Promise<{ pixels: number; most: number }> {
+  return page.evaluate(
+    async ([one, two]) => {
+      const decode = async (base64: string) => {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {
+          colorSpaceConversion: 'none',
+          premultiplyAlpha: 'none',
+        });
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height);
+      };
+      const [p, q] = await Promise.all([decode(one), decode(two)]);
+      if (p.width !== q.width || p.height !== q.height)
+        return { pixels: p.width * p.height, most: 255 };
+      let pixels = 0;
+      let most = 0;
+      for (let i = 0; i < p.data.length; i += 4) {
+        let d = 0;
+        for (let c = 0; c < 3; c += 1) d = Math.max(d, Math.abs(p.data[i + c]! - q.data[i + c]!));
+        if (d > 0) pixels += 1;
+        most = Math.max(most, d);
+      }
+      return { pixels, most };
+    },
+    [a.toString('base64'), b.toString('base64')] as const,
+  );
+}
+
+/**
+ * What two shots of the same chain canvas may differ by, per colour channel: Chromium does not
+ * composite the floating cards (rounded, `backdrop-blur-sm`, over the paper's dots) bit for bit
+ * alike in two page instances. In 3 of 7 runs the shots differed in 62 pixels at the header's
+ * corners by 1 or 2 levels, nothing else, which the byte comparison failed on; a style the review
+ * screen leaves behind differs by far more (a letter-spacing of 0.4 px on the labels: 184).
+ * Turning the blur off for the shots does not help: the layers then change, and one run differed
+ * by up to 56 levels in labels no card covers.
+ */
+const RASTER_NOISE = 8;
+
+/**
  * The chain canvas's screenshot once two shots in a row agree, as `paneShots` takes the review
  * panes: a first shot right after the import can catch the canvas mid-render, and the way back
  * then never matches it, though nothing differs once both have settled.
@@ -1277,14 +1326,27 @@ test('CSS check: the chain page is unchanged after the review screen', async ({ 
   expect(await probeChain(page)).toEqual(before);
   // Until the canvas has settled after the way back, against the settled shot before (on a loaded
   // machine a first shot can catch it mid-render); a style the review screen left behind keeps it
-  // different. Compared as a boolean: a byte-by-byte diff of two PNGs takes minutes to print.
+  // different by more than RASTER_NOISE. Compared as numbers: a byte-by-byte diff of two PNGs
+  // takes minutes to print.
+  let delta = { pixels: 0, most: 0 };
   await expect
     .poll(
-      async () => (await canvas(page).screenshot({ animations: 'disabled' })).equals(shotBefore),
+      async () => {
+        delta = await shotDelta(
+          page,
+          await canvas(page).screenshot({ animations: 'disabled' }),
+          shotBefore,
+        );
+        return delta.most;
+      },
       {
         message: 'the chain canvas looks as before the review screen',
         timeout: 15_000,
       },
     )
-    .toBe(true);
+    .toBeLessThanOrEqual(RASTER_NOISE);
+  console.log(
+    `the chain canvas after the review screen: ${delta.pixels} pixels differ, by at most ` +
+      `${delta.most} levels`,
+  );
 });
