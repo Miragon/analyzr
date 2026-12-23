@@ -382,7 +382,7 @@ test('nordwind-handel: the open questions read, exported and in the model view',
 });
 
 // M5 S4: the process network map, read the same for every role, on the dev landscape only
-test('nordwind-handel: the process network map reads, with „Ansehen“ only and no work link', async ({
+test('nordwind-handel: the process network map reads, its impact and paths too, with „Ansehen“ only and no work link', async ({
   page,
 }) => {
   await page.goto('/projects/nordwind-handel/network');
@@ -413,6 +413,31 @@ test('nordwind-handel: the process network map reads, with „Ansehen“ only an
   await expect(page.getByTestId('network-edge')).toBeVisible();
   await page.getByTestId('network-back').click();
   await expect(page.getByTestId('network-process-name')).toHaveText('Parcel shipping');
+  // its impact and a path (M5 S5), read as anyone reads them: GET requests only on the way
+  const writes: string[] = [];
+  page.on('request', (r) => {
+    if (!['GET', 'HEAD'].includes(r.method())) writes.push(`${r.method()} ${r.url()}`);
+  });
+  await page.getByTestId('network-dependents').click();
+  await expect(page.getByTestId('network-analysis-title')).toHaveText(
+    'Ändert sich „Parcel shipping“, betrifft das:',
+  );
+  await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+  await expect(page.getByTestId('network-impact')).toContainText('Order handling');
+  await noWriteActions(page);
+  await shot(page, '08b-network-impact');
+  await page.getByTestId('network-back').click();
+  await page.getByTestId('network-paths-open').click();
+  await page.getByLabel('Nach …').fill('Order handling');
+  await page.getByTestId('network-path-target').first().click();
+  await expect(page.getByTestId('network-paths-view')).toBeVisible();
+  await expect(
+    page.getByTestId('network-path').or(page.getByTestId('network-no-path')).first(),
+  ).toBeVisible();
+  await noWriteActions(page);
+  await page.getByTestId('network-back').click();
+  await expect(page.getByTestId('network-process-name')).toHaveText('Parcel shipping');
+  expect(writes).toEqual([]);
   // its focus view, then „Liste“
   await page.getByTestId('network-focus').click();
   await expect(page.getByTestId('network-canvas')).toHaveAttribute('data-view', 'focus');

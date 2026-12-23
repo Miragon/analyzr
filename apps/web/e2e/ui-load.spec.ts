@@ -1074,6 +1074,135 @@ test('M5 S4 mobile: „Liste“ with a full page and a process’s focus view, w
   }
 });
 
+// ------------------------------------------------------------------ impact and paths (M5 S5)
+
+const IMPACT_ROW = '[data-testid=network-impact-row]';
+const PATH_ROW = '[data-testid=network-path], [data-testid=network-no-path]';
+
+/**
+ * The process whose impact lists the most rows on `nordwind-handel`, either way, by REST: the
+ * fullest impact view (20 rows at most, then „und n weitere“, M5 §9 S5 D7).
+ */
+async function fullestImpact(): Promise<{ ref: string; name: string; direction: string }> {
+  const network = await json<{ nodes: { ref: string; name: string }[] }>(
+    `/api/v1/projects/${NORDWIND}/network`,
+  );
+  let best = { ref: '', name: '', direction: '', count: -1 };
+  for (const node of network.nodes)
+    for (const direction of ['dependents', 'dependencies']) {
+      const answer = await json<{ reachedCount: number }>(
+        `/api/v1/projects/${NORDWIND}/network/impact?process=${encodeURIComponent(node.ref)}&direction=${direction}`,
+      );
+      if (answer.reachedCount > best.count)
+        best = { ref: node.ref, name: node.name, direction, count: answer.reachedCount };
+    }
+  return best;
+}
+
+/** A process of `nordwind-handel` by its name, by REST. */
+async function processNamed(name: string): Promise<string> {
+  const network = await json<{ nodes: { ref: string; name: string }[] }>(
+    `/api/v1/projects/${NORDWIND}/network`,
+  );
+  const node = network.nodes.find((n) => n.name === name);
+  expect(node, name).toBeDefined();
+  return node!.ref;
+}
+
+test('M5 S5 desktop: impact, „Weg suchen“ and paths beside the drawing and beside „Liste“, within 60 controls, no ids', async ({
+  page,
+}) => {
+  const map = `/projects/${NORDWIND}/network`;
+  const fullest = await fullestImpact();
+  const order = await processNamed('Order handling');
+  const billing = await processNamed('Rechnungsstellung');
+  const closing = await processNamed('Monatsabschluss');
+  const dunning = await processNamed('Mahnwesen');
+  const at = (search: string) => `${map}?${search}`;
+  const of = (ref: string) => `process=${encodeURIComponent(ref)}`;
+  // beside the drawing: the fullest impact, both questions of the most connected process
+  await settle(page, at(`${of(fullest.ref)}&impact=${fullest.direction}`), IMPACT_ROW);
+  await mapScreen(page, `Netz › Wirkung (${fullest.name})`, IMPACT_ROW);
+  await settle(page, at(`${of(order)}&impact=dependents`), IMPACT_ROW);
+  await mapScreen(page, 'Netz › Betroffene', IMPACT_ROW);
+  await settle(page, at(`${of(order)}&impact=dependencies`), IMPACT_ROW);
+  await mapScreen(page, 'Netz › Abhängigkeiten', IMPACT_ROW);
+  // „Weg suchen“ with its „Nach …“ list open, then a path, then more paths than listed
+  await settle(page, at(of(order)), '[data-testid=network-paths-open]');
+  await page.getByTestId('network-paths-open').click();
+  await expect(page.getByTestId('network-path-target').first()).toBeVisible();
+  await mapScreen(page, 'Netz › Weg suchen', null);
+  await settle(page, at(`${of(order)}&to=${encodeURIComponent(billing)}`), PATH_ROW);
+  await mapScreen(page, 'Netz › Weg', PATH_ROW);
+  await settle(page, at(`${of(closing)}&to=${encodeURIComponent(dunning)}&maxHops=10`), PATH_ROW);
+  await mapScreen(page, 'Netz › Wege (10)', PATH_ROW);
+  // beside „Liste“ with a full page: the process view, its questions, the fullest impact
+  await settle(page, at(`view=list&${of(order)}`), '[data-testid=network-row]');
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste › Prozess', null);
+  await page.getByTestId('network-paths-open').click();
+  await expect(page.getByTestId('network-path-target').first()).toBeVisible();
+  await mapScreen(page, 'Netz › Liste › Weg suchen', null);
+  await settle(
+    page,
+    at(`view=list&${of(fullest.ref)}&impact=${fullest.direction}`),
+    '[data-testid=network-row]',
+  );
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste › Wirkung', IMPACT_ROW);
+  await settle(
+    page,
+    at(`view=list&${of(closing)}&to=${encodeURIComponent(dunning)}&maxHops=10`),
+    '[data-testid=network-row]',
+  );
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste › Wege', PATH_ROW);
+});
+
+test('M5 S5 mobile: impact, „Weg suchen“ and paths in the sheet, over the focus view and over „Liste“, within 60 controls, no ids', async ({
+  browser,
+}) => {
+  const fullest = await fullestImpact();
+  const order = await processNamed('Order handling');
+  const billing = await processNamed('Rechnungsstellung');
+  const { context, page } = await mobile(browser);
+  const map = `/projects/${NORDWIND}/network`;
+  const of = (ref: string) => `process=${encodeURIComponent(ref)}`;
+  const expand = async () => {
+    await page.getByTestId('panel-handle').click();
+    await expect(page.getByTestId('network-panel')).toHaveAttribute('data-sheet', 'expanded');
+  };
+  try {
+    // the focus view, then its process's dependencies in the sheet
+    await settle(page, `${map}?${of(order)}&focus=1`, '[data-testid=network-canvas]');
+    await expand();
+    await page.getByTestId('network-dependencies').click();
+    await expect(page.locator(IMPACT_ROW).first()).toBeVisible();
+    await mapScreen(page, 'Netz › Umfeld › Abhängigkeiten', IMPACT_ROW);
+    await page.getByTestId('network-back').first().click();
+    await page.getByTestId('network-paths-open').click();
+    await expect(page.getByTestId('network-path-target').first()).toBeVisible();
+    await mapScreen(page, 'Netz › Umfeld › Weg suchen', null);
+    await settle(page, `${map}?${of(order)}&focus=1&to=${encodeURIComponent(billing)}`, PATH_ROW);
+    await mapScreen(page, 'Netz › Umfeld › Weg', null);
+    await expand();
+    await mapScreen(page, 'Netz › Umfeld › Weg (Blatt)', PATH_ROW);
+    // „Liste“ with the fullest impact in the sheet, collapsed and expanded
+    await settle(
+      page,
+      `${map}?${of(fullest.ref)}&impact=${fullest.direction}`,
+      '[data-testid=network-row]',
+    );
+    await mapScreen(page, 'Netz › Liste › Wirkung', null);
+    if ((await page.getByTestId('network-panel').getAttribute('data-sheet')) !== 'expanded')
+      await expand();
+    await expect(page.locator(IMPACT_ROW).first()).toBeVisible();
+    await mapScreen(page, 'Netz › Liste › Wirkung (Blatt)', IMPACT_ROW);
+  } finally {
+    await context.close();
+  }
+});
+
 // ------------------------------------------------------------------ „Relationen › Zu prüfen“ (UX5)
 
 /** UX5's budgets (§7 "UX5", done when): „Zu prüfen“ on `nordwind-handel`. */

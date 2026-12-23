@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { compareNames } from '@analyzr/contracts/network-layout';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import { isGenericName } from '../src/lib/generic-names';
+
 import { probeBpmnColours, type Probe } from './bpmn-colours';
 import { DEMO_SKIP, probeServer } from './server-mode';
 
@@ -26,9 +28,18 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * on the review screen and in the model view unchanged after a visit to the map
  * (`probeBpmnColours`, M5 §5). At 390 × 844: „Liste“ first with the search on top, a process's
  * focus view in the stacked column without ELK, and „Ganzes Netz“ keeping that focus view with a
- * note where the overview fits only below 0.3. The last test prints the time from the network
- * request to the drawn overview. ANALYZR_SCREENSHOTS_DIR=<dir> saves `m5-*.png` there.
- * Skips itself when no server answers, on the demo and without the project.
+ * note where the overview fits only below 0.3. Impact and paths (M5 S5, §3.2, §3.3, §4.8): „Was
+ * betrifft eine Änderung?“ on „Kreditprüfung“ and „Order handling“ (§3.2's pins) and „Wovon hängt
+ * der Prozess ab?“ on „Order handling“, each panel equal to the REST answer fetched here, in
+ * content and order; „Weg suchen“ from „Order handling“ to „Rechnungsstellung“, „Mehr Wege als
+ * gezeigt.“ and every „Kein Weg“ hint the landscape allows; a reload restoring each from the URL;
+ * the marks on the drawing (the distance tag inside its own box, the outline or the tint, the
+ * lines the analysis goes over) under decisions 47 and 48 at both fits, after „Vergrößern“, below
+ * 0.3 and in the focus views at 1440 × 900 and 390 × 844; the hit's ring, the selection and the
+ * marks told apart where they meet. The last tests print the time from the network request to
+ * the drawn overview and from the impact and paths requests to the panel.
+ * ANALYZR_SCREENSHOTS_DIR=<dir> saves `m5-*.png` there. Skips itself when no server answers, on
+ * the demo and without the project.
  */
 
 const PROJECT = process.env['ANALYZR_E2E_NETWORK'] ?? 'nordwind-handel';
@@ -62,6 +73,8 @@ interface Edge {
   to: string;
   counts: { accepted: number; proposed: number; held: number; rejected: number; modelled: number };
   relations: { id: string; status: string }[];
+  keys: string[];
+  keyCount: number;
 }
 interface Network {
   graphKey: string;
@@ -183,11 +196,20 @@ const seeDrawing = (page: Page) =>
       const line = g.querySelector('.analyzr-net-line-name')!;
       const name = shows(lines) ? lines : shows(line) ? line : null;
       const r = name ? rect(name.getBoundingClientRect()) : null;
+      const marked = (['holds', 'open', 'path'] as const).find((look) =>
+        g.classList.contains(`analyzr-net-${look}`),
+      );
       return {
         id: g.getAttribute('data-element-id')!,
         box,
         dimmed: g.classList.contains('analyzr-net-dim'),
+        // an analysis's look (M5 S5), a search hit, the selection
+        look: marked ?? null,
+        hit: g.classList.contains('analyzr-net-hit'),
+        selected: g.classList.contains('selected'),
         lines: shows(lines) ? [...lines.querySelectorAll('tspan')].map((t) => t.textContent) : null,
+        // the name as its two lines hold it, shown or not: whole but past two lines
+        full: [...lines.querySelectorAll('tspan')].map((t) => t.textContent ?? '').join(' '),
         line: shows(line) ? line.textContent : null,
         name: r,
         inside: r !== null && r.left >= box.left && r.right <= box.right,
@@ -198,7 +220,14 @@ const seeDrawing = (page: Page) =>
       'analyzr-net-count': 'count',
       'analyzr-net-tag': 'tag',
       'analyzr-net-far-label': 'label',
+      'analyzr-net-mark': 'mark',
     } as const;
+    // the text an overlay shows: its own text, not the screen reader's („ offen“, „Abstand “)
+    const visibleText = (el: Element) =>
+      [...el.childNodes]
+        .filter((n) => !(n instanceof Element && n.classList.contains('analyzr-net-sr')))
+        .map((n) => n.textContent ?? '')
+        .join('');
     // each shown line as points on screen, about one px of the drawing apart
     const lines = new Map(
       [...document.querySelectorAll('.analyzr-net .djs-element[data-element-id^="edge-"]')]
@@ -231,7 +260,8 @@ const seeDrawing = (page: Page) =>
         const line = lines.get(owner);
         return {
           kind: KINDS[el.className as keyof typeof KINDS] ?? el.className,
-          text: el.firstChild?.textContent ?? '',
+          text: visibleText(el),
+          look: el.dataset['look'] ?? null,
           owner,
           rect: r,
           fromLine: el.className === 'analyzr-net-count' && line ? fromLine(r, line) : null,
@@ -328,11 +358,16 @@ function expectDrawing(seen: Seen, names: readonly string[], open?: readonly num
     for (const b of boxes) expect(b.lines?.length ?? 0, 'two lines from 0.85').toBeGreaterThan(0);
   const tags = shown('tag');
   const badges = shown('badge');
+  // an analysis's distance tags (M5 S5): from 0.3 in place of the count tag, from 0.85 beside
+  // „n offen“; none below 0.3, where no box shows its name
+  const marks = shown('mark');
   if (seen.names === 'line') expect(badges, 'no „n offen“ on one line').toEqual([]);
   else expect(tags, 'no tag outside the one-line range').toEqual([]);
+  if (seen.names === 'far') expect(marks, 'no distance below 0.3').toEqual([]);
   // each tag inside its own box, after its name, one per box, never on a dimmed box
   let room = Infinity;
-  for (const t of tags) {
+  let roomAt = '';
+  for (const t of [...tags, ...marks]) {
     const b = boxes.find((x) => x.id === t.owner);
     expect(b, `the tag „${t.text}“ on a box`).toBeDefined();
     const { box } = b!;
@@ -345,10 +380,16 @@ function expectDrawing(seen: Seen, names: readonly string[], open?: readonly num
       `„${t.text}“ inside „${b!.line}“'s box down`,
     ).toBe(true);
     expect(b!.dimmed, 'no tag on a dimmed box').toBe(false);
-    if (b!.name) room = Math.min(room, t.rect.left - b!.name.right);
+    if (b!.name && t.rect.left - b!.name.right < room) {
+      room = t.rect.left - b!.name.right;
+      roomAt = `${b!.line ?? b!.lines?.join(' ')} ${t.text}`;
+    }
   }
-  if (tags.length > 0) expect(room, 'each name ends before its tag').toBeGreaterThanOrEqual(1);
-  expect(new Set(tags.map((t) => t.owner)).size).toBe(tags.length);
+  if (tags.length + marks.length > 0)
+    expect(room, 'each name ends before its tag').toBeGreaterThanOrEqual(1);
+  // one tag per box: a distance takes the count tag's place
+  const owners = [...tags, ...marks].map((t) => t.owner);
+  expect(new Set(owners).size, 'one tag per box').toBe(owners.length);
   if (open !== undefined) {
     const counts = open
       .filter((n) => n > 0)
@@ -420,17 +461,23 @@ function expectDrawing(seen: Seen, names: readonly string[], open?: readonly num
     texts: seen.texts.length,
     overlays: overlays.length,
     tags: tags.length,
+    marks: marks.length,
     badges: badges.length,
     room,
+    roomAt,
     touching,
   };
 }
 
 /** One line of what `expectDrawing` found, for the log. */
 const report = (at: string, s: ReturnType<typeof expectDrawing>) =>
-  `${at}: ${s.cut} names cut with „…“, ${s.tags} tags, ${s.badges} „n offen“, ${s.overlays} ` +
+  `${at}: ${s.cut} names cut with „…“, ${s.tags} tags, ` +
+  (s.marks > 0 ? `${s.marks} distance tags, ` : '') +
+  `${s.badges} „n offen“, ${s.overlays} ` +
   `overlays over no name, the smallest text „${s.smallest.text}“ ${s.smallest.px.toFixed(7)} px` +
-  (s.tags > 0 ? `, the least room before a tag ${s.room.toFixed(1)} px` : '') +
+  (s.tags + s.marks > 0
+    ? `, the least room before a tag ${s.room.toFixed(1)} px („${s.roomAt}“)`
+    : '') +
   (s.fromLine === null ? '' : `, „2×“ at most ${s.fromLine.toFixed(2)} px from its line`) +
   `, touching: ${s.touching.join(', ') || 'none'}`;
 
@@ -1072,6 +1119,819 @@ test('390 × 844: „Liste“ first, a process’s focus view without ELK, „Ga
   }
 });
 
+// ------------------------------------------------------------------ impact and paths (M5 S5)
+
+type Direction = 'dependents' | 'dependencies';
+type Certainty = 'holds' | 'open';
+interface ImpactEntry {
+  ref: string;
+  name: string;
+  distance: number;
+  certainty: Certainty;
+  via: { from: string; type: string; relationIds: string[] };
+}
+interface Impact {
+  process: { ref: string; name: string };
+  direction: Direction;
+  depth: number;
+  include: 'open' | 'accepted';
+  reached: ImpactEntry[];
+  reachedCount: number;
+  openEnds: { relationId: string; type: string; status: string; atProcess: string }[];
+  openEndCount: number;
+  withheldByReplyRule: number;
+  truncated: boolean;
+}
+interface Hop {
+  from: string;
+  to: string;
+  type: string;
+  edgeKey: string;
+}
+interface Paths {
+  from: { ref: string; name: string };
+  to: { ref: string; name: string };
+  maxHops: number;
+  include: 'open' | 'accepted';
+  paths: { hops: Hop[]; needsOpen: boolean }[];
+  pathCount: number;
+  complete: boolean;
+  hint: 'exists-with-open' | 'reverse-exists' | 'rejected-only' | null;
+}
+
+/** The panel's texts (M5 §4.8; `ANALYSIS_TEXTS`, `ANSWER_TEXTS`, `PATH_HINTS` in the web). */
+const ANALYSIS = {
+  dependents: 'Was betrifft eine Änderung?',
+  dependencies: 'Wovon hängt der Prozess ab?',
+  paths: 'Weg suchen',
+  include: 'Nur über geltende Relationen',
+  explain:
+    'Ein Aufruf wirkt auf den Aufrufer zurück; Nachrichten, Signale und Auslöser wirken auf den Empfänger.',
+  generic: 'über einen allgemeinen Namen',
+  morePaths: 'Mehr Wege als gezeigt.',
+} as const;
+const CERTAINTY: Record<Certainty, string> = { holds: 'gilt', open: 'nur über offene Relationen' };
+const HINTS = {
+  'exists-with-open': 'Über geltende Relationen gibt es keinen Weg, über offene schon.',
+  'reverse-exists': 'In Gegenrichtung gibt es einen Weg.',
+  'rejected-only': 'Nur über abgelehnte Relationen.',
+} as const;
+const TYPE_LABEL: Record<string, string> = {
+  call: 'Aufruf',
+  message: 'Nachricht',
+  signal: 'Signal',
+  trigger: 'Auslöser',
+  manual: 'Manuell',
+  flow: 'Im Modell',
+};
+/** Rows the impact view lists before „und n weitere“ (`IMPACT_ROWS_SHOWN`, §9 S5 D7). */
+const IMPACT_ROWS = 20;
+
+const NETWORK_API = `/api/v1/projects/${PROJECT}/network`;
+async function restImpact(ref: string, direction: Direction, include = 'open'): Promise<Impact> {
+  const response = await owner.get(
+    `${NETWORK_API}/impact?process=${encodeURIComponent(ref)}&direction=${direction}&include=${include}`,
+  );
+  expect(response.ok(), `the impact of ${ref}`).toBe(true);
+  return (await response.json()) as Impact;
+}
+async function restPaths(from: string, to: string, extra = ''): Promise<Paths> {
+  const response = await owner.get(
+    `${NETWORK_API}/paths?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${extra}`,
+  );
+  expect(response.ok(), `the paths from ${from} to ${to}`).toBe(true);
+  return (await response.json()) as Paths;
+}
+
+/**
+ * The network edge an impact entry was reached over, by §3.2's table: a call against its arrow
+ * for dependents (callee ⇒ caller) and along it for dependencies, every other type the other way.
+ */
+const viaKey = (direction: Direction, e: ImpactEntry) => {
+  const against = (e.via.type === 'call') === (direction === 'dependents');
+  const [from, to] = against ? [e.ref, e.via.from] : [e.via.from, e.ref];
+  return `${e.via.type}|${from}|${to}`;
+};
+
+/** §4.8's reason of a row, as §9 "S5 as delivered" D4 words it. */
+function reasonOf(direction: Direction, e: ImpactEntry, edge: Edge | undefined): string {
+  const nameOf = (ref: string) => net.nodes.find((n) => n.ref === ref)?.name ?? '';
+  const other = `„${nameOf(e.via.from)}“`;
+  const key = edge?.keyCount === 1 ? edge.keys[0] : undefined;
+  const dependents = direction === 'dependents';
+  const towards = `${dependents ? 'von' : 'an'} ${other}`;
+  const named = (verb: string, what: string, unnamed: string) =>
+    key === undefined
+      ? `${verb} ${unnamed} ${towards}`
+      : `${verb} ${what}„${key}“${e.distance > 1 ? ` ${towards}` : ''}`;
+  switch (e.via.type) {
+    case 'call':
+      return dependents ? `ruft ${other} auf` : `wird von ${other} aufgerufen`;
+    case 'message':
+      return named(dependents ? 'empfängt' : 'sendet', '', 'eine Nachricht');
+    case 'flow':
+      return `${named(dependents ? 'empfängt' : 'sendet', '', 'eine Nachricht')} im Modell`;
+    case 'signal':
+      return named(dependents ? 'fängt' : 'sendet', 'das Signal ', 'ein Signal');
+    case 'trigger':
+      return dependents ? `startet, wenn ${other} endet` : `startet mit seinem Ende ${other}`;
+    default:
+      return 'über manuelle Relation';
+  }
+}
+
+/** An edge whose names are all known and all generic (§4.3, `isGenericName`). */
+const genericOnly = (edge: Edge | undefined) =>
+  edge !== undefined &&
+  edge.keys.length > 0 &&
+  edge.keyCount === edge.keys.length &&
+  edge.keys.every((k) => isGenericName(k));
+
+/** The impact view as the panel shows it, read from the DOM. */
+const readImpact = (page: Page) =>
+  page.getByTestId('network-impact').evaluate((root) => {
+    const text = (sel: string) => root.querySelector(sel)?.textContent?.trim() ?? null;
+    const groups = [...root.querySelectorAll('section')]
+      .filter((s) => s.querySelector('[data-testid=network-impact-group]'))
+      .map((s) => ({
+        title: s.querySelector('h3')?.textContent?.trim() ?? '',
+        rows: [...s.querySelectorAll('[data-testid=network-impact-row]')].map((r) => ({
+          name: r.querySelector('button')?.textContent?.trim() ?? '',
+          reason: r.querySelector('[data-testid=network-impact-reason]')?.textContent?.trim(),
+          certainty: r.querySelector('[data-testid=network-certainty]')?.textContent?.trim(),
+          generic: r.querySelector('[data-testid=network-impact-generic]') !== null,
+        })),
+      }));
+    return {
+      title: text('[data-testid=network-analysis-title]'),
+      depth: text('[data-testid=network-impact-depth]'),
+      none: text('[data-testid=network-impact-none]'),
+      groups,
+      more: text('[data-testid=network-impact-more]'),
+      withheld: text('[data-testid=network-impact-withheld]'),
+      openEnds: text('[data-testid=network-impact-open-ends] p'),
+      explained: (root.textContent ?? '').includes(
+        'Ein Aufruf wirkt auf den Aufrufer zurück; Nachrichten, Signale und Auslöser wirken auf den Empfänger.',
+      ),
+      include: root.querySelector('[data-testid=network-include]')?.getAttribute('aria-checked'),
+    };
+  });
+
+/** What the panel must show for `answer` (§4.8, §9 S5 D4 and D7): its rows in its order. */
+function impactPanelOf(answer: Impact) {
+  const edges = new Map(net.edges.map((e) => [e.key, e]));
+  const listed = answer.reached.slice(0, IMPACT_ROWS);
+  const groups: { title: string; rows: ReturnType<typeof row>[] }[] = [];
+  function row(e: ImpactEntry) {
+    const edge = edges.get(viaKey(answer.direction, e));
+    return {
+      name: e.name,
+      reason: reasonOf(answer.direction, e, edge),
+      certainty: CERTAINTY[e.certainty],
+      generic: genericOnly(edge),
+    };
+  }
+  for (const e of listed) {
+    const title = e.distance === 1 ? 'Direkt' : `Abstand ${e.distance}`;
+    const last = groups.at(-1);
+    if (last?.title === title) last.rows.push(row(e));
+    else groups.push({ title, rows: [row(e)] });
+  }
+  const name = answer.process.name;
+  return {
+    title:
+      answer.direction === 'dependents'
+        ? `Ändert sich „${name}“, betrifft das:`
+        : `„${name}“ hängt ab von:`,
+    depth: `Tiefe: bis ${answer.depth}`,
+    none:
+      answer.reachedCount === 0
+        ? answer.direction === 'dependents'
+          ? `Eine Änderung betrifft bis Tiefe ${answer.depth} keinen anderen Prozess.`
+          : `Der Prozess hängt bis Tiefe ${answer.depth} von keinem anderen ab.`
+        : null,
+    groups,
+    more:
+      answer.reachedCount > listed.length
+        ? `und ${answer.reachedCount - listed.length} weitere`
+        : null,
+    withheld:
+      answer.withheldByReplyRule > 0
+        ? `Antworten an andere Anfragende zählen nicht weiter (${answer.withheldByReplyRule}).`
+        : null,
+    openEnds:
+      answer.openEndCount > 0
+        ? `Hier endet das Wissen: ${answer.openEndCount} ${answer.openEndCount === 1 ? 'Relation' : 'Relationen'} ohne Endpunkt.`
+        : null,
+    explained: true,
+    include: answer.include === 'accepted' ? 'true' : 'false',
+  };
+}
+
+/** The paths view as the panel shows it, read from the DOM. */
+const readPaths = (page: Page) =>
+  page.getByTestId('network-paths-view').evaluate((root) => {
+    const text = (sel: string) => root.querySelector(sel)?.textContent?.trim() ?? null;
+    return {
+      title: text('[data-testid=network-analysis-title]'),
+      hops: text('[data-testid=network-paths-hops]'),
+      found: text('[data-testid=network-paths-found]'),
+      paths: [...root.querySelectorAll('[data-testid=network-path]')].map((li) => ({
+        // the chain's names and type icons in their order, then its certainty
+        chain: [...li.querySelectorAll(':scope > span:first-child > *')].map((el) =>
+          el.getAttribute('role') === 'img'
+            ? `[${el.getAttribute('aria-label')}]`
+            : (el.textContent?.trim() ?? ''),
+        ),
+        certainty: li.querySelector('[data-testid=network-certainty]')?.textContent?.trim(),
+      })),
+      more: text('[data-testid=network-paths-more]'),
+      none: text('[data-testid=network-no-path] p'),
+      hint: text('[data-testid=network-path-hint]'),
+      include: root.querySelector('[data-testid=network-include]')?.getAttribute('aria-checked'),
+    };
+  });
+
+/** What the paths view must show for `answer` (§4.8, §9 S5 D7). */
+function pathsPanelOf(answer: Paths) {
+  const nameOf = (ref: string) =>
+    ref === answer.from.ref
+      ? answer.from.name
+      : ref === answer.to.ref
+        ? answer.to.name
+        : (net.nodes.find((n) => n.ref === ref)?.name ?? '');
+  const first = answer.paths[0];
+  const links = (n: number) => `${n} ${n === 1 ? 'Verbindung' : 'Verbindungen'}`;
+  const found =
+    first === undefined
+      ? null
+      : (answer.complete ? '' : 'Mindestens ') +
+        (answer.pathCount === 1
+          ? `1 Weg über ${links(first.hops.length)}`
+          : `${answer.pathCount} Wege, der kürzeste über ${links(first.hops.length)}`);
+  return {
+    title: `Von „${answer.from.name}“ nach „${answer.to.name}“`,
+    hops: `Länge: bis ${links(answer.maxHops)}`,
+    found,
+    paths: answer.paths.map((p) => ({
+      chain: [
+        nameOf(p.hops[0]!.from),
+        ...p.hops.flatMap((h) => [`[${TYPE_LABEL[h.type]}]`, nameOf(h.to)]),
+      ],
+      certainty: CERTAINTY[p.needsOpen ? 'open' : 'holds'],
+    })),
+    more:
+      first !== undefined && (answer.pathCount > answer.paths.length || !answer.complete)
+        ? ANALYSIS.morePaths
+        : null,
+    none:
+      first === undefined ? `Kein Weg von „${answer.from.name}“ nach „${answer.to.name}“.` : null,
+    hint: first === undefined && answer.hint ? HINTS[answer.hint] : null,
+    include: answer.include === 'accepted' ? 'true' : 'false',
+  };
+}
+
+/**
+ * A box is `name`'s: the two lines it holds (shown or not, so at every zoom) are that name, whole
+ * or cut with „…“ after the second line.
+ */
+function shows(box: Seen['boxes'][number], name: string): boolean {
+  const squash = (s: string) => s.replace(/\s+/g, '');
+  const shown = squash(box.full);
+  return shown.endsWith('…') ? squash(name).startsWith(shown.slice(0, -1)) : squash(name) === shown;
+}
+
+/**
+ * The analysis on the drawing (§4.8, §9 S5 D2 and D3), boxes told apart by their names: every
+ * drawn process the answer reaches has its look (`holds`, `open` or `path`), from 0.3 an impact's
+ * distance tag inside its box with that look, and is not dimmed; the start is selected and
+ * unmarked; every other process is dimmed and unmarked; below 0.3, where no box shows a name, no
+ * distance tag. Returns the number of marked boxes and of the boxes whose names match processes
+ * on both sides (skipped: „Bestellfreigabe“ twice).
+ */
+function expectMarks(
+  seen: Seen,
+  start: string,
+  reached: readonly { name: string; distance: number | null; look: 'holds' | 'open' | 'path' }[],
+): { marked: number; ambiguous: number } {
+  let marked = 0;
+  let ambiguous = 0;
+  for (const b of seen.boxes) {
+    if (b.selected) {
+      expect(shows(b, start), `the selection is „${start}“`).toBe(true);
+      expect(b.look, 'the start is never marked').toBeNull();
+      continue;
+    }
+    const names = net.nodes.filter((n) => shows(b, n.name)).map((n) => n.name);
+    const hits = reached.filter((r) => names.includes(r.name));
+    if (hits.length > 0 && hits.length < names.length) {
+      ambiguous += 1;
+      continue;
+    }
+    const mark = seen.overlays.find((o) => o.kind === 'mark' && o.owner === b.id);
+    const label = b.full;
+    if (hits.length === 0) {
+      expect(b.look, `„${label}“ unmarked`).toBeNull();
+      expect(b.dimmed, `„${label}“ dimmed`).toBe(true);
+      expect(mark, `no distance on „${label}“`).toBeUndefined();
+      continue;
+    }
+    marked += 1;
+    expect(b.dimmed, `„${label}“ not dimmed`).toBe(false);
+    expect(
+      hits.some((h) => h.look === b.look),
+      `„${label}“ looks ${hits.map((h) => h.look).join(' or ')}`,
+    ).toBe(true);
+    const distance = hits.find((h) => h.look === b.look)!.distance;
+    if (distance === null || seen.names === 'far')
+      expect(mark, `no distance tag on „${label}“`).toBeUndefined();
+    else {
+      expect(mark?.text, `„${label}“ at distance ${distance}`).toBe(String(distance));
+      expect(mark?.look, `„${label}“'s tag looks ${b.look}`).toBe(b.look);
+    }
+  }
+  return { marked, ambiguous };
+}
+
+/** The impact's reached processes as the drawing marks them. */
+const impactMarksOf = (answer: Impact) =>
+  answer.reached.map((e) => ({ name: e.name, distance: e.distance, look: e.certainty }));
+/** The paths' processes after the start, outlined without a distance. */
+const pathMarksOf = (answer: Paths) =>
+  answer.paths
+    .flatMap((p) => p.hops.map((h) => h.to))
+    .filter((ref, i, all) => ref !== answer.from.ref && all.indexOf(ref) === i)
+    .map((ref) => ({
+      name: net.nodes.find((n) => n.ref === ref)!.name,
+      distance: null,
+      look: 'path' as const,
+    }));
+
+/** The lines an analysis goes over: their count, and their stroke as drawn. */
+const seeWays = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.analyzr-net .djs-element.analyzr-net-way')].map((g) => {
+      const line = getComputedStyle(g.querySelector('.analyzr-net-line')!);
+      return {
+        width: line.strokeWidth,
+        dashed: line.strokeDasharray !== 'none',
+        hit: g.classList.contains('analyzr-net-hit'),
+        dimmed: g.classList.contains('analyzr-net-dim'),
+      };
+    }),
+  );
+
+/**
+ * Where marks meet (§9 S5 D2): each box's look as painted, from its computed style: its border's
+ * width and dashes, its fill, and the search hit's ring outside it.
+ */
+const seeLooks = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.analyzr-net .djs-element[data-element-id^="node-"]')].map(
+      (g) => {
+        const box = g.querySelector('.analyzr-net-box')!;
+        const ring = g.querySelector('.analyzr-net-ring')!;
+        const b = getComputedStyle(box);
+        const r = getComputedStyle(ring);
+        const br = box.getBoundingClientRect();
+        const rr = ring.getBoundingClientRect();
+        return {
+          classes: ['selected', 'analyzr-net-hit', 'analyzr-net-holds', 'analyzr-net-open']
+            .filter((c) => g.classList.contains(c))
+            .join(' '),
+          box: { width: b.strokeWidth, dashes: b.strokeDasharray, fill: b.fill, stroke: b.stroke },
+          ring: {
+            visible: r.visibility === 'visible',
+            dashes: r.strokeDasharray,
+            outside: rr.left < br.left && rr.right > br.right && rr.top < br.top,
+          },
+        };
+      },
+    ),
+  );
+
+/** The answer's way into the drawing: one line each for the impact's `via` edges. */
+const viaKeys = (answer: Impact) => new Set(answer.reached.map((e) => viaKey(answer.direction, e)));
+
+test('„Was betrifft eine Änderung?“ on „Kreditprüfung“ at 1440 × 900: the panel as answered, the marks by the zoom, a reload', async ({
+  page,
+}) => {
+  const credit = byName('Kreditprüfung');
+  const answer = await restImpact(credit.ref, 'dependents');
+  // §3.2's pin: at distance 1 its askers „Dealer onboarding“ and „Order handling“, open, and
+  // „Auskunftei-Schnittstelle“, which it asks, „gilt“ over the in-model flow
+  expect(
+    answer.reached
+      .filter((e) => e.distance === 1)
+      .map((e) => [e.name, e.certainty])
+      .sort(),
+  ).toEqual([
+    ['Auskunftei-Schnittstelle', 'holds'],
+    ['Dealer onboarding', 'open'],
+    ['Order handling', 'open'],
+  ]);
+  await openMap(page, `?process=${encodeURIComponent(credit.ref)}`);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  const question = page.getByTestId('network-dependents');
+  await expect(question).toHaveText(ANALYSIS.dependents);
+  await question.click();
+  await expect(page).toHaveURL(/[?&]impact=dependents(&|$)/);
+  await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+  // the heading takes the focus on the way in
+  await expect(page.getByTestId('network-analysis-title')).toBeFocused();
+  expect(await readImpact(page)).toEqual(impactPanelOf(answer));
+
+  // the drawing: the reached processes marked, their distance inside their own box, the rest
+  // dimmed; the lines the impact went over drawn darker (decisions 47 and 48 kept)
+  const fit = await zoom(page);
+  expect(fit).toBeGreaterThanOrEqual(0.3);
+  expect(fit).toBeLessThan(0.85);
+  const names = net.nodes.map((n) => n.name);
+  const atFit = await seeDrawing(page);
+  const marks = expectMarks(atFit, credit.name, impactMarksOf(answer));
+  expect(marks.marked + marks.ambiguous).toBe(answer.reached.length);
+  const s = expectDrawing(atFit, names);
+  expect(s.marks).toBe(marks.marked);
+  expect(s.touching).toEqual([]);
+  console.log(report(`impact of „Kreditprüfung“ at the fit ${fit.toFixed(3)} (1440 × 900)`, s));
+  const ways = await seeWays(page);
+  expect(ways).toHaveLength(viaKeys(answer).size);
+  expect(ways.every((w) => w.width === '2.5px' && !w.dimmed)).toBe(true);
+  expect(await pointerCatchers(page), 'no overlay catches a pointer').toEqual([]);
+  await shot(page, 's5-01-impact-1440');
+
+  // „Vergrößern“: one line with the distance before 0.85, then the two lines wrapped beside it
+  const zoomIn = page.getByRole('button', { name: 'Vergrößern' });
+  const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
+  for (let i = 0; i < 7 && (await zoom(page)) < 1; i++) {
+    await zoomIn.click();
+    const z = await zoom(page);
+    const seen = await seeDrawing(page);
+    const m = expectMarks(seen, credit.name, impactMarksOf(answer));
+    const r = expectDrawing(seen, names);
+    expect(r.touching).toEqual([]);
+    console.log(
+      report(`after „Vergrößern“ at ${z.toFixed(3)} (${seen.names}, ${m.marked} marked)`, r),
+    );
+    if (i === 0) await shot(page, 's5-06-impact-zoomed-1440');
+  }
+  expect(await zoom(page)).toBeGreaterThanOrEqual(0.85);
+  // below 0.3: no distance, as no name
+  for (let i = 0; i < 14 && (await zoom(page)) >= 0.3; i++) await zoomOut.click();
+  await expect(canvas(page)).toHaveAttribute('data-names', 'far');
+  const far = await seeDrawing(page);
+  expectMarks(far, credit.name, impactMarksOf(answer));
+  expectDrawing(far, names);
+
+  // a reload restores the analysis from the URL: the same panel, the same marks
+  await page.reload();
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+  expect(await readImpact(page)).toEqual(impactPanelOf(answer));
+  expectMarks(await seeDrawing(page), credit.name, impactMarksOf(answer));
+
+  // Esc goes back to the process view, the focus on the question's button
+  await page.getByTestId('network-analysis-title').press('Escape');
+  await expect(page.getByTestId('network-process')).toBeVisible();
+  await expect(page).not.toHaveURL(/[?&]impact=/);
+  await expect(question).toBeFocused();
+  // nothing marked any more: the selection and its neighbours as before
+  expect((await seeDrawing(page)).overlays.filter((o) => o.kind === 'mark')).toEqual([]);
+});
+
+test('„Was betrifft eine Änderung?“ and „Wovon hängt der Prozess ab?“ on „Order handling“: §3.2’s pins, „gilt“ only, a row', async ({
+  page,
+}) => {
+  const order = byName('Order handling');
+  // §3.2's pins: the dependents exclude „Dealer onboarding“ (only a reply of „Kreditprüfung“ to
+  // another asker) and include „Auskunftei-Schnittstelle“ (which „Kreditprüfung“ asks)
+  const dependents = await restImpact(order.ref, 'dependents');
+  const reachedNames = dependents.reached.map((e) => e.name);
+  expect(reachedNames).not.toContain('Dealer onboarding');
+  expect(reachedNames).toContain('Auskunftei-Schnittstelle');
+  expect(dependents.withheldByReplyRule).toBeGreaterThan(0);
+  await openMap(page, `?process=${encodeURIComponent(order.ref)}`);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('network-dependents').click();
+  await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+  expect(await readImpact(page)).toEqual(impactPanelOf(dependents));
+  await expect(page.getByTestId('network-impact-withheld')).toBeVisible();
+  const s1 = expectDrawing(
+    await seeDrawing(page),
+    net.nodes.map((n) => n.name),
+  );
+  console.log(report('dependents of „Order handling“ at the fit', s1));
+
+  // „Nur über geltende Relationen“: asked again with include=accepted, replacing the URL
+  await page.getByTestId('network-include').click();
+  await expect(page).toHaveURL(/[?&]include=accepted(&|$)/);
+  const accepted = await restImpact(order.ref, 'dependents', 'accepted');
+  await expect(page.getByTestId('network-include')).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(async () => (await readImpact(page)).include).toBe('true');
+  await expect(page.getByTestId('network-analysis-pending')).toHaveCount(0);
+  expect(await readImpact(page)).toEqual(impactPanelOf(accepted));
+  await page.getByTestId('network-include').click();
+  await expect(page).not.toHaveURL(/[?&]include=/);
+
+  // „Wovon hängt der Prozess ab?“: its callees „Kommissionierung und Verpackung“ and „Parcel
+  // shipping“ at distance 1, „gilt“ (accepted calls, §1.1)
+  await page.getByTestId('network-back').first().click();
+  await expect(page.getByTestId('network-process')).toBeVisible();
+  const dependencies = await restImpact(order.ref, 'dependencies');
+  expect(
+    dependencies.reached
+      .filter((e) => e.distance === 1 && e.certainty === 'holds')
+      .map((e) => e.name)
+      .sort(compareNames),
+  ).toEqual(['Kommissionierung und Verpackung', 'Parcel shipping']);
+  await page.getByTestId('network-dependencies').click();
+  await expect(page).toHaveURL(/[?&]impact=dependencies(&|$)/);
+  await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+  expect(await readImpact(page)).toEqual(impactPanelOf(dependencies));
+  const seen = await seeDrawing(page);
+  const marks = expectMarks(seen, order.name, impactMarksOf(dependencies));
+  expect(marks.marked + marks.ambiguous).toBe(dependencies.reached.length);
+  const s2 = expectDrawing(
+    seen,
+    net.nodes.map((n) => n.name),
+  );
+  expect(s2.touching).toEqual([]);
+  console.log(report('dependencies of „Order handling“ at the fit', s2));
+  expect(await seeWays(page)).toHaveLength(viaKeys(dependencies).size);
+  await shot(page, 's5-02-dependencies-1440');
+
+  // a row selects its process and leaves the analysis
+  const first = dependencies.reached[0]!;
+  await page.getByTestId('network-impact-row').first().getByRole('button').click();
+  await expect(page).toHaveURL(mapOf(first.ref));
+  await expect(page.getByTestId('network-process-name')).toHaveText(first.name);
+});
+
+test('the hit’s ring, the selection and the marks told apart where they meet (§9 S5 D2)', async ({
+  page,
+}) => {
+  const credit = byName('Kreditprüfung');
+  const answer = await restImpact(credit.ref, 'dependents');
+  // „kredit“ finds the start; „order“ one reached open; „auskunft“ the one reached over „gilt“
+  for (const q of ['kredit', 'order', 'auskunft']) {
+    await openMap(page, `?process=${encodeURIComponent(credit.ref)}&impact=dependents&q=${q}`);
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+    const looks = await seeLooks(page);
+    const selected = looks.find((l) => l.classes.includes('selected'))!;
+    expect(selected.box.width).toBe('3px');
+    for (const l of looks.filter((x) => x.classes.includes('analyzr-net-hit'))) {
+      // the hit's ring: dashed, outside the box, whatever the box shows
+      expect(l.ring).toEqual({ visible: true, dashes: '5px, 3px', outside: true });
+      expect(l.box.dashes, `the box of a hit (${l.classes}) is never dashed`).toBe('none');
+    }
+    const holds = looks.filter((x) => x.classes.includes('analyzr-net-holds'));
+    const open = looks.filter((x) => x.classes.includes('analyzr-net-open'));
+    expect(holds.length + open.length).toBeGreaterThan(0);
+    // „gilt“: a solid 2 px outline on a white box; open: a tinted box with a 1 px border
+    for (const l of holds) expect(l.box).toMatchObject({ width: '2px', dashes: 'none' });
+    for (const l of open) expect(l.box).toMatchObject({ width: '1px', dashes: 'none' });
+    for (const h of holds) for (const o of open) expect(h.box.fill).not.toBe(o.box.fill);
+    // the selection's 3 px, „gilt“'s 2 px: never the same border
+    for (const l of [...holds, ...open]) expect(l.box.width).not.toBe(selected.box.width);
+    const both = looks.filter(
+      (x) =>
+        x.classes.includes('analyzr-net-hit') &&
+        (x.classes.includes('analyzr-net-holds') ||
+          x.classes.includes('analyzr-net-open') ||
+          x.classes.includes('selected')),
+    );
+    expect(both.length, `„${q}“ finds a marked or selected process`).toBeGreaterThan(0);
+    console.log(`„${q}“ with the impact: ${both.map((b) => b.classes).join('; ')}`);
+  }
+  expect(answer.reached.length).toBeGreaterThan(0);
+});
+
+test('„Weg suchen“ from „Order handling“ to „Rechnungsstellung“: the paths as answered, „gilt“ only, a reload', async ({
+  page,
+}) => {
+  const order = byName('Order handling');
+  const billing = byName('Rechnungsstellung');
+  const answer = await restPaths(order.ref, billing.ref);
+  expect(answer.paths.length).toBeGreaterThan(0);
+  await openMap(page, `?process=${encodeURIComponent(order.ref)}`);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  const open = page.getByTestId('network-paths-open');
+  await expect(open).toHaveText(ANALYSIS.paths);
+  await open.click();
+  // „Nach …“: the other processes, the search folded as „Prozess suchen …“ folds it
+  await expect(page.getByLabel('Nach …')).toBeFocused();
+  await page.getByLabel('Nach …').fill('rechnungsst');
+  const target = page.locator(
+    `[data-testid=network-path-target][data-value="${billing.ref.replace(/"/g, '\\"')}"]`,
+  );
+  await expect(page.getByTestId('network-path-target')).toHaveCount(1);
+  await target.click();
+  await expect(page).toHaveURL(new RegExp(`[?&]to=${escape(encodeURIComponent(billing.ref))}`));
+  await expect(page.getByTestId('network-path').first()).toBeVisible();
+  expect(await readPaths(page)).toEqual(pathsPanelOf(answer));
+  // the drawing: the processes on the paths outlined, the hops' lines darker, the rest dimmed
+  const seen = await seeDrawing(page);
+  const marks = expectMarks(seen, order.name, pathMarksOf(answer));
+  expect(marks.marked + marks.ambiguous).toBe(pathMarksOf(answer).length);
+  const s = expectDrawing(
+    seen,
+    net.nodes.map((n) => n.name),
+  );
+  expect(s.marks).toBe(0);
+  console.log(report('paths „Order handling“ → „Rechnungsstellung“ at the fit', s));
+  const hops = new Set(answer.paths.flatMap((p) => p.hops.map((h) => h.edgeKey)));
+  expect(await seeWays(page)).toHaveLength(hops.size);
+  await shot(page, 's5-03-path-1440');
+
+  // a reload restores it
+  await page.reload();
+  await expect(page.getByTestId('network-path').first()).toBeVisible({ timeout: 30_000 });
+  expect(await readPaths(page)).toEqual(pathsPanelOf(answer));
+
+  // „Nur über geltende Relationen“: no path over accepted relations, one over open ones
+  await page.getByTestId('network-include').click();
+  await expect(page).toHaveURL(/[?&]include=accepted(&|$)/);
+  const accepted = await restPaths(order.ref, billing.ref, '&include=accepted');
+  expect(accepted.hint).toBe('exists-with-open');
+  await expect(page.getByTestId('network-path-hint')).toBeVisible();
+  expect(await readPaths(page)).toEqual(pathsPanelOf(accepted));
+  await expect(page.getByTestId('network-path-hint')).toHaveText(HINTS['exists-with-open']);
+  await shot(page, 's5-04-no-path-1440');
+});
+
+test('„Kein Weg“: each hint the landscape allows, and „Mehr Wege als gezeigt.“ (links with ?to= and ?maxHops=)', async ({
+  page,
+}) => {
+  const reporting = byName('Management-Reporting');
+  const closing = byName('Monatsabschluss');
+  const credit = byName('Kreditprüfung');
+  const dunning = byName('Mahnwesen');
+  const cases: { from: Node; to: Node; extra: string; hint: Paths['hint'] | 'paths' }[] = [
+    // only the other way round: „Monatsabschluss“ reaches „Management-Reporting“
+    { from: reporting, to: closing, extra: '', hint: 'reverse-exists' },
+    // no way either way: „Kein Weg …“ alone
+    { from: reporting, to: credit, extra: '', hint: null },
+    // more paths than the 10 listed, within 10 hops
+    { from: closing, to: dunning, extra: '&maxHops=10', hint: 'paths' },
+  ];
+  for (const c of cases) {
+    const answer = await restPaths(c.from.ref, c.to.ref, c.extra);
+    if (c.hint === 'paths') {
+      expect(answer.pathCount).toBeGreaterThan(answer.paths.length);
+    } else {
+      expect(answer.paths).toEqual([]);
+      expect(answer.hint).toBe(c.hint);
+    }
+    await openMap(
+      page,
+      `?process=${encodeURIComponent(c.from.ref)}&to=${encodeURIComponent(c.to.ref)}${c.extra}`,
+    );
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page.getByTestId(c.hint === 'paths' ? 'network-paths-more' : 'network-no-path'),
+    ).toBeVisible();
+    expect(await readPaths(page)).toEqual(pathsPanelOf(answer));
+    console.log(
+      `„${c.from.name}“ → „${c.to.name}“${c.extra}: ` +
+        (c.hint === 'paths'
+          ? `${answer.pathCount} paths, ${answer.paths.length} listed`
+          : `no path, hint ${String(answer.hint)}`),
+    );
+  }
+  // „Nur über abgelehnte Relationen.“ needs a rejected relation, which this landscape lacks
+  const rejected = net.edges.reduce((n, e) => n + e.counts.rejected, 0);
+  console.log(`rejected relations on ${PROJECT}: ${rejected} (the hint „rejected-only“ needs one)`);
+  if (rejected === 0) return;
+  test.info().annotations.push({ type: 'note', description: 'rejected relations present' });
+});
+
+test('390 × 844: the focus view with „Wovon hängt der Prozess ab?“, the marks, the sheet, a reload', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ ...MOBILE, baseURL: base });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => violations.push(`page error: ${error.message}`));
+  page.on('console', (message) => {
+    if (/Content Security Policy|CSP violation/i.test(message.text()))
+      violations.push(message.text());
+  });
+  page.on('request', (request) => {
+    const method = request.method();
+    const path = new URL(request.url()).pathname;
+    if (method !== 'GET' && method !== 'HEAD' && !(method === 'POST' && path === '/api/v1/session'))
+      violations.push(`write: ${method} ${path}`);
+  });
+  try {
+    const order = byName('Order handling');
+    const answer = await restImpact(order.ref, 'dependencies');
+    await openMap(page);
+    await page.getByTestId('network-search-top').fill('Order handling');
+    await page.getByTestId('network-search-top').press('Enter');
+    await expect(page).toHaveURL(/[?&]focus=1/);
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(canvas(page)).toHaveAttribute('data-rule', 'stacked-capped');
+    await page.getByTestId('panel-handle').click();
+    await expect(panel(page)).toHaveAttribute('data-sheet', 'expanded');
+    await page.getByTestId('network-dependencies').click();
+    await expect(page).toHaveURL(/[?&]impact=dependencies(&|$)/);
+    await expect(page).toHaveURL(/[?&]focus=1/);
+    await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+    expect(await readImpact(page)).toEqual(impactPanelOf(answer));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await shot(page, 's5-05b-focus-panel-390');
+    // the drawing beside the collapsed sheet: the drawn neighbours it reaches marked
+    await page.getByTestId('panel-handle').click();
+    await expect(panel(page)).toHaveAttribute('data-sheet', 'collapsed');
+    const fit = await zoom(page);
+    const names = net.nodes.map((n) => n.name);
+    const seen = await seeDrawing(page);
+    const marks = expectMarks(seen, order.name, impactMarksOf(answer));
+    expect(marks.marked).toBeGreaterThan(0);
+    const s = expectDrawing(seen, names);
+    expect(s.touching).toEqual([]);
+    console.log(
+      report(`the phone's focus view with the dependencies at its fit ${fit.toFixed(3)}`, s),
+    );
+    await shot(page, 's5-05-focus-390');
+    const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
+    for (let i = 0; i < 12 && (await zoom(page)) >= 0.3; i++) {
+      await zoomOut.click();
+      const z = await zoom(page);
+      const out = await seeDrawing(page);
+      expectMarks(out, order.name, impactMarksOf(answer));
+      const r = expectDrawing(out, names);
+      if (out.names !== 'far') expect(r.touching).toEqual([]);
+      console.log(report(`the phone's focus view with the dependencies at ${z.toFixed(3)}`, r));
+    }
+    // a reload restores the analysis and its focus view
+    await page.reload();
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
+    expectMarks(await seeDrawing(page), order.name, impactMarksOf(answer));
+    await page.getByTestId('panel-handle').click();
+    await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+    expect(await readImpact(page)).toEqual(impactPanelOf(answer));
+  } finally {
+    await context.close();
+  }
+});
+
+test('the focus view at 1440 × 900 with the dependencies of „Order handling“, by the zoom', async ({
+  page,
+}) => {
+  const order = byName('Order handling');
+  const answer = await restImpact(order.ref, 'dependencies');
+  await openMap(page, `?process=${encodeURIComponent(order.ref)}&focus=1&impact=dependencies`);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
+  await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+  const names = net.nodes.map((n) => n.name);
+  const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
+  for (let i = 0; i < 12; i++) {
+    const z = await zoom(page);
+    const seen = await seeDrawing(page);
+    const m = expectMarks(seen, order.name, impactMarksOf(answer));
+    expect(m.marked).toBeGreaterThan(0);
+    const r = expectDrawing(seen, names);
+    if (seen.names !== 'far') expect(r.touching).toEqual([]);
+    console.log(
+      report(`the focus view with the dependencies at ${z.toFixed(3)} (${seen.names})`, r),
+    );
+    if (z < 0.3) break;
+    await zoomOut.click();
+  }
+});
+
+test('the overview at 1280 × 800 with the dependencies of „Kreditprüfung“ (fit 0.323)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const credit = byName('Kreditprüfung');
+  const answer = await restImpact(credit.ref, 'dependencies');
+  await openMap(page, `?process=${encodeURIComponent(credit.ref)}&impact=dependencies`);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  await expect(canvas(page)).toHaveAttribute('data-view', 'overview');
+  await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
+  expect(await readImpact(page)).toEqual(impactPanelOf(answer));
+  const fit = await zoom(page);
+  expect(fit).toBeGreaterThanOrEqual(0.3);
+  const seen = await seeDrawing(page);
+  const marks = expectMarks(seen, credit.name, impactMarksOf(answer));
+  expect(marks.marked + marks.ambiguous).toBe(answer.reached.length);
+  const s = expectDrawing(
+    seen,
+    net.nodes.map((n) => n.name),
+  );
+  expect(s.touching).toEqual([]);
+  console.log(
+    report(`dependencies of „Kreditprüfung“ at the fit ${fit.toFixed(3)} (1280 × 800)`, s),
+  );
+  expect(await pointerCatchers(page), 'no overlay catches a pointer').toEqual([]);
+});
+
 /** Waits until the review screen's canvases are imported and the fonts loaded. */
 async function reviewReady(page: Page): Promise<void> {
   await expect(page.getByTestId('review-details')).toBeVisible();
@@ -1170,4 +2030,72 @@ test('from the network request to the drawn overview (printed)', async ({ page }
       `${Math.max(...drawnAt).toFixed(0)}); the request itself median ` +
       `${median(rows.map((r) => r.request)).toFixed(0)} ms`,
   );
+});
+
+test('from the impact and paths requests to the panel (printed)', async ({ page }) => {
+  test.setTimeout(180_000);
+  const order = byName('Order handling');
+  const billing = byName('Rechnungsstellung');
+  const ANSWERED =
+    '[data-testid=network-impact-row], [data-testid=network-path], [data-testid=network-no-path]';
+  // the first row's arrival, as an observer in the page sees it
+  await page.addInitScript((selector) => {
+    const w = window as unknown as { __rowAt?: number };
+    new MutationObserver(() => {
+      if (w.__rowAt === undefined && document.querySelector(selector))
+        w.__rowAt = performance.now();
+    }).observe(document, { subtree: true, childList: true });
+  }, ANSWERED);
+  const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+  const routes = [
+    {
+      what: 'impact (the dependencies of „Order handling“)',
+      search: `?impact=dependencies`,
+      path: /\/network\/impact$/,
+      ask: async () => page.getByTestId('network-dependencies').click(),
+    },
+    {
+      what: 'paths („Order handling“ → „Rechnungsstellung“)',
+      search: `?to=${encodeURIComponent(billing.ref)}`,
+      path: /\/network\/paths$/,
+      ask: async () => {
+        await page.getByTestId('network-paths-open').click();
+        await page.getByLabel('Nach …').fill('rechnungsst');
+        await page.getByTestId('network-path-target').click();
+      },
+    },
+  ];
+  const process = `?process=${encodeURIComponent(order.ref)}`;
+  // from the request's start to the first row: asked on the drawn map (a click, its chunk from
+  // the browser's cache), and from a link, where the answer comes while the overview is laid out
+  const timing = (source: string) =>
+    page.evaluate((pattern) => {
+      const request = (
+        performance.getEntriesByType('resource') as PerformanceResourceTiming[]
+      ).find((e) => new RegExp(pattern).test(new URL(e.name).pathname))!;
+      const at = (window as unknown as { __rowAt: number }).__rowAt;
+      return { request: request.responseEnd - request.startTime, panel: at - request.startTime };
+    }, source);
+  for (const route of routes) {
+    for (const how of ['asked on the drawn map', 'from a link'] as const) {
+      const rows: { request: number; panel: number }[] = [];
+      for (let i = 0; i < 7; i++) {
+        if (how === 'from a link') await openMap(page, `${process}&${route.search.slice(1)}`);
+        else {
+          await openMap(page, process);
+          await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+          await route.ask();
+        }
+        await expect(page.locator(ANSWERED).first()).toBeVisible({ timeout: 30_000 });
+        rows.push(await timing(route.path.source));
+      }
+      const panelAt = rows.map((r) => r.panel);
+      console.log(
+        `${route.what}, ${how}: request to the panel, 7 loads: median ` +
+          `${median(panelAt).toFixed(0)} ms (${Math.min(...panelAt).toFixed(0)} to ` +
+          `${Math.max(...panelAt).toFixed(0)}); the request itself median ` +
+          `${median(rows.map((r) => r.request)).toFixed(0)} ms`,
+      );
+    }
+  }
 });
