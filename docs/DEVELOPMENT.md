@@ -113,7 +113,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | Process network over REST (M5 S3, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §3.5 and §9 "S3 as delivered"; [below](#process-network-over-rest-m5-s3)): `getProcessNetwork`, `getNetworkImpact` and `traceNetworkPaths` over S1's pure core, `headTopology` (the head facts at the relations' and flows' ends and the findings' refs, in the read's snapshot), `NetworkMemo` (64 projects, 64 MiB, 8 MiB per entry), the ETag `"s<seq>-n<NETWORK_VERSION>"` with a 304 after the policy check and the project row | working over REST on the branch `dominikhorn93/m5-s3-routes` (no pull request until S3 to S5 are done); integration tests on the event-253 fixture, a collaboration, S1's hub, at both read bounds and past every bound; the integrate plugin at a provisional 0.1.14; no MCP tool before S7, no web page before S4 |
 | The process network map in the web (M5 S4, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4 and §9 "S4 as delivered"): `/projects/$project/network` with `validateSearch` in the entry and the page in a lazy chunk; the panel's overview, process and edge views, „Prozess suchen …“, „Status“, „Art“, „Netz \| Liste“ with the list and its paging, every state of §4.9 with the layout budget, and the ways in from „Übersicht“, the model view and the review screen (`from=network&process=<ref>&map=<the map's state>`); the canvas behind a types-only contract (`components/network/network-canvas-types.ts`) and the free canvas (`components/network/free-canvas.ts`), ESLint refusing any other static import of the canvas folder; the canvas `components/network/canvas/` (diagram-js with its own renderer, overlays, selection and zoom; elk-api with `elk-worker.min.js?url`, the layout cache per page session; the focus view on S2's `focusLayout`; the names by zoom of decisions 47 and 48, one line of 11 px from 0.3 up to 0.85 with the open ends as a tag of their number inside the box and „2×“ on or 2 px beside its line, two lines and „2 offen“ from 0.85, no name or open ends below 0.3, the text rows at 11 px where they fit their row, overlays that let clicks through, a fit of the whole overview never below 0.3; `.analyzr-net` CSS from the Miragon tokens with diagram-js' look reset) | built on the branch `dominikhorn93/m5-s4-map`, stacked on S3 (no pull request until S3 to S5 are done; [below](#process-network-map-in-the-web-ui-m5-s4)); jsdom tests with the canvas mocked (`network-page.test.tsx`) and with the diagram and ELK stubbed (`network-canvas.test.tsx`, `network-canvas-lib.test.ts`), `theme.test.ts`, `bpmn-io-look.test.ts`, the bundle guard (entry 235.0 KB; map-only code 25.1 of 30 KB; the ELK worker 467.1 of 480 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5` at event 253: `network-harness` (5), `network.spec` (10), `ui-load` (32, the map's own budget), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
 | Impact and paths on the map (M5 S5, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.8 and §9 "S5 as delivered", owner decision 49): in the process view „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ with its „Nach …“ picker; the answers of S3's `GET …/network/impact` and `…/network/paths` as the server gives them, in their order (reasons, „gilt“ or „nur über offene Relationen“, „Tiefe: bis 3“, „und n weitere“, the reply rule's count, „Hier endet das Wissen …“, the hints of „Kein Weg“), „Nur über geltende Relationen“, in a chunk of their own that the process view starts loading; the analysis in the URL (`impact`, `depth`, `to`, `maxHops`, `include=accepted`, with `process` only, one at a time); the marks on the canvas (the distance or „Ziel“ as a tag in the count tag's place from zoom 0.3, no count tag while an analysis is shown, a solid outline for „gilt“, a tint for open ones, the ways in schwarz, the rest dimmed) within decisions 47 and 48; beside „Liste“ five neighbours, eight rows and three options, the neighbours folded while the picker is open (D10); the review round's fixes (M5 §9 "S5 as delivered") | built on the branch `dominikhorn93/m5-s5-impact`, stacked on S4 (no pull request until S3 to S5 are done and 0.1.13 is on `main`; [below](#impact-and-paths-on-the-map-m5-s5)); jsdom tests (`network-page.test.tsx`, `network-canvas-lib.test.ts`, `network-analysis-lib.test.ts`; the web suite 874 tests), the bundle guard (map-only code 29.6 of 30 KB, the answers 2.9 KB, the entry 235.2 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5`: `network-harness` (5), `network.spec` (20), `ui-load` (34), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own (10) |
-| The step filter on the map (M5 S6, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.5 and §9 "S6 as delivered", owner decision 50 (1)): „Schritt“ in the map's panel from the chain `main` (`GET …/value-chains/main`), sub-steps included, a picker opened from a button with „Schritt zeigen“; the step's processes and the lines touching them lit, the rest dimmed, no node moved and no canvas mark; `step` and `from=step` in the URL; „Liste“ with only the step's connections and „Auf dem Schritt: …“; one dimming at a time beside S5's analyses and the selection; the phone's collapsed sheet naming the step; „Im Prozessnetz zeigen“ in the step view, the map's crumb leading back | built on the branch `dominikhorn93/m5-s6-step`, stacked on S5 (no pull request until S3 to S5's; [below](#the-step-filter-on-the-map-m5-s6)); jsdom tests (`network-steps-lib.test.ts`, `network-page.test.tsx`, `network-canvas-lib.test.ts`, `network-canvas.test.tsx`, `step-view.test.tsx`; the web suite 904 tests), the bundle guard (map-only code 29.7 of 30 KB, „Schritt“ 2.3 KB and the legend's body 1.3 KB in chunks of their own, the entry 235.2 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5`: `network-harness` (5), `network.spec` (27), `ui-load` (36), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own (10) |
+| The step filter on the map (M5 S6, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.5 and §9 "S6 as delivered", owner decision 50 (1)): „Schritt“ in the map's panel from the chain `main` (`GET …/value-chains/main`), sub-steps included, a picker opened from a button with „Schritt zeigen“; the step's processes and the lines touching them lit, the rest dimmed, no node moved and no canvas mark; `step` and `from=step` in the URL; „Liste“ with only the step's connections and „Auf dem Schritt: …“; one dimming at a time beside S5's analyses and the selection; the phone's collapsed sheet naming the step; „Im Prozessnetz zeigen“ in the step view, the map's crumb leading back; the review round's fixes (M5 §9 "S6 as delivered", D11 to D17: the picker's search, Esc on a phone, a cached chain, a note in every view, the search's hits lit, „Schritt einpassen“, the count) | built on the branch `dominikhorn93/m5-s6-step`, stacked on S5 (no pull request until S3 to S5's; [below](#the-step-filter-on-the-map-m5-s6)); jsdom tests (`network-steps-lib.test.ts` with the event-253 fixture, `network-page.test.tsx`, `network-canvas-lib.test.ts`, `network-canvas.test.tsx`, `step-view.test.tsx`; the web suite 918 tests), the bundle guard (map-only code 29.9 of 30 KB, „Schritt“ 2.6 KB and the legend's body 1.3 KB in chunks of their own, none reaching diagram-js, the entry 235.3 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5`: `network-harness` (5), `network.spec` (27), `ui-load` (36), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own (10) |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
 | `docker/compose.yaml`, `docker/Dockerfile` | working; `up -d --build --wait` starts PostgreSQL and analyzr (migrations at start, owner key in the `analyzr-state` volume); CI builds it, seeds it and runs the live check against it; an M1 stack upgrades in place (migrations 0002/0003 on its data, the engine backfill equal to `@analyzr/bpmn-facts` on all 57 corpus models) |
 | Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.7.3 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.11.1 in `apps/web` (both 0.3.0 until 2026-12-06); `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
@@ -4063,7 +4063,7 @@ run; no budget constant changed.
 | „Relationen › Alle“ (UX9) | 56 controls (≤ 60), 1 per row, 40 rows a page, no ids or ref tooltips | – | 194 controls (the audit, 58 rows, 3 per row) | ≤ 60 controls |
 | „Prozessnetz“, `nordwind-handel` at event 253 (M5 S4, after its review round) | the overview 28 controls, 86 words; a process 25, 97, 1 badge; an edge 15, 56, 1; „Liste“ 40 rows of 1 control and „Weitere 16 anzeigen“: 59 controls, 501 words; no ids, no ref in a tooltip | „Liste“ 49, 496; a process's focus view 10, 92 (its sheet expanded 22, 90); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
 | „Prozessnetz“ with impact and paths, `nordwind-handel` at event 253 (M5 S5) | beside the drawing the fullest impact („Kreditprüfung“, 18 rows) 33 controls, the dependents of „Order handling“ 18, its dependencies 32, „Weg suchen“ open 50 (the neighbours no longer fold there), a path 15, ten paths 15; beside „Liste“ with a full page the process view 59, „Weg suchen“ 59, the fullest impact 59 (63, 84 and 69 before D10), ten paths 51; no ids | the focus view's sheet with the dependencies 30, „Weg suchen“ 47, a path 10 (the sheet expanded 13; the floating „Ganzes Netz“ stays beside an analysis); „Liste“ with the fullest impact 49 (the sheet expanded 59, 69 before D10); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
-| „Prozessnetz“ with „Schritt“, `nordwind-handel` at event 253 (M5 S6) | the picker open beside the drawing 51 controls, 214 words; a step („Beschaffung“, 5 processes) 34, 141; the picker open beside a full page of „Liste“ 59, 497; „Liste“ under the step with the most connections („Fakturierung & Zahlung“, 19 rows) 34, 363; no ids | the picker open in the expanded sheet over a full page of „Liste“ 58, 490; „Liste“ under that step 27, 359, the collapsed sheet naming the step (expanded 33, 356); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
+| „Prozessnetz“ with „Schritt“, `nordwind-handel` at event 253 (M5 S6) | the picker open beside the drawing 51 controls, 214 words; a step („Beschaffung“, 5 processes) 34, 147; the picker open beside a full page of „Liste“ 59, 497; „Liste“ under the step with the most connections („Fakturierung & Zahlung“, 19 rows) 34, 363; no ids | the picker open in the expanded sheet over a full page of „Liste“ 58, 490; „Liste“ under that step 27, 359, the collapsed sheet naming the step (expanded 33, 356); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
 | „Annahmeregeln“ (UX9) | a rule row 3 controls („Aktiv“, „Bearbeiten“, „Mehr“), the dialog four criteria and the prefilled name (a rule for derived calls: „Art“, „Herkunft“, „Konverter“ for „Konvertiert“, and the name); the page 13 controls, 82 words with one rule since M6 S2c-3 (78 at UX9, 80 in S2c-1's and S2c-2's runs) | – | a row 6, the dialog 10 | row 3; dialog 4 + name |
 | Projects list (UX9) | 24 controls, 179 words; „Offen für dich“ equals the sum of the project's three badges | „Zuletzt geändert“ as a line under the key | „Angelegt“, no open work | – |
 | Model view `vertrieb/order-handling` (UX3) | 18, 196, 3 badges; the panel 10 controls, 75 words, the first question ends inside it | `finanzen/gutschrift`: the name in the top bar, the sheet collapsed, the canvas 86 % of the screen | 35, 555; the panel 37, 515, the first question 1,275 px down | the panel ≤ 25 controls, ≤ 300 words, the first question without scrolling; ≤ 3 chips and „Mehr“; ≥ 55 % canvas at 390 |
@@ -4693,9 +4693,11 @@ on M4's `GET /projects/{p}/value-chains/main`, web only: no route or contract ch
   loading when the chain answers). A button names the choice and opens a `PickerList`: „Alle
   Schritte“, then the live steps by path in tree order, sub-steps indented, each with the number
   of the map's processes it selects; 20 options at once (five beside „Liste“), the search
-  „Schritt suchen …“ narrowing the rest. The arrow keys only move the choice; Enter, a pointer's
-  click or „Schritt zeigen“ chooses, Esc closes the list without choosing. A chosen step lists
-  its processes, ten beside the drawing and seven beside „Liste“, each with „vorgeschlagen“ or
+  „Schritt suchen …“ narrowing the rest; typing checks the first match when the checked step is
+  hidden, and „n von m gezeigt“ counts steps only (`PickerList`'s `counted`). The arrow keys
+  only move the choice; Enter, a pointer's click or „Schritt zeigen“ chooses, Esc closes the
+  list without choosing and stops there, so a phone's sheet stays open. A chosen step lists its
+  processes, ten beside the drawing and seven beside „Liste“, each with „vorgeschlagen“ or
   „vorgemerkt“ where it applies.
 - **The data.** `valueChainQuery` once per page; `stepMembers` (`src/lib/network-steps.ts`)
   joins the placements in the browser: accepted, proposed and held ones on the step's live
@@ -4703,27 +4705,30 @@ on M4's `GET /projects/{p}/value-chains/main`, web only: no route or contract ch
 - **The URL.** `step=<elementId>` and `from=step`, the latter only with a step
   (`src/lib/network-search.ts`), carried out of the map and back in `map=`. Choosing a step
   replaces the history entry and drops `?shown=`; a step the chain no longer has is dropped with
-  „1 Schritt aus dem Link gibt es nicht mehr.“, any other failure keeps it and says why under
-  „Schritt“. A link or a reload restores the step.
-- **The drawing** (`drawingState`, the canvas's `step` input): the step's processes and the
-  visible lines touching them stay lit and the rest dims; no node moves, no text or overlay is
-  added, and „vorgeschlagen“ gets no mark there (M5 §9 "S6 as delivered" D3). One dimming at a
-  time: an analysis, else a selection or the focus view, else the step; the process view says
-  when the drawing shows the process's surroundings instead of the step. „Auswahl einpassen“
-  fits the step's processes.
+  „1 Schritt aus dem Link gibt es nicht mehr.“ once the chain's answer is settled (a cached one
+  waits for its refetch), any other failure keeps it and says why under „Schritt“. A link or
+  a reload of the page restores the step it names.
+- **The drawing** (`drawingState`, the canvas's `step` input): the step's processes, the
+  search's hits and the visible lines touching them stay lit and the rest dims; no node moves,
+  no text or overlay is added, and „vorgeschlagen“ gets no mark there (M5 §9 "S6 as delivered"
+  D3). One dimming at a time: an analysis, else a selection or the focus view, else the step;
+  the process, impact, paths and edge views say where their process or ends lie on the step and
+  what the drawing shows instead (`StepNote`). „Schritt einpassen“ fits the step's processes
+  and is disabled while none of them is drawn.
 - **„Liste“** keeps only the connections touching the step's processes, with „Status“, „Art“
   and the search, and names the ends on the step in a line of their own („Auf dem Schritt:
-  Order handling vorgeschlagen“). On a phone the collapsed sheet names the step and its number
-  of processes on the map („Schritt „Vertrieb“: 4 Prozesse“).
+  Order handling vorgeschlagen“); empty, it names the step beside the search. On a phone the
+  collapsed sheet names the step and its processes on the map („Schritt „Vertrieb“: 4 Prozesse“).
 - **The step view's link.** „Im Prozessnetz zeigen“ beside „Auf der Kette zeigen“, for every
-  role and in the demo, opens `/projects/$project/network?step=<elementId>&from=step`; the map's
-  crumb then reads the step's name and leads back to its step view.
-- **Budgets.** The map-only code is 30,450 of 30,720 B gzip, the legend's body moved to a chunk
-  of its own to make room (M5 §9 "S6 as delivered" D8); „Schritt“ (2.3 KB) and the legend (1.3
-  KB) are checked outside the entry and the map-only code, without a ceiling yet. Every screen
-  with „Schritt“ stays within UX9's 60 controls (`ui-load`).
-- **Measured** (on `analyzr-m5`, 7 choices): from the click on a step to the restyled drawing a
-  median of 12 ms, to the next frame 20 ms.
+  role and in the demo, opens `/projects/$project/network?step=<elementId>&from=step`. The map's
+  crumb then reads the step's name and leads back to the step view; a screen reader hears
+  „Schritt „Vertrieb““, so the crumb does not read like a process of that name.
+- **Budgets.** The map-only code is 30,608 of 30,720 B gzip, the legend's body moved to a chunk
+  of its own to make room (M5 §9 "S6 as delivered" D8); „Schritt“ (2.6 KB) and the legend (1.3
+  KB) are checked outside the entry and the map-only code, neither reaching diagram-js, without
+  a ceiling yet. Every screen with „Schritt“ stays within UX9's 60 controls (`ui-load`).
+- **Measured** (on `analyzr-m5`, 7 choices; the review round's run): from the click on a step to
+  the restyled drawing a median of 9 ms, to the next frame 21 ms (stage 2: 12 and 20 ms).
 
 **Playwright for the map.** No spec runs in CI. They run against an agent-owned stack (compose
 project `analyzr-m5`, seeded with `nordwind-handel` and worked by the simulation agent, M5 §6.5)
@@ -6118,13 +6123,14 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   still; the time from the request to the panel (20 tests). From M5 S6 seven more: „Vertrieb“
   (two sub-steps) and „Mahnwesen“ (one process) on the drawing, the lit boxes and lines equal to
   an oracle of the test's own over the REST placements and no box or line moved; the picker's
-  tree and counts, „Schritt zeigen“, Esc, a reload restoring `?step=`, „Auswahl einpassen“ and
+  tree and counts, „Schritt zeigen“, Esc, a reload restoring `?step=`, „Schritt einpassen“ and
   „Alle Schritte“; decisions 47 and 48 under a step at both fits; „Liste“ with exactly the
   step's connections and their notes; the step beside a selection, an impact, the search and the
-  focus view, each dimming as it does without the step; „Im Prozessnetz zeigen“ from the step
-  view and the crumb back; 390 × 844 with the collapsed sheet naming the step; the time from
-  choosing a step to the restyled drawing (27 tests). Every test fails on a
-  `securitypolicyviolation`, a page error, a dialog and any request but a read.
+  focus view, each dimming as it does without the step, the search's hits lit under it; the
+  impact view's note; „Im Prozessnetz zeigen“ from the step view and the crumb back, named
+  „Schritt „Vertrieb““ for a screen reader; 390 × 844 with the collapsed sheet naming the step
+  and Esc in its picker; the time from choosing a step to the restyled drawing (27 tests). Every
+  test fails on a `securitypolicyviolation`, a page error, a dialog and any request but a read.
 - `apps/web/e2e/value-chain.spec.ts` (Playwright, M4 S3, a running server as for review): creates
   `vc-<time>` from `eval/corpus/nordwind-handel` with an agent token and `vc-empty-<time>`. The
   empty state with the CLI command, then a chain drawn in the browser and saved as r1 (nothing

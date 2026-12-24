@@ -2835,19 +2835,21 @@ stays at S3's provisional 0.1.14.
   (3) and (4) on its branch; the final check's other nits (five paragraphs ending in a stub, the
   contracts' comment calling Q7 open) were fixed before it.
 
-**S6 as delivered** (built, branch `dominikhorn93/m5-s6-step`, stacked on S5 at `e4d109b`;
-decision 50 (1): S6 on its own branch on S5). Stage 1 built the web: the URL state,
-the data, „Schritt“ in the panel, the drawing's dimming, „Liste“ and the step view's link, with
-jsdom tests and the bundle guard. Mutations, each failing tests and then undone (35): the
-strength order three ways, a removed generation, the sub-steps, a mark for accepted, the
-picker's order, the step over a selection, its edges (none, hidden ones), labels for it, the
-canvas without it, `from` without a step, the 404, the note, a failed chain, „Liste“'s filter,
-„Prozesse ohne Verbindung“, `from` and `?shown=` on another step, „Auswahl einpassen“, the
-crumb, the arrow keys, Enter, Esc, the caps beside „Liste“, the mark in the name, the open
-ends, the fold, the slot, both row notes and the step view's link. Stage 2 ran `network.spec`,
-`ui-load` and `demo.spec` on stacks of its own, fixed the one defect they found (D10, its test
-failing with the fix undone) and ran the full gates. No server, MCP or route contract changed;
-the plugin stays at S3's provisional 0.1.14.
+**S6 as delivered** (built, branch `dominikhorn93/m5-s6-step`, stacked on S5 at `e4d109b`; decision
+50 (1): S6 on its own branch on S5). Stage 1 built the web: the URL state, the data, „Schritt“ in
+the panel, the drawing's dimming, „Liste“ and the step view's link, with jsdom tests and the bundle
+guard. Mutations, each failing tests and then undone (35): the strength order three ways, a removed
+generation, the sub-steps, a mark for accepted, the picker's order, the step over a selection, its
+edges (none, hidden ones), labels for it, the canvas without it, `from` without a step, the 404, the
+note, a failed chain, „Liste“'s filter, „Prozesse ohne Verbindung“, `from` and `?shown=` on another
+step, „Auswahl einpassen“, the crumb, the arrow keys, Enter, Esc, the caps beside „Liste“, the mark
+in the name, the open ends, the fold, the slot, both row notes and the step view's link. Stage 2 ran
+`network.spec`, `ui-load` and `demo.spec` on stacks of its own, fixed the one defect they found
+(D10, its test failing with the fix undone) and ran the full gates. A review round (four reviews:
+the spec, an adversarial one, UX and accessibility, the rules) then fixed what they found, two
+defects in S4's and S5's code among them; this section describes the result, and what needs the
+owner is listed under "For the owner". No server, MCP or route contract changed, and the integrate
+plugin stays at S3's provisional 0.1.14.
 
 - **URL state** (`lib/network-search.ts`): `step` is the element id of a live step of the chain
   `main`, kept as any non-blank string as the chain's own `?step=` is; `from=step` is kept only
@@ -2856,42 +2858,49 @@ the plugin stays at S3's provisional 0.1.14.
   screen and „Link kopieren“ keep the step. Choosing a step replaces the URL entry and drops
   `?shown=`; „Alle Schritte“ drops `step` and `from`. A chain that answers 404, or a step not
   live in it, drops both with „1 Schritt aus dem Link gibt es nicht mehr.“; any other failure
-  keeps `?step=`, applies nothing and says why in „Schritt“ (D6). While the chain or the step
-  filter's chunk loads, the step applies nothing yet.
+  keeps `?step=`, applies nothing and says why in „Schritt“ (D6). A step is dropped only on a
+  settled answer: a cached chain that lacks it keeps `?step=` until the refetch answers (D13).
+  While the chain or the step filter's chunk loads, the step applies nothing yet.
 - **Data**: `valueChainQuery` (the chain page's own, `GET …/value-chains/main` through the
   generated client, keyed per project, no ETag since that access has none), once per page.
   `stepMembers` (`lib/network-steps.ts`) joins the placements in the browser: accepted,
   proposed and held only, on the step's live generation, on the step or a sub-step, the
   strongest per process (accepted, then held, then proposed); rejected, obsolete, a removed
   generation and `@outside` never count, and a process on several steps is under each.
-- **Panel** (`components/network/network-steps.tsx`, a chunk of its own, D9): „Schritt“ after
-  the search, above the counts and „Am stärksten verbunden“; hidden without a chain. A button
-  names the choice („Alle Schritte“ or the path) and opens a `PickerList` (D1): „Alle Schritte“,
-  then the live steps by path in tree order, sub-steps indented under their parent, each with
-  the number of the map's processes it selects as text, and a search. The arrow keys only move
-  the choice; Enter on an option, a pointer's click on one or „Schritt zeigen“ chooses and
-  closes the list, back on the button; Esc closes it there without choosing (D2). A chosen step
-  reads „3 Prozesse auf diesem Schritt, 1 vorgeschlagen, 1 vorgemerkt.“ (members off the map:
-  „; 1 Prozess nicht im Netz“), then its processes, each a button with „vorgeschlagen“ or
-  „vorgemerkt“ beside it and in its name, ten beside the drawing and seven beside „Liste“, then
-  „und n weitere; „Prozess suchen …“ findet jeden.“ The process view adds „Auf dem Schritt
-  „Vertrieb“, vorgeschlagen.“ or „Nicht auf dem Schritt „Vertrieb“.“, beside the drawing with
-  „Die Zeichnung zeigt sein Umfeld statt des Schritts.“ (D4).
+- **Panel** (`components/network/network-steps.tsx`, a chunk of its own, D9): „Schritt“ after the
+  search, above the counts and „Am stärksten verbunden“; hidden without a chain. A button names
+  the choice („Alle Schritte“ or the path) and opens a `PickerList` (D1): „Alle Schritte“, then
+  the live steps by path in tree order, sub-steps indented under their parent, each with the
+  number of the map's processes it selects as text, and a search that checks its first match when
+  it hides the checked step, „Schritt zeigen“ disabled while nothing matches (D11); „n von m
+  gezeigt“ counts steps, not „Alle Schritte“ (D17). The arrow keys only move the choice; Enter on
+  an option or in the search box, a pointer's click on one or „Schritt zeigen“ chooses and closes
+  the list, back on the button; Esc closes it there without choosing, a phone's sheet staying open
+  (D2, D12). A chosen step reads „3 Prozesse auf diesem Schritt, 1 vorgeschlagen, 1 vorgemerkt.“
+  (members off the map: „; 1 Prozess nicht im Netz“), then its processes, each a button with
+  „vorgeschlagen“ or „vorgemerkt“ beside it and in its name (said once to a screen reader), ten
+  beside the drawing and seven beside „Liste“, then „und n weitere; „Prozess suchen …“ findet
+  jeden.“ The process view adds „Auf dem Schritt „Vertrieb“, vorgeschlagen.“ or „Nicht auf dem
+  Schritt „Vertrieb“.“, beside the drawing with „Die Zeichnung zeigt sein Umfeld statt des
+  Schritts.“ (D4); the impact and paths views and the edge view say the same of their process
+  or the edge's ends, each with what it draws instead (D14).
 - **Canvas** (`network-canvas-types.ts`, types only): `step: ReadonlySet<string> | null`, the
   refs the chosen step selects, `null` for „Alle Schritte“. `drawingState` applies it only
-  without a selection and without an analysis: the step's processes and the visible edges
-  touching them stay lit, every other process (the strip's too) and edge dims, no node moves,
-  `labelled` gains nothing (decision 48) and `analysed` stays false, so no text and no overlay
-  is added and dimmed boxes lose theirs as under a selection. „Auswahl einpassen“ is enabled
-  and fits them. No mark for „vorgeschlagen“ or „vorgemerkt“ on the canvas (D3).
+  without a selection and without an analysis: the step's processes, the search's hits (D15)
+  and the visible edges touching them stay lit, every other process (the strip's too) and edge
+  dims, no node moves, `labelled` gains nothing (decision 48) and `analysed` stays false, so no
+  text and no overlay is added and dimmed boxes lose theirs as under a selection. „Schritt
+  einpassen“ fits the step's processes, disabled while none of them is drawn (D16). No mark for
+  „vorgeschlagen“ or „vorgemerkt“ on the canvas (D3).
 - **„Liste“**: only the connections touching the step's processes, AND with „Status“, „Art“ and
   the search; a row names its ends that lie on the step proposed or held in a line of its own
   („Auf dem Schritt: Kreditprüfung vorgeschlagen“), the table's second line or a phone's row;
-  „Prozesse ohne Verbindung“ keeps the step's processes; paging with `?shown=` as before.
+  „Prozesse ohne Verbindung“ keeps the step's processes; paging with `?shown=` as before. Empty
+  under a step and a search, it reads „Keine Verbindung passt zur Suche und zum Schritt.“
 - **Step view**: „Im Prozessnetz zeigen“ beside „Auf der Kette zeigen“ for every role and in the
   demo, to `/projects/$project/network?step=<elementId>&from=step`. The map's crumb then reads
-  the step's name („Schritt“ while the chain loads) and leads to its step view
-  (`CanvasArea` gains that route); a long name truncates in the crumb.
+  the step's name („Schritt“ while the chain loads), „Schritt „Vertrieb““ to a screen reader,
+  and leads to its step view (`CanvasArea` gains that route); a long name truncates there.
 - **Deviations and choices** (D1, …):
   - D1. §4.5's `PickerList` opens from a button instead of standing open: an open list of a
     chain's steps beside „Liste“ would take at least six of the panel's ten controls and push
@@ -2906,14 +2915,15 @@ the plugin stays at S3's provisional 0.1.14.
     nearly every lit box and tell nothing. The panel's list, the process view's note and
     „Liste“ say it in words instead.
   - D4. One dimming at a time: an analysis, else a selection (process, edge, the focus view),
-    else the step. The search's outline and the filters' hiding always apply, and a dimmed hit
-    keeps its outline as under the filters. An edge from a step process to one off the step
-    stays lit and its far end dims. Where the step gives way, the process view's note says so,
-    and the overview's line and the legend say „solange kein Prozess gewählt ist“.
-  - D5. Beside „Liste“ „Offene Enden“ lists two processes (S4 three), and while a step is chosen
-    or the picker is open „Am stärksten verbunden“ and „Offene Enden“ fold there, as S5's D10
-    folds the process view's lists; the picker shows five options at once (20 beside the
-    drawing), the search narrowing the rest.
+    else the step. The search's outline and the filters' hiding always apply; a hit dimmed by
+    a selection or an analysis keeps its outline, and under the step a hit stays lit (D15). An
+    edge from a step process to one off the step stays lit and its far end dims. Where the step
+    gives way, the views' notes say so (D14), and the overview's line and the legend say „…
+    und kein Treffer der Suche ist, solange kein Prozess gewählt ist“.
+  - D5. Beside „Liste“ „Offene Enden“ lists two processes where „Schritt“ shows (S4 three, kept
+    on a project without a chain), and while a step is chosen or the picker is open „Am stärksten
+    verbunden“ and „Offene Enden“ fold there, as S5's D10 folds the process view's lists; the
+    picker shows five options at once (20 beside the drawing), the search narrowing the rest.
   - D6. §4.5 names only the 404. Any other failure of the chain, or of the chunk, keeps `?step=`
     and shows the error under „Schritt“ (`ErrorText`, „Technische Details“ below).
   - D7. Another step drops `from=step`: the crumb names where the map was opened from, which
@@ -2929,15 +2939,60 @@ the plugin stays at S3's provisional 0.1.14.
     that narrows „Liste“ showed only with the sheet open. The collapsed sheet now reads
     „Schritt „Vertrieb“: 4 Prozesse“, the step's processes on the map; a selected process or
     edge still names itself there. `network-page.test.tsx` pins it (59 B in the page's chunk).
-- **Bundle** (the guard's two builds, Node's `gzipSync`; stage 2's head): the entry 240,885 B
-  (235.2 KB of 240; stage 1 +77 B over S5's head for the URL rules and the crumb's route, and
-  10 B less since then, as the page's chunk got a new hashed name); the map-only code 30,450 B
-  of 30,720, 270 B left (the page 14,141 with D10, stage 1 14,082; the shared network chunk
-  5,358, the canvas 10,113, the glyphs 838); the answers 2,959 B of 4,096; „Schritt“ 2,348 B
-  and the legend's body 1,293 B, without a ceiling (see "For the owner"); the chain-only code
-  24,715 B of 40 KB; diagram-js' shared chunk 75.5 KB (73.3 KB the map loads); the ELK worker
-  467.1 KB. The guard counts what the three lazy chunks share with the page or the canvas as the
-  map's, and checks each outside the entry and the map-only code, without zod and diagram-js.
+- **Review round** (2026-12-24): four reviews (spec, adversarial, UX, rules) of the branch at
+  `702716a`; every finding was checked on the code or reproduced, and each defect got a jsdom
+  test that fails without its fix (24 mutations, each undone). UX's finding on browsing the step
+  tree goes to the owner ("For the owner" 6).
+  - D11 (a defect, fixed; adversarial 2, UX 1). The picker's search hid the checked step, and
+    „Schritt zeigen“ or Enter then chose that hidden step. Typing now checks the first match
+    when the checked step is hidden, Enter in the search box chooses the checked option, and
+    while nothing matches („Nichts passt zur Suche.“) „Schritt zeigen“ is disabled.
+  - D12 (a defect, fixed; adversarial 1, UX 2). Below 1024 px Esc in the open picker also
+    reached the sheet's handler, which collapsed the sheet and left the focus in its inert
+    content. The picker stops its Escape; the focus goes back to its button, the sheet stays
+    open. S5's „Nach …“ picker had the same defect, fixed in a commit of its own (`ecdbc9a`).
+  - D13 (a defect, fixed; spec 4, adversarial 3, rules 4). A cached chain (stale after 10 s)
+    that lacked the link's step dropped `?step=` with „1 Schritt aus dem Link gibt es nicht
+    mehr.“ before the refetch on mount answered, so a step added since was lost for good. The
+    step is dropped only on a settled answer now. S4's and S5's `?process=`, `?edge=` and
+    `?to=` made the same check on a cached overview, fixed in a commit of its own (`7afe56f`).
+  - D14 (spec 1, UX 5; S5's hand-over). The impact and paths views and the edge view say where
+    their process or the edge's ends lie on the step, as the process view does, and beside the
+    drawing what it shows instead: „Auf dem Schritt „Vertrieb“, vorgeschlagen. Die Zeichnung
+    zeigt die Antwort statt des Schritts.“, for an edge „Auf dem Schritt „Vertrieb“: Order
+    handling vorgeschlagen. Die Zeichnung zeigt die Verbindung statt des Schritts.“ Beside
+    „Liste“, where the step keeps narrowing the rows, the second sentence is left out.
+  - D15 (UX 4). Under a step a search hit off the step was dimmed, and its ring kept 1.28:1
+    against the paper there. A hit now stays lit while the step dims the drawing; the
+    overview's line and the legend say „… und kein Treffer der Suche ist …“. Under a selection
+    or an analysis a hit dims as before.
+  - D16 (adversarial 6, UX 7, rules 5). „Auswahl einpassen“ was enabled for a step with none of
+    its processes drawn, where it had nothing to fit. Under a step it reads „Schritt einpassen“
+    and is disabled while none of the step's processes is on the drawing (the strip counts only
+    while it shows: „Prozesse ohne Verbindung zeigen“).
+  - D17 (adversarial 4, UX 9). „20 von 35 gezeigt“ counted „Alle Schritte“, which is no step:
+    „n von m gezeigt“ counts steps only („19 von 34 gezeigt“, `PickerList`'s `counted`).
+  - Smaller ones: an empty „Liste“ under a step and a search names both (spec 5, UX 3); beside
+    „Liste“ „Offene Enden“ lists three again on a project without a chain (spec 6, UX 10, D5);
+    the mark beside a step process's name is hidden from a screen reader, as the button's name
+    says it (UX 8); the crumb back to a step view says „Schritt „…““ to a screen reader (UX 11);
+    `network-steps-lib.test.ts` pins the join on the event-253 fixture, each step's processes as
+    the REST answer gives them (spec 2); the bundle guard asserts that no lazy map chunk reaches
+    diagram-js, which it left out before checking (adversarial's note); jsdom tests for the
+    process view's note beside „Liste“ and for the phone's count of a step with a process off
+    the map (rules 2, 3); comment lines over 100 characters and the header of `demo.spec.ts`
+    rewrapped (spec 7, adversarial 5, rules 1, 6); two paragraphs here and in DEVELOPMENT.md
+    that ended in a stub (rules 7).
+- **Bundle** (the guard's two builds, Node's `gzipSync`; the review round's head): the entry
+  240,947 B (235.3 KB of 240; stage 1 +77 B over S5's head for the URL rules and the crumb's
+  route, the review round +62 B for the crumb's name and `counted`); the map-only code 30,608 B
+  of 30,720, 112 B left (the page 14,293, stage 2 14,141, stage 1 14,082; the shared network
+  chunk 5,358, the canvas 10,119, the glyphs 838); the answers 2,956 B of 4,096; „Schritt“
+  2,636 B (stage 2 2,348) and the legend's body 1,300 B, without a ceiling (see "For the
+  owner"); the chain-only code 24,712 B of 40 KB; diagram-js' shared chunk 75.5 KB (73.3 KB the
+  map loads); the ELK worker 467.1 KB. The guard counts what the three lazy chunks share with
+  the page or the canvas as the map's and checks each outside the entry and the map-only code,
+  without zod and without diagram-js (asserted for these chunks since the review round).
 - **Controls** (UX9, jsdom at 1440 px, the fullest „Liste“ with a chain): 60 without a step, 60
   with the picker open, 59 with a step chosen; S5's process view beside it stays at 60. In
   Chromium (`ui-load`, stage 2) at 1440 × 900: the picker open beside the drawing 51, the step
@@ -2945,6 +3000,8 @@ the plugin stays at S3's provisional 0.1.14.
   59; „Liste“ under the step with the most connections („Fakturierung & Zahlung“, 19 rows, so
   no full page on this landscape) 34. At 390 × 844: the picker open in the expanded sheet over
   a full page 58; „Liste“ under that step 27, its sheet expanded 33. No ids, no sideways scroll.
+  The review round's run counts the same controls; the step beside the drawing reads 147 words
+  (141 before D15's longer line).
 - **Tests**: `network-steps-lib.test.ts` (the join, the strength order, the marks, the order,
   a cycle); `network-canvas-lib.test.ts` (the step's dimming, its precedence, no overlay);
   `network-canvas.test.tsx` (a step restyles and fits without a new layout);
@@ -2953,17 +3010,22 @@ the plugin stays at S3's provisional 0.1.14.
   and the links out, „Liste“, „Auswahl einpassen“, the search, filters, analysis and focus
   view together, the phone, viewers and the demo, the fullest „Liste“); `step-view.test.tsx`
   (the link, the way back, viewers and the demo). Stage 2: `network-page.test.tsx` gains the
-  phone's collapsed sheet under a step (D10).
-- **With S5's marks** (D4, checked on the drawing by `network.spec`): with a step chosen, a
-  selected process, an edge, the focus view or an impact dims exactly the boxes and lines it
-  dims without the step, and an impact's panel, its looks (outlines, tint, schwarz lines) and
-  its tags equal those without it; the step adds no text or overlay; „Zurück zur Übersicht“ or
-  Esc brings the step's dimming back; a search hit keeps its ring where the step dims it. The
-  process view says which dimming the drawing shows („Auf dem Schritt „Vertrieb“,
-  vorgeschlagen. Die Zeichnung zeigt sein Umfeld statt des Schritts.“, „Nicht auf dem Schritt
-  „Vertrieb“. …“). Decisions 47 and 48 hold under a step at the fits 0.394 and 0.323: names cut
-  with „…“ inside their boxes, no tag or „2×“ over a name, the smallest text 11.0 px, and every
-  overlay one the plain overview has too.
+  phone's collapsed sheet under a step (D10). The review round: the picker's search, Enter and
+  „Schritt zeigen“ (D11), Esc on a phone in both pickers (D12), a cached chain and a cached
+  overview held back (D13), the notes in every view and beside „Liste“ (D14), a hit lit under
+  the step (D15, `network-canvas-lib.test.ts`), „Schritt einpassen“ with a step off the drawing
+  and on the strip (D16), the count (D17), the empty „Liste“, the open ends, the crumb's name,
+  the phone's count of „Logistik“; `network-steps-lib.test.ts` on the event-253 fixture.
+- **With S5's marks** (D4, checked on the drawing by `network.spec`): with a step chosen, a selected
+  process, an edge, the focus view or an impact dims exactly the boxes and lines it dims without the
+  step, and an impact's panel, its looks (outlines, tint, schwarz lines) and its tags equal those
+  without it; the step adds no text or overlay; „Zurück zur Übersicht“ or Esc brings the step's
+  dimming back; a search hit stays lit with its ring under the step (D15). The views say which
+  dimming the drawing shows („Auf dem Schritt „Vertrieb“, vorgeschlagen. Die Zeichnung zeigt sein
+  Umfeld statt des Schritts.“, „Nicht auf dem Schritt „Vertrieb“. …“; the impact view „… zeigt die
+  Antwort statt des Schritts.“, D14). Decisions 47 and 48 hold under a step at the fits 0.394 and
+  0.323: names cut with „…“ inside their boxes, no tag or „2×“ over a name, the smallest text 11.0
+  px, and no overlay that the plain overview lacks, at either fit.
 - **Measured** (stage 2, on `analyzr-m5`): from the click on a step to the restyled drawing, 7
   choices alternating „Vertrieb“ and „Beschaffung“: the dimming's classes set after a median of
   12 ms (9 to 15), the next frame after 20 ms (18 to 24), as an observer in the page sees them;
@@ -2971,7 +3033,9 @@ the plugin stays at S3's provisional 0.1.14.
   zoom before and after each step). The request to the drawn overview 355 ms (326 to 405, a
   new ELK worker each); the harness's layout 386.0 ms with a new worker, 57.2 ms warm; the fits
   0.394, 0.323, 0.210 and 0.137 as before; S5's answers from the request to the panel in a
-  median of 19 to 22 ms.
+  median of 19 to 22 ms. The review round's run: the classes set after 9 ms (9 to 14), the next
+  frame after 21 ms (14 to 23); the overview 344 ms (327 to 372); the harness's layout 359.7 ms
+  with a new worker, 56.2 ms warm; the same fits; S5's answers in a median of 16 to 21 ms.
 - **e2e runs** (stage 2; Playwright 1.66 with Chromium's sandbox through a scratch config with
   `chromiumSandbox: true`, a process listing on the first run showing no `--no-sandbox`): on
   `analyzr-m5` (`nordwind-handel` seeded with its value chains and worked by the simulation agent
@@ -2991,24 +3055,38 @@ the plugin stays at S3's provisional 0.1.14.
   `ANALYZR_DEMO=readonly` on `analyzr_demo`): the map test chooses „Vertrieb“ and selects one of
   its processes with GET requests only, and the step view's test finds „Im Prozessnetz zeigen“
   on each landscape it visits and follows it on `nordwind-handel` only, the crumb back. Both
-  stacks, their volumes and the image were removed.
-- **For the owner**:
-  1. Ceilings for the two new lazy chunks, which the guard logs but does not limit: „Schritt“
-     2.3 KB (proposed 3 KB) and the legend's body 1.3 KB (proposed 2 KB).
+  stacks, their volumes and the image were removed. The review round ran them again on new
+  stacks of the same names, built from its head and seeded the same way (the first run's process
+  listing again without `--no-sandbox`): `network-harness` 5, `network.spec` 27 (now with „19 von
+  34 gezeigt“, „Schritt einpassen“, the hits lit under „Vertrieb“ against the test's own search
+  oracle, the impact view's note, the crumb's name for a screen reader and Esc in the phone's
+  picker), `ui-load` 36, `smoke` 5, `value-chain.spec` 16 and `demo.spec` 10 passed; the
+  stacks, their volumes and the image were removed again.
+- **For the owner** (nothing here is decided by S6):
+  1. Ceilings for the two new lazy chunks, which the guard logs but does not limit: „Schritt“,
+     2,636 B after the review round (proposed 3 KB), and the legend's body, 1,300 B (2 KB).
   2. D3: no canvas mark for „vorgeschlagen“ or „vorgemerkt“.
-  3. D9: on a project with a chain, opening the map also loads „Schritt“ (2.3 KB).
-  4. The impact and paths views carry no note on the step: the drawing then dims by the
-     analysis, which the legend and the overview's line explain, the views themselves do not.
-  5. The map-only code is at 30,450 of 30,720 B after S6. The next feature on the map's page
-     needs room made first (another part moved to a lazy chunk, as D8 did with the legend) or
-     a larger budget, which is yours to set.
+  3. D9: on a project with a chain, opening the map also loads „Schritt“, so such a map loads
+     33,244 B of map code (32,798 B at stage 2), above the map's 30 KB counted together, which
+     the guard does not do. The alternative: a closed „Schritt“ button in the page's own code
+     that starts the chunk on its first click or with `?step=`; not built and not measured,
+     and with 112 B left in the map-only code it needs room made first (item 5).
+  4. The impact and paths views' missing note on the step: resolved in the review round (D14).
+  5. The map-only code is at 30,608 of 30,720 B after the review round. The next feature on the
+     map's page needs room made first (another part moved to a lazy chunk, as D8 did with the
+     legend) or a larger budget, which is yours to set.
+  6. Finding a step in the picker (UX review): it lists 20 of the 34 steps beside the drawing and
+     five beside „Liste“, so a sub-step low in the tree is found only by the search. Options:
+     (a) the top-level steps only, with the checked step's sub-steps under it; (b) a native
+     `<select>`, a deviation from §4.5's `PickerList`; (c) the caps and the search as built,
+     the search checking its first match since D11. Not changed.
 - **Handed on**: to S7 nothing, as S6 changed no route, contract or MCP tool. To the pull
   requests: S6 merges after S4 on the owner's OK (the merge plan above) and stays on S5 at
   `e4d109b` until S3 to S5's pull request is merged and the stack is rebased onto `main`; its
   pull request carries "For the owner" above and the gates' `summary.txt`.
-- **Gates**: the gate runner's 17 steps on stage 2's head before the push, after this text was
-  written: install, §6.7's gates with `eval:network`, the reports' diff, the plugin, procedure
-  and client generators, the notices, a clean tree and the plugin's validation.
+- **Gates**: the gate runner's 17 steps on the review round's head before the push, after this
+  text was written: install, §6.7's gates with `eval:network`, the reports' diff, the plugin,
+  procedure and client generators, the notices, a clean tree and the plugin's validation.
 
 ## 10. Out of scope
 
