@@ -2767,6 +2767,44 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     expect(router.state.location.search['step']).toBe('s-auftrag');
   }, 30_000);
 
+  it('beside „Liste“ a checked step past the five shown is not chosen unseen', async () => {
+    const { router, user } = setup('/projects/demo/network?view=list', { routes: WITH_CHAIN });
+    const toggle = await toggleOf();
+    await user.click(toggle);
+    const box = screen.getByRole('textbox', { name: 'Schritt suchen' });
+    expect(screen.getByText('4 von 5 gezeigt; die Suche grenzt weiter ein.')).toBeTruthy();
+    // „Personal“, the sixth option, found and checked by the search
+    await user.type(box, 'personal');
+    expect(option('s-personal').getAttribute('aria-checked')).toBe('true');
+    // the search cleared leaves it past the cap: the first option shown takes its place, so
+    // „Schritt zeigen“ never takes a step the list does not show (S6's final check)
+    await user.clear(box);
+    expect(optionTexts()).not.toContain('Personal');
+    expect(option('@all').getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByTestId('network-step-go'));
+    expect(screen.queryByRole('radiogroup', { name: 'Schritt wählen' })).toBeNull();
+    expect(router.state.location.search['step']).toBeUndefined();
+    expect(toggle.textContent).toBe('Alle Schritte');
+  }, 30_000);
+
+  it('opened on a step past the five shown beside „Liste“, nothing unseen is chosen', async () => {
+    const { router, user } = setup('/projects/demo/network?view=list&step=s-personal', {
+      routes: WITH_CHAIN,
+    });
+    const toggle = await toggleOf();
+    await waitFor(() => expect(toggle.textContent).toBe('Personal'));
+    await user.click(toggle);
+    // no option shown is checked: „Schritt zeigen“ waits for one, Enter in the search does nothing
+    expect(optionTexts()).not.toContain('Personal');
+    expect(
+      screen.getAllByTestId('network-step-option').map((o) => o.getAttribute('aria-checked')),
+    ).not.toContain('true');
+    expect(screen.getByTestId('network-step-go').hasAttribute('disabled')).toBe(true);
+    await user.type(screen.getByRole('textbox', { name: 'Schritt suchen' }), '{Enter}');
+    expect(screen.getByRole('radiogroup', { name: 'Schritt wählen' })).toBeTruthy();
+    expect(router.state.location.search['step']).toBe('s-personal');
+  }, 30_000);
+
   it('a step with sub-steps: its processes and theirs, marked „vorgeschlagen“ or „vorgemerkt“', async () => {
     const { router, user } = setup('/projects/demo/network?step=s-vertrieb', {
       routes: WITH_CHAIN,

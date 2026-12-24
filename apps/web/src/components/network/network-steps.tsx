@@ -99,12 +99,14 @@ export function StepFilter({
   const items = useMemo(() => [ALL_STEPS, ...choices], [choices]);
   const chosen = choices.find((c) => c.elementId === value);
   const shown = list ? SHOWN.list : SHOWN.net;
-  /** The checked option while the list shows it; `null` when the search left nothing. */
-  const listed = matching(items, search).some((c) => c.elementId === picked) ? picked : null;
+  /** The options the list shows for a search: its first matches, up to the cap. */
+  const shownFor = (text: string) => matching(items, text).slice(0, shown.options);
+  /** The checked option while the list shows it; `null` when it does not (or shows nothing). */
+  const listed = shownFor(search).some((c) => c.elementId === picked) ? picked : null;
   const onSearch = (next: string) => {
     setSearch(next);
-    // the search hid the checked option: the first match takes its place
-    const matches = matching(items, next);
+    // the search hid the checked option, or left it past the cap: the first match takes its place
+    const matches = shownFor(next);
     const first = matches[0];
     if (first && !matches.some((c) => c.elementId === picked)) setPicked(first.elementId);
   };

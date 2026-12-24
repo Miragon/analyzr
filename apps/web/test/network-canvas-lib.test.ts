@@ -1869,14 +1869,15 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     expect(box.x + box.width).toBeGreaterThanOrEqual(612 + 220);
     // a search hit off the step stays lit, its ring on a box that is not pale (S6's UX review:
     // dimmed, the ring kept 1.3:1 against the paper), and so does an edge found by its message;
-    // labels as before
+    // labels as before; „Schritt einpassen“ still fits the step alone (S6's final check)
     const searched = drawingState(drawing, network, {
       ...shown,
       hits: new Set(['a#P', 'message|b#P|a#P']),
       step: new Set(['c#P', 'e#P', 'gone#P']),
     });
     expect(searched.hits).toEqual(new Set([idOf('a#P'), edgeId('message|b#P|a#P')]));
-    expect(searched.around).toEqual(new Set([...state.around, ...searched.hits]));
+    expect(searched.around).toEqual(state.around);
+    expect(boxAround(drawing, searched.around)).toEqual(box);
     expect(searched.dimmed).toEqual(new Set([idOf('b#P'), idOf('d#P'), edgeId('call|a#P|b#P')]));
     expect(searched.labelled).toEqual(new Set([idOf('a#P')]));
     // under a selection a hit outside its neighbourhood still dims (S4), the step gives way

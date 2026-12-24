@@ -350,21 +350,22 @@ export function drawingState(
     }
   }
 
-  // A step without a selection (S6): its processes and the visible edges touching them, and the
-  // search's hits, whose ring would not show on a dimmed box; the rest dims as a selection dims
-  // it, labels and overlays as before.
+  // A step without a selection (S6): its processes and the visible edges touching them; the rest
+  // dims as a selection dims it, labels and overlays as before.
   const step = selected === null && analysis === null ? (input.step ?? null) : null;
   if (step !== null) {
     for (const n of drawing.nodes) if (step.has(n.ref)) around.add(n.id);
     for (const d of drawing.edges)
       if (!hidden.has(d.id) && (step.has(d.from) || step.has(d.to))) around.add(d.id);
-    for (const id of hits) around.add(id);
   }
 
   const dimmed = new Set<string>();
   if (selected !== null || analysis !== null || step !== null) {
     for (const n of drawing.nodes) if (!around.has(n.id)) dimmed.add(n.id);
     for (const d of drawing.edges) if (!around.has(d.id) && !hidden.has(d.id)) dimmed.add(d.id);
+    // under a step the search's hits stay lit, their ring would not show on a dimmed box; they
+    // stay out of `around`, so „Schritt einpassen“ fits the step alone
+    if (step !== null) for (const id of hits) dimmed.delete(id);
   } else if (drawing.kind === 'overview') {
     // A process of the overview whose edges the filters all hide.
     for (const n of drawing.nodes) if (!n.strip && !touching.has(n.ref)) dimmed.add(n.id);
