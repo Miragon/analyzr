@@ -239,10 +239,11 @@ export function NetworkLegend() {
 
 /**
  * Processes with open ends listed before „und n weitere“: beside the drawing ten; beside „Liste“
- * two, so a full page of 40 rows stays within the 60 controls of UX9 (M5 §4.6) with the shell,
- * the search, „Schritt“ (S6), the work link, the top 5 and „Prozesse ohne Verbindung“.
+ * three, so a full page of 40 rows stays within the 60 controls of UX9 (M5 §4.6) with the shell,
+ * the search, the work link, the top 5 and „Prozesse ohne Verbindung“; two where „Schritt“ (S6)
+ * takes a control too.
  */
-const OPEN_ENDS_SHOWN = { net: 10, list: 2 } as const;
+const OPEN_ENDS_SHOWN = { net: 10, list: 3, step: 2 } as const;
 
 /**
  * The panel's overview (M5 §4.3): the search, „Schritt“ (S6), the counts as text, the work
@@ -292,7 +293,11 @@ export function NetworkOverview({
   const fold = list && (picking || stepChosen);
   const top = fold ? [] : mostConnected(nodes);
   const open = fold ? [] : openEndNodes(nodes);
-  const openShown = list ? OPEN_ENDS_SHOWN.list : OPEN_ENDS_SHOWN.net;
+  const openShown = list
+    ? step
+      ? OPEN_ENDS_SHOWN.step
+      : OPEN_ENDS_SHOWN.list
+    : OPEN_ENDS_SHOWN.net;
   return (
     <div className="flex flex-col gap-4" data-testid="network-overview">
       {search}
@@ -758,6 +763,7 @@ export function NetworkEdgeView({
   backLabel,
   process,
   map,
+  note,
 }: {
   project: string;
   edge: NetworkEdge;
@@ -770,6 +776,8 @@ export function NetworkEdgeView({
   process: string | undefined;
   /** The map's state but `process`, for the way back from the screens the links open. */
   map: MapState | undefined;
+  /** Under the summary: where the edge's ends lie on the chosen step (S6), if one is chosen. */
+  note?: ReactNode;
 }) {
   const from = nodeOf(edge.from);
   const back = linkOrigin(process ?? edge.from, map);
@@ -799,6 +807,7 @@ export function NetworkEdgeView({
         <Icon className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
         <span data-testid="network-edge-summary">{edgeSummary(edge, nameOf)}</span>
       </h2>
+      {note}
       {edge.type === 'flow' ? (
         <div className="flex flex-col gap-2 text-sm">
           <p>Ein Nachrichtenfluss im selben Modell, ohne Relation und ohne Status.</p>

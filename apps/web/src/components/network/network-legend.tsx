@@ -102,7 +102,7 @@ export function LegendBody() {
         blauen Feld; blau umrandet, was gilt, blau hinterlegt, was nur über offene Relationen
         erreicht wird; dunkle Linien: worüber. Ein gefundener Weg: ebenso umrandet oder hinterlegt,
         dunkle Linien, „Ziel“ im Kasten des Ziels. Mit einem „Schritt“ ist blass, was nicht auf ihm
-        liegt, solange kein Prozess gewählt ist.
+        liegt und kein Treffer der Suche ist, solange kein Prozess gewählt ist.
       </p>
     </>
   );

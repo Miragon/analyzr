@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 
-/** A module of {@link loadOnce} once it is there (`null` before), or the error its load failed with. */
+/**
+ * A module of {@link loadOnce} once it is there (`null` before), or the error its load failed with.
+ */
 export interface Loaded<T> {
   module: T | null;
   error: unknown;

@@ -350,13 +350,15 @@ export function drawingState(
     }
   }
 
-  // A step without a selection (S6): its processes and the visible edges touching them; the rest
-  // dims as a selection dims it, labels and overlays as before.
+  // A step without a selection (S6): its processes and the visible edges touching them, and the
+  // search's hits, whose ring would not show on a dimmed box; the rest dims as a selection dims
+  // it, labels and overlays as before.
   const step = selected === null && analysis === null ? (input.step ?? null) : null;
   if (step !== null) {
     for (const n of drawing.nodes) if (step.has(n.ref)) around.add(n.id);
     for (const d of drawing.edges)
       if (!hidden.has(d.id) && (step.has(d.from) || step.has(d.to))) around.add(d.id);
+    for (const id of hits) around.add(id);
   }
 
   const dimmed = new Set<string>();

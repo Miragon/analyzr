@@ -346,7 +346,11 @@ export function NetworkPage() {
   /** The chosen step's processes and how each lies there; `null` for none or before it is known. */
   const placed = (chosen && members?.get(chosen.elementId)) || null;
   const stepRefs = useMemo(() => (placed ? new Set(placed.keys()) : null), [placed]);
-  const stepGone = search.step !== undefined && (noChain || (chain !== undefined && !chosen));
+  // decided on a settled answer: a cached chain may lack a step added since (a refetch runs)
+  const stepGone =
+    search.step !== undefined &&
+    !chainQ.isFetching &&
+    (noChain || (chain !== undefined && !chosen));
   useEffect(() => {
     if (!stepGone) return;
     toast({ tone: 'info', title: NETWORK_TEXTS.goneStep });
@@ -747,9 +751,33 @@ export function NetworkPage() {
     );
 
   const tooBigCard = !listMode && tooBig && !focusWanted;
+  /**
+   * The step has a process on the drawing (on the strip only while it shows), which „Schritt
+   * einpassen“ fits; the step applies only while nothing is selected.
+   */
+  const stepDrawn =
+    stepRefs !== null &&
+    [...stepRefs].some(
+      (r) =>
+        graph?.nodes.includes(r) || (search.unconnected === 1 && nodes.get(r)?.connected === false),
+    );
+  const fitLabel = selection === null && stepRefs ? 'Schritt einpassen' : 'Auswahl einpassen';
   const searchInPanel = wide || (!listMode && !tooBigCard);
   const loading =
     overviewQ.isPending || (focusWanted && focusQ.isPending) || (drawing && layingOut);
+
+  /** Where the view's process or edge lies on the chosen step, said where the step gives way. */
+  const stepNote = (shows: 'process' | 'answer' | 'edge', refs: readonly string[]) =>
+    stepsCode && chosen && placed ? (
+      <stepsCode.StepNote
+        name={chosen.name}
+        placed={placed}
+        refs={refs}
+        nameOf={nameOf}
+        list={listMode}
+        shows={shows}
+      />
+    ) : null;
 
   const panel =
     net === null ? null : (
@@ -781,6 +809,7 @@ export function NetworkPage() {
               onBack={() => go({ edge: undefined })}
               process={search.process}
               map={mapStateOf(search)}
+              note={stepNote('edge', [edge.from, edge.to])}
             />
           ) : node && impactAsked && impact ? (
             <NetworkImpactView
@@ -791,6 +820,7 @@ export function NetworkPage() {
               edges={edges}
               nameOf={nameOf}
               list={listMode}
+              note={stepNote('answer', [node.ref])}
               onInclude={onInclude}
               onSelect={chooseProcess}
               onBack={backFromAnalysis}
@@ -803,6 +833,7 @@ export function NetworkPage() {
               result={paths}
               nameOf={nameOf}
               list={listMode}
+              note={stepNote('answer', [node.ref])}
               onInclude={onInclude}
               onBack={backFromAnalysis}
             />
@@ -824,15 +855,7 @@ export function NetworkPage() {
               )}
               project={project}
               node={node}
-              note={
-                stepsCode && chosen && placed ? (
-                  <stepsCode.StepNote
-                    name={chosen.name}
-                    placing={placed.get(node.ref)}
-                    list={listMode}
-                  />
-                ) : null
-              }
+              note={stepNote('process', [node.ref])}
               map={mapStateOf(search)}
               edges={edges}
               filters={filters}
@@ -904,7 +927,9 @@ export function NetworkPage() {
       : pastMax && !focusNet
         ? 'Wähl einen Prozess, dann zeigt die Liste seine Verbindungen.'
         : q.trim()
-          ? 'Keine Verbindung passt zur Suche.'
+          ? stepRefs
+            ? 'Keine Verbindung passt zur Suche und zum Schritt.'
+            : 'Keine Verbindung passt zur Suche.'
           : stepRefs
             ? 'Keine Verbindung passt zum Schritt und zu den Filtern.'
             : 'Keine Verbindung passt zu den Filtern.';
@@ -1066,9 +1091,9 @@ export function NetworkPage() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Auswahl einpassen"
-                    title="Auswahl einpassen"
-                    disabled={selection === null && stepRefs === null}
+                    aria-label={fitLabel}
+                    title={fitLabel}
+                    disabled={selection === null && !stepDrawn}
                     onClick={() => canvas.current?.fitSelection()}
                   >
                     <ScanSearchIcon />

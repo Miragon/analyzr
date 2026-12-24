@@ -61,6 +61,11 @@ export interface PickerListProps<T> {
    * few.
    */
   shown?: number;
+  /**
+   * The items „n von m gezeigt“ counts (all by default): not an option that stands for all of
+   * them, such as the map's „Alle Schritte“.
+   */
+  counted?: (item: T) => boolean;
   className?: string;
 }
 
@@ -88,6 +93,7 @@ export function PickerList<T>({
   searchable = true,
   sectionOf,
   shown: limit = PICKER_SHOWN,
+  counted,
   className,
 }: PickerListProps<T>) {
   const id = useId();
@@ -99,6 +105,7 @@ export function PickerList<T>({
           const hay = nameWords(searchText(item)).join(' ');
           return words.every((w) => hay.includes(w));
         });
+  const count = (list: readonly T[]) => (counted ? list.filter(counted) : list).length;
   return (
     <div className={cn('flex flex-col gap-2', className)}>
       {searchable ? (
@@ -172,7 +179,7 @@ export function PickerList<T>({
           })}
         </RadioGroup.Root>
       )}
-      <PickerTruncated total={visible.length} shown={limit} />
+      <PickerTruncated total={count(visible)} shown={count(visible.slice(0, limit))} />
     </div>
   );
 }

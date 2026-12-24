@@ -230,6 +230,8 @@ interface FrameProps {
   nameOf: (ref: string) => string;
   /** Beside „Liste“: no legend, as in the other views. */
   list: boolean;
+  /** Under the heading: where the process lies on the chosen step (S6), if one is chosen. */
+  note?: ReactNode;
   onInclude: (accepted: boolean) => void;
   onBack: () => void;
 }
@@ -241,6 +243,7 @@ function Frame({
   node,
   include,
   list,
+  note,
   onInclude,
   onBack,
   children,
@@ -261,6 +264,7 @@ function Frame({
       >
         {title}
       </h2>
+      {note}
       <div className="flex items-center gap-2 text-sm">
         <Checkbox
           id={id}

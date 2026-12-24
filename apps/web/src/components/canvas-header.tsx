@@ -22,6 +22,14 @@ export type CanvasArea =
       elementId: string;
     };
 
+/**
+ * The crumb's name for a screen reader: a step's says „Schritt“ (its name reads like a process's).
+ */
+const areaName = (area: CanvasArea) =>
+  area.to === '/projects/$project/value-chain/steps/$elementId'
+    ? `Schritt „${area.label}“`
+    : `„${area.label}“`;
+
 /** The crumb's link to its area; the map's carries the map's state to restore. */
 function AreaLink({
   area,
@@ -52,7 +60,7 @@ function AreaLink({
       to="/projects/$project/value-chain/steps/$elementId"
       params={{ project, elementId: area.elementId }}
       className={className}
-      aria-label={label}
+      aria-label={label ?? areaName(area)}
       data-testid="canvas-back"
     >
       {children}
@@ -162,7 +170,7 @@ export function CanvasHeader({
             area={area}
             project={project}
             className="inline-flex max-w-[45%] min-w-0 shrink-0 items-center gap-0.5 text-sm text-link"
-            aria-label={`Zurück zu „${area.label}“ von ${projectName}`}
+            aria-label={`Zurück zu ${areaName(area)} von ${projectName}`}
           >
             <ChevronLeftIcon className="size-4 shrink-0" aria-hidden />
             <span className="truncate">{area.label}</span>

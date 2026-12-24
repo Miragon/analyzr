@@ -1842,10 +1842,10 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     const shown = { ...base, filters: filters(['accepted', 'proposed', 'held']) };
     const state = drawingState(drawing, network, {
       ...shown,
-      hits: new Set(['a#P']),
       step: new Set(['c#P', 'e#P', 'gone#P']),
     });
-    // c with the signal from b and the flow to d; the strip's e; a ref the drawing lacks is left out
+    // c with the signal from b and the flow to d; the strip's e; a ref the drawing lacks is left
+    // out
     expect(state.around).toEqual(
       new Set([idOf('c#P'), idOf('e#P'), edgeId('signal|b#P|c#P'), edgeId('flow|c#P|d#P')]),
     );
@@ -1859,15 +1859,35 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
         edgeId('message|b#P|a#P'),
       ]),
     );
-    // no node moves, nothing selected, no analysis; a dimmed hit keeps its outline (as under the
-    // filters), and the step labels nothing below 0.3 (decision 48)
+    // no node moves, nothing selected, no analysis; the step labels nothing below 0.3 (decision
+    // 48)
     expect(state.selected).toBeNull();
     expect([state.marks.size, state.ways.size, state.analysed]).toEqual([0, 0, false]);
-    expect(state.hits).toEqual(new Set([idOf('a#P')]));
-    expect(state.labelled).toEqual(new Set([idOf('a#P')]));
-    // „Auswahl einpassen“ fits the step's processes
+    expect(state.labelled).toEqual(new Set());
+    // „Schritt einpassen“ fits the step's processes
     const box = boxAround(drawing, state.around)!;
     expect(box.x + box.width).toBeGreaterThanOrEqual(612 + 220);
+    // a search hit off the step stays lit, its ring on a box that is not pale (S6's UX review:
+    // dimmed, the ring kept 1.3:1 against the paper), and so does an edge found by its message;
+    // labels as before
+    const searched = drawingState(drawing, network, {
+      ...shown,
+      hits: new Set(['a#P', 'message|b#P|a#P']),
+      step: new Set(['c#P', 'e#P', 'gone#P']),
+    });
+    expect(searched.hits).toEqual(new Set([idOf('a#P'), edgeId('message|b#P|a#P')]));
+    expect(searched.around).toEqual(new Set([...state.around, ...searched.hits]));
+    expect(searched.dimmed).toEqual(new Set([idOf('b#P'), idOf('d#P'), edgeId('call|a#P|b#P')]));
+    expect(searched.labelled).toEqual(new Set([idOf('a#P')]));
+    // under a selection a hit outside its neighbourhood still dims (S4), the step gives way
+    const selected = { ...shown, selection: { kind: 'process', ref: 'd#P' } as const };
+    expect(
+      drawingState(drawing, network, {
+        ...selected,
+        hits: new Set(['a#P']),
+        step: new Set(['c#P']),
+      }).dimmed,
+    ).toEqual(drawingState(drawing, network, { ...selected, hits: new Set(['a#P']) }).dimmed);
     // the filters still hide: the signal is hidden, so neither lit nor dimmed
     const hiding = drawingState(drawing, network, { ...base, step: new Set(['c#P']) });
     expect(hiding.hidden.has(edgeId('signal|b#P|c#P'))).toBe(true);

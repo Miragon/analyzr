@@ -4,12 +4,13 @@ import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from '
 
 import { PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
+import { matchesName } from '@/lib/generic-names';
 import { formatCount, nodeTitle, sortNodes } from '@/lib/network';
 import { placingMark, stepChoices, type StepChoice, type StepPlacing } from '@/lib/network-steps';
 
 import { Section, type Picking } from './network-panel';
 
-// eslint-disable-next-line react-refresh/only-export-components -- the lazy chunk's join for the page
+// eslint-disable-next-line react-refresh/only-export-components -- the page's join, in this chunk
 export { stepMembers, stepRowNote } from '@/lib/network-steps';
 
 /**
@@ -20,12 +21,24 @@ export { stepMembers, stepRowNote } from '@/lib/network-steps';
  * sub-steps under their parent, each with the map's processes it selects; the arrow keys only
  * move the choice, Enter, a click on an option or „Schritt zeigen“ chooses, Esc closes the list
  * (as S5's „Nach …“ with „Wege zeigen“; the button serves a screen reader whose activation of an
- * option comes without a pointer). A chosen step lists its processes with „vorgeschlagen“ or
- * „vorgemerkt“ where their placement there is one.
+ * option comes without a pointer). Typing checks the first match when the search hides the
+ * checked option, so „Schritt zeigen“ and Enter in the search box choose a step the list shows.
+ * A chosen step lists its processes with „vorgeschlagen“ or „vorgemerkt“ where their placement
+ * there is one.
  */
 
 /** „Alle Schritte“ in the picker: no element id can be it (`@` as `@outside`). */
 const ALL = '@all';
+const ALL_STEPS: StepChoice = {
+  elementId: ALL,
+  name: 'Alle Schritte',
+  path: 'Alle Schritte',
+  depth: 0,
+};
+const pathOf = (c: StepChoice) => c.path;
+/** The options a search leaves, as `PickerList` filters them (every word in the path). */
+const matching = (items: readonly StepChoice[], search: string) =>
+  items.filter((c) => matchesName(c.path, search));
 
 /**
  * Options the picker shows at once, and the chosen step's processes listed before „und n
@@ -83,14 +96,18 @@ export function StepFilter({
   const [picked, setPicked] = useState<string>(value ?? ALL);
   const toggle = useRef<HTMLButtonElement>(null);
   const choices = useMemo(() => stepChoices(steps), [steps]);
-  const all: StepChoice = {
-    elementId: ALL,
-    name: 'Alle Schritte',
-    path: 'Alle Schritte',
-    depth: 0,
-  };
+  const items = useMemo(() => [ALL_STEPS, ...choices], [choices]);
   const chosen = choices.find((c) => c.elementId === value);
   const shown = list ? SHOWN.list : SHOWN.net;
+  /** The checked option while the list shows it; `null` when the search left nothing. */
+  const listed = matching(items, search).some((c) => c.elementId === picked) ? picked : null;
+  const onSearch = (next: string) => {
+    setSearch(next);
+    // the search hid the checked option: the first match takes its place
+    const matches = matching(items, next);
+    const first = matches[0];
+    if (first && !matches.some((c) => c.elementId === picked)) setPicked(first.elementId);
+  };
   const close = () => {
     onOpen(false);
     setSearch('');
@@ -101,14 +118,18 @@ export function StepFilter({
     close();
   };
   // Radix checks the option the arrow keys reach (and clicks it, without a pointer: `detail` 0),
-  // so only Enter or a pointer's click chooses; Esc closes the list.
+  // so only Enter or a pointer's click chooses, Enter in the search box the checked match; Esc
+  // closes the list, not a phone's sheet (whose Escape would leave the focus in inert content).
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       close();
       return;
     }
-    const option = event.key === 'Enter' ? optionOf(event.target) : undefined;
+    if (event.key !== 'Enter') return;
+    const option =
+      optionOf(event.target) ?? (event.target instanceof HTMLInputElement ? listed : null);
     if (option) {
       event.preventDefault();
       choose(option);
@@ -131,7 +152,7 @@ export function StepFilter({
           size="sm"
           className="min-w-0 justify-between"
           aria-expanded={open}
-          aria-label={`Schritt: ${chosen?.path ?? all.name}`}
+          aria-label={`Schritt: ${chosen?.path ?? ALL_STEPS.name}`}
           onClick={() => {
             if (open) return close();
             setPicked(value ?? ALL);
@@ -139,15 +160,15 @@ export function StepFilter({
           }}
           data-testid="network-step-toggle"
         >
-          <span className="truncate">{chosen?.path ?? all.name}</span>
+          <span className="truncate">{chosen?.path ?? ALL_STEPS.name}</span>
           <ChevronDownIcon data-icon="inline-end" className={open ? 'rotate-180' : undefined} />
         </Button>
         {open ? (
           <div onKeyDown={onKeyDown} onClick={onClick}>
             <PickerList
-              items={[all, ...choices]}
+              items={items}
               valueOf={(c) => c.elementId}
-              searchText={(c) => c.path}
+              searchText={pathOf}
               render={(c) => {
                 const n = c.elementId === ALL ? null : onTheMap(members.get(c.elementId), nodeOf);
                 return (
@@ -167,7 +188,7 @@ export function StepFilter({
               value={picked}
               onChange={setPicked}
               search={search}
-              onSearch={setSearch}
+              onSearch={onSearch}
               searchLabel="Schritt suchen"
               placeholder="Schritt suchen …"
               label="Schritt wählen"
@@ -175,11 +196,13 @@ export function StepFilter({
               testId="network-step-option"
               autoFocus
               shown={shown.options}
+              counted={(c) => c.elementId !== ALL}
             />
             <Button
               size="sm"
               className="mt-2"
-              onClick={() => choose(picked)}
+              disabled={listed === null}
+              onClick={() => listed !== null && choose(listed)}
               data-testid="network-step-go"
             >
               Schritt zeigen
@@ -216,8 +239,11 @@ export function StepFilter({
                     >
                       {nodeTitle(n)}
                     </button>
+                    {/* said once: the button's name carries it for a screen reader */}
                     {marks[i] ? (
-                      <span className="shrink-0 text-muted-foreground">{marks[i]}</span>
+                      <span className="shrink-0 text-muted-foreground" aria-hidden>
+                        {marks[i]}
+                      </span>
                     ) : null}
                   </li>
                 ))}
@@ -231,7 +257,7 @@ export function StepFilter({
             <p className="text-xs text-muted-foreground">
               {list
                 ? '„Liste“ zeigt nur ihre Verbindungen. „Am stärksten verbunden“ und „Offene Enden“ stehen in der Ansicht „Netz“.'
-                : 'Blass ist, was nicht auf dem Schritt liegt, solange kein Prozess gewählt ist.'}
+                : 'Blass ist, was nicht auf dem Schritt liegt und kein Treffer der Suche ist, solange kein Prozess gewählt ist.'}
             </p>
           </>
         )}
@@ -240,26 +266,48 @@ export function StepFilter({
   );
 }
 
+/** What the drawing shows instead of the step, in the view's words (§9 "S6 as delivered" D4). */
+const DRAWS = { process: 'sein Umfeld', answer: 'die Antwort', edge: 'die Verbindung' } as const;
+
 /**
- * Where the selected process lies on the chosen step, in the process view: the selection's
- * neighbours, the focus view or an analysis dim the drawing instead of the step (S6).
+ * Where the view's process, or an edge's ends, lie on the chosen step, in the process, impact,
+ * paths and edge views: a selection, the focus view or an analysis dims the drawing instead of the
+ * step, which the note says beside the drawing (S6; S5's hand-over: never unexplained).
  */
 export function StepNote({
   name,
-  placing,
+  placed,
+  refs,
+  nameOf,
   list,
+  shows,
 }: {
   /** The chosen step's name. */
   name: string;
-  placing: StepPlacing | undefined;
+  /** The step's processes and how each lies there (`stepMembers`). */
+  placed: ReadonlyMap<string, StepPlacing>;
+  /** The view's process, or an edge's two ends. */
+  refs: readonly string[];
+  nameOf: (ref: string) => string;
   list: boolean;
+  /** What the drawing shows instead: the process's neighbourhood, an answer or the edge. */
+  shows: keyof typeof DRAWS;
 }) {
-  const mark = placingMark(placing);
   const step = `dem Schritt „${name.trim() || 'Ohne Namen'}“`;
+  const ends = [...new Set(refs)];
+  const on = ends.filter((ref) => placed.has(ref));
+  const mark = (ref: string, before: string) => {
+    const m = placingMark(placed.get(ref));
+    return m ? `${before}${m}` : '';
+  };
   return (
     <p className="text-sm break-words" data-testid="network-step-note">
-      {placing ? `Auf ${step}${mark ? `, ${mark}` : ''}.` : `Nicht auf ${step}.`}
-      {list ? null : ' Die Zeichnung zeigt sein Umfeld statt des Schritts.'}
+      {on.length === 0
+        ? `Nicht auf ${step}.`
+        : ends.length === 1
+          ? `Auf ${step}${mark(on[0]!, ', ')}.`
+          : `Auf ${step}: ${on.map((ref) => `${nameOf(ref)}${mark(ref, ' ')}`).join(', ')}.`}
+      {list ? null : ` Die Zeichnung zeigt ${DRAWS[shows]} statt des Schritts.`}
     </p>
   );
 }
