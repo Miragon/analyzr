@@ -201,7 +201,8 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * map's lazy chunks only. 235.2 KB after M5 S6's first stage (2026-12-23; 240,895 B against
  * 240,818 B on S5's head): `step` and `from=step` in the map's URL rules and the crumb back to a
  * step view in `CanvasHeader`; „Schritt“, the legend's body and the step view's link load with
- * lazy chunks only.
+ * lazy chunks only. 235.3 KB after its review round (240,947 B): the crumb's „Schritt „…““ for a
+ * screen reader and `PickerList`'s `counted`.
  */
 const ENTRY_CEILING = 240 * 1024;
 
@@ -704,7 +705,10 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     const mapLoads = new Set(only.map((c) => c.fileName));
     const lazyOnly = (entry: ChunkInfo | undefined, own: string) => {
       expect(mapLoads.has(entry?.fileName ?? '')).toBe(false);
-      const loaded = [...reachable(chunks, entry?.fileName ?? '')]
+      // diagram-js' shared chunk is left out of what is counted below: the chunk must not reach it
+      const reached = [...reachable(chunks, entry?.fileName ?? '')];
+      expect(reached.filter((name) => djs.has(name))).toEqual([]);
+      const loaded = reached
         .filter((name) => !mapLoads.has(name) && !others.has(name) && !djs.has(name))
         .map((name) => chunks.find((c) => c.fileName === name))
         .filter((c): c is ChunkInfo => c !== undefined);

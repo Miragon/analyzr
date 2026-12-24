@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -12,7 +15,9 @@ import { chainDetail, placement, step } from './support/fixtures';
 /**
  * „Schritt“ on the process network map without a browser (M5 §4.5, S6): which processes each
  * live step selects (accepted, proposed and held placements on the step's live generation, its
- * sub-steps included, the strongest one per process), the marks, the picker's order.
+ * sub-steps included, the strongest one per process), the marks, the picker's order; and on the
+ * event-253 fixture's chain `main` (M5 §6.2), the join on real data that otherwise only the e2e
+ * runs check.
  */
 
 const steps = [
@@ -162,5 +167,94 @@ describe('the marks and the picker (S6)', () => {
       { elementId: 's-logistik', name: 'Logistik', path: 'Logistik', depth: 0 },
       { elementId: 's-personal', name: 'Personal', path: 'Personal', depth: 0 },
     ]);
+  });
+});
+
+/**
+ * The chain `main` of `nordwind-handel` at event 253 (M5 §6.2, S6's review): its 34 steps (id,
+ * parent, rank) and 29 placements (process, step, status), as `packages/relations` holds them.
+ */
+const FIXTURE = JSON.parse(
+  readFileSync(
+    resolve(
+      import.meta.dirname,
+      '../../../packages/relations/test/fixtures/nordwind-demo-253.json',
+    ),
+    'utf8',
+  ),
+) as {
+  valueChain: {
+    steps: { id: string; parent: string | null; rank: number }[];
+    placements: { process: string; step: string; status: 'accepted' | 'proposed' | 'held' }[];
+  };
+};
+
+describe('stepMembers on the event-253 fixture (M5 §6.2, S6)', () => {
+  const { steps: raw, placements: placedRaw } = FIXTURE.valueChain;
+  const demo = chainDetail({
+    steps: raw.map((s) =>
+      step({
+        elementId: s.id,
+        name: s.id.replace(/^step-/, ''),
+        parentId: s.parent,
+        rank: s.rank,
+        childIds: raw.filter((c) => c.parent === s.id).map((c) => c.id),
+        path: [...(s.parent ? [s.parent.replace(/^step-/, '')] : []), s.id.replace(/^step-/, '')],
+      }),
+    ),
+    placements: placedRaw.map((p, i) => on(`plc_${i}`, p.step, p.process, p.status)),
+  });
+  const members = stepMembers(demo);
+  const sizes = (ids: readonly string[]) =>
+    Object.fromEntries(ids.map((id) => [id, members.get(id)?.size]));
+
+  it('selects what the REST answer on `analyzr-m5` selects, sub-steps included', () => {
+    expect(raw).toHaveLength(34);
+    expect(placedRaw).toHaveLength(29);
+    const top = raw.filter((s) => s.parent === null).map((s) => s.id);
+    expect(sizes(top)).toEqual({
+      'step-beschaffung': 5,
+      'step-fakturierung': 4,
+      'step-it-services': 1,
+      'step-kundenservice': 3,
+      'step-lagerhaltung': 4,
+      'step-personal': 0,
+      'step-qualitaetsmanagement': 0,
+      'step-rechnungswesen': 3,
+      'step-unternehmenssteuerung': 0,
+      'step-versand': 5,
+      'step-vertrieb': 4,
+      'step-zentrale-dienste': 0,
+    });
+    // the sub-steps network.spec chooses: „Mahnwesen“ with one process, „Vertrieb“'s from two
+    expect(sizes(['step-mahnwesen', 'step-auftragsabwicklung', 'step-partnermanagement'])).toEqual({
+      'step-mahnwesen': 1,
+      'step-auftragsabwicklung': 2,
+      'step-partnermanagement': 2,
+    });
+    expect(demo.placements.filter((p) => p.elementId === 'step-vertrieb')).toEqual([]);
+  });
+
+  it('puts each of the 29 processes under one top-level step, every one „vorgeschlagen“', () => {
+    const top = raw.filter((s) => s.parent === null).map((s) => s.id);
+    const under = top.flatMap((id) => [...(members.get(id)?.entries() ?? [])]);
+    expect(under).toHaveLength(29);
+    expect(new Set(under.map(([ref]) => ref)).size).toBe(29);
+    expect(new Set(under.map(([, placing]) => placingMark(placing)))).toEqual(
+      new Set(['vorgeschlagen']),
+    );
+  });
+
+  it('lists the 34 steps with every sub-step right under its parent or a sibling', () => {
+    const listed = stepChoices(demo.steps);
+    expect(listed).toHaveLength(34);
+    const parentOf = new Map(raw.map((s) => [s.id, s.parent]));
+    listed.forEach((c, i) => {
+      const parent = parentOf.get(c.elementId);
+      if (parent == null) return expect(c.depth).toBe(0);
+      const before = listed[i - 1]!.elementId;
+      expect([before, parentOf.get(before)]).toContain(parent);
+      expect(c.depth).toBe(1);
+    });
   });
 });
