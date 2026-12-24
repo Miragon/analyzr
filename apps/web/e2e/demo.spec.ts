@@ -21,12 +21,13 @@ import { probeServer } from './server-mode';
  * id). The review shows the simulation agent's proposals, questions,
  * no-links (tab „Kein Zusammenhang“) and placement proposals (owner decision
  * 20(4)) and, for the dev landscape, the open questions with their export and
- * the model view's section (M6 S4). The banner links the operator's „Impressum“ and „Datenschutz“ (from
- * `/health`) at every width, phone included, in one line of the height of
- * `--analyzr-banner-h`; that test runs last, so a demo without the optional links
- * fails it alone. The process network map (M5 S4) is visited on `nordwind-handel` only, never on
- * the holdout's project (M5 §6.5), with its impact and paths (S5) and its step filter „Schritt“,
- * also from the step view's „Im Prozessnetz zeigen“ (S6), which every landscape's step view shows. Skips itself unless the server reports `demo: "readonly"`.
+ * the model view's section (M6 S4). The banner links the operator's „Impressum“ and
+ * „Datenschutz“ (from `/health`) at every width, phone included, in one line of the height of
+ * `--analyzr-banner-h`; that test runs last, so a demo without the optional links fails it alone.
+ * The process network map (M5 S4) is visited on `nordwind-handel` only, never on the holdout's
+ * project (M5 §6.5), with its impact and paths (S5) and its step filter „Schritt“, also from the
+ * step view's „Im Prozessnetz zeigen“ (S6), which every landscape's step view shows. Skips itself
+ * unless the server reports `demo: "readonly"`.
  * ANALYZR_SCREENSHOTS_DIR=<dir> saves `demo-*.png` screenshots there. When the demo holds other
  * landscapes than both, ANALYZR_E2E_DEMO_PROJECTS=<key,…> names them: an agent's own demo stack
  * seeds `nordwind-handel` only, since no agent drives a browser on the holdout's project (M5
