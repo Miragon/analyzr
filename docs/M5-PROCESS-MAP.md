@@ -2868,29 +2868,29 @@ plugin stays at S3's provisional 0.1.14.
   strongest per process (accepted, then held, then proposed); rejected, obsolete, a removed
   generation and `@outside` never count, and a process on several steps is under each.
 - **Panel** (`components/network/network-steps.tsx`, a chunk of its own, D9): „Schritt“ after the
-  search, above the counts and „Am stärksten verbunden“; hidden without a chain. A button names
-  the choice („Alle Schritte“ or the path) and opens a `PickerList` (D1): „Alle Schritte“, then
-  the live steps by path in tree order, sub-steps indented under their parent, each with the
-  number of the map's processes it selects as text, and a search that checks its first match when
-  it hides the checked step, „Schritt zeigen“ disabled while nothing matches (D11); „n von m
-  gezeigt“ counts steps, not „Alle Schritte“ (D17). The arrow keys only move the choice; Enter on
-  an option or in the search box, a pointer's click on one or „Schritt zeigen“ chooses and closes
-  the list, back on the button; Esc closes it there without choosing, a phone's sheet staying open
-  (D2, D12). A chosen step reads „3 Prozesse auf diesem Schritt, 1 vorgeschlagen, 1 vorgemerkt.“
-  (members off the map: „; 1 Prozess nicht im Netz“), then its processes, each a button with
-  „vorgeschlagen“ or „vorgemerkt“ beside it and in its name (said once to a screen reader), ten
-  beside the drawing and seven beside „Liste“, then „und n weitere; „Prozess suchen …“ findet
-  jeden.“ The process view adds „Auf dem Schritt „Vertrieb“, vorgeschlagen.“ or „Nicht auf dem
-  Schritt „Vertrieb“.“, beside the drawing with „Die Zeichnung zeigt sein Umfeld statt des
-  Schritts.“ (D4); the impact and paths views and the edge view say the same of their process
-  or the edge's ends, each with what it draws instead (D14).
-- **Canvas** (`network-canvas-types.ts`, types only): `step: ReadonlySet<string> | null`, the
-  refs the chosen step selects, `null` for „Alle Schritte“. `drawingState` applies it only
-  without a selection and without an analysis: the step's processes, the search's hits (D15)
-  and the visible edges touching them stay lit, every other process (the strip's too) and edge
-  dims, no node moves, `labelled` gains nothing (decision 48) and `analysed` stays false, so no
-  text and no overlay is added and dimmed boxes lose theirs as under a selection. „Schritt
-  einpassen“ fits the step's processes, disabled while none of them is drawn (D16). No mark for
+  search, above the counts and „Am stärksten verbunden“; hidden without a chain. A button names the
+  choice („Alle Schritte“ or the path) and opens a `PickerList` (D1): „Alle Schritte“, then the live
+  steps by path in tree order, sub-steps indented under their parent, each with the number of the
+  map's processes it selects as text, and a search that checks its first match when it hides the
+  checked step or leaves it past the options shown, „Schritt zeigen“ disabled while nothing matches
+  (D11); „n von m gezeigt“ counts steps, not „Alle Schritte“ (D17). The arrow keys only move the
+  choice; Enter on an option or in the search box, a pointer's click on one or „Schritt zeigen“
+  chooses and closes the list, back on the button; Esc closes it there without choosing, a phone's
+  sheet staying open (D2, D12). A chosen step reads „3 Prozesse auf diesem Schritt, 1 vorgeschlagen,
+  1 vorgemerkt.“ (members off the map: „; 1 Prozess nicht im Netz“), then its processes, each a
+  button with „vorgeschlagen“ or „vorgemerkt“ beside it and in its name (said once to a screen
+  reader), ten beside the drawing and seven beside „Liste“, then „und n weitere; „Prozess suchen …“
+  findet jeden.“ The process view adds „Auf dem Schritt „Vertrieb“, vorgeschlagen.“ or „Nicht auf
+  dem Schritt „Vertrieb“.“, beside the drawing with „Die Zeichnung zeigt sein Umfeld statt des
+  Schritts.“ (D4); the impact and paths views and the edge view say the same of their process or the
+  edge's ends, each with what it draws instead (D14).
+- **Canvas** (`network-canvas-types.ts`, types only): `step: ReadonlySet<string> | null`, the refs
+  the chosen step selects, `null` for „Alle Schritte“. `drawingState` applies it only without a
+  selection and without an analysis: the step's processes and the visible edges touching them stay
+  lit, and so do the search's hits (D15); every other process (the strip's too) and edge dims, no
+  node moves, `labelled` gains nothing (decision 48) and `analysed` stays false, so no text and no
+  overlay is added and dimmed boxes lose theirs as under a selection. „Schritt einpassen“ fits the
+  step's processes, not the hits, disabled while none of them is drawn (D16). No mark for
   „vorgeschlagen“ or „vorgemerkt“ on the canvas (D3).
 - **„Liste“**: only the connections touching the step's processes, AND with „Status“, „Art“ and
   the search; a row names its ends that lie on the step proposed or held in a line of its own
@@ -2944,9 +2944,12 @@ plugin stays at S3's provisional 0.1.14.
   test that fails without its fix (24 mutations, each undone). UX's finding on browsing the step
   tree goes to the owner ("For the owner" 6).
   - D11 (a defect, fixed; adversarial 2, UX 1). The picker's search hid the checked step, and
-    „Schritt zeigen“ or Enter then chose that hidden step. Typing now checks the first match
-    when the checked step is hidden, Enter in the search box chooses the checked option, and
-    while nothing matches („Nichts passt zur Suche.“) „Schritt zeigen“ is disabled.
+    „Schritt zeigen“ or Enter then chose that hidden step. Typing now checks the first match when
+    the checked step is hidden, Enter in the search box chooses the checked option, and while
+    nothing matches („Nichts passt zur Suche.“) „Schritt zeigen“ is disabled. A checked step past
+    the options shown (five beside „Liste“, 20 beside the drawing) counts as hidden too, whether the
+    search was cleared after checking it or the picker opened on the chosen step: the first option
+    shown is checked then, or none, and „Schritt zeigen“ waits (S6's final check).
   - D12 (a defect, fixed; adversarial 1, UX 2). Below 1024 px Esc in the open picker also
     reached the sheet's handler, which collapsed the sheet and left the focus in its inert
     content. The picker stops its Escape; the focus goes back to its button, the sheet stays
@@ -2962,10 +2965,11 @@ plugin stays at S3's provisional 0.1.14.
     zeigt die Antwort statt des Schritts.“, for an edge „Auf dem Schritt „Vertrieb“: Order
     handling vorgeschlagen. Die Zeichnung zeigt die Verbindung statt des Schritts.“ Beside
     „Liste“, where the step keeps narrowing the rows, the second sentence is left out.
-  - D15 (UX 4). Under a step a search hit off the step was dimmed, and its ring kept 1.28:1
-    against the paper there. A hit now stays lit while the step dims the drawing; the
-    overview's line and the legend say „… und kein Treffer der Suche ist …“. Under a selection
-    or an analysis a hit dims as before.
+  - D15 (UX 4). Under a step a search hit off the step was dimmed, and its ring kept 1.28:1 against
+    the paper there. A hit now stays lit while the step dims the drawing; the overview's line and
+    the legend say „… und kein Treffer der Suche ist …“. Under a selection or an analysis a hit dims
+    as before. The hits are only kept from dimming, not added to what „Schritt einpassen“ fits,
+    which fits the step alone (S6's final check).
   - D16 (adversarial 6, UX 7, rules 5). „Auswahl einpassen“ was enabled for a step with none of
     its processes drawn, where it had nothing to fit. Under a step it reads „Schritt einpassen“
     and is disabled while none of the step's processes is on the drawing (the strip counts only
@@ -3075,11 +3079,11 @@ plugin stays at S3's provisional 0.1.14.
   5. The map-only code is at 30,608 of 30,720 B after the review round. The next feature on the
      map's page needs room made first (another part moved to a lazy chunk, as D8 did with the
      legend) or a larger budget, which is yours to set.
-  6. Finding a step in the picker (UX review): it lists 20 of the 34 steps beside the drawing and
-     five beside „Liste“, so a sub-step low in the tree is found only by the search. Options:
-     (a) the top-level steps only, with the checked step's sub-steps under it; (b) a native
-     `<select>`, a deviation from §4.5's `PickerList`; (c) the caps and the search as built,
-     the search checking its first match since D11. Not changed.
+  6. Finding a step in the picker (UX review): it lists 19 of the 34 steps beside the drawing and
+     four beside „Liste“ (20 and five options with „Alle Schritte“), so a sub-step low in the tree
+     is found only by the search. Options: (a) the top-level steps only, with the checked step's
+     sub-steps under it; (b) a native `<select>`, a deviation from §4.5's `PickerList`; (c) the caps
+     and the search as built, the search checking its first match since D11. Not changed.
 - **Handed on**: to S7 nothing, as S6 changed no route, contract or MCP tool. To the pull
   requests: S6 merges after S4 on the owner's OK (the merge plan above) and stays on S5 at
   `e4d109b` until S3 to S5's pull request is merged and the stack is rebased onto `main`; its

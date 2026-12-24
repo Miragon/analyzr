@@ -4691,12 +4691,12 @@ on M4's `GET /projects/{p}/value-chains/main`, web only: no route or contract ch
 - **„Schritt“.** In the overview's panel after „Prozess suchen …“, hidden without a chain `main`
   (`StepFilter` in `src/components/network/network-steps.tsx`, a chunk of its own that starts
   loading when the chain answers). A button names the choice and opens a `PickerList`: „Alle
-  Schritte“, then the live steps by path in tree order, sub-steps indented, each with the number
-  of the map's processes it selects; 20 options at once (five beside „Liste“), the search
-  „Schritt suchen …“ narrowing the rest; typing checks the first match when the checked step is
-  hidden, and „n von m gezeigt“ counts steps only (`PickerList`'s `counted`). The arrow keys
-  only move the choice; Enter, a pointer's click or „Schritt zeigen“ chooses, Esc closes the
-  list without choosing and stops there, so a phone's sheet stays open. A chosen step lists its
+  Schritte“, then the live steps by path in tree order, sub-steps indented, each with the number of
+  the map's processes it selects; 20 options at once (five beside „Liste“), the search „Schritt
+  suchen …“ narrowing the rest; typing checks the first match when the checked step is hidden or
+  past the options shown, and „n von m gezeigt“ counts steps only (`PickerList`'s `counted`). The
+  arrow keys only move the choice; Enter, a pointer's click or „Schritt zeigen“ chooses, Esc closes
+  the list without choosing and stops there, so a phone's sheet stays open. A chosen step lists its
   processes, ten beside the drawing and seven beside „Liste“, each with „vorgeschlagen“ or
   „vorgemerkt“ where it applies.
 - **The data.** `valueChainQuery` once per page; `stepMembers` (`src/lib/network-steps.ts`)
@@ -4708,13 +4708,13 @@ on M4's `GET /projects/{p}/value-chains/main`, web only: no route or contract ch
   „1 Schritt aus dem Link gibt es nicht mehr.“ once the chain's answer is settled (a cached one
   waits for its refetch), any other failure keeps it and says why under „Schritt“. A link or
   a reload of the page restores the step it names.
-- **The drawing** (`drawingState`, the canvas's `step` input): the step's processes, the
-  search's hits and the visible lines touching them stay lit and the rest dims; no node moves,
-  no text or overlay is added, and „vorgeschlagen“ gets no mark there (M5 §9 "S6 as delivered"
-  D3). One dimming at a time: an analysis, else a selection or the focus view, else the step;
-  the process, impact, paths and edge views say where their process or ends lie on the step and
-  what the drawing shows instead (`StepNote`). „Schritt einpassen“ fits the step's processes
-  and is disabled while none of them is drawn.
+- **The drawing** (`drawingState`, the canvas's `step` input): the step's processes and the visible
+  lines touching them stay lit, the search's hits too, and the rest dims; no node moves, no text or
+  overlay is added, and „vorgeschlagen“ gets no mark there (M5 §9 "S6 as delivered" D3). One dimming
+  at a time: an analysis, else a selection or the focus view, else the step; the process, impact,
+  paths and edge views say where their process or ends lie on the step and what the drawing shows
+  instead (`StepNote`). „Schritt einpassen“ fits the step's processes, not the hits, and is disabled
+  while none of them is drawn.
 - **„Liste“** keeps only the connections touching the step's processes, with „Status“, „Art“
   and the search, and names the ends on the step in a line of their own („Auf dem Schritt:
   Order handling vorgeschlagen“); empty, it names the step beside the search. On a phone the
