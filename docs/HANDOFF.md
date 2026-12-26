@@ -100,7 +100,9 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-23 (M5 S1 to S5):** `main` is `5f24a11`, the squash merge of
+- **Status 2026-12-26 (M5 S1 to S6):** `main` is `c59f2b9`, this file's decisions 49 and 50
+  ([#68 docs: HANDOFF for owner decisions 49 and 50 (M5 S5 built with Q7, S6 next, saved views as links)](https://github.com/Miragon/analyzr/pull/68)),
+  after `5f24a11`, the squash merge of
   [#66 ci: validate the plugins with Miragon/actions](https://github.com/Miragon/analyzr/pull/66)
   (a CI workflow validating the plugins), after
   [#65 ci: use pin-npm-dependencies from Miragon/actions](https://github.com/Miragon/analyzr/pull/65)
@@ -127,10 +129,14 @@ and code are in English.
   open-ends count inside the box), every gate green at `4d4fd3d`; M5 S5, impact and paths on the
   map, is built on `dominikhorn93/m5-s5-impact`, stacked on S4 (decision 49 (1)), with Q7 decided
   („Je Art, mit Antwortregel“, decision 49 (2)) and decision 50's (3) and (4), every gate green at
-  `e4d109b`. Q8 is decided („Ansichten als Link, ohne gespeicherte Positionen“, decision 50 (2)),
-  so M5 S8 is not built; M5 S6, the step filter „Schritt“, is next on a branch stacked on S5
-  (decision 50 (1)). The owner's look at the drawn map is pending (decision 48 (4)). S3 to S5 go
-  into one pull request as the plugin version after 0.1.13 (decision 42 (4)).
+  `e4d109b`. Q8 is decided („Ansichten als Link, ohne gespeicherte Positionen“, decision 50 (2)), so
+  M5 S8 is not built; M5 S6, the step filter „Schritt“ on the map and „Im Prozessnetz zeigen“ in the
+  step view, is built on `dominikhorn93/m5-s6-step`, stacked on S5 (decision 50 (1)), with decision
+  51's ceilings, every gate green at `8441023`. A trial rebase onto `c59f2b9` went through with
+  every gate green, both for the stack as it is (no conflict) and in the planned merge order with
+  0.1.13 first (three stops, §7). The owner's look at the drawn map is pending (decision 48 (4)). S3
+  to S5 go into one pull request as the plugin version after 0.1.13 (decision 42 (4)), S6 into its
+  own after them.
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -175,10 +181,10 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decisions 42 and 45 to 50):
-  M5 S6 on a branch stacked on S5 (decision 50 (1)), and the owner's look at the drawn map, now
-  with S5's impact and paths, on a stack (decision 48 (4)); S3 to S5 as one pull request after
-  0.1.13 (S0 to S2 are done, S3 to S5 are built). The owner's live session
+- **Next:** the process network map (§7 "Process network map, M5"; decisions 42 and 45 to 51): the
+  owner's look at the drawn map, now with impact, paths and the step filter, on a stack (decision 48
+  (4)); S3 to S5 as one pull request after 0.1.13, then S6 (S0 to S2 are done, S3 to S6 are built).
+  The owner's live session
   with the integrate plugin on `main` at 0.1.12 (§8), and after it
   the rest of M6 S6 step 5 with F6 and F7 as the session shows them and the six bundled packages
   held back from #48 and #52, at #52's versions, prepared on the branch
@@ -2023,6 +2029,18 @@ and code are in English.
     eine manuelle Relation““), not M5 §3.2's „über manuelle Relation“. (4) **The budget of the
     panel's answers** („Eigene Grenze 4 KB“): the impact and paths answers, a lazy chunk of 2.9 KB
     gzip loaded once a process is selected, keep within 4 KB of their own; the map's 30 KB stays.
+51. **A trial rebase of the stack, ceilings for the map's lazy chunks, and three of S6's points**
+    (2026-12-26, after S6's final check). (1) **What comes next** („HANDOFF-PR und Rebase-Probe“):
+    this docs pull request, and a trial on throwaway branches whether S3 to S6 rebase cleanly onto
+    today's `main`, with every gate; the slices' own branches stay as they are. (2) **Ceilings for
+    two lazy chunks of the map** („3 KB und 2 KB“): „Schritt“ (2.6 KB gzip, loaded once the value
+    chain is there) keeps within 3 KB and the legend's body (1.3 KB) within 2 KB, in the bundle
+    guard like the answers' 4 KB; the map's 30 KB stays. (3) **Finding a step in the picker** („So
+    lassen, später entscheiden“): it lists 19 of the demo's 34 steps beside the drawing and four
+    beside „Liste“, the rest through its search; asked again after the owner's look at the map. (4)
+    **Two of S6's deviations** („Beides so lassen“): no mark on the map for a proposed or held
+    placement, which the panel and „Liste“ name in words (M5 §9 "S6 as delivered" D3), and „Schritt“
+    loads as soon as the chain answers (D9).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -4424,10 +4442,49 @@ search hit's ring nearly meeting a selection's border at the overview's fits; la
 0.3 that can overlap; hop names past 2,000 processes; long names that push S4's edge view and
 „Liste“'s table sideways; with S4's four points above.
 
-**Next:** S6, the step filter „Schritt“ and „Im Prozessnetz zeigen“ in the step view, on a branch
-stacked on S5 (decision 50 (1)); the owner's look at the drawn map on the implementing agent's
-stack (decision 48 (4)). S3 to S5 go into one pull request as the plugin version after 0.1.13 (M5
-§9 "Merge plan"), rebased onto `main`; S6 merges after them on the owner's OK.
+**S6** (2026-12-24, its ceilings 2026-12-26), the step filter: „Schritt“ in the map's panel lists
+the live steps of the value chain `main`; a chosen one keeps its processes and their connections
+lit, sub-steps included, dims the rest without moving a node and narrows „Liste“ to them, proposed
+and held placements named in words, the state in the URL (`?step=`); „Im Prozessnetz zeigen“ in the
+step view opens the map on that step, with the crumb back. Built on the branch
+`dominikhorn93/m5-s6-step`, stacked on S5 (decision 50 (1)): M5 §9 "S6 as delivered" there (D1 to
+D17). Four reviews (the spec, adversarial, UX and accessibility, the repository's rules), a fix and
+a check; the round also fixed two defects in S4's and S5's code (Esc in „Weg suchen“ collapsing a
+phone's sheet; a cached overview dropping a link's process, edge or target). Every gate green at
+`8441023`. For later: the map-only code is at 30,611 of its 30,720 B, so the next feature on the
+map's page needs room made first or a larger budget.
+
+**The trial rebase** (2026-12-26, decision 51 (1)), on throwaway local branches, removed since; the
+slices' own branches are unchanged. *The stack as it is*, S3 to S6 commit by commit onto `c59f2b9`:
+no conflict, no fix, and every gate and the browser specs of the map, the value chain and the demo
+pass on the rebased tree. *The merge order*, 0.1.13 onto `main`, S3 to S5 as one squash with 0.1.14,
+then S6: every gate passes at each of the three points; the browser specs did not run there. It
+stops three times, twice for 0.1.13 (`eval/tools/package.json`, `pnpm-workspace.yaml` and
+`pnpm-lock.yaml`, against #62) and once for the squash (the plugin's version and `RELEASES`); S6
+follows without a stop. To do at the real merges:
+
+- regenerate the plugin's `analyzr.mjs`, which git merges silently although both sides changed it,
+  and replace 0.1.14's provisional hash;
+- take S6's two fixes to S4's and S5's code (`ecdbc9a`, `7afe56f`) into the pull request of S3 to
+  S5, or `main` has both defects until S6 merges (tried: they apply cleanly, and S6's rebase then
+  drops them);
+- run the browser specs on the branch of S3 to S5, which was not tried without S6;
+- add `@miragon/modeler-diagram-js` to `CHAIN_CHUNK_PACKAGES` in `eslint.config.js`: since #62 the
+  lint on `main` lets any page import it;
+- bring the docs up to date: the renderer's version, the chain-only code (33.3 KB since #62),
+  "provisional 0.1.14".
+
+Open for the owner: 0.1.13 waits for the live session and for F6 and F7 (§8), so S3 to S5 wait too,
+although the stack passes without it. And Dependabot's
+[#63 fix(deps): bump the npm-minor-patch group across 1 directory with 14 updates](https://github.com/Miragon/analyzr/pull/63)
+lifts the same bundled packages, zod-to-openapi and rolldown further than 0.1.13 does (9.3.0 for
+9.2.0, 1.5.1 for 1.5.0). Its lint fails today (typescript-eslint); as with #48 and #52, its other
+updates can come on their own, without the bundled packages.
+
+**Next:** the owner's look at the drawn map on the implementing agent's stack (decision 48 (4)),
+with S4's, S5's and S6's points for it. S3 to S5 go into one pull request as the plugin version
+after 0.1.13 (M5 §9 "Merge plan"), rebased onto `main`; S6 merges after them on the owner's OK; S7
+(MCP) after the live runs.
 
 ### Later (R1 and beyond)
 
