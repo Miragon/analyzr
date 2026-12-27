@@ -31,7 +31,7 @@ import {
   EDGE_TYPE_ORDER,
   edgePasses,
   edgeStatusText,
-  edgeSummary,
+  edgeNoun,
   edgeTypeLabel,
   formatCount,
   memberFlagLine,
@@ -43,6 +43,8 @@ import {
   openEndNodes,
   shownCount,
   type NetworkFilters,
+  type SearchHits,
+  type ShownNetwork,
 } from '@/lib/network';
 import type { MapOrigin, MapState } from '@/lib/network-search';
 import { MAX_NETWORK_PROCESSES } from '@/lib/limits';
@@ -63,69 +65,83 @@ export function Section({ title, children }: { title: ReactNode; children: React
   );
 }
 
-/** A process as a button that selects it: its name, and a number at the right. */
+/** A process as a button that selects it: its name, and a number at the right or a note below. */
 function ProcessRow({
   node,
+  shared,
   onSelect,
   extra,
-  testId,
+  note,
 }: {
   node: NetworkNode;
+  /** The names several processes carry (`nodeTitle`). */
+  shared: ReadonlySet<string>;
   onSelect: (ref: string) => void;
   extra?: ReactNode;
-  testId?: string;
+  note?: string | undefined;
 }) {
+  const title = nodeTitle(node, shared);
   return (
-    <li className="flex min-w-0 items-center justify-between gap-2 text-sm">
-      <button
-        type="button"
-        className="min-w-0 truncate text-left text-link hover:underline"
-        title={nodeTitle(node)}
-        onClick={() => onSelect(node.ref)}
-        data-testid={testId}
-        data-focus-key={node.ref}
-      >
-        {nodeTitle(node)}
-      </button>
-      {extra === undefined ? null : (
-        <span className="shrink-0 text-muted-foreground tabular-nums">{extra}</span>
-      )}
+    <li className="flex min-w-0 flex-col text-sm">
+      <span className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          className="min-w-0 truncate text-left text-link hover:underline"
+          title={title}
+          onClick={() => onSelect(node.ref)}
+          data-focus-key={node.ref}
+        >
+          {title}
+        </button>
+        {extra === undefined ? null : (
+          <span className="shrink-0 text-muted-foreground tabular-nums">{extra}</span>
+        )}
+      </span>
+      {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
     </li>
   );
 }
 
 // ---------------------------------------------------------------- search
 
-/** Hits listed under the search before „und n weitere“. */
-const HITS_SHOWN = 8;
+/**
+ * Hits listed under the search before „und n weitere“; beside „Liste“ five, in place of „Am
+ * stärksten verbunden“, so a full page stays within UX9's 60 controls (M5 §4.6).
+ */
+const HITS_SHOWN = { net: 8, list: 5 } as const;
 
 /**
  * „Prozess suchen …“ (M5 §4.5): the counter „3 Treffer“, the first hits as
- * buttons, Enter selects the first by name in German order; without a hit
- * „Kein Prozess passt“ with „Alle zeigen“. Past `MAX_NETWORK_PROCESSES` it
- * says that the search sees the first 2,000 processes. Beside „Liste“ the
- * hits are not listed: the table shows only the connections they touch, and
- * a full page of it leaves no room for more controls (UX9's 60, M5 §4.6).
+ * buttons, those by their own name first, any other with what matched, Enter
+ * selects the first; without a hit „Kein Prozess passt“ with „Alle zeigen“.
+ * Past `MAX_NETWORK_PROCESSES` it says that the search sees the first 2,000
+ * processes. Beside „Liste“ the table shows only the connections the hits
+ * touch.
  */
 export function NetworkSearchBox({
   value,
   onChange,
-  hits,
+  hits: { processes: hits, reasons },
+  shared,
   onPick,
   pastMax,
-  listHits = true,
+  list,
+  folded,
   testId = 'network-search',
 }: {
   value: string;
   onChange: (value: string) => void;
-  /** The processes found, in German name order. */
-  hits: readonly NetworkNode[];
+  hits: SearchHits;
+  shared: ReadonlySet<string>;
   onPick: (ref: string) => void;
   pastMax: boolean;
-  /** List the first hits as buttons; not beside „Liste“. */
-  listHits?: boolean;
+  /** Beside „Liste“, which shows the hits' connections. */
+  list: boolean;
+  /** No hits listed: a phone's expanded sheet covers „Liste“ then. */
+  folded: boolean;
   testId?: string;
 }) {
+  const shown = folded ? 0 : HITS_SHOWN[list ? 'list' : 'net'];
   const statusId = useId();
   const searching = value.trim() !== '';
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -173,21 +189,27 @@ export function NetworkSearchBox({
         {searching && hits.length > 0 ? (
           <span data-testid="network-hit-count">
             {`${formatCount(hits.length)} Treffer`}
-            {listHits ? '' : '; die Liste zeigt ihre Verbindungen, Enter wählt den ersten'}
+            {list ? '; die Liste zeigt ihre Verbindungen' : ''}
           </span>
         ) : null}
         {pastMax ? (
           <p>{`Die Suche sieht die ersten ${formatCount(MAX_NETWORK_PROCESSES)} Prozesse.`}</p>
         ) : null}
       </div>
-      {searching && hits.length > 0 && listHits ? (
+      {searching && hits.length > 0 && shown > 0 ? (
         <ul className="flex flex-col gap-1" data-testid="network-hits">
-          {hits.slice(0, HITS_SHOWN).map((n) => (
-            <ProcessRow key={n.ref} node={n} onSelect={onPick} />
+          {hits.slice(0, shown).map((n) => (
+            <ProcessRow
+              key={n.ref}
+              node={n}
+              shared={shared}
+              onSelect={onPick}
+              note={reasons.get(n.ref)}
+            />
           ))}
-          {hits.length > HITS_SHOWN ? (
+          {hits.length > shown ? (
             <li className="text-xs text-muted-foreground">
-              {`und ${formatCount(hits.length - HITS_SHOWN)} weitere – such genauer`}
+              {`und ${formatCount(hits.length - shown)} weitere – such genauer`}
             </li>
           ) : null}
         </ul>
@@ -323,27 +345,32 @@ const OPEN_ENDS_SHOWN = { net: 10, list: 3 } as const;
  * link for reviewers, „Am stärksten verbunden“, „Offene Enden“, „Ohne
  * Verbindung im Netz: n“ and the legend. Beside „Liste“ the legend is left out (it explains the
  * drawing's line ends, dashes and overlays, which „Liste“ names in words), and so is „Ohne
- * Verbindung im Netz: n“, which „Liste“ shows as its own section.
+ * Verbindung im Netz: n“, which „Liste“ shows as its own section; while the search has hits there,
+ * they take the place of „Am stärksten verbunden“. The counts follow „Status“ and „Art“.
  */
 export function NetworkOverview({
   project,
   search,
-  processes,
-  edges,
+  counts,
+  shown,
   nodes,
+  shared,
   proposals,
   canReview,
   unconnected,
   list,
+  hits,
   onSelect,
 }: {
   project: string;
   /** The search box, or `null` where it sits on top of the page (a phone's list). */
   search: ReactNode;
-  /** `size.processes` and `size.edges`: the whole network's. */
-  processes: number;
-  edges: number;
+  /** „32 Prozesse, 11 von 56 Verbindungen“ (`networkCounts`). */
+  counts: string;
+  /** What the filters show: each process's relations there. */
+  shown: ShownNetwork;
   nodes: readonly NetworkNode[];
+  shared: ReadonlySet<string>;
   /** The relations waiting for a decision, as the badge „Relationen“ counts: „Vorschläge prüfen (n)“. */
   proposals: number;
   canReview: boolean;
@@ -351,9 +378,11 @@ export function NetworkOverview({
   unconnected: number;
   /** Beside „Liste“: no legend, no line „Ohne Verbindung im Netz“, fewer open ends. */
   list: boolean;
+  /** The search in {@link search} lists hits. */
+  hits: boolean;
   onSelect: (ref: string) => void;
 }) {
-  const top = mostConnected(nodes);
+  const top = list && hits ? [] : mostConnected(nodes, shown);
   const open = openEndNodes(nodes);
   const openShown = list ? OPEN_ENDS_SHOWN.list : OPEN_ENDS_SHOWN.net;
   return (
@@ -365,7 +394,7 @@ export function NetworkOverview({
         data-panel-heading
         data-testid="network-counts"
       >
-        {`${formatCount(processes)} ${processes === 1 ? 'Prozess' : 'Prozesse'}, ${formatCount(edges)} ${edges === 1 ? 'Verbindung' : 'Verbindungen'}`}
+        {counts}
       </p>
       {canReview && proposals > 0 ? (
         <Link
@@ -384,8 +413,9 @@ export function NetworkOverview({
               <ProcessRow
                 key={n.ref}
                 node={n}
+                shared={shared}
                 onSelect={onSelect}
-                extra={formatCount(n.degree.in + n.degree.out)}
+                extra={formatCount(shown.degrees.get(n.ref) ?? 0)}
               />
             ))}
           </ul>
@@ -398,6 +428,7 @@ export function NetworkOverview({
               <ProcessRow
                 key={n.ref}
                 node={n}
+                shared={shared}
                 onSelect={onSelect}
                 extra={`${formatCount(n.openEnds.total)} offen`}
               />
@@ -704,14 +735,15 @@ export function BackButton({ onBack, label }: { onBack: () => void; label: strin
     <Button
       variant="ghost"
       size="xs"
-      className="self-start"
+      // a long name („Zurück zu „…““) wraps inside the panel
+      className="h-auto min-h-6 max-w-full self-start text-left whitespace-normal"
       onClick={onBack}
       aria-keyshortcuts="Escape"
       data-testid="network-back"
     >
       <ArrowLeftIcon data-icon="inline-start" />
-      {label}
-      <Kbd className="ml-1" aria-hidden>
+      <span className="min-w-0 break-words">{label}</span>
+      <Kbd className="ml-1 shrink-0" aria-hidden>
         Esc
       </Kbd>
     </Button>
@@ -801,7 +833,8 @@ function MemberRow({
 }
 
 /**
- * The panel's edge view (M5 §4.3): the summary line, one row per relation
+ * The panel's edge view (M5 §4.3): the summary line, whose names lead to their processes, so a
+ * way through the network goes on from here, one row per relation
  * with its status, labels, „Grundlage“, confidence, „Prüfen“ or „Ansehen“ and
  * „Im Modell“, a proposal's question from `getRelation`, „Allgemeiner Name“,
  * and the last line. An in-model flow lists its names and opens its model.
@@ -814,6 +847,7 @@ export function NetworkEdgeView({
   canReview,
   onBack,
   backLabel,
+  onSelect,
   process,
   map,
 }: {
@@ -824,6 +858,8 @@ export function NetworkEdgeView({
   canReview: boolean;
   onBack: () => void;
   backLabel: string;
+  /** One of the edge's two processes, by its name in the summary line. */
+  onSelect: (ref: string) => void;
   /** The map's selected process, if any: the way back selects it, else the edge's source. */
   process: string | undefined;
   /** The map's state but `process`, for the way back from the screens the links open. */
@@ -842,20 +878,31 @@ export function NetworkEdgeView({
   const listed = edge.relations;
   const total = edge.relationCount ?? edge.relations.length;
   const Icon = EDGE_TYPE_ICONS[edge.type];
+  const end = (ref: string) => (
+    <button
+      type="button"
+      className="text-left text-link hover:underline"
+      onClick={() => onSelect(ref)}
+    >
+      „{nameOf(ref)}“
+    </button>
+  );
   return (
     <div
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-4 break-words"
       data-testid="network-edge"
       onKeyDown={(e) => backOnEscape(e, onBack)}
     >
       <BackButton onBack={onBack} label={backLabel} />
       <h2
-        className="flex items-start gap-1.5 text-base font-semibold break-words outline-none"
+        className="flex items-start gap-1.5 text-base font-semibold outline-none"
         tabIndex={-1}
         data-panel-heading
       >
         <Icon className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span data-testid="network-edge-summary">{edgeSummary(edge, nameOf)}</span>
+        <span className="min-w-0 wrap-anywhere" data-testid="network-edge-summary">
+          {edgeNoun(edge)} von {end(edge.from)} an {end(edge.to)}
+        </span>
       </h2>
       {edge.type === 'flow' ? (
         <div className="flex flex-col gap-2 text-sm">

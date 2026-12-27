@@ -72,18 +72,21 @@ import {
   edgeTotal,
   filtersOf,
   answers,
-  formatCount,
   impactMarks,
   impactQuery,
   isReadTooLarge,
   listParam,
   listRows,
+  networkCounts,
   networkQuery,
+  nodeName,
   pathMarks,
   pathsQuery,
   presentTypes,
   readTooLargeText,
   searchNetwork,
+  sharedNames,
+  shownNetwork,
   sortNodes,
   type ImpactQuery,
   type PathsQuery,
@@ -185,7 +188,7 @@ const BACKDROP =
 /** A centred card over the drawing area: a state of §4.9. */
 function StateCard({ children, testId }: { children: ReactNode; testId: string }) {
   return (
-    <div className="absolute inset-0 z-20 grid place-items-center overflow-y-auto p-4 pt-36">
+    <div className="absolute inset-0 z-20 grid grid-cols-1 place-items-center overflow-y-auto p-4 pt-36">
       <div
         className="flex w-[min(480px,100%)] flex-col gap-3 rounded-xl border bg-card p-4 text-sm shadow-sm"
         data-testid={testId}
@@ -304,9 +307,14 @@ export function NetworkPage() {
     for (const n of focusNet?.nodes ?? []) if (!map.has(n.ref)) map.set(n.ref, n);
     return map;
   }, [net, focusNet]);
+  /** Two processes of one name: each reads with its „Kurzname“ in the panel and „Liste“. */
+  const shared = useMemo(() => sharedNames(nodes.values()), [nodes]);
   const nameOf = useCallback(
-    (ref: string) => nodes.get(ref)?.name ?? 'unbekannter Prozess',
-    [nodes],
+    (ref: string) => {
+      const n = nodes.get(ref);
+      return n ? nodeName(n, shared) : 'unbekannter Prozess';
+    },
+    [nodes, shared],
   );
   /** The edges the panel and the list know: the overview's, past an overview bound the focus answer's. */
   const edges: readonly NetworkEdge[] = useMemo(
@@ -642,6 +650,10 @@ export function NetworkPage() {
   // vanish past an overview bound, where the overview carries no edge.
   const summaryQ = useQuery({ ...projectSummaryQuery(project), enabled: can.canReview });
   const proposals = summaryQ.data?.reviewItems ?? 0;
+  const shownNet = useMemo(
+    () => (net ? shownNetwork(net, filters, listMode) : null),
+    [net, filters, listMode],
+  );
   const rows = useMemo(
     () => listRows(edges, filters, nameOf, q.trim() ? hits : undefined),
     [edges, filters, nameOf, q, hits],
@@ -650,11 +662,17 @@ export function NetworkPage() {
   const searchBox = (testId?: string) => (
     <NetworkSearchBox
       value={q}
-      onChange={(value) => go({ q: value === '' ? undefined : value, shown: undefined }, true)}
-      hits={hits.processes}
+      onChange={(value) => {
+        go({ q: value === '' ? undefined : value, shown: undefined }, true);
+        // a phone's „Liste“: the hits show above it, folded while the sheet is expanded
+        if (listMode) sheet.setExpanded(false);
+      }}
+      hits={hits}
+      shared={shared}
       onPick={chooseProcess}
       pastMax={pastMax}
-      listHits={!listMode}
+      list={listMode}
+      folded={listMode && !wide && sheet.expanded}
       {...(testId ? { testId } : {})}
     />
   );
@@ -708,18 +726,14 @@ export function NetworkPage() {
   const loading =
     overviewQ.isPending || (focusWanted && focusQ.isPending) || (drawing && layingOut);
 
+  const counts =
+    net === null || shownNet === null ? '' : networkCounts(net.size.processes, shownNet);
   const panel =
-    net === null ? null : (
+    net === null || shownNet === null ? null : (
       <CanvasPanel
         sheet={sheet}
         label="Prozessnetz: Details"
-        summary={
-          edge
-            ? edgeSummary(edge, nameOf)
-            : node
-              ? node.name
-              : `${formatCount(net.size.processes)} Prozesse, ${formatCount(net.size.edges)} Verbindungen`
-        }
+        summary={edge ? edgeSummary(edge, nameOf) : node ? node.name : counts}
         size="wide"
         testId="network-panel"
       >
@@ -733,6 +747,7 @@ export function NetworkPage() {
               canReview={can.canReview}
               backLabel={node ? `Zurück zu „${node.name}“` : 'Zur Übersicht'}
               onBack={() => go({ edge: undefined })}
+              onSelect={chooseProcess}
               process={search.process}
               map={mapStateOf(search)}
             />
@@ -768,6 +783,7 @@ export function NetworkPage() {
                 <AnalysisActions
                   node={node}
                   nodes={allNodes}
+                  shared={shared}
                   list={listMode}
                   picking={picking}
                   onImpact={(direction) =>
@@ -795,13 +811,15 @@ export function NetworkPage() {
             <NetworkOverview
               project={project}
               search={searchInPanel ? searchBox() : null}
-              processes={net.size.processes}
-              edges={net.size.edges}
+              counts={counts}
+              shown={shownNet}
               nodes={net.nodes}
+              shared={shared}
               proposals={proposals}
               canReview={can.canReview}
               unconnected={unconnected.length}
               list={listMode}
+              hits={searchInPanel && hits.processes.length > 0}
               onSelect={chooseProcess}
             />
           )}
@@ -880,6 +898,7 @@ export function NetworkPage() {
                 selectedKey={edgeKey}
                 onSelectEdge={chooseEdge}
                 unconnected={unconnected}
+                shared={shared}
                 onSelectProcess={chooseProcess}
                 empty={listEmpty}
                 notice={

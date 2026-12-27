@@ -131,6 +131,7 @@ function Loading({ error }: { error: unknown }) {
 export function AnalysisActions({
   node,
   nodes,
+  shared,
   list,
   picking: { open: picking, onOpen: setPicking },
   onImpact,
@@ -139,6 +140,8 @@ export function AnalysisActions({
   node: NetworkNode;
   /** The processes the map knows: the picker's targets. */
   nodes: readonly NetworkNode[];
+  /** The names several processes carry (`nodeTitle`). */
+  shared: ReadonlySet<string>;
   /** Beside „Liste“: fewer options at once. */
   list: boolean;
   /** The picker open or not, which the process view folds its lists by beside „Liste“. */
@@ -153,9 +156,14 @@ export function AnalysisActions({
   useEffect(() => {
     loadAnswers().catch(() => undefined);
   }, []);
+  // the targets whose own name fits the search first, as „Prozess suchen …“ lists its hits
   const targets = useMemo(
-    () => sortNodes(nodes.filter((n) => n.ref !== node.ref)),
-    [nodes, node.ref],
+    () =>
+      sortNodes(
+        nodes.filter((n) => n.ref !== node.ref),
+        search,
+      ),
+    [nodes, node.ref, search],
   );
   const close = () => {
     setPicking(false);
@@ -225,7 +233,7 @@ export function AnalysisActions({
             searchText={(n) =>
               [n.name, n.poolName ?? '', n.model.name ?? '', n.model.key].join(' ')
             }
-            render={(n) => <span className="min-w-0 truncate">{nodeTitle(n)}</span>}
+            render={(n) => <span className="min-w-0 truncate">{nodeTitle(n, shared)}</span>}
             value={picked}
             onChange={setPicked}
             search={search}

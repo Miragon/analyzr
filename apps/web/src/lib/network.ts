@@ -308,65 +308,146 @@ export function drawnCount(edge: NetworkEdge, filters: NetworkFilters): number {
 
 // ---------------------------------------------------------------- names and search
 
-/** The node's name with its pool where the model has more than one process. */
-export function nodeTitle(node: Pick<NetworkNode, 'name' | 'poolName'>): string {
-  return node.poolName && node.poolName !== node.name
-    ? `${node.name} · Pool „${node.poolName}“`
-    : node.name;
+/** The names several processes carry: „Bestellfreigabe“ and its archived version. */
+export function sharedNames(nodes: Iterable<NetworkNode>): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const { name } of nodes) (seen.has(name) ? shared : seen).add(name);
+  return shared;
+}
+
+/** The node's name; where another process has the same one, with its „Kurzname“ (the model key). */
+export function nodeName(node: NetworkNode, shared: ReadonlySet<string>): string {
+  return shared.has(node.name) ? `${node.name} · ${node.model.key}` : node.name;
+}
+
+/** {@link nodeName} with the pool where the model has more than one process. */
+export function nodeTitle(node: NetworkNode, shared: ReadonlySet<string>): string {
+  const pool = node.poolName && node.poolName !== node.name ? ` · Pool „${node.poolName}“` : '';
+  return nodeName(node, shared) + pool;
 }
 
 const byName = (a: NetworkNode, b: NetworkNode) =>
   compareNames(a.name, b.name) || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
 
-/** Nodes in German name order ({@link compareNames}), ties by ref. */
-export function sortNodes(nodes: readonly NetworkNode[]): NetworkNode[] {
-  return [...nodes].sort(byName);
+/**
+ * How a process's own name fits a search: 0 it is the name, 1 the name starts with it, 2 every
+ * word occurs in the name, 3 only something else of the process matches. Folded as `matchesName`.
+ */
+function nameRank(name: string, query: string): number {
+  const [own, asked] = [name, query].map((text) => nameWords(text).join(' ')) as [string, string];
+  return own === asked ? 0 : own.startsWith(asked) ? 1 : matchesName(name, query) ? 2 : 3;
+}
+
+/**
+ * Nodes in German name order ({@link compareNames}), ties by ref; with a `query` those first
+ * whose own name fits it best ({@link nameRank}), so a process's full name finds that process.
+ */
+export function sortNodes(nodes: readonly NetworkNode[], query = ''): NetworkNode[] {
+  return nodes
+    .map((node) => ({ node, rank: nameRank(node.name, query) }))
+    .sort((a, b) => a.rank - b.rank || byName(a.node, b.node))
+    .map(({ node }) => node);
 }
 
 export interface SearchHits {
-  /** The processes found, in German name order: Enter selects the first. */
+  /** The processes found, the best fit first ({@link sortNodes}): Enter selects the first. */
   processes: NetworkNode[];
   refs: ReadonlySet<string>;
   /** Edges whose message or signal names match: their ends count as hits too. */
   edges: ReadonlySet<string>;
+  /** By ref, what matched where it is not the process's own name: „Nachricht „Order placed““. */
+  reasons: ReadonlyMap<string, string>;
 }
 
 /**
  * „Prozess suchen …“ (§4.5): every word of `query` occurs in the process name, the pool name,
  * the model name or the „Kurzname“ (the model key), umlauts and case folded (`matchesName`); a
- * message or signal name of an edge (its keys) finds the edge and both its processes.
+ * message or signal name of an edge (its keys) finds the edge and both its processes. The own
+ * names' matches come first; every other hit says what matched.
  */
 export function searchNetwork(
   nodes: readonly NetworkNode[],
   edges: readonly NetworkEdge[],
   query: string,
 ): SearchHits {
-  if (nameWords(query).length === 0) return { processes: [], refs: new Set(), edges: new Set() };
-  const matches = (text: string) => matchesName(text, query);
+  const words = nameWords(query);
   const refs = new Set<string>();
-  for (const n of nodes) {
-    if (matches([n.name, n.poolName ?? '', n.model.name ?? '', n.model.key].join(' '))) {
-      refs.add(n.ref);
-    }
-  }
   const edgeHits = new Set<string>();
+  const reasons = new Map<string, string>();
+  if (words.length === 0) return { processes: [], refs, edges: edgeHits, reasons };
+  for (const n of nodes) {
+    // what the own name lacks: found in the pool, the model's name or its key
+    const rest = words.filter((w) => !matchesName(n.name, w));
+    const others = [
+      ['Pool', n.poolName],
+      ['Modell', n.model.name],
+      ['Kurzname', n.model.key],
+    ] as const;
+    if (!matchesName(others.map(([, text]) => text ?? '').join(' '), rest.join(' '))) continue;
+    refs.add(n.ref);
+    if (rest[0] === undefined) continue;
+    const holding = (asked: string) => others.find(([, text]) => matchesName(text ?? '', asked));
+    const [label, text] = holding(rest.join(' ')) ?? holding(rest[0])!;
+    reasons.set(n.ref, `${label} „${text}“`);
+  }
   for (const e of edges) {
     if (e.type === 'call' || e.type === 'manual') continue;
-    if (e.keys.some((k) => matches(k))) {
-      edgeHits.add(e.key);
-      refs.add(e.from);
-      refs.add(e.to);
+    const name = e.keys.find((k) => matchesName(k, query));
+    if (name === undefined) continue;
+    edgeHits.add(e.key);
+    for (const ref of [e.from, e.to]) {
+      if (!refs.has(ref)) reasons.set(ref, `${edgeTypeLabel(e.type)} „${name}“`);
+      refs.add(ref);
     }
   }
   const known = nodes.filter((n) => refs.has(n.ref));
-  return { processes: sortNodes(known), refs: new Set(known.map((n) => n.ref)), edges: edgeHits };
+  return {
+    processes: sortNodes(known, query),
+    refs: new Set(known.map((n) => n.ref)),
+    edges: edgeHits,
+    reasons,
+  };
 }
 
-/** „Am stärksten verbunden“ (§4.3): the top `n` by degree (in plus out), ties by name. */
-export function mostConnected(nodes: readonly NetworkNode[], n = 5): NetworkNode[] {
-  return [...nodes]
-    .filter((node) => node.degree.in + node.degree.out > 0)
-    .sort((a, b) => b.degree.in + b.degree.out - (a.degree.in + a.degree.out) || byName(a, b))
+/**
+ * What the panel's overview counts (§4.3): the connections the filters show of all there are in
+ * the view (Abgelehnt only in „Liste“ and where it is chosen), and each process's relations on
+ * them, `degree` without a filter. Past an overview bound no edge is known: the answer's totals.
+ */
+export function shownNetwork(net: ProcessNetwork, filters: NetworkFilters, list: boolean) {
+  const degrees = new Map<string, number>();
+  if (net.tooLarge) {
+    for (const n of net.nodes) degrees.set(n.ref, n.degree.in + n.degree.out);
+    return { shown: net.size.edges, total: net.size.edges, degrees };
+  }
+  let shown = 0;
+  for (const e of net.edges) {
+    const n = shownCount(e, filters, list);
+    if (n > 0) shown++;
+    for (const ref of [e.from, e.to]) degrees.set(ref, (degrees.get(ref) ?? 0) + n);
+  }
+  const rejected = list && filters.statuses.has('rejected');
+  return { shown, total: net.edges.filter((e) => e.live || rejected).length, degrees };
+}
+export type ShownNetwork = ReturnType<typeof shownNetwork>;
+
+/** „32 Prozesse, 56 Verbindungen“, with a filter „32 Prozesse, 11 von 56 Verbindungen“ (§4.3). */
+export function networkCounts(processes: number, { shown, total }: ShownNetwork): string {
+  const of = shown < total ? `${formatCount(shown)} von ` : '';
+  return `${formatCount(processes)} ${processes === 1 ? 'Prozess' : 'Prozesse'}, ${of}${formatCount(total)} ${total === 1 ? 'Verbindung' : 'Verbindungen'}`;
+}
+
+/** „Am stärksten verbunden“ (§4.3): the top `n` by their relations shown, ties by name. */
+export function mostConnected(
+  nodes: readonly NetworkNode[],
+  { degrees }: Pick<ShownNetwork, 'degrees'>,
+  n = 5,
+): NetworkNode[] {
+  const degree = (node: NetworkNode) => degrees.get(node.ref) ?? 0;
+  return nodes
+    .filter((node) => degree(node) > 0)
+    .sort((a, b) => degree(b) - degree(a) || byName(a, b))
     .slice(0, n);
 }
 
@@ -402,11 +483,16 @@ export function edgeTotal(edge: NetworkEdge): number {
   return edge.type === 'flow' ? c.modelled : c.accepted + c.proposed + c.held + c.rejected;
 }
 
-/** „2 Nachrichten von „Parcel shipping“ an „Rechnungsstellung““ (§4.3). */
-export function edgeSummary(edge: NetworkEdge, nameOf: (ref: string) => string): string {
+/** „2 Nachrichten“: what an edge carries. */
+export function edgeNoun(edge: NetworkEdge): string {
   const n = edgeTotal(edge);
   const [one, many] = TYPE_NOUNS[edge.type];
-  return `${n} ${n === 1 ? one : many} von „${nameOf(edge.from)}“ an „${nameOf(edge.to)}“`;
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** „2 Nachrichten von „Parcel shipping“ an „Rechnungsstellung““ (§4.3). */
+export function edgeSummary(edge: NetworkEdge, nameOf: (ref: string) => string): string {
+  return `${edgeNoun(edge)} von „${nameOf(edge.from)}“ an „${nameOf(edge.to)}“`;
 }
 
 /**

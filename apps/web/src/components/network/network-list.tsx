@@ -53,6 +53,7 @@ export function NetworkList({
   selectedKey,
   onSelectEdge,
   unconnected,
+  shared,
   onSelectProcess,
   notice,
   empty,
@@ -71,6 +72,8 @@ export function NetworkList({
   onSelectEdge: (key: string) => void;
   /** „Prozesse ohne Verbindung“, in German name order. */
   unconnected: readonly NetworkNode[];
+  /** The names several processes carry (`nodeTitle`). */
+  shared: ReadonlySet<string>;
   onSelectProcess: (ref: string) => void;
   /** Above the table: the layout failure, or a state of the page. */
   notice?: ReactNode;
@@ -135,10 +138,10 @@ export function NetworkList({
                     data-selected={selected ? 'true' : undefined}
                   >
                     <TableRow className="border-0">
-                      <TableCell className="max-w-56 align-top whitespace-normal">
+                      <TableCell className="max-w-56 align-top wrap-anywhere whitespace-normal">
                         <button
                           type="button"
-                          className="text-left font-medium break-words text-link hover:underline"
+                          className="text-left font-medium text-link hover:underline"
                           aria-label={`${nameOf(e.from)} – ${edgeTypeLabel(e.type)} – ${nameOf(e.to)}`}
                           aria-pressed={selected}
                           onClick={() => onSelectEdge(e.key)}
@@ -152,7 +155,7 @@ export function NetworkList({
                           {edgeTypeLabel(e.type)}
                         </span>
                       </TableCell>
-                      <TableCell className="max-w-56 align-top break-words whitespace-normal">
+                      <TableCell className="max-w-56 align-top wrap-anywhere whitespace-normal">
                         {nameOf(e.to)}
                       </TableCell>
                       <TableCell className="align-top whitespace-normal">
@@ -166,7 +169,7 @@ export function NetworkList({
                       <TableRow>
                         <TableCell
                           colSpan={5}
-                          className="pt-0 text-xs break-words whitespace-normal text-muted-foreground"
+                          className="pt-0 text-xs wrap-anywhere whitespace-normal text-muted-foreground"
                         >
                           {preview}
                           {generic ? (
@@ -196,7 +199,12 @@ export function NetworkList({
         ) : null}
       </section>
       {unconnected.length > 0 ? (
-        <Unconnected project={project} nodes={unconnected} onSelect={onSelectProcess} />
+        <Unconnected
+          project={project}
+          nodes={unconnected}
+          shared={shared}
+          onSelect={onSelectProcess}
+        />
       ) : null}
     </div>
   );
@@ -222,13 +230,13 @@ function StackedRow({
   const count = shownCount(edge, filters, true);
   return (
     <li
-      className={cn('flex flex-col gap-1 p-3 text-sm', selected && 'bg-accent')}
+      className={cn('flex flex-col gap-1 p-3 text-sm wrap-anywhere', selected && 'bg-accent')}
       data-testid="network-row"
       data-selected={selected ? 'true' : undefined}
     >
       <button
         type="button"
-        className="text-left font-medium break-words text-link hover:underline"
+        className="text-left font-medium text-link hover:underline"
         aria-label={`${nameOf(edge.from)} – ${edgeTypeLabel(edge.type)} – ${nameOf(edge.to)}`}
         aria-pressed={selected}
         onClick={() => onSelect(edge.key)}
@@ -240,7 +248,7 @@ function StackedRow({
         {`${edgeTypeLabel(edge.type)} · ${edgeStatusText(edge, { filters, list: true })} · ${formatCount(count)}×`}
       </p>
       {preview || generic ? (
-        <p className="text-xs break-words text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {preview}
           {generic ? (
             <span className="ml-1.5 font-medium text-foreground">{GENERIC_FLAG}</span>
@@ -259,10 +267,12 @@ function StackedRow({
 function Unconnected({
   project,
   nodes,
+  shared,
   onSelect,
 }: {
   project: string;
   nodes: readonly NetworkNode[];
+  shared: ReadonlySet<string>;
   onSelect: (ref: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -292,10 +302,10 @@ function Unconnected({
                 <li key={n.ref}>
                   <button
                     type="button"
-                    className="text-left break-words text-link hover:underline"
+                    className="text-left wrap-anywhere text-link hover:underline"
                     onClick={() => onSelect(n.ref)}
                   >
-                    {nodeTitle(n)}
+                    {nodeTitle(n, shared)}
                   </button>
                 </li>
               ))
