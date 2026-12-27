@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 on its branch (decision 45 (2)); Q7, Q8 and Q9 are asked at S5, S6 and S4 (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); S5 built on its branch `dominikhorn93/m5-s5-impact`, stacked on S4 (decision 49 (1), §9 "S5 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 next, on a branch stacked on S5 (decision 50 (1)); Q10 is asked with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -246,14 +246,15 @@ The route reads no BPMN (decision 34's parse bounds do not apply) and waits for 
 Every order uses `compareStrings`, UTF-16 code units (`packages/relations/src/order.ts`, decision
 38), never the database's collation.
 
-Bounds (proposed; S3 measures them):
+Bounds (proposed; S3 measured them and lowered `MAX_NETWORK_EDGES`, §9 "S3 as delivered" D1
+and D16; Q10 asks about them):
 
 | Constant | Value | Past it |
 |---|---|---|
 | `MAX_NETWORK_MODELS` | 5,000 | `tooLarge` on every route of §3.5, nothing projected |
 | `MAX_NETWORK_RELATIONS` | 50,000 | `tooLarge` on every route of §3.5, nothing projected |
 | `MAX_NETWORK_PROCESSES` | 2,000 | `tooLarge` in the overview |
-| `MAX_NETWORK_EDGES` | 5,000 | `tooLarge` in the overview |
+| `MAX_NETWORK_EDGES` | 1,000 (proposed 5,000) | `tooLarge` in the overview |
 | `MAX_NETWORK_MEMBERS` | 2,000 | the edge's counts only (§2.2) |
 | `MAX_EDGE_RELATIONS` | 20 | `relationCount` |
 | `MAX_EDGE_KEYS` | 5 | `keyCount` |
@@ -362,7 +363,7 @@ An impact edge u ⇒ v means „a change in u can affect v“:
 | Nachricht | sender ⇒ receiver | no |
 | Signal | thrower ⇒ every catcher | no |
 | Auslöser (end → start) | ending process ⇒ started process | no |
-| Manuell | along the arrow the human drew; reason „über manuelle Relation“ | no |
+| Manuell | along the arrow the human drew; reason „über eine manuelle Relation“ (decision 50 (3)) | no |
 | Im Modell | as a message | no |
 
 `dependents` walks ⇒ breadth-first; `dependencies` walks it reversed. Calls need no extra rule: a
@@ -406,8 +407,9 @@ onboarding“ was reported two steps after „Order handling“ only because bot
     flow).
 
   S1 records the full numbers. If a pin fails, this document says why before the rule changes.
-- What the rule cannot know: a one-way message into a shared service (a request whose reply is
-  not modelled, or a genuine input) is followed. Q7 asks whether the rule ships as the default.
+- What the rule cannot know: a one-way message into a shared service (a request whose reply is not
+  modelled, or a genuine input) is followed. Q7 asked whether the rule ships as the default; the
+  owner decided it does („Je Art, mit Antwortregel“, decision 49 (2)).
 
 **Certainty.** Two walks:
 
@@ -486,7 +488,8 @@ word `RELATION_STATUSES.accepted.hint` already uses („Die Relation gilt.“,
 drops what does not validate, and filter changes navigate with `replace: true`, as „Übersicht“
 does in `apps/web/src/routes/project-models.tsx`): `?view=list`, `?process=`, `?edge=`, `?q=`,
 `?types=`, `?status=`, `?unconnected=1`, `?focus=1`, `?impact=dependents|dependencies`, `?depth=`,
-`?to=`, `?step=`, `?shown=`, `?from=`.
+`?to=`, `?maxHops=`, `?include=accepted`, `?step=`, `?shown=`, `?from=` (S5 added `?maxHops=` and
+`?include=`, §9 "S5 as delivered" D1).
 
 - „Mehr › Link kopieren“ with the toast „Link kopiert“.
 - It works for every role and in the demo, writes nothing and moves no `seq`.
@@ -581,7 +584,10 @@ exists.
 - The canvas module loads through `React.lazy`. It is the only module that imports diagram-js,
   `@analyzr/contracts/network-layout`, elk-api and the map's CSS, and it talks to the page through
   a types-only contract of props and an imperative handle, as
-  `apps/web/src/components/value-chain/chain-canvas-types.ts` does for the chain.
+  `apps/web/src/components/value-chain/chain-canvas-types.ts` does for the chain. What the page
+  and the canvas both need of the free canvas (`CANVAS_CHROME`, `freeViewport`, `fitArea`) lives
+  outside it, in `components/network/free-canvas.ts`; ESLint (`NETWORK_CANVAS_MESSAGE`) refuses
+  a static import from `components/network/canvas/` anywhere else in `src`, types aside.
 - The map's chunks import no zod. If one ever does, `zod-csp` must stay the first import of the
   app (`apps/web/src/main.tsx`).
 
@@ -662,18 +668,55 @@ selection.
 
 - Nodes are 220 × 52 px. The name wraps to at most two lines, with an ellipsis only after the
   second; the panel shows the full name. No fixed cut after 26 characters, unlike the prototype.
-- Below zoom 0.45 only search hits, the selection and its neighbours keep their labels, at no
-  less than 11 px.
+- Names by zoom (decisions 47 and 48, §13 Q11 and Q14): from 0.85 the two lines above, their
+  13 px of the drawing at least 11.05 px on screen. From 0.3 up to 0.85 every box shows its name
+  on one line of 11 px on screen, cut with „…“ by graphemes to the room its box leaves on screen,
+  which grows with the zoom (about a dozen characters at 0.394, 18 at 0.6, 27 at 0.849), so the
+  overview of event 253 opens with names at 1440 × 900 (fit 0.394) and 1280 × 800 (0.323), and
+  no name gets smaller on screen when the zoom grows. Below 0.3 only search hits, the selection
+  and its neighbours keep a label, of 11 px. The texts change when the zoom crosses 0.3 or 0.85
+  and, between them, when it changes; a pan changes nothing. No name or overlay on the canvas is
+  below 11 px on screen, nor a text row but where it cannot follow (below). Hits, the selection,
+  its neighbours and dimming work at every zoom; the panel shows the full name, and no tooltip
+  says more than the drawing (the canvas has none).
+- Open ends by zoom (decision 48, §13 Q13 „Zahl im Kasten“): from 0.3 to 0.85 a box with open
+  ends shows their number as a tag inside the box at its right end, and its name is cut that much
+  earlier (about two characters at 0.394). The tag takes the badge's font (600, 11 px), border,
+  radius and colours, 13 px tall and at least as wide (19.8 px for „12“), 3 px inside the box's
+  right border and centred on its middle; the name's room ends 4 px before it (the final check
+  measured 3.6 px at the least, at the floor fit 0.3004), and a screen reader reads „n offen“.
+  From 0.85 „n offen“ stands above the box's right end, on its top border (§9 D29). Below 0.3,
+  where no box shows a name, none shows its open ends either: „n offen“ fully above a box covered
+  the box above it there (§9 D45); the panel and „Liste“ keep them. No overlay, the tag included,
+  shows on a dimmed box. The legend names both, „2 offen“ and the number at the right end of the
+  box.
+- The text rows (a focus group's header, „und n weitere“, the strip's header) follow the names,
+  11 px on screen (12 px of the drawing from about 0.917), where their letters fit their 24 ×
+  220 px row at that size: Geist's ink of 0.9 em fits the row's height from 0.414 and the text
+  its width from about 0.26 („Eingehend“) to 0.36 („und 12 weitere“), so a focus view's rows show
+  at 11 px from 0.414; the strip's header (136.4 px at 11 px) fits only from 0.627 and shows at
+  12 px of the drawing from 0.45 up to there, as every row did before decision 48. A row that
+  cannot follow hides below 0.45, as before, and every row below 0.3. Their letters stay inside
+  their row, so on no box and no line (§9 D44).
+- From 0.3 to 0.85 „2×“ stands beside the names, never over one: at the middle of its edge's
+  longest segment or 2 px on screen beside it, at the first of a few such places clear of every
+  box across that range, chosen once; so it stays on its line or 2 px beside it at every zoom,
+  and nothing moves while the zoom changes (§9 D34, D40, D43); from 0.85 at its edge's middle. A
+  fit of the whole overview never goes below 0.3: one that would need less, with the strip „Ohne
+  Verbindung im Netz“, keeps its top in view and the strip runs on below (§9 D36).
 - The line end tells the type: Aufruf a filled arrow; Nachricht an open arrow from a small circle;
   Signal a hollow arrow; Auslöser a dot; Manuell a bar; Im Modell a thin open arrow.
 - The line tells the status: Angenommen solid, Vorgeschlagen dashed, Vorgemerkt dotted.
 - Text overlays (`textContent` only, as `apps/web/src/components/value-chain/canvas/overlays.ts`
-  does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0), the distances of an impact.
-- Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`.
-  Never colour alone. `success` and `warning` are never text colours (`apps/web/test/theme.test.ts`,
-  which §6.4 extends to the map's stylesheet and canvas sources; HANDOFF §9 "Colour rule"). Types
-  differ by line end and label, as `TYPE_ICONS` does in lists
-  (`apps/web/src/components/badges.tsx`).
+  does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0; from 0.3 to 0.85 the count tag
+  above), an impact's distances and „Ziel“ on a path's target (§9 "S5 as delivered" D3). Clicks and
+  hovers go through them, and through diagram-js' box around each, to the drawing below (§9 D42).
+- Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`,
+  told apart where they meet by the border's width on screen, the hit's ring outside the box and
+  the tint, and an analysis's lines in schwarz (§9 "S5 as delivered" D2). Never colour alone.
+  `success` and `warning` are never text colours (`apps/web/test/theme.test.ts`, which §6.4
+  extends to the map's stylesheet and canvas sources; HANDOFF §9 "Colour rule"). Types differ by
+  line end and label, as `TYPE_ICONS` does in lists (`apps/web/src/components/badges.tsx`).
 - Selecting dims everything but the neighbours. „Auswahl einpassen“ fixes the prototype's cut-off
   after `centerOn`.
 - Controls: „+“, „−“, „Einpassen“, „Auswahl einpassen“.
@@ -743,8 +786,9 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
 
 ### 4.8 Impact and paths on the map (S5)
 
-- Reached nodes get their distance as text and an outline: solid for „gilt“, dashed for „nur über
-  offene Relationen“.
+- Reached nodes get their distance as a tag and a look: a solid outline for „gilt“, a tint for
+  „nur über offene Relationen“ instead of a dashed outline, which a search hit's ring already
+  has; a path's target gets „Ziel“ (§9 "S5 as delivered" D2, D3).
 - The panel: „Ändert sich „Kreditprüfung“, betrifft das:“, grouped „Direkt“, „Abstand 2“, …, and
   „und 37 weitere“ when capped. („Schritt“ names a value chain step everywhere in the UI, e.g.
   „Ohne Schritt“, so the map does not use it for distances.)
@@ -822,8 +866,8 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
     (§11 "Pitfall").
 - **The bundle guard** (`apps/web/test/bundle.test.ts`), measured at `bd0347d`:
   - The entry chunk with its static imports is 234.5 KB gzip of the 240 KB ceiling (decision 21);
-    each slice may add at most 3 KB (UX-SIMPLIFICATION.md §3.13 item 8). The guard's comment still
-    says 228.1 KB; S4 corrects it.
+    each slice may add at most 3 KB (UX-SIMPLIFICATION.md §3.13 item 8). The guard's comment
+    said 228.1 KB (done in S4: 233.1 KB on S3's head, 235.0 KB after S4).
   - No network module, no elk-api and no `network-layout` in the entry's static closure.
   - Map-only code: a budget `NETWORK_BUDGET` of its own, 30 KB gzip (Q3, decision 42 (3)),
     counted from the page's and the canvas' dynamic imports. diagram-js stays in the shared
@@ -876,8 +920,8 @@ S2; a new root script `eval:network` (`pnpm --filter @analyzr/eval-tools network
   prototype's 15,603 px of edge length.
 - Synthetic large landscapes, to set the overview cap and pin the layout time. The cap bounds
   processes and edges, and S2 derives it from G1 and G5; on §11 "Scaling" G5 fails near 100
-  processes, so it lands well below that: 48 processes and 56 edges (below). Above it, the focus
-  view and the list need no ELK.
+  processes, so it lands well below that: 48 processes and 60 edges since decision 46 (2) (S2 set
+  56; below). Above it, the focus view and the list need no ELK.
 
 No layout by value chain step is tried: the map has no groups and no order by step (Q5, decision
 42 (5)), so eval:network reads no placements.
@@ -912,7 +956,7 @@ landscapes before the first holdout run (§11 "Node placement" and "Overview cap
 
 | What | Value |
 |---|---|
-| Overview cap (`NETWORK_OVERVIEW_CAP`) | 48 processes and 56 edges, counted on the overview's ELK input: the processes with a live edge and the live edges. Above either bound no overview is drawn; G1 to G5 hold and the layout does not run. The event-253 fixture sits exactly at the edge bound (32 processes, 56 edges); Q9 asks about the headroom |
+| Overview cap (`NETWORK_OVERVIEW_CAP`) | 48 processes and 60 edges, counted on the overview's ELK input: the processes with a live edge and the live edges. Above either bound no overview is drawn; G1 to G5 hold and the layout does not run. S2 set 56 edges, where the event-253 fixture sat exactly (32 processes, 56 edges); the owner raised it to 60 (Q9, decision 46 (2)), and within the cap the map draws an overview only where it fits at 0.3 (`overviewFits`, §4.9) |
 | G1's idle time | 70 ms: the event-253 fixture (32 processes, 56 edges, the largest gated landscape below the cap), the fastest of three tries after a warm-up (107, 76 and 70 ms) on an idle 12-core VM; the fastest of ten is 48 ms |
 | G1's budget | 1,000 ms of CPU time, about 14 times the idle time; a gated layout past 60 s of wall time fails G1 (its thread is terminated) |
 | G5's and G6's canvases (`NETWORK_VIEWPORTS`) | 1018 × 668 (G6's above: the prototype's canvas at 1440 × 900 beside its 360 px panel; the product's 440 px panel leaves 1000 px, where every fit measured here is about 2 % lower and no gate's outcome changes) and 390 × 700, less 16 px on each side as the prototype's fit |
@@ -920,7 +964,7 @@ landscapes before the first holdout run (§11 "Node placement" and "Overview cap
 | §4.9's layout budget (`NETWORK_LAYOUT_BUDGET_MS`) | 10 s of wall time in the browser; the spike measured at most 0.14 s warm and 0.22 s with a fresh worker at the cap |
 | Node placement (`NETWORK_NODE_PLACEMENT`) | `BRANDES_KOEPF` |
 | The stress variant's time limit | 20 s of wall time, past it `too large` |
-| Synthetic landscapes, gated | §11's generator, seeds 1 to 8 at 24, 36 and 48 processes with 56 edges each (the cap's edge bound; the seeds lay out 23 to 24, 33 to 36 and 43 to 47 processes, since the generator leaves some without an edge): G1 to G4, G6 and determinism on every seed, G5 on the median fit |
+| Synthetic landscapes, gated | §11's generator, seeds 1 to 16 at 24, 36 and 48 processes with 60 edges each (the cap's edge bound; the seeds lay out 23 to 24, 31 to 36 and 42 to 47 processes, since the generator leaves some without an edge): G1 to G4, G6 and determinism on every seed, G5 on the median fit. S2 gated seeds 1 to 8 at 56 edges; S4 took the grid's 16 seeds with the cap of 60 (§9 "S4 as delivered" D1), as the owner decided („Seeds 1 bis 16“, decision 47 (2), §13 Q12) |
 
 Reported per landscape, the holdout through its view:
 
@@ -1046,7 +1090,14 @@ free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md
   - the links to the model view and the review screen, and back;
   - impact and paths (S5);
   - no `securitypolicyviolation` (the worker included), as `value-chain.spec.ts` collects them;
-  - `probeBpmnColours` after a visit to the map.
+  - `probeBpmnColours` after a visit to the map;
+  - the names by zoom (decisions 47 and 48) at event 253's fits at 1440 × 900 and 1280 × 800
+    and after each „Vergrößern“ below 0.85: one line each, every box with open ends its count
+    tag inside its own box, no text below 11 px on screen, no tag, „2 offen“ or „2×“ over a
+    name, each „2×“ on its line or at most 2.5 px from it; below 0.3 no open ends; the focus
+    views' mode at their fit and, zoomed out to below 0.3 (both sizes), their text rows' letters
+    inside their rows and on no box or line; no overlay's box catching a pointer, and a click
+    beside a count tag selecting the line leaving the box there.
 - `e2e/ui-load.spec.ts`: the new screen at 1440 × 900 and 390 × 844, with a full page of the
   list, a control budget of its own and no ids.
 - `e2e/demo.spec.ts`: visits the map on `nordwind-handel` only, never the holdout's project, and
@@ -1381,7 +1432,7 @@ in, and D16 to D19 record their choices.
       16, 27 and 84 ms;
     - the overview of 400 models is 941,280 characters;
     - with its default bounds the overview answers `tooLarge` past `MAX_NETWORK_EDGES` from 1,600
-      models on, so the pin lifts them;
+      models on (228 since S3 D1 lowered the bound to 1,000), so the pin lifts them;
     - `expectLinearTime` (`growth: 16`, 250 against 4,000 models) holds at a ratio of about 20 to
       24 of the 64 allowed. Each end looked up among the nodes (O(relations × processes)) gave 10
       and 1,015 to 1,285 ms, a ratio of about 97 to 107, and failed it each time. 18 copies at
@@ -1683,6 +1734,1107 @@ rules) followed; their fixes are in, none moved a threshold, and D14 to D17 reco
   diff), `pnpm notices` (no diff) and the integrate plugin's validation are run before the push;
   HANDOFF records the result when the owner merges.
 
+**S3 as delivered** (2026-12-21, branch `dominikhorn93/m5-s3-routes`, decision 45 (2); with the
+fixes of four reviews and the check after them, D10 to D18). The three network routes over S1's
+core, with `headTopology`, the use cases, `NetworkMemo` and the ETag. No migration, dependency,
+MCP tool, prompt or web change; `FindingKind` and the landscape are unchanged. No pull request
+yet: S3 to S5 go into one (decision 42 (4)) once 0.1.13 is on `main`, so the plugin version here
+is provisional (below).
+
+- **Code:**
+  - `packages/contracts/src/api/network.ts`: `ProcessNetwork`, `NetworkImpact`, `NetworkPaths`
+    and `NetworkReadTooLarge` as S1's core answers them plus `projectId`, `seq` and `graphKey`
+    (S1 D5), and the queries `NetworkQuery`, `NetworkImpactQuery` (`depth` 1 to 10, default 3)
+    and `NetworkPathsQuery` (`maxHops` 1 to 10, default 6). Every array and string is bounded;
+    the wire bounds are defined here once and the core reads them (D15). Three routes in
+    `routes.ts` (tag `network`, `If-None-Match`, a 304, `READ_PROBLEMS`, the ETag and
+    `Cache-Control` headers): 80 operation ids become 83, the client is regenerated.
+  - `packages/relations`: `networkOverview(input, bounds)`, the overview and the graph from one
+    resolution (D11); `projectNetwork` and `networkGraph` answer as before.
+  - `FactRepo.headTopology(projectId, ends)` in `apps/server/src/db/store.ts`, inside the read's
+    snapshot. First the live heads' `message_flows`. Then one query for the facts at the
+    relations' ends, the flows' ends and the findings' refs, with `isStart` from `elementType`,
+    `scope` and `event_def` and the key computed in SQL. Then one for the pools, and §2.3's
+    fourth step for flow ends without a fact of their own (D5, D13). Each model and fact lookup
+    is fenced (D6), and PostgreSQL's JIT is off for these reads (D18). Beside it
+    `ModelRepo.count` and `RelationRepo.countLive` for the totals past a read bound.
+  - `apps/server/src/domain/use-cases/network.ts`: the use cases with `policy.require` (read);
+    `readSnapshot` (the models and the non-obsolete relations one row past their read bounds,
+    past either only the totals; `visibleFindings` without `claim-bound`; `headTopology`);
+    `projectSnapshot`, the CPU work after the snapshot (`networkOverview`, `graphKey` as the
+    SHA-256 of `networkLayoutInput`, the entry's bytes); `NetworkMemo`; one cold read in flight
+    per project and `seq` (D10); `NETWORK_VERSION` 1. Nothing waits for a candidate pass.
+  - `apps/server/src/http/routes/network.ts`: the three routes, wired like the value-chain
+    routes; the ETag `"s<seq>-n<NETWORK_VERSION>"`, `Cache-Control: no-cache`, and a 304 after
+    `getProject` (the policy check and the project row) only, for `If-None-Match: *` after the
+    answer (D14).
+  - `MAX_NETWORK_EDGES` 1,000 (D1).
+  - The integrate plugin: `analyzr.mjs` regenerated, `plugin.json` at the PROVISIONAL 0.1.14 with
+    its `RELEASES` row (D9).
+- **Tests:** 31 in `apps/server`, 3 in `packages/contracts` and 1 in `packages/relations`.
+  - `test/integration/network.test.ts` (14, Testcontainers) on the event-253 fixture
+    (`nordwind-handel`'s corpus models plus the fixture's relations and findings):
+    - `headTopology` equals S1's `networkTopology` on the extracted facts and the fixture's
+      topology;
+    - the overview equals `projectNetwork` (32 nodes, 54 relation and 2 flow edges); every
+      focus, both directions and includes of every impact, and the paths of every ordered pair
+      equal the pure functions;
+    - 304 after the same queries as `GET /projects/{p}` (2, none on model, relation, fact or
+      finding), counted with a logging Drizzle over the same pool; a stale tag 200;
+      `If-None-Match: *` a 304 for an answer and a 404 without an ETag for an unknown focus,
+      impact process or paths end (D14);
+    - an entry kept without its snapshot answers every route twice: the overview, impact and
+      paths from the memo, each focus with one snapshot read (D12; the overview answered 500
+      before);
+    - seven requests at once with no entry kept read one snapshot, and three that fail fail
+      together and leave nothing behind (D10);
+    - the memo: a hit reads what the project read reads; a token's event moves `seq` and the
+      next read misses (it reads facts); an `analysis.claimed` event moves `seq`, not
+      `graphKey`, and only the claimed models' stage changes;
+    - an agent token with `analyzr:read` reads what the owner reads; 404 for a foreign
+      project (also with `*`, the current tag and older tags, and for a project that does not
+      exist), an unknown process, a fact's ref and a deleted model's process; 422 for malformed
+      queries;
+    - §3.2's consistency pin: the callees come from the graph's accepted call edges, and an
+      accepted call into a deleted model is in `reachedByCall` and the network's open end;
+    - an answer within 1 s, with its ETag and `no-cache`, while the landscape's candidate pass
+      is held busy;
+    - §2.3's fourth step on a collaboration of two pools and a black-box pool: message flows
+      to an embedded subprocess with content, one in a lane, one reading a data store, one
+      with a boundary event, and a message start in an event subprocess; `headTopology` equals
+      `networkTopology`, the four subprocesses map to their process, and the flow edges and
+      every route equal the pure functions.
+  - `test/integration/network-bounds.test.ts` (7):
+    - S1's hub (300 relations in, 300 out, 601 models, 1,050 relations): the overview past the
+      edge bound with its 601 nodes and no edge, and the hub's focus (750 edges), 8 impacts at
+      depth 10 and 4 path searches equal the pure functions;
+    - §2.7's row pin: 50,000 more tasks in the hub's model, a lane listing them all, a flow to
+      a black-box pool, a flow from an embedded subprocess, and findings with 3,200 refs; the
+      rows stay within twice the relations and flows plus the findings' refs, and the flow
+      draws;
+    - a project at both read bounds (5,000 models, 50,000 relations) in a database whose
+      model table has no statistics: four overviews at once read one snapshot, every route
+      equals the pure functions (D6, D16);
+    - a model of 2,001 processes past the process bound;
+    - 50,001 relations and 5,001 models past the read bounds: every route answers only the
+      totals with the ETag, and no fact or finding is read.
+  - `test/unit/network.test.ts` (10):
+    - the wire bounds: the core's are the contracts', and the text bounds are bpmn-facts'
+      `MAX_LABEL_LENGTH` and `MAX_KEY_LENGTH`;
+    - the memo's bounds, its LRU, and an entry kept without its snapshot;
+    - the worst case at the caps, and the figures of D1;
+    - the projection's linear time (D7) and its CPU at the read bounds (D16);
+    - `NETWORK_VERSION` pinned to a SHA-256 of all the fixture's answers; a graph's bytes.
+  - `packages/contracts`: the routes, the queries, and every array and string of every
+    component the network contract names (21, one inlined) bounded. `packages/relations`:
+    `networkOverview` answers as `projectNetwork` and `networkGraph` under each bound.
+  - `policy.test.ts` has the routes' rows; `demo-mode.test.ts` walks every GET, the three new
+    ones with their queries, through the read-only role.
+- **Deviations and choices** (D1, …):
+  - D1. `MAX_NETWORK_EDGES` is 1,000, not 5,000, by §2.7's rule that a cap comes down when the
+    answer passes the memo's entry bound. At 5,000 the overview's worst case at the caps (2,000
+    processes, 2,000 members, 456-character refs, 200-character names, labels and keys) is
+    20,296,720 characters (19.36 MiB); at 1,000 it is 7,944,761 (7.58 MiB), pinned. This bounds
+    the answer, not the entry: with its graph the worst-case entry counts 13,816,345 bytes even
+    without its snapshot (39,724,664 with it), so the memo keeps none, and such a project is
+    projected per request (§2.8). With 1,000-character keys (bpmn-facts' `MAX_KEY_LENGTH`) the
+    overview is 11,944,761 characters (11.39 MiB), likewise per request. The map draws at most 60
+    edges (`NETWORK_OVERVIEW_CAP`, 56 until decision 46 (2)); past the bound `?focus=`, impact
+    and paths still walk every edge. The stress landscape's 896 edges are 90 % of it. Q10 asks
+    about the bounds.
+  - D2. An entry keeps the snapshot beside the answer and the graph. `?focus=` needs the
+    labels of its edges' members and its neighbours, which neither the overview (past its
+    member bound) nor the label-free graph holds. The snapshot counts towards the entry's
+    bytes; an entry that passes 8 MiB with it is kept without it (D12), and one that passes
+    without it is not kept. A request that read an older `seq` than the kept entry's keeps
+    nothing, since requests finish in any order.
+  - D3. The bytes are counted, not just serialized: the answer's and the snapshot's JSON
+    lengths plus `graphBytes`, the graph's parts at V8's sizes rounded up, with twelve
+    adjacencies (four orientations, three modes) at their `Int32Array` sizes (S1's hand-over).
+    Against the heap of 20 entries after a garbage collection: 161,490 bytes counted and 170,330
+    measured per entry of the fixture file, 2,520,908 and 2,384,130 per stress entry.
+  - D4. `NetworkReadTooLarge` carries `projectId` and `seq` beside S1's `tooLarge` (S1 D4), so
+    every 200 has the `seq` of its ETag. Each route's 200 is a union with it; it has no `nodes`,
+    `reached` or `paths`.
+  - D5. The fourth step skips a flow's end that names a pool (`modelKey#participantId`): ids are
+    unique in a file, and `networkTopology` maps a pool first. It reads only the head revisions
+    with such an end.
+  - D6. Each lookup in `headTopology` is fenced with `offset 0`: the model by its key, and the
+    fact by its key `(revision_id, kind, element_id)`. The planner estimates one row for the
+    wanted refs and, with no or stale statistics on `model` (a bulk import that autovacuum has
+    not analyzed yet, or a project that grew by less than a tenth of a shared table), one for
+    the project's models. Unfenced on the fact, it joined every head fact of the project against
+    the wanted refs: 1,060 ms on the stress landscape instead of 60 ms. Joined to the models, it
+    looped over the 100,000 wanted refs once per model: at the read bounds the read did not end
+    within 5 minutes; fenced, `headTopology` takes 2.4 s there. The at-bounds test runs on a
+    database of its own whose model table was never analyzed, and fails without the fence.
+  - D7. The cost pin compares 250 against 4,000 models with `growth: 16`, as S1's D19, not 100
+    against 400 with `growth: 4`: with five projections a run the linear ratio reached 8.3 of
+    the 8 allowed (the large run's garbage collection). The overview's bounds are lifted in the
+    pin, so both runs project every edge (500 and 8,000): 13 and 138 ms of CPU, a ratio of about
+    10 of the 64 allowed; the read bounds have their own pin (D16).
+  - D8. `NETWORK_VERSION` is pinned as `{version: hash}` over the fixture's overview, every
+    focus, impact and path answer: a change of the projection fails the pin until the version
+    moves and its hash is added.
+  - D9. The plugin version is the PROVISIONAL 0.1.14 with a `RELEASES` row that says so: 0.1.13
+    is reserved for the bundled dependency bumps (decision 42 (8), branch
+    `dominikhorn93/deps-bundled-0.1.13`), and S3 to S5 ship as one version after it (decision 42
+    (4)). The bumps change `analyzr.mjs` too, so the row's hash is regenerated when S3 to S5
+    rebase onto 0.1.13. The bundle's diff against `main` (+363, −23 lines): the network's
+    schemas, queries and three route configs with `IF_NONE_MATCH` and `NETWORK_ETAG`; zod's
+    `partialRecord` (`byKind`); `FindingKind` named once, since `NetworkOpenEndKind` derives
+    from it (its values unchanged); and rolldown's renumbered `count$n` helpers. No command,
+    skill, reference or other script changed. The fixes of D10 to D18 left it unchanged.
+  - D10. One cold read in flight per project and `seq`: a request that finds no entry it can
+    use waits for the read of the same `seq` already running and answers from its projection; a
+    failed read fails its waiters and is not kept. At the read bounds no entry fits the memo, so
+    a burst of requests would otherwise read and project once each.
+  - D11. `networkOverview` gives the overview and the graph from one resolution of the input;
+    the use case called `projectNetwork` and `networkGraph`, which resolved it twice: 618 against
+    334 ms of CPU at the read bounds.
+  - D12. An entry kept without its snapshot answers the overview, impact and paths from the memo
+    (the overview answered 500 on such a hit before). `?focus=` reads the snapshot again and
+    projects only the focus, without projecting the entry again or replacing it.
+  - D13. The fourth step expands only the facts whose `subprocessId`, `attachedTo`,
+    `flowNodeRefs`, `readBy` or `writtenBy` names a wanted end. A flow to a black-box pool is
+    such an end (the pool has no fact), so the scan still reads that model's facts: about 30 ms
+    with 50,000 tasks and a lane listing them all in the model (with JIT off, D18; 160 to 220 ms
+    before the filter), recorded, not pinned (a wall-clock bound on a shared database would be
+    flaky). Storing the black-box participants needs a migration: a known cost, for S8 or later.
+  - D14. `If-None-Match: *` matches only an answer (RFC 9110 §13.1.2): the route answers it
+    with a 304 after the use case, so an unknown process gets its 404. Exact tags still get
+    their 304 after `getProject` alone.
+  - D15. The 16 wire bounds are defined once, in `@analyzr/contracts`, and `@analyzr/relations`
+    re-exports them, as it reads other contracts already; the unit test pins the core's
+    `NETWORK_BOUNDS` and walk limits to them and the text bounds to bpmn-facts'.
+  - D16. The read bounds stay at 5,000 models and 50,000 relations, measured (below): no entry
+    there fits the memo, so every request reads the snapshot (about 3 s) and projects (about
+    0.5 s of CPU). The CPU is pinned within 5 s (decision 37), the REST answers by the at-bounds
+    test. Q10 asks whether the bounds stay.
+  - D17. The findings, the processes per model and the message flows have no row bound of their
+    own (§2.7 names the models and relations): they grow with the models' contents within the
+    parse limits (CONCEPT §3), and `headTopology`'s rows grow with the findings' refs (S1 D2),
+    as the row pin shows. Accepted as they are, not counted into `tooLarge`.
+  - D18. `headTopology` turns PostgreSQL's JIT off for its reads (`set_config('jit', 'off',
+    true)`) and sets the caller's value back after them. The check after the fixes found that
+    D6's fence made D13's filter slower under the default settings: driven by the wanted ends,
+    which the planner estimates at 100 rows, the fourth step's estimated cost rose from 238,000
+    to 5.9 million, past `jit_inline_above_cost` and `jit_optimize_above_cost`. LLVM then compiled
+    for about 0.3 s on every read that ran in about 20 ms. Measured on a database analyzed with
+    one model of 50,000 tasks, a lane listing them all and a flow to a black-box pool (medians
+    of 9, two runs): 315 to 319 ms before, 32 ms after. At the read bounds nothing changed
+    (`headTopology` 2.3 s either way, the routes within their earlier ranges, three runs each),
+    so D16's numbers stand. The at-bounds test pins the order: JIT off before the facts' query,
+    set back after it.
+- **Measured** (2026-12-21, dev VM, Testcontainers PostgreSQL 17.11; medians of 7 unless noted):
+  - The event-253 fixture (31 models, 57 relations): 32 nodes, 56 edges, an overview of 46,489
+    characters. The first read on a fresh server 21.7 ms, a memo hit 1.8 ms, the focus on
+    `vertrieb/order-handling` 9,351 characters in 2.0 ms, its impact at depth 10 2,723 in
+    1.5 ms, a path search 287 in 2.0 ms. The projection 1.1 ms of CPU, the entry 155,893 bytes
+    (snapshot 52,510, graph 56,894).
+  - The stress landscape (16 renamed copies of `nordwind-handel`, never the holdout): 496
+    models, 912 relations, 512 nodes, 896 edges, an overview of 757,137 characters. The first
+    read 124.7 ms (1,126 ms before D6), a memo hit 9.0 ms, the focus on
+    `c01/vertrieb/order-handling` 9,573 characters in 5.8 ms, its impact 2,804 in 1.8 ms, a path
+    search 296 in 2.3 ms. The snapshot's reads: `models.list` 25 to 27 ms, the relations 9 to
+    10 ms, the findings 2 ms, `headTopology` 58 to 64 ms. The projection 13 to 32 ms of CPU
+    (median of 9 alone: 17.4 ms), the entry 2,520,908 bytes (snapshot 860,199, graph 903,572),
+    so 64 MiB keep about 26 such projects. `GET …/landscape` takes 297 to 322 ms there, warm.
+  - At the read bounds (the at-bounds test's project: 5,000 models of two processes, 50,000
+    message relations on as many edges, three rounds): the overview 3.39 to 3.46 s, the focus
+    3.93 to 4.07 s, an impact 3.47 to 3.68 s, a path search 3.49 to 3.58 s, four overviews at
+    once 3.65 s with one read (D10). Of the snapshot, `headTopology` 2.37 to 2.42 s (100,000
+    wanted refs), `models.list` 240 to 256 ms, the relations 316 to 326 ms. The projection 479 ms
+    of CPU (best of 3), of it the resolution 334 ms (618 ms twice, D11) and the focus 289 ms;
+    the graph 39,988,304 bytes, the snapshot 28,414,423. In such synthetic landscapes (one edge
+    per relation) 1,000 models and 10,000 relations already pass 8 MiB without the snapshot
+    (graph 7,956,304 bytes), and the overview, impact and paths are read per request too. S3's
+    security review measured 3.75 to 4.58 s per request before D10 and D11.
+  - The worst case at the caps: 7,944,761 characters (D1).
+- **`oasdiff breaking`** 1.41.0 between `main`'s and the branch's `packages/client/openapi.json`:
+  „No breaking changes to report“. `oasdiff changelog`: 3 changes, all `endpoint-added`. Only
+  added: 80 → 83 operations, 338 → 358 component schemas, no path or schema changed.
+- **Handed on to S4 and S5:**
+  - The web tells `NetworkReadTooLarge` (no `nodes`) from `ProcessNetwork`, whose optional
+    `tooLarge` means an overview bound; it caches by the ETag and lays out again only when
+    `graphKey`, the elkjs version or `NETWORK_GEOMETRY_VERSION` moves (§2.8, S2 D15).
+  - Past the memo's entry bound `?focus=` reads the snapshot again on every request (D12), and
+    an entry past it even without the snapshot is not kept, so every route reads (D1, D16). A
+    request at the read bounds takes about 3.5 to 4 s, so S4's loading state (§4.9) starts with
+    the request.
+- **Gates:** §6.7's gates with `eval:network`, the client and plugin generators (no diff after
+  the commits) and `oasdiff` by hand are run before the push; HANDOFF records the result when
+  the owner merges.
+
+**S4 as delivered** (built, branch `dominikhorn93/m5-s4-map`, stacked on S3 at `c4f1c24`;
+decision 46: (1) „S4 auf Branch beginnen“, no pull request until S3 to S5 are done and 0.1.13 is
+on `main`; (2) Q9 „Kappe auf 60 Kanten, Lesbarkeit entscheidet“). Built in three stages: (1) Q9,
+the page with its data, panel, search, filters, list, states and entry points over a canvas
+contract and a placeholder canvas; (2) the diagram-js canvas with the ELK worker, the bundle
+guard and CSS; (3) Playwright and the gates.
+
+- **Q9** (decision 46 (2)): `NETWORK_OVERVIEW_CAP.edges` is 60 (`network-layout.ts`); every place
+  that named 56 as the cap says 60 (§6.1, §11, S3's D1, DEVELOPMENT.md, eval/README.md).
+  - The grid measured again (`node src/network.ts --grid nordwind-handel` in `eval/tools`, seeds
+    1 to 16): every median and seed count of §11's table came out identical, at 60 edges 0.353,
+    0.351, 0.302, 0.325, 0.307, 0.314, 0.363, 0.401 and 0.395 for 12 to 80 processes (lowest
+    seed 0.229 at 36 processes); each seed's fastest layout at most 90 ms of CPU at 60 edges,
+    317 ms at 100 / 175 (median fit 0.177).
+  - `eval:network` on `nordwind-handel` passes: the rule tier (29 of 32 processes, 44 edges) fit
+    0.443 desktop, 0.161 phone, G1 87 ms (tries 139 and 87 ms); the event-253 fixture (32, 56)
+    fit 0.436 and 0.158, 26,820 px of edges, G1 108 ms (108, 122); the stress variant `too
+    large` past 20 s; G2 to G4 with 0 overlaps, ends off their boxes or edges through a foreign
+    box, G6 32/32 on both canvases, determinism. The gated synthetic sizes at 60 edges (16 seeds,
+    D1): 24 / 60 median fit 0.302 (min 0.243; 8 of 16 seeds at 0.3 or more), slowest seed 191
+    ms; 36 / 60 0.307 (0.229; 11), 99 ms; 48 / 60 0.363 (0.280; 13), 77 ms.
+  - `pnpm --filter @analyzr/integrate generate` leaves `plugins/` as it is: the CLI does not
+    import `network-layout` (§8 item 2), so the provisional 0.1.14 row keeps its hash.
+- **Deviations and choices** (D1, …):
+  - D1. The gated synthetic sizes lay out seeds 1 to 16, the grid's, not 1 to 8. At the cap's 60
+    edges, seeds 1 to 8 of 24 / 60 have a median fit of 0.294 (2 of 8 at 0.3 or more), which
+    fails G5, while all 16 give 0.302, the figure Q9 put to the owner („every median fit of
+    §11's grid stays at 0.3 or more (lowest 0.302)“). The gate thus checks the statement the
+    owner decided on; G1 to G4, G6 and determinism hold on all 48 seeds, and the run takes about
+    10 s longer. It changes the gated row of §6.1, so it is the owner's to confirm (§13 Q12): at
+    24 / 60 the median passes by 0.002 and only 8 of the 16 seeds fit at 0.3 or more, so about
+    half of such landscapes open with the focus prompt. The change was verified on the synthetic
+    landscapes alone, before any run that included the holdout.
+- **Stage 1: the page over a placeholder canvas** (2026-12-22).
+  - Route and chunks (§4.1): `routes/network.tsx` holds only `validateSearch`
+    (`lib/network-search.ts`, entry-safe: `view`, `process`, `edge`, `q`, `types`, `status`,
+    `unconnected`, `focus`, `shown`); `routes/network-page.tsx` loads with
+    `lazyRouteComponent` and the canvas with `React.lazy`. The canvas contract is
+    `components/network/network-canvas-types.ts` (types only: view, filters, selection, hits,
+    `unconnected`, viewport, label; `onSelect`, `onLaidOut`, `onLayoutFailed`; the handle's
+    `fit`, `fitSelection`, `zoomIn`, `zoomOut`, `terminateWorker`).
+    `components/network/canvas/network-canvas.tsx` is a marked placeholder that keeps the
+    contract (nodes as buttons, every view laid out and fitting); stage 2 replaces it.
+  - Data (`lib/network.ts`): `getProcessNetwork` through the generated client, keyed by project
+    and focus, with `If-None-Match` from the cached answer and that answer kept on a 304; a
+    `NetworkReadTooLarge` answer is a state of its own (§4.9).
+  - Header, panel, search, filters and list (§4.3, §4.5, §4.6) in `components/network/`:
+    `network-header.tsx` („Status“, „Art“ with the present types only, „Netz | Liste“, „Mehr“
+    with „Link kopieren“ and „Prozesse ohne Verbindung zeigen“), `network-panel.tsx` (the
+    search, the overview, a process, an edge with the agent's question and „Allgemeiner Name“,
+    the legend), `network-list.tsx` (40 rows a page with `?shown=`, then „Prozesse ohne
+    Verbindung“).
+  - Every state of §4.9: loading, empty, above the cap, past `MAX_NETWORK_PROCESSES` (the focus
+    view after a search, „Die Suche sieht die ersten 2.000 Prozesse.“), past a read bound, an
+    overview that fits only below 0.3 („too wide“), a failed layout and the 10 s budget (danger
+    toast and „Liste“); `terminateWorker()` past the budget and on unmount, through the last
+    handle the canvas gave. A process or edge from the link that is gone is dropped with a note.
+  - Entry points (§4.2): „Modell oder Prozess suchen …“ with process hits and the button
+    „Prozessnetz“ on „Übersicht“; „Im Prozessnetz zeigen“ in the model view's „Mehr“ and on the
+    review screen; `from=network&process=<ref>` on every link out of the map, kept by the model
+    view and the review screen, whose crumb and way back then read „Prozessnetz“
+    (`CanvasArea` in `canvas-header.tsx`).
+  - Tests: `test/network-page.test.tsx` (27, the canvas mocked through
+    `networkCanvasModule` in `test/support/render.tsx`, fixtures `networkNode`, `networkEdge`,
+    `networkMember`, `processNetwork`), and new cases in `overview.test.tsx`,
+    `model-view.test.tsx` and `review-screen.test.tsx`; the web suite 756 tests in 52 files.
+  - The bundle guard: the entry 234.6 KB gzip (233.1 KB on S3's head, +1.5 KB), its comment
+    corrected; `network-layout.ts` joins its list of contracts modules, in lazy chunks only.
+    ESLint lets only `components/network/canvas/` import elkjs and, with the chain's canvas,
+    diagram-js.
+  - Left for stage 2: the diagram-js canvas with its renderer and overlays, the ELK worker
+    through elk-api and `elk-worker.min.js?url`, the layout cache, `.analyzr-net` CSS, the
+    guard's `NETWORK_BUDGET` and worker bound, `theme.test.ts` and `bpmn-io-look.test.ts`. For
+    stage 3: Playwright (§6.5) and the gates (§6.7).
+  - D2. The page imports `network-layout`'s pure rules (`compareNames`, `overviewGraph`,
+    `aboveOverviewCap`, `NETWORK_LAYOUT_BUDGET_MS`), not only the canvas module (§4.1): the cap
+    is checked before the canvas chunk and ELK load, and the panel's order is S2's
+    (`compareNames`, S2's hand-over). The module has no runtime import and stays out of the
+    entry.
+  - D3. „Netz | Liste“ writes `?view=list|net`; without it a phone opens in „Liste“ (§4.7) and
+    a wide screen in „Netz“, and a process chosen on a phone writes `?focus=1`.
+  - D4. „Ganzes Netz“ is offered while the overview can be drawn: within the cap, without
+    `tooLarge` and not reported too wide on this viewport, so on a phone it shows the card of
+    §4.9 when the overview fits only below 0.3 there (the review round keeps the focus view
+    instead, D28).
+  - D5. The work link counted the proposals on the map's edges (`counts.proposed`); the review
+    round counts the queue it opens (D23).
+  - D6. „Ausgehend (n)“ and „Eingehend (n)“ count the edges listed under them (neighbours by
+    type), not `degree`, which counts relations and flows; since the review round only the
+    edges the filters show, as the focus drawing does (D25).
+  - D7. The review screen opened from the map stays on the relation after a decision instead of
+    walking its queue, so the reviewer sees the outcome; „Zurück“ and the crumb read
+    „Prozessnetz“ and lead back to the map. Corrected in the review round, which found it
+    stated as "goes back to the map"; `review-screen.test.tsx` pins it.
+  - D8. „Im Prozessnetz zeigen“ goes to the selected element's process, else the model's only
+    process, else `?q=<model key>` when the model has several; none when it has none.
+  - D9. The contract gained `unconnected` (the strip of §4.4) and `NetworkLaidOut.fits`, so the
+    page decides „too wide“ on the canvas's real size.
+  - D10. An edge's rows keep the answer's natural key order (§2.2). Past `MAX_NETWORK_MEMBERS`
+    an overview edge lists no member; the panel then loads `?focus=` of its source.
+  - D11. The edge view's links carry `process=<the edge's source>`, so the way back opens that
+    process (since the review round the selected process when there is one, and the map's
+    state, D27). The map itself has no `from` yet (the step view's, S6).
+- **Stage 2: the canvas** (2026-12-22). `components/network/canvas/` replaces the placeholder
+  and keeps stage 1's contract; `network-canvas.tsx` is the only module that imports
+  diagram-js' stylesheet and the map's CSS, and `elk.ts` the only one that imports elk-api.
+  - Viewer (`diagram.ts`): a diagram-js `Diagram` with `renderer.ts` (a `BaseRenderer` at
+    priority 1500), diagram-js' `OverlaysModule`, `SelectionModule`, `MoveCanvasModule` and
+    `ZoomScrollModule`, no touch module (§4.7). Element ids are synthetic (`node-<i>`,
+    `edge-<i>`), so no ref becomes a DOM id. A click goes to the page as a selection by ref or
+    edge key through the map's own `element.click` listener; diagram-js' selection only holds
+    the `selected` class the page's selection sets.
+  - Drawing (`drawing.ts`, pure): the overview from S2's `layoutNetwork` geometry, the focus
+    view from S2's `focusLayout` (no ELK), the strip „Ohne Verbindung im Netz“ below the
+    overview on request (`stripLayout`), and the state of each element under the filters, the
+    selection and the search (`drawingState`): hidden, dimmed, a hit, labelled, the line's
+    status. Filters and the selection only restyle; nothing lays out again.
+  - Boxes 220 × 52, the name in Geist 13 px, wrapped to two lines by the browser's measure,
+    with „…“ only after the second (`labels.ts`). Below zoom 0.45 the names hide and the hits,
+    the selection and its neighbours keep an 11 px label (HTML overlays, `scale: false`);
+    decision 47 moved that to 0.3, with one-line names between ("After decision 47" below).
+  - Line ends and dashes (`components/network/edge-style.ts`, shared with the legend, which
+    now draws the canvas's own line ends): call a filled arrow, message an open arrow from a
+    small hollow circle, signal a hollow arrow, trigger a dot, manual a bar, flow a thin open
+    arrow; accepted solid, proposed `6 4`, held `1.5 3`. An edge is drawn by the strongest
+    status the filters show (`drawnStatus` in `lib/network.ts`). Overlays „n offen“ and „n×“
+    are text nodes only.
+  - Colours only in `network-canvas.css`, from the Miragon tokens: boxes weiss with kontur,
+    names schwarz, lines text-leise, selection and hits blau (the selection 3 px, a hit a
+    dashed outline, so never by colour alone), the rest dimmed to 0.25. `network-reset.css`
+    sets diagram-js' own values back under `.analyzr-net`, as `bpmn-canvas.css` does for
+    bpmn-js: the 27 `--bio-*` tokens of `diagram-js.css` and the 15 variables the renderer sets
+    on `.djs-parent.djs-parent`.
+  - Layout (`layout.ts`, `elk.ts`): `new ELK({ workerUrl })` from
+    `elkjs/lib/elk-api` with `elk-worker.min.js?url`, created on the first overview layout, so
+    a focus view never loads the worker. The layout cache lives in `elk.ts`, the lazy canvas
+    chunk's module, for the page session (until a reload), the last 8 layouts keyed
+    `<graphKey> elkjs@0.12.2 geometry@1`; the same layout asked twice runs once.
+    `terminateWorker()` ends the worker, and a layout it was running never settles; the next
+    layout starts a new worker.
+  - Controls: „Einpassen“ and „Auswahl einpassen“ fit into the canvas less the header and the
+    zoom buttons (`CANVAS_CHROME`: desktop 150 px above, 48 right, 32 below; phone 76, 48, 40)
+    with 16 px inset, never past scale 1, which fixes the prototype's cut-off after `centerOn`;
+    „+“ and „−“ are ZoomScroll's steps around the centre.
+  - Measured in Chromium (sandboxed, a scratch harness over the event-253 fixture, not
+    committed): the overview at 1440 × 900 laid out 2,264 × 911 px, fit 0.601, drawn (on a host
+    the size of the window; beside the 440 px panel the map's canvas gives 0.394, stage 3); at
+    390 × 792 fit 0.137, reported as not fitting and not drawn; the focus on „Order handling“ in
+    three columns (948 × 456, fit 1.43, drawn at 1) and on the phone in the stacked column
+    capped at 4 (268 × 632, fit 1.02). No console error or warning.
+  - Tests: `test/network-canvas-lib.test.ts` (26: line ends and dashes per type and status,
+    the drawn status under filters, names, overlays' texts, the overview and the strip, the
+    focus layout's choice, dimming and labels, the cache key, the layouter's cache, dedupe,
+    terminate, failure and LRU), `test/network-canvas.test.tsx` (6, diagram and ELK stubbed:
+    one report per view, not fitting, failure, focus without ELK, clicks, terminate),
+    `theme.test.ts` (4 more: the map's stylesheet and the canvas folder's sources),
+    `bpmn-io-look.test.ts` (3 more); the web suite 797 tests in 54 files.
+  - The bundle guard: the entry 234.8 KB gzip (240,410 B; 238,725 B on S3's head, +1,685 B;
+    240,278 B after stage 1, the 132 B since are rolldown's CommonJS interop for elk-api); no
+    network module, elkjs or `network-layout.ts` in its static closure; map-only code 21.7 KB
+    of `NETWORK_BUDGET` 30 KB (page 14.2 with the legend's glyphs, canvas 7.5), no zod; the
+    worker one asset of 467.1 KB gzip (478,327 B, bound 480 KB), named by the canvas chunk only;
+    diagram-js in the guard's measuring build, which groups it in one chunk, 73.3 KB (75.5 KB
+    with the chain's direct editing; the shipped canvas reaches it through the `zoomscroll`
+    chunk it shares with bpmn-js and the chain, 22.1 KB); still one diagram-js 15.30.1 and one
+    zod 4.
+  - D12. The focus view's layout: from 1024 px three columns where they fit the free canvas at
+    0.8, else the stacked column at a cap of 10 where that fits at 0.8, else the stacked column
+    at a cap of 4; below 1024 px the stacked column at 4. A resize that changes the choice
+    places the view again (`chooseFocusLayout`, `data-rule` on the canvas).
+  - D13. `fits` is S2's `overviewFits` on the ELK geometry alone, in the canvas less its
+    chrome; the strip below never turns an overview into „too wide“. An overview that does not
+    fit is reported and not drawn, so it never flashes before the card.
+  - D14. Line ends are glyph paths of their own, not SVG markers: a marker's `url(#id)` from a
+    stylesheet and its colour across the dimmed and selected states are fragile, and the legend
+    draws the same glyphs.
+  - D15. The count „n×“ counts the relations the filters show (a flow counts 1), and shows from
+    2; „n offen“ shows from 1. Both stay 11 px at every zoom.
+  - D16. The canvas keeps the layouter when it unmounts by itself (another view of the map):
+    the page ends the worker on leaving the route and past the budget.
+- **Stage 3: Playwright and the gates** (2026-12-22).
+  - The stack: the image `analyzr-m5:local` built from the branch, compose project `analyzr-m5`
+    on free ports, `analyzr seed nordwind-handel --value-chains --issue-tokens`, then the
+    simulation agent from the checkout (stop `no-work`, 32 tasks, none failed). Reached over
+    REST: ETag `"s253-n1"`, 31 models, 57 relations (9 accepted, 48 proposed), 32 nodes, 56
+    edges (2 flows), none unconnected: the event-253 state. For `demo.spec.ts` a stack of its
+    own, `analyzr-m5-demo`: the same image and seed, `demo-bootstrap.ts` run in it, a password
+    set on `analyzr_demo` in its own database, the server restarted with
+    `ANALYZR_DEMO=readonly` on that role, never the demo image (it seeds the holdout too). The
+    image was rebuilt after each fix below. Both stacks, their volumes and every image built
+    were removed afterwards.
+  - Chromium 1259 (Playwright 1.66.0) with its sandbox: a scratch config extends
+    `playwright.config.ts` with `launchOptions.chromiumSandbox: true`; the process listing of
+    the first run showed no `--no-sandbox`.
+  - New: `e2e/network-harness.spec.ts` with `e2e/network-harness/` (`index.html`,
+    `harness.tsx`), `e2e/network.spec.ts`, `e2e/bpmn-colours.ts` (`probeBpmnColours` and
+    `BPMN_TOKENS` moved unchanged from `value-chain.spec.ts`, which imports them), the map's
+    two tests in `ui-load.spec.ts` with `NETWORK_BUDGET` (60 controls on every screen, one per
+    list row), and the map on `nordwind-handel` in `demo.spec.ts`.
+  - Runs, all green: `network-harness` 5 passed; `network.spec` 9 passed (no
+    `securitypolicyviolation`, the worker included; `probeBpmnColours` on the review screen and
+    in the model view unchanged after the map); `ui-load` 32 passed; `value-chain.spec` 16
+    passed (`probeBpmnColours` unchanged); `demo.spec` 10 passed on `analyzr-m5-demo` with
+    `ANALYZR_E2E_DEMO_PROJECTS=nordwind-handel`, no write request and no 4xx or 5xx.
+  - The harness at 1440 × 900 (canvas 972 × 900) and 400 × 860 (400 × 808): every box within
+    0.0043 px of the layout module's, every line's points with it; G2 to G4 hold on the DOM;
+    the overview drawn at 1440 (fit 0.394) and reported too wide at 400 (0.141); the 32 focus
+    views in three columns at 1440 and the stacked column capped at 4 at 400.
+  - Measured: the overview's layout (32 / 56) 367.7 ms with a new worker each (median of 9,
+    360.6 to 383.4), 55.8 ms in a warm worker (46.3 to 77.2); from the network request to the
+    drawn overview on the stack 601 ms (median of 7 loads with a new worker each, 578 to 628),
+    the request itself 5 ms. The overview's fit on the map's real canvas: 0.394 at 1440 × 900
+    beside the 440 px panel and 0.323 at 1280 × 800 (drawn), 0.210 at 1024 × 768 and 0.137 at
+    390 × 844 (the card), so it is drawn from a window of about 1,230 px. Stage 2's 0.601 at
+    1440 × 900 was a host the size of the whole window, without the panel.
+  - The ui-load guard on the map (shell included): at 1440 × 900 the overview 24 controls and
+    80 words, a process 24 and 107, an edge 15 and 73, „Liste“ with 40 rows and „Weitere 16
+    anzeigen“ 60 and 507; at 390 × 844 „Liste“ 49, a focus view 10 (22 with the sheet
+    expanded); no ids, no ref in a tooltip, no sideways scroll.
+  - The bundle guard: the entry 234.8 KB gzip (233.1 KB on S3's head, +1.7 KB; §5's 234.5 KB
+    was measured on `main` at `bd0347d`), the map-only code 21.8 KB of 30 (page 14.3, canvas
+    7.5), diagram-js in the guard's measuring build 73.3 KB, the ELK worker 467.1 KB of 480.
+  - Owner screenshots (not committed; `nordwind-handel` only): the overview at 1440 × 900, a
+    selected process with its panel, an edge's panel, the focus view at 1440 × 900 and
+    390 × 844, „Liste“ at 390 × 844.
+  - D17 (a defect, fixed): on a phone or in a window below about 1,230 px, „Ganzes Netz“ from a
+    focus view laid the overview out, found it too wide and fell back to the same focus view,
+    the button gone and nothing said. The page now remembers the process the whole network was
+    asked for and, when that overview is too wide, shows the card of §4.9 and drops the
+    process (D4's promise); choosing a process clears it. jsdom: `network-page.test.tsx`. The
+    review round keeps the focus view with a toast instead (D28).
+  - D18 (a defect, fixed): „Liste“ with a full page counted 62 controls at 1440 × 900 against
+    the 60 of §4.6. „Legende“ explains the drawing's line ends, dashes and overlays, which
+    „Liste“ names in words, so it shows only beside the drawing, and „Offene Enden“ lists four
+    processes before „und n weitere“ (five before): 60. jsdom: `network-page.test.tsx`. The
+    review round found the budget broken by unconnected processes and replaced this (D26).
+  - D19. `demo.spec.ts` takes `ANALYZR_E2E_DEMO_PROJECTS` (default both landscapes), so an
+    agent's demo stack seeded with `nordwind-handel` only runs the whole walk (§6.6).
+  - D20. `network.spec.ts` fails on any request but a read and probes bpmn-js' colours on a
+    `nordwind-handel` model, not on `value-chain.spec.ts`'s drill-down model, which it would
+    have to upload; the drill-down and breadcrumb colours stay checked there. It also checks the
+    focus view at 390 px, which §9 lists under S5.
+  - Seen, not changed: `nordwind-handel` has two processes named „Bestellfreigabe“ (the current
+    model and `einkauf/archiv/bestellfreigabe-2019`), whose rows in „Offene Enden“, the hits and
+    „Liste“ read alike; the process view's „Modell: …“ tells them apart.
+  - Handed on to S5: the panel's process view has room below „Offene Enden“ for §4.8's three
+    questions; `network.spec.ts` gains impact, a path and the hints on the same stack. A search
+    hit is a blue dashed ring, and §4.8 gives „nur über offene Relationen“ a dashed outline too:
+    S5 draws that one so the two never read alike (another colour or a fill). An update of
+    elkjs re-runs `--grid` (§11) before `eval:network`'s gate on the synthetic sizes is trusted,
+    since 24 / 60 passes G5 by 0.002 (D1). To S6:
+    „Schritt“ joins the overview's panel above „Am stärksten verbunden“, within the 60 controls
+    of „Liste“, which leave no room for another control beside a full page; the step view's „Im
+    Prozessnetz zeigen“ takes `from` as the model view and the review screen do.
+  - Gates: §6.7's gates with `eval:network` are run on the branch's head before the push;
+    HANDOFF records the result when the owner merges.
+- **Review round** (2026-12-22): four reviews (spec, adversarial, UX, rules) of the branch at
+  `3e2c39e`; every finding was checked on the code or reproduced, and each defect got a test
+  that fails without its fix (jsdom; the canvas's in `network-canvas-lib.test.ts` and
+  `network-canvas.test.tsx`). Not changed: the overview's empty boxes below zoom 0.45, which §4.4
+  specifies and decision 46 meets, go to the owner (§13 Q11); D1's seeds too (§13 Q12).
+  Decision 47 answered both ("After decision 47" below).
+  - D21 (a defect, fixed). The overview's fit was decided once per graph and viewport kind: a
+    window widened from 1,100 to 1,440 px kept the card until a reload, and a drawn overview
+    stayed drawn when the window shrank. The canvas now reports a drawn overview again when it no
+    longer fits after a resize, from the geometry it holds (no ELK run), and the page drops a
+    „too wide“ answer when the free canvas grows (200 ms after the last resize), so the cached
+    layout is fitted again.
+  - D22 (a defect, fixed). A focus request that failed (a 5xx, the network) showed the card
+    asking for a process with nothing said; it now shows „Umfeld konnte nicht geladen werden“
+    with the error, on the canvas and above „Liste“. 404, 422 and 400 still count as a process
+    that is gone (dropped with a note).
+  - D23 (a defect, fixed). „Vorschläge prüfen (n)“ counts what the badge „Relationen“ counts
+    (`GET …/summary`, `reviewItems`, read for a reviewer only), the queue it opens; the map's
+    `counts.proposed` differs where a relation joins a process to itself or has no process at
+    an end, and past an overview bound, where the answer carries no edge.
+  - D24 (a defect, fixed). Past `MAX_NETWORK_PROCESSES` or a read bound the answer is a focus
+    view, which does not know the network's types, so „Art“ offers every type there.
+  - D25 (a defect, fixed). The process view listed every edge of the answer, rejected-only ones
+    and those the filters hide included („Ausgehend (3)“ beside a drawing of 2): it lists what
+    the filters show, as the focus drawing does, and the drawing's captions carry no number
+    („Eingehend“), so a neighbour joined both ways never makes two counts. „Anzahl“, the status
+    text and the members' preview count only the statuses shown (no rejected ones while
+    „Abgelehnt“ is off). „Am stärksten verbunden“ stays ordered by `degree` (§4.3).
+  - D26 (a defect, fixed). „Liste“ broke §4.6's 60 controls when processes had no connection:
+    „Prozesse ohne Verbindung (n)“ is a disclosure now, closed by default, the first 20 when
+    open, the rest as text with a link to „Offene Fragen“. „Offene Enden“ lists 3 processes
+    above „Liste“ and 10 beside the drawing, the rest as text, linked to „Offene Fragen“ beside
+    the drawing. jsdom counts the fullest „Liste“ (a full page, „Weitere anzeigen“, open ends,
+    the closed disclosure) at exactly 60.
+  - D27 (a defect, fixed). The way back from the model view and the review screen restored only
+    the process: every link out of the map now carries the map's state too (`map=`, the search
+    without `process`: view, search, filters, focus, page, edge), which both screens keep and
+    hand back in their crumb and „Zurück“ (`backToMap`, `lib/network-search.ts`).
+  - D28 (defects, fixed). In the process and edge views „Zurück“ reads „Zur Übersicht“ with
+    `Esc` (`backOnEscape`, now in `lib/use-shortcuts.ts` and shared with the step panel), so
+    the focus view's three controls no longer read alike. When a view of the panel replaces
+    another, the focus moves to the row of the view left, else to the new view's heading, never
+    to the page's body. Beside the process view on a wide screen the floating „Ganzes Netz“ is
+    gone (the panel offers it). On a phone, „Ganzes Netz“ meeting an overview too wide keeps the
+    focus view and says „Das ganze Netz passt nicht auf diesen Bildschirm.“ in a toast.
+  - D29 (defects, fixed). Overlays: none on a dimmed element (11 px at 0.35 opacity read about
+    2.2:1); at far zoom the label comes first and the badge sits above its left corner, no longer
+    over the name. A search hit on a message or signal name draws its edge in blue (§1.3: the
+    search "also selects the edge"; the selection itself stays a click). Names are cut by
+    graphemes (`Intl.Segmenter`), so „…“ never splits an emoji or a combined letter.
+  - D30 (nits, fixed). „Netz | Liste“ is a toggle group (a radio group with a visible pressed
+    item); „Status“ reads plain in its default; „Prozesse ohne Verbindung zeigen“ is offered only
+    beside a drawn overview that has such processes; on a phone each row of „Liste“ stacks
+    „Von → Nach“, type, status and count, and the members, so nothing hides off the screen; the
+    process view shows „Legende“ beside the drawing; „Kein Prozess passt“ is announced; the
+    search's counter says that „Liste“ shows the hits' connections; the legend names the
+    selection and a hit by outline, not by colour alone; a flow's icon is an arrow, not
+    Nachricht's envelope; the hint carries an info icon; the past-MAX text is built from
+    `MAX_NETWORK_PROCESSES` (`lib/limits.ts`, pinned to the contracts).
+  - D31. ESLint keeps elkjs out of the chain's canvas too (`NETWORK_CHUNK_MESSAGE`);
+    `bundle.test.ts` pins apps/web's elkjs to eval/tools', so `eval:network` gates the ELK the
+    map ships; the guard cites §5 for its budgets; ui-load's control budget is `MAP_LOAD_BUDGET`,
+    no longer a second `NETWORK_BUDGET`.
+  - Numbers after the round: the web suite 814 tests in 54 files; the entry 235.0 KB gzip
+    (+1.9 KB over S3's head), the map-only code 23.4 KB of 30 (page 15.8, canvas 7.6), the
+    worker 467.1 KB, the chain-only code 24.1 KB. Playwright re-run with the sandbox (no
+    `--no-sandbox` in the process listing) on a rebuilt `analyzr-m5` (seed and simulation agent
+    as in stage 3, 32 tasks): `network-harness` 5, `network.spec` 9, `ui-load` 32,
+    `value-chain.spec` 16 and `demo.spec` 10 on a rebuilt `analyzr-m5-demo`, all passed; the
+    fits unchanged (0.394, 0.323, 0.210, 0.137), the request to the drawn overview 329 ms
+    (median of 7, 306 to 605). ui-load on the map: at 1440 × 900 the overview 28 controls, a
+    process 25, an edge 15, the fullest „Liste“ 59; at 390 × 844 „Liste“ 49, a focus view 10, a
+    process 22. The owner's screenshots taken again. Both stacks, their volumes and the image
+    were removed.
+- **After decision 47** (2026-12-22): the owner answered Q11 „Einzeilige Namen ab 0,3“ and Q12
+  „Seeds 1 bis 16“ (§13). Q12 changed nothing: `eval:network` gates seeds 1 to 16 since D1.
+  - D32 (Q11, built). `labels.ts` picks the name by zoom (`nameMode`): from 0.45 the two lines,
+    from 0.3 one line, below 0.3 none. Each box carries a second SVG text, shown only between
+    0.3 and 0.45: its font size is 11 px divided by the zoom (rounded up to a thousandth), so it
+    is 11 px on screen, and its text is the name with runs of white space collapsed, cut with
+    „…“ by graphemes to 196 × zoom px (the two lines' width) in Geist 500 at 11 px. The canvas
+    follows diagram-js' `canvas.viewbox.changed` (`createNameZoom`, `renderer.ts`): it rewrites
+    the texts only when the mode changes or the zoom changes within the one-line mode, never on
+    a pan, and sets `data-names` (`lines`, `line`, `far`) on the canvas, by which
+    `network-canvas.css` hides the text rows (the focus view's headers, „und n weitere“, the
+    strip's header) below 0.45 and shows the labels of hits, the selection and its neighbours
+    below 0.3. At event 253 the overview opens with every name on one line: at 1440 × 900 (fit
+    0.394) 32 names, 28 of them cut (about 12 characters, „Zahlungslau…“); at 1280 × 800 (0.323)
+    31 cut; the smallest text on the canvas 11.000 px on screen at both.
+  - D33 (a defect, fixed; the owner's nit). With a process selected and its focus view shown
+    because the overview is too wide, widening the window while it stayed too narrow dropped
+    „too wide“ 200 ms after the resize: the canvas drew the overview, found it too wide again
+    and went back, so the drawing flashed. The page keeps the size each too-wide answer
+    reported and checks `overviewFits` on the grown free canvas (`freeViewport`, the canvas's
+    own) before it drops the answer; a jsdom test widens 520 to 700 px (still too narrow) and
+    then 900 px, and fails without the check.
+  - Docs (the owner's nits): D26 says where the rest of „Offene Enden“ links (beside the
+    drawing only); §13's intro rewrapped.
+  - Seen, for the owner's look. From 0.45 the two lines are 13 px of the drawing, so 5.9 px on
+    screen at 0.45 and 11 px only from about 0.85: a zoom step across 0.45 makes the names
+    smaller (11 to 5.9 px), as §4.4's two lines always were. Below 0.45 „n offen“ sat fully
+    above its box's right corner (D29, 18 px tall) and covered the bottom of the name of a box
+    standing right above, and one „2×“ a name likewise; D34 below places them beside the names.
+  - Numbers: the web suite 818 tests in 54 files (+4: three for the names by zoom, at 0.29,
+    0.3, 0.394, 0.449 and 0.45, the cut and the update on a zoom; one for D33); the map-only
+    code 23.8 KB of 30 (page 16.6, canvas 7.3: the page now imports the pure `layout.ts`); the
+    entry 235.0 KB, the worker 467.1 KB and the chain-only code 24.1 KB unchanged. Playwright
+    with the sandbox (no `--no-sandbox` in the process listing) on a rebuilt `analyzr-m5`
+    (`s253-n1`, 32 / 56): `network-harness` 5 passed (fits 0.394, 0.323, 0.210, 0.137; layout
+    379.3 ms median with a new worker, 51.4 ms warm); `network.spec` 10 passed, with a new
+    test at 1280 × 800 and the names checked at the fit, past 0.45 and below 0.3 (the request
+    to the drawn overview 340 ms, median of 7); `ui-load` 32 passed, the map's counts as
+    before. `value-chain.spec` passed 16 alone and 16 after `ui-load`, once failed its pixel
+    comparison „the chain page is unchanged after the review screen“ after `ui-load` (load
+    about 1): the chain's viewbox and computed styles matched before and after, and the
+    trace's frames of both shots are identical at the screencast's scale, so the shots differ
+    below a visible pixel; the test's first shot is taken once, without settling, and nothing
+    of this change loads on the chain page or the review screen. The owner's screenshots taken
+    again, with `m5-07` at 1280 × 800. The stack, its volumes and the image were removed.
+- **After the review of decision 47's round** (2026-12-22): two reviews of the round above, of the
+  rendering and of the rules; their findings by lens and number.
+  - D34 (render 1, a defect, fixed). From 0.3 to 0.45 „n offen“ above its box (D29) and „2×“ on
+    its edge's middle covered names on one line: at 1280 × 800 most of „Auskunfte…“,
+    „Wareneing…“ and the first „Bestellfrei…“, and a „2×“ on „Spedition…“. `overlayPlaces`
+    (`overlays.ts`, pure) places them in that mode, reckoned once at 0.3, where an overlay (18 px
+    on screen, its width measured in Geist 600 at 11 px, `overlaySize`) takes the most of the
+    drawing, so the places hold up to 0.45 and nothing moves on a zoom. A badge takes the first
+    of above its right end, below it, beside the box, beside its top or bottom right corner that
+    is clear of every other box and of the overlays placed before, the boxes with the fewest
+    clear places first; a „2×“ the middle of its edge's longest segment, else a place beside it,
+    else another segment. Where only places touching an overlay are clear of the boxes it takes
+    the one touching least; where none is, above as before. A badge carries its place
+    (`data-place`), by which `network-canvas.css` moves it; from 0.45 and below 0.3 the places
+    are as before. In Chromium the overlays stood about 4 px below their anchors (an
+    inline-block on the line of diagram-js' overlay box, behind D29's measurements too); they are
+    now `vertical-align: top`. From 0.45 a badge so stands 12.6 px above its box's border and
+    5.4 px on it, clear of its own two lines and of those of a box 18 px above (by about 0.3 px
+    at 0.45). At event 253 no overlay covers a name at either fit; at 1280 × 800 the „1 offen“ of
+    „Marketplace order import“ and of „Order handling“ touch by 3.9 px of their padding, at
+    1440 × 900 none touch.
+  - D35 (render 3, a defect, fixed). diagram-js reports the zoom rounded to a thousandth (0.394
+    for event 253's 892 / 2264 = 0.393993), so a name of 11 px over the reported zoom showed at
+    10.9998 px. `lineFontSize` divides by the least zoom the reported one stands for
+    (`ZOOM_ROUNDING`, 0.0005): at least 11 px, at most 0.2 % more. `network.spec` asks the SVG
+    names for 11 − 1e-6 px and the overlays, which diagram-js scales by the zoom and back, for
+    11 px within a thousandth (the browser's single-precision rectangles), no longer 10.995 px.
+  - D36 (rules 4, a defect, fixed). The opening fit and „Einpassen“ fit the whole drawing, the
+    strip included, which could land below 0.3, a zoom decision 47 leaves to zooming out by
+    hand. `fitViewbox` (`layout.ts`, pure) fits never below a floor; a drawing that would need
+    less keeps its top (or left) at the free canvas's. The canvas passes 0.3 for the overview's
+    whole, none for a focus view or a selection's box.
+  - D37 (rules 2, a nit, fixed). The page imported the canvas folder's `layout.ts` for
+    `freeViewport`, across §4.1's boundary. `CANVAS_CHROME`, `freeViewport` and `fitArea` moved
+    to `components/network/free-canvas.ts`, and ESLint refuses a static import from
+    `components/network/canvas/` elsewhere in `src` (`NETWORK_CANVAS_MESSAGE`; types and the
+    lazy `import()` pass).
+  - Pins (rules 1, fixed): the jsdom tests pin `LABEL_PX` at 11, the rule hiding the text rows,
+    the badges' transforms by place and the overlays' padding, border, font and alignment.
+  - Docs: D32 names the text rows it hides (rules 5); §4.4 says they hide below 0.45, where
+    their 12 px of the drawing would show below 5.4 px (render 4, the reviewer's alternative);
+    the summary's long lines rewrapped (rules 6). Rules 3: the guard printed 23.8 KB at
+    2485d70, not the 23.9 of the parts' sum; the line above now says 23.8, and the numbers below
+    replace it.
+  - Not changed (render 2): the two lines from 0.45 show smaller than the one line below it;
+    decision 47 (1) keeps them "as now", and "Seen, for the owner's look" above holds it for
+    the owner.
+  - Numbers: the web suite 824 tests in 54 files (+6: four for the overlays' places, one for
+    the fit's floor, one for the floors the canvas asks for); the map-only code 24.8 KB of 30
+    (page 16.0, canvas 8.8), the entry 235.0 KB, the worker 467.1 KB, the chain-only code
+    24.1 KB. Playwright with the sandbox (no `--no-sandbox` in the process listing) on a rebuilt
+    `analyzr-m5` (`s253-n1`, 32 / 56): `network-harness` 5 passed (fits 0.394, 0.323, 0.210,
+    0.137; layout 356.2 ms median with a new worker, 50.4 ms warm); `network.spec` 10 passed
+    (the request to the drawn overview 333 ms, median of 7); `ui-load` 32 and `smoke` 5
+    passed. `value-chain.spec` and `demo.spec` were not run again: nothing the chain loads
+    changed, and `demo.spec` checks on the map what a role sees (counts, panel, focus view), not
+    the overlays or the fit. The owner's screenshots `m5-01` to `m5-07` taken again. The
+    stack, its volumes and the image were removed.
+- **After decision 48** (2026-12-22): the final check of decision 47's round found S1: with
+  D34's places the „1 offen“ of „Marketplace order import“ stood beside „Auskunftei“ and read as
+  its count, and at 1280 × 800 the badges of „Marketplace order import“ and „Order handling“
+  touched; the render review's R2 was still open (a zoom step across 0.45 shrank the names from
+  11 to 5.9 px). The owner answered Q13 „Zahl im Kasten“ and Q14 „Eine Zeile bis 0,85“ (§13,
+  with the main session's interpretation of Q13).
+  - D38 (Q14, built). `TWO_LINES_MIN_ZOOM` is 0.85, the owner's figure, not 11 / 13: from 0.3
+    up to 0.85 every box shows its name on one line of 11 px on screen, the cut's room growing
+    with the zoom (196 × zoom px without a tag: 77.2 px at 0.394, 117.6 at 0.6, 166.4 at
+    0.849); from 0.85 the two lines of 13 px, 11.05 px on screen there. R2 is so resolved: no
+    name gets smaller on screen when the zoom grows (a jsdom sweep from 0.3 to 1.5), and
+    „Vergrößern“ from the fit 0.394 lands at 0.549 with every name on one line at 11 px (16 of
+    32 cut, against 28 at the fit), then at 0.741 (5 cut) and at 1.0 on two lines.
+  - D39 (Q13, built). From 0.3 to 0.85 a box with open ends shows their number as a tag inside the
+    box (`countTag`, `tagAnchor` in `overlays.ts`; `TAG_*`, `tagWidth` and `lineRoom` in
+    `labels.ts`; `.analyzr-net-tag` in `network-canvas.css`): an overlay of fixed size on screen
+    anchored at the box's right end and middle, 13 px tall (an 11 px line and a 1 px border), at
+    least as wide (13 px for „1“, 14.8 px for „9“, 19.8 px for „12“, 21.6 px for „99“), 3 px inside
+    the right border, in the badge's tokens (Geist 600 at 11 px, `--cd-kontur` border,
+    `--cd-radius-sm`, `--cd-schwarz` on `--cd-weiss`) without its shadow. At the least zoom 0.3
+    stands for the box is 65.9 × 15.6 px on screen, so the tag keeps 1.3 px above and below it; the
+    overlays' offset against the SVG (about 1 px at most across event 253's 2,264 px) stays within
+    the 3 px inset. The name's room ends 4 px before the tag and is centred there: at 0.3 42.4 px
+    beside one digit and 35.6 px beside two (58.8 without), at 0.394 62.0 (77.2), at 0.849 156.6
+    (166.4), so about two characters fewer at the fit. The tag reads „n offen“ to a screen reader
+    (the number, then „ offen“ visually hidden, `.analyzr-net-sr`), as the badge did. As D29's
+    badges, no tag shows on a dimmed box; the cut keeps the tag's room either way, so a selection
+    never cuts a name again. The search hit's dashed ring lies outside the box and the selection's
+    3 px border at most 1.3 px inside it, the tag 3 px inside, so both still read. S1 is so
+    resolved: every count lies inside its own box and none beside another (in Chromium every tag
+    inside its own box at both fits and each „Vergrößern“ below 0.85), and at 1280 × 800 no two
+    overlays touch, where D34's two „1 offen“ touched by 3.9 px. From 0.85 „n offen“ stands where
+    D29 put it from 0.45, on the box's top border; below 0.3 fully above its right end, as before.
+  - D40 (removed). D34's badge places are gone: `overlayPlaces`, `BADGE_PLACES`, `badgeRect`, the
+    badges' `data-place` and its rules in `network-canvas.css`. The „2×“ placement stays for 0.3 to
+    0.85 as `countPlaces` (pure): the middle of its edge's longest segment or a place beside it,
+    else another segment, the first clear of every box, reckoned once at 0.3, where an overlay takes
+    the most of the drawing, so a place clear there stays clear up to 0.85 (jsdom checks the „2×“ of
+    event 253's crowded part, six boxes at their ELK places, clear of every box at 0.2995, 0.3,
+    0.323, 0.394, 0.549, 0.741 and 0.849; Chromium all three of event 253's „2×“ over no name and
+    touching no overlay at 0.394, 0.549, 0.741 and 0.323); from 0.85 at its edge's middle, as
+    before. The „2×“ between „Marketplace order import“ and „Order handling“ now keeps its line's
+    middle, where D34 had moved it below the line, clear of the badges beside the boxes.
+  - D41 (the text rows, measured). They may follow the names, since none so drawn reaches a box:
+    from 0.3 they take `captionFontSize`, 12 px of the drawing or 11 px on screen where that is more
+    (below about 0.917; 36.7 px of the drawing at 0.3), their text centred on their 24 px row
+    (`captionBaseline`, Geist's ascent 1.005 and descent 0.295; 16.26 of 24 at 12 px). At 0.3 the
+    text runs 11.87 px of the drawing past its row each way, of the 12 px or more to the next box
+    (its letters only 5.0 px clear below a „g“, 1.5 px on screen, about 10.4 px above „und n
+    weitere“; corrected by the review, whose D44 replaces this rule). jsdom checks S2's three
+    columns with both groups capped at 10 and „und 2 weitere“, the stacked column capped at 4 and
+    the strip's header at nine zooms from 0.3 to 1: no row on a box. In Chromium the focus view of
+    „Order handling“ zoomed out from its fit shows its rows at 11 px on screen and on no box at
+    0.741, 0.549, 0.407 and 0.302, and hides them below 0.3. So they show from 0.3 where they hid
+    below 0.45 and disappear nowhere they showed; `data-names='far'` alone hides them.
+  - The focus views open at their fit: „Order handling“, the most connected process, at 0.941
+    at 1440 × 900 and at 1.000 at 390 × 844, both on two lines with „n offen“; zoomed out below
+    0.85 they show one line with the tags, as the overview does.
+  - Tests. jsdom, `network-canvas-lib.test.ts`: three blocks of 12 tests replace decision 47's
+    8: the modes at 0.29, 0.3, 0.394, 0.45, 0.6, 0.849 and 0.85; no name smaller on screen as
+    the zoom grows; the cut beside tags of one and two digits; the update when the zoom crosses
+    0.3 or 0.85 or moves between, the rows' size included; the tag's text, accessible text and
+    CSS pins; each tag inside its own box, clear of its name and of every other box from 0.3 to
+    0.849, two digits included; „2 offen“ only from 0.85 and below 0.3; the switch between tags
+    and badges only on a crossing; „2×“ clear of every box from 0.3 to 0.849; the text rows.
+    Mutations, each failing tests and then undone: the threshold back at 0.45 (4 tests), the tag
+    anchored outside the box (1) or moved out by its CSS (1), the cut ignoring the tag in the
+    renderer (2) or in `lineRoom` (3), a tag on a dimmed box (2), a badge in the one-line range
+    (2), the rows hidden there (1) or fixed at 12 px (2).
+  - Playwright. `network.spec` checks at both fits and after each „Vergrößern“ below 0.85: one line
+    per box, inside it; every box with open ends its tag inside its own box (their numbers equal to
+    the answer's `openEnds`); no „n offen“ below 0.85; no overlay over a name; no text row on a box;
+    no text below 11 − 1e-6 px on screen; from 0.85 two lines and „n offen“, no tag. It reads the
+    overlays' scales through the typed object model, since their inline style keeps 6 digits (11 px
+    read 10.999995): the overlays now hold 11 px within 6e-7 px too, where D35 allowed a thousandth.
+    The selection, the search hits and the focus views at both sizes are checked the same way.
+  - Numbers: the web suite 828 tests in 54 files (+4); the map-only code 24.8 KB of 30 (page
+    16.0, canvas 8.8), the entry 235.0 KB, the worker 467.1 KB, the chain-only code 24.1 KB, all
+    as before. Playwright with the sandbox (no `--no-sandbox` in the process listing) on a
+    rebuilt `analyzr-m5` (`s253-n1`, 32 / 56), in one run of 68 tests, all passed:
+    `network-harness` 5 (fits 0.394, 0.323, 0.210, 0.137; layout 361.9 ms median with a new
+    worker, 59.3 ms warm), `network.spec` 10 (at 0.394 8 tags, 28 names cut, each name at least
+    4.2 px before its tag at either fit; the request to the drawn overview 368 ms, median of 7),
+    `ui-load` 32, `smoke` 5 and `value-chain.spec` 16. The owner's screenshots `m5-01` to
+    `m5-07` taken again and `m5-08` added, the overview after one „Vergrößern“ (0.549). The
+    stack, its volumes and the image were removed.
+- **After the review of decision 48** (2026-12-23): three reviews of decision 48's round, of the
+  rendering (render 1 to 6), of the rules (rules 1 to 5) and an adversarial one (adversarial 1 to
+  4); each finding checked on the code or in Chromium, each defect with a regression test that fails
+  without its fix; by lens and number.
+  - D42 (render 1, adversarial 1, a defect, fixed). diagram-js wraps each overlay in a box of its
+    own (`.djs-overlay`) at its anchor, with the span's untransformed size, and that box took the
+    pointer where the span let it through. A tag's box lay right of its process's box, from the
+    middle down, where ELK's edges leave it: at 0.394 all 8 over edge ends, and a click on edge-35's
+    first pixel beside a tag selected nothing; a badge's lay over its box's top right, a „2×“'s over
+    part of a name. `.analyzr-net .djs-overlay-analyzr-net { pointer-events: none }` lets every
+    click and hover through. jsdom pins the rule and `OVERLAY_TYPE`, which names that class;
+    `network.spec` finds no overlay's box catching a pointer at both fits and in the focus view, and
+    clicks the line beside a tag at 1280 × 800, which selects it (`?edge=`); with the rule
+    overridden in the page it fails.
+  - D43 (render 2, adversarial 2, a defect, fixed). D40 kept a „2×“ beside its line at a point of
+    the drawing reckoned at 0.3, so it drifted off its line as the zoom grew (edge-37: 5.4 px at
+    0.394, 18.2 px at 0.741, about 22 px at 0.849, then back on it at 0.85). A place is now a point
+    on the line and a side (`CountPlace`): the „2×“ is anchored on its segment's middle and the
+    stylesheet moves it by its side (`data-side`), so it stands 2 px (`OVERLAY_GAP`) beside its line
+    on screen at every zoom. A place is chosen once for 0.3 to 0.85, clear of every box over all it
+    covers across that range (`countReach`, the box around its rectangles at 0.2995 and 0.85), so
+    nothing moves on its line while the zoom changes. jsdom checks the gap at seven zooms on a level
+    and an upright segment, the side on the overlay and the stylesheet's four transforms;
+    `network.spec` measures each „2×“ from its own line on screen: at most 2.03 px at every zoom of
+    the one-line range, 0 from 0.85.
+  - D44 (rules 1, render 4, rules 3, adversarial 3, a defect, fixed). The brief for decision 48 let
+    the text rows follow the names only where they fit their row; D41's rows ran past their 24 px
+    row below about 0.6 and past its 220 px width (at 0.3 „und 12 weitere“ was 249 px wide and
+    crossed the lanes of a stacked view's edges, and the „g“ of „Eingehend“ came within 1.5 px on
+    screen of the next box and onto a hit's ring). `captionFontSize` now takes the row and its
+    text's width at 11 px on screen (measured in the overlays' 600, at least as wide as the rows'
+    400): 11 px on screen where the letters' ink (Geist's 0.726 above and 0.162 below the baseline,
+    taken as 0.73 and 0.17) fits the row's height and the text its width; else 12 px of the drawing
+    from 0.45 as before decision 48, and hidden below. `captionBaseline` centres the ink on the row
+    (15.36 of 24 at 12 px). So a focus view's rows show at 11 px from 0.414 (the width of
+    „Eingehend“ fits from about 0.26, „und 12 weitere“ from 0.36), and the strip's header at 12 px
+    from 0.45 and at 11 px from 0.627; every row hides below 0.3. The renderer sets their `display`,
+    and the stylesheet's rule is gone. jsdom checks, with Geist's advances, the columns, the stacked
+    column, the reviewer's three stacked views with both-way neighbours (5 / 1, 8 / 2, 16 / 4) and
+    the strip at 21 zooms: shown from 0.45 wherever a row showed before, inside its row where it
+    follows, on no box and no line, and never smaller on screen as the zoom grows. In Chromium
+    (`network.spec`, the ink from `measureText`) the focus views of „Order handling“ at both sizes,
+    zoomed out from their fit, show every row at 0.741 and 0.549 and none at 0.407 and 0.302 (where
+    none showed before decision 48 either), each letter inside its row and on no line.
+  - D45 (rules 2, a defect, fixed). Below 0.3 decision 48's interpretation kept „n offen“ fully
+    above its box unless that conflicts; it does: at 0.29 the „1 offen“ of „Marketplace order
+    import“ covered 12.8 of the 15.1 px of „Auskunftei“, S1 again. Below 0.3, where no box shows a
+    name, no box shows its open ends now (the panel and „Liste“ list them); `createOverlayZoom` sets
+    the overlays again whenever the zoom crosses 0.3 or 0.85. Decided under the main session's
+    „unless it conflicts“; the alternative is below, for the owner.
+  - D46 (render 3, fixed). The legend explained only „2 offen“, while both fits show only tags: it
+    now reads „„2 offen“ oder eine Zahl rechts im Kasten: offene Enden eines Prozesses.“, which the
+    page's jsdom test (`network-page.test.tsx`) pins.
+  - Pins (rules 4, fixed): jsdom pins the tag's `display: inline-block` and the screen-reader span's
+    `position: absolute` (removing either passed every canvas test before). Docs (rules 5, and D41's
+    numbers for render 4, rules 3 and adversarial 3): §13's intro reworded, Q14's heading on one
+    line, and D41's figures corrected above.
+  - For the owner (nothing changed without a decision):
+    - render 5: from 0.85 D29's „n offen“ stands 12.6 px above its box's top border; in a focus
+      view, whose boxes are 12 px of the drawing apart, it so reaches into the box above below zoom
+      1.05 (1.3 px at the desktop fit 0.941, 2.4 px at 0.85, clear of that box's name), the S1
+      ambiguity with two lines. Decision 48 keeps „n offen“ there as it was (D29), so it stays
+      unless the owner decides otherwise (for example the tag in focus views up to zoom 1.05, or the
+      badge drawn inside its own box).
+    - render 6: at 1280 × 800 (`m5-07`) the „2×“ between „Marketplace order import“ and „Order
+      handling“ sits 3.5 px right of Marketplace's box, beside its tag („Market… ① 2× Order h… ①“),
+      and the two chips look alike. That edge is one short segment between the two boxes, and its
+      places beside the line lie in the same gap, so no place takes it away from the tag; telling
+      them apart needs another look for „2×“, which it has had since S4's first stage.
+    - adversarial 4: a screen reader gets the overlays as one run („1 offen 1 offen … 2× 2×“) and
+      the boxes' names cut, now from 0.3 up to 0.85; the drawing's group says „die Liste zeigt
+      dasselbe“, and „Liste“ names each process in full with its open ends. Naming each box with its
+      full name and open ends needs an accessible structure for the drawing (diagram-js' SVG is one
+      image); optional, for the owner.
+    - D45: below 0.3 no open ends, decided as above; the alternative is the tag inside the box down
+      to 0.25, where the box is 13 px tall on screen, and none below.
+  - Tests. jsdom: `network-canvas-lib.test.ts` keeps its 41 tests, changed: „2 offen“ only from 0.85
+    and no open ends below 0.3; the overlays set again on every crossing; „2×“ by its side, 2 px
+    from its line at every zoom, `data-side` and its transforms; the text rows (above); the pins.
+    `network-page.test.tsx` checks the legend. Mutations, each failing tests and then undone: the
+    rows following regardless of their row (2 tests), their width ignored (1), no 12 px from 0.45
+    (1), the text box's baseline back (1), the pointer rule removed (1), no `data-side` (1), a badge
+    below 0.3 (2), the reach taken at 0.3 only (1), the transform above without its gap (1).
+  - Numbers: the web suite 828 tests in 54 files, as before; the map-only code 25.1 KB of 30 (page
+    16.0, canvas 9.1), the entry 235.0 KB, the worker 467.1 KB, the chain-only code 24.1 KB,
+    diagram-js 73.3 KB. Playwright with the sandbox (no `--no-sandbox` in the process listing) on a
+    rebuilt `analyzr-m5` (`s253-n1`, 32 / 56), one run of 68 tests, all passed: `network-harness` 5
+    (fits 0.394, 0.323, 0.210, 0.137; layout 371.2 ms median with a new worker, 59.0 ms warm),
+    `network.spec` 10 (as after decision 48: 8 tags, 28 names cut at 0.394 and 31 at 0.323, the
+    least room before a tag 4.2 px; each „2×“ at most 2.03 px from its line; the request to the
+    drawn overview 356 ms, median of 7), `ui-load` 32, `smoke` 5 and `value-chain.spec` 16. A first
+    run of `network.spec` failed on the new test's own locator („Einpassen“ also matched „Auswahl
+    einpassen“), fixed. The owner's screenshots `m5-01` to `m5-08` taken again. The stack, its
+    volumes, its network and the image were removed.
+
+**S5 as delivered** (built, branch `dominikhorn93/m5-s5-impact`, stacked on S4 at `e44842c`;
+decision 49: (1) S5 on its own branch on S4, no pull request until S3 to S5 are done and 0.1.13
+is on `main`; (2) Q7 „Je Art, mit Antwortregel“, depth 3 by default, what S1 built). Stage 1
+built the web: the URL state, the data, the panel's three questions and their answers, and the
+marks on the canvas, with jsdom tests and the bundle guard. Stage 2 ran Playwright on its own
+stack, fixed the panel's controls beside „Liste“ (D10) and a flaky pixel comparison, and ran the
+gates. A review round (four reviews: the spec, an adversarial one, UX and accessibility, the
+rules) then fixed what they found; this section describes the result, and what needs the
+owner is listed under "For the owner". No server, MCP or route contract changed; the plugin
+stays at S3's provisional 0.1.14.
+
+- **URL state** (`lib/network-search.ts`): `impact=dependents|dependencies` with `depth` (1 to
+  10, without it 3), or `to=<process ref>` with `maxHops` (1 to 10, without it 6), and
+  `include=accepted`. They belong to `process`: none without it, a path to itself is none, one
+  analysis at a time (impact before a path), junk dropped as S4's parameters are. Choosing
+  another process (the panel, a row, the drawing, the search) drops them; a click on the start
+  keeps them. `mapStateOf` carries them out of the map and `parseMapState` back (`from=network`).
+- **Data** (`lib/network.ts`): `impactQuery` and `pathsQuery` through the generated client, keyed
+  under the project with every parameter and cached by ETag as the network answer is (a 304
+  keeps the cached answer). §4.9's patterns: „Wird berechnet …“, a failure with its error, past a
+  read bound the totals; a 404 of the impact drops the process with „1 Prozess aus dem Link gibt
+  es nicht mehr.“, a path's target not on the map or answered 404 drops `to` with the same note.
+  A process the map does not know is dropped before any impact is asked for it.
+- **Panel**: the three questions below „Offene Enden“ (and the neighbours), above the legend; the
+  impact and paths views replace the process view as the edge view does, with „Zurück zu „…““ and
+  Esc back to the question's button, the heading focused on the way in. „Weg suchen“ opens „Nach …“,
+  whose arrow keys only move the choice: Enter on an option or „Wege zeigen“ asks, Esc closes the
+  list and returns to „Weg suchen“. Another process starts the process view afresh (`key`), „Weg
+  suchen“ closed. Long names without a break wrap inside the panel. While an analysis is shown the
+  drawing keeps its floating „Ganzes Netz“, as only the process view offers one of its own.
+- **Canvas** (`network-canvas-types.ts`, types only): `analysis: NetworkAnalysisMarks | null`,
+  the processes the answer lists by ref (`{distance, look, target}`) and the edges it goes over
+  by key (an impact's `via` edges, the paths' hops); the page passes it only while the panel
+  shows that answer. `drawingState` marks the drawn ones (`marks`, `ways`, `analysed`), dims the
+  rest as the selection does and fits „Auswahl einpassen“ around them; the focus view and the
+  phone mark what they draw, the panel lists the rest.
+- **Deviations and choices** (D1, …):
+  - D1. §3.4 gains `?maxHops=` and `?include=accepted`: a link restores a path's hop limit and
+    „Nur über geltende Relationen“ too. No control sets `maxHops`; links do.
+  - D2. „nur über offene Relationen“ tints its box (`--cd-info-soft`, the blau border at 1 px)
+    instead of §4.8's dashed outline: a search hit is a dashed blau ring 5 px outside its box
+    (S4's hand-over). „gilt“ gets a solid blau outline of 2 px of the drawing or 1 px on screen,
+    whichever is more, and the selection 3 px or 2 px on screen (`--analyzr-net-zoom`, which the
+    renderer sets on the canvas): at the overview's fits 0.394 and 0.323 the selection is 2 px on
+    screen and a reached box's outline 1 px, where both were thinner before the review round
+    (1.2 and 0.8 px at 0.394). The hit's ring keeps room on screen to the selection's border:
+    0.58 px at 0.394, 0.29 px at 0.323. The paths mark their processes as the impact does:
+    „gilt“ where a path through one needs no open relation, else the tint; the target carries
+    „Ziel“ (D3), also when no path reaches it, then without a look. The start is the selection
+    and never marked. An edge an analysis goes over draws in schwarz at 2.5 px (the search hit's
+    blau where it is one too); the legend names the dark lines. Where marks meet, the hit's ring
+    stays outside the box and the tint or outline on it. A stronger tint is not possible within
+    the map's colour rule (UX review, "For the owner").
+  - D3. The analysis's tag (§4.8 leaves the distance's place open): an impact's distance, or
+    „Ziel“ on the paths' target, at the count tag's place: inside the process's own box,
+    `TAG_INSET` from its right border, 13 px tall, 600 at 11 px, from zoom 0.3 at every zoom.
+    From 0.3 to 0.85 no box shows its count tag while an analysis is shown: a „2“ in a round
+    blau tag beside a „2“ in a square grey one read two ways at 11 px (UX review). A name is cut
+    only before an analysis's tag then; the count tags are back when the analysis closes, and
+    the process view and „Liste“ keep the open ends. From 0.85 the tag stands beside „n offen“
+    on the border, and the two lines wrap to the room left of it, reckoned at the least zoom
+    0.85 stands for, so they end 4 px on screen before it there and further above. Below 0.3
+    none, as no box shows a name there (decision 48); the labels kept below 0.3 stay the hits',
+    the selection's and its neighbours'. Round, filled blau with weiss for „gilt“, framed blau
+    otherwise (open, or a target no path reaches); a screen reader reads „Abstand 2, gilt“ or
+    „Ziel, nur über offene Relationen“. jsdom checks the tag inside its box, on no other box,
+    clear of its name, „n offen“ and „2×“, at 0.2995, 0.3, 0.323, 0.394, 0.6, 0.849, 0.85, 1 and
+    1.5, with even advances and Geist's figures.
+  - D4. The reasons, of which §4.8 gives two: for dependents „ruft „X“ auf“, „empfängt „Name““,
+    „fängt das Signal „Name““, „startet, wenn „X“ endet“, „über eine manuelle Relation“ (§3.2's
+    words, decision 50 (3)) and for a flow „empfängt „Name“ im Modell“; for dependencies „wird von
+    „X“ aufgerufen“, „sendet „Name““, „sendet das Signal „Name““ and „sein Ende startet „X““. Past
+    distance 1 a message or signal adds „von „X““ (or „an „X““); without one known name it says
+    „eine Nachricht“ or „ein Signal“ with the process. The name comes from the `via` edge of the
+    network answer the browser holds (`viaEdgeKey`, the core's orientation): the label of the
+    sending element its relations share where the answer lists all of them, as the edge view shows
+    it, else its one key (`messageName`), so a technical name such as „KreditpruefungAbgeschlossen“
+    shows only where no label is known. „Über einen allgemeinen Namen“ comes from the same edge
+    where all its names are generic. The dependencies' heading is „„Order handling“ hängt ab von:“
+    (§4.8 words only the dependents').
+  - D5. No depth control: §4.8 asks for „Tiefe: bis 3“ only; `?depth=` sets another. The paths
+    view says „Länge: bis 6 Verbindungen“ in the same way („bis 1 Verbindung“ for one).
+  - D6. „Nur über geltende Relationen“ (`include=accepted`), a checkbox in both answers: without
+    it the hint „Über geltende Relationen gibt es keinen Weg, über offene schon.“ could not occur.
+  - D7. Caps for UX9's 60 controls: 20 rows, then „und n weitere“ of `reachedCount`; 20 options
+    in the „Nach …“ picker at once (`PickerList` takes `shown`), the search narrowing the rest,
+    then „Wege zeigen“; three open ends listed under „Hier endet das Wissen …“. Each path is a
+    numbered chain of names with type icons (images named by the type), and says „gilt“ or „nur
+    über offene Relationen“; past the search's budget the count reads „Mindestens 12 Wege, …“.
+    „Mehr Wege als gezeigt.“ shows where more paths were found than listed; a search that ended
+    early says „Die Suche endete vorzeitig; es können mehr sein.“, or with no path found „Die
+    Suche endete vorzeitig; es kann einen Weg geben.“ A row's separators stay with what follows
+    them, so no line ends with „·“, and its button is described by its reason and certainty.
+  - D8. No stale answer: the panel and the drawing show an answer only when it repeats the
+    question asked (`answers`: process or start and target, direction, depth or hop limit,
+    include), whatever the cache holds or arrives late.
+  - D9. The answers are a chunk of their own (`network-analysis-answers.tsx`,
+    `lib/network-analysis.ts`), which the process view starts loading as it mounts (D12): in the
+    page they took the map-only code to 29.6 KB of 30. The bundle guard counts what opening the
+    map loads, as before, and what the answers share with the page as the map's; it logs the
+    answers' chunk (2.9 KB) and checks it stays out of the entry and the map-only code, without
+    zod and diagram-js. No budget changed; the owner then gave the chunk a ceiling of its own,
+    4 KB gzip (decision 50 (4), `NETWORK_ANSWERS_CEILING`).
+  - D10 (a defect, fixed in stage 2). Beside „Liste“ the panel broke UX9's 60 controls: `ui-load`
+    counted 63 for „Order handling“'s process view beside a full page (S4's 60 and the three
+    questions), 84 with the „Nach …“ picker open and 69 with the fullest impact (the 18 rows of
+    „Kreditprüfung“'s dependencies). The shell, 40 rows, „Weitere anzeigen“ and „Prozesse ohne
+    Verbindung“ leave the panel ten controls, as S4's D26 reckoned for the overview. Beside
+    „Liste“ the process view lists five neighbours in all (`NEIGHBOURS_SHOWN_LIST`: incoming up
+    to two while outgoing has rows, each way leaving the other what it does not need), then „und
+    n weitere in der Ansicht „Netz““, which lists them all; the impact lists eight rows, then
+    „und n weitere in der Ansicht „Netz““ (past 20 „und n weitere, m davon in der Ansicht
+    „Netz““); the picker three options and „Wege zeigen“. While the picker is open the neighbour
+    lists fold beside „Liste“ only: beside the drawing nothing above „Weg suchen“ moves (UX
+    review; 50 controls with the picker open). jsdom counts the fullest „Liste“ with a process
+    joined to 14 others, its picker and a 23-row impact within 60; `ui-load` counts 59 for
+    each of the three on `nordwind-handel`.
+  - D11 (seen, not changed; S4's). Below 0.3 the labels kept for the hits, the selection and its
+    neighbours can overlap each other or a „2×“: 4 pairs in the overview at 1440 × 900 with
+    „Order handling“ selected or with the search „zahl“, 14 in its focus view at 1440 × 900 and
+    6 in the phone's, each zoomed out below 0.3, with or without an analysis. S5 adds nothing
+    below 0.3, so `network.spec` checks no touching there and prints the pairs. Dropping
+    colliding labels by priority (the selection, the hits, then the neighbours) would mend it.
+  - D12 (a defect, fixed in the review round). From the request to the panel's first row took
+    about 310 ms while the request took 4: the first answer after a page load suspended on its
+    chunk, and React 19.3.1 reveals a Suspense boundary's content no sooner than 300 ms after its
+    fallback („Wird berechnet …“) showed (`FALLBACK_THROTTLE_MS`). The chunk now loads through a
+    loader of its own (module state, no Suspense), which the process view starts as it mounts;
+    from the request to the panel's first row takes 15 to 23 ms (median, "Numbers" below).
+- **The marks' rule, and why it keeps decisions 47 and 48**: an analysis adds text to the canvas
+  only as its tag (a distance or „Ziel“), and the tag keeps the count tag's rule: one tag per
+  box, inside its own box, 600 at 11 px in a 13 px tag that does not scale (so 11 px on screen at
+  every zoom), shown only from 0.3, where names show; from 0.3 to 0.85 in the count tag's place,
+  with no count tag in any box while the analysis is shown, the name on one line cut before it;
+  from 0.85 beside „n offen“, the two lines wrapped to end before it. Everything else is a look
+  on what is drawn (an outline, a tint, a line's colour and width), which covers no name and no
+  tag. The overlays pass pointer events; the tag is round and blau, and a screen reader reads
+  „Abstand 2, gilt“, so no number reads two ways. The search hit's dashed ring stays 5 px outside
+  the box, the selection's border is at least 1.5 times a reached box's on screen at every zoom
+  (2 px and 1 px at the overview's fits), a reached box's outline or tint is on the box, so the
+  three tell apart where they meet (`network.spec` checks each pair on „Kreditprüfung“, „Order
+  handling“ and „Auskunftei-Schnittstelle“ at 1440 × 900 and 1280 × 800, with the widths on
+  screen and the ring's room). Measured in Chromium: the smallest text 11.0 px at every fit
+  (10.9999997 px at 0.323), no tag touching a name or another overlay from 0.3 up, the least room
+  before an analysis's tag 3.4 px (18 tags at 0.323, 1280 × 800; S4's count tags 4.2 px there),
+  4.5 px at the fit 0.394 (the 17 tags of „Order handling“'s dependencies), 5.0 px before
+  „Ziel“, and 4.3 px at 0.407 in the focus views.
+- **Tests** (jsdom): `network-page.test.tsx` 15 more in stage 1 (the URL's analysis and its
+  round trip; the dependents and dependencies as answered, in content and order, with reasons,
+  certainty, the generic name, the reply rule's count and the open ends; the cap; the way in and
+  back with the focus; `include`; no stale answer; failure, past a read bound and a gone process;
+  „Weg suchen“ with its folded search and the paths; each hint; a gone target; reload and a link
+  out and back; the phone's focus view; viewers and the demo write nothing);
+  `network-canvas-lib.test.ts` 5 more (the drawing state; the tag's geometry; none below 0.3 or
+  dimmed; the cut and the wrap and back; the stylesheet's marks); `network-analysis-lib.test.ts`
+  new (7). Mutations, each failing tests and then undone (17): `answers` without the direction, a
+  call's orientation turned, the count tag beside the distance, a distance below 0.3, the cut
+  beside the count tag only, no wrap from 0.85, the wrap reckoned at 1, the start marked, a
+  hidden edge as a way, an analysis without a process, depth 11, another process keeping the
+  analysis, marks under the edge view, no generic flag, „und n weitere“ of the shown rows, a
+  dashed open look, „Mehr Wege als gezeigt.“ only when incomplete. Stage 2 added three for D10.
+  The review round added 12: a message named by its label; the arrow keys, Enter and Esc in „Nach
+  …“; the process view afresh; the start's click keeping the analysis; the ETag and 304 of both
+  routes; no impact asked for an unknown process; the floating „Ganzes Netz“ beside an analysis;
+  a search cut short with and without a path; the paths' marks, with and without a path; and it
+  changed others (no count tag while analysed, the uncut name, the zoom on the canvas, the
+  target's tag, „Wege zeigen“, no fold beside the drawing, the texts). Its mutations, each failing
+  a test and then undone (22): the arrow key asking, no `key`, no Esc, the start's click dropping
+  the analysis, no ETag sent, an impact asked without a process, the floating „Ganzes Netz“
+  hidden beside an analysis, „Mehr Wege“ when incomplete, the wrong text with no path, the key
+  before the label, the separators free, no description, the count tag while analysed, the
+  target unmarked, a path's process „gilt“ on open paths only, the fold beside the drawing, no
+  zoom on the canvas, „in der Liste“, the impact's rest without its place, the old trigger text,
+  „1 Verbindungen“, the name cut for a hidden count tag.
+- **Numbers**: the web suite 874 tests in 55 files (stage 2: 862; stage 1: 859; S4: 828 in 54);
+  the map-only code 29.6 KB of 30 (stage 2: 29.0; page 13.9, a chunk the page shares with the
+  canvas and the answers 5.9, canvas 9.8), the answers 2.9 KB, the entry 235.2 KB, the worker
+  467.1 KB, the chain-only code 24.1 KB, diagram-js 73.3 KB. On `analyzr-m5` (median of 7 loads
+  each): from the request to the panel's first row, the dependencies of „Order handling“ asked on
+  the drawn map 23 ms (17 to 27), from a link 20 ms (18 to 25); the paths „Order handling“ →
+  „Rechnungsstellung“ 15 ms (12 to 17) and 18 ms (15 to 29); each request 4 ms (before the
+  review round 288 to 315 ms, D12). The request to the drawn overview 339 ms (316 to 615; stage
+  2: 346). `ui-load`'s controls at 1440 × 900: beside the drawing the fullest impact
+  („Kreditprüfung“) 33, the dependents of „Order handling“ 18, its dependencies 32, „Weg suchen“
+  open 50, a path 15, ten paths 15; beside „Liste“ with a full page the process view 59, „Weg
+  suchen“ 59, the fullest impact 59, ten paths 51. At 390 × 844: the focus view's sheet with the
+  dependencies 30, „Weg suchen“ 47, a path 10 (the sheet expanded 13, with the floating „Ganzes
+  Netz“); „Liste“ with the fullest impact 49 (the sheet expanded 59). No ids on any screen.
+- **e2e runs** (Playwright 1.66 with Chromium's sandbox through a scratch config with
+  `chromiumSandbox: true`; a process listing on the first run of each round showed no
+  `--no-sandbox`), on `analyzr-m5` (`nordwind-handel` seeded and worked by the simulation agent to
+  no-work: 32 tasks, 48 proposals, 29 placements; event 253, 32 nodes, 56 edges):
+  `network-harness` 5 passed; `network.spec` 20 passed (S4's 10 and ten for S5: both questions
+  on „Kreditprüfung“ and „Order handling“ with §3.2's pins, the dependents of „Order handling“
+  without „Dealer onboarding“ and with „Auskunftei-Schnittstelle“; the panel equal to the REST
+  answer in content and order; a path through the picker and „Wege zeigen“, its processes'
+  looks and „Ziel“; „Kein Weg“ with the hints `reverse-exists`, none and `exists-with-open`, the
+  target still marked, and 15 paths of which ten are listed; `rejected-only` cannot occur, as the
+  landscape has no rejected relation; a reload restoring each analysis; the focus view at 390 px,
+  its shots taken once the sheet stands still; no count tag while an analysis is shown; the
+  borders' widths on screen and the ring's room at both fits; names of 90 letters without a
+  break inside the panel, which fails with the review round's wrapping undone; no
+  `securitypolicyviolation`, no write request; the tags at both fits, after „Vergrößern“ and in
+  the focus views); `ui-load` 34 passed; `smoke` 5 passed; `value-chain.spec` 16 passed. Its
+  „CSS check: the chain page is unchanged after the review screen“ still failed in about one run
+  of three with `ui-load` and `smoke` after stage 2's settled shot: the two shots differed in 62
+  pixels at the header card's rounded corners by 1 or 2 levels, Chromium compositing the card's
+  backdrop blur over the paper's dots not bit for bit alike in two page instances (the blur off
+  for the shots moved the noise into labels, up to 56 levels). In a commit of its own the shots
+  are decoded in the page's browser and may differ by 8 levels per channel (a leaked
+  letter-spacing of 0.4 px differs by 184 and fails); then eight runs passed, four of them with
+  the 62 pixels. `demo.spec` 10 passed on a demo stack of its own (`analyzr-m5-demo`,
+  `nordwind-handel` only, `demo-bootstrap.ts`, the server restarted with `ANALYZR_DEMO=readonly`
+  on `analyzr_demo`), its map test reading an impact and a path through „Wege zeigen“ with GET
+  requests only. Both stacks, their volumes and the image were removed.
+- **For the owner** (from the review round; nothing here is decided by S5):
+  1. The answers' chunk had no budget of its own (spec and rules reviews): 2.9 KB gzip, loaded
+     once a process is selected, outside the map's 30 KB (29.6 KB). Decided 2026-12-23 (decision
+     50 (4)): „Eigene Grenze 4 KB“; the bundle guard holds it, the map's 30 KB unchanged.
+  2. D11: the labels kept below 0.3 can overlap (S4's, seen again with an analysis).
+  3. Past `MAX_NETWORK_PROCESSES`, a path through a process outside the overview's first 2,000
+     that is no neighbour of the start names that hop „unbekannter Prozess“ (adversarial review,
+     from code): `NetworkHop` carries no name. Hop names in `NetworkPaths` would be a contract
+     change; saying plainly that the name is unknown would not.
+  4. „über manuelle Relation“ (§3.2's table) read without its article; the UX review proposed
+     „über eine manuelle Relation“. Decided 2026-12-23 (decision 50 (3)): „über eine manuelle
+     Relation“, in §3.2, the reason and its tests.
+  5. The tint of open ones is faint (UX review: 1.13:1 against white; below 0.3, without tags,
+     „gilt“ and open differ by it alone). The map's stylesheet takes `--cd-*` tokens only, no
+     `color-mix` (`theme.test.ts`); `info-soft` is the only soft blau, and a `fill-opacity`
+     would let the paper's dots through. A stronger look needs a new token or another encoding.
+  6. S4's D29 (UX review, not S5's): in the phone's stacked focus view at zoom 1, „1 offen“ on a
+     box's top border crosses the bottom border of the box above.
+  7. S4's edge view lets a long name without a break push the panel sideways, and „Liste“'s
+     table overlaps the same way (adversarial review, outside S5), for S3 to S5's pull request.
+  8. The search hit's ring stays 5 px of the drawing outside the box while the selection keeps
+     2 px on screen (D2), so on a selected hit the ring nearly meets the selection's border at
+     the overview's fits: 0.29 px at 0.323, 0.58 px at 0.394, still seen as a fringe (the final
+     check). A ring kept apart on screen needs its geometry redrawn with the zoom.
+- **Handed on**: to S6, whose „Schritt“ joins the overview's panel: beside „Liste“ the process view
+  and both answers now fill the panel's ten controls too, so a control S6 adds to the process view
+  or the answers needs room made for it; a step's dimming and an analysis's marks must not meet
+  unexplained. To S3 to S5's pull request: "For the owner" above, Q10, the rebase onto `main` (S5
+  stays on S4 at `e44842c` until then), the plugin's provisional 0.1.14.
+- **Gates**: the gate runner's 17 steps on the review round's head before the push, after this
+  text was written: install, §6.7's gates with `eval:network`, the reports' diff, the plugin,
+  procedure and client generators, the notices, a clean tree and the plugin's validation. S3 to
+  S5's pull request quotes their `summary.txt`.
+- **Decision 50** (2026-12-23, after S5's final check): (1) S6 next, on its own branch stacked on
+  S5, and HANDOFF's pull request for decisions 49 and 50 beside it; (2) Q8 „Ansichten als Link,
+  ohne gespeicherte Positionen“, so S8 is not built; (3) the manual relation's reason reads „über
+  eine manuelle Relation“; (4) the answers' chunk keeps within 4 KB gzip of its own. S5 applies
+  (3) and (4) on its branch; the final check's other nits (five paragraphs ending in a stub, the
+  contracts' comment calling Q7 open) were fixed before it.
+
 ## 10. Out of scope
 
 - **Runtime overlays (Camunda 7 and 8 Operate)**: later, not in M5 (Q6, decision 42 (6)).
@@ -1831,7 +2983,8 @@ seeds at 0.3 or more:
 
 - The fit follows the edges far more than the processes. At 56 edges every process count from 12
   to 80 keeps a median of 0.327 or more; at 60 edges 24 processes are at 0.302, and at 64 edges
-  36 and 40 processes fall below 0.3. Hence 56 edges.
+  36 and 40 processes fall below 0.3. Hence S2's 56 edges; the owner raised the bound to 60
+  (Q9, decision 46 (2)), where every median stays at 0.3 or more.
 - The processes do not limit G5 at that size. 48 processes, half again the largest corpus
   landscape, keep the overview's boxes few; 48 / 56 has a median of 0.387.
 - G1 stays far below its budget: each seed's fastest layout took at most 94 ms in the grid, 277
@@ -1844,9 +2997,15 @@ seeds at 0.3 or more:
   more compactly (the fixture 0.436 at 32 / 56). The map therefore also checks the drawing:
   below 0.3 it shows the focus prompt, as above the cap (§4.9, `overviewFits`, §9 "S2 as
   delivered" D14).
-- The fixture sits exactly at the edge bound: one more live edge on its landscape, and the map
-  opens with the focus prompt. The bound is a threshold fixed before the first holdout run, so
-  S2 leaves it; Q9 asks whether S4 raises it, which the fallback by fit makes safe.
+- The fixture sat exactly at S2's edge bound: one more live edge on its landscape, and the map
+  would have opened with the focus prompt. The bound is a threshold fixed before the first
+  holdout run, so S2 left it; Q9 asked whether S4 raises it, which the fallback by fit makes
+  safe, and the owner chose 60 (decision 46 (2)).
+- Measured again at 60 edges (S4, 2026-12-21, the same grid and seeds): every cell of the table
+  above came out identical (the layout is deterministic), and each seed's fastest layout took at
+  most 90 ms of CPU at 60 edges, 317 ms at 100 / 175. Seeds 1 to 8 of 24 / 60 alone have a
+  median of 0.294 (2 of 8 at 0.3 or more), so the gate's synthetic sizes take all 16 seeds (§9
+  "S4 as delivered" D1).
 
 **Impact, type-blind.** Along the arrows „Order handling“ reaches 12 processes; „Kreditprüfung“
 reaches 20 of the other 31 against the arrows and 12 along them. „Dealer onboarding“ shows up two
@@ -1927,7 +3086,7 @@ waits for S4, the issue #2 comment for the owner's OK after S0's merge, and the 
     value chain step, the step is a filter;
   - that views are links in M5 and that named views with positions are asked at S6 (Q8).
 - **Stale numbers:**
-  - the bundle guard's comment says 228.1 KB; the entry measures 234.5 KB (S4 fixes the comment);
+  - the bundle guard's comment said 228.1 KB; the entry measured 234.5 KB (done in S4);
   - HANDOFF §7 "M4" said the entry is 199.8 KB and the chain-only code 37.0 KB; they are 234.5
     and 24.3 KB (done in S0);
   - DEVELOPMENT.md's schema paragraph ended at `0023_finding_name_fan_out`;
@@ -1943,10 +3102,14 @@ waits for S4, the issue #2 comment for the owner's OK after S0's merge, and the 
 
 ## 13. Open questions for the owner
 
-Written on „mach weiter“ with no recorded reaction to the prototype (decision 41 (1)), so Q1, Q5
-and Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on
-2026-12-19 (decision 42); Q7 and Q8 are asked at their slices, and Q9, which S2's reviews raised,
-at S4. Each answer is recorded as the quoted option label; the recommended option comes first.
+Written on „mach weiter“ with no recorded reaction to the prototype (decision 41 (1)), so Q1, Q5 and
+Q7 restate its findings for an explicit answer. Q1 to Q6 were asked at S0 and answered on 2026-12-19
+(decision 42); Q7 and Q8 are asked at their slices, Q9, which S2's reviews raised, at S4, and Q10 to
+Q12, which the reviews of S3 and S4 raised, with S3 to S5's pull request; Q11 and Q12 were answered
+before it, on 2026-12-22 (decision 47). Q13 and Q14 came from the checks of decision 47's round and
+were decided the same day (decision 48). Q7 was decided at S5, on 2026-12-23 (decision 49), and Q8
+before S6, the same day (decision 50). Each answer is recorded as the quoted option label; the
+recommended option comes first.
 
 **Asked at S0, decided**
 
@@ -2055,6 +3218,7 @@ at S4. Each answer is recorded as the quoted option label; the recommended optio
    Reason: type-blind reach let „Kreditprüfung“ touch 20 of 31 processes and made „Dealer
    onboarding“ look dependent on „Order handling“; the rule removes that and says when it held
    something back. Until decided: (a), depth 3.
+   Decided 2026-12-23 (decision 49): „Je Art, mit Antwortregel“.
 
 8. **Q8 – Saved views?** (at S6; issue #2's „named views with positions and filters per
    project“)
@@ -2070,6 +3234,8 @@ at S4. Each answer is recorded as the quoted option label; the recommended optio
    Reason: positions are stored only on (c): the layout is deterministic per `graphKey`, stored
    positions go stale with every ingest, and dragging would be editing on the map; a link shows
    the same picture, works in the demo and writes nothing. Until decided: (a).
+   Decided 2026-12-23 (decision 50 (2)): „Ansichten als Link, ohne gespeicherte Positionen“; S8
+   is not built.
 
 9. **Q9 – How many edges may the overview have?** (at S4, before the map is built; S2's overview
    cap, §6.1, and its rule that the map draws no overview below scale 0.3, §4.9)
@@ -2085,4 +3251,84 @@ at S4. Each answer is recorded as the quoted option label; the recommended optio
    Reason: the event-253 fixture has 32 processes and 56 live edges, exactly the edge bound. The
    bound is a threshold of §6.1, fixed before the first holdout run, so S2 does not move it on
    its own; with the rule by fit a higher bound shows more overviews and never an unreadable
-   one. Until decided: (b).
+   one. Decided 2026-12-21 (decision 46): „Kappe auf 60 Kanten, Lesbarkeit entscheidet“.
+
+10. **Q10 – How large may a project be for the network?** (with S3 to S5's pull request; S3's
+    reviews, §9 "S3 as delivered" D1 and D16)
+    - (a) „Lesegrenzen bleiben, Kosten gemessen“ (recommended): 5,000 models and 50,000
+      relations as §2.7 proposed. At the bounds no entry fits the memo, so every request reads
+      and projects: 3.4 to 4.1 s on the dev VM, about 0.5 s of it CPU on the event loop; one
+      read in flight per project and `seq` (D10). Projects that large are written by their
+      owner's imports and agents; the demo's are far below.
+    - (b) „Relationen auf 20.000 senken“: the overview, impact and paths of more projects come
+      from the memo, but a landscape past 20,000 relations gets no map at all, only the totals.
+    - (c) „Größere Einträge im Speicher“: raise the memo's entry bound (8 MiB) or keep the graph
+      under a bound of its own; at the bounds the graph alone counts about 40 MB, so 64 MiB keep
+      one such project.
+
+    Reason: the stress landscape (496 models, 912 relations) is far below the bounds and answers
+    from the memo in 9 ms; a slow answer for a very large project is better than none, and a
+    burst of requests reads once. `MAX_NETWORK_EDGES` stays at 1,000 in each option, since it
+    bounds the answer's size (D1). Until decided: (a).
+
+11. **Q11 – Does the overview show names where it is drawn below zoom 0.45?** (with S3 to S5's
+    pull request; S4's reviews)
+    - (a) „Einzeilige Namen ab 0,3“ (recommended): between 0.3 and 0.45 every box shows its
+      name on one line of 11 px, cut to the box with „…“ (about a dozen characters at 0.394);
+      from 0.45 the two lines of §4.4. At event 253 the overview opens with names at 1440 × 900
+      (0.394) and 1280 × 800 (0.323).
+    - (b) „Bei 0,45 öffnen“: the overview opens at zoom 0.45 around the most connected
+      processes, with names, and the rest is reached by panning or „Einpassen“.
+    - (c) „So lassen“: as §4.4 says and S4 built: below 0.45 only the hits, the selection and
+      its neighbours keep an 11 px label; the other boxes stay empty until a zoom or a
+      selection.
+
+    Reason: §4.4 hides names below 0.45, while §4.9 and decision 46 (2) draw the overview from
+    0.3, so on the screens where it is drawn it opens with 32 empty boxes (the owner's
+    screenshot `m5-01`); the panel's „Am stärksten verbunden“ and „Prozess suchen …“ name them.
+    A name of 13 px at 0.394 is 5 px tall; a label fixed at 11 px fits the 87 × 20 px box on one
+    line. Decided 2026-12-22 (decision 47): „Einzeilige Namen ab 0,3“.
+
+12. **Q12 – Which synthetic landscapes does `eval:network` gate?** (with S3 to S5's pull
+    request; S4's reviews, §9 "S4 as delivered" D1)
+    - (a) „Seeds 1 bis 16“ (recommended): as S4 gates, the grid Q9's answer cited; at 24 / 60
+      the median fit is 0.302, 8 of the 16 seeds fit at 0.3 or more, so about half of such
+      landscapes open with the focus prompt.
+    - (b) „Seeds 1 bis 8, G5 bei 24 / 60 nur berichtet“: S2's seeds; 24 / 60 has a median of
+      0.294 there, so G5 for that size is printed, not gated.
+    - (c) „Seeds 1 bis 8, Kappe 56“: S2's gate unchanged; the cap goes back to 56 edges, against
+      decision 46 (2).
+
+    Reason: D1 changed §6.1's gated row so that the statement Q9 put to the owner stays checked;
+    the margin is small, so an update of elkjs re-runs `--grid` before the gate is trusted (S4's
+    hand-over to S5). Decided 2026-12-22 (decision 47): „Seeds 1 bis 16“.
+
+13. **Q13 – How does a box with its name on one line show its open ends?** (S4's final check of
+    decision 47's round, S1; asked with the screenshots `m5-01` and `m5-07`)
+    - „Zahl im Kasten“: in the one-line range the number as a small tag at the right end inside
+      the process's own box (the owner's preview „│ Marketpl… (1)│“), the name cut that much
+      earlier (about two characters at the fit 0.394); the tag always belongs to its box and
+      never lies over another one. Where names are on two lines „n offen“ stays as it was
+      before decision 47's round (§9 D29).
+
+    Reason: with D34's places the „1 offen“ of „Marketplace order import“ stood beside
+    „Auskunftei“ and read as its count, and at 1280 × 800 the badges of „Marketplace order
+    import“ and „Order handling“ touched. This records the option chosen. Raised and decided
+    2026-12-22 (decision 48): „Zahl im Kasten“. Interpretation, the main session's: since Q14
+    moves the two lines to 0.85, the tag covers the whole one-line range from 0.3 to 0.85, and
+    „n offen“ shows as before only with two lines, from 0.85; an 18 px badge on a one-line box
+    between 0.45 and 0.85 would cover the name's end. Below 0.3, where no box shows a name,
+    „n offen“ was to stay fully above its box's right end (D29) unless that conflicts; the
+    review of decision 48 found it does: there it covered the box above (S1 again), so below 0.3
+    no box shows its open ends (§9 D45).
+
+14. **Q14 – From which zoom does a name show on two lines?** (decision 47's render review, R2)
+    - „Eine Zeile bis 0,85“: names stay on one line of 11 px on screen up to zoom 0.85, the cut
+      growing with the zoom (about 18 characters at 0.6); from 0.85 the two lines of 13 px of
+      the drawing, at least 11.05 px on screen there. The threshold is 0.85 as the label says,
+      not 11 / 13 (0.846), and a name never gets smaller on screen when the zoom grows.
+
+    Reason: from 0.45 the two lines' 13 px of the drawing showed at 5.9 px on screen, so a zoom
+    step across 0.45 shrank the names from 11 px, and „Vergrößern“ from the fit 0.394 (to 0.549)
+    showed them at 7.1 px. This records the option chosen. Raised and decided 2026-12-22
+    (decision 48): „Eine Zeile bis 0,85“.

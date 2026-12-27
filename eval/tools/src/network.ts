@@ -88,14 +88,18 @@ export const G1_BUDGET_MS = 1_000;
 export const GATED_LIMIT_MS = 60_000;
 /** Wall time the stress variant may take; past it the console reports `too large`. */
 export const STRESS_LIMIT_MS = 20_000;
-/** Seeds per gated synthetic size. */
-export const SYNTHETIC_SEEDS = 8;
 /** Seeds per size of the grid the overview cap was derived from (`--grid`). */
 export const GRID_SEEDS = 16;
 /**
+ * Seeds per gated synthetic size: the grid's 16 (M5 §9 "S4 as delivered" D1). With the cap at 60
+ * edges (decision 46 (2)) the first 8 seeds of 24 / 60 have a median fit of 0.294, all 16 of
+ * them 0.302, the figure the owner decided on.
+ */
+export const SYNTHETIC_SEEDS = GRID_SEEDS;
+/**
  * The gated synthetic sizes: the cap's edges among 24, 36 and 48 processes (M5 §11 "Overview
- * cap"). The generator leaves some processes without an edge, so seeds 1 to 8 lay out 23 to 24,
- * 33 to 36 and 43 to 47 processes: the cap's process bound itself is not reached (the console
+ * cap"). The generator leaves some processes without an edge, so seeds 1 to 16 lay out 23 to 24,
+ * 31 to 36 and 42 to 47 processes: the cap's process bound itself is not reached (the console
  * prints the range). G1 to G4 and determinism hold on every seed, G5 on the median of the seeds.
  */
 export const SYNTHETIC_GATED: ReadonlyArray<{ processes: number; edges: number }> = [

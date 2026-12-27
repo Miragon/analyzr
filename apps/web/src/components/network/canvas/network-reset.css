@@ -1,0 +1,67 @@
+/*
+ * The process network keeps diagram-js' own look of its viewer (selection, canvas, popups) on
+ * every page (M5 §5), as `src/components/bpmn-canvas.css` keeps bpmn-io's for the BPMN canvas. The
+ * value chain renderer's stylesheet (0.11.1) maps bpmn-io's tokens and diagram-js' variables onto
+ * the Miragon CD roles on every page (`:root, [data-cd-theme], .bio-theme-parent.bio-theme-parent`
+ * and `.djs-parent.djs-parent`, unlayered, specificity 0,2,0), and it stays loaded for the rest of
+ * the session once the chain page has been opened. These rules repeat its selectors one class
+ * deeper under `.analyzr-net` (0,3,0, so they win in either load order) and set what the map's
+ * `diagram-js/assets/diagram-js.css` declares, copied verbatim. The map has no bpmn-js container,
+ * so `.bjs-container` needs nothing. `test/bpmn-io-look.test.ts` fails when the renderer maps a
+ * variable these rules leave out or when diagram-js changes a value copied here. The map's own
+ * drawing takes its colours from the Miragon tokens (`network-canvas.css`).
+ */
+
+/* bpmn-io's tokens (`diagram-js.css`). */
+.analyzr-net .bio-theme-parent.bio-theme-parent {
+  --bio-surface: hsl(0, 0%, 100%);
+  --bio-surface-overlay: hsl(0, 0%, 100%);
+  --bio-surface-subtle: hsl(225, 10%, 97%);
+  --bio-surface-medium: hsl(225, 10%, 95%);
+  --bio-surface-inverted: hsl(0, 0%, 22%);
+  --bio-surface-inverted-subtle: hsl(225, 10%, 35%);
+  --bio-text: hsl(225, 10%, 15%);
+  --bio-text-subtle: hsl(225, 10%, 35%);
+  --bio-text-subtlest: hsl(225, 10%, 55%);
+  --bio-text-on-inverted: hsl(0, 0%, 100%);
+  --bio-border: hsl(225, 10%, 75%);
+  --bio-border-disabled: hsl(225, 10%, 90%);
+  --bio-primary: hsl(205, 100%, 40%);
+  --bio-primary-surface: hsl(205, 100%, 95%);
+  --bio-danger: hsl(360, 100%, 45%);
+  --bio-danger-surface-subtle: hsl(360, 100%, 97%);
+  --bio-selected-surface: var(--bio-surface-medium);
+  --bio-selected-text: var(--bio-text);
+  --bio-focus: hsl(205, 100%, 40%);
+  --bio-focus-surface: hsl(205, 100%, 95%);
+  --bio-canvas-accent: hsl(205, 100%, 40%);
+  --bio-canvas-accent-subtle: hsl(205, 100%, 75%);
+  --bio-shadow: hsla(0, 0%, 0%, 30%);
+  --bio-shadow-subtle: hsla(0, 0%, 0%, 10%);
+  --bio-radius-sm: 2px;
+  --bio-radius-md: 3px;
+  --bio-radius-lg: 4px;
+}
+
+/* diagram-js' variables the renderer sets on `.djs-parent.djs-parent` (`diagram-js.css`). */
+.analyzr-net .djs-parent.djs-parent {
+  --canvas-fill-color: var(--bio-surface);
+  --bendpoint-fill-color: var(--bio-canvas-accent);
+  --bendpoint-stroke-color: var(--canvas-fill-color);
+  --lasso-fill-color: color-mix(in srgb, var(--bio-canvas-accent) 15%, transparent);
+  --popup-font-family: 'IBM Plex Sans', sans-serif;
+  --popup-border-color: transparent;
+  --popup-scrollbar-thumb-color: rgba(0, 0, 0, 0.2);
+  --resizer-fill-color: var(--bio-canvas-accent);
+  --resizer-stroke-color: var(--canvas-fill-color);
+  --search-font-family: 'IBM Plex Sans', sans-serif;
+  --search-preselected-background-color: color-mix(
+    in srgb,
+    var(--bio-canvas-accent) 15%,
+    transparent
+  );
+  --shape-connect-allowed-fill-color: var(--bio-surface-subtle);
+  --shape-drop-allowed-fill-color: var(--bio-surface-subtle);
+  --snap-line-stroke-color: color-mix(in srgb, var(--bio-canvas-accent) 30%, transparent);
+  --hover-tooltip-font-family: 'IBM Plex Sans', sans-serif;
+}

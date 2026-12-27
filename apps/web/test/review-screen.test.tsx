@@ -92,10 +92,16 @@ function setup(
     role,
     relations = [X, M, D, H],
     routes = {},
+    landscapeModels = [],
+    processOf = {},
   }: {
     role?: Project['role'];
     relations?: Relation[];
     routes?: Parameters<typeof stubApi>[0];
+    /** The landscape's models with their processes. */
+    landscapeModels?: Landscape['models'];
+    /** `processId` of facts by ref. */
+    processOf?: Record<string, string>;
   } = {},
 ) {
   stubApi({
@@ -109,7 +115,7 @@ function setup(
   const landscape: Landscape = {
     projectId: 'prj_01DEMO',
     seq: 1,
-    models: [],
+    models: landscapeModels,
     relations,
     findings: [],
   };
@@ -135,7 +141,9 @@ function setup(
       revisionId: m.headRevisionId,
       factsVersion: '1',
       processes: [],
-      facts: facts.filter((f) => f.modelKey === m.key),
+      facts: facts
+        .filter((f) => f.modelKey === m.key)
+        .map((f) => (processOf[f.ref] ? { ...f, processId: processOf[f.ref]! } : f)),
       messageFlows: [],
     });
     queryClient.setQueryData(contentQuery(ref).queryKey, { xml: `<xml model="${m.key}"/>` });
@@ -258,6 +266,76 @@ describe('the review screen since UX5', () => {
     expect(back.getAttribute('href')).toBe('/projects/demo/open-questions');
   });
 
+  it('leads back to „Prozessnetz“ when opened from the map, and shows the relation there (M5 §4.2)', async () => {
+    const ref = encodeURIComponent('a/one#P_One');
+    setup(`/projects/demo/review/rel_01X?from=network&process=${ref}`, { role: 'owner' });
+    const back = await screen.findByTestId('review-back');
+    expect(back.textContent).toBe('Prozessnetz');
+    const url = new URL(back.getAttribute('href')!, 'http://localhost');
+    expect(url.pathname).toBe('/projects/demo/network');
+    expect(url.searchParams.get('process')).toBe('a/one#P_One');
+    const show = await screen.findByTestId('review-network');
+    expect(show.textContent).toBe('Im Prozessnetz zeigen');
+    expect(
+      new URL(show.getAttribute('href')!, 'http://localhost').searchParams.get('process'),
+    ).toBe('a/one#P_One');
+  });
+
+  it('leads back to the map as it was: its state checked as the map checks its own URL', async () => {
+    const ref = encodeURIComponent('a/one#P_One');
+    const map = encodeURIComponent(
+      JSON.stringify({ view: 'list', focus: 1, types: 'call,nonsense', shown: 80, x: 'y' }),
+    );
+    setup(`/projects/demo/review/rel_01X?from=network&process=${ref}&map=${map}`, {
+      role: 'owner',
+    });
+    const back = await screen.findByTestId('review-back');
+    const url = new URL(back.getAttribute('href')!, 'http://localhost');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      view: 'list',
+      focus: '1',
+      types: 'call',
+      shown: '80',
+      process: 'a/one#P_One',
+    });
+  });
+
+  it('shows the source’s process in the map, found from its fact', async () => {
+    setup('/projects/demo/review/rel_01X', {
+      role: 'owner',
+      landscapeModels: [
+        {
+          id: models[0]!.id,
+          key: 'a/one',
+          name: null,
+          stage: 'incorporated',
+          processes: [
+            {
+              ref: 'a/one#P_One',
+              processId: 'P_One',
+              name: 'Eins',
+              participantName: null,
+              isExecutable: true,
+            },
+            {
+              ref: 'a/one#P_Two',
+              processId: 'P_Two',
+              name: 'Zwei',
+              participantName: null,
+              isExecutable: true,
+            },
+          ],
+        },
+      ],
+      processOf: { 'a/one#S': 'P_Two' },
+    });
+    const show = await screen.findByTestId('review-network');
+    expect(
+      new URL(show.getAttribute('href')!, 'http://localhost').searchParams.get('process'),
+    ).toBe('a/one#P_Two');
+    expect((await screen.findByTestId('review-back')).textContent).toBe('Zu prüfen');
+  });
+
   it('answers a held relation from the decision bar instead of „Vormerken“', async () => {
     setup('/projects/demo/review/rel_01H?view=held', { role: 'owner' });
     const panel = await screen.findByTestId('decision-panel');
@@ -272,6 +350,51 @@ describe('the review screen from a result view of „Relationen“ (UX9)', () =>
   const proposals = ['b/two#C', 'b/two#U', 'c/three#Z'].map((to, i) =>
     relation({ id: `rel_01P${i + 1}`, from: 'a/one#S', to }),
   );
+
+  it('opened from the map, a decision stays on the relation with the way back (M5 §4.2)', async () => {
+    let relations = proposals;
+    const landscape = (): Landscape => ({
+      projectId: 'prj_01DEMO',
+      seq: 2,
+      models: [],
+      relations,
+      findings: [],
+    });
+    const map = encodeURIComponent(JSON.stringify({ view: 'list' }));
+    const ref = encodeURIComponent('a/one#P_One');
+    const { router, user } = setup(
+      `/projects/demo/review/rel_01P1?from=network&process=${ref}&map=${map}`,
+      {
+        role: 'owner',
+        relations,
+        routes: {
+          'POST /api/v1/projects/demo/relations/rel_01P1/decision': () => {
+            relations = relations.map((r) =>
+              r.id === 'rel_01P1' ? { ...r, status: 'accepted' as const, version: 2 } : r,
+            );
+            return json({ relation: relations[0], corrected: null });
+          },
+          'GET /api/v1/projects/demo/landscape': () => json(landscape()),
+          'GET /api/v1/projects/demo/relations/rel_01P1': () => json(relations[0]),
+          'GET /api/v1/projects/demo/relations/rel_01P1/assertions': () =>
+            json({ items: [], nextCursor: null }),
+          'GET /api/v1/projects/demo/models': () => json({ items: models, nextCursor: null }),
+        },
+      },
+    );
+    const panel = await screen.findByTestId('decision-panel');
+    await user.click(within(panel).getByRole('button', { name: /Annehmen/ }));
+    await waitFor(() => expect(relations[0]!.status).toBe('accepted'));
+    // not on to the next proposal, not back to the map: the relation, and the way back to the map
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(router.state.location.pathname).toBe('/projects/demo/review/rel_01P1');
+    expect(router.state.location.search).toEqual({
+      from: 'network',
+      process: 'a/one#P_One',
+      map: { view: 'list' },
+    });
+    expect(screen.getByTestId('review-back').textContent).toBe('Prozessnetz');
+  });
 
   it('goes on from the place of a relation a decision moved out of the view', async () => {
     let relations = proposals;

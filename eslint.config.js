@@ -17,7 +17,15 @@ const CHAIN_CHUNK_PACKAGES = [
   'zod',
 ];
 const CHAIN_CHUNK_MESSAGE =
-  'Only the lazy chain chunk (src/components/value-chain/canvas/) may import the value chain renderer, schema-model, diagram-js or zod (M4 §5).';
+  'Only the lazy chain chunk (src/components/value-chain/canvas/) may import the value chain renderer, schema-model, diagram-js or zod (M4 §5); diagram-js also the lazy canvas chunk of the process network (src/components/network/canvas/, M5 §5).';
+
+/** Packages whose values only the lazy canvas chunk of the process network may import. */
+const NETWORK_CHUNK_PACKAGES = ['elkjs'];
+const NETWORK_CHUNK_MESSAGE =
+  'Only the lazy canvas chunk of the process network (src/components/network/canvas/) may import elkjs, through elk-api and the worker asset (M5 §5).';
+/** The process network's canvas boundary (M5 §4.1): no value of canvas/ outside it. */
+const NETWORK_CANVAS_MESSAGE =
+  'Outside src/components/network/canvas/ the process network canvas is known by its types (network-canvas-types.ts), the free canvas (free-canvas.ts) and the lazy import of canvas/network-canvas.tsx only (M5 §4.1).';
 
 /**
  * The web imports types from the contracts, never their zod schemas; the
@@ -31,12 +39,13 @@ const CHAIN_CHUNK_MESSAGE =
  * zod, loaded with a dynamic import, and for the process network's map (M5
  * S2, imported from S4 on) `@analyzr/contracts/network-layout` (all but
  * `paths` and `impact-merge` in lazy chunks only, which the bundle guard
- * checks, `network-layout` from S4 on, M5 §9 "S2 as delivered" D11).
+ * checks, `network-layout` from S4 on, M5 §9 "S2 as delivered" D11: the map's
+ * page and its canvas chunk).
  * `paths` entries match the bare specifier only, so a pattern restricts
  * every other subpath.
  */
 const CONTRACTS_MESSAGE =
-  'Import types from @analyzr/client; constants live in src/lib/limits.ts; the file rule comes from @analyzr/contracts/paths, the open-question labels from @analyzr/contracts/open-question-labels, the answer sheet reader from @analyzr/contracts/open-question-csv, the personal-data check from @analyzr/contracts/personal-data, the amendment labels from @analyzr/contracts/amendment-labels, the merge of the preview batches from @analyzr/contracts/impact-merge, the schema of a bundle manifest from @analyzr/contracts/import-manifest (a dynamic import), the layout of the process network from @analyzr/contracts/network-layout (the lazy canvas chunk of the map).';
+  'Import types from @analyzr/client; constants live in src/lib/limits.ts; the file rule comes from @analyzr/contracts/paths, the open-question labels from @analyzr/contracts/open-question-labels, the answer sheet reader from @analyzr/contracts/open-question-csv, the personal-data check from @analyzr/contracts/personal-data, the amendment labels from @analyzr/contracts/amendment-labels, the merge of the preview batches from @analyzr/contracts/impact-merge, the schema of a bundle manifest from @analyzr/contracts/import-manifest (a dynamic import), the layout of the process network from @analyzr/contracts/network-layout (the lazy chunks of the map).';
 const CONTRACTS_RESTRICTION = {
   paths: [{ name: '@analyzr/contracts', message: CONTRACTS_MESSAGE, allowTypeImports: true }],
   patterns: [
@@ -134,11 +143,15 @@ export default defineConfig(
     // the generated @analyzr/client types (constants are mirrored in src/lib/limits.ts);
     // the zod-free @analyzr/contracts/paths (M6 S1), …/open-question-labels (M6 S4),
     // …/open-question-csv and …/personal-data (M6 S5a), …/amendment-labels (M6 S5c-2),
-    // …/impact-merge (M6 S2b follow-up), …/network-layout (M5, the map's lazy canvas chunk
-    // from S4 on) and …/import-manifest (UX8, a dynamic import) are the runtime imports.
+    // …/impact-merge (M6 S2b follow-up), …/network-layout (M5, the lazy chunks of the map:
+    // its page and its canvas) and …/import-manifest (UX8, a dynamic import) are the runtime
+    // imports.
     // The value chain renderer, schema-model (with zod) and diagram-js belong to
     // the lazy chain chunk only (M4 §5): values from them are allowed in
-    // src/components/value-chain/canvas/** alone (override below).
+    // src/components/value-chain/canvas/** alone (override below). elkjs belongs
+    // to the process network's lazy canvas chunk, which shares diagram-js with the
+    // chain (M5 §5): src/components/network/canvas/** (override below), and no
+    // module outside that folder imports a value from it (M5 §4.1).
     files: ['apps/web/src/**/*.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-restricted-imports': [
@@ -151,6 +164,11 @@ export default defineConfig(
               message: CHAIN_CHUNK_MESSAGE,
               allowTypeImports: true,
             })),
+            ...NETWORK_CHUNK_PACKAGES.map((name) => ({
+              name,
+              message: NETWORK_CHUNK_MESSAGE,
+              allowTypeImports: true,
+            })),
           ],
           patterns: [
             ...CONTRACTS_RESTRICTION.patterns,
@@ -159,16 +177,68 @@ export default defineConfig(
               message: CHAIN_CHUNK_MESSAGE,
               allowTypeImports: true,
             },
+            { group: ['elkjs/*'], message: NETWORK_CHUNK_MESSAGE, allowTypeImports: true },
+            // a static import; the page's `lazy(() => import(…))` is not one
+            {
+              group: ['**/network/canvas/*'],
+              message: NETWORK_CANVAS_MESSAGE,
+              allowTypeImports: true,
+            },
           ],
         },
       ],
     },
   },
   {
-    // The lazy chain chunk: renderer, schema-model, diagram-js and zod are its own.
+    // The lazy chain chunk: renderer, schema-model, diagram-js and zod are its own; elkjs is
+    // the map's canvas chunk's alone.
     files: ['apps/web/src/components/value-chain/canvas/**/*.{ts,tsx}'],
     rules: {
-      '@typescript-eslint/no-restricted-imports': ['error', CONTRACTS_RESTRICTION],
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            ...CONTRACTS_RESTRICTION.paths,
+            ...NETWORK_CHUNK_PACKAGES.map((name) => ({
+              name,
+              message: NETWORK_CHUNK_MESSAGE,
+              allowTypeImports: true,
+            })),
+          ],
+          patterns: [
+            ...CONTRACTS_RESTRICTION.patterns,
+            { group: ['elkjs/*'], message: NETWORK_CHUNK_MESSAGE, allowTypeImports: true },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The process network's lazy canvas chunk: diagram-js (shared with the chain) and elkjs
+    // are its own; the chain's renderer, schema-model and zod are not.
+    files: ['apps/web/src/components/network/canvas/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            ...CONTRACTS_RESTRICTION.paths,
+            ...CHAIN_CHUNK_PACKAGES.filter((name) => name !== 'diagram-js').map((name) => ({
+              name,
+              message: CHAIN_CHUNK_MESSAGE,
+              allowTypeImports: true,
+            })),
+          ],
+          patterns: [
+            ...CONTRACTS_RESTRICTION.patterns,
+            {
+              group: ['@miragon/value-chain-renderer/*'],
+              message: CHAIN_CHUNK_MESSAGE,
+              allowTypeImports: true,
+            },
+          ],
+        },
+      ],
     },
   },
   {

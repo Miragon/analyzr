@@ -177,3 +177,66 @@ describe('bpmn-js keeps bpmn-io’s look after the chain page (M4 §5)', () => {
     );
   });
 });
+
+/**
+ * The process network (M5 §5) keeps diagram-js' own look the same way: its canvas imports
+ * diagram-js' stylesheet (no bpmn-js.css), and `network-reset.css` repeats the renderer's
+ * selectors one class deeper under `.analyzr-net` with diagram-js' own values.
+ */
+describe('the process network keeps diagram-js’ look after the chain page (M5 §5)', () => {
+  const netDir = join(import.meta.dirname, '../src/components/network/canvas');
+  const netReset = rules(read(join(netDir, 'network-reset.css')));
+  const netSource = read(join(netDir, 'network-canvas.tsx'));
+  const ownCss = read(require.resolve('diagram-js/assets/diagram-js.css'));
+  const NET_GROUPS = ['bio-theme-parent', 'djs-parent'] as const;
+
+  /** What diagram-js declares itself, by group. */
+  const own = new Map<string, Map<string, string>>(NET_GROUPS.map((g) => [g, new Map()]));
+  for (const rule of rules(ownCss))
+    for (const group of NET_GROUPS)
+      if (rule.selectors.includes(`.${group}`))
+        for (const [name, value] of rule.declarations)
+          if (name.startsWith('--')) own.get(group)!.set(name, value);
+
+  /** What the renderer sets to another value on diagram-js' elements, outside its container. */
+  const netMapped = new Map<string, Set<string>>(NET_GROUPS.map((g) => [g, new Set()]));
+  for (const rule of rules(rendererCss))
+    for (const selector of rule.selectors) {
+      const group = subjectGroup(selector);
+      if (group === undefined || group === 'bjs-container' || selector.includes('.vc-container'))
+        continue;
+      for (const [name, value] of rule.declarations)
+        if (own.get(group)!.has(name) && own.get(group)!.get(name) !== value)
+          netMapped.get(group)!.add(name);
+    }
+
+  const netSet = new Map<string, Map<string, string>>(NET_GROUPS.map((g) => [g, new Map()]));
+  for (const rule of netReset)
+    for (const group of NET_GROUPS)
+      if (rule.selectors.includes(`.analyzr-net .${group}.${group}`))
+        for (const [name, value] of rule.declarations) netSet.get(group)!.set(name, value);
+
+  it('the reset sets exactly the variables the renderer maps, one class deeper than it', () => {
+    expect(netReset.flatMap((rule) => rule.selectors).sort()).toEqual(
+      NET_GROUPS.map((group) => `.analyzr-net .${group}.${group}`).sort(),
+    );
+    for (const group of NET_GROUPS) {
+      expect(netMapped.get(group)!.size, group).toBeGreaterThan(0);
+      expect([...netSet.get(group)!.keys()].sort(), group).toEqual(
+        [...netMapped.get(group)!].sort(),
+      );
+    }
+  });
+
+  it('every value is the one diagram-js declares itself', () => {
+    for (const group of NET_GROUPS)
+      for (const [name, value] of netSet.get(group)!)
+        expect(value, `${group} ${name}`).toBe(own.get(group)!.get(name));
+  });
+
+  it('the canvas imports diagram-js’ stylesheet, then the reset, then its own look', () => {
+    expect(netSource).toMatch(
+      /^import 'diagram-js\/assets\/diagram-js\.css';\n(\/\/[^\n]*\n)*import '\.\/network-reset\.css';\nimport '\.\/network-canvas\.css';/,
+    );
+  });
+});

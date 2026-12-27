@@ -99,6 +99,9 @@ import type {
   GetModelDeletionImpactResponses,
   GetModelErrors,
   GetModelResponses,
+  GetNetworkImpactData,
+  GetNetworkImpactErrors,
+  GetNetworkImpactResponses,
   GetPendingAnalysesData,
   GetPendingAnalysesErrors,
   GetPendingAnalysesResponses,
@@ -108,6 +111,9 @@ import type {
   GetPlacementData,
   GetPlacementErrors,
   GetPlacementResponses,
+  GetProcessNetworkData,
+  GetProcessNetworkErrors,
+  GetProcessNetworkResponses,
   GetProjectData,
   GetProjectErrors,
   GetProjectResponses,
@@ -234,6 +240,9 @@ import type {
   SubmitAnalysisData,
   SubmitAnalysisErrors,
   SubmitAnalysisResponses,
+  TraceNetworkPathsData,
+  TraceNetworkPathsErrors,
+  TraceNetworkPathsResponses,
   WithdrawAmendmentData,
   WithdrawAmendmentErrors,
   WithdrawAmendmentResponses,
@@ -702,6 +711,52 @@ export const listNoLinks = <ThrowOnError extends boolean = false>(
     url: '/api/v1/projects/{project}/no-links',
     ...options,
   });
+
+/**
+ * The process network: a node per process, an edge per (type, from, to) (ETag `"s<seq>-n<version>"`)
+ *
+ * One node per `bpmn:process` of a live model, one edge per directed `(type, from, to)` of the non-obsolete relations and the message flows between two processes of one file (`flow`), with counts, keys, the first members and open ends (M5 §2). `focus` (a process ref) answers the process, its direct neighbours and its edges. Projected on read from stored head state: it parses no BPMN and never waits for a candidate pass. Past a read bound (more than 5000 live models or 50000 non-obsolete relations) the answer is only the totals (`NetworkReadTooLarge`), and nothing is projected. A process ref that is not a process of a live model answers 404 `not-found`, a malformed one 422. `ETag: "s<seq>-n<version>"` changes with every event of the project and with the projection's version; `If-None-Match` with it answers 304.
+ */
+export const getProcessNetwork = <ThrowOnError extends boolean = false>(
+  options: Options<GetProcessNetworkData, ThrowOnError>,
+): RequestResult<GetProcessNetworkResponses, GetProcessNetworkErrors, ThrowOnError> =>
+  (options.client ?? client).get<GetProcessNetworkResponses, GetProcessNetworkErrors, ThrowOnError>(
+    {
+      security: [{ scheme: 'bearer', type: 'http' }],
+      url: '/api/v1/projects/{project}/network',
+      ...options,
+    },
+  );
+
+/**
+ * What a change of a process can affect, or what it depends on (ETag `"s<seq>-n<version>"`)
+ *
+ * `dependents` („Betroffene“) walks „a change in u can affect v“: a call from the callee to the caller, every other type and an in-model flow along its arrow; `dependencies` walks it reversed. Breadth-first up to `depth`, with the reply rule (a shared service does not connect its askers, `withheldByReplyRule`) and two certainties: `holds` over accepted relations with endpoint state `ok` and in-model flows, `open` only with proposed or held relations or changed ends (`include=accepted`: the first only). At most 500 processes and 100 open ends, and at most 400,000 characters of JSON (`truncated`) (M5 §3.2). Projected on read from stored head state: it parses no BPMN and never waits for a candidate pass. Past a read bound (more than 5000 live models or 50000 non-obsolete relations) the answer is only the totals (`NetworkReadTooLarge`), and nothing is projected. A process ref that is not a process of a live model answers 404 `not-found`, a malformed one 422. `ETag: "s<seq>-n<version>"` changes with every event of the project and with the projection's version; `If-None-Match` with it answers 304.
+ */
+export const getNetworkImpact = <ThrowOnError extends boolean = false>(
+  options: Options<GetNetworkImpactData, ThrowOnError>,
+): RequestResult<GetNetworkImpactResponses, GetNetworkImpactErrors, ThrowOnError> =>
+  (options.client ?? client).get<GetNetworkImpactResponses, GetNetworkImpactErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/projects/{project}/network/impact',
+    ...options,
+  });
+
+/**
+ * End-to-end paths between two processes (ETag `"s<seq>-n<version>"`)
+ *
+ * Simple paths from `from` to `to` along the relations’ arrows (a call enters the callee; the reply rule holds for messages and in-model flows), breadth-first by hops up to `maxHops`: at most 10, by hops, then their refs in UTF-16 code units; `pathCount` counts every path, a minimum when the search’s budget ran out (`complete: false`). Without a path `hint` says why (M5 §3.3). Projected on read from stored head state: it parses no BPMN and never waits for a candidate pass. Past a read bound (more than 5000 live models or 50000 non-obsolete relations) the answer is only the totals (`NetworkReadTooLarge`), and nothing is projected. A process ref that is not a process of a live model answers 404 `not-found`, a malformed one 422. `ETag: "s<seq>-n<version>"` changes with every event of the project and with the projection's version; `If-None-Match` with it answers 304.
+ */
+export const traceNetworkPaths = <ThrowOnError extends boolean = false>(
+  options: Options<TraceNetworkPathsData, ThrowOnError>,
+): RequestResult<TraceNetworkPathsResponses, TraceNetworkPathsErrors, ThrowOnError> =>
+  (options.client ?? client).get<TraceNetworkPathsResponses, TraceNetworkPathsErrors, ThrowOnError>(
+    {
+      security: [{ scheme: 'bearer', type: 'http' }],
+      url: '/api/v1/projects/{project}/network/paths',
+      ...options,
+    },
+  );
 
 /**
  * Open questions: the gaps that block links and placements, from every source and the gap signals

@@ -236,6 +236,10 @@ const RELEASES: Readonly<Record<string, string>> = {
   // - the skills: a part of the guard setup completed, the consultant's `ask` entries kept, what
   //   the `ask` rules cover, an existing facts file read first, a key's own place at the hand-over.
   '0.1.13': '77a047924d021ca5a81c5794b64c669ff7026294ade23f4ba94220a7be0766b0',
+  // M5 S3 to S5 (owner decisions 42 (4) and 55): analyzr.mjs bundles the contracts of the process
+  // network's three reads (getProcessNetwork, getNetworkImpact, traceNetworkPaths, their schemas
+  // and the network bounds) and names FindingKind once; no command, skill or other script changed.
+  '0.1.14': 'dd04805c28c30eeba966ff6d5571b6c2a9d9df0b994ceaea052029dbaad6341d',
 };
 
 async function pluginFiles(): Promise<string[]> {

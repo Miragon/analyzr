@@ -10,6 +10,7 @@ import {
   isNetworkStart,
   networkGraph,
   networkLayoutInput,
+  networkOverview,
   networkReadTooLarge,
   networkTopology,
   projectNetwork,
@@ -402,6 +403,39 @@ describe('projectNetwork: bounds', () => {
       tooLarge: { models: 5_001, relations: 0 },
     });
     expect(networkReadTooLarge({ models: 0, relations: 50_001 })).not.toBeNull();
+  });
+});
+
+describe('networkOverview', () => {
+  it('answers what projectNetwork and networkGraph answer, from one resolution (S3)', () => {
+    const b = new NetworkBuilder();
+    b.process('A');
+    b.process('B', { model: 'm/bc' });
+    b.process('C', { model: 'm/bc' });
+    b.process('D');
+    b.relation('message', 'A', 'B', { toAt: 'start' });
+    b.relation('message', 'B', 'A');
+    b.relation('call', 'A', 'C');
+    b.relation('signal', 'C', 'D', { status: 'rejected' });
+    b.relation('message', 'D', 'A', { status: 'obsolete' });
+    b.flow('B', 'C', {});
+    const input = b.input();
+    for (const bounds of [undefined, { edges: 1 }, { members: 1 }]) {
+      const both = networkOverview(input, bounds);
+      if (!('overview' in both)) throw new Error('expected the overview');
+      expect(JSON.stringify(both.overview)).toBe(
+        JSON.stringify(projectNetwork(input, bounds === undefined ? {} : { bounds })),
+      );
+      expect(networkLayoutInput(both.graph)).toBe(networkLayoutInput(graph(input)));
+      const query = { process: b.ref('A'), depth: 10 };
+      expect(JSON.stringify(impactOf(both.graph, query))).toBe(
+        JSON.stringify(impactOf(graph(input), query)),
+      );
+      expect(both.graph).toEqual(graph(input));
+    }
+    expect(networkOverview(input, { relations: 1 })).toEqual({
+      tooLarge: { models: 3, relations: 4 },
+    });
   });
 });
 

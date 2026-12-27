@@ -23,6 +23,7 @@ export * from './api/import-manifest.ts';
 export * from './api/models.ts';
 export * from './api/relations.ts';
 export * from './api/landscape.ts';
+export * from './api/network.ts';
 export * from './api/agent-tokens.ts';
 export * from './api/analyses.ts';
 export * from './api/review.ts';

@@ -47,6 +47,16 @@ import { build, type Plugin, type UserConfig } from 'vite';
  *    count; only what the canvas module itself pulls in does (zod, the
  *    renderer and schema-model take about 35 KB). Raising the budget is an
  *    owner decision.
+ * 5. The process network (M5 §5, S4): the map's page, panel, canvas and libs, elkjs and
+ *    `network-layout.ts` are outside the entry's static closure; the code only the map loads
+ *    (the chunks reachable from the page's and the canvas' dynamic imports and from no other
+ *    entry, diagram-js' closure in its shared chunk) stays within 30 KB gzip and holds no zod;
+ *    the ELK worker is one asset within 480 KB gzip that only the canvas chunk names; the map's
+ *    CSS comes with the canvas chunk, the main CSS has no `.analyzr-net` rule. The panel's impact
+ *    and paths answers (S5, `network-analysis-answers.tsx` with `lib/network-analysis.ts`) are a
+ *    dynamic import of their own, which the page starts once a process is selected: outside
+ *    what opening the map loads and outside the 30 KB, without zod and diagram-js, within 4 KB
+ *    gzip of their own (the owner's decision 50 (4)).
  */
 
 const WEB = resolve(import.meta.dirname, '..');
@@ -56,7 +66,25 @@ const PINS = (
     dependencies: Record<string, string>;
   }
 ).dependencies;
+/**
+ * eval-tools' pins (`eval/tools/package.json`): `eval:network` gates the layout with the elkjs
+ * the map ships (M5 §5, §6.1), so both pin the same release.
+ */
+const EVAL_TOOLS_PINS = (
+  JSON.parse(readFileSync(join(WEB, '../../eval/tools/package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+  }
+).dependencies;
 const BUDGET = 40 * 1024;
+/** The map-only code (M5 §5, S4); raising it is an owner decision, like the chain's. */
+const NETWORK_BUDGET = 30 * 1024;
+/**
+ * The panel's impact and paths answers (M5 S5), a chunk of their own beside the map-only code:
+ * 2.9 KB gzip at S5; the owner set its ceiling (decision 50 (4), „Eigene Grenze 4 KB“).
+ */
+const NETWORK_ANSWERS_CEILING = 4 * 1024;
+/** The ELK worker (`elk-worker.min.js`, 478,327 B gzip at elkjs 0.12.2, M5 §5). */
+const ELK_WORKER_CEILING = 480 * 1024;
 /**
  * The entry chunk with its static imports, gzip (Node's default level): 192.9 KB
  * measured after the S3 review moved the value chain routes out of it, 199.8 KB
@@ -152,7 +180,21 @@ const BUDGET = 40 * 1024;
  * and the „Vorschau“'s „Ort im Quellsystem … aktualisiert“ for unchanged
  * files whose bundle records a new place in the tool, and the place and
  * link of „Herkunft“ and „Mehr“ from `Model.identity` (`lib/provenance.ts`;
- * both dialogs stay lazy).
+ * both dialogs stay lazy). 233.1 KB on M5 S3's head; 234.6 KB after M5 S4's
+ * first stage (2026-12-22): the map's route with its URL rules
+ * (`lib/network-search.ts`), the process hits of „Übersicht“ and the ways
+ * into the map from the model view and the review screen; the map's page,
+ * panel, list and `network-layout.ts` load with its lazy chunks only. 234.8 KB after its second
+ * stage (240,410 B against 238,725 B on S3's head and 240,278 B after the first stage): the
+ * canvas, diagram-js' viewer, elk-api and the ELK worker load with the map's lazy chunks only;
+ * the 132 B are rolldown's runtime, which gains its CommonJS interop helpers for elk-api (a
+ * CommonJS module) and keeps them in the entry. 235.0 KB after its review round (+1.9 KB over
+ * S3's head): the map's state on the links out of it and its check on the review screen and in
+ * the model view (`lib/network-search.ts`), the panel's shared Escape, MAX_NETWORK_PROCESSES.
+ * 235.2 KB after M5 S5 (2026-12-23; raw 781.98 to 782.77 kB): the analysis's parameters in the
+ * map's URL rules (`lib/network-search.ts`: `upTo`, `ANALYSIS_KEYS`), their defaults and caps in
+ * `lib/limits.ts`, and `PickerList`'s `shown`; the panel's questions and answers load with the
+ * map's lazy chunks only.
  */
 const ENTRY_CEILING = 240 * 1024;
 
@@ -171,6 +213,8 @@ interface ChunkInfo {
 interface BuildReport {
   chunks: ChunkInfo[];
   css: Map<string, string>;
+  /** Every other asset (the ELK worker among them), raw. */
+  assets: Map<string, Uint8Array>;
 }
 
 const outDirs: string[] = [];
@@ -179,7 +223,7 @@ afterAll(() => {
 });
 
 async function buildReport(extra: UserConfig['build'] = {}): Promise<BuildReport> {
-  const report: BuildReport = { chunks: [], css: new Map() };
+  const report: BuildReport = { chunks: [], css: new Map(), assets: new Map() };
   const collect: Plugin = {
     name: 'analyzr-bundle-report',
     apply: 'build',
@@ -203,6 +247,11 @@ async function buildReport(extra: UserConfig['build'] = {}): Promise<BuildReport
           report.css.set(
             item.fileName,
             typeof item.source === 'string' ? item.source : new TextDecoder().decode(item.source),
+          );
+        } else {
+          report.assets.set(
+            item.fileName,
+            typeof item.source === 'string' ? new TextEncoder().encode(item.source) : item.source,
           );
         }
       }
@@ -269,6 +318,10 @@ function reachable(chunks: readonly ChunkInfo[], start: string): Set<string> {
   return out;
 }
 
+/** One build per configuration for the whole file. */
+let plainBuild: Promise<BuildReport> | undefined;
+const defaultBuild = () => (plainBuild ??= buildReport());
+
 const isChainEntry = (c: ChunkInfo) =>
   c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`canvas${sep}chain-canvas.tsx`);
 /**
@@ -314,6 +367,28 @@ const isOpenQuestionsModule = (id: string) =>
     join(WEB, 'src/lib/open-question'),
   ].some((path) => id === path || id.startsWith(path));
 
+/** The process network's page and canvas (M5 S4), the two dynamic imports of the map. */
+const isNetworkPageEntry = (c: ChunkInfo) =>
+  c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`routes${sep}network-page.tsx`);
+const isNetworkCanvasEntry = (c: ChunkInfo) =>
+  c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`canvas${sep}network-canvas.tsx`);
+/**
+ * The panel's impact and paths answers (M5 S5): a chunk of their own, loaded once a process is
+ * selected, so opening the map does not load them.
+ */
+const isNetworkAnswersEntry = (c: ChunkInfo) =>
+  c.isDynamicEntry &&
+  (c.facadeModuleId ?? '').endsWith(`network${sep}network-analysis-answers.tsx`);
+/** The map's page, its components (the canvas among them) and its lib (M5 S4). */
+const isNetworkModule = (id: string) =>
+  [
+    join(WEB, 'src/routes/network-page.tsx'),
+    join(WEB, 'src/components/network') + sep,
+    join(WEB, 'src/lib/network.ts'),
+    join(WEB, 'src/lib/network-analysis.ts'),
+    join(WEB, '../../packages/contracts/src/network-layout.ts'),
+  ].some((path) => id === path || id.startsWith(path)) || versionsOf([id], 'elkjs').size > 0;
+
 /**
  * Model amendments (M6 S5c-2): the amend form, the model view's section,
  * header parts and the change list, and their lib.
@@ -325,7 +400,7 @@ const isAmendmentsModule = (id: string) =>
 
 describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
   it('holds one diagram-js and one zod v4, keeps the chain code lazy and its CSS out of the main CSS', async () => {
-    const { chunks, css } = await buildReport();
+    const { chunks, css } = await defaultBuild();
     const ids = chunks.flatMap((c) => c.moduleIds);
 
     expect(versionsOf(ids, 'diagram-js').size).toBe(1);
@@ -354,6 +429,8 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
       [
         contractsFile('amendment-labels.ts'),
         contractsFile('impact-merge.ts'),
+        // M5 S4: the map's pure layout rules (cap, order, scale), with the map's lazy chunks
+        contractsFile('network-layout.ts'),
         contractsFile('open-question-csv.ts'),
         contractsFile('open-question-labels.ts'),
         contractsFile('paths.ts'),
@@ -490,5 +567,145 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
       ].join('\n'),
     );
     expect(total).toBeLessThanOrEqual(BUDGET);
+  });
+  it('keeps the process network, elkjs and its worker out of the entry (M5 S4)', async () => {
+    const { chunks, css, assets } = await defaultBuild();
+    const ids = chunks.flatMap((c) => c.moduleIds);
+    expect([...versionsOf(ids, 'elkjs')]).toEqual([PINS['elkjs']]);
+    // the release eval:network lays out with (eval-tools), so its gate checks what the map draws
+    expect(PINS['elkjs']).toBe(EVAL_TOOLS_PINS['elkjs']);
+    expect([...versionsOf(ids, 'diagram-js')]).toEqual([PINS['diagram-js']]);
+    // elk-api, the worker's URL and the version (for the layout cache's key): the bundled ELK
+    // (elk.bundled.js) never ships, and the worker's code only as its own asset
+    const elk = ids
+      .filter((id) => versionsOf([id], 'elkjs').size > 0)
+      .map((id) => id.split(sep).pop())
+      .sort();
+    expect(elk).toEqual(['elk-api.js', 'elk-worker.min.js?url', 'package.json']);
+
+    const entry = chunks.find((c) => c.isEntry);
+    const main = reachable(chunks, entry?.fileName ?? '');
+    const mainModules = chunks.filter((c) => main.has(c.fileName)).flatMap((c) => c.moduleIds);
+    expect(mainModules.filter(isNetworkModule).map((id) => relative(WEB, id))).toEqual([]);
+    const page = chunks.find(isNetworkPageEntry);
+    const canvas = chunks.find(isNetworkCanvasEntry);
+    expect(page).toBeDefined();
+    expect(canvas).toBeDefined();
+    expect(page?.dynamicImports).toContain(canvas?.fileName);
+    // elkjs and diagram-js come with the canvas, not with the page
+    const pageModules = chunks
+      .filter((c) => reachable(chunks, page?.fileName ?? '').has(c.fileName))
+      .flatMap((c) => c.moduleIds);
+    expect(pageModules.filter((id) => versionsOf([id], 'elkjs').size > 0)).toEqual([]);
+    expect(pageModules.filter((id) => versionsOf([id], 'diagram-js').size > 0)).toEqual([]);
+
+    // The worker: one asset, named by the canvas chunk only.
+    const workers = [...assets.keys()].filter((name) => /elk-worker\.min-[\w-]+\.js$/.test(name));
+    expect(workers).toHaveLength(1);
+    const worker = workers[0]!;
+    const workerGzip = gzipSync(assets.get(worker)!).length;
+    const base = worker.split('/').pop()!;
+    expect(chunks.filter((c) => c.code.includes(base)).map((c) => c.fileName)).toEqual([
+      canvas?.fileName,
+    ]);
+    console.log(
+      `ELK worker: ${(workerGzip / 1024).toFixed(1)} KB gzip (ceiling ${ELK_WORKER_CEILING / 1024} KB)`,
+    );
+    expect(workerGzip).toBeLessThanOrEqual(ELK_WORKER_CEILING);
+
+    // The map's CSS comes with the canvas chunk; the main CSS has no rule of it.
+    const mainCss = chunks
+      .filter((c) => main.has(c.fileName))
+      .flatMap((c) => c.importedCss)
+      .map((file) => css.get(file) ?? '');
+    expect(mainCss.filter((sheet) => sheet.includes('.analyzr-net'))).toEqual([]);
+    expect(canvas?.importedCss.some((file) => (css.get(file) ?? '').includes('.analyzr-net'))).toBe(
+      true,
+    );
+  });
+
+  it(`keeps the map-only code within ${NETWORK_BUDGET / 1024} KB gzip and free of zod (M5 S4), the answers within ${NETWORK_ANSWERS_CEILING / 1024} KB (S5)`, async () => {
+    const renderer = realpathSync(join(WEB, 'node_modules/@miragon/value-chain-renderer'));
+    const shared = closure(dirname(dirname(renderer)), 'diagram-js');
+    const inShared = (id: string) => [...shared].some((dir) => id.startsWith(dir + sep));
+    const { chunks } = await buildReport({
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            includeDependenciesRecursively: false,
+            groups: [{ name: 'djs', test: (id: string) => inShared(id) }],
+          },
+        },
+      },
+    });
+    const page = chunks.find(isNetworkPageEntry);
+    const canvas = chunks.find(isNetworkCanvasEntry);
+    const answers = chunks.find(isNetworkAnswersEntry);
+    expect(page).toBeDefined();
+    expect(canvas).toBeDefined();
+    expect(answers).toBeDefined();
+    // the answers are the map's too: what they share with the page counts as the map's
+    const others = new Set<string>();
+    for (const c of chunks)
+      if ((c.isEntry || c.isDynamicEntry) && c !== page && c !== canvas && c !== answers)
+        for (const name of reachable(chunks, c.fileName)) others.add(name);
+    const djs = new Set(
+      chunks
+        .filter((c) => c.moduleIds.length > 0 && c.moduleIds.every(inShared))
+        .map((c) => c.fileName),
+    );
+    expect(djs.size).toBeGreaterThan(0);
+    const only = [
+      ...new Set([
+        ...reachable(chunks, page?.fileName ?? ''),
+        ...reachable(chunks, canvas?.fileName ?? ''),
+      ]),
+    ]
+      .filter((name) => !others.has(name) && !djs.has(name))
+      .map((name) => chunks.find((c) => c.fileName === name))
+      .filter((c): c is ChunkInfo => c !== undefined);
+    const onlyIds = only.flatMap((c) => c.moduleIds);
+    expect(onlyIds.filter(inShared)).toEqual([]);
+    expect(onlyIds.filter((id) => versionsOf([id], 'zod').size > 0)).toEqual([]);
+    // diagram-js stays shared with the chain canvas: the map loads the same chunk(s)
+    const chain = chunks.find(isChainEntry);
+    const chainDjs = [...reachable(chunks, chain?.fileName ?? '')].filter((n) => djs.has(n));
+    const mapDjs = [...reachable(chunks, canvas?.fileName ?? '')].filter((n) => djs.has(n));
+    expect(mapDjs.length).toBeGreaterThan(0);
+    for (const name of mapDjs) expect(chainDjs).toContain(name);
+
+    // The impact and paths answers (S5) load once a process is selected, beyond what opening the
+    // map loads: never with the page or the canvas, never with zod or diagram-js.
+    const mapLoads = new Set(only.map((c) => c.fileName));
+    expect(mapLoads.has(answers?.fileName ?? '')).toBe(false);
+    const answersOnly = [...reachable(chunks, answers?.fileName ?? '')]
+      .filter((name) => !mapLoads.has(name) && !others.has(name) && !djs.has(name))
+      .map((name) => chunks.find((c) => c.fileName === name))
+      .filter((c): c is ChunkInfo => c !== undefined);
+    const answerIds = answersOnly.flatMap((c) => c.moduleIds);
+    expect(answerIds.map((id) => relative(WEB, id))).toContain(
+      join('src', 'lib', 'network-analysis.ts'),
+    );
+    expect(answerIds.filter(inShared)).toEqual([]);
+    expect(answerIds.filter((id) => versionsOf([id], 'zod').size > 0)).toEqual([]);
+
+    const sizes = only.map((c) => ({ chunk: c.fileName, gzip: gzipSync(c.code).length }));
+    const total = sizes.reduce((sum, s) => sum + s.gzip, 0);
+    const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
+    const answersGzip = answersOnly.reduce((sum, c) => sum + gzipSync(c.code).length, 0);
+    console.log(
+      [
+        `map-only code: ${kb(total)} gzip (budget ${kb(NETWORK_BUDGET)})`,
+        ...sizes.map((s) => `  ${s.chunk}: ${kb(s.gzip)}`),
+        `impact and paths answers, loaded once a process is selected: ${kb(answersGzip)} gzip (ceiling ${kb(NETWORK_ANSWERS_CEILING)})`,
+        ...answersOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
+        `shared diagram-js chunk(s) the map loads: ${mapDjs
+          .map((name) => kb(gzipSync(chunks.find((c) => c.fileName === name)?.code ?? '').length))
+          .join(', ')}`,
+      ].join('\n'),
+    );
+    expect(total).toBeLessThanOrEqual(NETWORK_BUDGET);
+    expect(answersOnly.length).toBeGreaterThan(0);
+    expect(answersGzip).toBeLessThanOrEqual(NETWORK_ANSWERS_CEILING);
   });
 });

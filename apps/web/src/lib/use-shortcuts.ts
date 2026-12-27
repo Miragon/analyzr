@@ -14,6 +14,24 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
 
+/**
+ * Escape as a panel's way back („Zur Übersicht“), only where Escape means nothing else: not in
+ * a text field, a form (cancel) or a dialog. For a panel's `onKeyDown`.
+ */
+export function backOnEscape(
+  event: Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'target' | 'preventDefault'>,
+  onBack: () => void,
+): void {
+  if (event.key !== 'Escape' || event.defaultPrevented || isTypingTarget(event.target)) return;
+  if (
+    event.target instanceof Element &&
+    event.target.closest('form, [role="dialog"], [role="alertdialog"]')
+  )
+    return;
+  event.preventDefault();
+  onBack();
+}
+
 function dialogOpen(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }

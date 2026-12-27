@@ -5,12 +5,16 @@ import type {
   AutoAcceptRule,
   Fact,
   Model,
+  NetworkEdge,
+  NetworkMember,
+  NetworkNode,
   OpenQuestion,
   OpenQuestionPage,
   OpenQuestionAnswer,
   Placement,
   PlacementAssertion,
   PlacementSummary,
+  ProcessNetwork,
   Relation,
   RelationAssertion,
   RelationNoLink,
@@ -595,5 +599,96 @@ export function openQuestionPage(
     total: matching.length,
     totals,
     askByModel,
+  };
+}
+
+/** A process of the network answer (M5 §2.1): `ref` is `<modelKey>#<processId>`. */
+export function networkNode(
+  overrides: Partial<NetworkNode> & Pick<NetworkNode, 'ref' | 'name'>,
+): NetworkNode {
+  const [key = 'm', processId = 'P'] = overrides.ref.split('#');
+  return {
+    processId,
+    poolName: null,
+    model: {
+      id: `mdl_01${key.replace(/\W/g, '').toUpperCase()}`,
+      key,
+      name: null,
+      stage: 'incorporated',
+    },
+    openEnds: { total: 0, byKind: {} },
+    degree: { in: 0, out: 0 },
+    connected: true,
+    ...overrides,
+  };
+}
+
+/** A relation of an edge (M5 §2.2). */
+export function networkMember(
+  overrides: Partial<NetworkMember> & Pick<NetworkMember, 'id'>,
+): NetworkMember {
+  return {
+    status: 'proposed',
+    endpointState: 'ok',
+    tier: 'key',
+    confidence: 0.8,
+    fromLabel: null,
+    toLabel: null,
+    ...overrides,
+  };
+}
+
+/**
+ * An edge of the network answer (M5 §2.2), its key `type|from|to`; counts, `live` and
+ * `relations` follow the members given.
+ */
+export function networkEdge(
+  overrides: Partial<NetworkEdge> & Pick<NetworkEdge, 'type' | 'from' | 'to'>,
+): NetworkEdge {
+  const relations = overrides.relations ?? [];
+  const count = (status: NetworkMember['status']) =>
+    relations.filter((m) => m.status === status).length;
+  const counts = {
+    accepted: count('accepted'),
+    proposed: count('proposed'),
+    held: count('held'),
+    rejected: count('rejected'),
+    modelled: overrides.type === 'flow' ? 1 : 0,
+  };
+  return {
+    key: `${overrides.type}|${overrides.from}|${overrides.to}`,
+    live: overrides.type === 'flow' || counts.accepted + counts.proposed + counts.held > 0,
+    counts,
+    endpointIssues: { changed: 0, missing: 0 },
+    keys: [],
+    keyCount: overrides.keys?.length ?? 0,
+    relations,
+    ...overrides,
+  };
+}
+
+/** A network answer (M5 §2.6) over `nodes` and `edges`, sized as the server sizes it. */
+export function processNetwork(
+  nodes: NetworkNode[],
+  edges: NetworkEdge[],
+  overrides: Partial<ProcessNetwork> = {},
+): ProcessNetwork {
+  return {
+    projectId: 'prj_01DEMO',
+    seq: 7,
+    graphKey: 'a'.repeat(64),
+    nodes: [...nodes].sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)),
+    edges: [...edges].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)),
+    size: {
+      processes: nodes.length,
+      edges: edges.length,
+      relations: edges.reduce((n, e) => n + e.relations.length, 0),
+      flows: edges.filter((e) => e.type === 'flow').length,
+      modelsWithoutProcess: 0,
+      unresolvedRelations: 0,
+      endsOutsideProcess: 0,
+      selfLoops: 0,
+    },
+    ...overrides,
   };
 }
