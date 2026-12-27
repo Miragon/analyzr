@@ -32,7 +32,6 @@
  * 26), unless `--kind` or `--source` names what to export. The integrate plugin's CLI writes `-o`
  * only into a workspace's `interviews/questions/` ({@link assertQuestionsFile}).
  */
-import { constants } from 'node:fs';
 import { lstat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -433,14 +432,14 @@ async function exportBytes(
  * Code's sandbox (it reads the owner key, and the sandbox keeps `interviews/questions/`
  * read-only), so the command itself writes nowhere else: a `.json`, `.md`, `.csv` or `.txt` file
  * in the `interviews/questions/` of a workspace (an existing folder; the workspace holds
- * `analyzr-workspace.json`), neither folder a symbolic link, the file new or a regular file of
- * its own.
+ * `analyzr-workspace.json`), neither folder a symbolic link. The file is new: a guide's record
+ * names the list it was made from, and the consultant puts files there too.
  *
  * @throws {CliError}
  */
 async function assertQuestionsFile(file: string, given: string): Promise<void> {
   const refused = new CliError(
-    `-o ${given} is refused: this CLI writes the open questions only to <workspace>/interviews/questions/<name>.json (or .md, .csv, .txt), an existing folder of the workspace with analyzr-workspace.json, and through no link; elsewhere redirect its output (> <file>)`,
+    `-o ${given} is refused: this CLI writes the open questions only to a new file <workspace>/interviews/questions/<name>.json (or .md, .csv, .txt), in an existing folder of the workspace with analyzr-workspace.json, and through no link; elsewhere redirect its output (> <file>)`,
     2,
   );
   const kind = async (p: string) => lstat(p).catch(() => null);
@@ -456,21 +455,26 @@ async function assertQuestionsFile(file: string, given: string): Promise<void> {
   ) {
     throw refused;
   }
-  const existing = await kind(file);
-  if (existing !== null && (!existing.isFile() || existing.nlink > 1)) throw refused;
+  if ((await kind(file)) !== null) throw questionsFileExists(given);
 }
 
-/** Writes the output file; the plugin's through no symbolic link that appeared meanwhile. */
+const questionsFileExists = (given: string) =>
+  new CliError(
+    `-o ${given} exists already and is never overwritten: name another file, like <YYYY-MM-DD>-2.questions.json`,
+    2,
+  );
+
+/** Writes the output file; the plugin's only as a new one, also when one (or a link) appeared meanwhile. */
 async function writeOutput(
   file: string,
   content: Uint8Array | string,
-  noFollow = false,
+  given: string,
+  onlyNew = false,
 ): Promise<void> {
-  const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = constants;
-  await writeFile(
-    file,
-    content,
-    noFollow ? { flag: O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW } : {},
+  await writeFile(file, content, { flag: onlyNew ? 'wx' : 'w' }).catch(
+    (err: NodeJS.ErrnoException) => {
+      throw onlyNew && err.code === 'EEXIST' ? questionsFileExists(given) : err;
+    },
   );
 }
 
@@ -511,6 +515,7 @@ export async function questionsCommand(io: CliIo, opts: QuestionsOptions): Promi
     io.stdout(text);
     return;
   }
-  await writeOutput(path.resolve(io.cwd, opts.output), bytes ?? text, opts.outputInWorkspace);
+  const file = path.resolve(io.cwd, opts.output);
+  await writeOutput(file, bytes ?? text, opts.output, opts.outputInWorkspace);
   io.stdout(`wrote the open questions of ${scope(opts.project, filter)} to ${opts.output}\n`);
 }

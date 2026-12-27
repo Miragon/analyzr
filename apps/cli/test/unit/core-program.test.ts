@@ -605,12 +605,20 @@ describe('the plugin’s questions list outside the sandbox', () => {
     await mkdir(path.join(ws, '.claude'));
     await writeFile(path.join(ws, 'analyzr-workspace.json'), '{}');
     const file = path.join(questions, '2026-10-27.questions.json');
-    // twice: a second export of the day replaces the first, as before
-    for (const given of [file, path.relative(dir, file)]) {
+    const second = path.join(questions, '2026-10-27-2.questions.json');
+    for (const [given, written] of [
+      [file, file],
+      [path.relative(dir, second), second],
+    ] as const) {
       expect(await list(given)).toMatchObject({ code: 0, err: '' });
-      expect(await readFile(file, 'utf8')).toBe('[]\n');
-      await writeFile(file, 'alt');
+      expect(await readFile(written, 'utf8')).toBe('[]\n');
     }
+    // never over a file there: a guide's record names it, or the consultant put it there
+    await writeFile(file, 'alt');
+    const again = await list(file);
+    expect(again).toMatchObject({ code: 2, seen: [] });
+    expect(again.err).toContain('exists already and is never overwritten: name another file');
+    expect(await readFile(file, 'utf8')).toBe('alt');
 
     const settings = path.join(ws, '.claude', 'settings.local.json');
     const other = path.join(dir, 'anderswo');
@@ -633,15 +641,29 @@ describe('the plugin’s questions list outside the sandbox', () => {
       path.join(questions, 'neu', 'x.json'),
       path.join(ws, 'interviews', 'guides', 'x.json'),
       path.join(other, 'interviews', 'questions', 'x.json'),
-      path.join(questions, 'link.json'),
-      path.join(questions, 'dangling.json'),
-      path.join(questions, 'hard.json'),
       path.join(linked, 'interviews', 'questions', 'x.json'),
     ]) {
       const r = await list(output);
       expect(r, output).toMatchObject({ code: 2, seen: [] });
       expect(r.err, output).toMatch(/^analyzr: -o .* is refused: this CLI writes the open/);
     }
+    for (const name of ['link.json', 'dangling.json', 'hard.json']) {
+      const r = await list(path.join(questions, name));
+      expect(r, name).toMatchObject({ code: 2, seen: [] });
+      expect(r.err, name).toContain('is never overwritten');
+    }
+    // nor through a link that appears while analyzr answers
+    const meanwhile = path.join(questions, 'spaet.json');
+    const api = fakeApi({
+      [LIST]: async () => {
+        await symlink(mine, meanwhile);
+        return json({ items: [], nextCursor: null, total: 0 });
+      },
+    });
+    const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+    const args = ['--url', LOCAL, 'questions', 'list', '-p', 'p', '-o', meanwhile];
+    expect(await runCli(args, t.io, plugin)).toBe(2);
+    expect(t.err()).toContain('is never overwritten');
     expect(await readdir(other)).toEqual(['interviews', 'meins.json']);
     expect(await readFile(mine, 'utf8')).toBe('meins');
     // the checkout's CLI writes where it is told
